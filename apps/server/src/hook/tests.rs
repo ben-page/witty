@@ -374,3 +374,25 @@ fn hook_client_gives_up_after_a_second() {
     assert!(took >= Duration::from_millis(900), "{took:?}");
     assert!(took < Duration::from_secs(5), "{took:?}");
 }
+
+/// The agents the settings dialog offers are exactly the registered adapters (bar the generic one).
+#[test]
+fn known_agents_are_registered_adapters() {
+    let adapters = registered();
+    let have: Vec<(String, String)> = adapters
+        .iter()
+        .map(|a| (a.id().to_string(), a.display_name().clone()))
+        .collect();
+    for (id, name) in jetty_config::KNOWN_AGENTS {
+        assert!(
+            have.contains(&((*id).to_owned(), (*name).to_owned())),
+            "{id} / {name} is not a registered adapter: {have:?}"
+        );
+    }
+    for (id, _) in &have {
+        assert!(
+            id == "generic" || jetty_config::KNOWN_AGENTS.iter().any(|(k, _)| k == id),
+            "registered adapter {id} is not in KNOWN_AGENTS"
+        );
+    }
+}

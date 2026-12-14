@@ -868,7 +868,7 @@ impl Settings {
 
     /// Every rule each key's value breaks, with its top-level key (each key's
     /// own check, in field order), then the first whole-file rule broken.
-    fn problems(&self) -> Vec<(&'static str, Problem)> {
+    pub(super) fn problems(&self) -> Vec<(&'static str, Problem)> {
         // No `..`: a new field does not compile until it gets its check here.
         let Self {
             font,

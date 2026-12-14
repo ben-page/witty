@@ -2,12 +2,14 @@
 //!
 //! The internal `Problem` a rule finds is in `problem`; [`Rgb`] and
 //! [`ColorScheme`] in `color`; each table, its check, the root [`Settings`]
-//! and the whole-file rules in `sections`; the pure `parse` of a file's text
-//! in `parse`. The file's [`load`](crate::load) is the I/O half's.
+//! and the whole-file rules in `sections`; the dialog's view of the `profiles`
+//! rules in `profile_check`; the pure `parse` of a file's text in `parse`. The
+//! file's [`load`](crate::load) is the I/O half's.
 
 mod color;
 mod parse;
 mod problem;
+mod profile_check;
 mod sections;
 #[cfg(test)]
 mod tests;
@@ -16,6 +18,7 @@ pub use color::{ColorScheme, Rgb};
 pub use parse::Loaded;
 pub(crate) use parse::{line_col, parse};
 pub(crate) use problem::Problem;
+pub use profile_check::{ProfileProblem, profile_problems};
 #[cfg(test)]
 pub(crate) use sections::DEFAULT_EMOJI_FONT;
 pub use sections::{

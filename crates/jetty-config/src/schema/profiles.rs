@@ -22,18 +22,29 @@ pub enum ProfileCwd {
 
 impl<'de> Deserialize<'de> for ProfileCwd {
     fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
-        let s = String::deserialize(d)?;
-        if s == "current" {
-            Ok(Self::Current)
-        } else if s == "~" || s.starts_with("~/") || std::path::Path::new(&s).is_absolute() {
-            Ok(Self::Fixed(s))
-        } else {
-            Err(serde::de::Error::custom(format!(
-                "invalid cwd {s:?}: expected \"current\", \"~\", \"~/…\" or an absolute path"
-            )))
-        }
+        parse_profile_cwd(&String::deserialize(d)?).map_err(serde::de::Error::custom)
     }
 }
+
+/// The loader's rule for a `cwd` text: `"current"` is [`ProfileCwd::Current`]; `"~"`, `"~/…"` or
+/// an absolute path is [`ProfileCwd::Fixed`].
+///
+/// # Errors
+/// The loader's message for any other text.
+pub fn parse_profile_cwd(text: &str) -> Result<ProfileCwd, String> {
+    if text == "current" {
+        Ok(ProfileCwd::Current)
+    } else if text == "~" || text.starts_with("~/") || std::path::Path::new(text).is_absolute() {
+        Ok(ProfileCwd::Fixed(text.to_owned()))
+    } else {
+        Err(format!(
+            "invalid cwd {text:?}: expected \"current\", \"~\", \"~/…\" or an absolute path"
+        ))
+    }
+}
+
+/// The agents the settings dialog offers, as (adapter id, display name).
+pub const KNOWN_AGENTS: &[(&str, &str)] = &[("claude-code", "Claude Code")];
 
 /// What a split of a terminal started from a profile starts (`split` in `[[profiles]]`). Either
 /// way it starts in the focused terminal's folder.

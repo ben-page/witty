@@ -40,8 +40,9 @@ pub use notifications::{NotificationSettings, NotifyWhen, TraySettings};
 pub use panes::{DEFAULT_UNFOCUSED_DIM, PaneSettings};
 pub use paste::{MAX_CONFIRM_OVER_KIB, PasteSettings};
 pub use profiles::{
-    MAX_PROFILE_AGENT, MAX_PROFILE_ARGS, MAX_PROFILE_ENV, MAX_PROFILE_TEXT, Profile, ProfileCwd,
-    ProfileSplit, default_profiles, profile_bindings, set_profile_shortcut,
+    KNOWN_AGENTS, MAX_PROFILE_AGENT, MAX_PROFILE_ARGS, MAX_PROFILE_ENV, MAX_PROFILE_TEXT, Profile,
+    ProfileCwd, ProfileSplit, default_profiles, parse_profile_cwd, profile_bindings,
+    set_profile_shortcut,
 };
 pub use schemes::{SCHEME_NAMES, scheme};
 pub use selection::{DEFAULT_WORD_CHARS, MAX_WORD_CHARS_BYTES, SelectionSettings};
@@ -50,9 +51,9 @@ pub use settings::{
     ACTIVITY_PANEL_WIDTH_MAX, ACTIVITY_PANEL_WIDTH_MIN, ActivityPanelSettings, ChordModifier,
     ColorScheme, CursorSettings, CursorStyle, FontSettings, GpuSettings, KeyOverrides,
     KeyboardSettings, Loaded, MAX_FONT_FALLBACK_BYTES, MAX_FONT_FALLBACKS, MenuHints, MenuPosition,
-    MenuSettings, NewTerminal, OverviewSettings, PanelSide, PowerPreference, RepoMarker, Rgb,
-    RowLayout, Settings, ShellIntegrationSettings, StatusSettings, TAB_MAX_WIDTH_DEFAULT,
-    TAB_MAX_WIDTH_MAX, TAB_MAX_WIDTH_MIN, TabPosition, TabSettings, TabStyle, WindowMode,
-    WindowSettings, WorkspaceSettings,
+    MenuSettings, NewTerminal, OverviewSettings, PanelSide, PowerPreference, ProfileProblem,
+    RepoMarker, Rgb, RowLayout, Settings, ShellIntegrationSettings, StatusSettings,
+    TAB_MAX_WIDTH_DEFAULT, TAB_MAX_WIDTH_MAX, TAB_MAX_WIDTH_MIN, TabPosition, TabSettings,
+    TabStyle, WindowMode, WindowSettings, WorkspaceSettings, profile_problems,
 };
 pub use shortcuts::{ChordCheck, ShortcutOwner, check_chord, menu_chord_holders};
