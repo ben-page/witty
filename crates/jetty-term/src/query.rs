@@ -16,15 +16,14 @@ use crate::wire::{self, from_wire, span_kind, to_wire};
 /// How far a chunked query got.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[must_use]
-pub enum Chunk<T, M = Pos> {
+pub enum Chunk<T> {
     /// The query finished.
     Done(T),
     /// The budget ran out. Call again from here.
     ///
     /// A text query resumes as `PosRange::new(position, end)` with `end` the later of the original range's
-    /// endpoints, and the same `block`; a search resumes with this as its `from` (always [`SearchFrom::At`] a
-    /// position).
-    More(M),
+    /// endpoints, and the same `block`; a search resumes [`SearchFrom::At`] this position.
+    More(Pos),
 }
 
 /// Why a position could not be answered.
@@ -292,7 +291,7 @@ impl TermState {
         search: &Search,
         from: SearchFrom,
         budget: usize,
-    ) -> Result<Chunk<Option<PosRange>, SearchFrom>, QueryError> {
+    ) -> Result<Chunk<Option<PosRange>>, QueryError> {
         let step = self.term.search(
             &search.inner,
             wire::search_from(from),
@@ -301,7 +300,7 @@ impl TermState {
         )?;
         Ok(match step {
             SearchStep::Found(range) => Chunk::Done(Some(range_of(range))),
-            SearchStep::More(at) => Chunk::More(SearchFrom::At(to_wire(at))),
+            SearchStep::More(at) => Chunk::More(to_wire(at)),
             SearchStep::NotFound => Chunk::Done(None),
         })
     }

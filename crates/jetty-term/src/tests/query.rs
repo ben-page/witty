@@ -59,7 +59,7 @@ fn search_by_row(
         chunks += 1;
         match t.search_chunk(&search, from, 1).expect("the edge is held") {
             crate::Chunk::Done(found) => return (found, chunks),
-            crate::Chunk::More(next) => from = next,
+            crate::Chunk::More(next) => from = jetty_protocol::SearchFrom::At(next),
         }
     }
 }

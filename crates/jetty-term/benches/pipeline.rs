@@ -266,7 +266,7 @@ fn search_all(
     loop {
         chunks += 1;
         match state.search_chunk(search, from, SEARCH_CHUNK).unwrap() {
-            Chunk::More(next) => from = next,
+            Chunk::More(next) => from = SearchFrom::At(next),
             Chunk::Done(found) => break (found, chunks),
         }
     }

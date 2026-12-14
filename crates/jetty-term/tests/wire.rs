@@ -223,7 +223,7 @@ fn search(t: &TermState, q: &SearchQuery) -> Option<PosRange> {
     loop {
         match t.search_chunk(&compiled, from, 512).expect("from is held") {
             Chunk::Done(found) => return found,
-            Chunk::More(p) => from = p,
+            Chunk::More(p) => from = SearchFrom::At(p),
         }
     }
 }
@@ -250,7 +250,7 @@ fn search_resumes_across_a_small_budget() {
         chunks += 1;
         match t.search_chunk(&compiled, at, 4).expect("held") {
             Chunk::Done(found) => break found,
-            Chunk::More(p) => at = p,
+            Chunk::More(p) => at = SearchFrom::At(p),
         }
     };
     assert!(chunks > 1, "chunks: {chunks}");

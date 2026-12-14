@@ -347,7 +347,7 @@ impl Query {
                     }
                     Ok(Chunk::Done(None)) => Some(Answer::Search(SearchOutcome::NotFound)),
                     Ok(Chunk::More(at)) => {
-                        *from = at;
+                        *from = SearchFrom::At(at);
                         None
                     }
                     Err(_) => Some(Answer::Search(SearchOutcome::Gone)),
