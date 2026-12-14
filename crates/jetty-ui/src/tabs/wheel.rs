@@ -15,8 +15,11 @@
 //! wheel keeps its picks in flight, oldest first, and the active tab they
 //! stepped on from. The server answers in order, so an active tab that is
 //! one of the picks answers it and every pick before it; while picks are
-//! left, the next notch steps from the latest. Any other active tab (a
-//! click, a key) forgets them.
+//! left, the next notch steps from the latest. Past [`IN_FLIGHT`] picks the
+//! oldest are dropped but counted: while any are, an active tab that is
+//! none of the kept picks answers the oldest dropped one. Any other active
+//! tab (a key) forgets them, as does a command the bar itself gives (a
+//! click, a drop; see `tabs::tab_bar`).
 
 use egui::{Event, MouseWheelUnit, Vec2};
 use jetty_protocol::{TabId, TabView};
@@ -25,7 +28,7 @@ use crate::command::tab_index;
 use crate::pointer::WheelAccum;
 
 /// The most picks [`TabWheel`] keeps in flight; past it the oldest is
-/// dropped.
+/// dropped (and counted, see [`TabWheel::answered`]).
 const IN_FLIGHT: usize = 8;
 
 /// The notches the wheel events among `events` make, positive toward the
@@ -73,6 +76,9 @@ pub(super) struct TabWheel {
     picks: [Option<TabId>; IN_FLIGHT],
     /// How many of `picks` are set (at most [`IN_FLIGHT`]).
     len: usize,
+    /// How many picks in flight were dropped, older than every kept one,
+    /// for want of room: their answers are still due.
+    dropped: usize,
 }
 
 impl TabWheel {
@@ -80,9 +86,10 @@ impl TabWheel {
     /// first and last tab: notches past an end are dropped. The step is from
     /// the latest pick in flight, or from the active tab (`tabs[active]`)
     /// when none is left. An active tab that is a pick in flight answers it
-    /// and the picks before it; an active tab that is neither a pick nor
-    /// the tab they stepped on from (a click, a key) forgets them, as does a
-    /// latest pick that closed. `None` when no whole notch is due, the step
+    /// and the picks before it (see [`TabWheel::answered`] for a dropped
+    /// pick's answer); an active tab that is neither a pick nor the tab they
+    /// stepped on from (a key) forgets them, as does a latest pick that
+    /// closed. `None` when no whole notch is due, the step
     /// goes nowhere, or `active` is out of range.
     pub(super) fn step(&mut self, notches: f32, tabs: &[TabView], active: usize) -> Option<TabId> {
         let now = tabs.get(active)?.id;
@@ -142,12 +149,13 @@ impl TabWheel {
         self.forget();
     }
 
-    /// Adds `id` as the latest pick in flight, dropping the oldest when
-    /// [`IN_FLIGHT`] are kept.
+    /// Adds `id` as the latest pick in flight, dropping (and counting) the
+    /// oldest when [`IN_FLIGHT`] are kept.
     fn push(&mut self, id: TabId) {
         if self.len >= IN_FLIGHT {
             self.picks.copy_within(1.., 0);
             self.len = IN_FLIGHT - 1;
+            self.dropped = self.dropped.saturating_add(1);
         }
         if let Some(slot) = self.picks.get_mut(self.len) {
             *slot = Some(id);
@@ -155,9 +163,12 @@ impl TabWheel {
         }
     }
 
-    /// The server answered with `now` active: a pick in flight and every
-    /// pick before it are done, and the rest step on from `now`; an active
-    /// tab that is none of them forgets them all.
+    /// The server answered with `now` active: a kept pick in flight and
+    /// every pick before it (the dropped ones too) are done, and the rest
+    /// step on from `now`. An active tab that is none of the kept picks
+    /// answers the oldest dropped pick while any is due (the server answers
+    /// in order, and the dropped picks are older than the kept ones); with
+    /// none due it forgets them all.
     fn answered(&mut self, now: TabId) {
         let Some(k) = self
             .picks
@@ -165,21 +176,30 @@ impl TabWheel {
             .take(self.len)
             .position(|&p| p == Some(now))
         else {
-            self.forget();
+            if self.dropped > 0 {
+                self.dropped -= 1;
+                self.from = Some(now);
+            } else {
+                self.forget();
+            }
             return;
         };
         let done = k + 1;
         self.picks.copy_within(done.., 0);
         self.len -= done;
         self.picks[self.len..].fill(None);
+        self.dropped = 0;
         self.from = Some(now);
     }
 
-    /// Forgets the picks in flight.
-    fn forget(&mut self) {
+    /// Forgets the picks in flight, the dropped ones too: the bar calls it
+    /// when it gives a command itself (a click, a drop), so the next notch
+    /// steps from the active tab the server shows.
+    pub(super) fn forget(&mut self) {
         self.from = None;
         self.picks = [None; IN_FLIGHT];
         self.len = 0;
+        self.dropped = 0;
     }
 }
 
@@ -395,6 +415,19 @@ mod tests {
         assert_eq!(picked, [2, 3, 4, 5, 6, 7, 8, 9, 10, 11].map(tab));
         // A recent pick's answer: the next notch steps from the latest.
         assert_eq!(w.step(1.0, &tabs, 7), Some(tab(12)));
+    }
+
+    #[test]
+    fn answers_in_order_past_the_picks_kept_never_step_back() {
+        // Twenty tabs; ten notches before any answer (two more than the
+        // picks kept), then the answers arrive in order, one a frame, a
+        // notch each frame.
+        let tabs = ids(&(1..=20).collect::<Vec<_>>());
+        let mut w = TabWheel::default();
+        let actives: Vec<usize> = std::iter::repeat_n(0, 10).chain(1..10).collect();
+        let picked = spin(&mut w, &tabs, &actives);
+        let every: Vec<TabId> = (2..=20).map(tab).collect();
+        assert_eq!(picked, every, "every notch one tab, none back");
     }
 
     #[test]

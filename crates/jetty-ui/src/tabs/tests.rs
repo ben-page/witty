@@ -1438,10 +1438,26 @@ fn a_wrap_style_drag_moves_the_new_buttons_to_the_right_end() {
 
 #[test]
 fn scrolled_wrap_rows_keep_the_new_buttons_in_view() {
+    // With switching off a plain wheel scrolls the rows; with it on,
+    // Shift+wheel does.
+    for (switching, modifiers) in [
+        (false, egui::Modifiers::NONE),
+        (true, egui::Modifiers::SHIFT),
+    ] {
+        scrolled_wrap_rows_keep_the_new_buttons_in_view_with(switching, modifiers);
+    }
+}
+
+/// [`scrolled_wrap_rows_keep_the_new_buttons_in_view`] with the wheel
+/// switching tabs or not (`switching`), the scroll's wheel turned with
+/// `modifiers` held.
+fn scrolled_wrap_rows_keep_the_new_buttons_in_view_with(
+    switching: bool,
+    modifiers: egui::Modifiers,
+) {
     let all = numbered(40);
     let mut bar = Bar::new(TabStyle::Wrap, &[]);
-    // A plain wheel scrolls the rows only with switching off.
-    bar.wheel_switches = false;
+    bar.wheel_switches = switching;
     settle(&mut bar, &all);
     let max_height = bar.ui.screen.y / 3.0;
     // The rows' most height, with half a point for rounding.
@@ -1481,11 +1497,25 @@ fn scrolled_wrap_rows_keep_the_new_buttons_in_view() {
         &all,
         vec![egui::Event::PointerMoved(pos2(100.0, TAB_H / 2.0))],
     );
+    let down = egui::Event::MouseWheel {
+        unit: egui::MouseWheelUnit::Point,
+        delta: vec2(0.0, -1000.0),
+        phase: egui::TouchPhase::Move,
+        source: egui::MouseWheelSource::Wheel,
+        modifiers,
+    };
     for _ in 0..10 {
-        bar.step(&all, vec![wheel(vec2(0.0, -1000.0))]);
+        assert_eq!(
+            bar.step(&all, vec![down.clone()]),
+            None,
+            "switching {switching}"
+        );
     }
     settle(&mut bar, &all);
-    assert!(bar.rects[39].is_positive(), "scrolled to the last tab");
+    assert!(
+        bar.rects[39].is_positive(),
+        "switching {switching}: scrolled to the last tab"
+    );
     let plus = bar.labeled("New tab").expect("+");
     assert!(area.contains_rect(plus), "{plus:?} is in the bar");
     assert_eq!(plus.top(), bar.rects[39].top(), "on the bottom row's line");
@@ -2096,4 +2126,88 @@ fn a_touchpad_swipe_sideways_does_not_finish_a_notch() {
     ];
     picked.push(bar.step(&all, Vec::new()));
     assert_eq!(commands(picked), vec![]);
+}
+
+#[test]
+fn a_click_on_the_bar_forgets_the_wheels_picks() {
+    let all = five_tabs();
+    let mut bar = Bar::new(TabStyle::Scroll, &[]);
+    settle(&mut bar, &all);
+    let up = notches(vec2(0.0, 1.0), egui::Modifiers::NONE);
+    let at = bar.rects[0].center();
+    // Down then back up before any answer; both answers land in one frame,
+    // so tab 0 stays active throughout.
+    let picked = vec![
+        bar.step(&all, vec![egui::Event::PointerMoved(at)]),
+        bar.step(&all, vec![notch_down()]),
+        bar.step(&all, vec![up]),
+    ];
+    assert_eq!(
+        commands(picked),
+        vec![
+            Command::SelectTab(TabId::from(1)),
+            Command::SelectTab(TabId::from(0))
+        ]
+    );
+    // The user clicks tab 1 and the server answers it.
+    let on_1 = bar.rects[1].center();
+    let picked = click(&mut bar, &all, on_1);
+    assert_eq!(commands(picked), vec![Command::SelectTab(TabId::from(1))]);
+    bar.active = 1;
+    bar.step(&all, Vec::new());
+    // A notch down steps from the clicked tab.
+    assert_eq!(
+        bar.step(&all, vec![notch_down()]),
+        Some(Command::SelectTab(TabId::from(2)))
+    );
+}
+
+/// Whether the last frame showed all of tab `i` where it rests: none of it
+/// scrolled out of sight or under the new-tab buttons.
+fn wholly_shown(bar: &Bar, i: usize) -> bool {
+    let (seen, rest) = (bar.rects[i], resting(bar, i));
+    seen.is_positive()
+        && (seen.min - rest.min).length() < 0.5
+        && (seen.max - rest.max).length() < 0.5
+}
+
+/// Makes `bar`'s active tab the last wholly shown one with a hidden tab
+/// after it, turns a notch down over it, then makes the pick active (as the
+/// server's answer would) and settles; returns the pick's index.
+fn wheel_past_the_view(bar: &mut Bar, all: &[TabView]) -> usize {
+    let i = (0..all.len() - 1)
+        .find(|&i| wholly_shown(bar, i) && !wholly_shown(bar, i + 1))
+        .expect("a tab in view with a hidden tab after it");
+    bar.active = i;
+    settle(bar, all);
+    let at = bar.rects[i].center();
+    assert_eq!(
+        wheel_at(bar, all, at, notch_down()),
+        vec![Command::SelectTab(all[i + 1].id)]
+    );
+    assert!(!wholly_shown(bar, i + 1), "tab {} is out of view", i + 1);
+    bar.active = i + 1;
+    settle(bar, all);
+    i + 1
+}
+
+#[test]
+fn a_tab_the_wheel_selects_out_of_view_is_revealed() {
+    let (mut bar, all) = overflowing_wrap(0);
+    let picked = wheel_past_the_view(&mut bar, &all);
+    assert!(
+        wholly_shown(&bar, picked),
+        "Wrap: tab {picked} {:?} rests at {:?}",
+        bar.rects[picked],
+        resting(&bar, picked)
+    );
+    let all = numbered(30);
+    let mut bar = Bar::new(TabStyle::Scroll, &[]);
+    settle(&mut bar, &all);
+    let picked = wheel_past_the_view(&mut bar, &all);
+    assert!(
+        shown_before_new(&bar, picked),
+        "Scroll: tab {picked} {:?}",
+        bar.rects[picked]
+    );
 }

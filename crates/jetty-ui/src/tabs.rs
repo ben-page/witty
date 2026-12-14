@@ -267,8 +267,13 @@ pub fn tab_bar(
         };
         drag.finish(ui, &bar, slot.zip(over), dropped);
     }
+    let bar_picked = dropped.or(drawn.picked);
+    if bar_picked.is_some() {
+        // A click or a drop: the wheel's picks no longer say where it is.
+        cache.wheel.forget();
+    }
     TabBarResponse {
-        picked: dropped.or(drawn.picked).or(wheeled),
+        picked: bar_picked.or(wheeled),
     }
 }
 
@@ -289,8 +294,8 @@ fn wheel_switch(
     cache: &mut TabBarCache,
     dragging: bool,
 ) -> Option<Command> {
-    let over = cache.area.is_some_and(|a| ui.rect_contains_pointer(a));
-    if !model.wheel_switches || dragging || !over {
+    if !model.wheel_switches || dragging || !cache.area.is_some_and(|a| ui.rect_contains_pointer(a))
+    {
         cache.wheel.leave();
         return None;
     }
