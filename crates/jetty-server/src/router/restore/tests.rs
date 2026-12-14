@@ -1,17 +1,20 @@
 //! A restored terminal's held command, answered at a `now` the test chooses: the busy poll's timing, which the
-//! integration tests in `tests/restore.rs` cannot control.
+//! integration tests in `tests/restore.rs` cannot control; and a restore that panics, which they cannot cause.
 
+use std::sync::Arc;
 use std::time::Duration;
 
 use crossbeam_channel::{Receiver, Sender, unbounded};
+use jetty_agents::{AgentCmd, AgentService};
 use jetty_core::{
-    LayoutStore, SavedLayout, SavedPane, SavedTab, SavedTerminal, SavedWorkspace, StoreError,
-    TerminalId, WindowId,
+    AdapterId, AgentSessionId, LaunchPlan, LaunchRequest, LayoutStore, SavedAgent, SavedLayout,
+    SavedPane, SavedTab, SavedTerminal, SavedWorkspace, SessionId, SessionRecord, SessionStore,
+    StoreError, TerminalId, UnixSeconds, WindowId,
 };
 use jetty_protocol::{AttachTo, ClientMsg, ServerMsg, SplitDir};
 
 use crate::layout_saver::SAVE_DELAY;
-use crate::router::test_support::{LIVENESS, RouterHarness, config};
+use crate::router::test_support::{KeeperCalls, LIVENESS, RouterHarness, config, orphan_keeper};
 
 /// The command the restored terminal holds.
 const HELD: &str = "echo held-42";
@@ -232,4 +235,141 @@ fn a_held_command_waits_for_a_program_started_since_the_last_poll() {
         |m| matches!(m, ServerMsg::Notice { text } if text.as_str().contains("held command waits")),
     );
     assert!(told, "the window was not told the command waits");
+}
+
+/// Agents whose resume command panics, so restoring an agent's terminal panics.
+struct PanickingResume;
+
+impl AgentService for PanickingResume {
+    fn send(&self, _: AgentCmd) {}
+
+    fn launch_plan(&self, _: &AdapterId, _: &LaunchRequest) -> Option<LaunchPlan> {
+        None
+    }
+
+    fn resume_command(&self, _: &AdapterId, _: &AgentSessionId) -> Option<Vec<String>> {
+        panic!("deliberate panic in resume_command");
+    }
+}
+
+/// Recently closed holding one session.
+struct OneClosed;
+
+impl SessionStore for OneClosed {
+    fn load(&self) -> Result<Vec<SessionRecord>, StoreError> {
+        Ok(vec![SessionRecord {
+            id: SessionId::from(1),
+            cwd: None,
+            title: "closed".into(),
+            closed_at_unix: UnixSeconds(1),
+            last_command: None,
+            agent: None,
+            profile: None,
+        }])
+    }
+
+    fn save(&self, _: &[SessionRecord]) -> Result<(), StoreError> {
+        Ok(())
+    }
+}
+
+/// A workspace of two tabs: an agent's terminal with a session to resume, and terminal 5.
+fn agent_layout() -> SavedLayout {
+    let tab = |leaf: SavedTerminal| SavedTab {
+        id: None,
+        tree: SavedPane::Leaf(leaf),
+        focused: 0,
+        custom_title: None,
+    };
+    SavedLayout {
+        workspaces: vec![SavedWorkspace {
+            id: None,
+            name: "restored".into(),
+            renamed: false,
+            repo: None,
+            tabs: vec![
+                tab(SavedTerminal {
+                    title: "agent".into(),
+                    agent: Some(SavedAgent {
+                        adapter: AdapterId::new("claude-code").expect("adapter id"),
+                        session: Some(AgentSessionId::new("s-1").expect("session id")),
+                    }),
+                    ..SavedTerminal::default()
+                }),
+                tab(SavedTerminal {
+                    id: Some(TerminalId::from(5)),
+                    title: "five".into(),
+                    ..SavedTerminal::default()
+                }),
+            ],
+            active_tab: 0,
+            scratch: None,
+            shown: false,
+        }],
+    }
+}
+
+/// A harness whose restore panics (in the agent's resume command), whose keeper hands over `orphans`, and whose
+/// Recently closed holds one session; and what the keeper is asked.
+fn panicking_restore(orphans: &[u64]) -> (RouterHarness, KeeperCalls) {
+    let (tx, _saves) = unbounded();
+    let mut cfg = config();
+    cfg.agents = Arc::new(PanickingResume);
+    cfg.layouts = Box::new(SendingLayouts {
+        loads: agent_layout(),
+        saved: tx,
+    });
+    cfg.store = Box::new(OneClosed);
+    let calls = orphan_keeper(&mut cfg, orphans);
+    (RouterHarness::new(cfg), calls)
+}
+
+/// A restore that panics (#431) leaves no orphan closed: the model is rebuilt from Recently closed and every
+/// orphan goes to "Recovered", one tab each, held by the router.
+#[test]
+fn a_restore_that_panics_recovers_every_orphan() {
+    let (mut h, calls) = panicking_restore(&[5, 9]);
+
+    h.r.take_orphans();
+    h.r.restore_layouts();
+
+    let (five, nine) = (TerminalId::from(5), TerminalId::from(9));
+    for t in [five, nine] {
+        assert_eq!(
+            calls.closes(t),
+            0,
+            "terminal {t:?} was closed: {:?}",
+            calls.all()
+        );
+        assert!(h.r.terminals.get(t).is_some(), "terminal {t:?} is not held");
+    }
+    let workspaces: Vec<_> = h.r.model.workspaces().collect();
+    assert_eq!(workspaces.len(), 1, "one workspace: {workspaces:?}");
+    let recovered = workspaces[0];
+    assert_eq!(recovered.name, "Recovered");
+    let tabs: Vec<Vec<TerminalId>> = recovered
+        .tabs
+        .iter()
+        .map(|tab| tab.layout.terminals())
+        .collect();
+    assert_eq!(tabs, vec![vec![five], vec![nine]]);
+    let closed: Vec<SessionId> = h.r.model.recently_closed().iter().map(|r| r.id).collect();
+    assert_eq!(
+        closed,
+        vec![SessionId::from(1)],
+        "Recently closed lost its record"
+    );
+}
+
+/// A restore that panics with no orphan restores nothing and closes nothing.
+#[test]
+fn a_restore_that_panics_without_orphans_restores_nothing() {
+    let (mut h, calls) = panicking_restore(&[]);
+
+    h.r.take_orphans();
+    h.r.restore_layouts();
+
+    assert_eq!(h.r.model.workspaces().count(), 0);
+    assert_eq!(calls.all(), Vec::new());
+    assert_eq!(h.r.model.recently_closed().len(), 1);
 }

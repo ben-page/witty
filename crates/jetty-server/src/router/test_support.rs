@@ -500,3 +500,64 @@ fn no_watchdog(_name: String, _f: Box<dyn FnOnce() + Send>) -> io::Result<()> {
 }
 
 mod tests;
+
+/// A keeper that records what it is asked, drops the copies it is given and keeps the terminals; its first
+/// [`take_orphans`](TerminalKeeper::take_orphans) hands over one orphan per id, whose descriptors are `/dev/null`
+/// (a scripted terminal opens no PTY) and whose exit codes never come: it holds their senders.
+struct OrphanKeeper {
+    calls: KeeperCalls,
+    ids: parking_lot::Mutex<Vec<TerminalId>>,
+    exits: parking_lot::Mutex<Vec<Sender<Option<i32>>>>,
+}
+
+impl TerminalKeeper for OrphanKeeper {
+    fn register(
+        &self,
+        id: TerminalId,
+        _pid: u32,
+        _fds: (std::os::fd::OwnedFd, std::os::fd::OwnedFd),
+    ) {
+        self.calls.0.lock().push(KeeperCall::Register(id));
+    }
+
+    fn close(&self, id: TerminalId) {
+        self.calls.0.lock().push(KeeperCall::Close(id));
+    }
+
+    fn take_orphans(&self) -> Vec<Orphan> {
+        let null = || -> std::os::fd::OwnedFd {
+            std::fs::File::open("/dev/null").expect("/dev/null").into()
+        };
+        let ids = std::mem::take(&mut *self.ids.lock());
+        let mut exits = self.exits.lock();
+        ids.into_iter()
+            .map(|id| {
+                let (tx, exit) = crossbeam_channel::unbounded();
+                exits.push(tx);
+                Orphan {
+                    id,
+                    pid: 4000 + u32::try_from(id.get()).expect("a small id"),
+                    master: null(),
+                    pidfd: null(),
+                    exit,
+                }
+            })
+            .collect()
+    }
+
+    fn keeps(&self) -> bool {
+        true
+    }
+}
+
+/// Points `cfg` at a keeper that keeps the terminals and hands over, once, the orphans `ids` a crashed server left;
+/// returns what it records.
+pub(crate) fn orphan_keeper(cfg: &mut ServerConfig, ids: &[u64]) -> KeeperCalls {
+    let calls = KeeperCalls::default();
+    cfg.keeper = Arc::new(OrphanKeeper {
+        calls: calls.clone(),
+        ids: parking_lot::Mutex::new(ids.iter().copied().map(TerminalId::from).collect()),
+        exits: parking_lot::Mutex::new(Vec::new()),
+    });
+    calls
+}

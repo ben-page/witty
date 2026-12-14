@@ -1,9 +1,10 @@
 //! Saved workspace layouts (ADR-0034): restored at start as detached workspaces with fresh shells, or with the
-//! terminals a crashed server left taken over in their places (ADR-0037); saved as they change, kept through a
-//! restart, cleared by Quit and End Everything; and a restored terminal's held command, run or dismissed when its
-//! window answers the re-run prompt.
+//! terminals a crashed server left taken over in their places (ADR-0037); a file whose restore panics is cleared,
+//! and every terminal taken over then goes to the "Recovered" workspace, so none is closed; saved as they change,
+//! kept through a restart, cleared by Quit and End Everything; and a restored terminal's held command, run or
+//! dismissed when its window answers the re-run prompt.
 
-use jetty_core::{CommandPhase, Effect, TerminalId, WindowId};
+use jetty_core::{CommandPhase, Effect, Model, SavedLayout, TerminalId, WindowId};
 use jetty_protocol::ServerMsg;
 
 use super::Router;
@@ -24,8 +25,9 @@ impl Router {
     }
 
     /// Restores the layouts loaded at start, once, taking over the terminals the keeper handed over: each in the
-    /// place its id has in the layouts, the rest in a workspace named "Recovered" (`Model::restore`). Any the model
-    /// did not take, and all of them if the restore panics, are closed in the keeper.
+    /// place its id has in the layouts, the rest in a workspace named "Recovered" (`Model::restore`). If the restore
+    /// panics, the saved layouts are cleared and every one goes to "Recovered"
+    /// ([`recover_orphans`](Self::recover_orphans)). Any the model did not take are closed in the keeper.
     pub(super) fn restore_layouts(&mut self) {
         let Some(saved) = self.to_restore.take() else {
             return;
@@ -37,12 +39,13 @@ impl Router {
         let count = saved.workspaces.len();
         let (model, agents) = (&mut self.model, &self.agents);
         let resume = |a: &_, s: &_| agents.resume_command(a, s);
-        // A file that makes the restore panic must not make every later start panic: it is replaced by an empty one.
         let Some(fx) = contained("restoring the saved layouts", || {
             model.restore(saved, &adopted, &resume, self.now.unix)
         }) else {
+            // A file that makes the restore panic must not make every later start panic: it is replaced by an
+            // empty one.
             self.persist.save_layout(self.layouts.clear());
-            self.terminals.close_orphans_left();
+            self.recover_orphans(&adopted);
             return;
         };
         tracing::info!(
@@ -51,6 +54,29 @@ impl Router {
             "restored the saved workspace layouts"
         );
         self.apply(fx);
+        self.terminals.close_orphans_left();
+    }
+
+    /// After the restore of the saved layouts panicked: rebuilds the model, whose invariants the panic may have
+    /// broken, from its Recently closed list (empty if reading it panics too), and takes over every orphan
+    /// `adopted` into "Recovered", one tab each. Only if that panics too are they closed in the keeper.
+    fn recover_orphans(&mut self, adopted: &[TerminalId]) {
+        let recent = contained("reading Recently closed after a failed restore", || {
+            self.model.recently_closed().to_vec()
+        })
+        .unwrap_or_default();
+        self.model = Model::new(recent).with_name_seed(super::name_seed());
+        let (model, agents) = (&mut self.model, &self.agents);
+        let resume = |a: &_, s: &_| agents.resume_command(a, s);
+        if let Some(fx) = contained("recovering the terminals taken over", || {
+            model.restore(SavedLayout::default(), adopted, &resume, self.now.unix)
+        }) {
+            tracing::warn!(
+                taken_over = adopted.len(),
+                "the saved layouts could not be restored; every terminal taken over is in \"Recovered\""
+            );
+            self.apply(fx);
+        }
         self.terminals.close_orphans_left();
     }
 
