@@ -157,7 +157,7 @@ impl Twins {
                 outputs,
             } = s;
             let mut out = ctx.run_ui(raw, |ui| {
-                outputs.begin_frame(|| AtlasState::of(ui));
+                outputs.begin_frame(|| AtlasState::of(ui), true);
                 let mut f = PanelFrame {
                     term: term(),
                     colors: &colors(),

@@ -52,7 +52,8 @@ fn line_at(text: &str, at: usize) -> Range<usize> {
 
 /// The pointer's, Escape's and copy's effects on `state`'s selection,
 /// whose text's content `resp` covers from `origin` (on screen), `view` of it
-/// shown. A drag beyond the view scrolls a row at a time.
+/// shown. A drag beyond the view scrolls a row at a time. Escape and copy act
+/// only when `keys` (the frame's keys are the window's, not a dialog's).
 pub(super) fn select(
     ui: &Ui,
     resp: &egui::Response,
@@ -60,16 +61,17 @@ pub(super) fn select(
     view: Rect,
     text: &str,
     state: &mut OutputState,
+    keys: bool,
 ) {
     let (pressed, down, escape, copy) = ui.input(|i| {
-        let copy = i
-            .events
-            .iter()
-            .any(|e| matches!(e, Event::Copy | Event::Cut));
+        let copy = keys
+            && i.events
+                .iter()
+                .any(|e| matches!(e, Event::Copy | Event::Cut));
         (
             i.pointer.primary_pressed(),
             i.pointer.primary_down(),
-            i.key_pressed(Key::Escape),
+            keys && i.key_pressed(Key::Escape),
             copy,
         )
     });

@@ -57,13 +57,18 @@ pub(in crate::app) struct OutputCache {
     galleys: LayoutCache<Arc<Galley>, (TerminalId, u64, usize)>,
     outputs: HashMap<OutputId, OutputState>,
     frame: u64,
+    /// Whether this frame's keys are the window's: false while a dialog
+    /// owns the input, whose Escape and copy are not a selection's.
+    keys: bool,
 }
 
 impl OutputCache {
     /// Starts a frame; `atlas` is read as [`LayoutCache::begin_frame`] reads
-    /// it.
-    pub(in crate::app) fn begin_frame(&mut self, atlas: impl FnOnce() -> AtlasState) {
+    /// it. `keys`: whether the frame's keys are the window's (no dialog owns
+    /// the input); only then do Escape and copy act on a selection.
+    pub(in crate::app) fn begin_frame(&mut self, atlas: impl FnOnce() -> AtlasState, keys: bool) {
         self.frame += 1;
+        self.keys = keys;
         self.galleys.begin_frame(atlas);
     }
 
@@ -89,6 +94,7 @@ impl OutputCache {
             galleys,
             outputs,
             frame,
+            keys,
         } = self;
         let state = outputs
             .entry(id)
@@ -161,7 +167,7 @@ impl OutputCache {
         let (rect, resp) = ui.allocate_exact_size(vec2(wide, y), sense);
         let origin = rect.min;
         resp.widget_info(|| WidgetInfo::labeled(Role::Label, ui.is_enabled(), text));
-        select(ui, &resp, origin, view, text, state);
+        select(ui, &resp, origin, view, text, state, *keys);
 
         let selected = state.selected();
         for (i, top, galley) in state.shown.drain(..) {
@@ -212,6 +218,12 @@ impl OutputCache {
     #[cfg(test)]
     fn galleys(&self) -> usize {
         self.galleys.len()
+    }
+
+    /// Whether any output drawn has a selection.
+    #[cfg(test)]
+    pub(in crate::app) fn has_selection(&self) -> bool {
+        self.outputs.values().any(|s| s.selection.is_some())
     }
 
     /// Output `id`'s content height as its scroll area takes it.

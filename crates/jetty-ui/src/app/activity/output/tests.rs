@@ -91,7 +91,7 @@ impl Out {
             ..
         } = self;
         let mut out = ctx.run_ui(raw, |ui| {
-            outputs.begin_frame(|| AtlasState::of(ui));
+            outputs.begin_frame(|| AtlasState::of(ui), true);
             let rect = area(*width);
             ui.scope_builder(
                 UiBuilder::new()

@@ -149,8 +149,10 @@ pub(super) fn chord_button(
     text: &str,
     enabled: bool,
 ) -> Response {
-    // A disabled page (a pending Save) disables the button too.
-    let enabled = enabled && ui.is_enabled();
+    // A disabled page (a pending Save) disables the button too; an
+    // invisible one (egui's sizing pass, which also disables) does not end
+    // a recording.
+    let enabled = enabled && (ui.is_enabled() || !ui.is_visible());
     let recording = enabled && recorder.recording() == Some(owner);
     let label = if recording { PRESS_A_KEY } else { text };
     let resp = ui

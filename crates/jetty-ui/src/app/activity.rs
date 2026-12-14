@@ -24,6 +24,7 @@ use super::{ClientApp, Server};
 use crate::activity::{commands, commands_pill};
 use crate::chrome::ChromeColors;
 use crate::command::{Command, PanelItem};
+use crate::key_mode::InputOwner;
 use crate::mirror::{Mirror, PaneRect};
 
 mod output;
@@ -167,8 +168,11 @@ impl ClientApp {
     /// close button); sends output requests for rows expanded this frame.
     pub(super) fn draw_activity_panels(&mut self, ui: &mut Ui) -> Option<Command> {
         let atlas = || AtlasState::of(ui);
+        // A dialog's Escape (a recording shortcut's, say) and copy are not a
+        // selection's: the panels draw before the dialog takes its keys.
+        let keys = !matches!(self.input_owner(), InputOwner::Dialog);
         let outputs = &mut self.activity_outputs;
-        outputs.begin_frame(atlas);
+        outputs.begin_frame(atlas, keys);
         if self.mirror.panels().is_empty() {
             outputs.end_frame(atlas);
             return None;
