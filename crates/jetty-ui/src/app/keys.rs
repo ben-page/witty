@@ -570,7 +570,7 @@ select_mode            -                      -                      SelectMode(
 show_shortcuts         ShowShortcuts          ShowShortcuts          ShowShortcuts                  ShowShortcuts                  ShowShortcuts                  ShowShortcuts                   ShowShortcuts                  ShowShortcuts                  ShowShortcuts
 open_user_guides       OpenUserGuides         OpenUserGuides         OpenUserGuides                 OpenUserGuides                 OpenUserGuides                 OpenUserGuides                  OpenUserGuides                 OpenUserGuides                 OpenUserGuides
 toggle_jetty_mode      ToggleJettyMode        ToggleJettyMode        ToggleJettyMode                ToggleJettyMode                ToggleJettyMode                ToggleJettyMode                 ToggleJettyMode                ToggleJettyMode                ToggleJettyMode
-show_tab_markers       ShowTabMarkers              ShowTabMarkers              ShowTabMarkers                      ShowTabMarkers                      ShowTabMarkers                      ShowTabMarkers                       ShowTabMarkers                      ShowTabMarkers                      ShowTabMarkers
+show_tab_markers       ShowTabMarkers         ShowTabMarkers         ShowTabMarkers                 ShowTabMarkers                 ShowTabMarkers                 ShowTabMarkers                  ShowTabMarkers                 ShowTabMarkers                 ShowTabMarkers
 show_about             ShowAbout              ShowAbout              ShowAbout                      ShowAbout                      ShowAbout                      ShowAbout                       ShowAbout                      ShowAbout                      ShowAbout
 ";
 

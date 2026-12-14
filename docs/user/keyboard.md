@@ -283,9 +283,9 @@ These actions have no shortcut until you bind one: `paste_raw` (paste with contr
 `promote_scratch`, `promote_pane`, `move_tab_to_new_window`, `close_window`, `quit_all`, `resize_left`,
 `resize_right`, `resize_up`, `resize_down`, `close_tab`, `rename_tab`, `reopen_closed`, `new_workspace`,
 `rename_workspace`, `end_workspace` (ends this window's workspace, after asking; see
-[ending a workspace](workspaces.md#ending-a-workspace)), `show_shortcuts`, `open_user_guides`, `show_tab_markers` (the Tab markers legend), `show_about`,
-`save_font_size`, `close_other_tabs`, `tab_style_wrap`, `tab_style_scroll`, `tab_position_top`,
-`tab_position_bottom`.
+[ending a workspace](workspaces.md#ending-a-workspace)), `show_shortcuts`, `open_user_guides`,
+`show_tab_markers` (the Tab markers legend), `show_about`, `save_font_size`, `close_other_tabs`, `tab_style_wrap`,
+`tab_style_scroll`, `tab_position_top`, `tab_position_bottom`.
 (`resize_left` and the other three move the focused pane's edge; resize mode uses the arrows, Enter and Esc.)
 
 ## Input methods

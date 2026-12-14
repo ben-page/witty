@@ -40,9 +40,10 @@
 //! menu bar from the keyboard), `command` (menu and palette commands, and the
 //! window's facts for them), `profiles` (starting a launch), `requests`
 //! (asking the server for the selected text and the word at a click),
-//! `dialog` (the modal dialogs' type), `dialogs` (their dispatcher), `dialog_slot` (the one owner
-//! of opening and closing them), `dialog_frame` (the frame they share),
-//! `help` (the Help menu's dialogs), `tab_markers` (the Tab markers legend), `consent`, `held_dialog`, `name_dialog`,
+//! `dialog` (the modal dialogs' type), `dialogs` (their dispatcher),
+//! `dialog_slot` (the one owner of opening and closing them), `dialog_frame`
+//! (the frame they share), `help` (the Help menu's dialogs), `tab_markers`
+//! (the Tab markers legend), `consent`, `held_dialog`, `name_dialog`,
 //! `paste_dialog` and `reopen` (those dialogs' views and builders),
 //! `galley_cache` (long text laid out once for the activity panel and the
 //! consent dialog), `client_state` (saving the scratch height and the
