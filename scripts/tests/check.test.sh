@@ -10,11 +10,12 @@ SYS_PATH="/usr/local/bin:/usr/bin:/bin"
 ok()  { PASS=$((PASS+1)); echo "PASS $1"; }
 bad() { FAIL=$((FAIL+1)); FAILED+=("$1"); echo "FAIL $1: $2"; }
 # Points D at a throwaway tree holding copies of check.sh and install.sh, a stub scripts/tests/run-all.sh (the real
-# one would recurse into this suite) and a stand-in cargo in $D/bin. $D/cargo.log has one line per cargo call.
+# one would recurse into this suite), two library crate directories (crates/jetty-a, crates/jetty-b) and a stand-in
+# cargo in $D/bin. $D/cargo.log has one line per cargo call.
 # CARGO_FAILS=<word> makes the stand-in cargo fail on a call whose arguments contain <word>. CARGO_TREE_OUT=<text> is
 # what a `cargo tree` call prints (nothing by default).
 sandbox() {
-  D="$TMP/$1"; mkdir -p "$D/bin" "$D/tree/scripts/tests"
+  D="$TMP/$1"; mkdir -p "$D/bin" "$D/tree/scripts/tests" "$D/tree/crates/jetty-a" "$D/tree/crates/jetty-b"
   cp "$HERE/scripts/check.sh" "$HERE/scripts/install.sh" "$D/tree/scripts/"
   printf '#!/bin/sh\necho "run-all" >>"%s/cargo.log"\n' "$D" >"$D/tree/scripts/tests/run-all.sh"
   cat >"$D/bin/cargo" <<STUB
@@ -113,11 +114,26 @@ t_a_macos_build_break_fails_the_gate() {
 }
 t_the_docs_build_with_warnings_denied_before_the_tests() {
   sandbox l; out="$(run)"; rc=$?
-  line="$(grep -e '^doc ' "$D/cargo.log")"
+  line="$(grep -e '^doc .*--workspace' "$D/cargo.log")"
   [ $rc -eq 0 ] && [ "$(wc -l <<<"$line")" -eq 1 ] && grep -q -e '--locked' <<<"$line" \
     && grep -q -e '--workspace' <<<"$line" && grep -q -e '--no-deps' <<<"$line" \
     && ! grep -q -e '--document-private-items' <<<"$line" && [ "$(cat "$D/docflags")" = "-D warnings" ] \
-    && [ "$(grep -n -e '^doc ' "$D/cargo.log" | cut -d: -f1)" -lt "$(grep -n -e '^test' "$D/cargo.log" | cut -d: -f1)" ] \
+    && [ "$(grep -n -e '^doc .*--workspace' "$D/cargo.log" | cut -d: -f1)" -lt "$(grep -n -e '^test' "$D/cargo.log" | cut -d: -f1)" ] \
+    && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "rc=$rc log=$(cat "$D/cargo.log") out=$out"
+}
+t_each_library_crate_is_documented_alone() {
+  sandbox o; out="$(run)"; rc=$?
+  ws="$(grep -n -e '^doc --locked --workspace' "$D/cargo.log" | cut -d: -f1)"
+  a="$(grep -n -x -e 'doc --locked -p jetty-a --no-deps' "$D/cargo.log" | cut -d: -f1)"
+  b="$(grep -n -x -e 'doc --locked -p jetty-b --no-deps' "$D/cargo.log" | cut -d: -f1)"
+  t="$(grep -n -e '^test' "$D/cargo.log" | cut -d: -f1)"
+  [ $rc -eq 0 ] && [ -n "$a" ] && [ -n "$b" ] && [ "$ws" -lt "$a" ] && [ "$b" -lt "$t" ] \
+    && [ "$(cat "$D/docflags")" = "-D warnings" ] \
+    && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "rc=$rc log=$(cat "$D/cargo.log") out=$out"
+}
+t_a_crate_alone_doc_error_fails_the_gate() {
+  sandbox p; out="$(CARGO_FAILS="-p jetty-a --no-deps" run)"; rc=$?
+  [ $rc -ne 0 ] && grep -q -e '^doc --locked -p jetty-a' "$D/cargo.log" && ! grep -q -e '^test' "$D/cargo.log" \
     && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "rc=$rc log=$(cat "$D/cargo.log") out=$out"
 }
 t_a_doc_error_fails_the_gate() {
@@ -139,6 +155,8 @@ t_the_gate_runs_every_step_in_order() {
     echo "clippy --locked --target x86_64-pc-windows-gnu -p jetty-platform -p jetty-core -p jetty-protocol -p jetty-vt -p jetty-term -p jetty-dbus -p jetty-latency-probe --features jetty-platform/window-session -- -D warnings"
     echo "clippy --locked --target aarch64-apple-darwin -p jetty-platform -p jetty-core -p jetty-protocol -p jetty-vt -p jetty-term -p jetty-dbus -p jetty-latency-probe -p jetty-config -p jetty-persist -p jetty-preview -p jetty-render -p jetty-tray --features jetty-platform/window-session -- -D warnings"
     echo "doc --locked --workspace --no-deps"
+    echo "doc --locked -p jetty-a --no-deps"
+    echo "doc --locked -p jetty-b --no-deps"
     echo "test --locked --workspace"
     echo "deny --locked check"
   } >"$D/expected.log"
