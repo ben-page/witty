@@ -117,7 +117,8 @@ pub enum StatusInput {
     /// Whether a shell (not another program) owns the foreground. The shell's return ends a
     /// running command's Working and its pending `long_running` timer; a command that counted as
     /// working still gives Done or Failed when it finishes, and a program after the return counts
-    /// from its own start.
+    /// from its own start (so in `a && b`, a sample that sees the shell between the two drops
+    /// Working until `b` has run `long_running`).
     ForegroundShell(bool),
     /// Whether the terminal is on screen.
     Visible(bool),

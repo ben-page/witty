@@ -33,7 +33,8 @@ notification.
 - **Needs you** also comes from a bell, or from a program's own desktop notification (OSC 9, 99 or 777), while a
   program other than your shell is in the foreground and it has sent no status report of its own.
 - **Working** also comes from a command that has run for 10 seconds with a program in the foreground, and ends when
-  your shell is back in the foreground.
+  your shell is back in the foreground, even for a moment between two programs of one command line (`a && b`):
+  Working then returns once the next program has run for 10 seconds.
 - **Done** and **Failed** also come from the end of such a Working command: Failed when it exits with an error, Done
   otherwise. Jetty sees commands start and end through [shell integration](shell-integration.md).
 - **Gone quiet** comes from a program, not your shell, that printed for at least 2 seconds and then printed nothing for

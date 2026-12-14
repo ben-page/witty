@@ -1,7 +1,7 @@
 use super::*;
 
-/// The events the coalescing property draws its sequences from: Task 6's
-/// alphabet in jetty-term's `batch/tests.rs`.
+/// The events the coalescing property draws its sequences from: the same
+/// alphabet as jetty-term's `batch/tests/property.rs`.
 fn alphabet() -> [TermEvent; 7] {
     use ReportState::{Clear, Done, Working};
     let report = |id: &str, state| {
