@@ -28,8 +28,8 @@ on 2026-12-07.
   `git rev-parse --abbrev-ref HEAD` (`HEAD` means detached; then `git rev-parse --short=7 HEAD`; exit 128 means an
   unborn branch, shown as unknown). Discovery is cached per folder (256 entries, cleared when full). An entry is
   used only while its `HEAD` reads and no folder from the cached folder's canonical path up to, but not including,
-  the worktree root has a `.git` entry (a nested repo or submodule created since). So a refresh in a known repo is a
-  few small file reads and no process.
+  the worktree root has a `.git` entry (a nested repo or submodule created since); a folder whose canonical path is
+  not under the worktree root is not walked. So a refresh in a known repo is a few small file reads and no process.
   - Evidence (git 2.56.1, 2026-12-07): 50 runs of the discovery call took 47 ms in all, about 0.94 ms each (warm
     cache, load average 1.1). In a bare repo and inside `.git`, rev-parse prints the first four lines and then exits
     128 at `--show-toplevel`, so one call covers every case. A `git init --ref-format=reftable` repo has the
@@ -142,6 +142,22 @@ on 2026-12-07.
   find windows opening on a move intrusive.
 - **Create the tab at once and move it when its context arrives (D7).** Simpler, but the tab flickers in one workspace
   and then jumps. Right instead if the wait is noticed, for example with a slow `git` making new tabs take 250 ms.
+- **Run the whole lookup on a worker thread, not each filesystem call (#281).** Simpler, but while a lookup is stuck
+  the provider, with its cache and back-off, is stuck with it, so every folder loses context. Right instead if the
+  provider's state moved out of the lookup, so a fresh provider could serve the other folders.
+- **A worker thread per folder (#281).** A thread pool, which "one child at a time" rules out. Right instead if many
+  folders on one slow mount make the shared worker's 1 s deadlines a visible lag.
+- **A shorter probe deadline, or no cap on stuck calls (#281).** A shorter deadline marks slow but healthy network
+  folders as stuck; with no cap, the folders of one dead mount leak threads without bound. Right instead if real
+  mounts show healthy calls well under 1 s, or if blocking by mount (#611) makes the cap unreachable.
+- **A stuck call means "not a repository" (#281).** It would clear a correct context because a mount is slow. Never
+  right: unknown keeps the last context.
+- **Expire cached folders after a time, or always rediscover (#92).** A time limit is still stale inside its window and
+  starts `git` at each expiry; always rediscovering starts `git` on every refresh. Right instead if the walk's cost
+  shows in profiles (deep folders on a slow filesystem).
+- **`resolve` returns the watched files with the fact (#93).** Right too, but it changes the `jetty-core` port and
+  every provider for no change in behaviour; `watch` now answers only for the fact the last `resolve` returned. Right
+  instead if a second provider needs `watch` called out of order.
 - **The server reads the workspace settings from `config.toml`.** It costs a second watcher and lets the two sides
   disagree mid-reload. Right instead if a server-side behaviour needs the prefs with no client attached, such as
   placement during a restore with no window open.
@@ -179,7 +195,8 @@ on 2026-12-07.
   its name, and nothing told the user the workspace and its only terminal disagreed.
 
 - 2026-12-14 (#281, #92): in Decision, "Discovery through the installed `git`", the cache sentence gains the nested
-  `.git` check, and the defensive wrapper gains "Filesystem probes have a deadline". Replaced:
+  `.git` check, the defensive wrapper gains "Filesystem probes have a deadline", and Alternatives considered gains
+  the six alternatives marked #281, #92 and #93. Replaced:
 
   > Discovery is cached per folder (256 entries, cleared when full) and an entry is
   > revalidated by reading `HEAD`, so a refresh in a known repo is one small file read and no process.
