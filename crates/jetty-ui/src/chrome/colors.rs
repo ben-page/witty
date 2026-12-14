@@ -36,7 +36,8 @@ pub struct ChromeColors {
     pub field: Color32,
     /// A field's 1-point border.
     pub field_edge: Color32,
-    /// A hovered widget's fill: a step from `menu_bar` toward the text.
+    /// A hovered widget's fill: a step from `menu_bar` toward the text, kept
+    /// apart from the well too (a hovered Overview row off a card).
     pub hover: Color32,
     /// A pressed or active widget's fill: past `hover`.
     pub active: Color32,
@@ -87,7 +88,8 @@ pub struct ChromeColors {
     /// An Overview card's header strip: a step from `card` toward the text
     /// (lighter on a dark chrome, darker on a light one).
     pub card_header: Color32,
-    /// An Overview card's 1-point border.
+    /// An Overview card's 1-point border, over a selected header's
+    /// `tab_active` too.
     pub card_edge: Color32,
     /// The Overview's live preview's 1-point border.
     pub preview_edge: Color32,
@@ -124,10 +126,10 @@ pub struct ChromeColors {
     pub text: Color32,
     /// De-emphasised text: the scheme's bright black, or `text` toward the
     /// background where bright black reads stronger than `text`; never reads
-    /// stronger than `text`. Guarded only against `menu_bar`, `well`, `popup`
-    /// and `menu`: draw it on unfilled chrome, in pop-ups and in menus, never
-    /// on a `hover` or `active` fill (use `text` there, or `card_dim` in an
-    /// Overview card).
+    /// stronger than `text`. Guarded only against `menu_bar`, `well`, `popup`,
+    /// `menu` and `field`: draw it on unfilled chrome, in pop-ups, in menus
+    /// and as a field's placeholder, never on a `hover` or `active` fill (use
+    /// `text` there, or `card_dim` in an Overview card).
     pub dim: Color32,
     /// De-emphasised text inside an Overview card, from the same source as
     /// `dim`; readable on `card`, `card_header`, `tab_hover` and `tab_active`
@@ -461,11 +463,12 @@ pub fn chrome_colors(scheme: &ColorScheme) -> ChromeColors {
         tab_text: color32(guard(mix(fg, bg, 0.10), &[tab, tab_hover])),
         strong: color32(outread(strong, text, &unfilled, dark)),
         text: color32(text),
+        // Also a field's placeholder (the Overview's search box).
         dim: color32(dim_text(
             scheme.palette[8],
             text,
             (menu_bar, bg),
-            &unfilled,
+            &[menu_bar, well, popup, menu, field],
             dark,
         )),
         card_dim: color32(dim_text(

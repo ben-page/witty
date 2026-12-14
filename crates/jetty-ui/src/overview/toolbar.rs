@@ -92,8 +92,9 @@ pub(super) fn toolbar(
     clicks
 }
 
-/// The painted search box, `width` wide: a magnifier, the query (or the
-/// placeholder) with the input method's `preedit` after it
+/// The painted search box, `width` wide, a field (`field`, bordered in
+/// `field_edge`): a magnifier, the query (or the `dim` placeholder) with the
+/// input method's `preedit` after it
 /// ([`field_text::job`]) and, with the keyboard in it, a caret. Returns
 /// whether it was clicked, and with the keyboard in it, the box's rect and
 /// the caret's.
@@ -107,7 +108,8 @@ fn search_box(
 ) -> (bool, Option<(Rect, Rect)>) {
     let (r, resp) = ui.allocate_exact_size(vec2(width, SEARCH_H), Sense::click());
     let painter = ui.painter_at(r.expand(2.0));
-    painter.rect_filled(r, CornerRadius::same(6), c.hover);
+    let edge = Stroke::new(crate::chrome::EDGE_W, c.field_edge);
+    painter.rect(r, CornerRadius::same(6), c.field, edge, StrokeKind::Inside);
     let glass = pos2(r.left() + 14.0, r.center().y - 1.0);
     let stroke = Stroke::new(1.5, c.text);
     painter.circle_stroke(glass, 4.5, stroke);

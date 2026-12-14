@@ -55,6 +55,12 @@ fn surface_pairs(c: &ChromeColors, bg: Color32) -> Vec<(&'static str, Color32, C
         ("field/well", c.field, c.well),
         ("card/well", c.card, c.well),
         ("popup/terminal", c.popup, bg),
+        // A dialog over the settings pane or the Overview sheet.
+        ("well/popup", c.well, c.popup),
+        // A field in a dialog: the name dialog's, the settings search.
+        ("field/popup", c.field, c.popup),
+        // A hovered Overview row off a card, on the sheet.
+        ("hover/well", c.hover, c.well),
         ("scroll_thumb/scroll_track", c.scroll_thumb, c.scroll_track),
         // A scroll bar's track on the settings pane and the Overview sheet,
         // a dialog, the activity panel, a menu's list and an output's box.
@@ -113,6 +119,8 @@ fn edge_pairs(c: &ChromeColors, bg: Color32) -> Vec<(&'static str, Color32, Colo
         ("card_edge/card", c.card_edge, c.card),
         ("card_edge/card_header", c.card_edge, c.card_header),
         ("card_edge/well", c.card_edge, c.well),
+        // A selected workspace header's border, over its fill.
+        ("card_edge/tab_active", c.card_edge, c.tab_active),
         ("preview_edge/terminal", c.preview_edge, bg),
         ("preview_edge/well", c.preview_edge, c.well),
     ]
@@ -172,7 +180,12 @@ fn text_matrix(c: &ChromeColors) -> Vec<(&'static str, Color32, Vec<Color32>)> {
                 c.pill_on,
             ],
         ),
-        ("dim", c.dim, vec![c.menu_bar, c.well, c.popup, c.menu]),
+        // A field's placeholder: the Overview's search box.
+        (
+            "dim",
+            c.dim,
+            vec![c.menu_bar, c.well, c.popup, c.menu, c.field],
+        ),
         ("tab_text", c.tab_text, vec![c.tab, c.tab_hover]),
         (
             "card_dim",
@@ -279,6 +292,8 @@ fn pointer_states_keep_their_gap_from_the_rest_fill() {
         let c = chrome_colors(&s);
         for (what, state, rest) in [
             ("hover/menu_bar", c.hover, c.menu_bar),
+            // A hovered Overview row off a card, on the sheet.
+            ("hover/well", c.hover, c.well),
             ("active/hover", c.active, c.hover),
             ("popup_hover/popup", c.popup_hover, c.popup),
             ("button_hover/button", c.button_hover, c.button),

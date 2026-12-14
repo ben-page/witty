@@ -85,13 +85,13 @@ const WELL_ROOM: f32 = 0.09;
 pub(crate) enum Role {
     Bg,
     MenuBar,
+    Popup,
+    Well,
     Hover,
     Active,
-    Popup,
     PopupHover,
     Menu,
     MenuHover,
-    Well,
     Field,
     Tab,
     TabHover,
@@ -212,26 +212,27 @@ use Role as R;
 const TABLE: [Spec; COUNT - 1] = [
     // The menu bar and dialogs are raised; menus sit a shade away from the text.
     surface(R::MenuBar, 0.057),
-    // Pointer states keep a gap from the fill they change, toward the text,
-    // or away from it where the text would not read there.
-    // A press steps on from the hover, the way the hover went; the hover keeps
-    // room for it.
-    Spec {
-        room: ACTIVE_STEP + SETTLE_ROOM,
-        ..toward(R::Hover, R::MenuBar, 0.035).apart(&[R::MenuBar])
-    },
-    toward(R::Active, R::Hover, ACTIVE_STEP).apart(&[R::Hover]),
     surface(R::Popup, 0.046),
-    toward(R::PopupHover, R::Popup, 0.045).apart(&[R::Popup]),
-    // A shade further from the text than the terminal, and past the bar
-    // where the bar is further.
-    toward(R::Menu, R::Bg, -0.02).apart(&[R::MenuBar]),
-    toward(R::MenuHover, R::Menu, 0.06).apart(&[R::Menu]),
     // One recessed well: the tab bar, the settings pane, the Overview sheet.
     Spec {
         room: WELL_ROOM,
         ..surface(R::Well, -0.02).apart(&[R::MenuBar, R::Popup])
     },
+    // Pointer states keep a gap from the fill they change, toward the text,
+    // or away from it where the text would not read there.
+    // A press steps on from the hover, the way the hover went; the hover keeps
+    // room for it. The hover also fills an Overview row off a card, on the
+    // well.
+    Spec {
+        room: ACTIVE_STEP + SETTLE_ROOM,
+        ..toward(R::Hover, R::MenuBar, 0.035).apart(&[R::MenuBar, R::Well])
+    },
+    toward(R::Active, R::Hover, ACTIVE_STEP).apart(&[R::Hover]),
+    toward(R::PopupHover, R::Popup, 0.045).apart(&[R::Popup]),
+    // A shade further from the text than the terminal, and past the bar
+    // where the bar is further.
+    toward(R::Menu, R::Bg, -0.02).apart(&[R::MenuBar]),
+    toward(R::MenuHover, R::Menu, 0.06).apart(&[R::Menu]),
     // Fields are the terminal's own background, raised from the well.
     Spec {
         chroma: 1.0,
@@ -265,8 +266,13 @@ const TABLE: [Spec; COUNT - 1] = [
         ],
     ),
     edge(R::FieldEdge, 0.163, &[R::Field, R::Well, R::Popup]),
-    // Around a card's body and its header strip, on the Overview sheet.
-    edge(R::CardEdge, 0.125, &[R::Card, R::CardHeader, R::Well]),
+    // Around a card's body and its header strip, on the Overview sheet, and
+    // over a selected header's fill.
+    edge(
+        R::CardEdge,
+        0.125,
+        &[R::Card, R::CardHeader, R::TabActive, R::Well],
+    ),
     edge(R::PreviewEdge, 0.163, &[R::Bg, R::Well]),
     // The × button's hover fill, clear of every tab fill it shows on; its
     // glyph is text.

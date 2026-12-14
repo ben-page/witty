@@ -1,6 +1,7 @@
 //! The Overview's look through the real `ClientApp` (see `test_support`): the
 //! sheet is the recessed well, with a scrim over a window with a workspace and
-//! none in a window without one; its workspace cards and their headers are
+//! none in a window without one; its search box is a bordered field; its
+//! workspace cards and their headers are
 //! raised on it and bordered; the live preview is edged, and outlined in the
 //! keyboard's colour while it has the keys.
 
@@ -208,4 +209,29 @@ fn a_selected_row_off_a_card_reads() {
         let r = contrast32(c, app.chrome.tab_active);
         assert!(r >= MIN_CONTRAST, "{c:?} reads {r:.2}");
     }
+}
+
+#[test]
+fn the_search_box_is_a_bordered_field() {
+    // At rest, with an empty query: the box is filled in `field` and bordered
+    // in `field_edge`, and its placeholder is `dim`, guarded on `field`.
+    let mut app = styled(with_overview());
+    let out = app.frame(FrameIn::new(vec![egui::Event::PointerGone]).after(0.1));
+    let c = app.chrome;
+    let toolbar = frame::layout(AREA, AREA, true).toolbar;
+    let boxes: Vec<&RectShape> = rects(&out)
+        .into_iter()
+        .filter(|r| toolbar.contains_rect(r.rect) && r.fill == c.field)
+        .collect();
+    let [field] = boxes[..] else {
+        panic!("one field in the toolbar: {boxes:?}");
+    };
+    assert_eq!(
+        field.stroke,
+        egui::Stroke::new(crate::chrome::EDGE_W, c.field_edge)
+    );
+    assert!(
+        text_colors(&out, field.rect).contains(&c.dim),
+        "the placeholder is dim"
+    );
 }
