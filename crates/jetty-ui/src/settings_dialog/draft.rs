@@ -5,8 +5,8 @@
 use std::collections::BTreeMap;
 
 use jetty_config::{
-    Action, Entry, Profile, SettingEdit, SettingValue, Settings, ShortcutOwner, entries, entry,
-    profile_problems,
+    Action, Chord, Entry, Profile, SettingEdit, SettingValue, Settings, ShortcutOwner, entries,
+    entry, profile_problems,
 };
 
 use super::list_op::ListOp;
@@ -178,6 +178,20 @@ impl Draft {
             self.revision += 1;
         }
         changed
+    }
+
+    /// Gives the action `a` the chord `chord` (`None`: unbound) and frees
+    /// each of `holders`' chords (an action is left unbound, a profile made
+    /// Automatic), as one change: the Shortcuts page's Replace.
+    pub(crate) fn set_shortcut_freeing(
+        &mut self,
+        a: Action,
+        chord: Option<Chord>,
+        holders: &[ShortcutOwner],
+    ) {
+        self.free(holders);
+        self.shortcuts.set(&self.base, a, chord);
+        self.revision += 1;
     }
 
     /// [`Self::set_profile`], as part of a change already counted.

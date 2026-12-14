@@ -177,20 +177,8 @@ fn replace(d: &mut SettingsDialog, q: &ShortcutQuestion) -> bool {
         // Refused now (a reload's `[menus]`): nothing to give.
         _ => return false,
     };
-    let base = d.draft.base().clone();
-    match holder {
-        Some(ShortcutOwner::Action(b)) => d.draft.shortcuts_mut().set(&base, b, None),
-        Some(ShortcutOwner::Profile(i)) => {
-            let profiles = d.draft.profiles();
-            if let (Some(id), Some(p)) = (profiles.id_at(i), profiles.list().get(i)) {
-                let mut p = p.clone();
-                p.shortcut = None;
-                d.draft.set_profile(id, p);
-            }
-        }
-        _ => {}
-    }
-    d.draft.shortcuts_mut().set(&base, *a, Some(chord.clone()));
+    d.draft
+        .set_shortcut_freeing(*a, Some(chord.clone()), holder.as_slice());
     true
 }
 

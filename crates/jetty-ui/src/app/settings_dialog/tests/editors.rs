@@ -31,7 +31,7 @@ fn terminal_app(settings: Settings, login_shell: Option<&str>) -> ClientApp {
 }
 
 /// A wheel of `dy` points (negative: down) with the pointer at `at`.
-fn wheel_at(at: Pos2, dy: f32) -> Vec<Event> {
+pub(super) fn wheel_at(at: Pos2, dy: f32) -> Vec<Event> {
     vec![
         Event::PointerMoved(at),
         Event::MouseWheel {

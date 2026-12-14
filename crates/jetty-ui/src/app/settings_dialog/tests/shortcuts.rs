@@ -597,9 +597,12 @@ fn replace_takes_the_chord_from_the_other_action() {
         assert!(pane_has(&app, &out, &q), "{q}");
         assert!(!the_dialog(&mut app).is_recording());
         let answer = if replace { "Replace" } else { "Cancel" };
+        let before = the_dialog(&mut app).draft.revision();
         // The question's own button: the lowest of that label in the pane.
         let at = question_button(&out, &q, answer).center();
         click(&mut app, big(), at);
+        let changes = the_dialog(&mut app).draft.revision() - before;
+        assert_eq!(changes, u64::from(replace), "one draft change, or none");
         let out = app.show_dialog(big(), 1, Vec::new());
         assert!(!pane_has(&app, &out, &q), "answered");
         if !replace {
@@ -629,8 +632,14 @@ fn replace_makes_a_profile_automatic() {
     let out = app.show_dialog(big(), 1, Vec::new());
     let q = "Ctrl+Shift+K already does New Tab: Notes. Use it here instead?";
     assert!(pane_has(&app, &out, q), "{q}");
+    let before = the_dialog(&mut app).draft.revision();
     let at = question_button(&out, q, "Replace").center();
     click(&mut app, big(), at);
+    assert_eq!(
+        the_dialog(&mut app).draft.revision(),
+        before + 1,
+        "one draft change"
+    );
     the_dialog(&mut app).shortcut_filter = "notes".into();
     let out = app.show_dialog(big(), 2, Vec::new());
     assert_eq!(row_chord(&app, &out, "Notes"), "Automatic (Ctrl+Shift+2)");

@@ -10,10 +10,10 @@
 use egui::{Event, Key, Modifiers};
 use jetty_config::{Action, Profile, ProfileCwd, ProfileSplit, ShortcutOwner};
 
-use super::editors::{TO_END, button_on_row, drawn, replace_with, scroll};
+use super::editors::{TO_END, button_on_row, drawn, replace_with, scroll, wheel_at};
 use super::*;
 use crate::settings_dialog::shortcuts::{LockedBy, owner_name};
-use crate::test_events::press;
+use crate::test_events::{press, press_with, release};
 
 /// The line above the list while `[[profiles]]` has an error.
 const PROFILES_ERROR: &str =
@@ -957,41 +957,112 @@ fn a_menu_chord_is_refused_and_keeps_recording() {
     assert!(app.mode.menu().is_none(), "no menu opened");
 }
 
-#[test]
-fn recording_moves_nothing() {
-    // The longest question a press can bring: the action with the longest
-    // name, on the chord with the longest text.
-    let longest = *Action::ALL
-        .iter()
-        .max_by_key(|&&a| owner_name(ShortcutOwner::Action(a), &Settings::default()).len())
-        .expect("actions");
-    let name = owner_name(ShortcutOwner::Action(longest), &Settings::default());
-    let chord = jetty_config::parse_chord("ctrl+alt+shift+backspace").expect("a chord");
-    let mut settings = base();
-    jetty_config::set_action_chord(&mut settings.keys, longest, Some(&chord));
+/// The width `t` takes in one line of the dialog's body font.
+fn body_width(app: &ClientApp, t: &str) -> f32 {
+    let font = egui::TextStyle::Body.resolve(&app.ctx.global_style());
+    app.ctx
+        .fonts_mut(|f| f.layout_no_wrap(t.to_owned(), font, egui::Color32::WHITE))
+        .size()
+        .x
+}
+
+/// On Notes' page over `settings`, in a window of `screen`, the `Agent`
+/// label's rect stays through recording, a refusal, the question `press`
+/// brings (`q`, on at least `rows` lines) and its Cancel.
+fn agent_stays(settings: Settings, screen: Rect, (key, m): (Key, Modifiers), q: &str, rows: usize) {
     let mut app = page_app(settings, "Notes");
-    scroll(&mut app, TO_END);
-    let out = frame(&mut app);
+    let show = |app: &mut ClientApp, events: Vec<Event>| app.show_dialog(screen, 2, events);
+    // To the page's end, where Shortcut and Agent are in view.
+    show(&mut app, Vec::new());
+    let d = dialog_rect(&app);
+    let at = Pos2::new(pane_left(&app) + 100.0, d.center().y);
+    show(&mut app, wheel_at(at, TO_END));
+    let out = show(&mut app, Vec::new());
     let agent = text(&out, "Agent").1;
-    record(&mut app, "Ctrl+Shift+K");
-    let out = frame(&mut app);
+    click(&mut app, screen, text(&out, "Ctrl+Shift+K").1.center());
+    assert!(the_dialog(&mut app).is_recording(), "recording");
+    let out = show(&mut app, Vec::new());
     assert!(drawn(&out, PRESS_A_KEY));
     assert_eq!(text(&out, "Agent").1, agent, "recording");
-    let out = press_chord(&mut app, Key::T, held(false, true, false));
+    let alt_t = held(false, true, false);
+    let press = |k, m| vec![press_with(k, m), release(k, m)];
+    let out = app.show_dialog(screen, 1, press(Key::T, alt_t));
     assert!(drawn(&out, "alt+t opens the Tab menu"), "refused");
-    let out = frame(&mut app);
+    let out = show(&mut app, Vec::new());
     assert_eq!(text(&out, "Agent").1, agent, "a refusal");
-    press_chord(&mut app, Key::Backspace, held(true, true, true));
-    let q = format!("Ctrl+Alt+Shift+Backspace already does {name}. Use it here instead?");
-    let out = frame(&mut app);
-    let (galley, _) = text(&out, &q);
-    assert!(galley.rows.len() >= 2, "a question on two lines");
-    assert_eq!(text(&out, "Agent").1, agent, "the question");
-    answer(&mut app, &q, "Cancel");
-    let out = frame(&mut app);
-    assert!(!drawn(&out, &q), "answered");
+    app.show_dialog(screen, 1, press(key, m));
+    let out = show(&mut app, Vec::new());
+    let (galley, line) = text(&out, q);
+    assert!(galley.rows.len() >= rows, "{q:?} on {rows} lines");
+    assert_eq!(text(&out, "Agent").1, agent, "the question {q:?}");
+    let cancel = texts(&out)
+        .into_iter()
+        .find(|(t, r)| t == "Cancel" && r.top() < line.bottom() && r.bottom() > line.top() - 8.0)
+        .expect("the question's Cancel")
+        .1;
+    click(&mut app, screen, cancel.center());
+    let out = show(&mut app, Vec::new());
+    assert!(!drawn(&out, q), "answered");
     assert_eq!(text(&out, "Agent").1, agent, "Cancel");
     assert!(!the_dialog(&mut app).draft.is_dirty());
+}
+
+#[test]
+fn recording_moves_nothing() {
+    // The widest question an action can bring: the action whose name is
+    // widest as drawn, on the chord with the longest text.
+    let app = ClientApp::for_test();
+    let name_of = |a: Action| owner_name(ShortcutOwner::Action(a), &Settings::default());
+    let widest = *Action::ALL
+        .iter()
+        .max_by(|&&a, &&b| body_width(&app, &name_of(a)).total_cmp(&body_width(&app, &name_of(b))))
+        .expect("actions");
+    let chord = jetty_config::parse_chord("ctrl+alt+shift+backspace").expect("a chord");
+    let mut settings = base();
+    jetty_config::set_action_chord(&mut settings.keys, widest, Some(&chord));
+    let q = format!(
+        "Ctrl+Alt+Shift+Backspace already does {}. Use it here instead?",
+        name_of(widest)
+    );
+    agent_stays(
+        settings,
+        big(),
+        (Key::Backspace, held(true, true, true)),
+        &q,
+        2,
+    );
+    // A profile whose name has fewer characters than any action's longest,
+    // but wider ones, asks a question a line taller.
+    let longest = Action::ALL
+        .iter()
+        .map(|&a| name_of(a).chars().count())
+        .max()
+        .expect("actions");
+    let wide = "W".repeat(longest - "New Tab: ".len() - 1);
+    let mut settings = base();
+    let mut p = named(&wide);
+    p.shortcut = Some("ctrl+alt+shift+w".into());
+    settings.profiles.push(p);
+    let q = format!("Ctrl+Alt+Shift+W already does New Tab: {wide}. Use it here instead?");
+    // In a narrower window, where it wraps further than the action's.
+    let narrow = window(700.0, 1000.0);
+    agent_stays(settings, narrow, (Key::W, held(true, true, true)), &q, 3);
+}
+
+#[test]
+fn escape_closes_the_profile_s_question_and_keeps_the_dialog() {
+    let q = "Ctrl+Shift+T already does New Tab. Use it here instead?";
+    let mut app = page_app(base(), "Notes");
+    record(&mut app, "Ctrl+Shift+K");
+    let out = press_chord(&mut app, Key::T, held(true, false, true));
+    assert!(drawn(&out, q), "asked");
+    press_chord(&mut app, Key::Escape, Modifiers::NONE);
+    assert!(app.dialog.is_open(), "Escape closed the question only");
+    let out = frame(&mut app);
+    assert!(!drawn(&out, q), "the question is closed");
+    assert!(!the_dialog(&mut app).draft.is_dirty(), "like Cancel");
+    press_chord(&mut app, Key::Escape, Modifiers::NONE);
+    assert!(!app.dialog.is_open(), "a second Escape cancels the dialog");
 }
 
 #[test]

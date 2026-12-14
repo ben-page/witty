@@ -153,7 +153,7 @@ impl Page<'_> {
         &self,
         ui: &mut Ui,
         fields: &mut ProfileFields,
-        (recorder, shortcut): (&mut ChordRecorder, &ShortcutRow),
+        (recorder, shortcut): (&mut ChordRecorder, &ShortcutRow<'_>),
         did: &mut Did,
     ) {
         let p = self.p;

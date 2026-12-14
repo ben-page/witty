@@ -9,14 +9,17 @@
 //! chord the loader refuses says why under the row and keeps recording.
 //!
 //! The question, a refusal or nothing take one space under the row, so
-//! nothing moves on a key press: the taller of the message area under the
-//! other fields and the longest question the row can ask (the chord with
-//! the longest text, held by the owner with the longest name), laid out by
-//! the same [`question_line`] in an unseen `Ui` at the row's width.
+//! nothing moves on a key press: the tallest of the message area under the
+//! other fields and every question the row can ask (the chord with the
+//! longest text, held by each action and each other profile), each laid out
+//! by the same [`question_line`] in an unseen `Ui` at the row's width. The
+//! height is kept in egui's memory for the other profiles' names, the
+//! profile's place, the width and the font, so the questions are laid out
+//! again only when one of them changes.
 
-use std::sync::OnceLock;
+use std::hash::{DefaultHasher, Hash, Hasher};
 
-use egui::{Align, Layout, Rect, Ui, UiBuilder, vec2};
+use egui::{Align, Id, Layout, Rect, TextStyle, Ui, UiBuilder, vec2};
 use jetty_config::{
     Action, Chord, ChordCheck, Settings, ShortcutOwner, check_chord, chord_spelling,
 };
@@ -31,10 +34,10 @@ use super::{Page, SHORTCUT_HINT};
 use crate::chrome::ChromeColors;
 use crate::settings_dialog::profiles::shortcut_texts;
 use crate::settings_dialog::recorder::RecordPress;
-use crate::settings_dialog::shortcuts::{ShortcutQuestion, owner_name, question_text};
+use crate::settings_dialog::shortcuts::{ShortcutQuestion, question_text};
 
 /// What the Shortcut row of one profile draws, read before the page is.
-pub(super) struct ShortcutRow {
+pub(super) struct ShortcutRow<'a> {
     /// The profile's owner: its place in the list.
     owner: ShortcutOwner,
     /// What the chord button shows ([`shortcut_texts`]).
@@ -43,16 +46,15 @@ pub(super) struct ShortcutRow {
     asked: Option<String>,
     /// Why the last press could not be the profile's, while it records.
     refusal: Option<String>,
-    /// The longest question the row can ask, which sizes the space under
-    /// it.
-    longest: String,
+    /// The settings the questions are asked of: the dialog's candidate.
+    candidate: &'a Settings,
 }
 
-impl ShortcutRow {
+impl<'a> ShortcutRow<'a> {
     /// The row of the profile at `i` of `candidate`, the dialog's candidate
     /// settings, as `d` has it now. An open question asked of an older
     /// draft closes here.
-    pub(super) fn of(d: &mut SettingsDialog, i: usize, candidate: &Settings) -> Self {
+    pub(super) fn of(d: &mut SettingsDialog, i: usize, candidate: &'a Settings) -> Self {
         let owner = ShortcutOwner::Profile(i);
         let text = shortcut_texts(candidate)
             .into_iter()
@@ -72,7 +74,7 @@ impl ShortcutRow {
             text,
             asked,
             refusal,
-            longest: longest_question(candidate, i),
+            candidate,
         }
     }
 }
@@ -86,7 +88,7 @@ impl Page<'_> {
         &self,
         ui: &mut Ui,
         recorder: &mut ChordRecorder,
-        sc: &ShortcutRow,
+        sc: &ShortcutRow<'_>,
         did: &mut Did,
     ) {
         let dot = self.dot(|w| w.shortcut != self.p.shortcut);
@@ -104,19 +106,19 @@ impl Page<'_> {
                 });
             },
         );
-        did.answer = under(ui, sc, self.chrome).or(did.answer);
+        did.answer = under(ui, sc, self.chrome);
     }
 }
 
 /// The space under the Shortcut row, in line with its label, as tall
 /// whether it holds the refusal, the question or nothing; then the space
 /// below the row. The question's answer (Replace: `true`).
-fn under(ui: &mut Ui, sc: &ShortcutRow, chrome: &ChromeColors) -> Option<bool> {
+fn under(ui: &mut Ui, sc: &ShortcutRow<'_>, chrome: &ChromeColors) -> Option<bool> {
     let answer = ui
         .horizontal_top(|ui| {
             ui.add_space(DOT_W + 6.0);
             let size = vec2(ui.available_width(), 0.0);
-            let size = vec2(size.x, reserved_h(ui, size.x, &sc.longest, chrome));
+            let size = vec2(size.x, reserved_h(ui, size.x, sc, chrome));
             ui.allocate_ui_with_layout(size, Layout::top_down(Align::Min), |ui| {
                 ui.set_min_size(size);
                 if let Some(why) = &sc.refusal {
@@ -135,52 +137,71 @@ fn under(ui: &mut Ui, sc: &ShortcutRow, chrome: &ChromeColors) -> Option<bool> {
     answer
 }
 
-/// The height the space under the row keeps, `width` wide: the message
-/// area's, or the `longest` question's as [`question_line`] lays it out
-/// (in a `Ui` that draws nothing and takes no space), whichever is taller.
-fn reserved_h(ui: &mut Ui, width: f32, longest: &str, chrome: &ChromeColors) -> f32 {
-    let at = Rect::from_min_size(ui.cursor().min, vec2(width, f32::MAX / 4.0));
-    let mut unseen = ui.new_child(
-        UiBuilder::new()
-            .id_salt("jetty-profile-shortcut-space")
-            .max_rect(at)
-            .layout(Layout::top_down(Align::Min))
-            .invisible(),
-    );
-    question_line(&mut unseen, longest, REPLACE, chrome);
-    unseen.min_rect().height().max(message_h(ui))
-}
+/// What the space's height is kept for: a hash of the other profiles'
+/// names (the actions' never change), the profile's place, and the width,
+/// body font height and pixels per point (as bits).
+type SpaceKey = (u64, usize, u32, u32, u32);
 
-/// The longest question the row of the profile at `i` can ask in
-/// `candidate`: the chord with the longest text, held by whichever owner
-/// has the longest name (an action's palette name, or another profile's
-/// `New Tab: <name>`), by characters.
-fn longest_question(candidate: &Settings, i: usize) -> String {
-    let action = ShortcutOwner::Action(longest_named_action());
-    let taken = (0..candidate.profiles.len())
-        .filter(|&j| j != i)
-        .map(ShortcutOwner::Profile)
-        .chain([action])
-        .max_by_key(|&o| owner_name(o, candidate).chars().count())
-        .unwrap_or(action);
-    let q = ShortcutQuestion::Replace {
-        owner: ShortcutOwner::Profile(i),
-        chord: longest_chord(),
-        taken,
+/// The height the space under `sc`'s row keeps, `width` wide: the message
+/// area's, or the tallest question the row can ask ([`questions`]) as
+/// [`question_line`] lays it out (in a `Ui` that draws nothing and takes no
+/// space), whichever is taller. Kept in egui's memory while its
+/// [`SpaceKey`] holds.
+fn reserved_h(ui: &mut Ui, width: f32, sc: &ShortcutRow<'_>, chrome: &ChromeColors) -> f32 {
+    let ShortcutOwner::Profile(i) = sc.owner else {
+        return message_h(ui);
     };
-    question_text(&q, candidate)
+    let mut names = DefaultHasher::new();
+    for (j, p) in sc.candidate.profiles.iter().enumerate() {
+        if j != i {
+            p.name.hash(&mut names);
+        }
+    }
+    let key: SpaceKey = (
+        names.finish(),
+        i,
+        width.to_bits(),
+        ui.text_style_height(&TextStyle::Body).to_bits(),
+        ui.ctx().pixels_per_point().to_bits(),
+    );
+    let id = Id::unique("jetty-profile-shortcut-space");
+    if let Some((kept, h)) = ui.data(|m| m.get_temp::<(SpaceKey, f32)>(id))
+        && kept == key
+    {
+        return h;
+    }
+    let at = Rect::from_min_size(ui.cursor().min, vec2(width, f32::MAX / 4.0));
+    let mut h = message_h(ui);
+    for (n, q) in questions(sc.candidate, i).enumerate() {
+        let mut unseen = ui.new_child(
+            UiBuilder::new()
+                .id_salt(("jetty-profile-shortcut-space", n))
+                .max_rect(at)
+                .layout(Layout::top_down(Align::Min))
+                .invisible(),
+        );
+        question_line(&mut unseen, &q, REPLACE, chrome);
+        h = h.max(unseen.min_rect().height());
+    }
+    ui.data_mut(|m| m.insert_temp(id, (key, h)));
+    h
 }
 
-/// The action with the longest palette name, by characters; found once.
-fn longest_named_action() -> Action {
-    static LONGEST: OnceLock<Action> = OnceLock::new();
-    *LONGEST.get_or_init(|| {
-        let s = Settings::default();
-        Action::ALL
-            .iter()
-            .copied()
-            .max_by_key(|&a| owner_name(ShortcutOwner::Action(a), &s).chars().count())
-            .unwrap_or(Action::NewTab)
+/// Every question the row of the profile at `i` can ask in `candidate`,
+/// each with the chord with the longest text: held by each action, then by
+/// each other profile.
+fn questions(candidate: &Settings, i: usize) -> impl Iterator<Item = String> + '_ {
+    let actions = Action::ALL.iter().map(|&a| ShortcutOwner::Action(a));
+    let profiles = (0..candidate.profiles.len())
+        .filter(move |&j| j != i)
+        .map(ShortcutOwner::Profile);
+    actions.chain(profiles).map(move |taken| {
+        let q = ShortcutQuestion::Replace {
+            owner: ShortcutOwner::Profile(i),
+            chord: longest_chord(),
+            taken,
+        };
+        question_text(&q, candidate)
     })
 }
 
