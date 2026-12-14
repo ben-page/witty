@@ -415,9 +415,10 @@ impl KeeperLink {
         self.queue.send(msg, fds);
     }
 
-    /// Queues a `List`; its number `n` among the `List`s asked. Once `n` answers have been read, the keeper has
-    /// handled everything this thread queued before: at most `n - 1` `List`s were counted before this one, so at
-    /// most `n - 1` can have been queued before it, and the `n`th one queued came after what this thread queued.
+    /// Sends a `List`, at once or behind the backlog ([`Queue::send`] keeps the order); its number `n` among the
+    /// `List`s asked. Once `n` answers have been read, the keeper has handled everything this thread sent before: at
+    /// most `n - 1` `List`s were counted before this one, so at most `n - 1` can have been sent before it, and the
+    /// `n`th one sent came after what this thread sent.
     fn ask_list(&self) -> u64 {
         let n = self.lists.asked.fetch_add(1, Ordering::AcqRel) + 1;
         self.queue(ToKeeper::List, Vec::new());
