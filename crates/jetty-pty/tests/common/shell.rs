@@ -188,12 +188,18 @@ impl Shell {
     /// Types `line`, waits for its authentic end mark and the next prompt,
     /// and returns the events from typing to that prompt.
     pub fn run(&mut self, line: &str) -> Vec<TermEvent> {
+        self.run_typed(line, line)
+    }
+
+    /// [`run`](Self::run) for `typed` bytes (control bytes among them),
+    /// naming them `label` in a failure.
+    pub fn run_typed(&mut self, typed: &str, label: &str) -> Vec<TermEvent> {
         let from = self.seen.len();
-        self.h.io.write(format!("{line}\r").into_bytes());
-        let end = self.wait_event(&format!("the end of {line:?}"), from, STEP, |s, e| {
+        self.h.io.write(format!("{typed}\r").into_bytes());
+        let end = self.wait_event(&format!("the end of {label:?}"), from, STEP, |s, e| {
             s.is_authentic(e, |k| matches!(k, MarkKind::CommandEnd { .. }))
         });
-        let prompt = self.wait_event(&format!("the prompt after {line:?}"), end, STEP, |s, e| {
+        let prompt = self.wait_event(&format!("the prompt after {label:?}"), end, STEP, |s, e| {
             s.is_authentic(e, |k| *k == MarkKind::PromptStart)
         });
         self.seen[from..=prompt].to_vec()
