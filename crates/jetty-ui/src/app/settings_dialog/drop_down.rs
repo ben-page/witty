@@ -1,7 +1,8 @@
 //! The drop-down control: its shell, the drop-down of names (fonts,
 //! profiles) and the name picker, whose popups lay out only the rows in view.
 
-use egui::{Color32, ComboBox, Ui, UiBuilder};
+use egui::emath::GuiRounding as _;
+use egui::{Color32, ComboBox, FontSelection, Margin, TextStyle, Ui};
 use jetty_config::SettingValue;
 
 use crate::chrome::{ChromeColors, menu_styles};
@@ -78,11 +79,20 @@ pub(super) fn pick_name<'a>(
     })
 }
 
-/// The height of one row of a drop-down's popup: a row laid out in an
-/// invisible child, which takes no space in `ui`.
-fn row_height(ui: &mut Ui) -> f32 {
-    let mut probe = ui.new_child(UiBuilder::new().invisible());
-    probe.selectable_label(false, "Ag").rect.height()
+/// The height of one row of a drop-down's popup, worked out from `ui`'s
+/// style as egui sizes a one-line `selectable_label`: a row of the button
+/// text (egui's button style sets it in the body style unless the style
+/// overrides every font; the text's layout rounds a row to whole pixels),
+/// the button padding above and below it, and at least the interact
+/// height.
+pub(super) fn row_height(ui: &Ui) -> f32 {
+    let style = ui.style();
+    let font = FontSelection::from(TextStyle::Body).resolve(style);
+    let font = style.override_font_id.clone().unwrap_or(font);
+    let ppp = ui.ctx().pixels_per_point();
+    let text = ui.fonts_mut(|f| f.row_height(&font)).round_to_pixels(ppp);
+    let padding = Margin::from(style.spacing.button_padding).sum().y;
+    (text + padding).max(style.spacing.interact_size.y)
 }
 
 /// The rows of `list` in a drop-down's popup, each one line `row_h` high.

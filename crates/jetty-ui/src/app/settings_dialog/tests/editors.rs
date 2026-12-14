@@ -165,6 +165,39 @@ fn an_invalid_text_shows_the_message_and_moves_nothing() {
     );
 }
 
+/// Runs a frame with no input; whether the frame before it asked for it
+/// from the text field's code (egui's `repaint_causes` are the last
+/// frame's).
+fn the_field_asked_for_a_frame(app: &mut ClientApp) -> bool {
+    app.show_dialog(big(), 1, Vec::new());
+    app.ctx
+        .repaint_causes()
+        .iter()
+        .any(|c| std::path::Path::new(c.file).ends_with("settings_dialog/editors.rs"))
+}
+
+#[test]
+fn a_problem_that_comes_or_goes_asks_for_the_next_frame() {
+    // The border is chosen before the text is parsed: the frame after a
+    // keystroke draws it, so that frame must come without more input.
+    let mut app = terminal_app(Settings::default(), None);
+    type_into(&mut app, "Shell", vec![Event::Text("zsh".into())]);
+    assert!(!the_field_asked_for_a_frame(&mut app), "no problem came");
+    app.show_dialog(big(), 1, vec![Event::Text(" '".into())]);
+    assert!(the_field_asked_for_a_frame(&mut app), "a problem came");
+    assert!(!the_field_asked_for_a_frame(&mut app), "nothing changed");
+    app.show_dialog(big(), 1, vec![Event::Text("x".into())]);
+    assert!(!the_field_asked_for_a_frame(&mut app), "the problem stayed");
+    app.show_dialog(big(), 1, vec![Event::Text("'".into())]);
+    assert!(the_field_asked_for_a_frame(&mut app), "the problem went");
+    let out = app.show_dialog(big(), 1, Vec::new());
+    assert!(!drawn(&out, UNCLOSED));
+    assert_eq!(
+        the_dialog(&mut app).draft.value(shell()),
+        list(&["zsh", "x"])
+    );
+}
+
 #[test]
 fn save_is_disabled_while_a_field_is_invalid() {
     let dir = tempfile::tempdir().expect("tempdir");
@@ -530,6 +563,83 @@ fn add_font_offers_unlisted_families_and_appends_the_pick() {
     );
 }
 
+/// The "Family nnn" rows drawn wholly inside their clip rect (the picker's
+/// view) in `out`, top down: each row's number and rect, and the view.
+fn picker_rows(out: &egui::FullOutput) -> (Vec<(usize, Rect)>, Rect) {
+    let mut view = Rect::NOTHING;
+    let mut rows: Vec<(usize, Rect)> = out
+        .shapes
+        .iter()
+        .filter_map(|c| match &c.shape {
+            Shape::Text(t) => {
+                let n = t.galley.text().strip_prefix("Family ")?.parse().ok()?;
+                let r = t.galley.rect.translate(t.pos.to_vec2());
+                view = c.clip_rect;
+                c.clip_rect.contains_rect(r).then_some((n, r))
+            }
+            _ => None,
+        })
+        .collect();
+    rows.sort_by(|a, b| a.1.top().total_cmp(&b.1.top()));
+    (rows, view)
+}
+
+/// Panics unless `rows` are consecutive, evenly spaced and fill `view`:
+/// no more than a row's pitch is bare at its top or bottom.
+fn fill_the_view(rows: &[(usize, Rect)], view: Rect) {
+    assert!(rows.len() > 3, "{rows:?}");
+    let pitch = rows[1].1.top() - rows[0].1.top();
+    for w in rows.windows(2) {
+        assert_eq!(w[1].0, w[0].0 + 1, "consecutive: {rows:?}");
+        let step = w[1].1.top() - w[0].1.top();
+        assert!((step - pitch).abs() < 0.5, "even: {rows:?}");
+    }
+    let (first, last) = (rows[0].1, rows[rows.len() - 1].1);
+    assert!(first.top() - view.top() <= pitch, "{first:?} in {view:?}");
+    assert!(
+        view.bottom() - last.bottom() <= pitch,
+        "{last:?} in {view:?}"
+    );
+}
+
+#[test]
+fn add_font_scrolls_a_long_list_and_picks_from_its_end() {
+    let all: Vec<String> = (0..300).map(|i| format!("Family {i:03}")).collect();
+    let all: Vec<&str> = all.iter().map(String::as_str).collect();
+    let mut app = fallbacks_app(&[], &all);
+    let out = fallbacks_frame(&mut app);
+    click(&mut app, big(), button(&out, "+ Add font").center());
+    let out = app.show_dialog(big(), 2, Vec::new());
+    assert!(egui::Popup::is_any_open(&app.ctx), "the picker is open");
+    let (rows, view) = picker_rows(&out);
+    assert_eq!(rows[0].0, 0, "{rows:?}");
+    fill_the_view(&rows, view);
+    // The view's clip spans the window's width: the rows' middle is in it.
+    let over = Pos2::new(rows[0].1.center().x, view.center().y);
+    // Into the middle, then to the end.
+    for (dy, end) in [(-3000.0, false), (-100_000.0, true)] {
+        let wheel = vec![
+            Event::PointerMoved(over),
+            Event::MouseWheel {
+                unit: MouseWheelUnit::Point,
+                delta: egui::vec2(0.0, dy),
+                phase: egui::TouchPhase::Move,
+                source: MouseWheelSource::Unknown,
+                modifiers: Modifiers::NONE,
+            },
+        ];
+        app.show_dialog(big(), 1, wheel);
+        let out = app.show_dialog(big(), 2, Vec::new());
+        let (rows, view) = picker_rows(&out);
+        fill_the_view(&rows, view);
+        assert_eq!(rows[rows.len() - 1].0 == 299, end, "{rows:?}");
+    }
+    let out = app.show_dialog(big(), 1, Vec::new());
+    let (_, last) = text(&out, "Family 299");
+    click(&mut app, big(), last.center());
+    assert_eq!(fallbacks_now(&mut app), list(&["Family 299"]));
+}
+
 #[test]
 fn add_font_is_disabled_at_the_cap() {
     let full: Vec<String> = (1..=16).map(|i| format!("Font {i:02}")).collect();
@@ -579,6 +689,29 @@ fn the_list_buttons_say_what_they_do_on_hover() {
         assert!(drawn(&hovered, says), "{glyph} says {says:?}");
         assert_eq!(text(&hovered, "A").1, row, "nothing moves on hover");
         assert_eq!(button_on_row(&hovered, "A", glyph).center(), at);
+    }
+}
+
+#[test]
+fn the_list_buttons_are_named_for_their_font() {
+    let mut app = fallbacks_app(&["A", "B"], &[]);
+    app.ctx.enable_accesskit();
+    let out = fallbacks_frame(&mut app);
+    let named: Vec<&str> = out
+        .platform_output
+        .accesskit_update
+        .iter()
+        .flat_map(|u| &u.nodes)
+        .filter_map(|(_, node)| node.label())
+        .collect();
+    for font in ["A", "B"] {
+        for does in ["Move up", "Move down", "Remove"] {
+            let name = format!("{does} {font}");
+            assert!(named.contains(&name.as_str()), "{name:?} in {named:?}");
+        }
+    }
+    for glyph in ["↑", "↓", "×"] {
+        assert!(!named.contains(&glyph), "{glyph:?} in {named:?}");
     }
 }
 

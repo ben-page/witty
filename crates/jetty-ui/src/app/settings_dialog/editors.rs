@@ -40,7 +40,9 @@ const LIST_BUTTON_W: f32 = 24.0;
 /// error colour while the text has a problem. When the user changed the
 /// text, `parse` turns it into a value ([`FieldText::edit`]): the value if
 /// it parsed, else `None` with the problem kept. Nothing is parsed in a
-/// frame the text did not change.
+/// frame the text did not change. The border is chosen before the text is
+/// parsed, so a problem that comes or goes asks for the next frame, which
+/// draws the border it calls for.
 pub(super) fn text_field(
     ui: &mut Ui,
     id_salt: impl Hash + Debug,
@@ -70,11 +72,14 @@ pub(super) fn text_field(
             ui.add(edit).changed()
         })
         .inner;
-    if changed {
-        field.edit(text, parse)
-    } else {
-        None
+    if !changed {
+        return None;
     }
+    let value = field.edit(text, parse);
+    if field.problem().is_some() != problem {
+        ui.ctx().request_repaint();
+    }
+    value
 }
 
 /// The message area under a text field's row: [`MESSAGE_LINES`] lines of
@@ -104,14 +109,16 @@ pub(super) fn field_message(ui: &mut Ui, problem: Option<&str>, chrome: &ChromeC
 
 /// `items` as an ordered list across the control column: each a bordered
 /// row in the field fill, `cell`'s content (cut with "…" when too long),
-/// then ↑, ↓ and × buttons, each saying what it does on hover. ↑ is disabled
-/// on the first row and ↓ on the last, both still drawn, so nothing moves.
-/// The op the user clicked.
+/// then ↑, ↓ and × buttons, each saying what it does on hover and named for
+/// assistive technology by what it does to the item's `name` ("Remove
+/// Noto Sans"). ↑ is disabled on the first row and ↓ on the last, both
+/// still drawn, so nothing moves. The op the user clicked.
 pub(super) fn list_rows<T>(
     ui: &mut Ui,
     id_salt: impl Hash + Debug,
     items: &[T],
     chrome: &ChromeColors,
+    name: impl Fn(&T) -> &str,
     mut cell: impl FnMut(&mut Ui, &T),
 ) -> Option<ListOp> {
     let mut op = None;
@@ -129,6 +136,7 @@ pub(super) fn list_rows<T>(
                     ui.allocate_ui_with_layout(size, Layout::right_to_left(Align::Center), |ui| {
                         ui.spacing_mut().item_spacing.x = 2.0;
                         ui.spacing_mut().button_padding.x = 4.0;
+                        let item_name = name(item);
                         // Right to left: × first, so they read ↑ ↓ ×.
                         for ((glyph, says), enabled, row_op) in [
                             (REMOVE, true, ListOp::Remove(i)),
@@ -142,6 +150,11 @@ pub(super) fn list_rows<T>(
                                 .add_enabled(enabled, button)
                                 .on_hover_text(says)
                                 .on_disabled_hover_text(says);
+                            // The glyph alone names nothing to a screen reader.
+                            resp.widget_info(|| {
+                                let label = format!("{says} {item_name}");
+                                WidgetInfo::labeled(Role::Button, enabled, label)
+                            });
                             if resp.clicked() {
                                 op = Some(row_op);
                             }
@@ -176,7 +189,7 @@ pub(super) fn font_list(
     cx: &RowCtx<'_>,
 ) -> Option<SettingValue> {
     let chrome = cx.chrome;
-    let moved = list_rows(ui, e.key, now, chrome, |ui, name: &String| {
+    let moved = list_rows(ui, e.key, now, chrome, String::as_str, |ui, name| {
         ui.label(name.as_str());
     })
     .and_then(|op| {

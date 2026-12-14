@@ -308,3 +308,41 @@ fn keys_move_along_rows_out_of_view_and_pick_the_focused_one() {
         "{picked:?}"
     );
 }
+
+#[test]
+fn the_row_height_is_a_drawn_rows() {
+    use crate::app::settings_dialog::drop_down::row_height;
+    let chrome = chrome_colors(&Settings::default().colors);
+    // The chrome's style, egui's own, two whose padding or least height
+    // decides, and the chrome's at a scale that rounds the text's row.
+    let styles: [fn(&mut egui::Style); 5] = [
+        |_| {},
+        |_| {},
+        |s| s.spacing.button_padding = vec2(3.0, 9.5),
+        |s| s.spacing.interact_size.y = 60.0,
+        |_| {},
+    ];
+    for (i, edit) in styles.into_iter().enumerate() {
+        let ctx = Context::default();
+        install_fonts(&ctx);
+        if i != 1 {
+            apply_style(&ctx, &chrome);
+        }
+        if i == 4 {
+            ctx.set_pixels_per_point(1.25);
+        }
+        ctx.all_styles_mut(edit);
+        for _ in 0..2 {
+            let raw = RawInput {
+                screen_rect: Some(window(600.0, 800.0)),
+                ..RawInput::default()
+            };
+            let mut out = ctx.run_ui(raw, |ui| {
+                let want = ui.selectable_label(false, "Family 000").rect.height();
+                assert_eq!(row_height(ui), want, "style {i}");
+            });
+            // No renderer takes the font atlas: its updates are dropped.
+            out.textures_delta.clear();
+        }
+    }
+}
