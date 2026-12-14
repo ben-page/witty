@@ -222,13 +222,21 @@ vte_head() {
 # vte_edits: one porcelain line per change in the vtebench checkout other than the one bench-setup makes (its
 # `[workspace]` append to Cargo.toml: ` M Cargo.toml`, equal to the committed file plus that append); nothing for a
 # clean checkout or only that change. Untracked files count unless git ignores them (`target/`); a staged change counts.
+# A failing `git status` is itself reported, as `!! vte_edits: git status failed in DIR`; so is a failing `git show`
+# (a Cargo.toml that cannot be compared is an edit).
 vte_edits() {
-  local line
+  local status line committed
+  status="$(git -C "$VTE_DIR" status --porcelain=v1 --untracked-files=all 2>/dev/null)" \
+    || { echo "!! vte_edits: git status failed in $VTE_DIR"; return 0; }
   while IFS= read -r line; do
-    [ "$line" = " M Cargo.toml" ] \
-      && cmp -s <(git -C "$VTE_DIR" show HEAD:Cargo.toml; printf '\n[workspace]\n') "$VTE_DIR/Cargo.toml" && continue
+    [ -n "$line" ] || continue
+    if [ "$line" = " M Cargo.toml" ]; then
+      # The command substitution drops trailing newlines, so the sentinel `x` keeps them; a failed show leaves nothing.
+      committed="$(git -C "$VTE_DIR" show HEAD:Cargo.toml 2>/dev/null && echo x)"
+      [ -n "$committed" ] && [ "$(cat "$VTE_DIR/Cargo.toml"; echo x)" = "${committed%x}"$'\n[workspace]\nx' ] && continue
+    fi
     echo "$line"
-  done < <(git -C "$VTE_DIR" status --porcelain=v1 --untracked-files=all 2>/dev/null)
+  done <<<"$status"
 }
 # data_size, data_sha256: the test file's size and sha256 (nothing when it is missing).
 data_size() { [ -f "$DATA" ] && stat -c %s "$DATA" || true; }
@@ -237,7 +245,7 @@ data_sha256() { [ -f "$DATA" ] && { sha256sum "$DATA" | cut -d' ' -f1; } || true
 # pin_status TOOL: nothing when TOOL (alacritty, hyperfine, vtebench or data) is on its pin, else one line naming what
 # was found and the pin.
 pin_status() {
-  local found
+  local found edits
   case "$1" in
     alacritty | hyperfine)
       local var="PIN_${1^^}" binvar="${1^^}"
@@ -249,9 +257,9 @@ pin_status() {
       found="$(vte_head)"
       if [ -z "$found" ]; then echo "vtebench: no checkout at $VTE_DIR (pinned $PIN_VTEBENCH)"
       elif [ "$found" != "$PIN_VTEBENCH" ]; then echo "vtebench: found commit $found, pinned $PIN_VTEBENCH"
-      elif [ -n "$(vte_edits)" ]; then
+      elif edits="$(vte_edits)"; [ -n "$edits" ]; then
         local paths
-        paths="$(vte_edits | cut -c4- | paste -sd, - | sed 's/,/, /g')"
+        paths="$(cut -c4- <<<"$edits" | paste -sd, - | sed 's/,/, /g')"
         echo "vtebench: $PIN_VTEBENCH has local edits: $paths"
       elif [ ! -x "$VTE_BIN" ] || [ ! -d "$VTE_BENCHMARKS" ]; then echo "vtebench: $PIN_VTEBENCH is checked out but not built"
       fi ;;

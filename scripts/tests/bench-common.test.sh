@@ -194,6 +194,27 @@ t_vte_edits_allows_only_the_workspace_append() {
     || msg+=" [pin_status printed: $got]"
   [ -z "$msg" ] && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "$msg"
 }
+t_vte_edits_reports_what_it_cannot_read() {
+  local d="$TMP/vte2" msg="" got
+  inside "$d"; mkdir -p "$d/plain" "$d/sp" "$d/nonl"
+  # A directory that is no repository, and a missing one: the failure is a line, and the pin reports it.
+  for dir in "$d/plain" "$d/missing"; do
+    got="$(source "$HERE/scripts/bench-common.sh"; VTE_DIR="$dir"; vte_edits)"
+    grep -q "git status failed in $dir" <<<"$got" || msg+=" [$dir vte_edits printed: $got]"
+    got="$(source "$HERE/scripts/bench-common.sh"; VTE_DIR="$dir"; PIN_VTEBENCH=abc; vte_head() { echo abc; }; pin_status vtebench)"
+    grep -q "^vtebench: abc has local edits: .*git status failed in $dir" <<<"$got" || msg+=" [$dir pin_status printed: $got]"
+  done
+  edits() { (source "$HERE/scripts/bench-common.sh"; VTE_DIR="$1"; vte_edits); }
+  commit() { git -C "$1" add -A; git -C "$1" -c user.name=Test -c user.email=t@example.invalid commit -q --no-verify -m one; }
+  # A path with a space and a rename are named; a committed Cargo.toml without a final newline takes the append.
+  git -C "$d/sp" init -q -b main; echo a >"$d/sp/a b"; echo r >"$d/sp/old"; printf '[package]' >"$d/sp/Cargo.toml"; commit "$d/sp"
+  echo more >>"$d/sp/a b"; got="$(edits "$d/sp")"; grep -q 'a b' <<<"$got" || msg+=" [space printed: $got]"
+  git -C "$d/sp" checkout -q -- .; git -C "$d/sp" mv old new; got="$(edits "$d/sp")"
+  grep -q 'old' <<<"$got" && grep -q 'new' <<<"$got" || msg+=" [rename printed: $got]"
+  git -C "$d/sp" reset -q --hard
+  printf '\n[workspace]\n' >>"$d/sp/Cargo.toml"; got="$(edits "$d/sp")"; [ -z "$got" ] || msg+=" [no final newline printed: $got]"
+  [ -z "$msg" ] && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "$msg"
+}
 
 for t in $(declare -F | awk '{print $3}' | grep '^t_'); do $t; done
 echo "Passed: $PASS, Failed: $FAIL"
