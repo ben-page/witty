@@ -16,7 +16,8 @@ the agent's session and lists the shell commands the agent runs in an activity p
 | small grey dot | New output | Output arrived while the terminal was out of sight. |
 | none | Idle | Nothing to show. |
 
-Hover a tab to see its status in words, with the program's message if it sent one. A tab shows the loudest status of its terminals, in the order of the table:
+Every tab is a bordered pill with its status marker on the left. **Help › Tab markers** (also in the tab's context
+menu) lists the markers, and hovering a tab's marker shows its status in words, with the program's message if it sent one. A tab shows the loudest status of its terminals, in the order of the table:
 Needs you is the loudest, New output the quietest. Every tab keeps room for a marker, so a marker appearing never
 moves your tabs.
 

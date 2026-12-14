@@ -45,7 +45,8 @@ A split (Split Right, Split Down, their shortcuts) opens a shell in the same pla
   again), `"default"` starts the default profile. See [settings](settings.md#profiles).
 - **Split with Profile** (in the Pane menu, a pane's right-click menu and the command palette) splits the focused
   terminal to the right with the profile you pick, started as its own `cwd` says.
-- **Closing a tab.** Hover a tab and a **×** takes the place of its status marker; click it to close the tab.
+- **Closing a tab.** Every tab shows a **×** at its right end, always; it lights up under the pointer. Click it to
+  close the tab.
   Middle-clicking a tab also closes it. Either way, Jetty asks first if a program is running in the tab (see
   [what counts as running](#known-limits)).
 
@@ -201,20 +202,22 @@ notices, under "Held by an older build" with their count. Each row shows the pro
 - The list is read when the Overview opens and after each end; a program that exits on its own stays listed until
   you open the Overview again.
 
-## Branch label and tint
+## Branch label and repo marker
 
 Each tab shows the context of its focused terminal:
 
 - **The branch,** after the title: the branch name, cut to 24 characters with `…`. A detached `HEAD` shows `@` and
   the first 7 digits of the commit id. A terminal outside a repository shows nothing.
-- **The tint:** a small dot before the tab's title. The colour comes from your colour scheme's palette (red, green,
+- **The repo marker:** a small dot before the tab's close button, or a line along the tab's bottom edge (the
+  `tabs.repo_marker` setting: [`dot` or `underline`](settings.md#tabs)). The colour comes from your colour scheme's palette (red, green,
   yellow, blue, magenta and cyan, normal and bright) and is chosen by the repository, so it is the same in every window
-  and after a restart. Two repositories can share a colour. A tab outside a repository has no dot.
+  and after a restart. Two repositories can share a colour. A tab outside a repository has no marker.
+  **Help › Tab markers** explains the markers on a tab.
 
 ## How repositories and worktrees are recognised
 
 Jetty asks `git` where a folder's repository keeps its data. One repository is one git common directory, so every
-worktree of a repository is the same repository: the worktrees share a tint and a workspace, and each shows its own
+worktree of a repository is the same repository: the worktrees share a colour and a workspace, and each shows its own
 branch.
 
 - A repository's name is the name of the folder that holds its `.git`, or for a bare repository its folder's name
@@ -344,7 +347,7 @@ A newer offer replaces an older one.
 ## `git` must be installed
 
 Jetty runs the `git` program found on the Jetty server's `PATH`, and your git configuration applies. Without it,
-terminals have no context: no branch labels, no tints, no placement by repository and no offers. Jetty shows no
+terminals have no context: no branch labels, no repo markers, no placement by repository and no offers. Jetty shows no
 notice; the server logs one line and checks again every minute.
 
 Jetty only ever runs `git rev-parse`, at low priority, with a 2-second time limit and without prompts. It never runs

@@ -2,8 +2,9 @@
 //!
 //! Every chrome colour is derived from the active colour scheme, so the menu
 //! bar and tab bar follow the terminal's background (dark or light) and the
-//! rest of the scheme. The chrome draws no lines of its own to
-//! separate the menu bar, tab bar and panes: surfaces differ by a shade.
+//! rest of the scheme. Controls have borders; the chrome draws no lines to
+//! separate the menu bar, tab bar and panes: surfaces differ by a perceptual
+//! lightness step.
 //!
 //! This file holds the fonts and the egui styles; the colours derived from a
 //! scheme are the child `colors`, whose names the parent re-exports. The child

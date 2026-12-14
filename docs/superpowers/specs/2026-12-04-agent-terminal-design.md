@@ -302,14 +302,21 @@ how to run it: `docs/rules/process/releasing.md`.
 - Modern and simple, roomy rather than dense. A new piece of UI gets a mockup the owner picks from before it is built.
 - **Fonts.** The chrome uses Inter (Regular, and Medium for emphasis such as the selected tab) at about 10 pt (13.5 egui
   points), bundled under the SIL OFL (ADR-0024). Only terminal content is monospace.
-- **No separator lines.** Fills and space separate things, not rules, accent bars or stripes. The lines kept are the
-  ones that carry meaning: the drop outline of a dragged tab, split separators (the resize handles) and the
-  activity panel's edge. With more than one pane shown, the panes without the keyboard are dimmed slightly toward the
+- **Borders on controls, no lines between areas.** Controls have a 1-point border: tabs, framed buttons, the workspace
+  switcher, `+ New`, text fields, segmented controls, drop-downs and the selected settings category. Areas (the menu
+  bar, tab bar, panes and dialog regions) are separated by fills and space, not rules, accent bars or stripes. The lines
+  kept between areas are the ones that carry meaning: the drop outline of a dragged tab, split separators (the resize
+  handles) and the activity panel's edge. With more than one pane shown, the panes without the keyboard are dimmed slightly toward the
   background (`[panes] unfocused_dim`, default 0.2) and their cursor is a hollow box; there is no focus border.
-- **Quiet pills** for small labels and counts.
-- **Colours come from the colour scheme** (`ChromeColors`, derived from the terminal's palette), and chrome text keeps
-  a WCAG contrast of at least 4.5 against its fills.
-- **Nothing shifts on a state change.** Every tab reserves its status marker's slot whether one shows or not, and an
+- **Tabs are bordered pills.** Every tab has a border at rest, hovered and selected. The status marker is on the left,
+  the × is always shown, and a repo shows as a dot or an underline in the repo's colour (`tabs.repo_marker`). Quiet
+  pills are for small labels and counts.
+- **One recessed depth.** The tab bar, the settings pane and the Overview sheet share one recessed fill; the menu bar,
+  dialogs and cards are raised from it.
+- **Colours come from the colour scheme** (`ChromeColors`, derived from the terminal's palette). Each fill and edge is a
+  signed step in perceived lightness (OKLCH) from the surface it sits on, so steps look alike on dark and light schemes,
+  and chrome text keeps a WCAG contrast of at least 4.5 against its fills.
+- **Nothing shifts on a state change.** Every tab reserves its status marker's slot and shows its ×, so hover changes colour and not layout, and an
   Overview row does not move while its status stays the same.
 - **Window size.** A window opens at 1280×800; size and position are not remembered (owner). The intended end state is
   xdg-session-management-v1 (#133). Running under XWayland to get positions back is rejected.

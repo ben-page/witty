@@ -25,8 +25,8 @@ const SCRIM_ALPHA: u8 = 128;
 /// on: raised surfaces lighter, recessed ones darker, edges toward the text.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ChromeColors {
-    /// The menu bar, raised from the terminal: egui's panel fill (so the
-    /// activity panel) and the ground of the Overview button's badge.
+    /// The menu bar, raised from the terminal: the activity panel's fill
+    /// and the ground of the Overview button's badge.
     pub menu_bar: Color32,
     /// The recessed well, one depth for all: the tab bar, the settings pane
     /// and the Overview sheet.
