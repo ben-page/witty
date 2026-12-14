@@ -31,8 +31,8 @@ mod wire;
 mod tests;
 
 pub use batch::{
-    EventBatch, MAX_BATCH_EVENTS, MAX_BATCH_NOTIFICATIONS, MAX_BATCH_REPLY_BYTES,
-    MAX_BATCH_SHELL_MARKS, MAX_BATCH_STATUS_REPORTS,
+    EventBatch, MAX_BATCH_BELLS, MAX_BATCH_EVENTS, MAX_BATCH_NOTIFICATIONS, MAX_BATCH_REPLY_BYTES,
+    MAX_BATCH_SHELL_MARKS, MAX_BATCH_STATUS_REPORTS, separates_bells, separates_reports,
 };
 pub use encode::{RawRows, encode_rows};
 pub use events::{is_local_host, sanitize_title};
