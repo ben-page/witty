@@ -7,6 +7,7 @@ use jetty_config::ConfigError;
 
 use super::*;
 use crate::app::notice;
+use crate::settings_state::SettingsFileError;
 
 /// Cancel on the dialog whose own Save is pending: it closes at once, with
 /// no "Discard changes?" prompt (the edits are being saved, not lost).
@@ -210,7 +211,7 @@ fn a_failed_save_after_the_dialog_closed_is_not_silent() {
         app.settings.errors()
     );
     assert!(
-        app.settings.errors()[0].contains("config.toml:"),
+        app.settings.errors()[0].text().contains("config.toml:"),
         "the file's own error: {:?}",
         app.settings.errors()
     );
@@ -250,7 +251,7 @@ fn a_failed_save_after_the_dialog_closed_is_not_silent() {
     );
     assert_eq!(
         app.settings.errors(),
-        ["the file's error"],
+        [SettingsFileError::from("the file's error")],
         "the banner is kept"
     );
 
@@ -264,7 +265,7 @@ fn a_failed_save_after_the_dialog_closed_is_not_silent() {
     let mut saved = Settings::default();
     saved.tabs.style = TabStyle::Scroll;
     let error = load_error(3, "font", "font.size_px 999 is out of range");
-    let text = error.to_string();
+    let text = SettingsFileError::from(&error);
     tx.send(written(Loaded::new(saved, vec![error])));
     settings_frame(&mut app);
     assert_eq!(

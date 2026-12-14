@@ -216,7 +216,7 @@ use crate::new_button::NewShortcuts;
 use crate::palette::PaletteSource;
 use crate::pointer::PointerState;
 use crate::selection::SelectionState;
-use crate::settings_state::SettingsState;
+use crate::settings_state::{SettingsFileError, SettingsState};
 pub use crate::window_target::WindowTarget;
 use bindings::{ProfileState, load_bindings, toggle_only};
 use connection::Server;
@@ -427,7 +427,7 @@ impl ClientApp {
     /// (`AppOptions::settings_errors`): the window opens with a notice, and
     /// the settings dialog lists them until a reload has none, as after a
     /// reload with errors.
-    fn take_startup_errors(&mut self, errors: Vec<String>) {
+    fn take_startup_errors(&mut self, errors: Vec<SettingsFileError>) {
         self.show_startup_notice(&errors);
         self.settings.set_errors(errors);
     }
@@ -519,7 +519,8 @@ impl ClientApp {
     fn apply_reload(&mut self, loaded: Loaded) {
         self.on_settings_loaded(loaded.settings);
         if !loaded.errors.is_empty() {
-            let errors: Vec<String> = loaded.errors.iter().map(ToString::to_string).collect();
+            let errors: Vec<SettingsFileError> =
+                loaded.errors.iter().map(SettingsFileError::from).collect();
             self.show_notice(notice::settings_errors(&errors));
             self.settings.set_errors(errors);
         }

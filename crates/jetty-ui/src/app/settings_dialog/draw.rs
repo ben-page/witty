@@ -18,6 +18,7 @@ use super::page::pane;
 use super::{SettingsDialog, prompt};
 use crate::app::dialog_frame;
 use crate::chrome::{ChromeColors, EDGE_W, text_field};
+use crate::settings_state::SettingsFileError;
 
 /// What the user did in the settings dialog this frame.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -65,7 +66,7 @@ pub(in crate::app) fn show_settings(
     save_pending: bool,
     profiles: &[Profile],
     chrome: &ChromeColors,
-    reload_errors: &[String],
+    reload_errors: &[SettingsFileError],
 ) -> SettingsOutcome {
     // Escape that closes a drop-down is the drop-down's.
     let popup_open = Popup::is_any_open(ctx);
@@ -140,7 +141,7 @@ fn body(
     d: &mut SettingsDialog,
     profiles: &[Profile],
     chrome: &ChromeColors,
-    reload_errors: &[String],
+    reload_errors: &[SettingsFileError],
 ) -> bool {
     let height = ui.available_height();
     let mut changed = false;

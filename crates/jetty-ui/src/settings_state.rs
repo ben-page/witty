@@ -14,6 +14,9 @@
 //! the chrome) is `app/settings_dialog.rs`'s. Menu and drag choices are saved
 //! by catalogue key.
 //!
+//! `file_error` is one error of the file's last load with its key
+//! ([`SettingsFileError`]).
+//!
 //! Two children hold `impl SettingsState` blocks, so its fields stay private:
 //! `choices` is the menu's and the drag's choices (and the zoom), `save` the
 //! dialog's pending Save with [`PendingSave`].
@@ -23,8 +26,15 @@ use jetty_config::{FileRead, RepoMarker, Settings, TabPosition, TabStyle};
 use crate::settings_port::SettingsPort;
 
 mod choices;
+mod file_error;
 mod save;
 
+pub use file_error::SettingsFileError;
+#[cfg_attr(
+    not(test),
+    expect(unused_imports, reason = "the Shortcuts page reads it (plan task 6)")
+)]
+pub(crate) use file_error::has_error_in;
 pub(crate) use save::PendingSave;
 
 /// The catalogue keys the window saves from a menu or a drag. A reload
@@ -115,7 +125,7 @@ pub(crate) struct SettingsState {
     pending_save: Option<PendingSave>,
     /// The last load's errors (at start or on a reload), until a reload has
     /// none; the settings dialog lists them above its pages.
-    errors: Vec<String>,
+    errors: Vec<SettingsFileError>,
 }
 
 impl SettingsState {
@@ -174,18 +184,18 @@ impl SettingsState {
     }
 
     /// The last load's errors.
-    pub(crate) fn errors(&self) -> &[String] {
+    pub(crate) fn errors(&self) -> &[SettingsFileError] {
         &self.errors
     }
 
     /// Sets the last load's errors (a load with errors, at start or on a
     /// reload, after [`Self::reload`] cleared them).
-    pub(crate) fn set_errors(&mut self, errors: Vec<String>) {
+    pub(crate) fn set_errors(&mut self, errors: Vec<SettingsFileError>) {
         self.errors = errors;
     }
 
     /// Takes the last load's errors, leaving none.
-    pub(crate) fn take_errors(&mut self) -> Vec<String> {
+    pub(crate) fn take_errors(&mut self) -> Vec<SettingsFileError> {
         std::mem::take(&mut self.errors)
     }
 

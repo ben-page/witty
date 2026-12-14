@@ -11,6 +11,7 @@ use jetty_config::{Loaded, SettingValue, TabStyle, entry};
 use jetty_protocol::ClientMsg;
 
 use super::*;
+use crate::settings_state::{SettingsFileError, has_error_in};
 use crate::workspaces::prefs_of;
 
 fn open(app: &mut ClientApp) {
@@ -1249,7 +1250,7 @@ fn a_saved_file_that_reads_back_with_errors_shows_them() {
     let mut saved = app.settings.get().clone();
     saved.tabs.style = TabStyle::Scroll;
     let error = load_error(3, "font", "font.size_px 999 is out of range");
-    let text = error.to_string();
+    let text = SettingsFileError::from(&error);
     tx.send(written(Loaded::new(saved, vec![error])));
     app.show_dialog(big(), 1, Vec::new());
     // The write succeeded, so the dialog closes and the file applies; the
@@ -1466,7 +1467,7 @@ fn an_invalid_file_shows_a_banner_and_keeps_the_draft() {
     // A good reload clears both.
     let new = app.settings.get().clone();
     app.on_settings_loaded(new);
-    assert_eq!(app.settings.errors(), Vec::<String>::new());
+    assert_eq!(app.settings.errors(), Vec::<SettingsFileError>::new());
     assert!(the_dialog(&mut app).error.is_none());
     let out = app.show_dialog(big(), 2, Vec::new());
     assert!(
@@ -1504,8 +1505,14 @@ fn a_reload_with_errors_applies_the_rest_and_keeps_the_banner() {
     // The rest applies; applying clears the banner, so the errors come after.
     assert_eq!(app.settings.get().tabs.style, TabStyle::Scroll);
     assert_eq!(app.settings.tab_style(), TabStyle::Scroll);
+    let kept: Vec<&str> = app
+        .settings
+        .errors()
+        .iter()
+        .map(SettingsFileError::text)
+        .collect();
     assert_eq!(
-        app.settings.errors(),
+        kept,
         [
             "config.toml:3:1: font.size_px 999 is out of range",
             "config.toml:9:1: window.opacity 7 is out of range",
@@ -1529,7 +1536,7 @@ fn a_reload_with_errors_applies_the_rest_and_keeps_the_banner() {
     let same = app.settings.get().clone();
     feed.send(FileRead::Reload(Loaded::new(same, Vec::new())));
     app.reload_settings();
-    assert_eq!(app.settings.errors(), Vec::<String>::new());
+    assert_eq!(app.settings.errors(), Vec::<SettingsFileError>::new());
     let out = app.show_dialog(big(), 2, Vec::new());
     // The banner's lines are gone (the window's notice of the first reload
     // still names one error, inside its own sentence).
@@ -1554,7 +1561,8 @@ fn a_refused_save_says_why_beside_the_banner() {
     )
     .expect_err("refused")
     .to_string();
-    app.settings.set_errors(vec![e.clone()]);
+    app.settings
+        .set_errors(vec![SettingsFileError::from(e.as_str())]);
     set(&mut app, "font.family", SettingValue::Str("X".into()));
     click_button(&mut app, "Save");
     let got = error_after_save(&mut app);
@@ -1583,6 +1591,36 @@ fn the_sidebar_stops_a_gap_short_of_the_page() {
         right <= pane - SIDEBAR_GAP + 2.0,
         "sidebar right {right} vs page {pane}"
     );
+}
+
+#[test]
+fn a_reload_with_errors_keeps_each_error_s_key() {
+    let mut app = ClientApp::for_test();
+    let feed = app.feed_settings();
+    let mut new = app.settings.get().clone();
+    new.tabs.style = TabStyle::Scroll;
+    let errors = vec![
+        load_error(3, "font", "font.size_px 999 is out of range"),
+        load_error(9, "window", "window.opacity 7 is out of range"),
+    ];
+    feed.send(FileRead::Reload(Loaded::new(new, errors)));
+    app.reload_settings();
+    let kept = app.settings.errors();
+    let keys: Vec<Option<&str>> = kept.iter().map(SettingsFileError::key).collect();
+    assert_eq!(keys, [Some("font"), Some("window")]);
+    assert!(has_error_in(kept, "font"));
+    assert!(!has_error_in(kept, "keys"));
+}
+
+#[test]
+fn an_error_at_start_keeps_its_key() {
+    let mut app = ClientApp::for_test();
+    let error = load_error(3, "keys", "keys.copy is not a chord");
+    app.take_startup_errors(vec![SettingsFileError::from(&error)]);
+    assert!(has_error_in(app.settings.errors(), "keys"));
+    open(&mut app);
+    let out = app.show_dialog(big(), 4, Vec::new());
+    text(&out, "config.toml:3:1: keys.copy is not a chord");
 }
 
 #[test]
@@ -1651,7 +1689,9 @@ fn banner_lines(n: usize) -> (usize, Vec<String>) {
     let mut app = ClientApp::for_test();
     app.settings.set_errors(
         (1..=n)
-            .map(|i| format!("config.toml:{i}:1: error number {i}"))
+            .map(|i| {
+                SettingsFileError::from(format!("config.toml:{i}:1: error number {i}").as_str())
+            })
             .collect(),
     );
     open(&mut app);

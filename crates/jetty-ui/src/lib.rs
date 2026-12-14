@@ -190,6 +190,7 @@ pub use palette::{PaletteEntry, PaletteRow, PaletteSource, PaletteTarget};
 pub use profiles::ProfileSource;
 pub use selection::{SelKind, Selection};
 pub use settings_port::SettingsPort;
+pub use settings_state::SettingsFileError;
 pub use upgrade::{CarriedText, NoUpgrade, Relaunch, ServerSeen, TakeOver, UpgradePort};
 pub use workspaces::WorkspaceSource;
 

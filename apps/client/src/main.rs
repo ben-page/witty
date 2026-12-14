@@ -87,8 +87,8 @@ use anyhow::anyhow;
 use jetty_core::{ClientState, ClientStateStore};
 use jetty_persist::JsonClientStateStore;
 use jetty_ui::{
-    AppOptions, ClientApp, Connect, OpenWindow, ProfileSource, Screenshot, WindowFailure,
-    WorkspaceSource, connect_or_start_server, native_options,
+    AppOptions, ClientApp, Connect, OpenWindow, ProfileSource, Screenshot, SettingsFileError,
+    WindowFailure, WorkspaceSource, connect_or_start_server, native_options,
 };
 
 use crate::args::{client_env, parse_args, usage};
@@ -118,7 +118,7 @@ fn main() -> anyhow::Result<ExitCode> {
     for e in &loaded.errors {
         tracing::warn!(key = e.key().unwrap_or("(whole file)"), error = %e, "settings file error");
     }
-    let settings_errors = loaded.errors.iter().map(ToString::to_string).collect();
+    let settings_errors = loaded.errors.iter().map(SettingsFileError::from).collect();
     let settings = loaded.settings;
     // The one read of the home folder: where a profile's `~` goes and what the Overview shows as `~`.
     let home = jetty_platform::home_dir().and_then(|p| p.into_os_string().into_string().ok());

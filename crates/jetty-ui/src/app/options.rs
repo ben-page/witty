@@ -82,9 +82,9 @@ pub struct AppOptions {
     /// dialog. `None`: unknown.
     pub login_shell: Option<String>,
     /// Every error in the settings file at start (each `ConfigError`'s
-    /// text, in file order): each cost its key, which runs on its default.
+    /// text and key, in file order): each cost its key, which runs on its default.
     /// Empty: the file loaded whole.
-    pub settings_errors: Vec<String>,
+    pub settings_errors: Vec<crate::SettingsFileError>,
     /// Connects the window (and its restarts), starting the server when none
     /// is running; called on a background thread. The window never connects
     /// itself.

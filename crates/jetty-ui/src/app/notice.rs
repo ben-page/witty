@@ -10,6 +10,7 @@ use egui::{Align2, Frame, Id, Rect, Ui, vec2};
 use jetty_protocol::CapError;
 
 use super::{ClientApp, NOTICE_TIME, not_launched};
+use crate::settings_state::SettingsFileError;
 
 /// The notice line while resize mode is on.
 const RESIZE_HINT: &str = "Resize panes: arrows (Shift: 5 cells); Enter or Esc to finish.";
@@ -20,8 +21,8 @@ const MARGIN: f32 = 8.0;
 /// The notice for a settings file with errors: how many, and the first.
 /// Each error is a `ConfigError`'s text (it carries the line and column).
 /// `errors` is not empty.
-pub(super) fn settings_errors(errors: &[String]) -> String {
-    let first = errors.first().map_or("", String::as_str);
+pub(super) fn settings_errors(errors: &[SettingsFileError]) -> String {
+    let first = errors.first().map_or("", SettingsFileError::text);
     match errors.len() {
         1 => format!("The settings file has 1 error: {first}"),
         n => format!("The settings file has {n} errors; the first: {first}"),
@@ -30,7 +31,7 @@ pub(super) fn settings_errors(errors: &[String]) -> String {
 
 /// The notice a window opens with when the settings file had errors at
 /// start (`AppOptions::settings_errors`); `None` when it had none.
-pub(super) fn startup_notice(errors: &[String]) -> Option<(String, Instant)> {
+pub(super) fn startup_notice(errors: &[SettingsFileError]) -> Option<(String, Instant)> {
     (!errors.is_empty()).then(|| (settings_errors(errors), Instant::now()))
 }
 
@@ -42,7 +43,7 @@ impl ClientApp {
 
     /// The notice the window opens with: the settings file's errors at
     /// start ([`startup_notice`]), or none.
-    pub(super) fn show_startup_notice(&mut self, errors: &[String]) {
+    pub(super) fn show_startup_notice(&mut self, errors: &[SettingsFileError]) {
         self.notice = startup_notice(errors);
     }
 
@@ -159,10 +160,8 @@ mod tests {
         assert_eq!(startup_notice(&[]), None, "no error, no notice");
         let (text, _) = startup_notice(&["bad key at line 3".into()]).expect("a notice");
         assert_eq!(text, "The settings file has 1 error: bad key at line 3");
-        let two = [
-            "bad key at line 3".to_owned(),
-            "bad value at line 9".to_owned(),
-        ];
+        let two: [SettingsFileError; 2] =
+            ["bad key at line 3".into(), "bad value at line 9".into()];
         let (text, _) = startup_notice(&two).expect("a notice");
         assert_eq!(
             text,

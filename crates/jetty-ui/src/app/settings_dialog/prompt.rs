@@ -5,6 +5,7 @@ use egui::{Color32, RichText, Ui};
 
 use super::draw::TITLE_PT;
 use crate::chrome::ChromeColors;
+use crate::settings_state::SettingsFileError;
 
 /// Error text on a dark chrome.
 pub(super) const ERROR_ON_DARK: Color32 = Color32::from_rgb(0xf0, 0x6b, 0x6b);
@@ -21,7 +22,7 @@ const MAX_BANNER_ERRORS: usize = 10;
 /// pages. Draws nothing when there are none.
 pub(super) fn notices(
     ui: &mut Ui,
-    reload_errors: &[String],
+    reload_errors: &[SettingsFileError],
     save_error: Option<&str>,
     chrome: &ChromeColors,
 ) {
@@ -32,8 +33,8 @@ pub(super) fn notices(
             n => format!("config.toml has {n} errors; a change elsewhere in the file still saves, a change to a table or setting listed here is refused:"),
         };
         ui.label(RichText::new(frame).color(color));
-        for text in reload_errors.iter().take(MAX_BANNER_ERRORS) {
-            ui.label(RichText::new(text).color(color));
+        for error in reload_errors.iter().take(MAX_BANNER_ERRORS) {
+            ui.label(RichText::new(error.text()).color(color));
         }
         if let Some(more) = reload_errors.len().checked_sub(MAX_BANNER_ERRORS)
             && more > 0
