@@ -235,16 +235,11 @@ fn the_tab_bars_drop_downs_stay_inside_the_window_at_the_bottom() {
             "{name}: {:?} is outside {window:?}",
             open[0]
         );
-        // The switcher is egui's ComboBox, which places itself: only
-        // on-screen is pinned. Its list, wider than the button, covers the
-        // first tab's corner at either bar position, as on main.
-        if name == "▾" {
-            assert!(
-                open[0].bottom() <= row_top + 0.5,
-                "{name}: {:?} covers the tab bar's row, from {row_top}",
-                open[0]
-            );
-        }
+        assert!(
+            open[0].bottom() <= row_top + 0.5,
+            "{name}: {:?} covers the tab bar's row, from {row_top}",
+            open[0]
+        );
         // Closed again by Escape before the next.
         app.frame(FrameIn::new(vec![crate::test_events::press(
             egui::Key::Escape,

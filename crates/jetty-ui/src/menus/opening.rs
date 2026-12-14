@@ -4,9 +4,10 @@
 
 use egui::{PopupAnchor, Rect, RectAlign, Response, Ui};
 
-/// Whether a menu bar at `bar` in `window` opens its menus upward: when
-/// its centre is below the window's.
-pub(super) fn opens_upward(bar: Rect, window: Rect) -> bool {
+/// Whether a bar at `bar` in `window` opens its menus upward: when its
+/// centre is below the window's. The menu bar's drop-downs and the tab
+/// bar's workspace switcher both ask it.
+pub(crate) fn opens_upward(bar: Rect, window: Rect) -> bool {
     bar.center().y > window.center().y
 }
 

@@ -8,7 +8,13 @@
 
 use std::borrow::Cow;
 
-use egui::Ui;
+use egui::class::{Classes, HasClasses as _};
+use egui::widget_style::ButtonStyle;
+use egui::{
+    Align2, Atom, AtomExt as _, Id, NumExt as _, Popup, PopupCloseBehavior, Rect, RectAlign,
+    Response, Role, ScrollArea, Sense, Shape, TextStyle, TextWrapMode, Ui, Vec2, WidgetAtom,
+    WidgetInfo, vec2,
+};
 use jetty_config::{Settings, WindowMode};
 use jetty_protocol::{
     AttachTo, ClientMsg, ClientPrefs, LaunchSpec, TerminalId, WindowModeView, WireName,
@@ -18,6 +24,7 @@ use jetty_protocol::{
 use crate::chrome::ChromeColors;
 use crate::command::{Command, SwitcherEntry, WindowFacts, WorkspaceChoice};
 use crate::elide::short_name;
+use crate::menus::opens_upward;
 use crate::palette::{PaletteEntry, PaletteRow, PaletteSource, PaletteTarget};
 
 /// Shown when window mode is "one workspace per window" and the chosen
@@ -170,6 +177,10 @@ pub fn rename_message(workspace: WorkspaceId, current: &str, text: &str) -> Opti
 /// The switcher is a framed button, filled and bordered at rest as
 /// `+ New` is, and a step raised under the pointer and while its list is
 /// open ([`crate::chrome::switcher_style_to`]).
+///
+/// Its list opens clear of the tabs ([`ListOpening`]). The tab bar is read
+/// as `ui`'s clip rect: the bar's panel clips its contents to its own rect,
+/// frame included, so the switcher must be drawn straight in that panel.
 pub fn workspace_switcher(
     ui: &mut Ui,
     entries: &[SwitcherEntry],
@@ -185,33 +196,172 @@ pub fn workspace_switcher(
     // once, and the cut scans no further than its 49th column.
     let current = short_name(current).into_owned();
     let popup = crate::chrome::menu_styles(ui.ctx(), colors).popup;
+    let opening = ListOpening::of(ui.clip_rect(), ui.ctx().content_rect());
     ui.scope(|ui| {
         crate::chrome::switcher_style_to(ui.style_mut(), colors);
+        let id = ui.make_persistent_id("jetty-workspace-switcher");
+        let list_id = id.with("popup");
+        let open = Popup::is_id_open(ui.ctx(), list_id);
+        let button = switcher_button(ui, id, current, open);
+        let max_height = ui.spacing().combo_height;
         let mut picked = None;
-        egui::ComboBox::from_id_salt("jetty-workspace-switcher")
-            .selected_text(current)
-            .popup_style(popup)
-            .show_ui(ui, |ui| {
-                for e in entries {
-                    if ui.selectable_label(e.here, entry_label(e)).clicked() {
-                        picked = Some(Command::OpenWorkspace(e.id));
-                    }
-                }
-                ui.separator();
-                if ui.selectable_label(false, "New Workspace…").clicked() {
-                    picked = Some(Command::NewWorkspace);
-                }
-                if let Some(here) = entries.iter().find(|e| e.here)
-                    && ui
-                        .selectable_label(false, "End Workspace\u{2026}")
-                        .clicked()
-                {
-                    picked = Some(Command::EndWorkspace(here.id));
-                }
+        let shown = Popup::menu(&button)
+            .id(list_id)
+            .anchor(opening.anchor(button.rect))
+            .align(opening.align())
+            // Only where `opening` puts it: egui's alternatives would put a
+            // list that does not fit over the bar.
+            .align_alternatives(&[])
+            .width(button.rect.width())
+            .close_behavior(PopupCloseBehavior::CloseOnClick)
+            .style(popup)
+            .show(|ui| {
+                ui.set_min_width(ui.available_width());
+                let frame = egui::Frame::popup(ui.style()).total_margin().sum().y;
+                ScrollArea::vertical()
+                    .max_height(opening.max_height(max_height, frame))
+                    .show(ui, |ui| {
+                        // A row is as wide as its text, as in egui's
+                        // ComboBox, so the list may be wider than the button.
+                        ui.style_mut().wrap_mode = Some(TextWrapMode::Extend);
+                        switcher_rows(ui, entries, &mut picked);
+                    });
             });
+        if shown.is_some() {
+            ui.ctx().accesskit_node_builder(list_id, |node| {
+                node.set_role(egui::accesskit::Role::ListBox);
+            });
+        }
         picked
     })
     .inner
+}
+
+/// The switcher list's rows: every workspace (this window's selected),
+/// then New Workspace… and, when this window's workspace is listed, End
+/// Workspace…; the one clicked sets `picked`.
+fn switcher_rows(ui: &mut Ui, entries: &[SwitcherEntry], picked: &mut Option<Command>) {
+    for e in entries {
+        if ui.selectable_label(e.here, entry_label(e)).clicked() {
+            *picked = Some(Command::OpenWorkspace(e.id));
+        }
+    }
+    ui.separator();
+    if ui.selectable_label(false, "New Workspace…").clicked() {
+        *picked = Some(Command::NewWorkspace);
+    }
+    if let Some(here) = entries.iter().find(|e| e.here)
+        && ui
+            .selectable_label(false, "End Workspace\u{2026}")
+            .clicked()
+    {
+        *picked = Some(Command::EndWorkspace(here.id));
+    }
+}
+
+/// The switcher's button, `id`, built as egui's `ComboBox` builds its own,
+/// so it looks the same: `text` and a down-pointing triangle at the right,
+/// at least `combo_width` wide, in the button style of the current state
+/// (the open fill while its list is `open`), and a combo box showing
+/// `text` to assistive technology.
+fn switcher_button(ui: &mut Ui, id: Id, text: String, open: bool) -> Response {
+    let classes = Classes::default()
+        .with_class(egui::ComboBox::CLASS)
+        .with_class_if(egui::ComboBox::CLASS_OPEN, open);
+    // egui's own (hidden) style lookup, as `ComboBox` calls it: the fill
+    // and text colour of the state the button had last frame.
+    let ButtonStyle { atom_layout } = ui.widget_style(id, &classes);
+    // The triangle's colour, from the same state.
+    let visuals = if open {
+        ui.visuals().widgets.open
+    } else if let Some(r) = ui.ctx().read_response(id) {
+        *ui.style().interact(&r)
+    } else {
+        ui.visuals().widgets.inactive
+    };
+    let triangle = Atom::paint(Vec2::splat(ui.spacing().icon_width), move |ui, args| {
+        let r = args.rect.expand(visuals.expansion);
+        let r = Rect::from_center_size(r.center(), vec2(r.width() * 0.7, r.height() * 0.45));
+        ui.painter()
+            .add(Shape::rotated_triangle(r, 0.0, visuals.fg_stroke.color));
+    })
+    .atom_grow(true)
+    .atom_align(Align2::RIGHT_CENTER);
+    let min_size = vec2(ui.spacing().combo_width, 0.0).at_least(atom_layout.min_size);
+    let accessible = text.clone();
+    let response = atom_layout
+        .apply(
+            WidgetAtom::new((text, triangle))
+                .id(id)
+                .sense(Sense::click())
+                .fallback_font(TextStyle::Button)
+                .wrap_mode(ui.wrap_mode()),
+        )
+        .min_size(min_size)
+        .show(ui)
+        .response;
+    response.widget_info(|| {
+        let mut info = WidgetInfo::new(Role::ComboBox);
+        info.enabled = ui.is_enabled();
+        info.current_text_value = Some(accessible.clone());
+        info
+    });
+    response
+}
+
+/// Where the switcher's list opens from the tab bar: from a bar in the
+/// window's upper half, downward with its top on the bar's bottom edge;
+/// from one in the lower half ([`opens_upward`]), upward with its bottom on
+/// the bar's top edge, so it covers neither the tabs nor a bottom menu bar
+/// under the bar. Its left edge is the button's either way.
+#[derive(Clone, Copy, Debug)]
+struct ListOpening {
+    /// The tab bar's rect, its frame included.
+    bar: Rect,
+    /// Whether the list opens upward.
+    upward: bool,
+    /// The room between the bar and the window's edge on the list's side.
+    room: f32,
+}
+
+impl ListOpening {
+    /// The opening from the tab bar `bar` in `window`.
+    fn of(bar: Rect, window: Rect) -> Self {
+        let upward = opens_upward(bar, window);
+        let room = if upward {
+            bar.min.y - window.min.y
+        } else {
+            window.max.y - bar.max.y
+        };
+        Self { bar, upward, room }
+    }
+
+    /// The rect the list opens against: the button's, stretched to the
+    /// bar's edge on the list's side.
+    fn anchor(self, button: Rect) -> Rect {
+        if self.upward {
+            Rect::from_min_max(egui::pos2(button.min.x, self.bar.min.y), button.max)
+        } else {
+            Rect::from_min_max(button.min, egui::pos2(button.max.x, self.bar.max.y))
+        }
+    }
+
+    /// How the list is aligned to [`Self::anchor`]: on its top edge or
+    /// below its bottom edge, left edges together.
+    fn align(self) -> RectAlign {
+        if self.upward {
+            RectAlign::TOP_START
+        } else {
+            RectAlign::BOTTOM_START
+        }
+    }
+
+    /// The tallest the list's rows may be before they scroll: `cap`, and no
+    /// more than the room beside the bar less the list's `frame` (its
+    /// margins and edge).
+    fn max_height(self, cap: f32, frame: f32) -> f32 {
+        cap.min(self.room - frame).max(0.0)
+    }
 }
 
 /// Palette entries: "Switch to Workspace: *name*" for every workspace but
@@ -721,5 +871,177 @@ mod tests {
             (colors.button_hover, edge),
             "open, as under the pointer"
         );
+    }
+
+    /// Runs `draw` in a 40-point bar across the top of `ui`, clipped to it
+    /// as the tab bar's panel clips the switcher.
+    fn in_top_bar(ui: &mut Ui, draw: impl FnOnce(&mut Ui)) {
+        let bar =
+            egui::Rect::from_min_size(ui.max_rect().min, egui::vec2(ui.max_rect().width(), 40.0));
+        ui.scope_builder(egui::UiBuilder::new().max_rect(bar), |ui| {
+            ui.set_clip_rect(bar);
+            draw(ui);
+        });
+    }
+
+    /// What a button drawn by `draw` paints inside `button` (its shapes'
+    /// debug text) at rest, under the pointer, and open (clicked, then the
+    /// pointer moved off it along the bar, so only the open fill shows).
+    fn button_states(draw: impl Fn(&mut Ui), button: egui::Rect) -> [Vec<String>; 3] {
+        let colors = crate::chrome::chrome_colors(&jetty_config::ColorScheme::default());
+        let mut h = HeadlessUi::new(egui::vec2(1440.0, 900.0));
+        let mut frame = |events: Vec<egui::Event>| {
+            h.frame(events, |ui| {
+                crate::chrome::apply_style_to(ui.style_mut(), &colors);
+                in_top_bar(ui, &draw);
+            })
+        };
+        let inside = |drawn: crate::test_frame::Drawn| -> Vec<String> {
+            drawn
+                .shapes
+                .iter()
+                .filter(|s| {
+                    button
+                        .expand(1.0)
+                        .contains_rect(s.shape.visual_bounding_rect())
+                })
+                .map(|s| format!("{:?}", s.shape))
+                .collect()
+        };
+        for _ in 0..2 {
+            frame(Vec::new());
+        }
+        let rest = inside(frame(Vec::new()));
+        let at = button.center();
+        frame(vec![egui::Event::PointerMoved(at)]);
+        let hovered = inside(frame(Vec::new()));
+        frame(crate::test_events::click_at(at));
+        frame(vec![egui::Event::PointerMoved(
+            button.right_center() + egui::vec2(300.0, 0.0),
+        )]);
+        for _ in 0..2 {
+            frame(Vec::new());
+        }
+        let open = inside(frame(Vec::new()));
+        [rest, hovered, open]
+    }
+
+    #[test]
+    fn the_switcher_button_looks_as_egui_draws_a_combo_box() {
+        let colors = crate::chrome::chrome_colors(&jetty_config::ColorScheme::default());
+        let entries = three();
+        let rect = std::cell::Cell::new(egui::Rect::NOTHING);
+        // egui's ComboBox with the switcher's style and text: the look the
+        // switcher keeps.
+        let combo = |ui: &mut Ui| {
+            ui.scope(|ui| {
+                crate::chrome::switcher_style_to(ui.style_mut(), &colors);
+                let r = egui::ComboBox::from_id_salt("combo")
+                    .selected_text("jetty")
+                    .show_ui(ui, |ui| ui.label("row"));
+                rect.set(r.response.rect);
+            });
+        };
+        let mut h = HeadlessUi::new(egui::vec2(1440.0, 900.0));
+        for _ in 0..2 {
+            h.frame(Vec::new(), |ui| {
+                crate::chrome::apply_style_to(ui.style_mut(), &colors);
+                in_top_bar(ui, combo);
+            });
+        }
+        let button = rect.get();
+        assert!(button.width() > 0.0, "the combo box was drawn: {button:?}");
+        let want = button_states(combo, button);
+        let got = button_states(
+            |ui| {
+                let _ = workspace_switcher(ui, &entries, "main", &colors);
+            },
+            button,
+        );
+        for (i, state) in ["at rest", "hovered", "open"].iter().enumerate() {
+            assert!(!want[i].is_empty(), "the combo box drew {state}");
+            assert_eq!(got[i], want[i], "the switcher {state}");
+        }
+    }
+
+    #[test]
+    fn the_switcher_is_a_combo_box_for_assistive_technology() {
+        let colors = crate::chrome::chrome_colors(&jetty_config::ColorScheme::default());
+        let entries = three();
+        let h = HeadlessUi::new(egui::vec2(800.0, 600.0));
+        h.ctx.enable_accesskit();
+        let mut out = egui::FullOutput::default();
+        for _ in 0..2 {
+            out = h.ctx.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, h.screen)),
+                    ..Default::default()
+                },
+                |ui| {
+                    let _ = workspace_switcher(ui, &entries, "main", &colors);
+                },
+            );
+            out.textures_delta.clear();
+        }
+        let combos: Vec<Option<String>> = out
+            .platform_output
+            .accesskit_update
+            .iter()
+            .flat_map(|u| &u.nodes)
+            .filter(|(_, n)| n.role() == egui::accesskit::Role::ComboBox)
+            .map(|(_, n)| n.value().map(str::to_owned))
+            .collect();
+        assert_eq!(combos, [Some("jetty".to_owned())]);
+    }
+
+    /// A headless frame drawing the switcher over [`three`] with `events`:
+    /// what it drew, and the command it gave.
+    fn switcher_frame(
+        h: &mut HeadlessUi,
+        events: Vec<egui::Event>,
+    ) -> (crate::test_frame::Drawn, Option<Command>) {
+        let colors = crate::chrome::chrome_colors(&jetty_config::ColorScheme::default());
+        let entries = three();
+        let mut picked = None;
+        let drawn = h.frame(events, |ui| {
+            crate::chrome::apply_style_to(ui.style_mut(), &colors);
+            in_top_bar(ui, |ui| {
+                picked = workspace_switcher(ui, &entries, "main", &colors);
+            });
+        });
+        (drawn, picked)
+    }
+
+    /// Clicks the switcher open, then the row `row`: the command the click
+    /// gave, and whether a list is still open after it.
+    fn pick_row(row: &str) -> (Option<Command>, bool) {
+        let mut h = HeadlessUi::new(egui::vec2(800.0, 600.0));
+        let (mut drawn, _) = switcher_frame(&mut h, Vec::new());
+        for _ in 0..2 {
+            drawn = switcher_frame(&mut h, Vec::new()).0;
+        }
+        let at = drawn.text_rect("jetty").center();
+        switcher_frame(&mut h, vec![egui::Event::PointerMoved(at)]);
+        switcher_frame(&mut h, crate::test_events::click_at(at));
+        for _ in 0..2 {
+            drawn = switcher_frame(&mut h, Vec::new()).0;
+        }
+        let at = drawn.text_rect(row).center();
+        switcher_frame(&mut h, vec![egui::Event::PointerMoved(at)]);
+        let (_, picked) = switcher_frame(&mut h, crate::test_events::click_at(at));
+        switcher_frame(&mut h, Vec::new());
+        (picked, egui::Popup::is_any_open(&h.ctx))
+    }
+
+    #[test]
+    fn a_row_picked_in_the_switcher_gives_its_command_and_closes_the_list() {
+        for (row, want) in [
+            ("scratch", Command::OpenWorkspace(id(3))),
+            ("notes (in another window)", Command::OpenWorkspace(id(2))),
+            ("New Workspace…", Command::NewWorkspace),
+            ("End Workspace\u{2026}", Command::EndWorkspace(id(1))),
+        ] {
+            assert_eq!(pick_row(row), (Some(want), false), "{row}");
+        }
     }
 }

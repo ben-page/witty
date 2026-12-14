@@ -83,7 +83,8 @@
 //! `links_tests`, `tab_id_tests`, `paste_tests`, `end_workspace_tests`,
 //! `key_tag_tests`, `key_text_tests`, `keypad_tests`, `overview_tests`,
 //! `overview_look_tests`, `preview_typing_tests`, `hints_tests`,
-//! `system_fonts_tests`, `tab_bar_tests`, and `test_gpu` (a headless render state for the
+//! `system_fonts_tests`, `tab_bar_tests`, `switcher_tests` (where the
+//! workspace switcher's list opens), and `test_gpu` (a headless render state for the
 //! window's frames) with `gpu_tests` (what the frame's end gives back),
 //! which need a GPU.
 
@@ -172,6 +173,8 @@ mod session;
 mod session_tests;
 mod settings_dialog;
 mod shortcuts;
+#[cfg(test)]
+mod switcher_tests;
 #[cfg(test)]
 mod system_fonts_tests;
 #[cfg(test)]
