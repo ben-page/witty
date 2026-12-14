@@ -290,16 +290,26 @@ t_a_gate_past_its_bound_is_stopped_and_refused() {
   setup g10; branch_with_change feat; inside "$W"
   local pidfile="$TMP/g10/gate.pid" before out rc pid fails=""
   before="$(git -C "$R" rev-parse main)"
-  out="$(cd "$W" && JETTY_GATE="sh -c 'echo \$\$ >\"$pidfile\"; exec sleep 300'" JETTY_GATE_TIMEOUT=1 \
+  out="$(cd "$W" && JETTY_GATE="sh -c 'echo \$\$ >\"$pidfile\"; exec sleep 300'" JETTY_GATE_TIMEOUT=3 \
     timeout 30 bash scripts/land.sh 2>&1)"; rc=$?
   pid="$(cat "$pidfile" 2>/dev/null)"; [ -z "$pid" ] || STARTED+=("$pid")
   { was_refused 4 "$before" $rc "$out" && grep -q "JETTY_GATE_TIMEOUT" <<<"$out"; } \
     || fails+=" refused(rc=$rc out=$out)"
-  { [ -n "$pid" ] && timeout 10 tail -s 0.1 --pid="$pid" -f /dev/null; } || fails+=" gate-alive(pid=$pid)"
+  if [ -z "$pid" ]; then fails+=" the gate never wrote its pid"
+  else timeout 10 tail -s 0.1 --pid="$pid" -f /dev/null || fails+=" gate-alive(pid=$pid)"; fi
   out="$(cd "$W" && JETTY_LAND_WAIT=0 JETTY_GATE=true timeout 30 bash scripts/land.sh 2>&1)"; rc=$?
   { [ $rc -eq 0 ] && [ "$(git -C "$R" rev-parse main)" = "$(git -C "$W" rev-parse HEAD)" ]; } \
     || fails+=" next(rc=$rc out=$out)"
   [ -z "$fails" ] && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "$fails"
+}
+# 124 and 137 are also a gate's own statuses: only a gate that ran for its whole bound is called timed out.
+t_a_gate_that_exits_124_at_once_is_not_called_timed_out() {
+  setup g12; branch_with_change feat; inside "$W"
+  local before out rc
+  before="$(git -C "$R" rev-parse main)"
+  out="$(cd "$W" && JETTY_GATE='exit 124' JETTY_GATE_TIMEOUT=600 timeout 30 bash scripts/land.sh 2>&1)"; rc=$?
+  { was_refused 4 "$before" $rc "$out" && grep -q "gate failed" <<<"$out" && ! grep -q "timed out" <<<"$out"; } \
+    && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "rc=$rc out=$out"
 }
 # TERM, not INT: a background job of a non-interactive shell starts with SIGINT ignored, and bash cannot trap it there.
 t_a_signal_to_land_stops_the_gate() {

@@ -8,9 +8,9 @@ Read when: landing a branch on `main`, or a landing that came back. Worktrees an
 - **Finish a branch with `scripts/land.sh` from its worktree, without asking.** It:
   1. refuses a detached HEAD, `main` itself, and a dirty tree (exit 2);
   2. checks `$JETTY_LAND_WAIT` (a non-negative integer, default 3600; 0 tries once) and `$JETTY_GATE_TIMEOUT` (a
-     positive integer of seconds), then takes the landing lock (`<git common dir>/jetty-land.lock`), waiting that many
-     seconds if another session is landing, then exits 2; neither the gate nor the git commands `land.sh` runs inherit
-     the lock;
+     positive integer of seconds), then takes the landing lock (`<git common dir>/jetty-land.lock`), waiting up to
+     `$JETTY_LAND_WAIT` seconds if another session is landing, then exits 2; neither the gate nor the git commands
+     `land.sh` runs inherit the lock;
   3. refuses a primary clone that isn't on `main` or isn't clean (exit 5);
   4. refuses a branch containing a merge commit (exit 2);
   5. tags `pre-land-backup/<branch>` (deleted after a successful landing, kept on any failure) and rebases onto

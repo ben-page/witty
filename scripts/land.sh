@@ -90,14 +90,15 @@ if [ "$needs_gate" -eq 1 ]; then
   # `timeout` itself, never a subshell that a TERM would orphan. The trap covers the gate only.
   trap stop_gate INT TERM HUP
   (cd "$top" && exec timeout -k 30 "$bound" bash -c "$gate" 9>&-) &
-  gate_pid=$!
+  gate_pid=$!; started=$SECONDS
   wait "$gate_pid"; rc=$?
   trap - INT TERM HUP
-  case $rc in
-    0) ;;
-    124|137) fail 4 "gate timed out after ${bound}s (JETTY_GATE_TIMEOUT)" ;;
-    *) fail 4 "gate failed" ;;
-  esac
+  # 124 and 137 are also the gate's own statuses (an OOM kill is 137): only a gate that ran its whole bound timed out.
+  if [ "$rc" -ne 0 ]; then
+    { [ "$rc" -eq 124 ] || [ "$rc" -eq 137 ]; } && [ $((SECONDS - started)) -ge "$bound" ] \
+      && fail 4 "gate timed out after ${bound}s (JETTY_GATE_TIMEOUT)"
+    fail 4 "gate failed"
+  fi
   # Land the commit the gate ran on: anything the gate changed is not what was tested.
   [ "$(git rev-parse HEAD)" = "$head" ] && [ "$(git branch --show-current)" = "$branch" ] \
     || fail 6 "the gate moved HEAD or the branch; commit nothing during the gate, then re-run"
