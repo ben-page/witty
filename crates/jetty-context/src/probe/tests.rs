@@ -1,5 +1,6 @@
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::thread::{self, ThreadId};
-use std::time::Instant;
 
 use crossbeam_channel::{Receiver, Sender, unbounded};
 
@@ -121,17 +122,115 @@ fn a_path_under_a_stuck_probe_is_refused_at_once() {
     drop(gate);
 }
 
-#[test]
-fn a_stuck_probe_that_returns_frees_its_path() {
-    let mut p = Prober::new(TIMEOUT);
-    let gate = stuck_on(&mut p, "/mnt/a");
+/// A prober on a clock the test sets: `base` plus the milliseconds in the returned counter.
+fn clocked(timeout: Duration) -> (Prober, Arc<AtomicU64>) {
+    let (base, ms) = (Instant::now(), Arc::new(AtomicU64::new(0)));
+    let at = Arc::clone(&ms);
+    let p = Prober::with_clock(
+        timeout,
+        Arc::new(move || base + Duration::from_millis(at.load(Ordering::SeqCst))),
+    );
+    (p, ms)
+}
+
+fn advance(clock: &AtomicU64, by: Duration) {
+    clock.fetch_add(
+        u64::try_from(by.as_millis()).expect("ms fit"),
+        Ordering::SeqCst,
+    );
+}
+
+const MS: Duration = Duration::from_millis(1);
+
+/// Sticks a probe on `path`, lets it return, and has the prober notice.
+fn stall_and_return(p: &mut Prober, path: &str) {
+    let gate = stuck_on(p, path);
     drop(gate);
     assert!(
         p.settle(WAIT),
         "the stuck worker ends once its probe returns"
     );
+}
+
+fn cooling_on(r: &Result<(), ProbeError>, path: &str) {
+    assert!(
+        matches!(r, Err(ProbeError::Cooling(s)) if s == path),
+        "{r:?}"
+    );
+}
+
+#[test]
+fn a_stuck_probe_that_returns_keeps_its_path_cooling() {
+    let (mut p, clock) = clocked(TIMEOUT);
+    stall_and_return(&mut p, "/mnt/a");
     assert_eq!(p.stuck(), 0);
-    p.run("/mnt/a/b", || 7).expect("the freed path runs again");
+    for path in ["/mnt/a", "/mnt/a/b"] {
+        cooling_on(&p.run(path, || ()), "/mnt/a");
+    }
+    p.run("/mnt/b", || ())
+        .expect("a sibling path is not cooling");
+    p.run("/mnt/ab", || ())
+        .expect("a shared prefix is not cooling");
+    advance(&clock, COOL_DOWN_START.saturating_sub(MS));
+    cooling_on(&p.run("/mnt/a/b", || ()), "/mnt/a");
+    advance(&clock, MS);
+    p.run("/mnt/a/b", || 7)
+        .expect("the path runs again once the cool-down passes");
+}
+
+#[test]
+fn the_cool_down_doubles_each_stall_and_caps() {
+    let (mut p, clock) = clocked(QUICK_STALL);
+    let mut delay = COOL_DOWN_START;
+    for round in 0..9 {
+        stall_and_return(&mut p, "/mnt/a");
+        advance(&clock, delay.saturating_sub(MS));
+        let r = p.run("/mnt/a", || ());
+        assert!(
+            matches!(&r, Err(ProbeError::Cooling(_))),
+            "round {round}: still cooling a millisecond early: {r:?}"
+        );
+        advance(&clock, MS);
+        // The next stall is the first call after the cool-down, so the entry is never answered.
+        delay = (delay * 2).min(COOL_DOWN_MAX);
+    }
+    assert_eq!(delay, COOL_DOWN_MAX);
+    assert_eq!(p.cooling(), 1, "one path, one entry");
+}
+
+#[test]
+fn an_answer_in_time_ends_the_cool_down() {
+    let (mut p, clock) = clocked(TIMEOUT);
+    stall_and_return(&mut p, "/mnt/a");
+    advance(&clock, COOL_DOWN_START);
+    p.run("/mnt/a/b", || ())
+        .expect("a path under it answers after the cool-down");
+    assert_eq!(p.cooling(), 0, "the answer ended the entry");
+    stall_and_return(&mut p, "/mnt/a");
+    advance(&clock, COOL_DOWN_START.saturating_sub(MS));
+    cooling_on(&p.run("/mnt/a", || ()), "/mnt/a");
+    advance(&clock, MS);
+    p.run("/mnt/a", || ())
+        .expect("the next stall cooled for the first delay again, not double");
+}
+
+#[test]
+fn the_cooling_table_is_bounded() {
+    let (mut p, clock) = clocked(QUICK_STALL);
+    for i in 0..MAX_COOLING {
+        stall_and_return(&mut p, &format!("/s/{i}"));
+    }
+    assert_eq!(p.cooling(), MAX_COOLING);
+    stall_and_return(&mut p, "/s/new");
+    assert_eq!(p.cooling(), 1, "none expired: the table was cleared");
+    advance(&clock, COOL_DOWN_START);
+    for i in 1..MAX_COOLING {
+        stall_and_return(&mut p, &format!("/t/{i}"));
+    }
+    assert_eq!(p.cooling(), MAX_COOLING);
+    advance(&clock, COOL_DOWN_START);
+    stall_and_return(&mut p, "/t/new");
+    assert_eq!(p.cooling(), 1, "all expired: they were dropped");
 }
 
 #[test]

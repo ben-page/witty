@@ -234,9 +234,11 @@ fn git_runs_at_lower_priority() {
     );
     let main_nice = nice_of(&std::fs::read_to_string("/proc/thread-self/stat").unwrap());
     let cfg = config(&program, &FakeClock::new());
+    // Built before the priority drops: the child inherits the nice value only because the prober starts its
+    // worker on the first call, on the lowered thread.
+    let mut p = GitProvider::with_config(cfg);
     std::thread::spawn(move || {
         jetty_platform::lower_thread_priority(10).unwrap();
-        let mut p = GitProvider::with_config(cfg);
         assert_eq!(branch(&mut p, &root), Branch::Named("main".into()));
     })
     .join()

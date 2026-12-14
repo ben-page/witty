@@ -8,7 +8,7 @@ use jetty_platform::{ProcessHandle, Signal};
 
 use super::reap::MAX_UNREAPED;
 use super::*;
-use crate::probe::{MAX_STUCK_PROBES, ProbeError};
+use crate::probe::{COOL_DOWN_START, MAX_STUCK_PROBES, ProbeError};
 
 /// Long enough that a missing message is a bug, not a slow machine.
 const WAIT: Duration = Duration::from_secs(5);
@@ -139,6 +139,7 @@ fn a_stuck_head_read_keeps_a_cached_folder_unknown() {
         p.settle_probes(WAIT),
         "the stuck read ends once its gate opens"
     );
+    p.prober.advance_clock(COOL_DOWN_START);
     match p.resolve(&d) {
         Ok(Some(ContextFact::Git(g))) => assert_eq!(g.branch, Branch::Named("main".to_owned())),
         other => panic!("expected the cached folder's context, got {other:?}"),
@@ -158,6 +159,7 @@ fn a_cache_hit_that_needs_no_git_resets_its_folders_back_off() {
             p.settle_probes(WAIT),
             "the stuck read ends once its gate opens"
         );
+        p.prober.advance_clock(COOL_DOWN_START);
         r
     };
     let first = Err(ContextRetry {

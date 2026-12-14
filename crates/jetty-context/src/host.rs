@@ -186,7 +186,10 @@ enum Msg {
 /// exec) are bounded by `GitConfig::probe_timeout`; one that gives no answer makes the lookup `Err(retry)`, and the
 /// host asks again. The host's prober and each provider's refuse every call once 16 of their own calls are stuck: a
 /// full poll prober stops change detection, a full provider prober stops every resolve, until a stuck call returns.
-/// With one git provider that is up to 32 abandoned threads and 16 reaper threads.
+/// A path whose stuck call returns is still refused for a cool-down: 5 s, doubling while the path keeps timing out,
+/// up to 300 s; an answer in time ends it. With one git provider that is up to 32 abandoned threads and 16 reaper
+/// threads, plus the reap thread of each spawn that outlived its probe and then returned a child (one per such spawn,
+/// not counted).
 pub struct ContextHost {
     tx: Sender<Msg>,
     /// The thread and the channel that disconnects when its body ends.

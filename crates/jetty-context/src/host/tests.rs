@@ -12,6 +12,8 @@ use jetty_core::{
     ContextSpawner, GitContext, RepoId, TerminalContext, TerminalId,
 };
 
+use crate::probe::COOL_DOWN_START;
+
 use super::{
     ContextHost, Finished, Host, HostConfig, HostSpawner, Job, MAX_INTERVAL, MIN_REFRESH, Msg,
     Resolved,
@@ -1069,6 +1071,7 @@ fn a_stuck_watch_file_is_skipped_and_others_still_change() {
 
     drop(gate);
     assert!(host.prober.settle(WAIT), "the stuck check ended");
+    host.prober.advance_clock(COOL_DOWN_START);
     touch(&a, 9);
     host.next_poll = Some(now);
     host.poll(now, &mut jobs);
