@@ -96,6 +96,10 @@ BINARY_ENV=(JETTY_LATENCY_TRACE JETTY_LOG JETTY_TAKEOVER_FAIL JETTY_TAKEOVER_HOL
 # (Mesa); VK_ICD_FILENAMES and VK_DRIVER_FILES (the Vulkan loader); __NV_PRIME_RENDER_OFFLOAD (NVIDIA's driver).
 BINARY_ENV+=(DRI_PRIME MESA_LOADER_DRIVER_OVERRIDE MESA_VK_DEVICE_SELECT VK_DRIVER_FILES VK_ICD_FILENAMES WGPU_BACKEND
   __NV_PRIME_RENDER_OFFLOAD)
+# Read by wgpu through egui-wgpu's default setup (its instance flags and backend options), listed by hand: the ones
+# that change a run's cost (validation, debug, labels) or the adapter and GL context chosen, on Linux.
+BINARY_ENV+=(WGPU_ALLOW_UNDERLYING_NONCOMPLIANT_ADAPTER WGPU_DEBUG WGPU_DISCARD_HAL_LABELS WGPU_GLES_MINOR_VERSION
+  WGPU_GL_DEBUG_FNS WGPU_GPU_BASED_VALIDATION WGPU_STRICT_WEBGPU_COMPLIANCE WGPU_VALIDATION)
 # What the binaries read that is not recorded: the session's, the user's own setup, and the handoffs between
 # processes (a run started from a Jetty terminal carries Jetty's own; recording them would name them on every such run).
 # A name the gate scripts read too is also in INTERNAL, with the same reason (scripts/tests/repo.test.sh checks it).
