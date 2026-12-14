@@ -256,9 +256,9 @@ fn tables_with_another_table_between_them_stay_where_the_first_was() {
     assert_eq!(loaded(&out).profiles, nows(&writes));
 }
 
-#[test]
-fn every_key_round_trips_a_rewrite() {
-    let full = Profile {
+/// A profile with every key set, `env` holding a quoted and a dotted name.
+fn full() -> Profile {
+    Profile {
         name: "Box".into(),
         command: Some(vec!["ssh".into(), "my box".into(), String::new()]),
         cwd: ProfileCwd::Fixed("~".into()),
@@ -270,8 +270,12 @@ fn every_key_round_trips_a_rewrite() {
         shortcut: Some("ctrl+alt+p".into()),
         agent: Some("claude-code".into()),
         split: Some(ProfileSplit::Default),
-    };
-    let writes = [added(full), added(profile("日本"))];
+    }
+}
+
+#[test]
+fn every_key_round_trips_a_rewrite() {
+    let writes = [added(full()), added(profile("日本"))];
     for text in ["", TWO] {
         let out = done(text, &[save(&writes)]);
         assert_eq!(loaded(&out).profiles, nows(&writes), "{out}");
@@ -310,4 +314,61 @@ fn a_refused_list_is_refused() {
         let err = refused(TWO, std::slice::from_ref(&e));
         assert!(matches!(err, ConfigError::Edit { .. }), "{e:?}: {err:?}");
     }
+}
+
+#[test]
+fn a_file_without_profiles_gets_them_at_its_end() {
+    // The last root key is in `[b]`, but `[a.c]` comes after it. The
+    // loader knows none of these tables, so the writer is called directly.
+    let text = "[a]\nx = 1\n[b]\ny = 2\n[a.c]\nz = 3\n";
+    let mut doc: DocumentMut = text.parse().expect("the fixture parses");
+    let built = default_profiles();
+    write_profiles(&mut doc, &[kept(&built[1]), kept(&built[0])]).expect("the write");
+    let out = doc.to_string();
+    assert!(out.starts_with(text), "{out}");
+    assert!(at(&out, "[a.c]") < at(&out, "[[profiles]]"), "{out}");
+}
+
+#[test]
+fn a_nameless_table_is_not_a_new_profile_s() {
+    // The loader refuses the nameless table, so the file's list is not
+    // the writes' `was` list: the list is rewritten, not edited in place.
+    let text = "[[profiles]]\nicon = \"x\"\n";
+    let writes = [added(profile("A"))];
+    let out = done(text, &[save(&writes)]);
+    assert_eq!(out, "[[profiles]]\nname = \"A\"\n");
+}
+
+#[test]
+fn every_key_round_trips_an_inline_rewrite() {
+    let text = "profiles = [{ name = \"A\" }] # mine\n";
+    let writes = [added(full()), added(profile("日本"))];
+    let out = done(text, &[save(&writes)]);
+    assert_eq!(loaded(&out).profiles, nows(&writes), "{out}");
+    let doc: DocumentMut = out.parse().unwrap();
+    let list = doc["profiles"].as_array().expect("still an inline array");
+    let env = list
+        .get(0)
+        .and_then(|p| p.as_inline_table())
+        .and_then(|p| p.get("env"))
+        .expect("Box's env");
+    assert!(env.is_inline_table(), "{out}");
+    assert!(out.ends_with("] # mine\n"), "its decor stays: {out}");
+}
+
+#[test]
+fn a_profiles_value_that_is_not_a_list_is_replaced() {
+    // The loader refuses each; a Save of the dialog's list replaces it
+    // where it was: a value with an inline array, a table with tables.
+    let writes = [added(profile("A"))];
+    let value = "profiles = \"x\"\n[font]\nsize_px = 15.0\n";
+    assert_eq!(
+        done(value, &[save(&writes)]),
+        "profiles = [{ name = \"A\" }]\n[font]\nsize_px = 15.0\n"
+    );
+    let table = "[profiles]\nname = \"x\"\n\n[font]\nsize_px = 15.0\n";
+    assert_eq!(
+        done(table, &[save(&writes)]),
+        "[[profiles]]\nname = \"A\"\n\n[font]\nsize_px = 15.0\n"
+    );
 }

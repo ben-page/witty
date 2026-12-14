@@ -8,7 +8,7 @@
 //! table holds its keys in the docs' order, and a key at its default is left
 //! out. Comments inside rewritten tables are lost.
 
-use toml_edit::{ArrayOfTables, DocumentMut, InlineTable, Item, Table, TableLike, Value};
+use toml_edit::{ArrayOfTables, Decor, DocumentMut, InlineTable, Item, Table, TableLike, Value};
 
 use super::{Profile, ProfileCwd, ProfileSplit, default_profiles};
 use crate::schema::edit::{PROFILES, profile_tables, remove_in, set_toml_in};
@@ -168,7 +168,7 @@ pub(in crate::schema) fn write_profiles(
             .iter()
             .map(|p| Some(p.name.as_str()))
             .eq(was),
-        FileList::Tables(names) => names.iter().map(Option::as_deref).eq(was),
+        FileList::Tables(names) => names.iter().map(|n| Some(n.as_str())).eq(was),
         FileList::Other => false,
     };
     if same_list && writes.iter().all(|w| w.was.as_ref() == Some(&w.now)) {
@@ -185,29 +185,25 @@ pub(in crate::schema) fn write_profiles(
 enum FileList {
     /// No `profiles` key: the built-ins apply.
     Absent,
-    /// A list of tables (`[[profiles]]` or inline), each table's `name`
-    /// string, if it has one.
-    Tables(Vec<Option<String>>),
-    /// Anything else (a loader error).
+    /// A list of tables (`[[profiles]]` or inline), each table's `name`.
+    Tables(Vec<String>),
+    /// Anything else (a loader error), a table with no `name` string
+    /// included: no write's `was` names it.
     Other,
 }
 
-fn file_names(doc: &mut DocumentMut) -> FileList {
-    let all_tables = match doc.get(PROFILES) {
+fn file_names(doc: &DocumentMut) -> FileList {
+    let name = |t: &dyn TableLike| t.get("name").and_then(Item::as_str).map(str::to_owned);
+    let names: Option<Vec<String>> = match doc.get(PROFILES) {
         None => return FileList::Absent,
-        Some(Item::ArrayOfTables(_)) => true,
-        Some(Item::Value(Value::Array(a))) => a.iter().all(Value::is_inline_table),
-        Some(_) => false,
+        Some(Item::ArrayOfTables(tables)) => tables.iter().map(|t| name(t)).collect(),
+        Some(Item::Value(Value::Array(a))) => a
+            .iter()
+            .map(|v| v.as_inline_table().and_then(|t| name(t)))
+            .collect(),
+        Some(_) => None,
     };
-    match profile_tables(doc).filter(|_| all_tables) {
-        Some(tables) => FileList::Tables(
-            tables
-                .iter()
-                .map(|(t, _)| t.get("name").and_then(Item::as_str).map(str::to_owned))
-                .collect(),
-        ),
-        None => FileList::Other,
-    }
+    names.map_or(FileList::Other, FileList::Tables)
 }
 
 /// Sets or removes each key that differs between a write's `was` and `now`
@@ -260,8 +256,10 @@ fn edit_env(tl: &mut dyn TableLike, inline: bool, was: &Profile, now: &Profile) 
 /// Replaces the list with the writes' `now` profiles where it was. An
 /// inline `profiles = [...]` stays an inline array, keeping its decor. New
 /// tables take the first old table's place and the comment above its
-/// header; with no old table, they go at the file's end.
+/// header; with no old table, they go at the file's end, past its last
+/// table.
 fn rewrite(doc: &mut DocumentMut, writes: &[ProfileWrite]) {
+    let end = last_position(doc.as_table()).map(|p| (Some(p + 1), Decor::default()));
     let first = match doc.get(PROFILES) {
         Some(Item::Value(_)) => {
             set_toml_in(doc.as_table_mut(), false, PROFILES, profiles_value(writes));
@@ -271,7 +269,8 @@ fn rewrite(doc: &mut DocumentMut, writes: &[ProfileWrite]) {
         Some(Item::Table(old)) => Some(old),
         _ => None,
     }
-    .map(|t| (t.position(), t.decor().clone()));
+    .map(|t| (t.position(), t.decor().clone()))
+    .or(end);
     let mut tables = ArrayOfTables::new();
     for (i, w) in writes.iter().enumerate() {
         let mut t = profile_header_table(&w.now);
@@ -284,6 +283,20 @@ fn rewrite(doc: &mut DocumentMut, writes: &[ProfileWrite]) {
         tables.push(t);
     }
     doc.insert(PROFILES, Item::ArrayOfTables(tables));
+}
+
+/// The highest position of `t`'s tables, at any depth: where the file's
+/// last table header is. `None` with no positioned table.
+fn last_position(t: &Table) -> Option<isize> {
+    let below = t.iter().filter_map(|(_, item)| match item {
+        Item::Table(sub) => last_position(sub).max(sub.position()),
+        Item::ArrayOfTables(subs) => subs
+            .iter()
+            .filter_map(|sub| last_position(sub).max(sub.position()))
+            .max(),
+        _ => None,
+    });
+    below.max()
 }
 
 #[cfg(test)]
