@@ -42,8 +42,8 @@ conformance = []
 ## `Writable` and `poll_writable_or_woken`. Only jetty-pty enables it; the gate fails if the client or tray app links
 ## `portable-pty`.
 pty = ["dep:portable-pty"]
-## A client window's session (`window.rs`): the `WindowSession` and `Activator` traits and the `window_session`
-## factory, which finds no session unless an implementation's feature (`wayland`, `x11`) is on. Names only
+## A client window's session (`window.rs`): the `WindowSession` and `Activator` traits, the `window_session`
+## factory and `compositing`, which finds no session unless an implementation's feature (`wayland`, `x11`) is on. Names only
 ## `raw-window-handle`, so it builds on every target.
 window-session = ["dep:raw-window-handle"]
 ## eframe's Wayland connection as a session (`WaylandSession`, a `WindowSession`): xdg-activation (its `Activator`:

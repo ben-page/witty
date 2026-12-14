@@ -250,8 +250,7 @@ blinking cursor: blinking would wake every window twice a second, and Jetty keep
 
 `opacity` applies to the terminal's default background only. A cell with a background of its own, and the chrome,
 stay opaque. A window opened with opacity 1.0 stays opaque until it is reopened; a window opened below 1.0 follows
-later changes. Below 1.0 needs a compositor that supports transparency. A cell whose explicit background has the same
-color as the scheme's background also turns translucent (a known limit).
+later changes. Below 1.0 needs a compositor that supports transparency.
 
 ## `[gpu]`
 

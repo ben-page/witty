@@ -11,6 +11,8 @@
 //! X server's current time (a zero-length property append on a window of its own and the `PropertyNotify` it
 //! causes, the standard way) and starts a startup notification (`new:`) with an ID carrying that time.
 //!
+//! The compositing query (`compositing.rs`) reads the owner of the `_NET_WM_CM_S<screen>` selection.
+//!
 //! Startup-notification messages go to the root window as `ClientMessage`s of format 8 with event mask
 //! `PropertyChange` (the freedesktop startup-notification spec), naming as their window an unmapped `InputOnly`
 //! window this connection created for the purpose; it is destroyed with the connection.

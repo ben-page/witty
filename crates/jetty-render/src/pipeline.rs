@@ -31,7 +31,7 @@
 //! tested without a device: `RenderShared` (in `gpu`) holds the window's GPU objects beside its
 //! `CpuState` (`cpu`: atlas, palette, cursor shape, opacity, ligatures, settings epoch), and
 //! `GridRenderer` (`renderer`) holds one terminal's buffers beside its `FrameMemory` (`frame`),
-//! whose `plan` answers which rows a frame rebuilds.
+//! whose `plan` answers which rows a frame rebuilds; `GridLimit` (`limit`) is the rows one instance buffer draws.
 
 mod cpu;
 mod frame;

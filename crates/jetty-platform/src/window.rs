@@ -9,6 +9,8 @@
 //! the X11 session on X11 (feature `x11`), none elsewhere (a build without an implementation), where the client asks
 //! the toolkit for attention.
 //!
+//! [`compositing`] says whether a translucent window shows what is behind it (checked once, when the window opens).
+//!
 //! Every method takes the window's display handle, so an implementation can prove the display it adopted is still
 //! live before touching it.
 
