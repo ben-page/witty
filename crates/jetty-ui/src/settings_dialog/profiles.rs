@@ -126,7 +126,7 @@ impl ProfilesDraft {
     /// the dialog (or kept after the file removed it).
     #[cfg_attr(
         not(test),
-        expect(dead_code, reason = "the Profiles page is drawn from it next")
+        expect(dead_code, reason = "a profile's page dots its fields from it next")
     )]
     pub(crate) fn was(&self, id: RowId) -> Option<&Profile> {
         self.rows
@@ -137,10 +137,6 @@ impl ProfilesDraft {
 
     /// Whether the row at `i` shows a dot: the file has a different profile
     /// in its place (the row is new, edited or moved).
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "the Profiles page is drawn from it next")
-    )]
     pub(crate) fn is_marked(&self, i: usize) -> bool {
         self.now.get(i).is_some_and(|p| self.base.get(i) != Some(p))
     }
@@ -169,10 +165,6 @@ impl ProfilesDraft {
     /// with the edit, or `<cause>; your changes to "<name>" were undone.`
     /// when the file has an error in `[keys]` or `[[profiles]]`, `<cause>`
     /// saying which (`LockedBy::profile_note`).
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "the Profiles page is drawn from it next")
-    )]
     pub(crate) fn notes(&self) -> &[String] {
         &self.notes
     }
@@ -206,10 +198,6 @@ impl ProfilesDraft {
     }
 
     /// Appends `New profile` (`New profile 2`, … while the name is taken).
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "the Profiles page is drawn from it next")
-    )]
     pub(super) fn add(&mut self) -> RowId {
         let mut p = Profile::default();
         p.name = self.free_name(NEW_PROFILE, "");
@@ -219,10 +207,6 @@ impl ProfilesDraft {
     /// Inserts a copy of the row `id` below it, named `<name> copy` (`<name>
     /// copy 2`, …, cut to the longest name), with no shortcut of its own,
     /// since two profiles cannot share one. `None` for a row that is gone.
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "the Profiles page is drawn from it next")
-    )]
     pub(super) fn duplicate(&mut self, id: RowId) -> Option<RowId> {
         let i = self.index_of(id)?;
         let mut p = self.now[i].clone();
@@ -288,10 +272,6 @@ impl ProfilesDraft {
 /// `Automatic (<chord>)` for the chord its place gives it, or `Automatic
 /// (none free)`. A list that does not resolve places no chord; a `[keys]`
 /// that does not resolve reads as the defaults, as the clash query reads it.
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "the Profiles page is drawn from it next")
-)]
 pub(crate) fn shortcut_texts(s: &Settings) -> Vec<String> {
     shortcuts_shown(s)
         .into_iter()

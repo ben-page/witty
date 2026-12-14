@@ -1,33 +1,31 @@
 //! One settings row's control: a switch, a segmented choice, a drop-down
 //! (drawn by [`super::drop_down`]), a text field or a list of fonts (a
 //! command's, an editor template's and the font list drawn by
-//! [`super::editors`]), a number, a slider with its number, or a box per
-//! flag, each showing the draft's value and returning a value only when the
+//! [`super::editors`]), a number or a slider with its number (drawn by
+//! [`super::numbers`]), or a box per flag, each showing the draft's value and returning a value only when the
 //! user picked one. The Menu shortcut keys row's own rule is
-//! [`super::menu_keys`]'s.
+//! [`super::menu_keys`]'s. The rows the writer checks against `[keys]` and
+//! `[[profiles]]` (Menu shortcut keys, Default profile) are read-only while
+//! either has an error ([`RowCtx::locks`]).
 
 use std::borrow::Cow;
 
-use egui::{
-    Align, DragValue, Frame, Layout, Margin, Response, Role, Sense, Slider, SliderClamping, Stroke,
-    TextEdit, Ui, WidgetInfo, pos2, vec2,
-};
-use jetty_config::{Entry, Kind, Profile, SettingValue};
+use egui::{Frame, Margin, Response, Role, Sense, Stroke, TextEdit, Ui, WidgetInfo, pos2, vec2};
+use jetty_config::{Entry, Kind, SettingValue};
 use jetty_render::FontFamilies;
 
 use super::draw::RADIUS;
 use super::drop_down::{drop_down, names};
 use super::editors::{font_list, text_field};
 use super::menu_keys::MenuKeys;
-use crate::chrome::{ChromeColors, EDGE_W, field_look};
+use super::numbers::{float_value, int_value, slider_value};
+use crate::chrome::{ChromeColors, EDGE_W};
 use crate::settings_dialog::draft::Draft;
 use crate::settings_dialog::field_text::{FieldTexts, has_field_text, parse_entry_text};
+use crate::settings_dialog::shortcuts::MENU_CHORD_MODIFIERS;
 
 /// Width of a free-text setting's field, in points.
 const TEXT_FIELD_WIDTH: f32 = 180.0;
-/// Width of a slider's value box, in points: room for "1200" and its
-/// padding, so the rail's length does not change with the value.
-const SLIDER_VALUE_W: f32 = 52.0;
 /// The empty font name's entry in a font drop-down.
 const SYSTEM_DEFAULT: &str = "System default";
 /// The empty profile name's entry in a profile drop-down.
@@ -38,6 +36,13 @@ const LOGIN_SHELL: &str = "Your login shell";
 const AUTOMATIC: &str = "Automatic";
 /// The space between a flag's box and the next one's, in points.
 const FLAG_GAP: f32 = 14.0;
+/// The rows read-only while `[keys]` or `[[profiles]]` has an error: the
+/// writer checks them against those tables, so Menu shortcut keys' Clear
+/// would write shortcuts from values the file no longer says, and a
+/// `default_profile` is refused or misapplied.
+const LOCKED_ROWS: [&str; 2] = [MENU_CHORD_MODIFIERS, "default_profile"];
+/// A locked row's hint.
+const LOCKED_HINT: &str = "Not editable while [keys] or [[profiles]] has an error";
 
 /// What a row draws with: the draft it edits, the text fields' texts, and
 /// what the controls list or name.
@@ -48,14 +53,31 @@ pub(super) struct RowCtx<'a> {
     pub(super) fields: &'a mut FieldTexts,
     /// The installed font families, for the font drop-downs.
     pub(super) fonts: &'a FontFamilies,
-    /// The profiles, for the profile drop-down.
-    pub(super) profiles: &'a [Profile],
     /// The user's login shell, named in the empty Shell's placeholder.
     pub(super) login_shell: Option<&'a str>,
     /// The dialog's colours.
     pub(super) chrome: &'a ChromeColors,
     /// The Menu shortcut keys row's state.
     pub(super) menu_keys: &'a mut MenuKeys,
+    /// Whether `[keys]` or `[[profiles]]` has an error in the file.
+    pub(super) locked: bool,
+}
+
+impl RowCtx<'_> {
+    /// Whether `e`'s control is disabled: one of [`LOCKED_ROWS`], while the
+    /// file has an error in `[keys]` or `[[profiles]]`.
+    pub(super) fn locks(&self, e: &Entry) -> bool {
+        self.locked && LOCKED_ROWS.contains(&e.key)
+    }
+
+    /// The hint under `e`'s label: a locked row's says why.
+    pub(super) fn hint(&self, e: &Entry) -> Option<&'static str> {
+        if self.locks(e) {
+            Some(LOCKED_HINT)
+        } else {
+            e.hint
+        }
+    }
 }
 
 /// The control for `e`'s kind, showing the draft's value. A value the user
@@ -128,16 +150,13 @@ pub(super) fn control(ui: &mut Ui, e: &'static Entry, cx: &mut RowCtx<'_>) -> bo
                 chrome,
             )
         }
-        (Kind::Profile, SettingValue::Str(now)) => {
-            let list = cx.profiles.iter().map(|p| p.name.as_str());
-            names(ui, e.key, now, FIRST_PROFILE, list, chrome)
-        }
+        (Kind::Profile, SettingValue::Str(now)) => profile_value(ui, e, now, cx),
         (Kind::Text { max_bytes }, SettingValue::Str(now)) => {
             text_value(ui, now, max_bytes, chrome)
         }
         (Kind::FontList { max }, SettingValue::List(now)) => font_list(ui, e, now, max, cx),
         (Kind::Flags(flags), SettingValue::List(now)) => {
-            let enabled = !cx.menu_keys.locks(e);
+            let enabled = !cx.locks(e);
             ui.add_enabled_ui(enabled, |ui| flags_value(ui, flags, now, chrome))
                 .inner
         }
@@ -161,6 +180,21 @@ pub(super) fn control(ui: &mut Ui, e: &'static Entry, cx: &mut RowCtx<'_>) -> bo
         }
         _ => false,
     }
+}
+
+/// The profile drop-down: `First profile`, then the draft's profiles, so an
+/// added or renamed one is offered; disabled while the row is locked.
+fn profile_value(
+    ui: &mut Ui,
+    e: &'static Entry,
+    now: &str,
+    cx: &RowCtx<'_>,
+) -> Option<SettingValue> {
+    let list = cx.draft.profiles().list().iter().map(|p| p.name.as_str());
+    ui.add_enabled_ui(!cx.locks(e), |ui| {
+        names(ui, e.key, now, FIRST_PROFILE, list, cx.chrome)
+    })
+    .inner
 }
 
 /// A box per flag, each with its display name, ticked when `now` holds its
@@ -296,142 +330,4 @@ fn segmented(
             }
         });
     picked
-}
-
-/// A whole number: a drag value (or typed) in a field's look, and its unit,
-/// snapped to the step within the range. A value outside the range is shown
-/// as it is until the user changes it.
-fn int_value(
-    ui: &mut Ui,
-    n: i64,
-    (min, max, step): (i64, i64, i64),
-    unit: &str,
-    chrome: &ChromeColors,
-) -> Option<SettingValue> {
-    if !unit.is_empty() {
-        ui.label(unit);
-    }
-    let mut v = n;
-    #[allow(clippy::cast_precision_loss)] // a drag speed: precision is irrelevant
-    let speed = step as f64 / 4.0;
-    let drag = DragValue::new(&mut v)
-        .range(min..=max)
-        .clamp_existing_to_range(false)
-        .update_while_editing(false)
-        .speed(speed);
-    let resp = field_look(ui, chrome, |ui| ui.add(drag));
-    resp.changed()
-        .then(|| SettingValue::Int(snap_int(v, min, max, step)))
-}
-
-/// A number: a drag value (or typed) in a field's look, a percentage ×100
-/// with "%" when `percent`, snapped to the step within the range. A value
-/// outside the range is shown as it is until the user changes it.
-fn float_value(
-    ui: &mut Ui,
-    v: f64,
-    (min, max, step): (f64, f64, f64),
-    percent: bool,
-    chrome: &ChromeColors,
-) -> Option<SettingValue> {
-    let k = if percent { 100.0 } else { 1.0 };
-    let mut shown = v * k;
-    let mut drag = DragValue::new(&mut shown)
-        .range(min * k..=max * k)
-        .clamp_existing_to_range(false)
-        .update_while_editing(false)
-        .speed(step * k / 4.0)
-        .max_decimals(decimals(step * k));
-    if percent {
-        drag = drag.suffix("%");
-    }
-    let resp = field_look(ui, chrome, |ui| ui.add(drag));
-    resp.changed()
-        .then(|| SettingValue::Float(snap_float(shown / k, min, max, step)))
-}
-
-/// A number on a slider over `min..=max` with its value box right of the
-/// rail (dragged or typed), filling the control column, snapped to the step
-/// within the range. A value outside the range is shown as it is until the
-/// user changes it. The rail is a trough in the `field` fill and its fill
-/// up to the handle is quiet: `active`, a pressed control's, not egui's
-/// selection colour. The value box is a field ([`field_look`]).
-fn slider_value(
-    ui: &mut Ui,
-    v: f64,
-    (min, max, step): (f64, f64, f64),
-    chrome: &ChromeColors,
-) -> Option<SettingValue> {
-    let mut shown = v;
-    let width = ui.available_width();
-    // The column is right to left; the slider reads left to right, rail
-    // first, and fills the column so its right edge is the other controls'.
-    let resp = field_look(ui, chrome, |ui| {
-        ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
-            let v = ui.visuals_mut();
-            // egui paints the rail (and the handle at rest) in the inactive
-            // fill and the trailing fill in the selection's, which the value
-            // box's text selection uses too: `active` shows on the `field`
-            // rail in a dark and a light scheme, and `text` and `strong`
-            // read on it.
-            v.widgets.inactive.bg_fill = chrome.field;
-            v.selection.bg_fill = chrome.active;
-            let spacing = ui.spacing_mut();
-            spacing.interact_size.x = SLIDER_VALUE_W;
-            spacing.slider_width = (width - SLIDER_VALUE_W - spacing.item_spacing.x).max(0.0);
-            ui.add(
-                Slider::new(&mut shown, min..=max)
-                    .step_by(step)
-                    .clamping(SliderClamping::Edits)
-                    .update_while_editing(false)
-                    .max_decimals(decimals(step))
-                    .trailing_fill(true),
-            )
-        })
-        .inner
-    });
-    resp.changed()
-        .then(|| SettingValue::Float(snap_float(shown, min, max, step)))
-}
-
-/// The decimal places `step` needs: 0 for 10, 1 for 0.5, 2 for 0.05 (at
-/// most 6).
-fn decimals(step: f64) -> usize {
-    (0..=6)
-        .find(|&d| {
-            let s = step * 10f64.powi(d);
-            (s - s.round()).abs() < 1e-9
-        })
-        .and_then(|d| usize::try_from(d).ok())
-        .unwrap_or(6)
-}
-
-/// `v` rounded to a whole number of `step`s, within `min..=max`. The result
-/// is rounded to the step's decimal places, so a value dragged back to the
-/// file's (0.9) is exactly that, not 0.9000000000000001, and its edit
-/// clears.
-pub(super) fn snap_float(v: f64, min: f64, max: f64, step: f64) -> f64 {
-    let snapped = if step > 0.0 && v.is_finite() {
-        let places = i32::try_from(decimals(step)).unwrap_or(6);
-        let scale = 10f64.powi(places);
-        ((v / step).round() * step * scale).round() / scale
-    } else {
-        v
-    };
-    snapped.max(min).min(max)
-}
-
-/// `v` rounded to the nearest multiple of `step`, within `min..=max`.
-pub(super) fn snap_int(v: i64, min: i64, max: i64, step: i64) -> i64 {
-    let snapped = if step > 1 {
-        let down = v - v.rem_euclid(step);
-        if v.rem_euclid(step) * 2 >= step {
-            down.saturating_add(step)
-        } else {
-            down
-        }
-    } else {
-        v
-    };
-    snapped.max(min).min(max)
 }

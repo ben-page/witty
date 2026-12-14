@@ -1,12 +1,27 @@
 //! What the settings dialog says besides its settings: the error banner above
-//! the pages, the "Discard changes?" question that replaces them, and the
-//! layout of a line of text with buttons at its right.
+//! the pages, the "Discard changes?" question that replaces them, the line
+//! above a page read-only while the file has an error, and the layout of a
+//! line of text with buttons at its right.
 
 use egui::{Align, Color32, Label, Layout, RichText, Ui, vec2};
 
 use super::draw::TITLE_PT;
+use super::page::DOT_W;
 use crate::chrome::ChromeColors;
 use crate::settings_state::SettingsFileError;
+
+/// The read-only line, wrapped, in line with a page's title, in the error
+/// colour, with an Open config.toml button beside it. The button is laid
+/// out first, at the right, so the line wraps in the width it leaves at any
+/// font size. Whether the button was clicked.
+pub(super) fn read_only_notice(ui: &mut Ui, line: &str, chrome: &ChromeColors) -> bool {
+    ui.horizontal_top(|ui| {
+        ui.add_space(DOT_W + 6.0);
+        let text = RichText::new(line).color(error_colour(chrome.dark));
+        line_with_buttons(ui, text, |ui| ui.button("Open config.toml").clicked())
+    })
+    .inner
+}
 
 /// Error text on a dark chrome.
 pub(super) const ERROR_ON_DARK: Color32 = Color32::from_rgb(0xf0, 0x6b, 0x6b);

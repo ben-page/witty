@@ -457,7 +457,7 @@ fn fallbacks_frame(app: &mut ClientApp) -> egui::FullOutput {
 }
 
 /// The drawn `glyph` text on `name`'s line, right of the name's start.
-fn button_on_row(out: &egui::FullOutput, name: &str, glyph: &str) -> Rect {
+pub(super) fn button_on_row(out: &egui::FullOutput, name: &str, glyph: &str) -> Rect {
     let (_, row) = text(out, name);
     texts(out)
         .into_iter()

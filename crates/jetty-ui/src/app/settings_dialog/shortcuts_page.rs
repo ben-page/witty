@@ -19,7 +19,7 @@ use jetty_config::{
 
 use super::SettingsDialog;
 use super::page::{DOT_R, DOT_W, PaneOutcome, SMALL_PT, page_title};
-use super::prompt::{error_colour, line_with_buttons};
+use super::prompt::{error_colour, read_only_notice};
 use super::recorder::{chord_button, question_line};
 use crate::chords::chord_text;
 use crate::chrome::ChromeColors;
@@ -53,22 +53,6 @@ const PROFILES: &str = "Profiles";
 /// What a profile's row says: its shortcut is not edited here.
 const SET_ON_PROFILES: &str = "set on the Profiles page";
 
-/// The line above the rows while `errors` has one in `[keys]`, in
-/// `[[profiles]]` or in both; `None` while the page is editable.
-fn read_only_line(errors: &[SettingsFileError]) -> Option<&'static str> {
-    Some(match LockedBy::of(errors)? {
-        LockedBy::Keys => {
-            "[keys] has an error in config.toml. Fix it there; this page is read-only until then."
-        }
-        LockedBy::Profiles => {
-            "[[profiles]] has an error in config.toml. Fix it there; this page is read-only until then."
-        }
-        LockedBy::Both => {
-            "[keys] and [[profiles]] have errors in config.toml. Fix them there; this page is read-only until then."
-        }
-    })
-}
-
 /// The Shortcuts page: its title, the read-only line (with errors in
 /// `[keys]` or `[[profiles]]`) and the filter field, then the rows,
 /// scrolling under them. What the user did.
@@ -80,7 +64,7 @@ pub(super) fn shortcuts_page(
 ) -> PaneOutcome {
     let mut out = PaneOutcome::default();
     page_title(ui, Category::Shortcuts, chrome);
-    let read_only = read_only_line(errors);
+    let read_only = LockedBy::of(errors).map(LockedBy::read_only_line);
     // A question asked before the draft changed, or before the page became
     // read-only, has lost its basis.
     if d.open_question().is_some() && read_only.is_some() {
@@ -212,19 +196,6 @@ fn replace(d: &mut SettingsDialog, q: &ShortcutQuestion) -> bool {
     }
     d.draft.shortcuts_mut().set(&base, *a, Some(chord.clone()));
     true
-}
-
-/// The read-only line, wrapped, in line with the title, with an Open
-/// config.toml button beside it. The button is laid out first, at the
-/// right, so the line wraps in the width it leaves at any font size.
-/// Whether the button was clicked.
-fn read_only_notice(ui: &mut Ui, line: &str, chrome: &ChromeColors) -> bool {
-    ui.horizontal_top(|ui| {
-        ui.add_space(DOT_W + 6.0);
-        let text = RichText::new(line).color(error_colour(chrome.dark));
-        line_with_buttons(ui, text, |ui| ui.button("Open config.toml").clicked())
-    })
-    .inner
 }
 
 /// The groups' rows the filter shows, then the profiles'; `No shortcuts

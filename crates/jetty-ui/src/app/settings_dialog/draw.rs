@@ -12,7 +12,7 @@ use egui::{
     Align, Color32, Context, Frame, Key, Layout, Modifiers, Popup, Response, Role, ScrollArea,
     Sense, Stroke, StrokeKind, TextEdit, Ui, WidgetInfo, pos2, vec2,
 };
-use jetty_config::{Category, Profile};
+use jetty_config::Category;
 
 use super::page::{PaneOutcome, pane};
 use super::shortcuts_page::on_press;
@@ -67,7 +67,6 @@ pub(in crate::app) fn show_settings(
     ctx: &Context,
     d: &mut SettingsDialog,
     save_pending: bool,
-    profiles: &[Profile],
     chrome: &ChromeColors,
     reload_errors: &[SettingsFileError],
 ) -> SettingsOutcome {
@@ -94,7 +93,7 @@ pub(in crate::app) fn show_settings(
         if asking {
             prompt::discard_question(ui, chrome);
         } else {
-            let did = body(ui, d, profiles, chrome, reload_errors);
+            let did = body(ui, d, chrome, reload_errors);
             changed |= did.changed;
             page_open_config = did.open_config;
             problem.set(d.fields.first_problem());
@@ -157,7 +156,6 @@ pub(in crate::app) fn show_settings(
 fn body(
     ui: &mut Ui,
     d: &mut SettingsDialog,
-    profiles: &[Profile],
     chrome: &ChromeColors,
     reload_errors: &[SettingsFileError],
 ) -> PaneOutcome {
@@ -185,7 +183,7 @@ fn body(
                 .show(ui, |ui| {
                     // The pages are read-only while a Save is pending.
                     ui.add_enabled_ui(!d.saving, |ui| {
-                        did = pane(ui, d, profiles, chrome, reload_errors);
+                        did = pane(ui, d, chrome, reload_errors);
                     });
                 });
         });
@@ -195,7 +193,8 @@ fn body(
 
 /// The search box, then a pill per category, scrolling in a window too
 /// short for them all. While the search has text, a category with no match
-/// is dimmed and none is filled; picking one clears the search.
+/// is dimmed and none is filled; picking one clears the search and leaves a
+/// profile's page.
 fn sidebar(ui: &mut Ui, d: &mut SettingsDialog, chrome: &ChromeColors) {
     text_field(
         ui,
@@ -228,8 +227,7 @@ fn pills(ui: &mut Ui, d: &mut SettingsDialog, chrome: &ChromeColors) {
             PillLook::NoMatch
         };
         if pill(ui, c.label(), look, chrome).clicked() {
-            d.category = c;
-            d.query.clear();
+            d.show_page(c);
         }
     }
 }

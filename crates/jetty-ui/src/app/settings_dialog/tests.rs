@@ -5,7 +5,8 @@
 //! which lays out only the rows in its view, draws and picks as the whole
 //! list does; `editors` tests the Shell, Open files in and Fallback fonts
 //! rows; `look` tests the dialog's fills, borders and accent in the
-//! chrome's style; `shortcuts` tests the Shortcuts page.
+//! chrome's style; `shortcuts` tests the Shortcuts page; `profiles` tests the
+//! Profiles page.
 
 use jetty_config::{Loaded, SettingValue, TabStyle, entry};
 use jetty_protocol::ClientMsg;
@@ -288,8 +289,8 @@ fn a_written_tab_choice_is_not_kept_over_an_older_file() {
 use egui::{Event, Modifiers, MouseWheelSource, MouseWheelUnit, Pos2, Rect, Shape};
 use jetty_config::{Category, Kind, entries};
 
-use super::controls::{snap_float, snap_int};
 use super::draw::{SIDEBAR_GAP, SIDEBAR_W};
+use super::numbers::{snap_float, snap_int};
 use crate::app::dialog_frame::PAD;
 use crate::app::test_support::{FrameIn, button, dialog_rect, shapes, shown, text, window};
 use crate::settings_dialog::search::search;
@@ -655,34 +656,6 @@ fn an_uninstalled_font_is_shown_and_kept() {
 }
 
 #[test]
-fn profiles_page_lists_profiles_read_only() {
-    let mut app = ClientApp::for_test();
-    let before = app.settings.get().clone();
-    assert!(app.open_dialog(dialog_with(Settings::default(), |d| {
-        d.category = Category::Profiles;
-    })));
-    let out = app.show_dialog(big(), 8, Vec::new());
-    let mut rows = Vec::new();
-    for p in &app.settings.get().profiles {
-        let (_, r) = text(&out, &p.name);
-        assert!(r.left() > pane_left(&app), "{}: {r:?}", p.name);
-        rows.push(r.center());
-    }
-    assert_ne!(rows, Vec::new());
-    text(&out, "Your shell");
-    text(&out, "Profiles are edited in config.toml.");
-    // Clicking along each profile's row changes nothing.
-    let right = dialog_rect(&app).right() - PAD - 20.0;
-    for p in rows {
-        for x in [p.x, f32::midpoint(p.x, right), right] {
-            click(&mut app, big(), Pos2::new(x, p.y));
-        }
-    }
-    assert!(!the_dialog(&mut app).draft.is_dirty());
-    assert_eq!(*app.settings.get(), before);
-}
-
-#[test]
 fn an_edit_previews_and_discard_restores() {
     let mut app = ClientApp::for_test();
     let on = app.settings.get().font.ligatures;
@@ -912,6 +885,7 @@ use crate::settings_port::fake::TestPort;
 mod drop_down;
 mod editors;
 mod look;
+mod profiles;
 mod save_after_close;
 mod shortcuts;
 

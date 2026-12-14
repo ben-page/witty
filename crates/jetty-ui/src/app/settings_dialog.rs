@@ -12,12 +12,14 @@
 //! The module `prompt` holds what the dialog says besides its settings: the
 //! error banner and the "Discard changes?" question. `save` is the Save path:
 //! the writer's answers and a failed Save. `page` draws the right-hand
-//! page of rows, `controls` one row's control, `drop_down` the drop-down of
-//! names, `editors` the text fields kept as typed, with their messages,
+//! page of rows, `controls` one row's control, `numbers` its number
+//! controls, `drop_down` the drop-down of names, `editors` the text fields
+//! kept as typed, with their messages,
 //! `shortcuts_page` the Shortcuts page, `recorder` the recording of a
 //! shortcut from the keyboard: the recorder, its chord button and the
-//! question asked under a row, and `menu_keys` the Menu shortcut keys row's
-//! own rule.
+//! question asked under a row, `menu_keys` the Menu shortcut keys row's
+//! own rule, and `profiles_page` the Profiles page: the list, and a
+//! profile's own page.
 
 use jetty_config::{Category, Entry, Settings, entry};
 use jetty_protocol::{ClientMsg, LaunchPlace};
@@ -28,6 +30,8 @@ use super::{ClientApp, Dialog, NewShortcuts, load_bindings, opacity_notice, togg
 use crate::settings_dialog::draft::Draft;
 use crate::settings_dialog::field_text::FieldTexts;
 use crate::settings_dialog::open_config::open_config_launch;
+use crate::settings_dialog::profile_fields::ProfileFields;
+use crate::settings_dialog::profiles::RowId;
 use crate::settings_dialog::search::search;
 use crate::settings_dialog::shortcuts::{LockedBy, ShortcutQuestion};
 use crate::settings_state::{Preview, SettingsFileError, Shown, next_font_px};
@@ -38,7 +42,9 @@ mod draw;
 mod drop_down;
 mod editors;
 mod menu_keys;
+mod numbers;
 mod page;
+mod profiles_page;
 mod prompt;
 mod recorder;
 mod save;
@@ -62,6 +68,12 @@ pub(super) struct SettingsDialog {
     pub(super) opened_font_px: f32,
     /// The page shown while the search box is empty.
     pub(super) category: Category,
+    /// The profile whose page the Profiles page shows instead of the list;
+    /// cleared by a category pick, a search, `‹ Profiles` and a reload that
+    /// removes its row.
+    pub(super) profile_page: Option<RowId>,
+    /// The profiles' typed fields, by row.
+    pub(super) profile_fields: ProfileFields,
     /// The search box's text.
     pub(super) query: String,
     /// The Shortcuts page's filter text.
@@ -105,6 +117,8 @@ impl SettingsDialog {
             draft: Draft::new(settings),
             opened_font_px: font_px,
             category: Category::Appearance,
+            profile_page: None,
+            profile_fields: ProfileFields::default(),
             query: String::new(),
             shortcut_filter: String::new(),
             recorder: ChordRecorder::default(),
@@ -139,6 +153,27 @@ impl SettingsDialog {
             self.question = None;
         }
         self.question.as_ref()
+    }
+
+    /// Shows the page `c`: the search clears, and a profile's page closes.
+    pub(super) fn show_page(&mut self, c: Category) {
+        self.category = c;
+        self.query.clear();
+        self.profile_page = None;
+    }
+
+    /// Forgets what the dialog holds for profile rows the draft no longer
+    /// has: their typed fields, and the page of one.
+    pub(super) fn forget_gone_rows(&mut self) {
+        let profiles = self.draft.profiles();
+        self.profile_fields
+            .retain(|id| profiles.index_of(id).is_some());
+        if self
+            .profile_page
+            .is_some_and(|id| profiles.index_of(id).is_none())
+        {
+            self.profile_page = None;
+        }
     }
 
     /// Whether a shortcut row is recording: the window then sends no
@@ -204,7 +239,6 @@ impl ClientApp {
             &self.ctx,
             d,
             save_pending,
-            &self.settings.get().profiles,
             &self.chrome,
             self.settings.errors(),
         );
@@ -313,6 +347,7 @@ impl ClientApp {
                 held.font.size_px,
             );
             d.draft.rebase(held.clone(), LockedBy::of(errors));
+            d.forget_gone_rows();
             // A failed Save's error is as stale as the banner.
             d.error = None;
             Some(d.preview())

@@ -548,13 +548,14 @@ fn categories_are_in_order_and_profiles_is_empty() {
 }
 
 #[test]
-fn only_the_shortcuts_page_has_search_terms() {
+fn only_the_hand_drawn_pages_have_search_terms() {
     assert_eq!(
         Category::Shortcuts.search_terms(),
         ["shortcut", "key", "binding"]
     );
+    assert_eq!(Category::Profiles.search_terms(), ["profile", "launch"]);
     for &c in Category::ALL {
-        if c != Category::Shortcuts {
+        if !matches!(c, Category::Shortcuts | Category::Profiles) {
             assert!(c.search_terms().is_empty(), "{c:?}");
         }
     }

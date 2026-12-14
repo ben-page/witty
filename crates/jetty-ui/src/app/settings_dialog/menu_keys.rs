@@ -3,8 +3,8 @@
 //! reach the draft but asks first, under the row (Clear sets it and frees
 //! those chords in one change, so the draft never holds a clash; Cancel
 //! changes nothing). While `[keys]` or `[[profiles]]` has an error the row is
-//! read-only and its hint says so. Its question is the dialog's one open
-//! question, as a recorded chord's is.
+//! read-only ([`RowCtx::locks`](super::controls::RowCtx::locks)). Its
+//! question is the dialog's one open question, as a recorded chord's is.
 
 use egui::Ui;
 use jetty_config::{Entry, SettingValue, Settings};
@@ -18,8 +18,6 @@ use crate::settings_dialog::shortcuts::{
     MENU_CHORD_MODIFIERS, ShortcutQuestion, clear_menu_chords, menu_chord_question, question_text,
 };
 
-/// The row's hint while it is read-only.
-const LOCKED_HINT: &str = "Not editable while [keys] or [[profiles]] has an error";
 /// The question's yes.
 const CLEAR: &str = "Clear";
 
@@ -42,15 +40,12 @@ pub(super) fn shows_menu_keys(d: &mut SettingsDialog, searching: bool) -> bool {
     }
 }
 
-/// The row for one frame of the pane: its open question, whether it is
-/// read-only, and what the user did on it.
+/// The row for one frame of the pane: its open question, and what the user
+/// did on it.
 #[derive(Debug, Default)]
 pub(super) struct MenuKeys {
     /// The question open under the row.
     question: Option<ShortcutQuestion>,
-    /// While `[keys]` or `[[profiles]]` has an error: Clear would write
-    /// shortcuts from values the file no longer says.
-    locked: bool,
     /// A tick that asks first: the question to open.
     asked: Option<ShortcutQuestion>,
     /// The open question's answer: `true` for Clear.
@@ -58,30 +53,14 @@ pub(super) struct MenuKeys {
 }
 
 impl MenuKeys {
-    /// The row with `question` open (another kind is not its), read-only
-    /// when `locked`.
-    pub(super) fn new(question: Option<&ShortcutQuestion>, locked: bool) -> Self {
+    /// The row with `question` open (another kind is not its).
+    pub(super) fn new(question: Option<&ShortcutQuestion>) -> Self {
         let question = question
             .filter(|q| matches!(q, ShortcutQuestion::ClearMenuChords { .. }))
             .cloned();
         Self {
             question,
-            locked,
             ..Self::default()
-        }
-    }
-
-    /// Whether `e`'s control is disabled: it is the row, read-only.
-    pub(super) fn locks(&self, e: &Entry) -> bool {
-        self.locked && is_menu_keys(e)
-    }
-
-    /// The hint under `e`'s label: the row's says why it is read-only.
-    pub(super) fn hint(&self, e: &Entry) -> Option<&'static str> {
-        if self.locks(e) {
-            Some(LOCKED_HINT)
-        } else {
-            e.hint
         }
     }
 

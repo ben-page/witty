@@ -176,10 +176,6 @@ impl Draft {
     }
 
     /// Appends a new profile (`New profile`, numbered while taken).
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "the Profiles page is drawn from it next")
-    )]
     pub(crate) fn add_profile(&mut self) -> RowId {
         self.revision += 1;
         self.profiles.add()
@@ -187,10 +183,6 @@ impl Draft {
 
     /// Inserts a copy of the profile row `id` below it (`<name> copy`, with
     /// no shortcut of its own). `None` for a row that is gone.
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "the Profiles page is drawn from it next")
-    )]
     pub(crate) fn duplicate_profile(&mut self, id: RowId) -> Option<RowId> {
         let copy = self.profiles.duplicate(id)?;
         self.revision += 1;
@@ -200,10 +192,6 @@ impl Draft {
     /// Moves or removes a profile row; removing the last is refused.
     /// Removing the profile the draft's `default_profile` names removes the
     /// key, so the first profile is the default. False when nothing changed.
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "the Profiles page is drawn from it next")
-    )]
     pub(crate) fn move_profile(&mut self, op: ListOp) -> bool {
         let removed = match op {
             ListOp::Remove(i) => self.profiles.list().get(i).map(|p| p.name.clone()),

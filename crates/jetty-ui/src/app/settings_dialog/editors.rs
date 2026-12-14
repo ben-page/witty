@@ -2,15 +2,16 @@
 //! text is kept as typed ([`FieldText`]), bordered in the error colour while
 //! the text has a problem, with the message area under its row, always the
 //! same height so nothing moves when a message comes or goes; and an
-//! ordered list ([`list_rows`]), the Fallback fonts row's ([`font_list`]).
+//! ordered list ([`list_rows`]), the Fallback fonts row's ([`font_list`]),
+//! whose row buttons ([`list_button`]) the Profiles page's list shares.
 
 use std::fmt::Debug;
 use std::hash::Hash;
 
 use egui::text::LayoutJob;
 use egui::{
-    Align, Button, FontId, Frame, Layout, Margin, Role, Sense, Stroke, TextEdit, TextStyle,
-    TextWrapMode, Ui, WidgetInfo, vec2,
+    Align, Button, FontId, Frame, Layout, Margin, Response, Role, Sense, Stroke, TextEdit,
+    TextStyle, TextWrapMode, Ui, WidgetInfo, vec2,
 };
 use jetty_config::{Entry, MAX_FONT_FALLBACK_BYTES, SettingValue};
 
@@ -28,9 +29,9 @@ const MESSAGE_LINES: u8 = 2;
 /// The Fallback fonts row's add control.
 const ADD_FONT: &str = "+ Add font";
 /// A list row's move-up button: its glyph and what it does.
-const UP: (&str, &str) = ("↑", "Move up");
+pub(super) const UP: (&str, &str) = ("↑", "Move up");
 /// A list row's move-down button: its glyph and what it does.
-const DOWN: (&str, &str) = ("↓", "Move down");
+pub(super) const DOWN: (&str, &str) = ("↓", "Move down");
 /// A list row's remove button: its glyph and what it does.
 const REMOVE: (&str, &str) = ("×", "Remove");
 /// A list row's buttons' least width, in points: the three glyphs differ.
@@ -144,22 +145,7 @@ pub(super) fn list_rows<T>(
                             (DOWN, i < last, ListOp::Down(i)),
                             (UP, i > 0, ListOp::Up(i)),
                         ] {
-                            let button = Button::new(glyph)
-                                .frame_when_inactive(false)
-                                .min_size(vec2(LIST_BUTTON_W, 0.0));
-                            let resp = ui
-                                .add_enabled(enabled, button)
-                                .on_hover_text(says)
-                                .on_disabled_hover_text(says);
-                            // The glyph alone names nothing to a screen reader.
-                            // On a click egui's Button has already sent its own
-                            // `Clicked` ("×"); this one follows, and the
-                            // accessibility node keeps the last label.
-                            resp.widget_info(|| {
-                                let label = format!("{says} {item_name}");
-                                WidgetInfo::labeled(Role::Button, enabled, label)
-                            });
-                            if resp.clicked() {
+                            if list_button(ui, glyph, says, says, enabled, item_name).clicked() {
                                 op = Some(row_op);
                             }
                         }
@@ -178,6 +164,32 @@ pub(super) fn list_rows<T>(
         }
     });
     op
+}
+
+/// A list row's button: `glyph`, framed only while hovered, at least
+/// [`LIST_BUTTON_W`] wide, saying `says` on hover (`disabled_says` while
+/// disabled), and named for assistive technology by what it does to the
+/// item `name` ("Remove Noto Sans"). Laid out in the row's own layout.
+pub(super) fn list_button(
+    ui: &mut Ui,
+    glyph: &str,
+    says: &str,
+    disabled_says: &str,
+    enabled: bool,
+    name: &str,
+) -> Response {
+    let button = Button::new(glyph)
+        .frame_when_inactive(false)
+        .min_size(vec2(LIST_BUTTON_W, 0.0));
+    let resp = ui
+        .add_enabled(enabled, button)
+        .on_hover_text(says)
+        .on_disabled_hover_text(disabled_says);
+    // The glyph alone names nothing to a screen reader. On a click egui's
+    // Button has already sent its own `Clicked` ("×"); this one follows,
+    // and the accessibility node keeps the last label.
+    resp.widget_info(|| WidgetInfo::labeled(Role::Button, enabled, format!("{says} {name}")));
+    resp
 }
 
 /// The Fallback fonts row: `now` as a [`list_rows`] list, then "+ Add font",

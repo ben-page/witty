@@ -89,6 +89,7 @@ impl Category {
     pub fn search_terms(self) -> &'static [&'static str] {
         match self {
             Self::Shortcuts => &["shortcut", "key", "binding"],
+            Self::Profiles => &["profile", "launch"],
             _ => &[],
         }
     }

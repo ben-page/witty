@@ -40,8 +40,9 @@ pub(crate) const MENU_CHORDS_NOTE: &str =
     "config.toml now has shortcuts that would be menu chords; your change was undone.";
 
 /// Which of the tables the shortcuts are written in has an error in the
-/// file: while one does, the Shortcuts page and the Menu shortcut keys row
-/// are read-only, and a reload that brings one undoes their edits.
+/// file: while one does, the Shortcuts and Profiles pages and the Menu
+/// shortcut keys and Default profile rows are read-only, and a reload that
+/// brings one undoes their edits.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum LockedBy {
     /// `[keys]` has an error.
@@ -80,6 +81,22 @@ impl LockedBy {
     /// error undid.
     pub(crate) fn profile_note(self, name: &str) -> String {
         format!("{}; your changes to \"{name}\" were undone.", self.cause())
+    }
+
+    /// The line above a read-only page's rows, naming the table(s) in
+    /// error.
+    pub(crate) fn read_only_line(self) -> &'static str {
+        match self {
+            Self::Keys => {
+                "[keys] has an error in config.toml. Fix it there; this page is read-only until then."
+            }
+            Self::Profiles => {
+                "[[profiles]] has an error in config.toml. Fix it there; this page is read-only until then."
+            }
+            Self::Both => {
+                "[keys] and [[profiles]] have errors in config.toml. Fix them there; this page is read-only until then."
+            }
+        }
     }
 
     /// The note on a row whose change a reload with this error undid.

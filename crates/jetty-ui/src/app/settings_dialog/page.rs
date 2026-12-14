@@ -2,21 +2,21 @@
 //! search's matches under their category headings, each row a label, hint and
 //! scope pill beside its control ([`super::controls`]), any note a reload
 //! left under its hint, and the Menu shortcut keys row's question under it
-//! ([`super::menu_keys`]); and the read-only Profiles page. The Shortcuts
-//! page is [`super::shortcuts_page`]; a page the search finds only by its
-//! terms shows a link to it.
+//! ([`super::menu_keys`]). The Shortcuts page is [`super::shortcuts_page`]
+//! and the Profiles page [`super::profiles_page`]; a page the search finds
+//! only by its terms shows a link to it.
 
 use egui::{Align, Frame, Label, Layout, Margin, RichText, ScrollArea, Sense, Ui, vec2};
-use jetty_config::{Applies, Category, Entry, Kind, Profile, entries, parse_chord};
+use jetty_config::{Applies, Category, Entry, Kind, entries};
 
 use super::SettingsDialog;
 use super::controls::{RowCtx, control};
 use super::draw::TITLE_PT;
 use super::editors::field_message;
 use super::menu_keys::{MenuKeys, shows_menu_keys};
+use super::profiles_page::profiles_page;
 use super::prompt::error_colour;
 use super::shortcuts_page::shortcuts_page;
-use crate::chords::chord_text;
 use crate::chrome::ChromeColors;
 use crate::settings_dialog::draft::NoteRow;
 use crate::settings_dialog::field_text::has_field_text;
@@ -49,24 +49,31 @@ pub(super) struct PaneOutcome {
 
 /// The right pane, scrolling: the selected category's page, or the search's
 /// matches under their category headings. `errors` are the config file's
-/// at the last load, which make the Shortcuts page and the Menu shortcut
-/// keys row read-only while one is in `[keys]` or `[[profiles]]`. A question
+/// at the last load, which make the Shortcuts and Profiles pages and the
+/// Menu shortcut keys and Default profile rows read-only while one is in
+/// `[keys]` or `[[profiles]]`. A search leaves a profile's page. A question
 /// whose row the pane does not show closes. What the user did.
 pub(super) fn pane(
     ui: &mut Ui,
     d: &mut SettingsDialog,
-    profiles: &[Profile],
     chrome: &ChromeColors,
     errors: &[SettingsFileError],
 ) -> PaneOutcome {
     let searching = !d.query.trim().is_empty();
     let shortcuts = !searching && d.category == Category::Shortcuts;
-    let locked = LockedBy::of(errors).is_some();
+    let lock = LockedBy::of(errors);
+    let locked = lock.is_some();
     close_unshown_question(d, searching, locked);
+    if searching {
+        d.profile_page = None;
+    }
     if shortcuts {
         return shortcuts_page(ui, d, errors, chrome);
     }
-    let mut menu_keys = MenuKeys::new(d.question.as_ref(), locked);
+    if !searching && d.category == Category::Profiles {
+        return profiles_page(ui, d, lock, chrome);
+    }
+    let mut menu_keys = MenuKeys::new(d.question.as_ref());
     // Each page keeps its own scroll position.
     let salt = ("jetty-settings-pane", d.category, searching);
     let mut changed = false;
@@ -90,10 +97,10 @@ pub(super) fn pane(
                     draft,
                     fields,
                     fonts,
-                    profiles,
                     login_shell: login_shell.as_deref(),
                     chrome,
                     menu_keys: &mut menu_keys,
+                    locked,
                 };
                 if results.is_empty() {
                     ui.label(RichText::new("No settings match.").color(chrome.dim));
@@ -114,31 +121,23 @@ pub(super) fn pane(
             } else {
                 let c = d.category;
                 page_title(ui, c, chrome);
-                if c == Category::Profiles {
-                    profiles_page(ui, profiles, chrome);
-                }
                 let mut cx = RowCtx {
                     draft: &mut d.draft,
                     fields: &mut d.fields,
                     fonts: &d.fonts,
-                    profiles,
                     login_shell: d.login_shell.as_deref(),
                     chrome,
                     menu_keys: &mut menu_keys,
+                    locked,
                 };
                 for e in entries().iter().filter(|e| e.category == c) {
                     changed |= row(ui, e, &mut cx);
-                }
-                if let Some(note) = page_note(c) {
-                    ui.add_space(ROW_PAD);
-                    ui.label(RichText::new(note).size(SMALL_PT).color(chrome.dim));
                 }
             }
         });
     // The link shows the page and clears the search.
     if let Some(c) = open_page {
-        d.category = c;
-        d.query.clear();
+        d.show_page(c);
     }
     PaneOutcome {
         changed: menu_keys.carry_out(d) || changed,
@@ -187,15 +186,6 @@ fn page_link(ui: &mut Ui, c: Category) -> bool {
     clicked
 }
 
-/// The note at the foot of a page, pointing to config.toml for what the
-/// dialog does not edit.
-fn page_note(c: Category) -> Option<&'static str> {
-    match c {
-        Category::Profiles => Some("Profiles are edited in config.toml."),
-        _ => None,
-    }
-}
-
 /// The scope pill's text for an entry that does not apply at once.
 fn scope_text(a: Applies) -> Option<&'static str> {
     match a {
@@ -238,7 +228,7 @@ fn row(ui: &mut Ui, e: &'static Entry, cx: &mut RowCtx<'_>) -> bool {
                         scope_pill(ui, scope, chrome);
                     }
                 });
-                if let Some(hint) = cx.menu_keys.hint(e) {
+                if let Some(hint) = cx.hint(e) {
                     ui.add(Label::new(RichText::new(hint).size(SMALL_PT).color(chrome.dim)).wrap());
                 }
                 if let Some(note) = cx.draft.note(NoteRow::Entry(e.key)) {
@@ -283,34 +273,4 @@ fn scope_pill(ui: &mut Ui, text: &str, chrome: &ChromeColors) {
         .show(ui, |ui| {
             ui.label(RichText::new(text).size(PILL_PT).color(chrome.scope_text));
         });
-}
-
-/// The Profiles page: each profile's icon, name, command (or "Your shell")
-/// and shortcut, read-only.
-fn profiles_page(ui: &mut Ui, profiles: &[Profile], chrome: &ChromeColors) {
-    for p in profiles {
-        ui.add_space(ROW_PAD);
-        ui.horizontal_top(|ui| {
-            let icon = p.icon.as_deref().unwrap_or("");
-            ui.add_sized(
-                vec2(28.0, ui.spacing().interact_size.y),
-                Label::new(RichText::new(icon).monospace().color(chrome.text)),
-            );
-            ui.vertical(|ui| {
-                ui.spacing_mut().item_spacing.y = 2.0;
-                ui.label(RichText::new(p.name.as_str()).color(chrome.strong));
-                let command = p
-                    .command
-                    .as_ref()
-                    .map_or_else(|| "Your shell".to_owned(), |c| c.join(" "));
-                ui.add(Label::new(RichText::new(command).size(SMALL_PT).color(chrome.dim)).wrap());
-            });
-            if let Some(chord) = p.shortcut.as_deref().and_then(|s| parse_chord(s).ok()) {
-                ui.with_layout(Layout::right_to_left(Align::Min), |ui| {
-                    ui.label(RichText::new(chord_text(&chord)).color(chrome.text));
-                });
-            }
-        });
-        ui.add_space(ROW_PAD);
-    }
 }

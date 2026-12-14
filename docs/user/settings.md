@@ -47,8 +47,7 @@ If `config.toml` changes while the dialog is open (you edit it by hand, or anoth
 changed show the new values; your changed rows keep your edits. Save writes only the rows you changed, so it never
 undoes another change to the file. Each window's dialog keeps its own edits.
 
-The dialog edits every single-value setting, `shell`, `links.editor`, `font.fallbacks`, `menus.chord_modifiers` and,
-on its Shortcuts page, `[keys]`. `[[profiles]]` stays in the file for now.
+The dialog edits every setting in this file.
 
 The Shortcuts page lists every action under the menu that holds it (File, Edit, Pane, Tab, Workspace, Help, then Other
 for the actions no menu holds), each with its shortcut, or None. The filter above the list keeps the actions whose
@@ -79,6 +78,21 @@ keys change on the Keyboard page is undone if the file now has shortcuts it woul
 `config.toml now has shortcuts that would be menu chords; your change was undone.` Save writes one line per changed
 action under `[keys]`: a shortcut set back to its default removes the line (None too, for an action unbound by
 default), None writes `"none"`, and the rest of `[keys]`, comments included, is kept.
+
+The Profiles page lists the profiles in the order the menus show them, each with its icon, name, command (or Your
+shell) and shortcut, and a dot on a profile that is new, changed or moved. ↑ and ↓ move a profile, and with it the
+automatic Ctrl+Shift+N shortcuts, which follow each place among the first nine. Duplicate puts a copy, `<name> copy`
+with no shortcut of its own, below the profile; × deletes a profile, but never the last one; + Add profile adds `New
+profile` at the end and opens its page. Click a profile's name or command to open its page; ‹ Profiles goes back, and
+so does picking another page or searching. While the file has no `[[profiles]]`, the page shows the built-ins (`Shell`
+and `Claude Code here`), and the first change writes the whole list. Profile changes apply at Save, not as you make
+them. Renaming or deleting the default profile updates `default_profile` (deleting it leaves the first profile the
+default). While `[keys]` or `[[profiles]]` has an error in the file, the page and every profile's page are read-only,
+as is the Terminal page's Default profile row, and a line at the top of the page says so beside an Open config.toml
+button; an error that comes while the dialog is open undoes your profile changes, as for shortcuts. If the file
+changes while the dialog is open, a profile you edited (matched by name) keeps your edit and the rest follow the file;
+if the file's change clashes with your edit, the edit is undone and the page says so. The dialog's search finds the
+page by "profile" or "launch".
 
 A text field with an error shows what is wrong under it. Save waits until you fix it, and Cancel or Escape asks
 "Discard changes?" first.
@@ -370,7 +384,7 @@ press the new one. Defaults, actions and chord syntax are in [keyboard](keyboard
 
 ## `[[profiles]]`
 
-A list of launchable profiles. If you write any, they replace the built-in ones (`Shell` and `Claude Code here`),
+Settings > Profiles edits it. A list of launchable profiles. If you write any, they replace the built-in ones (`Shell` and `Claude Code here`),
 and the list must not be empty. Each profile:
 
 | Key | Default | Range |
