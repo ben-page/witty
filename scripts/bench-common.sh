@@ -96,7 +96,8 @@ sh_quote() {
   printf "'%s'" "$s"
 }
 
-# sh_words WORD...: the words as one sh command string, each through sh_quote, so `sh -c` of it sees exactly those words.
+# sh_words WORD...: the words as one sh command string, each through sh_quote, so `sh -c` of it sees exactly those
+# words.
 sh_words() {
   local w out=""
   for w in "$@"; do out+="${out:+ }$(sh_quote "$w")"; done
@@ -112,6 +113,7 @@ if [ -z "${BENCH_HEADLESS:-}" ]; then
   fi
   export JROOT
   JENV=(env "XDG_RUNTIME_DIR=$JROOT/run" "XDG_STATE_HOME=$JROOT/state" "XDG_CONFIG_HOME=$JROOT/cfg")
+  # The words of JENV_STR are for `env` ("env $JENV_STR cmd"), not a shell assignment prefix.
   JENV_STR="$(sh_words "${JENV[@]:1}")"
   SOCK="$JROOT/run/jetty/server.sock"
 fi

@@ -277,14 +277,15 @@ t_sh_words_round_trips_awkward_words() {
 t_the_reference_alacritty_runs_on_its_defaults() {
   local starts f msg="" args n
   # One line per start: file:line:text. A start is any use of $ALACRITTY that is not a tool check, a version probe, the
-  # probe's own --alacritty option (which adds the options itself), the definition or a comment.
+  # probe's own --alacritty option (only that argument is removed from the line; the probe adds the options itself), the
+  # definition or a comment.
   starts="$(for f in "$HERE"/scripts/*.sh; do
     awk -v f="$f" '
       { if (buf == "") start = NR; buf = buf $0
         if ($0 ~ /\\$/) { sub(/\\$/, " ", buf); next }
         print f ":" start ":" buf; buf = "" }' "$f"
-  done | grep -E '\$\{?ALACRITTY\}?' | grep -vE '^[^:]*:[0-9]+:[[:space:]]*#|require_tools|tool_version|ALACRITTY=' \
-    | grep -vF -- '--alacritty "$ALACRITTY"' || true)"
+  done | sed 's/--alacritty "\$ALACRITTY"//g' | grep -E '\$\{?ALACRITTY\}?' \
+    | grep -vE '^[^:]*:[0-9]+:[[:space:]]*#|require_tools|tool_version|ALACRITTY=' || true)"
   while IFS= read -r n; do
     [ -n "$n" ] || continue
     grep -qE '\$\{?ALACRITTY\}?"? +"\$\{ALACRITTY_ARGS\[@\]\}"' <<<"$n" || msg+=" [without the args: $n]"
@@ -296,27 +297,35 @@ t_the_reference_alacritty_runs_on_its_defaults() {
   [ -z "$msg" ] && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "$msg"
 }
 
-# A path that goes into a shell string (a jetty_config command, a hyperfine command, `sh -c` text) goes through sh_quote or
-# sh_words. The scripts open windows and cannot run here, so this reads them: after the sh_quote/sh_words segments are
-# removed from each such line (continuations joined), none of the path variables may remain. It names the variables; a
-# new path variable is added to the list.
+# A path that goes into a shell string goes through sh_quote or sh_words. The windowed scripts open windows and cannot
+# run here, so this reads them. It scans every line that builds or hands over a command string (a jetty_config,
+# hyperfine or `sh -c` line, and the assignments to work, a, IN_ROOT and JENV_STR), continuations joined. It removes
+# each `$(sh_quote "…")` / `$(sh_words …)` segment whose arguments are quoted or literal, and fails closed: every
+# `$VAR` left must be on the allowlist below. Limit: `$(sh_quote "$JETTY $JETTY_GRID")` (two words as one) passes.
 t_command_strings_quote_every_path() {
-  local f lines msg="" vars='DATA|VTE_BIN|VTE_BENCHMARKS|OUT|ALACRITTY|JETTY|JETTY_SERVER|SPIKE_CLIENT|SPIKE_SERVER|HERE|PROFILE|ROOT|PWD'
-  lines="$(for f in "$HERE"/scripts/bench-slice.sh "$HERE"/scripts/profile-windowed.sh "$HERE"/scripts/bench-idle-mem.sh; do
-    awk -v f="${f##*/}" '
+  local f lines msg="" n=0 line rest prev v seen
+  # Names that are not paths, each with its reason.
+  local allow=' $ a work IN_ROOT JENV_STR JETTY_GRID MAX_SECS round '
+  # $: a pid. a, work, IN_ROOT, JENV_STR: strings built from sh_quote/sh_words earlier (their own lines are scanned).
+  # JETTY_GRID: two fixed words (--grid COLSxROWS). MAX_SECS: a number. round: a loop counter.
+  lines="$(for f in bench-slice profile-windowed bench-idle-mem bench-common; do
+    awk -v f="$f.sh" '
       { if (buf == "") start = NR; buf = buf $0
         if ($0 ~ /\\$/) { sub(/\\$/, " ", buf); next }
-        print f ":" start ":" buf; buf = "" }' "$f"
-  done | grep -E 'jetty_config "|^[^:]*:[0-9]+:[[:space:]]*hf |sh -c "|sh -c \$\(sh_quote|spike_server_start' | grep -vE '^[^:]*:[0-9]+:[[:space:]]*#' || true)"
-  local n=0 line rest prev
+        print f ":" start ":" buf; buf = "" }' "$HERE/scripts/$f.sh"
+  done | grep -E 'jetty_config "|^[^:]*:[0-9]+:[[:space:]]*hf |sh -c "|sh -c \$\(sh_quote|spike_server_start|^[^:]*:[0-9]+:[[:space:]]*(work|a|IN_ROOT|JENV_STR)=' \
+    | grep -vE '^[^:]*:[0-9]+:[[:space:]]*#' || true)"
   while IFS= read -r line; do
     [ -n "$line" ] || continue
     n=$((n+1)); rest="${line#*:*:}"
-    case "$rest" in *run_bounded*) rest="sh -c ${rest#*sh -c }" ;; esac # run_bounded's own words are argv; only the sh -c text is a string
-    while prev="$rest"; rest="$(sed -E 's/\$\(sh_(quote|words)[^()]*\)//g' <<<"$rest")"; [ "$rest" != "$prev" ]; do :; done
-    grep -qE '\$\{?('"$vars"')\b' <<<"$rest" && msg+=" [bare path: ${line:0:170}]"
+    # run_bounded's own words are argv; only its sh -c text is a string.
+    case "$rest" in *run_bounded*) rest="sh -c ${rest#*sh -c }" ;; esac
+    while prev="$rest"; rest="$(sed -E 's/\$\(sh_(quote|words)( +("[^"()]*"|[^ "$()]+))+\)//g' <<<"$rest")"; [ "$rest" != "$prev" ]; do :; done
+    for v in $(grep -oE '\$(\$|\{?[A-Za-z_][A-Za-z0-9_]*)' <<<"$rest" | sed -E 's/^\$\{?//'); do
+      case "$allow" in *" $v "*) ;; *) msg+=" [bare \$$v: ${line:0:150}]" ;; esac
+    done
   done <<<"$lines"
-  [ "$n" -ge 10 ] || msg+=" [only $n command-string lines found; the scan is stale]"
+  [ "$n" -ge 14 ] || msg+=" [only $n command-string lines found; the scan is stale]"
   [ -z "$msg" ] && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "$msg"
 }
 

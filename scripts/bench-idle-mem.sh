@@ -83,7 +83,8 @@ thread_snap() {
 }
 
 # thread_report PID: INFO lines for the 10 threads of PID that used the most CPU between the snapshots
-# idle_cpu took (threads present in both, with a CPU reading in each; a thread that exited mid-read has none): CPU ms and voluntary context switches over the 30 s.
+# idle_cpu took: CPU ms and voluntary context switches over the 30 s. A thread counts when both snapshots hold it with a
+# CPU reading (a thread that exited mid-read has none).
 thread_report() {
   local name
   [ -r "$SNAP/$1.before" ] && [ -r "$SNAP/$1.after" ] || { echo "INFO threads of pid $1: no snapshots"; return 0; }
