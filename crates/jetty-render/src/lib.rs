@@ -37,7 +37,7 @@ pub use families::FontFamilies;
 pub use gpu_errors::{ValidationPolicy, device_lost_callback, uncaptured_error_handler};
 pub use grid::{GridView, LinkLook, PaneFocus, SelRange};
 pub use pipeline::{
-    PaintStamp, PrepareStats, RenderResources, RenderShared, TermCallback, ViewKey,
+    GridLimit, PaintStamp, PrepareStats, RenderResources, RenderShared, TermCallback, ViewKey,
 };
 
 // Hooks for the benches and the GPU tests; not part of the API.

@@ -36,11 +36,13 @@
 mod cpu;
 mod frame;
 mod gpu;
+mod limit;
 mod paint_stamp;
 mod renderer;
 
 pub use cpu::RowBench;
 pub use gpu::RenderShared;
+pub use limit::GridLimit;
 pub use paint_stamp::PaintStamp;
 use renderer::GridRenderer;
 

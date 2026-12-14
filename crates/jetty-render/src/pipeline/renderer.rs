@@ -3,7 +3,7 @@
 
 use super::cpu::CpuState;
 use super::frame::{CursorCell, FrameMemory};
-use super::{INSTANCE_SIZE, PrepareStats, RenderShared, until_stable};
+use super::{GridLimit, INSTANCE_SIZE, PrepareStats, RenderShared, until_stable};
 use crate::grid::{
     CURSOR_SLOTS, FG_SLOTS_PER_CELL, GridView, Instance, PaneFocus, RowLayers, RowLink, RowSearch,
     SLOTS_PER_CELL, build_row, cursor_instance, hollow_cursor, premul,
@@ -271,7 +271,7 @@ impl GridRenderer {
     #[must_use]
     pub(super) fn new(device: &wgpu::Device) -> Self {
         Self {
-            frame: FrameMemory::new(device.limits().max_buffer_size / INSTANCE_SIZE),
+            frame: FrameMemory::with_limit(GridLimit::of_device(device)),
             buffers: GridBuffers::new(device),
             rows: RowWriter::default(),
             count: 0,

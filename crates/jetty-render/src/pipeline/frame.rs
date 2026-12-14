@@ -1,6 +1,7 @@
 //! What one terminal's renderer remembers between frames, and from it which rows a frame
 //! rebuilds: CPU only, so it is tested without a GPU device.
 
+use super::limit::GridLimit;
 use crate::color::Palette;
 use crate::grid::{
     CURSOR_SLOTS, CellColours, GridView, LinkLook, PaneFocus, SLOTS_PER_CELL, SelRange,
@@ -44,9 +45,9 @@ pub(crate) struct FrameMemory {
     last_cursor: Option<CursorCell>,
     /// Instance slots the GPU buffer holds.
     capacity: u64,
-    /// Most instance slots one buffer may hold: the device's buffer size limit over the slot size.
-    max_slots: u64,
-    /// The last grid planned needed more than `max_slots`, and that was logged.
+    /// Most instance slots one buffer may hold, and so the rows it draws.
+    limit: GridLimit,
+    /// The last grid planned needed more than the limit, and that was logged.
     over_limit: bool,
     /// The rows of the frame being planned (reused).
     rows: Vec<u16>,
@@ -82,7 +83,14 @@ pub(crate) struct FramePlan<'a> {
 impl FrameMemory {
     /// The memory of a renderer that has drawn nothing, with a one-slot buffer, on a device
     /// whose buffers hold at most `max_slots` instance slots.
+    #[cfg(test)]
     pub(crate) fn new(max_slots: u64) -> Self {
+        Self::with_limit(GridLimit::from_slots(max_slots))
+    }
+
+    /// The memory of a renderer that has drawn nothing, with a one-slot buffer, on a device
+    /// with `limit`.
+    pub(super) fn with_limit(limit: GridLimit) -> Self {
         Self {
             dims: (0, 0),
             viewport_px: [0.0; 2],
@@ -95,7 +103,7 @@ impl FrameMemory {
             last_link: None,
             last_cursor: None,
             capacity: 1,
-            max_slots,
+            limit,
             over_limit: false,
             rows: Vec::new(),
         }
@@ -143,7 +151,7 @@ impl FrameMemory {
         // The slots plus an eighth (at most the limit, which `slots` is under): a grid that
         // grows a little keeps its buffer, and one that needs under half of it gives it back.
         let new_buffer = (slots > self.capacity || slots * 2 < self.capacity)
-            .then(|| (slots + slots / 8).min(self.max_slots));
+            .then(|| (slots + slots / 8).min(self.limit.max_slots()));
         if let Some(capacity) = new_buffer {
             self.capacity = capacity;
             full = true;
@@ -179,21 +187,20 @@ impl FrameMemory {
     }
 
     /// How many of a `cols` by `rows` grid's rows (both over 0) fit in one buffer of at most
-    /// `max_slots`: all of them, or as many as fit, logged at `error` once for as long as the
+    /// the limit: all of them, or as many as fit, logged at `error` once for as long as the
     /// grid stays over the limit. 0 when not one row fits.
     fn rows_that_fit(&mut self, cols: u16, rows: u16) -> u16 {
-        let room = self.max_slots.saturating_sub(1 + CURSOR_SLOTS as u64);
-        let fit = room / (u64::from(cols) * SLOTS_PER_CELL as u64);
-        let Some(drawn) = u16::try_from(fit).ok().filter(|&f| f < rows) else {
+        let drawn = self.limit.rows(cols, rows);
+        if drawn == rows {
             self.over_limit = false;
             return rows;
-        };
+        }
         if !std::mem::replace(&mut self.over_limit, true) {
             tracing::error!(
                 cols,
                 rows,
                 drawn,
-                max_slots = self.max_slots,
+                max_slots = self.limit.max_slots(),
                 "the grid needs more instance slots than one GPU buffer may hold; drawing the rows that fit"
             );
         }
