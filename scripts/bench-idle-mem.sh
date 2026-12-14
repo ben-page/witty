@@ -83,14 +83,14 @@ thread_snap() {
 }
 
 # thread_report PID: INFO lines for the 10 threads of PID that used the most CPU between the snapshots
-# idle_cpu took (threads present in both): CPU ms and voluntary context switches over the 30 s.
+# idle_cpu took (threads present in both, with a CPU reading in each; a thread that exited mid-read has none): CPU ms and voluntary context switches over the 30 s.
 thread_report() {
   local name
   [ -r "$SNAP/$1.before" ] && [ -r "$SNAP/$1.after" ] || { echo "INFO threads of pid $1: no snapshots"; return 0; }
   name=$(basename "$(readlink "/proc/$1/exe" 2>/dev/null)" 2>/dev/null || echo "$1")
   awk -F'|' -v name="$name" -v pid="$1" '
-    NR == FNR { cpu[$1] = $2; vol[$1] = $3; next }
-    ($1 in cpu) {
+    NR == FNR { if ($2 != "") { cpu[$1] = $2; vol[$1] = $3 }; next }
+    ($1 in cpu) && $2 != "" {
       comm = $4
       for (i = 5; i <= NF; i++) comm = comm "|" $i
       printf "%.3f %d %s %s\n", ($2 - cpu[$1]) / 1e6, $3 - vol[$1], $1, comm

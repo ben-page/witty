@@ -28,10 +28,10 @@ fi
 require "$JETTY" "$JETTY_SERVER"
 require_tools "$DATA"
 if [ "$CASE" = cat ]; then
-  work="cat $DATA $DATA $DATA"
+  work="cat $(sh_words "$DATA" "$DATA" "$DATA")"
 else
   require_tools "$VTE_BIN" "$VTE_BENCHMARKS/$CASE"
-  work="$VTE_BIN --max-secs $MAX_SECS -b $VTE_BENCHMARKS/$CASE --dat $PROFILE/windowed-$CASE.dat"
+  work="$(sh_quote "$VTE_BIN") --max-secs $MAX_SECS -b $(sh_quote "$VTE_BENCHMARKS/$CASE") --dat $(sh_quote "$PROFILE/windowed-$CASE.dat")"
 fi
 mkdir -p "$PROFILE"
 data="$PROFILE/windowed-$CASE.data"

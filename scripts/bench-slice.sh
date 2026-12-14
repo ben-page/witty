@@ -62,26 +62,27 @@ run_all() {
 
   for round in $(seq 1 "$ROUNDS"); do
     echo "== round $round: throughput"
-    hf alacritty "$round" "timeout 120 $ALACRITTY ${ALACRITTY_ARGS[*]} -o window.dimensions.columns=$COLS -o window.dimensions.lines=$ROWS -e sh -c 'cat $DATA'"
-    jetty_config "cat $DATA"
-    hf jetty "$round" "timeout 120 env $JENV_STR $JETTY $JETTY_GRID" "$HERE/bench-server-start.sh"
+    # Every path in a command string goes through sh_quote / sh_words: hyperfine runs the string with `sh -c`.
+    hf alacritty "$round" "timeout 120 $(sh_words "$ALACRITTY" "${ALACRITTY_ARGS[@]}" -o "window.dimensions.columns=$COLS" -o "window.dimensions.lines=$ROWS") -e sh -c $(sh_quote "cat $(sh_quote "$DATA")")"
+    jetty_config "cat $(sh_quote "$DATA")"
+    hf jetty "$round" "timeout 120 env $JENV_STR $(sh_quote "$JETTY") $JETTY_GRID" "$(sh_quote "$HERE/bench-server-start.sh")"
     if [ "$SPIKE" = 1 ]; then
-      hf spike-socket "$round" "timeout 120 $SPIKE_CLIENT --connect bench-tp-$$ --send '\\n'" \
-        "$HERE/bench-spike-start.sh bench-tp-$$ sh -c 'read x; cat $DATA'"
+      hf spike-socket "$round" "timeout 120 $(sh_quote "$SPIKE_CLIENT") --connect bench-tp-$$ --send '\\n'" \
+        "$(sh_quote "$HERE/bench-spike-start.sh") bench-tp-$$ sh -c $(sh_quote "read x; cat $(sh_quote "$DATA")")"
     fi
 
     for t in "${cases[@]}"; do
       echo "== round $round: vtebench $t"
-      a="--max-secs $MAX_SECS -b $VTE_BENCHMARKS/$t"
+      a="--max-secs $MAX_SECS -b $(sh_quote "$VTE_BENCHMARKS/$t")"
       run_bounded 120 alacritty "$ALACRITTY" "${ALACRITTY_ARGS[@]}" -o "window.dimensions.columns=$COLS" -o "window.dimensions.lines=$ROWS" \
-        -e sh -c "$VTE_BIN $a --dat $OUT/vte-alacritty-$t-$round.dat"
+        -e sh -c "$(sh_quote "$VTE_BIN") $a --dat $(sh_quote "$OUT/vte-alacritty-$t-$round.dat")"
       # jetty: wait for the window to size the grid (--grid) before the benchmark starts.
-      jetty_config "sleep 1; $VTE_BIN $a --dat $OUT/vte-jetty-$t-$round.dat"
+      jetty_config "sleep 1; $(sh_quote "$VTE_BIN") $a --dat $(sh_quote "$OUT/vte-jetty-$t-$round.dat")"
       jetty_server_start
       # shellcheck disable=SC2086 # JETTY_GRID is two words
       run_bounded 120 jetty "${JENV[@]}" "$JETTY" $JETTY_GRID
       if [ "$SPIKE" = 1 ]; then
-        spike_server_start "bench-vte-$$" sh -c "read x; $VTE_BIN $a --dat $OUT/vte-spike-$t-$round.dat"
+        spike_server_start "bench-vte-$$" sh -c "read x; $(sh_quote "$VTE_BIN") $a --dat $(sh_quote "$OUT/vte-spike-$t-$round.dat")"
         run_bounded 120 spike-socket "$SPIKE_CLIENT" --connect "bench-vte-$$" --send '\n'
       fi
       for term in alacritty jetty; do

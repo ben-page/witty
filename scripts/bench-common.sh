@@ -14,7 +14,8 @@ BENCH_TOOLS="${BENCH_TOOLS:-$MAIN/target/bench-tools}"
 ALACRITTY="$BENCH_TOOLS/tools/bin/alacritty"
 # The reference Alacritty runs on its own defaults, not the owner's font or opacity, so runs repeat; live reload is off
 # because the watcher on /dev/null's parent /dev wakes on every open and close of /dev/null. Every start of
-# "$ALACRITTY" passes these first (the same two options as tools/jetty-latency-probe/src/target/alacritty.rs).
+# "$ALACRITTY" passes these first (the probe's ALACRITTY_CONFIG_FILE and ALACRITTY_NO_LIVE_RELOAD constants in
+# tools/jetty-latency-probe/src/target/alacritty.rs).
 ALACRITTY_ARGS=(--config-file /dev/null -o general.live_config_reload=false)
 HYPERFINE="$BENCH_TOOLS/tools/bin/hyperfine"
 DATA="$BENCH_TOOLS/spike-100mb.txt"
@@ -89,6 +90,19 @@ bench_traps() {
 }
 # The private XDG environment is for scripts that start jetty; a headless script sets
 # BENCH_HEADLESS=1 before sourcing this file and gets none of it.
+# sh_quote STR: STR as one POSIX sh word: in single quotes, with each ' written as '\''.
+sh_quote() {
+  local s=${1//\'/\'\\\'\'}
+  printf "'%s'" "$s"
+}
+
+# sh_words WORD...: the words as one sh command string, each through sh_quote, so `sh -c` of it sees exactly those words.
+sh_words() {
+  local w out=""
+  for w in "$@"; do out+="${out:+ }$(sh_quote "$w")"; done
+  printf '%s' "$out"
+}
+
 if [ -z "${BENCH_HEADLESS:-}" ]; then
   if [ -z "${JROOT:-}" ]; then
     JROOT="$(mktemp -d)"
@@ -98,7 +112,7 @@ if [ -z "${BENCH_HEADLESS:-}" ]; then
   fi
   export JROOT
   JENV=(env "XDG_RUNTIME_DIR=$JROOT/run" "XDG_STATE_HOME=$JROOT/state" "XDG_CONFIG_HOME=$JROOT/cfg")
-  JENV_STR="XDG_RUNTIME_DIR=$JROOT/run XDG_STATE_HOME=$JROOT/state XDG_CONFIG_HOME=$JROOT/cfg"
+  JENV_STR="$(sh_words "${JENV[@]:1}")"
   SOCK="$JROOT/run/jetty/server.sock"
 fi
 
@@ -167,17 +181,18 @@ wait_own_gone() {
 }
 
 # jetty_config CMD: make new jetty servers run `sh -c CMD` instead of the login shell. CMD is written as a TOML
-# basic string: `\` and then `"` are escaped.
+# basic string: `\` and then `"` are escaped, and a control character is refused (status 2).
 jetty_config() {
-  local c=${1//\\/\\\\}
+  # TOML rejects a raw control character (all but tab) in a basic string; the server would then keep its defaults and
+  # run the login shell, a different workload.
+  local c=${1//$'\t'/}
+  if [[ $(LC_ALL=C; [[ $c == *[[:cntrl:]]* ]] && echo bad) == bad ]]; then
+    echo "jetty_config: the command holds a control character (a newline in a path?): $(printf %q "$1")" >&2
+    return 2
+  fi
+  c=${1//\\/\\\\}
   c=${c//\"/\\\"}
   printf 'shell = ["sh", "-c", "%s"]\n' "$c" >"$JROOT/cfg/jetty/config.toml"
-}
-
-# sh_quote STR: STR as one POSIX sh word: in single quotes, with each ' written as '\''.
-sh_quote() {
-  local s=${1//\'/\'\\\'\'}
-  printf "'%s'" "$s"
 }
 
 # listening_unix PATTERN: true when /proc/net/unix lists a listening socket whose name ends with

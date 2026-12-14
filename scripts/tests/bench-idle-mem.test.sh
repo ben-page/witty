@@ -48,6 +48,17 @@ t_thread_report_keeps_a_comm_holding_a_bar() {
     && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "got: $line"
 }
 
+# A thread that exits between the directory check and the reads leaves `tid|||comm`: it has no CPU reading, so it
+# is left out of the report (it would show a negative CPU).
+t_thread_report_skips_a_thread_with_no_reading() {
+  local pid=999999 out
+  printf '1|1000000|5|keep\n2|2000000|5|gone\n' >"$SNAP/$pid.before"
+  printf '1|6000000|7|keep\n2|||gone\n3|||new\n' >"$SNAP/$pid.after"
+  out="$(thread_report "$pid")"
+  grep -qF 'keep[1]: cpu 5.000 ms, voluntary switches 2' <<<"$out" && [ "$(grep -c . <<<"$out")" -eq 1 ] \
+    && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "got: $out"
+}
+
 for t in $(declare -F | awk '{print $3}' | grep '^t_'); do $t; done
 echo "Passed: $PASS, Failed: $FAIL"
 [ $FAIL -eq 0 ] || { printf 'failed: %s\n' "${FAILED[@]}"; exit 1; }

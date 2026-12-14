@@ -219,8 +219,8 @@ t_vte_edits_reports_what_it_cannot_read() {
 # jetty_config writes the shell list the server runs. For a checkout path holding a quote, a backslash or a command
 # substitution, the TOML must parse and its third item, run by sh, must enter that folder and run nothing else.
 t_jetty_config_runs_in_an_awkward_folder() {
-  local d="$TMP/jc" f got ran msg="" cmd
-  local folders=("it's" 'a"b' 'a\b' 'a b' '$(touch pwned)')
+  local d="$TMP/jc" f got ran msg="" cmd err rc
+  local folders=("it's" 'a"b' 'a\b' 'a b' '$(touch pwned)' '50%')
   mkdir -p "$d/jroot/cfg/jetty" "$TMP/out"; inside "$d/jroot/cfg/jetty"
   for f in "${folders[@]}"; do
     mkdir -p "$d/run/$f"; inside "$d/run/$f"
@@ -235,20 +235,88 @@ sys.stdout.write(v[2])' "$d/jroot/cfg/jetty/config.toml" 2>&1)" || { msg+=" [$f:
     ran="$(cd "$d" && sh -c "$got" 2>&1)"
     [ "$ran" = "$d/run/$f" ] || msg+=" [$f: ran: $(head -c 150 <<<"$ran")]"
   done
+  mkdir -p "$d/run/a"$'\n'"b"
+  err="$(BENCH_HEADLESS=1 OUT="$TMP/out" bash -c 'source "$1"; JROOT=$2; jetty_config "cd $(sh_quote "$3") && pwd"' _ \
+    "$HERE/scripts/bench-common.sh" "$d/jroot" "$d/run/a"$'\n'"b" 2>&1 >/dev/null)"; rc=$?
+  [ $rc -eq 2 ] && [ -n "$err" ] || msg+=" [newline folder: rc=$rc err=$err]"
   if [ -e "$d/pwned" ] || [ -e "$d/run/pwned" ]; then msg+=" [pwned exists]"; fi
   [ -z "$msg" ] && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "$msg"
 }
 
-# The reference Alacritty is always started on its defaults: every script line that runs "$ALACRITTY" with options passes
-# the shared array first, and the array holds exactly the two options.
+# TOML rejects a raw control character in a basic string, and the server would then keep its defaults and run the login
+# shell: jetty_config refuses such a command (stderr, status 2) and leaves the config as it was.
+t_jetty_config_refuses_a_control_character() {
+  local d="$TMP/jcc" msg="" rc err c
+  mkdir -p "$d/jroot/cfg/jetty" "$TMP/out"; inside "$d/jroot/cfg/jetty"
+  printf 'old\n' >"$d/jroot/cfg/jetty/config.toml"
+  for c in $'a\nb' $'a\rb' $'a\001b' $'a\177b'; do
+    err="$(BENCH_HEADLESS=1 OUT="$TMP/out" bash -c 'source "$1"; JROOT=$2; jetty_config "$3"' _ "$HERE/scripts/bench-common.sh" "$d/jroot" "$c" 2>&1 >/dev/null)"; rc=$?
+    [ $rc -eq 2 ] && [ -n "$err" ] || msg+=" [$(printf %q "$c"): rc=$rc err=$err]"
+  done
+  [ "$(cat "$d/jroot/cfg/jetty/config.toml")" = old ] || msg+=" [config was overwritten]"
+  err="$(BENCH_HEADLESS=1 OUT="$TMP/out" bash -c 'source "$1"; JROOT=$2; jetty_config "$3"' _ "$HERE/scripts/bench-common.sh" "$d/jroot" $'a\tb' 2>&1)" \
+    || msg+=" [a tab was refused: $err]"
+  [ -z "$msg" ] && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "$msg"
+}
+
+# sh_words WORD...: the words as one sh command string; sh -c of it sees exactly those words.
+t_sh_words_round_trips_awkward_words() {
+  local d="$TMP/sw" got want msg="" cmd
+  mkdir -p "$d"; inside "$d"
+  local words=("it's" 'a"b' 'a\b' 'a b' '$(touch pwned)' '50%' '' '*')
+  cmd="$(BENCH_HEADLESS=1 OUT="$TMP/out" bash -c 'source "$1"; shift; sh_words "$@"' _ "$HERE/scripts/bench-common.sh" "${words[@]}" 2>&1)"
+  got="$(cd "$d" && sh -c "set -- $cmd; for a in \"\$@\"; do printf '<%s>' \"\$a\"; done")"
+  want="$(printf '<%s>' "${words[@]}")"
+  [ "$got" = "$want" ] || msg+=" [want $want got $got]"
+  [ -e "$d/pwned" ] && msg+=" [pwned exists]"
+  [ -z "$msg" ] && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "$msg"
+}
+
+# The reference Alacritty is always started on its defaults: every start of "$ALACRITTY" (continuation lines joined)
+# passes the shared array as its first words, and the array holds exactly those four words.
 t_the_reference_alacritty_runs_on_its_defaults() {
-  local bad_lines good msg="" args
-  bad_lines="$(grep -nE '\$ALACRITTY"? +-' "$HERE"/scripts/*.sh | grep -vE '^[^:]*:[0-9]+:\s*#|--alacritty' || true)"
-  [ -z "$bad_lines" ] || msg+=" [without the args: $bad_lines]"
-  good="$(grep -cE '\$ALACRITTY"? +("\$\{ALACRITTY_ARGS\[@\]\}"|\$\{ALACRITTY_ARGS\[\*\]\})' "$HERE/scripts/bench-idle-mem.sh" "$HERE/scripts/bench-slice.sh" | tr '\n' ' ')"
-  case "$good" in *bench-idle-mem.sh:1*bench-slice.sh:2*) ;; *) msg+=" [want 1 start in bench-idle-mem.sh and 2 in bench-slice.sh: $good]" ;; esac
-  args="$(BENCH_HEADLESS=1 OUT="$TMP/out" bash -c 'source "$1"; echo "${ALACRITTY_ARGS[*]}"' _ "$HERE/scripts/bench-common.sh" 2>&1)"
-  [ "$args" = "--config-file /dev/null -o general.live_config_reload=false" ] || msg+=" [array: $args]"
+  local starts f msg="" args n
+  # One line per start: file:line:text. A start is any use of $ALACRITTY that is not a tool check, a version probe, the
+  # probe's own --alacritty option (which adds the options itself), the definition or a comment.
+  starts="$(for f in "$HERE"/scripts/*.sh; do
+    awk -v f="$f" '
+      { if (buf == "") start = NR; buf = buf $0
+        if ($0 ~ /\\$/) { sub(/\\$/, " ", buf); next }
+        print f ":" start ":" buf; buf = "" }' "$f"
+  done | grep -E '\$\{?ALACRITTY\}?' | grep -vE '^[^:]*:[0-9]+:[[:space:]]*#|require_tools|tool_version|ALACRITTY=' \
+    | grep -vF -- '--alacritty "$ALACRITTY"' || true)"
+  while IFS= read -r n; do
+    [ -n "$n" ] || continue
+    grep -qE '\$\{?ALACRITTY\}?"? +"\$\{ALACRITTY_ARGS\[@\]\}"' <<<"$n" || msg+=" [without the args: $n]"
+  done <<<"$starts"
+  n="$(grep -c . <<<"$starts")"
+  [ "$n" -eq 3 ] || msg+=" [want 3 starts (1 idle-mem, 2 slice), found $n]"
+  args="$(BENCH_HEADLESS=1 OUT="$TMP/out" bash -c 'source "$1"; echo "${#ALACRITTY_ARGS[@]} ${ALACRITTY_ARGS[*]}"' _ "$HERE/scripts/bench-common.sh" 2>&1)"
+  [ "$args" = "4 --config-file /dev/null -o general.live_config_reload=false" ] || msg+=" [array: $args]"
+  [ -z "$msg" ] && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "$msg"
+}
+
+# A path that goes into a shell string (a jetty_config command, a hyperfine command, `sh -c` text) goes through sh_quote or
+# sh_words. The scripts open windows and cannot run here, so this reads them: after the sh_quote/sh_words segments are
+# removed from each such line (continuations joined), none of the path variables may remain. It names the variables; a
+# new path variable is added to the list.
+t_command_strings_quote_every_path() {
+  local f lines msg="" vars='DATA|VTE_BIN|VTE_BENCHMARKS|OUT|ALACRITTY|JETTY|JETTY_SERVER|SPIKE_CLIENT|SPIKE_SERVER|HERE|PROFILE|ROOT|PWD'
+  lines="$(for f in "$HERE"/scripts/bench-slice.sh "$HERE"/scripts/profile-windowed.sh "$HERE"/scripts/bench-idle-mem.sh; do
+    awk -v f="${f##*/}" '
+      { if (buf == "") start = NR; buf = buf $0
+        if ($0 ~ /\\$/) { sub(/\\$/, " ", buf); next }
+        print f ":" start ":" buf; buf = "" }' "$f"
+  done | grep -E 'jetty_config "|^[^:]*:[0-9]+:[[:space:]]*hf |sh -c "|sh -c \$\(sh_quote|spike_server_start' | grep -vE '^[^:]*:[0-9]+:[[:space:]]*#' || true)"
+  local n=0 line rest prev
+  while IFS= read -r line; do
+    [ -n "$line" ] || continue
+    n=$((n+1)); rest="${line#*:*:}"
+    case "$rest" in *run_bounded*) rest="sh -c ${rest#*sh -c }" ;; esac # run_bounded's own words are argv; only the sh -c text is a string
+    while prev="$rest"; rest="$(sed -E 's/\$\(sh_(quote|words)[^()]*\)//g' <<<"$rest")"; [ "$rest" != "$prev" ]; do :; done
+    grep -qE '\$\{?('"$vars"')\b' <<<"$rest" && msg+=" [bare path: ${line:0:170}]"
+  done <<<"$lines"
+  [ "$n" -ge 10 ] || msg+=" [only $n command-string lines found; the scan is stale]"
   [ -z "$msg" ] && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "$msg"
 }
 
