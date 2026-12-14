@@ -1,7 +1,8 @@
 //! A key press a mode takes before the key router types nothing through the
 //! real `ClientApp` (see `test_support`): the search bar closed by its chord
 //! and select mode left by its chord (#220), and the press that ends any
-//! mode, a dialog or the Overview.
+//! mode, a dialog or the Overview, and the palette chord held down after it
+//! closes the palette, which does not reopen it.
 
 use egui::{Event, Key, Modifiers};
 use jetty_config::{Action, parse_chord};
@@ -9,7 +10,7 @@ use jetty_protocol::{ClientMsg, KeyKind, SplitDir, TerminalId};
 
 use super::test_support::{AREA, split, term, term_view};
 use super::{ClientApp, Dialog};
-use crate::test_events::{press, press_with, release, text};
+use crate::test_events::{key_event, press, press_with, release, text};
 
 /// An Alt chord's press, the `Text` egui-winit sends for it, and its release:
 /// one frame's worth of the chord.
@@ -235,4 +236,21 @@ fn the_press_that_ends_any_mode_types_nothing() {
         leaks.push(format!("dialog: {leaving:?}"));
     }
     assert_eq!(leaks, Vec::<String>::new());
+}
+
+#[test]
+fn holding_the_chord_that_closed_the_palette_does_not_reopen_it() {
+    let mut app = app_with("alt+p", Action::CommandPalette);
+    app.frame(alt_chord(Key::P, "p"));
+    assert!(app.dialog.is_open(), "the chord opens the palette");
+    app.frame(vec![press_with(Key::P, Modifiers::ALT), text("p")]);
+    assert!(!app.dialog.is_open(), "the chord closes the palette");
+    // The key held down: the system repeats the press.
+    for _ in 0..2 {
+        app.frame(vec![key_event(Key::P, true, true, Modifiers::ALT)]);
+        assert!(
+            !app.dialog.is_open(),
+            "a repeat does not reopen the palette"
+        );
+    }
 }

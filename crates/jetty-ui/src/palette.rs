@@ -1,7 +1,8 @@
 //! The command palette: a filter-and-rank model over entries from
 //! [`PaletteSource`]s, and the modal that shows it.
 //!
-//! The module `view` draws the modal and takes its keys and mouse.
+//! The module `view` draws the modal and takes its keys and mouse. The module
+//! `score_tests` tests the score alone.
 
 use crate::chords::chord_label;
 use crate::command::{Command, CommandId, Offer, WindowFacts, WorkspaceChoice};
@@ -149,13 +150,15 @@ fn score_chars(q: &[char], hay: &[char]) -> Option<i32> {
         }
     }
     for &qc in &q[1..] {
-        // Best of prev[k] + k over k <= j - 2: the non-adjacent origins,
-        // each costing one point per skipped char (j - k - 1).
+        // Best of prev[k] + k over the reachable k <= j - 2 (prev[k] > NONE):
+        // the non-adjacent origins, each costing one point per skipped char
+        // (j - k - 1). An unreachable origin never feeds `far`, so every
+        // cur[j] is NONE or a real score.
         let mut far = NONE;
         for j in 0..hay.len() {
             cur[j] = NONE;
-            if j >= 2 {
-                far = far.max(prev[j - 2].saturating_add(i32::try_from(j - 2).unwrap_or(0)));
+            if j >= 2 && prev[j - 2] > NONE {
+                far = far.max(prev[j - 2] + i32::try_from(j - 2).unwrap_or(0));
             }
             if hay[j] != qc {
                 continue;
@@ -172,7 +175,7 @@ fn score_chars(q: &[char], hay: &[char]) -> Option<i32> {
         }
         std::mem::swap(&mut prev, &mut cur);
     }
-    prev.into_iter().filter(|&s| s > NONE / 2).max()
+    prev.into_iter().filter(|&s| s > NONE).max()
 }
 
 /// How well `query` matches `haystack` (higher is better), or `None` when
@@ -343,5 +346,7 @@ mod view;
 pub(crate) use view::modal_id;
 pub use view::show;
 
+#[cfg(test)]
+mod score_tests;
 #[cfg(test)]
 mod tests;

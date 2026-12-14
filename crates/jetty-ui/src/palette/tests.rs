@@ -247,20 +247,6 @@ fn palette_ties_keep_declaration_order() {
 }
 
 #[test]
-fn exact_scores_follow_the_rules() {
-    // "s" at index 0: a word start and the first char, 16 + 8 = 24.
-    // "r" at index 6, after a space: a word start, 16. Skipped between
-    // them: "plit " (indices 1 to 5), 5 chars at 1 point each, -5.
-    // 24 - 5 + 16 = 35.
-    assert_eq!(score("sr", "split right"), Some(35));
-    assert_eq!(
-        WORD_START + FIRST_CHAR - 5 * SCATTERED + WORD_START,
-        35,
-        "the arithmetic above, from the constants"
-    );
-}
-
-#[test]
 fn highlighted_row_shortcut_uses_strong_text() {
     let v = egui::Visuals::dark();
     assert_eq!(shortcut_color(&v, true), v.strong_text_color());
