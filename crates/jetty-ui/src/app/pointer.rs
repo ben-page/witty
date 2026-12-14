@@ -343,7 +343,8 @@ impl ClientApp {
             MouseWheelUnit::Point => delta.y / cell_h_points,
         };
         let n = self.pointer.wheel(notches);
-        match wheel_action(modes, keymods.shift, n) {
+        let select_mode = self.mode.select().is_some_and(|m| m.term == term);
+        match wheel_action(modes, keymods.shift, select_mode, n) {
             Some(WheelAction::Report { up, count }) => {
                 self.report_wheel(term, pos, up, count.min(100), keymods);
             }

@@ -3,7 +3,7 @@
 use egui::{PointerButton, pos2};
 use jetty_protocol::{ClientMsg, MouseKind, MouseMode};
 
-use super::{lane, reports, stacked_with_panel};
+use super::{all_report, lane, reports, stacked_with_panel};
 use crate::app::ClientApp;
 use crate::app::test_support::{FrameIn, tabs, term, term_view};
 use crate::cell::Cell;
@@ -90,4 +90,64 @@ fn mouse_reports_carry_no_platform_bits() {
         })
         .collect();
     assert_eq!(mods, [2], "Alt alone");
+}
+
+/// One wheel notch up over `at`: the pointer moves there in a frame of its own, so what the
+/// caller reads next is the wheel's.
+fn wheel_over(app: &mut ClientApp, at: egui::Pos2) {
+    app.frame(vec![egui::Event::PointerMoved(at)]);
+    let _ = app.take_sent();
+    app.frame(vec![egui::Event::MouseWheel {
+        unit: egui::MouseWheelUnit::Line,
+        delta: egui::vec2(0.0, 1.0),
+        phase: egui::TouchPhase::Move,
+        modifiers: egui::Modifiers::NONE,
+        source: egui::MouseWheelSource::Wheel,
+    }]);
+}
+
+#[test]
+fn a_wheel_in_select_mode_scrolls_instead_of_reaching_the_program() {
+    let mut app = stacked_with_panel();
+    all_report(&mut app);
+    app.add_term(term(1), term_view(80, 24, 100, 0));
+    app.mirror.term_mut(term(1)).expect("a screen").modes.mouse = MouseMode::Motion;
+    app.enter_select_mode(term(1));
+    let over_1 = app.pane_rects(term(1)).0.center();
+    let over_2 = app.pane_rects(term(2)).0.center();
+    let _ = app.take_sent();
+    wheel_over(&mut app, over_1);
+    let sent = app.take_sent();
+    assert!(
+        sent.contains(&ClientMsg::Scroll {
+            term: term(1),
+            delta: 3
+        }),
+        "scrolls: {sent:?}"
+    );
+    assert_eq!(reports(&sent), [], "no report");
+    // The alternate screen: nothing, with reporting and without.
+    for mouse in [MouseMode::Motion, MouseMode::Off] {
+        let v = app.mirror.term_mut(term(1)).expect("a screen");
+        v.modes.alt_screen = true;
+        v.modes.mouse = mouse;
+        let _ = app.take_sent();
+        wheel_over(&mut app, over_1);
+        let sent = app.take_sent();
+        assert!(
+            !sent
+                .iter()
+                .any(|m| matches!(m, ClientMsg::Mouse { .. } | ClientMsg::Scroll { .. })),
+            "{mouse:?}: {sent:?}"
+        );
+    }
+    // Another terminal's wheel is reported, as today.
+    let _ = app.take_sent();
+    wheel_over(&mut app, over_2);
+    assert!(
+        reports(&app.take_sent())
+            .iter()
+            .any(|(t, ..)| *t == term(2)),
+        "terminal 2 gets its wheel"
+    );
 }

@@ -29,22 +29,35 @@ pub enum WheelAction {
     Scroll(i32),
 }
 
-/// The wheel rule: with mouse reporting on and Shift not held, report the
-/// wheel. With reporting off on the alternate screen, send [`LINES_PER_NOTCH`]
+/// The wheel rule. While select mode is on in this terminal (`select_mode`)
+/// the wheel never reaches the program: the main screen scrolls the
+/// scrollback ([`LINES_PER_NOTCH`] lines per notch, whatever the mouse mode
+/// and Shift), the alternate screen does nothing. Otherwise, with mouse
+/// reporting on and Shift not held, report the wheel. With reporting off on the alternate screen, send [`LINES_PER_NOTCH`]
 /// wheel steps per notch for the engine's alternate scroll. With reporting on,
 /// Shift held and the alternate screen, do nothing: the engine's alternate
 /// scroll only runs with reporting off, so steps would reach the program as
 /// shifted wheel reports. Otherwise scroll the scrollback. `notches` > 0 is
 /// wheel up; zero notches do nothing.
 #[must_use]
-pub fn wheel_action(modes: Modes, shift: bool, notches: i32) -> Option<WheelAction> {
+pub fn wheel_action(
+    modes: Modes,
+    shift: bool,
+    select_mode: bool,
+    notches: i32,
+) -> Option<WheelAction> {
     if notches == 0 {
         return None;
     }
     let up = notches > 0;
     let count = notches.unsigned_abs();
     let reporting = modes.mouse != MouseMode::Off;
-    Some(if reporting && !shift {
+    Some(if select_mode {
+        if modes.alt_screen {
+            return None;
+        }
+        WheelAction::Scroll(notches.saturating_mul(LINES_PER_NOTCH))
+    } else if reporting && !shift {
         WheelAction::Report { up, count }
     } else if modes.alt_screen && reporting {
         return None;
@@ -93,28 +106,60 @@ mod tests {
     fn wheel_reports_when_the_app_asks_and_shift_is_up() {
         let m = modes(MouseMode::Click, true);
         assert_eq!(
-            wheel_action(m, false, 2),
+            wheel_action(m, false, false, 2),
             Some(WheelAction::Report { up: true, count: 2 })
         );
         // Shift on the alternate screen with reporting on: the engine's
         // alternate scroll would not run, so nothing is sent.
-        assert_eq!(wheel_action(m, true, -1), None);
+        assert_eq!(wheel_action(m, true, false, -1), None);
         // Shift on the main screen still scrolls the scrollback.
         let main = modes(MouseMode::Click, false);
-        assert_eq!(wheel_action(main, true, 1), Some(WheelAction::Scroll(3)));
+        assert_eq!(
+            wheel_action(main, true, false, 1),
+            Some(WheelAction::Scroll(3))
+        );
     }
 
     #[test]
     fn wheel_scrolls_the_scrollback_on_the_main_screen() {
         let m = modes(MouseMode::Off, false);
-        assert_eq!(wheel_action(m, false, 1), Some(WheelAction::Scroll(3)));
-        assert_eq!(wheel_action(m, false, -2), Some(WheelAction::Scroll(-6)));
-        assert_eq!(wheel_action(m, false, 0), None);
+        assert_eq!(
+            wheel_action(m, false, false, 1),
+            Some(WheelAction::Scroll(3))
+        );
+        assert_eq!(
+            wheel_action(m, false, false, -2),
+            Some(WheelAction::Scroll(-6))
+        );
+        assert_eq!(wheel_action(m, false, false, 0), None);
         let m = modes(MouseMode::Off, true);
         assert_eq!(
-            wheel_action(m, false, 1),
+            wheel_action(m, false, false, 1),
             Some(WheelAction::AlternateScroll { up: true, count: 3 })
         );
+    }
+
+    #[test]
+    fn in_select_mode_the_wheel_never_reaches_the_program() {
+        for mouse in [MouseMode::Off, MouseMode::Click, MouseMode::Motion] {
+            for shift in [false, true] {
+                let main = modes(mouse, false);
+                assert_eq!(
+                    wheel_action(main, shift, true, 1),
+                    Some(WheelAction::Scroll(3)),
+                    "{mouse:?} shift {shift}"
+                );
+                assert_eq!(
+                    wheel_action(main, shift, true, -2),
+                    Some(WheelAction::Scroll(-6))
+                );
+                assert_eq!(wheel_action(main, shift, true, 0), None);
+                let alt = modes(mouse, true);
+                assert_eq!(wheel_action(alt, shift, true, 1), None, "{mouse:?} alt");
+                assert_eq!(wheel_action(alt, shift, true, -1), None);
+                assert_eq!(wheel_action(alt, shift, true, 0), None);
+            }
+        }
     }
 
     #[test]
