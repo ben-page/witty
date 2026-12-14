@@ -146,6 +146,33 @@ fn a_flood_on_one_id_keeps_another_ids_report() {
 }
 
 #[test]
+fn a_flood_parted_by_bells_is_bounded_by_the_report_cap() {
+    use jetty_core::ReportState::{Done, Working};
+    const ROUNDS: usize = 100;
+    let mut b = EventBatch::new();
+    b.push(report(Some("b"), Done, 0));
+    for i in 0..ROUNDS {
+        b.push(report(Some("a"), Working, i));
+        b.push(TermEvent::Bell);
+    }
+    // Each bell parts the reports of "a", so none is superseded: the cap keeps the newest and
+    // drops the oldest, the report of "b" first.
+    let kept: Vec<String> = (ROUNDS - MAX_BATCH_STATUS_REPORTS..ROUNDS)
+        .map(|i| i.to_string())
+        .collect();
+    let expected: Vec<_> = kept
+        .iter()
+        .map(|n| (Some("a"), Working, n.as_str()))
+        .collect();
+    assert_eq!(reports(&b), expected);
+    // The report of "b", the oldest reports of "a" and the oldest bells count as dropped.
+    assert_eq!(
+        b.dropped(),
+        1 + (ROUNDS - MAX_BATCH_STATUS_REPORTS) + (ROUNDS - MAX_BATCH_BELLS)
+    );
+}
+
+#[test]
 fn a_superseded_report_leaves_the_other_kinds_in_order() {
     use jetty_core::ReportState::Working;
     let mut b = EventBatch::new();

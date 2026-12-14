@@ -240,7 +240,9 @@ impl EventBatch {
 
     /// Drops the kept status reports `newer` supersedes after the last bell or notification
     /// kept ([`separates_reports`]): the status engine would overwrite them before anything
-    /// read them. So a flood on one id never pushes another id's report out of the bound.
+    /// read them. So a flood on one id with no bell or notification between its reports never
+    /// pushes another id's report out of the bound; a flood its separators part is bounded only
+    /// by [`MAX_BATCH_STATUS_REPORTS`], which drops the oldest report, of any id.
     fn drop_superseded(&mut self, newer: &jetty_core::StatusReport) {
         let before = self.events.len();
         let after = self
