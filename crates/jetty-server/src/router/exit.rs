@@ -95,7 +95,8 @@ impl Router {
 
     /// After the exit decision: stops listening, closes every window (those
     /// welcomed before the stop too), waits for the closing sessions, the
-    /// last save (bounded) and kills every terminal. Each step is contained
+    /// last save (bounded), kills every terminal and closes in the keeper
+    /// every late orphan the inbox still holds. Each step is contained
     /// on its own (see `panics`), so a panic in one still runs the next:
     /// the terminals are killed whatever came before. `false` if a step
     /// panicked.
@@ -142,15 +143,45 @@ impl Router {
         // the writer is touched; a panic leaves the save unawaited.
         clean &= contained("waiting for the last save", || self.persist.finish()).is_some();
         clean &= self.terminals.kill_all();
+        // Last: a late orphan the keeper link handed over while the steps above ran is in no window and held by
+        // nothing here; dropping its copies would leave its program running unseen in the keeper.
+        clean &= contained("closing the late orphans left in the inbox", || {
+            self.close_late_orphans();
+        })
+        .is_some();
         clean
+    }
+
+    /// Closes in the keeper every late orphan queued in the inbox now (see `restore`), as one that comes while
+    /// everything ends is; drops any other message, as the router's drop would.
+    fn close_late_orphans(&mut self) {
+        // Counted first, so a keeper still sending cannot keep the router here.
+        for _ in 0..self.rx.len() {
+            match self.rx.try_recv() {
+                Ok(m) => self.close_if_late_orphan(m),
+                Err(_) => break,
+            }
+        }
+    }
+
+    /// Closes `msg`'s terminal in the keeper if it is a late orphan; drops it otherwise.
+    fn close_if_late_orphan(&mut self, msg: RouterMsg) {
+        if let RouterMsg::LateOrphan(orphan) = msg {
+            tracing::info!(
+                terminal = orphan.id.get(),
+                "an orphan came while the server exits; closed it"
+            );
+            self.terminals.close_orphan(orphan);
+        }
     }
 
     /// After the stop, closes with `WindowClosed` every window whose
     /// handshake sent `Welcome` before it: waits, at most its handshake
     /// wait (each such handshake gives up by then), until each has sent its
     /// `Attach` or given up (`Listening::welcomed`), then closes each
-    /// `Attach` in the inbox. Every other message is dropped: the router
-    /// handles none after its exit decision.
+    /// `Attach` in the inbox, and closes each late orphan in the keeper.
+    /// Every other message is dropped: the router handles none after its
+    /// exit decision.
     pub(super) fn close_welcomed(&mut self) {
         if let Some(welcomed) = self.listening.as_ref().map(Listening::welcomed) {
             // The exit's bounded wait runs past the turn that decided it, so it reads the clock
@@ -189,15 +220,20 @@ impl Router {
     }
 
     /// Closes the window of an `Attach` that arrived after the exit
-    /// decision; drops any other message.
+    /// decision, and a late orphan in the keeper
+    /// ([`close_if_late_orphan`](Self::close_if_late_orphan)); drops any
+    /// other message.
     fn close_attach(&mut self, msg: RouterMsg) {
-        if let RouterMsg::Attach(link) = msg {
-            let w = link.window;
-            tracing::info!(
-                window = w.get(),
-                "closing a window welcomed before the exit"
-            );
-            self.connections.close(w, link, ServerMsg::WindowClosed);
+        match msg {
+            RouterMsg::Attach(link) => {
+                let w = link.window;
+                tracing::info!(
+                    window = w.get(),
+                    "closing a window welcomed before the exit"
+                );
+                self.connections.close(w, link, ServerMsg::WindowClosed);
+            }
+            m => self.close_if_late_orphan(m),
         }
     }
 }

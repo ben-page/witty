@@ -14,8 +14,8 @@ use jetty_core::{
 use jetty_protocol::{AttachTo, ClientMsg, ServerMsg, SplitDir};
 
 use crate::layout_saver::SAVE_DELAY;
-use crate::router::RouterMsg;
 use crate::router::test_support::{KeeperCalls, LIVENESS, RouterHarness, config, orphan_keeper};
+use crate::router::{RouterEnd, RouterMsg, Turn, Wake};
 
 /// The command the restored terminal holds.
 const HELD: &str = "echo held-42";
@@ -512,4 +512,96 @@ fn a_late_orphan_is_taken_over_into_recovered() {
             .map(|tab| tab.layout.terminals())
             .collect();
     assert_eq!(recovered, vec![vec![nine]]);
+}
+
+/// A late orphan still in the inbox when the router decides to exit (here after Quit All) is closed in the keeper
+/// by the exit, as one handled while everything ends is: nothing reads the inbox after the exit decision.
+#[test]
+fn a_late_orphan_waiting_in_the_inbox_at_the_exit_is_closed() {
+    let mut cfg = config();
+    let calls = orphan_keeper(&mut cfg, &[]);
+    let inbox = cfg.inbox.sender();
+    let mut h = RouterHarness::new(cfg);
+    h.r.take_orphans();
+    h.r.restore_layouts();
+    h.attach(1, AttachTo::Default);
+    let nine = TerminalId::from(9);
+    let (orphan, _exit) = late(nine, 4009);
+    inbox
+        .send(RouterMsg::LateOrphan(orphan))
+        .expect("the orphan queued");
+
+    let mut poll = std::time::Instant::now() + LIVENESS;
+    let quit = Wake::Msg(RouterMsg::FromClient(WindowId::from(1), ClientMsg::QuitAll));
+    let now = h.r.now;
+    let turn = h.r.turn(quit, now, &mut None, &mut poll);
+    assert!(matches!(turn, Turn::Exit), "Quit All did not exit");
+    let end = h.into_router().conclude(RouterEnd::Clean);
+
+    assert_eq!(calls.closes(nine), 1, "{:?}", calls.all());
+    assert_eq!(end, RouterEnd::Clean);
+}
+
+/// The late orphan a [`LateAtClose`] puts in the router's inbox, once armed.
+type Armed = Arc<parking_lot::Mutex<Option<(Sender<RouterMsg>, crate::Orphan)>>>;
+
+/// A keeper that keeps the terminals and records what it is asked to close; once armed, its next close puts a late
+/// orphan in the router's inbox, as the keeper link's reader hands one over while the exit runs.
+#[derive(Default)]
+struct LateAtClose {
+    closes: Arc<parking_lot::Mutex<Vec<TerminalId>>>,
+    armed: Armed,
+}
+
+impl crate::TerminalKeeper for LateAtClose {
+    fn register(
+        &self,
+        _id: TerminalId,
+        _pid: u32,
+        _fds: (std::os::fd::OwnedFd, std::os::fd::OwnedFd),
+    ) {
+    }
+
+    fn close(&self, id: TerminalId) {
+        self.closes.lock().push(id);
+        if let Some((inbox, orphan)) = self.armed.lock().take() {
+            inbox
+                .send(RouterMsg::LateOrphan(orphan))
+                .expect("the orphan queued");
+        }
+    }
+
+    fn take_orphans(&self) -> crate::TakenOrphans {
+        crate::TakenOrphans {
+            orphans: Vec::new(),
+            whole: true,
+        }
+    }
+
+    fn keeps(&self) -> bool {
+        true
+    }
+}
+
+/// A late orphan that comes while the exit's last steps run (here as its terminal is killed, after the inbox was
+/// read for the welcomed windows) is closed in the keeper before the exit returns.
+#[test]
+fn a_late_orphan_that_comes_during_the_exit_is_closed() {
+    let mut cfg = config();
+    let keeper = LateAtClose::default();
+    let (closes, armed) = (Arc::clone(&keeper.closes), Arc::clone(&keeper.armed));
+    cfg.keeper = Arc::new(keeper);
+    let inbox = cfg.inbox.sender();
+    let mut h = RouterHarness::new(cfg);
+    h.attach(1, AttachTo::Default);
+    let t = h.r.connections.terms_of(WindowId::from(1))[0];
+    let nine = TerminalId::from(9);
+    let (orphan, _exit) = late(nine, 4009);
+    *armed.lock() = Some((inbox, orphan));
+
+    // The loop ended with the terminal still held: the exit kills it, which closes it in the keeper.
+    let end = h.into_router().conclude(RouterEnd::Clean);
+
+    assert_eq!(*closes.lock(), [t, nine], "closed in the keeper");
+    assert_eq!(end, RouterEnd::Clean);
 }
