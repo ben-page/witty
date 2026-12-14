@@ -9,8 +9,8 @@
 use std::cell::Cell;
 
 use egui::{
-    Align, Color32, Context, Frame, Layout, Popup, Response, Role, ScrollArea, Sense, Stroke,
-    StrokeKind, TextEdit, Ui, WidgetInfo, pos2, vec2,
+    Align, Color32, Context, Frame, Key, Layout, Modifiers, Popup, Response, Role, ScrollArea,
+    Sense, Stroke, StrokeKind, TextEdit, Ui, WidgetInfo, pos2, vec2,
 };
 use jetty_config::{Category, Profile};
 
@@ -56,12 +56,13 @@ pub(super) const TITLE_PT: f32 = 17.0;
 
 /// Shows the settings dialog for one frame and says what the user did.
 /// While a shortcut row records, the frame's key press is its, and nothing
-/// else sees it. Escape is Cancel, unless it closes an open drop-down; on the "Discard
-/// changes?" prompt it is Keep editing. `save_pending` disables Save (any
-/// Save of the window's, this dialog's or an earlier one's), as does a text
-/// field whose text has a problem, on any page; the pages are
-/// read-only while this dialog's own Save is pending. `reload_errors` are the
-/// config file's errors at the last load, listed above the pages.
+/// else sees it. Escape is Cancel, unless it closes an open drop-down or a
+/// row's open question; on the "Discard changes?" prompt it is Keep editing.
+/// `save_pending` disables Save (any Save of the window's, this dialog's or
+/// an earlier one's), as does a text field whose text has a problem, on any
+/// page; the pages are read-only while this dialog's own Save is pending.
+/// `reload_errors` are the config file's errors at the last load, listed
+/// above the pages.
 pub(in crate::app) fn show_settings(
     ctx: &Context,
     d: &mut SettingsDialog,
@@ -79,6 +80,11 @@ pub(in crate::app) fn show_settings(
     // Escape that closes a drop-down is the drop-down's.
     let popup_open = Popup::is_any_open(ctx);
     let asking = d.confirm_discard;
+    // Escape under a row's open question is its Cancel: the dialog stays.
+    if !asking && !popup_open && d.open_question().is_some() && dialog_frame::escape_pressed(ctx) {
+        d.take_question();
+        ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape));
+    }
     let mut open_config = false;
     let mut page_open_config = false;
     // The first field with a problem, as the body leaves it: the buttons are

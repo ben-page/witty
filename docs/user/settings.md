@@ -68,11 +68,11 @@ key that types needs Ctrl or Alt, Alt+letter opens a menu while `menus.chord_mod
 a shortcut.`, and keeps recording for another try. A click elsewhere, another page or the search ends recording. A
 chord another action or a profile already has asks first, under the row: "Ctrl+Shift+W already does Close Pane. Use it
 here instead?" Replace gives it to this row and leaves the other action with None, or the profile Automatic; Cancel
-changes nothing. A row whose shortcut is not its default shows ↺, which puts the default back (asking first, the same
-way, when another has it now). If the file changes under the dialog and gives a chord you recorded to another, your
-change is undone and its row says so. Save writes one line per changed action under `[keys]`: a shortcut set back to
-its default removes the line (None too, for an action unbound by default), None writes `"none"`, and the rest of
-`[keys]`, comments included, is kept.
+changes nothing. Escape closes the question, like Cancel, and the dialog stays open. A row whose shortcut is not its
+default shows ↺, which puts the default back (asking first, the same way, when another has it now). If the file
+changes under the dialog and gives a chord you recorded to another, your change is undone and its row says so. Save
+writes one line per changed action under `[keys]`: a shortcut set back to its default removes the line (None too, for
+an action unbound by default), None writes `"none"`, and the rest of `[keys]`, comments included, is kept.
 
 A text field with an error shows what is wrong under it. Save waits until you fix it, and Cancel or Escape asks
 "Discard changes?" first.

@@ -951,6 +951,40 @@ fn a_question_closes_when_its_basis_goes() {
 }
 
 #[test]
+fn escape_closes_the_replace_question_and_keeps_the_dialog() {
+    let mut app = shortcuts_app(Settings::default(), "new");
+    ask_on_new_tab(&mut app);
+    press_key(&mut app, egui::Key::Escape, Modifiers::NONE);
+    assert!(app.dialog.is_open(), "Escape closed the question only");
+    assert!(!asks(&mut app), "the question is closed");
+    assert!(
+        !the_dialog(&mut app).draft.is_dirty(),
+        "like Cancel: nothing"
+    );
+    press_key(&mut app, egui::Key::Escape, Modifiers::NONE);
+    assert!(!app.dialog.is_open(), "a second Escape cancels the dialog");
+}
+
+#[test]
+fn escape_closes_the_menu_keys_question_and_keeps_the_dialog() {
+    let mut app = keyboard_app(loaded(&alt_holders()));
+    tick(&mut app, "Alt");
+    let out = app.show_dialog(big(), 1, Vec::new());
+    assert!(pane_has(&app, &out, CLEAR_ALT), "asked");
+    press_key(&mut app, egui::Key::Escape, Modifiers::NONE);
+    assert!(app.dialog.is_open(), "Escape closed the question only");
+    let out = app.show_dialog(big(), 1, Vec::new());
+    assert!(!pane_has(&app, &out, CLEAR_ALT), "the question is closed");
+    assert!(
+        !the_dialog(&mut app).draft.is_dirty(),
+        "like Cancel: nothing"
+    );
+    assert_eq!(modifiers_of(&mut app), flags(&["ctrl"]), "Alt unticked");
+    press_key(&mut app, egui::Key::Escape, Modifiers::NONE);
+    assert!(!app.dialog.is_open(), "a second Escape cancels the dialog");
+}
+
+#[test]
 fn starting_another_recording_or_reset_closes_the_question() {
     let mut app = shortcuts_app(Settings::default(), "new");
     ask_on_new_tab(&mut app);
