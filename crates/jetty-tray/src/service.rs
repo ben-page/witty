@@ -13,10 +13,15 @@
 //!
 //! # The pause timer and the hidden icon
 //!
-//! The pause ends by a timer, not by the next event: [`TrayService::with_timer`] takes the function that makes it
-//! (by default `crossbeam_channel::at`), and the loop arms it for the policy's pause end whenever that changes and
-//! disarms it when there is none, so the loop only selects on the returned channel and never blocks on it. A wake
-//! before the pause ends changes nothing and the timer is armed again.
+//! The pause ends at a wall-clock time, by the loop's check and by a timer. After every `select!` the loop ends a
+//! pause whose end has passed ([`NotifyPolicy::end_pause_if_due`]) before it decides anything. The timer makes the
+//! menu offer Pause again with no other event: [`TrayService::with_timer`] takes the function that makes it (by
+//! default `crossbeam_channel::at`), and the loop arms it for the policy's pause end whenever that changes and
+//! disarms it when there is none, so the loop only selects on the returned channel and never blocks on it. The
+//! timer is monotonic, and the monotonic clock stops while the machine sleeps, so it never waits more than
+//! [`PAUSE_RECHECK`] at once: it wakes at most that much awake time after a resume, and the loop compares the pause
+//! end with the wall clock. A wake before the pause ends changes nothing and the timer is armed again for the next
+//! slice.
 //!
 //! A hidden icon (from the menu's hide) keeps its menu actions but gets no models, so the pause ending while it is
 //! hidden pushes nothing; a new icon, made when following `[tray] enabled` switches the tray on again, clears the
@@ -30,7 +35,7 @@ mod servers;
 mod tray;
 mod worker;
 
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 use crossbeam_channel::{Receiver, Sender, TryRecvError, never, select};
 use jetty_config::NotificationSettings;
@@ -65,6 +70,8 @@ const TOKEN_KEEP: Duration = Duration::from_secs(5);
 const PAUSE_HOUR: Duration = Duration::from_hours(1);
 /// The pause "Until Tomorrow" falls back to when the local midnight is unknown.
 const PAUSE_DAY: Duration = Duration::from_hours(24);
+/// The longest the pause timer waits at once (see the module doc).
+const PAUSE_RECHECK: Duration = Duration::from_mins(1);
 /// The longest the loop waits at its end for the notification worker to make its calls (the closes among them).
 pub const EXIT_WAIT: Duration = Duration::from_secs(2);
 
@@ -237,16 +244,17 @@ where
     /// that is ready); every other end first closes the notifications on screen and waits for the notification
     /// workers' calls (the current worker's and those of workers the settings retired), up to the exit wait;
     /// with neither a notifier nor a tray it sends `Detach` (a goodbye: the server will not restart the helper)
-    /// and returns at once. `clock` is the time; `midnight` the next local midnight, for "Pause Notifications →
-    /// Until Tomorrow". Never panics on bad input.
+    /// and returns at once. `clock` is the monotonic time, `wall` the wall-clock time (a pause ends by it); `midnight`
+    /// the next local midnight after a wall-clock time, for "Pause Notifications → Until Tomorrow". Never panics on bad input.
     pub fn run(
         self,
         out: Sender<ClientMsg>,
         inputs: Inputs,
         clock: &dyn Fn() -> Instant,
-        midnight: &dyn Fn() -> Option<Instant>,
+        wall: &dyn Fn() -> SystemTime,
+        midnight: &dyn Fn(SystemTime) -> Option<SystemTime>,
     ) -> Ended {
-        self.run_timed(out, inputs, clock, midnight).0
+        self.run_timed(out, inputs, clock, wall, midnight).0
     }
 
     /// As [`TrayService::run`], and also the deadline of the exit wait (the exit wait after the loop ended, so
@@ -256,7 +264,8 @@ where
         out: Sender<ClientMsg>,
         inputs: Inputs,
         clock: &dyn Fn() -> Instant,
-        midnight: &dyn Fn() -> Option<Instant>,
+        wall: &dyn Fn() -> SystemTime,
+        midnight: &dyn Fn(SystemTime) -> Option<SystemTime>,
     ) -> (Ended, Instant) {
         let notes = self
             .notifier
@@ -304,6 +313,7 @@ where
             token: None,
             early: Early::default(),
             generation: 0,
+            wall,
             midnight,
             exit_wait: self.exit_wait,
             retired: Vec::new(),
@@ -363,7 +373,10 @@ struct Loop<'a, L, W> {
     /// How many times the notification server has changed; a capabilities answer carries the number it was read
     /// for. (A show's answer carries the server that gave it instead: see `servers.rs`.)
     generation: u64,
-    midnight: &'a dyn Fn() -> Option<Instant>,
+    /// The wall clock: a pause ends at a wall-clock time, which keeps running while the machine sleeps.
+    wall: &'a dyn Fn() -> SystemTime,
+    /// The next local midnight after a wall-clock time.
+    midnight: &'a dyn Fn(SystemTime) -> Option<SystemTime>,
     /// The longest the end of the loop waits for the notification workers.
     exit_wait: Duration,
     /// The workers the settings retired whose threads may still be making their last calls (the closes):
@@ -402,7 +415,7 @@ enum Event {
     SettingsErrors(Vec<SettingsError>),
     /// `([notifications] enabled, [tray] enabled)` changed.
     Enabled((bool, bool)),
-    /// The timer armed for the pause's end fired.
+    /// The pause timer fired; the loop's check has already ended a pause that is due.
     PauseEnds,
 }
 
@@ -452,7 +465,7 @@ impl<L: Launcher, W: ConfigWriter> Loop<'_, L, W> {
         let (mut armed, mut wake) = (None, never());
         loop {
             // Whatever changed the pause since the last event (the menu, a resume), the timer follows it here.
-            self.arm_pause_timer(&mut armed, &mut wake);
+            self.arm_pause_timer(&mut armed, &mut wake, clock);
             // First, whatever else is ready: a lost bus must reach the server as a failed exit, not as a goodbye.
             if bus_closed.try_recv() == Err(TryRecvError::Disconnected) {
                 return Self::bus_lost();
@@ -511,6 +524,7 @@ impl<L: Launcher, W: ConfigWriter> Loop<'_, L, W> {
             if bus_closed.try_recv() == Err(TryRecvError::Disconnected) {
                 return Self::bus_lost();
             }
+            self.end_pause_if_due();
             // Whatever arrived before this event applies first: a settings reload, an enable change, and the
             // worker's results (an id the event may refer to).
             for s in settings.try_iter() {
@@ -551,11 +565,19 @@ impl<L: Launcher, W: ConfigWriter> Loop<'_, L, W> {
     /// Arms the timer for the pause's end when that differs from `armed`, the deadline `wake` fires at; with no
     /// pause, `wake` is `never()`. The timer only returns a channel: the loop never blocks on it. A fired timer is
     /// forgotten (`armed` is `None`), so a pause still running arms it again; one gone without firing is not.
-    fn arm_pause_timer(&self, armed: &mut Option<Instant>, wake: &mut Receiver<Instant>) {
+    fn arm_pause_timer(
+        &self,
+        armed: &mut Option<SystemTime>,
+        wake: &mut Receiver<Instant>,
+        clock: &dyn Fn() -> Instant,
+    ) {
         let ends = self.policy.pause_ends();
         if ends != *armed {
             *armed = ends;
-            *wake = ends.map_or_else(never, |deadline| (self.timer)(deadline));
+            *wake = ends.map_or_else(never, |end| {
+                let left = end.duration_since((self.wall)()).unwrap_or(Duration::ZERO);
+                (self.timer)(clock() + left.min(PAUSE_RECHECK))
+            });
         }
     }
 
@@ -579,10 +601,10 @@ impl<L: Launcher, W: ConfigWriter> Loop<'_, L, W> {
             Event::Tray(TrayEvent::Menu { id, token }) => self.menu(id, token, now),
             Event::Check(c) => self.desktop_services(c),
             Event::Done(d) => self.worker_done(d, now),
-            Event::SettingsErrors(errors) => self.settings_reloaded(&errors, now),
-            Event::PauseEnds => self.pause_ended(now),
-            // Taken out of the event before it is handled (`serve_events`).
-            Event::Enabled(_) => {}
+            Event::SettingsErrors(errors) => self.settings_reloaded(&errors),
+            // `Enabled` is taken out of the event before it is handled (`serve_events`); a `PauseEnds` wake only
+            // brings the loop here, where the check after `select!` has ended a pause that is due.
+            Event::Enabled(_) | Event::PauseEnds => {}
         }
         Next::Continue
     }
@@ -593,9 +615,9 @@ impl<L: Launcher, W: ConfigWriter> Loop<'_, L, W> {
                 let actions = self.policy.on_view(&view, &self.settings, now);
                 self.apply(actions);
                 self.view = view;
-                let actions = self.notice.on_overview(self.notice_conditions(now));
+                let actions = self.notice.on_overview(self.notice_conditions());
                 self.apply_notice(actions);
-                self.refresh_tray(now);
+                self.refresh_tray();
             }
             ServerMsg::TerminalNotification(n) => {
                 let actions = self.policy.on_program(&n, &self.view, &self.settings, now);

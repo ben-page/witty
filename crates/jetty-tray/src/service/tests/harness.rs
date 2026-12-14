@@ -3,7 +3,8 @@
 use super::*;
 
 /// A running service and both ends of everything it talks to. The clock starts at `t0` and moves only when the
-/// test moves it; the next local midnight is `t0 + 5 h`.
+/// test moves it; the wall clock starts at [`wall0`], moves with it, and moves alone on [`Harness::suspend`]. The next
+/// local midnight is `wall0() + 5 h`.
 pub(super) struct Harness {
     pub(super) out: Receiver<ClientMsg>,
     pub(super) server: Option<Sender<ServerMsg>>,
@@ -29,6 +30,7 @@ pub(super) struct Harness {
     pub(super) launches: Receiver<(Launch, Option<String>)>,
     pub(super) writes: Receiver<()>,
     pub(super) now: Arc<Mutex<Instant>>,
+    pub(super) wall: Arc<Mutex<SystemTime>>,
     pub(super) ended: Receiver<Ended>,
     /// Dropping it is the session bus going away.
     pub(super) bus_closed: Option<Sender<()>>,
@@ -43,6 +45,11 @@ pub(super) struct Harness {
 pub(super) const TEST_EXIT_WAIT: Duration = Duration::from_secs(10);
 
 pub(super) const MIDNIGHT: Duration = Duration::from_hours(5);
+
+/// The wall clock's start.
+pub(super) fn wall0() -> SystemTime {
+    SystemTime::UNIX_EPOCH + Duration::from_hours(500_000)
+}
 
 /// The notifiers' ends that a test reads.
 pub(super) struct NoteEnds {
@@ -141,6 +148,7 @@ pub(super) fn start(mut o: Options) -> Harness {
     let saved_hints = Arc::new(Mutex::new(Vec::new()));
     let t0 = Instant::now();
     let now = Arc::new(Mutex::new(t0));
+    let wall = Arc::new(Mutex::new(wall0()));
     let note_starts = Arc::new(AtomicUsize::new(0));
     let tray_starts = Arc::new(AtomicUsize::new(0));
     let (notifier, note_starter, ends) = notifiers(&mut o, &note_starts);
@@ -175,9 +183,11 @@ pub(super) fn start(mut o: Options) -> Harness {
     let (bus_tx, bus_closed) = bounded::<()>(0);
     let (service, bus_tx) = closing_bus(service, bus_tx, o.close_bus_on_enabled);
     let clock_now = Arc::clone(&now);
+    let clock_wall = Arc::clone(&wall);
     thread::spawn(move || {
         let clock = move || *clock_now.lock().unwrap();
-        let midnight = move || Some(t0 + MIDNIGHT);
+        let wall = move || *clock_wall.lock().unwrap();
+        let midnight = move |_| Some(wall0() + MIDNIGHT);
         let why = service.run(
             out_tx,
             Inputs {
@@ -190,6 +200,7 @@ pub(super) fn start(mut o: Options) -> Harness {
                 settings_errors,
             },
             &clock,
+            &wall,
             &midnight,
         );
         let _ = ended_tx.send(why);
@@ -213,6 +224,7 @@ pub(super) fn start(mut o: Options) -> Harness {
         launches,
         writes,
         now,
+        wall,
         ended,
         bus_closed: bus_tx,
         saved_hints,
@@ -291,6 +303,12 @@ impl Harness {
 
     pub(super) fn advance(&self, d: Duration) {
         *self.now.lock().unwrap() += d;
+        *self.wall.lock().unwrap() += d;
+    }
+
+    /// The machine sleeps for `d`: the wall clock moves and the monotonic clock does not.
+    pub(super) fn suspend(&self, d: Duration) {
+        *self.wall.lock().unwrap() += d;
     }
 
     pub(super) fn next_out(&self) -> ClientMsg {

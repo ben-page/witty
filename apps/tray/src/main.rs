@@ -23,7 +23,7 @@ mod services;
 mod settings;
 
 use std::process::ExitCode;
-use std::time::Instant;
+use std::time::{Instant, SystemTime};
 
 use anyhow::Context;
 use crossbeam_channel::{bounded, never, unbounded};
@@ -37,8 +37,8 @@ use crate::exit::{EXIT_BUDGET, exit_code};
 use crate::launcher::ProcessLauncher;
 use crate::logging::init_tracing;
 use crate::services::{
-    EVENT_QUEUE, NotifierStarter, TrayStarter, next_midnight, notification_client, schedule_check,
-    shown_record, start_tray,
+    EVENT_QUEUE, NotifierStarter, TrayStarter, notification_client, schedule_check, shown_record,
+    start_tray,
 };
 use crate::settings::{settings_errors, warn_settings_errors};
 
@@ -141,7 +141,8 @@ fn main() -> anyhow::Result<ExitCode> {
             settings_errors: errors_rx,
         },
         &Instant::now,
-        &next_midnight,
+        &SystemTime::now,
+        &jetty_platform::next_local_midnight,
     );
     // The writer ends once the service's sender is gone; give a last `Detach` the time to go out, within what is
     // left of the exit budget.

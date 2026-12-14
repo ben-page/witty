@@ -170,17 +170,17 @@ impl<L: Launcher, W: ConfigWriter> Loop<'_, L, W> {
     /// A settings reload left `errors` ([`SettingsNotice::on_reload`]): a clean one withdraws the notice; errors
     /// show or replace it when no window shows a workspace and notifications are not paused, and are recorded as
     /// seen (withdrawing a notice for another set) when one does. Before the first Overview they are held for it.
-    pub(super) fn settings_reloaded(&mut self, errors: &[SettingsError], now: Instant) {
-        let actions = self.notice.on_reload(errors, self.notice_conditions(now));
+    pub(super) fn settings_reloaded(&mut self, errors: &[SettingsError]) {
+        let actions = self.notice.on_reload(errors, self.notice_conditions());
         self.apply_notice(actions);
     }
 
-    /// What the settings notice decides by at `now`: whether a window shows a workspace in the last Overview,
+    /// What the settings notice decides by: whether a window shows a workspace in the last Overview,
     /// whether notifications are paused, and whether the service renders markup.
-    pub(super) fn notice_conditions(&self, now: Instant) -> Conditions {
+    pub(super) fn notice_conditions(&self) -> Conditions {
         Conditions {
             window_open: self.view.workspaces.iter().any(|w| w.window.is_some()),
-            paused: self.policy.paused(now),
+            paused: self.policy.paused(),
             markup: self.policy.markup(),
         }
     }

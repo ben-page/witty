@@ -44,7 +44,7 @@ impl UpdateBench {
     pub fn update(&mut self, view: &OverviewView, now: Instant) -> usize {
         let actions = self.policy.on_view(view, &self.settings, now);
         let state = MenuState {
-            paused: self.policy.paused(now),
+            paused: self.policy.paused(),
         };
         let (_menu_actions, changed) = refresh_menu(view, &state, &mut self.model);
         let mut built = actions.len();

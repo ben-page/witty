@@ -19,7 +19,7 @@ use jetty_protocol::{
     TerminalId, UrgencyView,
 };
 use std::collections::HashMap;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 mod text;
 pub use text::notification_text;
@@ -79,7 +79,7 @@ pub struct NotifyPolicy {
     /// How many of a terminal's in-flight shows were withdrawn before they arrived (the oldest ones: the service
     /// reports in order).
     doomed: HashMap<TerminalId, u32>,
-    paused_until: Option<Instant>,
+    paused_until: Option<SystemTime>,
     markup: bool,
 }
 
@@ -156,7 +156,7 @@ impl NotifyPolicy {
         let first = !self.primed;
         self.primed = true;
         let was = std::mem::take(&mut self.status);
-        let paused = self.paused(now);
+        let paused = self.paused();
         let was_looking = std::mem::take(&mut self.looking);
         let mut present = HashMap::new();
         let mut looked_at = Vec::new();
@@ -251,7 +251,7 @@ impl NotifyPolicy {
         now: Instant,
     ) -> Vec<NotifyAction> {
         let Some((t, ws)) = terminals(view).find(|(t, _)| t.view.id == n.term) else {
-            if self.paused(now) || !s.enabled || !s.program {
+            if self.paused() || !s.enabled || !s.program {
                 return Vec::new();
             }
             if self.held.len() >= MAX_HELD {
@@ -264,7 +264,7 @@ impl NotifyPolicy {
         if !s.enabled
             || !s.program
             || t.attention == AttentionView::Muted
-            || self.paused(now)
+            || self.paused()
             || (t.looking && !always)
         {
             return Vec::new();
@@ -368,20 +368,30 @@ impl NotifyPolicy {
         self.doomed.clear();
     }
 
-    /// Pauses notifications until `until`; `None` resumes. Events during a pause are dropped, not queued.
-    pub fn pause_until(&mut self, until: Option<Instant>) {
+    /// Pauses notifications until the wall-clock time `until`; `None` resumes. Events during a pause are dropped,
+    /// not queued. The pause lasts until the caller ends it ([`NotifyPolicy::end_pause_if_due`]).
+    pub fn pause_until(&mut self, until: Option<SystemTime>) {
         self.paused_until = until;
     }
 
     /// The pause's end, `None` when not paused. A pause that has run out reports its end until
-    /// [`NotifyPolicy::pause_until`] clears it.
-    pub fn pause_ends(&self) -> Option<Instant> {
+    /// [`NotifyPolicy::end_pause_if_due`] or [`NotifyPolicy::pause_until`] clears it.
+    pub fn pause_ends(&self) -> Option<SystemTime> {
         self.paused_until
     }
 
-    /// Whether notifications are paused at `now`.
-    pub fn paused(&self, now: Instant) -> bool {
-        self.paused_until.is_some_and(|u| now < u)
+    /// Whether notifications are paused: a pause end is set.
+    pub fn paused(&self) -> bool {
+        self.paused_until.is_some()
+    }
+
+    /// Ends a pause whose end is at or before the wall-clock time `wall`; returns whether it did.
+    pub fn end_pause_if_due(&mut self, wall: SystemTime) -> bool {
+        let due = self.paused_until.is_some_and(|end| end <= wall);
+        if due {
+            self.paused_until = None;
+        }
+        due
     }
 }
 

@@ -1,7 +1,7 @@
 //! The tray-icon half of the service loop: the menu's actions, the model the icon shows, and the
 //! desktop-services report.
 
-use std::time::Instant;
+use std::time::{Instant, SystemTime};
 
 use jetty_protocol::{ClientMsg, OverviewRequest, TerminalId, WireText};
 
@@ -41,15 +41,16 @@ impl<L: Launcher, W: ConfigWriter> Loop<'_, L, W> {
                 let actions = self.policy.clear_all();
                 self.apply(actions);
             }
-            TrayAction::PauseHour => self.pause(Some(now + PAUSE_HOUR), now),
+            TrayAction::PauseHour => self.pause(Some((self.wall)() + PAUSE_HOUR)),
             TrayAction::PauseUntilTomorrow => {
-                let until = (self.midnight)().unwrap_or_else(|| {
+                let wall = (self.wall)();
+                let until = (self.midnight)(wall).unwrap_or_else(|| {
                     tracing::warn!("the local midnight is unknown; pausing for a day");
-                    now + PAUSE_DAY
+                    wall + PAUSE_DAY
                 });
-                self.pause(Some(until), now);
+                self.pause(Some(until));
             }
-            TrayAction::Resume => self.pause(None, now),
+            TrayAction::Resume => self.pause(None),
             TrayAction::HideUntilRestart => self.hide(),
             TrayAction::HidePermanently => {
                 if let Err(e) = self.writer.hide_permanently() {
@@ -67,18 +68,17 @@ impl<L: Launcher, W: ConfigWriter> Loop<'_, L, W> {
         });
     }
 
-    pub(super) fn pause(&mut self, until: Option<Instant>, now: Instant) {
+    pub(super) fn pause(&mut self, until: Option<SystemTime>) {
         self.policy.pause_until(until);
-        self.refresh_tray(now);
+        self.refresh_tray();
     }
 
-    /// The timer armed for the pause's end fired: a pause that has run out ends, and the menu offers Pause again.
-    /// A wake before the end changes nothing (the loop arms the timer again).
-    pub(super) fn pause_ended(&mut self, now: Instant) {
-        if !self.policy.paused(now) {
-            self.policy.pause_until(None);
+    /// Ends a pause whose wall-clock end has passed, and the menu offers Pause again. It runs before anything else
+    /// is decided, so a notification after a resume from sleep is not dropped while the timer has yet to wake.
+    pub(super) fn end_pause_if_due(&mut self) {
+        if self.policy.end_pause_if_due((self.wall)()) {
+            self.refresh_tray();
         }
-        self.refresh_tray(now);
     }
 
     /// Hides the icon until `follow` drops or starts one: it gets no models meanwhile.
@@ -91,12 +91,12 @@ impl<L: Launcher, W: ConfigWriter> Loop<'_, L, W> {
 
     /// Rebuilds the menu from the last view; the tray gets the model only when it changed, and none while hidden
     /// (the last model sent stays the one compared with, so a model never sent is never taken for sent).
-    pub(super) fn refresh_tray(&mut self, now: Instant) {
+    pub(super) fn refresh_tray(&mut self) {
         let Some(icon) = &self.icon else {
             return;
         };
         let state = MenuState {
-            paused: self.policy.paused(now),
+            paused: self.policy.paused(),
         };
         if self.hidden {
             // The actions still follow the view: the host may deliver a click from the menu it showed before.

@@ -9,10 +9,15 @@ use crate::fixtures::{muted, one, term, tid, with};
 use jetty_protocol::{
     AttentionView, NotificationView, OccasionView, OverviewTerminal, StatusView, UrgencyView,
 };
-use std::time::Duration;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 fn settings() -> NotificationSettings {
     NotificationSettings::default()
+}
+
+/// A wall-clock time `ms` milliseconds after the epoch.
+fn wall(ms: u64) -> SystemTime {
+    UNIX_EPOCH + Duration::from_millis(ms)
 }
 
 fn at(t0: Instant, ms: u64) -> Instant {
@@ -249,11 +254,10 @@ fn only_needs_you_never_expires() {
 #[test]
 fn pause_drops_events_and_resume_restores() {
     let (mut p, t0) = primed(StatusView::Idle);
-    p.pause_until(Some(at(t0, 1000)));
-    assert!(p.paused(at(t0, 500)));
-    assert!(!p.paused(at(t0, 1000)));
-    // The end stays set past it, for the service to wake at and resume.
-    assert_eq!(p.pause_ends(), Some(at(t0, 1000)));
+    p.pause_until(Some(wall(1000)));
+    assert!(p.paused());
+    // The end stays set past it, until the service ends the pause at the wall-clock time.
+    assert_eq!(p.pause_ends(), Some(wall(1000)));
     let a = p.on_view(
         &one(vec![term(1, StatusView::NeedsYou)]),
         &settings(),
@@ -267,7 +271,7 @@ fn pause_drops_events_and_resume_restores() {
     );
     // The consumed event is not replayed on resume.
     p.pause_until(None);
-    assert!(!p.paused(at(t0, 500)));
+    assert!(!p.paused());
     assert_eq!(p.pause_ends(), None);
     assert!(p.on_view(&v, &settings(), at(t0, 600)).is_empty());
     let a = p.on_view(
@@ -276,6 +280,21 @@ fn pause_drops_events_and_resume_restores() {
         at(t0, 700),
     );
     assert_eq!(shows(&a).len(), 1);
+}
+
+#[test]
+fn end_pause_if_due_ends_a_due_pause_and_not_an_early_one() {
+    let (mut p, _) = primed(StatusView::Idle);
+    assert!(!p.end_pause_if_due(wall(5000)), "no pause: nothing to end");
+    p.pause_until(Some(wall(1000)));
+    assert!(!p.end_pause_if_due(wall(999)));
+    assert!(p.paused());
+    assert!(p.end_pause_if_due(wall(1000)), "due at its end");
+    assert!(!p.paused());
+    assert_eq!(p.pause_ends(), None);
+    p.pause_until(Some(wall(1000)));
+    assert!(p.end_pause_if_due(wall(2000)), "due after its end");
+    assert!(!p.end_pause_if_due(wall(3000)), "ended once");
 }
 
 #[test]

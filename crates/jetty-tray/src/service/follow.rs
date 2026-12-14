@@ -89,7 +89,7 @@ impl<L: Launcher, W: ConfigWriter> Loop<'_, L, W> {
         } else if tray && self.icon.is_none() {
             self.icon = self.start_icon.as_ref().and_then(|start| start());
             self.hidden = false;
-            self.refresh_tray(now);
+            self.refresh_tray();
         }
         if self.notes.is_none() && self.icon.is_none() {
             tracing::info!("neither notifications nor a tray icon any more: saying goodbye");

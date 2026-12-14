@@ -200,7 +200,7 @@ fn a_program_notification_before_its_terminal_is_held() {
     // Paused at the view: dropped.
     let (mut p, t0) = primed(StatusView::Working);
     hold(&mut p, &n, t0);
-    p.pause_until(Some(at(t0, 1500)));
+    p.pause_until(Some(wall(1500)));
     assert!(
         p.on_view(&view_two(StatusView::Working), &settings(), at(t0, 1000))
             .is_empty()
@@ -212,8 +212,9 @@ fn a_program_notification_before_its_terminal_is_held() {
     );
     // Raised during a pause that ends before the view: never held, so never shown.
     let (mut p, t0) = primed(StatusView::Working);
-    p.pause_until(Some(at(t0, 500)));
+    p.pause_until(Some(wall(500)));
     hold(&mut p, &n, t0);
+    assert!(p.end_pause_if_due(wall(1000)));
     assert!(
         p.on_view(&view_two(StatusView::Working), &settings(), at(t0, 1000))
             .is_empty()

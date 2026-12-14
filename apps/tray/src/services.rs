@@ -1,9 +1,9 @@
 //! The desktop services the helper runs on the session bus: the tray item and the notification client (and their
 //! starters for when the settings file turns one on), the record of the notifications on screen, the
-//! desktop-services check, and the next midnight the service loop waits for.
+//! desktop-services check.
 
 use std::thread;
-use std::time::{Duration, Instant, SystemTime};
+use std::time::Duration;
 
 use crossbeam_channel::{Sender, bounded};
 use jetty_dbus::{AppIdentity, Connection, Notifications};
@@ -32,13 +32,6 @@ fn identity() -> AppIdentity {
         item_title: "Jetty".into(),
         click_label: "Show".into(),
     }
-}
-
-/// The next local midnight as an `Instant`.
-pub(crate) fn next_midnight() -> Option<Instant> {
-    let now = SystemTime::now();
-    let at = jetty_platform::next_local_midnight(now)?;
-    Some(Instant::now() + at.duration_since(now).ok()?)
 }
 
 /// The tray item, started with the empty menu and the icons; `None` (logged) when it cannot start.

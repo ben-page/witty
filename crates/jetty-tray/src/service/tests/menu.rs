@@ -52,7 +52,7 @@ fn a_pause_that_ends_offers_pause_again_without_a_view() {
     let v = prime_then(&h, StatusView::Idle);
     h.menu(&v, false, &TrayAction::PauseHour, None);
     h.taken(&v, true);
-    assert_eq!(h.next_timer(), t0 + Duration::from_hours(1));
+    assert_eq!(h.next_timer(), t0 + PAUSE_RECHECK);
     h.advance(Duration::from_hours(1));
     assert!(h.fire(), "the loop took the wake");
     // No view follows: the pause's end alone gives the menu Pause back.
@@ -66,7 +66,7 @@ fn a_pause_until_tomorrow_ends_at_the_local_midnight() {
     let v = prime_then(&h, StatusView::Idle);
     h.menu(&v, false, &TrayAction::PauseUntilTomorrow, None);
     h.taken(&v, true);
-    assert_eq!(h.next_timer(), t0 + MIDNIGHT);
+    assert_eq!(h.next_timer(), t0 + PAUSE_RECHECK);
     h.advance(MIDNIGHT);
     assert!(h.fire(), "the loop took the wake");
     h.taken(&v, false);
@@ -106,6 +106,52 @@ fn resume_disarms_the_pause_timer() {
     let v2 = one(vec![term(1, StatusView::Done)]);
     h.view(v2.clone());
     assert_eq!(h.next_icon(), model(&v2, false));
+}
+
+#[test]
+fn a_pause_ends_at_its_wall_clock_time_after_a_suspend() {
+    let h = start(Options::default());
+    let v = prime_then(&h, StatusView::Idle);
+    h.menu(&v, false, &TrayAction::PauseHour, None);
+    h.taken(&v, true);
+    h.next_timer();
+    // The monotonic clock stood still while the machine slept; the wall clock did not.
+    h.suspend(Duration::from_hours(2));
+    assert!(h.fire(), "the loop took the wake");
+    h.taken(&v, false);
+}
+
+#[test]
+fn a_notification_after_a_resume_is_shown_before_the_timer_fires() {
+    let h = start(Options::default());
+    let v = prime_then(&h, StatusView::Idle);
+    h.menu(&v, false, &TrayAction::PauseHour, None);
+    h.taken(&v, true);
+    h.suspend(Duration::from_hours(2));
+    h.view(one(vec![term(1, StatusView::NeedsYou)]));
+    let n = h.next_note();
+    assert_eq!(notified(&n).summary, "t1");
+}
+
+#[test]
+fn the_pause_timer_waits_at_most_the_recheck() {
+    let h = start(Options::default());
+    let t0 = *h.now.lock().unwrap();
+    let v = prime_then(&h, StatusView::Idle);
+    h.menu(&v, false, &TrayAction::PauseHour, None);
+    h.taken(&v, true);
+    assert_eq!(h.next_timer(), t0 + PAUSE_RECHECK);
+    h.advance(PAUSE_RECHECK);
+    assert!(h.fire(), "the loop took the wake");
+    assert_eq!(
+        h.next_timer(),
+        t0 + 2 * PAUSE_RECHECK,
+        "still paused: armed for another slice"
+    );
+    // Half a recheck is left: the timer waits exactly the rest.
+    h.advance(PAUSE_HOUR.checked_sub(PAUSE_RECHECK * 3 / 2).unwrap());
+    assert!(h.fire(), "the loop took the wake");
+    assert_eq!(h.next_timer(), t0 + PAUSE_HOUR);
 }
 
 #[test]

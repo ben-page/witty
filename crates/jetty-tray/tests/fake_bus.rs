@@ -9,7 +9,7 @@
 
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::thread;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 use crossbeam_channel::{Receiver, bounded, never, unbounded};
 use jetty_config::NotificationSettings;
@@ -228,7 +228,8 @@ fn start_service(conn: &jetty_dbus::Connection, watcher_calls: &Receiver<Message
                 settings_errors: never(),
             },
             &Instant::now,
-            &|| None,
+            &SystemTime::now,
+            &|_| None,
         );
     });
     Rig {
