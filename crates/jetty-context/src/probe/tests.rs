@@ -179,6 +179,18 @@ fn a_stuck_probe_that_returns_keeps_its_path_cooling() {
 }
 
 #[test]
+fn the_cool_down_runs_from_the_return_not_from_the_next_call() {
+    let (mut p, clock) = clocked(TIMEOUT);
+    let gate = stuck_on(&mut p, "/mnt/a");
+    drop(gate);
+    p.await_returns(WAIT);
+    advance(&clock, COOL_DOWN_START);
+    p.run("/mnt/a", || ())
+        .expect("the cool-down passed while the prober was idle");
+    assert_eq!(p.stuck(), 0);
+}
+
+#[test]
 fn the_cool_down_doubles_each_stall_and_caps() {
     let (mut p, clock) = clocked(QUICK_STALL);
     let mut delay = COOL_DOWN_START;

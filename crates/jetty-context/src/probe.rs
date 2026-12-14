@@ -69,24 +69,44 @@ struct Job {
     /// Test stalls: the worker waits for each to close before it runs
     /// `work`. Always empty outside tests.
     gates: Vec<Receiver<()>>,
-    /// The call, which sends its own result.
-    work: Box<dyn FnOnce() + Send>,
+    /// The call, which sends its own result and gives the time it returned,
+    /// on the prober's clock.
+    work: Box<dyn FnOnce() -> Instant + Send>,
 }
 
 /// The kept worker: its job queue, and its end signal.
 struct Worker {
     /// Closing it ends the worker once its current job returns.
     jobs: Sender<Job>,
-    /// Disconnects when the worker's thread ends.
-    ended: Receiver<()>,
+    /// Gets the time its last call returned, then disconnects, when the
+    /// worker's thread ends.
+    ended: Receiver<Instant>,
 }
 
 /// An abandoned worker: the path of its stuck call, and its end signal.
 struct Stuck {
     /// The path the stuck call touches.
     path: String,
-    /// Disconnects when the worker's thread ends.
-    ended: Receiver<()>,
+    /// Gets the time the stuck call returned, then disconnects, when the
+    /// worker's thread ends.
+    ended: Receiver<Instant>,
+    /// The time taken from `ended`, once it came.
+    returned: Option<Instant>,
+}
+
+impl Stuck {
+    /// When the stuck call returned, once its worker has ended; `now` for a
+    /// worker that ended without saying (not expected).
+    fn returned(&mut self, now: Instant) -> Option<Instant> {
+        if self.returned.is_none() {
+            match self.ended.try_recv() {
+                Ok(at) => self.returned = Some(at),
+                Err(TryRecvError::Disconnected) => self.returned = Some(now),
+                Err(TryRecvError::Empty) => {}
+            }
+        }
+        self.returned
+    }
 }
 
 /// A path whose stuck call returned: refused until `until`.
@@ -156,11 +176,11 @@ impl Prober {
         path: &str,
         f: impl FnOnce() -> T + Send + 'static,
     ) -> Result<T, ProbeError> {
-        self.reap();
+        let now = (self.now)();
+        self.reap(now);
         if let Some(s) = self.stuck.iter().find(|s| is_under(path, &s.path)) {
             return Err(ProbeError::Blocked(s.path.clone()));
         }
-        let now = (self.now)();
         if let Some(c) = self
             .cooling
             .iter()
@@ -185,11 +205,14 @@ impl Prober {
             .filter(|(prefix, _)| is_under(path, prefix))
             .map(|(_, gate)| gate.clone())
             .collect();
+        let clock = Arc::clone(&self.now);
         let work = Box::new(move || {
             let out = catch_unwind(AssertUnwindSafe(f))
                 .map_err(|p| ProbeError::Panicked(jetty_core::panic_message(&*p).to_owned()));
+            let returned = clock();
             // The caller may have given up on this call; then nobody reads it.
             let _ = tx.send(out);
+            returned
         });
         if self.worker()?.jobs.send(Job { gates, work }).is_err() {
             self.worker = None;
@@ -206,6 +229,7 @@ impl Prober {
                     self.stuck.push(Stuck {
                         path: path.to_owned(),
                         ended: w.ended,
+                        returned: None,
                     });
                 }
                 warn!(
@@ -236,32 +260,33 @@ impl Prober {
         Ok(self.worker.insert(w))
     }
 
-    /// Drops the stuck workers that have ended; their paths start cooling.
-    fn reap(&mut self) {
+    /// Drops the stuck workers that have ended; their paths cool down from
+    /// when their calls returned. `now` is the prober's clock.
+    fn reap(&mut self, now: Instant) {
         let mut ended = Vec::new();
-        self.stuck.retain(|s| {
-            let gone = has_ended(&s.ended);
-            if gone {
-                ended.push(s.path.clone());
+        self.stuck.retain_mut(|s| match s.returned(now) {
+            Some(at) => {
+                ended.push((std::mem::take(&mut s.path), at));
+                false
             }
-            !gone
+            None => true,
         });
-        for path in ended {
-            self.start_cooling(path);
+        for (path, returned) in ended {
+            self.start_cooling(path, returned, now);
         }
         if self.stuck.len() < MAX_STUCK_PROBES {
             self.told_full = false;
         }
     }
 
-    /// Starts `path`'s cool-down: [`COOL_DOWN_START`], or twice its last one
-    /// (at most [`COOL_DOWN_MAX`]) when it is already kept.
-    fn start_cooling(&mut self, path: String) {
-        let now = (self.now)();
+    /// Starts `path`'s cool-down at `returned`, when its stuck call returned:
+    /// [`COOL_DOWN_START`], or twice its last one (at most [`COOL_DOWN_MAX`])
+    /// when it is already kept. `now` is the prober's clock.
+    fn start_cooling(&mut self, path: String, returned: Instant, now: Instant) {
         let same = |c: &Cooling| c.path.trim_end_matches('/') == path.trim_end_matches('/');
         if let Some(c) = self.cooling.iter_mut().find(|c| same(c)) {
             c.delay = c.delay.saturating_mul(2).min(COOL_DOWN_MAX);
-            c.until = now.checked_add(c.delay).unwrap_or(now);
+            c.until = returned.checked_add(c.delay).unwrap_or(returned);
             return;
         }
         if self.cooling.len() >= MAX_COOLING {
@@ -272,7 +297,7 @@ impl Prober {
         }
         self.cooling.push(Cooling {
             path,
-            until: now.checked_add(COOL_DOWN_START).unwrap_or(now),
+            until: returned.checked_add(COOL_DOWN_START).unwrap_or(returned),
             delay: COOL_DOWN_START,
         });
     }
@@ -290,13 +315,24 @@ impl Prober {
     /// ones, and is true when none are left.
     #[cfg(test)]
     pub(crate) fn settle(&mut self, within: Duration) -> bool {
-        let deadline = Instant::now() + within;
-        for s in &self.stuck {
-            // Nothing is sent: it returns when the worker ends or time is up.
-            let _ = s.ended.recv_deadline(deadline);
-        }
-        self.reap();
+        self.await_returns(within);
+        let now = (self.now)();
+        self.reap(now);
         self.stuck.is_empty()
+    }
+
+    /// Waits up to `within` for the stuck workers to end, without noticing
+    /// them as [`run`](Self::run) does, so a test can move the clock between
+    /// a stuck call's return and the prober's next call.
+    #[cfg(test)]
+    pub(crate) fn await_returns(&mut self, within: Duration) {
+        let deadline = Instant::now() + within;
+        for s in self.stuck.iter_mut().filter(|s| s.returned.is_none()) {
+            // Gets the return time as the worker ends, or nothing when time is up.
+            if let Ok(at) = s.ended.recv_deadline(deadline) {
+                s.returned = Some(at);
+            }
+        }
     }
 
     /// Changes the timeout (not clamped), so a test can stall fast and then
@@ -327,26 +363,29 @@ impl Prober {
     }
 }
 
-/// Whether the worker behind `ended` has ended.
-fn has_ended(ended: &Receiver<()>) -> bool {
-    matches!(ended.try_recv(), Err(TryRecvError::Disconnected))
+/// Whether the kept worker behind `ended` has ended (or is ending).
+fn has_ended(ended: &Receiver<Instant>) -> bool {
+    !matches!(ended.try_recv(), Err(TryRecvError::Empty))
 }
 
 /// Starts a worker thread that runs jobs until its queue closes.
 fn spawn_worker() -> Result<Worker, ProbeError> {
     let (jobs, queue) = unbounded::<Job>();
-    let (alive, ended) = bounded::<()>(0);
+    let (end, ended) = bounded::<Instant>(1);
     thread::Builder::new()
         .name(WORKER_NAME.to_owned())
         .spawn(move || {
-            // Held for the thread's life: its drop is the end signal.
-            let _alive = alive;
+            let mut returned = None;
             for job in queue {
                 for gate in &job.gates {
                     // A gate never sends; its sender's drop opens it.
                     let _ = gate.recv();
                 }
-                (job.work)();
+                returned = Some((job.work)());
+            }
+            // The end signal: the last call's return time, then the drop.
+            if let Some(at) = returned {
+                let _ = end.try_send(at);
             }
         })
         .map_err(ProbeError::Spawn)?;
