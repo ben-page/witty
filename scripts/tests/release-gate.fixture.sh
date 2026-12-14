@@ -12,6 +12,10 @@ TMP="$(mktemp -d)"; trap 'rm -rf "$TMP"' EXIT
 cd "$TMP" || exit 99
 export GIT_CEILING_DIRECTORIES="$TMP"
 PASS=0; FAIL=0; FAILED=()
+# The variables the binaries read (release-gate.sh's BINARY_ENV, read from its classification block): `stage` unsets
+# each, so a caller's JETTY_LOG cannot reach a run.
+read -ra BINARY_ENV_NAMES <<<"$(eval "$(sed -n '/^# classification:begin/,/^# classification:end/p' "$HERE/scripts/release-gate.sh")"; echo "${BINARY_ENV[*]:-}")"
+[ "${#BINARY_ENV_NAMES[@]}" -gt 0 ] || { echo "ABORT: no BINARY_ENV in release-gate.sh's classification block" >&2; exit 99; }
 
 ok()  { PASS=$((PASS+1)); echo "PASS $1"; }
 bad() { FAIL=$((FAIL+1)); FAILED+=("$1"); echo "FAIL $1: $2"; }
@@ -173,6 +177,7 @@ stage() {
   export REFRESH_HZ=120 LOADAVG_FILE="$T/load.ok" GOVERNOR_FILE="$T/governor" RELEASE_GATE_TEST=1
   unset CASES ROUNDS RUNS MAX_SECS COLS ROWS SPIKE_BIN SPIKE SUMMARY_ONLY TRAY_RUNS IDLE_AGENT BENCH_TRAY MAX_LOAD
   unset DBUS_RC ALLOW_NOISY IDLE_RC SLICE_RC LATENCY_RC IDLE_QUIET SLICE_READY SLICE_HOLD PREFLIGHT_FAIL_ON MAX_LOAD IDLE_FAILLINE SLICE_FAILING
+  unset "${BINARY_ENV_NAMES[@]}"
 }
 # setup NAME: a fresh repo of its own, clean tree.
 setup() { new_repo "$TMP/$1/jetty"; stage "$1"; }

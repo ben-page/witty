@@ -211,6 +211,62 @@ t_every_variable_the_gates_read_is_classified() {
   [ -z "$missing" ] && [ -z "$dup" ] && ok "$name" || bad "$name" "unclassified or without a reason:$missing; classified twice: $dup"
 }
 
+# Every variable the binaries read directly is in release-gate.sh's BINARY_ENV (recorded in env.txt when set) or
+# BINARY_ENV_UNRECORDED (with a reason), and in only one. The scanner reads apps/*/src and crates/*/src, skipping
+# tests.rs and tests/: `env::var("NAME")` and `env::var_os("NAME")`, and the same with a constant whose
+# `const IDENT: &str = "NAME"` is in the same file; an upper-case constant it cannot resolve fails, named. A lower-case
+# argument (a closure's parameter) is skipped. Not seen, so listed by hand: names read through a closure (apps/client's
+# `client_env`, jetty-agents' `from_vars`, jetty-server's shells.rs through jetty-pty's integration), the whole
+# environment passed on (`vars_os`), and reads inside libraries.
+t_every_variable_the_binaries_read_is_listed() {
+  local name=${FUNCNAME[0]} lists finds listed kind v where missing="" noreason="" dup=""
+  lists="$(sed -n '/^# classification:begin/,/^# classification:end/p' "$HERE/scripts/release-gate.sh")"
+  [ -n "$lists" ] || { bad "$name" "no classification block in release-gate.sh"; return; }
+  eval "$lists"
+  local -a all=("${BINARY_ENV[@]}")
+  for v in "${BINARY_ENV_UNRECORDED[@]}"; do
+    [[ "$v" == *"|"?* ]] || noreason+=" $v"
+    all+=("${v%%|*}")
+  done
+  listed="$(printf '%s\n' "${all[@]}")"
+  dup="$(sort <<<"$listed" | uniq -d | tr '\n' ' ')"
+  finds="$(python3 -I - "$HERE" <<'PY'
+import os, re, sys
+root = sys.argv[1]
+const = re.compile(r'const\s+([A-Z][A-Z0-9_]*)\s*:\s*&(?:\'static\s+)?str\s*=\s*"([^"]*)"')
+read = re.compile(r'env::var(?:_os)?\(\s*(?:"([^"]*)"|([A-Za-z_][A-Za-z0-9_]*)\s*\))')
+for top in ("apps", "crates"):
+    for member in sorted(os.listdir(os.path.join(root, top))):
+        for d, dirs, files in os.walk(os.path.join(root, top, member, "src")):
+            dirs[:] = sorted(x for x in dirs if x != "tests")
+            for f in sorted(files):
+                if not f.endswith(".rs") or f == "tests.rs":
+                    continue
+                path = os.path.join(d, f)
+                text = open(path, encoding="utf-8").read()
+                consts = dict(const.findall(text))
+                for m in read.finditer(text):
+                    where = os.path.relpath(path, root) + ":" + str(text.count("\n", 0, m.start()) + 1)
+                    lit, ident = m.group(1), m.group(2)
+                    if lit is not None:
+                        print("read", lit, where)
+                    elif ident in consts:
+                        print("read", consts[ident], where)
+                    elif re.fullmatch(r"[A-Z][A-Z0-9_]*", ident):
+                        print("unresolved", ident, where)
+PY
+)" || { bad "$name" "python failed"; return; }
+  [ -n "$finds" ] || { bad "$name" "the scanner found no read"; return; }
+  while read -r kind v where; do
+    case "$kind" in
+      read) grep -qxF "$v" <<<"$listed" || missing+=" $v($where)" ;;
+      *) missing+=" unresolved constant $v($where)" ;;
+    esac
+  done <<<"$finds"
+  [ -z "$missing" ] && [ -z "$noreason" ] && [ -z "$dup" ] && ok "$name" \
+    || bad "$name" "not listed:$missing; without a reason:$noreason; listed twice: $dup"
+}
+
 for t in $(declare -F | awk '{print $3}' | grep '^t_'); do $t; done
 echo "Passed: $PASS, Failed: $FAIL"
 [ $FAIL -eq 0 ] || { printf 'failed: %s\n' "${FAILED[@]}"; exit 1; }

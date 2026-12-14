@@ -48,6 +48,9 @@
 #                           the whole run, from before the first gate to every exit, to stop the screen locking
 #                           (default: `kde-inhibit --power --screenSaver`, else `systemd-inhibit --what=idle:sleep
 #                           ...`, else none with a warning; scripts/inhibitor.sh); `none` disables it
+#   The variables the binaries read that change a run (BINARY_ENV in the block: JETTY_LOG, WGPU_POWER_PREF, ...) are
+#   recorded the same way, as `binary env: NAME=value` lines and `binary env: <names>` (or `none`) on the first line.
+#   The session's and the handoff variables (BINARY_ENV_UNRECORDED: HOME, JETTY_TERMINAL_ID, ...) are not.
 # Needs a graphical Wayland session and /dev/uinput access. While it runs it opens terminal windows and types
 # into them, so do not touch the keyboard or mouse until it finishes. It holds a screen-lock inhibitor (above); with
 # none available, turn off automatic screen locking first. The first latency run opens a screen-share dialog: approve
@@ -81,6 +84,35 @@ INTERNAL=(
   'XDG_SESSION_ID|the graphical session, recorded in env.txt, not chosen per run'
   'XDG_SESSION_TYPE|the graphical session, recorded in env.txt, not chosen per run'
   'XDG_CURRENT_DESKTOP|the graphical session, recorded in env.txt, not chosen per run'
+)
+# Every variable the binaries under apps/ read that changes what they do in a run: each one set (the empty string
+# too) is written to env.txt and named on the summary's first line. scripts/tests/repo.test.sh fails on a read it sees
+# in neither this list nor the next; the names read through a closure or inside a library are listed by hand.
+BINARY_ENV=(JETTY_LATENCY_TRACE JETTY_LOG JETTY_TAKEOVER_FAIL JETTY_TAKEOVER_HOLD JETTY_TAKEOVER_PROTO JETTY_TEST_PANIC_FILE
+  JETTY_TRAY WGPU_POWER_PREF)
+# What the binaries read that is not recorded: the session's, the user's own setup, and the handoffs between
+# processes (a run started from a Jetty terminal carries Jetty's own; recording them would name them on every such run).
+BINARY_ENV_UNRECORDED=(
+  'HOME|the session'"'"'s; the gate scripts set the XDG folders derived from it (bench-common.sh'"'"'s JENV)'
+  'XDG_RUNTIME_DIR|the session'"'"'s; the gate scripts set their own (bench-common.sh'"'"'s JENV)'
+  'XDG_STATE_HOME|the session'"'"'s; the gate scripts set their own (bench-common.sh'"'"'s JENV)'
+  'XDG_CONFIG_HOME|the session'"'"'s; the gate scripts set their own (bench-common.sh'"'"'s JENV)'
+  'XDG_DATA_HOME|the session'"'"'s: where an opened file'"'"'s desktop app is named from'
+  'XDG_DATA_DIRS|the session'"'"'s: where an opened file'"'"'s desktop app is named from, and passed on to a fish terminal'
+  'WAYLAND_DISPLAY|the graphical session, not chosen per run'
+  'DISPLAY|the graphical session, not chosen per run'
+  'DBUS_SESSION_BUS_ADDRESS|the session'"'"'s bus, passed on to the terminals; not chosen per run'
+  'SSH_AUTH_SOCK|the session'"'"'s agent, passed on to the terminals (apps/client client_env)'
+  'XDG_ACTIVATION_TOKEN|handoff from the launcher: the token that raises the new window, one per launch'
+  'DESKTOP_STARTUP_ID|handoff from the launcher: the X11 startup id, one per launch'
+  'JETTY_TERMINAL_ID|handoff to the hook client: set in every shell Jetty starts, read only by `jetty-server hook`'
+  'JETTY_HOOK_SOCKET|handoff to the hook client: set in every shell Jetty starts, read only by `jetty-server hook`'
+  'SHELL|the user'"'"'s: the terminals'"'"' last fallback shell, after the setting and the passwd entry'
+  'ZDOTDIR|the user'"'"'s zsh setup, passed on to a zsh terminal (jetty-pty integration, through shells.rs)'
+  'VISUAL|the user'"'"'s editor, run only when a file is opened in it from a terminal'
+  'EDITOR|the user'"'"'s editor, run only when a file is opened in it from a terminal'
+  'CLAUDE_CONFIG_DIR|the user'"'"'s Claude Code folder (else $HOME/.claude), where the agent hooks go (jetty-agents from_vars)'
+  'JETTY_PLATFORM_REDIRECT_CHILD|read only by jetty-platform'"'"'s own unit test (an inline test module, in unix/process.rs)'
 )
 # classification:end
 
@@ -164,10 +196,17 @@ done < <(printf '%s\n' "${KNOBS[@]}" | LC_ALL=C sort)
 for v in "${SEAMS[@]}"; do [ -z "${!v+x}" ] || SEAM_LINES+="seam: $v=$(quote "${!v}")"$'\n'; done
 [ -n "$KNOB_LINES" ] || KNOB_LINES="knobs: none set"$'\n'
 [ -n "$KNOB_WORDS" ] || KNOB_WORDS=" none"
-FIRST="knobs:$KNOB_WORDS"
-KNOBS_ENV="$KNOB_LINES"
+# The binaries' variables set in the environment, likewise.
+BINARY_LINES=""; BINARY_WORDS=""
+while read -r v; do
+  [ -z "${!v+x}" ] || { BINARY_LINES+="binary env: $v=$(quote "${!v}")"$'\n'; BINARY_WORDS+=" $v=$(quote "${!v}")"; }
+done < <(printf '%s\n' "${BINARY_ENV[@]}" | LC_ALL=C sort)
+[ -n "$BINARY_LINES" ] || BINARY_LINES="binary env: none set"$'\n'
+[ -n "$BINARY_WORDS" ] || BINARY_WORDS=" none"
+FIRST="knobs:$KNOB_WORDS; binary env:$BINARY_WORDS"
+KNOBS_ENV="$KNOB_LINES$BINARY_LINES"
 if [ "${RELEASE_GATE_TEST:-}" = 1 ]; then
-  KNOBS_ENV="TEST RUN (RELEASE_GATE_TEST=1)"$'\n'"$SEAM_LINES$KNOB_LINES"
+  KNOBS_ENV="TEST RUN (RELEASE_GATE_TEST=1)"$'\n'"$SEAM_LINES$KNOB_LINES$BINARY_LINES"
   FIRST="TEST RUN; $FIRST"
 fi
 KNOBS_ENV="${KNOBS_ENV%$'\n'}"

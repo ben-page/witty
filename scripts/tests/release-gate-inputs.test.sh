@@ -118,22 +118,44 @@ t_knobs_are_recorded_and_named_in_the_summary() {
   # The reference tools at the default place (<primary clone>/target/bench-tools, here the throwaway repo's own).
   setup ka; mv "$BENCH_TOOLS" "$R/target-tools"; mkdir -p "$R/target"; mv "$R/target-tools" "$R/target/bench-tools"; unset BENCH_TOOLS
   unset RELEASE_GATE_INHIBIT RELEASE_GATE_LOAD_WAIT; PATH="$STUBS/inh:$PATH" gate
-  { [ $rc -eq 0 ] && grep -qx 'knobs: none set' "$RUN/env.txt" && [ "$(head -1 "$RUN/summary.txt")" = 'TEST RUN; knobs: none' ]; } \
-    || msg+=" [none: rc=$rc env=$(grep -i knob "$RUN/env.txt") first=$(head -1 "$RUN/summary.txt")]"
+  { inhibitor_gone && [ $rc -eq 0 ] && grep -qx 'knobs: none set' "$RUN/env.txt" \
+    && [ "$(head -1 "$RUN/summary.txt")" = 'TEST RUN; knobs: none; binary env: none' ]; } \
+    || msg+=" [none: rc=$rc env=$(grep -i knob "$RUN/env.txt") first=$(head -1 "$RUN/summary.txt") inhibitor=$(cat "$INHIBIT_PID_FILE" 2>&1)]"
   setup kb; CASES=scrolling ROUNDS=3 gate
   { [ $rc -eq 0 ] && grep -qx 'knob: CASES=scrolling' "$RUN/env.txt" && grep -qx 'knob: ROUNDS=3' "$RUN/env.txt" \
-    && [ "$(head -1 "$RUN/summary.txt")" = "TEST RUN; knobs: BENCH_TOOLS=$BENCH_TOOLS CASES=scrolling RELEASE_GATE_INHIBIT=none RELEASE_GATE_LOAD_WAIT=0 ROUNDS=3" ]; } \
+    && [ "$(head -1 "$RUN/summary.txt")" = "TEST RUN; knobs: BENCH_TOOLS=$BENCH_TOOLS CASES=scrolling RELEASE_GATE_INHIBIT=none RELEASE_GATE_LOAD_WAIT=0 ROUNDS=3; binary env: none" ]; } \
     || msg+=" [set: rc=$rc env=$(grep -i knob "$RUN/env.txt") first=$(head -1 "$RUN/summary.txt")]"
   setup kc; CASES='scrolling cat' gate
   { [ $rc -eq 0 ] && grep -qx "knob: CASES='scrolling cat'" "$RUN/env.txt" && head -1 "$RUN/summary.txt" | grep -qF "CASES='scrolling cat'"; } \
     || msg+=" [space: rc=$rc env=$(grep -i knob "$RUN/env.txt")]"
   setup ke; MAX_LOAD=1.0 RELEASE_GATE_LOAD_WAIT=300 gate  # documented defaults, set explicitly: still named
   { [ $rc -eq 0 ] && grep -qx 'knob: MAX_LOAD=1.0' "$RUN/env.txt" && grep -qx 'knob: RELEASE_GATE_LOAD_WAIT=300' "$RUN/env.txt" \
-    && head -1 "$RUN/summary.txt" | grep -q ' MAX_LOAD=1.0 ' && head -1 "$RUN/summary.txt" | grep -qE ' RELEASE_GATE_LOAD_WAIT=300( |$)'; } \
+    && head -1 "$RUN/summary.txt" | grep -q ' MAX_LOAD=1.0 ' && head -1 "$RUN/summary.txt" | grep -qE ' RELEASE_GATE_LOAD_WAIT=300( |;|$)'; } \
     || msg+=" [default: rc=$rc env=$(grep -i knob "$RUN/env.txt") first=$(head -1 "$RUN/summary.txt")]"
   setup kd; BENCH_TAG=x OWNER_PID=1 JROOT=/nonexistent BENCH_HEADLESS=1 BENCH_NO_OUT=1 gate
   { [ $rc -eq 0 ] && ! cat "$STUB_ENV_DIR"/*.env | grep -qE '^(BENCH_TAG|OWNER_PID|JROOT|BENCH_HEADLESS|BENCH_NO_OUT)='; } \
     || msg+=" [internal: rc=$rc]"
+  [ -z "$msg" ] && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "$msg"
+}
+# Every BINARY_ENV name set (the empty string too) is written to env.txt as `binary env: NAME=value` (quoted as a knob
+# is) and named on the summary's first line; with none set both say so. The session's and Jetty's handoff
+# variables are not recorded: a run started from a Jetty terminal carries JETTY_TERMINAL_ID.
+t_binary_env_is_recorded_and_named_in_the_summary() {
+  local msg="" lines first
+  setup be1; gate
+  lines="$(grep '^binary env' "$RUN/env.txt")"; first="$(head -1 "$RUN/summary.txt")"
+  { [ $rc -eq 0 ] && [ "$lines" = 'binary env: none set' ] && [[ "$first" == *'; binary env: none' ]]; } \
+    || msg+=" [none: rc=$rc lines=$lines first=$first]"
+  setup be2; JETTY_LOG='debug,jetty=trace' WGPU_POWER_PREF=high gate
+  lines="$(grep '^binary env' "$RUN/env.txt")"; first="$(head -1 "$RUN/summary.txt")"
+  { [ $rc -eq 0 ] && [ "$lines" = $'binary env: JETTY_LOG=debug,jetty=trace\nbinary env: WGPU_POWER_PREF=high' ] \
+    && [[ "$first" == *'; binary env: JETTY_LOG=debug,jetty=trace WGPU_POWER_PREF=high' ]]; } \
+    || msg+=" [set: rc=$rc lines=$lines first=$first]"
+  setup be3; JETTY_TERMINAL_ID=7 HOME=/x gate
+  lines="$(grep '^binary env' "$RUN/env.txt")"; first="$(head -1 "$RUN/summary.txt")"
+  { [ $rc -eq 0 ] && [ "$lines" = 'binary env: none set' ] && [[ "$first" == *'; binary env: none' ]] \
+    && ! grep -qE 'JETTY_TERMINAL_ID|\bHOME=' "$RUN/env.txt" "$RUN/summary.txt"; } \
+    || msg+=" [handoff: rc=$rc lines=$lines first=$first err=$ERR_TXT]"
   [ -z "$msg" ] && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "$msg"
 }
 # A seam replaces what is measured or judged: any one set (the empty string too) is refused, before the build, unless
