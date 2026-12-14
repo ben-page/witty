@@ -395,7 +395,7 @@ rewrite writes; any other row is rewritten). Tests compare every reflow with the
 the rebuilt history keeps every row the reflow produced, up to `History::REFLOW_CAP_MULTIPLE` (4) times its cap; past
 that, the oldest go. A push into a history at or over its cap evicts one row, so the excess neither grows nor is
 trimmed, and widening back restores all text not evicted meanwhile.
-A state round trip keeps the newest cap rows: the receiver reads the held rows into a history held to its cap.
+A state round trip keeps the newest cap rows: the writer writes only those, all that a receiver held to its cap keeps.
 The ring and the line index give the extra room back once fewer rows need it, and over the cap both have room for
 exactly the rows held, so neither grows. A held row costs 48 bytes beyond its cells (its 40-byte slot and at most one
 8-byte line entry; measured), plus the allocator's overhead on its own cell buffer: with glibc up to 16 bytes (24 for
@@ -528,7 +528,9 @@ trips; a skipped field is bound to `_` with its reason from the list above. Enfo
 `state_vt/tests.rs` and the seeded random test, which checks the round trip as it runs. Each writing build's bytes for
 a fixed input are pinned in `crates/jetty-vt/testdata/state-vt/` and restored by every later build
 (`every_pin_restores_as_this_build_reads_its_input`), so changing how the engine parses a sequence the writer writes,
-or `MAX_OSC_BYTES`, is a handoff compatibility change.
+or `MAX_OSC_BYTES`, is a handoff compatibility change. A legitimate break, a later build carrying state an older pin's
+build did not write, fails the pin on that field: it is recorded as a documented exception beside that pin in
+`state_vt/tests/pinned.rs`, never by deleting the pin.
 
 ## Measuring speed and memory
 
