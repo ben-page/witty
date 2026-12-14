@@ -33,8 +33,8 @@ pub(crate) const CONTEXT_NICE: i32 = 10;
 /// The context host thread's name.
 const THREAD_NAME: &str = "jetty-context";
 
-/// How long dropping the host waits for its thread: it covers a typical lookup (the 2 s `git` timeout and a few
-/// filesystem probes). A longer one is detached with a warning, as the [`ContextHost`] doc says.
+/// How long dropping the host waits for its thread: it covers a lookup whose filesystem probes answer at once and whose
+/// `git` runs up to its 2 s timeout. A longer one is detached with a warning, as the [`ContextHost`] doc says.
 const DEFAULT_STOP_WAIT: Duration = Duration::from_secs(3);
 
 /// The shortest refresh interval and watch poll the host uses. It bounds the loop at about 1000 resolves or polls a
@@ -182,11 +182,11 @@ enum Msg {
 /// warning and ends when its resolve returns. The `git` child is bounded by its own timeout. The poll's checks of
 /// watched files are bounded by [`HostConfig::probe_timeout`]: a stuck file is skipped and the other terminals keep
 /// their updates. The git provider's filesystem calls are bounded by `GitConfig::probe_timeout`; one that gives no
-/// answer makes the lookup `Err(retry)`, and the host asks again. Each of the two probers refuses every call once 16
-/// of its calls are stuck (up to 32 abandoned threads with one git provider): a full poll prober stops change
-/// detection, a full provider prober stops every resolve, until a stuck call returns. Two waits have no deadline: the
-/// reap of a `git` child after `SIGKILL` and the `PATH` search while spawning it, so a thread stuck in one can
-/// outlive the host.
+/// answer makes the lookup `Err(retry)`, and the host asks again. The host's prober and each provider's refuse every
+/// call once 16 of their own calls are stuck (up to 32 abandoned threads with one git provider): a full poll prober
+/// stops change detection, a full provider prober stops every resolve, until a stuck call returns. Two waits have no
+/// deadline: the reap of a `git` child after `SIGKILL` and the `PATH` search while spawning it, so a thread stuck in
+/// one can outlive the host.
 pub struct ContextHost {
     tx: Sender<Msg>,
     /// The thread and the channel that disconnects when its body ends.

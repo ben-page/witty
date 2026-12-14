@@ -45,18 +45,18 @@ on 2026-12-07.
   - **Lower priority.** The context thread sets its nice value to 10 when it starts
     (`jetty_platform::lower_thread_priority`); on Linux the nice value is per thread and `git` inherits it.
   - **Hard timeout.** After 2 s the child gets `SIGKILL` and is reaped: no zombie, no thread left waiting.
-  - **Filesystem probes have a deadline.** Every filesystem call the provider makes (the folder checks, the `HEAD`
-    read, the nested `.git` walk, the reftable checks) and the host's poll of watched files run on a kept worker
-    thread, one per prober (the provider's and the host's), and the caller waits at most 1 s. A call that has not
-    returned is abandoned and the answer is `Err(retry)`. Its path, and every path under it, is then refused at once
-    until the call returns. At most 16 calls may be stuck in each prober; then it refuses every probe. A full poll
-    prober stops change detection; a full provider prober stops every resolve, so context pauses for every terminal
-    until a call returns. In the provider, a timed-out or refused probe counts as a failure for the back-off, except a
-    refusal for a full prober, which says nothing about the folder: it answers `Err(retry)` at the folder's current
-    back-off (at least the start value) and does not grow it. The poll has no back-off; it skips the file. A dead
-    mount costs each prober its own deadlines: a path stuck in one prober is not refused by the other. A good answer
-    resets the back-off. Two waits have no deadline: the reap of a `git` child after `SIGKILL`, and the `PATH` search
-    while spawning `git`, if a `PATH` entry is a dead mount.
+  - **Filesystem probes have a deadline.** Every filesystem call the provider makes (the folder checks, the `HEAD` read,
+    the nested `.git` walk, the reftable checks) and the host's poll of watched files run on a kept worker thread, one
+    per prober (the provider's and the host's), and the caller waits at most 1 s. A call that has not returned is
+    abandoned: the provider's answer is `Err(retry)`, and the poll skips that file. Its path, and every path under it,
+    is then refused at once until the call returns. At most 16 calls may be stuck in each prober; then it refuses every
+    probe. A full poll prober stops change detection; a full provider prober stops every resolve, so context pauses for
+    every terminal until a call returns. In the provider, a timed-out or refused probe counts as a failure for the
+    back-off, except a refusal for a full prober, which says nothing about the folder: it answers `Err(retry)` at the
+    folder's current back-off (at least the start value) and does not grow it. The poll has no back-off. A dead mount
+    costs each prober its own deadlines: a path stuck in one prober is not refused by the other. A good answer resets
+    the back-off. Two waits have no deadline: the reap of a `git` child after `SIGKILL`, and the `PATH` search while
+    spawning `git`, if a `PATH` entry is a dead mount.
   - **One child at a time.** The single context thread runs providers one after another, with no pool.
   - **Back-off.** A timeout, a death by signal, an exit code other than 0 or 128, or unparsable output suspends
     spawning for the folder's last known common dir (else the folder) for 5 s, doubling per consecutive failure up to

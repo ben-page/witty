@@ -5,14 +5,15 @@
 //! folder. The branch is read from `<git dir>/HEAD`, which also revalidates
 //! the cache, so a folder already known costs one small file read and no
 //! process, plus the nested `.git` walk: one `lstat` per level from the
-//! canonical folder up to, not including, the worktree root. `watch` checks
-//! for the reftable stack lists. Only reftable's placeholder `HEAD` asks git
-//! for the branch.
+//! canonical folder up to, not including, the worktree root. `resolve` also
+//! checks for the reftable stack lists that `watch` names. Only reftable's
+//! placeholder `HEAD` asks git for the branch.
 //!
-//! Every filesystem call (the `HEAD` read, each `lstat` of the walk, each
-//! reftable check) is a probe through a [`Prober`], with a deadline of
-//! `GitConfig::probe_timeout` (ADR-0028). A folder on a dead mount is
-//! unknown (and backs off) instead of stalling the context host.
+//! Every filesystem call runs as a probe through a [`Prober`], with a deadline
+//! of `GitConfig::probe_timeout` (ADR-0028). The probes are: the folder check
+//! and the folder's canonical path, at discovery; the `HEAD` read; the whole
+//! walk (one probe); and the reftable checks (one probe). A folder on a dead
+//! mount is unknown (and backs off) instead of stalling the context host.
 
 mod parse;
 mod runner;
@@ -198,9 +199,10 @@ impl GitProvider {
     }
 
     /// The folder's discovery and `HEAD`: from the cache while its `HEAD` is
-    /// readable and the nested `.git` walk finds nothing (each read and each
-    /// `lstat` of the walk is a probe with a deadline), otherwise from git. `Ok(None)`: not a repository. `Err`:
-    /// git or the filesystem could not tell (the discovery stays cached).
+    /// readable and the nested `.git` walk finds nothing (the `HEAD` read and
+    /// the whole walk are one probe each), otherwise from git. `Ok(None)`: not
+    /// a repository. `Err`: git or the filesystem could not tell (the
+    /// discovery stays cached).
     fn discover(&mut self, cwd: &str) -> Result<Option<(Discovery, HeadRef)>, ContextRetry> {
         let key = self
             .discoveries
