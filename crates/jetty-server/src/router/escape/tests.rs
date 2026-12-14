@@ -110,8 +110,9 @@ fn without_a_keeping_keeper_an_escaped_panic_ends_everything() {
     assert_eq!(end, Ok(RouterEnd::Panicked));
 }
 
-/// A keeper whose `keeps` panics, and counts the closes it is asked for.
-struct PanickingKeeper(Arc<AtomicUsize>);
+/// A keeper whose `keeps` panics (or, with `.1`, whose `take_orphans` panics, and which then keeps the terminals),
+/// and counts the closes it is asked for.
+struct PanickingKeeper(Arc<AtomicUsize>, bool);
 
 impl TerminalKeeper for PanickingKeeper {
     fn register(
@@ -127,6 +128,7 @@ impl TerminalKeeper for PanickingKeeper {
     }
 
     fn take_orphans(&self) -> TakenOrphans {
+        assert!(!self.1, "injected: taking the orphans panicked");
         TakenOrphans {
             orphans: Vec::new(),
             whole: true,
@@ -134,7 +136,11 @@ impl TerminalKeeper for PanickingKeeper {
     }
 
     fn keeps(&self) -> bool {
-        panic!("injected: asking the keeper whether it keeps panicked")
+        assert!(
+            self.1,
+            "injected: asking the keeper whether it keeps panicked"
+        );
+        true
     }
 }
 
@@ -144,7 +150,7 @@ impl TerminalKeeper for PanickingKeeper {
 fn a_panic_in_keeps_after_a_panic_still_leaves_the_terminals() {
     let mut cfg = test_support::config();
     let closes = Arc::new(AtomicUsize::new(0));
-    cfg.keeper = Arc::new(PanickingKeeper(Arc::clone(&closes)));
+    cfg.keeper = Arc::new(PanickingKeeper(Arc::clone(&closes), false));
     let (mut r, t) = two_tabs(cfg);
     let first: Box<dyn Any + Send> = Box::new("the first panic");
 
@@ -210,4 +216,34 @@ fn an_escaped_panic_while_taking_over_drops_nothing() {
         keeper.all()
     );
     assert_eq!(end, Ok(RouterEnd::Aborted));
+}
+
+/// `Router::run` runs its start-up steps under the router thread's guard: taking the orphans panics (a step outside
+/// every turn), with a keeper that keeps the terminals, and every terminal is left to it. None is killed, closed in
+/// the keeper or dropped, and the router reports `LeftToKeeper`.
+#[test]
+fn a_panic_in_run_s_start_up_leaves_every_terminal_to_a_keeping_keeper() {
+    let mut cfg = test_support::config();
+    let closes = Arc::new(AtomicUsize::new(0));
+    cfg.keeper = Arc::new(PanickingKeeper(Arc::clone(&closes), true));
+    let (r, t) = two_tabs(cfg);
+    let dir = tempfile::tempdir().expect("dir");
+    let listening = crate::listener::Listening::start(
+        jetty_platform::listen_at(&dir.path().join("s.sock")).expect("listen"),
+        crossbeam_channel::unbounded().0,
+        Instant::now(),
+        crate::QueueBudget::default(),
+        Arc::new(crate::latency::KeyStamps::new(false)),
+        jetty_platform::shutdown_listener,
+        crate::HANDSHAKE_TIMEOUT,
+    )
+    .expect("listening");
+
+    let end = panic::catch_unwind(AssertUnwindSafe(|| r.run(listening)))
+        .map_err(|p| crate::router::panics::panic_text(&*p).to_owned());
+
+    assert_eq!(t.kills(), [0, 0], "a terminal was killed");
+    assert_eq!(t.exits(), 0, "a terminal ended: its handle was dropped");
+    assert_eq!(closes.load(Ordering::SeqCst), 0, "closed in the keeper");
+    assert_eq!(end, Ok(RouterEnd::LeftToKeeper));
 }
