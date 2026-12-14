@@ -366,6 +366,8 @@ hooks, takes locks or touches the network. Most refreshes read the branch from `
   a restart, restored workspaces open in windows only as you open them.
 - **The scratch terminal blocks adoption.** Once a window has opened its scratch terminal, its workspace counts two
   terminals and no longer adopts a repository; and a terminal alone in such a workspace gets no offer either.
-- **A new repository inside a known one.** After `git init` or a submodule checkout in a subfolder of a folder Jetty
-  already looked up, that subfolder may show the outer repository until Jetty's lookup cache clears.
-- **Folders outside any repository** start `git` on every lookup.
+- **A folder on an unresponsive network mount keeps its last context.** Jetty waits at most a second for each check
+  of a folder; one that does not answer is tried again later, with growing pauses. When many such folders hang at
+  once, context pauses for every terminal until one answers.
+- **Folders outside any repository** start `git` on every lookup, and so do folders under an empty or broken `.git`
+  folder inside a repository.
