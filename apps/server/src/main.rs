@@ -371,11 +371,12 @@ fn run_server(
     // Every terminal is closed in the keeper by now: once it has handled that, it holds nothing for this server,
     // so it does not restart it when it exits. Not after a panic that left the terminals to the keeper: the
     // process exits at once, non-zero (the error below), and the keeper restarts the server, which takes them over.
-    // Before it exits, the link's backlog is written out (bounded by `FLUSH_WAIT`), so no queued `Register` is lost.
+    // Before it exits, the link's backlog is written out (bounded by `FLUSH_WAIT`), so no queued `Register` is lost; a
+    // backlog not all written (the link lost, or the wait passed) is logged.
     #[cfg(target_os = "linux")]
     if let Some(link) = keeper {
         if matches!(served, Err(ServerError::TerminalsLeftToKeeper)) {
-            link.flush(keeper::FLUSH_WAIT);
+            link.flush_before_exit();
         } else {
             link.finish(keeper::FINISH_WAIT);
         }

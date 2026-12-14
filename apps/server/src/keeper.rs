@@ -481,6 +481,19 @@ impl KeeperLink {
         }
     }
 
+    /// [`flush`](Self::flush) for [`FLUSH_WAIT`], as the server exits leaving its terminals to the keeper. When the
+    /// backlog was not all written (the link was lost, or the wait passed), says so at `warn`: what it held never
+    /// reaches the keeper, a terminal registered last included.
+    pub(crate) fn flush_before_exit(&self) {
+        if !self.flush(FLUSH_WAIT) {
+            tracing::warn!(
+                wait = ?FLUSH_WAIT,
+                lost = self.is_lost(),
+                "the keeper link's backlog was not all written before the exit (the link was lost, or the wait passed)"
+            );
+        }
+    }
+
     /// As an upgrade's new server, asks the keeper to pair this server with the running one (`TakeOver`), each
     /// window to relaunch as `client`, and waits up to `wait` for the answer.
     pub(crate) fn take_over(&self, client: Vec<u8>, wait: Duration) -> TakeOverAnswer {

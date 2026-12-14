@@ -546,3 +546,49 @@ fn finish_waits_for_the_answer_to_its_own_list() {
         "finish took the earlier answer for its own"
     );
 }
+
+/// What was logged at `warn` or above while `f` ran on this thread.
+fn warnings(f: impl FnOnce()) -> String {
+    #[derive(Clone, Default)]
+    struct Buf(Arc<Mutex<Vec<u8>>>);
+    impl Write for Buf {
+        fn write(&mut self, b: &[u8]) -> std::io::Result<usize> {
+            self.0.lock().expect("log").extend_from_slice(b);
+            Ok(b.len())
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+    let buf = Buf::default();
+    let sink = buf.clone();
+    let subscriber = tracing_subscriber::fmt()
+        .with_max_level(tracing::Level::WARN)
+        .with_ansi(false)
+        .with_writer(move || sink.clone())
+        .finish();
+    tracing::subscriber::with_default(subscriber, f);
+    let log = buf.0.lock().expect("log").clone();
+    String::from_utf8(log).expect("utf-8")
+}
+
+/// A server exiting with its terminals left to the keeper says when the link's backlog was not all written (here the
+/// link was lost with a backlog), and says nothing when it was.
+#[test]
+fn a_flush_before_the_exit_warns_when_the_backlog_is_not_written() {
+    const CAP: usize = 8;
+    let (link, _fake, _lost, _dir) = linked();
+    assert_eq!(warnings(|| link.flush_before_exit()), "", "nothing waited");
+
+    let (link, _fake, lost, _dir) = linked_with(KEEPER_PROTO, CAP, |_, _| {}, |_| {});
+    let closes = fill(&link);
+    for n in 0..CAP as u64 {
+        link.close(t(100 + closes + n));
+    }
+    assert_eq!(lost.recv_timeout(LIVENESS), Ok(()), "the loss reported");
+    let log = warnings(|| link.flush_before_exit());
+    assert!(
+        log.contains("the keeper link's backlog was not all written"),
+        "{log}"
+    );
+}
