@@ -63,8 +63,9 @@ struct Visible {
     /// update: damage the previous consumer took is not in this one.
     primary: bool,
     /// The value of `sync_releases` at this session's last snapshot of the
-    /// terminal.
-    seen_releases: u64,
+    /// terminal; `None` until its first, as a session that has not snapshotted
+    /// the terminal is owed no released frame.
+    seen_releases: Option<u64>,
     /// The row starts of the last update of the terminal this session wrote
     /// (a frame of it reached the writer): an update carries them only when
     /// they differ, or when it is full. Its buffer is swapped with the
@@ -355,7 +356,7 @@ impl Session {
                     v.seen_releases,
                     std::mem::take(&mut v.sent_starts),
                 ),
-                None => (true, false, 0, Vec::new()),
+                None => (true, false, None, Vec::new()),
             };
             self.visible.push(Visible {
                 id: s.id,
@@ -739,7 +740,7 @@ trait Snapshot:
     FnMut(
     TermGuard<'_>,
     TerminalId,
-    (&mut bool, &mut u64, bool, &[Pos]),
+    (&mut bool, &mut Option<u64>, bool, &[Pos]),
     u64,
     Instant,
     &mut Scratch,
@@ -751,7 +752,7 @@ impl<F> Snapshot for F where
     F: FnMut(
         TermGuard<'_>,
         TerminalId,
-        (&mut bool, &mut u64, bool, &[Pos]),
+        (&mut bool, &mut Option<u64>, bool, &[Pos]),
         u64,
         Instant,
         &mut Scratch,
@@ -763,7 +764,8 @@ impl<F> Snapshot for F where
 /// (`st`), then encodes them outside it. `None` if nothing changed. A
 /// session that is not the terminal's damage consumer (`primary`, see
 /// `crate::damage`) copies every row and leaves the damage alone.
-/// `seen_releases` is the session's last value of `sync_releases`; `now` is
+/// `seen_releases` is the session's last value of `sync_releases` (`None`
+/// before its first snapshot: no released frame is owed); `now` is
 /// the time a synchronized update's deadline is measured against; while one
 /// holds the terminal nothing is sent, not even a full update the session
 /// owes (`needs_full` stays set). The update carries the row starts when it
@@ -772,7 +774,7 @@ impl<F> Snapshot for F where
 fn snapshot(
     mut st: TermGuard<'_>,
     id: TerminalId,
-    (needs_full, seen_releases, primary, sent_starts): (&mut bool, &mut u64, bool, &[Pos]),
+    (needs_full, seen_releases, primary, sent_starts): (&mut bool, &mut Option<u64>, bool, &[Pos]),
     seq: u64,
     now: Instant,
     s: &mut Scratch,
@@ -781,13 +783,13 @@ fn snapshot(
     let kind = if primary {
         st.take_damage(now, &mut s.rows)
     } else if st.sync_deadline().is_some_and(|deadline| deadline > now)
-        && st.sync_releases() == *seen_releases
+        && seen_releases.is_none_or(|seen| seen == st.sync_releases())
     {
         // Mid synchronized update: keep the previous frame, as
         // `take_damage` does; its end marks the terminal again. An
         // overdue deadline is no longer a hold, and an update released
         // since this session's last snapshot owes it a frame even if
-        // another has begun.
+        // another has begun (a session with no snapshot yet is owed none).
         DamageKind::None
     } else {
         // Another session may take the damage: every row, damage untouched.
@@ -796,7 +798,7 @@ fn snapshot(
         DamageKind::Full
     };
     // After `take_damage`, which may release an overdue update itself.
-    *seen_releases = st.sync_releases();
+    *seen_releases = Some(st.sync_releases());
     // Still mid synchronized update with no frame owed: a full update this
     // session owes waits too (`needs_full` stays), or it would show the
     // half-drawn frame. The update's end, or the reader's flush at its
@@ -865,7 +867,7 @@ mod tests {
         let state = SharedTerm::new(TermState::new(10, 3, 0));
         let t = TerminalId::from(1);
         let mut s = scratch();
-        let (mut full, mut seen) = (false, 0);
+        let (mut full, mut seen) = (false, None);
         let now = Instant::now();
         // Whatever a new terminal starts with is taken.
         let _ = snapshot(
@@ -922,8 +924,8 @@ mod tests {
         // Every time is fixed: the program's feeds and the snapshots read the same clock values.
         let base = Instant::now();
         let at = |ms: u64| base + Duration::from_millis(ms);
-        let (mut consumer_full, mut consumer_seen) = (false, 0);
-        let (mut full, mut seen) = (false, 0);
+        let (mut consumer_full, mut consumer_seen) = (false, None);
+        let (mut full, mut seen) = (false, None);
         let _ = snapshot(
             lock(&state),
             t,
@@ -999,7 +1001,7 @@ mod tests {
             let mut s = scratch();
             let now = Instant::now();
             state.with(|s| s.feed(b"ab\x1b[?2026hX", now, &mut EventBatch::new()));
-            let (mut full, mut seen) = (true, 0);
+            let (mut full, mut seen) = (true, None);
             assert!(
                 snapshot(
                     lock(&state),
@@ -1023,6 +1025,91 @@ mod tests {
                 &mut s,
             )
             .expect("the update's end sends the frame");
+            assert!(u.full && u.changed.len() == 3, "primary {primary}: {u:?}");
+            assert!(!full);
+        }
+    }
+
+    /// A session that has not snapshotted the terminal yet is owed no
+    /// released frame: newly shown mid synchronized update on a terminal
+    /// whose holds were released before, it sends nothing until the update
+    /// ends.
+    #[test]
+    fn a_newly_shown_session_waits_though_holds_were_released_before() {
+        let state = SharedTerm::new(TermState::new(10, 3, 0));
+        let t = TerminalId::from(1);
+        let mut s = scratch();
+        let base = Instant::now();
+        let now = base + Duration::from_millis(100);
+        state.with(|s| {
+            s.feed(b"\x1b[?2026h", base, &mut EventBatch::new());
+            s.flush_sync();
+            s.feed(b"ab\x1b[?2026hX", now, &mut EventBatch::new());
+        });
+        assert_eq!(state.with(|s| s.sync_releases()), 1);
+        let (mut full, mut seen) = (true, None);
+        assert!(
+            snapshot(
+                lock(&state),
+                t,
+                (&mut full, &mut seen, false, &[]),
+                1,
+                now,
+                &mut s
+            )
+            .is_none(),
+            "held: nothing sent mid-update"
+        );
+        assert!(full, "the full update is still owed");
+        state.with(|s| s.feed(b"Y\x1b[?2026l", now, &mut EventBatch::new()));
+        let u = snapshot(
+            lock(&state),
+            t,
+            (&mut full, &mut seen, false, &[]),
+            2,
+            now,
+            &mut s,
+        )
+        .expect("the update's end sends the frame");
+        assert!(u.full && u.changed.len() == 3, "{u:?}");
+        assert!(!full);
+    }
+
+    /// A full update a session owes waits for a synchronized update at most
+    /// until its deadline, consumer or not.
+    #[test]
+    fn a_full_update_is_sent_at_the_synchronized_update_deadline() {
+        for primary in [true, false] {
+            let state = SharedTerm::new(TermState::new(10, 3, 0));
+            let t = TerminalId::from(1);
+            let mut s = scratch();
+            let now = Instant::now();
+            state.with(|s| s.feed(b"ab\x1b[?2026hX", now, &mut EventBatch::new()));
+            let deadline = state
+                .with(|s| s.sync_deadline())
+                .expect("a synchronized update is pending");
+            let (mut full, mut seen) = (true, None);
+            assert!(
+                snapshot(
+                    lock(&state),
+                    t,
+                    (&mut full, &mut seen, primary, &[]),
+                    1,
+                    now,
+                    &mut s
+                )
+                .is_none(),
+                "primary {primary}: held before the deadline"
+            );
+            let u = snapshot(
+                lock(&state),
+                t,
+                (&mut full, &mut seen, primary, &[]),
+                2,
+                deadline,
+                &mut s,
+            )
+            .unwrap_or_else(|| panic!("primary {primary}: the deadline sends the frame"));
             assert!(u.full && u.changed.len() == 3, "primary {primary}: {u:?}");
             assert!(!full);
         }
@@ -1118,7 +1205,7 @@ mod tests {
             state: state.clone(),
             needs_full: true,
             primary: true,
-            seen_releases: 0,
+            seen_releases: None,
             sent_starts: Vec::new(),
         }
     }
@@ -1479,7 +1566,7 @@ mod tests {
         let reads = std::cell::Cell::new(0_u32);
         let mut snap = |g: TermGuard<'_>,
                         id: TerminalId,
-                        full: (&mut bool, &mut u64, bool, &[Pos]),
+                        full: (&mut bool, &mut Option<u64>, bool, &[Pos]),
                         seq: u64,
                         now: Instant,
                         s: &mut Scratch| {
@@ -1607,7 +1694,7 @@ mod tests {
                                              _: TerminalId,
                                              _: (
                 &mut bool,
-                &mut u64,
+                &mut Option<u64>,
                 bool,
                 &[Pos],
             ),
