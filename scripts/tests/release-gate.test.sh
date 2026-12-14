@@ -96,12 +96,12 @@ t_sigint_stops_and_keeps_partial_results() {
 }
 t_hup_to_the_group_stops_and_keeps_partial_results() {
   signal_group g2 HUP RELEASE_GATE_INHIBIT="bash $STUBS/inhibit.sh" || { bad "${FUNCNAME[0]}" "the run did not start or slice never became ready"; return; }
-  stopped_at_slice 129 && gone "$INHIBIT_PID_FILE" && gone "$INHIBIT_PID_FILE.child" \
+  inhibitor_gone && stopped_at_slice 129 \
     && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "rc=$rc order=$(order) out=$OUT_TXT err=$ERR_TXT"
 }
 t_term_to_the_group_stops_and_keeps_partial_results() {
   signal_group g3 TERM RELEASE_GATE_INHIBIT="bash $STUBS/inhibit.sh" || { bad "${FUNCNAME[0]}" "the run did not start or slice never became ready"; return; }
-  stopped_at_slice 143 && gone "$INHIBIT_PID_FILE" && gone "$INHIBIT_PID_FILE.child" \
+  inhibitor_gone && stopped_at_slice 143 \
     && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "rc=$rc order=$(order) out=$OUT_TXT err=$ERR_TXT"
 }
 # A signal to the script's pid alone waits for the running gate: bash runs a trap only after the foreground command ends.
@@ -148,10 +148,9 @@ t_slice_failures_listed_under_row() {
 # Launched rather than run by `gate`, so a run that never stops its inhibitor fails within finish_gate's bound.
 t_inhibitor_runs_during_gates_and_is_stopped() {
   setup u; launch_gate RELEASE_GATE_INHIBIT="bash $STUBS/inhibit.sh" && finish_gate || rc=255
-  [ $rc -eq 0 ] && [ "$(tr '\n' ' ' < "$INHIBIT_LOG")" = "idle alive slice alive latency alive " ] \
-    && gone "$INHIBIT_PID_FILE" && gone "$INHIBIT_PID_FILE.child" || { bad "${FUNCNAME[0]}" "success: rc=$rc log=$(cat "$INHIBIT_LOG") err=$ERR_TXT"; return; }
+  inhibitor_gone && [ $rc -eq 0 ] && [ "$(tr '\n' ' ' < "$INHIBIT_LOG")" = "idle alive slice alive latency alive " ] || { bad "${FUNCNAME[0]}" "success: rc=$rc log=$(cat "$INHIBIT_LOG") err=$ERR_TXT"; return; }
   setup u2; launch_gate IDLE_RC=130 RELEASE_GATE_INHIBIT="bash $STUBS/inhibit.sh" && finish_gate || rc=255
-  [ $rc -eq 130 ] && [ "$(tr '\n' ' ' < "$INHIBIT_LOG")" = "idle alive " ] && gone "$INHIBIT_PID_FILE" && gone "$INHIBIT_PID_FILE.child" \
+  inhibitor_gone && [ $rc -eq 130 ] && [ "$(tr '\n' ' ' < "$INHIBIT_LOG")" = "idle alive " ] \
     && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "stop: rc=$rc log=$(cat "$INHIBIT_LOG") err=$ERR_TXT"
 }
 t_a_slow_inhibitor_is_held_before_the_first_gate() {

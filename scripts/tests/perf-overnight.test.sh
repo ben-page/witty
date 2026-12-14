@@ -67,13 +67,14 @@ done
 for b in jetty-drainbench cargo; do cp "$STUBS/stub.sh" "$STUBS/bin/$b"; chmod +x "$STUBS/bin/$b"; done
 printf '#!/usr/bin/env bash\ntouch "$BUILD_MARKER"\nexit "${BUILD_RC:-0}"\n' > "$STUBS/build.sh"
 # A stub inhibitor: records its pid, runs the command it is given (as kde-inhibit and systemd-inhibit do) as a child
-# and records that child's pid, then waits for it. On TERM it reaps the child before it exits, so once the leader is
-# reaped the child is gone too; if only the leader were signalled, it would wait for ever on the live child.
+# and records that child's pid, then waits for it. On TERM (trapped before the child starts) it reaps the child before
+# it exits, so once the leader is reaped the child is gone too; if only the leader were signalled, it would wait for
+# ever on the live child.
 cat > "$STUBS/inhibit.sh" <<'STUB'
 #!/usr/bin/env bash
 echo $$ > "$INHIBIT_PID_FILE"
-"$@" & c=$!; echo "$c" > "$INHIBIT_PID_FILE.child"
-trap 'wait "$c"; exit 143' TERM
+trap 'wait; exit 143' TERM
+"$@" & echo "$!" > "$INHIBIT_PID_FILE.child"
 wait
 STUB
 # The same, slow to take its lock (as on a loaded machine).
@@ -133,11 +134,13 @@ os.execvp("bash", ["bash", "scripts/perf-overnight.sh"])' >"$T/stdout" 2>"$T/std
   read -t 60 -r -u "$RUN_FD" RUN_PID || { echo "launch_run: no pid from the run within 60 s" >&2; return 1; }
 }
 # kill_run: kills the launched run's process group and, since the run's EXIT trap then never stops it, the stub
-# inhibitor's group named in $INHIBIT_PID_FILE, if one started.
+# inhibitor's group (sweep_inhibitor).
 kill_run() {
   kill -KILL -- "-$RUN_PID" 2>/dev/null || kill -KILL "$RUN_PID" 2>/dev/null
-  [ ! -s "${INHIBIT_PID_FILE:-}" ] || kill -KILL -- "-$(cat "$INHIBIT_PID_FILE")" 2>/dev/null
+  sweep_inhibitor
 }
+# sweep_inhibitor: kills the stub inhibitor's group named in $INHIBIT_PID_FILE, if one started.
+sweep_inhibitor() { [ ! -s "${INHIBIT_PID_FILE:-}" ] || kill -KILL -- "-$(cat "$INHIBIT_PID_FILE")" 2>/dev/null; }
 # finish_run: waits for the launched run to exit, then sets rc, OUT_TXT, ERR_TXT and RUN as `run` does. The bound is a
 # liveness limit: a run still going after 60 s has its group killed, and rc is 124.
 finish_run() {
@@ -157,6 +160,13 @@ fifo() {
 }
 # gone PIDFILE: the pid PIDFILE names (it must name one) is no longer running.
 gone() { [ -s "$1" ] && ! kill -0 "$(cat "$1")" 2>/dev/null; }
+# inhibitor_gone: the stub inhibitor's leader and child are gone. It then sweeps the inhibitor's group either way, so
+# a run that never stopped it leaks nothing; a test calls it before its other checks, which may stop the && chain.
+inhibitor_gone() {
+  local r=1
+  gone "$INHIBIT_PID_FILE" && gone "$INHIBIT_PID_FILE.child" && r=0
+  sweep_inhibitor; return "$r"
+}
 calls() { awk '{ print $1 }' "$ORDER_LOG" | awk '!seen[$0]++' | tr '\n' ' ' | sed 's/ $//'; }
 row() { grep -E "^$1 " <<<"$OUT_TXT"; }
 refused() { [ $rc -eq 2 ] && [ ! -s "$ORDER_LOG" ] && [ ! -e "$BUILD_MARKER" ] && [ ! -e "$R/target/gate" ] && [ -n "$ERR_TXT" ]; }
@@ -245,11 +255,12 @@ signal_group() {
 # stopped with CODE after its first bench, its output kept with what its cleanup printed, the steps after it not run,
 # the printed summary the one in summary.txt, and the inhibitor (leader and child) gone.
 stopped_at_criterion() {
-  [ "$rc" -eq "$1" ] && row profile-headless | grep -q '^profile-headless DONE ' \
+  local out=("$RUN"/*-criterion.txt)
+  inhibitor_gone && [ "$rc" -eq "$1" ] && row profile-headless | grep -q '^profile-headless DONE ' \
     && row criterion | grep -q "^criterion NOT RUN stopped: exit $1$" && row engine-gate | grep -qx 'engine-gate NOT RUN' \
-    && [ "$(grep -c '^cargo ' "$ORDER_LOG")" = 1 ] && grep -qx 'criterion stub: cleaned up' "$RUN/06-criterion.txt" \
-    && [ -s "$RUN/summary.txt" ] && [ "$(tail -n +2 <<<"$OUT_TXT")" = "$(cat "$RUN/summary.txt")" ] \
-    && gone "$INHIBIT_PID_FILE" && gone "$INHIBIT_PID_FILE.child"
+    && [ "$(grep -c '^cargo ' "$ORDER_LOG")" = 1 ] \
+    && [ "${#out[@]}" = 1 ] && grep -qx 'criterion stub: cleaned up' "${out[0]}" \
+    && [ -s "$RUN/summary.txt" ] && [ "$(tail -n +2 <<<"$OUT_TXT")" = "$(cat "$RUN/summary.txt")" ]
 }
 t_hup_stops_the_run_and_keeps_the_summary() {
   signal_group h3 HUP || { bad "${FUNCNAME[0]}" "the run did not start or criterion never became ready"; return; }
@@ -279,10 +290,10 @@ t_callgraph_follows_paranoid() {
   local off; off="$(grep -c '^profile-.* CALLGRAPH=$' "$ORDER_LOG")"
   [ "$on" = 5 ] && [ "$off" = 5 ] && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "on=$on off=$off"
 }
+# Launched rather than run by `run`, so a run that never stops its inhibitor fails within finish_run's bound.
 t_inhibitor_held_for_every_step_then_released() {
-  setup l; INHIBIT_EXPECTED=1 PERF_OVERNIGHT_INHIBIT="bash $STUBS/inhibit.sh" run
-  local pid; pid="$(cat "$INHIBIT_PID_FILE" 2>/dev/null)"
-  [ $rc -eq 0 ] && [ -s "$INHIBIT_LOG" ] && ! grep -q ' dead$' "$INHIBIT_LOG" && [ -n "$pid" ] && ! kill -0 "$pid" 2>/dev/null \
+  setup l; launch_run INHIBIT_EXPECTED=1 PERF_OVERNIGHT_INHIBIT="bash $STUBS/inhibit.sh" && finish_run || rc=255
+  inhibitor_gone && [ $rc -eq 0 ] && [ -s "$INHIBIT_LOG" ] && ! grep -q ' dead$' "$INHIBIT_LOG" \
     && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "rc=$rc log=$(cat "$INHIBIT_LOG" 2>/dev/null)"
 }
 t_a_slow_inhibitor_is_held_before_the_first_step() {

@@ -97,13 +97,14 @@ echo x >> "$PREFLIGHT_LOG"
 [ "$(wc -l < "$PREFLIGHT_LOG")" != "${PREFLIGHT_FAIL_ON:-0}" ] || { echo "preflight: stub refusal" >&2; exit 2; }
 STUB
 # A stub inhibitor: records its pid, runs the command it is given (as kde-inhibit and systemd-inhibit do) as a child
-# and records that child's pid, then waits for it. On TERM it reaps the child before it exits, so once the leader is
-# reaped the child is gone too; if only the leader were signalled, it would wait for ever on the live child.
+# and records that child's pid, then waits for it. On TERM (trapped before the child starts) it reaps the child before
+# it exits, so once the leader is reaped the child is gone too; if only the leader were signalled, it would wait for
+# ever on the live child.
 cat > "$STUBS/inhibit.sh" <<'STUB'
 #!/usr/bin/env bash
 echo $$ > "$INHIBIT_PID_FILE"
-"$@" & c=$!; echo "$c" > "$INHIBIT_PID_FILE.child"
-trap 'wait "$c"; exit 143' TERM
+trap 'wait; exit 143' TERM
+"$@" & echo "$!" > "$INHIBIT_PID_FILE.child"
 wait
 STUB
 # The same, slow to take its lock (as on a loaded machine).
@@ -204,11 +205,13 @@ os.execvp("bash", ["bash", "scripts/release-gate.sh"])' >"$T/stdout" 2>"$T/stder
   read -t 60 -r -u "$GATE_FD" GATE_PID || { echo "launch_gate: no pid from the run within 60 s" >&2; return 1; }
 }
 # kill_run: kills the launched run's process group and, since the run's EXIT trap then never stops it, the stub
-# inhibitor's group named in $INHIBIT_PID_FILE, if one started.
+# inhibitor's group (sweep_inhibitor).
 kill_run() {
   kill -KILL -- "-$GATE_PID" 2>/dev/null || kill -KILL "$GATE_PID" 2>/dev/null
-  [ ! -s "${INHIBIT_PID_FILE:-}" ] || kill -KILL -- "-$(cat "$INHIBIT_PID_FILE")" 2>/dev/null
+  sweep_inhibitor
 }
+# sweep_inhibitor: kills the stub inhibitor's group named in $INHIBIT_PID_FILE, if one started.
+sweep_inhibitor() { [ ! -s "${INHIBIT_PID_FILE:-}" ] || kill -KILL -- "-$(cat "$INHIBIT_PID_FILE")" 2>/dev/null; }
 # finish_gate: waits for the launched run to exit, then sets rc, OUT_TXT, ERR_TXT and RUN as `gate` does. The bound is
 # a liveness limit: a run still going after 60 s has its group killed, and rc is 124.
 finish_gate() {
@@ -237,3 +240,10 @@ refused() {
 }
 # The inhibitor must be alive while each gate runs and gone (with its child) after the run.
 gone() { ! kill -0 "$(cat "$1")" 2>/dev/null; }
+# inhibitor_gone: the stub inhibitor's leader and child are gone. It then sweeps the inhibitor's group either way, so
+# a run that never stopped it leaks nothing; a test calls it before its other checks, which may stop the && chain.
+inhibitor_gone() {
+  local r=1
+  gone "$INHIBIT_PID_FILE" && gone "$INHIBIT_PID_FILE.child" && r=0
+  sweep_inhibitor; return "$r"
+}
