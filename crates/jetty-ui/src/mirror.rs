@@ -587,7 +587,7 @@ mod tests {
         assert_eq!(m.workspace().map(|w| w.tabs.len()), Some(1), "tabs kept");
         assert_eq!(m.focused(), Some(term(1)));
         assert!(m.active_layout().is_none(), "no stale layout");
-        assert_eq!(m.layout_area(), None, "laid out again before use");
+        assert!(m.needs_layout(AREA), "laid out again before use");
         lay_out(&mut m);
         assert_eq!(m.panes().count(), 0);
         assert_eq!(m.separators(), []);
@@ -615,7 +615,7 @@ mod tests {
         assert_eq!(m.overlay_area(window), area);
         // Stale: the layout does not hold, the last area still does.
         m.invalidate_layout();
-        assert_eq!(m.layout_area(), None);
+        assert!(m.needs_layout(area));
         assert_eq!(m.overlay_area(window), area, "not the window");
     }
 
@@ -636,7 +636,7 @@ mod tests {
         let sep = m.separators()[0];
         m.set_ratio(&sep, 0.3);
         assert!((ratio(&m) - 0.3).abs() < 1e-6);
-        assert_eq!(m.layout_area(), None, "a ratio lays the panes out again");
+        assert!(m.needs_layout(AREA), "a ratio lays the panes out again");
         lay_out(&mut m);
         let left = m.pane(term(1)).expect("a pane").outer.width();
         assert!((left - 0.3 * AREA.width()).abs() < 2.0, "{left}");
@@ -664,7 +664,11 @@ mod tests {
                     m.statuses().len(),
                     m.tab_decos().len()
                 ),
-                (m.panes().count(), m.separators().len(), m.layout_area()),
+                (
+                    m.panes().count(),
+                    m.separators().len(),
+                    m.needs_layout(AREA)
+                ),
                 (m.active_layout().is_some(), m.last_resize(term(1))),
                 (m.term(term(1)).is_some(), m.in_workspace(term(1))),
                 (m.activity_panel_open(term(1), false), m.shown_scratch()),

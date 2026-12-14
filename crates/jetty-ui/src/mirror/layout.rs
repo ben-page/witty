@@ -79,12 +79,6 @@ impl Mirror {
         !self.geom.valid || self.geom.area != area
     }
 
-    /// The area the panes were laid out in, while that layout holds.
-    #[cfg(test)]
-    pub(crate) fn layout_area(&self) -> Option<Rect> {
-        self.geom.valid.then_some(self.geom.area)
-    }
-
     /// The area the panes were last laid out in.
     pub(crate) fn area(&self) -> Rect {
         self.geom.area

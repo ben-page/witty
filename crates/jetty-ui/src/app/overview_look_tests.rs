@@ -87,7 +87,8 @@ fn the_overview_sheet_is_the_well() {
         bare.frame(FrameIn::idle().after(0.1));
     }
     let out = bare.frame(FrameIn::idle().after(0.1));
-    let area = bare.mirror.layout_area().expect("laid out");
+    let area = bare.mirror.area();
+    assert!(!bare.mirror.needs_layout(area), "laid out");
     let sheet = frame::layout(AREA, area, false).sheet;
     let all = rects(&out);
     assert!(all.iter().all(|r| r.fill != bare.chrome.scrim), "no scrim");
