@@ -42,7 +42,7 @@ for tool in alacritty hyperfine; do
 done
 
 if off_pin vtebench; then
-  if [ "$(vte_head)" != "$PIN_VTEBENCH" ]; then
+  if [ "$(vte_head)" != "$PIN_VTEBENCH" ] || [ -n "$(vte_edits)" ]; then
     echo "bench-setup: fetching vtebench $PIN_VTEBENCH" >&2
     rm -rf "$VTE_DIR"
     mkdir -p "$VTE_DIR"

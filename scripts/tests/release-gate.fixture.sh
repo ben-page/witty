@@ -132,7 +132,8 @@ export PATH="$STUBS/bin:$PATH"
 
 # The reference tools, pinned in bench-common.sh (read from there, so the tests follow a pin change). Stub tools under
 # $BENCH_TOOLS print the pinned versions; the vtebench checkout is a directory whose `.git/head` the stub git below
-# reports (a throwaway repository cannot hold the pinned commit); the test file is the real one, made once by
+# reports (a throwaway repository cannot hold the pinned commit) and
+# whose `.git/status` it prints for `status` (empty by default); the test file is the real one, made once by
 # bench-setup.sh's own generator and hard-linked into each setup.
 pin() { grep -E "^$1=" "$HERE/scripts/bench-common.sh" | head -1 | cut -d= -f2; }
 P_ALA="$(pin PIN_ALACRITTY)"; P_HYP="$(pin PIN_HYPERFINE)"; P_VTE="$(pin PIN_VTEBENCH)"
@@ -140,7 +141,7 @@ P_SIZE="$(pin PIN_DATA_SIZE)"; P_SHA="$(pin PIN_DATA_SHA256)"
 eval "$(sed -n '/^make_data() {/,/^}/p' "$HERE/scripts/bench-setup.sh")"
 make_data "$TMP/data.txt"
 REAL_GIT="$(command -v git)"
-printf '#!/usr/bin/env bash\nif [ "${1:-}" = -C ] && [ "${3:-}" = rev-parse ] && [ "${4:-}" = HEAD ] && [ "$(basename "$2")" = vtebench ]; then cat "$2/.git/head"; exit 0; fi\nexec %s "$@"\n' "$REAL_GIT" > "$STUBS/bin/git"
+printf '#!/usr/bin/env bash\nif [ "${1:-}" = -C ] && [ "${3:-}" = status ] && [ "$(basename "$2")" = vtebench ]; then cat "$2/.git/status" 2>/dev/null; exit 0; fi\nif [ "${1:-}" = -C ] && [ "${3:-}" = rev-parse ] && [ "${4:-}" = HEAD ] && [ "$(basename "$2")" = vtebench ]; then cat "$2/.git/head"; exit 0; fi\nexec %s "$@"\n' "$REAL_GIT" > "$STUBS/bin/git"
 chmod +x "$STUBS/bin/git"
 # stub_tool NAME VERSION: an executable that prints `NAME VERSION` for --version.
 stub_tool() { printf '#!/bin/sh\necho "%s %s"\n' "$1" "$2" > "$BENCH_TOOLS/tools/bin/$1"; chmod +x "$BENCH_TOOLS/tools/bin/$1"; }

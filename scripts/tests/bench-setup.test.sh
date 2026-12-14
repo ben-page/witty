@@ -20,8 +20,9 @@ P_ALA="$(pin PIN_ALACRITTY)"; P_HYP="$(pin PIN_HYPERFINE)"; P_VTE="$(pin PIN_VTE
 # A fresh sandbox D: a copy of the scripts in a throwaway repo ($D/repo), the stand-ins in $D/bin, BENCH_TOOLS in $D/tools
 # and $D/calls.log, one line per cargo or git call. The stand-in cargo `install --root R NAME --version V` writes
 # R/bin/NAME, a script that prints `NAME <V without =>`; `build` writes <manifest dir>/target/release/vtebench. The
-# stand-in git keeps a checkout's state under <dir>/.git (init, remote, fetch SHA, checkout FETCH_HEAD, rev-parse HEAD);
-# `rev-parse HEAD`, a read, is not logged; any other call (the scripts' own repository lookups) goes to the real git.
+# stand-in git keeps a checkout's state under <dir>/.git (init, remote, fetch SHA, checkout FETCH_HEAD, rev-parse HEAD,
+# status, show); `status` prints <dir>/.git/status (empty if absent), `show` the checkout's original Cargo.toml.
+# The reads (`rev-parse HEAD`, `status`, `show`) are not logged; any other call (the scripts' own repository lookups) goes to the real git.
 sandbox() {
   D="$TMP/$1"; inside "$D"; mkdir -p "$D/bin" "$D/repo" "$D/tools" "$D/home"; : >"$D/calls.log"
   "$REAL_GIT" -C "$D/repo" init -q -b main; cp -r "$HERE/scripts" "$D/repo/"; rm -rf "$D/repo/scripts/tests"
@@ -52,16 +53,18 @@ STUB
 dir=""; args=("\$@")
 [ "\${1:-}" = -C ] && { dir="\$2"; shift 2; }
 case "\${1:-}" in
-  init|remote|fetch|checkout|rev-parse) ;;
+  init|remote|fetch|checkout|rev-parse|status|show) ;;
   *) exec "$REAL_GIT" "\${args[@]}" ;;
 esac
 if [ "\$1" = rev-parse ] && [ "\${2:-}" != HEAD ]; then exec "$REAL_GIT" "\${args[@]}"; fi
-[ "\$1" = rev-parse ] || echo "git \${args[*]}" >>"$D/calls.log"
+[ "\$1" = rev-parse ] || [ "\$1" = status ] || [ "\$1" = show ] || echo "git \${args[*]}" >>"$D/calls.log"
 case "\$1" in
   init) mkdir -p "\$dir/.git" ;;
   fetch) echo "\${@: -1}" >"\$dir/.git/fetched" ;;
   checkout) cp "\$dir/.git/fetched" "\$dir/.git/head"; mkdir -p "\$dir/benchmarks/cat"; printf '[package]\\nname = "vtebench"\\n' >"\$dir/Cargo.toml" ;;
   rev-parse) cat "\$dir/.git/head" 2>/dev/null || exit 128 ;;
+  status) cat "\$dir/.git/status" 2>/dev/null; exit 0 ;;
+  show) printf '[package]\\nname = "vtebench"\\n' ;;
 esac
 exit 0
 STUB
@@ -112,6 +115,12 @@ t_other_vtebench_commit_is_replaced() {
   echo 0123456789012345678901234567890123456789 >"$D/tools/vtebench/.git/head"; : >"$D/calls.log"; setup_run
   [ $first -eq 0 ] && [ $rc -eq 0 ] && grep -q "fetch -q --depth 1 origin $P_VTE" "$D/calls.log" \
     && [ "$(cat "$D/tools/vtebench/.git/head")" = "$P_VTE" ] \
+    && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "rc=$rc calls=$(cat "$D/calls.log") out=$out"
+}
+t_edited_vtebench_checkout_is_replaced() {
+  sandbox g; setup_run; first=$rc
+  echo ' M benchmarks/cat/benchmark' >"$D/tools/vtebench/.git/status"; : >"$D/calls.log"; setup_run
+  [ $first -eq 0 ] && [ $rc -eq 0 ] && grep -q "fetch -q --depth 1 origin $P_VTE" "$D/calls.log" \
     && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "rc=$rc calls=$(cat "$D/calls.log") out=$out"
 }
 t_writes_nothing_outside_bench_tools() {

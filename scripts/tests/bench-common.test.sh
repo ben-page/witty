@@ -167,6 +167,34 @@ t_missing_requirement_leaves_no_temp_dir() {
   [ -z "$msg" ] && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "$msg"
 }
 
+t_vte_edits_allows_only_the_workspace_append() {
+  local d="$TMP/vte" msg="" got
+  inside "$d"; mkdir -p "$d/benchmarks/cat"
+  git -C "$d" init -q -b main
+  printf '[package]\nname = "vtebench"\n' >"$d/Cargo.toml"; echo '/target/' >"$d/.gitignore"; echo cat >"$d/benchmarks/cat/benchmark"
+  git -C "$d" add Cargo.toml .gitignore benchmarks
+  git -C "$d" -c user.name=Test -c user.email=t@example.invalid commit -q --no-verify -m one
+  local orig; orig="$(cat "$d/Cargo.toml")"
+  # want_none/want_line NAME [PATH]: vte_edits prints nothing / a line naming PATH for the checkout as left; it is then reset.
+  edits() { (source "$HERE/scripts/bench-common.sh"; VTE_DIR="$d"; vte_edits); }
+  reset() { git -C "$d" reset -q --hard; git -C "$d" clean -qfd; mkdir -p "$d/target"; }
+  want_none() { got="$(edits)"; [ -z "$got" ] || msg+=" [$1 printed: $got]"; reset; }
+  want_line() { got="$(edits)"; grep -q "$2" <<<"$got" || msg+=" [$1 printed '$got', not $2]"; reset; }
+  want_none clean
+  printf '\n[workspace]\n' >>"$d/Cargo.toml"; want_none append
+  mkdir -p "$d/target/release"; echo x >"$d/target/release/vtebench"; want_none target
+  printf '\n[workspace]\nextra = 1\n' >>"$d/Cargo.toml"; want_line append_plus_line Cargo.toml
+  { sed '1d' "$d/Cargo.toml"; printf '\n[workspace]\n'; } >"$d/c.new"; mv "$d/c.new" "$d/Cargo.toml"; want_line deleted_line Cargo.toml
+  echo more >>"$d/benchmarks/cat/benchmark"; want_line benchmark benchmarks/cat/benchmark
+  echo x >"$d/benchmarks/x"; want_line untracked benchmarks/x
+  echo '# c' >>"$d/Cargo.toml"; git -C "$d" add Cargo.toml; want_line staged Cargo.toml
+  echo more >>"$d/benchmarks/cat/benchmark"
+  got="$(source "$HERE/scripts/bench-common.sh"; VTE_DIR="$d"; PIN_VTEBENCH="$(git -C "$d" rev-parse HEAD)"; pin_status vtebench)"
+  grep -q "^vtebench: $(git -C "$d" rev-parse HEAD) has local edits: .*benchmarks/cat/benchmark" <<<"$got" \
+    || msg+=" [pin_status printed: $got]"
+  [ -z "$msg" ] && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "$msg"
+}
+
 for t in $(declare -F | awk '{print $3}' | grep '^t_'); do $t; done
 echo "Passed: $PASS, Failed: $FAIL"
 [ $FAIL -eq 0 ] || { printf 'failed: %s\n' "${FAILED[@]}"; exit 1; }

@@ -219,6 +219,17 @@ vte_head() {
   [ -e "$VTE_DIR/.git" ] || return 0
   git -C "$VTE_DIR" rev-parse HEAD 2>/dev/null || true
 }
+# vte_edits: one porcelain line per change in the vtebench checkout other than the one bench-setup makes (its
+# `[workspace]` append to Cargo.toml: ` M Cargo.toml`, equal to the committed file plus that append); nothing for a
+# clean checkout or only that change. Untracked files count unless git ignores them (`target/`); a staged change counts.
+vte_edits() {
+  local line
+  while IFS= read -r line; do
+    [ "$line" = " M Cargo.toml" ] \
+      && cmp -s <(git -C "$VTE_DIR" show HEAD:Cargo.toml; printf '\n[workspace]\n') "$VTE_DIR/Cargo.toml" && continue
+    echo "$line"
+  done < <(git -C "$VTE_DIR" status --porcelain=v1 --untracked-files=all 2>/dev/null)
+}
 # data_size, data_sha256: the test file's size and sha256 (nothing when it is missing).
 data_size() { [ -f "$DATA" ] && stat -c %s "$DATA" || true; }
 data_sha256() { [ -f "$DATA" ] && { sha256sum "$DATA" | cut -d' ' -f1; } || true; }
@@ -238,6 +249,10 @@ pin_status() {
       found="$(vte_head)"
       if [ -z "$found" ]; then echo "vtebench: no checkout at $VTE_DIR (pinned $PIN_VTEBENCH)"
       elif [ "$found" != "$PIN_VTEBENCH" ]; then echo "vtebench: found commit $found, pinned $PIN_VTEBENCH"
+      elif [ -n "$(vte_edits)" ]; then
+        local paths
+        paths="$(vte_edits | cut -c4- | paste -sd, - | sed 's/,/, /g')"
+        echo "vtebench: $PIN_VTEBENCH has local edits: $paths"
       elif [ ! -x "$VTE_BIN" ] || [ ! -d "$VTE_BENCHMARKS" ]; then echo "vtebench: $PIN_VTEBENCH is checked out but not built"
       fi ;;
     data)
