@@ -1,6 +1,6 @@
 # 0038. Platform capabilities are cfg-selected modules, and the gate checks Windows and macOS builds
 
-- Status: Accepted (2026-12-11); revised 2026-12-13 (#448); revised 2026-12-13 (#477); revised 2026-12-13 (#475)
+- Status: Accepted (2026-12-11); revised 2026-12-13 (#448); revised 2026-12-13 (#477); revised 2026-12-13 (#475); revised 2026-12-14 (#525)
 - Date: 2026-12-11
 - Deciders: owner, Claude session
 - Related: ADR-0021
@@ -66,12 +66,13 @@ functions. The capabilities now live in `src/unix/`, one file each, and the root
 
 ### The gate checks Windows and macOS builds, narrowly
 - `scripts/check.sh` runs `cargo clippy --locked --target x86_64-pc-windows-gnu -- -D warnings` for `jetty-platform`
-  and the pure crates that build there: `jetty-core`, `jetty-protocol`, `jetty-vt`, `jetty-term` and `jetty-dbus`,
-  with `jetty-platform`'s feature `window-session`.
+  and the crates that build there: `jetty-core`, `jetty-protocol`, `jetty-vt`, `jetty-term`, `jetty-dbus` and
+  `jetty-latency-probe`, with `jetty-platform`'s feature `window-session`.
 - It runs the same for `aarch64-apple-darwin` on those crates plus the ones whose Unix calls macOS has:
   `jetty-config`, `jetty-persist`, `jetty-preview`, `jetty-render` and `jetty-tray`. The others need Linux-only
-  names (`ProcFs`, `ProcessHandle`, the pty waker's eventfd) and join when #22 supplies them. The dev tools
-  (`jetty-latency-probe`, `vt-diff`) build there but are not checked: nothing ships them. Random bytes come from
+  names (`ProcFs`, `ProcessHandle`, the pty waker's eventfd) and join when #22 supplies them. The dev tool `vt-diff`
+  builds there but is not checked: nothing ships it. `jetty-latency-probe` is checked on both targets: off Linux it
+  builds only its stub, and this keeps the stub and its `cfg`-gated dependency table compiling. Random bytes come from
   `getrandom(2)` on Linux and `/dev/urandom` on other Unix systems.
 - `rust-toolchain.toml` lists both targets. Clippy denies warnings for the checked crates only, so their
   dependencies stay cached.
@@ -171,3 +172,13 @@ library crates that depend on `jetty-config` stop compiling for Windows through 
 - 2026-12-13 (#475): Added, replacing no text: the bullet in Decision, under "On X11 the toolkit makes the tokens",
   that records the winit fork, and the last Consequences bullet. Why: without `_NET_WM_USER_TIME` on input, another
   program's older activation could take the focus while the user typed.
+- 2026-12-14 (#525): in Decision, "The gate checks Windows and macOS builds, narrowly", the latency probe is checked.
+  Replaced:
+  > The dev tools
+  >   (`jetty-latency-probe`, `vt-diff`) build there but are not checked: nothing ships them.
+
+  and the Windows bullet's list, "and the pure crates that build there: `jetty-core`, `jetty-protocol`, `jetty-vt`,
+  `jetty-term` and `jetty-dbus`,".
+
+  Why: the probe's non-Linux stub could rot unseen; the check costs under 0.2 s and catches a Linux-only dependency
+  that leaks out of the `cfg` table.

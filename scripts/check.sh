@@ -10,7 +10,7 @@ cargo fmt --check
 bash scripts/tests/run-all.sh
 cargo clippy --locked --workspace --all-targets -- -D warnings
 # One build per app, as `cargo install` builds it: features unify across a workspace build, so only this lints the
-# code behind a feature the shipped binary leaves off (`jetty-core/conformance`, `jetty-dbus/testing`).
+# code behind a feature that only tests and tools turn on (`testing`, `conformance`).
 while read -r _ pkg; do
   cargo clippy --locked -p "$pkg" -- -D warnings
 done < <(apps)
@@ -28,8 +28,9 @@ done < <(apps)
 # Windows and macOS builds of the crates that build there (ADR-0038), linted with warnings denied: OS code stays in
 # `jetty-platform`'s `src/unix/` and its desktop modules, so an OS-only call in a shared file fails here, not at the
 # start of a port. macOS adds the crates whose Unix calls it has; the rest need Linux-only names (`ProcFs`,
-# `ProcessHandle`, the pty waker's eventfd).
-portable=(-p jetty-platform -p jetty-core -p jetty-protocol -p jetty-vt -p jetty-term -p jetty-dbus)
+# `ProcessHandle`, the pty waker's eventfd). Off Linux the latency probe builds only its stub; listing it keeps the stub
+# and its `cfg`-gated dependency table compiling.
+portable=(-p jetty-platform -p jetty-core -p jetty-protocol -p jetty-vt -p jetty-term -p jetty-dbus -p jetty-latency-probe)
 cargo clippy --locked --target x86_64-pc-windows-gnu "${portable[@]}" --features jetty-platform/window-session \
   -- -D warnings
 cargo clippy --locked --target aarch64-apple-darwin "${portable[@]}" -p jetty-config -p jetty-persist -p jetty-preview \

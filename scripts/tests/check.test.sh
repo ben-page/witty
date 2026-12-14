@@ -102,7 +102,7 @@ t_a_macos_build_break_fails_the_gate() {
   sandbox j; out="$(CARGO_FAILS=apple-darwin run)"; rc=$?
   line="$(grep -e '^clippy --locked --target aarch64-apple-darwin ' "$D/cargo.log")"
   every=1
-  for pkg in jetty-platform jetty-core jetty-protocol jetty-vt jetty-term jetty-dbus jetty-config jetty-persist \
+  for pkg in jetty-platform jetty-core jetty-protocol jetty-vt jetty-term jetty-dbus jetty-latency-probe jetty-config jetty-persist \
     jetty-preview jetty-render jetty-tray; do
     grep -q -e "-p $pkg " <<<"$line" || every=0
   done
@@ -136,8 +136,8 @@ t_the_gate_runs_every_step_in_order() {
     ( source "$D/tree/scripts/install.sh"
       while read -r _ pkg; do echo "clippy --locked -p $pkg -- -D warnings"; done < <(apps)
       while read -r name pkg; do [ "$name" = server ] || echo "tree --locked -p $pkg -e normal"; done < <(apps) )
-    echo "clippy --locked --target x86_64-pc-windows-gnu -p jetty-platform -p jetty-core -p jetty-protocol -p jetty-vt -p jetty-term -p jetty-dbus --features jetty-platform/window-session -- -D warnings"
-    echo "clippy --locked --target aarch64-apple-darwin -p jetty-platform -p jetty-core -p jetty-protocol -p jetty-vt -p jetty-term -p jetty-dbus -p jetty-config -p jetty-persist -p jetty-preview -p jetty-render -p jetty-tray --features jetty-platform/window-session -- -D warnings"
+    echo "clippy --locked --target x86_64-pc-windows-gnu -p jetty-platform -p jetty-core -p jetty-protocol -p jetty-vt -p jetty-term -p jetty-dbus -p jetty-latency-probe --features jetty-platform/window-session -- -D warnings"
+    echo "clippy --locked --target aarch64-apple-darwin -p jetty-platform -p jetty-core -p jetty-protocol -p jetty-vt -p jetty-term -p jetty-dbus -p jetty-latency-probe -p jetty-config -p jetty-persist -p jetty-preview -p jetty-render -p jetty-tray --features jetty-platform/window-session -- -D warnings"
     echo "doc --locked --workspace --no-deps"
     echo "test --locked --workspace"
     echo "deny --locked check"
