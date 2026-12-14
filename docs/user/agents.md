@@ -37,7 +37,8 @@ notification.
 - **Done** and **Failed** also come from the end of such a Working command: Failed when it exits with an error, Done
   otherwise. Jetty sees commands start and end through [shell integration](shell-integration.md).
 - **Gone quiet** comes from a program, not your shell, that printed for at least 2 seconds and then printed nothing for
-  30 seconds. Pauses under 30 seconds count as printing.
+  30 seconds. A pause of more than 2 seconds ends the stretch of printing, so a program that prints
+  only now and then never goes quiet.
 - **New output** comes from any output while the terminal is not on screen.
 
 When several apply, the loudest shows. The three times are settings: `[status]` in [settings](settings.md#status). A

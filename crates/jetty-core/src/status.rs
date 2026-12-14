@@ -38,10 +38,10 @@ pub fn loudest(it: impl IntoIterator<Item = Status>) -> Status {
 pub struct StatusThresholds {
     /// A foreground command running this long counts as working.
     pub long_running: Duration,
-    /// Silence this long after a busy spell is "gone quiet"; a burst continues across any gap
-    /// shorter than this.
+    /// Silence this long after a busy spell is "gone quiet".
     pub quiet_after: Duration,
-    /// Output must have flowed this long before silence counts as "went quiet".
+    /// Output must have flowed this long before silence counts as "went quiet". A burst also
+    /// ends at any pause longer than this; the next output starts a new burst.
     pub busy_min: Duration,
 }
 
@@ -386,7 +386,7 @@ impl StatusEngine {
             StatusInput::Output => {
                 self.gone_quiet = false;
                 self.burst = Some(match self.burst {
-                    Some(b) if now < b.last + self.t.quiet_after => Burst { last: now, ..b },
+                    Some(b) if now <= b.last + self.t.busy_min => Burst { last: now, ..b },
                     _ => Burst {
                         start: now,
                         last: now,

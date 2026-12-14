@@ -252,18 +252,30 @@ fn a_program_after_the_shells_return_counts_from_its_own_start() {
 }
 
 #[test]
-fn a_burst_spans_any_gap_shorter_than_quiet_after() {
+fn a_burst_ends_at_a_pause_longer_than_busy_min() {
+    // Pauses of 1 s (under busy_min of 2 s) keep one burst going: 0..2 s is a 2 s burst.
+    let mut e = engine();
+    e.apply(StatusInput::ForegroundShell(false), secs(0));
+    e.apply(StatusInput::Output, secs(0));
+    e.apply(StatusInput::Output, secs(1));
+    e.apply(StatusInput::Output, secs(2));
+    assert_eq!(e.next_deadline(), Some(secs(32)));
+    assert!(e.tick(secs(32)));
+    assert_eq!(e.status(), Status::GoneQuiet);
+
+    // A pause of exactly busy_min continues the burst ("longer than" excludes equal).
+    let mut e = engine();
+    e.apply(StatusInput::ForegroundShell(false), secs(0));
+    e.apply(StatusInput::Output, secs(0));
+    e.apply(StatusInput::Output, secs(2));
+    assert_eq!(e.next_deadline(), Some(secs(32)));
+
+    // A pause over busy_min ends the burst: two zero-length bursts never go quiet.
     let mut e = engine();
     e.apply(StatusInput::ForegroundShell(false), secs(0));
     e.apply(StatusInput::Output, secs(0));
     e.apply(StatusInput::Output, secs(29));
-    assert_eq!(e.next_deadline(), Some(secs(59)));
-    assert!(e.tick(secs(59)));
-    assert_eq!(e.status(), Status::GoneQuiet);
-
-    let mut e = engine();
-    e.apply(StatusInput::ForegroundShell(false), secs(0));
-    e.apply(StatusInput::Output, secs(0));
-    e.apply(StatusInput::Output, secs(31));
     assert_eq!(e.next_deadline(), None);
+    assert!(!e.tick(secs(3600)));
+    assert_ne!(e.status(), Status::GoneQuiet);
 }
