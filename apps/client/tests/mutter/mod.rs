@@ -10,8 +10,8 @@
 //! bus, a keyboard session held open on a connection of the desk's own (mutter ends a session whose client leaves the
 //! bus). They reach the focused window as a person's keys do, with real input serials, so a window's activation
 //! token comes from the compositor as it does for a person. Keyboard input needs no screen cast, so no `PipeWire`.
-//! A new session drops its first key events (seen: a whole typed line lost), so the desk warms it up, and
-//! [`MutterDesk::typed_terminal`] types its command again until it arrives.
+//! A new session drops its first key events (seen: a whole typed line lost), so [`MutterDesk::typed_terminal`] types
+//! its command again until it arrives, and says how many rounds that took.
 //!
 //! Focus, two ways: mutter's own focus log (`MUTTER_DEBUG=focus` writes `FOCUS: * Focus --> W<n> (<title>)` each
 //! time the focus moves), and where typing goes: a command typed into the focused terminal writes that terminal's
@@ -23,7 +23,8 @@
 //!
 //! Teardown stops only what the desk started: every process whose environment holds the sandbox's
 //! `XDG_RUNTIME_DIR` (the windows, the server and keeper they started, mutter, its bus and whatever the bus
-//! activated, terminals), each opened by pidfd and checked again before it is signalled.
+//! activated, terminals), each opened by pidfd and checked again before it is signalled. A run killed before the desk
+//! drops (`SIGKILL`, a timeout) leaves them running; `grep -l XDG_RUNTIME_DIR=/tmp/jw /proc/*/environ` finds them.
 
 use std::ffi::OsString;
 use std::fmt::Write as _;
@@ -269,7 +270,44 @@ impl MutterDesk {
         self.wait_for(what, within, |d| {
             Ok(d.focused().filter(|w| Some(w.as_str()) != from))
         })
-        .with_context(|| format!("mutter's focus moves: {:?}", self.focus_history()))
+        .with_context(|| {
+            let history = self.focus_history();
+            if history.is_empty() {
+                format!(
+                    "mutter's log has no `{FOCUS_MARK}` line: did the format of `MUTTER_DEBUG=focus` change?"
+                )
+            } else {
+                format!("mutter's focus moves: {history:?}")
+            }
+        })
+    }
+
+    /// The `jetty` processes of the sandbox now (by `/proc/<pid>/comm` and the sandbox's `XDG_RUNTIME_DIR`), each
+    /// with its `XDG_ACTIVATION_TOKEN` (`None` when unset or empty): what each window was started with.
+    pub fn jetty_processes(&self) -> Vec<(u32, Option<String>)> {
+        let Ok(entries) = fs::read_dir("/proc") else {
+            return Vec::new();
+        };
+        let mut out = Vec::new();
+        for e in entries.flatten() {
+            let Some(pid) = e.file_name().to_str().and_then(|s| s.parse::<u32>().ok()) else {
+                continue;
+            };
+            let comm = fs::read_to_string(format!("/proc/{pid}/comm")).unwrap_or_default();
+            let Ok(env) = fs::read(format!("/proc/{pid}/environ")) else {
+                continue;
+            };
+            let mut vars = env.split(|b| *b == 0);
+            if comm.trim_end() != "jetty" || !vars.clone().any(|v| v == self.sweep.0.as_slice()) {
+                continue;
+            }
+            let token = vars
+                .find_map(|v| v.strip_prefix(b"XDG_ACTIVATION_TOKEN="))
+                .filter(|t| !t.is_empty())
+                .map(|t| String::from_utf8_lossy(t).into_owned());
+            out.push((pid, token));
+        }
+        out
     }
 
     /// Presses `chord` (each modifier down, the key down and up, the modifiers up).
@@ -279,9 +317,9 @@ impl MutterDesk {
 
     /// Types a command that writes its terminal's id (`JETTY_TERMINAL_ID`) into a file of the sandbox, and returns
     /// that id: the terminal the keyboard focus is in. The command goes again (after Ctrl+U clears the line), each
-    /// round given a second, until an id arrives within `within`. Each call writes a file of its own, so a command
-    /// of an earlier call that runs late cannot answer this one.
-    pub fn typed_terminal(&mut self, within: Duration) -> Result<u64> {
+    /// round given a second, until an id arrives within `within`; returns the id and the rounds it took. Each call
+    /// writes a file of its own, so a command of an earlier call that runs late cannot answer this one.
+    pub fn typed_terminal(&mut self, within: Duration) -> Result<(u64, u32)> {
         self.typed += 1;
         let file = self.sandbox.path().join(format!("typed-{}", self.typed));
         let line = format!("echo T$JETTY_TERMINAL_ID > {}", file.display());
@@ -299,7 +337,7 @@ impl MutterDesk {
                     .and_then(|t| t.strip_prefix('T'))
                     .and_then(|t| t.parse().ok())
                 {
-                    return Ok(id);
+                    return Ok((id, rounds));
                 }
                 thread::sleep(POLL);
             }
@@ -398,8 +436,8 @@ struct Keyboard {
 }
 
 impl Keyboard {
-    /// Connects to the bus at `bus` (as `uid`), creates and starts a session (mutter owns its bus names a moment
-    /// after its Wayland socket, so `CreateSession` goes again until the setup bound), and warms it up.
+    /// Connects to the bus at `bus` (as `uid`), and creates and starts a session (mutter owns its bus names a moment
+    /// after its Wayland socket, so `CreateSession` goes again until the setup bound).
     fn start(bus: &str, uid: u32) -> Result<Self> {
         let conn = jetty_dbus::Connection::open(&parse_addresses(bus.trim())?, uid)
             .context("connect to the private bus")?;
@@ -425,14 +463,7 @@ impl Keyboard {
             CALL,
         )
         .context("RemoteDesktop.Session.Start")?;
-        let kb = Self { conn, session };
-        // A new session drops its first events: Shift alone, which no window acts on, until it settles.
-        for _ in 0..5 {
-            kb.key(KEYSYM_SHIFT_L, true)?;
-            kb.key(KEYSYM_SHIFT_L, false)?;
-            thread::sleep(Duration::from_millis(100));
-        }
-        Ok(kb)
+        Ok(Self { conn, session })
     }
 
     /// Presses (`down`) or releases the key that types keysym `sym`.

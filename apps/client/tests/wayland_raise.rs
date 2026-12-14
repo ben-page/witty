@@ -4,15 +4,20 @@
 //!
 //! One test runs every case in order on one desk (one mutter, one server) and reports each case:
 //!
-//! 1. New Window (its default key binding) in window A: the window log says the new window was opened with a token
-//!    (`token=true`), mutter moves the focus to the new window (window B), and typing goes into B's terminal.
-//! 2. New Tab in B, then Move Tab to New Window (unbound by default; the sandbox's `config.toml` binds it): the window
-//!    log says `token=true`, mutter moves the focus to the new window, and typing goes into the moved tab's
-//!    terminal.
+//! 1. New Window (its default key binding) in window A: mutter moves the focus to the new window (window B), and
+//!    typing goes into B's terminal.
+//! 2. New Tab in B, then Move Tab to New Window (unbound by default; the sandbox's `config.toml` binds it): mutter
+//!    moves the focus to the new window, and typing goes into the moved tab's terminal.
 //!
-//! What it does not prove: that the token is what gives the new window the focus. mutter's default
-//! `focus-new-windows` (`smart`) focuses a new window started with no token too (a `jetty` started by hand while A
-//! had the focus took it), and under `strict` it focused neither kind. The token check is the window log's.
+//! In each case the token is checked on both sides of the launch: the opener got one from mutter (its window log's
+//! `opening a window … token=true`, written before the launch) and the new window's process was started with one
+//! (`XDG_ACTIVATION_TOKEN` in its `/proc/<pid>/environ`).
+//!
+//! What it does not prove: that the new window hands the token to mutter, or that the token is what gives it the
+//! focus. mutter's default `focus-new-windows` (`smart`) focuses a new window started with no token too (a `jetty`
+//! started by hand while A had the focus took it). Under `strict`, headless mutter 51 focused no new window, with a
+//! token or without: neither Jetty's nor a GTK 4 window opened with a token from a focused GTK 4 window (mutter
+//! logged `not taking focus` and startup id `(none)` for each), so `strict` cannot tell them apart either.
 //! A tab dropped outside its window is not driven here (a pointer drag across windows): the hand check covers it.
 //!
 //! The test is `#[ignore]`d: it needs mutter (with its `RemoteDesktop` API), dbus-run-session and lavapipe, which the
@@ -75,6 +80,10 @@ struct Win {
     id: String,
     /// The terminal typing reaches in it.
     terminal: u64,
+    /// How many rounds of typing that took ([`MutterDesk::typed_terminal`]): 1 unless keys were lost.
+    rounds: u32,
+    /// Its process's `XDG_ACTIVATION_TOKEN` (A, started by the test, has none).
+    token: Option<String>,
 }
 
 /// The windows the cases share.
@@ -129,10 +138,15 @@ fn setup(desk: &mut MutterDesk, w: &mut Windows) -> Result<()> {
     ))?;
     desk.open(LOG, &["--new-workspace", "--name", ALPHA])?;
     let id = desk.wait_focus_away("window A to have the focus once mapped", None, APPEAR)?;
-    let terminal = desk
+    let (terminal, rounds) = desk
         .typed_terminal(APPEAR)
         .context("typing into window A")?;
-    w.a = Some(Win { id, terminal });
+    w.a = Some(Win {
+        id,
+        terminal,
+        rounds,
+        token: None,
+    });
     Ok(())
 }
 
@@ -141,10 +155,16 @@ fn need(win: Option<&Win>, what: &str) -> Result<Win> {
         .with_context(|| format!("not run: {what} did not open"))
 }
 
-/// Presses `chord` in the focused window `from`, then checks the window it opens: its opening carries a token, it
-/// takes the focus from `from`, and typing reaches a terminal in it, returned with mutter's id for it.
+/// Presses `chord` in the focused window `from`, then checks the window it opens: the opener had a token for it
+/// (the window log's `token=true`), it takes the focus from `from`, typing reaches a terminal in it, and its process
+/// was started with that token (`XDG_ACTIVATION_TOKEN` in its environment). Returns it.
 fn opens_focused(desk: &mut MutterDesk, what: &str, from: &Win, chord: &Chord) -> Result<Win> {
     let known = desk.openings(LOG).len();
+    let processes: Vec<u32> = desk
+        .jetty_processes()
+        .into_iter()
+        .map(|(pid, _)| pid)
+        .collect();
     desk.press(chord)?;
     let opening = desk.wait_opening(&format!("{what} to be opened"), LOG, known)?;
     ensure!(
@@ -154,13 +174,13 @@ fn opens_focused(desk: &mut MutterDesk, what: &str, from: &Win, chord: &Chord) -
     let id = desk
         .wait_focus_away(&format!("{what} to have the focus"), Some(&from.id), APPEAR)
         .with_context(|| match desk.typed_terminal(TYPED) {
-            Ok(t) => format!(
+            Ok((t, _)) => format!(
                 "typing went to terminal {t} (the old window's is {})",
                 from.terminal
             ),
             Err(e) => format!("typing reached no terminal: {e:#}"),
         })?;
-    let terminal = desk
+    let (terminal, rounds) = desk
         .typed_terminal(TYPED)
         .context("typing into the new window")?;
     let now = desk.focused();
@@ -168,7 +188,26 @@ fn opens_focused(desk: &mut MutterDesk, what: &str, from: &Win, chord: &Chord) -
         now.as_deref() == Some(id.as_str()),
         "the focus moved on from {what} ({id}) to {now:?}"
     );
-    Ok(Win { id, terminal })
+    // Read once the window has the focus, so the new process has long since run `jetty` (not a fork of its opener
+    // with the opener's environment).
+    let new: Vec<(u32, Option<String>)> = desk
+        .jetty_processes()
+        .into_iter()
+        .filter(|(pid, _)| !processes.contains(pid))
+        .collect();
+    let [(pid, token)] = new.as_slice() else {
+        bail!("{what}: not one new jetty process but {new:?}");
+    };
+    ensure!(
+        token.is_some(),
+        "{what}'s process {pid} was started with no XDG_ACTIVATION_TOKEN"
+    );
+    Ok(Win {
+        id,
+        terminal,
+        rounds,
+        token: token.clone(),
+    })
 }
 
 /// Case 1: New Window's default chord in A: the new window opens with a token, has the focus, and typing reaches its
@@ -187,8 +226,9 @@ fn new_window_opens_focused(desk: &mut MutterDesk, w: &mut Windows) -> Result<St
         a.terminal
     );
     let seen = format!(
-        "{} has the focus, typing reaches its terminal {} (A: {}, terminal {})",
-        b.id, b.terminal, a.id, a.terminal
+        "{} has the focus, typing reaches its terminal {} in {} round(s) (A: {}, terminal {}, {} round(s)), \
+         started with token {:?}",
+        b.id, b.terminal, b.rounds, a.id, a.terminal, a.rounds, b.token
     );
     w.b = Some(b);
     Ok(seen)
@@ -202,7 +242,7 @@ fn move_tab_to_new_window_opens_focused(desk: &mut MutterDesk, w: &Windows) -> R
     // The new tab comes from the server after the key: until typing reaches it, it goes again.
     let deadline = Instant::now() + APPEAR;
     let tab = loop {
-        let t = desk
+        let (t, _) = desk
             .typed_terminal(TYPED)
             .context("typing into B's new tab")?;
         if t != b.terminal {
@@ -225,7 +265,8 @@ fn move_tab_to_new_window_opens_focused(desk: &mut MutterDesk, w: &Windows) -> R
         moved.terminal
     );
     Ok(format!(
-        "{} has the focus, typing reaches the moved tab's terminal {tab} (B: {})",
-        moved.id, b.id
+        "{} has the focus, typing reaches the moved tab's terminal {tab} in {} round(s) (B: {}), started with \
+         token {:?}",
+        moved.id, moved.rounds, b.id, moved.token
     ))
 }
