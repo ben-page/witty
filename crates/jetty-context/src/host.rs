@@ -36,6 +36,10 @@ const DEFAULT_STOP_WAIT: Duration = Duration::from_secs(3);
 /// second, so a provider answering "retry after 0" cannot busy-loop it; it does not make each pass cheap.
 const MIN_REFRESH: Duration = Duration::from_millis(1);
 
+/// The longest the host's own intervals run (the poll and the refresh spacing), so that no `Instant + Duration`
+/// the host computes can overflow.
+const MAX_INTERVAL: Duration = Duration::from_hours(24);
+
 /// Ends the thread's completion signal when the thread body returns or unwinds.
 struct Finished(#[allow(dead_code)] Sender<()>);
 
@@ -249,8 +253,8 @@ impl Host {
         cfg: HostConfig,
     ) -> Self {
         let cfg = HostConfig {
-            watch_poll: cfg.watch_poll.max(MIN_REFRESH),
-            refresh_min: cfg.refresh_min.max(MIN_REFRESH),
+            watch_poll: cfg.watch_poll.clamp(MIN_REFRESH, MAX_INTERVAL),
+            refresh_min: cfg.refresh_min.clamp(MIN_REFRESH, MAX_INTERVAL),
             ..cfg
         };
         Self {
@@ -423,8 +427,11 @@ impl Host {
                     let Some(tracked) = self.terminals.get_mut(&t) else {
                         continue;
                     };
-                    // `due` stays: a refresh coalesced into this resolve still owes its trailing one.
+                    // `due` stays: a refresh coalesced into this resolve still owes its trailing one, which waits
+                    // `refresh_min` after this resolve, not after the drain that coalesced it.
                     tracked.last_resolve = Some(started);
+                    let trailing = started + self.cfg.refresh_min;
+                    tracked.due = tracked.due.map(|due| due.max(trailing));
                     let (ctx, watch) = match resolved {
                         Resolved::Known(ctx, watch) => (ctx, watch),
                         Resolved::Unknown(at) => {
@@ -455,6 +462,8 @@ impl Host {
                     } else {
                         None
                     };
+                    // The baseline is read after the provider read the file, so a change in between is not seen
+                    // as one: it is noticed at the file's next change, or at the next refresh.
                     for file in &watch {
                         if !self.mtimes.contains_key(file) {
                             self.mtimes.insert(file.clone(), modified(file));
