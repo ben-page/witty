@@ -7,7 +7,7 @@ use egui::{Color32, Rect, Ui, pos2, vec2};
 
 use super::{BarLead, Drawn, GAP, TAB_H, TabBarModel, drag};
 use crate::command::Command;
-use crate::new_button::{PINNED_W, new_button, pinned_new_buttons};
+use crate::new_button::{NewLabel, PINNED_W, new_tab_control};
 use crate::tab_drag::Bounds;
 
 /// Draws `model`'s rows, by its style, with the lead before row one's
@@ -31,8 +31,16 @@ pub(super) fn draw_rows(
     // change the tab bar's size: nothing moves on a state change.
     ui.spacing_mut().scroll = ScrollStyle::floating();
     if bounds.wrap {
-        let pinned =
-            |ui: &mut Ui| pinned_new_buttons(ui, m.profiles, m.shortcuts, &m.facts, m.colors);
+        let pinned = |ui: &mut Ui| {
+            new_tab_control(
+                ui,
+                m.profiles,
+                m.shortcuts,
+                &m.facts,
+                m.colors,
+                NewLabel::Glyph,
+            )
+        };
         let rows = WrapRows {
             rows,
             max_height: m.max_height,
@@ -43,7 +51,16 @@ pub(super) fn draw_rows(
         };
         wrap_rows(ui, &rows, lead, place, &pinned)
     } else {
-        let new = |ui: &mut Ui| new_button(ui, m.profiles, m.shortcuts, &m.facts, m.colors);
+        let new = |ui: &mut Ui| {
+            new_tab_control(
+                ui,
+                m.profiles,
+                m.shortcuts,
+                &m.facts,
+                m.colors,
+                NewLabel::Text,
+            )
+        };
         scroll_row(ui, rows, bounds.width, scroll_to, lead, place, &new)
     }
 }

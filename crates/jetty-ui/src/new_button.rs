@@ -1,21 +1,16 @@
-//! The tab bar's split "New" button: `+ New` opens a tab with the default
-//! profile, `▾` lists the profiles, New Window (not in single window mode)
-//! and the splits.
+//! The tab bar's split new-tab control ([`new_tab_control`]): the main half
+//! opens a tab with the default profile, `▾` lists the profiles, New Window
+//! (not in single window mode) and the splits.
 //!
-//! One unit after the last tab: a framed button, as the workspace switcher
-//! is, filled and bordered at rest with a divider in the border's colour
-//! between the halves, the whole button a step raised while the pointer is
-//! over either half or the list is open.
-//!
-//! Wrap style draws a square "+" and a narrow "▾" instead, each a framed
-//! button raised under the pointer ([`pinned_new_buttons`]); they do the
-//! same. They follow the last tab, and wait at the tab bar's right end while
-//! a tab is dragged or the bottom row is scrolled out of view (see
-//! `tabs::wrap_rows`).
+//! One unit after the last tab, dressed as a resting tab: its fill and
+//! border, with a divider in the border's colour between the halves. Only
+//! the half under the pointer (or the `▾` half while its list is open) takes
+//! the hovered tab's fill. Scroll style labels the main half "+ New" and
+//! follows the tabs; Wrap style labels it with a bare "+", and the control
+//! follows the last tab, waiting at the tab bar's right end while a tab is
+//! dragged or the bottom row is scrolled out of view (see `tabs::wrap_rows`).
 
-use egui::{
-    Align2, CornerRadius, Id, Painter, Rect, Sense, Stroke, StrokeKind, TextStyle, Ui, pos2, vec2,
-};
+use egui::{Align2, CornerRadius, Id, Rect, Sense, Stroke, StrokeKind, TextStyle, Ui, pos2, vec2};
 use jetty_config::{Action, Chord};
 
 use crate::chords::chord_label;
@@ -46,9 +41,8 @@ const PINNED_LIST_NAME: &str = "New tab from a profile";
 const PINNED_LIST_W: f32 = 20.0;
 /// The width the pinned "+" and "▾" buttons take together.
 pub const PINNED_W: f32 = TAB_H + PINNED_LIST_W;
-/// Length and width of each stroke of the pinned "+".
-const PLUS_ARM: f32 = 10.0;
-const PLUS_STROKE: f32 = 1.6;
+/// The bare "+" of Wrap style's control.
+const GLYPH: &str = "+";
 
 /// The table commands of the "▾" list, after the profiles, in order.
 const COMMANDS: [CommandId; 3] = [
@@ -122,6 +116,42 @@ impl NewShortcuts {
     }
 }
 
+/// Which mark the main half carries: Wrap style's bare "+" or Scroll
+/// style's "+ New".
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NewLabel {
+    /// A bare "+" in a square half.
+    Glyph,
+    /// "+ New".
+    Text,
+}
+
+impl NewLabel {
+    /// The main half's text.
+    const fn text(self) -> &'static str {
+        match self {
+            Self::Glyph => GLYPH,
+            Self::Text => LABEL,
+        }
+    }
+
+    /// The main half's name.
+    const fn main_name(self) -> &'static str {
+        match self {
+            Self::Glyph => PLUS_NAME,
+            Self::Text => MAIN_NAME,
+        }
+    }
+
+    /// The list half's name.
+    const fn list_name(self) -> &'static str {
+        match self {
+            Self::Glyph => PINNED_LIST_NAME,
+            Self::Text => LIST_NAME,
+        }
+    }
+}
+
 /// Widths of the two halves.
 #[derive(Clone, Copy, PartialEq)]
 struct Halves {
@@ -129,10 +159,11 @@ struct Halves {
     list: f32,
 }
 
-/// The two halves' widths. Measured once per font and pixel density and
-/// kept in the context, so a frame allocates nothing for it, and the same
-/// whatever the pointer does (the bar never reflows on hover).
-fn halves(ui: &Ui) -> Halves {
+/// The widths of the "+ New" control's halves. Measured once per font and
+/// pixel density and kept in the context, so a frame allocates nothing for
+/// it, and the same whatever the pointer does (the bar never reflows on
+/// hover).
+fn text_halves(ui: &Ui) -> Halves {
     let font = TextStyle::Button.resolve(ui.style());
     let key = (font.size.to_bits(), ui.ctx().pixels_per_point().to_bits());
     let id = Id::unique("jetty-new-button-width");
@@ -155,146 +186,130 @@ fn halves(ui: &Ui) -> Halves {
     h
 }
 
-/// The width the button takes in the tab bar.
+/// The halves' widths for `label`: the glyph's are fixed, the text's are
+/// measured.
+fn halves(ui: &Ui, label: NewLabel) -> Halves {
+    match label {
+        NewLabel::Glyph => Halves {
+            main: TAB_H,
+            list: PINNED_LIST_W,
+        },
+        NewLabel::Text => text_halves(ui),
+    }
+}
+
+/// The width the "+ New" control takes in the tab bar.
 #[must_use]
 pub fn button_width(ui: &Ui) -> f32 {
-    let h = halves(ui);
+    let h = halves(ui, NewLabel::Text);
     h.main + h.list
 }
 
-/// Draws the button; returns the command the user chose, if any. `facts`
-/// are the window's (the splits act on its focused pane).
-pub fn new_button(
+/// Draws the split control: the main half opens a tab with the default
+/// profile, the "▾" half lists the profiles. Both tab styles use it and
+/// differ only in `label`. Returns the command the user chose, if any.
+/// `facts` are the window's (the splits act on its focused pane).
+///
+/// It is one rounded shape dressed as a resting tab, with a divider inside
+/// it; under the pointer (and while the list is open) only the half
+/// concerned takes the hovered tab's fill, so nothing moves or changes size.
+pub fn new_tab_control(
     ui: &mut Ui,
     profiles: &[ProfileLabel],
     shortcuts: &NewShortcuts,
     facts: &WindowFacts<'_>,
     colors: &ChromeColors,
+    label: NewLabel,
 ) -> Option<Command> {
-    let h = halves(ui);
+    let h = halves(ui, label);
     let (rect, _) = ui.allocate_exact_size(vec2(h.main + h.list, TAB_H), Sense::hover());
     let split = rect.left() + h.main;
     let main_rect = Rect::from_min_max(rect.min, pos2(split, rect.bottom()));
     let list_rect = Rect::from_min_max(pos2(split, rect.top()), rect.max);
-    let id = ui.scope_id().with("jetty-new-button");
+    let id = ui.scope_id().with("jetty-new-tab-control");
+    let (main_name, list_name) = (label.main_name(), label.list_name());
     let main = ui
         .interact(main_rect, id.with("main"), Sense::click())
         .on_hover_ui(|ui| {
-            ui.label(MAIN_NAME);
+            ui.label(main_name);
         });
     let list = ui
         .interact(list_rect, id.with("list"), Sense::click())
         .on_hover_ui(|ui| {
-            ui.label(LIST_NAME);
+            ui.label(list_name);
         });
     // Painted by hand, so named for assistive technology here. The tooltips
     // are built only when shown: no string per frame.
-    for (half, name) in [(&main, MAIN_NAME), (&list, LIST_NAME)] {
+    for (half, name) in [(&main, main_name), (&list, list_name)] {
         half.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, name));
     }
     let open = egui::Popup::is_id_open(ui.ctx(), egui::Popup::default_response_id(&list));
-    let hot = main.hovered() || list.hovered() || open;
 
     let painter = ui.painter();
-    framed(painter, rect, hot, colors);
+    let edge = Stroke::new(EDGE_W, colors.tab_edge);
+    painter.rect(
+        rect,
+        CornerRadius::same(RADIUS),
+        colors.tab,
+        edge,
+        StrokeKind::Inside,
+    );
+    // The lit half is filled inside the border, rounded at the control's
+    // own corners only.
+    let fill_half = |half: Rect, left: bool| {
+        let inner = half.shrink(EDGE_W);
+        let r = RADIUS.saturating_sub(1);
+        let corners = if left {
+            CornerRadius {
+                nw: r,
+                sw: r,
+                ne: 0,
+                se: 0,
+            }
+        } else {
+            CornerRadius {
+                nw: 0,
+                sw: 0,
+                ne: r,
+                se: r,
+            }
+        };
+        painter.rect_filled(inner, corners, colors.tab_hover);
+    };
+    if main.hovered() {
+        fill_half(main_rect, true);
+    }
+    if list.hovered() || open {
+        fill_half(list_rect, false);
+    }
     let x = split.round();
     painter.line_segment(
         [
             pos2(x, rect.top() + DIVIDER_INSET),
             pos2(x, rect.bottom() - DIVIDER_INSET),
         ],
-        Stroke::new(EDGE_W, colors.button_edge),
+        edge,
     );
+    // `tab_text` is the colour a resting tab's own title uses, guarded
+    // against both `tab` and `tab_hover`.
     let font = TextStyle::Button.resolve(ui.style());
-    // `text` and `strong` read on both fills. The rule: while the button is
-    // hot (a half hovered, or the list open) a half is `strong` unless the
-    // pointer is on the other half, which is then the one that is `strong`.
-    // So while the list is open with the pointer away from the button, both
-    // halves are `strong`; at rest both are `text`.
-    let ink = |on: bool| if on { colors.strong } else { colors.text };
     painter.text(
         main_rect.center(),
         Align2::CENTER_CENTER,
-        LABEL,
+        label.text(),
         font.clone(),
-        ink(hot && !list.hovered()),
+        colors.tab_text,
     );
     painter.text(
         list_rect.center(),
         Align2::CENTER_CENTER,
         ARROW,
         font,
-        ink(hot && !main.hovered()),
+        colors.tab_text,
     );
 
     let picked = main.clicked().then_some(Command::NewTab);
     list_menu(&list, profiles, shortcuts, facts, colors).or(picked)
-}
-
-/// Wrap style's pinned buttons, side by side: a square "+" that opens a tab
-/// with the default profile, and a narrow "▾" that lists the profiles (see
-/// [`new_button`]). Returns the command the user chose, if any.
-pub fn pinned_new_buttons(
-    ui: &mut Ui,
-    profiles: &[ProfileLabel],
-    shortcuts: &NewShortcuts,
-    facts: &WindowFacts<'_>,
-    colors: &ChromeColors,
-) -> Option<Command> {
-    let (rect, _) = ui.allocate_exact_size(vec2(PINNED_W, TAB_H), Sense::hover());
-    let plus_rect = Rect::from_min_size(rect.min, vec2(TAB_H, TAB_H));
-    let list_rect = Rect::from_min_max(pos2(plus_rect.right(), rect.top()), rect.max);
-    let id = ui.scope_id().with("jetty-pinned-new");
-    let plus = ui
-        .interact(plus_rect, id.with("plus"), Sense::click())
-        .on_hover_ui(|ui| {
-            ui.label(PLUS_NAME);
-        });
-    let list = ui
-        .interact(list_rect, id.with("list"), Sense::click())
-        .on_hover_ui(|ui| {
-            ui.label(PINNED_LIST_NAME);
-        });
-    // Painted by hand, so named for assistive technology here.
-    for (button, name) in [(&plus, PLUS_NAME), (&list, PINNED_LIST_NAME)] {
-        button.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, name));
-    }
-    let open = egui::Popup::is_id_open(ui.ctx(), egui::Popup::default_response_id(&list));
-
-    let painter = ui.painter();
-    // Each rests framed and is raised a step under the pointer (the "▾"
-    // while its list is open too), its mark `strong` then.
-    let ink = |hot: bool| if hot { colors.strong } else { colors.text };
-    framed(painter, plus_rect, plus.hovered(), colors);
-    let (c, arm) = (plus_rect.center(), PLUS_ARM / 2.0);
-    let stroke = Stroke::new(PLUS_STROKE, ink(plus.hovered()));
-    painter.line_segment([c - vec2(arm, 0.0), c + vec2(arm, 0.0)], stroke);
-    painter.line_segment([c - vec2(0.0, arm), c + vec2(0.0, arm)], stroke);
-    let hot = list.hovered() || open;
-    framed(painter, list_rect, hot, colors);
-    let ink = ink(hot);
-    let font = TextStyle::Button.resolve(ui.style());
-    painter.text(list_rect.center(), Align2::CENTER_CENTER, ARROW, font, ink);
-
-    let picked = plus.clicked().then_some(Command::NewTab);
-    list_menu(&list, profiles, shortcuts, facts, colors).or(picked)
-}
-
-/// A framed button's fill and border over `rect`: the button fill at rest,
-/// a step raised while `hot`.
-fn framed(painter: &Painter, rect: Rect, hot: bool, colors: &ChromeColors) {
-    let fill = if hot {
-        colors.button_hover
-    } else {
-        colors.button
-    };
-    painter.rect(
-        rect,
-        CornerRadius::same(RADIUS),
-        fill,
-        Stroke::new(EDGE_W, colors.button_edge),
-        StrokeKind::Inside,
-    );
 }
 
 /// The "▾" list, opened by a click on `list`: the profiles, New Window and
@@ -340,10 +355,16 @@ mod tests {
     use jetty_config::WindowMode;
     use jetty_protocol::{SplitDir, TerminalId};
 
-    /// Runs `new_button` in headless frames, clicks at the point `click`
+    /// The width the control takes for `label`.
+    fn width(ui: &Ui, label: NewLabel) -> f32 {
+        let h = halves(ui, label);
+        h.main + h.list
+    }
+
+    /// Runs `new_tab_control` in headless frames, clicks at the point `click`
     /// picks in the button's rect, and returns the labels of the widgets
     /// reported clicked.
-    fn clicked_labels(click: impl Fn(Rect) -> egui::Pos2) -> Vec<String> {
+    fn clicked_labels(label: NewLabel, click: impl Fn(Rect) -> egui::Pos2) -> Vec<String> {
         let mut h = HeadlessUi::new(vec2(1440.0, 900.0));
         let colors = crate::chrome::chrome_colors(&jetty_config::ColorScheme::default());
         let area = std::cell::Cell::new(Rect::NOTHING);
@@ -351,14 +372,15 @@ mod tests {
             h.frame(events, |ui| {
                 ui.horizontal(|ui| {
                     let start = ui.cursor().min;
-                    let _ = new_button(
+                    let _ = new_tab_control(
                         ui,
                         &[],
                         &NewShortcuts::default(),
                         &WindowFacts::empty(),
                         &colors,
+                        label,
                     );
-                    area.set(Rect::from_min_size(start, vec2(button_width(ui), TAB_H)));
+                    area.set(Rect::from_min_size(start, vec2(width(ui, label), TAB_H)));
                 });
             })
         };
@@ -377,14 +399,21 @@ mod tests {
 
     #[test]
     fn both_halves_name_themselves() {
-        assert_eq!(
-            clicked_labels(|r| pos2(r.left() + 4.0, r.center().y)),
-            vec!["New Tab".to_owned()]
-        );
-        assert_eq!(
-            clicked_labels(|r| pos2(r.right() - 4.0, r.center().y)),
-            vec!["New…".to_owned()]
-        );
+        for (label, names) in [
+            (NewLabel::Text, ["New Tab", "New…"]),
+            (NewLabel::Glyph, ["New tab", "New tab from a profile"]),
+        ] {
+            assert_eq!(
+                clicked_labels(label, |r| pos2(r.left() + 4.0, r.center().y)),
+                vec![names[0].to_owned()],
+                "{label:?}"
+            );
+            assert_eq!(
+                clicked_labels(label, |r| pos2(r.right() - 4.0, r.center().y)),
+                vec![names[1].to_owned()],
+                "{label:?}"
+            );
+        }
     }
 
     #[test]
@@ -495,7 +524,14 @@ mod tests {
             let drawn = h.frame(events, |ui| {
                 ui.horizontal(|ui| {
                     let start = ui.cursor().min;
-                    picked = new_button(ui, &[], &NewShortcuts::default(), facts, &colors);
+                    picked = new_tab_control(
+                        ui,
+                        &[],
+                        &NewShortcuts::default(),
+                        facts,
+                        &colors,
+                        NewLabel::Text,
+                    );
                     area.set(Rect::from_min_size(start, vec2(button_width(ui), TAB_H)));
                 });
             });
@@ -512,7 +548,7 @@ mod tests {
     }
 
     #[test]
-    fn the_new_button_s_splits_are_disabled_without_a_focused_pane() {
+    fn the_new_tab_control_s_splits_are_disabled_without_a_focused_pane() {
         let t = TerminalId::from(7);
         for label in ["Split Right", "Split Down"] {
             assert_eq!(pick_from_list(&showing(None), label), None, "{label}");
@@ -532,31 +568,35 @@ mod tests {
         );
     }
 
-    /// What one frame of the button drew.
+    /// What one frame of the control drew.
     struct Drawn {
-        /// The width the button took.
+        /// The width the control took.
         width: f32,
-        /// `button_width` for the same frame.
+        /// What the control reserves for the same frame.
         reserved: f32,
-        /// Every filled rect's fill and border, in paint order.
-        fills: Vec<(egui::Color32, Stroke)>,
-        /// The `+ New` and `▾` text colours.
+        /// Every filled rect: its rect, fill and border, in paint order.
+        fills: Vec<(Rect, egui::Color32, Stroke)>,
+        /// Every line segment: its points and stroke.
+        lines: Vec<([egui::Pos2; 2], Stroke)>,
+        /// The main half's and the `▾`'s text colours.
         inks: (egui::Color32, egui::Color32),
     }
 
-    /// A headless window with the button, driven frame by frame.
+    /// A headless window with the control, driven frame by frame.
     struct Rig {
         headless: std::cell::RefCell<HeadlessUi>,
         colors: ChromeColors,
         area: std::cell::Cell<Rect>,
+        label: NewLabel,
     }
 
     impl Rig {
-        fn new() -> Self {
+        fn new(label: NewLabel) -> Self {
             let rig = Self {
                 headless: std::cell::RefCell::new(HeadlessUi::new(vec2(1440.0, 900.0))),
                 colors: crate::chrome::chrome_colors(&jetty_config::ColorScheme::default()),
                 area: std::cell::Cell::new(Rect::NOTHING),
+                label,
             };
             let _ = rig.frame(vec![]); // installs the fonts
             rig
@@ -568,26 +608,29 @@ mod tests {
             let out = self.headless.borrow_mut().frame(events, |ui| {
                 let r = ui.horizontal(|ui| {
                     let start = ui.cursor().min;
-                    let _ = new_button(
+                    let _ = new_tab_control(
                         ui,
                         &[],
                         &NewShortcuts::default(),
                         &WindowFacts::empty(),
                         &self.colors,
+                        self.label,
                     );
-                    reserved = button_width(ui);
+                    reserved = width_of(ui, self.label);
                     self.area
                         .set(Rect::from_min_size(start, vec2(reserved, TAB_H)));
                 });
                 width = r.response.rect.width();
             });
             let mut fills = Vec::new();
+            let mut lines = Vec::new();
             let mut texts = Vec::new();
             for s in &out.shapes {
                 match &s.shape {
                     egui::Shape::Rect(r) if r.fill != egui::Color32::TRANSPARENT => {
-                        fills.push((r.fill, r.stroke));
+                        fills.push((r.rect, r.fill, r.stroke));
                     }
+                    egui::Shape::LineSegment { points, stroke } => lines.push((*points, *stroke)),
                     egui::Shape::Text(t) => {
                         if let Some(sec) = t.galley.job.sections.first() {
                             texts.push((t.galley.text().to_owned(), sec.format.color));
@@ -606,7 +649,8 @@ mod tests {
                 width,
                 reserved,
                 fills,
-                inks: (ink(LABEL), ink(ARROW)),
+                lines,
+                inks: (ink(self.label.text()), ink(ARROW)),
             }
         }
 
@@ -640,82 +684,138 @@ mod tests {
         }
     }
 
+    fn width_of(ui: &Ui, label: NewLabel) -> f32 {
+        width(ui, label)
+    }
+
+    const AWAY: egui::Pos2 = pos2(500.0, 500.0);
+    const LABELS: [NewLabel; 2] = [NewLabel::Glyph, NewLabel::Text];
+
     #[test]
     fn the_reserved_width_is_the_same_hovered_open_or_at_rest() {
-        let rig = Rig::new();
-        let rest = rig.hover(pos2(500.0, 500.0));
-        assert!(rest.width > 0.0);
-        assert_eq!(
-            rest.width, rest.reserved,
-            "the button takes what it reserves"
-        );
-        let on_main = rig.hover(rig.left());
-        let on_list = rig.hover(rig.right());
-        let open = rig.open_list_and_leave();
-        for (state, d) in [("main", &on_main), ("list", &on_list), ("open", &open)] {
-            assert_eq!(d.width, rest.width, "drawn width, {state}");
-            assert_eq!(d.reserved, rest.reserved, "reserved width, {state}");
+        for label in LABELS {
+            let rig = Rig::new(label);
+            let rest = rig.hover(AWAY);
+            assert!(rest.width > 0.0, "{label:?}");
+            assert_eq!(
+                rest.width, rest.reserved,
+                "{label:?}: takes what it reserves"
+            );
+            let on_main = rig.hover(rig.left());
+            let on_list = rig.hover(rig.right());
+            let open = rig.open_list_and_leave();
+            for (state, d) in [("main", &on_main), ("list", &on_list), ("open", &open)] {
+                assert_eq!(d.width, rest.width, "{label:?}: drawn width, {state}");
+                assert_eq!(d.reserved, rest.reserved, "{label:?}: reserved, {state}");
+            }
         }
     }
 
     #[test]
-    fn the_button_rests_filled_and_bordered_and_is_raised_while_hot() {
-        let rig = Rig::new();
-        let c = rig.colors;
-        let edge = Stroke::new(1.0, c.button_edge);
-        let rest = rig.hover(pos2(500.0, 500.0));
-        assert_eq!(
-            rest.fills,
-            vec![(c.button, edge)],
-            "the framed button's look at rest"
-        );
-        let hot = vec![(c.button_hover, edge)];
-        assert_eq!(rig.hover(rig.left()).fills, hot, "on +New");
-        assert_eq!(rig.hover(rig.right()).fills, hot, "on the list");
-        assert_eq!(
-            rig.open_list_and_leave().fills,
-            hot,
-            "the open list keeps it"
-        );
+    fn the_wrap_width_is_the_pinned_width_the_layout_reads() {
+        let rig = Rig::new(NewLabel::Glyph);
+        assert_eq!(rig.hover(AWAY).width, PINNED_W);
     }
 
     #[test]
-    fn the_pinned_buttons_rest_filled_and_bordered() {
-        let mut h = HeadlessUi::new(vec2(400.0, 200.0));
-        let c = crate::chrome::chrome_colors(&jetty_config::ColorScheme::default());
-        let mut fills = Vec::new();
-        for _ in 0..2 {
-            let out = h.frame(vec![egui::Event::PointerMoved(pos2(390.0, 190.0))], |ui| {
-                let _ = pinned_new_buttons(
-                    ui,
-                    &[],
-                    &NewShortcuts::default(),
-                    &WindowFacts::empty(),
-                    &c,
-                );
-            });
-            fills = out
-                .shapes
-                .iter()
-                .filter_map(|s| match &s.shape {
-                    egui::Shape::Rect(r) if r.fill != egui::Color32::TRANSPARENT => {
-                        Some((r.fill, r.stroke))
-                    }
-                    _ => None,
-                })
-                .collect();
+    fn the_new_tab_control_is_one_shape() {
+        for label in LABELS {
+            let rig = Rig::new(label);
+            let c = rig.colors;
+            let rest = rig.hover(AWAY);
+            assert_eq!(rest.fills.len(), 1, "{label:?}: one filled rect");
+            let (shape, fill, border) = rest.fills[0];
+            assert_eq!(shape.height(), TAB_H, "{label:?}");
+            assert_eq!(fill, c.tab, "{label:?}");
+            assert_eq!(border, Stroke::new(1.0, c.tab_edge), "{label:?}");
+            assert_eq!(rest.lines.len(), 1, "{label:?}: one divider");
+            let ([a, b], line) = rest.lines[0];
+            assert_eq!(line, Stroke::new(1.0, c.tab_edge), "{label:?}");
+            assert_eq!(a.x, b.x, "{label:?}: vertical");
+            assert!(shape.x_range().contains(a.x), "{label:?}: inside");
+            assert_eq!(a.y - shape.top(), DIVIDER_INSET, "{label:?}: top inset");
+            assert_eq!(
+                shape.bottom() - b.y,
+                DIVIDER_INSET,
+                "{label:?}: bottom inset"
+            );
+            assert_eq!(rest.inks, (c.tab_text, c.tab_text), "{label:?}: text");
         }
-        let edge = Stroke::new(1.0, c.button_edge);
-        assert_eq!(fills, vec![(c.button, edge); 2], "\"+\" and \"▾\" at rest");
     }
 
     #[test]
-    fn text_is_strong_on_the_hot_half_and_both_while_the_list_is_open() {
-        let rig = Rig::new();
-        let (text, strong) = (rig.colors.text, rig.colors.strong);
-        assert_eq!(rig.hover(pos2(500.0, 500.0)).inks, (text, text), "rest");
-        assert_eq!(rig.hover(rig.left()).inks, (strong, text), "on +New");
-        assert_eq!(rig.hover(rig.right()).inks, (text, strong), "on the list");
-        assert_eq!(rig.open_list_and_leave().inks, (strong, strong), "open");
+    fn a_click_on_the_plus_half_opens_a_tab_and_on_the_arrow_half_opens_the_list() {
+        for label in LABELS {
+            let click = |at: fn(Rect) -> egui::Pos2| {
+                let mut h = HeadlessUi::new(vec2(1440.0, 900.0));
+                let colors = crate::chrome::chrome_colors(&jetty_config::ColorScheme::default());
+                let area = std::cell::Cell::new(Rect::NOTHING);
+                let mut frame = |events: Vec<egui::Event>| {
+                    let mut picked = None;
+                    let drawn = h.frame(events, |ui| {
+                        ui.horizontal(|ui| {
+                            let start = ui.cursor().min;
+                            picked = new_tab_control(
+                                ui,
+                                &[],
+                                &NewShortcuts::default(),
+                                &WindowFacts::empty(),
+                                &colors,
+                                label,
+                            );
+                            area.set(Rect::from_min_size(start, vec2(width(ui, label), TAB_H)));
+                        });
+                    });
+                    (picked, drawn)
+                };
+                let _ = frame(vec![]);
+                let _ = frame(vec![]);
+                let p = at(area.get());
+                let _ = frame(vec![egui::Event::PointerMoved(p)]);
+                let picked = frame(crate::test_events::click_at(p)).0;
+                let open = frame(vec![]).1.has_text("New Window");
+                (picked, open)
+            };
+            let on_plus = click(|r| pos2(r.left() + 4.0, r.center().y));
+            assert_eq!(on_plus, (Some(Command::NewTab), false), "{label:?}: +");
+            let on_arrow = click(|r| pos2(r.right() - 4.0, r.center().y));
+            assert_eq!(on_arrow, (None, true), "{label:?}: ▾ lists");
+        }
+    }
+
+    #[test]
+    fn only_the_half_under_the_pointer_lights() {
+        for label in LABELS {
+            let rig = Rig::new(label);
+            let c = rig.colors;
+            let rest = rig.hover(AWAY);
+            assert_eq!(rest.fills.len(), 1, "{label:?}: rest");
+            let split = rest.lines[0].0[0].x;
+            let base = rest.fills[0].0;
+            // The lit half's fill, and which half it covers.
+            let lit = |d: &Drawn| -> Vec<(bool, egui::Color32)> {
+                d.fills
+                    .iter()
+                    .skip(1)
+                    .map(|(r, f, _)| (r.center().x < split, *f))
+                    .collect()
+            };
+            let on_plus = rig.hover(rig.left());
+            assert_eq!(lit(&on_plus), vec![(true, c.tab_hover)], "{label:?}: on +");
+            let on_arrow = rig.hover(rig.right());
+            assert_eq!(
+                lit(&on_arrow),
+                vec![(false, c.tab_hover)],
+                "{label:?}: on ▾"
+            );
+            // The base shape is `tab` throughout, and nothing moves.
+            for d in [&on_plus, &on_arrow] {
+                assert_eq!(d.fills[0], (base, c.tab, Stroke::new(1.0, c.tab_edge)));
+                assert_eq!(d.lines, rest.lines, "{label:?}: the divider stays");
+            }
+            let open = rig.open_list_and_leave();
+            assert_eq!(lit(&open), vec![(false, c.tab_hover)], "{label:?}: open");
+            assert_eq!(open.inks, (c.tab_text, c.tab_text), "{label:?}: text stays");
+        }
     }
 }

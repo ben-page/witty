@@ -1511,18 +1511,12 @@ fn wrap_style_puts_the_new_buttons_after_the_last_tab() {
         list.right() < bar.ui.screen.x - 10.0,
         "not at the bar's right end: {list:?}"
     );
-    // The + is drawn as two strokes, inside the button.
-    let strokes = bar
-        .shapes
-        .iter()
-        .filter(|cs| match &cs.shape {
-            egui::Shape::LineSegment { points, stroke } => {
-                (stroke.width - 1.6).abs() < 0.01 && points.iter().all(|p| plus.contains(*p))
-            }
-            _ => false,
-        })
-        .count();
-    assert_eq!(strokes, 2, "the + glyph");
+    // The + is the bare glyph, centred in its half of the one control.
+    let glyph = bar.text_rects("+");
+    assert!(
+        glyph.len() == 1 && plus.contains_rect(glyph[0]),
+        "the + glyph: {glyph:?} in {plus:?}"
+    );
     let picked = click(&mut bar, &all, plus.center());
     assert_eq!(commands(picked), vec![Command::NewTab]);
     let picked = click(&mut bar, &all, list.center());

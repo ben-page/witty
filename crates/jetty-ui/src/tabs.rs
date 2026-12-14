@@ -6,9 +6,9 @@
 //! half hit, or last when dropped beside every row (see
 //! [`crate::tab_drag::insert_index`]), right-click opens the tab menu,
 //! "+ New" opens a new tab with the default profile, and "▾" beside it
-//! lists the profiles (see [`crate::new_button`]; Wrap style draws a "+"
-//! and a "▾" after the last tab instead, on the bottom row, the only row
-//! that leaves room for them).
+//! lists the profiles (see [`crate::new_button`]; Wrap style draws the same
+//! control with a bare "+" after the last tab instead, on the bottom row, the
+//! only row that leaves room for it).
 //! While a tab is dragged over the bar, it follows the pointer and the bar
 //! opens an empty slot at the gap a drop would put it in (see
 //! [`crate::tab_drag::flow`] and the `drag` module); over the bar's empty
