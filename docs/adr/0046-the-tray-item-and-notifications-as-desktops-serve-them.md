@@ -48,14 +48,14 @@ line's amendments.
 - Code: `ids` (`crates/jetty-tray/src/menu.rs`); the item's properties (`crates/jetty-dbus/src/sni/objects.rs`);
   `badge_rgba` and `composite_over` (`crates/jetty-tray/src/badge.rs`); the notification servers' bookkeeping
   (`crates/jetty-tray/src/service/servers.rs`, `crates/jetty-tray/src/service/follow.rs`); `EXIT_BUDGET`
-  (`apps/tray/src/exit.rs`); the `ay` arm of the decoder (`crates/jetty-dbus/src/wire.rs`).
+  (`apps/tray/src/exit.rs`); the `ay` arm of the decoder (`crates/jetty-dbus/src/wire/decode.rs`).
 - Tests: `ids_are_stable_across_rebuilds`, `no_id_changes_kind_when_the_menu_changes` and
   `terminals_beyond_the_id_range_are_left_to_the_overview` (`menu.rs`); `the_attention_icon_is_the_normal_icon`
   (`crates/jetty-dbus/src/sni/tests.rs`); `the_count_is_painted_into_every_icon_where_the_badge_is_opaque`
   (`crates/jetty-tray/src/dbus.rs`); `a_new_server_that_numbers_from_1_again_reveals_only_its_own`,
   `a_notification_the_replaced_server_answered_across_a_change_is_not_tracked`,
   `ending_closes_what_is_on_screen_before_returning`, `a_lost_bus_makes_no_close_calls` and
-  `a_hung_show_does_not_hold_the_exit_past_its_deadline` (`crates/jetty-tray/src/service/tests.rs`);
+  `a_hung_show_does_not_hold_the_exit_past_its_deadline` (`crates/jetty-tray/src/service/tests/exit.rs`);
   `a_show_the_new_server_answered_before_its_takeover_was_reported_is_tracked`,
   `a_retired_workers_late_answer_is_closed_at_the_server_that_gave_it` and
   `a_show_waiting_at_exit_is_closed_at_its_server_within_the_budget` (`crates/jetty-tray/src/service/tests/servers.rs`);
