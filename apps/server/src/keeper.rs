@@ -2,13 +2,18 @@
 //! to it as a server ([`connect`]) and is the [`TerminalKeeper`] the router registers and closes terminals with
 //! ([`KeeperLink`]). The starter's half, which asks the keeper to start a server, is `daemon::keeper`.
 //!
-//! Nothing here blocks the router: [`KeeperLink::register`] and [`KeeperLink::close`] only queue. Two threads own
-//! the socket (ADR-0011): `jetty-keeper-link-write` sends what is queued, and `jetty-keeper-link-read` takes what
-//! the keeper says: orphans and the end of their list for [`KeeperLink::take_orphans`], an orphan's exit code for
-//! that orphan's `exit` receiver, the answers to `List` (the terminals other servers hold, for the router's Overview,
-//! and the one [`KeeperLink::finish`] waits for), and the end of the connection. An
-//! orphan that comes once `take_orphans` has returned (the keeper's list was not whole) is handed to the router,
-//! which takes it over into the "Recovered" workspace (`KeeperEvents::late_orphan`); its exit code still reaches it.
+//! Nothing here blocks the router: [`KeeperLink::register`] and [`KeeperLink::close`] never wait. With nothing waiting
+//! to be sent, a message is sent on the caller's thread, so it is in the keeper's socket when the call returns, and
+//! the kernel delivers it, descriptors included, even if this process is killed next (#428). Otherwise, or when the
+//! socket is full, it joins a backlog behind everything sent before, so a `SIGKILL` while a backlog exists still loses
+//! what it holds (the newest terminal's `Register`, say). The backlog holds at most [`QUEUE_CAP`] messages; past it
+//! the link ends, as after a failed send (#431). Two threads own the socket (ADR-0011): `jetty-keeper-link-write`
+//! sends the backlog, and `jetty-keeper-link-read` takes what the keeper says: orphans and the end of their list for
+//! [`KeeperLink::take_orphans`], an orphan's exit code for that orphan's `exit` receiver, the answers to `List` (the
+//! terminals other servers hold, for the router's Overview, and the one [`KeeperLink::finish`] waits for), and the
+//! end of the connection. An orphan that comes once `take_orphans` has returned (the keeper's list was not whole) is
+//! handed to the router, which takes it over into the "Recovered" workspace (`KeeperEvents::late_orphan`); its exit
+//! code still reaches it.
 //!
 //! The link speaks the lower of the keeper's version and its own (`Welcome`), and sends only messages that version
 //! has. A packet it cannot read (a newer keeper's message, say) is skipped with a `warn`. When the router knows
@@ -16,10 +21,10 @@
 //! and build it is (`ServerInfo`; protocol 0 when it cannot), so a newer build offers an upgrade only for a server
 //! that can; the keeper's `HandoffRequested` (an upgrade's channel to the new server) goes to the router.
 //!
-//! When the keeper goes while the server runs, or a send to it fails, the link logs it at `warn`, reports it once
-//! (the router tells every window open then) and shuts the connection down; from then on
-//! every call does nothing. The server runs on, its terminals no longer protected from a crash; a later keeper is
-//! not used, since it would not be the server's parent.
+//! When the keeper goes while the server runs, a send to it fails or the backlog is full, the link logs it at `warn`,
+//! reports it once (the router tells every window open then) and shuts the connection down; from then on every call
+//! does nothing. The server runs on, its terminals no longer protected from a crash; a later keeper is not used,
+//! since it would not be the server's parent.
 //!
 //! The file stays whole: its reader (`read`) and its takes (`take`) are their own modules, and what is left is the
 //! link itself (its connect, its queue, its loss and its writer) and the [`TerminalKeeper`] it is.
@@ -28,7 +33,7 @@ use std::collections::HashMap;
 use std::os::fd::{AsFd, BorrowedFd, OwnedFd};
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -36,7 +41,8 @@ use anyhow::{Context, bail};
 use crossbeam_channel::{Receiver, RecvTimeoutError, Sender, bounded, unbounded};
 use jetty_core::TerminalId;
 use jetty_platform::{
-    SeqStream, keeper_socket_in, own_euid, send_with_fds, seq_connect_at, wait_readable,
+    SeqStream, keeper_socket_in, own_euid, send_with_fds, seq_connect_at, try_send_with_fds,
+    wait_readable,
 };
 use jetty_protocol::handoff::TAKEOVER_PROTO;
 use jetty_protocol::keeper::{FromKeeper, KEEPER_MAX_PACKET, KEEPER_PROTO, Role, ToKeeper, encode};
@@ -51,6 +57,10 @@ pub(crate) const ORPHANS_WAIT: Duration = Duration::from_secs(2);
 pub(crate) const FINISH_WAIT: Duration = Duration::from_secs(1);
 /// How long an upgrade's new server waits for the keeper's answer to `TakeOver`: the keeper answers at once.
 pub(crate) const TAKE_OVER_WAIT: Duration = Duration::from_secs(2);
+/// The most messages the link's backlog holds (queued plus the one being sent; a `Register` holds 2 descriptors). A
+/// message past it ends the link, as a failed send does: a keeper that far behind has stopped reading, and dropping
+/// one message instead (a `Close`, say) would leave a program that never gets its hangup.
+pub(crate) const QUEUE_CAP: usize = 1024;
 
 /// How the keeper answered an upgrade's new server's `TakeOver` ([`KeeperLink::take_over`]).
 #[derive(Debug)]
@@ -69,10 +79,12 @@ pub(crate) enum TakeOverAnswer {
 }
 
 /// Connects to the keeper listening at `socket`, says `Hello` as a server and waits up to [`HELLO_WAIT`] for its
-/// `Welcome`, then starts the link's threads. `lost` is called, once, if the keeper goes (or a send to it fails) while the
-/// server runs; `handoff` with each `HandoffRequested`: the newer client's path and this server's end of the channel
-/// to the new server (ADR-0037); `late` with each orphan that comes once the take of the orphans has returned, for the
-/// router to take over. Each is called on the link's reader thread and must not block.
+/// `Welcome`, then starts the link's threads. `lost` is called, once, if the keeper goes (or a send to it fails, or the
+/// backlog is full) while the server runs; `handoff` with each `HandoffRequested`: the newer client's path and this
+/// server's end of the channel to the new server (ADR-0037); `late` with each orphan that comes once the take of the
+/// orphans has returned, for the router to take over. `handoff` and `late` are called on the link's reader thread,
+/// `lost` on whichever thread saw the end: the reader, the writer, or a caller of the link (then under the backlog's
+/// lock). None may block or call the link.
 ///
 /// # Errors
 /// Nothing listens there, the listener runs as another user, the keeper refused (another protocol), closed the
@@ -80,6 +92,17 @@ pub(crate) enum TakeOverAnswer {
 /// not start.
 pub(crate) fn connect(
     socket: &Path,
+    lost: impl Fn() + Send + Sync + 'static,
+    handoff: impl Fn(Vec<u8>, OwnedFd) + Send + Sync + 'static,
+    late: impl Fn(Orphan) + Send + Sync + 'static,
+) -> anyhow::Result<KeeperLink> {
+    connect_capped(socket, QUEUE_CAP, lost, handoff, late)
+}
+
+/// [`connect`], the link's backlog holding at most `cap` messages.
+fn connect_capped(
+    socket: &Path,
+    cap: usize,
     lost: impl Fn() + Send + Sync + 'static,
     handoff: impl Fn(Vec<u8>, OwnedFd) + Send + Sync + 'static,
     late: impl Fn(Orphan) + Send + Sync + 'static,
@@ -114,7 +137,8 @@ pub(crate) fn connect(
             bail!("the keeper closed the connection: it did not start this server")
         }
     };
-    KeeperLink::start(stream, proto, lost, handoff, late).context("start the keeper link's threads")
+    KeeperLink::start(stream, proto, cap, lost, handoff, late)
+        .context("start the keeper link's threads")
 }
 
 /// The keeper link of a server the keeper started (`wanted`, from `--keeper`): connected to the keeper's socket in
@@ -210,6 +234,25 @@ impl Loss {
     }
 }
 
+/// The link's sends in order: what waits for the writer, shared by the callers and the writer.
+struct Backlog {
+    /// The messages queued for the writer plus the one it is sending: 0 only once the kernel has taken every message
+    /// queued. A caller sends directly only while it is 0 and holds this lock while it does, so no send overtakes
+    /// another.
+    count: Mutex<usize>,
+    /// Notified each time the writer has sent a message and lowered the count.
+    sent: Condvar,
+    /// The socket to the keeper.
+    stream: Arc<SeqStream>,
+}
+
+impl Backlog {
+    fn count(&self) -> MutexGuard<'_, usize> {
+        // A count is whole whenever a panic could have poisoned it.
+        self.count.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
 /// The writer's queue, as both threads' callers use it.
 #[derive(Clone)]
 struct Queue {
@@ -217,10 +260,17 @@ struct Queue {
     /// The version the link speaks: a message is sent only if this version has it.
     proto: u32,
     loss: Arc<Loss>,
+    backlog: Arc<Backlog>,
+    /// The most messages the backlog holds ([`QUEUE_CAP`]).
+    cap: usize,
 }
 
 impl Queue {
-    /// Queues `msg` with `fds`, unless the link has ended or its version does not have `msg`.
+    /// Sends `msg` with `fds`, unless the link has ended or its version does not have `msg`. With nothing in the
+    /// backlog it is sent here and now, without waiting: once this returns the keeper's socket holds it, so it is the
+    /// keeper's even if this process is killed next. Otherwise, or when the socket is full, it joins the backlog for
+    /// the writer, behind everything sent before. A failed send, or a backlog already at its cap, ends the link; it
+    /// ends under the lock, so no caller sends after it (`notify` does not block).
     fn send(&self, msg: ToKeeper, fds: Vec<OwnedFd>) {
         if self.loss.is_lost() {
             return;
@@ -233,8 +283,38 @@ impl Queue {
             );
             return;
         }
-        // The writer stops only once the link has ended; what it never sends is dropped with the queue.
+        let mut count = self.backlog.count();
+        if *count == 0 {
+            let borrowed: Vec<BorrowedFd<'_>> = fds.iter().map(AsFd::as_fd).collect();
+            match try_send(&self.backlog.stream, &msg, &borrowed) {
+                Ok(true) => return,
+                Ok(false) => {}
+                Err(e) => {
+                    fail(&self.backlog.stream, &self.loss, &msg, &e);
+                    return;
+                }
+            }
+        } else if *count >= self.cap {
+            end(
+                &self.backlog.stream,
+                &self.loss,
+                &format!(
+                    "the keeper stopped reading: {} messages wait to be sent",
+                    self.cap
+                ),
+            );
+            return;
+        }
+        *count += 1;
+        // Queued under the lock, so the queue's order is the order counted. The writer stops only once the link has
+        // ended; what it never sends is dropped with the queue.
         let _ = self.out.send(Out { msg, fds });
+    }
+
+    /// The messages queued for the writer plus the one it is sending.
+    #[cfg(test)]
+    pub(super) fn backlog(&self) -> usize {
+        *self.backlog.count()
     }
 }
 
@@ -252,15 +332,18 @@ pub(crate) struct KeeperLink {
 }
 
 impl KeeperLink {
-    /// Starts the link's threads on `stream`, which the keeper has welcomed in version `proto`.
+    /// Starts the link's threads on `stream`, which the keeper has welcomed in version `proto`, its backlog holding at
+    /// most `cap` messages ([`QUEUE_CAP`]).
     fn start(
         stream: SeqStream,
         proto: u32,
+        cap: usize,
         notify: impl Fn() + Send + Sync + 'static,
         handoff: impl Fn(Vec<u8>, OwnedFd) + Send + Sync + 'static,
         late: impl Fn(Orphan) + Send + Sync + 'static,
     ) -> std::io::Result<Self> {
         let stream = Arc::new(stream);
+        // Bounded by the backlog's count, which never passes `cap`.
         let (out, queued) = unbounded();
         let (orphans_tx, orphans) = unbounded();
         let (handled_tx, handled) = bounded(1);
@@ -270,10 +353,17 @@ impl KeeperLink {
             ending: AtomicBool::new(false),
             notify: Box::new(notify),
         });
+        let backlog = Arc::new(Backlog {
+            count: Mutex::new(0),
+            sent: Condvar::new(),
+            stream: Arc::clone(&stream),
+        });
         let queue = Queue {
             out,
             proto,
             loss: Arc::clone(&loss),
+            backlog: Arc::clone(&backlog),
+            cap,
         };
         let takeover = Arc::new(Takeover {
             late: Mutex::new(Late::Taking),
@@ -288,11 +378,10 @@ impl KeeperLink {
             lists: Arc::clone(&lists),
             answers,
         };
-        let writes = Arc::clone(&stream);
         let writer_loss = Arc::clone(&loss);
         thread::Builder::new()
             .name("jetty-keeper-link-write".into())
-            .spawn(move || write_loop(&writes, &queued, &writer_loss))?;
+            .spawn(move || write_loop(&backlog, &queued, &writer_loss))?;
         let reader = Reader {
             stream,
             orphans: orphans_tx,
@@ -316,7 +405,7 @@ impl KeeperLink {
         self.queue.loss.is_lost()
     }
 
-    /// Queues `msg` with `fds`, unless the link has ended or its version does not have `msg`.
+    /// Sends or queues `msg` with `fds` ([`Queue::send`]).
     fn queue(&self, msg: ToKeeper, fds: Vec<OwnedFd>) {
         self.queue.send(msg, fds);
     }
@@ -430,19 +519,45 @@ impl TerminalKeeper for KeeperLink {
     }
 }
 
-/// Sends every queued message until the link is dropped or a send fails. A failed send ends the link: it is
-/// reported lost and the connection shut down, so the reader ends too and the keeper reads its end. A link never
-/// lives on with its closes dropped unsent.
-fn write_loop(stream: &SeqStream, queued: &Receiver<Out>, loss: &Loss) {
+/// Sends every queued message until the link is dropped or a send fails ([`fail`]). It sends without the backlog's
+/// lock, so a caller never waits for the keeper, and lowers the count only after the kernel has taken the message.
+fn write_loop(backlog: &Backlog, queued: &Receiver<Out>, loss: &Loss) {
     for Out { msg, fds } in queued {
         let borrowed: Vec<BorrowedFd<'_>> = fds.iter().map(AsFd::as_fd).collect();
-        if let Err(e) = send(stream, &msg, &borrowed) {
-            loss.report(&format!("sending {} failed: {e:#}", msg.name()));
-            // Already shut down by the peer is fine: the reader ends either way.
-            let _ = stream.shutdown(std::net::Shutdown::Both);
+        if let Err(e) = send(&backlog.stream, &msg, &borrowed) {
+            fail(&backlog.stream, loss, &msg, &e);
             return;
         }
+        drop(fds);
+        *backlog.count() -= 1;
+        backlog.sent.notify_all();
     }
+}
+
+/// Sends `msg` with `fds` as one packet if the socket takes it now: `false` when it is full.
+///
+/// # Errors
+/// The message cannot be encoded, or the send failed.
+fn try_send(stream: &SeqStream, msg: &ToKeeper, fds: &[BorrowedFd<'_>]) -> anyhow::Result<bool> {
+    let bytes = encode(msg)?;
+    try_send_with_fds(stream, &bytes, fds).context("send to the keeper")
+}
+
+/// Sending `msg` failed with `e`: ends the link ([`end`]).
+fn fail(stream: &SeqStream, loss: &Loss, msg: &ToKeeper, e: &anyhow::Error) {
+    end(
+        stream,
+        loss,
+        &format!("sending {} failed: {e:#}", msg.name()),
+    );
+}
+
+/// Ends the link, `why`: reported lost and the connection shut down, so the reader ends too and the keeper reads its
+/// end. A link never lives on with its closes dropped unsent.
+fn end(stream: &SeqStream, loss: &Loss, why: &str) {
+    loss.report(why);
+    // Already shut down by the peer is fine: the reader ends either way.
+    let _ = stream.shutdown(std::net::Shutdown::Both);
 }
 
 mod read;

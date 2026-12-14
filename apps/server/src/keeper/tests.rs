@@ -74,7 +74,7 @@ fn linked_at(
     proto: u32,
     handoff: impl Fn(Vec<u8>, OwnedFd) + Send + Sync + 'static,
 ) -> (KeeperLink, Fake, Receiver<()>, tempfile::TempDir) {
-    linked_with(proto, handoff, |_| {})
+    linked_with(proto, QUEUE_CAP, handoff, |_| {})
 }
 
 /// A link to a fake keeper that welcomed it, the fake, what `lost` reports, and the orphans it hands the router
@@ -89,6 +89,7 @@ fn linked_handing() -> (
     let (handed_tx, handed) = unbounded();
     let (link, fake, lost, dir) = linked_with(
         KEEPER_PROTO,
+        QUEUE_CAP,
         |_, _| {},
         move |orphan| {
             let _ = handed_tx.send(orphan);
@@ -97,9 +98,10 @@ fn linked_handing() -> (
     (link, fake, lost, handed, dir)
 }
 
-/// Like [`linked_at`], handing each orphan that comes after the take to `late`.
+/// Like [`linked_at`], its backlog capped at `cap`, handing each orphan that comes after the take to `late`.
 fn linked_with(
     proto: u32,
+    cap: usize,
     handoff: impl Fn(Vec<u8>, OwnedFd) + Send + Sync + 'static,
     late: impl Fn(Orphan) + Send + Sync + 'static,
 ) -> (KeeperLink, Fake, Receiver<()>, tempfile::TempDir) {
@@ -120,8 +122,9 @@ fn linked_with(
         fake
     });
     let (lost_tx, lost) = unbounded();
-    let link = connect(
+    let link = connect_capped(
         &path,
+        cap,
         move || {
             let _ = lost_tx.send(());
         },
@@ -327,6 +330,116 @@ fn a_failed_send_reports_the_link_lost_once_and_ends_it() {
     let started = Instant::now();
     assert!(link.take_orphans().orphans.is_empty());
     assert!(started.elapsed() < ORPHANS_WAIT, "it waited for nobody");
+    assert!(
+        lost.recv_timeout(Duration::from_millis(200)).is_err(),
+        "reported twice"
+    );
+}
+
+/// A register with nothing waiting is in the keeper's socket before `register` returns: a `SIGKILL` right after it
+/// loses nothing, since a packet the kernel has taken outlives its sender.
+#[test]
+fn a_register_with_nothing_queued_is_sent_before_it_returns() {
+    let (link, mut fake, _lost, _dir) = linked();
+    let (r, w, _) = pipe();
+    link.register(t(5), 50, (r, w));
+    assert_eq!(link.queue.backlog(), 0, "it was left to the writer");
+    let (msg, fds) = fake.recv().expect("the register");
+    assert_eq!(
+        msg,
+        ToKeeper::Register {
+            terminal: wire(5),
+            pid: 50
+        }
+    );
+    assert_eq!(fds.len(), 2);
+}
+
+/// Closes, each to its own terminal id from 100 up, until one waits in the link's backlog (the fake reads nothing);
+/// how many were called.
+fn fill(link: &KeeperLink) -> u64 {
+    // The socket's buffer is finite: a keeper that reads nothing fills it long before this bound.
+    for n in 0..100_000 {
+        link.close(t(100 + n));
+        if link.queue.backlog() > 0 {
+            return n + 1;
+        }
+    }
+    panic!("100000 closes and none waited");
+}
+
+/// A message sent while others wait goes behind them, never past them: a `Close` that overtook its `Register` would
+/// leave the keeper holding a dead terminal's master.
+#[test]
+fn queued_messages_keep_their_order_behind_a_backlog() {
+    // Queued behind the first that waited, while the writer reaches its send and waits there.
+    const BEHIND: u64 = 500;
+    let (link, mut fake, _lost, _dir) = linked();
+    let mut closes = fill(&link);
+    for _ in 0..BEHIND {
+        link.close(t(100 + closes));
+        closes += 1;
+    }
+    // One read makes room in the socket while the writer still waits (Linux wakes a waiting sender only once most of
+    // the buffer is free): a send that skipped the backlog would get in ahead of all of it.
+    assert_eq!(
+        fake.recv_plain(),
+        ToKeeper::Close {
+            terminal: wire(100)
+        }
+    );
+    let (r, w, _) = pipe();
+    link.register(t(9), 90, (r, w));
+    link.close(t(9));
+
+    for n in 1..closes {
+        assert_eq!(
+            fake.recv_plain(),
+            ToKeeper::Close {
+                terminal: wire(100 + n)
+            }
+        );
+    }
+    let (msg, fds) = fake.recv().expect("the register");
+    assert_eq!(
+        msg,
+        ToKeeper::Register {
+            terminal: wire(9),
+            pid: 90
+        }
+    );
+    assert_eq!(fds.len(), 2);
+    assert_eq!(fake.recv_plain(), ToKeeper::Close { terminal: wire(9) });
+}
+
+/// A keeper that stops reading ends the link once the backlog reaches its cap, as a failed send does: reported once,
+/// the connection shut down, later calls sending nothing.
+#[test]
+fn a_keeper_that_stops_reading_is_lost_past_the_cap() {
+    const CAP: usize = 8;
+    let (link, mut fake, lost, _dir) = linked_with(KEEPER_PROTO, CAP, |_, _| {}, |_| {});
+    let closes = fill(&link);
+    // The backlog holds one; `CAP - 1` more fill it, and the next finds it full.
+    for n in 0..CAP as u64 {
+        link.close(t(100 + closes + n));
+    }
+    assert_eq!(lost.recv_timeout(LIVENESS), Ok(()), "the loss reported");
+    let (r, w, _) = pipe();
+    link.register(t(9), 90, (r, w));
+    link.close(t(9));
+
+    // What the kernel took before the end is read, then end-of-file: nothing queued, nothing called later.
+    let mut read = 0;
+    while let Some((msg, _)) = fake.recv() {
+        assert_eq!(
+            msg,
+            ToKeeper::Close {
+                terminal: wire(100 + read)
+            }
+        );
+        read += 1;
+    }
+    assert_eq!(read, closes - 1, "the sends the kernel took, and no more");
     assert!(
         lost.recv_timeout(Duration::from_millis(200)).is_err(),
         "reported twice"
