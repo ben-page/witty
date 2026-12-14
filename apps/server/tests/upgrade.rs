@@ -594,10 +594,11 @@ fn assert_counting_on_from_blank(window: &Window, last_old: u64) {
 
 /// A step-3 upgrade (ADR-0055, "processes only"): the new server speaks another takeover version
 /// (`JETTY_TAKEOVER_PROTO`), so the old server refuses it the state part. A window that attaches while the old server
-/// holds after `Hello` (`JETTY_TAKEOVER_HOLD`) waits, and is relaunched with the other; its relaunch connects at once
-/// and, starting no server (as a relaunched window's first connect does), tries again through the gap where nothing
-/// listens (the old server has let go of its socket, the new one has not bound its own) until the new server answers.
-/// The keeper then lists that server alone, and the busy shell runs on in it: the same process, counting on, its
+/// holds after `Hello` (`JETTY_TAKEOVER_HOLD`) waits, and is relaunched with the other. Its relaunch connects at once,
+/// before the new server listens: at step 3 the old server's takeover thread still holds a copy of its listener until
+/// it exits, so the relaunch waits in that socket's queue and is cut before `Welcome` when the old server exits.
+/// Tried again once, starting no server (as jetty-ui does), it reaches the new server; a connect that finds nothing
+/// listening (the old server gone, the new one not bound yet) is tolerated too. The keeper then lists that server alone, and the busy shell runs on in it: the same process, counting on, its
 /// screen blank before what it printed since.
 #[test]
 fn a_step_3_upgrade_keeps_every_program_and_a_window_attaching_meanwhile_starts_no_server() {
@@ -650,13 +651,13 @@ fn a_step_3_upgrade_keeps_every_program_and_a_window_attaching_meanwhile_starts_
         matches!(m, ServerMsg::Overview(_))
     });
     assert_ne!(new_pid, old_pid);
-    // The relaunch came before the new server could listen: it met the gap.
+    // The relaunch came before the new server listened: it was cut in the old server's queue, or found nothing
+    // listening, and reached the new server without starting one.
     assert!(
         missed.refused + missed.cut > 0,
         "the relaunch found the new server at once: {missed:?}; {}",
         logs(tmp.path())
     );
-    eprintln!("the relaunch's tries that missed: {missed:?}");
     assert_eq!(
         relaunch_args(&a, "the first window's Relaunch"),
         ["--attach-workspace".to_owned(), shown.0.to_string()]

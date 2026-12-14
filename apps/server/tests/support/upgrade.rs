@@ -15,7 +15,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use crossbeam_channel::{Receiver, RecvTimeoutError, unbounded};
-use jetty_platform::{ProcessHandle, Signal, Stream, connect_at, peer_pid};
+use jetty_platform::{PlatformError, ProcessHandle, Signal, Stream, connect_at, peer_pid};
 use jetty_protocol::{
     AttachTo, ClientMsg, FrameReader, LayoutNode, Modes, PROTO_VERSION, ServerMsg, TermUpdate,
     TerminalId, WireText, WorkspaceId, write_client_msg,
@@ -316,7 +316,7 @@ pub fn wait_log(tmp: &Path, line: &str, what: &str) {
 /// The tries of [`Window::reconnect`] that reached no server that answers.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Missed {
-    /// Nothing listened on the socket.
+    /// Nothing listened on the socket (refused, or no socket file).
     pub refused: usize,
     /// The connection was cut before `Welcome`.
     pub cut: usize,
@@ -408,11 +408,12 @@ impl Window {
         Self::on(connect_at(&socket(runtime)).expect("connect"), runtime, to)
     }
 
-    /// A relaunched window's first connect, as a window that may start no server makes it (jetty-ui's
-    /// `ServerStart::Never`): it connects to the server at `runtime` at once, attaching to `to`, and while nothing
-    /// listens there, or the connection is cut before `Welcome` (one that waited in the queue of a server that
-    /// handed over and exited), tries again for at most [`AWAIT_SERVER`], starting nothing. Returns the window, the
-    /// pid of the server that welcomed it, and the tries that missed.
+    /// A relaunched window's first connect, as jetty-ui makes it after an upgrade: it connects to the server at
+    /// `runtime` at once, attaching to `to`, and starts no server (`ServerStart::Never`). A connect that finds
+    /// nothing listening (refused, or no socket file) is tried again, for at most [`AWAIT_SERVER`]. A connection cut
+    /// before `Welcome` (one that waited in the queue of a server that handed over, cut when it exited) is tried
+    /// again once, as jetty-ui's `take_end` does; a second such cut fails the test. Returns the window, the pid of
+    /// the server that welcomed it, and the tries that missed.
     pub fn reconnect(runtime: &Path, to: &AttachTo) -> (Self, u32, Missed) {
         let deadline = Instant::now() + AWAIT_SERVER;
         let mut missed = Missed::default();
@@ -426,11 +427,26 @@ impl Window {
                             return (window, pid, missed);
                         }
                         Ok(other) => panic!("the server answered Hello with {other:?}"),
-                        Err(RecvTimeoutError::Disconnected) => missed.cut += 1,
+                        Err(RecvTimeoutError::Disconnected) => {
+                            missed.cut += 1;
+                            assert!(
+                                missed.cut <= 1,
+                                "cut before Welcome twice: jetty-ui tries such a cut again once only; {}",
+                                logs(runtime.parent().expect("the sandbox"))
+                            );
+                        }
                         Err(RecvTimeoutError::Timeout) => {}
                     }
                 }
-                Err(_) => missed.refused += 1,
+                Err(PlatformError::Io { source, .. })
+                    if matches!(
+                        source.kind(),
+                        std::io::ErrorKind::ConnectionRefused | std::io::ErrorKind::NotFound
+                    ) =>
+                {
+                    missed.refused += 1;
+                }
+                Err(e) => panic!("connect: {e}"),
             }
             assert!(
                 Instant::now() < deadline,
