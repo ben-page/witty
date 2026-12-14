@@ -70,9 +70,13 @@ chord another action or a profile already has asks first, under the row: "Ctrl+S
 here instead?" Replace gives it to this row and leaves the other action with None, or the profile Automatic; Cancel
 changes nothing. Escape closes the question, like Cancel, and the dialog stays open. A row whose shortcut is not its
 default shows ↺, which puts the default back (asking first, the same way, when another has it now). If the file
-changes under the dialog and gives a chord you recorded to another, your change is undone and its row says so. Save
-writes one line per changed action under `[keys]`: a shortcut set back to its default removes the line (None too, for
-an action unbound by default), None writes `"none"`, and the rest of `[keys]`, comments included, is kept.
+changes under the dialog and gives a chord you recorded to another, your change is undone and its row says so. A chord
+you recorded is undone the same way if the file now makes it a menu chord: the row says `config.toml now makes <Chord>
+a menu chord; your change was undone.` A Menu shortcut keys change on the Keyboard page is undone if the file now has
+shortcuts it would make menu chords, and the row says `config.toml now has shortcuts that would be menu chords; your
+change was undone.` Save writes one line per changed action under `[keys]`: a shortcut set back to its default removes
+the line (None too, for an action unbound by default), None writes `"none"`, and the rest of `[keys]`, comments
+included, is kept.
 
 A text field with an error shows what is wrong under it. Save waits until you fix it, and Cancel or Escape asks
 "Discard changes?" first.
