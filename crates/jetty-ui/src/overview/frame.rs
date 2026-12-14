@@ -34,8 +34,9 @@ const MARGIN: f32 = 12.0;
 const MARGIN_SHARE: f32 = 0.1;
 /// The sheet's corner radius, in points.
 const RADIUS: u8 = 12;
-/// The scrim's opacity (black, out of 255): about 50%.
-const SCRIM_ALPHA: u8 = 128;
+/// The scrim's opacity (black, out of 255): about 50%. The sheet (the well)
+/// keeps its gap from the window dimmed under it (the chrome's role tests).
+pub(crate) const SCRIM_ALPHA: u8 = 128;
 /// The sheet's soft shadow.
 const SHADOW: Shadow = Shadow {
     offset: [0, 8],
@@ -189,7 +190,7 @@ pub(crate) fn draw(
                 grid,
                 empty.unwrap_or(s.preview().title()),
                 s.keyboard() == KeyboardAt::Preview,
-                look.bg,
+                (look.bg, look.chrome.preview_edge),
             );
         });
     f.menu = row_menu::menu(ctx, s, f.list.selected_rect);

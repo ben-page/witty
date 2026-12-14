@@ -1,6 +1,7 @@
 use super::super::oklab::lightness;
 use super::super::roles::{MIN_EDGE_GAP, MIN_SURFACE_GAP};
 use super::*;
+use crate::overview::frame::SCRIM_ALPHA;
 use jetty_config::{SCHEME_NAMES, scheme};
 
 /// The synthetic backgrounds every role property also holds on: the ends of
@@ -42,6 +43,8 @@ fn gap(a: Color32, b: Color32) -> f32 {
 fn surface_pairs(c: &ChromeColors, bg: Color32) -> Vec<(&'static str, Color32, Color32)> {
     vec![
         ("menu_bar/terminal", c.menu_bar, bg),
+        // Also the Overview's live preview (the terminal's background) on
+        // its sheet (the well).
         ("well/terminal", c.well, bg),
         ("menu_bar/well", c.menu_bar, c.well),
         ("tab/well", c.tab, c.well),
@@ -66,7 +69,21 @@ fn surface_pairs(c: &ChromeColors, bg: Color32) -> Vec<(&'static str, Color32, C
         ("accent/popup", c.accent, c.popup),
         ("accent/well", c.accent, c.well),
         ("accent/field", c.accent, c.field),
+        // The Overview sheet against the window dimmed behind it: the
+        // terminal and the tab bar under the scrim.
+        ("well/scrimmed terminal", c.well, scrimmed(bg)),
+        ("well/scrimmed well", c.well, scrimmed(c.well)),
     ]
+}
+
+/// `c` under the Overview's scrim: black at `SCRIM_ALPHA` over it, blended
+/// as egui blends on its (non-sRGB) framebuffer, per gamma-encoded channel.
+fn scrimmed(c: Color32) -> Color32 {
+    let keep = f32::from(255 - SCRIM_ALPHA) / 255.0;
+    // A byte scaled by at most 1, so the cast cannot truncate.
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    let ch = |v: u8| (f32::from(v) * keep).round() as u8;
+    Color32::from_rgb(ch(c.r()), ch(c.g()), ch(c.b()))
 }
 
 /// Each edge with the fill inside it and the surface outside it.
@@ -93,6 +110,7 @@ fn edge_pairs(c: &ChromeColors, bg: Color32) -> Vec<(&'static str, Color32, Colo
         ("field_edge/well", c.field_edge, c.well),
         ("field_edge/popup", c.field_edge, c.popup),
         ("card_edge/card", c.card_edge, c.card),
+        ("card_edge/card_header", c.card_edge, c.card_header),
         ("card_edge/well", c.card_edge, c.well),
         ("preview_edge/terminal", c.preview_edge, bg),
         ("preview_edge/well", c.preview_edge, c.well),

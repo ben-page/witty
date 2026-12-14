@@ -81,8 +81,8 @@
 //! `ime_tests`, `ime_field_tests`, `ime_preview_tests`, `activity_tests`,
 //! `links_tests`, `tab_id_tests`, `paste_tests`, `end_workspace_tests`,
 //! `key_tag_tests`, `key_text_tests`, `keypad_tests`, `overview_tests`,
-//! `preview_typing_tests`, `hints_tests`, `system_fonts_tests`,
-//! `tab_bar_tests`, and `test_gpu` (a headless render state for the
+//! `overview_look_tests`, `preview_typing_tests`, `hints_tests`,
+//! `system_fonts_tests`, `tab_bar_tests`, and `test_gpu` (a headless render state for the
 //! window's frames) with `gpu_tests` (what the frame's end gives back),
 //! which need a GPU.
 
@@ -141,6 +141,8 @@ mod new;
 mod notice;
 mod options;
 mod overview;
+#[cfg(test)]
+mod overview_look_tests;
 #[cfg(test)]
 mod overview_tests;
 mod pace;

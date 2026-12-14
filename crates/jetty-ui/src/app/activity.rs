@@ -42,6 +42,8 @@ const PILL_PAD: egui::Vec2 = vec2(9.0, 3.0);
 /// report.
 struct PanelFrame<'a> {
     term: TerminalId,
+    /// The chrome's colours: the panel's fill, its rows' fills and text.
+    colors: &'a ChromeColors,
     /// Wall-clock milliseconds since the Unix epoch, for running rows.
     now: u64,
     /// The shown scratch terminal's rect, drawn over the panel.
@@ -179,6 +181,7 @@ impl ClientApp {
             let panel = self.mirror.activity_panels().get(&term);
             let mut frame = PanelFrame {
                 term,
+                colors: &self.chrome,
                 now,
                 covered,
                 outputs: &mut self.activity_outputs,

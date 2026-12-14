@@ -27,6 +27,11 @@ fn term() -> TerminalId {
     TerminalId::from(1)
 }
 
+/// The chrome's colours for the default scheme.
+fn colors() -> crate::chrome::ChromeColors {
+    crate::chrome::chrome_colors(&jetty_config::Settings::default().colors)
+}
+
 /// Where the output is drawn: `width` wide at the panel's place.
 fn area(width: f32) -> Rect {
     Rect::from_min_size(pos2(40.0, 30.0), vec2(width, 600.0))
@@ -108,6 +113,7 @@ impl Out {
                     };
                     let mut f = PanelFrame {
                         term: term(),
+                        colors: &colors(),
                         now: 0,
                         covered: None,
                         outputs,
@@ -235,10 +241,7 @@ impl Out {
 fn styled(ppp: f32) -> Context {
     let ctx = Context::default();
     crate::chrome::install_fonts(&ctx);
-    crate::chrome::apply_style(
-        &ctx,
-        &crate::chrome::chrome_colors(&jetty_config::Settings::default().colors),
-    );
+    crate::chrome::apply_style(&ctx, &colors());
     ctx.set_pixels_per_point(ppp);
     ctx
 }

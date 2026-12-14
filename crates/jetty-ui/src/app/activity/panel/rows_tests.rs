@@ -27,6 +27,11 @@ fn term() -> TerminalId {
     TerminalId::from(1)
 }
 
+/// The chrome's colours for the default scheme.
+fn colors() -> crate::chrome::ChromeColors {
+    crate::chrome::chrome_colors(&jetty_config::Settings::default().colors)
+}
+
 /// The rows as they were laid out: every row a widget each frame.
 fn every_row(ui: &mut Ui, panel: &ActivityPanel, f: &mut PanelFrame<'_>) {
     let body = TextStyle::Body.resolve(ui.style());
@@ -155,6 +160,7 @@ impl Twins {
                 outputs.begin_frame(|| AtlasState::of(ui));
                 let mut f = PanelFrame {
                     term: term(),
+                    colors: &colors(),
                     now: NOW,
                     covered: None,
                     outputs,

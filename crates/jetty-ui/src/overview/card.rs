@@ -4,9 +4,10 @@
 //! row by row (a rounded top on its header, a rounded bottom on its last
 //! row, a plain fill between), and spaced from the next by a gap that is
 //! part of the next header's height but not of its hit area (the list lays
-//! it out as bare space). Fills and space only, no lines.
+//! it out as bare space). A card is raised on the sheet and bordered in
+//! `card_edge`: a border around the card, never a line between its rows.
 
-use egui::{Color32, CornerRadius, Painter, Rect, vec2};
+use egui::{Color32, CornerRadius, Painter, Rect, Stroke, StrokeKind, vec2};
 
 use super::row_types::Row;
 use crate::chrome::ChromeColors;
@@ -24,6 +25,9 @@ const CARD_R: u8 = 8;
 const ROW_R: u8 = 4;
 /// How much of `tab_active` a hovered header takes on.
 const HEADER_HOVER: f32 = 0.3;
+/// How far a part's border runs past its open ends (outside `rect`, where
+/// the row's clip cuts it off), in points.
+const OPEN_END: f32 = 2.0;
 
 /// Where a row sits in its workspace's card.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -120,7 +124,8 @@ pub(super) enum RowLook {
 }
 
 /// Paints `part` of a card in `rect` (the row less any gap before it) with
-/// the selection or hover fill, and returns where the row's content goes:
+/// the selection or hover fill and its share of the card's border, and
+/// returns where the row's content goes:
 /// `rect` in from the card's sides by [`CARD_PAD`], less the room under a
 /// last row.
 ///
@@ -128,6 +133,11 @@ pub(super) enum RowLook {
 /// it with the list unfocused, a little of it hovered: the band is already
 /// the shade body rows select with). Body rows lie on `card`; a selected one
 /// is `card_header` (half of it unfocused), a hovered one `tab_hover`.
+///
+/// `painter` clips to `rect`: each part strokes the card's 1-point
+/// `card_edge` border around a rect that runs past `rect` at the ends the
+/// card continues through, so only the part's own sides show and the parts
+/// join into one outline.
 pub(super) fn paint(
     painter: &Painter,
     rect: Rect,
@@ -166,6 +176,7 @@ pub(super) fn paint(
         if let Some(fill) = over {
             painter.rect_filled(rect, radius, fill);
         }
+        edge(painter, rect, part, radius, c);
         return inset;
     }
     painter.rect_filled(rect, radius, c.card);
@@ -185,7 +196,23 @@ pub(super) fn paint(
     if let Some(fill) = fill {
         painter.rect_filled(content, CornerRadius::same(ROW_R), fill);
     }
+    edge(painter, rect, part, radius, c);
     content
+}
+
+/// `part`'s share of its card's border in `rect`, with the part's corner
+/// `radius`: the outline runs [`OPEN_END`] past each end the card goes on
+/// through (below a header, above a last row, both for a body row).
+fn edge(painter: &Painter, rect: Rect, part: CardPart, radius: CornerRadius, c: &ChromeColors) {
+    let (up, down) = match part {
+        CardPart::Header => (0.0, OPEN_END),
+        CardPart::Body => (OPEN_END, OPEN_END),
+        CardPart::Last => (OPEN_END, 0.0),
+        CardPart::HeaderOnly | CardPart::None => (0.0, 0.0),
+    };
+    let outline = Rect::from_min_max(rect.min - vec2(0.0, up), rect.max + vec2(0.0, down));
+    let stroke = Stroke::new(crate::chrome::EDGE_W, c.card_edge);
+    painter.rect_stroke(outline, radius, stroke, StrokeKind::Inside);
 }
 
 #[cfg(test)]

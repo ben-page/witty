@@ -1,8 +1,8 @@
-//! The activity panel's opening through the real `ClientApp` (see
-//! `test_support`): an agent's panel stays closed until the user opens it,
-//! its "N commands" pill opens it, and the choice is saved for every window.
+//! The activity panel through the real `ClientApp` (see `test_support`): an
+//! agent's panel stays closed until the user opens it, its "N commands" pill
+//! opens it, and the choice is saved for every window; and the panel's look.
 
-use egui::Event;
+use egui::{Color32, Event, FullOutput, Pos2, Shape};
 use jetty_config::{SettingEdit, SettingValue};
 use jetty_protocol::{
     ActivityEntryView, AgentView, EntryStateView, ServerMsg, SplitDir, TerminalView,
@@ -10,7 +10,7 @@ use jetty_protocol::{
 
 use super::ClientApp;
 use super::activity::pill_id;
-use super::test_support::{FrameIn, shapes, split, term, term_view};
+use super::test_support::{FrameIn, shapes, split, term, term_view, text};
 use crate::test_events::primary;
 
 /// Terminal 1 (an agent that ran `commands` commands) above terminal 2 (a
@@ -137,4 +137,124 @@ fn closing_an_agents_panel_is_saved_too_but_a_shells_stays_in_this_window() {
     app.toggle_activity_panel(term(2));
     assert!(app.activity_panel_open(term(2)));
     assert_eq!(app.take_saved(), Vec::<SettingEdit>::new());
+}
+
+/// Terminal 1's panel open over `cargo test 1` to `3`, passed in 1, 2 and 3
+/// seconds, and drawn.
+fn timed_panel() -> ClientApp {
+    let mut app = agent_beside_a_shell(0);
+    let entries = jetty_protocol::WireVec::cut(
+        (1..=3)
+            .map(|id| {
+                let mut e = ActivityEntryView::default();
+                e.id = id;
+                e.command = jetty_protocol::WireText::cut(format!("cargo test {id}"));
+                e.state = EntryStateView::Passed;
+                e.duration_ms = Some(id * 1000);
+                e
+            })
+            .collect(),
+    );
+    let msg = ServerMsg::Activity {
+        term: term(1),
+        reset: true,
+        entries,
+    };
+    app.activity_message(term(1), &msg);
+    crate::chrome::apply_style(&app.ctx, &app.chrome);
+    app.open_panel(term(1));
+    app.frame(FrameIn::idle());
+    app.frame(FrameIn::idle());
+    app.take_sent();
+    app
+}
+
+/// The fills drawn under `at` inside terminal 1's panel, the panel's own
+/// fill left out.
+fn row_fills(app: &ClientApp, out: &FullOutput, at: Pos2) -> Vec<Color32> {
+    let panel = app.panel_rect(term(1));
+    shapes(out)
+        .into_iter()
+        .filter_map(|s| match s {
+            Shape::Rect(r)
+                if r.rect != panel
+                    && panel.contains_rect(r.rect)
+                    && r.rect.contains(at)
+                    && r.fill.a() > 0 =>
+            {
+                Some(r.fill)
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+/// The colour `label` was drawn in.
+fn color_of(out: &FullOutput, label: &str) -> Color32 {
+    shapes(out)
+        .into_iter()
+        .find_map(|s| match s {
+            Shape::Text(t) if t.galley.text() == label => {
+                Some(match t.galley.job.sections[0].format.color {
+                    Color32::PLACEHOLDER => t.fallback_color,
+                    c => c,
+                })
+            }
+            _ => None,
+        })
+        .unwrap_or_else(|| panic!("{label:?} is drawn"))
+}
+
+#[test]
+fn the_activity_panel_is_the_raised_shade() {
+    let mut app = timed_panel();
+    let out = app.frame(FrameIn::idle());
+    let panel = app.panel_rect(term(1));
+    assert!(
+        shapes(&out).into_iter().any(|s| matches!(
+            s,
+            Shape::Rect(r) if r.rect == panel && r.fill == app.chrome.menu_bar
+        )),
+        "the panel is filled in menu_bar"
+    );
+    // At rest a row is unfilled, its duration de-emphasised (`dim` reads on
+    // the panel's fill).
+    let at = text(&out, "cargo test 2").1.center();
+    assert_eq!(row_fills(&app, &out, at), []);
+    assert_eq!(color_of(&out, "2.0s"), app.chrome.dim);
+    // The shell's panel, with no commands.
+    app.open_panel(term(2));
+    let out = app.frame(FrameIn::idle());
+    assert_eq!(color_of(&out, "No commands yet."), app.chrome.dim);
+}
+
+#[test]
+fn an_expanded_row_has_the_active_fill() {
+    let mut app = timed_panel();
+    let at = text(&app.frame(FrameIn::idle()), "cargo test 1").1.center();
+    app.frame(vec![Event::PointerMoved(at), primary(at, true)]);
+    app.frame(FrameIn::new(vec![primary(at, false)]).after(0.1));
+    assert!(app.mirror.activity_panels()[&term(1)].is_expanded(1));
+    // The pointer off the panel, over the terminal.
+    let off = app.pane_rects(term(1)).0.left_center();
+    let out = app.frame(FrameIn::new(vec![Event::PointerMoved(off)]).after(0.1));
+    let at = text(&out, "cargo test 1").1.center();
+    assert_eq!(row_fills(&app, &out, at), [app.chrome.active]);
+    // `dim` is not guarded on a filled row: the duration there is `text`.
+    assert_eq!(color_of(&out, "1.0s"), app.chrome.text);
+    let rest = text(&out, "cargo test 2").1.center();
+    assert_eq!(
+        row_fills(&app, &out, rest),
+        [],
+        "the other rows stay unfilled"
+    );
+}
+
+#[test]
+fn a_hovered_row_has_the_hover_fill() {
+    let mut app = timed_panel();
+    let at = text(&app.frame(FrameIn::idle()), "cargo test 2").1.center();
+    let out = app.frame(FrameIn::new(vec![Event::PointerMoved(at)]).after(0.1));
+    assert_eq!(row_fills(&app, &out, at), [app.chrome.hover]);
+    assert_eq!(color_of(&out, "2.0s"), app.chrome.text);
 }

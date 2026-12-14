@@ -48,7 +48,8 @@ struct RowPaint<'a> {
     y: f32,
     font: FontId,
     colors: &'a ChromeColors,
-    /// De-emphasised text: `card_dim` inside a card, else `dim`.
+    /// De-emphasised text: `card_dim` inside a card, `dim` on an unfilled
+    /// row off one, `text` on a filled row off one.
     dim: Color32,
 }
 
@@ -241,6 +242,9 @@ pub(super) fn paint_row(
         (false, true) => RowLook::Hovered,
         (false, false) => RowLook::Rest,
     };
+    // `dim` is guarded only on unfilled chrome: a hovered or selected row
+    // off a card draws its de-emphasised text in `text`.
+    let mut dim = card::dim(text.card, colors);
     let content = if text.card == CardPart::None {
         let fill = match look {
             RowLook::Selected { has_keyboard: true } => Some(visuals.selection.bg_fill),
@@ -252,6 +256,7 @@ pub(super) fn paint_row(
         };
         if let Some(fill) = fill {
             painter.rect_filled(rect, CornerRadius::same(6), fill);
+            dim = colors.text;
         }
         rect
     } else {
@@ -274,7 +279,7 @@ pub(super) fn paint_row(
         y,
         font: egui::TextStyle::Body.resolve(ui.style()),
         colors,
-        dim: card::dim(text.card, colors),
+        dim,
     };
     match row {
         Row::StatusHeader { status, .. } => {

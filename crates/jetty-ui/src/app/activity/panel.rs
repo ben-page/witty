@@ -38,7 +38,8 @@ pub(super) fn unix_ms_now() -> u64 {
         .map_or(0, |d| u64::try_from(d.as_millis()).unwrap_or(u64::MAX))
 }
 
-/// One panel in `rect`, its border on the terminal's side.
+/// One panel in `rect`: raised in the menu bar's shade, its border on the
+/// terminal's side.
 pub(super) fn panel_ui(
     ui: &mut Ui,
     rect: Rect,
@@ -47,7 +48,7 @@ pub(super) fn panel_ui(
     f: &mut PanelFrame<'_>,
 ) {
     let painter = ui.painter_at(rect);
-    painter.rect_filled(rect, CornerRadius::ZERO, ui.visuals().panel_fill);
+    painter.rect_filled(rect, CornerRadius::ZERO, f.colors.menu_bar);
     let edge = if side == PanelSide::Left {
         rect.right() - 0.5
     } else {
@@ -80,7 +81,7 @@ pub(super) fn panel_ui(
     match panel {
         Some(p) if p.entries().len() > 0 => rows_ui(&mut ui, p, f),
         _ => {
-            ui.weak("No commands yet.");
+            ui.label(RichText::new("No commands yet.").color(f.colors.dim));
         }
     }
 }
@@ -139,7 +140,9 @@ fn rows_ui(ui: &mut Ui, panel: &ActivityPanel, f: &mut PanelFrame<'_>) {
         });
 }
 
-/// One row; returns whether it was clicked.
+/// One row; returns whether it was clicked. Unfilled at rest, in `hover`
+/// under the pointer, in `active` while expanded. Its duration is `dim` on
+/// the panel's fill and `text` on a filled row, where `dim` is not guarded.
 fn row_ui(
     ui: &mut Ui,
     row: RowView<'_>,
@@ -155,21 +158,20 @@ fn row_ui(
         if e.state == EntryStateView::Running && covered.is_none_or(|c| !c.contains_rect(r)) {
             f.out.running_visible = true;
         }
-        let visuals = ui.visuals();
+        let c = f.colors;
         let painter = ui.painter();
-        if resp.hovered() {
-            painter.rect_filled(
-                r,
-                CornerRadius::same(2),
-                visuals.widgets.hovered.weak_bg_fill,
-            );
-        } else if row.expanded {
-            painter.rect_filled(r, CornerRadius::same(2), visuals.faint_bg_color);
+        let fill = if resp.hovered() {
+            Some(c.hover)
+        } else {
+            row.expanded.then_some(c.active)
+        };
+        if let Some(fill) = fill {
+            painter.rect_filled(r, CornerRadius::same(2), fill);
         }
         let mid = r.center().y;
         let mark_at = pos2(r.left() + MARK_W / 2.0 - 1.0, mid);
         paint_mark(painter, mark_at, body.size * 0.7, e.state);
-        let weak = visuals.weak_text_color();
+        let weak = if fill.is_some() { c.text } else { c.dim };
         // Only a running row's text is formatted per frame.
         let duration = if e.state == EntryStateView::Running {
             running_duration(e, now)
@@ -179,15 +181,11 @@ fn row_ui(
         let duration = painter.layout_no_wrap(duration, body.clone(), weak);
         let dur_x = r.right() - 2.0 - duration.size().x;
         let cmd_x = r.left() + MARK_W;
-        let mut job = LayoutJob::simple_singleline(
-            row.command.to_owned(),
-            mono.clone(),
-            visuals.text_color(),
-        );
+        let mut job = LayoutJob::simple_singleline(row.command.to_owned(), mono.clone(), c.text);
         job.wrap = TextWrapping::truncate_at_width((dur_x - GAP - cmd_x).max(0.0));
         let command = painter.layout_job(job);
         let cmd_y = mid - command.size().y / 2.0;
-        painter.galley(pos2(cmd_x, cmd_y), command, visuals.text_color());
+        painter.galley(pos2(cmd_x, cmd_y), command, c.text);
         let dur_y = mid - duration.size().y / 2.0;
         painter.galley(pos2(dur_x, dur_y), duration, weak);
     }

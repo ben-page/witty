@@ -265,7 +265,8 @@ const TABLE: [Spec; COUNT - 1] = [
         ],
     ),
     edge(R::FieldEdge, 0.163, &[R::Field, R::Well, R::Popup]),
-    edge(R::CardEdge, 0.125, &[R::Card, R::Well]),
+    // Around a card's body and its header strip, on the Overview sheet.
+    edge(R::CardEdge, 0.125, &[R::Card, R::CardHeader, R::Well]),
     edge(R::PreviewEdge, 0.163, &[R::Bg, R::Well]),
     // The × button's hover fill, clear of every tab fill it shows on; its
     // glyph is text.
