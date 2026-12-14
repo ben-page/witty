@@ -33,7 +33,7 @@ TRAY_RUNS="${TRAY_RUNS:-0}"
 export BENCH_TRAY=$TRAY_RUNS
 
 # The shells run in the repository, so the server's context host has a git folder to watch and poll.
-IN_ROOT="cd '$ROOT' && "
+IN_ROOT="cd $(sh_quote "$ROOT") && "
 SNAP="$JROOT/snap"
 mkdir -p "$SNAP"
 # alive PID...: true when every PID is a number naming a running process.
@@ -68,14 +68,17 @@ gate() {
   fi
 }
 
-# thread_snap PID: one `tid|comm|cpu ns|voluntary switches` line per thread of PID, from
-# /proc/PID/task/*/{comm,schedstat,status}.
+# thread_snap PID: one `tid|cpu ns|voluntary switches|comm` line per thread of PID, from
+# /proc/PID/task/*/{comm,schedstat,status}. comm comes last because it may hold `|`; a newline in it becomes a space.
+# A thread that has gone is skipped.
 thread_snap() {
-  local t
+  local t c
   for t in /proc/"$1"/task/*; do
-    printf '%s|%s|%s|%s\n' "${t##*/}" "$(cat "$t/comm" 2>/dev/null)" \
+    [ -d "$t" ] || continue
+    c=$(cat "$t/comm" 2>/dev/null)
+    printf '%s|%s|%s|%s\n' "${t##*/}" \
       "$(awk '{ print $1 }' "$t/schedstat" 2>/dev/null)" \
-      "$(awk '/^voluntary_ctxt_switches/ { print $2 }' "$t/status" 2>/dev/null)"
+      "$(awk '/^voluntary_ctxt_switches/ { print $2 }' "$t/status" 2>/dev/null)" "${c//$'\n'/ }"
   done
 }
 
@@ -86,8 +89,12 @@ thread_report() {
   [ -r "$SNAP/$1.before" ] && [ -r "$SNAP/$1.after" ] || { echo "INFO threads of pid $1: no snapshots"; return 0; }
   name=$(basename "$(readlink "/proc/$1/exe" 2>/dev/null)" 2>/dev/null || echo "$1")
   awk -F'|' -v name="$name" -v pid="$1" '
-    NR == FNR { cpu[$1] = $3; vol[$1] = $4; next }
-    ($1 in cpu) { printf "%.3f %d %s %s\n", ($3 - cpu[$1]) / 1e6, $4 - vol[$1], $1, $2 }
+    NR == FNR { cpu[$1] = $2; vol[$1] = $3; next }
+    ($1 in cpu) {
+      comm = $4
+      for (i = 5; i <= NF; i++) comm = comm "|" $i
+      printf "%.3f %d %s %s\n", ($2 - cpu[$1]) / 1e6, $3 - vol[$1], $1, comm
+    }
   ' "$SNAP/$1.before" "$SNAP/$1.after" | sort -rg | awk 'NR <= 10' \
     | while read -r ms vol tid comm; do
       echo "INFO thread $name($1) ${comm}[${tid}]: cpu ${ms} ms, voluntary switches $vol over 30 s"

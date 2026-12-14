@@ -216,6 +216,29 @@ t_vte_edits_reports_what_it_cannot_read() {
   [ -z "$msg" ] && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "$msg"
 }
 
+# jetty_config writes the shell list the server runs. For a checkout path holding a quote, a backslash or a command
+# substitution, the TOML must parse and its third item, run by sh, must enter that folder and run nothing else.
+t_jetty_config_runs_in_an_awkward_folder() {
+  local d="$TMP/jc" f got ran msg="" cmd
+  local folders=("it's" 'a"b' 'a\b' 'a b' '$(touch pwned)')
+  mkdir -p "$d/jroot/cfg/jetty" "$TMP/out"; inside "$d/jroot/cfg/jetty"
+  for f in "${folders[@]}"; do
+    mkdir -p "$d/run/$f"; inside "$d/run/$f"
+    cmd="$(cd "$d/run" && BENCH_HEADLESS=1 OUT="$TMP/out" bash -c 'source "$1"; JROOT=$2; jetty_config "cd $(sh_quote "$3") && pwd"' _ \
+      "$HERE/scripts/bench-common.sh" "$d/jroot" "$d/run/$f" 2>&1)" || { msg+=" [$f: jetty_config: $(head -c 150 <<<"$cmd")]"; continue; }
+    got="$(python3 -I -c '
+import sys, tomllib
+with open(sys.argv[1], "rb") as fh:
+    v = tomllib.load(fh)["shell"]
+assert v[:2] == ["sh", "-c"] and len(v) == 3, v
+sys.stdout.write(v[2])' "$d/jroot/cfg/jetty/config.toml" 2>&1)" || { msg+=" [$f: toml: $(head -c 150 <<<"$got")]"; continue; }
+    ran="$(cd "$d" && sh -c "$got" 2>&1)"
+    [ "$ran" = "$d/run/$f" ] || msg+=" [$f: ran: $(head -c 150 <<<"$ran")]"
+  done
+  if [ -e "$d/pwned" ] || [ -e "$d/run/pwned" ]; then msg+=" [pwned exists]"; fi
+  [ -z "$msg" ] && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "$msg"
+}
+
 for t in $(declare -F | awk '{print $3}' | grep '^t_'); do $t; done
 echo "Passed: $PASS, Failed: $FAIL"
 [ $FAIL -eq 0 ] || { printf 'failed: %s\n' "${FAILED[@]}"; exit 1; }

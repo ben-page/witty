@@ -162,9 +162,18 @@ wait_own_gone() {
   sleep 0.5
 }
 
-# jetty_config CMD: make new jetty servers run `sh -c CMD` instead of the login shell.
+# jetty_config CMD: make new jetty servers run `sh -c CMD` instead of the login shell. CMD is written as a TOML
+# basic string: `\` and then `"` are escaped.
 jetty_config() {
-  printf 'shell = ["sh", "-c", "%s"]\n' "${1//\"/\\\"}" >"$JROOT/cfg/jetty/config.toml"
+  local c=${1//\\/\\\\}
+  c=${c//\"/\\\"}
+  printf 'shell = ["sh", "-c", "%s"]\n' "$c" >"$JROOT/cfg/jetty/config.toml"
+}
+
+# sh_quote STR: STR as one POSIX sh word: in single quotes, with each ' written as '\''.
+sh_quote() {
+  local s=${1//\'/\'\\\'\'}
+  printf "'%s'" "$s"
 }
 
 # listening_unix PATTERN: true when /proc/net/unix lists a listening socket whose name ends with
