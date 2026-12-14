@@ -45,7 +45,7 @@ fn on_settings_loaded_applies_like_a_reload() {
     new.tabs.style = TabStyle::Scroll;
     new.window.opacity = 0.8;
     new.panes.unfocused_dim = 0.4;
-    app.on_settings_loaded(new.clone());
+    app.on_settings_loaded(new.clone(), &[]);
     assert_eq!(*app.settings.get(), new);
     assert!(app.render_changes.colors);
     assert!(app.render_changes.font);
@@ -62,7 +62,7 @@ fn a_reload_keeps_a_zoomed_windows_size() {
     app.set_font_px(20.0);
     let mut new = app.settings.get().clone();
     new.font.size_px = 16.0;
-    app.on_settings_loaded(new);
+    app.on_settings_loaded(new, &[]);
     assert_eq!(app.settings.font_px().to_bits(), 20.0f32.to_bits());
     assert_eq!(app.settings.get().font.size_px.to_bits(), 16.0f32.to_bits());
 }
@@ -154,7 +154,7 @@ fn cancel_restores_a_zoomed_window() {
     let mut app = ClientApp::for_test();
     let mut file = app.settings.get().clone();
     file.font.size_px = 14.0;
-    app.on_settings_loaded(file);
+    app.on_settings_loaded(file, &[]);
     app.set_font_px(20.0);
     open(&mut app);
     set(&mut app, "font.size_px", SettingValue::Float(16.0));
@@ -170,18 +170,18 @@ fn a_rebase_then_cancel_follows_the_file_in_an_unzoomed_window() {
     let mut app = ClientApp::for_test();
     let mut file = app.settings.get().clone();
     file.font.size_px = 14.0;
-    app.on_settings_loaded(file.clone());
+    app.on_settings_loaded(file.clone(), &[]);
     assert_eq!(app.settings.font_px().to_bits(), 14.0f32.to_bits());
     open(&mut app);
     file.font.size_px = 16.0;
-    app.on_settings_loaded(file.clone());
+    app.on_settings_loaded(file.clone(), &[]);
     assert_eq!(app.settings.font_px().to_bits(), 16.0f32.to_bits());
     app.restore_settings();
     assert_eq!(app.settings.font_px().to_bits(), 16.0f32.to_bits());
     // Still following the file: not read as a zoom.
     app.close_dialog();
     file.font.size_px = 17.0;
-    app.on_settings_loaded(file);
+    app.on_settings_loaded(file, &[]);
     assert_eq!(app.settings.font_px().to_bits(), 17.0f32.to_bits());
 }
 
@@ -190,7 +190,7 @@ fn a_reverted_font_edit_shows_the_zoomed_size_again() {
     let mut app = ClientApp::for_test();
     let mut file = app.settings.get().clone();
     file.font.size_px = 14.0;
-    app.on_settings_loaded(file);
+    app.on_settings_loaded(file, &[]);
     app.set_font_px(20.0);
     open(&mut app);
     set(&mut app, "font.size_px", SettingValue::Float(16.0));
@@ -215,7 +215,7 @@ fn a_reload_while_open_keeps_previewing_the_draft() {
     let mut new = app.settings.get().clone();
     new.colors = jetty_config::scheme("crisp-dark").expect("scheme");
     new.tabs.style = TabStyle::Scroll;
-    app.on_settings_loaded(new);
+    app.on_settings_loaded(new, &[]);
     assert_eq!(app.settings.get().colors.name(), "gruvbox-dark");
     assert_eq!(app.settings.tab_style(), TabStyle::Scroll);
 }
@@ -240,7 +240,7 @@ fn a_dialog_opened_while_a_tab_choice_is_pending_shows_that_choice() {
     app.preview_settings();
     assert_eq!(app.settings.tab_style(), TabStyle::Scroll);
     // A reload of the older file keeps the draft's base.
-    app.on_settings_loaded(Settings::default());
+    app.on_settings_loaded(Settings::default(), &[]);
     assert_eq!(
         the_dialog(&mut app).draft.base().tabs.style,
         TabStyle::Scroll
@@ -279,7 +279,7 @@ fn a_written_tab_choice_is_not_kept_over_an_older_file() {
     app.test_port().hold_saves();
     app.set_tab_style(TabStyle::Scroll);
     app.test_port().write_saves();
-    app.on_settings_loaded(Settings::default());
+    app.on_settings_loaded(Settings::default(), &[]);
     assert_eq!(app.settings.tab_style(), TabStyle::Wrap);
 }
 
@@ -1478,7 +1478,7 @@ fn an_invalid_file_shows_a_banner_and_keeps_the_draft() {
     text(&out, "Not saved:");
     // A good reload clears both.
     let new = app.settings.get().clone();
-    app.on_settings_loaded(new);
+    app.on_settings_loaded(new, &[]);
     assert_eq!(app.settings.errors(), Vec::<SettingsFileError>::new());
     assert!(the_dialog(&mut app).error.is_none());
     let out = app.show_dialog(big(), 2, Vec::new());

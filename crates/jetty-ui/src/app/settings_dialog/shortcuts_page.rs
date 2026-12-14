@@ -27,10 +27,10 @@ use crate::chrome::ChromeColors;
 use crate::settings_dialog::draft::NoteRow;
 use crate::settings_dialog::recorder::RecordPress;
 use crate::settings_dialog::shortcuts::{
-    ShortcutQuestion, action_groups, default_chord, filter_matches, owner_name, position,
+    LockedBy, ShortcutQuestion, action_groups, default_chord, filter_matches, owner_name, position,
     question_text,
 };
-use crate::settings_state::{SettingsFileError, has_error_in};
+use crate::settings_state::SettingsFileError;
 
 /// The space above and below each shortcut row, in points.
 const ROW_PAD: f32 = 5.0;
@@ -56,21 +56,17 @@ const SET_ON_PROFILES: &str = "set on the Profiles page";
 /// The line above the rows while `errors` has one in `[keys]`, in
 /// `[[profiles]]` or in both; `None` while the page is editable.
 fn read_only_line(errors: &[SettingsFileError]) -> Option<&'static str> {
-    match (
-        has_error_in(errors, "keys"),
-        has_error_in(errors, "profiles"),
-    ) {
-        (false, false) => None,
-        (true, false) => Some(
-            "[keys] has an error in config.toml. Fix it there; this page is read-only until then.",
-        ),
-        (false, true) => Some(
-            "[[profiles]] has an error in config.toml. Fix it there; this page is read-only until then.",
-        ),
-        (true, true) => Some(
-            "[keys] and [[profiles]] have errors in config.toml. Fix them there; this page is read-only until then.",
-        ),
-    }
+    Some(match LockedBy::of(errors)? {
+        LockedBy::Keys => {
+            "[keys] has an error in config.toml. Fix it there; this page is read-only until then."
+        }
+        LockedBy::Profiles => {
+            "[[profiles]] has an error in config.toml. Fix it there; this page is read-only until then."
+        }
+        LockedBy::Both => {
+            "[keys] and [[profiles]] have errors in config.toml. Fix them there; this page is read-only until then."
+        }
+    })
 }
 
 /// The Shortcuts page: its title, the read-only line (with errors in

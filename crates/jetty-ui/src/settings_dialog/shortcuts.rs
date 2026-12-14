@@ -22,6 +22,7 @@ use crate::chords::chord_text;
 use crate::command::CommandId;
 use crate::menus::placed_commands;
 use crate::menus::tree::TOP_MENUS;
+use crate::settings_state::{SettingsFileError, has_error_in};
 
 /// The catalogue key of the menu chord modifiers.
 pub(crate) const MENU_CHORD_MODIFIERS: &str = "menus.chord_modifiers";
@@ -29,6 +30,48 @@ pub(crate) const MENU_CHORD_MODIFIERS: &str = "menus.chord_modifiers";
 /// The note on the menu chord modifiers row when a reload undid its change.
 pub(crate) const MENU_CHORDS_NOTE: &str =
     "config.toml now has shortcuts that would be menu chords; your change was undone.";
+
+/// Which of the tables the shortcuts are written in has an error in the
+/// file: while one does, the Shortcuts page and the Menu shortcut keys row
+/// are read-only, and a reload that brings one undoes their edits.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum LockedBy {
+    /// `[keys]` has an error.
+    Keys,
+    /// `[[profiles]]` has an error.
+    Profiles,
+    /// Both have.
+    Both,
+}
+
+impl LockedBy {
+    /// What `errors`, the file's last load's, lock; `None` while neither
+    /// table has an error.
+    pub(crate) fn of(errors: &[SettingsFileError]) -> Option<Self> {
+        match (
+            has_error_in(errors, "keys"),
+            has_error_in(errors, "profiles"),
+        ) {
+            (false, false) => None,
+            (true, false) => Some(Self::Keys),
+            (false, true) => Some(Self::Profiles),
+            (true, true) => Some(Self::Both),
+        }
+    }
+
+    /// The note on a row whose change a reload with this error undid.
+    pub(crate) fn undone_note(self) -> &'static str {
+        match self {
+            Self::Keys => "config.toml now has an error in [keys]; your change was undone.",
+            Self::Profiles => {
+                "config.toml now has an error in [[profiles]]; your change was undone."
+            }
+            Self::Both => {
+                "[keys] and [[profiles]] have errors in config.toml; your change was undone."
+            }
+        }
+    }
+}
 
 /// The title of the group of actions no bar menu holds.
 const OTHER: &str = "Other";
@@ -216,16 +259,7 @@ impl ShortcutDraft {
     /// edits already kept. An edit that goes gives its action the base's
     /// chord back, so the checks start again from there.
     pub(super) fn rebase(&mut self, base: &Settings, menus: Option<&MenuSettings>) -> bool {
-        self.actions.retain(|&i, chord| {
-            Action::ALL
-                .get(i)
-                .is_some_and(|&a| *chord != file_chord(base, a))
-        });
-        self.automatic.retain(|name| {
-            base.profiles
-                .iter()
-                .any(|p| p.name == *name && p.shortcut.is_some())
-        });
+        self.drop_held(base);
         let mut menus = menus;
         loop {
             let mut kept = base.clone();
@@ -251,6 +285,35 @@ impl ShortcutDraft {
                 None => return menus.is_some(),
             }
         }
+    }
+
+    /// Adopts `base`, a new read of the file with an error in a table the
+    /// edits write: an edit `base` already holds goes, as in
+    /// [`Self::rebase`], and every other goes too, each action's row
+    /// noting `note`.
+    pub(super) fn undo(&mut self, base: &Settings, note: &str) {
+        self.drop_held(base);
+        for &i in self.actions.keys() {
+            self.notes.insert(i, note.to_owned());
+        }
+        self.actions.clear();
+        self.automatic.clear();
+    }
+
+    /// Drops the edits `base` already holds: an action's chord it binds,
+    /// and an Automatic edit whose profile (by name) is gone or has no
+    /// shortcut of its own.
+    fn drop_held(&mut self, base: &Settings) {
+        self.actions.retain(|&i, chord| {
+            Action::ALL
+                .get(i)
+                .is_some_and(|&a| *chord != file_chord(base, a))
+        });
+        self.automatic.retain(|name| {
+            base.profiles
+                .iter()
+                .any(|p| p.name == *name && p.shortcut.is_some())
+        });
     }
 
     /// The first action edit, in [`Action::ALL`] order, the loader would

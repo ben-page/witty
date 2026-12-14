@@ -209,7 +209,7 @@ fn rebase_keeps_changed_rows_and_follows_the_rest() {
         Some("ctrl+shift+k"),
         r#"["ctrl", "alt"]"#,
     ));
-    d.rebase(new);
+    d.rebase(new, None);
     let (sc, base) = (d.shortcuts(), d.base());
     assert_eq!(sc.chord(base, Action::NewTab), Some(c("ctrl+alt+t")));
     assert!(sc.is_changed(Action::NewTab));
@@ -242,7 +242,7 @@ fn rebase_keeps_a_swap() {
         None,
         r#"["ctrl", "alt"]"#,
     ));
-    d.rebase(new);
+    d.rebase(new, None);
     let (sc, base) = (d.shortcuts(), d.base());
     assert_eq!(sc.chord(base, Action::Copy), Some(c("ctrl+shift+v")));
     assert_eq!(sc.chord(base, Action::Paste), Some(c("ctrl+shift+c")));
@@ -259,7 +259,7 @@ fn rebase_drops_an_edit_the_new_file_clashes_with() {
     });
     let new_text = fixture_with("", Some("ctrl+shift+k"), r#"["ctrl", "alt"]"#);
     let new = loaded(&new_text);
-    d.rebase(new.clone());
+    d.rebase(new.clone(), None);
     assert!(!d.shortcuts().is_changed(Action::Find));
     assert_eq!(
         d.shortcuts().chord(d.base(), Action::Find),
@@ -275,7 +275,7 @@ fn rebase_drops_an_edit_the_new_file_clashes_with() {
     let text = edit_text(Path::new("config.toml"), &new_text, &d.edits()).expect("the edit");
     assert_eq!(loaded(&text), d.candidate(), "{text}");
     // The note stays until the row's next edit.
-    d.rebase(new.clone());
+    d.rebase(new.clone(), None);
     assert!(d.note(NoteRow::Action(Action::Find)).is_some());
     d.shortcuts_mut()
         .set(&new, Action::Find, Some(c("ctrl+alt+g")));
@@ -292,11 +292,10 @@ fn rebase_drops_an_edit_whose_chord_a_dropped_edit_takes_back() {
         s.set(b, Action::Copy, Some(c("ctrl+alt+k")));
         s.set(b, Action::Paste, Some(c("ctrl+shift+c")));
     });
-    d.rebase(loaded(&fixture_with(
-        "",
-        Some("ctrl+alt+k"),
-        r#"["ctrl", "alt"]"#,
-    )));
+    d.rebase(
+        loaded(&fixture_with("", Some("ctrl+alt+k"), r#"["ctrl", "alt"]"#)),
+        None,
+    );
     assert!(!d.shortcuts().is_dirty());
     assert_eq!(
         d.note(NoteRow::Action(Action::Copy)),
@@ -313,7 +312,7 @@ fn rebase_drops_an_edit_the_new_file_makes_a_menu_chord() {
     let mut d = draft(loaded(&fixture_with("", None, r#"["ctrl"]"#)), |b, s| {
         s.set(b, Action::Find, Some(c("alt+f")));
     });
-    d.rebase(loaded(&fixture_with("", None, r#"["ctrl", "alt"]"#)));
+    d.rebase(loaded(&fixture_with("", None, r#"["ctrl", "alt"]"#)), None);
     assert!(!d.shortcuts().is_changed(Action::Find));
     assert_eq!(
         d.note(NoteRow::Action(Action::Find)),
@@ -330,15 +329,16 @@ fn rebase_drops_automatic_for_a_profile_gone_or_without_a_shortcut() {
     });
     assert_eq!(d.shortcuts().edits(d.base()).len(), 2);
     // Notes is gone; Work keeps its own shortcut, so its edit stays.
-    d.rebase(loaded(
-        "[[profiles]]\nname = \"Work\"\nshortcut = \"alt+shift+w\"\n",
-    ));
+    d.rebase(
+        loaded("[[profiles]]\nname = \"Work\"\nshortcut = \"alt+shift+w\"\n"),
+        None,
+    );
     assert_eq!(
         d.shortcuts().edits(d.base()),
         [SettingEdit::in_profile("Work", "profiles.shortcut", None)]
     );
     // Work is Automatic in the file now: nothing left to do.
-    d.rebase(loaded("[[profiles]]\nname = \"Work\"\n"));
+    d.rebase(loaded("[[profiles]]\nname = \"Work\"\n"), None);
     assert!(!d.is_dirty());
 }
 
@@ -380,17 +380,16 @@ fn a_reload_keeps_a_ticked_alt_unless_it_would_make_menu_chords() {
     let mut d = Draft::new(loaded(&fixture_with("", None, r#"["ctrl"]"#)));
     d.set(e, both.clone());
     // The file binds Find to Alt+Shift+F: no menu chord, the edit stays.
-    d.rebase(loaded(&fixture_with(
-        "find = \"alt+shift+f\"",
+    d.rebase(
+        loaded(&fixture_with("find = \"alt+shift+f\"", None, r#"["ctrl"]"#)),
         None,
-        r#"["ctrl"]"#,
-    )));
+    );
     assert!(d.is_changed(e));
     assert_eq!(d.value(e), both);
     assert_eq!(d.note(NoteRow::Entry(MENU_CHORD_MODIFIERS)), None);
     // Now to Alt+F, which ticking Alt would make the File menu's chord.
     let clash = loaded(&fixture_with("find = \"alt+f\"", None, r#"["ctrl"]"#));
-    d.rebase(clash.clone());
+    d.rebase(clash.clone(), None);
     assert!(!d.is_changed(e), "the edit is undone");
     assert_eq!(d.value(e), modifiers(&["ctrl"]));
     assert_eq!(

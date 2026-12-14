@@ -153,7 +153,7 @@ fn jetty_mode_reaches_the_open_overview_s_preview() {
         .keys
         .0
         .insert("toggle_jetty_mode".to_owned(), "f9".to_owned());
-    app.on_settings_loaded(reloaded);
+    app.on_settings_loaded(reloaded, &[]);
     app.frame(paste_chord());
     let sent = app.take_sent();
     assert!(paste_chord_typed(&sent), "{sent:?}");

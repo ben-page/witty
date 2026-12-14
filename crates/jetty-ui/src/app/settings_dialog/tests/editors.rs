@@ -274,7 +274,7 @@ fn an_untouched_field_makes_no_edit() {
 /// `dir`'s config file holding `file`, which the window has loaded.
 fn terminal_saving_app(dir: &Path, file: &str) -> (ClientApp, PathBuf) {
     let (mut app, path) = saving_app(dir, Some(file));
-    app.on_settings_loaded(read_back(&path));
+    app.on_settings_loaded(read_back(&path), &[]);
     the_dialog(&mut app).category = Category::Terminal;
     (app, path)
 }
@@ -319,7 +319,7 @@ fn a_reload_under_an_invalid_text_keeps_it() {
     let mut file = Settings::default();
     file.shell = Some(vec!["nu".into()]);
     file.links.editor = "hx {file}".into();
-    app.on_settings_loaded(file);
+    app.on_settings_loaded(file, &[]);
     let seen = pane_texts(&mut app, big());
     assert!(seen.iter().any(|t| t == "zsh '"), "{seen:?}");
     assert!(seen.iter().any(|t| t == UNCLOSED), "{seen:?}");
@@ -756,7 +756,7 @@ fn save_writes_the_fallbacks() {
     let dir = tempfile::tempdir().expect("tempdir");
     let file = "[font]\nfallbacks = [\"A\", \"B\"] # mine\n";
     let (mut app, path) = saving_app(dir.path(), Some(file));
-    app.on_settings_loaded(read_back(&path));
+    app.on_settings_loaded(read_back(&path), &[]);
     the_dialog(&mut app).category = Category::Appearance;
     click_on_row(&mut app, "A", "↓");
     click_button(&mut app, "Save");

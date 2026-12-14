@@ -315,7 +315,7 @@ fn a_scope_pill_reads_on_the_well_on_every_scheme() {
         let mut app = ClientApp::for_test();
         let mut settings = app.settings.get().clone();
         settings.colors = jetty_config::scheme(name).expect("bundled");
-        app.on_settings_loaded(settings.clone());
+        app.on_settings_loaded(settings.clone(), &[]);
         assert!(app.open_dialog(dialog_with(settings, |d| {
             d.category = Category::Terminal;
         })));

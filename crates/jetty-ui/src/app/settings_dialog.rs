@@ -29,8 +29,8 @@ use crate::settings_dialog::draft::Draft;
 use crate::settings_dialog::field_text::FieldTexts;
 use crate::settings_dialog::open_config::open_config_launch;
 use crate::settings_dialog::search::search;
-use crate::settings_dialog::shortcuts::ShortcutQuestion;
-use crate::settings_state::{Preview, Shown, next_font_px};
+use crate::settings_dialog::shortcuts::{LockedBy, ShortcutQuestion};
+use crate::settings_state::{Preview, SettingsFileError, Shown, next_font_px};
 use recorder::ChordRecorder;
 
 mod controls;
@@ -290,12 +290,15 @@ impl ClientApp {
         }
     }
 
-    /// One good reload of the config file, through
+    /// One reload of the config file, through
     /// [`SettingsState::reload`](crate::settings_state::SettingsState::reload):
     /// a value with a save pending keeps what the window shows. With the
     /// settings dialog open, the held result becomes the draft's new base
     /// and the draft's preview is shown; otherwise the held result is.
-    pub(super) fn on_settings_loaded(&mut self, new: Settings) {
+    /// `errors` are the read's: one in `[keys]` or `[[profiles]]` undoes
+    /// the draft's edits of the rows it makes read-only
+    /// ([`Draft::rebase`]). The caller keeps them for the banner.
+    pub(super) fn on_settings_loaded(&mut self, new: Settings, errors: &[SettingsFileError]) {
         let dragging = self.pointer.panel_drag().is_some();
         let dialog = &mut self.dialog;
         let shown = self.settings.reload(new, dragging, |held| {
@@ -309,7 +312,7 @@ impl ClientApp {
                 d.draft.base().font.size_px,
                 held.font.size_px,
             );
-            d.draft.rebase(held.clone());
+            d.draft.rebase(held.clone(), LockedBy::of(errors));
             // A failed Save's error is as stale as the banner.
             d.error = None;
             Some(d.preview())

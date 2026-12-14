@@ -20,8 +20,8 @@ use crate::chords::chord_text;
 use crate::chrome::ChromeColors;
 use crate::settings_dialog::draft::NoteRow;
 use crate::settings_dialog::field_text::has_field_text;
-use crate::settings_dialog::shortcuts::ShortcutQuestion;
-use crate::settings_state::{SettingsFileError, has_error_in};
+use crate::settings_dialog::shortcuts::{LockedBy, ShortcutQuestion};
+use crate::settings_state::SettingsFileError;
 
 /// The space above and below each row, in points.
 const ROW_PAD: f32 = 9.0;
@@ -61,7 +61,7 @@ pub(super) fn pane(
 ) -> PaneOutcome {
     let searching = !d.query.trim().is_empty();
     let shortcuts = !searching && d.category == Category::Shortcuts;
-    let locked = has_error_in(errors, "keys") || has_error_in(errors, "profiles");
+    let locked = LockedBy::of(errors).is_some();
     close_unshown_question(d, searching, locked);
     if shortcuts {
         return shortcuts_page(ui, d, errors, chrome);

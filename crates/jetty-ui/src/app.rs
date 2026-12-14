@@ -517,10 +517,10 @@ impl ClientApp {
     /// the value in use. Its errors are shown and kept for the settings
     /// dialog's banner; applying clears the banner, so they are set after it.
     fn apply_reload(&mut self, loaded: Loaded) {
-        self.on_settings_loaded(loaded.settings);
-        if !loaded.errors.is_empty() {
-            let errors: Vec<SettingsFileError> =
-                loaded.errors.iter().map(SettingsFileError::from).collect();
+        let errors: Vec<SettingsFileError> =
+            loaded.errors.iter().map(SettingsFileError::from).collect();
+        self.on_settings_loaded(loaded.settings, &errors);
+        if !errors.is_empty() {
             self.show_notice(notice::settings_errors(&errors));
             self.settings.set_errors(errors);
         }

@@ -57,8 +57,9 @@ name contains its text, or whose shortcut has its keys, spelled as the page show
 partly typed (`ctrl+sh`). A row with no shortcut is found by what it shows (`none`). Last, the Profiles group shows
 each profile's shortcut, greyed: its own, or Automatic with the Ctrl+Shift+N its place gives it (none free when that
 is taken). It is part of the profile, so it is not edited here. While `[keys]` or `[[profiles]]` has an error in the
-file, the page is read-only, and a line at its top says so beside an Open config.toml button. The dialog's search
-finds the page by "shortcut", "key" or "binding".
+file, the page is read-only, and a line at its top says so beside an Open config.toml button. If the error comes
+while the dialog is open, it undoes your unsaved shortcut changes and any Menu shortcut keys change, each row saying
+why, so Save still writes your other changes. The dialog's search finds the page by "shortcut", "key" or "binding".
 
 To change a shortcut, click its chord: it reads `Press a key…`, and the next key you press, with its modifiers, is
 recorded. While it records, every key is the row's: Tab, Enter, Ctrl+V and Alt+letter do nothing else. Escape stops

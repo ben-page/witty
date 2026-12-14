@@ -1308,7 +1308,7 @@ show_about             ShowAbout              ShowAbout              ShowAbout  
         new.keys
             .0
             .insert("toggle_jetty_mode".to_owned(), "f9".to_owned());
-        app.on_settings_loaded(new);
+        app.on_settings_loaded(new, &[]);
         app.take_sent();
         // The old chord is the program's now, and the other shortcuts stay off.
         app.frame(vec![toggle_chord(false)]);

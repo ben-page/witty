@@ -193,7 +193,7 @@ impl ClientApp {
             let restored = self.settings.without_save(pending);
             let opened = pending.opened_font_px_after(restored.font.size_px);
             let banner = self.settings.take_errors();
-            self.on_settings_loaded(restored);
+            self.on_settings_loaded(restored, &banner);
             self.settings.set_errors(banner);
             opened
         };

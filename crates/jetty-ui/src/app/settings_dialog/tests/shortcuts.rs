@@ -775,7 +775,7 @@ fn a_saved_shortcut_loads_and_the_window_uses_it() {
     let dir = tempfile::tempdir().expect("tempdir");
     let (mut app, path) = saving_app(dir.path(), Some(PROFILES));
     // The window reads the file first (as editors.rs's Save tests do).
-    app.on_settings_loaded(read_back(&path));
+    app.on_settings_loaded(read_back(&path), &[]);
     let d = the_dialog(&mut app);
     assert_eq!(d.draft.base().profiles.len(), 2, "the fixture is loaded");
     d.category = Category::Shortcuts;
@@ -996,7 +996,7 @@ fn a_question_closes_when_its_basis_goes() {
     ask_on_new_tab(&mut app);
     let mut file = Settings::default();
     file.tabs.style = TabStyle::Scroll;
-    app.on_settings_loaded(file);
+    app.on_settings_loaded(file, &[]);
     assert!(!asks(&mut app), "a reload closes it");
     // A catalogue edit.
     ask_on_new_tab(&mut app);
@@ -1302,7 +1302,7 @@ fn the_row_is_read_only_while_keys_or_profiles_has_an_error() {
 fn a_saved_clear_loads() {
     let dir = tempfile::tempdir().expect("tempdir");
     let (mut app, path) = saving_app(dir.path(), Some(&alt_holders()));
-    app.on_settings_loaded(read_back(&path));
+    app.on_settings_loaded(read_back(&path), &[]);
     the_dialog(&mut app).category = Category::Keyboard;
     tick(&mut app, "Alt");
     let out = app.show_dialog(big(), 1, Vec::new());
@@ -1366,4 +1366,137 @@ fn a_reload_that_makes_menu_chords_undoes_the_row_with_its_note() {
     assert!(pane_has(&app, &out, note), "{note}");
     assert_eq!(modifiers_of(&mut app), flags(&["ctrl"]));
     assert!(!the_dialog(&mut app).draft.is_dirty());
+}
+
+/// The note on a row whose change a reload with an error in `[keys]`
+/// undid.
+const KEYS_UNDONE: &str = "config.toml now has an error in [keys]; your change was undone.";
+/// The same, for an error in `[[profiles]]`.
+const PROFILES_UNDONE: &str =
+    "config.toml now has an error in [[profiles]]; your change was undone.";
+/// The same, for errors in both.
+const BOTH_UNDONE: &str =
+    "[keys] and [[profiles]] have errors in config.toml; your change was undone.";
+
+/// `PROFILES` with an error in `[keys]`.
+fn keys_broken() -> String {
+    format!("[keys]\nnew_window = \"tab\"\n\n{PROFILES}")
+}
+
+/// `PROFILES` with an error in `[[profiles]]`.
+fn profiles_broken() -> String {
+    format!("{PROFILES}\n[[profiles]]\nname = \"Bad\"\nshortcut = \"tab\"\n")
+}
+
+/// A saving dialog over `PROFILES` with a shortcut edit of each kind (Find
+/// given Ctrl+Shift+J, Notes made Automatic, the menu chord modifiers set
+/// to Alt) and a catalogue edit (the tab style), on the Shortcuts page
+/// filtered to Find; the file's path.
+fn every_kind_of_edit(dir: &Path) -> (ClientApp, PathBuf) {
+    let (mut app, path) = saving_app(dir, Some(PROFILES));
+    app.on_settings_loaded(read_back(&path), &[]);
+    let d = the_dialog(&mut app);
+    d.category = Category::Shortcuts;
+    d.shortcut_filter = "find".into();
+    record(&mut app, "Ctrl+Shift+F");
+    press_key(&mut app, egui::Key::J, held(true, false, true));
+    set(&mut app, MODIFIERS, flags(&["alt"]));
+    set(&mut app, "tabs.style", SettingValue::Str("scroll".into()));
+    let d = the_dialog(&mut app);
+    let base = d.draft.base().clone();
+    d.draft.shortcuts_mut().make_automatic(&base, 1);
+    let keys: Vec<(&str, Option<String>)> = d
+        .draft
+        .edits()
+        .into_iter()
+        .map(|e| (e.key, e.profile))
+        .collect();
+    assert_eq!(
+        keys,
+        [
+            ("tabs.style", None),
+            (MODIFIERS, None),
+            ("keys.find", None),
+            ("profiles.shortcut", Some("Notes".to_owned())),
+        ],
+        "an edit of each kind"
+    );
+    (app, path)
+}
+
+/// Writes `text` to the file at `path` and feeds the window its read; the
+/// keys of the read's errors.
+fn reload_from(app: &mut ClientApp, path: &Path, text: &str) -> Vec<String> {
+    std::fs::write(path, text).expect("write the file");
+    let loaded = jetty_config::load(path, &Settings::default());
+    let keys = error_keys(&loaded);
+    app.feed_settings().send(FileRead::Reload(loaded));
+    app.reload_settings();
+    keys
+}
+
+/// The keys of `loaded`'s errors.
+fn error_keys(loaded: &Loaded) -> Vec<String> {
+    loaded
+        .errors
+        .iter()
+        .filter_map(|e| e.key().map(str::to_owned))
+        .collect()
+}
+
+#[test]
+fn a_file_error_in_keys_or_profiles_undoes_the_shortcut_edits() {
+    for (text, tables, note) in [
+        (keys_broken(), &["keys"][..], KEYS_UNDONE),
+        (profiles_broken(), &["profiles"][..], PROFILES_UNDONE),
+        (
+            format!("[keys]\nnew_window = \"tab\"\n\n{}", profiles_broken()),
+            &["keys", "profiles"][..],
+            BOTH_UNDONE,
+        ),
+    ] {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let (mut app, path) = every_kind_of_edit(dir.path());
+        let keys = reload_from(&mut app, &path, &text);
+        assert_eq!(keys, tables, "the file's errors");
+        // The shortcut edits went, each row noting why; the catalogue's
+        // stayed.
+        let edits: Vec<&str> = the_dialog(&mut app)
+            .draft
+            .edits()
+            .into_iter()
+            .map(|e| e.key)
+            .collect();
+        assert_eq!(edits, ["tabs.style"], "{tables:?}");
+        let out = app.show_dialog(big(), 2, Vec::new());
+        in_pane(&app, &out, note);
+        assert_eq!(row_chord(&app, &out, &name(Action::Find)), "Ctrl+Shift+F");
+        the_dialog(&mut app).category = Category::Keyboard;
+        let out = app.show_dialog(big(), 2, Vec::new());
+        in_pane(&app, &out, note);
+        assert_eq!(modifiers_of(&mut app), flags(&["ctrl", "alt"]));
+        // The catalogue edit saves beside the error.
+        click_button(&mut app, "Save");
+        assert!(closes(&mut app), "{tables:?}: Save closes the dialog");
+        let back = jetty_config::load(&path, &Settings::default());
+        assert_eq!(back.settings.tabs.style, TabStyle::Scroll, "{tables:?}");
+        assert_eq!(
+            error_keys(&back),
+            tables,
+            "{tables:?}: the error is the file's to fix"
+        );
+    }
+}
+
+#[test]
+fn a_reload_with_no_error_keeps_the_shortcut_edits() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let (mut app, path) = every_kind_of_edit(dir.path());
+    let before = the_dialog(&mut app).draft.edits();
+    let keys = reload_from(&mut app, &path, &format!("{PROFILES}\n# a comment\n"));
+    assert!(keys.is_empty(), "{keys:?}");
+    assert_eq!(the_dialog(&mut app).draft.edits(), before);
+    let out = app.show_dialog(big(), 2, Vec::new());
+    assert_eq!(row_chord(&app, &out, &name(Action::Find)), "Ctrl+Shift+J");
+    assert!(!pane_has(&app, &out, "your change was undone"));
 }

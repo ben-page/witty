@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 
 use jetty_config::{Action, Entry, SettingEdit, SettingValue, Settings, ShortcutOwner, entries};
 
-use super::shortcuts::{MENU_CHORD_MODIFIERS, MENU_CHORDS_NOTE, ShortcutDraft};
+use super::shortcuts::{LockedBy, MENU_CHORD_MODIFIERS, MENU_CHORDS_NOTE, ShortcutDraft};
 
 /// The index of `e` in the catalogue, which orders the edits.
 fn index_of(e: &Entry) -> Option<usize> {
@@ -135,11 +135,26 @@ impl Draft {
     /// Adopts a new base (the file changed), keeping the edits. An edit the
     /// new base already holds is dropped, and so is a kept edit the loader
     /// would refuse against it (the menu chord modifiers first, then the
-    /// shortcuts), its row noting why.
-    pub(crate) fn rebase(&mut self, base: Settings) {
+    /// shortcuts), its row noting why. While the new read has an error in
+    /// `[keys]` or `[[profiles]]` (`locked`), the edits of the rows that
+    /// makes read-only (every shortcut's and the menu chord modifiers')
+    /// all go, each row noting the error, so Save can still write the
+    /// rest.
+    pub(crate) fn rebase(&mut self, base: Settings, locked: Option<LockedBy>) {
         self.revision += 1;
         self.edits
             .retain(|&i, v| entries().get(i).is_some_and(|e| *v != e.read(&base)));
+        if let Some(locked) = locked {
+            let note = locked.undone_note();
+            self.shortcuts.undo(&base, note);
+            if let Some(i) = index_of_key(MENU_CHORD_MODIFIERS)
+                && self.edits.remove(&i).is_some()
+            {
+                self.notes.insert(i, note);
+            }
+            self.base = base;
+            return;
+        }
         let modifiers = index_of_key(MENU_CHORD_MODIFIERS)
             .and_then(|i| Some((i, entries().get(i)?, self.edits.get(&i)?)));
         let menus = modifiers.map(|(_, e, v)| {
@@ -226,7 +241,7 @@ mod tests {
         d.set(e("font.size_px"), SettingValue::Float(18.0));
         let mut base = with("tabs.style", &s("scroll"));
         e("font.size_px").write(&mut base, &SettingValue::Float(16.0));
-        d.rebase(base);
+        d.rebase(base, None);
         assert_eq!(d.value(e("font.size_px")), SettingValue::Float(18.0));
         assert_eq!(d.value(e("tabs.style")), s("scroll"));
         let edits = d.edits();
@@ -238,7 +253,7 @@ mod tests {
     fn rebase_drops_an_edit_the_new_base_already_has() {
         let mut d = Draft::new(Settings::default());
         d.set(e("font.size_px"), SettingValue::Float(18.0));
-        d.rebase(with("font.size_px", &SettingValue::Float(18.0)));
+        d.rebase(with("font.size_px", &SettingValue::Float(18.0)), None);
         assert!(!d.is_dirty());
     }
 
