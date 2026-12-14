@@ -16,7 +16,9 @@ use std::io;
 use std::time::{Duration, Instant};
 
 use criterion::{Criterion, Throughput, criterion_group, criterion_main};
-use jetty_protocol::{Pos, PosRange, RowBuilder, SearchQuery, ServerMsg, TermUpdate, write_msg};
+use jetty_protocol::{
+    Pos, PosRange, RowBuilder, SearchFrom, SearchQuery, ServerMsg, TermUpdate, write_msg,
+};
 use jetty_term::{Chunk, DamageKind, EventBatch, RawRows, Search, TermState, encode_rows};
 use jetty_vt::{Config, Discard, Size, Terminal};
 
@@ -251,9 +253,29 @@ fn frame(c: &mut Criterion) {
     });
 }
 
+/// Rows per `search_chunk` call, as `router/queries.rs` searches.
+const SEARCH_CHUNK: usize = 512;
+
+/// Runs `search` to its end from `from`: the match found and the chunks it took.
+fn search_all(
+    state: &TermState,
+    search: &Search,
+    mut from: SearchFrom,
+) -> (Option<PosRange>, usize) {
+    let mut chunks = 0;
+    loop {
+        chunks += 1;
+        match state.search_chunk(search, from, SEARCH_CHUNK).unwrap() {
+            Chunk::More(next) => from = next,
+            Chunk::Done(found) => break (found, chunks),
+        }
+    }
+}
+
 /// Selection text and search over a 10,000-line history at 200x50.
 fn select(c: &mut Criterion) {
-    let mut state = TermState::new(200, 50, SCROLLBACK);
+    let (cols, rows) = (200u16, 50u16);
+    let mut state = TermState::new(cols, rows, SCROLLBACK);
     let mut events = EventBatch::new();
     let mut line: Vec<u8> = (0..199u8).map(|i| b'a' + i % 26).collect();
     line.extend_from_slice(b"\r\n");
@@ -286,16 +308,18 @@ fn select(c: &mut Criterion) {
         Pos::new(last.screen, last.line, u32::MAX),
     );
     let search = Search::new(&query).unwrap();
+    let (found, chunks) = search_all(&state, &search, query.from);
+    assert!(
+        found.is_none(),
+        "the search pattern must be absent from every line, or the bench times an early return"
+    );
+    let lines = state.history() as usize + usize::from(rows);
+    assert!(
+        chunks >= lines / SEARCH_CHUNK,
+        "the search must visit every line of history and screen: {chunks} chunks for {lines} lines"
+    );
     group.bench_function("search_10k_x_200", |b| {
-        b.iter(|| {
-            let mut from = black_box(query.from);
-            loop {
-                match state.search_chunk(&search, from, 512).unwrap() {
-                    Chunk::More(next) => from = next,
-                    Chunk::Done(found) => break found,
-                }
-            }
-        });
+        b.iter(|| search_all(&state, &search, black_box(query.from)).0);
     });
     group.finish();
 }
