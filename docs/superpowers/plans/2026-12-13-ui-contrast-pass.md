@@ -365,4 +365,91 @@ One compile unit: the role engine, the new `ChromeColors` fields, and every use 
 
 ## Ledger of rulings
 
-(The executing session fills this in.)
+### Pre-flight scan (2026-12-13, against `main` e880563b)
+
+| Rows | Produces / consumes | Found |
+|---|---|---|
+| Plan claims | egui 0.38.0 in `Cargo.lock`; `SCHEME_NAMES` six schemes; every file named exists; `.bg` users are exactly the six the plan lists (plus `chrome.rs` ×3); `ShowAbout` sites match; `StatusView` (jetty-protocol) is exhaustive, so Task 5's exhaustive `match` works; `tab_style()` lives in `settings_state.rs`, not `app/chrome.rs` | Clean (the plan says "wherever that lives") |
+| T1 → T2 | `oklab::{to_oklab, from_oklab, lightness, shift}` | Clean |
+| T2 → T4/T6/T7/T8 | the new `ChromeColors` fields | Clean; T2 also touches `drag/shapes.rs`, `controls.rs`, `overview/frame.rs`, which T4/T7/T8 edit later: sequential, no conflict |
+| T3 → T4/T5 | `RepoMarker` (`#[non_exhaustive]`, so `jetty-ui` matches need a wildcard, as for `TabStyle`) | Clean |
+| T4 → T5 | the marker painter, `RepoMarker` drawing | Clean |
+| T2 self | `adjacent_surfaces_keep_their_gap` (≥ `MIN_SURFACE_GAP`, "start near 0.03") vs `calibration_matches_the_mockups` (dark well −0.018 ± 0.025; dark field 0.000 on that well) | **Conflict**, ruled below |
+| T4 self | `tab_width(text_w, marker)` has no "has a repo" input, so the dot's width is reserved in Dot mode on every tab | Consistent with "nothing moves"; ruled below |
+| T3–T9 self | tests against code they specify | Clean |
+
+### Rulings
+
+- Ruling: `MIN_SURFACE_GAP` may be tuned below the plan's 0.03 start (to about 0.015) where needed to keep the
+  owner's medium well depth (dark ΔL ≈ −0.018 from the terminal); the spec's owner ruling on depth beats the plan's
+  starting constant — if wrong, the well/terminal pair on dark schemes separates less than other pairs; the test
+  still guards a floor.
+- Ruling: in Dot mode every tab reserves the dot's width whether or not its terminal has a repo — a tab gaining a
+  repo (cd into one) must not change its width ("nothing moves on a state change") — if wrong, tabs without a repo
+  are ~10 points wider than needed in Dot mode.
+- Ruling (Task 2): the × glyph is text, so `strong` on `close_hover` joins the 4.5 guard (the builder found 3.0–4.4
+  on solarized-dark, Tomorrow Night and the mid greys) — the spec's anti-goal is "text below 4.5 on any fill it is
+  drawn on" — if wrong, `close_hover` reads slightly weaker than the mockup on those schemes.
+- Ruling (Task 2): the Overview card header keeps the mockup's order on both polarities (lighter than the card on
+  dark, darker on light), not just a ΔL within tolerance — the order is what makes the header read as a header — if
+  wrong, the light header is ~0.02 darker than the builder's first value.
+- Ruling (Task 2): near-white light schemes (crisp-light, solarized-light) fold like pure white: menu bar and dialogs
+  sit darker than the terminal — the spec's fold rule, as in the approved light mockup — the owner checks it in the
+  screenshots; if wrong, those schemes need a per-scheme exception the spec rules out.
+- Ruling (Task 2): `oklab::shift` (unused) removed and `oklab::in_gamut` added; the text guard steps by 0.5 % —
+  builder's choices inside the role engine — if wrong, cosmetic.
+- Ruling (Task 2): pointer states (hover, active, popup/menu/button hover) keep `MIN_SURFACE_GAP` from their rest
+  fill on every background, folding away from the text where there is no room toward it — the review found them
+  collapsing to ΔL 0 on greys #54–#75 and #008000 — if wrong, a few mid-tone hovers step away from the text.
+- Ruling (Task 2): `roles.rs` split into `roles/headroom.rs` and `roles/accent.rs` (pure move) — standards §1.3's
+  ~400-line review trigger, with a seam the builder named — if wrong, three files where one would do.
+- Final tuning (Task 2): `MIN_SURFACE_GAP` 0.015, `MIN_EDGE_GAP` 0.06, calibration tolerance 0.025; chroma 0.5 for
+  surfaces, 0.35 for edges, 1.0 for fields; light-scheme scales 1.0 for surfaces, 1.15 for edges and scroll bars,
+  0.55 for the × hover; `lift_fills` kept, as one lightness shift for mid tones then a re-settle; the hint badge and
+  pill keep their accent source.
+- Ruling (Task 4): the repo marker's tooltip names the repo and its path, the worktree root (else the git directory)
+  — what `cd` takes a user to, and what the tab's terminal is in — if wrong, a linked worktree shows its own root,
+  not the main clone's.
+- Ruling (Task 4): `a_covered_close_button_does_not_close` passed before the change (egui already clips the tab's
+  clicks and `+ New` takes the covered half); the clipped close rect's RED is a unit test instead — the frame test
+  still guards the behaviour — if wrong, nothing ships differently.
+- Task 6, egui 0.38's scroll bar knobs (`style/scroll.rs`, `containers/scroll_area.rs`): visible at rest = `floating:
+  true` with every `*_opacity` at 1.0; whether a bar shows is per area (`scroll_bar_visibility`, default only on
+  overflow); thin → wide = `floating_width` → `bar_width` (the pointer is sensed over the full `bar_width`); track =
+  `Visuals::extreme_bg_color` (also text fields unless `text_edit_bg_color` is set, `Frame::canvas`, keycaps, the
+  terminal pane's track); thumb = `widgets.{inactive,hovered,active}.bg_fill` with `foreground_color: false` (also a
+  check box's box, radios, sliders); room = `floating_allocated_width`, taken from the content from the frame after
+  the bar first shows. Chosen: 6 points at rest, 10 under the pointer, 12 kept beside content.
+- Ruling (Task 6): the activity output's anchoring bug (a chunk scrolling into view pushed the text on screen down)
+  is fixed in the same commit — it reproduces at e880563b, and the bar's room is what exposed it in an existing test —
+  if wrong, one commit carries two changes.
+- Ruling (Task 6): the review's Minors on text fields' edge (`field_edge`, the spec's role), the settings pane's
+  doubled clearance (spec: reuse its 12 points) and `button_edge` vs `active` go into the fix round with the menu
+  check box's contrast — spec deviations and a guard gap, not polish — if wrong, one round costs a little more.
+- Ruling (Task 6): the one frame of full-width layout when a list first overflows stays (egui takes the bar's room
+  from the previous frame; the solid style would animate instead) — a single frame, not a layout state — if wrong, a
+  list re-wraps once as it first overflows.
+- Ruling (Task 6): the terminal pane's scrollbar track takes `scroll_track` as a side effect of egui's global track
+  colour; its fade and thumb are unchanged — a colour on a bar the spec leaves out of scope — if wrong, the terminal
+  track needs its own colour.
+- Ruling (Task 7): primary buttons (Save, Rename, Create) show hover as an `accent_text` border, not a fill step —
+  no `accent_hover` role in the spec — the owner judges it in the screenshots; if wrong, an `accent_hover` role.
+- Ruling (Task 7): the "new terminals" scope pill gets its own `scope_fill`/`scope_text` roles — on the well its text
+  read 2.87 on crisp-light — if wrong, one role more than needed. Its fill is the old status amber mixed toward the
+  scheme in sRGB, not a perceptual step: the spec's "a role never invents a hue" gets a second exception (a status
+  colour the chrome already used), stated where the colour model is retired to — if wrong, on some schemes the pill's
+  shape barely separates from the well (its text is guarded).
+- Ruling (Task 8): the Overview sheet keeps `MIN_SURFACE_GAP` from every surface its scrim dims (terminal, tab bar,
+  menu bar, activity panel) by deriving the scrim's strength per scheme, not by deepening the well — the builder found
+  0.009–0.011 against the scrimmed menu bar on jetty-dark and crisp-dark, and the well's depth is the owner's — if
+  wrong, the window behind the Overview dims more on some schemes than others.
+- Ruling (Task 8): selected Overview rows off a card move off egui's selection blue (text 2.96–4.75) to a guarded
+  pair — text below 4.5 on an Overview fill is an anti-goal of this pass — if wrong, the selection colour changes.
+- Ruling (final review): the Overview's search box, missing from the plan's file lists, is restyled as a field
+  (`field`, `field_edge`), and `hover` keeps its gap from the well — its placeholder read 3.92–4.36 on every bundled
+  scheme and off-card hovers vanished on pure white — if wrong, the search box looks like the settings fields rather
+  than a hover pill.
+- Ruling (final review): `card_edge` keeps `MIN_EDGE_GAP` from `tab_active`, so a selected card header keeps its
+  border on dark schemes (it measured 0.015–0.0195) — if wrong, `card_edge` is a little stronger everywhere.
+- Task 7 dialog classification (beyond the plan's list): Held (Run / Don't Run / Cancel) and the Close buttons of
+  Shortcuts, About and Tab markers are neutral; the palette has no buttons.
