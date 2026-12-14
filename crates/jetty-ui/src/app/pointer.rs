@@ -293,8 +293,8 @@ impl ClientApp {
         }
         // With buttons held, motion goes to the lowest one's terminal.
         let held = self.pointer.lowest_held();
-        // A button held for the program is its drag: no link is asked about meanwhile. Either
-        // way what the program is told below is as it was.
+        // A button held for the program is its drag: no link is asked about meanwhile. Asking
+        // about a link changes nothing the program is told below.
         if held.is_none() {
             self.link_pointer_at(pos, layer);
         }
