@@ -1,13 +1,20 @@
 //! The tray helper's launcher: `jetty-tray`, started beside this executable unless `JETTY_TRAY` turns it off.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::Arc;
 
 use jetty_server::{HelperExit, HelperLauncher};
 
-/// The tray helper's program: a sibling of this executable.
+/// The tray helper's program name: found beside the server's executable, else on `PATH`.
 const TRAY_PROGRAM: &str = "jetty-tray";
+
+/// The tray helper's program for the server executable `exe`: its sibling, or the bare
+/// name (which `Command` searches `PATH` for) when `exe` has no parent.
+fn tray_program(exe: &Path) -> PathBuf {
+    exe.parent()
+        .map_or_else(|| PathBuf::from(TRAY_PROGRAM), |d| d.join(TRAY_PROGRAM))
+}
 
 /// Whether the tray helper starts, given `JETTY_TRAY`: unset or anything but
 /// `0`, `false`, `off` or `no` (any case) leaves it on.
@@ -47,10 +54,7 @@ struct TrayLauncher;
 impl HelperLauncher for TrayLauncher {
     fn launch(&self, exit: HelperExit, session_bus: Option<&str>) -> std::io::Result<()> {
         let exe = std::env::current_exe()?;
-        let program = exe
-            .parent()
-            .map_or_else(|| PathBuf::from(TRAY_PROGRAM), |d| d.join(TRAY_PROGRAM));
-        let mut child = tray_command(program, session_bus).spawn()?;
+        let mut child = tray_command(tray_program(&exe), session_bus).spawn()?;
         // Reaped so an exited helper is not left a zombie, and its end
         // reported; never waited on by the caller. Without the thread the
         // end goes unreported and the server counts the helper as running.
@@ -93,6 +97,20 @@ mod tests {
     fn the_tray_command_leaves_the_inherited_environment_alone_without_one() {
         let command = tray_command(PathBuf::from("jetty-tray"), None);
         assert_eq!(command.get_envs().count(), 0, "nothing set or removed");
+    }
+
+    #[test]
+    fn the_tray_program_is_beside_the_server_or_found_on_path() {
+        assert_eq!(
+            tray_program(Path::new("/usr/lib/jetty/jetty-server")),
+            PathBuf::from("/usr/lib/jetty/jetty-tray")
+        );
+        assert_eq!(tray_program(Path::new("/")), PathBuf::from("jetty-tray"));
+        assert_eq!(
+            tray_program(Path::new("jetty-server")),
+            PathBuf::from("jetty-tray"),
+            "no separator, so the command searches PATH"
+        );
     }
 
     #[test]
