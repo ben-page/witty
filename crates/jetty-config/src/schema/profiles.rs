@@ -129,7 +129,9 @@ pub fn profile_bindings(
 }
 
 /// Each profile's own `shortcut` as (chord, profile index).
-fn own_profile_bindings(profiles: &[Profile]) -> Result<Vec<(Chord, usize)>, ConfigError> {
+pub(crate) fn own_profile_bindings(
+    profiles: &[Profile],
+) -> Result<Vec<(Chord, usize)>, ConfigError> {
     let mut out: Vec<(Chord, usize)> = Vec::new();
     for (i, p) in profiles.iter().enumerate() {
         let Some(text) = &p.shortcut else { continue };
@@ -147,7 +149,7 @@ fn own_profile_bindings(profiles: &[Profile]) -> Result<Vec<(Chord, usize)>, Con
 
 /// `p`'s shortcut `text` as a chord, unless it does not parse or is a bare
 /// Ctrl+letter.
-fn shortcut_chord(p: &Profile, text: &str) -> Result<Chord, ConfigError> {
+pub(crate) fn shortcut_chord(p: &Profile, text: &str) -> Result<Chord, ConfigError> {
     let what = format!("profile {:?} shortcut = {text:?}", p.name);
     let chord =
         keys::parse_chord(text).map_err(|e| ConfigError::Binding(format!("{what}: {e}")))?;
@@ -332,14 +334,16 @@ pub(crate) fn menu_clash(profiles: &[Profile], menus: &MenuSettings) -> Vec<Prob
         .iter()
         .enumerate()
         .filter_map(|(i, p)| {
-            let message = menu_chords::menu_clash_for(p.shortcut.as_deref()?, menus)?;
-            Some(
-                Problem::new(format!("profile {:?}: {message}", p.name))
-                    .under(i)
-                    .at("shortcut"),
-            )
+            let message = shortcut_menu_clash(p, menus)?;
+            Some(Problem::new(message).under(i).at("shortcut"))
         })
         .collect()
+}
+
+/// The problem when `p`'s shortcut is a menu chord under `menus`.
+pub(crate) fn shortcut_menu_clash(p: &Profile, menus: &MenuSettings) -> Option<String> {
+    let message = menu_chords::menu_clash_for(p.shortcut.as_deref()?, menus)?;
+    Some(format!("profile {:?}: {message}", p.name))
 }
 
 /// Every profile whose shortcut is the chord of an action in

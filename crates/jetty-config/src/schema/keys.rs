@@ -195,6 +195,26 @@ pub fn parse_chord(s: &str) -> Result<Chord, ConfigError> {
     Ok(chord)
 }
 
+/// `chord` as the file spells it: its modifiers in the order `ctrl`, `alt`,
+/// `shift`, then its key (`"ctrl+shift+t"`, `"alt+shift+right"`).
+/// [`parse_chord`] reads it back as `chord`.
+#[must_use]
+pub fn chord_spelling(chord: &Chord) -> String {
+    let mut out = String::new();
+    for (held, name) in [
+        (chord.ctrl, "ctrl"),
+        (chord.alt, "alt"),
+        (chord.shift, "shift"),
+    ] {
+        if held {
+            out.push_str(name);
+            out.push('+');
+        }
+    }
+    out.push_str(&chord.key);
+    out
+}
+
 fn chord(ctrl: bool, shift: bool, alt: bool, key: &str) -> Chord {
     Chord {
         ctrl,
@@ -310,6 +330,19 @@ pub(crate) fn check_bindable(chord: &Chord, what: &str) -> Result<(), ConfigErro
     Ok(())
 }
 
+/// The chord the `[keys]` override `name = text` binds.
+///
+/// # Errors
+/// [`ConfigError::Binding`] when `text` does not parse, or is no binding
+/// ([`check_bindable`]); `[keys]` reports the error's text as the override's
+/// problem.
+pub(crate) fn override_chord(name: &str, text: &str) -> Result<Chord, ConfigError> {
+    let what = format!("{name} = {text:?}");
+    let chord = parse_chord(text)?;
+    check_bindable(&chord, &what)?;
+    Ok(chord)
+}
+
 /// One thing wrong with `[keys]`.
 #[derive(Debug)]
 pub(crate) struct BindingProblem {
@@ -353,8 +386,7 @@ fn resolve(overrides: &KeyOverrides) -> (Vec<(Chord, Action)>, Vec<BindingProble
             changes.push((name, action, None));
             continue;
         }
-        let what = format!("{name} = {text:?}");
-        match parse_chord(text).and_then(|c| check_bindable(&c, &what).map(|()| c)) {
+        match override_chord(name, text) {
             Ok(c) => changes.push((name, action, Some(c))),
             Err(e) => fail(e.to_string()),
         }

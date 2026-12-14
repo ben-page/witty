@@ -1,9 +1,10 @@
 //! The schema half: the settings, their defaults and validation, key
 //! bindings, profiles, color schemes, notifications, the settings dialog's
-//! catalogue, the pure parse of a file's text and the pure edit of it
-//! ([`edit_text`]). Shared by both sides. It names no file system, thread,
-//! clock, environment or watcher item (the crate's `layering` test checks
-//! it); the I/O half ([`crate::io`]) reads, watches and writes the file.
+//! catalogue, the shortcut clash query ([`check_chord`]), the pure parse of a
+//! file's text and the pure edit of it ([`edit_text`]). Shared by both sides.
+//! It names no file system, thread, clock, environment or watcher item (the
+//! crate's `layering` test checks it); the I/O half ([`crate::io`]) reads,
+//! watches and writes the file.
 
 mod catalogue;
 mod command;
@@ -19,6 +20,7 @@ mod profiles;
 mod schemes;
 mod selection;
 mod settings;
+mod shortcuts;
 
 pub use catalogue::{Applies, Category, Entry, Kind, entries, entry};
 pub use command::{CommandSplitError, join_command, split_command};
@@ -28,7 +30,7 @@ pub(crate) use edit::COMMENTED;
 pub(crate) use edit::test_support;
 pub use edit::{SettingEdit, SettingValue, edit_text};
 pub use file_read::{FileRead, SaveOutcome};
-pub use keys::{Action, Chord, bindings, default_bindings, parse_chord};
+pub use keys::{Action, Chord, bindings, chord_spelling, default_bindings, parse_chord};
 pub use links::LinksSettings;
 pub use menu_chords::{REFUSED_TOP_LETTERS, TOP_MENU_LETTERS, TopMenuLetter, menu_chord_menu};
 pub use notifications::{NotificationSettings, NotifyWhen, TraySettings};
@@ -50,3 +52,4 @@ pub use settings::{
     TAB_MAX_WIDTH_MAX, TAB_MAX_WIDTH_MIN, TabPosition, TabSettings, TabStyle, WindowMode,
     WindowSettings, WorkspaceSettings,
 };
+pub use shortcuts::{ChordCheck, ShortcutOwner, check_chord, menu_chord_holders};
