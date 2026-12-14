@@ -163,6 +163,17 @@ t_a_background_child_holding_stdout_does_not_hang_the_run() {
     || bad "${FUNCNAME[0]}" "rc=$rc took=$took out=$OUT"
 }
 
+t_a_process_a_suite_leaves_behind_is_ended() {
+  stubs s; stub one.test.sh "sleep 300 & echo \$! >\"$D/bg.pid\"; echo \"Passed: 1, Failed: 0\""
+  OUT="$(timeout 30 bash "$HERE/scripts/tests/run-all.sh" "$D" 2>&1)"; rc=$?
+  local bg gone=1
+  bg="$(cat "$D/bg.pid" 2>/dev/null)"
+  [ -n "$bg" ] && { timeout 10 tail -s 0.1 --pid="$bg" -f /dev/null; gone=$?; }
+  [ -n "$bg" ] && [ $gone -ne 0 ] && kill -KILL "$bg" 2>/dev/null
+  [ $rc -eq 0 ] && [ -n "$bg" ] && [ $gone -eq 0 ] && ok "${FUNCNAME[0]}" \
+    || bad "${FUNCNAME[0]}" "rc=$rc leaked-pid=$bg gone-rc=$gone out=$OUT"
+}
+
 t_a_signal_stops_the_running_suites() {
   stubs r; mkfifo "$D/pid"; stub one.test.sh "echo \$\$ >\"$D/pid\"; exec sleep 300"
   bash "$HERE/scripts/tests/run-all.sh" "$D" >"$TMP/r.out" 2>&1 & local ra=$!

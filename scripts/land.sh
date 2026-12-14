@@ -10,6 +10,8 @@
 # Exit:  0 landed · 2 precondition (including no gate) · 3 rebase conflict (rebase aborted; rebase by hand, then re-run)
 #        · 4 gate red, past JETTY_GATE_TIMEOUT or stopped by a signal · 5 primary clone not ready for the fast-forward
 #        · 6 the worktree changed while the gate ran
+# Signals: INT, TERM or HUP while the gate runs stops the gate and exits 4 (NOT LANDED), not by the signal; a caller
+#        that loops over land.sh checks the status or the message, since its own SIGINT does not end the loop.
 set -uo pipefail
 ALLOWED_EMAIL="744035+ben-page@users.noreply.github.com"
 fail() { echo "land: NOT LANDED ($2)" >&2; exit "$1"; }

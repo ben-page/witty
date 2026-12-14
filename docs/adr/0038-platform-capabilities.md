@@ -76,10 +76,10 @@ functions. The capabilities now live in `src/unix/`, one file each, and the root
   `getrandom(2)` on Linux and `/dev/urandom` on other Unix systems.
 - `rust-toolchain.toml` lists both targets. Clippy denies warnings for the checked crates only, so their
   dependencies stay cached.
-- It proves one thing: no OS code outside `src/unix/` and the desktop modules, in those crates' libraries with
-  default features and `window-session`, and no warning there on either target. It does not check their tests,
-  features `conformance`, `pty`, `wayland`, `x11` or `desktop-settings`, or any other crate, and it proves nothing about
-  running on Windows or macOS.
+- It proves one thing: no OS code outside `src/unix/` and the desktop modules, in those crates' libraries (for
+  `jetty-latency-probe`, its stub binary: its library is empty off Linux) with default features and `window-session`,
+  and no warning there on either target. It does not check their tests, features `conformance`, `pty`, `wayland`,
+  `x11` or `desktop-settings`, or any other crate, and it proves nothing about running on Windows or macOS.
 - On Windows the root holds the portable names only: `PlatformError`, `ActivationToken`, `MAX_ACTIVATION_TOKEN`,
   `launch`, `MonospaceFamilies`, the editor plan (`EditorEnv`, `EditorSetting`, `OpenPlan`, `plan_open`), the key
   tap's types (`KeyTap`, `NoKeyTap`, `KeyAction`, `KeyMods`, `KeyRecord`, `KeypadKey`, `MAX_KEY_RECORDS`) and, with
@@ -181,4 +181,5 @@ library crates that depend on `jetty-config` stop compiling for Windows through 
   `jetty-term` and `jetty-dbus`,".
 
   Why: the probe's non-Linux stub could rot unseen; the check costs under 0.2 s and catches a Linux-only dependency
-  that leaks out of the `cfg` table.
+  that leaks out of the `cfg` table. "Pure" left the Windows bullet because the crates it lists are not all pure:
+  `jetty-platform` makes system calls, `jetty-dbus` holds a socket and threads, and the probe is a tool binary.

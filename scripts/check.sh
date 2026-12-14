@@ -30,7 +30,8 @@ done < <(apps)
 # start of a port. macOS adds the crates whose Unix calls it has; the rest need Linux-only names (`ProcFs`,
 # `ProcessHandle`, the pty waker's eventfd). Off Linux the latency probe builds only its stub; listing it keeps the stub
 # and its `cfg`-gated dependency table compiling.
-portable=(-p jetty-platform -p jetty-core -p jetty-protocol -p jetty-vt -p jetty-term -p jetty-dbus -p jetty-latency-probe)
+portable=(-p jetty-platform -p jetty-core -p jetty-protocol -p jetty-vt -p jetty-term -p jetty-dbus
+  -p jetty-latency-probe)
 cargo clippy --locked --target x86_64-pc-windows-gnu "${portable[@]}" --features jetty-platform/window-session \
   -- -D warnings
 cargo clippy --locked --target aarch64-apple-darwin "${portable[@]}" -p jetty-config -p jetty-persist -p jetty-preview \

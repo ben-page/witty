@@ -9,6 +9,8 @@
 # never passed to a suite). A suite that exceeds it prints `<name>: timed out after <limit>s` and counts as one failure.
 # INT, TERM or HUP stops every running suite (TERM to its `timeout`, which passes it to the suite's process group) and
 # exits 130.
+# Suites run at the same time, so a suite shares no state with another: no fixed path, port or the live socket; each
+# works in a temp dir of its own. A process a suite leaves behind is ended with its process group once it is reaped.
 set -uo pipefail
 limit="${JETTY_SUITE_TIMEOUT-300}"
 [[ "$limit" =~ ^[1-9][0-9]*$ ]] || { echo "run-all: JETTY_SUITE_TIMEOUT must be a positive integer of seconds, got '$limit'" >&2; exit 2; }
@@ -52,6 +54,9 @@ starting=0
 rcs=()
 for i in "${!suites[@]}"; do
   wait "${pids[$i]}"; rcs[i]=$?
+  # The pid is `timeout`'s, which leads the suite's process group (setpgid); the group outlives it while a process the
+  # suite left behind is in it.
+  kill -TERM -- -"${pids[$i]}" 2>/dev/null
   unset 'pids[i]'
 done
 
