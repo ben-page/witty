@@ -208,6 +208,13 @@ impl Prober {
         self.stuck.is_empty()
     }
 
+    /// Changes the timeout (not clamped), so a test can stall fast and then
+    /// give a healthy probe room.
+    #[cfg(test)]
+    pub(crate) fn set_timeout(&mut self, timeout: Duration) {
+        self.timeout = timeout;
+    }
+
     /// How many workers are stuck.
     #[cfg(test)]
     pub(crate) fn stuck(&self) -> usize {

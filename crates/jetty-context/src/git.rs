@@ -4,11 +4,15 @@
 //! Discovery runs one `git rev-parse` through [`GitRunner`] and is cached per
 //! folder. The branch is read from `<git dir>/HEAD`, which also revalidates
 //! the cache, so a folder already known costs one small file read and no
-//! process. Only reftable's placeholder `HEAD` asks git for the branch.
+//! process, plus the nested `.git` walk: one `lstat` per level from the
+//! canonical folder up to, not including, the worktree root. `watch` checks
+//! for the reftable stack lists. Only reftable's placeholder `HEAD` asks git
+//! for the branch.
 //!
-//! Every filesystem call runs through a [`Prober`] with a deadline, so a
-//! folder on a dead mount is unknown (and backs off) instead of stalling the
-//! context host.
+//! Every filesystem call (the `HEAD` read, each `lstat` of the walk, each
+//! reftable check) is a probe through a [`Prober`], with a deadline of
+//! `GitConfig::probe_timeout` (ADR-0028). A folder on a dead mount is
+//! unknown (and backs off) instead of stalling the context host.
 
 mod parse;
 mod runner;
@@ -134,6 +138,8 @@ pub struct GitProvider {
     runner: GitRunner,
     /// Runs every filesystem call with a deadline.
     prober: Prober,
+    /// The first back-off, the least a full prober asks the host to wait.
+    backoff_start: Duration,
     /// Discoveries by folder.
     discoveries: HashMap<String, Cached>,
     /// The fact the last `resolve` returned and the files `watch` names for it.
@@ -152,6 +158,7 @@ impl GitProvider {
     pub fn with_config(cfg: GitConfig) -> Self {
         Self {
             prober: Prober::new(cfg.probe_timeout),
+            backoff_start: cfg.backoff_start,
             runner: GitRunner::new(cfg),
             discoveries: HashMap::new(),
             last: None,
@@ -166,7 +173,12 @@ impl GitProvider {
     }
 
     /// `f`, which touches `path`, through the prober. A probe that gives no
-    /// value is a failure for `key`: unknown, backing off.
+    /// value is unknown. A timeout, a refusal for a stuck path, a spawn error
+    /// or a panic is a failure for `key`: it backs off. A refusal for a full
+    /// prober (`ProbeError::Full`) says nothing about this folder, so it is
+    /// not a failure: the answer is `Err(retry)` at the folder's current
+    /// back-off, and at least the configured start value, and the back-off
+    /// does not grow.
     fn probe<T: Send + 'static>(
         &mut self,
         key: &str,
@@ -175,13 +187,19 @@ impl GitProvider {
     ) -> Result<T, ContextRetry> {
         self.prober.run(path, f).map_err(|e: ProbeError| {
             tracing::debug!(path, error = %e, "filesystem probe gave no answer");
+            if matches!(e, ProbeError::Full(_)) {
+                return ContextRetry {
+                    after: self.unknown(key).after.max(self.backoff_start),
+                };
+            }
             self.runner.failed(key);
             self.unknown(key)
         })
     }
 
     /// The folder's discovery and `HEAD`: from the cache while its `HEAD` is
-    /// readable, otherwise from git. `Ok(None)`: not a repository. `Err`:
+    /// readable and the nested `.git` walk finds nothing (each read and each
+    /// `lstat` of the walk is a probe with a deadline), otherwise from git. `Ok(None)`: not a repository. `Err`:
     /// git or the filesystem could not tell (the discovery stays cached).
     fn discover(&mut self, cwd: &str) -> Result<Option<(Discovery, HeadRef)>, ContextRetry> {
         let key = self

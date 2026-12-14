@@ -1,16 +1,20 @@
 use std::time::Instant;
 
 use super::*;
-use crate::probe::MAX_STUCK_PROBES;
+use crate::probe::{MAX_STUCK_PROBES, ProbeError};
 
 /// Long enough that a missing message is a bug, not a slow machine.
 const WAIT: Duration = Duration::from_secs(5);
+/// The probe deadline for a test that also needs a healthy answer: a gated
+/// stall times out at any deadline, and a loaded machine must not make a good
+/// probe miss this one.
+const HEALTHY: Duration = Duration::from_millis(250);
 
-/// A provider whose probes give up after 50 ms, whose `git` is missing (a
+/// A provider whose probes give up after `HEALTHY`, whose `git` is missing (a
 /// spawn would back off for `recheck`, 60 s) and whose clock stands still.
 fn stuck_provider() -> GitProvider {
     let mut cfg = GitConfig::from_env();
-    cfg.probe_timeout = Duration::from_millis(50);
+    cfg.probe_timeout = HEALTHY;
     cfg.program = PathBuf::from("/nonexistent/jetty-test/git");
     let now = Instant::now();
     cfg.now = Arc::new(move || now);
@@ -162,4 +166,58 @@ fn a_cache_hit_that_needs_no_git_resets_its_folders_back_off() {
         first,
         "a stall after a good answer starts the back-off again, not doubled"
     );
+}
+
+/// Fills `p`'s prober to the cap with stuck probes on other paths, one gate
+/// each, then gives healthy probes room (`HEALTHY`). The stalls use a 5 ms
+/// deadline so that sixteen of them stay fast.
+fn fill_the_prober(p: &mut GitProvider) -> Vec<crossbeam_channel::Sender<()>> {
+    p.prober.set_timeout(Duration::from_millis(5));
+    let gates = (0..MAX_STUCK_PROBES)
+        .map(|i| {
+            let path = format!("/stuck/{i}");
+            let gate = p.stall_probes_under(&path);
+            assert!(
+                matches!(p.prober.run(&path, || ()), Err(ProbeError::TimedOut(_))),
+                "{path} did not time out"
+            );
+            gate
+        })
+        .collect();
+    assert_eq!(p.stuck_probes(), MAX_STUCK_PROBES);
+    p.prober.set_timeout(HEALTHY);
+    gates
+}
+
+#[test]
+fn a_full_prober_does_not_grow_a_healthy_folders_back_off() {
+    let (_cwd, _git, d, git_dir) = cached_folder_dirs();
+    let common_dir = format!("{git_dir}/common");
+    let mut p = stuck_provider();
+    seed_cache(&mut p, &d, &git_dir);
+    let mut gates = fill_the_prober(&mut p);
+    let retry = Err(ContextRetry {
+        after: BACKOFF_START,
+    });
+    assert_eq!(p.resolve(&d), retry, "refused: the prober is full");
+    assert_eq!(
+        p.resolve(&d),
+        retry,
+        "a second refusal asks at the start value, not at double"
+    );
+    assert_eq!(
+        p.runner.retry_after(&common_dir),
+        Duration::ZERO,
+        "a full prober says nothing about the folder: no back-off"
+    );
+    drop(gates.pop());
+    let deadline = Instant::now() + WAIT;
+    while p.stuck_probes() >= MAX_STUCK_PROBES && Instant::now() < deadline {
+        p.settle_probes(Duration::from_millis(10));
+    }
+    match p.resolve(&d) {
+        Ok(Some(ContextFact::Git(g))) => assert_eq!(g.branch, Branch::Named("main".to_owned())),
+        other => panic!("expected the folder's context below the cap, got {other:?}"),
+    }
+    drop(gates);
 }
