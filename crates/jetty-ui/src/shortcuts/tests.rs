@@ -265,3 +265,57 @@ fn letter_chords_match_the_logical_key_only() {
 fn empty_bindings_match_nothing() {
     assert_eq!(match_action(&[], Key::T, LOGICAL, CTRL_SHIFT), None);
 }
+
+#[test]
+fn a_navigation_key_on_a_digit_place_matches_only_its_own_key() {
+    let b = default_bindings();
+    let ctrl_alt = Modifiers::CTRL | Modifiers::ALT;
+    let chord = |s: &str| jetty_config::parse_chord(s).expect("valid chord");
+    // A keypad key with Num Lock off sits on a digit's place but types no digit.
+    let cases = [
+        (Key::Insert, Key::Num0),
+        (Key::End, Key::Num1),
+        (Key::ArrowDown, Key::Num2),
+        (Key::PageDown, Key::Num3),
+        (Key::ArrowLeft, Key::Num4),
+        (Key::ArrowRight, Key::Num6),
+        (Key::Home, Key::Num7),
+        (Key::ArrowUp, Key::Num8),
+        (Key::PageUp, Key::Num9),
+    ];
+    for (key, place) in cases {
+        assert_eq!(
+            match_action(&b, key, Some(place), ctrl_alt),
+            None,
+            "{key:?} on {place:?}"
+        );
+    }
+    // Its own chord still fires.
+    let user = vec![
+        (chord("ctrl+shift+1"), Action::NewTab),
+        (chord("ctrl+shift+end"), Action::Copy),
+    ];
+    assert_eq!(
+        match_action(&user, Key::End, Some(Key::Num1), CTRL_SHIFT),
+        Some(Action::Copy)
+    );
+    // Keys that are no digit at all.
+    let one = vec![(chord("ctrl+alt+1"), Action::GoToTab1)];
+    assert_eq!(
+        match_action(&one, Key::Enter, Some(Key::Num1), ctrl_alt),
+        None
+    );
+    assert_eq!(match_action(&one, Key::F1, Some(Key::Num1), ctrl_alt), None);
+    // A keypad 1 that types 1 still matches.
+    assert_eq!(
+        match_action(&b, Key::Num1, Some(Key::Num1), ctrl_alt),
+        Some(Action::GoToTab1)
+    );
+    // The palette's path.
+    assert!(!chord_matches(
+        &chord("ctrl+alt+1"),
+        Key::End,
+        Some(Key::Num1),
+        ctrl_alt
+    ));
+}

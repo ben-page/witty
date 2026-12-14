@@ -315,6 +315,10 @@ fn shortcut(
     bindings: &[(Chord, Action)],
     profile_bindings: &[(Chord, usize)],
 ) -> Option<Routed> {
+    // Keypad Begin types nothing and is no digit, though egui names it `Num5`.
+    if press.keypad == Some(KeypadKey::Begin) {
+        return None;
+    }
     let (key, keymods) = (press.key, press.mods);
     if let Some(action) = crate::shortcuts::match_action(bindings, key, press.physical, keymods) {
         return Some(Routed::Action(action));

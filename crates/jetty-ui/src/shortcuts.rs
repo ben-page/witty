@@ -8,7 +8,9 @@ use jetty_config::{Action, Chord};
 enum KeyMatch {
     /// A digit chord against the key's position (egui's `physical_key`): Ctrl+Shift+1 is the
     /// key that types 1 on a US layout, whatever this layout prints on it (`!` on US with
-    /// Shift, `&` or `-` on AZERTY), as Ghostty and Windows Terminal match digits.
+    /// Shift, `&` or `-` on AZERTY), as Ghostty and Windows Terminal match digits. Only a
+    /// character key counts ([`digit_by_position`]): a navigation key on a digit's place (a
+    /// keypad End on the 1) is no digit.
     Physical,
     /// Any chord against the key the layout types (egui's `key`).
     Logical,
@@ -42,7 +44,7 @@ pub(crate) fn match_binding<T: Copy>(
 /// Ctrl+= grows the font, but Alt+= is not Alt+Shift+plus). Ctrl is `mods.ctrl`; on Linux and
 /// Windows egui's `command` is the same key, and the Mac Command key is not
 /// used for bindings. A digit chord matches the key's position first (`physical`), then the
-/// key the layout types.
+/// key the layout types; a navigation key on a digit's place (a keypad End) has no digit position.
 #[must_use]
 pub fn match_action(
     bindings: &[(Chord, Action)],
@@ -53,7 +55,8 @@ pub fn match_action(
     match_binding(bindings, key, physical, mods)
 }
 
-/// Whether this key press fires `chord`, by position (digit chords) or by the logical key.
+/// Whether this key press fires `chord`, by position (digit chords, for a character key only) or by the
+/// logical key.
 ///
 /// A "plus" chord matches the plus key whatever the shift state (it needs
 /// shift on some layouts, not on others or the keypad), and the `=` key (plus
@@ -80,8 +83,7 @@ fn chord_matches_by(
 ) -> bool {
     let key_ok = match by {
         KeyMatch::Physical => {
-            is_digit(&chord.key)
-                && physical.and_then(key_name) == Some(chord.key.as_str())
+            digit_by_position(key, physical) == Some(chord.key.as_str())
                 && chord.shift == mods.shift
         }
         KeyMatch::Logical if chord.key == "plus" => match key {
@@ -92,6 +94,14 @@ fn chord_matches_by(
         KeyMatch::Logical => key_name(key) == Some(chord.key.as_str()) && chord.shift == mods.shift,
     };
     key_ok && chord.ctrl == mods.ctrl && chord.alt == mods.alt
+}
+
+/// The digit (`"0"` to `"9"`) on the place `physical` names, when `key` is a character key (one that may type text):
+/// a keypad End on the 1's place is no 1.
+pub(crate) fn digit_by_position(key: Key, physical: Option<Key>) -> Option<&'static str> {
+    physical
+        .and_then(key_name)
+        .filter(|name| is_digit(name) && crate::input::may_type_text(key))
 }
 
 /// Whether a chord's key is one of `0` to `9`.

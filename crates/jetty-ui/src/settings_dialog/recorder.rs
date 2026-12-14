@@ -4,7 +4,7 @@
 use egui::{Key, Modifiers};
 use jetty_config::Chord;
 
-use crate::shortcuts::{is_digit, key_name};
+use crate::shortcuts::{digit_by_position, key_name};
 
 /// What a press means to a recording shortcut row.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -22,7 +22,8 @@ pub(crate) enum RecordPress {
 /// The press of `key` (`physical`: the key's place, as egui reports it) with
 /// `mods` held, read as a chord.
 ///
-/// A digit is read by its place, as the matcher matches a digit chord, so
+/// A digit is read by its place (for a character key only: End on the 1's place is `end`), as the matcher
+/// matches a digit chord, so
 /// Ctrl+Shift+1 records `ctrl+shift+1` whatever the layout prints there
 /// (`!` on US, `&` on AZERTY); every other key by the key the layout types.
 /// Ctrl is `mods.ctrl`; egui's `command` and the Mac Command key are not
@@ -35,7 +36,7 @@ pub(crate) fn read_press(key: Key, physical: Option<Key>, mods: Modifiers) -> Re
         Key::Backspace if plain => return RecordPress::Clear,
         _ => {}
     }
-    let digit = physical.and_then(key_name).filter(|name| is_digit(name));
+    let digit = digit_by_position(key, physical);
     let Some(name) = digit.or_else(|| key_name(key)) else {
         return RecordPress::Unnamed;
     };
@@ -98,6 +99,19 @@ mod tests {
                 Some(Key::Equals),
                 mods(true, false, false),
                 chord("ctrl+equals"),
+            ),
+            // A navigation key on a digit's place is that key, not the digit.
+            (
+                Key::End,
+                Some(Key::Num1),
+                mods(true, false, true),
+                chord("ctrl+shift+end"),
+            ),
+            (
+                Key::ArrowLeft,
+                Some(Key::Num4),
+                mods(true, true, false),
+                chord("ctrl+alt+left"),
             ),
             (Key::F5, None, none, chord("f5")),
             (Key::Escape, None, none, RecordPress::Cancel),

@@ -186,6 +186,26 @@ fn ctrl_shift_digit_opens_the_profile_in_that_place() {
     assert_eq!(out, vec![Routed::Profile(0)]);
 }
 
+/// Keypad 4 with Num Lock off, Shift held: egui's `ArrowLeft` on the 4's place. It moves the tab, not
+/// profile four.
+#[test]
+fn ctrl_shift_keypad_left_moves_the_tab_not_profile_four() {
+    let b = default_bindings();
+    let profiles = [(
+        jetty_config::parse_chord("ctrl+shift+4").expect("valid chord"),
+        3,
+    )];
+    let left = Event::Key {
+        key: Key::ArrowLeft,
+        physical_key: Some(Key::Num4),
+        pressed: true,
+        repeat: false,
+        modifiers: Modifiers::CTRL | Modifiers::SHIFT,
+    };
+    let out = run_bound(&[left], &b, &profiles);
+    assert_eq!(out, vec![Routed::Action(Action::MoveTabLeft)]);
+}
+
 #[test]
 fn ctrl_minus_stays_a_shortcut() {
     // The font shortcut is matched before the key reaches the engine.

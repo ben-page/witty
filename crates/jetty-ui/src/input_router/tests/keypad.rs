@@ -137,6 +137,23 @@ fn keypad_begin_types_nothing_so_it_goes_at_once() {
 }
 
 #[test]
+fn a_keypad_begin_press_fires_no_digit_shortcut() {
+    // Keypad 5 with Num Lock off is Begin, egui's `Num5`: it is no 5, so Ctrl+Alt on it is no GoToTab5.
+    let ctrl_alt = Modifiers::CTRL | Modifiers::ALT;
+    let begin = KeypadTag {
+        key: KeypadKey::Begin,
+        mods: KeyMods::EMPTY,
+    };
+    let got = run_tagged(&[(press_with(Key::Num5, ctrl_alt), Some(begin))]);
+    assert_eq!(got, vec![keypad(KeyName::KpBegin, 6, KeyKind::Press, "")]);
+    // The same press untagged, or tagged Kp5, is the shortcut.
+    let got = run_tagged(&[(press_with(Key::Num5, ctrl_alt), None)]);
+    assert_eq!(got, vec![Routed::Action(Action::GoToTab5)]);
+    let got = run_tagged(&[(press_with(Key::Num5, ctrl_alt), Some(kp(KeypadKey::Kp5)))]);
+    assert_eq!(got, vec![Routed::Action(Action::GoToTab5)]);
+}
+
+#[test]
 fn a_main_row_repeat_after_a_keypad_press_stays_the_main_row_key() {
     // egui gives both 5 keys the physical key Num5: the name sticks to the press, not the key.
     let none = Modifiers::NONE;
