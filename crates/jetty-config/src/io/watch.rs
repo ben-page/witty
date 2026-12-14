@@ -1,6 +1,8 @@
 //! Live reload of the config file.
 
 use std::ffi::OsString;
+use std::io;
+use std::ops::ControlFlow;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, mpsc};
 use std::time::Duration;
@@ -10,6 +12,8 @@ use notify::{EventKind, RecommendedWatcher, RecursiveMode, Watcher as _};
 use super::load::load;
 use crate::schema::{Loaded, Settings};
 use crate::{ConfigError, WatchError};
+
+mod burst;
 
 const DEBOUNCE: Duration = Duration::from_millis(200);
 
@@ -43,11 +47,15 @@ pub fn watch(
 ) -> Result<Watcher, ConfigError> {
     let file = path.to_owned();
     let mut last = base;
-    watch_with(path, move || {
-        let loaded = load(&file, &last);
-        last.clone_from(&loaded.settings);
-        on_change(loaded);
-    })
+    watch_with(
+        path,
+        move || {
+            let loaded = load(&file, &last);
+            last.clone_from(&loaded.settings);
+            on_change(loaded);
+        },
+        spawn_thread,
+    )
 }
 
 /// Watches `path` and calls `on_change` once after each burst of changes,
@@ -71,15 +79,25 @@ pub fn watch_changes(
     path: &Path,
     on_change: impl Fn() + Send + 'static,
 ) -> Result<Watcher, ConfigError> {
-    watch_with(path, on_change)
+    watch_with(path, on_change, spawn_thread)
+}
+
+/// Starts `body` on the `jetty-config-watch` thread, detached: it ends when
+/// the watcher is dropped.
+fn spawn_thread(body: Box<dyn FnOnce() + Send>) -> io::Result<()> {
+    std::thread::Builder::new()
+        .name("jetty-config-watch".to_owned())
+        .spawn(body)
+        .map(|_detached| ())
 }
 
 /// The watch behind [`watch`] and [`watch_changes`]: `on_change` runs on the
-/// `jetty-config-watch` thread after each debounced burst, after the target
-/// watch has followed a re-pointed link.
+/// thread `spawn` starts (theirs: [`spawn_thread`]) after each debounced
+/// burst, after the target watch has followed a re-pointed link.
 fn watch_with(
     path: &Path,
     mut on_change: impl FnMut() + Send + 'static,
+    spawn: impl FnOnce(Box<dyn FnOnce() + Send>) -> io::Result<()>,
 ) -> Result<Watcher, ConfigError> {
     let werr = |source: WatchError| ConfigError::Watch {
         path: path.to_owned(),
@@ -126,28 +144,23 @@ fn watch_with(
     let inner = Arc::new(Mutex::new(inner));
     let weak = Arc::downgrade(&inner);
     let path = path.to_owned();
-    std::thread::Builder::new()
-        .name("jetty-config-watch".to_owned())
-        .spawn(move || {
-            // Ends when the watcher (and with it the sender) is dropped.
-            while rx.recv().is_ok() {
-                loop {
-                    match rx.recv_timeout(DEBOUNCE) {
-                        Ok(()) => {}
-                        Err(mpsc::RecvTimeoutError::Timeout) => break,
-                        Err(mpsc::RecvTimeoutError::Disconnected) => return,
-                    }
-                }
-                // The link may now point elsewhere: move the target watch.
-                let Some(inner) = weak.upgrade() else { return };
-                if let Ok(mut w) = inner.lock() {
-                    target.follow(&mut *w, &path, &dir, &target_name);
-                }
-                drop(inner);
-                on_change();
+    spawn(Box::new(move || {
+        let mut rx = rx;
+        // Ends when the watcher (and with it the sender) is dropped.
+        burst::run(&mut rx, DEBOUNCE, || {
+            // The link may now point elsewhere: move the target watch.
+            let Some(inner) = weak.upgrade() else {
+                return ControlFlow::Break(());
+            };
+            if let Ok(mut w) = inner.lock() {
+                target.follow(&mut *w, &path, &dir, &target_name);
             }
-        })
-        .map_err(|e| werr(WatchError::Thread(e)))?;
+            drop(inner);
+            on_change();
+            ControlFlow::Continue(())
+        });
+    }))
+    .map_err(|e| werr(WatchError::Thread(e)))?;
     Ok(Watcher { _inner: inner })
 }
 

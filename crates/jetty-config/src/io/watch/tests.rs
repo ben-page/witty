@@ -67,6 +67,32 @@ fn a_path_with_no_file_name_is_its_own_error() {
 }
 
 #[test]
+fn a_thread_that_cannot_start_is_its_own_error() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("config.toml");
+    let err = watch_with(
+        &path,
+        || {},
+        |_body| Err(std::io::Error::other("no thread")),
+    )
+    .unwrap_err();
+    assert!(
+        matches!(
+            &err,
+            ConfigError::Watch {
+                source: WatchError::Thread(_),
+                ..
+            }
+        ),
+        "{err:?}"
+    );
+    assert!(
+        err.to_string().contains("cannot start the reload thread"),
+        "{err}"
+    );
+}
+
+#[test]
 fn watch_reports_change() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("config.toml");
