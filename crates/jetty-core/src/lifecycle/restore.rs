@@ -119,12 +119,12 @@ impl Model {
     ///
     /// `adopted` are the terminals a crashed server left running, which this server takes over (ADR-0037): a leaf whose
     /// saved id is one of them is that terminal, under its id (its shell's `JETTY_TERMINAL_ID`, and so its agent hooks,
-    /// name it), holding no command ([`Effect::AdoptTerminal`]). Those no restored leaf names come back first in the
-    /// detached list, so after the saved ones, in a new workspace named "Recovered" with one tab each (or a generated
-    /// name, if that one is taken). An id already live, 0, or at or past the id limit is not taken over. Every id
-    /// issued from now on is past the largest adopted one and the largest saved one, of any kind, so a new id never
-    /// collides with a kept one, nor, until this server saves its own layout, with one a crash leaves `saved` naming
-    /// for the next server's takeover.
+    /// name it), holding only a command still held ([`SavedTerminal::still_held`]; [`Effect::AdoptTerminal`]). Those no
+    /// restored leaf names come back first in the detached list, so after the saved ones, in a new workspace named
+    /// "Recovered" with one tab each (or a generated name, if that one is taken). An id already live, 0, or at or past
+    /// the id limit is not taken over. Every id issued from now on is past the largest adopted one and the largest
+    /// saved one, of any kind, so a new id never collides with a kept one, nor, until this server saves its own layout,
+    /// with one a crash leaves `saved` naming for the next server's takeover.
     pub fn restore(
         &mut self,
         saved: SavedLayout,
