@@ -63,12 +63,17 @@ fn exited_with(program: &str, args: &[&str]) -> Child {
     let child = command(&CommandLine::new(program, args), &[])
         .spawn()
         .unwrap();
+    wait_exited(&child);
+    child
+}
+
+/// Blocks until `child` has exited, without reaping it.
+fn wait_exited(child: &Child) {
     waitid(
-        WaitId::Pid(Pid::from_child(&child)),
+        WaitId::Pid(Pid::from_child(child)),
         WaitIdOptions::EXITED | WaitIdOptions::NOWAIT,
     )
     .unwrap();
-    child
 }
 
 /// A child (`/bin/true`) that has exited and not been reaped.
@@ -153,7 +158,7 @@ fn start_sends_stderr_to_the_log_with_the_env_added() {
     let env = [(OsString::from("PROBE_TEST_VAR"), OsString::from("set"))];
     let mut children = Children::default();
     children.start("srv", &line, &env, Some(&log)).unwrap();
-    children.list[0].1.wait().unwrap();
+    wait_exited(&children.list[0].1);
     assert_eq!(std::fs::read_to_string(&log).unwrap(), "set inherited");
 }
 
@@ -223,14 +228,18 @@ fn a_group_kill_takes_the_grandchildren_too() {
     use rustix::event::{PollFd, PollFlags, Timespec, poll};
     use rustix::process::{PidfdFlags, pidfd_open};
 
-    let mut child = command(
+    let child = command(
         &CommandLine::new("sh", &["-c", "sleep 30 & echo $!; wait"]),
         &[],
     )
     .stdout(Stdio::piped())
     .spawn()
     .unwrap();
-    let stdout = child.stdout.take().unwrap();
+    // Owned by `Children` at once: a panic below still kills the group.
+    let mut children = Children {
+        list: vec![("sh".to_owned(), child)],
+    };
+    let stdout = children.list[0].1.stdout.take().unwrap();
     // The sleep holds the pipe open too: read one line, never to EOF.
     let mut line = String::new();
     BufReader::new(stdout).read_line(&mut line).unwrap();
@@ -244,9 +253,6 @@ fn a_group_kill_takes_the_grandchildren_too() {
     };
     assert_eq!(poll(&mut fds, Some(&now)).unwrap(), 0, "alive before");
 
-    let mut children = Children {
-        list: vec![("sh".to_owned(), child)],
-    };
     children.kill_all();
 
     let bound = Timespec {

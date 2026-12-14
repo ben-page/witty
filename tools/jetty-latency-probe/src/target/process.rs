@@ -186,18 +186,20 @@ impl Children {
 }
 
 /// The [`ExitStatus`] for a `waitid` status, in `wait` status encoding: the
-/// exit code in bits 8..16, else the terminating signal (plus the core-dump
-/// bit `0x80`). `check_alive` asks only for exits, so a stopped or continued
-/// status cannot occur; one maps to the raw status `0`, a plain success,
-/// rather than a panic.
+/// exit code in bits 8..16; else the terminating signal (plus the core-dump
+/// bit `0x80`); else, for a stop, `(signal << 8) | 0x7f`; for a continue,
+/// `0xffff`. `check_alive` asks only for exits, so the last two cannot occur;
+/// they are encoded faithfully rather than as a success. Never panics.
 fn exit_status(status: &WaitIdStatus) -> ExitStatus {
     let raw = if let Some(code) = status.exit_status() {
         (code & 0xff) << 8
     } else if let Some(signal) = status.terminating_signal() {
         let core = if status.dumped() { 0x80 } else { 0 };
         signal | core
+    } else if let Some(signal) = status.stopping_signal() {
+        ((signal & 0xff) << 8) | 0x7f
     } else {
-        0
+        0xffff
     };
     ExitStatus::from_raw(raw)
 }
