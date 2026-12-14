@@ -324,9 +324,10 @@ how to run it: `docs/rules/process/releasing.md`.
 - **The workspace picker** (switcher and single window mode) is a raised, bordered button as tall as a tab: the
   strongest fill on the bar, lighter than the selected tab and lighter again hovered or open, on dark and light schemes
   alike (it folds with the selected tab on those few mid tones); squarer corners, the workspace's name in semibold, and
-  `▾`. It is the start of the tab bar's first row; wrapped rows run under it, and it stays put while they scroll: rows
-  scrolled up pass under it, hidden, and the pointer there is the picker's, never a tab's. Its list opens directly
-  under it (above it from a bottom tab bar), over the rows wrapped under it.
+  `▾`. It is the start of the tab bar's first row; wrapped rows run under it, and when they pass the bar's height cap
+  and scroll, it scrolls away with that row (the Workspace menu and the palette still reach every workspace). In
+  Scroll style it stays put while the tabs scroll sideways. Its list opens directly under it (above it from a bottom
+  tab bar), over the rows wrapped under it.
 - **One `+`/`▾` control** ends the tabs in both tab styles: one bordered shape dressed as a resting tab, a divider
   inside it between the `+` half (labelled `+ New` in Scroll style, a bare `+` in Wrap style) and the `▾` half that
   lists the profiles. Only the half under the pointer takes the hovered fill.

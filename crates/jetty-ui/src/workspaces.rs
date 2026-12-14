@@ -223,8 +223,7 @@ pub fn workspace_switcher_width(ui: &Ui, name: &str) -> f32 {
 
 /// The workspace picker, drawn into `rect` (as wide as
 /// [`workspace_switcher_width`] and a tab high, at the start of the tab
-/// bar's first row, where it stays while Wrap style's rows scroll under
-/// it): this window's workspace, listing every workspace and
+/// bar's first row): this window's workspace, listing every workspace and
 /// New Workspace. `name` is shown while this window's workspace is not in
 /// `entries` (see [`picker_name`]). Returns the command picked this frame,
 /// if any.

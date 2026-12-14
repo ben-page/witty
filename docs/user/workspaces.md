@@ -290,11 +290,11 @@ switcher, the menus and the Overview.
   new window. One already shown elsewhere stays there, and Jetty says "That workspace is open in another window." New
   Workspace opens a new window.
 - **`"switcher"`: a workspace button at the start of the tab bar.** It shows the workspace's name; with Wrap tabs,
-  later rows run under it, and with more rows than the tab bar shows it stays where it is while the rows scroll under
-  it. **Workspace → Switch to Workspace** and the command palette reach every workspace too. Picking a workspace shows
-  it in this window; the one it showed stays in the list. Picking one that another window shows swaps them: that
-  window now shows the workspace this one was showing. New Workspace replaces this window's workspace with a new one,
-  in the focused terminal's folder.
+  later rows run under it, and with more rows than the tab bar shows it scrolls away with the first row: **Workspace
+  → Switch to Workspace** and the command palette still reach every workspace. Picking a workspace shows it in this
+  window; the one it showed stays in the list. Picking one that another window shows swaps them: that window now shows
+  the workspace this one was showing. New Workspace replaces this window's workspace with a new one, in the focused
+  terminal's folder.
 - **`"single"`: as `"switcher"`, and nothing opens a second window.** New Window, the Overview's Move to New Window and Move Tab to
   New Window are not in the menus or the command palette. New Window's shortcut starts a new workspace in this window
   without asking for a name; Move
