@@ -2717,6 +2717,55 @@ fn each_tab_state_is_bordered_in_its_edge_role() {
     );
 }
 
+/// The colour the last frame painted the text `text` inside `tab` in.
+fn text_color_in(bar: &Bar, tab: Rect, text: &str) -> Color32 {
+    bar.shapes
+        .iter()
+        .find_map(|cs| match &cs.shape {
+            egui::Shape::Text(t) if t.galley.text() == text && tab.contains(t.pos) => {
+                Some(t.override_text_color.unwrap_or_else(|| {
+                    let own = t.galley.job.sections[0].format.color;
+                    if own == Color32::PLACEHOLDER {
+                        t.fallback_color
+                    } else {
+                        own
+                    }
+                }))
+            }
+            _ => None,
+        })
+        .unwrap_or_else(|| panic!("no text {text:?} drawn in {tab:?}"))
+}
+
+#[test]
+fn the_selected_tab_draws_its_text_in_colours_guarded_on_its_fill() {
+    // The title in `strong`; the branch label and the × in
+    // `tab_active_text`, the chrome's `text` kept readable on the brighter
+    // selected tab. A resting tab keeps `tab_text` and `text`.
+    let decos: Vec<TabDeco> = (0..TITLES.len())
+        .map(|_| TabDeco {
+            branch: Some("main".to_owned()),
+            ..repo_deco()
+        })
+        .collect();
+    let bar = draw_bar(0, None, &decos);
+    let c = bar.colors;
+    let (active, rest) = (bar.rects[0], bar.rects[1]);
+    assert_eq!(text_color_in(&bar, active, TITLES[0]), c.strong, "title");
+    assert_eq!(
+        text_color_in(&bar, active, "main"),
+        c.tab_active_text,
+        "branch"
+    );
+    assert_eq!(text_color_in(&bar, active, "×"), c.tab_active_text, "×");
+    assert_eq!(
+        text_color_in(&bar, rest, TITLES[1]),
+        c.tab_text,
+        "resting title"
+    );
+    assert_eq!(text_color_in(&bar, rest, "×"), c.text, "resting ×");
+}
+
 #[test]
 fn a_dragged_tabs_floating_copy_paints_the_hovered_face() {
     let all = numbered(3);

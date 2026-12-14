@@ -95,9 +95,7 @@ pub(super) fn folded(role: Role, ls: &[f32; COUNT], dark: bool) -> bool {
 /// [`FILL_HEADROOM`]. On a mid grey the fills would otherwise sit where
 /// neither white nor black text reads on all of them, and the text guard
 /// could not succeed; elsewhere it changes nothing. One ΔL for all keeps the
-/// gaps between roles. A role that is the terminal's own colour
-/// ([`Move::Terminal`]) stays: the text extreme already reads on the
-/// terminal. Returns whether it moved them.
+/// gaps between roles. Returns whether it moved them.
 pub(super) fn lift_fills(
     ls: &mut [f32; COUNT],
     paint: &impl Fn(Role, f32) -> Rgb,
@@ -111,7 +109,7 @@ pub(super) fn lift_fills(
     let worst = |d: f32| {
         TABLE
             .iter()
-            .filter(|s| s.text && s.how != Move::Terminal)
+            .filter(|s| s.text)
             .map(|s| {
                 contrast(
                     extreme,
@@ -132,10 +130,8 @@ pub(super) fn lift_fills(
             lo = mid;
         }
     }
-    for (spec, l) in TABLE.iter().zip(ls.iter_mut().skip(1)) {
-        if spec.how != Move::Terminal {
-            *l = shifted(*l, away * hi);
-        }
+    for l in ls.iter_mut().skip(1) {
+        *l = shifted(*l, away * hi);
     }
     true
 }

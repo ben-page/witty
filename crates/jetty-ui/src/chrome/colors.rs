@@ -75,11 +75,11 @@ pub struct ChromeColors {
     /// An unselected tab at rest: a pill raised from `well`. The Tab markers
     /// legend's sample tab follows it.
     pub tab: Color32,
-    /// A hovered unselected tab: raised a step from `tab`, apart from
-    /// `tab_active`.
+    /// A hovered unselected tab: raised a step from `tab`.
     pub tab_hover: Color32,
-    /// The selected tab: the terminal's own background, the window into the
-    /// pane below.
+    /// The selected tab: the brightest tab, a larger step past `tab_hover`
+    /// (lighter on dark and light schemes alike), apart from `tab_hover`,
+    /// `tab` and `well`; white on a near-white terminal.
     pub tab_active: Color32,
     /// An unselected tab's 1-point border at rest: quiet against `tab`, the
     /// full edge gap from `well`.
@@ -89,7 +89,8 @@ pub struct ChromeColors {
     /// The selected tab's 1-point border: the strongest tab edge.
     pub tab_active_edge: Color32,
     /// The workspace picker on the tab bar: the strongest neutral fill there,
-    /// raised from `tab`; on a white terminal it stops at white. Its glyph,
+    /// raised from `tab` and past `tab_active` where there is room; where
+    /// the selected tab is white it stops short of or at white. Its glyph,
     /// name and arrow are `strong` (`text` is not guarded on it).
     pub picker: Color32,
     /// The workspace picker hovered or open: a step lighter than `picker`
@@ -101,8 +102,7 @@ pub struct ChromeColors {
     pub picker_edge: Color32,
     /// The Overview's selected header and selected row off a card (half of
     /// it with the list unfocused, a little of it over a hovered header):
-    /// the selected tab's fill from before the active tab became the
-    /// terminal's colour.
+    /// the selected tab's fill from before the tab bar's shade moved.
     pub selection: Color32,
     /// The activity panel's "N commands" pill at rest: a resting tab's fill
     /// from before the bar shade followed the polarity. Its text is
@@ -148,6 +148,10 @@ pub struct ChromeColors {
     /// Title and branch text of an unselected tab, and the "N commands"
     /// pill's text; readable on `tab`, `tab_hover`, `pill` and `pill_hover`.
     pub tab_text: Color32,
+    /// The selected tab's branch label and ×: `text`, moved toward the
+    /// extreme only where `text` would not read on `tab_active`, so a
+    /// brighter selected tab leaves the chrome's other text as it is.
+    pub tab_active_text: Color32,
     /// Emphasised text; readable on `menu_bar`, `well`, `field`, `tab`,
     /// `tab_active`, `picker`, `picker_hover`, `selection`, `pill`,
     /// `pill_hover`, `popup`, `hover`, `active`, `popup_hover`, `button`,
@@ -156,7 +160,7 @@ pub struct ChromeColors {
     /// weaker than `text` on `menu_bar`, `well`, `popup` and `menu`.
     pub strong: Color32,
     /// Ordinary chrome text; readable on `menu_bar`, `well`, `field`, `tab`,
-    /// `tab_hover` (a tab's × at rest), `tab_active`, `selection`, `pill`,
+    /// `tab_hover` (a tab's × at rest), `selection`, `pill`,
     /// `pill_hover`, `hover`, `popup`, `active`, `popup_hover`, `button`,
     /// `button_hover`, `card`, `card_header` and `card_hover`; not on
     /// `picker`.
@@ -458,7 +462,6 @@ pub fn chrome_colors(scheme: &ColorScheme) -> ChromeColors {
             field,
             tab,
             tab_hover,
-            tab_active,
             selection,
             pill,
             pill_hover,
@@ -532,6 +535,7 @@ pub fn chrome_colors(scheme: &ColorScheme) -> ChromeColors {
             mix(fg, bg, 0.10),
             &[tab, tab_hover, pill, pill_hover],
         )),
+        tab_active_text: color32(guard(text, &[tab_active])),
         strong: color32(outread(strong, text, &unfilled, dark)),
         text: color32(text),
         // Also a field's placeholder (the Overview's search box).

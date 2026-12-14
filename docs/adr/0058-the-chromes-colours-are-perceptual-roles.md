@@ -31,7 +31,7 @@ colours that look equally strong on dark and light schemes and across hues (prod
   state before, and `MIN_EDGE_GAP` from the bar shade, which is what outlines the tab. A role keeps each gap one of
   three ways: past the other role its own way (`apart`, and `quiet` for the tab edges), on either side of it
   (`beside`), or its own way only where the range has room past it (`apart_if_room`: the workspace picker from the
-  selected tab, which it meets at white on a white terminal).
+  selected tab, which it meets at white where the selected tab is white).
 - **Pointer states** keep the gap from their rest fill, stepping toward the text, or away from it where the text would
   not read there. The hovered or open workspace picker instead steps lighter on both polarities and, with no room under
   white, goes to the far side of the picker, clear of every tab fill and the bar shade on either side. A hovered row in
@@ -42,8 +42,12 @@ colours that look equally strong on dark and light schemes and across hues (prod
   where they fold on a near-white one. Overview cards stay raised from the shade. The activity pill and the Overview's
   selection keep the earlier tab fills, stepped from an unpainted recess (`sunk`), so the bar shade does not move them.
   The Overview's scrim is derived per scheme so the sheet keeps the gap from every surface it dims.
-- **The selected tab is the terminal's own colour** (`tab_active`, `Move::Terminal`): no step, never pushed, and never
-  moved by the mid-tone shift (`lift_fills`), so it reads as the window into the pane below.
+- **The selected tab is the brightest tab** (`tab_active`): a step past the hovered tab on the same ramp, as far past
+  it as before the bar shade moved, lighter on dark and light schemes alike, not the terminal's colour. On a dark
+  scheme it is a step toward the text, cut back or folded where its text would not read, as the picker's is; on a
+  light one it stops at white, and the hovered tab leaves room under white for it. Its branch label and × are
+  `tab_active_text`: `text`, moved only where `text` would not read on the brighter fill, so the chrome's other text
+  stays as it is.
 - **Text keeps WCAG 4.5** on every fill it is drawn on: the guards (`ensure_contrast`, `outread`, `dim_text`) run on the
   roles; mid-grey schemes get one lightness shift (`lift_fills`) where neither extreme text would read.
 - **Hues:** a role never invents a hue, with two exceptions: the accent (primary buttons, a switch that is on, the
@@ -65,7 +69,9 @@ colours that look equally strong on dark and light schemes and across hues (prod
   miss a gap by a hair, #568); property tests pin the gaps and the text guards over every bundled scheme, the extremes
   (pure black, white, #808080, #999999, saturated red and blue) and 256 greys, and a calibration test holds the
   mockups' two schemes (Tomorrow Night and Tomorrow) within 0.025 of the approved mockups: the contrast pass's, and
-  the tab bar feedback's for the bar shade, the menu bar, the tabs, the workspace picker and the dialog fill.
+  the tab bar feedback's for the bar shade, the menu bar, the resting tabs, the workspace picker and the dialog fill.
+  On a dark scheme the selected tab and its edge, and the picker past it, are held to their step past the hovered tab
+  instead.
 - A new chrome surface adds a role (parent, step, `apart` list) and its pairs to the tests; it never mixes colours in a
   painter.
 - egui's style knobs are global: the scroll thumb is `widgets.*.bg_fill` and the track `extreme_bg_color`, so widgets
@@ -80,8 +86,8 @@ colours that look equally strong on dark and light schemes and across hues (prod
 
 ## Revisions
 
-- 2026-12-13 (#582): the bar shade follows the polarity, the selected tab is the terminal's colour, and the tab edges
-  are quiet. Replaced, in Decision, the second bullet:
+- 2026-12-13 (#582): the bar shade follows the polarity, the selected tab stays the brightest tab a step past the
+  hovered one, and the tab edges are quiet. Replaced, in Decision, the second bullet:
 
   > - **A role is a signed lightness step from its parent surface**, with the background's hue kept at reduced chroma (0.5
   >   for surfaces, 0.35 for edges): raised is lighter, recessed darker, on dark and light schemes alike. Light schemes
@@ -100,4 +106,5 @@ colours that look equally strong on dark and light schemes and across hues (prod
   >   schemes). The Overview's scrim is derived per scheme so the sheet keeps the gap from every surface it dims.
 
   Why: the owner's feedback on the contrast pass: the tab bar was too dark on dark schemes and too close to the tabs on
-  light ones, and the resting borders were too strong.
+  light ones, and the resting borders were too strong. The selected tab keeps its place on the ramp, brighter than the
+  others, rather than taking the terminal's colour (owner: "the active tab should be brighter. like how it was").

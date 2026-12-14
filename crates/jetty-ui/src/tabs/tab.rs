@@ -204,9 +204,9 @@ fn paint_tab_face(
     colors: &ChromeColors,
 ) {
     // The text is guarded against the pill's fill (`tab_text` at rest and
-    // under the pointer).
+    // under the pointer, `strong` and `tab_active_text` selected).
     let (title_color, second_color) = if tab.active {
-        (colors.strong, colors.text)
+        (colors.strong, colors.tab_active_text)
     } else {
         (colors.tab_text, colors.tab_text)
     };
@@ -277,8 +277,9 @@ pub(crate) fn paint_repo_marker(painter: &Painter, tab: Rect, tint: Color32, mar
 }
 
 /// Paints `rect`'s close button, shown on every tab: the `×` in the title's
-/// font (see [`title_font`]) in `text`; under the pointer (`hot`), in
-/// `strong` on a rounded `close_hover` fill.
+/// font (see [`title_font`]) in `text` (`tab_active_text` on the selected
+/// tab); under the pointer (`hot`), in `strong` on a rounded `close_hover`
+/// fill.
 fn paint_close(
     painter: &Painter,
     rect: Rect,
@@ -291,6 +292,8 @@ fn paint_close(
     let color = if hot {
         painter.rect_filled(close, CornerRadius::same(CLOSE_RADIUS), colors.close_hover);
         colors.strong
+    } else if active {
+        colors.tab_active_text
     } else {
         colors.text
     };
