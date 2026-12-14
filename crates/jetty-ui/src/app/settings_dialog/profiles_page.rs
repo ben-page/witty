@@ -68,8 +68,8 @@ pub(super) fn profiles_page(
     let open = d
         .profile_page
         .and_then(|id| Some((id, d.draft.profiles().index_of(id)?)));
-    if let Some((id, i)) = open {
-        profile_page(ui, d, (id, i), locked, chrome)
+    if let Some(row) = open {
+        profile_page(ui, d, row, locked, chrome)
     } else {
         d.profile_page = None;
         list(ui, d, locked, chrome)

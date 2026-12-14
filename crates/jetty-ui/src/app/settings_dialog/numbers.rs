@@ -10,6 +10,7 @@ use crate::chrome::{ChromeColors, field_look};
 /// Width of a slider's value box, in points: room for "1200" and its
 /// padding, so the rail's length does not change with the value.
 const SLIDER_VALUE_W: f32 = 52.0;
+
 /// A whole number: a drag value (or typed) in a field's look, and its unit,
 /// snapped to the step within the range. A value outside the range is shown
 /// as it is until the user changes it.

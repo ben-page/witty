@@ -2,11 +2,11 @@
 //! (drawn by [`super::drop_down`]), a text field or a list of fonts (a
 //! command's, an editor template's and the font list drawn by
 //! [`super::editors`]), a number or a slider with its number (drawn by
-//! [`super::numbers`]), or a box per flag, each showing the draft's value and returning a value only when the
-//! user picked one. The Menu shortcut keys row's own rule is
-//! [`super::menu_keys`]'s. The rows the writer checks against `[keys]` and
-//! `[[profiles]]` (Menu shortcut keys, Default profile) are read-only while
-//! either has an error ([`RowCtx::locks`]).
+//! [`super::numbers`]), or a box per flag, each showing the draft's value and
+//! returning a value only when the user picked one. The Menu shortcut keys
+//! row's own rule is [`super::menu_keys`]'s. The rows the writer checks
+//! against `[keys]`, `[[profiles]]` and `[menus]` (Menu shortcut keys, Default
+//! profile) are read-only while any has an error ([`RowCtx::locks`]).
 
 use std::borrow::Cow;
 

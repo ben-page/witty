@@ -405,8 +405,8 @@ press the new one. Defaults, actions and chord syntax are in [keyboard](keyboard
 
 ## `[[profiles]]`
 
-Settings > Profiles edits it. A list of launchable profiles. If you write any, they replace the built-in ones (`Shell` and `Claude Code here`),
-and the list must not be empty. Each profile:
+Settings > Profiles edits it. A list of launchable profiles. If you write any, they replace the built-in ones (`Shell`
+and `Claude Code here`), and the list must not be empty. Each profile:
 
 | Key | Default | Range |
 |---|---|---|
