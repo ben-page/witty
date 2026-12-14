@@ -250,7 +250,13 @@ const TABLE: [Spec; COUNT - 1] = [
     edge(R::TabEdge, 0.125, &[R::Tab, R::Well]),
     edge(R::TabHoverEdge, 0.17, &[R::TabHover, R::Well]),
     edge(R::TabActiveEdge, 0.24, &[R::TabActive, R::Well]),
-    edge(R::ButtonEdge, 0.18, &[R::Button, R::Popup, R::MenuBar]),
+    // One border for a framed button at rest, hovered and open, on the bar,
+    // a dialog or the tab bar.
+    edge(
+        R::ButtonEdge,
+        0.18,
+        &[R::Button, R::ButtonHover, R::Popup, R::MenuBar, R::Well],
+    ),
     edge(R::FieldEdge, 0.163, &[R::Field, R::Well, R::Popup]),
     edge(R::CardEdge, 0.125, &[R::Card, R::Well]),
     edge(R::PreviewEdge, 0.163, &[R::Bg, R::Well]),
@@ -260,11 +266,18 @@ const TABLE: [Spec; COUNT - 1] = [
         light: LIGHT_CLOSE,
         ..toward(R::CloseHover, R::Bg, 0.215).apart(&[R::Tab, R::TabHover, R::TabActive])
     },
-    // Scroll bars: a quiet track clear of the surfaces it is drawn on, a strong thumb.
+    // Scroll bars: a quiet track clear of the surfaces it is drawn on (the
+    // well, dialogs, the activity panel, menus and fields), a strong thumb.
     Spec {
         light: LIGHT_EDGE,
         text: false,
-        ..toward(R::ScrollTrack, R::Bg, 0.072).apart(&[R::Well, R::Popup, R::MenuBar])
+        ..toward(R::ScrollTrack, R::Bg, 0.072).apart(&[
+            R::Well,
+            R::Popup,
+            R::MenuBar,
+            R::Menu,
+            R::Field,
+        ])
     },
     Spec {
         light: LIGHT_EDGE,

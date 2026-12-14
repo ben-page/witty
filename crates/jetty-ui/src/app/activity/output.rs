@@ -114,13 +114,14 @@ impl OutputCache {
         };
 
         // Lay out the chunks in the view and a row beyond it, placing every
-        // chunk at its height: as laid out, or estimated. The first chunk in
-        // view keeps its place on screen however the heights above it change
+        // chunk at its height: as laid out, or estimated. The anchor (the
+        // first chunk in view that was laid out, see `OutputState::anchor`)
+        // keeps its place on screen however the heights above it change
         // (a new fit, a chunk above laid out): the text is drawn `shift`
         // higher in the content this frame, and the next frame's offset moves
         // by `shift`. A pass that changes the heights above that chunk again
         // places the view again.
-        let anchor = state.anchor(view.top());
+        let anchor = state.anchor(view.top(), view.bottom());
         state.refit(ui, fit);
         let moved = |s: &OutputState| anchor.map_or(0.0, |(k, y)| s.top(k) - y);
         let mut shift = moved(state);
@@ -226,7 +227,9 @@ impl OutputCache {
 pub(super) fn output_ui(ui: &mut Ui, row: RowView<'_>, mono: &FontId, f: &mut PanelFrame<'_>) {
     let term = f.term;
     Frame::new()
-        .fill(ui.visuals().extreme_bg_color)
+        // A text field's fill: chrome text reads on it, and the scroll
+        // bar's track (`extreme_bg_color`) shows on it.
+        .fill(ui.visuals().text_edit_bg_color())
         .inner_margin(Margin::same(4))
         .corner_radius(CornerRadius::same(2))
         .show(ui, |ui| {

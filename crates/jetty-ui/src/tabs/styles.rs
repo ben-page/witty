@@ -2,6 +2,7 @@
 //! its tabs and the new-tab button or buttons, and what is left uncovered or
 //! empty beside them.
 
+use egui::style::ScrollStyle;
 use egui::{Color32, Rect, Ui, pos2, vec2};
 
 use super::{Drawn, GAP, TAB_H, TabBarModel, drag};
@@ -20,6 +21,13 @@ pub(super) fn draw_rows(
     place: &mut RowFn<'_>,
 ) -> Drawn {
     let m = model;
+    // The one exception to the chrome's scroll style
+    // (`chrome::scroll_style_to`): the tab bar's scroll areas (Scroll
+    // style's row, Wrap style's rows) keep egui's floating bar, shown only
+    // under the pointer and taking no room. A bar that showed at rest would
+    // take room beside the tabs once they overflow, so adding a tab would
+    // change the tab bar's size: nothing moves on a state change.
+    ui.spacing_mut().scroll = ScrollStyle::floating();
     if bounds.wrap {
         let pinned =
             |ui: &mut Ui| pinned_new_buttons(ui, m.profiles, m.shortcuts, &m.facts, m.colors);

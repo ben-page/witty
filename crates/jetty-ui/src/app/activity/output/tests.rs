@@ -358,7 +358,7 @@ fn chunks_are_whole_lines_that_cover_the_text() {
 /// The output as it was drawn: one label of the whole text, laid out whole.
 fn label_output(ui: &mut egui::Ui, text: &str, mono: &FontId) {
     Frame::new()
-        .fill(ui.visuals().extreme_bg_color)
+        .fill(ui.visuals().text_edit_bg_color())
         .inner_margin(Margin::same(4))
         .corner_radius(CornerRadius::same(2))
         .show(ui, |ui| {
@@ -509,6 +509,30 @@ fn a_press_beside_short_lines_selects_and_a_right_click_keeps_it() {
 }
 
 #[test]
+fn the_anchor_is_the_first_chunk_in_view_that_was_laid_out() {
+    let all = lines(3000, 9);
+    let mut s = OutputState::new(OutputView {
+        text: &all,
+        truncated: false,
+        fetch: 1,
+    });
+    assert!(s.heights.len() > 5, "{} chunks", s.heights.len());
+    s.heights.fill(100.0);
+    // The view starts 5 points above chunk 2: chunk 1, an estimate, has
+    // only now scrolled into view; chunk 2 is the text drawn there before.
+    let (top, bottom) = (195.0, 495.0);
+    s.laid_out[2] = true;
+    assert_eq!(s.anchor(top, bottom), Some((2, 200.0)));
+    // Laid out, chunk 1 was drawn there too.
+    s.laid_out[1] = true;
+    assert_eq!(s.anchor(top, bottom), Some((1, 100.0)));
+    // None in view laid out (a new width): the first in view.
+    s.laid_out.fill(false);
+    s.laid_out[5] = true;
+    assert_eq!(s.anchor(top, bottom), Some((1, 100.0)));
+}
+
+#[test]
 fn a_width_change_lays_out_only_the_chunks_in_view() {
     let all = lines(4000, 9);
     let (chunks, _) = split(&all);
@@ -516,6 +540,8 @@ fn a_width_change_lays_out_only_the_chunks_in_view() {
     let mut o = Out::new(Some(&all), 360.0, 1.0);
     o.frame(&[]);
     o.frame(&[]);
+    // The text keeps clear of the scroll bar.
+    let bar = o.ctx.global_style().spacing.scroll.allocated_width();
     for width in [350.0, 341.5, 300.0, 359.0] {
         o.width = width;
         let out = o.frame(&[]);
@@ -529,7 +555,7 @@ fn a_width_change_lays_out_only_the_chunks_in_view() {
         );
         for t in &drawn {
             assert!(
-                (t.galley.job.wrap.max_width - (width - 8.0)).abs() < 1.0,
+                (t.galley.job.wrap.max_width - (width - 8.0 - bar)).abs() < 1.0,
                 "width {width}: drawn at {}",
                 t.galley.job.wrap.max_width
             );

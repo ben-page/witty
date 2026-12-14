@@ -234,7 +234,7 @@ mod tests {
         let fill = egui::Context::default()
             .global_style()
             .visuals
-            .extreme_bg_color;
+            .text_edit_bg_color();
         let boxed: Vec<_> = keys
             .galley
             .job

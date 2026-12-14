@@ -8,7 +8,7 @@
 //! menu bar at the window's bottom, inside the room above the bar less one
 //! row. Fixed menus never scroll.
 
-use egui::style::{ScrollAnimation, ScrollStyle};
+use egui::style::ScrollAnimation;
 use egui::{Context, Id, Response, ScrollArea, TextStyle, Ui};
 
 use super::opening::Opening;
@@ -31,9 +31,9 @@ pub(super) fn list_rows<R>(
     // area size), and a scroll area is no taller than its room: give it
     // the room it may fill.
     ui.set_max_height(max);
-    // A solid bar takes its width beside the rows, and only when they
-    // overflow; a floating one would cover the shortcuts at their right.
-    ui.spacing_mut().scroll = ScrollStyle::solid();
+    // The chrome's scroll style (`chrome::scroll_style_to`) keeps the bar
+    // beside the rows, not over the shortcuts at their right, and shows it
+    // only when they overflow.
     ScrollArea::vertical()
         .max_height(max)
         .show(ui, add_rows)

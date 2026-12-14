@@ -2,20 +2,24 @@
 //! profile, `▾` lists the profiles, New Window (not in single window mode)
 //! and the splits.
 //!
-//! One unit after the last tab. It has no frame until the pointer is over
-//! either half, then one rounded fill under both with a faint divider
-//! between them (a hover affordance, not a line in the chrome).
+//! One unit after the last tab: a framed button, as the workspace switcher
+//! is, filled and bordered at rest with a divider in the border's colour
+//! between the halves, the whole button a step raised while the pointer is
+//! over either half or the list is open.
 //!
-//! Wrap style draws a square "+" (a quiet pill) and a narrow "▾" instead
-//! ([`pinned_new_buttons`]); they do the same. They follow the last tab, and
-//! wait at the tab bar's right end while a tab is dragged or the bottom row
-//! is scrolled out of view (see `tabs::wrap_rows`).
+//! Wrap style draws a square "+" and a narrow "▾" instead, each a framed
+//! button raised under the pointer ([`pinned_new_buttons`]); they do the
+//! same. They follow the last tab, and wait at the tab bar's right end while
+//! a tab is dragged or the bottom row is scrolled out of view (see
+//! `tabs::wrap_rows`).
 
-use egui::{Align2, CornerRadius, Id, Rect, Sense, Stroke, TextStyle, Ui, pos2, vec2};
+use egui::{
+    Align2, CornerRadius, Id, Painter, Rect, Sense, Stroke, StrokeKind, TextStyle, Ui, pos2, vec2,
+};
 use jetty_config::{Action, Chord};
 
 use crate::chords::chord_label;
-use crate::chrome::ChromeColors;
+use crate::chrome::{ChromeColors, EDGE_W};
 use crate::command::{Command, CommandId, WindowFacts};
 use crate::profiles::ProfileLabel;
 use crate::tabs::{RADIUS, TAB_H};
@@ -192,23 +196,21 @@ pub fn new_button(
     let hot = main.hovered() || list.hovered() || open;
 
     let painter = ui.painter();
-    if hot {
-        painter.rect_filled(rect, CornerRadius::same(RADIUS), colors.hover);
-        let x = split.round();
-        painter.line_segment(
-            [
-                pos2(x, rect.top() + DIVIDER_INSET),
-                pos2(x, rect.bottom() - DIVIDER_INSET),
-            ],
-            Stroke::new(1.0, colors.active),
-        );
-    }
+    framed(painter, rect, hot, colors);
+    let x = split.round();
+    painter.line_segment(
+        [
+            pos2(x, rect.top() + DIVIDER_INSET),
+            pos2(x, rect.bottom() - DIVIDER_INSET),
+        ],
+        Stroke::new(EDGE_W, colors.button_edge),
+    );
     let font = TextStyle::Button.resolve(ui.style());
-    // `dim` is not readable on a hover fill, so the text is `text`/`strong`.
-    // The rule: while the button is hot (a half hovered, or the list open) a
-    // half is `strong` unless the pointer is on the other half, which is then
-    // the one that is `strong`. So while the list is open with the pointer
-    // away from the button, both halves are `strong`; at rest both are `text`.
+    // `text` and `strong` read on both fills. The rule: while the button is
+    // hot (a half hovered, or the list open) a half is `strong` unless the
+    // pointer is on the other half, which is then the one that is `strong`.
+    // So while the list is open with the pointer away from the button, both
+    // halves are `strong`; at rest both are `text`.
     let ink = |on: bool| if on { colors.strong } else { colors.text };
     painter.text(
         main_rect.center(),
@@ -260,29 +262,39 @@ pub fn pinned_new_buttons(
     let open = egui::Popup::is_id_open(ui.ctx(), egui::Popup::default_response_id(&list));
 
     let painter = ui.painter();
-    // The "+" rests as a quiet pill and brightens a step under the pointer,
-    // as a tab does; `tab_text` reads on both.
-    let fill = if plus.hovered() {
-        colors.tab_hover
-    } else {
-        colors.tab
-    };
-    painter.rect_filled(plus_rect, CornerRadius::same(RADIUS), fill);
+    // Each rests framed and is raised a step under the pointer (the "▾"
+    // while its list is open too), its mark `strong` then.
+    let ink = |hot: bool| if hot { colors.strong } else { colors.text };
+    framed(painter, plus_rect, plus.hovered(), colors);
     let (c, arm) = (plus_rect.center(), PLUS_ARM / 2.0);
-    let stroke = Stroke::new(PLUS_STROKE, colors.tab_text);
+    let stroke = Stroke::new(PLUS_STROKE, ink(plus.hovered()));
     painter.line_segment([c - vec2(arm, 0.0), c + vec2(arm, 0.0)], stroke);
     painter.line_segment([c - vec2(0.0, arm), c + vec2(0.0, arm)], stroke);
-    // The "▾" has no frame until hovered or open, as the text button's.
     let hot = list.hovered() || open;
-    if hot {
-        painter.rect_filled(list_rect, CornerRadius::same(RADIUS), colors.hover);
-    }
-    let ink = if hot { colors.strong } else { colors.text };
+    framed(painter, list_rect, hot, colors);
+    let ink = ink(hot);
     let font = TextStyle::Button.resolve(ui.style());
     painter.text(list_rect.center(), Align2::CENTER_CENTER, ARROW, font, ink);
 
     let picked = plus.clicked().then_some(Command::NewTab);
     list_menu(&list, profiles, shortcuts, facts, colors).or(picked)
+}
+
+/// A framed button's fill and border over `rect`: the button fill at rest,
+/// a step raised while `hot`.
+fn framed(painter: &Painter, rect: Rect, hot: bool, colors: &ChromeColors) {
+    let fill = if hot {
+        colors.button_hover
+    } else {
+        colors.button
+    };
+    painter.rect(
+        rect,
+        CornerRadius::same(RADIUS),
+        fill,
+        Stroke::new(EDGE_W, colors.button_edge),
+        StrokeKind::Inside,
+    );
 }
 
 /// The "▾" list, opened by a click on `list`: the profiles, New Window and
@@ -526,8 +538,8 @@ mod tests {
         width: f32,
         /// `button_width` for the same frame.
         reserved: f32,
-        /// Every rect fill, in paint order.
-        fills: Vec<egui::Color32>,
+        /// Every filled rect's fill and border, in paint order.
+        fills: Vec<(egui::Color32, Stroke)>,
         /// The `+ New` and `▾` text colours.
         inks: (egui::Color32, egui::Color32),
     }
@@ -574,7 +586,7 @@ mod tests {
             for s in &out.shapes {
                 match &s.shape {
                     egui::Shape::Rect(r) if r.fill != egui::Color32::TRANSPARENT => {
-                        fills.push(r.fill);
+                        fills.push((r.fill, r.stroke));
                     }
                     egui::Shape::Text(t) => {
                         if let Some(sec) = t.galley.job.sections.first() {
@@ -644,9 +656,57 @@ mod tests {
             assert_eq!(d.width, rest.width, "drawn width, {state}");
             assert_eq!(d.reserved, rest.reserved, "reserved width, {state}");
         }
-        assert!(rest.fills.is_empty(), "no fill at rest");
-        assert_eq!(on_main.fills, vec![rig.colors.hover], "hover fill");
-        assert_eq!(open.fills, vec![rig.colors.hover], "the open list keeps it");
+    }
+
+    #[test]
+    fn the_button_rests_filled_and_bordered_and_is_raised_while_hot() {
+        let rig = Rig::new();
+        let c = rig.colors;
+        let edge = Stroke::new(1.0, c.button_edge);
+        let rest = rig.hover(pos2(500.0, 500.0));
+        assert_eq!(
+            rest.fills,
+            vec![(c.button, edge)],
+            "the framed button's look at rest"
+        );
+        let hot = vec![(c.button_hover, edge)];
+        assert_eq!(rig.hover(rig.left()).fills, hot, "on +New");
+        assert_eq!(rig.hover(rig.right()).fills, hot, "on the list");
+        assert_eq!(
+            rig.open_list_and_leave().fills,
+            hot,
+            "the open list keeps it"
+        );
+    }
+
+    #[test]
+    fn the_pinned_buttons_rest_filled_and_bordered() {
+        let mut h = HeadlessUi::new(vec2(400.0, 200.0));
+        let c = crate::chrome::chrome_colors(&jetty_config::ColorScheme::default());
+        let mut fills = Vec::new();
+        for _ in 0..2 {
+            let out = h.frame(vec![egui::Event::PointerMoved(pos2(390.0, 190.0))], |ui| {
+                let _ = pinned_new_buttons(
+                    ui,
+                    &[],
+                    &NewShortcuts::default(),
+                    &WindowFacts::empty(),
+                    &c,
+                );
+            });
+            fills = out
+                .shapes
+                .iter()
+                .filter_map(|s| match &s.shape {
+                    egui::Shape::Rect(r) if r.fill != egui::Color32::TRANSPARENT => {
+                        Some((r.fill, r.stroke))
+                    }
+                    _ => None,
+                })
+                .collect();
+        }
+        let edge = Stroke::new(1.0, c.button_edge);
+        assert_eq!(fills, vec![(c.button, edge); 2], "\"+\" and \"▾\" at rest");
     }
 
     #[test]

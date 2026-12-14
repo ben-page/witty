@@ -116,6 +116,8 @@ struct Bar {
     labels: Vec<(String, Rect)>,
     /// egui's clock at the last frame, in seconds.
     time: f64,
+    /// The height the bar took in the last frame.
+    height: f32,
 }
 
 /// One frame of a [`Bar`]: the tab list it draws, the active tab,
@@ -148,6 +150,7 @@ impl Bar {
             colors: chrome::chrome_colors(&jetty_config::ColorScheme::default()),
             labels: Vec::new(),
             time: 0.0,
+            height: 0.0,
         }
     }
 
@@ -170,6 +173,7 @@ impl Bar {
             ..facts
         };
         let mut picked = None;
+        let mut height = 0.0;
         let max_height = self.ui.screen.y / 3.0;
         let (max_width, wheel_switches) = (self.max_width, self.wheel_switches);
         let (decos, style, repo_marker, cache, rects) = (
@@ -197,7 +201,9 @@ impl Bar {
                 colors: &colors,
             };
             picked = tab_bar(ui, &model, cache, rects).picked;
+            height = ui.min_rect().height();
         });
+        self.height = height;
         self.shapes = drawn.shapes;
         self.labels = drawn.labels;
         self.time = f.time;
@@ -1346,6 +1352,27 @@ fn scroll_style_shows_the_active_tab_and_the_new_button() {
         new.right() <= bar.ui.screen.x,
         "\"+ New\" stays in the window"
     );
+}
+
+#[test]
+fn the_tab_bar_keeps_its_height_when_a_tab_overflows() {
+    // In the chrome's style, whose scroll bars take room beside a list
+    // that overflows: the tab bar's must not.
+    let mut bar = chrome_bar();
+    let mut n = 1;
+    let fit = numbered(n);
+    settle(&mut bar, &fit);
+    let height = bar.height;
+    assert!(height > 0.0);
+    // Add tabs until one is scrolled out of sight.
+    while (0..n).all(|i| shown_before_new(&bar, i)) {
+        n += 1;
+        assert!(n < 200, "the tabs never overflowed");
+        let more = numbered(n);
+        settle(&mut bar, &more);
+        assert_eq!(bar.height, height, "{n} tabs");
+    }
+    assert!(n > 2, "a tab was added before the bar overflowed");
 }
 
 #[test]

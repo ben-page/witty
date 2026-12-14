@@ -167,9 +167,9 @@ pub fn rename_message(workspace: WorkspaceId, current: &str, text: &str) -> Opti
 /// window's workspace, listing every workspace and New Workspace. `name` is
 /// shown while this window's workspace is not in `entries` (the list has not
 /// arrived yet). Returns the command picked this frame, if any.
-/// The switcher is frameless at rest, like the tab bar's other buttons: it
-/// gets the hover fill only under the pointer or while its list is open
-/// ([`crate::chrome::switcher_style_to`]).
+/// The switcher is a framed button, filled and bordered at rest as
+/// `+ New` is, and a step raised under the pointer and while its list is
+/// open ([`crate::chrome::switcher_style_to`]).
 pub fn workspace_switcher(
     ui: &mut Ui,
     entries: &[SwitcherEntry],
@@ -667,9 +667,12 @@ mod tests {
         assert_eq!(row.label, "End Workspace");
     }
 
-    /// The colours of every rect the switcher fills in a headless frame,
-    /// with the pointer at `pointer` (`None`: away).
-    fn switcher_fills(pointer: Option<egui::Pos2>, colors: &ChromeColors) -> Vec<egui::Color32> {
+    /// The fill and border of every rect the switcher fills in a headless
+    /// frame, with the pointer at `pointer` (`None`: away).
+    fn switcher_fills(
+        pointer: Option<egui::Pos2>,
+        colors: &ChromeColors,
+    ) -> Vec<(egui::Color32, egui::Stroke)> {
         let mut h = HeadlessUi::new(egui::vec2(1440.0, 900.0));
         let entries = three();
         let mut fills = Vec::new();
@@ -687,7 +690,7 @@ mod tests {
                 if let egui::Shape::Rect(r) = &s.shape
                     && r.fill != egui::Color32::TRANSPARENT
                 {
-                    fills.push(r.fill);
+                    fills.push((r.fill, r.stroke));
                 }
             }
         }
@@ -695,14 +698,28 @@ mod tests {
     }
 
     #[test]
-    fn the_switcher_is_frameless_at_rest_and_filled_under_the_pointer() {
+    fn the_switcher_rests_filled_and_bordered() {
         let colors = crate::chrome::chrome_colors(&jetty_config::ColorScheme::default());
-        assert_eq!(switcher_fills(None, &colors), vec![], "no fill at rest");
+        let edge = egui::Stroke::new(1.0, colors.button_edge);
+        assert_eq!(
+            switcher_fills(None, &colors),
+            vec![(colors.button, edge)],
+            "the framed button's fill and border at rest"
+        );
         let over = switcher_fills(Some(egui::pos2(10.0, 10.0)), &colors);
         assert_eq!(
             over,
-            vec![colors.hover],
-            "the hover fill, as the New button"
+            vec![(colors.button_hover, edge)],
+            "a step raised under the pointer, as the New button"
+        );
+        let mut st = egui::Style::default();
+        crate::chrome::apply_style_to(&mut st, &colors);
+        crate::chrome::switcher_style_to(&mut st, &colors);
+        let open = st.visuals.widgets.open;
+        assert_eq!(
+            (open.weak_bg_fill, open.bg_stroke),
+            (colors.button_hover, edge),
+            "open, as under the pointer"
         );
     }
 }

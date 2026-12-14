@@ -48,10 +48,19 @@ fn surface_pairs(c: &ChromeColors, bg: Color32) -> Vec<(&'static str, Color32, C
         ("tab_hover/tab", c.tab_hover, c.tab),
         ("tab_active/tab_hover", c.tab_active, c.tab_hover),
         ("button/popup", c.button, c.popup),
+        // The workspace switcher and `+ New` sit on the tab bar.
+        ("button/well", c.button, c.well),
         ("field/well", c.field, c.well),
         ("card/well", c.card, c.well),
         ("popup/terminal", c.popup, bg),
         ("scroll_thumb/scroll_track", c.scroll_thumb, c.scroll_track),
+        // A scroll bar's track on the settings pane and the Overview sheet,
+        // a dialog, the activity panel, a menu's list and an output's box.
+        ("scroll_track/well", c.scroll_track, c.well),
+        ("scroll_track/popup", c.scroll_track, c.popup),
+        ("scroll_track/menu_bar", c.scroll_track, c.menu_bar),
+        ("scroll_track/menu", c.scroll_track, c.menu),
+        ("scroll_track/field", c.scroll_track, c.field),
     ]
 }
 
@@ -71,6 +80,8 @@ fn edge_pairs(c: &ChromeColors, bg: Color32) -> Vec<(&'static str, Color32, Colo
         ("button_edge/button", c.button_edge, c.button),
         ("button_edge/popup", c.button_edge, c.popup),
         ("button_edge/menu_bar", c.button_edge, c.menu_bar),
+        ("button_edge/button_hover", c.button_edge, c.button_hover),
+        ("button_edge/well", c.button_edge, c.well),
         ("field_edge/field", c.field_edge, c.field),
         ("field_edge/well", c.field_edge, c.well),
         ("field_edge/popup", c.field_edge, c.popup),
@@ -124,6 +135,8 @@ fn text_matrix(c: &ChromeColors) -> Vec<(&'static str, Color32, Vec<Color32>)> {
                 c.active,
                 c.popup_hover,
                 c.button,
+                // The half of a hot `+ New` the pointer is not on.
+                c.button_hover,
                 c.card,
                 c.card_header,
                 c.menu,
@@ -569,7 +582,7 @@ fn the_text_roles_are_pinned_on_four_schemes() {
         ("crisp-dark", ["#8e9099", "#aaabab", "#dadada", "#9fa0a8"]),
         ("crisp-light", ["#5e5e60", "#515254", "#1c1e22", "#69696b"]),
         ("jetty-dark", ["#8c8c8c", "#a8a8a8", "#d8d8d8", "#9c9c9c"]),
-        ("gruvbox-dark", ["#a89c90", "#beb397", "#ebdbb2", "#bab1a7"]),
+        ("gruvbox-dark", ["#a89c90", "#c3b89e", "#ebdbb2", "#bab1a7"]),
     ] {
         let c = chrome_colors(&scheme(name).unwrap());
         let got = [c.dim, c.text, c.strong, c.card_dim].map(hex);

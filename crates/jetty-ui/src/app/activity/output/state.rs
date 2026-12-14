@@ -35,6 +35,8 @@ pub(super) struct OutputState {
     pub(super) line_chars: Vec<u32>,
     /// Each chunk's height at `fit`: as laid out, or estimated.
     pub(super) heights: Vec<f32>,
+    /// Each chunk's height is as laid out at `fit`, not estimated.
+    pub(super) laid_out: Vec<bool>,
     /// What `heights` are for; `None` before the first frame.
     pub(super) fit: Option<Fit>,
     /// The font's row height at `fit`.
@@ -62,6 +64,7 @@ impl OutputState {
         Self {
             fetch: output.fetch,
             heights: vec![0.0; chunks.len()],
+            laid_out: vec![false; chunks.len()],
             chunks,
             line_chars,
             fit: None,
@@ -76,17 +79,28 @@ impl OutputState {
         }
     }
 
-    /// The first chunk in a view whose top is `top` (in the content), and
-    /// its top; `None` while no chunk has a height.
-    pub(super) fn anchor(&self, top: f32) -> Option<(usize, f32)> {
+    /// The chunk in the view `top..bottom` (in the content) whose place
+    /// on screen is kept, and its top: the first one in view that was laid
+    /// out, the text last drawn there (a chunk only now scrolled into view
+    /// has an estimated height, and correcting it must not move the text
+    /// below it), else the first one in view. `None` while no chunk has a
+    /// height.
+    pub(super) fn anchor(&self, top: f32, bottom: f32) -> Option<(usize, f32)> {
+        let mut first = None;
         let mut y = 0.0;
         for (i, h) in self.heights.iter().enumerate() {
+            if y >= bottom && first.is_some() {
+                break;
+            }
             if y + h > top {
-                return Some((i, y));
+                if self.laid_out[i] {
+                    return Some((i, y));
+                }
+                first = first.or(Some((i, y)));
             }
             y += h;
         }
-        None
+        first
     }
 
     /// Lays out (or takes from `galleys`) the chunks of output `id`'s
@@ -113,6 +127,7 @@ impl OutputState {
                     ui.painter().layout(part, font, color, key.wrap_width)
                 });
                 self.heights[i] = galley.size().y;
+                self.laid_out[i] = true;
                 self.shown.push((i, y - shift, Arc::clone(galley)));
             }
             y += self.heights[i];
@@ -144,6 +159,7 @@ impl OutputState {
                 .sum();
             *h = rows * row_h;
         }
+        self.laid_out.fill(false);
         self.row_h = row_h;
         self.fit = Some(fit);
     }

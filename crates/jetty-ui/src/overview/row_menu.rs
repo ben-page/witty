@@ -1,7 +1,7 @@
 //! The row menu: drawn beside the selected row, returning what the pointer
 //! did.
 
-use egui::{Id, Order, Pos2, Rect, vec2};
+use egui::{Id, Order, Pos2, Rect, Stroke, vec2};
 
 use super::feedback::MenuFeedback;
 use super::overlay::OverviewState;
@@ -43,6 +43,11 @@ pub(super) fn menu(ctx: &egui::Context, s: &OverviewState, selected: Option<Rect
             let room = (window.height() - frame.total_margin().sum().y).max(0.0);
             frame.show(ui, |ui| {
                 ui.set_min_width(160.0);
+                // Borders go around controls, not a menu's rows.
+                let w = &mut ui.visuals_mut().widgets;
+                for v in [&mut w.inactive, &mut w.hovered, &mut w.active, &mut w.open] {
+                    v.bg_stroke = Stroke::NONE;
+                }
                 egui::ScrollArea::vertical()
                     .id_salt("jetty-overview-row-menu-entries")
                     .max_height(room)

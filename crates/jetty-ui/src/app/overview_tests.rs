@@ -1563,6 +1563,35 @@ fn open_row_menu(app: &mut ClientApp) {
 }
 
 #[test]
+fn the_row_menu_s_rows_have_no_border() {
+    // Borders go around controls, not a menu's rows.
+    let mut app = with_terminal_1_selected();
+    crate::chrome::apply_style(&app.ctx, &app.chrome);
+    open_row_menu(&mut app);
+    let mut out = app.frame(FrameIn::new(vec![]).after(0.1));
+    for _ in 0..5 {
+        out = app.frame(FrameIn::new(vec![]).after(0.1));
+    }
+    let menu = app
+        .ctx
+        .memory(|m| m.area_rect(Id::unique("jetty-overview-row-menu")))
+        .expect("the row menu is open");
+    let rows: Vec<_> = super::test_support::shapes(&out)
+        .into_iter()
+        .filter_map(|s| match s {
+            egui::Shape::Rect(r) if menu.contains_rect(r.rect) && r.fill.a() > 0 => Some(r),
+            _ => None,
+        })
+        .collect();
+    let highlight = app.ctx.global_style().visuals.selection.bg_fill;
+    assert!(
+        rows.iter().any(|r| r.fill == highlight),
+        "the highlighted row is drawn: {rows:?}"
+    );
+    assert!(rows.iter().all(|r| r.stroke.is_empty()), "{rows:?}");
+}
+
+#[test]
 fn a_window_mode_change_reaches_an_open_overview() {
     use crate::overview::RowAction::MoveToNewWindow;
     use jetty_config::WindowMode::{Single, Window};

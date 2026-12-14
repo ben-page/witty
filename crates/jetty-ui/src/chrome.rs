@@ -11,7 +11,7 @@
 //! perceptual `OKLab` space, which the child `oklab` converts to and from.
 
 use egui::containers::menu::MenuConfig;
-use egui::style::StyleModifier;
+use egui::style::{ScrollStyle, StyleModifier};
 use egui::{
     Color32, Context, FontData, FontDefinitions, FontFamily, FontId, Frame, Margin, Stroke, Style,
     TextStyle, Vec2, Visuals, vec2,
@@ -123,17 +123,75 @@ pub fn apply_style_to(style: &mut Style, colors: &ChromeColors) {
     v.widgets.hovered.fg_stroke = Stroke::new(1.0, colors.strong);
     v.widgets.active.fg_stroke = Stroke::new(1.0, colors.strong);
     v.widgets.open.fg_stroke = Stroke::new(1.0, colors.strong);
-    // Framed buttons (dialogs, toasts, the Overview) show a quiet fill at
-    // rest; menus stay frameless through `menu_styles`.
+    // Framed buttons (dialogs, toasts, the Overview, the workspace
+    // switcher) show a quiet fill at rest and a border in every state;
+    // menu titles and rows stay frameless through `menu_styles`.
     v.widgets.inactive.weak_bg_fill = colors.button;
     v.widgets.hovered.weak_bg_fill = colors.button_hover;
     v.widgets.active.weak_bg_fill = colors.active;
     v.widgets.open.weak_bg_fill = colors.active;
-    v.widgets.inactive.bg_stroke = Stroke::NONE;
-    v.widgets.hovered.bg_stroke = Stroke::NONE;
-    v.widgets.active.bg_stroke = Stroke::NONE;
-    v.widgets.open.bg_stroke = Stroke::NONE;
+    let edge = Stroke::new(EDGE_W, colors.button_edge);
+    for w in [
+        &mut v.widgets.inactive,
+        &mut v.widgets.hovered,
+        &mut v.widgets.active,
+        &mut v.widgets.open,
+    ] {
+        w.bg_stroke = edge;
+    }
     style.visuals = v;
+    scroll_style_to(style, colors);
+}
+
+/// Width of a framed control's border, in points.
+pub const EDGE_W: f32 = 1.0;
+
+/// A scroll bar's width at rest, in points.
+const BAR_REST: f32 = 6.0;
+/// A scroll bar's width under the pointer, in points.
+const BAR_HOVER: f32 = 10.0;
+/// The room a scroll area keeps beside its content for the bar while the
+/// content overflows: the bar at its widest and a gap, in points.
+const BAR_ROOM: f32 = 12.0;
+
+/// The chrome's scroll bars, one style for every scroll area
+/// ([`apply_style_to`] applies it): a bar shows whenever the content
+/// overflows, and only then; a quiet track (`scroll_track`) and a thumb
+/// (`scroll_thumb`), both opaque at rest, so the thumb can be grabbed
+/// without scrolling first; [`BAR_REST`] wide, [`BAR_HOVER`] under the
+/// pointer. The content keeps clear of the bar: the area keeps
+/// [`BAR_ROOM`] beside it while it overflows.
+///
+/// egui paints the track in `extreme_bg_color` and the thumb in the
+/// widgets' `bg_fill` (at rest, hovered, pressed), so those take the bar's
+/// colours here; text fields, which egui would fill with
+/// `extreme_bg_color` too, take `field`. A check box (in a context menu) fills
+/// its box with `bg_fill`, the thumb's colour.
+pub fn scroll_style_to(style: &mut Style, colors: &ChromeColors) {
+    style.spacing.scroll = ScrollStyle {
+        floating: true,
+        bar_width: BAR_HOVER,
+        floating_width: BAR_REST,
+        floating_allocated_width: BAR_ROOM,
+        foreground_color: false,
+        dormant_background_opacity: 1.0,
+        active_background_opacity: 1.0,
+        interact_background_opacity: 1.0,
+        dormant_handle_opacity: 1.0,
+        active_handle_opacity: 1.0,
+        interact_handle_opacity: 1.0,
+        ..ScrollStyle::solid()
+    };
+    let v = &mut style.visuals;
+    v.extreme_bg_color = colors.scroll_track;
+    v.text_edit_bg_color = Some(colors.field);
+    for w in [
+        &mut v.widgets.inactive,
+        &mut v.widgets.hovered,
+        &mut v.widgets.active,
+    ] {
+        w.bg_fill = colors.scroll_thumb;
+    }
 }
 
 /// The menu bar's style: egui's menu style (frameless buttons) with the
@@ -147,15 +205,11 @@ pub fn menu_bar_style_to(style: &mut Style, colors: &ChromeColors) {
     w.open.weak_bg_fill = colors.active;
 }
 
-/// The workspace switcher's style: its combo box rests without a fill
-/// (only the active tab has one at rest) and takes `hover` under the pointer
-/// and while its list is open, as the `[+ New | ▾]` button does.
+/// The workspace switcher's style: a framed button ([`apply_style_to`]),
+/// filled and bordered at rest, a step raised under the pointer and while
+/// its list is open, as the `[+ New | ▾]` button is.
 pub fn switcher_style_to(style: &mut Style, colors: &ChromeColors) {
-    let w = &mut style.visuals.widgets;
-    w.inactive.weak_bg_fill = Color32::TRANSPARENT;
-    w.hovered.weak_bg_fill = colors.hover;
-    w.active.weak_bg_fill = colors.active;
-    w.open.weak_bg_fill = colors.hover;
+    style.visuals.widgets.open.weak_bg_fill = colors.button_hover;
 }
 
 /// A drop-down menu's style: the menu bar's, with rows hovered in
@@ -242,171 +296,4 @@ pub fn bar_frame(colors: &ChromeColors) -> Frame {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use egui::{Color32, FontId};
-    use jetty_config::{Rgb, SCHEME_NAMES, scheme};
-
-    #[test]
-    fn medium_shares_one_family_name() {
-        let (FontFamily::Name(a), FontFamily::Name(b)) = (medium(10.0).family, medium(12.0).family)
-        else {
-            panic!("not a named family");
-        };
-        assert!(Arc::ptr_eq(&a, &b), "medium() must not allocate a name");
-    }
-
-    #[test]
-    fn strong_and_text_tell_the_widget_states_apart() {
-        for name in SCHEME_NAMES {
-            let c = chrome_colors(&scheme(name).unwrap());
-            assert_ne!(c.strong, c.text, "{name}");
-            let mut style = Style::default();
-            apply_style_to(&mut style, &c);
-            let w = &style.visuals.widgets;
-            assert_eq!(w.inactive.fg_stroke.color, c.text, "{name} inactive");
-            for (state, stroke) in [
-                ("hovered", w.hovered.fg_stroke),
-                ("active", w.active.fg_stroke),
-                ("open", w.open.fg_stroke),
-            ] {
-                assert_eq!(stroke.color, c.strong, "{name} {state}");
-            }
-        }
-    }
-
-    #[test]
-    fn chrome_follows_a_light_scheme() {
-        let c = chrome_colors(&scheme("crisp-light").unwrap());
-        assert!(!c.dark);
-        let mut st = egui::Style::default();
-        apply_style_to(&mut st, &c);
-        assert!(!st.visuals.dark_mode);
-        let mut st = egui::Style::default();
-        apply_style_to(&mut st, &chrome_colors(&scheme("crisp-dark").unwrap()));
-        assert!(st.visuals.dark_mode);
-    }
-
-    #[test]
-    fn the_popup_style_has_a_deep_shadow_and_a_faint_edge() {
-        let c = chrome_colors(&scheme("crisp-dark").unwrap());
-        let mut st = egui::Style::default();
-        apply_style_to(&mut st, &c);
-        popup_menu_style_to(&mut st, &c);
-        let v = &st.visuals;
-        assert_eq!(v.window_fill, c.menu);
-        assert_eq!(v.widgets.hovered.weak_bg_fill, c.menu_hover);
-        assert_eq!(v.popup_shadow.offset, [0, 8]);
-        assert_eq!(v.popup_shadow.blur, 22);
-        assert_eq!(v.popup_shadow.color, Color32::from_black_alpha(179));
-        assert_eq!(v.window_stroke.width, 1.0);
-        assert_eq!(
-            v.window_stroke.color,
-            Color32::from_rgba_unmultiplied(255, 255, 255, 10)
-        );
-    }
-
-    #[test]
-    fn menu_styles_have_the_chrome_padding_and_hover_fills() {
-        let c = chrome_colors(&scheme("crisp-dark").unwrap());
-        let mut bar = egui::Style::default();
-        apply_style_to(&mut bar, &c);
-        let mut popup = bar.clone();
-        menu_bar_style_to(&mut bar, &c);
-        popup_menu_style_to(&mut popup, &c);
-        for (what, st, hover) in [("bar", &bar, c.hover), ("popup", &popup, c.menu_hover)] {
-            assert_eq!(st.spacing.button_padding, egui::vec2(10.0, 5.0), "{what}");
-            let w = &st.visuals.widgets;
-            assert_eq!(w.inactive.weak_bg_fill, Color32::TRANSPARENT, "{what}");
-            assert_eq!(w.hovered.weak_bg_fill, hover, "{what}");
-        }
-    }
-
-    #[test]
-    fn framed_buttons_have_a_resting_fill_that_shows_and_reads() {
-        for name in SCHEME_NAMES {
-            let c = chrome_colors(&scheme(name).unwrap());
-            let mut st = egui::Style::default();
-            apply_style_to(&mut st, &c);
-            let w = &st.visuals.widgets;
-            assert_ne!(w.inactive.weak_bg_fill, Color32::TRANSPARENT, "{name}");
-            // As visible as a hovered title on the bar: on the bar, on a
-            // dialog (popup), and when hovered.
-            let step = contrast32(c.hover, c.menu_bar) - 0.005;
-            let rest = w.inactive.weak_bg_fill;
-            for (what, a, b) in [
-                ("rest on menu_bar", rest, c.menu_bar),
-                ("rest on popup", rest, c.popup),
-                ("hover on rest", w.hovered.weak_bg_fill, rest),
-            ] {
-                let r = contrast32(a, b);
-                assert!(r >= step, "{name}: {what} {r:.3} < {step:.3}");
-            }
-            for (state, v) in [
-                ("rest", w.inactive),
-                ("hover", w.hovered),
-                ("pressed", w.active),
-            ] {
-                let r = contrast32(v.fg_stroke.color, v.weak_bg_fill);
-                assert!(r >= 4.5, "{name}: button text at {state} is {r:.2}");
-            }
-        }
-    }
-
-    #[test]
-    fn a_mid_grey_background_keeps_chrome_text_readable() {
-        // #999999 has a luminance under 0.5, yet black text reads on it far
-        // better than white: the chrome must count it as light.
-        let mut s = scheme("crisp-dark").unwrap();
-        s.background = Rgb(0x99, 0x99, 0x99);
-        let c = chrome_colors(&s);
-        let matrix = [
-            ("strong", c.strong, vec![c.menu_bar, c.hover, c.active]),
-            ("text", c.text, vec![c.menu_bar, c.hover, c.popup, c.active]),
-            ("dim", c.dim, vec![c.menu_bar, c.popup]),
-        ];
-        for (what, text, fills) in matrix {
-            for fill in fills {
-                let r = contrast32(text, fill);
-                assert!(r >= 4.5, "{what} on {fill:?} is {r:.2}");
-            }
-        }
-        assert!(!c.dark, "a mid-grey chrome takes dark text");
-        let mut st = egui::Style::default();
-        apply_style_to(&mut st, &c);
-        assert!(!st.visuals.dark_mode);
-    }
-
-    #[test]
-    fn style_has_the_chrome_sizes_and_padding() {
-        let mut st = egui::Style::default();
-        apply_style_to(&mut st, &chrome_colors(&scheme("crisp-dark").unwrap()));
-        assert_eq!(st.text_styles[&egui::TextStyle::Body].size, 13.5);
-        assert_eq!(st.text_styles[&egui::TextStyle::Button].size, 13.5);
-        assert_eq!(st.text_styles[&egui::TextStyle::Monospace].size, 13.0);
-        assert_eq!(st.spacing.button_padding, egui::vec2(10.0, 5.0));
-    }
-
-    #[test]
-    fn chrome_glyphs_render_with_jetty_fonts() {
-        let mut h = crate::test_frame::HeadlessUi::unstyled(egui::Vec2::splat(100.0));
-        h.frame(Vec::new(), |_| {});
-        let ctx = &h.ctx;
-        let mut glyphs: Vec<String> = ["▾", "×", "+ New", "↑", "↓", "+ Add font"]
-            .map(str::to_owned)
-            .into();
-        glyphs.extend(
-            jetty_config::default_profiles()
-                .into_iter()
-                .map(|p| p.icon.unwrap_or_default()),
-        );
-        for g in &glyphs {
-            for font in [FontId::proportional(13.5), medium(13.5)] {
-                assert!(
-                    ctx.fonts_mut(|f| f.has_glyphs(&font, g)),
-                    "{g:?} has no glyph in {font:?}"
-                );
-            }
-        }
-    }
-}
+mod tests;
