@@ -693,12 +693,12 @@ fn list_limits_match_the_loader() {
             e.key
         );
         let err = load_with(e, &list(&[""])).unwrap_err();
-        if matches!(e.kind, Kind::Command { .. }) {
-            assert!(
-                err.to_string().contains("shell must name a program"),
-                "{err}"
-            );
-        }
+        let want = if matches!(e.kind, Kind::Command { .. }) {
+            "shell must name a program".to_owned()
+        } else {
+            format!("{}[0] is empty", e.key)
+        };
+        assert!(err.to_string().contains(&want), "{}: {err}", e.key);
     }
     assert!(fonts > 0, "no font list was checked");
     assert!(commands > 0, "no command was checked");

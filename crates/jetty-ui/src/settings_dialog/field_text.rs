@@ -229,6 +229,24 @@ mod tests {
     }
 
     #[test]
+    fn a_fixed_text_follows_the_value_again() {
+        let mut f = FieldText::new("zsh".into(), list(&["zsh"]));
+        assert_eq!(
+            f.edit("zsh 'x".into(), |t| parse_entry_text(shell(), t)),
+            None
+        );
+        f.follow(&list(&["fish"]), |v| entry_text(shell(), v));
+        assert_eq!(f.text(), "zsh 'x", "kept while it has a problem");
+        assert_eq!(
+            f.edit("zsh 'x'".into(), |t| parse_entry_text(shell(), t)),
+            Some(list(&["zsh", "x"]))
+        );
+        assert_eq!(f.problem(), None);
+        f.follow(&list(&["nu"]), |v| entry_text(shell(), v));
+        assert_eq!(f.text(), "nu", "a reload replaces it again");
+    }
+
+    #[test]
     fn blank_and_auto_are_automatic() {
         for t in ["", "auto", "  auto  "] {
             assert_eq!(

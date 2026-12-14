@@ -226,8 +226,24 @@ fn save_is_disabled_while_a_field_is_invalid() {
     app.save_settings();
     assert!(!app.settings.is_saving(), "save_settings sends nothing");
     assert!(app.dialog.is_open());
-    // Closing the quote lets it save.
+    // The case the rule is for: a valid value already in the draft, which
+    // a Save would write, under a text that no longer stands for it.
     the_dialog(&mut app).category = Category::Terminal;
+    type_into(&mut app, "Shell", replace_with("fish"));
+    assert_eq!(the_dialog(&mut app).draft.value(shell()), list(&["fish"]));
+    app.show_dialog(big(), 2, vec![Event::Text(" '".into())]);
+    let shell_problem = the_dialog(&mut app)
+        .fields
+        .problem(shell())
+        .map(str::to_owned);
+    assert_eq!(shell_problem.as_deref(), Some(UNCLOSED));
+    assert_eq!(the_dialog(&mut app).draft.value(shell()), list(&["fish"]));
+    app.save_settings();
+    settle(&app);
+    assert!(!app.settings.is_saving(), "save_settings sends nothing");
+    assert!(app.dialog.is_open());
+    assert!(!path.exists(), "nothing written");
+    // Closing the quote lets it save.
     let at = field(&mut app, "Shell").center();
     click(&mut app, big(), at);
     app.show_dialog(big(), 2, vec![press(Key::End), Event::Text("'".into())]);
@@ -235,7 +251,7 @@ fn save_is_disabled_while_a_field_is_invalid() {
     assert!(closes(&mut app), "closes on the writer's reply");
     assert_eq!(
         read_back(&path).shell,
-        Some(vec!["zsh".into(), String::new()])
+        Some(vec!["fish".into(), String::new()])
     );
 }
 
