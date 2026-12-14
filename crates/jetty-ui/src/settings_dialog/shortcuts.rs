@@ -2,10 +2,6 @@
 //! them, the draft of shortcut edits ([`ShortcutDraft`]), and the questions
 //! a clash asks. Every clash is the loader's own answer
 //! ([`check_chord`], [`menu_chord_holders`]).
-#![cfg_attr(
-    not(test),
-    expect(dead_code, reason = "the Shortcuts page and its rows draw from it")
-)]
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -102,7 +98,9 @@ pub(crate) struct ShortcutDraft {
 }
 
 impl ShortcutDraft {
-    /// The chord `a` has in the draft over `base` (`None`: unbound).
+    /// The chord `a` has in the draft over `base` (`None`: unbound). The
+    /// page reads them all at once, through [`Self::chords`].
+    #[cfg(test)]
     pub(crate) fn chord(&self, base: &Settings, a: Action) -> Option<Chord> {
         match position(a).and_then(|i| self.actions.get(&i)) {
             Some(chord) => chord.clone(),
@@ -110,9 +108,9 @@ impl ShortcutDraft {
         }
     }
 
-    /// The chord of every action in the draft over `base`, in
-    /// [`Action::ALL`] order: [`chord`](Self::chord) of each, with `base`'s
-    /// bindings resolved once.
+    /// The chord of every action in the draft over `base` (`None`:
+    /// unbound), in [`Action::ALL`] order, with `base`'s bindings resolved
+    /// once.
     pub(crate) fn chords(&self, base: &Settings) -> Vec<Option<Chord>> {
         let file = bindings(&base.keys).unwrap_or_else(|_| default_bindings());
         Action::ALL
