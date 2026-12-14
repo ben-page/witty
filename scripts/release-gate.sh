@@ -55,8 +55,8 @@
 # saved), so it does not appear mid-run.
 # To abort: press Ctrl-C in the terminal running this script (exit 130); the folder and the summary are kept. HUP (129)
 # and TERM (143) stop it the same way. A signal to the process group (Ctrl-C, a closed terminal, `kill -- -PGID`)
-# stops the run at once; a signal to the script's pid alone stops it after the running gate exits, because bash runs
-# a trap only after the foreground command ends.
+# stops the run at once; a signal to the script's pid alone stops it after the running step exits (a gate, the build,
+# or the load wait's 10 s sleep), because bash runs a trap only after the foreground command ends.
 set -uo pipefail
 
 # classification:begin
@@ -336,6 +336,8 @@ run_dbus
 
 # Written before it is printed: printing to a hung-up terminal fails, and the file must still hold it.
 summary > "$RUN/summary.txt"; cat "$RUN/summary.txt"
+# A signal after the steps' own checks (during the summary, or after a skipped D-Bus suite) still sets the exit code.
+[ "$INTERRUPTED" = 0 ] || STOP=$INTERRUPTED
 if [ "$STOP" != 0 ]; then exit "$STOP"; fi
 [ "$ANYFAIL" = 0 ] || exit 1
 exit 0

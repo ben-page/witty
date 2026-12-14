@@ -70,14 +70,13 @@ t_hung_up_gate_stops_the_run() {
     && row idle | grep -q 'stopped: exit 129' && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "rc=$rc order=$(order) out=$OUT_TXT"
 }
 # signal_group NAME SIG [NAME=VALUE...]: a run whose slice gate is running when SIG is sent to its whole process group
-# (as Ctrl-C or a closed terminal sends it). Sets rc, OUT_TXT and RUN; returns 1 if slice never became ready.
+# (as Ctrl-C or a closed terminal sends it). Sets rc, OUT_TXT and RUN; returns 1 if the run did not start or slice
+# never became ready.
 signal_group() {
   local name="$1" sig="$2"; shift 2
-  setup "$name"; fifo "$T/slice.ready"; local ready=$FD
-  launch_gate SLICE_READY="$T/slice.ready" "$@"
-  if ! await_slice "$ready"; then
-    kill -KILL -- "-$GATE_PID" 2>/dev/null || kill -KILL "$GATE_PID" 2>/dev/null; finish_gate; exec {ready}<&-; return 1
-  fi
+  setup "$name"; fifo "$T/slice.ready" || return 1; local ready=$FD
+  launch_gate SLICE_READY="$T/slice.ready" "$@" || { exec {ready}<&-; return 1; }
+  if ! await_slice "$ready"; then kill_run; finish_gate; exec {ready}<&-; return 1; fi
   kill "-$sig" -- "-$GATE_PID"
   finish_gate; exec {ready}<&-
 }
@@ -92,27 +91,28 @@ stopped_at_slice() {
     && [ -s "$RUN/summary.txt" ] && [ "$(tail -n +2 <<<"$OUT_TXT")" = "$(cat "$RUN/summary.txt")" ]
 }
 t_sigint_stops_and_keeps_partial_results() {
-  signal_group g INT || { bad "${FUNCNAME[0]}" "slice never became ready"; return; }
+  signal_group g INT || { bad "${FUNCNAME[0]}" "the run did not start or slice never became ready"; return; }
   stopped_at_slice 130 && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "rc=$rc order=$(order) out=$OUT_TXT"
 }
 t_hup_to_the_group_stops_and_keeps_partial_results() {
-  signal_group g2 HUP RELEASE_GATE_INHIBIT="bash $STUBS/inhibit.sh" || { bad "${FUNCNAME[0]}" "slice never became ready"; return; }
+  signal_group g2 HUP RELEASE_GATE_INHIBIT="bash $STUBS/inhibit.sh" || { bad "${FUNCNAME[0]}" "the run did not start or slice never became ready"; return; }
   stopped_at_slice 129 && gone "$INHIBIT_PID_FILE" && gone "$INHIBIT_PID_FILE.child" \
     && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "rc=$rc order=$(order) out=$OUT_TXT err=$ERR_TXT"
 }
 t_term_to_the_group_stops_and_keeps_partial_results() {
-  signal_group g3 TERM RELEASE_GATE_INHIBIT="bash $STUBS/inhibit.sh" || { bad "${FUNCNAME[0]}" "slice never became ready"; return; }
+  signal_group g3 TERM RELEASE_GATE_INHIBIT="bash $STUBS/inhibit.sh" || { bad "${FUNCNAME[0]}" "the run did not start or slice never became ready"; return; }
   stopped_at_slice 143 && gone "$INHIBIT_PID_FILE" && gone "$INHIBIT_PID_FILE.child" \
     && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "rc=$rc order=$(order) out=$OUT_TXT err=$ERR_TXT"
 }
 # A signal to the script's pid alone waits for the running gate: bash runs a trap only after the foreground command ends.
 t_term_to_the_script_alone_stops_after_the_running_gate() {
-  setup g4; fifo "$T/slice.ready"; local ready=$FD; fifo "$T/slice.hold"; local hold=$FD
-  launch_gate SLICE_READY="$T/slice.ready" SLICE_HOLD="$T/slice.hold"
-  if ! await_slice "$ready"; then
-    kill -KILL -- "-$GATE_PID" 2>/dev/null || kill -KILL "$GATE_PID" 2>/dev/null; finish_gate; exec {ready}<&- {hold}<&-
-    bad "${FUNCNAME[0]}" "slice never became ready"; return
-  fi
+  setup g4; local ready="" hold=""
+  fifo "$T/slice.ready" && ready=$FD && fifo "$T/slice.hold" && hold=$FD \
+    && launch_gate SLICE_READY="$T/slice.ready" SLICE_HOLD="$T/slice.hold" && await_slice "$ready" || {
+    [ -z "${GATE_PID:-}" ] || { kill_run; finish_gate; }
+    [ -z "$ready" ] || exec {ready}<&-; [ -z "$hold" ] || exec {hold}<&-
+    bad "${FUNCNAME[0]}" "the run did not start or slice never became ready"; return
+  }
   kill -TERM "$GATE_PID"
   echo go >&"$hold"
   finish_gate; exec {ready}<&- {hold}<&-
@@ -145,11 +145,12 @@ t_slice_failures_listed_under_row() {
     && ! grep -q '^  scrolling ' <<<"$OUT_TXT" \
     && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "rc=$rc out=$OUT_TXT"
 }
+# Launched rather than run by `gate`, so a run that never stops its inhibitor fails within finish_gate's bound.
 t_inhibitor_runs_during_gates_and_is_stopped() {
-  setup u; RELEASE_GATE_INHIBIT="bash $STUBS/inhibit.sh" gate
+  setup u; launch_gate RELEASE_GATE_INHIBIT="bash $STUBS/inhibit.sh" && finish_gate || rc=255
   [ $rc -eq 0 ] && [ "$(tr '\n' ' ' < "$INHIBIT_LOG")" = "idle alive slice alive latency alive " ] \
     && gone "$INHIBIT_PID_FILE" && gone "$INHIBIT_PID_FILE.child" || { bad "${FUNCNAME[0]}" "success: rc=$rc log=$(cat "$INHIBIT_LOG") err=$ERR_TXT"; return; }
-  setup u2; IDLE_RC=130 RELEASE_GATE_INHIBIT="bash $STUBS/inhibit.sh" gate
+  setup u2; launch_gate IDLE_RC=130 RELEASE_GATE_INHIBIT="bash $STUBS/inhibit.sh" && finish_gate || rc=255
   [ $rc -eq 130 ] && [ "$(tr '\n' ' ' < "$INHIBIT_LOG")" = "idle alive " ] && gone "$INHIBIT_PID_FILE" && gone "$INHIBIT_PID_FILE.child" \
     && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "stop: rc=$rc log=$(cat "$INHIBIT_LOG") err=$ERR_TXT"
 }

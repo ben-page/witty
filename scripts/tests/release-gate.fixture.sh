@@ -97,11 +97,13 @@ echo x >> "$PREFLIGHT_LOG"
 [ "$(wc -l < "$PREFLIGHT_LOG")" != "${PREFLIGHT_FAIL_ON:-0}" ] || { echo "preflight: stub refusal" >&2; exit 2; }
 STUB
 # A stub inhibitor: records its pid, runs the command it is given (as kde-inhibit and systemd-inhibit do) as a child
-# and records that child's pid, then waits for it.
+# and records that child's pid, then waits for it. On TERM it reaps the child before it exits, so once the leader is
+# reaped the child is gone too; if only the leader were signalled, it would wait for ever on the live child.
 cat > "$STUBS/inhibit.sh" <<'STUB'
 #!/usr/bin/env bash
 echo $$ > "$INHIBIT_PID_FILE"
-"$@" & echo $! > "$INHIBIT_PID_FILE.child"
+"$@" & c=$!; echo "$c" > "$INHIBIT_PID_FILE.child"
+trap 'wait "$c"; exit 143' TERM
 wait
 STUB
 # The same, slow to take its lock (as on a loaded machine).
@@ -156,7 +158,7 @@ stage() {
   ORDER_LOG="$T/order.log"; STUB_ENV_DIR="$T/env"; BUILD_MARKER="$T/built"; PREFLIGHT_LOG="$T/preflight.log"
   : > "$ORDER_LOG"; : > "$PREFLIGHT_LOG"; pinned_tools
   echo "0.10 0.10 0.10" > "$T/load.ok"; echo "9.00 9.00 9.00" > "$T/load.high"; echo performance > "$T/governor"
-  DBUS_LOG="$T/dbus.log"; : > "$DBUS_LOG"; export ORDER_LOG STUB_ENV_DIR BUILD_MARKER PREFLIGHT_LOG DBUS_LOG
+  DBUS_LOG="$T/dbus.log"; : > "$DBUS_LOG"; GATE_PID=""; export ORDER_LOG STUB_ENV_DIR BUILD_MARKER PREFLIGHT_LOG DBUS_LOG
   export RELEASE_GATE_DBUS="bash $STUBS/dbus.sh" RELEASE_GATE_DBUS_DAEMON=sh
   export RELEASE_GATE_IDLE="$STUBS/idle.sh" RELEASE_GATE_SLICE="$STUBS/slice.sh" RELEASE_GATE_LATENCY="$STUBS/latency.sh"
   export RELEASE_GATE_BUILD="bash $STUBS/build.sh" RELEASE_GATE_PREFLIGHT=true RELEASE_GATE_LOAD_WAIT=0
@@ -189,7 +191,7 @@ gate() {
 # (and PIPE, which python itself ignores) to the default, makes the new session, and execs the script. A wrapper
 # outside that group reports the script's pid and then its exit status on the fifo $T/gate.fifo.
 launch_gate() {
-  inside "$R"; fifo "$T/gate.fifo"; GATE_FD=$FD
+  GATE_PID=""; inside "$R"; fifo "$T/gate.fifo" || return 1; GATE_FD=$FD
   (
     cd "$R" || exit 99
     env "$@" python3 -I -c '
@@ -199,21 +201,31 @@ os.execvp("bash", ["bash", "scripts/release-gate.sh"])' >"$T/stdout" 2>"$T/stder
     echo "$!" >&"$GATE_FD"; wait "$!"; echo "$?" >&"$GATE_FD"
   ) &
   GATE_WRAPPER=$!
-  GATE_PID=""; read -t 60 -r -u "$GATE_FD" GATE_PID
+  read -t 60 -r -u "$GATE_FD" GATE_PID || { echo "launch_gate: no pid from the run within 60 s" >&2; return 1; }
+}
+# kill_run: kills the launched run's process group and, since the run's EXIT trap then never stops it, the stub
+# inhibitor's group named in $INHIBIT_PID_FILE, if one started.
+kill_run() {
+  kill -KILL -- "-$GATE_PID" 2>/dev/null || kill -KILL "$GATE_PID" 2>/dev/null
+  [ ! -s "${INHIBIT_PID_FILE:-}" ] || kill -KILL -- "-$(cat "$INHIBIT_PID_FILE")" 2>/dev/null
 }
 # finish_gate: waits for the launched run to exit, then sets rc, OUT_TXT, ERR_TXT and RUN as `gate` does. The bound is
 # a liveness limit: a run still going after 60 s has its group killed, and rc is 124.
 finish_gate() {
   if ! read -t 60 -r -u "$GATE_FD" rc; then
-    rc=124; kill -KILL -- "-$GATE_PID" 2>/dev/null || kill -KILL "$GATE_PID" 2>/dev/null
+    rc=124; kill_run
   fi
   wait "$GATE_WRAPPER" 2>/dev/null; exec {GATE_FD}<&-
   OUT_TXT="$(cat "$T/stdout")"; ERR_TXT="$(cat "$T/stderr")"
   RUN="$(ls -d "$R"/target/gate/*/ 2>/dev/null | tail -1)"; RUN="${RUN%/}"
 }
-# fifo PATH: makes the fifo PATH and holds it open read-write on the fd it names in FD. Opening it read-write never
-# blocks, so the stub never waits on the suite, and a `read -t` on FD times out if the stub never writes.
-fifo() { inside "$1"; mkfifo "$1" && exec {FD}<>"$1"; }
+# fifo PATH: makes the fifo PATH afresh (replacing what is there) and holds it open read-write on the fd it names in
+# FD; returns 1, loudly, if it cannot. Opening it read-write never blocks, so the stub never waits on the suite, and a
+# `read -t` on FD times out if the stub never writes.
+fifo() {
+  inside "$1"; rm -f "$1"
+  mkfifo "$1" && exec {FD}<>"$1" || { echo "fifo: cannot make $1" >&2; return 1; }
+}
 # await_slice FD: waits for the slice stub's line on FD (liveness limit 60 s).
 await_slice() { read -t 60 -r -u "$1" _; }
 
