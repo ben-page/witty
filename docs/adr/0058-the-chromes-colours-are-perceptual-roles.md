@@ -42,10 +42,11 @@ colours that look equally strong on dark and light schemes and across hues (prod
   where they fold on a near-white one. Overview cards stay raised from the shade. The activity pill and the Overview's
   selection keep the earlier tab fills, stepped from an unpainted recess (`sunk`), so the bar shade does not move them.
   The Overview's scrim is derived per scheme so the sheet keeps the gap from every surface it dims.
-- **The selected tab is the brightest tab** (`tab_active`): a step past the hovered tab on the same ramp, as far past
-  it as before the bar shade moved, lighter on dark and light schemes alike, not the terminal's colour. On a dark
-  scheme it is a step toward the text, cut back or folded where its text would not read, as the picker's is; on a
-  light one it stops at white, and the hovered tab leaves room under white for it. Its branch label and × are
+- **The selected tab is the brightest tab** (`tab_active`): a step of 0.075 past the hovered tab on the same ramp
+  (about 0.135 above the bar shade), lighter on dark and light schemes alike. On a dark scheme it is a step toward
+  the text, cut back where its text would not read, and folded below the bar where even the least gap leaves its text
+  no room (a few mid tones, such as dark greys near #646464), as the picker's is; on a light one it stops at white,
+  and the hovered tab leaves room under white for it. Its branch label and × are
   `tab_active_text`: `text`, moved only where `text` would not read on the brighter fill, so the chrome's other text
   stays as it is.
 - **Text keeps WCAG 4.5** on every fill it is drawn on: the guards (`ensure_contrast`, `outread`, `dim_text`) run on the
@@ -106,5 +107,5 @@ colours that look equally strong on dark and light schemes and across hues (prod
   >   schemes). The Overview's scrim is derived per scheme so the sheet keeps the gap from every surface it dims.
 
   Why: the owner's feedback on the contrast pass: the tab bar was too dark on dark schemes and too close to the tabs on
-  light ones, and the resting borders were too strong. The selected tab keeps its place on the ramp, brighter than the
-  others, rather than taking the terminal's colour (owner: "the active tab should be brighter. like how it was").
+  light ones, and the resting borders were too strong. The selected tab is a step past the hovered tab on the ramp, so
+  it stays the brightest tab on the lighter bar (owner: "the active tab should be brighter. like how it was").

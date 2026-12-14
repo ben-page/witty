@@ -340,11 +340,10 @@ const TABLE: [Spec; COUNT - 1] = [
             .light(0.02)
             .apart(&[R::Tab])
     },
-    // The selected tab: the brightest tab, as far past a hovered one as
-    // before the bar shade moved, lighter on both polarities (toward the
-    // text on a dark scheme, cut back or folded where its text would not
-    // read, as the picker is; away from it on a light one, stopping at
-    // white).
+    // The selected tab: the brightest tab, a large step past a hovered one,
+    // lighter on both polarities (toward the text on a dark scheme, cut back
+    // or folded where its text would not read, as the picker is; away from
+    // it on a light one, stopping at white).
     toward(R::TabActive, R::TabHover, 0.075)
         .light(-0.075)
         .apart(&[R::TabHover, R::Tab, R::Well]),

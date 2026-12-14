@@ -367,15 +367,21 @@ fn the_picker_stands_apart_from_the_active_tab_where_there_is_room() {
     assert!(misses.is_empty(), "{} misses: {misses:#?}", misses.len());
 }
 
+/// The most schemes the active tab may fold on: the synthetic blue and the
+/// dark mid greys #545454 to #757575 (34), where its text has no room past
+/// the hovered tab before the mid-tone shift.
+const MOST_FOLDS: usize = 35;
+
 #[test]
 fn the_active_tab_is_the_brightest_tab() {
     // A step lighter than a hovered tab, on dark and light schemes alike,
     // where there is room past the hovered tab: under white, and for its
-    // text. A mid tone whose text the roles were shifted for may have none
-    // (the step folds, as a step toward the text does where its text would
-    // not read). Never the terminal's colour on a bundled scheme.
+    // text. A mid tone whose text the roles were shifted for may have none:
+    // there the step folds, darker than every other tab fill and the bar on
+    // both polarities, never between them. Never the terminal's colour on a
+    // bundled scheme.
     let greys = (0..=255_u8).map(|g| (format!("#{g:02x}{g:02x}{g:02x}"), on(Rgb(g, g, g))));
-    let (mut checked, mut misses) = (0, Vec::new());
+    let (mut checked, mut folds, mut misses) = (0, Vec::new(), Vec::new());
     for (name, s) in all_schemes().into_iter().chain(greys) {
         let c = chrome_colors(&s);
         let (active, hover) = (l(c.tab_active), l(c.tab_hover));
@@ -383,29 +389,27 @@ fn the_active_tab_is_the_brightest_tab() {
         if !under_white {
             continue;
         }
-        if roles::roles(s.background).shifted {
-            // Brighter, or folded: past every tab fill and the bar, the
-            // other way.
-            let side = if c.dark { 1.0 } else { -1.0 };
-            let folded = [c.tab, c.well]
-                .iter()
-                .all(|&f| side * (l(f) - active) > 0.0);
-            if active <= hover && !folded {
-                misses.push(format!(
-                    "{name}: tab_active {active:.3} between the tab fills"
-                ));
-            }
+        let others = [c.tab, c.tab_hover, c.well].map(l);
+        let lowest = others.iter().copied().fold(f32::INFINITY, f32::min);
+        let highest = others.iter().copied().fold(f32::NEG_INFINITY, f32::max);
+        if roles::roles(s.background).shifted && active < lowest {
+            folds.push(name);
             continue;
         }
         checked += 1;
-        if active <= hover {
+        if active <= highest {
             misses.push(format!(
-                "{name}: tab_active {active:.3}, tab_hover {hover:.3}"
+                "{name}: tab_active {active:.3}, the other tab fills and the bar {others:.3?}"
             ));
         }
     }
     assert!(checked >= 170, "checked {checked} schemes");
     assert!(misses.is_empty(), "{} misses: {misses:#?}", misses.len());
+    assert!(
+        folds.len() <= MOST_FOLDS,
+        "{} folds: {folds:?}",
+        folds.len()
+    );
     for name in SCHEME_NAMES {
         let s = scheme(name).unwrap();
         let c = chrome_colors(&s);
@@ -429,8 +433,8 @@ fn the_tab_edges_strengthen_from_rest_to_active() {
 
 #[test]
 fn the_overview_selection_keeps_its_colour() {
-    // The selected tab's fill from before the tab bar's retune: the
-    // Overview's selected header and rows keep it.
+    // The Overview's selected header and rows: a step past the pill's
+    // hover on the unpainted recess, which the bar shade does not move.
     for (name, want) in [("crisp-dark", "#37383a"), ("crisp-light", "#ffffff")] {
         let c = chrome_colors(&scheme(name).unwrap());
         assert_eq!(c.selection, Color32::from_hex(want).unwrap(), "{name}");
@@ -582,9 +586,8 @@ const CALIBRATION: [Calibration; 20] = [
     ("tab bar", |c| c.well, 0.045, -0.100),
     ("tab at rest", |c| c.tab, 0.070, -0.040),
     ("tab edge", |c| c.tab_edge, 0.090, -0.150),
-    // The active tab a step past a hovered one, as before the bar shade
-    // moved (+0.135 off the bar); on white it stops at white. Its edge is
-    // quiet against it.
+    // The active tab a 0.075 step past a hovered one (+0.135 off the bar);
+    // on white it stops at white. Its edge is quiet against it.
     ("active tab", |c| c.tab_active, 0.180, 0.000),
     ("active tab edge", |c| c.tab_active_edge, 0.200, -0.220),
     // Past the active tab on a dark scheme.

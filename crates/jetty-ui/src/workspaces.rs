@@ -382,7 +382,10 @@ struct ListOpening {
 impl ListOpening {
     /// The opening from the picker at `picker` on the tab bar `bar` in
     /// `window`, its room running to the window's edge on the list's side,
-    /// so a long list scrolls inside the window.
+    /// so a long list scrolls inside the window, though in a window under
+    /// about 280 points tall with many workspaces a list opening toward a
+    /// menu bar at the far edge (tabs at the top and menus at the bottom, or
+    /// the reverse) can cover it.
     fn of(picker: Rect, bar: Rect, window: Rect) -> Self {
         let upward = opens_upward(bar, window);
         let room = if upward {

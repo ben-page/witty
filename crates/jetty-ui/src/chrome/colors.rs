@@ -102,7 +102,8 @@ pub struct ChromeColors {
     pub picker_edge: Color32,
     /// The Overview's selected header and selected row off a card (half of
     /// it with the list unfocused, a little of it over a hovered header):
-    /// the selected tab's fill from before the tab bar's shade moved.
+    /// a step past `pill_hover` on the unpainted recess, so the bar shade
+    /// does not move it.
     pub selection: Color32,
     /// The activity panel's "N commands" pill at rest: a resting tab's fill
     /// from before the bar shade followed the polarity. Its text is
