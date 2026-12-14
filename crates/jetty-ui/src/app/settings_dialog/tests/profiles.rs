@@ -214,6 +214,66 @@ fn delete_and_duplicate() {
     assert!(!the_dialog(&mut app).draft.is_dirty());
 }
 
+/// What hovering `at` draws, once the hover text shows.
+fn hover(app: &mut ClientApp, at: egui::Pos2) -> egui::FullOutput {
+    app.show_dialog(big(), 1, vec![Event::PointerMoved(at)]);
+    app.show_dialog(big(), 2, Vec::new())
+}
+
+/// The opacity of the `glyph` button's text on `name`'s row: below 1 for a
+/// disabled button, whose text colour is faded.
+fn glyph_opacity(out: &egui::FullOutput, name: &str, glyph: &str) -> f32 {
+    let at = button_on_row(out, name, glyph);
+    shapes(out)
+        .into_iter()
+        .find_map(|s| match s {
+            Shape::Text(t) if t.galley.rect.translate(t.pos.to_vec2()) == at => {
+                Some(t.opacity_factor * f32::from(t.fallback_color.a()) / 255.0)
+            }
+            _ => None,
+        })
+        .unwrap_or_else(|| panic!("{glyph:?} on {name:?}'s row"))
+}
+
+#[test]
+fn the_row_buttons_say_what_they_do_and_fade_while_disabled() {
+    let mut app = profiles_app(base());
+    for (glyph, says) in [("↑", "Move up"), ("↓", "Move down"), ("×", "Delete")] {
+        let out = frame(&mut app);
+        let at = button_on_row(&out, "Notes", glyph).center();
+        assert!(!drawn(&out, says), "{says:?} only on hover");
+        let hovered = hover(&mut app, at);
+        assert!(drawn(&hovered, says), "{glyph} says {says:?}");
+        assert_eq!(button_on_row(&hovered, "Notes", glyph).center(), at);
+    }
+    // Enabled buttons are drawn whole; ↑ on the first row faded.
+    let out = frame(&mut app);
+    for glyph in ["↑", "↓", "Duplicate", "×"] {
+        assert!(glyph_opacity(&out, "Notes", glyph) >= 1.0, "{glyph}");
+    }
+    assert!(glyph_opacity(&out, "Shell", "↑") < 1.0, "first row's ↑");
+    // The last profile's × says why it is disabled.
+    let mut one = base();
+    one.profiles.truncate(1);
+    let mut app = profiles_app(one);
+    let out = frame(&mut app);
+    assert!(glyph_opacity(&out, "Shell", "×") < 1.0, "the last ×");
+    let at = button_on_row(&out, "Shell", "×").center();
+    let hovered = hover(&mut app, at);
+    assert!(drawn(&hovered, "A list needs at least one profile"));
+    // Locked: every row button is drawn, faded.
+    let mut app = profiles_app(base());
+    let feed = app.feed_settings();
+    let error = load_error(3, "profiles", "profiles is broken");
+    feed.send(FileRead::Reload(Loaded::new(base(), vec![error])));
+    app.reload_settings();
+    let out = frame(&mut app);
+    for glyph in ["↑", "↓", "Duplicate", "×"] {
+        let faded = glyph_opacity(&out, "Notes", glyph);
+        assert!(faded < 1.0, "{glyph} drawn at opacity {faded}");
+    }
+}
+
 #[test]
 fn deleting_the_default_profile_clears_the_default_profile_row() {
     let mut settings = base();
@@ -811,6 +871,42 @@ fn agent_and_split_exclude_each_other() {
     pick_agent(&mut app, "Claude Code");
     assert_eq!(profile(&mut app, 1).agent, None, "disabled");
     assert!(!the_dialog(&mut app).draft.is_dirty());
+}
+
+#[test]
+fn a_split_pick_sets_it_and_the_disabled_choices_say_why() {
+    let mut app = page_app(notes_settings(), "Notes");
+    scroll(&mut app, TO_END);
+    click_text(&mut app, "The default profile");
+    assert_eq!(profile(&mut app, 1).split, Some(ProfileSplit::Default));
+    click_text(&mut app, "Automatic");
+    assert_eq!(profile(&mut app, 1).split, None);
+    // With an agent, The same profile says why it is not offered.
+    pick_agent(&mut app, "Claude Code");
+    scroll(&mut app, TO_END);
+    let out = frame(&mut app);
+    let at = text(&out, "The same profile").1.center();
+    let hovered = hover(&mut app, at);
+    assert!(drawn(&hovered, "A split never starts a second agent"));
+    // While a split starts the same profile, an agent says why.
+    let mut settings = notes_settings();
+    settings.profiles[1].split = Some(ProfileSplit::Duplicate);
+    let mut app = page_app(settings, "Notes");
+    scroll(&mut app, TO_END);
+    let out = frame(&mut app);
+    click(&mut app, big(), control(&out, "Agent").center());
+    let out = frame(&mut app);
+    let at = texts(&out)
+        .into_iter()
+        .filter(|(t, _)| t == "Claude Code")
+        .map(|(_, r)| r)
+        .max_by(|a, b| a.top().total_cmp(&b.top()))
+        .expect("Claude Code in the drop-down");
+    let hovered = hover(&mut app, at.center());
+    assert!(drawn(
+        &hovered,
+        "A split starts this profile again, which can't run an agent"
+    ));
 }
 
 #[test]
