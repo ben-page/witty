@@ -465,3 +465,58 @@ No decision is left for the owner.
       - land it with `scripts/land.sh`.
 - [ ] Remove the worktree and the `plan/context-host` branch. Report: the ledger, the counts, the issues filed, and
       Review Focus 4 as NOT MEASURED.
+
+## Ledger of rulings
+
+Base: 280bf174; rebased onto 695c7c3f before the close. Task 0 at 280bf174: `scripts/check.sh` green, cargo Passed:
+5948, Failed: 0, Ignored: 40. `cargo test -p jetty-context`: lib 35 (host 29, git 2, parse 4), `fake_git` 16, `git`
+14, `missing_git` 1. No commit since aba7ddb1 touched this plan's paths.
+
+- **Line numbers.** `git.rs` had drifted (cache hit 148-152, `is_dir` 158, `watch` 284-305, tests from 340); the
+  current lines were used. Cost if wrong: none.
+- **`docs/user/workspaces.md`.** First deferred because tab-bar-feedback had not landed; it landed (5c1a6b6a) before
+  the close, so the edit was made. Cost if wrong: none.
+- **Same-drain test.** `due == now + refresh_min` is asserted after the two `apply`s; `take_due` runs at the
+  post-resolve `due`, which the `max` moves to `started + refresh_min`. Cost if wrong: none.
+- **Interval clamp in `Host::new`,** not `HostConfig::new` (the floor already lived there; public fields can be set
+  after construction). `a_huge_interval_is_capped` asserts the host's `cfg`. Cost if wrong: a `HostConfig` can hold
+  `Duration::MAX`, harmless since only `Host` reads it.
+- **`last` is cleared at the start of each `resolve`,** so `watch` is empty after `Ok(None)` or `Err`. Cost if wrong:
+  none (the host asks `watch` only after `Ok(Some)`).
+- **`--show-toplevel` is canonical** (the symlink test passes), so `top` is not canonicalized. Cost if wrong: such a
+  git skips the walk, the old behaviour.
+- **The cache hit is two probes,** `HEAD` keyed on the git dir, then the walk keyed on the canonical cwd. The plan
+  said one probe on the cwd, but its own `a_stuck_head_read_keeps_a_cached_folder_unknown` stalls the git dir.
+  Refusals stay exact per path; a stuck `HEAD` returns before the walk. Cost if wrong: one extra round-trip.
+- **Test gates** live in an always-present `Prober` field filled only by `#[cfg(test)] stall_under`, so `run` and the
+  worker have no `#[cfg]` branch; `stuck()` is a test accessor. Cost if wrong: one empty `Vec` per prober.
+- **A stalled `canonicalize` returns unknown before the discovery is cached;** a stuck `/` refuses every path. Cost
+  if wrong: none found.
+- **A full answer resets the repo's back-off,** at the end of `resolve`, after any `git` lookup (a placeholder
+  `HEAD`'s `git` answers first). Found in review: without it, non-consecutive stalls doubled a cached repo's retry to
+  300 s. Cost if wrong: a sibling folder's `git` back-off can be reset early (#609).
+- **A `Full` refusal does not grow the back-off.** It answers `Err(retry)` at the folder's current back-off, at least
+  5 s. `TimedOut`, `Blocked`, `Spawn` and `Panicked` still count as failures. This narrows the plan's "a `ProbeError`
+  gives `runner.failed`": #281 asks the back-off for a probe that does not return, and `Full` says nothing about the
+  folder. Cost if wrong: during a full outage healthy folders retry every 5 s, each refused at once.
+- **The panic log field is `panic`, not `message`.** `tracing` stores the format string as `message`, so the plan's
+  `message =` made two fields of one name; jetty-server and jetty-ui already use `panic`. Cost if wrong: none.
+- **The panic-log tests share a process-wide lock** with the host rigs whose provider or sink panics, and run their
+  closure once before installing the scoped subscriber. Found when `a_panicking_sink_is_logged_with_its_message`
+  failed 4 in 150 runs (tracing's per-callsite interest cache raced other tests); 0 in 400 after. Cost if wrong: those
+  tests run one at a time.
+- **Tests that need a healthy answer use a 250 ms probe deadline,** not 50 ms; the stall tests are gated, so they time
+  out at any deadline. Under 64 CPU hogs: 1 failure in 200 runs before, 0 in 200 after. Cost if wrong: about 1 s added
+  to the suite.
+- **The poll clones one path per probe** (the closure must be `'static`). Cost if wrong: a small allocation every 2 s.
+- **No second fix wave.** The last re-review's remaining item was comment text (each probe's granularity); the
+  controller fixed it directly. Cost if wrong: that comment text had no separate review.
+- **Deferred to issues:** #606 (Review Focus 4: the reap after `SIGKILL` and the `PATH` search have no deadline, NOT
+  MEASURED), #607 (jetty-server's own panic-text helper), #608 (a stray `.git` starts `git` on every lookup), #609 (a
+  sibling's back-off reset), #610 (no cool-down after a slow path returns), #611 (refusal by path, not by mount).
+- **Dropped review minors:** a worktree at `/` never walks; a non-UTF-8 canonical cwd skips the walk (both fall back
+  to the old behaviour); the drop test fails by hanging rather than by assert.
+
+Close, at 2aa7225c on 695c7c3f: `scripts/check.sh` green, cargo Passed: 6176, Failed: 0, Ignored: 40; script tests
+Passed: 251, Failed: 0. `cargo test -p jetty-context`: lib 57, `fake_git` 16, `git` 19, `missing_git` 1. The untouched
+check prints nothing; the jetty-ui and jetty-agents stat names only the three allowed files.
