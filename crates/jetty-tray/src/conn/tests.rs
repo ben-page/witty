@@ -5,7 +5,9 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 
 use crossbeam_channel::RecvTimeoutError;
-use jetty_platform::{accept, connect_at, listen_at, runtime_dir_in, socket_path_in};
+use jetty_platform::{
+    accept, connect_at, listen_at, runtime_dir_in, set_read_timeout, socket_path_in,
+};
 use jetty_protocol::{PROTO_VERSION, write_msg};
 
 /// Every wait: long enough never to fire on a loaded machine.
@@ -39,12 +41,17 @@ fn fake_server_then(
     let listener = listen_at(sock).unwrap();
     thread::spawn(move || {
         let s = accept(&listener).unwrap();
+        // A client that stays open fails the test within the timeout, instead of hanging it.
+        set_read_timeout(&s, Some(WAIT)).unwrap();
         let mut r = FrameReader::new(&s);
         let hello = r.read_msg::<ClientMsg>().unwrap().unwrap();
         if let Some(m) = reply {
             write_msg(&mut &s, &m).unwrap();
             // Whatever follows the reply: an `Attach` after an accepted `Welcome`, or the client closing.
-            if let Ok(Some(attach)) = r.read_msg::<ClientMsg>() {
+            let followed = r
+                .read_msg::<ClientMsg>()
+                .expect("the client neither wrote nor closed in time");
+            if let Some(attach) = followed {
                 assert!(
                     matches!(
                         attach,

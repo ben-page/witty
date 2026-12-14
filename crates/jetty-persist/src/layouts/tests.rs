@@ -346,6 +346,27 @@ fn an_id_out_of_range_is_dropped_keeping_the_terminal() {
 }
 
 #[test]
+fn workspace_and_tab_ids_out_of_range_are_dropped_keeping_the_workspace() {
+    for id in [0, jetty_core::ID_LIMIT, u64::MAX] {
+        let dir = tempfile::tempdir().unwrap();
+        fs::write(
+            dir.path().join("layouts.json"),
+            format!(
+                r#"{{"version":4,"workspaces":[{{"id":{id},"name":"w","tabs":[{{"id":{id},"tree":{{"leaf":{{"cwd":"/ok"}}}}}}]}}]}}"#
+            ),
+        )
+        .unwrap();
+        let loaded = JsonLayoutStore::new(dir.path()).load().unwrap();
+        assert_eq!(loaded.workspaces.len(), 1, "{id}");
+        let wk = &loaded.workspaces[0];
+        assert_eq!((wk.id, wk.name.as_str()), (None, "w"), "{id}");
+        assert_eq!(wk.tabs.len(), 1, "{id}");
+        assert_eq!(wk.tabs[0].id, None, "{id}");
+        assert_eq!(wk.tabs[0].tree.terminals()[0].cwd.as_deref(), Some("/ok"));
+    }
+}
+
+#[test]
 fn a_previous_version_layout_migrates_without_ids() {
     let v2 = br#"{"version":2,"workspaces":[{"name":"w","tabs":[{"tree":{"leaf":{"id":11,"cwd":"/a"}}}]}]}"#;
     let loaded = decode_layout(v2).unwrap();

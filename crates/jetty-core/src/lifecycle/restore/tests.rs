@@ -571,6 +571,74 @@ fn ids_generated_after_restore_never_collide() {
     }
 }
 
+/// A restore into a model that already holds a workspace and its tab: the live ids, 0 and `ID_LIMIT` are ids a saved
+/// workspace or tab must not keep.
+#[test]
+fn a_saved_workspace_or_tab_id_that_is_live_zero_or_past_the_limit_is_not_kept() {
+    fn base() -> (Model, WorkspaceId, TabId) {
+        let mut m = Model::new(vec![]);
+        let (ws, _) = m.attach_window(w(1)).unwrap();
+        let tab = m.workspace(ws).unwrap().tabs[0].id;
+        (m, ws, tab)
+    }
+    let (_, live_ws, live_tab) = base();
+    for bad in [live_ws.get(), 0, ID_LIMIT] {
+        let (mut r, ..) = base();
+        let saved = SavedLayout {
+            workspaces: vec![SavedWorkspace {
+                id: Some(bad.into()),
+                ..workspace("w", vec![tab(leaf("/a"))])
+            }],
+        };
+        r.restore(saved, &[], &no_resume, UnixSeconds(5));
+        assert_eq!(r.detached().len(), 1, "workspace id {bad}: restored");
+        let id = r.detached()[0];
+        assert_eq!(r.workspace(id).unwrap().name, "w");
+        assert_ne!(id.get(), bad, "workspace id {bad}: a fresh id");
+        assert!(issuable(id.get()), "workspace id {bad}: {id:?}");
+    }
+    for bad in [live_tab.get(), 0, ID_LIMIT] {
+        let (mut r, ..) = base();
+        let saved = SavedLayout {
+            workspaces: vec![workspace(
+                "w",
+                vec![SavedTab {
+                    id: Some(bad.into()),
+                    ..tab(leaf("/a"))
+                }],
+            )],
+        };
+        r.restore(saved, &[], &no_resume, UnixSeconds(5));
+        assert_eq!(r.detached().len(), 1, "tab id {bad}: restored");
+        let restored = &r.workspace(r.detached()[0]).unwrap().tabs;
+        assert_eq!(restored.len(), 1, "tab id {bad}: the tab is restored");
+        let id = restored[0].id;
+        assert_ne!(id.get(), bad, "tab id {bad}: a fresh id");
+        assert!(issuable(id.get()), "tab id {bad}: {id:?}");
+    }
+}
+
+/// Workspaces and tabs saved without ids, and the ones issued later, are past the largest id kept of any kind.
+#[test]
+fn ids_issued_during_the_restore_are_past_the_largest_kept() {
+    let saved = SavedLayout {
+        workspaces: vec![
+            saved_ids_workspace(40, 41, 42),
+            workspace("none", vec![tab(leaf("/a")), tab(leaf("/b"))]),
+        ],
+    };
+    let mut r = Model::new(vec![]);
+    let fx = r.restore(saved, &[], &no_resume, UnixSeconds(5));
+    let none = r.workspace(r.detached()[1]).unwrap();
+    assert!(none.id.get() > 42, "{:?}", none.id);
+    for t in &none.tabs {
+        assert!(t.id.get() > 42, "{:?}", t.id);
+    }
+    let fresh: Vec<u64> = spawned(&fx).iter().map(|t| t.get()).collect();
+    assert_eq!(fresh.iter().filter(|t| **t == 42).count(), 1);
+    assert_eq!(fresh.iter().filter(|t| **t > 42).count(), 2);
+}
+
 #[test]
 fn an_adopted_id_already_live_is_not_taken_twice() {
     let mut r = Model::new(vec![]);

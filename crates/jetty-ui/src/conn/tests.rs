@@ -487,7 +487,7 @@ fn a_refusal_behind_a_failed_write_is_incompatible() {
         server_version: "9.9.9".into(),
     };
     let (mut fake, _server) = scripted(vec![Ok(Some(msg)), eof()]);
-    fake.sends_ok = 1;
+    fake.sends_ok = 0;
     let (c, woken) = open(fake);
     woken.wait_for(&c, "Incompatible", |s| {
         matches!(s, ConnState::Incompatible { .. })

@@ -5,7 +5,7 @@ use jetty_protocol::handoff::{
     TAKEOVER_CHUNK, TAKEOVER_MAX_FDS, TAKEOVER_PROTO, Takeover, decode, encode,
 };
 use jetty_protocol::keeper::{KEEPER_MAX_PACKET, KeeperError};
-use jetty_protocol::{TerminalId, WireText, WireVec};
+use jetty_protocol::{CapError, TerminalId, WireText, WireVec};
 
 fn text(s: &str) -> WireText<256> {
     WireText::try_new(s).expect("short text")
@@ -106,7 +106,14 @@ fn chunks_over_the_cap_are_refused() {
     assert!(bytes.len() <= KEEPER_MAX_PACKET);
     assert_eq!(decode::<Takeover>(&bytes).expect("decode"), full);
     // The type cannot hold one more byte.
-    assert!(WireVec::<u8, TAKEOVER_CHUNK>::try_new(vec![0; TAKEOVER_CHUNK + 1]).is_err());
+    assert_eq!(
+        WireVec::<u8, TAKEOVER_CHUNK>::try_new(vec![0; TAKEOVER_CHUNK + 1]).unwrap_err(),
+        CapError::TooLarge {
+            field: "list",
+            limit: TAKEOVER_CHUNK,
+            actual: TAKEOVER_CHUNK + 1,
+        }
+    );
     // A peer's packet claiming one more byte is refused at decode (Layout, then Screen).
     let over = TAKEOVER_CHUNK + 1;
     let mut layout = vec![0x03, 0x81, 0xe0, 0x03]; // variant 3, varint 61441
@@ -114,11 +121,17 @@ fn chunks_over_the_cap_are_refused() {
     layout.push(0x00); // last
     assert_eq!(over, 61_441);
     assert!(layout.len() <= KEEPER_MAX_PACKET);
-    assert!(decode::<Takeover>(&layout).is_err());
+    assert!(
+        matches!(decode::<Takeover>(&layout), Err(KeeperError::Malformed(_))),
+        "layout"
+    );
     let mut screen = vec![0x04, 0x05, 0x81, 0xe0, 0x03];
     screen.extend(vec![0u8; over]);
     screen.push(0x01);
-    assert!(decode::<Takeover>(&screen).is_err());
+    assert!(
+        matches!(decode::<Takeover>(&screen), Err(KeeperError::Malformed(_))),
+        "screen"
+    );
     // The same bytes one shorter decode: the cap is the only difference.
     let mut ok = vec![0x03, 0x80, 0xe0, 0x03];
     ok.extend(vec![0u8; TAKEOVER_CHUNK]);
@@ -135,7 +148,10 @@ fn chunks_over_the_cap_are_refused() {
 fn text_over_its_cap_is_refused() {
     let mut abort = vec![0x08, 0x81, 0x02]; // 257 bytes
     abort.extend(vec![b'a'; 257]);
-    assert!(decode::<Takeover>(&abort).is_err());
+    assert!(
+        matches!(decode::<Takeover>(&abort), Err(KeeperError::Malformed(_))),
+        "abort"
+    );
 }
 
 #[test]

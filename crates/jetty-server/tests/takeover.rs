@@ -259,3 +259,48 @@ fn without_a_saved_layout_every_orphan_is_recovered() {
     assert_eq!(tabs, [vec![3], vec![4]]);
     assert!(spawner.specs().is_empty(), "no shell started");
 }
+
+/// The held command of terminal `id` in `ws`'s view.
+fn held_of(ws: &jetty_protocol::WorkspaceView, id: u64) -> Option<String> {
+    ws.terminals
+        .iter()
+        .find(|t| t.id == TerminalId::from(id))
+        .expect("the terminal's view")
+        .held_command
+        .as_ref()
+        .map(ToString::to_string)
+}
+
+/// A restored shell holding a command (6, which ran `htop`) whose server ends without a save, taken over by the next
+/// server as an orphan under the same saved layout: pins that the held command is lost.
+#[test]
+fn a_held_command_after_a_second_crash() {
+    let state = tempfile::tempdir().expect("state dir");
+    JsonLayoutStore::new(state.path())
+        .save(&layout())
+        .expect("save");
+    // The first server restores the layout: 6 is a fresh shell holding `htop`.
+    {
+        let spawner = ScriptedSpawner::new();
+        let (mut server, _log, _exits) = start(state.path(), &spawner, &[5]);
+        let mut c = server.connect();
+        let ws = c.wait_workspace(|w| !w.tabs.is_empty());
+        assert_eq!(held_of(&ws, 6).as_deref(), Some("htop"));
+        // It ends without saving what it held: the file is the layout the crash found.
+        server.stop();
+        server.wait_exit();
+    }
+    JsonLayoutStore::new(state.path())
+        .save(&layout())
+        .expect("save");
+    // The second server takes that shell over as an orphan.
+    let spawner = ScriptedSpawner::new();
+    let (server, _log, _exits) = start(state.path(), &spawner, &[5, 6]);
+    let mut c = server.connect();
+    let ws = c.wait_workspace(|w| !w.tabs.is_empty());
+    assert_eq!(leaves(&ws.tabs[0]), [5, 6], "both taken over in place");
+    assert_eq!(spawner.adopted(), [5, 6].map(CoreTerminalId::from));
+    // Observed: the command the first server held for 6 is not offered again. A terminal taken over holds nothing (its
+    // program is taken to still run), and here its shell had never run the command.
+    assert_eq!(held_of(&ws, 6), None);
+}
