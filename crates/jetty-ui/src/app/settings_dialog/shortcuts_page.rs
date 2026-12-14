@@ -18,7 +18,7 @@ use jetty_config::{
 };
 
 use super::SettingsDialog;
-use super::page::{DOT_R, DOT_W, PaneOutcome, SMALL_PT, page_title};
+use super::page::{DOT_R, DOT_W, PaneOutcome, SCROLL_GUTTER, SMALL_PT, page_title};
 use super::prompt::{error_colour, read_only_notice};
 use super::recorder::{REPLACE, UNNAMED, chord_button, question_line};
 use crate::chords::chord_text;
@@ -87,7 +87,7 @@ pub(super) fn shortcuts_page(
         .auto_shrink(false)
         .show(ui, |ui| {
             // Clear of the scroll bar.
-            ui.set_max_width((ui.available_width() - 12.0).max(0.0));
+            ui.set_max_width((ui.available_width() - SCROLL_GUTTER).max(0.0));
             ui.add_enabled_ui(read_only.is_none(), |ui| {
                 out.changed = rows(ui, d, read_only.is_none(), chrome);
             });

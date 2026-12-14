@@ -26,6 +26,9 @@ use crate::settings_state::SettingsFileError;
 
 /// The space above and below each row, in points.
 pub(super) const ROW_PAD: f32 = 9.0;
+/// The space a scrolling page keeps clear at its right for the scroll bar,
+/// in points.
+pub(super) const SCROLL_GUTTER: f32 = 12.0;
 /// The widest a row's control column gets, in points.
 const CONTROL_W: f32 = 230.0;
 /// The space between a row's label column and its control, in points.

@@ -1,15 +1,15 @@
-//! A profile's typed fields: the text each text field holds, and the rows of
-//! its environment. A text reaches the draft only when the settings with it
-//! have no `[[profiles]]` problem, by the loader's own rules
-//! ([`profile_problems`]); otherwise the first message shows under the field
-//! and the text stays as typed. A check runs when a text changes, never every
-//! frame. Pure.
+//! A profile's typed fields: the text each text field holds, the rows of its
+//! environment, and the unlisted agents its drop-down has shown. A text reaches
+//! the draft only when the settings with it have no `[[profiles]]` problem, by
+//! the loader's own rules ([`profile_problems`]); otherwise the first message
+//! shows under the field and the text stays as typed. A check runs when a text
+//! changes, never every frame. Pure.
 
 use std::collections::{BTreeMap, HashMap};
 
 use jetty_config::{
-    Profile, ProfileCwd, SettingValue, Settings, join_command, parse_profile_cwd, profile_problems,
-    split_command,
+    KNOWN_AGENTS, Profile, ProfileCwd, SettingValue, Settings, join_command, parse_profile_cwd,
+    profile_problems, split_command,
 };
 
 use super::field_text::FieldText;
@@ -83,9 +83,15 @@ pub(crate) fn apply_text(
 }
 
 /// A profile's environment as rows, in the order the user gave them. The map
-/// is built from the rows, so a row does not jump on a key press.
+/// is built from the rows, so a row does not jump on a key press. Each row
+/// has an id no other row of these rows has had, for its fields' widget ids:
+/// a removed row's state never passes to the row after it.
 pub(crate) struct EnvRows {
     rows: Vec<(String, String)>,
+    /// Each row's id, parallel to `rows`.
+    ids: Vec<u32>,
+    /// The id the next new row gets.
+    next_id: u32,
     problem: Option<String>,
     bad: Vec<usize>,
     /// The map the rows stand for, while no row has a problem.
@@ -95,12 +101,31 @@ pub(crate) struct EnvRows {
 impl EnvRows {
     /// Rows for `env`, in name order.
     pub(crate) fn new(env: &BTreeMap<String, String>) -> Self {
+        Self::numbered_from(env, 0)
+    }
+
+    /// Rows for `env`, in name order, their ids counting from `first`.
+    fn numbered_from(env: &BTreeMap<String, String>, first: u32) -> Self {
+        let rows: Vec<_> = env.iter().map(|(k, v)| (k.clone(), v.clone())).collect();
+        let mut ids = Vec::with_capacity(rows.len());
+        let mut next_id = first;
+        for _ in &rows {
+            ids.push(next_id);
+            next_id = next_id.wrapping_add(1);
+        }
         Self {
-            rows: env.iter().map(|(k, v)| (k.clone(), v.clone())).collect(),
+            rows,
+            ids,
+            next_id,
             problem: None,
             bad: Vec::new(),
             stands_for: env.clone(),
         }
+    }
+
+    /// Each row's id, in the rows' order.
+    pub(crate) fn ids(&self) -> &[u32] {
+        &self.ids
     }
 
     /// The rows, as (name, value).
@@ -111,6 +136,8 @@ impl EnvRows {
     /// Adds an empty row, which has no name yet and so a problem.
     pub(crate) fn add(&mut self) {
         self.rows.push((String::new(), String::new()));
+        self.ids.push(self.next_id);
+        self.next_id = self.next_id.wrapping_add(1);
         self.own_check();
     }
 
@@ -123,6 +150,7 @@ impl EnvRows {
     ) -> Option<BTreeMap<String, String>> {
         if n < self.rows.len() {
             self.rows.remove(n);
+            self.ids.remove(n);
         }
         self.revalidate(s, i)
     }
@@ -161,7 +189,7 @@ impl EnvRows {
     /// rows are rebuilt from it.
     pub(crate) fn follow(&mut self, env: &BTreeMap<String, String>) {
         if self.problem.is_none() && *env != self.stands_for {
-            *self = Self::new(env);
+            *self = Self::numbered_from(env, self.next_id);
         }
     }
 
@@ -219,6 +247,9 @@ impl EnvRows {
 pub(crate) struct ProfileFields {
     texts: HashMap<(RowId, ProfileText), FieldText>,
     envs: HashMap<RowId, EnvRows>,
+    /// The agent ids not in [`KNOWN_AGENTS`] each row's Agent drop-down
+    /// has shown, in the order it showed them.
+    agents: HashMap<RowId, Vec<String>>,
 }
 
 /// What a text field stands for: its shown text.
@@ -281,10 +312,26 @@ impl ProfileFields {
         e
     }
 
+    /// The agent ids not in [`KNOWN_AGENTS`] the Agent drop-down of the row
+    /// `id` offers: each it has shown while the dialog is open, the row's
+    /// (`now`) or the file's (`was`) included, so one the user picks away
+    /// from, or a reload changes, stays offered.
+    pub(crate) fn agents(&mut self, id: RowId, now: Option<&str>, was: Option<&str>) -> &[String] {
+        let seen = self.agents.entry(id).or_default();
+        for a in [now, was].into_iter().flatten() {
+            let known = KNOWN_AGENTS.iter().any(|(k, _)| *k == a);
+            if !known && !seen.iter().any(|s| s == a) {
+                seen.push(a.to_owned());
+            }
+        }
+        seen
+    }
+
     /// Drops the fields of every row `keep` refuses.
     pub(crate) fn retain(&mut self, keep: impl Fn(RowId) -> bool) {
         self.texts.retain(|(id, _), _| keep(*id));
         self.envs.retain(|id, _| keep(*id));
+        self.agents.retain(|id, _| keep(*id));
     }
 
     /// The first row of `order` (the list's order) with a field problem.

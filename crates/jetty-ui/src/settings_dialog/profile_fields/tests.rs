@@ -145,6 +145,94 @@ fn env_rows_keep_their_order() {
     assert_eq!(names, ["Z", "A"]);
 }
 
+#[test]
+fn env_rows_keep_their_ids() {
+    let s = env_state();
+    let mut e = EnvRows::new(&s.profiles[0].env);
+    e.add();
+    let ids = e.ids().to_vec();
+    assert_eq!(ids.len(), 2);
+    assert_ne!(ids[0], ids[1]);
+    // A remove leaves the other row its id; an add takes a new one.
+    e.remove(0, &s, 0);
+    assert_eq!(e.ids(), [ids[1]]);
+    e.add();
+    assert!(!ids.contains(&e.ids()[1]), "{:?} after {ids:?}", e.ids());
+    // A rebuild from a change made elsewhere takes new ids too.
+    let seen: Vec<u32> = ids.iter().chain(e.ids()).copied().collect();
+    assert_eq!(
+        e.edit(0, true, "B".into(), &s, 0),
+        None,
+        "row 1 has no name"
+    );
+    assert_eq!(
+        e.edit(1, true, "C".into(), &s, 0),
+        Some(map(&[("B", ""), ("C", "")]))
+    );
+    e.follow(&map(&[("D", "1")]));
+    assert_eq!(e.rows(), [("D".to_owned(), "1".to_owned())]);
+    assert!(!seen.contains(&e.ids()[0]), "{:?} after {seen:?}", e.ids());
+}
+
+#[test]
+fn a_remove_can_leave_a_bad_row() {
+    let s = env_state();
+    let mut e = EnvRows::new(&s.profiles[0].env);
+    e.add();
+    e.add();
+    // Removing the named row leaves two blank ones: both bad, no map.
+    assert_eq!(e.remove(0, &s, 0), None);
+    assert_eq!(e.bad_rows(), [0, 1]);
+    assert!(e.problem().is_some());
+    // Removing those gives the empty map.
+    assert_eq!(e.remove(0, &s, 0), None);
+    assert_eq!(e.remove(0, &s, 0), Some(BTreeMap::new()));
+    assert_eq!(e.problem(), None);
+}
+
+#[test]
+fn env_rows_follow_a_change_only_while_valid() {
+    let s = env_state();
+    let mut e = EnvRows::new(&s.profiles[0].env);
+    e.follow(&map(&[("A", "2")]));
+    assert_eq!(e.rows(), [("A".to_owned(), "2".to_owned())]);
+    // A row with a problem is the user's: a change elsewhere waits.
+    e.add();
+    e.follow(&map(&[("Z", "9")]));
+    assert_eq!(e.rows().len(), 2, "kept as typed");
+    assert_eq!(e.rows()[0].0, "A");
+}
+
+#[test]
+fn a_name_with_nul_or_equals_is_refused() {
+    let s = env_state();
+    for name in ["A=B", "="] {
+        let mut e = EnvRows::new(&s.profiles[0].env);
+        assert_eq!(e.edit(0, true, name.into(), &s, 0), None, "{name:?}");
+        assert_eq!(e.bad_rows(), [0], "{name:?}");
+        let why = e.problem().expect("a problem");
+        assert!(why.contains("contain no '='"), "{name:?}: {why}");
+    }
+    // A NUL is the loader's rule; its message names no variable, so no row
+    // is marked (bad rows are found by name in the message).
+    let mut e = EnvRows::new(&s.profiles[0].env);
+    assert_eq!(e.edit(0, true, "A\0B".into(), &s, 0), None);
+    let why = e.problem().expect("a problem");
+    assert!(why.contains("an env name holds a NUL character"), "{why}");
+}
+
+#[test]
+fn unlisted_agents_stay_once_shown() {
+    let (id, _) = first_id();
+    let mut f = ProfileFields::default();
+    assert_eq!(f.agents(id, Some("claude-code"), None), [] as [String; 0]);
+    assert_eq!(f.agents(id, Some("mine"), None), ["mine"]);
+    assert_eq!(f.agents(id, None, Some("theirs")), ["mine", "theirs"]);
+    assert_eq!(f.agents(id, None, None), ["mine", "theirs"]);
+    f.retain(|_| false);
+    assert_eq!(f.agents(id, None, None), [] as [String; 0]);
+}
+
 fn first_id() -> (RowId, Profile) {
     let d = ProfilesDraft::new(&base_list());
     (d.id_at(0).expect("row"), d.list()[0].clone())

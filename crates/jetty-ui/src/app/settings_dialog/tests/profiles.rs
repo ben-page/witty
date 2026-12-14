@@ -834,6 +834,51 @@ fn an_unknown_agent_is_shown_and_kept() {
 const TWO: &str = "# profiles\n[[profiles]]\nname = \"Shell\" # shell\n\n[[profiles]]\nname = \"Notes\"\ncommand = [\"notes\"]\nshortcut = \"ctrl+shift+k\" # k\n\n[profiles.env]\nA = \"1\" # a\n\n[font]\nsize_px = 15.0\n";
 
 #[test]
+fn an_unknown_agent_stays_offered_on_a_copy_and_after_a_reload() {
+    let mut settings = notes_settings();
+    settings.profiles[1].agent = Some("my-agent".into());
+    // A copy (no `was`): picking None keeps my-agent in the drop-down.
+    let mut app = profiles_app(settings.clone());
+    click_on_row(&mut app, "Notes", "Duplicate");
+    open_page(&mut app, "Notes copy");
+    pick_agent(&mut app, "None");
+    assert_eq!(profile(&mut app, 2).agent, None);
+    pick_agent(&mut app, "my-agent");
+    assert_eq!(profile(&mut app, 2).agent.as_deref(), Some("my-agent"));
+    // A reload that gives the profile another agent keeps the one shown.
+    let mut app = page_app(settings.clone(), "Notes");
+    pick_agent(&mut app, "None");
+    let mut other = settings;
+    other.profiles[1].agent = Some("their-agent".into());
+    app.on_settings_loaded(other, &[]);
+    assert_eq!(profile(&mut app, 1).agent, None, "the edit stays");
+    pick_agent(&mut app, "my-agent");
+    assert_eq!(profile(&mut app, 1).agent.as_deref(), Some("my-agent"));
+    pick_agent(&mut app, "their-agent");
+    assert_eq!(profile(&mut app, 1).agent.as_deref(), Some("their-agent"));
+}
+
+#[test]
+fn a_variable_s_remove_button_is_named_for_it() {
+    let mut app = page_app(notes_settings(), "Notes");
+    app.ctx.enable_accesskit();
+    scroll(&mut app, TO_END);
+    click_text(&mut app, ADD_VARIABLE);
+    let out = frame(&mut app);
+    let named: Vec<&str> = out
+        .platform_output
+        .accesskit_update
+        .iter()
+        .flat_map(|u| &u.nodes)
+        .filter_map(|(_, node)| node.label())
+        .collect();
+    for name in ["Remove A B", "Remove EDITOR", "Remove variable"] {
+        assert!(named.contains(&name), "{name:?} in {named:?}");
+    }
+    assert!(!named.contains(&"Remove "), "{named:?}");
+}
+
+#[test]
 fn save_edits_a_profile_in_place() {
     let dir = tempfile::tempdir().expect("tempdir");
     let (mut app, path) = saving_app(dir.path(), Some(TWO));

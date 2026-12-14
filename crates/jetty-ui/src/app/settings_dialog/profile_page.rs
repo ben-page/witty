@@ -29,7 +29,7 @@ use super::SettingsDialog;
 use super::controls::segmented;
 use super::drop_down::drop_down;
 use super::editors::{LIST_BUTTON_W, list_button, text_input};
-use super::page::ROW_PAD;
+use super::page::{ROW_PAD, SCROLL_GUTTER};
 use super::recorder::ChordRecorder;
 use crate::chrome::ChromeColors;
 use crate::settings_dialog::profile_fields::{ProfileFields, ProfileText};
@@ -71,6 +71,9 @@ const ENV_NAME: &str = "NAME";
 const ENV_VALUE: &str = "value";
 /// A variable row's × and what it does.
 const REMOVE: (&str, &str) = ("×", "Remove");
+/// What a variable with no name yet is called after [`REMOVE`]'s word, for
+/// assistive technology.
+const UNNAMED_VARIABLE: &str = "variable";
 /// The Shortcut row's hint.
 const SHORTCUT_HINT: &str = "Backspace sets Automatic";
 /// The Agent drop-down's entry for no agent.
@@ -115,7 +118,7 @@ pub(super) fn fields(
         .auto_shrink(false)
         .show(ui, |ui| {
             // Clear of the scroll bar.
-            ui.set_max_width((ui.available_width() - 12.0).max(0.0));
+            ui.set_max_width((ui.available_width() - SCROLL_GUTTER).max(0.0));
             ui.add_enabled_ui(editable, |ui| {
                 let page = Page { id, p, was, chrome };
                 let SettingsDialog {
@@ -183,8 +186,10 @@ impl Page<'_> {
         self.environment(ui, fields, did);
         self.shortcut(ui, recorder, shortcut, did);
         let dot = self.dot(|w| w.agent != p.agent);
+        let was = self.was.and_then(|w| w.agent.as_deref());
+        let unlisted = fields.agents(self.id, p.agent.as_deref(), was);
         row(ui, "Agent", None, dot, self.chrome, |ui| {
-            line(ui, |ui| self.agent(ui, did));
+            line(ui, |ui| self.agent(ui, unlisted, did));
         });
         ui.add_space(ROW_PAD);
         self.split(ui, did);
@@ -252,9 +257,11 @@ impl Page<'_> {
         let env = fields.env(self.id, self.p);
         let dot = self.dot(|w| w.env != self.p.env);
         row(ui, "Environment", Some(ENV_HINT), dot, self.chrome, |ui| {
-            for (n, (name, value)) in env.rows().iter().enumerate() {
+            for (n, ((name, value), &key)) in env.rows().iter().zip(env.ids()).enumerate() {
                 let bad = env.bad_rows().contains(&n);
-                line(ui, |ui| self.variable(ui, n, (name, value), bad, did));
+                line(ui, |ui| {
+                    self.variable(ui, (n, key), (name, value), bad, did);
+                });
             }
             if ui.button(ADD_VARIABLE).clicked() {
                 did.env_add = true;
@@ -263,12 +270,12 @@ impl Page<'_> {
         message(ui, env.problem(), self.chrome);
     }
 
-    /// The variable row `n`, right to left: ×, the value field, the name
-    /// field.
+    /// The variable row `n` (its id `key`, which salts its fields), right
+    /// to left: ×, the value field, the name field.
     fn variable(
         &self,
         ui: &mut Ui,
-        n: usize,
+        (n, key): (usize, u32),
         (name, value): (&str, &str),
         bad: bool,
         did: &mut Did,
@@ -279,7 +286,12 @@ impl Page<'_> {
         ui.scope(|ui| {
             ui.spacing_mut().button_padding.x = 4.0;
             let (glyph, says) = REMOVE;
-            if list_button(ui, glyph, says, says, true, name).clicked() {
+            let named = if name.is_empty() {
+                UNNAMED_VARIABLE
+            } else {
+                name
+            };
+            if list_button(ui, glyph, says, says, true, named).clicked() {
                 did.env_remove = Some(n);
             }
         });
@@ -288,7 +300,7 @@ impl Page<'_> {
             (false, value, ENV_VALUE, fields_w - name_w),
             (true, name, ENV_NAME, name_w),
         ] {
-            let salt = ("jetty-profile-env", self.id, n, is_name);
+            let salt = ("jetty-profile-env", self.id, key, is_name);
             let typed = ui
                 .allocate_ui_with_layout(vec2(w, h), Layout::left_to_right(Align::Center), |ui| {
                     text_input(ui, salt, text, bad, placeholder, self.chrome)
@@ -300,11 +312,11 @@ impl Page<'_> {
         }
     }
 
-    /// The Agent drop-down: None, then each agent Jetty knows, then an id
-    /// it does not (the profile's, or the file's while it is another),
-    /// shown as is. While a split starts the same profile, only None is
-    /// enabled.
-    fn agent(&self, ui: &mut Ui, did: &mut Did) {
+    /// The Agent drop-down: None, then each agent Jetty knows, then the ids
+    /// it does not that the row has shown (`unlisted`,
+    /// [`ProfileFields::agents`]), as is. While a split starts the same
+    /// profile, only None is enabled.
+    fn agent(&self, ui: &mut Ui, unlisted: &[String], did: &mut Did) {
         let now = self.p.agent.as_deref();
         let shown = now.map_or(NO_AGENT, |a| {
             KNOWN_AGENTS
@@ -319,16 +331,8 @@ impl Page<'_> {
             if ui.selectable_label(now.is_none(), NO_AGENT).clicked() {
                 picked = Some(None);
             }
-            // Built only while the list is open.
-            let unknown = |a: &&str| !KNOWN_AGENTS.iter().any(|(id, _)| id == a);
-            let was = self.was.and_then(|w| w.agent.as_deref()).filter(unknown);
-            let mut entries: Vec<(&str, &str)> = KNOWN_AGENTS.to_vec();
-            for other in now.filter(unknown).into_iter().chain(was) {
-                if !entries.iter().any(|(id, _)| *id == other) {
-                    entries.push((other, other));
-                }
-            }
-            for (id, name) in entries {
+            let others = unlisted.iter().map(|a| (a.as_str(), a.as_str()));
+            for (id, name) in KNOWN_AGENTS.iter().copied().chain(others) {
                 let entry = Button::selectable(now == Some(id), name);
                 let resp = ui
                     .add_enabled(!same, entry)
