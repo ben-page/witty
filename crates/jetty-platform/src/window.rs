@@ -119,6 +119,8 @@ pub fn compositing(
 }
 
 /// [`compositing`] for the display `raw` names. Pure but for the X11 query.
+// Without the `x11` feature no arm can fail; the signature stays the same across features.
+#[cfg_attr(not(feature = "x11"), allow(clippy::unnecessary_wraps))]
 fn compositing_of(raw: RawDisplayHandle) -> Result<Compositing, PlatformError> {
     match raw {
         RawDisplayHandle::Wayland(_) => Ok(Compositing::Composited),

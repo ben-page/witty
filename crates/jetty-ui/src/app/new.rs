@@ -23,7 +23,7 @@ use crate::settings_state::SettingsState;
 use super::{
     AppError, AppOptions, ClientApp, GridFit, ProfileState, ScratchUi, ShotState, activity,
     connection, dialog_slot, empty_window, help, link_worker, load_bindings, raise,
-    render_changes::RenderChanges, toggle_only, windows, workspaces,
+    render_changes::RenderChanges, see_through, toggle_only, windows, workspaces,
 };
 
 /// Whether the first connect may start a server: not for a relaunched window, whose older server hands its
@@ -88,8 +88,17 @@ impl ClientApp {
         shared.set_cursor_style(s.cursor.style);
         let (link_hover, link_armed) = chrome::link_colors(&chrome);
         shared.set_link_colors(link_hover, link_armed);
-        let transparent = s.window.opacity < 1.0;
-        shared.set_opacity(s.window.opacity);
+        // Asked once, as the window opens: a display with no compositor would show an alpha
+        // surface as black, so the window then draws opaque.
+        let compositing = jetty_platform::compositing(cc).unwrap_or_else(|e| {
+            tracing::warn!(error = %e, "could not tell whether the display composites windows");
+            jetty_platform::Compositing::Unknown
+        });
+        let transparent = see_through(s.window.opacity, compositing);
+        if s.window.opacity < 1.0 && !transparent {
+            tracing::info!("the display does not composite windows; drawing at opacity 1.0");
+        }
+        shared.set_opacity(if transparent { s.window.opacity } else { 1.0 });
         shared.set_unfocused_dim(s.panes.unfocused_dim);
         let cell_px = shared.cell_size();
         // One flag for the UI thread's trace: the paint stamp follows it.

@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use jetty_config::{Action, Settings};
 use jetty_core::{ClientState, ClientStateStore};
-use jetty_platform::Desktop;
+use jetty_platform::{Compositing, Desktop};
 use jetty_preview::FileReader;
 use jetty_protocol::{AttachTo, CapError, ClientEnv, LaunchSpec, OverviewRequest};
 
@@ -217,6 +217,13 @@ pub fn native_options(transparent: bool, gpu: GpuPower) -> eframe::NativeOptions
     }
 }
 
+/// Whether a window shows the desktop through its default background: opacity below 1.0 (NaN is
+/// not below 1.0, as the renderer reads it) on a display not known to lack compositing. Without
+/// a compositor the alpha surface would show black, so such a window draws opaque.
+pub(crate) fn see_through(opacity: f32, compositing: Compositing) -> bool {
+    opacity < 1.0 && compositing != Compositing::NotComposited
+}
+
 /// Why the app could not start.
 #[derive(Debug, thiserror::Error)]
 #[non_exhaustive]
@@ -233,6 +240,16 @@ mod tests {
     /// A power preference from the setting, for tests that need one.
     fn low_power() -> GpuPower {
         GpuPower::resolve(None, jetty_config::PowerPreference::Low)
+    }
+
+    #[test]
+    fn only_a_display_that_may_composite_sees_through() {
+        assert!(see_through(0.8, Compositing::Composited));
+        assert!(see_through(0.8, Compositing::Unknown));
+        assert!(!see_through(0.8, Compositing::NotComposited));
+        assert!(!see_through(1.0, Compositing::Composited));
+        assert!(!see_through(f32::NAN, Compositing::Composited));
+        assert!(!see_through(0.1, Compositing::NotComposited));
     }
 
     #[test]

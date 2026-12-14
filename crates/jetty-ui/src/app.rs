@@ -226,11 +226,11 @@ use connection::Server;
 use dialog::{Confirmed, Dialog, PasteFrom};
 #[doc(hidden)]
 pub use headless::HeadlessPorts;
-use options::not_launched;
 pub use options::{
     AppError, AppOptions, EditorVars, OpenWindow, SaveScreenshot, Screenshot, WindowLaunch,
     first_launch, native_options,
 };
+use options::{not_launched, see_through};
 use render_changes::RenderChanges;
 use screenshot::ShotState;
 
@@ -322,8 +322,8 @@ pub struct ClientApp {
     /// size the renderer cannot draw whole is never asked for.
     grid_limit: jetty_render::GridLimit,
     render_changes: RenderChanges,
-    /// Whether the window was created with an alpha surface (opacity below 1.0 at start); it
-    /// cannot change afterwards.
+    /// Whether the window shows the desktop through its default background (opacity below 1.0 at
+    /// start, on a display not known to lack compositing); it cannot change afterwards.
     transparent: bool,
 
     /// The window's copy of the server's model, and the layout.
