@@ -37,6 +37,10 @@ use crate::probe::{Clock, FrameSource, Keyboard, Probe, ProbeConfig, ProbeError,
 use crate::stats::{self, Summary};
 use crate::target::TargetError;
 
+mod error;
+
+pub use error::MeasureError;
+
 /// Port: something that starts a fresh terminal under test.
 pub trait Launch {
     /// Keeps the terminal alive; dropping it stops the terminal.
@@ -268,50 +272,6 @@ pub enum Progress<'a> {
         /// What failed.
         error: &'a TargetError,
     },
-}
-
-/// Why a measurement failed.
-#[derive(Debug, thiserror::Error)]
-pub enum MeasureError {
-    /// The cancel flag was set; nothing further was typed.
-    #[error("cancelled")]
-    Cancelled,
-    /// The target could not be started.
-    #[error("starting {label}")]
-    Launch {
-        /// The target.
-        label: String,
-        /// Why.
-        #[source]
-        source: TargetError,
-    },
-    /// The target exited before calibration, before sampling, or between
-    /// samples; nothing more was typed.
-    #[error("{label} is not running; stopped before typing into it")]
-    TargetExited {
-        /// The target.
-        label: String,
-        /// Which process exited, and how.
-        #[source]
-        source: TargetError,
-    },
-    /// Calibration or sampling failed.
-    #[error("measuring {label}")]
-    Probe {
-        /// The target.
-        label: String,
-        /// Why.
-        #[source]
-        source: ProbeError,
-    },
-}
-
-impl MeasureError {
-    /// True if the measurement stopped because the cancel flag was set.
-    #[must_use]
-    pub fn is_cancelled(&self) -> bool {
-        matches!(self, Self::Cancelled)
-    }
 }
 
 /// `n` rounded up to the next even number, so sampling (which alternates `.`
