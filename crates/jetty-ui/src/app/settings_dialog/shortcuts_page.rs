@@ -24,10 +24,11 @@ use super::recorder::{REPLACE, UNNAMED, chord_button, question_line};
 use crate::chords::chord_text;
 use crate::chrome::ChromeColors;
 use crate::settings_dialog::draft::NoteRow;
+use crate::settings_dialog::locked::LockedBy;
 use crate::settings_dialog::profiles::shortcuts_shown;
 use crate::settings_dialog::recorder::RecordPress;
 use crate::settings_dialog::shortcuts::{
-    LockedBy, ShortcutQuestion, action_groups, default_chord, filter_matches, owner_name, position,
+    ShortcutQuestion, action_groups, default_chord, filter_matches, owner_name, position,
     question_text,
 };
 use crate::settings_state::SettingsFileError;

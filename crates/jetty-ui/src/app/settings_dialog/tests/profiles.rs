@@ -12,7 +12,8 @@ use jetty_config::{Action, Profile, ProfileCwd, ProfileSplit, ShortcutOwner};
 
 use super::editors::{TO_END, button_on_row, drawn, replace_with, scroll, wheel_at};
 use super::*;
-use crate::settings_dialog::shortcuts::{LockedBy, owner_name};
+use crate::settings_dialog::locked::LockedBy;
+use crate::settings_dialog::shortcuts::owner_name;
 use crate::test_events::{press, press_with, release};
 
 /// The line above the list while `[[profiles]]` has an error.

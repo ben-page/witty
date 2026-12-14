@@ -32,8 +32,8 @@ use super::prompt::{error_colour, read_only_notice};
 use super::{SettingsDialog, profile_page};
 use crate::chrome::{ChromeColors, EDGE_W};
 use crate::settings_dialog::list_op::ListOp;
+use crate::settings_dialog::locked::LockedBy;
 use crate::settings_dialog::profiles::{RowId, shortcut_texts};
-use crate::settings_dialog::shortcuts::LockedBy;
 
 /// What a profile with no command shows.
 const YOUR_SHELL: &str = "Your shell";

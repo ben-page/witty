@@ -5,12 +5,14 @@
 //! draft, `profile_fields` a profile's typed fields, `search` the catalogue
 //! search, `field_text` the text fields, `list_op` the list moves,
 //! `open_config` the launch behind the "Open config.toml" button, `shortcuts`
-//! the Shortcuts page's groups, shortcut draft and clash questions, and
-//! `recorder` the reading of a key press as a chord.
+//! the Shortcuts page's groups, shortcut draft and clash questions, `locked`
+//! which file error makes those pages read-only, and `recorder` the reading
+//! of a key press as a chord.
 
 pub(crate) mod draft;
 pub(crate) mod field_text;
 pub(crate) mod list_op;
+pub(crate) mod locked;
 pub(crate) mod open_config;
 pub(crate) mod profile_fields;
 pub(crate) mod profiles;

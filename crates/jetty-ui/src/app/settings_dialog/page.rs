@@ -20,7 +20,8 @@ use super::shortcuts_page::shortcuts_page;
 use crate::chrome::ChromeColors;
 use crate::settings_dialog::draft::NoteRow;
 use crate::settings_dialog::field_text::has_field_text;
-use crate::settings_dialog::shortcuts::{LockedBy, ShortcutQuestion};
+use crate::settings_dialog::locked::LockedBy;
+use crate::settings_dialog::shortcuts::ShortcutQuestion;
 use crate::settings_state::SettingsFileError;
 
 /// The space above and below each row, in points.

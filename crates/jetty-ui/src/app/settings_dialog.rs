@@ -29,11 +29,12 @@ use super::render_changes::RenderChanges;
 use super::{ClientApp, Dialog, NewShortcuts, load_bindings, opacity_notice, toggle_only};
 use crate::settings_dialog::draft::Draft;
 use crate::settings_dialog::field_text::FieldTexts;
+use crate::settings_dialog::locked::LockedBy;
 use crate::settings_dialog::open_config::open_config_launch;
 use crate::settings_dialog::profile_fields::ProfileFields;
 use crate::settings_dialog::profiles::RowId;
 use crate::settings_dialog::search::search;
-use crate::settings_dialog::shortcuts::{LockedBy, ShortcutQuestion};
+use crate::settings_dialog::shortcuts::ShortcutQuestion;
 use crate::settings_state::{Preview, SettingsFileError, Shown, next_font_px};
 use recorder::ChordRecorder;
 
