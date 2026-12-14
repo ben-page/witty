@@ -36,10 +36,10 @@ pub(super) struct FakeTarget {
 }
 
 pub(super) struct FakeRunning {
-    pub(super) label: &'static str,
-    pub(super) alive_checks: Option<usize>,
-    pub(super) log: Log,
-    pub(super) recorded: Recorded,
+    label: &'static str,
+    alive_checks: Option<usize>,
+    log: Log,
+    recorded: Recorded,
 }
 
 impl Launch for FakeTarget {
@@ -153,7 +153,7 @@ pub(super) struct EvictingSource {
 }
 
 impl EvictingSource {
-    pub(super) fn tick(&self) {
+    fn tick(&self) {
         if self.sampling.get() {
             self.evicted.set(self.evicted.get() + 1);
             self.during_sampling.set(self.during_sampling.get() + 1);

@@ -16,8 +16,10 @@
 //!   the same block.
 //! - Each block checks that every target process is still running right
 //!   before calibrating, again right before sampling, and right before every
-//!   sample key ([`Probe::sample_while`](crate::probe::Probe::sample_while)); once one has exited, nothing more
-//!   is typed. Only a key racing the exit can still land elsewhere.
+//!   sample key
+//!   ([`Probe::sample_while`](crate::probe::Probe::sample_while));
+//!   once one has exited, nothing more is typed. Only a key racing the exit
+//!   can still land elsewhere.
 //! - A target that dies *during* calibration, or one that loses focus while
 //!   still running, isn't detected directly. Calibration stops on its first
 //!   round that sees no change (one stray `.` at most), and sampling stops
