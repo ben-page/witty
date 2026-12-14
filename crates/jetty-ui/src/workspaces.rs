@@ -218,8 +218,12 @@ pub fn workspace_switcher(
             .show(|ui| {
                 ui.set_min_width(ui.available_width());
                 let frame = egui::Frame::popup(ui.style()).total_margin().sum().y;
+                let height = opening.max_height(max_height, frame);
                 ScrollArea::vertical()
-                    .max_height(opening.max_height(max_height, frame))
+                    .max_height(height)
+                    // egui would otherwise keep a scrolled list at least 64
+                    // points tall, past the room beside the bar.
+                    .min_scrolled_height(height)
                     .show(ui, |ui| {
                         // A row is as wide as its text, as in egui's
                         // ComboBox, so the list may be wider than the button.
