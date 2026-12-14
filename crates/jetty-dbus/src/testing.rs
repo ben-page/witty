@@ -27,6 +27,7 @@ use std::thread;
 use crate::object::error_name;
 use crate::rule::BUS_NAME;
 use crate::sync::lock;
+use crate::wire::Encoder;
 use crate::{
     Connection, DbusError, Message, MessageType, Reply, RequestNameReply, Signature, Value,
     request_name,
@@ -551,4 +552,26 @@ pub(crate) fn read_message(reader: &mut impl Read) -> Option<Message> {
     bytes.get_mut(..16)?.copy_from_slice(&prefix);
     reader.read_exact(bytes.get_mut(16..)?).ok()?;
     Message::decode(&bytes).ok().map(|(m, _)| m)
+}
+
+/// [`encode_body`] marshalled big-endian, so tests can build what a big-endian peer sends
+/// (the decoder reads both byte orders; the encoder only writes little-endian).
+///
+/// # Errors
+/// As [`encode_body`](crate::encode_body).
+pub fn encode_body_big_endian(
+    values: &[Value],
+    sig: &Signature,
+    out: &mut Vec<u8>,
+) -> Result<(), DbusError> {
+    let types = sig.types()?;
+    if types.len() != values.len() {
+        return Err(DbusError::TypeMismatch(sig.as_str().to_owned()));
+    }
+    let base = out.len();
+    let mut encoder = Encoder::big_endian(out, base);
+    for (t, v) in types.iter().zip(values) {
+        encoder.value(t, v)?;
+    }
+    Ok(())
 }

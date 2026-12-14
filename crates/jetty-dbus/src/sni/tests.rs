@@ -260,12 +260,21 @@ fn sni_reregisters_when_the_watcher_restarts() {
     assert_registered(&calls, &c);
 }
 
+/// Has `c` emit a `Sync` signal and waits for it on `sync` (the host's subscription): every signal `c` emitted
+/// before it has reached the host by then, so a channel holding none is "no more", not "not yet".
+fn synced(c: &Connection, sync: &Receiver<Message>) {
+    c.emit("/sync", "org.example.Sync", "Sync", "", vec![])
+        .unwrap();
+    sync.recv_timeout(WAIT).unwrap();
+}
+
 #[test]
 fn sni_properties_follow_set() {
     let bus = FakeBus::new();
     let (_watcher, _calls) = watcher(&bus);
     let c = bus.connect();
     let host = bus.connect();
+    let sync = host.signals(MatchRule::new().member("Sync")).unwrap();
     let signals = host
         .signals(
             MatchRule::new()
@@ -318,6 +327,7 @@ fn sni_properties_follow_set() {
         .collect();
     icon_signals.sort();
     assert_eq!(icon_signals, ["NewAttentionIcon", "NewIcon"]);
+    synced(&c, &sync);
     assert!(signals.try_recv().is_err(), "one signal per change");
     assert_eq!(
         get(&host, "IconPixmap"),
@@ -382,6 +392,7 @@ fn the_attention_icon_is_the_normal_icon() {
     let (_watcher, _calls) = watcher(&bus);
     let c = bus.connect();
     let host = bus.connect();
+    let sync = host.signals(MatchRule::new().member("Sync")).unwrap();
     let signals = host
         .signals(
             MatchRule::new()
@@ -457,6 +468,7 @@ fn the_attention_icon_is_the_normal_icon() {
         .collect();
     members.sort();
     assert_eq!(members, ["NewAttentionIcon", "NewIcon"]);
+    synced(&c, &sync);
     assert!(signals.try_recv().is_err(), "one signal per change");
     assert_eq!(
         get(&host, "AttentionIconPixmap"),
@@ -620,6 +632,7 @@ fn menu_layout_and_click() {
     let (_watcher, _calls) = watcher(&bus);
     let c = bus.connect();
     let host = bus.connect();
+    let sync = host.signals(MatchRule::new().member("Sync")).unwrap();
     let layouts = host
         .signals(
             MatchRule::new()
@@ -675,7 +688,8 @@ fn menu_layout_and_click() {
         ..model()
     })
     .unwrap();
-    assert!(layouts.try_recv().is_err());
+    synced(&c, &sync);
+    assert!(layouts.try_recv().is_err(), "an unchanged menu is silent");
     // The menu's own properties.
     let version = call(
         &host,

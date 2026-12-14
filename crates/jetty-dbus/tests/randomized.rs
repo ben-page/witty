@@ -4,6 +4,7 @@
 
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
+use jetty_dbus::testing::encode_body_big_endian;
 use jetty_dbus::{
     DbusError, MAX_ARRAY, MAX_MESSAGE, MAX_VALUES, Message, Signature, Value, decode_body,
     encode_body,
@@ -233,6 +234,13 @@ fn random_values_round_trip() {
         let back = decode_body(&out, false, &s).unwrap_or_else(|e| panic!("{ctx}: decode: {e}"));
         assert_eq!(back, values, "{ctx}");
 
+        let mut big = Vec::new();
+        encode_body_big_endian(&values, &s, &mut big)
+            .unwrap_or_else(|e| panic!("{ctx}: big-endian encode: {e}"));
+        let back =
+            decode_body(&big, true, &s).unwrap_or_else(|e| panic!("{ctx}: big-endian decode: {e}"));
+        assert_eq!(back, values, "{ctx}: big-endian");
+
         let serial = u32::try_from(case).unwrap() + 1;
         let m = gen_message(&mut rng, serial);
         let bytes = m
@@ -416,7 +424,11 @@ fn hostile_lengths_are_refused() {
         false,
         &sig("s")
     )));
-    assert!(decode_body(b"\xff\xff\xff\xffab\x00", false, &sig("s")).is_err());
+    assert!(truncated(&decode_body(
+        b"\xff\xff\xff\xffab\x00",
+        false,
+        &sig("s")
+    )));
     assert!(truncated(&decode_body(b"\x09ab\x00", false, &sig("g"))));
 
     // Nesting: the spec's 64 containers decode, the 65th is refused; a deep pile never overflows the stack.

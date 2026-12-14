@@ -1,16 +1,17 @@
-//! The marshalling [`Encoder`]: values to little-endian bytes.
+//! The marshalling [`Encoder`]: values to bytes, little-endian by default.
 
 use super::too_large;
 use crate::message::{MAX_ARRAY, MAX_MESSAGE};
 use crate::value::{MAX_DEPTH, Type, is_object_path, parse_types};
 use crate::{DbusError, Value};
 
-/// Marshals values little-endian onto the end of a buffer.
+/// Marshals values onto the end of a buffer, little-endian unless made big-endian (for tests).
 pub(crate) struct Encoder<'a> {
     out: &'a mut Vec<u8>,
     /// Where offset 0 of the message (or body) is in `out`.
     base: usize,
     depth: usize,
+    big_endian: bool,
 }
 
 impl<'a> Encoder<'a> {
@@ -20,7 +21,25 @@ impl<'a> Encoder<'a> {
             out,
             base,
             depth: 0,
+            big_endian: false,
         }
+    }
+
+    #[cfg(feature = "testing")]
+    /// An encoder that marshals big-endian, so tests can build what a big-endian peer sends.
+    pub(crate) fn big_endian(out: &'a mut Vec<u8>, base: usize) -> Self {
+        Self {
+            big_endian: true,
+            ..Self::new(out, base)
+        }
+    }
+
+    fn bytes<const N: usize>(&self, le: [u8; N]) -> [u8; N] {
+        let mut b = le;
+        if self.big_endian {
+            b.reverse();
+        }
+        b
     }
 
     /// Pads with zeros to a multiple of `n`.
@@ -40,7 +59,8 @@ impl<'a> Encoder<'a> {
 
     fn u32(&mut self, v: u32) {
         self.align(4);
-        self.out.extend_from_slice(&v.to_le_bytes());
+        let b = self.bytes(v.to_le_bytes());
+        self.out.extend_from_slice(&b);
     }
 
     fn string(&mut self, s: &str) -> Result<(), DbusError> {
@@ -71,13 +91,13 @@ impl<'a> Encoder<'a> {
         match (t, v) {
             (Type::Byte, Value::Byte(x)) => self.out.push(*x),
             (Type::Bool, Value::Bool(x)) => self.u32(u32::from(*x)),
-            (Type::I16, Value::I16(x)) => self.fixed(&x.to_le_bytes()),
-            (Type::U16, Value::U16(x)) => self.fixed(&x.to_le_bytes()),
-            (Type::I32, Value::I32(x)) => self.fixed(&x.to_le_bytes()),
+            (Type::I16, Value::I16(x)) => self.fixed(&self.bytes(x.to_le_bytes())),
+            (Type::U16, Value::U16(x)) => self.fixed(&self.bytes(x.to_le_bytes())),
+            (Type::I32, Value::I32(x)) => self.fixed(&self.bytes(x.to_le_bytes())),
             (Type::U32, Value::U32(x)) => self.u32(*x),
-            (Type::I64, Value::I64(x)) => self.fixed(&x.to_le_bytes()),
-            (Type::U64, Value::U64(x)) => self.fixed(&x.to_le_bytes()),
-            (Type::F64, Value::F64(x)) => self.fixed(&x.to_le_bytes()),
+            (Type::I64, Value::I64(x)) => self.fixed(&self.bytes(x.to_le_bytes())),
+            (Type::U64, Value::U64(x)) => self.fixed(&self.bytes(x.to_le_bytes())),
+            (Type::F64, Value::F64(x)) => self.fixed(&self.bytes(x.to_le_bytes())),
             (Type::Str, Value::Str(s)) => self.string(s)?,
             (Type::Path, Value::Path(p)) => {
                 if !is_object_path(p) {
@@ -165,8 +185,9 @@ impl<'a> Encoder<'a> {
             return Err(too_large("array length", len, MAX_MESSAGE));
         }
         let len = u32::try_from(len).map_err(|_| too_large("array length", len, MAX_MESSAGE))?;
+        let len_bytes = self.bytes(len.to_le_bytes());
         if let Some(slot) = self.out.get_mut(length_at..length_at + 4) {
-            slot.copy_from_slice(&len.to_le_bytes());
+            slot.copy_from_slice(&len_bytes);
         }
         self.depth -= 1;
         Ok(())

@@ -129,6 +129,7 @@ fn call_times_out_and_late_reply_is_dropped() {
     let (handler, calls) = recording_echo();
     peer.handle("/svc", handler);
     let c = bus.connect();
+    let sync = c.signals(MatchRule::new().member("Sync")).unwrap();
 
     let timeout = Duration::from_millis(100);
     let started = Instant::now();
@@ -148,6 +149,10 @@ fn call_times_out_and_late_reply_is_dropped() {
     late.signature = sig("s");
     late.body = vec![Value::Str("late".into())];
     peer.connection().send(late).unwrap();
+    // Signals from one sender arrive in order: with the Sync signal seen, `c` has routed (and dropped) the late reply.
+    peer.emit("/svc", "org.example.I", "Sync", "", vec![])
+        .unwrap();
+    sync.recv_timeout(WAIT).unwrap();
 
     let m = with_str(
         call_to("org.example.Svc", "/svc", "org.example.I", "Echo"),
