@@ -13,7 +13,7 @@ use crate::store::{MAX_PROFILE_NAME, is_valid_profile_name, keep, text_if};
 use crate::versioned::{JsonFormat, VersionedJsonFile, decode, encode, no_older_version};
 
 /// Stores the saved workspace layouts in `<dir>/layouts.json`
-/// (`{"version":3,"workspaces":[…]}`; the shared rules of `versioned` apply: a newer file is left alone, an
+/// (`{"version":4,"workspaces":[…]}`; the shared rules of `versioned` apply: a newer file is left alone, an
 /// unreadable one is moved aside).
 pub struct JsonLayoutStore {
     file: VersionedJsonFile<LayoutFormat>,
@@ -31,12 +31,12 @@ impl JsonLayoutStore {
 
 const FILE_NAME: &str = "layouts.json";
 
-/// `layouts.json`, at version 3. Version 2 added each terminal's `id` (ADR-0037); version 3 added each workspace's
-/// and tab's.
+/// `layouts.json`, at version 4. Version 2 added each terminal's `id` (ADR-0037); version 3 added each workspace's
+/// and tab's; version 4 added each workspace's `shown`.
 struct LayoutFormat;
 
 impl JsonFormat for LayoutFormat {
-    const VERSION: u32 = 3;
+    const VERSION: u32 = 4;
     type Body = BodyDto;
 
     fn migrate(from: u32, body: Value) -> Result<Value, serde_json::Error> {
@@ -45,7 +45,8 @@ impl JsonFormat for LayoutFormat {
             // version 2 body whose terminals have no id. It is parsed as one here, so a body that is not one fails
             // as corrupt at this step.
             // Version 3 added a workspace's and a tab's optional `id`, which version 2 never wrote: the same.
-            1 | 2 => serde_json::to_value(BodyDto::deserialize(body)?),
+            // Version 4 added a workspace's `shown`, which defaults to false: an older layout has nothing shown.
+            1..=3 => serde_json::to_value(BodyDto::deserialize(body)?),
             // Version 1 is the first: no older version exists.
             _ => Err(no_older_version(from)),
         }
@@ -72,6 +73,9 @@ struct WorkspaceDto {
     active_tab: usize,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     scratch: Option<TerminalDto>,
+    /// Since version 4.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    shown: bool,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -143,6 +147,7 @@ impl From<&SavedWorkspace> for WorkspaceDto {
             tabs: w.tabs.iter().map(TabDto::from).collect(),
             active_tab: w.active_tab,
             scratch: w.scratch.as_ref().map(TerminalDto::from),
+            shown: w.shown,
         }
     }
 }
@@ -225,6 +230,7 @@ impl From<WorkspaceDto> for SavedWorkspace {
             tabs: w.tabs.into_iter().map(SavedTab::from).collect(),
             active_tab: w.active_tab,
             scratch: w.scratch.map(SavedTerminal::from),
+            shown: w.shown,
         }
     }
 }

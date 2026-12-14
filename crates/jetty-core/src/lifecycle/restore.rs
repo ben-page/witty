@@ -96,6 +96,7 @@ impl Model {
                 .scratch
                 .and_then(|s| self.terminals.get(&s.terminal))
                 .map(saved_terminal),
+            shown: wk.shown_in.is_some(),
         })
     }
 

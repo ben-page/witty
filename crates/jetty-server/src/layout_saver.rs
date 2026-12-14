@@ -182,6 +182,7 @@ mod tests {
                 }],
                 active_tab: 0,
                 scratch: None,
+                shown: false,
             }],
         }
     }

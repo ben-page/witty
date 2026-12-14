@@ -33,6 +33,8 @@ pub struct SavedWorkspace {
     pub active_tab: usize,
     /// Its scratch terminal, if one was running (restored hidden).
     pub scratch: Option<SavedTerminal>,
+    /// Whether a window showed it when the layout was saved. `false` in a layout saved before this was recorded.
+    pub shown: bool,
 }
 
 /// One saved tab.

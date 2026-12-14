@@ -56,6 +56,7 @@ fn sample() -> SavedLayout {
                 }],
                 active_tab: 0,
                 scratch: None,
+                shown: false,
             },
             SavedWorkspace {
                 id: None,
@@ -88,6 +89,7 @@ fn sample() -> SavedLayout {
                 ],
                 active_tab: 1,
                 scratch: Some(term("/tmp")),
+                shown: false,
             },
         ],
     }
@@ -124,7 +126,7 @@ fn the_file_is_versioned_and_holds_no_screen_contents() {
     let v: serde_json::Value =
         serde_json::from_str(&fs::read_to_string(dir.path().join("layouts.json")).unwrap())
             .unwrap();
-    assert_eq!(v["version"], 3);
+    assert_eq!(v["version"], 4);
     let tab = &v["workspaces"][1]["tabs"][0];
     assert_eq!(tab["tree"]["split"]["dir"], "right");
     let leaf = &tab["tree"]["split"]["a"]["leaf"];
@@ -194,16 +196,16 @@ fn a_corrupt_file_is_moved_aside() {
 fn a_newer_file_restores_nothing_and_is_never_overwritten() {
     let dir = tempfile::tempdir().unwrap();
     let file = dir.path().join("layouts.json");
-    let newer = r#"{"version": 4, "workspaces": [], "windows": []}"#;
+    let newer = r#"{"version": 5, "workspaces": [], "windows": []}"#;
     fs::write(&file, newer).unwrap();
     let store = JsonLayoutStore::new(dir.path());
     assert!(matches!(
         store.load(),
-        Err(StoreError::Newer { found: 4, .. })
+        Err(StoreError::Newer { found: 5, .. })
     ));
     assert!(matches!(
         store.save(&sample()),
-        Err(StoreError::Newer { found: 4, .. })
+        Err(StoreError::Newer { found: 5, .. })
     ));
     assert_eq!(fs::read_to_string(&file).unwrap(), newer);
 }
@@ -320,7 +322,7 @@ fn a_version_1_layout_migrates_with_no_ids() {
     // Saved again, it is the current version.
     store.save(&loaded).unwrap();
     let v: serde_json::Value = serde_json::from_str(&fs::read_to_string(&file).unwrap()).unwrap();
-    assert_eq!(v["version"], 3);
+    assert_eq!(v["version"], 4);
     assert_eq!(store.load().unwrap(), loaded);
 }
 
@@ -364,12 +366,12 @@ fn a_previous_version_layout_migrates_without_ids() {
 
 #[test]
 fn decode_refuses_a_newer_version() {
-    let newer = br#"{"version":4,"workspaces":[]}"#;
+    let newer = br#"{"version":5,"workspaces":[]}"#;
     assert!(matches!(
         decode_layout(newer),
         Err(StoreError::Newer {
-            found: 4,
-            supported: 3,
+            found: 5,
+            supported: 4,
             ..
         })
     ));
@@ -384,7 +386,7 @@ fn encode_then_decode_is_identity() {
     let layout = with_ids();
     assert_eq!(decode_layout(&encode_layout(&layout)).unwrap(), layout);
     let v: serde_json::Value = serde_json::from_slice(&encode_layout(&layout)).unwrap();
-    assert_eq!(v["version"], 3);
+    assert_eq!(v["version"], 4);
     assert_eq!(v["workspaces"][0]["id"], 7);
     assert_eq!(v["workspaces"][0]["tabs"][0]["id"], 56);
 }
@@ -398,14 +400,34 @@ fn the_layout_codec_round_trips_and_tells_newer_from_corrupt() {
     assert_eq!(codec.encode(&layout), encode_layout(&layout));
     assert_eq!(codec.decode(&codec.encode(&layout)), Ok(layout));
     assert_eq!(
-        codec.decode(br#"{"version":4,"workspaces":[]}"#),
+        codec.decode(br#"{"version":5,"workspaces":[]}"#),
         Err(LayoutDecodeError::Newer {
-            found: 4,
-            supported: 3
+            found: 5,
+            supported: 4
         })
     );
     assert!(matches!(
         codec.decode(b"not json"),
         Err(LayoutDecodeError::Corrupt(_))
     ));
+}
+
+#[test]
+fn shown_round_trips() {
+    let mut layout = with_ids();
+    layout.workspaces[0].shown = true;
+    let back = decode_layout(&encode_layout(&layout)).unwrap();
+    assert_eq!(back, layout);
+    assert!(back.workspaces[0].shown);
+    let v: serde_json::Value = serde_json::from_slice(&encode_layout(&layout)).unwrap();
+    assert_eq!(v["version"], 4);
+}
+
+#[test]
+fn a_previous_version_layout_migrates_with_nothing_shown() {
+    let v3 = br#"{"version":3,"workspaces":[{"id":5,"name":"w","tabs":[{"id":6,"tree":{"leaf":{"id":7,"cwd":"/a"}}}]}]}"#;
+    let layout = decode_layout(v3).unwrap();
+    assert_eq!(layout.workspaces.len(), 1);
+    assert!(!layout.workspaces[0].shown);
+    assert_eq!(layout.workspaces[0].id, Some(WorkspaceId::from(5)));
 }

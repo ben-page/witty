@@ -61,6 +61,20 @@ fn saved_layout_lists_detached_workspaces_first_and_keeps_the_tree() {
 }
 
 #[test]
+fn saved_layout_marks_the_workspaces_a_window_shows() {
+    let (m, _, _) = sample();
+    let saved = m.saved_layout();
+    let shown: Vec<(&str, bool)> = saved
+        .workspaces
+        .iter()
+        .map(|w| (w.name.as_str(), w.shown))
+        .collect();
+    assert_eq!(shown.len(), 2);
+    assert!(!shown[0].1, "the detached workspace is not shown");
+    assert_eq!(shown[1], ("api", true));
+}
+
+#[test]
 fn restore_brings_the_workspaces_back_detached_with_fresh_shells() {
     let (m, _, _) = sample();
     let saved = m.saved_layout();
@@ -90,8 +104,13 @@ fn restore_brings_the_workspaces_back_detached_with_fresh_shells() {
         !fx.iter()
             .any(|e| matches!(e, Effect::TypeAtFirstPrompt { .. }))
     );
-    // The restored model saves the same layout again, ids aside: each fresh shell has a new one.
-    assert_eq!(without_ids(r.saved_layout()), without_ids(saved));
+    // The restored model saves the same layout again, ids aside (each fresh shell has a new one) and with nothing
+    // shown (every workspace comes back detached).
+    let mut expected = without_ids(saved);
+    for wk in &mut expected.workspaces {
+        wk.shown = false;
+    }
+    assert_eq!(without_ids(r.saved_layout()), expected);
     let api = r.workspace(ids[1]).unwrap();
     assert_eq!(api.name, "api");
     assert!(api.scratch.is_some_and(|s| !s.shown));
@@ -207,6 +226,7 @@ fn workspace(name: &str, tabs: Vec<SavedTab>) -> SavedWorkspace {
         tabs,
         active_tab: 99,
         scratch: None,
+        shown: false,
     }
 }
 
@@ -445,6 +465,7 @@ fn new_ids_start_after_the_largest_saved_id() {
     let saved = SavedLayout {
         workspaces: vec![SavedWorkspace {
             scratch: Some(adopted_leaf(6, "/s")),
+            shown: false,
             ..workspace(
                 "w",
                 vec![

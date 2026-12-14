@@ -17,7 +17,7 @@ window owns" (a relaunch names the workspace alone, and carries the clipboard bu
 failure before the commit, the new server exits; the old server resumes and its windows drop the overlay. Nothing is
 lost." (the commit has two sides, below); fallback step 3's "(the screens unreadable, or the old server gone after a
 crash)" (as shipped, below); and the list of cross-version contracts in its Consequences (it gains the relaunch and
-the starter). In ADR-0034 it supersedes the format's "`{"version":1,"workspaces":[…]}`" (now version 3), and adds to
+the starter). In ADR-0034 it supersedes the format's "`{"version":1,"workspaces":[…]}`" (now version 4), and adds to
 what is saved each workspace's, tab's and terminal's id, which every restore keeps.
 
 ### How the servers meet
@@ -201,8 +201,9 @@ A new build keeps reading what an older build writes; each item changes only by 
   `old_window` and `new_window` modules, `apps/client/src/relaunch.rs`, `apps/client/src/upgrade_port.rs`); the layout
   format, `encode_layout`, `decode_layout` and `JsonLayoutCodec` (`crates/jetty-persist/src/layouts.rs`); the
   `LayoutCodec` port (`crates/jetty-core/src/ports.rs`) and the kept ids (`crates/jetty-core/src/lifecycle/restore.rs`).
-- `layouts.json` is at version 3: version 2 added each terminal's `id` and version 3 each workspace's and tab's; a
-  version 1 or 2 file migrates with no ids, and its restore issues new ones. `jetty-core`'s `LayoutCodec` port encodes
+- `layouts.json` is at version 4: version 2 added each terminal's `id`, version 3 each workspace's and tab's, and
+  version 4 each workspace's `shown` (a window showed it when the layout was saved); a version 1 or 2 file migrates
+  with no ids, and its restore issues new ones; a file before version 4 migrates with nothing shown. `jetty-core`'s `LayoutCodec` port encodes
   and decodes a layout as bytes in that format, so an upgrade sends it without a file; `jetty-persist` implements it
   over `encode_layout` and `decode_layout`. A `ServerConfig` without one refuses upgrades.
 - Tests: `the_frozen_takeover_messages_keep_their_bytes` (`crates/jetty-protocol/tests/handoff.rs`);
@@ -270,3 +271,7 @@ A new build keeps reading what an older build writes; each item changes only by 
   success) and, in "Every bound", the Old server item's held bounds. Why: keys typed in the moment before the overlay
   appeared were lost even when the upgrade then stopped, an exit during it closed the terminal the new server was
   taking, and a stop during it placed waiting tabs and started shells on its way out.
+- 2026-12-13 (#516). Consequences, `layouts.json`: "`layouts.json` is at version 3: version 2 added each terminal's
+  `id` and version 3 each workspace's and tab's;" replaced by version 4, which adds each workspace's `shown`. Why: the
+  new server holds a default attach until the workspaces a window showed return, and the layout (versioned, migrated)
+  carries that where a new takeover message would bump `TAKEOVER_PROTO`.

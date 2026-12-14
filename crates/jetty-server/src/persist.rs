@@ -287,6 +287,7 @@ mod tests {
                 tabs: Vec::new(),
                 active_tab: 0,
                 scratch: None,
+                shown: false,
             }],
         }
     }

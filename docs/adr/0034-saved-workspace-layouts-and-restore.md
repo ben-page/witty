@@ -1,6 +1,6 @@
 # 0034. Saved workspace layouts, restored detached with fresh shells
 
-- Status: Accepted (2026-12-10); amended by 0037 (running programs survive the server on Linux); superseded in part by 0055 (layout version 3, kept ids)
+- Status: Accepted (2026-12-10); amended by 0037 (running programs survive the server on Linux); superseded in part by 0055 (layout version 4, kept ids and which workspaces a window showed)
 - Date: 2026-12-10
 - Deciders: owner, Claude session
 
@@ -19,7 +19,7 @@ gone (Zellij holds commands behind "Press ENTER to run"; tmux-resurrect runs onl
 ## Decision
 - **What is saved.** The server keeps every workspace's layout in `$XDG_STATE_HOME/jetty/layouts.json`: its name,
   whether the user named it, its repo, its tabs in order with the active tab, each tab's split tree with ratios, its
-  focused terminal and custom title, and its scratch terminal. Per terminal: its folder, title, profile name, the
+  focused terminal and custom title, its scratch terminal, and whether a window showed it. Per terminal: its folder, title, profile name, the
   command it was launched with, the agent detected or launched in it (adapter and session id), the trusted command its
   shell was running (shell integration), and a command still held from an earlier restore. Never the screen,
   scrollback or the launch's environment.

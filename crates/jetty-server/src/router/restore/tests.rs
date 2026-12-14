@@ -37,6 +37,7 @@ impl LayoutStore for HeldLayout {
                 }],
                 active_tab: 0,
                 scratch: None,
+                shown: false,
             }],
         })
     }

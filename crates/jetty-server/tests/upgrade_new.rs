@@ -424,6 +424,7 @@ fn layout(ws: u64) -> SavedLayout {
             }],
             active_tab: 0,
             scratch: None,
+            shown: false,
         }],
     }
 }
@@ -508,7 +509,7 @@ fn step_1_restores_the_layout_with_screens_and_keeps_ids() {
 fn step_2_a_rejected_layout_puts_every_terminal_in_recovered_with_screens() {
     let newer = String::from_utf8(JsonLayoutCodec.encode(&layout(7)))
         .expect("json")
-        .replacen("\"version\": 3", "\"version\": 99", 1);
+        .replacen("\"version\": 4", "\"version\": 99", 1);
     assert!(newer.contains("\"version\": 99"), "{newer}");
     for (what, bytes) in [
         ("corrupt", b"not a layout".to_vec()),

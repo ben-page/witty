@@ -281,6 +281,7 @@ fn saved_workspace(name: &str, tabs: usize) -> SavedWorkspace {
         active_tab: tabs - 1,
         tabs: all,
         scratch: Some(full_terminal()),
+        shown: false,
     }
 }
 

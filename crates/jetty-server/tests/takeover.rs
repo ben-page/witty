@@ -109,6 +109,7 @@ fn layout() -> SavedLayout {
             }],
             active_tab: 0,
             scratch: None,
+            shown: false,
         }],
     }
 }
