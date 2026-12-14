@@ -5,19 +5,16 @@
 //! chord from its holder. Owner-based, so any row holding a shortcut (an
 //! action's, a profile's) records the same way.
 
-use egui::{
-    Align, Button, Context, Event, EventFilter, Label, Layout, Response, RichText, Ui, vec2,
-};
-use jetty_config::{Action, ShortcutOwner};
+use egui::{Button, Context, Event, EventFilter, Response, RichText, Ui};
+use jetty_config::ShortcutOwner;
 
+use super::prompt::line_with_buttons;
 use crate::chrome::ChromeColors;
 use crate::settings_dialog::recorder::{RecordPress, read_press};
+use crate::settings_dialog::shortcuts::position;
 
 /// What a recording row's chord button says.
 pub(super) const PRESS_A_KEY: &str = "Press a key…";
-
-/// The space between a question line's text and its buttons, in points.
-const BUTTON_GAP: f32 = 12.0;
 
 /// The keys that move egui's focus, locked to the recording button: Tab,
 /// the arrows and Escape act on it, and never move the focus away.
@@ -124,13 +121,7 @@ impl ChordRecorder {
 /// The id salt of `owner`'s chord button.
 fn owner_salt(owner: ShortcutOwner) -> (u8, usize) {
     match owner {
-        ShortcutOwner::Action(a) => (
-            0,
-            Action::ALL
-                .iter()
-                .position(|x| *x == a)
-                .unwrap_or(usize::MAX),
-        ),
+        ShortcutOwner::Action(a) => (0, position(a).unwrap_or(usize::MAX)),
         ShortcutOwner::Profile(i) => (1, i),
         // `ShortcutOwner` is `#[non_exhaustive]`: an owner added later
         // shares one salt until it gets its own.
@@ -194,15 +185,10 @@ pub(super) fn question_line(
     yes: &str,
     chrome: &ChromeColors,
 ) -> Option<bool> {
-    ui.with_layout(Layout::right_to_left(Align::Min), |ui| {
+    let text = RichText::new(text).color(chrome.text);
+    line_with_buttons(ui, text, |ui| {
         let yes = ui.button(yes).clicked();
         let cancel = ui.button("Cancel").clicked();
-        let text_w = (ui.available_width() - BUTTON_GAP).max(0.0);
-        ui.add_space(BUTTON_GAP);
-        ui.allocate_ui_with_layout(vec2(text_w, 0.0), Layout::top_down(Align::Min), |ui| {
-            ui.set_width(text_w);
-            ui.add(Label::new(RichText::new(text).color(chrome.text)).wrap());
-        });
         if yes {
             Some(true)
         } else if cancel {
@@ -211,5 +197,4 @@ pub(super) fn question_line(
             None
         }
     })
-    .inner
 }

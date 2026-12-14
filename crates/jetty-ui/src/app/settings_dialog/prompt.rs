@@ -1,7 +1,8 @@
 //! What the settings dialog says besides its settings: the error banner above
-//! the pages, and the "Discard changes?" question that replaces them.
+//! the pages, the "Discard changes?" question that replaces them, and the
+//! layout of a line of text with buttons at its right.
 
-use egui::{Color32, RichText, Ui};
+use egui::{Align, Color32, Label, Layout, RichText, Ui, vec2};
 
 use super::draw::TITLE_PT;
 use crate::chrome::ChromeColors;
@@ -13,9 +14,32 @@ pub(super) const ERROR_ON_DARK: Color32 = Color32::from_rgb(0xf0, 0x6b, 0x6b);
 pub(super) const ERROR_ON_LIGHT: Color32 = Color32::from_rgb(0xb0, 0x1e, 0x1e);
 /// The space under the notices, in points.
 const GAP: f32 = 8.0;
+/// The space between a line's text and the buttons at its right, in points.
+const BUTTON_GAP: f32 = 12.0;
 /// Most config errors the banner lists; the rest are counted in one line, so
 /// a broken table does not push the pages out of view.
 const MAX_BANNER_ERRORS: usize = 10;
+
+/// `text`, wrapped, with `buttons` at its right. The buttons are laid out
+/// first, right to left, so the text wraps in the width they leave at any
+/// font size. What `buttons` returned.
+pub(super) fn line_with_buttons<R>(
+    ui: &mut Ui,
+    text: RichText,
+    buttons: impl FnOnce(&mut Ui) -> R,
+) -> R {
+    ui.with_layout(Layout::right_to_left(Align::Min), |ui| {
+        let did = buttons(ui);
+        let text_w = (ui.available_width() - BUTTON_GAP).max(0.0);
+        ui.add_space(BUTTON_GAP);
+        ui.allocate_ui_with_layout(vec2(text_w, 0.0), Layout::top_down(Align::Min), |ui| {
+            ui.set_width(text_w);
+            ui.add(Label::new(text).wrap());
+        });
+        did
+    })
+    .inner
+}
 
 /// The error banner (every error in the config file at the last load) and
 /// the last Save's error, each a line of framing over its text, above the

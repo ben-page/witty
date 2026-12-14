@@ -20,7 +20,7 @@ use jetty_config::{
 
 use super::SettingsDialog;
 use super::page::{DOT_R, DOT_W, PaneOutcome, SMALL_PT, page_title};
-use super::prompt::error_colour;
+use super::prompt::{error_colour, line_with_buttons};
 use super::recorder::{chord_button, question_line};
 use crate::chords::chord_text;
 use crate::chrome::ChromeColors;
@@ -40,8 +40,6 @@ const GROUP_GAP: f32 = 14.0;
 const CHORD_W: f32 = 200.0;
 /// The space between a row's name and its chord, in points.
 const ROW_GAP: f32 = 16.0;
-/// The space between the read-only line and its button, in points.
-const BUTTON_GAP: f32 = 12.0;
 /// The space between a row's chord and ↺, in points.
 const RESET_GAP: f32 = 6.0;
 /// The reset button's text (Inter has the glyph).
@@ -221,17 +219,8 @@ fn replace(d: &mut SettingsDialog, q: &ShortcutQuestion) -> bool {
 fn read_only_notice(ui: &mut Ui, line: &str, chrome: &ChromeColors) -> bool {
     ui.horizontal_top(|ui| {
         ui.add_space(DOT_W + 6.0);
-        ui.with_layout(Layout::right_to_left(Align::Min), |ui| {
-            let clicked = ui.button("Open config.toml").clicked();
-            let text_w = (ui.available_width() - BUTTON_GAP).max(0.0);
-            ui.add_space(BUTTON_GAP);
-            ui.allocate_ui_with_layout(vec2(text_w, 0.0), Layout::top_down(Align::Min), |ui| {
-                ui.set_width(text_w);
-                ui.add(Label::new(RichText::new(line).color(error_colour(chrome.dark))).wrap());
-            });
-            clicked
-        })
-        .inner
+        let text = RichText::new(line).color(error_colour(chrome.dark));
+        line_with_buttons(ui, text, |ui| ui.button("Open config.toml").clicked())
     })
     .inner
 }
@@ -261,7 +250,8 @@ fn rows(ui: &mut Ui, d: &mut SettingsDialog, editable: bool, chrome: &ChromeColo
     let mut answer = None;
     let mut started = false;
     for g in action_groups() {
-        let shown: Vec<(Action, String, String)> = g
+        // Each row the filter shows: its action, name, chord and chord text.
+        let shown: Vec<(Action, String, Option<&Chord>, String)> = g
             .actions
             .iter()
             .filter_map(|&a| {
@@ -270,7 +260,7 @@ fn rows(ui: &mut Ui, d: &mut SettingsDialog, editable: bool, chrome: &ChromeColo
                     .and_then(Option::as_ref);
                 let text = chord.map_or_else(|| "None".to_owned(), chord_text);
                 let name = owner_name(ShortcutOwner::Action(a), base);
-                filter_matches(query, &name, chord, &text).then_some((a, name, text))
+                filter_matches(query, &name, chord, &text).then_some((a, name, chord, text))
             })
             .collect();
         if shown.is_empty() {
@@ -278,16 +268,13 @@ fn rows(ui: &mut Ui, d: &mut SettingsDialog, editable: bool, chrome: &ChromeColo
         }
         any = true;
         heading(ui, g.title, chrome);
-        for (a, name, text) in &shown {
-            let owner = ShortcutOwner::Action(*a);
-            let chord = position(*a)
-                .and_then(|i| chords.get(i))
-                .and_then(Option::as_ref);
-            let default = defaults.iter().find(|(_, x)| x == a).map(|(c, _)| c);
+        for &(a, ref name, chord, ref text) in &shown {
+            let owner = ShortcutOwner::Action(a);
+            let default = defaults.iter().find(|(_, x)| *x == a).map(|(c, _)| c);
             let row = Row {
                 name,
-                changed: shortcuts.is_changed(*a),
-                note: draft.note(NoteRow::Action(*a)),
+                changed: shortcuts.is_changed(a),
+                note: draft.note(NoteRow::Action(a)),
                 greyed: false,
             };
             let asked = question
@@ -299,7 +286,7 @@ fn rows(ui: &mut Ui, d: &mut SettingsDialog, editable: bool, chrome: &ChromeColo
                 .map(str::to_owned);
             let chord_column = |ui: &mut Ui| {
                 if reset_slot(ui, slot, editable && chord != default) {
-                    reset = Some(*a);
+                    reset = Some(a);
                 }
                 if chord_button(ui, recorder, owner, text, editable).clicked() {
                     started = true;
