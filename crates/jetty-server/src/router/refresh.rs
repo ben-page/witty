@@ -1,0 +1,209 @@
+//! A window's workspace view sent at once, and what follows from what it shows: the status engines' visibility,
+//! damage routing, the session's streamed terminals and its busy flags (the paced views are `paced_refresh`).
+
+use jetty_core::{TerminalId, WindowId, WorkspaceId};
+use jetty_protocol::{MAX_WORKSPACE_TERMINALS, ServerMsg, WireName};
+
+use super::Router;
+use super::connections::{Connection, Role, VisibilityChange};
+use super::view_pace::ViewCause;
+use crate::view::{StatusParts, ViewInputs, tab_title, workspace_view};
+
+impl Router {
+    /// Sends workspace `ws`'s view to the client showing it and updates what
+    /// that client sees. A workspace removed meanwhile is skipped.
+    pub(super) fn refresh(&mut self, ws: WorkspaceId) {
+        self.refresh_by(ws, ViewCause::Immediate);
+    }
+
+    /// [`refresh`](Self::refresh) for a view `cause`d: one caused by
+    /// terminal output marks the Overview stale from output, so it is paced
+    /// as the view is.
+    pub(super) fn refresh_by(&mut self, ws: WorkspaceId, cause: ViewCause) {
+        // Titles that follow a folder change through here without `apply`.
+        self.overview.mark_stale_by(cause);
+        let Some(wk) = self.model.workspace(ws) else {
+            return;
+        };
+        let Some(w) = wk.shown_in else {
+            return;
+        };
+        // The active tab's terminals, plus the scratch while it is shown.
+        let mut visible = wk
+            .tabs
+            .get(wk.active_tab)
+            .map_or_default(|t| t.layout.terminals());
+        visible.extend(wk.scratch.iter().filter(|s| s.shown).map(|s| s.terminal));
+        let Some(s) = self.connections.shows(w) else {
+            return;
+        };
+        let reshown = visible != s.visible();
+        self.connections.set_visible(w, visible);
+        let change = self.connections.sync_visibility(w);
+        // Before the view, so a status timer this lets fire is in it.
+        self.publish_shown(w, &change);
+        // Before the view too: a terminal the view drops but the window
+        // still previews is not consumed by it once the view can be written
+        // (see `Terminals::route`).
+        self.route_damage(w, &change);
+        let (Some(wk), Some(c)) = (self.model.workspace(ws), self.connections.get_mut(w)) else {
+            self.show_streamed(w, &change);
+            return;
+        };
+        let Connection {
+            link,
+            role: Role::Window(s),
+            ..
+        } = c
+        else {
+            self.show_streamed(w, &change);
+            return;
+        };
+        let terminals = &self.terminals;
+        let inputs = ViewInputs {
+            cwd_of: &|t| terminals.cwd(t),
+            status: self.status.board(),
+        };
+        let view = workspace_view(wk, &self.model, &inputs);
+        s.titles = view.tabs.iter().map(|t| t.title.clone()).collect();
+        s.sent_status = StatusParts::of(&view);
+        link.out.msg(ServerMsg::Workspace(view));
+        let terms = wk.terminals();
+        let entered: Vec<TerminalId> = terms
+            .iter()
+            .filter(|t| !s.terms.contains(t))
+            .copied()
+            .collect();
+        s.terms = terms;
+        self.view_sent(w);
+        self.show_streamed(w, &change);
+        // After the view, so the window knows the terminals first (and
+        // before their first full update).
+        self.terminals_entered(w, &entered);
+        if reshown {
+            self.poll_busy(w);
+        }
+    }
+
+    /// Tells the status engines what connection `w` stopped and started
+    /// counting as shown (see `connections::shown_set`).
+    pub(super) fn publish_shown(&mut self, w: WindowId, change: &VisibilityChange) {
+        let elsewhere = self.connections.shown_elsewhere(w);
+        let sets = (&change.old.shown[..], &change.new.shown[..]);
+        self.status.publish_visibility(elsewhere, sets, self.now.at);
+    }
+
+    /// Makes connection `w`'s session stream what `change` gives, with its
+    /// preview only (when only previewed) in full (see
+    /// `connections::streamed_set`). Statuses are the caller's
+    /// ([`publish_shown`](Self::publish_shown)).
+    pub(super) fn stream(&self, w: WindowId, change: &VisibilityChange) {
+        self.route_damage(w, change);
+        self.show_streamed(w, change);
+    }
+
+    /// The damage routing half of [`stream`](Self::stream)
+    /// (`Terminals::route`).
+    pub(super) fn route_damage(&self, w: WindowId, change: &VisibilityChange) {
+        if !change.restreams() {
+            return;
+        }
+        let Some(c) = self.connections.get(w) else {
+            return;
+        };
+        self.terminals.route(
+            &c.link,
+            (&change.old.streamed, &change.new.streamed),
+            change.new.preview_only,
+        );
+    }
+
+    /// The session half of [`stream`](Self::stream) (`Terminals::show`),
+    /// after [`route_damage`](Self::route_damage).
+    pub(super) fn show_streamed(&self, w: WindowId, change: &VisibilityChange) {
+        if !change.restreams() {
+            return;
+        }
+        let Some(c) = self.connections.get(w) else {
+            return;
+        };
+        self.terminals.show(&c.link, &change.new.streamed);
+    }
+
+    /// Sends `ForegroundBusy` for every terminal in client `w`'s workspace
+    /// (all tabs, so closing a background tab can ask first) whose state
+    /// changed or was never sent. A window whose queue refuses one is marked
+    /// overflowed.
+    pub(super) fn poll_busy(&mut self, w: WindowId) {
+        let Some(Connection {
+            link,
+            role: Role::Window(s),
+            ..
+        }) = self.connections.get_mut(w)
+        else {
+            return;
+        };
+        let mut overflowed = false;
+        for t in &s.terms {
+            let Some(h) = self.terminals.get(*t) else {
+                continue;
+            };
+            let shell = self.status.board().shell_in_foreground(*t, h);
+            let busy = !shell;
+            if s.busy.insert(*t, busy) != Some(busy) {
+                let msg = ServerMsg::ForegroundBusy {
+                    term: (*t).into(),
+                    busy,
+                };
+                if !link.out.msg(msg) {
+                    overflowed = true;
+                    break;
+                }
+            }
+        }
+        let terms = &s.terms;
+        s.busy.retain(|t, _| terms.contains(t));
+        link.out.retain_busy(terms);
+        if overflowed {
+            self.connections.mark_overflowed(w);
+        }
+    }
+
+    /// Every `busy_poll`: busy flags, and tab titles that follow a folder
+    /// only the OS knows (a shell without OSC 7 changing directory).
+    pub(super) fn poll_busy_all(&mut self) {
+        for w in self.connections.window_ids() {
+            self.poll_busy(w);
+            // One `/proc` read per terminal not reporting OSC 7, per poll.
+            let terms = self.connections.terms_of(w);
+            self.observe_cwds(&terms);
+            if self.titles_changed(w)
+                && let Some(ws) = self.connections.workspace_of(w)
+            {
+                self.refresh(ws);
+            }
+        }
+    }
+
+    /// Whether client `w`'s tab titles differ from the last view it was sent.
+    pub(super) fn titles_changed(&self, w: WindowId) -> bool {
+        let Some(c) = self.connections.shows(w) else {
+            return false;
+        };
+        let Some(wk) = self.model.workspace(c.workspace) else {
+            return false;
+        };
+        let cwd_of = |t| self.io_cwd(t);
+        let inputs = ViewInputs {
+            cwd_of: &cwd_of,
+            status: self.status.board(),
+        };
+        // As the view sends them: at most `MAX_WORKSPACE_TERMINALS` tabs, each title cut.
+        wk.tabs.len().min(MAX_WORKSPACE_TERMINALS) != c.titles.len()
+            || wk
+                .tabs
+                .iter()
+                .zip(&c.titles)
+                .any(|(tab, sent)| WireName::cut(tab_title(tab, &self.model, &inputs)) != *sent)
+    }
+}

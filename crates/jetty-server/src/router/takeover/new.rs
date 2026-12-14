@@ -27,6 +27,9 @@
 //!
 //! `Ready.kept_layout` says whether the older server's workspace ids are valid here: true when a layout was restored
 //! and every one of its workspaces kept its id, unless every terminal had to go to "Recovered".
+//!
+//! The file stays whole: it is one sequence, the new server's stages in the order they run, each handler leading to
+//! the next or to the abort; only its takeover thread is its own module (`incoming`).
 
 use std::collections::BTreeSet;
 use std::sync::Arc;
