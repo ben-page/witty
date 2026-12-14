@@ -95,7 +95,7 @@ use jetty_platform::{
 };
 use jetty_pty::PtySpawner;
 use jetty_server::{Served, ServerConfig, ServerError, ServerLocks, run_with_shutdown};
-use jetty_server_app::{Composition, HookSocket, OnFailure, Services, compose};
+use jetty_server_app::{Composition, HookSocket, OnFailure, Services, ShellIntegration, compose};
 
 use crate::daemon::{daemonize, serve_exit};
 use crate::hook::{agent_adapters, claude_config, hook_client};
@@ -112,7 +112,7 @@ fn main() -> anyhow::Result<ExitCode> {
     match args.as_slice() {
         [] => daemonize(),
         #[cfg(target_os = "linux")]
-        [flag] if flag == TAKE_OVER_ARG => daemon::take_over(),
+        [flag] if flag == TAKE_OVER_ARG => Ok(daemon::take_over()),
         _ if let Some(run) = parse_foreground(&args) => serve_exit(serve(&run)),
         [cmd, adapter @ ..] if cmd == "hook" && adapter.len() <= 1 => {
             // The client prints nothing, not even an adapter's panic.
@@ -188,8 +188,8 @@ fn serve(run: &Foreground<'_>) -> anyhow::Result<()> {
     // After the lock and the main socket: a second server has exited by now,
     // so it never takes the hook socket. The router holds the agent host; it
     // stops when the last handle goes, after the router.
-    let services =
-        compose(&composition(&base, HookSocket::Bind)).context("compose the server's services")?;
+    let services = compose(&composition(&base, HookSocket::Bind, ShellIntegration::Now))
+        .context("compose the server's services")?;
     // A server the keeper started registers its terminals with it (ADR-0037). After the lock: a second server
     // that steps aside never connects.
     #[cfg(target_os = "linux")]
@@ -273,14 +273,20 @@ fn serve_held(
     served
 }
 
-/// The services' composition for `base`, the hook socket bound as `hook_socket` says.
-fn composition(base: &Base, hook_socket: HookSocket) -> Composition {
+/// The services' composition for `base`, the hook socket bound as `hook_socket` says and the shell integration
+/// installed as `shell_integration` says.
+fn composition(
+    base: &Base,
+    hook_socket: HookSocket,
+    shell_integration: ShellIntegration,
+) -> Composition {
     Composition {
         runtime: base.dir.clone(),
         state: base.state.clone(),
         claude: claude_config(),
         on_failure: OnFailure::RunWithout,
         hook_socket,
+        shell_integration,
     }
 }
 

@@ -379,6 +379,7 @@ fn start_keeping(
         channel: ours,
         old: old.pid(),
         bind_own: old.bind_own(),
+        install_integration: Box::new(|| None),
         fail_at: None,
         speaks: TAKEOVER_PROTO,
     };
@@ -706,6 +707,62 @@ fn nothing_is_read_before_released() {
     c.wait_screen(5, "hello five and more");
     assert!(!five.is_paused(), "resumed after Released");
     assert_eq!(c.screen_text(5).matches("and more").count(), 1);
+}
+
+/// The new server installs its shell integration scripts only once it holds the server: not before `Released`
+/// (an upgrade that aborts leaves the older server's under its shells), and before the first fresh shell the restore
+/// asked for starts, which runs with them.
+#[test]
+fn the_scripts_are_installed_after_released_and_before_any_shell_starts() {
+    let mut old = Old::start();
+    let scripts = tempfile::tempdir().expect("the scripts' folder");
+    let installs = Arc::new(Mutex::new(0_usize));
+    let mut new = start(&old, &[5], |_, upgrade| {
+        let (dir, installs) = (
+            scripts.path().join("shell-integration"),
+            Arc::clone(&installs),
+        );
+        upgrade.install_integration = Box::new(move || {
+            *installs.lock().expect("installs") += 1;
+            Some(jetty_pty::install_shell_integration(&dir).expect("install the scripts"))
+        });
+    });
+    new.peer.expect_hello();
+    // Terminal 6 ended before the upgrade: the keeper hands over 5 alone, and 6's leaf gets a fresh shell.
+    new.peer.hand_over(
+        &JsonLayoutCodec.encode(&layout(7)),
+        &SCREENS[..1],
+        &old.handed_fds(),
+    );
+    assert!(new.peer.ready());
+    assert_eq!(
+        *installs.lock().expect("installs"),
+        0,
+        "installed before Released"
+    );
+    assert!(
+        new.spawner.specs().is_empty(),
+        "a shell started before Released"
+    );
+
+    release(&mut old, &new.peer);
+    poll_until("the fresh shell", || !new.spawner.specs().is_empty());
+    assert_eq!(*installs.lock().expect("installs"), 1);
+    let want = scripts.path().join("shell-integration");
+    for (t, spec) in new.spawner.specs() {
+        let dir = spec
+            .env
+            .iter()
+            .find(|(k, _)| k == "JETTY_SHELL_INTEGRATION_DIR")
+            .map(|(_, v)| PathBuf::from(v));
+        assert_eq!(
+            dir.as_deref(),
+            Some(want.as_path()),
+            "terminal {t:?}'s shell"
+        );
+    }
+    let (ok, text) = new.keeper.result();
+    assert!(ok, "{text}");
 }
 
 /// The new server accepts nothing before `Released`: a window that connects meanwhile waits in the socket's queue,
@@ -1153,6 +1210,7 @@ mod real_pty {
             channel: ours,
             old: old.pid(),
             bind_own: old.bind_own(),
+            install_integration: Box::new(|| None),
             fail_at: None,
             speaks: jetty_protocol::handoff::TAKEOVER_PROTO,
         };

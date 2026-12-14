@@ -8,7 +8,7 @@ use std::ffi::OsString;
 use std::fmt;
 use std::fs::File;
 use std::os::unix::process::CommandExt;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode, ExitStatus, Stdio};
 use std::time::{Duration, Instant};
 
@@ -106,22 +106,33 @@ pub(crate) fn daemonize() -> anyhow::Result<ExitCode> {
 
 /// `jetty-server --take-over`, which a newer build's window runs to upgrade (ADR-0037): has the keeper start this
 /// executable as the server that takes over from the running one, and waits for the upgrade to end
-/// ([`keeper::take_over`]). Prints one line on stdout and exits 0 when the new server took over, [`keeper::EXIT_BUSY`]
-/// (75) when another upgrade is in progress, 1 when it did not happen (the line says why).
-///
-/// # Errors
-/// No state folder.
+/// ([`keeper::take_over`]). Prints exactly one line on stdout on every path, and exits 0 when the new server took
+/// over, [`keeper::EXIT_BUSY`] (75) when another upgrade is in progress, 1 when it did not happen (the line says why;
+/// with no state folder, "no state folder: <why>", and nothing is started).
 #[cfg(target_os = "linux")]
-pub(crate) fn take_over() -> anyhow::Result<ExitCode> {
-    let dir = state_dir()?;
-    create_private_dir_all(&dir).with_context(|| format!("create {}", dir.display()))?;
-    let log = dir.join("server.log");
-    let outcome = match runtime_dir().context("find the runtime folder") {
-        Ok(runtime) => keeper::take_over(&runtime, &dir, &log),
-        Err(e) => keeper::TookOver::Failed(format!("{e:#}")),
+pub(crate) fn take_over() -> ExitCode {
+    let outcome = match state_folder(state_dir()) {
+        Ok(dir) => {
+            let log = dir.join("server.log");
+            match runtime_dir().context("find the runtime folder") {
+                Ok(runtime) => keeper::take_over(&runtime, &dir, &log),
+                Err(e) => keeper::TookOver::Failed(format!("{e:#}")),
+            }
+        }
+        Err(line) => keeper::TookOver::Failed(line),
     };
     println!("{}", outcome.line());
-    Ok(ExitCode::from(outcome.exit_code()))
+    ExitCode::from(outcome.exit_code())
+}
+
+/// The state folder `dir` names (`state_dir`'s answer), made if missing; `Err` is the starter's line when there is
+/// none: "no state folder: " and why.
+#[cfg(target_os = "linux")]
+fn state_folder(dir: Result<PathBuf, PlatformError>) -> Result<PathBuf, String> {
+    let dir = dir.map_err(|e| format!("no state folder: {e}"))?;
+    create_private_dir_all(&dir)
+        .map_err(|e| format!("no state folder: create {}: {e}", dir.display()))?;
+    Ok(dir)
 }
 
 /// Has the keeper start the server as its child ([`keeper::start_server`]), the whole start
@@ -300,7 +311,27 @@ mod tests {
     use crate::USAGE;
     use crate::log::{Foreground, ForegroundLog, parse_foreground};
     use std::cell::Cell;
-    use std::path::PathBuf;
+
+    /// Without a state folder the starter's one line says so, whether no folder is named (no home) or the one named
+    /// cannot be made (a file stands where its parent goes); one that can be made is the folder.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn the_starters_line_without_a_state_folder() {
+        let line = state_folder(Err(PlatformError::NoHome)).unwrap_err();
+        assert!(
+            line.starts_with("no state folder: no home folder"),
+            "{line}"
+        );
+        assert_eq!(line.lines().count(), 1, "{line}");
+        let tmp = tempfile::tempdir().unwrap();
+        let file = tmp.path().join("file");
+        std::fs::write(&file, "").unwrap();
+        let line = state_folder(Ok(file.join("jetty"))).unwrap_err();
+        assert!(line.starts_with("no state folder: create "), "{line}");
+        let dir = tmp.path().join("state").join("jetty");
+        assert_eq!(state_folder(Ok(dir.clone())), Ok(dir.clone()));
+        assert!(dir.is_dir());
+    }
 
     #[test]
     fn the_daemonized_command_line_parses_as_a_foreground_run() {

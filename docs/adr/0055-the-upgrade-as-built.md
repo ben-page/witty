@@ -29,6 +29,12 @@ what is saved each workspace's, tab's and terminal's id, which every restore kee
   pid alone: a server started later with the old one's pid takes nothing from the upgrade and is given nothing back.
   An upgrade whose old server the keeper cannot ask (not connected, or no socketpair) is cancelled: both servers hear
   `TakeOverDone { ok: false }`, and neither is retired.
+- **The new server installs its shell integration scripts only once it holds the server (#520).** The scripts live
+  in the runtime folder, which both builds share, and the old server's shells load them from there. Taking over, the
+  new server's takeover thread installs them after `Released`, once the listeners are its own, and before it reports
+  them to the router, so before any shell of its own starts; starting as a plain server (nothing to take over from),
+  once its locks are taken; answered `Busy`, never. An upgrade that aborts leaves the old build's scripts under the
+  old server's shells.
 - **Upgrade… is offered only for a server the keeper lists with a takeover version** (`ServerInfo`, which a server
   sends once it knows whether it can hand itself over: as it starts serving, or, as an upgrade's new server, once it
   took over); for any other the banner keeps Restart Now… (ADR-0015).
@@ -202,9 +208,9 @@ A new build keeps reading what an older build writes; each item changes only by 
   keeper reads by index, and removing the variant would make it read the next one, `TakeOverResult`, as `End`.
 - **The starter, `jetty-server --take-over`**, run from a newer window: exactly one line on stdout, and exit 0 (the
   new server took over; the keeper's line, such as "The new build took over 2 terminals."), 75 (`TAKE_OVER_BUSY`,
-  `EX_TEMPFAIL`: "an upgrade is already in progress"; ask again after it), 1 (it did not happen, the line says why; a
-  server may still run, the old one or a plain new one, so the window connects without starting one) or 2 (any other
-  arguments: usage). The one exception: with no state folder it exits 1 and prints no line.
+  `EX_TEMPFAIL`: "an upgrade is already in progress"; ask again after it), 1 (it did not happen, the line says why;
+  a server may still run, the old one or a plain new one, so the window connects without starting one; with no state
+  folder the line is "no state folder: " and why, and nothing is started) or 2 (any other arguments: usage).
 
 ## Alternatives considered
 - **A fixed handoff socket on the old server.** A second endpoint with its own peer checks and stale-file rules; the
@@ -274,6 +280,11 @@ A new build keeps reading what an older build writes; each item changes only by 
 - As after a crash, a terminal taken over has no shell-integration nonce, so its marks are never trusted (#426).
 
 ## Revisions
+- 2026-12-13 (#520). Decision, "A cross-build contract", the starter item's last sentence, removed: "The one
+  exception: with no state folder it exits 1 and prints no line." Added, in "How the servers meet", the item on the
+  shell integration scripts. Why: the new server installed its scripts as it started, before any lock, so an upgrade
+  that then aborted left the new build's scripts under the old server's shells; and a starter with no state folder
+  printed no line where the window reads one.
 - 2026-12-13 (#520). Decision, "How the servers meet", the first item's last sentence, replaced: "One upgrade runs at
   a time: a second `TakeOver` is answered `Busy`." Added, in "A server failing mid-upgrade", the item on a new server
   hung past `TAKEOVER_BOUND`, and in "Every bound", the Keeper item. Why: a new server hung after `TakeOver` held the

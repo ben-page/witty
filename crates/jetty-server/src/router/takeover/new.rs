@@ -33,6 +33,7 @@ use jetty_core::{
 use jetty_platform::{SeqStream, claim_listener};
 use jetty_protocol::WireText;
 use jetty_protocol::handoff::Takeover;
+use jetty_pty::IntegrationDir;
 
 use super::incoming::{self, IncomingEvent, LayoutIn, Received};
 use super::peer::send;
@@ -99,6 +100,7 @@ impl Router {
             channel,
             old,
             bind_own,
+            install_integration,
             fail_at,
             speaks,
         } = upgrade;
@@ -130,6 +132,7 @@ impl Router {
             keeper: self.terminals.keeper(),
             loader: self.persist.loader(),
             bind_own,
+            install_integration,
             ready: ready_rx,
         };
         if let Err(e) = incoming::spawn(id, channel, cx, self.takeover.tx.clone()) {
@@ -151,8 +154,14 @@ impl Router {
                 }
                 tracing::info!("the old server released everything");
             }
-            IncomingEvent::Bound(Ok(listeners)) => self.take_over_listening(listeners),
-            IncomingEvent::Bound(Err(why)) => {
+            IncomingEvent::Bound {
+                listeners: Ok(listeners),
+                integration,
+            } => self.take_over_listening(listeners, integration),
+            IncomingEvent::Bound {
+                listeners: Err(why),
+                ..
+            } => {
                 self.abort_incoming(&format!("no listener to serve on: {why}"));
             }
             IncomingEvent::Failed(why) => self.abort_incoming(&why),
@@ -297,14 +306,16 @@ impl Router {
         Ok(kept)
     }
 
-    /// The older server let go of everything and `listeners` are this server's: every terminal resumes, the
-    /// listening starts, a plain attach waits for the relaunched windows (`reattach`), the fresh shells start and
-    /// the keeper is told. A listener that cannot start is an abort, though nothing is told to the older server,
-    /// which has gone.
-    fn take_over_listening(&mut self, listeners: Listeners) {
+    /// The older server let go of everything and `listeners` are this server's: new shells load the shell
+    /// integration scripts `integration` installed, every terminal resumes, the listening starts, a plain attach
+    /// waits for the relaunched windows (`reattach`), the fresh shells start and the keeper is told. A listener that
+    /// cannot start is an abort, though nothing is told to the older server, which has gone.
+    fn take_over_listening(&mut self, listeners: Listeners, integration: Option<IntegrationDir>) {
         let Some(mut incoming) = self.takeover.incoming.take() else {
             return;
         };
+        // Before any shell of this server starts: the fresh shells below, and any a window asks for once listening.
+        self.terminals.set_integration_dir(integration);
         let Listeners {
             server,
             hooks,

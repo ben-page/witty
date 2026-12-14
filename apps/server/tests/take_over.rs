@@ -103,3 +103,34 @@ fn an_upgrade_takes_the_old_servers_terminal_over() {
     assert!(new.stop(LIVENESS), "the new server kept running");
     assert!(keeper.exits_within(LIVENESS), "{}", keeper_log(tmp.path()));
 }
+
+/// A starter without a state folder still prints exactly one line, which says so, and exits 1: its state folder
+/// cannot be made (a file stands where its parent should be), so it starts nothing and asks no keeper.
+#[test]
+fn a_starter_without_a_state_folder_prints_one_line() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let runtime = runtime_dir(tmp.path(), "run");
+    let blocked = tmp.path().join("not-a-folder");
+    std::fs::write(&blocked, "").expect("a file where the state folder's parent goes");
+    let out = support::server_command(tmp.path(), &runtime)
+        .arg("--take-over")
+        .env("XDG_STATE_HOME", &blocked)
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .output()
+        .expect("run the starter");
+    let printed = stdout(&out);
+    assert_eq!(
+        out.status.code(),
+        Some(1),
+        "{printed}{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert_eq!(printed.lines().count(), 1, "{printed:?}");
+    assert!(printed.ends_with('\n'), "{printed:?}");
+    assert!(printed.starts_with("no state folder: "), "{printed:?}");
+    assert!(
+        !runtime.join("jetty").join("keeper.sock").exists(),
+        "a keeper was started"
+    );
+}

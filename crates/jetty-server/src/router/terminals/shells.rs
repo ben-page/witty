@@ -51,6 +51,11 @@ impl Shells {
         self.integration = integration;
     }
 
+    /// The integration scripts are in `dir` from now on (`None`: new shells start without them).
+    pub(super) fn set_integration_dir(&mut self, dir: Option<IntegrationDir>) {
+        self.integration_dir = dir;
+    }
+
     /// The emulator settings of new terminals, and of those taken over.
     pub(super) fn emulator(&self) -> EmulatorSettings {
         self.emulator

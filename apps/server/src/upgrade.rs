@@ -11,6 +11,11 @@
 //! listeners, the terminals a crashed server left taken from the keeper. When another upgrade is in progress, it
 //! exits (the starter was told so). A takeover that does not happen exits 1 at once, dropping nothing (see
 //! `run_server`).
+//!
+//! It installs this build's shell integration scripts only once it holds the server: taking over, after the older
+//! server said `Released` (the takeover thread, through [`Upgrade::install_integration`]); starting plain, once its
+//! locks are taken. Until then the scripts in the runtime folder are the older server's, under its shells, and an
+//! upgrade that aborts, or another in progress, leaves them so.
 
 use std::os::fd::OwnedFd;
 use std::os::unix::ffi::OsStringExt;
@@ -23,7 +28,9 @@ use jetty_platform::{
     Listener, PlatformError, SeqStream, connect_at, launch, listen_at, lock_server,
 };
 use jetty_server::{BindOwn, Listeners, Upgrade};
-use jetty_server_app::{HOOK_SOCKET, HookSocket, Services, compose};
+use jetty_server_app::{
+    HOOK_SOCKET, HookSocket, Services, ShellIntegration, compose, install_integration,
+};
 
 use crate::keeper::{self, KeeperLink, TAKE_OVER_WAIT, TakeOverAnswer};
 use crate::state_lock::{LOCK_WAIT, pause_until, take_lock, take_state_lock};
@@ -40,9 +47,14 @@ const SOCKET_RETRY: Duration = Duration::from_millis(20);
 /// # Errors
 /// The services could not be composed, or, starting as a plain server, as `serve` does.
 pub(crate) fn serve(base: Base) -> anyhow::Result<()> {
-    // The hook socket is the older server's until it lets go: it is given to the agent host later.
-    let services =
-        compose(&composition(&base, HookSocket::Later)).context("compose the server's services")?;
+    // The hook socket and the shell integration scripts are the older server's until it lets go: the hook socket
+    // is given to the agent host later, and the scripts are installed once this server holds the server.
+    let services = compose(&composition(
+        &base,
+        HookSocket::Later,
+        ShellIntegration::Later,
+    ))
+    .context("compose the server's services")?;
     let Some(link) = keeper::link(true, &base.dir, services.inbox.keeper_events()) else {
         tracing::info!("no keeper to broker an upgrade; starting as a plain server");
         return serve_plain(base, services, None);
@@ -96,6 +108,10 @@ fn take_over(
         channel: SeqStream::from(channel),
         old,
         bind_own: bind_own(base.dir.clone(), base.socket.clone(), base.state.clone()),
+        install_integration: {
+            let runtime = base.dir.clone();
+            Box::new(move || install_integration(&runtime))
+        },
         fail_at: fail_at(),
         speaks: speaks(),
     };
@@ -129,15 +145,17 @@ fn speaks() -> u32 {
 }
 
 /// Starts as a plain server, with `services` composed for an upgrade: its own locks and listeners, then its own
-/// hook socket. The router takes the terminals a crashed server left from the keeper, as at any start.
+/// shell integration scripts and hook socket. The router takes the terminals a crashed server left from the keeper,
+/// as at any start.
 fn serve_plain(
     base: Base,
-    services: Services,
+    mut services: Services,
     link: Option<&Arc<KeeperLink>>,
 ) -> anyhow::Result<()> {
     let Some(held) = take_locks(&base)? else {
         return Ok(());
     };
+    services.integration_dir = install_integration(&base.dir);
     match listen_at(&base.dir.join(HOOK_SOCKET)) {
         Ok(hooks) => {
             if !services.agents.listen_hooks(hooks) {

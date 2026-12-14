@@ -26,6 +26,7 @@ use std::time::Instant;
 
 use crossbeam_channel::Sender;
 use jetty_core::TerminalId;
+use jetty_pty::IntegrationDir;
 use jetty_term::TermEvent;
 use jetty_term::ports::{
     AdoptSpec, EmulatorSettings, PtyError, SpawnSpec, TerminalIo, TerminalSink, TerminalSpawner,
@@ -148,6 +149,12 @@ impl Terminals {
         integration: bool,
     ) {
         self.shells.set(shell, fallback, emulator, integration);
+    }
+
+    /// The integration scripts installed after the start (an upgrade's new server installs them once it holds the
+    /// server): new shells load them from `dir`.
+    pub(super) fn set_integration_dir(&mut self, dir: Option<IntegrationDir>) {
+        self.shells.set_integration_dir(dir);
     }
 
     /// Starts terminal `id`'s shell in `cwd` with `env` (see

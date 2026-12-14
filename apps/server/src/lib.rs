@@ -60,6 +60,17 @@ pub enum HookSocket {
     Later,
 }
 
+/// When the shell integration scripts are installed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ShellIntegration {
+    /// [`compose`] installs them in the runtime folder.
+    Now,
+    /// The caller installs them later ([`install_integration`]), once it holds the server: an upgrade's new server,
+    /// whose scripts would otherwise replace the older server's under its shells while the upgrade can still abort
+    /// (ADR-0055). [`Services::integration_dir`] is `None` until then.
+    Later,
+}
+
 /// What differs between the callers of [`compose`].
 #[derive(Clone, Debug)]
 pub struct Composition {
@@ -76,6 +87,8 @@ pub struct Composition {
     pub on_failure: OnFailure,
     /// When the hook socket is bound.
     pub hook_socket: HookSocket,
+    /// When the shell integration scripts are installed.
+    pub shell_integration: ShellIntegration,
 }
 
 impl Composition {
@@ -101,6 +114,7 @@ impl Composition {
             }),
             on_failure: OnFailure::Fail,
             hook_socket: HookSocket::Bind,
+            shell_integration: ShellIntegration::Now,
         }
     }
 }
@@ -115,29 +129,29 @@ pub struct Services {
     pub inbox: RouterInbox,
     /// The hook socket's path for the terminals' environment.
     pub hook_socket: Option<String>,
-    /// The installed shell integration scripts.
+    /// The installed shell integration scripts; `None` when they could not be installed, or are installed later
+    /// ([`ShellIntegration::Later`]).
     pub integration_dir: Option<IntegrationDir>,
 }
 
 /// Builds the server's services as `c` says: the shell integration folder in
-/// `c.runtime`, the agent host (Claude Code and generic adapters, the consent
-/// store in `c.state`, the hook socket in `c.runtime`, bound now or given
-/// later as `c.hook_socket` says) and the git context host.
+/// `c.runtime`, installed now or later as `c.shell_integration` says, the agent
+/// host (Claude Code and generic adapters, the consent store in `c.state`, the
+/// hook socket in `c.runtime`, bound now or given later as `c.hook_socket`
+/// says) and the git context host.
 ///
 /// # Errors
 /// Under [`OnFailure::Fail`], when the shell integration cannot be installed,
 /// the hook socket cannot be bound, or the agent host cannot start. Under
 /// [`OnFailure::RunWithout`] it does not fail.
 pub fn compose(c: &Composition) -> anyhow::Result<Services> {
-    let integration_dir = match install_shell_integration(&c.runtime.join(SHELL_INTEGRATION)) {
-        Ok(dir) => Some(dir),
-        Err(e) if c.on_failure == OnFailure::Fail => {
-            return Err(e).context("install shell integration");
-        }
-        Err(e) => {
-            tracing::warn!(error = %e, "could not install shell integration; shells start without it");
-            None
-        }
+    let integration_dir = match c.shell_integration {
+        ShellIntegration::Later => None,
+        ShellIntegration::Now if c.on_failure == OnFailure::Fail => Some(
+            install_shell_integration(&c.runtime.join(SHELL_INTEGRATION))
+                .context("install shell integration")?,
+        ),
+        ShellIntegration::Now => install_integration(&c.runtime),
     };
     let inbox = RouterInbox::new();
     let (agents, hook_socket) = start_agents(c, &inbox.agent_events())?;
@@ -151,6 +165,17 @@ pub fn compose(c: &Composition) -> anyhow::Result<Services> {
         hook_socket,
         integration_dir,
     })
+}
+
+/// Installs the shell integration scripts in the runtime folder `runtime`; `None` when they cannot be (logged: shells
+/// then start without them).
+#[must_use]
+pub fn install_integration(runtime: &Path) -> Option<IntegrationDir> {
+    install_shell_integration(&runtime.join(SHELL_INTEGRATION))
+        .inspect_err(|e| {
+            tracing::warn!(error = %e, "could not install shell integration; shells start without it");
+        })
+        .ok()
 }
 
 /// Every adapter the server registers: Claude Code when its config folder is
@@ -415,6 +440,32 @@ mod tests {
         let spec = Composition::bench_with(&run2, &state, None);
         fs::write(spec.runtime.join(SHELL_INTEGRATION), b"not a folder").unwrap();
         assert!(compose(&spec).is_err());
+    }
+
+    /// An upgrade's new server installs the scripts itself once it holds the server: composing for it installs
+    /// none, and [`install_integration`] installs them where `Now` would.
+    #[test]
+    fn a_later_shell_integration_installs_nothing_until_asked() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (runtime, state) = folders(tmp.path(), "run");
+        let spec = Composition {
+            on_failure: OnFailure::RunWithout,
+            shell_integration: ShellIntegration::Later,
+            ..Composition::bench_with(&runtime, &state, None)
+        };
+        let services = compose(&spec).expect("the services");
+        assert!(services.integration_dir.is_none());
+        assert!(!runtime.join(SHELL_INTEGRATION).exists(), "installed early");
+        drop(services);
+        let dir = install_integration(&runtime).expect("the scripts install");
+        assert_eq!(dir.path(), runtime.join(SHELL_INTEGRATION));
+        assert!(
+            runtime
+                .join(SHELL_INTEGRATION)
+                .join("bash")
+                .join("jetty.bash")
+                .is_file()
+        );
     }
 
     /// After an upgrade in place `/proc/self/exe` reads

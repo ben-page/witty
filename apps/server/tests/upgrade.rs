@@ -282,6 +282,59 @@ fn an_aborted_upgrade_leaves_the_old_server_working() {
     assert!(keeper.exits_within(LIVENESS), "{}", keeper_log(tmp.path()));
 }
 
+/// The new server installs its shell integration scripts only once it holds the server: an upgrade that aborts
+/// leaves the old server's scripts under its shells (a marker line written into one stays), and an upgrade that
+/// succeeds replaces them with its own.
+#[test]
+fn an_aborted_upgrade_leaves_the_old_builds_shell_scripts() {
+    require_keeper();
+    require_client();
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let runtime = runtime_dir(tmp.path(), "run");
+    let (mut sandbox, old_pid, old, _window) = old_server(tmp.path(), &runtime);
+    let keeper = sandbox.keeper();
+    let script = runtime
+        .join("jetty")
+        .join("shell-integration")
+        .join("bash")
+        .join("jetty.bash");
+    let installed = std::fs::read_to_string(&script).expect("the old server installed its scripts");
+    let marked = format!("{installed}# the old build's\n");
+    std::fs::write(&script, &marked).expect("mark the old build's script");
+
+    let out = starter(tmp.path(), &runtime, &[("JETTY_TAKEOVER_FAIL", "restore")]);
+    assert_eq!(
+        out.status.code(),
+        Some(1),
+        "{}{}",
+        stdout(&out),
+        logs(tmp.path())
+    );
+    assert!(
+        stdout(&out).contains("injected at restore"),
+        "{}",
+        stdout(&out)
+    );
+    assert!(
+        std::fs::read_to_string(&script).expect("the script") == marked,
+        "the aborted upgrade replaced the old build's script"
+    );
+
+    upgrade(tmp.path(), &runtime, 1);
+    assert!(
+        std::fs::read_to_string(&script).expect("the script") == installed,
+        "the upgrade that took over did not install its scripts"
+    );
+    assert!(
+        old.exits_within(LIVENESS),
+        "the old server kept running; {}",
+        logs(tmp.path())
+    );
+    let (_new_pid, new) = server_at(&runtime, Some(old_pid));
+    assert!(new.stop(LIVENESS), "the new server kept running");
+    assert!(keeper.exits_within(LIVENESS), "{}", keeper_log(tmp.path()));
+}
+
 /// A program that does not read its input, with more pasted than its terminal's PTY holds: the paste waits in the old
 /// server's writer, which an upgrade would cut off when the old server exits. The old server waits for it, then
 /// aborts the upgrade and keeps it; the program, once it reads, gets every byte of it. Once nothing waits, the next

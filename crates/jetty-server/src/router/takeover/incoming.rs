@@ -3,8 +3,9 @@
 //! router state: it says `Hello`, receives the state part (or the older server's refusal of it, and then reads the
 //! layouts from disk), takes the terminals from the keeper and reports them; on the router's word it says `Ready`,
 //! waits for `Released`, then for the listeners (those handed over, or its own, bound once the older server has
-//! exited), reporting each step ([`TakeoverMsg::Incoming`]). Its reads block: the router bounds each stage and shuts
-//! the channel down when a bound passes or it gives up, which ends a read here at once.
+//! exited), and, holding them, installs this build's shell integration scripts, reporting each step
+//! ([`TakeoverMsg::Incoming`]). Its reads block: the router bounds each stage and shuts the channel down when a bound
+//! passes or it gives up, which ends a read here at once.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
@@ -18,12 +19,13 @@ use jetty_core::{SavedLayout, TerminalId};
 use jetty_platform::{ProcessHandle, SeqStream, listener_from_fd, recv_with_fds};
 use jetty_protocol::handoff::{TAKEOVER_MAX_FDS, Takeover, decode};
 use jetty_protocol::keeper::KEEPER_MAX_PACKET;
+use jetty_pty::IntegrationDir;
 
 use super::TakeoverMsg;
 use super::peer::send;
 use crate::persist::{LayoutLoader, STORE_WAIT};
 use crate::router::RouterMsg;
-use crate::{BindOwn, Listeners, Orphan, ServerLocks, TerminalKeeper};
+use crate::{BindOwn, InstallIntegration, Listeners, Orphan, ServerLocks, TerminalKeeper};
 
 /// How long the new server waits for the older server's process to exit once it let go of everything, before it
 /// binds listeners of its own (or takes over after a `Ready` the older server answered by exiting).
@@ -39,8 +41,12 @@ pub(crate) enum IncomingEvent {
     Received(Box<Received>),
     /// The older server said `Released`, or exited after `Ready`: it let go of everything. The listeners follow.
     Released,
-    /// The listeners to serve on, or why there are none.
-    Bound(Result<Listeners, String>),
+    /// The listeners to serve on, or why there are none, and this build's shell integration scripts, installed once
+    /// the listeners were this server's (`None` without listeners, or when they could not be installed).
+    Bound {
+        listeners: Result<Listeners, String>,
+        integration: Option<IntegrationDir>,
+    },
     /// The takeover cannot go on: the older server refused, closed the channel or broke the protocol.
     Failed(String),
 }
@@ -50,8 +56,14 @@ impl fmt::Debug for IncomingEvent {
         match self {
             Self::Received(r) => write!(f, "Received({} terminals)", r.terminals.len()),
             Self::Released => f.write_str("Released"),
-            Self::Bound(Ok(_)) => f.write_str("Bound"),
-            Self::Bound(Err(why)) | Self::Failed(why) => write!(f, "Failed({why})"),
+            Self::Bound {
+                listeners: Ok(_), ..
+            } => f.write_str("Bound"),
+            Self::Bound {
+                listeners: Err(why),
+                ..
+            }
+            | Self::Failed(why) => write!(f, "Failed({why})"),
         }
     }
 }
@@ -84,6 +96,8 @@ pub(super) struct Context {
     pub(super) keeper: Arc<dyn TerminalKeeper>,
     pub(super) loader: LayoutLoader,
     pub(super) bind_own: BindOwn,
+    /// Installs the shell integration scripts, once the listeners are this server's.
+    pub(super) install_integration: InstallIntegration,
     /// The router's word to say `Ready`, with its `kept_layout`; disconnected when the router gave up.
     pub(super) ready: Receiver<bool>,
 }
@@ -197,7 +211,16 @@ fn converse(
         }
         (cx.bind_own)()
     };
-    report(IncomingEvent::Bound(bound));
+    // Only now, holding the server: until `Released` the older server's scripts serve its shells, and an upgrade that
+    // aborts must leave them so. Before `Bound`, so before any shell of this server starts.
+    let integration = match bound {
+        Ok(_) => (cx.install_integration)(),
+        Err(_) => None,
+    };
+    report(IncomingEvent::Bound {
+        listeners: bound,
+        integration,
+    });
     Ok(())
 }
 

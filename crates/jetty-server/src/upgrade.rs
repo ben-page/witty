@@ -1,9 +1,10 @@
 //! What a newer build's server needs to take over from an older one (ADR-0037, "The handoff"), besides its
 //! configuration: the channel the keeper paired it with, the older server's pid, how to bind its own listeners
-//! when it is handed none, and (for the abort tests only) where to give up on purpose. [`take_over`](crate::take_over)
-//! runs it.
+//! when it is handed none, how to install its shell integration once it holds the server, and (for the abort tests
+//! only) where to give up on purpose. [`take_over`](crate::take_over) runs it.
 
 use jetty_platform::{Listener, SeqStream};
+use jetty_pty::IntegrationDir;
 
 use crate::ServerLocks;
 
@@ -24,6 +25,12 @@ pub struct Listeners {
 /// older server said `Released` and its process exited (or a bound waiting for that passed), on the takeover
 /// thread: it may wait, bounded, for the locks.
 pub type BindOwn = Box<dyn FnOnce() -> Result<Listeners, String> + Send>;
+
+/// Installs this build's shell integration scripts, `None` when they could not be (logged: shells then start
+/// without them). Called once, on the takeover thread, after the older server said `Released` and this server holds
+/// its listeners, before any shell starts: until then the older server's scripts serve its shells, and an upgrade
+/// that aborts leaves them so (ADR-0055).
+pub type InstallIntegration = Box<dyn FnOnce() -> Option<IntegrationDir> + Send>;
 
 /// A point of the takeover where the new server gives up on purpose: the abort tests' fault injection
 /// (`jetty-server-app`'s `takeover-faults` feature). A shipped server never sets one.
@@ -80,6 +87,8 @@ pub struct Upgrade {
     pub old: u32,
     /// Binds this server's own listeners, when the older server hands none over.
     pub bind_own: BindOwn,
+    /// Installs this server's shell integration scripts once it holds the server.
+    pub install_integration: InstallIntegration,
     /// Where to give up on purpose; `None` in a shipped server.
     pub fail_at: Option<TakeoverStage>,
     /// The takeover version this server says in `Hello` and expects in `Welcome`: `TAKEOVER_PROTO` in a shipped

@@ -69,4 +69,4 @@ pub use persist::STORE_WAIT;
 pub use router::{AgentEvents, NoAgents, RouterInbox};
 pub use run::{Served, run, run_with_shutdown, take_over};
 pub use shell::shell_choice;
-pub use upgrade::{BindOwn, Listeners, TakeoverStage, Upgrade};
+pub use upgrade::{BindOwn, InstallIntegration, Listeners, TakeoverStage, Upgrade};
