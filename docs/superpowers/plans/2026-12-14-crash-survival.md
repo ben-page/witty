@@ -408,3 +408,57 @@ dependency of jetty-platform). No new dependency.
       that holds it.
 - [ ] Remove the worktree and the `plan/crash-survival` branch. Report the ledger and the counts, with Review Focus 5
       marked NOT MEASURED.
+
+## Ledger of rulings
+
+Executed on `plan/crash-survival` from base 280bf174, rebased onto 3257c3b4 before landing.
+
+**Task 0.** `git log aba7ddb1..main` over the plan's paths was empty, and every cited file:line matched (±1). rustix
+1.1.6 has `SendFlags::DONTWAIT`. `live_settings.rs` sets nothing on the model. The keeper caps restarts at
+`MAX_RESTARTS = 3` per `RESTART_WINDOW = 600 s` (`apps/keeper/src/table.rs`), so Review Focus 4 is bounded: a restore
+that panics on every start gets three restarts, after which the keeper lets every program go. The gate at base:
+Passed: 5948, Failed: 0. After the rebase: Passed: 6149, Failed: 0, 40 ignored; script suites Passed: 251, Failed: 0;
+cargo deny ok; the untouched check prints nothing.
+
+**Rulings** (deviation, reason, cost if wrong):
+1. Task 1's keeper count command (`--lib keeper`) matched 0 tests, because the keeper module is in the `jetty-server`
+   bin. Counted with `--bin jetty-server keeper::tests` instead (18 before, 18 after). Cost: none; the moved test
+   names hash equal at base and head.
+2. Task 1 added `pub(super)` only in `takeover/support.rs`: child test modules already see their parent's private
+   fixtures. Cost: none.
+3. The plan wrongly said `an_adopted_leaf_keeps_its_id_and_holds_nothing`'s leaf has no `held`. It had
+   `held: Some("npm test")` and asserted `None`, which pinned #576's bug. The `held` line was dropped; the new tests
+   pin `held` → `Some`. Cost: one fixture line.
+4. Task 5's "both held" was read as "the router holds both terminals", not "a held command". Cost: one assertion.
+5. Task 6's tests count `TermExited` on a cloned inbox as the drop signal, as well as kills. The scripted terminal's
+   drop ends it without counting a kill, so the brief's "kills 2" read `[0, 0]` under the break. Cost: none; the
+   reviewer confirmed the drop sends `TermExited`.
+6. `after_escape` contains the whole `after_panic(None, ..)` call, not only `keeps()` and the leave, because it must
+   never unwind and `end_after_panic` has uncontained steps. Cost: none; it is stricter.
+7. The incoming-takeover escape test calls `Router::begin_incoming` directly. No harness existed, and no production
+   hook was added. `run_takeover`'s wiring through the guard is not pinned: no seam panics on the router thread
+   outside a turn.
+8. A late orphan is closed only when a terminal this server holds has its id with another program, or when
+   `recover_late` refuses it. An id this server issued whose terminal has already ended is taken over. Refusing every
+   issued id would also refuse the ids a reserving restore keeps free. Cost: none found.
+9. The link's ordering test passes deterministically under correct code. Whether it catches the "skip the count
+   check" break depends on timing: it did in 30 of 30 runs. A deterministic catch would need a seam in the send
+   path. Cost: the break could slip past a rare run.
+10. The final review found that a late orphan still in the inbox when the loop ends `Clean` was dropped unclosed,
+    which this branch introduced. It is fixed: the exit's drains close it in the keeper. Cost: a small change to the
+    exit path, tested.
+11. One fix-wave commit failed clippy on its own. Its follow-up was folded into it before landing, so every commit
+    passes the gate. Cost: a local rewrite of this unlanded branch only.
+12. The decision table's boundaries are the plan's, and the owner approved the plan when it landed (280bf174). The
+    retirement treats them as ruled, not as open boundaries to bring back.
+
+**Accepted without change** (each review triaged them as not blocking): overlapping test names in the adoption tests;
+untested fallbacks (a recovery restore that itself panics; `recover_late` into an attached "Recovered"; the link's
+failed-send wake-up of a waiting `flush`); a lost link reporting `whole: false` and so renumbering fresh shells for
+nothing; `end_after_panic` running twice when one of its uncontained steps panics without a keeping keeper; the
+direct-send test catching "always queue" only by timing; skipping the optional upgrade test for a held command, since
+no upgrade test carries `held`. NOT MEASURED: Review Focus 5, a real `SIGKILL` end to end.
+
+**Residuals** go to one issue, filed at landing: Review Focus 3, the id collision with the keeper's id-keyed table; a
+late orphan left unseen when an upgrade then aborts; "Recovered" naming after a user-named one or a second crash;
+Review Focus 4's three restarts; and sizing `QUEUE_CAP` against `RLIMIT_NOFILE`.
