@@ -2353,6 +2353,42 @@ fn no_switch_while_a_tab_is_dragged() {
 }
 
 #[test]
+fn a_shift_gesture_begun_off_the_bar_switches_no_tab_on_it() {
+    let all = five_tabs();
+    let mut bar = Bar::new(TabStyle::Scroll, &[]);
+    bar.active = 2;
+    settle(&mut bar, &all);
+    let touch = |phase, y: f32, modifiers| egui::Event::MouseWheel {
+        unit: egui::MouseWheelUnit::Point,
+        delta: vec2(0.0, y),
+        phase,
+        source: egui::MouseWheelSource::Trackpad,
+        modifiers,
+    };
+    let below = pos2(300.0, 300.0);
+    assert!(!bar.rects.iter().any(|r| r.contains(below)), "off the bar");
+    let on_bar = bar.rects[2].center();
+    let mut picked = vec![
+        bar.step(&all, vec![egui::Event::PointerMoved(below)]),
+        // Shift held as the gesture begins over a pane.
+        bar.step(
+            &all,
+            vec![touch(egui::TouchPhase::Start, 0.0, egui::Modifiers::SHIFT)],
+        ),
+        bar.step(&all, vec![egui::Event::PointerMoved(on_bar)]),
+    ];
+    // On the bar, Shift is let go; the swipe goes on, a notch's worth a
+    // frame.
+    for _ in 0..3 {
+        picked.push(bar.step(
+            &all,
+            vec![touch(egui::TouchPhase::Move, -40.0, egui::Modifiers::NONE)],
+        ));
+    }
+    assert_eq!(commands(picked), vec![]);
+}
+
+#[test]
 fn a_touchpad_swipe_sideways_does_not_finish_a_notch() {
     let all = five_tabs();
     let mut bar = Bar::new(TabStyle::Scroll, &[]);
@@ -2384,8 +2420,8 @@ fn a_notch_after_a_click_steps_from_the_clicked_tab() {
     settle(&mut bar, &all);
     let up = notches(vec2(0.0, 1.0), egui::Modifiers::NONE);
     let at = bar.rects[0].center();
-    // Down then back up before any answer; both answers land in one frame,
-    // so tab 0 stays active throughout.
+    // Down then back up; this bar's frames send no `Synced`, so each notch
+    // steps from the latest pick while tab 0 stays active.
     let picked = vec![
         bar.step(&all, vec![egui::Event::PointerMoved(at)]),
         bar.step(&all, vec![notch_down()]),
@@ -2398,7 +2434,7 @@ fn a_notch_after_a_click_steps_from_the_clicked_tab() {
             Command::SelectTab(TabId::from(0))
         ]
     );
-    // The user clicks tab 1 and the server answers it.
+    // The user clicks tab 1, and the view shows it active.
     let on_1 = bar.rects[1].center();
     let picked = click(&mut bar, &all, on_1);
     assert_eq!(commands(picked), vec![Command::SelectTab(TabId::from(1))]);

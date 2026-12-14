@@ -12,8 +12,10 @@
 //! finish a notch. Down is the next tab.
 //!
 //! A touchpad gesture (`TouchPhase::Start` to `End` or `Cancel`) latches
-//! its modifiers the way egui does: `Start` takes the event's, each later
-//! event adds its own (a modifier let go mid gesture stays held, one pressed
+//! its modifiers the way egui does, wherever the pointer is (off the bar
+//! its events update the latch and nothing else, see
+//! [`TabWheel::leave`]): `Start` takes the event's, each later event adds
+//! its own (a modifier let go mid gesture stays held, one pressed
 //! joins), and `End` or `Cancel` clears them. Every event inside the gesture
 //! counts with the latched modifiers, so Shift released mid swipe does not
 //! turn the rest of the swipe into notches. Outside a gesture (a mouse wheel
@@ -224,15 +226,26 @@ impl TabWheel {
         None
     }
 
-    /// The pointer left the bar: the notch fraction and the gesture's
-    /// latched modifiers are dropped. The latch goes because a gesture's
-    /// `End` that arrives off the bar is never seen, and one that goes on
-    /// when the pointer returns is read afresh, by its own modifiers. The
-    /// pick stays: it is recorded where the window sends it and ended by the
-    /// server's `Synced`, wherever the pointer is.
-    pub(super) fn leave(&mut self) {
+    /// The pointer is off the bar this frame: the notch fraction is
+    /// dropped, and the frame's wheel `events` at input time `now` only
+    /// update the touchpad gesture's latch, so a gesture that began off the
+    /// bar, or ends off it, is latched as egui latches it. The pick stays:
+    /// it is recorded where the window sends it and ended by the server's
+    /// `Synced`, wherever the pointer is. It scans the events once and
+    /// allocates nothing.
+    pub(super) fn leave(&mut self, events: &[Event], now: f64) {
         self.accum = WheelAccum::default();
-        self.gesture = Gesture::default();
+        for e in events {
+            if let &Event::MouseWheel {
+                phase,
+                source,
+                modifiers,
+                ..
+            } = e
+            {
+                self.gesture.event(now, phase, source, modifiers);
+            }
+        }
     }
 
     /// The window sent `SelectTab` for `tab`, then `Sync` with `id`: `tab`
@@ -485,14 +498,24 @@ mod tests {
     }
 
     #[test]
-    fn leaving_the_bar_drops_the_latch() {
+    fn a_gesture_begun_off_the_bar_is_latched() {
+        let mut w = TabWheel::default();
+        let shift = touch(TouchPhase::Start, Vec2::ZERO, Modifiers::SHIFT);
+        w.leave(std::slice::from_ref(&shift), 0.0);
+        // On the bar, Shift let go: still latched.
+        let mv = touch(TouchPhase::Move, DOWN, NONE);
+        assert_eq!(frame(&mut w, 0.01, std::slice::from_ref(&mv)), None);
+    }
+
+    #[test]
+    fn a_gesture_ended_off_the_bar_clears_the_latch() {
         let mut w = TabWheel::default();
         let shift = touch(TouchPhase::Start, Vec2::ZERO, Modifiers::SHIFT);
         assert_eq!(frame(&mut w, 0.0, std::slice::from_ref(&shift)), None);
-        w.leave();
-        // The gesture's End went unseen off the bar; a new one has a Start.
+        w.leave(&[touch(TouchPhase::End, Vec2::ZERO, NONE)], 0.01);
+        // A bare Move back on the bar counts with its own modifiers.
         let mv = touch(TouchPhase::Move, DOWN, NONE);
-        assert_eq!(frame(&mut w, 0.01, std::slice::from_ref(&mv)), Some(tab(2)));
+        assert_eq!(frame(&mut w, 0.02, std::slice::from_ref(&mv)), Some(tab(2)));
     }
 
     #[test]
@@ -547,7 +570,7 @@ mod tests {
         let tabs = four();
         let mut w = TabWheel::default();
         assert_eq!(w.step(0.9, &tabs, 0), None);
-        w.leave();
+        w.leave(&[], 0.0);
         assert_eq!(w.step(0.2, &tabs, 0), None);
     }
 
@@ -645,7 +668,7 @@ mod tests {
         let tabs = four();
         let mut w = TabWheel::default();
         assert_eq!(notch(&mut w, 1.0, &tabs, 0, 1), Some(tab(2)));
-        w.leave();
+        w.leave(&[], 0.0);
         assert_eq!(notch(&mut w, 1.0, &tabs, 0, 2), Some(tab(3)));
     }
 

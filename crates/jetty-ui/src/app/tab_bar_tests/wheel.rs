@@ -85,7 +85,7 @@ fn id(i: u64) -> TabId {
 }
 
 #[test]
-fn a_spin_answered_in_one_view_where_it_began_leaves_the_wheel_on() {
+fn after_a_spin_answered_in_one_view_where_it_began_a_notch_steps_from_the_view() {
     let list = numbered(60);
     let mut app = with_tabs(&list);
     let at = tab_rect(&app, 0).center();
@@ -107,7 +107,7 @@ fn a_spin_answered_in_one_view_where_it_began_leaves_the_wheel_on() {
 }
 
 #[test]
-fn a_spin_with_picks_merged_behind_it_leaves_the_wheel_on() {
+fn after_merged_views_and_synced_a_notch_steps_from_the_view() {
     let list = numbered(60);
     let mut app = with_tabs(&list);
     let at = tab_rect(&app, 0).center();
@@ -293,7 +293,7 @@ fn once_the_server_catches_up_a_change_it_made_is_stepped_from() {
         view(&mut app, &list, active);
         synced(&mut app, s.sync);
     }
-    assert_eq!(app.windows.tab_pick_in_flight(), None);
+    assert_eq!(app.windows.unsynced_tab_pick(), None);
     // Another client makes tab 2 active: a notch down steps from it.
     view(&mut app, &list, 1);
     assert_eq!(notch_at(&mut app, over_tab), [id(3)]);
@@ -306,17 +306,17 @@ fn a_tab_pick_the_connection_drops_is_not_a_pick() {
     app.peer().end(crate::conn::ConnState::ServerGone);
     app.run(Command::SelectTab(id(2)));
     assert_eq!(app.take_sent(), Vec::<ClientMsg>::new());
-    assert_eq!(app.windows.tab_pick_in_flight(), None);
+    assert_eq!(app.windows.unsynced_tab_pick(), None);
 }
 
 #[test]
 fn resetting_the_windows_forgets_the_pick() {
     let mut app = with_tabs(&numbered(3));
     app.run(Command::SelectTab(id(2)));
-    assert_eq!(app.windows.tab_pick_in_flight(), Some(id(2)));
+    assert_eq!(app.windows.unsynced_tab_pick(), Some(id(2)));
     // A reconnect: the new server's ids mean nothing.
     app.reset_windows();
-    assert_eq!(app.windows.tab_pick_in_flight(), None);
+    assert_eq!(app.windows.unsynced_tab_pick(), None);
 }
 
 #[test]
@@ -331,6 +331,6 @@ fn another_workspace_shown_forgets_the_pick() {
     let mut other = tabs(&list, 0);
     other.id = jetty_protocol::WorkspaceId::from(9);
     app.deliver(ServerMsg::Workspace(other));
-    assert_eq!(app.windows.tab_pick_in_flight(), None);
+    assert_eq!(app.windows.unsynced_tab_pick(), None);
     assert_eq!(notch_at(&mut app, over_tab), [id(2)]);
 }

@@ -93,8 +93,8 @@ impl WindowsUi {
 
     /// The tab bar's wheel pick the server has not caught up with.
     #[cfg(test)]
-    pub(super) fn tab_pick_in_flight(&self) -> Option<TabId> {
-        self.tab_bar_cache.pick_in_flight()
+    pub(super) fn unsynced_tab_pick(&self) -> Option<TabId> {
+        self.tab_bar_cache.unsynced_pick()
     }
 
     /// Where each tab was drawn in the last frame, in index order.

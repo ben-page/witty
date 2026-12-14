@@ -136,7 +136,7 @@ pub struct TabBarCache {
     /// What a tab drag keeps between frames.
     drag: drag::DragState,
     /// What the wheel keeps between frames (`tabs.wheel_switches`), the
-    /// window's picks in flight among it.
+    /// window's latest tab pick among it.
     wheel: TabWheel,
     /// The bar's rect last frame (none before the first): the wheel
     /// switches tabs only over it.
@@ -146,8 +146,9 @@ pub struct TabBarCache {
 impl TabBarCache {
     /// The window sent `SelectTab` for `tab`, then `Sync` with `id`: the
     /// wheel steps from `tab` until the server's `Synced` with `id` or a
-    /// later one ([`Self::synced`]), or, if the server dropped this `Sync`,
-    /// until the next pick's. The window calls it for every `SelectTab` it
+    /// later one ([`Self::synced`]), or until the connection ends (a server
+    /// that refuses the `Sync` drops the connection, and the reconnect
+    /// forgets the pick). The window calls it for every `SelectTab` it
     /// sends, whatever gave it, and only for one it sent.
     pub fn select_tab_sent(&mut self, tab: TabId, id: u64) {
         self.wheel.sent(tab, id);
@@ -168,7 +169,7 @@ impl TabBarCache {
 
     /// The wheel's pick the server has not caught up with.
     #[cfg(test)]
-    pub(crate) fn pick_in_flight(&self) -> Option<TabId> {
+    pub(crate) fn unsynced_pick(&self) -> Option<TabId> {
         self.wheel.pick()
     }
 }
@@ -337,15 +338,16 @@ fn reset_places(tab_rects: &mut Vec<Rect>, placed: &mut Vec<Placed>, n: usize) {
 /// The wheel over the bar (`tabs.wheel_switches`): with switching on, no
 /// tab dragged and the pointer over last frame's bar (and not over a popup
 /// or dialog above it), a plain vertical wheel's notches step from the
-/// active tab (or the latest tab the window picked that the server has not
-/// answered yet, see [`TabBarCache::select_tab_sent`] and its limit),
+/// active tab (or the latest tab the window picked, until the server's
+/// `Synced` says it has caught up with it; see `wheel`'s module doc),
 /// stopping at the ends; the pick is the tab to select. A frame with a
 /// sideways or modified wheel event is a scroll, not a turn. The
 /// vertical scroll is then the switch's: before the rows draw, the frame's
 /// smoothed scroll keeps only its sideways part (Shift+wheel, which egui
 /// makes sideways, or a sideways scroll), along the strip in Scroll style,
-/// down the rows in Wrap style. Anywhere else the notch fraction is dropped
-/// and the scroll is left alone.
+/// down the rows in Wrap style. Anywhere else the notch fraction is dropped,
+/// the wheel events only keep a touchpad gesture's modifier latch, and the
+/// scroll is left alone.
 fn wheel_switch(
     ui: &Ui,
     model: &TabBarModel<'_>,
@@ -354,7 +356,8 @@ fn wheel_switch(
 ) -> Option<Command> {
     if !model.wheel_switches || dragging || !cache.area.is_some_and(|a| ui.rect_contains_pointer(a))
     {
-        cache.wheel.leave();
+        let wheel = &mut cache.wheel;
+        ui.input(|i| wheel.leave(&i.events, i.time));
         return None;
     }
     let notch_points = ui.ctx().options(|o| o.input_options.line_scroll_speed);

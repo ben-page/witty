@@ -273,7 +273,8 @@ fn switcher_button(ui: &mut Ui, id: Id, text: String, open: bool) -> Response {
         .with_class(egui::ComboBox::CLASS)
         .with_class_if(egui::ComboBox::CLASS_OPEN, open);
     // egui's own (hidden) style lookup, as `ComboBox` calls it: the fill
-    // and text colour of the state the button had last frame.
+    // and text colour of the state the button had last frame. Should egui
+    // drop it, an `egui::Button` given the same ComboBox classes replaces it.
     let ButtonStyle { atom_layout } = ui.widget_style(id, &classes);
     // The triangle's colour, from the same state.
     let visuals = if open {
@@ -329,7 +330,11 @@ struct ListOpening {
 }
 
 impl ListOpening {
-    /// The opening from the tab bar `bar` in `window`.
+    /// The opening from the tab bar `bar` in `window`, its room running to
+    /// the window's edge on the list's side, so the list keeps clear of the
+    /// tabs, though in a window under about 280 points tall with many
+    /// workspaces a list opening toward a menu bar at the far edge (tabs at
+    /// the top and menus at the bottom, or the reverse) can cover it.
     fn of(bar: Rect, window: Rect) -> Self {
         let upward = opens_upward(bar, window);
         let room = if upward {
