@@ -269,10 +269,11 @@ fn rebase_drops_an_edit_the_new_file_clashes_with() {
         d.note(NoteRow::Action(Action::Find)),
         Some("config.toml now gives Ctrl+Shift+K to New Tab: Notes; your change was undone.")
     );
-    // The other edit stays, and the candidate loads clean.
+    // The other edit stays, and what Save writes loads clean, to the
+    // draft's candidate.
     assert!(d.shortcuts().is_changed(Action::NewTab));
     let text = edit_text(Path::new("config.toml"), &new_text, &d.edits()).expect("the edit");
-    let _ = loaded(&text);
+    assert_eq!(loaded(&text), d.candidate(), "{text}");
     // The note stays until the row's next edit.
     d.rebase(new.clone());
     assert!(d.note(NoteRow::Action(Action::Find)).is_some());
