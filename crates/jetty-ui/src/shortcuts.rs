@@ -105,7 +105,7 @@ pub(crate) fn digit_by_position(key: Key, physical: Option<Key>) -> Option<&'sta
 }
 
 /// Whether a chord's key is one of `0` to `9`.
-pub(crate) fn is_digit(name: &str) -> bool {
+fn is_digit(name: &str) -> bool {
     matches!(name.as_bytes(), [b'0'..=b'9'])
 }
 

@@ -186,7 +186,7 @@ fn ctrl_shift_digit_opens_the_profile_in_that_place() {
     assert_eq!(out, vec![Routed::Profile(0)]);
 }
 
-/// Keypad 4 with Num Lock off, Shift held: egui's `ArrowLeft` on the 4's place. It moves the tab, not
+/// Keypad 4 with Num Lock on, Shift held: egui's `ArrowLeft` on the 4's place. It moves the tab, not
 /// profile four.
 #[test]
 fn ctrl_shift_keypad_left_moves_the_tab_not_profile_four() {

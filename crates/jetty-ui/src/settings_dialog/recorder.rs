@@ -23,12 +23,10 @@ pub(crate) enum RecordPress {
 /// `mods` held, read as a chord.
 ///
 /// A digit is read by its place (for a character key only: End on the 1's place is `end`), as the matcher
-/// matches a digit chord, so
-/// Ctrl+Shift+1 records `ctrl+shift+1` whatever the layout prints there
-/// (`!` on US, `&` on AZERTY); every other key by the key the layout types.
-/// Ctrl is `mods.ctrl`; egui's `command` and the Mac Command key are not
-/// read. Plain Escape cancels and plain Backspace clears; with a modifier
-/// each is a chord like any other.
+/// matches a digit chord, so Ctrl+Shift+1 records `ctrl+shift+1` whatever the layout prints there (`!` on US,
+/// `&` on AZERTY); every other key by the key the layout types. Ctrl is `mods.ctrl`; egui's `command` and the
+/// Mac Command key are not read. Plain Escape cancels and plain Backspace clears; with a modifier each is a
+/// chord like any other.
 pub(crate) fn read_press(key: Key, physical: Option<Key>, mods: Modifiers) -> RecordPress {
     let plain = !(mods.ctrl || mods.alt || mods.shift);
     match key {
