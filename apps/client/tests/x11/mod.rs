@@ -88,6 +88,9 @@ x11rb::atom_manager! {
         _NET_SUPPORTING_WM_CHECK,
         _NET_WM_PID,
         _NET_WM_USER_TIME,
+        _NET_WM_USER_TIME_WINDOW,
+        _NET_WM_STATE,
+        _NET_WM_STATE_DEMANDS_ATTENTION,
         WM_CLASS,
         UTF8_STRING,
         _NET_WM_NAME,
@@ -747,6 +750,91 @@ impl X11Desk {
             )?
             .check()?;
         Ok(time)
+    }
+
+    /// The X server's time now (the tray's way: a property change on a window of its own and the `PropertyNotify`
+    /// it causes).
+    pub fn server_time(&self) -> Result<u32> {
+        Ok(jetty_platform::server_time(Some(&self.display))?)
+    }
+
+    /// `win`'s `_NET_WM_USER_TIME`, read on the window `_NET_WM_USER_TIME_WINDOW` names when it names one, else on
+    /// `win`; `None` when unset.
+    pub fn user_time(&self, win: Window) -> Result<Option<u32>> {
+        let holder = self
+            .conn
+            .get_property(
+                false,
+                win,
+                self.atoms._NET_WM_USER_TIME_WINDOW,
+                AtomEnum::WINDOW,
+                0,
+                1,
+            )?
+            .reply()?
+            .value32()
+            .and_then(|mut v| v.next())
+            .filter(|&w| w != 0)
+            .unwrap_or(win);
+        let reply = self
+            .conn
+            .get_property(
+                false,
+                holder,
+                self.atoms._NET_WM_USER_TIME,
+                AtomEnum::CARDINAL,
+                0,
+                1,
+            )?
+            .reply()?;
+        Ok(reply.value32().and_then(|mut v| v.next()))
+    }
+
+    /// `win`'s user time once it has stayed the same (or unset) for `still`, polled; at most the setup bound.
+    pub fn settled_user_time(&self, win: Window, still: Duration) -> Result<Option<u32>> {
+        let deadline = Instant::now() + SETUP;
+        let mut last = self.user_time(win)?;
+        let mut since = Instant::now();
+        loop {
+            thread::sleep(POLL);
+            let now = self.user_time(win)?;
+            if now != last {
+                last = now;
+                since = Instant::now();
+            } else if since.elapsed() >= still {
+                return Ok(last);
+            }
+            ensure!(
+                Instant::now() < deadline,
+                "window {win:#x}'s user time did not settle within {SETUP:?}"
+            );
+        }
+    }
+
+    /// Asks the window manager, from the desk's own connection (another program), to activate `win` with `time`
+    /// and source indication 1 (an application).
+    pub fn request_activation(&self, win: Window, time: u32) -> Result<()> {
+        let event =
+            ClientMessageEvent::new(32, win, self.atoms._NET_ACTIVE_WINDOW, [1, time, 0, 0, 0]);
+        self.conn
+            .send_event(
+                false,
+                self.root,
+                EventMask::SUBSTRUCTURE_REDIRECT | EventMask::SUBSTRUCTURE_NOTIFY,
+                event,
+            )?
+            .check()?;
+        Ok(())
+    }
+
+    /// Whether `win`'s `_NET_WM_STATE` holds `_NET_WM_STATE_DEMANDS_ATTENTION`.
+    pub fn demands_attention(&self, win: Window) -> Result<bool> {
+        let reply = self
+            .conn
+            .get_property(false, win, self.atoms._NET_WM_STATE, AtomEnum::ATOM, 0, 64)?
+            .reply()?;
+        let wanted = self.atoms._NET_WM_STATE_DEMANDS_ATTENTION;
+        Ok(reply.value32().is_some_and(|mut v| v.any(|a| a == wanted)))
     }
 
     /// A token as the tray makes one for a click the host gave none for: the X server's time now.

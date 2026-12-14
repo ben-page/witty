@@ -4,8 +4,8 @@
 //!
 //! One test per window manager runs every case in order on one desk (one Xvfb, one window manager, one server),
 //! and reports each case; the two tests take a process-wide lock, so they never run at once. The cases, run in the
-//! order 1, 3, 4, 8, 2, 5, 6, 7 (case 3 searches the Overview for A's workspace name, which the moved tab's terminal
-//! would match too):
+//! order 1, 3, 4, 8, 2, 5, 6, 9, 10, 7 (case 3 searches the Overview for A's workspace name, which the moved tab's
+//! terminal would match too):
 //!
 //! 1. New Window (its default key binding) after a click in window A: the new window is active.
 //! 2. Move Tab to New Window (unbound by default; the sandbox's `config.toml` binds it) after New Tab in A: the new
@@ -21,6 +21,13 @@
 //!    where the window manager refuses older activations: xfwm4 with `prevent_focus_stealing` (the desk turns it
 //!    on); Openbox grants every activation, so there the case reports itself not applicable.
 //! 6. `RaiseWorkspace` with no token: not active, urgency hint set.
+//! 9. A click in A, its `_NET_WM_USER_TIME` left to settle, then typing in A: within 2 s A's `_NET_WM_USER_TIME` (on
+//!    the window its `_NET_WM_USER_TIME_WINDOW` names, if any) is set and not older than the X server's time read
+//!    just before the typing.
+//! 10. A click in A, its user time left to settle, the X server's time read, then (20 ms later) typing in A, then
+//!     another program asks to activate its own window with the time read before the typing: the window manager
+//!     refuses it (the other window demands attention within 2 s) and A keeps focus. Only where the window manager
+//!     refuses older activations (xfwm4, as case 5).
 //! 7. Across the run, no Jetty window sent `_NET_ACTIVE_WINDOW` with time 0 (`CurrentTime`), every one it sent
 //!    says source 1 (an application), and at least one was sent. A request counts as a Jetty window's by the
 //!    window's `WM_CLASS` when the request arrived, or, for a window gone by then, by whether it was ever seen as a
@@ -43,12 +50,14 @@ mod x11;
 use std::fmt::Write as _;
 use std::io::Write as _;
 use std::sync::{Mutex, PoisonError};
+use std::thread;
 use std::time::{Duration, Instant};
 
 use anyhow::{Context as _, Result, bail, ensure};
 use jetty_config::{Action, Chord, default_bindings, parse_chord};
 use jetty_protocol::{OverviewView, WorkspaceId};
 use x11::{ACTIVATE, URGENT, Win, Wm, X11Desk};
+use x11rb::protocol::xproto::Window;
 
 /// The two window managers' tests never run at once: each drives a desk of its own with lavapipe rendering, and
 /// libtest runs a file's tests in parallel.
@@ -61,6 +70,15 @@ const MOVE_TAB_CHORD: &str = "ctrl+shift+k";
 const ROUND: Duration = Duration::from_secs(1);
 /// Window A's workspace name, typed into the Overview's search box.
 const ALPHA: &str = "alpha";
+/// How long a window's user time must stay the same to count as settled: past the click's own update (winit writes
+/// it as it reads the press) and a frame.
+const SETTLE: Duration = Duration::from_millis(400);
+/// How long case 10 gives Jetty to record the typing before the other program's request; the case's verdict is the
+/// window manager's.
+const RECORD: Duration = Duration::from_secs(1);
+/// How long case 10 waits between reading the X server's time and typing: X time counts milliseconds, so the typing
+/// is then strictly later than the request's time.
+const TICK: Duration = Duration::from_millis(20);
 
 #[test]
 #[ignore = "needs Xvfb, openbox, xfwm4, dbus-run-session and lavapipe"]
@@ -163,6 +181,21 @@ fn cases(desk: &mut X11Desk, wm: Wm) -> Vec<CaseResult> {
     out.push((
         "no_token_asks_for_attention",
         ran(no_token_asks_for_attention(desk, &w)),
+    ));
+    out.push((
+        "typing_sets_the_user_time",
+        ran(typing_sets_the_user_time(desk, &w)),
+    ));
+    out.push((
+        "an_activation_older_than_the_typing_is_refused",
+        if wm.refuses_older_activations() {
+            ran(an_activation_older_than_the_typing_is_refused(desk, &w))
+        } else {
+            Ok(Some(
+                "Openbox grants every _NET_ACTIVE_WINDOW whatever its time (3.6.1, event.c), so it never refuses \
+                 an older one",
+            ))
+        },
     ));
     out.push((
         "no_current_time_request",
@@ -430,6 +463,86 @@ fn no_current_time_request(desk: &mut X11Desk) -> Result<()> {
             requests.len()
         );
     }
+    Ok(())
+}
+
+/// Whether X time `t` is not older than `since` (X times wrap: the later of two is the one less than half the
+/// range ahead).
+fn not_before(t: u32, since: u32) -> bool {
+    t.wrapping_sub(since) < 1 << 31
+}
+
+/// Clicks `win`, lets its user time settle (the click's own update lands), and returns the X server's time then.
+fn click_and_settle(desk: &X11Desk, win: Window) -> Result<(Option<u32>, u32)> {
+    desk.click(win)?;
+    let settled = desk.settled_user_time(win, SETTLE)?;
+    Ok((settled, desk.server_time()?))
+}
+
+/// Types a key into the active window and erases it.
+fn type_and_erase(desk: &X11Desk) -> Result<()> {
+    desk.type_text("x")?;
+    desk.press(&parse_chord("backspace")?)
+}
+
+/// Case 9: a click in A, its user time settled, typing in A: A's user time is set and not older than the server's
+/// time read before the typing, within 2 s.
+fn typing_sets_the_user_time(desk: &mut X11Desk, w: &Windows) -> Result<()> {
+    let a = need(w.a, "window A")?;
+    let (settled, before) = click_and_settle(desk, a.xid)?;
+    type_and_erase(desk)?;
+    desk.wait_for("window A's user time to reach the typing", URGENT, |d| {
+        Ok(d.user_time(a.xid)?
+            .filter(|&t| t != 0 && not_before(t, before))
+            .map(|_| ()))
+    })
+    .with_context(|| {
+        format!(
+            "server time before the typing {before}, A's user time then {settled:?}, now {:?}",
+            desk.user_time(a.xid).ok().flatten()
+        )
+    })
+}
+
+/// Case 10: a click in A, its user time settled, the server's time read, typing in A, then the desk's own window
+/// asks to be activated with the time read before the typing: it demands attention within 2 s, and A stays active.
+fn an_activation_older_than_the_typing_is_refused(desk: &mut X11Desk, w: &Windows) -> Result<()> {
+    let a = need(w.a, "window A")?;
+    let plain = desk.plain_window()?;
+    let (_, before) = click_and_settle(desk, a.xid)?;
+    ensure!(
+        !desk.demands_attention(plain)?,
+        "the other program's window demands attention before its request"
+    );
+    thread::sleep(TICK);
+    type_and_erase(desk)?;
+    // Not an error when it times out: the window manager judges the request either way.
+    let recorded = desk
+        .wait_for("window A's user time to pass the request's", RECORD, |d| {
+            Ok(d.user_time(a.xid)?
+                .filter(|&t| t != before && not_before(t, before)))
+        })
+        .ok();
+    desk.request_activation(plain, before)?;
+    let context = || {
+        format!(
+            "request time {before}, A's user time after the typing {recorded:?}, the active window {:?}",
+            desk.active().ok().flatten()
+        )
+    };
+    desk.wait_for(
+        "the other program's window to demand attention after its older request",
+        URGENT,
+        |d| Ok(d.demands_attention(plain)?.then_some(())),
+    )
+    .with_context(context)?;
+    let active = desk.active()?;
+    ensure!(
+        active == Some(a.xid),
+        "the active window is {active:?}, not window A {:#x} ({})",
+        a.xid,
+        context()
+    );
     Ok(())
 }
 
