@@ -32,7 +32,7 @@ const NONE_FREE: &str = "Automatic (none free)";
 
 /// A profile row's id: stable while the dialog is open, through moves,
 /// renames and reloads, and never given to a second row.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub(crate) struct RowId(u32);
 
 /// A row's id and the profile the file had for it (`None`: added in the
