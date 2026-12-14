@@ -350,6 +350,10 @@ releases.
 - Mouse reports carry only Shift, Alt and Ctrl.
 - Shortcuts match keypad keys as their main keys: Keypad Enter fires a binding on `enter`. Keypad keys cannot be bound
   on their own.
+- A keypad key that acts as a navigation key fires only that key's shortcuts, never a digit's: with Num Lock off,
+  Ctrl+Alt+Keypad 1 is Ctrl+Alt+End and does not go to tab 1. Shift with Num Lock on gives the navigation keys too,
+  so Ctrl+Shift+Keypad 4 is Ctrl+Shift+Left (it moves the tab) and does not open profile 4; with Num Lock off,
+  Ctrl+Shift+keypad digit opens profiles. On Wayland, keypad 5 with Num Lock off (Begin) fires no shortcut.
 - On X11, Windows and macOS, keypad keys still arrive as the main keys and the extra modifiers are not reported yet.
   X11 is tracked in issue #361.
 
