@@ -753,13 +753,13 @@ fn check_gives_the_loader_message() {
         assert_eq!(e.check(&v), Ok(()), "{}", e.key);
     }
     let cases = [
-        ("font.fallbacks", items17(), Some("at most 16")),
-        ("shell", list(&[""]), Some("shell must name a program")),
-        ("links.editor", str_value("nvim"), Some("links.editor")),
+        ("font.fallbacks", items17(), "at most 16"),
+        ("shell", list(&[""]), "shell must name a program"),
+        ("links.editor", str_value("nvim"), "links.editor"),
     ];
     for (key, v, want) in cases {
         let err = entry(key).unwrap().check(&v).unwrap_err();
-        assert!(err.contains(want.unwrap()), "{key}: {err}");
+        assert!(err.contains(want), "{key}: {err}");
         assert!(!err.starts_with("config.toml:"), "{key}: {err}");
     }
 }

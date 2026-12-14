@@ -30,51 +30,43 @@ fn terminal_app(settings: Settings, login_shell: Option<&str>) -> ClientApp {
     app
 }
 
-/// Scrolls the page to its end, where Open files in is.
-fn scroll_to_end(app: &mut ClientApp) {
-    app.show_dialog(big(), 2, Vec::new());
-    let d = dialog_rect(app);
-    let at = Pos2::new(pane_left(app) + 100.0, d.center().y);
-    let wheel = vec![
+/// A wheel of `dy` points (negative: down) with the pointer at `at`.
+fn wheel_at(at: Pos2, dy: f32) -> Vec<Event> {
+    vec![
         Event::PointerMoved(at),
         Event::MouseWheel {
             unit: MouseWheelUnit::Point,
-            delta: egui::vec2(0.0, -5000.0),
+            delta: egui::vec2(0.0, dy),
             phase: egui::TouchPhase::Move,
             source: MouseWheelSource::Unknown,
             modifiers: Modifiers::NONE,
         },
-    ];
-    app.show_dialog(big(), 1, wheel);
-    app.show_dialog(big(), 2, Vec::new());
+    ]
 }
 
-/// Scrolls the page back to its top, where Shell is.
-fn scroll_to_top(app: &mut ClientApp) {
+/// A page scroll far enough to reach the page's end.
+const TO_END: f32 = -5000.0;
+/// A page scroll far enough to reach the page's top.
+const TO_TOP: f32 = 5000.0;
+
+/// Scrolls the page by `dy` points (negative: down), then lets it settle.
+fn scroll(app: &mut ClientApp, dy: f32) {
     app.show_dialog(big(), 2, Vec::new());
     let d = dialog_rect(app);
     let at = Pos2::new(pane_left(app) + 100.0, d.center().y);
-    let wheel = vec![
-        Event::PointerMoved(at),
-        Event::MouseWheel {
-            unit: MouseWheelUnit::Point,
-            delta: egui::vec2(0.0, 5000.0),
-            phase: egui::TouchPhase::Move,
-            source: MouseWheelSource::Unknown,
-            modifiers: Modifiers::NONE,
-        },
-    ];
-    app.show_dialog(big(), 1, wheel);
+    app.show_dialog(big(), 1, wheel_at(at, dy));
     app.show_dialog(big(), 2, Vec::new());
 }
 
 /// The text field on the row labelled `label`, in view.
 fn field(app: &mut ClientApp, label: &str) -> Rect {
-    if label == "Open files in" {
-        scroll_to_end(app);
+    // Open files in is at the page's end, Shell near its top.
+    let dy = if label == "Open files in" {
+        TO_END
     } else {
-        scroll_to_top(app);
-    }
+        TO_TOP
+    };
+    scroll(app, dy);
     let out = app.show_dialog(big(), 2, Vec::new());
     control(&out, label)
 }
@@ -460,7 +452,7 @@ fn fallbacks_app(base: &[&str], all: &[&str]) -> ClientApp {
 /// A frame of the Appearance page scrolled to its end, where Fallback fonts
 /// and the rows after it are.
 fn fallbacks_frame(app: &mut ClientApp) -> egui::FullOutput {
-    scroll_to_end(app);
+    scroll(app, TO_END);
     app.show_dialog(big(), 2, Vec::new())
 }
 
@@ -634,17 +626,7 @@ fn add_font_scrolls_a_long_list_and_picks_from_its_end() {
     let over = Pos2::new(rows[0].1.center().x, view.center().y);
     // Into the middle, then to the end.
     for (dy, end) in [(-3000.0, false), (-100_000.0, true)] {
-        let wheel = vec![
-            Event::PointerMoved(over),
-            Event::MouseWheel {
-                unit: MouseWheelUnit::Point,
-                delta: egui::vec2(0.0, dy),
-                phase: egui::TouchPhase::Move,
-                source: MouseWheelSource::Unknown,
-                modifiers: Modifiers::NONE,
-            },
-        ];
-        app.show_dialog(big(), 1, wheel);
+        app.show_dialog(big(), 1, wheel_at(over, dy));
         let out = app.show_dialog(big(), 2, Vec::new());
         let (rows, view) = picker_rows(&out);
         fill_the_view(&rows, view);

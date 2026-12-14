@@ -24,13 +24,14 @@ use crate::settings_dialog::field_text::FieldText;
 use crate::settings_dialog::list_op::ListOp;
 
 /// The lines of `SMALL_PT` text kept under a text field for its message.
-pub(super) const MESSAGE_LINES: u8 = 2;
+const MESSAGE_LINES: u8 = 2;
 /// The Fallback fonts row's add control.
 const ADD_FONT: &str = "+ Add font";
-/// A list row's buttons, move up, move down and remove, and their hover
-/// texts.
+/// A list row's move-up button: its glyph and what it does.
 const UP: (&str, &str) = ("↑", "Move up");
+/// A list row's move-down button: its glyph and what it does.
 const DOWN: (&str, &str) = ("↓", "Move down");
+/// A list row's remove button: its glyph and what it does.
 const REMOVE: (&str, &str) = ("×", "Remove");
 /// A list row's buttons' least width, in points: the three glyphs differ.
 const LIST_BUTTON_W: f32 = 24.0;

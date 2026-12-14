@@ -113,8 +113,23 @@ pub(crate) fn has_field_text(kind: Kind) -> bool {
 }
 
 /// The text that shows `v` for `e`: a command's words joined and quoted, an
-/// editor template with `"auto"` as blank, any other string as it is.
+/// editor template with `"auto"` as blank, any other string as it is. A
+/// value of the wrong shape for `e` (a string for a command, a list for
+/// anything else) is a bug: it asserts in a debug build and shows as blank
+/// otherwise.
 pub(crate) fn entry_text(e: &Entry, v: &SettingValue) -> String {
+    let fits = match e.kind {
+        Kind::Command { .. } => matches!(v, SettingValue::List(_)),
+        _ => matches!(v, SettingValue::Str(_)),
+    };
+    debug_assert!(
+        fits,
+        "{}: {v:?} is not a value of its kind, {:?}",
+        e.key, e.kind
+    );
+    if !fits {
+        return String::new();
+    }
     match (e.kind, v) {
         (Kind::Command { .. }, SettingValue::List(words)) => join_command(words),
         (Kind::EditorTemplate, SettingValue::Str(s)) if s == "auto" => String::new(),
@@ -174,6 +189,13 @@ mod tests {
             entry_text(editor(), &SettingValue::Str("nvim {file}".into())),
             "nvim {file}"
         );
+    }
+
+    #[test]
+    #[cfg(debug_assertions)]
+    #[should_panic(expected = "is not a value of its kind")]
+    fn a_value_of_the_wrong_shape_is_a_bug() {
+        entry_text(shell(), &SettingValue::Str("zsh".into()));
     }
 
     #[test]
