@@ -63,13 +63,20 @@ t_stop_with_an_empty_argument_exits_two() {
   out="$(run --stop "" --bin-dir "$TMP/bin" --dry-run)"; rc=$?
   [ $rc -eq 2 ] && ! grep -q 'dry run' <<<"$out" && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "rc=$rc out=$out"
 }
+# sleeper <runtime-dir> <fifo>: starts `sleep 60` with XDG_RUNTIME_DIR=<runtime-dir> in its environ, sets SLEEPER to its
+# pid, and returns 0 once it said `ready` on <fifo> (a bounded wait; the environ is set before the shell writes).
+sleeper() {
+  mkfifo "$2"
+  env XDG_RUNTIME_DIR="$1" bash -c 'echo ready >"$1"; exec sleep 60' _ "$2" & SLEEPER=$!; PIDS+=("$SLEEPER")
+  [ "$(timeout 10 cat "$2")" = ready ]
+}
 t_stop_accepts_trailing_slashes() {
   S="$TMP/sbslash"; mkdir -p "$S/run"
-  env XDG_RUNTIME_DIR="$S/run" sleep 60 & mine=$!; PIDS+=("$mine")
-  sleep 0.2
+  sleeper "$S/run" "$TMP/sbslash.fifo" || { bad "${FUNCNAME[0]}" "the sleeper never said ready"; return; }
+  mine=$SLEEPER
   out="$(run --stop "$S//")"; rc=$?
-  sleep 0.2
-  [ $rc -eq 0 ] && ! kill -0 "$mine" 2>/dev/null && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "rc=$rc out=$out"
+  wait "$mine"; st=$?
+  [ $rc -eq 0 ] && [ $st -eq 143 ] && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "rc=$rc mine-status=$st out=$out"
 }
 t_the_sandbox_is_private_short_and_not_the_live_one() {
   out="$(run --bin-dir "$TMP/bin" --dry-run)"
@@ -89,13 +96,14 @@ t_never_runs_the_installed_binaries() {
 }
 t_stop_ends_only_the_sandboxs_processes() {
   S="$TMP/sb"; mkdir -p "$S/run"
-  env XDG_RUNTIME_DIR="$S/run" sleep 60 & mine=$!; PIDS+=("$mine")
-  env XDG_RUNTIME_DIR="$TMP/other" sleep 60 & other=$!; PIDS+=("$other")
-  sleep 0.2
+  sleeper "$S/run" "$TMP/sb-mine.fifo" || { bad "${FUNCNAME[0]}" "the sandbox's sleeper never said ready"; return; }
+  mine=$SLEEPER
+  sleeper "$TMP/other" "$TMP/sb-other.fifo" || { bad "${FUNCNAME[0]}" "the other sleeper never said ready"; return; }
+  other=$SLEEPER
   out="$(run --stop "$S")"; rc=$?
-  sleep 0.2
-  if [ $rc -eq 0 ] && ! kill -0 "$mine" 2>/dev/null && kill -0 "$other" 2>/dev/null; then ok "${FUNCNAME[0]}"
-  else bad "${FUNCNAME[0]}" "rc=$rc mine-alive=$(kill -0 "$mine" 2>/dev/null && echo y || echo n) other-alive=$(kill -0 "$other" 2>/dev/null && echo y || echo n) out=$out"; fi
+  wait "$mine"; st=$?
+  if [ $rc -eq 0 ] && [ $st -eq 143 ] && kill -0 "$other" 2>/dev/null; then ok "${FUNCNAME[0]}"
+  else bad "${FUNCNAME[0]}" "rc=$rc mine-status=$st other-alive=$(kill -0 "$other" 2>/dev/null && echo y || echo n) out=$out"; fi
 }
 t_stop_says_nothing_of_processes_it_cannot_read() {
   # Another user's /proc/<pid>/environ is unreadable (pid 1's is root's); stop passes over it in silence.
