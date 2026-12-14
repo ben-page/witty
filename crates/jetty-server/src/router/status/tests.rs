@@ -123,3 +123,36 @@ fn program_exit_drops_working() {
     });
     assert!(idle, "the window was not sent the Idle tab");
 }
+
+/// A full reset (`ESC c`) drops the program's status, and the bell
+/// then attracts again.
+#[test]
+fn a_full_reset_drops_the_programs_status_and_frees_the_bell() {
+    let mut h = RouterHarness::new(crate::router::test_support::config());
+    h.attach(1, jetty_protocol::AttachTo::Default);
+    let t = h.r.connections.terms_of(WindowId::from(1))[0];
+    let poll = h.r.intervals.busy_poll;
+    let ms = |d: Duration| u64::try_from(d.as_millis()).expect("a poll in range");
+    let shell = h.r.terminals.get(t).expect("its terminal").shell_pid();
+    let program = h.terminal(t);
+    program.set_foreground(Some(shell + 1));
+    program.output(b"\x1b]7501;state=working\x1b\\");
+    h.tick(RouterHarness::at(ms(poll)));
+    assert_eq!(h.r.status.board().status(t), Status::Working);
+
+    program.output(b"\x1bc");
+    h.tick(RouterHarness::at(ms(2 * poll)));
+    assert_eq!(
+        h.r.status.board().status(t),
+        Status::Idle,
+        "the reset dropped it"
+    );
+
+    program.output(b"\x07");
+    h.tick(RouterHarness::at(ms(3 * poll)));
+    assert_eq!(
+        h.r.status.board().status(t),
+        Status::NeedsYou,
+        "the bell attracts with no live record"
+    );
+}

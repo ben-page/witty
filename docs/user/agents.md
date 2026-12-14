@@ -29,7 +29,7 @@ notification.
 
 - **The program says so.** Programs that support OSC 7501 report their own status: working, done, blocked (Needs
   you), failed or idle. Claude Code does. A program's Working and Needs you reports are dropped when your shell is
-  back in the foreground.
+  back in the foreground. A full terminal reset (`reset`, `ESC c`) drops every status a program reported.
 - **Needs you** also comes from a bell, or from a program's own desktop notification (OSC 9, 99 or 777), while a
   program other than your shell is in the foreground and it has sent no status report of its own.
 - **Working** also comes from a command that has run for 10 seconds with a program in the foreground, and ends when

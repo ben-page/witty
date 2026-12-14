@@ -1,6 +1,6 @@
 //! The engine's events, turned into [`TermEvent`]s under Jetty's policies.
 
-use jetty_core::MAX_COMMAND_LEN;
+use jetty_core::{MAX_COMMAND_LEN, ReportState, StatusReport};
 use jetty_protocol::MAX_TITLE;
 use jetty_vt::{Event, Notification, NotifySource, Sink};
 
@@ -73,6 +73,13 @@ impl Sink for Events<'_> {
                     self.out.push(TermEvent::Notification(n));
                 }
             }
+            Event::Reset => self.out.push(TermEvent::ProgramStatus(StatusReport {
+                state: ReportState::Clear,
+                id: None,
+                app: None,
+                title: None,
+                msg: None,
+            })),
             // Progress is shown with #63; the icon name is never shown. Events added later are
             // ignored until Jetty has a use for them.
             _ => {}
@@ -165,6 +172,27 @@ mod tests {
             title(&"t".repeat(1000)),
             [TermEvent::Title("t".repeat(MAX_TITLE))]
         );
+    }
+
+    #[test]
+    fn a_reset_clears_every_status_record() {
+        let clear = TermEvent::ProgramStatus(StatusReport {
+            state: ReportState::Clear,
+            id: None,
+            app: None,
+            title: None,
+            msg: None,
+        });
+        assert_eq!(run([Event::Reset]), std::slice::from_ref(&clear));
+        let events = run([
+            Event::ProgramStatus(b"state=working:id=a".to_vec()),
+            Event::Reset,
+        ]);
+        assert_eq!(events.len(), 2, "a clear never supersedes a non-clear");
+        assert!(
+            matches!(&events[0], TermEvent::ProgramStatus(r) if r.state == ReportState::Working)
+        );
+        assert_eq!(events[1], clear);
     }
 
     fn cwd_of(host: &str, path: &str) -> TermEvent {
