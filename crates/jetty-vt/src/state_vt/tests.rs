@@ -83,5 +83,6 @@ mod alternate;
 mod carried;
 mod history_cap;
 mod parser;
+mod pinned;
 mod rows;
 mod shared;

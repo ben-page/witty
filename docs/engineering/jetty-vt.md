@@ -524,8 +524,10 @@ so a receiver reads them from these events. What to do with the events is the ha
 **New state needs its sequence.** The round trip's projection (`state_vt/observe.rs` and each type's `observe`)
 destructures every field with no `..`, so a new field fails to compile until the projection says whether it round
 trips; a skipped field is bound to `_` with its reason from the list above. Enforced by: the round-trip tests in
-`state_vt/tests.rs` and the seeded random test, which checks the round trip as it runs. They round trip within one
-build only: a newer build restoring an older build's bytes is not yet pinned (#385).
+`state_vt/tests.rs` and the seeded random test, which checks the round trip as it runs. Each writing build's bytes for
+a fixed input are pinned in `crates/jetty-vt/testdata/state-vt/` and restored by every later build
+(`every_pin_restores_as_this_build_reads_its_input`), so changing how the engine parses a sequence the writer writes,
+or `MAX_OSC_BYTES`, is a handoff compatibility change.
 
 ## Measuring speed and memory
 

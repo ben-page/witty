@@ -297,7 +297,7 @@ pub(crate) fn assert_terminal_round_trips_to_cap(source: &Terminal, input: &[u8]
     want.primary
         .history
         .drain(..history.len().saturating_sub(history.cap()));
-    assert_observed_the_same(&want, &observe(&target), input, &written);
+    assert_observed_the_same(&want, &observe(&target), input, &written, "");
 }
 
 /// Asserts that `source`, which `input` describes, and `target`, fed `written`, observe the same. A failure names the
@@ -309,19 +309,40 @@ pub(crate) fn assert_observe_the_same(
     input: &[u8],
     written: &[u8],
 ) {
-    assert_observed_the_same(&observe(source), &observe(target), input, written);
+    assert_observed_the_same(&observe(source), &observe(target), input, written, "");
+}
+
+/// [`assert_observe_the_same`], its failure followed by `note`, a line on what the failure means.
+#[track_caller]
+pub(crate) fn assert_observe_the_same_noting(
+    source: &Terminal,
+    target: &Terminal,
+    input: &[u8],
+    written: &[u8],
+    note: &str,
+) {
+    let note = format!("\n{note}");
+    assert_observed_the_same(&observe(source), &observe(target), input, written, &note);
 }
 
 /// Asserts that `want`, observed of a source `input` describes, and `got`, observed of a target fed `written`, are
-/// the same, as [`assert_observe_the_same`] does.
+/// the same, as [`assert_observe_the_same`] does; a failure ends with `note`.
 #[track_caller]
-fn assert_observed_the_same(want: &Observed, got: &Observed, input: &[u8], written: &[u8]) {
+fn assert_observed_the_same(
+    want: &Observed,
+    got: &Observed,
+    input: &[u8],
+    written: &[u8],
+    note: &str,
+) {
     let input = input.escape_ascii();
     let written = written.escape_ascii();
     if let Some(difference) = first_difference(want, got) {
-        panic!("the round trip differs at {difference}\n input:   {input}\n written: {written}");
+        panic!(
+            "the round trip differs at {difference}\n input:   {input}\n written: {written}{note}"
+        );
     }
-    assert_eq!(want, got, "input: {input}\nwritten: {written}");
+    assert_eq!(want, got, "input: {input}\nwritten: {written}{note}");
 }
 
 /// The path and both values of the first field that differs between `source` and `target`, walked in the order of
