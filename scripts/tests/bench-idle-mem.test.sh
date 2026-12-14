@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Tests for thread_snap and thread_report in scripts/bench-idle-mem.sh, loaded by name, and for its refusals. The script
+# Tests for thread_snap, thread_report and seed_tray_hints in scripts/bench-idle-mem.sh, loaded by name, and for its refusals. The script
 # runs only in a throwaway repo whose binaries are empty, non-executable files, with no display and a powersave
 # governor file, so it refuses before it starts any process and no window can open.
 # Run: bash scripts/tests/bench-idle-mem.test.sh   (prints PASS/FAIL per test and `Passed: N, Failed: M`; exits non-zero on any failure)
@@ -67,7 +67,8 @@ t_a_tray_run_without_a_daemon_is_unfit() {
   local d="$TMP/nobus" msg="" out rc tray
   mkdir -p "$d/repo/target/release" "$d/tmp" "$d/tools/tools/bin" "$d/bin"
   git -C "$d/repo" init -q -b main; cp -r "$HERE/scripts" "$d/repo/"; rm -rf "$d/repo/scripts/tests"
-  : >"$d/repo/target/release/jetty"; : >"$d/repo/target/release/jetty-server"; : >"$d/tools/tools/bin/alacritty"
+  : >"$d/repo/target/release/jetty"; : >"$d/repo/target/release/jetty-server"; : >"$d/repo/target/release/jetty-tray"
+  : >"$d/tools/tools/bin/alacritty"
   echo powersave >"$d/governor"
   local -a extra
   for tray in unset 0 yes; do
@@ -86,6 +87,56 @@ t_a_tray_run_without_a_daemon_is_unfit() {
     fi
     [ -z "$(ls -A "$d/tmp")" ] || msg+=" [$tray: temp left: $(ls -A "$d/tmp")]"
   done
+  [ -z "$msg" ] && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "$msg"
+}
+
+# A tray run (TRAY_RUNS unset or 1) needs the tray binary: without target/release/jetty-tray it stops at `require`
+# (exit 1, naming it) before the bus or preflight, and leaves no temp dir. TRAY_RUNS=0 runs no tray and does not need it.
+t_a_tray_run_requires_the_tray_binary() {
+  local d="$TMP/notray" msg="" out rc tray
+  mkdir -p "$d/repo/target/release" "$d/tmp" "$d/tools/tools/bin" "$d/bin"
+  git -C "$d/repo" init -q -b main; cp -r "$HERE/scripts" "$d/repo/"; rm -rf "$d/repo/scripts/tests"
+  : >"$d/repo/target/release/jetty"; : >"$d/repo/target/release/jetty-server"; : >"$d/tools/tools/bin/alacritty"
+  echo powersave >"$d/governor"
+  local -a extra
+  for tray in unset 1 0; do
+    extra=(); [ "$tray" = unset ] || extra=("TRAY_RUNS=$tray")
+    out="$(cd "$d/repo" && env -i PATH="/usr/bin:/bin" HOME="$d" TMPDIR="$d/tmp" BENCH_TOOLS="$d/tools" SPIKE_BIN="$d/bin" \
+      GIT_CEILING_DIRECTORIES="$TMP" GOVERNOR_FILE="$d/governor" BENCH_DBUS_DAEMON=no-such-daemon "${extra[@]}" \
+      timeout 60 bash scripts/bench-idle-mem.sh 2>&1 </dev/null)"; rc=$? # 60 s: a liveness bound; it exits at once
+    if [ "$tray" = 0 ]; then
+      [ $rc -eq 2 ] && grep -q "^preflight: CPU governor is 'powersave'" <<<"$out" && ! grep -q jetty-tray <<<"$out" \
+        || msg+=" [TRAY_RUNS=0: rc=$rc out=$(head -c 300 <<<"$out")]"
+    else
+      [ $rc -eq 1 ] && grep -q '^missing: .*/target/release/jetty-tray ' <<<"$out" && ! grep -qE 'preflight:|no-such-daemon' <<<"$out" \
+        || msg+=" [$tray: rc=$rc out=$(head -c 300 <<<"$out")]"
+    fi
+    [ -z "$(ls -A "$d/tmp")" ] || msg+=" [$tray: temp left: $(ls -A "$d/tmp")]"
+  done
+  [ -z "$msg" ] && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "$msg"
+}
+
+# On the private bus the tray finds neither a tray host nor a notification service, and the first time in a state dir
+# it sends the hint the client shows as a notice for 6 s, inside the idle gate's measured window. seed_tray_hints
+# writes the record the tray leaves after that hint (jetty-tray's FileHints: `tray` then `notifications`, one per line,
+# mode 600 in a 700 folder), and the script runs it before it starts the first server.
+t_the_tray_hint_is_recorded_before_the_first_server() {
+  local d="$TMP/hints" msg="" f seed server
+  mkdir -p "$d/state"
+  eval "$(sed -n '/^seed_tray_hints() {/,/^}/p' "$HERE/scripts/bench-idle-mem.sh")"
+  if declare -F seed_tray_hints >/dev/null; then
+    ( JROOT="$d"; seed_tray_hints ) || msg+=" [seed_tray_hints failed]"
+    f="$d/state/jetty/tray-hints"
+    cmp -s "$f" <(printf 'tray\nnotifications\n') || msg+=" [content: $(od -c "$f" 2>&1 | head -3)]"
+    [ "$(stat -c %a "$f" 2>&1)" = 600 ] && [ "$(stat -c %a "$d/state/jetty" 2>&1)" = 700 ] \
+      || msg+=" [modes: file $(stat -c %a "$f" 2>&1), folder $(stat -c %a "$d/state/jetty" 2>&1)]"
+  else
+    msg+=" [bench-idle-mem.sh defines no seed_tray_hints]"
+  fi
+  # The first call of each (not its definition, not a comment), by line.
+  seed="$(grep -nE '^[[:space:]]*seed_tray_hints([[:space:]]|$)' "$HERE/scripts/bench-idle-mem.sh" | head -1 | cut -d: -f1)"
+  server="$(grep -nE '^[[:space:]]*jetty_server_start([[:space:]]|$)' "$HERE/scripts/bench-idle-mem.sh" | head -1 | cut -d: -f1)"
+  [ -n "$seed" ] && [ -n "$server" ] && [ "$seed" -lt "$server" ] || msg+=" [first seed call at line '$seed', first server start at '$server']"
   [ -z "$msg" ] && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "$msg"
 }
 

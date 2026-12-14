@@ -4,8 +4,9 @@
 # sample). Opens short-lived windows; keep them visible and the screen unlocked.
 # The summary gives alacritty/jetty per case: >= 0.80 passes ("80% of Alacritty"). A case whose
 # Alacritty median is under 20 ms uses the means of all samples, otherwise medians. The script
-# exits 1 if any case fails, 2 if the environment is unfit (see preflight in bench-common.sh) or if jetty_config
-# refuses a command (a control character in a path),
+# exits 1 if any case fails, 2 if the environment is unfit (see preflight in bench-common.sh), if jetty_config
+# refuses a command (a control character in a path) or if BENCH_TRAY is on (anything but empty or 0: this script
+# starts no private bus, so bench-common.sh's tray_bus_ready refuses it before any window),
 # 130 on INT and 143 on TERM (bench-common.sh cleans up on every exit).
 # Usage: scripts/bench-slice.sh
 # Env: CASES="scrolling dense_cells" (vtebench cases; default every directory of the vtebench

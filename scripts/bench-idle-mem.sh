@@ -36,8 +36,23 @@ FAILS=0
 TRAY_RUNS="${TRAY_RUNS:-1}"
 case $TRAY_RUNS in 0 | 1) ;; *) echo "TRAY_RUNS must be 0 or 1, not '$TRAY_RUNS'" >&2; exit 2 ;; esac
 export BENCH_TRAY=$TRAY_RUNS
+
+# seed_tray_hints: records in the private state dir that the tray has already told the user what the private bus
+# lacks. On that bus the tray finds neither a tray host nor a notification service, and the first time in a state dir
+# it sends the server a hint the client shows as a notice for 6 s, which expires (and repaints) inside the measured
+# idle window. The record is what jetty-tray's FileHints writes after that hint: XDG_STATE_HOME/jetty/tray-hints,
+# `tray` then `notifications`, one per line, mode 600 in a 700 folder (pinned by its round_trip and
+# the_hints_file_is_private tests).
+seed_tray_hints() {
+  mkdir -p "$JROOT/state/jetty"
+  chmod 700 "$JROOT/state/jetty"
+  (umask 077; printf 'tray\nnotifications\n' >"$JROOT/state/jetty/tray-hints")
+}
+
 if [ "$TRAY_RUNS" = 1 ]; then
+  require "$ROOT/target/release/jetty-tray"
   private_bus_start || exit 2
+  seed_tray_hints
 fi
 
 # The shells run in the repository, so the server's context host has a git folder to watch and poll.

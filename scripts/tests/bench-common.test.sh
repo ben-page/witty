@@ -260,6 +260,36 @@ t_missing_requirement_leaves_no_temp_dir() {
   [ -z "$msg" ] && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "$msg"
 }
 
+# bench-slice.sh starts no private bus, so with BENCH_TRAY on it stops at the tray guard (exit 2, naming
+# private_bus_start) before preflight; with it off the same run reaches preflight, which refuses the powersave governor.
+# A throwaway copy of the scripts whose binaries and reference tools are empty, non-executable files, run with no
+# display: it stops before it starts any process, so no window can open.
+t_bench_slice_refuses_the_tray_before_preflight() {
+  local d="$TMP/slice" msg="" out rc tray
+  mkdir -p "$d/repo/target/release" "$d/tmp" "$d/tools/tools/bin" "$d/tools/vtebench/target/release" \
+    "$d/tools/vtebench/benchmarks/dense_cells" "$d/bin"
+  inside "$d/repo"
+  git -C "$d/repo" init -q -b main; cp -r "$HERE/scripts" "$d/repo/"; rm -rf "$d/repo/scripts/tests"
+  : >"$d/repo/target/release/jetty"; : >"$d/repo/target/release/jetty-server"
+  : >"$d/tools/tools/bin/alacritty"; : >"$d/tools/tools/bin/hyperfine"; : >"$d/tools/spike-100mb.txt"
+  : >"$d/tools/vtebench/target/release/vtebench"
+  echo powersave >"$d/governor"
+  for tray in 1 0; do
+    out="$(cd "$d/repo" && env -i PATH="/usr/bin:/bin" HOME="$d" TMPDIR="$d/tmp" BENCH_TOOLS="$d/tools" SPIKE_BIN="$d/bin" \
+      GIT_CEILING_DIRECTORIES="$TMP" GOVERNOR_FILE="$d/governor" BENCH_TRAY="$tray" \
+      timeout 60 bash scripts/bench-slice.sh 2>&1 </dev/null)"; rc=$? # 60 s: a liveness bound; it exits at once
+    if [ "$tray" = 1 ]; then
+      [ $rc -eq 2 ] && grep -q 'private_bus_start' <<<"$out" && ! grep -q 'preflight:' <<<"$out" \
+        || msg+=" [BENCH_TRAY=1: rc=$rc out=$(head -c 300 <<<"$out")]"
+    else
+      [ $rc -eq 2 ] && grep -q "^preflight: CPU governor is 'powersave'" <<<"$out" && ! grep -q private_bus_start <<<"$out" \
+        || msg+=" [BENCH_TRAY=0: rc=$rc out=$(head -c 300 <<<"$out")]"
+    fi
+    [ -z "$(ls -A "$d/tmp")" ] || msg+=" [$tray: temp left: $(ls -A "$d/tmp")]"
+  done
+  [ -z "$msg" ] && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "$msg"
+}
+
 for t in $(declare -F | awk '{print $3}' | grep '^t_'); do $t; done
 echo "Passed: $PASS, Failed: $FAIL"
 [ $FAIL -eq 0 ] || { printf 'failed: %s\n' "${FAILED[@]}"; exit 1; }
