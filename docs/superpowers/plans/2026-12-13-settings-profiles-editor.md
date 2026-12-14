@@ -631,3 +631,81 @@ to check against what landed.
 - [ ] Remove the worktree and the branch: `git -C ~/Solutions/jetty worktree remove ~/Solutions/jetty-settings-profiles-editor`,
       then `git -C ~/Solutions/jetty branch -d plan/settings-profiles-editor` (no `--force`). Re-read `git status` in
       the primary clone.
+
+## Ledger of rulings
+
+Executed 2026-12-13/14 in `plan/settings-profiles-editor`, subagent-driven, one review per task, a final whole-branch
+review, one fix wave and one follow-up round. Plans 1–4 had landed (plan 4 retired mid-run, 3b5657b9). Each line: the
+ruling, why, and what it costs if wrong.
+
+**Pre-flight (Task 1).** Baseline gate at `d69e644f`: cargo Passed 5876, Failed 0; script tests Passed 236, Failed 0.
+`--list`: jetty-config 239, jetty-ui 1859. Every plan-3/plan-4 name landed, except as ruled below. toml_edit 0.25.21:
+`Table::set_position(Option<isize>)`; array-of-tables elements are `Table`s. Server package: `jetty-server-app`.
+
+- P1: the writer's "file's list" is the file's `profiles` table names, or the built-ins' names when the file has none.
+  Same `was` names in order and no change: the text is unchanged; same names with changes: in place (or the whole
+  list for the built-ins); anything else: a rewrite. The Task 3 requirement and its built-ins test disagreed (a
+  reorder's writes each have `was == now`). Cost: one branch in `write.rs`.
+- P2: a Replace that takes another owner's chord is one `Draft` call (`set_profile_freeing`, `set_shortcut_freeing`),
+  one revision step. Cost: none.
+- P3: rebased onto `main` after Task 5, not only at the close: main had changed `Draft::rebase` (`LockedBy`) and
+  `on_settings_loaded`, which Tasks 6–8 build on. Cost: one extra rebase.
+- P4 → P5 → P8: a file error in `[keys]`, `[[profiles]]` or `[menus]` locks the Profiles page (list and every field),
+  the Shortcuts page, and the Menu shortcut keys and Default profile rows; the reload undoes every unsaved profile
+  edit and a `default_profile` edit, with notes. The writer re-parses a broken table as its defaults and checks
+  `[[profiles]]` against `[keys]` and `[menus]`, so any profile edit could fail to save. Cost: no profile edits while
+  any of the three tables is broken, and a typo there undoes unsaved profile edits.
+- P6: a lock also drops a `default_profile` edit; the Default profile row is read-only while locked. Cost: no default
+  change while a table is broken.
+- P7: no separate `Not editable while [keys] has an error` hint on the Shortcut field: the page's read-only line names
+  the table. Cost: none.
+- P9: beyond the single fix wave, one follow-up round settled `default_profile` (the file's value if the draft's list
+  has it, else no key, with a note) before judging reload clashes and after each undo. A dangling default hid
+  menu-chord clashes (`Settings::problems` reports only the first whole-file pair), so Save could still fail. Cost:
+  one round.
+- R1: `ListOp` is `Up | Down | Remove` (no Duplicate) and `list_rows`' cell has no index or click, so the profile rows
+  are drawn on the page in `list_rows`' look, with its `list_button`. Cost: a second row drawer.
+- R2: `FieldTexts::first_problem` returns a catalogue `Entry`; Save waits on it or on
+  `ProfileFields::first_problem(list order)`, through one `SettingsDialog::field_problem`. Cost: none.
+- R3, R5, R6, R8 (landed-code shapes): `ShortcutDraft.automatic` moved into `ProfilesDraft`; `RowCtx.profiles`
+  removed (the Default profile drop-down reads the draft's list); `profiles_page` returns `PaneOutcome`; `put_back`
+  restores the whole profile list after a failed Save. Cost: none.
+- Task 3: in-place matches tables by place (P1 guarantees names); an empty write list is refused (an empty array of
+  tables writes no text, so the file would load the built-ins); emptying `env` removes the `env` key, a hand-written
+  `[profiles.env]` header included; a new list in a file with none goes after the file's last table.
+  `a_root_table_or_array_of_tables_is_not_removed_or_replaced` now accepts `Profiles` for both forms of `profiles`.
+  Cost: an empty `[profiles.env]` and its comment go with the last variable.
+- Task 4: `SettingEdit::in_profile`, its `profile` field, `PROFILE_SHORTCUT_KEY` and `set_profile_shortcut` were
+  removed (no caller once `ProfilesDraft` owned profile shortcuts); `SettingEdit::profiles(writes)` was added. An
+  edited profile the file removes now stays, as an added profile. Plan 4's `make_automatic_is_a_profile_edit` became
+  `a_replace_on_the_shortcuts_page_is_a_profile_edit`, in `settings_dialog/shortcuts/tests.rs`. A reload clash on a
+  profile the file added undoes the edited row whose undo clears it, not the first edited row. Cost: none.
+- Task 5: `ProfileFields::edit` is the one typing call (it keeps typed text as typed: `ssh `); `EnvRows::remove`
+  takes the settings and returns the checked map; `first_problem` takes the list order. Cost: none.
+- Task 6: `profiles_page` takes `Option<LockedBy>`; the lock rule moved from `MenuKeys` to `RowCtx::locks`;
+  `controls.rs`' number controls moved to `numbers.rs`, `LockedBy` to `locked.rs`, the draft's rebase to
+  `draft/rebase.rs`. Profiles' search terms: `profile`, `launch`. Cost: none.
+- Task 7: the plan's fixture order `EDITOR, A B` cannot occur (`env` is a map; a file's variables show sorted, the
+  user's own rows keep their order). A split starts' three choices (~320pt) sit under its label, the control column
+  being 300pt. Each row keeps every unlisted agent id it has shown while the dialog is open. Cost: a layout the owner
+  may want changed.
+- Task 8: the Shortcut row's space is the tallest question it can ask, laid out over every action and every other
+  profile (cached by names, place, width and font). A refusal is cut to two lines, the rest on hover. Cost: ~80
+  layouts per frame while the window is being resized with a profile page open.
+- Notes: a reload replaces the profile notes when the read or the lock differs from the last; a field edit keeps them
+  (clearing them on a key press would move the fields); a profile's page shows its own. A reload that would empty the
+  list gives the file's list back, with a note per undone change. Cost: a note stays until the next different reload
+  or a list action.
+
+**Closing.** Rebased onto `main` once mid-run (P3) and by `scripts/land.sh` at the end. Gate at `68fdb831`
+(`scripts/check.sh`): cargo Passed 6049, Failed 0; script tests Passed 236, Failed 0; deny ok. `--list`-equivalent
+counts: jetty-config 251 (from 239), jetty-ui 1956 (from 1859). Done-when greps: no Profiles note in `jetty-ui`
+(one test asserts it is not drawn); no file-only key in `docs/user`; `in_profile` gone. Deferred, filed: #585
+(`parse_profile_cwd`'s error type), #586 (repeated code), #587 (the env row border), #588 (per-frame work), #589 (a
+stale field message), #590 (a locked reload closes a profile's page).
+
+**Left to the owner** (boundaries set without a ruling of theirs):
+- A split starts' choices under the label (Task 7).
+- "+ Add variable" shows the empty-name message at once and Save waits until the row is named or removed.
+- A deliberate "First profile" pick is dropped by a reload that gives the file's list back.
+- Rulings P5, P8 and P9 (a broken `[keys]` or `[menus]` locks the Profiles page; one round past the single fix wave).
