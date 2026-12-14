@@ -765,6 +765,35 @@ fn the_longest_tab_slider_ends_where_the_other_controls_end() {
 }
 
 #[test]
+fn the_longest_tab_slider_fills_quietly() {
+    let open = dialog_with(Settings::default(), |d| {
+        d.category = Category::TabsAndWindows;
+    });
+    let (app, out) = shown(open, big());
+    let chrome = app.chrome;
+    let (rail, value) = (rail(&out, "Longest tab"), control(&out, "Longest tab"));
+    let fills: Vec<egui::Color32> = shapes(&out)
+        .into_iter()
+        .filter_map(|s| match s {
+            Shape::Rect(r)
+                if r.rect.left() >= rail.left()
+                    && r.rect.right() < value.left()
+                    && r.rect.top() >= rail.top() - 0.5
+                    && r.rect.bottom() <= rail.bottom() + 0.5 =>
+            {
+                Some(r.fill)
+            }
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        fills,
+        vec![chrome.bg, chrome.button],
+        "the rail, then its fill up to the handle"
+    );
+}
+
+#[test]
 fn numbers_snap_to_the_step_and_range() {
     // Dragging back to the file's value leaves no float noise behind.
     assert_eq!(snap_float(0.900_000_000_000_000_1, 0.1, 1.0, 0.05), 0.9);
