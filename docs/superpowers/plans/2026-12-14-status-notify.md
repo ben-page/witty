@@ -415,3 +415,48 @@ reader and must not allocate), §2, §3.
       - delete this file and name the sha that holds it in the commit.
 - [ ] Remove the worktree and the `plan/status-notify` branch. Report the ledger, the counts and Review Focus 5
       (NOT MEASURED).
+
+## Ledger of rulings
+
+- **Base:** 280bf174. Rebased onto `main` once before landing; no commit on `main` since the base touched this plan's
+  files (vt-handoff and crash-survival had not landed).
+- **Task 0:** `scripts/check.sh` exit 0, cargo tests Passed: 5948, Failed: 0 (40 ignored); `cargo test -p jetty-core
+  status::` Passed: 25, Failed: 0; `cargo test -p jetty-server damage::pending_events` Passed: 12, Failed: 0. No commit
+  since aba7ddb1 touched the plan's files. Cited lines drifted by one or two (`tests/sequences/reset.rs` :37 is :38,
+  :207 is :205); `_ => return None` is in jetty-term's `notify.rs`, which also caught `close`, `alive` and `?`.
+- **Rulings** (deviation — reason — cost if wrong):
+  1. Task 2 switched every reader `cargo check` listed, jetty-pty's feed test included — the file list was a summary —
+     none.
+  2. Task 1's test helpers stay private, not `pub(super)` — a child module sees its parent's private items — none.
+  3. jetty-term's `tests/status.rs` keeps its three-argument `notification` helper and adds `notification_with` (both
+     build through `new`) — same guarantee, 18 call sites untouched — one helper to fold later.
+  4. vt-diff's `EVENT_KINDS` gains `reset` (its length test 13 → 14) — the case parser rejects an unknown event name —
+     none.
+  5. `ris_keeps_the_title_stack` is principle 4 with a protocol source added; its xterm sources stay — its output now
+     asserts a Jetty host event — a one-line principle change. The reference audit then flagged rio's and alacritty's
+     entries for it as stale; both were removed.
+  6. The batch's drain test uses titles, not bells — its premise needs a kind bounded at 1, which bells no longer are —
+     none.
+  7. An alternating report/bell flood in one read coalesces nothing and evicts older reports of any id at the report
+     cap (Review Focus 3). The batch's and the slot's docs say the flood guarantee holds only between separators, and
+     `a_flood_parted_by_bells_is_bounded_by_the_report_cap` pins it — coalescing across a bell would need the engine's
+     `may_attract` below the router — a bounded loss, counted in `dropped()`.
+  8. A leading report that a batch's own cap drops does not supersede slot reports — a real `EventBatch` cannot
+     produce such a batch — a drop counted as overflow instead of coalesced.
+  9. Within Tasks 8 and the follow-ups, intermediate commits ran the touched crates' tests, clippy, fmt and doc, not
+     `scripts/check.sh`; the full gate ran at the task's last commit and in `scripts/land.sh` — one gate takes about
+     an hour on the shared machine — an intermediate commit that fails the gate (bisect noise). This departs from
+     core.md's "before every commit".
+  10. The final review's fix wave also made `Event::Reset` drop pending OSC 99 chunks (its doc said the host drops
+      what it keeps for the program), added `Clear(None)` to both property alphabets, and `const` checks that the
+      slot's bell and report caps cover the batch's — cheap, and each closes a gap the review named — a few lines.
+  11. The session took the review's minor follow-ups before landing: the slot's property test also compares what the
+      slot keeps with a reference statement of the two rules; tests for the `set_preview` and `forget_connection`
+      wiring of m16; pure-move splits of five files past §1.3's ~400 lines. `refresh_by`'s `status_changed` has no
+      test because nothing observes it (the window's own view already carries the status); a comment says so.
+  12. #107's closing comment lists m12, m14, m20 and m36 as still open too — the plan's list omits them and no plan
+      names them — a comment naming items another session fixed.
+- **Left by ruling, not filed:** `RunningCommand`'s three fields stay (an enum would be clearer, not more correct);
+  the clear-all report literal appears in the arm and its test; OSC 99 carry edge cases beyond the specified tests;
+  the bell drain-at-bound path is no longer tested for bells (same code for every kind); the m17 tests repeat
+  `busy_program`'s setup; the atlas test does not assert the scoped style differs (its RED run shows it).
