@@ -1,6 +1,6 @@
 # 0037. A keeper holds the terminals, and an upgrade hands them to the new server
 
-- Status: Accepted (2026-12-10); superseded in part by 0050 (the keeper as built) and 0055 (the upgrade as built); revised 2026-12-13 (#515)
+- Status: Accepted (2026-12-10); superseded in part by 0050 (the keeper as built) and 0055 (the upgrade as built); revised 2026-12-13 (#515); revised 2026-12-14 (#576)
 - Date: 2026-12-10
 - Deciders: owner, Claude session
 
@@ -55,7 +55,9 @@ Three facts bound what can survive a server:
    by the bytes of any sequence it had not finished.
 4. **Take over.** The new server takes the PTY fds and pidfds from the keeper, and the listening sockets and the server
    and state locks from the old server (a passed fd keeps its `flock`). It parses each screen into a fresh terminal and
-   restores the layout with these terminals in place of fresh shells, holding no commands.
+   restores the layout with these terminals in place of fresh shells, each holding only a command still held for it
+   (offered and not yet run or dismissed), as the takeover after a crash does; never a resume, running or launch
+   command, which would run again a program that still runs.
 5. **Commit.** The new server says it is ready. The old server sends each of its windows "relaunch", in their own
    protocol, with the new client's path, the window's workspace, active tab and focused terminal, and the clipboard text
    the window owns; then it releases everything and exits. Only then does the new server start reading. Each window
@@ -127,3 +129,7 @@ with them shrinks:
 - 2026-12-13 (#515). Decision, "Nothing runs unseen", first bullet, replaced: "The new build's Overview lists the
   terminals the keeper holds for an older server, as "Held by an older build" with each program's command line, and can
   end them." Why: the section could not show in normal use (owner ruling on #515).
+- 2026-12-14 (#576). Decision, "The handoff", step 4 ("Take over."), replaced: "It parses each screen into a fresh
+  terminal and restores the layout with these terminals in place of fresh shells, holding no commands." Why: a command
+  still held for a terminal (offered, not yet run or dismissed) was lost on every takeover, after a crash and after an
+  upgrade (#576).

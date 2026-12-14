@@ -36,7 +36,9 @@ gone (Zellij holds commands behind "Press ENTER to run"; tmux-resurrect runs onl
   over or a held command is run or dismissed, it builds the layouts from the model and, if anything besides terminal
   titles differs from the last save, sends them to the existing `jetty-persist` thread, which coalesces to the newest
   and writes. Saved at once, a terminal made just before a crash is taken over in its place, not in "Recovered", and a
-  command already answered is not offered again; both are rare next to the drags and resizes the delay exists for. A
+  command already answered is not offered again; both are rare next to the drags and resizes the delay exists for.
+  Bound: the persist thread writes that save after the turn, so a `SIGKILL` before the write still loses it; a panic
+  waits for it (bounded). A
   program retitling itself many times a second never rewrites the file; its title rides along with the next real
   change. Nothing is saved on a PTY read loop or the render path, and the router never touches the disk.
 - **Restore.** On start, the server restores whatever the file holds. The file holds workspaces only when the last
