@@ -13,9 +13,8 @@
 //! every answer is a startup id carrying this window's last input time, so the worst case is an older time that the
 //! window manager may refuse; the raise then asks for attention.
 //!
-//! winit's X11 startup id begins with the host name, so on a host whose name is not ASCII every answer breaks the
-//! token rule and is dropped: each launch and reveal waits [`TOKEN_WAIT`](crate::token_wait::TOKEN_WAIT), then goes
-//! without a token, and its raise asks for attention.
+//! winit's X11 startup id begins with the host name. An answer is kept only if it passes
+//! `jetty_core::valid_activation_token` (printable UTF-8 within the cap), so a host name that is not ASCII is fine.
 
 use jetty_platform::raw_window_handle::HasDisplayHandle;
 use jetty_platform::{ActivationToken, TokenSource};

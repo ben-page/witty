@@ -94,8 +94,8 @@ skip = [
     { crate = "toml", reason = "build-time tools (bindgen, libspa-sys, system-deps, criterion) pin older itertools, nom, shlex, toml and winnow" },
     { crate = "toml_datetime", reason = "build-time tools (bindgen, libspa-sys, system-deps, criterion) pin older itertools, nom, shlex, toml and winnow" },
     { crate = "winnow", reason = "build-time tools (bindgen, libspa-sys, system-deps, criterion) pin older itertools, nom, shlex, toml and winnow" },
-    # rand 0.9 pins getrandom 0.3 while tempfile, zbus and ashpd use 0.4
-    { crate = "getrandom", reason = "rand 0.9 pins getrandom 0.3 while tempfile, zbus and ashpd use 0.4" },
+    # ahash, rand_core 0.9 and tempfile use getrandom 0.3 while ashpd uses 0.4
+    { crate = "getrandom", reason = "ahash, rand_core 0.9 and tempfile use getrandom 0.3 while ashpd uses 0.4" },
     # png 0.18 pulls miniz_oxide 0.8 itself and 0.9 through flate2
     { crate = "miniz_oxide", reason = "png 0.18 pulls miniz_oxide 0.8 itself and 0.9 through flate2" },
 ]

@@ -18,6 +18,8 @@
 //! started by hand while A had the focus took it). Under `strict`, headless mutter 51 focused no new window, with a
 //! token or without: neither Jetty's nor a GTK 4 window opened with a token from a focused GTK 4 window (mutter
 //! logged `not taking focus` and startup id `(none)` for each), so `strict` cannot tell them apart either.
+//! It does not check that the new window is "not asking for attention" either: nothing here reads the toolkit's
+//! attention request.
 //! A tab dropped outside its window is not driven here (a pointer drag across windows): the hand check covers it.
 //!
 //! The test is `#[ignore]`d: it needs mutter (with its `RemoteDesktop` API), dbus-run-session and lavapipe, which the

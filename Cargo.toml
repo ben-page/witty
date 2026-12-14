@@ -110,6 +110,6 @@ opt-level = 3
 opt-level = 3
 
 # winit 0.30.13 with _NET_WM_USER_TIME on key and button presses (#475), until a 0.30 release carries it:
-# rust-windowing/winit#4913.
+# rust-windowing/winit#4913. #564 removes this patch.
 [patch.crates-io]
 winit = { git = "https://github.com/ben-page/winit", rev = "59f34f67c3214a497d7d9d46b25900ecd450a4e6" }

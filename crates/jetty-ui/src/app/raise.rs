@@ -111,8 +111,8 @@ impl RaiseUi {
         self.focus_wait.clear();
         let plan = raise_plan(token, self.can_activate());
         let activated = match &plan {
-            // The protocol's token rule and the platform's are the same rule (their caps are tied by a test
-            // below), so a planned token converts; one that did not would ask for attention.
+            // The protocol's token rule and the platform's are one rule, `jetty_core::valid_activation_token`, so a
+            // planned token always converts.
             RaisePlan::Activate(t) => self.activate_with(window, ActivationToken::new(t).as_ref()),
             RaisePlan::Attention => false,
         };
