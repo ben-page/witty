@@ -173,15 +173,11 @@ pub fn rename_message(workspace: WorkspaceId, current: &str, text: &str) -> Opti
 pub const PICKER_MAX_W: f32 = 220.0;
 /// The picker's corner radius, in points: squarer than a tab's.
 pub const PICKER_RADIUS: f32 = 4.0;
-/// The workspace glyph before the picker's name: ▦, a square of panes.
-/// Inter lacks it; Hack, among the medium family's fallbacks
-/// ([`crate::chrome::fonts`]), has it.
-pub(crate) const WORKSPACE_GLYPH: char = '\u{25A6}';
 /// The arrow after the picker's name.
 const PICKER_ARROW: char = '\u{25BE}';
 /// The room inside each end of the picker, in points.
 const PICKER_PAD: f32 = 10.0;
-/// The room between the picker's glyph, name and arrow, in points.
+/// The room between the picker's name and arrow, in points.
 const PICKER_GAP: f32 = 7.0;
 
 /// The name the picker shows: this window's workspace's in `entries`, or
@@ -195,21 +191,20 @@ pub fn picker_name<'a>(entries: &'a [SwitcherEntry], name: &'a str) -> &'a str {
 }
 
 /// The picker's font: the chrome's semibold, Inter Medium, at the `Button`
-/// size (the glyph and the arrow come from its fallbacks).
+/// size (the arrow comes from its fallbacks).
 fn picker_font(ui: &Ui) -> egui::FontId {
     crate::chrome::medium(TextStyle::Button.resolve(ui.style()).size)
 }
 
-/// The picker's width less its name's: the padding, the glyph, the arrow
-/// and the gaps between them, in `font`.
+/// The picker's width less its name's: the padding, the arrow and the gap
+/// before it, in `font`.
 fn picker_frame_w(ui: &Ui, font: &egui::FontId) -> f32 {
-    let glyph = crate::tabs::char_width(ui, WORKSPACE_GLYPH, font);
     let arrow = crate::tabs::char_width(ui, PICKER_ARROW, font);
-    2.0 * PICKER_PAD + glyph + 2.0 * PICKER_GAP + arrow
+    2.0 * PICKER_PAD + PICKER_GAP + arrow
 }
 
 /// The workspace picker's width for the shown name `name` (see
-/// [`picker_name`]): the glyph, the name and the arrow with their padding,
+/// [`picker_name`]): the name and the arrow with their padding,
 /// at most [`PICKER_MAX_W`]. It follows the name only, so hovering or
 /// opening the picker never changes it. Each character is measured as the
 /// cut measures it ([`crate::elide::elide_into`]); none is laid out.
@@ -236,9 +231,9 @@ pub fn workspace_switcher_width(ui: &Ui, name: &str) -> f32 {
 /// A raised button: filled in `picker` and bordered in `picker_edge`, with
 /// squarer corners than a tab's ([`PICKER_RADIUS`]); `picker_hover` under
 /// the pointer and while its list is open, a change of colour only. The
-/// workspace glyph, the name in the chrome's semibold (cut with "…" to the
-/// room left) and the arrow are drawn in `strong`, the text the colour
-/// roles keep readable on both fills.
+/// name in the chrome's semibold (cut with "…" to the room left) and the
+/// arrow are drawn in `strong`, the text the colour roles keep readable on
+/// both fills.
 ///
 /// Its list opens directly under the picker, or above it from a tab bar
 /// in the window's lower half (`bar`, the tab bar's rect, its frame
@@ -322,7 +317,6 @@ fn paint_picker(ui: &Ui, rect: Rect, name: &str, hot: bool, colors: &ChromeColor
         StrokeKind::Inside,
     );
     let font = picker_font(ui);
-    let glyph_w = crate::tabs::char_width(ui, WORKSPACE_GLYPH, &font);
     // The name's room: what the width left it. Half a point more, so a
     // name the width was measured for whole is not cut by a rounding
     // difference between the two sums.
@@ -336,20 +330,7 @@ fn paint_picker(ui: &Ui, rect: Rect, name: &str, hot: bool, colors: &ChromeColor
     );
     let (left, y) = (rect.left() + PICKER_PAD, rect.center().y);
     let ink = colors.strong;
-    painter.text(
-        pos2(left, y),
-        Align2::LEFT_CENTER,
-        WORKSPACE_GLYPH,
-        font.clone(),
-        ink,
-    );
-    painter.text(
-        pos2(left + glyph_w + PICKER_GAP, y),
-        Align2::LEFT_CENTER,
-        shown,
-        font.clone(),
-        ink,
-    );
+    painter.text(pos2(left, y), Align2::LEFT_CENTER, shown, font.clone(), ink);
     painter.text(
         pos2(rect.right() - PICKER_PAD, y),
         Align2::RIGHT_CENTER,
@@ -1024,8 +1005,8 @@ mod tests {
             let texts: Vec<&str> = painted.texts.iter().map(|t| t.0.as_str()).collect();
             assert_eq!(
                 texts,
-                ["\u{25a6}", "jetty", "\u{25be}"],
-                "{state}: the workspace glyph, the name, then the arrow"
+                ["jetty", "\u{25be}"],
+                "{state}: the name, then the arrow"
             );
             for (text, color) in &painted.texts {
                 assert_eq!(
@@ -1080,7 +1061,7 @@ mod tests {
                 vec![rect],
                 "{state}: the picker keeps its rect"
             );
-            let name = &painted.texts[1].0;
+            let name = &painted.texts[0].0;
             assert!(
                 name.ends_with('\u{2026}') && name.len() < long.len(),
                 "{state}: the name is cut with an ellipsis: {name:?}"
@@ -1089,18 +1070,25 @@ mod tests {
     }
 
     #[test]
-    fn the_workspace_glyph_is_in_the_bundled_fonts() {
-        let h = HeadlessUi::new(egui::vec2(200.0, 100.0));
+    fn the_picker_is_as_wide_as_its_name_and_arrow() {
+        // The padding at each end, the name, a gap, then the arrow: no
+        // glyph before the name.
+        let h = HeadlessUi::new(egui::vec2(800.0, 200.0));
+        let mut got = (0.0, 0.0);
+        // The first frame installs the fonts.
         let mut out = h.ctx.run_ui(egui::RawInput::default(), |_| {});
         out.textures_delta.clear();
-        let family = egui::FontFamily::Name(crate::chrome::MEDIUM.into());
-        for c in [WORKSPACE_GLYPH, '\u{25be}'] {
-            let fonts = h
-                .ctx
-                .fonts_mut(|f| f.characters(&family).get(&c).cloned())
-                .unwrap_or_default();
-            assert!(!fonts.is_empty(), "{c:?} is in a font of the medium family");
-        }
+        let mut out = h.ctx.run_ui(egui::RawInput::default(), |ui| {
+            let font = picker_font(ui);
+            let w = |c| crate::tabs::char_width(ui, c, &font);
+            let name: f32 = "jetty".chars().map(w).sum();
+            got = (
+                workspace_switcher_width(ui, "jetty"),
+                2.0 * PICKER_PAD + name + PICKER_GAP + w(PICKER_ARROW),
+            );
+        });
+        out.textures_delta.clear();
+        assert!((got.0 - got.1).abs() < 0.01, "{got:?}");
     }
 
     #[test]

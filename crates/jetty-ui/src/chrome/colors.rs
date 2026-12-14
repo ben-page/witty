@@ -90,8 +90,8 @@ pub struct ChromeColors {
     pub tab_active_edge: Color32,
     /// The workspace picker on the tab bar: the strongest neutral fill there,
     /// raised from `tab` and past `tab_active` where there is room; where
-    /// the selected tab is white it stops short of or at white. Its glyph,
-    /// name and arrow are `strong` (`text` is not guarded on it).
+    /// the selected tab is white it stops short of or at white. Its name
+    /// and arrow are `strong` (`text` is not guarded on it).
     pub picker: Color32,
     /// The workspace picker hovered or open: a step lighter than `picker`
     /// on both polarities (away from the text on a light scheme) or, with no

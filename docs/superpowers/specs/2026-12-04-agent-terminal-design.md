@@ -320,7 +320,7 @@ how to run it: `docs/rules/process/releasing.md`.
   dialogs are raised from the terminal (lighter) on dark and mid-light schemes, and fold slightly darker than it on
   near-white ones; cards stay raised from the shade.
 - **The workspace picker** (switcher and single window mode) is a raised, bordered button as tall as a tab: lighter
-  than a tab, squarer corners, a workspace glyph, the workspace's name in semibold, and `▾`. It is the start of the tab
+  than a tab, squarer corners, the workspace's name in semibold, and `▾`. It is the start of the tab
   bar's first row; wrapped rows run under it, and it scrolls away with that row. Its list opens directly under it
   (above it from a bottom tab bar), over the rows wrapped under it.
 - **One `+`/`▾` control** ends the tabs in both tab styles: one bordered shape dressed as a resting tab, a divider

@@ -175,7 +175,7 @@ fn text_matrix(c: &ChromeColors) -> Vec<(&'static str, Color32, Vec<Color32>)> {
                 c.tab,
                 // The selected tab.
                 c.tab_active,
-                // The workspace picker's glyph, name and arrow.
+                // The workspace picker's name and arrow.
                 c.picker,
                 c.picker_hover,
                 // A selected Overview header or row off a card.
