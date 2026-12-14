@@ -1,5 +1,7 @@
+use std::cell::Cell;
 use std::collections::HashMap;
 use std::fs::File;
+use std::io::Write;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread;
@@ -11,7 +13,7 @@ use jetty_core::{
     ContextSpawner, GitContext, RepoId, TerminalContext, TerminalId,
 };
 
-use super::{ContextHost, Finished, Host, HostConfig, HostSpawner, MIN_REFRESH, Resolved};
+use super::{ContextHost, Finished, Host, HostConfig, HostSpawner, MIN_REFRESH, Msg, Resolved};
 
 /// Long enough that a missing message is a bug, not a slow machine.
 const WAIT: Duration = Duration::from_secs(5);
@@ -893,12 +895,13 @@ fn drop_returns_at_once_when_the_thread_died_of_a_panic() {
         stop_wait: WAIT,
     };
     let started = Instant::now();
-    drop(host);
+    let logs = logged(|| drop(host));
     assert!(
         started.elapsed() < WAIT / 2,
         "drop waited out the stop time: {:?}",
         started.elapsed()
     );
+    assert!(logs.contains("the thread dies"), "the log: {logs}");
 }
 
 fn provider(result: Result<Option<ContextFact>, ContextRetry>) -> Box<dyn ContextProvider> {
@@ -950,4 +953,98 @@ fn drop_of_a_host_whose_thread_never_started_returns() {
         thread: None,
         stop_wait: Duration::from_millis(100),
     });
+}
+
+/// A `tracing` writer that appends to a shared buffer.
+#[derive(Clone, Default)]
+struct Captured(Arc<Mutex<Vec<u8>>>);
+
+impl Write for Captured {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        self.0.lock().unwrap().extend_from_slice(buf);
+        Ok(buf.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+/// What `f` logs on this thread, as text.
+fn logged(f: impl FnOnce()) -> String {
+    let logs = Captured::default();
+    let writer = logs.clone();
+    let subscriber = tracing_subscriber::fmt()
+        .with_max_level(tracing::Level::ERROR)
+        .with_writer(move || writer.clone())
+        .finish();
+    tracing::subscriber::with_default(subscriber, f);
+    let bytes = logs.0.lock().unwrap().clone();
+    String::from_utf8_lossy(&bytes).into_owned()
+}
+
+/// A provider that panics with `text` in `resolve`, or in `id` when `in_id` is set.
+struct Panics {
+    text: &'static str,
+    in_id: bool,
+}
+
+impl ContextProvider for Panics {
+    fn id(&self) -> &'static str {
+        assert!(!self.in_id, "{}", self.text);
+        "panics"
+    }
+
+    fn resolve(&mut self, _cwd: &str) -> Result<Option<ContextFact>, ContextRetry> {
+        panic!("{}", self.text);
+    }
+
+    fn watch(&self, _fact: &ContextFact) -> Vec<String> {
+        Vec::new()
+    }
+}
+
+#[test]
+fn a_panicking_provider_is_logged_with_its_message() {
+    let providers: Vec<Box<dyn ContextProvider>> = vec![Box::new(Panics {
+        text: "provider says no",
+        in_id: false,
+    })];
+    let mut host = Host::new(providers, quiet_sink(), HostConfig::default());
+    let logs = logged(|| {
+        host.resolve("/f/a");
+    });
+    assert!(logs.contains("provider says no"), "the log: {logs}");
+}
+
+#[test]
+fn a_panicking_sink_is_logged_with_its_message() {
+    let (tx, _rx) = unbounded();
+    let sink = PanicOnNthSink {
+        inner: ChannelSink(tx),
+        panic_on: 1,
+        calls: AtomicUsize::new(0),
+    };
+    let sent = Cell::new(true);
+    let logs = logged(|| sent.set(super::send(&sink, ContextKey::Probe(1), ctx("a"))));
+    assert!(!sent.get(), "the panicking send reports false");
+    assert!(
+        logs.contains("the sink panics on answer 1"),
+        "the log: {logs}"
+    );
+}
+
+#[test]
+fn a_panicking_host_thread_is_logged_with_its_message() {
+    // `id` runs outside the provider guard, so its panic unwinds out of `run` into `run_guarded`.
+    let providers: Vec<Box<dyn ContextProvider>> = vec![Box::new(Panics {
+        text: "id panics",
+        in_id: true,
+    })];
+    let host = Host::new(providers, quiet_sink(), HostConfig::default());
+    let (tx, rx) = unbounded();
+    tx.send(Msg::Locate(ContextKey::Probe(1), "/f/a".to_owned()))
+        .unwrap();
+    let logs = logged(|| super::run_guarded(host, &rx));
+    assert!(logs.contains("id panics"), "the log: {logs}");
 }

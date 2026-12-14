@@ -20,7 +20,7 @@ use std::time::{Duration, Instant, SystemTime};
 use crossbeam_channel::{Receiver, RecvTimeoutError, Sender, bounded, select, unbounded};
 use jetty_core::{
     ContextKey, ContextProvider, ContextRetry, ContextService, ContextSink, ContextSpawner,
-    TerminalContext, TerminalId,
+    TerminalContext, TerminalId, panic_message,
 };
 use tracing::{debug, error, warn};
 
@@ -125,18 +125,27 @@ impl ContextSpawner for HostSpawner {
 /// Runs the host; a panic that still ends the thread is logged, since nothing else would say terminals have
 /// lost their context updates.
 fn run_guarded(host: Host, rx: &Receiver<Msg>) {
-    if catch_unwind(AssertUnwindSafe(|| host.run(rx))).is_err() {
-        error!("context host thread panicked; terminals get no context until a restart");
+    if let Err(payload) = catch_unwind(AssertUnwindSafe(|| host.run(rx))) {
+        error!(
+            message = panic_message(&*payload),
+            "context host thread panicked; terminals get no context until a restart"
+        );
     }
 }
 
 /// Sends one answer to `sink`; `false` if the sink panicked. A sink that panics loses this send, not the host.
 fn send(sink: &dyn ContextSink, key: ContextKey, ctx: TerminalContext) -> bool {
-    let sent = catch_unwind(AssertUnwindSafe(|| sink.context(key, ctx))).is_ok();
-    if !sent {
-        error!(?key, "context sink panicked; this answer is lost");
+    match catch_unwind(AssertUnwindSafe(|| sink.context(key, ctx))) {
+        Ok(()) => true,
+        Err(payload) => {
+            error!(
+                ?key,
+                message = panic_message(&*payload),
+                "context sink panicked; this answer is lost"
+            );
+            false
+        }
     }
-    sent
 }
 
 /// A request to the host thread.
@@ -188,8 +197,11 @@ impl Drop for ContextHost {
             );
             return;
         }
-        if handle.join().is_err() {
-            error!("context host thread panicked");
+        if let Err(payload) = handle.join() {
+            error!(
+                message = panic_message(&*payload),
+                "context host thread panicked"
+            );
         }
     }
 }
@@ -501,7 +513,12 @@ impl Host {
                     debug!(provider = id, cwd, after = ?retry.after, "context unknown");
                     unknown = Some(unknown.map_or(retry.after, |u| u.min(retry.after)));
                 }
-                Err(_) => error!(provider = id, cwd, "context provider panicked; no fact"),
+                Err(payload) => error!(
+                    provider = id,
+                    cwd,
+                    message = panic_message(&*payload),
+                    "context provider panicked; no fact"
+                ),
             }
         }
         if let Some(after) = unknown {
