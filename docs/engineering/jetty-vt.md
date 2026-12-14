@@ -511,8 +511,8 @@ the width), not by their representation.
   on a leading spacer, which no print leaves a wrap pending on (a scroll under a pending wrap, `SU`, makes one), the
   wrap, so the cursor is placed without it; on a tab start (ICH, a shrink or `ESC 8` leaves one under a wrap), the
   tab start, which the print clears, so the wrap is kept.
-- History rows a reflow kept over the cap (the cap after a reflow, above): the receiver reads the rows into a history
-  held to its cap, so a round trip keeps the newest `cap` rows, and the projection compares those.
+- History rows a reflow kept over the cap (the cap after a reflow, above): the writer writes only the newest `cap`
+  rows, all that a receiver held to its cap keeps, and the projection compares those.
 - A held row's start in its line (`Row::history_start`): `History`'s bookkeeping, not the row's content; `History`
   sets it again as each row is pushed into the receiver's history.
 

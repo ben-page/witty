@@ -13,7 +13,7 @@ mod screen;
 mod tests;
 
 use crate::encode::push_csi;
-use crate::grid::{ScreenKind, Style};
+use crate::grid::{Grid, Row, ScreenKind, Style};
 use crate::parser::Parser;
 use crate::state::{Charsets, DecMode, State, TitleState};
 
@@ -24,6 +24,9 @@ use crate::state::{Charsets, DecMode, State, TitleState};
 /// belongs to the alternate screen alone and its rows, entered and, when the primary is active, left again
 /// ([`write_alternate`]); the state the active screen shares ([`write_shared`]); then the sequence the parser has not
 /// finished ([`pending::write_pending`]).
+///
+/// Of each screen's history only the newest `cap` rows are written ([`held_rows`]): a reflow may leave more, but the
+/// target reads the rows into a history held to the same cap, so it would drop the rest.
 pub(crate) fn write(state: &State, parser: &Parser, out: &mut Vec<u8>) {
     let primary = state.screens.get(ScreenKind::Primary);
     let grid = &primary.grid;
@@ -36,10 +39,21 @@ pub(crate) fn write(state: &State, parser: &Parser, out: &mut Vec<u8>) {
     };
     let with_1048 = state.modes.dec(DecMode::SaveCursor1048);
     screen::write_screen(out, &mut writer, primary, with_1048);
-    rows::write_rows(out, grid.history().iter().chain(grid.rows()), &mut writer);
+    rows::write_rows(out, held_rows(grid), &mut writer);
     write_alternate(state, out, &mut writer, with_1048);
     write_shared(state, out, &mut writer);
     pending::write_pending(parser, out);
+}
+
+/// The rows a target built from the same configuration holds once it has read them: the newest `cap` history rows,
+/// then the grid's rows. A history a reflow left over its cap holds older rows too, which the target, held to its
+/// cap, would drop.
+fn held_rows(grid: &Grid) -> impl Iterator<Item = &Row> {
+    let history = grid.history();
+    history
+        .iter()
+        .skip(history.len().saturating_sub(history.cap()))
+        .chain(grid.rows())
 }
 
 /// Writes the alternate screen: entered with `?47h`, its saved cursor and kitty stack, its rows from its top-left
@@ -68,8 +82,7 @@ fn write_alternate(
     screen::write_screen(out, writer, alternate, with_1048);
     push_csi(out);
     out.push(b'H');
-    let grid = &alternate.grid;
-    rows::write_rows(out, grid.history().iter().chain(grid.rows()), writer);
+    rows::write_rows(out, held_rows(&alternate.grid), writer);
     if state.screens.kind() == ScreenKind::Primary {
         modes::write_dec(out, DecMode::AltScreen47, false);
     }
