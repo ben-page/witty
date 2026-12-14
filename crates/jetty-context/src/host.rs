@@ -8,7 +8,9 @@
 //! providers watch every [`HostConfig::watch_poll`]. A lookup a provider could
 //! not answer is retried by the host itself; it sends nothing unless the terminal
 //! has moved to another folder, which clears the old context once. Providers run one
-//! at a time, so at most one `git` child is ever alive (`MAX_GIT_CHILDREN`).
+//! at a time, so at most one `git` child is ever alive (`MAX_GIT_CHILDREN`). Each
+//! check of a watched file has a deadline ([`HostConfig::probe_timeout`]); a file that
+//! does not answer in time is skipped for that poll.
 
 use std::collections::HashMap;
 use std::fs;
@@ -23,6 +25,8 @@ use jetty_core::{
     TerminalContext, TerminalId, panic_message,
 };
 use tracing::{debug, error, warn};
+
+use crate::probe::{PROBE_TIMEOUT, ProbeError, Prober};
 
 /// The nice value the context host thread (and so every `git` child it forks) runs at.
 pub(crate) const CONTEXT_NICE: i32 = 10;
@@ -53,6 +57,8 @@ pub struct HostConfig {
     pub refresh_min: Duration,
     /// The longest dropping the host waits for its thread before detaching it.
     pub stop_wait: Duration,
+    /// After this long a check of a watched file is abandoned and the file is skipped for that poll.
+    pub probe_timeout: Duration,
 }
 
 impl HostConfig {
@@ -63,6 +69,7 @@ impl HostConfig {
             watch_poll,
             refresh_min,
             stop_wait: DEFAULT_STOP_WAIT,
+            probe_timeout: PROBE_TIMEOUT,
         }
     }
 
@@ -70,6 +77,13 @@ impl HostConfig {
     #[must_use]
     pub fn with_stop_wait(mut self, stop_wait: Duration) -> Self {
         self.stop_wait = stop_wait;
+        self
+    }
+
+    /// This configuration, but a check of a watched file is abandoned after `probe_timeout`.
+    #[must_use]
+    pub fn with_probe_timeout(mut self, probe_timeout: Duration) -> Self {
+        self.probe_timeout = probe_timeout;
         self
     }
 }
@@ -164,8 +178,11 @@ enum Msg {
 ///
 /// Every method sends and returns at once; a host that has stopped ignores them. Dropping it sends a stop and
 /// waits at most [`HostConfig::stop_wait`] for the thread; one that has not ended by then is detached with a
-/// warning and ends when its resolve returns. The `git` child is bounded by its own timeout, but a filesystem
-/// call on a path derived from a cwd (a dead mount) is not, so such a thread can outlive the host.
+/// warning and ends when its resolve returns. The `git` child is bounded by its own timeout and every filesystem
+/// call by [`HostConfig::probe_timeout`], including the poll's checks of watched files: a stuck file is skipped
+/// and the other terminals keep their updates. With too many calls stuck (16) every probe is refused, so context
+/// pauses for every terminal until one returns. Two waits have no deadline: the reap of a `git` child after
+/// `SIGKILL` and the `PATH` search while spawning it, so a thread stuck in one can outlive the host.
 pub struct ContextHost {
     tx: Sender<Msg>,
     /// The thread and the channel that disconnects when its body ends.
@@ -239,6 +256,8 @@ struct Host {
     providers: Vec<Box<dyn ContextProvider>>,
     sink: Arc<dyn ContextSink>,
     cfg: HostConfig,
+    /// Runs the poll's file checks, each with a deadline.
+    prober: Prober,
     terminals: HashMap<TerminalId, Tracked>,
     /// Every watched file's last seen modification time (`None`: absent).
     mtimes: HashMap<String, Option<SystemTime>>,
@@ -260,6 +279,7 @@ impl Host {
         Self {
             providers,
             sink,
+            prober: Prober::new(cfg.probe_timeout),
             cfg,
             terminals: HashMap::new(),
             mtimes: HashMap::new(),
@@ -388,7 +408,10 @@ impl Host {
             }
         }
         for (&file, terms) in &watchers {
-            let seen = modified(file);
+            // A file that cannot be checked in time is skipped: no job, and its last seen time stays.
+            let Ok(seen) = probe_modified(&mut self.prober, file) else {
+                continue;
+            };
             let before = self.mtimes.insert(file.to_owned(), seen);
             if before.is_some_and(|before| before != seen) {
                 for &t in terms {
@@ -465,8 +488,10 @@ impl Host {
                     // The baseline is read after the provider read the file, so a change in between is not seen
                     // as one: it is noticed at the file's next change, or at the next refresh.
                     for file in &watch {
-                        if !self.mtimes.contains_key(file) {
-                            self.mtimes.insert(file.clone(), modified(file));
+                        if !self.mtimes.contains_key(file)
+                            && let Ok(seen) = probe_modified(&mut self.prober, file)
+                        {
+                            self.mtimes.insert(file.clone(), seen);
                         }
                     }
                     if !watch.is_empty() && self.next_poll.is_none() {
@@ -559,6 +584,12 @@ fn push_once(jobs: &mut Vec<Job>, job: Job) {
 /// `file`'s modification time, or `None` if it cannot be read (absent, for one).
 fn modified(file: &str) -> Option<SystemTime> {
     fs::metadata(file).and_then(|m| m.modified()).ok()
+}
+
+/// [`modified`] with a deadline: an error if the check did not finish in time or was refused.
+fn probe_modified(prober: &mut Prober, file: &str) -> Result<Option<SystemTime>, ProbeError> {
+    let path = file.to_owned();
+    prober.run(file, move || modified(&path))
 }
 
 #[cfg(test)]

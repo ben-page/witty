@@ -523,6 +523,7 @@ fn host_config_defaults_to_the_plan_values() {
     let cfg = HostConfig::default();
     assert_eq!(cfg.watch_poll, Duration::from_secs(2));
     assert_eq!(cfg.refresh_min, Duration::from_secs(1));
+    assert_eq!(cfg.probe_timeout, Duration::from_secs(1));
 }
 
 #[test]
@@ -1017,6 +1018,88 @@ fn a_trailing_refresh_survives_a_poll_resolve() {
     let tracked = &host.terminals[&term(1)];
     let last = tracked.last_resolve.unwrap();
     assert!(tracked.due.unwrap() >= last + host.cfg.refresh_min);
+}
+
+#[test]
+fn a_stuck_watch_file_is_skipped_and_others_still_change() {
+    let dir = tempfile::tempdir().unwrap();
+    let a = temp_file(&dir, "a");
+    let b = temp_file(&dir, "b");
+    let now = Instant::now();
+    let cfg = fast_poll().with_probe_timeout(Duration::from_millis(50));
+    let mut host = Host::new(vec![provider(Ok(Some(fact("a"))))], quiet_sink(), cfg);
+    let mut jobs = Vec::new();
+    for n in [1, 2] {
+        let locate = Msg::Locate(ContextKey::Terminal(term(n)), format!("/f/{n}"));
+        host.apply(locate, now, &mut jobs);
+    }
+    host.resolve_all(std::mem::take(&mut jobs));
+    host.terminals.get_mut(&term(1)).unwrap().watch = vec![a.clone()];
+    host.terminals.get_mut(&term(2)).unwrap().watch = vec![b.clone()];
+    host.mtimes.insert(a.clone(), super::modified(&a));
+    host.mtimes.insert(b.clone(), super::modified(&b));
+    let a_before = host.mtimes[&a];
+    let gate = host.prober.stall_under(&a);
+
+    host.next_poll = Some(now);
+    touch(&b, 7);
+    host.poll(now, &mut jobs);
+    assert!(
+        jobs == [Job::Terminal(term(2))],
+        "only the file that can be read changed"
+    );
+    assert_eq!(
+        host.mtimes[&a], a_before,
+        "the stuck file keeps its last time"
+    );
+    assert_eq!(host.prober.stuck(), 1);
+
+    jobs.clear();
+    host.next_poll = Some(now);
+    host.poll(now, &mut jobs);
+    assert!(jobs.is_empty(), "nothing changed: {}", jobs.len());
+    assert_eq!(
+        host.prober.stuck(),
+        1,
+        "the second poll was refused at once"
+    );
+
+    drop(gate);
+    assert!(host.prober.settle(WAIT), "the stuck check ended");
+    touch(&a, 9);
+    host.next_poll = Some(now);
+    host.poll(now, &mut jobs);
+    assert!(
+        jobs == [Job::Terminal(term(1))],
+        "the file changed once it could be read"
+    );
+}
+
+#[test]
+fn a_stuck_folder_does_not_stop_other_terminals() {
+    let dir = tempfile::tempdir().unwrap();
+    let d1 = dir.path().join("d1");
+    std::fs::create_dir(&d1).unwrap();
+    let d1 = d1.to_str().unwrap().to_owned();
+    let missing = dir.path().join("missing").to_str().unwrap().to_owned();
+    let mut cfg = crate::GitConfig::from_env();
+    cfg.probe_timeout = Duration::from_millis(50);
+    cfg.program = dir.path().join("no-git");
+    let mut git = crate::GitProvider::with_config(cfg);
+    let gate = git.stall_probes_under(&d1);
+    let (tx, rx) = unbounded();
+    let host = Box::new(HostSpawner::new(vec![Box::new(git)], HostConfig::default()))
+        .start(Arc::new(ChannelSink(tx)));
+    host.locate(ContextKey::Terminal(term(1)), d1);
+    host.locate(ContextKey::Terminal(term(2)), missing);
+    let (key, got) = rx.recv_timeout(WAIT).expect("the second terminal's answer");
+    assert_eq!(key, ContextKey::Terminal(term(2)));
+    assert_eq!(got, TerminalContext::default());
+    assert!(
+        matches!(rx.recv_timeout(QUIET), Err(RecvTimeoutError::Timeout)),
+        "the stuck folder gets no answer"
+    );
+    drop(gate);
 }
 
 #[test]
