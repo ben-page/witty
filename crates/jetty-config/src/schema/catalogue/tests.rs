@@ -456,11 +456,12 @@ fn documented(doc: &str) -> BTreeMap<String, DocRow> {
 #[test]
 fn every_documented_key_has_an_entry() {
     let documented: BTreeSet<String> = documented(SETTINGS_DOC).into_keys().collect();
-    // Documented, but not single values: the dialog points to config.toml.
+    // Documented, but not catalogue entries: a page drawn by hand edits or
+    // shows them, or the dialog points to config.toml.
     let excluded = [
         // A list of modifiers.
         "menus.chord_modifiers",
-        // A map from action to chord; the keyboard page points to it.
+        // A map from action to chord; the Shortcuts page edits it.
         "keys",
         // A list of tables; the Profiles page shows it read-only.
         "profiles",
@@ -522,7 +523,9 @@ fn categories_are_in_order_and_profiles_is_empty() {
     let rank = |c: Category| Category::ALL.iter().position(|a| *a == c).unwrap();
     let ranks: Vec<_> = entries().iter().map(|e| rank(e.category)).collect();
     assert!(ranks.is_sorted(), "{ranks:?}");
+    // The pages drawn by hand have no entries.
     assert!(entries().iter().all(|e| e.category != Category::Profiles));
+    assert!(entries().iter().all(|e| e.category != Category::Shortcuts));
     let labels: Vec<_> = Category::ALL.iter().map(|c| c.label()).collect();
     assert_eq!(
         labels,
@@ -532,11 +535,25 @@ fn categories_are_in_order_and_profiles_is_empty() {
             "Tabs & Windows",
             "Workspaces",
             "Keyboard",
+            "Shortcuts",
             "Profiles",
             "Agents",
             "Notifications",
         ]
     );
+}
+
+#[test]
+fn only_the_shortcuts_page_has_search_terms() {
+    assert_eq!(
+        Category::Shortcuts.search_terms(),
+        ["shortcut", "key", "binding"]
+    );
+    for &c in Category::ALL {
+        if c != Category::Shortcuts {
+            assert!(c.search_terms().is_empty(), "{c:?}");
+        }
+    }
 }
 
 #[test]

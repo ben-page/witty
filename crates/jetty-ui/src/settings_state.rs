@@ -30,10 +30,6 @@ mod file_error;
 mod save;
 
 pub use file_error::SettingsFileError;
-#[cfg_attr(
-    not(test),
-    expect(unused_imports, reason = "the Shortcuts page reads it (plan task 6)")
-)]
 pub(crate) use file_error::has_error_in;
 pub(crate) use save::PendingSave;
 

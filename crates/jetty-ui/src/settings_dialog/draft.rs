@@ -19,12 +19,15 @@ fn index_of_key(key: &str) -> Option<usize> {
 
 /// A row that can carry a note: an action's on the Shortcuts page, or a
 /// catalogue entry's, by key.
-#[cfg_attr(not(test), expect(dead_code, reason = "the Shortcuts page reads it"))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum NoteRow {
     /// An action's shortcut row.
     Action(Action),
     /// A catalogue entry's row.
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "the Menu shortcut keys row reads its note")
+    )]
     Entry(&'static str),
 }
 
@@ -83,7 +86,6 @@ impl Draft {
     }
 
     /// The shortcut edits.
-    #[cfg_attr(not(test), expect(dead_code, reason = "the Shortcuts page reads it"))]
     pub(crate) fn shortcuts(&self) -> &ShortcutDraft {
         &self.shortcuts
     }
@@ -95,7 +97,6 @@ impl Draft {
     }
 
     /// The note on `row`: why a reload undid its edit.
-    #[cfg_attr(not(test), expect(dead_code, reason = "the Shortcuts page reads it"))]
     pub(crate) fn note(&self, row: NoteRow) -> Option<&str> {
         match row {
             NoteRow::Action(a) => self.shortcuts.note(a),
@@ -138,7 +139,6 @@ impl Draft {
 
     /// The base with every edit: the catalogue's, previewing or not, and
     /// the shortcuts'. What the file would load after Save.
-    #[cfg_attr(not(test), expect(dead_code, reason = "the Shortcuts page reads it"))]
     pub(crate) fn candidate(&self) -> Settings {
         let mut s = self.base.clone();
         for (&i, v) in &self.edits {

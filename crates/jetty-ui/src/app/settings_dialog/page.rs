@@ -1,7 +1,8 @@
 //! The settings dialog's right-hand page: the selected category's rows, or the
 //! search's matches under their category headings, each row a label, hint and
 //! scope pill beside its control ([`super::controls`]), and the read-only
-//! Profiles page.
+//! Profiles page. The Shortcuts page is [`super::shortcuts_page`]; a page the
+//! search finds only by its terms shows a link to it.
 
 use egui::{Align, Frame, Label, Layout, Margin, RichText, ScrollArea, Sense, Ui, vec2};
 use jetty_config::{Applies, Category, Entry, Kind, Profile, entries, parse_chord};
@@ -10,9 +11,11 @@ use super::SettingsDialog;
 use super::controls::{RowCtx, control};
 use super::draw::TITLE_PT;
 use super::editors::field_message;
+use super::shortcuts_page::shortcuts_page;
 use crate::chords::chord_text;
 use crate::chrome::ChromeColors;
 use crate::settings_dialog::field_text::has_field_text;
+use crate::settings_state::SettingsFileError;
 
 /// The space above and below each row, in points.
 const ROW_PAD: f32 = 9.0;
@@ -21,26 +24,42 @@ const CONTROL_W: f32 = 230.0;
 /// The space between a row's label column and its control, in points.
 const ROW_GAP: f32 = 16.0;
 /// The width kept before each label for the changed dot, in points.
-const DOT_W: f32 = 8.0;
+pub(super) const DOT_W: f32 = 8.0;
 /// The changed dot's radius, in points.
-const DOT_R: f32 = 3.0;
+pub(super) const DOT_R: f32 = 3.0;
 /// Hint, heading and note text size, in points.
 pub(super) const SMALL_PT: f32 = 12.0;
 /// The scope pill's text size, in points.
 const PILL_PT: f32 = 11.0;
 
+/// What the user did in the right pane this frame.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(super) struct PaneOutcome {
+    /// An edit to the draft.
+    pub(super) changed: bool,
+    /// A page's own Open config.toml, which does what the footer's does.
+    pub(super) open_config: bool,
+}
+
 /// The right pane, scrolling: the selected category's page, or the search's
-/// matches under their category headings. Returns whether an edit happened.
+/// matches under their category headings. `errors` are the config file's
+/// at the last load, which make the Shortcuts page read-only while one is
+/// in `[keys]` or `[[profiles]]`. What the user did.
 pub(super) fn pane(
     ui: &mut Ui,
     d: &mut SettingsDialog,
     profiles: &[Profile],
     chrome: &ChromeColors,
-) -> bool {
+    errors: &[SettingsFileError],
+) -> PaneOutcome {
     let searching = !d.query.trim().is_empty();
+    if !searching && d.category == Category::Shortcuts {
+        return shortcuts_page(ui, d, errors, chrome);
+    }
     // Each page keeps its own scroll position.
     let salt = ("jetty-settings-pane", d.category, searching);
     let mut changed = false;
+    let mut open_page = None;
     ScrollArea::vertical()
         .id_salt(salt)
         .auto_shrink(false)
@@ -72,18 +91,17 @@ pub(super) fn pane(
                         ui.add_space(ROW_PAD);
                     }
                     ui.label(RichText::new(c.label()).size(SMALL_PT).color(chrome.dim));
+                    // Found by its terms only: a page drawn by hand.
+                    if es.is_empty() && page_link(ui, *c) {
+                        open_page = Some(*c);
+                    }
                     for e in es {
                         changed |= row(ui, e, &mut cx);
                     }
                 }
             } else {
                 let c = d.category;
-                // In line with the row labels, after the dot column.
-                ui.horizontal(|ui| {
-                    ui.add_space(DOT_W + 6.0);
-                    ui.label(RichText::new(c.label()).size(TITLE_PT).color(chrome.strong));
-                });
-                ui.add_space(4.0);
+                page_title(ui, c, chrome);
                 if c == Category::Profiles {
                     profiles_page(ui, profiles, chrome);
                 }
@@ -104,14 +122,44 @@ pub(super) fn pane(
                 }
             }
         });
-    changed
+    // The link shows the page and clears the search.
+    if let Some(c) = open_page {
+        d.category = c;
+        d.query.clear();
+    }
+    PaneOutcome {
+        changed,
+        open_config: false,
+    }
+}
+
+/// A page's title, in line with the row labels, after the dot column.
+pub(super) fn page_title(ui: &mut Ui, c: Category, chrome: &ChromeColors) {
+    ui.horizontal(|ui| {
+        ui.add_space(DOT_W + 6.0);
+        ui.label(RichText::new(c.label()).size(TITLE_PT).color(chrome.strong));
+    });
+    ui.add_space(4.0);
+}
+
+/// The search's link to the page `c`, found by its terms. Whether it was
+/// clicked.
+fn page_link(ui: &mut Ui, c: Category) -> bool {
+    ui.add_space(ROW_PAD);
+    let clicked = ui
+        .horizontal(|ui| {
+            ui.add_space(DOT_W + 6.0);
+            ui.link(format!("Open the {} page", c.label())).clicked()
+        })
+        .inner;
+    ui.add_space(ROW_PAD);
+    clicked
 }
 
 /// The note at the foot of a page, pointing to config.toml for what the
 /// dialog does not edit.
 fn page_note(c: Category) -> Option<&'static str> {
     match c {
-        Category::Keyboard => Some("Shortcuts are in config.toml under [keys]."),
         Category::Profiles => Some("Profiles are edited in config.toml."),
         _ => None,
     }

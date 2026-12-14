@@ -420,3 +420,45 @@ fn the_clear_question_names_each_holder() {
     // which no shortcut can be.
     assert_eq!(clear_question(&s, &s.menus, &wanted), None);
 }
+
+#[test]
+fn chords_are_each_action_s_chord() {
+    let base = loaded(FIXTURE);
+    let mut d = ShortcutDraft::default();
+    d.set(&base, Action::NewTab, Some(c("ctrl+alt+t")));
+    d.set(&base, Action::Find, None);
+    let all = d.chords(&base);
+    assert_eq!(all.len(), Action::ALL.len());
+    for (a, chord) in Action::ALL.iter().zip(&all) {
+        assert_eq!(*chord, d.chord(&base, *a), "{a:?}");
+    }
+    assert_eq!(
+        all[position(Action::NewTab).unwrap()],
+        Some(c("ctrl+alt+t"))
+    );
+}
+
+#[test]
+fn the_filter_matches_a_name_or_whole_keys_of_a_chord() {
+    for (query, name, chord, shown) in [
+        ("", "New Tab", "Ctrl+Shift+T", true),
+        ("  ", "New Tab", "Ctrl+Shift+T", true),
+        ("new", "New Tab", "Ctrl+Shift+T", true),
+        ("TAB", "New Tab", "Ctrl+Shift+T", true),
+        ("ctrl+shift+t", "New Tab", "Ctrl+Shift+T", true),
+        ("CTRL+SHIFT+T", "New Tab", "Ctrl+Shift+T", true),
+        ("ctrl+shift+t", "Previous Tab", "Ctrl+Shift+Tab", false),
+        ("ctrl+shift", "Previous Tab", "Ctrl+Shift+Tab", true),
+        ("ctrl+shift+", "Previous Tab", "Ctrl+Shift+Tab", true),
+        ("shift+tab", "Previous Tab", "Ctrl+Shift+Tab", true),
+        ("trl", "Find", "Ctrl+Shift+F", false),
+        ("none", "Paste Raw", "None", true),
+        ("split", "Copy", "Ctrl+Shift+C", false),
+    ] {
+        assert_eq!(
+            filter_matches(query, name, chord),
+            shown,
+            "{query:?} on {name} {chord}"
+        );
+    }
+}

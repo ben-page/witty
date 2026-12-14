@@ -1,4 +1,5 @@
-//! Catalogue search: which entries match the dialog's search box.
+//! Catalogue search: which entries match the dialog's search box, and which
+//! pages drawn by hand it finds by their search terms.
 
 use jetty_config::{Category, Entry, entries};
 
@@ -14,8 +15,21 @@ pub(crate) fn matches(e: &Entry, query: &str) -> bool {
         || e.key.to_lowercase().contains(&q)
 }
 
-/// The matching entries grouped by category, in catalogue order. Categories
-/// with no match are left out.
+/// Whether `query` finds `c` by its [`Category::search_terms`]: a word of
+/// it starts a term ("short" finds `shortcut`) or starts with one
+/// ("Bindings" finds `binding`), case-insensitively.
+pub(crate) fn matches_terms(c: Category, query: &str) -> bool {
+    let q = query.to_lowercase();
+    q.split_whitespace().any(|word| {
+        c.search_terms()
+            .iter()
+            .any(|t| t.starts_with(word) || word.starts_with(t))
+    })
+}
+
+/// The matching entries grouped by category, in catalogue order. A
+/// category found only by its search terms comes with no entries;
+/// categories with no match are left out.
 pub(crate) fn search(query: &str) -> Vec<(Category, Vec<&'static Entry>)> {
     Category::ALL
         .iter()
@@ -24,7 +38,7 @@ pub(crate) fn search(query: &str) -> Vec<(Category, Vec<&'static Entry>)> {
                 .iter()
                 .filter(|e| e.category == c && matches(e, query))
                 .collect();
-            (!found.is_empty()).then_some((c, found))
+            (!found.is_empty() || matches_terms(c, query)).then_some((c, found))
         })
         .collect()
 }
@@ -62,6 +76,30 @@ mod tests {
         let total: usize = groups.iter().map(|(_, es)| es.len()).sum();
         assert_eq!(total, entries().len());
         assert!(search("zzz").is_empty());
+    }
+
+    #[test]
+    fn a_page_is_found_by_its_terms_with_no_entries() {
+        for q in [
+            "shortcut",
+            "Shortcuts",
+            "short",
+            "key",
+            "KEYS",
+            "binding",
+            "Bindings",
+            "menu bindings",
+        ] {
+            let found = search(q);
+            let page = found.iter().find(|(c, _)| *c == Category::Shortcuts);
+            assert!(page.is_some_and(|(_, es)| es.is_empty()), "{q}: {found:?}");
+        }
+        for q in ["", "font", "zzz", "monkey"] {
+            assert!(
+                !search(q).iter().any(|(c, _)| *c == Category::Shortcuts),
+                "{q}"
+            );
+        }
     }
 
     #[test]

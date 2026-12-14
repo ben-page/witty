@@ -286,12 +286,15 @@ fn an_overflowing_page_keeps_its_bar_inside_the_well() {
     assert!(app.open_dialog(page(Category::Appearance, |_| {})));
     let out = app.show_dialog(window(1600.0, 400.0), 8, Vec::new());
     let well = the_well(&app, &out).rect;
+    // The pane's bar is the rightmost: the sidebar's own bar, when its
+    // pills overflow too, sits left of the well.
     let track = shapes(&out)
         .into_iter()
-        .find_map(|s| match s {
+        .filter_map(|s| match s {
             Shape::Rect(r) if r.fill == app.chrome.scroll_track => Some(r.rect),
             _ => None,
         })
+        .max_by(|a, b| a.right().total_cmp(&b.right()))
         .expect("the pane overflows and shows its bar");
     assert!(well.contains_rect(track), "{track:?} in {well:?}");
     let pad = well.right() - track.right();

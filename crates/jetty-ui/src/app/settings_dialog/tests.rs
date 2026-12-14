@@ -5,7 +5,7 @@
 //! which lays out only the rows in its view, draws and picks as the whole
 //! list does; `editors` tests the Shell, Open files in and Fallback fonts
 //! rows; `look` tests the dialog's fills, borders and accent in the
-//! chrome's style.
+//! chrome's style; `shortcuts` tests the Shortcuts page.
 
 use jetty_config::{Loaded, SettingValue, TabStyle, entry};
 use jetty_protocol::ClientMsg;
@@ -349,7 +349,9 @@ fn pane_texts(app: &mut ClientApp, screen: Rect) -> Vec<String> {
         }
     };
     keep(&out);
-    for _ in 0..16 {
+    // Until a scroll moves nothing: the bottom (the Shortcuts page is long).
+    let mut last = Vec::new();
+    for _ in 0..64 {
         let wheel = vec![
             Event::PointerMoved(at),
             Event::MouseWheel {
@@ -364,6 +366,11 @@ fn pane_texts(app: &mut ClientApp, screen: Rect) -> Vec<String> {
         keep(&out);
         let out = app.show_dialog(screen, 1, Vec::new());
         keep(&out);
+        let now = texts(&out);
+        if now == last {
+            break;
+        }
+        last = now;
     }
     seen
 }
@@ -429,12 +436,15 @@ fn the_pane_keeps_one_clearance_from_its_scroll_bar() {
     let first = the_first_entry_of(Settings::default());
     assert!(app.open_dialog(dialog_with(Settings::default(), |_| {})));
     let out = app.show_dialog(window(1600.0, 400.0), 8, Vec::new());
+    // The pane's bar is the rightmost: the sidebar's own bar, when its
+    // pills overflow too, sits left of the well.
     let track = shapes(&out)
         .into_iter()
-        .find_map(|s| match s {
+        .filter_map(|s| match s {
             Shape::Rect(r) if r.fill == app.chrome.scroll_track => Some(r.rect),
             _ => None,
         })
+        .max_by(|a, b| a.right().total_cmp(&b.right()))
         .expect("the pane overflows and shows its bar");
     let control = control(&out, first);
     assert!(
@@ -470,10 +480,11 @@ fn the_buttons_are_open_config_left_and_cancel_save_right() {
     assert!(cancel.left() > centre, "{cancel:?}");
 }
 
-/// Whether `label` is the name of a profile the Profiles page lists (the
-/// built-in profile is called "Shell", as the Shell entry is).
+/// Whether `label` is the name of a profile the Profiles or Shortcuts page
+/// lists (the built-in profile is called "Shell", as the Shell entry is).
 fn is_listed_profile(c: Category, label: &str) -> bool {
-    c == Category::Profiles && Settings::default().profiles.iter().any(|p| p.name == label)
+    matches!(c, Category::Profiles | Category::Shortcuts)
+        && Settings::default().profiles.iter().any(|p| p.name == label)
 }
 
 #[test]
@@ -902,6 +913,7 @@ mod drop_down;
 mod editors;
 mod look;
 mod save_after_close;
+mod shortcuts;
 
 /// An app with the dialog open over a real writer on `dir`'s config file,
 /// holding `file` if any.

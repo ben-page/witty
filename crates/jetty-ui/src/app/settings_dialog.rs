@@ -13,7 +13,8 @@
 //! error banner and the "Discard changes?" question. `save` is the Save path:
 //! the writer's answers and a failed Save. `page` draws the right-hand
 //! page of rows, `controls` one row's control, `drop_down` the drop-down of
-//! names and `editors` the text fields kept as typed, with their messages.
+//! names, `editors` the text fields kept as typed, with their messages, and
+//! `shortcuts_page` the Shortcuts page.
 
 use jetty_config::{Category, Entry, Settings, entry};
 use jetty_protocol::{ClientMsg, LaunchPlace};
@@ -34,6 +35,7 @@ mod editors;
 mod page;
 mod prompt;
 mod save;
+mod shortcuts_page;
 #[cfg(test)]
 mod tests;
 
@@ -55,6 +57,8 @@ pub(super) struct SettingsDialog {
     pub(super) category: Category,
     /// The search box's text.
     pub(super) query: String,
+    /// The Shortcuts page's filter text.
+    pub(super) shortcut_filter: String,
     /// The installed font families, filled once after opening (see
     /// `apply_render_changes`); empty until then.
     pub(super) fonts: FontFamilies,
@@ -86,6 +90,7 @@ impl SettingsDialog {
             opened_font_px: font_px,
             category: Category::Appearance,
             query: String::new(),
+            shortcut_filter: String::new(),
             fonts: FontFamilies::default(),
             saving: false,
             error: None,

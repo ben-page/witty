@@ -48,10 +48,6 @@ impl From<&str> for SettingsFileError {
 }
 
 /// Whether any of `errors` is about the top-level key `key`.
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "the Shortcuts page reads it (plan task 6)")
-)]
 pub(crate) fn has_error_in(errors: &[SettingsFileError], key: &str) -> bool {
     errors.iter().any(|e| e.key() == Some(key))
 }

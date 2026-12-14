@@ -351,6 +351,9 @@ releases.
 
 ## Remapping
 
+The Settings dialog's Shortcuts page lists every action with its shortcut ([Settings](settings.md#the-settings-dialog)).
+In `config.toml`, `[keys]` remaps them:
+
 ```toml
 [keys]
 new_tab = "ctrl+shift+n"

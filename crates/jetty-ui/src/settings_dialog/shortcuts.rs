@@ -111,6 +111,21 @@ impl ShortcutDraft {
         }
     }
 
+    /// The chord of every action in the draft over `base`, in
+    /// [`Action::ALL`] order: [`chord`](Self::chord) of each, with `base`'s
+    /// bindings resolved once.
+    pub(crate) fn chords(&self, base: &Settings) -> Vec<Option<Chord>> {
+        let file = bindings(&base.keys).unwrap_or_else(|_| default_bindings());
+        Action::ALL
+            .iter()
+            .enumerate()
+            .map(|(i, &a)| match self.actions.get(&i) {
+                Some(chord) => chord.clone(),
+                None => file.iter().find(|(_, x)| *x == a).map(|(c, _)| c.clone()),
+            })
+            .collect()
+    }
+
     /// Gives `a` the chord `chord` (`None`: unbound). The chord `base`
     /// already binds removes the edit. The row's note clears.
     pub(crate) fn set(&mut self, base: &Settings, a: Action, chord: Option<Chord>) {
@@ -265,6 +280,29 @@ impl ShortcutDraft {
         }
         None
     }
+}
+
+/// Whether the Shortcuts page's filter `query` shows a row named `name`
+/// whose chord reads `chord` (as [`chord_text`] spells it): `query` is part
+/// of the name, or whole keys of the chord ("ctrl+shift" or "shift+t" in
+/// Ctrl+Shift+T, but not "ctrl+shift+t" in Ctrl+Shift+Tab), case-insensitively.
+/// An empty `query` shows every row.
+pub(crate) fn filter_matches(query: &str, name: &str, chord: &str) -> bool {
+    let q = query.trim().to_lowercase();
+    if q.is_empty() || name.to_lowercase().contains(&q) {
+        return true;
+    }
+    let chord = chord.to_lowercase();
+    // A key ends where a `+` starts or ends the text: a match may not cut one.
+    let edge = |at: usize| {
+        at == 0
+            || at == chord.len()
+            || chord.as_bytes().get(at - 1) == Some(&b'+')
+            || chord.as_bytes().get(at) == Some(&b'+')
+    };
+    chord
+        .match_indices(q.as_str())
+        .any(|(at, _)| edge(at) && edge(at + q.len()))
 }
 
 /// A question the Shortcuts page asks before a change that takes a chord

@@ -4,7 +4,9 @@
 //! Each entry knows its key, where and how the dialog shows it, when a change
 //! applies, and how to read and write it on a [`Settings`]. Single values and
 //! string lists (`font.fallbacks`, `shell`) have entries. Tables (`[keys]`,
-//! `[[profiles]]`) have none yet: the dialog points to `config.toml` for them.
+//! `[[profiles]]`) have none: the dialog draws their pages by hand
+//! ([`Category::Shortcuts`] edits `[keys]`; the Profiles page lists the
+//! profiles).
 //! Adding a setting is one entry; the tests check every entry against the
 //! loader and `docs/user/settings.md`.
 
@@ -40,6 +42,9 @@ pub enum Category {
     Workspaces,
     /// Menu keys, input methods and the keyboard protocol.
     Keyboard,
+    /// Every action's shortcut, `[keys]` (no entries: the dialog draws the
+    /// list).
+    Shortcuts,
     /// The profile list (no entries: the dialog draws the list).
     Profiles,
     /// The activity panel and the status thresholds.
@@ -56,6 +61,7 @@ impl Category {
         Self::TabsAndWindows,
         Self::Workspaces,
         Self::Keyboard,
+        Self::Shortcuts,
         Self::Profiles,
         Self::Agents,
         Self::Notifications,
@@ -70,9 +76,20 @@ impl Category {
             Self::TabsAndWindows => "Tabs & Windows",
             Self::Workspaces => "Workspaces",
             Self::Keyboard => "Keyboard",
+            Self::Shortcuts => "Shortcuts",
             Self::Profiles => "Profiles",
             Self::Agents => "Agents",
             Self::Notifications => "Notifications",
+        }
+    }
+
+    /// Words the dialog's search finds the page by, besides its entries:
+    /// a page drawn by hand has rows the catalogue does not list.
+    #[must_use]
+    pub fn search_terms(self) -> &'static [&'static str] {
+        match self {
+            Self::Shortcuts => &["shortcut", "key", "binding"],
+            _ => &[],
         }
     }
 }

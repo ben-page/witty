@@ -69,10 +69,6 @@ pub(super) enum List {
 impl Item {
     /// The table command this item places, if it places one (a submenu's
     /// own items are its children's).
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "the Shortcuts page groups actions by it")
-    )]
     pub(super) fn id(self) -> Option<CommandId> {
         match self {
             Item::Command(id) | Item::Radio(id, _) | Item::Check(id, _) => Some(id),
@@ -194,10 +190,6 @@ pub(super) fn layout(menu: MenuId) -> &'static [Item] {
 /// The table commands `menu` places, in its order, a fixed submenu's
 /// included where it sits (the activity panel's as `ToggleActivityPanel`).
 /// The lists the window has (profiles, tabs, workspaces) place none.
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "the Shortcuts page groups actions by it")
-)]
 pub(crate) fn placed_commands(menu: MenuId) -> Vec<CommandId> {
     fn walk(items: &[Item], out: &mut Vec<CommandId>) {
         for &item in items {

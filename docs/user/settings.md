@@ -47,8 +47,16 @@ If `config.toml` changes while the dialog is open (you edit it by hand, or anoth
 changed show the new values; your changed rows keep your edits. Save writes only the rows you changed, so it never
 undoes another change to the file. Each window's dialog keeps its own edits.
 
-The dialog edits every single-value setting, `shell`, `links.editor` and `font.fallbacks`. `[keys]`, `[[profiles]]`
-and `menus.chord_modifiers` stay in the file for now.
+The dialog edits every single-value setting, `shell`, `links.editor`, `font.fallbacks` and, on its Shortcuts page,
+`[keys]`. `[[profiles]]` and `menus.chord_modifiers` stay in the file for now.
+
+The Shortcuts page lists every action under the menu that holds it (File, Edit, Pane, Tab, Workspace, Help, then
+Other for the actions no menu holds), each with its shortcut, or None. The filter above the list keeps the actions
+whose name contains its text, or whose shortcut has its keys: `ctrl+shift+t` finds Ctrl+Shift+T but not
+Ctrl+Shift+Tab. Last, the Profiles group shows each profile's shortcut, greyed: its own, or Automatic with the
+Ctrl+Shift+N its place gives it (none free when that is taken). It is part of the profile, so it is not edited here.
+While `[keys]` or `[[profiles]]` has an error in the file, the page is read-only, and a line at its top says so beside
+an Open config.toml button. The dialog's search finds the page by "shortcut", "key" or "binding".
 
 A text field with an error shows what is wrong under it. Save waits until you fix it, and Cancel or Escape asks
 "Discard changes?" first.
@@ -334,8 +342,8 @@ See [The Overview, notifications and the tray](notifications-and-tray.md).
 
 ## `[keys]`
 
-Maps an action name to a chord, such as `new_tab = "ctrl+shift+t"`. Defaults, actions and chord syntax are in
-[keyboard](keyboard.md). Empty by default. `toggle_jetty_mode` is `ctrl+shift+l` unless you rebind it; `menu_mode`
+Maps an action name to a chord, such as `new_tab = "ctrl+shift+t"`. Settings > Shortcuts edits it. Defaults, actions
+and chord syntax are in [keyboard](keyboard.md). Empty by default. `toggle_jetty_mode` is `ctrl+shift+l` unless you rebind it; `menu_mode`
 has no chord until you bind one.
 
 ## `[[profiles]]`

@@ -9,12 +9,12 @@
 use std::cell::Cell;
 
 use egui::{
-    Align, Color32, Context, Frame, Layout, Popup, Response, Role, Sense, Stroke, StrokeKind,
-    TextEdit, Ui, WidgetInfo, pos2, vec2,
+    Align, Color32, Context, Frame, Layout, Popup, Response, Role, ScrollArea, Sense, Stroke,
+    StrokeKind, TextEdit, Ui, WidgetInfo, pos2, vec2,
 };
 use jetty_config::{Category, Profile};
 
-use super::page::pane;
+use super::page::{PaneOutcome, pane};
 use super::{SettingsDialog, prompt};
 use crate::app::dialog_frame;
 use crate::chrome::{ChromeColors, EDGE_W, text_field};
@@ -73,6 +73,7 @@ pub(in crate::app) fn show_settings(
     let asking = d.confirm_discard;
     let mut changed = false;
     let mut open_config = false;
+    let mut page_open_config = false;
     // The first field with a problem, as the body leaves it: the buttons are
     // drawn after it, in the same frame.
     let problem = Cell::new(d.fields.first_problem());
@@ -80,7 +81,9 @@ pub(in crate::app) fn show_settings(
         if asking {
             prompt::discard_question(ui, chrome);
         } else {
-            changed = body(ui, d, profiles, chrome, reload_errors);
+            let did = body(ui, d, profiles, chrome, reload_errors);
+            changed = did.changed;
+            page_open_config = did.open_config;
             problem.set(d.fields.first_problem());
         }
     };
@@ -124,7 +127,7 @@ pub(in crate::app) fn show_settings(
         SettingsOutcome::Save
     } else if first || escape {
         SettingsOutcome::Cancel
-    } else if open_config {
+    } else if open_config || page_open_config {
         SettingsOutcome::OpenConfig
     } else if changed {
         SettingsOutcome::Changed
@@ -134,17 +137,17 @@ pub(in crate::app) fn show_settings(
 }
 
 /// The sidebar and the right pane, side by side: the sidebar on the dialog's
-/// fill, the pane's page in a rounded well under the notices. Returns whether
-/// an edit happened.
+/// fill, the pane's page in a rounded well under the notices. What the user
+/// did in the pane.
 fn body(
     ui: &mut Ui,
     d: &mut SettingsDialog,
     profiles: &[Profile],
     chrome: &ChromeColors,
     reload_errors: &[SettingsFileError],
-) -> bool {
+) -> PaneOutcome {
     let height = ui.available_height();
-    let mut changed = false;
+    let mut did = PaneOutcome::default();
     ui.horizontal_top(|ui| {
         ui.spacing_mut().item_spacing.x = 0.0;
         let side = vec2(SIDEBAR_W, height);
@@ -167,17 +170,17 @@ fn body(
                 .show(ui, |ui| {
                     // The pages are read-only while a Save is pending.
                     ui.add_enabled_ui(!d.saving, |ui| {
-                        changed = pane(ui, d, profiles, chrome);
+                        did = pane(ui, d, profiles, chrome, reload_errors);
                     });
                 });
         });
     });
-    changed
+    did
 }
 
-/// The search box, then a pill per category. While the search has text,
-/// a category with no match is dimmed and none is filled; picking one
-/// clears the search.
+/// The search box, then a pill per category, scrolling in a window too
+/// short for them all. While the search has text, a category with no match
+/// is dimmed and none is filled; picking one clears the search.
 fn sidebar(ui: &mut Ui, d: &mut SettingsDialog, chrome: &ChromeColors) {
     text_field(
         ui,
@@ -187,6 +190,14 @@ fn sidebar(ui: &mut Ui, d: &mut SettingsDialog, chrome: &ChromeColors) {
             .desired_width(f32::INFINITY),
     );
     ui.add_space(12.0);
+    ScrollArea::vertical()
+        .id_salt("jetty-settings-sidebar")
+        .auto_shrink(false)
+        .show(ui, |ui| pills(ui, d, chrome));
+}
+
+/// A pill per category.
+fn pills(ui: &mut Ui, d: &mut SettingsDialog, chrome: &ChromeColors) {
     ui.spacing_mut().item_spacing.y = 2.0;
     let searching = !d.query.trim().is_empty();
     for &c in Category::ALL {
