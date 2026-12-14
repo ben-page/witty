@@ -49,11 +49,12 @@ The homes weighed:
   now sit beside the engine they guard.
 - Plans in flight that name the old paths rebase onto `jetty_term::ports::…`: plan 17 reads the roadmap's shared
   names, which now says `jetty_term::ports::SharedTerm`. The imports change; no signature does.
-- Only OS-neutral additions belong in these ports, such as the upgrade handoff's `TerminalIo::begin_pause`, `await_pause` and `resume`
-  (ADR-0037); their PTY implementations go in `jetty-pty`. A method that carries an OS handle, such as the keeper's
-  `TerminalSpawner::adopt` (a PTY master and a pidfd) or `TerminalIo::keeper_fds`, does not go in `jetty-term`: the
-  keeper plan decides its shape (for example an extension trait in `jetty-pty`, or an opaque handle type). So a ConPTY
-  terminal on Windows stays another implementation of the same ports and needs nothing from `jetty-pty`'s Unix code.
+- Only OS-neutral additions belong in these ports, such as the upgrade handoff's `TerminalIo::begin_pause`,
+  `await_pause` and `resume` (ADR-0037); their PTY implementations go in `jetty-pty`. A method that carries an OS
+  handle, such as the keeper's `TerminalSpawner::adopt` (a PTY master and a pidfd) or `TerminalIo::keeper_fds`, does not
+  go in `jetty-term`: the keeper plan decides its shape (for example an extension trait in `jetty-pty`, or an opaque
+  handle type). So a ConPTY terminal on Windows stays another implementation of the same ports and needs nothing from
+  `jetty-pty`'s Unix code.
 - A new port that names only `jetty-core` types still belongs in `jetty-core`.
 
 ## Revisions

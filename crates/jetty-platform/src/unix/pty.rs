@@ -13,8 +13,9 @@ use rustix::io::Errno;
 use super::child::retry_interrupted;
 
 /// A wake-up that another thread's [`poll_writable_or_woken`] or
-/// [`wait_readable_or_exit`](super::child::wait_readable_or_exit) waits on, backed by an `eventfd` (close-on-exec). Once woken it stays woken until [`reset`](Self::reset): a wake before
-/// the wait is not lost, and every later wait sees it at once.
+/// [`wait_readable_or_exit`](super::child::wait_readable_or_exit) waits on, backed by an `eventfd` (close-on-exec).
+/// Once woken it stays woken until [`reset`](Self::reset): a wake before the wait is not lost, and every later wait
+/// sees it at once.
 #[cfg(target_os = "linux")]
 #[derive(Debug)]
 pub struct Waker(OwnedFd);

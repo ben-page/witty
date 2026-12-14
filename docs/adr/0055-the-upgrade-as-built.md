@@ -96,7 +96,9 @@ what is saved each workspace's, tab's and terminal's id, which every restore kee
   without attaches as an Overview observer and is sent `OverviewRequest(Show)`. The window keeps what it was
   launched to attach (`LaunchRequest`: the attach, the launch and the Overview request) and connects with it once
   after `TakeOver::Done` (never starting a server) or after Restart Now… or End Old Terminals… (starting one if none
-  answers); later reconnects attach `Default`. After a failure it reconnects as a launch does.
+  answers); later reconnects attach `Default`, as every one does once a connection was welcomed (the window then
+  attached as it was launched, so Restart Now… never runs the launch twice). After a failure it reconnects as a launch
+  does.
 - **A busy upgrade is retried by the user (#516).** `Busy` offers "Try Again", which connects again; the user decides
   when. No change, decided.
 - **A window that attached while the upgrade ran is relaunched too (#510).** It waited unanswered, so it is
@@ -120,7 +122,9 @@ what is saved each workspace's, tab's and terminal's id, which every restore kee
 - **A relaunched window starts no server** (`ServerStart::Never`) and waits for one up to `AWAIT_SERVER` (20 s).
 - **The clipboard text a window set is carried only while the clipboard still holds it**, read back within
   `CLIPBOARD_READ_WAIT` (300 ms, `TOKEN_WAIT`); no answer carries nothing. The primary selection is not carried:
-  egui cannot read it back.
+  egui cannot read it back. A read given up may still be answered, as a paste: the window drops the next paste for up
+  to `UPGRADING_WAIT` from the read, so if the relaunch then fails and the window stays, one paste the user makes in
+  that time is dropped.
 - **A relaunched window keeps the old server's pid as its peer credential.** It connected while the socket still
   named the old server; the new server calls `listen` again once released (`claim_listener`), so every later
   connection names it. Harmless: the window pins its server through a pidfd, which never reaches a reused pid, and it
@@ -171,12 +175,15 @@ A program the old server had already reaped is closed in the keeper, from its pi
 - Old server: `PAUSE_WAIT` 2 s for every writer to have written its input, one deadline for them all shared by the
   wait before the pause and the wait after it, and every reader asked to park at once, then each waited for on the
   router's thread until `PAUSE_WAIT` past that deadline (at least `PAUSE_WAIT` each), so the slowest bounds the wait
-  and no thread is started: the turn that begins an upgrade blocks the router at most twice `PAUSE_WAIT`, every window
-  already showing the overlay (#510); at most `HELD_COMMANDS` 64 commands and `MAX_PASTE` 10 MiB of text held per
+  and no thread is started; the wait after the pause takes one last look a `WRITER_POLL` (10 ms) past the writers'
+  deadline: the turn that begins an upgrade blocks the router at most twice `PAUSE_WAIT` and one `WRITER_POLL`, every
+  window already showing the overlay (#510); at most `HELD_COMMANDS` 64 commands and `MAX_PASTE` 10 MiB of text held per
   window while it runs (#510);
   `TAKEOVER_STATE_WAIT` 10 s (`Intervals::takeover_wait`) from the request to the state sent, then again to `Ready`;
-  `STORE_WAIT` 5 s for its save before it answers `Hello`; `RELAUNCH_FLUSH` 2 s (`Intervals::relaunch_flush`) for
-  the windows to read `Relaunch`; `RELEASED_WAIT` 1 s to send `Released`.
+  `STORE_WAIT` 5 s for its save before it answers `Hello`; at `Ready`, 1 s each for the listener's and the hook
+  socket's accept threads to end (`ACCEPT_STOP_WAIT`, `HOOK_STOP_WAIT`), then `RELAUNCH_FLUSH` 2 s
+  (`Intervals::relaunch_flush`) for the windows to read `Relaunch` and `RELEASED_WAIT` 1 s to send `Released`: that
+  turn ends well inside the new server's `TAKEOVER_STATE_WAIT` from `Ready` to `Released`.
 - New server: `TAKE_OVER_WAIT` 2 s for the keeper's answer to `TakeOver` (none: a plain start);
   `TAKEOVER_STATE_WAIT` 10 s from its start to the state and terminals received, then again from `Ready` to
   `Released`; `ORPHANS_WAIT` 2 s for the keeper's list of terminals; `STORE_WAIT` 5 s for the layout from disk
@@ -245,9 +252,10 @@ A new build keeps reading what an older build writes; each item changes only by 
   `LayoutCodec` port (`crates/jetty-core/src/ports.rs`) and the kept ids (`crates/jetty-core/src/lifecycle/restore.rs`).
 - `layouts.json` is at version 4: version 2 added each terminal's `id`, version 3 each workspace's and tab's, and
   version 4 each workspace's `shown` (a window showed it when the layout was saved); a version 1 or 2 file migrates
-  with no ids, and its restore issues new ones; a file before version 4 migrates with nothing shown. `jetty-core`'s `LayoutCodec` port encodes
-  and decodes a layout as bytes in that format, so an upgrade sends it without a file; `jetty-persist` implements it
-  over `encode_layout` and `decode_layout`. A `ServerConfig` without one refuses upgrades.
+  with no ids, and its restore issues new ones; a file before version 4 migrates with nothing shown. `jetty-core`'s
+  `LayoutCodec` port encodes and decodes a layout as bytes in that format, so an upgrade sends it without a file;
+  `jetty-persist` implements it over `encode_layout` and `decode_layout`. A `ServerConfig` without one refuses
+  upgrades.
 - Tests: `the_frozen_takeover_messages_keep_their_bytes` (`crates/jetty-protocol/tests/handoff.rs`);
   `step_1_restores_the_layout_with_screens_and_keeps_ids`,
   `step_2_a_rejected_layout_puts_every_terminal_in_recovered_with_screens`,
@@ -259,8 +267,18 @@ A new build keeps reading what an older build writes; each item changes only by 
   `an_aborted_upgrade_leaves_the_old_server_working`, `a_new_server_failing_after_ready_leaves_every_program_running`
   and `a_relaunch_names_the_workspace_the_window_showed` (`apps/server/tests/upgrade.rs`);
   `a_stop_after_released_stops_the_server_once_it_listens`,
-  `a_new_server_gives_up_when_the_state_part_does_not_come_within_its_bound` and
-  `a_stop_after_the_go_ahead_for_ready_closes_the_channel_at_once` (`crates/jetty-server/tests/upgrade_new.rs`);
+  `a_new_server_gives_up_when_the_state_part_does_not_come_within_its_bound`,
+  `a_stop_after_the_go_ahead_for_ready_closes_the_channel_at_once`,
+  `step_3_without_a_layout_on_disk_recovers_every_terminal`,
+  `a_default_attach_waits_for_the_relaunched_windows_then_runs`,
+  `a_default_attach_waits_at_most_the_reattach_bound_then_gets_the_overview`, `a_new_workspace_attach_never_waits`,
+  `without_the_layout_kept_nothing_waits` and `a_plain_start_holds_no_attach`
+  (`crates/jetty-server/tests/upgrade_new.rs`); `a_waiting_window_is_relaunched_when_this_server_hands_over`,
+  `at_the_bound_a_waiting_launch_opens_a_new_workspace` and `a_handoff_turned_plain_waits_and_the_tray_does_not`
+  (`crates/jetty-server/src/router/reattach/tests.rs`);
+  `a_reattach_bound_passed_during_a_handoff_still_asks_for_the_overview`,
+  `the_writer_wait_after_the_pause_looks_once_more_past_its_deadline` and
+  `the_survivor_is_the_focused_window_only_if_it_is_among_them` (`crates/jetty-server/src/router/takeover/tests.rs`);
   `a_second_takeover_is_busy` (`apps/keeper/src/keeper/tests/takeover.rs`);
   `a_failed_takeover_gives_the_terminals_back_and_retires_the_new_server` and
   `a_failed_takeover_gives_nothing_to_a_server_that_reused_the_old_pid` (`apps/keeper/src/table/tests.rs`);
@@ -268,20 +286,22 @@ A new build keeps reading what an older build writes; each item changes only by 
   `a_repeated_take_over_from_the_upgrades_new_server_is_ignored`,
   `an_old_server_not_connected_cancels_the_takeover_and_retires_nobody` and
   `no_channel_for_the_upgrade_cancels_it_and_retires_nobody` (`apps/keeper/src/keeper/tests/takeover.rs`);
-  `the_starter_tells_each_end_of_an_upgrade_apart` (`apps/server/src/daemon/keeper.rs`);
+  `the_starter_tells_each_end_of_an_upgrade_apart` (`apps/server/src/daemon/keeper/take_over.rs`);
   `the_starters_exit_says_how_the_upgrade_went` (`apps/client/src/upgrade_port.rs`);
   `relaunch_builds_the_window_command_with_token_and_clipboard_fd` (`apps/client/src/relaunch.rs`);
   `keys_sent_before_upgrading_was_read_are_written_once_in_order_after_an_abort`,
   `a_second_handoff_after_an_abort_holds_nothing_from_the_first`,
   `a_program_that_exits_during_a_handoff_stays_listed_until_it_ends` and
-  `a_stop_during_a_handoff_starts_no_shell_and_writes_no_held_input`,
+  `a_stop_during_a_handoff_starts_no_shell_and_writes_no_held_input` (`crates/jetty-server/tests/upgrade/held.rs`);
   `a_window_that_attached_during_the_upgrade_is_relaunched_too` and
   `without_the_layout_exactly_one_connected_window_reopens_and_the_rest_close` (`crates/jetty-server/tests/upgrade.rs`);
-  `input_a_program_has_not_read_holds_an_upgrade_back`, `a_server_that_cannot_hand_over_is_listed_as_such` and
-  `a_new_build_without_its_client_does_not_take_over` (`apps/server/tests/upgrade.rs`);
+  `input_a_program_has_not_read_holds_an_upgrade_back`, `a_server_that_cannot_hand_over_is_listed_as_such`,
+  `a_new_build_without_its_client_does_not_take_over`,
+  `a_step_3_upgrade_keeps_every_program_and_a_window_attaching_meanwhile_starts_no_server` and
+  `output_written_while_the_readers_are_paused_arrives_once` (`apps/server/tests/upgrade.rs`);
   `a_failed_copy_leaves_the_list_unended_and_the_abort_gives_the_terminals_back`
   (`apps/keeper/src/keeper/tests/takeover.rs`);
-  `carried_text_reads_back_and_refuses_what_it_cannot_read` and
+  `carried_text_reads_back_and_refuses_what_it_cannot_read` (`crates/jetty-ui/src/upgrade/port.rs`);
   `a_relaunch_carries_the_clipboard_only_while_this_window_owns_it` and
   `an_old_window_told_window_closed_under_the_overlay_exits_without_a_launch_or_a_server`
   (`crates/jetty-ui/src/app/upgrade/tests.rs`);
@@ -294,6 +314,17 @@ A new build keeps reading what an older build writes; each item changes only by 
 - As after a crash, a terminal taken over has no shell-integration nonce, so its marks are never trusted (#426).
 
 ## Revisions
+- 2026-12-13 (#510, #523). Decision, "Every bound", the Old server item, replaced: "and no thread is started: the turn
+  that begins an upgrade blocks the router at most twice `PAUSE_WAIT`, every window already showing the overlay
+  (#510);" and "`STORE_WAIT` 5 s for its save before it answers `Hello`; `RELAUNCH_FLUSH` 2 s
+  (`Intervals::relaunch_flush`) for the windows to read `Relaunch`; `RELEASED_WAIT` 1 s to send `Released`." Added,
+  in "Windows return through the layout", the sentence on the paste dropped after a given-up clipboard read. Why: the
+  writer wait after the pause failed at once when the first wait or the pause had used its deadline up, so a reply
+  written a moment later aborted the upgrade; the `Ready` turn's two accept-thread waits were missing from the list;
+  and the dropped paste was a cost the clipboard item did not state.
+- 2026-12-13 (#516). Decision, "Windows return through the layout", the launch request item, replaced: "later
+  reconnects attach `Default`." Why: the window kept its launch request after a connection that ran it was welcomed,
+  so a Restart Now… offered to a welcomed window would have run the launch a second time.
 - 2026-12-13 (#520). Decision, "The fallback steps as shipped", step 4, replaced: "a bound passing, a stop, or any
   failure before `Released`." Decision, "A server failing mid-upgrade", the new server's item, replaced: "(no
   `Released` within its bound, a stop, or a listener it cannot start)". Added there the item on a stop after

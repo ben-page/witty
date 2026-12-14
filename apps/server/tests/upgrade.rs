@@ -704,8 +704,9 @@ fn assert_counting_on_from_blank(window: &Window, last_old: u64) {
 /// before the new server listens: at step 3 the old server's takeover thread still holds a copy of its listener until
 /// it exits, so the relaunch waits in that socket's queue and is cut before `Welcome` when the old server exits.
 /// Tried again once, starting no server (as jetty-ui does), it reaches the new server; a connect that finds nothing
-/// listening (the old server gone, the new one not bound yet) is tolerated too. The keeper then lists that server alone, and the busy shell runs on in it: the same process, counting on, its
-/// screen blank before what it printed since.
+/// listening (the old server gone, the new one not bound yet) is tolerated too. The keeper then lists that server
+/// alone, and the busy shell runs on in it: the same process, counting on, its screen blank before what it printed
+/// since.
 #[test]
 fn a_step_3_upgrade_keeps_every_program_and_a_window_attaching_meanwhile_starts_no_server() {
     require_keeper();

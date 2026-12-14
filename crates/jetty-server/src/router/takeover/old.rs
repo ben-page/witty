@@ -244,11 +244,12 @@ impl Router {
     }
 
     /// Sends every window, and every window that waited to attach (during this handoff, or for the windows of the
-    /// upgrade that started this server: `reattach`), its last message; a tray helper that waited is cut. With the layout kept, each is sent `Relaunch` as `exe`: `--attach-workspace <id>` for a window showing
-    /// workspace `id`, or one that waited with an attach naming it, `--overview` for any other. Without it (the new
-    /// server put the terminals in a workspace of its own), exactly one window is relaunched with `--overview`
-    /// ([`survivor`]) and every other is sent `WindowClosed`: no window execs the new build only to close, and the
-    /// close depends on nothing the new build understands.
+    /// upgrade that started this server: `reattach`), its last message; a tray helper that waited is cut. With the
+    /// layout kept, each is sent `Relaunch` as `exe`: `--attach-workspace <id>` for a window showing workspace `id`, or
+    /// one that waited with an attach naming it, `--overview` for any other. Without it (the new server put the
+    /// terminals in a workspace of its own), exactly one window is relaunched with `--overview` ([`survivor`]) and
+    /// every other is sent `WindowClosed`: no window execs the new build only to close, and the close depends on
+    /// nothing the new build understands.
     pub(in crate::router) fn relaunch_windows(&mut self, exe: &WirePath, kept_layout: bool) {
         // The plain attaches still waiting for the windows of the upgrade before this one came first.
         let mut waiting = self.take_reattach_waiting();

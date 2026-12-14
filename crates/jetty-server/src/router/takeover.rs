@@ -39,9 +39,9 @@
 //! each as of the turn it came in. The held commands are then replayed in arrival order, one per turn as if they had
 //! just come, before the router reads its inbox again (the placement and mouse-release timers wait meanwhile); then
 //! every window is told `UpgradeAborted`, the windows that waited attach, the tabs that waited are placed, and those
-//! windows' own held commands follow. A stop applies the held exits while no terminal may start yet, and drops the
-//! held commands, the waiting windows and the waiting tabs, so it serves nothing and starts nothing on its way out. After `Ready`, a bound
-//! passing is a plain exit: the new server owns everything.
+//! windows' own held commands follow. A stop applies the held exits while no terminal may start yet, and drops the held
+//! commands, the waiting windows and the waiting tabs, so it serves nothing and starts nothing on its way out. After
+//! `Ready`, a bound passing is a plain exit: the new server owns everything.
 //!
 //! The router does no I/O on the channel: the thread's reads and writes end when it shuts the channel down.
 

@@ -1,6 +1,5 @@
 //! The Overview: every workspace, shown or detached, with its tabs and
-//! terminals, as subscribed windows, empty windows and the tray see it, and the
-//! terminals the keeper holds for an older build's server.
+//! terminals, as subscribed windows, empty windows and the tray see it.
 
 use jetty_core::{Model, Tab, TerminalId, Workspace};
 use jetty_protocol::{
@@ -59,10 +58,11 @@ impl Room {
     }
 }
 
-/// The Overview of `model` now, workspaces in id order. `looking` says whether someone is
-/// looking at a terminal (`Router::looking`), `busy` whether a program, not the shell, owns its foreground;
-/// `desktop` is what the tray helper last reported. Titles are cut and over-long folders left out by the capped wire types. The view stops, in
-/// build order, at [`MAX_WORKSPACES`] workspaces or [`MAX_OVERVIEW_TERMINALS`] tabs or terminals (#123): `truncated` is `true` when anything was left out.
+/// The Overview of `model` now, workspaces in id order. `looking` says whether someone is looking at a terminal
+/// (`Router::looking`), `busy` whether a program, not the shell, owns its foreground; `desktop` is what the tray helper
+/// last reported. Titles are cut and over-long folders left out by the capped wire types. The view stops, in build
+/// order, at [`MAX_WORKSPACES`] workspaces or [`MAX_OVERVIEW_TERMINALS`] tabs or terminals (#123): `truncated` is
+/// `true` when anything was left out.
 pub(crate) fn overview_view(
     model: &Model,
     inputs: &ViewInputs<'_>,

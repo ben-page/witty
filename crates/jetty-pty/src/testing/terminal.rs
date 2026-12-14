@@ -61,8 +61,8 @@ struct Life {
     /// A kill only counts (the program ignores the hangup).
     held: bool,
     events: EventBatch,
-    /// Paused ([`TerminalIo::begin_pause`]): output waits in `waiting`, and an exit in `exit_waiting`, as a PTY's wait in
-    /// the kernel's buffer while its reader is parked, until [`TerminalIo::resume`].
+    /// Paused ([`TerminalIo::begin_pause`]): output waits in `waiting`, and an exit in `exit_waiting`, as a PTY's wait
+    /// in the kernel's buffer while its reader is parked, until [`TerminalIo::resume`].
     paused: bool,
     waiting: Vec<u8>,
     exit_waiting: Option<WaitingExit>,

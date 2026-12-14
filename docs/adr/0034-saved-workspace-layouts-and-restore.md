@@ -19,10 +19,10 @@ gone (Zellij holds commands behind "Press ENTER to run"; tmux-resurrect runs onl
 ## Decision
 - **What is saved.** The server keeps every workspace's layout in `$XDG_STATE_HOME/jetty/layouts.json`: its name,
   whether the user named it, its repo, its tabs in order with the active tab, each tab's split tree with ratios, its
-  focused terminal and custom title, its scratch terminal, and whether a window showed it. Per terminal: its folder, title, profile name, the
-  command it was launched with, the agent detected or launched in it (adapter and session id), the trusted command its
-  shell was running (shell integration), and a command still held from an earlier restore. Never the screen,
-  scrollback or the launch's environment.
+  focused terminal and custom title, its scratch terminal, and whether a window showed it. Per terminal: its folder,
+  title, profile name, the command it was launched with, the agent detected or launched in it (adapter and session id),
+  the trusted command its shell was running (shell integration), and a command still held from an earlier restore. Never
+  the screen, scrollback or the launch's environment.
 - **The format.** A versioned JSON store file like the others in `jetty-persist` (`{"version":1,"workspaces":[…]}`,
   with their shared rules). A split is `{"split": {dir, ratio, a, b}}` and a terminal is `{"leaf": {...}}`. The file is
   private (0600 in a 0700 folder) and written atomically: a private temp file beside it, `fsync`, rename; a failed
