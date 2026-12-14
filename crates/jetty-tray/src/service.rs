@@ -10,6 +10,17 @@
 //! loop's thread when the user turns the setting on, so the loop may block for that call. Notification ids come
 //! back from the worker over a channel. The
 //! [`Launcher`] and the [`ConfigWriter`] run on the loop's thread: they only spawn a process or replace a file.
+//!
+//! # The pause timer and the hidden icon
+//!
+//! The pause ends by a timer, not by the next event: [`TrayService::with_timer`] takes the function that makes it
+//! (by default `crossbeam_channel::at`), and the loop arms it for the policy's pause end whenever that changes and
+//! disarms it when there is none, so the loop only selects on the returned channel and never blocks on it. A wake
+//! before the pause ends changes nothing and the timer is armed again.
+//!
+//! A hidden icon (from the menu's hide) keeps its menu actions but gets no models, so the pause ending while it is
+//! hidden pushes nothing; a new icon, made when following `[tray] enabled` switches the tray on again, clears the
+//! hidden flag and gets the current model.
 // A match on a wire enum names every variant, so a new variant is a compile error here (#198).
 #![deny(clippy::wildcard_enum_match_arm)]
 

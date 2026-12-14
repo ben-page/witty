@@ -54,7 +54,7 @@ fn a_pause_that_ends_offers_pause_again_without_a_view() {
     h.taken(&v, true);
     assert_eq!(h.next_timer(), t0 + Duration::from_hours(1));
     h.advance(Duration::from_hours(1));
-    h.fire();
+    assert!(h.fire(), "the loop took the wake");
     // No view follows: the pause's end alone gives the menu Pause back.
     h.taken(&v, false);
 }
@@ -68,7 +68,7 @@ fn a_pause_until_tomorrow_ends_at_the_local_midnight() {
     h.taken(&v, true);
     assert_eq!(h.next_timer(), t0 + MIDNIGHT);
     h.advance(MIDNIGHT);
-    h.fire();
+    assert!(h.fire(), "the loop took the wake");
     h.taken(&v, false);
 }
 
@@ -79,7 +79,7 @@ fn a_wake_before_the_pause_ends_changes_nothing_and_waits_again() {
     h.menu(&v, false, &TrayAction::PauseHour, None);
     h.taken(&v, true);
     let deadline = h.next_timer();
-    h.fire();
+    assert!(h.fire(), "the loop took the early wake");
     assert_eq!(
         h.next_timer(),
         deadline,
@@ -101,8 +101,8 @@ fn resume_disarms_the_pause_timer() {
     h.menu(&v, true, &TrayAction::Resume, None);
     h.taken(&v, false);
     h.advance(Duration::from_hours(1));
-    // The disarmed timer's wake reaches nothing; had it reached the loop, it would change nothing either.
-    h.fire();
+    // The loop re-armed with no pause before its next wait, dropping the old timer: nothing takes this wake.
+    assert!(!h.fire(), "a disarmed timer's wake reaches nothing");
     let v2 = one(vec![term(1, StatusView::Done)]);
     h.view(v2.clone());
     assert_eq!(h.next_icon(), model(&v2, false));
@@ -139,7 +139,7 @@ fn a_pause_that_ends_while_hidden_pushes_nothing() {
     h.menu(&v, false, &TrayAction::PauseHour, None);
     h.next_timer();
     h.advance(Duration::from_hours(1));
-    h.fire();
+    assert!(h.fire(), "the loop took the wake");
     // The loop took the wake before this message, so it has handled the wake once this launches.
     view_handled(&h, v);
     h.enabled.send((true, false)).unwrap();

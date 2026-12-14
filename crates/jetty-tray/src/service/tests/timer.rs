@@ -33,12 +33,10 @@ impl Harness {
         self.timer.timers.recv_timeout(WAIT).expect("a timer")
     }
 
-    /// Fires the newest timer at the clock's time, and returns once the loop has taken it. A timer the loop has
-    /// disarmed takes nothing: the fire is lost, as a dropped timer's would be.
-    pub(super) fn fire(&self) {
+    /// Fires the newest timer at the clock's time, and returns whether the loop took the wake. A timer the loop has
+    /// disarmed takes nothing: the fire is lost, as a dropped timer's would be, and this returns `false`.
+    pub(super) fn fire(&self) -> bool {
         let newest = self.timer.newest.lock().unwrap().clone();
-        if let Some(tx) = newest {
-            let _ = tx.send_timeout(*self.now.lock().unwrap(), WAIT);
-        }
+        newest.is_some_and(|tx| tx.send_timeout(*self.now.lock().unwrap(), WAIT).is_ok())
     }
 }
