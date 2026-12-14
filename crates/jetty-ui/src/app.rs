@@ -445,17 +445,23 @@ impl ClientApp {
     /// After an aborted upgrade, nothing that would leave this window's terminals in a workspace no window shows
     /// goes either (the next frame says so).
     fn send(&self, msg: ClientMsg) {
+        self.try_send(msg);
+    }
+
+    /// [`Self::send`], returning whether `msg` was queued for the server.
+    fn try_send(&self, msg: ClientMsg) -> bool {
         if self.upgrade.holds_input() && !matches!(msg, ClientMsg::Detach) {
-            return;
+            return false;
         }
         if self
             .upgrade
             .refuses(&msg, self.mirror.workspace().is_some())
         {
-            return;
+            return false;
         }
-        if let Server::Live(c) = &self.server {
-            c.send(msg);
+        match &self.server {
+            Server::Live(c) => c.send(msg),
+            Server::Connecting(_) | Server::Ended(..) | Server::Failed(_) => false,
         }
     }
 

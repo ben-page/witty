@@ -99,6 +99,9 @@ impl ClientApp {
     pub(super) fn handle(&mut self, msg: ServerMsg) {
         match msg {
             ServerMsg::Workspace(ws) => self.set_workspace(ws),
+            // Sent after each `SelectTab` (see `command`): the server has
+            // caught up with the window's tab picks up to `id`.
+            ServerMsg::Synced { id } => self.windows.tab_synced(id),
             ServerMsg::TermUpdate(u) => {
                 let streamed = self.overview.as_ref().and_then(OverviewState::streamed);
                 match self.mirror.update_route(u.term, streamed) {
@@ -187,13 +190,11 @@ impl ClientApp {
             ServerMsg::Relaunch { exe, args } => self.relaunch_asked(&exe, args),
             ServerMsg::UpgradeAborted { text } => self.upgrade_aborted(text.into_string()),
             // The connection's reader takes these itself and never passes them on (`conn`: the handshake's answer,
-            // and the ends, which arrive as `Incoming::End`); nothing in this window sends `Sync`, so a `Synced`
-            // answers nothing it asked; and a program's notification is the tray's to show.
+            // and the ends, which arrive as `Incoming::End`); and a program's notification is the tray's to show.
             ServerMsg::Welcome { .. }
             | ServerMsg::Incompatible { .. }
             | ServerMsg::WindowClosed
             | ServerMsg::HandedOff
-            | ServerMsg::Synced { .. }
             | ServerMsg::TerminalNotification(_) => {}
         }
     }
@@ -288,6 +289,9 @@ impl ClientApp {
             .set_workspace(ws, &self.settings.get().colors.palette);
         self.removed
             .extend(change.gone.iter().map(|&t| ViewKey::Terminal(t)));
+        if change.workspace_changed {
+            self.windows.forget_tab_pick();
+        }
         let mirror = &self.mirror;
         if self
             .links

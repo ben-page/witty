@@ -39,6 +39,9 @@ pub(super) struct WindowsUi {
     tab_rects: Vec<Rect>,
     /// The tab bar's titles, widths and rows, reused across frames.
     tab_bar_cache: crate::tabs::TabBarCache,
+    /// The id of the last `Sync` sent after a `SelectTab` (see
+    /// [`Self::next_tab_sync`]).
+    tab_sync: u64,
 }
 
 impl WindowsUi {
@@ -56,6 +59,42 @@ impl WindowsUi {
     pub(super) fn put_back_tab_bar(&mut self, rects: Vec<Rect>, cache: crate::tabs::TabBarCache) {
         self.tab_rects = rects;
         self.tab_bar_cache = cache;
+    }
+
+    /// The id for the `Sync` the window sends after a `SelectTab`: one more
+    /// than the last. It never goes back, not even on a reconnect, so a
+    /// `Synced` from an earlier connection carries an id below every pick of
+    /// this one and ends none of them.
+    pub(super) fn next_tab_sync(&mut self) -> u64 {
+        self.tab_sync = self.tab_sync.saturating_add(1);
+        self.tab_sync
+    }
+
+    /// The window sent `SelectTab` for `tab`, then `Sync` with `id`: the tab
+    /// bar's wheel steps from `tab` until the server's `Synced` (see
+    /// [`crate::tabs::TabBarCache::select_tab_sent`]). Commands run only
+    /// while the bar's cache is put back (the bar lends it out only for its
+    /// own drawing, which runs none), so the bar reads it next frame.
+    pub(super) fn select_tab_sent(&mut self, tab: TabId, id: u64) {
+        self.tab_bar_cache.select_tab_sent(tab, id);
+    }
+
+    /// The server sent `Synced` with `id` (see
+    /// [`crate::tabs::TabBarCache::synced`]). One connection serves one
+    /// window (one `ClientApp`), so the barrier is this window's.
+    pub(super) fn tab_synced(&mut self, id: u64) {
+        self.tab_bar_cache.synced(id);
+    }
+
+    /// Forgets the tab bar's wheel pick: the window shows another workspace.
+    pub(super) fn forget_tab_pick(&mut self) {
+        self.tab_bar_cache.forget_pick();
+    }
+
+    /// The tab bar's wheel pick the server has not caught up with.
+    #[cfg(test)]
+    pub(super) fn tab_pick_in_flight(&self) -> Option<TabId> {
+        self.tab_bar_cache.pick_in_flight()
     }
 
     /// Where each tab was drawn in the last frame, in index order.
@@ -299,11 +338,13 @@ impl ClientApp {
         }
     }
 
-    /// Forgets offers and launches from a server that is gone (its ids mean
-    /// nothing to the next one).
+    /// Forgets offers, launches and the tab bar's wheel pick from a server
+    /// that is gone (its ids mean nothing to the next one). The `Sync` ids
+    /// go on rising (see [`WindowsUi::next_tab_sync`]).
     pub(super) fn reset_windows(&mut self) {
         self.windows.launches = LaunchQueue::default();
         self.windows.drops = DropOffers::default();
+        self.windows.tab_bar_cache.forget_pick();
     }
 }
 

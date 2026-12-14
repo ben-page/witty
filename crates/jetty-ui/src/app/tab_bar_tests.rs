@@ -1,15 +1,17 @@
 //! The tab bar's pointer through the window's own frames (see
 //! `test_support`'s `frame`): a tab dragged and dropped moves, a release
 //! off the bar cancels, outside the window offers the tab to the other
-//! windows, and a middle click closes the tab.
+//! windows, and a middle click closes the tab. The wheel over the bar is in
+//! `wheel`.
 
 use egui::{Event, PointerButton, Pos2, Rect, pos2, vec2};
 use jetty_protocol::{ClientMsg, TabId};
 
 use super::ClientApp;
 use super::test_support::{FrameIn, tabs, term, term_view};
-use crate::command::Command;
 use crate::test_events::{button, primary};
+
+mod wheel;
 
 /// The time between two frames of a drag (a 60 Hz display).
 const STEP: f64 = 1.0 / 60.0;
@@ -176,54 +178,6 @@ fn a_tab_pressed_in_the_first_frame_after_a_dialog_closes_is_selected() {
             "closed by its button: {by_button}: {sent:?}"
         );
     }
-}
-
-/// One plain wheel notch down (toward the next tab).
-fn notch_down() -> Event {
-    Event::MouseWheel {
-        unit: egui::MouseWheelUnit::Line,
-        delta: vec2(0.0, -1.0),
-        phase: egui::TouchPhase::Move,
-        source: egui::MouseWheelSource::Wheel,
-        modifiers: egui::Modifiers::NONE,
-    }
-}
-
-/// Moves the pointer to `at` and turns the wheel a notch down there;
-/// returns the `SelectTab`s sent.
-fn notch_at(app: &mut ClientApp, at: Pos2) -> Vec<ClientMsg> {
-    step(app, vec![Event::PointerMoved(at)]);
-    step(app, vec![notch_down()]);
-    step(app, Vec::new());
-    let mut sent = app.take_sent();
-    sent.retain(|m| matches!(m, ClientMsg::SelectTab { .. }));
-    sent
-}
-
-#[test]
-fn the_wheel_over_the_tab_bar_sends_select_tab() {
-    let mut app = two_tabs();
-    let over_tab = tab_rect(&app, 0).center();
-    assert_eq!(
-        notch_at(&mut app, over_tab),
-        vec![ClientMsg::SelectTab {
-            tab: TabId::from(2)
-        }]
-    );
-
-    // Over a pane, the wheel is the terminal's.
-    let mut app = two_tabs();
-    let (_, pane) = app.pane_rects(term(1));
-    assert_eq!(notch_at(&mut app, pane.center()), vec![]);
-
-    // The settings dialog shields the bar.
-    let mut app = two_tabs();
-    app.run(Command::OpenSettings);
-    for _ in 0..3 {
-        step(&mut app, Vec::new());
-    }
-    assert!(app.dialog.is_open(), "the settings dialog is open");
-    assert_eq!(notch_at(&mut app, over_tab), vec![]);
 }
 
 /// The rects of the drop-downs open last frame (the foreground areas).

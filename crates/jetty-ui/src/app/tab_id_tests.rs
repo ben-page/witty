@@ -83,7 +83,12 @@ fn a_tab_command_built_before_the_tabs_reorder_acts_on_the_same_tab_after() {
     let cases = [
         (
             resolve(CommandId::GoToTab1),
-            vec![ClientMsg::SelectTab { tab: id(1) }],
+            // The `Sync` after it tells the tab bar's wheel when the server
+            // has caught up.
+            vec![
+                ClientMsg::SelectTab { tab: id(1) },
+                ClientMsg::Sync { id: 1 },
+            ],
         ),
         (
             resolve(CommandId::MoveTabRight),

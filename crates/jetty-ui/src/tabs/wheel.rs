@@ -22,25 +22,26 @@
 //! gesture with no event for a second (a trackpad) or 150 ms (anything else)
 //! is over, for a platform that never sends `End`.
 //!
-//! Every notch moves one tab, however far the server's answers trail: the
-//! wheel keeps its picks in flight, oldest first, and the active tab they
-//! stepped on from. The server answers in order, so an active tab that is
-//! one of the picks answers it and every pick before it; while picks are
-//! left, the next notch steps from the latest. Past [`IN_FLIGHT`] picks the
-//! oldest are dropped but counted: while any are, an active tab that is
-//! none of the kept picks answers the oldest dropped one. Any other active
-//! tab (a key) forgets them, as does a command the bar itself gives (a
-//! click, a drop; see `tabs::tab_bar`).
+//! Every notch moves one tab from the latest tab the window picked, while
+//! the server has not yet caught up with that pick, and from the active tab
+//! its view shows once it has (or once the picked tab is gone from the
+//! view). The window sends a `Sync` right after each `SelectTab` it sends,
+//! whatever gave it (a notch, a click on the bar, a key, a menu, the
+//! palette), and records the pick with the `Sync`'s id ([`TabWheel::sent`]);
+//! the server's `Synced` with that id or a later one, written after the view
+//! its `SelectTab` caused, ends the pick ([`TabWheel::synced`]); a `Synced`
+//! never comes only when the connection ends first (a server that refuses
+//! the `Sync`, the window's backlog over budget, drops the connection), and
+//! the reconnect forgets the pick. Only the latest
+//! pick is kept: a later pick is newer than every earlier one, and the
+//! server answers in order. The pick is forgotten when the window shows
+//! another workspace or reconnects (see `app::windows`).
 
 use egui::{Event, Modifiers, MouseWheelSource, MouseWheelUnit, TouchPhase, Vec2};
 use jetty_protocol::{TabId, TabView};
 
 use crate::command::tab_index;
 use crate::pointer::WheelAccum;
-
-/// The most picks [`TabWheel`] keeps in flight; past it the oldest is
-/// dropped (and counted, see [`TabWheel::answered`]).
-const IN_FLIGHT: usize = 8;
 
 /// How long a trackpad gesture may rest between events before it is over
 /// (egui's `RESTING_FINGER_TIMEOUT`), in seconds.
@@ -162,49 +163,33 @@ pub(super) fn wheel_notches(
 }
 
 /// What the wheel keeps between frames: the fraction of a notch not yet
-/// stepped, and the tabs it picked that the server may not have answered.
+/// stepped, the touchpad gesture's latched modifiers, and the latest tab
+/// the window picked, until the server has caught up with it.
 #[derive(Default)]
 pub(super) struct TabWheel {
     /// The notch fraction (touchpads).
     accum: WheelAccum,
     /// The touchpad gesture's latched modifiers.
     gesture: Gesture,
-    /// The active tab the picks in flight stepped on from: the last one
-    /// answered, or the tab the spin began on.
-    from: Option<TabId>,
-    /// The picks in flight, oldest first: the first `len` are set.
-    picks: [Option<TabId>; IN_FLIGHT],
-    /// How many of `picks` are set (at most [`IN_FLIGHT`]).
-    len: usize,
-    /// How many picks in flight were dropped, older than every kept one,
-    /// for want of room: their answers are still due.
-    dropped: usize,
+    /// The latest tab the window picked, with the id of the `Sync` sent
+    /// after it; none once the server has caught up with it.
+    pick: Option<(TabId, u64)>,
 }
 
 impl TabWheel {
     /// Adds `notches` and returns the tab they step to, stopping at the
     /// first and last tab: notches past an end are dropped. The step is from
-    /// the latest pick in flight, or from the active tab (`tabs[active]`)
-    /// when none is left. An active tab that is a pick in flight answers it
-    /// and the picks before it (see [`TabWheel::answered`] for a dropped
-    /// pick's answer); an active tab that is neither a pick nor the tab they
-    /// stepped on from (a key) forgets them, as does a latest pick that
-    /// closed. `None` when no whole notch is due, the step
-    /// goes nowhere, or `active` is out of range.
+    /// the latest pick the server has not caught up with, while its tab is
+    /// in `tabs`, or else from the active tab (`tabs[active]`). The tab
+    /// returned is no pick until the window sends it ([`TabWheel::sent`]).
+    /// `None` when no whole notch is due, the step goes nowhere, or `active`
+    /// is out of range.
     pub(super) fn step(&mut self, notches: f32, tabs: &[TabView], active: usize) -> Option<TabId> {
-        let now = tabs.get(active)?.id;
-        if self.from != Some(now) {
-            self.answered(now);
-        }
-        let going_on = self.picks[..self.len.min(IN_FLIGHT)]
-            .last()
-            .copied()
-            .flatten()
-            .and_then(|latest| tab_index(tabs, latest));
-        if going_on.is_none() {
-            self.forget();
-        }
-        let base = going_on.unwrap_or(active);
+        tabs.get(active)?;
+        let base = self
+            .pick
+            .and_then(|(tab, _)| tab_index(tabs, tab))
+            .unwrap_or(active);
         let n = self.accum.add(notches);
         if n == 0 {
             return None;
@@ -218,12 +203,7 @@ impl TabWheel {
         if to == base {
             return None;
         }
-        let id = tabs.get(to)?.id;
-        if self.len == 0 {
-            self.from = Some(now);
-        }
-        self.push(id);
-        Some(id)
+        Some(tabs.get(to)?.id)
     }
 
     /// Steps by this frame's wheel `events` at input time `now` (see
@@ -244,68 +224,42 @@ impl TabWheel {
         None
     }
 
-    /// The pointer left the bar: the notch fraction, the gesture's latched
-    /// modifiers and the picks in flight are dropped (the keyboard may
-    /// select tabs before it comes back). The latch goes because a gesture's
+    /// The pointer left the bar: the notch fraction and the gesture's
+    /// latched modifiers are dropped. The latch goes because a gesture's
     /// `End` that arrives off the bar is never seen, and one that goes on
-    /// when the pointer returns is read afresh, by its own modifiers.
+    /// when the pointer returns is read afresh, by its own modifiers. The
+    /// pick stays: it is recorded where the window sends it and ended by the
+    /// server's `Synced`, wherever the pointer is.
     pub(super) fn leave(&mut self) {
         self.accum = WheelAccum::default();
         self.gesture = Gesture::default();
-        self.forget();
     }
 
-    /// Adds `id` as the latest pick in flight, dropping (and counting) the
-    /// oldest when [`IN_FLIGHT`] are kept.
-    fn push(&mut self, id: TabId) {
-        if self.len >= IN_FLIGHT {
-            self.picks.copy_within(1.., 0);
-            self.len = IN_FLIGHT - 1;
-            self.dropped = self.dropped.saturating_add(1);
+    /// The window sent `SelectTab` for `tab`, then `Sync` with `id`: `tab`
+    /// is the latest pick until a `Synced` with `id` or a later one.
+    pub(super) fn sent(&mut self, tab: TabId, id: u64) {
+        self.pick = Some((tab, id));
+    }
+
+    /// The server sent `Synced` with `id`: it has caught up with every pick
+    /// whose `Sync` had that id or an earlier one, and the view it sent
+    /// before shows their answers.
+    pub(super) fn synced(&mut self, id: u64) {
+        if self.pick.is_some_and(|(_, sync)| sync <= id) {
+            self.pick = None;
         }
-        if let Some(slot) = self.picks.get_mut(self.len) {
-            *slot = Some(id);
-            self.len += 1;
-        }
     }
 
-    /// The server answered with `now` active: a kept pick in flight and
-    /// every pick before it (the dropped ones too) are done, and the rest
-    /// step on from `now`. An active tab that is none of the kept picks
-    /// answers the oldest dropped pick while any is due (the server answers
-    /// in order, and the dropped picks are older than the kept ones); with
-    /// none due it forgets them all.
-    fn answered(&mut self, now: TabId) {
-        let Some(k) = self
-            .picks
-            .iter()
-            .take(self.len)
-            .position(|&p| p == Some(now))
-        else {
-            if self.dropped > 0 {
-                self.dropped -= 1;
-                self.from = Some(now);
-            } else {
-                self.forget();
-            }
-            return;
-        };
-        let done = k + 1;
-        self.picks.copy_within(done.., 0);
-        self.len -= done;
-        self.picks[self.len..].fill(None);
-        self.dropped = 0;
-        self.from = Some(now);
-    }
-
-    /// Forgets the picks in flight, the dropped ones too: the bar calls it
-    /// when it gives a command itself (a click, a drop), so the next notch
-    /// steps from the active tab the server shows.
+    /// Forgets the pick: the window shows another workspace, or another
+    /// server's.
     pub(super) fn forget(&mut self) {
-        self.from = None;
-        self.picks = [None; IN_FLIGHT];
-        self.len = 0;
-        self.dropped = 0;
+        self.pick = None;
+    }
+
+    /// The latest pick the server has not caught up with.
+    #[cfg(test)]
+    pub(super) fn pick(&self) -> Option<TabId> {
+        self.pick.map(|(tab, _)| tab)
     }
 }
 
@@ -597,114 +551,111 @@ mod tests {
         assert_eq!(w.step(0.2, &tabs, 0), None);
     }
 
-    /// Steps `w` a notch a frame over `tabs`, the active index of each
-    /// frame from `actives`; returns the tabs picked.
-    fn spin(w: &mut TabWheel, tabs: &[TabView], actives: &[usize]) -> Vec<TabId> {
-        actives
-            .iter()
-            .filter_map(|&a| w.step(1.0, tabs, a))
-            .collect()
+    /// A frame with `tabs[active]` active: steps `w` by `notches` and
+    /// records the pick as sent with `Sync` id `sync`, as the window does;
+    /// returns the pick.
+    fn notch(
+        w: &mut TabWheel,
+        notches: f32,
+        tabs: &[TabView],
+        active: usize,
+        sync: u64,
+    ) -> Option<TabId> {
+        let pick = w.step(notches, tabs, active)?;
+        w.sent(pick, sync);
+        Some(pick)
     }
 
     #[test]
-    fn answers_trailing_a_spin_neither_repeat_nor_step_back() {
-        // Tabs A to F (ids 1 to 6); one notch a frame, each answer three
-        // frames behind its pick.
-        let tabs = ids(&[1, 2, 3, 4, 5, 6]);
-        let mut w = TabWheel::default();
-        let picked = spin(&mut w, &tabs, &[0, 0, 0, 1, 2, 3, 4]);
-        assert_eq!(picked, [2, 3, 4, 5, 6].map(tab), "every notch one tab");
-        // The last answer: F is active, the in-flight picks are done.
-        assert_eq!(w.step(-1.0, &tabs, 5), Some(tab(5)));
-    }
-
-    #[test]
-    fn answers_trailing_a_spin_that_turns_back_are_taken_in_order() {
+    fn notches_before_the_server_catches_up_each_count() {
         // Tabs A to F (ids 1 to 6): down, down, up, then down while the
-        // answers (B, C, B, C) trail three frames behind.
+        // server's views trail (the active tab of each frame).
         let tabs = ids(&[1, 2, 3, 4, 5, 6]);
         let mut w = TabWheel::default();
         let mut picked = Vec::new();
-        for (active, notch) in [
-            (0, 1.0),
-            (0, 1.0),
-            (0, -1.0),
-            (1, 1.0),
-            (2, 1.0),
-            (1, 1.0),
-            (2, 1.0),
-        ] {
-            picked.extend(w.step(notch, &tabs, active));
+        for (sync, (active, n)) in (1..).zip([(0, 1.0), (0, 1.0), (0, -1.0), (1, 1.0), (2, 1.0)]) {
+            picked.extend(notch(&mut w, n, &tabs, active, sync));
         }
-        assert_eq!(picked, [2, 3, 2, 3, 4, 5, 6].map(tab), "each from the last");
+        assert_eq!(picked, [2, 3, 2, 3, 4].map(tab), "each from the last");
     }
 
     #[test]
-    fn a_long_spin_keeps_its_latest_picks() {
-        // Twelve tabs; ten notches before any answer, more than the
-        // in-flight picks kept.
-        let tabs = ids(&[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]);
-        let mut w = TabWheel::default();
-        let picked = spin(&mut w, &tabs, &[0; 10]);
-        assert_eq!(picked, [2, 3, 4, 5, 6, 7, 8, 9, 10, 11].map(tab));
-        // A recent pick's answer: the next notch steps from the latest.
-        assert_eq!(w.step(1.0, &tabs, 7), Some(tab(12)));
-    }
-
-    #[test]
-    fn answers_in_order_past_the_picks_kept_never_step_back() {
-        // Twenty tabs; ten notches before any answer (two more than the
-        // picks kept), then the answers arrive in order, one a frame, a
-        // notch each frame.
-        let tabs = ids(&(1..=20).collect::<Vec<_>>());
-        let mut w = TabWheel::default();
-        let actives: Vec<usize> = std::iter::repeat_n(0, 10).chain(1..10).collect();
-        let picked = spin(&mut w, &tabs, &actives);
-        let every: Vec<TabId> = (2..=20).map(tab).collect();
-        assert_eq!(picked, every, "every notch one tab, none back");
-    }
-
-    #[test]
-    fn leaving_the_bar_forgets_the_picks() {
+    fn once_the_server_catches_up_the_step_is_from_the_active_tab() {
         let tabs = four();
         let mut w = TabWheel::default();
-        assert_eq!(w.step(1.0, &tabs, 0), Some(tab(2)));
-        // Off the bar, the keyboard selects tab 2 then tab 1 again.
-        w.leave();
-        assert_eq!(w.step(1.0, &tabs, 0), Some(tab(2)));
+        assert_eq!(notch(&mut w, 1.0, &tabs, 0, 1), Some(tab(2)));
+        assert_eq!(notch(&mut w, 1.0, &tabs, 0, 2), Some(tab(3)));
+        // The server has caught up, and another client made tab 1 active.
+        w.synced(2);
+        assert_eq!(w.pick(), None);
+        assert_eq!(notch(&mut w, 1.0, &tabs, 0, 3), Some(tab(2)));
     }
 
     #[test]
-    fn notches_before_the_answer_each_count() {
+    fn an_older_barrier_leaves_a_newer_pick() {
         let tabs = four();
         let mut w = TabWheel::default();
-        assert_eq!(w.step(1.0, &tabs, 0), Some(tab(2)));
-        // The server has not answered: tab 1 is still active.
-        assert_eq!(w.step(1.0, &tabs, 0), Some(tab(3)));
-        assert_eq!(w.step(-1.0, &tabs, 0), Some(tab(2)));
+        w.sent(tab(2), 1);
+        w.sent(tab(3), 2);
+        w.synced(1);
+        assert_eq!(w.pick(), Some(tab(3)));
+        assert_eq!(w.step(1.0, &tabs, 1), Some(tab(4)));
     }
 
     #[test]
-    fn the_answer_or_a_click_resets_the_base() {
+    fn a_later_barrier_ends_every_earlier_pick() {
+        let mut w = TabWheel::default();
+        // Only the latest pick is kept: its `Synced` answers the earlier one too.
+        w.sent(tab(2), 1);
+        w.sent(tab(3), 2);
+        w.synced(2);
+        assert_eq!(w.pick(), None);
+    }
+
+    #[test]
+    fn a_notch_before_a_clicks_barrier_steps_from_the_clicked_tab() {
         let tabs = four();
-        // The answer: the picked tab 3 is active.
         let mut w = TabWheel::default();
-        assert_eq!(w.step(1.0, &tabs, 0), Some(tab(2)));
-        assert_eq!(w.step(1.0, &tabs, 0), Some(tab(3)));
-        assert_eq!(w.step(1.0, &tabs, 2), Some(tab(4)));
-        // A click elsewhere: from tab 2, the wheel picks tab 3, then a
-        // click makes tab 1 active.
-        let mut w = TabWheel::default();
-        assert_eq!(w.step(1.0, &tabs, 1), Some(tab(3)));
-        assert_eq!(w.step(1.0, &tabs, 0), Some(tab(2)));
+        // A click on tab 3 while tab 1 is active.
+        w.sent(tab(3), 1);
+        assert_eq!(notch(&mut w, 1.0, &tabs, 0, 2), Some(tab(4)));
     }
 
     #[test]
-    fn a_closed_target_is_forgotten() {
+    fn a_key_pick_mid_spin_is_stepped_from() {
+        let tabs = ids(&[1, 2, 3, 4, 5, 6, 7, 8]);
         let mut w = TabWheel::default();
-        assert_eq!(w.step(2.0, &four(), 0), Some(tab(3)));
-        // Tab 3 closes before the answer: the step is from the active tab.
+        assert_eq!(notch(&mut w, 1.0, &tabs, 0, 1), Some(tab(2)));
+        assert_eq!(notch(&mut w, 1.0, &tabs, 0, 2), Some(tab(3)));
+        // A key picks tab 6; the server's views show the wheel's picks.
+        w.sent(tab(6), 3);
+        assert_eq!(notch(&mut w, 1.0, &tabs, 2, 4), Some(tab(7)));
+    }
+
+    #[test]
+    fn a_pick_whose_tab_closed_steps_from_the_active_tab() {
+        let mut w = TabWheel::default();
+        assert_eq!(notch(&mut w, 2.0, &four(), 0, 1), Some(tab(3)));
+        // Tab 3 closes before the server catches up.
         assert_eq!(w.step(1.0, &ids(&[1, 2, 4]), 0), Some(tab(2)));
+    }
+
+    #[test]
+    fn leaving_the_bar_keeps_the_pick() {
+        let tabs = four();
+        let mut w = TabWheel::default();
+        assert_eq!(notch(&mut w, 1.0, &tabs, 0, 1), Some(tab(2)));
+        w.leave();
+        assert_eq!(notch(&mut w, 1.0, &tabs, 0, 2), Some(tab(3)));
+    }
+
+    #[test]
+    fn forgetting_drops_the_pick() {
+        let tabs = four();
+        let mut w = TabWheel::default();
+        w.sent(tab(3), 1);
+        w.forget();
+        assert_eq!(w.step(1.0, &tabs, 0), Some(tab(2)));
     }
 
     #[test]

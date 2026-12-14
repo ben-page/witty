@@ -94,13 +94,7 @@ impl ClientApp {
             Command::SetTabStyle(style) => self.set_tab_style(style),
             Command::SetTabPosition(position) => self.set_tab_position(position),
             Command::ReopenClosed(session) => self.reopen(session),
-            // A tab command whose tab is gone (closed since the command
-            // was built) does nothing.
-            Command::SelectTab(tab) => {
-                if self.has_tab(tab) {
-                    self.send(ClientMsg::SelectTab { tab });
-                }
-            }
+            Command::SelectTab(tab) => self.select_tab(tab),
             Command::MoveTab { tab, to } => {
                 if self.has_tab(tab) {
                     self.send(ClientMsg::MoveTab {
@@ -132,6 +126,21 @@ impl ClientApp {
             Command::ToggleMenuMode => self.toggle_menu_mode(),
             Command::ToggleJettyMode => self.toggle_jetty_mode(),
             Command::RenameTab(tab) => self.ask_rename_tab(tab),
+        }
+    }
+
+    /// Selects `tab`; a tab gone since the command was built does nothing.
+    /// The one place the window sends `SelectTab`: each one actually sent is
+    /// followed by a `Sync`, and is the tab bar wheel's pick until the
+    /// server's `Synced` (a pick whose `Sync` was not sent is none).
+    fn select_tab(&mut self, tab: TabId) {
+        if self.has_tab(tab) && self.try_send(ClientMsg::SelectTab { tab }) {
+            let id = self.windows.next_tab_sync();
+            if self.try_send(ClientMsg::Sync { id }) {
+                self.windows.select_tab_sent(tab, id);
+            } else {
+                self.windows.forget_tab_pick();
+            }
         }
     }
 

@@ -310,11 +310,10 @@ impl Connection {
     }
 
     /// Queues `msg` for the server. Never blocks; unless the connection is
-    /// connecting or ready the message is dropped.
-    pub fn send(&self, msg: ClientMsg) {
-        if self.shared.live() {
-            let _ = self.out.send(msg);
-        }
+    /// connecting or ready the message is dropped. Returns whether it was
+    /// queued.
+    pub fn send(&self, msg: ClientMsg) -> bool {
+        self.shared.live() && self.out.send(msg).is_ok()
     }
 
     /// Stops the server this connection reached (used when it is an older,

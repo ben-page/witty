@@ -120,6 +120,8 @@ struct Bar {
     time: f64,
     /// The height the bar took in the last frame.
     height: f32,
+    /// The id of the last `Sync` the window would have sent after a pick.
+    syncs: u64,
 }
 
 /// One frame of a [`Bar`]: the tab list it draws, the active tab,
@@ -153,6 +155,7 @@ impl Bar {
             labels: Vec::new(),
             time: 0.0,
             height: 0.0,
+            syncs: 0,
         }
     }
 
@@ -209,6 +212,14 @@ impl Bar {
         self.shapes = drawn.shapes;
         self.labels = drawn.labels;
         self.time = f.time;
+        // The window sends a pick of a tab it has, with a `Sync` after it,
+        // and records it (no `Synced` comes back here).
+        if let Some(Command::SelectTab(tab)) = picked
+            && tab_index(f.tabs, tab).is_some()
+        {
+            self.syncs += 1;
+            self.cache.select_tab_sent(tab, self.syncs);
+        }
         picked
     }
 
@@ -2367,7 +2378,7 @@ fn a_touchpad_swipe_sideways_does_not_finish_a_notch() {
 }
 
 #[test]
-fn a_click_on_the_bar_forgets_the_wheels_picks() {
+fn a_notch_after_a_click_steps_from_the_clicked_tab() {
     let all = five_tabs();
     let mut bar = Bar::new(TabStyle::Scroll, &[]);
     settle(&mut bar, &all);
@@ -2397,6 +2408,21 @@ fn a_click_on_the_bar_forgets_the_wheels_picks() {
     assert_eq!(
         bar.step(&all, vec![notch_down()]),
         Some(Command::SelectTab(TabId::from(2)))
+    );
+}
+
+#[test]
+fn a_notch_before_a_clicks_answer_steps_from_the_clicked_tab() {
+    let all = five_tabs();
+    let mut bar = Bar::new(TabStyle::Scroll, &[]);
+    settle(&mut bar, &all);
+    let on_2 = bar.rects[2].center();
+    let picked = click(&mut bar, &all, on_2);
+    assert_eq!(commands(picked), vec![Command::SelectTab(TabId::from(2))]);
+    // The server has not answered: tab 0 is still active.
+    assert_eq!(
+        bar.step(&all, vec![notch_down()]),
+        Some(Command::SelectTab(TabId::from(3)))
     );
 }
 

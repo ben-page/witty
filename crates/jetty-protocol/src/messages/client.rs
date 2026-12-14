@@ -418,8 +418,8 @@ pub enum ClientMsg {
         at: Pos,
     },
     /// A barrier: the server answers with [`ServerMsg::Synced`](crate::ServerMsg::Synced) carrying the same `id`, for
-    /// tests and tools that need to know the server has caught up with what they sent. Any kind of window may send
-    /// it.
+    /// a sender that needs to know the server has caught up with what it sent: tests, tools, and a window after each
+    /// `SelectTab` (its tab bar's wheel steps from the picked tab until the answer). Any kind of window may send it.
     ///
     /// The guarantee: the server sends `Synced { id }` on the same connection after the router has handled every
     /// message that connection sent before the `Sync`, and has queued every reply and push those messages caused. It

@@ -197,8 +197,8 @@ pub(super) fn handle(msg: ServerMsg, shared: &Shared, incoming: &Sender<Incoming
             end(shared, incoming, ConnState::HandedOff);
             Next::Stop
         }
-        // The rest go to the UI (`app/session.rs` dispatches them; it ignores a `Synced`, as the window sends no
-        // `Sync`).
+        // The rest go to the UI (`app/session.rs` dispatches them; a `Synced` answers the `Sync` the window sends
+        // after each tab pick).
         other @ (ServerMsg::Workspace(_)
         | ServerMsg::Synced { .. }
         | ServerMsg::TermUpdate(_)

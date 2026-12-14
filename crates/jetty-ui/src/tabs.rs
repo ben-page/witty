@@ -135,11 +135,42 @@ pub struct TabBarCache {
     placed: Vec<Placed>,
     /// What a tab drag keeps between frames.
     drag: drag::DragState,
-    /// What the wheel keeps between frames (`tabs.wheel_switches`).
+    /// What the wheel keeps between frames (`tabs.wheel_switches`), the
+    /// window's picks in flight among it.
     wheel: TabWheel,
     /// The bar's rect last frame (none before the first): the wheel
     /// switches tabs only over it.
     area: Option<Rect>,
+}
+
+impl TabBarCache {
+    /// The window sent `SelectTab` for `tab`, then `Sync` with `id`: the
+    /// wheel steps from `tab` until the server's `Synced` with `id` or a
+    /// later one ([`Self::synced`]), or, if the server dropped this `Sync`,
+    /// until the next pick's. The window calls it for every `SelectTab` it
+    /// sends, whatever gave it, and only for one it sent.
+    pub fn select_tab_sent(&mut self, tab: TabId, id: u64) {
+        self.wheel.sent(tab, id);
+    }
+
+    /// The server sent `Synced` with `id`: the wheel's pick, if its `Sync`
+    /// had that id or an earlier one, is answered in the view the window
+    /// already applied, and the wheel steps from the active tab again.
+    pub fn synced(&mut self, id: u64) {
+        self.wheel.synced(id);
+    }
+
+    /// Forgets the wheel's pick: the window shows another workspace, or
+    /// another server's.
+    pub fn forget_pick(&mut self) {
+        self.wheel.forget();
+    }
+
+    /// The wheel's pick the server has not caught up with.
+    #[cfg(test)]
+    pub(crate) fn pick_in_flight(&self) -> Option<TabId> {
+        self.wheel.pick()
+    }
 }
 
 /// What the tab bar draws this frame.
@@ -289,13 +320,8 @@ pub fn tab_bar(
         };
         drag.finish(ui, &bar, slot.zip(over), dropped);
     }
-    let bar_picked = dropped.or(drawn.picked);
-    if bar_picked.is_some() {
-        // A click or a drop: the wheel's picks no longer say where it is.
-        cache.wheel.forget();
-    }
     TabBarResponse {
-        picked: bar_picked.or(wheeled),
+        picked: dropped.or(drawn.picked).or(wheeled),
     }
 }
 
@@ -311,7 +337,8 @@ fn reset_places(tab_rects: &mut Vec<Rect>, placed: &mut Vec<Placed>, n: usize) {
 /// The wheel over the bar (`tabs.wheel_switches`): with switching on, no
 /// tab dragged and the pointer over last frame's bar (and not over a popup
 /// or dialog above it), a plain vertical wheel's notches step from the
-/// active tab (or the wheel's latest pick the server has not answered yet),
+/// active tab (or the latest tab the window picked that the server has not
+/// answered yet, see [`TabBarCache::select_tab_sent`] and its limit),
 /// stopping at the ends; the pick is the tab to select. A frame with a
 /// sideways or modified wheel event is a scroll, not a turn. The
 /// vertical scroll is then the switch's: before the rows draw, the frame's

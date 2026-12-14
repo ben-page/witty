@@ -75,7 +75,9 @@ impl ClientApp {
         panel.apply(msg);
         let requests = panel.take_requests();
         if let Server::Live(c) = &self.server {
-            requests.for_each(|m| c.send(m));
+            requests.for_each(|m| {
+                c.send(m);
+            });
         } else {
             requests.for_each(drop);
         }
