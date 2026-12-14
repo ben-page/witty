@@ -26,7 +26,7 @@ struct Wait {
 /// What [`Loop::wait_for_event`] found.
 enum Waited {
     Event(Event),
-    /// Nothing to handle: a channel closed, the timer woke too early or a settings reload was applied.
+    /// Nothing to handle: a channel closed (the timer's included) or a settings reload was applied.
     Again,
     End(Ended),
 }
@@ -65,7 +65,6 @@ impl<L: Launcher, W: ConfigWriter> Loop<'_, L, W> {
             inputs,
             done,
             notes,
-            // The pause's end the timer is armed for, and the timer (`never()` when unarmed).
             armed: None,
             wake: never(),
         };
@@ -165,8 +164,6 @@ impl<L: Launcher, W: ConfigWriter> Loop<'_, L, W> {
         wait: &mut Wait,
         clock: &dyn Fn() -> Instant,
     ) -> Option<Ended> {
-        // Whatever arrived before this event applies first: a settings reload, an enable change, and the
-        // worker's results (an id the event may refer to).
         for s in wait.inputs.settings.try_iter() {
             self.settings = s;
         }
