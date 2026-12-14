@@ -3,7 +3,7 @@
 //! uncovered or empty beside them.
 
 use egui::style::ScrollStyle;
-use egui::{Color32, Rect, Ui, pos2, vec2};
+use egui::{Color32, Rect, Sense, Ui, pos2, vec2};
 
 use super::{BarLead, Drawn, GAP, TAB_H, TabBarModel, drag};
 use crate::command::Command;
@@ -12,14 +12,15 @@ use crate::tab_drag::Bounds;
 
 /// Draws `model`'s rows, by its style, with the lead before row one's
 /// first tab and the new-tab button or buttons; `place` places the tabs of
-/// a row.
+/// a row. Wrap style only keeps the lead's room: [`pin_lead`] draws it,
+/// once the rows are done.
 pub(super) fn draw_rows(
     ui: &mut Ui,
     model: &TabBarModel<'_>,
     bounds: &Bounds,
     rows: &[std::ops::Range<usize>],
     scroll_to: Option<f32>,
-    lead: Option<BarLead<'_>>,
+    lead: Option<&mut BarLead<'_>>,
     place: &mut RowFn<'_>,
 ) -> Drawn {
     let m = model;
@@ -49,7 +50,7 @@ pub(super) fn draw_rows(
             follow: drag::dragged_tab(ui.ctx(), m.tabs).is_none(),
             fill: m.colors.well,
         };
-        wrap_rows(ui, &rows, lead, place, &pinned)
+        wrap_rows(ui, &rows, lead.map(|l| l.width), place, &pinned)
     } else {
         let new = |ui: &mut Ui| {
             new_tab_control(
@@ -65,13 +66,36 @@ pub(super) fn draw_rows(
     }
 }
 
-/// Draws `lead` at `ui`'s cursor, [`TAB_H`] high, then leaves a [`GAP`]
-/// after it, as a tab does. Returns its rect.
-fn place_lead(ui: &mut Ui, lead: &mut BarLead<'_>) -> Rect {
-    let (_, rect) = ui.allocate_space(vec2(lead.width, TAB_H));
-    (lead.draw)(ui, rect);
+/// Takes room `width` wide and [`TAB_H`] high at `ui`'s cursor, then a
+/// [`GAP`] after it, as a tab does: the lead's. Returns the room's rect.
+fn lead_room(ui: &mut Ui, width: f32) -> Rect {
+    let (_, rect) = ui.allocate_space(vec2(width, TAB_H));
     ui.add_space(GAP);
     rect
+}
+
+/// The lead at `lead` and the gap after it, a row high: Wrap style's
+/// pinned slot.
+pub(super) fn lead_slot(lead: Rect) -> Rect {
+    Rect::from_min_size(lead.min, vec2(lead.width() + GAP, TAB_H))
+}
+
+/// Draws Wrap style's lead pinned at `at` (where row one starts with the
+/// rows not scrolled), over the rows, after the drag pass has moved them:
+/// rows scrolled up pass under it. Its slot ([`lead_slot`]) is painted
+/// first in the bar's `fill`, so nothing of a tab under it shows, and takes
+/// the pointer, so no tab under it is hovered, clicked or dragged there:
+/// the lead (registered after the slot) takes its own clicks, and the gap
+/// after it is inert, as it is with the rows not scrolled.
+pub(super) fn pin_lead(ui: &mut Ui, lead: &mut BarLead<'_>, at: Rect, fill: Color32) {
+    let slot = lead_slot(at);
+    ui.painter().rect_filled(slot, 0.0, fill);
+    // The response is not read: the slot only stands between the pointer
+    // and the tabs under it.
+    let id = egui::Id::unique("jetty-tab-bar-lead-slot");
+    let _ = ui.interact(slot, id, Sense::click_and_drag());
+    // The lead only interacts and paints at `at`: it takes no room in `ui`.
+    (lead.draw)(ui, at);
 }
 
 /// Places the tabs of one row (`tabs`) and returns the command given to one.
@@ -85,7 +109,7 @@ fn scroll_row(
     rows: &[std::ops::Range<usize>],
     width: f32,
     scroll_to: Option<f32>,
-    lead: Option<BarLead<'_>>,
+    lead: Option<&mut BarLead<'_>>,
     tabs: &mut RowFn<'_>,
     new: &dyn Fn(&mut Ui) -> Option<Command>,
 ) -> Drawn {
@@ -97,9 +121,12 @@ fn scroll_row(
             scroll_x: 0.0,
             new: Rect::NOTHING,
             lead: Rect::NOTHING,
+            no_drop: Rect::NOTHING,
         };
-        if let Some(mut lead) = lead {
-            drawn.lead = place_lead(ui, &mut lead);
+        if let Some(lead) = lead {
+            drawn.lead = lead_room(ui, lead.width);
+            (lead.draw)(ui, drawn.lead);
+            drawn.no_drop = drawn.lead;
         }
         if let Some(row) = rows.first() {
             let mut area = egui::ScrollArea::horizontal()
@@ -142,9 +169,11 @@ struct WrapRows<'a> {
 }
 
 /// Wrap style's rows (`w`): they take at most `w.max_height` and scroll
-/// beyond. `lead` starts row one, inside the scrolling part (it scrolls
-/// away with row one; row one is drawn for it even with no tabs); later
-/// rows start at the bar's left edge, under it. The "+" and "▾" buttons
+/// beyond. The lead's room (`lead` wide, and its gap) starts row one, inside
+/// the scrolling part (row one is drawn for it even with no tabs); later
+/// rows start at the bar's left edge, under it. The lead itself is pinned
+/// where row one starts with the rows not scrolled (see [`pin_lead`]), and
+/// is returned as [`Drawn::lead`]. The "+" and "▾" buttons
 /// (`pinned`) stay outside the scrolling part. With the bottom row in view
 /// they follow its last tab (with `w.follow`) or sit at the bar's right end
 /// on its line; with the rows scrolled away from it, at the bar's right end
@@ -153,7 +182,7 @@ struct WrapRows<'a> {
 fn wrap_rows(
     ui: &mut Ui,
     w: &WrapRows<'_>,
-    lead: Option<BarLead<'_>>,
+    lead: Option<f32>,
     tabs: &mut RowFn<'_>,
     pinned: &dyn Fn(&mut Ui) -> Option<Command>,
 ) -> Drawn {
@@ -174,8 +203,8 @@ fn wrap_rows(
                 let row = w.rows.get(i).cloned().unwrap_or(0..0);
                 let r = ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = 0.0;
-                    if let Some(mut lead) = lead.take() {
-                        lead_at = place_lead(ui, &mut lead);
+                    if let Some(width) = lead.take() {
+                        lead_at = lead_room(ui, width);
                     }
                     tabs(ui, &row)
                 });
@@ -184,8 +213,14 @@ fn wrap_rows(
             }
             (picked, bottom, lead_at)
         });
-    let (picked, bottom, lead) = out.inner;
+    let (picked, bottom, lead_at) = out.inner;
     let view = out.inner_rect;
+    // Row one starts at the top of the view with the rows not scrolled.
+    let lead = if lead_at.is_positive() {
+        Rect::from_min_size(pos2(lead_at.left(), view.top()), lead_at.size())
+    } else {
+        Rect::NOTHING
+    };
     let top = bottom
         .map_or(view.top(), |b| b.top().min(view.bottom() - TAB_H))
         .max(view.top());
@@ -212,16 +247,32 @@ fn wrap_rows(
         rows: view,
         scroll_x: 0.0,
         new: at,
-        lead: lead.intersect(view),
+        lead,
+        no_drop: if lead.is_positive() {
+            lead_slot(lead)
+        } else {
+            Rect::NOTHING
+        },
     }
 }
 
-/// Takes the part of each tab rect under `cover` (the new-tab buttons) out
-/// of it: a drop does not land beside a tab it cannot see.
-pub(super) fn uncover(tab_rects: &mut [Rect], cover: Rect) {
+/// Takes the part of each of Wrap style's tab rects under the new-tab
+/// buttons (`drawn.new`, with their gaps) or the pinned lead's slot
+/// (`drawn.no_drop`) out of it (see [`uncover`]).
+pub(super) fn uncover_wrapped(tab_rects: &mut [Rect], drawn: &Drawn) {
+    uncover(tab_rects, drawn.new.expand2(vec2(GAP, 0.0)));
+    uncover(tab_rects, drawn.no_drop);
+}
+
+/// Takes the part of each tab rect under `cover` (the new-tab buttons, or
+/// Wrap style's pinned lead and its gap) out of it, keeping the part left
+/// or right of it: a drop does not land beside a tab it cannot see.
+fn uncover(tab_rects: &mut [Rect], cover: Rect) {
     for r in tab_rects.iter_mut().filter(|r| r.intersects(cover)) {
         *r = if r.left() < cover.left() {
             Rect::from_min_max(r.min, pos2(cover.left(), r.bottom()))
+        } else if r.right() > cover.right() {
+            Rect::from_min_max(pos2(cover.right(), r.top()), r.max)
         } else {
             Rect::NOTHING
         };

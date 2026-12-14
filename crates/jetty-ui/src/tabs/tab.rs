@@ -371,7 +371,14 @@ pub(super) fn place_tab<'a>(
     // out of sight (behind "+ New", or a row scrolled away).
     let visible = visible_part(rect, ui.clip_rect());
     if tab.reveal {
-        ui.scroll_to_rect(rect, None);
+        // A tab under Wrap style's pinned lead on the top row in view is not
+        // in view: the row above it is brought in with it, so it lands a row
+        // lower, clear of the lead.
+        let mut target = rect;
+        if rect.left() < tab.lead_end - 0.5 {
+            target.min.y -= TAB_H + ui.spacing().item_spacing.y;
+        }
+        ui.scroll_to_rect(target, None);
     }
     let resp = ui.interact(rect, tab_widget_id(tab.id), Sense::CLICK | Sense::DRAG);
     let start = next_shape(ui);

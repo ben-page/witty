@@ -27,6 +27,9 @@ struct Setup {
     count: u64,
     /// The tab style (Wrap unless set).
     style: TabStyle,
+    /// Whether the rows are scrolled down (by the wheel over the picker,
+    /// the wheel scrolling) before the switcher is clicked (not unless set).
+    scrolled: bool,
     screen: Rect,
     /// The name of the workspace this window shows.
     here: &'static str,
@@ -43,6 +46,7 @@ impl Setup {
             menus,
             count: 2,
             style: TabStyle::Wrap,
+            scrolled: false,
             screen: AREA,
             here: "main",
             others: (1..=others).map(|n| format!("ws {n}")).collect(),
@@ -60,6 +64,7 @@ impl Setup {
         settings.tabs.position = self.tabs;
         settings.menus.position = self.menus;
         settings.workspaces.window_mode = WindowMode::Switcher;
+        settings.tabs.wheel_switches = false;
         let mut ws = app.mirror.workspace().cloned().expect("a workspace");
         ws.name = jetty_protocol::WireName::cut(self.here);
         let here = ws.id;
@@ -86,6 +91,19 @@ impl Setup {
             out = frame(&mut app, Vec::new());
         }
         let button = combo_box_rect(&out);
+        if self.scrolled {
+            let first = app.windows.tab_rects()[0];
+            frame(&mut app, vec![Event::PointerMoved(button.center())]);
+            frame(&mut app, vec![wheel_down()]);
+            for _ in 0..30 {
+                out = frame(&mut app, Vec::new());
+            }
+            assert!(
+                first.is_positive() && !app.windows.tab_rects()[0].is_positive(),
+                "the rows scrolled, for this to mean anything"
+            );
+            assert_eq!(combo_box_rect(&out), button, "the picker stays put");
+        }
         let file = text(&out, "File").1;
         let at = button.center();
         frame(&mut app, vec![Event::PointerMoved(at)]);
@@ -173,6 +191,17 @@ impl Opened {
     }
 }
 
+/// A wheel turn down, far enough to scroll rows of tabs to their end.
+fn wheel_down() -> Event {
+    Event::MouseWheel {
+        unit: egui::MouseWheelUnit::Point,
+        delta: egui::vec2(0.0, -2000.0),
+        phase: egui::TouchPhase::Move,
+        source: egui::MouseWheelSource::Wheel,
+        modifiers: egui::Modifiers::NONE,
+    }
+}
+
 /// The rect of the one widget the frame `out` named a combo box.
 fn combo_box_rect(out: &FullOutput) -> Rect {
     let combos: Vec<Rect> = out
@@ -217,6 +246,26 @@ fn from_a_top_tab_bar_the_list_opens_under_the_picker_over_wrapped_rows() {
         }
         open.assert_under_the_picker(&format!("{style:?}"));
     }
+}
+
+#[test]
+fn with_wrapped_rows_scrolled_a_click_on_the_picker_opens_its_list() {
+    let mut setup = Setup::new(TabPosition::Top, MenuPosition::Top, 2);
+    setup.count = 120;
+    setup.scrolled = true;
+    let open = setup.open();
+    let under = open
+        .app
+        .windows
+        .tab_rects()
+        .iter()
+        .any(|t| t.top() < open.button.bottom());
+    assert!(
+        under,
+        "a scrolled row passes under the picker {:?}",
+        open.button
+    );
+    open.assert_under_the_picker("scrolled");
 }
 
 #[test]

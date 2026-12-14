@@ -17,8 +17,9 @@
 //! decides what its release means (see [`crate::tab_drag`]).
 //!
 //! A lead ([`BarLead`], the workspace picker) may start row one: Wrap
-//! style's row one then holds fewer tabs and later rows run under it; Scroll
-//! style's row scrolls beside it.
+//! style's row one then holds fewer tabs and later rows run under it, and
+//! the lead stays pinned where row one starts while the rows scroll under
+//! it; Scroll style's row scrolls beside it.
 //!
 //! No tab is wider than the longest tab (`tabs.max_width_px`), or than the
 //! row when the row is narrower (Scroll style's strip beside "+ New"; in
@@ -57,7 +58,7 @@ use crate::context::TabDeco;
 use crate::new_button::NewShortcuts;
 use crate::profiles::ProfileLabel;
 use crate::status::{Marker, marker};
-use styles::{draw_rows, empty_space, uncover};
+use styles::{draw_rows, empty_space, pin_lead, uncover_wrapped};
 pub(crate) use tab::{draw_marker, paint_pill, paint_repo_marker};
 use tab::{paint_tab, place_tab};
 use wheel::TabWheel;
@@ -241,36 +242,41 @@ pub struct TabBarModel<'a> {
 pub struct BarLead<'a> {
     /// Its width, in points; it is [`TAB_H`] high, and a [`GAP`] follows it.
     pub width: f32,
-    /// Draws it into the rect the bar gives it (`width` by [`TAB_H`]).
+    /// Draws it into the rect the bar gives it (`width` by [`TAB_H`]): by
+    /// interacting and painting there, taking no room in the `Ui` (Wrap
+    /// style draws it over the rows).
     pub draw: &'a mut dyn FnMut(&mut Ui, Rect),
 }
 
 /// Draws the tab bar for `model`. `cache` holds the titles, widths and rows
 /// between frames. `tab_rects` is cleared and refilled with the part of each
 /// tab in view, in index order ([`Rect::NOTHING`] for a tab scrolled out of
-/// sight or under the new-tab buttons; the buttons are not in it), so a drop
-/// placed by [`crate::tab_drag::insert_index`] lands beside a tab the user can see; the
-/// caller keeps both between frames so their capacity is reused. They are
+/// sight or under the new-tab buttons or the pinned lead; neither is in
+/// it), so a drop placed by [`crate::tab_drag::insert_index`] lands beside a
+/// tab the user can see; the caller keeps both between frames so their
+/// capacity is reused. They are
 /// where the tabs rest: while a slot is open the tabs are drawn elsewhere,
 /// but a drop is placed by these.
 ///
-/// `lead`, if any, is drawn first, at the start of row one: in Wrap style
-/// inside the rows' scrolling part (it scrolls away with row one, and later
-/// rows start under it, at the bar's left edge), in Scroll style before the
-/// scrolling row (it stays put). It is not a drop target: a tab dropped on
-/// it goes before the first tab.
+/// `lead`, if any, is drawn at the start of row one, and stays put while the
+/// tabs scroll: in Wrap style pinned over the rows' scrolling part where row
+/// one starts with the rows not scrolled (later rows start under it, at the
+/// bar's left edge, and rows scrolled up pass under it, covered: the bar's
+/// shade is painted over its slot, the lead and the gap after it, and the
+/// slot takes the pointer); in Scroll style before the scrolling row. It is
+/// not a drop target, nor in Wrap style is the gap after it: a tab dropped
+/// there goes before the first tab. A tab revealed in Wrap style (it
+/// became active) is scrolled clear of it.
 pub fn tab_bar(
     ui: &mut Ui,
     model: &TabBarModel<'_>,
     cache: &mut TabBarCache,
     tab_rects: &mut Vec<Rect>,
-    lead: Option<BarLead<'_>>,
+    mut lead: Option<BarLead<'_>>,
 ) -> TabBarResponse {
     let &TabBarModel {
         tabs,
-        decos,
         active,
-        repo_marker,
         terminals,
         tab_facts,
         colors,
@@ -280,6 +286,8 @@ pub fn tab_bar(
     let font = TextStyle::Button.resolve(ui.style());
     let inset = lead.as_ref().map_or(0.0, |l| l.width + GAP);
     let (bounds, reveal) = cache.prepare(ui, model, inset);
+    // Wrap style pins the lead over the rows.
+    let pinned = bounds.wrap && lead.is_some();
     let none = TabDeco::default();
     let dragging = drag::dragged_tab(ui.ctx(), tabs);
     let wheeled = wheel_switch(ui, model, cache, dragging.is_some());
@@ -300,20 +308,14 @@ pub fn tab_bar(
     row_starts.clear();
     let scroll_to = drag.scroll_to.take();
     reset_places(tab_rects, placed, tabs.len());
-    let face = |i: usize| TabFace {
-        title: &titles[i],
-        branch: Some(branches[i].as_str()).filter(|b| !b.is_empty()),
-        active: i == active,
-        deco: decos.get(i).unwrap_or(&none),
-        marker: marker(tabs[i].status),
-        repo: repo_marker,
-    };
+    let face = |i: usize| tab_face(model, titles, branches, &none, i);
     let last = order.last().copied();
     // The painter of the rows (clipped to their scrolling part).
     let mut rows_painter = None;
     // Places the tabs of one row; returns the command given to one.
     let mut place_tabs = |ui: &mut Ui, row: &std::ops::Range<usize>| {
         row_starts.push(ui.cursor().min);
+        let lead_end = lead_end(row_starts, pinned);
         let mut picked = None;
         for &i in &order[row.clone()] {
             let tab = TabInput {
@@ -322,6 +324,7 @@ pub fn tab_bar(
                 full_title: &tabs[i].title,
                 width: widths[i] - GAP,
                 reveal: reveal && i == active,
+                lead_end,
                 message: tab_message(&tabs[i], terminals),
             };
             let (p, c) = place_tab(ui, &tab, hover, &font, colors, tab_facts);
@@ -337,14 +340,15 @@ pub fn tab_bar(
         }
         picked
     };
-    let drawn = draw_rows(ui, model, &bounds, rows, scroll_to, lead, &mut place_tabs);
+    let (lead_ref, place) = (lead.as_mut(), &mut place_tabs);
+    let drawn = draw_rows(ui, model, &bounds, rows, scroll_to, lead_ref, place);
     if bounds.wrap {
-        uncover(tab_rects, drawn.new.expand2(vec2(GAP, 0.0)));
+        uncover_wrapped(tab_rects, &drawn);
     }
     // The bar: its full width, the height its rows took.
     let area = Rect::from_x_y_ranges(ui.max_rect().x_range(), ui.min_rect().y_range());
     *last_area = Some(area);
-    let over = drag::drag_over(ui.ctx(), tab_rects, drawn.lead, area);
+    let over = drag::drag_over(ui.ctx(), tab_rects, drawn.no_drop, area);
     let (dropped, slot) = drag::drop_or_slot(ui.ctx(), tabs, over);
     if let Some(painter) = rows_painter {
         let bar = drag::Bar {
@@ -364,9 +368,43 @@ pub fn tab_bar(
         };
         drag.finish(ui, &bar, slot.zip(over), dropped);
     }
+    // Over the rows and anything the drag pass moved or drew in them.
+    if pinned && let Some(lead) = lead.as_mut() {
+        pin_lead(ui, lead, drawn.lead, colors.well);
+    }
     TabBarResponse {
         picked: dropped.or(drawn.picked).or(wheeled),
     }
+}
+
+/// What tab `i` of `model` shows: its title and branch label as cut
+/// (`titles`, `branches`; an empty label is none) and its decoration
+/// (`none` for a tab without one).
+fn tab_face<'a>(
+    model: &'a TabBarModel<'_>,
+    titles: &'a [String],
+    branches: &'a [String],
+    none: &'a TabDeco,
+    i: usize,
+) -> TabFace<'a> {
+    TabFace {
+        title: &titles[i],
+        branch: Some(branches[i].as_str()).filter(|b| !b.is_empty()),
+        active: i == model.active,
+        deco: model.decos.get(i).unwrap_or(none),
+        marker: marker(model.tabs[i].status),
+        repo: model.repo_marker,
+    }
+}
+
+/// Where Wrap style's pinned lead's slot ends, with the lead pinned
+/// (`pinned`): where row one's tabs start (`row_starts`' first). −∞
+/// otherwise.
+fn lead_end(row_starts: &[egui::Pos2], pinned: bool) -> f32 {
+    row_starts
+        .first()
+        .filter(|_| pinned)
+        .map_or(f32::NEG_INFINITY, |p| p.x)
 }
 
 /// Empties `tab_rects` and `placed` to `n` unplaced tabs each, keeping
@@ -428,8 +466,12 @@ struct Drawn {
     scroll_x: f32,
     /// Where the new-tab button or buttons are.
     new: Rect,
-    /// The part of the lead in view ([`Rect::NOTHING`] for none).
+    /// Where the lead is drawn ([`Rect::NOTHING`] for none): Wrap style
+    /// pins it there once the rows are done (see [`styles::pin_lead`]).
     lead: Rect,
+    /// What is no drop target: the lead, and in Wrap style the gap after it
+    /// (a drop there goes before the first tab).
+    no_drop: Rect,
 }
 
 /// Forgets a tab drag whose release was lost. egui ends a drag only on a
@@ -474,6 +516,10 @@ struct TabInput<'a> {
     width: f32,
     /// Scroll the tab into view: it became active this frame.
     reveal: bool,
+    /// Where Wrap style's pinned lead's slot ends (−∞ with none): a tab
+    /// starting left of it is revealed clear of the lead, below the top row
+    /// in view.
+    lead_end: f32,
     message: Option<&'a str>,
 }
 

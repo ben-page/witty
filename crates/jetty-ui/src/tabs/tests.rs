@@ -129,6 +129,8 @@ struct Bar {
     lead: Option<f32>,
     /// Where the last frame drew the lead.
     lead_rect: Rect,
+    /// How many clicks the lead has taken.
+    lead_clicks: usize,
 }
 
 /// One frame of a [`Bar`]: the tab list it draws, the active tab,
@@ -166,6 +168,7 @@ impl Bar {
             syncs: 0,
             lead: None,
             lead_rect: Rect::NOTHING,
+            lead_clicks: 0,
         }
     }
 
@@ -193,6 +196,7 @@ impl Bar {
         let (max_width, wheel_switches) = (self.max_width, self.wheel_switches);
         let lead_width = self.lead;
         let mut lead_rect = Rect::NOTHING;
+        let mut lead_clicked = false;
         let (decos, style, repo_marker, cache, rects) = (
             &self.decos,
             self.style,
@@ -217,8 +221,11 @@ impl Bar {
                 terminals,
                 colors: &colors,
             };
+            // Takes clicks as the workspace picker does.
             let mut draw = |ui: &mut Ui, rect: Rect| {
                 ui.painter().rect_filled(rect, 4.0, colors.picker);
+                let id = egui::Id::unique("test-lead");
+                lead_clicked = ui.interact(rect, id, egui::Sense::click()).clicked();
                 lead_rect = rect;
             };
             let lead = lead_width.map(|width| BarLead {
@@ -230,6 +237,7 @@ impl Bar {
         });
         self.height = height;
         self.lead_rect = lead_rect;
+        self.lead_clicks += usize::from(lead_clicked);
         self.shapes = drawn.shapes;
         self.labels = drawn.labels;
         self.time = f.time;
@@ -3045,4 +3053,145 @@ fn scroll_style_keeps_the_picker_out_of_the_scrolling_row() {
         "the row scrolled: {:?}",
         bar.rects[0]
     );
+}
+
+/// A Wrap style bar of 40 tabs in the default window (its rows overflow
+/// the third of it they may take), the wheel scrolling them, with a lead
+/// 160 points wide; settled with tab 0 active, then with the last tab
+/// active (the rows scroll to it). Returns the bar, its tabs, and where the
+/// lead was drawn with the rows not scrolled.
+fn scrolled_led_bar() -> (Bar, Vec<TabView>, Rect) {
+    let all = numbered(40);
+    let mut bar = Bar::new(TabStyle::Wrap, &[]);
+    bar.wheel_switches = false;
+    bar.lead = Some(160.0);
+    settle(&mut bar, &all);
+    let rest = bar.lead_rect;
+    assert!(rest.is_positive(), "the lead is drawn: {rest:?}");
+    bar.active = all.len() - 1;
+    settle(&mut bar, &all);
+    assert!(
+        !bar.rects[0].is_positive() && bar.rects[39].is_positive(),
+        "the rows scrolled to the last tab, for this to mean anything"
+    );
+    (bar, all, rest)
+}
+
+/// The lead's slot: the lead at `lead` and the gap after it, a row high.
+fn lead_slot(lead: Rect) -> Rect {
+    Rect::from_min_size(lead.min, vec2(lead.width() + GAP, TAB_H))
+}
+
+/// The first tab that rests under `slot`, scrolled or not, in part in
+/// view.
+fn tab_under(bar: &Bar, slot: Rect) -> usize {
+    (0..bar.cache.placed.len())
+        .find(|&i| {
+            let r = resting(bar, i);
+            r.intersects(slot) && r.left() < slot.right()
+        })
+        .expect("a tab rests under the lead's slot, for this to mean anything")
+}
+
+#[test]
+fn the_picker_stays_put_while_wrapped_rows_scroll() {
+    let (bar, _, rest) = scrolled_led_bar();
+    assert_eq!(bar.lead_rect, rest, "the lead does not scroll with row one");
+}
+
+#[test]
+fn the_picker_covers_the_tabs_scrolled_under_it_and_takes_their_clicks() {
+    let (mut bar, all, rest) = scrolled_led_bar();
+    let slot = lead_slot(rest);
+    let under = tab_under(&bar, slot);
+    // What the user sees in the slot: the last shapes there are the bar's
+    // shade over it, then the lead.
+    let in_slot = |cs: &egui::epaint::ClippedShape| {
+        cs.shape
+            .visual_bounding_rect()
+            .intersect(cs.clip_rect)
+            .intersects(slot.shrink(0.5))
+    };
+    let cover = bar
+        .shapes
+        .iter()
+        .rposition(|cs| match &cs.shape {
+            egui::Shape::Rect(r) => r.fill == bar.colors.well && r.rect.contains_rect(slot),
+            _ => false,
+        })
+        .expect("the bar's shade is painted over the lead's slot");
+    for cs in bar.shapes[cover + 1..].iter().filter(|cs| in_slot(cs)) {
+        assert!(
+            matches!(&cs.shape, egui::Shape::Rect(r) if r.fill == bar.colors.picker),
+            "only the lead is painted over the cover in the slot: {:?}",
+            cs.shape
+        );
+    }
+    let title = format!("tab {under}");
+    let shapes = &bar.shapes;
+    let drawn_at = shapes
+        .iter()
+        .position(|cs| matches!(&cs.shape, egui::Shape::Text(t) if t.galley.text() == title))
+        .expect("the covered tab is painted");
+    assert!(drawn_at < cover, "tab {under} is painted under the cover");
+    // A click on the lead, or on the gap after it, is not the tab's.
+    for at in [
+        rest.center(),
+        pos2(rest.right() + GAP / 2.0, rest.center().y),
+    ] {
+        let clicks = bar.lead_clicks;
+        let picked = commands(click(&mut bar, &all, at));
+        assert_eq!(picked, vec![], "a click at {at:?} picks no tab");
+        let on_lead = rest.contains(at);
+        assert_eq!(
+            bar.lead_clicks,
+            clicks + usize::from(on_lead),
+            "a click at {at:?} on the lead ({on_lead}) is the lead's"
+        );
+    }
+}
+
+#[test]
+fn a_drag_over_the_pinned_picker_opens_no_slot_under_it_and_drops_first() {
+    for over_gap in [false, true] {
+        let (mut bar, all, rest) = scrolled_led_bar();
+        let slot = lead_slot(rest);
+        tab_under(&bar, slot);
+        let at = if over_gap {
+            pos2(rest.right() + GAP / 2.0, rest.center().y)
+        } else {
+            rest.center()
+        };
+        let mut picked = start_drag(&mut bar, &all, 39, at);
+        if let Some(open) = bar.slot() {
+            assert!(
+                !open.intersects(slot),
+                "gap {over_gap}: the slot {open:?} opens under the lead {slot:?}"
+            );
+        }
+        picked.extend(release(&mut bar, &all, at));
+        assert_eq!(
+            commands(picked),
+            vec![Command::MoveTab {
+                tab: all[39].id,
+                to: 0
+            }],
+            "gap {over_gap}: a drop on the lead's slot lands first"
+        );
+    }
+}
+
+#[test]
+fn revealing_a_tab_under_the_picker_scrolls_it_clear() {
+    let (mut bar, all, rest) = scrolled_led_bar();
+    let slot = lead_slot(rest);
+    let under = tab_under(&bar, slot);
+    bar.active = under;
+    settle(&mut bar, &all);
+    let tab = resting(&bar, under);
+    assert!(
+        !tab.intersects(slot),
+        "tab {under} {tab:?} is revealed clear of the lead's slot {slot:?}"
+    );
+    assert_eq!(bar.rects[under], tab, "tab {under} is wholly in view");
 }

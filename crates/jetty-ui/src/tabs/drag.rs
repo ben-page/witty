@@ -65,7 +65,7 @@ pub(super) struct Over {
     pos: Pos2,
     /// The gap a drop there hits: by [`insert_index`] among this frame's
     /// tab rects, `None` (the end) on no row of tabs; before the first tab
-    /// on the lead.
+    /// on the lead's slot.
     gap: Option<usize>,
 }
 
@@ -80,17 +80,17 @@ pub(super) fn dragged_tab(ctx: &egui::Context, tabs: &[TabView]) -> Option<usize
 }
 
 /// The tab being dragged over the tab bar (`area`) this frame, if any.
-/// The lead (at `lead`, the part in view) is no drop target: over it, the
-/// gap is before the first tab, wherever that tab is.
+/// The lead is no drop target, nor Wrap style's gap after it (`no_drop`):
+/// over it, the gap is before the first tab, wherever that tab is.
 pub(super) fn drag_over(
     ctx: &egui::Context,
     tab_rects: &[Rect],
-    lead: Rect,
+    no_drop: Rect,
     area: Rect,
 ) -> Option<Over> {
     let pos = ctx.pointer_latest_pos().filter(|p| area.contains(*p))?;
     let drag = egui::DragAndDrop::payload::<TabDrag>(ctx)?;
-    let gap = if lead.contains(pos) {
+    let gap = if no_drop.contains(pos) {
         Some(0)
     } else {
         insert_index(tab_rects, pos)
