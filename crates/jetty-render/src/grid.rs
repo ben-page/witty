@@ -10,7 +10,7 @@
 
 use crate::atlas::{Atlas, CellMetrics, GlyphInfo};
 use crate::boxdraw::box_segments;
-use crate::color::{Palette, cursor_color_over, mix};
+use crate::color::{CellBg, Palette, cursor_color_over, mix};
 use crate::ligature::{JoinedRun, LigaturePlanner, MAX_LIGATURE_RUN, run_text};
 use bytemuck::{Pod, Zeroable};
 use jetty_config::{CursorStyle, Rgb};
@@ -291,36 +291,42 @@ impl RowSearch<'_> {
 }
 
 /// A background after the selection and the search highlights: the selection wins, then the
-/// current match, then the other matches (`other` is asked only then).
+/// current match, then the other matches (`other` is asked only then). A default background
+/// stays the window's unless a tint changes its colour.
 fn tinted(
-    bg: Rgb,
+    bg: CellBg,
     col: u16,
     selected: Option<(u16, u16)>,
     current: Option<(u16, u16)>,
     other: impl FnOnce() -> bool,
     palette: &Palette,
-) -> Rgb {
+) -> CellBg {
     let inside = |&(a, b): &(u16, u16)| col >= a && col < b;
-    if selected.as_ref().is_some_and(inside) {
-        mix(bg, palette.selection, SEL_NUM, SEL_DEN)
+    let base = bg.rgb();
+    let tint = if selected.as_ref().is_some_and(inside) {
+        mix(base, palette.selection, SEL_NUM, SEL_DEN)
     } else if current.as_ref().is_some_and(inside) {
-        mix(bg, palette.search_tint(), SEL_NUM, SEL_DEN)
+        mix(base, palette.search_tint(), SEL_NUM, SEL_DEN)
     } else if other() {
-        mix(bg, palette.search_tint(), MATCH_NUM, MATCH_DEN)
+        mix(base, palette.search_tint(), MATCH_NUM, MATCH_DEN)
     } else {
-        bg
+        base
+    };
+    match bg {
+        CellBg::Default(_) if tint == base => bg,
+        _ => CellBg::Explicit(tint),
     }
 }
 
 /// A cell's background after the selection and the search highlights (`None` while the search
 /// bar shows nothing on this row): the selection wins.
 fn cell_bg(
-    bg: Rgb,
+    bg: CellBg,
     col: u16,
     selected: Option<(u16, u16)>,
     search: Option<&RowSearch<'_>>,
     palette: &Palette,
-) -> Rgb {
+) -> CellBg {
     let inside = |&(a, b): &(u16, u16)| col >= a && col < b;
     let current = search.and_then(|s| s.current);
     let other = || search.is_some_and(|s| s.others.iter().any(inside));
@@ -378,7 +384,7 @@ pub(crate) fn colours_under_cursor(grid: &GridView, palette: &Palette) -> CellCo
     };
     CellColours {
         fg,
-        bg: tinted(bg, col, selected, current, other, palette),
+        bg: tinted(bg, col, selected, current, other, palette).rgb(),
     }
 }
 
@@ -634,10 +640,9 @@ fn build_cells<P: GlyphPlan>(
         let width = m.w * f32::from(span);
         let (fg, bg) = palette.resolve(&cell.style);
         let bg = cell_bg(bg, col, selected, search, palette);
-        out.bg.push(if bg == palette.background {
-            Instance::default()
-        } else {
-            fill(x, y, width, m.h, premul(bg, 1.0))
+        out.bg.push(match bg {
+            CellBg::Default(_) => Instance::default(),
+            CellBg::Explicit(c) => fill(x, y, width, m.h, premul(c, 1.0)),
         });
         let slots = &mut out.fg[start..start + FG_SLOTS_PER_CELL];
         if cell.style.flags & flags::HIDDEN != 0 {
@@ -796,6 +801,9 @@ pub(crate) fn hollow_cursor(
 /// Test data shared with `benches/build_row.rs`, which pulls the file in with `#[path]`.
 #[cfg(test)]
 mod mixed_row;
+
+#[cfg(test)]
+mod background_tests;
 
 #[cfg(test)]
 mod tests {
@@ -1533,7 +1541,7 @@ mod tests {
         let (fg, bg) = palette.resolve(&g.cells[12].style);
         let want = CellColours {
             fg,
-            bg: mix(bg, palette.selection, SEL_NUM, SEL_DEN),
+            bg: mix(bg.rgb(), palette.selection, SEL_NUM, SEL_DEN),
         };
         assert_eq!(colours_under_cursor(&g, &palette), want);
         let mut atlas = test_atlas(TEST_FAMILY);
@@ -1640,6 +1648,10 @@ mod tests {
 
     #[test]
     fn search_tints_and_selection_wins() {
+        // The tints' colours over a default background.
+        let cell_bg = |bg, col, selected, search: Option<&RowSearch<'_>>, palette: &Palette| {
+            super::cell_bg(CellBg::Default(bg), col, selected, search, palette).rgb()
+        };
         let palette = Palette::new(&jetty_config::ColorScheme::default());
         let bg = palette.background;
         let others = [(0, 2), (6, 8)];

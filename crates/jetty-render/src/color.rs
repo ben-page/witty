@@ -112,6 +112,26 @@ pub(crate) fn cursor_color_over(cursor: Rgb, fg: Rgb, bg: Rgb, alpha: f32) -> Rg
     }
 }
 
+/// A cell's background colour and who draws it: the window draws a `Default` background
+/// (translucent below opacity 1.0), and the cell draws an `Explicit` one, opaque.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum CellBg {
+    /// The cell asked for the default background.
+    Default(Rgb),
+    /// The cell asked for a colour (or `INVERSE`), even one equal to the default.
+    Explicit(Rgb),
+}
+
+impl CellBg {
+    /// The colour, whoever draws it.
+    #[must_use]
+    pub(crate) fn rgb(self) -> Rgb {
+        match self {
+            Self::Default(c) | Self::Explicit(c) => c,
+        }
+    }
+}
+
 impl Palette {
     /// Builds a palette from the configured scheme.
     #[must_use]
@@ -159,18 +179,30 @@ impl Palette {
         }
     }
 
-    /// Resolves a style to `(fg, bg)` after `INVERSE` and `DIM`.
+    /// Resolves a style to `(fg, bg)` after `INVERSE` and `DIM`. The background is
+    /// [`CellBg::Default`] only when the cell asks for the default background (and not
+    /// inverted); the window draws that one, translucent below opacity 1.0, and the cell
+    /// draws an [`CellBg::Explicit`] one, opaque, even when its colour equals the default's.
     #[must_use]
-    pub(crate) fn resolve(&self, s: &Style) -> (Rgb, Rgb) {
+    pub(crate) fn resolve(&self, s: &Style) -> (Rgb, CellBg) {
         let mut fg = self.color(s.fg, true);
         let mut bg = self.color(s.bg, false);
+        let mut explicit = s.bg != Color::Default;
         if s.flags & flags::INVERSE != 0 {
             std::mem::swap(&mut fg, &mut bg);
+            explicit = true;
         }
         if s.flags & flags::DIM != 0 {
             fg = mix(bg, fg, DIM_NUM, DIM_DEN);
         }
-        (fg, bg)
+        (
+            fg,
+            if explicit {
+                CellBg::Explicit(bg)
+            } else {
+                CellBg::Default(bg)
+            },
+        )
     }
 }
 
@@ -196,7 +228,43 @@ mod tests {
         assert_eq!(p.color(Color::Rgb(5, 6, 7), true), Rgb(5, 6, 7));
         let mut st = Style::default();
         st.flags = flags::INVERSE;
-        assert_eq!(p.resolve(&st), (Rgb(1, 2, 3), Rgb(10, 20, 30)));
+        assert_eq!(
+            p.resolve(&st),
+            (Rgb(1, 2, 3), CellBg::Explicit(Rgb(10, 20, 30)))
+        );
+    }
+
+    #[test]
+    fn a_background_is_default_only_when_the_cell_asks_for_the_default() {
+        let mut sc = ColorScheme::default();
+        sc.foreground = Rgb(10, 20, 30);
+        sc.background = Rgb(1, 2, 3);
+        sc.palette[0] = Rgb(1, 2, 3);
+        let p = Palette::new(&sc);
+        let style = |fg, bg, flags| Style { fg, bg, flags };
+        let d = Color::Default;
+        let bg_of = |st: Style| p.resolve(&st).1;
+        assert_eq!(bg_of(style(d, d, 0)), CellBg::Default(Rgb(1, 2, 3)));
+        assert_eq!(
+            bg_of(style(d, Color::Rgb(1, 2, 3), 0)),
+            CellBg::Explicit(Rgb(1, 2, 3))
+        );
+        assert_eq!(
+            bg_of(style(d, Color::Indexed(0), 0)),
+            CellBg::Explicit(Rgb(1, 2, 3))
+        );
+        assert_eq!(
+            bg_of(style(d, d, flags::INVERSE)),
+            CellBg::Explicit(Rgb(10, 20, 30))
+        );
+        assert_eq!(
+            bg_of(style(Color::Indexed(0), d, flags::INVERSE)),
+            CellBg::Explicit(Rgb(1, 2, 3))
+        );
+        assert_eq!(
+            bg_of(style(d, d, flags::DIM)),
+            CellBg::Default(Rgb(1, 2, 3))
+        );
     }
 
     #[test]
