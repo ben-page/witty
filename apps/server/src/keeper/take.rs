@@ -1,0 +1,153 @@
+//! Taking terminals from the keeper: the orphans as the server starts (`TakeOrphans`) and an upgrade's terminals
+//! (`TakeTerminals`), each waited for in one bounded call. The reader hands them over until a take has returned;
+//! an orphan that comes later is closed in the keeper, or after an incomplete take only dropped here ([`Late`]).
+
+use std::sync::Mutex;
+use std::sync::PoisonError;
+use std::time::Instant;
+
+use crossbeam_channel::RecvTimeoutError;
+use jetty_protocol::keeper::ToKeeper;
+use jetty_server::{Orphan, TakeIncomplete};
+
+use super::{KeeperLink, Queue};
+
+/// What the reader hands [`TerminalKeeper::take_orphans`].
+pub(super) enum OrphanNews {
+    One(Orphan),
+    Done,
+}
+
+/// What becomes of an orphan the reader receives.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Late {
+    /// No take has returned yet: it is handed over.
+    Taking,
+    /// A take returned: it is closed in the keeper, since nothing will take it over ([`Queue::close_late`]).
+    Close,
+    /// An upgrade's take returned incomplete, so the upgrade aborts and the keeper gives the terminals back to the
+    /// older server: only this process's copies are dropped, the keeper keeps holding it.
+    Drop,
+}
+
+/// Where the reader hands the orphans over, until a take ([`KeeperLink::take_orphans`],
+/// [`TerminalKeeper::take_terminals`]) has returned; from then on what comes is closed or dropped (`Late`). Both
+/// sides decide under its lock, so none is left in the channel unread.
+pub(super) struct Takeover {
+    pub(super) late: Mutex<Late>,
+}
+
+impl Takeover {
+    /// Runs `f` with what becomes of a late orphan, under the lock.
+    pub(super) fn with<R>(&self, f: impl FnOnce(&mut Late) -> R) -> R {
+        // A panic while held leaves only a plain value, which is whole.
+        f(&mut self.late.lock().unwrap_or_else(PoisonError::into_inner))
+    }
+}
+
+impl Queue {
+    /// An orphan that came once a take had returned, handled as `late` says ([`close_late`](Self::close_late), or
+    /// only its copies here dropped).
+    pub(super) fn late(&self, late: Late, orphan: Orphan) {
+        if late == Late::Drop {
+            tracing::debug!(
+                terminal = orphan.id.get(),
+                "an orphan came after an incomplete take; left with the keeper"
+            );
+            return;
+        }
+        self.close_late(orphan);
+    }
+
+    /// Closes in the keeper an orphan that came once [`KeeperLink::take_orphans`] had returned: nothing will take
+    /// it over, so its copies here are dropped and the keeper's closed, and its program gets its hangup instead of
+    /// running unseen.
+    #[allow(clippy::needless_pass_by_value)] // owned so that its copies drop here
+    fn close_late(&self, orphan: Orphan) {
+        tracing::warn!(
+            terminal = orphan.id.get(),
+            pid = orphan.pid,
+            "an orphan came after the takeover; closed it"
+        );
+        let terminal = jetty_protocol::TerminalId(orphan.id.get());
+        self.send(ToKeeper::Close { terminal }, Vec::new());
+    }
+}
+
+impl KeeperLink {
+    /// [`TerminalKeeper::take_orphans`], waiting until `deadline`: what came by then, the list ended or not. Once
+    /// it returns, an orphan that comes later is closed in the keeper, never taken over ([`Queue::close_late`]).
+    pub(super) fn take_orphans_by(&self, deadline: Instant) -> Vec<Orphan> {
+        let (taken, _whole) = self.wait_for_orphans(ToKeeper::TakeOrphans, deadline);
+        self.stop_taking(Late::Close);
+        taken
+    }
+
+    /// [`TerminalKeeper::take_terminals`], waiting until `deadline`. Once it returns, an orphan that comes later is
+    /// closed in the keeper; after an incomplete list it is only dropped here: the upgrade aborts, and the keeper
+    /// gives the terminals back to the older server.
+    pub(super) fn take_terminals_by(
+        &self,
+        from: u32,
+        deadline: Instant,
+    ) -> Result<Vec<Orphan>, TakeIncomplete> {
+        match self.wait_for_orphans(ToKeeper::TakeTerminals { from }, deadline) {
+            (taken, Ok(())) => {
+                self.stop_taking(Late::Close);
+                Ok(taken)
+            }
+            (_partial, Err(why)) => {
+                self.stop_taking(Late::Drop);
+                Err(TakeIncomplete(why))
+            }
+        }
+    }
+
+    /// A take returned: from now on a late orphan is handled as `late` says, those already in the channel too.
+    fn stop_taking(&self, late: Late) {
+        self.takeover.with(|now| {
+            *now = late;
+            for news in self.orphans.try_iter() {
+                if let OrphanNews::One(orphan) = news {
+                    self.queue.late(late, orphan);
+                }
+            }
+        });
+    }
+
+    /// The orphans `ask` brings by `deadline`, or by the keeper's `OrphansDone`; `Err` says why the list is not
+    /// known to be whole (no `OrphansDone` by `deadline`, the keeper gone).
+    fn wait_for_orphans(
+        &self,
+        ask: ToKeeper,
+        deadline: Instant,
+    ) -> (Vec<Orphan>, Result<(), String>) {
+        let mut taken = Vec::new();
+        if self.is_lost() {
+            return (taken, Err("the keeper is gone".to_owned()));
+        }
+        self.queue(ask, Vec::new());
+        loop {
+            match self.orphans.recv_deadline(deadline) {
+                Ok(OrphanNews::One(orphan)) => taken.push(orphan),
+                Ok(OrphanNews::Done) => return (taken, Ok(())),
+                Err(RecvTimeoutError::Disconnected) => {
+                    return (
+                        taken,
+                        Err("the keeper went before the list ended".to_owned()),
+                    );
+                }
+                Err(RecvTimeoutError::Timeout) => {
+                    tracing::warn!(
+                        taken = taken.len(),
+                        "the keeper did not finish listing the orphans in time"
+                    );
+                    return (
+                        taken,
+                        Err("the keeper did not end the list in time".to_owned()),
+                    );
+                }
+            }
+        }
+    }
+}

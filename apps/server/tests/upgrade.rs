@@ -6,6 +6,9 @@
 //!
 //! Sandboxed (see `support`): the keeper and the servers can never reach the user's own, and the guard kills what
 //! the sandbox's keeper started when a test fails. The harness is `support::upgrade`, shared with `take_over.rs`.
+//!
+//! The tests stay in one file: each runs the same two-server upgrade on that harness, and the helpers here read the
+//! screens they all check.
 #![allow(clippy::expect_used)]
 
 mod support;
@@ -19,9 +22,10 @@ use jetty_protocol::{
     AttachTo, ClientMsg, LayoutNode, MouseMode, ServerMsg, WireText, WorkspaceId,
 };
 use jetty_server_app::takeover_faults::{HOLD_VAR, PROTO_VAR};
+use support::upgrade::window::{Screen, Window};
 use support::upgrade::{
-    LIVENESS, Listed, Screen, Window, listed_servers, listed_takeover_proto, logs, old_server,
-    old_server_with, server_at, starter, stdout, upgrade, wait_file, wait_log,
+    LIVENESS, Listed, listed_servers, listed_takeover_proto, logs, old_server, old_server_with,
+    server_at, starter, stdout, upgrade, wait_file, wait_log,
 };
 use support::{
     Stray, held, keeper_log, require_client, require_keeper, runtime_dir, server_command_at,

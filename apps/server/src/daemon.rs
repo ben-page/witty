@@ -111,7 +111,7 @@ pub(crate) fn daemonize() -> anyhow::Result<ExitCode> {
 /// `jetty-server --take-over`, which a newer build's window runs to upgrade (ADR-0037): has the keeper start this
 /// executable as the server that takes over from the running one, and waits for the upgrade to end
 /// ([`keeper::take_over`]). Prints exactly one line on stdout on every path, and exits 0 when the new server took
-/// over, [`keeper::EXIT_BUSY`] (75) when another upgrade is in progress, 1 when it did not happen (the line says why;
+/// over, 75 (`EXIT_BUSY`) when another upgrade is in progress, 1 when it did not happen (the line says why;
 /// with no state folder, "no state folder: <why>", and nothing is started).
 #[cfg(target_os = "linux")]
 pub(crate) fn take_over() -> ExitCode {

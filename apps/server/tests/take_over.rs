@@ -11,8 +11,9 @@
 mod support;
 
 use jetty_protocol::ServerMsg;
+use support::upgrade::window::Window;
 use support::upgrade::{
-    Cleanup, LIVENESS, Window, cmdline, logs, old_server, server_at, server_log, starter, stdout,
+    Cleanup, LIVENESS, cmdline, logs, old_server, server_at, server_log, starter, stdout,
 };
 use support::{Stray, keeper_log, require_client, require_keeper, runtime_dir};
 
