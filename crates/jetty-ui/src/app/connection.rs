@@ -174,6 +174,14 @@ impl ClientApp {
         request
     }
 
+    /// Once the live connection is welcomed the window has attached as it was launched: its launch request is used up,
+    /// so a restart after it (Restart Now…) does not run the launch a second time. One atomic load.
+    pub(super) fn forget_launch_once_welcomed(&mut self) {
+        if matches!(&self.server, Server::Live(c) if c.proto().is_some()) {
+            self.launch_request = None;
+        }
+    }
+
     /// The connect that ran the request failed (a refused connect, or Restart Now's stop): the next try runs it.
     fn request_failed(&mut self) {
         if let Some(request) = self.request_in_flight.take() {

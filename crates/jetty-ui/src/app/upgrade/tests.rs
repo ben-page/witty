@@ -840,6 +840,32 @@ fn restart_now_asks_for_what_the_window_was_launched_for() {
     assert!(app.launch_request.is_none(), "used once");
 }
 
+/// Once a connection is welcomed the window has attached as it was launched: the request is used up, so a later
+/// Restart Now… attaches `Default` and does not run the launch a second time. Until then (an older server's refusal
+/// comes in place of `Welcome`) the window keeps it.
+#[test]
+fn a_welcomed_window_does_not_run_its_launch_again() {
+    use crate::conn::ServerStart::IfNoneAnswers;
+    let attach = AttachTo::NewWorkspace {
+        cwd_from: None,
+        name: None,
+    };
+    let mut app = ClientApp::for_test_offline();
+    let (conn, peer) = Connection::pair();
+    app.server = Server::Live(conn.with_stoppable_server_for_test());
+    app.launch_request = Some(request(attach, Some("X"), false));
+    app.drain();
+    assert!(app.launch_request.is_some(), "used before the Welcome");
+    peer.ready(P);
+    app.drain();
+    assert!(app.launch_request.is_none(), "kept after the Welcome");
+
+    let asked = connects_to(&mut app, Connection::pair_for_test);
+    app.restart_server();
+    app.await_connect();
+    assert_eq!(*asked.lock().unwrap(), [(AttachTo::Default, IfNoneAnswers)]);
+}
+
 #[test]
 fn a_restart_that_could_not_stop_the_server_keeps_the_request_for_the_next_try() {
     use crate::conn::ServerStart::IfNoneAnswers;

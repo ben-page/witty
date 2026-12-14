@@ -77,6 +77,7 @@ impl ClientApp {
     /// window is hidden): the messages, then the connection's end, which
     /// arrives after every message before it.
     pub(super) fn drain(&mut self) {
+        self.forget_launch_once_welcomed();
         let mut end = None;
         if let Server::Live(c) = &self.server {
             for item in c.try_iter() {

@@ -412,11 +412,12 @@ pub struct ClientApp {
     overview_list: crate::overview::ListOptions,
     /// The Overview request to open once connected (`AppOptions::overview`).
     pending_overview: Option<OverviewRequest>,
-    /// A connection cut before its `Welcome` was tried again, and no connection has been welcomed or asked for
-    /// since: a second such cut shows the banner.
+    /// A connection cut before its `Welcome` was tried again: a second such cut shows the banner. Cleared by the next
+    /// end after a `Welcome`, a restart or Restart Now…, not by the `Welcome` itself.
     cut_retried: bool,
     /// What this window was launched to attach, kept for the one reconnect after an upgrade or a restart it ran
-    /// (`None` once used, and for a window with nothing to re-run).
+    /// (`None` once used, once a connection is welcomed, since the window then attached as launched, and for a window
+    /// with nothing to re-run).
     launch_request: Option<connection::LaunchRequest>,
     /// The request a connect is running, until the connect succeeds.
     request_in_flight: Option<connection::LaunchRequest>,
