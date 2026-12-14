@@ -5,11 +5,12 @@
 //! can hand its terminals over ([`UpgradePort::servers`], a server with a takeover version): then the banner offers
 //! "Upgrade…" in place of "Restart Now…". Confirmed, the upgrade runs on a background thread
 //! ([`UpgradePort::take_over`]: the new build's `jetty-server --take-over`) while the banner says so. Then the window
-//! connects without ever starting a server ([`ServerStart::Never`]): after a takeover, on the Overview (the old
-//! windows come back on their own workspaces, which a default attach could take from them first); after a failure,
+//! connects without ever starting a server ([`ServerStart::Never`]): after a takeover, asking for what it was
+//! launched for (its launch request, used once; the new server holds a default attach until the old windows are back
+//! on their own workspaces); after a failure,
 //! as a launch does, learning from the handshake which build serves. When the older server still serves, the banner
 //! says the new build could not take over and offers "End Old Terminals…" (a confirmation listing the terminals the
-//! keeper holds for it, then Restart Now's stop and start) and "Keep Old Build" (this window closes). Another
+//! keeper holds for it, then Restart Now's stop and start, which asks for the launch request too) and "Keep Old Build" (this window closes). Another
 //! upgrade in progress leaves the banner offering "Try Again".
 //!
 //! **An older server's window** gets `Upgrading`: its open dialog goes unanswered (the new server asks again where it

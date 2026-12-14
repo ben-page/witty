@@ -1,5 +1,5 @@
 //! An upgrade as the new build's window sees it: what the banner offers an older server (the keeper's answer),
-//! the run on a background thread, and its outcomes: a takeover (connect on the Overview), another upgrade in
+//! the run on a background thread, and its outcomes: a takeover (connect as launched), another upgrade in
 //! progress (Try Again), or a failure (connect as a launch does; while the older server serves, ADR-0037's
 //! End Old Terminals… and Keep Old Build). No connect after an upgrade starts a server.
 
@@ -108,14 +108,14 @@ impl ClientApp {
         }
     }
 
-    /// The upgrade ended: after a takeover the window connects on the Overview; after a failure it connects as a
+    /// The upgrade ended: after a takeover the window asks for what it was launched for; after a failure it connects as a
     /// launch does; neither starts a server. Another upgrade in progress leaves the connection as it is.
     fn upgrade_ran(&mut self, ran: Ran) {
         tracing::info!(outcome = ?ran.outcome, "the upgrade ended");
         match ran.outcome {
             TakeOver::Done(_) => {
                 self.upgrade.forget_run();
-                self.reconnect_to(&AttachTo::Overview, ServerStart::Never);
+                self.reconnect_as_launched(ServerStart::Never);
             }
             TakeOver::Busy(_) => self.upgrade.run_busy(),
             TakeOver::Failed(line) => {

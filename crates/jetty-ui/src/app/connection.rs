@@ -7,7 +7,7 @@ use std::thread;
 use std::time::Instant;
 
 use crossbeam_channel::Receiver;
-use jetty_protocol::{AttachTo, ClientEnv, LaunchSpec};
+use jetty_protocol::{AttachTo, ClientEnv, LaunchSpec, OverviewRequest};
 
 use super::ClientApp;
 use crate::conn::{
@@ -62,6 +62,18 @@ impl Server {
             Self::Connecting(_) | Self::Failed(_) => None,
         }
     }
+}
+
+/// What a window was launched to attach: re-run once by the window that ran Upgrade… or Restart Now…, so the
+/// window opens what it was started for after the new server is up.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct LaunchRequest {
+    /// What the window attached.
+    pub(crate) attach: AttachTo,
+    /// The launch it sent with the attach.
+    pub(crate) launch: Option<LaunchSpec>,
+    /// The Overview request it opened once connected (`jetty --overview`).
+    pub(crate) overview: Option<OverviewRequest>,
 }
 
 impl ClientApp {
@@ -127,6 +139,31 @@ impl ClientApp {
     /// `AttachTo::Overview`), starting the server only as `start` allows, and forgetting the old session's state.
     pub(super) fn reconnect_to(&mut self, attach: &AttachTo, start: ServerStart) {
         let launch = self.reconnect_launch();
+        self.connect_again(attach, launch, None, start);
+    }
+
+    /// Connects again as this window was launched (once: its [`LaunchRequest`] is used up), after an upgrade this
+    /// window ran; a window with no request left attaches `Default`.
+    pub(super) fn reconnect_as_launched(&mut self, start: ServerStart) {
+        match self.launch_request.take() {
+            Some(LaunchRequest {
+                attach,
+                launch,
+                overview,
+            }) => self.connect_again(&attach, launch, overview, start),
+            None => self.reconnect_to(&AttachTo::Default, start),
+        }
+    }
+
+    /// Connects attaching `attach` with `launch`; `overview` opens once connected (an Overview attach opens it
+    /// whatever is asked).
+    fn connect_again(
+        &mut self,
+        attach: &AttachTo,
+        launch: Option<LaunchSpec>,
+        overview: Option<OverviewRequest>,
+        start: ServerStart,
+    ) {
         let rx = spawn_connect(
             &self.connect,
             attach.clone(),
@@ -137,9 +174,16 @@ impl ClientApp {
             &self.trace,
         );
         self.reset(rx);
+        self.expect_overview(attach, overview);
+    }
+
+    /// The connect after a reset attaches `attach` and opens `overview` once connected.
+    fn expect_overview(&mut self, attach: &AttachTo, overview: Option<OverviewRequest>) {
         if *attach == AttachTo::Overview {
             self.expect_attach(attach);
-            self.pending_overview = Some(jetty_protocol::OverviewRequest::Show);
+            self.pending_overview = Some(overview.unwrap_or(OverviewRequest::Show));
+        } else if overview.is_some() {
+            self.pending_overview = overview;
         }
     }
 
@@ -162,16 +206,22 @@ impl ClientApp {
         self.cut_retried = false;
         // The older server goes, and an upgrade that failed against it with it.
         self.forget_upgrade_run();
-        let launch = self.reconnect_launch();
+        // What the window was launched for, as a reconnect after an upgrade asks it.
+        let (attach, launch, overview) = match self.launch_request.take() {
+            Some(r) => (r.attach, r.launch, r.overview),
+            None => (AttachTo::Default, self.reconnect_launch(), None),
+        };
         let rx = spawn_restart(
             conn,
             &self.connect,
+            attach.clone(),
             launch,
             self.client_env.clone(),
             &self.ctx,
             &self.trace,
         );
         self.reset(rx);
+        self.expect_overview(&attach, overview);
     }
 
     /// Waits on `rx` for the next connection: the connection is connecting again.
@@ -267,11 +317,12 @@ pub(super) fn spawn_connect(
 }
 
 /// Stops the server `conn` reached, then connects with `connect` (starting
-/// this version's server) on a background thread; `launch` as for
+/// this version's server) attaching `attach` on a background thread; `launch` as for
 /// [`spawn_connect`].
 fn spawn_restart(
     conn: Connection,
     connect: &Connect,
+    attach: AttachTo,
     launch: Option<LaunchSpec>,
     env: ClientEnv,
     ctx: &egui::Context,
@@ -287,7 +338,7 @@ fn spawn_restart(
             drop(conn);
             let r = match stopped {
                 Ok(()) => connect(request(
-                    AttachTo::Default,
+                    attach,
                     launch,
                     env,
                     ServerStart::IfNoneAnswers,

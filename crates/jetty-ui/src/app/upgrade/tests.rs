@@ -17,6 +17,7 @@ use jetty_protocol::{
     WireVec, WorkspaceId,
 };
 
+use super::super::connection::LaunchRequest;
 use super::super::link_worker::{Executor, Job, LinkWorker, Reply};
 use super::super::test_support::{
     AREA, FakeDesktop, FakeFiles, FrameIn, split, tabs, term, term_view,
@@ -714,8 +715,12 @@ fn a_failed_upgrade_that_left_this_builds_server_serving_shows_nothing() {
     assert_eq!(app.current_banner(), None);
 }
 
-#[test]
-fn a_finished_upgrade_connects_on_the_overview_without_starting_a_server() {
+/// The attach and start of each connect a window made.
+type Connects = Arc<Mutex<Vec<(AttachTo, crate::conn::ServerStart)>>>;
+
+/// A window refused by the older server, launched for `request`, that ran Upgrade… and had it finish; the
+/// recorder holds the connects after it.
+fn upgraded_after_launch(request: Option<LaunchRequest>) -> (ClientApp, Connects) {
     let fake = FakeUpgrade::with_servers(&[ServerSeen {
         pid: OLD_PID,
         takeover_proto: 1,
@@ -724,6 +729,7 @@ fn a_finished_upgrade_connects_on_the_overview_without_starting_a_server() {
         "The new build took over 3 terminal(s).".into(),
     ));
     let (mut app, gate) = upgrading_from(&fake);
+    app.launch_request = request;
     let asked = connects_to(&mut app, || {
         let (conn, peer) = Connection::pair();
         peer.ready(P);
@@ -732,13 +738,117 @@ fn a_finished_upgrade_connects_on_the_overview_without_starting_a_server() {
     drop(gate);
     app.await_upgrade();
     app.await_connect();
-    assert_eq!(
-        *asked.lock().unwrap(),
-        [(AttachTo::Overview, crate::conn::ServerStart::Never)],
-        "the Overview takes no workspace a relaunched window comes back to"
-    );
-    assert!(app.overview.is_some(), "the Overview is open");
+    (app, asked)
+}
+
+fn request(attach: AttachTo, profile: Option<&str>, overview: bool) -> LaunchRequest {
+    LaunchRequest {
+        attach,
+        launch: profile.map(|name| {
+            let mut spec = jetty_protocol::LaunchSpec::default();
+            spec.profile = jetty_protocol::WireName::cut(name);
+            spec
+        }),
+        overview: overview.then_some(jetty_protocol::OverviewRequest::Show),
+    }
+}
+
+#[test]
+fn after_an_upgrade_the_window_asks_for_what_it_was_launched_for() {
+    use crate::conn::ServerStart::Never;
+    let new_workspace = AttachTo::NewWorkspace {
+        cwd_from: None,
+        name: None,
+    };
+    let (app, asked) =
+        upgraded_after_launch(Some(request(new_workspace.clone(), Some("X"), false)));
+    assert_eq!(*asked.lock().unwrap(), [(new_workspace, Never)]);
+    assert!(app.overview.is_none());
     assert_eq!(app.current_banner(), None);
+
+    let (_, asked) = upgraded_after_launch(Some(request(AttachTo::Default, None, false)));
+    assert_eq!(*asked.lock().unwrap(), [(AttachTo::Default, Never)]);
+
+    let (app, asked) = upgraded_after_launch(Some(request(AttachTo::Overview, None, true)));
+    assert_eq!(*asked.lock().unwrap(), [(AttachTo::Overview, Never)]);
+    assert!(app.overview.is_some(), "the Overview is open");
+}
+
+#[test]
+fn after_an_upgrade_the_launch_goes_with_the_attach() {
+    let attach = AttachTo::NewWorkspace {
+        cwd_from: None,
+        name: None,
+    };
+    let want = request(attach, Some("X"), false);
+    let fake = FakeUpgrade::with_servers(&[ServerSeen {
+        pid: OLD_PID,
+        takeover_proto: 1,
+    }])
+    .will(TakeOver::Done("done".into()));
+    let (mut app, gate) = upgrading_from(&fake);
+    app.launch_request = Some(want.clone());
+    let sent = Arc::new(Mutex::new(Vec::new()));
+    let record = Arc::clone(&sent);
+    app.connect = Arc::new(move |req: ConnectRequest| {
+        record.lock().unwrap().push(req.launch);
+        let (conn, peer) = Connection::pair();
+        peer.ready(P);
+        Ok(conn)
+    });
+    drop(gate);
+    app.await_upgrade();
+    app.await_connect();
+    assert_eq!(*sent.lock().unwrap(), [want.launch]);
+}
+
+#[test]
+fn the_launch_request_runs_once() {
+    use crate::conn::ServerStart::Never;
+    let attach = AttachTo::NewWorkspace {
+        cwd_from: None,
+        name: None,
+    };
+    let (mut app, asked) = upgraded_after_launch(Some(request(attach.clone(), Some("X"), false)));
+    app.drain();
+    app.restart();
+    app.await_connect();
+    let seen = asked.lock().unwrap().clone();
+    assert_eq!(seen[0], (attach, Never));
+    assert_eq!(
+        seen[1].0,
+        AttachTo::Default,
+        "a later connect attaches Default"
+    );
+    assert_eq!(seen.len(), 2);
+}
+
+#[test]
+fn restart_now_asks_for_what_the_window_was_launched_for() {
+    use crate::conn::ServerStart::IfNoneAnswers;
+    let attach = AttachTo::NewWorkspace {
+        cwd_from: None,
+        name: None,
+    };
+    let mut app = ClientApp::for_test_offline();
+    app.server = Server::Live(Connection::pair().0.with_stoppable_server_for_test());
+    app.launch_request = Some(request(attach.clone(), Some("X"), false));
+    let asked = connects_to(&mut app, Connection::pair_for_test);
+    app.restart_server();
+    app.await_connect();
+    assert_eq!(*asked.lock().unwrap(), [(attach, IfNoneAnswers)]);
+    assert!(app.launch_request.is_none(), "used once");
+}
+
+#[test]
+fn a_window_told_to_show_the_overview_after_an_upgrade_shows_it() {
+    let (mut app, asked) = upgraded_after_launch(Some(request(AttachTo::Default, None, false)));
+    assert_eq!(asked.lock().unwrap().len(), 1);
+    assert!(app.overview.is_none());
+    app.deliver(ServerMsg::OverviewRequest(
+        jetty_protocol::OverviewRequest::Show,
+    ));
+    assert!(app.overview.is_some(), "the Overview is open");
 }
 
 #[test]

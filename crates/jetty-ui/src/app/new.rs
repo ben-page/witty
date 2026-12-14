@@ -114,6 +114,12 @@ impl ClientApp {
         // Also for a connection made before the window (a launch's handoff), which sent the same launch: a refusal
         // is shown once the window is up.
         let first = profiles.first_launch(s, opts.first_profile.as_deref());
+        // What this window attached, to run again after an upgrade or a restart it runs.
+        let launch_request = connection::LaunchRequest {
+            attach: opts.attach.clone(),
+            launch: first.as_ref().ok().cloned().flatten(),
+            overview: opts.overview,
+        };
         let (rx, trace) = if let Some(pre) = opts.connection {
             let wake = ctx.clone();
             pre.conn
@@ -219,6 +225,7 @@ impl ClientApp {
             overview_list: crate::overview::ListOptions::default(),
             pending_overview: opts.overview,
             cut_retried: false,
+            launch_request: Some(launch_request),
             empty,
             raise: raise::RaiseUi::default(),
             title: crate::window_title::WindowTitle::default(),

@@ -344,6 +344,25 @@ impl Connection {
         self.server_pid
     }
 
+    /// A test connection whose server is a process that has already ended, so stopping it succeeds at once.
+    #[cfg(test)]
+    pub(crate) fn with_stoppable_server_for_test(self) -> Self {
+        let mut child = std::process::Command::new("true")
+            .spawn()
+            .expect("spawn true");
+        let process = ServerProcess::open(child.id()).expect("pidfd");
+        child.wait().expect("reap");
+        self.with_server(Some(process))
+    }
+
+    /// A ready test connection.
+    #[cfg(test)]
+    pub(crate) fn pair_for_test() -> Self {
+        let (conn, peer) = Self::pair();
+        peer.ready(jetty_protocol::PROTO_VERSION);
+        conn
+    }
+
     /// Gives a test connection a server pid, with no process behind it.
     #[cfg(test)]
     pub(crate) fn set_server_pid(&mut self, pid: u32) {

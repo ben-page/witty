@@ -77,8 +77,18 @@ what is saved each workspace's, tab's and terminal's id, which every restore kee
 - **Every saved id is kept, in every restore.** Saved workspaces, tabs and terminals keep their ids (`Model::restore`),
   unless an id is 0, at or past the id limit, live, or repeated; every id issued afterwards is past the largest kept.
 - **A relaunch names the workspace alone**: `--attach-workspace <id>` for a window that showed one, `--overview` for
-  one that showed only the Overview. The active tab and focused terminal come from the layout. The window that chose
-  Upgrade… attaches the Overview, since a default attach could take a workspace a relaunched window is returning to.
+  one that showed only the Overview. The active tab and focused terminal come from the layout.
+- **The window that chose Upgrade… re-runs its launch request (#516).** The layout records which workspaces were
+  shown (`shown`). After an upgrade that kept the layout, the new server holds a `Default` attach (`REATTACH_WAIT`
+  30 s) until every shown workspace is re-attached by its relaunched window, then runs it; `NewWorkspace`, `Overview`
+  and `Tray` attaches never wait, and nothing waits after a plain start, a crash restore or an upgrade that lost the
+  layout. At the bound a waiting attach that carries a launch opens as a new workspace with that launch, and one
+  without attaches as an Overview observer and is sent `OverviewRequest(Show)`. The window keeps what it was
+  launched to attach (`LaunchRequest`: the attach, the launch and the Overview request) and connects with it once
+  after `TakeOver::Done` (never starting a server) or after Restart Now… or End Old Terminals… (starting one if none
+  answers); later reconnects attach `Default`. After a failure it reconnects as a launch does.
+- **A busy upgrade is retried by the user (#516).** `Busy` offers "Try Again", which connects again; the user decides
+  when. No change, decided.
 - **A window that attached while the upgrade ran is relaunched too (#510).** It waited unanswered, so it is
   relaunched as any window is: `--attach-workspace <id>` when its attach named workspace `id`, else `--overview`. A
   tray helper that waited is cut.
@@ -159,6 +169,9 @@ A program the old server had already reaped is closed in the keeper, from its pi
   the window's link worker (ADR-0053), after which the window gives it up and the worker never runs it;
   `AWAIT_SERVER` 20 s for a server after a relaunch, a failed relaunch or a silent upgrade; `CarriedText::MAX_TEXT`
   1 MiB per carried text.
+- New server, after an upgrade that kept the layout: `REATTACH_WAIT` 30 s (`Intervals::reattach_wait`) that a
+  `Default` attach waits for the relaunched windows; at the bound a waiting attach with a launch opens a new workspace
+  with it, and one without attaches as an Overview observer and is sent `OverviewRequest(Show)`.
 
 ### A cross-build contract
 A new build keeps reading what an older build writes; each item changes only by addition:
@@ -187,6 +200,8 @@ A new build keeps reading what an older build writes; each item changes only by 
   `--attach-workspace` enough.
 - **Carrying the relaunch's text in environment variables.** `MAX_ARG_STRLEN` caps one at 128 KiB, and they leak into
   every child.
+- **Retrying a busy upgrade by itself.** A retry needs a poll or a keeper message, and upgrades later without a fresh
+  click; owner ruling on #516: the user decides when, so "Try Again" stays manual.
 - **Spawning the new window, then exiting.** Two windows for a moment and a lost focus chain; `exec` keeps one
   process per window (ADR-0014).
 
@@ -275,3 +290,7 @@ A new build keeps reading what an older build writes; each item changes only by 
   `id` and version 3 each workspace's and tab's;" replaced by version 4, which adds each workspace's `shown`. Why: the
   new server holds a default attach until the workspaces a window showed return, and the layout (versioned, migrated)
   carries that where a new takeover message would bump `TAKEOVER_PROTO`.
+- 2026-12-13 (#516). Decision, "Windows return through the layout", replaced: "The window that chose Upgrade…
+  attaches the Overview, since a default attach could take a workspace a relaunched window is returning to." Why: the
+  new server now holds a default attach until the relaunched windows are back, so the window re-runs its launch
+  request instead.

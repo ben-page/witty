@@ -415,6 +415,9 @@ pub struct ClientApp {
     /// A connection cut before its `Welcome` was tried again, and no connection has been welcomed or asked for
     /// since: a second such cut shows the banner.
     cut_retried: bool,
+    /// What this window was launched to attach, kept for the one reconnect after an upgrade or a restart it ran
+    /// (`None` once used, and for a window with nothing to re-run).
+    launch_request: Option<connection::LaunchRequest>,
     /// Whether this window still has no workspace.
     empty: empty_window::EmptyWindow,
     /// Raising this window and others, and reporting its focus.
