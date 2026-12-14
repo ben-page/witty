@@ -125,7 +125,7 @@ pub(super) enum RowLook {
 /// The header is a `card_header` band (`selection` when selected, half of
 /// it with the list unfocused, a little of it hovered: the band is already
 /// the shade body rows select with). Body rows lie on `card`; a selected one
-/// is `card_header` (half of it unfocused), a hovered one `pill_hover`.
+/// is `card_header` (half of it unfocused), a hovered one `card_hover`.
 ///
 /// `painter` clips to `rect`: each part strokes the card's 1-point
 /// `card_edge` border around a rect that runs past `rect` at the ends the
@@ -183,7 +183,7 @@ pub(super) fn paint(
         RowLook::Selected {
             has_keyboard: false,
         } => Some(c.card_header.gamma_multiply(0.5)),
-        RowLook::Hovered => Some(c.pill_hover),
+        RowLook::Hovered => Some(c.card_hover),
         RowLook::Rest => None,
     };
     if let Some(fill) = fill {

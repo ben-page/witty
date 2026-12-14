@@ -61,6 +61,10 @@ fn surface_pairs(c: &ChromeColors, bg: Color32) -> Vec<(&'static str, Color32, C
         // header strip.
         ("selection/card", c.selection, c.card),
         ("selection/card_header", c.selection, c.card_header),
+        // A hovered row in a card, on the card's body, and apart from a
+        // selected row's fill.
+        ("card_hover/card", c.card_hover, c.card),
+        ("card_hover/card_header", c.card_hover, c.card_header),
         // The activity panel's "N commands" pill on the panel.
         ("pill/menu_bar", c.pill, c.menu_bar),
         ("button/popup", c.button, c.popup),
@@ -185,6 +189,8 @@ fn text_matrix(c: &ChromeColors) -> Vec<(&'static str, Color32, Vec<Color32>)> {
                 c.button_hover,
                 c.card,
                 c.card_header,
+                // A hovered row in a card.
+                c.card_hover,
                 c.menu,
                 c.menu_hover,
                 c.hint_lit,
@@ -217,6 +223,8 @@ fn text_matrix(c: &ChromeColors) -> Vec<(&'static str, Color32, Vec<Color32>)> {
                 c.button_hover,
                 c.card,
                 c.card_header,
+                // A hovered row in a card.
+                c.card_hover,
                 c.menu,
                 c.menu_hover,
                 c.pill_on,
@@ -238,7 +246,7 @@ fn text_matrix(c: &ChromeColors) -> Vec<(&'static str, Color32, Vec<Color32>)> {
         (
             "card_dim",
             c.card_dim,
-            vec![c.card, c.card_header, c.pill_hover, c.selection],
+            vec![c.card, c.card_header, c.card_hover, c.selection],
         ),
         ("accent_text", c.accent_text, vec![c.accent]),
         ("scope_text", c.scope_text, vec![c.scope_fill]),
@@ -467,6 +475,7 @@ fn pointer_states_keep_their_gap_from_the_rest_fill() {
             ("menu_hover/menu", c.menu_hover, c.menu),
             ("picker_hover/picker", c.picker_hover, c.picker),
             ("pill_hover/pill", c.pill_hover, c.pill),
+            ("card_hover/card", c.card_hover, c.card),
         ] {
             let d = gap(state, rest);
             if d < MIN_SURFACE_GAP {
@@ -595,7 +604,7 @@ fn tab_and_card_text_is_readable_on_every_scheme() {
             assert!(contrast32(c.strong, fill) >= MIN_CONTRAST, "{name} strong");
             assert!(contrast32(c.text, fill) >= MIN_CONTRAST, "{name} text");
         }
-        for fill in [c.card, c.card_header, c.pill_hover, c.selection] {
+        for fill in [c.card, c.card_header, c.card_hover, c.selection] {
             let ratio = contrast32(c.card_dim, fill);
             assert!(ratio >= MIN_CONTRAST, "{name} card_dim {ratio:.2}");
         }
@@ -761,7 +770,7 @@ fn the_text_roles_read_in_order_on_every_scheme() {
                 "{name}: text {t:.2} outreads strong {s:.2} on {fill:?}"
             );
         }
-        for fill in [c.card, c.card_header, c.pill_hover, c.selection] {
+        for fill in [c.card, c.card_header, c.card_hover, c.selection] {
             let (d, t) = (contrast32(c.card_dim, fill), contrast32(c.text, fill));
             assert!(
                 d / t <= CARD_DIM_SLACK,
@@ -804,7 +813,7 @@ fn the_text_roles_are_pinned_on_four_schemes() {
     let hex = |c: Color32| format!("#{:02x}{:02x}{:02x}", c.r(), c.g(), c.b());
     for (name, roles) in [
         ("crisp-dark", ["#91939b", "#aaabab", "#dadada", "#9fa0a8"]),
-        ("crisp-light", ["#565759", "#515254", "#1c1e22", "#676869"]),
+        ("crisp-light", ["#565759", "#515254", "#1c1e22", "#646566"]),
         ("jetty-dark", ["#8e8e8e", "#a8a8a8", "#d8d8d8", "#9c9c9c"]),
         ("gruvbox-dark", ["#aba094", "#c6bda4", "#ebdbb2", "#bab1a7"]),
     ] {

@@ -113,6 +113,7 @@ pub(crate) enum Role {
     Selection,
     Card,
     CardHeader,
+    CardHover,
     Button,
     ButtonHover,
     HintEdge,
@@ -377,6 +378,13 @@ const TABLE: [Spec; COUNT - 1] = [
         .apart(&[R::Well, R::Selection]),
     // Toward the text from the card: lighter on a dark scheme, darker on a light one.
     toward(R::CardHeader, R::Card, 0.018).apart(&[R::Card]),
+    // A hovered row in a card: a step from the card toward the text, apart
+    // from the card and, on either side, from the card header, which a
+    // selected row in a card takes.
+    Spec {
+        beside: &[R::CardHeader],
+        ..toward(R::CardHover, R::Card, 0.035).apart(&[R::Card])
+    },
     stack(R::Button, R::Popup, 0.035)
         .light(0.048)
         .apart(&[R::Popup, R::MenuBar]),

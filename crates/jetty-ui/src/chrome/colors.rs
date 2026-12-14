@@ -106,8 +106,7 @@ pub struct ChromeColors {
     /// from before the bar shade followed the polarity. Its text is
     /// `tab_text`.
     pub pill: Color32,
-    /// The "N commands" pill hovered, and a hovered row inside an Overview
-    /// card: a step from `pill`.
+    /// The "N commands" pill hovered: a step from `pill`.
     pub pill_hover: Color32,
     /// The tab's × button's fill under the pointer; its glyph, in `strong`,
     /// reads on it.
@@ -117,6 +116,10 @@ pub struct ChromeColors {
     /// An Overview card's header strip: a step from `card` toward the text
     /// (lighter on a dark chrome, darker on a light one).
     pub card_header: Color32,
+    /// A hovered row inside an Overview card: a step from `card` toward the
+    /// text, apart from `card` and from `card_header` (a selected row's
+    /// fill), on either side of it.
+    pub card_hover: Color32,
     /// An Overview card's 1-point border, over a selected header's
     /// `selection` too.
     pub card_edge: Color32,
@@ -146,13 +149,15 @@ pub struct ChromeColors {
     /// Emphasised text; readable on `menu_bar`, `well`, `field`, `tab`,
     /// `tab_active`, `picker`, `picker_hover`, `selection`, `pill`,
     /// `pill_hover`, `popup`, `hover`, `active`, `popup_hover`, `button`,
-    /// `button_hover`, `card`, `card_header` and `close_hover`, and never
+    /// `button_hover`, `card`, `card_header`, `card_hover` and
+    /// `close_hover`, and never
     /// weaker than `text` on `menu_bar`, `well`, `popup` and `menu`.
     pub strong: Color32,
     /// Ordinary chrome text; readable on `menu_bar`, `well`, `field`, `tab`,
     /// `tab_hover` (a tab's × at rest), `tab_active`, `selection`, `pill`,
     /// `pill_hover`, `hover`, `popup`, `active`, `popup_hover`, `button`,
-    /// `button_hover`, `card` and `card_header`; not on `picker`.
+    /// `button_hover`, `card`, `card_header` and `card_hover`; not on
+    /// `picker`.
     pub text: Color32,
     /// De-emphasised text: the scheme's bright black, or `text` toward the
     /// background where bright black reads stronger than `text`; never reads
@@ -162,7 +167,7 @@ pub struct ChromeColors {
     /// `text` there, or `card_dim` in an Overview card).
     pub dim: Color32,
     /// De-emphasised text inside an Overview card, from the same source as
-    /// `dim`; readable on `card`, `card_header`, `pill_hover` and `selection`
+    /// `dim`; readable on `card`, `card_header`, `card_hover` and `selection`
     /// (a card's rows at rest, selected and hovered, and a selected header).
     /// `text` sits at the contrast floor on `selection`, so this reads level
     /// with `text` there.
@@ -377,6 +382,7 @@ pub fn chrome_colors(scheme: &ColorScheme) -> ChromeColors {
         pill_hover,
         card,
         card_header,
+        card_hover,
         button,
         button_hover,
         close_hover,
@@ -400,6 +406,7 @@ pub fn chrome_colors(scheme: &ColorScheme) -> ChromeColors {
         Role::PillHover,
         Role::Card,
         Role::CardHeader,
+        Role::CardHover,
         Role::Button,
         Role::ButtonHover,
         Role::CloseHover,
@@ -435,6 +442,7 @@ pub fn chrome_colors(scheme: &ColorScheme) -> ChromeColors {
             button_hover,
             card,
             card_header,
+            card_hover,
             menu,
             menu_hover,
             hint_lit,
@@ -461,6 +469,7 @@ pub fn chrome_colors(scheme: &ColorScheme) -> ChromeColors {
             button_hover,
             card,
             card_header,
+            card_hover,
             menu,
             menu_hover,
             pill_on,
@@ -508,6 +517,7 @@ pub fn chrome_colors(scheme: &ColorScheme) -> ChromeColors {
         close_hover: color32(close_hover),
         card: color32(card),
         card_header: color32(card_header),
+        card_hover: color32(card_hover),
         card_edge: edge(Role::CardEdge),
         preview_edge: edge(Role::PreviewEdge),
         scrim: Color32::from_black_alpha(scrim_alpha(well, &[bg, well, menu_bar])),
@@ -535,7 +545,7 @@ pub fn chrome_colors(scheme: &ColorScheme) -> ChromeColors {
             scheme.palette[8],
             text,
             (menu_bar, bg),
-            &[card, card_header, pill_hover, selection],
+            &[card, card_header, card_hover, selection],
             dark,
         )),
         dark,
