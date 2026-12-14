@@ -24,6 +24,24 @@ Num       RefCount Protocol Flags    Type St Inode Path
 }
 
 #[test]
+fn abstract_socket_listening_requires_listen_flag() {
+    let header = "Num       RefCount Protocol Flags    Type St Inode Path\n";
+    let table = |row: &str| format!("{header}{row}\n");
+    let bound =
+        table("0000000000000000: 00000002 00000000 00000000 0001 01 4242 @latency-probe-7-0");
+    let listening =
+        table("0000000000000000: 00000002 00000000 00010000 0001 01 4242 @latency-probe-7-0");
+    let connected =
+        table("0000000000000000: 00000002 00000000 00010000 0001 03 4242 @latency-probe-7-0");
+    let longer =
+        table("0000000000000000: 00000002 00000000 00010000 0001 01 4242 @latency-probe-7-01");
+    assert!(!abstract_socket_listening(&bound, "latency-probe-7-0"));
+    assert!(abstract_socket_listening(&listening, "latency-probe-7-0"));
+    assert!(!abstract_socket_listening(&connected, "latency-probe-7-0"));
+    assert!(!abstract_socket_listening(&longer, "latency-probe-7-0"));
+}
+
+#[test]
 fn listening_abstract_socket_is_found() {
     let table = "\
 Num       RefCount Protocol Flags    Type St Inode Path
@@ -31,9 +49,9 @@ Num       RefCount Protocol Flags    Type St Inode Path
 0000000000000000: 00000003 00000000 00000000 0001 03 4243
 0000000000000000: 00000002 00000000 00010000 0001 01 4244 /run/user/1000/bus
 ";
-    assert!(socket_listed(table, "latency-probe-7-0"));
-    assert!(!socket_listed(table, "latency-probe-7"));
-    assert!(!socket_listed(table, "run/user/1000/bus"));
+    assert!(abstract_socket_listening(table, "latency-probe-7-0"));
+    assert!(!abstract_socket_listening(table, "latency-probe-7"));
+    assert!(!abstract_socket_listening(table, "run/user/1000/bus"));
 }
 
 /// A child that has exited and been reaped: `try_wait` returns its status.

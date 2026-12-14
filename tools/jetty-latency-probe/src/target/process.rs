@@ -41,17 +41,26 @@ impl CommandLine {
     }
 }
 
-/// True if the `/proc/net/unix` table lists abstract socket `name`.
+/// True if some row of the `/proc/net/unix` table is a listening socket whose
+/// path (8th column) `at` accepts: its flags (4th column) carry
+/// `__SO_ACCEPTCON` (`00010000`, set by `listen()`) and its state (6th) is
+/// unconnected (`01`). A socket that is only bound has flags `00000000`.
+fn listening(table: &str, at: impl Fn(&str) -> bool) -> bool {
+    table.lines().skip(1).any(|line| {
+        let cols: Vec<&str> = line.split_whitespace().collect();
+        cols.get(3) == Some(&"00010000")
+            && cols.get(5) == Some(&"01")
+            && cols.get(7).is_some_and(|path| at(path))
+    })
+}
+
+/// True if the `/proc/net/unix` table lists abstract socket `name` that is
+/// listening.
 ///
 /// `interprocess` maps a namespaced name to the Linux abstract namespace
 /// unchanged; the table shows it as `@name` in the last (path) column.
-pub(super) fn socket_listed(table: &str, name: &str) -> bool {
-    table.lines().skip(1).any(|line| {
-        line.split_whitespace()
-            .nth(7)
-            .and_then(|path| path.strip_prefix('@'))
-            == Some(name)
-    })
+pub(super) fn abstract_socket_listening(table: &str, name: &str) -> bool {
+    listening(table, |path| path.strip_prefix('@') == Some(name))
 }
 
 /// True if the `/proc/net/unix` table lists a socket bound at `path` that is
@@ -59,12 +68,7 @@ pub(super) fn socket_listed(table: &str, name: &str) -> bool {
 /// by `listen()`) and its state (6th) is unconnected (`01`). A socket that is
 /// only bound has flags `00000000`.
 pub(super) fn path_socket_listening(table: &str, path: &Path) -> bool {
-    table.lines().skip(1).any(|line| {
-        let cols: Vec<&str> = line.split_whitespace().collect();
-        cols.get(3) == Some(&"00010000")
-            && cols.get(5) == Some(&"01")
-            && cols.get(7).map(Path::new) == Some(path)
-    })
+    listening(table, |p| Path::new(p) == path)
 }
 
 /// The [`Command`] for `line` with `env` set on top of the inherited

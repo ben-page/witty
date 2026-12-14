@@ -2,7 +2,7 @@
 
 use std::path::Path;
 
-use super::process::{Children, CommandLine, socket_listed};
+use super::process::{Children, CommandLine, abstract_socket_listening};
 use super::{Launches, Running, SHELL, Target, TargetError};
 
 /// The spike server's release binary, relative to the repository root.
@@ -80,9 +80,9 @@ pub(super) fn spawn(
         .children
         .start("spike-server", &server_line, &[], None)?;
     // Dropping `running` on an early return kills the server.
-    running
-        .children
-        .wait_for_socket("spike-server", |table| socket_listed(table, &socket))?;
+    running.children.wait_for_socket("spike-server", |table| {
+        abstract_socket_listening(table, &socket)
+    })?;
     running.children.start(
         "spike_client",
         &spike_client_line(client, &socket, maximized),
