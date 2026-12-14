@@ -65,9 +65,9 @@ pub struct ChromeColors {
     /// The pill's fill when on: a shade off `menu_bar` toward the accent. Its text is `text`;
     /// off, the pill has no fill, a `hint_edge` outline and `dim` text.
     pub pill_on: Color32,
-    /// A framed button at rest (dialogs, toasts, the Overview's rows, the
-    /// workspace switcher, `+ New`): raised from `popup`, so it shows on a
-    /// dialog as well as on the bar.
+    /// A framed button at rest (dialogs, toasts, the Overview's rows,
+    /// `+ New`): raised from `popup`, so it shows on a dialog as well as on
+    /// the bar.
     pub button: Color32,
     /// A hovered framed button: a step from `button` toward the text.
     pub button_hover: Color32,

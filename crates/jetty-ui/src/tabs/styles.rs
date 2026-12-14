@@ -1,23 +1,25 @@
-//! The rows of Scroll style and of Wrap style: how each draws the places of
-//! its tabs and the new-tab button or buttons, and what is left uncovered or
-//! empty beside them.
+//! The rows of Scroll style and of Wrap style: how each draws the lead, the
+//! places of its tabs and the new-tab button or buttons, and what is left
+//! uncovered or empty beside them.
 
 use egui::style::ScrollStyle;
 use egui::{Color32, Rect, Ui, pos2, vec2};
 
-use super::{Drawn, GAP, TAB_H, TabBarModel, drag};
+use super::{BarLead, Drawn, GAP, TAB_H, TabBarModel, drag};
 use crate::command::Command;
 use crate::new_button::{PINNED_W, new_button, pinned_new_buttons};
 use crate::tab_drag::Bounds;
 
-/// Draws `model`'s rows, by its style, with the new-tab button or buttons;
-/// `place` places the tabs of a row.
+/// Draws `model`'s rows, by its style, with the lead before row one's
+/// first tab and the new-tab button or buttons; `place` places the tabs of
+/// a row.
 pub(super) fn draw_rows(
     ui: &mut Ui,
     model: &TabBarModel<'_>,
     bounds: &Bounds,
     rows: &[std::ops::Range<usize>],
     scroll_to: Option<f32>,
+    lead: Option<BarLead<'_>>,
     place: &mut RowFn<'_>,
 ) -> Drawn {
     let m = model;
@@ -39,24 +41,34 @@ pub(super) fn draw_rows(
             follow: drag::dragged_tab(ui.ctx(), m.tabs).is_none(),
             fill: m.colors.well,
         };
-        wrap_rows(ui, &rows, place, &pinned)
+        wrap_rows(ui, &rows, lead, place, &pinned)
     } else {
         let new = |ui: &mut Ui| new_button(ui, m.profiles, m.shortcuts, &m.facts, m.colors);
-        scroll_row(ui, rows, bounds.width, scroll_to, place, &new)
+        scroll_row(ui, rows, bounds.width, scroll_to, lead, place, &new)
     }
+}
+
+/// Draws `lead` at `ui`'s cursor, [`TAB_H`] high, then leaves a [`GAP`]
+/// after it, as a tab does. Returns its rect.
+fn place_lead(ui: &mut Ui, lead: &mut BarLead<'_>) -> Rect {
+    let (_, rect) = ui.allocate_space(vec2(lead.width, TAB_H));
+    (lead.draw)(ui, rect);
+    ui.add_space(GAP);
+    rect
 }
 
 /// Places the tabs of one row (`tabs`) and returns the command given to one.
 type RowFn<'a> = dyn FnMut(&mut Ui, &std::ops::Range<usize>) -> Option<Command> + 'a;
 
-/// Scroll style's one row: the tabs scroll, at most `width` wide (to
-/// `scroll_to` this frame, if set), and "+ New" (`new`) stays outside them,
-/// right after the tabs.
+/// Scroll style's one row: `lead` first, outside the scrolling part, then
+/// the tabs, which scroll, at most `width` wide (to `scroll_to` this frame,
+/// if set), and "+ New" (`new`) outside them, right after the tabs.
 fn scroll_row(
     ui: &mut Ui,
     rows: &[std::ops::Range<usize>],
     width: f32,
     scroll_to: Option<f32>,
+    lead: Option<BarLead<'_>>,
     tabs: &mut RowFn<'_>,
     new: &dyn Fn(&mut Ui) -> Option<Command>,
 ) -> Drawn {
@@ -67,7 +79,11 @@ fn scroll_row(
             rows: Rect::NOTHING,
             scroll_x: 0.0,
             new: Rect::NOTHING,
+            lead: Rect::NOTHING,
         };
+        if let Some(mut lead) = lead {
+            drawn.lead = place_lead(ui, &mut lead);
+        }
         if let Some(row) = rows.first() {
             let mut area = egui::ScrollArea::horizontal()
                 .max_width(width)
@@ -109,14 +125,18 @@ struct WrapRows<'a> {
 }
 
 /// Wrap style's rows (`w`): they take at most `w.max_height` and scroll
-/// beyond. The "+" and "▾" buttons (`pinned`) stay outside the scrolling
-/// part. With the bottom row in view they follow its last tab (with
-/// `w.follow`) or sit at the bar's right end on its line; with the rows
-/// scrolled away from it, at the bar's right end on the bottom line in
-/// view, where the bar's `w.fill` under them hides any tab that runs there.
+/// beyond. `lead` starts row one, inside the scrolling part (it scrolls
+/// away with row one; row one is drawn for it even with no tabs); later
+/// rows start at the bar's left edge, under it. The "+" and "▾" buttons
+/// (`pinned`) stay outside the scrolling part. With the bottom row in view
+/// they follow its last tab (with `w.follow`) or sit at the bar's right end
+/// on its line; with the rows scrolled away from it, at the bar's right end
+/// on the bottom line in view, where the bar's `w.fill` under them hides
+/// any tab that runs there.
 fn wrap_rows(
     ui: &mut Ui,
     w: &WrapRows<'_>,
+    lead: Option<BarLead<'_>>,
     tabs: &mut RowFn<'_>,
     pinned: &dyn Fn(&mut Ui) -> Option<Command>,
 ) -> Drawn {
@@ -130,17 +150,24 @@ fn wrap_rows(
         .show(ui, |ui| {
             let mut picked = None;
             let mut bottom = None;
-            for row in w.rows {
+            let mut lead = lead;
+            let mut lead_at = Rect::NOTHING;
+            let count = w.rows.len().max(usize::from(lead.is_some()));
+            for i in 0..count {
+                let row = w.rows.get(i).cloned().unwrap_or(0..0);
                 let r = ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = 0.0;
-                    tabs(ui, row)
+                    if let Some(mut lead) = lead.take() {
+                        lead_at = place_lead(ui, &mut lead);
+                    }
+                    tabs(ui, &row)
                 });
                 picked = r.inner.or(picked);
                 bottom = Some(r.response.rect);
             }
-            (picked, bottom)
+            (picked, bottom, lead_at)
         });
-    let (picked, bottom) = out.inner;
+    let (picked, bottom, lead) = out.inner;
     let view = out.inner_rect;
     let top = bottom
         .map_or(view.top(), |b| b.top().min(view.bottom() - TAB_H))
@@ -168,6 +195,7 @@ fn wrap_rows(
         rows: view,
         scroll_x: 0.0,
         new: at,
+        lead: lead.intersect(view),
     }
 }
 

@@ -64,7 +64,8 @@ pub(super) struct Over {
     /// The pointer.
     pos: Pos2,
     /// The gap a drop there hits: by [`insert_index`] among this frame's
-    /// tab rects, `None` (the end) on no row of tabs.
+    /// tab rects, `None` (the end) on no row of tabs; before the first tab
+    /// on the lead.
     gap: Option<usize>,
 }
 
@@ -79,13 +80,25 @@ pub(super) fn dragged_tab(ctx: &egui::Context, tabs: &[TabView]) -> Option<usize
 }
 
 /// The tab being dragged over the tab bar (`area`) this frame, if any.
-pub(super) fn drag_over(ctx: &egui::Context, tab_rects: &[Rect], area: Rect) -> Option<Over> {
+/// The lead (at `lead`, the part in view) is no drop target: over it, the
+/// gap is before the first tab, wherever that tab is.
+pub(super) fn drag_over(
+    ctx: &egui::Context,
+    tab_rects: &[Rect],
+    lead: Rect,
+    area: Rect,
+) -> Option<Over> {
     let pos = ctx.pointer_latest_pos().filter(|p| area.contains(*p))?;
     let drag = egui::DragAndDrop::payload::<TabDrag>(ctx)?;
+    let gap = if lead.contains(pos) {
+        Some(0)
+    } else {
+        insert_index(tab_rects, pos)
+    };
     Some(Over {
         tab: drag.tab,
         pos,
-        gap: insert_index(tab_rects, pos),
+        gap,
     })
 }
 
@@ -126,9 +139,8 @@ pub(super) struct Bar<'a> {
     pub tabs: &'a [TabView],
     /// Where each tab was placed, by index.
     pub placed: &'a [Placed],
-    /// The rows: ranges of `order`.
-    pub rows: &'a [std::ops::Range<usize>],
-    pub order: &'a [usize],
+    /// Where each row's tabs start, by row.
+    pub row_starts: &'a [Pos2],
     /// The tabs' widths, each with its gap.
     pub widths: &'a [f32],
     /// The rows' room.
@@ -215,16 +227,13 @@ impl DragState {
         let width = flow(bar.widths, Some(slot), &bar.bounds, &mut self.display)
             .unwrap_or(bar.widths[slot.dragged]);
         // Where tab `i` is drawn: its place in the reflowed rows, each row
-        // starting where it did.
-        let row_start = |r: usize| {
-            bar.rows
-                .get(r)
-                .and_then(|range| bar.order.get(range.start))
-                .map(|&i| bar.placed[i].rect.min)
-        };
+        // starting where it did (row one after the lead, even when it held
+        // no tab).
         let drawn_at = |i: usize| {
             let p = self.display[i];
-            row_start(p.row).map_or(bar.placed[i].rect.min, |o| o + vec2(p.x, 0.0))
+            bar.row_starts
+                .get(p.row)
+                .map_or(bar.placed[i].rect.min, |&o| o + vec2(p.x, 0.0))
         };
         move_tabs(ui, bar, slot.dragged, open.is_none(), &drawn_at);
         let at = Rect::from_min_size(drawn_at(slot.dragged), vec2(width - GAP, TAB_H));

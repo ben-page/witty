@@ -184,6 +184,29 @@ pub struct Bounds {
     pub wrap: bool,
     /// At most this many rows: the bottom one takes whatever is left.
     pub max_rows: usize,
+    /// Wrap style: the points the lead (the workspace picker) and its gap
+    /// take at the start of row one, out of `width` (or `last_width` when
+    /// row one is the bottom row); 0 without a lead. A row's offsets count
+    /// from where its tabs start, after the lead on row one.
+    pub first_inset: f32,
+}
+
+impl Bounds {
+    /// The room for tabs on `row`: `width`, less [`Self::first_inset`] on
+    /// row one.
+    fn room(&self, row: usize, width: f32) -> f32 {
+        if row == 0 {
+            width - self.first_inset
+        } else {
+            width
+        }
+    }
+
+    /// Whether `row` already holds something before its first tab: the lead
+    /// on row one.
+    fn led(&self, row: usize) -> bool {
+        row == 0 && self.first_inset > 0.0
+    }
 }
 
 /// The least width a slot is drawn at, its gap included (a 24 pt slot with
@@ -192,9 +215,11 @@ pub const MIN_SLOT: f32 = 28.0;
 
 /// Lays out tabs of `widths` (each with its gap) as the tab bar draws them:
 /// with `bounds.wrap`, rows filled greedily left to right to at most
-/// `bounds.width` (a tab wider than that gets a row of its own), then, if
-/// the bottom row is wider than `bounds.last_width`, its last tab moves to
-/// a row of its own; without, one row. This is how
+/// `bounds.width` (row one less `bounds.first_inset`; a tab wider than its
+/// row gets a row of its own, and one wider than row one's room leaves row
+/// one to the lead), then, if the bottom row is wider than
+/// `bounds.last_width`, its last tab moves to a row of its own; without,
+/// one row. This is how
 /// `crate::tabs::tab_rows_into` splits them. At most `bounds.max_rows`
 /// rows: the bottom row then takes whatever is left, past its width.
 ///
@@ -217,6 +242,7 @@ pub fn flow(
         last_width,
         wrap,
         max_rows,
+        ..
     } = *bounds;
     places.clear();
     places.resize(widths.len(), Place::default());
@@ -226,7 +252,11 @@ pub fn flow(
     let mut last = None;
     let mut put = |i: usize, places: &mut Vec<Place>| {
         let w = widths[i];
-        if wrap && on_row > 0 && cursor.x + w > width && cursor.row + 1 < max_rows {
+        if wrap
+            && (on_row > 0 || bounds.led(cursor.row))
+            && cursor.x + w > bounds.room(cursor.row, width)
+            && cursor.row + 1 < max_rows
+        {
             cursor = Place {
                 row: cursor.row + 1,
                 x: 0.0,
@@ -259,8 +289,8 @@ pub fn flow(
     }
     let mut bottom = cursor.row;
     if wrap
-        && on_row > 1
-        && cursor.x > last_width
+        && (on_row > 1 || on_row == 1 && bounds.led(bottom))
+        && cursor.x > bounds.room(bottom, last_width)
         && bottom + 1 < max_rows
         && let Some(i) = last
     {
@@ -273,11 +303,13 @@ pub fn flow(
     let s = slot.filter(|s| s.dragged < widths.len())?;
     let mut w = widths[s.dragged];
     let p = &mut places[s.dragged];
-    if wrap && p.row == bottom && p.x + w > last_width {
-        w = last_width - p.x;
+    // Row one's room may be all the lead's in a narrow bar.
+    let room = bounds.room(p.row, last_width).max(1.0);
+    if wrap && p.row == bottom && p.x + w > room {
+        w = room - p.x;
         if w < MIN_SLOT {
-            w = MIN_SLOT.min(last_width);
-            p.x = (last_width - w).max(0.0);
+            w = MIN_SLOT.min(room);
+            p.x = (room - w).max(0.0);
         }
     }
     Some(w)
@@ -297,6 +329,7 @@ mod tests {
             last_width: available,
             wrap: true,
             max_rows,
+            first_inset: 0.0,
         };
         let mut places = Vec::new();
         flow(widths, slot, &bounds, &mut places);
@@ -309,20 +342,27 @@ mod tests {
 
     #[test]
     fn flow_without_a_slot_splits_rows_as_the_tab_bar_does() {
-        for (widths, available, last) in [
-            (vec![50.0, 50.0, 50.0], 120.0, 120.0),
-            (vec![60.0, 60.0], 120.0, 120.0),
-            (vec![50.0, 300.0, 50.0], 120.0, 120.0),
-            (vec![30.0, 70.0, 20.0, 90.0, 10.0, 40.0], 100.0, 100.0),
-            (vec![50.0, 50.0, 50.0], 160.0, 120.0),
-            (vec![50.0, 50.0], 160.0, 120.0),
-            (vec![30.0, 70.0, 20.0, 90.0, 10.0, 40.0], 100.0, 60.0),
+        for (widths, available, last, first_inset) in [
+            (vec![50.0, 50.0, 50.0], 120.0, 120.0, 0.0),
+            (vec![60.0, 60.0], 120.0, 120.0, 0.0),
+            (vec![50.0, 300.0, 50.0], 120.0, 120.0, 0.0),
+            (vec![30.0, 70.0, 20.0, 90.0, 10.0, 40.0], 100.0, 100.0, 0.0),
+            (vec![50.0, 50.0, 50.0], 160.0, 120.0, 0.0),
+            (vec![50.0, 50.0], 160.0, 120.0, 0.0),
+            (vec![30.0, 70.0, 20.0, 90.0, 10.0, 40.0], 100.0, 60.0, 0.0),
+            // Row one after a lead: less room, or none.
+            (vec![50.0; 6], 200.0, 200.0, 100.0),
+            (vec![150.0, 50.0], 200.0, 200.0, 100.0),
+            (vec![80.0], 200.0, 150.0, 100.0),
+            (vec![30.0, 70.0, 20.0, 90.0, 10.0, 40.0], 100.0, 60.0, 30.0),
+            (vec![50.0, 300.0, 50.0], 120.0, 120.0, 90.0),
         ] {
             let (mut order, mut rows) = (Vec::new(), Vec::new());
             crate::tabs::tab_rows_into(
                 &widths,
                 available,
                 last,
+                first_inset,
                 TabStyle::Wrap,
                 &mut order,
                 &mut rows,
@@ -331,7 +371,8 @@ mod tests {
                 width: available,
                 last_width: last,
                 wrap: true,
-                max_rows: usize::MAX,
+                max_rows: rows.len(),
+                first_inset,
             };
             let mut places = Vec::new();
             flow(&widths, None, &bounds, &mut places);
@@ -352,6 +393,7 @@ mod tests {
             last_width: 120.0,
             wrap: true,
             max_rows,
+            first_inset: 0.0,
         };
         let mut places = Vec::new();
         // 150 fits a full row, not the bottom one: the last tab moves down.
@@ -376,6 +418,7 @@ mod tests {
             last_width: 120.0,
             wrap: true,
             max_rows: 2,
+            first_inset: 0.0,
         };
         let s = Some(Slot { dragged: 1, gap: 4 });
         assert_eq!(flow(&w, s, &bounds, &mut places), Some(MIN_SLOT));

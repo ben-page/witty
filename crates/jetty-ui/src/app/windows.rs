@@ -103,6 +103,12 @@ impl WindowsUi {
         &self.tab_rects
     }
 
+    /// The tab bar's cache as the last frame left it.
+    #[cfg(test)]
+    pub(super) fn tab_bar_cache(&self) -> &crate::tabs::TabBarCache {
+        &self.tab_bar_cache
+    }
+
     /// Queues a launch; it asks for its activation token once it is the
     /// oldest queued. Only [`ClientApp::queue_launch`] calls it.
     fn queue(&mut self, target: WindowTarget) {

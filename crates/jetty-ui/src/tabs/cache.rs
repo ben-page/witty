@@ -160,17 +160,24 @@ impl TabBarCache {
     /// Brings the cache up to date for a frame of `model` in `ui`: the
     /// titles and widths, and the rows in the room the new-tab buttons
     /// leave (Scroll style's beside the row, Wrap style's at the end of the
-    /// bottom row). Returns that room, and whether to scroll the active tab
+    /// bottom row) and the lead leaves (`lead`: its width and gap, or 0;
+    /// Wrap style's at the start of row one, Scroll style's beside the
+    /// row). Returns that room, and whether to scroll the active tab
     /// into view: only in the frame it becomes active, so a user who
     /// scrolls away from it is not pulled back.
-    pub(super) fn prepare(&mut self, ui: &Ui, model: &TabBarModel<'_>) -> (Bounds, bool) {
+    pub(super) fn prepare(
+        &mut self,
+        ui: &Ui,
+        model: &TabBarModel<'_>,
+        lead: f32,
+    ) -> (Bounds, bool) {
         let full = ui.available_width().max(1.0);
         let wrap = model.style != TabStyle::Scroll;
-        let (width, last_width) = if wrap {
-            (full, (full - PINNED_W).max(1.0))
+        let (width, last_width, first_inset) = if wrap {
+            (full, (full - PINNED_W).max(1.0), lead)
         } else {
-            let w = (full - button_width(ui)).max(1.0);
-            (w, w)
+            let w = (full - lead - button_width(ui)).max(1.0);
+            (w, w, 0.0)
         };
         let measure = measure_font(ui.style());
         let font_key = font_hash(&measure, ui.ctx().pixels_per_point(), model.repo_marker);
@@ -181,7 +188,8 @@ impl TabBarCache {
         // tab, resizing every terminal). The tab's gap is in that row too:
         // the buttons follow it, and the bar's fill under them reaches a
         // gap to their left. Earlier rows are wider, so no tab is wider
-        // than its row either.
+        // than its row either; row one after the lead may be narrower, and
+        // a tab that does not fit there starts row two.
         let row = if wrap {
             (last_width - GAP).max(1.0)
         } else {
@@ -202,6 +210,7 @@ impl TabBarCache {
             &self.widths,
             width,
             last_width,
+            first_inset,
             model.style,
             &mut self.order,
             &mut self.rows,
@@ -214,6 +223,7 @@ impl TabBarCache {
             last_width,
             wrap,
             max_rows: self.rows.len().max(1),
+            first_inset,
         };
         (bounds, reveal)
     }
@@ -282,8 +292,8 @@ fn text_width(ui: &Ui, text: &str, font: &FontId) -> f32 {
 
 /// The width of `c` in `font`. A character no font has is measured as
 /// drawn (egui draws a box for it; its glyph width reads 0): only then is a
-/// text laid out, and only when the titles change.
-fn char_width(ui: &Ui, c: char, font: &FontId) -> f32 {
+/// text laid out (for a tab, only when the titles change).
+pub(crate) fn char_width(ui: &Ui, c: char, font: &FontId) -> f32 {
     let w = ui.ctx().fonts_mut(|f| f.glyph_width(font, c));
     if w > 0.0 || crate::elide::zero_width(c) {
         w
@@ -310,19 +320,24 @@ pub(super) fn short_title_into(
 }
 
 /// Splits tabs of the given widths into rows for a bar `available` wide
-/// whose bottom row is `last` wide: `order` gets the tab indices, `rows`
-/// the ranges of `order` that make each row. Both are cleared first and
-/// keep their capacity.
+/// whose bottom row is `last` wide, the first `first_inset` points of row
+/// one taken by a lead (the workspace picker and its gap; 0 for none):
+/// `order` gets the tab indices, `rows` the ranges of `order` that make
+/// each row. Both are cleared first and keep their capacity.
 ///
-/// `Wrap` fills rows greedily, left to right; a tab wider than the bar gets
-/// a row of its own. If the bottom row is then wider than `last` (Wrap
-/// style's new-tab buttons sit at its end), its last tab moves to a row of
-/// its own. `Scroll` keeps every tab on one row (the bar scrolls). No tabs
-/// gives no rows. [`crate::tab_drag::flow`] lays out the same rows.
+/// `Wrap` fills rows greedily, left to right, row one from after the lead;
+/// a tab wider than the bar gets a row of its own, and a first tab wider
+/// than row one's room leaves row one empty, to the lead. If the bottom row
+/// is then wider than `last` (Wrap style's new-tab buttons sit at its end),
+/// its last tab moves to a row of its own (a lone tab on row one too, which
+/// leaves row one to the lead). `Scroll` keeps every tab on one row (the
+/// bar scrolls; the lead is outside it, and `first_inset` is not read). No
+/// tabs gives no rows. [`crate::tab_drag::flow`] lays out the same rows.
 pub fn tab_rows_into(
     widths: &[f32],
     available: f32,
     last: f32,
+    first_inset: f32,
     style: TabStyle,
     order: &mut Vec<usize>,
     rows: &mut Vec<std::ops::Range<usize>>,
@@ -337,10 +352,13 @@ pub fn tab_rows_into(
         rows.push(0..widths.len());
         return;
     }
+    let inset = first_inset.max(0.0);
     let mut start = 0;
-    let mut used = 0.0;
+    // The room taken on the current row: the lead's on row one.
+    let mut used = inset;
     for (i, &w) in widths.iter().enumerate() {
-        if i > start && used + w > available {
+        // A row holding nothing yet takes any tab; row one holds the lead.
+        if (i > start || used > 0.0) && used + w > available {
             rows.push(start..i);
             start = i;
             used = 0.0;
@@ -348,7 +366,8 @@ pub fn tab_rows_into(
         used += w;
     }
     let end = widths.len();
-    if end - start > 1 && used > last {
+    let led = start == 0 && inset > 0.0;
+    if (end - start > 1 || led) && used > last {
         rows.push(start..end - 1);
         start = end - 1;
     }

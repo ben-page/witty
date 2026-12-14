@@ -1,19 +1,17 @@
 //! Workspaces as a window sees them: the switcher's entries (which workspace
 //! is here, which another window shows), what opening, starting and renaming
 //! a workspace does in each window mode, the window's preferences for the
-//! server, the switcher dropdown, and the palette's workspace entries.
+//! server, the workspace picker on the tab bar, and the palette's workspace
+//! entries.
 //!
 //! The rules are pure and tested without a window; [`workspace_switcher`] is
 //! egui glue. The app carries out a [`WorkspaceOutcome`].
 
 use std::borrow::Cow;
 
-use egui::class::{Classes, HasClasses as _};
-use egui::widget_style::ButtonStyle;
 use egui::{
-    Align2, Atom, AtomExt as _, Id, NumExt as _, Popup, PopupCloseBehavior, Rect, RectAlign,
-    Response, Role, ScrollArea, Sense, Shape, TextStyle, TextWrapMode, Ui, Vec2, WidgetAtom,
-    WidgetInfo, vec2,
+    Align2, CornerRadius, Id, Popup, PopupCloseBehavior, Rect, RectAlign, Role, ScrollArea, Sense,
+    Stroke, StrokeKind, TextStyle, TextWrapMode, Ui, WidgetInfo, pos2,
 };
 use jetty_config::{Settings, WindowMode};
 use jetty_protocol::{
@@ -170,75 +168,193 @@ pub fn rename_message(workspace: WorkspaceId, current: &str, text: &str) -> Opti
     (!name.is_empty() && name != current).then_some(ClientMsg::RenameWorkspace { workspace, name })
 }
 
-/// The switcher dropdown (switcher mode, left of the tab rows): this
-/// window's workspace, listing every workspace and New Workspace. `name` is
-/// shown while this window's workspace is not in `entries` (the list has not
-/// arrived yet). Returns the command picked this frame, if any.
-/// The switcher is a framed button, filled and bordered at rest as
-/// `+ New` is, and a step raised under the pointer and while its list is
-/// open ([`crate::chrome::switcher_style_to`]).
+/// The workspace picker's widest, in points: past it, its name is cut
+/// with "…".
+pub const PICKER_MAX_W: f32 = 220.0;
+/// The picker's corner radius, in points: squarer than a tab's.
+pub const PICKER_RADIUS: f32 = 4.0;
+/// The workspace glyph before the picker's name: ▦, a square of panes.
+/// Inter lacks it; Hack, among the medium family's fallbacks
+/// ([`crate::chrome::fonts`]), has it.
+pub(crate) const WORKSPACE_GLYPH: char = '\u{25A6}';
+/// The arrow after the picker's name.
+const PICKER_ARROW: char = '\u{25BE}';
+/// The room inside each end of the picker, in points.
+const PICKER_PAD: f32 = 10.0;
+/// The room between the picker's glyph, name and arrow, in points.
+const PICKER_GAP: f32 = 7.0;
+
+/// The name the picker shows: this window's workspace's in `entries`, or
+/// `name` while it is not listed (the list has not arrived yet).
+#[must_use]
+pub fn picker_name<'a>(entries: &'a [SwitcherEntry], name: &'a str) -> &'a str {
+    entries
+        .iter()
+        .find(|e| e.here)
+        .map_or(name, |e| e.name.as_str())
+}
+
+/// The picker's font: the chrome's semibold, Inter Medium, at the `Button`
+/// size (the glyph and the arrow come from its fallbacks).
+fn picker_font(ui: &Ui) -> egui::FontId {
+    crate::chrome::medium(TextStyle::Button.resolve(ui.style()).size)
+}
+
+/// The picker's width less its name's: the padding, the glyph, the arrow
+/// and the gaps between them, in `font`.
+fn picker_frame_w(ui: &Ui, font: &egui::FontId) -> f32 {
+    let glyph = crate::tabs::char_width(ui, WORKSPACE_GLYPH, font);
+    let arrow = crate::tabs::char_width(ui, PICKER_ARROW, font);
+    2.0 * PICKER_PAD + glyph + 2.0 * PICKER_GAP + arrow
+}
+
+/// The workspace picker's width for the shown name `name` (see
+/// [`picker_name`]): the glyph, the name and the arrow with their padding,
+/// at most [`PICKER_MAX_W`]. It follows the name only, so hovering or
+/// opening the picker never changes it. Each character is measured as the
+/// cut measures it ([`crate::elide::elide_into`]); none is laid out.
+#[must_use]
+pub fn workspace_switcher_width(ui: &Ui, name: &str) -> f32 {
+    let font = picker_font(ui);
+    let mut width = picker_frame_w(ui, &font);
+    for c in name.chars() {
+        width += crate::tabs::char_width(ui, c, &font);
+        if width >= PICKER_MAX_W {
+            return PICKER_MAX_W;
+        }
+    }
+    width
+}
+
+/// The workspace picker, drawn into `rect` (as wide as
+/// [`workspace_switcher_width`] and a tab high, at the start of the tab
+/// bar's first row): this window's workspace, listing every workspace and
+/// New Workspace. `name` is shown while this window's workspace is not in
+/// `entries` (see [`picker_name`]). Returns the command picked this frame,
+/// if any.
 ///
-/// Its list opens clear of the tabs ([`ListOpening`]). The tab bar is read
-/// as `ui`'s clip rect: the bar's panel clips its contents to its own rect,
-/// frame included, so the switcher must be drawn straight in that panel.
+/// A raised button: filled in `picker` and bordered in `picker_edge`, with
+/// squarer corners than a tab's ([`PICKER_RADIUS`]); `picker_hover` under
+/// the pointer and while its list is open, a change of colour only. The
+/// workspace glyph, the name in the chrome's semibold (cut with "…" to the
+/// room left) and the arrow are drawn in `strong`, the text the colour
+/// roles keep readable on both fills.
+///
+/// Its list opens clear of the tabs ([`ListOpening`]), from `bar`, the tab
+/// bar's rect, its frame included.
 pub fn workspace_switcher(
     ui: &mut Ui,
+    rect: Rect,
+    bar: Rect,
     entries: &[SwitcherEntry],
     name: &str,
     colors: &ChromeColors,
 ) -> Option<Command> {
-    let current = entries
-        .iter()
-        .find(|e| e.here)
-        .map_or(name, |e| e.name.as_str());
-    // The button's text is a fresh String every frame either way (egui
-    // copies a `&str`); a name that fits is copied once, a cut one built
-    // once, and the cut scans no further than its 49th column.
-    let current = short_name(current).into_owned();
+    let current = picker_name(entries, name);
     let popup = crate::chrome::menu_styles(ui.ctx(), colors).popup;
-    let opening = ListOpening::of(ui.clip_rect(), ui.ctx().content_rect());
-    ui.scope(|ui| {
-        crate::chrome::switcher_style_to(ui.style_mut(), colors);
-        let id = ui.make_persistent_id("jetty-workspace-switcher");
-        let list_id = id.with("popup");
-        let open = Popup::is_id_open(ui.ctx(), list_id);
-        let button = switcher_button(ui, id, current, open);
-        let max_height = ui.spacing().combo_height;
-        let mut picked = None;
-        let shown = Popup::menu(&button)
-            .id(list_id)
-            .anchor(opening.anchor(button.rect))
-            .align(opening.align())
-            // Only where `opening` puts it: egui's alternatives would put a
-            // list that does not fit over the bar.
-            .align_alternatives(&[])
-            .width(button.rect.width())
-            .close_behavior(PopupCloseBehavior::CloseOnClick)
-            .style(popup)
-            .show(|ui| {
-                ui.set_min_width(ui.available_width());
-                let frame = egui::Frame::popup(ui.style()).total_margin().sum().y;
-                let height = opening.max_height(max_height, frame);
-                ScrollArea::vertical()
-                    .max_height(height)
-                    // egui would otherwise keep a scrolled list at least 64
-                    // points tall, past the room beside the bar.
-                    .min_scrolled_height(height)
-                    .show(ui, |ui| {
-                        // A row is as wide as its text, as in egui's
-                        // ComboBox, so the list may be wider than the button.
-                        ui.style_mut().wrap_mode = Some(TextWrapMode::Extend);
-                        switcher_rows(ui, entries, &mut picked);
-                    });
-            });
-        if shown.is_some() {
-            ui.ctx().accesskit_node_builder(list_id, |node| {
-                node.set_role(egui::accesskit::Role::ListBox);
-            });
-        }
-        picked
-    })
-    .inner
+    let opening = ListOpening::of(bar, ui.ctx().content_rect());
+    // One picker per window: an id that does not follow where the bar puts
+    // it (inside Wrap style's rows, beside Scroll style's), so a change of
+    // tab style keeps its list.
+    let id = Id::unique("jetty-workspace-switcher");
+    let list_id = id.with("popup");
+    let open = Popup::is_id_open(ui.ctx(), list_id);
+    let button = ui.interact(rect, id, Sense::click());
+    paint_picker(ui, rect, current, button.hovered() || open, colors);
+    button.widget_info(|| {
+        let mut info = WidgetInfo::new(Role::ComboBox);
+        info.enabled = ui.is_enabled();
+        info.current_text_value = Some(current.to_owned());
+        info
+    });
+    let max_height = ui.spacing().combo_height;
+    let mut picked = None;
+    let shown = Popup::menu(&button)
+        .id(list_id)
+        .anchor(opening.anchor(button.rect))
+        .align(opening.align())
+        // Only where `opening` puts it: egui's alternatives would put a
+        // list that does not fit over the bar.
+        .align_alternatives(&[])
+        .width(button.rect.width())
+        .close_behavior(PopupCloseBehavior::CloseOnClick)
+        .style(popup)
+        .show(|ui| {
+            ui.set_min_width(ui.available_width());
+            let frame = egui::Frame::popup(ui.style()).total_margin().sum().y;
+            let height = opening.max_height(max_height, frame);
+            ScrollArea::vertical()
+                .max_height(height)
+                // egui would otherwise keep a scrolled list at least 64
+                // points tall, past the room beside the bar.
+                .min_scrolled_height(height)
+                .show(ui, |ui| {
+                    // A row is as wide as its text, as in egui's
+                    // ComboBox, so the list may be wider than the button.
+                    ui.style_mut().wrap_mode = Some(TextWrapMode::Extend);
+                    switcher_rows(ui, entries, &mut picked);
+                });
+        });
+    if shown.is_some() {
+        ui.ctx().accesskit_node_builder(list_id, |node| {
+            node.set_role(egui::accesskit::Role::ListBox);
+        });
+    }
+    picked
+}
+
+/// Paints the picker at `rect` showing `name`, `hot` (hovered or open) or
+/// at rest; see [`workspace_switcher`]. The painting is clipped to `rect`.
+fn paint_picker(ui: &Ui, rect: Rect, name: &str, hot: bool, colors: &ChromeColors) {
+    let fill = if hot {
+        colors.picker_hover
+    } else {
+        colors.picker
+    };
+    let painter = ui.painter().with_clip_rect(rect.intersect(ui.clip_rect()));
+    painter.rect(
+        rect,
+        CornerRadius::from(PICKER_RADIUS),
+        fill,
+        Stroke::new(crate::chrome::EDGE_W, colors.picker_edge),
+        StrokeKind::Inside,
+    );
+    let font = picker_font(ui);
+    let glyph_w = crate::tabs::char_width(ui, WORKSPACE_GLYPH, &font);
+    // The name's room: what the width left it. Half a point more, so a
+    // name the width was measured for whole is not cut by a rounding
+    // difference between the two sums.
+    let room = rect.width() - picker_frame_w(ui, &font) + 0.5;
+    let mut shown = String::new();
+    crate::elide::elide_into(
+        name,
+        room,
+        |c| crate::tabs::char_width(ui, c, &font),
+        &mut shown,
+    );
+    let (left, y) = (rect.left() + PICKER_PAD, rect.center().y);
+    let ink = colors.strong;
+    painter.text(
+        pos2(left, y),
+        Align2::LEFT_CENTER,
+        WORKSPACE_GLYPH,
+        font.clone(),
+        ink,
+    );
+    painter.text(
+        pos2(left + glyph_w + PICKER_GAP, y),
+        Align2::LEFT_CENTER,
+        shown,
+        font.clone(),
+        ink,
+    );
+    painter.text(
+        pos2(rect.right() - PICKER_PAD, y),
+        Align2::RIGHT_CENTER,
+        PICKER_ARROW,
+        font,
+        ink,
+    );
 }
 
 /// The switcher list's rows: every workspace (this window's selected),
@@ -261,57 +377,6 @@ fn switcher_rows(ui: &mut Ui, entries: &[SwitcherEntry], picked: &mut Option<Com
     {
         *picked = Some(Command::EndWorkspace(here.id));
     }
-}
-
-/// The switcher's button, `id`, built as egui's `ComboBox` builds its own,
-/// so it looks the same: `text` and a down-pointing triangle at the right,
-/// at least `combo_width` wide, in the button style of the current state
-/// (the open fill while its list is `open`), and a combo box showing
-/// `text` to assistive technology.
-fn switcher_button(ui: &mut Ui, id: Id, text: String, open: bool) -> Response {
-    let classes = Classes::default()
-        .with_class(egui::ComboBox::CLASS)
-        .with_class_if(egui::ComboBox::CLASS_OPEN, open);
-    // egui's own (hidden) style lookup, as `ComboBox` calls it: the fill
-    // and text colour of the state the button had last frame. Should egui
-    // drop it, an `egui::Button` given the same ComboBox classes replaces it.
-    let ButtonStyle { atom_layout } = ui.widget_style(id, &classes);
-    // The triangle's colour, from the same state.
-    let visuals = if open {
-        ui.visuals().widgets.open
-    } else if let Some(r) = ui.ctx().read_response(id) {
-        *ui.style().interact(&r)
-    } else {
-        ui.visuals().widgets.inactive
-    };
-    let triangle = Atom::paint(Vec2::splat(ui.spacing().icon_width), move |ui, args| {
-        let r = args.rect.expand(visuals.expansion);
-        let r = Rect::from_center_size(r.center(), vec2(r.width() * 0.7, r.height() * 0.45));
-        ui.painter()
-            .add(Shape::rotated_triangle(r, 0.0, visuals.fg_stroke.color));
-    })
-    .atom_grow(true)
-    .atom_align(Align2::RIGHT_CENTER);
-    let min_size = vec2(ui.spacing().combo_width, 0.0).at_least(atom_layout.min_size);
-    let accessible = text.clone();
-    let response = atom_layout
-        .apply(
-            WidgetAtom::new((text, triangle))
-                .id(id)
-                .sense(Sense::click())
-                .fallback_font(TextStyle::Button)
-                .wrap_mode(ui.wrap_mode()),
-        )
-        .min_size(min_size)
-        .show(ui)
-        .response;
-    response.widget_info(|| {
-        let mut info = WidgetInfo::new(Role::ComboBox);
-        info.enabled = ui.is_enabled();
-        info.current_text_value = Some(accessible.clone());
-        info
-    });
-    response
 }
 
 /// Where the switcher's list opens from the tab bar: from a bar in the
@@ -826,64 +891,8 @@ mod tests {
         assert_eq!(row.label, "End Workspace");
     }
 
-    /// The fill and border of every rect the switcher fills in a headless
-    /// frame, with the pointer at `pointer` (`None`: away).
-    fn switcher_fills(
-        pointer: Option<egui::Pos2>,
-        colors: &ChromeColors,
-    ) -> Vec<(egui::Color32, egui::Stroke)> {
-        let mut h = HeadlessUi::new(egui::vec2(1440.0, 900.0));
-        let entries = three();
-        let mut fills = Vec::new();
-        for _ in 0..3 {
-            let mut events = Vec::new();
-            if let Some(p) = pointer {
-                events.push(egui::Event::PointerMoved(p));
-            }
-            let out = h.frame(events, |ui| {
-                crate::chrome::apply_style_to(ui.style_mut(), colors);
-                let _ = workspace_switcher(ui, &entries, "main", colors);
-            });
-            fills.clear();
-            for s in &out.shapes {
-                if let egui::Shape::Rect(r) = &s.shape
-                    && r.fill != egui::Color32::TRANSPARENT
-                {
-                    fills.push((r.fill, r.stroke));
-                }
-            }
-        }
-        fills
-    }
-
-    #[test]
-    fn the_switcher_rests_filled_and_bordered() {
-        let colors = crate::chrome::chrome_colors(&jetty_config::ColorScheme::default());
-        let edge = egui::Stroke::new(1.0, colors.button_edge);
-        assert_eq!(
-            switcher_fills(None, &colors),
-            vec![(colors.button, edge)],
-            "the framed button's fill and border at rest"
-        );
-        let over = switcher_fills(Some(egui::pos2(10.0, 10.0)), &colors);
-        assert_eq!(
-            over,
-            vec![(colors.button_hover, edge)],
-            "a step raised under the pointer, as the New button"
-        );
-        let mut st = egui::Style::default();
-        crate::chrome::apply_style_to(&mut st, &colors);
-        crate::chrome::switcher_style_to(&mut st, &colors);
-        let open = st.visuals.widgets.open;
-        assert_eq!(
-            (open.weak_bg_fill, open.bg_stroke),
-            (colors.button_hover, edge),
-            "open, as under the pointer"
-        );
-    }
-
     /// Runs `draw` in a 40-point bar across the top of `ui`, clipped to it
-    /// as the tab bar's panel clips the switcher.
+    /// as the tab bar's panel clips the picker.
     fn in_top_bar(ui: &mut Ui, draw: impl FnOnce(&mut Ui)) {
         let bar =
             egui::Rect::from_min_size(ui.max_rect().min, egui::vec2(ui.max_rect().width(), 40.0));
@@ -893,83 +902,212 @@ mod tests {
         });
     }
 
-    /// What a button drawn by `draw` paints inside `button` (its shapes'
-    /// debug text) at rest, under the pointer, and open (clicked, then the
-    /// pointer moved off it along the bar, so only the open fill shows).
-    fn button_states(draw: impl Fn(&mut Ui), button: egui::Rect) -> [Vec<String>; 3] {
+    /// Draws the picker for `entries` (this window's workspace named
+    /// `name` until listed) at the start of a bar across the top of `ui`,
+    /// as wide as [`workspace_switcher_width`] and a tab high, as the tab
+    /// bar places it. Returns the command it gave.
+    fn picker_in_bar(
+        ui: &mut Ui,
+        entries: &[SwitcherEntry],
+        name: &str,
+        colors: &ChromeColors,
+    ) -> Option<Command> {
+        let mut picked = None;
+        in_top_bar(ui, |ui| {
+            let bar = ui.clip_rect();
+            let width = workspace_switcher_width(ui, picker_name(entries, name));
+            let rect = Rect::from_min_size(
+                bar.min + egui::vec2(8.0, 4.0),
+                egui::vec2(width, crate::tabs::TAB_H),
+            );
+            picked = workspace_switcher(ui, rect, bar, entries, name, colors);
+        });
+        picked
+    }
+
+    /// What the picker painted in one frame.
+    #[derive(Debug, Default)]
+    struct Painted {
+        /// Each filled rect: its rect, fill, border and corner radius.
+        fills: Vec<(Rect, egui::Color32, egui::Stroke, egui::CornerRadius)>,
+        /// Each text: what it says and its colour.
+        texts: Vec<(String, egui::Color32)>,
+    }
+
+    /// The colour a text shape is painted in.
+    fn painted_color(t: &egui::epaint::TextShape) -> egui::Color32 {
+        t.override_text_color.unwrap_or_else(|| {
+            let own = t.galley.job.sections[0].format.color;
+            if own == egui::Color32::PLACEHOLDER {
+                t.fallback_color
+            } else {
+                own
+            }
+        })
+    }
+
+    /// What the picker (here, named `name`, with two other workspaces)
+    /// paints at rest, under the pointer, and open (clicked, then the
+    /// pointer moved off it along the bar): the shapes inside its rect.
+    fn picker_states(name: &str) -> [Painted; 3] {
         let colors = crate::chrome::chrome_colors(&jetty_config::ColorScheme::default());
+        let mut entries = three();
+        entries[0].name = name.to_owned();
         let mut h = HeadlessUi::new(egui::vec2(1440.0, 900.0));
         let mut frame = |events: Vec<egui::Event>| {
             h.frame(events, |ui| {
                 crate::chrome::apply_style_to(ui.style_mut(), &colors);
-                in_top_bar(ui, &draw);
+                let _ = picker_in_bar(ui, &entries, "main", &colors);
             })
-        };
-        let inside = |drawn: crate::test_frame::Drawn| -> Vec<String> {
-            drawn
-                .shapes
-                .iter()
-                .filter(|s| {
-                    button
-                        .expand(1.0)
-                        .contains_rect(s.shape.visual_bounding_rect())
-                })
-                .map(|s| format!("{:?}", s.shape))
-                .collect()
         };
         for _ in 0..2 {
             frame(Vec::new());
         }
-        let rest = inside(frame(Vec::new()));
-        let at = button.center();
+        let first = frame(Vec::new());
+        let picker = first
+            .shapes
+            .iter()
+            .find_map(|s| match &s.shape {
+                egui::Shape::Rect(r) if r.fill == colors.picker => Some(r.rect),
+                _ => None,
+            })
+            .expect("the picker is filled at rest");
+        let inside = |drawn: &crate::test_frame::Drawn| {
+            let mut p = Painted::default();
+            for s in &drawn.shapes {
+                if !picker
+                    .expand(1.0)
+                    .contains_rect(s.shape.visual_bounding_rect())
+                {
+                    continue;
+                }
+                match &s.shape {
+                    egui::Shape::Rect(r) if r.fill != egui::Color32::TRANSPARENT => {
+                        p.fills.push((r.rect, r.fill, r.stroke, r.corner_radius));
+                    }
+                    egui::Shape::Text(t) => {
+                        p.texts.push((t.galley.text().to_owned(), painted_color(t)));
+                    }
+                    _ => {}
+                }
+            }
+            p
+        };
+        let rest = inside(&first);
+        let at = picker.center();
         frame(vec![egui::Event::PointerMoved(at)]);
-        let hovered = inside(frame(Vec::new()));
+        let hovered = inside(&frame(Vec::new()));
         frame(crate::test_events::click_at(at));
         frame(vec![egui::Event::PointerMoved(
-            button.right_center() + egui::vec2(300.0, 0.0),
+            picker.right_center() + egui::vec2(300.0, 0.0),
         )]);
         for _ in 0..2 {
             frame(Vec::new());
         }
-        let open = inside(frame(Vec::new()));
+        let open = inside(&frame(Vec::new()));
+        assert!(
+            egui::Popup::is_any_open(&h.ctx),
+            "the click opened the picker's list"
+        );
         [rest, hovered, open]
     }
 
     #[test]
-    fn the_switcher_button_looks_as_egui_draws_a_combo_box() {
+    fn the_picker_rests_raised_and_bordered() {
         let colors = crate::chrome::chrome_colors(&jetty_config::ColorScheme::default());
+        let edge = egui::Stroke::new(1.0, colors.picker_edge);
+        let corners = egui::CornerRadius::same(4);
+        let [rest, hovered, open] = picker_states("jetty");
+        for (state, painted, fill) in [
+            ("at rest", &rest, colors.picker),
+            ("hovered", &hovered, colors.picker_hover),
+            ("open", &open, colors.picker_hover),
+        ] {
+            let fills: Vec<_> = painted.fills.iter().map(|f| (f.1, f.2, f.3)).collect();
+            assert_eq!(
+                fills,
+                vec![(fill, edge, corners)],
+                "{state}: one filled, bordered rect with squarer corners"
+            );
+            let texts: Vec<&str> = painted.texts.iter().map(|t| t.0.as_str()).collect();
+            assert_eq!(
+                texts,
+                ["\u{25a6}", "jetty", "\u{25be}"],
+                "{state}: the workspace glyph, the name, then the arrow"
+            );
+            for (text, color) in &painted.texts {
+                assert_eq!(
+                    *color, colors.strong,
+                    "{state}: {text:?} is painted in `strong`, the text guarded on the picker"
+                );
+            }
+        }
+        // The name is in the chrome's semibold, Inter Medium.
+        let mut h = HeadlessUi::new(egui::vec2(800.0, 200.0));
         let entries = three();
-        let rect = std::cell::Cell::new(egui::Rect::NOTHING);
-        // egui's ComboBox with the switcher's style and text: the look the
-        // switcher keeps.
-        let combo = |ui: &mut Ui| {
-            ui.scope(|ui| {
-                crate::chrome::switcher_style_to(ui.style_mut(), &colors);
-                let r = egui::ComboBox::from_id_salt("combo")
-                    .selected_text("jetty")
-                    .show_ui(ui, |ui| ui.label("row"));
-                rect.set(r.response.rect);
-            });
-        };
-        let mut h = HeadlessUi::new(egui::vec2(1440.0, 900.0));
+        let mut drawn = h.frame(Vec::new(), |ui| {
+            let _ = picker_in_bar(ui, &entries, "main", &colors);
+        });
         for _ in 0..2 {
-            h.frame(Vec::new(), |ui| {
-                crate::chrome::apply_style_to(ui.style_mut(), &colors);
-                in_top_bar(ui, combo);
+            drawn = h.frame(Vec::new(), |ui| {
+                let _ = picker_in_bar(ui, &entries, "main", &colors);
             });
         }
-        let button = rect.get();
-        assert!(button.width() > 0.0, "the combo box was drawn: {button:?}");
-        let want = button_states(combo, button);
-        let got = button_states(
-            |ui| {
-                let _ = workspace_switcher(ui, &entries, "main", &colors);
-            },
-            button,
+        let family = drawn
+            .shapes
+            .iter()
+            .find_map(|s| match &s.shape {
+                egui::Shape::Text(t) if t.galley.text() == "jetty" => {
+                    Some(t.galley.job.sections[0].format.font_id.family.clone())
+                }
+                _ => None,
+            })
+            .expect("the name is drawn");
+        assert_eq!(family, egui::FontFamily::Name(crate::chrome::MEDIUM.into()));
+    }
+
+    #[test]
+    fn a_long_workspace_name_is_capped() {
+        let long: String = "a long workspace name ".chars().cycle().take(120).collect();
+        let h = HeadlessUi::new(egui::vec2(1440.0, 900.0));
+        let mut width = 0.0;
+        let mut out = h.ctx.run_ui(egui::RawInput::default(), |ui| {
+            width = workspace_switcher_width(ui, &long);
+        });
+        out.textures_delta.clear();
+        assert_eq!(width, PICKER_MAX_W, "the picker's width stops at the cap");
+        let states = picker_states(&long);
+        let rect = states[0].fills[0].0;
+        assert!(
+            (rect.width() - PICKER_MAX_W).abs() < 0.5,
+            "the picker is drawn at the cap: {rect:?}"
         );
-        for (i, state) in ["at rest", "hovered", "open"].iter().enumerate() {
-            assert!(!want[i].is_empty(), "the combo box drew {state}");
-            assert_eq!(got[i], want[i], "the switcher {state}");
+        for (state, painted) in ["at rest", "hovered", "open"].iter().zip(&states) {
+            assert_eq!(
+                painted.fills.iter().map(|f| f.0).collect::<Vec<_>>(),
+                vec![rect],
+                "{state}: the picker keeps its rect"
+            );
+            let name = &painted.texts[1].0;
+            assert!(
+                name.ends_with('\u{2026}') && name.len() < long.len(),
+                "{state}: the name is cut with an ellipsis: {name:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_workspace_glyph_is_in_the_bundled_fonts() {
+        let h = HeadlessUi::new(egui::vec2(200.0, 100.0));
+        let mut out = h.ctx.run_ui(egui::RawInput::default(), |_| {});
+        out.textures_delta.clear();
+        let family = egui::FontFamily::Name(crate::chrome::MEDIUM.into());
+        for c in [WORKSPACE_GLYPH, '\u{25be}'] {
+            let fonts = h
+                .ctx
+                .fonts_mut(|f| f.characters(&family).get(&c).cloned())
+                .unwrap_or_default();
+            assert!(!fonts.is_empty(), "{c:?} is in a font of the medium family");
         }
     }
 
@@ -987,7 +1125,7 @@ mod tests {
                     ..Default::default()
                 },
                 |ui| {
-                    let _ = workspace_switcher(ui, &entries, "main", &colors);
+                    let _ = picker_in_bar(ui, &entries, "main", &colors);
                 },
             );
             out.textures_delta.clear();
@@ -1014,9 +1152,7 @@ mod tests {
         let mut picked = None;
         let drawn = h.frame(events, |ui| {
             crate::chrome::apply_style_to(ui.style_mut(), &colors);
-            in_top_bar(ui, |ui| {
-                picked = workspace_switcher(ui, &entries, "main", &colors);
-            });
+            picked = picker_in_bar(ui, &entries, "main", &colors);
         });
         (drawn, picked)
     }

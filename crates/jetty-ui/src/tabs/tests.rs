@@ -124,6 +124,11 @@ struct Bar {
     height: f32,
     /// The id of the last `Sync` the window would have sent after a pick.
     syncs: u64,
+    /// The width of the lead drawn before row one's first tab (none
+    /// unless set).
+    lead: Option<f32>,
+    /// Where the last frame drew the lead.
+    lead_rect: Rect,
 }
 
 /// One frame of a [`Bar`]: the tab list it draws, the active tab,
@@ -159,6 +164,8 @@ impl Bar {
             time: 0.0,
             height: 0.0,
             syncs: 0,
+            lead: None,
+            lead_rect: Rect::NOTHING,
         }
     }
 
@@ -184,6 +191,8 @@ impl Bar {
         let mut height = 0.0;
         let max_height = self.ui.screen.y / 3.0;
         let (max_width, wheel_switches) = (self.max_width, self.wheel_switches);
+        let lead_width = self.lead;
+        let mut lead_rect = Rect::NOTHING;
         let (decos, style, repo_marker, cache, rects) = (
             &self.decos,
             self.style,
@@ -208,10 +217,19 @@ impl Bar {
                 terminals,
                 colors: &colors,
             };
-            picked = tab_bar(ui, &model, cache, rects).picked;
+            let mut draw = |ui: &mut Ui, rect: Rect| {
+                ui.painter().rect_filled(rect, 4.0, colors.picker);
+                lead_rect = rect;
+            };
+            let lead = lead_width.map(|width| BarLead {
+                width,
+                draw: &mut draw,
+            });
+            picked = tab_bar(ui, &model, cache, rects, lead).picked;
             height = ui.min_rect().height();
         });
         self.height = height;
+        self.lead_rect = lead_rect;
         self.shapes = drawn.shapes;
         self.labels = drawn.labels;
         self.time = f.time;
@@ -1256,8 +1274,26 @@ fn dot(max_width: f32) -> Fit {
 }
 
 fn tab_rows(widths: &[f32], available: f32, style: TabStyle) -> Vec<Vec<usize>> {
+    tab_rows_led(widths, available, 0.0, style)
+}
+
+/// [`tab_rows`] with row one's first `first_inset` points taken by a lead.
+fn tab_rows_led(
+    widths: &[f32],
+    available: f32,
+    first_inset: f32,
+    style: TabStyle,
+) -> Vec<Vec<usize>> {
     let (mut order, mut rows) = (Vec::new(), Vec::new());
-    tab_rows_into(widths, available, available, style, &mut order, &mut rows);
+    tab_rows_into(
+        widths,
+        available,
+        available,
+        first_inset,
+        style,
+        &mut order,
+        &mut rows,
+    );
     rows.iter().map(|r| order[r.clone()].to_vec()).collect()
 }
 
@@ -1641,9 +1677,9 @@ fn only_scroll_style_draws_the_text_new_button() {
 fn tab_rows_into_reuses_capacity() {
     let (mut order, mut rows) = (Vec::new(), Vec::new());
     let w = [50.0; 6];
-    tab_rows_into(&w, 120.0, 120.0, TabStyle::Wrap, &mut order, &mut rows);
+    tab_rows_into(&w, 120.0, 120.0, 0.0, TabStyle::Wrap, &mut order, &mut rows);
     let (o, r) = (order.as_ptr(), rows.as_ptr());
-    tab_rows_into(&w, 120.0, 120.0, TabStyle::Wrap, &mut order, &mut rows);
+    tab_rows_into(&w, 120.0, 120.0, 0.0, TabStyle::Wrap, &mut order, &mut rows);
     assert_eq!((order.as_ptr(), rows.as_ptr()), (o, r));
     assert_eq!(rows, vec![0..2, 2..4, 4..6]);
 }
@@ -2792,5 +2828,177 @@ fn a_long_status_message_wraps_at_the_tooltip_width() {
     assert!(
         (width - inner).abs() <= 1.0 && width > short,
         "wraps at the tooltip's width {inner}, not the earlier tooltip's {short}: {width}"
+    );
+}
+
+#[test]
+fn row_one_leaves_room_for_the_lead() {
+    // Row one's room is the bar less the lead's: two tabs, not four.
+    assert_eq!(
+        tab_rows_led(&[50.0; 6], 200.0, 100.0, TabStyle::Wrap),
+        vec![vec![0, 1], vec![2, 3, 4, 5]]
+    );
+    // A first tab wider than row one's room leaves row one to the lead.
+    assert_eq!(
+        tab_rows_led(&[150.0, 50.0], 200.0, 100.0, TabStyle::Wrap),
+        vec![vec![], vec![0, 1]]
+    );
+    // So does a lone tab that fits beside the lead but not beside it and
+    // the new-tab buttons at the bottom row's end.
+    let (mut order, mut rows) = (Vec::new(), Vec::new());
+    tab_rows_into(
+        &[80.0],
+        200.0,
+        150.0,
+        100.0,
+        TabStyle::Wrap,
+        &mut order,
+        &mut rows,
+    );
+    assert_eq!(rows, vec![0..0, 0..1]);
+    // Scroll style keeps one row: the lead sits outside its scrolling part.
+    assert_eq!(
+        tab_rows_led(&[50.0; 6], 200.0, 100.0, TabStyle::Scroll),
+        vec![vec![0, 1, 2, 3, 4, 5]]
+    );
+}
+
+/// A Wrap style bar of `list` in a window `width` wide (and tall enough
+/// that every row is in view), with a lead `lead` points wide before row
+/// one's first tab, after the frames that install the fonts.
+fn led_bar(list: &[TabView], lead: f32, width: f32) -> Bar {
+    let mut bar = Bar::new(TabStyle::Wrap, &[]);
+    bar.ui.screen = vec2(width, 1600.0);
+    bar.lead = Some(lead);
+    bar.step(list, Vec::new());
+    bar.step(list, Vec::new());
+    bar
+}
+
+/// The width of one of [`numbered`]'s tabs, its gap included.
+fn numbered_tab_width() -> f32 {
+    let bar = bar_of(&numbered(1));
+    bar.cache.widths[0]
+}
+
+#[test]
+fn wrapped_rows_start_under_the_picker() {
+    let all = numbered(16);
+    let bar = led_bar(&all, 160.0, 720.0);
+    let rows = bar.rows();
+    assert!(rows.len() >= 3, "three rows at least: {rows:?}");
+    let lead = bar.lead_rect;
+    assert_eq!(lead.size(), vec2(160.0, TAB_H), "the lead is a tab high");
+    let left = lead.left();
+    let first = bar.rects[rows[0][0]];
+    assert!(
+        (first.left() - (left + 160.0 + GAP)).abs() < 0.5 && (first.top() - lead.top()).abs() < 0.5,
+        "row one's first tab {first:?} starts a gap after the lead {lead:?}"
+    );
+    for &i in &rows[0] {
+        let tab = resting(&bar, i);
+        assert!(
+            tab.right() <= 720.0,
+            "row one's tab {i} {tab:?} runs past the bar: the lead took room"
+        );
+    }
+    for (r, row) in rows.iter().enumerate().take(3).skip(1) {
+        let tab = bar.rects[row[0]];
+        assert!(
+            (tab.left() - left).abs() < 0.5 && tab.top() > lead.bottom(),
+            "row {r}'s first tab {tab:?} starts under the lead {lead:?}"
+        );
+    }
+}
+
+#[test]
+fn a_narrow_bar_puts_the_first_tab_on_row_two() {
+    let all = numbered(3);
+    let lead = 160.0;
+    let bar = led_bar(&all, lead, lead + numbered_tab_width() / 2.0);
+    let rows = bar.rows();
+    assert!(
+        rows.len() >= 2 && rows[0].is_empty(),
+        "row one holds only the lead: {rows:?}"
+    );
+    let mut drawn = vec![bar.lead_rect];
+    drawn.extend(bar.rects.iter().copied());
+    assert!(
+        drawn.iter().all(Rect::is_positive),
+        "the lead and every tab are drawn: {drawn:?}"
+    );
+    for (i, a) in drawn.iter().enumerate() {
+        for b in &drawn[i + 1..] {
+            assert!(!a.intersect(*b).is_positive(), "{a:?} and {b:?} overlap");
+        }
+    }
+}
+
+#[test]
+fn a_drop_on_the_picker_lands_before_the_first_tab() {
+    let all = numbered(4);
+    let narrow = 160.0 + numbered_tab_width() / 2.0;
+    // Row one holding tabs after the lead, and holding only the lead.
+    for width in [720.0, narrow] {
+        let mut bar = led_bar(&all, 160.0, width);
+        let lead = bar.lead_rect;
+        let at = lead.center();
+        let mut picked = start_drag(&mut bar, &all, 2, at);
+        let slot = bar.slot().expect("a slot is open");
+        let row_one = bar.rows()[0].len();
+        let start = if row_one > 0 {
+            pos2(lead.right() + GAP, lead.top())
+        } else {
+            // The dragged tab does not fit beside the lead either.
+            pos2(lead.left(), bar.rects[0].top())
+        };
+        assert!(
+            (slot.min - start).length() < 1.5,
+            "{width}: the slot {slot:?} opens at the first tab's place {start:?}"
+        );
+        assert!(
+            !slot.intersect(lead).is_positive(),
+            "{width}: the slot {slot:?} is drawn over the lead {lead:?}"
+        );
+        picked.extend(release(&mut bar, &all, at));
+        assert_eq!(
+            commands(picked),
+            vec![Command::MoveTab {
+                tab: all[2].id,
+                to: 0
+            }],
+            "{width}"
+        );
+    }
+}
+
+#[test]
+fn scroll_style_keeps_the_picker_out_of_the_scrolling_row() {
+    let all = numbered(20);
+    let mut bar = Bar::new(TabStyle::Scroll, &[]);
+    bar.lead = Some(160.0);
+    bar.step(&all, Vec::new());
+    bar.step(&all, Vec::new());
+    let lead = bar.lead_rect;
+    assert_eq!(lead.size(), vec2(160.0, TAB_H), "the lead is a tab high");
+    let first = bar.rects[0];
+    assert!(
+        (first.left() - (lead.right() + GAP)).abs() < 0.5,
+        "the row {first:?} starts a gap after the lead {lead:?}"
+    );
+    // The last tab becomes active: the row scrolls, the lead stays.
+    bar.active = all.len() - 1;
+    settle(&mut bar, &all);
+    assert_eq!(bar.lead_rect, lead, "the lead does not scroll");
+    for r in bar.rects.iter().filter(|r| r.is_positive()) {
+        assert!(
+            r.left() >= lead.right() + GAP - 0.5,
+            "the tab {r:?} runs under the lead {lead:?}"
+        );
+    }
+    assert!(
+        bar.rects[0] == Rect::NOTHING,
+        "the row scrolled: {:?}",
+        bar.rects[0]
     );
 }

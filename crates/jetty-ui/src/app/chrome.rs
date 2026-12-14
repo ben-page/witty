@@ -13,8 +13,8 @@ use crate::command::Command;
 use crate::menus::hints::HintFacts;
 use crate::menus::mode::{ChordKeys, MenuBarMode};
 use crate::menus::{MenuPick, OverviewButton, menu_bar};
-use crate::tabs::{TabBarModel, tab_bar};
-use crate::workspaces::workspace_switcher;
+use crate::tabs::{BarLead, TabBarModel, tab_bar};
+use crate::workspaces::{picker_name, workspace_switcher, workspace_switcher_width};
 
 /// What the menu bar draws of menu mode while it is off.
 static MENU_OFF: MenuBarMode = MenuBarMode::Off;
@@ -125,9 +125,9 @@ impl ClientApp {
         }
     }
 
-    /// The tab bar, at the top or bottom as set, with the workspace switcher
-    /// left of it in switcher and single window mode (wrapped rows stay to
-    /// its right). Returns the command picked, if any.
+    /// The tab bar, at the top or bottom as set, with the workspace picker
+    /// at the start of its first row in switcher and single window mode
+    /// (wrapped rows run under it). Returns the command picked, if any.
     fn tab_panel(&mut self, ui: &mut Ui) -> Option<Command> {
         // Taken out while the bar draws, so the facts can borrow the whole
         // window (moving the buffers allocates nothing).
@@ -177,17 +177,22 @@ impl ClientApp {
             .frame(frame)
             .show_separator_line(false)
             .show(ui, |ui| {
-                let mut tabs = |ui: &mut Ui| tab_bar(ui, &model, cache, tab_rects).picked;
-                if switcher {
-                    ui.horizontal_top(|ui| {
-                        let chosen = workspace_switcher(ui, entries, &ws.name, &self.chrome);
-                        let from_tabs = ui.vertical(|ui| tabs(ui)).inner;
-                        chosen.or(from_tabs)
-                    })
-                    .inner
-                } else {
-                    tabs(ui)
-                }
+                // The panel clips to its own rect, frame included: the
+                // picker's list opens from that edge.
+                let bar_rect = ui.clip_rect();
+                let width =
+                    switcher.then(|| workspace_switcher_width(ui, picker_name(entries, &ws.name)));
+                let mut chosen = None;
+                let mut draw = |ui: &mut Ui, rect: egui::Rect| {
+                    chosen =
+                        workspace_switcher(ui, rect, bar_rect, entries, &ws.name, &self.chrome);
+                };
+                let lead = width.map(|width| BarLead {
+                    width,
+                    draw: &mut draw,
+                });
+                let from_tabs = tab_bar(ui, &model, cache, tab_rects, lead).picked;
+                chosen.or(from_tabs)
             });
         self.tab_bar_drawn(bar.response.rect);
         bar.inner
@@ -392,5 +397,153 @@ mod tests {
                 left.top()
             );
         }
+    }
+
+    /// A window of `n` tabs in Wrap style and window mode `mode`, `screen`
+    /// big, with assistive technology on (the picker reports its rect
+    /// there), after the frames that settle it. Its workspace's name is
+    /// long: the picker is at its widest, wider than a tab, so row one
+    /// cannot keep its tabs beside it.
+    fn wrapped(n: u64, mode: jetty_config::WindowMode, screen: egui::Rect) -> ClientApp {
+        let mut app = ClientApp::for_test();
+        crate::chrome::install_fonts(&app.ctx);
+        app.ctx.enable_accesskit();
+        app.settings.choose_tab_style(jetty_config::TabStyle::Wrap);
+        app.settings.get_mut().workspaces.window_mode = mode;
+        let mut ws = many_tabs(n);
+        ws.name = jetty_protocol::WireName::cut("a workspace with a long name, past the cap");
+        app.show(ws);
+        for t in 1..=4 {
+            app.frame(FrameIn::idle().at(f64::from(t)).screen(screen));
+        }
+        app
+    }
+
+    /// The rect of the one widget `out` named a combo box (the workspace
+    /// picker), if any.
+    fn picker_rect(out: &egui::FullOutput) -> Option<egui::Rect> {
+        let combos: Vec<egui::Rect> = out
+            .platform_output
+            .accesskit_update
+            .iter()
+            .flat_map(|u| &u.nodes)
+            .filter(|(_, n)| n.role() == egui::accesskit::Role::ComboBox)
+            .filter_map(|(_, n)| n.bounds())
+            .map(|b| {
+                #[allow(clippy::cast_possible_truncation)] // test: points fit an f32
+                egui::Rect::from_min_max(
+                    egui::pos2(b.x0 as f32, b.y0 as f32),
+                    egui::pos2(b.x1 as f32, b.y1 as f32),
+                )
+            })
+            .collect();
+        assert!(combos.len() <= 1, "one combo box at most: {combos:?}");
+        combos.first().copied()
+    }
+
+    /// The tab bar's rows now, and the rows `tab_rows_into` gives its tabs'
+    /// widths in a bar across `screen` with row one's first `inset` points
+    /// taken (the bar's frame and the new-tab buttons left out as the bar
+    /// leaves them out).
+    fn rows_and_split(
+        app: &ClientApp,
+        screen: egui::Rect,
+        inset: f32,
+    ) -> (Vec<Vec<usize>>, Vec<Vec<usize>>) {
+        let cache = app.windows.tab_bar_cache();
+        let frame = crate::chrome::bar_frame(&app.chrome).total_margin().sum().x;
+        let available = screen.width() - frame;
+        let (mut order, mut rows) = (Vec::new(), Vec::new());
+        crate::tabs::tab_rows_into(
+            cache.widths(),
+            available,
+            available - crate::new_button::PINNED_W,
+            inset,
+            jetty_config::TabStyle::Wrap,
+            &mut order,
+            &mut rows,
+        );
+        let split = rows.iter().map(|r| order[r.clone()].to_vec()).collect();
+        (cache.rows(), split)
+    }
+
+    #[test]
+    fn the_picker_is_a_tab_high() {
+        use super::super::test_support::window;
+        let screen = window(1200.0, 800.0);
+        for mode in [
+            jetty_config::WindowMode::Switcher,
+            jetty_config::WindowMode::Single,
+        ] {
+            let mut app = wrapped(3, mode, screen);
+            let out = app.frame(FrameIn::idle().at(5.0).screen(screen));
+            let picker = picker_rect(&out).expect("the picker is drawn");
+            let first = app.windows.tab_rects()[0];
+            assert!(
+                (picker.height() - crate::tabs::TAB_H).abs() < 0.5
+                    && (picker.top() - first.top()).abs() < 0.5,
+                "{mode:?}: the picker {picker:?} is a tab high, on the first tab's row {first:?}"
+            );
+            assert!(
+                (first.left() - (picker.right() + crate::tabs::GAP)).abs() < 0.5,
+                "{mode:?}: row one's first tab {first:?} follows the picker {picker:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn without_a_lead_the_rows_are_unchanged() {
+        use super::super::test_support::window;
+        let screen = window(1200.0, 800.0);
+        let mut app = wrapped(30, jetty_config::WindowMode::Window, screen);
+        let out = app.frame(FrameIn::idle().at(5.0).screen(screen));
+        assert_eq!(picker_rect(&out), None, "window mode draws no picker");
+        let (rows, split) = rows_and_split(&app, screen, 0.0);
+        assert!(
+            rows.len() > 1,
+            "the bar must wrap for this to mean anything"
+        );
+        assert_eq!(rows, split, "the rows split as before the picker");
+        let rects = app.windows.tab_rects();
+        let (one, two) = (rects[rows[0][0]], rects[rows[1][0]]);
+        assert!(
+            (one.left() - two.left()).abs() < 0.5,
+            "row one {one:?} starts where row two {two:?} does"
+        );
+    }
+
+    #[test]
+    fn the_lead_appears_and_rows_resplit() {
+        use super::super::test_support::window;
+        use jetty_config::WindowMode;
+        let screen = window(1200.0, 800.0);
+        let mut app = wrapped(30, WindowMode::Window, screen);
+        let (before, _) = rows_and_split(&app, screen, 0.0);
+        // The next frame after the mode changes: the picker is in, and the
+        // rows split around it.
+        app.settings.get_mut().workspaces.window_mode = WindowMode::Single;
+        let out = app.frame(FrameIn::idle().at(5.0).screen(screen));
+        let picker = picker_rect(&out).expect("single window mode draws the picker");
+        let tab = app.windows.tab_bar_cache().widths()[0];
+        assert!(
+            picker.width() + crate::tabs::GAP > tab,
+            "the picker {picker:?} must be wider than a tab ({tab}) for this to mean anything"
+        );
+        let (after, split) = rows_and_split(&app, screen, picker.width() + crate::tabs::GAP);
+        assert_eq!(after, split, "the rows split around the picker that frame");
+        assert!(
+            after[0].len() < before[0].len() || after.len() > before.len(),
+            "row one ends earlier: {before:?} became {after:?}"
+        );
+        let first = app.windows.tab_rects()[after[0][0]];
+        assert!(
+            (first.left() - (picker.right() + crate::tabs::GAP)).abs() < 0.5,
+            "row one's first tab {first:?} follows the picker {picker:?}"
+        );
+        // And back: the picker goes, the rows split as before, that frame.
+        app.settings.get_mut().workspaces.window_mode = WindowMode::Window;
+        let out = app.frame(FrameIn::idle().at(6.0).screen(screen));
+        assert_eq!(picker_rect(&out), None);
+        assert_eq!(rows_and_split(&app, screen, 0.0).0, before);
     }
 }

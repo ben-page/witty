@@ -64,7 +64,7 @@ fn surface_pairs(c: &ChromeColors, bg: Color32) -> Vec<(&'static str, Color32, C
         // The activity panel's "N commands" pill on the panel.
         ("pill/menu_bar", c.pill, c.menu_bar),
         ("button/popup", c.button, c.popup),
-        // The workspace switcher and `+ New` sit on the tab bar.
+        // `+ New` sits on the tab bar.
         ("button/well", c.button, c.well),
         ("field/well", c.field, c.well),
         ("card/well", c.card, c.well),

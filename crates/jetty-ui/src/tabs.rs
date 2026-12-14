@@ -16,6 +16,10 @@
 //! A tab dragged out of the window carries a [`TabDrag`] payload; the app
 //! decides what its release means (see [`crate::tab_drag`]).
 //!
+//! A lead ([`BarLead`], the workspace picker) may start row one: Wrap
+//! style's row one then holds fewer tabs and later rows run under it; Scroll
+//! style's row scrolls beside it.
+//!
 //! No tab is wider than the longest tab (`tabs.max_width_px`), or than the
 //! row when the row is narrower (Scroll style's strip beside "+ New"; in
 //! Wrap style the bottom row beside "+" and "▾", so the buttons never cover
@@ -58,6 +62,7 @@ pub(crate) use tab::{draw_marker, paint_pill, paint_repo_marker};
 use tab::{paint_tab, place_tab};
 use wheel::TabWheel;
 
+pub(crate) use cache::char_width;
 #[cfg(test)]
 pub use cache::tab_rows_into;
 
@@ -65,8 +70,8 @@ pub use cache::tab_rows_into;
 pub(crate) const TAB_H: f32 = 32.0;
 /// Horizontal padding inside a tab, left of the status slot.
 const PAD: f32 = 14.0;
-/// Gap after each tab.
-const GAP: f32 = 4.0;
+/// Gap after each tab, and after the lead.
+pub(crate) const GAP: f32 = 4.0;
 /// Corner radius of a tab.
 pub(crate) const RADIUS: u8 = 7;
 /// Width (and height) of the status slot, left of the title, on every tab.
@@ -141,6 +146,10 @@ pub struct TabBarCache {
     /// The bar's rect last frame (none before the first): the wheel
     /// switches tabs only over it.
     area: Option<Rect>,
+    /// Where each row's tabs start this frame, by row (row one's after the
+    /// lead, even when it holds no tab): a reflow while a tab is dragged
+    /// moves tabs by these.
+    row_starts: Vec<egui::Pos2>,
 }
 
 impl TabBarCache {
@@ -171,6 +180,21 @@ impl TabBarCache {
     #[cfg(test)]
     pub(crate) fn unsynced_pick(&self) -> Option<TabId> {
         self.wheel.pick()
+    }
+
+    /// Each tab's width, its gap included, as last measured.
+    #[cfg(test)]
+    pub(crate) fn widths(&self) -> &[f32] {
+        &self.widths
+    }
+
+    /// The tab indices of each row, as last split.
+    #[cfg(test)]
+    pub(crate) fn rows(&self) -> Vec<Vec<usize>> {
+        self.rows
+            .iter()
+            .map(|r| self.order[r.clone()].to_vec())
+            .collect()
     }
 }
 
@@ -212,6 +236,15 @@ pub struct TabBarModel<'a> {
     pub colors: &'a ChromeColors,
 }
 
+/// What the tab bar draws before row one's first tab: the workspace
+/// picker, in `single` and `switcher` window modes.
+pub struct BarLead<'a> {
+    /// Its width, in points; it is [`TAB_H`] high, and a [`GAP`] follows it.
+    pub width: f32,
+    /// Draws it into the rect the bar gives it (`width` by [`TAB_H`]).
+    pub draw: &'a mut dyn FnMut(&mut Ui, Rect),
+}
+
 /// Draws the tab bar for `model`. `cache` holds the titles, widths and rows
 /// between frames. `tab_rects` is cleared and refilled with the part of each
 /// tab in view, in index order ([`Rect::NOTHING`] for a tab scrolled out of
@@ -220,11 +253,18 @@ pub struct TabBarModel<'a> {
 /// caller keeps both between frames so their capacity is reused. They are
 /// where the tabs rest: while a slot is open the tabs are drawn elsewhere,
 /// but a drop is placed by these.
+///
+/// `lead`, if any, is drawn first, at the start of row one: in Wrap style
+/// inside the rows' scrolling part (it scrolls away with row one, and later
+/// rows start under it, at the bar's left edge), in Scroll style before the
+/// scrolling row (it stays put). It is not a drop target: a tab dropped on
+/// it goes before the first tab.
 pub fn tab_bar(
     ui: &mut Ui,
     model: &TabBarModel<'_>,
     cache: &mut TabBarCache,
     tab_rects: &mut Vec<Rect>,
+    lead: Option<BarLead<'_>>,
 ) -> TabBarResponse {
     let &TabBarModel {
         tabs,
@@ -238,7 +278,8 @@ pub fn tab_bar(
     } = model;
     forget_lost_drag(ui.ctx());
     let font = TextStyle::Button.resolve(ui.style());
-    let (bounds, reveal) = cache.prepare(ui, model);
+    let inset = lead.as_ref().map_or(0.0, |l| l.width + GAP);
+    let (bounds, reveal) = cache.prepare(ui, model, inset);
     let none = TabDeco::default();
     let dragging = drag::dragged_tab(ui.ctx(), tabs);
     let wheeled = wheel_switch(ui, model, cache, dragging.is_some());
@@ -252,9 +293,11 @@ pub fn tab_bar(
         placed,
         drag,
         area: last_area,
+        row_starts,
         ..
     } = cache;
     drag.begin();
+    row_starts.clear();
     let scroll_to = drag.scroll_to.take();
     reset_places(tab_rects, placed, tabs.len());
     let face = |i: usize| TabFace {
@@ -270,6 +313,7 @@ pub fn tab_bar(
     let mut rows_painter = None;
     // Places the tabs of one row; returns the command given to one.
     let mut place_tabs = |ui: &mut Ui, row: &std::ops::Range<usize>| {
+        row_starts.push(ui.cursor().min);
         let mut picked = None;
         for &i in &order[row.clone()] {
             let tab = TabInput {
@@ -293,22 +337,21 @@ pub fn tab_bar(
         }
         picked
     };
-    let drawn = draw_rows(ui, model, &bounds, rows, scroll_to, &mut place_tabs);
+    let drawn = draw_rows(ui, model, &bounds, rows, scroll_to, lead, &mut place_tabs);
     if bounds.wrap {
         uncover(tab_rects, drawn.new.expand2(vec2(GAP, 0.0)));
     }
     // The bar: its full width, the height its rows took.
     let area = Rect::from_x_y_ranges(ui.max_rect().x_range(), ui.min_rect().y_range());
     *last_area = Some(area);
-    let over = drag::drag_over(ui.ctx(), tab_rects, area);
+    let over = drag::drag_over(ui.ctx(), tab_rects, drawn.lead, area);
     let (dropped, slot) = drag::drop_or_slot(ui.ctx(), tabs, over);
     if let Some(painter) = rows_painter {
         let bar = drag::Bar {
             painter,
             tabs,
             placed,
-            rows,
-            order,
+            row_starts,
             widths,
             bounds,
             dragging,
@@ -385,6 +428,8 @@ struct Drawn {
     scroll_x: f32,
     /// Where the new-tab button or buttons are.
     new: Rect,
+    /// The part of the lead in view ([`Rect::NOTHING`] for none).
+    lead: Rect,
 }
 
 /// Forgets a tab drag whose release was lost. egui ends a drag only on a

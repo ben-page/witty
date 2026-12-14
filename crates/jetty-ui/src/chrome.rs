@@ -126,8 +126,8 @@ pub fn apply_style_to(style: &mut Style, colors: &ChromeColors) {
     v.widgets.hovered.fg_stroke = Stroke::new(1.0, colors.strong);
     v.widgets.active.fg_stroke = Stroke::new(1.0, colors.strong);
     v.widgets.open.fg_stroke = Stroke::new(1.0, colors.strong);
-    // Framed buttons (dialogs, toasts, the Overview, the workspace
-    // switcher) show a quiet fill at rest and a border in every state;
+    // Framed buttons (dialogs, toasts, the Overview) show a quiet fill at
+    // rest and a border in every state;
     // menu titles and rows stay frameless through `menu_styles`.
     v.widgets.inactive.weak_bg_fill = colors.button;
     v.widgets.hovered.weak_bg_fill = colors.button_hover;
@@ -249,13 +249,6 @@ pub fn menu_bar_style_to(style: &mut Style, colors: &ChromeColors) {
     w.hovered.weak_bg_fill = colors.hover;
     w.active.weak_bg_fill = colors.active;
     w.open.weak_bg_fill = colors.active;
-}
-
-/// The workspace switcher's style: a framed button ([`apply_style_to`]),
-/// filled and bordered at rest, a step raised under the pointer and while
-/// its list is open, as the `[+ New | ▾]` button is.
-pub fn switcher_style_to(style: &mut Style, colors: &ChromeColors) {
-    style.visuals.widgets.open.weak_bg_fill = colors.button_hover;
 }
 
 /// A drop-down menu's style: the menu bar's, with rows hovered in
