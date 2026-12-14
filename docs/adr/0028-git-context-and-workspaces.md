@@ -229,5 +229,6 @@ on 2026-12-07.
 
   Why: git skips an invalid `.git` (an empty folder, a folder with a bad `HEAD`), so such a folder was discovered
   again, starting `git`, on every lookup. The stamp is the type, length and modification time of each entry and of its
-  `HEAD`; a change that keeps all of them is not seen until the cache is cleared. An entry modified within 2 s of the
+  `HEAD`; a change that keeps all of them is not seen until the cache is cleared (for example, a stray whose
+  `objects` or `refs` symlink, or `commondir` target, changes and so becomes valid). An entry modified within 2 s of the
   walk is not trusted, so a stray touched just now costs one more `git` run.

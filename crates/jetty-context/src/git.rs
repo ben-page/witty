@@ -253,6 +253,7 @@ impl GitProvider {
             self.discoveries.remove(cwd);
             return Ok(None);
         }
+        let before_git = SystemTime::now();
         let RunOutcome::Output { code, stdout } =
             self.runner.run(&mut self.prober, &key, cwd, &DISCOVER_ARGS)
         else {
@@ -273,8 +274,9 @@ impl GitProvider {
         };
         self.runner.succeeded(&key);
         let (dir, top) = (cwd.to_owned(), d.worktree.clone());
-        let (walk_from, entries) =
-            self.probe(&key, cwd, move || walk_at_discovery(&dir, top.as_deref()))?;
+        let (walk_from, entries) = self.probe(&key, cwd, move || {
+            walk_at_discovery(&dir, top.as_deref(), before_git)
+        })?;
         if self.discoveries.len() >= MAX_DISCOVERIES {
             self.discoveries.clear();
         }
@@ -306,18 +308,17 @@ impl GitProvider {
         };
         let discovery = c.discovery.clone();
         let walk = c.walk_from.clone().zip(discovery.worktree.clone());
-        let known = c.entries.clone();
         let git_dir = discovery.git_dir.clone();
         let Some(head) = self.probe(key, &discovery.git_dir, move || read_head(&git_dir))? else {
             return Ok(None);
         };
         if let Some((from, top)) = walk {
-            let Some(known) = known else {
-                return Ok(None);
-            };
             let path = from.clone();
-            let now = self.probe(key, &path, move || git_entries_between(&from, &top))?;
-            if now.as_ref() != Some(&known) {
+            let now = self.probe(key, &path, move || {
+                git_entries_between(&from, &top, SystemTime::now())
+            })?;
+            let known = self.discoveries.get(cwd).and_then(|c| c.entries.as_ref());
+            if now.is_none() || now.as_ref() != known {
                 return Ok(None);
             }
         }
@@ -473,15 +474,20 @@ fn watch_files(git_dir: &str, common_dir: &str) -> Vec<String> {
 
 /// The walk at discovery: the canonical `cwd` when it lies strictly under
 /// `top` (the worktree as git printed it), and the `.git` entries between
-/// them. Both are `None` otherwise (nothing to walk).
-fn walk_at_discovery(cwd: &str, top: Option<&str>) -> (Option<String>, Option<Vec<GitEntry>>) {
+/// them, judged against `before_git`, the time just before git ran. Both are
+/// `None` otherwise (nothing to walk).
+fn walk_at_discovery(
+    cwd: &str,
+    top: Option<&str>,
+    before_git: SystemTime,
+) -> (Option<String>, Option<Vec<GitEntry>>) {
     let Some(top) = top else {
         return (None, None);
     };
     let Some(canonical) = walk_start(cwd, top) else {
         return (None, None);
     };
-    let entries = git_entries_between(&canonical, top);
+    let entries = git_entries_between(&canonical, top, before_git);
     (Some(canonical), entries)
 }
 
@@ -515,9 +521,8 @@ fn stamp(meta: &std::fs::Metadata, now: SystemTime) -> Option<Stamp> {
 /// `from` up to `top` (excluded), nearest first. `None` when the walk cannot be
 /// trusted: an error other than `NotFound`, a modification time that cannot be
 /// read or is racy (see [`RACY_WINDOW`]), or a symlink, whose target can change
-/// unseen.
-fn git_entries_between(from: &str, top: &str) -> Option<Vec<GitEntry>> {
-    let now = SystemTime::now();
+/// unseen. A stamp is racy when its time is within [`RACY_WINDOW`] of `now`.
+fn git_entries_between(from: &str, top: &str, now: SystemTime) -> Option<Vec<GitEntry>> {
     let mut entries = Vec::new();
     let mut dir = Path::new(from);
     let top = Path::new(top);
@@ -528,17 +533,21 @@ fn git_entries_between(from: &str, top: &str) -> Option<Vec<GitEntry>> {
             Err(_) => return None,
             Ok(meta) if meta.file_type().is_symlink() => return None,
             Ok(meta) => {
-                let stamp = stamp(&meta, now)?;
-                let head = if stamp.is_dir {
+                let entry = stamp(&meta, now)?;
+                let head = if entry.is_dir {
                     match std::fs::symlink_metadata(path.join("HEAD")) {
                         Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
                         Err(_) => return None,
-                        Ok(h) => Some(self::stamp(&h, now)?),
+                        Ok(h) => Some(stamp(&h, now)?),
                     }
                 } else {
                     None
                 };
-                entries.push(GitEntry { path, stamp, head });
+                entries.push(GitEntry {
+                    path,
+                    stamp: entry,
+                    head,
+                });
             }
         }
         dir = dir.parent()?;

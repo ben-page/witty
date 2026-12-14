@@ -393,10 +393,15 @@ fn watch_names_only_the_git_dir_of_the_last_resolve() {
 
 /// Sets `path`'s modification time one hour back.
 fn back_date(path: &Path) {
-    let hour_ago = std::time::SystemTime::now() - std::time::Duration::from_secs(3600);
+    back_date_by(path, 3600);
+}
+
+/// Sets `path`'s modification time `secs` seconds back.
+fn back_date_by(path: &Path, secs: u64) {
+    let then = std::time::SystemTime::now() - std::time::Duration::from_secs(secs);
     std::fs::File::open(path)
         .unwrap()
-        .set_modified(hour_ago)
+        .set_modified(then)
         .unwrap();
 }
 
@@ -439,7 +444,7 @@ fn a_folder_under_an_empty_git_folder_is_served_from_the_cache() {
 #[test]
 fn a_stray_git_folder_with_a_bad_head_is_served_from_the_cache() {
     let tmp = tempfile::tempdir().unwrap();
-    let (_root, deep) = repo_with_stray(tmp.path(), |a| {
+    let (root, deep) = repo_with_stray(tmp.path(), |a| {
         let stray = a.join(".git");
         std::fs::create_dir(&stray).unwrap();
         std::fs::write(stray.join("HEAD"), "junk\n").unwrap();
@@ -449,9 +454,37 @@ fn a_stray_git_folder_with_a_bad_head_is_served_from_the_cache() {
     let count = tmp.path().join("count");
     let program = counting_git(tmp.path(), &count);
     let mut p = GitProvider::with_config(config(&program, &FakeClock::new()));
-    assert_eq!(ctx(&mut p, &deep).branch, named("main"));
-    assert_eq!(ctx(&mut p, &deep).branch, named("main"));
+    let outer = format!("{}/.git", canon(&root));
+    assert_eq!(ctx(&mut p, &deep).repo.as_str(), outer);
+    assert_eq!(ctx(&mut p, &deep).repo.as_str(), outer);
     assert_eq!(line_count(&count), 1, "the second resolve starts no git");
+}
+
+#[test]
+fn a_stray_head_made_valid_in_place_is_seen() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (root, deep) = repo_with_stray(tmp.path(), |a| {
+        let stray = a.join(".git");
+        std::fs::create_dir_all(stray.join("objects")).unwrap();
+        std::fs::create_dir_all(stray.join("refs")).unwrap();
+        // The same length as the valid `HEAD` written later.
+        std::fs::write(stray.join("HEAD"), "junkjunkjunkjunkjunk\n").unwrap();
+        back_date(&stray.join("HEAD"));
+        back_date(&stray);
+    });
+    let count = tmp.path().join("count");
+    let program = counting_git(tmp.path(), &count);
+    let mut p = GitProvider::with_config(config(&program, &FakeClock::new()));
+    let outer = format!("{}/.git", canon(&root));
+    assert_eq!(ctx(&mut p, &deep).repo.as_str(), outer);
+    // In place: the stray folder's own length and modification time stay.
+    let head = root.join("a/.git/HEAD");
+    std::fs::write(&head, "ref: refs/heads/main\n").unwrap();
+    back_date_by(&head, 7200);
+    assert_eq!(
+        ctx(&mut p, &deep).repo.as_str(),
+        format!("{}/a/.git", canon(&root))
+    );
 }
 
 #[test]
@@ -474,6 +507,9 @@ fn git_init_in_a_stray_git_folder_is_seen() {
         &root.join("a"),
         &["commit", "-q", "--allow-empty", "-m", "inner"],
     );
+    // Old enough to be trusted, and not the stamps recorded at discovery.
+    back_date_by(&root.join("a/.git/HEAD"), 7200);
+    back_date_by(&root.join("a/.git"), 7200);
     assert_eq!(
         ctx(&mut p, &deep).repo.as_str(),
         format!("{}/a/.git", canon(&root))
