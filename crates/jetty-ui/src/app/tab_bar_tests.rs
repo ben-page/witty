@@ -25,7 +25,7 @@ pub(super) fn two_tabs() -> ClientApp {
 
 /// A window showing `list`'s tabs (`(tab, terminal)`), the first active,
 /// settled.
-fn with_tabs(list: &[(u64, u64)]) -> ClientApp {
+pub(super) fn with_tabs(list: &[(u64, u64)]) -> ClientApp {
     let mut app = ClientApp::for_test();
     app.show(tabs(list, 0));
     for &(_, t) in list {

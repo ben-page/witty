@@ -240,8 +240,9 @@ pub fn workspace_switcher_width(ui: &Ui, name: &str) -> f32 {
 /// room left) and the arrow are drawn in `strong`, the text the colour
 /// roles keep readable on both fills.
 ///
-/// Its list opens clear of the tabs ([`ListOpening`]), from `bar`, the tab
-/// bar's rect, its frame included.
+/// Its list opens directly under the picker, or above it from a tab bar
+/// in the window's lower half (`bar`, the tab bar's rect, its frame
+/// included, says which): see [`ListOpening`].
 pub fn workspace_switcher(
     ui: &mut Ui,
     rect: Rect,
@@ -252,7 +253,7 @@ pub fn workspace_switcher(
 ) -> Option<Command> {
     let current = picker_name(entries, name);
     let popup = crate::chrome::menu_styles(ui.ctx(), colors).popup;
-    let opening = ListOpening::of(bar, ui.ctx().content_rect());
+    let opening = ListOpening::of(rect, bar, ui.ctx().content_rect());
     // One picker per window: an id that does not follow where the bar puts
     // it (inside Wrap style's rows, beside Scroll style's), so a change of
     // tab style keeps its list.
@@ -271,8 +272,9 @@ pub fn workspace_switcher(
     let mut picked = None;
     let shown = Popup::menu(&button)
         .id(list_id)
-        .anchor(opening.anchor(button.rect))
+        .anchor(button.rect)
         .align(opening.align())
+        .gap(LIST_GAP)
         // Only where `opening` puts it: egui's alternatives would put a
         // list that does not fit over the bar.
         .align_alternatives(&[])
@@ -286,7 +288,7 @@ pub fn workspace_switcher(
             ScrollArea::vertical()
                 .max_height(height)
                 // egui would otherwise keep a scrolled list at least 64
-                // points tall, past the room beside the bar.
+                // points tall, past the room beside the picker.
                 .min_scrolled_height(height)
                 .show(ui, |ui| {
                     // A row is as wide as its text, as in egui's
@@ -379,49 +381,39 @@ fn switcher_rows(ui: &mut Ui, entries: &[SwitcherEntry], picked: &mut Option<Com
     }
 }
 
-/// Where the switcher's list opens from the tab bar: from a bar in the
-/// window's upper half, downward with its top on the bar's bottom edge;
-/// from one in the lower half ([`opens_upward`]), upward with its bottom on
-/// the bar's top edge, so it covers neither the tabs nor a bottom menu bar
-/// under the bar. Its left edge is the button's either way.
+/// The room between the workspace picker and its list, in points.
+const LIST_GAP: f32 = 3.0;
+
+/// Where the picker's list opens: directly under the picker, its top
+/// [`LIST_GAP`] below the picker's bottom, over the tab rows wrapped under
+/// it; from a tab bar in the window's lower half ([`opens_upward`]),
+/// directly above it, its bottom that gap above the picker's top, over no
+/// menu bar under the bar. Its left edge is the picker's either way.
 #[derive(Clone, Copy, Debug)]
 struct ListOpening {
-    /// The tab bar's rect, its frame included.
-    bar: Rect,
     /// Whether the list opens upward.
     upward: bool,
-    /// The room between the bar and the window's edge on the list's side.
+    /// The room between the list's edge by the picker and the window's
+    /// edge on the list's side.
     room: f32,
 }
 
 impl ListOpening {
-    /// The opening from the tab bar `bar` in `window`, its room running to
-    /// the window's edge on the list's side, so the list keeps clear of the
-    /// tabs, though in a window under about 280 points tall with many
-    /// workspaces a list opening toward a menu bar at the far edge (tabs at
-    /// the top and menus at the bottom, or the reverse) can cover it.
-    fn of(bar: Rect, window: Rect) -> Self {
+    /// The opening from the picker at `picker` on the tab bar `bar` in
+    /// `window`, its room running to the window's edge on the list's side,
+    /// so a long list scrolls inside the window.
+    fn of(picker: Rect, bar: Rect, window: Rect) -> Self {
         let upward = opens_upward(bar, window);
         let room = if upward {
-            bar.min.y - window.min.y
+            picker.min.y - LIST_GAP - window.min.y
         } else {
-            window.max.y - bar.max.y
+            window.max.y - picker.max.y - LIST_GAP
         };
-        Self { bar, upward, room }
+        Self { upward, room }
     }
 
-    /// The rect the list opens against: the button's, stretched to the
-    /// bar's edge on the list's side.
-    fn anchor(self, button: Rect) -> Rect {
-        if self.upward {
-            Rect::from_min_max(egui::pos2(button.min.x, self.bar.min.y), button.max)
-        } else {
-            Rect::from_min_max(button.min, egui::pos2(button.max.x, self.bar.max.y))
-        }
-    }
-
-    /// How the list is aligned to [`Self::anchor`]: on its top edge or
-    /// below its bottom edge, left edges together.
+    /// How the list is aligned to the picker: above its top edge or below
+    /// its bottom edge, left edges together.
     fn align(self) -> RectAlign {
         if self.upward {
             RectAlign::TOP_START
@@ -431,7 +423,7 @@ impl ListOpening {
     }
 
     /// The tallest the list's rows may be before they scroll: `cap`, and no
-    /// more than the room beside the bar less the list's `frame` (its
+    /// more than the room beside the picker less the list's `frame` (its
     /// margins and edge).
     fn max_height(self, cap: f32, frame: f32) -> f32 {
         cap.min(self.room - frame).max(0.0)

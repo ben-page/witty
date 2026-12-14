@@ -1,24 +1,32 @@
-//! Where the workspace switcher's list opens in a window's tab bar: below
-//! the bar from one at the top, above it from one at the bottom (over
-//! neither the tabs nor a bottom menu bar), its left edge on the button's,
-//! at least as wide as the button and as its widest row, and a long list
-//! kept on screen and above the bar, in a short window too.
+//! Where the workspace picker's list opens in a window's tab bar: directly
+//! under the picker from a bar at the top, over wrapped rows of tabs too,
+//! and directly above it from one at the bottom (over no bottom menu bar),
+//! in both tab styles; its left edge on the picker's, at least as wide as
+//! the picker and as its widest row, and a long list kept on screen, in a
+//! short window too.
 
 use egui::{Event, FullOutput, Rect};
-use jetty_config::{MenuPosition, TabPosition, WindowMode};
+use jetty_config::{MenuPosition, TabPosition, TabStyle, WindowMode};
 use jetty_protocol::WorkspaceId;
 
 use super::ClientApp;
-use super::tab_bar_tests::two_tabs;
+use super::tab_bar_tests::with_tabs;
 use super::test_support::{AREA, FrameIn, text, window};
 use crate::command::SwitcherEntry;
 use crate::test_events::click_at;
 
-/// A window for a switcher test: two tabs, switcher mode, the bars where
+/// The most a list may open from the picker's edge, in points: a small gap.
+const NEAR: f32 = 6.0;
+
+/// A window for a switcher test: its tabs, switcher mode, the bars where
 /// they are put, `screen` big, and the switcher's workspaces.
 struct Setup {
     tabs: TabPosition,
     menus: MenuPosition,
+    /// How many tabs the window shows (two unless set).
+    count: u64,
+    /// The tab style (Wrap unless set).
+    style: TabStyle,
     screen: Rect,
     /// The name of the workspace this window shows.
     here: &'static str,
@@ -33,6 +41,8 @@ impl Setup {
         Self {
             tabs,
             menus,
+            count: 2,
+            style: TabStyle::Wrap,
             screen: AREA,
             here: "main",
             others: (1..=others).map(|n| format!("ws {n}")).collect(),
@@ -42,8 +52,10 @@ impl Setup {
     /// Settles the window, clicks the switcher open and lets egui size and
     /// place its list.
     fn open(&self) -> Opened {
-        let mut app = two_tabs();
+        let list: Vec<(u64, u64)> = (1..=self.count).map(|n| (n, n)).collect();
+        let mut app = with_tabs(&list);
         app.ctx.enable_accesskit();
+        app.settings.choose_tab_style(self.style);
         let settings = app.settings.get_mut();
         settings.tabs.position = self.tabs;
         settings.menus.position = self.menus;
@@ -115,44 +127,47 @@ struct Opened {
 }
 
 impl Opened {
-    /// Asserts the list covers none of the window's tabs.
-    fn assert_clear_of_the_tabs(&self) {
-        let tabs = self.app.windows.tab_rects();
-        assert_eq!(tabs.len(), 2, "the tabs are drawn");
-        for t in tabs {
-            assert!(
-                !self.list.intersects(*t),
-                "the list {:?} covers the tab {t:?}",
-                self.list
-            );
-        }
-    }
-
-    /// Asserts the list starts on the button's left edge.
-    fn assert_on_the_button_s_left_edge(&self) {
+    /// Asserts the list opens directly under the picker: its top a small
+    /// gap below the picker's bottom, its left edge on the picker's, inside
+    /// the window.
+    fn assert_under_the_picker(&self, what: &str) {
+        let gap = self.list.top() - self.button.bottom();
         assert!(
-            (self.list.left() - self.button.left()).abs() <= 1.0,
-            "the list {:?} does not start on the button's left edge {:?}",
+            (0.0..=NEAR).contains(&gap),
+            "{what}: the list {:?} does not open just under the picker {:?}",
             self.list,
             self.button
         );
+        self.assert_on_the_picker_s_left_edge(what);
     }
 
-    /// Asserts the list, opened from a bottom tab bar, lies between the
-    /// window's top and the bar's top, its bottom on the bar's.
-    fn assert_on_the_bottom_bar(&self) {
+    /// Asserts the list opens directly above the picker: its bottom a
+    /// small gap above the picker's top, its left edge on the picker's,
+    /// inside the window.
+    fn assert_above_the_picker(&self, what: &str) {
+        let gap = self.button.top() - self.list.bottom();
+        assert!(
+            (0.0..=NEAR).contains(&gap),
+            "{what}: the list {:?} does not open just above the picker {:?}",
+            self.list,
+            self.button
+        );
+        self.assert_on_the_picker_s_left_edge(what);
+    }
+
+    /// Asserts the list starts on the picker's left edge and lies inside
+    /// the window.
+    fn assert_on_the_picker_s_left_edge(&self, what: &str) {
+        assert!(
+            (self.list.left() - self.button.left()).abs() <= 1.0,
+            "{what}: the list {:?} does not start on the picker's left edge {:?}",
+            self.list,
+            self.button
+        );
         let window = self.app.ctx.content_rect();
         assert!(
             window.contains_rect(self.list),
-            "the list {:?} is outside the window {window:?}",
-            self.list
-        );
-        // The tab bar is the first strip below the panes: its top is their
-        // bottom.
-        let bar_top = self.app.mirror.area().bottom();
-        assert!(
-            (self.list.bottom() - bar_top).abs() <= 0.5,
-            "the list {:?} does not end on the tab bar's top {bar_top}",
+            "{what}: the list {:?} is outside the window {window:?}",
             self.list
         );
     }
@@ -180,50 +195,68 @@ fn combo_box_rect(out: &FullOutput) -> Rect {
 }
 
 #[test]
-fn from_a_top_tab_bar_the_list_opens_below_the_bar() {
-    let open = Setup::new(TabPosition::Top, MenuPosition::Top, 2).open();
-    // The tab bar is the last strip above the panes: its bottom is theirs.
-    let bar_bottom = open.app.mirror.area().top();
-    assert!(
-        (open.list.top() - bar_bottom).abs() <= 0.5,
-        "the list {:?} does not start on the tab bar's bottom {bar_bottom}",
-        open.list
-    );
-    open.assert_clear_of_the_tabs();
-    open.assert_on_the_button_s_left_edge();
-}
-
-#[test]
-fn from_a_bottom_tab_bar_the_list_opens_above_the_bar() {
-    let open = Setup::new(TabPosition::Bottom, MenuPosition::Bottom, 2).open();
-    open.assert_on_the_bottom_bar();
-    open.assert_clear_of_the_tabs();
-    open.assert_on_the_button_s_left_edge();
-    assert!(
-        !open.list.intersects(open.file),
-        "the list {:?} covers the menu bar's File {:?}",
-        open.list,
-        open.file
-    );
-}
-
-#[test]
-fn a_long_list_from_a_bottom_tab_bar_stays_on_screen_above_the_bar() {
-    let open = Setup::new(TabPosition::Bottom, MenuPosition::Bottom, 60).open();
-    open.assert_on_the_bottom_bar();
-    open.assert_clear_of_the_tabs();
-}
-
-#[test]
-fn in_a_short_window_a_long_list_fits_the_room_above_a_bottom_tab_bar() {
-    // 200 points tall: less room above the bar than the list's height cap.
-    // 120: less than egui's least scrolled height (64) besides.
-    for height in [200.0, 120.0] {
-        let mut setup = Setup::new(TabPosition::Bottom, MenuPosition::Bottom, 20);
-        setup.screen = window(1200.0, height);
+fn from_a_top_tab_bar_the_list_opens_under_the_picker_over_wrapped_rows() {
+    for style in [TabStyle::Wrap, TabStyle::Scroll] {
+        let mut setup = Setup::new(TabPosition::Top, MenuPosition::Top, 2);
+        setup.count = 30;
+        setup.style = style;
         let open = setup.open();
-        open.assert_on_the_bottom_bar();
-        open.assert_clear_of_the_tabs();
+        if style == TabStyle::Wrap {
+            let under = open
+                .app
+                .windows
+                .tab_rects()
+                .iter()
+                .filter(|t| t.top() >= open.button.bottom())
+                .count();
+            assert!(
+                under > 0,
+                "the tabs must wrap under the picker {:?} for this to mean anything",
+                open.button
+            );
+        }
+        open.assert_under_the_picker(&format!("{style:?}"));
+    }
+}
+
+#[test]
+fn from_a_bottom_tab_bar_the_list_opens_above_the_picker() {
+    for style in [TabStyle::Wrap, TabStyle::Scroll] {
+        let mut setup = Setup::new(TabPosition::Bottom, MenuPosition::Bottom, 2);
+        setup.style = style;
+        let open = setup.open();
+        open.assert_above_the_picker(&format!("{style:?}"));
+        assert!(
+            !open.list.intersects(open.file),
+            "{style:?}: the list {:?} covers the menu bar's File {:?}",
+            open.list,
+            open.file
+        );
+    }
+}
+
+#[test]
+fn a_long_list_from_a_bottom_tab_bar_stays_on_screen_above_the_picker() {
+    let open = Setup::new(TabPosition::Bottom, MenuPosition::Bottom, 60).open();
+    open.assert_above_the_picker("60 workspaces");
+}
+
+#[test]
+fn in_a_short_window_a_long_list_fits_the_room_beside_the_picker() {
+    // 200 points tall: less room beside the picker than the list's height
+    // cap. 120: less than egui's least scrolled height (64) besides.
+    for height in [200.0, 120.0] {
+        for tabs in [TabPosition::Top, TabPosition::Bottom] {
+            let mut setup = Setup::new(tabs, MenuPosition::Bottom, 20);
+            setup.screen = window(1200.0, height);
+            let open = setup.open();
+            let what = format!("{height} tall, tabs {tabs:?}");
+            if tabs == TabPosition::Top {
+                open.assert_under_the_picker(&what);
+            } else {
+                open.assert_above_the_picker(&what);
+            }
+        }
     }
 }
 

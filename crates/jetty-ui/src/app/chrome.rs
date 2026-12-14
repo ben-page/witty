@@ -177,8 +177,9 @@ impl ClientApp {
             .frame(frame)
             .show_separator_line(false)
             .show(ui, |ui| {
-                // The panel clips to its own rect, frame included: the
-                // picker's list opens from that edge.
+                // The panel clips to its own rect, frame included: where
+                // it sits in the window says which way the picker's list
+                // opens.
                 let bar_rect = ui.clip_rect();
                 let width =
                     switcher.then(|| workspace_switcher_width(ui, picker_name(entries, &ws.name)));
