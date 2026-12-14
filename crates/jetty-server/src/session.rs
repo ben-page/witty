@@ -764,9 +764,11 @@ impl<F> Snapshot for F where
 /// session that is not the terminal's damage consumer (`primary`, see
 /// `crate::damage`) copies every row and leaves the damage alone.
 /// `seen_releases` is the session's last value of `sync_releases`; `now` is
-/// the time a synchronized update's deadline is measured against. The update
-/// carries the row starts when it is full or they differ from `sent_starts`,
-/// the last this session wrote for the terminal; otherwise `None`.
+/// the time a synchronized update's deadline is measured against; while one
+/// holds the terminal nothing is sent, not even a full update the session
+/// owes (`needs_full` stays set). The update carries the row starts when it
+/// is full or they differ from `sent_starts`, the last this session wrote for
+/// the terminal; otherwise `None`.
 fn snapshot(
     mut st: TermGuard<'_>,
     id: TerminalId,
@@ -795,6 +797,13 @@ fn snapshot(
     };
     // After `take_damage`, which may release an overdue update itself.
     *seen_releases = st.sync_releases();
+    // Still mid synchronized update with no frame owed: a full update this
+    // session owes waits too (`needs_full` stays), or it would show the
+    // half-drawn frame. The update's end, or the reader's flush at its
+    // deadline, marks the terminal again.
+    if kind == DamageKind::None && st.sync_deadline().is_some_and(|deadline| deadline > now) {
+        return None;
+    }
     if *needs_full {
         s.rows.clear();
         s.rows.extend(0..rows);
@@ -977,6 +986,46 @@ mod tests {
             .is_none(),
             "no further release: the new update keeps the frame"
         );
+    }
+
+    /// A session owed a full update (newly shown, or an update was dropped)
+    /// still keeps the frame mid synchronized update, consumer or not, and
+    /// sends the full update once the update ends.
+    #[test]
+    fn a_full_update_waits_for_a_synchronized_update_to_end() {
+        for primary in [true, false] {
+            let state = SharedTerm::new(TermState::new(10, 3, 0));
+            let t = TerminalId::from(1);
+            let mut s = scratch();
+            let now = Instant::now();
+            state.with(|s| s.feed(b"ab\x1b[?2026hX", now, &mut EventBatch::new()));
+            let (mut full, mut seen) = (true, 0);
+            assert!(
+                snapshot(
+                    lock(&state),
+                    t,
+                    (&mut full, &mut seen, primary, &[]),
+                    1,
+                    now,
+                    &mut s
+                )
+                .is_none(),
+                "primary {primary}: held, nothing sent mid-update"
+            );
+            assert!(full, "primary {primary}: the full update is still owed");
+            state.with(|s| s.feed(b"Y\x1b[?2026l", now, &mut EventBatch::new()));
+            let u = snapshot(
+                lock(&state),
+                t,
+                (&mut full, &mut seen, primary, &[]),
+                2,
+                now,
+                &mut s,
+            )
+            .expect("the update's end sends the frame");
+            assert!(u.full && u.changed.len() == 3, "primary {primary}: {u:?}");
+            assert!(!full);
+        }
     }
 
     fn fake_update(rows: u16) -> TermUpdate {
