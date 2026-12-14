@@ -177,6 +177,10 @@ struct Spec {
     /// only where it is short: a step toward the text that may sit on the
     /// far side of one of them.
     beside: &'static [Role],
+    /// Roles this one keeps `gap` from its own way where the range leaves
+    /// room past them, and not where it does not: the workspace picker from
+    /// the selected tab, which it meets at white on a white terminal.
+    apart_if_room: &'static [Role],
     /// The ΔL kept free for what steps from this role: under white for
     /// [`Role::Sunk`], beyond it toward the text for a pointer state.
     room: f32,
@@ -196,6 +200,7 @@ const fn stack(role: Role, parent: Role, step: f32) -> Spec {
         gap: MIN_SURFACE_GAP,
         quiet: &[],
         beside: &[],
+        apart_if_room: &[],
         room: 0.0,
         text: true,
     }
@@ -250,12 +255,29 @@ impl Spec {
         full.chain(self.quiet.iter().map(|&r| (r, QUIET_EDGE_GAP)))
     }
 
-    /// Each role this one keeps apart from, with its gap and whether the
-    /// role may sit on either side of it.
-    fn all_gaps(&self) -> impl Iterator<Item = (Role, f32, bool)> + '_ {
-        let own = self.gaps().map(|(r, gap)| (r, gap, false));
-        own.chain(self.beside.iter().map(|&r| (r, self.gap, true)))
+    /// Each role this one keeps apart from, with its gap and the side it
+    /// keeps it on.
+    fn all_gaps(&self) -> impl Iterator<Item = (Role, f32, Side)> + '_ {
+        let own = self.gaps().map(|(r, gap)| (r, gap, Side::Own));
+        let either = self.beside.iter().map(|&r| (r, self.gap, Side::Either));
+        let room = self
+            .apart_if_room
+            .iter()
+            .map(|&r| (r, self.gap, Side::IfRoom));
+        own.chain(either).chain(room)
     }
+}
+
+/// The side of another role a role keeps its gap on (see [`Spec`]'s lists).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Side {
+    /// Past it the role's own way ([`Spec::apart`], [`Spec::quiet`]).
+    Own,
+    /// Either side ([`Spec::beside`]).
+    Either,
+    /// Past it the role's own way where the range has room; else no gap
+    /// ([`Spec::apart_if_room`]).
+    IfRoom,
 }
 
 use Role as R;
@@ -328,10 +350,19 @@ const TABLE: [Spec; COUNT - 1] = [
     // text would not read) and away from it, lighter, on a light one. On
     // white it stops at white, the selected tab's colour; its edge, corners
     // and name tell them apart.
-    toward(R::Picker, R::Tab, 0.09)
-        .light(-0.08)
-        .apart(&[R::Well, R::Tab]),
-    toward(R::PickerHover, R::Picker, 0.025).apart(&[R::Picker]),
+    Spec {
+        apart_if_room: &[R::TabActive],
+        ..toward(R::Picker, R::Tab, 0.09)
+            .light(-0.08)
+            .apart(&[R::Well, R::Tab])
+    },
+    // Hovered or open, a step further the picker's way: lighter on both
+    // polarities, or, with no room under white, the other side of the picker;
+    // clear of every tab fill and the bar on either side.
+    Spec {
+        beside: &[R::Picker, R::TabActive, R::TabHover, R::Tab, R::Well],
+        ..toward(R::PickerHover, R::Picker, 0.025).light(-0.025)
+    },
     // The activity panel's "N commands" pill at rest and hovered, and the
     // Overview's selected header and rows: the tab fills from before the bar
     // shade followed the polarity, on the old recess.
@@ -539,7 +570,7 @@ fn way(spec: &Spec, l: f32, parent: f32, dark: bool) -> f32 {
 /// Whether a role rendered at lightness `m` keeps [`MIN_SURFACE_GAP`] from
 /// its parent (a raised or recessed surface) and its own gap from each role
 /// it keeps apart from (beyond it the role's `way`, for a step toward or
-/// away from the text).
+/// away from the text), on the side each list says ([`Side`]).
 fn keeps_its_gaps(
     spec: &Spec,
     m: f32,
@@ -553,10 +584,12 @@ fn keeps_its_gaps(
     if elevation && (m - parent).abs() < MIN_SURFACE_GAP {
         return false;
     }
-    spec.all_gaps().all(|(other, gap, either)| {
-        let off = m - ls[other as usize];
-        match spec.how {
-            Move::Toward if !either => way * off >= gap,
+    spec.all_gaps().all(|(other, gap, side)| {
+        let o = ls[other as usize];
+        let off = m - o;
+        match (spec.how, side) {
+            (_, Side::IfRoom) if !(0.0..=1.0).contains(&(o + way * gap)) => true,
+            (Move::Toward, Side::Own | Side::IfRoom) => way * off >= gap,
             _ => off.abs() >= gap,
         }
     })
@@ -582,17 +615,18 @@ fn place(spec: &Spec, ls: &[f32; COUNT], dark: bool) -> f32 {
         }
     };
     let way = way(spec, l, parent, dark);
-    for (other, gap, either) in spec.all_gaps() {
+    for (other, gap, side) in spec.all_gaps() {
         let o = ls[other as usize];
         let need = gap + SLACK;
-        let short = match spec.how {
+        let pushed = o + way * need;
+        let short = match (spec.how, side) {
+            (_, Side::IfRoom) if !(0.0..=1.0).contains(&pushed) => false,
             // Each push only moves the role's own way, so a gap already
             // kept stays kept.
-            Move::Toward if !either => way * (l - o) < need,
+            (Move::Toward, Side::Own | Side::IfRoom) => way * (l - o) < need,
             _ => (l - o).abs() < need,
         };
         if short {
-            let pushed = o + way * need;
             l = if (0.0..=1.0).contains(&pushed) {
                 pushed
             } else {

@@ -53,6 +53,10 @@ fn surface_pairs(c: &ChromeColors, bg: Color32) -> Vec<(&'static str, Color32, C
         // The workspace picker on the tab bar, beside a resting tab.
         ("picker/well", c.picker, c.well),
         ("picker/tab", c.picker, c.tab),
+        // The picker hovered or open, on the bar beside the tabs.
+        ("picker_hover/well", c.picker_hover, c.well),
+        ("picker_hover/tab", c.picker_hover, c.tab),
+        ("picker_hover/tab_hover", c.picker_hover, c.tab_hover),
         // A selected header or row in a card, over the card's body and its
         // header strip.
         ("selection/card", c.selection, c.card),
@@ -325,6 +329,32 @@ fn the_settings_pane_and_the_overview_cards_keep_their_depth() {
         }
         assert!(card > pane, "{name}: card {card:.3}, sheet {pane:.3}");
     }
+}
+
+#[test]
+fn the_picker_stands_apart_from_the_active_tab_where_there_is_room() {
+    // At rest, hovered or open. On a light scheme the picker is lighter than
+    // the active tab (the terminal's colour), so it has room only where the
+    // terminal is not near white; a white picker on a white terminal is told
+    // apart by its edge, corners and name.
+    let greys = (0..=255_u8).map(|g| (format!("#{g:02x}{g:02x}{g:02x}"), on(Rgb(g, g, g))));
+    let (mut checked, mut misses) = (0, Vec::new());
+    for (name, s) in all_schemes().into_iter().chain(greys) {
+        let c = chrome_colors(&s);
+        // Room for the picker's gap (and its rounding) under white.
+        if !c.dark && lightness(s.background) > 0.98 {
+            continue;
+        }
+        checked += 1;
+        for (what, f) in [("picker", c.picker), ("picker_hover", c.picker_hover)] {
+            let d = gap(f, c.tab_active);
+            if d < MIN_SURFACE_GAP {
+                misses.push(format!("{name}: {what}/tab_active ΔL {d:.4}"));
+            }
+        }
+    }
+    assert!(checked >= 250, "checked {checked} schemes");
+    assert!(misses.is_empty(), "{} misses: {misses:#?}", misses.len());
 }
 
 #[test]
