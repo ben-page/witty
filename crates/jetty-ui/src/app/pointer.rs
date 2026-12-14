@@ -13,7 +13,10 @@
 //! A release the window does not see (a lost release, a focus loss, a dialog
 //! or the Overview over the panes) ends every drag and releases every held
 //! press as the release would; a focus loss counts where its event falls
-//! among the presses.
+//! among the presses (a press before it ends, a press after it starts its
+//! drag). The selection drag settles as its release would: a drag is offered
+//! as PRIMARY, an empty click is cleared, and a word span still on its way is
+//! offered when it arrives. Only select mode taking over ends it unsettled.
 //!
 //! `report` holds the mouse reports sent to programs and the release of held
 //! presses; `hit` the hit tests (the layer, pane, separator and cell under the
