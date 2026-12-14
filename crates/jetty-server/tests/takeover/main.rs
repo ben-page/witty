@@ -16,7 +16,10 @@ use jetty_persist::JsonLayoutStore;
 use jetty_protocol::{AttachTo, ClientMsg, TerminalId};
 use jetty_pty::testing::ScriptedSpawner;
 use jetty_server::ServerError;
-use support::{Call, PanicOnSpawn, calls, held_of, layout, saved_held, saved_ids, start, start_on};
+use support::{
+    Call, PanicOnSpawn, calls, held_of, layout, saved_held, saved_ids, start, start_on,
+    start_partial,
+};
 
 #[test]
 fn orphans_are_taken_over_in_their_saved_places_and_the_rest_recovered() {
@@ -69,6 +72,24 @@ fn orphans_are_taken_over_in_their_saved_places_and_the_rest_recovered() {
         !log.iter().any(|c| matches!(c, Call::Register(_))),
         "{log:?}"
     );
+}
+
+/// The keeper's list is not whole (its answer came late): the fresh shell in 6's place gets a new id, so 6 stays free
+/// for an orphan that is still to come (#438). The orphan that did come is in its place.
+#[test]
+fn an_incomplete_orphan_list_leaves_saved_ids_free() {
+    let state = tempfile::tempdir().expect("state dir");
+    JsonLayoutStore::new(state.path())
+        .save(&layout())
+        .expect("save");
+    let spawner = ScriptedSpawner::new();
+    let (server, _log, _exits) = start_partial(state.path(), &spawner, &[5]);
+    let mut c = server.connect();
+    let ws = c.wait_workspace(|w| !w.tabs.is_empty());
+    let panes = leaves(&ws.tabs[0]);
+    assert_eq!(panes[0], 5, "taken over in place");
+    assert_ne!(panes[1], 6, "a fresh shell, under a new id: {panes:?}");
+    assert_eq!(spawner.specs().len(), 1, "one shell started, for 6's place");
 }
 
 #[test]

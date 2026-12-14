@@ -160,6 +160,9 @@ pub(crate) struct Router {
     layouts: LayoutSaver,
     /// The layouts loaded at start, restored when the router starts.
     to_restore: Option<jetty_core::SavedLayout>,
+    /// Whether the keeper's list of orphans was whole (see `TakenOrphans`); false makes the restore reserve every
+    /// saved terminal id.
+    orphans_whole: bool,
     /// Every terminal, and what is kept per terminal.
     terminals: Terminals,
     /// Every window, empty window and tray helper, and what was last sent to
@@ -264,6 +267,7 @@ impl Router {
             persist,
             layouts: LayoutSaver::new(SAVE_DELAY),
             to_restore: Some(to_restore),
+            orphans_whole: true,
             terminals: Terminals::new(cfg.spawner, cfg.keeper, shells, tx),
             connections: Connections::new(cfg.intervals.close_grace),
             overview: Overview::new(cfg.intervals.view_pace),

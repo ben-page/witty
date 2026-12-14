@@ -35,8 +35,8 @@ use jetty_protocol::{
 };
 use jetty_pty::testing::ScriptedSpawner;
 use jetty_server::{
-    BindOwn, Listeners, Orphan, Served, ServerConfig, ServerLocks, TakeIncomplete, TakeoverStage,
-    TerminalKeeper, Upgrade,
+    BindOwn, Listeners, Orphan, Served, ServerConfig, ServerLocks, TakeIncomplete, TakenOrphans,
+    TakeoverStage, TerminalKeeper, Upgrade,
 };
 
 /// What the keeper was asked, in order.
@@ -90,9 +90,12 @@ impl TerminalKeeper for Keeper {
         self.call(Call::Close(id.get()));
     }
 
-    fn take_orphans(&self) -> Vec<Orphan> {
+    fn take_orphans(&self) -> TakenOrphans {
         self.call(Call::TakeOrphans);
-        Vec::new()
+        TakenOrphans {
+            orphans: Vec::new(),
+            whole: true,
+        }
     }
 
     fn keeps(&self) -> bool {

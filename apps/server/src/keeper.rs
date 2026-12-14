@@ -40,7 +40,7 @@ use jetty_platform::{
 };
 use jetty_protocol::handoff::TAKEOVER_PROTO;
 use jetty_protocol::keeper::{FromKeeper, KEEPER_MAX_PACKET, KEEPER_PROTO, Role, ToKeeper, encode};
-use jetty_server::{BUILD, KeeperEvents, Orphan, TakeIncomplete, TerminalKeeper};
+use jetty_server::{BUILD, KeeperEvents, Orphan, TakeIncomplete, TakenOrphans, TerminalKeeper};
 
 /// How long the server waits for the keeper's `Welcome`.
 pub(crate) const HELLO_WAIT: Duration = Duration::from_secs(2);
@@ -385,7 +385,7 @@ impl TerminalKeeper for KeeperLink {
         self.queue(ToKeeper::Close { terminal }, Vec::new());
     }
 
-    fn take_orphans(&self) -> Vec<Orphan> {
+    fn take_orphans(&self) -> TakenOrphans {
         self.take_orphans_by(Instant::now() + ORPHANS_WAIT)
     }
 

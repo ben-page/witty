@@ -27,7 +27,9 @@ fn take_orphans_returns_each_orphan_and_its_exit_code_follows() {
         &[master.as_fd(), pidfd.as_fd()],
     );
     fake.send(&FromKeeper::OrphansDone, &[]);
-    let orphans = taking.join().expect("take_orphans");
+    let taken = taking.join().expect("take_orphans");
+    assert!(taken.whole, "the keeper ended the list");
+    let orphans = taken.orphans;
     assert_eq!(orphans.len(), 1);
     let orphan = &orphans[0];
     assert_eq!((orphan.id, orphan.pid), (t(5), 77));
@@ -61,8 +63,15 @@ fn take_orphans_returns_what_came_by_its_wait() {
         thread::sleep(Duration::from_millis(5));
     }
     // No `OrphansDone`.
-    let orphans = link.take_orphans_by(Instant::now());
-    assert_eq!(orphans.iter().map(|o| o.id).collect::<Vec<_>>(), [t(9)]);
+    let taken = link.take_orphans_by(Instant::now());
+    assert!(
+        !taken.whole,
+        "no OrphansDone: the list is not known to be whole"
+    );
+    assert_eq!(
+        taken.orphans.iter().map(|o| o.id).collect::<Vec<_>>(),
+        [t(9)]
+    );
     assert_eq!(fake.recv_plain(), ToKeeper::TakeOrphans);
 }
 
@@ -75,7 +84,7 @@ fn an_orphan_that_comes_after_the_take_is_closed() {
         thread::spawn(move || link.take_orphans_by(Instant::now()))
     };
     assert_eq!(fake.recv_plain(), ToKeeper::TakeOrphans);
-    assert!(taking.join().expect("take_orphans").is_empty());
+    assert!(taking.join().expect("take_orphans").orphans.is_empty());
 
     let (master, pidfd, mut reads) = pipe();
     fake.send(

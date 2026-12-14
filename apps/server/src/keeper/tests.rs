@@ -213,7 +213,7 @@ fn a_keeper_that_goes_is_reported_once_and_the_link_then_does_nothing() {
         &[master.as_fd(), pidfd.as_fd()],
     );
     fake.send(&FromKeeper::OrphansDone, &[]);
-    let orphans = taking.join().expect("take_orphans");
+    let orphans = taking.join().expect("take_orphans").orphans;
 
     drop(fake);
     assert_eq!(lost.recv_timeout(LIVENESS), Ok(()), "the loss reported");
@@ -223,7 +223,7 @@ fn a_keeper_that_goes_is_reported_once_and_the_link_then_does_nothing() {
     link.register(t(4), 40, (r, w));
     link.close(t(4));
     let started = Instant::now();
-    assert!(link.take_orphans().is_empty());
+    assert!(link.take_orphans().orphans.is_empty());
     assert!(started.elapsed() < ORPHANS_WAIT, "it waited for nobody");
     assert!(!link.finish(FINISH_WAIT), "nobody handled anything");
     assert!(
@@ -295,7 +295,7 @@ fn a_failed_send_reports_the_link_lost_once_and_ends_it() {
     assert!(fake.recv().is_none(), "the link was not shut down");
     link.close(t(2));
     let started = Instant::now();
-    assert!(link.take_orphans().is_empty());
+    assert!(link.take_orphans().orphans.is_empty());
     assert!(started.elapsed() < ORPHANS_WAIT, "it waited for nobody");
     assert!(
         lost.recv_timeout(Duration::from_millis(200)).is_err(),

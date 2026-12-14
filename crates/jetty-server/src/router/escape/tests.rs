@@ -15,7 +15,7 @@ use jetty_pty::testing::TerminalScript;
 use crate::listener::ListenPlan;
 use crate::router::test_support::{self, KeeperCall, RouterHarness};
 use crate::router::{Router, RouterEnd, RouterMsg};
-use crate::{Orphan, ServerConfig, TerminalKeeper};
+use crate::{ServerConfig, TakenOrphans, TerminalKeeper};
 
 /// What a test reads of a router's two terminals once the router is gone.
 struct Watch {
@@ -126,8 +126,11 @@ impl TerminalKeeper for PanickingKeeper {
         self.0.fetch_add(1, Ordering::SeqCst);
     }
 
-    fn take_orphans(&self) -> Vec<Orphan> {
-        Vec::new()
+    fn take_orphans(&self) -> TakenOrphans {
+        TakenOrphans {
+            orphans: Vec::new(),
+            whole: true,
+        }
     }
 
     fn keeps(&self) -> bool {

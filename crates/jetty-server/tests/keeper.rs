@@ -16,7 +16,7 @@ use common::{TestServer, args, attach, attach_with, leaves, poll_until};
 use jetty_core::TerminalId as CoreTerminalId;
 use jetty_protocol::{AttachTo, ClientMsg, LaunchPlace, LaunchSpec};
 use jetty_pty::PtySpawner;
-use jetty_server::{ExitWaits, KEEPER_LOST_NOTICE, KeeperEvents, Orphan, TerminalKeeper};
+use jetty_server::{ExitWaits, KEEPER_LOST_NOTICE, KeeperEvents, TakenOrphans, TerminalKeeper};
 use jetty_term::ports::{
     PtyError, SharedTerm, SpawnSpec, TerminalIo, TerminalSink, TerminalSpawner,
 };
@@ -80,8 +80,11 @@ impl TerminalKeeper for RecordingKeeper {
         self.held.lock().expect("held").remove(&id.get());
     }
 
-    fn take_orphans(&self) -> Vec<Orphan> {
-        Vec::new()
+    fn take_orphans(&self) -> TakenOrphans {
+        TakenOrphans {
+            orphans: Vec::new(),
+            whole: true,
+        }
     }
 
     fn keeps(&self) -> bool {

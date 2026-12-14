@@ -42,7 +42,7 @@ use jetty_protocol::{
 use jetty_pty::PAUSE_WAIT;
 use jetty_pty::testing::ScriptedSpawner;
 use jetty_server::{
-    KeeperEvents, NoAgents, Orphan, Served, ServerConfig, ServerLocks, TerminalKeeper,
+    KeeperEvents, NoAgents, Served, ServerConfig, ServerLocks, TakenOrphans, TerminalKeeper,
 };
 
 /// The newer client the keeper names: every window relaunches as it.
@@ -109,8 +109,11 @@ impl TerminalKeeper for InfoKeeper {
     fn close(&self, id: jetty_core::TerminalId) {
         self.closed.lock().expect("closed").push(id.get());
     }
-    fn take_orphans(&self) -> Vec<Orphan> {
-        Vec::new()
+    fn take_orphans(&self) -> TakenOrphans {
+        TakenOrphans {
+            orphans: Vec::new(),
+            whole: true,
+        }
     }
     fn keeps(&self) -> bool {
         false

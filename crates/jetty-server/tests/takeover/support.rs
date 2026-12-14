@@ -12,7 +12,7 @@ use jetty_core::{
 };
 use jetty_protocol::TerminalId;
 use jetty_pty::testing::ScriptedSpawner;
-use jetty_server::{Orphan, TerminalKeeper};
+use jetty_server::{Orphan, TakenOrphans, TerminalKeeper};
 use jetty_term::ports::{
     AdoptSpec, PtyError, SpawnSpec, TerminalIo, TerminalSink, TerminalSpawner,
 };
@@ -31,6 +31,8 @@ pub(super) enum Call {
 /// A keeper holding orphans for the server it starts, and recording what it is asked.
 pub(super) struct OrphanKeeper {
     orphans: Mutex<Vec<Orphan>>,
+    /// Whether the list it hands over is whole.
+    whole: bool,
     log: Log,
 }
 
@@ -43,9 +45,12 @@ impl TerminalKeeper for OrphanKeeper {
         self.log.lock().expect("log").push(Call::Close(id.get()));
     }
 
-    fn take_orphans(&self) -> Vec<Orphan> {
+    fn take_orphans(&self) -> TakenOrphans {
         self.log.lock().expect("log").push(Call::TakeOrphans);
-        std::mem::take(&mut *self.orphans.lock().expect("orphans"))
+        TakenOrphans {
+            orphans: std::mem::take(&mut *self.orphans.lock().expect("orphans")),
+            whole: self.whole,
+        }
     }
 
     fn keeps(&self) -> bool {
@@ -166,10 +171,34 @@ pub(super) fn start_on(
     spawner: Arc<dyn TerminalSpawner>,
     ids: &[u64],
 ) -> (TestServer, Log, Vec<Sender<Option<i32>>>) {
+    start_listed(state, spawner, ids, true)
+}
+
+/// Like [`start`], the keeper's list of orphans not whole: it ended after its wait, before the keeper finished.
+pub(super) fn start_partial(
+    state: &std::path::Path,
+    spawner: &Arc<ScriptedSpawner>,
+    ids: &[u64],
+) -> (TestServer, Log, Vec<Sender<Option<i32>>>) {
+    start_listed(
+        state,
+        Arc::clone(spawner) as Arc<dyn TerminalSpawner>,
+        ids,
+        false,
+    )
+}
+
+fn start_listed(
+    state: &std::path::Path,
+    spawner: Arc<dyn TerminalSpawner>,
+    ids: &[u64],
+    whole: bool,
+) -> (TestServer, Log, Vec<Sender<Option<i32>>>) {
     let (held, exits) = orphans(ids);
     let log = Arc::new(Mutex::new(Vec::new()));
     let keeper = Arc::new(OrphanKeeper {
         orphans: Mutex::new(held),
+        whole,
         log: Arc::clone(&log),
     });
     let (server, _unused) = TestServer::scripted_in(state, move |cfg| {

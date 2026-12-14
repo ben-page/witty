@@ -22,7 +22,7 @@ use jetty_term::ports::{
 use super::{Moment, Router, RouterMsg, Wake};
 use crate::client::{ClientLink, Hangup, Inbox, Latest, Outgoing, outbox};
 use crate::damage::ClientDamage;
-use crate::{LiveSettings, Orphan, QueueBudget, ServerConfig, TerminalKeeper};
+use crate::{LiveSettings, Orphan, QueueBudget, ServerConfig, TakenOrphans, TerminalKeeper};
 
 /// Bounds a unit test's own wait, so a hang fails instead of stalling.
 pub(crate) const LIVENESS: Duration = Duration::from_secs(20);
@@ -136,8 +136,11 @@ impl TerminalKeeper for RecordingKeeper {
         self.0.0.lock().push(KeeperCall::Close(id));
     }
 
-    fn take_orphans(&self) -> Vec<Orphan> {
-        Vec::new()
+    fn take_orphans(&self) -> TakenOrphans {
+        TakenOrphans {
+            orphans: Vec::new(),
+            whole: true,
+        }
     }
 
     fn keeps(&self) -> bool {
@@ -524,13 +527,14 @@ impl TerminalKeeper for OrphanKeeper {
         self.calls.0.lock().push(KeeperCall::Close(id));
     }
 
-    fn take_orphans(&self) -> Vec<Orphan> {
+    fn take_orphans(&self) -> TakenOrphans {
         let null = || -> std::os::fd::OwnedFd {
             std::fs::File::open("/dev/null").expect("/dev/null").into()
         };
         let ids = std::mem::take(&mut *self.ids.lock());
         let mut exits = self.exits.lock();
-        ids.into_iter()
+        let orphans = ids
+            .into_iter()
             .map(|id| {
                 let (tx, exit) = crossbeam_channel::unbounded();
                 exits.push(tx);
@@ -542,7 +546,11 @@ impl TerminalKeeper for OrphanKeeper {
                     exit,
                 }
             })
-            .collect()
+            .collect();
+        TakenOrphans {
+            orphans,
+            whole: true,
+        }
     }
 
     fn keeps(&self) -> bool {

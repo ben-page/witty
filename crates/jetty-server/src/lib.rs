@@ -62,7 +62,8 @@ pub use error::ServerError;
 pub use helper::{HelperEnd, HelperExit, HelperLauncher};
 pub use intervals::{Intervals, REATTACH_WAIT, RELAUNCH_FLUSH, TAKEOVER_STATE_WAIT};
 pub use keeper::{
-    KEEPER_LOST_NOTICE, KeeperEvents, NoKeeper, Orphan, TakeIncomplete, TerminalKeeper,
+    KEEPER_LOST_NOTICE, KeeperEvents, NoKeeper, Orphan, TakeIncomplete, TakenOrphans,
+    TerminalKeeper,
 };
 pub use listener::HANDSHAKE_TIMEOUT;
 pub use persist::STORE_WAIT;

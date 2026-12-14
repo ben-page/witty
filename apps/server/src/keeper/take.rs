@@ -8,7 +8,7 @@ use std::time::Instant;
 
 use crossbeam_channel::RecvTimeoutError;
 use jetty_protocol::keeper::ToKeeper;
-use jetty_server::{Orphan, TakeIncomplete};
+use jetty_server::{Orphan, TakeIncomplete, TakenOrphans};
 
 use super::{KeeperLink, Queue};
 
@@ -75,12 +75,16 @@ impl Queue {
 }
 
 impl KeeperLink {
-    /// [`TerminalKeeper::take_orphans`], waiting until `deadline`: what came by then, the list ended or not. Once
-    /// it returns, an orphan that comes later is closed in the keeper, never taken over ([`Queue::close_late`]).
-    pub(super) fn take_orphans_by(&self, deadline: Instant) -> Vec<Orphan> {
-        let (taken, _whole) = self.wait_for_orphans(ToKeeper::TakeOrphans, deadline);
+    /// [`TerminalKeeper::take_orphans`], waiting until `deadline`: what came by then, and whether the keeper ended
+    /// the list. Once it returns, an orphan that comes later is closed in the keeper, never taken over
+    /// ([`Queue::close_late`]).
+    pub(super) fn take_orphans_by(&self, deadline: Instant) -> TakenOrphans {
+        let (orphans, whole) = self.wait_for_orphans(ToKeeper::TakeOrphans, deadline);
         self.stop_taking(Late::Close);
-        taken
+        TakenOrphans {
+            orphans,
+            whole: whole.is_ok(),
+        }
     }
 
     /// [`TerminalKeeper::take_terminals`], waiting until `deadline`. Once it returns, an orphan that comes later is

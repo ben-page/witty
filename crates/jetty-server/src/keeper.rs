@@ -31,8 +31,9 @@ pub trait TerminalKeeper: Send + Sync {
     /// copies close too. Sent before the server kills the terminal.
     fn close(&self, id: TerminalId);
     /// The terminals a server that exited left with the keeper, now this server's to take over, each with what the
-    /// keeper held for it. Waits a bounded time for the keeper's answer and returns what came by then.
-    fn take_orphans(&self) -> Vec<Orphan>;
+    /// keeper held for it. Waits a bounded time for the keeper's answer and returns what came by then, and
+    /// whether the list was whole.
+    fn take_orphans(&self) -> TakenOrphans;
     /// Whether the keeper keeps the terminals registered with it now: its link is up, so the programs outlive this
     /// process and a server it restarts takes them over. When it does, a panic no terminal is blamed for ends
     /// none of them: the server exits as after a crash, leaving them to the keeper.
@@ -72,6 +73,16 @@ pub trait TerminalKeeper: Send + Sync {
 #[error("the keeper's list of terminals is incomplete: {0}")]
 pub struct TakeIncomplete(pub String);
 
+/// What [`TerminalKeeper::take_orphans`] brought: the orphans, and whether the keeper's list of them was whole.
+#[derive(Debug)]
+pub struct TakenOrphans {
+    /// The orphans that came by the wait.
+    pub orphans: Vec<Orphan>,
+    /// `false` when the keeper's answer did not end in time or the keeper is gone: more orphans may come later, so
+    /// the restore keeps every saved terminal id free for them (`Model::restore_reserving`).
+    pub whole: bool,
+}
+
 /// A terminal a crashed server left with the keeper, handed to this server to take over.
 #[derive(Debug)]
 pub struct Orphan {
@@ -99,8 +110,11 @@ impl TerminalKeeper for NoKeeper {
 
     fn close(&self, _id: TerminalId) {}
 
-    fn take_orphans(&self) -> Vec<Orphan> {
-        Vec::new()
+    fn take_orphans(&self) -> TakenOrphans {
+        TakenOrphans {
+            orphans: Vec::new(),
+            whole: true,
+        }
     }
 
     fn keeps(&self) -> bool {

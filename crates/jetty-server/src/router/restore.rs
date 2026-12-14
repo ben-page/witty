@@ -15,7 +15,13 @@ impl Router {
     /// to take over. Called once, as the router starts: the keeper's answer is the one wait before the loop
     /// (bounded by the keeper link).
     pub(super) fn take_orphans(&mut self) {
-        let taken = self.terminals.take_orphans();
+        let (taken, whole) = self.terminals.take_orphans();
+        self.orphans_whole = whole;
+        if !whole {
+            tracing::warn!(
+                "the keeper's list of orphans was not whole; saved terminal ids stay free for late ones"
+            );
+        }
         if taken > 0 {
             tracing::info!(
                 terminals = taken,
@@ -39,8 +45,14 @@ impl Router {
         let count = saved.workspaces.len();
         let (model, agents) = (&mut self.model, &self.agents);
         let resume = |a: &_, s: &_| agents.resume_command(a, s);
+        let (whole, now) = (self.orphans_whole, self.now.unix);
         let Some(fx) = contained("restoring the saved layouts", || {
-            model.restore(saved, &adopted, &resume, self.now.unix)
+            // A list that is not whole leaves every saved id free: a late orphan may still come for it.
+            if whole {
+                model.restore(saved, &adopted, &resume, now)
+            } else {
+                model.restore_reserving(saved, &adopted, &resume, now)
+            }
         }) else {
             // A file that makes the restore panic must not make every later start panic: it is replaced by an
             // empty one.
