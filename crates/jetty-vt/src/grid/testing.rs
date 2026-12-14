@@ -220,6 +220,13 @@ fn row_parts(row: &Row) -> RowParts {
 fn check_pairs(row: &Row, which: &str) {
     let cells = row.cells();
     for (col, cell) in cells.iter().enumerate() {
+        let text = row.zero_width(col);
+        assert_eq!(
+            cell.has_extras(),
+            !text.is_empty(),
+            "{which}: cell {col} has the extras bit {} but zero-width text {text:?}",
+            cell.has_extras()
+        );
         match cell.kind() {
             CellKind::Wide => assert_eq!(
                 cells.get(col + 1).map(|c| c.kind()),
@@ -276,6 +283,31 @@ mod tests {
             3,
             Cell::new('中', StyleId::DEFAULT).with_kind(CellKind::Wide),
         );
+        check_invariants(&grid);
+    }
+
+    #[test]
+    #[should_panic(expected = "has the extras bit")]
+    fn check_invariants_rejects_an_extras_bit_without_zero_width_text() {
+        let mut grid = grid(4, 1, 0, &["ab"]);
+        let cells = grid.rows[0].cells_mut();
+        cells[1] = cells[1].with_extras(true);
+        check_invariants(&grid);
+    }
+
+    #[test]
+    #[should_panic(expected = "has the extras bit")]
+    fn check_invariants_rejects_zero_width_text_without_its_extras_bit() {
+        let mut grid = grid(4, 1, 0, &["a\u{301}b"]);
+        let cells = grid.rows[0].cells_mut();
+        cells[0] = cells[0].with_extras(false);
+        check_invariants(&grid);
+    }
+
+    #[test]
+    fn check_invariants_accepts_a_mark_on_a_wide_cell() {
+        let grid = grid(5, 1, 0, &["a中\u{301}b>+"]);
+        assert!(grid.rows[0].cells()[1].has_extras());
         check_invariants(&grid);
     }
 

@@ -52,8 +52,17 @@ fn run(seed: u64, check: impl Fn(&Terminal, usize)) {
     let now = Instant::now();
     for index in 0..STEPS {
         let step = Step::generate(&mut rng);
+        let len_before = primary_history_len(&terminal);
         let outcome = panic::catch_unwind(AssertUnwindSafe(|| {
             step.apply(&mut terminal, now);
+            if !matches!(step, Step::Resize(_)) {
+                // Only a resize's reflow may leave history over its cap; a feed or a scroll never grows it past.
+                let len = primary_history_len(&terminal);
+                assert!(
+                    len <= SCROLLBACK.max(len_before),
+                    "history holds {len} rows, over max(cap {SCROLLBACK}, {len_before} before the step)"
+                );
+            }
             check(&terminal, index);
         }));
         if let Err(payload) = outcome {
@@ -131,6 +140,17 @@ fn check_invariants(terminal: &Terminal) {
         "the viewport is {offset} rows into a history of {held}"
     );
     state.viewport.check_anchor(terminal.grid());
+}
+
+/// The primary screen's history length, whichever screen is showing.
+fn primary_history_len(terminal: &Terminal) -> usize {
+    terminal
+        .state
+        .screens
+        .get(ScreenKind::Primary)
+        .grid
+        .history()
+        .len()
 }
 
 /// Panics where reflowing the primary grid to `cols` columns, as the resize about to run does, differs from the full
