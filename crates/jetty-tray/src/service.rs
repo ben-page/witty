@@ -112,7 +112,12 @@ pub struct TrayService<N: Notifier, T: TrayIcon, L: Launcher, W: ConfigWriter> {
     shown_record: Option<ShownRecord>,
     /// Makes a token for a click the host gave none for.
     click_token: Box<dyn ClickToken>,
+    /// [`TrayService::with_timer`]'s timer.
+    timer: Timer,
 }
+
+/// A timer: a channel that fires once at or after the deadline, in the clock's time.
+type Timer = Box<dyn Fn(Instant) -> Receiver<Instant> + Send>;
 
 impl<N, T, L, W> TrayService<N, T, L, W>
 where
@@ -148,6 +153,7 @@ where
             settings_errors: Vec::new(),
             shown_record: None,
             click_token: Box::new(NoClickToken),
+            timer: Box::new(crossbeam_channel::at),
         }
     }
 
@@ -188,6 +194,18 @@ where
     #[must_use]
     pub fn with_click_token(mut self, click_token: Box<dyn ClickToken>) -> Self {
         self.click_token = click_token;
+        self
+    }
+
+    /// The timer that wakes the loop when a pause ends: given a deadline in the clock's time (the `clock` of
+    /// [`TrayService::run`]), it returns a channel that fires once at or after it. The default is
+    /// [`crossbeam_channel::at`].
+    #[must_use]
+    pub fn with_timer(
+        mut self,
+        timer: impl Fn(Instant) -> Receiver<Instant> + Send + 'static,
+    ) -> Self {
+        self.timer = Box::new(timer);
         self
     }
 
@@ -282,6 +300,8 @@ where
             start_icon,
             shown_record: self.shown_record,
             click_token: self.click_token,
+            timer: self.timer,
+            hidden: false,
             #[cfg(test)]
             after_select: self.after_select,
         };
@@ -347,6 +367,10 @@ struct Loop<'a, L, W> {
     shown_record: Option<ShownRecord>,
     /// [`TrayService::with_click_token`]'s maker.
     click_token: Box<dyn ClickToken>,
+    /// [`TrayService::with_timer`]'s timer.
+    timer: Timer,
+    /// The user hid the icon from its menu: it gets no models until `follow` drops or starts one.
+    hidden: bool,
     /// [`TrayService::with_after_select`]'s hook.
     #[cfg(test)]
     after_select: Option<AfterSelect>,
@@ -367,6 +391,8 @@ enum Event {
     SettingsErrors(Vec<SettingsError>),
     /// `([notifications] enabled, [tray] enabled)` changed.
     Enabled((bool, bool)),
+    /// The timer armed for the pause's end fired.
+    PauseEnds,
 }
 
 /// Whether the loop goes on.
@@ -411,7 +437,11 @@ impl<L: Launcher, W: ConfigWriter> Loop<'_, L, W> {
             mut settings_errors,
         } = inputs;
         let (mut done, mut notes) = self.listening();
+        // The pause's end the timer is armed for, and the timer (`never()` when unarmed).
+        let (mut armed, mut wake) = (None, never());
         loop {
+            // Whatever changed the pause since the last event (the menu, a resume), the timer follows it here.
+            self.arm_pause_timer(&mut armed, &mut wake);
             // First, whatever else is ready: a lost bus must reach the server as a failed exit, not as a goodbye.
             if bus_closed.try_recv() == Err(TryRecvError::Disconnected) {
                 return Self::bus_lost();
@@ -448,6 +478,12 @@ impl<L: Launcher, W: ConfigWriter> Loop<'_, L, W> {
                 recv(enabled) -> e => {
                     let Ok(e) = e else { enabled = never(); continue; };
                     Event::Enabled(e)
+                },
+                recv(wake) -> w => {
+                    wake = never();
+                    if w.is_err() { continue; }
+                    armed = None;
+                    Event::PauseEnds
                 },
                 recv(settings) -> s => {
                     match s {
@@ -501,6 +537,17 @@ impl<L: Launcher, W: ConfigWriter> Loop<'_, L, W> {
         }
     }
 
+    /// Arms the timer for the pause's end when that differs from `armed`, the deadline `wake` fires at; with no
+    /// pause, `wake` is `never()`. The timer only returns a channel: the loop never blocks on it. A fired timer is
+    /// forgotten (`armed` is `None`), so a pause still running arms it again; one gone without firing is not.
+    fn arm_pause_timer(&self, armed: &mut Option<Instant>, wake: &mut Receiver<Instant>) {
+        let ends = self.policy.pause_ends();
+        if ends != *armed {
+            *armed = ends;
+            *wake = ends.map_or_else(never, |deadline| (self.timer)(deadline));
+        }
+    }
+
     fn bus_lost() -> Ended {
         tracing::warn!(
             "the session bus connection ended; exiting so the server restarts the helper"
@@ -522,6 +569,7 @@ impl<L: Launcher, W: ConfigWriter> Loop<'_, L, W> {
             Event::Check(c) => self.desktop_services(c),
             Event::Done(d) => self.worker_done(d, now),
             Event::SettingsErrors(errors) => self.settings_reloaded(&errors, now),
+            Event::PauseEnds => self.pause_ended(now),
             // Taken out of the event before it is handled (`serve_events`).
             Event::Enabled(_) => {}
         }

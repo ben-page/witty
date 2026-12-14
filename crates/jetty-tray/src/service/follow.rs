@@ -81,11 +81,14 @@ impl<L: Launcher, W: ConfigWriter> Loop<'_, L, W> {
             // As at start: a new client's server is assumed to render markup until it answers.
             self.policy.set_markup(true);
         }
+        // A hide lasts as long as the icon it hid.
         if !tray && self.icon.is_some() {
             self.icon = None;
             self.model = None;
+            self.hidden = false;
         } else if tray && self.icon.is_none() {
             self.icon = self.start_icon.as_ref().and_then(|start| start());
+            self.hidden = false;
             self.refresh_tray(now);
         }
         if self.notes.is_none() && self.icon.is_none() {

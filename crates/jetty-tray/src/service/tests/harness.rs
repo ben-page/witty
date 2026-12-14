@@ -35,6 +35,8 @@ pub(super) struct Harness {
     /// The hints the service saved, in order.
     pub(super) saved_hints: Arc<Mutex<Vec<Hints>>>,
     pub(super) subscribers: Subscribers,
+    /// The fake timer's ends ([`Harness::next_timer`], [`Harness::fire`]).
+    pub(super) timer: TimerEnds,
 }
 
 /// The service's exit wait in a test that sets none: long enough that a starved worker still closes everything.
@@ -142,6 +144,7 @@ pub(super) fn start(mut o: Options) -> Harness {
     let note_starts = Arc::new(AtomicUsize::new(0));
     let tray_starts = Arc::new(AtomicUsize::new(0));
     let (notifier, note_starter, ends) = notifiers(&mut o, &note_starts);
+    let (timer, timer_ends) = fake_timer();
     let icon = o.tray.then(|| FakeIcon(ic_tx.clone()));
     let tray_starter = FakeStarter {
         make: Box::new(move || FakeIcon(ic_tx.clone())),
@@ -162,25 +165,15 @@ pub(super) fn start(mut o: Options) -> Harness {
     .with_starters(note_starter, tray_starter)
     .with_exit_wait(o.exit_wait.unwrap_or(TEST_EXIT_WAIT))
     .with_settings_errors(o.settings_errors)
-    .with_click_token(Box::new(o.click_token));
+    .with_click_token(Box::new(o.click_token))
+    .with_timer(timer);
     let service = match o.record {
         Some(record) => service.with_shown_record(record),
         None => service,
     };
     let (ended_tx, ended) = bounded(1);
     let (bus_tx, bus_closed) = bounded::<()>(0);
-    let (service, bus_tx) = if o.close_bus_on_enabled {
-        let mut held = Some(bus_tx);
-        let service = service.with_after_select(move |e| {
-            if matches!(e, Event::Enabled(_)) {
-                // Dropping the sender closes the bus.
-                drop(held.take());
-            }
-        });
-        (service, None)
-    } else {
-        (service, Some(bus_tx))
-    };
+    let (service, bus_tx) = closing_bus(service, bus_tx, o.close_bus_on_enabled);
     let clock_now = Arc::clone(&now);
     thread::spawn(move || {
         let clock = move || *clock_now.lock().unwrap();
@@ -224,7 +217,27 @@ pub(super) fn start(mut o: Options) -> Harness {
         bus_closed: bus_tx,
         saved_hints,
         subscribers: ends.subscribers,
+        timer: timer_ends,
     }
+}
+
+/// The service the harness runs.
+type Service = TrayService<FakeNotifier, FakeIcon, FakeLauncher, FakeWriter>;
+
+/// `service`, and `bus_tx`, the sender that keeps the bus open; when `close`, the service holds the sender instead
+/// and drops it (closing the bus) when `select!` returns an enable change.
+fn closing_bus(service: Service, bus_tx: Sender<()>, close: bool) -> (Service, Option<Sender<()>>) {
+    if !close {
+        return (service, Some(bus_tx));
+    }
+    let mut held = Some(bus_tx);
+    let service = service.with_after_select(move |e| {
+        if matches!(e, Event::Enabled(_)) {
+            // Dropping the sender closes the bus.
+            drop(held.take());
+        }
+    });
+    (service, None)
 }
 
 impl Harness {

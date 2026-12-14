@@ -7,7 +7,7 @@ use jetty_protocol::{ClientMsg, OverviewRequest, TerminalId, WireText};
 
 use super::{Loop, PAUSE_DAY, PAUSE_HOUR};
 use crate::launch::{Launch, Launcher};
-use crate::menu::{MenuState, TrayAction, refresh_menu};
+use crate::menu::{MenuState, TrayAction, refresh_menu, tray_model};
 use crate::ports::ConfigWriter;
 use crate::services_check::{ServiceCheck, hint_for};
 
@@ -72,13 +72,25 @@ impl<L: Launcher, W: ConfigWriter> Loop<'_, L, W> {
         self.refresh_tray(now);
     }
 
-    pub(super) fn hide(&self) {
+    /// The timer armed for the pause's end fired: a pause that has run out ends, and the menu offers Pause again.
+    /// A wake before the end changes nothing (the loop arms the timer again).
+    pub(super) fn pause_ended(&mut self, now: Instant) {
+        if !self.policy.paused(now) {
+            self.policy.pause_until(None);
+        }
+        self.refresh_tray(now);
+    }
+
+    /// Hides the icon until `follow` drops or starts one: it gets no models meanwhile.
+    pub(super) fn hide(&mut self) {
+        self.hidden = true;
         if let Some(icon) = &self.icon {
             icon.hide();
         }
     }
 
-    /// Rebuilds the menu from the last view; the tray gets the model only when it changed.
+    /// Rebuilds the menu from the last view; the tray gets the model only when it changed, and none while hidden
+    /// (the last model sent stays the one compared with, so a model never sent is never taken for sent).
     pub(super) fn refresh_tray(&mut self, now: Instant) {
         let Some(icon) = &self.icon else {
             return;
@@ -86,6 +98,11 @@ impl<L: Launcher, W: ConfigWriter> Loop<'_, L, W> {
         let state = MenuState {
             paused: self.policy.paused(now),
         };
+        if self.hidden {
+            // The actions still follow the view: the host may deliver a click from the menu it showed before.
+            self.actions = tray_model(&self.view, &state).1;
+            return;
+        }
         let (actions, changed) = refresh_menu(&self.view, &state, &mut self.model);
         self.actions = actions;
         if let Some(model) = changed {

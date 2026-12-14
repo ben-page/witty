@@ -335,6 +335,12 @@ impl NotifyPolicy {
         self.paused_until = until;
     }
 
+    /// The pause's end, `None` when not paused. A pause that has run out reports its end until
+    /// [`NotifyPolicy::pause_until`] clears it.
+    pub fn pause_ends(&self) -> Option<Instant> {
+        self.paused_until
+    }
+
     /// Whether notifications are paused at `now`.
     pub fn paused(&self, now: Instant) -> bool {
         self.paused_until.is_some_and(|u| now < u)
@@ -758,6 +764,8 @@ mod tests {
         p.pause_until(Some(at(t0, 1000)));
         assert!(p.paused(at(t0, 500)));
         assert!(!p.paused(at(t0, 1000)));
+        // The end stays set past it, for the service to wake at and resume.
+        assert_eq!(p.pause_ends(), Some(at(t0, 1000)));
         let a = p.on_view(
             &one(vec![term(1, StatusView::NeedsYou)]),
             &settings(),
@@ -772,6 +780,7 @@ mod tests {
         // The consumed event is not replayed on resume.
         p.pause_until(None);
         assert!(!p.paused(at(t0, 500)));
+        assert_eq!(p.pause_ends(), None);
         assert!(p.on_view(&v, &settings(), at(t0, 600)).is_empty());
         let a = p.on_view(
             &one(vec![term(1, StatusView::Failed)]),

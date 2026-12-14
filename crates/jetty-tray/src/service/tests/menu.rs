@@ -16,12 +16,134 @@ fn tray_model_is_set_only_on_change() {
     h.menu(&v1, false, &TrayAction::HideUntilRestart, None);
     assert_eq!(h.next_icon(), IconCall::Hide);
     let v2 = one(vec![term(1, StatusView::NeedsYou)]);
+    view_handled(&h, v2.clone());
+    // A hidden icon gets no model: dropping it is the next tray call.
+    h.enabled.send((true, false)).unwrap();
+    assert_eq!(h.next_icon(), IconCall::Dropped);
+
+    let h = start(Options::default());
     h.view(v2.clone());
     let IconCall::Set(m2) = h.next_icon() else {
         panic!("expected the new model");
     };
     assert_eq!(m2, tray_model(&v2, &MenuState::default()).0);
     assert!(m2.attention, "a terminal needs you");
+}
+
+/// Sends `v`, and returns once the service has handled it: the server's next message, a request to open the
+/// Overview, has launched a window.
+fn view_handled(h: &Harness, v: OverviewView) {
+    h.view(v);
+    h.send(ServerMsg::OpenOverview {
+        request: OverviewRequest::Show,
+    });
+    h.next_launch();
+}
+
+/// The model for `v`, paused or not.
+fn model(v: &OverviewView, paused: bool) -> IconCall {
+    IconCall::Set(tray_model(v, &MenuState { paused }).0)
+}
+
+#[test]
+fn a_pause_that_ends_offers_pause_again_without_a_view() {
+    let h = start(Options::default());
+    let t0 = *h.now.lock().unwrap();
+    let v = prime_then(&h, StatusView::Idle);
+    h.menu(&v, false, &TrayAction::PauseHour, None);
+    h.taken(&v, true);
+    assert_eq!(h.next_timer(), t0 + Duration::from_hours(1));
+    h.advance(Duration::from_hours(1));
+    h.fire();
+    // No view follows: the pause's end alone gives the menu Pause back.
+    h.taken(&v, false);
+}
+
+#[test]
+fn a_pause_until_tomorrow_ends_at_the_local_midnight() {
+    let h = start(Options::default());
+    let t0 = *h.now.lock().unwrap();
+    let v = prime_then(&h, StatusView::Idle);
+    h.menu(&v, false, &TrayAction::PauseUntilTomorrow, None);
+    h.taken(&v, true);
+    assert_eq!(h.next_timer(), t0 + MIDNIGHT);
+    h.advance(MIDNIGHT);
+    h.fire();
+    h.taken(&v, false);
+}
+
+#[test]
+fn a_wake_before_the_pause_ends_changes_nothing_and_waits_again() {
+    let h = start(Options::default());
+    let v = prime_then(&h, StatusView::Idle);
+    h.menu(&v, false, &TrayAction::PauseHour, None);
+    h.taken(&v, true);
+    let deadline = h.next_timer();
+    h.fire();
+    assert_eq!(
+        h.next_timer(),
+        deadline,
+        "still paused: the timer is armed again"
+    );
+    // Still paused, and no model was set for the early wake.
+    let v2 = one(vec![term(1, StatusView::Done)]);
+    h.view(v2.clone());
+    assert_eq!(h.next_icon(), model(&v2, true));
+}
+
+#[test]
+fn resume_disarms_the_pause_timer() {
+    let h = start(Options::default());
+    let v = prime_then(&h, StatusView::Idle);
+    h.menu(&v, false, &TrayAction::PauseHour, None);
+    h.taken(&v, true);
+    h.next_timer();
+    h.menu(&v, true, &TrayAction::Resume, None);
+    h.taken(&v, false);
+    h.advance(Duration::from_hours(1));
+    // The disarmed timer's wake reaches nothing; had it reached the loop, it would change nothing either.
+    h.fire();
+    let v2 = one(vec![term(1, StatusView::Done)]);
+    h.view(v2.clone());
+    assert_eq!(h.next_icon(), model(&v2, false));
+}
+
+#[test]
+fn a_hidden_icon_gets_no_models_and_a_new_icon_does() {
+    let h = start(Options::default());
+    let v = prime_then(&h, StatusView::Idle);
+    h.menu(&v, false, &TrayAction::HideUntilRestart, None);
+    assert_eq!(h.next_icon(), IconCall::Hide);
+    let v2 = one(vec![term(1, StatusView::Done)]);
+    view_handled(&h, v2.clone());
+    h.enabled.send((true, false)).unwrap();
+    assert_eq!(
+        h.next_icon(),
+        IconCall::Dropped,
+        "the hidden icon got no model"
+    );
+    h.enabled.send((true, true)).unwrap();
+    assert_eq!(
+        h.next_icon(),
+        model(&v2, false),
+        "a new icon gets the current model"
+    );
+}
+
+#[test]
+fn a_pause_that_ends_while_hidden_pushes_nothing() {
+    let h = start(Options::default());
+    let v = prime_then(&h, StatusView::Idle);
+    h.menu(&v, false, &TrayAction::HideUntilRestart, None);
+    assert_eq!(h.next_icon(), IconCall::Hide);
+    h.menu(&v, false, &TrayAction::PauseHour, None);
+    h.next_timer();
+    h.advance(Duration::from_hours(1));
+    h.fire();
+    // The loop took the wake before this message, so it has handled the wake once this launches.
+    view_handled(&h, v);
+    h.enabled.send((true, false)).unwrap();
+    assert_eq!(h.next_icon(), IconCall::Dropped);
 }
 
 #[test]
@@ -121,4 +243,21 @@ fn hide_until_restart_and_permanently() {
     h.writes
         .try_recv()
         .expect("permanently turns the setting off");
+}
+
+#[test]
+fn a_hide_with_no_icon_leaves_the_next_icon_shown() {
+    let h = start(Options::default());
+    let v = prime_then(&h, StatusView::Idle);
+    h.enabled.send((true, false)).unwrap();
+    assert_eq!(h.next_icon(), IconCall::Dropped);
+    // A click from the menu the host showed before the icon went.
+    h.menu(&v, false, &TrayAction::HidePermanently, None);
+    h.writes.recv_timeout(WAIT).expect("the setting is written");
+    h.enabled.send((true, true)).unwrap();
+    assert_eq!(
+        h.next_icon(),
+        model(&v, false),
+        "a new icon gets the current model"
+    );
 }
