@@ -3,6 +3,12 @@
 //! Pure: the helper feeds it every `OverviewView` and program notification with the current time, and acts on the
 //! returned [`NotifyAction`]s. Bodies are escaped only when the notification service renders markup, which the helper
 //! sets with [`NotifyPolicy::set_markup`] from the service's capabilities.
+//!
+//! A program notification for a terminal the view does not have yet is held, at most eight of them and each at most
+//! the two-second program window old; the next view decides each before its own status changes, so the notification
+//! and the Needs-you it caused are one notification. One still absent at that view is dropped, and so is one that
+//! arrives while paused or disabled, because it is never held. Every text is passed through [`clean`], which trims
+//! whitespace from both ends before it caps the length, so leading whitespace never counts toward a cap.
 // A match on a wire enum names every variant, so a new variant is a compile error here (#198).
 #![deny(clippy::wildcard_enum_match_arm)]
 
@@ -245,6 +251,9 @@ impl NotifyPolicy {
         now: Instant,
     ) -> Vec<NotifyAction> {
         let Some((t, ws)) = terminals(view).find(|(t, _)| t.view.id == n.term) else {
+            if self.paused(now) || !s.enabled || !s.program {
+                return Vec::new();
+            }
             if self.held.len() >= MAX_HELD {
                 self.held.remove(0);
             }

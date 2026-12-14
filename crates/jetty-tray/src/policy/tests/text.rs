@@ -133,6 +133,5 @@ fn multibyte_text_is_capped_by_characters() {
         let out = clean(&c.repeat(300), 100);
         assert_eq!(out, c.repeat(100) + "…");
         assert_eq!(out.chars().count(), 101);
-        assert!(std::str::from_utf8(out.as_bytes()).is_ok());
     }
 }

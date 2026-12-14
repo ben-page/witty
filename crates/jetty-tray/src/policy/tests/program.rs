@@ -210,6 +210,23 @@ fn a_program_notification_before_its_terminal_is_held() {
         p.on_view(&view_two(StatusView::Working), &settings(), at(t0, 1200))
             .is_empty()
     );
+    // Raised during a pause that ends before the view: never held, so never shown.
+    let (mut p, t0) = primed(StatusView::Working);
+    p.pause_until(Some(at(t0, 500)));
+    hold(&mut p, &n, t0);
+    assert!(
+        p.on_view(&view_two(StatusView::Working), &settings(), at(t0, 1000))
+            .is_empty()
+    );
+    // Raised while the program setting is off: never held either.
+    let (mut p, t0) = primed(StatusView::Working);
+    let mut off = settings();
+    off.program = false;
+    assert!(p.on_program(&n, &early, &off, t0).is_empty());
+    assert!(
+        p.on_view(&view_two(StatusView::Working), &settings(), at(t0, 1000))
+            .is_empty()
+    );
 }
 
 #[test]
