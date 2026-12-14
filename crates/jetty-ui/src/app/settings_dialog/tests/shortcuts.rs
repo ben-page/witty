@@ -1294,7 +1294,7 @@ fn unticking_never_asks() {
 
 #[test]
 fn the_row_is_read_only_while_keys_or_profiles_has_an_error() {
-    for key in ["keys", "profiles"] {
+    for key in ["keys", "profiles", "menus"] {
         let mut app = keyboard_app(loaded(&alt_holders()));
         let error = load_error(3, key, &format!("{key} is broken"));
         app.settings
