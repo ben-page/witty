@@ -4,6 +4,7 @@
 //! comes from the loader's own rules (`keys`, `profiles`, `menu_chords`);
 //! this module states none of its own.
 
+use crate::error::ConfigError;
 use crate::schema::keys::{self, Action, Chord, chord_spelling};
 use crate::schema::menu_chords::{menu_chord_menu, menu_clash_for};
 use crate::schema::profiles::{self, Profile};
@@ -29,17 +30,21 @@ pub enum ChordCheck {
     /// Another owner holds the chord; it loads clean once that owner gives
     /// the chord up.
     Taken(ShortcutOwner),
-    /// The chord can never be the owner's: the loader's message for the line
-    /// that would be written.
+    /// The chord can never be the owner's: why, in the loader's words for
+    /// the line that would be written, without the owner and the chord the
+    /// loader names first (`a key that types needs ctrl or alt, …`, `alt+t
+    /// opens the Tab menu (a menu chord); …`).
     Refused(String),
 }
 
 /// What the loader would make of `s` with `owner` given `chord`, spelled as
 /// [`chord_spelling`] writes it.
 ///
-/// [`ChordCheck::Refused`] carries the loader's message: for an action, its
+/// [`ChordCheck::Refused`] carries the loader's reason: for an action, its
 /// `[keys]` problem or the menu chord it would be; for a profile, its
-/// `shortcut` problem or the menu chord it would be.
+/// `shortcut` problem or the menu chord it would be. The loader's message
+/// names the line first (`key binding: new_tab = "tab": `, `profile
+/// "Notes": `); the reason leaves that out.
 /// [`ChordCheck::Taken`] names the other owner whose own chord it is: an
 /// action's binding or a profile's own `shortcut` (a profile's automatic
 /// Ctrl+Shift+N gives way, so it is never taken). The owner's own current
@@ -51,20 +56,25 @@ pub enum ChordCheck {
 #[must_use]
 pub fn check_chord(s: &Settings, owner: ShortcutOwner, chord: &Chord) -> ChordCheck {
     let text = chord_spelling(chord);
+    // The menu chord's reason is `menu_clash_for`'s: an action's problem
+    // says it bare, a profile's after its name
+    // (`profiles::shortcut_menu_clash`).
     let refusal = match owner {
-        ShortcutOwner::Action(action) => keys::override_chord(action.name(), &text)
-            .err()
-            .map(|e| e.to_string())
-            .or_else(|| menu_clash_for(&text, &s.menus)),
+        ShortcutOwner::Action(action) => {
+            let line = keys::override_line(action.name(), &text);
+            keys::override_chord(action.name(), &text)
+                .err()
+                .map(|e| reason(&e, &line))
+        }
         ShortcutOwner::Profile(i) => {
-            let mut p = s.profiles.get(i).cloned().unwrap_or_else(Profile::default);
-            p.shortcut = Some(text.clone());
+            let p = s.profiles.get(i).cloned().unwrap_or_else(Profile::default);
+            let line = profiles::shortcut_line(&p, &text);
             profiles::shortcut_chord(&p, &text)
                 .err()
-                .map(|e| e.to_string())
-                .or_else(|| profiles::shortcut_menu_clash(&p, &s.menus))
+                .map(|e| reason(&e, &line))
         }
-    };
+    }
+    .or_else(|| menu_clash_for(&text, &s.menus));
     if let Some(message) = refusal {
         return ChordCheck::Refused(message);
     }
@@ -72,6 +82,20 @@ pub fn check_chord(s: &Settings, owner: ShortcutOwner, chord: &Chord) -> ChordCh
         .into_iter()
         .find(|(held, other)| held == chord && *other != owner)
         .map_or(ChordCheck::Free, |(_, other)| ChordCheck::Taken(other))
+}
+
+/// Why `e`, the loader's binding error for `line`, refuses it: its message
+/// without the `<line>: ` it starts with. Any other error keeps its whole
+/// text.
+fn reason(e: &ConfigError, line: &str) -> String {
+    if let ConfigError::Binding(message) = e
+        && let Some(why) = message
+            .strip_prefix(line)
+            .and_then(|rest| rest.strip_prefix(": "))
+    {
+        return why.to_owned();
+    }
+    e.to_string()
 }
 
 /// Every action binding and every profile's own shortcut in `s` that `menus`

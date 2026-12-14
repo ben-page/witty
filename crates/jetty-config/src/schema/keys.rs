@@ -345,10 +345,14 @@ pub(crate) fn check_bindable(chord: &Chord, what: &str) -> Result<(), ConfigErro
 /// ([`check_bindable`]); `[keys]` reports the error's text as the override's
 /// problem.
 pub(crate) fn override_chord(name: &str, text: &str) -> Result<Chord, ConfigError> {
-    let what = format!("{name} = {text:?}");
     let chord = parse_chord(text)?;
-    check_bindable(&chord, &what)?;
+    check_bindable(&chord, &override_line(name, text))?;
     Ok(chord)
+}
+
+/// The `[keys]` line `name = text`, as [`override_chord`]'s error names it.
+pub(crate) fn override_line(name: &str, text: &str) -> String {
+    format!("{name} = {text:?}")
 }
 
 /// One thing wrong with `[keys]`.

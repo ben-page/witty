@@ -140,7 +140,7 @@ pub(super) fn on_press(d: &mut SettingsDialog, owner: ShortcutOwner, press: Reco
 /// Gives `owner` `chord` (`None`: unbound) as the loader would take it from
 /// the draft's candidate: free, it is the row's and recording ends; held by
 /// another, recording ends and the row asks Replace; refused, the row says
-/// the loader's message and keeps recording. An open question closes
+/// the loader's reason and keeps recording. An open question closes
 /// first. Only an action's row is edited here (a profile's shortcut is the
 /// Profiles page's). Whether the draft changed.
 fn offer(d: &mut SettingsDialog, owner: ShortcutOwner, chord: Option<Chord>) -> bool {

@@ -3,7 +3,9 @@ use std::fmt::Write as _;
 use std::path::Path;
 
 use super::*;
-use crate::schema::keys::{bindings, chord_spelling, default_bindings, parse_chord};
+use crate::schema::keys::{
+    bindings, check_bindable, chord_spelling, default_bindings, parse_chord,
+};
 use crate::schema::menu_chords::{TOP_MENU_LETTERS, menu_chord_menu};
 use crate::schema::profiles::profile_bindings;
 use crate::schema::settings::{ChordModifier, Loaded, MenuSettings, Settings, parse};
@@ -104,6 +106,27 @@ fn says(loaded: &Loaded, message: &str) -> bool {
     loaded.errors.iter().any(|e| e.message() == Some(message))
 }
 
+/// The loader's whole message for `owner`'s line in `f` given `c`, refused
+/// for the reason `reason`: a chord no binding can be is the line's binding
+/// problem (`key binding: <the line>: <reason>`); any other refusal is a
+/// menu chord, said bare for an action and after its name for a profile.
+fn loader_message(f: &Fixture, owner: ShortcutOwner, c: &Chord, reason: &str) -> String {
+    let text = chord_spelling(c);
+    let bindable = check_bindable(c, "").is_ok();
+    match owner {
+        ShortcutOwner::Action(_) if bindable => reason.to_owned(),
+        ShortcutOwner::Action(a) => format!("key binding: {} = {text:?}: {reason}", a.name()),
+        ShortcutOwner::Profile(i) => {
+            let name = f.profiles[i].0;
+            if bindable {
+                format!("profile {name:?}: {reason}")
+            } else {
+                format!("key binding: profile {name:?} shortcut = {text:?}: {reason}")
+            }
+        }
+    }
+}
+
 #[test]
 fn chord_spelling_round_trips_through_parse_chord() {
     let extra = ["ctrl+alt+shift+f5", "alt+plus", "shift+pageup", "f12"].map(chord);
@@ -171,14 +194,19 @@ fn check_chord_agrees_with_the_loader() {
                     }
                 }
                 ChordCheck::Refused(m) => {
-                    assert!(says(&written, &m), "{what}: {m:?} in {:?}", written.errors);
+                    let full = loader_message(&base, owner, c, &m);
+                    assert!(
+                        says(&written, &full),
+                        "{what}: {full:?} in {:?}",
+                        written.errors
+                    );
                     let cleared = owners
                         .iter()
                         .filter(|o| **o != owner)
                         .fold(base.clone(), |f, o| f.without(*o))
                         .with(owner, c)
                         .load();
-                    assert!(says(&cleared, &m), "{what}, the rest cleared: {m:?}");
+                    assert!(says(&cleared, &full), "{what}, the rest cleared: {full:?}");
                     refused += 1;
                 }
             }
@@ -239,9 +267,7 @@ fn a_ctrl_menu_chord_is_refused_as_reserved() {
         assert!(menu_chord_menu(&c, &s.menus).is_some(), "{text}");
         assert_eq!(
             check_chord(&s, ShortcutOwner::Action(Action::NewTab), &c),
-            ChordCheck::Refused(format!(
-                "key binding: new_tab = {text:?}: bare ctrl+letter is reserved for the terminal program"
-            )),
+            ChordCheck::Refused("bare ctrl+letter is reserved for the terminal program".to_owned()),
             "{text}"
         );
     }

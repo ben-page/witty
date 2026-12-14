@@ -63,9 +63,9 @@ finds the page by "shortcut", "key" or "binding".
 To change a shortcut, click its chord: it reads `Press a key…`, and the next key you press, with its modifiers, is
 recorded. While it records, every key is the row's: Tab, Enter, Ctrl+V and Alt+letter do nothing else. Escape stops
 with no change and Backspace sets None; with a modifier held, each is a chord like any other. A chord `config.toml`
-would refuse is not taken: the row says why, in the file's own words (a bare Ctrl+letter is the terminal program's, a
-key that types needs Ctrl or Alt, Alt+letter opens a menu while `menus.chord_modifiers` has Alt), or `That key can't be
-a shortcut.`, and keeps recording for another try. A click elsewhere, another page or the search ends recording. A
+would refuse is not taken: the row says why, in the file's own words without the action and chord the row already shows
+(a bare Ctrl+letter is the terminal program's, a key that types needs Ctrl or Alt, Alt+letter opens a menu while
+`menus.chord_modifiers` has Alt), or `That key can't be a shortcut.`, and keeps recording for another try. A click elsewhere, another page or the search ends recording. A
 chord another action or a profile already has asks first, under the row: "Ctrl+Shift+W already does Close Pane. Use it
 here instead?" Replace gives it to this row and leaves the other action with None, or the profile Automatic; Cancel
 changes nothing. Escape closes the question, like Cancel, and the dialog stays open. A row whose shortcut is not its

@@ -150,11 +150,17 @@ pub(crate) fn own_profile_bindings(
 /// `p`'s shortcut `text` as a chord, unless it does not parse or is a bare
 /// Ctrl+letter.
 pub(crate) fn shortcut_chord(p: &Profile, text: &str) -> Result<Chord, ConfigError> {
-    let what = format!("profile {:?} shortcut = {text:?}", p.name);
+    let what = shortcut_line(p, text);
     let chord =
         keys::parse_chord(text).map_err(|e| ConfigError::Binding(format!("{what}: {e}")))?;
     keys::check_bindable(&chord, &what)?;
     Ok(chord)
+}
+
+/// The profile `p`'s line `shortcut = text`, as [`shortcut_chord`]'s error
+/// names it.
+pub(crate) fn shortcut_line(p: &Profile, text: &str) -> String {
+    format!("profile {:?} shortcut = {text:?}", p.name)
 }
 
 /// Gives the profile at `index` the shortcut `chord`; `None` is Automatic

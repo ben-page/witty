@@ -18,6 +18,12 @@ const PROFILES_ERROR: &str =
 /// The line above the rows while both have errors.
 const BOTH_ERROR: &str = "[keys] and [[profiles]] have errors in config.toml. Fix them there; this page is read-only until then.";
 
+/// What a row recording a key that types without Ctrl or Alt says under it.
+const TYPES: &str =
+    "a key that types needs ctrl or alt, or it would take the typing from the terminal";
+/// What a row recording a bare Ctrl+letter says under it.
+const RESERVED: &str = "bare ctrl+letter is reserved for the terminal program";
+
 /// The profiles `Shell` (no shortcut) and `Notes` (`ctrl+shift+k`).
 const PROFILES: &str = r#"[[profiles]]
 name = "Shell"
@@ -507,10 +513,9 @@ fn tab_records_and_never_moves_focus() {
     let focused = app.ctx.memory(egui::Memory::focused);
     assert!(focused.is_some(), "the recorder holds the focus");
     let out = press_key(&mut app, egui::Key::Tab, Modifiers::NONE);
-    assert!(
-        pane_has(&app, &out, "a key that types needs ctrl or alt"),
-        "the loader's message under the row"
-    );
+    // Only the reason: the row names the action and the chord already.
+    in_pane(&app, &out, TYPES);
+    assert!(!pane_has(&app, &out, "key binding:"), "no loader prefix");
     assert!(the_dialog(&mut app).is_recording());
     assert_eq!(
         app.ctx.memory(egui::Memory::focused),
@@ -541,10 +546,7 @@ fn enter_while_recording_saves_nothing() {
     d.shortcut_filter = "find".into();
     record(&mut app, "Ctrl+Shift+F");
     let out = press_key(&mut app, egui::Key::Enter, Modifiers::NONE);
-    assert!(
-        pane_has(&app, &out, "a key that types needs ctrl or alt"),
-        "a refusal line"
-    );
+    in_pane(&app, &out, TYPES);
     settle(&app);
     assert!(app.dialog.is_open());
     assert!(!app.settings.is_saving(), "no batch queued");
@@ -562,14 +564,7 @@ fn ctrl_v_while_recording_asks_for_no_paste() {
         !commands.contains(&egui::ViewportCommand::RequestPaste),
         "no paste was requested: {commands:?}"
     );
-    assert!(
-        pane_has(
-            &app,
-            &out,
-            "bare ctrl+letter is reserved for the terminal program"
-        ),
-        "the reserved message"
-    );
+    in_pane(&app, &out, RESERVED);
     assert!(the_dialog(&mut app).is_recording());
 }
 
@@ -578,9 +573,10 @@ fn alt_letter_while_recording_opens_no_menu() {
     let mut app = shortcuts_app(Settings::default(), "find");
     record(&mut app, "Ctrl+Shift+F");
     let out = press_key(&mut app, egui::Key::T, held(false, true, false));
-    assert!(
-        pane_has(&app, &out, "alt+t opens the Tab menu (a menu chord)"),
-        "the menu chord message"
+    in_pane(
+        &app,
+        &out,
+        "alt+t opens the Tab menu (a menu chord); bind another chord, or take alt out of [menus] chord_modifiers",
     );
     assert!(!pane_has(&app, &out, "Replace"), "no question");
     assert!(app.mode.menu().is_none(), "no menu opened");
