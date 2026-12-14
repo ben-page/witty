@@ -561,3 +561,11 @@ pub(crate) fn orphan_keeper(cfg: &mut ServerConfig, ids: &[u64]) -> KeeperCalls 
     });
     calls
 }
+
+impl RouterHarness {
+    /// The router, for a test that runs it as its thread does (`Router::run_guarded`). The scripts stay reachable
+    /// through the [`TerminalScript`]s taken before ([`terminal`](Self::terminal)).
+    pub(crate) fn into_router(self) -> Router {
+        self.r
+    }
+}

@@ -300,8 +300,21 @@ impl Router {
         // listener open (see `Listening::stop`) and touches nothing else, so
         // ending everything still runs on what the first panic left.
         contained("stopping listening after a panic", || self.stop_listening());
-        if self.terminals.keeps() {
-            self.leave_to_keeper();
+        // Only the keeper is asked. A panic in it counts as keeping: the
+        // process exits next, which closes its copies whether or not the
+        // keeper keeps them, while ending everything would kill programs a
+        // keeper may have kept.
+        let keeps = contained("asking whether the keeper keeps the terminals", || {
+            self.terminals.keeps()
+        })
+        .unwrap_or(true);
+        if keeps {
+            // Set first: a leave that panics half-way leaves terminals held,
+            // and the router's end then drops none of them (see `serve`).
+            self.left_to_keeper = true;
+            contained("leaving the terminals to the keeper", || {
+                self.leave_to_keeper();
+            });
         } else {
             self.end_after_panic();
         }

@@ -156,8 +156,9 @@ fn spawn_router(
             Ok(RouterEnd::Clean) => Ok(Served::Stopped),
             Ok(RouterEnd::HandedOver) => Ok(Served::HandedOver),
             Ok(RouterEnd::Aborted) => Ok(Served::Aborted),
-            // Ended after a panic no terminal could be blamed for, or a
-            // panic escaped the router's own containment.
+            // Ended after a panic no terminal could be blamed for (one that escaped the loop's containment
+            // included: the router thread's guard handles it as such), or that guard itself panicked, unwinding
+            // through the router.
             Ok(RouterEnd::Panicked) | Err(_) => Err(ServerError::RouterPanicked),
             Ok(RouterEnd::LeftToKeeper) => Err(ServerError::TerminalsLeftToKeeper),
         })
@@ -194,5 +195,25 @@ mod tests {
             .recv_timeout(LIVENESS)
             .expect("the server returned although its listener could not be stopped");
         assert!(r.is_ok(), "{r:?}");
+    }
+
+    /// A panic past the router's containment, with a keeper that keeps the terminals: the router thread still
+    /// returns, and the server reports the terminals left to the keeper, so the caller exits at once.
+    #[test]
+    fn an_escaped_panic_with_a_keeping_keeper_is_left_to_the_keeper() {
+        let mut cfg = router::test_support::config();
+        let _keeper = router::test_support::keeping_keeper(&mut cfg);
+        let mut h = router::test_support::RouterHarness::new(cfg);
+        h.attach(1, jetty_protocol::AttachTo::Default);
+        let r = h.into_router();
+
+        let served = spawn_router(move || {
+            r.run_guarded(|_| panic!("injected: a panic past the turn's containment"))
+        });
+
+        assert!(
+            matches!(served, Err(ServerError::TerminalsLeftToKeeper)),
+            "{served:?}"
+        );
     }
 }

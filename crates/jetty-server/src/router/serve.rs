@@ -1,5 +1,6 @@
 //! The router's loop: waits for the next message, signal or timer, runs one turn under a panic guard, and ends as
-//! the turn decides (see `panics`, `exit` and `takeover` for how each end lets go).
+//! the turn decides (see `panics`, `exit` and `takeover` for how each end lets go). A panic past the turn's guard is
+//! the router thread's own guard's (`escape`).
 
 use std::panic::{self, AssertUnwindSafe};
 use std::time::Instant;
@@ -36,10 +37,11 @@ pub(super) enum Wake {
 }
 
 impl Router {
-    /// The loop of [`run`](Self::run) and [`run_takeover`](Self::run_takeover).
-    pub(super) fn serve(mut self) -> RouterEnd {
+    /// The loop of [`run`](Self::run) and [`run_takeover`](Self::run_takeover): runs turns until one ends the
+    /// router, and says how. What the end lets go of is [`conclude`](Self::conclude)'s.
+    pub(super) fn serve_loop(&mut self) -> RouterEnd {
         let mut next_poll = self.status.next_poll_after(self.now.at);
-        let mut end = loop {
+        loop {
             if self.takeover.aborted() {
                 break RouterEnd::Aborted;
             }
@@ -79,7 +81,13 @@ impl Router {
                     }
                 }
             }
-        };
+        }
+    }
+
+    /// Lets go of what the router holds as `end` says, and returns how it ended: handed over or aborted, nothing is
+    /// dropped; left to the keeper, only the queued saves are waited for and nothing is dropped; else the exit's
+    /// steps run ([`finish_exit`](Self::finish_exit)), and a panic in one makes it [`RouterEnd::Panicked`].
+    pub(super) fn conclude(mut self, mut end: RouterEnd) -> RouterEnd {
         if matches!(end, RouterEnd::HandedOver | RouterEnd::Aborted) {
             // The terminals, the listeners and the locks are another server's now (the newer build's, or the older
             // build's again after an aborted takeover): nothing here may end, close or save anything on the way out.
@@ -94,6 +102,11 @@ impl Router {
             // is saved. Only the saves queued before the panic are waited for
             // (bounded): they were true.
             panics::contained("waiting for the last save", || self.persist.finish());
+            // Nothing of the router is dropped either: a terminal whose leave panicked half-way is still held, and
+            // its handle's drop would hang its program up. The process exits next
+            // (`ServerError::TerminalsLeftToKeeper`), which closes this process's copies only; the keeper's keep the
+            // programs running.
+            std::mem::forget(self);
             return RouterEnd::LeftToKeeper;
         }
         if !self.finish_exit() {

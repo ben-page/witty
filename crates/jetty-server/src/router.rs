@@ -28,6 +28,7 @@ mod commands;
 mod connections;
 mod context;
 mod end_workspace;
+mod escape;
 mod exit;
 mod handoff;
 mod held_presses;
@@ -149,8 +150,9 @@ pub(crate) enum RouterEnd {
 pub(crate) struct Router {
     /// The listener, from [`run`](Self::run) until the router decides to
     /// exit (see `exit`). Declared first, so a router dropped without that
-    /// stop (a panic escaped `run`) stops listening before anything else
-    /// drops: the store's writer waits for its last save.
+    /// stop (the router thread's own guard panicked, see `escape`) stops
+    /// listening before anything else drops: the store's writer waits for
+    /// its last save.
     listening: Option<Listening>,
     model: Model,
     persist: PersistWriter,
@@ -308,27 +310,34 @@ impl Router {
     /// each step run even if one before it panicked
     /// ([`finish_exit`](Self::finish_exit)). Once it has handed itself to a
     /// newer build's server (see `takeover`), it returns
-    /// [`RouterEnd::HandedOver`] at once, dropping nothing.
-    pub(crate) fn run(mut self, listening: Listening) -> RouterEnd {
+    /// [`RouterEnd::HandedOver`] at once, dropping nothing. A panic that
+    /// escapes this containment, from the start-up steps to the exit, is
+    /// handled as a turn's panic no terminal is blamed for (see `escape`).
+    pub(crate) fn run(self, listening: Listening) -> RouterEnd {
         let _span = tracing::info_span!("router").entered();
-        self.listening = Some(listening);
-        self.tell_keeper_what_it_can_hand_over();
-        // Before the restore, which places them, and before any window is served.
-        self.take_orphans();
-        self.restore_layouts();
-        self.serve()
+        self.run_guarded(|r| {
+            r.listening = Some(listening);
+            r.tell_keeper_what_it_can_hand_over();
+            // Before the restore, which places them, and before any window is served.
+            r.take_orphans();
+            r.restore_layouts();
+            r.serve_loop()
+        })
     }
 
     /// Takes over from an older build's server as `upgrade` says, starting to
     /// listen with `plan` once it has (see `takeover`), then serves as
     /// [`run`](Self::run) does. Returns [`RouterEnd::Aborted`] at once,
-    /// dropping nothing, when it does not take over.
-    pub(crate) fn run_takeover(mut self, upgrade: crate::Upgrade, plan: ListenPlan) -> RouterEnd {
+    /// dropping nothing, when it does not take over, a panic that escapes
+    /// before it took over included (see `escape`).
+    pub(crate) fn run_takeover(self, upgrade: crate::Upgrade, plan: ListenPlan) -> RouterEnd {
         let _span = tracing::info_span!("router").entered();
-        // The layouts come from the older server, or from disk once it refused to send them.
-        self.to_restore = None;
-        self.begin_incoming(upgrade, plan);
-        self.serve()
+        self.run_guarded(|r| {
+            // The layouts come from the older server, or from disk once it refused to send them.
+            r.to_restore = None;
+            r.begin_incoming(upgrade, plan);
+            r.serve_loop()
+        })
     }
 
     /// Quit and End Everything: stops listening (it always ends in an exit,
