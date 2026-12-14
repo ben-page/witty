@@ -1,6 +1,7 @@
 //! The scrollbar in the window: which pane's lane is under the pointer, a
 //! press on it (drag the thumb or page the track), following a thumb drag,
 //! and drawing each pane's bar with its fade. The model is `crate::scrollbar`.
+//! `draw_order_tests` pins the bars' order against the scratch terminal.
 
 use std::time::Duration;
 
@@ -225,6 +226,9 @@ impl ClientApp {
         }
     }
 }
+
+#[cfg(test)]
+mod draw_order_tests;
 
 #[cfg(test)]
 mod tests {
