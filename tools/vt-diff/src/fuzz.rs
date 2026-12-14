@@ -171,8 +171,18 @@ fn check_snapshot(
     Ok(())
 }
 
+/// Whether any alternate-screen mode is set; an engine that reports no modes is taken to stay on one screen.
+fn on_alternate_screen(engine: &dyn Engine) -> bool {
+    engine.state().is_some_and(|state| {
+        ["?47", "?1047", "?1049"]
+            .iter()
+            .any(|mode| state.modes.get(*mode).copied().unwrap_or(false))
+    })
+}
+
 /// Feeds the stream and checks the snapshot after every step: no panic, the size follows each resize, the cursor is
-/// inside the grid, and the history stays within the engine's limit for the scrollback.
+/// inside the grid, the history stays within the engine's limit for the scrollback, and a bytes step never grows it
+/// past the larger of the scrollback and the history before the step.
 ///
 /// # Errors
 /// The first [`Violation`].
@@ -181,16 +191,39 @@ pub fn check_stream(engine: &dyn EngineUnderTest, case: &Case) -> Result<(), Vio
     guarded(|| {
         let mut term = engine.build(&spec_case(case));
         let mut size = (case.cols, case.rows);
+        let mut history = term.snap().history;
+        let mut alternate = on_alternate_screen(term.as_ref());
         check_snapshot(&term.snap(), size, limit)?;
         for step in &case.steps {
-            match step {
-                Step::Bytes(bytes) => term.feed(bytes),
+            let before = history;
+            let is_bytes = match step {
+                Step::Bytes(bytes) => {
+                    term.feed(bytes);
+                    true
+                }
                 Step::Resize(cols, rows) => {
                     size = (*cols, *rows);
                     term.resize(*cols, *rows);
+                    false
                 }
+            };
+            let snap = term.snap();
+            check_snapshot(&snap, size, limit)?;
+            history = snap.history;
+            // The snapshot shows the active screen, so a switch between the primary and the alternate screen shows
+            // another history, not a grown one.
+            let now_alternate = on_alternate_screen(term.as_ref());
+            let switched = alternate != now_alternate;
+            alternate = now_alternate;
+            let allowed = SCROLLBACK.max(before);
+            if is_bytes && !switched && history > allowed {
+                return Err(violation(
+                    Property::History,
+                    format!(
+                        "history {history} after a bytes step, over {allowed}: the larger of the scrollback {SCROLLBACK} and the {before} before it"
+                    ),
+                ));
             }
-            check_snapshot(&term.snap(), size, limit)?;
             term.take_output();
         }
         Ok(())

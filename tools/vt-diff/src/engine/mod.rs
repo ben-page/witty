@@ -99,11 +99,18 @@ pub struct Snap {
 impl Snap {
     #[allow(clippy::cast_possible_wrap)] // line counts are far below i64::MAX
     /// Differences between `a` and `b`, which `a_name` and `b_name` label; each is prefixed with its kind
-    /// (`size`, `cursor`, `text`, `color`, `attrs`).
+    /// (`size`, `history`, `cursor`, `text`, `color`, `attrs`); `history` is a difference in the scrollback length
+    /// alone, and `size` one in the screen's height or the total.
     pub fn diff(a: &Snap, b: &Snap, a_name: &str, b_name: &str) -> Vec<String> {
         let width = a_name.len().max(b_name.len());
         let mut out = Vec::new();
-        if a.history != b.history || a.lines.len() != b.lines.len() {
+        let (screen_a, screen_b) = (a.lines.len() - a.history, b.lines.len() - b.history);
+        if screen_a == screen_b && a.history != b.history {
+            out.push(format!(
+                "history: {a_name} {} {b_name} {}",
+                a.history, b.history
+            ));
+        } else if a.history != b.history || a.lines.len() != b.lines.len() {
             out.push(format!(
                 "size: history {a_name} {} {b_name} {}; lines {a_name} {} {b_name} {}",
                 a.history,
@@ -310,6 +317,13 @@ mod tests {
             cursor: (0, 0),
             pending_wrap: false,
         }
+    }
+
+    #[test]
+    fn a_history_only_difference_is_its_own_kind() {
+        let (short, long) = (snap(0, &["x"]), snap(1, &["h", "x"]));
+        assert_eq!(Snap::diff(&short, &long, "a", "bb"), ["history: a 0 bb 1"]);
+        assert_eq!(Snap::diff(&long, &short, "a", "bb"), ["history: a 1 bb 0"]);
     }
 
     #[test]

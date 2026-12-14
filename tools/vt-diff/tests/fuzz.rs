@@ -27,6 +27,8 @@ enum Fault {
     CursorOutside,
     /// Keeps more history than the case allows.
     KeepsTooMuchHistory,
+    /// Keeps twice the scrollback: under jetty-vt's limit, but a push grows history past the scrollback.
+    GrowsPastItsScrollback,
     /// Drops a chunk of one byte, so chunking changes the screen.
     DropsSingleBytes,
     /// Drops a chunk of two or more bytes that ends in ESC: only a split after an ESC shows it.
@@ -66,6 +68,9 @@ impl EngineUnderTest for Faulty {
     fn build(&self, case: &SpecCase) -> Box<dyn Engine> {
         let inner = match self.0 {
             Fault::KeepsTooMuchHistory => JettyVt::new(case.cols, case.rows, 10_000),
+            Fault::GrowsPastItsScrollback => {
+                JettyVt::new(case.cols, case.rows, 2 * fuzz::SCROLLBACK)
+            }
             _ => JettyVt::for_case(case),
         };
         Box::new(FaultyEngine {
@@ -314,6 +319,18 @@ fn the_history_property_fails_on_an_engine_that_keeps_too_much() {
         stream_check,
     )
     .expect("an engine that ignores the scrollback limit breaks the history property");
+    assert_eq!(v.property, Property::History, "{}", v.detail);
+}
+
+#[test]
+fn the_history_property_fails_on_an_engine_whose_pushes_grow_past_the_scrollback() {
+    let v = first_violation(
+        &Faulty(Fault::GrowsPastItsScrollback),
+        Generator::Random,
+        100,
+        stream_check,
+    )
+    .expect("an engine that keeps twice the scrollback breaks the history property");
     assert_eq!(v.property, Property::History, "{}", v.detail);
 }
 

@@ -407,7 +407,7 @@ mod tests {
     }
 
     #[test]
-    fn payloads_are_the_five_plan_b_payloads() {
+    fn bench_payloads_are_five_named_streams_of_a_mebibyte_or_more() {
         let payloads = payloads();
         let names: Vec<_> = payloads.iter().map(|(name, _)| *name).collect();
         assert_eq!(
