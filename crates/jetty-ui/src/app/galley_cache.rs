@@ -38,15 +38,16 @@ struct Cached<T> {
 pub(super) struct AtlasState {
     /// `font_atlas_fill_ratio`: it only grows until the atlas is cleared.
     fill_ratio: f32,
-    /// The options egui builds the atlas with (the style's, with the
-    /// window's `max_texture_side`).
+    /// The options egui builds the atlas with (the context's global style's,
+    /// not a scoped `Ui`'s, with the window's `max_texture_side`).
     text_options: TextOptions,
 }
 
 impl AtlasState {
-    /// The atlas `ui`'s context draws with now.
+    /// The atlas `ui`'s context draws with now (read from the context's
+    /// global style, which egui builds the atlas from, whatever `ui`'s scope).
     pub(super) fn of(ui: &Ui) -> Self {
-        let mut text_options = ui.visuals().text_options;
+        let mut text_options = ui.ctx().global_style().visuals.text_options;
         text_options.max_texture_side = ui.input(|i| i.max_texture_side);
         Self {
             fill_ratio: ui
@@ -215,6 +216,26 @@ mod tests {
         let mut bigger = atlas(0.4);
         bigger.text_options.max_texture_side += 1;
         assert!(atlas_was_reset(at(0.4), bigger));
+    }
+
+    #[test]
+    fn an_atlas_state_ignores_a_scoped_style() {
+        let ctx = egui::Context::default();
+        let mut states = None;
+        let mut out = ctx.run_ui(egui::RawInput::default(), |ui| {
+            let outer = AtlasState::of(ui);
+            let inner = ui
+                .scope(|ui| {
+                    let hinting = &mut ui.style_mut().visuals.text_options.font_hinting;
+                    *hinting = !*hinting;
+                    AtlasState::of(ui)
+                })
+                .inner;
+            states = Some((outer, inner));
+        });
+        out.textures_delta.clear();
+        let (outer, inner) = states.expect("the pass ran");
+        assert_eq!(inner.text_options, outer.text_options);
     }
 
     #[test]
