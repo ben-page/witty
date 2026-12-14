@@ -246,13 +246,13 @@ mod tests {
             b"Build finished",
         )]));
         assert_eq!(
-            (n.source, n.title, n.body.as_str()),
+            (n.source(), n.title(), n.body()),
             (Source::Osc9, None, "Build finished")
         );
 
         let n = only_notification(run([notification(NotifySource::Osc777, b"T", b"B")]));
         assert_eq!(
-            (n.source, n.title.as_deref(), n.body.as_str()),
+            (n.source(), n.title(), n.body()),
             (Source::Osc777, Some("T"), "B")
         );
     }
@@ -269,7 +269,7 @@ mod tests {
             chunk(b"i=1:p=body", b"there"),
         ]));
         assert_eq!(
-            (n.source, n.title.as_deref(), n.body.as_str()),
+            (n.source(), n.title(), n.body()),
             (Source::Osc99, Some("Hi"), "there")
         );
     }

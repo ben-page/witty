@@ -406,11 +406,11 @@ impl From<&ActivityEntry> for ActivityEntryView {
 pub fn notification_view(t: jetty_core::TerminalId, n: &TerminalNotification) -> NotificationView {
     NotificationView {
         term: TerminalId::from(t),
-        source: n.source.into(),
-        title: n.title.as_deref().map(WireChars::cut),
-        body: WireChars::cut(n.body.as_str()),
-        urgency: n.urgency.map(Into::into),
-        occasion: n.occasion.map(Into::into),
+        source: n.source().into(),
+        title: n.title().map(WireChars::cut),
+        body: WireChars::cut(n.body()),
+        urgency: n.urgency().map(Into::into),
+        occasion: n.occasion().map(Into::into),
     }
 }
 

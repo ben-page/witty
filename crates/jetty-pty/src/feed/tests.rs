@@ -681,7 +681,7 @@ fn a_notification_finished_by_the_last_byte_of_a_batch_is_delivered() {
     assert_eq!(src.reads, 3);
     let events = f.sink.events.lock();
     assert!(
-        matches!(events.as_slice(), [TermEvent::Notification(n)] if n.body == "B"),
+        matches!(events.as_slice(), [TermEvent::Notification(n)] if n.body() == "B"),
         "{events:?}"
     );
 }

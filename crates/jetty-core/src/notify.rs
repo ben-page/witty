@@ -42,15 +42,15 @@ pub enum Occasion {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TerminalNotification {
     /// The sequence that carried it.
-    pub source: NotifySource,
+    source: NotifySource,
     /// The title, when the program gave one.
-    pub title: Option<String>,
+    title: Option<String>,
     /// The body.
-    pub body: String,
+    body: String,
     /// The urgency, when given.
-    pub urgency: Option<Urgency>,
+    urgency: Option<Urgency>,
     /// The occasion, when given.
-    pub occasion: Option<Occasion>,
+    occasion: Option<Occasion>,
 }
 
 /// Removes control characters, then keeps at most `max` characters.
@@ -83,6 +83,31 @@ impl TerminalNotification {
             urgency,
             occasion,
         })
+    }
+
+    /// The sequence that carried it.
+    pub fn source(&self) -> NotifySource {
+        self.source
+    }
+
+    /// The title, when the program gave one.
+    pub fn title(&self) -> Option<&str> {
+        self.title.as_deref()
+    }
+
+    /// The body.
+    pub fn body(&self) -> &str {
+        &self.body
+    }
+
+    /// The urgency, when given.
+    pub fn urgency(&self) -> Option<Urgency> {
+        self.urgency
+    }
+
+    /// The occasion, when given.
+    pub fn occasion(&self) -> Option<Occasion> {
+        self.occasion
     }
 
     /// The one-line text for a status message: `"title: body"`, or the body alone.

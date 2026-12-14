@@ -260,7 +260,10 @@ mod tests {
 
     fn text_of(n: Option<TerminalNotification>) -> (String, String) {
         let n = n.expect("a notification");
-        (n.title.unwrap_or_default(), n.body)
+        (
+            n.title().unwrap_or_default().to_owned(),
+            n.body().to_owned(),
+        )
     }
 
     #[test]
@@ -270,14 +273,14 @@ mod tests {
         assert_eq!(osc99.feed(b"i=a:d=0:p=body", b"B"), None);
         let got = osc99.feed(b"i=a:p=buttons:u=2:o=always", b"OK");
         let n = got.expect("delivered");
-        assert_eq!(n.urgency, Some(Urgency::Critical));
-        assert_eq!(n.occasion, Some(Occasion::Always));
-        assert_eq!((n.title.as_deref(), n.body.as_str()), (Some("T"), "B"));
+        assert_eq!(n.urgency(), Some(Urgency::Critical));
+        assert_eq!(n.occasion(), Some(Occasion::Always));
+        assert_eq!((n.title(), n.body()), (Some("T"), "B"));
         assert!(osc99.pending.is_empty());
         // The ignored chunk adds no text, even when it is the final one.
         osc99.feed(b"i=b:d=0", b"T");
         let n = osc99.feed(b"i=b:p=icon", b"BODY").expect("delivered");
-        assert_eq!((n.title.as_deref(), n.body.as_str()), (Some("T"), ""));
+        assert_eq!((n.title(), n.body()), (Some("T"), ""));
     }
 
     #[test]
@@ -305,7 +308,7 @@ mod tests {
         // A later chunk of the id finishes it with the icon chunk's keys.
         let n = osc99.feed(b"i=n", b"Hi").expect("delivered");
         assert_eq!(
-            (n.title.as_deref(), n.urgency),
+            (n.title(), n.urgency()),
             (Some("Hi"), Some(Urgency::Critical))
         );
     }
@@ -320,8 +323,8 @@ mod tests {
             assert_eq!(osc99.feed(&meta, b"x"), None);
         }
         let n = osc99.feed(b"i=a:p=body", b"B").expect("still pending");
-        assert_eq!((n.title.as_deref(), n.body.as_str()), (Some("T"), "B"));
-        assert_eq!(n.urgency, None);
+        assert_eq!((n.title(), n.body()), (Some("T"), "B"));
+        assert_eq!(n.urgency(), None);
     }
 
     #[test]

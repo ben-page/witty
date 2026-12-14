@@ -226,13 +226,17 @@ fn program_status_query_reply_precedes_da_reply() {
 }
 
 fn notification(source: NotifySource, title: Option<&str>, body: &str) -> TerminalNotification {
-    TerminalNotification {
-        source,
-        title: title.map(str::to_owned),
-        body: body.to_owned(),
-        urgency: None,
-        occasion: None,
-    }
+    notification_with(source, title, body, None, None)
+}
+
+fn notification_with(
+    source: NotifySource,
+    title: Option<&str>,
+    body: &str,
+    urgency: Option<Urgency>,
+    occasion: Option<Occasion>,
+) -> TerminalNotification {
+    TerminalNotification::new(source, title, body, urgency, occasion).expect("a notification")
 }
 
 fn notifications(ev: &[TermEvent]) -> Vec<TerminalNotification> {
@@ -312,15 +316,25 @@ fn osc99_single_chunk_urgency_and_base64() {
         &mut t,
         &osc(&format!("99;u=2:e=1;{}", b64("Deploy failed"))),
     );
-    let mut want = notification(NotifySource::Osc99, Some("Deploy failed"), "");
-    want.urgency = Some(Urgency::Critical);
+    let want = notification_with(
+        NotifySource::Osc99,
+        Some("Deploy failed"),
+        "",
+        Some(Urgency::Critical),
+        None,
+    );
     assert_eq!(notifications(&ev), vec![want]);
     let ev = feed(&mut t, &osc("99;u=0;x"));
-    assert_eq!(notifications(&ev)[0].urgency, Some(Urgency::Low));
+    assert_eq!(notifications(&ev)[0].urgency(), Some(Urgency::Low));
 
     let ev = feed(&mut t, &osc("99;o=invisible;x"));
-    let mut want = notification(NotifySource::Osc99, Some("x"), "");
-    want.occasion = Some(Occasion::Invisible);
+    let want = notification_with(
+        NotifySource::Osc99,
+        Some("x"),
+        "",
+        None,
+        Some(Occasion::Invisible),
+    );
     assert_eq!(notifications(&ev), vec![want]);
     let ev = feed(&mut t, &osc("99;o=sometimes;x"));
     assert_eq!(
@@ -331,9 +345,13 @@ fn osc99_single_chunk_urgency_and_base64() {
     // `u` and `o` from earlier chunks of an id carry to the event; the last value wins.
     feed(&mut t, &osc("99;i=k:d=0:u=0:o=always;T"));
     let ev = feed(&mut t, &osc("99;i=k:u=1:p=body;B"));
-    let mut want = notification(NotifySource::Osc99, Some("T"), "B");
-    want.urgency = Some(Urgency::Normal);
-    want.occasion = Some(Occasion::Always);
+    let want = notification_with(
+        NotifySource::Osc99,
+        Some("T"),
+        "B",
+        Some(Urgency::Normal),
+        Some(Occasion::Always),
+    );
     assert_eq!(notifications(&ev), vec![want]);
 }
 
@@ -366,8 +384,13 @@ fn osc99_a_final_chunk_of_an_ignored_type_delivers() {
     feed(&mut t, &osc("99;i=f:d=0:p=title;Title"));
     feed(&mut t, &osc("99;i=f:d=0:p=body;Body"));
     let ev = feed(&mut t, &osc("99;i=f:p=buttons:u=2;OK"));
-    let mut want = notification(NotifySource::Osc99, Some("Title"), "Body");
-    want.urgency = Some(Urgency::Critical);
+    let want = notification_with(
+        NotifySource::Osc99,
+        Some("Title"),
+        "Body",
+        Some(Urgency::Critical),
+        None,
+    );
     assert_eq!(notifications(&ev), vec![want]);
     // A control chunk neither delivers nor completes.
     feed(&mut t, &osc("99;i=g:d=0;Title"));
@@ -382,7 +405,7 @@ fn osc99_a_final_chunk_of_an_ignored_type_delivers() {
     let ev = feed(&mut t, &osc(&format!("99;e=1:p=body;{big}")));
     let got = notifications(&ev);
     assert_eq!(got.len(), 1);
-    assert_eq!(got[0].body, "z".repeat(jetty_core::MAX_NOTIFY_BODY));
+    assert_eq!(got[0].body(), "z".repeat(jetty_core::MAX_NOTIFY_BODY));
 }
 
 #[test]
@@ -428,23 +451,26 @@ fn notification_text_is_sanitised_and_capped() {
     );
     // Invalid UTF-8 is replaced, not dropped.
     let ev = feed_bytes(&mut t, b"\x1b]9;a\xffb\x07");
-    assert_eq!(notifications(&ev)[0].body, "a\u{fffd}b");
+    assert_eq!(notifications(&ev)[0].body(), "a\u{fffd}b");
     // Caps.
     let ev = feed(&mut t, &format!("\x1b]9;{}\x07", "x".repeat(3000)));
-    assert_eq!(notifications(&ev)[0].body.chars().count(), MAX_NOTIFY_BODY);
+    assert_eq!(
+        notifications(&ev)[0].body().chars().count(),
+        MAX_NOTIFY_BODY
+    );
     let ev = feed(&mut t, &osc(&format!("777;notify;{};b", "T".repeat(300))));
     let n = &notifications(&ev)[0];
-    assert_eq!(
-        n.title.as_deref().map(|s| s.chars().count()),
-        Some(MAX_NOTIFY_TITLE)
-    );
+    assert_eq!(n.title().map(|s| s.chars().count()), Some(MAX_NOTIFY_TITLE));
     // A pending OSC 99 id is capped as it accumulates.
     let chunk = "y".repeat(1000);
     for _ in 0..3 {
         feed(&mut t, &osc(&format!("99;i=c:d=0:p=body;{chunk}")));
     }
     let ev = feed(&mut t, &osc(&format!("99;i=c:p=body;{chunk}")));
-    assert_eq!(notifications(&ev)[0].body.chars().count(), MAX_NOTIFY_BODY);
+    assert_eq!(
+        notifications(&ev)[0].body().chars().count(),
+        MAX_NOTIFY_BODY
+    );
     let ev = feed(&mut t, &osc(&format!("99;e=1;{}", b64("ti\ttle"))));
-    assert_eq!(notifications(&ev)[0].title.as_deref(), Some("title"));
+    assert_eq!(notifications(&ev)[0].title(), Some("title"));
 }
