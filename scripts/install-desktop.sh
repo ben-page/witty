@@ -67,6 +67,7 @@ else
   esac
 fi
 # Exec quotes the path; refuse the characters the desktop entry spec would need escaped inside quotes.
+# `%` is not refused: it is written `%%`, the spec's escape, so a field code such as `%f` in the path stays literal.
 case "$bin" in
   *[\"\`\$\\]* | *$'\n'*) echo "install-desktop: can't write $bin into Exec (it holds \", \`, \$ or \\)" >&2; exit 1 ;;
 esac
@@ -84,7 +85,7 @@ cat >"$apps/jetty.desktop" <<DESKTOP
 Type=Application
 Name=Jetty
 Comment=Agent-aware terminal emulator
-Exec="$bin"
+Exec="${bin//%/%%}"
 Icon=jetty
 Terminal=false
 Categories=System;TerminalEmulator;

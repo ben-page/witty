@@ -80,6 +80,16 @@ t_explicit_path_must_be_absolute_and_executable() {
   out="$(install --bin)"; rc=$?; [ $rc -eq 2 ] || msg+=" [no value rc=$rc]"
   [ -z "$msg" ] && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "$msg"
 }
+t_percent_in_the_path_is_doubled() {
+  # `%` is a field code in Exec, so a literal percent sign is written `%%`. `%f` in a path must not become a field code.
+  mkdir -p "$TMP/50% dir" "$TMP/%f"
+  printf '#!/bin/sh\n' >"$TMP/50% dir/jetty"; chmod +x "$TMP/50% dir/jetty"
+  printf '#!/bin/sh\n' >"$TMP/%f/jetty"; chmod +x "$TMP/%f/jetty"
+  home n1; install --bin "$TMP/50% dir/jetty" >/dev/null; e1="$D/applications/jetty.desktop"
+  home n2; install --bin "$TMP/%f/jetty" >/dev/null; e2="$D/applications/jetty.desktop"
+  grep -qxF "Exec=\"$TMP/50%% dir/jetty\"" "$e1" && grep -qxF "Exec=\"$TMP/%%f/jetty\"" "$e2" \
+    && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "$(grep Exec "$e1" "$e2" 2>&1)"
+}
 t_install_without_jetty_on_path_is_refused() {
   home i; out="$(RUN_PATH="$SYS_PATH" install)"; rc=$?
   [ $rc -eq 1 ] && [ ! -e "$D/applications/jetty.desktop" ] && grep -q "scripts/install.sh" <<<"$out" \
