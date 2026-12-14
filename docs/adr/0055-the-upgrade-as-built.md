@@ -1,6 +1,6 @@
 # 0055. The upgrade as built
 
-- Status: Accepted; revised 2026-12-13 (#517, #515, #510)
+- Status: Accepted; revised 2026-12-13 (#517, #515, #510, #516)
 - Date: 2026-12-13
 - Deciders: owner, Claude session
 
@@ -77,10 +77,21 @@ what is saved each workspace's, tab's and terminal's id, which every restore kee
 - **Every saved id is kept, in every restore.** Saved workspaces, tabs and terminals keep their ids (`Model::restore`),
   unless an id is 0, at or past the id limit, live, or repeated; every id issued afterwards is past the largest kept.
 - **A relaunch names the workspace alone**: `--attach-workspace <id>` for a window that showed one, `--overview` for
-  one that showed only the Overview, and `--overview` for every window when the new server did not keep the layout
-  (`Ready.kept_layout` false: the old workspace ids do not hold there). The active tab and focused terminal come
-  from the layout. The window that chose Upgrade… attaches the Overview, since a default attach could take a workspace a
-  relaunched window is returning to.
+  one that showed only the Overview. The active tab and focused terminal come from the layout. The window that chose
+  Upgrade… attaches the Overview, since a default attach could take a workspace a relaunched window is returning to.
+- **A window that attached while the upgrade ran is relaunched too (#510).** It waited unanswered, so it is
+  relaunched as any window is: `--attach-workspace <id>` when its attach named workspace `id`, else `--overview`. A
+  tray helper that waited is cut.
+- **Without the layout, one window reopens on the Overview and the others close (#516).** When the new server did not
+  keep the layout (`Ready.kept_layout` false: the old workspace ids do not hold there), exactly one window, a window
+  that waited included, is sent `Relaunch` with `--overview`: the one that reported focus most recently, else the one
+  with the lowest id. It is where the user was, and its relaunch takes the activation token, so it comes back in front;
+  cost if wrong, the Overview reopens on another monitor or desktop workspace than the user expects. Every other window
+  is sent `WindowClosed`, no `Relaunch`, and closes as any window the server closes: under the overlay it starts no
+  server, opens no window, asks nothing and carries no text. Not a new relaunch argument that closes: the old server and
+  its windows are the same build, so the close depends on no cross-build contract, and no window execs the new build
+  only to exit. Cost: text copied last in a window that closes leaves the clipboard with it; only the survivor carries
+  its own.
 - **The windows relaunch as the client beside the new server, never one from `PATH`**, which could be the older
   build: without one the starter asks the keeper nothing and exits 1, and a `--take-over` server sends no `TakeOver`
   (it starts as a plain server, which exits while an older one runs).
@@ -211,13 +222,17 @@ A new build keeps reading what an older build writes; each item changes only by 
   `keys_sent_before_upgrading_was_read_are_written_once_in_order_after_an_abort`,
   `a_second_handoff_after_an_abort_holds_nothing_from_the_first`,
   `a_program_that_exits_during_a_handoff_stays_listed_until_it_ends` and
-  `a_stop_during_a_handoff_starts_no_shell_and_writes_no_held_input` (`crates/jetty-server/tests/upgrade.rs`);
+  `a_stop_during_a_handoff_starts_no_shell_and_writes_no_held_input`,
+  `a_window_that_attached_during_the_upgrade_is_relaunched_too` and
+  `without_the_layout_exactly_one_connected_window_reopens_and_the_rest_close` (`crates/jetty-server/tests/upgrade.rs`);
   `input_a_program_has_not_read_holds_an_upgrade_back`, `a_server_that_cannot_hand_over_is_listed_as_such` and
   `a_new_build_without_its_client_does_not_take_over` (`apps/server/tests/upgrade.rs`);
   `a_failed_copy_leaves_the_list_unended_and_the_abort_gives_the_terminals_back`
   (`apps/keeper/src/keeper/tests/takeover.rs`);
   `carried_text_reads_back_and_refuses_what_it_cannot_read` and
-  `a_relaunch_carries_the_clipboard_only_while_this_window_owns_it` (`crates/jetty-ui/src/app/upgrade/tests.rs`);
+  `a_relaunch_carries_the_clipboard_only_while_this_window_owns_it` and
+  `an_old_window_told_window_closed_under_the_overlay_exits_without_a_launch_or_a_server`
+  (`crates/jetty-ui/src/app/upgrade/tests.rs`);
   `restore_keeps_saved_workspace_tab_and_terminal_ids` (`crates/jetty-core/src/lifecycle/restore/tests.rs`);
   `a_version_1_layout_migrates_with_no_ids` and `a_previous_version_layout_migrates_without_ids`
   (`crates/jetty-persist/src/layouts/tests.rs`). The abort tests run with the `takeover-faults` feature of
@@ -225,6 +240,11 @@ A new build keeps reading what an older build writes; each item changes only by 
 - As after a crash, a terminal taken over has no shell-integration nonce, so its marks are never trusted (#426).
 
 ## Revisions
+- 2026-12-13 (#516, #510). Decision, "Windows return through the layout", replaced: "**A relaunch names the workspace
+  alone**: `--attach-workspace <id>` for a window that showed one, `--overview` for one that showed only the
+  Overview, and `--overview` for every window when the new server did not keep the layout (`Ready.kept_layout`
+  false: the old workspace ids do not hold there)." Added the two items after it. Why: without the layout, N windows
+  became N identical Overview windows, and a window that attached while the upgrade ran was cut and never reopened.
 - 2026-12-13 (#517). Decision, "Every bound", the Windows item, replaced: "`UPGRADING_WAIT` 30 s under the overlay
   with no word;". Why: the relaunch moved off the UI thread to the link worker, and the same bound now ends a wait
   for it.

@@ -1370,3 +1370,61 @@ fn a_connection_that_ends_after_welcome_is_not_tried_again() {
         ))
     );
 }
+
+// An older server that did not keep the layout closes every window but one.
+
+/// The window's root viewport commands in `out`.
+fn viewport_commands(out: &egui::FullOutput) -> Vec<egui::ViewportCommand> {
+    out.viewport_output
+        .get(&egui::ViewportId::ROOT)
+        .map_or_else(Vec::new, |v| v.commands.clone())
+}
+
+#[test]
+fn an_old_window_told_window_closed_under_the_overlay_exits_without_a_launch_or_a_server() {
+    let fake = FakeUpgrade::default();
+    let mut app = showing();
+    app.upgrader = Arc::new(fake.clone());
+    let opened = Arc::new(Mutex::new(Vec::new()));
+    let seen = Arc::clone(&opened);
+    app.open_window = Arc::new(move |l: super::super::WindowLaunch| {
+        seen.lock().unwrap().push(l.target);
+        Ok(())
+    });
+    let asked = connects_to(&mut app, || Connection::pair().0);
+    // A window asked for just before the upgrade, one asked for under the overlay, then the close.
+    let peer = app.peer();
+    peer.deliver(ServerMsg::OpenWindow {
+        workspace: WorkspaceId::from(9),
+    });
+    peer.deliver(ServerMsg::Upgrading);
+    peer.deliver(ServerMsg::OpenWindow {
+        workspace: WorkspaceId::from(10),
+    });
+    peer.deliver(ServerMsg::WindowClosed);
+    let out = app.frame(FrameIn::idle());
+    assert_eq!(app.conn_state(), Some(ConnState::Closed));
+    let commands = viewport_commands(&out);
+    assert!(
+        commands.contains(&egui::ViewportCommand::Close),
+        "the window closes: {commands:?}"
+    );
+    assert!(
+        !commands.contains(&egui::ViewportCommand::CancelClose),
+        "nothing holds the close"
+    );
+    app.exit_within(Duration::from_secs(5));
+    assert!(!app.dialog.is_open(), "no confirmation");
+    assert_eq!(*opened.lock().unwrap(), [], "no window opened");
+    assert_eq!(*asked.lock().unwrap(), [], "no connect, so no server start");
+    assert!(
+        fake.relaunched.lock().unwrap().is_empty(),
+        "no relaunch, so no text carried"
+    );
+    assert!(
+        !app.take_sent()
+            .iter()
+            .any(|m| matches!(m, ClientMsg::Detach)),
+        "the server closed it: nothing to detach from"
+    );
+}

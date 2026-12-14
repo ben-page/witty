@@ -920,6 +920,165 @@ fn a_window_that_attaches_during_an_upgrade_waits_for_its_end() {
     assert!(!script(&older.spawner, t).is_paused());
 }
 
+/// Returns once the router holds `late`'s attach: `late`'s reader starts only after its attach was queued to the
+/// router, so its answer to an invalid message (from the reader itself) means the attach is queued; `served`'s `Sync`,
+/// queued after it and answered at once, means the router took it.
+fn held(late: &mut TestClient, served: &mut TestClient) {
+    late.send(&ClientMsg::Pace { refresh_hz: 0.0 });
+    late.wait_for("the invalid message's notice", |_, m| {
+        matches!(m, ServerMsg::Notice { .. })
+    });
+    served.sync();
+}
+
+/// Reads `c` to the end of its connection: no `Relaunch` came.
+fn ends_without_relaunch(c: &mut TestClient) {
+    let deadline = Instant::now() + LIVENESS;
+    while !c.eof {
+        let left = deadline.saturating_duration_since(Instant::now());
+        assert!(!left.is_zero(), "connection was not closed");
+        if let Some(r) = c.next(left) {
+            assert!(
+                !matches!(r.msg, ServerMsg::Relaunch { .. }),
+                "a Relaunch came: {:?}",
+                r.msg
+            );
+        }
+    }
+}
+
+/// A window `c` closed with `WindowClosed` as its last message, and no `Relaunch`.
+fn closed_without_relaunch(c: &mut TestClient) {
+    ends_without_relaunch(c);
+    assert!(c.window_closed, "no WindowClosed");
+}
+
+/// A window attached to `ws`.
+fn attached_to(server: &TestServer, ws: u64) -> TestClient {
+    server.connect_with(ClientOptions {
+        attach: AttachTo::Workspace(jetty_protocol::WorkspaceId(ws)),
+        ..ClientOptions::default()
+    })
+}
+
+/// The handoff succeeds with the layout kept: a window that attached during it is relaunched too, not cut, on the
+/// workspace its attach named, else on the Overview; a tray helper that attached during it is cut.
+#[test]
+fn a_window_that_attached_during_the_upgrade_is_relaunched_too() {
+    let mut older = Older::start(LIVENESS);
+    let mut one = older.server.connect();
+    let (_, ws1) = first_terminal(&mut one);
+    let mut peer = older.request();
+    upgrading(&mut one);
+    let mut named = attached_to(&older.server, ws1);
+    let mut default = older.server.connect();
+    let mut tray = older.server.connect_with(ClientOptions {
+        attach: AttachTo::Tray,
+        ..ClientOptions::default()
+    });
+    for late in [&mut named, &mut default, &mut tray] {
+        held(late, &mut one);
+    }
+    let _state = peer.take_state();
+    peer.send(&Takeover::Ready { kept_layout: true });
+
+    let new = NEW_CLIENT.to_owned();
+    let attach = vec!["--attach-workspace".to_owned(), ws1.to_string()];
+    assert_eq!(relaunch(&mut one), (new.clone(), attach.clone()));
+    assert_eq!(relaunch(&mut named), (new.clone(), attach));
+    assert_eq!(relaunch(&mut default), (new, vec!["--overview".to_owned()]));
+    ends_without_relaunch(&mut tray);
+    assert_eq!(peer.recv_msg(), Takeover::Released);
+    assert_eq!(
+        older.server.wait_result().expect("served"),
+        Served::HandedOver
+    );
+}
+
+/// The handoff succeeds without the layout: exactly one connected window (a window that attached during it counts)
+/// reopens on the Overview, and every other is closed with `WindowClosed` and no `Relaunch`. The survivor is the
+/// window that reported focus most recently, else the lowest window id.
+#[test]
+fn without_the_layout_exactly_one_connected_window_reopens_and_the_rest_close() {
+    let new = NEW_CLIENT.to_owned();
+    let overview = vec!["--overview".to_owned()];
+
+    // Focus came last to the second window, which then leaves during the handoff: of the other two, the one focused
+    // more recently (the third, the higher id) survives.
+    let mut older = Older::start(LIVENESS);
+    let mut first = older.server.connect();
+    let _ = first_terminal(&mut first);
+    let mut second = new_workspace(&older.server);
+    let _ = first_terminal(&mut second);
+    let mut third = new_workspace(&older.server);
+    let _ = first_terminal(&mut third);
+    for w in [&mut first, &mut third, &mut second] {
+        w.send(&ClientMsg::WindowFocused { focused: true });
+        w.sync();
+    }
+    let mut peer = older.request();
+    for w in [&mut first, &mut second, &mut third] {
+        upgrading(w);
+    }
+    second.send(&ClientMsg::Detach);
+    second.wait_eof();
+    let _state = peer.take_state();
+    peer.send(&Takeover::Ready { kept_layout: false });
+    assert_eq!(relaunch(&mut third), (new.clone(), overview.clone()));
+    closed_without_relaunch(&mut first);
+    assert!(
+        !second.window_closed,
+        "the window that left was told nothing"
+    );
+    assert_eq!(peer.recv_msg(), Takeover::Released);
+    assert_eq!(
+        older.server.wait_result().expect("served"),
+        Served::HandedOver
+    );
+
+    // No focus ever reported: the lowest window id survives; a later window and one that attached during the
+    // handoff close.
+    let mut older = Older::start(LIVENESS);
+    let mut first = older.server.connect();
+    let _ = first_terminal(&mut first);
+    let mut second = new_workspace(&older.server);
+    let _ = first_terminal(&mut second);
+    let mut peer = older.request();
+    upgrading(&mut first);
+    upgrading(&mut second);
+    let mut late = older.server.connect();
+    held(&mut late, &mut first);
+    let _state = peer.take_state();
+    peer.send(&Takeover::Ready { kept_layout: false });
+    assert_eq!(relaunch(&mut first), (new.clone(), overview.clone()));
+    closed_without_relaunch(&mut second);
+    closed_without_relaunch(&mut late);
+    assert_eq!(peer.recv_msg(), Takeover::Released);
+    assert_eq!(
+        older.server.wait_result().expect("served"),
+        Served::HandedOver
+    );
+
+    // Only a window that attached during the handoff is left: it survives.
+    let mut older = Older::start(LIVENESS);
+    let mut gone = older.server.connect();
+    let _ = first_terminal(&mut gone);
+    let mut peer = older.request();
+    upgrading(&mut gone);
+    let mut late = older.server.connect();
+    held(&mut late, &mut gone);
+    gone.send(&ClientMsg::Detach);
+    gone.wait_eof();
+    let _state = peer.take_state();
+    peer.send(&Takeover::Ready { kept_layout: false });
+    assert_eq!(relaunch(&mut late), (new, overview));
+    assert_eq!(peer.recv_msg(), Takeover::Released);
+    assert_eq!(
+        older.server.wait_result().expect("served"),
+        Served::HandedOver
+    );
+}
+
 /// Step 4: the old server stops listening before any window is told to relaunch, so a window that relaunches at once
 /// is never welcomed by the old server in its protocol: its connection waits in the socket's queue, and the new
 /// server, holding the listener it was sent, takes it with its `Hello` unanswered.

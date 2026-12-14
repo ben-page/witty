@@ -8,10 +8,10 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use crossbeam_channel::{RecvTimeoutError, bounded};
-use jetty_core::TerminalId;
+use jetty_core::{TerminalId, WindowId};
 use jetty_platform::SeqStream;
 use jetty_platform::launch::{LaunchTarget, args};
-use jetty_protocol::{ServerMsg, WirePath, WireText, WireVec};
+use jetty_protocol::{AttachTo, HandoffRequest, ServerMsg, WirePath, WireText, WireVec};
 use jetty_pty::PAUSE_WAIT;
 
 use super::peer;
@@ -211,9 +211,9 @@ impl Router {
         }
     }
 
-    /// `Ready` came: stops the listeners with their socket files kept, cuts the windows that waited (they reach the
-    /// new server), then relaunches every window as the new build, gives them `RELAUNCH_FLUSH` to read it, and has
-    /// the thread send `Released` (bounded). The router ends after this turn.
+    /// `Ready` came: stops the listeners with their socket files kept, then sends every window, and every window
+    /// that waited to attach, its last message ([`relaunch_windows`](Self::relaunch_windows)), gives them
+    /// `RELAUNCH_FLUSH` to read it, and has the thread send `Released` (bounded). The router ends after this turn.
     pub(super) fn release_to_new_server(&mut self, kept_layout: bool) {
         let Some(handoff) = self.takeover.current.take() else {
             return;
@@ -230,9 +230,6 @@ impl Router {
             drop(listening.release());
         }
         drop(self.agents.release_hooks());
-        for link in std::mem::take(&mut self.takeover.waiting) {
-            link.hangup.shutdown();
-        }
         self.relaunch_windows(&handoff.exe, kept_layout);
         self.flush_relaunches();
         let _ = handoff.thread.release.send(());
@@ -246,26 +243,54 @@ impl Router {
         }
     }
 
-    /// Sends every window `Relaunch` as its last message: `exe` with `--attach-workspace <id>` for a window with a
-    /// workspace, `--overview` for one without. When the new server did not keep the layout (it put the terminals in
-    /// a workspace of its own), every window opens the Overview, where they are.
+    /// Sends every window, and every window that waited to attach, its last message; a tray helper that waited is
+    /// cut. With the layout kept, each is sent `Relaunch` as `exe`: `--attach-workspace <id>` for a window showing
+    /// workspace `id`, or one that waited with an attach naming it, `--overview` for any other. Without it (the new
+    /// server put the terminals in a workspace of its own), exactly one window is relaunched with `--overview`
+    /// ([`survivor`]) and every other is sent `WindowClosed`: no window execs the new build only to close, and the
+    /// close depends on nothing the new build understands.
     fn relaunch_windows(&mut self, exe: &WirePath, kept_layout: bool) {
-        for w in self.connections.every_id(Connection::is_window) {
+        let (trays, waiting): (Vec<_>, Vec<_>) = std::mem::take(&mut self.takeover.waiting)
+            .into_iter()
+            .partition(|l| l.attach == AttachTo::Tray);
+        for tray in trays {
+            tray.hangup.shutdown();
+        }
+        let served = self.connections.every_id(Connection::is_window);
+        let survivor = (!kept_layout)
+            .then(|| {
+                let ids = served
+                    .iter()
+                    .copied()
+                    .chain(waiting.iter().map(|l| l.window));
+                survivor(self.connections.last_reported_focus(), ids)
+            })
+            .flatten();
+        let last = |w: WindowId, named: Option<u64>| {
+            let target = if kept_layout {
+                named.map_or(OVERVIEW, LaunchTarget::Workspace)
+            } else if survivor == Some(w) {
+                OVERVIEW
+            } else {
+                return ServerMsg::WindowClosed;
+            };
+            let args = WireVec::cut(args(&target).into_iter().map(WireText::cut).collect());
+            ServerMsg::Relaunch {
+                exe: exe.clone(),
+                args,
+            }
+        };
+        for w in served {
             let Some(c) = self.connections.remove(w) else {
                 continue;
             };
-            let target = match c.shows() {
-                Some(s) if kept_layout => LaunchTarget::Workspace(s.workspace.get()),
-                Some(_) | None => LaunchTarget::Overview {
-                    confirm_quit_all: false,
-                },
-            };
-            let args = WireVec::cut(args(&target).into_iter().map(WireText::cut).collect());
-            let msg = ServerMsg::Relaunch {
-                exe: exe.clone(),
-                args,
-            };
+            let msg = last(w, c.shows().map(|s| s.workspace.get()));
             self.connections.close(w, c.link, msg);
+        }
+        for link in waiting {
+            let w = link.window;
+            let msg = last(w, named_workspace(&link.attach));
+            self.connections.close(w, link, msg);
         }
     }
 
@@ -303,4 +328,32 @@ pub(super) fn exe_of(client: Vec<u8>) -> Result<WirePath, String> {
         .and_then(WirePath::new)
         .filter(|p| !p.is_empty())
         .ok_or_else(|| "the new client's path cannot be carried to the windows".to_owned())
+}
+
+/// The relaunch of a window with no workspace to show.
+const OVERVIEW: LaunchTarget = LaunchTarget::Overview {
+    confirm_quit_all: false,
+};
+
+/// Of the windows `ids`, the one that reopens when the layout was not kept: `focused`, the window that reported
+/// focus most recently (where the user was, and its relaunch takes the activation token, so it comes back in front),
+/// else the lowest id, the oldest. `None` only with no window.
+fn survivor(focused: Option<WindowId>, ids: impl Iterator<Item = WindowId>) -> Option<WindowId> {
+    focused.or_else(|| ids.min())
+}
+
+/// The workspace a window's attach names, if any.
+fn named_workspace(attach: &AttachTo) -> Option<u64> {
+    match attach {
+        AttachTo::Workspace(id)
+        | AttachTo::Handoff {
+            request: HandoffRequest::Workspace(id),
+            ..
+        } => Some(id.0),
+        AttachTo::Default
+        | AttachTo::NewWorkspace { .. }
+        | AttachTo::Overview
+        | AttachTo::Tray
+        | AttachTo::Handoff { .. } => None,
+    }
 }

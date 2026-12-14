@@ -251,6 +251,16 @@ impl Connections {
             .map(|(_, w)| w)
     }
 
+    /// Of the windows (with a workspace or empty) that ever reported focus, the one that gained it most recently;
+    /// `None` when none did.
+    pub(super) fn last_reported_focus(&self) -> Option<WindowId> {
+        self.iter()
+            .filter(|(_, c)| c.is_window())
+            .filter_map(|(w, c)| c.focus.at.map(|at| (at, w)))
+            .max()
+            .map(|(_, w)| w)
+    }
+
     /// Whether any window (with a workspace or empty) is in single window
     /// mode, by the prefs it sent.
     pub(super) fn any_single_window(&self) -> bool {

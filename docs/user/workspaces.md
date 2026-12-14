@@ -151,7 +151,8 @@ reopens as this version." Then:
   command questions and agent session are no longer tracked.
 - Each old window then reopens as the new build on the workspace it showed, with the same tab and pane focused. A
   window that showed only the Overview reopens on the Overview, and the window where you chose Upgrade… opens the
-  Overview. Sizes and positions are not kept (see [Known limits](#known-limits)).
+  Overview. A window opened while the upgrade ran reopens too, on the workspace it asked for, else on the Overview.
+  Sizes and positions are not kept (see [Known limits](#known-limits)).
 - **The clipboard comes along:** text a window copied is put back on the clipboard when it reopens, as long as it was
   still on the clipboard and is at most 1 MiB. The primary selection (select to copy, middle-click to paste) is not
   carried; select the text again.
@@ -161,8 +162,8 @@ reopens as this version." Then:
 Upgrade… falls back a step at a time rather than failing:
 
 - **The layout can't be read** (the old build saved it in a newer format than this build reads, or it is damaged):
-  every terminal still comes across with its screen, as a tab of a detached workspace named "Recovered", and every
-  old window reopens on the Overview.
+  every terminal still comes across with its screen, as a tab of a detached workspace named "Recovered". One old
+  window reopens on the Overview, the one you used last, and the other old windows close.
 - **The two builds can't pass screens** (they hand over in different formats): the workspaces come back from the
   layout the old server saved as the upgrade began, and every program keeps running on a blank screen; a full-screen
   program is asked to redraw. Without a readable layout, the terminals go to "Recovered".
