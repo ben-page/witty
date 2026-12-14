@@ -187,7 +187,7 @@ fn every_kind_indexes_its_own_slot() {
     }
 }
 
-/// A replaced title, folder or bell is normal; marks, reports and
+/// A replaced title, folder or bell is normal; bells, marks, reports and
 /// notifications over their caps are real loss, counted apart.
 #[test]
 fn overflow_is_counted_apart_from_coalescing() {
@@ -439,4 +439,201 @@ fn a_removed_slot_reports_overflow_not_yet_taken_or_warned() {
     p.merge(a, vec![TermEvent::Bell, TermEvent::Bell]);
     assert_eq!(p.remove_slot(a), None);
     assert_eq!(p.remove_slot(a), None);
+}
+
+/// A Working report for `a`, told apart by `n`.
+fn wa(n: u8) -> TermEvent {
+    rep(Some("a"), ReportState::Working, n)
+}
+
+/// Merges `first`, then `second`, and takes the slot.
+fn merged(first: Vec<TermEvent>, second: Vec<TermEvent>) -> (Vec<TermEvent>, Drops) {
+    let p = PendingEvents::default();
+    let t = TerminalId::from(1);
+    p.merge(t, first);
+    p.merge(t, second);
+    taken(&p, t)
+}
+
+/// A bell or notification parts two reports for coalescing (#340): the
+/// status engine reads the records the older one leaves before the newer
+/// one replaces them. Between a slot and a batch as within one.
+#[test]
+fn a_bell_or_notification_parts_reports_within_and_across_batches() {
+    let bell = TermEvent::Bell;
+    let want = vec![wa(0), bell.clone(), wa(1)];
+    assert_eq!(
+        merged(vec![wa(0), bell.clone()], vec![wa(1)]),
+        (want.clone(), Drops::default())
+    );
+    assert_eq!(merged(want.clone(), Vec::new()), (want, Drops::default()));
+    let want = vec![wa(0), note(0), wa(1)];
+    assert_eq!(
+        merged(vec![wa(0)], vec![note(0), wa(1)]),
+        (want.clone(), Drops::default())
+    );
+    assert_eq!(merged(want.clone(), Vec::new()), (want, Drops::default()));
+    // With nothing between them, the newer report still supersedes.
+    assert_eq!(merged(vec![wa(0)], vec![wa(1)]), (vec![wa(1)], drops(1, 0)));
+}
+
+/// A report parts two bells: whether a bell sets attention depends on the
+/// records the reports before it leave.
+#[test]
+fn a_report_parts_bells_within_and_across_batches() {
+    let want = vec![TermEvent::Bell, wa(0), TermEvent::Bell];
+    assert_eq!(
+        merged(vec![TermEvent::Bell, wa(0)], vec![TermEvent::Bell]),
+        (want.clone(), Drops::default())
+    );
+    assert_eq!(merged(want.clone(), Vec::new()), (want, Drops::default()));
+}
+
+/// Bells that reports part each take a place, so a flood of them is bounded
+/// by the bell cap, the oldest lost; so are the reports, by theirs.
+#[test]
+fn bells_parted_by_reports_overflow_at_the_cap() {
+    const ROUNDS: usize = 200;
+    let round = |i| [TermEvent::Bell, report(i)];
+    let want: Vec<TermEvent> = (ROUNDS - 64..ROUNDS).flat_map(round).collect();
+    let lost = drops(0, 2 * (ROUNDS - 64));
+    // In one batch.
+    assert_eq!(
+        merged((0..ROUNDS).flat_map(round).collect(), Vec::new()),
+        (want.clone(), lost)
+    );
+    // A batch per round.
+    let p = PendingEvents::default();
+    let t = TerminalId::from(1);
+    for i in 0..ROUNDS {
+        p.merge(t, round(i).to_vec());
+    }
+    assert_eq!(taken(&p, t), (want, lost));
+}
+
+/// The events the coalescing property draws its sequences from: Task 6's
+/// alphabet in jetty-term's `batch/tests.rs`.
+fn alphabet() -> [TermEvent; 6] {
+    use ReportState::{Clear, Done, Working};
+    let report = |id: &str, state| {
+        TermEvent::ProgramStatus(StatusReport {
+            state,
+            id: Some(id.to_owned()),
+            app: None,
+            title: Some(format!("{state:?}({id})")),
+            msg: Some(format!("{state:?}({id})")),
+        })
+    };
+    [
+        TermEvent::Bell,
+        note(0),
+        report("a", Working),
+        report("a", Done),
+        report("a", Clear),
+        report("b", Working),
+    ]
+}
+
+/// What the router gives the status engine for `event` (`router/commands.rs`).
+fn status_input(event: &TermEvent) -> Option<jetty_core::StatusInput> {
+    use jetty_core::StatusInput;
+    match event {
+        TermEvent::Bell => Some(StatusInput::Bell),
+        TermEvent::Notification(n) => Some(StatusInput::Notification(n.status_text())),
+        TermEvent::ProgramStatus(r) => Some(StatusInput::Report(r.clone())),
+        _ => None,
+    }
+}
+
+/// An engine with `inputs` applied.
+fn engine(inputs: &[jetty_core::StatusInput]) -> jetty_core::StatusEngine {
+    let mut engine = jetty_core::StatusEngine::new(jetty_core::StatusThresholds::default());
+    for input in inputs {
+        engine.apply(input.clone(), Duration::ZERO);
+    }
+    engine
+}
+
+/// The engines the coalescing property starts from, by name; a program has
+/// the foreground in each.
+fn pre_states() -> [(&'static str, jetty_core::StatusEngine); 3] {
+    use ReportState::{Done, Working};
+    use jetty_core::StatusInput::{ForegroundShell, Report};
+    let a = |state| {
+        Report(StatusReport {
+            state,
+            id: Some("a".to_owned()),
+            app: None,
+            title: None,
+            msg: None,
+        })
+    };
+    [
+        ("no records", engine(&[ForegroundShell(false)])),
+        (
+            "a live Working(a)",
+            engine(&[ForegroundShell(false), a(Working)]),
+        ),
+        (
+            "a result record",
+            engine(&[a(Done), ForegroundShell(true), ForegroundShell(false)]),
+        ),
+    ]
+}
+
+/// What the engine `pre` ends with after the router gives it `events`.
+fn end_state<'a>(
+    pre: &jetty_core::StatusEngine,
+    events: impl IntoIterator<Item = &'a TermEvent>,
+) -> (jetty_core::Status, Option<String>, Option<String>) {
+    let mut engine = pre.clone();
+    for input in events.into_iter().filter_map(status_input) {
+        engine.apply(input, Duration::ZERO);
+    }
+    (
+        engine.status(),
+        engine.message().map(str::to_owned),
+        engine.title().map(str::to_owned),
+    )
+}
+
+/// The slot's coalescing, within a batch and across a slot and the next
+/// batch, never changes what the status engine ends with (#340).
+#[test]
+fn merging_in_any_split_never_changes_what_the_status_engine_ends_with() {
+    const LONGEST: u32 = 5;
+    let alphabet = alphabet();
+    let pre_states = pre_states();
+    let p = PendingEvents::default();
+    let t = TerminalId::from(1);
+    let (mut runs, mut sequence, mut out) = (0, Vec::new(), Vec::new());
+    for len in 0..=LONGEST {
+        for n in 0..alphabet.len().pow(len) {
+            sequence.clear();
+            let mut digits = n;
+            for _ in 0..len {
+                sequence.push(alphabet[digits % alphabet.len()].clone());
+                digits /= alphabet.len();
+            }
+            for split in 0..=sequence.len() {
+                p.merge(t, sequence[..split].to_vec());
+                p.merge(t, sequence[split..].to_vec());
+                p.take(t, &mut out);
+                for (name, pre) in &pre_states {
+                    assert_eq!(
+                        end_state(pre, &out),
+                        end_state(pre, &sequence),
+                        "from {name}, {sequence:?} merged split at {split} as {out:?}"
+                    );
+                    runs += 1;
+                }
+            }
+        }
+    }
+    // Every sequence of up to five events, at each of its len + 1 splits,
+    // from each pre-state: 3 * sum over len of 6^len * (len + 1).
+    let want: usize = (0..=LONGEST)
+        .map(|l| 6_usize.pow(l) * (l as usize + 1))
+        .sum();
+    assert_eq!(runs, 3 * want);
 }
