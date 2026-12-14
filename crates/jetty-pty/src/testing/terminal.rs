@@ -66,6 +66,8 @@ struct Life {
     exit_waiting: Option<WaitingExit>,
     /// From now on a pause fails, as a reader that does not park in time makes it.
     refuse_pause: bool,
+    /// The program ends as the terminal is next paused ([`TerminalScript::exit_at_the_pause`]).
+    exit_at_pause: Option<WaitingExit>,
 }
 
 /// An exit that came while paused, with its code (`None`: a signal).
@@ -105,6 +107,7 @@ impl TerminalScript {
                 waiting: Vec::new(),
                 exit_waiting: None,
                 refuse_pause: false,
+                exit_at_pause: None,
             }),
             ended: AtomicBool::new(false),
             input_stalled: AtomicBool::new(false),
@@ -225,6 +228,13 @@ impl TerminalScript {
     /// Whether the terminal is paused ([`TerminalIo::pause`]).
     pub fn is_paused(&self) -> bool {
         self.0.life.lock().paused
+    }
+
+    /// The program exits with `code` as the terminal is next paused: its exit is reported then, instead of the pause,
+    /// as a PTY terminal's reader reports an exit it saw just before the pause instead of parking (a pause of an
+    /// ended reader returns at once). Until then the terminal runs on.
+    pub fn exit_at_the_pause(&self, code: Option<i32>) {
+        self.0.life.lock().exit_at_pause = Some(WaitingExit(code));
     }
 
     /// From now on [`TerminalIo::pause`] fails, as when a PTY terminal's reader does not park in time.
@@ -415,7 +425,8 @@ impl TerminalIo for ScriptedTerminal {
 
     /// Pauses the terminal once output running on another thread is parsed: from now on output and an exit wait
     /// until [`resume`](TerminalIo::resume). Fails once the script [refuses](TerminalScript::refuse_pause) it,
-    /// leaving the terminal running. At once after the end.
+    /// leaving the terminal running. At once after the end, and for a program that
+    /// [exits at the pause](TerminalScript::exit_at_the_pause), which ends it.
     fn pause(&self) -> Result<(), PtyError> {
         let mut life = self.0.0.life.lock();
         if life.refuse_pause {
@@ -424,6 +435,9 @@ impl TerminalIo for ScriptedTerminal {
                 op: "pause the reader",
                 source: io::ErrorKind::TimedOut.into(),
             });
+        }
+        if let Some(WaitingExit(code)) = life.exit_at_pause.take() {
+            self.0.end(&life, code);
         }
         if !self.0.0.ended.load(Ordering::Acquire) {
             life.paused = true;

@@ -34,14 +34,32 @@ what is saved each workspace's, tab's and terminal's id, which every restore kee
   descriptor copies fail when asked tells its windows `UpgradeAborted` and drops the channel: the new server aborts
   (step 4), and the new window offers End Old Terminals… (Restart Now…'s stop and start, after a confirmation listing
   the terminals) and Keep Old Build.
-- **Input typed or pasted that a terminal took before the upgrade began is never cut off; input that reaches the old
-  server once it has begun is dropped, even if the upgrade aborts (#510).** The old server first tells every window
-  `Upgrading`, so each shows the overlay while it waits, and writes the mouse releases owed for presses already lost.
-  It then waits for every terminal's writer to have written the input it holds (`TerminalIo::input_waiting`), pauses
-  the readers, and waits for the writers again, for anything queued while a reader parked; both waits share one
-  deadline. Waiting before the pause lets a program that blocks on writing its echo, as a line editor does, read what
-  it was sent while its output is still read. A terminal still holding input at the deadline aborts the upgrade,
-  since what waits in a writer would be lost when the old server exits.
+- **Input typed or pasted that a terminal took before the upgrade began is never cut off; what reaches the old server
+  once it has begun is held, replayed after an abort and dropped on success (#510).** The old server first tells
+  every window `Upgrading`, so each shows the overlay while it waits, and writes the mouse releases owed for presses
+  already lost. It then waits for every terminal's writer to have written the input it holds
+  (`TerminalIo::input_waiting`), pauses the readers, and waits for the writers again, for anything queued while a
+  reader parked; both waits share one deadline. Waiting before the pause lets a program that blocks on writing its
+  echo, as a line editor does, read what it was sent while its output is still read. A terminal still holding input
+  at the deadline aborts the upgrade, since what waits in a writer would be lost when the old server exits.
+- **While the upgrade runs, the old server holds what arrives and serves none of it (#510).** Every window command
+  but `Detach` is held in arrival order: input, queries, sizes, focus reports, seen marks and layout commands alike,
+  since what a window sent before its overlay appeared is what a served window would have done. A `Sync` waits behind
+  its window's held commands (with none, it is answered). A window that leaves takes its held commands with it. Past
+  `HELD_COMMANDS` (64) commands or `MAX_PASTE` bytes of text (`Text`, `Paste`, `PasteRaw`) for one window, the rest
+  of that window's are dropped, logged once: a window covers itself within a frame of reading `Upgrading`, so the gap
+  holds a handful of commands or one paste. A terminal's exit is held too: the terminal stays listed, so the terminals
+  the new server takes stay whole, and nothing asks for a shell in its place or queues a Recently closed save, so none
+  is written after `Released`; `Router::apply` still refuses any start as a guard.
+- **After an abort the old server serves what it held, in order; on success it drops it (#510).** The readers resume
+  and the saver goes on, the held exits are applied, then the held commands are replayed in arrival order, each in a
+  turn of its own (a panic is blamed as for a command that just came) before the router reads its inbox again; then
+  every window is told `UpgradeAborted`, the windows that waited attach, the tabs that waited are placed, and the
+  commands those windows sent while waiting follow. Cost: a layout command made in that instant (a new tab, a close)
+  runs a few seconds late. On `Ready` the held commands and exits are dropped: the windows relaunch, and the new
+  server closes a program the old one reaped, from its pidfd. A stop during the upgrade applies the held exits and
+  drops the held commands, the waiting windows and the waiting tabs, so it writes nothing and starts nothing on its
+  way out.
 - **A mouse release owed for a press lost during an upgrade is written after an abort, never after a success (#510).**
   Written after the writers' wait, it could still wait in a writer when the old server exits. Cost: a program may see
   a press without its release when a window closes mid-press during a successful upgrade, as when a window is
@@ -110,7 +128,8 @@ A program the old server had already reaped is closed in the keeper, from its pi
 - Old server: `PAUSE_WAIT` 2 s for every writer to have written its input, one deadline for them all shared by the
   wait before the pause and the wait after it, and `PAUSE_WAIT` for each reader to park, all paused at once so the
   slowest bounds the wait: the turn that begins an upgrade blocks the router at most twice `PAUSE_WAIT`, every window
-  already showing the overlay (#510);
+  already showing the overlay (#510); at most `HELD_COMMANDS` 64 commands and `MAX_PASTE` 10 MiB of text held per
+  window while it runs (#510);
   `TAKEOVER_STATE_WAIT` 10 s (`Intervals::takeover_wait`) from the request to the state sent, then again to `Ready`;
   `STORE_WAIT` 5 s for its save before it answers `Hello`; `RELAUNCH_FLUSH` 2 s (`Intervals::relaunch_flush`) for
   the windows to read `Relaunch`; `RELEASED_WAIT` 1 s to send `Released`.
@@ -187,6 +206,10 @@ A new build keeps reading what an older build writes; each item changes only by 
   `the_starter_tells_each_end_of_an_upgrade_apart` (`apps/server/src/daemon/keeper.rs`);
   `the_starters_exit_says_how_the_upgrade_went` (`apps/client/src/upgrade_port.rs`);
   `relaunch_builds_the_window_command_with_token_and_clipboard_fd` (`apps/client/src/relaunch.rs`);
+  `keys_sent_before_upgrading_was_read_are_written_once_in_order_after_an_abort`,
+  `a_second_handoff_after_an_abort_holds_nothing_from_the_first`,
+  `a_program_that_exits_during_a_handoff_stays_listed_until_it_ends` and
+  `a_stop_during_a_handoff_starts_no_shell_and_writes_no_held_input` (`crates/jetty-server/tests/upgrade.rs`);
   `input_a_program_has_not_read_holds_an_upgrade_back`, `a_server_that_cannot_hand_over_is_listed_as_such` and
   `a_new_build_without_its_client_does_not_take_over` (`apps/server/tests/upgrade.rs`);
   `a_failed_copy_leaves_the_list_unended_and_the_abort_gives_the_terminals_back`
@@ -219,3 +242,9 @@ A new build keeps reading what an older build writes; each item changes only by 
   Why: a line editor blocked on its echo to a paused reader never drained its writer, so the old order aborted
   upgrades that could succeed, and the windows heard nothing while the router blocked; a pending re-run was lost on
   success.
+- 2026-12-13 (#510). Decision, "How the servers meet", replaced: "**Input typed or pasted that a terminal took before
+  the upgrade began is never cut off; input that reaches the old server once it has begun is dropped, even if the
+  upgrade aborts (#510).**" Added the two items after it (held while it runs; served after an abort, dropped on
+  success) and, in "Every bound", the Old server item's held bounds. Why: keys typed in the moment before the overlay
+  appeared were lost even when the upgrade then stopped, an exit during it closed the terminal the new server was
+  taking, and a stop during it placed waiting tabs and started shells on its way out.

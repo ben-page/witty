@@ -449,7 +449,8 @@ impl Router {
                     return Turn::Aborted;
                 }
                 // An upgrade under way ends first: its new server exits, and the terminals are this server's again.
-                self.abort_takeover("this server was asked to stop");
+                // What it held is not served: nothing is written or started on the way out.
+                self.abort_takeover_for_stop("this server was asked to stop");
                 tracing::info!("shutdown requested; ending everything, keeping the layouts");
                 let fx = self.end_for_restart();
                 self.apply(fx);
@@ -522,13 +523,19 @@ impl Router {
     /// next turn a timer turn at once, without waiting or taking a message,
     /// so its point lets that connection go before any message is handled.
     ///
+    /// What an aborted upgrade replays comes before the inbox, one message a
+    /// turn (see `takeover`).
+    ///
     /// A closed inbox cannot happen (the router holds senders of its own
     /// inbox); it takes the shutdown path.
-    fn next(&self, next_poll: Instant) -> Wake {
+    fn next(&mut self, next_poll: Instant) -> Wake {
         // Not a `select!`: it takes a ready message as readily as a ready
         // timer, and that message would be handled before the point.
         if self.connections.has_overflowed() {
             return Wake::Timeout;
+        }
+        if let Some(m) = self.takeover.next_replayed() {
+            return Wake::Msg(m);
         }
         let until = if self.idle() {
             self.no_client_wait()
@@ -582,13 +589,21 @@ impl Router {
         self.layouts.changed(self.now.at);
         match msg {
             RouterMsg::Attach(link) => self.attach(link),
-            // While an upgrade runs, no input reaches a terminal and no terminal starts (see `takeover`).
-            RouterMsg::FromClient(w, m) if self.takeover.drops(&m) => {
-                tracing::debug!(window = w.get(), "a command during an upgrade; dropped");
+            // While an upgrade runs, no input reaches a terminal and no terminal starts: what arrives is held until
+            // it ends (see `takeover`).
+            RouterMsg::FromClient(w, m) if self.takeover.holds(w, &m) => self.takeover.hold(w, m),
+            RouterMsg::FromClient(w, m) => {
+                // A window waiting to attach leaves too.
+                if matches!(m, ClientMsg::Detach) {
+                    self.takeover.forget_window(w);
+                }
+                self.command(w, m);
             }
-            RouterMsg::FromClient(w, m) => self.command(w, m),
             RouterMsg::ClientGone(w) => self.detach(w),
             RouterMsg::TermEvents(t) => self.term_events(t),
+            RouterMsg::TermExited(t, code) if self.takeover.handing_over() => {
+                self.takeover.defer_exit(t, code);
+            }
             RouterMsg::TermExited(t, code) => self.terminal_exited(t, code),
             RouterMsg::Context(key, ctx) => self.on_context(key, ctx),
             RouterMsg::Agent(ev) => self.agent_event(ev),
@@ -699,6 +714,8 @@ impl Router {
     /// go after its queue refused a message: its workspace stays. An empty
     /// window or the tray is just forgotten.
     fn detach(&mut self, w: WindowId) {
+        // What it sent during an upgrade goes with it (see `takeover`).
+        self.takeover.forget_window(w);
         self.let_go(w, false);
     }
 

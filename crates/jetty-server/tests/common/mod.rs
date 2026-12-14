@@ -366,6 +366,14 @@ impl TestServer {
         connect_at(&self.sock).expect("connect_at")
     }
 
+    /// Asks the server to end everything, as `SIGTERM` does. Nothing for a server whose caller holds the shutdown
+    /// sender.
+    pub fn stop(&self) {
+        if let Some(shutdown) = &self.shutdown {
+            let _ = shutdown.try_send(());
+        }
+    }
+
     /// Waits for `run` to return and asserts it stopped as usual.
     pub fn wait_exit(&mut self) {
         let served = self.wait_result().expect("server returned an error");

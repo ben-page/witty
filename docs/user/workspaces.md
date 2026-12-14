@@ -140,9 +140,10 @@ reopens as this version." Then:
 
 - This window's banner says "Upgrading Jetty to this version: the running server hands its terminals over…".
 - Every window of the old build is covered by "Upgrading Jetty…" and "This window reopens as the new version. Its
-  terminals keep running." Typing, clicks and commands do nothing there meanwhile, as do keys typed in the moment
-  before the overlay appears, even if the upgrade then stops; a dialog open in it closes unanswered, and Jetty asks
-  again later where it still needs an answer.
+  terminals keep running." Typing, clicks and commands do nothing there meanwhile; a dialog open in it closes
+  unanswered, and Jetty asks again later where it still needs an answer. Keys typed in the moment before the overlay
+  appears wait: if the upgrade stops, they reach the terminal then, once and in order; if it finishes, they are
+  dropped, as the window reopens.
 - The new build's server takes every terminal over. Each program keeps running, and each terminal keeps its screen,
   its scrollback and its modes: a full-screen program stays on its alternate screen, with its mouse and paste modes.
   What a program writes during the upgrade appears afterwards, once, with nothing lost.

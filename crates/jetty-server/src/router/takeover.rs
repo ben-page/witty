@@ -13,39 +13,49 @@
 //!   `PAUSE_WAIT`); every writer then wrote anything queued meanwhile. Both writer waits share one `PAUSE_WAIT`
 //!   deadline (input left in a writer would be lost when this server exits; a terminal still holding some at the
 //!   deadline aborts). The layouts were saved once and their saver is held. From here on no window input reaches a
-//!   terminal and nothing starts one: every command but `Sync` and `Detach` is dropped, no re-run is typed, no mouse
-//!   release is written for a press lost meanwhile (after an abort it is), a window that attaches waits until the
-//!   upgrade ends, a tab waiting for its placement waits too (its deadline and its repo lookup's answer are held), and
-//!   any other start is refused (`Router::apply`). The thread answers the new server's `Hello` and sends the state
-//!   part.
+//!   terminal, nothing starts one and nothing is saved: every window command but `Detach` is held in arrival order
+//!   (`held`: at most `HELD_COMMANDS` commands and `MAX_PASTE` bytes of text per window, the rest dropped), a `Sync`
+//!   waits behind its window's held commands (with none, it is answered), a window that leaves takes its held
+//!   commands with it, a terminal's exit is held (it stays listed, so the terminals the new server takes stay whole,
+//!   and no Recently closed save is queued), no re-run is typed, no mouse release is written for a press lost meanwhile
+//!   (after an abort it is), a window that attaches waits until the upgrade ends, a tab waiting for its placement waits
+//!   too (its deadline and its repo lookup's answer are held), and any other start is refused (`Router::apply`). The
+//!   thread answers the new server's `Hello` and sends the state part.
 //! - **`AwaitingReady`**: the state part is sent; the new server takes the terminals from the keeper and builds them.
 //! - **`Released`**: `Ready` came. The listeners stopped accepting with their socket files kept, then every window
 //!   was sent `Relaunch` and given `RELAUNCH_FLUSH` to read it (one that relaunches at once waits in the socket's
 //!   queue for the new server), and `Released` sent (bounded); the router then ends
 //!   without dropping anything (`RouterEnd::HandedOver`), and the process exits 0: no terminal is ended, no state
-//!   saved, and a tab still waiting for its placement is not placed.
+//!   saved, a tab still waiting for its placement is not placed, and what was held is dropped (the new server closes a
+//!   program this one reaped meanwhile, from its pidfd).
 //!
 //! Every stage before `Ready` is bounded by `Intervals::takeover_wait` (`TAKEOVER_STATE_WAIT`), from the request to
 //! the state part sent, then to `Ready`. An abort (a bound passing, the new server's `Abort`, the channel closing or
 //! anything it sends out of turn, a pause or a copy failing, a writer still holding input, a re-run waiting, a stop
 //! asked) shuts the
-//! channel down, so the new server exits, then resumes the readers, lets the saver go on, answers the windows that
-//! waited and tells every window `UpgradeAborted`. After `Ready`, a bound passing is a plain exit: the new server
-//! owns everything.
+//! channel down, so the new server exits, then resumes the readers, lets the saver go on and applies the held exits.
+//! The held commands are then replayed in arrival order, one per turn as if they had just come, before the router
+//! reads its inbox again; then every window is told `UpgradeAborted`, the windows that waited attach, the tabs that
+//! waited are placed, and those windows' own held commands follow. A stop drops the held commands, the waiting windows
+//! and the waiting tabs instead, so it serves nothing and starts nothing on its way out. After `Ready`, a bound
+//! passing is a plain exit: the new server owns everything.
 //!
 //! The router does no I/O on the channel: the thread's reads and writes end when it shuts the channel down.
 
+mod abort;
+mod held;
 mod incoming;
 mod new;
 mod old;
 mod peer;
 
+use std::collections::VecDeque;
 use std::os::fd::OwnedFd;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use crossbeam_channel::Sender;
-use jetty_core::{LayoutCodec, TerminalContext, TerminalId};
+use jetty_core::{LayoutCodec, TerminalContext, TerminalId, WindowId};
 use jetty_platform::SeqStream;
 use jetty_protocol::{ClientMsg, WirePath};
 
@@ -55,6 +65,9 @@ use crate::ServerLocks;
 use crate::client::ClientLink;
 pub(crate) use incoming::IncomingEvent;
 pub(crate) use peer::PeerEvent;
+
+/// At most this many commands are held per window while a handoff runs; later ones are dropped (see `held`).
+pub(super) const HELD_COMMANDS: usize = 64;
 
 /// How long the router waits for the takeover thread to have sent `Released`.
 const RELEASED_WAIT: Duration = Duration::from_secs(1);
@@ -82,6 +95,12 @@ pub(crate) enum TakeoverMsg {
         /// What happened.
         event: IncomingEvent,
     },
+    /// The commands of the windows served when a handoff aborted, `why`, were replayed: every window is told, then
+    /// the windows that waited attach and the tabs that waited are placed. Queued by the router itself, never sent.
+    Replayed {
+        /// Why the handoff aborted.
+        why: String,
+    },
 }
 
 /// Where an upgrade stands (see the module docs).
@@ -103,6 +122,10 @@ pub(super) struct Takeover {
     waiting: Vec<ClientLink>,
     /// Tabs whose repo lookup was answered while a handoff ran, placed once it ends.
     placements: Vec<(PendingTab, TerminalContext)>,
+    /// What arrived while a handoff ran: the windows' commands and the terminals' exits.
+    held: held::Held,
+    /// After an abort, what the router handles before it reads its inbox again, in order (see the module docs).
+    replay: VecDeque<RouterMsg>,
     /// What the takeover thread reports into: the router's inbox.
     tx: Sender<RouterMsg>,
     /// The locks to hand over; `None`: this server refuses an upgrade.
@@ -142,6 +165,8 @@ impl Takeover {
             last_id: 0,
             waiting: Vec::new(),
             placements: Vec::new(),
+            held: held::Held::default(),
+            replay: VecDeque::new(),
             tx,
             locks,
             codec,
@@ -157,6 +182,14 @@ impl Takeover {
             self.state,
             TakeoverState::Paused | TakeoverState::AwaitingReady
         ) || self.incoming.is_some()
+    }
+
+    /// Whether this server, as the older one, runs a handoff that has not handed over: what arrives is held.
+    pub(super) fn handing_over(&self) -> bool {
+        matches!(
+            self.state,
+            TakeoverState::Paused | TakeoverState::AwaitingReady
+        )
     }
 
     /// Whether this server is an upgrade's new server that has not taken over yet.
@@ -184,10 +217,50 @@ impl Takeover {
         old.or_else(|| self.incoming.as_ref().and_then(new::Incoming::deadline))
     }
 
-    /// Whether `msg` is dropped: while a handoff runs, everything but `Sync` (answered, so a window can still tell
-    /// what was handled) and `Detach` (a window leaving).
-    pub(super) fn drops(&self, msg: &ClientMsg) -> bool {
-        self.is_active() && !matches!(msg, ClientMsg::Sync { .. } | ClientMsg::Detach)
+    /// Whether window `w`'s `msg` goes to [`hold`](Self::hold) instead of being handled: while a handoff runs, every
+    /// command but `Detach` (a window leaving), and a `Sync` only behind commands of its window held, or from a window
+    /// waiting to attach (answered once it has; any other is answered at once, so a window can tell what was handled).
+    pub(super) fn holds(&self, w: WindowId, msg: &ClientMsg) -> bool {
+        if !self.is_active() {
+            return false;
+        }
+        match msg {
+            ClientMsg::Detach => false,
+            ClientMsg::Sync { .. } => {
+                self.held.holds_for(w) || self.waiting.iter().any(|l| l.window == w)
+            }
+            _ => true,
+        }
+    }
+
+    /// Holds window `w`'s `msg` until the handoff ends, within the window's bounds (see `held`). An upgrade's new
+    /// server serves no window before it took over: it drops it.
+    pub(super) fn hold(&mut self, w: WindowId, msg: ClientMsg) {
+        if self.handing_over() {
+            self.held.hold(w, msg);
+        } else {
+            tracing::debug!(window = w.get(), "a command before the takeover; dropped");
+        }
+    }
+
+    /// Window `w` left: what it holds goes with it, and if it waited to attach, it no longer does.
+    pub(super) fn forget_window(&mut self, w: WindowId) {
+        self.held.forget_window(w);
+        self.replay
+            .retain(|m| !matches!(m, RouterMsg::FromClient(x, _) if *x == w));
+        if let Some(i) = self.waiting.iter().position(|l| l.window == w) {
+            self.waiting.remove(i).hangup.shutdown();
+        }
+    }
+
+    /// Terminal `t` exited with `code` while a handoff runs: applied after an abort, dropped on success.
+    pub(super) fn defer_exit(&mut self, t: TerminalId, code: Option<i32>) {
+        self.held.defer_exit(t, code);
+    }
+
+    /// The next message an abort left to handle before the inbox (see the module docs).
+    pub(super) fn next_replayed(&mut self) -> Option<RouterMsg> {
+        self.replay.pop_front()
     }
 
     /// `link` to attach now, or `None` when it waits for the handoff under way to end.
@@ -270,6 +343,7 @@ impl Router {
                 }
             }
             TakeoverMsg::Incoming { id, event } => self.incoming_event(id, event),
+            TakeoverMsg::Replayed { why } => self.finish_abort(&why),
         }
     }
 }

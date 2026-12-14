@@ -1,5 +1,5 @@
 //! The older server's side of an upgrade (see `takeover`): the keeper's request, the pause, the state part handed
-//! to the takeover thread, then `Ready` (relaunch, release, `Released`) or an abort.
+//! to the takeover thread, then `Ready` (relaunch, release, `Released`); an abort is `abort`'s.
 
 use std::convert::Infallible;
 use std::os::fd::OwnedFd;
@@ -203,58 +203,12 @@ impl Router {
     }
 
     /// Resumes the readers of `paused`.
-    fn resume(&self, paused: &[TerminalId]) {
+    pub(super) fn resume(&self, paused: &[TerminalId]) {
         for t in paused {
             if let Some(io) = self.terminals.get(*t) {
                 io.resume();
             }
         }
-    }
-
-    /// The current stage's bound passed before `Ready`: an abort.
-    pub(in crate::router) fn expire_takeover(&mut self) {
-        if self.takeover.deadline().is_some_and(|d| self.now.at >= d) {
-            let wait = self.intervals.takeover_wait;
-            self.abort_takeover(&format!("the new server did not answer within {wait:?}"));
-        }
-    }
-
-    /// The upgrade does not happen, `why`: the channel is shut down (the new server exits), the readers resume, the
-    /// saver goes on, the windows that waited attach, the tabs that waited are placed, and every window is told
-    /// `UpgradeAborted`. Nothing when no
-    /// handoff runs, or once it handed over.
-    pub(in crate::router) fn abort_takeover(&mut self, why: &str) {
-        if !self.takeover.is_active() {
-            return;
-        }
-        self.takeover.state = TakeoverState::Idle;
-        let Some(handoff) = self.takeover.current.take() else {
-            return;
-        };
-        // Already shut by the peer is fine: the thread ends either way.
-        let _ = handoff.channel.shutdown(std::net::Shutdown::Both);
-        self.resume(&handoff.paused);
-        self.layouts.unhold(self.now.at);
-        self.tell_aborted(why);
-        for link in std::mem::take(&mut self.takeover.waiting) {
-            self.attach(link);
-        }
-        // Those whose lookup was not answered are placed by their deadline, from the next turn on.
-        for (p, ctx) in std::mem::take(&mut self.takeover.placements) {
-            self.place_tab(p, Some(ctx));
-        }
-    }
-
-    /// Tells every window the upgrade did not happen, `why`.
-    fn tell_aborted(&mut self, why: &str) {
-        tracing::warn!(why, "the upgrade did not happen; serving on");
-        let text = format!(
-            "The upgrade to the new build did not finish ({why}). This window and its terminals stay with the \
-             build they run on."
-        );
-        self.connections.tell_windows(&ServerMsg::UpgradeAborted {
-            text: WireText::cut(text),
-        });
     }
 
     /// `Ready` came: stops the listeners with their socket files kept, cuts the windows that waited (they reach the
@@ -266,6 +220,9 @@ impl Router {
         };
         self.takeover.state = TakeoverState::Released;
         tracing::info!(kept_layout, "the new server is ready; handing over");
+        // What arrived meanwhile is the new server's to see: the windows relaunch, and it closes a program this
+        // server reaped, from its pidfd.
+        drop(self.takeover.held.take());
         // Listening stops first: a window that relaunches from here on waits in the socket's queue for the new
         // server, which holds a copy of it, and is never welcomed here in this build's protocol. This process's
         // copies close here; the socket files stay for the new server.

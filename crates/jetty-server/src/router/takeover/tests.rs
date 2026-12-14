@@ -19,22 +19,68 @@ fn the_new_client_must_be_a_utf8_path_the_wire_carries() {
     );
 }
 
+/// While a handoff runs every command but `Detach` is held; a `Sync` waits only behind its own window's held commands,
+/// and a window that leaves takes them with it.
 #[test]
-fn only_sync_and_detach_pass_while_a_handoff_runs() {
+fn sync_waits_behind_held_commands_and_detach_passes() {
+    use jetty_core::WindowId;
+
     let (tx, _rx) = crossbeam_channel::unbounded();
     let mut t = Takeover::new(tx, None, None);
+    let (w, other) = (WindowId::from(1), WindowId::from(2));
     let text = ClientMsg::Text {
         term: TerminalId(1),
         text: jetty_protocol::WireText::cut("x"),
     };
-    assert!(!t.drops(&text), "idle: nothing is dropped");
+    let sync = ClientMsg::Sync { id: 1 };
+    assert!(!t.holds(w, &text), "idle: nothing is held");
     for state in [TakeoverState::Paused, TakeoverState::AwaitingReady] {
         t.state = state;
-        assert!(t.drops(&text), "{state:?}");
-        assert!(t.drops(&ClientMsg::NewTab { cwd_from: None }), "{state:?}");
-        assert!(!t.drops(&ClientMsg::Sync { id: 1 }), "{state:?}");
-        assert!(!t.drops(&ClientMsg::Detach), "{state:?}");
+        assert!(t.holds(w, &text), "{state:?}");
+        assert!(
+            t.holds(w, &ClientMsg::NewTab { cwd_from: None }),
+            "{state:?}"
+        );
+        assert!(
+            !t.holds(w, &sync),
+            "{state:?}: nothing held, answered at once"
+        );
+        assert!(!t.holds(w, &ClientMsg::Detach), "{state:?}");
+        t.hold(w, text.clone());
+        assert!(t.holds(w, &sync), "{state:?}: behind the text");
+        assert!(!t.holds(other, &sync), "{state:?}: another window's");
+        assert!(!t.holds(w, &ClientMsg::Detach), "{state:?}");
+        t.forget_window(w);
+        assert!(!t.holds(w, &sync), "{state:?}: the window left");
     }
+}
+
+/// A window's held text stops at `MAX_PASTE` bytes, and with it everything it sends later; another window holds on.
+#[test]
+fn held_text_past_max_paste_drops_the_rest_of_that_window() {
+    use jetty_core::WindowId;
+    use jetty_protocol::{MAX_PASTE, WireText};
+
+    let (tx, _rx) = crossbeam_channel::unbounded();
+    let mut t = Takeover::new(tx, None, None);
+    t.state = TakeoverState::Paused;
+    let (w, other) = (WindowId::from(1), WindowId::from(2));
+    let paste = |s: String| ClientMsg::Paste {
+        term: TerminalId(1),
+        text: WireText::try_new(s).expect("within the cap"),
+    };
+    let text = |s: &str| ClientMsg::Text {
+        term: TerminalId(1),
+        text: WireText::cut(s),
+    };
+    t.hold(w, paste("p".repeat(MAX_PASTE - 1)));
+    t.hold(w, text("ab"));
+    t.hold(w, ClientMsg::NewTab { cwd_from: None });
+    t.hold(other, text("c"));
+    let held: Vec<_> = t.held.take().commands.into_iter().collect();
+    assert_eq!(held.len(), 2, "the paste and the other window's text");
+    assert_eq!(held[0].0, w);
+    assert_eq!(held[1], (other, text("c")));
 }
 
 /// The last guard: while a handoff runs, a terminal no command started (a tab placed late, a workspace kept open)
