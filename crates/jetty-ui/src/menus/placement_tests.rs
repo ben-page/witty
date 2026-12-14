@@ -2,8 +2,8 @@
 //! it: by mouse and in menu mode, a submenu beside its entry, and a long
 //! list fitted into the room above the bar, all inside the window.
 
-use super::bar::opens_upward;
 use super::mode::MenuBarMode;
+use super::opening::opens_upward;
 use super::scroll_tests::{
     SCREEN, TAB_MENU, area_rects, assert_inside_the_window, bar_frame_at, bar_rect, drew, facts,
     page_down, tabs,

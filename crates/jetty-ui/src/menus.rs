@@ -12,9 +12,11 @@
 //! right-click menus, `hints` decides each letter's badge and when holding a
 //! chord modifier lights them, `layout` lists each bar menu's entries,
 //! `mode_view` draws menu mode, `overview_button` is the button at the bar's
-//! right end, `pill` the Jetty mode pill left of it, and `list_scroll` is the
-//! scroll a tall list submenu gets. `scroll_tests` tests that scroll, and
-//! `placement_tests` where a bottom bar's drop-downs open.
+//! right end, `pill` the Jetty mode pill left of it, `opening` decides where
+//! the bar's drop-downs and submenus open (downward, or upward from a bottom
+//! bar), and `list_scroll` is the scroll a tall list submenu gets.
+//! `scroll_tests` tests that scroll, and `placement_tests` where a bottom
+//! bar's drop-downs open.
 
 mod bar;
 mod context;
@@ -23,6 +25,7 @@ mod layout;
 mod list_scroll;
 pub mod mode;
 mod mode_view;
+mod opening;
 mod overview_button;
 mod pill;
 pub mod tree;

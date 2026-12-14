@@ -11,7 +11,7 @@
 use egui::style::{ScrollAnimation, ScrollStyle};
 use egui::{Context, Id, Response, ScrollArea, TextStyle, Ui};
 
-use super::bar::Opening;
+use super::opening::Opening;
 
 /// Draws a submenu's rows with `add_rows`: inside a vertical scroll area
 /// no taller than the room above `opening`'s floor when `list`, as they are

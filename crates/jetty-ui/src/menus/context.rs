@@ -3,8 +3,8 @@
 
 use egui::{Button, Checkbox, Ui};
 
-use super::bar::Opening;
 use super::list_scroll;
+use super::opening::Opening;
 use crate::chrome::MenuStyles;
 use crate::command::{
     Command, CommandId, Offer, PanelItem, SwitcherEntry, WindowFacts, WorkspaceChoice,

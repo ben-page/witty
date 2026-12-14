@@ -8,8 +8,9 @@ use egui::style::StyleModifier;
 use egui::text::TextFormat;
 use egui::{Align, Color32, CornerRadius, Layout, Margin, Popup, PopupAnchor, Stroke, Ui};
 
-use super::bar::{BadgeLook, MenuPick, Opening, entry_button, menu_entries, menu_popup_id};
+use super::bar::{BadgeLook, MenuPick, entry_button, menu_entries, menu_popup_id};
 use super::list_scroll::{keep_in_view, list_rows};
+use super::opening::Opening;
 use crate::command::WindowFacts;
 use crate::menus::tree::{Entry, EntryKind, TOP_MENUS};
 
