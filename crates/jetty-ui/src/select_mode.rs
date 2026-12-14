@@ -445,19 +445,19 @@ impl SelectMode {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::*;
     use crate::test_events::press_with;
     use egui::Modifiers;
     use jetty_protocol::ScreenView;
 
-    const COLS: u16 = 10;
+    pub(super) const COLS: u16 = 10;
 
     fn t() -> TerminalId {
         TerminalId::from(1)
     }
 
-    fn p(line: u64, offset: u32) -> Pos {
+    pub(super) fn p(line: u64, offset: u32) -> Pos {
         Pos::new(ScreenView::Primary, line, offset)
     }
 
@@ -467,7 +467,7 @@ mod tests {
     }
 
     /// The cells of rows holding `texts` (one char per cell, padded).
-    fn cells(texts: &[&str]) -> Vec<DecodedCell> {
+    pub(super) fn cells(texts: &[&str]) -> Vec<DecodedCell> {
         let mut out = Vec::new();
         for text in texts {
             let mut row: Vec<DecodedCell> = text
@@ -483,9 +483,9 @@ mod tests {
         out
     }
 
-    struct Fixture {
+    pub(super) struct Fixture {
         starts: Vec<Pos>,
-        cells: Vec<DecodedCell>,
+        pub(super) cells: Vec<DecodedCell>,
         viewport_offset: u32,
         history: u32,
         oldest: Pos,
@@ -494,7 +494,7 @@ mod tests {
 
     impl Fixture {
         /// `rows` blank unwrapped rows starting at line `first`, live.
-        fn new(first: u64, rows: u64) -> Self {
+        pub(super) fn new(first: u64, rows: u64) -> Self {
             let blank: Vec<&str> = (0..rows).map(|_| "").collect();
             Self {
                 starts: starts(first, rows),
@@ -506,7 +506,7 @@ mod tests {
             }
         }
 
-        fn view(&self) -> SelectView<'_> {
+        pub(super) fn view(&self) -> SelectView<'_> {
             SelectView {
                 row_starts: &self.starts,
                 cols: COLS,

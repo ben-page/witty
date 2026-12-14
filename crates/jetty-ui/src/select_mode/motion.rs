@@ -144,8 +144,9 @@ fn index_of(v: &SelectView<'_>, at: Cell) -> usize {
     usize::from(at.row) * usize::from(v.cols) + usize::from(at.col)
 }
 
-/// The start of the next word after `at`, going on across the visible rows;
-/// the last cell when no word follows.
+/// The start of the next word after `at`, going on across the visible rows.
+/// When no word follows, the last cell at or after `at` holding text (never
+/// a wide character's spacer): the end of the text; `at` when there is none.
 fn word_right(v: &SelectView<'_>, at: Cell) -> Cell {
     let n = usize::from(v.rows()) * usize::from(v.cols);
     let mut i = index_of(v, at);
@@ -160,7 +161,19 @@ fn word_right(v: &SelectView<'_>, at: Cell) -> Cell {
     while i < n && !word_at(v, i) {
         i += 1;
     }
-    cell_at(v, i.min(n.saturating_sub(1)))
+    if i < n {
+        return cell_at(v, i);
+    }
+    let start = index_of(v, at);
+    let holds_text = |i: &usize| {
+        v.cells
+            .get(*i)
+            .is_some_and(|c| !c.wide_spacer && !c.text.trim().is_empty())
+    };
+    (start..n)
+        .rev()
+        .find(holds_text)
+        .map_or(at, |i| cell_at(v, i))
 }
 
 /// The start of the word before `at` (or of the word it is in), going back
@@ -178,4 +191,47 @@ fn word_left(v: &SelectView<'_>, at: Cell) -> Cell {
         i -= 1;
     }
     cell_at(v, i)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::select_mode::tests::{COLS, Fixture, cells};
+
+    fn at(row: u16, col: u16) -> Cell {
+        Cell { row, col }
+    }
+
+    fn fixture(texts: &[&str; 3]) -> Fixture {
+        let mut f = Fixture::new(0, 3);
+        f.cells = cells(texts);
+        f
+    }
+
+    fn right(f: &Fixture, from: Cell) -> Cell {
+        along_row(Motion::WordRight, from, &f.view())
+    }
+
+    #[test]
+    fn ctrl_right_with_no_word_after_stops_at_the_end_of_the_text() {
+        let f = fixture(&["ab cd", "", ""]);
+        assert_eq!(right(&f, at(0, 3)), at(0, 4));
+        assert_eq!(right(&f, at(0, 4)), at(0, 4));
+        assert_eq!(right(&f, at(0, 7)), at(0, 7));
+
+        let f = fixture(&["ab ;;", "", ""]);
+        assert_eq!(right(&f, at(0, 0)), at(0, 4));
+
+        let f = fixture(&["ab", "", "  x"]);
+        assert_eq!(right(&f, at(0, 0)), at(2, 2));
+
+        let mut f = fixture(&["ab 漢", "", ""]);
+        // The wide character's text sits at col 3 ("漢" is one cell here);
+        // its spacer at col 4 has no text.
+        let row = &mut f.cells[..usize::from(COLS)];
+        row[3].text = "漢".to_owned();
+        row[4].text.clear();
+        row[4].wide_spacer = true;
+        assert_eq!(right(&f, at(0, 3)), at(0, 3));
+    }
 }
