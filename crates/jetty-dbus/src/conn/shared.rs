@@ -19,8 +19,11 @@ use crate::{DbusError, MatchRule, Message, ObjectHandler, Value};
 
 /// What a subscription does with a matching signal.
 pub(crate) enum Delivery {
-    /// Queued, or deliberately ignored.
+    /// Queued.
     Delivered,
+    /// Deliberately not queued (not a signal the consumer wants). Neither a drop nor a delivery: a run of drops
+    /// goes on through it.
+    Ignored,
     /// The consumer's queue is full: dropped.
     Full,
     /// The consumer is gone: remove the subscription.

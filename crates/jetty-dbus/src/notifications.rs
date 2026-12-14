@@ -186,7 +186,7 @@ impl Notifications {
         c.subscribe(
             MatchRule::new().sender(NAME).path(PATH).interface(NAME),
             Box::new(move |m: &Message| {
-                read_signal(m, &click_label).map_or(Delivery::Delivered, |s| {
+                read_signal(m, &click_label).map_or(Delivery::Ignored, |s| {
                     deliver(&signal_tx, Incoming::Signal(s))
                 })
             }),
@@ -203,7 +203,7 @@ impl Notifications {
                         Err(_) => Delivery::Closed,
                     }
                 }
-                _ => Delivery::Delivered,
+                _ => Delivery::Ignored,
             }),
             Some(NAME),
         )?;

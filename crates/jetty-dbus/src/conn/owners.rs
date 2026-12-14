@@ -324,8 +324,10 @@ mod tests {
                     Box::new(move |m: &Message| {
                         if let [_, _, Value::Str(new)] = m.body.as_slice() {
                             sink_tx.send(new.clone()).unwrap();
+                            Delivery::Delivered
+                        } else {
+                            Delivery::Ignored
                         }
-                        Delivery::Delivered
                     }),
                     Some(NAME),
                 )

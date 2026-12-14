@@ -150,6 +150,7 @@ fn deliver(shared: &Shared, msg: &Message) {
                 return true;
             }
             match (sub.sink)(msg) {
+                Delivery::Ignored => true,
                 Delivery::Delivered => {
                     if let Some(dropped) = sub.drops.delivered() {
                         tracing::info!(

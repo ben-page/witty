@@ -112,7 +112,7 @@ pub fn name_owner_changes(c: &Connection, name: &str) -> Result<Receiver<OwnerCh
             let owner = |s: &str| (!s.is_empty()).then(|| s.to_owned());
             let [Value::Str(_), Value::Str(old), Value::Str(new)] = m.body.as_slice() else {
                 tracing::debug!("ignoring a NameOwnerChanged without (sss)");
-                return Delivery::Delivered;
+                return Delivery::Ignored;
             };
             match tx.try_send((owner(old), owner(new))) {
                 Ok(()) => Delivery::Delivered,
