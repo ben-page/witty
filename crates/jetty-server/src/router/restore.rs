@@ -116,6 +116,8 @@ impl Router {
         let Some(text) = self.model.take_held(t) else {
             return;
         };
+        // Saved in this turn: a crash right after must not offer the command again.
+        self.layouts.changed_now(self.now.at);
         // Typed at once, in the terminal's paste mode: the window asks only once the shell is shown, and a shell
         // without integration reports no prompt to wait for.
         if run {

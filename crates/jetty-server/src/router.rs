@@ -410,6 +410,8 @@ impl Router {
                     self.track_status(id);
                     match self.spawn(id, cwd.as_deref(), &launch) {
                         Ok(()) => {
+                            // Saved in this turn: a crash right after finds it in its place, not in "Recovered".
+                            self.layouts.changed_now(self.now.at);
                             self.locate_terminal(id);
                             self.agent_terminal_started(id, cwd.as_deref());
                         }
@@ -427,6 +429,8 @@ impl Router {
                     self.track_status(id);
                     match self.adopt(id) {
                         Ok(()) => {
+                            // As for a terminal started.
+                            self.layouts.changed_now(self.now.at);
                             self.locate_terminal(id);
                             let cwd = self.known_cwd(id);
                             self.agent_terminal_started(id, cwd.as_deref());

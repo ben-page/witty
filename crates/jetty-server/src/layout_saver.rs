@@ -1,6 +1,7 @@
 //! When the workspace layouts are saved (ADR-0034): at most once per [`SAVE_DELAY`] after a change, only when
-//! something besides titles changed, never again after a restart froze them, and at once when Quit and End
-//! Everything clears them. Time comes in as an argument, so the rules are tested without a clock.
+//! something besides titles changed, never again after a restart froze them, at once when Quit and End Everything
+//! clears them, and in the same turn when a terminal is started or taken over or a held command is taken (so a crash
+//! right after finds it in its place). Time comes in as an argument, so the rules are tested without a clock.
 
 use std::time::{Duration, Instant};
 
@@ -40,6 +41,14 @@ impl LayoutSaver {
     pub(crate) fn changed(&mut self, now: Instant) {
         if !self.frozen && self.due.is_none() {
             self.due = Some(now + self.delay);
+        }
+    }
+
+    /// A terminal was started or taken over, or a held command taken, at `now`: the save is due at once, even if a
+    /// later deadline was pending, so the turn's save writes it. Nothing while frozen.
+    pub(crate) fn changed_now(&mut self, now: Instant) {
+        if !self.frozen {
+            self.due = Some(self.due.map_or(now, |d| d.min(now)));
         }
     }
 
@@ -247,6 +256,53 @@ mod tests {
             Some(layout("/b", "two")),
             "a folder change carries the title with it"
         );
+    }
+
+    /// A terminal started or taken over is saved in the turn that made it, even with a later deadline pending; a
+    /// restart, an upgrade or a panic still stops every save, and a change of titles alone still writes nothing.
+    #[test]
+    fn a_terminal_created_is_saved_at_once() {
+        type Stop = fn(&mut LayoutSaver);
+        let t0 = Instant::now();
+        let mut s = LayoutSaver::new(D);
+        s.changed(t0);
+        s.changed_now(t0);
+        assert_eq!(s.deadline(), Some(t0), "the pending delay does not hold it");
+        assert_eq!(s.due(t0, || layout("/a", "x")), Some(layout("/a", "x")));
+
+        s.changed_now(t0 + D / 2);
+        s.changed_now(t0 + D / 2);
+        assert_eq!(
+            s.due(t0 + D / 2, || layout("/b", "x")),
+            Some(layout("/b", "x"))
+        );
+        assert_eq!(
+            s.due(t0 + D / 2, || layout("/c", "x")),
+            None,
+            "two in one turn save once"
+        );
+
+        s.changed_now(t0 + D);
+        assert_eq!(
+            s.due(t0 + D, || layout("/b", "y")),
+            None,
+            "only the title changed"
+        );
+
+        let stops: [(&str, Stop); 3] = [
+            ("freeze", |s| {
+                let _ = s.freeze(|| layout("/a", "x"));
+            }),
+            ("hold", |s| s.hold(&layout("/a", "x"))),
+            ("abandon", LayoutSaver::abandon),
+        ];
+        for (what, stop) in stops {
+            let mut s = LayoutSaver::new(D);
+            stop(&mut s);
+            s.changed_now(t0);
+            assert_eq!(s.deadline(), None, "after {what}");
+            assert_eq!(s.due(t0, || layout("/z", "x")), None, "after {what}");
+        }
     }
 
     #[test]

@@ -1,6 +1,7 @@
 //! The fake keeper and the fixtures the takeover tests share.
 
 use std::os::fd::OwnedFd;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use crate::common::TestServer;
@@ -12,6 +13,9 @@ use jetty_core::{
 use jetty_protocol::TerminalId;
 use jetty_pty::testing::ScriptedSpawner;
 use jetty_server::{Orphan, TerminalKeeper};
+use jetty_term::ports::{
+    AdoptSpec, PtyError, SpawnSpec, TerminalIo, TerminalSink, TerminalSpawner,
+};
 
 /// What the keeper is asked, shared with the test.
 pub(super) type Log = Arc<Mutex<Vec<Call>>>;
@@ -107,10 +111,59 @@ pub(super) fn layout() -> SavedLayout {
     }
 }
 
+/// Scripted terminals, the next spawn panicking once [armed](Self::arm): a panic in the router no terminal is
+/// blamed for.
+#[derive(Default)]
+pub(super) struct PanicOnSpawn {
+    inner: Arc<ScriptedSpawner>,
+    armed: AtomicBool,
+}
+
+impl PanicOnSpawn {
+    /// The next spawn panics.
+    pub(super) fn arm(&self) {
+        self.armed.store(true, Ordering::SeqCst);
+    }
+}
+
+impl TerminalSpawner for PanicOnSpawn {
+    fn spawn(
+        &self,
+        id: CoreTerminalId,
+        spec: SpawnSpec,
+        sink: Arc<dyn TerminalSink>,
+    ) -> Result<Box<dyn TerminalIo>, PtyError> {
+        assert!(
+            !self.armed.swap(false, Ordering::SeqCst),
+            "the armed spawn of terminal {}",
+            id.get()
+        );
+        self.inner.spawn(id, spec, sink)
+    }
+
+    fn adopt(
+        &self,
+        id: CoreTerminalId,
+        spec: AdoptSpec,
+        sink: Arc<dyn TerminalSink>,
+    ) -> Result<Box<dyn TerminalIo>, PtyError> {
+        self.inner.adopt(id, spec, sink)
+    }
+}
+
 /// A server on `state` whose keeper holds orphans `ids`, on `spawner`; the keeper's log and the exit senders.
 pub(super) fn start(
     state: &std::path::Path,
     spawner: &Arc<ScriptedSpawner>,
+    ids: &[u64],
+) -> (TestServer, Log, Vec<Sender<Option<i32>>>) {
+    start_on(state, Arc::clone(spawner) as Arc<dyn TerminalSpawner>, ids)
+}
+
+/// Like [`start`], on any `spawner`.
+pub(super) fn start_on(
+    state: &std::path::Path,
+    spawner: Arc<dyn TerminalSpawner>,
     ids: &[u64],
 ) -> (TestServer, Log, Vec<Sender<Option<i32>>>) {
     let (held, exits) = orphans(ids);
@@ -119,7 +172,6 @@ pub(super) fn start(
         orphans: Mutex::new(held),
         log: Arc::clone(&log),
     });
-    let spawner = Arc::clone(spawner);
     let (server, _unused) = TestServer::scripted_in(state, move |cfg| {
         cfg.keeper = keeper;
         cfg.spawner = spawner;
@@ -140,4 +192,14 @@ pub(super) fn held_of(ws: &jetty_protocol::WorkspaceView, id: u64) -> Option<Str
         .held_command
         .as_ref()
         .map(ToString::to_string)
+}
+
+/// The ids of every terminal `layout` names, tab by tab.
+pub(super) fn saved_ids(layout: &SavedLayout) -> Vec<u64> {
+    layout
+        .workspaces
+        .iter()
+        .flat_map(|w| w.tabs.iter().flat_map(|t| t.tree.terminals()))
+        .filter_map(|l| l.id.map(CoreTerminalId::get))
+        .collect()
 }

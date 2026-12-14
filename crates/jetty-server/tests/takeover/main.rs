@@ -8,12 +8,15 @@
 mod common;
 mod support;
 
+use std::sync::Arc;
+
 use common::{attach_with, leaves, poll_until, script};
 use jetty_core::{LayoutStore, TerminalId as CoreTerminalId};
 use jetty_persist::JsonLayoutStore;
 use jetty_protocol::{AttachTo, ClientMsg, TerminalId};
 use jetty_pty::testing::ScriptedSpawner;
-use support::{Call, calls, held_of, layout, start};
+use jetty_server::ServerError;
+use support::{Call, PanicOnSpawn, calls, held_of, layout, saved_ids, start, start_on};
 
 #[test]
 fn orphans_are_taken_over_in_their_saved_places_and_the_rest_recovered() {
@@ -135,6 +138,58 @@ fn without_a_saved_layout_every_orphan_is_recovered() {
     let tabs: Vec<Vec<u64>> = ws.tabs.iter().map(leaves).collect();
     assert_eq!(tabs, [vec![3], vec![4]]);
     assert!(spawner.specs().is_empty(), "no shell started");
+}
+
+/// A tab made just before a crash is saved in the turn that made it (#444): the next server takes its terminal over
+/// in its place, not in "Recovered". The crash is a panic in the router no terminal is blamed for (a spawn), with a
+/// keeper that keeps the terminals: the server leaves them to it and saves nothing more.
+#[test]
+fn a_tab_made_just_before_a_crash_is_taken_over_in_its_place() {
+    let state = tempfile::tempdir().expect("state dir");
+    let first = Arc::new(PanicOnSpawn::default());
+    let (mut server, _log, _exits) = start_on(state.path(), Arc::clone(&first) as _, &[]);
+    let mut c = server.connect();
+    let ws = c.wait_workspace(|w| !w.tabs.is_empty());
+    let shell = leaves(&ws.tabs[0]);
+    c.send(&ClientMsg::NewTab { cwd_from: None });
+    let ws = c.wait_workspace(|w| w.tabs.len() == 2);
+    let tabs: Vec<Vec<u64>> = ws.tabs.iter().map(leaves).collect();
+    let made = tabs[1].clone();
+
+    // The next tab's spawn panics.
+    first.arm();
+    c.send(&ClientMsg::NewTab { cwd_from: None });
+    assert!(
+        matches!(
+            server.wait_result(),
+            Err(ServerError::TerminalsLeftToKeeper)
+        ),
+        "left to the keeper"
+    );
+    let ids: Vec<u64> = tabs.concat();
+    let saved = JsonLayoutStore::new(state.path()).load().expect("load");
+    assert!(
+        saved_ids(&saved).iter().all(|t| ids.contains(t)),
+        "saved after the panic: {saved:?}"
+    );
+
+    // The next server, the keeper handing it the first server's terminals.
+    let spawner = ScriptedSpawner::new();
+    let (server, _log, _exits) = start(state.path(), &spawner, &ids);
+    let mut c = server.connect();
+    let ws = c.wait_workspace(|w| !w.tabs.is_empty());
+    let placed: Vec<Vec<u64>> = ws.tabs.iter().map(leaves).collect();
+    assert_ne!(ws.name.as_str(), "Recovered");
+    assert_eq!(placed, [shell, made], "each in its place");
+    assert!(spawner.specs().is_empty(), "no shell started");
+    c.wait_until("the workspace list", |c| c.workspaces.is_some());
+    let names: Vec<String> = c
+        .workspaces
+        .iter()
+        .flatten()
+        .map(|w| w.name.as_str().to_owned())
+        .collect();
+    assert!(!names.iter().any(|n| n == "Recovered"), "{names:?}");
 }
 
 /// A restored shell holding a command (6, which ran `htop`) whose server ends without a save, taken over by the next
