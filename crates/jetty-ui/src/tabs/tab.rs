@@ -142,12 +142,12 @@ fn describe_tab(resp: &egui::Response, tab: &TabInput<'_>, pointed: Pointed) {
     };
     match (pointed, marker) {
         (Pointed::Status, Some(m)) => {
-            resp.clone().on_hover_ui(|ui| {
+            tooltip(resp, "status", |ui| {
                 status_tip(ui, m);
             });
         }
         (Pointed::Repo, _) => {
-            resp.clone().on_hover_ui(|ui| {
+            tooltip(resp, "repo", |ui| {
                 if let Some(name) = &deco.repo_name {
                     ui.label(name);
                 }
@@ -157,7 +157,7 @@ fn describe_tab(resp: &egui::Response, tab: &TabInput<'_>, pointed: Pointed) {
             });
         }
         _ if cut || marker.is_some() => {
-            resp.clone().on_hover_ui(|ui| {
+            tooltip(resp, "tab", |ui| {
                 if cut {
                     ui.label(tab.full_title);
                 }
@@ -168,6 +168,18 @@ fn describe_tab(resp: &egui::Response, tab: &TabInput<'_>, pointed: Pointed) {
         }
         _ => {}
     }
+}
+
+/// Shows `content` as a tooltip of `resp` while the pointer rests on it, as
+/// `on_hover_ui` does, but under an id of its own `kind`. egui sizes a
+/// tooltip's area by its id and keeps the size it had, so a tooltip that
+/// shared the id of another kind would keep that one's width; and egui
+/// takes the id of the response for the widget that owns the tooltip, so
+/// the kind's id goes there, on a copy of the response.
+fn tooltip(resp: &egui::Response, kind: &str, content: impl FnOnce(&mut Ui)) {
+    let mut own = resp.clone();
+    own.id = resp.id.with(kind);
+    egui::Tooltip::for_enabled(&own).show(content);
 }
 
 /// The font of a tab's title, and of the `×` of its close button, so the
