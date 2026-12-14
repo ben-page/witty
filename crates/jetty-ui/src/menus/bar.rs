@@ -217,10 +217,15 @@ fn draw_entries(
                 ui.separator();
             }
             EntryKind::Submenu(children) => {
-                // egui opens a submenu beside its entry, at the entry's top
-                // when it fits the window, else at its bottom. Opening
-                // upward, a list fits above its entry (whose top is the
-                // cursor's), so egui opens it there, clear of the bar.
+                // egui's `SubMenu` always tries `RIGHT_START` first (beside
+                // its entry, its top on the entry's) and checks only that
+                // the list fits the window, not the bar, before its other
+                // alignments. So from a bar that opens upward, a submenu
+                // that fits below its entry's top opens downward and covers
+                // the strips under the entry, the bar among them; only one
+                // that does not fit there opens upward. `inner` still caps
+                // a list's height to the room above its entry (whose top is
+                // the cursor's).
                 let inner = opening.beside(ui.cursor().min.y);
                 ui.menu_button(look.entry(e, false), |ui| {
                     list_scroll::list_rows(ui, e.list, inner, |ui| {

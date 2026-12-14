@@ -1,5 +1,6 @@
 //! The list by status: a heading per status, the quiet terminals folded
-//! under Quiet, then Recently closed. A child of `model`, so it reaches the row builders there.
+//! under Quiet, then Recently closed. A child of `model`, so it reaches the
+//! row builders there.
 
 use jetty_protocol::{OverviewWorkspace, SessionView, StatusView, WindowId};
 

@@ -103,8 +103,8 @@ impl KeyMode {
     }
 }
 
-/// What the window shows under the menu bar: its panes, or the Overview
-/// over them.
+/// What the window shows besides its menu bar (above or below it): its
+/// panes, or the Overview over them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Over {
     /// The panes (or, with no workspace, nothing).

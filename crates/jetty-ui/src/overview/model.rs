@@ -1,4 +1,5 @@
-//! The Overview's rows: notices, the older build's terminals, sections, sub-groups, terminals and, by status, Recently closed.
+//! The Overview's rows: notices, the older build's terminals, sections,
+//! sub-groups, terminals and, by status, Recently closed.
 //!
 //! `row_types` holds the row and option types. Here are the list's entry
 //! point and the row builders its children share: `status` (the list by

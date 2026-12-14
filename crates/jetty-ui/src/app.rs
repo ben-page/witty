@@ -60,7 +60,7 @@
 //! list, workspace commands, renaming, and the preferences the server needs),
 //! `activity` (the activity panel beside agent terminals), `overview` (the
 //! Overview: a centred sheet over the whole dimmed window, or all of the
-//! window under the menu bar when it has no workspace), `empty_window` (a
+//! window but its menu bar when it has no workspace), `empty_window` (a
 //! window with no workspace, showing only the Overview), `raise` (raising
 //! this window and others with activation tokens, reporting window focus),
 //! `toolkit_tokens` (eframe's activation tokens as a window's token source),

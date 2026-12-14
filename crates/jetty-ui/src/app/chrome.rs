@@ -354,8 +354,9 @@ mod tests {
         // A tall window with rows enough to fill it, and a short one.
         for (screen, n) in [(window(1200.0, 800.0), 400), (window(1200.0, 150.0), 60)] {
             let h = screen.height();
-            // Where the panes start with no tab bar: below the menu bar and
-            // the banner (the test app has no connection).
+            // Where the panes start with no tab bar: below the menu bar (at
+            // the top by default) and the banner (the test app has no
+            // connection).
             let mut bare = ClientApp::for_test();
             crate::chrome::install_fonts(&bare.ctx);
             let above = (1..=3)

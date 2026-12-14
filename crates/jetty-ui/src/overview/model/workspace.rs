@@ -1,7 +1,7 @@
 //! The list by workspace: each workspace's section with its terminals,
 //! sub-grouped by worktree, and the repo line of a workspace's header
-//! (Recently closed is in the status view). A child of `model`, so it reaches the row builders
-//! there.
+//! (Recently closed is in the status view). A child of `model`, so it
+//! reaches the row builders there.
 
 use jetty_protocol::{ContextView, OverviewTerminal, OverviewWorkspace, WindowId};
 

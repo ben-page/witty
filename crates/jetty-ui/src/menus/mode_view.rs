@@ -88,10 +88,11 @@ fn breadcrumb(path: &[usize], root: Option<&[Entry]>) -> String {
 }
 
 /// Draws one drop-down per level of `path`: the top menu under its title,
-/// each submenu beside its entry (from a bar at the window's bottom, the top
-/// menu above its title and each submenu ending on its entry's bottom). The deepest level shows `highlight`; the
-/// levels above it mark the entry whose submenu is open. A list's level
-/// scrolls, its marked entry kept in view.
+/// each submenu beside its entry (from a bar at the window's bottom, the
+/// top menu above its title and each submenu ending on its entry's bottom).
+/// The deepest level shows `highlight`; the levels above it mark the entry
+/// whose submenu is open. A list's level scrolls, its marked entry kept in
+/// view.
 fn draw_open_path(
     ui: &Ui,
     root: &[Entry],

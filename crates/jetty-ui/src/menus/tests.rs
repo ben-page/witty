@@ -109,7 +109,7 @@ fn full(f: &Fixture) -> WindowFacts<'_> {
 }
 
 /// No terminal, no selection, no tab, no scratch terminal, nothing
-/// closed, no activity panel open, the Scroll tab style.
+/// closed, no activity panel open, the tab bar at the bottom.
 fn bare(f: &Fixture) -> WindowFacts<'_> {
     WindowFacts {
         focused: None,
@@ -2351,13 +2351,13 @@ fn in_menu_mode_a_click_opens_a_submenu_and_runs_an_entry_inside_one() {
     let cx = full(&f);
     assert_eq!(TOP_MENUS[TAB_MENU].title, "Tab");
     let (go, go_entry) = tab_entry(&cx, "Go to Tab");
-    let (style, style_entry) = tab_entry(&cx, "Tab Position");
+    let (position, position_entry) = tab_entry(&cx, "Tab Position");
     // A submenu's entry opens it, as its letter does.
     assert_eq!(
-        mode_click(&cx, &[TAB_MENU], &style_entry.label),
+        mode_click(&cx, &[TAB_MENU], &position_entry.label),
         Some(MenuPick::OpenSubmenu {
             depth: 0,
-            index: style
+            index: position
         })
     );
     // An entry inside the open submenu runs.
@@ -2376,10 +2376,10 @@ fn in_menu_mode_a_click_opens_a_submenu_and_runs_an_entry_inside_one() {
     );
     // Another submenu's entry of the level above opens that one instead.
     assert_eq!(
-        mode_click(&cx, &[TAB_MENU, go], &style_entry.label),
+        mode_click(&cx, &[TAB_MENU, go], &position_entry.label),
         Some(MenuPick::OpenSubmenu {
             depth: 0,
-            index: style
+            index: position
         })
     );
 }
