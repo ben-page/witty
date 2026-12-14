@@ -27,6 +27,8 @@ mod servers;
 mod settings;
 mod switching;
 mod tokens;
+mod waits;
 
 use fakes::*;
 use harness::*;
+use waits::*;

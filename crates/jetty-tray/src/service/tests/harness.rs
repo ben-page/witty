@@ -37,6 +37,9 @@ pub(super) struct Harness {
     pub(super) subscribers: Subscribers,
 }
 
+/// The service's exit wait in a test that sets none: long enough that a starved worker still closes everything.
+pub(super) const TEST_EXIT_WAIT: Duration = Duration::from_secs(10);
+
 pub(super) const MIDNIGHT: Duration = Duration::from_hours(5);
 
 /// The notifiers' ends that a test reads.
@@ -157,7 +160,7 @@ pub(super) fn start(mut o: Options) -> Harness {
         Box::new(FakeHintStore(Arc::clone(&saved_hints))),
     )
     .with_starters(note_starter, tray_starter)
-    .with_exit_wait(o.exit_wait.unwrap_or(EXIT_WAIT))
+    .with_exit_wait(o.exit_wait.unwrap_or(TEST_EXIT_WAIT))
     .with_settings_errors(o.settings_errors)
     .with_click_token(Box::new(o.click_token));
     let service = match o.record {
@@ -327,11 +330,6 @@ impl Harness {
                 token: token.map(str::to_owned),
             })
             .unwrap();
-    }
-
-    /// Why the loop ended; panics when it does not.
-    pub(super) fn ended(&self) -> Ended {
-        self.ended.recv_timeout(WAIT).expect("the loop ended")
     }
 }
 

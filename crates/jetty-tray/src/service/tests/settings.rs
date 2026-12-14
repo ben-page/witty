@@ -354,10 +354,12 @@ fn a_replaced_notification_server_forgets_the_settings_notice() {
     // At the end, the old server's notifications are closed there, and the new notice at the new server.
     h.server = None;
     assert_eq!(h.ended(), Ended::ServerGone);
-    let mut closes: Vec<_> = h.note_calls.try_iter().collect();
-    closes.sort_by_key(|c| format!("{c:?}"));
     assert_eq!(
-        closes,
-        [closed(1), closed(2), NoteCall::Close(3, ":1.2".into())]
+        h.sorted_closes(),
+        [
+            (1, FIRST.to_owned()),
+            (2, FIRST.to_owned()),
+            (3, ":1.2".to_owned())
+        ]
     );
 }

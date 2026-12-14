@@ -3,7 +3,7 @@
 use super::*;
 
 /// Two notifications (terminals 1 and 2) on screen; returns once both are shown.
-fn two_on_screen(h: &Harness) {
+pub(super) fn two_on_screen(h: &Harness) {
     h.view(one(vec![
         term(1, StatusView::Idle),
         term(2, StatusView::Idle),
@@ -45,9 +45,10 @@ fn ending_closes_what_is_on_screen_before_returning() {
     two_on_screen(&h);
     h.server = None;
     assert_eq!(h.ended(), Ended::ServerGone);
-    let mut closes: Vec<_> = h.note_calls.try_iter().collect();
-    closes.sort_by_key(|c| format!("{c:?}"));
-    assert_eq!(closes, [closed(1), closed(2)]);
+    assert_eq!(
+        h.sorted_closes(),
+        [(1, FIRST.to_owned()), (2, FIRST.to_owned())]
+    );
 }
 
 #[test]

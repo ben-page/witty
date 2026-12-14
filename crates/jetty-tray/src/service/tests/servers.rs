@@ -113,13 +113,9 @@ fn a_show_waiting_at_exit_is_closed_at_its_server_within_the_budget() {
         closes.push(h.next_note());
         close_tx.send(()).unwrap();
     }
-    closes.sort_by_key(|c| format!("{c:?}"));
     assert_eq!(
-        closes,
-        [
-            NoteCall::Close(1, ":1.2".into()),
-            NoteCall::Close(2, ":1.2".into())
-        ]
+        sorted_closes_of(closes),
+        [(1, ":1.2".to_owned()), (2, ":1.2".to_owned())]
     );
 }
 

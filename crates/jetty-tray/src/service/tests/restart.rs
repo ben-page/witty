@@ -132,14 +132,9 @@ fn a_new_server_that_numbers_from_1_again_reveals_only_its_own() {
     // At exit both notifications numbered 1 are closed, each at the server that showed it.
     h.server = None;
     assert_eq!(h.ended(), Ended::ServerGone);
-    let mut closes: Vec<_> = h.note_calls.try_iter().collect();
-    closes.sort_by_key(|c| format!("{c:?}"));
     assert_eq!(
-        closes,
-        [
-            NoteCall::Close(1, ":1.1".into()),
-            NoteCall::Close(1, ":1.2".into())
-        ]
+        h.sorted_closes(),
+        [(1, ":1.1".to_owned()), (1, ":1.2".to_owned())]
     );
 }
 
@@ -251,13 +246,8 @@ fn a_notification_the_replaced_server_answered_across_a_change_is_not_tracked() 
     // At exit each notification is closed at the server that showed it: the old answer's id 1 at the old one.
     h.server = None;
     assert_eq!(h.ended(), Ended::ServerGone);
-    let mut closes: Vec<_> = h.note_calls.try_iter().collect();
-    closes.sort_by_key(|c| format!("{c:?}"));
     assert_eq!(
-        closes,
-        [
-            NoteCall::Close(1, ":1.1".into()),
-            NoteCall::Close(2, ":1.2".into())
-        ]
+        h.sorted_closes(),
+        [(1, ":1.1".to_owned()), (2, ":1.2".to_owned())]
     );
 }
