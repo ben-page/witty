@@ -1,10 +1,11 @@
 //! The differential commands: the same bytes into jetty-vt and each reference engine, and a report that sorts every
 //! case by who agrees with whom. A difference is a lead to judge, never a verdict (ADR-0018).
 //!
-//! Three classes:
+//! Four classes:
 //! - all agree: no line in the report;
 //! - a lead: the references agree and jetty-vt differs from them;
-//! - the references differ: whether or not jetty-vt matches one of them.
+//! - the references differ: whether or not jetty-vt matches one of them;
+//! - intended: the references agree and jetty-vt differs only by holding more history, rows a reflow kept.
 //!
 //! With only one reference selected, "the references agree" holds trivially, so any difference from it is a lead. With
 //! no jetty-vt selected there are no leads: the report only shows where the references differ. A panic is a finding:
@@ -46,6 +47,8 @@ pub enum Class {
     Lead,
     /// The references differ from each other.
     ReferencesDiffer,
+    /// The references agree and jetty-vt differs only by holding more history: rows a reflow kept.
+    Intended,
     /// Every engine agrees.
     Agree,
 }
@@ -112,8 +115,31 @@ pub fn classify(name: &str, observed: &[Observation]) -> CaseReport {
         return report(Class::ReferencesDiffer, lines);
     }
     match jetty.map(|j| differences(j, first)) {
+        Some(lines) if lines.iter().all(|l| keeps_more_history(l)) && !lines.is_empty() => {
+            report(Class::Intended, lines)
+        }
         Some(lines) if !lines.is_empty() => report(Class::Lead, lines),
         _ => report(Class::Agree, Vec::new()),
+    }
+}
+
+/// Whether `line` is a `history: <jetty-vt> <n> <reference> <m>` difference with `n > m`. Engine names hold no
+/// whitespace, so the line splits on it.
+fn keeps_more_history(line: &str) -> bool {
+    let mut words = line.split_whitespace();
+    let (Some("history:"), Some(a), Some(n), Some(_), Some(m), None) = (
+        words.next(),
+        words.next(),
+        words.next(),
+        words.next(),
+        words.next(),
+        words.next(),
+    ) else {
+        return false;
+    };
+    match (n.parse::<usize>(), m.parse::<usize>()) {
+        (Ok(n), Ok(m)) => a == EngineKind::JettyVt.name() && n > m,
+        _ => false,
     }
 }
 
@@ -137,6 +163,10 @@ pub fn render(reports: &[CaseReport], engines: &[&str]) -> String {
             },
         ),
         (Class::ReferencesDiffer, "the references differ"),
+        (
+            Class::Intended,
+            "jetty-vt keeps rows a reflow kept (intended)",
+        ),
     ] {
         let mut members = reports.iter().filter(|r| r.class == class).peekable();
         if members.peek().is_none() {
@@ -153,11 +183,12 @@ pub fn render(reports: &[CaseReport], engines: &[&str]) -> String {
     let count = |class| reports.iter().filter(|r| r.class == class).count();
     let _ = writeln!(
         out,
-        "cases: {}, all agree: {}, jetty-vt differs from agreeing references: {}, references differ: {} (engines: {})",
+        "cases: {}, all agree: {}, jetty-vt differs from agreeing references: {}, references differ: {}, intended: {} (engines: {})",
         reports.len(),
         count(Class::Agree),
         count(Class::Lead),
         count(Class::ReferencesDiffer),
+        count(Class::Intended),
         engines.join(", ")
     );
     out

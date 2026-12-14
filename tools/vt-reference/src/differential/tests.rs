@@ -4,6 +4,11 @@ use super::*;
 
 /// A one-line screen with `text` at the left, on a 4-column grid.
 fn snap(text: &str) -> Snap {
+    snap_with_history(0, text)
+}
+
+/// [`snap`] under `history` scrollback rows that hold the same text.
+fn snap_with_history(history: usize, text: &str) -> Snap {
     let line = (0..4)
         .map(|i| Cell {
             text: text.chars().nth(i).unwrap_or(' ').to_string(),
@@ -14,10 +19,17 @@ fn snap(text: &str) -> Snap {
         })
         .collect();
     Snap {
-        history: 0,
-        lines: vec![line],
+        history,
+        lines: vec![line; history + 1],
         cursor: (0, 0),
         pending_wrap: false,
+    }
+}
+
+fn seen_with_history(engine: &str, history: usize, text: &str) -> Observation {
+    Observation {
+        engine: engine.into(),
+        result: Ok(snap_with_history(history, text)),
     }
 }
 
@@ -73,7 +85,7 @@ fn report_leads_with_jetty_against_agreeing_references() {
     assert_eq!(reports[2].class, Class::ReferencesDiffer);
     assert_eq!(reports[3].class, Class::Lead);
     assert!(
-        text.ends_with("references differ: 2 (engines: jetty-vt, rio, alacritty)\n"),
+        text.ends_with("references differ: 2, intended: 0 (engines: jetty-vt, rio, alacritty)\n"),
         "{text}"
     );
 }
@@ -140,6 +152,56 @@ fn two_engines_define_the_classes_by_what_is_left() {
         text.starts_with("jetty-vt differs from the one reference:"),
         "{text}"
     );
+}
+
+#[test]
+fn jetty_vt_holding_more_history_is_intended() {
+    let case = classify(
+        "kept",
+        &[
+            seen_with_history("jetty-vt", 3, "a"),
+            seen_with_history("rio", 1, "a"),
+            seen_with_history("alacritty", 1, "a"),
+        ],
+    );
+    assert_eq!(case.class, Class::Intended, "{case:?}");
+    let text = render(&[case], &ALL);
+    assert!(
+        text.contains("jetty-vt keeps rows a reflow kept (intended):\n  kept\n"),
+        "{text}"
+    );
+    assert!(text.contains("intended: 1"), "{text}");
+}
+
+#[test]
+fn jetty_vt_holding_less_history_is_a_lead() {
+    let case = classify(
+        "lost",
+        &[
+            seen_with_history("jetty-vt", 1, "a"),
+            seen_with_history("rio", 3, "a"),
+            seen_with_history("alacritty", 3, "a"),
+        ],
+    );
+    assert_eq!(case.class, Class::Lead, "{case:?}");
+}
+
+#[test]
+fn more_history_and_a_text_difference_is_a_lead_with_both_lines() {
+    let case = classify(
+        "both",
+        &[
+            seen_with_history("jetty-vt", 3, "a"),
+            seen_with_history("rio", 1, "b"),
+            seen_with_history("alacritty", 1, "b"),
+        ],
+    );
+    assert_eq!(case.class, Class::Lead, "{case:?}");
+    assert!(
+        case.lines.iter().any(|l| l.starts_with("history:")),
+        "{case:?}"
+    );
+    assert!(case.lines.iter().any(|l| l.starts_with("text")), "{case:?}");
 }
 
 #[test]
