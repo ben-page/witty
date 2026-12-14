@@ -1,6 +1,6 @@
 # 0055. The upgrade as built
 
-- Status: Accepted; revised 2026-12-13 (#517, #515, #510, #516, #520)
+- Status: Accepted; revised 2026-12-13 (#517, #515, #510, #516, #520, #523)
 - Date: 2026-12-13
 - Deciders: owner, Claude session
 
@@ -169,8 +169,9 @@ A program the old server had already reaped is closed in the keeper, from its pi
 
 ### Every bound
 - Old server: `PAUSE_WAIT` 2 s for every writer to have written its input, one deadline for them all shared by the
-  wait before the pause and the wait after it, and `PAUSE_WAIT` for each reader to park, all paused at once so the
-  slowest bounds the wait: the turn that begins an upgrade blocks the router at most twice `PAUSE_WAIT`, every window
+  wait before the pause and the wait after it, and every reader asked to park at once, then each waited for on the
+  router's thread until `PAUSE_WAIT` past that deadline (at least `PAUSE_WAIT` each), so the slowest bounds the wait
+  and no thread is started: the turn that begins an upgrade blocks the router at most twice `PAUSE_WAIT`, every window
   already showing the overlay (#510); at most `HELD_COMMANDS` 64 commands and `MAX_PASTE` 10 MiB of text held per
   window while it runs (#510);
   `TAKEOVER_STATE_WAIT` 10 s (`Intervals::takeover_wait`) from the request to the state sent, then again to `Ready`;
@@ -349,3 +350,7 @@ A new build keeps reading what an older build writes; each item changes only by 
   attaches the Overview, since a default attach could take a workspace a relaunched window is returning to." Why: the
   new server now holds a default attach until the relaunched windows are back, so the window re-runs its launch
   request instead.
+- 2026-12-13 (#523). Decision, "Every bound", the Old server item, replaced: "and `PAUSE_WAIT` for each reader to
+  park, all paused at once so the slowest bounds the wait:". Why: the pause ran one thread per terminal to bound them
+  together; the port now asks every reader first and waits for each against one deadline, set from the writers' so
+  that no clock is read for it.

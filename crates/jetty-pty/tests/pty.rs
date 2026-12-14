@@ -11,9 +11,17 @@ use common::{ID, TestSink, screen, start, start_sized, wait_until};
 use crossbeam_channel::{Sender, unbounded};
 use jetty_core::TerminalId;
 use jetty_platform::{ProcessHandle, Signal};
-use jetty_pty::{KILL_GRACE, PtySpawner, TerminalHandle};
+use jetty_pty::{KILL_GRACE, PAUSE_WAIT, PtySpawner, TerminalHandle};
 use jetty_term::TermEvent;
-use jetty_term::ports::{EmulatorSettings, SpawnSpec, TerminalIo, TerminalSink, TerminalSpawner};
+use jetty_term::ports::{
+    EmulatorSettings, PtyError, SpawnSpec, TerminalIo, TerminalSink, TerminalSpawner,
+};
+
+/// Pauses `io` as an upgrade does: asks, then waits for the park until `PAUSE_WAIT` from now.
+fn pause(io: &dyn TerminalIo) -> Result<(), PtyError> {
+    io.begin_pause();
+    io.await_pause(Instant::now() + PAUSE_WAIT)
+}
 
 #[test]
 fn echo_output_reaches_state() {
@@ -707,7 +715,7 @@ fn a_paused_terminal_reads_nothing_until_resumed() {
     wait_until("the program to start", PATIENCE, || {
         screen(&*h.io).contains("ready")
     });
-    h.io.pause().expect("the reader parks");
+    pause(&*h.io).expect("the reader parks");
     // Input still reaches the program, and it answers while nothing reads.
     h.io.write(b"go\n".to_vec());
     wait_until("the program's answer", PATIENCE, || written.exists());
@@ -732,8 +740,8 @@ fn a_dropped_paused_terminal_still_ends_and_reports_its_exit() {
     wait_until("the program to start", PATIENCE, || {
         screen(&*h.io).contains("ready")
     });
-    h.io.pause().expect("the reader parks");
-    h.io.pause().expect("a second pause returns at once");
+    pause(&*h.io).expect("the reader parks");
+    pause(&*h.io).expect("a second pause returns at once");
     let exited = h.exited;
     drop(h.io);
     assert_eq!(exited.recv_timeout(PATIENCE).expect("exited"), None);
@@ -744,7 +752,7 @@ fn a_terminal_whose_reader_ended_pauses_at_once() {
     let h = start(&["sh", "-c", "exit 0"]);
     h.exited.recv_timeout(PATIENCE).expect("exited");
     let asked = Instant::now();
-    h.io.pause().expect("nothing reads");
+    pause(&*h.io).expect("nothing reads");
     assert!(
         asked.elapsed() < Duration::from_secs(1),
         "{:?}",

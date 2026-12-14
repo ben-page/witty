@@ -1,6 +1,6 @@
 # 0039. The terminal ports live in jetty-term
 
-- Status: Accepted (2026-12-11); superseded in part by 0050 (the keeper's port methods); revised 2026-12-13 (#495)
+- Status: Accepted (2026-12-11); superseded in part by 0050 (the keeper's port methods); revised 2026-12-13 (#495, #523)
 - Date: 2026-12-11
 - Deciders: owner, Claude session
 
@@ -49,7 +49,7 @@ The homes weighed:
   now sit beside the engine they guard.
 - Plans in flight that name the old paths rebase onto `jetty_term::ports::…`: plan 17 reads the roadmap's shared
   names, which now says `jetty_term::ports::SharedTerm`. The imports change; no signature does.
-- Only OS-neutral additions belong in these ports, such as the upgrade handoff's `TerminalIo::pause` and `resume`
+- Only OS-neutral additions belong in these ports, such as the upgrade handoff's `TerminalIo::begin_pause`, `await_pause` and `resume`
   (ADR-0037); their PTY implementations go in `jetty-pty`. A method that carries an OS handle, such as the keeper's
   `TerminalSpawner::adopt` (a PTY master and a pidfd) or `TerminalIo::keeper_fds`, does not go in `jetty-term`: the
   keeper plan decides its shape (for example an extension trait in `jetty-pty`, or an opaque handle type). So a ConPTY
@@ -61,3 +61,5 @@ The homes weighed:
   named beside it." Context, replaced: "Standards §1.1 says ports are traits defined in `jetty-core`." Why: ADR-0056
   generalised this decision into §1.1's rule for every port, so the terminal ports are an example of the rule, not an
   exception to it.
+- 2026-12-13 (#523). Consequences, replaced: "such as the upgrade handoff's `TerminalIo::pause` and `resume`". Why: the
+  pause split into a request and a bounded wait, so a server pauses every terminal without a thread each.

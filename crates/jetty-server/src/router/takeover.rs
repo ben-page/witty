@@ -9,8 +9,9 @@
 //! - **`Paused`**: the keeper asked (`HandoffRequested`), and no re-run waited to be typed (one would be lost when this
 //!   server exits: it refuses). Every window was told `Upgrading` first, so each shows the overlay while the turn
 //!   blocks; the mouse releases owed were written; every writer wrote the input it held; every terminal's reader was
-//!   paused after its batch, under one shared bound (each pause runs on its own thread: the slowest bounds the wait,
-//!   `PAUSE_WAIT`); every writer then wrote anything queued meanwhile. Both writer waits share one `PAUSE_WAIT`
+//!   paused after its batch, under one shared bound (every reader is asked, then each waited for until `PAUSE_WAIT`
+//!   past the writers' deadline: the slowest bounds the wait, and no thread is started); every writer then wrote
+//!   anything queued meanwhile. Both writer waits share one `PAUSE_WAIT`
 //!   deadline (input left in a writer would be lost when this server exits; a terminal still holding some at the
 //!   deadline aborts). The layouts were saved once and their saver is held. From here on no window input reaches a
 //!   terminal, nothing starts one and nothing is saved: every window command but `Detach` is held in arrival order

@@ -97,7 +97,7 @@ impl ClientApp {
                     (TakeOver::Done(_), _) | (_, None) => Vec::new(),
                     (_, Some(pid)) => port.held_terminals(pid),
                 };
-                let _ = tx.send(Ran { outcome, held });
+                let _ = tx.send(Ran::new(outcome, held));
                 ctx.request_repaint();
             });
         match spawned {
@@ -111,15 +111,16 @@ impl ClientApp {
     /// The upgrade ended: after a takeover the window asks for what it was launched for; after a failure it connects
     /// as a launch does; neither starts a server. Another upgrade in progress leaves the connection as it is.
     fn upgrade_ran(&mut self, ran: Ran) {
-        tracing::info!(outcome = ?ran.outcome, "the upgrade ended");
-        match ran.outcome {
+        let (outcome, held) = ran.into_parts();
+        tracing::info!(?outcome, "the upgrade ended");
+        match outcome {
             TakeOver::Done(_) => {
                 self.upgrade.forget_run();
                 self.reconnect_as_launched(ServerStart::Never);
             }
             TakeOver::Busy(_) => self.upgrade.run_busy(),
             TakeOver::Failed(line) => {
-                self.upgrade.run_failed(line, ran.held);
+                self.upgrade.run_failed(line, held);
                 self.reconnect_to(&AttachTo::Default, ServerStart::Never);
             }
         }

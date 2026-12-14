@@ -11,15 +11,21 @@ use rustix::fs::OFlags;
 use rustix::io::Errno;
 
 use super::child::retry_interrupted;
-#[cfg(target_os = "linux")]
-use super::child::{ProcessHandle, Ready};
 
-/// A wake-up that another thread's [`poll_writable_or_woken`] or [`poll_readable_exit_or_woken`] waits on,
-/// backed by an `eventfd` (close-on-exec). Once woken it stays woken until [`reset`](Self::reset): a wake before
+/// A wake-up that another thread's [`poll_writable_or_woken`] or
+/// [`wait_readable_or_exit`](super::child::wait_readable_or_exit) waits on, backed by an `eventfd` (close-on-exec). Once woken it stays woken until [`reset`](Self::reset): a wake before
 /// the wait is not lost, and every later wait sees it at once.
 #[cfg(target_os = "linux")]
 #[derive(Debug)]
 pub struct Waker(OwnedFd);
+
+#[cfg(target_os = "linux")]
+impl AsFd for Waker {
+    /// The `eventfd`, for a wait to poll: readable once woken, until [`reset`](Self::reset).
+    fn as_fd(&self) -> BorrowedFd<'_> {
+        self.0.as_fd()
+    }
+}
 
 #[cfg(target_os = "linux")]
 impl Waker {
@@ -106,53 +112,6 @@ pub fn poll_writable_or_woken(
                 Writable::Ready
             } else {
                 Writable::TimedOut
-            }
-        })
-    })
-}
-
-/// What a [`poll_readable_exit_or_woken`] saw.
-#[cfg(target_os = "linux")]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Readable {
-    /// The reader can be read (or hung up / errored, so a read reports it), the process has exited, or both.
-    Ready(Ready),
-    /// The waker was woken; this wins over `Ready` when both hold.
-    Woken,
-    /// The timeout passed with none of them.
-    TimedOut,
-}
-
-/// Waits until `reader` is readable, `child` has exited or `waker` has been woken, or `timeout` passes (`None`
-/// waits forever): [`wait_readable_or_exit`](super::child::wait_readable_or_exit) that another thread can
-/// interrupt. EINTR is retried with the remaining time. A wake stays until [`Waker::reset`].
-///
-/// # Errors
-/// Any other `poll` failure.
-#[cfg(target_os = "linux")]
-pub fn poll_readable_exit_or_woken(
-    reader: impl AsFd,
-    child: &ProcessHandle,
-    waker: &Waker,
-    timeout: Option<Duration>,
-) -> io::Result<Readable> {
-    retry_interrupted(timeout, |ts| {
-        let mut fds = [
-            PollFd::new(&reader, PollFlags::IN),
-            PollFd::new(&child.0, PollFlags::IN),
-            PollFd::new(&waker.0, PollFlags::IN),
-        ];
-        poll(&mut fds, ts).map(|_| {
-            let ready = Ready {
-                readable: !fds[0].revents().is_empty(),
-                exited: !fds[1].revents().is_empty(),
-            };
-            if !fds[2].revents().is_empty() {
-                Readable::Woken
-            } else if ready.readable || ready.exited {
-                Readable::Ready(ready)
-            } else {
-                Readable::TimedOut
             }
         })
     })
@@ -348,6 +307,7 @@ mod tests {
     #[cfg(target_os = "linux")]
     #[test]
     fn a_reset_waker_waits_again_until_the_next_wake() {
+        use crate::unix::child::{ProcessHandle, Ready, wait_readable_or_exit};
         let (r, w) = rustix::pipe::pipe().unwrap();
         let mut child = std::process::Command::new("sleep")
             .arg("30")
@@ -355,30 +315,34 @@ mod tests {
             .unwrap();
         let pidfd = ProcessHandle::open(child.id()).unwrap();
         let waker = Waker::new().unwrap();
-        let poll = |timeout| poll_readable_exit_or_woken(&r, &pidfd, &waker, timeout).unwrap();
-        assert_eq!(poll(Some(Duration::ZERO)), Readable::TimedOut);
+        let poll = |timeout| wait_readable_or_exit(&r, &pidfd, Some(&waker), timeout).unwrap();
+        let ready = |readable, exited, woken| Ready {
+            readable,
+            exited,
+            woken,
+        };
+        assert_eq!(poll(Some(Duration::ZERO)), Ready::default());
         waker.reset(); // nothing to take back
         waker.wake();
-        assert_eq!(poll(None), Readable::Woken);
-        assert_eq!(poll(Some(Duration::ZERO)), Readable::Woken, "it stays");
+        assert_eq!(poll(None), ready(false, false, true));
+        assert_eq!(
+            poll(Some(Duration::ZERO)),
+            ready(false, false, true),
+            "it stays"
+        );
         waker.reset();
-        assert_eq!(poll(Some(Duration::ZERO)), Readable::TimedOut);
+        assert_eq!(poll(Some(Duration::ZERO)), Ready::default());
         File::from(w).write_all(b"x").unwrap();
-        let readable = Ready {
-            readable: true,
-            exited: false,
-        };
-        assert_eq!(poll(None), Readable::Ready(readable));
+        assert_eq!(poll(None), ready(true, false, false));
         waker.wake();
-        assert_eq!(poll(None), Readable::Woken, "woken wins over readable");
+        assert_eq!(poll(None), ready(true, false, true), "both are reported");
         waker.reset();
         child.kill().unwrap();
         child.wait().unwrap();
-        let both = Ready {
-            readable: true,
-            exited: true,
-        };
-        assert_eq!(poll(Some(Duration::from_secs(10))), Readable::Ready(both));
+        assert_eq!(
+            poll(Some(Duration::from_secs(10))),
+            ready(true, true, false)
+        );
     }
 
     #[cfg(target_os = "linux")]

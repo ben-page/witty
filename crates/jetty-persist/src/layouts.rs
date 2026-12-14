@@ -323,8 +323,11 @@ fn body_of(layout: &SavedLayout) -> BodyDto {
 /// `layout` as the bytes `layouts.json` holds (the file's current version), so a layout can travel without a file.
 #[must_use]
 pub fn encode_layout(layout: &SavedLayout) -> Vec<u8> {
-    // Cannot fail: the body is plain strings, numbers and lists, and a ratio JSON cannot hold is saved as 0.5.
-    encode::<LayoutFormat>(&body_of(layout)).unwrap_or_default()
+    // Cannot fail: the body is plain strings, numbers and lists, and a ratio JSON cannot hold is saved as 0.5. Were it
+    // to, a test build says so; a shipped one returns no bytes, which `decode_layout` refuses as corrupt.
+    let encoded = encode::<LayoutFormat>(&body_of(layout));
+    debug_assert!(encoded.is_ok(), "a layout did not encode: {encoded:?}");
+    encoded.unwrap_or_default()
 }
 
 /// The layout in `bytes`, written by [`encode_layout`] of this or an older version (migrated); what core or the wire
@@ -335,7 +338,7 @@ pub fn encode_layout(layout: &SavedLayout) -> Vec<u8> {
 /// [`StoreError::Newer`] for a layout of a newer version (nothing is changed), [`StoreError::Corrupt`] for bytes that
 /// are not a layout.
 pub fn decode_layout(bytes: &[u8]) -> Result<SavedLayout, StoreError> {
-    decode::<LayoutFormat>(bytes, "layout bytes").map(layout_of)
+    decode::<LayoutFormat>(bytes, "the saved layout").map(layout_of)
 }
 
 /// The [`LayoutCodec`] of `layouts.json`'s format: [`encode_layout`] and [`decode_layout`].

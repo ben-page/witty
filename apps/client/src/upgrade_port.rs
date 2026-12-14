@@ -87,7 +87,8 @@ impl UpgradePort for KeeperUpgrade {
 }
 
 /// Runs the starter `cmd` (stdin closed, its line read from stdout, its stderr ours) and waits up to `wait` for it
-/// to exit; past that it is killed (our own child) and the upgrade has failed.
+/// to exit; past that, or if its exit cannot be watched, it is killed (our own child) and the upgrade has failed,
+/// the reason naming which.
 fn run_starter(mut cmd: Command, wait: Duration) -> TakeOver {
     let what = cmd.get_program().to_string_lossy().into_owned();
     let child = cmd
@@ -100,16 +101,24 @@ fn run_starter(mut cmd: Command, wait: Duration) -> TakeOver {
         Err(e) => return TakeOver::Failed(format!("could not run {what}: {e}")),
     };
     // Unreaped until `wait` below, so the pid names this child: its pidfd waits with a deadline.
-    let exited = ProcessHandle::open(child.id()).and_then(|p| p.wait_exit(wait));
-    if let Ok(true) = exited {
-        match child.wait_with_output() {
+    let exited = match ProcessHandle::open(child.id()) {
+        Err(e) => Err(format!("could not watch {what}: {e}")),
+        Ok(pidfd) => match pidfd.wait_exit(wait) {
+            Ok(true) => Ok(()),
+            Ok(false) => Err(format!("the upgrade did not end within {wait:?}")),
+            Err(e) => Err(format!("could not wait for {what}: {e}")),
+        },
+    };
+    match exited {
+        Ok(()) => match child.wait_with_output() {
             Ok(out) => took_over(out.status.code(), &String::from_utf8_lossy(&out.stdout)),
             Err(e) => TakeOver::Failed(format!("could not read {what}: {e}")),
+        },
+        Err(why) => {
+            let _ = child.kill();
+            let _ = child.wait();
+            TakeOver::Failed(why)
         }
-    } else {
-        let _ = child.kill();
-        let _ = child.wait();
-        TakeOver::Failed(format!("the upgrade did not end within {wait:?}"))
     }
 }
 

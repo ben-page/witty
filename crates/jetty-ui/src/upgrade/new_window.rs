@@ -74,10 +74,10 @@ impl UpgradeUi {
         };
         match rx.try_recv() {
             Ok(ran) => Some(ran),
-            Err(TryRecvError::Disconnected) => Some(Ran {
-                outcome: TakeOver::Failed("the upgrade's thread ended".to_owned()),
-                held: Vec::new(),
-            }),
+            Err(TryRecvError::Disconnected) => Some(Ran::new(
+                TakeOver::Failed("the upgrade's thread ended".to_owned()),
+                Vec::new(),
+            )),
             Err(TryRecvError::Empty) => None,
         }
     }

@@ -28,8 +28,9 @@ impl Router {
     /// can and that no re-run waits to be typed, tells every window `Upgrading` (so each shows the overlay while this
     /// turn blocks), writes the mouse releases owed, waits for every writer to have written its input, pauses every
     /// terminal, waits for the writers again (a reply queued while a reader parked), holds the layout saver after one
-    /// save and starts the takeover thread. Both writer waits share one `PAUSE_WAIT` deadline, so the turn blocks at
-    /// most twice that with the pause. Anything that fails before the thread runs is an abort.
+    /// save and starts the takeover thread. Both writer waits share one `PAUSE_WAIT` deadline and the pause ends by
+    /// `PAUSE_WAIT` after it, so the turn blocks at most twice `PAUSE_WAIT`. Anything that fails before the thread runs
+    /// is an abort.
     pub(super) fn begin_takeover(&mut self, client: Vec<u8>, channel: SeqStream) {
         if self.takeover.state != TakeoverState::Idle || self.ending {
             // The keeper runs one upgrade at a time; dropping the channel tells the new server.
@@ -64,7 +65,9 @@ impl Router {
         if let Err(why) = self.wait_for_writers(deadline) {
             return self.tell_aborted(&why);
         }
-        let paused = match self.pause_all() {
+        // The readers have `PAUSE_WAIT` past the writers' deadline: at least `PAUSE_WAIT` each, the writers' wait
+        // having ended before it, with no clock read of their own.
+        let paused = match self.pause_all(deadline + PAUSE_WAIT) {
             Ok(paused) => paused,
             Err(why) => return self.tell_aborted(&why),
         };
@@ -143,41 +146,24 @@ impl Router {
         Ok([listener, hooks, server, state])
     }
 
-    /// Pauses every terminal at once, each on its own scoped thread, so the slowest bounds the wait (`PAUSE_WAIT`),
-    /// not their sum. A pause never runs under a terminal's lock: a reader parsing its batch takes that lock before
-    /// it parks. If one fails, those paused are resumed. The terminals paused, in no order.
-    fn pause_all(&self) -> Result<Vec<TerminalId>, String> {
-        let (paused, failed) = thread::scope(|s| {
-            let pausing: Vec<_> = self
-                .terminals
-                .iter()
-                .map(|(t, io)| {
-                    let spawned = thread::Builder::new()
-                        .name(format!("jetty-pause-{}", t.get()))
-                        .spawn_scoped(s, move || io.pause());
-                    (t, spawned)
-                })
-                .collect();
-            let (mut paused, mut failed) = (Vec::new(), Vec::new());
-            for (t, spawned) in pausing {
-                let outcome = match spawned {
-                    Ok(handle) => match handle.join() {
-                        Ok(Ok(())) => Ok(()),
-                        Ok(Err(e)) => Err(e.to_string()),
-                        Err(_) => Err("its pause panicked".to_owned()),
-                    },
-                    Err(e) => Err(format!("no thread to pause it: {e}")),
-                };
-                match outcome {
-                    Ok(()) => paused.push(t),
-                    Err(why) => failed.push((t, why)),
+    /// Pauses every terminal at once on this thread: asks every reader to pause, then waits for each to park until
+    /// `deadline`, so the slowest bounds the wait, not their sum, and no thread is started. A pause is never waited
+    /// for under a terminal's lock: a reader parsing its batch takes that lock before it parks. If one fails, every
+    /// terminal asked is resumed. The terminals paused, in no order.
+    fn pause_all(&self, deadline: Instant) -> Result<Vec<TerminalId>, String> {
+        for (_, io) in self.terminals.iter() {
+            io.begin_pause();
+        }
+        let mut paused = Vec::new();
+        for (t, io) in self.terminals.iter() {
+            if let Err(e) = io.await_pause(deadline) {
+                // Resuming a terminal not paused does nothing: every one asked is resumed, waited for or not.
+                for (_, io) in self.terminals.iter() {
+                    io.resume();
                 }
+                return Err(format!("terminal {} did not pause ({e})", t.get()));
             }
-            (paused, failed)
-        });
-        if let Some((t, why)) = failed.first() {
-            self.resume(&paused);
-            return Err(format!("terminal {} did not pause ({why})", t.get()));
+            paused.push(t);
         }
         Ok(paused)
     }

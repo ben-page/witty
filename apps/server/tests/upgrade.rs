@@ -79,11 +79,11 @@ fn assert_unbroken(screen: &Screen, when: &str, paused: usize) {
 fn write_as_output_of(pid: u32, text: &str) {
     use std::io::Write;
     use std::os::unix::fs::OpenOptionsExt;
-    /// `O_NOCTTY` (Linux): the terminal does not become this process's own.
-    const NO_CTTY: i32 = 0o400;
+    // `O_NOCTTY`: the terminal does not become this process's own. Its value differs by architecture.
+    let no_ctty = i32::try_from(rustix::fs::OFlags::NOCTTY.bits()).expect("O_NOCTTY fits an i32");
     std::fs::OpenOptions::new()
         .write(true)
-        .custom_flags(NO_CTTY)
+        .custom_flags(no_ctty)
         .open(format!("/proc/{pid}/fd/1"))
         .and_then(|mut tty| tty.write_all(text.as_bytes()))
         .expect("write to the shell's terminal");

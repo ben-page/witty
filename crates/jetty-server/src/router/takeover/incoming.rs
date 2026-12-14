@@ -18,8 +18,7 @@ use crossbeam_channel::{Receiver, Sender};
 use jetty_core::{SavedLayout, TerminalId};
 use jetty_platform::{ProcessHandle, SeqStream, listener_from_fd, recv_with_fds};
 use jetty_protocol::WireText;
-use jetty_protocol::handoff::{TAKEOVER_MAX_FDS, Takeover, decode};
-use jetty_protocol::keeper::KEEPER_MAX_PACKET;
+use jetty_protocol::handoff::{TAKEOVER_MAX_FDS, TAKEOVER_MAX_PACKET, Takeover, decode};
 use jetty_pty::IntegrationDir;
 
 use super::TakeoverMsg;
@@ -149,7 +148,7 @@ fn converse(
         )
         .ok();
     send(channel, &Takeover::Hello { proto: cx.speaks }, &[])?;
-    let mut buf = vec![0u8; KEEPER_MAX_PACKET];
+    let mut buf = vec![0u8; TAKEOVER_MAX_PACKET];
     let (layout, screens, handed) = match recv(channel, &mut buf)? {
         Some((Takeover::Welcome { proto, build }, _)) if proto == cx.speaks => {
             tracing::info!(old_build = %build, "the old server hands its state over");

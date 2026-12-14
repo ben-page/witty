@@ -15,16 +15,14 @@ use jetty_core::TerminalId;
 use jetty_platform::{SeqStream, recv_with_fds, send_with_fds};
 use jetty_protocol::WireText;
 use jetty_protocol::handoff::{
-    Chunk, TAKEOVER_CHUNK, TAKEOVER_MAX_FDS, TAKEOVER_PROTO, Takeover, decode, encode,
+    Chunk, TAKEOVER_CHUNK, TAKEOVER_MAX_FDS, TAKEOVER_MAX_PACKET, TAKEOVER_PROTO, Takeover, decode,
+    encode,
 };
-use jetty_protocol::keeper::KEEPER_MAX_PACKET;
 use jetty_term::ports::SharedTerm;
 
 use super::TakeoverMsg;
+use crate::BUILD;
 use crate::router::RouterMsg;
-
-/// This server's build, as its `Welcome` says it.
-const BUILD: &str = env!("CARGO_PKG_VERSION");
 
 /// What the old server sends: its state as the upgrade began, and its listeners and locks.
 pub(super) struct Outgoing {
@@ -102,7 +100,7 @@ fn converse(
     release: &Receiver<()>,
     released: &Sender<bool>,
 ) -> Result<(), String> {
-    let mut buf = vec![0u8; KEEPER_MAX_PACKET];
+    let mut buf = vec![0u8; TAKEOVER_MAX_PACKET];
     let proto = match recv(channel, &mut buf)? {
         Takeover::Hello { proto } => proto,
         other => return Err(format!("the new server said {} before Hello", other.name())),
@@ -243,7 +241,7 @@ mod tests {
                 send_chunks(&old, &bytes, |chunk, last| Takeover::Layout { chunk, last })
             })
         };
-        let mut buf = vec![0u8; KEEPER_MAX_PACKET];
+        let mut buf = vec![0u8; TAKEOVER_MAX_PACKET];
         let mut got = Vec::new();
         loop {
             match recv(&new, &mut buf).expect("a chunk") {

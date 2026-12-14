@@ -70,9 +70,21 @@ pub(crate) const UPGRADING_WAIT: Duration = Duration::from_secs(30);
 
 /// What the starter's run came to, with what the window shows after a failure.
 pub(crate) struct Ran {
-    pub(crate) outcome: TakeOver,
+    outcome: TakeOver,
     /// The terminals the keeper holds for the older server, when the upgrade did not happen.
-    pub(crate) held: Vec<String>,
+    held: Vec<String>,
+}
+
+impl Ran {
+    /// The run's `outcome`, and the terminals the keeper `held` for the older server (none after a takeover).
+    pub(crate) fn new(outcome: TakeOver, held: Vec<String>) -> Self {
+        Self { outcome, held }
+    }
+
+    /// The outcome and the terminals held, for the window to act on.
+    pub(crate) fn into_parts(self) -> (TakeOver, Vec<String>) {
+        (self.outcome, self.held)
+    }
 }
 
 /// What an upgrade does to the banner.

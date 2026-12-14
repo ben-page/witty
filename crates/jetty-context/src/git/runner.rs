@@ -265,7 +265,7 @@ fn read_until_exit(
             return Err(WaitError::TimedOut(timeout));
         }
         if open {
-            let ready = wait_readable_or_exit(&*stdout, pidfd, Some(left))?;
+            let ready = wait_readable_or_exit(&*stdout, pidfd, None, Some(left))?;
             if ready.readable {
                 open = read_chunk(stdout, &mut chunk, &mut out)?;
             }

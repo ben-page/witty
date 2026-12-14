@@ -396,6 +396,12 @@ fn decode_refuses_a_newer_version() {
             ..
         })
     ));
+    // A log line names what was refused as the saved layout.
+    let why = decode_layout(newer).unwrap_err().to_string();
+    assert!(
+        why.starts_with("the saved layout is store version 5"),
+        "{why}"
+    );
     assert!(matches!(
         decode_layout(b"not json"),
         Err(StoreError::Corrupt(_))

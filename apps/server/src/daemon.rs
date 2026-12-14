@@ -72,17 +72,21 @@ fn child_args(log: &Path, keeper: bool) -> Vec<OsString> {
     if keeper {
         args.push(OsString::from(KEEPER_ARG));
     }
-    if let Some(log) = log.to_str() {
-        args.extend([OsString::from(LOG_ARG), OsString::from(log)]);
-    }
-    args
+    with_log(args, log)
 }
 
 /// The command line an upgrade's starter has the keeper start the newer build's server with: [`child_args`] through
 /// the keeper, [`TAKE_OVER_ARG`] after [`KEEPER_ARG`].
 fn take_over_args(log: &Path) -> Vec<OsString> {
-    let mut args = child_args(log, true);
-    args.insert(2, OsString::from(TAKE_OVER_ARG));
+    let args = ["--foreground", KEEPER_ARG, TAKE_OVER_ARG].map(OsString::from);
+    with_log(args.into(), log)
+}
+
+/// `args`, then `--log <log>` when `log` is UTF-8.
+fn with_log(mut args: Vec<OsString>, log: &Path) -> Vec<OsString> {
+    if let Some(log) = log.to_str() {
+        args.extend([OsString::from(LOG_ARG), OsString::from(log)]);
+    }
     args
 }
 
@@ -367,6 +371,11 @@ mod tests {
         }
         // The server an upgrade's starter has the keeper start.
         let args = strings(take_over_args(log));
+        assert_eq!(
+            args[..3],
+            ["--foreground", KEEPER_ARG, TAKE_OVER_ARG],
+            "{args:?}"
+        );
         assert_eq!(
             parse_foreground(&args),
             Some(Foreground {

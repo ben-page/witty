@@ -145,7 +145,7 @@ fn an_adopted_pty_reads_writes_and_resizes() {
 #[test]
 fn an_adopted_terminal_tells_its_program_to_redraw() {
     // The trap is set before the program says it is ready, and the old server read that.
-    let o = orphan(
+    let mut o = orphan(
         &[
             "sh",
             "-c",
@@ -160,7 +160,7 @@ fn an_adopted_terminal_tells_its_program_to_redraw() {
         screen(&*io).contains("redraw-2")
     });
     io.kill();
-    drop(o.child);
+    reap(&mut o.child);
 }
 
 #[test]
@@ -271,5 +271,5 @@ fn an_adopted_terminal_starts_with_its_screen() {
         screen(&*io).contains("$ ping")
     });
     io.kill();
-    drop(o.child);
+    reap(&mut o.child);
 }

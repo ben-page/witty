@@ -25,8 +25,8 @@ use jetty_platform::{
     lock_server, lock_state, recv_with_fds, send_with_fds, seq_pair, set_read_timeout,
     socket_path_in, wait_readable,
 };
+use jetty_protocol::handoff::TAKEOVER_MAX_PACKET;
 use jetty_protocol::handoff::{TAKEOVER_MAX_FDS, TAKEOVER_PROTO, Takeover, decode, encode};
-use jetty_protocol::keeper::KEEPER_MAX_PACKET;
 use jetty_protocol::{
     AttachTo, ClientMsg, FrameReader, OverviewRequest, ServerMsg, WireVec, WorkspaceId,
 };
@@ -391,7 +391,7 @@ fn start_keeping(
         keeper,
         peer: Peer {
             stream: theirs,
-            buf: vec![0; KEEPER_MAX_PACKET],
+            buf: vec![0; TAKEOVER_MAX_PACKET],
         },
         _exits: exits,
     }
@@ -1259,7 +1259,7 @@ fn a_plain_start_holds_no_attach() {
 /// pauses it; the keeper hands the new server copies of its master and pidfd.
 mod real_pty {
     use std::sync::Arc;
-    use std::time::Duration;
+    use std::time::{Duration, Instant};
 
     use crossbeam_channel::{Receiver, Sender, bounded, unbounded};
     use jetty_core::TerminalId as CoreTerminalId;
@@ -1275,7 +1275,7 @@ mod real_pty {
     use crate::common::{LIVENESS, TestServer, poll_until};
     use jetty_core::LayoutCodec;
     use jetty_platform::{seq_pair, wait_readable};
-    use jetty_protocol::keeper::KEEPER_MAX_PACKET;
+    use jetty_protocol::handoff::TAKEOVER_MAX_PACKET;
     use jetty_server::Upgrade;
 
     /// The older server's sink: only the exit matters.
@@ -1352,7 +1352,7 @@ mod real_pty {
         let server = TestServer::taking_over(&old.sock, old.state.path(), cfg, upgrade);
         let peer = Peer {
             stream: theirs,
-            buf: vec![0; KEEPER_MAX_PACKET],
+            buf: vec![0; TAKEOVER_MAX_PACKET],
         };
         (server, keeper, peer, code_tx)
     }
@@ -1372,7 +1372,10 @@ mod real_pty {
         let (handle, _exited) =
             spawn_old("echo first; read line; echo \"second $line\"; exec sleep 60");
         let screen = screen_once(handle.as_ref(), "first");
-        handle.pause().expect("the older server pauses its reader");
+        handle.begin_pause();
+        handle
+            .await_pause(Instant::now() + jetty_pty::PAUSE_WAIT)
+            .expect("the older server pauses its reader");
         let fds = handle.keeper_fds().expect("the keeper's copies");
         let (probe, _) = handle.keeper_fds().expect("a copy to look at");
         let (server, _keeper, mut peer, _code) = start_real(&old, fds, handle.shell_pid());

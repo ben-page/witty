@@ -220,11 +220,13 @@ pub struct Ready {
     pub readable: bool,
     /// The process has exited.
     pub exited: bool,
+    /// The waker was woken (never without one).
+    pub woken: bool,
 }
 
-/// Waits until `reader` is readable or `child` has exited, or `timeout` passes
-/// (`None` waits forever; both fields false means timeout). EINTR is retried
-/// with the remaining time.
+/// Waits until `reader` is readable, `child` has exited or `waker` (if any; the PTY reader's `Waker`, which another
+/// thread wakes) is readable, or `timeout` passes (`None` waits forever; every field false means timeout). EINTR is
+/// retried with the remaining time. A woken `Waker` stays readable until it is reset.
 ///
 /// # Errors
 /// Any other `poll` failure.
@@ -233,17 +235,24 @@ pub struct Ready {
 pub fn wait_readable_or_exit(
     reader: impl Pollable,
     child: &ProcessHandle,
+    waker: Option<&dyn Pollable>,
     timeout: Option<Duration>,
 ) -> io::Result<Ready> {
     let fd = reader.poll_fd();
+    // Without a waker the third entry is never polled: it only fills the array, so no wait allocates.
+    let polled = if waker.is_some() { 3 } else { 2 };
+    let waker = waker.map_or_else(|| child.0.as_fd(), |w| w.poll_fd());
     retry_interrupted(timeout, |ts| {
         let mut fds = [
             PollFd::new(&fd, PollFlags::IN),
             PollFd::new(&child.0, PollFlags::IN),
+            PollFd::new(&waker, PollFlags::IN),
         ];
-        poll(&mut fds, ts).map(|_| Ready {
+        let fds = &mut fds[..polled];
+        poll(fds, ts).map(|_| Ready {
             readable: !fds[0].revents().is_empty(),
             exited: !fds[1].revents().is_empty(),
+            woken: fds.get(2).is_some_and(|w| !w.revents().is_empty()),
         })
     })
 }
@@ -271,10 +280,11 @@ mod tests {
         let pidfd = ProcessHandle::open(child.id()).unwrap();
         assert!(!pidfd.has_exited());
         let (r, _w) = rustix::pipe::pipe().unwrap();
-        let ready = wait_readable_or_exit(&r, &pidfd, Some(Duration::from_millis(20))).unwrap();
+        let ready =
+            wait_readable_or_exit(&r, &pidfd, None, Some(Duration::from_millis(20))).unwrap();
         assert_eq!(ready, Ready::default());
         pidfd.send_signal(Signal::Kill).unwrap();
-        let ready = wait_readable_or_exit(&r, &pidfd, Some(Duration::from_secs(5))).unwrap();
+        let ready = wait_readable_or_exit(&r, &pidfd, None, Some(Duration::from_secs(5))).unwrap();
         assert!(ready.exited && !ready.readable);
         assert!(pidfd.has_exited());
         child.wait().unwrap();
@@ -377,7 +387,7 @@ mod tests {
             .unwrap();
         let pidfd = ProcessHandle::open(child.id()).unwrap();
         File::from(w).write_all(b"x").unwrap();
-        let ready = wait_readable_or_exit(&r, &pidfd, None).unwrap();
+        let ready = wait_readable_or_exit(&r, &pidfd, None, None).unwrap();
         assert!(ready.readable && !ready.exited);
         child.kill().unwrap();
         child.wait().unwrap();

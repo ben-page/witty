@@ -272,7 +272,8 @@ fn held_of(ws: &jetty_protocol::WorkspaceView, id: u64) -> Option<String> {
 }
 
 /// A restored shell holding a command (6, which ran `htop`) whose server ends without a save, taken over by the next
-/// server as an orphan under the same saved layout: pins that the held command is lost.
+/// server as an orphan under the same saved layout: pins that the held command is lost, a bug (#576). When #576 is
+/// fixed, flip the last assertion to expect `htop` offered again.
 #[test]
 fn a_held_command_after_a_second_crash() {
     let state = tempfile::tempdir().expect("state dir");

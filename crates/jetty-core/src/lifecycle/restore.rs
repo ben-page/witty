@@ -23,18 +23,11 @@ struct Restoring<'a> {
     resume: &'a dyn Fn(&AdapterId, &AgentSessionId) -> Option<Vec<String>>,
     /// The terminals taken over that no leaf has taken yet.
     adopting: BTreeSet<TerminalId>,
-    /// The ids this restore has already given a workspace, a tab or a terminal: a saved id repeated is not kept twice.
-    kept: Kept,
+    /// The tab ids this restore has kept: a saved id repeated is not kept twice. A workspace or terminal kept is live
+    /// at once, so the live check finds it; a tab is live only once its workspace's tabs are all restored.
+    kept_tabs: BTreeSet<TabId>,
     /// The effects so far.
     fx: Vec<Effect>,
-}
-
-/// The saved ids a restore has kept so far.
-#[derive(Default)]
-struct Kept {
-    workspaces: BTreeSet<WorkspaceId>,
-    tabs: BTreeSet<TabId>,
-    terminals: BTreeSet<TerminalId>,
 }
 
 /// Whether `raw` is an id core may keep: one it issues.
@@ -157,7 +150,7 @@ impl Model {
             let mut r = Restoring {
                 resume,
                 adopting,
-                kept: Kept::default(),
+                kept_tabs: BTreeSet::new(),
                 fx: Vec::new(),
             };
             let first = self.detached.len();
@@ -183,11 +176,8 @@ impl Model {
         if tabs.is_empty() {
             return;
         }
-        let ws = match sw.id.filter(|id| self.workspace_id_free(*id, r)) {
-            Some(id) => {
-                r.kept.workspaces.insert(id);
-                self.create_workspace_as(id, None, Some(now_unix))
-            }
+        let ws = match sw.id.filter(|id| self.workspace_id_free(*id)) {
+            Some(id) => self.create_workspace_as(id, None, Some(now_unix)),
             None => self.create_workspace(None, Some(now_unix)),
         };
         let name = cut_chars(sw.name.trim(), MAX_WORKSPACE_NAME).to_owned();
@@ -221,22 +211,23 @@ impl Model {
         }
     }
 
-    fn workspace_id_free(&self, id: WorkspaceId, r: &Restoring<'_>) -> bool {
-        issuable(id.get()) && !self.workspaces.contains_key(&id) && !r.kept.workspaces.contains(&id)
+    /// Whether a saved workspace id may be kept: issuable and not live (one this restore kept is live already).
+    fn workspace_id_free(&self, id: WorkspaceId) -> bool {
+        issuable(id.get()) && !self.workspaces.contains_key(&id)
     }
 
     /// `saved` if no tab holds it and this restore has not kept it, else a new id.
     fn restored_tab_id(&mut self, saved: Option<TabId>, r: &mut Restoring<'_>) -> TabId {
         let free = |id: &TabId| {
             issuable(id.get())
-                && !r.kept.tabs.contains(id)
+                && !r.kept_tabs.contains(id)
                 && !self
                     .workspaces
                     .values()
                     .any(|w| w.tabs.iter().any(|t| t.id == *id))
         };
         let id = saved.filter(free).unwrap_or_else(|| self.ids.next());
-        r.kept.tabs.insert(id);
+        r.kept_tabs.insert(id);
         id
     }
 
@@ -267,7 +258,6 @@ impl Model {
     /// fresh shell, its command held.
     fn restore_terminal(&mut self, t: SavedTerminal, r: &mut Restoring<'_>) -> TerminalId {
         if let Some(id) = t.id.filter(|id| r.adopting.remove(id)) {
-            r.kept.terminals.insert(id);
             self.adopt_terminal(id, t, &mut r.fx);
             return id;
         }
@@ -276,15 +266,12 @@ impl Model {
             profile: t.profile,
             ..Launch::default()
         };
+        // A terminal this restore kept is live already: the live check finds it.
         let id =
             t.id.filter(|id| {
-                issuable(id.get())
-                    && !self.terminals.contains_key(id)
-                    && !r.adopting.contains(id)
-                    && !r.kept.terminals.contains(id)
+                issuable(id.get()) && !self.terminals.contains_key(id) && !r.adopting.contains(id)
             })
             .unwrap_or_else(|| self.ids.next());
-        r.kept.terminals.insert(id);
         self.insert_info(id, t.cwd.clone(), &launch);
         if let Some(info) = self.terminals.get_mut(&id) {
             if !t.title.is_empty() {

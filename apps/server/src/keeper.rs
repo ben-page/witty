@@ -37,7 +37,7 @@ use jetty_platform::{
 };
 use jetty_protocol::handoff::TAKEOVER_PROTO;
 use jetty_protocol::keeper::{FromKeeper, KEEPER_MAX_PACKET, KEEPER_PROTO, Role, ToKeeper, encode};
-use jetty_server::{KeeperEvents, Orphan, TakeIncomplete, TerminalKeeper};
+use jetty_server::{BUILD, KeeperEvents, Orphan, TakeIncomplete, TerminalKeeper};
 
 /// How long the server waits for the keeper's `Welcome`.
 pub(crate) const HELLO_WAIT: Duration = Duration::from_secs(2);
@@ -111,9 +111,6 @@ pub(crate) fn connect(
     };
     KeeperLink::start(stream, proto, lost, handoff).context("start the keeper link's threads")
 }
-
-/// This server's build, as `ServerInfo` says it.
-const BUILD: &str = env!("CARGO_PKG_VERSION");
 
 /// The keeper link of a server the keeper started (`wanted`, from `--keeper`): connected to the keeper's socket in
 /// `runtime`, reporting its loss through `events`. `None` without `--keeper`, and when the connection fails, which

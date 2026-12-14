@@ -53,13 +53,15 @@ struct Inner {
     /// How many times [`TerminalIo::cwd`] was called.
     cwd_reads: AtomicUsize,
     foreground: Mutex<Option<u32>>,
+    /// The pause's calls, in order, each with the name of the thread it ran on ([`TerminalScript::pause_calls`]).
+    pause_calls: Mutex<Vec<(&'static str, Option<String>)>>,
 }
 
 struct Life {
     /// A kill only counts (the program ignores the hangup).
     held: bool,
     events: EventBatch,
-    /// Paused ([`TerminalIo::pause`]): output waits in `waiting`, and an exit in `exit_waiting`, as a PTY's wait in
+    /// Paused ([`TerminalIo::begin_pause`]): output waits in `waiting`, and an exit in `exit_waiting`, as a PTY's wait in
     /// the kernel's buffer while its reader is parked, until [`TerminalIo::resume`].
     paused: bool,
     waiting: Vec<u8>,
@@ -118,6 +120,7 @@ impl TerminalScript {
             cwd: Mutex::new(spec.cwd.clone()),
             cwd_reads: AtomicUsize::new(0),
             foreground: Mutex::new(Some(shell_pid)),
+            pause_calls: Mutex::new(Vec::new()),
         }))
     }
 
@@ -225,9 +228,21 @@ impl TerminalScript {
         self.end(&life, code);
     }
 
-    /// Whether the terminal is paused ([`TerminalIo::pause`]).
+    /// Whether the terminal is paused ([`TerminalIo::begin_pause`]).
     pub fn is_paused(&self) -> bool {
         self.0.life.lock().paused
+    }
+
+    /// Every call of [`TerminalIo::begin_pause`] and [`TerminalIo::await_pause`] so far, in order: the method's name
+    /// and the name of the thread it ran on.
+    pub fn pause_calls(&self) -> Vec<(&'static str, Option<String>)> {
+        self.0.pause_calls.lock().clone()
+    }
+
+    /// Records a call of the pause ([`pause_calls`](Self::pause_calls)).
+    fn record_pause_call(&self, method: &'static str) {
+        let thread = std::thread::current().name().map(str::to_owned);
+        self.0.pause_calls.lock().push((method, thread));
     }
 
     /// The program exits with `code` as the terminal is next paused: its exit is reported then, instead of the pause,
@@ -237,7 +252,8 @@ impl TerminalScript {
         self.0.life.lock().exit_at_pause = Some(WaitingExit(code));
     }
 
-    /// From now on [`TerminalIo::pause`] fails, as when a PTY terminal's reader does not park in time.
+    /// From now on a pause fails ([`TerminalIo::await_pause`] returns an error, and the terminal runs on), as when
+    /// a PTY terminal's reader does not park in time.
     pub fn refuse_pause(&self) {
         self.0.life.lock().refuse_pause = true;
     }
@@ -424,23 +440,34 @@ impl TerminalIo for ScriptedTerminal {
     }
 
     /// Pauses the terminal once output running on another thread is parsed: from now on output and an exit wait
-    /// until [`resume`](TerminalIo::resume). Fails once the script [refuses](TerminalScript::refuse_pause) it,
-    /// leaving the terminal running. At once after the end, and for a program that
-    /// [exits at the pause](TerminalScript::exit_at_the_pause), which ends it.
-    fn pause(&self) -> Result<(), PtyError> {
+    /// until [`resume`](TerminalIo::resume). Does nothing once the script [refuses](TerminalScript::refuse_pause) a
+    /// pause, leaving the terminal running. Nothing after the end; a program that
+    /// [exits at the pause](TerminalScript::exit_at_the_pause) ends it.
+    fn begin_pause(&self) {
+        self.0.record_pause_call("begin_pause");
         let mut life = self.0.0.life.lock();
         if life.refuse_pause {
-            return Err(PtyError::Io {
-                id: self.0.0.feeder.id,
-                op: "pause the reader",
-                source: io::ErrorKind::TimedOut.into(),
-            });
+            return;
         }
         if let Some(WaitingExit(code)) = life.exit_at_pause.take() {
             self.0.end(&life, code);
         }
         if !self.0.0.ended.load(Ordering::Acquire) {
             life.paused = true;
+        }
+    }
+
+    /// At once: the pause [`begin_pause`](TerminalIo::begin_pause) asked took effect then. Fails once the script
+    /// [refuses](TerminalScript::refuse_pause) a pause, as a PTY terminal's reader that does not park by the deadline
+    /// makes it.
+    fn await_pause(&self, _deadline: Instant) -> Result<(), PtyError> {
+        self.0.record_pause_call("await_pause");
+        if self.0.0.life.lock().refuse_pause {
+            return Err(PtyError::Io {
+                id: self.0.0.feeder.id,
+                op: "pause the reader",
+                source: io::ErrorKind::TimedOut.into(),
+            });
         }
         Ok(())
     }

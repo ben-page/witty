@@ -70,3 +70,6 @@ pub use router::{AgentEvents, NoAgents, RouterInbox};
 pub use run::{Served, run, run_with_shutdown, take_over};
 pub use shell::shell_choice;
 pub use upgrade::{BindOwn, InstallIntegration, Listeners, TakeoverStage, Upgrade};
+
+/// This server's build: what its `ServerInfo` tells the keeper and its takeover `Welcome` tells the other server.
+pub const BUILD: &str = env!("CARGO_PKG_VERSION");

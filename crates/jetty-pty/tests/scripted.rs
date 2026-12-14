@@ -350,7 +350,8 @@ fn a_scripted_spawner_adopts_with_the_screen_handed_over() {
 #[test]
 fn a_paused_scripted_terminal_holds_its_output_and_exit_until_resumed() {
     let (_spawner, h, script) = scripted();
-    h.io.pause().expect("pause");
+    h.io.begin_pause();
+    h.io.await_pause(Instant::now()).expect("pause");
     assert!(script.is_paused());
     script.output(b"while paused");
     script.exit(Some(3));
@@ -371,7 +372,8 @@ fn a_paused_scripted_terminal_holds_its_output_and_exit_until_resumed() {
 
     let (_spawner, h, script) = scripted();
     script.refuse_pause();
-    assert!(h.io.pause().is_err());
+    h.io.begin_pause();
+    assert!(h.io.await_pause(Instant::now()).is_err());
     assert!(!script.is_paused());
     script.output(b"running");
     assert!(screen(&*h.io).starts_with("running"));

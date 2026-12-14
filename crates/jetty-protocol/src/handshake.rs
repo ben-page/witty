@@ -60,8 +60,8 @@ pub enum HandshakeError {
 /// one message through `recv` (`Ok(None)`: the peer closed), and writes `Attach` only after a `Welcome` at a version in
 /// `supported`. A refused client never writes `Attach`.
 ///
-/// A refusal already received outranks a failed write: when the `Hello` write fails because the server hung up, the answer is
-/// still read, and an `Incompatible` (or a `Welcome` at a version this client does not speak) is reported as
+/// A refusal already received outranks a failed write: when the `Hello` write fails because the server hung up, the
+/// answer is still read, and an `Incompatible` (or a `Welcome` at a version this client does not speak) is reported as
 /// [`HandshakeError::Incompatible`], not as the hang-up.
 ///
 /// # Errors

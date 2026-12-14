@@ -140,9 +140,7 @@ pub use unix::procfs::{
     MAX_GROUP_MEMBERS, ProcFs, ProcIdentity, proc_cwd, proc_identity, process_name,
 };
 #[cfg(all(unix, target_os = "linux", feature = "pty"))]
-pub use unix::pty::{
-    Readable, Waker, Writable, poll_readable_exit_or_woken, poll_writable_or_woken,
-};
+pub use unix::pty::{Waker, Writable, poll_writable_or_woken};
 #[cfg(all(unix, feature = "pty"))]
 pub use unix::pty::{dup_master_fd, pty_foreground_group, pty_size, set_nonblocking, set_pty_size};
 #[cfg(unix)]

@@ -2,7 +2,7 @@
 #![allow(clippy::expect_used)]
 
 use jetty_protocol::handoff::{
-    TAKEOVER_CHUNK, TAKEOVER_MAX_FDS, TAKEOVER_PROTO, Takeover, decode, encode,
+    TAKEOVER_CHUNK, TAKEOVER_MAX_FDS, TAKEOVER_MAX_PACKET, TAKEOVER_PROTO, Takeover, decode, encode,
 };
 use jetty_protocol::keeper::{KEEPER_MAX_PACKET, KeeperError};
 use jetty_protocol::{CapError, TerminalId, WireText, WireVec};
@@ -96,14 +96,15 @@ fn every_takeover_message_round_trips() {
 #[test]
 fn chunks_over_the_cap_are_refused() {
     assert_eq!(TAKEOVER_CHUNK, 60 * 1024);
-    const { assert!(TAKEOVER_CHUNK < KEEPER_MAX_PACKET) };
+    assert_eq!(TAKEOVER_MAX_PACKET, 64 * 1024);
+    const { assert!(TAKEOVER_CHUNK < TAKEOVER_MAX_PACKET) };
     // A whole chunk fits in a packet.
     let full = Takeover::Layout {
         chunk: chunk(&vec![0xaa; TAKEOVER_CHUNK]),
         last: false,
     };
     let bytes = encode(&full).expect("a full chunk encodes");
-    assert!(bytes.len() <= KEEPER_MAX_PACKET);
+    assert!(bytes.len() <= TAKEOVER_MAX_PACKET);
     assert_eq!(decode::<Takeover>(&bytes).expect("decode"), full);
     // The type cannot hold one more byte.
     assert_eq!(
@@ -120,7 +121,7 @@ fn chunks_over_the_cap_are_refused() {
     layout.extend(vec![0u8; over]);
     layout.push(0x00); // last
     assert_eq!(over, 61_441);
-    assert!(layout.len() <= KEEPER_MAX_PACKET);
+    assert!(layout.len() <= TAKEOVER_MAX_PACKET);
     assert!(
         matches!(decode::<Takeover>(&layout), Err(KeeperError::Malformed(_))),
         "layout"

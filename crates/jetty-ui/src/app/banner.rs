@@ -144,36 +144,27 @@ impl ClientApp {
     /// Carries out the banner's button: `main` is the first (Restart, Restart Now…, Upgrade…, Try Again, End Old
     /// Terminals…), `other` the second (Later, Keep Old Build).
     pub(super) fn banner_clicked(&mut self, action: BannerAction, main: bool, other: bool) {
-        match action {
-            BannerAction::None => {}
-            BannerAction::Reconnect => {
-                if main {
-                    self.restart();
-                }
-            }
-            BannerAction::RestartNowOrLater { closes_window }
-            | BannerAction::UpgradeOrLater { closes_window }
-            | BannerAction::Later { closes_window }
-            | BannerAction::TryAgainOrLater { closes_window } => {
-                if main {
-                    match action {
-                        BannerAction::RestartNowOrLater { .. } => self.ask_restart_server(),
-                        BannerAction::UpgradeOrLater { .. } => self.ask_upgrade(),
-                        BannerAction::TryAgainOrLater { .. } => self.try_upgrade_again(),
-                        _ => {}
-                    }
-                } else if other {
-                    self.later(closes_window);
-                }
-            }
-            BannerAction::EndOldOrKeep => {
-                if main {
-                    self.ask_end_old_terminals();
-                } else if other {
-                    // Keep Old Build: this window closes; the old build's windows serve on.
-                    self.later(true);
-                }
-            }
+        // `main` wins when both were clicked in one frame.
+        match (action, main, other) {
+            (BannerAction::Reconnect, true, _) => self.restart(),
+            (BannerAction::RestartNowOrLater { .. }, true, _) => self.ask_restart_server(),
+            (BannerAction::UpgradeOrLater { .. }, true, _) => self.ask_upgrade(),
+            (BannerAction::TryAgainOrLater { .. }, true, _) => self.try_upgrade_again(),
+            (BannerAction::EndOldOrKeep, true, _) => self.ask_end_old_terminals(),
+            (
+                BannerAction::RestartNowOrLater { closes_window }
+                | BannerAction::UpgradeOrLater { closes_window }
+                | BannerAction::Later { closes_window }
+                | BannerAction::TryAgainOrLater { closes_window },
+                false,
+                true,
+            ) => self.later(closes_window),
+            // Keep Old Build: this window closes; the old build's windows serve on.
+            (BannerAction::EndOldOrKeep, false, true) => self.later(true),
+            // No button, or one these banners do not have: Later has only the second, Reconnect only the first.
+            (BannerAction::None | BannerAction::Later { .. }, true, _)
+            | (BannerAction::None | BannerAction::Reconnect, false, true)
+            | (_, false, false) => {}
         }
     }
 }

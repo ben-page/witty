@@ -1,13 +1,13 @@
 //! The pause gate a terminal's reader passes between batches (an upgrade's handoff, ADR-0037).
 //!
-//! The protocol between the caller of [`Gate::pause`] and the reader thread:
+//! The protocol between the caller of [`Gate::begin_pause`] and [`Gate::await_pause`] and the reader thread:
 //! 1. The caller sets the flag, then wakes the reader's wait on the PTY (its `wake`), so an idle reader comes
-//!    back to the gate instead of sleeping in `poll` until output comes.
+//!    back to the gate instead of sleeping in `poll` until output comes (`begin_pause`, which returns at once).
 //! 2. The reader checks the flag before each wait, that is after each batch: one atomic load, no lock. A batch in
 //!    flight is parsed, routed and signalled whole first. Seeing the flag, the reader parks: under the gate's
 //!    lock it marks itself parked, tells the caller and waits on a condition variable.
-//! 3. The caller returns once the reader is parked or has ended, or fails after its bound ([`PAUSE_WAIT`]),
-//!    clearing the flag again so the terminal runs on as it was.
+//! 3. The caller's `await_pause` returns once the reader is parked or has ended, or fails at its deadline, clearing
+//!    the flag again so the terminal runs on as it was.
 //! 4. [`Gate::resume`] clears the flag and wakes the parked reader, which goes back to waiting on the PTY. A wake
 //!    the reader did not need (it was mid-batch when paused) only makes its next wait return at once.
 //!
@@ -19,8 +19,8 @@ use std::time::{Duration, Instant};
 
 use parking_lot::{Condvar, Mutex};
 
-/// How long [`TerminalIo::pause`](jetty_term::ports::TerminalIo::pause) waits for a reader to finish its batch and
-/// park.
+/// How long an upgrade gives a reader to finish its batch and park: the bound a caller of
+/// [`TerminalIo::await_pause`](jetty_term::ports::TerminalIo::await_pause) sets its deadline by.
 pub const PAUSE_WAIT: Duration = Duration::from_secs(2);
 
 /// Holds a terminal's reader between batches while the terminal is paused. Shared by the terminal's handle (which
@@ -28,7 +28,7 @@ pub const PAUSE_WAIT: Duration = Duration::from_secs(2);
 pub(crate) struct Gate {
     /// Set while paused; the reader's hot path reads only this.
     paused: AtomicBool,
-    /// Where the reader is, for the caller of `pause`.
+    /// Where the reader is, for the caller of `await_pause`.
     reader: Mutex<Reader>,
     /// Signalled when the reader parks or ends, and on resume.
     changed: Condvar,
@@ -85,14 +85,20 @@ impl Gate {
         self.changed.notify_all();
     }
 
-    /// Pauses the terminal: sets the flag, calls `wake` to bring an idle reader back to the gate, and waits up to
-    /// `bound` for the reader to park (or to have ended). `false` if it did not: the flag is cleared again, so the
-    /// terminal runs on as it was.
-    pub(crate) fn pause(&self, bound: Duration, wake: impl FnOnce()) -> bool {
-        let deadline = Instant::now() + bound;
-        let mut reader = self.reader.lock();
-        self.paused.store(true, Ordering::SeqCst);
+    /// Asks the reader to pause: sets the flag and calls `wake` to bring an idle reader back to the gate. Returns at
+    /// once; [`await_pause`](Self::await_pause) waits for the park.
+    pub(crate) fn begin_pause(&self, wake: impl FnOnce()) {
+        {
+            let _reader = self.reader.lock();
+            self.paused.store(true, Ordering::SeqCst);
+        }
         wake();
+    }
+
+    /// Waits until `deadline` for the reader asked by [`begin_pause`](Self::begin_pause) to park (or to have ended).
+    /// `false` if it did not: the flag is cleared again, so the terminal runs on as it was.
+    pub(crate) fn await_pause(&self, deadline: Instant) -> bool {
+        let mut reader = self.reader.lock();
         while !(reader.parked || reader.ended) {
             if self.changed.wait_until(&mut reader, deadline).timed_out() {
                 if reader.parked || reader.ended {
@@ -104,6 +110,13 @@ impl Gate {
             }
         }
         true
+    }
+
+    /// [`begin_pause`](Self::begin_pause), then [`await_pause`](Self::await_pause) for `bound`.
+    #[cfg(test)]
+    pub(crate) fn pause(&self, bound: Duration, wake: impl FnOnce()) -> bool {
+        self.begin_pause(wake);
+        self.await_pause(Instant::now() + bound)
     }
 
     /// Resumes the terminal: a parked reader goes back to reading. Harmless when not paused.

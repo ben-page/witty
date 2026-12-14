@@ -3,6 +3,7 @@
 #[cfg(unix)]
 use std::os::fd::OwnedFd;
 use std::sync::Arc;
+use std::time::Instant;
 
 #[cfg(unix)]
 use crossbeam_channel::Receiver;
@@ -189,15 +190,21 @@ pub trait TerminalIo: Send + Sync {
     /// process has exited, the OS does not say, or the path is not UTF-8.
     /// Cheap (one system call); does not block on the terminal.
     fn cwd(&self) -> Option<String>;
-    /// Stops the terminal's reader once it has parsed the batch in flight, and returns once it is parked: from
-    /// then on nothing reads the PTY, and what the program writes waits in the kernel's PTY buffer until
-    /// [`resume`](Self::resume). Input is still written. Returns at once when the reader is already parked or has
-    /// ended. The default, for a terminal with no reader thread of its own (a scripted one), does
-    /// nothing.
+    /// Asks the terminal's reader to stop once it has parsed the batch in flight, and returns at once: from the
+    /// park on, nothing reads the PTY, and what the program writes waits in the kernel's PTY buffer until
+    /// [`resume`](Self::resume). Input is still written. [`await_pause`](Self::await_pause) waits for the park, so a
+    /// caller pausing many terminals asks them all first, then waits for each against one deadline. The default, for
+    /// a terminal with no reader thread of its own (a scripted one), does nothing.
+    fn begin_pause(&self) {}
+    /// Waits, until `deadline`, for the reader asked to stop by [`begin_pause`](Self::begin_pause) to park; returns
+    /// at once when it is parked already or has ended. Never call it while holding the terminal's lock
+    /// ([`SharedTerm`]): a reader mid-batch takes that lock before it parks, so it cannot park, and the wait fails
+    /// at the deadline. The default, for a terminal with no reader thread of its own (a scripted one), is `Ok(())`.
     ///
     /// # Errors
-    /// The reader did not park within a bound (2 s for a PTY terminal): the terminal is left running, as it was.
-    fn pause(&self) -> Result<(), PtyError> {
+    /// The reader did not park by `deadline`: the request is taken back, and the terminal is left running, as it was.
+    fn await_pause(&self, deadline: Instant) -> Result<(), PtyError> {
+        let _ = deadline;
         Ok(())
     }
     /// Lets a paused reader read again; what waited in the PTY buffer is read then, once. Does nothing for a

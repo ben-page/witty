@@ -30,8 +30,8 @@ use jetty_platform::{
     SeqStream, ServerLock, StateLock, lock_server, lock_state, recv_with_fds, send_with_fds,
     seq_pair, wait_readable,
 };
+use jetty_protocol::handoff::TAKEOVER_MAX_PACKET;
 use jetty_protocol::handoff::{TAKEOVER_MAX_FDS, TAKEOVER_PROTO, Takeover, decode, encode};
-use jetty_protocol::keeper::KEEPER_MAX_PACKET;
 use jetty_protocol::{
     AttachTo, ClientMsg, ClientPrefs, LaunchCwd, LaunchPlace, LaunchSpec, ServerMsg, WirePath,
     WireText, write_msg,
@@ -197,7 +197,7 @@ impl Older {
             .handoff_requested(NEW_CLIENT.as_bytes().to_vec(), OwnedFd::from(ours));
         Peer {
             stream: theirs,
-            buf: vec![0; KEEPER_MAX_PACKET],
+            buf: vec![0; TAKEOVER_MAX_PACKET],
         }
     }
 
@@ -454,6 +454,35 @@ fn a_takeover_request_pauses_terminals_and_tells_windows() {
         !c.screen_text(t).contains("written-while-paused"),
         "output was read while paused"
     );
+}
+
+/// The router pauses every terminal itself: it asks each reader to pause, then waits for each against one deadline,
+/// on its own thread, so hundreds of terminals start no thread each.
+#[test]
+fn pause_all_pauses_every_terminal_without_a_thread_each() {
+    let older = Older::start(LIVENESS);
+    let mut c = older.server.connect();
+    let (t1, _) = first_terminal(&mut c);
+    c.send(&ClientMsg::NewTab { cwd_from: None });
+    c.send(&ClientMsg::NewTab { cwd_from: None });
+    let view = c.wait_workspace(|w| w.tabs.len() == 3);
+    let ts = [t1, leaves(&view.tabs[1])[0], leaves(&view.tabs[2])[0]];
+    let _peer = older.request();
+    upgrading(&mut c);
+    c.sync();
+    let router = Some("jetty-router".to_owned());
+    for t in ts {
+        let term = script(&older.spawner, t);
+        assert!(term.is_paused(), "terminal {t} was not paused");
+        assert_eq!(
+            term.pause_calls(),
+            [
+                ("begin_pause", router.clone()),
+                ("await_pause", router.clone())
+            ],
+            "terminal {t}"
+        );
+    }
 }
 
 /// Step 2: `Welcome` with this build, the layout as jetty-persist bytes (every id kept), each terminal's screen as

@@ -8,8 +8,9 @@
 //!   read, and notifies the sink once per batch (`feed`). It never writes to
 //!   the PTY (a write can block on a full input buffer while the program waits
 //!   for us to drain its output: deadlock). Between batches it passes its
-//!   pause gate (`gate`): [`TerminalIo::pause`] parks it there, waking its
-//!   wait on the master with its own waker, and dropping the handle resumes it.
+//!   pause gate (`gate`): [`TerminalIo::begin_pause`] parks it there, waking
+//!   its wait on the master with its own waker, [`TerminalIo::await_pause`]
+//!   waits for the park, and dropping the handle resumes it.
 //! - `jetty-pty-write-<id>` drains an unbounded channel into the PTY. When a
 //!   write would block (the program is not reading its input), it waits for the
 //!   master to become writable or for its waker. The handle's drop wakes it
@@ -45,9 +46,8 @@ use std::time::{Duration, Instant};
 use crossbeam_channel::{Receiver, Sender, unbounded};
 use jetty_core::TerminalId;
 use jetty_platform::{
-    ProcessHandle, Readable, Signal, Waker, Writable, dup_master_fd, poll_readable_exit_or_woken,
-    poll_writable_or_woken, proc_cwd, pty_foreground_group, set_nonblocking, set_pty_size,
-    wait_readable,
+    ProcessHandle, Signal, Waker, Writable, dup_master_fd, poll_writable_or_woken, proc_cwd,
+    pty_foreground_group, set_nonblocking, set_pty_size, wait_readable, wait_readable_or_exit,
 };
 use jetty_term::TermState;
 use jetty_term::ports::{
@@ -59,7 +59,7 @@ use portable_pty::{Child, CommandBuilder, PtySize, native_pty_system};
 
 use crate::env::child_env;
 use crate::feed::{End, Feeder, Source, Wait, WriterMsg};
-use crate::gate::{Gate, PAUSE_WAIT};
+use crate::gate::Gate;
 
 /// How long to wait for late output once the child has exited and the PTY
 /// reads empty: the kernel moves PTY data to the master asynchronously.
@@ -110,7 +110,7 @@ pub(crate) struct Started {
     pub(crate) rows: u16,
     pub(crate) emulator: EmulatorSettings,
     pub(crate) exit_code: ExitCode,
-    /// The reader starts paused ([`TerminalIo::pause`]).
+    /// The reader starts paused ([`TerminalIo::begin_pause`]).
     pub(crate) paused: bool,
     /// The screen the emulator starts with, as VT ([`TermState::from_vt`]); `None` starts it blank.
     pub(crate) screen: Option<Vec<u8>>,
@@ -135,7 +135,7 @@ pub struct TerminalHandle {
     unwritten: Arc<Unwritten>,
     child_pid: u32,
     /// Wakes the writer out of a write waiting on a full tty input queue.
-    waker: Arc<Waker>,
+    writer_waker: Arc<Waker>,
     /// The reader's pause gate, and the wake that brings an idle reader back to it.
     gate: Arc<Gate>,
     reader_waker: Arc<Waker>,
@@ -273,7 +273,8 @@ impl TerminalHandle {
         // Shared by the master and both duplicates (it belongs to the open file description):
         // the writer needs it to wait for "writable or woken" instead of blocking in a write.
         set_nonblocking(&write_fd).map_err(|e| io_err(id, "set the master non-blocking", e))?;
-        let waker = Arc::new(Waker::new().map_err(|e| io_err(id, "create the writer's waker", e))?);
+        let writer_waker =
+            Arc::new(Waker::new().map_err(|e| io_err(id, "create the writer's waker", e))?);
         let reader_waker =
             Arc::new(Waker::new().map_err(|e| io_err(id, "create the reader's waker", e))?);
         let gate = Arc::new(Gate::new(paused));
@@ -295,7 +296,7 @@ impl TerminalHandle {
             .spawn({
                 let pending = Arc::clone(&pending_reply);
                 let unwritten = Arc::clone(&unwritten);
-                let waker = Arc::clone(&waker);
+                let waker = Arc::clone(&writer_waker);
                 move || write_loop(write_fd, &writer_rx, &pending, &unwritten, &waker)
             })
             .map_err(|e| io_err(id, "spawn writer thread", e))?;
@@ -312,7 +313,7 @@ impl TerminalHandle {
                 pending_reply: Arc::clone(&pending_reply),
             },
         };
-        let writer_waker = Arc::clone(&waker);
+        let wake_writer = Arc::clone(&writer_waker);
         thread::Builder::new()
             .name(format!("jetty-pty-read-{}", id.get()))
             .spawn(move || {
@@ -333,7 +334,7 @@ impl TerminalHandle {
                 let code = exit_code();
                 reader.feeder.sink.exited(id, code);
                 // The child is gone: input still waiting has no reader we owe it to.
-                writer_waker.wake();
+                wake_writer.wake();
             })
             .map_err(|e| io_err(id, "spawn reader thread", e))?;
 
@@ -347,7 +348,7 @@ impl TerminalHandle {
             pending_reply,
             unwritten,
             child_pid: pid,
-            waker,
+            writer_waker,
             gate,
             reader_waker,
             writer_thread: Mutex::new(Some(writer_thread)),
@@ -436,8 +437,12 @@ impl TerminalIo for TerminalHandle {
         proc_cwd(self.child_pid)
     }
 
-    fn pause(&self) -> Result<(), PtyError> {
-        if self.gate.pause(PAUSE_WAIT, || self.reader_waker.wake()) {
+    fn begin_pause(&self) {
+        self.gate.begin_pause(|| self.reader_waker.wake());
+    }
+
+    fn await_pause(&self, deadline: Instant) -> Result<(), PtyError> {
+        if self.gate.await_pause(deadline) {
             Ok(())
         } else {
             Err(io_err(
@@ -483,7 +488,7 @@ impl Drop for TerminalHandle {
     fn drop(&mut self) {
         self.kill();
         // Nothing will send input any more; a write waiting on the program stops.
-        self.waker.wake();
+        self.writer_waker.wake();
         // A paused reader reads the killed program's last output and reports its exit, as any terminal's does.
         self.gate.resume();
     }
@@ -673,19 +678,20 @@ impl Source for PtySource<'_> {
     }
 
     fn wait(&mut self, timeout: Option<Duration>) -> Wait {
-        // `poll_readable_exit_or_woken` retries EINTR with the remaining time.
-        match poll_readable_exit_or_woken(self.pty, self.child, self.waker, timeout) {
-            Ok(Readable::Ready(r)) => Wait::Ready {
-                pty: r.readable,
-                child: r.exited,
-            },
-            Ok(Readable::Woken) => {
+        // `wait_readable_or_exit` retries EINTR with the remaining time.
+        match wait_readable_or_exit(self.pty, self.child, Some(self.waker), timeout) {
+            // A wake wins over data and exit: the gate is checked first.
+            Ok(r) if r.woken => {
                 // Taken back before the gate is checked, so a pause that wakes after this is seen there or
                 // wakes the next wait.
                 self.waker.reset();
                 Wait::Woken
             }
-            Ok(Readable::TimedOut) => Wait::TimedOut,
+            Ok(r) if r.readable || r.exited => Wait::Ready {
+                pty: r.readable,
+                child: r.exited,
+            },
+            Ok(_) => Wait::TimedOut,
             Err(e) => Wait::Failed(e),
         }
     }

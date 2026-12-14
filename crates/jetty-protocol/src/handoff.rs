@@ -1,7 +1,7 @@
 //! The takeover protocol: what an old server and a new one say to each other over the socketpair the keeper
-//! gives them (ADR-0037). One message per `SOCK_SEQPACKET` packet, encoded with postcard like the keeper protocol,
-//! whose packet cap and encoding it shares ([`encode`], [`decode`]); file descriptors travel beside the packet
-//! (`fd_count` says how many).
+//! gives them (ADR-0037). One message per `SOCK_SEQPACKET` packet of at most [`TAKEOVER_MAX_PACKET`], encoded with
+//! postcard like the keeper protocol, whose encoding it shares ([`encode`], [`decode`]); file descriptors travel
+//! beside the packet (`fd_count` says how many).
 //!
 //! Old to new: `Welcome` (or `Refused`), `Layout` chunks, `Screen` chunks per terminal, `Listeners`, `StateDone`,
 //! then `Released`. New to old: `Hello`, `Ready`, `Abort`.
@@ -22,9 +22,15 @@ pub use crate::keeper::{KeeperError, decode, encode};
 /// The version of the state part of the takeover protocol, exchanged in `Hello` / `Welcome`.
 pub const TAKEOVER_PROTO: u32 = 1;
 
-/// The most bytes one `Layout` or `Screen` chunk carries: 60 KiB, so a chunk and its framing fit the keeper
-/// transport's 64 KiB packet.
+/// The most bytes one `Layout` or `Screen` chunk carries: 60 KiB, so a chunk and its framing fit
+/// [`TAKEOVER_MAX_PACKET`].
 pub const TAKEOVER_CHUNK: usize = 60 * 1024;
+
+/// The largest takeover packet, 64 KiB: a [`TAKEOVER_CHUNK`] and its framing. What a reader's buffer holds.
+pub const TAKEOVER_MAX_PACKET: usize = 64 * 1024;
+
+// The shared `decode` refuses a packet over the keeper protocol's cap, so a takeover packet must fit under it.
+const _: () = assert!(TAKEOVER_MAX_PACKET <= crate::keeper::KEEPER_MAX_PACKET);
 
 /// The most bytes of a build or an abort reason.
 pub const TAKEOVER_TEXT: usize = 256;
