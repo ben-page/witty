@@ -12,7 +12,7 @@ use jetty_core::{
 };
 use jetty_protocol::TerminalId;
 use jetty_pty::testing::ScriptedSpawner;
-use jetty_server::{Orphan, TakenOrphans, TerminalKeeper};
+use jetty_server::{KeeperEvents, Orphan, ServerConfig, TakenOrphans, TerminalKeeper};
 use jetty_term::ports::{
     AdoptSpec, PtyError, SpawnSpec, TerminalIo, TerminalSink, TerminalSpawner,
 };
@@ -188,11 +188,40 @@ pub(super) fn start_partial(
     )
 }
 
+/// Like [`start_partial`], and the sink the keeper link reports into: what it hands the router after the take.
+pub(super) fn start_partial_with_events(
+    state: &std::path::Path,
+    spawner: &Arc<ScriptedSpawner>,
+    ids: &[u64],
+) -> (TestServer, Log, Vec<Sender<Option<i32>>>, KeeperEvents) {
+    let events = Arc::new(Mutex::new(None));
+    let grab = Arc::clone(&events);
+    let (server, log, exits) = start_tweaked(
+        state,
+        Arc::clone(spawner) as Arc<dyn TerminalSpawner>,
+        ids,
+        false,
+        move |cfg| *grab.lock().expect("events") = Some(cfg.inbox.keeper_events()),
+    );
+    let events = events.lock().expect("events").take().expect("grabbed");
+    (server, log, exits, events)
+}
+
 fn start_listed(
     state: &std::path::Path,
     spawner: Arc<dyn TerminalSpawner>,
     ids: &[u64],
     whole: bool,
+) -> (TestServer, Log, Vec<Sender<Option<i32>>>) {
+    start_tweaked(state, spawner, ids, whole, |_| {})
+}
+
+fn start_tweaked(
+    state: &std::path::Path,
+    spawner: Arc<dyn TerminalSpawner>,
+    ids: &[u64],
+    whole: bool,
+    tweak: impl FnOnce(&mut ServerConfig),
 ) -> (TestServer, Log, Vec<Sender<Option<i32>>>) {
     let (held, exits) = orphans(ids);
     let log = Arc::new(Mutex::new(Vec::new()));
@@ -204,6 +233,7 @@ fn start_listed(
     let (server, _unused) = TestServer::scripted_in(state, move |cfg| {
         cfg.keeper = keeper;
         cfg.spawner = spawner;
+        tweak(cfg);
     });
     (server, log, exits)
 }

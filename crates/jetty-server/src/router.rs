@@ -121,6 +121,8 @@ pub(crate) enum RouterMsg {
     TermPanicked(TerminalId, &'static str),
     /// The keeper is gone while the server runs (see `crate::keeper`).
     KeeperLost,
+    /// The keeper handed over an orphan after the take at start (see `restore`).
+    LateOrphan(crate::Orphan),
     /// An upgrade: the keeper asks this server to hand itself to a newer build's, or the takeover thread reports
     /// (see `takeover`).
     Takeover(TakeoverMsg),
@@ -388,6 +390,7 @@ impl Router {
             RouterMsg::HelperEnded(launch, end) => self.helper.ended(launch, end, self.now.at),
             RouterMsg::TermPanicked(t, what) => self.term_panicked(t, what),
             RouterMsg::KeeperLost => self.keeper_lost(),
+            RouterMsg::LateOrphan(orphan) => self.late_orphan(orphan),
             RouterMsg::Takeover(m) => self.takeover_msg(m),
         }
     }

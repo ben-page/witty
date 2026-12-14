@@ -14,6 +14,7 @@ use jetty_core::{
 use jetty_protocol::{AttachTo, ClientMsg, ServerMsg, SplitDir};
 
 use crate::layout_saver::SAVE_DELAY;
+use crate::router::RouterMsg;
 use crate::router::test_support::{KeeperCalls, LIVENESS, RouterHarness, config, orphan_keeper};
 
 /// The command the restored terminal holds.
@@ -372,4 +373,143 @@ fn a_restore_that_panics_without_orphans_restores_nothing() {
     assert_eq!(h.r.model.workspaces().count(), 0);
     assert_eq!(calls.all(), Vec::new());
     assert_eq!(h.r.model.recently_closed().len(), 1);
+}
+
+/// Orphan `id` of program `pid`, as the keeper hands one over after the take: stand-in descriptors (a scripted
+/// terminal opens no PTY), and the sender of its exit code, which the test keeps so the code never comes.
+fn late(id: TerminalId, pid: u32) -> (crate::Orphan, Sender<Option<i32>>) {
+    let null =
+        || -> std::os::fd::OwnedFd { std::fs::File::open("/dev/null").expect("/dev/null").into() };
+    let (tx, exit) = unbounded();
+    let orphan = crate::Orphan {
+        id,
+        pid,
+        master: null(),
+        pidfd: null(),
+        exit,
+    };
+    (orphan, tx)
+}
+
+/// A harness whose keeper keeps the terminals and hands over no orphan at start, with window 1 attached: its
+/// terminal, and what the keeper is asked.
+fn one_window() -> (RouterHarness, TerminalId, KeeperCalls) {
+    let mut cfg = config();
+    let calls = orphan_keeper(&mut cfg, &[]);
+    let mut h = RouterHarness::new(cfg);
+    h.r.take_orphans();
+    h.r.restore_layouts();
+    h.attach(1, AttachTo::Default);
+    let t = h.r.connections.terms_of(WindowId::from(1))[0];
+    (h, t, calls)
+}
+
+/// The keeper hands over late a terminal this server already holds, the same program: it was handed over twice.
+/// Only the copies are dropped: nothing is closed in the keeper, and the terminal held runs on.
+#[test]
+fn a_late_orphan_held_here_with_the_same_program_is_only_dropped() {
+    let (mut h, t, calls) = one_window();
+    let pid = h.r.terminals.get(t).expect("held").shell_pid();
+    let (orphan, _exit) = late(t, pid);
+
+    let now = h.r.now;
+    h.msg(RouterMsg::LateOrphan(orphan), now);
+
+    assert_eq!(calls.closes(t), 0, "closed: {:?}", calls.all());
+    assert_eq!(h.terminal(t).kills(), 0, "the held terminal was killed");
+    assert!(h.r.terminals.get(t).is_some(), "no longer held");
+    assert!(h.r.model.terminal(t).is_some(), "gone from the model");
+}
+
+/// A late orphan whose id a terminal of this server has, another program (#438: an id this server issued before the
+/// orphan came) is closed in the keeper; the terminal held here is not killed.
+#[test]
+fn a_late_orphan_whose_id_another_program_holds_is_closed() {
+    let (mut h, t, calls) = one_window();
+    let pid = h.r.terminals.get(t).expect("held").shell_pid();
+    let (orphan, _exit) = late(t, pid + 1);
+
+    let now = h.r.now;
+    h.msg(RouterMsg::LateOrphan(orphan), now);
+
+    assert_eq!(calls.closes(t), 1, "{:?}", calls.all());
+    assert_eq!(h.terminal(t).kills(), 0, "the held terminal was killed");
+    assert!(h.r.terminals.get(t).is_some(), "no longer held");
+}
+
+/// A late orphan while everything ends is closed in the keeper, not taken over.
+#[test]
+fn a_late_orphan_while_everything_ends_is_closed() {
+    let (mut h, _t, calls) = one_window();
+    h.r.ending = true;
+    let nine = TerminalId::from(9);
+    let (orphan, _exit) = late(nine, 4009);
+
+    let now = h.r.now;
+    h.msg(RouterMsg::LateOrphan(orphan), now);
+
+    assert_eq!(calls.closes(nine), 1, "{:?}", calls.all());
+    assert!(h.r.terminals.get(nine).is_none(), "taken over");
+    assert!(h.r.model.terminal(nine).is_none(), "in the model");
+}
+
+/// A late orphan while this server takes over from an older one: only its copies are dropped, and the keeper keeps
+/// it (the upgrade's take hands it on). Nothing is closed and nothing taken over.
+#[test]
+fn a_late_orphan_during_an_upgrade_is_left_with_the_keeper() {
+    let (mut h, _t, calls) = one_window();
+    // The older server's end stays open and silent: the takeover waits on it.
+    let (_older, ours) = jetty_platform::seq_pair().expect("pair");
+    let upgrade = crate::Upgrade {
+        channel: ours,
+        old: std::process::id(),
+        bind_own: Box::new(|| Err("injected: no listeners".to_owned())),
+        install_integration: Box::new(|| None),
+        fail_at: None,
+        speaks: jetty_protocol::handoff::TAKEOVER_PROTO,
+    };
+    let plan = crate::listener::ListenPlan {
+        router: unbounded().0,
+        epoch: std::time::Instant::now(),
+        budget: crate::QueueBudget::default(),
+        latency: Arc::new(crate::latency::KeyStamps::new(false)),
+        shutdown: jetty_platform::shutdown_listener,
+        handshake: crate::HANDSHAKE_TIMEOUT,
+    };
+    h.r.begin_incoming(upgrade, plan);
+    assert!(h.r.takeover.is_active(), "the upgrade runs");
+    let nine = TerminalId::from(9);
+    let (orphan, _exit) = late(nine, 4009);
+
+    let now = h.r.now;
+    h.msg(RouterMsg::LateOrphan(orphan), now);
+
+    assert!(h.r.takeover.is_active(), "the upgrade still runs");
+    assert_eq!(calls.closes(nine), 0, "{:?}", calls.all());
+    assert!(h.r.terminals.get(nine).is_none(), "taken over");
+    assert!(h.r.model.terminal(nine).is_none(), "in the model");
+}
+
+/// A late orphan with a free id is taken over into "Recovered", held by the router; nothing is closed.
+#[test]
+fn a_late_orphan_is_taken_over_into_recovered() {
+    let (mut h, _t, calls) = one_window();
+    let nine = TerminalId::from(9);
+    let (orphan, _exit) = late(nine, 4009);
+
+    let now = h.r.now;
+    h.msg(RouterMsg::LateOrphan(orphan), now);
+
+    assert_eq!(calls.closes(nine), 0, "{:?}", calls.all());
+    assert!(h.r.terminals.get(nine).is_some(), "not held");
+    let recovered: Vec<Vec<TerminalId>> =
+        h.r.model
+            .workspaces()
+            .find(|w| w.name == "Recovered")
+            .expect("a Recovered workspace")
+            .tabs
+            .iter()
+            .map(|tab| tab.layout.terminals())
+            .collect();
+    assert_eq!(recovered, vec![vec![nine]]);
 }

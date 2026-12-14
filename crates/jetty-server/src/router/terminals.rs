@@ -368,6 +368,26 @@ impl Terminals {
         }
     }
 
+    /// Keeps `orphan`, which the keeper handed over after [`take_orphans`](Self::take_orphans) returned, until it is
+    /// taken over ([`adopt`](Self::adopt)).
+    pub(super) fn keep_late_orphan(&mut self, orphan: Orphan) {
+        if let Some(twice) = self.orphans.insert(orphan.id, orphan) {
+            // The copies of the first go with it; the keeper holds one terminal per id.
+            tracing::warn!(
+                terminal = twice.id.get(),
+                "the keeper handed over one terminal twice"
+            );
+        }
+    }
+
+    /// Lets `orphan` go, never taken over: this server's copies of it are dropped and the keeper closes its own, so
+    /// its program gets its hangup instead of running unseen.
+    pub(super) fn close_orphan(&self, orphan: Orphan) {
+        let id = orphan.id;
+        drop(orphan);
+        self.keeper.close(id);
+    }
+
     /// Holds terminal `id`, from now on closed in the keeper whichever way it
     /// ends. A terminal just started is registered with the keeper first
     /// ([`Keeping`]); one whose copies cannot be had (a scripted one, or no

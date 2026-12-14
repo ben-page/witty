@@ -3,12 +3,21 @@
 //! and every terminal taken over then goes to the "Recovered" workspace, so none is closed; saved as they change,
 //! kept through a restart, cleared by Quit and End Everything; and a restored terminal's held command, run or
 //! dismissed when its window answers the re-run prompt.
+//!
+//! A terminal the keeper hands over after the take at start (its list was not whole, so the restore kept every saved
+//! id free) is taken over by the running server into the "Recovered" workspace (`Model::recover_late`). It is let go
+//! instead while everything ends (closed in the keeper) or while an upgrade runs (only its copies here are dropped:
+//! the keeper keeps it, and the upgrade's take hands it on). If its id is one this server holds, it is the same
+//! terminal handed over twice when the program is the same (its copies are dropped), and otherwise a collision: the
+//! id was unsaved at the crash and this server issued it to a terminal of its own before the orphan came. The orphan
+//! is then closed in the keeper, as one the model refuses is: no program may run unseen (ADR-0037).
 
 use jetty_core::{CommandPhase, Effect, Model, SavedLayout, TerminalId, WindowId};
 use jetty_protocol::ServerMsg;
 
 use super::Router;
 use super::panics::contained;
+use crate::Orphan;
 
 impl Router {
     /// Takes from the keeper the terminals a crashed server left, for [`restore_layouts`](Self::restore_layouts)
@@ -90,6 +99,60 @@ impl Router {
             self.apply(fx);
         }
         self.terminals.close_orphans_left();
+    }
+
+    /// Takes over `orphan`, which the keeper handed over after [`take_orphans`](Self::take_orphans) returned, into
+    /// "Recovered", or lets it go, as the module docs say.
+    pub(super) fn late_orphan(&mut self, orphan: Orphan) {
+        let (id, pid) = (orphan.id, orphan.pid);
+        if self.ending {
+            tracing::info!(
+                terminal = id.get(),
+                "an orphan came while everything ends; closed it"
+            );
+            self.terminals.close_orphan(orphan);
+            return;
+        }
+        if self.takeover.is_active() {
+            tracing::info!(
+                terminal = id.get(),
+                "an orphan came during an upgrade; left with the keeper"
+            );
+            return;
+        }
+        if let Some(held) = self.terminals.get(id) {
+            if held.shell_pid() == pid {
+                tracing::warn!(
+                    terminal = id.get(),
+                    pid,
+                    "the keeper handed over a terminal this server holds; dropped the copies"
+                );
+            } else {
+                tracing::warn!(
+                    terminal = id.get(),
+                    pid,
+                    "an orphan came whose id a terminal of this server has; closed it"
+                );
+                self.terminals.close_orphan(orphan);
+            }
+            return;
+        }
+        let fx = self.model.recover_late(id, self.now.unix);
+        if fx.is_empty() {
+            tracing::warn!(
+                terminal = id.get(),
+                pid,
+                "an orphan came that cannot be taken over; closed it"
+            );
+            self.terminals.close_orphan(orphan);
+            return;
+        }
+        tracing::info!(
+            terminal = id.get(),
+            "took over an orphan that came after the take, into \"Recovered\""
+        );
+        self.terminals.keep_late_orphan(orphan);
+        self.apply(fx);
     }
 
     /// Sends the layouts to the persist thread when a save is due and they changed.

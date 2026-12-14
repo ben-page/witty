@@ -17,8 +17,8 @@ use jetty_protocol::{AttachTo, ClientMsg, TerminalId};
 use jetty_pty::testing::ScriptedSpawner;
 use jetty_server::ServerError;
 use support::{
-    Call, PanicOnSpawn, calls, held_of, layout, saved_held, saved_ids, start, start_on,
-    start_partial,
+    Call, PanicOnSpawn, calls, held_of, layout, orphans, saved_held, saved_ids, start, start_on,
+    start_partial, start_partial_with_events,
 };
 
 #[test]
@@ -90,6 +90,46 @@ fn an_incomplete_orphan_list_leaves_saved_ids_free() {
     assert_eq!(panes[0], 5, "taken over in place");
     assert_ne!(panes[1], 6, "a fresh shell, under a new id: {panes:?}");
     assert_eq!(spawner.specs().len(), 1, "one shell started, for 6's place");
+}
+
+/// An orphan the keeper hands over after the take (its list was not whole, #438) is taken over by the running server
+/// into "Recovered", not closed: its id stayed free, and its output reaches a window on that workspace.
+#[test]
+fn a_late_orphan_is_taken_over_into_recovered() {
+    let state = tempfile::tempdir().expect("state dir");
+    JsonLayoutStore::new(state.path())
+        .save(&layout())
+        .expect("save");
+    let spawner = ScriptedSpawner::new();
+    let (server, log, _exits, events) = start_partial_with_events(state.path(), &spawner, &[5]);
+    let mut c = server.connect();
+    let ws = c.wait_workspace(|w| !w.tabs.is_empty());
+    assert_eq!(ws.name.as_str(), "work");
+
+    let (mut late, _late_exits) = orphans(&[6]);
+    events.late_orphan(late.remove(0));
+
+    c.wait_until("Recovered in the workspace list", |c| {
+        c.workspaces
+            .as_ref()
+            .is_some_and(|l| l.iter().any(|w| w.name.as_str() == "Recovered"))
+    });
+    let recovered = c
+        .workspaces
+        .as_ref()
+        .and_then(|l| l.iter().find(|w| w.name.as_str() == "Recovered").cloned())
+        .expect("a Recovered workspace");
+    let mut other = attach_with(&server, AttachTo::Workspace(recovered.id));
+    let ws = other.wait_workspace(|w| !w.tabs.is_empty());
+    let tabs: Vec<Vec<u64>> = ws.tabs.iter().map(leaves).collect();
+    assert_eq!(tabs, [vec![6]]);
+    assert_eq!(spawner.adopted(), [5, 6].map(CoreTerminalId::from));
+    let log = calls(&log);
+    assert!(!log.contains(&Call::Close(6)), "{log:?}");
+
+    // Its output reaches the window on Recovered.
+    script(&spawner, 6).output(b"came late");
+    other.wait_screen(6, "came late");
 }
 
 #[test]

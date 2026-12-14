@@ -149,4 +149,11 @@ impl KeeperEvents {
             channel,
         }));
     }
+
+    /// The keeper handed over `orphan` after [`TerminalKeeper::take_orphans`] returned (its list was not whole): the
+    /// router takes it over into the "Recovered" workspace, or lets it go (see `router::restore`). Never blocks.
+    pub fn late_orphan(&self, orphan: Orphan) {
+        // A server that is gone drops the copies; the keeper still holds the terminal.
+        let _ = self.0.send(RouterMsg::LateOrphan(orphan));
+    }
 }
