@@ -23,8 +23,6 @@ thiserror.workspace = true
 crossbeam-channel.workspace = true
 
 [dev-dependencies]
-# This crate's own tests use the shared helpers.
-jetty-term = { path = ".", features = ["testing"] }
 criterion.workspace = true
 insta.workspace = true
 

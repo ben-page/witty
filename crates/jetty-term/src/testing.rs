@@ -116,9 +116,9 @@ pub mod status {
         )
     }
 
-    /// Every sequence of up to `longest` events from `alphabet`, shortest first: the digits of
-    /// `n` in base `alphabet.len()`, for each length and each `n` below `len` digits' worth.
-    /// There are `1 + k + ... + k^longest` of them for `k` events.
+    /// Every sequence of up to `longest` events from `alphabet` (`k` events), shortest first: for
+    /// each length `len`, every `n` below `k^len`, read as `len` base-`k` digits. There are
+    /// `1 + k + ... + k^longest` of them.
     pub fn sequences<T: Clone>(alphabet: &[T], longest: u32) -> impl Iterator<Item = Vec<T>> + '_ {
         let k = alphabet.len();
         (0..=longest).flat_map(move |len| {
