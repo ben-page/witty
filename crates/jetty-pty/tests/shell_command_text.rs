@@ -196,7 +196,7 @@ fn bash_e_text_carries_typed_control_bytes() {
 
 #[test]
 fn zsh_e_text_carries_typed_control_bytes() {
-    check_typed_control_bytes(launch("zsh", &[(".zshrc", "PS1='%# '\n")], true), "%");
+    check_typed_control_bytes(launch("zsh", &[(".zshrc", "PS1='%% '\n")], true), "%");
 }
 
 #[test]
@@ -206,6 +206,8 @@ fn fish_e_text_carries_typed_control_bytes() {
     let config = "bind ctrl-x 'commandline -i -- a\\x01b\\x1bc\\x07d\\x7fe'\n";
     let files = [(".config/fish/config.fish", config)];
     let mut sh = launch("fish", &files, true);
+    // Safe to type at the prompt mark: ctrl-x (0x18) is no tty special character, so fish's reader takes it
+    // once it is up; bash and zsh wait for the drawn prompt because the tty's LNEXT swallows ^V until then.
     sh.wait_prompt();
     let ev = sh.run_typed(": \x18", "a line with control bytes");
     assert_eq!(command_lines(&ev, &sh.nonce), [CONTROL_E_TEXT], "{ev:?}");
