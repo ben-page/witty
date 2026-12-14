@@ -15,6 +15,7 @@ mod links;
 mod model;
 mod notify;
 mod pacer;
+mod panic_text;
 mod ports;
 mod saved;
 mod session;
@@ -63,6 +64,7 @@ pub use notify::{
     MAX_NOTIFY_BODY, MAX_NOTIFY_TITLE, NotifySource, Occasion, TerminalNotification, Urgency,
 };
 pub use pacer::PushPacer;
+pub use panic_text::{panic_message, panic_text};
 pub use ports::{
     AgentSink, ClientStateStore, ConsentState, ConsentStore, ContextProvider, ContextRetry,
     ContextService, ContextSink, ContextSpawner, LayoutCodec, LayoutDecodeError, LayoutStore,
