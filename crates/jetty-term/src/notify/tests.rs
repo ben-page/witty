@@ -192,3 +192,124 @@ fn a_final_chunk_of_an_unknown_type_completes_its_id() {
     let ids: Vec<&[u8]> = osc99.pending.iter().map(|p| p.id.as_slice()).collect();
     assert_eq!(ids, [&b"2"[..], b"3", b"4", b"n"]);
 }
+
+fn b64(b: &[u8]) -> String {
+    use base64::Engine as _;
+    base64::engine::general_purpose::STANDARD.encode(b)
+}
+
+fn b64_unpadded(b: &[u8]) -> String {
+    use base64::Engine as _;
+    base64::engine::general_purpose::STANDARD_NO_PAD.encode(b)
+}
+
+/// Multi-byte UTF-8 of every length, so a cut group also cuts characters.
+const SPLIT_TEXT: &str = "h\u{e9}llo w\u{f6}rld \u{1f980} done";
+
+#[test]
+fn a_base64_group_cut_between_two_chunks_is_joined() {
+    for encoded in [
+        b64(SPLIT_TEXT.as_bytes()),
+        b64_unpadded(SPLIT_TEXT.as_bytes()),
+    ] {
+        for at in 0..=encoded.len() {
+            let (first, last) = encoded.split_at(at);
+            let mut osc99 = Osc99::default();
+            assert_eq!(osc99.feed(b"i=a:d=0:e=1", first.as_bytes()), None);
+            let (title, _) = text_of(osc99.feed(b"i=a:e=1", last.as_bytes()));
+            assert_eq!(title, SPLIT_TEXT, "title {encoded} cut at {at}");
+            assert_eq!(osc99.feed(b"i=b:d=0:e=1:p=body", first.as_bytes()), None);
+            let (_, body) = text_of(osc99.feed(b"i=b:e=1:p=body", last.as_bytes()));
+            assert_eq!(body, SPLIT_TEXT, "body {encoded} cut at {at}");
+        }
+    }
+}
+
+#[test]
+fn a_base64_text_cut_three_ways_mid_group_is_joined() {
+    let encoded = b64(SPLIT_TEXT.as_bytes());
+    let mid_group = (1..encoded.len()).filter(|i| i % 4 != 0);
+    for i in mid_group.clone() {
+        for j in mid_group.clone().filter(|&j| j > i) {
+            let mut osc99 = Osc99::default();
+            assert_eq!(osc99.feed(b"i=a:d=0:e=1", &encoded.as_bytes()[..i]), None);
+            assert_eq!(osc99.feed(b"i=a:d=0:e=1", &encoded.as_bytes()[i..j]), None);
+            let (title, _) = text_of(osc99.feed(b"i=a:e=1", &encoded.as_bytes()[j..]));
+            assert_eq!(title, SPLIT_TEXT, "cut at {i} and {j}");
+        }
+    }
+}
+
+#[test]
+fn padded_chunks_encoded_one_by_one_are_joined() {
+    let bytes = SPLIT_TEXT.as_bytes();
+    for at in 0..=bytes.len() {
+        let mut osc99 = Osc99::default();
+        assert_eq!(
+            osc99.feed(b"i=a:d=0:e=1", b64(&bytes[..at]).as_bytes()),
+            None
+        );
+        let (title, _) = text_of(osc99.feed(b"i=a:e=1", b64(&bytes[at..]).as_bytes()));
+        assert_eq!(title, SPLIT_TEXT, "cut at byte {at}");
+    }
+}
+
+#[test]
+fn an_unpadded_final_chunk_completes_a_carried_group() {
+    let mut osc99 = Osc99::default();
+    // "aGVsbG8" is "hello" unpadded; "b" waits for "G8".
+    assert_eq!(osc99.feed(b"i=a:d=0:e=1", b"aGVsb"), None);
+    let (title, _) = text_of(osc99.feed(b"i=a:e=1", b"G8"));
+    assert_eq!(title, "hello");
+}
+
+#[test]
+fn an_invalid_chunk_is_dropped_and_clears_the_carried_group() {
+    let mut osc99 = Osc99::default();
+    assert_eq!(osc99.feed(b"i=a:d=0:e=1", b"aGVsb"), None);
+    assert_eq!(osc99.feed(b"i=a:d=0:e=1", b"!!!!"), None);
+    // "aGk=" decodes from a fresh group: the carried "b" is gone.
+    let (title, _) = text_of(osc99.feed(b"i=a:e=1", b"aGk="));
+    assert_eq!(title, "helhi");
+}
+
+#[test]
+fn an_unencoded_chunk_flushes_a_carried_group_first() {
+    let mut osc99 = Osc99::default();
+    // "aGVsbA" is "hell" unpadded: "hel", then "bA" (an "l") carried across two chunks.
+    assert_eq!(osc99.feed(b"i=a:d=0:e=1", b"aGVsb"), None);
+    assert_eq!(osc99.feed(b"i=a:d=0:e=1", b"A"), None);
+    let (title, _) = text_of(osc99.feed(b"i=a", b"o!"));
+    assert_eq!(title, "hello!");
+}
+
+#[test]
+fn completing_on_another_part_flushes_a_carried_group() {
+    let mut osc99 = Osc99::default();
+    // "Y2Fmw6k" is "caf\xc3\xa9" unpadded: the flushed "w6k" completes the "é".
+    assert_eq!(osc99.feed(b"i=a:d=0:e=1", b"Y2Fmw"), None);
+    assert_eq!(osc99.feed(b"i=a:d=0:e=1", b"6k"), None);
+    let (title, body) = text_of(osc99.feed(b"i=a:p=body", b"B"));
+    assert_eq!((title.as_str(), body.as_str()), ("caf\u{e9}", "B"));
+    // "Y2Fm4oI" is "caf\xe2\x82" unpadded: the flushed "4oI" leaves the "€" cut.
+    assert_eq!(osc99.feed(b"i=b:d=0:e=1", b"Y2Fm4"), None);
+    assert_eq!(osc99.feed(b"i=b:d=0:e=1", b"oI"), None);
+    let (title, body) = text_of(osc99.feed(b"i=b:p=body", b"B"));
+    assert_eq!((title.as_str(), body.as_str()), ("caf\u{fffd}", "B"));
+}
+
+#[test]
+fn an_oversize_joined_text_is_cut_to_the_room() {
+    let text = format!("hi{}", "x".repeat(MAX_NOTIFY_TITLE * 8));
+    let encoded = b64(text.as_bytes());
+    let mut osc99 = Osc99::default();
+    // "aG" waits; the rest of the text joins it and is cut to the room.
+    assert_eq!(osc99.feed(b"i=a:d=0:e=1", &encoded.as_bytes()[..2]), None);
+    assert_eq!(osc99.feed(b"i=a:d=0:e=1", &encoded.as_bytes()[2..]), None);
+    assert_eq!(osc99.pending[0].title_base64.len, 0);
+    let (title, _) = text_of(osc99.feed(b"i=a:e=1", b"aGk="));
+    assert_eq!(
+        title,
+        text.chars().take(MAX_NOTIFY_TITLE).collect::<String>()
+    );
+}

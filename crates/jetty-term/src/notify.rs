@@ -1,8 +1,9 @@
 //! The notification policy: OSC 9 (iTerm2), OSC 777 (urxvt `notify`) and OSC 99 (kitty, the
 //! title/body subset) as the engine delivers them, turned into [`TerminalNotification`]s.
 //!
-//! Text that is not valid UTF-8 is replaced lossily (a character cut between OSC 99 chunks is
-//! joined first); [`TerminalNotification::new`] then strips control characters and caps it.
+//! Text that is not valid UTF-8 is replaced lossily (a character, or a base64 group, cut between
+//! OSC 99 chunks is joined first); [`TerminalNotification::new`] then strips control characters
+//! and caps it.
 
 use std::borrow::Cow;
 
@@ -96,16 +97,21 @@ impl<'a> Osc99Chunk<'a> {
 }
 
 /// An OSC 99 id whose chunks are still arriving. Text is kept sanitised and capped, so chunks
-/// cannot grow memory past the final event's size.
+/// cannot grow memory past the final event's size. Each part carries the start of a UTF-8
+/// character and of a base64 group cut at the end of its last chunk; a carried base64 group is
+/// flushed as a final, unpadded one before an unencoded chunk of its part and when the id
+/// completes.
 #[derive(Debug, Default)]
 struct Pending {
     id: Vec<u8>,
     title: String,
     title_chars: usize,
     title_carry: Carry,
+    title_base64: Base64Carry,
     body: String,
     body_chars: usize,
     body_carry: Carry,
+    body_base64: Base64Carry,
     urgency: Option<Urgency>,
     occasion: Option<Occasion>,
 }
@@ -118,9 +124,14 @@ impl Pending {
         }
     }
 
-    /// Adds a chunk's decoded `data` to its part. The part's bytes decode as one stream: a
-    /// character cut at the end of a non-final chunk (`chunk.done` false) waits for the next.
-    fn add(&mut self, chunk: &Osc99Chunk<'_>, data: &[u8]) {
+    /// Adds a chunk's decoded `data` to its part, and `base64`, the characters of a group it cut,
+    /// as the part's base64 carry. The part's bytes decode as one stream: a character cut at the
+    /// end of a non-final chunk (`chunk.done` false) waits for the next. An unencoded chunk
+    /// flushes the part's carried base64 group first.
+    fn add(&mut self, chunk: &Osc99Chunk<'_>, data: &[u8], base64: Base64Carry) {
+        if !chunk.base64 {
+            self.flush_base64(chunk.part);
+        }
         match chunk.part {
             Part::Title => append(
                 &mut self.title,
@@ -135,6 +146,9 @@ impl Pending {
                 MAX_NOTIFY_BODY,
             ),
             Part::Unused => {}
+        }
+        if let Some(carry) = self.base64_carry(chunk.part) {
+            *carry = base64;
         }
         // The last value given wins, an unknown one included.
         if let Some(u) = chunk.urgency {
@@ -156,7 +170,45 @@ impl Pending {
         (chars * 4).saturating_sub(carried)
     }
 
+    /// The base64 carry of `part`; `None` for [`Part::Unused`].
+    fn base64_carry(&mut self, part: Part) -> Option<&mut Base64Carry> {
+        match part {
+            Part::Title => Some(&mut self.title_base64),
+            Part::Body => Some(&mut self.body_base64),
+            Part::Unused => None,
+        }
+    }
+
+    /// Decodes `part`'s carried base64 characters as a final, unpadded group into its text.
+    fn flush_base64(&mut self, part: Part) {
+        let (out, chars, carry, base64, max) = match part {
+            Part::Title => (
+                &mut self.title,
+                &mut self.title_chars,
+                &mut self.title_carry,
+                &mut self.title_base64,
+                MAX_NOTIFY_TITLE,
+            ),
+            Part::Body => (
+                &mut self.body,
+                &mut self.body_chars,
+                &mut self.body_carry,
+                &mut self.body_base64,
+                MAX_NOTIFY_BODY,
+            ),
+            Part::Unused => return,
+        };
+        if base64.len > 0 {
+            let bytes = flush(base64);
+            append(out, chars, &decode(carry, &bytes, false), max);
+        }
+    }
+
     fn finish(mut self) -> Option<TerminalNotification> {
+        // A base64 group still cut, in a part its last chunk did not carry; its bytes may complete
+        // a cut character.
+        self.flush_base64(Part::Title);
+        self.flush_base64(Part::Body);
         // A character still cut when the id completes, in a part its last chunk did not carry.
         for (out, chars, carry, max) in [
             (
@@ -242,6 +294,53 @@ fn decode<'a>(carry: &mut Carry, data: &'a [u8], last: bool) -> Cow<'a, str> {
     Cow::Owned(run(carry, &joined, last).into_owned())
 }
 
+/// The characters of a base64 group cut at the end of a chunk: at most 3.
+#[derive(Debug, Default)]
+struct Base64Carry {
+    chars: [u8; 3],
+    len: usize,
+}
+
+/// Decodes base64 `data` after the characters `carry` holds, cut to the whole groups that decode
+/// to at least `room` bytes (at most two more), so a character that fits is never split. Unless
+/// `last` or the text has padding, the characters of a group cut at the end move into `carry`; a
+/// text cut to the room ends on a whole group, so it carries nothing. `None` when invalid, which
+/// empties `carry`. Allocates the join only when `carry` was not empty.
+fn decode_base64(carry: &mut Base64Carry, data: &[u8], room: usize, last: bool) -> Option<Vec<u8>> {
+    let joined;
+    let text = if carry.len == 0 {
+        data
+    } else {
+        joined = [&carry.chars[..carry.len], data].concat();
+        &joined[..]
+    };
+    carry.len = 0;
+    let text = &text[..(room.div_ceil(3) * 4).min(text.len())];
+    let tail = if last || text.contains(&b'=') {
+        0
+    } else {
+        text.len() % 4
+    };
+    let (whole, cut) = text.split_at(text.len() - tail);
+    if !cut
+        .iter()
+        .all(|&b| b.is_ascii_alphanumeric() || b == b'+' || b == b'/')
+    {
+        return None;
+    }
+    let decoded = base64_decode(whole)?;
+    carry.chars[..tail].copy_from_slice(cut);
+    carry.len = tail;
+    Some(decoded)
+}
+
+/// Decodes the characters `carry` holds as a final, unpadded group and empties it: 2 or 3 give 1
+/// or 2 bytes; 1, or a group that does not decode, gives none.
+fn flush(carry: &mut Base64Carry) -> Vec<u8> {
+    let len = std::mem::take(&mut carry.len);
+    base64_decode(&carry.chars[..len]).unwrap_or_default()
+}
+
 /// Appends `text` without control characters to `out`, keeping at most `max` characters.
 fn append(out: &mut String, chars: &mut usize, text: &str, max: usize) {
     for c in text.chars().filter(|c| !c.is_control()) {
@@ -269,8 +368,11 @@ impl Osc99 {
     /// Takes one chunk's `key=value` metadata and its payload; returns the notification once an
     /// id's last chunk (`d=1`, the default) arrives. An `icon` or `buttons` chunk adds no text, but
     /// its `d`, `u` and `o` apply, so a final one delivers the notification; so does one of a
-    /// payload type not known yet. A character cut between two chunks of one part and id is joined.
-    /// Controls (`close`, `alive`, `?` queries) are ignored and never answered.
+    /// payload type not known yet. A character, or a base64 group, cut between two chunks of one
+    /// part and id is joined; a group still cut is decoded as a final, unpadded one before an
+    /// unencoded chunk of its part and when the id completes. An invalid base64 chunk is dropped
+    /// and clears its part's carried group. Controls (`close`, `alive`, `?` queries) are ignored
+    /// and never answered.
     pub(crate) fn feed(&mut self, metadata: &[u8], data: &[u8]) -> Option<TerminalNotification> {
         let chunk = Osc99Chunk::parse(metadata)?;
         let at = self.pending.iter().position(|p| p.id == chunk.id);
@@ -279,31 +381,37 @@ impl Osc99 {
             |p| p.room(chunk.part),
         );
         let decoded;
+        let mut base64 = Base64Carry::default();
         let data = if chunk.base64 {
-            // Cut to whole quads that decode to at least `room` bytes (at most two more), so a
-            // character that fits is never split; the character cap then trims the rest.
-            let keep = (room.div_ceil(3) * 4).min(data.len());
-            decoded = base64_decode(&data[..keep])?;
+            // The part's carried characters lead; taken out, so an invalid chunk clears them.
+            if let Some(carry) = at
+                .and_then(|i| self.pending.get_mut(i))
+                .and_then(|p| p.base64_carry(chunk.part))
+            {
+                base64 = std::mem::take(carry);
+            }
+            // The character cap then trims what decodes past `room`.
+            decoded = decode_base64(&mut base64, data, room, chunk.done)?;
             &decoded[..]
         } else {
             data
         };
         if !chunk.done {
             if let Some(p) = at.and_then(|i| self.pending.get_mut(i)) {
-                p.add(&chunk, data);
+                p.add(&chunk, data, base64);
             } else {
                 if self.pending.len() == MAX_PENDING {
                     self.pending.remove(0);
                 }
                 let mut p = Pending::new(chunk.id);
-                p.add(&chunk, data);
+                p.add(&chunk, data, base64);
                 self.pending.push(p);
             }
             return None;
         }
         // A last chunk with no pending id is a whole notification; it evicts nothing.
         let mut p = at.map_or_else(|| Pending::new(chunk.id), |i| self.pending.remove(i));
-        p.add(&chunk, data);
+        p.add(&chunk, data, base64);
         p.finish()
     }
 }
