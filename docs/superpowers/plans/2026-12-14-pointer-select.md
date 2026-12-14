@@ -413,3 +413,54 @@ No decision here is the owner's alone.
       Land the retirement with `scripts/land.sh`.
 - [ ] Remove the worktree and the `plan/pointer-select` branch. Report the ledger, the counts, and Review Focus 1
       marked NOT MEASURED.
+
+## Ledger of rulings
+
+- **Base:** 77d49795; rebased onto bc2a9190 before landing. Executed subagent-driven, one implementer and one review per
+  task, then a whole-branch review and one fix wave.
+- **Task 0 counts:** `scripts/check.sh` green at 77d49795, Passed: 6176, Failed: 0 (40 ignored); `app::pointer_tests` 60;
+  `palette::tests` 28. Every cited line re-located; none moved materially (the keys guard is at `:129-137`).
+  `jetty-persist/src/client_state.rs:115` also read the field, and Task 8 covered it.
+- **Commits since aba7ddb1 over this plan's files:** only jetty-core `lifecycle/restore*` and UI files that no task
+  edits. Ruling: no task was affected. Cost if wrong: a rebase conflict, which did not happen.
+- **Ruling A (Task 1):** a helper that two or more children use lives in the root as `pub(super)`, and a single-use helper
+  moves with its child. `double_click_held`, `word_span` and `selected_offsets` stayed in the root for Task 2. Cost if
+  wrong: a later helper move.
+- **Ruling B (Task 1):** a topic over 400 lines splits into sibling files; no test is trimmed. This gave
+  `presses_overview`, `drags_end` and `lost_held`. Cost if wrong: extra files.
+- **Ruling C (Task 2):** the selection tests went into a new `lost_selection.rs`, so `lost.rs` stays under 400 lines.
+- **Ruling D (Task 3):** the draw-order test went into `app/scrollbar/draw_order_tests.rs` (`scrollbar.rs` was 379 lines).
+- **Task 2 findings:**
+  - egui 0.38's `WindowFocused(false)` clears only keys and modifiers; `primary_down` stays true. That is why the four
+    orderings hold.
+  - Sub-cases 2 and 3 of `focus_loss_is_read_in_order_with_the_presses` were not shown failing on their own: the
+    test stops at sub-case 1. Ruling: they fail by construction on the old code, because the up-front check ran before
+    the press. Cost if wrong: one sub-case adds nothing.
+- **Task 3:** the new scratch-edge test replaces `a_lost_release_ends_the_scratch_edge_drag`. It is that test, renamed and
+  extended; the old assertions are a subset.
+- **Task 4:** RED was shown by disabling the new branch, not by a compile failure.
+- **Task 7:** only `exact_scores_follow_the_rules` calls `score` and nothing else, so only it moved to `score_tests.rs`.
+  The final fix wave then split `palette/tests.rs` (726 lines) by subject into `tests`, `frame_tests` and `view_tests`.
+- **Task 8:** the `move_tab_to_workspace` break sets `active_tab = 0`, because `len - 1` was already the active tab.
+  The final fix wave added the plan's `workspaces().count()` assert.
+- **Final review:** with fixes; no Critical or Important findings. The fix wave covered:
+  - the count assert;
+  - the menus doc: a same-pass click stays open, and the hidden-pass events;
+  - `frame_free_logic`'s step list;
+  - the wheel doc reflow;
+  - the offered range checked against `before`;
+  - a spacer with non-blank text, so the `!wide_spacer` guard is exercised;
+  - `mod tests` made private again in `select_mode.rs`;
+  - a note on the submenu check;
+  - `menus.rs`'s tests moved to `menus/tests.rs` (495 lines, a pure move). Ruling: accepted for a test file. Cost if
+    wrong: a later split.
+- **Dropped per triage, judged harmless by two reviews:**
+  - single-use helpers left in the pointer tests' root;
+  - `lose_pointer`'s placeholder `down` array (`all` short-circuits it);
+  - `src/pointer.rs` at 406 lines (it was 431);
+  - the draw-order `drawn` helper takes the first matching rect;
+  - the drip test's `eprintln!` and its cap order.
+- **Follow-up, not this plan:** select mode does not keep pointer motion reports from a reporting program. That is
+  outside #163's text and became an issue.
+- **NOT MEASURED:** Review Focus 1, a real compositor focus switch with a menu open (KWin Wayland, X11). It is the
+  owner's hand check.
