@@ -150,7 +150,8 @@ The Tab menu's Tab Position entries write `position`; `style` is in Settings > T
 palette (Tab Style: Wrap, Tab Style: Scroll).
 
 The default `max_width_px` is the 448-point title room that never cuts a 32-letter Latin title, plus the tab's 54
-fixed points. A tab is never wider than the bar.
+fixed points. A tab is never wider than the bar. A branch label shares the tab's text room with the title, and the
+title always keeps at least 42 points, so near the 96-point low end a long branch label is left out.
 
 With many tabs, `wrap` takes at most a third of the window's height and scrolls beyond that, so the panes always keep
 some height. `scroll` brings the active tab into view when it changes (scrolling away without changing tab is left
