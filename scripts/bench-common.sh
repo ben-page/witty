@@ -204,10 +204,58 @@ listening_unix() {
   awk -v p="$1" '$NF ~ p"$" && $4 == "00010000" && $6 == "01" { f = 1 } END { exit !f }' /proc/net/unix
 }
 
+# private_bus_start: a private D-Bus session bus for the run, so the binaries (and the tray helper the server starts
+# with the client's address) reach it and never the owner's bus. It writes $JROOT/bench-bus.conf (a session bus with
+# no <servicedir>, so nothing is activated on it) and starts "${BENCH_DBUS_DAEMON:-dbus-daemon}" on
+# $JROOT/run/bench-bus in the background; the daemon carries BENCH_TAG, so kill_own stops it on every exit. Once the
+# socket listens (polled, at most 5 s) it sets BENCH_BUS to the address and appends DBUS_SESSION_BUS_ADDRESS to JENV
+# (and JENV_STR). Returns 1, naming the program, when it is missing or never listens.
+private_bus_start() {
+  local daemon="${BENCH_DBUS_DAEMON:-dbus-daemon}" path pid i
+  [ -n "${JROOT:-}" ] || { echo "private_bus_start: no private environment (BENCH_HEADLESS)" >&2; return 1; }
+  path="$JROOT/run/bench-bus"
+  # The path goes unescaped into a D-Bus address and the XML config: refuse a character either would read.
+  if [[ $path == *[!-A-Za-z0-9_/.]* ]]; then
+    echo "private_bus_start: the bus path holds a character a D-Bus address must escape: $(printf %q "$path")" >&2
+    return 1
+  fi
+  command -v "$daemon" >/dev/null 2>&1 \
+    || { echo "private_bus_start: $daemon not found (TRAY_RUNS=0 runs without the tray and its bus)" >&2; return 1; }
+  cat >"$JROOT/bench-bus.conf" <<EOF
+<!DOCTYPE busconfig PUBLIC "-//freedesktop//DTD D-Bus Bus Configuration 1.0//EN"
+ "http://www.freedesktop.org/standards/dbus/1.0/busconfig.dtd">
+<busconfig>
+  <type>session</type>
+  <listen>unix:path=$path</listen>
+  <auth>EXTERNAL</auth>
+  <policy context="default">
+    <allow send_destination="*" eavesdrop="true"/>
+    <allow eavesdrop="true"/>
+    <allow own="*"/>
+  </policy>
+</busconfig>
+EOF
+  "$daemon" --nofork --config-file="$JROOT/bench-bus.conf" --address="unix:path=$path" >/dev/null </dev/null &
+  pid=$!
+  for i in $(seq 1 100); do
+    listening_unix "$path" && break
+    kill -0 "$pid" 2>/dev/null || break
+    sleep 0.05
+  done
+  if ! listening_unix "$path"; then
+    kill "$pid" 2>/dev/null || true
+    echo "private_bus_start: $daemon did not start listening on $path" >&2
+    return 1
+  fi
+  BENCH_BUS="unix:path=$path"
+  JENV+=("DBUS_SESSION_BUS_ADDRESS=$BENCH_BUS")
+  JENV_STR="$(sh_words "${JENV[@]:1}")"
+}
+
 # Start a background jetty server in the private environment: wait for the previous one to be
 # gone, remove the stale socket file, start, then wait until the socket is really listening.
-# The tray helper is off unless BENCH_TRAY=1: it talks to the session bus, which the private
-# XDG_RUNTIME_DIR does not hide (DBUS_SESSION_BUS_ADDRESS wins), so it could reach the owner's tray.
+# The tray helper is off unless BENCH_TRAY=1: it talks to the session bus, which the private XDG_RUNTIME_DIR does not
+# hide (DBUS_SESSION_BUS_ADDRESS wins), so a script that runs it calls private_bus_start first.
 jetty_server_start() {
   wait_own_gone jetty-server 10
   rm -f "$SOCK"

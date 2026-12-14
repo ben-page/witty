@@ -205,11 +205,17 @@ t_ctrl_c_during_the_load_wait_stops_with_130() {
     && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "rc=$rc order=$(order) pid=$GATE_PID polls=$(tr '\n' ' ' < "$T/sleep.log") out=$OUT_TXT err=$ERR_TXT"
 }
 t_summary_headlines() {
+  local idle_rss='client RSS < 100,000,000 B; server RSS < 10,000,000 B, plus scrollback)$'
   setup q; gate
   row slice | grep -q 'lowest alacritty/jetty 0.81 (unicode)' && row slice | grep -q '(every case >= 0.80)$' \
     && row latency | grep -q 'A 7.9 ms, B 11.1 ms, Δp50 +3.2 ms (Δp50 <= one frame at 120 Hz)$' \
+    && row idle | grep -qF '(idle CPU <= 0.20 % (server + client + tray); ' && row idle | grep -q "$idle_rss" \
     && [ "$(grep -c '^  PASS ' <<<"$OUT_TXT")" = 4 ] && grep -q '^  PASS client RSS: ' <<<"$OUT_TXT" \
-    && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "$OUT_TXT"
+    || { bad "${FUNCNAME[0]}" "$OUT_TXT"; return; }
+  # With the tray left out, the threshold says so.
+  setup q2; TRAY_RUNS=0 gate
+  row idle | grep -qF '(idle CPU <= 0.20 % (server + client; tray NOT MEASURED, TRAY_RUNS=0); ' && row idle | grep -q "$idle_rss" \
+    && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "TRAY_RUNS=0: $OUT_TXT"
 }
 t_exit_0_with_fail_line_is_fail() {
   setup r; IDLE_FAILLINE=1 gate

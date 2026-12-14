@@ -149,9 +149,8 @@ how to run it: `docs/rules/process/releasing.md`.
   latency is at most one frame above Alacritty's on the same machine.
 - **Throughput** (`scripts/bench-slice.sh`): `cat` of 100 MB and every vtebench case each reach at least 0.80 of
   Alacritty's speed (Alacritty's time divided by Jetty's).
-- **Idle** (`scripts/bench-idle-mem.sh`): at most 0.20% CPU over 30 s for the server plus one client window with an
-  idle shell. egui runs in reactive repaint mode, with no continuous redraw. The tray helper is not yet in the
-  measurement: the script cannot run it without putting a second icon in the desktop's tray.
+- **Idle** (`scripts/bench-idle-mem.sh`): at most 0.20% CPU over 30 s for the server, its tray helper and one client
+  window with an idle shell. egui runs in reactive repaint mode, with no continuous redraw.
 - **Memory** (`scripts/bench-idle-mem.sh`): client RSS under 100,000,000 bytes for one window with an idle shell;
   server RSS under 10,000,000 bytes idle, and under 10,000,000 + 10,000 × columns × 24 bytes after 200,000 lines of
   output have filled the default 10,000 lines of scrollback.

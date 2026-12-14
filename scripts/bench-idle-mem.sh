@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Windowed idle gates for jetty (server + one client window, one idle shell), as PASS/FAIL lines:
-#   idle CPU over 30 s (server + client; tray NOT MEASURED, see TRAY_RUNS below) <= 0.20 %
+# Windowed idle gates for jetty (server, its tray helper and one client window, one idle shell), as PASS/FAIL lines:
+#   idle CPU over 30 s (server + client + tray; TRAY_RUNS=0: server + client) <= 0.20 %
 #   client RSS                                    <  100,000,000 bytes
 #   server RSS, idle                              <  10,000,000 bytes
 #   server RSS after 200,000 lines of scrollback  <  10,000,000 + 10,000 x COLS x 24 bytes
@@ -9,9 +9,11 @@
 # idle for reference; per-thread CPU and voluntary context switches over the 30 s for each measured
 # process (top 10 by CPU); and bytes per cell of scrollback = (scrollback RSS - idle server RSS) /
 # (10,000 x COLS). IDLE_AGENT=1 (owner present; off by default) adds an INFO run with `claude`
-# idle in the terminal. Exit 1 if any gate fails; exit 2 if the environment is unfit (preflight);
-# 130 on INT and 143 on TERM (bench-common.sh cleans up its temp directory and processes on every exit).
-# Usage: scripts/bench-idle-mem.sh   (env: COLS=103 ROWS=28 ALLOW_NOISY=1 MAX_LOAD=1.0 IDLE_AGENT=1 TRAY_RUNS=0)
+# idle in the terminal. Exit 1 if any gate fails; exit 2 if the environment is unfit (preflight, or no dbus-daemon for
+# the tray's private bus); 130 on INT and 143 on TERM (bench-common.sh cleans up its temp directory and processes,
+# the bus's daemon too, on every exit).
+# Usage: scripts/bench-idle-mem.sh   (env: COLS=103 ROWS=28 ALLOW_NOISY=1 MAX_LOAD=1.0 IDLE_AGENT=1 TRAY_RUNS=1;
+#   BENCH_DBUS_DAEMON names the bus's daemon program, default dbus-daemon)
 set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/bench-common.sh"
 require_tools "$ALACRITTY"
@@ -23,14 +25,20 @@ sum() { awk 'BEGIN { s = 0 } { s += $1 } END { print s }'; }
 
 FAILS=0
 
-# The tray helper does not run in this script's one-window idle run: jetty-tray reaches the session bus
-# through DBUS_SESSION_BUS_ADDRESS, which the private XDG_RUNTIME_DIR does not hide, so it would put a
-# second Jetty icon in the owner's tray (crates/jetty-dbus/src/sni.rs, apps/tray/src/main.rs:223). Its
-# idle cost is NOT MEASURED. Set TRAY_RUNS=1 only on a machine where that cannot happen (no session bus,
-# or a private one, e.g. under dbus-run-session: a bench tray otherwise joins the owner's session bus);
-# the gate then counts the tray and INFO lines report it.
-TRAY_RUNS="${TRAY_RUNS:-0}"
+# What runs where. With TRAY_RUNS=1 (the default) every server this script starts runs its tray helper, and every
+# binary (server, clients, tray) is on a private session bus: private_bus_start (bench-common.sh) runs a dbus-daemon
+# on $JROOT/run/bench-bus and puts its address in JENV, and the server gives the tray the client's address. The tray
+# registers there, never on the owner's bus, so no second Jetty icon appears in the desktop's tray. No dbus-daemon is
+# unfit (exit 2). The idle gate counts server + client + tray; a tray that never starts leaves it with no valid
+# measurement. The scrollback, agent and two-window runs also run a tray but measure the server and clients only.
+# TRAY_RUNS=0 starts no bus and no tray: the binaries keep the caller's bus, and the tray's cost is NOT MEASURED.
+# Any other value is refused: the server would read it as on (JETTY_TRAY) while no private bus is started.
+TRAY_RUNS="${TRAY_RUNS:-1}"
+case $TRAY_RUNS in 0 | 1) ;; *) echo "TRAY_RUNS must be 0 or 1, not '$TRAY_RUNS'" >&2; exit 2 ;; esac
 export BENCH_TRAY=$TRAY_RUNS
+if [ "$TRAY_RUNS" = 1 ]; then
+  private_bus_start || exit 2
+fi
 
 # The shells run in the repository, so the server's context host has a git folder to watch and poll.
 IN_ROOT="cd $(sh_quote "$ROOT") && "
@@ -179,12 +187,16 @@ jetty_client
 sleep 1
 tray_pid=""
 if [ "$TRAY_RUNS" = 1 ]; then
-  wait_count jetty-tray 1 10 || echo "INFO the tray helper did not start; its numbers are not valid"
+  wait_count jetty-tray 1 10 || echo "INFO the tray helper did not start; the idle CPU gate has no valid measurement"
   tray_pid=$(first_own_pid jetty-tray)
 fi
-# $tray_pid is empty (and so left out) while the tray does not run.
-# shellcheck disable=SC2086
-cpu=$(idle_cpu "$server_pid" "$client_pid" $tray_pid)
+if [ "$TRAY_RUNS" = 1 ] && [ -z "$tray_pid" ]; then
+  cpu="" # no tray to count: the gate fails rather than pass over server + client alone
+else
+  # $tray_pid is empty (and so left out) with TRAY_RUNS=0.
+  # shellcheck disable=SC2086
+  cpu=$(idle_cpu "$server_pid" "$client_pid" $tray_pid)
+fi
 if [ "$TRAY_RUNS" = 1 ]; then
   gate "idle CPU over 30 s, server + client + tray" "$cpu" 0.20 "<=" "%"
 else
@@ -195,8 +207,10 @@ idle_server_rss=$(measured_rss "$server_pid")
 gate "server RSS, idle" "$idle_server_rss" 10000000 "<" "bytes"
 if [ -n "$tray_pid" ]; then
   echo "INFO tray RSS (bytes): $(measured_rss "$tray_pid")"
+elif [ "$TRAY_RUNS" = 1 ]; then
+  echo "INFO tray RSS: NOT MEASURED (the tray helper did not start)"
 else
-  echo "INFO tray RSS: NOT MEASURED (the helper does not run here; see TRAY_RUNS)"
+  echo "INFO tray RSS: NOT MEASURED (TRAY_RUNS=0: the helper does not run)"
 fi
 # shellcheck disable=SC2086
 for p in "$server_pid" "$client_pid" $tray_pid; do thread_report "$p"; done

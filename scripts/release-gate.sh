@@ -39,6 +39,7 @@
 #   RELEASE_GATE_BUILD      build command (default: bench-common.sh's build_release_apps, each app alone, --locked)
 #   RELEASE_GATE_PREFLIGHT  command run before each gate (default: bench-common.sh's `preflight`, in a subshell)
 #   GOVERNOR_FILE, LOADAVG_FILE   what the governor and load checks read
+#   BENCH_DBUS_DAEMON       the program the idle gate runs as its private session bus (default: dbus-daemon)
 #   Knobs change how a run measures or waits: each one set (a default value too) is written to env.txt and named on
 #   the summary's first line, so a stale `CASES=scrolling` shows. BENCH_TOOLS (the reference tools; default <primary
 #   clone>/target/bench-tools), MAX_LOAD, CASES, ROUNDS, RUNS, MAX_SECS, COLS, ROWS, SPIKE, SPIKE_BIN, SUMMARY_ONLY,
@@ -65,7 +66,8 @@ set -uo pipefail
 # classification:begin
 # Every variable the gate scripts read from the environment with a default; scripts/tests/repo.test.sh fails on one
 # not listed here.
-SEAMS=(RELEASE_GATE_IDLE RELEASE_GATE_SLICE RELEASE_GATE_LATENCY RELEASE_GATE_DBUS RELEASE_GATE_DBUS_DAEMON RELEASE_GATE_BUILD RELEASE_GATE_PREFLIGHT GOVERNOR_FILE LOADAVG_FILE)
+SEAMS=(RELEASE_GATE_IDLE RELEASE_GATE_SLICE RELEASE_GATE_LATENCY RELEASE_GATE_DBUS RELEASE_GATE_DBUS_DAEMON RELEASE_GATE_BUILD RELEASE_GATE_PREFLIGHT GOVERNOR_FILE LOADAVG_FILE
+  BENCH_DBUS_DAEMON)
 KNOBS=(BENCH_TOOLS BENCH_TRAY CASES COLS IDLE_AGENT MAX_LOAD MAX_SECS RELEASE_GATE_INHIBIT RELEASE_GATE_LOAD_WAIT ROUNDS ROWS RUNS
   SPIKE SPIKE_BIN SUMMARY_ONLY TRAY_RUNS)
 REQUIRED=(REFRESH_HZ)
@@ -112,7 +114,7 @@ BINARY_ENV_UNRECORDED=(
   'XDG_DATA_DIRS|the session'"'"'s: where an opened file'"'"'s desktop app is named from, and passed on to a fish terminal'
   'WAYLAND_DISPLAY|the graphical session: the compositor the windows reach; not chosen per run'
   'DISPLAY|the graphical session, not chosen per run'
-  'DBUS_SESSION_BUS_ADDRESS|the session'"'"'s bus, passed on to the terminals; not chosen per run'
+  'DBUS_SESSION_BUS_ADDRESS|the session'"'"'s bus, passed on to the terminals; not chosen per run (the idle gate gives the binaries a private one: bench-common.sh'"'"'s private_bus_start)'
   'SSH_AUTH_SOCK|the session'"'"'s agent, passed on to the terminals (apps/client client_env)'
   'XDG_ACTIVATION_TOKEN|handoff from the launcher: the token that raises the new window, one per launch'
   'DESKTOP_STARTUP_ID|handoff from the launcher: the X11 startup id, one per launch'
@@ -344,7 +346,10 @@ headline() {
 
 threshold() {
   case "$1" in
-    idle)    echo "idle CPU <= 0.20 % (server + client; tray NOT MEASURED); client RSS < 100,000,000 B; server RSS < 10,000,000 B, plus scrollback" ;;
+    idle)
+      local counted="server + client + tray"
+      [ "${TRAY_RUNS:-1}" != 0 ] || counted="server + client; tray NOT MEASURED, TRAY_RUNS=0"
+      echo "idle CPU <= 0.20 % ($counted); client RSS < 100,000,000 B; server RSS < 10,000,000 B, plus scrollback" ;;
     slice)   echo "every case >= 0.80" ;;
     latency) echo "Δp50 <= one frame at $REFRESH_HZ Hz" ;;
   esac

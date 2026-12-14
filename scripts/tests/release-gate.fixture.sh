@@ -41,7 +41,7 @@ case "$name" in
   idle)
     [ "${IDLE_QUIET:-0}" = 1 ] || cat <<'OUT'
 INFO idle sample window 30 s
-PASS idle CPU over 30 s, server + client: 0.05 % (<= 0.20)
+PASS idle CPU over 30 s, server + client + tray: 0.05 % (<= 0.20)
 PASS client RSS: 60000000 B (< 100000000)
 PASS server RSS, idle: 5000000 B (< 10000000)
 PASS server RSS after scrollback: 8000000 B (< 10000000)

@@ -110,7 +110,8 @@ t_env_txt_names_the_reference_versions() {
     && grep -qx "vtebench commit: $P_VTE" "$RUN/env.txt" && grep -qx "test file: $P_SIZE bytes, sha256 $P_SHA" "$RUN/env.txt" \
     && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "rc=$rc env=$(cat "$RUN/env.txt")"
 }
-SEAMS=(RELEASE_GATE_IDLE RELEASE_GATE_SLICE RELEASE_GATE_LATENCY RELEASE_GATE_DBUS RELEASE_GATE_DBUS_DAEMON RELEASE_GATE_BUILD RELEASE_GATE_PREFLIGHT GOVERNOR_FILE LOADAVG_FILE)
+SEAMS=(RELEASE_GATE_IDLE RELEASE_GATE_SLICE RELEASE_GATE_LATENCY RELEASE_GATE_DBUS RELEASE_GATE_DBUS_DAEMON RELEASE_GATE_BUILD RELEASE_GATE_PREFLIGHT GOVERNOR_FILE LOADAVG_FILE
+  BENCH_DBUS_DAEMON)
 # Every knob set is written to env.txt as `knob: NAME=value` (quoted when it holds a space) and named on the summary's
 # first line, a default value too; with none set both say so. The run keeps no bench-internal state from the caller.
 t_knobs_are_recorded_and_named_in_the_summary() {

@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Tests for thread_snap and thread_report in scripts/bench-idle-mem.sh. The script is never run: its two functions are
-# loaded by name, so no window opens.
+# Tests for thread_snap and thread_report in scripts/bench-idle-mem.sh, loaded by name, and for its refusals. The script
+# runs only in a throwaway repo whose binaries are empty, non-executable files, with no display and a powersave
+# governor file, so it refuses before it starts any process and no window can open.
 # Run: bash scripts/tests/bench-idle-mem.test.sh   (prints PASS/FAIL per test and `Passed: N, Failed: M`; exits non-zero on any failure)
 set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -57,6 +58,35 @@ t_thread_report_skips_a_thread_with_no_reading() {
   out="$(thread_report "$pid")"
   grep -qF 'keep[1]: cpu 5.000 ms, voluntary switches 2' <<<"$out" && [ "$(grep -c . <<<"$out")" -eq 1 ] \
     && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "got: $out"
+}
+
+# A tray run (TRAY_RUNS unset: the default) without a dbus-daemon is unfit (exit 2) before preflight, naming the
+# program, and leaves no temp dir. With TRAY_RUNS=0 it starts no bus and reaches preflight, which refuses the governor.
+# Any other TRAY_RUNS is refused before either.
+t_a_tray_run_without_a_daemon_is_unfit() {
+  local d="$TMP/nobus" msg="" out rc tray
+  mkdir -p "$d/repo/target/release" "$d/tmp" "$d/tools/tools/bin" "$d/bin"
+  git -C "$d/repo" init -q -b main; cp -r "$HERE/scripts" "$d/repo/"; rm -rf "$d/repo/scripts/tests"
+  : >"$d/repo/target/release/jetty"; : >"$d/repo/target/release/jetty-server"; : >"$d/tools/tools/bin/alacritty"
+  echo powersave >"$d/governor"
+  local -a extra
+  for tray in unset 0 yes; do
+    extra=(); [ "$tray" = unset ] || extra=("TRAY_RUNS=$tray")
+    out="$(cd "$d/repo" && env -i PATH="/usr/bin:/bin" HOME="$d" TMPDIR="$d/tmp" BENCH_TOOLS="$d/tools" SPIKE_BIN="$d/bin" \
+      GIT_CEILING_DIRECTORIES="$TMP" GOVERNOR_FILE="$d/governor" BENCH_DBUS_DAEMON=no-such-daemon "${extra[@]}" \
+      timeout 30 bash scripts/bench-idle-mem.sh 2>&1 </dev/null)"; rc=$?
+    if [ "$tray" = unset ]; then
+      [ $rc -eq 2 ] && grep -q no-such-daemon <<<"$out" && ! grep -q 'preflight:' <<<"$out" || msg+=" [default: rc=$rc out=$(head -c 300 <<<"$out")]"
+    elif [ "$tray" = yes ]; then
+      [ $rc -eq 2 ] && grep -q "TRAY_RUNS must be 0 or 1, not 'yes'" <<<"$out" && ! grep -qE 'preflight:|no-such-daemon' <<<"$out" \
+        || msg+=" [TRAY_RUNS=yes: rc=$rc out=$(head -c 300 <<<"$out")]"
+    else
+      [ $rc -eq 2 ] && grep -q "^preflight: CPU governor is 'powersave'" <<<"$out" && ! grep -q no-such-daemon <<<"$out" \
+        || msg+=" [TRAY_RUNS=0: rc=$rc out=$(head -c 300 <<<"$out")]"
+    fi
+    [ -z "$(ls -A "$d/tmp")" ] || msg+=" [$tray: temp left: $(ls -A "$d/tmp")]"
+  done
+  [ -z "$msg" ] && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "$msg"
 }
 
 for t in $(declare -F | awk '{print $3}' | grep '^t_'); do $t; done

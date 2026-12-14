@@ -89,6 +89,23 @@ t_own_pids_filters_by_command_name() {
   has "$SLEEP" "$out" && ! has "$WRAP" "$out" && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "want only $SLEEP, not $WRAP; got: $(echo $out)"
 }
 
+# A stub dbus-daemon: writes its pid to BUS_STUB_PIDFILE (when set), listens on the path of its
+# `--address=unix:path=P` argument, and blocks until a signal. A second stub exits at once without listening.
+BUS_STUB="$TMP/bus-stub"; BUS_SILENT="$TMP/bus-silent"
+cat >"$BUS_STUB" <<'STUB'
+#!/usr/bin/env bash
+[ -z "${BUS_STUB_PIDFILE:-}" ] || echo $$ >"$BUS_STUB_PIDFILE"
+exec python3 -I -c '
+import signal, socket, sys
+addr = [a for a in sys.argv[1:] if a.startswith("--address=unix:path=")][0]
+s = socket.socket(socket.AF_UNIX)
+s.bind(addr[len("--address=unix:path="):])
+s.listen(1)
+signal.pause()' "$@"
+STUB
+printf '#!/usr/bin/env bash\nexit 0\n' >"$BUS_SILENT"
+chmod +x "$BUS_STUB" "$BUS_SILENT"
+
 # A launcher script for a signal test: sources bench-common.sh as a windowed script does (so `bench_traps` is whatever
 # the library sets up), starts a tagged sleep, reports its JROOT and the sleep's pid, and waits to be signalled.
 write_probe() {
@@ -103,6 +120,14 @@ eval "orig_\$(declare -f kill_own)"
 MARK="\$1.trap"
 kill_own() { echo started >"\$MARK"; sleep "\${PROBE_TRAP_DELAY:-0}"; orig_kill_own; }
 echo "\$JROOT" >"\$1.jroot"
+# PROBE_BUS=1: start the private session bus and write what the run hands its binaries.
+if [ "\${PROBE_BUS:-}" = 1 ]; then
+  private_bus_start
+  echo "\$BENCH_BUS" >"\$1.bus"
+  echo "\${JENV[*]}" >"\$1.jenv"
+  "\${JENV[@]}" printenv DBUS_SESSION_BUS_ADDRESS >"\$1.printenv"
+  cp "\$JROOT/bench-bus.conf" "\$1.conf"
+fi
 sleep 300 &
 echo \$! >"\$1.sleep"
 echo ready >"\$1"
@@ -134,19 +159,53 @@ os.execvp("bash", ["bash", sys.argv[1], sys.argv[1]])' "$d/probe.sh" >"$d/stdout
   if kill -0 "$pid" 2>/dev/null; then kill -KILL "$pid" 2>/dev/null; wait "$pid" 2>/dev/null; PRC=killed; return; fi
   wait "$pid"; PRC=$?
 }
-probe_result() { # NAME EXPECTED_RC: the probe exited with it, removed its temp dir and stopped its sleep
-  local gone=1 i
+probe_result() { # NAME EXPECTED_RC [LABEL]: the probe exited with it, removed its temp dir and stopped its sleep
+  local gone=1 i label=${3:-$1}
   if [ -n "$PSLEEP" ]; then
     for i in $(seq 40); do kill -0 "$PSLEEP" 2>/dev/null || { gone=0; break; }; sleep 0.1; done
   fi
   [ "$PRC" = "$2" ] && [ -n "$PJROOT" ] && [ ! -e "$PJROOT" ] && [ -z "$(ls -A "$TMP/$1/tmp")" ] && [ "$gone" = 0 ] \
-    && ok "$1" || bad "$1" "rc=$PRC (want $2) jroot=$PJROOT exists=$([ -e "$PJROOT" ] && echo yes || echo no) tmp=$(ls -A "$TMP/$1/tmp") sleep-gone=$gone"
+    && ok "$label" || bad "$label" "rc=$PRC (want $2) jroot=$PJROOT exists=$([ -e "$PJROOT" ] && echo yes || echo no) tmp=$(ls -A "$TMP/$1/tmp") sleep-gone=$gone"
 }
 t_term_exits_143_and_cleans_up() { probe_signal ${FUNCNAME[0]} TERM; probe_result ${FUNCNAME[0]} 143; }
 t_int_exits_130_and_cleans_up() { probe_signal ${FUNCNAME[0]} INT; probe_result ${FUNCNAME[0]} 130; }
 # A signal during cleanup is ignored: the delay holds cleanup open while the second and third signals arrive.
 t_second_signal_during_cleanup_is_ignored() { PROBE_TRAP_DELAY=2 probe_signal ${FUNCNAME[0]} TERM INT TERM; probe_result ${FUNCNAME[0]} 143; }
 t_hangup_during_cleanup_is_ignored() { PROBE_TRAP_DELAY=2 probe_signal ${FUNCNAME[0]} TERM INT HUP; probe_result ${FUNCNAME[0]} 143; }
+
+# The private session bus: its address is under the run's JROOT and replaces the caller's in what the binaries get
+# (JENV), the config activates nothing, and the daemon stops and JROOT goes when the run is terminated. The probe's
+# folder has a short name: a unix socket's path holds at most 107 bytes.
+t_private_bus_overrides_the_callers_and_dies_with_the_run() {
+  local name=${FUNCNAME[0]} d="$TMP/pb" msg="" bus pid i gone=1
+  mkdir -p "$d"; inside "$d/stub.pid"
+  PROBE_BUS=1 BENCH_DBUS_DAEMON="$BUS_STUB" BUS_STUB_PIDFILE="$d/stub.pid" \
+    DBUS_SESSION_BUS_ADDRESS=unix:path=/nonexistent/owner-bus probe_signal pb TERM
+  pid="$(cat "$d/stub.pid" 2>/dev/null)"; [ -z "$pid" ] || STARTED+=("$pid")
+  bus="$(cat "$d/probe.sh.bus" 2>/dev/null)"
+  [ -n "$PJROOT" ] && [ "$bus" = "unix:path=$PJROOT/run/bench-bus" ] || msg+=" [address '$bus', jroot '$PJROOT']"
+  [ "$(cat "$d/probe.sh.printenv" 2>/dev/null)" = "$bus" ] || msg+=" [JENV gives '$(cat "$d/probe.sh.printenv" 2>&1)']"
+  grep -qF "DBUS_SESSION_BUS_ADDRESS=$bus" "$d/probe.sh.jenv" 2>/dev/null || msg+=" [JENV: $(cat "$d/probe.sh.jenv" 2>&1)]"
+  { grep -qF '<type>session</type>' "$d/probe.sh.conf" && grep -qF "<listen>$bus</listen>" "$d/probe.sh.conf" \
+    && ! grep -q servicedir "$d/probe.sh.conf"; } 2>/dev/null || msg+=" [config: $(cat "$d/probe.sh.conf" 2>&1)]"
+  if [ -n "$pid" ]; then
+    for i in $(seq 40); do kill -0 "$pid" 2>/dev/null || { gone=0; break; }; sleep 0.1; done
+  fi
+  [ "$gone" = 0 ] || msg+=" [daemon '$pid' still running]"
+  [ -z "$msg" ] && probe_result pb 143 "$name" || bad "$name" "$msg rc=$PRC stderr=$(head -c 300 "$d/stderr")"
+}
+# No daemon, or one that exits without listening: private_bus_start returns 1 naming it, and the run leaves no temp dir.
+t_private_bus_without_a_daemon_fails_naming_it() {
+  local d="$TMP/nobus" msg="" daemon out
+  mkdir -p "$d/tmp"; inside "$d/tmp"
+  for daemon in no-such-daemon "$BUS_SILENT"; do
+    out="$(cd "$d" && TMPDIR="$d/tmp" OUT="$d/out" BENCH_DBUS_DAEMON="$daemon" bash -c \
+      'source "$1"; private_bus_start || echo "rc=$? bus=${BENCH_BUS:-}"' _ "$HERE/scripts/bench-common.sh" 2>&1)"
+    grep -qx 'rc=1 bus=' <<<"$out" && grep -qF "$daemon" <<<"$(grep -v '^rc=' <<<"$out")" && [ -z "$(ls -A "$d/tmp")" ] \
+      || msg+=" [$daemon: out=$out tmp=$(ls -A "$d/tmp")]"
+  done
+  [ -z "$msg" ] && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "$msg"
+}
 
 # A throwaway copy of the scripts with nothing built, as release-gate.test.sh's `setup` makes, and empty tool directories.
 # The two scripts run below reach `require` before they start any process, so no window can open.
