@@ -56,7 +56,7 @@
 //! descriptors; ungated in the Unix-only crates, such as `jetty-pty` for the
 //! bytes of OS strings (it spawns through `portable-pty`), `jetty-server` and
 //! `jetty-agents`. The `unsafe` items
-//! are [`dup_master_fd`], the `localtime_r`/`mktime` calls behind
+//! are `dup_master_fd` (feature `pty`), the `localtime_r`/`mktime` calls behind
 //! [`next_local_midnight`] and, with feature `wayland`, the two
 //! foreign-pointer adoptions behind `WaylandSession::new` (eframe's
 //! `wl_display` and the window's `wl_surface`) and the libxkbcommon calls of
