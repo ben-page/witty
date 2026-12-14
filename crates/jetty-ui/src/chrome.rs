@@ -336,7 +336,7 @@ pub fn menu_frame(colors: &ChromeColors) -> Frame {
         .inner_margin(Margin::symmetric(10, 6))
 }
 
-/// The tab bar's frame: the recessed well and the margin the panel's default
+/// The tab bar's frame: the bar shade (`well`) and the margin the panel's default
 /// frame plus two points above and below gave.
 pub fn bar_frame(colors: &ChromeColors) -> Frame {
     Frame::new()

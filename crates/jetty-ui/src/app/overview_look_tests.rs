@@ -203,11 +203,11 @@ fn a_selected_row_off_a_card_reads() {
     let row = row_rect(&app, i);
     let sheet = frame::layout(AREA, AREA, true).sheet;
     let fills = fills_under(&out, sheet, row.center());
-    assert_eq!(fills, [app.chrome.tab_active], "selected with the keys");
+    assert_eq!(fills, [app.chrome.selection], "selected with the keys");
     let colors = text_colors(&out, row);
     assert_ne!(colors, []);
     for c in colors {
-        let r = contrast32(c, app.chrome.tab_active);
+        let r = contrast32(c, app.chrome.selection);
         assert!(r >= MIN_CONTRAST, "{c:?} reads {r:.2}");
     }
 }

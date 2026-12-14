@@ -22,26 +22,31 @@ const SCRIM_ALPHA: u8 = 128;
 
 /// The chrome's colours, derived from a colour scheme by [`chrome_colors`].
 /// Fills and edges are steps in perceived lightness from the surface they sit
-/// on: raised surfaces lighter, recessed ones darker, edges toward the text.
+/// on: raised surfaces lighter, recessed ones darker, edges toward the text;
+/// the bar shade is lighter than the terminal on a dark scheme and darker on
+/// a light one.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ChromeColors {
     /// The menu bar, raised from the terminal: the activity panel's fill
     /// and the ground of the Overview button's badge.
     pub menu_bar: Color32,
-    /// The recessed well, one depth for all: the tab bar, the settings pane
-    /// and the Overview sheet.
+    /// The bar shade, one for all: the tab bar, the settings pane and the
+    /// Overview sheet. Lighter than the terminal on a dark scheme, clearly
+    /// darker on a light one.
     pub well: Color32,
     /// Text fields, drop-downs and the segmented control's trough: the
-    /// terminal's background, raised from the well.
+    /// terminal's background, kept apart from `well` (inset in the settings
+    /// pane on a dark scheme) and `popup`.
     pub field: Color32,
     /// A field's 1-point border.
     pub field_edge: Color32,
     /// A hovered widget's fill: a step from `menu_bar` toward the text, kept
-    /// apart from the well too (a hovered Overview row off a card).
+    /// apart from `well` too (a hovered Overview row off a card).
     pub hover: Color32,
     /// A pressed or active widget's fill: past `hover`.
     pub active: Color32,
-    /// Pop-ups and windows: raised from the terminal.
+    /// Pop-ups and windows: raised from the terminal, clear of `well` (the
+    /// settings pane reads as a recess in its dialog).
     pub popup: Color32,
     /// A hovered row in a drop-down menu: a step from `popup` toward the
     /// text, a little more than `hover`'s, so the row under the pointer shows.
@@ -68,28 +73,53 @@ pub struct ChromeColors {
     pub button_hover: Color32,
     /// A framed button's 1-point border.
     pub button_edge: Color32,
-    /// An unselected tab at rest: a pill raised from the well.
+    /// An unselected tab at rest: a pill raised from `well`. The Tab markers
+    /// legend's sample tab follows it.
     pub tab: Color32,
-    /// A hovered unselected tab: raised a step from `tab`.
+    /// A hovered unselected tab: raised a step from `tab`, apart from
+    /// `tab_active`.
     pub tab_hover: Color32,
-    /// The selected tab: raised well clear of `tab_hover`.
+    /// The selected tab: the terminal's own background, the window into the
+    /// pane below.
     pub tab_active: Color32,
-    /// An unselected tab's 1-point border at rest.
+    /// An unselected tab's 1-point border at rest: quiet against `tab`, the
+    /// full edge gap from `well`.
     pub tab_edge: Color32,
-    /// A hovered unselected tab's 1-point border.
+    /// A hovered unselected tab's 1-point border: a step past `tab_edge`.
     pub tab_hover_edge: Color32,
-    /// The selected tab's 1-point border.
+    /// The selected tab's 1-point border: the strongest tab edge.
     pub tab_active_edge: Color32,
+    /// The workspace picker on the tab bar: the strongest neutral fill there,
+    /// raised from `tab`; on a white terminal it stops at white. Its glyph,
+    /// name and arrow are `strong` (`text` is not guarded on it).
+    pub picker: Color32,
+    /// The workspace picker hovered or open: a step from `picker` toward the
+    /// text.
+    pub picker_hover: Color32,
+    /// The workspace picker's 1-point border, at rest, hovered and open.
+    pub picker_edge: Color32,
+    /// The Overview's selected header and selected row off a card (half of
+    /// it with the list unfocused, a little of it over a hovered header):
+    /// the selected tab's fill from before the active tab became the
+    /// terminal's colour.
+    pub selection: Color32,
+    /// The activity panel's "N commands" pill at rest: a resting tab's fill
+    /// from before the bar shade followed the polarity. Its text is
+    /// `tab_text`.
+    pub pill: Color32,
+    /// The "N commands" pill hovered, and a hovered row inside an Overview
+    /// card: a step from `pill`.
+    pub pill_hover: Color32,
     /// The tab's × button's fill under the pointer; its glyph, in `strong`,
     /// reads on it.
     pub close_hover: Color32,
-    /// An Overview card's body: raised from the well.
+    /// An Overview card's body: raised from `well`, the Overview sheet.
     pub card: Color32,
     /// An Overview card's header strip: a step from `card` toward the text
     /// (lighter on a dark chrome, darker on a light one).
     pub card_header: Color32,
     /// An Overview card's 1-point border, over a selected header's
-    /// `tab_active` too.
+    /// `selection` too.
     pub card_edge: Color32,
     /// The Overview's live preview's 1-point border.
     pub preview_edge: Color32,
@@ -111,18 +141,20 @@ pub struct ChromeColors {
     pub scope_fill: Color32,
     /// The scope pill's amber text; readable on `scope_fill`.
     pub scope_text: Color32,
-    /// Title and branch text of an unselected tab; readable on `tab` and
-    /// `tab_hover`.
+    /// Title and branch text of an unselected tab, and the "N commands"
+    /// pill's text; readable on `tab`, `tab_hover`, `pill` and `pill_hover`.
     pub tab_text: Color32,
     /// Emphasised text; readable on `menu_bar`, `well`, `field`, `tab`,
-    /// `hover`, `active`, `popup_hover`, `button`, `button_hover`,
-    /// `tab_active`, `card`, `card_header` and `close_hover`, and never weaker than `text`
-    /// on `menu_bar`, `well`, `popup` and `menu`.
+    /// `tab_active`, `picker`, `picker_hover`, `selection`, `pill`,
+    /// `pill_hover`, `popup`, `hover`, `active`, `popup_hover`, `button`,
+    /// `button_hover`, `card`, `card_header` and `close_hover`, and never
+    /// weaker than `text` on `menu_bar`, `well`, `popup` and `menu`.
     pub strong: Color32,
     /// Ordinary chrome text; readable on `menu_bar`, `well`, `field`, `tab`,
-    /// `tab_hover` (a tab's × at rest), `hover`, `popup`, `active`,
-    /// `popup_hover`, `button`, `button_hover` (the half of a hot `+ New`
-    /// the pointer is not on), `tab_active`, `card` and `card_header`.
+    /// `tab_hover` (a tab's × at rest), `tab_active`, `selection`, `pill`,
+    /// `pill_hover`, `hover`, `popup`, `active`, `popup_hover`, `button`,
+    /// `button_hover` (the half of a hot `+ New` the pointer is not on),
+    /// `card` and `card_header`; not on `picker`.
     pub text: Color32,
     /// De-emphasised text: the scheme's bright black, or `text` toward the
     /// background where bright black reads stronger than `text`; never reads
@@ -132,9 +164,10 @@ pub struct ChromeColors {
     /// `text` there, or `card_dim` in an Overview card).
     pub dim: Color32,
     /// De-emphasised text inside an Overview card, from the same source as
-    /// `dim`; readable on `card`, `card_header`, `tab_hover` and `tab_active`
-    /// (a card's rows at rest, selected and hovered). `text` sits at the
-    /// contrast floor on `tab_active`, so this reads level with `text` there.
+    /// `dim`; readable on `card`, `card_header`, `pill_hover` and `selection`
+    /// (a card's rows at rest, selected and hovered, and a selected header).
+    /// `text` sits at the contrast floor on `selection`, so this reads level
+    /// with `text` there.
     pub card_dim: Color32,
     /// The chrome is dark: white contrasts more with the terminal's
     /// background than black does. Text is guarded toward white on a dark
@@ -271,8 +304,9 @@ fn scrimmed(c: Rgb, alpha: u8) -> Rgb {
 /// (`dimmed`: the terminal, the tab bar, the menu bar and activity panel)
 /// keeps [`MIN_SURFACE_GAP`] from the `sheet` drawn over it, so the sheet
 /// never merges with the window behind it; opaque where no opacity does.
-/// Only a surface that the default scrim leaves just above the sheet (a
-/// dark scheme's raised menu bar) needs more: darker still, it moves away.
+/// Only a surface that the default scrim leaves just above the sheet needs
+/// more: darker still, it moves away. (Since the bar shade sits above the
+/// terminal on a dark scheme, no bundled scheme needs more.)
 fn scrim_alpha(sheet: Rgb, dimmed: &[Rgb]) -> u8 {
     let l = lightness(sheet);
     (SCRIM_ALPHA..=255)
@@ -338,6 +372,11 @@ pub fn chrome_colors(scheme: &ColorScheme) -> ChromeColors {
         tab,
         tab_hover,
         tab_active,
+        picker,
+        picker_hover,
+        selection,
+        pill,
+        pill_hover,
         card,
         card_header,
         button,
@@ -356,6 +395,11 @@ pub fn chrome_colors(scheme: &ColorScheme) -> ChromeColors {
         Role::Tab,
         Role::TabHover,
         Role::TabActive,
+        Role::Picker,
+        Role::PickerHover,
+        Role::Selection,
+        Role::Pill,
+        Role::PillHover,
         Role::Card,
         Role::CardHeader,
         Role::Button,
@@ -379,12 +423,18 @@ pub fn chrome_colors(scheme: &ColorScheme) -> ChromeColors {
             well,
             field,
             tab,
+            tab_active,
+            picker,
+            picker_hover,
+            selection,
+            pill,
+            pill_hover,
+            popup,
             hover,
             active,
             popup_hover,
             button,
             button_hover,
-            tab_active,
             card,
             card_header,
             menu,
@@ -401,13 +451,16 @@ pub fn chrome_colors(scheme: &ColorScheme) -> ChromeColors {
             field,
             tab,
             tab_hover,
+            tab_active,
+            selection,
+            pill,
+            pill_hover,
             hover,
             popup,
             active,
             popup_hover,
             button,
             button_hover,
-            tab_active,
             card,
             card_header,
             menu,
@@ -448,6 +501,12 @@ pub fn chrome_colors(scheme: &ColorScheme) -> ChromeColors {
         tab_edge: edge(Role::TabEdge),
         tab_hover_edge: edge(Role::TabHoverEdge),
         tab_active_edge: edge(Role::TabActiveEdge),
+        picker: color32(picker),
+        picker_hover: color32(picker_hover),
+        picker_edge: edge(Role::PickerEdge),
+        selection: color32(selection),
+        pill: color32(pill),
+        pill_hover: color32(pill_hover),
         close_hover: color32(close_hover),
         card: color32(card),
         card_header: color32(card_header),
@@ -460,7 +519,10 @@ pub fn chrome_colors(scheme: &ColorScheme) -> ChromeColors {
         accent_text: color32(accent_text),
         scope_fill: color32(scope_fill),
         scope_text: color32(scope_text),
-        tab_text: color32(guard(mix(fg, bg, 0.10), &[tab, tab_hover])),
+        tab_text: color32(guard(
+            mix(fg, bg, 0.10),
+            &[tab, tab_hover, pill, pill_hover],
+        )),
         strong: color32(outread(strong, text, &unfilled, dark)),
         text: color32(text),
         // Also a field's placeholder (the Overview's search box).
@@ -475,7 +537,7 @@ pub fn chrome_colors(scheme: &ColorScheme) -> ChromeColors {
             scheme.palette[8],
             text,
             (menu_bar, bg),
-            &[card, card_header, tab_hover, tab_active],
+            &[card, card_header, pill_hover, selection],
             dark,
         )),
         dark,

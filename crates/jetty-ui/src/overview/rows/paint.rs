@@ -244,15 +244,15 @@ pub(super) fn paint_row(
     };
     // `dim` is guarded only on unfilled chrome: a hovered or selected row
     // off a card draws its de-emphasised text in `text`. A selected row
-    // takes a selected header's `tab_active` (half of it with the list
+    // takes a selected header's `selection` (half of it with the list
     // unfocused), on which the chrome's text is guarded.
     let mut dim = card::dim(text.card, colors);
     let content = if text.card == CardPart::None {
         let fill = match look {
-            RowLook::Selected { has_keyboard: true } => Some(colors.tab_active),
+            RowLook::Selected { has_keyboard: true } => Some(colors.selection),
             RowLook::Selected {
                 has_keyboard: false,
-            } => Some(colors.tab_active.gamma_multiply(0.5)),
+            } => Some(colors.selection.gamma_multiply(0.5)),
             RowLook::Hovered => Some(colors.hover),
             RowLook::Rest => None,
         };

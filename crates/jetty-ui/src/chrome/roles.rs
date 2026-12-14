@@ -3,12 +3,15 @@
 //! size on dark and light schemes and across hues.
 //!
 //! Surfaces follow elevation: a raised surface is lighter than its parent and
-//! a recessed one darker, on dark and light schemes alike. Where a step has no
-//! room (raised on white, recessed on black) it folds: it goes the other way,
-//! smaller. Edges and pointer states step toward the text side instead
-//! (lighter on a dark scheme, darker on a light one): they exist for contrast,
-//! not elevation. Every role keeps the background's hue at a reduced chroma;
-//! the accent is the one role with a hue of its own.
+//! a recessed one darker, on dark and light schemes alike; a role whose look
+//! differs by polarity (the tab bar's shade, lighter than the terminal on a
+//! dark scheme and darker on a light one) takes its own step on a light
+//! scheme. Where a step has no room (raised on white, recessed on black) it
+//! folds: it goes the other way, smaller. Edges and pointer states step
+//! toward the text side instead (lighter on a dark scheme, darker on a light
+//! one): they exist for contrast, not elevation. Every role keeps the
+//! background's hue at a reduced chroma; the accent is the one role with a
+//! hue of its own, and the selected tab is the terminal's own colour.
 //!
 //! Pure arithmetic on scheme colours: the parent makes egui colours of the
 //! result and guards the text drawn on it. The child `headroom` holds the
@@ -30,14 +33,20 @@ use self::accent::fitted;
 use self::headroom::{cut, folded, lift_fills};
 
 /// The least `OKLab` ΔL between two surfaces that touch (a bar and the
-/// terminal, a tab and the tab bar, a thumb and its track). The medium well
-/// (ΔL about −0.018 from the terminal on a dark scheme) sets it: a larger gap
-/// would force the well deeper than the owner picked.
+/// terminal, a tab and the tab bar, a thumb and its track). The quietest
+/// steps the owner picked set it: an Overview card on its sheet, a hovered
+/// tab beside the selected one on a light scheme (about 0.02 each).
 pub(crate) const MIN_SURFACE_GAP: f32 = 0.015;
 
 /// The least `OKLab` ΔL between an edge and both the fill inside it and the
 /// surface outside it: a 1-point line needs more than a surface step to show.
 pub(crate) const MIN_EDGE_GAP: f32 = 0.06;
+
+/// The least `OKLab` ΔL between a tab's edge and its own fill, and between
+/// one tab state's edge and the next: the owner's quiet tab border sits close
+/// to its fill (about 0.02 to 0.03 on a dark scheme). The edge still keeps
+/// [`MIN_EDGE_GAP`] from the tab bar, which is what outlines the tab.
+pub(crate) const QUIET_EDGE_GAP: f32 = 0.02;
 
 /// How far past a minimum gap a pushed role lands, so rounding to bytes
 /// cannot take it under the minimum.
@@ -74,10 +83,10 @@ const ACTIVE_STEP: f32 = 0.025;
 /// state stepping on from it still has the room once both are placed.
 const SETTLE_ROOM: f32 = 0.01;
 
-/// The room a well leaves under white for the surfaces raised on it (tab,
-/// hovered tab, selected tab), so they stay apart where the background is
-/// near white.
-const WELL_ROOM: f32 = 0.09;
+/// The room [`Role::Sunk`] leaves under white for the surfaces raised on it
+/// (the pill, its hover, the selection), so they stay apart where the
+/// background is near white.
+const SUNK_ROOM: f32 = 0.10;
 
 /// A chrome colour role. [`Role::Bg`] is the terminal's background, the root
 /// every other role steps from.
@@ -87,15 +96,21 @@ pub(crate) enum Role {
     MenuBar,
     Popup,
     Well,
+    Sunk,
     Hover,
     Active,
     PopupHover,
     Menu,
     MenuHover,
     Field,
+    TabActive,
     Tab,
     TabHover,
-    TabActive,
+    Picker,
+    PickerHover,
+    Pill,
+    PillHover,
+    Selection,
     Card,
     CardHeader,
     Button,
@@ -104,6 +119,7 @@ pub(crate) enum Role {
     TabEdge,
     TabHoverEdge,
     TabActiveEdge,
+    PickerEdge,
     ButtonEdge,
     FieldEdge,
     CardEdge,
@@ -125,12 +141,16 @@ enum Move {
     Surface,
     /// Elevation from another surface, as [`Move::Surface`], but cut at white
     /// (or black) where the whole step has no room and [`MIN_SURFACE_GAP`]
-    /// does; folded only where even that has none. The well leaves room for
-    /// what is raised on it, so a selected tab can reach white.
+    /// does; folded only where even that has none. [`Role::Sunk`] leaves room
+    /// for what is raised on it, so the selection can reach white.
     Stack,
     /// Toward the text side: lighter on a dark scheme, darker on a light one;
     /// a negative step goes away from the text.
     Toward,
+    /// The terminal's own colour, exactly: no step, and never pushed or
+    /// shifted (not by [`lift_fills`] either), so it reads as the pane
+    /// below. Its parent is [`Role::Bg`].
+    Terminal,
 }
 
 /// One row of the role table.
@@ -141,16 +161,24 @@ struct Spec {
     how: Move,
     /// The step's `OKLab` ΔL on a dark scheme.
     step: f32,
-    /// The step's scale on a light scheme.
-    light: f32,
+    /// The step's `OKLab` ΔL on a light scheme: its sign may differ from
+    /// `step`'s where the role's look differs by polarity.
+    light_step: f32,
     /// The share of the background's chroma the role keeps.
     chroma: f32,
     /// Roles this one keeps at least `gap` from: pushed further its own way
     /// (toward the text, or the way its step went) past each.
     apart: &'static [Role],
     gap: f32,
-    /// The ΔL kept free for what steps from this role: under white for a
-    /// well, beyond it toward the text for a pointer state.
+    /// Roles this one keeps only [`QUIET_EDGE_GAP`] from, the same way: a
+    /// tab's edge from its own fill and from the edge a state before it.
+    quiet: &'static [Role],
+    /// Roles this one keeps `gap` from on either side, pushed its own way
+    /// only where it is short: a step toward the text that may sit on the
+    /// far side of one of them.
+    beside: &'static [Role],
+    /// The ΔL kept free for what steps from this role: under white for
+    /// [`Role::Sunk`], beyond it toward the text for a pointer state.
     room: f32,
     /// Text is drawn on this fill, so [`lift_fills`] counts it.
     text: bool,
@@ -162,10 +190,12 @@ const fn stack(role: Role, parent: Role, step: f32) -> Spec {
         parent,
         how: Move::Stack,
         step,
-        light: 1.0,
+        light_step: step,
         chroma: SURFACE_CHROMA,
         apart: &[],
         gap: MIN_SURFACE_GAP,
+        quiet: &[],
+        beside: &[],
         room: 0.0,
         text: true,
     }
@@ -189,7 +219,7 @@ const fn toward(role: Role, parent: Role, step: f32) -> Spec {
 /// [`MIN_EDGE_GAP`] past the fill inside it and the surface outside it.
 const fn edge(role: Role, step: f32, apart: &'static [Role]) -> Spec {
     Spec {
-        light: LIGHT_EDGE,
+        light_step: step * LIGHT_EDGE,
         chroma: EDGE_CHROMA,
         apart,
         gap: MIN_EDGE_GAP,
@@ -202,30 +232,69 @@ impl Spec {
     const fn apart(self, apart: &'static [Role]) -> Self {
         Spec { apart, ..self }
     }
+
+    /// This spec with its step on a light scheme set to `light_step`.
+    const fn light(self, light_step: f32) -> Self {
+        Spec { light_step, ..self }
+    }
+
+    /// The step on a dark (`dark`) or light scheme.
+    fn step_on(&self, dark: bool) -> f32 {
+        if dark { self.step } else { self.light_step }
+    }
+
+    /// Each role this one keeps past its own way (see [`Spec::apart`]), with
+    /// the gap it keeps from it.
+    fn gaps(&self) -> impl Iterator<Item = (Role, f32)> + Clone + '_ {
+        let full = self.apart.iter().map(|&r| (r, self.gap));
+        full.chain(self.quiet.iter().map(|&r| (r, QUIET_EDGE_GAP)))
+    }
+
+    /// Each role this one keeps apart from, with its gap and whether the
+    /// role may sit on either side of it.
+    fn all_gaps(&self) -> impl Iterator<Item = (Role, f32, bool)> + '_ {
+        let own = self.gaps().map(|(r, gap)| (r, gap, false));
+        own.chain(self.beside.iter().map(|&r| (r, self.gap, true)))
+    }
 }
 
 use Role as R;
 
 /// Every role but [`Role::Bg`], each after its parent and the roles it keeps
 /// apart from. Steps are tuned to the approved mockups (spec "Roles and
-/// calibration"); the property tests hold them to the gaps.
+/// calibration", and the tab bar feedback design's Goal 1); the property
+/// tests hold them to the gaps.
 const TABLE: [Spec; COUNT - 1] = [
-    // The menu bar and dialogs are raised; menus sit a shade away from the text.
-    surface(R::MenuBar, 0.057),
-    surface(R::Popup, 0.046),
-    // One recessed well: the tab bar, the settings pane, the Overview sheet.
+    // The menu bar and dialogs are raised; menus sit a shade away from the
+    // text. Both rise clear of the bar shade on a dark scheme (a dialog holds
+    // the settings pane, which is the bar shade); on a light one they fold
+    // darker on near white, as they always have.
+    surface(R::MenuBar, 0.068).light(0.057),
+    surface(R::Popup, 0.068).light(0.046),
+    // The bar shade: the tab bar, the settings pane, the Overview sheet.
+    // Lighter than the terminal on a dark scheme, clearly darker on a light
+    // one.
+    surface(R::Well, 0.045)
+        .light(-0.10)
+        .apart(&[R::MenuBar, R::Popup]),
+    // A recess from the terminal, never painted: the ground the activity
+    // pill and the Overview's selection step from, so they keep their look
+    // whatever the bar shade does.
     Spec {
-        room: WELL_ROOM,
-        ..surface(R::Well, -0.02).apart(&[R::MenuBar, R::Popup])
+        room: SUNK_ROOM,
+        text: false,
+        ..surface(R::Sunk, -0.02).apart(&[R::MenuBar, R::Popup])
     },
     // Pointer states keep a gap from the fill they change, toward the text,
     // or away from it where the text would not read there.
     // A press steps on from the hover, the way the hover went; the hover keeps
     // room for it. The hover also fills an Overview row off a card, on the
-    // well.
+    // bar shade: apart from it on either side, as a light scheme's bar shade
+    // sits below the bar by more than the hover's step.
     Spec {
         room: ACTIVE_STEP + SETTLE_ROOM,
-        ..toward(R::Hover, R::MenuBar, 0.035).apart(&[R::MenuBar, R::Well])
+        beside: &[R::Well],
+        ..toward(R::Hover, R::MenuBar, 0.035).apart(&[R::MenuBar])
     },
     toward(R::Active, R::Hover, ACTIVE_STEP).apart(&[R::Hover]),
     toward(R::PopupHover, R::Popup, 0.045).apart(&[R::Popup]),
@@ -233,24 +302,72 @@ const TABLE: [Spec; COUNT - 1] = [
     // where the bar is further.
     toward(R::Menu, R::Bg, -0.02).apart(&[R::MenuBar]),
     toward(R::MenuHover, R::Menu, 0.06).apart(&[R::Menu]),
-    // Fields are the terminal's own background, raised from the well.
+    // Fields are the terminal's own background, kept apart from the bar
+    // shade and dialogs (inset in the settings pane on a dark scheme).
     Spec {
         chroma: 1.0,
         ..stack(R::Field, R::Bg, 0.0).apart(&[R::Well, R::Popup])
     },
-    stack(R::Tab, R::Well, 0.035).apart(&[R::Well]),
-    stack(R::TabHover, R::Tab, 0.025).apart(&[R::Tab]),
-    stack(R::TabActive, R::TabHover, 0.075).apart(&[R::TabHover]),
-    stack(R::Card, R::Well, 0.07).apart(&[R::Well]),
+    // The selected tab is the terminal's own colour: the window into the
+    // pane below.
+    Spec {
+        how: Move::Terminal,
+        chroma: 1.0,
+        ..stack(R::TabActive, R::Bg, 0.0)
+    },
+    // A resting tab is raised from the bar shade; a hovered one a step more;
+    // both kept apart from the selected tab.
+    stack(R::Tab, R::Well, 0.035)
+        .light(0.06)
+        .apart(&[R::Well, R::TabActive]),
+    stack(R::TabHover, R::Tab, 0.025)
+        .light(0.02)
+        .apart(&[R::Tab, R::TabActive]),
+    // The workspace picker: the strongest neutral fill on the bar, a step
+    // from a resting tab toward the text on a dark scheme (cut back where its
+    // text would not read) and away from it, lighter, on a light one. On
+    // white it stops at white, the selected tab's colour; its edge, corners
+    // and name tell them apart.
+    toward(R::Picker, R::Tab, 0.09)
+        .light(-0.08)
+        .apart(&[R::Well, R::Tab]),
+    toward(R::PickerHover, R::Picker, 0.025).apart(&[R::Picker]),
+    // The activity panel's "N commands" pill at rest and hovered, and the
+    // Overview's selected header and rows: the tab fills from before the bar
+    // shade followed the polarity, on the old recess.
+    stack(R::Pill, R::Sunk, 0.035).apart(&[R::Sunk, R::MenuBar]),
+    stack(R::PillHover, R::Pill, 0.025).apart(&[R::Pill]),
+    stack(R::Selection, R::PillHover, 0.075).apart(&[R::PillHover]),
+    // Cards stay raised on the Overview sheet (a step, so a selected
+    // header's `Selection` still stands off the header strip); on a light
+    // scheme as far as the terminal's own lightness.
+    stack(R::Card, R::Well, 0.02)
+        .light(0.10)
+        .apart(&[R::Well, R::Selection]),
     // Toward the text from the card: lighter on a dark scheme, darker on a light one.
     toward(R::CardHeader, R::Card, 0.018).apart(&[R::Card]),
-    stack(R::Button, R::Popup, 0.048).apart(&[R::Popup, R::MenuBar]),
+    stack(R::Button, R::Popup, 0.035)
+        .light(0.048)
+        .apart(&[R::Popup, R::MenuBar]),
     toward(R::ButtonHover, R::Button, 0.04).apart(&[R::Button]),
     // A faint hint badge's outline, on the bar and in menus.
     edge(R::HintEdge, 0.115, &[R::MenuBar, R::Menu, R::MenuHover]),
-    edge(R::TabEdge, 0.125, &[R::Tab, R::Well]),
-    edge(R::TabHoverEdge, 0.17, &[R::TabHover, R::Well]),
-    edge(R::TabActiveEdge, 0.24, &[R::TabActive, R::Well]),
+    // A tab's edges: quiet against their own fill, the full gap from the
+    // bar shade, each state's a step past the one before.
+    Spec {
+        quiet: &[R::Tab],
+        ..edge(R::TabEdge, 0.09, &[R::Well]).light(0.15)
+    },
+    Spec {
+        quiet: &[R::TabHover, R::TabEdge],
+        ..edge(R::TabHoverEdge, 0.12, &[R::Well]).light(0.185)
+    },
+    Spec {
+        quiet: &[R::TabHoverEdge],
+        ..edge(R::TabActiveEdge, 0.15, &[R::TabActive, R::Well]).light(0.22)
+    },
+    // The workspace picker's edge, at rest, hovered and open.
+    edge(R::PickerEdge, 0.25, &[R::Picker, R::PickerHover, R::Well]).light(0.22),
     // One border for a framed button at rest, hovered, pressed and open
     // (`active`), on the bar, a dialog or the tab bar.
     edge(
@@ -271,32 +388,28 @@ const TABLE: [Spec; COUNT - 1] = [
     edge(
         R::CardEdge,
         0.125,
-        &[R::Card, R::CardHeader, R::TabActive, R::Well],
+        &[R::Card, R::CardHeader, R::Selection, R::Well],
     ),
     edge(R::PreviewEdge, 0.163, &[R::Bg, R::Well]),
     // The × button's hover fill, clear of every tab fill it shows on; its
     // glyph is text.
-    Spec {
-        light: LIGHT_CLOSE,
-        ..toward(R::CloseHover, R::Bg, 0.215).apart(&[R::Tab, R::TabHover, R::TabActive])
-    },
+    toward(R::CloseHover, R::Bg, 0.215)
+        .light(0.215 * LIGHT_CLOSE)
+        .apart(&[R::Tab, R::TabHover, R::TabActive]),
     // Scroll bars: a quiet track clear of the surfaces it is drawn on (the
-    // well, dialogs, the activity panel, menus and fields), a strong thumb.
+    // bar shade, dialogs, the activity panel, menus and fields), a strong
+    // thumb.
     Spec {
-        light: LIGHT_EDGE,
         text: false,
-        ..toward(R::ScrollTrack, R::Bg, 0.072).apart(&[
-            R::Well,
-            R::Popup,
-            R::MenuBar,
-            R::Menu,
-            R::Field,
-        ])
+        ..toward(R::ScrollTrack, R::Bg, 0.072)
+            .light(0.072 * LIGHT_EDGE)
+            .apart(&[R::Well, R::Popup, R::MenuBar, R::Menu, R::Field])
     },
     Spec {
-        light: LIGHT_EDGE,
         text: false,
-        ..toward(R::ScrollThumb, R::Bg, 0.24).apart(&[R::ScrollTrack])
+        ..toward(R::ScrollThumb, R::Bg, 0.24)
+            .light(0.24 * LIGHT_EDGE)
+            .apart(&[R::ScrollTrack])
     },
 ];
 
@@ -324,9 +437,10 @@ pub(crate) fn roles(bg: Rgb) -> Roles {
     // mid grey (#999999, luminance 0.32) black reads far better than white.
     let dark = contrast(bg, white) > contrast(bg, black);
     let base = to_oklab(bg);
-    let paint = |role: Role, l: f32| match role {
-        R::Bg => bg,
-        _ => fitted(l, base, TABLE[role as usize - 1].chroma),
+    let paint = |role: Role, l: f32| match TABLE.get((role as usize).wrapping_sub(1)) {
+        None => bg,
+        Some(spec) if spec.how == Move::Terminal => bg,
+        Some(spec) => fitted(l, base, spec.chroma),
     };
     let mut ls = [base.l; COUNT];
     // Each role's way from its parent, as placed.
@@ -335,25 +449,31 @@ pub(crate) fn roles(bg: Rgb) -> Roles {
         let i = spec.role as usize;
         let start = cut(spec, place(spec, &ls, dark), &ls, dark, &paint);
         ways[i] = way(spec, start, ls[spec.parent as usize], dark);
-        ls[i] = settle(spec, start, ways[i], &ls, &paint);
+        ls[i] = settle(spec, start, ways[i], &ls, dark, &paint);
     }
     if lift_fills(&mut ls, &paint, dark) {
-        // The shift keeps the gaps between roles but not to the terminal, so
-        // the roles settle again. A step toward the text keeps the way it was
-        // placed (its gaps are on that side); a surface is pushed on the side
-        // it is on, or, where the shift left it on its parent, the shift's way
-        // (away from the text), which keeps what the shift won for the text.
+        // The shift keeps the gaps between roles but not to the terminal (nor
+        // to the selected tab, which stays the terminal's colour), so the
+        // roles settle again. A step toward the text keeps the way it was
+        // placed (its gaps are on that side); a surface on the terminal is
+        // pushed on the side it is on, or, where the shift left it on its
+        // parent, the shift's way (away from the text), which keeps what the
+        // shift won for the text. A surface stacked on another that carries
+        // text is pushed the shift's way too: its side of the selected tab
+        // could be the text's.
         let away = if dark { -1.0 } else { 1.0 };
         for spec in &TABLE {
             let i = spec.role as usize;
             let own = match spec.how {
                 Move::Toward => ways[i],
+                Move::Stack if spec.text => away,
                 Move::Surface | Move::Stack => {
                     let d = ls[i] - ls[spec.parent as usize];
                     if d.abs() > NUDGE { d.signum() } else { away }
                 }
+                Move::Terminal => continue,
             };
-            ls[i] = settle(spec, ls[i], own, &ls, &paint);
+            ls[i] = settle(spec, ls[i], own, &ls, dark, &paint);
         }
     }
     let mut colors = [bg; COUNT];
@@ -379,13 +499,14 @@ fn settle(
     mut l: f32,
     own: f32,
     ls: &[f32; COUNT],
+    dark: bool,
     paint: &impl Fn(Role, f32) -> Rgb,
 ) -> f32 {
     let parent = ls[spec.parent as usize];
     let mut way = own;
     for _ in 0..NUDGES {
         let m = lightness(paint(spec.role, l));
-        if keeps_its_gaps(spec, m, parent, own, ls) {
+        if keeps_its_gaps(spec, m, parent, own, ls, dark) {
             return m;
         }
         let next = (l + way * NUDGE).clamp(0.0, 1.0);
@@ -404,8 +525,8 @@ fn settle(
 /// step), else up.
 fn way(spec: &Spec, l: f32, parent: f32, dark: bool) -> f32 {
     let stepped = match spec.how {
-        Move::Toward => spec.step * if dark { 1.0 } else { -1.0 },
-        Move::Surface | Move::Stack => 0.0,
+        Move::Toward => spec.step_on(dark) * if dark { 1.0 } else { -1.0 },
+        Move::Surface | Move::Stack | Move::Terminal => 0.0,
     };
     let d = if (l - parent).abs() > f32::EPSILON {
         l - parent
@@ -419,16 +540,24 @@ fn way(spec: &Spec, l: f32, parent: f32, dark: bool) -> f32 {
 /// its parent (a raised or recessed surface) and its own gap from each role
 /// it keeps apart from (beyond it the role's `way`, for a step toward or
 /// away from the text).
-fn keeps_its_gaps(spec: &Spec, m: f32, parent: f32, way: f32, ls: &[f32; COUNT]) -> bool {
-    let elevation = spec.how != Move::Toward && spec.step.abs() > 0.0;
+fn keeps_its_gaps(
+    spec: &Spec,
+    m: f32,
+    parent: f32,
+    way: f32,
+    ls: &[f32; COUNT],
+    dark: bool,
+) -> bool {
+    let elevation =
+        matches!(spec.how, Move::Surface | Move::Stack) && spec.step_on(dark).abs() > 0.0;
     if elevation && (m - parent).abs() < MIN_SURFACE_GAP {
         return false;
     }
-    spec.apart.iter().all(|&other| {
+    spec.all_gaps().all(|(other, gap, either)| {
         let off = m - ls[other as usize];
         match spec.how {
-            Move::Toward => way * off >= spec.gap,
-            Move::Surface | Move::Stack => off.abs() >= spec.gap,
+            Move::Toward if !either => way * off >= gap,
+            _ => off.abs() >= gap,
         }
     })
 }
@@ -439,8 +568,9 @@ fn keeps_its_gaps(spec: &Spec, m: f32, parent: f32, way: f32, ls: &[f32; COUNT])
 fn place(spec: &Spec, ls: &[f32; COUNT], dark: bool) -> f32 {
     let parent = ls[spec.parent as usize];
     let text_side = if dark { 1.0 } else { -1.0 };
-    let want = spec.step * if dark { 1.0 } else { spec.light };
+    let want = spec.step_on(dark);
     let mut l = match spec.how {
+        Move::Terminal => parent,
         Move::Surface | Move::Stack => elevate(parent, want, spec.how).min(1.0 - spec.room),
         Move::Toward => {
             let on = if folded(spec.parent, ls, dark) {
@@ -452,14 +582,14 @@ fn place(spec: &Spec, ls: &[f32; COUNT], dark: bool) -> f32 {
         }
     };
     let way = way(spec, l, parent, dark);
-    let need = spec.gap + SLACK;
-    for &other in spec.apart {
+    for (other, gap, either) in spec.all_gaps() {
         let o = ls[other as usize];
+        let need = gap + SLACK;
         let short = match spec.how {
             // Each push only moves the role's own way, so a gap already
             // kept stays kept.
-            Move::Toward => way * (l - o) < need,
-            Move::Surface | Move::Stack => (l - o).abs() < need,
+            Move::Toward if !either => way * (l - o) < need,
+            _ => (l - o).abs() < need,
         };
         if short {
             let pushed = o + way * need;
@@ -508,8 +638,12 @@ mod tests {
         for (i, spec) in TABLE.iter().enumerate() {
             assert_eq!(spec.role as usize, i + 1, "{:?}", spec.role);
             assert!((spec.parent as usize) < i + 1, "{:?}", spec.role);
-            for &a in spec.apart {
+            for (a, ..) in spec.all_gaps() {
                 assert!((a as usize) < i + 1, "{:?} apart from {a:?}", spec.role);
+            }
+            if spec.how == Move::Terminal {
+                assert_eq!(spec.parent, Role::Bg, "{:?}", spec.role);
+                assert_eq!(spec.all_gaps().count(), 0, "{:?}", spec.role);
             }
         }
     }

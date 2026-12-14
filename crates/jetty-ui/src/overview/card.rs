@@ -23,7 +23,7 @@ const CARD_R: u8 = 8;
 /// A selected or hovered row's corner radius inside a card: the card's less
 /// its inset, so the corners stay concentric.
 const ROW_R: u8 = 4;
-/// How much of `tab_active` a hovered header takes on.
+/// How much of `selection` a hovered header takes on.
 const HEADER_HOVER: f32 = 0.3;
 /// How far a part's border runs past its open ends (outside `rect`, where
 /// the row's clip cuts it off), in points.
@@ -122,10 +122,10 @@ pub(super) enum RowLook {
 /// `rect` in from the card's sides by [`CARD_PAD`], less the room under a
 /// last row.
 ///
-/// The header is a `card_header` band (`tab_active` when selected, half of
+/// The header is a `card_header` band (`selection` when selected, half of
 /// it with the list unfocused, a little of it hovered: the band is already
 /// the shade body rows select with). Body rows lie on `card`; a selected one
-/// is `card_header` (half of it unfocused), a hovered one `tab_hover`.
+/// is `card_header` (half of it unfocused), a hovered one `pill_hover`.
 ///
 /// `painter` clips to `rect`: each part strokes the card's 1-point
 /// `card_edge` border around a rect that runs past `rect` at the ends the
@@ -159,11 +159,11 @@ pub(super) fn paint(
     if part.is_header() {
         painter.rect_filled(rect, radius, c.card_header);
         let over = match look {
-            RowLook::Selected { has_keyboard: true } => Some(c.tab_active),
+            RowLook::Selected { has_keyboard: true } => Some(c.selection),
             RowLook::Selected {
                 has_keyboard: false,
-            } => Some(c.tab_active.gamma_multiply(0.5)),
-            RowLook::Hovered => Some(c.tab_active.gamma_multiply(HEADER_HOVER)),
+            } => Some(c.selection.gamma_multiply(0.5)),
+            RowLook::Hovered => Some(c.selection.gamma_multiply(HEADER_HOVER)),
             RowLook::Rest => None,
         };
         if let Some(fill) = over {
@@ -183,7 +183,7 @@ pub(super) fn paint(
         RowLook::Selected {
             has_keyboard: false,
         } => Some(c.card_header.gamma_multiply(0.5)),
-        RowLook::Hovered => Some(c.tab_hover),
+        RowLook::Hovered => Some(c.pill_hover),
         RowLook::Rest => None,
     };
     if let Some(fill) = fill {

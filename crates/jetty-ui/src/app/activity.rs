@@ -221,8 +221,8 @@ pub(super) fn pill_id(term: TerminalId) -> egui::Id {
     egui::Id::unique(("jetty-activity-pill", term.0))
 }
 
-/// The "N commands" pill: a quiet pill like an unselected tab, one step
-/// brighter under the pointer. Returns its response.
+/// The "N commands" pill: a quiet `pill` fill, one step brighter
+/// (`pill_hover`) under the pointer. Returns its response.
 fn commands_pill_ui(ui: &mut Ui, text: &str, colors: &ChromeColors) -> egui::Response {
     let font = TextStyle::Button.resolve(ui.style());
     let galley = ui
@@ -231,9 +231,9 @@ fn commands_pill_ui(ui: &mut Ui, text: &str, colors: &ChromeColors) -> egui::Res
     let size = galley.size() + PILL_PAD * 2.0;
     let (rect, resp) = ui.allocate_exact_size(size, Sense::click());
     let fill = if resp.hovered() {
-        colors.tab_hover
+        colors.pill_hover
     } else {
-        colors.tab
+        colors.pill
     };
     ui.painter().rect_filled(rect, size.y / 2.0, fill);
     ui.painter()

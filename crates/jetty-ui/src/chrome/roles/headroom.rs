@@ -36,7 +36,8 @@ pub(super) fn cut(
         Rgb(0, 0, 0)
     };
     let ratio = |l: f32| contrast(extreme, paint(spec.role, l));
-    let toward_text = spec.how == Move::Toward && spec.step > 0.0 && !folded(spec.parent, ls, dark);
+    let toward_text =
+        spec.how == Move::Toward && spec.step_on(dark) > 0.0 && !folded(spec.parent, ls, dark);
     if !toward_text || !spec.text || ratio(l) >= FILL_HEADROOM {
         return l;
     }
@@ -54,22 +55,25 @@ pub(super) fn cut(
     }
     // Along `way`, the gaps put the role at least past the furthest role it
     // keeps apart from; folded, at least past the nearest, the other way.
-    let need = spec.gap + SLACK;
-    let along = spec.apart.iter().map(|&other| way * ls[other as usize]);
-    let (Some(furthest), Some(nearest)) = (along.clone().reduce(f32::max), along.reduce(f32::min))
-    else {
+    let past = spec
+        .gaps()
+        .map(|(other, gap)| way * ls[other as usize] + gap + SLACK);
+    let short = spec
+        .gaps()
+        .map(|(other, gap)| way * ls[other as usize] - gap - SLACK);
+    let (Some(furthest), Some(nearest)) = (past.reduce(f32::max), short.reduce(f32::min)) else {
         return near;
     };
-    let kept = way * (way * near).max(furthest + need);
+    let kept = way * (way * near).max(furthest);
     // A state stepping on from another toward the text never folds on its
     // own: the other kept room for it, or folded and took it along.
     let stacked = TABLE
         .get((spec.parent as usize).wrapping_sub(1))
-        .is_some_and(|p| p.how == Move::Toward && p.step > 0.0 && p.text);
+        .is_some_and(|p| p.how == Move::Toward && p.step_on(dark) > 0.0 && p.text);
     if stacked || ratio((kept + way * spec.room).clamp(0.0, 1.0)) >= MIN_CONTRAST {
         kept
     } else {
-        (way * (nearest - need)).clamp(0.0, 1.0)
+        (way * nearest).clamp(0.0, 1.0)
     }
 }
 
@@ -81,7 +85,7 @@ pub(super) fn folded(role: Role, ls: &[f32; COUNT], dark: bool) -> bool {
     };
     let text_side = if dark { 1.0 } else { -1.0 };
     spec.how == Move::Toward
-        && spec.step > 0.0
+        && spec.step_on(dark) > 0.0
         && text_side * (ls[role as usize] - ls[spec.parent as usize]) < 0.0
 }
 
@@ -91,7 +95,9 @@ pub(super) fn folded(role: Role, ls: &[f32; COUNT], dark: bool) -> bool {
 /// [`FILL_HEADROOM`]. On a mid grey the fills would otherwise sit where
 /// neither white nor black text reads on all of them, and the text guard
 /// could not succeed; elsewhere it changes nothing. One ΔL for all keeps the
-/// gaps between roles. Returns whether it moved them.
+/// gaps between roles. A role that is the terminal's own colour
+/// ([`Move::Terminal`]) stays: the text extreme already reads on the
+/// terminal. Returns whether it moved them.
 pub(super) fn lift_fills(
     ls: &mut [f32; COUNT],
     paint: &impl Fn(Role, f32) -> Rgb,
@@ -105,7 +111,7 @@ pub(super) fn lift_fills(
     let worst = |d: f32| {
         TABLE
             .iter()
-            .filter(|s| s.text)
+            .filter(|s| s.text && s.how != Move::Terminal)
             .map(|s| {
                 contrast(
                     extreme,
@@ -126,8 +132,10 @@ pub(super) fn lift_fills(
             lo = mid;
         }
     }
-    for l in ls.iter_mut().skip(1) {
-        *l = shifted(*l, away * hi);
+    for (spec, l) in TABLE.iter().zip(ls.iter_mut().skip(1)) {
+        if spec.how != Move::Terminal {
+            *l = shifted(*l, away * hi);
+        }
     }
     true
 }

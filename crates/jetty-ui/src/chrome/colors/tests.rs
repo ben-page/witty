@@ -1,5 +1,5 @@
 use super::super::oklab::lightness;
-use super::super::roles::{MIN_EDGE_GAP, MIN_SURFACE_GAP};
+use super::super::roles::{MIN_EDGE_GAP, MIN_SURFACE_GAP, QUIET_EDGE_GAP};
 use super::*;
 use jetty_config::{SCHEME_NAMES, scheme};
 
@@ -49,13 +49,23 @@ fn surface_pairs(c: &ChromeColors, bg: Color32) -> Vec<(&'static str, Color32, C
         ("tab/well", c.tab, c.well),
         ("tab_hover/tab", c.tab_hover, c.tab),
         ("tab_active/tab_hover", c.tab_active, c.tab_hover),
+        ("tab_active/well", c.tab_active, c.well),
+        // The workspace picker on the tab bar, beside a resting tab.
+        ("picker/well", c.picker, c.well),
+        ("picker/tab", c.picker, c.tab),
+        // A selected header or row in a card, over the card's body and its
+        // header strip.
+        ("selection/card", c.selection, c.card),
+        ("selection/card_header", c.selection, c.card_header),
+        // The activity panel's "N commands" pill on the panel.
+        ("pill/menu_bar", c.pill, c.menu_bar),
         ("button/popup", c.button, c.popup),
         // The workspace switcher and `+ New` sit on the tab bar.
         ("button/well", c.button, c.well),
         ("field/well", c.field, c.well),
         ("card/well", c.card, c.well),
         ("popup/terminal", c.popup, bg),
-        // A dialog over the settings pane or the Overview sheet.
+        // The settings pane in its dialog; a dialog over the Overview sheet.
         ("well/popup", c.well, c.popup),
         // A field in a dialog: the name dialog's, the settings search.
         ("field/popup", c.field, c.popup),
@@ -96,9 +106,7 @@ fn scrimmed(c: &ChromeColors, under: Color32) -> Color32 {
 /// Each edge with the fill inside it and the surface outside it.
 fn edge_pairs(c: &ChromeColors, bg: Color32) -> Vec<(&'static str, Color32, Color32)> {
     vec![
-        ("tab_edge/tab", c.tab_edge, c.tab),
         ("tab_edge/well", c.tab_edge, c.well),
-        ("tab_hover_edge/tab_hover", c.tab_hover_edge, c.tab_hover),
         ("tab_hover_edge/well", c.tab_hover_edge, c.well),
         (
             "tab_active_edge/tab_active",
@@ -106,6 +114,9 @@ fn edge_pairs(c: &ChromeColors, bg: Color32) -> Vec<(&'static str, Color32, Colo
             c.tab_active,
         ),
         ("tab_active_edge/well", c.tab_active_edge, c.well),
+        ("picker_edge/picker", c.picker_edge, c.picker),
+        ("picker_edge/picker_hover", c.picker_edge, c.picker_hover),
+        ("picker_edge/well", c.picker_edge, c.well),
         ("button_edge/button", c.button_edge, c.button),
         ("button_edge/popup", c.button_edge, c.popup),
         ("button_edge/menu_bar", c.button_edge, c.menu_bar),
@@ -120,9 +131,25 @@ fn edge_pairs(c: &ChromeColors, bg: Color32) -> Vec<(&'static str, Color32, Colo
         ("card_edge/card_header", c.card_edge, c.card_header),
         ("card_edge/well", c.card_edge, c.well),
         // A selected workspace header's border, over its fill.
-        ("card_edge/tab_active", c.card_edge, c.tab_active),
+        ("card_edge/selection", c.card_edge, c.selection),
         ("preview_edge/terminal", c.preview_edge, bg),
         ("preview_edge/well", c.preview_edge, c.well),
+    ]
+}
+
+/// The quiet edges, each with the fill inside it: a tab's border sits close
+/// to its own fill (it keeps the full gap from the bar, in [`edge_pairs`]),
+/// and each tab state's border a step past the one before.
+fn quiet_edge_pairs(c: &ChromeColors) -> Vec<(&'static str, Color32, Color32)> {
+    vec![
+        ("tab_edge/tab", c.tab_edge, c.tab),
+        ("tab_hover_edge/tab_hover", c.tab_hover_edge, c.tab_hover),
+        ("tab_hover_edge/tab_edge", c.tab_hover_edge, c.tab_edge),
+        (
+            "tab_active_edge/tab_hover_edge",
+            c.tab_active_edge,
+            c.tab_hover_edge,
+        ),
     ]
 }
 
@@ -137,8 +164,16 @@ fn text_matrix(c: &ChromeColors) -> Vec<(&'static str, Color32, Vec<Color32>)> {
                 c.well,
                 c.field,
                 c.tab,
-                // A selected tab, Overview header or row off a card.
+                // The selected tab.
                 c.tab_active,
+                // The workspace picker's glyph, name and arrow.
+                c.picker,
+                c.picker_hover,
+                // A selected Overview header or row off a card.
+                c.selection,
+                c.pill,
+                c.pill_hover,
+                c.popup,
                 c.hover,
                 c.active,
                 c.popup_hover,
@@ -164,8 +199,12 @@ fn text_matrix(c: &ChromeColors) -> Vec<(&'static str, Color32, Vec<Color32>)> {
                 // The × glyph at rest on a hovered tab and on a dragged
                 // tab's floating copy.
                 c.tab_hover,
-                // A selected tab, Overview header or row off a card.
+                // The selected tab.
                 c.tab_active,
+                // A selected Overview header or row off a card.
+                c.selection,
+                c.pill,
+                c.pill_hover,
                 c.hover,
                 c.popup,
                 c.active,
@@ -186,11 +225,17 @@ fn text_matrix(c: &ChromeColors) -> Vec<(&'static str, Color32, Vec<Color32>)> {
             c.dim,
             vec![c.menu_bar, c.well, c.popup, c.menu, c.field],
         ),
-        ("tab_text", c.tab_text, vec![c.tab, c.tab_hover]),
+        // A tab's title, and the activity panel's "N commands" pill.
+        (
+            "tab_text",
+            c.tab_text,
+            vec![c.tab, c.tab_hover, c.pill, c.pill_hover],
+        ),
+        // A card's rows at rest, hovered and selected, and a selected header.
         (
             "card_dim",
             c.card_dim,
-            vec![c.card, c.card_header, c.tab_hover, c.tab_active],
+            vec![c.card, c.card_header, c.pill_hover, c.selection],
         ),
         ("accent_text", c.accent_text, vec![c.accent]),
         ("scope_text", c.scope_text, vec![c.scope_fill]),
@@ -208,6 +253,13 @@ fn assert_edges_stand_off(name: &str, c: &ChromeColors, bg: Color32) {
     for (what, a, b) in edge_pairs(c, bg) {
         let d = gap(a, b);
         assert!(d >= MIN_EDGE_GAP, "{name}: {what} ΔL {d:.4}");
+    }
+}
+
+fn assert_quiet_edges_stand_off(name: &str, c: &ChromeColors) {
+    for (what, a, b) in quiet_edge_pairs(c) {
+        let d = gap(a, b);
+        assert!(d >= QUIET_EDGE_GAP, "{name}: {what} ΔL {d:.4}");
     }
 }
 
@@ -233,13 +285,100 @@ fn edges_stand_off_both_sides() {
     for (name, s) in all_schemes() {
         let c = chrome_colors(&s);
         assert_edges_stand_off(&name, &c, color32(s.background));
+        assert_quiet_edges_stand_off(&name, &c);
+    }
+}
+
+#[test]
+fn the_bar_shade_follows_the_polarity() {
+    // Lighter than the terminal on a dark scheme, darker on a light one, where
+    // the step has room under white or over black. (On a mid grey the text's
+    // lift moves every fill one way, so the shade's side is not held there.)
+    let mut checked = 0;
+    for (name, s) in all_schemes() {
+        let c = chrome_colors(&s);
+        let (lb, lw) = (lightness(s.background), l(c.well));
+        if c.dark && lb < 0.9 {
+            assert!(lw > lb + MIN_SURFACE_GAP, "{name}: well {lw:.3} on {lb:.3}");
+        } else if !c.dark && lb > 0.15 {
+            assert!(lw < lb - MIN_SURFACE_GAP, "{name}: well {lw:.3} on {lb:.3}");
+        } else {
+            continue;
+        }
+        checked += 1;
+    }
+    assert!(checked >= 12, "checked {checked} schemes");
+}
+
+#[test]
+fn the_settings_pane_and_the_overview_cards_keep_their_depth() {
+    // The settings pane (the bar shade) is a recess in its dialog, and an
+    // Overview card is raised on its sheet (the bar shade), on every scheme.
+    // On black the first greys are too coarse (#010101 is already L 0.067)
+    // for the pane to fit between the terminal and the dialog: it takes the
+    // next grey up, still clear of the dialog.
+    for (name, s) in all_schemes() {
+        let c = chrome_colors(&s);
+        let (pane, dialog, card) = (l(c.well), l(c.popup), l(c.card));
+        if lightness(s.background) > 0.05 {
+            assert!(dialog > pane, "{name}: dialog {dialog:.3}, pane {pane:.3}");
+        }
+        assert!(card > pane, "{name}: card {card:.3}, sheet {pane:.3}");
+    }
+}
+
+#[test]
+fn the_active_tab_is_the_terminal() {
+    let greys = (0..=255_u8).map(|g| (format!("#{g:02x}{g:02x}{g:02x}"), on(Rgb(g, g, g))));
+    for (name, s) in all_schemes().into_iter().chain(greys) {
+        let c = chrome_colors(&s);
+        assert_eq!(c.tab_active, color32(s.background), "{name}");
+    }
+}
+
+#[test]
+fn the_tab_edges_strengthen_from_rest_to_active() {
+    // Toward the text: lighter on a dark scheme, darker on a light one.
+    for (name, s) in all_schemes() {
+        let c = chrome_colors(&s);
+        let side = if c.dark { 1.0 } else { -1.0 };
+        let [rest, hover, active] = [c.tab_edge, c.tab_hover_edge, c.tab_active_edge].map(l);
+        assert!(
+            side * (hover - rest) > 0.0 && side * (active - hover) > 0.0,
+            "{name}: {rest:.3} {hover:.3} {active:.3}"
+        );
+    }
+}
+
+#[test]
+fn the_overview_selection_keeps_its_colour() {
+    // The selected tab's fill before the active tab became the terminal's
+    // colour: the Overview's selected header and rows keep it.
+    for (name, want) in [("crisp-dark", "#37383a"), ("crisp-light", "#ffffff")] {
+        let c = chrome_colors(&scheme(name).unwrap());
+        assert_eq!(c.selection, Color32::from_hex(want).unwrap(), "{name}");
+    }
+}
+
+#[test]
+fn the_activity_pill_keeps_its_colour() {
+    // A resting and a hovered tab's fills before the tab bar's retune: the
+    // "N commands" pill keeps them, but for crisp-light's, a byte lighter
+    // (#e4e4e3 and #ececeb before) to keep its gap from the panel.
+    for (name, rest, hover) in [
+        ("crisp-dark", "#1f1f21", "#252527"),
+        ("crisp-light", "#e5e5e4", "#ededec"),
+    ] {
+        let c = chrome_colors(&scheme(name).unwrap());
+        assert_eq!(c.pill, Color32::from_hex(rest).unwrap(), "{name}");
+        assert_eq!(c.pill_hover, Color32::from_hex(hover).unwrap(), "{name}");
     }
 }
 
 #[test]
 fn raised_is_lighter_where_there_is_room() {
-    // Room for the menu bar's raise (about 0.06) under 0.95, and for the well's recess (about
-    // 0.02, folded where the background is near black) above 0.05.
+    // Room for the menu bar's raise (about 0.07) under 0.95, away from black. The bar shade
+    // follows the polarity instead (`the_bar_shade_follows_the_polarity`).
     const RAISE_ROOM: f32 = 0.06;
     const RECESS_ROOM: f32 = 0.03;
     let mut checked = 0;
@@ -253,7 +392,6 @@ fn raised_is_lighter_where_there_is_room() {
         checked += 1;
         assert!(l(c.menu_bar) > lb, "{name}: menu_bar is not raised");
         assert!(l(c.popup) > lb, "{name}: popup is not raised");
-        assert!(l(c.well) < lb, "{name}: well is not recessed");
     }
     assert!(checked >= 8, "checked {checked} schemes");
 }
@@ -298,6 +436,8 @@ fn pointer_states_keep_their_gap_from_the_rest_fill() {
             ("popup_hover/popup", c.popup_hover, c.popup),
             ("button_hover/button", c.button_hover, c.button),
             ("menu_hover/menu", c.menu_hover, c.menu),
+            ("picker_hover/picker", c.picker_hover, c.picker),
+            ("pill_hover/pill", c.pill_hover, c.pill),
         ] {
             let d = gap(state, rest);
             if d < MIN_SURFACE_GAP {
@@ -326,6 +466,7 @@ fn roles_hold_on_synthetic_extremes() {
         let bg = color32(bg);
         assert_surfaces_keep_their_gap(name, &c, bg);
         assert_edges_stand_off(name, &c, bg);
+        assert_quiet_edges_stand_off(name, &c);
         assert_text_reads(name, &c);
     }
 }
@@ -353,27 +494,34 @@ fn the_accent_is_the_schemes_blue_where_it_reads() {
 }
 
 /// The approved mockups' ΔL from the terminal background (spec "Roles and
-/// calibration"): `(role, colour, dark, light)`.
+/// calibration", and the tab bar feedback design's Goal 1 for the bar shade,
+/// the menu bar, the tabs, the workspace picker and the dialog fill):
+/// `(role, colour, dark, light)`. On white the picker stops at white.
 type Calibration = (&'static str, fn(&ChromeColors) -> Color32, f32, f32);
 
-const CALIBRATION: [Calibration; 18] = [
-    ("menu bar", |c| c.menu_bar, 0.057, -0.030),
-    ("tab bar", |c| c.well, -0.018, -0.084),
-    ("tab at rest", |c| c.tab, 0.020, -0.048),
-    ("tab edge", |c| c.tab_edge, 0.112, -0.164),
-    ("active tab", |c| c.tab_active, 0.116, 0.000),
-    ("active tab edge", |c| c.tab_active_edge, 0.255, -0.265),
+const CALIBRATION: [Calibration; 20] = [
+    ("menu bar", |c| c.menu_bar, 0.080, -0.030),
+    ("tab bar", |c| c.well, 0.045, -0.100),
+    ("tab at rest", |c| c.tab, 0.070, -0.040),
+    ("tab edge", |c| c.tab_edge, 0.090, -0.150),
+    ("active tab", |c| c.tab_active, 0.000, 0.000),
+    ("active tab edge", |c| c.tab_active_edge, 0.150, -0.220),
+    ("workspace picker", |c| c.picker, 0.160, 0.000),
+    ("workspace picker edge", |c| c.picker_edge, 0.250, -0.220),
     ("× hover", |c| c.close_hover, 0.224, -0.124),
-    ("dialog fill", |c| c.popup, 0.046, -0.039),
-    ("settings pane", |c| c.well, -0.018, -0.087),
-    ("Overview sheet", |c| c.well, -0.018, -0.084),
-    ("Overview card", |c| c.card, 0.035, 0.000),
-    ("card header", |c| c.card_header, 0.050, -0.020),
+    ("dialog fill", |c| c.popup, 0.080, -0.039),
+    ("settings pane", |c| c.well, 0.045, -0.100),
+    ("Overview sheet", |c| c.well, 0.045, -0.100),
+    // Raised a step on the bar shade (the design's "cards stay raised on the
+    // sheet"), still under the selection.
+    ("Overview card", |c| c.card, 0.065, 0.000),
+    ("card header", |c| c.card_header, 0.085, -0.020),
     ("field", |c| c.field, 0.000, 0.000),
     ("field edge", |c| c.field_edge, 0.165, -0.186),
     ("framed button", |c| c.button, 0.094, 0.000),
     ("button edge", |c| c.button_edge, 0.187, -0.195),
-    ("scroll track", |c| c.scroll_track, 0.069, -0.087),
+    // Past the bar shade toward the text on a light scheme (it keeps its gap there).
+    ("scroll track", |c| c.scroll_track, 0.069, -0.120),
     ("scroll thumb", |c| c.scroll_thumb, 0.255, -0.265),
 ];
 
@@ -408,17 +556,17 @@ fn calibration_matches_the_mockups() {
 fn tab_and_card_text_is_readable_on_every_scheme() {
     for name in SCHEME_NAMES {
         let c = chrome_colors(&scheme(name).unwrap());
-        for fill in [c.tab, c.tab_hover] {
+        for fill in [c.tab, c.tab_hover, c.pill, c.pill_hover] {
             assert!(
                 contrast32(c.tab_text, fill) >= MIN_CONTRAST,
                 "{name} tab_text"
             );
         }
-        for fill in [c.tab_active, c.card, c.card_header] {
+        for fill in [c.tab_active, c.selection, c.card, c.card_header] {
             assert!(contrast32(c.strong, fill) >= MIN_CONTRAST, "{name} strong");
             assert!(contrast32(c.text, fill) >= MIN_CONTRAST, "{name} text");
         }
-        for fill in [c.card, c.card_header, c.tab_hover, c.tab_active] {
+        for fill in [c.card, c.card_header, c.pill_hover, c.selection] {
             let ratio = contrast32(c.card_dim, fill);
             assert!(ratio >= MIN_CONTRAST, "{name} card_dim {ratio:.2}");
         }
@@ -427,14 +575,16 @@ fn tab_and_card_text_is_readable_on_every_scheme() {
 
 #[test]
 fn tab_fills_step_away_from_the_well_in_order() {
+    // A resting tab, then a hovered one; the selected tab is the terminal's
+    // colour (`the_active_tab_is_the_terminal`), and the picker the strongest.
     for name in SCHEME_NAMES {
         let c = chrome_colors(&scheme(name).unwrap());
-        let (a, b, d) = (
+        let (a, b, p) = (
             contrast32(c.tab, c.well),
             contrast32(c.tab_hover, c.well),
-            contrast32(c.tab_active, c.well),
+            contrast32(c.picker, c.well),
         );
-        assert!(a < b && b < d, "{name}: {a} {b} {d}");
+        assert!(a < b && b < p, "{name}: {a} {b} {p}");
     }
 }
 
@@ -559,7 +709,7 @@ fn chrome_text_is_readable_on_every_grey_background() {
 
 #[test]
 fn the_text_roles_read_in_order_on_every_scheme() {
-    // `card_dim` is guarded on `tab_active`, where `text` already sits at MIN_CONTRAST, so it
+    // `card_dim` is guarded on `selection`, where `text` already sits at MIN_CONTRAST, so it
     // reads level with `text` in a card: card_dim/text measures 0.994 to 1.000 on crisp-dark,
     // crisp-light, jetty-dark and gruvbox-dark. 2% keeps them while failing a card_dim that
     // reads clearly stronger than the text beside it.
@@ -582,7 +732,7 @@ fn the_text_roles_read_in_order_on_every_scheme() {
                 "{name}: text {t:.2} outreads strong {s:.2} on {fill:?}"
             );
         }
-        for fill in [c.card, c.card_header, c.tab_hover, c.tab_active] {
+        for fill in [c.card, c.card_header, c.pill_hover, c.selection] {
             let (d, t) = (contrast32(c.card_dim, fill), contrast32(c.text, fill));
             assert!(
                 d / t <= CARD_DIM_SLACK,
@@ -620,13 +770,14 @@ fn the_guard_lifts_a_dim_colour_that_is_the_background() {
 fn the_text_roles_are_pinned_on_four_schemes() {
     // (dim, text, strong, card_dim). crisp-dark, jetty-dark and gruvbox-dark guard their bright
     // black up to the raised menu bar; crisp-light's bright black outreads its text, so its dim
-    // is the text moved toward the background.
+    // is the text moved toward the background, as far as the bar shade and the card header
+    // allow.
     let hex = |c: Color32| format!("#{:02x}{:02x}{:02x}", c.r(), c.g(), c.b());
     for (name, roles) in [
-        ("crisp-dark", ["#8e9099", "#aaabab", "#dadada", "#9fa0a8"]),
-        ("crisp-light", ["#5e5e60", "#515254", "#1c1e22", "#69696b"]),
-        ("jetty-dark", ["#8c8c8c", "#a8a8a8", "#d8d8d8", "#9c9c9c"]),
-        ("gruvbox-dark", ["#a89c90", "#c3b89e", "#ebdbb2", "#bab1a7"]),
+        ("crisp-dark", ["#91939b", "#aaabab", "#dadada", "#9fa0a8"]),
+        ("crisp-light", ["#565759", "#515254", "#1c1e22", "#676869"]),
+        ("jetty-dark", ["#8e8e8e", "#a8a8a8", "#d8d8d8", "#9c9c9c"]),
+        ("gruvbox-dark", ["#aba094", "#c6bda4", "#ebdbb2", "#bab1a7"]),
     ] {
         let c = chrome_colors(&scheme(name).unwrap());
         let got = [c.dim, c.text, c.strong, c.card_dim].map(hex);
