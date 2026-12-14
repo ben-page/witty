@@ -104,6 +104,15 @@ impl fmt::Debug for GitConfig {
     }
 }
 
+/// A folder's discovery, and where to look for a repo made since.
+struct Cached {
+    discovery: Discovery,
+    /// The canonical folder, set only when it is strictly under the
+    /// discovery's worktree: a `.git` between it and the worktree (excluded)
+    /// is a repo or linked worktree made after the discovery.
+    walk_from: Option<String>,
+}
+
 /// Resolves a folder's git context by running only `git rev-parse`, under the
 /// defensive wrapper, and reading `HEAD`.
 ///
@@ -112,7 +121,7 @@ impl fmt::Debug for GitConfig {
 pub struct GitProvider {
     runner: GitRunner,
     /// Discoveries by folder.
-    discoveries: HashMap<String, Discovery>,
+    discoveries: HashMap<String, Cached>,
     /// The git dir behind each reported (repo, worktree), for `watch`.
     git_dirs: HashMap<(RepoId, Option<String>), String>,
 }
@@ -145,15 +154,19 @@ impl GitProvider {
     /// readable, otherwise from git. `Ok(None)`: not a repository. `Err`:
     /// git could not tell.
     fn discover(&mut self, cwd: &str) -> Result<Option<(Discovery, HeadRef)>, ContextRetry> {
-        if let Some(d) = self.discoveries.get(cwd)
-            && let Some(head) = read_head(&d.git_dir)
+        if let Some(c) = self.discoveries.get(cwd)
+            && let Some(head) = cache_hit_head(
+                &c.discovery.git_dir,
+                c.walk_from.as_deref(),
+                c.discovery.worktree.as_deref(),
+            )
         {
-            return Ok(Some((d.clone(), parse_head(&head))));
+            return Ok(Some((c.discovery.clone(), parse_head(&head))));
         }
         let key = self
             .discoveries
             .get(cwd)
-            .map_or(cwd, |d| d.common_dir.as_str())
+            .map_or(cwd, |c| c.discovery.common_dir.as_str())
             .to_owned();
         if !Path::new(cwd).is_dir() {
             self.discoveries.remove(cwd);
@@ -179,7 +192,12 @@ impl GitProvider {
         if self.discoveries.len() >= MAX_DISCOVERIES {
             self.discoveries.clear();
         }
-        self.discoveries.insert(cwd.to_owned(), d.clone());
+        let walk_from = walk_start(cwd, d.worktree.as_deref());
+        let cached = Cached {
+            discovery: d.clone(),
+            walk_from,
+        };
+        self.discoveries.insert(cwd.to_owned(), cached);
         let head = read_head(&d.git_dir).map_or(HeadRef::Unknown, |h| parse_head(&h));
         Ok(Some((d, head)))
     }
@@ -302,6 +320,53 @@ impl ContextProvider for GitProvider {
         }
         files
     }
+}
+
+/// The cached folder's `HEAD` when the cache still answers: `HEAD` is
+/// readable and, for a folder under its worktree, no `.git` has appeared
+/// between them. One probe of the filesystem.
+fn cache_hit_head(git_dir: &str, walk_from: Option<&str>, top: Option<&str>) -> Option<Vec<u8>> {
+    let head = read_head(git_dir)?;
+    if let (Some(from), Some(top)) = (walk_from, top)
+        && nested_repo_between(from, top)
+    {
+        return None;
+    }
+    Some(head)
+}
+
+/// The canonical `cwd`, when it lies strictly under `top` (the worktree as
+/// git printed it, which is canonical); else `None`.
+fn walk_start(cwd: &str, top: Option<&str>) -> Option<String> {
+    let top = top?;
+    let canonical = std::fs::canonicalize(cwd)
+        .ok()?
+        .into_os_string()
+        .into_string()
+        .ok()?;
+    let under = canonical
+        .strip_prefix(top)
+        .is_some_and(|rest| rest.starts_with('/'));
+    under.then_some(canonical)
+}
+
+/// Whether a folder from `from` up to `top` (excluded) has a `.git` entry (a
+/// folder, or the file of a linked worktree). A folder that cannot be checked
+/// counts as yes, so it is discovered again.
+fn nested_repo_between(from: &str, top: &str) -> bool {
+    let mut dir = Path::new(from);
+    let top = Path::new(top);
+    while dir != top {
+        match std::fs::symlink_metadata(dir.join(".git")) {
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Ok(_) | Err(_) => return true,
+        }
+        match dir.parent() {
+            Some(parent) => dir = parent,
+            None => return false,
+        }
+    }
+    false
 }
 
 /// The bytes of `<git_dir>/HEAD`, at most one past [`MAX_HEAD_BYTES`] (so an

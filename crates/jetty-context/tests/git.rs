@@ -294,3 +294,76 @@ fn a_known_folder_refreshes_without_spawning() {
     assert_eq!(ctx(&mut p, &root).branch, named("other"));
     assert_eq!(line_count(&count), first);
 }
+
+#[test]
+fn a_new_repo_inside_a_known_folder_is_seen() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path().join("r");
+    repo_with_commit(&root);
+    let deep = root.join("a/b");
+    std::fs::create_dir_all(&deep).unwrap();
+    let mut p = GitProvider::new();
+    assert_eq!(
+        ctx(&mut p, &deep).repo.as_str(),
+        format!("{}/.git", canon(&root))
+    );
+    // The new repo is in the middle folder, not the cwd.
+    git(&root.join("a"), &["init", "-q"]);
+    let g = ctx(&mut p, &deep);
+    assert_eq!(g.repo.as_str(), format!("{}/a/.git", canon(&root)));
+    assert_eq!(g.worktree, Some(format!("{}/a", canon(&root))));
+}
+
+#[test]
+fn a_worktree_added_inside_a_known_folder_is_seen() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path().join("r");
+    repo_with_commit(&root);
+    let wt = root.join("wt");
+    std::fs::create_dir_all(&wt).unwrap();
+    let mut p = GitProvider::new();
+    assert_eq!(ctx(&mut p, &wt).worktree, Some(canon(&root)));
+    // `.git` here is a file, not a folder.
+    git(&root, &["worktree", "add", "-q", "wt", "-b", "x"]);
+    let g = ctx(&mut p, &wt);
+    assert_eq!(g.repo.as_str(), format!("{}/.git", canon(&root)));
+    assert_eq!(g.worktree, Some(canon(&wt)));
+    assert_eq!(g.branch, named("x"));
+}
+
+#[test]
+fn a_new_repo_inside_a_known_folder_reached_through_a_symlink_is_seen() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path().join("r");
+    repo_with_commit(&root);
+    std::fs::create_dir_all(root.join("a/b")).unwrap();
+    std::os::unix::fs::symlink(&root, tmp.path().join("link")).unwrap();
+    // Not canonical: it goes through the link.
+    let cwd = format!("{}/link/a/b", tmp.path().display());
+    let mut p = GitProvider::new();
+    let Ok(Some(ContextFact::Git(g))) = p.resolve(&cwd) else {
+        panic!("no context for {cwd}");
+    };
+    assert_eq!(g.repo.as_str(), format!("{}/.git", canon(&root)));
+    git(&root.join("a"), &["init", "-q"]);
+    let Ok(Some(ContextFact::Git(g))) = p.resolve(&cwd) else {
+        panic!("no context for {cwd}");
+    };
+    assert_eq!(g.repo.as_str(), format!("{}/a/.git", canon(&root)));
+}
+
+#[test]
+fn a_known_subfolder_refreshes_without_spawning() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path().join("r");
+    repo_with_commit(&root);
+    let deep = root.join("a/b");
+    std::fs::create_dir_all(&deep).unwrap();
+    let count = tmp.path().join("count");
+    let program = counting_git(tmp.path(), &count);
+    let mut p = GitProvider::with_config(config(&program, &FakeClock::new()));
+    assert_eq!(ctx(&mut p, &deep).branch, named("main"));
+    assert_eq!(line_count(&count), 1);
+    assert_eq!(ctx(&mut p, &deep).branch, named("main"));
+    assert_eq!(line_count(&count), 1);
+}
