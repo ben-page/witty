@@ -2,7 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-13
-- Deciders: owner, Claude session
+- Deciders: owner (approved the boundaries below on 2026-12-13), Claude session
 
 ## Context
 A window in switcher or single window mode closed when its workspace ended, though another workspace was detached
@@ -27,6 +27,9 @@ window in window mode closes. The owner ruled on 2026-12-13 that the rule covers
   the connection step a switch takes (its `Shows` names that workspace; a drop pending from the window is cancelled).
   The queued `WorkspaceChanged` sends the view through `Router::refresh`, which resets the connection's terminal sets.
   It does not tell the tray helper a window attached: this window was open all along. Otherwise the window closes.
+- **Which workspace:** the last entry of `Model::detached()`, the model's own most-recently-detached order (a restored
+  "recovered" workspace sits where restore placed it). A workspace another window shows is never taken. The switch
+  shows no notice, as End Workspace's switch showed none (#183 is the related ask for single window mode).
 - **A connection that is gone or marked overflowed takes no workspace:** it is not given one and is let go at
   the turn's detach point (one already gone has nothing to close), so the detached workspace stays detached rather
   than shown in a window being let go.
@@ -40,6 +43,14 @@ window in window mode closes. The owner ruled on 2026-12-13 that the rule covers
   (`docs/engineering/standards.md` §1).
 - **Rejected: switch the window before each command that may end a workspace**, as End Workspace did. That is the
   pattern that missed `exit`: every path that empties a workspace has to repeat it.
+- **Rejected: pick by `detached_at`.** A second notion of "most recent" beside the list the model keeps.
+- **Rejected: reuse `Router::attach_empty_window`.** It needs the connection's role faked to an empty window first, and
+  it re-sends the lists and tells the tray helper a window attached, though this window was open all along.
+- **Rejected: attach a workspace to a connection that is gone or marked overflowed.** The workspace would be shown in
+  no live window and missing from the detached list until the connection is let go.
+- **Rejected: `window: Option<WindowId>` on every retirement.** The router would match a case that needs nothing; a
+  detached workspace that ends emits neither `WorkspaceEnded` nor `CloseWindow`.
+- **Not now: a notice on each switch.** Copy the owner has not seen; #183 covers telling the user where things went.
 
 ## Consequences
 - A new path that empties a workspace gets the rule by calling `retire_if_empty`; one that removes a workspace another
