@@ -24,6 +24,7 @@ wait="${JETTY_LAND_WAIT-3600}"
 case "$wait" in ''|*[!0-9]*) fail 2 "JETTY_LAND_WAIT must be a non-negative integer (seconds), not '$wait'" ;; esac
 lock="$common/jetty-land.lock"
 exec 9>"$lock"
+git() { command git "$@" 9>&-; }  # git children must not inherit the lock descriptor
 if ! flock -n 9; then
   echo "land: waiting up to ${wait}s for another landing to finish..." >&2
   flock -w "$wait" 9 || fail 2 "another landing holds $lock; waited ${wait}s (JETTY_LAND_WAIT)"

@@ -261,6 +261,36 @@ t_lock_wait_gives_up() {
   [ -z "$fails" ] && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "$fails"
 }
 
+t_a_git_child_does_not_keep_the_lock() {
+  setup lk3; branch_with_change one src/one.rs; W1=$W
+  branch_with_change two src/two.rs; W2=$W; inside "$W1"; inside "$W2"
+  local bin="$TMP/lk3/bin" kids="$TMP/lk3/kids" realgit rc1 rc2 out1 out2 pid alive=0
+  realgit="$(command -v git)"; mkdir -p "$bin"; : > "$kids"
+  # A stand-in git: runs the real git, leaves a sleeper behind that inherits every descriptor git was given.
+  printf '#!/usr/bin/env bash\n%s "$@"\nrc=$?\nsleep 300 >/dev/null 2>&1 </dev/null &\necho $! >> %s\nexit $rc\n' \
+    "'$realgit'" "'$kids'" > "$bin/git"
+  chmod +x "$bin/git"
+  out1="$(cd "$W1" && PATH="$bin:$PATH" JETTY_GATE=true timeout 20 bash scripts/land.sh 2>&1)"; rc1=$?
+  while IFS= read -r pid; do
+    [ -n "$pid" ] || continue; STARTED+=("$pid"); kill -0 "$pid" 2>/dev/null && alive=1
+  done < "$kids"
+  out2="$(cd "$W2" && JETTY_LAND_WAIT=0 timeout 20 bash scripts/land.sh 2>&1)"; rc2=$?
+  [ $alive -eq 1 ] && [ $rc1 -eq 0 ] && [ $rc2 -eq 0 ] && git -C "$R" cat-file -e main:src/two.rs \
+    && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "alive=$alive rc1=$rc1 rc2=$rc2 out1=$out1 out2=$out2"
+}
+t_the_landed_line_is_the_last_stdout_line() {
+  setup ol; branch_with_change feat; inside "$W"
+  local out head rc fails=""
+  out="$(cd "$W" && JETTY_GATE='echo from-gate' bash scripts/land.sh 2>/dev/null)"; rc=$?
+  head="$(git -C "$W" rev-parse HEAD)"
+  { [ $rc -eq 0 ] && [[ "$head" =~ ^[0-9a-f]{40}$ ]] && [ "$out" = "from-gate"$'\n'"land: LANDED $head on main" ]; } \
+    || fails+=" landed(rc=$rc out=$out)"
+  setup ol2; branch_with_change feat; inside "$W"
+  out="$(cd "$W" && JETTY_GATE=false bash scripts/land.sh 2>"$TMP/ol2/err")"; rc=$?
+  { [ $rc -eq 4 ] && [ -z "$out" ] && grep -q "NOT LANDED" "$TMP/ol2/err"; } || fails+=" refused(rc=$rc out=$out)"
+  [ -z "$fails" ] && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "$fails"
+}
+
 t_scripts_are_committed_executable() {
   local modes; modes="$(git -C "$HERE" ls-files -s -- scripts | awk '$1 != "100755" && ($4 ~ /\.sh$/ || $4 ~ /^scripts\/hooks\//) {print $4}')"
   [ -z "$modes" ] && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "not 100755: $(echo $modes)"
