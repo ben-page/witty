@@ -1,7 +1,9 @@
 //! `RenderResources::prepare` benches on a headless GPU device: every row dirty, and one row
 //! dirty, at 200x50 with a fixed viewport; a viewport change alone (a sub-cell drag of the paint
-//! rect, no row dirty) at 200x50; and the first prepare of a new renderer (a tab shown again) at
-//! 200x50 and 426x113, on a warm atlas. Fails, naming what is missing, when the machine has no
+//! rect, no row dirty) at 200x50; the first prepare of a new renderer (a tab shown again) at
+//! 200x50 and 426x113, on a warm atlas; and a prepare after the atlas is cleared, so every glyph is
+//! rasterized (`atlas_miss_200x50`: read it against `full_200x50`, the difference is the miss
+//! cost). Fails, naming what is missing, when the machine has no
 //! adapter (`tests/support/gpu.rs`). Setup, dropping the cold renderer and the per-iteration queue
 //! flush stay untimed.
 
@@ -13,7 +15,8 @@ mod gpu;
 use std::hint::black_box;
 use std::time::{Duration, Instant};
 
-use criterion::{Criterion, criterion_group, criterion_main};
+use criterion::measurement::WallTime;
+use criterion::{BenchmarkGroup, Criterion, criterion_group, criterion_main};
 use egui_wgpu::wgpu;
 use jetty_config::{ColorScheme, FontSettings};
 use jetty_protocol::{Color, DecodedCell, Style, TerminalId, flags};
@@ -53,6 +56,39 @@ fn mixed_grid(cols: u16, rows: u16) -> GridView {
         }
     }
     grid
+}
+
+/// A glyph-atlas miss: the atlas is cleared (same font, so a pure miss), then every row is built
+/// and every glyph rasterized again.
+fn atlas_miss(
+    group: &mut BenchmarkGroup<'_, WallTime>,
+    res: &mut RenderResources,
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    grid: &mut GridView,
+    vp: [f32; 2],
+) {
+    let term = ViewKey::Terminal(TerminalId::from(1));
+    group.bench_function("atlas_miss_200x50", |b| {
+        b.iter_custom(|iters| {
+            let mut total = Duration::ZERO;
+            for _ in 0..iters {
+                // Untimed: clear the atlas.
+                res.shared.set_font(&FontSettings::default(), 1.0);
+                grid.mark_clean();
+                let start = Instant::now();
+                let stats = res.prepare(term, device, queue, grid, black_box(vp));
+                total += start.elapsed();
+                // Untimed: the miss happened and every row was rebuilt.
+                assert!(stats.glyphs_rasterized > 0, "the atlas was not cleared");
+                assert_eq!(stats.rows_rebuilt, u32::from(ROWS));
+                black_box(stats);
+                queue.submit([]);
+                let _ = device.poll(wgpu::PollType::Poll);
+            }
+            total
+        });
+    });
 }
 
 fn prepare(c: &mut Criterion) {
@@ -154,6 +190,7 @@ fn prepare(c: &mut Criterion) {
             });
         });
     }
+    atlas_miss(&mut group, &mut res, &device, &queue, &mut grid, vp);
     group.finish();
 }
 
