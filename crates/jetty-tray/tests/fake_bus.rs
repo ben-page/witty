@@ -22,7 +22,7 @@ use jetty_protocol::{
     ServerMsg, StatusView, TerminalId, WorkspaceId,
 };
 use jetty_tray::{
-    ConfigWriter, FileHints, Hints, Inputs, Launch, Launcher, MenuState, NotificationClient,
+    ConfigWriter, HintStore, Hints, Inputs, Launch, Launcher, MenuState, NotificationClient,
     NotificationEvent, SniTray, TrayError, TrayService, tray_model,
 };
 
@@ -110,6 +110,14 @@ struct NoWrite;
 impl ConfigWriter for NoWrite {
     fn hide_permanently(&self) -> Result<(), TrayError> {
         panic!("nothing should be written");
+    }
+}
+
+struct NoHints;
+
+impl HintStore for NoHints {
+    fn save(&self, _hints: Hints) -> Result<(), TrayError> {
+        panic!("this test gives no hints");
     }
 }
 
@@ -205,9 +213,7 @@ fn start_service(conn: &jetty_dbus::Connection, watcher_calls: &Receiver<Message
         NoWrite,
         NotificationSettings::default(),
         Hints::default(),
-        Box::new(FileHints::new(
-            std::env::temp_dir().join("jetty-tray-test-unused-hints"),
-        )),
+        Box::new(NoHints),
     );
     let runner = thread::spawn(move || {
         service.run(
