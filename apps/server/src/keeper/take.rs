@@ -1,6 +1,7 @@
 //! Taking terminals from the keeper: the orphans as the server starts (`TakeOrphans`) and an upgrade's terminals
 //! (`TakeTerminals`), each waited for in one bounded call. The reader hands them over until a take has returned;
-//! an orphan that comes later is closed in the keeper, or after an incomplete take only dropped here ([`Late`]).
+//! an orphan that comes later is handed to the router after the take of the orphans, closed in the keeper after an
+//! upgrade's whole take, or after an incomplete one only dropped here ([`Late`]).
 
 use std::sync::Mutex;
 use std::sync::PoisonError;
@@ -23,18 +24,24 @@ pub(super) enum OrphanNews {
 pub(super) enum Late {
     /// No take has returned yet: it is handed over.
     Taking,
-    /// A take returned: it is closed in the keeper, since nothing will take it over ([`Queue::close_late`]).
+    /// An upgrade's take returned whole: it is closed in the keeper, since nothing will take it over
+    /// ([`Queue::close_late`]).
     Close,
+    /// The take of the orphans returned: it is handed to the router, which takes it over ([`Takeover::hand`]). The
+    /// reader keeps its exit code's sender, as for one handed over in the take.
+    Hand,
     /// An upgrade's take returned incomplete, so the upgrade aborts and the keeper gives the terminals back to the
     /// older server: only this process's copies are dropped, the keeper keeps holding it.
     Drop,
 }
 
 /// Where the reader hands the orphans over, until a take ([`KeeperLink::take_orphans`],
-/// [`TerminalKeeper::take_terminals`]) has returned; from then on what comes is closed or dropped (`Late`). Both
-/// sides decide under its lock, so none is left in the channel unread.
+/// [`TerminalKeeper::take_terminals`]) has returned; from then on what comes is handed to the router, closed or
+/// dropped (`Late`). Both sides decide under its lock, so none is left in the channel unread.
 pub(super) struct Takeover {
     pub(super) late: Mutex<Late>,
+    /// Hands a late orphan to the router (`KeeperEvents::late_orphan`): it only queues.
+    pub(super) hand: Box<dyn Fn(Orphan) + Send + Sync>,
 }
 
 impl Takeover {
@@ -43,24 +50,33 @@ impl Takeover {
         // A panic while held leaves only a plain value, which is whole.
         f(&mut self.late.lock().unwrap_or_else(PoisonError::into_inner))
     }
+
+    /// An orphan that came once a take had returned, handled as `late` says: handed to the router, closed in the
+    /// keeper through `queue` ([`Queue::close_late`]), or only its copies here dropped.
+    pub(super) fn late(&self, late: Late, orphan: Orphan, queue: &Queue) {
+        match late {
+            Late::Hand => {
+                tracing::info!(
+                    terminal = orphan.id.get(),
+                    pid = orphan.pid,
+                    "an orphan came after the take; handed to the router"
+                );
+                (self.hand)(orphan);
+            }
+            Late::Drop => {
+                tracing::debug!(
+                    terminal = orphan.id.get(),
+                    "an orphan came after an incomplete take; left with the keeper"
+                );
+            }
+            Late::Taking | Late::Close => queue.close_late(orphan),
+        }
+    }
 }
 
 impl Queue {
-    /// An orphan that came once a take had returned, handled as `late` says ([`close_late`](Self::close_late), or
-    /// only its copies here dropped).
-    pub(super) fn late(&self, late: Late, orphan: Orphan) {
-        if late == Late::Drop {
-            tracing::debug!(
-                terminal = orphan.id.get(),
-                "an orphan came after an incomplete take; left with the keeper"
-            );
-            return;
-        }
-        self.close_late(orphan);
-    }
-
-    /// Closes in the keeper an orphan that came once [`KeeperLink::take_orphans`] had returned: nothing will take
-    /// it over, so its copies here are dropped and the keeper's closed, and its program gets its hangup instead of
+    /// Closes in the keeper an orphan that came once an upgrade's whole take had returned: nothing will take it
+    /// over, so its copies here are dropped and the keeper's closed, and its program gets its hangup instead of
     /// running unseen.
     #[allow(clippy::needless_pass_by_value)] // owned so that its copies drop here
     fn close_late(&self, orphan: Orphan) {
@@ -76,11 +92,10 @@ impl Queue {
 
 impl KeeperLink {
     /// [`TerminalKeeper::take_orphans`], waiting until `deadline`: what came by then, and whether the keeper ended
-    /// the list. Once it returns, an orphan that comes later is closed in the keeper, never taken over
-    /// ([`Queue::close_late`]).
+    /// the list. Once it returns, an orphan that comes later is handed to the router ([`Takeover::hand`]).
     pub(super) fn take_orphans_by(&self, deadline: Instant) -> TakenOrphans {
         let (orphans, whole) = self.wait_for_orphans(ToKeeper::TakeOrphans, deadline);
-        self.stop_taking(Late::Close);
+        self.stop_taking(Late::Hand);
         TakenOrphans {
             orphans,
             whole: whole.is_ok(),
@@ -113,7 +128,7 @@ impl KeeperLink {
             *now = late;
             for news in self.orphans.try_iter() {
                 if let OrphanNews::One(orphan) = news {
-                    self.queue.late(late, orphan);
+                    self.takeover.late(late, orphan, &self.queue);
                 }
             }
         });

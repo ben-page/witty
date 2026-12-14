@@ -75,9 +75,11 @@ fn take_orphans_returns_what_came_by_its_wait() {
     assert_eq!(fake.recv_plain(), ToKeeper::TakeOrphans);
 }
 
+/// An orphan that comes after the take (the keeper's list was not whole) is handed to the router, which takes it
+/// over (#438): nothing is closed in the keeper, and its exit code still reaches it.
 #[test]
-fn an_orphan_that_comes_after_the_take_is_closed() {
-    let (link, mut fake, _lost, _dir) = linked();
+fn an_orphan_that_comes_after_the_take_is_handed_to_the_router() {
+    let (link, mut fake, _lost, handed, _dir) = linked_handing();
     let link = Arc::new(link);
     let taking = {
         let link = Arc::clone(&link);
@@ -86,7 +88,7 @@ fn an_orphan_that_comes_after_the_take_is_closed() {
     assert_eq!(fake.recv_plain(), ToKeeper::TakeOrphans);
     assert!(taking.join().expect("take_orphans").orphans.is_empty());
 
-    let (master, pidfd, mut reads) = pipe();
+    let (master, pidfd, _) = pipe();
     fake.send(
         &FromKeeper::Orphan {
             terminal: wire(9),
@@ -94,8 +96,63 @@ fn an_orphan_that_comes_after_the_take_is_closed() {
         },
         &[master.as_fd(), pidfd.as_fd()],
     );
+    let orphan = handed.recv_timeout(LIVENESS).expect("handed to the router");
+    assert_eq!((orphan.id, orphan.pid), (t(9), 90));
+
+    // Not closed: the reader handles in order, so once it has this answer it has handled the orphan, and the next
+    // thing the keeper hears is this close.
+    fake.send(
+        &FromKeeper::Held {
+            terminals: Vec::new(),
+        },
+        &[],
+    );
+    link.handled
+        .recv_timeout(LIVENESS)
+        .expect("the reader got that far");
+    link.close(t(1));
+    assert_eq!(fake.recv_plain(), ToKeeper::Close { terminal: wire(1) });
+
+    fake.send(
+        &FromKeeper::Exited {
+            terminal: wire(9),
+            code: Some(4),
+        },
+        &[],
+    );
+    assert_eq!(orphan.exit.recv_timeout(LIVENESS), Ok(Some(4)));
+}
+
+/// After an incomplete take of an upgrade's terminals, an orphan that comes is still only dropped here, never handed
+/// to the router: the upgrade aborts, and the keeper gives it back to the older server.
+#[test]
+fn after_an_incomplete_take_of_terminals_a_late_orphan_is_only_dropped() {
+    let (link, mut fake, _lost, handed, _dir) = linked_handing();
+    let taken = link.take_terminals_by(4321, Instant::now());
+    assert!(matches!(taken, Err(TakeIncomplete(_))), "{taken:?}");
+    assert_eq!(fake.recv_plain(), ToKeeper::TakeTerminals { from: 4321 });
+
+    let (master, pidfd, mut reads) = pipe();
+    fake.send(
+        &FromKeeper::Orphan {
+            terminal: wire(10),
+            pid: 100,
+        },
+        &[master.as_fd(), pidfd.as_fd()],
+    );
     drop((master, pidfd));
-    assert_eq!(fake.recv_plain(), ToKeeper::Close { terminal: wire(9) });
+    fake.send(
+        &FromKeeper::Held {
+            terminals: Vec::new(),
+        },
+        &[],
+    );
+    link.handled
+        .recv_timeout(LIVENESS)
+        .expect("the reader got that far");
+    assert!(handed.try_recv().is_err(), "handed to the router");
+    link.close(t(1));
+    assert_eq!(fake.recv_plain(), ToKeeper::Close { terminal: wire(1) });
     // Every copy of the pipe's write end (the stand-in pidfd) is closed: the link let go of its own.
     assert_eq!(reads.read(&mut [0u8; 1]).expect("read"), 0);
 }

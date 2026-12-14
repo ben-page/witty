@@ -7,8 +7,8 @@
 //! the keeper says: orphans and the end of their list for [`KeeperLink::take_orphans`], an orphan's exit code for
 //! that orphan's `exit` receiver, the answers to `List` (the terminals other servers hold, for the router's Overview,
 //! and the one [`KeeperLink::finish`] waits for), and the end of the connection. An
-//! orphan that comes once `take_orphans` has returned is closed in the keeper (logged at `warn`): no window would
-//! ever show it.
+//! orphan that comes once `take_orphans` has returned (the keeper's list was not whole) is handed to the router,
+//! which takes it over into the "Recovered" workspace (`KeeperEvents::late_orphan`); its exit code still reaches it.
 //!
 //! The link speaks the lower of the keeper's version and its own (`Welcome`), and sends only messages that version
 //! has. A packet it cannot read (a newer keeper's message, say) is skipped with a `warn`. When the router knows
@@ -71,7 +71,8 @@ pub(crate) enum TakeOverAnswer {
 /// Connects to the keeper listening at `socket`, says `Hello` as a server and waits up to [`HELLO_WAIT`] for its
 /// `Welcome`, then starts the link's threads. `lost` is called, once, if the keeper goes (or a send to it fails) while the
 /// server runs; `handoff` with each `HandoffRequested`: the newer client's path and this server's end of the channel
-/// to the new server (ADR-0037).
+/// to the new server (ADR-0037); `late` with each orphan that comes once the take of the orphans has returned, for the
+/// router to take over. Each is called on the link's reader thread and must not block.
 ///
 /// # Errors
 /// Nothing listens there, the listener runs as another user, the keeper refused (another protocol), closed the
@@ -81,6 +82,7 @@ pub(crate) fn connect(
     socket: &Path,
     lost: impl Fn() + Send + Sync + 'static,
     handoff: impl Fn(Vec<u8>, OwnedFd) + Send + Sync + 'static,
+    late: impl Fn(Orphan) + Send + Sync + 'static,
 ) -> anyhow::Result<KeeperLink> {
     let stream = seq_connect_at(socket)?;
     let uid = stream.peer_uid().context("the keeper's user")?;
@@ -112,7 +114,7 @@ pub(crate) fn connect(
             bail!("the keeper closed the connection: it did not start this server")
         }
     };
-    KeeperLink::start(stream, proto, lost, handoff).context("start the keeper link's threads")
+    KeeperLink::start(stream, proto, lost, handoff, late).context("start the keeper link's threads")
 }
 
 /// The keeper link of a server the keeper started (`wanted`, from `--keeper`): connected to the keeper's socket in
@@ -125,7 +127,14 @@ pub(crate) fn link(wanted: bool, runtime: &Path, events: KeeperEvents) -> Option
     let requests = events.clone();
     let handoff =
         move |client: Vec<u8>, channel: OwnedFd| requests.handoff_requested(client, channel);
-    match connect(&keeper_socket_in(runtime), move || events.lost(), handoff) {
+    let orphans = events.clone();
+    let late = move |orphan: Orphan| orphans.late_orphan(orphan);
+    match connect(
+        &keeper_socket_in(runtime),
+        move || events.lost(),
+        handoff,
+        late,
+    ) {
         Ok(link) => {
             tracing::info!("connected to the keeper");
             Some(Arc::new(link))
@@ -249,6 +258,7 @@ impl KeeperLink {
         proto: u32,
         notify: impl Fn() + Send + Sync + 'static,
         handoff: impl Fn(Vec<u8>, OwnedFd) + Send + Sync + 'static,
+        late: impl Fn(Orphan) + Send + Sync + 'static,
     ) -> std::io::Result<Self> {
         let stream = Arc::new(stream);
         let (out, queued) = unbounded();
@@ -267,6 +277,7 @@ impl KeeperLink {
         };
         let takeover = Arc::new(Takeover {
             late: Mutex::new(Late::Taking),
+            hand: Box::new(late),
         });
         let lists = Arc::new(Lists::default());
         let link = Self {

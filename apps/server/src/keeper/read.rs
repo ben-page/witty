@@ -61,7 +61,7 @@ pub(super) struct Reader {
     pub(super) stream: Arc<SeqStream>,
     pub(super) orphans: Sender<OrphanNews>,
     pub(super) takeover: Arc<Takeover>,
-    /// For the closes of orphans that come after the takeover.
+    /// For the closes of orphans that come after a take.
     pub(super) queue: Queue,
     pub(super) handled: Sender<()>,
     /// The keeper's answers to `TakeOver`.
@@ -109,11 +109,14 @@ impl Reader {
                     exit,
                 };
                 self.takeover.with(|late| {
-                    if *late == Late::Taking {
+                    // One handed over, in the take or after it, gets its exit code.
+                    if matches!(*late, Late::Taking | Late::Hand) {
                         self.exits.insert(terminal, exit_tx);
+                    }
+                    if *late == Late::Taking {
                         let _ = self.orphans.send(OrphanNews::One(orphan));
                     } else {
-                        self.queue.late(*late, orphan);
+                        self.takeover.late(*late, orphan, &self.queue);
                     }
                 });
             }

@@ -74,6 +74,35 @@ fn linked_at(
     proto: u32,
     handoff: impl Fn(Vec<u8>, OwnedFd) + Send + Sync + 'static,
 ) -> (KeeperLink, Fake, Receiver<()>, tempfile::TempDir) {
+    linked_with(proto, handoff, |_| {})
+}
+
+/// A link to a fake keeper that welcomed it, the fake, what `lost` reports, and the orphans it hands the router
+/// after the take.
+fn linked_handing() -> (
+    KeeperLink,
+    Fake,
+    Receiver<()>,
+    Receiver<Orphan>,
+    tempfile::TempDir,
+) {
+    let (handed_tx, handed) = unbounded();
+    let (link, fake, lost, dir) = linked_with(
+        KEEPER_PROTO,
+        |_, _| {},
+        move |orphan| {
+            let _ = handed_tx.send(orphan);
+        },
+    );
+    (link, fake, lost, handed, dir)
+}
+
+/// Like [`linked_at`], handing each orphan that comes after the take to `late`.
+fn linked_with(
+    proto: u32,
+    handoff: impl Fn(Vec<u8>, OwnedFd) + Send + Sync + 'static,
+    late: impl Fn(Orphan) + Send + Sync + 'static,
+) -> (KeeperLink, Fake, Receiver<()>, tempfile::TempDir) {
     let (listener, path, dir) = listener();
     let keeper = thread::spawn(move || {
         let mut fake = Fake {
@@ -97,6 +126,7 @@ fn linked_at(
             let _ = lost_tx.send(());
         },
         handoff,
+        late,
     )
     .expect("connect");
     (link, keeper.join().expect("the fake keeper"), lost, dir)
@@ -315,12 +345,14 @@ fn a_keeper_that_refuses_is_not_connected() {
         fake.send(&FromKeeper::Refused { keeper_proto: 99 }, &[]);
         fake
     });
-    let err = connect(&path, || {}, |_, _| {}).err().expect("refused");
+    let err = connect(&path, || {}, |_, _| {}, |_| {})
+        .err()
+        .expect("refused");
     assert!(format!("{err:#}").contains("99"), "{err:#}");
     drop(keeper.join());
 
     let missing = path.with_file_name("none.sock");
-    assert!(connect(&missing, || {}, |_, _| {}).is_err());
+    assert!(connect(&missing, || {}, |_, _| {}, |_| {}).is_err());
 }
 
 /// `finish` waits for the answer to its own `List`, not an earlier one: the keeper answers in
