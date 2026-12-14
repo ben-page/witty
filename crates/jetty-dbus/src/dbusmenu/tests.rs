@@ -1,5 +1,6 @@
 //! The menu's ids, layout, properties and clicks, without a bus.
 use super::*;
+use crate::DbusError;
 
 fn action(id: u32, label: &str) -> MenuItem {
     MenuItem::Action {
