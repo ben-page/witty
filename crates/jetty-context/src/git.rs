@@ -357,6 +357,11 @@ impl ContextProvider for GitProvider {
         let files = self.probe(&d.common_dir, &d.git_dir, move || {
             watch_files(&git_dir, &common_dir)
         })?;
+        // A full answer ends the repo's run of failures, so a later stall
+        // backs off from the start, not doubled. It comes after any git run
+        // (reftable's placeholder), so a git back-off is never undone before
+        // git has answered: every failure above returns early.
+        self.runner.succeeded(&d.common_dir);
         let fact = ContextFact::Git(GitContext {
             repo: RepoId::new(d.common_dir.clone()),
             repo_name: repo_name(&d.common_dir),

@@ -182,3 +182,26 @@ fn dropping_a_prober_with_a_stuck_probe_does_not_wait() {
     );
     drop(gate);
 }
+
+#[test]
+fn under_means_whole_path_components() {
+    assert!(is_under("/mnt/a", "/mnt/a"));
+    assert!(is_under("/mnt/a/b", "/mnt/a"));
+    assert!(
+        !is_under("/mnt/ab", "/mnt/a"),
+        "a shared prefix is not a parent"
+    );
+    assert!(!is_under("/mnt", "/mnt/a"));
+    assert!(
+        is_under("/mnt/a", "/mnt/a/"),
+        "a trailing slash on the prefix is ignored"
+    );
+    assert!(
+        is_under("/mnt/a/", "/mnt/a"),
+        "a trailing slash on the path is ignored"
+    );
+    assert!(is_under("/mnt/a/b", "/mnt/a/"));
+    assert!(!is_under("/mnt/ab", "/mnt/a/"));
+    assert!(is_under("/x", "/"), "everything is under the root");
+    assert!(is_under("/", "/"));
+}

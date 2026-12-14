@@ -248,10 +248,11 @@ fn worker_ended() -> ProbeError {
 }
 
 /// Whether `path` is `prefix` or lies under it: `prefix` followed by `/`
-/// (`/mnt/ab` is not under `/mnt/a`).
+/// (`/mnt/ab` is not under `/mnt/a`). A trailing `/` on either is ignored.
 fn is_under(path: &str, prefix: &str) -> bool {
+    let (path, prefix) = (path.trim_end_matches('/'), prefix.trim_end_matches('/'));
     path.strip_prefix(prefix)
-        .is_some_and(|rest| rest.is_empty() || rest.starts_with('/') || prefix.ends_with('/'))
+        .is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
 }
 
 #[cfg(test)]
