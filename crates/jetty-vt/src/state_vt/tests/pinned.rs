@@ -41,10 +41,11 @@ const PINNED: &[(&str, &str)] = &[(
 )];
 
 /// Reverses `<[u8]>::escape_ascii`: `\t`, `\r`, `\n`, `\\`, `\'`, `\"` and `\xHH`; any other character stands for
-/// itself. A raw newline is ignored, so a pin may be wrapped anywhere. Panics on text `escape_ascii` does not write.
+/// itself. A raw newline or carriage return is ignored, so a pin may be wrapped anywhere, in LF or CRLF. Panics on
+/// text `escape_ascii` does not write.
 fn unescape(text: &str) -> Vec<u8> {
     let mut out = Vec::new();
-    let mut chars = text.chars().filter(|&c| c != '\n');
+    let mut chars = text.chars().filter(|&c| c != '\n' && c != '\r');
     while let Some(c) = chars.next() {
         if c != '\\' {
             out.push(u8::try_from(c).expect("escaped text is ASCII"));
@@ -80,6 +81,8 @@ fn unescape_inverts_escape_ascii() {
         }
     }
     assert_eq!(unescape(&wrapped), bytes);
+    // A checkout that turns line ends into CRLF (`core.autocrlf`) wraps it in CRLF.
+    assert_eq!(unescape(&wrapped.replace('\n', "\r\n")), bytes);
     // An escaped backslash, then `x41`: not the byte `A`.
     assert_eq!(unescape(r"\\x41"), br"\x41");
 }
@@ -110,7 +113,7 @@ fn every_pin_restores_as_this_build_reads_its_input() {
         for sequence in [&b"\x1b]133;P"[..], b"\x1b[?47h", b"\x1b[?1048h", b"\x1b[0?"] {
             assert!(
                 holds(&pin, sequence),
-                "the pin of {date} holds {}",
+                "the pin of {date} does not hold {}",
                 sequence.escape_ascii()
             );
         }

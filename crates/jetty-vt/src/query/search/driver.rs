@@ -13,8 +13,9 @@ use crate::state::Screens;
 ///
 /// The match must start after `from` going forward and before it going backward; an `At` past its row's last cell
 /// is after that cell, and an `Edge` is outside the text, so neither excludes a cell. The logical line holding
-/// `from` is always searched; then whole logical lines until `budget` rows of them were searched. The line holding
-/// `from` counts toward the budget when it is searched whole.
+/// `from` is searched, unless `from` is where it ends in the direction searched and is excluded; then whole logical
+/// lines until `budget` rows of them were searched. The line holding `from` counts toward the budget when it is
+/// searched whole.
 pub(crate) fn search(
     screens: &Screens,
     search: &Search,

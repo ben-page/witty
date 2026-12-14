@@ -37,6 +37,14 @@ fn a_backward_search_from_past_a_rows_last_cell_finds_a_match_in_it() {
 }
 
 #[test]
+fn a_forward_search_from_past_a_rows_last_cell_finds_the_next_lines_match() {
+    // The wide character fills the row's last two columns: from past it, a forward search starts on the next line.
+    let t = fed(10, 2, 0, "abcdefgh中\r\n中");
+    let past = At(past_the_row(&t, 0));
+    assert_eq!(find_edge(&t, "中", past, F), Some(((1, 0), (1, 1))));
+}
+
+#[test]
 fn a_forward_search_from_the_edge_finds_the_oldest_cell() {
     // Six lines through two rows and a history of three: "q" was dropped, "xa" is the oldest held row.
     let t = fed(5, 2, 3, "q\r\nxa\r\nb\r\nxc\r\nd\r\ne");

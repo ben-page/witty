@@ -79,11 +79,57 @@ fn assert_cut_round_trips(source: &crate::Terminal, input: &[u8]) {
 /// The history row just before the cut (the newest dropped) and the one after it (the oldest kept).
 fn at_the_cut(source: &crate::Terminal) -> (&crate::grid::Row, &crate::grid::Row) {
     let history = source.grid().history();
-    let cut = history.len() - history.cap();
-    let (Some(dropped), Some(kept)) = (history.get(cut - 1), history.get(cut)) else {
-        panic!("the history holds rows on both sides of the cut");
+    let cut = history
+        .len()
+        .checked_sub(history.cap())
+        .expect("the history is at or over its cap");
+    let dropped = cut.checked_sub(1).and_then(|newest| history.get(newest));
+    let (Some(dropped), Some(kept)) = (dropped, history.get(cut)) else {
+        panic!("the history holds rows on both sides of the cut: a reflow kept rows over its cap");
     };
     (dropped, kept)
+}
+
+#[test]
+fn a_dropped_rows_last_column_tab_start_owes_the_kept_row_nothing() {
+    // A reflow clears tab starts, so the row is made after it: `abc`, a tab start, `Z` wrapping into `Y`, then ICH
+    // moves the tab start into the last column (pushing `Z` off), as the writer makes one. Eight lines more push the
+    // pair to the cut: the newest dropped row ends in a tab start, which the writer makes by a shift from the row it
+    // wraps into, the oldest kept.
+    let (mut source, mut input) = narrowed(&[
+        "0000000000",
+        "1111111111",
+        "2222222222",
+        "3333333333",
+        "4444444444",
+        "5555555555",
+        "6666666666",
+        "7777777777",
+        "8888888888",
+        "9999999999",
+    ]);
+    let more = format!(
+        "\r\nabc\tZY\x1b[A\x1b[4G\x1b[@\x1b[B\r\n{}",
+        "n\r\n".repeat(8)
+    );
+    source.feed(
+        more.as_bytes(),
+        std::time::Instant::now(),
+        &mut crate::event::Discard,
+    );
+    input.extend_from_slice(more.as_bytes());
+    let (dropped, kept) = at_the_cut(&source);
+    assert!(dropped.wraps(), "the dropped row wraps into the kept one");
+    assert!(
+        dropped.cells()[4].is_tab_start(),
+        "the dropped row's last column is a tab start"
+    );
+    assert_eq!(
+        kept.cells()[0].ch(),
+        'Y',
+        "the kept row is the one it wraps into"
+    );
+    assert_cut_round_trips(&source, &input);
 }
 
 #[test]
