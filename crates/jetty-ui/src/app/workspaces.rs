@@ -155,10 +155,7 @@ impl ClientApp {
         // A modal dialog blocks the rest of the window: the toast, drawn
         // above it, takes no focus and no click while one is open.
         let enabled = !self.dialog.is_open();
-        let panes = self
-            .mirror
-            .layout_area()
-            .unwrap_or_else(|| self.ctx.content_rect());
+        let panes = self.mirror.overlay_area(self.ctx.content_rect());
         egui::Area::new(egui::Id::unique("jetty-repo-toast"))
             .pivot(egui::Align2::RIGHT_BOTTOM)
             .fixed_pos(panes.right_bottom() + egui::vec2(-12.0, -12.0))

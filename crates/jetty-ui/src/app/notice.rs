@@ -75,10 +75,7 @@ impl ClientApp {
         } else {
             return None;
         };
-        let area = self
-            .mirror
-            .layout_area()
-            .unwrap_or_else(|| self.ctx.content_rect());
+        let area = self.mirror.overlay_area(self.ctx.content_rect());
         let shown = egui::Area::new(Id::unique("jetty-notice"))
             .order(egui::Order::Foreground)
             .pivot(Align2::LEFT_BOTTOM)

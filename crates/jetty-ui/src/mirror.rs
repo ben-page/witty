@@ -593,6 +593,32 @@ mod tests {
         assert_eq!(m.separators(), []);
     }
 
+    #[test]
+    fn an_overlay_keeps_to_the_last_laid_out_area() {
+        let window = Rect::from_min_max(pos2(0.0, 0.0), pos2(1400.0, 900.0));
+        let mut m = Mirror::default();
+        m.set_workspace(split(SplitDir::Right, term(1), term(2)), &palette());
+        // Never laid out: the window.
+        assert_eq!(m.overlay_area(window), window);
+        // Laid out in an area below a bar and off the window's origin.
+        let area = Rect::from_min_max(pos2(0.0, 30.0), pos2(1200.0, 770.0));
+        let panel = ActivityPanelSettings::default();
+        m.lay_out(
+            area,
+            &LayoutInput {
+                panel: &panel,
+                ppp: 1.0,
+                cell_px: (8.0, 16.0),
+                scratch_height: 0.4,
+            },
+        );
+        assert_eq!(m.overlay_area(window), area);
+        // Stale: the layout does not hold, the last area still does.
+        m.invalidate_layout();
+        assert_eq!(m.layout_area(), None);
+        assert_eq!(m.overlay_area(window), area, "not the window");
+    }
+
     /// The ratio of the active tab's first split.
     fn ratio(m: &Mirror) -> f32 {
         match m.workspace().map(|w| &w.tabs[0].layout.nodes[0]) {

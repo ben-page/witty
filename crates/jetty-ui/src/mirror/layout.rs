@@ -80,6 +80,7 @@ impl Mirror {
     }
 
     /// The area the panes were laid out in, while that layout holds.
+    #[cfg(test)]
     pub(crate) fn layout_area(&self) -> Option<Rect> {
         self.geom.valid.then_some(self.geom.area)
     }
@@ -87,6 +88,18 @@ impl Mirror {
     /// The area the panes were last laid out in.
     pub(crate) fn area(&self) -> Rect {
         self.geom.area
+    }
+
+    /// Where an overlay that keeps to the panes (clear of the bars around
+    /// them) anchors: the area the panes were last laid out in, kept while
+    /// the layout is stale (so the overlay does not jump for a frame), and
+    /// `window` (the whole window) only before any layout has happened.
+    pub(crate) fn overlay_area(&self, window: Rect) -> Rect {
+        if self.geom.area == Rect::NOTHING {
+            window
+        } else {
+            self.geom.area
+        }
     }
 
     /// Lays out the active tab's panes, activity panels and separators in
