@@ -1,6 +1,6 @@
 # 0038. Platform capabilities are cfg-selected modules, and the gate checks Windows and macOS builds
 
-- Status: Accepted (2026-12-11); revised 2026-12-13 (#448); revised 2026-12-13 (#477)
+- Status: Accepted (2026-12-11); revised 2026-12-13 (#448); revised 2026-12-13 (#477); revised 2026-12-13 (#475)
 - Date: 2026-12-11
 - Deciders: owner, Claude session
 - Related: ADR-0021
@@ -42,6 +42,13 @@ functions. The capabilities now live in `src/unix/`, one file each, and the root
   it asks its own token source for the token (the pointer entering it is its latest input) and activates with it,
   never with `ViewportCommand::Focus`, which winit sends with `CurrentTime`. A raise the window manager refuses is
   not silent: a window that is not focused 500 ms after its activation asks for attention.
+- **Jetty's X11 windows write `_NET_WM_USER_TIME` on every key and button press, from a patched winit.** winit
+  0.30.13 never wrote it, so xfwm4's focus-stealing prevention let an older activation take the focus while the user
+  typed. Jetty builds winit from the `ben-page/winit` fork at a pinned rev through the workspace `[patch.crates-io]`,
+  and `deny.toml` allows that one git source (`allow-git`). The fix is proposed upstream as rust-windowing/winit#4913
+  (issue rust-windowing/winit#4914). #564 removes the patch once a winit release Jetty can use carries it. Jetty does
+  not set `_NET_WM_USER_TIME_WINDOW`: EWMH makes it optional, and GTK and Qt use it only to spare the window manager
+  the work of watching every window.
 - **Deliberate (owner, 2026-12-13, #448):** the focus wait is 500 ms; no platform sends `ViewportCommand::Focus`
   after an activation; the tray's X11 token is read from the X server at the click; the X11 session connects to
   `DISPLAY`, not the window handle's display, since Jetty opens no window on another; and the toolkit's one token slot
@@ -136,6 +143,8 @@ library crates that depend on `jetty-config` stop compiling for Windows through 
   fails offline on a fresh machine until then. Each cross check takes about 2 s on a warm cache.
 - A cross check does not link and runs no test: Windows and macOS behaviour stays untested until #21 and #22.
 - A crate that is not checked can regress for Windows unseen; it joins the check when its port lands.
+- Until #564, the fork's in-tree `dpi` 0.1.1 replaces crates.io `dpi` 0.1.2, and Jetty builds a core GUI dependency
+  from a personal git repository. `Cargo.lock` may move other crates when the patch goes.
 
 ## Revisions
 - 2026-12-13 (#448): in Decision, a window session offers a token source and an activator apart, X11 has a session,
@@ -159,3 +168,6 @@ library crates that depend on `jetty-config` stop compiling for Windows through 
 
   Why: the claim now raises through the window's token source and `Activator` like every other raise, so no raise
   sends `CurrentTime`.
+- 2026-12-13 (#475): Added, replacing no text: the bullet in Decision, under "On X11 the toolkit makes the tokens",
+  that records the winit fork, and the last Consequences bullet. Why: without `_NET_WM_USER_TIME` on input, another
+  program's older activation could take the focus while the user typed.
