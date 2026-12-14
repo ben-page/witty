@@ -50,7 +50,7 @@ use jetty_preview::{FileFacts, FileReader};
 mod jobs;
 mod worker_core;
 
-use jobs::{Awaited, Lane, panic_error, panic_text, prune_superseded};
+use jobs::{Awaited, Lane, panic_error, prune_superseded};
 pub(super) use jobs::{
     Job, Open, OpenFailure, Origin, Reply, ScreenshotSaver, UpgradeHandle, WindowOpener,
 };
@@ -111,7 +111,7 @@ fn run_caught(core: &mut WorkerCore, job: Job, now: Instant) -> Ran {
 /// Logs a panic in `during` on this worker thread, whose runner stops, with its full text; the failure a job it stops
 /// answers with ([`panic_error`]).
 fn log_panic(payload: &(dyn std::any::Any + Send), during: &str) -> String {
-    let text = panic_text(payload);
+    let text = jetty_core::panic_text(payload);
     tracing::error!(
         thread = std::thread::current().name(),
         during,

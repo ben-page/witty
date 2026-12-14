@@ -331,14 +331,6 @@ impl Awaited {
     }
 }
 
-/// The text of a panic's `payload` when it is a `&str` or a `String` (as `panic!` makes it).
-pub(super) fn panic_text(payload: &(dyn std::any::Any + Send)) -> Option<&str> {
-    payload
-        .downcast_ref::<&str>()
-        .copied()
-        .or_else(|| payload.downcast_ref::<String>().map(String::as_str))
-}
-
 /// Why a job that panicked with `text` failed, for the user: [`PANICKED`], with the text's first line in brackets,
 /// cut to [`PANIC_TEXT_MAX`] characters; "…" marks text left out (a cut, or more lines).
 pub(super) fn panic_error(text: Option<&str>) -> String {
