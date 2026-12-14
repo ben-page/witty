@@ -56,6 +56,8 @@ pub(super) fn pane(
     if !searching && d.category == Category::Shortcuts {
         return shortcuts_page(ui, d, errors, chrome);
     }
+    // Another page, or the search: a shortcut row's question closes.
+    d.question = None;
     // Each page keeps its own scroll position.
     let salt = ("jetty-settings-pane", d.category, searching);
     let mut changed = false;

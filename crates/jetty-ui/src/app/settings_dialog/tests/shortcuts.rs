@@ -523,10 +523,10 @@ fn tab_records_and_never_moves_focus() {
         focused,
         "Tab moved no focus"
     );
+    // The press is read before the page draws: its frame shows the question.
     let out = press_key(&mut app, egui::Key::Tab, held(true, false, false));
-    let out2 = app.show_dialog(big(), 1, Vec::new());
     let q = "Ctrl+Tab already does Next Tab. Use it here instead?";
-    assert!(pane_has(&app, &out, q) || pane_has(&app, &out2, q));
+    assert!(pane_has(&app, &out, q), "{q}");
     assert!(!the_dialog(&mut app).draft.is_dirty(), "asked, not changed");
     assert_eq!(app.ctx.memory(egui::Memory::focused), focused);
 }
@@ -897,4 +897,128 @@ fn reset_appearing_never_moves_the_chord_at_a_large_font() {
         (after.right() - before.right()).abs() < 0.5,
         "the chord's right edge stays: {before:?} → {after:?}"
     );
+}
+
+/// The question New Tab asks after a recorded Ctrl+Shift+W (Close Pane's).
+fn close_pane_question() -> String {
+    format!(
+        "Ctrl+Shift+W already does {}. Use it here instead?",
+        name(Action::ClosePane)
+    )
+}
+
+/// Records Ctrl+Shift+W on New Tab (shown as `Ctrl+Shift+T`), which asks.
+fn ask_on_new_tab(app: &mut ClientApp) {
+    record(app, "Ctrl+Shift+T");
+    let out = press_key(app, egui::Key::W, held(true, false, true));
+    assert!(pane_has(app, &out, &close_pane_question()), "asked");
+}
+
+/// Whether the dialog draws the question now.
+fn asks(app: &mut ClientApp) -> bool {
+    let out = app.show_dialog(big(), 1, Vec::new());
+    pane_has(app, &out, &close_pane_question())
+}
+
+#[test]
+fn a_question_closes_when_its_basis_goes() {
+    // A reload.
+    let mut app = shortcuts_app(Settings::default(), "new");
+    ask_on_new_tab(&mut app);
+    let mut file = Settings::default();
+    file.tabs.style = TabStyle::Scroll;
+    app.on_settings_loaded(file);
+    assert!(!asks(&mut app), "a reload closes it");
+    // A catalogue edit.
+    ask_on_new_tab(&mut app);
+    set(&mut app, "tabs.style", SettingValue::Str("wrap".into()));
+    assert!(!asks(&mut app), "a catalogue edit closes it");
+    // A page switch, there and back.
+    ask_on_new_tab(&mut app);
+    let out = app.show_dialog(big(), 1, Vec::new());
+    let (_, pill) = text(&out, "Appearance");
+    click(&mut app, big(), pill.center());
+    the_dialog(&mut app).category = Category::Shortcuts;
+    assert!(!asks(&mut app), "a page switch closes it");
+    // The page turning read-only (no reload: the window's errors alone).
+    ask_on_new_tab(&mut app);
+    let error = load_error(3, "keys", "keys is broken");
+    app.settings
+        .set_errors(vec![SettingsFileError::from(&error)]);
+    assert!(!asks(&mut app), "a read-only page closes it");
+    app.settings.set_errors(Vec::new());
+    assert!(!asks(&mut app), "and it stays closed");
+}
+
+#[test]
+fn starting_another_recording_or_reset_closes_the_question() {
+    let mut app = shortcuts_app(Settings::default(), "new");
+    ask_on_new_tab(&mut app);
+    record(&mut app, "Ctrl+Shift+N");
+    assert!(!asks(&mut app), "another recording closes it");
+    // ↺ on New Window, off its default.
+    let mut app = ClientApp::for_test();
+    assert!(app.open_dialog(dialog_with(Settings::default(), |d| {
+        d.category = Category::Shortcuts;
+        d.shortcut_filter = "new".into();
+        let base = d.draft.base().clone();
+        let chord = jetty_config::parse_chord("ctrl+alt+n").ok();
+        d.draft.shortcuts_mut().set(&base, Action::NewWindow, chord);
+    })));
+    ask_on_new_tab(&mut app);
+    let out = app.show_dialog(big(), 1, Vec::new());
+    let n = in_pane(&app, &out, &name(Action::NewWindow));
+    let reset = texts(&out)
+        .into_iter()
+        .find(|(t, r)| t == RESET && r.center().y > n.top() && r.center().y < n.bottom())
+        .expect("↺ on New Window")
+        .1;
+    click(&mut app, big(), reset.center());
+    assert!(!asks(&mut app), "↺ closes it");
+    let out = app.show_dialog(big(), 1, Vec::new());
+    assert_eq!(
+        row_chord(&app, &out, &name(Action::NewWindow)),
+        "Ctrl+Shift+N"
+    );
+}
+
+#[test]
+fn the_search_box_taking_text_ends_recording() {
+    let mut app = shortcuts_app(Settings::default(), "new tab");
+    record(&mut app, "Ctrl+Shift+T");
+    let out = app.show_dialog(big(), 1, Vec::new());
+    let (_, search) = text(&out, "Search settings");
+    click(&mut app, big(), search.center());
+    app.show_dialog(big(), 1, vec![crate::test_events::text("font")]);
+    let d = the_dialog(&mut app);
+    assert_eq!(d.query, "font", "the search box took the text");
+    assert!(!d.is_recording() && !d.draft.is_dirty());
+    d.query.clear();
+    let out = app.show_dialog(big(), 2, Vec::new());
+    assert!(!pane_has(&app, &out, PRESS_A_KEY));
+}
+
+#[test]
+fn reset_is_hidden_while_the_page_is_read_only() {
+    let mut app = ClientApp::for_test();
+    let error = load_error(3, "keys", "keys is broken");
+    app.settings
+        .set_errors(vec![SettingsFileError::from(&error)]);
+    assert!(app.open_dialog(dialog_with(Settings::default(), |d| {
+        d.category = Category::Shortcuts;
+        d.shortcut_filter = "new tab".into();
+        let base = d.draft.base().clone();
+        let chord = jetty_config::parse_chord("ctrl+alt+t").ok();
+        d.draft.shortcuts_mut().set(&base, Action::NewTab, chord);
+    })));
+    let out = app.show_dialog(big(), 4, Vec::new());
+    assert_eq!(row_chord(&app, &out, &name(Action::NewTab)), "Ctrl+Alt+T");
+    assert!(
+        !has_reset(&app, &out, &name(Action::NewTab)),
+        "no ↺ while read-only"
+    );
+    // Editable again: it shows.
+    app.settings.set_errors(Vec::new());
+    let out = app.show_dialog(big(), 1, Vec::new());
+    assert!(has_reset(&app, &out, &name(Action::NewTab)));
 }

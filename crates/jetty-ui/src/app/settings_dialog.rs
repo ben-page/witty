@@ -67,8 +67,11 @@ pub(super) struct SettingsDialog {
     /// The shortcut row recording a press, if any.
     pub(super) recorder: ChordRecorder,
     /// The question open under a shortcut row: a recorded chord another
-    /// holds.
+    /// holds. Set through [`Self::ask`]; read through
+    /// [`Self::open_question`].
     pub(super) question: Option<ShortcutQuestion>,
+    /// The draft's revision when `question` was asked.
+    question_revision: u64,
     /// The installed font families, filled once after opening (see
     /// `apply_render_changes`); empty until then.
     pub(super) fonts: FontFamilies,
@@ -103,6 +106,7 @@ impl SettingsDialog {
             shortcut_filter: String::new(),
             recorder: ChordRecorder::default(),
             question: None,
+            question_revision: 0,
             fonts: FontFamilies::default(),
             saving: false,
             error: None,
@@ -112,6 +116,21 @@ impl SettingsDialog {
             results: search(""),
             results_for: String::new(),
         }
+    }
+
+    /// Opens `q` under its row, asked of the draft as it is now.
+    pub(super) fn ask(&mut self, q: ShortcutQuestion) {
+        self.question = Some(q);
+        self.question_revision = self.draft.revision();
+    }
+
+    /// The open question, closed first if the draft changed since it was
+    /// asked (an edit, a reload's rebase): it may name a stale holder.
+    pub(super) fn open_question(&mut self) -> Option<&ShortcutQuestion> {
+        if self.question_revision != self.draft.revision() {
+            self.question = None;
+        }
+        self.question.as_ref()
     }
 
     /// Whether a shortcut row is recording: the window then sends no

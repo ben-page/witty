@@ -87,6 +87,11 @@ pub(super) fn shortcuts_page(
     let mut out = PaneOutcome::default();
     page_title(ui, Category::Shortcuts, chrome);
     let read_only = read_only_line(errors);
+    // A question asked before the draft changed, or before the page became
+    // read-only, has lost its basis.
+    if d.open_question().is_some() && read_only.is_some() {
+        d.question = None;
+    }
     if let Some(line) = read_only {
         out.open_config = read_only_notice(ui, line, chrome);
     }
@@ -161,7 +166,7 @@ fn offer(d: &mut SettingsDialog, owner: ShortcutOwner, chord: Option<Chord>) -> 
         }
         ChordCheck::Taken(taken) => {
             d.recorder.cancel();
-            d.question = Some(ShortcutQuestion::Replace {
+            d.ask(ShortcutQuestion::Replace {
                 owner,
                 chord,
                 taken,

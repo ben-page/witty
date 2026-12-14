@@ -40,6 +40,9 @@ pub(crate) struct Draft {
     /// The note on each catalogue row whose edit a reload undid, by
     /// catalogue index; it clears on the row's next edit.
     notes: BTreeMap<usize, &'static str>,
+    /// Counts the changes: each edit (or reach for the shortcut edits to
+    /// change) and each rebase.
+    revision: u64,
 }
 
 impl Draft {
@@ -49,6 +52,7 @@ impl Draft {
             edits: BTreeMap::new(),
             shortcuts: ShortcutDraft::default(),
             notes: BTreeMap::new(),
+            revision: 0,
         }
     }
 
@@ -68,6 +72,7 @@ impl Draft {
     /// note clears.
     pub(crate) fn set(&mut self, e: &'static Entry, v: SettingValue) {
         let Some(i) = index_of(e) else { return };
+        self.revision += 1;
         self.notes.remove(&i);
         if v == e.read(&self.base) {
             self.edits.remove(&i);
@@ -90,8 +95,16 @@ impl Draft {
         &self.shortcuts
     }
 
+    /// A number that changes with each change to the draft (an edit, a
+    /// reach for the shortcut edits to change, a rebase): what was asked of
+    /// an older revision may no longer hold.
+    pub(crate) fn revision(&self) -> u64 {
+        self.revision
+    }
+
     /// The shortcut edits, to change.
     pub(crate) fn shortcuts_mut(&mut self) -> &mut ShortcutDraft {
+        self.revision += 1;
         &mut self.shortcuts
     }
 
@@ -108,6 +121,7 @@ impl Draft {
     /// would refuse against it (the menu chord modifiers first, then the
     /// shortcuts), its row noting why.
     pub(crate) fn rebase(&mut self, base: Settings) {
+        self.revision += 1;
         self.edits
             .retain(|&i, v| entries().get(i).is_some_and(|e| *v != e.read(&base)));
         let modifiers = index_of_key(MENU_CHORD_MODIFIERS)
