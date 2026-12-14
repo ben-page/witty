@@ -6,7 +6,7 @@ use crossbeam_channel::unbounded;
 use jetty_core::{
     MarkKind, NotifySource, ReportState, ShellMark, StatusReport, TerminalId, TerminalNotification,
 };
-use jetty_term::TermEvent;
+use jetty_term::{TermEvent, separates_bells, separates_reports};
 
 use super::*;
 
@@ -605,8 +605,46 @@ fn end_state<'a>(
     )
 }
 
+/// What jetty-term's `EventBatch` keeps of `sequence` pushed whole, by the two
+/// rules both apply under the caps (its `push` is crate-private, so this is a
+/// local copy): a report supersedes an older report in its own part (no bell or
+/// notification between); a bell replaces the last bell unless a report
+/// follows that bell. The newer event sits at its own place.
+fn reference_kept(sequence: &[TermEvent]) -> Vec<TermEvent> {
+    let mut kept: Vec<TermEvent> = Vec::new();
+    for e in sequence {
+        match e {
+            TermEvent::ProgramStatus(n) => {
+                let part = kept
+                    .iter()
+                    .rposition(separates_reports)
+                    .map_or(0, |i| i + 1);
+                let mut at = 0;
+                kept.retain(|k| {
+                    let i = at;
+                    at += 1;
+                    !(i >= part && matches!(k, TermEvent::ProgramStatus(r) if n.supersedes(r)))
+                });
+            }
+            TermEvent::Bell => {
+                if let Some(b) = kept
+                    .iter()
+                    .rposition(|k| matches!(k, TermEvent::Bell))
+                    .filter(|&b| !kept[b..].iter().any(separates_bells))
+                {
+                    kept.remove(b);
+                }
+            }
+            _ => {}
+        }
+        kept.push(e.clone());
+    }
+    kept
+}
+
 /// The slot's coalescing, within a batch and across a slot and the next
-/// batch, never changes what the status engine ends with (#340).
+/// batch, never changes what the status engine ends with (#340), and keeps
+/// exactly what a batch of the whole sequence keeps.
 #[test]
 fn merging_in_any_split_never_changes_what_the_status_engine_ends_with() {
     const LONGEST: u32 = 5;
@@ -623,10 +661,15 @@ fn merging_in_any_split_never_changes_what_the_status_engine_ends_with() {
                 sequence.push(alphabet[digits % alphabet.len()].clone());
                 digits /= alphabet.len();
             }
+            let kept = reference_kept(&sequence);
             for split in 0..=sequence.len() {
                 p.merge(t, sequence[..split].to_vec());
                 p.merge(t, sequence[split..].to_vec());
                 p.take(t, &mut out);
+                assert_eq!(
+                    out, kept,
+                    "{sequence:?} merged split at {split} keeps what the whole batch keeps"
+                );
                 for (name, pre) in &pre_states {
                     assert_eq!(
                         end_state(pre, &out),
