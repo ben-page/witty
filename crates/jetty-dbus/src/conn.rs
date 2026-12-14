@@ -38,10 +38,11 @@ use crossbeam_channel::{Receiver, TrySendError, bounded};
 
 use self::handshake::{authenticate, connect, handshake_error, hello};
 pub(crate) use self::shared::{Delivery, Sink};
-use self::shared::{Shared, State, Subscription, lock};
+use self::shared::{Shared, State, Subscription};
 use self::threads::{dispatch_loop, read_loop};
 use crate::proxy::Proxy;
 use crate::rule::BUS_NAME;
+use crate::sync::lock;
 use crate::{
     BusAddress, DbusError, MatchRule, Message, MessageType, ObjectHandler, Signature, Value,
     session_addresses,

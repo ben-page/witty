@@ -21,11 +21,12 @@ use std::io::{BufRead, BufReader, Read, Write};
 use std::net::Shutdown;
 use std::os::unix::net::UnixStream;
 use std::sync::atomic::{AtomicU32, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex};
 use std::thread;
 
 use crate::object::error_name;
 use crate::rule::BUS_NAME;
+use crate::sync::lock;
 use crate::{
     Connection, DbusError, Message, MessageType, Reply, RequestNameReply, Signature, Value,
     request_name,
@@ -35,10 +36,6 @@ use crate::{
 const FAKE_UID: u32 = 1000;
 /// The GUID the fake bus reports after authentication.
 const GUID: &str = "0123456789abcdef0123456789abcdef";
-
-fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
-    m.lock().unwrap_or_else(PoisonError::into_inner)
-}
 
 #[derive(Debug)]
 struct Client {

@@ -11,7 +11,7 @@
 //! (Plasma does before `Activate`). A token provided at most 100 ms before the event goes with it; otherwise the
 //! event carries no token. Events are never held back waiting for one.
 
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError, TryLockError};
+use std::sync::{Arc, Mutex, TryLockError};
 use std::thread;
 use std::time::Duration;
 
@@ -22,6 +22,7 @@ use crate::bus::OwnerChange;
 use crate::conn::bus_method;
 use crate::dbusmenu::{DBUSMENU_INTERFACE, MENU_PATH, MenuBar};
 use crate::proxy::Proxy;
+use crate::sync::lock;
 use crate::token::{Clock, Pairing, system_clock};
 use crate::{
     AppIdentity, Connection, DbusError, MenuItem, PROPERTIES_INTERFACE, RequestNameReply, Value,
@@ -404,11 +405,6 @@ fn watch_the_watcher(
             recv(stop) -> _ => return,
         }
     }
-}
-
-/// Locks `m`, recovering the data if a holder panicked (every critical section here leaves it consistent).
-fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
-    m.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 mod objects;

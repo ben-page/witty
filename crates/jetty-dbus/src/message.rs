@@ -3,7 +3,18 @@
 //! Layout: byte order (`l` or `B`), type, flags, version 1, body length (u32), serial (u32), then the header fields
 //! `a(yv)` (whose length is the u32 at offset 12), padding to 8, and the body.
 
-use crate::value::{Type, is_object_path};
+mod header;
+mod names;
+
+#[cfg(unix)]
+pub(crate) use self::header::frame_length;
+use self::header::{
+    FIELD_DESTINATION, FIELD_ERROR_NAME, FIELD_INTERFACE, FIELD_MEMBER, FIELD_PATH,
+    FIELD_REPLY_SERIAL, FIELD_SENDER, FIELD_SIGNATURE, FIELD_UNIX_FDS, FIXED_HEADER, FixedHeader,
+    NO_REPLY_EXPECTED, header_field_signature, header_fields_type,
+};
+use self::names::{is_bus_name, is_interface_name, is_member_name};
+use crate::value::is_object_path;
 use crate::wire::{Decoder, Encoder, decode_values, encode_body, too_large};
 use crate::{DbusError, Signature, Value};
 
@@ -19,23 +30,6 @@ pub const MAX_ARRAY: usize = 1 << 16;
 /// about 9 MB of values (plus the vectors' growth slack). A byte array (`ay`) is one value, so a full set of tray
 /// icon pixmaps (`a(iiay)`, 16 to 128 px ARGB32) is a few dozen values however many bytes it holds.
 pub const MAX_VALUES: usize = MAX_MESSAGE / 8;
-
-/// The fixed part of the header: everything before the header fields' contents.
-const FIXED_HEADER: usize = 16;
-/// The longest bus, interface, member or error name.
-const MAX_NAME: usize = 255;
-/// Header flag: the sender expects no reply.
-const NO_REPLY_EXPECTED: u8 = 0x1;
-
-const FIELD_PATH: u8 = 1;
-const FIELD_INTERFACE: u8 = 2;
-const FIELD_MEMBER: u8 = 3;
-const FIELD_ERROR_NAME: u8 = 4;
-const FIELD_REPLY_SERIAL: u8 = 5;
-const FIELD_DESTINATION: u8 = 6;
-const FIELD_SENDER: u8 = 7;
-const FIELD_SIGNATURE: u8 = 8;
-const FIELD_UNIX_FDS: u8 = 9;
 
 /// A message's type.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -197,12 +191,14 @@ impl Message {
     /// required field or an invalid name or path; what [`decode_body`](crate::decode_body) returns for the body;
     /// [`DbusError::TooManyValues`] when the header and body together hold more than [`MAX_VALUES`] values.
     pub fn decode(bytes: &[u8]) -> Result<(Message, usize), DbusError> {
-        let total =
-            Self::needed(bytes)?.ok_or(DbusError::Truncated("fewer than 16 bytes of header"))?;
+        if bytes.len() < FIXED_HEADER {
+            return Err(DbusError::Truncated("fewer than 16 bytes of header"));
+        }
+        let fixed = FixedHeader::read(bytes)?;
+        let total = fixed.total;
         let bytes = bytes
             .get(..total)
             .ok_or(DbusError::Truncated("an incomplete message"))?;
-        let fixed = FixedHeader::read(bytes)?;
         let kind = match MessageType::from_code(fixed.kind) {
             Some(kind) => kind,
             None if fixed.kind == 0 => return Err(DbusError::Malformed("message type 0")),
@@ -397,145 +393,4 @@ impl Message {
         }
         Ok(())
     }
-}
-
-/// The fixed 16 bytes, checked: byte order, version, and a total length within [`MAX_MESSAGE`].
-struct FixedHeader {
-    big_endian: bool,
-    kind: u8,
-    flags: u8,
-    serial: u32,
-    /// Where the header fields end (before the padding to the body).
-    fields_end: usize,
-    /// The whole message's length.
-    total: usize,
-}
-
-impl FixedHeader {
-    fn read(bytes: &[u8]) -> Result<Self, DbusError> {
-        let raw = RawHeader::read(bytes)?;
-        let cap = MAX_MESSAGE as u64;
-        if raw.total > cap {
-            return Err(DbusError::TooLarge {
-                what: "message length",
-                len: raw.total,
-                cap,
-            });
-        }
-        // Both fit in usize: they are at most MAX_MESSAGE.
-        let to_usize = |v: u64| {
-            usize::try_from(v).map_err(|_| DbusError::TooLarge {
-                what: "message length",
-                len: v,
-                cap,
-            })
-        };
-        Ok(Self {
-            big_endian: raw.big_endian,
-            kind: raw.kind,
-            flags: raw.flags,
-            serial: raw.serial,
-            fields_end: to_usize(raw.fields_end)?,
-            total: to_usize(raw.total)?,
-        })
-    }
-}
-
-/// The fixed 16 bytes with the lengths as given, before any cap.
-struct RawHeader {
-    big_endian: bool,
-    kind: u8,
-    flags: u8,
-    serial: u32,
-    fields_end: u64,
-    total: u64,
-}
-
-impl RawHeader {
-    fn read(bytes: &[u8]) -> Result<Self, DbusError> {
-        let Some(&[order, kind, flags, version, ..]) = bytes.get(..FIXED_HEADER) else {
-            return Err(DbusError::Truncated("fewer than 16 bytes of header"));
-        };
-        let big_endian = match order {
-            b'l' => false,
-            b'B' => true,
-            _ => return Err(DbusError::Malformed("an unknown byte order")),
-        };
-        if version != 1 {
-            return Err(DbusError::Malformed("an unknown protocol version"));
-        }
-        let mut decoder = Decoder::new(bytes, 4, big_endian);
-        let body_len = u64::from(decoder.u32()?);
-        let serial = decoder.u32()?;
-        let fields_len = u64::from(decoder.u32()?);
-        // u64 cannot overflow: at most 16 + 2^32 + 7 + 2^32.
-        let fields_end = 16 + fields_len;
-        let total = fields_end.next_multiple_of(8) + body_len;
-        Ok(Self {
-            big_endian,
-            kind,
-            flags,
-            serial,
-            fields_end,
-            total,
-        })
-    }
-}
-
-/// A frame's whole length from its first 16 bytes, without the [`MAX_MESSAGE`] cap, so a reader can skip a frame
-/// too large to decode without storing it.
-///
-/// # Errors
-/// [`DbusError::Truncated`] below 16 bytes; [`DbusError::Malformed`] for an unknown byte order or protocol version
-/// (nothing after such a prefix can be trusted to start a frame).
-pub(crate) fn frame_length(prefix: &[u8]) -> Result<u64, DbusError> {
-    RawHeader::read(prefix).map(|h| h.total)
-}
-
-/// `a(yv)`
-fn header_fields_type() -> Type {
-    Type::Array(Box::new(Type::Struct(vec![Type::Byte, Type::Variant])))
-}
-
-/// `(yv)`
-fn header_field_signature() -> Signature {
-    Signature::of(&Type::Struct(vec![Type::Byte, Type::Variant]))
-}
-
-/// One element of a dotted name: `[A-Za-z0-9_]` (plus `-` when `dash`), non-empty, and not starting with a digit
-/// unless `digit_first`.
-fn is_name_element(e: &str, dash: bool, digit_first: bool) -> bool {
-    let ok_byte = |b: u8| b.is_ascii_alphanumeric() || b == b'_' || (dash && b == b'-');
-    match e.as_bytes().first() {
-        None => false,
-        Some(first) if first.is_ascii_digit() && !digit_first => false,
-        Some(_) => e.bytes().all(ok_byte),
-    }
-}
-
-/// An interface or error name: two or more elements separated by `.`, at most 255 bytes.
-fn is_interface_name(s: &str) -> bool {
-    s.len() <= MAX_NAME
-        && s.split('.').count() >= 2
-        && s.split('.').all(|e| is_name_element(e, false, false))
-}
-
-/// A member name: one element, at most 255 bytes.
-fn is_member_name(s: &str) -> bool {
-    s.len() <= MAX_NAME && is_name_element(s, false, false)
-}
-
-/// A unique (`:1.42`) or well-known (`org.kde.StatusNotifierWatcher`) bus name, at most 255 bytes.
-fn is_bus_name(s: &str) -> bool {
-    if s.len() > MAX_NAME {
-        return false;
-    }
-    let (rest, digit_first) = match s.strip_prefix(':') {
-        Some(rest) => (rest, true),
-        None => (s, false),
-    };
-    rest.split('.').count() >= 2
-        && rest
-            .split('.')
-            .all(|e| is_name_element(e, true, digit_first))
 }

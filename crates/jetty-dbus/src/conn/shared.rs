@@ -7,12 +7,13 @@ use std::mem;
 use std::net::Shutdown;
 use std::os::unix::net::UnixStream;
 use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
-use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Condvar, Mutex};
 
 use crossbeam_channel::{Receiver, Sender};
 
 use super::bus_method;
 use crate::rule::{BUS_NAME, owner_rule};
+use crate::sync::lock;
 use crate::{DbusError, MatchRule, Message, ObjectHandler, Value};
 
 /// What a subscription does with a matching signal.
@@ -123,11 +124,6 @@ pub(super) struct Shared {
     pub(super) closed_tx: Mutex<Option<Sender<()>>>,
     /// The receiving end handed out by [`Connection::closed`](super::Connection::closed).
     pub(super) closed_rx: Receiver<()>,
-}
-
-/// Locks `m`, recovering the data if a holder panicked (every critical section here leaves it consistent).
-pub(super) fn lock<T: ?Sized>(m: &Mutex<T>) -> MutexGuard<'_, T> {
-    m.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 impl Shared {

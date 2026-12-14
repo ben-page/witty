@@ -46,6 +46,7 @@ mod rule;
 mod settings;
 #[cfg(unix)]
 mod sni;
+mod sync;
 #[cfg(all(unix, feature = "testing"))]
 pub mod testing;
 mod token;

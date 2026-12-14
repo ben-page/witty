@@ -2,9 +2,10 @@
 
 use std::sync::PoisonError;
 
-use super::shared::{OwnerWatch, WatchPhase, lock};
+use super::shared::{OwnerWatch, WatchPhase};
 use super::{BUS_CALL_TIMEOUT, Connection, bus_method};
 use crate::rule::owner_rule;
+use crate::sync::lock;
 use crate::{DbusError, Value};
 
 /// The bus's error for `GetNameOwner` on a name nobody owns.

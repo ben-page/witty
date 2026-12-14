@@ -11,9 +11,10 @@ use std::sync::Arc;
 use crossbeam_channel::{Receiver, Sender, TrySendError};
 
 use super::describe;
-use super::shared::{Delivery, Shared, State, lock, owner_in};
+use super::shared::{Delivery, Shared, State, owner_in};
 use crate::message::frame_length;
 use crate::object::error_name;
+use crate::sync::lock;
 use crate::value::Type;
 use crate::{DbusError, MAX_MESSAGE, Message, MessageType, Reply, Signature, Value};
 
