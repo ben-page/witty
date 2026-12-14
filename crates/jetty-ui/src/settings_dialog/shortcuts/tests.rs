@@ -45,13 +45,6 @@ fn fixture_with(keys: &str, notes: Option<&str>, menus: &str) -> String {
     )
 }
 
-fn default_chord(a: Action) -> Option<Chord> {
-    default_bindings()
-        .into_iter()
-        .find(|(_, x)| *x == a)
-        .map(|(c, _)| c)
-}
-
 #[test]
 fn every_action_is_in_one_group() {
     let groups = action_groups();
@@ -264,11 +257,8 @@ fn rebase_drops_an_edit_the_new_file_clashes_with() {
         s.set(b, Action::Find, Some(c("ctrl+shift+k")));
         s.set(b, Action::NewTab, Some(c("ctrl+alt+t")));
     });
-    let new = loaded(&fixture_with(
-        "",
-        Some("ctrl+shift+k"),
-        r#"["ctrl", "alt"]"#,
-    ));
+    let new_text = fixture_with("", Some("ctrl+shift+k"), r#"["ctrl", "alt"]"#);
+    let new = loaded(&new_text);
     d.rebase(new.clone());
     assert!(!d.shortcuts().is_changed(Action::Find));
     assert_eq!(
@@ -281,7 +271,7 @@ fn rebase_drops_an_edit_the_new_file_clashes_with() {
     );
     // The other edit stays, and the candidate loads clean.
     assert!(d.shortcuts().is_changed(Action::NewTab));
-    let text = edit_text(Path::new("config.toml"), "", &d.edits()).expect("the edit");
+    let text = edit_text(Path::new("config.toml"), &new_text, &d.edits()).expect("the edit");
     let _ = loaded(&text);
     // The note stays until the row's next edit.
     d.rebase(new.clone());

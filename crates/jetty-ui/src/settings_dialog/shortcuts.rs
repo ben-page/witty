@@ -10,9 +10,9 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use jetty_config::{
-    Action, Chord, ChordCheck, MenuSettings, SettingEdit, SettingValue, Settings, ShortcutOwner,
-    bindings, check_chord, default_bindings, key_edit, menu_chord_holders, set_action_chord,
-    set_profile_shortcut,
+    Action, Chord, ChordCheck, MenuSettings, PROFILE_SHORTCUT_KEY, SettingEdit, SettingValue,
+    Settings, ShortcutOwner, bindings, check_chord, default_bindings, key_edit, menu_chord_holders,
+    set_action_chord, set_profile_shortcut,
 };
 
 use super::draft::Draft;
@@ -27,9 +27,6 @@ pub(crate) const MENU_CHORD_MODIFIERS: &str = "menus.chord_modifiers";
 /// The note on the menu chord modifiers row when a reload undid its change.
 pub(crate) const MENU_CHORDS_NOTE: &str =
     "config.toml now has shortcuts that would be menu chords; your change was undone.";
-
-/// The key a profile's own shortcut is written under.
-const PROFILE_SHORTCUT: &str = "profiles.shortcut";
 
 /// The title of the group of actions no bar menu holds.
 const OTHER: &str = "Other";
@@ -82,6 +79,12 @@ fn file_chord(s: &Settings, a: Action) -> Option<Chord> {
         .into_iter()
         .find(|(_, x)| *x == a)
         .map(|(c, _)| c)
+}
+
+/// The chord `a` has by default (`None`: unbound by default).
+#[cfg(test)]
+pub(crate) fn default_chord(a: Action) -> Option<Chord> {
+    file_chord(&Settings::default(), a)
 }
 
 /// Shortcut edits over a base `Settings`, none applied until Save: a chord
@@ -179,7 +182,7 @@ impl ShortcutDraft {
             .automatic
             .iter()
             .filter(|name| base.profiles.iter().any(|p| p.name == **name))
-            .map(|name| SettingEdit::in_profile(name, PROFILE_SHORTCUT, None));
+            .map(|name| SettingEdit::in_profile(name, PROFILE_SHORTCUT_KEY, None));
         actions.chain(profiles).collect()
     }
 
@@ -299,6 +302,8 @@ pub(crate) fn owner_name(owner: ShortcutOwner, s: &Settings) -> String {
             "New Tab: {}",
             s.profiles.get(i).map_or("", |p| p.name.as_str())
         ),
+        // Unreachable today: `ShortcutOwner` is `#[non_exhaustive]`, so a
+        // match outside `jetty-config` needs this arm.
         other => format!("{other:?}"),
     }
 }

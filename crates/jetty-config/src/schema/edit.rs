@@ -46,6 +46,9 @@ impl SettingValue {
     }
 }
 
+/// The key of a profile's own shortcut, for [`SettingEdit::in_profile`].
+pub const PROFILE_SHORTCUT_KEY: &str = "profiles.shortcut";
+
 /// One edit to the config file: set a key, or remove it.
 #[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]

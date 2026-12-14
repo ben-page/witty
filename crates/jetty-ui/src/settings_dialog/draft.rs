@@ -250,17 +250,13 @@ mod tests {
         // No reload undid anything.
         assert_eq!(d.note(NoteRow::Action(Action::NewTab)), None);
         assert_eq!(d.note(NoteRow::Entry("tabs.style")), None);
-        d.shortcuts_mut()
-            .set(&base, Action::NewTab, base_chord(Action::NewTab));
+        d.shortcuts_mut().set(
+            &base,
+            Action::NewTab,
+            crate::settings_dialog::shortcuts::default_chord(Action::NewTab),
+        );
         d.set(e("tabs.style"), s("wrap"));
         assert!(!d.is_dirty());
-    }
-
-    fn base_chord(a: Action) -> Option<jetty_config::Chord> {
-        jetty_config::default_bindings()
-            .into_iter()
-            .find(|(_, x)| *x == a)
-            .map(|(c, _)| c)
     }
 
     #[test]

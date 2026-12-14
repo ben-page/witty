@@ -1,12 +1,9 @@
 //! The settings dialog's pending Save: the Save the file has not answered yet,
 //! held by the window, and the methods that send, hold, take and compare it.
 
-use jetty_config::{Action, SettingEdit, Settings, entry};
+use jetty_config::{Action, PROFILE_SHORTCUT_KEY, SettingEdit, Settings, entry};
 
 use super::{SettingsState, next_font_px};
-
-/// The key of a profile's own shortcut in a profile edit.
-const PROFILE_SHORTCUT: &str = "profiles.shortcut";
 
 /// A Save the file has not answered yet. The window holds it, not the
 /// dialog, so it applies whatever becomes of the dialog that saved; the
@@ -130,7 +127,7 @@ impl SettingsState {
 /// a catalogue entry.
 fn put_back(s: &mut Settings, base: &Settings, edit: &SettingEdit) {
     if let Some(name) = &edit.profile {
-        if edit.key == PROFILE_SHORTCUT
+        if edit.key == PROFILE_SHORTCUT_KEY
             && let Some(was) = base.profiles.iter().find(|p| p.name == *name)
         {
             for p in s.profiles.iter_mut().filter(|p| p.name == *name) {
