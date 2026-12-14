@@ -47,8 +47,8 @@ If `config.toml` changes while the dialog is open (you edit it by hand, or anoth
 changed show the new values; your changed rows keep your edits. Save writes only the rows you changed, so it never
 undoes another change to the file. Each window's dialog keeps its own edits.
 
-The dialog edits every single-value setting, `shell`, `links.editor`, `font.fallbacks` and, on its Shortcuts page,
-`[keys]`. `[[profiles]]` and `menus.chord_modifiers` stay in the file for now.
+The dialog edits every single-value setting, `shell`, `links.editor`, `font.fallbacks`, `menus.chord_modifiers` and,
+on its Shortcuts page, `[keys]`. `[[profiles]]` stays in the file for now.
 
 The Shortcuts page lists every action under the menu that holds it (File, Edit, Pane, Tab, Workspace, Help, then Other
 for the actions no menu holds), each with its shortcut, or None. The filter above the list keeps the actions whose
@@ -242,7 +242,7 @@ to resize.
 | Setting | Default | Range |
 |---|---|---|
 | `alt_tap` | `true` | `true` or `false`; a lone Alt tap enters menu mode |
-| `chord_modifiers` | `["ctrl", "alt"]` | `["ctrl", "alt"]`, `["ctrl"]`, `["alt"]` or `[]`; Ctrl or Alt plus a menu letter opens that menu; edited in the file only |
+| `chord_modifiers` | `["ctrl", "alt"]` | `["ctrl", "alt"]`, `["ctrl"]`, `["alt"]` or `[]`; Ctrl or Alt plus a menu letter opens that menu; Settings > Keyboard > Menu shortcut keys, which asks before clearing shortcuts it would make menu chords ([keyboard](keyboard.md#settings)) |
 | `hints` | `"always"` | `"always"` or `"never"`; `never`: menu letters show only in menus opened from the keyboard and in the bar while menu mode is on |
 | `position` | `"top"` | `"top"` or `"bottom"`; at the bottom the menu bar is the window's bottom strip and menus open upward |
 

@@ -1022,3 +1022,206 @@ fn reset_is_hidden_while_the_page_is_read_only() {
     let out = app.show_dialog(big(), 1, Vec::new());
     assert!(has_reset(&app, &out, &name(Action::NewTab)));
 }
+
+// The Menu shortcut keys row on the Keyboard page.
+
+/// The menu chord modifiers' key.
+const MODIFIERS: &str = "menus.chord_modifiers";
+/// The row's label.
+const MENU_KEYS: &str = "Menu shortcut keys";
+/// The row's hint while `[keys]` or `[[profiles]]` has an error.
+const MENU_KEYS_LOCKED: &str = "Not editable while [keys] or [[profiles]] has an error";
+/// What ticking Alt over [`ALT_HOLDERS`] asks.
+const CLEAR_ALT: &str = "Alt+F, Alt+W are used by Find, New Tab: Notes. Clear them?";
+
+/// Ctrl alone opens menus; Find is Alt+F and Notes' shortcut Alt+W.
+fn alt_holders() -> String {
+    format!(
+        "[menus]\nchord_modifiers = [\"ctrl\"]\n\n[keys]\nfind = \"alt+f\"\n\n{}",
+        PROFILES.replace("ctrl+shift+k", "alt+w")
+    )
+}
+
+/// An app with the dialog open on the Keyboard page over `settings`.
+fn keyboard_app(settings: Settings) -> ClientApp {
+    let mut app = ClientApp::for_test();
+    assert!(app.open_dialog(dialog_with(settings, |d| {
+        d.category = Category::Keyboard;
+    })));
+    app
+}
+
+/// The draft's menu chord modifiers.
+fn modifiers_of(app: &mut ClientApp) -> SettingValue {
+    let e = entry(MODIFIERS).expect("the Menu shortcut keys entry");
+    the_dialog(app).draft.value(e)
+}
+
+/// The modifiers `words` as the draft holds them.
+fn flags(words: &[&str]) -> SettingValue {
+    SettingValue::List(words.iter().map(|w| (*w).to_owned()).collect())
+}
+
+/// Clicks the Menu shortcut keys row's box named `flag` (`Ctrl`, `Alt`).
+fn tick(app: &mut ClientApp, flag: &str) {
+    let out = app.show_dialog(big(), 4, Vec::new());
+    let at = in_pane(app, &out, flag).center();
+    click(app, big(), at);
+}
+
+#[test]
+fn ticking_alt_over_an_alt_letter_binding_asks_first() {
+    for clear in [false, true] {
+        let mut app = keyboard_app(loaded(&alt_holders()));
+        let out = app.show_dialog(big(), 4, Vec::new());
+        let label = in_pane(&app, &out, MENU_KEYS);
+        assert!(!pane_has(&app, &out, CLEAR_ALT));
+        tick(&mut app, "Alt");
+        let out = app.show_dialog(big(), 1, Vec::new());
+        assert!(pane_has(&app, &out, CLEAR_ALT), "asked");
+        assert!(!the_dialog(&mut app).draft.is_dirty(), "asked, not changed");
+        assert_eq!(modifiers_of(&mut app), flags(&["ctrl"]), "Alt unticked");
+        // Under the row: nothing above it moves.
+        assert_eq!(in_pane(&app, &out, MENU_KEYS), label);
+        assert!(text(&out, CLEAR_ALT).1.top() > label.bottom());
+        let answer = if clear { "Clear" } else { "Cancel" };
+        let at = question_button(&out, CLEAR_ALT, answer).center();
+        click(&mut app, big(), at);
+        let out = app.show_dialog(big(), 1, Vec::new());
+        assert!(!pane_has(&app, &out, CLEAR_ALT), "answered");
+        if !clear {
+            assert!(!the_dialog(&mut app).draft.is_dirty(), "Cancel: nothing");
+            assert_eq!(modifiers_of(&mut app), flags(&["ctrl"]));
+            continue;
+        }
+        assert_eq!(modifiers_of(&mut app), flags(&["ctrl", "alt"]));
+        let d = the_dialog(&mut app);
+        let (sc, base) = (d.draft.shortcuts(), d.draft.base());
+        assert_eq!(sc.chord(base, Action::Find), None);
+        let edits = d.draft.edits();
+        assert!(
+            edits.iter().any(|e| e.profile.as_deref() == Some("Notes")
+                && e.key == "profiles.shortcut"
+                && e.value.is_none()),
+            "Notes is Automatic: {edits:?}"
+        );
+        assert_eq!(key_edit_of(&mut app, "keys.find"), Some(line("none")));
+    }
+}
+
+#[test]
+fn unticking_never_asks() {
+    let mut app = keyboard_app(Settings::default());
+    assert_eq!(modifiers_of(&mut app), flags(&["ctrl", "alt"]));
+    tick(&mut app, "Ctrl");
+    let out = app.show_dialog(big(), 1, Vec::new());
+    assert!(the_dialog(&mut app).question.is_none(), "no question");
+    assert!(!pane_has(&app, &out, "Clear"));
+    assert_eq!(modifiers_of(&mut app), flags(&["alt"]));
+    // Unticking Alt too: chords off, written as an empty list.
+    tick(&mut app, "Alt");
+    assert_eq!(modifiers_of(&mut app), flags(&[]));
+    let edit = the_dialog(&mut app)
+        .draft
+        .edits()
+        .into_iter()
+        .find(|e| e.key == MODIFIERS)
+        .expect("the modifiers edit");
+    assert_eq!(edit.value, Some(flags(&[])));
+}
+
+#[test]
+fn the_row_is_read_only_while_keys_or_profiles_has_an_error() {
+    for key in ["keys", "profiles"] {
+        let mut app = keyboard_app(loaded(&alt_holders()));
+        let error = load_error(3, key, &format!("{key} is broken"));
+        app.settings
+            .set_errors(vec![SettingsFileError::from(&error)]);
+        let out = app.show_dialog(big(), 4, Vec::new());
+        assert!(pane_has(&app, &out, MENU_KEYS_LOCKED), "{key}: the hint");
+        let hint = entry(MODIFIERS).and_then(|e| e.hint).expect("a hint");
+        assert!(!pane_has(&app, &out, hint), "{key}: not the usual hint");
+        for flag in ["Ctrl", "Alt"] {
+            tick(&mut app, flag);
+        }
+        let out = app.show_dialog(big(), 1, Vec::new());
+        assert!(!the_dialog(&mut app).draft.is_dirty(), "{key}: no change");
+        assert!(!pane_has(&app, &out, CLEAR_ALT), "{key}: no question");
+        // Editable again.
+        app.settings.set_errors(Vec::new());
+        let out = app.show_dialog(big(), 1, Vec::new());
+        assert!(pane_has(&app, &out, hint), "{key}: the usual hint again");
+        tick(&mut app, "Ctrl");
+        assert_eq!(modifiers_of(&mut app), flags(&[]), "{key}");
+    }
+}
+
+#[test]
+fn a_saved_clear_loads() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let (mut app, path) = saving_app(dir.path(), Some(&alt_holders()));
+    app.on_settings_loaded(read_back(&path));
+    the_dialog(&mut app).category = Category::Keyboard;
+    tick(&mut app, "Alt");
+    let out = app.show_dialog(big(), 1, Vec::new());
+    let at = question_button(&out, CLEAR_ALT, "Clear").center();
+    click(&mut app, big(), at);
+    click_button(&mut app, "Save");
+    assert!(closes(&mut app), "closes on the writer's reply");
+    let written = std::fs::read_to_string(&path).expect("the file");
+    assert!(
+        written.contains("chord_modifiers = [\"ctrl\", \"alt\"]"),
+        "{written}"
+    );
+    let back = read_back(&path);
+    assert_eq!(
+        back.menus.chord_modifiers,
+        [
+            jetty_config::ChordModifier::Ctrl,
+            jetty_config::ChordModifier::Alt
+        ]
+    );
+    assert_eq!(back.keys.0.get("find").map(String::as_str), Some("none"));
+    let notes = back
+        .profiles
+        .iter()
+        .find(|p| p.name == "Notes")
+        .expect("Notes");
+    assert_eq!(notes.shortcut, None);
+}
+
+#[test]
+fn the_search_finds_the_row_and_its_question() {
+    let mut app = keyboard_app(loaded(&alt_holders()));
+    the_dialog(&mut app).query = "menu shortcut".into();
+    tick(&mut app, "Alt");
+    let out = app.show_dialog(big(), 1, Vec::new());
+    assert!(pane_has(&app, &out, CLEAR_ALT), "asked in the search too");
+    // Another page closes it.
+    the_dialog(&mut app).query.clear();
+    the_dialog(&mut app).category = Category::Appearance;
+    app.show_dialog(big(), 1, Vec::new());
+    the_dialog(&mut app).category = Category::Keyboard;
+    let out = app.show_dialog(big(), 1, Vec::new());
+    assert!(!pane_has(&app, &out, CLEAR_ALT), "a page switch closes it");
+}
+
+#[test]
+fn a_reload_that_makes_menu_chords_undoes_the_row_with_its_note() {
+    let mut app = keyboard_app(loaded(&format!(
+        "[menus]\nchord_modifiers = [\"ctrl\"]\n\n{PROFILES}"
+    )));
+    tick(&mut app, "Alt");
+    assert_eq!(modifiers_of(&mut app), flags(&["ctrl", "alt"]));
+    let feed = app.feed_settings();
+    feed.send(FileRead::Reload(Loaded::new(
+        loaded(&alt_holders()),
+        Vec::new(),
+    )));
+    app.reload_settings();
+    let out = app.show_dialog(big(), 2, Vec::new());
+    let note = "config.toml now has shortcuts that would be menu chords; your change was undone.";
+    assert!(pane_has(&app, &out, note), "{note}");
+    assert_eq!(modifiers_of(&mut app), flags(&["ctrl"]));
+    assert!(!the_dialog(&mut app).draft.is_dirty());
+}

@@ -14,9 +14,10 @@
 //! the writer's answers and a failed Save. `page` draws the right-hand
 //! page of rows, `controls` one row's control, `drop_down` the drop-down of
 //! names, `editors` the text fields kept as typed, with their messages,
-//! `shortcuts_page` the Shortcuts page, and `recorder` the recording of a
+//! `shortcuts_page` the Shortcuts page, `recorder` the recording of a
 //! shortcut from the keyboard: the recorder, its chord button and the
-//! question asked under a row.
+//! question asked under a row, and `menu_keys` the Menu shortcut keys row's
+//! own rule.
 
 use jetty_config::{Category, Entry, Settings, entry};
 use jetty_protocol::{ClientMsg, LaunchPlace};
@@ -36,6 +37,7 @@ mod controls;
 mod draw;
 mod drop_down;
 mod editors;
+mod menu_keys;
 mod page;
 mod prompt;
 mod recorder;

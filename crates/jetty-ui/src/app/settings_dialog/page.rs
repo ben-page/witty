@@ -1,8 +1,10 @@
 //! The settings dialog's right-hand page: the selected category's rows, or the
 //! search's matches under their category headings, each row a label, hint and
-//! scope pill beside its control ([`super::controls`]), and the read-only
-//! Profiles page. The Shortcuts page is [`super::shortcuts_page`]; a page the
-//! search finds only by its terms shows a link to it.
+//! scope pill beside its control ([`super::controls`]), any note a reload
+//! left under its hint, and the Menu shortcut keys row's question under it
+//! ([`super::menu_keys`]); and the read-only Profiles page. The Shortcuts
+//! page is [`super::shortcuts_page`]; a page the search finds only by its
+//! terms shows a link to it.
 
 use egui::{Align, Frame, Label, Layout, Margin, RichText, ScrollArea, Sense, Ui, vec2};
 use jetty_config::{Applies, Category, Entry, Kind, Profile, entries, parse_chord};
@@ -11,11 +13,15 @@ use super::SettingsDialog;
 use super::controls::{RowCtx, control};
 use super::draw::TITLE_PT;
 use super::editors::field_message;
+use super::menu_keys::{MenuKeys, shows_menu_keys};
+use super::prompt::error_colour;
 use super::shortcuts_page::shortcuts_page;
 use crate::chords::chord_text;
 use crate::chrome::ChromeColors;
+use crate::settings_dialog::draft::NoteRow;
 use crate::settings_dialog::field_text::has_field_text;
-use crate::settings_state::SettingsFileError;
+use crate::settings_dialog::shortcuts::ShortcutQuestion;
+use crate::settings_state::{SettingsFileError, has_error_in};
 
 /// The space above and below each row, in points.
 const ROW_PAD: f32 = 9.0;
@@ -43,8 +49,9 @@ pub(super) struct PaneOutcome {
 
 /// The right pane, scrolling: the selected category's page, or the search's
 /// matches under their category headings. `errors` are the config file's
-/// at the last load, which make the Shortcuts page read-only while one is
-/// in `[keys]` or `[[profiles]]`. What the user did.
+/// at the last load, which make the Shortcuts page and the Menu shortcut
+/// keys row read-only while one is in `[keys]` or `[[profiles]]`. A question
+/// whose row the pane does not show closes. What the user did.
 pub(super) fn pane(
     ui: &mut Ui,
     d: &mut SettingsDialog,
@@ -53,11 +60,13 @@ pub(super) fn pane(
     errors: &[SettingsFileError],
 ) -> PaneOutcome {
     let searching = !d.query.trim().is_empty();
-    if !searching && d.category == Category::Shortcuts {
+    let shortcuts = !searching && d.category == Category::Shortcuts;
+    let locked = has_error_in(errors, "keys") || has_error_in(errors, "profiles");
+    close_unshown_question(d, searching, locked);
+    if shortcuts {
         return shortcuts_page(ui, d, errors, chrome);
     }
-    // Another page, or the search: a shortcut row's question closes.
-    d.question = None;
+    let mut menu_keys = MenuKeys::new(d.question.as_ref(), locked);
     // Each page keeps its own scroll position.
     let salt = ("jetty-settings-pane", d.category, searching);
     let mut changed = false;
@@ -84,6 +93,7 @@ pub(super) fn pane(
                     profiles,
                     login_shell: login_shell.as_deref(),
                     chrome,
+                    menu_keys: &mut menu_keys,
                 };
                 if results.is_empty() {
                     ui.label(RichText::new("No settings match.").color(chrome.dim));
@@ -114,6 +124,7 @@ pub(super) fn pane(
                     profiles,
                     login_shell: d.login_shell.as_deref(),
                     chrome,
+                    menu_keys: &mut menu_keys,
                 };
                 for e in entries().iter().filter(|e| e.category == c) {
                     changed |= row(ui, e, &mut cx);
@@ -130,8 +141,26 @@ pub(super) fn pane(
         d.query.clear();
     }
     PaneOutcome {
-        changed,
+        changed: menu_keys.carry_out(d) || changed,
         open_config: false,
+    }
+}
+
+/// Closes the open question if the pane does not show its row: a shortcut
+/// row's off the Shortcuts page, the Menu shortcut keys row's off its page
+/// and the search's matches, or while it is read-only (`locked`), when its
+/// Clear would write from values the file no longer says.
+fn close_unshown_question(d: &mut SettingsDialog, searching: bool, locked: bool) {
+    let shortcuts = !searching && d.category == Category::Shortcuts;
+    let shown = match d.open_question() {
+        Some(ShortcutQuestion::Replace { .. }) => shortcuts,
+        Some(ShortcutQuestion::ClearMenuChords { .. }) => {
+            !shortcuts && !locked && shows_menu_keys(d, searching)
+        }
+        None => true,
+    };
+    if !shown {
+        d.question = None;
     }
 }
 
@@ -178,10 +207,12 @@ fn scope_text(a: Applies) -> Option<&'static str> {
 }
 
 /// One setting: the changed dot, the label (with its scope pill) and the
-/// hint under it on the left, the control on the right. A list's control is
-/// a column from the row's top, as tall as the list. A text field's row
-/// keeps the space for its message under them, from the label column on.
-/// Returns whether the user edited it.
+/// hint under it on the left, then any note a reload left, the control on
+/// the right. A list's control is a column from the row's top, as tall as
+/// the list. A text field's row keeps the space for its message under them,
+/// from the label column on; the Menu shortcut keys row's open question goes
+/// there too, moving only the rows below. Returns whether the user edited
+/// it.
 fn row(ui: &mut Ui, e: &'static Entry, cx: &mut RowCtx<'_>) -> bool {
     let chrome = cx.chrome;
     let width = ui.available_width();
@@ -207,8 +238,12 @@ fn row(ui: &mut Ui, e: &'static Entry, cx: &mut RowCtx<'_>) -> bool {
                         scope_pill(ui, scope, chrome);
                     }
                 });
-                if let Some(hint) = e.hint {
+                if let Some(hint) = cx.menu_keys.hint(e) {
                     ui.add(Label::new(RichText::new(hint).size(SMALL_PT).color(chrome.dim)).wrap());
+                }
+                if let Some(note) = cx.draft.note(NoteRow::Entry(e.key)) {
+                    let colour = error_colour(chrome.dark);
+                    ui.add(Label::new(RichText::new(note).size(SMALL_PT).color(colour)).wrap());
                 }
             });
             let (height, layout) = if is_list(e.kind) {
@@ -229,6 +264,7 @@ fn row(ui: &mut Ui, e: &'static Entry, cx: &mut RowCtx<'_>) -> bool {
             field_message(ui, cx.fields.problem(e), chrome);
         });
     }
+    cx.menu_keys.question_under(ui, e, cx.draft.base(), chrome);
     ui.add_space(ROW_PAD);
     changed
 }

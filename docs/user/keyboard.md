@@ -112,7 +112,11 @@ In the `[menus]` table of `config.toml` (see [settings](settings.md)):
 
 - `alt_tap` (default `true`): an Alt tap enters menu mode. Set `false` to turn the tap off.
 - `chord_modifiers` (default `["ctrl", "alt"]`): Ctrl or Alt plus a menu's letter opens that menu. Give `["ctrl"]` to
-  leave Alt to the shell, or `[]` for no menu chords.
+  leave Alt to the shell, or `[]` for no menu chords. Settings > Keyboard > Menu shortcut keys has a box for each.
+  Ticking one that would make shortcuts menu chords (Alt while `find = "alt+f"`) asks first, under the row: "Alt+F is
+  used by Find. Clear it?" Clear ticks it and leaves those actions with None and those profiles Automatic; Cancel
+  changes nothing. Unticking never asks. While `[keys]` or `[[profiles]]` has an error in the file, the row is
+  read-only.
 - `hints` (default `"always"`): `"never"` shows no faint letters in the bar or in a menu opened with the mouse; menus
   opened from the keyboard still show their letters, and menu mode still lights the bar's. With `"never"` no room is
   kept for the letters, so the titles move aside when menu mode shows them.

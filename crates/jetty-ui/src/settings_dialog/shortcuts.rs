@@ -412,9 +412,7 @@ pub(crate) fn question_text(q: &ShortcutQuestion, s: &Settings) -> String {
 
 /// The question the menu chord modifiers `wanted` asks first: `Some` when
 /// the draft's candidate, with `wanted` as `menus.chord_modifiers`, has
-/// shortcuts that would be menu chords. `None` while the catalogue has no
-/// such entry.
-#[expect(dead_code, reason = "the Menu shortcut keys row asks it")]
+/// shortcuts that would be menu chords.
 pub(crate) fn menu_chord_question(
     draft: &Draft,
     wanted: &SettingValue,
@@ -424,6 +422,24 @@ pub(crate) fn menu_chord_question(
     let mut with = candidate.clone();
     e.write(&mut with, wanted);
     clear_question(&candidate, &with.menus, wanted)
+}
+
+/// Clear, on the menu chord modifiers question: sets the modifiers to
+/// `modifiers` and frees every chord they would make a menu chord (an
+/// action is left unbound, a profile made Automatic), in one change to the
+/// draft, so it never holds a clash. The holders are asked again of the
+/// draft as it is now.
+pub(crate) fn clear_menu_chords(draft: &mut Draft, modifiers: &SettingValue) {
+    let Some(e) = jetty_config::entry(MENU_CHORD_MODIFIERS) else {
+        return;
+    };
+    let holders: Vec<ShortcutOwner> = match menu_chord_question(draft, modifiers) {
+        Some(ShortcutQuestion::ClearMenuChords { holders, .. }) => {
+            holders.into_iter().map(|(_, owner)| owner).collect()
+        }
+        _ => Vec::new(),
+    };
+    draft.set_freeing(e, modifiers.clone(), &holders);
 }
 
 /// The clear question for `candidate` under `menus` (`modifiers`, the value

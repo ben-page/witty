@@ -1,8 +1,10 @@
 //! One settings row's control: a switch, a segmented choice, a drop-down
 //! (drawn by [`super::drop_down`]), a text field or a list of fonts (a
 //! command's, an editor template's and the font list drawn by
-//! [`super::editors`]), a number, or a slider with its number, each showing
-//! the draft's value and returning a value only when the user picked one.
+//! [`super::editors`]), a number, a slider with its number, or a box per
+//! flag, each showing the draft's value and returning a value only when the
+//! user picked one. The Menu shortcut keys row's own rule is
+//! [`super::menu_keys`]'s.
 
 use std::borrow::Cow;
 
@@ -16,6 +18,7 @@ use jetty_render::FontFamilies;
 use super::draw::RADIUS;
 use super::drop_down::{drop_down, names};
 use super::editors::{font_list, text_field};
+use super::menu_keys::MenuKeys;
 use crate::chrome::{ChromeColors, EDGE_W, field_look};
 use crate::settings_dialog::draft::Draft;
 use crate::settings_dialog::field_text::{FieldTexts, has_field_text, parse_entry_text};
@@ -33,6 +36,8 @@ const FIRST_PROFILE: &str = "First profile";
 const LOGIN_SHELL: &str = "Your login shell";
 /// The automatic editor's placeholder.
 const AUTOMATIC: &str = "Automatic";
+/// The space between a flag's box and the next one's, in points.
+const FLAG_GAP: f32 = 14.0;
 
 /// What a row draws with: the draft it edits, the text fields' texts, and
 /// what the controls list or name.
@@ -49,6 +54,8 @@ pub(super) struct RowCtx<'a> {
     pub(super) login_shell: Option<&'a str>,
     /// The dialog's colours.
     pub(super) chrome: &'a ChromeColors,
+    /// The Menu shortcut keys row's state.
+    pub(super) menu_keys: &'a mut MenuKeys,
 }
 
 /// The control for `e`'s kind, showing the draft's value. A value the user
@@ -129,6 +136,11 @@ pub(super) fn control(ui: &mut Ui, e: &'static Entry, cx: &mut RowCtx<'_>) -> bo
             text_value(ui, now, max_bytes, chrome)
         }
         (Kind::FontList { max }, SettingValue::List(now)) => font_list(ui, e, now, max, cx),
+        (Kind::Flags(flags), SettingValue::List(now)) => {
+            let enabled = !cx.menu_keys.locks(e);
+            ui.add_enabled_ui(enabled, |ui| flags_value(ui, flags, now, chrome))
+                .inner
+        }
         (k, _) if has_field_text(k) => {
             let placeholder = placeholder(e.kind, cx.login_shell);
             let field = cx.fields.field(e, &value);
@@ -141,11 +153,48 @@ pub(super) fn control(ui: &mut Ui, e: &'static Entry, cx: &mut RowCtx<'_>) -> bo
     };
     match picked {
         Some(v) if v != value => {
+            if cx.menu_keys.asks_first(e, cx.draft, &v) {
+                return false;
+            }
             cx.draft.set(e, v);
             true
         }
         _ => false,
     }
+}
+
+/// A box per flag, each with its display name, ticked when `now` holds its
+/// file value; the flags picked, in `flags`' order, when one was clicked.
+fn flags_value(
+    ui: &mut Ui,
+    flags: &[(&'static str, &'static str)],
+    now: &[String],
+    chrome: &ChromeColors,
+) -> Option<SettingValue> {
+    let holds = |v: &str| now.iter().any(|n| n == v);
+    ui.spacing_mut().item_spacing.x = FLAG_GAP;
+    // The box takes a framed button's quiet fill.
+    let w = &mut ui.visuals_mut().widgets;
+    w.inactive.bg_fill = chrome.button;
+    w.hovered.bg_fill = chrome.button_hover;
+    w.active.bg_fill = chrome.active;
+    let mut clicked = None;
+    // The control column is right to left: the last flag is added first,
+    // so they read left to right.
+    for &(value, name) in flags.iter().rev() {
+        let mut on = holds(value);
+        if ui.checkbox(&mut on, name).changed() {
+            clicked = Some((value, on));
+        }
+    }
+    let (flag, on) = clicked?;
+    let picked = flags
+        .iter()
+        .map(|(v, _)| *v)
+        .filter(|v| if *v == flag { on } else { holds(v) })
+        .map(str::to_owned)
+        .collect();
+    Some(SettingValue::List(picked))
 }
 
 /// The hint an empty text field of `kind` shows: the login shell a blank

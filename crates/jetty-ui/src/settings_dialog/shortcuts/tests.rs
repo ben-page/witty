@@ -362,6 +362,87 @@ fn rebase_drops_a_modifiers_edit_that_would_make_menu_chords() {
     assert!(sc.rebase(&clash, Some(&alt)), "no modifiers: no menu chord");
 }
 
+/// The menu chord modifiers `words` as the catalogue holds them.
+fn modifiers(words: &[&str]) -> SettingValue {
+    SettingValue::List(words.iter().map(|w| (*w).to_owned()).collect())
+}
+
+/// The menu chord modifiers' catalogue entry.
+fn modifiers_entry() -> &'static jetty_config::Entry {
+    jetty_config::entry(MENU_CHORD_MODIFIERS).expect("the Menu shortcut keys entry")
+}
+
+#[test]
+fn a_reload_keeps_a_ticked_alt_unless_it_would_make_menu_chords() {
+    let e = modifiers_entry();
+    let both = modifiers(&["ctrl", "alt"]);
+    let mut d = Draft::new(loaded(&fixture_with("", None, r#"["ctrl"]"#)));
+    d.set(e, both.clone());
+    // The file binds Find to Alt+Shift+F: no menu chord, the edit stays.
+    d.rebase(loaded(&fixture_with(
+        "find = \"alt+shift+f\"",
+        None,
+        r#"["ctrl"]"#,
+    )));
+    assert!(d.is_changed(e));
+    assert_eq!(d.value(e), both);
+    assert_eq!(d.note(NoteRow::Entry(MENU_CHORD_MODIFIERS)), None);
+    // Now to Alt+F, which ticking Alt would make the File menu's chord.
+    let clash = loaded(&fixture_with("find = \"alt+f\"", None, r#"["ctrl"]"#));
+    d.rebase(clash.clone());
+    assert!(!d.is_changed(e), "the edit is undone");
+    assert_eq!(d.value(e), modifiers(&["ctrl"]));
+    assert_eq!(
+        d.note(NoteRow::Entry(MENU_CHORD_MODIFIERS)),
+        Some(MENU_CHORDS_NOTE)
+    );
+    let _ = loaded(
+        &edit_text(
+            Path::new("config.toml"),
+            &fixture_with("find = \"alt+f\"", None, r#"["ctrl"]"#),
+            &d.edits(),
+        )
+        .expect("the edit"),
+    );
+    // The note clears on the row's next edit.
+    d.set(e, modifiers(&[]));
+    assert_eq!(d.note(NoteRow::Entry(MENU_CHORD_MODIFIERS)), None);
+}
+
+#[test]
+fn clearing_menu_chords_frees_each_holder_in_one_change() {
+    let text = fixture_with("find = \"alt+f\"", Some("alt+w"), r#"["ctrl"]"#);
+    let mut d = Draft::new(loaded(&text));
+    let both = modifiers(&["ctrl", "alt"]);
+    assert!(menu_chord_question(&d, &both).is_some(), "Alt would clash");
+    let before = d.revision();
+    clear_menu_chords(&mut d, &both);
+    assert_eq!(d.revision(), before + 1, "one change");
+    assert_eq!(d.value(modifiers_entry()), both);
+    let (sc, base) = (d.shortcuts(), d.base());
+    assert_eq!(sc.chord(base, Action::Find), None);
+    assert_eq!(
+        sc.edits(base),
+        [
+            key_edit(Action::Find, None),
+            SettingEdit::in_profile("Notes", "profiles.shortcut", None)
+        ]
+    );
+    assert_eq!(
+        menu_chord_question(&d, &both),
+        None,
+        "nothing left to clear"
+    );
+    // What Save writes loads clean.
+    let written = edit_text(Path::new("config.toml"), &text, &d.edits()).expect("the edit");
+    assert_eq!(loaded(&written), d.candidate(), "{written}");
+    // With no holder, Clear only sets the modifiers.
+    let mut d = Draft::new(loaded(&fixture_with("", None, r#"["ctrl"]"#)));
+    clear_menu_chords(&mut d, &both);
+    assert_eq!(d.value(modifiers_entry()), both);
+    assert!(!d.shortcuts().is_dirty());
+}
+
 #[test]
 fn question_texts() {
     let s = loaded(FIXTURE);

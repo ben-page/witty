@@ -3,7 +3,7 @@
 
 use std::collections::BTreeMap;
 
-use jetty_config::{Action, Entry, SettingEdit, SettingValue, Settings, entries};
+use jetty_config::{Action, Entry, SettingEdit, SettingValue, Settings, ShortcutOwner, entries};
 
 use super::shortcuts::{MENU_CHORD_MODIFIERS, MENU_CHORDS_NOTE, ShortcutDraft};
 
@@ -24,10 +24,6 @@ pub(crate) enum NoteRow {
     /// An action's shortcut row.
     Action(Action),
     /// A catalogue entry's row.
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "the Menu shortcut keys row reads its note")
-    )]
     Entry(&'static str),
 }
 
@@ -79,6 +75,26 @@ impl Draft {
         } else {
             self.edits.insert(i, v);
         }
+    }
+
+    /// Sets `e` to `v` and frees each of `holders`' chords (an action is
+    /// left unbound, a profile made Automatic), as one change.
+    pub(crate) fn set_freeing(
+        &mut self,
+        e: &'static Entry,
+        v: SettingValue,
+        holders: &[ShortcutOwner],
+    ) {
+        for &holder in holders {
+            match holder {
+                ShortcutOwner::Action(a) => self.shortcuts.set(&self.base, a, None),
+                ShortcutOwner::Profile(i) => self.shortcuts.make_automatic(&self.base, i),
+                // `ShortcutOwner` is `#[non_exhaustive]`: an owner added
+                // later holds nothing here until the draft knows it.
+                _ => {}
+            }
+        }
+        self.set(e, v);
     }
 
     pub(crate) fn is_changed(&self, e: &Entry) -> bool {

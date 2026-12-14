@@ -51,6 +51,15 @@ fn other_value(entry: &Entry, s: &Settings) -> SettingValue {
         (Kind::FontList { .. }, _) => list(&["Jetty Test Font"]),
         (Kind::Command { .. }, _) => list(&["/bin/sh", "-l"]),
         (Kind::EditorTemplate, _) => str_value("nvim +{line} {file}"),
+        // The first flag alone, none, or all of them.
+        (Kind::Flags(flags), _) => {
+            let values =
+                |n: usize| list(&flags.iter().take(n).map(|(v, _)| *v).collect::<Vec<_>>());
+            [values(1), values(0), values(flags.len())]
+                .into_iter()
+                .find(|v| *v != current)
+                .unwrap()
+        }
         (kind, v) => panic!("{}: {v:?} is not a {kind:?} value", entry.key),
     }
 }
@@ -163,7 +172,8 @@ fn numeric_ranges_match_the_loader() {
             | Kind::Text { .. }
             | Kind::FontList { .. }
             | Kind::Command { .. }
-            | Kind::EditorTemplate => continue,
+            | Kind::EditorTemplate
+            | Kind::Flags(_) => continue,
         };
         checked += 1;
         for v in [&min, &max] {
@@ -459,8 +469,6 @@ fn every_documented_key_has_an_entry() {
     // Documented, but not catalogue entries: a page drawn by hand edits or
     // shows them, or the dialog points to config.toml.
     let excluded = [
-        // A list of modifiers.
-        "menus.chord_modifiers",
         // A map from action to chord; the Shortcuts page edits it.
         "keys",
         // A list of tables; the Profiles page shows it read-only.
@@ -768,6 +776,48 @@ fn empty_lists_and_automatic_remove_the_key() {
     shell.write(&mut s, &list(&[]));
     assert_eq!(s.shell, None);
     assert_eq!(shell.read(&s), list(&[]));
+}
+
+#[test]
+fn the_menu_shortcut_keys_entry() {
+    let e = entry("menus.chord_modifiers").expect("menus.chord_modifiers has an entry");
+    assert_eq!(e.kind, Kind::Flags(&[("ctrl", "Ctrl"), ("alt", "Alt")]));
+    assert_eq!(e.category, Category::Keyboard);
+    assert_eq!(e.label, "Menu shortcut keys");
+    assert_eq!(
+        e.hint,
+        Some("Ctrl or Alt with a menu's letter opens it; neither turns them off")
+    );
+    assert_eq!(e.applies, Applies::Now);
+    assert!(!e.previews);
+    assert_eq!(
+        index_of("menus.chord_modifiers"),
+        index_of("menus.hints") + 1
+    );
+}
+
+#[test]
+fn flags_load_in_set_order() {
+    let e = entry("menus.chord_modifiers").unwrap();
+    for words in [&[][..], &["ctrl"], &["alt"], &["ctrl", "alt"]] {
+        let v = list(words);
+        let loaded = load_with(e, &v).unwrap_or_else(|err| panic!("{words:?}: {err}"));
+        let mut written = Settings::default();
+        e.write(&mut written, &v);
+        assert_eq!(
+            loaded.menus.chord_modifiers, written.menus.chord_modifiers,
+            "{words:?}"
+        );
+        assert_eq!(e.read(&loaded), v, "{words:?}");
+    }
+    // None picked writes an empty list (chords off), not the default.
+    assert_eq!(e.edit(&list(&[])).value, Some(list(&[])));
+    let text = edit_text(Path::new("config.toml"), "", &[e.edit(&list(&[]))]).unwrap();
+    assert!(text.contains("chord_modifiers = []"), "{text}");
+    // A value the set does not hold changes nothing.
+    let mut s = Settings::default();
+    e.write(&mut s, &list(&["ctrl", "meta"]));
+    assert_eq!(s, Settings::default());
 }
 
 #[test]

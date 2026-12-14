@@ -170,6 +170,10 @@ pub enum Kind {
     /// A command template for opening files: [`SettingValue::Str`], where
     /// `"auto"` means automatic.
     EditorTemplate,
+    /// Any of a fixed set, each `(file value, display name)`:
+    /// [`SettingValue::List`] of the file values picked, in the set's order;
+    /// empty for none, which is written as `[]`, not as the default.
+    Flags(&'static [(&'static str, &'static str)]),
 }
 
 /// One single-value setting.
@@ -211,7 +215,8 @@ impl Entry {
     /// The file edit that saves `v`. The key is removed, so the default
     /// applies, for an empty string of [`Kind::Font`] and [`Kind::Profile`],
     /// an empty list of [`Kind::FontList`] and [`Kind::Command`], and `""` or
-    /// `"auto"` of [`Kind::EditorTemplate`].
+    /// `"auto"` of [`Kind::EditorTemplate`]. An empty [`Kind::Flags`] is
+    /// written as `[]`: none picked is not the default.
     #[must_use]
     pub fn edit(&self, v: &SettingValue) -> SettingEdit {
         let is_default = match (self.kind, v) {
@@ -269,6 +274,19 @@ fn set_choice<T: DeserializeOwned>(field: &mut T, v: &SettingValue) {
         && let Ok(value) = toml::Value::String(s.clone()).try_into()
     {
         *field = value;
+    }
+}
+
+/// Sets a flags field from its file values, each through the loader's own
+/// parsing; a value it does not take changes nothing.
+fn set_flags<T: DeserializeOwned>(field: &mut Vec<T>, v: &SettingValue) {
+    if let SettingValue::List(words) = v
+        && let Ok(flags) = words
+            .iter()
+            .map(|w| toml::Value::String(w.clone()).try_into())
+            .collect()
+    {
+        *field = flags;
     }
 }
 
@@ -770,6 +788,20 @@ static ENTRIES: &[Entry] = &[
         previews: false,
         read: |s| choice(s.menus.hints),
         write: |s, v| set_choice(&mut s.menus.hints, v),
+    },
+    Entry {
+        key: "menus.chord_modifiers",
+        category: Category::Keyboard,
+        label: "Menu shortcut keys",
+        hint: Some("Ctrl or Alt with a menu's letter opens it; neither turns them off"),
+        kind: Kind::Flags(&[("ctrl", "Ctrl"), ("alt", "Alt")]),
+        applies: Applies::Now,
+        previews: false,
+        read: |s| {
+            let names = s.menus.chord_modifiers.iter().map(|m| m.name().to_owned());
+            SettingValue::List(names.collect())
+        },
+        write: |s, v| set_flags(&mut s.menus.chord_modifiers, v),
     },
     Entry {
         key: "keyboard.ime",
