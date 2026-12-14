@@ -224,10 +224,7 @@ pub fn tab_bar(
     } = cache;
     drag.begin();
     let scroll_to = drag.scroll_to.take();
-    tab_rects.clear();
-    tab_rects.resize(tabs.len(), Rect::NOTHING);
-    placed.clear();
-    placed.resize(tabs.len(), Placed::default());
+    reset_places(tab_rects, placed, tabs.len());
     let face = |i: usize| TabFace {
         title: &titles[i],
         branch: Some(branches[i].as_str()).filter(|b| !b.is_empty()),
@@ -300,6 +297,15 @@ pub fn tab_bar(
     TabBarResponse {
         picked: bar_picked.or(wheeled),
     }
+}
+
+/// Empties `tab_rects` and `placed` to `n` unplaced tabs each, keeping
+/// their capacity.
+fn reset_places(tab_rects: &mut Vec<Rect>, placed: &mut Vec<Placed>, n: usize) {
+    tab_rects.clear();
+    tab_rects.resize(n, Rect::NOTHING);
+    placed.clear();
+    placed.resize(n, Placed::default());
 }
 
 /// The wheel over the bar (`tabs.wheel_switches`): with switching on, no

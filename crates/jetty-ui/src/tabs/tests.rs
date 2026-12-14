@@ -1,4 +1,6 @@
-use super::cache::{TITLE_FLOOR, fixed_w, measure_font, short_title_into, split_room, tab_width};
+use super::cache::{
+    Fit, TITLE_FLOOR, fixed_w, measure_font, short_title_into, split_room, tab_width,
+};
 use super::tab::{click_command, close_rect, repo_marker_area, status_slot, title_font};
 use super::*;
 use crate::chrome;
@@ -1231,6 +1233,14 @@ fn tab_message_comes_from_the_loudest_terminal() {
     assert_eq!(tab_message(&tab, &terms), None);
 }
 
+/// Tabs fitting a longest tab `max_width` wide, their repo marked by a dot.
+fn dot(max_width: f32) -> Fit {
+    Fit {
+        max_width,
+        marker: RepoMarker::Dot,
+    }
+}
+
 fn tab_rows(widths: &[f32], available: f32, style: TabStyle) -> Vec<Vec<usize>> {
     let (mut order, mut rows) = (Vec::new(), Vec::new());
     tab_rows_into(widths, available, available, style, &mut order, &mut rows);
@@ -1630,59 +1640,26 @@ fn cache_refreshes_only_on_change() {
     let mut cache = TabBarCache::default();
     let mut t = tabs(&["zsh", "vim"]);
     let max = TAB_MAX_WIDTH_DEFAULT;
-    assert!(cache.refresh(
-        &t,
-        &[],
-        1,
-        max,
-        RepoMarker::Dot,
-        |s| s.chars().count() as f32,
-        |_| 1.0
-    ));
+    assert!(cache.refresh(&t, &[], 1, dot(max), |s| s.chars().count() as f32, |_| 1.0));
     let p = cache.titles[0].as_ptr();
     assert!(!cache.refresh(
         &t,
         &[],
         1,
-        max,
-        RepoMarker::Dot,
+        dot(max),
         |_| panic!("measured when unchanged"),
         |_| panic!("cut when unchanged")
     ));
     assert_eq!(cache.titles[0].as_ptr(), p);
     t[1].title = jetty_protocol::WireName::cut("nvim");
-    assert!(cache.refresh(
-        &t,
-        &[],
-        1,
-        max,
-        RepoMarker::Dot,
-        |s| s.chars().count() as f32,
-        |_| 1.0
-    ));
+    assert!(cache.refresh(&t, &[], 1, dot(max), |s| s.chars().count() as f32, |_| 1.0));
     assert_eq!(cache.titles[1], "nvim");
     assert!(
-        cache.refresh(
-            &t,
-            &[],
-            2,
-            max,
-            RepoMarker::Dot,
-            |s| s.chars().count() as f32,
-            |_| 1.0
-        ),
+        cache.refresh(&t, &[], 2, dot(max), |s| s.chars().count() as f32, |_| 1.0),
         "font change"
     );
     t.pop();
-    assert!(cache.refresh(
-        &t,
-        &[],
-        2,
-        max,
-        RepoMarker::Dot,
-        |s| s.chars().count() as f32,
-        |_| 1.0
-    ));
+    assert!(cache.refresh(&t, &[], 2, dot(max), |s| s.chars().count() as f32, |_| 1.0));
     assert_eq!(cache.titles.len(), 1);
 }
 
@@ -1697,40 +1674,23 @@ fn cache_remeasures_when_a_branch_label_changes() {
         ..TabDeco::default()
     };
     let max = TAB_MAX_WIDTH_DEFAULT;
-    assert!(cache.refresh(&t, &[deco(None)], 1, max, RepoMarker::Dot, measure, |_| 1.0));
+    assert!(cache.refresh(&t, &[deco(None)], 1, dot(max), measure, |_| 1.0));
     let bare = cache.widths[0];
-    assert!(cache.refresh(
-        &t,
-        &[deco(Some("main"))],
-        1,
-        max,
-        RepoMarker::Dot,
-        measure,
-        |_| 1.0
-    ));
+    assert!(cache.refresh(&t, &[deco(Some("main"))], 1, dot(max), measure, |_| 1.0));
     assert_eq!(cache.widths[0], bare + PAD / 2.0 + 4.0, "label measured");
     assert_eq!(cache.branches[0], "main");
     assert!(!cache.refresh(
         &t,
         &[deco(Some("main"))],
         1,
-        max,
-        RepoMarker::Dot,
+        dot(max),
         |_| panic!("unchanged"),
         |_| panic!("unchanged")
     ));
-    assert!(cache.refresh(
-        &t,
-        &[deco(Some("feature"))],
-        1,
-        max,
-        RepoMarker::Dot,
-        measure,
-        |_| 1.0
-    ));
+    assert!(cache.refresh(&t, &[deco(Some("feature"))], 1, dot(max), measure, |_| 1.0));
     assert_eq!(cache.widths[0], bare + PAD / 2.0 + 7.0);
     assert!(
-        cache.refresh(&t, &[], 1, max, RepoMarker::Dot, measure, |_| 1.0),
+        cache.refresh(&t, &[], 1, dot(max), measure, |_| 1.0),
         "decoration gone"
     );
     assert_eq!(cache.widths[0], bare);
@@ -1833,8 +1793,7 @@ fn the_cut_is_the_same_on_two_frames() {
         &t,
         &[],
         font_key,
-        max,
-        RepoMarker::Dot,
+        dot(max),
         |_| panic!("measured again"),
         |_| panic!("cut again")
     ));
@@ -1853,8 +1812,7 @@ fn a_new_longest_tab_cuts_again() {
         &t,
         &[],
         font_key,
-        max,
-        RepoMarker::Dot,
+        dot(max),
         |_| panic!("measured with the same longest tab"),
         |_| panic!("cut with the same longest tab")
     ));
@@ -1862,8 +1820,7 @@ fn a_new_longest_tab_cuts_again() {
         &t,
         &[],
         font_key,
-        200.0,
-        RepoMarker::Dot,
+        dot(200.0),
         |s| s.chars().count() as f32,
         |_| 1.0
     ));
@@ -1931,8 +1888,7 @@ fn a_dropped_label_gives_its_room_to_the_title() {
         &t,
         &deco,
         1,
-        fixed_w(RepoMarker::Dot) + 46.0,
-        RepoMarker::Dot,
+        dot(fixed_w(RepoMarker::Dot) + 46.0),
         measure,
         |_| 1.0
     ));

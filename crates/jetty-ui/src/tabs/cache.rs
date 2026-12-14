@@ -68,28 +68,38 @@ fn glyphs_width(text: &str, glyph: impl Fn(char) -> f32, past: f32) -> f32 {
     w
 }
 
+/// What every tab is cut and measured to fit ([`TabBarCache::refresh`]).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct Fit {
+    /// The longest tab in effect, in points: the setting, or the row's
+    /// width when narrower.
+    pub(super) max_width: f32,
+    /// How the tabs mark their repo, which sets the room a tab reserves.
+    pub(super) marker: RepoMarker,
+}
+
 impl TabBarCache {
     /// Brings the titles, branch labels and widths up to date with `tabs`
     /// and their branch labels in `decos` (one per tab; a missing one has
-    /// no label), each tab at most `max_width` wide (the longest tab in
-    /// effect) and reserving the room `marker` takes (see [`tab_width`]):
-    /// its text room, `max_width` less [`fixed_w`], is shared by
-    /// [`split_room`], and the title and label are cut to their rooms.
-    /// `font_key` is a hash of what a width depends on besides the text,
-    /// `marker` included (see [`font_hash`]); `measure` gives a text's width
-    /// and `glyph` a character's (the text is cut by it), and both run only
-    /// when something changed.
+    /// no label), each tab fitting `fit`: at most its `max_width` wide (the
+    /// longest tab in effect) and reserving the room its `marker` takes (see
+    /// [`tab_width`]). A tab's text room, `max_width` less [`fixed_w`], is
+    /// shared by [`split_room`], and the title and label are cut to their
+    /// rooms. `font_key` is a hash of what a width depends on besides the
+    /// text, the marker included (see [`font_hash`]); `measure` gives a
+    /// text's width and `glyph` a character's (the text is cut by it), and
+    /// both run only when something changed.
     /// Returns whether anything was recomputed.
-    pub fn refresh(
+    pub(super) fn refresh(
         &mut self,
         tabs: &[TabView],
         decos: &[TabDeco],
         font_key: u64,
-        max_width: f32,
-        marker: RepoMarker,
+        fit: Fit,
         mut measure: impl FnMut(&str) -> f32,
         glyph: impl Fn(char) -> f32,
     ) -> bool {
+        let Fit { max_width, marker } = fit;
         let same = self.font_key == font_key
             && self.max_width.to_bits() == max_width.to_bits()
             && self.key.len() == tabs.len()
@@ -181,8 +191,10 @@ impl TabBarCache {
             model.tabs,
             model.decos,
             font_key,
-            model.max_width.min(row),
-            model.repo_marker,
+            Fit {
+                max_width: model.max_width.min(row),
+                marker: model.repo_marker,
+            },
             |t| text_width(ui, t, &measure),
             |c| char_width(ui, c, &measure),
         );
