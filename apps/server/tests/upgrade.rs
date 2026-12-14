@@ -82,13 +82,9 @@ fn assert_unbroken(screen: &Screen, when: &str, paused: usize) {
 /// Writes `text` to the terminal of shell `pid` as its output: to its standard output, the terminal's other side.
 fn write_as_output_of(pid: u32, text: &str) {
     use std::io::Write;
-    use std::os::unix::fs::OpenOptionsExt;
-    // `O_NOCTTY`: the terminal does not become this process's own. Its value differs by architecture.
-    let no_ctty = i32::try_from(rustix::fs::OFlags::NOCTTY.bits()).expect("O_NOCTTY fits an i32");
-    std::fs::OpenOptions::new()
-        .write(true)
-        .custom_flags(no_ctty)
-        .open(format!("/proc/{pid}/fd/1"))
+    // `O_NOCTTY`: the terminal does not become this process's own.
+    let path = format!("/proc/{pid}/fd/1");
+    jetty_platform::open_write_no_ctty(std::path::Path::new(&path))
         .and_then(|mut tty| tty.write_all(text.as_bytes()))
         .expect("write to the shell's terminal");
 }

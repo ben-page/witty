@@ -1982,7 +1982,6 @@ dependencies = [
  "jetty-server",
  "jetty-server-app",
  "jetty-term",
- "rustix 1.1.6",
  "signal-hook",
  "tempfile",
  "tracing",

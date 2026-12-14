@@ -101,6 +101,18 @@ pub fn open_read_no_follow(path: &Path) -> io::Result<File> {
         .open(path)
 }
 
+/// Opens `path` for writing with `O_NOCTTY`: a terminal device opened this way never becomes this process's
+/// controlling terminal, whichever architecture's value the flag has.
+///
+/// # Errors
+/// Any I/O error from opening the file.
+pub fn open_write_no_ctty(path: &Path) -> io::Result<File> {
+    OpenOptions::new()
+        .write(true)
+        .custom_flags(OFlags::NOCTTY.bits().cast_signed())
+        .open(path)
+}
+
 /// Opens `path` for reading, following symlinks, without waiting for a writer if it is a FIFO
 /// (`O_NONBLOCK`, which changes nothing for a regular file or a folder). Used for a file the user
 /// may keep behind a symlink, so a planted FIFO cannot stall the reader; check what was opened

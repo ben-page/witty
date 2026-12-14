@@ -8,7 +8,9 @@ use std::ffi::OsString;
 use std::fmt;
 use std::fs::File;
 use std::os::unix::process::CommandExt;
-use std::path::{Path, PathBuf};
+use std::path::Path;
+#[cfg(target_os = "linux")]
+use std::path::PathBuf;
 use std::process::{Command, ExitCode, ExitStatus, Stdio};
 use std::time::{Duration, Instant};
 
@@ -315,6 +317,7 @@ mod tests {
     use crate::USAGE;
     use crate::log::{Foreground, ForegroundLog, parse_foreground};
     use std::cell::Cell;
+    use std::path::PathBuf;
 
     /// Without a state folder the starter's one line says so, whether no folder is named (no home) or the one named
     /// cannot be made (a file stands where its parent goes); one that can be made is the folder.
