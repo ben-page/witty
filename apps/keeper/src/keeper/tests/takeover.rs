@@ -1,5 +1,8 @@
 //! Upgrades: the keeper pairs a new server with the old one, moves the terminals, and tells the starter how it
 //! ended; and `End`, `ListServers`.
+//!
+//! The file stays whole: every test runs an upgrade on the same rig (`Started`, `announced`, `paired`), and the two
+//! tests that do not (`End`, `ListServers`) are too few to stand apart.
 
 use super::*;
 use jetty_platform::{SeqStream, recv_with_fds, send_with_fds};

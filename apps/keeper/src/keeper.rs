@@ -2,6 +2,9 @@
 //! it free of OS calls, so it is unit-tested: each connection's [`Link`] (an outbox), [`Processes`] (starting,
 //! killing and reaping servers), [`Hold`] (what is held for a terminal), an upgrade's socketpair (`pair`), and the
 //! clock, given to each handler as `now`.
+//!
+//! The file stays whole: an upgrade (`upgrade`) and a process's exit (`exits`) are their own modules, and what is
+//! left is the seams' traits, the main loop and the dispatch of each message, which every handler shares.
 
 use std::collections::{HashMap, HashSet};
 use std::ffi::OsString;
