@@ -76,7 +76,8 @@ export OWNER_PID
 # bench_traps: the owner script's cleanup, in one place. EXIT runs cleanup_common (kills what we started, removes
 # JROOT); INT exits 130 and TERM exits 143 (128 + the signal), so a signal also runs the EXIT trap. Sourcing this file
 # calls it as soon as it creates JROOT, so no exit after the temp directory exists leaks it; the scripts set no trap
-# of their own. A script that needs more at exit composes: `trap 'my_cleanup; cleanup_common' EXIT`.
+# of their own. A script that needs more at exit composes: `trap 'my_cleanup; cleanup_common' EXIT`. cleanup_common
+# ignores INT, TERM and HUP, so a further signal cannot cut it short; an untrapped HUP already runs the EXIT trap.
 bench_traps() {
   trap cleanup_common EXIT
   trap 'exit 130' INT
@@ -142,6 +143,7 @@ kill_own() {
 }
 
 cleanup_common() {
+  trap '' INT TERM HUP
   kill_own
   [ "$OWNER_PID" = "$$" ] && [ -n "${JROOT:-}" ] && rm -rf "$JROOT"
   return 0
