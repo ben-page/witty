@@ -356,6 +356,9 @@ mod tests {
             (vec![80.0], 200.0, 150.0, 100.0),
             (vec![30.0, 70.0, 20.0, 90.0, 10.0, 40.0], 100.0, 60.0, 30.0),
             (vec![50.0, 300.0, 50.0], 120.0, 120.0, 90.0),
+            // A lone tab too wide for row one leaves it to the lead; on row
+            // two it is no longer after the lead.
+            (vec![300.0], 200.0, 150.0, 100.0),
         ] {
             let (mut order, mut rows) = (Vec::new(), Vec::new());
             crate::tabs::tab_rows_into(

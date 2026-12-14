@@ -366,7 +366,8 @@ pub fn tab_rows_into(
         used += w;
     }
     let end = widths.len();
-    let led = start == 0 && inset > 0.0;
+    // The bottom row is row one, after the lead.
+    let led = rows.is_empty() && inset > 0.0;
     if (end - start > 1 || led) && used > last {
         rows.push(start..end - 1);
         start = end - 1;
