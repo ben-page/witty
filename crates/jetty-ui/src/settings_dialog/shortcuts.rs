@@ -2,17 +2,23 @@
 //! them, the draft of shortcut edits ([`ShortcutDraft`]), and the questions
 //! a clash asks. Every clash is the loader's own answer
 //! ([`check_chord`], [`menu_chord_holders`]).
+//!
+//! The module: `filter`, the page's filter by name or keys of a chord.
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use jetty_config::{
     Action, Chord, ChordCheck, MenuSettings, PROFILE_SHORTCUT_KEY, SettingEdit, SettingValue,
-    Settings, ShortcutOwner, bindings, check_chord, chord_spelling, default_bindings, key_edit,
-    menu_chord_holders, parse_chord, set_action_chord, set_profile_shortcut,
+    Settings, ShortcutOwner, bindings, check_chord, default_bindings, key_edit, menu_chord_holders,
+    set_action_chord, set_profile_shortcut,
 };
 
+mod filter;
+
+pub(crate) use filter::filter_matches;
+
 use super::draft::Draft;
-use crate::chords::{chord_keys, chord_text};
+use crate::chords::chord_text;
 use crate::command::CommandId;
 use crate::menus::placed_commands;
 use crate::menus::tree::TOP_MENUS;
@@ -276,69 +282,6 @@ impl ShortcutDraft {
             return Some((i, note));
         }
         None
-    }
-}
-
-/// Whether the Shortcuts page's filter `query` shows a row named `name`
-/// with the chord `chord`, case-insensitively: `query` is part of the name,
-/// or it reads as keys of the chord, spelled as the page shows them
-/// (`Ctrl+Shift+PgUp`) or as `config.toml` does (`ctrl+shift+pageup`). A
-/// row with no chord matches on `shown`, what it shows instead (`None`,
-/// `Automatic (none free)`). An empty `query` shows every row.
-///
-/// Keys of a chord: the query's keys, split at `+`, match a run of the
-/// chord's keys, each whole but the last, which may be the start of one
-/// (so typing toward a chord never empties the list): `ctrl+sh` and
-/// `ctrl+shift+ta` find Ctrl+Shift+Tab. A last key that is already a key
-/// name matches only that key, or the start of a modifier: `ctrl+shift+t`
-/// finds Ctrl+Shift+T and not Ctrl+Shift+Tab, `ctrl+a` finds Ctrl+Alt+1.
-pub(crate) fn filter_matches(query: &str, name: &str, chord: Option<&Chord>, shown: &str) -> bool {
-    let q = query.trim().to_lowercase();
-    if q.is_empty() || name.to_lowercase().contains(&q) {
-        return true;
-    }
-    let Some(chord) = chord else {
-        return shown.to_lowercase().contains(&q);
-    };
-    let parts: Vec<&str> = q.split('+').map(str::trim).collect();
-    let shown: Vec<String> = chord_keys(chord).iter().map(|k| k.to_lowercase()).collect();
-    let spelled = chord_spelling(chord);
-    let spelled: Vec<&str> = spelled.split('+').collect();
-    keys_match(&parts, &shown) || keys_match(&parts, &spelled)
-}
-
-/// The modifier keys, as both spellings name them.
-const MODIFIERS: [&str; 3] = ["ctrl", "alt", "shift"];
-
-/// Whether the query's keys `parts` match a run of the chord's `keys` (both
-/// lowercase), as [`filter_matches`] says.
-fn keys_match<K: AsRef<str>>(parts: &[&str], keys: &[K]) -> bool {
-    let Some((last, whole)) = parts.split_last() else {
-        return false;
-    };
-    let Some(starts) = keys.len().checked_sub(parts.len()) else {
-        return false;
-    };
-    (0..=starts).any(|i| {
-        let run = &keys[i..i + parts.len()];
-        whole.iter().zip(run).all(|(p, k)| *p == k.as_ref())
-            && run
-                .last()
-                .is_some_and(|k| last_key_matches(last, k.as_ref()))
-    })
-}
-
-/// Whether the query's last key `part` matches the chord's key `key`.
-fn last_key_matches(part: &str, key: &str) -> bool {
-    // A key name as either spelling has it: a modifier, a key `parse_chord`
-    // takes, or the page's PgUp and PgDn.
-    let complete = MODIFIERS.contains(&part)
-        || matches!(part, "pgup" | "pgdn")
-        || (!part.is_empty() && parse_chord(part).is_ok());
-    if complete {
-        part == key || (MODIFIERS.contains(&key) && key.starts_with(part))
-    } else {
-        key.starts_with(part)
     }
 }
 
