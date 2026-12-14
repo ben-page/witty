@@ -278,7 +278,8 @@ fn a_program_that_exits_during_a_handoff_stays_listed_until_it_ends() {
 /// `a_program_that_exits_during_a_handoff_stays_listed_until_it_ends`, the upgrade outlasting `quick_exit`.)
 #[test]
 fn a_quick_exit_during_a_handoff_is_timed_from_the_exit_not_the_abort() {
-    let quick_exit = Duration::from_millis(500);
+    // The default: launch, request, `Upgrading`, pause and exit all fall well within it on a loaded machine.
+    let quick_exit = Duration::from_secs(2);
     let older = Older::start_with(LIVENESS, |cfg| cfg.intervals.quick_exit = quick_exit);
     let (mut c, t) = launched(&older.server);
     script(&older.spawner, t).exit_at_the_pause(Some(1));

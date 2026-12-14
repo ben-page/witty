@@ -863,7 +863,11 @@ impl SessionStore for OneClosed {
 /// asked meanwhile is refused before any window is told `Upgrading`, naming the terminal, and nothing is paused.
 #[test]
 fn a_pending_rerun_refuses_the_upgrade() {
-    let older = Older::start_with(LIVENESS, |cfg| cfg.store = Box::new(OneClosed));
+    // The re-run waits for a prompt the fake terminal never shows: it stays pending for the whole test.
+    let older = Older::start_with(LIVENESS, |cfg| {
+        cfg.store = Box::new(OneClosed);
+        cfg.intervals.rerun_prompt = Duration::from_secs(60);
+    });
     let mut c = older.server.connect();
     let (t1, _) = first_terminal(&mut c);
     c.send(&ClientMsg::ReopenClosed {

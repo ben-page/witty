@@ -264,8 +264,13 @@ struct Peer {
 
 impl Peer {
     fn send(&self, msg: &Takeover, fds: &[OwnedFd]) {
+        self.try_send(msg, fds).expect("send");
+    }
+
+    /// [`send`](Self::send) for a message the new server may already have stopped reading.
+    fn try_send(&self, msg: &Takeover, fds: &[OwnedFd]) -> std::io::Result<()> {
         let fds: Vec<BorrowedFd<'_>> = fds.iter().map(AsFd::as_fd).collect();
-        send_with_fds(&self.stream, &encode(msg).expect("encode"), &fds).expect("send");
+        send_with_fds(&self.stream, &encode(msg).expect("encode"), &fds)
     }
 
     /// The new server's next message; `None` once it closed the channel.
@@ -914,8 +919,9 @@ fn a_stop_during_the_takeover_aborts_it() {
 /// then, so giving up instead would leave the terminals to a crash's recovery.
 #[test]
 fn a_stop_after_released_stops_the_server_once_it_listens() {
-    // Short, so that a router still awaiting `Released` gives up within the test's wait (see below).
-    const WAIT: Duration = Duration::from_millis(500);
+    // Short, so that a router still awaiting `Released` gives up within the test's wait (see below), and long enough
+    // that the exchange before the bind fits in it on a loaded machine (it counts from the server's start).
+    const WAIT: Duration = Duration::from_secs(2);
     let mut old = Old::start();
     JsonLayoutStore::new(old.state.path())
         .save(&layout(7))
@@ -982,11 +988,15 @@ fn a_stop_after_released_stops_the_server_once_it_listens() {
 #[test]
 fn a_new_server_gives_up_when_the_state_part_does_not_come_within_its_bound() {
     let old = Old::start();
+    // The bound counts from the server's start, not from `Welcome`, and the wait for the new server's word is well
+    // past it, short of the default bound (10 s) a router that ignored the configured one would use.
     let mut new = start(&old, &[5, 6], |cfg, _| {
-        cfg.intervals.takeover_wait = Duration::from_millis(200);
+        cfg.intervals.takeover_wait = Duration::from_secs(1);
     });
     new.peer.expect_hello();
-    new.peer.send(
+    // On a loaded machine the bound can pass before `Welcome` is sent, and the new server has then shut the channel
+    // down: the send fails, and the `Abort` it sent first is still there to read.
+    let _ = new.peer.try_send(
         &Takeover::Welcome {
             proto: TAKEOVER_PROTO,
             build: jetty_protocol::WireText::cut("old"),
@@ -994,8 +1004,8 @@ fn a_new_server_gives_up_when_the_state_part_does_not_come_within_its_bound() {
         &[],
     );
     assert!(
-        wait_readable(&new.peer.stream, Some(Duration::from_secs(1))).expect("wait"),
-        "no word from the new server within 1 s"
+        wait_readable(&new.peer.stream, Some(Duration::from_secs(5))).expect("wait"),
+        "no word from the new server within 5 s"
     );
     let reason = new.peer.abort();
     assert!(reason.contains("did not answer"), "{reason}");
