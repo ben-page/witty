@@ -231,9 +231,14 @@ fn stands(text: &str) -> SettingValue {
 }
 
 impl ProfileFields {
-    /// The field for `which` of the row `id`: made from `p` on first use, and
-    /// following `p` afterwards (a text with a problem is kept).
-    pub(crate) fn text(&mut self, id: RowId, which: ProfileText, p: &Profile) -> &mut FieldText {
+    /// The field for `which` of the row `id`, to draw: made from `p` on first
+    /// use, and following `p` afterwards (a text with a problem is kept). Typed
+    /// text goes through [`Self::edit`], never into this field directly.
+    pub(crate) fn text(&mut self, id: RowId, which: ProfileText, p: &Profile) -> &FieldText {
+        self.field(id, which, p)
+    }
+
+    fn field(&mut self, id: RowId, which: ProfileText, p: &Profile) -> &mut FieldText {
         let shown = profile_text(which, p);
         let f = self
             .texts
@@ -241,6 +246,29 @@ impl ProfileFields {
             .or_insert_with(|| FieldText::new(shown.clone(), stands(&shown)));
         f.follow(&stands(&shown), |_| shown.clone());
         f
+    }
+
+    /// Takes `text` typed into `which` of the row `id` (profile `i` of `s`):
+    /// the text is kept as typed, and the profile with it applied is returned
+    /// when the loader accepts it. The field stands for what the profile then
+    /// shows, so the next frame's follow leaves the typed text alone.
+    pub(crate) fn edit(
+        &mut self,
+        id: RowId,
+        which: ProfileText,
+        text: String,
+        s: &Settings,
+        i: usize,
+    ) -> Option<Profile> {
+        let current = s.profiles.get(i).cloned().unwrap_or_default();
+        let mut applied = None;
+        self.field(id, which, &current).edit(text, |t| {
+            let p = apply_text(which, t, s, i)?;
+            let value = stands(&profile_text(which, &p));
+            applied = Some(p);
+            Ok(value)
+        });
+        applied
     }
 
     /// The environment rows of the row `id`, following `p`.
@@ -256,19 +284,14 @@ impl ProfileFields {
         self.envs.retain(|id, _| keep(*id));
     }
 
-    /// The first row (lowest id) with a field problem.
-    pub(crate) fn first_problem(&self) -> Option<RowId> {
-        let texts = self
-            .texts
-            .iter()
-            .filter(|(_, f)| f.problem().is_some())
-            .map(|((id, _), _)| *id);
-        let envs = self
-            .envs
-            .iter()
-            .filter(|(_, e)| e.problem().is_some())
-            .map(|(id, _)| *id);
-        texts.chain(envs).min()
+    /// The first row of `order` (the list's order) with a field problem.
+    pub(crate) fn first_problem(&self, order: impl IntoIterator<Item = RowId>) -> Option<RowId> {
+        order.into_iter().find(|id| {
+            self.texts
+                .iter()
+                .any(|((row, _), f)| row == id && f.problem().is_some())
+                || self.envs.get(id).is_some_and(|e| e.problem().is_some())
+        })
     }
 }
 

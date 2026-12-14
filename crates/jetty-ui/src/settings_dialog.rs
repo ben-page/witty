@@ -1,12 +1,12 @@
 //! The Settings dialog's model: the draft of edits over the loaded settings,
 //! and the catalogue search. Pure; the egui view lives beside them.
 //!
-//! The modules: `draft` holds the draft of edits, `profiles` the profile
-//! list's draft, `profile_fields` a profile's typed fields, `search` the
-//! catalogue search, `field_text` the text fields, `list_op` the list moves, `open_config` the launch behind the
-//! "Open config.toml" button, `shortcuts` the Shortcuts page's groups,
-//! shortcut draft and clash questions, and `recorder` the reading of a key
-//! press as a chord.
+//! The modules: `draft` holds the draft of edits, `profiles` the profile list's
+//! draft, `profile_fields` a profile's typed fields, `search` the catalogue
+//! search, `field_text` the text fields, `list_op` the list moves,
+//! `open_config` the launch behind the "Open config.toml" button, `shortcuts`
+//! the Shortcuts page's groups, shortcut draft and clash questions, and
+//! `recorder` the reading of a key press as a chord.
 
 pub(crate) mod draft;
 pub(crate) mod field_text;

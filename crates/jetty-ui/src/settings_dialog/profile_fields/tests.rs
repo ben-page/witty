@@ -1,8 +1,6 @@
 //! The profile fields: what each text shows, the loader's checks on each
 //! change, the environment rows, and how a reload treats a typed text.
 
-use jetty_config::SettingValue;
-
 use super::*;
 use crate::settings_dialog::profiles::ProfilesDraft;
 use crate::settings_dialog::profiles::test_support::base_list;
@@ -157,13 +155,11 @@ fn a_text_with_a_problem_survives_a_reload() {
     let (id, p) = first_id();
     let s = state();
     let mut fields = ProfileFields::default();
-    let f = fields.text(id, ProfileText::Name, &p);
     assert_eq!(
-        f.edit("Notes".into(), |t| apply_text(ProfileText::Name, t, &s, 0)
-            .map(|p| SettingValue::Str(p.name))),
+        fields.edit(id, ProfileText::Name, "Notes".into(), &s, 0),
         None
     );
-    assert_eq!(fields.first_problem(), Some(id));
+    assert_eq!(fields.first_problem([id]), Some(id));
     let mut renamed = p.clone();
     renamed.name = "Elsewhere".into();
     let f = fields.text(id, ProfileText::Name, &renamed);
@@ -176,21 +172,54 @@ fn a_valid_text_follows_a_reload() {
     let (id, p) = first_id();
     let s = state();
     let mut fields = ProfileFields::default();
-    let f = fields.text(id, ProfileText::Name, &p);
-    let v = f.edit("Zed".into(), |t| {
-        apply_text(ProfileText::Name, t, &s, 0).map(|p| SettingValue::Str(p.name))
-    });
-    assert_eq!(v, Some(SettingValue::Str("Zed".into())));
-    assert_eq!(fields.first_problem(), None);
-    let mut zed = p.clone();
-    zed.name = "Zed".into();
-    assert_eq!(fields.text(id, ProfileText::Name, &zed).text(), "Zed");
+    let got = fields.edit(id, ProfileText::Name, "Zed".into(), &s, 0);
+    assert_eq!(got.map(|p| p.name), Some("Zed".to_owned()));
+    assert_eq!(fields.first_problem([id]), None);
     let mut other = p.clone();
     other.name = "Elsewhere".into();
     assert_eq!(
         fields.text(id, ProfileText::Name, &other).text(),
         "Elsewhere"
     );
+}
+
+#[test]
+fn typed_text_that_normalises_is_not_replaced_next_frame() {
+    let (id, p) = first_id();
+    let s = state();
+    let mut fields = ProfileFields::default();
+    let got = fields.edit(id, ProfileText::Command, "ssh ".into(), &s, 0);
+    let applied = got.expect("accepted");
+    assert_eq!(applied.command, Some(vec!["ssh".to_owned()]));
+    assert_eq!(
+        fields.text(id, ProfileText::Command, &applied).text(),
+        "ssh "
+    );
+    let mut with_icon = p.clone();
+    with_icon.icon = None;
+    let got = fields.edit(id, ProfileText::Icon, " ".into(), &s, 0);
+    assert_eq!(got.expect("accepted").icon, None);
+    assert_eq!(fields.text(id, ProfileText::Icon, &with_icon).text(), " ");
+}
+
+#[test]
+fn a_blank_folder_is_refused() {
+    assert!(err(ProfileText::Folder, "", 0).contains("invalid cwd"));
+}
+
+#[test]
+fn first_problem_follows_the_list_order() {
+    let d = ProfilesDraft::new(&base_list());
+    let (a, b) = (d.id_at(0).expect("row"), d.id_at(1).expect("row"));
+    let s = state();
+    let mut fields = ProfileFields::default();
+    assert_eq!(
+        fields.edit(a, ProfileText::Name, "Notes".into(), &s, 0),
+        None
+    );
+    assert_eq!(fields.edit(b, ProfileText::Name, "Box".into(), &s, 1), None);
+    assert_eq!(fields.first_problem([b, a]), Some(b));
+    assert_eq!(fields.first_problem([a, b]), Some(a));
 }
 
 #[test]
