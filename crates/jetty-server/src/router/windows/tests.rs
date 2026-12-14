@@ -201,7 +201,18 @@ fn second_claim_is_ignored() {
     }
 
     claim(&mut h, 2, tab, None, RouterHarness::at(1));
+    assert!(
+        h.r.tab_drop.deadline().is_none(),
+        "the router kept the offer after the first claim"
+    );
     claim(&mut h, 3, tab, None, RouterHarness::at(2));
+    assert!(
+        !h.sent(3).iter().any(|m| matches!(
+            m,
+            ServerMsg::Workspace(view) if view.tabs.iter().any(|t| t.id == tab.into())
+        )),
+        "window 3 was sent the tab"
+    );
     past_the_window(&mut h);
 
     assert_eq!(tabs(&h, 1).len(), 1);
@@ -234,6 +245,10 @@ fn source_leaving_cancels_the_drop() {
     assert!(
         h.r.connections.shows(w(1)).is_none(),
         "window 1 did not leave"
+    );
+    assert!(
+        h.r.tab_drop.deadline().is_none(),
+        "window 1 leaving did not cancel its drop"
     );
     claim(&mut h, 2, tab, None, RouterHarness::at(2));
     past_the_window(&mut h);

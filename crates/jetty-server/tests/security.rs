@@ -18,9 +18,9 @@ use common::{
 };
 use jetty_platform::{Stream, set_read_timeout, shutdown_stream};
 use jetty_protocol::{
-    AttachTo, ClientMsg, FrameReader, LaunchPlace, LaunchSpec, MAX_ARG, MAX_CLIENT_FRAME,
-    MAX_HANDSHAKE_FRAME, MAX_INPUT, MAX_VERSION, PROTO_VERSION, Pos, PosRange, ServerMsg,
-    TerminalId, WireText, WireVec, write_msg,
+    AttachTo, ClientEnv, ClientMsg, FrameReader, LaunchPlace, LaunchSpec, MAX_ARG,
+    MAX_CLIENT_FRAME, MAX_HANDSHAKE_FRAME, MAX_INPUT, MAX_VERSION, PROTO_VERSION, Pos, PosRange,
+    ServerMsg, TerminalId, WireText, WireVec, write_msg,
 };
 use jetty_pty::testing::ScriptedSpawner;
 use jetty_server::ServerConfig;
@@ -524,8 +524,9 @@ fn attach_dripped_past_the_deadline_is_dropped() {
     let (server, _spawner) = TestServer::scripted();
     let s = server.raw_stream();
     send_hello(&s);
-    // Half of an Attach frame, the rest never arrives in time: the limit
-    // covers the whole handshake, however slowly the peer sends.
+    // The Attach is padded past 100 bytes so the drip below never runs out
+    // of bytes first; the rest of the frame never arrives in time, and the
+    // limit covers the whole handshake, however slowly the peer sends.
     let started = Instant::now();
     let mut bytes = Vec::new();
     write_msg(
@@ -533,33 +534,48 @@ fn attach_dripped_past_the_deadline_is_dropped() {
         &ClientMsg::Attach {
             to: AttachTo::Default,
             launch: None,
-            env: Box::default(),
+            env: Box::new(ClientEnv {
+                display: Some(WireText::cut("x".repeat(200))),
+                ..ClientEnv::default()
+            }),
         },
     )
     .expect("encode");
-    // The scenario: one byte per step, the last byte withheld, the drip
-    // outlasting the limit. Only a limit over the whole handshake closes the
-    // socket mid-drip; a per-read timeout is reset by every byte and would
-    // stay open until the drip stopped. The whole drip takes about 1.5
-    // limits.
-    let steps = u32::try_from(bytes.len() - 1).expect("a short frame");
-    let step = limit * 3 / (2 * steps);
-    assert!(step * steps > limit, "the drip must outlast the limit");
+    assert!(
+        bytes.len() > 100,
+        "the padded Attach is {} bytes",
+        bytes.len()
+    );
+    // The scenario: one byte per step, the last byte withheld, until the
+    // write fails or five limits have passed. Only a limit over the whole
+    // handshake closes the socket mid-drip; a per-read timeout is reset by
+    // every byte and would stay open until the drip stopped. A healthy run
+    // ends about one limit in, four limits inside the cap.
+    let step = limit / 20;
+    let cap = limit * 5;
     let mut closed_at = None;
-    for (i, b) in bytes[..bytes.len() - 1].iter().enumerate() {
+    for b in &bytes[..bytes.len() - 1] {
+        if started.elapsed() >= cap {
+            break;
+        }
         // The scenario's pace, not a wait for the server.
         std::thread::sleep(step);
         if std::io::Write::write_all(&mut &s, std::slice::from_ref(b)).is_err() {
-            closed_at = Some(i);
+            closed_at = Some(started.elapsed());
             break;
         }
     }
+    let closed_at = closed_at.unwrap_or_else(|| {
+        panic!(
+            "the server kept a dripping client open past the handshake deadline ({:?})",
+            started.elapsed()
+        )
+    });
     assert!(
-        closed_at.is_some(),
-        "the server kept a dripping client open past the handshake deadline ({:?})",
-        started.elapsed()
+        closed_at >= limit,
+        "closed before the limit, at {closed_at:?}"
     );
-    assert!(started.elapsed() >= limit, "closed before the limit");
+    eprintln!("drip closed at {closed_at:?} of limit {limit:?}");
 }
 
 #[test]

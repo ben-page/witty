@@ -618,8 +618,17 @@ impl TestClient {
             next_sync: 1,
         };
         // A refused attach may already have ended the connection: the
-        // write can fail, and the reader still sees `WindowClosed`, then EOF.
-        let _ = send_on(&stream, &write_lock, &ClientMsg::Pace { refresh_hz: 60.0 });
+        // write can fail with a closed socket, and the reader still sees
+        // `WindowClosed`, then EOF. Any other failure is a harness fault.
+        match send_on(&stream, &write_lock, &ClientMsg::Pace { refresh_hz: 60.0 }) {
+            Ok(()) => {}
+            Err(e)
+                if matches!(
+                    e.kind(),
+                    io::ErrorKind::BrokenPipe | io::ErrorKind::ConnectionReset
+                ) => {}
+            Err(e) => panic!("the Pace write failed with {:?}: {e}", e.kind()),
+        }
         if !opts.read {
             // Read up to the first workspace view (the first Overview for a
             // connection without a workspace), then stop reading forever.
