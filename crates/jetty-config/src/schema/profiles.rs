@@ -180,15 +180,6 @@ pub(crate) fn shortcut_line(p: &Profile, text: &str) -> String {
     format!("profile {:?} shortcut = {text:?}", p.name)
 }
 
-/// Gives the profile at `index` the shortcut `chord`; `None` is Automatic
-/// (no `shortcut`: the profile's place gives it one, [`profile_bindings`]).
-/// An `index` past the list changes nothing.
-pub fn set_profile_shortcut(profiles: &mut [Profile], index: usize, chord: Option<&Chord>) {
-    if let Some(p) = profiles.get_mut(index) {
-        p.shortcut = chord.map(keys::chord_spelling);
-    }
-}
-
 /// Most arguments in a profile's `command`: the wire's cap on a launch
 /// (`jetty_protocol::MAX_ARGS`), so a profile that loads always launches.
 pub const MAX_PROFILE_ARGS: usize = 256;
@@ -399,23 +390,4 @@ pub(crate) fn clash(profiles: &[Profile], action_bindings: &[(Chord, Action)]) -
             )
         })
         .collect()
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn set_profile_shortcut_sets_or_clears_one_profile() {
-        let mut p = default_profiles();
-        let k = keys::parse_chord("alt+shift+k").unwrap();
-        set_profile_shortcut(&mut p, 1, Some(&k));
-        assert_eq!(p[1].shortcut.as_deref(), Some("alt+shift+k"));
-        assert_eq!(p[0], default_profiles()[0]);
-        set_profile_shortcut(&mut p, 1, None);
-        assert_eq!(p, default_profiles());
-        // An index past the list changes nothing.
-        set_profile_shortcut(&mut p, 2, Some(&k));
-        assert_eq!(p, default_profiles());
-    }
 }

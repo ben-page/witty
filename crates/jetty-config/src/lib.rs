@@ -41,5 +41,5 @@ pub use schema::{
     WindowSettings, WorkspaceSettings, bindings, check_chord, chord_spelling, default_bindings,
     default_profiles, edit_text, entries, entry, join_command, key_edit, menu_chord_holders,
     menu_chord_menu, parse_chord, parse_profile_cwd, profile_bindings, profile_problems, scheme,
-    set_action_chord, set_profile_shortcut, split_command,
+    set_action_chord, split_command,
 };
