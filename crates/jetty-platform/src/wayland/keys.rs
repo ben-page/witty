@@ -14,7 +14,9 @@ use std::os::unix::fs::FileExt;
 
 use xkbcommon_dl::keysyms as sym;
 
-use crate::keys::{KeyAction, KeyMods, KeyRecord, KeyTap, KeypadKey, MAX_KEY_RECORDS};
+use crate::keys::{
+    HeldKeypadKeys, KeyAction, KeyMods, KeyRecord, KeyTap, KeypadKey, MAX_KEY_RECORDS,
+};
 use crate::xkb::{Keymap, RealMods, State, XkbError};
 
 /// The largest keymap, in bytes, that the tap reads (the compositor's `size`, trailing NUL included).
@@ -164,6 +166,9 @@ pub(crate) struct KeyTracker {
     xkb: Option<Xkb>,
     /// Whether the keyboard focuses our surface (from its enter to its leave).
     focused: bool,
+    /// The keypad keys whose press was recorded and whose release has not come: a release is recorded under the
+    /// key its press was named. Cleared when focus leaves or the tap goes off.
+    held: HeldKeypadKeys,
     /// The keyboard's seat (its `wl_seat` global's registry name), for the warning.
     seat: u32,
 }
@@ -181,6 +186,7 @@ impl KeyTracker {
     /// cannot be used turns the tap off; a later one that can turns it on again, with no modifiers active.
     pub(crate) fn keymap(&mut self, keymap: &[u8]) {
         match Xkb::compile(keymap) {
+            // A usable keymap keeps the held presses: their releases still follow.
             Ok(xkb) => self.xkb = Some(xkb),
             Err(e) => self.keymap_unusable(&e),
         }
@@ -194,6 +200,7 @@ impl KeyTracker {
             "the key tap is off for this keyboard: its keymap cannot be used"
         );
         self.xkb = None;
+        self.held.clear();
     }
 
     /// `wl_keyboard.modifiers`.
@@ -211,18 +218,28 @@ impl KeyTracker {
     /// `wl_keyboard.leave` from our surface.
     pub(crate) fn leave(&mut self) {
         self.focused = false;
+        self.held.clear();
     }
 
-    /// `wl_keyboard.key`: a record when the keyboard focuses our surface, its tap is on and the key's keysym at the
-    /// current state is a keypad keysym.
+    /// `wl_keyboard.key`: a record when the keyboard focuses our surface and its tap is on. A press gets one when the
+    /// key's keysym at the current state is a keypad keysym, named by it. A release gets one only for a recorded
+    /// press, named by that press (the modifiers may have changed since, and with them the keysym), with the
+    /// modifiers of now.
     pub(crate) fn key(&mut self, code: u32, action: KeyAction) -> Option<KeyRecord> {
         if !self.focused {
             return None;
         }
         let xkb = self.xkb.as_ref()?;
-        // Wayland sends evdev codes; xkb keycodes are evdev codes plus 8.
-        let keysym = xkb.state.key_sym(code.checked_add(8)?);
-        let key = keypad_key(keysym)?;
+        let (key, keysym) = match action {
+            KeyAction::Press => {
+                // Wayland sends evdev codes; xkb keycodes are evdev codes plus 8.
+                let keysym = xkb.state.key_sym(code.checked_add(8)?);
+                let key = keypad_key(keysym)?;
+                self.held.press(code, key);
+                (key, Some(keysym))
+            }
+            KeyAction::Release => (self.held.release(code)?, None),
+        };
         let record = KeyRecord {
             key,
             action,

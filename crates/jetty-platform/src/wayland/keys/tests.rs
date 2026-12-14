@@ -377,4 +377,5 @@ fn the_keymap_is_read_without_moving_the_file_offset() {
     );
 }
 
+mod releases;
 mod taps;

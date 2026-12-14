@@ -91,7 +91,10 @@ mod xkb;
 pub use editors::{EditorEnv, EditorSetting, OpenPlan, plan_open};
 pub use error::PlatformError;
 pub use font::MonospaceFamilies;
-pub use keys::{KeyAction, KeyMods, KeyRecord, KeyTap, KeypadKey, MAX_KEY_RECORDS, NoKeyTap};
+pub use keys::{
+    HeldKeypadKeys, KeyAction, KeyMods, KeyRecord, KeyTap, KeypadKey, MAX_HELD_KEYPAD_KEYS,
+    MAX_KEY_RECORDS, NoKeyTap,
+};
 #[cfg(unix)]
 pub use open::{Desktop, DesktopApp, ShellEditor, XdgDesktop};
 /// The window handle traits the `WindowSession`, `TokenSource` and `Activator` methods take, at the version this

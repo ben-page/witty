@@ -3,6 +3,9 @@
 
 #[cfg(any(test, feature = "conformance"))]
 pub(crate) mod conformance;
+mod held;
+
+pub use held::{HeldKeypadKeys, MAX_HELD_KEYPAD_KEYS};
 
 /// The most records one `drain` may append; an adapter caps what the compositor sends before it queues.
 pub const MAX_KEY_RECORDS: usize = 64;
@@ -146,7 +149,8 @@ pub struct KeyRecord {
 ///
 /// Contract: `drain` appends records to `out` in arrival order (it never clears or reads `out`'s existing records),
 /// and never blocks or touches the OS; a second `drain` with nothing new appends nothing. `mods_now` is `None` while
-/// the platform cannot tell, and a `drain` does not change it. Neither method requires `Send`.
+/// the platform cannot tell, and a `drain` does not change it. A release record names the key its press record named,
+/// and only a recorded press gets one. Neither method requires `Send`.
 pub trait KeyTap {
     /// Appends the records that arrived since the last call, oldest first. Never blocks and never touches the OS.
     fn drain(&mut self, out: &mut Vec<KeyRecord>);

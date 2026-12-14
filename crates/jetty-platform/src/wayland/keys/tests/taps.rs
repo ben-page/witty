@@ -16,10 +16,11 @@ fn the_record_queue_keeps_the_newest() {
     let mut taps = taps(&[SEAT_A]);
     taps.modifiers(SEAT_A, 0, 0, MOD2, 0);
     let codes = [KP_4, KP_5, KP_ADD, KP_MULTIPLY, KP_ENTER, KP_DECIMAL];
+    // Each press is followed by the release of its code, so every release has a recorded press.
     let events: Vec<(u32, KeyAction)> = (0..=MAX_KEY_RECORDS)
         .map(|i| {
-            let code = codes[i % codes.len()];
-            let action = if i % 3 == 0 {
+            let code = codes[(i / 2) % codes.len()];
+            let action = if i % 2 == 1 {
                 KeyAction::Release
             } else {
                 KeyAction::Press
@@ -40,6 +41,27 @@ fn the_record_queue_keeps_the_newest() {
     taps.key(SEAT_A, MAIN_4, KeyAction::Press);
     taps.drain(&mut out);
     assert_eq!(out.len(), MAX_KEY_RECORDS, "nothing new");
+}
+
+#[test]
+fn a_release_on_another_keyboard_makes_no_record() {
+    let mut taps = taps(&[SEAT_A, SEAT_B]);
+    taps.modifiers(SEAT_A, 0, 0, MOD2, 0);
+    taps.modifiers(SEAT_B, 0, 0, MOD2, 0);
+    taps.key(SEAT_A, KP_4, KeyAction::Press);
+    taps.key(SEAT_B, KP_4, KeyAction::Release);
+    let mut out = Vec::new();
+    taps.drain(&mut out);
+    assert_eq!(
+        out,
+        [rec(
+            KeypadKey::Kp4,
+            KeyAction::Press,
+            KP_4,
+            KeyMods::NUM_LOCK
+        )],
+        "only A's press"
+    );
 }
 
 #[test]
