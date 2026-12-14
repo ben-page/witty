@@ -6,7 +6,9 @@
 //! beside an Open config.toml button, and the rows are disabled.
 
 use egui::{Align, Label, Layout, RichText, ScrollArea, Sense, TextEdit, Ui, vec2};
-use jetty_config::{Action, Chord, Settings, ShortcutOwner, parse_chord, profile_bindings};
+use jetty_config::{
+    Action, Category, Chord, Settings, ShortcutOwner, parse_chord, profile_bindings,
+};
 
 use super::SettingsDialog;
 use super::page::{DOT_R, DOT_W, PaneOutcome, SMALL_PT, page_title};
@@ -14,7 +16,7 @@ use super::prompt::error_colour;
 use crate::chords::chord_text;
 use crate::chrome::ChromeColors;
 use crate::settings_dialog::draft::NoteRow;
-use crate::settings_dialog::shortcuts::{action_groups, filter_matches, owner_name};
+use crate::settings_dialog::shortcuts::{action_groups, filter_matches, owner_name, position};
 use crate::settings_state::{SettingsFileError, has_error_in};
 
 /// The space above and below each shortcut row, in points.
@@ -25,8 +27,8 @@ const GROUP_GAP: f32 = 14.0;
 const CHORD_W: f32 = 200.0;
 /// The space between a row's name and its chord, in points.
 const ROW_GAP: f32 = 16.0;
-/// The width kept for the read-only line's button, in points.
-const OPEN_W: f32 = 140.0;
+/// The space between the read-only line and its button, in points.
+const BUTTON_GAP: f32 = 12.0;
 /// The profiles' group title.
 const PROFILES: &str = "Profiles";
 /// What a profile's row says: its shortcut is not edited here.
@@ -62,7 +64,7 @@ pub(super) fn shortcuts_page(
     chrome: &ChromeColors,
 ) -> PaneOutcome {
     let mut out = PaneOutcome::default();
-    page_title(ui, jetty_config::Category::Shortcuts, chrome);
+    page_title(ui, Category::Shortcuts, chrome);
     let read_only = read_only_line(errors);
     if let Some(line) = read_only {
         out.open_config = read_only_notice(ui, line, chrome);
@@ -78,11 +80,7 @@ pub(super) fn shortcuts_page(
         );
     });
     ui.add_space(4.0);
-    let salt = (
-        "jetty-settings-pane",
-        jetty_config::Category::Shortcuts,
-        false,
-    );
+    let salt = ("jetty-settings-pane", Category::Shortcuts, false);
     ScrollArea::vertical()
         .id_salt(salt)
         .auto_shrink(false)
@@ -95,18 +93,21 @@ pub(super) fn shortcuts_page(
 }
 
 /// The read-only line, wrapped, in line with the title, with an Open
-/// config.toml button beside it. Whether the button was clicked.
+/// config.toml button beside it. The button is laid out first, at the
+/// right, so the line wraps in the width it leaves at any font size.
+/// Whether the button was clicked.
 fn read_only_notice(ui: &mut Ui, line: &str, chrome: &ChromeColors) -> bool {
-    let width = ui.available_width();
     ui.horizontal_top(|ui| {
         ui.add_space(DOT_W + 6.0);
-        let text_w = (width - DOT_W - 6.0 - OPEN_W).max(0.0);
-        ui.allocate_ui_with_layout(vec2(text_w, 0.0), Layout::top_down(Align::Min), |ui| {
-            ui.set_width(text_w);
-            ui.add(Label::new(RichText::new(line).color(error_colour(chrome.dark))).wrap());
-        });
         ui.with_layout(Layout::right_to_left(Align::Min), |ui| {
-            ui.button("Open config.toml").clicked()
+            let clicked = ui.button("Open config.toml").clicked();
+            let text_w = (ui.available_width() - BUTTON_GAP).max(0.0);
+            ui.add_space(BUTTON_GAP);
+            ui.allocate_ui_with_layout(vec2(text_w, 0.0), Layout::top_down(Align::Min), |ui| {
+                ui.set_width(text_w);
+                ui.add(Label::new(RichText::new(line).color(error_colour(chrome.dark))).wrap());
+            });
+            clicked
         })
         .inner
     })
@@ -125,16 +126,14 @@ fn rows(ui: &mut Ui, d: &SettingsDialog, chrome: &ChromeColors) {
         let shown: Vec<(Action, String, String)> = g
             .actions
             .iter()
-            .map(|&a| {
-                let chord = Action::ALL
-                    .iter()
-                    .position(|x| *x == a)
+            .filter_map(|&a| {
+                let chord = position(a)
                     .and_then(|i| chords.get(i))
-                    .and_then(Option::as_ref)
-                    .map_or_else(|| "None".to_owned(), chord_text);
-                (a, owner_name(ShortcutOwner::Action(a), base), chord)
+                    .and_then(Option::as_ref);
+                let text = chord.map_or_else(|| "None".to_owned(), chord_text);
+                let name = owner_name(ShortcutOwner::Action(a), base);
+                filter_matches(query, &name, chord, &text).then_some((a, name, text))
             })
-            .filter(|(_, name, chord)| filter_matches(query, name, chord))
             .collect();
         if shown.is_empty() {
             continue;
@@ -180,36 +179,32 @@ fn profile_rows(
     // A profile list that does not resolve has an error the page shows;
     // its own shortcuts still read.
     let placed = profile_bindings(&candidate.profiles, actions).unwrap_or_default();
-    // Each profile's name, its chord's text (what the filter reads) and
-    // what its row shows.
-    let shown: Vec<(&str, String, String)> = candidate
+    // Each profile's name and what its row shows.
+    let shown: Vec<(&str, String)> = candidate
         .profiles
         .iter()
         .enumerate()
-        .map(|(i, p)| {
-            let (chord, text) = match &p.shortcut {
-                Some(own) => {
-                    let chord = parse_chord(own).map_or_else(|_| own.clone(), |c| chord_text(&c));
-                    (chord.clone(), chord)
+        .filter_map(|(i, p)| {
+            let own = p.shortcut.as_ref().map(|s| (s, parse_chord(s).ok()));
+            let placed = placed.iter().find(|(_, j)| *j == i).map(|(c, _)| c);
+            let (chord, text) = match (own, placed) {
+                (Some((_, Some(c))), _) => {
+                    let text = chord_text(&c);
+                    (Some(c), text)
                 }
-                None => match placed.iter().find(|(_, j)| *j == i) {
-                    Some((c, _)) => {
-                        let chord = chord_text(c);
-                        let text = format!("Automatic ({chord})");
-                        (chord, text)
-                    }
-                    None => (String::new(), "Automatic (none free)".to_owned()),
-                },
+                // Unreadable: the file's error says so; show it as written.
+                (Some((s, None)), _) => (None, s.clone()),
+                (None, Some(c)) => (Some(c.clone()), format!("Automatic ({})", chord_text(c))),
+                (None, None) => (None, "Automatic (none free)".to_owned()),
             };
-            (p.name.as_str(), chord, text)
+            filter_matches(query, &p.name, chord.as_ref(), &text).then_some((p.name.as_str(), text))
         })
-        .filter(|(name, chord, _)| filter_matches(query, name, chord))
         .collect();
     if shown.is_empty() {
         return false;
     }
     heading(ui, PROFILES, chrome);
-    for (name, _, text) in &shown {
+    for (name, text) in &shown {
         let row = Row {
             name,
             chord: text,

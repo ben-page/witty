@@ -52,20 +52,21 @@ fn name(a: Action) -> String {
     owner_name(ShortcutOwner::Action(a), &Settings::default())
 }
 
-/// The galley and rect of `label` drawn in the right pane in `out`, the
-/// lowest if more than one (a row's name under the filter field's text).
-fn galley_in_pane(
+/// The text shape of `label` drawn in the right pane in `out`, with its
+/// rect on screen: the lowest if more than one (a row's name under the
+/// filter field's text).
+fn shape_in_pane<'a>(
     app: &ClientApp,
-    out: &egui::FullOutput,
+    out: &'a egui::FullOutput,
     label: &str,
-) -> (std::sync::Arc<egui::Galley>, Rect) {
+) -> (&'a egui::epaint::TextShape, Rect) {
     let left = pane_left(app);
     let d = dialog_rect(app);
     shapes(out)
         .into_iter()
         .filter_map(|s| match s {
             Shape::Text(t) if t.galley.text() == label => {
-                Some((t.galley.clone(), t.galley.rect.translate(t.pos.to_vec2())))
+                Some((t, t.galley.rect.translate(t.pos.to_vec2())))
             }
             _ => None,
         })
@@ -76,14 +77,28 @@ fn galley_in_pane(
 
 /// The rect of `label` drawn in the right pane in `out` (the lowest).
 fn in_pane(app: &ClientApp, out: &egui::FullOutput, label: &str) -> Rect {
-    galley_in_pane(app, out, label).1
+    shape_in_pane(app, out, label).1
 }
 
 /// The colour `label`'s text is drawn in, in the pane (the lowest).
 fn colour_of(app: &ClientApp, out: &egui::FullOutput, label: &str) -> egui::Color32 {
-    galley_in_pane(app, out, label).0.job.sections[0]
+    shape_in_pane(app, out, label).0.galley.job.sections[0]
         .format
         .color
+}
+
+/// The opacity `label`'s glyphs are drawn with, in the pane (the lowest):
+/// below 1 in a disabled `Ui`, which fades the glyphs' colours.
+fn opacity_of(app: &ClientApp, out: &egui::FullOutput, label: &str) -> f32 {
+    let galley = &shape_in_pane(app, out, label).0.galley;
+    let alpha = galley
+        .rows
+        .iter()
+        .flat_map(|r| &r.row.visuals.mesh.vertices)
+        .map(|v| v.color.a())
+        .max()
+        .unwrap_or_else(|| panic!("{label:?} has glyphs"));
+    f32::from(alpha) / 255.0
 }
 
 #[test]
@@ -112,8 +127,9 @@ fn the_page_lists_every_action_under_its_menu() {
     let edit = in_pane(&app, &out, "Edit");
     assert!(file.bottom() <= new_window.top(), "{file:?} {new_window:?}");
     assert!(new_window.bottom() <= edit.top(), "{new_window:?} {edit:?}");
-    // The filter field is drawn, with its hint.
+    // The filter field is drawn, with its hint; the rows are enabled.
     in_pane(&app, &out, "Filter shortcuts");
+    assert!(opacity_of(&app, &out, &name(Action::NewWindow)) >= 1.0);
     assert!(!the_dialog(&mut app).draft.is_dirty());
 }
 
@@ -185,6 +201,19 @@ fn the_filter_matches_names_and_chord_text() {
     }
     assert!(!seen.contains(&new_tab), "{seen:?}");
 
+    // Typed partly, and as config.toml spells it.
+    for (filter, want, not) in [
+        ("ctrl+shift+ta", Action::PrevTab, Action::NewTab),
+        ("ctrl+sh", Action::PrevTab, Action::SplitRight),
+        ("shift+pageup", Action::ScrollPageUp, Action::ScrollPageDown),
+        ("shift+pgup", Action::ScrollPageUp, Action::ScrollPageDown),
+    ] {
+        let mut app = shortcuts_app(Settings::default(), filter);
+        let seen = pane_texts(&mut app, big());
+        assert!(seen.contains(&name(want)), "{filter}: {want:?} in {seen:?}");
+        assert!(!seen.contains(&name(not)), "{filter}: {not:?} in {seen:?}");
+    }
+
     let mut app = shortcuts_app(Settings::default(), "zzz");
     let seen = pane_texts(&mut app, big());
     assert!(seen.iter().any(|t| t == "No shortcuts match."), "{seen:?}");
@@ -212,12 +241,28 @@ fn a_keys_or_profiles_error_makes_the_page_read_only() {
         assert!(app.open_dialog(dialog_with(same, |d| d.category = Category::Shortcuts)));
         let out = app.show_dialog(big(), 4, Vec::new());
         let at = in_pane(&app, &out, line);
+        // The rows are disabled: drawn faded.
+        let row = name(Action::NewWindow);
+        let faded = opacity_of(&app, &out, &row);
+        assert!(faded < 1.0, "{keys:?}: {row} drawn at opacity {faded}");
         // Its Open config.toml, beside the line (the footer's is left of
-        // the pane), does what the footer's does.
+        // the pane) and inside the pane, does what the footer's does.
         let open = in_pane(&app, &out, "Open config.toml");
+        let frame = shapes(&out)
+            .into_iter()
+            .filter_map(|s| match s {
+                Shape::Rect(r) if r.rect.contains_rect(open) => Some(r.rect),
+                _ => None,
+            })
+            .min_by(|a, b| a.area().total_cmp(&b.area()))
+            .unwrap_or_else(|| panic!("{keys:?}: the page's button is framed"));
         assert!(
             open.left() >= at.right() && open.top() < at.bottom() && open.bottom() > at.top(),
             "{keys:?}: beside the line: {open:?} {at:?}"
+        );
+        assert!(
+            frame.right() <= dialog_rect(&app).right() - PAD + 0.5,
+            "{keys:?}: inside the pane: {frame:?}"
         );
         app.take_sent();
         click(&mut app, big(), open.center());
@@ -269,4 +314,16 @@ fn the_search_finds_the_shortcuts_page() {
     assert_eq!(d.query, "");
     let out = app.show_dialog(big(), 2, Vec::new());
     in_pane(&app, &out, "Filter shortcuts");
+}
+
+#[test]
+fn a_profile_with_no_free_shortcut_is_found_by_what_it_shows() {
+    // Find takes Shell's Ctrl+Shift+1.
+    let fixture = loaded(&format!("[keys]\nfind = \"ctrl+shift+1\"\n\n{PROFILES}"));
+    let mut app = shortcuts_app(fixture, "none");
+    let seen = pane_texts(&mut app, big());
+    for t in ["Shell", "Automatic (none free)"] {
+        assert!(seen.iter().any(|s| s == t), "{t} in {seen:?}");
+    }
+    assert!(!seen.iter().any(|s| s == "Notes"), "{seen:?}");
 }
