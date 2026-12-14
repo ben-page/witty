@@ -340,7 +340,7 @@ fn wheel_switch(
         } else {
             vec2(0.0, sideways)
         };
-        wheel.turn(&i.events, notch_points, model.tabs, model.active)
+        wheel.turn(&i.events, notch_points, i.time, model.tabs, model.active)
     })
     .map(Command::SelectTab)
 }

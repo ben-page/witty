@@ -11,6 +11,16 @@
 //! fraction, so a touchpad swipe's slightly vertical start or end cannot
 //! finish a notch. Down is the next tab.
 //!
+//! A touchpad gesture (`TouchPhase::Start` to `End` or `Cancel`) latches
+//! its modifiers the way egui does: `Start` takes the event's, each later
+//! event adds its own (a modifier let go mid gesture stays held, one pressed
+//! joins), and `End` or `Cancel` clears them. Every event inside the gesture
+//! counts with the latched modifiers, so Shift released mid swipe does not
+//! turn the rest of the swipe into notches. Outside a gesture (a mouse wheel
+//! sends only `Move`) an event counts with its own modifiers. Like egui, a
+//! gesture with no event for a second (a trackpad) or 150 ms (anything else)
+//! is over, for a platform that never sends `End`.
+//!
 //! Every notch moves one tab, however far the server's answers trail: the
 //! wheel keeps its picks in flight, oldest first, and the active tab they
 //! stepped on from. The server answers in order, so an active tab that is
@@ -21,7 +31,7 @@
 //! tab (a key) forgets them, as does a command the bar itself gives (a
 //! click, a drop; see `tabs::tab_bar`).
 
-use egui::{Event, MouseWheelUnit, Vec2};
+use egui::{Event, Modifiers, MouseWheelSource, MouseWheelUnit, TouchPhase, Vec2};
 use jetty_protocol::{TabId, TabView};
 
 use crate::command::tab_index;
@@ -31,28 +41,114 @@ use crate::pointer::WheelAccum;
 /// dropped (and counted, see [`TabWheel::answered`]).
 const IN_FLIGHT: usize = 8;
 
+/// How long a trackpad gesture may rest between events before it is over
+/// (egui's `RESTING_FINGER_TIMEOUT`), in seconds.
+const RESTING_TIMEOUT: f64 = 1.0;
+
+/// How long any other gesture may go without an event before it is over
+/// (egui's `SCROLL_ACTION_TIMEOUT`), in seconds.
+const GESTURE_TIMEOUT: f64 = 0.150;
+
+/// The modifiers a touchpad gesture has latched, as egui keeps them: from
+/// `Start` to `End` or `Cancel`, the union of the modifiers its events held.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(super) struct Gesture {
+    /// Whether a gesture is on, and if so what its last event was.
+    on: Option<Last>,
+    /// The modifiers latched while it is on.
+    modifiers: Modifiers,
+}
+
+/// The last wheel event of a gesture.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Last {
+    /// When it arrived (egui's input time, in seconds).
+    time: f64,
+    /// What drove it.
+    source: MouseWheelSource,
+}
+
+impl Gesture {
+    /// Ends the gesture when it has had no event for too long as of `now`.
+    fn expire(&mut self, now: f64) {
+        if let Some(last) = self.on {
+            let limit = if last.source == MouseWheelSource::Trackpad {
+                RESTING_TIMEOUT
+            } else {
+                GESTURE_TIMEOUT
+            };
+            if now - last.time > limit {
+                *self = Self::default();
+            }
+        }
+    }
+
+    /// Takes the wheel event with `phase`, `source` and own `modifiers` at
+    /// `now`; returns the modifiers it counts with.
+    fn event(
+        &mut self,
+        now: f64,
+        phase: TouchPhase,
+        source: MouseWheelSource,
+        modifiers: Modifiers,
+    ) -> Modifiers {
+        self.expire(now);
+        let last = Last { time: now, source };
+        match phase {
+            TouchPhase::Start => {
+                self.on = Some(last);
+                self.modifiers = modifiers;
+            }
+            TouchPhase::Move => {
+                if self.on.is_some() {
+                    self.on = Some(last);
+                    self.modifiers |= modifiers;
+                } else {
+                    return modifiers;
+                }
+            }
+            TouchPhase::End | TouchPhase::Cancel => {
+                *self = Self::default();
+                return modifiers;
+            }
+        }
+        self.modifiers
+    }
+}
+
 /// The notches the wheel events among `events` make, positive toward the
 /// next tab (wheel down); `notch_points` is a notch's worth of `Point`
-/// movement. `None` when one of them is a sideways scroll: a modifier held,
-/// or no more vertical than sideways. A wheel event with no movement, or a
-/// non-finite one, counts for nothing.
-pub(super) fn wheel_notches(events: &[Event], notch_points: f32) -> Option<f32> {
+/// movement. `None` when one of them is a sideways scroll: a modifier held
+/// (latched for a touchpad gesture, in `gesture`, which every event updates
+/// as of `now`), or no more vertical than sideways. A wheel event with no
+/// movement, or a non-finite one, counts for nothing.
+pub(super) fn wheel_notches(
+    events: &[Event],
+    notch_points: f32,
+    gesture: &mut Gesture,
+    now: f64,
+) -> Option<f32> {
     let mut notches = 0.0;
+    let mut sideways = false;
     for e in events {
         let &Event::MouseWheel {
             unit,
             delta,
+            phase,
+            source,
             modifiers,
-            ..
         } = e
         else {
             continue;
         };
-        if !delta.is_finite() || delta == Vec2::ZERO {
+        let modifiers = gesture.event(now, phase, source, modifiers);
+        if sideways || !delta.is_finite() || delta == Vec2::ZERO {
             continue;
         }
         if modifiers.any() || delta.y.abs() <= delta.x.abs() {
-            return None;
+            // The rest still update the gesture, but count for nothing.
+            sideways = true;
+            continue;
         }
         // egui's wheel down is a negative y: the content moves up.
         notches -= match unit {
@@ -60,7 +156,7 @@ pub(super) fn wheel_notches(events: &[Event], notch_points: f32) -> Option<f32> 
             MouseWheelUnit::Line | MouseWheelUnit::Page => delta.y,
         };
     }
-    Some(notches)
+    (!sideways).then_some(notches)
 }
 
 /// What the wheel keeps between frames: the fraction of a notch not yet
@@ -69,6 +165,8 @@ pub(super) fn wheel_notches(events: &[Event], notch_points: f32) -> Option<f32> 
 pub(super) struct TabWheel {
     /// The notch fraction (touchpads).
     accum: WheelAccum,
+    /// The touchpad gesture's latched modifiers.
+    gesture: Gesture,
     /// The active tab the picks in flight stepped on from: the last one
     /// answered, or the tab the spin began on.
     from: Option<TabId>,
@@ -126,26 +224,32 @@ impl TabWheel {
         Some(id)
     }
 
-    /// Steps by this frame's wheel `events` (see [`wheel_notches`]): a frame
-    /// with a sideways or modified wheel event drops the fraction instead.
+    /// Steps by this frame's wheel `events` at input time `now` (see
+    /// [`wheel_notches`]): a frame with a sideways or modified wheel event
+    /// drops the fraction instead.
     pub(super) fn turn(
         &mut self,
         events: &[Event],
         notch_points: f32,
+        now: f64,
         tabs: &[TabView],
         active: usize,
     ) -> Option<TabId> {
-        if let Some(notches) = wheel_notches(events, notch_points) {
+        if let Some(notches) = wheel_notches(events, notch_points, &mut self.gesture, now) {
             return self.step(notches, tabs, active);
         }
         self.accum = WheelAccum::default();
         None
     }
 
-    /// The pointer left the bar: the notch fraction and the picks in flight
-    /// are dropped (the keyboard may select tabs before it comes back).
+    /// The pointer left the bar: the notch fraction, the gesture's latched
+    /// modifiers and the picks in flight are dropped (the keyboard may
+    /// select tabs before it comes back). The latch goes because a gesture's
+    /// `End` that arrives off the bar is never seen, and one that goes on
+    /// when the pointer returns is read afresh, by its own modifiers.
     pub(super) fn leave(&mut self) {
         self.accum = WheelAccum::default();
+        self.gesture = Gesture::default();
         self.forget();
     }
 
@@ -244,7 +348,7 @@ mod tests {
     #[test]
     fn wheel_notches_counts_plain_vertical_notches() {
         use MouseWheelUnit::{Line, Page, Point};
-        let n = |e: Event| wheel_notches(&[e], 40.0);
+        let n = |e: Event| wheel_notches(&[e], 40.0, &mut Gesture::default(), 0.0);
         assert_eq!(n(plain(Line, vec2(0.0, -1.0))), Some(1.0));
         assert_eq!(n(plain(Line, vec2(0.0, 2.0))), Some(-2.0));
         assert_eq!(n(plain(Point, vec2(0.0, -40.0))), Some(1.0));
@@ -252,7 +356,7 @@ mod tests {
         assert_eq!(n(plain(Page, vec2(0.0, -1.0))), Some(1.0));
         let two = [plain(Line, vec2(0.0, -1.0)), plain(Point, vec2(0.0, -20.0))];
         assert_eq!(
-            wheel_notches(&two, 40.0),
+            wheel_notches(&two, 40.0, &mut Gesture::default(), 0.0),
             Some(1.5),
             "two events in a frame add"
         );
@@ -261,7 +365,7 @@ mod tests {
     #[test]
     fn wheel_notches_ignores_what_is_not_a_wheel_turn() {
         use MouseWheelUnit::Line;
-        let n = |e: Event| wheel_notches(&[e], 40.0);
+        let n = |e: Event| wheel_notches(&[e], 40.0, &mut Gesture::default(), 0.0);
         assert_eq!(n(plain(Line, vec2(0.0, f32::NAN))), Some(0.0), "NaN");
         assert_eq!(
             n(plain(Line, vec2(f32::NAN, -1.0))),
@@ -296,7 +400,7 @@ mod tests {
     fn a_sideways_or_modified_wheel_makes_the_frame_no_turn() {
         use MouseWheelUnit::{Line, Point};
         let down = vec2(0.0, -1.0);
-        let n = |e: &[Event]| wheel_notches(e, 40.0);
+        let n = |e: &[Event]| wheel_notches(e, 40.0, &mut Gesture::default(), 0.0);
         for m in [Modifiers::SHIFT, Modifiers::CTRL, Modifiers::ALT] {
             assert_eq!(n(&[wheel(Line, down, m)]), None, "{m:?} held");
         }
@@ -305,6 +409,130 @@ mod tests {
         // A swipe's vertical-dominant event beside a sideways one.
         let swipe = [plain(Point, vec2(12.0, 0.5)), plain(Point, vec2(0.5, -6.0))];
         assert_eq!(n(&swipe), None, "one sideways event makes the frame none");
+    }
+
+    /// A wheel event in a touchpad gesture.
+    fn touch(phase: TouchPhase, delta: Vec2, modifiers: Modifiers) -> Event {
+        Event::MouseWheel {
+            unit: MouseWheelUnit::Point,
+            delta,
+            phase,
+            source: MouseWheelSource::Trackpad,
+            modifiers,
+        }
+    }
+
+    /// One frame at time `t` over four tabs, tab 1 active.
+    fn frame(w: &mut TabWheel, t: f64, events: &[Event]) -> Option<TabId> {
+        w.turn(events, 40.0, t, &four(), 0)
+    }
+
+    const DOWN: Vec2 = vec2(0.0, -40.0);
+    const NONE: Modifiers = Modifiers::NONE;
+
+    #[test]
+    fn shift_released_mid_gesture_is_still_held() {
+        let mut w = TabWheel::default();
+        let start = touch(TouchPhase::Start, Vec2::ZERO, Modifiers::SHIFT);
+        let mv = touch(TouchPhase::Move, DOWN, NONE);
+        let end = touch(TouchPhase::End, Vec2::ZERO, NONE);
+        assert_eq!(frame(&mut w, 0.0, std::slice::from_ref(&start)), None);
+        assert_eq!(
+            frame(&mut w, 0.01, std::slice::from_ref(&mv)),
+            None,
+            "Shift latched"
+        );
+        assert_eq!(
+            frame(&mut w, 0.02, std::slice::from_ref(&mv)),
+            None,
+            "still latched"
+        );
+        assert_eq!(frame(&mut w, 0.03, std::slice::from_ref(&end)), None);
+        // The tail of the same frame as the move still counts as modified.
+        let mut w = TabWheel::default();
+        assert_eq!(
+            frame(&mut w, 0.0, &[start.clone(), mv.clone(), end.clone()]),
+            None,
+            "one frame"
+        );
+    }
+
+    #[test]
+    fn a_gesture_with_no_modifier_counts() {
+        let mut w = TabWheel::default();
+        let start = touch(TouchPhase::Start, Vec2::ZERO, NONE);
+        let mv = touch(TouchPhase::Move, DOWN, NONE);
+        assert_eq!(frame(&mut w, 0.0, std::slice::from_ref(&start)), None);
+        assert_eq!(frame(&mut w, 0.01, std::slice::from_ref(&mv)), Some(tab(2)));
+    }
+
+    #[test]
+    fn a_modifier_pressed_mid_gesture_joins_the_latch() {
+        let mut w = TabWheel::default();
+        let start = touch(TouchPhase::Start, Vec2::ZERO, NONE);
+        assert_eq!(frame(&mut w, 0.0, std::slice::from_ref(&start)), None);
+        let ctrl = touch(TouchPhase::Move, DOWN, Modifiers::CTRL);
+        assert_eq!(frame(&mut w, 0.01, &[ctrl]), None);
+        let plain = touch(TouchPhase::Move, DOWN, NONE);
+        assert_eq!(frame(&mut w, 0.02, &[plain]), None, "Ctrl stays");
+    }
+
+    #[test]
+    fn the_latch_clears_when_the_gesture_ends() {
+        let tabs = four();
+        for last in [TouchPhase::End, TouchPhase::Cancel] {
+            let mut w = TabWheel::default();
+            let shift = touch(TouchPhase::Start, Vec2::ZERO, Modifiers::SHIFT);
+            assert_eq!(frame(&mut w, 0.0, std::slice::from_ref(&shift)), None);
+            // The End arrives alone in a frame, with no movement.
+            assert_eq!(frame(&mut w, 0.1, &[touch(last, Vec2::ZERO, NONE)]), None);
+            let start = touch(TouchPhase::Start, Vec2::ZERO, NONE);
+            let mv = touch(TouchPhase::Move, DOWN, NONE);
+            assert_eq!(
+                w.turn(&[start.clone(), mv.clone()], 40.0, 0.2, &tabs, 0),
+                Some(tab(2))
+            );
+        }
+    }
+
+    #[test]
+    fn a_wheel_outside_a_gesture_counts_with_its_own_modifiers() {
+        let mut w = TabWheel::default();
+        let shifted = wheel(MouseWheelUnit::Line, vec2(0.0, -1.0), Modifiers::SHIFT);
+        assert_eq!(frame(&mut w, 0.0, &[shifted]), None);
+        let plain = plain(MouseWheelUnit::Line, vec2(0.0, -1.0));
+        assert_eq!(frame(&mut w, 0.01, &[plain]), Some(tab(2)), "no latch");
+    }
+
+    #[test]
+    fn a_gesture_that_never_ends_expires() {
+        let mut w = TabWheel::default();
+        let shift = touch(TouchPhase::Start, Vec2::ZERO, Modifiers::SHIFT);
+        assert_eq!(frame(&mut w, 0.0, std::slice::from_ref(&shift)), None);
+        let mv = touch(TouchPhase::Move, DOWN, NONE);
+        assert_eq!(
+            frame(&mut w, 0.9, std::slice::from_ref(&mv)),
+            None,
+            "a resting finger"
+        );
+        let mut w = TabWheel::default();
+        assert_eq!(frame(&mut w, 0.0, std::slice::from_ref(&shift)), None);
+        assert_eq!(
+            frame(&mut w, 1.5, std::slice::from_ref(&mv)),
+            Some(tab(2)),
+            "expired"
+        );
+    }
+
+    #[test]
+    fn leaving_the_bar_drops_the_latch() {
+        let mut w = TabWheel::default();
+        let shift = touch(TouchPhase::Start, Vec2::ZERO, Modifiers::SHIFT);
+        assert_eq!(frame(&mut w, 0.0, std::slice::from_ref(&shift)), None);
+        w.leave();
+        // The gesture's End went unseen off the bar; a new one has a Start.
+        let mv = touch(TouchPhase::Move, DOWN, NONE);
+        assert_eq!(frame(&mut w, 0.01, std::slice::from_ref(&mv)), Some(tab(2)));
     }
 
     #[test]
@@ -317,12 +545,12 @@ mod tests {
             let mut w = TabWheel::default();
             // 0.9 of a notch down.
             assert_eq!(
-                w.turn(&[plain(Point, vec2(0.0, -36.0))], 40.0, &tabs, 0),
+                w.turn(&[plain(Point, vec2(0.0, -36.0))], 40.0, 0.0, &tabs, 0),
                 None
             );
-            assert_eq!(w.turn(frame, 40.0, &tabs, 0), None, "{frame:?}");
+            assert_eq!(w.turn(frame, 40.0, 0.0, &tabs, 0), None, "{frame:?}");
             assert_eq!(
-                w.turn(&[plain(Point, vec2(0.0, -8.0))], 40.0, &tabs, 0),
+                w.turn(&[plain(Point, vec2(0.0, -8.0))], 40.0, 0.0, &tabs, 0),
                 None,
                 "the 0.9 is gone: {frame:?}"
             );
