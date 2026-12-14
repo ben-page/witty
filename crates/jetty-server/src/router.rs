@@ -40,6 +40,7 @@ mod paced_refresh;
 mod panics;
 mod placement;
 mod queries;
+mod reattach;
 mod rerun;
 mod restore;
 mod status;
@@ -235,6 +236,9 @@ pub(crate) struct Router {
     view_pace: ViewPace<WindowId>,
     /// An upgrade to a newer build's server, while one runs (see `takeover`).
     takeover: Takeover,
+    /// After an upgrade that kept the layout, the wait of a plain attach for the relaunched windows (see
+    /// `reattach`).
+    reattach: Option<reattach::Reattach>,
 }
 
 impl Router {
@@ -303,6 +307,7 @@ impl Router {
             ),
             view_pace: ViewPace::new(cfg.intervals.view_pace),
             takeover: Takeover::new(tx_takeover, cfg.locks, cfg.layout_codec, cfg.takeover_hold),
+            reattach: None,
         };
         router.apply_settings(cfg.settings);
         Ok(router)
@@ -469,6 +474,7 @@ impl Router {
             return Turn::Aborted;
         }
         self.expire_drop();
+        self.settle_reattach();
         // A tab waiting for its placement waits out an upgrade too, and an abort's replay (see `takeover`).
         let serving = !self.takeover.is_active() && !self.takeover.replaying();
         if serving {
@@ -562,8 +568,8 @@ impl Router {
 
     /// Nothing for the router to wake for but a message, the shutdown or the
     /// wait for a first client: no window, no tab waiting for placement, no
-    /// terminal, no save, no Overview waiting for its interval and no upgrade
-    /// waiting on the new server.
+    /// terminal, no save, no Overview waiting for its interval, no upgrade
+    /// waiting on the new server and no wait for the relaunched windows.
     fn idle(&self) -> bool {
         !self.connections.has_windows()
             && self.placement.is_empty()
@@ -571,6 +577,7 @@ impl Router {
             && self.layouts.deadline().is_none()
             && self.overview.deadline().is_none()
             && self.takeover.deadline().is_none()
+            && self.reattach.is_none()
     }
 
     /// Quit and End Everything: stops listening (it always ends in an exit,
@@ -591,6 +598,10 @@ impl Router {
         self.layouts.changed(self.now.at);
         match msg {
             RouterMsg::Attach(link) => self.attach(link),
+            // A window whose attach waits for the relaunched windows: what it sends waits behind it (see `reattach`).
+            RouterMsg::FromClient(w, m) if self.reattach_holds(w, &m) => {
+                self.hold_reattach_command(w, m);
+            }
             // While an upgrade runs, no input reaches a terminal and no terminal starts: what arrives is held until
             // it ends (see `takeover`).
             RouterMsg::FromClient(w, m) if self.takeover.holds(w, &m) => self.takeover.hold(w, m),
@@ -598,6 +609,7 @@ impl Router {
                 // A window waiting to attach leaves too.
                 if matches!(m, ClientMsg::Detach) {
                     self.takeover.forget_window(w);
+                    self.forget_reattach_window(w);
                 }
                 self.command(w, m);
             }
@@ -649,6 +661,24 @@ impl Router {
             }
             link.attach = request.attach_to();
         }
+        // After an upgrade, a plain attach waits for the relaunched windows (see `reattach`).
+        let Some(link) = self.hold_for_reattach(link) else {
+            return;
+        };
+        self.attach_as_asked(link);
+    }
+
+    /// A window that waited for an upgrade or for the relaunched windows attaches: as asked, unless an upgrade under
+    /// way holds it again.
+    fn attach_released(&mut self, link: ClientLink) {
+        if let Some(link) = self.takeover.hold_attach(link) {
+            self.attach_as_asked(link);
+        }
+    }
+
+    /// Attaches `link` as its `attach` asks, a handoff already resolved: to a workspace, a new one, the Overview or
+    /// the tray, or as `AttachTo::Default` does.
+    fn attach_as_asked(&mut self, link: ClientLink) {
         let w = link.window;
         let launch = link.launch.as_deref().map_or_default(model_launch);
         let launch_path = link.launch.as_deref().and_then(path_of);
@@ -716,8 +746,9 @@ impl Router {
     /// go after its queue refused a message: its workspace stays. An empty
     /// window or the tray is just forgotten.
     fn detach(&mut self, w: WindowId) {
-        // What it sent during an upgrade goes with it (see `takeover`).
+        // What it sent during an upgrade goes with it (see `takeover`), and an attach that waited (`reattach`).
         self.takeover.forget_window(w);
+        self.forget_reattach_window(w);
         self.let_go(w, false);
     }
 

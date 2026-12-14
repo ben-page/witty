@@ -60,7 +60,7 @@ pub use config::{ExitWaits, LiveSettings, NoContext, NoLayouts, ServerConfig, Se
 pub use copy::MAX_SELECTION_BYTES;
 pub use error::ServerError;
 pub use helper::{HelperEnd, HelperExit, HelperLauncher};
-pub use intervals::{Intervals, RELAUNCH_FLUSH, TAKEOVER_STATE_WAIT};
+pub use intervals::{Intervals, REATTACH_WAIT, RELAUNCH_FLUSH, TAKEOVER_STATE_WAIT};
 pub use keeper::{
     KEEPER_LOST_NOTICE, KeeperEvents, NoKeeper, Orphan, TakeIncomplete, TerminalKeeper,
 };

@@ -137,7 +137,7 @@ fn an_upgrade_keeps_a_busy_shell_and_its_screen() {
     );
     let (_new_pid, new) = server_at(&runtime, Some(old_pid));
 
-    let window = Window::attach(&runtime);
+    let window = Window::return_to(&runtime, &window);
     assert_eq!(window.first, term, "the terminal kept its id");
     let (_, first) = window.next_update(term, "the terminal's first update on the new server");
     assert!(
@@ -186,7 +186,7 @@ fn an_upgrade_keeps_a_full_screen_programs_modes() {
     );
     let (_new_pid, new) = server_at(&runtime, Some(old_pid));
 
-    let window = Window::attach(&runtime);
+    let window = Window::return_to(&runtime, &window);
     assert_eq!(window.first, term, "the terminal kept its id");
     let (update, first) = window.next_update(term, "the terminal's first update on the new server");
     assert!(
@@ -691,7 +691,7 @@ fn a_step_3_upgrade_keeps_every_program_and_a_window_attaching_meanwhile_starts_
     let running = jetty_platform::ProcessHandle::open(shell).expect("the shell's process");
     assert!(!running.has_exited(), "the shell exited");
 
-    let window = Window::attach(&runtime);
+    let window = Window::return_to(&runtime, &a);
     assert_eq!(window.first, term, "the terminal kept its id");
     assert_counting_on_from_blank(&window, last_old);
     assert!(new.stop(LIVENESS), "the new server kept running");
@@ -747,7 +747,7 @@ fn output_written_while_the_readers_are_paused_arrives_once() {
     );
     let (_new_pid, new) = server_at(&runtime, Some(old_pid));
 
-    let window = Window::attach(&runtime);
+    let window = Window::return_to(&runtime, &window);
     assert_eq!(window.first, term, "the terminal kept its id");
     window.wait_screen(term, "what was written during the pause", |s| {
         s.rows.iter().any(|r| r == WRITTEN)

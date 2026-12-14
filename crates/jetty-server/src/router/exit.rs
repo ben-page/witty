@@ -110,6 +110,7 @@ impl Router {
         // end-of-file) and the inbox unread: nothing reads it after this.
         clean &= contained("closing windows welcomed before the stop", || {
             self.close_welcomed();
+            self.close_reattach_waiting();
         })
         .is_some();
         clean &= self.close_connections();

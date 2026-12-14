@@ -73,6 +73,9 @@ pub(in crate::router) struct Incoming {
     plan: Option<ListenPlan>,
     /// How long a server no window reached waits for one, counted again once listening starts.
     no_client: Option<Duration>,
+    /// The workspaces the older server's windows relaunch to, when the layout was kept: a plain attach waits for
+    /// them once listening starts (see `reattach`).
+    reattach: BTreeSet<WorkspaceId>,
 }
 
 impl Incoming {
@@ -116,6 +119,7 @@ impl Router {
             no_client: self
                 .no_client_until
                 .map(|until| until.saturating_duration_since(self.now.at)),
+            reattach: BTreeSet::new(),
         });
         if self.injected(TakeoverStage::Hello) {
             return;
@@ -243,7 +247,8 @@ impl Router {
 
     /// Restores `saved` (or none: every terminal to "Recovered") with the terminals `taken` in their places; the
     /// fresh shells it asks for wait until released. Whether the older server's workspace ids are valid here
-    /// (`Ready.kept_layout`); `Err` when the restore panicked or a terminal found no place.
+    /// (`Ready.kept_layout`): then the workspaces a window showed are those its windows relaunch to (see `reattach`).
+    /// `Err` when the restore panicked or a terminal found no place.
     fn restore_taken(
         &mut self,
         saved: Option<SavedLayout>,
@@ -252,6 +257,12 @@ impl Router {
         let restored = saved.is_some();
         let layout = saved.unwrap_or_default();
         let workspaces: Vec<Option<WorkspaceId>> = layout.workspaces.iter().map(|w| w.id).collect();
+        let shown: BTreeSet<WorkspaceId> = layout
+            .workspaces
+            .iter()
+            .filter(|w| w.shown)
+            .filter_map(|w| w.id)
+            .collect();
         let placed = saved_terminals(&layout)
             .into_iter()
             .any(|t| taken.contains(&t));
@@ -279,12 +290,17 @@ impl Router {
             && workspaces
                 .iter()
                 .all(|id| id.is_some_and(|id| self.model.workspace(id).is_some()));
-        Ok(restored && ids_kept && (taken.is_empty() || placed))
+        let kept = restored && ids_kept && (taken.is_empty() || placed);
+        if kept && let Some(i) = self.takeover.incoming.as_mut() {
+            i.reattach = shown;
+        }
+        Ok(kept)
     }
 
     /// The older server let go of everything and `listeners` are this server's: every terminal resumes, the
-    /// listening starts, the fresh shells start and the keeper is told. A listener that cannot start is an abort,
-    /// though nothing is told to the older server, which has gone.
+    /// listening starts, a plain attach waits for the relaunched windows (`reattach`), the fresh shells start and
+    /// the keeper is told. A listener that cannot start is an abort, though nothing is told to the older server,
+    /// which has gone.
     fn take_over_listening(&mut self, listeners: Listeners) {
         let Some(mut incoming) = self.takeover.incoming.take() else {
             return;
@@ -325,6 +341,8 @@ impl Router {
         }
         self.layouts.unhold(self.now.at);
         self.no_client_until = incoming.no_client.and_then(|d| self.now.at.checked_add(d));
+        // The older server's windows relaunch to the workspaces they showed: a plain attach must not take one first.
+        self.begin_reattach(std::mem::take(&mut incoming.reattach));
         self.apply(std::mem::take(&mut incoming.deferred));
         let text = format!(
             "The new build took over {} terminal{}.",

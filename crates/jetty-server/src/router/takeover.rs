@@ -45,7 +45,7 @@
 //! The router does no I/O on the channel: the thread's reads and writes end when it shuts the channel down.
 
 mod abort;
-mod held;
+pub(super) mod held;
 mod incoming;
 mod new;
 mod old;

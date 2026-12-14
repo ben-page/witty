@@ -92,7 +92,7 @@ fn an_upgrade_takes_the_old_servers_terminal_over() {
         cmdline(new_pid)
     );
     // The same terminal, running the same program: not a fresh shell under its id.
-    let window = Window::attach(&runtime);
+    let window = Window::return_to(&runtime, &window);
     assert_eq!(window.first, term, "the terminal kept its id");
     assert!(!shell.has_exited(), "the shell ended in the upgrade");
     assert_eq!(

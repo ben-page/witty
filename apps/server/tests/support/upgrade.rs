@@ -403,6 +403,14 @@ impl Window {
         window
     }
 
+    /// Attaches to the workspace `before` showed on the server at `runtime`, as a window relaunched after an upgrade
+    /// does (`--attach-workspace`; after an upgrade that kept the layout, a plain attach waits for it), and waits until
+    /// it shows a tab.
+    pub fn return_to(runtime: &Path, before: &Window) -> Self {
+        let shown = before.workspace.expect("the window showed a workspace");
+        Self::attach_to(runtime, AttachTo::Workspace(shown))
+    }
+
     /// Connects to the server at `runtime` and attaches to `to`.
     pub fn connect(runtime: &Path, to: AttachTo) -> Self {
         Self::on(connect_at(&socket(runtime)).expect("connect"), runtime, to)

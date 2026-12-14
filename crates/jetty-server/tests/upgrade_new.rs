@@ -11,7 +11,7 @@ use std::os::fd::{AsFd, BorrowedFd, OwnedFd};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use common::{ClientOptions, LIVENESS, TestServer, leaves, poll_until, script, send_hello};
 use crossbeam_channel::{Sender, unbounded};
@@ -27,7 +27,9 @@ use jetty_platform::{
 };
 use jetty_protocol::handoff::{TAKEOVER_MAX_FDS, TAKEOVER_PROTO, Takeover, decode, encode};
 use jetty_protocol::keeper::KEEPER_MAX_PACKET;
-use jetty_protocol::{AttachTo, FrameReader, ServerMsg, WireVec, WorkspaceId};
+use jetty_protocol::{
+    AttachTo, ClientMsg, FrameReader, OverviewRequest, ServerMsg, WireVec, WorkspaceId,
+};
 use jetty_pty::testing::ScriptedSpawner;
 use jetty_server::{
     BindOwn, Listeners, Orphan, Served, ServerConfig, ServerLocks, TakeIncomplete, TakeoverStage,
@@ -876,6 +878,189 @@ fn an_abort_injected_at_each_stage_tells_the_old_server() {
             );
         }
     }
+}
+
+/// Workspaces 1 and 2, which windows showed when the layout was saved, and 3, which none did: one tab each, on
+/// terminals 5, 6 and 7.
+fn layout_shown() -> SavedLayout {
+    let workspace = |id: u64, t: u64, shown: bool| SavedWorkspace {
+        id: Some(CoreWorkspaceId::from(id)),
+        name: format!("work {id}"),
+        renamed: true,
+        repo: None,
+        tabs: vec![SavedTab {
+            id: Some(TabId::from(10 + id)),
+            tree: SavedPane::Leaf(saved(t)),
+            focused: 0,
+            custom_title: None,
+        }],
+        active_tab: 0,
+        scratch: None,
+        shown,
+    };
+    SavedLayout {
+        workspaces: vec![
+            workspace(1, 5, true),
+            workspace(2, 6, true),
+            workspace(3, 7, false),
+        ],
+    }
+}
+
+const SHOWN_SCREENS: [(u64, &[u8]); 3] =
+    [(5, b"hello five"), (6, b"hello six"), (7, b"hello seven")];
+
+/// A new server that took over [`layout_shown`] from `old` as fallback step 1, `tweak` changing its configuration;
+/// it listens. Also the moment just before `Released` was said: listening starts after it.
+fn taken_over_shown(old: &mut Old, tweak: impl FnOnce(&mut ServerConfig)) -> (New, Instant) {
+    let mut new = start(old, &[5, 6, 7], |cfg, _| tweak(cfg));
+    new.peer.expect_hello();
+    new.peer.hand_over(
+        &JsonLayoutCodec.encode(&layout_shown()),
+        &SHOWN_SCREENS,
+        &old.handed_fds(),
+    );
+    assert!(new.peer.ready(), "the layout was kept");
+    let released = Instant::now();
+    release(old, &new.peer);
+    let (ok, text) = new.keeper.result();
+    assert!(ok, "{text}");
+    (new, released)
+}
+
+/// Reads `c` for `wait`: no workspace view comes meanwhile, and the connection stays open.
+fn no_view_for(c: &mut common::TestClient, wait: Duration) {
+    let end = Instant::now() + wait;
+    while let Some(left) = end.checked_duration_since(Instant::now()) {
+        if c.next(left).is_none() {
+            break;
+        }
+    }
+    assert!(c.workspace.is_none(), "a view came: {:?}", c.workspace);
+    assert!(!c.eof, "the connection closed");
+}
+
+/// After an upgrade that kept the layout, a plain attach that comes before the relaunched windows waits for them,
+/// so it cannot take a workspace one of them comes back to; once the last has come, it gets the workspace no window
+/// showed.
+#[test]
+fn a_default_attach_waits_for_the_relaunched_windows_then_runs() {
+    let mut old = Old::start();
+    let (new, _) = taken_over_shown(&mut old, |_| {});
+    let mut plain = new.server.connect();
+    no_view_for(&mut plain, Duration::from_millis(300));
+    // What the waiting window sends waits behind its attach, and is handled after it.
+    plain.send(&ClientMsg::Sync { id: 99 });
+    let mut one = window_on(&new.server, 1);
+    assert_eq!(
+        one.wait_workspace(|w| !w.tabs.is_empty()).id,
+        WorkspaceId(1)
+    );
+    no_view_for(&mut plain, Duration::from_millis(300));
+    assert!(plain.synced.is_empty(), "{:?}", plain.synced);
+    let mut two = window_on(&new.server, 2);
+    assert_eq!(
+        two.wait_workspace(|w| !w.tabs.is_empty()).id,
+        WorkspaceId(2)
+    );
+    let ws = plain.wait_workspace(|w| !w.tabs.is_empty());
+    assert_eq!(ws.id, WorkspaceId(3));
+    assert_eq!(leaves(&ws.tabs[0]), [7]);
+    plain.wait_until("the held Sync answered", |c| c.synced == [99]);
+}
+
+/// The wait is bounded: when a relaunched window never comes (its relaunch failed), the plain attach gets no view
+/// until `reattach_wait` after listening started, then opens as an Overview window and is asked to show the
+/// Overview; the workspace that window showed stays detached for it.
+#[test]
+fn a_default_attach_waits_at_most_the_reattach_bound_then_gets_the_overview() {
+    const BOUND: Duration = Duration::from_millis(300);
+    let mut old = Old::start();
+    let (new, released) = taken_over_shown(&mut old, |cfg| cfg.intervals.reattach_wait = BOUND);
+    let mut one = window_on(&new.server, 1);
+    one.wait_workspace(|w| !w.tabs.is_empty());
+    let mut plain = new.server.connect();
+    let asked = plain.wait_for("the Overview asked for", |_, m| {
+        matches!(m, ServerMsg::OverviewRequest(OverviewRequest::Show))
+    });
+    assert!(
+        asked.at >= released + BOUND,
+        "asked {:?} after Released, before the bound",
+        asked.at - released
+    );
+    assert!(plain.workspace.is_none(), "a view came before the bound");
+    plain.wait_overview(|_| true);
+    plain.sync();
+    assert!(plain.workspace.is_none(), "{:?}", plain.workspace);
+    one.sync();
+    let list = one.workspaces.clone().expect("the workspace list");
+    let two = list.iter().find(|s| s.id == WorkspaceId(2));
+    assert!(two.is_some_and(|s| !s.shown), "{list:?}");
+    let mut late = window_on(&new.server, 2);
+    assert_eq!(
+        late.wait_workspace(|w| !w.tabs.is_empty()).id,
+        WorkspaceId(2)
+    );
+}
+
+/// Only a plain attach can take a workspace a relaunched window comes back to: a new workspace, and an Overview
+/// window, never wait.
+#[test]
+fn a_new_workspace_attach_never_waits() {
+    let mut old = Old::start();
+    let (new, _) = taken_over_shown(&mut old, |_| {});
+    let mut fresh = new.server.connect_with(ClientOptions {
+        attach: AttachTo::NewWorkspace {
+            cwd_from: None,
+            name: None,
+        },
+        ..ClientOptions::default()
+    });
+    let ws = fresh.wait_workspace(|w| !w.tabs.is_empty());
+    assert!(![1, 2, 3].contains(&ws.id.0), "{:?}", ws.id);
+    let mut overview = new.server.connect_with(ClientOptions {
+        attach: AttachTo::Overview,
+        ..ClientOptions::default()
+    });
+    overview.wait_overview(|_| true);
+}
+
+/// Without the layout kept (fallback step 2, here a layout whose workspaces windows showed, written by a newer
+/// format), no window comes back to a workspace: a plain attach gets "Recovered" at once.
+#[test]
+fn without_the_layout_kept_nothing_waits() {
+    let newer = String::from_utf8(JsonLayoutCodec.encode(&layout_shown()))
+        .expect("json")
+        .replacen("\"version\": 4", "\"version\": 99", 1);
+    assert!(newer.contains("\"version\": 99"), "{newer}");
+    let mut old = Old::start();
+    let mut new = start(&old, &[5, 6, 7], |_, _| {});
+    new.peer.expect_hello();
+    new.peer
+        .hand_over(newer.as_bytes(), &SHOWN_SCREENS, &old.handed_fds());
+    assert!(!new.peer.ready(), "the layout was not kept");
+    release(&mut old, &new.peer);
+    assert!(new.keeper.result().0);
+    let mut c = new.server.connect();
+    assert_eq!(recovered_tabs(&mut c, true), [vec![5], vec![6], vec![7]]);
+}
+
+/// A plain start restoring a layout whose workspaces windows showed holds no attach: no window of an older server
+/// relaunches into it.
+#[test]
+fn a_plain_start_holds_no_attach() {
+    let state = tempfile::tempdir().expect("state dir");
+    JsonLayoutStore::new(state.path())
+        .save(&layout_shown())
+        .expect("save");
+    let (server, _spawner) = TestServer::scripted_in(state.path(), |_| {});
+    let mut c = server.connect();
+    let ws = c.wait_workspace(|w| !w.tabs.is_empty());
+    assert!(
+        [1, 2, 3].contains(&ws.id.0),
+        "a restored workspace: {:?}",
+        ws.id
+    );
 }
 
 /// Real PTYs: the older server's terminal is a real program on a real PTY, its reader paused as the older server
