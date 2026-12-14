@@ -48,7 +48,7 @@ pub const ATTR_NAMES: [(&str, u16); 13] = [
 ];
 
 /// The first word of each event's canonical text in an `output` expectation.
-pub const EVENT_KINDS: [&str; 13] = [
+pub const EVENT_KINDS: [&str; 14] = [
     "bell",
     "title",
     "title-reset",
@@ -62,6 +62,7 @@ pub const EVENT_KINDS: [&str; 13] = [
     "notify-777",
     "notify-99",
     "progress",
+    "reset",
 ];
 
 /// One conformance case.

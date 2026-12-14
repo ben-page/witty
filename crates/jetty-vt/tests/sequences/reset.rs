@@ -16,7 +16,7 @@ fn ris_restores_the_power_on_state() {
         b"ab\x1b[?2004h\x1b[?25l\x1b[4h\x1b[?1h\x1b=\x1b[5 q\x1b[>4;2m\x1b[>1u",
     );
     assert_ne!(*t.modes(), Modes::default(), "the setup changed the modes");
-    assert_eq!(feed(&mut t, b"\x1bc"), []);
+    assert_eq!(feed(&mut t, b"\x1bc"), [Event::Reset]);
     assert_eq!(*t.modes(), Modes::default());
     let cursor = t.cursor();
     assert_eq!(
@@ -29,13 +29,29 @@ fn ris_restores_the_power_on_state() {
 }
 
 #[test]
+fn ris_is_reported_in_byte_order() {
+    let mut t = terminal(10, 3);
+    assert_eq!(
+        feed(&mut t, b"\x1b]2;t\x07\x1bc\x07"),
+        [Event::Title("t".into()), Event::Reset, Event::Bell]
+    );
+}
+
+#[test]
 fn ris_keeps_titles_the_title_stack_and_resource_modes() {
     let mut t = terminal(10, 3);
     let events = feed(
         &mut t,
         b"\x1b]2;t\x07\x1b[22;2t\x1b[?1007l\x1b[?1042h\x1b[?2004h\x1bc\x1b[23;2t",
     );
-    assert_eq!(events, [Event::Title("t".into()), Event::Title("t".into())]);
+    assert_eq!(
+        events,
+        [
+            Event::Title("t".into()),
+            Event::Reset,
+            Event::Title("t".into())
+        ]
+    );
     assert!(!t.modes().dec(DecMode::AlternateScroll));
     assert!(t.modes().dec(DecMode::UrgencyOnBell));
     assert!(!t.modes().dec(DecMode::BracketedPaste));
@@ -80,7 +96,11 @@ fn ris_leaves_only_what_it_lists() {
     assert_eq!(t.kitty_flags().bits(), 1);
     assert!(t.styles().len() > 1);
 
-    assert_eq!(feed(&mut t, b"\x1bc"), [], "the open OSC was abandoned");
+    assert_eq!(
+        feed(&mut t, b"\x1bc"),
+        [Event::Reset],
+        "the open OSC was abandoned"
+    );
     assert_eq!(feed(&mut t, b"\x07"), [Event::Bell], "and does not resume");
 
     // Reset: the active screen, its text, scrollback and viewport, the cursor, the modes, the kitty stack, the

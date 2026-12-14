@@ -628,7 +628,7 @@ fn a_query_step_alone_satisfies_expect() {
 #[test]
 fn constants_match_their_tables() {
     assert_eq!(ATTR_NAMES.len(), 13);
-    assert_eq!(EVENT_KINDS.len(), 13);
+    assert_eq!(EVENT_KINDS.len(), 14);
     let modes = mode_names();
     assert_eq!(modes.len(), DecMode::ALL.len() + AnsiMode::ALL.len() + 1);
     assert!(modes.contains(&"?2026".to_owned()) && modes.contains(&"20".to_owned()));

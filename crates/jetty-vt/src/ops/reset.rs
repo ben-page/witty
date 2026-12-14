@@ -1,5 +1,6 @@
 //! Full and soft reset.
 
+use crate::event::Event;
 use crate::grid::StyleId;
 use crate::ops::Ctx;
 use crate::state::{
@@ -9,10 +10,11 @@ use crate::state::{
 
 /// Resets the terminal to its power-on state (RIS), in place: both screens blank, the scrollback cleared, the primary
 /// screen active, every mode at its default and a pending synchronized update ended. The size, the titles and their
-/// stack, the resource-backed modes and line numbering stay ([`State::reset`]). Everything is damaged; nothing is
-/// reported.
+/// stack, the resource-backed modes and line numbering stay ([`State::reset`]). Everything is damaged;
+/// [`Event::Reset`] is reported.
 pub(crate) fn full_reset(ctx: &mut Ctx<'_>) {
     ctx.state.reset();
+    ctx.emit(Event::Reset);
 }
 
 /// Soft-resets the terminal (DECSTR): the modes a program changes while running, the cursor style, the margins, the

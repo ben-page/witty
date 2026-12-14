@@ -400,11 +400,6 @@ reason = "keeps the soft-wrap flag on row 1 after RI drops its continuation, so 
 
 [[failure]]
 engine = "alacritty"
-case = "ris_keeps_the_title_stack"
-reason = "RIS clears the title stack: the pop after it restores nothing"
-
-[[failure]]
-engine = "alacritty"
 case = "rows_shrink_blanks_the_leading_spacer_of_the_last_kept_row"
 reason = "keeps the last row's wrap and its leading spacer after the rows below the cursor are dropped"
 
@@ -827,11 +822,6 @@ reason = "writes a tab character into the cell where HT starts, so the row reads
 engine = "rio"
 case = "ri_drops_the_wrap_of_a_row_that_lost_its_continuation"
 reason = "keeps the soft-wrap flag on row 1 after RI drops its continuation, so abcde and ZZ read as one line"
-
-[[failure]]
-engine = "rio"
-case = "ris_keeps_the_title_stack"
-reason = "RIS clears the title stack and sends a title-reset event"
 
 [[failure]]
 engine = "rio"

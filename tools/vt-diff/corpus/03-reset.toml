@@ -64,14 +64,16 @@ name = "ris_keeps_the_title_stack"
 covers = ["RIS contents", "Title and title stack"]
 size = [10, 1]
 steps = [ { bytes = '\e]2;t\x07\e[22;2t\ec\e[23;2t' } ]
-principle = 1
+principle = 4
 sources = [
+  "Program Status Protocol, OSC 7501 (https://www.superlogical.com/rex/docs/build/program-status): the protocol says nothing of a full reset; the 'reset' host event has no protocol source, so the engine design rules it (the next entry), as for 'program-status-query'.",
+  "jetty-vt design (git show 68540ac:docs/superpowers/specs/2026-12-07-jetty-vt-engine-design.md), 5.2 Output from the program: \"Everything the host must see goes to `sink` as one ordered stream of events, in the byte order of what caused them\"",
   "xterm charproc.c, ReallyReset() (the stack, saved_titles, is never named in the function: grep of its body finds only this title line) (line 14568): 'screen->title_modes = screen->title_modes0; screen->pointer_mode = screen->pointer_mode0;'",
   "xterm charproc.c, case CASE_RIS (line 6202): 'case CASE_RIS: TRACE((\"CASE_RIS\\n\")); VTReset(xw, True, True);'",
   "xterm misc.c, xtermPushTitle() (line 8020): 'if (which-- <= 0) { which = screen->saved_titles.used++; which %= MAX_SAVED_TITLES; }'",
 ]
 [case.expect]
-output = [ { event = 'title t' }, { event = 'title t' } ]
+output = [ { event = 'title t' }, { event = 'reset' }, { event = 'title t' } ]
 
 [[case]]
 name = "ris_keeps_alternate_scroll_and_urgency"

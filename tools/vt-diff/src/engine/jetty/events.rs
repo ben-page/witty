@@ -17,6 +17,7 @@ fn text(event: &Event) -> String {
     let text = |bytes: &[u8]| escape(bytes);
     match event {
         Event::Bell => "bell".into(),
+        Event::Reset => "reset".into(),
         Event::Title(title) => format!("title {}", text(title.as_bytes())),
         Event::TitleReset => "title-reset".into(),
         Event::IconName(name) => format!("icon-name {}", text(name.as_bytes())),
