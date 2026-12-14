@@ -12,10 +12,10 @@ pub(super) fn opens_upward(bar: Rect, window: Rect) -> bool {
 
 /// Where the bar's drop-downs open: under their titles, as egui opens them,
 /// or, from a bar in the window's lower half, above them, each drop-down's
-/// bottom edge on the bar's top and its rows in their usual order. In menu
-/// mode a submenu then opens upward from its entry too, so a list fits above
-/// the entry and none covers the bar; a submenu opened by the mouse is placed
-/// by egui (see `bar.rs`).
+/// bottom edge on the bar's top and its rows in their usual order. A
+/// submenu then opens upward from its entry too, in menu mode and with the
+/// mouse (see `submenu.rs`), so a list fits above the entry and none covers
+/// the bar.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) struct Opening {
     /// When the bar opens its menus upward: the lowest a drop-down at this
@@ -36,6 +36,11 @@ impl Opening {
     /// A drop-down opened downward, from a bar at the window's top: where
     /// the context menus open too.
     pub(super) const DOWN: Self = Self { upward_from: None };
+
+    /// Whether the menus open upward, from a bar in the window's lower half.
+    pub(super) fn is_upward(self) -> bool {
+        self.upward_from.is_some()
+    }
 
     /// The rect a top menu's drop-down opens against: its title's, reaching
     /// up to the bar's top when it opens upward.

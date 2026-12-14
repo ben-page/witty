@@ -222,3 +222,318 @@ fn hovering_another_title_switches_the_open_menu_at_either_edge() {
         assert_eq!(drop_downs(&h).len(), 1, "{side:?}: {:?}", drop_downs(&h));
     }
 }
+
+/// The gap egui's menus leave between a menu's frame and its submenu's
+/// ([`MenuConfig`](egui::containers::menu::MenuConfig)'s default, which the
+/// chrome's menu config keeps).
+const SUBMENU_GAP: f32 = 2.0;
+
+/// [`settle`] for a bar on `side`, with no menu mode.
+fn settle_mouse(
+    h: &mut HeadlessUi,
+    side: MenuPosition,
+    cx: &WindowFacts<'_>,
+    events: Vec<Event>,
+) -> Drawn {
+    let off = MenuBarMode::Off;
+    let mut drawn = bar_frame_at(h, side, cx, &off, None, events).1;
+    for _ in 0..SETTLE {
+        drawn = bar_frame_at(h, side, cx, &off, None, vec![]).1;
+    }
+    drawn
+}
+
+/// The bar on `side` with the Tab menu clicked open: what the last frame
+/// drew.
+fn tab_menu_clicked_open(h: &mut HeadlessUi, side: MenuPosition, cx: &WindowFacts<'_>) -> Drawn {
+    let title = settle_mouse(h, side, cx, vec![]).text_rect("Tab").center();
+    let drawn = settle_mouse(h, side, cx, click_at(title));
+    assert!(
+        drew(&drawn, "New Tab"),
+        "{side:?}: the Tab menu did not open"
+    );
+    drawn
+}
+
+/// The open drop-down that holds the text `text`.
+fn drop_down_with(h: &HeadlessUi, drawn: &Drawn, text: &str) -> Rect {
+    let at = drawn.text_rect(text);
+    let found: Vec<Rect> = drop_downs(h)
+        .into_iter()
+        .filter(|r| r.contains_rect(at))
+        .collect();
+    assert_eq!(found.len(), 1, "the drop-down holding {text:?}: {found:?}");
+    found[0]
+}
+
+/// Which side of its drop-down a submenu opens on.
+#[derive(Clone, Copy, Debug)]
+enum Beside {
+    Right,
+    Left,
+}
+
+/// Asserts the submenu holding `row` (one of its rows), opened from the
+/// Tab menu's entry `entry`, lies beside the Tab menu on `side` with the
+/// menus' gap between them, its `row` on its entry's line, and returns its
+/// rect.
+fn assert_submenu_beside(
+    h: &HeadlessUi,
+    drawn: &Drawn,
+    entry: &str,
+    row: &str,
+    side: Beside,
+) -> Rect {
+    assert_eq!(drop_downs(h).len(), 2, "{:?}", drop_downs(h));
+    assert_inside_the_window(h);
+    let menu = drop_down_with(h, drawn, "New Tab");
+    let sub = drop_down_with(h, drawn, row);
+    match side {
+        Beside::Right => assert!(
+            (sub.min.x - (menu.max.x + SUBMENU_GAP)).abs() < 0.5,
+            "{sub:?} is not just right of the menu {menu:?}"
+        ),
+        Beside::Left => assert!(
+            (sub.max.x - (menu.min.x - SUBMENU_GAP)).abs() < 0.5,
+            "{sub:?} is not just left of the menu {menu:?}"
+        ),
+    }
+    let (entry_y, row_y) = (
+        drawn.text_rect(entry).center().y,
+        drawn.text_rect(row).center().y,
+    );
+    assert!(
+        (entry_y - row_y).abs() < 0.5,
+        "{row:?} at y {row_y} is not on {entry:?}'s line at y {entry_y}"
+    );
+    sub
+}
+
+/// Asserts the submenu `sub`, opened from the Tab menu, opened upward from
+/// a bottom bar: it ends no lower than the Tab menu (whose frame is as
+/// deep as its own below its entry's row) and above the bar, and begins
+/// above `entry`.
+fn assert_upward(h: &HeadlessUi, drawn: &Drawn, sub: Rect, entry: &str) {
+    let menu = drop_down_with(h, drawn, "New Tab");
+    let bar = bar_rect(h);
+    assert!(
+        sub.max.y <= menu.max.y + 0.5,
+        "{sub:?} reaches below the menu {menu:?}"
+    );
+    assert!(
+        sub.max.y <= bar.min.y + 0.5,
+        "{sub:?} runs over the bar {bar:?}"
+    );
+    assert!(
+        sub.min.y < drawn.text_rect(entry).min.y,
+        "{sub:?} does not open upward from {entry:?}"
+    );
+}
+
+#[test]
+fn a_short_submenu_hovered_open_from_a_bottom_bar_opens_upward_beside_its_entry() {
+    let tabs = tabs(2);
+    let cx = facts(&tabs, &[]);
+    let mut h = HeadlessUi::new(SCREEN);
+    let menu = tab_menu_clicked_open(&mut h, MenuPosition::Bottom, &cx);
+    let entry = menu.text_rect("Tab Position").center();
+    let drawn = settle_mouse(
+        &mut h,
+        MenuPosition::Bottom,
+        &cx,
+        vec![Event::PointerMoved(entry)],
+    );
+    assert!(drew(&drawn, "Bottom"), "Tab Position did not open on hover");
+    let sub = assert_submenu_beside(&h, &drawn, "Tab Position", "Bottom", Beside::Right);
+    assert_upward(&h, &drawn, sub, "Tab Position");
+}
+
+#[test]
+fn a_short_list_hovered_open_from_a_bottom_bar_opens_upward_beside_its_entry() {
+    let tabs = tabs(2);
+    let cx = facts(&tabs, &[]);
+    let mut h = HeadlessUi::new(SCREEN);
+    let menu = tab_menu_clicked_open(&mut h, MenuPosition::Bottom, &cx);
+    let entry = menu.text_rect("Go to Tab").center();
+    let drawn = settle_mouse(
+        &mut h,
+        MenuPosition::Bottom,
+        &cx,
+        vec![Event::PointerMoved(entry)],
+    );
+    assert!(drew(&drawn, "tab 0"), "Go to Tab did not open on hover");
+    let sub = assert_submenu_beside(&h, &drawn, "Go to Tab", "tab 1", Beside::Right);
+    assert_upward(&h, &drawn, sub, "Go to Tab");
+}
+
+#[test]
+fn a_submenu_with_no_room_on_its_right_opens_upward_on_the_left() {
+    let tabs = tabs(2);
+    let cx = facts(&tabs, &[]);
+    // The Tab menu's right edge is about 460 points in; its submenu needs
+    // about another 100.
+    let mut h = HeadlessUi::new(egui::vec2(520.0, SCREEN.y));
+    let menu = tab_menu_clicked_open(&mut h, MenuPosition::Bottom, &cx);
+    let entry = menu.text_rect("Tab Position").center();
+    let drawn = settle_mouse(
+        &mut h,
+        MenuPosition::Bottom,
+        &cx,
+        vec![Event::PointerMoved(entry)],
+    );
+    assert!(drew(&drawn, "Bottom"), "Tab Position did not open on hover");
+    let sub = assert_submenu_beside(&h, &drawn, "Tab Position", "Bottom", Beside::Left);
+    assert_upward(&h, &drawn, sub, "Tab Position");
+}
+
+#[test]
+fn hovering_another_entry_closes_a_bottom_bar_s_open_submenu() {
+    let tabs = tabs(2);
+    let cx = facts(&tabs, &[]);
+    let side = MenuPosition::Bottom;
+    let mut h = HeadlessUi::new(SCREEN);
+    let menu = tab_menu_clicked_open(&mut h, side, &cx);
+    let at = |label: &str| menu.text_rect(label).center();
+    let drawn = settle_mouse(
+        &mut h,
+        side,
+        &cx,
+        vec![Event::PointerMoved(at("Go to Tab"))],
+    );
+    assert!(drew(&drawn, "tab 0"), "Go to Tab did not open on hover");
+    // Another submenu's entry: Go to Tab closes and Tab Position opens.
+    let drawn = settle_mouse(
+        &mut h,
+        side,
+        &cx,
+        vec![Event::PointerMoved(at("Tab Position"))],
+    );
+    assert!(!drew(&drawn, "tab 0"), "Go to Tab stayed open");
+    assert!(drew(&drawn, "Bottom"), "Tab Position did not open on hover");
+    let sub = assert_submenu_beside(&h, &drawn, "Tab Position", "Bottom", Beside::Right);
+    assert_upward(&h, &drawn, sub, "Tab Position");
+    // A plain entry: Tab Position closes, the Tab menu stays.
+    let drawn = settle_mouse(&mut h, side, &cx, vec![Event::PointerMoved(at("New Tab"))]);
+    assert!(!drew(&drawn, "Bottom"), "Tab Position stayed open");
+    assert!(drew(&drawn, "New Tab"), "the Tab menu closed");
+    assert_eq!(drop_downs(&h).len(), 1, "{:?}", drop_downs(&h));
+}
+
+#[test]
+fn a_click_in_a_bottom_bar_s_submenu_runs_its_entry_and_closes_every_menu() {
+    let tabs = tabs(2);
+    let cx = facts(&tabs, &[]);
+    let side = MenuPosition::Bottom;
+    let off = MenuBarMode::Off;
+    let position = tab_menu_entry(&cx, "Tab Position");
+    let expected = match &menu_entries(&tree::TOP_MENUS[TAB_MENU], &cx)[position].kind {
+        tree::EntryKind::Submenu(rows) => rows
+            .iter()
+            .find(|e| e.label == "Bottom")
+            .and_then(tree::Entry::runs)
+            .expect("Tab Position's Bottom runs a command"),
+        other => panic!("Tab Position is {other:?}"),
+    };
+    let mut h = HeadlessUi::new(SCREEN);
+    let menu = tab_menu_clicked_open(&mut h, side, &cx);
+    let entry = menu.text_rect("Tab Position").center();
+    let drawn = settle_mouse(&mut h, side, &cx, vec![Event::PointerMoved(entry)]);
+    let bottom = drawn.text_rect("Bottom").center();
+    // Along the entry's line into the submenu, then a click.
+    settle_mouse(&mut h, side, &cx, vec![Event::PointerMoved(bottom)]);
+    let (picked, _) = bar_frame_at(&mut h, side, &cx, &off, None, click_at(bottom));
+    assert_eq!(picked, Some(MenuPick::Run(expected)));
+    let drawn = settle_mouse(&mut h, side, &cx, vec![]);
+    assert!(!drew(&drawn, "New Tab"), "the Tab menu stayed open");
+    assert!(drop_downs(&h).is_empty(), "{:?}", drop_downs(&h));
+}
+
+#[test]
+fn a_top_bar_s_submenu_still_opens_downward_beside_its_entry() {
+    let tabs = tabs(2);
+    let cx = facts(&tabs, &[]);
+    let mut h = HeadlessUi::new(SCREEN);
+    let menu = tab_menu_clicked_open(&mut h, MenuPosition::Top, &cx);
+    let entry = menu.text_rect("Tab Position").center();
+    let drawn = settle_mouse(
+        &mut h,
+        MenuPosition::Top,
+        &cx,
+        vec![Event::PointerMoved(entry)],
+    );
+    assert!(drew(&drawn, "Bottom"), "Tab Position did not open on hover");
+    // Its first row, Top, on the entry's line: it opens downward.
+    let sub = assert_submenu_beside(&h, &drawn, "Tab Position", "Top", Beside::Right);
+    assert!(sub.max.y > drawn.text_rect("Tab Position").max.y);
+}
+
+#[test]
+fn an_arrow_right_opens_a_bottom_bar_s_focused_submenu_upward() {
+    use crate::test_events::tap;
+    let tabs = tabs(2);
+    let cx = facts(&tabs, &[]);
+    let side = MenuPosition::Bottom;
+    let mut h = HeadlessUi::new(SCREEN);
+    let menu = tab_menu_clicked_open(&mut h, side, &cx);
+    // The pointer rests on a plain entry; an arrow up from no focus
+    // focuses the menu's last entry, Tab Position.
+    settle_mouse(
+        &mut h,
+        side,
+        &cx,
+        vec![Event::PointerMoved(menu.text_rect("New Tab").center())],
+    );
+    settle_mouse(&mut h, side, &cx, tap(egui::Key::ArrowUp));
+    let drawn = settle_mouse(&mut h, side, &cx, tap(egui::Key::ArrowRight));
+    assert!(
+        drew(&drawn, "Bottom"),
+        "an arrow right did not open Tab Position"
+    );
+    let sub = assert_submenu_beside(&h, &drawn, "Tab Position", "Bottom", Beside::Right);
+    assert_upward(&h, &drawn, sub, "Tab Position");
+}
+
+#[test]
+fn a_submenu_with_no_room_on_either_side_still_ends_on_its_entry() {
+    // Titles of wide letters: Go to Tab is wider than the room on either
+    // side of the Tab menu in this window.
+    let tabs: Vec<_> = tabs(2)
+        .into_iter()
+        .enumerate()
+        .map(|(i, mut t)| {
+            let title = format!("tab {i} {}", "W".repeat(25));
+            t.title = jetty_protocol::WireChars::cut(title);
+            t
+        })
+        .collect();
+    let last = tabs[1].title.to_string();
+    let cx = facts(&tabs, &[]);
+    let mut h = HeadlessUi::new(egui::vec2(700.0, SCREEN.y));
+    let menu = tab_menu_clicked_open(&mut h, MenuPosition::Bottom, &cx);
+    let entry = menu.text_rect("Go to Tab").center();
+    let drawn = settle_mouse(
+        &mut h,
+        MenuPosition::Bottom,
+        &cx,
+        vec![Event::PointerMoved(entry)],
+    );
+    assert!(drew(&drawn, &last), "Go to Tab did not open on hover");
+    assert_eq!(drop_downs(&h).len(), 2, "{:?}", drop_downs(&h));
+    assert_inside_the_window(&h);
+    let tab_menu = drop_down_with(&h, &drawn, "New Tab");
+    let sub = drop_down_with(&h, &drawn, &last);
+    assert!(
+        sub.width() + SUBMENU_GAP > tab_menu.min.x
+            && tab_menu.max.x + SUBMENU_GAP + sub.width() > h.screen.x,
+        "{sub:?} fits beside {tab_menu:?}: the test does not test it"
+    );
+    let (entry_y, row_y) = (
+        drawn.text_rect("Go to Tab").center().y,
+        drawn.text_rect(&last).center().y,
+    );
+    assert!(
+        (entry_y - row_y).abs() < 0.5,
+        "the last tab at y {row_y} is not on Go to Tab's line at y {entry_y}"
+    );
+    assert_upward(&h, &drawn, sub, "Go to Tab");
+}

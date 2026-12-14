@@ -15,7 +15,7 @@ use super::mode::MenuBarMode;
 use super::opening::Opening;
 use super::overview_button::OverviewButton;
 use super::tree::{Entry, EntryKind, TOP_MENUS, TopMenu};
-use super::{layout, list_scroll, mode_view};
+use super::{layout, list_scroll, mode_view, submenu};
 use crate::chrome::ChromeColors;
 use crate::command::{Command, WindowFacts};
 
@@ -203,7 +203,10 @@ pub(super) fn draw_menu(
 /// Draws `entries` into a menu opened with the mouse, recording a pick in
 /// `picked`. Rows look as in a menu opened from the keyboard
 /// ([`entry_button`]), so a menu does not change shape with the way it was
-/// opened; a submenu opens on hover, as egui's do.
+/// opened. A submenu opens on hover, as egui's do: from a bar that opens
+/// downward it is egui's, beside its entry and downward; from one that
+/// opens upward it is [`submenu::upward_submenu`], beside its entry and
+/// upward, so it never covers the bar.
 fn draw_entries(
     ui: &mut Ui,
     entries: &[Entry],
@@ -217,21 +220,19 @@ fn draw_entries(
                 ui.separator();
             }
             EntryKind::Submenu(children) => {
-                // egui's `SubMenu` always tries `RIGHT_START` first (beside
-                // its entry, its top on the entry's) and checks only that
-                // the list fits the window, not the bar, before its other
-                // alignments. So from a bar that opens upward, a submenu
-                // that fits below its entry's top opens downward and covers
-                // the strips under the entry, the bar among them; only one
-                // that does not fit there opens upward. `inner` still caps
-                // a list's height to the room above its entry (whose top is
-                // the cursor's).
-                let inner = opening.beside(ui.cursor().min.y);
-                ui.menu_button(look.entry(e, false), |ui| {
-                    list_scroll::list_rows(ui, e.list, inner, |ui| {
-                        draw_entries(ui, children, look, inner, picked);
+                if opening.is_upward() {
+                    submenu::upward_submenu(ui, look.entry(e, false), opening, |ui, inner| {
+                        list_scroll::list_rows(ui, e.list, inner, |ui| {
+                            draw_entries(ui, children, look, inner, picked);
+                        });
                     });
-                });
+                } else {
+                    ui.menu_button(look.entry(e, false), |ui| {
+                        list_scroll::list_rows(ui, e.list, opening, |ui| {
+                            draw_entries(ui, children, look, opening, picked);
+                        });
+                    });
+                }
             }
             EntryKind::Command { .. }
             | EntryKind::Radio { .. }

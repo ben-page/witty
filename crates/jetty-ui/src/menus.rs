@@ -14,7 +14,8 @@
 //! `mode_view` draws menu mode, `overview_button` is the button at the bar's
 //! right end, `pill` the Jetty mode pill left of it, `opening` decides where
 //! the bar's drop-downs and submenus open (downward, or upward from a bottom
-//! bar), and `list_scroll` is the scroll a tall list submenu gets.
+//! bar), `submenu` draws a bottom bar's submenus opened with the mouse, and
+//! `list_scroll` is the scroll a tall list submenu gets.
 //! `scroll_tests` tests that scroll, and `placement_tests` where a bottom
 //! bar's drop-downs open.
 
@@ -28,6 +29,7 @@ mod mode_view;
 mod opening;
 mod overview_button;
 mod pill;
+mod submenu;
 pub mod tree;
 
 #[cfg(test)]
