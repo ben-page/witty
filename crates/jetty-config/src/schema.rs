@@ -28,7 +28,7 @@ pub use command::{CommandSplitError, join_command, split_command};
 pub(crate) use edit::COMMENTED;
 #[cfg(test)]
 pub(crate) use edit::test_support;
-pub use edit::{PROFILE_SHORTCUT_KEY, SettingEdit, SettingValue, edit_text};
+pub use edit::{SettingEdit, SettingValue, edit_text};
 pub use file_read::{FileRead, SaveOutcome};
 pub use keys::{
     Action, Chord, bindings, chord_spelling, default_bindings, key_edit, parse_chord,

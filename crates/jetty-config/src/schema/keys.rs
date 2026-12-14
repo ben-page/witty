@@ -478,7 +478,6 @@ pub fn key_edit(action: Action, chord: Option<&Chord>) -> SettingEdit {
     SettingEdit {
         key: action.key_path(),
         value: override_text(action, chord).map(SettingValue::Str),
-        profile: None,
     }
 }
 

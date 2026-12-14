@@ -285,26 +285,6 @@ fn the_watch_reads_through_the_writer() {
 }
 
 #[test]
-fn coalesce_keeps_the_last_edit_of_each_profile() {
-    let shortcut = |name, chord: Option<&str>| {
-        SettingEdit::in_profile(
-            name,
-            "profiles.shortcut",
-            chord.map(|c| SettingValue::Str(c.into())),
-        )
-    };
-    let got = coalesce(vec![
-        shortcut("Notes", None),
-        shortcut("Logs", None),
-        shortcut("Notes", Some("alt+f2")),
-    ]);
-    assert_eq!(
-        got,
-        vec![shortcut("Notes", Some("alt+f2")), shortcut("Logs", None)]
-    );
-}
-
-#[test]
 fn coalesce_keeps_the_last_of_each_kind() {
     let got = coalesce(vec![
         font_size(15.0),

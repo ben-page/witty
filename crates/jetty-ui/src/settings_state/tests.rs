@@ -286,6 +286,35 @@ fn a_failed_save_with_no_read_after_it_puts_back_only_its_keys() {
     assert_eq!(ws.without_save(&save), expected);
 }
 
+/// The Save edit of the profile list `was` changed to `now`, row by row.
+fn profiles_edit(was: &[jetty_config::Profile], now: &[jetty_config::Profile]) -> SettingEdit {
+    SettingEdit::profiles(
+        was.iter()
+            .zip(now)
+            .map(|(w, n)| jetty_config::ProfileWrite::new(Some(w.clone()), n.clone()))
+            .collect(),
+    )
+}
+
+#[test]
+fn a_failed_profiles_save_with_no_read_after_it_puts_back_the_profiles() {
+    // The saving dialog renamed the first profile; the window's file values
+    // hold the rename, and a menu choice followed. With no read of the file
+    // since, the profiles go back to the base's and the menu's choice stays.
+    let (mut ws, _port) = window();
+    let base = ws.get().clone();
+    let mut renamed = base.profiles.clone();
+    renamed[0].name = "Work".to_owned();
+    let saved = profiles_edit(&base.profiles, &renamed);
+    ws.get_mut().profiles = renamed;
+    assert!(ws.save_now(vec![saved], base.clone(), ws.font_px()));
+    ws.choose_tab_style(TabStyle::Scroll);
+    let save = ws.take_save().expect("the pending Save");
+    let mut expected = base;
+    expected.tabs.style = TabStyle::Scroll;
+    assert_eq!(ws.without_save(&save), expected);
+}
+
 #[test]
 fn a_failed_shortcut_save_with_no_read_after_it_puts_back_keys_and_profiles() {
     // The file the dialog opened over: `find` overridden, Notes with its
@@ -303,9 +332,12 @@ fn a_failed_shortcut_save_with_no_read_after_it_puts_back_keys_and_profiles() {
     // The Save: `find` rebound, Notes made Automatic; the window's file
     // values hold both changes.
     let chord = jetty_config::parse_chord("ctrl+alt+g").expect("a chord");
+    let mut automatic = base.profiles.clone();
+    let last = automatic.len() - 1;
+    automatic[last].shortcut = None;
     let edits = vec![
         jetty_config::key_edit(jetty_config::Action::Find, Some(&chord)),
-        SettingEdit::in_profile("Notes", "profiles.shortcut", None),
+        profiles_edit(&base.profiles, &automatic),
     ];
     let file = ws.get_mut();
     file.keys

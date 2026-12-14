@@ -628,102 +628,26 @@ fn a_keys_edit_into_inline_or_dotted_keys() {
 /// Two hand-written profiles, each with a shortcut and comments.
 const TWO_PROFILES: &str = "# profiles\n[[profiles]]\nname = \"Logs\" # logs\nshortcut = \"ctrl+shift+j\" # mine\n\n# notes\n[[profiles]]\nname = \"Notes\"\nshortcut = \"ctrl+shift+k\" # also mine\nicon = \"N\" # n\n";
 
-fn notes_shortcut(value: Option<SettingValue>) -> SettingEdit {
-    SettingEdit::in_profile("Notes", "profiles.shortcut", value)
-}
-
-fn str_value(s: &str) -> SettingValue {
-    SettingValue::Str(s.into())
-}
-
-#[test]
-fn a_profile_edit_changes_only_that_profile() {
-    loaded(TWO_PROFILES);
-    let out = done(TWO_PROFILES, &[notes_shortcut(None)]);
-    assert_eq!(
-        out,
-        TWO_PROFILES.replace("shortcut = \"ctrl+shift+k\" # also mine\n", "")
-    );
-    loaded(&out);
-    let out = done(TWO_PROFILES, &[notes_shortcut(Some(str_value("alt+f2")))]);
-    assert_eq!(
-        out,
-        TWO_PROFILES.replace("\"ctrl+shift+k\" # also", "\"alt+f2\" # also")
-    );
-    loaded(&out);
-    // A profile with no shortcut takes one at its table's end.
-    let text = "[[profiles]]\nname = \"Logs\"\n\n[[profiles]]\nname = \"Notes\" # n\n";
-    assert_eq!(
-        done(text, &[notes_shortcut(Some(str_value("alt+f2")))]),
-        "[[profiles]]\nname = \"Logs\"\n\n[[profiles]]\nname = \"Notes\" # n\nshortcut = \"alt+f2\"\n"
-    );
-    // The inline form, `profiles = [{ … }]`.
-    let text = "profiles = [{ name = \"Logs\" }, { name = \"Notes\", shortcut = \"ctrl+shift+k\" }] # mine\n";
-    assert_eq!(
-        done(text, &[notes_shortcut(None)]),
-        "profiles = [{ name = \"Logs\" }, { name = \"Notes\" }] # mine\n"
-    );
-    assert_eq!(
-        done(
-            text,
-            &[SettingEdit::in_profile(
-                "Logs",
-                "profiles.shortcut",
-                Some(str_value("alt+f2"))
-            )]
-        ),
-        "profiles = [{ name = \"Logs\", shortcut = \"alt+f2\" }, { name = \"Notes\", shortcut = \"ctrl+shift+k\" }] # mine\n"
-    );
-}
-
-#[test]
-fn a_shortcut_added_to_a_middle_profile_stays_in_its_table() {
-    // The blank line and `# notes` belong to the next table's header.
-    let text = "[[profiles]]\nname = \"Logs\" # logs\n\n# notes\n[[profiles]]\nname = \"Notes\"\n";
-    let out = done(
-        text,
-        &[SettingEdit::in_profile(
-            "Logs",
-            "profiles.shortcut",
-            Some(str_value("alt+f2")),
-        )],
-    );
-    assert_eq!(
-        out,
-        "[[profiles]]\nname = \"Logs\" # logs\nshortcut = \"alt+f2\"\n\n# notes\n[[profiles]]\nname = \"Notes\"\n"
-    );
-    let profiles = loaded(&out).profiles;
-    assert_eq!(profiles[0].shortcut.as_deref(), Some("alt+f2"));
-    assert_eq!(profiles[1].shortcut, None);
-}
-
-#[test]
-fn a_profile_edit_for_a_missing_profile_is_refused() {
-    for text in [TWO_PROFILES, COMMENTED, ""] {
-        for value in [None, Some(str_value("alt+f2"))] {
-            let err = refused(
-                text,
-                &[SettingEdit::in_profile("Nope", "profiles.shortcut", value)],
-            );
-            assert!(matches!(err, ConfigError::Edit { .. }), "{err:?}");
-            assert!(err.to_string().contains("\"Nope\""), "{err}");
-        }
-    }
-}
-
-#[test]
-fn a_profile_edit_outside_profiles_is_refused() {
-    for key in ["font.size_px", "profiles", "profiles.a.b", "shortcut"] {
-        let err = refused(TWO_PROFILES, &[SettingEdit::in_profile("Notes", key, None)]);
-        assert!(matches!(err, ConfigError::Edit { .. }), "{key}: {err:?}");
-    }
-}
-
 #[test]
 fn freeing_a_profile_s_chord_and_taking_it_is_one_save() {
     let k = parse_chord("ctrl+shift+k").unwrap();
     let take = key_edit(Action::Find, Some(&k));
-    let out = done(TWO_PROFILES, &[take.clone(), notes_shortcut(None)]);
+    let was = loaded(TWO_PROFILES).profiles;
+    let mut now = was.clone();
+    now[1].shortcut = None;
+    let free = SettingEdit::profiles(
+        was.into_iter()
+            .zip(now)
+            .map(|(w, n)| ProfileWrite::new(Some(w), n))
+            .collect(),
+    );
+    let out = done(TWO_PROFILES, &[take.clone(), free]);
+    let freed = TWO_PROFILES.replace("shortcut = \"ctrl+shift+k\" # also mine\n", "");
+    assert_eq!(
+        out,
+        format!("{freed}\n[keys]\nfind = \"ctrl+shift+k\"\n"),
+        "Notes' table in place"
+    );
     let b = bindings(&loaded(&out).keys).unwrap();
     assert!(b.contains(&(k, Action::Find)), "{out}");
     // Taking it alone breaks `[[profiles]]`, which had no error.

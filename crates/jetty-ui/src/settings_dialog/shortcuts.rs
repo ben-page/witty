@@ -14,12 +14,11 @@
 //!
 //! The module: `filter`, the page's filter by name or keys of a chord.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 use jetty_config::{
-    Action, Chord, ChordCheck, MenuSettings, PROFILE_SHORTCUT_KEY, SettingEdit, SettingValue,
-    Settings, ShortcutOwner, bindings, check_chord, default_bindings, key_edit, menu_chord_holders,
-    set_action_chord, set_profile_shortcut,
+    Action, Chord, ChordCheck, MenuSettings, SettingEdit, SettingValue, Settings, ShortcutOwner,
+    bindings, check_chord, default_bindings, key_edit, menu_chord_holders, set_action_chord,
 };
 
 mod filter;
@@ -66,6 +65,36 @@ impl LockedBy {
             (false, true) => Some(Self::Profiles),
             (true, true) => Some(Self::Both),
         }
+    }
+
+    /// Whether `[[profiles]]` has an error: a reload then undoes every
+    /// profile edit, not only a profile's shortcut.
+    pub(crate) fn locks_profiles(self) -> bool {
+        matches!(self, Self::Profiles | Self::Both)
+    }
+
+    /// Which table has the error, as a note on an undone change starts.
+    fn cause(self) -> &'static str {
+        match self {
+            Self::Keys => "config.toml now has an error in [keys]",
+            Self::Profiles => "config.toml now has an error in [[profiles]]",
+            Self::Both => "[keys] and [[profiles]] have errors in config.toml",
+        }
+    }
+
+    /// The note on the profile `name` whose changes a reload with this
+    /// error undid.
+    pub(crate) fn profile_note(self, name: &str) -> String {
+        format!("{}; your changes to \"{name}\" were undone.", self.cause())
+    }
+
+    /// The note on the profile `name` whose shortcut change a reload with
+    /// this error undid.
+    pub(crate) fn profile_shortcut_note(self, name: &str) -> String {
+        format!(
+            "{}; your change to the shortcut of \"{name}\" was undone.",
+            self.cause()
+        )
     }
 
     /// The note on a row whose change a reload with this error undid.
@@ -141,15 +170,14 @@ pub(crate) fn default_chord(a: Action) -> Option<Chord> {
 }
 
 /// Shortcut edits over a base `Settings`, none applied until Save: a chord
-/// (or none) per changed action, and the profiles made Automatic. Each edit
-/// differs from the base; setting the base's own value removes it.
+/// (or none) per changed action. Each edit differs from the base; setting
+/// the base's own value removes it. A profile's own shortcut is the profile
+/// list's ([`super::profiles::ProfilesDraft`]).
 #[derive(Clone, Debug, Default)]
 pub(crate) struct ShortcutDraft {
     /// Each changed action's chord (`None`: unbound), by its place in
     /// [`Action::ALL`].
     actions: BTreeMap<usize, Option<Chord>>,
-    /// The profiles made Automatic (their own shortcut removed), by name.
-    automatic: BTreeSet<String>,
     /// The note on each action row whose change a reload undid, by its
     /// place in [`Action::ALL`]; it clears on the row's next edit.
     notes: BTreeMap<usize, String>,
@@ -193,17 +221,6 @@ impl ShortcutDraft {
         }
     }
 
-    /// Makes the profile at `profile` in `base` Automatic: its own shortcut
-    /// goes, and its place gives it one. A profile with none already needs
-    /// no edit.
-    pub(crate) fn make_automatic(&mut self, base: &Settings, profile: usize) {
-        if let Some(p) = base.profiles.get(profile)
-            && p.shortcut.is_some()
-        {
-            self.automatic.insert(p.name.clone());
-        }
-    }
-
     /// Whether the draft changes `a`'s chord from the file's.
     pub(crate) fn is_changed(&self, a: Action) -> bool {
         position(a).is_some_and(|i| self.actions.contains_key(&i))
@@ -211,7 +228,7 @@ impl ShortcutDraft {
 
     /// Whether the draft holds any edit.
     pub(crate) fn is_dirty(&self) -> bool {
-        !self.actions.is_empty() || !self.automatic.is_empty()
+        !self.actions.is_empty()
     }
 
     /// The note on `a`'s row: why a reload undid its change.
@@ -228,51 +245,32 @@ impl ShortcutDraft {
                 set_action_chord(&mut s.keys, a, chord.as_ref());
             }
         }
-        self.apply_automatic(s);
-    }
-
-    /// Writes the Automatic edits into `s`.
-    fn apply_automatic(&self, s: &mut Settings) {
-        for name in &self.automatic {
-            if let Some(i) = s.profiles.iter().position(|p| p.name == *name) {
-                set_profile_shortcut(&mut s.profiles, i, None);
-            }
-        }
     }
 
     /// The file edits Save writes: the actions in [`Action::ALL`] order
-    /// (`[keys]` lines, by the save rule), then each profile of `base` made
-    /// Automatic, by name (its `shortcut` line removed).
-    pub(crate) fn edits(&self, base: &Settings) -> Vec<SettingEdit> {
-        let actions = self
-            .actions
+    /// (`[keys]` lines, by the save rule).
+    pub(crate) fn edits(&self) -> Vec<SettingEdit> {
+        self.actions
             .iter()
-            .filter_map(|(&i, chord)| Action::ALL.get(i).map(|&a| key_edit(a, chord.as_ref())));
-        let profiles = self
-            .automatic
-            .iter()
-            .filter(|name| base.profiles.iter().any(|p| p.name == **name))
-            .map(|name| SettingEdit::in_profile(name, PROFILE_SHORTCUT_KEY, None));
-        actions.chain(profiles).collect()
+            .filter_map(|(&i, chord)| Action::ALL.get(i).map(|&a| key_edit(a, chord.as_ref())))
+            .collect()
     }
 
-    /// Adopts `base`, a new read of the file: an action edit `base` already
-    /// holds goes, and an Automatic edit goes once its profile (by name) is
-    /// gone or has no shortcut of its own. Then each kept edit the loader
-    /// would refuse against `base` goes, its row noting why: `menus` (the
-    /// menus a kept menu chord modifiers edit gives) first, then the
+    /// Adopts `base`, a new read of the file under the draft's profile list:
+    /// an action edit `base` already holds goes. Then each kept edit the
+    /// loader would refuse against `base` goes, its row noting why: `menus`
+    /// (the menus a kept menu chord modifiers edit gives) first, then the
     /// actions in [`Action::ALL`] order. False when `menus` goes.
     ///
     /// Each check is the clash query's on settings that load clean: the
-    /// base with the Automatic edits, every changed action unbound, and the
-    /// edits already kept. An edit that goes gives its action the base's
-    /// chord back, so the checks start again from there.
+    /// base with every changed action unbound, and the edits already kept.
+    /// An edit that goes gives its action the base's chord back, so the
+    /// checks start again from there.
     pub(super) fn rebase(&mut self, base: &Settings, menus: Option<&MenuSettings>) -> bool {
         self.drop_held(base);
         let mut menus = menus;
         loop {
             let mut kept = base.clone();
-            self.apply_automatic(&mut kept);
             for &i in self.actions.keys() {
                 if let Some(&a) = Action::ALL.get(i) {
                     set_action_chord(&mut kept.keys, a, None);
@@ -306,22 +304,15 @@ impl ShortcutDraft {
             self.notes.insert(i, note.to_owned());
         }
         self.actions.clear();
-        self.automatic.clear();
     }
 
-    /// Drops the edits `base` already holds: an action's chord it binds,
-    /// and an Automatic edit whose profile (by name) is gone or has no
-    /// shortcut of its own.
+    /// Drops the action edits `base` already holds: an action's chord it
+    /// binds.
     fn drop_held(&mut self, base: &Settings) {
         self.actions.retain(|&i, chord| {
             Action::ALL
                 .get(i)
                 .is_some_and(|&a| *chord != file_chord(base, a))
-        });
-        self.automatic.retain(|name| {
-            base.profiles
-                .iter()
-                .any(|p| p.name == *name && p.shortcut.is_some())
         });
     }
 

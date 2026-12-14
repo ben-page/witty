@@ -305,8 +305,7 @@ fn a_refused_list_is_refused() {
     let list = Some(SettingValue::Profiles(vec![added(profile("A"))]));
     for e in [
         edit("font.size_px", list.clone()),
-        edit("profiles.name", list.clone()),
-        SettingEdit::in_profile("Notes", "profiles.shortcut", list),
+        edit("profiles.name", list),
     ] {
         let err = refused(TWO, std::slice::from_ref(&e));
         assert!(matches!(err, ConfigError::Edit { .. }), "{e:?}: {err:?}");

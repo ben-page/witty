@@ -52,32 +52,25 @@ impl SettingValue {
     }
 }
 
-/// The key of a profile's own shortcut, for [`SettingEdit::in_profile`].
-pub const PROFILE_SHORTCUT_KEY: &str = "profiles.shortcut";
-
 /// One edit to the config file: set a key, or remove it.
 #[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct SettingEdit {
-    /// A dotted path: `"scrollback_lines"` (top level), `"font.size_px"`
-    /// (a table's key) or, with `profile`, `"profiles.shortcut"`.
+    /// A dotted path: `"scrollback_lines"` (top level) or `"font.size_px"`
+    /// (a table's key); `"profiles"` for the whole profile list.
     pub key: &'static str,
     /// The new value; `None` removes the key.
     pub value: Option<SettingValue>,
-    /// The `[[profiles]]` table the edit is in, by its `name`; `None` for any
-    /// other edit. Set by [`SettingEdit::in_profile`].
-    pub profile: Option<String>,
 }
 
 impl SettingEdit {
-    /// An edit of `key` (`"profiles.shortcut"`) in the `[[profiles]]` table
-    /// whose `name` is `profile`: `value` sets it, `None` removes it.
+    /// The edit of the whole profile list: each profile as the dialog read
+    /// it and as it is now, in the list's new order.
     #[must_use]
-    pub fn in_profile(profile: &str, key: &'static str, value: Option<SettingValue>) -> Self {
+    pub fn profiles(writes: Vec<ProfileWrite>) -> Self {
         Self {
-            key,
-            value,
-            profile: Some(profile.to_owned()),
+            key: PROFILES,
+            value: Some(SettingValue::Profiles(writes)),
         }
     }
 }
@@ -145,15 +138,12 @@ pub fn edit_text(path: &Path, text: &str, edits: &[SettingEdit]) -> Result<Strin
 /// whose value is a table, an inline table or an array holding an inline
 /// table is refused; any other array (empty included) is one setting,
 /// replaced whole (comments inside its brackets are lost). So `shell = ["zsh",
-/// 1]`, a loader error, can still be repaired. A profile's edit
-/// ([`SettingEdit::in_profile`]) goes to its profile's table
-/// ([`profile_table`]); a missing profile is refused. The key `profiles`
-/// takes [`SettingValue::Profiles`] alone, and the profile writer writes it
-/// ([`write_profiles`]); no other key takes that value.
+/// 1]`, a loader error, can still be repaired. The key `profiles` takes
+/// [`SettingValue::Profiles`] alone ([`SettingEdit::profiles`]), and the
+/// profile writer writes it ([`write_profiles`]); no other key takes that
+/// value.
 fn apply(doc: &mut DocumentMut, edit: &SettingEdit) -> Result<(), String> {
-    if matches!(edit.value, Some(SettingValue::Profiles(_)))
-        && (edit.key != PROFILES || edit.profile.is_some())
-    {
+    if matches!(edit.value, Some(SettingValue::Profiles(_))) && edit.key != PROFILES {
         return Err(format!("{:?} does not take a list of profiles", edit.key));
     }
     let mut parts = edit.key.split('.');
@@ -164,18 +154,6 @@ fn apply(doc: &mut DocumentMut, edit: &SettingEdit) -> Result<(), String> {
         }
         _ => return Err(format!("{:?} is not a setting key", edit.key)),
     };
-    if let Some(profile) = &edit.profile {
-        if table != Some(PROFILES) {
-            return Err(format!("{:?} is not a profile's key", edit.key));
-        }
-        let (tl, inline) =
-            profile_table(doc, profile).ok_or_else(|| format!("no profile named {profile:?}"))?;
-        match &edit.value {
-            Some(value) => set_in(tl, inline, key, value),
-            None => remove_in(tl, inline, key),
-        }
-        return Ok(());
-    }
     if table.is_none() && key == PROFILES {
         return match &edit.value {
             Some(SettingValue::Profiles(writes)) => write_profiles(doc, writes),
@@ -229,21 +207,8 @@ fn apply(doc: &mut DocumentMut, edit: &SettingEdit) -> Result<(), String> {
     Ok(())
 }
 
-/// The top-level key of the profiles, and the first segment of a profile's
-/// edit's key.
+/// The top-level key of the profiles.
 pub(in crate::schema) const PROFILES: &str = "profiles";
-
-/// The table of the profile named `name`, and whether it is an inline table:
-/// the first of [`profile_tables`] whose `name` is `name`. `None` when there
-/// is none.
-fn profile_table<'a>(
-    doc: &'a mut DocumentMut,
-    name: &str,
-) -> Option<(&'a mut dyn TableLike, bool)> {
-    profile_tables(doc)?
-        .into_iter()
-        .find(|(t, _)| t.get("name").and_then(Item::as_str) == Some(name))
-}
 
 /// The profiles' tables in file order, each with whether it is an inline
 /// table: the `[[profiles]]` tables, or the inline tables in `profiles = [{
@@ -371,11 +336,7 @@ pub(crate) mod test_support {
     }
 
     pub(crate) fn edit(key: &'static str, value: Option<SettingValue>) -> SettingEdit {
-        SettingEdit {
-            key,
-            value,
-            profile: None,
-        }
+        SettingEdit { key, value }
     }
 
     /// `edits` applied to `text`; the edit must be accepted.

@@ -440,7 +440,7 @@ fn key_edit_of(app: &mut ClientApp, key: &str) -> Option<SettingValue> {
         .draft
         .edits()
         .into_iter()
-        .find(|e| e.key == key && e.profile.is_none())
+        .find(|e| e.key == key)
         .and_then(|e| e.value)
 }
 
@@ -634,11 +634,13 @@ fn replace_makes_a_profile_automatic() {
     the_dialog(&mut app).shortcut_filter = "notes".into();
     let out = app.show_dialog(big(), 2, Vec::new());
     assert_eq!(row_chord(&app, &out, "Notes"), "Automatic (Ctrl+Shift+2)");
-    let edits = the_dialog(&mut app).draft.edits();
-    assert!(
-        edits.iter().any(|e| e.profile.as_deref() == Some("Notes")
-            && e.key == "profiles.shortcut"
-            && e.value.is_none()),
+    let draft = &the_dialog(&mut app).draft;
+    let notes = draft.profiles().list().iter().find(|p| p.name == "Notes");
+    assert_eq!(notes.map(|p| p.shortcut.as_deref()), Some(None));
+    let edits = draft.edits();
+    assert_eq!(
+        edits.iter().filter(|e| e.key == "profiles").count(),
+        1,
         "{edits:?}"
     );
     assert_eq!(
@@ -1240,12 +1242,17 @@ fn ticking_alt_over_an_alt_letter_binding_asks_first() {
         let d = the_dialog(&mut app);
         let (sc, base) = (d.draft.shortcuts(), d.draft.base());
         assert_eq!(sc.chord(base, Action::Find), None);
+        let notes = d.draft.profiles().list().iter().find(|p| p.name == "Notes");
+        assert_eq!(
+            notes.map(|p| p.shortcut.as_deref()),
+            Some(None),
+            "Notes is Automatic"
+        );
         let edits = d.draft.edits();
-        assert!(
-            edits.iter().any(|e| e.profile.as_deref() == Some("Notes")
-                && e.key == "profiles.shortcut"
-                && e.value.is_none()),
-            "Notes is Automatic: {edits:?}"
+        assert_eq!(
+            edits.iter().filter(|e| e.key == "profiles").count(),
+            1,
+            "{edits:?}"
         );
         assert_eq!(key_edit_of(&mut app, "keys.find"), Some(line("none")));
     }
@@ -1403,22 +1410,14 @@ fn every_kind_of_edit(dir: &Path) -> (ClientApp, PathBuf) {
     set(&mut app, MODIFIERS, flags(&["alt"]));
     set(&mut app, "tabs.style", SettingValue::Str("scroll".into()));
     let d = the_dialog(&mut app);
-    let base = d.draft.base().clone();
-    d.draft.shortcuts_mut().make_automatic(&base, 1);
-    let keys: Vec<(&str, Option<String>)> = d
-        .draft
-        .edits()
-        .into_iter()
-        .map(|e| (e.key, e.profile))
-        .collect();
+    let id = d.draft.profiles().id_at(1).expect("Notes' row");
+    let mut notes = d.draft.profiles().list()[1].clone();
+    notes.shortcut = None;
+    assert!(d.draft.set_profile(id, notes), "Notes made Automatic");
+    let keys: Vec<&str> = d.draft.edits().into_iter().map(|e| e.key).collect();
     assert_eq!(
         keys,
-        [
-            ("tabs.style", None),
-            (MODIFIERS, None),
-            ("keys.find", None),
-            ("profiles.shortcut", Some("Notes".to_owned())),
-        ],
+        ["tabs.style", MODIFIERS, "keys.find", "profiles"],
         "an edit of each kind"
     );
     (app, path)
@@ -1446,13 +1445,24 @@ fn error_keys(loaded: &Loaded) -> Vec<String> {
 
 #[test]
 fn a_file_error_in_keys_or_profiles_undoes_the_shortcut_edits() {
-    for (text, tables, note) in [
-        (keys_broken(), &["keys"][..], KEYS_UNDONE),
-        (profiles_broken(), &["profiles"][..], PROFILES_UNDONE),
+    for (text, tables, note, profile_note) in [
+        (
+            keys_broken(),
+            &["keys"][..],
+            KEYS_UNDONE,
+            "config.toml now has an error in [keys]; your change to the shortcut of \"Notes\" was undone.",
+        ),
+        (
+            profiles_broken(),
+            &["profiles"][..],
+            PROFILES_UNDONE,
+            "config.toml now has an error in [[profiles]]; your changes to \"Notes\" were undone.",
+        ),
         (
             format!("[keys]\nnew_window = \"tab\"\n\n{}", profiles_broken()),
             &["keys", "profiles"][..],
             BOTH_UNDONE,
+            "[keys] and [[profiles]] have errors in config.toml; your changes to \"Notes\" were undone.",
         ),
     ] {
         let dir = tempfile::tempdir().expect("tempdir");
@@ -1468,6 +1478,15 @@ fn a_file_error_in_keys_or_profiles_undoes_the_shortcut_edits() {
             .map(|e| e.key)
             .collect();
         assert_eq!(edits, ["tabs.style"], "{tables:?}");
+        // The profile list is the file's (with an error in [[profiles]]
+        // the loader's defaults, without Notes), Notes' change noted.
+        let d = the_dialog(&mut app);
+        assert_eq!(
+            d.draft.profiles().list(),
+            d.draft.base().profiles,
+            "{tables:?}"
+        );
+        assert_eq!(d.draft.profiles().notes(), [profile_note], "{tables:?}");
         let out = app.show_dialog(big(), 2, Vec::new());
         in_pane(&app, &out, note);
         assert_eq!(row_chord(&app, &out, &name(Action::Find)), "Ctrl+Shift+F");

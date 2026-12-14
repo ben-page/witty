@@ -1,9 +1,12 @@
 //! The settings dialog's pending Save: the Save the file has not answered yet,
 //! held by the window, and the methods that send, hold, take and compare it.
 
-use jetty_config::{Action, PROFILE_SHORTCUT_KEY, SettingEdit, Settings, entry};
+use jetty_config::{Action, SettingEdit, Settings, entry};
 
 use super::{SettingsState, next_font_px};
+
+/// The key of the profile list's edit ([`SettingEdit::profiles`]).
+const PROFILES: &str = "profiles";
 
 /// A Save the file has not answered yet. The window holds it, not the
 /// dialog, so it applies whatever becomes of the dialog that saved; the
@@ -90,7 +93,7 @@ impl SettingsState {
     /// The settings to put back after `save` failed with no file read after
     /// it (the writer stopped): the file's values as the window keeps them,
     /// with each key the Save named set back to its base's value: a
-    /// catalogue key, an action's `[keys]` override, a profile's shortcut.
+    /// catalogue key, an action's `[keys]` override, the profile list.
     /// When a read of the file applied while the Save was pending, the
     /// window already shows the file, and nothing is set back. A menu choice
     /// of a key the Save did not name stays; a choice of one of its keys goes
@@ -122,18 +125,11 @@ impl SettingsState {
     }
 }
 
-/// Sets the key `edit` names in `s` back to its value in `base`: a profile's
-/// shortcut (the profile matched by name), an action's `[keys]` override, or
-/// a catalogue entry.
+/// Sets the key `edit` names in `s` back to its value in `base`: the profile
+/// list, an action's `[keys]` override, or a catalogue entry.
 fn put_back(s: &mut Settings, base: &Settings, edit: &SettingEdit) {
-    if let Some(name) = &edit.profile {
-        if edit.key == PROFILE_SHORTCUT_KEY
-            && let Some(was) = base.profiles.iter().find(|p| p.name == *name)
-        {
-            for p in s.profiles.iter_mut().filter(|p| p.name == *name) {
-                p.shortcut.clone_from(&was.shortcut);
-            }
-        }
+    if edit.key == PROFILES {
+        s.profiles.clone_from(&base.profiles);
     } else if let Some(a) = Action::ALL.iter().find(|a| a.key_path() == edit.key) {
         match base.keys.0.get(a.name()) {
             Some(text) => s.keys.0.insert(a.name().to_owned(), text.clone()),

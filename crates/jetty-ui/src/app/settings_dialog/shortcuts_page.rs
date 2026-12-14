@@ -15,7 +15,6 @@
 use egui::{Align, Button, Label, Layout, RichText, ScrollArea, Sense, TextEdit, Ui, vec2};
 use jetty_config::{
     Action, Category, Chord, ChordCheck, Settings, ShortcutOwner, check_chord, default_bindings,
-    parse_chord, profile_bindings,
 };
 
 use super::SettingsDialog;
@@ -25,6 +24,7 @@ use super::recorder::{chord_button, question_line};
 use crate::chords::chord_text;
 use crate::chrome::ChromeColors;
 use crate::settings_dialog::draft::NoteRow;
+use crate::settings_dialog::profiles::shortcuts_shown;
 use crate::settings_dialog::recorder::RecordPress;
 use crate::settings_dialog::shortcuts::{
     LockedBy, ShortcutQuestion, action_groups, default_chord, filter_matches, owner_name, position,
@@ -198,13 +198,19 @@ fn replace(d: &mut SettingsDialog, q: &ShortcutQuestion) -> bool {
         _ => return false,
     };
     let base = d.draft.base().clone();
-    let shortcuts = d.draft.shortcuts_mut();
     match holder {
-        Some(ShortcutOwner::Action(b)) => shortcuts.set(&base, b, None),
-        Some(ShortcutOwner::Profile(i)) => shortcuts.make_automatic(&base, i),
+        Some(ShortcutOwner::Action(b)) => d.draft.shortcuts_mut().set(&base, b, None),
+        Some(ShortcutOwner::Profile(i)) => {
+            let profiles = d.draft.profiles();
+            if let (Some(id), Some(p)) = (profiles.id_at(i), profiles.list().get(i)) {
+                let mut p = p.clone();
+                p.shortcut = None;
+                d.draft.set_profile(id, p);
+            }
+        }
         _ => {}
     }
-    shortcuts.set(&base, *a, Some(chord.clone()));
+    d.draft.shortcuts_mut().set(&base, *a, Some(chord.clone()));
     true
 }
 
@@ -284,12 +290,7 @@ fn rows(ui: &mut Ui, d: &mut SettingsDialog, editable: bool, chrome: &ChromeColo
             shortcut_row(ui, &row, chrome, chord_column, has_line.then_some(under));
         }
     }
-    let actions: Vec<(Chord, Action)> = Action::ALL
-        .iter()
-        .zip(chords)
-        .filter_map(|(&a, chord)| Some((chord?, a)))
-        .collect();
-    any |= profile_rows(ui, &draft.candidate(), &actions, query, slot, chrome);
+    any |= profile_rows(ui, &draft.candidate(), query, slot, chrome);
     if !any {
         ui.add_space(GROUP_GAP);
         ui.horizontal(|ui| {
@@ -383,38 +384,23 @@ fn reset_slot(ui: &mut Ui, width: f32, shown: bool) -> bool {
 }
 
 /// The Profiles group: each profile of `candidate` the filter shows, with
-/// its shortcut (its own, or the one its place gives it beside `actions`),
-/// greyed, its chord left of an empty ↺ slot `slot` wide. Whether it drew
-/// any.
+/// its shortcut ([`shortcuts_shown`]: its own, or the one its place gives
+/// it), greyed, its chord left of an empty ↺ slot `slot` wide. Whether it
+/// drew any.
 fn profile_rows(
     ui: &mut Ui,
     candidate: &Settings,
-    actions: &[(Chord, Action)],
     query: &str,
     slot: f32,
     chrome: &ChromeColors,
 ) -> bool {
-    // A profile list that does not resolve has an error the page shows;
-    // its own shortcuts still read.
-    let placed = profile_bindings(&candidate.profiles, actions).unwrap_or_default();
-    // Each profile's name and what its row shows.
+    // Each profile's name and what its row shows. A profile list that does
+    // not resolve has an error the page shows; its own shortcuts still read.
     let shown: Vec<(&str, String)> = candidate
         .profiles
         .iter()
-        .enumerate()
-        .filter_map(|(i, p)| {
-            let own = p.shortcut.as_ref().map(|s| (s, parse_chord(s).ok()));
-            let placed = placed.iter().find(|(_, j)| *j == i).map(|(c, _)| c);
-            let (chord, text) = match (own, placed) {
-                (Some((_, Some(c))), _) => {
-                    let text = chord_text(&c);
-                    (Some(c), text)
-                }
-                // Unreadable: the file's error says so; show it as written.
-                (Some((s, None)), _) => (None, s.clone()),
-                (None, Some(c)) => (Some(c.clone()), format!("Automatic ({})", chord_text(c))),
-                (None, None) => (None, "Automatic (none free)".to_owned()),
-            };
+        .zip(shortcuts_shown(candidate))
+        .filter_map(|(p, (chord, text))| {
             filter_matches(query, &p.name, chord.as_ref(), &text).then_some((p.name.as_str(), text))
         })
         .collect();

@@ -1,11 +1,21 @@
 //! The dialog's draft: edits over a base `Settings`, none applied until Save:
-//! the catalogue's, and the Shortcuts page's ([`ShortcutDraft`]).
+//! the catalogue's, the Shortcuts page's ([`ShortcutDraft`]) and the profile
+//! list's ([`ProfilesDraft`]).
 
 use std::collections::BTreeMap;
 
-use jetty_config::{Action, Entry, SettingEdit, SettingValue, Settings, ShortcutOwner, entries};
+use jetty_config::{
+    Action, Entry, Profile, SettingEdit, SettingValue, Settings, ShortcutOwner, entries, entry,
+    profile_problems,
+};
 
+use super::list_op::ListOp;
+use super::profiles::{ProfilesDraft, RowId};
 use super::shortcuts::{LockedBy, MENU_CHORD_MODIFIERS, MENU_CHORDS_NOTE, ShortcutDraft};
+
+/// The catalogue key of the default profile, which follows a rename or a
+/// delete of the profile it names.
+const DEFAULT_PROFILE: &str = "default_profile";
 
 /// The index of `e` in the catalogue, which orders the edits.
 fn index_of(e: &Entry) -> Option<usize> {
@@ -28,11 +38,14 @@ pub(crate) enum NoteRow {
 }
 
 /// Edits over a base `Settings`: the catalogue's, keyed by catalogue index
-/// so they stay in catalogue order, and the shortcuts'.
+/// so they stay in catalogue order, the shortcuts', and the profile list.
 pub(crate) struct Draft {
     base: Settings,
     edits: BTreeMap<usize, SettingValue>,
     shortcuts: ShortcutDraft,
+    /// The profile list: every `[[profiles]]` value, a profile's own
+    /// shortcut included.
+    profiles: ProfilesDraft,
     /// The note on each catalogue row whose edit a reload undid, by
     /// catalogue index; it clears on the row's next edit.
     notes: BTreeMap<usize, &'static str>,
@@ -43,10 +56,12 @@ pub(crate) struct Draft {
 
 impl Draft {
     pub(crate) fn new(base: Settings) -> Self {
+        let profiles = ProfilesDraft::new(&base.profiles);
         Self {
             base,
             edits: BTreeMap::new(),
             shortcuts: ShortcutDraft::default(),
+            profiles,
             notes: BTreeMap::new(),
             revision: 0,
         }
@@ -67,8 +82,15 @@ impl Draft {
     /// Sets `e` to `v`. The base's own value removes the edit. The row's
     /// note clears.
     pub(crate) fn set(&mut self, e: &'static Entry, v: SettingValue) {
+        if index_of(e).is_some() {
+            self.revision += 1;
+            self.put(e, v);
+        }
+    }
+
+    /// [`Self::set`], as part of a change already counted.
+    fn put(&mut self, e: &'static Entry, v: SettingValue) {
         let Some(i) = index_of(e) else { return };
-        self.revision += 1;
         self.notes.remove(&i);
         if v == e.read(&self.base) {
             self.edits.remove(&i);
@@ -88,7 +110,15 @@ impl Draft {
         for &holder in holders {
             match holder {
                 ShortcutOwner::Action(a) => self.shortcuts.set(&self.base, a, None),
-                ShortcutOwner::Profile(i) => self.shortcuts.make_automatic(&self.base, i),
+                ShortcutOwner::Profile(i) => {
+                    if let (Some(id), Some(p)) =
+                        (self.profiles.id_at(i), self.profiles.list().get(i))
+                    {
+                        let mut p = p.clone();
+                        p.shortcut = None;
+                        self.put_profile(id, p);
+                    }
+                }
                 // `ShortcutOwner` is `#[non_exhaustive]`: an owner added
                 // later holds nothing here until the draft knows it.
                 _ => {}
@@ -101,14 +131,103 @@ impl Draft {
         index_of(e).is_some_and(|i| self.edits.contains_key(&i))
     }
 
-    /// Whether any edit is held, a shortcut's included.
+    /// Whether any edit is held, a shortcut's or a profile's included.
     pub(crate) fn is_dirty(&self) -> bool {
-        !self.edits.is_empty() || self.shortcuts.is_dirty()
+        !self.edits.is_empty() || self.shortcuts.is_dirty() || self.profiles.is_dirty()
     }
 
     /// The shortcut edits.
     pub(crate) fn shortcuts(&self) -> &ShortcutDraft {
         &self.shortcuts
+    }
+
+    /// The profile list.
+    pub(crate) fn profiles(&self) -> &ProfilesDraft {
+        &self.profiles
+    }
+
+    /// Sets the profile row `id` to `p`. A rename of the profile the
+    /// draft's `default_profile` names renames it there too. False when
+    /// nothing changed.
+    pub(crate) fn set_profile(&mut self, id: RowId, p: Profile) -> bool {
+        let changed = self.put_profile(id, p);
+        if changed {
+            self.revision += 1;
+        }
+        changed
+    }
+
+    /// [`Self::set_profile`], as part of a change already counted.
+    fn put_profile(&mut self, id: RowId, p: Profile) -> bool {
+        let Some(old) = self
+            .profiles
+            .index_of(id)
+            .and_then(|i| self.profiles.list().get(i))
+            .map(|old| old.name.clone())
+        else {
+            return false;
+        };
+        let new = p.name.clone();
+        let changed = self.profiles.set(id, p);
+        if changed && new != old {
+            self.follow_default(&old, &new);
+        }
+        changed
+    }
+
+    /// Appends a new profile (`New profile`, numbered while taken).
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "the Profiles page is drawn from it next")
+    )]
+    pub(crate) fn add_profile(&mut self) -> RowId {
+        self.revision += 1;
+        self.profiles.add()
+    }
+
+    /// Inserts a copy of the profile row `id` below it (`<name> copy`, with
+    /// no shortcut of its own). `None` for a row that is gone.
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "the Profiles page is drawn from it next")
+    )]
+    pub(crate) fn duplicate_profile(&mut self, id: RowId) -> Option<RowId> {
+        let copy = self.profiles.duplicate(id)?;
+        self.revision += 1;
+        Some(copy)
+    }
+
+    /// Moves or removes a profile row; removing the last is refused.
+    /// Removing the profile the draft's `default_profile` names removes the
+    /// key, so the first profile is the default. False when nothing changed.
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "the Profiles page is drawn from it next")
+    )]
+    pub(crate) fn move_profile(&mut self, op: ListOp) -> bool {
+        let removed = match op {
+            ListOp::Remove(i) => self.profiles.list().get(i).map(|p| p.name.clone()),
+            _ => None,
+        };
+        if !self.profiles.move_row(op) {
+            return false;
+        }
+        self.revision += 1;
+        if let Some(name) = removed {
+            self.follow_default(&name, "");
+        }
+        true
+    }
+
+    /// Points the draft's `default_profile` at `to` (`""`: no key) if it
+    /// names `from`.
+    fn follow_default(&mut self, from: &str, to: &str) {
+        let Some(e) = entry(DEFAULT_PROFILE) else {
+            return;
+        };
+        if !from.is_empty() && self.value(e) == SettingValue::Str(from.to_owned()) {
+            self.put(e, SettingValue::Str(to.to_owned()));
+        }
     }
 
     /// A number that changes with each change to the draft (an edit, a
@@ -133,44 +252,125 @@ impl Draft {
     }
 
     /// Adopts a new base (the file changed), keeping the edits. An edit the
-    /// new base already holds is dropped, and so is a kept edit the loader
-    /// would refuse against it (the menu chord modifiers first, then the
-    /// shortcuts), its row noting why. While the new read has an error in
-    /// `[keys]` or `[[profiles]]` (`locked`), the edits of the rows that
-    /// makes read-only (every shortcut's and the menu chord modifiers')
-    /// all go, each row noting the error, so Save can still write the
-    /// rest.
+    /// new base already holds is dropped. The profile rows follow the file
+    /// ([`ProfilesDraft`]'s reload rule). Then a kept edit the loader would
+    /// refuse against it is dropped, its row noting why: the menu chord
+    /// modifiers first, then the shortcuts, then the profiles; the passes
+    /// repeat while the profiles' drops a profile edit, since that profile
+    /// takes the file's chord back.
+    ///
+    /// While the new read has an error in `[keys]` or `[[profiles]]`
+    /// (`locked`), the edits of the rows that makes read-only (every
+    /// action's shortcut, each profile's own shortcut and the menu chord
+    /// modifiers') all go, each row noting the error, so Save can still
+    /// write the rest. An error in `[[profiles]]` undoes every profile edit
+    /// too: the list is the file's, each profile whose change went noted.
     pub(crate) fn rebase(&mut self, base: Settings, locked: Option<LockedBy>) {
         self.revision += 1;
         self.edits
             .retain(|&i, v| entries().get(i).is_some_and(|e| *v != e.read(&base)));
         if let Some(locked) = locked {
-            let note = locked.undone_note();
-            self.shortcuts.undo(&base, note);
-            if let Some(i) = index_of_key(MENU_CHORD_MODIFIERS)
-                && self.edits.remove(&i).is_some()
-            {
-                self.notes.insert(i, note);
-            }
-            self.base = base;
+            self.undo_locked(base, locked);
             return;
         }
+        self.profiles.rebase(&base.profiles);
+        self.base = base;
+        loop {
+            self.rebase_shortcuts();
+            if !self.drop_profile_clashes() {
+                break;
+            }
+        }
+    }
+
+    /// The rebase onto `base` while `locked`: the shortcut edits and the
+    /// menu chord modifiers' go, each row noting `locked`. With
+    /// `[[profiles]]` locked every profile edit goes; with only `[keys]`,
+    /// each profile's own shortcut edit goes and the rest follow the
+    /// reload rule. `default_profile` follows an undone rename back.
+    fn undo_locked(&mut self, base: Settings, locked: LockedBy) {
+        let note = locked.undone_note();
+        self.shortcuts.undo(&base, note);
+        if let Some(i) = index_of_key(MENU_CHORD_MODIFIERS)
+            && self.edits.remove(&i).is_some()
+        {
+            self.notes.insert(i, note);
+        }
+        if locked.locks_profiles() {
+            let renames = self
+                .profiles
+                .undo_all(&base.profiles, |name| locked.profile_note(name));
+            self.base = base;
+            for (from, back) in renames {
+                self.follow_default(&from, back.as_deref().unwrap_or(""));
+            }
+        } else {
+            self.profiles.rebase(&base.profiles);
+            self.profiles
+                .undo_shortcuts(|name| locked.profile_shortcut_note(name));
+            self.base = base;
+            self.drop_profile_clashes();
+        }
+    }
+
+    /// The menu chord modifiers' and the shortcuts' pass of a rebase, over
+    /// the base with the draft's profiles.
+    fn rebase_shortcuts(&mut self) {
         let modifiers = index_of_key(MENU_CHORD_MODIFIERS)
             .and_then(|i| Some((i, entries().get(i)?, self.edits.get(&i)?)));
         let menus = modifiers.map(|(_, e, v)| {
-            let mut with = base.clone();
+            let mut with = self.base.clone();
             e.write(&mut with, v);
             with.menus
         });
-        let kept = self.shortcuts.rebase(&base, menus.as_ref());
+        let mut over = self.base.clone();
+        over.profiles = self.profiles.list().to_vec();
+        let kept = self.shortcuts.rebase(&over, menus.as_ref());
         if let (Some((i, _, _)), false) = (modifiers, kept) {
             self.edits.remove(&i);
             self.notes.insert(i, MENU_CHORDS_NOTE);
         }
-        self.base = base;
     }
 
-    /// The base plus the edits whose entry previews.
+    /// The profiles' pass of a rebase: while the candidate's profiles have a
+    /// problem the base's do not, the edit of the profile it names (else
+    /// the first edited profile) is dropped, noting it, and
+    /// `default_profile` follows the profile's name back. With no edited
+    /// profile left, the list goes back to the file's. Whether it dropped
+    /// any.
+    fn drop_profile_clashes(&mut self) -> bool {
+        let known: Vec<String> = profile_problems(&self.base)
+            .into_iter()
+            .map(|p| p.message)
+            .collect();
+        let mut dropped = false;
+        loop {
+            let Some(problem) = profile_problems(&self.candidate())
+                .into_iter()
+                .find(|p| !known.contains(&p.message))
+            else {
+                return dropped;
+            };
+            let at = problem
+                .index
+                .filter(|&i| self.profiles.is_edited(i))
+                .or_else(|| self.profiles.first_edited());
+            let Some((from, back)) = at.and_then(|i| self.profiles.undo(i)) else {
+                // No edited profile: only the user's moves and deletions
+                // are left (the file removed every profile they kept).
+                if !self.profiles.is_dirty() {
+                    return dropped;
+                }
+                self.profiles.reset();
+                return true;
+            };
+            self.follow_default(&from, back.as_deref().unwrap_or(""));
+            dropped = true;
+        }
+    }
+
+    /// The base plus the edits whose entry previews. Profiles do not
+    /// preview.
     pub(crate) fn preview(&self) -> Settings {
         let mut s = self.base.clone();
         for (&i, v) in &self.edits {
@@ -181,8 +381,9 @@ impl Draft {
         s
     }
 
-    /// The base with every edit: the catalogue's, previewing or not, and
-    /// the shortcuts'. What the file would load after Save.
+    /// The base with every edit: the catalogue's, previewing or not, the
+    /// shortcuts' and the profile list. What the file would load after
+    /// Save.
     pub(crate) fn candidate(&self) -> Settings {
         let mut s = self.base.clone();
         for (&i, v) in &self.edits {
@@ -190,23 +391,30 @@ impl Draft {
                 e.write(&mut s, v);
             }
         }
+        s.profiles = self.profiles.list().to_vec();
         self.shortcuts.apply(&mut s);
         s
     }
 
-    /// Every edit: the catalogue's in catalogue order, then the shortcuts'.
+    /// Every edit: the catalogue's in catalogue order, then the shortcuts',
+    /// then the profile list's.
     pub(crate) fn edits(&self) -> Vec<SettingEdit> {
         let catalogue = self
             .edits
             .iter()
             .filter_map(|(&i, v)| entries().get(i).map(|e| e.edit(v)));
-        catalogue.chain(self.shortcuts.edits(&self.base)).collect()
+        catalogue
+            .chain(self.shortcuts.edits())
+            .chain(self.profiles.edit())
+            .collect()
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::settings_dialog::list_op::ListOp;
+    use crate::settings_dialog::profiles::test_support::{base_list, named};
     use jetty_config::entry;
 
     fn e(key: &str) -> &'static Entry {
@@ -301,6 +509,265 @@ mod tests {
         );
         d.set(e("tabs.style"), s("wrap"));
         assert!(!d.is_dirty());
+    }
+
+    /// `with(key, v)` holding the profiles `list`.
+    fn with_profiles(key: &str, v: &SettingValue, list: Vec<jetty_config::Profile>) -> Settings {
+        let mut b = with(key, v);
+        b.profiles = list;
+        b
+    }
+
+    /// The settings over the profiles `list`, with no `default_profile`.
+    fn over(list: Vec<jetty_config::Profile>) -> Settings {
+        with_profiles("default_profile", &s(""), list)
+    }
+
+    /// The draft's profile at `i` with `edit` applied, set in the draft.
+    fn change(d: &mut Draft, i: usize, edit: impl FnOnce(&mut jetty_config::Profile)) -> bool {
+        let mut p = d.profiles().list()[i].clone();
+        edit(&mut p);
+        let id = d.profiles().id_at(i).expect("a row");
+        d.set_profile(id, p)
+    }
+
+    fn names(d: &Draft) -> Vec<&str> {
+        d.profiles()
+            .list()
+            .iter()
+            .map(|p| p.name.as_str())
+            .collect()
+    }
+
+    fn marks(d: &Draft) -> Vec<bool> {
+        (0..d.profiles().list().len())
+            .map(|i| d.profiles().is_marked(i))
+            .collect()
+    }
+
+    #[test]
+    fn renaming_the_default_profile_renames_default_profile() {
+        let mut d = Draft::new(with_profiles("default_profile", &s("Notes"), base_list()));
+        let before = d.revision();
+        assert!(change(&mut d, 1, |p| p.name = "Work".into()));
+        assert_eq!(d.revision(), before + 1, "one change");
+        assert_eq!(d.value(e("default_profile")), s("Work"));
+        assert!(d.is_changed(e("default_profile")));
+        // The profiles edit goes last.
+        let keys: Vec<&str> = d.edits().iter().map(|x| x.key).collect();
+        assert_eq!(keys, ["default_profile", "profiles"]);
+        assert_eq!(d.candidate().default_profile.as_deref(), Some("Work"));
+        // Removing it removes the key.
+        assert!(d.move_profile(ListOp::Remove(1)));
+        assert_eq!(d.value(e("default_profile")), s(""));
+        assert!(
+            d.edits()
+                .iter()
+                .any(|x| x.key == "default_profile" && x.value.is_none()),
+            "{:?}",
+            d.edits()
+        );
+        // With no default profile, a rename of the first adds no edit.
+        let mut d = Draft::new(over(base_list()));
+        assert!(change(&mut d, 0, |p| p.name = "Sh".into()));
+        let keys: Vec<&str> = d.edits().iter().map(|x| x.key).collect();
+        assert_eq!(keys, ["profiles"]);
+    }
+
+    #[test]
+    fn profile_methods_change_the_draft() {
+        let mut d = Draft::new(over(base_list()));
+        let before = d.revision();
+        let added = d.add_profile();
+        assert_eq!(d.profiles().index_of(added), Some(3));
+        let copy = d.duplicate_profile(added).expect("a copy");
+        assert_eq!(d.profiles().index_of(copy), Some(4));
+        assert!(d.move_profile(ListOp::Up(4)));
+        assert_eq!(d.revision(), before + 3);
+        assert!(!d.move_profile(ListOp::Up(0)), "nothing to move");
+        assert_eq!(d.revision(), before + 3, "no change, no revision");
+        assert!(d.is_dirty());
+        assert_eq!(d.candidate().profiles, d.profiles().list());
+        assert_eq!(d.preview().profiles, base_list(), "profiles do not preview");
+    }
+
+    #[test]
+    fn rebase_follows_unedited_profiles_and_keeps_edited_ones() {
+        let mut d = Draft::new(over(base_list()));
+        assert!(change(&mut d, 1, |p| p.icon = Some("N".into())));
+        let notes = d.profiles().list()[1].clone();
+        let mut new = base_list();
+        new[2].command = Some(vec!["ssh".into(), "other".into()]);
+        new[0].name = "Sh".into();
+        new.push(named("Extra"));
+        d.rebase(over(new.clone()), None);
+        assert_eq!(
+            d.profiles().list(),
+            [new[0].clone(), notes, new[2].clone(), new[3].clone()]
+        );
+        assert_eq!(marks(&d), [false, true, false, false]);
+        assert_eq!(d.profiles().notes(), [] as [String; 0]);
+        let id = d.profiles().id_at(1).expect("Notes' row");
+        assert_eq!(d.profiles().was(id), Some(&new[1]), "the file's Notes");
+    }
+
+    #[test]
+    fn rebase_keeps_the_user_s_order_after_a_move() {
+        let mut d = Draft::new(over(base_list()));
+        assert!(d.move_profile(ListOp::Down(0)));
+        let mut new = base_list();
+        new.push(named("Extra"));
+        d.rebase(over(new), None);
+        assert_eq!(names(&d), ["Notes", "Shell", "Box", "Extra"]);
+    }
+
+    #[test]
+    fn rebase_keeps_a_deleted_profile_deleted() {
+        let mut d = Draft::new(over(base_list()));
+        assert!(d.move_profile(ListOp::Remove(0)));
+        let mut new = base_list();
+        new[0].icon = Some(">".into());
+        d.rebase(over(new), None);
+        assert_eq!(names(&d), ["Notes", "Box"]);
+    }
+
+    #[test]
+    fn rebase_keeps_an_edited_profile_the_file_removed() {
+        let mut d = Draft::new(over(base_list()));
+        assert!(change(&mut d, 2, |p| p.icon = Some("B".into())));
+        let without_box = base_list()[..2].to_vec();
+        d.rebase(over(without_box.clone()), None);
+        assert_eq!(names(&d), ["Shell", "Notes", "Box"]);
+        let id = d.profiles().id_at(2).expect("Box's row");
+        assert_eq!(d.profiles().was(id), None, "an added row now");
+        // An unedited Box goes with the file's.
+        let mut d = Draft::new(over(base_list()));
+        d.rebase(over(without_box), None);
+        assert_eq!(names(&d), ["Shell", "Notes"]);
+        assert!(!d.is_dirty());
+    }
+
+    #[test]
+    fn rebase_drops_an_edit_that_now_clashes() {
+        let note = "config.toml changed \"Box\"; your changes to it were undone.";
+        // A shortcut the file now gives Notes.
+        let mut d = Draft::new(over(base_list()));
+        assert!(change(&mut d, 2, |p| p.shortcut = Some("ctrl+shift+j".into())));
+        let mut new = base_list();
+        new[1].shortcut = Some("ctrl+shift+j".into());
+        d.rebase(over(new.clone()), None);
+        assert_eq!(d.profiles().list(), new);
+        assert!(!d.is_dirty());
+        assert_eq!(d.profiles().notes(), [note]);
+        assert_eq!(jetty_config::profile_problems(&d.candidate()), []);
+        // A name the file now gives Shell.
+        let mut d = Draft::new(over(base_list()));
+        assert!(change(&mut d, 2, |p| p.name = "Work".into()));
+        let mut new = base_list();
+        new[0].name = "Work".into();
+        d.rebase(over(new.clone()), None);
+        assert_eq!(d.profiles().list(), new);
+        assert_eq!(d.profiles().notes(), [note]);
+    }
+
+    #[test]
+    fn a_dropped_rename_takes_default_profile_back() {
+        let mut d = Draft::new(with_profiles("default_profile", &s("Box"), base_list()));
+        assert!(change(&mut d, 2, |p| p.name = "Work".into()));
+        assert_eq!(d.value(e("default_profile")), s("Work"));
+        let mut new = base_list();
+        new[0].name = "Work".into();
+        d.rebase(with_profiles("default_profile", &s("Box"), new), None);
+        assert_eq!(d.value(e("default_profile")), s("Box"));
+        assert!(!d.is_dirty(), "{:?}", d.edits());
+    }
+
+    #[test]
+    fn a_reload_that_leaves_no_profile_gives_the_file_s_list_back() {
+        // The user deleted Shell and Notes; the file then drops Box.
+        let mut d = Draft::new(over(base_list()));
+        assert!(d.move_profile(ListOp::Remove(0)));
+        assert!(d.move_profile(ListOp::Remove(0)));
+        let without_box = base_list()[..2].to_vec();
+        d.rebase(over(without_box.clone()), None);
+        assert_eq!(d.profiles().list(), without_box);
+        assert!(!d.is_dirty());
+    }
+
+    #[test]
+    fn a_profiles_error_undoes_every_profile_edit() {
+        let file = with_profiles("default_profile", &s("Notes"), base_list());
+        for locked in [LockedBy::Profiles, LockedBy::Both] {
+            let mut d = Draft::new(file.clone());
+            d.set(e("tabs.style"), s("scroll"));
+            assert!(change(&mut d, 1, |p| p.name = "Jot".into()));
+            assert_eq!(d.value(e("default_profile")), s("Jot"));
+            d.add_profile();
+            assert!(d.move_profile(ListOp::Remove(2)), "Box deleted");
+            assert!(d.move_profile(ListOp::Up(1)), "Jot above Shell");
+            d.rebase(file.clone(), Some(locked));
+            assert_eq!(d.profiles().list(), base_list(), "{locked:?}");
+            // The rename's default_profile went back with it; the
+            // catalogue edit stays.
+            assert_eq!(d.value(e("default_profile")), s("Notes"));
+            let keys: Vec<&str> = d.edits().iter().map(|x| x.key).collect();
+            assert_eq!(keys, ["tabs.style"], "{locked:?}");
+            let notes: Vec<String> = ["Notes", "New profile", "Shell", "Box"]
+                .into_iter()
+                .map(|n| locked.profile_note(n))
+                .collect();
+            assert_eq!(d.profiles().notes(), notes, "{locked:?}");
+        }
+    }
+
+    #[test]
+    fn a_keys_error_undoes_only_a_profile_s_shortcut() {
+        let mut d = Draft::new(over(base_list()));
+        assert!(change(&mut d, 0, |p| p.name = "Sh".into()));
+        assert!(change(&mut d, 1, |p| p.shortcut = None));
+        let added = d.add_profile();
+        let mut p = d.profiles().list()[3].clone();
+        p.shortcut = Some("ctrl+shift+n".into());
+        assert!(d.set_profile(added, p));
+        d.rebase(over(base_list()), Some(LockedBy::Keys));
+        assert_eq!(names(&d), ["Sh", "Notes", "Box", "New profile"]);
+        let shortcuts: Vec<Option<&str>> = d
+            .profiles()
+            .list()
+            .iter()
+            .map(|p| p.shortcut.as_deref())
+            .collect();
+        assert_eq!(shortcuts, [None, Some("ctrl+shift+k"), None, None]);
+        let notes: Vec<String> = ["Notes", "New profile"]
+            .into_iter()
+            .map(|n| LockedBy::Keys.profile_shortcut_note(n))
+            .collect();
+        assert_eq!(d.profiles().notes(), notes);
+    }
+
+    /// What `text` loads to; it must load clean.
+    fn loaded(text: &str) -> Settings {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join("config.toml");
+        std::fs::write(&path, text).expect("write the fixture");
+        let l = jetty_config::load(&path, &Settings::default());
+        assert!(l.errors.is_empty(), "{text}\n{:?}", l.errors);
+        l.settings
+    }
+
+    #[test]
+    fn a_rename_of_the_default_profile_saves_and_loads_clean() {
+        let text = "default_profile = \"Notes\" # mine\n\n[[profiles]]\nname = \"Shell\"\n\n[[profiles]]\nname = \"Notes\" # n\ncommand = [\"nvim\", \"notes.md\"]\nshortcut = \"ctrl+shift+k\"\n";
+        let mut d = Draft::new(loaded(text));
+        assert!(change(&mut d, 1, |p| {
+            p.name = "Work".into();
+            p.icon = Some("W".into());
+        }));
+        let path = std::path::Path::new("config.toml");
+        let out = jetty_config::edit_text(path, text, &d.edits()).expect("the edit");
+        assert_eq!(loaded(&out), d.candidate(), "{out}");
+        assert!(out.contains("default_profile = \"Work\" # mine"), "{out}");
+        assert!(out.contains("name = \"Work\" # n"), "in place: {out}");
     }
 
     #[test]

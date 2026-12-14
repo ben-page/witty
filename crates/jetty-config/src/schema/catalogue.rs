@@ -228,7 +228,6 @@ impl Entry {
         SettingEdit {
             key: self.key,
             value: (!is_default).then(|| v.clone()),
-            profile: None,
         }
     }
 

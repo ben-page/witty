@@ -119,7 +119,7 @@ fn setting_the_file_s_chord_removes_the_edit() {
     // The file's own chord, not the default: no edit.
     d.set(&base, Action::Find, Some(c("ctrl+alt+f")));
     assert!(!d.is_changed(Action::Find) && !d.is_dirty());
-    assert_eq!(d.edits(&base), []);
+    assert_eq!(d.edits(), []);
     // The default differs from the file: an edit.
     d.set(&base, Action::Find, default_chord(Action::Find));
     assert!(d.is_changed(Action::Find));
@@ -139,52 +139,66 @@ fn edits_follow_the_save_rule() {
     d.set(&base, Action::Find, default_chord(Action::Find));
     d.set(&base, Action::Paste, None);
     d.set(&base, Action::NewTab, Some(c("ctrl+alt+t")));
-    let got: Vec<(&str, Option<SettingValue>, Option<String>)> = d
-        .edits(&base)
-        .into_iter()
-        .map(|e| (e.key, e.value, e.profile))
-        .collect();
+    let got: Vec<(&str, Option<SettingValue>)> =
+        d.edits().into_iter().map(|e| (e.key, e.value)).collect();
     let s = |v: &str| Some(SettingValue::Str(v.to_owned()));
     assert_eq!(
         got,
         [
-            ("keys.new_tab", s("ctrl+alt+t"), None),
-            ("keys.paste", s("none"), None),
+            ("keys.new_tab", s("ctrl+alt+t")),
+            ("keys.paste", s("none")),
             // The file overrides it; its default removes the line.
-            ("keys.find", None, None),
+            ("keys.find", None),
         ]
     );
 }
 
+/// Makes the profile at `i` in `d` Automatic, as a Replace does: its own
+/// shortcut goes, through the draft's profile list. Whether it changed.
+fn free_profile_shortcut(d: &mut Draft, i: usize) -> bool {
+    let mut p = d.profiles().list()[i].clone();
+    p.shortcut = None;
+    let id = d.profiles().id_at(i).expect("a row");
+    d.set_profile(id, p)
+}
+
+/// The draft's `profiles` edits.
+fn profile_edits(d: &Draft) -> Vec<SettingEdit> {
+    d.edits()
+        .into_iter()
+        .filter(|e| e.key == "profiles")
+        .collect()
+}
+
 #[test]
-fn make_automatic_is_a_profile_edit() {
-    let base = loaded(FIXTURE);
-    let mut d = ShortcutDraft::default();
+fn a_replace_on_the_shortcuts_page_is_a_profile_edit() {
+    let mut d = Draft::new(loaded(FIXTURE));
     // Shell has no shortcut of its own: nothing to remove.
-    d.make_automatic(&base, 0);
+    assert!(!free_profile_shortcut(&mut d, 0));
     assert!(!d.is_dirty());
-    d.make_automatic(&base, 1);
+    assert!(free_profile_shortcut(&mut d, 1));
     assert!(d.is_dirty());
-    assert_eq!(
-        d.edits(&base),
-        [SettingEdit::in_profile("Notes", "profiles.shortcut", None)]
-    );
+    assert!(!d.shortcuts().is_dirty(), "the profile draft holds it");
+    assert_eq!(d.profiles().list()[1].shortcut, None);
+    assert_eq!(profile_edits(&d).len(), 1, "{:?}", d.edits());
+    assert_eq!(d.edits().len(), 1);
 }
 
 #[test]
 fn apply_matches_what_the_file_loads() {
-    let base = loaded(FIXTURE);
-    let mut d = ShortcutDraft::default();
-    d.set(&base, Action::NewTab, Some(c("ctrl+alt+t")));
-    d.set(&base, Action::Paste, None);
-    d.set(&base, Action::PasteRaw, None);
-    d.set(&base, Action::Find, default_chord(Action::Find));
-    d.set(&base, Action::Copy, Some(c("ctrl+shift+k")));
-    d.make_automatic(&base, 1);
-    let mut applied = base.clone();
-    d.apply(&mut applied);
-    let text = edit_text(Path::new("config.toml"), FIXTURE, &d.edits(&base)).expect("the edit");
-    assert_eq!(applied, loaded(&text), "{text}");
+    let mut d = Draft::new(loaded(FIXTURE));
+    let base = d.base().clone();
+    let sc = d.shortcuts_mut();
+    sc.set(&base, Action::NewTab, Some(c("ctrl+alt+t")));
+    sc.set(&base, Action::Paste, None);
+    sc.set(&base, Action::PasteRaw, None);
+    sc.set(&base, Action::Find, default_chord(Action::Find));
+    assert!(free_profile_shortcut(&mut d, 1));
+    let base = d.base().clone();
+    d.shortcuts_mut()
+        .set(&base, Action::Copy, Some(c("ctrl+shift+k")));
+    let text = edit_text(Path::new("config.toml"), FIXTURE, &d.edits()).expect("the edit");
+    assert_eq!(d.candidate(), loaded(&text), "{text}");
     assert!(text.starts_with("# My config."), "{text}");
 }
 
@@ -201,8 +215,8 @@ fn rebase_keeps_changed_rows_and_follows_the_rest() {
     let mut d = draft(loaded(FIXTURE), |b, s| {
         s.set(b, Action::NewTab, Some(c("ctrl+alt+t")));
         s.set(b, Action::SelectAll, Some(c("ctrl+alt+a")));
-        s.make_automatic(b, 1);
     });
+    assert!(free_profile_shortcut(&mut d, 1));
     // The file now rebinds copy and gives select_all the draft's chord.
     let new = loaded(&fixture_with(
         "copy = \"ctrl+alt+c\"\nselect_all = \"ctrl+alt+a\"",
@@ -221,12 +235,12 @@ fn rebase_keeps_changed_rows_and_follows_the_rest() {
     // The file left `find` to its default.
     assert_eq!(sc.chord(base, Action::Find), default_chord(Action::Find));
     assert_eq!(
-        sc.edits(base),
-        [
-            key_edit(Action::NewTab, Some(&c("ctrl+alt+t"))),
-            SettingEdit::in_profile("Notes", "profiles.shortcut", None)
-        ]
+        sc.edits(),
+        [key_edit(Action::NewTab, Some(&c("ctrl+alt+t")))]
     );
+    // The file kept Notes' shortcut: the profile edit stays.
+    assert_eq!(d.profiles().list()[1].shortcut, None);
+    assert_eq!(profile_edits(&d).len(), 1);
 }
 
 #[test]
@@ -321,25 +335,30 @@ fn rebase_drops_an_edit_the_new_file_makes_a_menu_chord() {
 }
 
 #[test]
-fn rebase_drops_automatic_for_a_profile_gone_or_without_a_shortcut() {
+fn rebase_drops_automatic_once_the_file_holds_it() {
     let two = "[[profiles]]\nname = \"Notes\"\nshortcut = \"ctrl+shift+k\"\n\n[[profiles]]\nname = \"Work\"\nshortcut = \"alt+shift+w\"\n";
-    let mut d = draft(loaded(two), |b, s| {
-        s.make_automatic(b, 0);
-        s.make_automatic(b, 1);
-    });
-    assert_eq!(d.shortcuts().edits(d.base()).len(), 2);
-    // Notes is gone; Work keeps its own shortcut, so its edit stays.
+    let mut d = Draft::new(loaded(two));
+    assert!(free_profile_shortcut(&mut d, 0));
+    assert!(free_profile_shortcut(&mut d, 1));
+    // Notes is gone from the file; its edit keeps it, as an added profile.
+    // Work keeps its own shortcut, so its edit stays.
     d.rebase(
         loaded("[[profiles]]\nname = \"Work\"\nshortcut = \"alt+shift+w\"\n"),
         None,
     );
-    assert_eq!(
-        d.shortcuts().edits(d.base()),
-        [SettingEdit::in_profile("Work", "profiles.shortcut", None)]
-    );
-    // Work is Automatic in the file now: nothing left to do.
+    let names: Vec<&str> = d
+        .profiles()
+        .list()
+        .iter()
+        .map(|p| p.name.as_str())
+        .collect();
+    assert_eq!(names, ["Notes", "Work"]);
+    assert!(d.profiles().list().iter().all(|p| p.shortcut.is_none()));
+    // Work is Automatic in the file now, and Notes is deleted: nothing
+    // left to do.
+    assert!(d.move_profile(crate::settings_dialog::list_op::ListOp::Remove(0)));
     d.rebase(loaded("[[profiles]]\nname = \"Work\"\n"), None);
-    assert!(!d.is_dirty());
+    assert!(!d.is_dirty(), "{:?}", d.edits());
 }
 
 #[test]
@@ -429,13 +448,9 @@ fn clearing_menu_chords_frees_each_holder_in_one_change() {
     assert_eq!(d.value(modifiers_entry()), both);
     let (sc, base) = (d.shortcuts(), d.base());
     assert_eq!(sc.chord(base, Action::Find), None);
-    assert_eq!(
-        sc.edits(base),
-        [
-            key_edit(Action::Find, None),
-            SettingEdit::in_profile("Notes", "profiles.shortcut", None)
-        ]
-    );
+    assert_eq!(sc.edits(), [key_edit(Action::Find, None)]);
+    assert_eq!(d.profiles().list()[1].shortcut, None, "Notes is Automatic");
+    assert_eq!(profile_edits(&d).len(), 1);
     assert_eq!(
         menu_chord_question(&d, &both),
         None,
