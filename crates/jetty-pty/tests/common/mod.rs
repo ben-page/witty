@@ -135,3 +135,4 @@ pub fn wait_until(what: &str, timeout: Duration, mut cond: impl FnMut() -> bool)
     }
     panic!("timed out waiting for {what}");
 }
+pub mod shell;
