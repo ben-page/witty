@@ -355,3 +355,35 @@ fn at_the_reaper_cap_git_is_not_started() {
     }
     assert!(!git.marker.exists(), "git ran at the reaper cap");
 }
+
+#[test]
+fn an_untrusted_walk_misses_without_reading_head() {
+    let git = fake_git();
+    let (mut p, _clock) = fake_provider(&git);
+    let (_cwd, _old, _, old_git_dir) = cached_folder_dirs();
+    p.discoveries.insert(
+        git.folder.clone(),
+        Cached {
+            discovery: Discovery {
+                git_dir: old_git_dir.clone(),
+                common_dir: old_git_dir.clone(),
+                worktree: Some("/".to_owned()),
+            },
+            walk_from: Some(git.folder.clone()),
+            entries: None,
+        },
+    );
+    let gate = p.stall_probes_under(&old_git_dir);
+    let r = p.resolve(&git.folder);
+    drop(gate);
+    assert_eq!(
+        p.stuck_probes(),
+        0,
+        "the cached HEAD was read though the walk would miss"
+    );
+    match r {
+        Ok(Some(ContextFact::Git(g))) => assert_eq!(g.branch, Branch::Named("main".to_owned())),
+        other => panic!("expected the folder discovered again, got {other:?}"),
+    }
+    assert!(git.marker.exists(), "git ran");
+}

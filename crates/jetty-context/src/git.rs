@@ -6,9 +6,9 @@
 //! the cache, so a folder already known costs one small file read and no
 //! process, plus the `.git` walk: one `lstat` per level (and one more for the
 //! `HEAD` of a `.git` folder found) from the canonical folder up to, not
-//! including, the worktree root. `resolve` also
-//! checks for the reftable stack lists that `watch` names. Only reftable's
-//! placeholder `HEAD` asks git for the branch.
+//! including, the worktree root. `resolve` also checks for the reftable stack
+//! lists that `watch` names. Only reftable's placeholder `HEAD` asks git for
+//! the branch.
 //!
 //! Every filesystem call runs as a probe through a [`Prober`], with a deadline
 //! of `GitConfig::probe_timeout` (ADR-0028). The probes are: the folder check
@@ -159,8 +159,9 @@ struct Cached {
     /// already there and skipped.
     walk_from: Option<String>,
     /// The `.git` entries the walk found at discovery, all skipped by git.
-    /// `None`: the walk could not be trusted, so the folder is discovered
-    /// again on every lookup.
+    /// `None` with a `walk_from`: the walk could not be trusted, so the folder
+    /// is discovered again on every lookup. `None` without one: there is
+    /// nothing to walk, and the cache answers.
     entries: Option<Vec<GitEntry>>,
 }
 
@@ -236,9 +237,9 @@ impl GitProvider {
 
     /// The folder's discovery and `HEAD`: from the cache while its `HEAD` is
     /// readable and the `.git` walk finds what it found at discovery (the
-    /// `HEAD` read and the whole walk are one probe each), otherwise from git. `Ok(None)`: not
-    /// a repository. `Err`: git or the filesystem could not tell (the
-    /// discovery stays cached).
+    /// `HEAD` read and the whole walk are one probe each), otherwise from
+    /// git. `Ok(None)`: not a repository. `Err`: git or the filesystem could
+    /// not tell (the discovery stays cached).
     fn discover(&mut self, cwd: &str) -> Result<Option<(Discovery, HeadRef)>, ContextRetry> {
         let key = self
             .discoveries
@@ -296,8 +297,9 @@ impl GitProvider {
     /// `HEAD` is readable and, for a folder under its worktree, the `.git`
     /// entries between them are the ones, with the stamps, recorded at
     /// discovery (a new, removed or changed one, and an untrusted walk, are a
-    /// miss). Two probes: `HEAD` (on the git dir), then the
-    /// walk (on the folder it starts from). `Ok(None)`: discover again.
+    /// miss). Two probes: `HEAD` (on the git dir), then the walk (on the
+    /// folder it starts from); none when the walk at discovery was not
+    /// trusted, which always misses. `Ok(None)`: discover again.
     fn cache_hit(
         &mut self,
         key: &str,
@@ -306,6 +308,9 @@ impl GitProvider {
         let Some(c) = self.discoveries.get(cwd) else {
             return Ok(None);
         };
+        if c.walk_from.is_some() && c.entries.is_none() {
+            return Ok(None);
+        }
         let discovery = c.discovery.clone();
         let walk = c.walk_from.clone().zip(discovery.worktree.clone());
         let git_dir = discovery.git_dir.clone();
