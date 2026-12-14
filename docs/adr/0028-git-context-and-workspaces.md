@@ -66,7 +66,9 @@ on 2026-12-07.
     is on a dead mount) runs as a probe on the program's name in the provider's prober. One that gives no answer (timed
     out, refused, or the probe failed) is unknown and holds spawning for 5 s for every folder, without growing any
     folder's back-off: the stall is about the program, not the folder. An abandoned spawn counts against the prober's
-    16; its child, if it arrives, is killed and reaped on a thread of its own.
+    16; its child, if it arrives, is killed and reaped on a thread of its own. A spawn that stalls and then returns
+    leaves its program cooling like any probe path, so spawning is held for every folder for the cool-down (5 s,
+    doubling each time it stalls again, up to 300 s), not only for the 5 s hold.
   - **One child at a time.** The single context thread runs providers one after another, with no pool. Only killed
     children that have not exited outlive a run, on reaper threads.
   - **Back-off.** A timeout, a death by signal, an exit code other than 0 or 128, or unparsable output suspends

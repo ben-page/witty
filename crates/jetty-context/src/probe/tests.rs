@@ -308,3 +308,22 @@ fn under_means_whole_path_components() {
     assert!(is_under("/x", "/"), "everything is under the root");
     assert!(is_under("/", "/"));
 }
+
+#[test]
+fn a_full_cooling_table_drops_only_the_expired_entries() {
+    let (mut p, clock) = clocked(QUICK_STALL);
+    stall_and_return(&mut p, "/old");
+    advance(&clock, COOL_DOWN_START);
+    for i in 1..MAX_COOLING {
+        stall_and_return(&mut p, &format!("/s/{i}"));
+    }
+    assert_eq!(p.cooling(), MAX_COOLING, "one expired, the rest active");
+    stall_and_return(&mut p, "/s/new");
+    assert_eq!(
+        p.cooling(),
+        MAX_COOLING,
+        "only the expired entry was dropped"
+    );
+    cooling_on(&p.run("/s/1", || ()), "/s/1");
+    cooling_on(&p.run("/s/new", || ()), "/s/new");
+}

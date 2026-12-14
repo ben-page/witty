@@ -182,11 +182,11 @@ impl GitProvider {
 
     /// `f`, which touches `path`, through the prober. A probe that gives no
     /// value is unknown. A timeout, a refusal for a stuck or cooling path, a
-    /// spawn error or a panic is a failure for `key`: it backs off. A refusal for a full
-    /// prober (`ProbeError::Full`) says nothing about this folder, so it is
-    /// not a failure: the answer is `Err(retry)` at the folder's current
-    /// back-off, and at least the configured start value, and the back-off
-    /// does not grow.
+    /// spawn error or a panic is a failure for `key`: it backs off. A refusal
+    /// for a full prober (`ProbeError::Full`) says nothing about this folder,
+    /// so it is not a failure: the answer is `Err(retry)` at the folder's
+    /// current back-off, and at least the configured start value, and the
+    /// back-off does not grow.
     fn probe<T: Send + 'static>(
         &mut self,
         key: &str,

@@ -102,7 +102,8 @@ struct Cooling {
 /// Runs filesystem calls on a kept worker with a deadline, abandons and
 /// refuses stuck paths, and keeps at most [`MAX_STUCK_PROBES`] abandoned
 /// workers. A path whose stuck call returns cools down (see the module).
-/// Owned by one thread; [`run`](Self::run) blocks it for at most the timeout. Dropping it never waits: an idle worker ends when its queue
+/// Owned by one thread; [`run`](Self::run) blocks it for at most the
+/// timeout. Dropping it never waits: an idle worker ends when its queue
 /// closes, and a stuck one when its call returns.
 pub(crate) struct Prober {
     /// How long [`run`](Self::run) waits for a call.
@@ -260,7 +261,7 @@ impl Prober {
         let same = |c: &Cooling| c.path.trim_end_matches('/') == path.trim_end_matches('/');
         if let Some(c) = self.cooling.iter_mut().find(|c| same(c)) {
             c.delay = c.delay.saturating_mul(2).min(COOL_DOWN_MAX);
-            c.until = now + c.delay;
+            c.until = now.checked_add(c.delay).unwrap_or(now);
             return;
         }
         if self.cooling.len() >= MAX_COOLING {
@@ -271,7 +272,7 @@ impl Prober {
         }
         self.cooling.push(Cooling {
             path,
-            until: now + COOL_DOWN_START,
+            until: now.checked_add(COOL_DOWN_START).unwrap_or(now),
             delay: COOL_DOWN_START,
         });
     }

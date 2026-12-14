@@ -102,7 +102,7 @@ pub(crate) struct GitRunner {
     /// Reaps killed children that do not exit at once.
     reaper: Reaper,
     /// The program as the spawn probe's path: a stuck spawn refuses the
-    /// next ones until it returns.
+    /// next ones until it returns, and for a cool-down after.
     program_key: String,
 }
 
