@@ -176,6 +176,14 @@ fn cell_expect(raw: RawCell, cx: &Context) -> Result<CellExpect, String> {
     {
         return Err(format!("unknown attribute {bad:?}"));
     }
+    if let Some(names) = &raw.attrs
+        && let Some(dup) = names
+            .iter()
+            .enumerate()
+            .find_map(|(i, n)| names[..i].contains(n).then_some(n))
+    {
+        return Err(format!("duplicate attribute {dup:?}"));
+    }
     let color = |what: &str, text: Option<String>| {
         text.map(|t| parse_color(&t).ok_or_else(|| format!("{what}: bad color {t:?}")))
             .transpose()

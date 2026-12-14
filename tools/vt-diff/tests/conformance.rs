@@ -5,8 +5,7 @@ use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 use vt_diff::conformance::{
-    EngineUnderTest, KNOWN_FAILURES_FILE, NOT_ENGINE_FILE, audit, load_known_failures,
-    load_not_engine, require_exact, run, uncovered_v1,
+    EngineUnderTest, KNOWN_FAILURES_FILE, NOT_ENGINE_FILE, load_not_engine, problems, uncovered_v1,
 };
 use vt_diff::engine::JettyVtUnderTest;
 use vt_diff::inventory::{INVENTORY, Tier, parse};
@@ -49,21 +48,63 @@ fn covers_name_inventory_keys() -> anyhow::Result<()> {
     Ok(())
 }
 
+fn jetty_vt() -> Vec<Box<dyn EngineUnderTest>> {
+    vec![Box::new(JettyVtUnderTest)]
+}
+
 #[test]
 fn failures_match_known_failures() -> anyhow::Result<()> {
-    let cases = corpus()?;
-    let text = std::fs::read_to_string(corpus_dir().join(KNOWN_FAILURES_FILE))?;
-    let known = load_known_failures(&text)?;
-    let engines: Vec<Box<dyn EngineUnderTest>> = vec![Box::new(JettyVtUnderTest)];
-    let names: Vec<&str> = engines.iter().map(|e| e.name()).collect();
-    let mut problems = require_exact(&known);
-    problems.extend(audit(&known, &run(&cases, &engines), &names));
+    let problems = problems(&corpus_dir(), &jetty_vt())?;
     assert!(
         problems.is_empty(),
         "{} problem(s):\n  {}",
         problems.len(),
         problems.join("\n  ")
     );
+    Ok(())
+}
+
+/// A temporary directory removed when dropped, so a failing assertion leaves nothing behind.
+struct TempDir(PathBuf);
+
+impl Drop for TempDir {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+const FAILING_CASE: &str = r#"
+[[case]]
+name = "wrong_screen"
+covers = ["`CSI 1 J`"]
+size = [5, 2]
+steps = [ { bytes = 'ab' } ]
+principle = 1
+sources = ["s"]
+[case.expect]
+screen = ["XX", ""]
+"#;
+
+#[test]
+fn problems_reports_an_unexcused_failure() -> anyhow::Result<()> {
+    let guard =
+        TempDir(std::env::temp_dir().join(format!("vt-diff-problems-{}", std::process::id())));
+    std::fs::create_dir_all(&guard.0)?;
+    std::fs::write(guard.0.join("case.toml"), FAILING_CASE)?;
+    std::fs::write(guard.0.join(KNOWN_FAILURES_FILE), "")?;
+    let found = problems(&guard.0, &jetty_vt())?;
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert!(
+        found[0].starts_with("unexpected failure: jetty-vt wrong_screen"),
+        "{found:?}"
+    );
+    std::fs::write(
+        guard.0.join(KNOWN_FAILURES_FILE),
+        "[[failure]]\nengine = \"jetty-vt\"\ncase = \"wrong_screen\"\nreason = \"r\"\n\
+         mismatches = [\"screen row 0: expected \\\"XX\\\" got \\\"ab\\\"\"]\n",
+    )?;
+    let found = problems(&guard.0, &jetty_vt())?;
+    assert!(found.is_empty(), "{found:?}");
     Ok(())
 }
 

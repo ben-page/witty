@@ -166,22 +166,48 @@ fn zero_sized_resize_is_an_error() {
     }
 }
 
+/// A temporary directory removed when dropped, so a failing assertion leaves nothing behind.
+struct TempDir(std::path::PathBuf);
+
+impl TempDir {
+    fn new(tag: &str) -> Self {
+        let dir = std::env::temp_dir().join(format!("vt-diff-{tag}-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        Self(dir)
+    }
+}
+
+impl Drop for TempDir {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
 #[test]
 fn load_dir_sorts_skips_reserved_files_and_rejects_duplicates() {
-    let dir = std::env::temp_dir().join(format!("vt-diff-spec-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
+    let guard = TempDir::new("spec");
+    let dir = &guard.0;
     std::fs::write(dir.join("b.toml"), DOC.replace("ed1_cursor", "b_ed1")).unwrap();
     std::fs::write(dir.join("a.toml"), DOC.replace("ed1_cursor", "a_ed1")).unwrap();
     std::fs::write(dir.join("known-failures.toml"), "not a case file").unwrap();
-    let names: Vec<_> = load_dir(&dir)
-        .unwrap()
-        .into_iter()
-        .map(|c| c.name)
-        .collect();
+    std::fs::write(dir.join("not-engine.toml"), "not a case file").unwrap();
+    let names: Vec<_> = load_dir(dir).unwrap().into_iter().map(|c| c.name).collect();
     assert_eq!(names, ["a_ed1_row1_clears_row0", "b_ed1_row1_clears_row0"]);
     std::fs::write(dir.join("c.toml"), DOC.replace("ed1_cursor", "a_ed1")).unwrap();
-    assert!(matches!(load_dir(&dir), Err(Error::Spec { .. })));
-    std::fs::remove_dir_all(&dir).unwrap();
+    assert!(matches!(load_dir(dir), Err(Error::Spec { .. })));
+}
+
+#[test]
+fn a_repeated_attribute_name_is_an_error() {
+    let doc = DOC.replace(
+        r#"attrs = ["double-underline"]"#,
+        r#"attrs = ["bold", "double-underline", "bold"]"#,
+    );
+    let message = err_message(parse_file("t.toml", &doc));
+    assert!(
+        message.contains("duplicate attribute") && message.contains("bold"),
+        "{message}"
+    );
 }
 
 /// A one-case document of size 10x4 around the given pieces.

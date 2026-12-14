@@ -6,7 +6,7 @@ use std::path::Path;
 
 use serde::Deserialize;
 
-use super::CaseResult;
+use super::{CaseResult, EngineUnderTest};
 use crate::Error;
 use crate::inventory::{self, INVENTORY, Row, Tier};
 use crate::spec::{self, SpecCase};
@@ -49,12 +49,12 @@ struct RawKnownFailures {
 ///
 /// Returns [`Error::Spec`] (file `known-failures.toml`) for malformed TOML, a missing or
 /// unknown field or an empty reason. Whether the engine exists is [`audit`]'s question.
-pub fn load_known_failures(toml: &str) -> Result<Vec<KnownFailure>, Error> {
+pub fn load_known_failures(text: &str) -> Result<Vec<KnownFailure>, Error> {
     let err = |message: String| Error::Spec {
         file: KNOWN_FAILURES_FILE.to_owned(),
         message,
     };
-    let raw: RawKnownFailures = ::toml::from_str(toml).map_err(|e| err(e.to_string()))?;
+    let raw: RawKnownFailures = ::toml::from_str(text).map_err(|e| err(e.to_string()))?;
     for f in &raw.failure {
         if f.reason.trim().is_empty() {
             return Err(err(format!(
@@ -167,16 +167,33 @@ struct RawNotEngine {
 ///
 /// Returns [`Error::Spec`] (file `not-engine.toml`) for malformed TOML, a missing or unknown
 /// field, or an empty reason.
-pub fn load_not_engine(toml: &str) -> Result<Vec<String>, Error> {
+pub fn load_not_engine(text: &str) -> Result<Vec<String>, Error> {
     let err = |message: String| Error::Spec {
         file: NOT_ENGINE_FILE.to_owned(),
         message,
     };
-    let raw: RawNotEngine = ::toml::from_str(toml).map_err(|e| err(e.to_string()))?;
+    let raw: RawNotEngine = ::toml::from_str(text).map_err(|e| err(e.to_string()))?;
     if let Some(r) = raw.row.iter().find(|r| r.reason.trim().is_empty()) {
         return Err(err(format!("row {:?}: empty reason", r.key)));
     }
     Ok(raw.row.into_iter().map(|r| r.key).collect())
+}
+
+/// Every problem between the corpus in `dir` and its `known-failures.toml` on `engines`: the
+/// [`require_exact`] lines, then the [`audit`] lines. Empty when the list is exactly right.
+///
+/// # Errors
+///
+/// Any error from loading the cases or `known-failures.toml`.
+pub fn problems(dir: &Path, engines: &[Box<dyn EngineUnderTest>]) -> Result<Vec<String>, Error> {
+    let cases = spec::load_dir(dir)?;
+    let path = dir.join(KNOWN_FAILURES_FILE);
+    let text = std::fs::read_to_string(&path).map_err(|source| Error::Read { path, source })?;
+    let known = load_known_failures(&text)?;
+    let names: Vec<&str> = engines.iter().map(|e| e.name()).collect();
+    let mut found = require_exact(&known);
+    found.extend(audit(&known, &super::run(&cases, engines), &names));
+    Ok(found)
 }
 
 /// The keys of v1 rows that no case's `covers` names and `not_engine` does not exclude, in
@@ -280,6 +297,15 @@ reason = "does something else"
             load_not_engine("[[row]]\nkey = \"A\"\nreason = \"r\"\n").unwrap(),
             ["A"]
         );
+    }
+
+    #[test]
+    fn an_unknown_field_in_not_engine_is_an_error() {
+        let doc = "[[row]]\nkey = \"A\"\nreason = \"r\"\nwhy = \"x\"\n";
+        match load_not_engine(doc) {
+            Err(crate::Error::Spec { file, .. }) => assert_eq!(file, "not-engine.toml"),
+            other => panic!("expected Error::Spec, got {other:?}"),
+        }
     }
 
     fn known(engine: &str, case: &str, reason: &str) -> KnownFailure {

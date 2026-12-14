@@ -14,6 +14,7 @@ use jetty_vt::ReplyKind;
 use serde::Deserialize;
 
 use crate::Error;
+use crate::conformance::{KNOWN_FAILURES_FILE, NOT_ENGINE_FILE};
 use crate::engine::attr;
 
 pub use escape::{escape, unescape};
@@ -25,7 +26,7 @@ pub use query::{At, Query, QueryResult};
 pub use steps::{SpecStep, ViewportScroll};
 
 /// Files in a case directory that are not case files.
-const RESERVED_FILES: [&str; 2] = ["known-failures.toml", "not-engine.toml"];
+const RESERVED_FILES: [&str; 2] = [KNOWN_FAILURES_FILE, NOT_ENGINE_FILE];
 
 /// The most bytes a case's `bytes` steps may expand to, `repeat` included.
 pub const MAX_CASE_BYTES: usize = 16 << 20;
@@ -162,8 +163,8 @@ struct RawConfig {
 /// - an unknown attribute, cell kind, color, mode, event, cursor shape, `kitty_flags` bit or `modify_other_keys`
 ///   level; a mode in both `set` and `reset`; an `output` entry that is not exactly one of `reply`, `input` and
 ///   `event`; or a `positions` entry for a mark no step defines.
-pub fn parse_file(name: &str, toml: &str) -> Result<Vec<SpecCase>, Error> {
-    let raw: RawFile = ::toml::from_str(toml).map_err(|e| spec_err(name, e.to_string()))?;
+pub fn parse_file(name: &str, text: &str) -> Result<Vec<SpecCase>, Error> {
+    let raw: RawFile = ::toml::from_str(text).map_err(|e| spec_err(name, e.to_string()))?;
     raw.case.into_iter().map(|c| convert(name, c)).collect()
 }
 

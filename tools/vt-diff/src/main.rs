@@ -50,7 +50,8 @@ fn bench() {
 }
 
 fn conformance() -> Result<()> {
-    let cases = vt_diff::spec::load_dir(Path::new(vt_diff::CORPUS_DIR))?;
+    let corpus = Path::new(vt_diff::CORPUS_DIR);
+    let cases = vt_diff::spec::load_dir(corpus)?;
     let results = vt_diff::conformance::run(&cases, &[Box::new(JettyVtUnderTest)]);
     for r in &results {
         if r.failures.is_empty() {
@@ -66,7 +67,15 @@ fn conformance() -> Result<()> {
     }
     let passing = results.iter().filter(|r| r.passes("jetty-vt")).count();
     println!("cases: {}, passing on jetty-vt: {passing}", results.len());
-    Ok(())
+    let problems = vt_diff::conformance::problems(corpus, &[Box::new(JettyVtUnderTest)])?;
+    for p in &problems {
+        println!("PROBLEM  {p}");
+    }
+    if problems.is_empty() {
+        Ok(())
+    } else {
+        anyhow::bail!("{} problem(s) with the known failures", problems.len())
+    }
 }
 
 fn fuzz(seed: u64, n: usize) -> Result<()> {

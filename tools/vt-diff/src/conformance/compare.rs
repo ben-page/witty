@@ -373,6 +373,31 @@ mod tests {
     }
 
     #[test]
+    fn a_cell_outside_a_smaller_snapshot_is_reported() {
+        // The snapshot's rows hold no cells, so every expected cell lies outside it.
+        let cell = |row, col| CellExpect {
+            row,
+            col,
+            text: Some("x".into()),
+            ..CellExpect::default()
+        };
+        let got: Vec<String> = compare_with(Expect {
+            cells: vec![cell(1, 0), cell(2, 0)],
+            ..Expect::default()
+        })
+        .into_iter()
+        .filter(|m| m.starts_with("cell"))
+        .collect();
+        assert_eq!(
+            got,
+            [
+                "cell (1, 0): outside the screen",
+                "cell (2, 0): outside the screen"
+            ]
+        );
+    }
+
+    #[test]
     fn a_matching_engine_state_reports_nothing_and_a_wrong_one_names_each_field() {
         let right = Expect {
             modes: Some(ModesExpect {

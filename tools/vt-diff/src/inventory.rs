@@ -34,23 +34,33 @@ pub struct Row {
     pub tier: Tier,
 }
 
-/// Splits a table line into trimmed cells on `|` not preceded by `\`.
+/// Splits a table line into trimmed cells on every `|` that a backslash does not escape.
 fn cells(line: &str) -> Vec<&str> {
     let line = line.trim();
     let line = line.strip_prefix('|').unwrap_or(line);
     let line = line.strip_suffix('|').unwrap_or(line);
     let mut out = Vec::new();
     let mut start = 0;
-    let mut prev = '\0';
+    // A backslash escapes the next character, so `\\` is a backslash and `\|` a pipe in the cell.
+    let mut escaped = false;
     for (i, c) in line.char_indices() {
-        if c == '|' && prev != '\\' {
+        if c == '|' && !escaped {
             out.push(line[start..i].trim());
             start = i + 1;
         }
-        prev = c;
+        escaped = c == '\\' && !escaped;
     }
     out.push(line[start..].trim());
     out
+}
+
+/// Whether a table row is the separator under the header: every cell is dashes with optional colons.
+fn is_separator(cells: &[&str]) -> bool {
+    cells.iter().all(|c| {
+        let dashes = c.strip_prefix(':').unwrap_or(c);
+        let dashes = dashes.strip_suffix(':').unwrap_or(dashes);
+        !dashes.is_empty() && dashes.bytes().all(|b| b == b'-')
+    })
 }
 
 fn tier(cell: &str, line_no: usize) -> Result<Tier, Error> {
@@ -85,8 +95,11 @@ pub fn parse(markdown: &str) -> Result<Vec<Row>, Error> {
             in_table = true;
         } else if !line.trim_start().starts_with('|') {
             in_table = false;
-        } else if in_table && !line.starts_with("|---") {
+        } else if in_table {
             let cells = cells(line);
+            if is_separator(&cells) {
+                continue;
+            }
             let Some(tier_cell) = cells.get(5) else {
                 return Err(Error::Inventory(format!(
                     "line {line_no}: row has no tier cell"
@@ -132,6 +145,29 @@ mod tests {
         let md = "## Replies\n| Key | Name | rio | ala | xterm common? | Tier | Notes |\n|---|---|---|---|---|---|---|\n\
                   | `CSI < Pb ; Px ; Py M\\|m` | SGR mouse | I | I | yes | v1 | |\n";
         assert_eq!(parse(md).unwrap()[0].key, "`CSI < Pb ; Px ; Py M\\|m`");
+    }
+
+    #[test]
+    fn an_aligned_separator_row_is_skipped() {
+        let md = "## A\n| Key | Name | rio | ala | xterm common? | Tier | Notes |\n\
+                  |:--|---:|:-:|---|---|---|---|\n| `X` | n | Y | Y | yes | v1 | |\n";
+        let rows = parse(md).unwrap();
+        assert_eq!((rows.len(), rows[0].tier), (1, Tier::V1));
+    }
+
+    #[test]
+    fn a_doubled_backslash_ends_before_the_pipe() {
+        assert_eq!(cells("| a\\\\| b\\|c |"), ["a\\\\", "b\\|c"]);
+    }
+
+    #[test]
+    fn a_short_row_is_an_error() {
+        let md = format!("## A\n{HEAD}| `X` | n | Y |\n");
+        let err = parse(&md).unwrap_err().to_string();
+        assert!(
+            err.contains("line 4") && err.contains("row has no tier cell"),
+            "{err}"
+        );
     }
 
     #[test]
