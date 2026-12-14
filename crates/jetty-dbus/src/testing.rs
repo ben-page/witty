@@ -204,7 +204,7 @@ impl FakePeer {
     }
 }
 
-/// [`encode_body`] marshalled big-endian, so tests can build what a big-endian peer sends
+/// [`encode_body`](crate::encode_body) marshalled big-endian, so tests can build what a big-endian peer sends
 /// (the decoder reads both byte orders; the encoder only writes little-endian).
 ///
 /// # Errors
