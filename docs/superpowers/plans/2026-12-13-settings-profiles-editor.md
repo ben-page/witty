@@ -40,9 +40,14 @@ the shortcut) has an error. The spec is approved, and its "My call" items are se
 **Runs after** plan 3 (`2026-12-13-settings-small-editors.md`, retired; `git show 0f62dbed:<its path>`:
 `split_command`/`join_command`, `SettingValue::List`, `FieldText`, `ListOp`, `list_rows`, `text_field`,
 `field_message`, `RowCtx`) **and** plan 4
-(`2026-12-13-settings-shortcuts-page.md`: `check_chord`, `ShortcutOwner`, `ChordCheck`, `ChordRecorder`,
-`chord_button`, `question_line`, `ShortcutDraft`, `Draft::candidate`, `SettingEdit::in_profile`,
-`SettingsFileError`/`has_error_in`, `Category::search_terms`). This is the spec's fifth and last plan. Every name
+(`2026-12-13-settings-shortcuts-page.md`, retired; `git show d69e644f:<its path>`, its ledger of rulings at the end:
+`check_chord`, `ShortcutOwner`, `ChordCheck`, `ChordRecorder`, `chord_button`, `question_line`, `ShortcutDraft`,
+`Draft::candidate`, `SettingEdit::in_profile`, `SettingsFileError`/`has_error_in`, `Category::search_terms`). Plan 4
+landed these under their planned names, and added: `page::pane` returns `PaneOutcome { changed, open_config }`;
+`SettingsDialog::{ask, open_question, take_question}` hold the one open question, which closes when `Draft::revision`
+moves; `ChordRecorder::end_frame` ends a recording whose row was not drawn; `prompt::line_with_buttons`;
+`jetty_config::PROFILE_SHORTCUT_KEY`; `crate::menus::placed_commands`; `LockedBy`; `ChordCheck::Refused` carries the
+reason without the loader's `<what>: ` prefix. This is the spec's fifth and last plan. Every name
 below from those plans is their planned name, and every path and line is as of `7a06b293`. Each is a claim for Task 1
 to check against what landed.
 
