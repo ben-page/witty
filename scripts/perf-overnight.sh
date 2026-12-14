@@ -29,9 +29,11 @@
 #
 # Outcomes per step: release-gate PASS (exit 0), FAIL (1), UNFIT (2: the environment was refused; the rest of the
 #   windowed part is skipped, the headless part still runs). engine-gate PASS (0), NOT MEASURED (2), FAIL (3),
-#   ERROR (other). Every other step DONE (0) or ERROR (non-zero). A failing step never stops the run; exit 130 from
-#   a step, or Ctrl-C, does. Steps after a stop are NOT RUN.
-# Exit:  0 every step PASS or DONE · 1 any other outcome · 2 refused (below) or the build failed · 130 cancelled
+#   ERROR (other). Every other step DONE (0) or ERROR (non-zero). A failing step never stops the run; exit 129, 130
+#   or 143 from a step, or Ctrl-C, HUP or TERM, does. Steps after a stop are NOT RUN. The summary is written to
+#   summary.txt, then printed, in every case.
+# Exit:  0 every step PASS or DONE · 1 any other outcome · 2 refused (below) or the build failed · 129 hung up (HUP: the
+#   terminal closed) · 130 cancelled (Ctrl-C) · 143 terminated (TERM); the last three also when a step exits with them
 #
 # Refuses (exit 2, before building anything): uncommitted changes; being run from inside a different checkout;
 #   a CPU governor other than `performance` (unless ALLOW_NOISY=1); SWITCH_BASE not a commit; and, for the windowed
@@ -50,7 +52,10 @@
 #   off automatic screen locking if neither kde-inhibit nor systemd-inhibit exists (or the run warns that its inhibitor
 #   did not take its lock; scripts/inhibitor.sh); start this script and leave the keyboard and mouse alone.
 #   Morning: restore the governor and `sudo sysctl -w kernel.perf_event_paranoid=2`.
-# To abort: Ctrl-C (exit 130); the folder and the summary are kept.
+# To abort: Ctrl-C (exit 130); the folder and the summary are kept. HUP (129) and TERM (143) stop it the same way. A
+#   signal to the process group (Ctrl-C, a closed terminal, `kill -- -PGID`) stops the run at once; a signal to the
+#   script's pid alone stops it after the running command exits (a step's command, the build, or the load wait's 10 s
+#   sleep), because bash runs a trap only after the foreground command ends.
 set -uo pipefail
 
 SCRIPTS="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -122,12 +127,16 @@ fi
 PARANOID="$(cat "${PARANOID_FILE:-/proc/sys/kernel/perf_event_paranoid}" 2>/dev/null || echo 2)"
 CALLGRAPH=""; if [ "$PARANOID" -le 1 ] 2>/dev/null; then CALLGRAPH=1; fi
 
+# INTERRUPTED: 0, or the exit code of the signal that stops the run.
 INTERRUPTED=0
-trap 'INTERRUPTED=1' INT
+trap 'INTERRUPTED=130' INT
+trap 'INTERRUPTED=143' TERM
+trap 'INTERRUPTED=129' HUP
 
 echo "perf-overnight: building" >&2
 bash -c "$BUILD" >&2; brc=$?
-[ "$brc" != 130 ] && [ "$INTERRUPTED" = 0 ] || { echo "perf-overnight: cancelled during the build" >&2; exit 130; }
+if [ "$INTERRUPTED" != 0 ]; then echo "perf-overnight: stopped during the build" >&2; exit "$INTERRUPTED"; fi
+[ "$brc" != 130 ] || { echo "perf-overnight: cancelled during the build" >&2; exit 130; }
 [ "$brc" = 0 ] || { echo "perf-overnight: build failed" >&2; exit 2; }
 
 SHA="$(git rev-parse HEAD)"
@@ -182,10 +191,17 @@ failing_cases() {
   grep -E '( FAIL$| FAIL \(no samples)' "$SLICE_OUT" | awk '{ print $1 }' | sort -u
 }
 
-# one <rc>: inside a step's loop, records a failed command in the caller's `rc` and returns 1 if the run was cancelled
-# (the command exited 130 or Ctrl-C was pressed), so the loop stops with 130.
+# going <rc>: returns 0 while the run goes on after a command that exited <rc>; else the code that stops it: a trapped
+# signal's, or <rc> if it is 129, 130 or 143.
+going() {
+  [ "$INTERRUPTED" = 0 ] || return "$INTERRUPTED"
+  case "$1" in 129|130|143) return "$1" ;; esac
+  return 0
+}
+# one <rc>: inside a step's loop, records a failed command in the caller's `rc` and returns the code that stops the run,
+# if one does (going), so the loop returns it: `one "$?" || return`.
 one() {
-  [ "$1" != 130 ] && [ "$INTERRUPTED" = 0 ] || return 1
+  going "$1" || return
   [ "$1" = 0 ] || rc=1
   return 0
 }
@@ -194,7 +210,9 @@ one() {
 step_release-gate() {
   local out rc folder
   out="$(mktemp)"
-  bash "$S/release-gate.sh" 2>&1 | ( trap '' INT; exec tee "$out" ); rc="${PIPESTATUS[0]}"
+  # tee ignores INT, TERM and HUP, so a signal to the process group still lets it record what the gate prints as it
+  # stops.
+  bash "$S/release-gate.sh" 2>&1 | ( trap '' INT TERM HUP; exec tee "$out" ); rc="${PIPESTATUS[0]}"
   folder="$(sed -n 's/^release-gate: \(\/.*\)$/\1/p;T;q' "$out")"
   rm -f "$out"
   if [ -n "$folder" ]; then echo "$folder" > "$RUN/release-gate-folder.txt"; SLICE_OUT="$folder/slice.txt"; fi
@@ -208,7 +226,7 @@ step_profile-windowed() {
   cases="$( { printf '%s\n' "${WAYLAND_CASES[@]}"; failing_cases; } | awk '!seen[$0]++')"
   for c in $cases; do
     echo "== profile-windowed $c"
-    CALLGRAPH="$CALLGRAPH" bash "$S/profile-windowed.sh" "$c"; one "$?" || return 130
+    CALLGRAPH="$CALLGRAPH" bash "$S/profile-windowed.sh" "$c"; one "$?" || return
   done
   keep_profiles windowed
   return "$rc"
@@ -219,7 +237,7 @@ step_profile-headless() {
   local c rc=0
   for c in "${HEADLESS_CASES[@]}"; do
     echo "== profile-headless $c"
-    DRAINBENCH="$BIN/jetty-drainbench" CALLGRAPH="$CALLGRAPH" bash "$S/profile-headless.sh" "$c"; one "$?" || return 130
+    DRAINBENCH="$BIN/jetty-drainbench" CALLGRAPH="$CALLGRAPH" bash "$S/profile-headless.sh" "$c"; one "$?" || return
   done
   keep_profiles headless
   return "$rc"
@@ -229,7 +247,7 @@ step_criterion() {
   for pb in "jetty-vt state_vt" "jetty-vt history" "jetty-vt search" "jetty-term pipeline" "jetty-ui grid_apply" \
             "jetty-ui frame" "jetty-render prepare" "jetty-render build_row" "jetty-render atlas" "vt-diff feed"; do
     echo "== cargo bench -p ${pb% *} --bench ${pb#* } -- --save-baseline $BASELINE"
-    $CARGO bench -p "${pb% *}" --bench "${pb#* }" -- --save-baseline "$BASELINE"; one "$?" || return 130
+    $CARGO bench -p "${pb% *}" --bench "${pb#* }" -- --save-baseline "$BASELINE"; one "$?" || return
   done
   return "$rc"
 }
@@ -237,7 +255,7 @@ VT_REFERENCE=(run --release --locked --manifest-path tools/vt-reference/Cargo.to
 step_engine-gate() {
   local rc
   $CARGO "${VT_REFERENCE[@]}" gate; rc=$?
-  [ "$rc" != 130 ] && [ "$INTERRUPTED" = 0 ] || return 130
+  going "$rc" || return
   echo "== vt-reference bench"
   $CARGO "${VT_REFERENCE[@]}" bench || [ "$rc" != 0 ] || rc=1
   return "$rc"
@@ -248,7 +266,7 @@ idle_n() {
   local i rc=0
   for i in 1 2 3; do
     echo "== idle, $1 terminal(s), run $i"
-    "$BIN/jetty-drainbench" --idle 30 --services --cwd "$ROOT" --terminals "$1"; one "$?" || return 130
+    "$BIN/jetty-drainbench" --idle 30 --services --cwd "$ROOT" --terminals "$1"; one "$?" || return
   done
   return "$rc"
 }
@@ -276,19 +294,22 @@ start_inhibitor perf-overnight "overnight performance run" "${PERF_OVERNIGHT_INH
 for s in "${STEPS[@]}"; do
   part="${s% *}"; name="${s#* }"; i=$((i+1))
   [ "$STOP" = 0 ] || break
-  [ "$INTERRUPTED" = 0 ] || { STOP=130; break; }
+  [ "$INTERRUPTED" = 0 ] || { STOP=$INTERRUPTED; break; }
   if [ "$part" = windowed ] && [ "$WINDOWED_OFF" = 1 ]; then NOTE[$name]="skipped: the windowed environment was refused"; continue; fi
   wait_for_load
-  [ "$INTERRUPTED" = 0 ] || { STOP=130; break; }
+  [ "$INTERRUPTED" = 0 ] || { STOP=$INTERRUPTED; break; }
   load="$(load_now)"; quiet "$load" || NOTE[$name]="(load $load)"
   out="$RUN/$(printf '%02d' "$i")-$name.txt"
   echo "perf-overnight: running $name" >&2
   t0=$(date +%s)
-  "step_$name" > >( trap '' INT; exec tee "$out" >&2 ) 2>&1; rc=$?
+  # tee ignores INT, TERM and HUP, so a signal to the process group still lets it record what the step printed while
+  # it stops, and the step's cleanup output finds its pipe open.
+  "step_$name" > >( trap '' INT TERM HUP; exec tee "$out" >&2 ) 2>&1; rc=$?
   wait $! 2>/dev/null
   dur=$(( $(date +%s) - t0 ))
-  if [ "$rc" = 130 ] || [ "$INTERRUPTED" != 0 ]; then
-    STOP=130; NOTE[$name]="stopped: exit 130"; break
+  going "$rc"; stop=$?
+  if [ "$stop" != 0 ]; then
+    STOP=$stop; NOTE[$name]="stopped: exit $stop"; break
   fi
   RESULT[$name]="$(outcome "$name" "$rc")"
   NOTE[$name]="${NOTE[$name]:+${NOTE[$name]} }exit $rc, ${dur} s, $(basename "$out")"
@@ -307,7 +328,10 @@ summary() {
   [ ! -s "$RUN/release-gate-folder.txt" ] || echo "release-gate folder: $(cat "$RUN/release-gate-folder.txt")"
   echo "folder: $RUN"
 }
-summary | tee "$RUN/summary.txt"
+# Written before it is printed: printing to a hung-up terminal fails, and the file must still hold it.
+summary > "$RUN/summary.txt"; cat "$RUN/summary.txt"
+# A signal after the steps' own checks (during the summary) still sets the exit code.
+[ "$INTERRUPTED" = 0 ] || STOP=$INTERRUPTED
 [ "$STOP" = 0 ] || exit "$STOP"
 for s in "${STEPS[@]}"; do
   case "${RESULT[${s#* }]:-NOT RUN}" in PASS|DONE) ;; *) exit 1 ;; esac
