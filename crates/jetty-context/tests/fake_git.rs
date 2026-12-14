@@ -273,6 +273,12 @@ fn hung_git_is_killed_and_reaped() {
         .expect("the fake did not write its pid within the 1 s timeout");
     assert!(!pid.trim().is_empty(), "empty pid file");
     let proc_dir = PathBuf::from(format!("/proc/{}", pid.trim()));
+    // A child that takes over 100 ms to die is reaped on a reaper thread, so
+    // the reap may finish after `resolve` returns.
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while proc_dir.exists() && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(10));
+    }
     assert!(!proc_dir.exists(), "{} still exists", proc_dir.display());
 }
 

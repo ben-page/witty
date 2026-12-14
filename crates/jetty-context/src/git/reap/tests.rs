@@ -31,7 +31,7 @@ fn the_constants() {
 
 #[test]
 fn a_child_that_has_not_exited_is_reaped_off_the_caller() {
-    let (child, pidfd) = sleeper("2");
+    let (child, pidfd) = sleeper("30");
     let proc_dir = proc_dir(&child);
     let mut r = Reaper::new();
     let start = Instant::now();
@@ -39,6 +39,7 @@ fn a_child_that_has_not_exited_is_reaped_off_the_caller() {
     let took = start.elapsed();
     assert!(took < Duration::from_secs(1), "the reap waited: {took:?}");
     assert_eq!(r.waiting(), 1, "a reaper thread waits for it");
+    pidfd.send_signal(Signal::Kill).expect("kill sleep");
     assert!(
         r.settle(WAIT),
         "the reaper thread ends once the child exits"
