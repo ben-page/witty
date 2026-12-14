@@ -339,32 +339,42 @@ fn the_settings_pane_and_the_overview_cards_keep_their_depth() {
     }
 }
 
+/// Whether the selected tab folded on `s`: the roles were shifted for
+/// their text (a mid tone) and it lies under every other tab fill and the
+/// bar (see `the_active_tab_is_the_brightest_tab`).
+fn active_tab_folds(s: &ColorScheme, c: &ChromeColors) -> bool {
+    let lowest = [c.tab, c.tab_hover, c.well]
+        .map(l)
+        .into_iter()
+        .fold(f32::INFINITY, f32::min);
+    roles::roles(s.background).shifted && l(c.tab_active) < lowest
+}
+
 #[test]
-fn the_picker_stands_apart_from_the_active_tab_where_there_is_room() {
-    // At rest, lighter than the active tab where the active tab leaves room
-    // under white; where it is white or nearly (a light scheme's), the picker
-    // meets it and is told apart by its edge, corners and name. Hovered or
-    // open, apart from it on every scheme.
+fn the_picker_is_the_strongest_fill_on_the_bar() {
+    // Lighter than the selected tab, and lighter again hovered or open, on
+    // dark and light schemes alike: where white leaves no room on a light
+    // scheme, the tab fills step down instead. Only where the selected tab
+    // folds (a few dark mid tones) may the picker fold too.
     let greys = (0..=255_u8).map(|g| (format!("#{g:02x}{g:02x}{g:02x}"), on(Rgb(g, g, g))));
-    let (mut checked, mut misses) = (0, Vec::new());
+    let (mut checked, mut folds, mut misses) = (0, 0, Vec::new());
     for (name, s) in all_schemes().into_iter().chain(greys) {
         let c = chrome_colors(&s);
-        let d = gap(c.picker_hover, c.tab_active);
-        if d < MIN_SURFACE_GAP {
-            misses.push(format!("{name}: picker_hover/tab_active ΔL {d:.4}"));
-        }
-        // Room for the picker's gap (and its rounding) under white.
-        if l(c.tab_active) > 1.0 - MIN_SURFACE_GAP - 0.005 {
-            continue;
-        }
-        checked += 1;
-        let d = gap(c.picker, c.tab_active);
-        if d < MIN_SURFACE_GAP {
-            misses.push(format!("{name}: picker/tab_active ΔL {d:.4}"));
+        let [active, picker, hover] = [c.tab_active, c.picker, c.picker_hover].map(l);
+        let (rest, hot) = (picker - active, hover - picker);
+        if rest >= MIN_SURFACE_GAP && hot >= MIN_SURFACE_GAP {
+            checked += 1;
+        } else if c.dark && active_tab_folds(&s, &c) {
+            folds += 1;
+        } else {
+            misses.push(format!(
+                "{name}: picker {rest:+.4} off tab_active, picker_hover {hot:+.4} off picker"
+            ));
         }
     }
-    assert!(checked >= 200, "checked {checked} schemes");
     assert!(misses.is_empty(), "{} misses: {misses:#?}", misses.len());
+    assert!(folds <= MOST_FOLDS, "{folds} folds");
+    assert!(checked >= 230, "checked {checked} schemes");
 }
 
 /// The most schemes the active tab may fold on: the synthetic blue and the
@@ -578,20 +588,23 @@ fn the_accent_is_the_schemes_blue_where_it_reads() {
 /// The approved mockups' ΔL from the terminal background (spec "Roles and
 /// calibration", and the tab bar feedback design's Goal 1 for the bar shade,
 /// the menu bar, the tabs, the workspace picker and the dialog fill):
-/// `(role, colour, dark, light)`. On white the picker stops at white.
+/// `(role, colour, dark, light)`. On white the tab fills step down from
+/// white, so the picker stays the lightest fill on the bar with its hover
+/// at white.
 type Calibration = (&'static str, fn(&ChromeColors) -> Color32, f32, f32);
 
 const CALIBRATION: [Calibration; 20] = [
     ("menu bar", |c| c.menu_bar, 0.080, -0.030),
     ("tab bar", |c| c.well, 0.045, -0.100),
-    ("tab at rest", |c| c.tab, 0.070, -0.040),
+    // On white the tab ramp's fills sit a step apart under white.
+    ("tab at rest", |c| c.tab, 0.070, -0.080),
     ("tab edge", |c| c.tab_edge, 0.090, -0.150),
     // The active tab a 0.075 step past a hovered one (+0.135 off the bar);
-    // on white it stops at white. Its edge is quiet against it.
-    ("active tab", |c| c.tab_active, 0.180, 0.000),
+    // on white two steps under white. Its edge is quiet against it.
+    ("active tab", |c| c.tab_active, 0.180, -0.040),
     ("active tab edge", |c| c.tab_active_edge, 0.200, -0.220),
-    // Past the active tab on a dark scheme.
-    ("workspace picker", |c| c.picker, 0.200, 0.000),
+    // Past the active tab; on white a step under white.
+    ("workspace picker", |c| c.picker, 0.200, -0.020),
     ("workspace picker edge", |c| c.picker_edge, 0.290, -0.220),
     ("× hover", |c| c.close_hover, 0.224, -0.124),
     ("dialog fill", |c| c.popup, 0.080, -0.039),

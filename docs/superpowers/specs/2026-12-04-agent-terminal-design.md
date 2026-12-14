@@ -313,18 +313,20 @@ how to run it: `docs/rules/process/releasing.md`.
 - **Tabs are bordered pills.** Every tab has a border at rest, hovered and selected, quiet at rest and stronger at each
   state, strongest on the selected tab. The status marker is on the left, the × is always shown, and a repo shows as a
   dot or an underline in the repo's colour (`tabs.repo_marker`). The selected tab is the brightest tab, a step past a
-  hovered one on the chrome's ramp, lighter on dark and light schemes alike; it stops at white, and on a few mid-tone
-  terminals (dark greys near #646464), where its text would not read past the hovered tab, it folds below the bar.
-  Quiet pills are for small labels and counts.
+  hovered one on the chrome's ramp, lighter on dark and light schemes alike. On a light scheme near white the tab fills
+  step down from white instead, a small step apart, leaving room above the selected tab for the picker; on a few
+  mid-tone terminals (dark greys near #646464), where its text would not read past the hovered tab, it folds below the
+  bar. Quiet pills are for small labels and counts.
 - **One bar shade.** The tab bar, the settings pane and the Overview sheet share one fill, which follows the
   scheme's polarity: lighter than the terminal on a dark scheme, clearly darker on a light one. The menu bar and
   dialogs are raised from the terminal (lighter) on dark and mid-light schemes, and fold slightly darker than it on
   near-white ones; cards stay raised from the shade.
-- **The workspace picker** (switcher and single window mode) is a raised, bordered button as tall as a tab: lighter
-  than a tab, squarer corners, the workspace's name in semibold, and `▾`. It is the start of the tab
-  bar's first row; wrapped rows run under it, and it stays put while they scroll: rows scrolled up pass under it,
-  hidden, and the pointer there is the picker's, never a tab's. Its list opens directly under it
-  (above it from a bottom tab bar), over the rows wrapped under it.
+- **The workspace picker** (switcher and single window mode) is a raised, bordered button as tall as a tab: the
+  strongest fill on the bar, lighter than the selected tab and lighter again hovered or open, on dark and light schemes
+  alike (it folds with the selected tab on those few mid tones); squarer corners, the workspace's name in semibold, and
+  `▾`. It is the start of the tab bar's first row; wrapped rows run under it, and it stays put while they scroll: rows
+  scrolled up pass under it, hidden, and the pointer there is the picker's, never a tab's. Its list opens directly
+  under it (above it from a bottom tab bar), over the rows wrapped under it.
 - **One `+`/`▾` control** ends the tabs in both tab styles: one bordered shape dressed as a resting tab, a divider
   inside it between the `+` half (labelled `+ New` in Scroll style, a bare `+` in Wrap style) and the `▾` half that
   lists the profiles. Only the half under the pointer takes the hovered fill.

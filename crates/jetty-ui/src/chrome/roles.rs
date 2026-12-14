@@ -90,6 +90,12 @@ const SETTLE_ROOM: f32 = 0.01;
 /// background is near white.
 const SUNK_ROOM: f32 = 0.10;
 
+/// The room under white a light scheme's tab ramp keeps for each fill that
+/// steps lighter past a role (a resting tab, then the hovered tab, the
+/// selected tab, the picker and the hovered picker): a surface gap with its
+/// slack, and a little for whole bytes. See [`Spec::under_white`].
+const RAMP_STEP: f32 = 0.02;
+
 /// A chrome colour role. [`Role::Bg`] is the terminal's background, the root
 /// every other role steps from.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -176,15 +182,16 @@ struct Spec {
     /// only where it is short: a step toward the text that may sit on the
     /// far side of one of them.
     beside: &'static [Role],
-    /// Roles this one keeps `gap` from its own way where the range leaves
-    /// room past them, and not where it does not: the workspace picker from
-    /// the selected tab, which it meets at white where the selected tab is
-    /// white.
-    apart_if_room: &'static [Role],
     /// The ΔL kept free for what steps from this role: under white for
-    /// [`Role::Sunk`] and [`Role::TabHover`], beyond it toward the text for a
-    /// pointer state.
+    /// [`Role::Sunk`], beyond it toward the text for a pointer state.
     room: f32,
+    /// On a light scheme, the ΔL this role keeps free under white for the
+    /// tab ramp's fills that step lighter past it, so each keeps its gap:
+    /// where white is nearer, the role is placed that far under it, darker
+    /// than its step, and the ramp folds down instead of the picker meeting
+    /// the selected tab at white. A dark scheme's ramp heads for the text,
+    /// whose room [`cut`] keeps.
+    under_white: f32,
     /// Text is drawn on this fill, so [`lift_fills`] counts it.
     text: bool,
 }
@@ -201,8 +208,8 @@ const fn stack(role: Role, parent: Role, step: f32) -> Spec {
         gap: MIN_SURFACE_GAP,
         quiet: &[],
         beside: &[],
-        apart_if_room: &[],
         room: 0.0,
+        under_white: 0.0,
         text: true,
     }
 }
@@ -256,16 +263,21 @@ impl Spec {
         full.chain(self.quiet.iter().map(|&r| (r, QUIET_EDGE_GAP)))
     }
 
+    /// This spec keeping `steps` [`RAMP_STEP`]s under white on a light
+    /// scheme (its `under_white`).
+    const fn room_under_white(self, steps: f32) -> Self {
+        Spec {
+            under_white: steps * RAMP_STEP,
+            ..self
+        }
+    }
+
     /// Each role this one keeps apart from, with its gap and the side it
     /// keeps it on.
     fn all_gaps(&self) -> impl Iterator<Item = (Role, f32, Side)> + '_ {
         let own = self.gaps().map(|(r, gap)| (r, gap, Side::Own));
         let either = self.beside.iter().map(|&r| (r, self.gap, Side::Either));
-        let room = self
-            .apart_if_room
-            .iter()
-            .map(|&r| (r, self.gap, Side::IfRoom));
-        own.chain(either).chain(room)
+        own.chain(either)
     }
 }
 
@@ -276,9 +288,6 @@ enum Side {
     Own,
     /// Either side ([`Spec::beside`]).
     Either,
-    /// Past it the role's own way where the range has room; else no gap
-    /// ([`Spec::apart_if_room`]).
-    IfRoom,
 }
 
 use Role as R;
@@ -331,36 +340,35 @@ const TABLE: [Spec; COUNT - 1] = [
         chroma: 1.0,
         ..stack(R::Field, R::Bg, 0.0).apart(&[R::Well, R::Popup])
     },
-    // A resting tab is raised from the bar shade, and a hovered one a step
-    // more, leaving room under white for the selected tab.
-    stack(R::Tab, R::Well, 0.035).light(0.06).apart(&[R::Well]),
-    Spec {
-        room: MIN_SURFACE_GAP + SETTLE_ROOM,
-        ..stack(R::TabHover, R::Tab, 0.025)
-            .light(0.02)
-            .apart(&[R::Tab])
-    },
-    // The selected tab: the brightest tab, a large step past a hovered one,
-    // lighter on both polarities (toward the text on a dark scheme, cut back
-    // or folded where its text would not read, as the picker is; away from
-    // it on a light one, stopping at white).
+    // The tab ramp, lighter at each step on both polarities: a resting tab
+    // raised from the bar shade, a hovered one a step more, the selected tab,
+    // the picker and the hovered picker. On a light scheme each keeps room
+    // under white for the fills past it, so near white the ramp steps down
+    // from white instead of meeting at it.
+    stack(R::Tab, R::Well, 0.035)
+        .light(0.06)
+        .apart(&[R::Well])
+        .room_under_white(4.0),
+    stack(R::TabHover, R::Tab, 0.025)
+        .light(0.02)
+        .apart(&[R::Tab])
+        .room_under_white(3.0),
+    // The selected tab: the brightest tab, a large step past a hovered one
+    // (toward the text on a dark scheme, cut back or folded where its text
+    // would not read; away from it on a light one).
     toward(R::TabActive, R::TabHover, 0.075)
         .light(-0.075)
-        .apart(&[R::TabHover, R::Tab, R::Well]),
-    // The workspace picker: the strongest neutral fill on the bar, a step
-    // from a resting tab toward the text on a dark scheme (cut back where its
-    // text would not read) and away from it, lighter, on a light one, and
-    // past the selected tab where there is room. Where the selected tab is
-    // white it stops short of or at white; its edge, corners and name tell
-    // them apart.
-    Spec {
-        apart_if_room: &[R::TabActive],
-        ..toward(R::Picker, R::Tab, 0.09)
-            .light(-0.08)
-            .apart(&[R::Well, R::Tab])
-    },
+        .apart(&[R::TabHover, R::Tab, R::Well])
+        .room_under_white(2.0),
+    // The workspace picker: the strongest neutral fill on the bar, the least
+    // gap past the selected tab (toward the text on a dark scheme, folding
+    // only where the selected tab folds; away from it on a light one).
+    toward(R::Picker, R::TabActive, MIN_SURFACE_GAP + SLACK)
+        .light(-(MIN_SURFACE_GAP + SLACK))
+        .apart(&[R::Well, R::Tab, R::TabActive])
+        .room_under_white(1.0),
     // Hovered or open, a step further the picker's way: lighter on both
-    // polarities, or, with no room under white, the other side of the picker;
+    // polarities (the picker leaves it room under white on a light scheme);
     // clear of every tab fill and the bar on either side.
     Spec {
         beside: &[R::Picker, R::TabActive, R::TabHover, R::Tab, R::Well],
@@ -602,16 +610,16 @@ fn keeps_its_gaps(
         let o = ls[other as usize];
         let off = m - o;
         match (spec.how, side) {
-            (_, Side::IfRoom) if !(0.0..=1.0).contains(&(o + way * gap)) => true,
-            (Move::Toward, Side::Own | Side::IfRoom) => way * off >= gap,
+            (Move::Toward, Side::Own) => way * off >= gap,
             _ => off.abs() >= gap,
         }
     })
 }
 
 /// `spec`'s target lightness, from its parent's in `ls`: the step (see
-/// [`elevate`]; kept under white by the role's room), then pushed its own
-/// way past each role it keeps apart from.
+/// [`elevate`]; kept under white by the role's room, and on a light scheme
+/// by [`Spec::under_white`]), then pushed its own way past each role it
+/// keeps apart from.
 fn place(spec: &Spec, ls: &[f32; COUNT], dark: bool) -> f32 {
     let parent = ls[spec.parent as usize];
     let text_side = if dark { 1.0 } else { -1.0 };
@@ -627,16 +635,18 @@ fn place(spec: &Spec, ls: &[f32; COUNT], dark: bool) -> f32 {
             (parent + on * text_side * want).clamp(0.0, 1.0)
         }
     };
+    if !dark {
+        l = l.min(1.0 - spec.under_white);
+    }
     let way = way(spec, l, parent, dark);
     for (other, gap, side) in spec.all_gaps() {
         let o = ls[other as usize];
         let need = gap + SLACK;
         let pushed = o + way * need;
         let short = match (spec.how, side) {
-            (_, Side::IfRoom) if !(0.0..=1.0).contains(&pushed) => false,
             // Each push only moves the role's own way, so a gap already
             // kept stays kept.
-            (Move::Toward, Side::Own | Side::IfRoom) => way * (l - o) < need,
+            (Move::Toward, Side::Own) => way * (l - o) < need,
             _ => (l - o).abs() < need,
         };
         if short {

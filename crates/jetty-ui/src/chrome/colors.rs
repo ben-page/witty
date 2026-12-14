@@ -72,14 +72,17 @@ pub struct ChromeColors {
     pub button_hover: Color32,
     /// A framed button's 1-point border.
     pub button_edge: Color32,
-    /// An unselected tab at rest: a pill raised from `well`. The Tab markers
-    /// legend's sample tab follows it.
+    /// An unselected tab at rest: a pill raised from `well`; on a light
+    /// scheme near white, lower, so the fills lighter than it keep their
+    /// gaps under white. The Tab markers legend's sample tab follows it.
     pub tab: Color32,
     /// A hovered unselected tab: raised a step from `tab`.
     pub tab_hover: Color32,
     /// The selected tab: the brightest tab, a larger step past `tab_hover`
     /// (lighter on dark and light schemes alike), apart from `tab_hover`,
-    /// `tab` and `well`; white on a near-white terminal.
+    /// `tab` and `well`. On a light scheme it keeps room under white for
+    /// `picker` and `picker_hover`: near white the tab fills step down from
+    /// white, a gap apart, and it lies two steps under white.
     pub tab_active: Color32,
     /// An unselected tab's 1-point border at rest: quiet against `tab`, the
     /// full edge gap from `well`.
@@ -89,14 +92,14 @@ pub struct ChromeColors {
     /// The selected tab's 1-point border: the strongest tab edge.
     pub tab_active_edge: Color32,
     /// The workspace picker on the tab bar: the strongest neutral fill there,
-    /// raised from `tab` and past `tab_active` where there is room; where
-    /// the selected tab is white it stops short of or at white. Its name
-    /// and arrow are `strong` (`text` is not guarded on it).
+    /// the least surface gap lighter than `tab_active` on dark and light
+    /// schemes alike (a step under white near white); it folds below the
+    /// bar with `tab_active`, on the few dark mid tones where that folds. Its
+    /// name and arrow are `strong` (`text` is not guarded on it).
     pub picker: Color32,
     /// The workspace picker hovered or open: a step lighter than `picker`
-    /// on both polarities (away from the text on a light scheme) or, with no
-    /// room under white, on the far side of `picker`; clear of every tab
-    /// fill and `well` on either side.
+    /// on both polarities (away from the text on a light scheme, white near
+    /// white); clear of every tab fill and `well` on either side.
     pub picker_hover: Color32,
     /// The workspace picker's 1-point border, at rest, hovered and open.
     pub picker_edge: Color32,

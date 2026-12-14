@@ -29,13 +29,12 @@ colours that look equally strong on dark and light schemes and across hues (prod
   surfaces it must stand apart from, and each edge at least 0.06 (`MIN_EDGE_GAP`) from the fill inside it and the
   surface outside it. A tab's edges are quiet: 0.02 (`QUIET_EDGE_GAP`) from their own fill and from the edge of the
   state before, and `MIN_EDGE_GAP` from the bar shade, which is what outlines the tab. A role keeps each gap one of
-  three ways: past the other role its own way (`apart`, and `quiet` for the tab edges), on either side of it
-  (`beside`), or its own way only where the range has room past it (`apart_if_room`: the workspace picker from the
-  selected tab, which it meets at white where the selected tab is white).
+  two ways: past the other role its own way (`apart`, and `quiet` for the tab edges), or on either side of it
+  (`beside`).
 - **Pointer states** keep the gap from their rest fill, stepping toward the text, or away from it where the text would
-  not read there. The hovered or open workspace picker instead steps lighter on both polarities and, with no room under
-  white, goes to the far side of the picker, clear of every tab fill and the bar shade on either side. A hovered row in
-  an Overview card keeps apart, on either side, from the card header a selected row takes.
+  not read there. The hovered or open workspace picker instead steps lighter on both polarities, clear of every tab fill
+  and the bar shade on either side. A hovered row in an Overview card keeps apart, on either side, from the card
+  header a selected row takes.
 - **One bar shade** (`well`) for the tab bar, the settings pane and the Overview sheet, following the polarity: lighter
   than the terminal on a dark scheme, clearly darker on a light one. The menu bar and dialogs are raised from the
   terminal: clear of the bar shade on a dark scheme, lighter than the terminal on a mid-light one, and slightly darker
@@ -45,10 +44,15 @@ colours that look equally strong on dark and light schemes and across hues (prod
 - **The selected tab is the brightest tab** (`tab_active`): a step of 0.075 past the hovered tab on the same ramp
   (about 0.135 above the bar shade), lighter on dark and light schemes alike. On a dark scheme it is a step toward
   the text, cut back where its text would not read, and folded below the bar where even the least gap leaves its text
-  no room (a few mid tones, such as dark greys near #646464), as the picker's is; on a light one it stops at white,
-  and the hovered tab leaves room under white for it. Its branch label and × are
-  `tab_active_text`: `text`, moved only where `text` would not read on the brighter fill, so the chrome's other text
-  stays as it is.
+  no room (a few mid tones, such as dark greys near #646464); on a light one it steps away from the text. Its branch
+  label and × are `tab_active_text`: `text`, moved only where `text` would not read on the brighter fill, so the
+  chrome's other text stays as it is.
+- **The workspace picker is the strongest neutral fill on the bar** (`picker`): the least surface gap past the
+  selected tab, and hovered or open a step past that, on dark and light schemes alike; it folds below the bar with the
+  selected tab on the mid tones where that folds. On a light scheme each fill of the tab ramp keeps room under white
+  for the fills past it (`under_white`, 0.02 a fill): near white the ramp folds down from white, the resting tab, the
+  hovered tab, the selected tab, the picker and its hover a step apart, the hovered picker at white, instead of the
+  picker meeting the selected tab at white.
 - **Text keeps WCAG 4.5** on every fill it is drawn on: the guards (`ensure_contrast`, `outread`, `dim_text`) run on the
   roles; mid-grey schemes get one lightness shift (`lift_fills`) where neither extreme text would read.
 - **Hues:** a role never invents a hue, with two exceptions: the accent (primary buttons, a switch that is on, the
@@ -72,7 +76,7 @@ colours that look equally strong on dark and light schemes and across hues (prod
   mockups' two schemes (Tomorrow Night and Tomorrow) within 0.025 of the approved mockups: the contrast pass's, and
   the tab bar feedback's for the bar shade, the menu bar, the resting tabs, the workspace picker and the dialog fill.
   On a dark scheme the selected tab and its edge, and the picker past it, are held to their step past the hovered tab
-  instead.
+  instead, and on white the resting tab, the selected tab and the picker to where the ramp folds down under white.
 - A new chrome surface adds a role (parent, step, `apart` list) and its pairs to the tests; it never mixes colours in a
   painter.
 - egui's style knobs are global: the scroll thumb is `widgets.*.bg_fill` and the track `extreme_bg_color`, so widgets
@@ -88,7 +92,8 @@ colours that look equally strong on dark and light schemes and across hues (prod
 ## Revisions
 
 - 2026-12-13 (#582): the bar shade follows the polarity, the selected tab stays the brightest tab a step past the
-  hovered one, and the tab edges are quiet. Replaced, in Decision, the second bullet:
+  hovered one, the workspace picker is the strongest fill on the bar (on a light scheme the tab ramp folds down under
+  white for it), and the tab edges are quiet. Replaced, in Decision, the second bullet:
 
   > - **A role is a signed lightness step from its parent surface**, with the background's hue kept at reduced chroma (0.5
   >   for surfaces, 0.35 for edges): raised is lighter, recessed darker, on dark and light schemes alike. Light schemes
@@ -108,4 +113,6 @@ colours that look equally strong on dark and light schemes and across hues (prod
 
   Why: the owner's feedback on the contrast pass: the tab bar was too dark on dark schemes and too close to the tabs on
   light ones, and the resting borders were too strong. The selected tab is a step past the hovered tab on the ramp, so
-  it stays the brightest tab on the lighter bar (owner: "the active tab should be brighter. like how it was").
+  it stays the brightest tab on the lighter bar (owner: "the active tab should be brighter. like how it was"). On a
+  white terminal the picker had stopped at white, the selected tab's colour, and its hover stepped darker below the
+  resting tab; the tab ramp steps down instead (owner: "tab ramp needs to darken, then").
