@@ -14,7 +14,7 @@ t_vte_edits_allows_only_the_workspace_append() {
   git -C "$d" -c user.name=Test -c user.email=t@example.invalid commit -q --no-verify -m one
   local orig; orig="$(cat "$d/Cargo.toml")"
   # want_none/want_line NAME [PATH]: vte_edits prints nothing / a line naming PATH for the checkout as left; it is then reset.
-  edits() { (source "$HERE/scripts/bench-common.sh"; VTE_DIR="$d"; vte_edits); }
+  edits() { (BENCH_HEADLESS=1 OUT="$TMP/out"; source "$HERE/scripts/bench-common.sh"; VTE_DIR="$d"; vte_edits); }
   reset() { git -C "$d" reset -q --hard; git -C "$d" clean -qfd; mkdir -p "$d/target"; }
   want_none() { got="$(edits)"; [ -z "$got" ] || msg+=" [$1 printed: $got]"; reset; }
   want_line() { got="$(edits)"; grep -q "$2" <<<"$got" || msg+=" [$1 printed '$got', not $2]"; reset; }
@@ -27,7 +27,7 @@ t_vte_edits_allows_only_the_workspace_append() {
   echo x >"$d/benchmarks/x"; want_line untracked benchmarks/x
   echo '# c' >>"$d/Cargo.toml"; git -C "$d" add Cargo.toml; want_line staged Cargo.toml
   echo more >>"$d/benchmarks/cat/benchmark"
-  got="$(source "$HERE/scripts/bench-common.sh"; VTE_DIR="$d"; PIN_VTEBENCH="$(git -C "$d" rev-parse HEAD)"; pin_status vtebench)"
+  got="$(BENCH_HEADLESS=1 OUT="$TMP/out"; source "$HERE/scripts/bench-common.sh"; VTE_DIR="$d"; PIN_VTEBENCH="$(git -C "$d" rev-parse HEAD)"; pin_status vtebench)"
   grep -q "^vtebench: $(git -C "$d" rev-parse HEAD) has local edits: .*benchmarks/cat/benchmark" <<<"$got" \
     || msg+=" [pin_status printed: $got]"
   [ -z "$msg" ] && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "$msg"
@@ -37,12 +37,12 @@ t_vte_edits_reports_what_it_cannot_read() {
   inside "$d"; mkdir -p "$d/plain" "$d/sp" "$d/nonl"
   # A directory that is no repository, and a missing one: the failure is a line, and the pin reports it.
   for dir in "$d/plain" "$d/missing"; do
-    got="$(source "$HERE/scripts/bench-common.sh"; VTE_DIR="$dir"; vte_edits)"
+    got="$(BENCH_HEADLESS=1 OUT="$TMP/out"; source "$HERE/scripts/bench-common.sh"; VTE_DIR="$dir"; vte_edits)"
     grep -q "git status failed in $dir" <<<"$got" || msg+=" [$dir vte_edits printed: $got]"
-    got="$(source "$HERE/scripts/bench-common.sh"; VTE_DIR="$dir"; PIN_VTEBENCH=abc; vte_head() { echo abc; }; pin_status vtebench)"
+    got="$(BENCH_HEADLESS=1 OUT="$TMP/out"; source "$HERE/scripts/bench-common.sh"; VTE_DIR="$dir"; PIN_VTEBENCH=abc; vte_head() { echo abc; }; pin_status vtebench)"
     grep -q "^vtebench: abc has local edits: .*git status failed in $dir" <<<"$got" || msg+=" [$dir pin_status printed: $got]"
   done
-  edits() { (source "$HERE/scripts/bench-common.sh"; VTE_DIR="$1"; vte_edits); }
+  edits() { (BENCH_HEADLESS=1 OUT="$TMP/out"; source "$HERE/scripts/bench-common.sh"; VTE_DIR="$1"; vte_edits); }
   commit() { git -C "$1" add -A; git -C "$1" -c user.name=Test -c user.email=t@example.invalid commit -q --no-verify -m one; }
   # A path with a space and a rename are named; a committed Cargo.toml without a final newline takes the append.
   git -C "$d/sp" init -q -b main; echo a >"$d/sp/a b"; echo r >"$d/sp/old"; printf '[package]' >"$d/sp/Cargo.toml"; commit "$d/sp"
