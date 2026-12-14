@@ -1,10 +1,10 @@
-//! The Shortcuts page, drawn by hand from [`Action::ALL`] and the menus:
-//! a filter field, then per menu a heading and a row per action (the
-//! changed dot, its palette name, its chord button and ↺, any note under
-//! it), then the profiles' shortcuts, greyed and not editable. While
-//! `[keys]` or `[[profiles]]` has an error in the file, a line above the
-//! rows says so beside an Open config.toml button, and the rows are
-//! disabled: nothing records and no ↺ shows.
+//! The Shortcuts page, drawn by hand from [`Action::ALL`] and the menus: a
+//! filter field, then per menu a heading and a row per action (the changed dot,
+//! its palette name, its chord button and ↺, any note under it), then the
+//! profiles' shortcuts, greyed and not editable. While `[keys]`, `[[profiles]]`
+//! or `[menus]` has an error in the file, a line above the rows says so beside
+//! an Open config.toml button, and the rows are disabled: nothing records and
+//! no ↺ shows.
 //!
 //! A click on a chord records the next press ([`super::recorder`]): a free
 //! chord is the row's, a chord another holds asks first under the row
@@ -50,9 +50,9 @@ const PROFILES: &str = "Profiles";
 /// What a profile's row says: its shortcut is not edited here.
 const SET_ON_PROFILES: &str = "set on the Profiles page";
 
-/// The Shortcuts page: its title, the read-only line (with errors in
-/// `[keys]` or `[[profiles]]`) and the filter field, then the rows,
-/// scrolling under them. What the user did.
+/// The Shortcuts page: its title, the read-only line (with errors in `[keys]`,
+/// `[[profiles]]` or `[menus]`) and the filter field, then the rows, scrolling
+/// under them. What the user did.
 pub(super) fn shortcuts_page(
     ui: &mut Ui,
     d: &mut SettingsDialog,

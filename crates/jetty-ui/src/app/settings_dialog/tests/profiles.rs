@@ -1,11 +1,11 @@
-//! The Profiles page: the list in the draft's order with each profile's
-//! icon, name, command and shortcut, its ↑ ↓ `Duplicate` × and `+ Add
-//! profile`, a profile's page and the ways back to the list, the read-only
-//! state while `[keys]` or `[[profiles]]` has an error (the Default profile
-//! row's too), a reload under the page, the search's link, and a Save of
-//! the built-ins. A profile's page: its fields, each checked as the loader
-//! checks it, Save held back while one has an error, and a Save that edits
-//! the profile in place.
+//! The Profiles page: the list in the draft's order with each profile's icon,
+//! name, command and shortcut, its ↑ ↓ `Duplicate` × and `+ Add profile`, a
+//! profile's page and the ways back to the list, the read-only state while
+//! `[keys]`, `[[profiles]]` or `[menus]` has an error (the Default profile
+//! row's too), a reload under the page, the search's link, and a Save of the
+//! built-ins. A profile's page: its fields, each checked as the loader checks
+//! it, Save held back while one has an error, and a Save that edits the profile
+//! in place.
 
 use egui::{Event, Key, Modifiers};
 use jetty_config::{Action, Profile, ProfileCwd, ProfileSplit, ShortcutOwner};
@@ -24,8 +24,11 @@ const KEYS_ERROR: &str =
     "[keys] has an error in config.toml. Fix it there; this page is read-only until then.";
 /// The line above the list while both have errors.
 const BOTH_ERROR: &str = "[keys] and [[profiles]] have errors in config.toml. Fix them there; this page is read-only until then.";
+/// The line above the list while `[menus]` has an error.
+const MENUS_ERROR: &str =
+    "[menus] has an error in config.toml. Fix it there; this page is read-only until then.";
 /// A locked row's hint.
-const LOCKED_HINT: &str = "Not editable while [keys] or [[profiles]] has an error";
+const LOCKED_HINT: &str = "Not editable while [keys], [[profiles]] or [menus] has an error";
 /// The heading of a profile's page, back to the list.
 const BACK: &str = "‹ Profiles";
 /// The add control under the list.
@@ -281,6 +284,7 @@ fn a_profiles_error_makes_the_list_read_only() {
         (&["profiles"][..], PROFILES_ERROR),
         (&["keys"][..], KEYS_ERROR),
         (&["keys", "profiles"][..], BOTH_ERROR),
+        (&["menus"][..], MENUS_ERROR),
     ] {
         let mut app = profiles_app(base());
         let feed = app.feed_settings();
@@ -336,7 +340,7 @@ fn a_profiles_error_makes_the_list_read_only() {
 
 #[test]
 fn the_default_profile_row_is_read_only_while_profiles_are_locked() {
-    for key in ["keys", "profiles"] {
+    for key in ["keys", "profiles", "menus"] {
         let mut app = profiles_app(base());
         let error = load_error(3, key, &format!("{key} is broken"));
         app.settings
@@ -361,6 +365,52 @@ fn the_default_profile_row_is_read_only_while_profiles_are_locked() {
         let out = frame(&mut app);
         text(&out, "Notes");
     }
+}
+
+#[test]
+fn a_menus_error_undoes_profile_edits_so_save_still_writes() {
+    // A's Alt+F is free while the menu chords are Ctrl's alone; a broken
+    // [menus] reads as the defaults (Ctrl and Alt), where Alt+F opens File.
+    let good = "[menus]\nchord_modifiers = [\"ctrl\"]\n\n[[profiles]]\nname = \"A\"\nshortcut = \"alt+f\"\n\n[[profiles]]\nname = \"B\"\n";
+    let dir = tempfile::tempdir().expect("tempdir");
+    let (mut app, path) = saving_app(dir.path(), Some(good));
+    let last = read_back(&path);
+    app.on_settings_loaded(last.clone(), &[]);
+    let d = the_dialog(&mut app);
+    d.category = Category::Profiles;
+    let id = d.draft.profiles().id_at(1).expect("B's row");
+    let mut b = d.draft.profiles().list()[1].clone();
+    b.name = "C".into();
+    assert!(d.draft.set_profile(id, b), "an unrelated rename");
+    d.draft.set(
+        entry("tabs.style").expect("entry"),
+        SettingValue::Str("scroll".into()),
+    );
+    let broken = good.replace("[\"ctrl\"]", "[\"ctrl\", \"ctrl\"]");
+    std::fs::write(&path, &broken).expect("write the file");
+    // As the watcher reads it: over the last good read, so [menus] keeps
+    // Ctrl alone and A's Alt+F is no error.
+    let loaded = jetty_config::load(&path, &last);
+    let keys: Vec<_> = loaded.errors.iter().filter_map(|e| e.key()).collect();
+    assert_eq!(keys, ["menus"], "only [menus] has the error");
+    app.feed_settings().send(FileRead::Reload(loaded));
+    app.reload_settings();
+    assert_eq!(names(&mut app), ["A", "B"], "the rename undone");
+    assert_eq!(
+        the_dialog(&mut app).draft.profiles().notes(),
+        ["config.toml now has an error in [menus]; your changes to \"B\" were undone."]
+    );
+    let out = frame(&mut app);
+    assert!(in_pane(&app, &out, MENUS_ERROR), "the list is read-only");
+    the_dialog(&mut app).category = Category::Shortcuts;
+    let out = frame(&mut app);
+    assert!(in_pane(&app, &out, MENUS_ERROR), "so is the Shortcuts page");
+    // Save writes the rest beside the error.
+    click_button(&mut app, "Save");
+    assert!(closes(&mut app), "Save closes the dialog");
+    let written = std::fs::read_to_string(&path).expect("the file");
+    assert!(written.contains("style = \"scroll\""), "{written}");
+    assert!(written.contains("name = \"B\""), "{written}");
 }
 
 #[test]
@@ -777,7 +827,7 @@ fn save_edits_a_profile_in_place() {
 
 #[test]
 fn a_profile_s_page_is_read_only_while_profiles_are_locked() {
-    for key in ["keys", "profiles"] {
+    for key in ["keys", "profiles", "menus"] {
         let mut app = page_app(notes_settings(), "Notes");
         let error = load_error(3, key, &format!("{key} is broken"));
         app.settings
@@ -1068,21 +1118,27 @@ fn escape_closes_the_profile_s_question_and_keeps_the_dialog() {
 
 #[test]
 fn the_shortcut_is_read_only_while_keys_has_an_error() {
-    let mut app = profiles_app(base());
-    let feed = app.feed_settings();
-    let error = load_error(3, "keys", "keys is broken");
-    feed.send(FileRead::Reload(Loaded::new(base(), vec![error])));
-    app.reload_settings();
-    open_page(&mut app, "Notes");
-    scroll(&mut app, TO_END);
-    click_text(&mut app, "Ctrl+Shift+K");
-    let out = frame(&mut app);
-    assert!(!drawn(&out, PRESS_A_KEY), "nothing records");
-    assert!(!the_dialog(&mut app).is_recording());
-    assert!(in_pane(&app, &out, KEYS_ERROR), "the read-only line");
-    // The whole page is read-only: Name too.
-    scroll(&mut app, -TO_END);
-    type_into(&mut app, "Name", replace_with("Work"));
-    assert_eq!(names(&mut app), ["Shell", "Notes", "Box"]);
-    assert!(!the_dialog(&mut app).draft.is_dirty());
+    for (key, line) in [
+        ("keys", KEYS_ERROR),
+        ("profiles", PROFILES_ERROR),
+        ("menus", MENUS_ERROR),
+    ] {
+        let mut app = profiles_app(base());
+        let feed = app.feed_settings();
+        let error = load_error(3, key, &format!("{key} is broken"));
+        feed.send(FileRead::Reload(Loaded::new(base(), vec![error])));
+        app.reload_settings();
+        open_page(&mut app, "Notes");
+        scroll(&mut app, TO_END);
+        click_text(&mut app, "Ctrl+Shift+K");
+        let out = frame(&mut app);
+        assert!(!drawn(&out, PRESS_A_KEY), "{key}: nothing records");
+        assert!(!the_dialog(&mut app).is_recording(), "{key}");
+        assert!(in_pane(&app, &out, line), "{key}: the read-only line");
+        // The whole page is read-only: Name too.
+        scroll(&mut app, -TO_END);
+        type_into(&mut app, "Name", replace_with("Work"));
+        assert_eq!(names(&mut app), ["Shell", "Notes", "Box"], "{key}");
+        assert!(!the_dialog(&mut app).draft.is_dirty(), "{key}");
+    }
 }

@@ -49,10 +49,10 @@ pub(super) struct PaneOutcome {
 }
 
 /// The right pane, scrolling: the selected category's page, or the search's
-/// matches under their category headings. `errors` are the config file's
-/// at the last load, which make the Shortcuts and Profiles pages and the
-/// Menu shortcut keys and Default profile rows read-only while one is in
-/// `[keys]` or `[[profiles]]`. A search leaves a profile's page. A question
+/// matches under their category headings. `errors` are the config file's at the
+/// last load, which make the Shortcuts and Profiles pages and the Menu shortcut
+/// keys and Default profile rows read-only while one is in `[keys]`,
+/// `[[profiles]]` or `[menus]`. A search leaves a profile's page. A question
 /// whose row the pane does not show closes. What the user did.
 pub(super) fn pane(
     ui: &mut Ui,

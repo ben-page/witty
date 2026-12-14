@@ -1,7 +1,7 @@
 //! The Shortcuts page: every action under its menu with its chord, the
 //! profiles' shortcuts read-only, the filter, the read-only state while
-//! `[keys]` or `[[profiles]]` has an error, the search's link to the page,
-//! and recording a chord: each key a press could also act on, the clash
+//! `[keys]`, `[[profiles]]` or `[menus]` has an error, the search's link to the
+//! page, and recording a chord: each key a press could also act on, the clash
 //! question, ↺, Save and a reload under the dialog.
 
 use jetty_config::{Action, ShortcutOwner};
@@ -17,6 +17,9 @@ const PROFILES_ERROR: &str =
     "[[profiles]] has an error in config.toml. Fix it there; this page is read-only until then.";
 /// The line above the rows while both have errors.
 const BOTH_ERROR: &str = "[keys] and [[profiles]] have errors in config.toml. Fix them there; this page is read-only until then.";
+/// The line above the rows while `[menus]` has an error.
+const MENUS_ERROR: &str =
+    "[menus] has an error in config.toml. Fix it there; this page is read-only until then.";
 
 /// What a row recording a key that types without Ctrl or Alt says under it.
 const TYPES: &str =
@@ -123,7 +126,7 @@ fn the_page_lists_every_action_under_its_menu() {
     for chord in ["Ctrl+Shift+T", "None"] {
         assert!(seen.iter().any(|t| t == chord), "{chord} in {seen:?}");
     }
-    for line in [KEYS_ERROR, PROFILES_ERROR, BOTH_ERROR] {
+    for line in [KEYS_ERROR, PROFILES_ERROR, BOTH_ERROR, MENUS_ERROR] {
         assert!(!seen.iter().any(|t| t == line), "no error: {line}");
     }
     // From the top.
@@ -233,6 +236,7 @@ fn a_keys_or_profiles_error_makes_the_page_read_only() {
         (&["keys"][..], KEYS_ERROR),
         (&["profiles"][..], PROFILES_ERROR),
         (&["keys", "profiles"][..], BOTH_ERROR),
+        (&["menus"][..], MENUS_ERROR),
     ] {
         let mut app = ClientApp::for_test();
         app.settings_path = PathBuf::from("/x/config.toml");
@@ -1182,8 +1186,8 @@ fn reset_is_hidden_while_the_page_is_read_only() {
 const MODIFIERS: &str = "menus.chord_modifiers";
 /// The row's label.
 const MENU_KEYS: &str = "Menu shortcut keys";
-/// The row's hint while `[keys]` or `[[profiles]]` has an error.
-const MENU_KEYS_LOCKED: &str = "Not editable while [keys] or [[profiles]] has an error";
+/// The row's hint while `[keys]`, `[[profiles]]` or `[menus]` has an error.
+const MENU_KEYS_LOCKED: &str = "Not editable while [keys], [[profiles]] or [menus] has an error";
 /// What ticking Alt over [`ALT_HOLDERS`] asks.
 const CLEAR_ALT: &str = "Alt+F, Alt+W are used by Find, New Tab: Notes. Clear them?";
 
@@ -1393,10 +1397,17 @@ const PROFILES_UNDONE: &str =
 /// The same, for errors in both.
 const BOTH_UNDONE: &str =
     "[keys] and [[profiles]] have errors in config.toml; your change was undone.";
+/// The same, for an error in `[menus]`.
+const MENUS_UNDONE: &str = "config.toml now has an error in [menus]; your change was undone.";
 
 /// `PROFILES` with an error in `[keys]`.
 fn keys_broken() -> String {
     format!("[keys]\nnew_window = \"tab\"\n\n{PROFILES}")
+}
+
+/// `PROFILES` with an error in `[menus]`.
+fn menus_broken() -> String {
+    format!("[menus]\nchord_modifiers = [\"ctrl\", \"ctrl\"]\n\n{PROFILES}")
 }
 
 /// `PROFILES` with an error in `[[profiles]]`.
@@ -1472,6 +1483,12 @@ fn a_file_error_in_keys_or_profiles_undoes_the_shortcut_edits() {
             &["keys", "profiles"][..],
             BOTH_UNDONE,
             "[keys] and [[profiles]] have errors in config.toml; your changes to \"Notes\" were undone.",
+        ),
+        (
+            menus_broken(),
+            &["menus"][..],
+            MENUS_UNDONE,
+            "config.toml now has an error in [menus]; your changes to \"Notes\" were undone.",
         ),
     ] {
         let dir = tempfile::tempdir().expect("tempdir");

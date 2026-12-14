@@ -55,8 +55,8 @@ name contains its text, or whose shortcut has its keys, spelled as the page show
 (`shift+pgup` or `shift+pageup`): `ctrl+shift+t` finds Ctrl+Shift+T but not Ctrl+Shift+Tab, and the last key may be
 partly typed (`ctrl+sh`). A row with no shortcut is found by what it shows (`none`). Last, the Profiles group shows
 each profile's shortcut, greyed: its own, or Automatic with the Ctrl+Shift+N its place gives it (none free when that
-is taken). It is part of the profile, so it is not edited here. While `[keys]` or `[[profiles]]` has an error in the
-file, the page is read-only, and a line at its top says so beside an Open config.toml button. If the error comes
+is taken). It is part of the profile, so it is not edited here. While `[keys]`, `[[profiles]]` or `[menus]` has an error
+in the file, the page is read-only, and a line at its top says so beside an Open config.toml button. If the error comes
 while the dialog is open, it undoes your unsaved shortcut and profile changes and any Menu shortcut keys or Default
 profile change, each row saying why, so Save still writes your other changes. The dialog's search finds the page by
 "shortcut", "key" or "binding".
@@ -87,11 +87,11 @@ profile` at the end and opens its page. Click a profile's name or command to ope
 so does picking another page or searching. While the file has no `[[profiles]]`, the page shows the built-ins (`Shell`
 and `Claude Code here`), and the first change writes the whole list. Profile changes apply at Save, not as you make
 them. Renaming or deleting the default profile updates `default_profile` (deleting it leaves the first profile the
-default). While `[keys]` or `[[profiles]]` has an error in the file, the page and every profile's page are read-only,
-as is the Terminal page's Default profile row, and a line at the top of the page says so beside an Open config.toml
-button; an error that comes while the dialog is open undoes your profile changes, as for shortcuts. If the file
-changes while the dialog is open, a profile you edited (matched by name) keeps your edit and the rest follow the file;
-if the file's change clashes with your edit, the edit is undone and the page says so. A Default profile you picked
+default). While `[keys]`, `[[profiles]]` or `[menus]` has an error in the file, the page and every profile's page are
+read-only, as is the Terminal page's Default profile row, and a line at the top of the page says so beside an Open
+config.toml button; an error that comes while the dialog is open undoes your profile changes, as for shortcuts. If the
+file changes while the dialog is open, a profile you edited (matched by name) keeps your edit and the rest follow the
+file; if the file's change clashes with your edit, the edit is undone and the page says so. A Default profile you picked
 that the file no longer has goes back to the file's, and the row says so. The dialog's search finds the page by
 "profile" or "launch".
 

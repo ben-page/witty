@@ -158,11 +158,11 @@ impl ProfilesDraft {
 
     /// Why a reload undid edits, one per profile: `config.toml changed
     /// "<name>"; your changes to it were undone.` when the new file clashes
-    /// with the edit, or `<cause>; your changes to "<name>" were undone.`
-    /// when the file has an error in `[keys]` or `[[profiles]]`, `<cause>`
-    /// saying which (`LockedBy::profile_note`), or `config.toml changed
-    /// [[profiles]]; your changes to "<name>" were undone.` when the file
-    /// removed every profile the user kept.
+    /// with the edit, or `<cause>; your changes to "<name>" were undone.` when
+    /// the file has an error in `[keys]`, `[[profiles]]` or `[menus]`,
+    /// `<cause>` saying which (`LockedBy::profile_note`), or `config.toml
+    /// changed [[profiles]]; your changes to "<name>" were undone.` when the
+    /// file removed every profile the user kept.
     pub(crate) fn notes(&self) -> &[String] {
         &self.notes
     }

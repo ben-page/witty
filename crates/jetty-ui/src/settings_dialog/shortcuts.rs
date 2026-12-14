@@ -3,13 +3,13 @@
 //! a clash asks. Every clash is the loader's own answer
 //! ([`check_chord`], [`menu_chord_holders`]).
 //!
-//! The draft never holds a clash, so a Save cannot fail on one: every change
-//! is checked on the dialog's candidate settings first, and one that takes a
-//! chord from its holder asks, then frees the holder in the same change. A
-//! reload re-checks the kept edits from the new file with every changed
-//! action unbound, in order (the menu chord modifiers, then [`Action::ALL`]),
-//! starting again after it undoes one, so a swap survives; it undoes them all
-//! when the file has an error in `[keys]` or `[[profiles]]`. The file's own
+//! The draft never holds a clash, so a Save cannot fail on one: every change is
+//! checked on the dialog's candidate settings first, and one that takes a chord
+//! from its holder asks, then frees the holder in the same change. A reload
+//! re-checks the kept edits from the new file with every changed action
+//! unbound, in order (the menu chord modifiers, then [`Action::ALL`]), starting
+//! again after it undoes one, so a swap survives; it undoes them all when the
+//! file has an error in `[keys]`, `[[profiles]]` or `[menus]`. The file's own
 //! chord for an action removes that action's edit.
 //!
 //! The module: `filter`, the page's filter by name or keys of a chord.

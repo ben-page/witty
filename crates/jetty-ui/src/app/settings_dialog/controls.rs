@@ -38,13 +38,13 @@ const LOGIN_SHELL: &str = "Your login shell";
 const AUTOMATIC: &str = "Automatic";
 /// The space between a flag's box and the next one's, in points.
 const FLAG_GAP: f32 = 14.0;
-/// The rows read-only while `[keys]` or `[[profiles]]` has an error: the
-/// writer checks them against those tables, so Menu shortcut keys' Clear
+/// The rows read-only while `[keys]`, `[[profiles]]` or `[menus]` has an error:
+/// the writer checks them against those tables, so Menu shortcut keys' Clear
 /// would write shortcuts from values the file no longer says, and a
 /// `default_profile` is refused or misapplied.
 const LOCKED_ROWS: [&str; 2] = [MENU_CHORD_MODIFIERS, "default_profile"];
 /// A locked row's hint.
-const LOCKED_HINT: &str = "Not editable while [keys] or [[profiles]] has an error";
+const LOCKED_HINT: &str = "Not editable while [keys], [[profiles]] or [menus] has an error";
 
 /// What a row draws with: the draft it edits, the text fields' texts, and
 /// what the controls list or name.
@@ -61,13 +61,13 @@ pub(super) struct RowCtx<'a> {
     pub(super) chrome: &'a ChromeColors,
     /// The Menu shortcut keys row's state.
     pub(super) menu_keys: &'a mut MenuKeys,
-    /// Whether `[keys]` or `[[profiles]]` has an error in the file.
+    /// Whether `[keys]`, `[[profiles]]` or `[menus]` has an error in the file.
     pub(super) locked: bool,
 }
 
 impl RowCtx<'_> {
     /// Whether `e`'s control is disabled: one of [`LOCKED_ROWS`], while the
-    /// file has an error in `[keys]` or `[[profiles]]`.
+    /// file has an error in `[keys]`, `[[profiles]]` or `[menus]`.
     pub(super) fn locks(&self, e: &Entry) -> bool {
         self.locked && LOCKED_ROWS.contains(&e.key)
     }

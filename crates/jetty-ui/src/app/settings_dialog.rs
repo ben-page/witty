@@ -348,11 +348,11 @@ impl ClientApp {
     /// One reload of the config file, through
     /// [`SettingsState::reload`](crate::settings_state::SettingsState::reload):
     /// a value with a save pending keeps what the window shows. With the
-    /// settings dialog open, the held result becomes the draft's new base
-    /// and the draft's preview is shown; otherwise the held result is.
-    /// `errors` are the read's: one in `[keys]` or `[[profiles]]` undoes
-    /// the draft's edits of the rows it makes read-only
-    /// ([`Draft::rebase`]). The caller keeps them for the banner.
+    /// settings dialog open, the held result becomes the draft's new base and
+    /// the draft's preview is shown; otherwise the held result is. `errors` are
+    /// the read's: one in `[keys]`, `[[profiles]]` or `[menus]` undoes the
+    /// draft's edits of the rows it makes read-only ([`Draft::rebase`]). The
+    /// caller keeps them for the banner.
     pub(super) fn on_settings_loaded(&mut self, new: Settings, errors: &[SettingsFileError]) {
         let dragging = self.pointer.panel_drag().is_some();
         let dialog = &mut self.dialog;

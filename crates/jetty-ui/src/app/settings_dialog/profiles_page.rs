@@ -14,9 +14,9 @@
 //! Profiles`, back to the list, then its name, then its fields
 //! ([`super::profile_page`]).
 //!
-//! While `[keys]` or `[[profiles]]` has an error, the list and every
-//! profile's page show the read-only line with Open config.toml above them,
-//! and every control is disabled; a row still opens its page. Nothing here
+//! While `[keys]`, `[[profiles]]` or `[menus]` has an error, the list and every
+//! profile's page show the read-only line with Open config.toml above them, and
+//! every control is disabled; a row still opens its page. Nothing here
 //! previews: the profiles apply at Save.
 
 use egui::{

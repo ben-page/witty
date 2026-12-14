@@ -1,9 +1,9 @@
 //! The Menu shortcut keys row (`menus.chord_modifiers`), the one key with a
 //! rule of its own: a value that would make shortcuts menu chords does not
-//! reach the draft but asks first, under the row (Clear sets it and frees
-//! those chords in one change, so the draft never holds a clash; Cancel
-//! changes nothing). While `[keys]` or `[[profiles]]` has an error the row is
-//! read-only ([`RowCtx::locks`](super::controls::RowCtx::locks)). Its
+//! reach the draft but asks first, under the row (Clear sets it and frees those
+//! chords in one change, so the draft never holds a clash; Cancel changes
+//! nothing). While `[keys]`, `[[profiles]]` or `[menus]` has an error the row
+//! is read-only ([`RowCtx::locks`](super::controls::RowCtx::locks)). Its
 //! question is the dialog's one open question, as a recorded chord's is.
 
 use egui::Ui;

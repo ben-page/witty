@@ -732,7 +732,12 @@ mod tests {
     }
 
     /// Every lock.
-    const LOCKS: [LockedBy; 3] = [LockedBy::Profiles, LockedBy::Keys, LockedBy::Both];
+    const LOCKS: [LockedBy; 4] = [
+        LockedBy::Profiles,
+        LockedBy::Keys,
+        LockedBy::KeysAndProfiles,
+        LockedBy::Menus,
+    ];
 
     #[test]
     fn a_lock_undoes_every_profile_edit() {

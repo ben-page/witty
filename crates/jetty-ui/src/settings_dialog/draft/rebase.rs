@@ -25,11 +25,11 @@ impl Draft {
     /// Last, a `default_profile` edit naming a profile the list no longer
     /// has goes, noting it ([`PROFILES_CHANGED_NOTE`]).
     ///
-    /// While the new read has an error in `[keys]` or `[[profiles]]`
-    /// (`locked`), the edits of the rows that makes read-only (every
-    /// action's shortcut, the menu chord modifiers', `default_profile`'s and
-    /// the whole profile list) all go, each row noting the error, so Save
-    /// can still write the rest.
+    /// While the new read has an error in `[keys]`, `[[profiles]]` or `[menus]`
+    /// (`locked`), the edits of the rows that makes read-only (every action's
+    /// shortcut, the menu chord modifiers', `default_profile`'s and the whole
+    /// profile list) all go, each row noting the error, so Save can still write
+    /// the rest.
     pub(crate) fn rebase(&mut self, base: Settings, locked: Option<LockedBy>) {
         self.revision += 1;
         self.edits

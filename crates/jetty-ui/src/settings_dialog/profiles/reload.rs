@@ -117,12 +117,11 @@ impl ProfilesDraft {
     }
 
     /// Adopts `new` with every edit dropped, as a reload with an error in
-    /// `[keys]` or `[[profiles]]` does: the list is the file's. Each
+    /// `[keys]`, `[[profiles]]` or `[menus]` does: the list is the file's. Each
     /// profile the user changed is noted `note(name)`, by the name the file
-    /// last had for it: an edited or added row, a row out of the file's
-    /// order (the user moved it, or one past it) and a profile the user
-    /// deleted. A change the new file made is not the user's, so is not
-    /// noted.
+    /// last had for it: an edited or added row, a row out of the file's order
+    /// (the user moved it, or one past it) and a profile the user deleted. A
+    /// change the new file made is not the user's, so is not noted.
     pub(in crate::settings_dialog) fn undo_all(
         &mut self,
         new: &[Profile],
