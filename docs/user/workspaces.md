@@ -16,7 +16,7 @@ window_mode = "window"      # "window" (default), "switcher" or "single"
 auto_per_repo = false       # true or false (default)
 ```
 
-- **`new_terminal`.** With `"window"`, New Tab (its shortcut, the tab bar's **+ New** button, the menu) and every New
+- **`new_terminal`.** With `"window"`, New Tab (its shortcut, the tab bar's **+** button, the menu) and every New
   Tab with a profile (the menu, the tab bar's **▾** list) open a new window running that profile in the focused
   terminal's folder. Splits, New Window and reopening a session are unchanged.
 - **`window_mode`.** How a window shows workspaces; see [Window modes](#window-modes).
@@ -27,10 +27,11 @@ applies to every open window. An unknown value or key is an error, like every ot
 
 ## The tab bar
 
-- **The New button** sits after the last tab. **+ New** opens a tab with the default profile. **▾** lists the
-  profiles, then New Window, Split Right and Split Down. The splits act on the focused terminal; with no focused
-  terminal they are disabled. With the Scroll tab style the tabs scroll and the button stays put at their right;
-  with Wrap (the default) it is a **+** and a **▾** after the last tab, on the bottom row.
+- **The New button** sits after the last tab: one bordered control with two halves. **+** (**+ New** in the Scroll tab
+  style) opens a tab with the default profile. **▾** lists the profiles, then New Window, Split Right and Split Down.
+  The splits act on the focused terminal; with no focused terminal they are disabled. With the Scroll tab style the
+  tabs scroll and the button stays put at their right; with Wrap (the default) it follows the last tab, on the bottom
+  row.
 
 ## Splits
 
@@ -227,7 +228,7 @@ about 2 seconds of a branch switch made elsewhere, for example in another termin
 The **Workspace** menu holds:
 
 - **New Workspace…**, **Rename Workspace…** and **End Workspace…** (see [Ending a workspace](#ending-a-workspace)).
-  New Workspace first asks for a name (from the menu, the workspace dropdown, the command palette or its shortcut);
+  New Workspace first asks for a name (from the menu, the workspace picker, the command palette or its shortcut);
   Cancel creates nothing. Left empty, or for a workspace made another way (New Window, a moved tab), it gets a two-word
   name such as `brave-otter`; a workspace made for a repository takes the repository's name, and a workspace you named
   or renamed keeps its name.
@@ -274,7 +275,7 @@ Closed with its last folder and the command it was running, as when you close a 
 switcher, the menus and the Overview.
 
 - **Where.** **Workspace → End Workspace…** and the palette's End Workspace end this window's workspace. In switcher
-  mode the workspace dropdown has **End Workspace…** after New Workspace, for this window's workspace too. In the
+  mode the workspace picker has **End Workspace…** after New Workspace, for this window's workspace too. In the
   Overview, every workspace row's menu has **End Workspace**, whether the workspace is in this window, in another
   window or detached.
 - **Jetty always asks first.** The question names the workspace and lists what ends: its tabs (from the Overview, its
@@ -288,7 +289,8 @@ switcher, the menus and the Overview.
 - **`"window"` (default): one workspace per window.** Switch to Workspace opens a workspace that no window shows in a
   new window. One already shown elsewhere stays there, and Jetty says "That workspace is open in another window." New
   Workspace opens a new window.
-- **`"switcher"`: a workspace dropdown left of the tabs.** Picking a workspace shows it in this window; the one it
+- **`"switcher"`: a workspace button at the start of the tab bar.** It shows the workspace's name; with Wrap tabs,
+  later rows run under it. Picking a workspace shows it in this window; the one it
   showed stays in the list. Picking one that another window shows swaps them: that window now shows the workspace this
   one was showing. New Workspace replaces this window's workspace with a new one, in the focused terminal's folder.
 - **`"single"`: as `"switcher"`, and nothing opens a second window.** New Window, the Overview's Move to New Window and Move Tab to

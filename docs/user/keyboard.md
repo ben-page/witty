@@ -8,7 +8,7 @@ shows only the Overview), the palette lists only the commands that can run there
 command that cannot act now is greyed; it still matches your search, but the arrows and Enter skip it.
 
 A name from the server (a tab, a workspace, a closed session) is cut to 48 terminal columns with "…" in the menus, the
-palette, the workspace switcher and the Quit All text; a closed session's folder is cut to 32 columns, keeping the end
+palette, the workspace picker and the Quit All text; a closed session's folder is cut to 32 columns, keeping the end
 of the path. A tab's title on the tab bar is cut by width. No cut splits a character from its accents or a joined
 emoji.
 

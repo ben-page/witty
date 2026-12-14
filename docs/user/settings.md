@@ -231,7 +231,7 @@ marker.
 
 With many tabs, `wrap` takes at most a third of the window's height and scrolls beyond that, so the panes always keep
 some height. `scroll` brings the active tab into view when it changes (scrolling away without changing tab is left
-alone). In both, "+ New" stays outside the scrolling part.
+alone). In both, the New button stays outside the scrolling part.
 
 ## `[cursor]`
 

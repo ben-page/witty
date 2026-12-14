@@ -33,13 +33,13 @@ const LABEL_PAD: f32 = 10.0;
 const ARROW_PAD: f32 = 7.0;
 /// Space kept above and below the divider.
 const DIVIDER_INSET: f32 = 8.0;
-/// The pinned "+" button's name (tooltip and accessibility label).
+/// Wrap style's "+" half's name (tooltip and accessibility label).
 const PLUS_NAME: &str = "New tab";
-/// The pinned "▾" button's name (tooltip and accessibility label).
+/// Wrap style's "▾" half's name (tooltip and accessibility label).
 const PINNED_LIST_NAME: &str = "New tab from a profile";
-/// The pinned "▾" button's width.
+/// Wrap style's "▾" half's width.
 const PINNED_LIST_W: f32 = 20.0;
-/// The width the pinned "+" and "▾" buttons take together.
+/// The width Wrap style's control takes: a tab-high "+" half and the "▾" half.
 pub const PINNED_W: f32 = TAB_H + PINNED_LIST_W;
 /// The bare "+" of Wrap style's control.
 const GLYPH: &str = "+";
@@ -712,7 +712,7 @@ mod tests {
     }
 
     #[test]
-    fn the_wrap_width_is_the_pinned_width_the_layout_reads() {
+    fn the_wrap_width_is_the_width_the_layout_reads() {
         let rig = Rig::new(NewLabel::Glyph);
         assert_eq!(rig.hover(AWAY).width, PINNED_W);
     }

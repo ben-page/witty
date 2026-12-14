@@ -1,6 +1,6 @@
 # 0058. The chrome's colours are perceptual roles
 
-- Status: Accepted
+- Status: Accepted; revised 2026-12-13
 - Date: 2026-12-13
 - Deciders: owner, Claude session
 
@@ -62,3 +62,20 @@ colours that look equally strong on dark and light schemes and across hues (prod
   toggle (#569); some text still drawn in egui's own colours is unguarded (#570).
 - `ChromeColors` is built in `chrome/colors.rs`, which still shares the WCAG helpers with the role engine both ways
   (#567).
+
+## Revisions
+
+### 2026-12-13: the bar shade follows the polarity
+
+Replaced, in Decision:
+
+> - **One recessed depth** for the tab bar, the settings pane and the Overview sheet (owner: about −0.018 ΔL on dark
+>   schemes). The Overview's scrim is derived per scheme so the sheet keeps the gap from every surface it dims.
+
+The tab bar, the settings pane and the Overview sheet now share one bar shade (`well`) that follows the polarity:
+lighter than the terminal on a dark scheme and clearly darker on a light one, with the menu bar and dialogs a step off
+the terminal the same way. The recessed fill barely separated the tab bar from the terminal on dark schemes, and the
+selected tab is now the terminal's own colour (`tab_active`), with a workspace picker role set (`picker`,
+`picker_hover`, `picker_edge`) and the old tab chain kept for the activity pill and Overview selection (`pill`,
+`pill_hover`, `selection`) on an unpainted `sunk` role. The scrim is still derived per scheme so the sheet keeps the gap
+from every surface it dims.

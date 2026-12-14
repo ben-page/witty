@@ -65,9 +65,8 @@ pub struct ChromeColors {
     /// The pill's fill when on: a shade off `menu_bar` toward the accent. Its text is `text`;
     /// off, the pill has no fill, a `hint_edge` outline and `dim` text.
     pub pill_on: Color32,
-    /// A framed button at rest (dialogs, toasts, the Overview's rows,
-    /// `+ New`): raised from `popup`, so it shows on a dialog as well as on
-    /// the bar.
+    /// A framed button at rest (dialogs, toasts, the Overview's rows):
+    /// raised from `popup`, so it shows on a dialog as well as on the bar.
     pub button: Color32,
     /// A hovered framed button: a step from `button` toward the text.
     pub button_hover: Color32,
@@ -153,8 +152,7 @@ pub struct ChromeColors {
     /// Ordinary chrome text; readable on `menu_bar`, `well`, `field`, `tab`,
     /// `tab_hover` (a tab's × at rest), `tab_active`, `selection`, `pill`,
     /// `pill_hover`, `hover`, `popup`, `active`, `popup_hover`, `button`,
-    /// `button_hover` (the half of a hot `+ New` the pointer is not on),
-    /// `card` and `card_header`; not on `picker`.
+    /// `button_hover`, `card` and `card_header`; not on `picker`.
     pub text: Color32,
     /// De-emphasised text: the scheme's bright black, or `text` toward the
     /// background where bright black reads stronger than `text`; never reads

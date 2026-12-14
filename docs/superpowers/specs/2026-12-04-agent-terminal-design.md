@@ -305,16 +305,24 @@ how to run it: `docs/rules/process/releasing.md`.
 - **Fonts.** The chrome uses Inter (Regular, and Medium for emphasis such as the selected tab) at about 10 pt (13.5 egui
   points), bundled under the SIL OFL (ADR-0024). Only terminal content is monospace.
 - **Borders on controls, no lines between areas.** Controls have a 1-point border: tabs, framed buttons, the workspace
-  switcher, `+ New`, text fields, segmented controls, drop-downs and the selected settings category. Areas (the menu
+  picker, the `+`/`▾` control, text fields, segmented controls, drop-downs and the selected settings category. Areas (the menu
   bar, tab bar, panes and dialog regions) are separated by fills and space, not rules, accent bars or stripes. The lines
   kept between areas are the ones that carry meaning: the drop outline of a dragged tab, split separators (the resize
   handles) and the activity panel's edge. With more than one pane shown, the panes without the keyboard are dimmed slightly toward the
   background (`[panes] unfocused_dim`, default 0.2) and their cursor is a hollow box; there is no focus border.
-- **Tabs are bordered pills.** Every tab has a border at rest, hovered and selected. The status marker is on the left,
-  the × is always shown, and a repo shows as a dot or an underline in the repo's colour (`tabs.repo_marker`). Quiet
-  pills are for small labels and counts.
-- **One recessed depth.** The tab bar, the settings pane and the Overview sheet share one recessed fill; the menu bar,
-  dialogs and cards are raised from it.
+- **Tabs are bordered pills.** Every tab has a border at rest, hovered and selected, quiet at rest and stronger at each
+  state, strongest on the selected tab. The status marker is on the left, the × is always shown, and a repo shows as a
+  dot or an underline in the repo's colour (`tabs.repo_marker`). The selected tab is the terminal's own colour, so it
+  reads as the terminal's lid. Quiet pills are for small labels and counts.
+- **One bar shade.** The tab bar, the settings pane and the Overview sheet share one fill, which follows the
+  scheme's polarity: lighter than the terminal on a dark scheme, clearly darker on a light one. The menu bar and
+  dialogs are a step off the terminal the same way, and cards stay raised from the shade.
+- **The workspace picker** (switcher and single window mode) is a raised, bordered button as tall as a tab: lighter
+  than a tab, squarer corners, a workspace glyph, the workspace's name in semibold, and `▾`. It is the start of the tab
+  bar's first row; wrapped rows run under it, and it scrolls away with that row.
+- **One `+`/`▾` control** ends the tabs in both tab styles: one bordered shape dressed as a resting tab, a divider
+  inside it between the `+` half (labelled `+ New` in Scroll style, a bare `+` in Wrap style) and the `▾` half that
+  lists the profiles. Only the half under the pointer takes the hovered fill.
 - **Colours come from the colour scheme** (`ChromeColors`, derived from the terminal's palette). Each fill and edge is a
   signed step in perceived lightness (OKLCH) from the surface it sits on, so steps look alike on dark and light schemes,
   and chrome text keeps a WCAG contrast of at least 4.5 against its fills.
