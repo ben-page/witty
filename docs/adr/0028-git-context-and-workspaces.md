@@ -1,6 +1,6 @@
 # 0028. Git context from the git CLI on a context thread; free-form workspaces placed by repo
 
-- Status: Accepted; superseded in part by 0042 (live config); superseded in part by 0044 (workspace names and repo adoption); revised 2026-12-10 (#370); revised 2026-12-14 (#281, #92)
+- Status: Accepted; superseded in part by 0042 (live config); superseded in part by 0044 (workspace names and repo adoption); revised 2026-12-10 (#370); revised 2026-12-14 (#281, #92); revised 2026-12-14 (#606, #610, #608)
 - Date: 2026-12-07
 - Deciders: owner, Claude session
 
@@ -227,8 +227,40 @@ on 2026-12-07.
   > used only while its `HEAD` reads and no folder from the cached folder's canonical path up to, but not including,
   > the worktree root has a `.git` entry (a nested repo or submodule created since)
 
+  and, in "Filesystem probes have a deadline", "the nested `.git` walk" became "the `.git` walk".
+
   Why: git skips an invalid `.git` (an empty folder, a folder with a bad `HEAD`), so such a folder was discovered
   again, starting `git`, on every lookup. The stamp is the type, length and modification time of each entry and of its
   `HEAD`; a change that keeps all of them is not seen until the cache is cleared (for example, a stray whose
   `objects` or `refs` symlink, or `commondir` target, changes and so becomes valid). An entry modified within 2 s of the
   walk is not trusted, so a stray touched just now costs one more `git` run.
+
+- 2026-12-14 (#606): in Decision, the defensive wrapper: "Hard timeout" bounds the reap, "Filesystem probes have a
+  deadline" loses its two unbounded waits, "The spawn is a probe" is new, and "Lower priority" and "One child at a
+  time" gain a clause each (the probe worker; the reaper threads). Replaced, in "Hard timeout":
+
+  > After 2 s the child gets `SIGKILL` and is reaped: no zombie, no thread left waiting.
+
+  in "Filesystem probes have a deadline":
+
+  > Two waits have no deadline: the reap of a `git` child after `SIGKILL`, and the `PATH` search while
+  > spawning `git`, if a `PATH` entry is a dead mount.
+
+  in "Lower priority":
+
+  > (`jetty_platform::lower_thread_priority`); on Linux the nice value is per thread and `git` inherits it.
+
+  and in "One child at a time":
+
+  > The single context thread runs providers one after another, with no pool.
+
+  Why: a killed `git` in `D` state on a dead mount, or a `PATH` entry on one, held the context thread, and so every
+  terminal's context, for as long as the mount hung.
+
+- 2026-12-14 (#610): in Decision, "Filesystem probes have a deadline", a path whose stuck call returns cools down.
+  Replaced:
+
+  > is then refused at once until the call returns.
+
+  Why: a path that is slow but not dead was tried again at once after each return, so it cost one 1 s deadline on
+  every lookup instead of one per cool-down.
