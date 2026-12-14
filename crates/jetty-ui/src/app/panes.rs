@@ -284,6 +284,9 @@ impl ClientApp {
                 h: inner.height() * self.ppp,
             };
             let (cols, rows) = grid_dims(px, self.cell_px.0, self.cell_px.1);
+            // The renderer draws no more rows than one buffer holds (#403); the floor of 1 is
+            // `grid_dims`'s.
+            let rows = self.grid_limit.rows(cols, rows).max(1);
             // Under an upgrade's overlay the server takes no size: it is sent once the upgrade aborts.
             if !self.upgrade.holds_input() && self.mirror.resize_changed(term, (cols, rows)) {
                 self.send(ClientMsg::Resize { term, cols, rows });

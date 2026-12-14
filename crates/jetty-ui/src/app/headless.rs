@@ -126,6 +126,7 @@ impl ClientApp {
             settings_path: std::path::PathBuf::new(),
             ppp: 1.0,
             cell_px: p.cell_px,
+            grid_limit: jetty_render::GridLimit::NONE,
             render_changes: RenderChanges::default(),
             transparent: false,
             settings: SettingsState::new(settings, p.settings_port),

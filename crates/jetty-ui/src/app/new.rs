@@ -169,6 +169,7 @@ impl ClientApp {
             settings_path: opts.settings_path,
             ppp,
             cell_px,
+            grid_limit: jetty_render::GridLimit::of_device(&rs.device),
             render_changes: RenderChanges::default(),
             transparent,
             mirror: Mirror::default(),

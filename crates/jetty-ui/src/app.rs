@@ -83,6 +83,7 @@
 //! `links_tests`, `tab_id_tests`, `paste_tests`, `end_workspace_tests`,
 //! `key_tag_tests`, `key_text_tests`, `keypad_tests`, `overview_tests`,
 //! `overview_look_tests`, `preview_typing_tests`, `hints_tests`,
+//! `grid_limit_tests` (what size a pane asks for),
 //! `system_fonts_tests`, `tab_bar_tests`, `switcher_tests` (where the
 //! workspace switcher's list opens), and `test_gpu` (a headless render state for the
 //! window's frames) with `gpu_tests` (what the frame's end gives back),
@@ -111,6 +112,8 @@ mod frame;
 mod galley_cache;
 #[cfg(test)]
 mod gpu_tests;
+#[cfg(test)]
+mod grid_limit_tests;
 mod headless;
 mod held_dialog;
 mod help;
@@ -315,6 +318,9 @@ pub struct ClientApp {
     ppp: f32,
     /// Cell size in physical pixels, from the renderer.
     cell_px: (f32, f32),
+    /// The rows one renderer buffer draws (#403): a pane never asks the server for more, so a
+    /// size the renderer cannot draw whole is never asked for.
+    grid_limit: jetty_render::GridLimit,
     render_changes: RenderChanges,
     /// Whether the window was created with an alpha surface (opacity below 1.0 at start); it
     /// cannot change afterwards.
