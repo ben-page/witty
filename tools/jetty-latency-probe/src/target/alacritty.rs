@@ -22,7 +22,8 @@ const ALACRITTY_CONFIG_FILE: &str = "/dev/null";
 /// Alacritty option: no live config reload. Its config watcher watches the
 /// config file's parent directory, which for `/dev/null` is `/dev`, and wakes on
 /// every event there (every open and close of `/dev/null`), so the watcher would
-/// wake throughout a latency run.
+/// wake throughout a latency run. The `general.` key needs Alacritty 0.14 or
+/// later (the bundled build is 0.17); an older one ignores it.
 const ALACRITTY_NO_LIVE_RELOAD: &str = "general.live_config_reload=false";
 
 /// True if `bin` is an existing file, or a bare name found on `PATH`.

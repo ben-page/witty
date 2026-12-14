@@ -67,9 +67,8 @@ pub(super) fn abstract_socket_listening(table: &str, name: &str) -> bool {
 }
 
 /// True if the `/proc/net/unix` table lists a socket bound at `path` that is
-/// listening: its flags (4th column) carry `__SO_ACCEPTCON` (`00010000`, set
-/// by `listen()`) and its state (6th) is unconnected (`01`). A socket that is
-/// only bound has flags `00000000`.
+/// listening, by the same columns as `listening`: a socket that is only bound
+/// does not count.
 pub(super) fn path_socket_listening(table: &str, path: &Path) -> bool {
     listening(table, |p| Path::new(p) == path)
 }
@@ -154,7 +153,7 @@ impl Children {
     /// [`TargetError::Exited`] naming the child and its exit status, or
     /// [`TargetError::Io`] if querying a child failed.
     pub(super) fn check_alive(&mut self) -> Result<(), TargetError> {
-        for (name, child) in &mut self.list {
+        for (name, child) in &self.list {
             let peek = waitid(
                 WaitId::Pid(Pid::from_child(child)),
                 WaitIdOptions::EXITED | WaitIdOptions::NOHANG | WaitIdOptions::NOWAIT,
