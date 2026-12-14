@@ -6,8 +6,10 @@
 # Env:   JETTY_GATE   override the gate command (default: scripts/check.sh; a branch that needs a gate and has none
 #                     is refused)
 #        JETTY_LAND_WAIT  seconds to wait for another landing's lock (default 3600; 0 tries once); then exit 2
+#        JETTY_GATE_TIMEOUT  seconds the gate may run (a positive integer, default 1500); then it is stopped, exit 4
 # Exit:  0 landed · 2 precondition (including no gate) · 3 rebase conflict (rebase aborted; rebase by hand, then re-run)
-#        · 4 gate red · 5 primary clone not ready for the fast-forward · 6 the worktree changed while the gate ran
+#        · 4 gate red, past JETTY_GATE_TIMEOUT or stopped by a signal · 5 primary clone not ready for the fast-forward
+#        · 6 the worktree changed while the gate ran
 set -uo pipefail
 ALLOWED_EMAIL="744035+ben-page@users.noreply.github.com"
 fail() { echo "land: NOT LANDED ($2)" >&2; exit "$1"; }
@@ -22,6 +24,8 @@ top="$(git rev-parse --show-toplevel)"
 
 wait="${JETTY_LAND_WAIT-3600}"
 case "$wait" in ''|*[!0-9]*) fail 2 "JETTY_LAND_WAIT must be a non-negative integer (seconds), not '$wait'" ;; esac
+bound="${JETTY_GATE_TIMEOUT-1500}"
+[[ "$bound" =~ ^[1-9][0-9]*$ ]] || fail 2 "JETTY_GATE_TIMEOUT must be a positive integer (seconds), not '$bound'"
 lock="$common/jetty-land.lock"
 exec 9>"$lock"
 git() { command git "$@" 9>&-; }  # git children must not inherit the lock descriptor
@@ -65,14 +69,35 @@ while IFS= read -r path; do
   for compiled in "${COMPILED_DOCS[@]}"; do [ "$path" = "$compiled" ] && needs_gate=1; done
 done <<<"$changed"
 
+# A trapped signal interrupts the `wait` on the gate; this runs instead of the rest of the script. Without it the gate
+# would outlive land.sh: `timeout` gives it its own process group, which no signal to land.sh reaches.
+gate_pid=""
+stop_gate() {
+  trap '' INT TERM HUP
+  # `$!` too: a signal can land between the gate's `&` and the line that records its pid.
+  local pid="${gate_pid:-${!:-}}"
+  [ -z "$pid" ] || { kill -TERM "$pid" 2>/dev/null; wait "$pid" 2>/dev/null; }
+  fail 4 "stopped by a signal while the gate ran"
+}
+
 head="$(git rev-parse HEAD)"
 if [ "$needs_gate" -eq 1 ]; then
   gate="${JETTY_GATE:-}"
   if [ -z "$gate" ] && [ -x "$top/scripts/check.sh" ]; then gate="$top/scripts/check.sh"; fi
   [ -n "$gate" ] || fail 2 "no gate: JETTY_GATE is unset or empty and scripts/check.sh is missing or not executable"
   echo "land: gate: $gate" >&2
-  # The gate's descriptor 9 is closed: a process it leaves behind must not hold the lock.
-  (cd "$top" && bash -c "$gate" 9>&-) || fail 4 "gate failed"
+  # The gate's descriptor 9 is closed: a process it leaves behind must not hold the lock. `exec` makes `$!` the
+  # `timeout` itself, never a subshell that a TERM would orphan. The trap covers the gate only.
+  trap stop_gate INT TERM HUP
+  (cd "$top" && exec timeout -k 30 "$bound" bash -c "$gate" 9>&-) &
+  gate_pid=$!
+  wait "$gate_pid"; rc=$?
+  trap - INT TERM HUP
+  case $rc in
+    0) ;;
+    124|137) fail 4 "gate timed out after ${bound}s (JETTY_GATE_TIMEOUT)" ;;
+    *) fail 4 "gate failed" ;;
+  esac
   # Land the commit the gate ran on: anything the gate changed is not what was tested.
   [ "$(git rev-parse HEAD)" = "$head" ] && [ "$(git branch --show-current)" = "$branch" ] \
     || fail 6 "the gate moved HEAD or the branch; commit nothing during the gate, then re-run"

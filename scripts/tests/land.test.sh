@@ -8,8 +8,18 @@
 set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 TMP="$(mktemp -d)"; STARTED=()
-# Kill the background processes this run started (by pid), then remove the temp directory.
-cleanup() { [ ${#STARTED[@]} -eq 0 ] || kill "${STARTED[@]}" 2>/dev/null; rm -rf "$TMP"; }
+# Kill the background processes this run started (by pid, including those a stand-in recorded in a `kids` file before
+# the test could add them), then remove the temp directory.
+cleanup() {
+  local f pid pids=()
+  [ ${#STARTED[@]} -eq 0 ] || pids+=("${STARTED[@]}")
+  for f in "$TMP"/*/kids; do
+    [ -f "$f" ] || continue
+    while IFS= read -r pid; do [[ "$pid" =~ ^[0-9]+$ ]] && pids+=("$pid"); done < "$f"
+  done
+  [ ${#pids[@]} -eq 0 ] || kill "${pids[@]}" 2>/dev/null
+  rm -rf "$TMP"
+}
 trap cleanup EXIT
 cd "$TMP" || exit 99
 export GIT_CEILING_DIRECTORIES="$TMP"
@@ -159,13 +169,16 @@ t_large_docs_branch_skips_the_gate() {
 
 # Prints the entries of COMPILED_DOCS as land.sh defines them (the test never keeps its own copy).
 compiled_docs() { (eval "$(sed -n '/^COMPILED_DOCS=(/,/^)/p' "$HERE/scripts/land.sh")"; printf '%s\n' "${COMPILED_DOCS[@]}"); }
-# Asserts a refused landing: exit $1, main unmoved ($2), the backup tag kept; $3 is the test name, $4 the output.
-refused() {
-  local want=$1 before=$2 name=$3 rc=$4 out=$5
+# True for a refused landing: exit $1 (the status is $3), main unmoved ($2), the backup tag of plan/feat kept, and
+# `NOT LANDED` in the output ($4).
+was_refused() {
+  local want=$1 before=$2 rc=$3 out=$4
   [ "$rc" -eq "$want" ] && [ "$(git -C "$R" rev-parse main)" = "$before" ] \
-    && git -C "$R" show-ref --verify --quiet refs/tags/pre-land-backup/plan/feat \
-    && grep -q "NOT LANDED" <<<"$out" && ok "$name" || bad "$name" "rc=$rc (want $want) out=$out"
+    && git -C "$R" show-ref --verify --quiet refs/tags/pre-land-backup/plan/feat && grep -q "NOT LANDED" <<<"$out"
 }
+# Asserts a refused landing (was_refused): exit $1, main unmoved ($2); $3 is the test name, $4 the status, $5 the
+# output.
+refused() { was_refused "$1" "$2" "$4" "$5" && ok "$3" || bad "$3" "rc=$4 (want $1) out=$5"; }
 
 t_commit_made_during_the_gate_is_not_landed() {
   setup g1; branch_with_change feat; before="$(git -C "$R" rev-parse main)"; inside "$W"
@@ -258,6 +271,55 @@ t_lock_wait_gives_up() {
     { [ $rc -eq 2 ] && grep -q "JETTY_LAND_WAIT" <<<"$out"; } || fails+=" bad[$v](rc=$rc)"
   done
   [ "$(git -C "$R" rev-parse main)" = "$before" ] || fails+=" main-moved"
+  [ -z "$fails" ] && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "$fails"
+}
+t_the_gate_timeout_must_be_a_positive_integer() {
+  setup gt; branch_with_change feat; inside "$W"
+  local lock="$R/.git/jetty-land.lock" before out rc v fails=""
+  before="$(git -C "$R" rev-parse main)"
+  # Each call runs while this subshell holds the lock: a value checked after the lock fails on the lock instead.
+  for v in abc 0 -1 ""; do
+    out="$(exec 8>"$lock"; flock -n 8 || { echo "test: lock busy"; exit 98; }
+      cd "$W" && JETTY_LAND_WAIT=0 JETTY_GATE=true JETTY_GATE_TIMEOUT="$v" timeout 15 bash scripts/land.sh 2>&1)"; rc=$?
+    { [ $rc -eq 2 ] && grep -q "JETTY_GATE_TIMEOUT" <<<"$out"; } || fails+=" bad[$v](rc=$rc)"
+  done
+  [ "$(git -C "$R" rev-parse main)" = "$before" ] || fails+=" main-moved"
+  [ -z "$fails" ] && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "$fails"
+}
+t_a_gate_past_its_bound_is_stopped_and_refused() {
+  setup g10; branch_with_change feat; inside "$W"
+  local pidfile="$TMP/g10/gate.pid" before out rc pid fails=""
+  before="$(git -C "$R" rev-parse main)"
+  out="$(cd "$W" && JETTY_GATE="sh -c 'echo \$\$ >\"$pidfile\"; exec sleep 300'" JETTY_GATE_TIMEOUT=1 \
+    timeout 30 bash scripts/land.sh 2>&1)"; rc=$?
+  pid="$(cat "$pidfile" 2>/dev/null)"; [ -z "$pid" ] || STARTED+=("$pid")
+  { was_refused 4 "$before" $rc "$out" && grep -q "JETTY_GATE_TIMEOUT" <<<"$out"; } \
+    || fails+=" refused(rc=$rc out=$out)"
+  { [ -n "$pid" ] && timeout 10 tail -s 0.1 --pid="$pid" -f /dev/null; } || fails+=" gate-alive(pid=$pid)"
+  out="$(cd "$W" && JETTY_LAND_WAIT=0 JETTY_GATE=true timeout 30 bash scripts/land.sh 2>&1)"; rc=$?
+  { [ $rc -eq 0 ] && [ "$(git -C "$R" rev-parse main)" = "$(git -C "$W" rev-parse HEAD)" ]; } \
+    || fails+=" next(rc=$rc out=$out)"
+  [ -z "$fails" ] && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "$fails"
+}
+# TERM, not INT: a background job of a non-interactive shell starts with SIGINT ignored, and bash cannot trap it there.
+t_a_signal_to_land_stops_the_gate() {
+  setup g11; branch_with_change feat; inside "$W"
+  local fifo="$TMP/g11/gate.pid" before rc lpid gpid fails=""
+  before="$(git -C "$R" rev-parse main)"; mkfifo "$fifo"
+  (cd "$W" && export JETTY_GATE="sh -c 'echo \$\$ >\"$fifo\"; exec sleep 300'" && exec bash scripts/land.sh) \
+    >"$TMP/g11/out" 2>&1 </dev/null & lpid=$!
+  STARTED+=("$lpid")
+  gpid="$(timeout 10 cat "$fifo")"
+  [[ "$gpid" =~ ^[0-9]+$ ]] || { bad "${FUNCNAME[0]}" "the gate did not start: $(<"$TMP/g11/out")"; return; }
+  STARTED+=("$gpid")
+  kill -TERM "$lpid"
+  timeout 10 tail -s 0.1 --pid="$gpid" -f /dev/null || fails+=" gate-alive"
+  if timeout 10 tail -s 0.1 --pid="$lpid" -f /dev/null; then
+    wait "$lpid"; rc=$?
+    was_refused 4 "$before" $rc "$(<"$TMP/g11/out")" || fails+=" refused(rc=$rc out=$(<"$TMP/g11/out"))"
+  else
+    fails+=" land-alive"
+  fi
   [ -z "$fails" ] && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "$fails"
 }
 
