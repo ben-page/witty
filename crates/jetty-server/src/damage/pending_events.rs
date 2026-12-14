@@ -126,6 +126,17 @@ impl Kind {
     }
 }
 
+// The slot keeps at least the bells and reports one batch hands it, so a batch
+// alone never overflows the slot (#340).
+const _: () = assert!(
+    Kind::Bell.cap() >= jetty_term::MAX_BATCH_BELLS,
+    "the slot's bell cap must cover the batch's"
+);
+const _: () = assert!(
+    jetty_term::MAX_BATCH_STATUS_REPORTS <= MAX_RECORDS,
+    "the batch must keep no more reports than the slot's cap"
+);
+
 /// What a slot dropped, in the two kinds the module doc names.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Drops {
@@ -195,9 +206,11 @@ fn survivors(events: &[TermEvent]) -> Survivors {
             part.clear();
             first_separator = i;
         }
+        if separates_bells(e) {
+            bell_follows = false;
+        }
         match e {
             TermEvent::ProgramStatus(r) => {
-                bell_follows = false;
                 let superseded = part
                     .iter()
                     .any(|&j| matches!(&events[j], TermEvent::ProgramStatus(n) if n.supersedes(r)));

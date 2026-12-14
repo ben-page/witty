@@ -513,7 +513,7 @@ fn bells_parted_by_reports_overflow_at_the_cap() {
 
 /// The events the coalescing property draws its sequences from: Task 6's
 /// alphabet in jetty-term's `batch/tests.rs`.
-fn alphabet() -> [TermEvent; 6] {
+fn alphabet() -> [TermEvent; 7] {
     use ReportState::{Clear, Done, Working};
     let report = |id: &str, state| {
         TermEvent::ProgramStatus(StatusReport {
@@ -531,6 +531,14 @@ fn alphabet() -> [TermEvent; 6] {
         report("a", Done),
         report("a", Clear),
         report("b", Working),
+        // What `Event::Reset` produces: a report with no id.
+        TermEvent::ProgramStatus(StatusReport {
+            state: Clear,
+            id: None,
+            app: None,
+            title: None,
+            msg: None,
+        }),
     ]
 }
 
@@ -631,9 +639,9 @@ fn merging_in_any_split_never_changes_what_the_status_engine_ends_with() {
         }
     }
     // Every sequence of up to five events, at each of its len + 1 splits,
-    // from each pre-state: 3 * sum over len of 6^len * (len + 1).
+    // from each pre-state: 3 * sum over len of 7^len * (len + 1).
     let want: usize = (0..=LONGEST)
-        .map(|l| 6_usize.pow(l) * (l as usize + 1))
+        .map(|l| 7_usize.pow(l) * (l as usize + 1))
         .sum();
     assert_eq!(runs, 3 * want);
 }

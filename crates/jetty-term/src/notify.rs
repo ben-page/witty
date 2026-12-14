@@ -2,8 +2,7 @@
 //! title/body subset) as the engine delivers them, turned into [`TerminalNotification`]s.
 //!
 //! Text that is not valid UTF-8 is replaced lossily (a character cut between OSC 99 chunks is
-//! joined first); [`TerminalNotification::new`] then strips
-//! control characters and caps it.
+//! joined first); [`TerminalNotification::new`] then strips control characters and caps it.
 
 use std::borrow::Cow;
 
@@ -262,6 +261,11 @@ pub(crate) struct Osc99 {
 }
 
 impl Osc99 {
+    /// Drops every pending id: the terminal was reset.
+    pub(crate) fn clear(&mut self) {
+        self.pending.clear();
+    }
+
     /// Takes one chunk's `key=value` metadata and its payload; returns the notification once an
     /// id's last chunk (`d=1`, the default) arrives. An `icon` or `buttons` chunk adds no text, but
     /// its `d`, `u` and `o` apply, so a final one delivers the notification; so does one of a

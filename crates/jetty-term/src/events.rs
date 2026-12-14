@@ -73,13 +73,16 @@ impl Sink for Events<'_> {
                     self.out.push(TermEvent::Notification(n));
                 }
             }
-            Event::Reset => self.out.push(TermEvent::ProgramStatus(StatusReport {
-                state: ReportState::Clear,
-                id: None,
-                app: None,
-                title: None,
-                msg: None,
-            })),
+            Event::Reset => {
+                self.osc99.clear();
+                self.out.push(TermEvent::ProgramStatus(StatusReport {
+                    state: ReportState::Clear,
+                    id: None,
+                    app: None,
+                    title: None,
+                    msg: None,
+                }));
+            }
             // Progress is shown with #63; the icon name is never shown. Events added later are
             // ignored until Jetty has a use for them.
             _ => {}
@@ -300,6 +303,27 @@ mod tests {
             (n.source(), n.title(), n.body()),
             (Source::Osc99, Some("Hi"), "there")
         );
+    }
+
+    #[test]
+    fn a_reset_drops_pending_osc99_chunks() {
+        let chunk = |metadata: &[u8], payload: &[u8]| Event::KittyNotification {
+            metadata: metadata.to_vec(),
+            payload: payload.to_vec(),
+        };
+        let out = run([
+            chunk(b"i=1:d=0", b"before"),
+            Event::Reset,
+            chunk(b"i=1:p=body", b"after"),
+        ]);
+        let n = out
+            .iter()
+            .find_map(|e| match e {
+                TermEvent::Notification(n) => Some(n),
+                _ => None,
+            })
+            .expect("the final chunk delivers");
+        assert_eq!((n.title(), n.body()), (None, "after"));
     }
 
     #[test]

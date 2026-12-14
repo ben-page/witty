@@ -36,7 +36,7 @@ pub enum Event {
     /// A progress report (OSC 9;4).
     Progress(ProgressReport),
     /// The terminal was reset to its power-on state (RIS). Reported after the reset, in byte order. The host drops
-    /// what it keeps for the program.
+    /// what it keeps for the program: its status records and its pending OSC 99 chunks.
     Reset,
 }
 

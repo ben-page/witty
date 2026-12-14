@@ -178,14 +178,14 @@ fn busy_program(h: &mut RouterHarness) -> TerminalId {
     t
 }
 
-/// The first `Workspace` of `sent` whose first tab shows `status`.
+/// Whether any `Workspace` of `sent` has a first tab that shows `status`.
 fn sent_tab_status(sent: &[ServerMsg], status: StatusView) -> bool {
     sent.iter()
         .any(|m| matches!(m, ServerMsg::Workspace(v) if v.tabs[0].status == status))
 }
 
 /// A window's overview subscription hides its panes, and that fires the
-/// quiet timer of a program that stopped printing 30 s ago: the message runs
+/// quiet timer of a program that stopped printing 37 s ago: the message runs
 /// before the turn's `tick_status` (`serve.rs`), so the window's tab is sent
 /// by the message's own turn or not at all.
 #[test]

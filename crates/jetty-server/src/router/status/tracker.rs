@@ -144,7 +144,7 @@ impl StatusTracker {
 
     /// A connection now shows `new` instead of `old`, at `now`
     /// (`publish_visibility`), which returns the terminals whose status,
-    /// message or title that changed.
+    /// message or title changed.
     pub(in crate::router) fn publish_visibility(
         &mut self,
         elsewhere: impl Fn(TerminalId) -> bool,

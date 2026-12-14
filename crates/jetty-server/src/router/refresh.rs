@@ -98,7 +98,7 @@ impl Router {
 
     /// Tells the status engines what connection `w` stopped and started
     /// counting as shown (see `connections::shown_set`). Returns the
-    /// terminals whose status, message or title that changed (a timer that
+    /// terminals whose status, message or title changed (a timer that
     /// fired while they were hidden): the caller passes them to
     /// `status_changed` after its own view, so `w` is not refreshed twice.
     #[must_use]

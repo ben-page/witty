@@ -337,7 +337,7 @@ fn bells_parted_by_reports_are_capped() {
 }
 
 /// The events the coalescing property draws its sequences from.
-fn alphabet() -> [TermEvent; 6] {
+fn alphabet() -> [TermEvent; 7] {
     use jetty_core::ReportState::{Clear, Done, Working};
     let report = |id: &str, state| {
         TermEvent::ProgramStatus(jetty_core::StatusReport {
@@ -355,6 +355,14 @@ fn alphabet() -> [TermEvent; 6] {
         report("a", Done),
         report("a", Clear),
         report("b", Working),
+        // What `Event::Reset` produces: a report with no id.
+        TermEvent::ProgramStatus(jetty_core::StatusReport {
+            state: Clear,
+            id: None,
+            app: None,
+            title: None,
+            msg: None,
+        }),
     ]
 }
 
@@ -452,6 +460,6 @@ fn coalescing_never_changes_what_the_status_engine_ends_with() {
             }
         }
     }
-    // Every sequence of up to six events (6^0 + ... + 6^6), from each pre-state.
-    assert_eq!(runs, 3 * (6_usize.pow(LONGEST + 1) - 1) / 5);
+    // Every sequence of up to six events (7^0 + ... + 7^6), from each pre-state.
+    assert_eq!(runs, 3 * (7_usize.pow(LONGEST + 1) - 1) / 6);
 }
