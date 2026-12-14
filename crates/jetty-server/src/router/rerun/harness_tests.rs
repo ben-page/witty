@@ -1,24 +1,26 @@
-//! A reopened session at a fake `now`: without a re-run, nothing is typed
-//! at the shell's first prompt, however long the re-run's waits would have
+//! A reopened session at a fake `now`: it starts in the record's folder, whatever folder a launch names, and
+//! without a re-run nothing is typed at the shell's first prompt, however long the re-run's waits would have
 //! run. The timer half of `tests/shell_integration.rs`'s test of the same
 //! name, which keeps the real shell.
 
 use jetty_core::{SessionId, SessionRecord, SessionStore, StoreError, UnixSeconds, WindowId};
-use jetty_protocol::{AttachTo, ClientMsg, ServerMsg};
+use jetty_protocol::{AttachTo, ClientMsg, LaunchCwd, LaunchSpec, ServerMsg, WirePath};
 
 use crate::router::test_support::{RouterHarness, config};
 
 /// The command the closed session last ran.
 const LAST: &str = "echo RERUN-42";
 
-/// Recently closed holding one session whose last command is [`LAST`].
-struct Preloaded;
+/// Recently closed holding one session, closed in `cwd`, whose last command is [`LAST`].
+struct Preloaded {
+    cwd: Option<String>,
+}
 
 impl SessionStore for Preloaded {
     fn load(&self) -> Result<Vec<SessionRecord>, StoreError> {
         Ok(vec![SessionRecord {
             id: SessionId::from(1),
-            cwd: None,
+            cwd: self.cwd.clone(),
             title: "bash".into(),
             closed_at_unix: UnixSeconds(1),
             last_command: Some(LAST.to_owned()),
@@ -38,7 +40,7 @@ impl SessionStore for Preloaded {
 /// window 1 was sent after the reopen.
 fn reopened(rerun: bool) -> (String, Vec<ServerMsg>) {
     let mut cfg = config();
-    cfg.store = Box::new(Preloaded);
+    cfg.store = Box::new(Preloaded { cwd: None });
     let mut h = RouterHarness::new(cfg);
     // The status and busy polls stay out of these turns.
     h.next_poll = RouterHarness::at(3_600_000).at;
@@ -86,4 +88,49 @@ fn reopen_without_rerun_runs_nothing() {
         .filter(|m| matches!(m, ServerMsg::Notice { .. }))
         .collect();
     assert!(notices.is_empty(), "{notices:?}");
+}
+
+/// The record is closed in `temp_dir`; the launch names a different, existing folder: the reopened
+/// terminal starts in the record's, however the launch names its own.
+#[test]
+fn reopen_with_a_launch_starts_in_the_records_folder() {
+    let record = std::env::temp_dir().to_string_lossy().into_owned();
+    let other = env!("CARGO_MANIFEST_DIR").to_owned();
+    assert_ne!(record, other);
+    for from_terminal in [false, true] {
+        let mut cfg = config();
+        cfg.store = Box::new(Preloaded {
+            cwd: Some(record.clone()),
+        });
+        let mut h = RouterHarness::new(cfg);
+        h.next_poll = RouterHarness::at(3_600_000).at;
+        h.attach(1, AttachTo::Default);
+        let t0 = h.r.connections.terms_of(WindowId::from(1))[0];
+        let cwd = if from_terminal {
+            LaunchCwd::FromTerminal(t0.into())
+        } else {
+            LaunchCwd::Path(WirePath::new(other.as_str()).expect("a short path"))
+        };
+        let started = h.specs().len();
+        h.from(
+            1,
+            ClientMsg::ReopenClosed {
+                session: SessionId::from(1).into(),
+                rerun: false,
+                launch: Some(LaunchSpec {
+                    cwd,
+                    ..LaunchSpec::default()
+                }),
+            },
+            RouterHarness::at(0),
+        );
+        let specs = h.specs();
+        assert_eq!(specs.len(), started + 1, "one terminal started");
+        let (_, spec) = specs.last().expect("the reopened terminal's spec");
+        assert_eq!(
+            spec.cwd.as_deref(),
+            Some(record.as_str()),
+            "from_terminal: {from_terminal}"
+        );
+    }
 }

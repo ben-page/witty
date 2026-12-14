@@ -204,3 +204,65 @@ fn a_timer_a_subscription_fires_reaches_the_windows_tab() {
         "window 1 was not sent the GoneQuiet tab"
     );
 }
+
+/// Window 1 detaches while its terminal's program prints: nothing shows the
+/// terminal any more, so the output is new.
+#[test]
+fn a_detached_windows_terminal_turns_output_into_new_output() {
+    let mut h = RouterHarness::new(crate::router::test_support::config());
+    h.attach(1, jetty_protocol::AttachTo::Default);
+    let t = h.r.connections.terms_of(WindowId::from(1))[0];
+    let poll = h.r.intervals.busy_poll;
+    let ms = |d: Duration| u64::try_from(d.as_millis()).expect("a poll in range");
+    let shell = h.r.terminals.get(t).expect("its terminal").shell_pid();
+    let program = h.terminal(t);
+    program.set_foreground(Some(shell + 1));
+    h.msg(
+        RouterMsg::FromClient(WindowId::from(1), ClientMsg::Detach),
+        RouterHarness::at(1),
+    );
+    program.output(b"x");
+    h.tick(RouterHarness::at(ms(poll)));
+    assert_eq!(h.r.status.board().status(t), Status::NewOutput);
+}
+
+/// Window 2 previews window 1's terminal, so it stays seen when window 1
+/// detaches.
+#[test]
+fn a_terminal_another_window_previews_stays_seen_across_a_detach() {
+    let mut h = RouterHarness::new(crate::router::test_support::config());
+    h.attach(1, jetty_protocol::AttachTo::Default);
+    h.attach(2, jetty_protocol::AttachTo::Default);
+    let t = h.r.connections.terms_of(WindowId::from(1))[0];
+    let poll = h.r.intervals.busy_poll;
+    let ms = |d: Duration| u64::try_from(d.as_millis()).expect("a poll in range");
+    let shell = h.r.terminals.get(t).expect("its terminal").shell_pid();
+    let program = h.terminal(t);
+    program.set_foreground(Some(shell + 1));
+    let w2 = WindowId::from(2);
+    let at = RouterHarness::at(1);
+    h.msg(
+        RouterMsg::FromClient(w2, ClientMsg::SubscribeOverview { on: true }),
+        at,
+    );
+    h.msg(
+        RouterMsg::FromClient(
+            w2,
+            ClientMsg::Preview {
+                term: Some(t.into()),
+            },
+        ),
+        at,
+    );
+    h.msg(
+        RouterMsg::FromClient(WindowId::from(1), ClientMsg::Detach),
+        at,
+    );
+    program.output(b"x");
+    h.tick(RouterHarness::at(ms(poll)));
+    assert_eq!(
+        h.r.status.board().status(t),
+        Status::Idle,
+        "window 2 still shows it"
+    );
+}
