@@ -446,6 +446,44 @@ fn a_keeper_that_stops_reading_is_lost_past_the_cap() {
     );
 }
 
+/// A panic exit waits until the kernel has taken what the link holds, not for the keeper to handle it.
+#[test]
+fn flush_waits_for_the_backlog_to_be_written() {
+    let (link, mut fake, _lost, _dir) = linked();
+    assert!(
+        link.flush(Duration::ZERO),
+        "nothing waited, so nothing to write"
+    );
+    let closes = fill(&link);
+    assert!(!link.flush(Duration::ZERO), "a backlog and no time");
+    thread::scope(|s| {
+        let flushed = s.spawn(|| link.flush(LIVENESS));
+        for _ in 0..closes {
+            assert!(fake.recv().is_some());
+        }
+        assert!(
+            flushed.join().expect("the flush"),
+            "the backlog was written"
+        );
+    });
+    assert_eq!(link.queue.backlog(), 0);
+}
+
+/// A lost link's backlog never empties: the flush says so at once, not after its whole wait.
+#[test]
+fn flush_on_a_lost_link_returns_false_without_waiting() {
+    const CAP: usize = 8;
+    let (link, _fake, lost, _dir) = linked_with(KEEPER_PROTO, CAP, |_, _| {}, |_| {});
+    let closes = fill(&link);
+    for n in 0..CAP as u64 {
+        link.close(t(100 + closes + n));
+    }
+    assert_eq!(lost.recv_timeout(LIVENESS), Ok(()), "the loss reported");
+    let started = Instant::now();
+    assert!(!link.flush(LIVENESS));
+    assert!(started.elapsed() < LIVENESS / 2, "it waited out its time");
+}
+
 #[test]
 fn a_keeper_that_refuses_is_not_connected() {
     let (listener, path, _dir) = listener();

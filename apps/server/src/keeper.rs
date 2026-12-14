@@ -55,6 +55,9 @@ pub(crate) const HELLO_WAIT: Duration = Duration::from_secs(2);
 pub(crate) const ORPHANS_WAIT: Duration = Duration::from_secs(2);
 /// How long a stopping server waits for the keeper to have handled its last closes ([`KeeperLink::finish`]).
 pub(crate) const FINISH_WAIT: Duration = Duration::from_secs(1);
+/// How long a server leaving its terminals to the keeper waits for the link's backlog to be written
+/// ([`KeeperLink::flush`]).
+pub(crate) const FLUSH_WAIT: Duration = Duration::from_secs(1);
 /// How long an upgrade's new server waits for the keeper's answer to `TakeOver`: the keeper answers at once.
 pub(crate) const TAKE_OVER_WAIT: Duration = Duration::from_secs(2);
 /// The most messages the link's backlog holds (queued plus the one being sent; a `Register` holds 2 descriptors). A
@@ -303,6 +306,8 @@ impl Queue {
                     self.cap
                 ),
             );
+            // A flush waiting on the count wakes to see the loss.
+            self.backlog.sent.notify_all();
             return;
         }
         *count += 1;
@@ -448,6 +453,34 @@ impl KeeperLink {
         }
     }
 
+    /// The server leaves its terminals to the keeper and is about to exit at once: waits up to `wait` until the
+    /// backlog is written, so a `Register` still queued is in the keeper's socket before the process ends (the kernel
+    /// holds it, with its descriptors, whatever happens to this process next). It does not wait for the keeper to
+    /// handle anything, and it does not mark the link ending (the keeper going stays reported). `true` if nothing
+    /// waits to be written (at once, with no backlog); `false` if the link is lost, which it returns at once, since
+    /// a lost link's backlog is never written, or if `wait` passed first.
+    pub(crate) fn flush(&self, wait: Duration) -> bool {
+        let deadline = Instant::now() + wait;
+        let backlog = &self.queue.backlog;
+        let mut count = backlog.count();
+        loop {
+            if self.is_lost() {
+                return false;
+            }
+            if *count == 0 {
+                return true;
+            }
+            let Some(left) = deadline.checked_duration_since(Instant::now()) else {
+                return false;
+            };
+            count = backlog
+                .sent
+                .wait_timeout(count, left)
+                .unwrap_or_else(PoisonError::into_inner)
+                .0;
+        }
+    }
+
     /// As an upgrade's new server, asks the keeper to pair this server with the running one (`TakeOver`), each
     /// window to relaunch as `client`, and waits up to `wait` for the answer.
     pub(crate) fn take_over(&self, client: Vec<u8>, wait: Duration) -> TakeOverAnswer {
@@ -526,6 +559,9 @@ fn write_loop(backlog: &Backlog, queued: &Receiver<Out>, loss: &Loss) {
         let borrowed: Vec<BorrowedFd<'_>> = fds.iter().map(AsFd::as_fd).collect();
         if let Err(e) = send(&backlog.stream, &msg, &borrowed) {
             fail(&backlog.stream, loss, &msg, &e);
+            // Under the lock, so a flush between its check of the loss and its wait does not miss the wake.
+            drop(backlog.count());
+            backlog.sent.notify_all();
             return;
         }
         drop(fds);
