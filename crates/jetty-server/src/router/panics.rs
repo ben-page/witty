@@ -239,13 +239,9 @@ fn command_window(msg: &ClientMsg, w: WindowId) -> Option<WindowId> {
     }
 }
 
-/// A panic's message, when it carries one.
+/// A panic's message, when it carries one ([`jetty_core::panic_text`]), else `(no message)`.
 pub(crate) fn panic_text(panic: &(dyn Any + Send)) -> &str {
-    panic
-        .downcast_ref::<&'static str>()
-        .copied()
-        .or_else(|| panic.downcast_ref::<String>().map(String::as_str))
-        .unwrap_or("(no message)")
+    jetty_core::panic_text(panic).unwrap_or("(no message)")
 }
 
 /// Runs `f`, containing a panic in it: logged at `error` with `what`. `None`
