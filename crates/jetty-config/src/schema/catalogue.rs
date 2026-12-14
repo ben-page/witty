@@ -277,6 +277,16 @@ fn set_choice<T: DeserializeOwned>(field: &mut T, v: &SettingValue) {
     }
 }
 
+/// A flags field's value: the file values of `set` it holds (`held`), in
+/// `set`'s order whatever the file's, so an untick and re-tick is no edit.
+fn flags(set: &[(&str, &str)], held: &[&str]) -> SettingValue {
+    let picked = set
+        .iter()
+        .filter(|(v, _)| held.contains(v))
+        .map(|(v, _)| (*v).to_owned());
+    SettingValue::List(picked.collect())
+}
+
 /// Sets a flags field from its file values, each through the loader's own
 /// parsing; a value it does not take changes nothing.
 fn set_flags<T: DeserializeOwned>(field: &mut Vec<T>, v: &SettingValue) {
@@ -331,6 +341,9 @@ const STATUS_SECS: Kind = Kind::Int {
     step: 1,
     unit: "s",
 };
+
+/// The menu chord modifiers, as `menus.chord_modifiers` offers them.
+const CHORD_MODIFIERS: &[(&str, &str)] = &[("ctrl", "Ctrl"), ("alt", "Alt")];
 
 /// Display names for [`crate::SCHEME_NAMES`], in its order.
 const SCHEMES: &[(&str, &str)] = &[
@@ -794,12 +807,12 @@ static ENTRIES: &[Entry] = &[
         category: Category::Keyboard,
         label: "Menu shortcut keys",
         hint: Some("Ctrl or Alt with a menu's letter opens it; neither turns them off"),
-        kind: Kind::Flags(&[("ctrl", "Ctrl"), ("alt", "Alt")]),
+        kind: Kind::Flags(CHORD_MODIFIERS),
         applies: Applies::Now,
         previews: false,
         read: |s| {
-            let names = s.menus.chord_modifiers.iter().map(|m| m.name().to_owned());
-            SettingValue::List(names.collect())
+            let held: Vec<&str> = s.menus.chord_modifiers.iter().map(|m| m.name()).collect();
+            flags(CHORD_MODIFIERS, &held)
         },
         write: |s, v| set_flags(&mut s.menus.chord_modifiers, v),
     },

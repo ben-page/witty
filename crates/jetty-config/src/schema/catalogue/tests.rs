@@ -821,6 +821,49 @@ fn flags_load_in_set_order() {
 }
 
 #[test]
+fn flags_read_in_set_order_whatever_the_file_s_order() {
+    let e = entry("menus.chord_modifiers").unwrap();
+    let s = load_text("[menus]\nchord_modifiers = [\"alt\", \"ctrl\"]\n").unwrap();
+    assert_eq!(e.read(&s), list(&["ctrl", "alt"]));
+    let mut written = Settings::default();
+    e.write(&mut written, &list(&["alt", "ctrl"]));
+    assert_eq!(e.read(&written), list(&["ctrl", "alt"]));
+}
+
+/// The file value of every chord modifier the loader knows. Exhaustive, so
+/// a new modifier fails to compile here until the entry's flags offer it.
+fn modifier_name(m: crate::ChordModifier) -> &'static str {
+    match m {
+        crate::ChordModifier::Ctrl => "ctrl",
+        crate::ChordModifier::Alt => "alt",
+    }
+}
+
+#[test]
+fn flags_match_the_loader() {
+    let e = entry("menus.chord_modifiers").unwrap();
+    let Kind::Flags(flags) = e.kind else {
+        panic!("menus.chord_modifiers is a set of flags");
+    };
+    let listed: BTreeSet<&str> = flags.iter().map(|(v, _)| *v).collect();
+    let known: BTreeSet<&str> = [crate::ChordModifier::Ctrl, crate::ChordModifier::Alt]
+        .into_iter()
+        .map(modifier_name)
+        .collect();
+    assert_eq!(listed, known);
+    for value in &listed {
+        let s = load_with(e, &list(&[value])).unwrap_or_else(|err| panic!("{value}: {err}"));
+        assert_eq!(e.read(&s), list(&[value]));
+    }
+    let err = load_with(e, &list(&["nope"])).unwrap_err().to_string();
+    let (_, expected) = err
+        .split_once("expected ")
+        .expect("the loader lists its values");
+    let accepted: BTreeSet<&str> = expected.split('`').skip(1).step_by(2).collect();
+    assert_eq!(listed, accepted, "{err}");
+}
+
+#[test]
 fn check_gives_the_loader_message() {
     let d = Settings::default();
     for e in entries() {
