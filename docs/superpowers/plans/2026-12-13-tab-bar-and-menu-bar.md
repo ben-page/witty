@@ -411,3 +411,52 @@ MenuPosition, cx, mode, highlight, events) -> (Option<MenuPick>, Drawn)`, with `
       (`git -C ~/Solutions/jetty worktree remove ~/Solutions/jetty-tab-bar-and-menu-bar`,
       `git -C ~/Solutions/jetty branch -d plan/tab-bar-and-menu-bar`; never `--force`). Re-read `git status` in the
       primary clone before reporting.
+
+## Ledger of rulings
+
+Executed 2026-12-13 in `~/Solutions/jetty-tab-bar-and-menu-bar`, subagent-driven. Branch started at `6e3518c0`;
+rebased onto `24aea4f2` (plan 3, small editors, landed first: merged `jetty-config` exports, catalogue imports and the
+dialog controls' module doc) and then onto `953056e6` (docs only).
+
+Gates (`scripts/check.sh`): at `6e3518c0` cargo Passed: 5538, Failed: 0 (37 ignored), scripts Passed: 232, Failed: 0,
+`jetty-ui` tests listed: 1587. At the final code head (before the last doc-only commit and the docs-only rebase) cargo
+Passed: 5654, Failed: 0 (37 ignored), scripts Passed: 232, Failed: 0; `jetty-ui` tests listed after the first rebase:
+1669. `scripts/land.sh` gates the landed head again.
+
+Rulings (deviation — reason — cost if wrong):
+
+- R1: Tabs & Windows rows run `tabs.position`, Longest tab, Mouse wheel switches tabs, Menu bar position. — Tasks 5
+  and 6 both said "after `tabs.max_width_px`"; tab rows stay together. — A row swap.
+- R2: the controller ran Task 1's pre-flight itself. — Greps only. — None.
+- R3: Task 2 also updated the shortcut-count assertion (43 → 41) and the `built_in_letters_are_pinned` snapshot. —
+  Both follow from removing two menu entries. — None.
+- R4: the title keeps a floor beside a branch label: at least `min(title_w, TAB_MAX_WIDTH_MIN − FIXED_W)` (42 points);
+  the label gets the rest, and when not even "…" fits the label is dropped and the title takes the whole room. — The
+  spec's "the low end still shows the markers and a few characters" binds over the plan's even split, which showed a
+  lone "…" at 96 beside a long branch. — At the 96 minimum a long branch label is always dropped; one constant.
+- R5/R7: the workspace switcher stays egui's `ComboBox`; its bottom-bar test pins only "inside the window". — The
+  spec fixes the tab bar's drop-downs only "if they open off-screen"; its list covering the first tab's corner
+  (32×12 points) happens at either bar position and already did on `main`. — The list covers the bottom menu bar's
+  first titles while open.
+- R6: title menus open with `Popup::menu(&response).align(TOP_START)` and an anchor reaching the bar's top (egui's own
+  flip left the menu 6.3 points over the bar); in menu mode upward submenus align `RIGHT_END`; the upward list cap is
+  the room above the entry. Known limit: a submenu opened by the mouse is placed by egui's `SubMenu`, which tries
+  `RIGHT_START` against the window only, so one that fits below its entry covers the bottom strips. — egui's
+  `SubMenu` takes no alignment. — Review Focus 3 ("above the bar") holds for menu mode and long lists only.
+- R8/R10: the wheel keeps its in-flight picks (up to eight, no allocation) and takes the server's answers in order: an
+  answer retires that pick and every earlier one, an answer to a dropped pick is counted off, and any other tab, a
+  bar click or leaving the bar forgets them. — The plan's single pending pick lost notches and stepped back when
+  answers trailed by more than a frame. — Residual: during a spin more than eight notches ahead of the server, a tab
+  picked by a key with the pointer over the bar is read as a dropped pick's answer.
+- R9: any sideways-dominant or modified wheel event in a frame drops the wheel's fraction. — A touchpad's sideways
+  swipe must never switch tabs. — A diagonal touchpad scroll loses up to one notch's fraction (not tried on hardware).
+- R11: in Wrap style every tab is capped at `last_width − GAP`. — The "+ ▾" buttons covered a lone long last tab's
+  status marker; one cap keeps a tab's width independent of its row. — Wrap tabs on full rows are a little narrower
+  than their row allows.
+- R12: the Longest tab slider's rail is the bar's fill and its trail the quiet button fill. — egui's stock selection
+  colour broke "quiet fills". — An owner look may want other greys.
+- R13: the final review's "unreachable" Recently closed arm in `overview/card.rs` stays. — It is reached through the
+  older build's rows in the status view; removing it took a gap away. — None (`main`'s behaviour).
+
+Findings: the TOML integer `300` loads for `tabs.max_width_px`; `TabBarCache::area` is an `Option<Rect>` (egui's
+`Rect` has no `Default`).
