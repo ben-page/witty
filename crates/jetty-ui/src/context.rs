@@ -1,5 +1,5 @@
-//! What a tab shows of its focused terminal's git context: a branch label
-//! and a per-repo tint.
+//! What a tab shows of its focused terminal's git context: a branch label,
+//! a per-repo tint, and the repo's name and path for its tooltip.
 //!
 //! Pure: the server sends each terminal's context in `WorkspaceView`; the
 //! client never reads git or the filesystem. Decorations are computed when a
@@ -57,6 +57,11 @@ pub struct TabDeco {
     pub branch: Option<String>,
     /// The repo tint, if the focused terminal is in a repository.
     pub tint: Option<Rgb>,
+    /// The repo's name, if the focused terminal is in a repository.
+    pub repo_name: Option<String>,
+    /// The repo's path, if the focused terminal is in a repository: its
+    /// worktree's root, or the repo's git directory when it has none.
+    pub repo_path: Option<String>,
 }
 
 /// Refills `out` with one [`TabDeco`] per tab of `ws`, from each tab's
@@ -73,6 +78,8 @@ pub fn tab_decos(ws: &WorkspaceView, palette: &[Rgb; 16], out: &mut Vec<TabDeco>
             Some(c) => TabDeco {
                 branch: branch_label(&c.branch),
                 tint: Some(palette[tint_slot(&c.repo)]),
+                repo_name: Some(c.repo_name.to_string()),
+                repo_path: Some(c.worktree.as_ref().unwrap_or(&c.repo).to_string()),
             },
             None => TabDeco::default(),
         }
@@ -175,6 +182,8 @@ mod tests {
             vec![TabDeco {
                 branch: Some("dev".into()),
                 tint: Some(palette()[tint_slot(repo)]),
+                repo_name: Some("name-of-main".into()),
+                repo_path: Some(repo.into()),
             }]
         );
     }
@@ -207,6 +216,8 @@ mod tests {
         assert_eq!(out.len(), 2);
         assert!(out[0].tint.is_some());
         assert_eq!(out[0].tint, out[1].tint);
+        // The path is the worktree's, where there is one.
+        assert_eq!(out[1].repo_path.as_deref(), Some("/wt"));
     }
 
     #[test]
@@ -216,7 +227,8 @@ mod tests {
         ws.tabs = [tab(1), tab(9)].into();
         let mut out = vec![TabDeco {
             branch: Some("stale".into()),
-            tint: None,
+            repo_name: Some("stale".into()),
+            ..TabDeco::default()
         }];
         tab_decos(&ws, &palette(), &mut out);
         assert_eq!(out, vec![TabDeco::default(); 2]);

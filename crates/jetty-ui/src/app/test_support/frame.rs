@@ -102,6 +102,28 @@ pub(in crate::app) fn text(out: &FullOutput, text: &str) -> (std::sync::Arc<Gall
 /// The button labelled `label`: the smallest drawn rect around its text.
 pub(in crate::app) fn button(out: &FullOutput, label: &str) -> Rect {
     let (_, inside) = text(out, label);
+    around(out, inside, label)
+}
+
+/// The button labelled `label` inside `area`, where other buttons share its
+/// label (every tab has a `×`): the smallest drawn rect around its text.
+pub(in crate::app) fn button_in(out: &FullOutput, label: &str, area: Rect) -> Rect {
+    let inside = shapes(out)
+        .into_iter()
+        .find_map(|s| match s {
+            Shape::Text(t) if t.galley.text() == label => {
+                let r = t.galley.rect.translate(t.pos.to_vec2());
+                area.contains_rect(r).then_some(r)
+            }
+            _ => None,
+        })
+        .unwrap_or_else(|| panic!("{label:?} is drawn in {area:?}"));
+    around(out, inside, label)
+}
+
+/// The smallest drawn rect around `inside`, the text of the button
+/// labelled `label`.
+fn around(out: &FullOutput, inside: Rect, label: &str) -> Rect {
     shapes(out)
         .into_iter()
         .filter_map(|s| match s {

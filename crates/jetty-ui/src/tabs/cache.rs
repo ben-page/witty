@@ -4,23 +4,29 @@
 //! ([`tab_rows_into`]), both pure and tested.
 
 use egui::{Color32, FontId, TextStyle, Ui};
-use jetty_config::{TAB_MAX_WIDTH_MIN, TabStyle};
+use jetty_config::{RepoMarker, TAB_MAX_WIDTH_MIN, TabStyle};
 use jetty_protocol::{TabId, TabView};
 
-use super::{GAP, MARK_W, PAD, TINT_W, TabBarCache, TabBarModel};
+use super::{
+    CLOSE_GAP, CLOSE_INSET, CLOSE_S, DOT_W, GAP, MARK_GAP, MARK_W, PAD, TabBarCache, TabBarModel,
+};
 use crate::chrome;
 use crate::context::TabDeco;
 use crate::new_button::{PINNED_W, button_width};
 use crate::tab_drag::Bounds;
 
-/// A tab's fixed parts, in points: the padding each side, the tint dot's
-/// room and the marker's. The rest of the longest tab is its text room.
-pub(super) const FIXED_W: f32 = 2.0 * PAD + MARK_W + TINT_W;
+/// A tab's fixed parts, in points, its repo shown by `marker`: the padding
+/// left of the status slot, the slot and its gap, the repo dot's room (dot
+/// mode) and the close button with its gap and inset. The rest of the
+/// longest tab is its text room.
+pub(super) const fn fixed_w(marker: RepoMarker) -> f32 {
+    PAD + MARK_W + MARK_GAP + dot_w(marker) + CLOSE_GAP + CLOSE_S + CLOSE_INSET
+}
 
 /// The least text room a title keeps beside a branch label (when it needs
-/// that much): the whole text room at the narrowest longest tab, so even
-/// there a tab shows a few characters of its title.
-pub(super) const TITLE_FLOOR: f32 = TAB_MAX_WIDTH_MIN - FIXED_W;
+/// that much): the whole text room at the narrowest longest tab in dot mode,
+/// so even there a tab shows a few characters of its title.
+pub(super) const TITLE_FLOOR: f32 = TAB_MAX_WIDTH_MIN - fixed_w(RepoMarker::Dot);
 
 /// How a tab's text room `budget` is shared between a title `title_w` wide
 /// and a branch label `branch_w` wide (its `PAD / 2` lead included; 0
@@ -66,11 +72,13 @@ impl TabBarCache {
     /// Brings the titles, branch labels and widths up to date with `tabs`
     /// and their branch labels in `decos` (one per tab; a missing one has
     /// no label), each tab at most `max_width` wide (the longest tab in
-    /// effect): its text room, `max_width` less [`FIXED_W`], is shared by
+    /// effect) and reserving the room `marker` takes (see [`tab_width`]):
+    /// its text room, `max_width` less [`fixed_w`], is shared by
     /// [`split_room`], and the title and label are cut to their rooms.
-    /// `font_key` is a hash of what a measurement depends on besides the
-    /// text; `measure` gives a text's width and `glyph` a character's (the
-    /// text is cut by it), and both run only when something changed.
+    /// `font_key` is a hash of what a width depends on besides the text,
+    /// `marker` included (see [`font_hash`]); `measure` gives a text's width
+    /// and `glyph` a character's (the text is cut by it), and both run only
+    /// when something changed.
     /// Returns whether anything was recomputed.
     pub fn refresh(
         &mut self,
@@ -78,6 +86,7 @@ impl TabBarCache {
         decos: &[TabDeco],
         font_key: u64,
         max_width: f32,
+        marker: RepoMarker,
         mut measure: impl FnMut(&str) -> f32,
         glyph: impl Fn(char) -> f32,
     ) -> bool {
@@ -104,7 +113,7 @@ impl TabBarCache {
         self.titles.resize_with(tabs.len(), String::new);
         self.branches.resize_with(tabs.len(), String::new);
         self.widths.clear();
-        let budget = max_width - FIXED_W;
+        let budget = max_width - fixed_w(marker);
         let cuts = self.titles.iter_mut().zip(&mut self.branches);
         for (i, ((title, label), t)) in cuts.zip(tabs).enumerate() {
             let shown = if t.title.is_empty() {
@@ -131,7 +140,7 @@ impl TabBarCache {
                 PAD / 2.0 + measure(label)
             };
             self.widths
-                .push(tab_width(measure(title) + label_w).min(max_width + GAP));
+                .push(tab_width(measure(title) + label_w, marker).min(max_width + GAP));
         }
         true
     }
@@ -154,7 +163,7 @@ impl TabBarCache {
             (w, w)
         };
         let measure = measure_font(ui.style());
-        let font_key = font_hash(&measure, ui.ctx().pixels_per_point());
+        let font_key = font_hash(&measure, ui.ctx().pixels_per_point(), model.repo_marker);
         // No tab runs past the row's edge, whatever the setting. In Wrap
         // style that is the bottom row beside the "+" and "▾" for every
         // tab: any tab may end the list, alone on that row, and a tab's
@@ -173,6 +182,7 @@ impl TabBarCache {
             model.decos,
             font_key,
             model.max_width.min(row),
+            model.repo_marker,
             |t| text_width(ui, t, &measure),
             |c| char_width(ui, c, &measure),
         );
@@ -201,8 +211,9 @@ fn branch_of(decos: &[TabDeco], i: usize) -> Option<&str> {
     decos.get(i).and_then(|d| d.branch.as_deref())
 }
 
-/// What a tab's cached title and width depend on: not its status, since
-/// every tab reserves the marker's width (see [`tab_width`]).
+/// What a tab's cached title and width depend on: not its status or
+/// whether it has a repo, since every tab reserves the markers' width (see
+/// [`tab_width`]).
 fn tab_key(tab: &TabView, branch: Option<&str>) -> (TabId, usize, u64) {
     use std::hash::{Hash, Hasher};
     let mut h = std::collections::hash_map::DefaultHasher::new();
@@ -211,12 +222,15 @@ fn tab_key(tab: &TabView, branch: Option<&str>) -> (TabId, usize, u64) {
     (tab.id, tab.title.len(), h.finish())
 }
 
-fn font_hash(font: &FontId, pixels_per_point: f32) -> u64 {
+/// A hash of what every tab's width depends on besides its text: the
+/// font, the pixel density and the room the repo marker reserves.
+fn font_hash(font: &FontId, pixels_per_point: f32, marker: RepoMarker) -> u64 {
     use std::hash::{Hash, Hasher};
     let mut h = std::collections::hash_map::DefaultHasher::new();
     font.size.to_bits().hash(&mut h);
     font.family.hash(&mut h);
     pixels_per_point.to_bits().hash(&mut h);
+    dot_w(marker).to_bits().hash(&mut h);
     h.finish()
 }
 
@@ -227,13 +241,24 @@ pub(super) fn measure_font(style: &egui::Style) -> FontId {
     chrome::medium(TextStyle::Button.resolve(style).size)
 }
 
-/// A tab's width, gap included, for a title `text_w` wide. Every tab
-/// reserves room for the tint dot and a status marker (or the hover close
-/// button) whether they show or not, so none appearing, and no change
-/// of state, alters a tab's width: a wrapped row never gains or loses a tab,
-/// which would resize every terminal.
-pub(super) fn tab_width(text_w: f32) -> f32 {
-    text_w + 2.0 * PAD + GAP + MARK_W + TINT_W
+/// A tab's width, gap included, for a title (and branch label) `text_w`
+/// wide, its repo shown by `marker`. Every tab reserves room for the status
+/// slot, the close button and, in dot mode, the repo dot, whether a status
+/// or a repo shows or not, so none appearing, and no change of state,
+/// alters a tab's width: a wrapped row never gains or loses a tab, which
+/// would resize every terminal.
+pub(super) fn tab_width(text_w: f32, marker: RepoMarker) -> f32 {
+    text_w + fixed_w(marker) + GAP
+}
+
+/// The room `marker` reserves after the title: the dot's in dot mode; the
+/// underline runs along the bottom edge and takes none.
+const fn dot_w(marker: RepoMarker) -> f32 {
+    match marker {
+        RepoMarker::Underline => 0.0,
+        // Dot, and any marker added later until it is drawn.
+        _ => DOT_W,
+    }
 }
 
 fn text_width(ui: &Ui, text: &str, font: &FontId) -> f32 {

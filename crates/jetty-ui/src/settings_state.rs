@@ -18,7 +18,7 @@
 //! `choices` is the menu's and the drag's choices (and the zoom), `save` the
 //! dialog's pending Save with [`PendingSave`].
 
-use jetty_config::{FileRead, Settings, TabPosition, TabStyle};
+use jetty_config::{FileRead, RepoMarker, Settings, TabPosition, TabStyle};
 
 use crate::settings_port::SettingsPort;
 
@@ -160,6 +160,11 @@ impl SettingsState {
     /// The window's tab style.
     pub(crate) fn tab_style(&self) -> TabStyle {
         self.get().tabs.style
+    }
+
+    /// How the window's tabs mark their repo.
+    pub(crate) fn tab_repo_marker(&self) -> RepoMarker {
+        self.get().tabs.repo_marker
     }
 
     /// The window's tab position.

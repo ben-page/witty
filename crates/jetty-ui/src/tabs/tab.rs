@@ -1,10 +1,18 @@
-//! One tab: its face, its marker and hover close button, and its place in
-//! the bar (clicks, drag payload, menu and accessibility label).
+//! One tab: its face (status marker, title, branch label, repo marker and
+//! close button) and its place in the bar (clicks, drag payload, menu,
+//! tooltips and accessibility label).
 
-use egui::{Align2, CornerRadius, FontId, Painter, Pos2, Rect, Sense, Ui, pos2, vec2};
+use std::ops::RangeInclusive;
+
+use egui::{Align2, CornerRadius, FontId, Painter, Pos2, Rect, Sense, Stroke, StrokeKind, Ui};
+use egui::{pos2, vec2};
+use jetty_config::RepoMarker;
 use jetty_protocol::TabId;
 
-use super::{MARK_W, PAD, Placed, RADIUS, TAB_H, TINT_D, TINT_W, TabDrag, TabFace, TabInput};
+use super::{
+    CLOSE_GAP, CLOSE_INSET, CLOSE_S, EDGE_W, MARK_GAP, MARK_W, PAD, Placed, RADIUS, TAB_H, TINT_D,
+    TabDrag, TabFace, TabInput, UNDERLINE_H, UNDERLINE_HOVER,
+};
 use crate::chrome::{self, ChromeColors};
 use crate::command::{Command, WindowFacts};
 use crate::menus::tab_menu;
@@ -12,49 +20,157 @@ use crate::status::Marker;
 
 /// Radius of a status marker's circle (a small one is smaller).
 const MARK_R: f32 = 4.0;
+/// Corner radius of the close button's hover fill.
+const CLOSE_RADIUS: u8 = 5;
 
-/// The rect the status marker and the hover close button share: the
-/// right end of `tab`, inside [`PAD`].
-pub(super) fn marker_slot(tab: Rect) -> Rect {
-    Rect::from_center_size(
-        pos2(tab.right() - PAD - MARK_W / 2.0, tab.center().y),
+/// The status slot: the left end of `tab`, inside [`PAD`]. Every tab
+/// reserves it, so a status appearing moves nothing.
+pub(super) fn status_slot(tab: Rect) -> Rect {
+    Rect::from_min_size(
+        pos2(tab.left() + PAD, tab.center().y - MARK_W / 2.0),
         vec2(MARK_W, MARK_W),
     )
 }
 
-/// A tab's accessibility label and tooltip: its full title, then its
-/// status and status message. Built only when asked for: the tooltip while
-/// hovered, the label when an accessibility tree is being produced.
-fn describe_tab(resp: &egui::Response, tab: &TabInput<'_>) {
-    let marker = tab.face.marker;
-    resp.widget_info(|| {
-        let label = match marker {
-            Some(m) => match tab.message {
-                Some(msg) => format!("{}, {}: {msg}", tab.full_title, m.label),
-                None => format!("{}, {}", tab.full_title, m.label),
-            },
-            None => tab.full_title.to_owned(),
-        };
-        egui::WidgetInfo::labeled(egui::Role::Button, true, label)
-    });
-    if tab.face.title != tab.full_title || marker.is_some() {
-        resp.clone().on_hover_ui(|ui| {
-            if tab.face.title != tab.full_title {
-                ui.label(tab.full_title);
-            }
-            if let Some(m) = marker {
-                match tab.message {
-                    Some(msg) => ui.label(format!("{}: {msg}", m.label)),
-                    None => ui.label(m.label),
-                };
-            }
-        });
+/// Where `tab`'s title starts: past the status slot.
+fn title_left(tab: Rect) -> f32 {
+    tab.left() + PAD + MARK_W + MARK_GAP
+}
+
+/// The close button: a square at the right end of `tab`, as far from its
+/// right edge as from its top and bottom.
+pub(super) fn close_rect(tab: Rect) -> Rect {
+    Rect::from_center_size(
+        pos2(tab.right() - CLOSE_INSET - CLOSE_S / 2.0, tab.center().y),
+        vec2(CLOSE_S, CLOSE_S),
+    )
+}
+
+/// The centre of the repo dot: just before the close button.
+fn dot_center(tab: Rect) -> Pos2 {
+    pos2(
+        close_rect(tab).left() - CLOSE_GAP - TINT_D / 2.0,
+        tab.center().y,
+    )
+}
+
+/// The underline's extent across `tab`: inset from the rounded corners.
+fn underline_x(tab: Rect) -> RangeInclusive<f32> {
+    let inset = f32::from(RADIUS);
+    tab.left() + inset..=tab.right() - inset
+}
+
+/// The repo underline: along the inside of `tab`'s bottom edge.
+fn underline_rect(tab: Rect) -> Rect {
+    let bottom = tab.bottom() - EDGE_W;
+    Rect::from_x_y_ranges(underline_x(tab), bottom - UNDERLINE_H..=bottom)
+}
+
+/// The part of `tab` that is its repo marker's, for the marker's tooltip:
+/// a square around the dot, or the strip along the bottom edge that holds
+/// the underline. Only a tab whose terminal is in a repo draws the marker.
+pub(super) fn repo_marker_area(tab: Rect, marker: RepoMarker) -> Rect {
+    match marker {
+        RepoMarker::Underline => Rect::from_x_y_ranges(
+            underline_x(tab),
+            tab.bottom() - UNDERLINE_HOVER..=tab.bottom(),
+        ),
+        // Dot, and any marker added later until it is drawn.
+        _ => Rect::from_center_size(dot_center(tab), vec2(MARK_W, MARK_W)),
     }
 }
 
-/// The font of a tab's title, and of the hover `×` beside it, so the glyph
-/// has the title's weight: Inter Medium on the active tab, `font` (regular)
-/// on the others.
+/// What the pointer is on, for a tab's tooltip.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Pointed {
+    /// The status marker.
+    Status,
+    /// The repo marker.
+    Repo,
+    /// Anywhere else on the tab (the close button included).
+    Tab,
+}
+
+/// What the pointer at `pos` is on, on `tab` at `rect` whose part in view
+/// is `visible`: a marker only where the tab draws one.
+fn pointed(tab: &TabFace<'_>, rect: Rect, visible: Rect, pos: Option<Pos2>) -> Pointed {
+    let Some(p) = pos.filter(|p| visible.contains(*p)) else {
+        return Pointed::Tab;
+    };
+    if tab.marker.is_some() && status_slot(rect).contains(p) {
+        Pointed::Status
+    } else if tab.deco.tint.is_some()
+        && !close_rect(rect).contains(p)
+        && repo_marker_area(rect, tab.repo).contains(p)
+    {
+        Pointed::Repo
+    } else {
+        Pointed::Tab
+    }
+}
+
+/// A tab's accessibility label (its full title, then its status and status
+/// message, then its repo) and its tooltip, which names what the pointer
+/// is on (`pointed`): over the status marker the status and its message,
+/// over the repo marker the repo's name and path, elsewhere the full title
+/// when it is cut and the status. Built only when asked for: the tooltip
+/// while it shows, the label when an accessibility tree is being produced.
+fn describe_tab(resp: &egui::Response, tab: &TabInput<'_>, pointed: Pointed) {
+    let (marker, deco) = (tab.face.marker, tab.face.deco);
+    resp.widget_info(|| {
+        let mut label = tab.full_title.to_owned();
+        if let Some(m) = marker {
+            label.push_str(", ");
+            label.push_str(m.label);
+            if let Some(msg) = tab.message {
+                label.push_str(": ");
+                label.push_str(msg);
+            }
+        }
+        if let Some(repo) = &deco.repo_name {
+            label.push_str(", repo ");
+            label.push_str(repo);
+        }
+        egui::WidgetInfo::labeled(egui::Role::Button, true, label)
+    });
+    let cut = tab.face.title != tab.full_title;
+    let status_tip = |ui: &mut Ui, m: Marker| match tab.message {
+        Some(msg) => ui.label(format!("{}: {msg}", m.label)),
+        None => ui.label(m.label),
+    };
+    match (pointed, marker) {
+        (Pointed::Status, Some(m)) => {
+            resp.clone().on_hover_ui(|ui| {
+                status_tip(ui, m);
+            });
+        }
+        (Pointed::Repo, _) => {
+            resp.clone().on_hover_ui(|ui| {
+                if let Some(name) = &deco.repo_name {
+                    ui.label(name);
+                }
+                if let Some(path) = &deco.repo_path {
+                    ui.label(path);
+                }
+            });
+        }
+        _ if cut || marker.is_some() => {
+            resp.clone().on_hover_ui(|ui| {
+                if cut {
+                    ui.label(tab.full_title);
+                }
+                if let Some(m) = marker {
+                    status_tip(ui, m);
+                }
+            });
+        }
+        _ => {}
+    }
+}
+
+/// The font of a tab's title, and of the `×` of its close button, so the
+/// glyph has the title's weight: Inter Medium on the active tab, `font`
+/// (regular) on the others.
 pub(super) fn title_font(active: bool, font: &FontId) -> FontId {
     if active {
         chrome::medium(font.size)
@@ -63,8 +179,9 @@ pub(super) fn title_font(active: bool, font: &FontId) -> FontId {
     }
 }
 
-/// Paints a tab's fill, tint dot, title and branch label.
-pub(super) fn paint_tab_face(
+/// Paints a tab's bordered fill, status marker, title, branch label and
+/// repo marker.
+fn paint_tab_face(
     painter: &Painter,
     rect: Rect,
     tab: &TabFace<'_>,
@@ -72,34 +189,36 @@ pub(super) fn paint_tab_face(
     font: &FontId,
     colors: &ChromeColors,
 ) {
-    // Every tab is a pill: rest, hover and selected each have their own fill,
-    // and the text is guarded against it (`tab_text` on the first two).
-    let fill = if tab.active {
-        colors.tab_active
+    // Every tab is a bordered pill: rest, hover and selected each have their
+    // own fill and edge, and the text is guarded against the fill
+    // (`tab_text` on the first two).
+    let (fill, edge) = if tab.active {
+        (colors.tab_active, colors.tab_active_edge)
     } else if hovered {
-        colors.tab_hover
+        (colors.tab_hover, colors.tab_hover_edge)
     } else {
-        colors.tab
+        (colors.tab, colors.tab_edge)
     };
     let (title_color, second_color) = if tab.active {
         (colors.strong, colors.text)
     } else {
         (colors.tab_text, colors.tab_text)
     };
-    let title_font = title_font(tab.active, font);
-    painter.rect_filled(rect, CornerRadius::same(RADIUS), fill);
-    if let Some(t) = tab.deco.tint {
-        painter.circle_filled(
-            pos2(rect.left() + PAD + TINT_D / 2.0, rect.center().y),
-            TINT_D / 2.0,
-            chrome::color32(t),
-        );
+    painter.rect(
+        rect,
+        CornerRadius::same(RADIUS),
+        fill,
+        Stroke::new(EDGE_W, edge),
+        StrokeKind::Inside,
+    );
+    if let Some(m) = &tab.marker {
+        draw_marker(painter, status_slot(rect), m);
     }
     let title_rect = painter.text(
-        pos2(rect.left() + PAD + TINT_W, rect.center().y),
+        pos2(title_left(rect), rect.center().y),
         Align2::LEFT_CENTER,
         tab.title,
-        title_font.clone(),
+        title_font(tab.active, font),
         title_color,
     );
     if let Some(branch) = tab.branch {
@@ -111,18 +230,65 @@ pub(super) fn paint_tab_face(
             second_color,
         );
     }
+    if let Some(t) = tab.deco.tint {
+        let tint = chrome::color32(t);
+        match tab.repo {
+            RepoMarker::Underline => {
+                painter.rect_filled(underline_rect(rect), CornerRadius::same(1), tint);
+            }
+            // Dot, and any marker added later until it is drawn.
+            _ => {
+                painter.circle_filled(dot_center(rect), TINT_D / 2.0, tint);
+            }
+        }
+    }
 }
 
-/// Whether the pointer at `pos` (if there is one) is on the marker `slot`:
-/// the hover close button's highlight and its click share this test.
-fn on_slot(slot: Rect, pos: Option<egui::Pos2>) -> bool {
-    pos.is_some_and(|p| slot.contains(p))
+/// Paints `rect`'s close button, shown on every tab: the `×` in the title's
+/// font (see [`title_font`]) in `text`; under the pointer (`hot`), in
+/// `strong` on a rounded `close_hover` fill.
+fn paint_close(
+    painter: &Painter,
+    rect: Rect,
+    active: bool,
+    hot: bool,
+    font: &FontId,
+    colors: &ChromeColors,
+) {
+    let close = close_rect(rect);
+    let color = if hot {
+        painter.rect_filled(close, CornerRadius::same(CLOSE_RADIUS), colors.close_hover);
+        colors.strong
+    } else {
+        colors.text
+    };
+    painter.text(
+        close.center(),
+        Align2::CENTER_CENTER,
+        "×",
+        title_font(active, font),
+        color,
+    );
 }
 
-/// What a click at `pos` on `tab` does: close it if the pointer is on the
-/// marker `slot` (the hover close button), otherwise select it.
-pub(super) fn click_command(tab: TabId, slot: Rect, pos: Option<egui::Pos2>) -> Command {
-    if on_slot(slot, pos) {
+/// Whether the pointer at `pos` (if there is one) is on `area`: the close
+/// button's highlight and its click share this test.
+fn is_on(area: Rect, pos: Option<Pos2>) -> bool {
+    pos.is_some_and(|p| area.contains(p))
+}
+
+/// The part of `rect`'s close button in view, `visible` being the part of
+/// the tab in view: none of it when the button is scrolled out of sight or
+/// under the new-tab buttons.
+fn close_in_view(rect: Rect, visible: Rect) -> Rect {
+    visible_part(close_rect(rect), visible)
+}
+
+/// What a click at `pos` on `tab`, at `rect` with the part `visible` in
+/// view, does: close it if the pointer is on the part of the close button
+/// in view, otherwise select it.
+pub(super) fn click_command(tab: TabId, rect: Rect, visible: Rect, pos: Option<Pos2>) -> Command {
+    if is_on(close_in_view(rect, visible), pos) {
         Command::CloseTab(tab)
     } else {
         Command::SelectTab(tab)
@@ -153,10 +319,10 @@ fn next_shape(ui: &Ui) -> usize {
 }
 
 /// Places one tab and paints it where it rests (see [`super::drag`] for moving
-/// it): takes its space, clicks, drag, menu and accessibility label.
-/// `hover` is the pointer, for the hover close button; `tab_facts` aims
-/// the window's facts at a tab, for its menu. Returns where it went and the
-/// command given to it, if any.
+/// it): takes its space, clicks, drag, menu, tooltip and accessibility
+/// label. `hover` is the pointer, for the close button's highlight and the
+/// tooltip; `tab_facts` aims the window's facts at a tab, for its menu.
+/// Returns where it went and the command given to it, if any.
 pub(super) fn place_tab<'a>(
     ui: &mut Ui,
     tab: &TabInput<'_>,
@@ -174,26 +340,27 @@ pub(super) fn place_tab<'a>(
     }
     let resp = ui.interact(rect, tab_widget_id(tab.id), Sense::CLICK | Sense::DRAG);
     let start = next_shape(ui);
+    let hot = resp.hovered() && is_on(close_in_view(rect, visible), hover);
     paint_tab(
         ui.painter(),
         rect,
         &tab.face,
         resp.hovered(),
-        hover,
+        hot,
         font,
         colors,
     );
     let shapes = (start, next_shape(ui));
-    let slot = marker_slot(rect);
     let mut picked = None;
     if resp.clicked() {
-        picked = Some(click_command(tab.id, slot, resp.interact_pointer_pos()));
+        let at = resp.interact_pointer_pos();
+        picked = Some(click_command(tab.id, rect, visible, at));
     }
     if resp.middle_clicked() {
         picked = Some(Command::CloseTab(tab.id));
     }
     resp.dnd_set_drag_payload(TabDrag { tab: tab.id });
-    describe_tab(&resp, tab);
+    describe_tab(&resp, tab, pointed(&tab.face, rect, visible, hover));
     let styles = chrome::menu_styles(ui.ctx(), colors);
     egui::Popup::context_menu(&resp)
         .style(styles.popup.clone())
@@ -210,42 +377,25 @@ pub(super) fn place_tab<'a>(
     (placed, picked)
 }
 
-/// Paints a tab at `rect`: its face, then the hover close button when
-/// `hovered` (highlighted with the pointer, at `hover_pos`, on it) or its
-/// status marker.
-fn paint_tab(
+/// Paints a tab at `rect`: its face (with the hover fill when `hovered`),
+/// then its close button, highlighted when `hot` (the pointer is on it).
+pub(super) fn paint_tab(
     painter: &Painter,
     rect: Rect,
     face: &TabFace<'_>,
     hovered: bool,
-    hover_pos: Option<Pos2>,
+    hot: bool,
     font: &FontId,
     colors: &ChromeColors,
 ) {
     paint_tab_face(painter, rect, face, hovered, font, colors);
-    let slot = marker_slot(rect);
-    if hovered {
-        let color = if on_slot(slot, hover_pos) {
-            colors.strong
-        } else {
-            colors.text
-        };
-        painter.text(
-            slot.center(),
-            Align2::CENTER_CENTER,
-            "×",
-            title_font(face.active, font),
-            color,
-        );
-    } else if let Some(m) = &face.marker {
-        draw_marker(painter, slot, m);
-    }
+    paint_close(painter, rect, face.active, hot, font, colors);
 }
 
-/// Draws a status marker centred in `slot` (see [`marker_slot`]): a filled
+/// Draws a status marker centred in `slot` (see [`status_slot`]): a filled
 /// circle or a ring, smaller for New output. Painter shapes only, never
 /// animated.
-pub(super) fn draw_marker(painter: &egui::Painter, slot: Rect, m: &Marker) {
+fn draw_marker(painter: &Painter, slot: Rect, m: &Marker) {
     let center = slot.center();
     if m.small {
         painter.circle_filled(center, MARK_R * 0.5, m.color);

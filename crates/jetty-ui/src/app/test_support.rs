@@ -54,7 +54,8 @@ mod pointer;
 pub(super) use fakes::{DesktopCall, FakeDesktop, FakeFiles, NoStore, SavesTo};
 use frame::settled_ctx;
 pub(super) use frame::{
-    FrameIn, button, callback_rects, dialog_rect, frame_instant, shapes, shown, text, window,
+    FrameIn, button, button_in, callback_rects, dialog_rect, frame_instant, shapes, shown, text,
+    window,
 };
 
 /// The pane area every test app lays out: 1200 × 800 points at the origin.

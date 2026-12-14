@@ -165,15 +165,16 @@ pub enum TabPosition {
 }
 
 /// The narrowest longest tab ([`TabSettings::max_width_px`]) the loader
-/// accepts, in points.
-pub const TAB_MAX_WIDTH_MIN: f32 = 96.0;
+/// accepts, in points: the tab's 77 fixed points and 42 of text room, a few
+/// characters of its title.
+pub const TAB_MAX_WIDTH_MIN: f32 = 119.0;
 /// The widest longest tab ([`TabSettings::max_width_px`]) the loader accepts,
 /// in points.
 pub const TAB_MAX_WIDTH_MAX: f32 = 1200.0;
 /// The default longest tab, in points: the 448-point title room that never
-/// cuts a 32-letter Latin title, plus the tab's 54 fixed points (padding and
-/// markers).
-pub const TAB_MAX_WIDTH_DEFAULT: f32 = 502.0;
+/// cuts a 32-letter Latin title, plus the tab's 77 fixed points (padding,
+/// status slot, repo dot and close button).
+pub const TAB_MAX_WIDTH_DEFAULT: f32 = 525.0;
 
 /// How a tab shows that its terminal is inside a git repo.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]

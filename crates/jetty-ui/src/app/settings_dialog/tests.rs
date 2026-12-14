@@ -483,6 +483,20 @@ fn a_new_windows_entry_shows_its_pill() {
     assert!(app.open_dialog(dialog_with(Settings::default(), |d| {
         d.category = Category::TabsAndWindows;
     })));
+    app.show_dialog(big(), 8, Vec::new());
+    // GPU is the category's last row: scroll the pane to its end.
+    let at = Pos2::new(pane_left(&app) + 100.0, dialog_rect(&app).center().y);
+    let wheel = vec![
+        Event::PointerMoved(at),
+        Event::MouseWheel {
+            unit: MouseWheelUnit::Point,
+            delta: egui::vec2(0.0, -2000.0),
+            phase: egui::TouchPhase::Move,
+            source: MouseWheelSource::Unknown,
+            modifiers: Modifiers::NONE,
+        },
+    ];
+    app.show_dialog(big(), 1, wheel);
     let out = app.show_dialog(big(), 8, Vec::new());
     let (_, label) = text(&out, "GPU");
     let (_, pill) = text(&out, "new windows");
@@ -657,7 +671,7 @@ fn rail(out: &egui::FullOutput, label: &str) -> Rect {
 fn the_longest_tab_slider_previews_and_cancel_restores() {
     let mut app = ClientApp::for_test();
     let before = app.settings.get().tabs.max_width_px;
-    assert_eq!(before, 502.0);
+    assert_eq!(before, 525.0);
     let open = dialog_with(app.settings.get().clone(), |d| {
         d.category = Category::TabsAndWindows;
     });
@@ -675,7 +689,7 @@ fn the_longest_tab_slider_previews_and_cancel_restores() {
         Pos2::new(rail.left() + 1.0, rail.center().y),
     );
     assert!(the_dialog(&mut app).draft.is_dirty());
-    assert_eq!(app.settings.get().tabs.max_width_px, 96.0, "previewed");
+    assert_eq!(app.settings.get().tabs.max_width_px, 119.0, "previewed");
     app.show_dialog(big(), 4, vec![crate::test_events::press(egui::Key::Escape)]);
     assert!(app.dialog.is_open(), "Escape asks first");
     click_button(&mut app, "Discard");
@@ -748,7 +762,7 @@ fn the_menu_bar_position_previews_and_cancel_restores() {
 
 #[test]
 fn the_longest_tab_slider_ends_where_the_other_controls_end() {
-    for width in [502.0, 96.0, 1200.0] {
+    for width in [525.0, 119.0, 1200.0] {
         let mut s = Settings::default();
         s.tabs.max_width_px = width;
         let open = dialog_with(s, |d| d.category = Category::TabsAndWindows);

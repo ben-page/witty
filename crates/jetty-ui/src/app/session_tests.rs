@@ -847,7 +847,7 @@ fn a_frame_runs_the_windows_order() {
     for _ in 0..2 {
         out = app.frame(FrameIn::idle().after(0.1));
     }
-    let close = super::test_support::button(&out, "×");
+    let close = super::test_support::button_in(&out, "×", app.panel_rect(term(1)));
     let scratch = app.mirror.scratch_rect().expect("the scratch terminal");
     assert!(scratch.contains_rect(close), "{close:?} under {scratch:?}");
     let at = close.center();

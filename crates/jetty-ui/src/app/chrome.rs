@@ -157,6 +157,7 @@ impl ClientApp {
             decos: self.mirror.tab_decos(),
             active: usize::try_from(ws.active_tab).unwrap_or(usize::MAX),
             style: self.settings.tab_style(),
+            repo_marker: self.settings.tab_repo_marker(),
             max_height,
             max_width: self.settings.get().tabs.max_width_px,
             wheel_switches: self.settings.get().tabs.wheel_switches,

@@ -1079,21 +1079,21 @@ fn activity_panel_settings_validate() {
 #[test]
 fn tab_settings_validate() {
     let dir = tempfile::tempdir().unwrap();
-    assert_eq!(Settings::default().tabs.max_width_px, 502.0);
+    assert_eq!(Settings::default().tabs.max_width_px, 525.0);
     assert_eq!(Settings::default().tabs.max_width_px, TAB_MAX_WIDTH_DEFAULT);
-    for (text, want) in [("96.0", 96.0), ("1200.0", 1200.0), ("300", 300.0)] {
+    for (text, want) in [("119.0", 119.0), ("1200.0", 1200.0), ("300", 300.0)] {
         let p = write(&dir, &format!("[tabs]\nmax_width_px = {text}\n"));
         let s = load_strict(&p).unwrap_or_else(|e| panic!("max_width_px = {text}: {e}"));
         assert_eq!(s.tabs.max_width_px, want, "max_width_px = {text}");
     }
-    for bad in ["95.9", "1200.5", "nan", "inf", "-502.0"] {
+    for bad in ["118.9", "1200.5", "nan", "inf", "-502.0"] {
         let p = write(&dir, &format!("[tabs]\nmax_width_px = {bad}\n"));
         match load_strict(&p).unwrap_err() {
             e @ ConfigError::Invalid { .. } => {
                 let message = e.message().unwrap_or_default();
                 assert!(
                     message.contains("tabs.max_width_px")
-                        && message.contains("is out of range 96.0..=1200.0"),
+                        && message.contains("is out of range 119.0..=1200.0"),
                     "{message}"
                 );
                 // Placed at the key, not at the table.

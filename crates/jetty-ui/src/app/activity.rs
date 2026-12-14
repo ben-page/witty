@@ -247,7 +247,7 @@ pub(super) fn panel_item(term: TerminalId, open: bool, mirror: &Mirror) -> Panel
 #[cfg(test)]
 mod tests {
     use super::super::activity_tests::agent_beside_a_shell;
-    use super::super::test_support::{FrameIn, button, text};
+    use super::super::test_support::{FrameIn, button_in, text};
     use super::*;
     use crate::panes::{MIN_GRID_COLS, min_grid_width, pane_grid_rect, panel_split};
     use crate::test_events::primary;
@@ -347,7 +347,8 @@ mod tests {
     fn the_close_button_closes_the_panel() {
         let mut app = open_agent(1);
         assert!(app.activity_panel_open(TerminalId::from(1)));
-        let at = button(&app.frame(FrameIn::idle()), "×").center();
+        let panel = app.panel_rect(TerminalId::from(1));
+        let at = button_in(&app.frame(FrameIn::idle()), "×", panel).center();
         click(&mut app, at);
         assert!(!app.activity_panel_open(TerminalId::from(1)));
         app.relayout();

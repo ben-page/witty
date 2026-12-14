@@ -9,7 +9,7 @@ use egui::{Color32, FontId, Pos2, Rect, Ui, Vec2, pos2, vec2};
 
 use super::Bar;
 use crate::chrome::ChromeColors;
-use crate::tabs::{TabFace, draw_marker, marker_slot, paint_tab_face};
+use crate::tabs::{TabFace, paint_tab};
 
 /// Segments per corner of the open slot's outline.
 const CORNER_STEPS: u8 = 4;
@@ -64,7 +64,8 @@ pub(super) fn offset_to_show(slot: Rect, view: Rect, offset: f32) -> Option<f32>
 }
 
 /// Paints the floating copy of a dragged tab at `rect`, a little
-/// translucent, on a layer above the bar.
+/// translucent, on a layer above the bar: the face a hovered tab shows, its
+/// close button at rest.
 pub(super) fn paint_floating(
     ctx: &egui::Context,
     rect: Rect,
@@ -75,10 +76,7 @@ pub(super) fn paint_floating(
     let layer = egui::LayerId::new(egui::Order::Foreground, egui::Id::unique("jetty-tab-drag"));
     let mut painter = ctx.layer_painter(layer);
     painter.multiply_opacity(FLOAT_OPACITY);
-    paint_tab_face(&painter, rect, face, true, font, colors);
-    if let Some(m) = &face.marker {
-        draw_marker(&painter, marker_slot(rect), m);
-    }
+    paint_tab(&painter, rect, face, true, false, font, colors);
 }
 
 /// The open slot's outline colour: muted, a little quieter than `dim`.

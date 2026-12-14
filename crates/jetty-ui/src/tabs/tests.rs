@@ -1,16 +1,23 @@
-use super::cache::{FIXED_W, TITLE_FLOOR, measure_font, short_title_into, split_room, tab_width};
-use super::tab::{click_command, title_font};
+use super::cache::{TITLE_FLOOR, fixed_w, measure_font, short_title_into, split_room, tab_width};
+use super::tab::{click_command, close_rect, repo_marker_area, status_slot, title_font};
 use super::*;
 use crate::chrome;
 use crate::new_button::PINNED_W;
 use crate::test_frame::HeadlessUi;
 use egui::{Color32, FontId, pos2};
-use jetty_config::{TAB_MAX_WIDTH_DEFAULT, TAB_MAX_WIDTH_MIN};
+use jetty_config::{RepoMarker, Rgb, TAB_MAX_WIDTH_DEFAULT, TAB_MAX_WIDTH_MIN};
 use jetty_protocol::{BranchView, StatusView};
 
 #[test]
-fn every_tab_reserves_the_marker_and_tint_width() {
-    assert_eq!(tab_width(50.0), 50.0 + 2.0 * PAD + GAP + MARK_W + TINT_W);
+fn tab_width_counts_the_close_button_and_the_dot() {
+    let dot = tab_width(50.0, RepoMarker::Dot);
+    let line = tab_width(50.0, RepoMarker::Underline);
+    assert_eq!(dot - line, DOT_W, "only the dot's width tells them apart");
+    assert_eq!(
+        line,
+        50.0 + PAD + MARK_W + MARK_GAP + CLOSE_GAP + CLOSE_S + CLOSE_INSET + GAP,
+        "the status slot and the close button on every tab"
+    );
 }
 
 #[test]
@@ -35,37 +42,62 @@ fn the_close_button_has_the_titles_font() {
 }
 
 #[test]
-fn a_click_on_the_slot_closes_elsewhere_selects() {
+fn the_status_slot_is_left_and_the_close_button_right() {
     let tab = Rect::from_min_size(pos2(10.0, 0.0), vec2(120.0, TAB_H));
-    let slot = marker_slot(tab);
-    let id = TabId::from(2);
-    assert_eq!(
-        click_command(id, slot, Some(slot.center())),
-        Command::CloseTab(id)
-    );
-    assert_eq!(
-        click_command(id, slot, Some(pos2(tab.left() + 5.0, tab.center().y))),
-        Command::SelectTab(id)
-    );
-    assert_eq!(click_command(id, slot, None), Command::SelectTab(id));
+    let status = status_slot(tab);
+    assert!(tab.contains_rect(status));
+    assert_eq!(status.left(), tab.left() + PAD);
+    assert_eq!(status.center().y, tab.center().y);
+    let close = close_rect(tab);
+    assert!(tab.contains_rect(close));
+    assert_eq!(close.size(), vec2(22.0, 22.0));
+    assert_eq!(close.right(), tab.right() - CLOSE_INSET);
+    assert_eq!(close.center().y, tab.center().y);
+    let dot = repo_marker_area(tab, RepoMarker::Dot);
+    assert!(dot.right() <= close.left() && dot.left() > status.right());
+    let line = repo_marker_area(tab, RepoMarker::Underline);
+    assert_eq!(line.bottom(), tab.bottom());
+    assert!(line.left() > tab.left() && line.right() < tab.right());
 }
 
 #[test]
-fn the_close_button_shares_the_marker_slot() {
+fn a_click_on_the_visible_close_button_closes_elsewhere_selects() {
     let tab = Rect::from_min_size(pos2(10.0, 0.0), vec2(120.0, TAB_H));
-    let slot = marker_slot(tab);
-    assert!(tab.contains_rect(slot));
-    assert_eq!(slot.right(), tab.right() - PAD);
-    assert_eq!(slot.width(), MARK_W);
+    let close = close_rect(tab);
+    let id = TabId::from(2);
+    assert_eq!(
+        click_command(id, tab, tab, Some(close.center())),
+        Command::CloseTab(id)
+    );
+    assert_eq!(
+        click_command(id, tab, tab, Some(pos2(tab.left() + 5.0, tab.center().y))),
+        Command::SelectTab(id)
+    );
+    assert_eq!(click_command(id, tab, tab, None), Command::SelectTab(id));
+    // The tab's right part, half the close button, is out of view: a
+    // point there is not on the button.
+    let visible = Rect::from_x_y_ranges(tab.left()..=close.center().x, tab.y_range());
+    let covered = close.center() + vec2(close.width() / 4.0, 0.0);
+    assert_eq!(
+        click_command(id, tab, visible, Some(covered)),
+        Command::SelectTab(id)
+    );
+    let shown = close.center() - vec2(close.width() / 4.0, 0.0);
+    assert_eq!(
+        click_command(id, tab, visible, Some(shown)),
+        Command::CloseTab(id)
+    );
 }
 
-/// A bar drawn in real frames (Inter installed) in a window (600 × 400
+/// A bar drawn in real frames (Inter installed) in a window (720 × 400
 /// unless set), with what the tests look at.
 struct Bar {
     /// The frames' context and the window's size, in points.
     ui: HeadlessUi,
     cache: TabBarCache,
     style: TabStyle,
+    /// How the tabs show their repo (a dot unless set).
+    repo_marker: RepoMarker,
     decos: Vec<TabDeco>,
     /// The longest tab, in points (the default unless set).
     max_width: f32,
@@ -100,12 +132,13 @@ const STEP: f64 = 1.0 / 60.0;
 
 impl Bar {
     fn new(style: TabStyle, decos: &[TabDeco]) -> Self {
-        let ui = HeadlessUi::unstyled(vec2(600.0, 400.0));
+        let ui = HeadlessUi::unstyled(vec2(720.0, 400.0));
         ui.ctx.enable_accesskit();
         Self {
             ui,
             cache: TabBarCache::default(),
             style,
+            repo_marker: RepoMarker::Dot,
             decos: decos.to_vec(),
             max_width: TAB_MAX_WIDTH_DEFAULT,
             wheel_switches: true,
@@ -139,14 +172,20 @@ impl Bar {
         let mut picked = None;
         let max_height = self.ui.screen.y / 3.0;
         let (max_width, wheel_switches) = (self.max_width, self.wheel_switches);
-        let (decos, style, cache, rects) =
-            (&self.decos, self.style, &mut self.cache, &mut self.rects);
+        let (decos, style, repo_marker, cache, rects) = (
+            &self.decos,
+            self.style,
+            self.repo_marker,
+            &mut self.cache,
+            &mut self.rects,
+        );
         let drawn = self.ui.frame_at(f.time, f.events, |ui| {
             let model = TabBarModel {
                 tabs: f.tabs,
                 decos,
                 active: f.active,
                 style,
+                repo_marker,
                 max_height,
                 max_width,
                 wheel_switches,
@@ -1095,7 +1134,10 @@ fn every_title_is_measured_in_the_medium_font() {
         .count();
     assert!(wider > 0, "Inter Medium must measure wider than Regular");
     for (title, w) in TITLES.iter().zip(&bar.cache.widths) {
-        assert_eq!(*w, tab_width(bar.width(title, chrome::medium(size))));
+        assert_eq!(
+            *w,
+            tab_width(bar.width(title, chrome::medium(size)), RepoMarker::Dot)
+        );
     }
 }
 
@@ -1105,7 +1147,7 @@ fn a_branch_label_beside_a_medium_title_neither_overlaps_nor_widens() {
     let decos: Vec<TabDeco> = (0..TITLES.len())
         .map(|_| TabDeco {
             branch: Some(branch.to_owned()),
-            tint: Some(jetty_config::Rgb(200, 80, 80)),
+            ..repo_deco()
         })
         .collect();
     let on_first = draw_bar(0, None, &decos);
@@ -1121,11 +1163,12 @@ fn a_branch_label_beside_a_medium_title_neither_overlaps_nor_widens() {
                 t.right(),
                 b.left()
             );
+            let dot = repo_marker_area(tab, RepoMarker::Dot);
             assert!(
-                b.right() <= marker_slot(tab).left(),
-                "tab {i} (active {active}): the label ends at {}, the marker slot starts at {}",
+                b.right() <= dot.left(),
+                "tab {i} (active {active}): the label ends at {}, the repo dot starts at {}",
                 b.right(),
-                marker_slot(tab).left()
+                dot.left()
             );
         }
     }
@@ -1141,7 +1184,7 @@ fn a_tabs_state_never_changes_the_row_split() {
     let tinted: Vec<TabDeco> = (0..10)
         .map(|_| TabDeco {
             branch: None,
-            tint: Some(jetty_config::Rgb(200, 80, 80)),
+            ..repo_deco()
         })
         .collect();
     assert_eq!(laid_out(4, None, &[]), plain, "another tab active");
@@ -1192,7 +1235,12 @@ fn tab_rows(widths: &[f32], available: f32, style: TabStyle) -> Vec<Vec<usize>> 
 /// default longest tab, every character one point wide.
 fn short_title(title: &str) -> String {
     let mut s = String::new();
-    short_title_into(title, TAB_MAX_WIDTH_DEFAULT - FIXED_W, |_| 1.0, &mut s);
+    short_title_into(
+        title,
+        TAB_MAX_WIDTH_DEFAULT - fixed_w(RepoMarker::Dot),
+        |_| 1.0,
+        &mut s,
+    );
     s
 }
 
@@ -1335,7 +1383,7 @@ fn wrap_style_puts_the_new_buttons_after_the_last_tab() {
     let mut bar = Bar::new(TabStyle::Wrap, &[]);
     // Narrow enough that the first row holds one tab more at the bar's
     // full width than it would beside the buttons.
-    bar.ui.screen = vec2(540.0, 400.0);
+    bar.ui.screen = vec2(680.0, 400.0);
     settle(&mut bar, &all);
     let rows = bar.rows();
     assert_eq!(rows.len(), 2, "two rows: {rows:?}");
@@ -1555,26 +1603,59 @@ fn cache_refreshes_only_on_change() {
     let mut cache = TabBarCache::default();
     let mut t = tabs(&["zsh", "vim"]);
     let max = TAB_MAX_WIDTH_DEFAULT;
-    assert!(cache.refresh(&t, &[], 1, max, |s| s.chars().count() as f32, |_| 1.0));
+    assert!(cache.refresh(
+        &t,
+        &[],
+        1,
+        max,
+        RepoMarker::Dot,
+        |s| s.chars().count() as f32,
+        |_| 1.0
+    ));
     let p = cache.titles[0].as_ptr();
     assert!(!cache.refresh(
         &t,
         &[],
         1,
         max,
+        RepoMarker::Dot,
         |_| panic!("measured when unchanged"),
         |_| panic!("cut when unchanged")
     ));
     assert_eq!(cache.titles[0].as_ptr(), p);
     t[1].title = jetty_protocol::WireName::cut("nvim");
-    assert!(cache.refresh(&t, &[], 1, max, |s| s.chars().count() as f32, |_| 1.0));
+    assert!(cache.refresh(
+        &t,
+        &[],
+        1,
+        max,
+        RepoMarker::Dot,
+        |s| s.chars().count() as f32,
+        |_| 1.0
+    ));
     assert_eq!(cache.titles[1], "nvim");
     assert!(
-        cache.refresh(&t, &[], 2, max, |s| s.chars().count() as f32, |_| 1.0),
+        cache.refresh(
+            &t,
+            &[],
+            2,
+            max,
+            RepoMarker::Dot,
+            |s| s.chars().count() as f32,
+            |_| 1.0
+        ),
         "font change"
     );
     t.pop();
-    assert!(cache.refresh(&t, &[], 2, max, |s| s.chars().count() as f32, |_| 1.0));
+    assert!(cache.refresh(
+        &t,
+        &[],
+        2,
+        max,
+        RepoMarker::Dot,
+        |s| s.chars().count() as f32,
+        |_| 1.0
+    ));
     assert_eq!(cache.titles.len(), 1);
 }
 
@@ -1586,12 +1667,20 @@ fn cache_remeasures_when_a_branch_label_changes() {
     let t = tabs(&["zsh"]);
     let deco = |b: Option<&str>| TabDeco {
         branch: b.map(str::to_owned),
-        tint: None,
+        ..TabDeco::default()
     };
     let max = TAB_MAX_WIDTH_DEFAULT;
-    assert!(cache.refresh(&t, &[deco(None)], 1, max, measure, |_| 1.0));
+    assert!(cache.refresh(&t, &[deco(None)], 1, max, RepoMarker::Dot, measure, |_| 1.0));
     let bare = cache.widths[0];
-    assert!(cache.refresh(&t, &[deco(Some("main"))], 1, max, measure, |_| 1.0));
+    assert!(cache.refresh(
+        &t,
+        &[deco(Some("main"))],
+        1,
+        max,
+        RepoMarker::Dot,
+        measure,
+        |_| 1.0
+    ));
     assert_eq!(cache.widths[0], bare + PAD / 2.0 + 4.0, "label measured");
     assert_eq!(cache.branches[0], "main");
     assert!(!cache.refresh(
@@ -1599,13 +1688,22 @@ fn cache_remeasures_when_a_branch_label_changes() {
         &[deco(Some("main"))],
         1,
         max,
+        RepoMarker::Dot,
         |_| panic!("unchanged"),
         |_| panic!("unchanged")
     ));
-    assert!(cache.refresh(&t, &[deco(Some("feature"))], 1, max, measure, |_| 1.0));
+    assert!(cache.refresh(
+        &t,
+        &[deco(Some("feature"))],
+        1,
+        max,
+        RepoMarker::Dot,
+        measure,
+        |_| 1.0
+    ));
     assert_eq!(cache.widths[0], bare + PAD / 2.0 + 7.0);
     assert!(
-        cache.refresh(&t, &[], 1, max, measure, |_| 1.0),
+        cache.refresh(&t, &[], 1, max, RepoMarker::Dot, measure, |_| 1.0),
         "decoration gone"
     );
     assert_eq!(cache.widths[0], bare);
@@ -1649,7 +1747,7 @@ fn long_titles_are_cut_and_empty_ones_named() {
     let cut = short_title(&long);
     // One point a character: the cut keeps the 448-point room less 1, then "…".
     #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)] // test: a small whole number
-    let kept = (TAB_MAX_WIDTH_DEFAULT - FIXED_W) as usize - 1;
+    let kept = (TAB_MAX_WIDTH_DEFAULT - fixed_w(RepoMarker::Dot)) as usize - 1;
     assert_eq!(cut, format!("{}…", "é".repeat(kept)));
 }
 
@@ -1709,6 +1807,7 @@ fn the_cut_is_the_same_on_two_frames() {
         &[],
         font_key,
         max,
+        RepoMarker::Dot,
         |_| panic!("measured again"),
         |_| panic!("cut again")
     ));
@@ -1728,6 +1827,7 @@ fn a_new_longest_tab_cuts_again() {
         &[],
         font_key,
         max,
+        RepoMarker::Dot,
         |_| panic!("measured with the same longest tab"),
         |_| panic!("cut with the same longest tab")
     ));
@@ -1736,6 +1836,7 @@ fn a_new_longest_tab_cuts_again() {
         &[],
         font_key,
         200.0,
+        RepoMarker::Dot,
         |s| s.chars().count() as f32,
         |_| 1.0
     ));
@@ -1766,7 +1867,8 @@ fn split_room_shares_the_text_room() {
     }
     // The title keeps its floor, the whole text room at the narrowest
     // longest tab (or the budget, when that is less): the label gets the rest.
-    assert_eq!(TITLE_FLOOR, TAB_MAX_WIDTH_MIN - FIXED_W);
+    assert_eq!(TITLE_FLOOR, TAB_MAX_WIDTH_MIN - fixed_w(RepoMarker::Dot));
+    assert_eq!(TITLE_FLOOR, 42.0);
     for (budget, (title, branch), want) in [
         (42.0, (200.0, 200.0), (42.0, 0.0)),
         (60.0, (200.0, 200.0), (42.0, 18.0)),
@@ -1794,25 +1896,35 @@ fn a_dropped_label_gives_its_room_to_the_title() {
     let deco = [TabDeco {
         branch: Some("main".to_owned()),
         tint: None,
+        ..TabDeco::default()
     }];
     // Budget 46: the title keeps its floor of 42, which leaves the label 4,
     // less than its lead and "…" (8): the label goes, the title takes 46.
-    assert!(cache.refresh(&t, &deco, 1, FIXED_W + 46.0, measure, |_| 1.0));
+    assert!(cache.refresh(
+        &t,
+        &deco,
+        1,
+        fixed_w(RepoMarker::Dot) + 46.0,
+        RepoMarker::Dot,
+        measure,
+        |_| 1.0
+    ));
     assert_eq!(cache.branches[0], "");
     assert_eq!(cache.titles[0], format!("{}…", "x".repeat(45)));
-    assert_eq!(cache.widths[0], tab_width(46.0));
+    assert_eq!(cache.widths[0], tab_width(46.0, RepoMarker::Dot));
 }
 
 /// The default longest tab keeps the title room the bar had before the
 /// setting: set so no Latin title shows fewer than the 32 letters a
 /// count-based cut showed: 32 of Inter Medium's widest Latin letter at the
 /// `Button` size (13.5 pt), "W" at 13.54 pt, is 433.3, and "…" (12.29) after
-/// them makes 445.6, rounded up to 448. The tab's fixed parts (padding, the
-/// tint dot's room and the marker's) add 54.
+/// them makes 445.6, rounded up to 448. The tab's fixed parts in dot mode
+/// (padding, the status slot, the repo dot's room and the close button)
+/// add 77.
 #[test]
 fn the_default_keeps_the_448_point_title_room() {
-    assert_eq!(FIXED_W, 54.0);
-    assert_eq!(TAB_MAX_WIDTH_DEFAULT - FIXED_W, 448.0);
+    assert_eq!(fixed_w(RepoMarker::Dot), 77.0);
+    assert_eq!(TAB_MAX_WIDTH_DEFAULT - fixed_w(RepoMarker::Dot), 448.0);
 }
 
 /// A title of `n` lowercase letters.
@@ -1833,11 +1945,12 @@ fn no_tab_is_wider_than_the_longest_tab() {
     let t = tabs(&[&letters(300), ""]);
     let branch = long_branch();
     assert_eq!(branch.chars().count(), 25, "{branch}");
-    for max in [96.0, 200.0, 502.0, 1200.0] {
+    for max in [119.0, 200.0, 525.0, 1200.0] {
         let mut bar = chrome_bar();
         let deco = TabDeco {
             branch: Some(branch.clone()),
             tint: Some(jetty_config::Rgb(200, 80, 80)),
+            ..TabDeco::default()
         };
         bar.decos = vec![deco; t.len()];
         bar.max_width = max;
@@ -1874,9 +1987,9 @@ fn no_tab_is_wider_than_the_longest_tab() {
                 b.right()
             };
             assert!(
-                end <= marker_slot(tab).left(),
-                "max {max}, tab {i}: the text ends at {end}, the marker slot starts at {}",
-                marker_slot(tab).left()
+                end <= repo_marker_area(tab, RepoMarker::Dot).left(),
+                "max {max}, tab {i}: the text ends at {end}, the repo dot starts at {}",
+                repo_marker_area(tab, RepoMarker::Dot).left()
             );
         }
     }
@@ -1935,29 +2048,30 @@ fn in_wrap_style_a_lone_long_last_tab_clears_the_new_buttons() {
         );
     }
     assert_eq!(bar.rects[1], tab, "none of the tab is covered");
-    assert!(marker_slot(tab).right() <= bar.ui.screen.x - PINNED_W);
+    assert!(close_rect(tab).right() <= bar.ui.screen.x - PINNED_W);
 }
 
 #[test]
-fn at_96_a_tab_shows_some_of_its_title() {
+fn at_119_a_tab_shows_some_of_its_title() {
     let t = tabs(&[&"W".repeat(300)]);
     let mut bar = chrome_bar();
-    bar.max_width = 96.0;
+    bar.max_width = 119.0;
     bar.step(&t, Vec::new());
     bar.step(&t, Vec::new());
     let cut = bar.cache.titles[0].clone();
     assert!(cut.ends_with('…') && cut.chars().count() >= 2, "{cut:?}");
     assert!(bar.text_rect(&cut).is_some(), "{cut:?} drawn");
-    assert!(bar.cache.widths[0] - GAP <= 96.0);
+    assert!(bar.cache.widths[0] - GAP <= 119.0);
     // Beside a long branch label too, even a title whose first letter is
     // wide.
     let t = tabs(&[&"W".repeat(300), "~/src/jetty", "", "Terminal"]);
     let mut bar = chrome_bar();
-    bar.max_width = 96.0;
+    bar.max_width = 119.0;
     bar.decos = vec![
         TabDeco {
             branch: Some(long_branch()),
             tint: None,
+            ..TabDeco::default()
         };
         t.len()
     ];
@@ -1968,7 +2082,7 @@ fn at_96_a_tab_shows_some_of_its_title() {
             cut.ends_with('…') && cut.chars().count() >= 2,
             "tab {i}: {cut:?}"
         );
-        assert!(bar.cache.widths[i] - GAP <= 96.0, "tab {i}");
+        assert!(bar.cache.widths[i] - GAP <= 119.0, "tab {i}");
     }
 }
 
@@ -2020,12 +2134,13 @@ fn resting(bar: &Bar, i: usize) -> Rect {
     bar.cache.placed[i].rect
 }
 
-/// A Wrap bar 600 × 150 (its rows get 50 points: one row in view) of 60
-/// tabs, tab `active` active, settled.
+/// A Wrap bar 520 × 150 (its rows get 50 points: one row in view) of 60
+/// tabs, tab `active` active, settled. At 520 points the first row's tabs
+/// end left of the "+" and "▾" buttons, which sit on the row in view.
 fn overflowing_wrap(active: usize) -> (Bar, Vec<TabView>) {
     let all = numbered(60);
     let mut bar = Bar::new(TabStyle::Wrap, &[]);
-    bar.ui.screen = vec2(600.0, 150.0);
+    bar.ui.screen = vec2(520.0, 150.0);
     bar.active = active;
     settle(&mut bar, &all);
     assert!(
@@ -2107,6 +2222,113 @@ fn shift_wheel_scrolls_overflowing_wrap_rows() {
     assert!(
         after.top() < before.top() - 1.0,
         "the first row moved up: {before:?} to {after:?}"
+    );
+}
+
+/// The repo tint every [`repo_deco`] carries.
+const TINT: Rgb = Rgb(200, 80, 80);
+
+/// A tab decoration of a terminal in the repo "jetty" at `/src/jetty`,
+/// no branch label.
+fn repo_deco() -> TabDeco {
+    TabDeco {
+        branch: None,
+        tint: Some(TINT),
+        repo_name: Some("jetty".to_owned()),
+        repo_path: Some("/src/jetty".to_owned()),
+    }
+}
+
+/// A bar of `list` in Wrap style with `decos`, marking the repo with
+/// `repo_marker`, after the frames that install the fonts; the pointer is
+/// off the bar.
+fn marked_bar(list: &[TabView], decos: &[TabDeco], repo_marker: RepoMarker) -> Bar {
+    let mut bar = Bar::new(TabStyle::Wrap, decos);
+    bar.repo_marker = repo_marker;
+    bar.step(list, vec![egui::Event::PointerMoved(pos2(300.0, 300.0))]);
+    bar.step(list, Vec::new());
+    bar
+}
+
+/// The filled circles and rects the last frame painted in `color`.
+fn painted_in(bar: &Bar, color: Color32) -> (Vec<egui::epaint::CircleShape>, Vec<Rect>) {
+    let mut circles = Vec::new();
+    let mut rects = Vec::new();
+    for cs in &bar.shapes {
+        match &cs.shape {
+            egui::Shape::Circle(c) if c.fill == color => circles.push(*c),
+            egui::Shape::Rect(r) if r.fill == color => rects.push(r.rect),
+            _ => {}
+        }
+    }
+    (circles, rects)
+}
+
+/// Every text the last frame drew.
+fn texts(bar: &Bar) -> Vec<String> {
+    bar.shapes
+        .iter()
+        .filter_map(|cs| match &cs.shape {
+            egui::Shape::Text(t) => Some(t.galley.text().to_owned()),
+            _ => None,
+        })
+        .collect()
+}
+
+/// Rests the pointer at `at` for a second of egui's clock, long enough
+/// for a tooltip to show; returns the texts of the last frame.
+fn hover_at(bar: &mut Bar, list: &[TabView], at: egui::Pos2) -> Vec<String> {
+    bar.step(list, vec![egui::Event::PointerMoved(at)]);
+    for _ in 0..60 {
+        bar.step(list, Vec::new());
+    }
+    texts(bar)
+}
+
+#[test]
+fn every_tab_paints_a_close_button() {
+    let list = tabs(&["zsh", "vim", "htop"]);
+    let bar = marked_bar(&list, &[], RepoMarker::Dot);
+    let crosses = bar.text_rects("×");
+    assert_eq!(crosses.len(), 3, "a × on every tab: {crosses:?}");
+    for (i, x) in crosses.iter().enumerate() {
+        assert!(
+            close_rect(bar.rects[i]).contains(x.center()),
+            "tab {i}'s × sits in its close button"
+        );
+    }
+}
+
+#[test]
+fn the_status_slot_is_reserved_without_a_status() {
+    let mut list = tabs(&["zsh", "zsh"]);
+    list[1].status = StatusView::NeedsYou;
+    let bar = marked_bar(&list, &[], RepoMarker::Dot);
+    let offset = |i: usize| bar.text_in(bar.rects[i], "zsh").left() - bar.rects[i].left();
+    assert_eq!(offset(0), offset(1), "the titles start at the same offset");
+    let m = marker(StatusView::NeedsYou).expect("Needs you has a marker");
+    let (circles, _) = painted_in(&bar, m.color);
+    assert_eq!(circles.len(), 1, "one status marker: {circles:?}");
+    assert_eq!(circles[0].center, status_slot(bar.rects[1]).center());
+    assert!(
+        circles[0].center.x < bar.text_in(bar.rects[1], "zsh").left(),
+        "the marker is left of the title"
+    );
+}
+
+#[test]
+fn a_click_on_the_close_button_closes_and_elsewhere_selects() {
+    let list = tabs(&["zsh", "vim", "htop"]);
+    let mut bar = marked_bar(&list, &[], RepoMarker::Dot);
+    let close = close_rect(bar.rects[1]);
+    assert_eq!(
+        commands(click(&mut bar, &list, close.center())),
+        vec![Command::CloseTab(list[1].id)]
+    );
+    let title = bar.text_in(bar.rects[2], "htop").center();
+    assert_eq!(
+        commands(click(&mut bar, &list, title)),
+        vec![Command::SelectTab(list[2].id)]
     );
 }
 
@@ -2243,4 +2465,134 @@ fn a_tab_the_wheel_selects_out_of_view_is_revealed() {
         "Scroll: tab {picked} {:?}",
         bar.rects[picked]
     );
+}
+
+#[test]
+fn a_covered_close_button_does_not_close() {
+    // Scroll style with more tabs than fit: the scrolling row ends where
+    // "+ New" starts. Find a window width that cuts the last tab in view
+    // through its close button.
+    let all = numbered(40);
+    let mut bar = Bar::new(TabStyle::Scroll, &[]);
+    let mut found = None;
+    for w in (400_u16..700).step_by(3) {
+        bar.ui.screen = vec2(f32::from(w), 400.0);
+        bar.step(&all, vec![egui::Event::PointerMoved(pos2(0.0, 300.0))]);
+        bar.step(&all, Vec::new());
+        let cut = (0..all.len()).find(|&i| {
+            let (shown, full) = (bar.rects[i], bar.cache.placed[i].rect);
+            shown.is_positive() && shown.right() < full.right() - 0.5
+        });
+        if let Some(i) = cut {
+            let close = close_rect(bar.cache.placed[i].rect);
+            let edge = bar.rects[i].right();
+            if close.left() + 6.0 < edge && edge < close.right() - 6.0 {
+                found = Some((i, close, edge));
+                break;
+            }
+        }
+    }
+    let (i, close, edge) = found.expect("a width cuts a close button in half");
+    // The covered half: right of the row's end, on "+ New".
+    let covered = pos2(f32::midpoint(edge, close.right()), close.center().y);
+    let picked = commands(click(&mut bar, &all, covered));
+    assert!(
+        !picked
+            .iter()
+            .any(|c| matches!(c, Command::CloseTab(_) | Command::SelectTab(_))),
+        "a click on tab {i}'s covered × closes and selects nothing: {picked:?}"
+    );
+    // The half in view still closes.
+    let shown = pos2(f32::midpoint(close.left(), edge), close.center().y);
+    assert_eq!(
+        commands(click(&mut bar, &all, shown)),
+        vec![Command::CloseTab(all[i].id)]
+    );
+}
+
+#[test]
+fn changing_the_repo_marker_remeasures_tabs() {
+    let list = tabs(&["zsh", "vim", "htop"]);
+    let mut bar = marked_bar(&list, &[], RepoMarker::Dot);
+    let dot = bar.cache.widths.clone();
+    bar.repo_marker = RepoMarker::Underline;
+    bar.step(&list, Vec::new());
+    let line: Vec<f32> = dot.iter().map(|w| w - DOT_W).collect();
+    assert_eq!(bar.cache.widths, line, "the underline widths");
+    assert!(
+        (bar.rects[0].width() - (line[0] - GAP)).abs() < 0.5,
+        "the tab is drawn at its new width"
+    );
+}
+
+#[test]
+fn underline_mode_paints_the_tint_along_the_bottom() {
+    let list = tabs(&["zsh", "vim"]);
+    let decos = [repo_deco(), TabDeco::default()];
+    let bar = marked_bar(&list, &decos, RepoMarker::Underline);
+    let (circles, rects) = painted_in(&bar, chrome::color32(TINT));
+    assert!(circles.is_empty(), "no dot: {circles:?}");
+    assert_eq!(rects.len(), 1, "one underline, on the tab with a repo");
+    let (line, tab) = (rects[0], bar.rects[0]);
+    assert!(
+        tab.contains_rect(line),
+        "inside the tab: {line:?} in {tab:?}"
+    );
+    assert!((line.height() - 3.0).abs() < 0.01, "3 points: {line:?}");
+    assert!(tab.bottom() - line.bottom() <= 1.5, "along the bottom");
+    assert!(
+        line.left() >= tab.left() + f32::from(RADIUS)
+            && line.right() <= tab.right() - f32::from(RADIUS),
+        "inset from the corners: {line:?} in {tab:?}"
+    );
+}
+
+#[test]
+fn dot_mode_paints_the_tint_before_the_close_button() {
+    let list = tabs(&["zsh", "vim"]);
+    let decos = [TabDeco::default(), repo_deco()];
+    let bar = marked_bar(&list, &decos, RepoMarker::Dot);
+    let (circles, rects) = painted_in(&bar, chrome::color32(TINT));
+    assert!(rects.is_empty(), "no underline: {rects:?}");
+    assert_eq!(circles.len(), 1, "one dot, on the tab with a repo");
+    let (dot, tab) = (circles[0], bar.rects[1]);
+    assert_eq!(dot.radius, TINT_D / 2.0);
+    assert!(dot.center.x + dot.radius <= close_rect(tab).left());
+    assert!(dot.center.x - dot.radius >= bar.text_in(tab, "vim").right());
+    assert_eq!(dot.center.y, tab.center().y);
+}
+
+#[test]
+fn hovering_a_marker_names_it() {
+    let mut list = tabs(&["zsh"]);
+    list[0].status = StatusView::NeedsYou;
+    let label = marker(StatusView::NeedsYou).expect("a marker").label;
+    for repo_marker in [RepoMarker::Dot, RepoMarker::Underline] {
+        let mut bar = marked_bar(&list, &[repo_deco()], repo_marker);
+        let tab = bar.rects[0];
+        let shown = hover_at(&mut bar, &list, status_slot(tab).center());
+        assert!(
+            shown.iter().any(|t| t.contains(label)),
+            "{repo_marker:?}: the status slot names the status: {shown:?}"
+        );
+        assert!(
+            !shown.iter().any(|t| t.contains("jetty")),
+            "{repo_marker:?}: and not the repo: {shown:?}"
+        );
+        let shown = hover_at(&mut bar, &list, repo_marker_area(tab, repo_marker).center());
+        assert!(
+            shown.iter().any(|t| t.contains("jetty"))
+                && shown.iter().any(|t| t.contains("/src/jetty")),
+            "{repo_marker:?}: the repo marker names the repo and its path: {shown:?}"
+        );
+        assert!(
+            !shown.iter().any(|t| t.contains(label)),
+            "{repo_marker:?}: and not the status: {shown:?}"
+        );
+        assert!(
+            bar.labeled("zsh, Needs you, repo jetty").is_some(),
+            "the accessibility label names the repo: {:?}",
+            bar.labels
+        );
+    }
 }

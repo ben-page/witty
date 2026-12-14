@@ -1,6 +1,7 @@
 //! The tab bar: row layout (pure, tested) and the egui widget.
 //!
-//! Click selects a tab, middle-click closes it, a tab dropped on the bar
+//! Click selects a tab, a click on its × or a middle-click closes it, a
+//! tab dropped on the bar
 //! goes before or after the tab under the pointer on the nearest row by the
 //! half hit, or last when dropped beside every row (see
 //! [`crate::tab_drag::insert_index`]), right-click opens the tab menu,
@@ -18,8 +19,8 @@
 //! No tab is wider than the longest tab (`tabs.max_width_px`), or than the
 //! row when the row is narrower (Scroll style's strip beside "+ New"; in
 //! Wrap style the bottom row beside "+" and "▾", so the buttons never cover
-//! a tab): that cap holds the whole tab, its padding, tint dot, marker,
-//! title and branch label. Its text room (the cap less
+//! a tab): that cap holds the whole tab, its padding, status slot, repo dot,
+//! title, branch label and close button. Its text room (the cap less
 //! the fixed parts) goes to the title and the label whole when they fit;
 //! else a part that needs at most half keeps its width and the other gets
 //! the rest, or each gets half; then the title keeps at least the whole
@@ -35,14 +36,15 @@
 //!
 //! The bar's pieces are children: `cache` (what it keeps between frames and
 //! measures, and the row split), `styles` (Scroll and Wrap style's rows),
-//! `tab` (one tab), `drag` (a tab being dragged) and `wheel` (the wheel's
-//! notches and the tab they step to).
+//! `tab` (one tab: its face, close button, tooltips and clicks), `drag`
+//! (a tab being dragged) and `wheel` (the wheel's notches and the tab they
+//! step to).
 
 use std::collections::HashMap;
 use std::hash::BuildHasher;
 
 use egui::{Rect, TextStyle, Ui, vec2};
-use jetty_config::TabStyle;
+use jetty_config::{RepoMarker, TabStyle};
 use jetty_protocol::{LayoutNode, TabId, TabView, TerminalId, TerminalView};
 
 use crate::chrome::ChromeColors;
@@ -52,7 +54,7 @@ use crate::new_button::NewShortcuts;
 use crate::profiles::ProfileLabel;
 use crate::status::{Marker, marker};
 use styles::{draw_rows, empty_space, uncover};
-use tab::{draw_marker, marker_slot, paint_tab_face, place_tab};
+use tab::{paint_tab, place_tab};
 use wheel::TabWheel;
 
 #[cfg(test)]
@@ -60,18 +62,35 @@ pub use cache::tab_rows_into;
 
 /// Tab height, in points.
 pub(crate) const TAB_H: f32 = 32.0;
-/// Horizontal padding inside a tab.
+/// Horizontal padding inside a tab, left of the status slot.
 const PAD: f32 = 14.0;
 /// Gap after each tab.
 const GAP: f32 = 4.0;
-/// Corner radius of a filled tab.
+/// Corner radius of a tab.
 pub(crate) const RADIUS: u8 = 7;
-/// Diameter of the repo tint dot.
-const TINT_D: f32 = 6.0;
-/// Width reserved before the title for the tint dot, on every tab.
-const TINT_W: f32 = TINT_D + 6.0;
-/// Width reserved after the title for a status marker, on every tab.
+/// Width of a tab's border.
+const EDGE_W: f32 = 1.0;
+/// Width (and height) of the status slot, left of the title, on every tab.
 const MARK_W: f32 = 14.0;
+/// Room between the status slot and the title.
+const MARK_GAP: f32 = 4.0;
+/// Diameter of the repo dot.
+const TINT_D: f32 = 6.0;
+/// Width the repo dot reserves after the title and branch label in dot
+/// mode, on every tab: a gap, then the dot.
+const DOT_W: f32 = TINT_D + 8.0;
+/// Thickness of the repo underline.
+const UNDERLINE_H: f32 = 3.0;
+/// Height of the strip along a tab's bottom edge that is the underline's
+/// for its tooltip.
+const UNDERLINE_HOVER: f32 = 8.0;
+/// Side of the close button's square hit target.
+const CLOSE_S: f32 = 22.0;
+/// Room between the close button and what is left of it.
+const CLOSE_GAP: f32 = 4.0;
+/// The close button's inset from the tab's right edge: as far as from its
+/// top and bottom.
+const CLOSE_INSET: f32 = (TAB_H - CLOSE_S) / 2.0;
 
 /// The drag-and-drop payload of a dragged tab. It names the tab, not its
 /// index: the tab list can change before the release (see [`drop_command`]).
@@ -134,6 +153,8 @@ pub struct TabBarModel<'a> {
     pub active: usize,
     /// How tabs that do not fit are laid out.
     pub style: TabStyle,
+    /// How a tab shows its focused terminal's repo.
+    pub repo_marker: RepoMarker,
     /// The most height `Wrap` style's rows take; past it they scroll.
     pub max_height: f32,
     /// The longest tab, in points (`tabs.max_width_px`): no tab, branch
@@ -178,6 +199,7 @@ pub fn tab_bar(
         tabs,
         decos,
         active,
+        repo_marker,
         terminals,
         tab_facts,
         colors,
@@ -213,6 +235,7 @@ pub fn tab_bar(
         active: i == active,
         deco: decos.get(i).unwrap_or(&none),
         marker: marker(tabs[i].status),
+        repo: repo_marker,
     };
     let last = order.last().copied();
     // The painter of the rows (clipped to their scrolling part).
@@ -360,6 +383,8 @@ struct TabFace<'a> {
     active: bool,
     deco: &'a TabDeco,
     marker: Option<Marker>,
+    /// How the repo in `deco` is marked.
+    repo: RepoMarker,
 }
 
 struct TabInput<'a> {

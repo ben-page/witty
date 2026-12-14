@@ -548,7 +548,7 @@ fn the_longest_tab_is_the_only_slider() {
     else {
         panic!("tabs.max_width_px is a Float");
     };
-    assert_eq!((min, max, step), (96.0, 1200.0, 1.0));
+    assert_eq!((min, max, step), (119.0, 1200.0, 1.0));
     assert!(slider && !percent);
     assert_eq!(e.label, "Longest tab");
     assert_eq!(e.applies, Applies::Now);
