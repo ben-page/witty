@@ -933,7 +933,8 @@ fn an_unknown_agent_is_shown_and_kept() {
     assert!(!the_dialog(&mut app).draft.is_dirty());
 }
 
-/// Task 3's two hand-written profiles: `Shell`, then `Notes` with a
+/// The profile writer tests' two hand-written profiles (`jetty-config`'s
+/// `schema/profiles/write/tests.rs`): `Shell`, then `Notes` with a
 /// command, a shortcut and a `[profiles.env]` sub-table; then `[font]`.
 const TWO: &str = "# profiles\n[[profiles]]\nname = \"Shell\" # shell\n\n[[profiles]]\nname = \"Notes\"\ncommand = [\"notes\"]\nshortcut = \"ctrl+shift+k\" # k\n\n[profiles.env]\nA = \"1\" # a\n\n[font]\nsize_px = 15.0\n";
 

@@ -10,9 +10,10 @@
 //! shortcut ([`shortcut_texts`]), each on one line cut with "…", then ↑ ↓
 //! `Duplicate` ×, the row buttons ([`list_button`]). ↑ is disabled on the
 //! first row, ↓ on the last and × while one profile is left, all still
-//! drawn. A click on a name or a command opens the profile's page: `‹
-//! Profiles`, back to the list, then its name, then the notes a reload
-//! left about it, then its fields ([`super::profile_page`]).
+//! drawn. × asks nothing: Cancel's "Discard changes?" undoes it. A click
+//! on a name or a command opens the profile's page: `‹ Profiles`, back to
+//! the list, then its name, then the notes a reload left about it, then its
+//! fields ([`super::profile_page`]).
 //!
 //! While `[keys]`, `[[profiles]]` or `[menus]` has an error, the list and every
 //! profile's page show the read-only line with Open config.toml above them, and

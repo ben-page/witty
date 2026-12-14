@@ -50,16 +50,16 @@ undoes another change to the file. Each window's dialog keeps its own edits.
 The dialog edits every setting in this file.
 
 The Shortcuts page lists every action under the menu that holds it (File, Edit, Pane, Tab, Workspace, Help, then Other
-for the actions no menu holds), each with its shortcut, or None. The filter above the list keeps the actions whose
-name contains its text, or whose shortcut has its keys, spelled as the page shows them or as `config.toml` does
-(`shift+pgup` or `shift+pageup`): `ctrl+shift+t` finds Ctrl+Shift+T but not Ctrl+Shift+Tab, and the last key may be
-partly typed (`ctrl+sh`). A row with no shortcut is found by what it shows (`none`). Last, the Profiles group shows
-each profile's shortcut, greyed: its own, or Automatic with the Ctrl+Shift+N its place gives it (none free when that
-is taken). It is part of the profile, so it is not edited here. While `[keys]`, `[[profiles]]` or `[menus]` has an error
-in the file, the page is read-only, and a line at its top says so beside an Open config.toml button. If the error comes
-while the dialog is open, it undoes your unsaved shortcut and profile changes and any Menu shortcut keys or Default
-profile change, each row saying why, so Save still writes your other changes. The dialog's search finds the page by
-"shortcut", "key" or "binding".
+for the actions no menu holds), each with its shortcut, or None. The filter above the list keeps the actions whose name
+contains its text, or whose shortcut has its keys, spelled as the page shows them or as `config.toml` does (`shift+pgup`
+or `shift+pageup`): `ctrl+shift+t` finds Ctrl+Shift+T but not Ctrl+Shift+Tab, and the last key may be partly typed
+(`ctrl+sh`). A row with no shortcut is found by what it shows (`none`). Last, the Profiles group shows each profile's
+shortcut, greyed: its own, or Automatic with the Ctrl+Shift+N its place gives it (none free when that is taken). It is
+part of the profile, edited on the profile's page in Settings > Profiles, not here. While `[keys]`, `[[profiles]]` or
+`[menus]` has an error in the file, the page is read-only, and a line at its top says so beside an Open config.toml
+button. If the error comes while the dialog is open, it undoes your unsaved shortcut and profile changes and any Menu
+shortcut keys or Default profile change, each row saying why, so Save still writes your other changes. The dialog's
+search finds the page by "shortcut", "key" or "binding".
 
 To change a shortcut, click its chord: it reads `Press a key…`, and the next key you press, with its modifiers, is
 recorded. While it records, every key is the row's: Tab, Enter, Ctrl+V and Alt+letter do nothing else. Escape stops
@@ -79,41 +79,46 @@ keys change on the Keyboard page is undone if the file now has shortcuts it woul
 action under `[keys]`: a shortcut set back to its default removes the line (None too, for an action unbound by
 default), None writes `"none"`, and the rest of `[keys]`, comments included, is kept.
 
-The Profiles page lists the profiles in the order the menus show them, each with its icon, name, command (or Your
-shell) and shortcut, and a dot on a profile that is new, changed or moved. ↑ and ↓ move a profile, and with it the
-automatic Ctrl+Shift+N shortcuts, which follow each place among the first nine. Duplicate puts a copy, `<name> copy`
-with no shortcut of its own, below the profile; × deletes a profile, but never the last one; + Add profile adds `New
-profile` at the end and opens its page. Click a profile's name or command to open its page; ‹ Profiles goes back, and
-so does picking another page or searching. While the file has no `[[profiles]]`, the page shows the built-ins (`Shell`
-and `Claude Code here`), and the first change writes the whole list. Profile changes apply at Save, not as you make
-them. Renaming or deleting the default profile updates `default_profile` (deleting it leaves the first profile the
-default). While `[keys]`, `[[profiles]]` or `[menus]` has an error in the file, the page and every profile's page are
-read-only, as is the Terminal page's Default profile row, and a line at the top of the page says so beside an Open
-config.toml button; an error that comes while the dialog is open undoes your profile changes, as for shortcuts. If the
-file changes while the dialog is open, a profile you edited (matched by name) keeps your edit and the rest follow the
-file; if the file's change clashes with your edit, the edit is undone and the list and the profile's page say so. A
-Default profile you picked that the file no longer has goes back to the file's, and the row says so. The dialog's search
-finds the page by "profile" or "launch".
+The Profiles page lists the profiles in the order the menus show them, each with its icon, name, command (or Your shell)
+and shortcut, and a dot on a profile that is new, changed or moved. ↑ and ↓ move a profile, and with it the automatic
+Ctrl+Shift+N shortcuts, which follow each place among the first nine. Duplicate puts a copy, `<name> copy` with no
+shortcut of its own, below the profile; × deletes a profile at once, without asking (Cancel undoes it, as it undoes
+every unsaved change), but never the last one; + Add profile adds `New profile` at the end and opens its page. Click a
+profile's name or command to open its page; ‹ Profiles goes back, and so does picking another page or searching. While
+the file has no `[[profiles]]`, the page shows the built-ins (`Shell` and `Claude Code here`), and the first change
+writes the whole list. Profile changes apply at Save, not as you make them. Renaming or deleting the default profile
+updates `default_profile` (deleting it leaves the first profile the default). While `[keys]`, `[[profiles]]` or
+`[menus]` has an error in the file, the page and every profile's page are read-only, as is the Terminal page's Default
+profile row, and a line at the top of the page says so beside an Open config.toml button; an error that comes while the
+dialog is open undoes your profile changes, as for shortcuts. If the file changes while the dialog is open, a profile
+you edited (matched by name) keeps your edit and the rest follow the file; if the file's change clashes with your edit,
+the edit is undone and the list and the profile's page say so. If what is left of your changes is only moves and
+deletions the new file cannot take (it removed every profile you kept), the whole list goes back to the file's, each
+undone change noted, and a Default profile set to First profile (by you, or by deleting the default profile) goes back
+to the file's too. A Default profile you picked that the file no longer has goes back to the file's, and the row says
+so. The dialog's search finds the page by "profile" or "launch".
 
 A profile's page edits its keys, a dot marking each field that differs from the file. Name, Icon (up to 4 characters,
 shown in menus) and Command (the program and its arguments, quoted as a shell would; blank runs your shell) are text
 fields. Starts in is This terminal's folder or A folder, with the folder's path under it (`~`, `~/…` or an absolute
-path); picking A folder starts at `~`. Environment lists the profile's variables, a name and a value each, in the order
-you give them; × removes one and + Add variable adds one. Shortcut shows the profile's own shortcut, or Automatic with
-the Ctrl+Shift+N its place gives it (`Automatic (none free)` when that chord is taken or the place is past the ninth).
-Click it to record a chord, as on the Shortcuts page: the next key you press, with its modifiers, is the profile's;
-Backspace sets Automatic; Escape stops with no change. A chord the file would refuse shows the file's reason under the
-field and keeps recording. A chord an action or another profile has asks first, under the field: "Ctrl+Shift+T already
-does New Tab. Use it here instead?" Replace gives it to this profile and leaves the action with None, or the other
-profile Automatic; Cancel changes nothing. The question and the reason take a space kept under the field, so the fields
-below never move. Agent is None, an agent Jetty knows (Claude Code), or an id Jetty doesn't list, shown as is and kept.
-A split starts is Automatic (the same profile when it runs your shell, else the default profile), The same profile or
-The default profile; The same profile is not offered with an agent, nor an agent while a split starts the same profile.
-Each field is checked as the file is: a text the file would refuse (a duplicate name, a fifth icon character, a relative
-folder, an empty or repeated variable name) shows the file's own error message under the field, and Save waits until you
-fix it. Save changes only the changed lines of an edited profile. Adding, deleting, duplicating or moving a profile
-rewrites the `[[profiles]]` tables where they were, and comments inside them are lost (the comment above the first one
-stays).
+path); picking A folder starts at `~`. Environment lists the profile's variables, a name and a value each: the file's in
+name order, and the ones you add in the order you add them; × removes one, and + Add variable adds an empty row, which
+shows the empty-name error at once, so Save waits until you name it or remove it. Shortcut shows the profile's own
+shortcut, or Automatic with the Ctrl+Shift+N its place gives it (`Automatic (none free)` when that chord is taken or the
+place is past the ninth). Click it to record a chord, as on the Shortcuts page: the next key you press, with its
+modifiers, is the profile's; Backspace sets Automatic; Escape stops with no change. A chord the file would refuse shows
+the file's reason under the field and keeps recording. A chord an action or another profile has asks first, under the
+field: "Ctrl+Shift+T already does New Tab. Use it here instead?" Replace gives it to this profile and leaves the action
+with None, or the other profile Automatic; Cancel changes nothing. The question and the reason take a space kept under
+the field, so the fields below never move. Agent is None, an agent Jetty knows (Claude Code), or an id Jetty doesn't
+list, shown as is and kept. A split starts is Automatic (the same profile when it runs your shell, else the default
+profile), The same profile or The default profile; The same profile is not offered with an agent, nor an agent while a
+split starts the same profile. Each field is checked as the file is: a text the file would refuse (a duplicate name, a
+fifth icon character, a relative folder, an empty or repeated variable name) shows the file's own error message under
+the field, and Save waits until you fix it. Save changes only the changed lines of an edited profile (removing its last
+variable removes its `env`, a `[profiles.env]` table and its comments included). Adding, deleting, duplicating or moving
+a profile rewrites the `[[profiles]]` tables where they were, and comments inside them are lost (the comment above the
+first one stays).
 
 A text field with an error shows what is wrong under it. Save waits until you fix it, and Cancel or Escape asks
 "Discard changes?" first.

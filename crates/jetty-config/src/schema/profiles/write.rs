@@ -3,10 +3,15 @@
 //!
 //! When the file's profiles are the writes' `was` profiles, by name and in
 //! order, only the changed keys of the changed tables are set or removed, so
-//! every other byte stays. Otherwise (an add, delete or reorder, or a file
-//! with no `profiles`) the list is rewritten where the first table was: each
-//! table holds its keys in the docs' order, and a key at its default is left
-//! out. Comments inside rewritten tables are lost.
+//! every other byte stays; an emptied `env` goes, a `[profiles.env]` header
+//! and its comments included. A file with no `profiles` counts the built-ins
+//! as its list: unchanged, they write nothing; changed, they are written
+//! whole. Otherwise (an add, delete or reorder) the list is rewritten where
+//! the first table was, keeping the comment above its header, or past the
+//! file's last table when it had none; an inline `profiles = [...]` stays
+//! inline. Each table holds its keys in the docs' order, and a key at its
+//! default is left out. Comments inside rewritten tables are lost. An empty
+//! list is refused: it would write nothing, and the built-ins would apply.
 
 use toml_edit::{ArrayOfTables, Decor, DocumentMut, InlineTable, Item, Table, TableLike, Value};
 

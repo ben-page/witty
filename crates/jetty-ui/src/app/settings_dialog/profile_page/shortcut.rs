@@ -1,4 +1,4 @@
-//! A profile's Shortcut row: plan 4's [`chord_button`] with the owner
+//! A profile's Shortcut row: a [`chord_button`] with the owner
 //! [`ShortcutOwner::Profile`], recording as the Shortcuts page's rows do. A
 //! free chord is the profile's (spelled as the file spells it), plain
 //! Backspace makes it Automatic, and plain Escape ends the recording only.

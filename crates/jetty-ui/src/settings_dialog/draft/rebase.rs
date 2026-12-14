@@ -177,7 +177,7 @@ impl Draft {
         }
     }
 
-    /// Settles `default_profile` (ruling P9): while the draft's names a
+    /// Settles `default_profile`: while the draft's names a
     /// profile the draft's list does not have, it becomes the file's value
     /// ([`Self::file_default`]), noting the row. So the candidate never holds
     /// a dangling default while clashes are judged, nor does Save.
