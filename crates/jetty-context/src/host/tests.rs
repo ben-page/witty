@@ -271,6 +271,9 @@ fn temp_file(dir: &tempfile::TempDir, name: &str) -> String {
 }
 
 const SOON: Duration = Duration::from_millis(50);
+/// The probe deadline for a test that also needs a healthy answer: a gated stall times out at any deadline, and a
+/// loaded machine must not make a good probe miss this one.
+const PROBE_DEADLINE: Duration = Duration::from_millis(250);
 
 #[test]
 fn unknown_on_first_lookup_sends_nothing_then_the_fact() {
@@ -1026,7 +1029,7 @@ fn a_stuck_watch_file_is_skipped_and_others_still_change() {
     let a = temp_file(&dir, "a");
     let b = temp_file(&dir, "b");
     let now = Instant::now();
-    let cfg = fast_poll().with_probe_timeout(Duration::from_millis(50));
+    let cfg = fast_poll().with_probe_timeout(PROBE_DEADLINE);
     let mut host = Host::new(vec![provider(Ok(Some(fact("a"))))], quiet_sink(), cfg);
     let mut jobs = Vec::new();
     for n in [1, 2] {
@@ -1083,7 +1086,7 @@ fn a_stuck_folder_does_not_stop_other_terminals() {
     let d1 = d1.to_str().unwrap().to_owned();
     let missing = dir.path().join("missing").to_str().unwrap().to_owned();
     let mut cfg = crate::GitConfig::from_env();
-    cfg.probe_timeout = Duration::from_millis(50);
+    cfg.probe_timeout = PROBE_DEADLINE;
     cfg.program = dir.path().join("no-git");
     let mut git = crate::GitProvider::with_config(cfg);
     let gate = git.stall_probes_under(&d1);

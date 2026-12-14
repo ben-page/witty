@@ -5,8 +5,11 @@ use crossbeam_channel::{Receiver, Sender, unbounded};
 
 use super::*;
 
-/// Short, so a stuck probe is given up quickly.
-const TIMEOUT: Duration = Duration::from_millis(50);
+/// Long enough that a healthy probe on a fresh worker answers inside it on a loaded machine (a gated stall times
+/// out at any deadline).
+const TIMEOUT: Duration = Duration::from_millis(250);
+/// For a test that stalls sixteen probes: short, so they stay fast.
+const QUICK_STALL: Duration = Duration::from_millis(5);
 /// Long enough that a missing message is a bug, not a slow machine.
 const WAIT: Duration = Duration::from_secs(5);
 
@@ -27,7 +30,7 @@ fn stuck_on(p: &mut Prober, path: &str) -> Sender<()> {
     let gate = p.stall_under(path);
     let r = p.run(path, || ());
     assert!(
-        matches!(r, Err(ProbeError::TimedOut(t)) if t == TIMEOUT),
+        matches!(r, Err(ProbeError::TimedOut(t)) if t == p.timeout),
         "{r:?}"
     );
     gate
@@ -133,11 +136,12 @@ fn a_stuck_probe_that_returns_frees_its_path() {
 
 #[test]
 fn at_the_cap_every_probe_is_refused() {
-    let mut p = Prober::new(TIMEOUT);
+    let mut p = Prober::new(QUICK_STALL);
     let mut gates: Vec<Sender<()>> = (0..MAX_STUCK_PROBES)
         .map(|i| stuck_on(&mut p, &format!("/s/{i}")))
         .collect();
     assert_eq!(p.stuck(), MAX_STUCK_PROBES);
+    p.set_timeout(TIMEOUT);
     let (ran, seen) = unbounded();
     let r = reporting(&mut p, "/elsewhere", &ran);
     assert!(
