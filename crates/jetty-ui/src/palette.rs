@@ -2,7 +2,9 @@
 //! [`PaletteSource`]s, and the modal that shows it.
 //!
 //! The module `view` draws the modal and takes its keys and mouse. The module
-//! `score_tests` tests the score alone.
+//! `score_tests` tests the score alone; `tests` the rows and their ranking;
+//! `frame_tests` the palette's frames, chord and enabled rows; `view_tests`
+//! what it draws and how its rows take clicks and page keys.
 
 use crate::chords::chord_label;
 use crate::command::{Command, CommandId, Offer, WindowFacts, WorkspaceChoice};
@@ -347,6 +349,10 @@ pub(crate) use view::modal_id;
 pub use view::show;
 
 #[cfg(test)]
+mod frame_tests;
+#[cfg(test)]
 mod score_tests;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod view_tests;
