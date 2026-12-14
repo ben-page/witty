@@ -92,7 +92,8 @@ pub struct Message {
     pub signature: Signature,
     /// The body's values.
     pub body: Vec<Value>,
-    /// The `NO_REPLY_EXPECTED` flag.
+    /// The `NO_REPLY_EXPECTED` flag. The other flags are read and dropped, and never sent (see
+    /// `NO_REPLY_EXPECTED` in `message/header.rs`).
     pub no_reply: bool,
 }
 

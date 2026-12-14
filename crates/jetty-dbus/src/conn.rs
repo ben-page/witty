@@ -256,14 +256,15 @@ impl Connection {
 
     /// Subscribes to the signals `rule` matches: adds the rule on the bus and filters locally (see
     /// [`MatchRule`]). The channel holds [`SIGNAL_QUEUE`] signals; past that, signals are dropped with a warning.
-    /// Dropping the receiver removes the rule from the bus when the next matching signal arrives. The channel
+    /// Dropping the receiver removes the rule from the bus only when the next matching signal arrives, so for a
+    /// name that stays unowned (or a rule nothing matches) the rule stays until the connection ends. The channel
     /// closes when the connection ends.
     ///
     /// # Errors
     /// What [`Connection::call`] returns for `AddMatch`.
     pub fn signals(&self, rule: MatchRule) -> Result<Receiver<Message>, DbusError> {
         let (tx, rx) = bounded(SIGNAL_QUEUE);
-        self.subscribe(
+        let _id = self.subscribe(
             rule,
             Box::new(move |m: &Message| match tx.try_send(m.clone()) {
                 Ok(()) => Delivery::Delivered,
@@ -275,22 +276,28 @@ impl Connection {
     }
 
     /// Registers `sink` for the signals `rule` matches, then adds the rule on the bus (in that order, so no signal
-    /// the bus starts sending is missed). A well-known sender's owner is resolved and tracked first.
-    pub(crate) fn subscribe(&self, rule: MatchRule, sink: Sink) -> Result<(), DbusError> {
-        self.subscribe_noting(rule, sink, None).map(|_| ())
+    /// the bus starts sending is missed). A well-known sender's owner is resolved and tracked first. Returns the
+    /// subscription's id, for [`Connection::unsubscribe`].
+    pub(crate) fn subscribe(&self, rule: MatchRule, sink: Sink) -> Result<u64, DbusError> {
+        self.subscribe_noting(rule, sink, None).map(|(id, _)| id)
+    }
+
+    /// Ends subscription `id` at once, without waiting for the bus (see `Shared::unsubscribe`).
+    pub(crate) fn unsubscribe(&self, id: u64) {
+        self.shared().unsubscribe(id);
     }
 
     /// [`Connection::subscribe`], also returning the tracked owner of the well-known name `owner_of` (one that an
     /// earlier subscription names as its sender) as it stood when `sink` was registered: the reader applies owner
     /// changes and delivers signals under the same lock, so a change applied before is in the answer and one
     /// applied after reaches `sink` (if its rule matches the change). `None`: the name has no owner, or nothing
-    /// watches it.
+    /// watches it. The subscription's id comes first.
     pub(crate) fn subscribe_noting(
         &self,
         rule: MatchRule,
         sink: Sink,
         owner_of: Option<&str>,
-    ) -> Result<Option<String>, DbusError> {
+    ) -> Result<(u64, Option<String>), DbusError> {
         let shared = self.shared();
         let watched = rule.well_known_sender().map(str::to_owned);
         if let Some(name) = &watched {
@@ -330,7 +337,7 @@ impl Connection {
                 shared.release_owner_watch(name);
             }
         }
-        result.map(|()| owner)
+        result.map(|()| (id, owner))
     }
 
     /// Exports `handler` at object path `path`: method calls to that path go to it, on the dispatch thread. Calls

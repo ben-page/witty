@@ -338,7 +338,7 @@ mod tests {
         let add = next_call(&mut bus, "AddMatch");
         owner_changed(&bus, ":1.6", ":1.7");
         reply(&bus.writer, &bus.serial, &add, vec![]);
-        assert_eq!(noting.join().unwrap().unwrap().as_deref(), Some(":1.6"));
+        assert_eq!(noting.join().unwrap().unwrap().1.as_deref(), Some(":1.6"));
         // The reader delivered the change before the reply, so the sink has everything it will get.
         assert_eq!(changes.try_iter().collect::<Vec<_>>(), [":1.7"]);
     }

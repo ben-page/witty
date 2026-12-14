@@ -7,7 +7,9 @@ use crate::{DbusError, Signature, Value};
 
 /// The fixed part of the header: everything before the header fields' contents.
 pub(super) const FIXED_HEADER: usize = 16;
-/// Header flag: the sender expects no reply.
+/// Header flag: the sender expects no reply. The only flag this crate keeps: `decode` reads the others
+/// (`NO_AUTO_START`, `ALLOW_INTERACTIVE_AUTHORIZATION`) and drops them, and `encode` never sends them. Never
+/// sending `NO_AUTO_START` lets the bus start an activatable service (a notification server) for a call.
 pub(super) const NO_REPLY_EXPECTED: u8 = 0x1;
 
 pub(super) const FIELD_PATH: u8 = 1;

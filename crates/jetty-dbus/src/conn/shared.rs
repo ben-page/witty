@@ -206,6 +206,25 @@ impl Shared {
         }
     }
 
+    /// Ends subscription `id` now, as the reader does for a closed one: removes it, its rule on the bus and its
+    /// reference to its sender's owner watch, without waiting for the bus. Unknown ids are ignored.
+    pub(super) fn unsubscribe(&self, id: u64) {
+        let rule = {
+            let mut state = lock(&self.state);
+            state
+                .subscriptions
+                .iter()
+                .position(|s| s.id == id)
+                .map(|at| state.subscriptions.remove(at).rule)
+        };
+        if let Some(rule) = rule {
+            self.remove_match(rule.to_rule_string());
+            if let Some(name) = rule.well_known_sender() {
+                self.release_owner_watch(name);
+            }
+        }
+    }
+
     /// Drops one reference to `name`'s owner watch; the last one removes the watch and its rule on the bus
     /// (without waiting for the bus's answer).
     pub(super) fn release_owner_watch(&self, name: &str) {

@@ -136,8 +136,18 @@ pub struct Notifications {
     identity: AppIdentity,
     /// The owner of the server's name when the owner changes started to be followed.
     owner_at_start: Option<String>,
+    /// The ids of the two subscriptions, removed when `self` is dropped.
+    subscriptions: [u64; 2],
     /// Dropped with `self`, which ends the worker thread.
     _stop: Sender<()>,
+}
+
+impl Drop for Notifications {
+    fn drop(&mut self) {
+        for id in self.subscriptions {
+            self.conn.unsubscribe(id);
+        }
+    }
 }
 
 impl Notifications {
@@ -183,7 +193,7 @@ impl Notifications {
         let (incoming_tx, incoming) = unbounded();
         let signal_tx = incoming_tx.clone();
         let click_label = identity.click_label.clone();
-        c.subscribe(
+        let signals_id = c.subscribe(
             MatchRule::new().sender(NAME).path(PATH).interface(NAME),
             Box::new(move |m: &Message| {
                 read_signal(m, &click_label).map_or(Delivery::Ignored, |s| {
@@ -193,7 +203,7 @@ impl Notifications {
         )?;
         // The first subscription watches the name's owner; this one notes it as the changes start to reach the
         // worker, so the owner at start and the changes after it leave none out and repeat none.
-        let owner_at_start = c.subscribe_noting(
+        let (owners_id, owner_at_start) = c.subscribe_noting(
             owner_rule(NAME),
             Box::new(move |m: &Message| match m.body.as_slice() {
                 [Value::Str(_), Value::Str(old), Value::Str(new)] if old != new => {
@@ -208,13 +218,19 @@ impl Notifications {
             Some(NAME),
         )?;
         let (stop, stopped) = bounded(0);
-        thread::Builder::new()
+        let spawned = thread::Builder::new()
             .name("dbus-notify".into())
-            .spawn(move || pair_signals(&incoming, &stopped, &events, &clock))?;
+            .spawn(move || pair_signals(&incoming, &stopped, &events, &clock));
+        if let Err(e) = spawned {
+            c.unsubscribe(signals_id);
+            c.unsubscribe(owners_id);
+            return Err(DbusError::Io(e));
+        }
         Ok(Self {
             conn: c.clone(),
             identity: identity.clone(),
             owner_at_start,
+            subscriptions: [signals_id, owners_id],
             _stop: stop,
         })
     }

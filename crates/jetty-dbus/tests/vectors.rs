@@ -620,3 +620,16 @@ fn ay_is_one_bytes_value() {
     );
     assert!(encode(&[Value::Bytes(vec![0; jetty_dbus::MAX_ARRAY + 1])], "ay").is_err());
 }
+
+#[test]
+fn other_flags_are_read_and_dropped() {
+    let mut m = Message::method_return(7);
+    m.serial = 3;
+    m.destination = Some(":1.5".into());
+    let mut bytes = m.encode().unwrap();
+    bytes[2] = 0x7; // NO_REPLY_EXPECTED, NO_AUTO_START and ALLOW_INTERACTIVE_AUTHORIZATION
+    let (decoded, used) = Message::decode(&bytes).unwrap();
+    assert_eq!(used, bytes.len());
+    assert!(decoded.no_reply);
+    assert_eq!(decoded.encode().unwrap()[2], 0x1);
+}

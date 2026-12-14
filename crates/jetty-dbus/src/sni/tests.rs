@@ -992,3 +992,5 @@ fn dropping_never_waits_for_a_registration_in_flight() {
         started.elapsed()
     );
 }
+
+mod claim;

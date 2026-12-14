@@ -106,7 +106,7 @@ pub fn list_activatable_names(c: &Connection) -> Result<Vec<String>, DbusError> 
 pub fn name_owner_changes(c: &Connection, name: &str) -> Result<Receiver<OwnerChange>, DbusError> {
     let rule = owner_rule(name);
     let (tx, rx) = bounded(SIGNAL_QUEUE);
-    c.subscribe(
+    let _id = c.subscribe(
         rule,
         Box::new(move |m: &Message| {
             let owner = |s: &str| (!s.is_empty()).then(|| s.to_owned());

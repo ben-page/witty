@@ -577,3 +577,5 @@ fn a_flood_of_signals_never_costs_the_owner_change() {
         NotificationEvent::Closed { id: 9999 }
     );
 }
+
+mod drop;

@@ -166,21 +166,27 @@ impl StatusNotifier {
             clock,
         }));
         c.export(ITEM_PATH, Box::new(ItemObject(Arc::clone(&item))))?;
-        Self::claim(c, item, identity.clone()).inspect_err(|_| {
+        let mut menu_exported = false;
+        Self::claim(c, item, identity.clone(), &mut menu_exported).inspect_err(|_| {
             c.unexport(ITEM_PATH);
-            c.unexport(MENU_PATH);
+            if menu_exported {
+                c.unexport(MENU_PATH);
+            }
         })
     }
 
     /// The rest of [`StatusNotifier::start`] once the item object is exported: the menu object, the watch on
-    /// the watcher's name, the item's name, the first registration and the watching thread.
+    /// the watcher's name, the item's name, the first registration and the watching thread. `menu_exported` says
+    /// whether the menu object is this call's, so a failure leaves another object at `/MenuBar` alone.
     fn claim(
         c: &Connection,
         item: Arc<Mutex<Item>>,
         identity: AppIdentity,
+        menu_exported: &mut bool,
     ) -> Result<Self, DbusError> {
         let name = format!("org.kde.StatusNotifierItem-{}-1", std::process::id());
         c.export(MENU_PATH, Box::new(MenuObject(Arc::clone(&item))))?;
+        *menu_exported = true;
         // Watched before the first registration, so a watcher appearing in between is not missed.
         let watcher_changes = name_owner_changes(c, WATCHER_NAME)?;
         own_name(c, &name)?;
@@ -300,8 +306,9 @@ impl Drop for StatusNotifier {
         self.conn.unexport(ITEM_PATH);
         self.conn.unexport(MENU_PATH);
         // Never wait for the lock: only the watching thread can hold it now (`hide` and `show` borrow `self`),
-        // and only while it registers a shown item, for up to the registration's timeout. Marked hidden, the
-        // thread does not register again before it sees `stop`.
+        // and only while it registers a shown item, for up to the registration's timeout. When the lock is free the
+        // item is marked hidden and the thread does not register again before it sees `stop`; when it is not
+        // (`WouldBlock`) the item is not marked hidden, so the thread may register once more before it sees `stop`.
         let shown = match self.shown.try_lock() {
             Ok(mut shown) => std::mem::replace(&mut *shown, false),
             Err(TryLockError::WouldBlock) => true,
