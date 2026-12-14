@@ -11,8 +11,9 @@ use notify::{EventKind, RecommendedWatcher, RecursiveMode, Watcher as _};
 pub(super) trait DirWatch {
     /// Watches `dir`, not its subdirectories; true if `dir` is now watched.
     fn watch_dir(&mut self, dir: &Path) -> bool;
-    /// Stops watching `dir`. A failure is ignored: the watch is gone either
-    /// way, or its events are filtered out.
+    /// Stops watching `dir`. A failure is ignored: it leaves a stale watch,
+    /// whose events for a file named like the config file or its current
+    /// target still pass the filter and cause at most an extra reload.
     fn unwatch_dir(&mut self, dir: &Path);
 }
 

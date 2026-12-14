@@ -1,4 +1,8 @@
-//! Live reload of the config file.
+//! Live reload of the config file. `burst` is the debounce loop over an
+//! event source; `target` holds the second watch, on a symlinked config
+//! file's target directory, and the event filter (`concerns`); `watch_with`
+//! builds the watch, and its `spawn` parameter is the seam that starts its
+//! thread.
 
 use std::ffi::OsString;
 use std::io;
@@ -131,8 +135,12 @@ fn watch_with(
     let filter_target = Arc::clone(&target_name);
     let mut inner = notify::recommended_watcher(move |res: notify::Result<notify::Event>| {
         let Ok(ev) = res else { return };
-        let target = filter_target.lock().ok();
-        if concerns(&ev, &name, target.as_ref().and_then(|t| t.as_deref())) {
+        // The lock is held for the filter only, never across the send.
+        let concerned = {
+            let target = filter_target.lock().ok();
+            concerns(&ev, &name, target.as_ref().and_then(|t| t.as_deref()))
+        };
+        if concerned {
             let _ = tx.send(());
         }
     })

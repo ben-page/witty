@@ -10,11 +10,13 @@ use super::*;
 #[derive(Debug, PartialEq, Eq)]
 enum Call {
     Watch(PathBuf),
+    /// A watch that was asked for and refused.
+    Refused(PathBuf),
     Unwatch(PathBuf),
 }
 
 /// A directory watch that records each call; with `refuse`, every watch
-/// fails (and is not recorded).
+/// fails and is recorded as [`Call::Refused`].
 #[derive(Default)]
 struct Dirs {
     calls: Vec<Call>,
@@ -24,6 +26,7 @@ struct Dirs {
 impl DirWatch for Dirs {
     fn watch_dir(&mut self, dir: &Path) -> bool {
         if self.refuse {
+            self.calls.push(Call::Refused(dir.to_owned()));
             return false;
         }
         self.calls.push(Call::Watch(dir.to_owned()));
@@ -177,7 +180,7 @@ fn a_refused_watch_is_retried_on_the_next_follow() {
     link(&l.b.join("real.toml"), &l.config);
     let mut f = Follower::default();
     f.dirs.refuse = true;
-    assert_eq!(f.follow(&l.config, &l.a), []);
+    assert_eq!(f.follow(&l.config, &l.a), [Call::Refused(canon(&l.b))]);
     assert_eq!(f.target.dir, None, "a refused watch records no dir");
     f.dirs.refuse = false;
     assert_eq!(f.follow(&l.config, &l.a), [Call::Watch(canon(&l.b))]);
