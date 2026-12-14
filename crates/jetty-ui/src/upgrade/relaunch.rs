@@ -93,19 +93,50 @@ impl Relaunching {
         }
     }
 
+    /// Whether the clipboard's answer is outstanding: only then is a frame's paste the answer to this relaunch's read.
+    pub(crate) fn awaits_clipboard(&self) -> bool {
+        matches!(self.clipboard, ClipboardRead::Asked(_))
+    }
+
     /// Takes the clipboard's text from this frame's paste (`pasted`, the one the window asked for), or gives up on
-    /// it once [`CLIPBOARD_READ_WAIT`] has passed at `now`.
-    pub(crate) fn read_clipboard(&mut self, pasted: Option<String>, now: Instant) {
+    /// it once [`CLIPBOARD_READ_WAIT`] has passed at `now`. Returns the moment the read was asked when it is given
+    /// up: its answer may still come, and nothing says whose it is ([`crate::upgrade::UpgradeUi`]'s stale paste).
+    pub(crate) fn read_clipboard(
+        &mut self,
+        pasted: Option<String>,
+        now: Instant,
+    ) -> Option<Instant> {
         let ClipboardRead::Asked(at) = self.clipboard else {
-            return;
+            return None;
         };
-        self.clipboard = match pasted {
-            Some(text) => ClipboardRead::Read(text),
+        match pasted {
+            Some(text) => self.clipboard = ClipboardRead::Read(text),
             None if now.saturating_duration_since(at) >= CLIPBOARD_READ_WAIT => {
-                ClipboardRead::Unread
+                self.clipboard = ClipboardRead::Unread;
+                return Some(at);
             }
-            None => return,
+            None => {}
+        }
+        None
+    }
+
+    /// When the clipboard was asked, while no answer came (a test's view of the wait).
+    #[cfg(test)]
+    pub(crate) fn clipboard_asked_at(&self) -> Option<Instant> {
+        match self.clipboard {
+            ClipboardRead::Asked(at) => Some(at),
+            ClipboardRead::Read(_) | ClipboardRead::Unread => None,
+        }
+    }
+
+    /// The token step's answer, stood in by a test: this relaunch's token is `token`, as if it came.
+    #[cfg(test)]
+    pub(crate) fn token_ready_for_test(&mut self, token: Option<ActivationToken>) {
+        let Some(wait) = self.wait.0.take() else {
+            panic!("the relaunch went already");
         };
+        let (to, _) = wait.go(Answer::NotYet);
+        self.ready = Some((to, token));
     }
 
     /// Whether the token has not come yet (nor its wait passed).
@@ -134,21 +165,6 @@ impl Relaunching {
             ClipboardRead::Asked(_) | ClipboardRead::Unread => None,
         };
         Some((to, token, read))
-    }
-
-    /// Where it goes and whatever the clipboard said by now, without waiting for the token (a test's stand-in for
-    /// the window's waits).
-    #[cfg(test)]
-    pub(crate) fn take_now(&mut self) -> (RelaunchTo, Option<String>) {
-        let Some(wait) = self.wait.0.take() else {
-            panic!("the relaunch went already");
-        };
-        let (to, _) = wait.go(Answer::NotYet);
-        let read = match std::mem::replace(&mut self.clipboard, ClipboardRead::Unread) {
-            ClipboardRead::Read(text) => Some(text),
-            ClipboardRead::Asked(_) | ClipboardRead::Unread => None,
-        };
-        (to, read)
     }
 }
 

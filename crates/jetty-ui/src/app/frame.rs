@@ -30,6 +30,7 @@ impl ClientApp {
         self.carry_out_raise(frame);
         self.frame_free_logic(ctx, now);
         self.reveal_tokens(frame);
+        self.drop_stale_paste(now);
         self.launch_windows(frame);
         self.claim_dropped_tab();
         self.carry_out_self_raise(frame);

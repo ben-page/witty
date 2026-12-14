@@ -50,6 +50,8 @@ use crate::banner::{BannerAction, UpgradeOffer};
 use crate::conn::ServerStart;
 pub(crate) use new_window::offer_for;
 pub use port::{CarriedText, NoUpgrade, Relaunch, ServerSeen, TakeOver, UpgradePort};
+#[cfg(test)]
+pub(crate) use relaunch::CLIPBOARD_READ_WAIT;
 pub(crate) use relaunch::{RelaunchTicket, RelaunchTo, Relaunching, carried};
 pub(crate) use text::{
     ABORTED_CLOSE, NO_DETACH, NO_NEW_WINDOW, OVERLAY_TEXT, OVERLAY_TITLE, UPGRADE_QUESTION,
@@ -137,6 +139,9 @@ pub(crate) struct UpgradeUi {
     /// A message that would leave this window's terminals unseen was refused after an aborted upgrade; the next
     /// frame says so (`send` cannot).
     refused: Cell<bool>,
+    /// A relaunch's clipboard read was given up unanswered: until this moment (the read's asking plus
+    /// [`UPGRADING_WAIT`]) the next paste is its late answer, which egui gives no request id, and reaches no terminal.
+    stale_paste_until: Option<Instant>,
 }
 
 impl UpgradeUi {
@@ -150,6 +155,7 @@ impl UpgradeUi {
             handed,
             no_start_until: None,
             refused: Cell::new(false),
+            stale_paste_until: None,
         }
     }
 
@@ -224,6 +230,21 @@ impl UpgradeUi {
             Old::Upgrading(since) => Some(since),
             Old::Serving | Old::Relaunching(_) | Old::RelaunchSent(..) | Old::Aborted(_) => None,
         }
+    }
+
+    /// A clipboard read given up leaves its late answer to be swallowed until `until`.
+    pub(crate) fn expect_stale_paste(&mut self, until: Instant) {
+        self.stale_paste_until = Some(until);
+    }
+
+    /// Until when the next paste is a given-up read's late answer, if one is expected.
+    pub(crate) fn stale_paste_until(&self) -> Option<Instant> {
+        self.stale_paste_until
+    }
+
+    /// The stale paste came, or its moment passed.
+    pub(crate) fn stale_paste_done(&mut self) {
+        self.stale_paste_until = None;
     }
 
     /// The relaunch goes to the link worker at `now`, with the returned ticket: the overlay stays until its `exec` or

@@ -135,8 +135,6 @@ impl ClientApp {
             return false;
         };
         let now = Instant::now();
-        let pasted = self.ctx.input(|i| last_paste(&i.events));
-        r.read_clipboard(pasted, now);
         if r.needs_token() {
             // The window's token source (the session's, else the toolkit's), as a launch takes it.
             let ready = self
@@ -144,26 +142,67 @@ impl ClientApp {
                 .token_step(TokenClaim::Launch, r.wait(), frame, now);
             r.token_came(ready);
         }
+        self.advance_relaunch(r, now);
+        true
+    }
+
+    /// The part of [`Self::relaunch_step`] with no frame: the clipboard's answer (this frame's paste, scanned only
+    /// while the read is outstanding) or its wait passed at `now`, then the relaunch itself once its token came;
+    /// otherwise `r` waits on. A read given up leaves its late answer to be swallowed ([`Self::drop_stale_paste`]).
+    pub(in crate::app) fn advance_relaunch(&mut self, mut r: Relaunching, now: Instant) {
+        let pasted = if r.awaits_clipboard() {
+            self.ctx.input(|i| last_paste(&i.events))
+        } else {
+            None
+        };
+        if let Some(asked) = r.read_clipboard(pasted, now) {
+            self.upgrade.expect_stale_paste(asked + UPGRADING_WAIT);
+        }
         if let Some((to, token, read)) = r.go() {
             self.relaunch(to, token, read.as_deref());
         } else {
             self.upgrade.relaunching(r);
             self.ctx.request_repaint_after(TOKEN_POLL);
         }
-        true
     }
 
-    /// The relaunch waiting, taken with `token` and whatever the clipboard said by now (a test's stand-in for
-    /// [`Self::relaunch_step`]'s waits).
+    /// From `logic`, at `now`: the paste a given-up clipboard read may still be answered with is taken out of the
+    /// frame's events, so it reaches no terminal, search bar or Overview. Cleared by that paste or by the moment
+    /// passing. Scans only while one is expected.
+    pub(in crate::app) fn drop_stale_paste(&mut self, now: Instant) {
+        let Some(until) = self.upgrade.stale_paste_until() else {
+            return;
+        };
+        if now >= until {
+            self.upgrade.stale_paste_done();
+            return;
+        }
+        let dropped = self.ctx.input_mut(|i| {
+            let at = i
+                .events
+                .iter()
+                .position(|e| matches!(e, egui::Event::Paste(_)))?;
+            i.events.remove(at);
+            Some(())
+        });
+        if dropped.is_some() {
+            tracing::debug!("dropped the late answer to a relaunch's clipboard read");
+            self.upgrade.stale_paste_done();
+        }
+    }
+
+    /// The relaunch waiting, with `token` as its activation token and the clipboard's wait passed (a test's
+    /// stand-in for the token step).
     #[cfg(test)]
     pub(in crate::app) fn relaunch_for_test(&mut self, token: Option<ActivationToken>) {
         let Some(mut r) = self.upgrade.take_relaunch() else {
             panic!("no relaunch waits");
         };
-        let pasted = self.ctx.input(|i| last_paste(&i.events));
-        r.read_clipboard(pasted, Instant::now());
-        let (to, read) = r.take_now();
-        self.relaunch(to, token, read.as_deref());
+        r.token_ready_for_test(token);
+        let now = r
+            .clipboard_asked_at()
+            .map_or_else(Instant::now, |at| at + crate::upgrade::CLIPBOARD_READ_WAIT);
+        self.advance_relaunch(r, now);
     }
 
     /// Hands the relaunch to the link worker, which replaces this window with the newer client, carrying the
