@@ -10,7 +10,7 @@ pub(crate) fn guarded<R>(what: &str, f: impl FnOnce() -> R) -> Option<R> {
         Err(payload) => {
             tracing::error!(
                 what,
-                message = jetty_core::panic_message(&*payload),
+                panic = jetty_core::panic_message(&*payload),
                 "agent adapter panicked"
             );
             None

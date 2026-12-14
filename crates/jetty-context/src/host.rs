@@ -146,7 +146,7 @@ impl ContextSpawner for HostSpawner {
 fn run_guarded(host: Host, rx: &Receiver<Msg>) {
     if let Err(payload) = catch_unwind(AssertUnwindSafe(|| host.run(rx))) {
         error!(
-            message = panic_message(&*payload),
+            panic = panic_message(&*payload),
             "context host thread panicked; terminals get no context until a restart"
         );
     }
@@ -159,7 +159,7 @@ fn send(sink: &dyn ContextSink, key: ContextKey, ctx: TerminalContext) -> bool {
         Err(payload) => {
             error!(
                 ?key,
-                message = panic_message(&*payload),
+                panic = panic_message(&*payload),
                 "context sink panicked; this answer is lost"
             );
             false
@@ -224,7 +224,7 @@ impl Drop for ContextHost {
         }
         if let Err(payload) = handle.join() {
             error!(
-                message = panic_message(&*payload),
+                panic = panic_message(&*payload),
                 "context host thread panicked"
             );
         }
@@ -554,7 +554,7 @@ impl Host {
                 Err(payload) => error!(
                     provider = id,
                     cwd,
-                    message = panic_message(&*payload),
+                    panic = panic_message(&*payload),
                     "context provider panicked; no fact"
                 ),
             }
