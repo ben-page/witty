@@ -69,6 +69,10 @@ fn the_wider_scratch_terminal_asks_for_fewer_rows_than_a_pane() {
         limit.rows(cols, rows),
         limit.rows(scratch_cols, scratch_rows),
     );
+    assert!(
+        scratch_fit < scratch_rows,
+        "precondition: the scratch is cut"
+    );
     assert_ne!(
         pane_fit, scratch_fit,
         "precondition: they fit different rows"
