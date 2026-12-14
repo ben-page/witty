@@ -7,13 +7,16 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, mpsc};
 use std::time::Duration;
 
-use notify::{EventKind, RecommendedWatcher, RecursiveMode, Watcher as _};
+use notify::{RecommendedWatcher, RecursiveMode, Watcher as _};
 
 use super::load::load;
 use crate::schema::{Loaded, Settings};
 use crate::{ConfigError, WatchError};
 
 mod burst;
+mod target;
+
+use target::{Target, concerns};
 
 const DEBOUNCE: Duration = Duration::from_millis(200);
 
@@ -45,17 +48,23 @@ pub fn watch(
     base: Settings,
     on_change: impl Fn(Loaded) + Send + 'static,
 ) -> Result<Watcher, ConfigError> {
-    let file = path.to_owned();
-    let mut last = base;
     watch_with(
         path,
-        move || {
-            let loaded = load(&file, &last);
-            last.clone_from(&loaded.settings);
-            on_change(loaded);
-        },
+        reloader(path.to_owned(), base, on_change),
         spawn_thread,
     )
+}
+
+/// The reload behind [`watch`]: each call loads `file` over the previous
+/// call's settings (the first over `base`) and hands the result to
+/// `on_change`.
+fn reloader(file: PathBuf, base: Settings, on_change: impl Fn(Loaded)) -> impl FnMut() {
+    let mut last = base;
+    move || {
+        let loaded = load(&file, &last);
+        last.clone_from(&loaded.settings);
+        on_change(loaded);
+    }
 }
 
 /// Watches `path` and calls `on_change` once after each burst of changes,
@@ -121,16 +130,9 @@ fn watch_with(
     let target_name = Arc::new(Mutex::new(None::<OsString>));
     let filter_target = Arc::clone(&target_name);
     let mut inner = notify::recommended_watcher(move |res: notify::Result<notify::Event>| {
-        if let Ok(ev) = res
-            && !matches!(ev.kind, EventKind::Access(_))
-            && ev.paths.iter().any(|p| {
-                let n = p.file_name();
-                n == Some(&name)
-                    || filter_target
-                        .lock()
-                        .is_ok_and(|t| n.is_some() && n == t.as_deref())
-            })
-        {
+        let Ok(ev) = res else { return };
+        let target = filter_target.lock().ok();
+        if concerns(&ev, &name, target.as_ref().and_then(|t| t.as_deref())) {
             let _ = tx.send(());
         }
     })
@@ -162,49 +164,6 @@ fn watch_with(
     }))
     .map_err(|e| werr(WatchError::Thread(e)))?;
     Ok(Watcher { _inner: inner })
-}
-
-/// The second watch: the directory holding a symlinked config file's target.
-#[derive(Default)]
-struct Target {
-    dir: Option<PathBuf>,
-}
-
-impl Target {
-    /// Re-resolves `path` and moves the second watch to the target's
-    /// directory. A dangling link, or a target in the link's own directory,
-    /// leaves no second watch. Never unwatches `own_dir`.
-    fn follow(
-        &mut self,
-        watcher: &mut impl notify::Watcher,
-        path: &Path,
-        own_dir: &Path,
-        name: &Mutex<Option<OsString>>,
-    ) {
-        let resolved = std::fs::canonicalize(path).ok();
-        let new_dir = resolved
-            .as_deref()
-            .and_then(Path::parent)
-            .filter(|d| std::fs::canonicalize(own_dir).ok().as_deref() != Some(*d))
-            .map(Path::to_owned);
-        if let Ok(mut n) = name.lock() {
-            *n = resolved
-                .as_deref()
-                .and_then(Path::file_name)
-                .map(OsString::from);
-        }
-        if new_dir == self.dir {
-            return;
-        }
-        if let Some(old) = self.dir.take() {
-            let _ = watcher.unwatch(&old);
-        }
-        if let Some(d) = new_dir
-            && watcher.watch(&d, RecursiveMode::NonRecursive).is_ok()
-        {
-            self.dir = Some(d);
-        }
-    }
 }
 
 #[cfg(test)]
