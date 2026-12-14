@@ -104,6 +104,8 @@ pub use unix::child::{Pollable, Signal, signal_group, wait_readable};
 #[cfg(all(unix, target_os = "linux"))]
 pub use unix::child::{ProcessHandle, Ready, wait_readable_or_exit};
 #[cfg(all(unix, target_os = "linux"))]
+pub use unix::fdpass::try_send_with_fds;
+#[cfg(all(unix, target_os = "linux"))]
 pub use unix::fdpass::{
     SCM_MAX_FD, SeqListener, SeqStream, recv_with_fds, send_with_fds, seq_connect_at,
     seq_listen_at, seq_pair,

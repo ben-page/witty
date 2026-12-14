@@ -224,6 +224,30 @@ pub fn seq_pair() -> io::Result<(SeqStream, SeqStream)> {
 /// `InvalidInput` for empty `bytes` (the receiver reads a packet of zero bytes as the peer closing), or the
 /// `sendmsg` failure (`EMSGSIZE` for a packet larger than the socket takes).
 pub fn send_with_fds(s: &SeqStream, bytes: &[u8], fds: &[BorrowedFd<'_>]) -> io::Result<()> {
+    send_flagged(s, bytes, fds, SendFlags::NOSIGNAL)
+}
+
+/// As [`send_with_fds`], but never waits: `Ok(false)` when the socket's buffer is full (the peer has not read
+/// enough), and then nothing was sent. `Ok(true)` once the kernel has taken the packet: from then on it is the
+/// receiver's, descriptors included, even if this process dies before the receiver reads it.
+///
+/// # Errors
+/// As [`send_with_fds`].
+pub fn try_send_with_fds(s: &SeqStream, bytes: &[u8], fds: &[BorrowedFd<'_>]) -> io::Result<bool> {
+    match send_flagged(s, bytes, fds, SendFlags::NOSIGNAL | SendFlags::DONTWAIT) {
+        Ok(()) => Ok(true),
+        Err(e) if e.kind() == io::ErrorKind::WouldBlock => Ok(false),
+        Err(e) => Err(e),
+    }
+}
+
+/// Sends `bytes` and `fds` as one packet with `flags`.
+fn send_flagged(
+    s: &SeqStream,
+    bytes: &[u8],
+    fds: &[BorrowedFd<'_>],
+    flags: SendFlags,
+) -> io::Result<()> {
     if bytes.is_empty() {
         return Err(io::Error::new(
             io::ErrorKind::InvalidInput,
@@ -236,7 +260,7 @@ pub fn send_with_fds(s: &SeqStream, bytes: &[u8], fds: &[BorrowedFd<'_>]) -> io:
         return Err(io::Error::other("the descriptors do not fit their buffer"));
     }
     let iov = [IoSlice::new(bytes)];
-    let sent = retry(|| sendmsg(&s.0, &iov, &mut control, SendFlags::NOSIGNAL))?;
+    let sent = retry(|| sendmsg(&s.0, &iov, &mut control, flags))?;
     if sent == bytes.len() {
         Ok(())
     } else {
@@ -348,6 +372,33 @@ mod tests {
     fn writers_closed(r: OwnedFd) -> bool {
         assert!(wait_readable(&r, Some(Duration::from_secs(5))).unwrap());
         File::from(r).read(&mut [0u8; 1]).unwrap() == 0
+    }
+
+    /// A packet the kernel has taken is the receiver's, descriptors included: the sender closing its socket and its
+    /// own copies (a server killed right after a send) loses nothing.
+    #[test]
+    fn a_packet_sent_survives_its_senders_close() {
+        let (tx, rx) = pair();
+        let (r, w) = pipe();
+        assert!(try_send_with_fds(&tx, b"kept", &[w.as_fd()]).unwrap());
+        drop((tx, w));
+        let mut buf = [0u8; 8];
+        let (n, fds) = recv_with_fds(&rx, &mut buf, 1).unwrap();
+        assert_eq!(&buf[..n], b"kept");
+        let [fd]: [OwnedFd; 1] = fds.try_into().unwrap();
+        File::from(fd).write_all(b"through").unwrap();
+        let mut got = [0u8; 7];
+        File::from(r).read_exact(&mut got).unwrap();
+        assert_eq!(&got, b"through");
+    }
+
+    /// A send that would wait for the peer to read says so instead: `Ok(false)`, nothing sent.
+    #[test]
+    fn a_send_that_would_wait_returns_false() {
+        let (tx, _rx) = pair();
+        // The socket's buffer is finite: a peer that never reads fills it long before this bound.
+        let full = (0..1_000_000).any(|_| !try_send_with_fds(&tx, b"fill", &[]).unwrap());
+        assert!(full, "every send was taken");
     }
 
     #[test]
