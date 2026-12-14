@@ -91,8 +91,9 @@ default). While `[keys]` or `[[profiles]]` has an error in the file, the page an
 as is the Terminal page's Default profile row, and a line at the top of the page says so beside an Open config.toml
 button; an error that comes while the dialog is open undoes your profile changes, as for shortcuts. If the file
 changes while the dialog is open, a profile you edited (matched by name) keeps your edit and the rest follow the file;
-if the file's change clashes with your edit, the edit is undone and the page says so. The dialog's search finds the
-page by "profile" or "launch".
+if the file's change clashes with your edit, the edit is undone and the page says so. A Default profile you picked
+that the file no longer has goes back to the file's, and the row says so. The dialog's search finds the page by
+"profile" or "launch".
 
 A profile's page edits its keys, a dot marking each field that differs from the file. Name, Icon (up to 4 characters,
 shown in menus) and Command (the program and its arguments, quoted as a shell would; blank runs your shell) are text

@@ -328,6 +328,7 @@ mod tests {
     use crate::settings_dialog::locked::LockedBy;
     use crate::settings_dialog::profiles::test_support::{base_list, named};
     use jetty_config::{ChordCheck, check_chord, entry};
+    use rebase::PROFILES_CHANGED_NOTE;
 
     fn e(key: &str) -> &'static Entry {
         entry(key).unwrap()
@@ -643,14 +644,91 @@ mod tests {
 
     #[test]
     fn a_reload_that_leaves_no_profile_gives_the_file_s_list_back() {
-        // The user deleted Shell and Notes; the file then drops Box.
-        let mut d = Draft::new(over(base_list()));
+        // The user deleted Shell and Notes, the default; the file then
+        // drops Box.
+        let file = with_profiles("default_profile", &s("Notes"), base_list());
+        let mut d = Draft::new(file);
         assert!(d.move_profile(ListOp::Remove(0)));
         assert!(d.move_profile(ListOp::Remove(0)));
+        assert_eq!(d.value(e("default_profile")), s(""), "the key removed");
         let without_box = base_list()[..2].to_vec();
-        d.rebase(over(without_box.clone()), None);
+        d.rebase(
+            with_profiles("default_profile", &s("Notes"), without_box.clone()),
+            None,
+        );
         assert_eq!(d.profiles().list(), without_box);
-        assert!(!d.is_dirty());
+        // Notes is back, so the default is the file's again.
+        assert!(!d.is_dirty(), "{:?}", d.edits());
+        assert_eq!(d.value(e("default_profile")), s("Notes"));
+        assert_eq!(
+            d.note(NoteRow::Entry("default_profile")),
+            Some(PROFILES_CHANGED_NOTE)
+        );
+        let notes: Vec<String> = ["Shell", "Notes"]
+            .into_iter()
+            .map(|n| {
+                format!("config.toml changed [[profiles]]; your changes to \"{n}\" were undone.")
+            })
+            .collect();
+        assert_eq!(d.profiles().notes(), notes, "each change undone");
+    }
+
+    #[test]
+    fn a_default_the_file_no_longer_has_goes_back_to_the_file_s() {
+        let text = "[[profiles]]\nname = \"Shell\"\n\n[[profiles]]\nname = \"Notes\"\n\n[[profiles]]\nname = \"Box\"\n";
+        let without_box = "[[profiles]]\nname = \"Shell\"\n\n[[profiles]]\nname = \"Notes\"\n";
+        let mut d = Draft::new(loaded(text));
+        d.set(e("default_profile"), s("Box"));
+        d.rebase(loaded(without_box), None);
+        assert_eq!(names(&d), ["Shell", "Notes"]);
+        assert_eq!(d.value(e("default_profile")), s(""));
+        assert!(!d.is_dirty(), "{:?}", d.edits());
+        assert_eq!(
+            d.note(NoteRow::Entry("default_profile")),
+            Some(PROFILES_CHANGED_NOTE)
+        );
+        let path = std::path::Path::new("config.toml");
+        let out = jetty_config::edit_text(path, without_box, &d.edits()).expect("Save succeeds");
+        assert_eq!(loaded(&out), d.candidate(), "{out}");
+    }
+
+    #[test]
+    fn an_undone_added_default_gives_the_file_s_default_back() {
+        // The user adds a profile and makes it the default; the file then
+        // adds one of that name.
+        let file = with_profiles("default_profile", &s("Notes"), base_list());
+        let mut d = Draft::new(file);
+        let added = d.add_profile();
+        assert_eq!(d.profiles().index_of(added), Some(3));
+        d.set(e("default_profile"), s("New profile"));
+        let mut new = base_list();
+        new.push(named("New profile"));
+        d.rebase(
+            with_profiles("default_profile", &s("Notes"), new.clone()),
+            None,
+        );
+        assert_eq!(d.profiles().list(), new, "the user's row undone");
+        assert_eq!(d.value(e("default_profile")), s("Notes"), "not \"\"");
+        assert!(!d.is_dirty(), "{:?}", d.edits());
+    }
+
+    #[test]
+    fn a_clash_on_a_file_added_profile_undoes_the_edit_that_made_it() {
+        // Shell's icon and Box's rename are the user's; the file then adds
+        // its own "Dev", so the duplicate sits on the file's profile.
+        let mut d = Draft::new(over(base_list()));
+        assert!(change(&mut d, 0, |p| p.icon = Some("$".into())));
+        assert!(change(&mut d, 2, |p| p.name = "Dev".into()));
+        let mut new = base_list();
+        new.push(named("Dev"));
+        d.rebase(over(new.clone()), None);
+        assert_eq!(names(&d), ["Shell", "Notes", "Box", "Dev"]);
+        assert_eq!(d.profiles().list()[0].icon.as_deref(), Some("$"), "kept");
+        assert_eq!(
+            d.profiles().notes(),
+            ["config.toml changed \"Box\"; your changes to it were undone."]
+        );
+        assert_eq!(jetty_config::profile_problems(&d.candidate()), []);
     }
 
     /// Every lock.

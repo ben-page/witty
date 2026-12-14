@@ -3,20 +3,27 @@
 //! and a kept edit the loader would refuse against it is undone, its row
 //! noting why.
 
-use jetty_config::{Settings, entries, profile_problems};
+use jetty_config::{Profile, SettingValue, Settings, entries, entry, profile_problems};
 
 use super::{DEFAULT_PROFILE, Draft, index_of_key};
 use crate::settings_dialog::locked::LockedBy;
 use crate::settings_dialog::shortcuts::{MENU_CHORD_MODIFIERS, MENU_CHORDS_NOTE};
 
+/// The note on the Default profile row when a reload undid its change: the
+/// profile it named went, or came back.
+pub(super) const PROFILES_CHANGED_NOTE: &str =
+    "config.toml changed [[profiles]]; your change was undone.";
+
 impl Draft {
     /// Adopts a new base (the file changed), keeping the edits. An edit the
     /// new base already holds is dropped. The profile rows follow the file
-    /// ([`ProfilesDraft`]'s reload rule). Then a kept edit the loader would
-    /// refuse against it is dropped, its row noting why: the menu chord
-    /// modifiers first, then the shortcuts, then the profiles; the passes
-    /// repeat while the profiles' drops a profile edit, since that profile
-    /// takes the file's chord back.
+    /// ([`ProfilesDraft`](crate::settings_dialog::profiles::ProfilesDraft)'s
+    /// reload rule). Then a kept edit the loader would refuse against it is
+    /// dropped, its row noting why: the menu chord modifiers first, then the
+    /// shortcuts, then the profiles; the passes repeat while the profiles'
+    /// drops a profile edit, since that profile takes the file's chord back.
+    /// Last, a `default_profile` edit naming a profile the list no longer
+    /// has goes, noting it ([`PROFILES_CHANGED_NOTE`]).
     ///
     /// While the new read has an error in `[keys]` or `[[profiles]]`
     /// (`locked`), the edits of the rows that makes read-only (every
@@ -39,6 +46,10 @@ impl Draft {
                 break;
             }
         }
+        // A default the user picked that the file no longer has.
+        self.drop_default_edit(|name, list| {
+            !name.is_empty() && !list.iter().any(|p| p.name == name)
+        });
     }
 
     /// The rebase onto `base` while `locked`: the shortcut edits, the
@@ -80,10 +91,14 @@ impl Draft {
     }
 
     /// The profiles' pass of a rebase: while the candidate's profiles have a
-    /// problem the base's do not, the edit of the profile it names (else
-    /// the first edited profile) is dropped, noting it, and
-    /// `default_profile` follows the profile's name back. With no edited
-    /// profile left, the list goes back to the file's. Whether it dropped
+    /// problem the base's do not, an edit is dropped, noting it: the edit of
+    /// the profile the problem names, else the edit whose undoing clears
+    /// the problem (a clash the loader places on a profile the file
+    /// added), else the first edited profile's. `default_profile` follows
+    /// the profile's name back, or goes back to the file's when the undone
+    /// row goes. With no edited profile left, the list goes back to the
+    /// file's, each change the user made noted, and so does a
+    /// `default_profile` the user's deletion removed. Whether it dropped
     /// any.
     fn drop_profile_clashes(&mut self) -> bool {
         let known: Vec<String> = profile_problems(&self.base)
@@ -101,6 +116,7 @@ impl Draft {
             let at = problem
                 .index
                 .filter(|&i| self.profiles.is_edited(i))
+                .or_else(|| self.edit_behind(&problem.message))
                 .or_else(|| self.profiles.first_edited());
             let Some((from, back)) = at.and_then(|i| self.profiles.undo(i)) else {
                 // No edited profile: only the user's moves and deletions
@@ -108,11 +124,62 @@ impl Draft {
                 if !self.profiles.is_dirty() {
                     return dropped;
                 }
-                self.profiles.reset();
+                let file = self.base.profiles.clone();
+                self.profiles.undo_all(&file, |name| {
+                    format!(
+                        "config.toml changed [[profiles]]; your changes to \"{name}\" were undone."
+                    )
+                });
+                self.drop_default_edit(|name, _| name.is_empty());
                 return true;
             };
-            self.follow_default(&from, back.as_deref().unwrap_or(""));
+            match back {
+                Some(name) => self.follow_default(&from, &name),
+                None => self.default_back(&from),
+            }
             dropped = true;
+        }
+    }
+
+    /// The first edited profile row whose undoing alone clears the problem
+    /// `message` from the candidate.
+    fn edit_behind(&self, message: &str) -> Option<usize> {
+        let mut over = self.candidate();
+        (0..self.profiles.list().len())
+            .filter(|&i| self.profiles.is_edited(i))
+            .find(|&i| {
+                let mut scratch = self.profiles.clone();
+                if scratch.undo(i).is_none() {
+                    return false;
+                }
+                over.profiles = scratch.list().to_vec();
+                !profile_problems(&over).iter().any(|p| p.message == message)
+            })
+    }
+
+    /// Gives `default_profile` the file's value back if the draft's names
+    /// `from`: a row the user added and made the default went.
+    fn default_back(&mut self, from: &str) {
+        let Some(e) = entry(DEFAULT_PROFILE) else {
+            return;
+        };
+        if self.value(e) == SettingValue::Str(from.to_owned()) {
+            let file = e.read(&self.base);
+            self.put(e, file);
+        }
+    }
+
+    /// Drops the `default_profile` edit if `stale` picks the name it gives,
+    /// against the draft's profiles, noting it on the row.
+    fn drop_default_edit(&mut self, stale: impl FnOnce(&str, &[Profile]) -> bool) {
+        let Some(i) = index_of_key(DEFAULT_PROFILE) else {
+            return;
+        };
+        if let Some(SettingValue::Str(name)) = self.edits.get(&i)
+            && stale(name, self.profiles.list())
+        {
+            self.edits.remove(&i);
+            self.notes.insert(i, PROFILES_CHANGED_NOTE);
         }
     }
 }

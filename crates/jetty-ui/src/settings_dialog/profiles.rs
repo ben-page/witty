@@ -160,7 +160,9 @@ impl ProfilesDraft {
     /// "<name>"; your changes to it were undone.` when the new file clashes
     /// with the edit, or `<cause>; your changes to "<name>" were undone.`
     /// when the file has an error in `[keys]` or `[[profiles]]`, `<cause>`
-    /// saying which (`LockedBy::profile_note`).
+    /// saying which (`LockedBy::profile_note`), or `config.toml changed
+    /// [[profiles]]; your changes to "<name>" were undone.` when the file
+    /// removed every profile the user kept.
     pub(crate) fn notes(&self) -> &[String] {
         &self.notes
     }
@@ -253,13 +255,6 @@ impl ProfilesDraft {
         op.apply(&mut self.rows);
         self.notes.clear();
         true
-    }
-
-    /// Drops every edit: the list is the file's again, each row with a new
-    /// id.
-    pub(super) fn reset(&mut self) {
-        let base = std::mem::take(&mut self.base);
-        self.adopt(base);
     }
 }
 
