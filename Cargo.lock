@@ -1998,6 +1998,7 @@ dependencies = [
  "insta",
  "jetty-core",
  "jetty-protocol",
+ "jetty-term",
  "jetty-vt",
  "parking_lot",
  "thiserror 2.0.21",

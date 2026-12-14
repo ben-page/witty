@@ -28,6 +28,8 @@ jetty-server = { path = ".", features = ["testing"] }
 tracing-subscriber.workspace = true
 jetty-core = { workspace = true, features = ["conformance"] }
 jetty-persist.workspace = true
+# The slot's property test compares against `jetty_term::testing::status`.
+jetty-term = { workspace = true, features = ["testing"] }
 tempfile.workspace = true
 
 [lints]

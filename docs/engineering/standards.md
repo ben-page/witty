@@ -58,7 +58,7 @@ crates/
   protocol/    # wire types (client↔server, and the keeper's), versioning, framing, the row encoding, caps on peer-supplied sizes
   config/      # schema half, shared by both sides: settings (TOML), validation, keys, profiles, schemes, catalogue, the pure edit; io half: the file's load, watch and write
   vt/          # jetty-vt: the VT engine (parser, grid, modes, replies, input encoding, search). Pure; no Jetty crate.
-  term/        # adapts jetty-vt to Jetty: engine policy (identity, replies), event policy (OSC 7, 133/633, 7501, 9/99/777), wire rows; the terminal ports (ADR-0039)
+  term/        # adapts jetty-vt to Jetty: engine policy (identity, replies), event policy (OSC 7, 133/633, 7501, 9/99/777), wire rows; the terminal ports (ADR-0039); shared test helpers (feature testing)
   pty/         # implements the terminal ports on a PTY (portable-pty); shell integration; scripted terminals (feature testing)
   agents/      # AgentAdapter impls: osc7501 generic, claude_code, and the agent host thread
   context/     # ContextProvider impls (git) and the context host thread

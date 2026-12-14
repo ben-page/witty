@@ -27,6 +27,9 @@ mod query;
 mod term;
 mod wire;
 
+#[cfg(any(test, feature = "testing"))]
+pub mod testing;
+
 #[cfg(test)]
 mod tests;
 

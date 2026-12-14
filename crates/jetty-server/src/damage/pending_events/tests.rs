@@ -6,7 +6,7 @@ use crossbeam_channel::unbounded;
 use jetty_core::{
     MarkKind, NotifySource, ReportState, ShellMark, StatusReport, TerminalId, TerminalNotification,
 };
-use jetty_term::{TermEvent, separates_bells, separates_reports};
+use jetty_term::TermEvent;
 
 use super::*;
 
