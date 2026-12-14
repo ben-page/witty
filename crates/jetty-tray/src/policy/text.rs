@@ -16,10 +16,11 @@ fn is_spoofing(c: char) -> bool {
     )
 }
 
-/// Makes `s` safe to show: control and spoofing characters dropped (line breaks and tabs become spaces), at most `max` characters
-/// with `…` marking a cut.
+/// Makes `s` safe to show: control and spoofing characters dropped (line breaks and tabs become spaces), whitespace
+/// trimmed from both ends, at most `max` characters with `…` marking a cut. Leading whitespace does not count toward
+/// `max`; a cut happens only when more than whitespace lies past `max`, and never leaves whitespace before the `…`.
 pub(crate) fn clean(s: &str, max: usize) -> String {
-    let mut out: String = s
+    let mut rest = s
         .chars()
         .map(|c| {
             if matches!(c, '\n' | '\r' | '\t' | '\u{2028}' | '\u{2029}') {
@@ -29,10 +30,11 @@ pub(crate) fn clean(s: &str, max: usize) -> String {
             }
         })
         .filter(|&c| !c.is_control() && !is_spoofing(c))
-        .take(max + 1)
-        .collect();
-    if out.chars().count() > max {
-        out = out.chars().take(max).collect();
+        .skip_while(|c| c.is_whitespace());
+    let mut out: String = rest.by_ref().take(max).collect();
+    let cut = rest.any(|c| !c.is_whitespace());
+    out.truncate(out.trim_end().len());
+    if cut {
         out.push('…');
     }
     out

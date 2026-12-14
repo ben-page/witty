@@ -39,7 +39,7 @@ fn program_respects_mute_looking_and_setting() {
     let mut s = settings();
     s.program = false;
     assert!(p.on_program(&n, &plain, &s, t0).is_empty());
-    // Unknown terminal: nothing to attribute it to.
+    // Unknown terminal: held for a view that has it, nothing shown now.
     assert!(
         p.on_program(&program(9, None, "x"), &plain, &settings(), t0)
             .is_empty()
@@ -102,6 +102,7 @@ fn program_then_needs_you_is_one_notification() {
         assert_eq!(total, expect, "gap {gap}");
     }
 }
+
 #[test]
 fn program_suppresses_one_needs_you_only() {
     let (mut p, t0) = primed(StatusView::Working);
@@ -136,4 +137,92 @@ fn program_suppresses_one_needs_you_only() {
         at(t0, 1500),
     );
     assert_eq!(shows(&a).len(), 1);
+}
+
+#[test]
+fn a_program_notification_before_its_terminal_is_held() {
+    let n = program(2, Some("Build"), "ok");
+    let early = one(vec![term(1, StatusView::Working)]);
+    let hold = |p: &mut NotifyPolicy, n: &NotificationView, t: Instant| {
+        assert!(p.on_program(n, &early, &settings(), t).is_empty());
+    };
+    let is_build = |a: &[NotifyAction]| {
+        matches!(a, [NotifyAction::Show { term, summary, .. }]
+            if *term == tid(2) && summary == "Build")
+    };
+    // The next view has the terminal: it shows.
+    let (mut p, t0) = primed(StatusView::Working);
+    hold(&mut p, &n, t0);
+    let a = p.on_view(&view_two(StatusView::Working), &settings(), at(t0, 1000));
+    assert!(is_build(&a), "{a:?}");
+    // The same view brings its Needs-you: still one notification.
+    let (mut p, t0) = primed(StatusView::Working);
+    hold(&mut p, &n, t0);
+    let a = p.on_view(
+        &view_two_status(StatusView::Working, StatusView::NeedsYou),
+        &settings(),
+        at(t0, 1000),
+    );
+    assert!(is_build(&a), "{a:?}");
+    // Still absent at the next view: dropped, and not shown by a later one.
+    let (mut p, t0) = primed(StatusView::Working);
+    hold(&mut p, &n, t0);
+    assert!(p.on_view(&early, &settings(), at(t0, 500)).is_empty());
+    assert!(
+        p.on_view(&view_two(StatusView::Working), &settings(), at(t0, 1000))
+            .is_empty()
+    );
+    // Too old by the view.
+    let (mut p, t0) = primed(StatusView::Working);
+    hold(&mut p, &n, t0);
+    assert!(
+        p.on_view(
+            &view_two(StatusView::Working),
+            &settings(),
+            t0 + PROGRAM_WINDOW
+        )
+        .is_empty()
+    );
+    // At most eight are held: the oldest goes.
+    let (mut p, t0) = primed(StatusView::Working);
+    for i in 0..9 {
+        hold(&mut p, &program(2, Some(&i.to_string()), "ok"), at(t0, i));
+    }
+    let a = p.on_view(&view_two(StatusView::Working), &settings(), at(t0, 1000));
+    let got: Vec<&str> = a
+        .iter()
+        .map(|x| match x {
+            NotifyAction::Show { summary, .. } => summary.as_str(),
+            NotifyAction::Close(_) => panic!("{a:?}"),
+        })
+        .collect();
+    assert_eq!(got, ["1", "2", "3", "4", "5", "6", "7", "8"]);
+    // Paused at the view: dropped.
+    let (mut p, t0) = primed(StatusView::Working);
+    hold(&mut p, &n, t0);
+    p.pause_until(Some(at(t0, 1500)));
+    assert!(
+        p.on_view(&view_two(StatusView::Working), &settings(), at(t0, 1000))
+            .is_empty()
+    );
+    p.pause_until(None);
+    assert!(
+        p.on_view(&view_two(StatusView::Working), &settings(), at(t0, 1200))
+            .is_empty()
+    );
+}
+
+#[test]
+fn last_program_forgets_old_entries() {
+    let (mut p, t0) = primed(StatusView::Working);
+    let v = one(vec![term(1, StatusView::Working)]);
+    assert_eq!(
+        p.on_program(&program(1, Some("a"), "b"), &v, &settings(), t0)
+            .len(),
+        1
+    );
+    p.on_view(&v, &settings(), at(t0, 1000));
+    assert!(!p.last_program.is_empty(), "young: kept");
+    p.on_view(&v, &settings(), t0 + PROGRAM_WINDOW);
+    assert!(p.last_program.is_empty());
 }

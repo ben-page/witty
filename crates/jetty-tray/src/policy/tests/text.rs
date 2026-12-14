@@ -71,6 +71,7 @@ fn spoofing_characters_never_reach_a_label_or_a_body() {
     assert_eq!(summary, "Build");
     assert!(body.starts_with("ok"), "{body}");
 }
+
 #[test]
 fn summary_falls_back_to_terminal_title_then_jetty() {
     let (mut p, t0) = primed(StatusView::Idle);
@@ -89,4 +90,49 @@ fn summary_falls_back_to_terminal_title_then_jetty() {
     };
     assert_eq!(summary, "Jetty");
     assert_eq!(notification_text("", "Done", None, "w", false).0, "Jetty");
+}
+
+#[test]
+fn whitespace_only_text_falls_back() {
+    let (s, b) = notification_text(" \t\n ", "Needs you", Some(" \n "), "w", false);
+    assert_eq!(s, "Jetty");
+    assert_eq!(b, "Needs you\nw", "a blank message gives no line");
+    let (s, b) = notification_text(" ok ", "Done", Some(" ok "), " w ", false);
+    assert_eq!(s, "ok");
+    assert_eq!(b, "Done\nok\nw");
+    // A program's own title of only a wide space falls back to the terminal's title.
+    let (mut p, t0) = primed(StatusView::Working);
+    let v = one(vec![term(1, StatusView::Working)]);
+    let a = p.on_program(&program(1, Some("\u{3000}"), "b"), &v, &settings(), t0);
+    let NotifyAction::Show { summary, .. } = &a[0] else {
+        panic!("{a:?}")
+    };
+    assert_eq!(summary, "t1");
+}
+
+#[test]
+fn a_cut_never_ends_in_a_space() {
+    assert_eq!(clean(&("a".repeat(99) + "   b"), 100), "a".repeat(99) + "…");
+    assert_eq!(clean(&("a".to_owned() + &" ".repeat(200) + "b"), 100), "a…");
+    assert_eq!(
+        clean(&("   ".to_owned() + &"x".repeat(100)), 100),
+        "x".repeat(100),
+        "leading whitespace does not count toward the cap"
+    );
+    assert_eq!(
+        clean(&("a".repeat(100) + "  "), 100),
+        "a".repeat(100),
+        "only whitespace lies beyond the cap: no cut"
+    );
+    assert_eq!(clean("\u{200b} \u{200b}", 100), "");
+}
+
+#[test]
+fn multibyte_text_is_capped_by_characters() {
+    for c in ["é", "🦀"] {
+        let out = clean(&c.repeat(300), 100);
+        assert_eq!(out, c.repeat(100) + "…");
+        assert_eq!(out.chars().count(), 101);
+        assert!(std::str::from_utf8(out.as_bytes()).is_ok());
+    }
 }

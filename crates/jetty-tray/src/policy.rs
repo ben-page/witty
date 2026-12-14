@@ -21,6 +21,8 @@ pub(crate) use text::{clean, escape};
 
 /// A program notification and the Needs-you it causes are one event when they land within this long.
 const PROGRAM_WINDOW: Duration = Duration::from_secs(2);
+/// The most program notifications held for terminals the view does not have yet.
+const MAX_HELD: usize = 8;
 /// The longest summary, in characters.
 const MAX_SUMMARY: usize = 100;
 /// The longest status message or program body, in characters.
@@ -60,8 +62,11 @@ pub struct NotifyPolicy {
     looking: HashMap<TerminalId, bool>,
     /// Notifications on screen, by the service's id.
     on_screen: HashMap<u32, TerminalId>,
-    /// When a program notification last showed for a terminal.
+    /// When a program notification last showed for a terminal, forgotten after [`PROGRAM_WINDOW`].
     last_program: HashMap<TerminalId, Instant>,
+    /// Program notifications for terminals not yet in a view, oldest first, with when each came; the next view
+    /// decides them.
+    held: Vec<(NotificationView, Instant)>,
     /// Shows decided but not yet reported back ([`NotifyPolicy::shown`] or [`NotifyPolicy::show_failed`]), per
     /// terminal.
     in_flight: HashMap<TerminalId, u32>,
@@ -124,6 +129,10 @@ impl NotifyPolicy {
 
     /// Takes a new view: the notifications its status changes call for, and the closes for terminals that are
     /// looked at (unless `when = Always`) or gone. The first view only primes.
+    ///
+    /// It first decides the held program notifications ([`NotifyPolicy::on_program`]) younger than
+    /// [`PROGRAM_WINDOW`] whose terminal it has, before that terminal's status, so one and the Needs-you it caused stay
+    /// one notification. It drops the rest.
     pub fn on_view(
         &mut self,
         view: &OverviewView,
@@ -131,6 +140,13 @@ impl NotifyPolicy {
         now: Instant,
     ) -> Vec<NotifyAction> {
         let mut out = Vec::new();
+        for (n, held_at) in std::mem::take(&mut self.held) {
+            if now.saturating_duration_since(held_at) < PROGRAM_WINDOW
+                && terminals(view).any(|(t, _)| t.view.id == n.term)
+            {
+                out.extend(self.on_program(&n, view, s, now));
+            }
+        }
         let first = !self.primed;
         self.primed = true;
         let was = std::mem::take(&mut self.status);
@@ -209,13 +225,18 @@ impl NotifyPolicy {
         for term in new_shows {
             *self.in_flight.entry(term).or_default() += 1;
         }
-        self.last_program.retain(|t, _| present.contains_key(t));
+        self.last_program.retain(|t, at| {
+            present.contains_key(t) && now.saturating_duration_since(*at) < PROGRAM_WINDOW
+        });
         out
     }
 
     /// Takes a notification a program raised (OSC 9, 99 or 777). It needs `program` and `enabled`, an unmuted terminal
     /// in `view`, and that the terminal is not looked at, unless `when = Always` or the program asked for
     /// `Occasion::Always`.
+    ///
+    /// One for a terminal not in `view` (it can come before the view that has a new terminal) is held for the next
+    /// [`NotifyPolicy::on_view`] to decide; at most [`MAX_HELD`] are held, the oldest going first.
     pub fn on_program(
         &mut self,
         n: &NotificationView,
@@ -224,6 +245,10 @@ impl NotifyPolicy {
         now: Instant,
     ) -> Vec<NotifyAction> {
         let Some((t, ws)) = terminals(view).find(|(t, _)| t.view.id == n.term) else {
+            if self.held.len() >= MAX_HELD {
+                self.held.remove(0);
+            }
+            self.held.push((n.clone(), now));
             return Vec::new();
         };
         let always = n.occasion == Some(OccasionView::Always) || s.when == NotifyWhen::Always;

@@ -43,7 +43,21 @@ fn program(term: u64, title: Option<&str>, body: &str) -> NotificationView {
     n
 }
 
+/// The ids of closes, in numeric order; a show among them fails the test.
+fn close_ids(a: &[NotifyAction]) -> Vec<u32> {
+    let mut ids: Vec<u32> = a
+        .iter()
+        .map(|x| match x {
+            NotifyAction::Close(id) => *id,
+            NotifyAction::Show { .. } => panic!("a show among the closes: {a:?}"),
+        })
+        .collect();
+    ids.sort_unstable();
+    ids
+}
+
 mod in_flight;
+mod looking;
 mod program;
 mod text;
 
@@ -124,54 +138,6 @@ fn events_stack() {
 }
 
 #[test]
-fn looking_suppresses_and_never_fires_later() {
-    let (mut p, t0) = primed(StatusView::Working);
-    let looked = with(term(1, StatusView::NeedsYou), |t| t.looking = true);
-    assert!(
-        p.on_view(&one(vec![looked]), &settings(), at(t0, 1))
-            .is_empty()
-    );
-    // Looking stops; the state is unchanged, so nothing fires.
-    assert!(
-        p.on_view(
-            &one(vec![term(1, StatusView::NeedsYou)]),
-            &settings(),
-            at(t0, 2)
-        )
-        .is_empty()
-    );
-    // `when = Always` ignores looking.
-    let mut s = settings();
-    s.when = NotifyWhen::Always;
-    let looked = with(term(1, StatusView::Failed), |t| t.looking = true);
-    assert_eq!(
-        shows(&p.on_view(&one(vec![looked]), &s, at(t0, 3))).len(),
-        1
-    );
-}
-
-#[test]
-fn looking_withdraws_all_of_a_terminals_notifications() {
-    let (mut p, t0) = primed(StatusView::Working);
-    p.on_view(
-        &one(vec![term(1, StatusView::NeedsYou)]),
-        &settings(),
-        at(t0, 1),
-    );
-    p.shown(tid(1), 5);
-    p.on_view(
-        &one(vec![term(1, StatusView::Failed)]),
-        &settings(),
-        at(t0, 2),
-    );
-    p.shown(tid(1), 6);
-    let looked = with(term(1, StatusView::Failed), |t| t.looking = true);
-    let mut a = p.on_view(&one(vec![looked]), &settings(), at(t0, 3));
-    a.sort_by_key(|x| format!("{x:?}"));
-    assert_eq!(a, vec![NotifyAction::Close(5), NotifyAction::Close(6)]);
-}
-
-#[test]
 fn ended_terminal_withdraws_all() {
     let (mut p, t0) = primed(StatusView::Working);
     p.on_view(
@@ -204,6 +170,47 @@ fn muted_never_notifies_watched_always_does() {
     // Normal with the switch off stays quiet.
     let n = term(1, StatusView::Working);
     assert!(p.on_view(&one(vec![n]), &settings(), at(t0, 3)).is_empty());
+}
+
+#[test]
+fn watched_follows_the_master_switch_and_shows_once() {
+    let w = with(term(1, StatusView::NewOutput), |t| {
+        t.attention = AttentionView::Watched;
+    });
+    let mut s = settings();
+    s.new_output = true;
+    let (mut p, t0) = primed(StatusView::Idle);
+    let a = p.on_view(&one(vec![w.clone()]), &s, at(t0, 1));
+    assert!(
+        matches!(&a[..], [NotifyAction::Show { term, .. }] if *term == tid(1)),
+        "{a:?}"
+    );
+    s.enabled = false;
+    let (mut p, t0) = primed(StatusView::Idle);
+    assert!(p.on_view(&one(vec![w]), &s, at(t0, 1)).is_empty());
+}
+
+#[test]
+fn a_terminal_appearing_non_idle_notifies_and_appearing_idle_does_not() {
+    let (mut p, t0) = primed(StatusView::Working);
+    let a = p.on_view(
+        &view_two_status(StatusView::Working, StatusView::NeedsYou),
+        &settings(),
+        at(t0, 1),
+    );
+    assert!(
+        matches!(&a[..], [NotifyAction::Show { term, .. }] if *term == tid(2)),
+        "{a:?}"
+    );
+    let (mut p, t0) = primed(StatusView::Working);
+    assert!(
+        p.on_view(
+            &view_two_status(StatusView::Working, StatusView::Idle),
+            &settings(),
+            at(t0, 1),
+        )
+        .is_empty()
+    );
 }
 
 #[test]
@@ -281,9 +288,7 @@ fn clear_all_closes_everything() {
     );
     p.shown(tid(1), 3);
     p.shown(tid(2), 4);
-    let mut a = p.clear_all();
-    a.sort_by_key(|x| format!("{x:?}"));
-    assert_eq!(a, vec![NotifyAction::Close(3), NotifyAction::Close(4)]);
+    assert_eq!(close_ids(&p.clear_all()), [3, 4]);
     assert!(p.clear_all().is_empty());
 }
 
@@ -302,47 +307,7 @@ fn disabled_notifies_nothing() {
             .is_empty()
     );
 }
-#[test]
-fn look_edge_withdraws_even_when_always() {
-    let (mut p, t0) = primed(StatusView::Working);
-    let mut s = settings();
-    s.when = NotifyWhen::Always;
-    p.on_view(&one(vec![term(1, StatusView::NeedsYou)]), &s, at(t0, 1));
-    p.shown(tid(1), 5);
-    let looked = with(term(1, StatusView::NeedsYou), |t| t.looking = true);
-    assert_eq!(
-        p.on_view(&one(vec![looked.clone()]), &s, at(t0, 2)),
-        vec![NotifyAction::Close(5)]
-    );
-    assert!(p.on_view(&one(vec![looked]), &s, at(t0, 3)).is_empty());
-}
 
-#[test]
-fn always_occasion_survives_until_the_user_looks_again() {
-    let (mut p, t0) = primed(StatusView::Idle);
-    let looked = one(vec![with(term(1, StatusView::Idle), |t| t.looking = true)]);
-    // Looking before the notification arrives: no edge later while it stays looked at.
-    p.on_view(&looked, &settings(), at(t0, 1));
-    let mut n = program(1, Some("a"), "b");
-    n.occasion = Some(OccasionView::Always);
-    assert_eq!(p.on_program(&n, &looked, &settings(), at(t0, 2)).len(), 1);
-    p.shown(tid(1), 8);
-    assert!(p.on_view(&looked, &settings(), at(t0, 3)).is_empty());
-    assert_eq!(p.term_of(8), Some(tid(1)));
-    // Look away, then back: withdrawn.
-    assert!(
-        p.on_view(
-            &one(vec![term(1, StatusView::Idle)]),
-            &settings(),
-            at(t0, 4)
-        )
-        .is_empty()
-    );
-    assert_eq!(
-        p.on_view(&looked, &settings(), at(t0, 5)),
-        vec![NotifyAction::Close(8)]
-    );
-}
 fn view_two_status(a: StatusView, b: StatusView) -> OverviewView {
     one(vec![term(1, a), term(2, b)])
 }
