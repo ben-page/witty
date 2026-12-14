@@ -2,6 +2,8 @@
 
 use super::super::test_support::sleeper;
 use super::super::{Running, TargetError};
+use rustix::process::{WaitId, WaitIdOptions, waitid};
+
 use super::*;
 
 #[test]
@@ -54,25 +56,30 @@ Num       RefCount Protocol Flags    Type St Inode Path
     assert!(!abstract_socket_listening(table, "run/user/1000/bus"));
 }
 
-/// A child that has exited and been reaped: `try_wait` returns its status.
-fn reaped() -> Child {
-    let mut child = command(
-        &CommandLine {
-            program: "/bin/true".into(),
-            args: Vec::new(),
-        },
-        &[],
+/// A child running `program` with `args` that has exited but not been
+/// reaped: blocks in `waitid` with `NOWAIT` until it exits, leaving it a
+/// zombie for `check_alive` to find.
+fn exited_with(program: &str, args: &[&str]) -> Child {
+    let child = command(&CommandLine::new(program, args), &[])
+        .spawn()
+        .unwrap();
+    waitid(
+        WaitId::Pid(Pid::from_child(&child)),
+        WaitIdOptions::EXITED | WaitIdOptions::NOWAIT,
     )
-    .spawn()
     .unwrap();
-    child.wait().unwrap();
     child
+}
+
+/// A child (`/bin/true`) that has exited and not been reaped.
+fn exited() -> Child {
+    exited_with("/bin/true", &[])
 }
 
 #[test]
 fn check_alive_names_the_child_that_exited() {
     let mut children = Children {
-        list: vec![("live".into(), sleeper()), ("done".into(), reaped())],
+        list: vec![("live".into(), sleeper()), ("done".into(), exited())],
     };
     let err = children.check_alive().unwrap_err();
     assert!(
@@ -82,9 +89,49 @@ fn check_alive_names_the_child_that_exited() {
 }
 
 #[test]
+fn check_alive_leaves_an_exited_child_unreaped() {
+    let child = exited();
+    let pid = Pid::from_child(&child);
+    let mut children = Children {
+        list: vec![("done".into(), child)],
+    };
+    assert!(matches!(
+        children.check_alive(),
+        Err(TargetError::Exited { .. })
+    ));
+    // Still our unreaped zombie: its pid cannot have been reused.
+    let still = waitid(
+        WaitId::Pid(pid),
+        WaitIdOptions::EXITED | WaitIdOptions::NOHANG | WaitIdOptions::NOWAIT,
+    );
+    assert!(matches!(still, Ok(Some(_))), "{still:?}");
+    drop(children);
+    let gone = waitid(
+        WaitId::Pid(pid),
+        WaitIdOptions::EXITED | WaitIdOptions::NOHANG | WaitIdOptions::NOWAIT,
+    );
+    assert_eq!(gone.unwrap_err(), rustix::io::Errno::CHILD);
+}
+
+#[test]
+fn exited_status_keeps_the_code_and_the_signal() {
+    let status_of = |script: &str| {
+        let mut children = Children {
+            list: vec![("done".into(), exited_with("/bin/sh", &["-c", script]))],
+        };
+        match children.check_alive() {
+            Err(TargetError::Exited { status, .. }) => status,
+            other => panic!("{other:?}"),
+        }
+    };
+    assert_eq!(status_of("exit 3").code(), Some(3));
+    assert_eq!(status_of("kill -9 $$").signal(), Some(9));
+}
+
+#[test]
 fn wait_for_socket_asks_the_children_before_the_table() {
     let mut dead = Children {
-        list: vec![("done".into(), reaped())],
+        list: vec![("done".into(), exited())],
     };
     let err = dead.wait_for_socket("srv", |_| true).unwrap_err();
     assert!(matches!(err, TargetError::Exited { .. }), "{err:?}");

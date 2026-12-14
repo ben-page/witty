@@ -9,13 +9,15 @@
 
 use std::ffi::OsString;
 use std::fs::File;
-use std::os::unix::process::CommandExt;
+use std::os::unix::process::{CommandExt, ExitStatusExt};
 use std::path::Path;
-use std::process::{Child, Command, Stdio};
+use std::process::{Child, Command, ExitStatus, Stdio};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use rustix::process::{Pid, Signal, kill_process_group};
+use rustix::process::{
+    Pid, Signal, WaitId, WaitIdOptions, WaitIdStatus, kill_process_group, waitid,
+};
 
 use super::TargetError;
 
@@ -144,20 +146,24 @@ impl Children {
     }
 
     /// Checks that no child has exited (a dead target means typed keys would
-    /// go to some other window).
+    /// go to some other window). An exited child is left unreaped, so its
+    /// pid, which is also its group id, stays reserved until
+    /// [`kill_and_reap`] has signalled the group.
     ///
     /// # Errors
     /// [`TargetError::Exited`] naming the child and its exit status, or
     /// [`TargetError::Io`] if querying a child failed.
     pub(super) fn check_alive(&mut self) -> Result<(), TargetError> {
         for (name, child) in &mut self.list {
-            let status = child
-                .try_wait()
-                .map_err(TargetError::io("querying a child process"))?;
-            if let Some(status) = status {
+            let peek = waitid(
+                WaitId::Pid(Pid::from_child(child)),
+                WaitIdOptions::EXITED | WaitIdOptions::NOHANG | WaitIdOptions::NOWAIT,
+            )
+            .map_err(|errno| TargetError::io("querying a child process")(errno.into()))?;
+            if let Some(status) = peek {
                 return Err(TargetError::Exited {
                     name: name.clone(),
-                    status,
+                    status: exit_status(&status),
                 });
             }
         }
@@ -179,14 +185,31 @@ impl Children {
     }
 }
 
+/// The [`ExitStatus`] for a `waitid` status, in `wait` status encoding: the
+/// exit code in bits 8..16, else the terminating signal (plus the core-dump
+/// bit `0x80`). `check_alive` asks only for exits, so a stopped or continued
+/// status cannot occur; one maps to the raw status `0`, a plain success,
+/// rather than a panic.
+fn exit_status(status: &WaitIdStatus) -> ExitStatus {
+    let raw = if let Some(code) = status.exit_status() {
+        (code & 0xff) << 8
+    } else if let Some(signal) = status.terminating_signal() {
+        let core = if status.dumped() { 0x80 } else { 0 };
+        signal | core
+    } else {
+        0
+    };
+    ExitStatus::from_raw(raw)
+}
+
 /// Kills `child`'s process group, else `child` alone, and reaps it.
 fn kill_and_reap(_name: &str, mut child: Child) {
     // The child leads its own group (`process_group(0)`), so its pid
-    // is the group id. The kernel doesn't reuse a pid while it is
-    // still some group's id, so this can't hit an unrelated group
-    // unless the whole group is gone. An error means the group is
-    // gone; then fall back to the child alone. Nothing to report
-    // from either.
+    // is the group id. Nothing has reaped it before this `wait`
+    // (`check_alive` only peeks), so even an exited child's pid stays
+    // reserved as a zombie and cannot be some other group's id yet. An
+    // error means the group is gone; then fall back to the child alone.
+    // Nothing to report from either.
     let group = Pid::from_child(&child);
     if kill_process_group(group, Signal::KILL).is_err() {
         let _ = child.kill();
