@@ -47,7 +47,6 @@ fn an_adopted_leaf_keeps_its_id_and_holds_nothing() {
     let running = SavedTerminal {
         command: vec!["htop".into()],
         running: Some("make watch".into()),
-        held: Some("npm test".into()),
         profile: Some("Top".into()),
         ..adopted_leaf(5, "/a")
     };
@@ -82,6 +81,66 @@ fn an_adopted_leaf_keeps_its_id_and_holds_nothing() {
         !fx.iter()
             .any(|e| matches!(e, Effect::SpawnTerminal { id, .. } if *id == panes[0]))
     );
+}
+
+/// What terminal 5 holds once it is adopted from `leaf`, under a resume that answers every agent.
+fn held_after_adopting(leaf: SavedTerminal) -> Option<String> {
+    let saved = SavedLayout {
+        workspaces: vec![workspace("w", vec![tab(SavedPane::Leaf(leaf))])],
+    };
+    let resume = |_: &AdapterId, _: &AgentSessionId| Some(vec!["claude".to_owned(), "-r".into()]);
+    let mut r = Model::new(vec![]);
+    let fx = r.restore(saved, &ids(&[5]), &resume, UnixSeconds(5));
+    assert_eq!(adopt_effects(&fx), ids(&[5]));
+    r.terminal(TerminalId::from(5)).unwrap().held.clone()
+}
+
+#[test]
+fn an_adopted_leaf_keeps_a_command_still_held() {
+    let leaf = SavedTerminal {
+        held: Some("htop".into()),
+        ..adopted_leaf(5, "/a")
+    };
+    assert_eq!(held_after_adopting(leaf).as_deref(), Some("htop"));
+}
+
+#[test]
+fn an_adopted_leaf_holds_only_a_command_still_held() {
+    let launched = SavedTerminal {
+        command: vec!["htop".into()],
+        ..adopted_leaf(5, "/a")
+    };
+    assert_eq!(held_after_adopting(launched), None, "launch command");
+    let running = SavedTerminal {
+        running: Some("make".into()),
+        ..adopted_leaf(5, "/a")
+    };
+    assert_eq!(held_after_adopting(running), None, "running command");
+    let agent = SavedTerminal {
+        agent: Some(SavedAgent {
+            adapter: AdapterId::new("claude-code").unwrap(),
+            session: Some(AgentSessionId::new("s-1").unwrap()),
+        }),
+        ..adopted_leaf(5, "/a")
+    };
+    assert_eq!(held_after_adopting(agent), None, "agent resume");
+    let unusable = SavedTerminal {
+        held: Some("rm\u{1b}[2J".into()),
+        ..adopted_leaf(5, "/a")
+    };
+    assert_eq!(held_after_adopting(unusable), None, "invalid command text");
+}
+
+#[test]
+fn a_recovered_terminal_holds_nothing() {
+    let mut r = Model::new(vec![]);
+    r.restore(
+        SavedLayout::default(),
+        &ids(&[5]),
+        &no_resume,
+        UnixSeconds(5),
+    );
+    assert_eq!(r.terminal(TerminalId::from(5)).unwrap().held, None);
 }
 
 #[test]

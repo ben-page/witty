@@ -287,8 +287,10 @@ impl Model {
         id
     }
 
-    /// Terminal `id`, taken over: what `t` saved about it, but no held command, since its program still runs.
+    /// Terminal `id`, taken over: what `t` saved about it. Its program still runs, so it holds only a command
+    /// still held from before ([`SavedTerminal::still_held`]): never a resume, running or launch command.
     fn adopt_terminal(&mut self, id: TerminalId, t: SavedTerminal, fx: &mut Vec<Effect>) {
+        let held = t.still_held();
         let launch = Launch {
             command: t.command,
             profile: t.profile,
@@ -296,10 +298,11 @@ impl Model {
             ..Launch::default()
         };
         self.insert_info(id, t.cwd, &launch);
-        if let Some(info) = self.terminals.get_mut(&id)
-            && !t.title.is_empty()
-        {
-            info.title = t.title;
+        if let Some(info) = self.terminals.get_mut(&id) {
+            if !t.title.is_empty() {
+                info.title = t.title;
+            }
+            info.held = held;
         }
         fx.push(Effect::AdoptTerminal { id });
     }

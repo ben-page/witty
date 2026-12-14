@@ -129,6 +129,13 @@ pub struct SavedAgent {
 }
 
 impl SavedTerminal {
+    /// The command still held for this terminal from before: `held` when it is valid command text, else `None`. A
+    /// terminal whose program still runs holds only this: nothing else is re-run behind it.
+    #[must_use]
+    pub fn still_held(&self) -> Option<String> {
+        self.held.clone().filter(|c| usable(c))
+    }
+
     /// The command a restored terminal holds behind the re-run prompt: a command still held from before; else the
     /// agent's resume command (from `resume`); else the command its shell was running; else the command it was
     /// launched with. `None` for a plain shell. A command that is not valid command text is skipped.
@@ -143,9 +150,7 @@ impl SavedTerminal {
             Some(shell_line(&argv))
         };
         let launched = || (!self.command.is_empty()).then(|| shell_line(&self.command));
-        self.held
-            .clone()
-            .filter(|c| usable(c))
+        self.still_held()
             .or_else(|| resumed().filter(|c| usable(c)))
             .or_else(|| self.running.clone().filter(|c| usable(c)))
             .or_else(|| launched().filter(|c| usable(c)))
