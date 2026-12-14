@@ -6,9 +6,10 @@
 
 use std::fs::{File, OpenOptions};
 use std::io::{self, Read, Write};
-use std::os::fd::OwnedFd;
+use std::os::fd::{BorrowedFd, OwnedFd};
 
 use rustix::fs::MemfdFlags;
+use rustix::io::FdFlags;
 
 /// The name every such file is made with: [`take_text_memfd`] takes only a descriptor of this name.
 const NAME: &str = "jetty-text";
@@ -32,7 +33,7 @@ pub fn text_memfd(bytes: &[u8]) -> io::Result<OwnedFd> {
 /// at most `max` bytes, from its start, then empties it. The file is read through its `/proc/self/fd` link, a new
 /// open of the same file: the inherited descriptor itself is never taken over (nothing here can tell which
 /// descriptor this process owns, and closing one another part owns would be a double close), so it stays open,
-/// holding nothing, for the life of the process. Call it early, once.
+/// holding nothing and close-on-exec, for the life of the process. Call it early, once.
 ///
 /// # Errors
 /// `fd` is a standard stream, is not open, or is not such a memory file (`InvalidInput`); the file holds more than
@@ -53,6 +54,9 @@ pub fn take_text_memfd(fd: i32, max: usize) -> io::Result<Vec<u8>> {
             format!("descriptor {fd} is not a carried text"),
         ));
     }
+    // The inherited descriptor does not outlive an `exec` of this process: it was left open for the program that
+    // read it, and holds nothing now.
+    mark_close_on_exec(fd)?;
     // Close-on-exec, as every open in Rust.
     let mut file = OpenOptions::new().read(true).write(true).open(&link)?;
     let mut bytes = Vec::new();
@@ -70,11 +74,20 @@ pub fn take_text_memfd(fd: i32, max: usize) -> io::Result<Vec<u8>> {
     Ok(bytes)
 }
 
+/// Sets `FD_CLOEXEC` on the open descriptor `fd`, without taking it over.
+fn mark_close_on_exec(fd: i32) -> io::Result<()> {
+    #[allow(unsafe_code)]
+    // SAFETY: `fd` was read as a symlink under `/proc/self/fd` a moment ago, so it was open; it is only borrowed for
+    // these two calls and never closed here. Were it closed meanwhile, the calls fail with `EBADF`.
+    let borrowed = unsafe { BorrowedFd::borrow_raw(fd) };
+    let flags = rustix::io::fcntl_getfd(borrowed)?;
+    rustix::io::fcntl_setfd(borrowed, flags | FdFlags::CLOEXEC)?;
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use std::os::fd::AsRawFd;
-
-    use rustix::io::FdFlags;
 
     use super::*;
 
@@ -86,6 +99,14 @@ mod tests {
         assert_eq!(take_text_memfd(fd.as_raw_fd(), 64).unwrap(), b"copied text");
         // Emptied by the read; the descriptor is still the caller's.
         assert_eq!(rustix::fs::fstat(&fd).unwrap().st_size, 0);
+    }
+
+    #[test]
+    fn the_inherited_descriptor_is_close_on_exec_once_read() {
+        let fd = text_memfd(b"x").unwrap();
+        take_text_memfd(fd.as_raw_fd(), 64).unwrap();
+        let flags = rustix::io::fcntl_getfd(&fd).unwrap();
+        assert!(flags.contains(FdFlags::CLOEXEC), "{flags:?}");
     }
 
     #[test]

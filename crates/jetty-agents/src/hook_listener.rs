@@ -12,7 +12,7 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use crossbeam_channel::Sender;
+use crossbeam_channel::{Receiver, RecvTimeoutError, Sender};
 use jetty_core::AdapterId;
 use jetty_core::TerminalId;
 use jetty_platform::{
@@ -31,6 +31,8 @@ pub(crate) const HOOK_LINE_TIMEOUT: Duration = Duration::from_secs(2);
 const MAX_CONNECTIONS: usize = 64;
 /// Pause after a failed `accept` (e.g. out of file descriptors).
 const ACCEPT_BACKOFF: Duration = Duration::from_millis(50);
+/// The longest [`HookListener::release`] waits for its accept thread to end once woken.
+const HOOK_STOP_WAIT: Duration = Duration::from_secs(1);
 /// The accept thread's name.
 const THREAD_NAME: &str = "jetty-agents-hooks";
 
@@ -41,6 +43,8 @@ pub(crate) struct HookListener {
     listener: Option<Arc<Listener>>,
     stop: Arc<AtomicBool>,
     accept: Option<thread::JoinHandle<()>>,
+    /// Disconnects when the accept thread ends, however it ends.
+    ended: Receiver<()>,
 }
 
 impl HookListener {
@@ -64,12 +68,27 @@ impl HookListener {
         host: Sender<HostMsg>,
         line_timeout: Duration,
     ) -> Result<Self, AgentHostError> {
+        Self::on_with(listener, host, line_timeout, Box::new(|| {}))
+    }
+
+    /// [`on`](Self::on), running `after_accept` in the accept thread after each `accept` returns (a test holds the
+    /// thread there).
+    fn on_with(
+        listener: Listener,
+        host: Sender<HostMsg>,
+        line_timeout: Duration,
+        after_accept: Box<dyn Fn() + Send>,
+    ) -> Result<Self, AgentHostError> {
         let listener = Arc::new(listener);
+        let (ended_tx, ended) = crossbeam_channel::bounded::<()>(0);
         let stop = Arc::new(AtomicBool::new(false));
         let (l, s) = (Arc::clone(&listener), Arc::clone(&stop));
         let accept = thread::Builder::new()
             .name(THREAD_NAME.to_owned())
-            .spawn(move || accept_loop(&l, &host, &s, line_timeout))
+            .spawn(move || {
+                let _ended = ended_tx;
+                accept_loop(&l, &host, &s, line_timeout, &*after_accept);
+            })
             .map_err(|source| AgentHostError::Thread {
                 name: THREAD_NAME.to_owned(),
                 source,
@@ -78,6 +97,7 @@ impl HookListener {
             listener: Some(listener),
             stop,
             accept: Some(accept),
+            ended,
         })
     }
 
@@ -95,8 +115,9 @@ impl HookListener {
 
     /// Stops taking connections while the socket goes on listening for whoever else holds it (an upgrade's new
     /// server): the accept thread is woken without shutting the socket down and joined, and the socket's descriptor
-    /// is returned with its file left at its path. `None` when the thread could not be woken: it is left blocked,
-    /// and the listener kept open until the process exits, so no later drop removes the file.
+    /// is returned with its file left at its path. `None` when the thread could not be woken, or did not end within
+    /// [`HOOK_STOP_WAIT`] once woken: it is left running, and the listener kept open until the process exits, so no
+    /// later drop removes the file.
     pub(crate) fn release(mut self) -> Option<OwnedFd> {
         let listener = self.listener.take()?;
         self.stop.store(true, Ordering::Release);
@@ -107,7 +128,16 @@ impl HookListener {
             drop(self.accept.take());
             return None;
         }
-        // Woken, the thread drops its handle once it has seen `stop`.
+        // Woken, the thread drops its handle once it has seen `stop`; a bound on that, never an unbounded join.
+        match self.ended.recv_timeout(HOOK_STOP_WAIT) {
+            Err(RecvTimeoutError::Timeout) => {
+                tracing::warn!("the hook accept thread did not end in time; leaving it");
+                std::mem::forget(listener);
+                drop(self.accept.take());
+                return None;
+            }
+            Ok(()) | Err(RecvTimeoutError::Disconnected) => {}
+        }
         if let Some(t) = self.accept.take() {
             let _ = t.join();
         }
@@ -153,10 +183,12 @@ fn accept_loop(
     host: &Sender<HostMsg>,
     stop: &AtomicBool,
     line_timeout: Duration,
+    after_accept: &dyn Fn(),
 ) {
     let live = Arc::new(AtomicUsize::new(0));
     loop {
         let conn = accept(listener);
+        after_accept();
         if stop.load(Ordering::Acquire) {
             break;
         }
@@ -340,6 +372,35 @@ mod tests {
             listener.accept().is_ok(),
             "the released socket does not take the connection"
         );
+    }
+
+    /// An accept thread that does not end once woken must not hold `release` past its bound; the listener stays open
+    /// and its file stays.
+    #[test]
+    fn a_release_whose_accept_thread_does_not_end_returns_within_its_bound() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("hooks.sock");
+        let (tx, _rx) = crossbeam_channel::unbounded();
+        let (hold_tx, hold_rx) = crossbeam_channel::bounded::<()>(0);
+        let listener = listen_at(&path).unwrap();
+        let hooks = HookListener::on_with(
+            listener,
+            tx,
+            HOOK_LINE_TIMEOUT,
+            Box::new(move || {
+                let _ = hold_rx.recv();
+            }),
+        )
+        .unwrap();
+        let started = Instant::now();
+        assert!(hooks.release().is_none());
+        assert!(
+            started.elapsed() < HOOK_STOP_WAIT + Duration::from_millis(500),
+            "{:?}",
+            started.elapsed()
+        );
+        assert!(path.exists(), "the socket file was removed");
+        drop(hold_tx);
     }
 
     /// Sends `bytes` to a fresh listener and returns what `read_line` made of them.
