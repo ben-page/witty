@@ -131,8 +131,7 @@ impl KeyTagger {
     }
 
     /// Pairs a text-only key's release record with its press, by code: a held key's release is due now; a press
-    /// still waiting for its text is marked released. A release with no press (its press aged out)
-    /// pairs with nothing.
+    /// still waiting for its text is marked released. A release whose press aged out pairs with nothing.
     fn release(&mut self, record: KeyRecord) {
         if let Some(i) = self.held_text.iter().position(|h| h.code == record.code) {
             let held = self.held_text.remove(i);
