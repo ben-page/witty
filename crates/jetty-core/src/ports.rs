@@ -210,7 +210,7 @@ pub trait ContextProvider: Send {
     /// bounds: its child process has a timeout, and its spawn and every filesystem call it makes have a deadline,
     /// after which the answer is `Err(retry)`. A call that has not returned keeps its path refused until it does
     /// and for a cool-down after, and with too many stuck the provider refuses every folder. A killed child that
-    /// does not exit at once is reaped on a thread of its own, never on the caller's.
+    /// does not exit within a short wait is reaped on a thread of its own.
     ///
     /// # Errors
     /// Returns [`ContextRetry`] when the answer is unknown.
