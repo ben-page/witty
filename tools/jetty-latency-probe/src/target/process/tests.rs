@@ -148,3 +148,64 @@ fn running_drop_kills_and_reaps_children() {
         assert!(!Path::new(&format!("/proc/{pid}")).exists(), "{pid}");
     }
 }
+
+#[test]
+fn children_are_killed_last_started_first() {
+    let mut children = Children {
+        list: vec![
+            ("server".to_owned(), sleeper()),
+            ("client".to_owned(), sleeper()),
+        ],
+    };
+    let mut killed = Vec::new();
+    children.kill_each(|name, child| {
+        killed.push(name.to_owned());
+        kill_and_reap(name, child);
+    });
+    assert_eq!(killed, ["client", "server"]);
+    assert!(children.list.is_empty());
+
+    children.kill_each(|name, _| killed.push(name.to_owned()));
+    assert_eq!(killed, ["client", "server"]);
+}
+
+#[test]
+fn a_group_kill_takes_the_grandchildren_too() {
+    use std::io::{BufRead, BufReader};
+
+    use rustix::event::{PollFd, PollFlags, Timespec, poll};
+    use rustix::process::{PidfdFlags, pidfd_open};
+
+    let mut child = command(
+        &CommandLine::new("sh", &["-c", "sleep 30 & echo $!; wait"]),
+        &[],
+    )
+    .stdout(Stdio::piped())
+    .spawn()
+    .unwrap();
+    let stdout = child.stdout.take().unwrap();
+    // The sleep holds the pipe open too: read one line, never to EOF.
+    let mut line = String::new();
+    BufReader::new(stdout).read_line(&mut line).unwrap();
+    let pid = Pid::from_raw(line.trim().parse().unwrap()).unwrap();
+    let pidfd = pidfd_open(pid, PidfdFlags::empty()).unwrap();
+
+    let mut fds = [PollFd::new(&pidfd, PollFlags::IN)];
+    let now = Timespec {
+        tv_sec: 0,
+        tv_nsec: 0,
+    };
+    assert_eq!(poll(&mut fds, Some(&now)).unwrap(), 0, "alive before");
+
+    let mut children = Children {
+        list: vec![("sh".to_owned(), child)],
+    };
+    children.kill_all();
+
+    let bound = Timespec {
+        tv_sec: 5,
+        tv_nsec: 0,
+    };
+    assert_eq!(poll(&mut fds, Some(&bound)).unwrap(), 1, "exited after");
+    assert!(fds[0].revents().contains(PollFlags::IN));
+}

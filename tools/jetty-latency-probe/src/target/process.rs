@@ -4,7 +4,8 @@
 //! Each child gets its own process group, so a Ctrl-C in the probe's terminal
 //! reaches only the probe, which then stops typing before the targets go
 //! away. [`Children`] kills each child's whole process group on drop, which
-//! also catches processes a `--cmd` shell forked.
+//! also catches processes a `--cmd` shell forked. A process that leaves its
+//! group (`setsid`) is out of that kill's reach.
 
 use std::ffi::OsString;
 use std::fs::File;
@@ -166,20 +167,31 @@ impl Children {
     /// Kills and reaps every child, last started first. Does it once: a
     /// second call, and the drop after it, find no children.
     pub(super) fn kill_all(&mut self) {
-        for (_, mut child) in self.list.drain(..).rev() {
-            // The child leads its own group (`process_group(0)`), so its pid
-            // is the group id. The kernel doesn't reuse a pid while it is
-            // still some group's id, so this can't hit an unrelated group
-            // unless the whole group is gone. An error means the group is
-            // gone; then fall back to the child alone. Nothing to report
-            // from either.
-            let group = Pid::from_child(&child);
-            if kill_process_group(group, Signal::KILL).is_err() {
-                let _ = child.kill();
-            }
-            let _ = child.wait();
+        self.kill_each(kill_and_reap);
+    }
+
+    /// Calls `kill` once per child, last started first, and leaves the list
+    /// empty.
+    fn kill_each(&mut self, mut kill: impl FnMut(&str, Child)) {
+        for (name, child) in self.list.drain(..).rev() {
+            kill(&name, child);
         }
     }
+}
+
+/// Kills `child`'s process group, else `child` alone, and reaps it.
+fn kill_and_reap(_name: &str, mut child: Child) {
+    // The child leads its own group (`process_group(0)`), so its pid
+    // is the group id. The kernel doesn't reuse a pid while it is
+    // still some group's id, so this can't hit an unrelated group
+    // unless the whole group is gone. An error means the group is
+    // gone; then fall back to the child alone. Nothing to report
+    // from either.
+    let group = Pid::from_child(&child);
+    if kill_process_group(group, Signal::KILL).is_err() {
+        let _ = child.kill();
+    }
+    let _ = child.wait();
 }
 
 impl Drop for Children {
