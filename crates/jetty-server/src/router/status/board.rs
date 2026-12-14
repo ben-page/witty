@@ -16,6 +16,13 @@ use crate::output_activity::OutputActivity;
 /// get its window or the helper dropped.
 const NOTIFY_LIMIT: usize = 10;
 
+// The batch hands the router at most this many notifications between two reads
+// (ADR-0019); fewer than the guard lets through would hide a burst's tail.
+const _: () = assert!(
+    jetty_term::MAX_BATCH_NOTIFICATIONS >= NOTIFY_LIMIT,
+    "jetty-term's batch must keep at least the router's NOTIFY_LIMIT notifications"
+);
+
 /// One terminal's status and what the poll last saw of it.
 struct Slot {
     engine: StatusEngine,
