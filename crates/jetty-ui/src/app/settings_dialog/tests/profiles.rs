@@ -546,6 +546,14 @@ fn a_reload_that_undoes_the_open_profile_s_edit_says_so_on_its_page() {
     assert_eq!(names(&mut app), ["Shell", "Notes", "Boxx"]);
     assert!(in_pane(&app, &out, note), "the note stays");
     assert_eq!(text(&out, "Icon").1.top(), icon, "the fields stay");
+    // Another profile's page shows only its own notes; the list all.
+    open_page(&mut app, "Shell");
+    let out = frame(&mut app);
+    assert!(in_pane(&app, &out, BACK), "Shell's page");
+    assert!(!in_pane(&app, &out, note), "not Box's note");
+    the_dialog(&mut app).profile_page = None;
+    let out = frame(&mut app);
+    assert!(in_pane(&app, &out, note), "the list's");
 }
 
 #[test]

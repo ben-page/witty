@@ -12,6 +12,7 @@ use jetty_config::{
 };
 
 use super::list_op::ListOp;
+use super::locked::LockedBy;
 use super::profiles::{ProfilesDraft, RowId};
 use super::shortcuts::ShortcutDraft;
 
@@ -56,6 +57,9 @@ pub(crate) struct Draft {
     /// Counts the changes: each edit (or reach for the shortcut edits to
     /// change) and each rebase.
     revision: u64,
+    /// The lock of the last rebase: a reload whose read and lock are both
+    /// the same changes nothing, so keeps the notes.
+    lock: Option<LockedBy>,
 }
 
 impl Draft {
@@ -68,6 +72,7 @@ impl Draft {
             profiles,
             notes: BTreeMap::new(),
             revision: 0,
+            lock: None,
         }
     }
 
@@ -325,7 +330,6 @@ impl Draft {
 mod tests {
     use super::*;
     use crate::settings_dialog::list_op::ListOp;
-    use crate::settings_dialog::locked::LockedBy;
     use crate::settings_dialog::profiles::test_support::{base_list, named};
     use jetty_config::{ChordCheck, check_chord, entry};
     use rebase::PROFILES_CHANGED_NOTE;
@@ -817,6 +821,34 @@ mod tests {
             ["config.toml changed \"Box\"; your changes to it were undone."]
         );
         assert_eq!(jetty_config::profile_problems(&d.candidate()), []);
+    }
+
+    #[test]
+    fn a_reload_that_changes_something_replaces_the_notes() {
+        let note = "config.toml changed \"Box\"; your changes to it were undone.";
+        let mut d = Draft::new(over(base_list()));
+        assert!(change(&mut d, 2, |p| p.shortcut = Some("ctrl+shift+j".into())));
+        let mut new = base_list();
+        new[1].shortcut = Some("ctrl+shift+j".into());
+        d.rebase(over(new.clone()), None);
+        assert_eq!(d.profiles().notes(), [note]);
+        // The same read again (a second event for one write) keeps them.
+        d.rebase(over(new.clone()), None);
+        assert_eq!(d.profiles().notes(), [note]);
+        // A read that changes something describes itself.
+        new[0].icon = Some("$".into());
+        d.rebase(over(new.clone()), None);
+        assert_eq!(d.profiles().notes(), [] as [String; 0]);
+        // A lock's notes go once the file is fixed, though the values the
+        // error held are the same.
+        assert!(change(&mut d, 0, |p| p.name = "Sh".into()));
+        d.rebase(over(new.clone()), Some(LockedBy::Profiles));
+        assert_eq!(
+            d.profiles().notes(),
+            [LockedBy::Profiles.profile_note("Shell")]
+        );
+        d.rebase(over(new), None);
+        assert_eq!(d.profiles().notes(), [] as [String; 0]);
     }
 
     /// Every lock.

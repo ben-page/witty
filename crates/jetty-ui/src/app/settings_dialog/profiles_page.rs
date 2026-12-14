@@ -12,7 +12,7 @@
 //! first row, ↓ on the last and × while one profile is left, all still
 //! drawn. A click on a name or a command opens the profile's page: `‹
 //! Profiles`, back to the list, then its name, then the notes a reload
-//! left, then its fields ([`super::profile_page`]).
+//! left about it, then its fields ([`super::profile_page`]).
 //!
 //! While `[keys]`, `[[profiles]]` or `[menus]` has an error, the list and every
 //! profile's page show the read-only line with Open config.toml above them, and
@@ -113,7 +113,8 @@ fn list(
         .show(ui, |ui| {
             // Clear of the scroll bar.
             ui.set_max_width((ui.available_width() - SCROLL_GUTTER).max(0.0));
-            notes(ui, d.draft.profiles().notes(), chrome);
+            let all = d.draft.profiles().notes().iter().map(String::as_str);
+            notes(ui, all, chrome);
             // The shortcut each place gives depends on the shortcut edits too.
             let shortcuts = shortcut_texts(&d.draft.candidate());
             let profiles = d.draft.profiles();
@@ -146,8 +147,9 @@ fn list(
 
 /// The notes a reload left, one under another, in the error colour, in
 /// line with the title.
-fn notes(ui: &mut Ui, notes: &[String], chrome: &ChromeColors) {
-    if notes.is_empty() {
+fn notes<'a>(ui: &mut Ui, notes: impl Iterator<Item = &'a str>, chrome: &ChromeColors) {
+    let mut notes = notes.peekable();
+    if notes.peek().is_none() {
         return;
     }
     let colour = error_colour(chrome.dark);
@@ -330,7 +332,7 @@ fn carry_out(d: &mut SettingsDialog, did: &ListDid, editable: bool) -> bool {
 
 /// The page of the profile at `i` (the row `id`): `‹ Profiles` (back to
 /// the list) and the profile's name, then the read-only line while
-/// `locked`, then the notes a reload left, then its fields
+/// `locked`, then the notes a reload left about it, then its fields
 /// ([`profile_page::fields`]). What the user did.
 fn profile_page(
     ui: &mut Ui,
@@ -361,10 +363,10 @@ fn profile_page(
         out.open_config = read_only_notice(ui, l.read_only_line(), chrome);
         ui.add_space(4.0);
     }
-    // Why a reload undid edits: they change on a reload or a change to the
-    // list, never on a key press, so the fields under them never move on
-    // one.
-    notes(ui, d.draft.profiles().notes(), chrome);
+    // Why a reload undid this profile's edits: they change on a reload or
+    // a change to the list, never on a key press, so the fields under them
+    // never move on one.
+    notes(ui, d.draft.profiles().notes_on(id), chrome);
     out.changed = profile_page::fields(ui, d, id, i, locked.is_none(), chrome);
     if back {
         d.profile_page = None;

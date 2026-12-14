@@ -33,6 +33,11 @@ impl Draft {
     /// the rest.
     pub(crate) fn rebase(&mut self, base: Settings, locked: Option<LockedBy>) {
         self.revision += 1;
+        // The profile notes describe the last reload that changed something.
+        if base != self.base || locked != self.lock {
+            self.profiles.clear_notes();
+        }
+        self.lock = locked;
         self.edits
             .retain(|&i, v| entries().get(i).is_some_and(|e| *v != e.read(&base)));
         if let Some(locked) = locked {

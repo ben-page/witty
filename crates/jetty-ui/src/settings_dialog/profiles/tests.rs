@@ -157,6 +157,35 @@ fn a_change_to_the_list_clears_the_notes_and_a_field_edit_does_not() {
 }
 
 #[test]
+fn a_profile_s_notes_are_its_own() {
+    let mut d = draft();
+    for i in [0, 2] {
+        assert!(change(&mut d, i, |p| p.icon = Some("x".into())));
+    }
+    // Undo both edits: each note is about its own row.
+    let shell = d.id_at(0).expect("Shell's row");
+    let boxed = d.id_at(2).expect("Box's row");
+    assert!(d.undo(0).is_some() && d.undo(2).is_some());
+    let on = |id| d.notes_on(id).collect::<Vec<_>>();
+    assert_eq!(
+        on(shell),
+        ["config.toml changed \"Shell\"; your changes to it were undone."]
+    );
+    assert_eq!(
+        on(boxed),
+        ["config.toml changed \"Box\"; your changes to it were undone."]
+    );
+    assert_eq!(d.notes().len(), 2, "the list shows both");
+    // A lock's notes go to the file's rows of those names.
+    assert!(change(&mut d, 0, |p| p.icon = Some("x".into())));
+    d.undo_all(&base_list(), |name| format!("locked {name}"));
+    let notes = d.id_at(1).expect("Notes' row");
+    assert_eq!(d.notes_on(notes).count(), 0, "Notes was not the user's");
+    let shell = d.id_at(0).expect("Shell's row");
+    assert_eq!(d.notes_on(shell).collect::<Vec<_>>(), ["locked Shell"]);
+}
+
+#[test]
 fn shortcut_texts_follow_place_and_actions() {
     let mut s = Settings::default();
     s.profiles = base_list();

@@ -5,7 +5,7 @@
 
 use jetty_config::Profile;
 
-use super::{ProfilesDraft, Row};
+use super::{ProfilesDraft, Row, RowId};
 
 /// A row a reload keeps: its old place, the row, its profile now, and its
 /// place in the file's new list (`None`: the file removed it).
@@ -100,6 +100,7 @@ impl ProfilesDraft {
             return None;
         }
         let dropped = self.now[i].name.clone();
+        let id = self.rows[i].id;
         let back = if let Some(was) = self.rows[i].was.clone() {
             let name = was.name.clone();
             self.now[i] = was;
@@ -109,10 +110,14 @@ impl ProfilesDraft {
             self.rows.remove(i);
             None
         };
-        self.note(format!(
-            "config.toml changed \"{}\"; your changes to it were undone.",
-            back.as_deref().unwrap_or(&dropped)
-        ));
+        let row = back.is_some().then_some(id);
+        self.note(
+            row,
+            format!(
+                "config.toml changed \"{}\"; your changes to it were undone.",
+                back.as_deref().unwrap_or(&dropped)
+            ),
+        );
         Some((dropped, back))
     }
 
@@ -153,17 +158,22 @@ impl ProfilesDraft {
                 .filter(|b| !self.rows.iter().any(|r| r.was_name() == Some(&b.name)))
                 .map(|b| b.name.as_str()),
         );
-        let notes: Vec<String> = names.into_iter().map(note).collect();
+        let notes: Vec<(String, String)> = names
+            .into_iter()
+            .map(|name| (name.to_owned(), note(name)))
+            .collect();
         self.adopt(new.to_vec());
-        for n in notes {
-            self.note(n);
+        for (name, n) in notes {
+            let row = self.rows.iter().find(|r| r.was_name() == Some(&name));
+            self.note(row.map(|r| r.id), n);
         }
     }
 
-    /// Adds `note` to the notes, once.
-    fn note(&mut self, note: String) {
+    /// Adds `note`, about the row `row`, to the notes, once.
+    fn note(&mut self, row: Option<RowId>, note: String) {
         if !self.notes.contains(&note) {
             self.notes.push(note);
+            self.note_rows.push(row);
         }
     }
 }

@@ -67,10 +67,14 @@ pub(crate) struct ProfilesDraft {
     rows: Vec<Row>,
     /// The id the next new row gets.
     next_id: u32,
-    /// Why a reload undid edits; they clear on the user's next add,
-    /// duplicate, move or delete, never on a field's edit, so a key press
-    /// on a profile's page never moves the fields under them.
+    /// Why the last reload undid edits; they clear on the next reload that
+    /// changes something, or the user's next add, duplicate, move or
+    /// delete, never on a field's edit, so a key press on a profile's page
+    /// never moves the fields under them.
     notes: Vec<String>,
+    /// The row each of `notes` is about (`None`: a row that went), in the
+    /// same order.
+    note_rows: Vec<Option<RowId>>,
 }
 
 impl ProfilesDraft {
@@ -82,6 +86,7 @@ impl ProfilesDraft {
             rows: Vec::new(),
             next_id: 0,
             notes: Vec::new(),
+            note_rows: Vec::new(),
         };
         d.adopt(base.to_vec());
         d
@@ -168,6 +173,21 @@ impl ProfilesDraft {
         &self.notes
     }
 
+    /// The notes about the row `id`, for its page.
+    pub(crate) fn notes_on(&self, id: RowId) -> impl Iterator<Item = &str> {
+        self.notes
+            .iter()
+            .zip(&self.note_rows)
+            .filter(move |(_, row)| **row == Some(id))
+            .map(|(n, _)| n.as_str())
+    }
+
+    /// Forgets the notes.
+    pub(in crate::settings_dialog) fn clear_notes(&mut self) {
+        self.notes.clear();
+        self.note_rows.clear();
+    }
+
     /// Whether the row at `i` differs from what the file has for it (a row
     /// the file does not have always does).
     pub(super) fn is_edited(&self, i: usize) -> bool {
@@ -218,7 +238,7 @@ impl ProfilesDraft {
         let id = self.fresh_id();
         self.now.insert(i, p);
         self.rows.insert(i, Row { id, was: None });
-        self.notes.clear();
+        self.clear_notes();
         id
     }
 
@@ -253,7 +273,7 @@ impl ProfilesDraft {
         }
         // The same op on a list of the same length: it applies too.
         op.apply(&mut self.rows);
-        self.notes.clear();
+        self.clear_notes();
         true
     }
 }
