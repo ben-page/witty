@@ -10,6 +10,8 @@
 //! scheme are the child `colors`, whose names the parent re-exports. The child
 //! `roles` steps each fill and edge from the terminal's background in the
 //! perceptual `OKLab` space, which the child `oklab` converts to and from.
+//! Painters read their colours from `ChromeColors` and never mix colours
+//! themselves; a new surface is a new role (ADR-0058).
 
 use egui::containers::menu::MenuConfig;
 use egui::style::{ScrollStyle, StyleModifier};
