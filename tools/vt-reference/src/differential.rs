@@ -5,7 +5,8 @@
 //! - all agree: no line in the report;
 //! - a lead: the references agree and jetty-vt differs from them;
 //! - the references differ: whether or not jetty-vt matches one of them;
-//! - intended: the references agree and jetty-vt differs only by holding more history, rows a reflow kept.
+//! - intended: the references agree, their history is full, the case narrows the grid, and jetty-vt differs only by
+//!   holding more history: rows a reflow kept over the cap.
 //!
 //! With only one reference selected, "the references agree" holds trivially, so any difference from it is a lead. With
 //! no jetty-vt selected there are no leads: the report only shows where the references differ. A panic is a finding:
@@ -21,7 +22,7 @@ use std::path::PathBuf;
 use vt_diff::conformance::EngineUnderTest;
 use vt_diff::engine::{Snap, attr};
 use vt_diff::spec::{CaseConfig, Expect, SpecCase};
-use vt_diff::{Case, Step, corpus};
+use vt_diff::{Case, SCROLLBACK, Step, corpus};
 
 pub use fuzz::{FuzzReport, fuzz};
 
@@ -47,7 +48,8 @@ pub enum Class {
     Lead,
     /// The references differ from each other.
     ReferencesDiffer,
-    /// The references agree and jetty-vt differs only by holding more history: rows a reflow kept.
+    /// The references agree, their history is at its cap, the case narrows the grid, and jetty-vt differs only by
+    /// holding more history: rows a reflow kept over the cap.
     Intended,
     /// Every engine agrees.
     Agree,
@@ -68,6 +70,34 @@ pub struct CaseReport {
 pub const DEFAULT_ENGINES: [EngineKind; 3] =
     [EngineKind::JettyVt, EngineKind::Rio, EngineKind::Alacritty];
 
+/// What [`classify`] needs from a case beyond the engines' observations.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Shape {
+    /// Whether a resize step leaves fewer columns than before it.
+    pub narrows: bool,
+    /// The scrollback the engines were built with: the references' history cap.
+    pub scrollback: usize,
+}
+
+impl Shape {
+    /// A case's shape, for engines built as [`observe`] builds them (the default scrollback).
+    #[must_use]
+    pub fn of(case: &Case) -> Self {
+        let mut cols = case.cols;
+        let mut narrows = false;
+        for step in &case.steps {
+            if let Step::Resize(c, _) = step {
+                narrows |= *c < cols;
+                cols = *c;
+            }
+        }
+        Self {
+            narrows,
+            scrollback: SCROLLBACK,
+        }
+    }
+}
+
 /// The differences between two observations; a panic is a difference from everything.
 fn differences(a: &Observation, b: &Observation) -> Vec<String> {
     match (&a.result, &b.result) {
@@ -77,9 +107,9 @@ fn differences(a: &Observation, b: &Observation) -> Vec<String> {
     }
 }
 
-/// Sorts one case by its observations.
+/// Sorts one case of this shape by its observations.
 #[must_use]
-pub fn classify(name: &str, observed: &[Observation]) -> CaseReport {
+pub fn classify(name: &str, shape: Shape, observed: &[Observation]) -> CaseReport {
     let report = |class, mut lines: Vec<String>| {
         lines.truncate(LINES_PER_CASE);
         CaseReport {
@@ -115,7 +145,13 @@ pub fn classify(name: &str, observed: &[Observation]) -> CaseReport {
         return report(Class::ReferencesDiffer, lines);
     }
     match jetty.map(|j| differences(j, first)) {
-        Some(lines) if lines.iter().all(|l| keeps_more_history(l)) && !lines.is_empty() => {
+        Some(lines)
+            if shape.narrows
+                && !lines.is_empty()
+                && lines
+                    .iter()
+                    .all(|l| keeps_more_of_a_full_history(l, shape.scrollback)) =>
+        {
             report(Class::Intended, lines)
         }
         Some(lines) if !lines.is_empty() => report(Class::Lead, lines),
@@ -123,9 +159,9 @@ pub fn classify(name: &str, observed: &[Observation]) -> CaseReport {
     }
 }
 
-/// Whether `line` is a `history: <jetty-vt> <n> <reference> <m>` difference with `n > m`. Engine names hold no
-/// whitespace, so the line splits on it.
-fn keeps_more_history(line: &str) -> bool {
+/// Whether `line` is a `history: <jetty-vt> <n> <reference> <m>` difference with `n > m` and the reference's history
+/// `m` at its cap. Engine names hold no whitespace, so the line splits on it.
+fn keeps_more_of_a_full_history(line: &str, cap: usize) -> bool {
     let mut words = line.split_whitespace();
     let (Some("history:"), Some(a), Some(n), Some(_), Some(m), None) = (
         words.next(),
@@ -138,7 +174,7 @@ fn keeps_more_history(line: &str) -> bool {
         return false;
     };
     match (n.parse::<usize>(), m.parse::<usize>()) {
-        (Ok(n), Ok(m)) => a == EngineKind::JettyVt.name() && n > m,
+        (Ok(n), Ok(m)) => a == EngineKind::JettyVt.name() && n > m && m == cap,
         _ => false,
     }
 }
@@ -246,7 +282,7 @@ pub fn observe(kind: EngineKind, case: &Case) -> Observation {
 #[must_use]
 pub fn compare(case: &Case, engines: &[EngineKind]) -> CaseReport {
     let observed: Vec<Observation> = engines.iter().map(|k| observe(*k, case)).collect();
-    classify(&case.name, &observed)
+    classify(&case.name, Shape::of(case), &observed)
 }
 
 /// Runs the built-in corpus; sorted by case name.

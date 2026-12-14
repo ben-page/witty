@@ -25,6 +25,48 @@ pub struct FuzzReport {
     pub examples: Vec<(Class, String)>,
 }
 
+impl FuzzReport {
+    /// The report as text: the examples, the counts by class, then the counts by class and kind. `engines` are the
+    /// names that ran.
+    #[must_use]
+    pub fn render(&self, engines: &[&str]) -> String {
+        use std::fmt::Write as _;
+        let mut out = String::new();
+        for (class, example) in &self.examples {
+            let _ = writeln!(out, "{}  {example}", label(*class).0);
+        }
+        let count = |class| self.counts.get(&class).copied().unwrap_or(0);
+        let _ = writeln!(
+            out,
+            "streams: {}, all agree: {}, jetty-vt differs from agreeing references: {}, references differ: {}, intended: {} (engines: {})",
+            self.streams,
+            count(Class::Agree),
+            count(Class::Lead),
+            count(Class::ReferencesDiffer),
+            count(Class::Intended),
+            engines.join(", ")
+        );
+        for ((class, kind), count) in &self.kinds {
+            let _ = writeln!(
+                out,
+                "  {}, first difference in {kind}: {count}",
+                label(*class).1
+            );
+        }
+        out
+    }
+}
+
+/// A class's label on an example line and in the counts by kind.
+fn label(class: Class) -> (&'static str, &'static str) {
+    match class {
+        Class::Lead => ("LEAD", "lead"),
+        Class::ReferencesDiffer => ("REFS", "references differ"),
+        Class::Intended => ("INTENDED", "intended"),
+        Class::Agree => ("AGREE", "all agree"),
+    }
+}
+
 /// The kind of a difference line: what precedes its first colon.
 fn kind_of(report: &CaseReport) -> String {
     let first = report

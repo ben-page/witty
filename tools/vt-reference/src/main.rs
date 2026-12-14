@@ -6,8 +6,9 @@
 //! - `dump [--engines LIST] CASE`  the engines' snapshots for one built-in case (a name from the corpus, not a file)
 //!
 //! LIST names the engines to run: two or three of `jetty-vt`, `rio`, `alacritty`, comma-separated (default all three).
-//! A case is sorted as all agree (no line), jetty-vt differing from references that agree (a lead, listed first), or the
-//! references differing. With one reference there is no "references agree" to test, so any difference is a lead; with no
+//! A case is sorted as all agree (no line), jetty-vt differing from references that agree (a lead, listed first), the
+//! references differing, or intended (after a narrowing, jetty-vt keeps rows over the references' full history). With
+//! one reference there is no "references agree" to test, so any difference is a lead; with no
 //! jetty-vt there are no leads. A panic in an engine is a finding. A difference is a lead to judge, not a verdict.
 //! - `conformance`        runs the conformance corpus on all three engines
 //! - `bench`              parse throughput on the bench payloads, every engine
@@ -23,7 +24,7 @@ use std::process::ExitCode;
 use anyhow::{Result, bail};
 use vt_diff::measure;
 use vt_reference::Command;
-use vt_reference::differential::{self, Class};
+use vt_reference::differential;
 use vt_reference::gate::{self, Build, GateInput, Machine};
 use vt_reference::reference::{self, EngineKind};
 
@@ -56,30 +57,7 @@ fn diff(engines: &[EngineKind], files: &[PathBuf]) -> Result<()> {
 
 fn fuzz(engines: &[EngineKind], seed: u64, n: usize) {
     let report = differential::fuzz(engines, seed, n);
-    for (class, example) in &report.examples {
-        let label = if *class == Class::Lead {
-            "LEAD"
-        } else {
-            "REFS"
-        };
-        println!("{label}  {example}");
-    }
-    let count = |class| report.counts.get(&class).copied().unwrap_or(0);
-    println!(
-        "streams: {n}, all agree: {}, jetty-vt differs from agreeing references: {}, references differ: {} (engines: {})",
-        count(Class::Agree),
-        count(Class::Lead),
-        count(Class::ReferencesDiffer),
-        differential::names(engines).join(", ")
-    );
-    for ((class, kind), count) in &report.kinds {
-        let label = if *class == Class::Lead {
-            "lead"
-        } else {
-            "references differ"
-        };
-        println!("  {label}, first difference in {kind}: {count}");
-    }
+    print!("{}", report.render(&differential::names(engines)));
 }
 
 fn bench() {

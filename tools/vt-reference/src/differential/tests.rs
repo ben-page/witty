@@ -2,6 +2,18 @@ use vt_diff::engine::{Cell, Col, Snap};
 
 use super::*;
 
+/// A case with no resize, built with the default scrollback.
+const PLAIN: Shape = Shape {
+    narrows: false,
+    scrollback: SCROLLBACK,
+};
+
+/// A case that narrows the grid, on engines built with one row of scrollback.
+const NARROWS_ONE_ROW: Shape = Shape {
+    narrows: true,
+    scrollback: 1,
+};
+
 /// A one-line screen with `text` at the left, on a 4-column grid.
 fn snap(text: &str) -> Snap {
     snap_with_history(0, text)
@@ -43,6 +55,7 @@ fn seen(engine: &str, text: &str) -> Observation {
 fn trio(name: &str, jetty: &str, alacritty: &str, rio: &str) -> CaseReport {
     classify(
         name,
+        PLAIN,
         &[
             seen("jetty-vt", jetty),
             seen("rio", rio),
@@ -98,6 +111,7 @@ fn a_panic_is_a_finding_and_agrees_with_nothing() {
     };
     let jetty = classify(
         "j",
+        PLAIN,
         &[
             panicked("jetty-vt"),
             seen("rio", "a"),
@@ -111,6 +125,7 @@ fn a_panic_is_a_finding_and_agrees_with_nothing() {
     );
     let reference = classify(
         "r",
+        PLAIN,
         &[
             seen("jetty-vt", "a"),
             panicked("rio"),
@@ -120,6 +135,7 @@ fn a_panic_is_a_finding_and_agrees_with_nothing() {
     assert_eq!(reference.class, Class::ReferencesDiffer);
     let both = classify(
         "b",
+        PLAIN,
         &[
             seen("jetty-vt", "a"),
             panicked("rio"),
@@ -132,19 +148,19 @@ fn a_panic_is_a_finding_and_agrees_with_nothing() {
 #[test]
 fn two_engines_define_the_classes_by_what_is_left() {
     // jetty-vt and one reference: any difference is a lead.
-    let one = classify("o", &[seen("jetty-vt", "a"), seen("rio", "b")]);
+    let one = classify("o", PLAIN, &[seen("jetty-vt", "a"), seen("rio", "b")]);
     assert_eq!(one.class, Class::Lead);
     assert_eq!(
-        classify("o", &[seen("jetty-vt", "a"), seen("rio", "a")]).class,
+        classify("o", PLAIN, &[seen("jetty-vt", "a"), seen("rio", "a")]).class,
         Class::Agree
     );
     // Two references only: they agree or differ.
     assert_eq!(
-        classify("r", &[seen("rio", "a"), seen("alacritty", "b")]).class,
+        classify("r", PLAIN, &[seen("rio", "a"), seen("alacritty", "b")]).class,
         Class::ReferencesDiffer
     );
     assert_eq!(
-        classify("r", &[seen("rio", "a"), seen("alacritty", "a")]).class,
+        classify("r", PLAIN, &[seen("rio", "a"), seen("alacritty", "a")]).class,
         Class::Agree
     );
     let text = render(&[one], &["jetty-vt", "rio"]);
@@ -155,9 +171,10 @@ fn two_engines_define_the_classes_by_what_is_left() {
 }
 
 #[test]
-fn jetty_vt_holding_more_history_is_intended() {
+fn jetty_vt_holding_more_of_a_full_history_after_a_narrowing_is_intended() {
     let case = classify(
         "kept",
+        NARROWS_ONE_ROW,
         &[
             seen_with_history("jetty-vt", 3, "a"),
             seen_with_history("rio", 1, "a"),
@@ -175,8 +192,13 @@ fn jetty_vt_holding_more_history_is_intended() {
 
 #[test]
 fn jetty_vt_holding_less_history_is_a_lead() {
+    let full_at_three = Shape {
+        narrows: true,
+        scrollback: 3,
+    };
     let case = classify(
         "lost",
+        full_at_three,
         &[
             seen_with_history("jetty-vt", 1, "a"),
             seen_with_history("rio", 3, "a"),
@@ -190,6 +212,7 @@ fn jetty_vt_holding_less_history_is_a_lead() {
 fn more_history_and_a_text_difference_is_a_lead_with_both_lines() {
     let case = classify(
         "both",
+        NARROWS_ONE_ROW,
         &[
             seen_with_history("jetty-vt", 3, "a"),
             seen_with_history("rio", 1, "b"),
@@ -202,6 +225,105 @@ fn more_history_and_a_text_difference_is_a_lead_with_both_lines() {
         "{case:?}"
     );
     assert!(case.lines.iter().any(|l| l.starts_with("text")), "{case:?}");
+}
+
+#[test]
+fn more_history_without_a_narrowing_is_a_lead() {
+    let case = classify(
+        "no_resize",
+        Shape {
+            narrows: false,
+            ..NARROWS_ONE_ROW
+        },
+        &[
+            seen_with_history("jetty-vt", 3, "a"),
+            seen_with_history("rio", 1, "a"),
+            seen_with_history("alacritty", 1, "a"),
+        ],
+    );
+    assert_eq!(case.class, Class::Lead, "{case:?}");
+}
+
+#[test]
+fn more_history_over_references_under_their_cap_is_a_lead() {
+    let case = classify(
+        "not_full",
+        Shape {
+            scrollback: 2,
+            ..NARROWS_ONE_ROW
+        },
+        &[
+            seen_with_history("jetty-vt", 3, "a"),
+            seen_with_history("rio", 1, "a"),
+            seen_with_history("alacritty", 1, "a"),
+        ],
+    );
+    assert_eq!(case.class, Class::Lead, "{case:?}");
+}
+
+#[test]
+fn a_case_narrows_when_a_resize_leaves_fewer_columns_than_before_it() {
+    let case = |steps: Vec<Step>| Case {
+        name: "shape".into(),
+        cols: 10,
+        rows: 4,
+        steps,
+    };
+    let narrows = |steps| Shape::of(&case(steps)).narrows;
+    assert!(!narrows(vec![Step::Bytes(b"a".to_vec())]));
+    assert!(!narrows(vec![Step::Resize(10, 2), Step::Resize(12, 4)]));
+    assert!(narrows(vec![Step::Resize(9, 4)]));
+    assert!(narrows(vec![Step::Resize(14, 4), Step::Resize(12, 4)]));
+    assert_eq!(Shape::of(&case(Vec::new())).scrollback, SCROLLBACK);
+}
+
+#[test]
+fn a_history_surplus_with_no_resize_on_real_engines_is_not_intended() {
+    // A fuzz finding: jetty-vt pushes a row on `SU` after leaving the alternate screen with `?47l`.
+    let case = Case::bytes(
+        "su_after_47l",
+        16,
+        5,
+        b"\x1b[?1049h\x1b[?47l\x1b[S".to_vec(),
+    );
+    assert_ne!(compare(&case, &DEFAULT_ENGINES).class, Class::Intended);
+}
+
+#[test]
+fn the_fuzz_report_labels_and_counts_every_class() {
+    let report = FuzzReport {
+        streams: 4,
+        counts: [
+            (Class::Lead, 1),
+            (Class::ReferencesDiffer, 1),
+            (Class::Intended, 1),
+            (Class::Agree, 1),
+        ]
+        .into(),
+        kinds: [
+            ((Class::Lead, "text".to_owned()), 1),
+            ((Class::ReferencesDiffer, "cursor".to_owned()), 1),
+            ((Class::Intended, "history".to_owned()), 1),
+        ]
+        .into(),
+        examples: vec![
+            (Class::Lead, "random_1".to_owned()),
+            (Class::ReferencesDiffer, "random_2".to_owned()),
+            (Class::Intended, "random_3".to_owned()),
+        ],
+    };
+    let text = report.render(&ALL);
+    assert_eq!(
+        text,
+        "LEAD  random_1\n\
+         REFS  random_2\n\
+         INTENDED  random_3\n\
+         streams: 4, all agree: 1, jetty-vt differs from agreeing references: 1, references differ: 1, intended: 1 \
+         (engines: jetty-vt, rio, alacritty)\n  \
+         lead, first difference in text: 1\n  \
+         references differ, first difference in cursor: 1\n  \
+         intended, first difference in history: 1\n"
+    );
 }
 
 #[test]
