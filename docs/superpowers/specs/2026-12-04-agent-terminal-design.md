@@ -291,12 +291,14 @@ how to run it: `docs/rules/process/releasing.md`.
 ### 7.9 Settings
 - A settings file (format: **TOML**, my call), reloaded live when it changes.
 - v1 settings include: font family/size/fallbacks, ligatures on/off, color scheme (ships a few), tab bar style (wrap/scroll), tab position, activity panel side, keybindings, profiles, notification rules, status thresholds, scrollback size, cursor style, opacity, and default new-terminal target (tab vs. window), window mode (one workspace per window vs. switcher), and auto workspace per repo.
-- **The Settings dialog** (File › Settings…, Ctrl+,, the palette) edits every single-value setting. It renders from one catalogue (`jetty_config::entries`); lists and maps (`[keys]`, `[[profiles]]`, `font.fallbacks`, `shell`) stay in the file, and the dialog opens it. It is modal, with Cancel and Save and no Apply. Look settings preview in the window as they change; keyboard settings and those that act outside the window apply at Save. Save writes only the changed keys, in one write; Cancel puts the window back. A row says when its change waits (new terminals, after restart), and a setting that does nothing yet gets no row. User guide: `docs/user/settings.md`.
+- **The Settings dialog** (File › Settings…, Ctrl+,, the palette) edits every setting, so `config.toml` is optional. It renders from one catalogue (`jetty_config::entries`), string lists and flag sets included; the two tables have hand-drawn pages, Shortcuts for `[keys]` and Profiles for `[[profiles]]`. It is modal, with Cancel and Save and no Apply. Look settings preview in the window as they change; keyboard settings, profiles and those that act outside the window apply at Save. Save writes only the changed keys, in one write; Cancel puts the window back. A row says when its change waits (new terminals, after restart), and a setting that does nothing yet gets no row. User guide: `docs/user/settings.md`.
 - *Note (2026-12-09, UI feedback round):* `[workspaces] window_mode` also accepts `single` (§7.7).
 - *Note (2026-12-10):* `[selection] word_chars` (default Konsole's and kitty's `:@-./_~?&=%+#`) sets what a
   double-click word and select mode's word moves take in; a double-click word drops one trailing `.`, `:` or `,`.
 - *Note (2026-12-09, v1 completion plan):* every setting follows the file live, except opacity below 1.0 in a window opened opaque (it applies when the window is reopened). The server's settings (`[status]` at once; `kitty_protocol`, `scrollback_lines`, `shell` and `shell_integration.enabled` for terminals started after) and `[tray] enabled` follow it too. See `docs/user/settings.md`.
-- *Note (2026-12-07, v1 polish plan A):* implemented so far: `font.family`, `font.size_px`, `font.fallbacks`, `[colors] scheme` (jetty-dark, solarized-dark, solarized-light, gruvbox-dark; per-field colour overrides were later removed, and custom colours wait for the theme editor, #20), `tabs.style`, `tabs.position` (top or bottom only; vertical tabs are deferred), `cursor.style` (block, beam, underline; no blinking), `window.opacity`, `scrollback_lines`, `emoji_font`, `[keys]`, `[[profiles]]`, `default_profile`, `shell`, `shell_integration.enabled`, `[menus] alt_tap` and `alt_letters`. Ligatures belong to plan B. Every setting with its default and range: `docs/user/settings.md`.
+- *Note (2026-12-07, v1 polish plan A):* implemented so far: `font.family`, `font.size_px`, `font.fallbacks`, `[colors] scheme` (jetty-dark, solarized-dark, solarized-light, gruvbox-dark; per-field colour overrides were later removed, and editing a scheme is rejected, below), `tabs.style`, `tabs.position` (top or bottom only; vertical tabs are deferred), `cursor.style` (block, beam, underline; no blinking), `window.opacity`, `scrollback_lines`, `emoji_font`, `[keys]`, `[[profiles]]`, `default_profile`, `shell`, `shell_integration.enabled`, `[menus] alt_tap` and `alt_letters`. Ligatures belong to plan B. Every setting with its default and range: `docs/user/settings.md`.
+- Rejected (owner, 2026-12-14): editing colour schemes beyond picking one, in the dialog or in a theme editor. Jetty
+  ships its schemes and `colors.scheme` picks one; the per-colour override keys were removed.
 
 ### 7.10 Look (owner's taste; binds new UI)
 - Modern and simple, roomy rather than dense. A new piece of UI gets a mockup the owner picks from before it is built.
@@ -317,7 +319,9 @@ how to run it: `docs/rules/process/releasing.md`.
   signed step in perceived lightness (OKLCH) from the surface it sits on, so steps look alike on dark and light schemes,
   and chrome text keeps a WCAG contrast of at least 4.5 against its fills.
 - **Nothing shifts on a state change.** Every tab reserves its status marker's slot and shows its ×, so hover changes colour and not layout, and an
-  Overview row does not move while its status stays the same.
+  Overview row does not move while its status stays the same. Nor does anything move on a key press: a settings field
+  keeps the space for its error message, and a shortcut row the space for its question, whether one shows or not, and a
+  disabled control is drawn, not hidden.
 - **Window size.** A window opens at 1280×800; size and position are not remembered (owner). The intended end state is
   xdg-session-management-v1 (#133). Running under XWayland to get positions back is rejected.
 
@@ -369,7 +373,6 @@ Built ([ADR-0034](../../adr/0034-saved-workspace-layouts-and-restore.md); user g
 - Context providers: ssh (remote host), postgres/other DB CLIs (engine · host · database). Their output drives tab labels **and** extra Overview sub-group arrangements inside a workspace (e.g. by host or by database).
 - Declarative settings-file rules for the easy cases (e.g. "process `psql` → label from `-d`").
 - Dedicated adapters for agents that don't emit OSC 7501 (Gemini CLI, Aider, Cursor CLI).
-- In-app settings screen and theme editor.
 - **Getting-started window** (my call to place it here; the owner said "eventually"). On first run it detects installed agents and offers their integrations (e.g. Claude hooks), explaining each change. It sets up shell integration, then picks font, theme and tab style. New users will just type `claude`, so the out-of-the-box experience depends on this.
 - Open scrollback in `$EDITOR`.
 - From other terminals (survey, 2026-12-06):
