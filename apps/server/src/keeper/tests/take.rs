@@ -123,6 +123,36 @@ fn an_orphan_that_comes_after_the_take_is_handed_to_the_router() {
     assert_eq!(orphan.exit.recv_timeout(LIVENESS), Ok(Some(4)));
 }
 
+/// After an upgrade's whole take of the older server's terminals, an orphan that comes is closed in the keeper: nothing
+/// will take it over, so its program gets its hangup instead of running unseen. It is not handed to the router.
+#[test]
+fn after_a_whole_take_of_terminals_a_late_orphan_is_closed() {
+    let (link, mut fake, _lost, handed, _dir) = linked_handing();
+    let link = Arc::new(link);
+    let taking = {
+        let link = Arc::clone(&link);
+        thread::spawn(move || link.take_terminals_by(4321, Instant::now() + LIVENESS))
+    };
+    assert_eq!(fake.recv_plain(), ToKeeper::TakeTerminals { from: 4321 });
+    fake.send(&FromKeeper::OrphansDone, &[]);
+    let taken = taking.join().expect("take_terminals");
+    assert!(taken.is_ok_and(|t| t.is_empty()), "a whole, empty list");
+
+    let (master, pidfd, mut reads) = pipe();
+    fake.send(
+        &FromKeeper::Orphan {
+            terminal: wire(10),
+            pid: 100,
+        },
+        &[master.as_fd(), pidfd.as_fd()],
+    );
+    drop((master, pidfd));
+    assert_eq!(fake.recv_plain(), ToKeeper::Close { terminal: wire(10) });
+    // Every copy of the pipe's write end (the stand-in pidfd) is closed: the link let go of its own.
+    assert_eq!(reads.read(&mut [0u8; 1]).expect("read"), 0);
+    assert!(handed.try_recv().is_err(), "handed to the router");
+}
+
 /// After an incomplete take of an upgrade's terminals, an orphan that comes is still only dropped here, never handed
 /// to the router: the upgrade aborts, and the keeper gives it back to the older server.
 #[test]

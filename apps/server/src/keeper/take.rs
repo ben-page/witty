@@ -69,7 +69,9 @@ impl Takeover {
                     "an orphan came after an incomplete take; left with the keeper"
                 );
             }
-            Late::Taking | Late::Close => queue.close_late(orphan),
+            // `Taking` is never passed: while taking, the reader sends the orphan into the take, and a take that
+            // returned sets another. It would be closed too, as nothing here takes it over.
+            Late::Close | Late::Taking => queue.close_late(orphan),
         }
     }
 }
