@@ -173,40 +173,71 @@ impl NotifyPolicy {
             if first || was.get(&id).copied().unwrap_or_default() == status {
                 continue;
             }
-            let wanted = match t.attention {
-                AttentionView::Muted => false,
-                AttentionView::Watched => status != StatusView::Idle,
-                AttentionView::Normal => status_enabled(status, s),
-            };
-            let seen = t.looking && s.when == NotifyWhen::Unfocused;
-            // One event, one notification: the program notification covers a single Needs-you.
-            let same_event = status == StatusView::NeedsYou
-                && self
-                    .last_program
-                    .remove(&id)
-                    .is_some_and(|at| now.saturating_duration_since(at) < PROGRAM_WINDOW);
-            if wanted && s.enabled && !paused && !seen && !same_event {
-                let (summary, body) = notification_text(
-                    &t.title,
-                    label(status),
-                    t.view.status_msg.as_deref(),
-                    ws,
-                    self.markup,
-                );
+            if let Some(show) = self.status_show(t, ws, s, paused, now) {
                 new_shows.push(id);
-                out.push(NotifyAction::Show {
-                    term: id,
-                    summary,
-                    body,
-                    urgency: 1,
-                    expiry: if status == StatusView::NeedsYou {
-                        Expiry::Never
-                    } else {
-                        Expiry::ServiceDefault
-                    },
-                });
+                out.push(show);
             }
         }
+        self.withdraw(&present, &looked_at, new_shows, now, &mut out);
+        out
+    }
+
+    /// The notification a terminal's change to a new status earns, if any: the status is wanted, notifications are
+    /// on and not paused, the user is not looking, and the program's own notification did not cover the event.
+    fn status_show(
+        &mut self,
+        t: &OverviewTerminal,
+        ws: &str,
+        s: &NotificationSettings,
+        paused: bool,
+        now: Instant,
+    ) -> Option<NotifyAction> {
+        let (id, status) = (t.view.id, t.view.status);
+        let wanted = match t.attention {
+            AttentionView::Muted => false,
+            AttentionView::Watched => status != StatusView::Idle,
+            AttentionView::Normal => status_enabled(status, s),
+        };
+        let seen = t.looking && s.when == NotifyWhen::Unfocused;
+        // One event, one notification: the program notification covers a single Needs-you.
+        let same_event = status == StatusView::NeedsYou
+            && self
+                .last_program
+                .remove(&id)
+                .is_some_and(|at| now.saturating_duration_since(at) < PROGRAM_WINDOW);
+        if wanted && s.enabled && !paused && !seen && !same_event {
+            let (summary, body) = notification_text(
+                &t.title,
+                label(status),
+                t.view.status_msg.as_deref(),
+                ws,
+                self.markup,
+            );
+            Some(NotifyAction::Show {
+                term: id,
+                summary,
+                body,
+                urgency: 1,
+                expiry: if status == StatusView::NeedsYou {
+                    Expiry::Never
+                } else {
+                    Expiry::ServiceDefault
+                },
+            })
+        } else {
+            None
+        }
+    }
+
+    /// Withdraws what the user has just looked at and what has no terminal, and records this view's shows.
+    fn withdraw(
+        &mut self,
+        present: &HashMap<TerminalId, bool>,
+        looked_at: &[TerminalId],
+        new_shows: Vec<TerminalId>,
+        now: Instant,
+        out: &mut Vec<NotifyAction>,
+    ) {
         // Withdraw what the user has just looked at (looking going false to true, whatever `when` or the program's
         // occasion) and what has no terminal. A notification shown while looking stays until the user looks away
         // and back.
@@ -234,7 +265,6 @@ impl NotifyPolicy {
         self.last_program.retain(|t, at| {
             present.contains_key(t) && now.saturating_duration_since(*at) < PROGRAM_WINDOW
         });
-        out
     }
 
     /// Takes a notification a program raised (OSC 9, 99 or 777). It needs `program` and `enabled`, an unmuted terminal
