@@ -441,3 +441,62 @@ ADR-0052 (an adapter thread may read its own clock; the seam belongs to the adap
   - #390: comment that the check.sh comment landed in `<sha>` and bullet 3 was fixed by 3d45a6b5; ADR-0025 is left.
 - [ ] Remove the worktree (`git worktree remove`, never `--force`) and the `plan/gate-health` branch. Report the
       ledger and the counts.
+
+## Ledger of rulings
+
+- **Base:** started on `280bf174`; rebased onto `main` at `82ca085e` before landing; the gate after the rebase ran 159 s, with run-all `Passed: 251, Failed: 0` and cargo 6109 passed, 0 failed, 40 ignored (settings-profiles-editor had landed
+  `jetty-config` changes; `cargo test -p jetty-config` re-run after the rebase). bench-tooling had not landed, so the
+  Task 2 stress loop was not repeated.
+- **Cold gate (Task 0):** 433 s, green, with the 1-minute load average rising from 9.2 to 37 (other wave-1 sessions
+  building). `JETTY_GATE_TIMEOUT` default = ceil(3 × 433 / 300) × 300 = **1500 s**.
+- **run-all, before → after:** sequential 58.8 s at Task 0 (load ~35); measured interleaved on one tree, sequential
+  74.6 s and 71.2 s against parallel 24.4 s and 15.1 s (load 18-46). Warm `scripts/check.sh` back to back: 151.8 s
+  sequential, 93.9 s parallel.
+- **Watcher tests, before → after:** `cargo test -p jetty-config --lib io::watch` 9 passed, finished in 1.00 s →
+  20 passed (5 burst, 9 target, 6 watch), finished in 0.40 s.
+- **Stress (Task 2):** 20 runs in a row, all `Passed: 243, Failed: 0`. Under a looping `cargo build --workspace`, 4 of 5
+  passed and 1 gave `Passed: 242, Failed: 1`: `release-gate.test.sh`'s `t_sigint_stops_and_keeps_partial_results`,
+  filed as #592 (the same sleep-poll pattern in `bench-common.test.sh` is noted there).
+
+Rulings (deviation or decision — why — cost if wrong):
+- R1: "the existing ten tests" read as every existing run-all test (11 at the start) — the plan miscounted — none.
+- R2: run-all backgrounds a simple command, so `$!` is the `timeout` pid (`env -i … timeout …&`), never a backgrounded
+  function — a subshell pid would orphan the suite on a signal — an orphaned suite on Ctrl-C.
+- R3: land.sh backgrounds `(cd "$top" && exec timeout …) &`; the explicit `exec` makes `$!` the `timeout` — same reason
+  — an orphaned gate on a signal.
+- R4: a suite that itself exits 124 or 137 still reads as timed out in run-all, and stock macOS has no `timeout` —
+  plan-mandated; the macOS port comes later — a misleading message.
+- R5: the release-gate flake belongs to bench-tooling's suite: filed #592, suite unedited — a rare red gate under
+  heavy load until #592 is fixed.
+- R6: gui-check-raise's red runs wait out its 60 s sleeper — bounded, and only on a regression — a slow red.
+- R7: bash may reap a finished suite before run-all's `wait` reaches it, leaving a stale pid for the trap — needs a
+  signal in that window plus pid reuse (pid_max 4194304) — one stray TERM.
+- R8: a gate run hit `jetty-ui`'s `a_silent_upgrade_leaves_the_overlay_after_its_bound` under load — already #583;
+  the re-run was green — none.
+- R9: the #270 test's "a child is alive" check also counts pre-lock children; the landing of W2 with
+  `JETTY_LAND_WAIT=0` carries the discrimination — none.
+- R10: a signal while the gate runs exits 4 ("stopped by a signal while the gate ran") — exit codes are frozen and 4
+  already means "the gate did not pass" — a caller tells signal from red gate only by the message (documented in
+  land.sh's header, R18).
+- R11: the gate's stdin is `/dev/null` (a background job) — `check.sh` reads no stdin — an interactive `JETTY_GATE`
+  override cannot prompt.
+- R12: `kill -9` of land.sh leaves the gate running until its bound (the lock is released: `timeout` has fd 9 closed);
+  no HUP or 137 test — inherent to the process-group design; HUP shares TERM's trap line; a 137 test costs 30 s — a
+  stray gate for up to 25 min after a `kill -9`.
+- R13: `started=$SECONDS` moved before the fork, with no red test — the race is a few ms at a whole-second boundary —
+  none measurable.
+- R14: Task 5's ADR "Why" clause and the 123-column `portable=` line were fixed in the final fix wave — one gate run —
+  none.
+- R15: the watcher thread's "watcher already dropped" `Break` branch stays untested — unchanged from the old loop;
+  drop mid-burst is pinned through `Closed` — a regression in that branch goes unseen.
+- R16: `#[cfg(unix)]`-only helpers in `watch/target/tests.rs` are not gated — `jetty-config` does not build for
+  Windows today (pre-existing `io/write.rs` E0432) and is not in the portable lint lines — two dead-code warnings at
+  the Windows port.
+- R17: run-all ends what a suite leaves behind (TERM to the suite's group); land.sh does not — a process outliving the
+  gate is allowed there (an existing test pins it); only the lock matters — a gate's leftover keeps running.
+- R18: = R10, documented in land.sh's header.
+- R19: run-all does not mirror land.sh's "ran its whole bound" guard — suites end with exit 1 — a misleading message.
+- R20: run-all's group TERM after `wait` could in principle hit a reused group id — needs a `setsid` onto the freed pid
+  within microseconds — one stray TERM.
+- Owner flag, taken as the plan proposed: #525 is closed by linting the probe's stub (ADR-0038 revised), not by a
+  comment.
