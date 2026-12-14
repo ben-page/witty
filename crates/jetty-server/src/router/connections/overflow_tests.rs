@@ -1,6 +1,5 @@
-//! Review focus 1 of the `Connections` cut: a window whose queue refuses a
-//! message is skipped at once and let go at the turn's one detach point,
-//! before any later message is handled.
+//! A window whose queue refuses a message is skipped at once and let go at
+//! the turn's one detach point, before any later message is handled.
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -31,7 +30,7 @@ impl HelperLauncher for Launcher {
     }
 }
 
-/// Review focus 1. Window 1 (focused last, the source of a pending tab drop)
+/// Window 1 (focused last, the source of a pending tab drop)
 /// and the tray overflow in the middle of a turn. Every later lookup in that
 /// turn skips them at once; the model still shows window 1's workspace until
 /// the turn's one detach point, which comes after the message and before the

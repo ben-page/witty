@@ -1,5 +1,4 @@
-//! Review focus 5 of the `Terminals` cut: a terminal that exits while
-//! everything else still refers to it.
+//! A terminal that exits while everything else still refers to it.
 
 use jetty_core::{TerminalId, WindowId};
 use jetty_protocol::{AttachTo, ClientMsg, MouseEvent, MouseKind};

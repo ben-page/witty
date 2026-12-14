@@ -315,9 +315,8 @@ mod tests {
         }
     }
 
-    /// Review focus 3: `jetty-drainbench --services` reads the owner's real
-    /// Claude Code config folder; it must never offer or write a
-    /// `settings.json` change.
+    /// `jetty-drainbench --services` reads the owner's real Claude Code config
+    /// folder; it must never offer or write a `settings.json` change.
     #[test]
     fn bench_services_offer_no_settings_edit() {
         let tmp = tempfile::tempdir().unwrap();

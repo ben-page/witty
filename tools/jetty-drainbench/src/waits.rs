@@ -193,7 +193,7 @@ mod tests {
         (Waiter::new(rx, SHORT), tx)
     }
 
-    /// Review focus 4: the only workspace message comes before the size message; the tab count is reached over
+    /// The only workspace message comes before the size message; the tab count is reached over
     /// several messages; the server closes mid-wait.
     #[test]
     fn waits_do_not_depend_on_message_order() {

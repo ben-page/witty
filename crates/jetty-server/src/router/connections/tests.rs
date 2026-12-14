@@ -1,5 +1,5 @@
-//! Review focus 2 and 3 of the `Connections` cut: an empty window that takes
-//! a workspace, and the derived sets. Focus 1 is in `overflow_tests`.
+//! An empty window that takes a workspace, and the derived sets. A window
+//! whose queue refuses a message is in `overflow_tests`.
 
 use jetty_core::{TerminalId, WindowId, WorkspaceId};
 use jetty_protocol::{
@@ -77,9 +77,9 @@ fn kept(
     )
 }
 
-/// Review focus 2. An empty window that chooses a workspace keeps its prefs,
-/// its Overview subscription, its preview (still streamed, and alone counted
-/// as shown while its Overview is open) and its focus.
+/// An empty window that chooses a workspace keeps its prefs, its Overview
+/// subscription, its preview (still streamed, and alone counted as shown
+/// while its Overview is open) and its focus.
 #[test]
 fn an_empty_window_keeps_its_state_when_it_takes_a_workspace() {
     let mut h = RouterHarness::new(ServerConfig::for_tests());
@@ -180,10 +180,9 @@ fn derived(show: bool, preview: bool, open: bool) -> (TerminalId, Inputs, Sets) 
     (t, inputs(&h, 1), sets(&h, 1))
 }
 
-/// Review focus 3. For every combination of (shows `t`, previews `t`,
-/// Overview open), what window 1 streams, counts as shown and streams as
-/// preview only equal `streamed_set` and `shown_set` of its inputs, and the
-/// table below.
+/// For every combination of (shows `t`, previews `t`, Overview open), what
+/// window 1 streams, counts as shown and streams as preview only equal
+/// `streamed_set` and `shown_set` of its inputs, and the table below.
 #[test]
 fn the_visibility_sets_match_streamed_set_and_shown_set_for_every_combination() {
     for show in [false, true] {
@@ -221,9 +220,9 @@ fn the_visibility_sets_match_streamed_set_and_shown_set_for_every_combination() 
     }
 }
 
-/// Review focus 3, across windows: window 2 previews the terminal window 1
-/// shows. Window 2 streams it as preview only and alone counts it as shown;
-/// window 1's sets do not change, and they stay when the preview ends.
+/// Across windows: window 2 previews the terminal window 1 shows. Window 2
+/// streams it as preview only and alone counts it as shown; window 1's sets
+/// do not change, and they stay when the preview ends.
 #[test]
 fn a_preview_of_a_terminal_another_window_shows_leaves_that_window_as_it_was() {
     let mut h = RouterHarness::new(ServerConfig::for_tests());

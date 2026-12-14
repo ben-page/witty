@@ -48,9 +48,9 @@ mod tests {
         }
     }
 
-    /// Review focus 10: the trace's target reaches the log only when the trace
-    /// is on, whatever `JETTY_LOG` says (the client's default, `warn`, would
-    /// otherwise drop its `info` lines).
+    /// The trace's target reaches the log only when the trace is on, whatever
+    /// `JETTY_LOG` says (the client's default, `warn`, would otherwise drop
+    /// its `info` lines).
     #[test]
     fn the_trace_reaches_the_log_only_when_asked() {
         use tracing::Level;

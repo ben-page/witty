@@ -9,8 +9,8 @@ fn only_jetty_latency_trace_1_turns_the_trace_on() {
     }
 }
 
-/// Review focus 10: the trace's target reaches the log only when the trace
-/// is on, whatever `JETTY_LOG` says.
+/// The trace's target reaches the log only when the trace is on, whatever
+/// `JETTY_LOG` says.
 #[test]
 fn the_trace_reaches_the_log_only_when_asked() {
     use tracing::Level;
