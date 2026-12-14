@@ -424,9 +424,22 @@ fn a_keeper_that_stops_reading_is_lost_past_the_cap() {
         link.close(t(100 + closes + n));
     }
     assert_eq!(lost.recv_timeout(LIVENESS), Ok(()), "the loss reported");
-    let (r, w, _) = pipe();
+    let (r, w, mut reads) = pipe();
     link.register(t(9), 90, (r, w));
     link.close(t(9));
+    // The refused register's descriptors were dropped: with its only write end closed, the pipe reads end-of-file.
+    let (eof_tx, eof) = crossbeam_channel::bounded(1);
+    thread::spawn(move || {
+        let mut rest = Vec::new();
+        let _ = eof_tx.send(reads.read_to_end(&mut rest).map(|_| rest));
+    });
+    assert_eq!(
+        eof.recv_timeout(LIVENESS)
+            .expect("end-of-file: a write end is still open")
+            .expect("read"),
+        b"",
+        "the refused register's pipe"
+    );
 
     // What the kernel took before the end is read, then end-of-file: nothing queued, nothing called later.
     let mut read = 0;
