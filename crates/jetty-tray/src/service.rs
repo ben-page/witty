@@ -16,12 +16,12 @@
 //! The pause ends at a wall-clock time, by the loop's check and by a timer. After every `select!` the loop ends a
 //! pause whose end has passed ([`NotifyPolicy::end_pause_if_due`]) before it decides anything. The timer makes the
 //! menu offer Pause again with no other event: [`TrayService::with_timer`] takes the function that makes it (by
-//! default `crossbeam_channel::at`), and the loop arms it for the next slice of the policy's pause (at most
-//! [`PAUSE_RECHECK`]) whenever the pause end changes or the timer fires, and disarms it when there is none, so the loop only selects on the returned channel and never blocks on it. The
-//! timer is monotonic, and the monotonic clock stops while the machine sleeps, so it never waits more than
-//! [`PAUSE_RECHECK`] at once: it wakes at most that much awake time after a resume, and the loop compares the pause
-//! end with the wall clock. A wake before the pause ends changes nothing and the timer is armed again for the next
-//! slice.
+//! default `crossbeam_channel::at`). The loop arms it for the next slice of the policy's pause (at most
+//! [`PAUSE_RECHECK`]) whenever the pause end changes or the timer fires, and disarms it when there is none, so the
+//! loop only selects on the returned channel and never blocks on it. The timer is monotonic, and the monotonic
+//! clock stops while the machine sleeps, so it never waits more than [`PAUSE_RECHECK`] at once: it wakes at most
+//! that much awake time after a resume, and the loop compares the pause end with the wall clock. A wake before the
+//! pause ends changes nothing and the timer is armed again for the next slice.
 //!
 //! A hidden icon (from the menu's hide) keeps its menu actions but gets no models, so the pause ending while it is
 //! hidden pushes nothing; a new icon, made when following `[tray] enabled` switches the tray on again, clears the
@@ -244,8 +244,9 @@ where
     /// that is ready); every other end first closes the notifications on screen and waits for the notification
     /// workers' calls (the current worker's and those of workers the settings retired), up to the exit wait;
     /// with neither a notifier nor a tray it sends `Detach` (a goodbye: the server will not restart the helper)
-    /// and returns at once. `clock` is the monotonic time, `wall` the wall-clock time (a pause ends by it); `midnight`
-    /// the next local midnight after a wall-clock time, for "Pause Notifications → Until Tomorrow". Never panics on bad input.
+    /// and returns at once. `clock` is the monotonic time, `wall` the wall-clock time (a pause ends by it);
+    /// `midnight` the next local midnight after a wall-clock time, for "Pause Notifications → Until Tomorrow".
+    /// Never panics on bad input.
     pub fn run(
         self,
         out: Sender<ClientMsg>,
