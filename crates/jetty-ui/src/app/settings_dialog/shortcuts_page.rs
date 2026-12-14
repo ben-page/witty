@@ -42,9 +42,6 @@ const CHORD_W: f32 = 200.0;
 const ROW_GAP: f32 = 16.0;
 /// The space between the read-only line and its button, in points.
 const BUTTON_GAP: f32 = 12.0;
-/// The width kept at a row's right for ↺, shown or not, so the chord
-/// stays put when it comes and goes, in points.
-const RESET_W: f32 = 28.0;
 /// The space between a row's chord and ↺, in points.
 const RESET_GAP: f32 = 6.0;
 /// The reset button's text (Inter has the glyph).
@@ -249,6 +246,7 @@ fn rows(ui: &mut Ui, d: &mut SettingsDialog, editable: bool, chrome: &ChromeColo
     let shortcuts = draft.shortcuts();
     let chords = shortcuts.chords(base);
     let defaults = default_bindings();
+    let slot = reset_w(ui);
     let query = shortcut_filter.as_str();
     let mut any = false;
     // What the user did on a row, carried out once the rows are drawn: ↺
@@ -295,7 +293,7 @@ fn rows(ui: &mut Ui, d: &mut SettingsDialog, editable: bool, chrome: &ChromeColo
                 .filter(|_| recorder.recording() == Some(owner))
                 .map(str::to_owned);
             let chord_column = |ui: &mut Ui| {
-                if reset_slot(ui, editable && chord != default) {
+                if reset_slot(ui, slot, editable && chord != default) {
                     reset = Some(*a);
                 }
                 if chord_button(ui, recorder, owner, text, editable).clicked() {
@@ -320,7 +318,7 @@ fn rows(ui: &mut Ui, d: &mut SettingsDialog, editable: bool, chrome: &ChromeColo
         .zip(chords)
         .filter_map(|(&a, chord)| Some((chord?, a)))
         .collect();
-    any |= profile_rows(ui, &draft.candidate(), &actions, query, chrome);
+    any |= profile_rows(ui, &draft.candidate(), &actions, query, slot, chrome);
     if !any {
         ui.add_space(GROUP_GAP);
         ui.horizontal(|ui| {
@@ -342,10 +340,23 @@ fn rows(ui: &mut Ui, d: &mut SettingsDialog, editable: bool, chrome: &ChromeColo
     }
 }
 
-/// The slot at a row's right that holds ↺ when `shown`; kept empty
-/// otherwise, so the chord never moves. Whether ↺ was clicked.
-fn reset_slot(ui: &mut Ui, shown: bool) -> bool {
-    let size = vec2(RESET_W, ui.spacing().interact_size.y);
+/// The width of the ↺ button at `ui`'s font: its glyph and the button's
+/// padding. Each row keeps a slot this wide, shown or not.
+fn reset_w(ui: &Ui) -> f32 {
+    let font = egui::TextStyle::Button.resolve(ui.style());
+    let glyph = ui
+        .painter()
+        .layout_no_wrap(RESET.to_owned(), font, egui::Color32::PLACEHOLDER)
+        .size()
+        .x;
+    glyph + 2.0 * ui.spacing().button_padding.x
+}
+
+/// The slot `width` wide at a row's right ([`reset_w`]) that holds ↺ when
+/// `shown`; kept empty otherwise, so the chord never moves. Whether ↺ was
+/// clicked.
+fn reset_slot(ui: &mut Ui, width: f32, shown: bool) -> bool {
+    let size = vec2(width, ui.spacing().interact_size.y);
     let clicked = ui
         .allocate_ui_with_layout(size, Layout::right_to_left(Align::Center), |ui| {
             ui.set_min_size(size);
@@ -358,12 +369,14 @@ fn reset_slot(ui: &mut Ui, shown: bool) -> bool {
 
 /// The Profiles group: each profile of `candidate` the filter shows, with
 /// its shortcut (its own, or the one its place gives it beside `actions`),
-/// greyed. Whether it drew any.
+/// greyed, its chord left of an empty ↺ slot `slot` wide. Whether it drew
+/// any.
 fn profile_rows(
     ui: &mut Ui,
     candidate: &Settings,
     actions: &[(Chord, Action)],
     query: &str,
+    slot: f32,
     chrome: &ChromeColors,
 ) -> bool {
     // A profile list that does not resolve has an error the page shows;
@@ -402,7 +415,7 @@ fn profile_rows(
             greyed: true,
         };
         let chord_column = |ui: &mut Ui| {
-            reset_slot(ui, false);
+            reset_slot(ui, slot, false);
             ui.label(RichText::new(text).color(chrome.dim));
         };
         shortcut_row(ui, &row, chrome, chord_column, None::<fn(&mut Ui)>);

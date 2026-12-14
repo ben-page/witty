@@ -876,3 +876,25 @@ fn escape_in_a_dialog_leaves_an_activity_selection() {
         }
     }
 }
+
+#[test]
+fn reset_appearing_never_moves_the_chord_at_a_large_font() {
+    let mut app = shortcuts_app(Settings::default(), "new tab");
+    app.ctx.all_styles_mut(|s| {
+        for font in s.text_styles.values_mut() {
+            font.size *= 2.5;
+        }
+    });
+    let out = app.show_dialog(big(), 4, Vec::new());
+    let before = button(&out, "Ctrl+Shift+T");
+    let at = before.center();
+    click(&mut app, big(), at);
+    press_key(&mut app, egui::Key::T, held(true, true, false));
+    let out = app.show_dialog(big(), 2, Vec::new());
+    assert!(has_reset(&app, &out, &name(Action::NewTab)), "↺ shows");
+    let after = button(&out, "Ctrl+Alt+T");
+    assert!(
+        (after.right() - before.right()).abs() < 0.5,
+        "the chord's right edge stays: {before:?} → {after:?}"
+    );
+}
