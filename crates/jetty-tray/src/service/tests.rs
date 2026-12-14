@@ -3,7 +3,8 @@
 use super::*;
 use crate::TrayError;
 use crate::fixtures::{one, term, tid};
-use crate::model::Shown;
+use crate::menu::TrayAction;
+use crate::model::{Notification, Shown};
 use crate::ports::{
     ConfigWriter, HintStore, NotificationClient, Notifier, ShownStore, Starter, TrayIcon,
 };

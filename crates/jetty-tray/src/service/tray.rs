@@ -1,0 +1,120 @@
+//! The tray-icon half of the service loop: the menu's actions, the model the icon shows, and the
+//! desktop-services report.
+
+use std::time::Instant;
+
+use jetty_protocol::{ClientMsg, OverviewRequest, TerminalId, WireText};
+
+use super::{Loop, PAUSE_DAY, PAUSE_HOUR};
+use crate::launch::{Launch, Launcher};
+use crate::menu::{MenuState, TrayAction, refresh_menu};
+use crate::ports::ConfigWriter;
+use crate::services_check::{ServiceCheck, hint_for};
+
+impl<L: Launcher, W: ConfigWriter> Loop<'_, L, W> {
+    pub(super) fn menu(&mut self, id: u32, token: Option<String>, now: Instant) {
+        // Ids are stable across rebuilds, so a click from a menu the host showed before the last rebuild still
+        // means what it showed, or nothing (a terminal that has gone, the header).
+        let Some(action) = self.actions.get(id).cloned() else {
+            tracing::debug!(id, "a menu id this menu does not have");
+            return;
+        };
+        match action {
+            TrayAction::Reveal(term) => self.reveal(term, token, now),
+            TrayAction::OpenOverview => {
+                self.ask(token, now, |activation_token| ClientMsg::ShowOverview {
+                    activation_token,
+                    request: OverviewRequest::Show,
+                });
+            }
+            TrayAction::CloseAll => {
+                self.ask(token, now, |activation_token| ClientMsg::ShowOverview {
+                    activation_token,
+                    request: OverviewRequest::ConfirmQuitAll,
+                });
+            }
+            TrayAction::NewWindow => {
+                let token = self.click_token_for(token);
+                self.launch(Launch::NewWorkspace, token);
+            }
+            TrayAction::ClearNotifications => {
+                let actions = self.policy.clear_all();
+                self.apply(actions);
+            }
+            TrayAction::PauseHour => self.pause(Some(now + PAUSE_HOUR), now),
+            TrayAction::PauseUntilTomorrow => {
+                let until = (self.midnight)().unwrap_or_else(|| {
+                    tracing::warn!("the local midnight is unknown; pausing for a day");
+                    now + PAUSE_DAY
+                });
+                self.pause(Some(until), now);
+            }
+            TrayAction::Resume => self.pause(None, now),
+            TrayAction::HideUntilRestart => self.hide(),
+            TrayAction::HidePermanently => {
+                if let Err(e) = self.writer.hide_permanently() {
+                    tracing::warn!(error = %e, "could not turn the tray icon off in the settings");
+                }
+                self.hide();
+            }
+        }
+    }
+
+    pub(super) fn reveal(&mut self, term: TerminalId, token: Option<String>, now: Instant) {
+        self.ask(token, now, |activation_token| ClientMsg::Reveal {
+            term,
+            activation_token,
+        });
+    }
+
+    pub(super) fn pause(&mut self, until: Option<Instant>, now: Instant) {
+        self.policy.pause_until(until);
+        self.refresh_tray(now);
+    }
+
+    pub(super) fn hide(&self) {
+        if let Some(icon) = &self.icon {
+            icon.hide();
+        }
+    }
+
+    /// Rebuilds the menu from the last view; the tray gets the model only when it changed.
+    pub(super) fn refresh_tray(&mut self, now: Instant) {
+        let Some(icon) = &self.icon else {
+            return;
+        };
+        let state = MenuState {
+            paused: self.policy.paused(now),
+        };
+        let (actions, changed) = refresh_menu(&self.view, &state, &mut self.model);
+        self.actions = actions;
+        if let Some(model) = changed {
+            icon.set(model);
+        }
+    }
+
+    /// Reports the services to the server with a hint for what is missing, once ever per service. A service the
+    /// helper does not use (disabled, or failed to start) gets no hint and is reported as present: nothing is
+    /// missing for what the user turned off, so the Overview shows no standing line for it.
+    pub(super) fn desktop_services(&mut self, c: ServiceCheck) {
+        let wanted = ServiceCheck {
+            tray_host: c.tray_host || self.icon.is_none(),
+            notification_service: c.notification_service || self.notes.is_none(),
+        };
+        let hint = hint_for(wanted, self.hints);
+        // Recorded first, so a crash right after the message never repeats the hint.
+        if hint.is_some() {
+            self.hints.told_tray |= !wanted.tray_host;
+            self.hints.told_notifications |= !wanted.notification_service;
+            if let Err(e) = self.hint_store.save(self.hints) {
+                tracing::warn!(error = %e, "could not record the desktop-services hint");
+            }
+        }
+        let _ = self.out.send(ClientMsg::DesktopServices {
+            tray_host: wanted.tray_host,
+            notification_service: wanted.notification_service,
+            // Display text: at most two fixed sentences, pinned under the cap (`services_check.rs`).
+            hint: hint.map(WireText::cut),
+        });
+    }
+}
