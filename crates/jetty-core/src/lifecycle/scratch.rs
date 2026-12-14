@@ -183,6 +183,13 @@ mod tests {
         let (mut m, ws, _) = one_window();
         m.toggle_scratch(ws, None);
         let s = scratch_of(&m, ws).unwrap().terminal;
+        assert_eq!(
+            scratch_of(&m, ws),
+            Some(Scratch {
+                terminal: s,
+                shown: true
+            })
+        );
         m.detach_window(w(1), UnixSeconds(5));
         assert!(m.terminal(s).is_some());
         let (got, fx) = m.attach_window(w(2)).unwrap();

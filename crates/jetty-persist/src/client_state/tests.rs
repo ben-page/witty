@@ -76,7 +76,7 @@ fn loaded_height_is_clamped() {
     )
     .unwrap();
     let store = JsonClientStateStore::new(dir.path());
-    assert!((store.load().unwrap().scratch_height - 0.90).abs() < f32::EPSILON);
+    assert!((store.load().unwrap().scratch_height() - 0.90).abs() < f32::EPSILON);
 }
 
 #[test]
@@ -96,13 +96,11 @@ fn load_removes_stale_temp_files() {
 fn the_overview_layout_round_trips() {
     let dir = tempfile::tempdir().unwrap();
     let store = JsonClientStateStore::new(dir.path());
-    let state = ClientState {
-        overview: jetty_core::OverviewLayout {
-            group: jetty_core::OverviewGrouping::Workspace,
-            quiet_folded: false,
-            closed_folded: true,
-        },
-        ..ClientState::default()
+    let mut state = ClientState::default();
+    state.overview = jetty_core::OverviewLayout {
+        group: jetty_core::OverviewGrouping::Workspace,
+        quiet_folded: false,
+        closed_folded: true,
     };
     store.save(&state).unwrap();
     assert_eq!(store.load().unwrap(), state);
@@ -118,7 +116,7 @@ fn a_file_from_before_the_overview_layout_loads_its_default() {
     .unwrap();
     let store = JsonClientStateStore::new(dir.path());
     let loaded = store.load().unwrap();
-    assert!((loaded.scratch_height - 0.5).abs() < f32::EPSILON);
+    assert!((loaded.scratch_height() - 0.5).abs() < f32::EPSILON);
     assert_eq!(loaded.overview, jetty_core::OverviewLayout::default());
 }
 
@@ -126,10 +124,8 @@ fn a_file_from_before_the_overview_layout_loads_its_default() {
 fn jetty_mode_round_trips_and_defaults_on() {
     let dir = tempfile::tempdir().unwrap();
     let store = JsonClientStateStore::new(dir.path());
-    let state = ClientState {
-        jetty_mode: false,
-        ..ClientState::default()
-    };
+    let mut state = ClientState::default();
+    state.jetty_mode = false;
     store.save(&state).unwrap();
     assert!(!store.load().unwrap().jetty_mode);
     fs::write(

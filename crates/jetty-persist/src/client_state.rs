@@ -112,7 +112,7 @@ impl ClientStateStore for JsonClientStateStore {
 
     fn save(&self, state: &ClientState) -> Result<(), StoreError> {
         self.file.save(&BodyDto {
-            scratch_height: state.scratch_height,
+            scratch_height: state.scratch_height(),
             overview: state.overview.into(),
             jetty_mode: state.jetty_mode,
         })

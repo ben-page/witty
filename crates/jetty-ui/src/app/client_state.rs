@@ -130,13 +130,13 @@ mod tests {
         let saved = merged(Ok(stored), |s| {
             s.overview.group = OverviewGrouping::Workspace;
         });
-        assert!((saved.scratch_height - 0.6).abs() < f32::EPSILON);
+        assert!((saved.scratch_height() - 0.6).abs() < f32::EPSILON);
         assert_eq!(saved.overview.group, OverviewGrouping::Workspace);
         // An unreadable file: the change on the defaults.
         let saved = merged(Err(StoreError::Corrupt("x".into())), |s| {
             *s = s.with_scratch_height(0.5);
         });
-        assert!((saved.scratch_height - 0.5).abs() < f32::EPSILON);
+        assert!((saved.scratch_height() - 0.5).abs() < f32::EPSILON);
         assert_eq!(saved.overview, OverviewLayout::default());
     }
 }

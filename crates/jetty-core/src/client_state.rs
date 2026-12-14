@@ -44,7 +44,7 @@ impl Default for OverviewLayout {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ClientState {
     /// The scratch terminal's height as a fraction of the pane area.
-    pub scratch_height: f32,
+    scratch_height: f32,
     /// The Overview's layout.
     pub overview: OverviewLayout,
     /// Jetty mode (the menu chords) is on: the value this window last knew, so it starts with it before the
@@ -63,6 +63,12 @@ impl Default for ClientState {
 }
 
 impl ClientState {
+    /// The scratch terminal's height as a fraction of the pane area, always within the allowed range.
+    #[must_use]
+    pub fn scratch_height(&self) -> f32 {
+        self.scratch_height
+    }
+
     /// Sets the scratch height, clamped to the allowed range; NaN or infinite becomes the default.
     #[must_use]
     pub fn with_scratch_height(self, fraction: f32) -> Self {
@@ -85,10 +91,12 @@ mod tests {
     #[test]
     fn scratch_height_is_clamped_and_sanitized() {
         let s = ClientState::default();
-        assert!((s.with_scratch_height(0.0).scratch_height - 0.15).abs() < f32::EPSILON);
-        assert!((s.with_scratch_height(2.0).scratch_height - 0.90).abs() < f32::EPSILON);
-        assert!((s.with_scratch_height(f32::NAN).scratch_height - 0.40).abs() < f32::EPSILON);
-        assert!((s.with_scratch_height(f32::INFINITY).scratch_height - 0.40).abs() < f32::EPSILON);
-        assert!((s.with_scratch_height(0.5).scratch_height - 0.5).abs() < f32::EPSILON);
+        assert!((s.with_scratch_height(0.0).scratch_height() - 0.15).abs() < f32::EPSILON);
+        assert!((s.with_scratch_height(2.0).scratch_height() - 0.90).abs() < f32::EPSILON);
+        assert!((s.with_scratch_height(f32::NAN).scratch_height() - 0.40).abs() < f32::EPSILON);
+        assert!(
+            (s.with_scratch_height(f32::INFINITY).scratch_height() - 0.40).abs() < f32::EPSILON
+        );
+        assert!((s.with_scratch_height(0.5).scratch_height() - 0.5).abs() < f32::EPSILON);
     }
 }

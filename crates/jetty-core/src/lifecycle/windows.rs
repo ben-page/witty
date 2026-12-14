@@ -292,6 +292,7 @@ mod tests {
         let (c, _) = m.attach_window(w(3)).unwrap();
         let tab_a = tab_ids(&m, a)[0];
         let tab_c = tab_ids(&m, c)[0];
+        let before = [a, b, c].map(|id| m.workspace(id).unwrap().clone());
         assert_eq!(
             m.move_tab_to_workspace(a, tab_a, a, None, UnixSeconds(5)),
             NONE
@@ -304,9 +305,9 @@ mod tests {
             m.move_tab_to_workspace(a, tab_c, b, None, UnixSeconds(5)),
             NONE
         );
-        assert_eq!(m.workspace(a).unwrap().tabs.len(), 2);
-        assert_eq!(m.workspace(b).unwrap().tabs.len(), 1);
-        assert_eq!(m.workspace(c).unwrap().tabs.len(), 1);
+        for (id, was) in [a, b, c].into_iter().zip(&before) {
+            assert_eq!(m.workspace(id).unwrap(), was);
+        }
     }
 
     #[test]

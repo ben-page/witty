@@ -64,19 +64,19 @@ fn a_lost_release_ends_the_scratch_edge_drag_and_saves_once() {
     assert!(app.pointer.edge_drag().is_some());
     let lower = pos2(10.0, p.y + 60.0);
     app.move_to(lower);
-    let dragged = app.client_state.scratch_height;
+    let dragged = app.client_state.scratch_height();
     app.lose_release(lower);
     app.frame(FrameIn::idle());
     assert!(app.pointer.edge_drag().is_none(), "the edge drag goes on");
     let states = app.saved_states(&saved);
     assert_eq!(states.len(), 1, "{states:?}");
-    assert_eq!(states[0].scratch_height, dragged);
+    assert_eq!(states[0].scratch_height(), dragged);
     // The drag is over: a later move and release save nothing more.
     let later = pos2(10.0, p.y + 120.0);
     app.move_to(later);
     app.release_at(later);
     assert_eq!(app.saved_states(&saved), []);
-    assert_eq!(app.client_state.scratch_height, dragged);
+    assert_eq!(app.client_state.scratch_height(), dragged);
 }
 
 #[test]

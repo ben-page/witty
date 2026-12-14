@@ -120,7 +120,7 @@ impl ClientApp {
             return false;
         }
         self.pointer
-            .start_edge_drag(self.client_state.scratch_height);
+            .start_edge_drag(self.client_state.scratch_height());
         true
     }
 
@@ -132,7 +132,7 @@ impl ClientApp {
         }
         let fraction = fraction_at(self.mirror.area(), pos.y);
         if self.shown_scratch().is_some()
-            && (fraction - self.client_state.scratch_height).abs() > f32::EPSILON
+            && (fraction - self.client_state.scratch_height()).abs() > f32::EPSILON
         {
             self.set_scratch_height(fraction);
             self.mirror.invalidate_layout();
@@ -143,8 +143,8 @@ impl ClientApp {
     /// An edge drag that began at height `start` ended: if the height
     /// changed, saves it.
     pub(super) fn edge_drag_ended(&mut self, start: f32) {
-        if (start - self.client_state.scratch_height).abs() > f32::EPSILON {
-            let height = self.client_state.scratch_height;
+        if (start - self.client_state.scratch_height()).abs() > f32::EPSILON {
+            let height = self.client_state.scratch_height();
             self.save_client_state(move |s| *s = s.with_scratch_height(height));
         }
     }

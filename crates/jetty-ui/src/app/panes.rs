@@ -255,7 +255,7 @@ impl ClientApp {
             panel: &self.settings.get().activity_panel,
             ppp: self.ppp,
             cell_px: self.cell_px,
-            scratch_height: self.client_state.scratch_height,
+            scratch_height: self.client_state.scratch_height(),
         };
         self.mirror.lay_out(area, &input);
     }

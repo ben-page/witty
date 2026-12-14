@@ -552,12 +552,12 @@ fn reconnect_mid_scratch_edge_drag() -> Vec<String> {
     let scratch = shown(&mut app);
     app.press_at(pos2(10.0, scratch.bottom() - 1.0));
     app.move_to(pos2(10.0, scratch.bottom() + 60.0));
-    let dragged = app.client_state.scratch_height;
+    let dragged = app.client_state.scratch_height();
     app.reconnect();
     let mut wrong = Vec::new();
     let saved = saved_states
         .recv_timeout(Duration::from_secs(10))
-        .map(|s| s.scratch_height);
+        .map(|s| s.scratch_height());
     if saved != Ok(dragged) {
         wrong.push(format!("scratch edge: {dragged} is not saved: {saved:?}"));
     }
@@ -565,7 +565,7 @@ fn reconnect_mid_scratch_edge_drag() -> Vec<String> {
     let lower = pos2(10.0, scratch.bottom() + 120.0);
     app.move_to(lower);
     app.release_at(lower);
-    let height = app.client_state.scratch_height;
+    let height = app.client_state.scratch_height();
     // A save the release would start is spawned before it returns, and its
     // thread holds a clone of the store until after it has saved. So once
     // the app holds the only reference again, every such save has reached
@@ -579,7 +579,7 @@ fn reconnect_mid_scratch_edge_drag() -> Vec<String> {
         1,
         "a save thread is still running"
     );
-    let again = saved_states.try_recv().map(|s| s.scratch_height);
+    let again = saved_states.try_recv().map(|s| s.scratch_height());
     if (height - dragged).abs() > f32::EPSILON || again.is_ok() {
         wrong.push(format!(
             "scratch edge: the drag went on: height {height}, saved again {again:?}"

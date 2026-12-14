@@ -16,7 +16,7 @@ use crate::panes::PANE_PAD;
 pub fn scratch_rect(area: Rect, fraction: f32, cell_h_pt: f32) -> Rect {
     let fraction = ClientState::default()
         .with_scratch_height(fraction)
-        .scratch_height;
+        .scratch_height();
     let two_rows = 2.0 * cell_h_pt.max(0.0) + 2.0 * PANE_PAD;
     let h = (fraction * area.height())
         .max(two_rows)
@@ -30,7 +30,7 @@ pub fn scratch_rect(area: Rect, fraction: f32, cell_h_pt: f32) -> Rect {
 pub fn fraction_at(area: Rect, pointer_y: f32) -> f32 {
     ClientState::default()
         .with_scratch_height((pointer_y - area.top()) / area.height())
-        .scratch_height
+        .scratch_height()
 }
 
 /// The terminal keystrokes go to: the scratch terminal while it is shown and
