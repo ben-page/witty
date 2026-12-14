@@ -60,6 +60,20 @@ is taken). It is part of the profile, so it is not edited here. While `[keys]` o
 file, the page is read-only, and a line at its top says so beside an Open config.toml button. The dialog's search
 finds the page by "shortcut", "key" or "binding".
 
+To change a shortcut, click its chord: it reads `Press a key…`, and the next key you press, with its modifiers, is
+recorded. While it records, every key is the row's: Tab, Enter, Ctrl+V and Alt+letter do nothing else. Escape stops
+with no change and Backspace sets None; with a modifier held, each is a chord like any other. A chord `config.toml`
+would refuse is not taken: the row says why, in the file's own words (a bare Ctrl+letter is the terminal program's, a
+key that types needs Ctrl or Alt, Alt+letter opens a menu while `menus.chord_modifiers` has Alt), or `That key can't be
+a shortcut.`, and keeps recording for another try. A click elsewhere, another page or the search ends recording. A
+chord another action or a profile already has asks first, under the row: "Ctrl+Shift+W already does Close Pane. Use it
+here instead?" Replace gives it to this row and leaves the other action with None, or the profile Automatic; Cancel
+changes nothing. A row whose shortcut is not its default shows ↺, which puts the default back (asking first, the same
+way, when another has it now). If the file changes under the dialog and gives a chord you recorded to another, your
+change is undone and its row says so. Save writes one line per changed action under `[keys]`: a shortcut set back to
+its default removes the line (None too, for an action unbound by default), None writes `"none"`, and the rest of
+`[keys]`, comments included, is kept.
+
 A text field with an error shows what is wrong under it. Save waits until you fix it, and Cancel or Escape asks
 "Discard changes?" first.
 When the file has errors, a banner at the top of the dialog lists the first ten, then "and N more", until a reload has
@@ -344,7 +358,8 @@ See [The Overview, notifications and the tray](notifications-and-tray.md).
 
 ## `[keys]`
 
-Maps an action name to a chord, such as `new_tab = "ctrl+shift+t"`. Settings > Shortcuts edits it. Defaults, actions
+Maps an action name to a chord, such as `new_tab = "ctrl+shift+t"`. Settings > Shortcuts edits it: click a chord and
+press the new one. Defaults, actions
 and chord syntax are in [keyboard](keyboard.md). Empty by default. `toggle_jetty_mode` is `ctrl+shift+l` unless you
 rebind it; `menu_mode` has no chord until you bind one.
 

@@ -1,7 +1,8 @@
 //! The Shortcuts page: every action under its menu with its chord, the
 //! profiles' shortcuts read-only, the filter, the read-only state while
-//! `[keys]` or `[[profiles]]` has an error, and the search's link to the
-//! page.
+//! `[keys]` or `[[profiles]]` has an error, the search's link to the page,
+//! and recording a chord: each key a press could also act on, the clash
+//! question, ↺, Save and a reload under the dialog.
 
 use jetty_config::{Action, ShortcutOwner};
 
@@ -326,4 +327,476 @@ fn a_profile_with_no_free_shortcut_is_found_by_what_it_shows() {
         assert!(seen.iter().any(|s| s == t), "{t} in {seen:?}");
     }
     assert!(!seen.iter().any(|s| s == "Notes"), "{seen:?}");
+}
+
+// Recording a chord, the clash question and reset.
+
+/// What a recording row's chord button says.
+const PRESS_A_KEY: &str = "Press a key…";
+/// The reset button's text.
+const RESET: &str = "↺";
+
+/// `ctrl`, `alt` and `shift` held, as egui reports them on Linux (Ctrl is
+/// also `command`).
+fn held(ctrl: bool, alt: bool, shift: bool) -> Modifiers {
+    Modifiers {
+        ctrl,
+        alt,
+        shift,
+        command: ctrl,
+        mac_cmd: false,
+    }
+}
+
+/// Shows the page, clicks the chord `chord` drawn in it, and draws a frame
+/// after the click (the recorder locks the focus from its second frame).
+fn record(app: &mut ClientApp, chord: &str) {
+    let out = app.show_dialog(big(), 4, Vec::new());
+    let at = in_pane(app, &out, chord).center();
+    click(app, big(), at);
+    assert!(
+        the_dialog(app).is_recording(),
+        "recording after a click on {chord}"
+    );
+}
+
+/// A frame with a press and release of `key` with `m` held; its output.
+/// (egui reads a second press of a key it holds down as a repeat.)
+fn press_key(app: &mut ClientApp, key: egui::Key, m: Modifiers) -> egui::FullOutput {
+    let events = vec![
+        crate::test_events::press_with(key, m),
+        crate::test_events::release(key, m),
+    ];
+    app.show_dialog(big(), 1, events)
+}
+
+/// The button `label` on the question line whose text is `question`
+/// (not the footer's).
+fn question_button(out: &egui::FullOutput, question: &str, label: &str) -> Rect {
+    let (_, q) = text(out, question);
+    texts(out)
+        .into_iter()
+        .find(|(t, r)| t == label && r.top() < q.bottom() && r.bottom() > q.top() - 8.0)
+        .unwrap_or_else(|| panic!("{label:?} beside {question:?}"))
+        .1
+}
+
+/// Whether a text drawn in the pane contains `part`.
+fn pane_has(app: &ClientApp, out: &egui::FullOutput, part: &str) -> bool {
+    let left = pane_left(app);
+    texts(out)
+        .iter()
+        .any(|(t, r)| r.left() >= left && t.contains(part))
+}
+
+/// The chord shown on the row named `name`: the right-most text on its
+/// line but ↺, right of the name.
+fn row_chord(app: &ClientApp, out: &egui::FullOutput, name: &str) -> String {
+    let n = in_pane(app, out, name);
+    texts(out)
+        .into_iter()
+        .filter(|(t, r)| {
+            t != RESET
+                && r.left() > n.right()
+                && r.center().y > n.top()
+                && r.center().y < n.bottom()
+        })
+        .max_by(|a, b| a.1.left().total_cmp(&b.1.left()))
+        .map_or_else(|| panic!("{name:?} has a chord"), |(t, _)| t)
+}
+
+/// Whether the row named `name` shows ↺.
+fn has_reset(app: &ClientApp, out: &egui::FullOutput, name: &str) -> bool {
+    let n = in_pane(app, out, name);
+    texts(out)
+        .iter()
+        .any(|(t, r)| t == RESET && r.center().y > n.top() && r.center().y < n.bottom())
+}
+
+/// Whether the row named `name` shows the changed dot.
+fn has_dot(app: &ClientApp, out: &egui::FullOutput, name: &str) -> bool {
+    let n = in_pane(app, out, name);
+    shapes(out).into_iter().any(|s| match s {
+        Shape::Circle(c) => {
+            c.center.x < n.left()
+                && c.center.x > n.left() - 16.0
+                && c.center.y > n.top()
+                && c.center.y < n.bottom()
+        }
+        _ => false,
+    })
+}
+
+/// The value the draft's file edit of `key` (`keys.new_tab`) writes, if
+/// it has one that writes a line.
+fn key_edit_of(app: &mut ClientApp, key: &str) -> Option<SettingValue> {
+    the_dialog(app)
+        .draft
+        .edits()
+        .into_iter()
+        .find(|e| e.key == key && e.profile.is_none())
+        .and_then(|e| e.value)
+}
+
+/// The value `v` as a `[keys]` line holds it.
+fn line(v: &str) -> SettingValue {
+    SettingValue::Str(v.into())
+}
+
+#[test]
+fn a_recorded_chord_goes_into_the_draft() {
+    let mut app = shortcuts_app(Settings::default(), "new tab");
+    let new_tab = name(Action::NewTab);
+    record(&mut app, "Ctrl+Shift+T");
+    let out = app.show_dialog(big(), 1, Vec::new());
+    assert_eq!(row_chord(&app, &out, &new_tab), PRESS_A_KEY);
+    app.take_sent();
+    press_key(&mut app, egui::Key::T, held(true, true, false));
+    let out = app.show_dialog(big(), 1, Vec::new());
+    assert_eq!(row_chord(&app, &out, &new_tab), "Ctrl+Alt+T");
+    assert!(has_dot(&app, &out, &new_tab));
+    assert!(!the_dialog(&mut app).is_recording());
+    assert_eq!(
+        key_edit_of(&mut app, "keys.new_tab"),
+        Some(line("ctrl+alt+t"))
+    );
+    app.settle();
+    let sent: Vec<_> = app
+        .take_sent()
+        .into_iter()
+        .filter(|m| {
+            matches!(
+                m,
+                ClientMsg::Key { .. } | ClientMsg::Text { .. } | ClientMsg::Launch { .. }
+            )
+        })
+        .collect();
+    assert!(sent.is_empty(), "{sent:?}");
+}
+
+#[test]
+fn escape_cancels_recording_and_keeps_the_dialog() {
+    let mut app = shortcuts_app(Settings::default(), "new tab");
+    record(&mut app, "Ctrl+Shift+T");
+    let out = press_key(&mut app, egui::Key::Escape, Modifiers::NONE);
+    assert!(app.dialog.is_open());
+    let d = the_dialog(&mut app);
+    assert!(!d.confirm_discard && !d.is_recording() && !d.draft.is_dirty());
+    assert_eq!(row_chord(&app, &out, &name(Action::NewTab)), "Ctrl+Shift+T");
+    // As `escape_without_changes_closes`.
+    app.show_dialog(big(), 1, vec![crate::test_events::press(egui::Key::Escape)]);
+    assert!(!app.dialog.is_open());
+}
+
+#[test]
+fn backspace_sets_none() {
+    let mut app = shortcuts_app(Settings::default(), "find");
+    let find = name(Action::Find);
+    record(&mut app, "Ctrl+Shift+F");
+    press_key(&mut app, egui::Key::Backspace, Modifiers::NONE);
+    let out = app.show_dialog(big(), 1, Vec::new());
+    assert_eq!(row_chord(&app, &out, &find), "None");
+    assert!(!the_dialog(&mut app).is_recording());
+    assert_eq!(key_edit_of(&mut app, "keys.find"), Some(line("none")));
+}
+
+#[test]
+fn tab_records_and_never_moves_focus() {
+    let mut app = shortcuts_app(Settings::default(), "find");
+    record(&mut app, "Ctrl+Shift+F");
+    let focused = app.ctx.memory(egui::Memory::focused);
+    assert!(focused.is_some(), "the recorder holds the focus");
+    let out = press_key(&mut app, egui::Key::Tab, Modifiers::NONE);
+    assert!(
+        pane_has(&app, &out, "a key that types needs ctrl or alt"),
+        "the loader's message under the row"
+    );
+    assert!(the_dialog(&mut app).is_recording());
+    assert_eq!(
+        app.ctx.memory(egui::Memory::focused),
+        focused,
+        "Tab moved no focus"
+    );
+    app.show_dialog(big(), 1, Vec::new());
+    assert_eq!(
+        app.ctx.memory(egui::Memory::focused),
+        focused,
+        "Tab moved no focus"
+    );
+    let out = press_key(&mut app, egui::Key::Tab, held(true, false, false));
+    let out2 = app.show_dialog(big(), 1, Vec::new());
+    let q = "Ctrl+Tab already does Next Tab. Use it here instead?";
+    assert!(pane_has(&app, &out, q) || pane_has(&app, &out2, q));
+    assert!(!the_dialog(&mut app).draft.is_dirty(), "asked, not changed");
+    assert_eq!(app.ctx.memory(egui::Memory::focused), focused);
+}
+
+#[test]
+fn enter_while_recording_saves_nothing() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let (mut app, path) = saving_app(dir.path(), None);
+    set(&mut app, "tabs.style", SettingValue::Str("scroll".into()));
+    let d = the_dialog(&mut app);
+    d.category = Category::Shortcuts;
+    d.shortcut_filter = "find".into();
+    record(&mut app, "Ctrl+Shift+F");
+    let out = press_key(&mut app, egui::Key::Enter, Modifiers::NONE);
+    assert!(
+        pane_has(&app, &out, "a key that types needs ctrl or alt"),
+        "a refusal line"
+    );
+    settle(&app);
+    assert!(app.dialog.is_open());
+    assert!(!app.settings.is_saving(), "no batch queued");
+    assert!(the_dialog(&mut app).is_recording());
+    assert!(!path.exists(), "nothing written");
+}
+
+#[test]
+fn ctrl_v_while_recording_asks_for_no_paste() {
+    let mut app = shortcuts_app(Settings::default(), "find");
+    record(&mut app, "Ctrl+Shift+F");
+    let out = press_key(&mut app, egui::Key::V, held(true, false, false));
+    let commands = &out.viewport_output[&egui::ViewportId::ROOT].commands;
+    assert!(
+        !commands.contains(&egui::ViewportCommand::RequestPaste),
+        "no paste was requested: {commands:?}"
+    );
+    assert!(
+        pane_has(
+            &app,
+            &out,
+            "bare ctrl+letter is reserved for the terminal program"
+        ),
+        "the reserved message"
+    );
+    assert!(the_dialog(&mut app).is_recording());
+}
+
+#[test]
+fn alt_letter_while_recording_opens_no_menu() {
+    let mut app = shortcuts_app(Settings::default(), "find");
+    record(&mut app, "Ctrl+Shift+F");
+    let out = press_key(&mut app, egui::Key::T, held(false, true, false));
+    assert!(
+        pane_has(&app, &out, "alt+t opens the Tab menu (a menu chord)"),
+        "the menu chord message"
+    );
+    assert!(!pane_has(&app, &out, "Replace"), "no question");
+    assert!(app.mode.menu().is_none(), "no menu opened");
+    let out = app.show_dialog(big(), 1, Vec::new());
+    assert!(!pane_has(&app, &out, "Replace"), "no question");
+    assert!(app.mode.menu().is_none(), "no menu opened");
+}
+
+#[test]
+fn replace_takes_the_chord_from_the_other_action() {
+    let (new_tab, close) = (name(Action::NewTab), name(Action::ClosePane));
+    for replace in [true, false] {
+        let mut app = shortcuts_app(Settings::default(), "new tab");
+        record(&mut app, "Ctrl+Shift+T");
+        press_key(&mut app, egui::Key::W, held(true, false, true));
+        let out = app.show_dialog(big(), 1, Vec::new());
+        let q = format!("Ctrl+Shift+W already does {close}. Use it here instead?");
+        assert!(pane_has(&app, &out, &q), "{q}");
+        assert!(!the_dialog(&mut app).is_recording());
+        let answer = if replace { "Replace" } else { "Cancel" };
+        // The question's own button: the lowest of that label in the pane.
+        let at = question_button(&out, &q, answer).center();
+        click(&mut app, big(), at);
+        let out = app.show_dialog(big(), 1, Vec::new());
+        assert!(!pane_has(&app, &out, &q), "answered");
+        if !replace {
+            assert!(!the_dialog(&mut app).draft.is_dirty(), "Cancel: nothing");
+            assert!(app.dialog.is_open());
+            continue;
+        }
+        assert_eq!(row_chord(&app, &out, &new_tab), "Ctrl+Shift+W");
+        assert!(has_dot(&app, &out, &new_tab));
+        the_dialog(&mut app).shortcut_filter = "close pane".into();
+        let out = app.show_dialog(big(), 2, Vec::new());
+        assert_eq!(row_chord(&app, &out, &close), "None");
+        assert!(has_dot(&app, &out, &close));
+        assert_eq!(
+            key_edit_of(&mut app, "keys.new_tab"),
+            Some(line("ctrl+shift+w"))
+        );
+        assert_eq!(key_edit_of(&mut app, "keys.close_pane"), Some(line("none")));
+    }
+}
+
+#[test]
+fn replace_makes_a_profile_automatic() {
+    let mut app = shortcuts_app(loaded(PROFILES), "find");
+    record(&mut app, "Ctrl+Shift+F");
+    press_key(&mut app, egui::Key::K, held(true, false, true));
+    let out = app.show_dialog(big(), 1, Vec::new());
+    let q = "Ctrl+Shift+K already does New Tab: Notes. Use it here instead?";
+    assert!(pane_has(&app, &out, q), "{q}");
+    let at = question_button(&out, q, "Replace").center();
+    click(&mut app, big(), at);
+    the_dialog(&mut app).shortcut_filter = "notes".into();
+    let out = app.show_dialog(big(), 2, Vec::new());
+    assert_eq!(row_chord(&app, &out, "Notes"), "Automatic (Ctrl+Shift+2)");
+    let edits = the_dialog(&mut app).draft.edits();
+    assert!(
+        edits.iter().any(|e| e.profile.as_deref() == Some("Notes")
+            && e.key == "profiles.shortcut"
+            && e.value.is_none()),
+        "{edits:?}"
+    );
+    assert_eq!(
+        key_edit_of(&mut app, "keys.find"),
+        Some(line("ctrl+shift+k"))
+    );
+}
+
+#[test]
+fn reset_shows_off_default_and_restores_it() {
+    let new_tab = name(Action::NewTab);
+    let mut app = shortcuts_app(Settings::default(), "new tab");
+    let out = app.show_dialog(big(), 4, Vec::new());
+    assert!(!has_reset(&app, &out, &new_tab), "no ↺ on a default row");
+    record(&mut app, "Ctrl+Shift+T");
+    press_key(&mut app, egui::Key::T, held(true, true, false));
+    let out = app.show_dialog(big(), 1, Vec::new());
+    assert!(has_reset(&app, &out, &new_tab), "↺ off the default");
+    let n = in_pane(&app, &out, &new_tab);
+    let reset = texts(&out)
+        .into_iter()
+        .find(|(t, r)| t == RESET && r.center().y > n.top() && r.center().y < n.bottom())
+        .expect("↺ drawn")
+        .1;
+    click(&mut app, big(), reset.center());
+    let out = app.show_dialog(big(), 1, Vec::new());
+    assert_eq!(row_chord(&app, &out, &new_tab), "Ctrl+Shift+T");
+    assert!(!has_dot(&app, &out, &new_tab), "the dot goes");
+    assert!(!has_reset(&app, &out, &new_tab));
+    assert!(!the_dialog(&mut app).draft.is_dirty());
+
+    // New Tab's default moved to Find first: ↺ asks.
+    let chord = |s: &str| jetty_config::parse_chord(s).ok();
+    let mut app = ClientApp::for_test();
+    assert!(app.open_dialog(dialog_with(Settings::default(), |d| {
+        d.category = Category::Shortcuts;
+        d.shortcut_filter = "new tab".into();
+        let base = d.draft.base().clone();
+        let s = d.draft.shortcuts_mut();
+        s.set(&base, Action::NewTab, chord("ctrl+alt+t"));
+        s.set(&base, Action::Find, chord("ctrl+shift+t"));
+    })));
+    let out = app.show_dialog(big(), 4, Vec::new());
+    let n = in_pane(&app, &out, &new_tab);
+    let reset = texts(&out)
+        .into_iter()
+        .find(|(t, r)| t == RESET && r.center().y > n.top() && r.center().y < n.bottom())
+        .expect("↺ drawn")
+        .1;
+    click(&mut app, big(), reset.center());
+    let out = app.show_dialog(big(), 1, Vec::new());
+    let q = format!(
+        "Ctrl+Shift+T already does {}. Use it here instead?",
+        name(Action::Find)
+    );
+    assert!(pane_has(&app, &out, &q), "{q}");
+    assert_eq!(row_chord(&app, &out, &new_tab), "Ctrl+Alt+T", "asked first");
+}
+
+#[test]
+fn nothing_records_while_the_page_is_read_only() {
+    let mut app = ClientApp::for_test();
+    let feed = app.feed_settings();
+    let same = app.settings.get().clone();
+    let errors = vec![load_error(3, "keys", "keys is broken")];
+    feed.send(FileRead::Reload(Loaded::new(same.clone(), errors)));
+    app.reload_settings();
+    assert!(app.open_dialog(dialog_with(same, |d| {
+        d.category = Category::Shortcuts;
+        d.shortcut_filter = "new tab".into();
+    })));
+    let out = app.show_dialog(big(), 4, Vec::new());
+    let at = in_pane(&app, &out, "Ctrl+Shift+T").center();
+    click(&mut app, big(), at);
+    let out = app.show_dialog(big(), 1, Vec::new());
+    assert!(!pane_has(&app, &out, PRESS_A_KEY));
+    assert!(!the_dialog(&mut app).is_recording());
+}
+
+#[test]
+fn switching_page_ends_recording() {
+    let mut app = shortcuts_app(Settings::default(), "new tab");
+    // A click elsewhere (on the row's name) ends it too.
+    record(&mut app, "Ctrl+Shift+T");
+    let out = app.show_dialog(big(), 1, Vec::new());
+    let at = in_pane(&app, &out, &name(Action::NewTab)).center();
+    click(&mut app, big(), at);
+    assert!(!the_dialog(&mut app).is_recording(), "a click elsewhere");
+    record(&mut app, "Ctrl+Shift+T");
+    let out = app.show_dialog(big(), 1, Vec::new());
+    let (_, pill) = text(&out, "Appearance");
+    click(&mut app, big(), pill.center());
+    assert_eq!(the_dialog(&mut app).category, Category::Appearance);
+    assert!(!the_dialog(&mut app).is_recording());
+    the_dialog(&mut app).category = Category::Shortcuts;
+    let out = app.show_dialog(big(), 2, Vec::new());
+    assert!(!pane_has(&app, &out, PRESS_A_KEY));
+    // A press now records nothing.
+    press_key(&mut app, egui::Key::T, held(true, true, false));
+    assert!(!the_dialog(&mut app).draft.is_dirty());
+}
+
+#[test]
+fn a_saved_shortcut_loads_and_the_window_uses_it() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let (mut app, path) = saving_app(dir.path(), Some(PROFILES));
+    // The window reads the file first (as editors.rs's Save tests do).
+    app.on_settings_loaded(read_back(&path));
+    let d = the_dialog(&mut app);
+    assert_eq!(d.draft.base().profiles.len(), 2, "the fixture is loaded");
+    d.category = Category::Shortcuts;
+    d.shortcut_filter = "find".into();
+    record(&mut app, "Ctrl+Shift+F");
+    press_key(&mut app, egui::Key::K, held(true, false, true));
+    let out = app.show_dialog(big(), 1, Vec::new());
+    let q = "Ctrl+Shift+K already does New Tab: Notes. Use it here instead?";
+    let at = question_button(&out, q, "Replace").center();
+    click(&mut app, big(), at);
+    click_button(&mut app, "Save");
+    assert!(closes(&mut app), "closes on the writer's reply");
+    let back = read_back(&path);
+    assert_eq!(
+        back.keys.0.get("find").map(String::as_str),
+        Some("ctrl+shift+k")
+    );
+    let notes = back
+        .profiles
+        .iter()
+        .find(|p| p.name == "Notes")
+        .expect("Notes");
+    assert_eq!(notes.shortcut, None);
+    let k = jetty_config::parse_chord("ctrl+shift+k").expect("chord");
+    assert!(
+        app.bindings.contains(&(k, Action::Find)),
+        "{:?}",
+        app.bindings
+    );
+}
+
+#[test]
+fn a_reload_that_takes_an_edited_chord_undoes_it_on_its_row() {
+    let mut app = shortcuts_app(loaded(PROFILES), "find");
+    let find = name(Action::Find);
+    record(&mut app, "Ctrl+Shift+F");
+    press_key(&mut app, egui::Key::J, held(true, false, true));
+    let out = app.show_dialog(big(), 1, Vec::new());
+    assert_eq!(row_chord(&app, &out, &find), "Ctrl+Shift+J");
+    let feed = app.feed_settings();
+    let file = loaded(&PROFILES.replace("ctrl+shift+k", "ctrl+shift+j"));
+    feed.send(FileRead::Reload(Loaded::new(file, Vec::new())));
+    app.reload_settings();
+    let out = app.show_dialog(big(), 2, Vec::new());
+    let note = "config.toml now gives Ctrl+Shift+J to New Tab: Notes; your change was undone.";
+    assert!(pane_has(&app, &out, note), "{note}");
+    assert_eq!(row_chord(&app, &out, &find), "Ctrl+Shift+F");
+    assert!(!the_dialog(&mut app).draft.is_dirty());
 }

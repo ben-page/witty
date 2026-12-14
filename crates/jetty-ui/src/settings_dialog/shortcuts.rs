@@ -82,7 +82,6 @@ fn file_chord(s: &Settings, a: Action) -> Option<Chord> {
 }
 
 /// The chord `a` has by default (`None`: unbound by default).
-#[cfg(test)]
 pub(crate) fn default_chord(a: Action) -> Option<Chord> {
     file_chord(&Settings::default(), a)
 }

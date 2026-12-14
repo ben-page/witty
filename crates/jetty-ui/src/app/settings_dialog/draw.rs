@@ -15,6 +15,7 @@ use egui::{
 use jetty_config::{Category, Profile};
 
 use super::page::{PaneOutcome, pane};
+use super::shortcuts_page::on_press;
 use super::{SettingsDialog, prompt};
 use crate::app::dialog_frame;
 use crate::chrome::{ChromeColors, EDGE_W, text_field};
@@ -54,7 +55,8 @@ pub(super) const WELL_PAD: i8 = 12;
 pub(super) const TITLE_PT: f32 = 17.0;
 
 /// Shows the settings dialog for one frame and says what the user did.
-/// Escape is Cancel, unless it closes an open drop-down; on the "Discard
+/// While a shortcut row records, the frame's key press is its, and nothing
+/// else sees it. Escape is Cancel, unless it closes an open drop-down; on the "Discard
 /// changes?" prompt it is Keep editing. `save_pending` disables Save (any
 /// Save of the window's, this dialog's or an earlier one's), as does a text
 /// field whose text has a problem, on any page; the pages are
@@ -68,10 +70,15 @@ pub(in crate::app) fn show_settings(
     chrome: &ChromeColors,
     reload_errors: &[SettingsFileError],
 ) -> SettingsOutcome {
+    // A recording row takes the press before anything draws: no widget,
+    // focus move or Escape-to-close sees it.
+    let mut changed = d
+        .recorder
+        .take_press(ctx)
+        .is_some_and(|(owner, press)| on_press(d, owner, press));
     // Escape that closes a drop-down is the drop-down's.
     let popup_open = Popup::is_any_open(ctx);
     let asking = d.confirm_discard;
-    let mut changed = false;
     let mut open_config = false;
     let mut page_open_config = false;
     // The first field with a problem, as the body leaves it: the buttons are
@@ -82,7 +89,7 @@ pub(in crate::app) fn show_settings(
             prompt::discard_question(ui, chrome);
         } else {
             let did = body(ui, d, profiles, chrome, reload_errors);
-            changed = did.changed;
+            changed |= did.changed;
             page_open_config = did.open_config;
             problem.set(d.fields.first_problem());
         }
@@ -113,6 +120,8 @@ pub(in crate::app) fn show_settings(
             (cancel, save.clicked())
         }
     });
+    // A recording row no longer drawn (another page, the search) ends.
+    d.recorder.end_frame();
     let escape = !popup_open && dialog_frame::escape_pressed(ctx);
     if asking {
         if second {

@@ -351,8 +351,9 @@ releases.
 
 ## Remapping
 
-The Settings dialog's Shortcuts page lists every action with its shortcut ([Settings](settings.md#the-settings-dialog)).
-In `config.toml`, `[keys]` remaps them:
+The Settings dialog's Shortcuts page lists every action with its shortcut and remaps them: click a chord and press the
+new one, and a chord another action already has asks before it moves
+([Settings](settings.md#the-settings-dialog)). In `config.toml`, `[keys]` remaps them:
 
 ```toml
 [keys]

@@ -13,8 +13,10 @@
 //! error banner and the "Discard changes?" question. `save` is the Save path:
 //! the writer's answers and a failed Save. `page` draws the right-hand
 //! page of rows, `controls` one row's control, `drop_down` the drop-down of
-//! names, `editors` the text fields kept as typed, with their messages, and
-//! `shortcuts_page` the Shortcuts page.
+//! names, `editors` the text fields kept as typed, with their messages,
+//! `shortcuts_page` the Shortcuts page, and `recorder` the recording of a
+//! shortcut from the keyboard: the recorder, its chord button and the
+//! question asked under a row.
 
 use jetty_config::{Category, Entry, Settings, entry};
 use jetty_protocol::{ClientMsg, LaunchPlace};
@@ -26,7 +28,9 @@ use crate::settings_dialog::draft::Draft;
 use crate::settings_dialog::field_text::FieldTexts;
 use crate::settings_dialog::open_config::open_config_launch;
 use crate::settings_dialog::search::search;
+use crate::settings_dialog::shortcuts::ShortcutQuestion;
 use crate::settings_state::{Preview, Shown, next_font_px};
+use recorder::ChordRecorder;
 
 mod controls;
 mod draw;
@@ -34,6 +38,7 @@ mod drop_down;
 mod editors;
 mod page;
 mod prompt;
+mod recorder;
 mod save;
 mod shortcuts_page;
 #[cfg(test)]
@@ -59,6 +64,11 @@ pub(super) struct SettingsDialog {
     pub(super) query: String,
     /// The Shortcuts page's filter text.
     pub(super) shortcut_filter: String,
+    /// The shortcut row recording a press, if any.
+    pub(super) recorder: ChordRecorder,
+    /// The question open under a shortcut row: a recorded chord another
+    /// holds.
+    pub(super) question: Option<ShortcutQuestion>,
     /// The installed font families, filled once after opening (see
     /// `apply_render_changes`); empty until then.
     pub(super) fonts: FontFamilies,
@@ -91,6 +101,8 @@ impl SettingsDialog {
             category: Category::Appearance,
             query: String::new(),
             shortcut_filter: String::new(),
+            recorder: ChordRecorder::default(),
+            question: None,
             fonts: FontFamilies::default(),
             saving: false,
             error: None,
@@ -100,6 +112,12 @@ impl SettingsDialog {
             results: search(""),
             results_for: String::new(),
         }
+    }
+
+    /// Whether a shortcut row is recording: the window then sends no
+    /// clipboard request for a press, which the row records instead.
+    pub(super) fn is_recording(&self) -> bool {
+        self.recorder.recording().is_some()
     }
 
     /// The draft, as far as its entries preview, with the font size the

@@ -1,12 +1,5 @@
 //! Reading a key press as the chord a shortcut row records: the key named as
 //! the file names it, the way the shortcut matcher would fire on it.
-#![cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "the Shortcuts page's recording row reads presses with it"
-    )
-)]
 
 use egui::{Key, Modifiers};
 use jetty_config::Chord;

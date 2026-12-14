@@ -91,7 +91,6 @@ impl Draft {
     }
 
     /// The shortcut edits, to change.
-    #[cfg_attr(not(test), expect(dead_code, reason = "the Shortcuts page reads it"))]
     pub(crate) fn shortcuts_mut(&mut self) -> &mut ShortcutDraft {
         &mut self.shortcuts
     }

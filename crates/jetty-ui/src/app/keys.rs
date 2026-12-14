@@ -8,7 +8,7 @@ use egui::Key;
 use jetty_config::Action;
 use jetty_protocol::{ClientMsg, KeyEvent, KeyKind, TerminalId, WireText};
 
-use super::ClientApp;
+use super::{ClientApp, Dialog};
 use crate::command::Command;
 use crate::input::is_modifier;
 use crate::input_router::{ResizeKey, Routed, resize_key};
@@ -221,7 +221,13 @@ impl ClientApp {
 
     /// The app turns egui's clipboard shortcuts off (so Ctrl+C/V/X reach the
     /// shell); a dialog's text field still gets them through these requests.
+    /// None while the settings dialog records a shortcut: the press is the
+    /// recording's, and it reads this window's events, not egui's input,
+    /// so the recorder's taking the press cannot stop it.
     fn forward_clipboard_keys_to_dialog(&self) {
+        if matches!(self.dialog.as_ref(), Some(Dialog::Settings(d)) if d.is_recording()) {
+            return;
+        }
         for ev in &self.events {
             if let egui::Event::Key {
                 key,
