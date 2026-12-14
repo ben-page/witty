@@ -23,6 +23,9 @@ struct Restoring<'a> {
     resume: &'a dyn Fn(&AdapterId, &AgentSessionId) -> Option<Vec<String>>,
     /// The terminals taken over that no leaf has taken yet.
     adopting: BTreeSet<TerminalId>,
+    /// Whether no fresh shell keeps its saved terminal id, so every saved id stays free for a terminal the keeper
+    /// hands over later ([`Model::restore_reserving`]).
+    reserving: bool,
     /// The tab ids this restore has kept: a saved id repeated is not kept twice. A workspace or terminal kept is live
     /// at once, so the live check finds it; a tab is live only once its workspace's tabs are all restored.
     kept_tabs: BTreeSet<TabId>,
@@ -130,36 +133,64 @@ impl Model {
         now_unix: UnixSeconds,
     ) -> Vec<Effect> {
         checked!(self, {
-            let adopting: BTreeSet<TerminalId> = adopted
-                .iter()
-                .copied()
-                .filter(|t| (1..ID_LIMIT).contains(&t.get()) && !self.terminals.contains_key(t))
-                .collect();
-            // Before any id is issued, so none collides with a terminal taken over, nor with any saved id.
-            let last = adopting
-                .last()
-                .map(|t| t.get())
-                .into_iter()
-                .chain(saved_ids(&saved))
-                // A damaged id, as a loaded record's, is not one to skip past.
-                .filter(|id| *id < ID_LIMIT)
-                .max();
-            if let Some(last) = last {
-                self.ids.skip_past(last);
-            }
-            let mut r = Restoring {
-                resume,
-                adopting,
-                kept_tabs: BTreeSet::new(),
-                fx: Vec::new(),
-            };
-            let first = self.detached.len();
-            for sw in saved.workspaces {
-                self.restore_workspace(sw, now_unix, &mut r);
-            }
-            self.recover(now_unix, first, &mut r);
-            r.fx
+            self.restore_with(saved, adopted, resume, now_unix, false)
         })
+    }
+
+    /// [`restore`](Self::restore) when `adopted` may not be every terminal a crashed server left: no fresh shell keeps
+    /// its saved terminal id (each gets one past every saved id), so a terminal the keeper hands over later can still
+    /// take its own id ([`recover_late`](Self::recover_late)). Workspaces and tabs keep their ids as in `restore`.
+    pub fn restore_reserving(
+        &mut self,
+        saved: SavedLayout,
+        adopted: &[TerminalId],
+        resume: &dyn Fn(&AdapterId, &AgentSessionId) -> Option<Vec<String>>,
+        now_unix: UnixSeconds,
+    ) -> Vec<Effect> {
+        checked!(self, {
+            self.restore_with(saved, adopted, resume, now_unix, true)
+        })
+    }
+
+    /// The body of [`restore`](Self::restore) and [`restore_reserving`](Self::restore_reserving).
+    fn restore_with(
+        &mut self,
+        saved: SavedLayout,
+        adopted: &[TerminalId],
+        resume: &dyn Fn(&AdapterId, &AgentSessionId) -> Option<Vec<String>>,
+        now_unix: UnixSeconds,
+        reserving: bool,
+    ) -> Vec<Effect> {
+        let adopting: BTreeSet<TerminalId> = adopted
+            .iter()
+            .copied()
+            .filter(|t| (1..ID_LIMIT).contains(&t.get()) && !self.terminals.contains_key(t))
+            .collect();
+        // Before any id is issued, so none collides with a terminal taken over, nor with any saved id.
+        let last = adopting
+            .last()
+            .map(|t| t.get())
+            .into_iter()
+            .chain(saved_ids(&saved))
+            // A damaged id, as a loaded record's, is not one to skip past.
+            .filter(|id| *id < ID_LIMIT)
+            .max();
+        if let Some(last) = last {
+            self.ids.skip_past(last);
+        }
+        let mut r = Restoring {
+            resume,
+            adopting,
+            reserving,
+            kept_tabs: BTreeSet::new(),
+            fx: Vec::new(),
+        };
+        let first = self.detached.len();
+        for sw in saved.workspaces {
+            self.restore_workspace(sw, now_unix, &mut r);
+        }
+        self.recover(now_unix, first, &mut r);
+        r.fx
     }
 
     fn restore_workspace(
@@ -269,7 +300,10 @@ impl Model {
         // A terminal this restore kept is live already: the live check finds it.
         let id =
             t.id.filter(|id| {
-                issuable(id.get()) && !self.terminals.contains_key(id) && !r.adopting.contains(id)
+                !r.reserving
+                    && issuable(id.get())
+                    && !self.terminals.contains_key(id)
+                    && !r.adopting.contains(id)
             })
             .unwrap_or_else(|| self.ids.next());
         self.insert_info(id, t.cwd.clone(), &launch);
@@ -313,28 +347,62 @@ impl Model {
         if r.adopting.is_empty() {
             return;
         }
-        let ws = self.create_workspace(None, Some(now_unix));
-        let tabs: Vec<Tab> = std::mem::take(&mut r.adopting)
-            .into_iter()
-            .map(|id| {
-                self.adopt_terminal(id, SavedTerminal::default(), &mut r.fx);
-                Tab {
-                    id: self.restored_tab_id(None, r),
-                    layout: Layout::Leaf(id),
-                    focused: id,
-                    custom_title: None,
-                }
-            })
-            .collect();
-        let taken = self.name_taken(ws, RECOVERED);
-        if let Some(wk) = self.workspaces.get_mut(&ws) {
-            if !taken {
-                RECOVERED.clone_into(&mut wk.name);
+        let ws = self.create_recovered(now_unix, front);
+        for id in std::mem::take(&mut r.adopting) {
+            self.recover_into(ws, id, &mut r.fx);
+        }
+    }
+
+    /// Takes over terminal `id`, which the keeper handed over after the restore (ADR-0037): a new tab of the workspace
+    /// named "Recovered" that the user has not renamed, or, with none, of a new one put first in the detached list.
+    /// Returns [`Effect::AdoptTerminal`] and that workspace's [`Effect::WorkspaceChanged`]. Every id issued from now on
+    /// is past `id`. Nothing, and no change, when `id` is live, 0, or at or past the id limit.
+    pub fn recover_late(&mut self, id: TerminalId, now_unix: UnixSeconds) -> Vec<Effect> {
+        checked!(self, {
+            if !issuable(id.get()) || self.terminals.contains_key(&id) {
+                return Vec::new();
             }
-            wk.tabs = tabs;
+            self.ids.skip_past(id.get());
+            let found = self
+                .workspaces
+                .values()
+                .find(|w| w.name == RECOVERED && !w.renamed)
+                .map(|w| w.id);
+            let ws = found.unwrap_or_else(|| self.create_recovered(now_unix, 0));
+            let mut fx = Vec::new();
+            self.recover_into(ws, id, &mut fx);
+            fx.push(Effect::WorkspaceChanged(ws));
+            fx
+        })
+    }
+
+    /// A new detached workspace without tabs, named "Recovered" (or a generated name, if that one is taken), put at
+    /// `front` of the detached list.
+    fn create_recovered(&mut self, now_unix: UnixSeconds, front: usize) -> WorkspaceId {
+        let ws = self.create_workspace(None, Some(now_unix));
+        let taken = self.name_taken(ws, RECOVERED);
+        if let Some(wk) = self.workspaces.get_mut(&ws)
+            && !taken
+        {
+            RECOVERED.clone_into(&mut wk.name);
         }
         self.detached.retain(|d| *d != ws);
         self.detached.insert(front.min(self.detached.len()), ws);
+        ws
+    }
+
+    /// Terminal `id`, taken over with nothing saved about it, in a new last tab of `ws`.
+    fn recover_into(&mut self, ws: WorkspaceId, id: TerminalId, fx: &mut Vec<Effect>) {
+        self.adopt_terminal(id, SavedTerminal::default(), fx);
+        let tab = Tab {
+            id: self.ids.next(),
+            layout: Layout::Leaf(id),
+            focused: id,
+            custom_title: None,
+        };
+        if let Some(wk) = self.workspaces.get_mut(&ws) {
+            wk.tabs.push(tab);
+        }
     }
 
     /// Takes terminal `t`'s held command, if any: it is run or dismissed once.
