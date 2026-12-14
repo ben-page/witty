@@ -1,10 +1,14 @@
 #!/usr/bin/env bash
 # Runs every *.test.sh in this directory (or in <dir>) and prints each suite's counts, then `Passed: N, Failed: M`.
 # Usage: bash scripts/tests/run-all.sh [dir]
-# A suite counts only through its last line of the exact form `Passed: N, Failed: M`. The run fails when a suite exits
-# non-zero, prints no such line, or the run executes zero tests. A failing suite's output is printed in full.
+# Every suite starts at once, in the background, with stdin from /dev/null and its output in its own file; the results
+# print in name order once all have ended. A suite counts only through its last line of the exact form
+# `Passed: N, Failed: M`. The run fails when a suite exits non-zero, prints no such line, or the run executes zero tests.
+# A failing suite's output is printed in full.
 # Each suite runs under `timeout -k 10 $JETTY_SUITE_TIMEOUT` (a positive integer of seconds, default 300; read here and
 # never passed to a suite). A suite that exceeds it prints `<name>: timed out after <limit>s` and counts as one failure.
+# INT, TERM or HUP stops every running suite (TERM to its `timeout`, which passes it to the suite's process group) and
+# exits 130.
 set -uo pipefail
 limit="${JETTY_SUITE_TIMEOUT-300}"
 [[ "$limit" =~ ^[1-9][0-9]*$ ]] || { echo "run-all: JETTY_SUITE_TIMEOUT must be a positive integer of seconds, got '$limit'" >&2; exit 2; }
@@ -14,22 +18,41 @@ dir="${1:-$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)}"
 # RELEASE_GATE_BUILD, CASES, ALLOW_NOISY, ...) reaches it, including knobs added later. A suite that needs more adds
 # the name here.
 allowed=(PATH HOME TMPDIR USER LOGNAME TERM LANG LANGUAGE)
-scrubbed_env() {
-  local name args=()
-  for name in "${allowed[@]}" $(compgen -e | grep -E '^LC_' || true); do
-    [ -n "${!name+x}" ] && args+=("$name=${!name}")
-  done
-  env -i "${args[@]}" "$@"
-}
+scrubbed=()
+for name in "${allowed[@]}" $(compgen -e | grep -E '^LC_' || true); do
+  [ -n "${!name+x}" ] && scrubbed+=("$name=${!name}")
+done
 
 shopt -s nullglob
 suites=("$dir"/*.test.sh)
 [ ${#suites[@]} -gt 0 ] || { echo "run-all: no suites in $dir"; exit 1; }
 
+tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
+pids=()
+# A trapped signal interrupts `wait` below; this runs instead of the rest of the script.
+stop_suites() {
+  trap '' INT TERM HUP
+  local pid
+  # `$!` too: a signal can land between a suite's `&` and the line that records its pid.
+  for pid in "${pids[@]}" ${!:+"$!"}; do kill -TERM "$pid" 2>/dev/null; done
+  for pid in "${pids[@]}" ${!:+"$!"}; do wait "$pid" 2>/dev/null; done
+  exit 130
+}
+trap stop_suites INT TERM HUP
+
+# A simple command, so `$!` is the `timeout` itself (env execs it), never a subshell that a TERM would orphan.
+for i in "${!suites[@]}"; do
+  env -i "${scrubbed[@]}" timeout -k 10 "$limit" bash "${suites[$i]}" >"$tmp/$i.out" 2>&1 </dev/null &
+  pids[i]=$!
+done
+rcs=()
+for i in "${!suites[@]}"; do
+  wait "${pids[$i]}"; rcs[i]=$?
+done
+
 total_pass=0; total_fail=0; broken=0
-for suite in "${suites[@]}"; do
-  name="$(basename "$suite")"
-  out="$(scrubbed_env timeout -k 10 "$limit" bash "$suite" 2>&1 </dev/null)"; rc=$?
+for i in "${!suites[@]}"; do
+  name="$(basename "${suites[$i]}")"; out="$(<"$tmp/$i.out")"; rc="${rcs[$i]}"
   if [ "$rc" -eq 124 ] || [ "$rc" -eq 137 ]; then
     echo "$name: timed out after ${limit}s"; printf '%s\n' "$out" | sed 's/^/    /'; broken=1
     total_fail=$((total_fail + 1)); continue

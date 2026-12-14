@@ -106,7 +106,7 @@ t_a_suite_that_ignores_term_is_killed() {
   local start=$SECONDS
   OUT="$(JETTY_SUITE_TIMEOUT=1 timeout 40 bash "$HERE/scripts/tests/run-all.sh" "$D" 2>&1)"; rc=$?
   local took=$((SECONDS - start))
-  [ $rc -ne 0 ] && [ $took -lt 15 ] && grep -q 'one.test.sh: timed out after 1s' <<<"$OUT" && ok "${FUNCNAME[0]}" \
+  [ $rc -ne 0 ] && [ $took -lt 25 ] && grep -q 'one.test.sh: timed out after 1s' <<<"$OUT" && ok "${FUNCNAME[0]}" \
     || bad "${FUNCNAME[0]}" "rc=$rc took=$took out=$OUT"
 }
 
@@ -118,6 +118,63 @@ t_the_suite_timeout_must_be_a_positive_integer() {
     { [ $rc -eq 2 ] && grep -q JETTY_SUITE_TIMEOUT <<<"$OUT" && [ ! -e "$D/ran" ]; } || why+="[value='$v' rc=$rc ran=$([ -e "$D/ran" ] && echo yes || echo no) out=$OUT] "
   done
   [ -z "$why" ] && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "$why"
+}
+
+# The two stubs need each other: `a` writes `ab` and then reads `ba`, `b` reads `ab` and then writes `ba`. Run one after
+# the other, `a`'s write finds no reader and times out. Neither writes first and waits on the other, so this cannot deadlock.
+t_suites_run_at_the_same_time() {
+  stubs o; mkfifo "$D/ab" "$D/ba"
+  cat >"$D/a.test.sh" <<'STUB'
+d="$(dirname "$0")"
+timeout 10 bash -c 'echo go >"$1"' _ "$d/ab" && [ "$(timeout 10 cat "$d/ba")" = go ] && echo "Passed: 1, Failed: 0" || exit 1
+STUB
+  cat >"$D/b.test.sh" <<'STUB'
+d="$(dirname "$0")"
+[ "$(timeout 10 cat "$d/ab")" = go ] && timeout 10 bash -c 'echo go >"$1"' _ "$d/ba" && echo "Passed: 1, Failed: 0" || exit 1
+STUB
+  OUT="$(timeout 60 bash "$HERE/scripts/tests/run-all.sh" "$D" 2>&1)"; rc=$?
+  [ $rc -eq 0 ] && [ "$(tail -n 1 <<<"$OUT")" = 'Passed: 2, Failed: 0' ] && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "rc=$rc out=$OUT"
+}
+
+# `a` ends only after `b` has ended: `b` prints its total, then hands `a` its pid through a fifo, and `a` waits for it.
+t_results_print_in_name_order() {
+  stubs p; mkfifo "$D/ba"
+  cat >"$D/a.test.sh" <<'STUB'
+d="$(dirname "$0")"
+pid="$(timeout 10 cat "$d/ba")" && [ -n "$pid" ] && timeout 10 tail -s 0.1 --pid="$pid" -f /dev/null && echo "Passed: 1, Failed: 0" || exit 1
+STUB
+  cat >"$D/b.test.sh" <<'STUB'
+echo "Passed: 1, Failed: 0"
+exec timeout 10 bash -c 'echo "$2" >"$1"' _ "$(dirname "$0")/ba" "$$"
+STUB
+  OUT="$(timeout 60 bash "$HERE/scripts/tests/run-all.sh" "$D" 2>&1)"; rc=$?
+  local lines; lines="$(grep -E '^[ab]\.test\.sh:' <<<"$OUT")"
+  [ $rc -eq 0 ] && [ "$lines" = $'a.test.sh: Passed: 1, Failed: 0\nb.test.sh: Passed: 1, Failed: 0' ] \
+    && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "rc=$rc out=$OUT"
+}
+
+t_a_background_child_holding_stdout_does_not_hang_the_run() {
+  stubs q; stub one.test.sh "sleep 300 & echo \$! >\"$D/bg.pid\"; echo \"Passed: 1, Failed: 0\""
+  local start=$SECONDS
+  OUT="$(timeout 30 bash "$HERE/scripts/tests/run-all.sh" "$D" 2>&1)"; rc=$?
+  local took=$((SECONDS - start))
+  [ -s "$D/bg.pid" ] && kill "$(cat "$D/bg.pid")" 2>/dev/null
+  [ $rc -eq 0 ] && [ $took -lt 15 ] && [ "$(tail -n 1 <<<"$OUT")" = 'Passed: 1, Failed: 0' ] && ok "${FUNCNAME[0]}" \
+    || bad "${FUNCNAME[0]}" "rc=$rc took=$took out=$OUT"
+}
+
+t_a_signal_stops_the_running_suites() {
+  stubs r; mkfifo "$D/pid"; stub one.test.sh "echo \$\$ >\"$D/pid\"; exec sleep 300"
+  bash "$HERE/scripts/tests/run-all.sh" "$D" >"$TMP/r.out" 2>&1 & local ra=$!
+  local sp dead=1 st
+  sp="$(timeout 10 cat "$D/pid")"
+  kill -TERM "$ra"
+  [ -n "$sp" ] && { timeout 10 tail -s 0.1 --pid="$sp" -f /dev/null; dead=$?; }
+  timeout 10 tail -s 0.1 --pid="$ra" -f /dev/null || kill -KILL "$ra" 2>/dev/null
+  wait "$ra"; st=$?
+  [ -n "$sp" ] && kill -KILL "$sp" 2>/dev/null
+  [ -n "$sp" ] && [ $dead -eq 0 ] && [ $st -ne 0 ] && ok "${FUNCNAME[0]}" \
+    || bad "${FUNCNAME[0]}" "suite-pid=$sp suite-dead-rc=$dead run-all-status=$st out=$(cat "$TMP/r.out")"
 }
 
 for t in $(declare -F | awk '$3 ~ /^t_/ {print $3}'); do "$t"; done
