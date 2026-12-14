@@ -23,7 +23,7 @@ use super::{AWAIT_SERVER, LIVENESS, logs, socket};
 pub struct Missed {
     /// Nothing listened on the socket (refused, or no socket file).
     pub refused: usize,
-    /// The connection was cut before `Welcome`.
+    /// The connection was cut before `Welcome`: before or after the window's `Hello` was written.
     pub cut: usize,
 }
 
@@ -133,13 +133,18 @@ impl Window {
         loop {
             match connect_at(&socket(runtime)) {
                 Ok(stream) => {
-                    let window = Self::on(stream, runtime, to.clone());
-                    match window.msgs.recv_deadline(deadline) {
-                        Ok(ServerMsg::Welcome { .. }) => {
+                    // A connection the old server's exit cut before the window wrote its `Hello` is a cut as well.
+                    let answer = match Self::try_on(stream, runtime, to.clone()) {
+                        Ok(window) => window.msgs.recv_deadline(deadline).map(|m| (m, window)),
+                        Err(e) if is_cut(&e) => Err(RecvTimeoutError::Disconnected),
+                        Err(e) => panic!("send: {e}"),
+                    };
+                    match answer {
+                        Ok((ServerMsg::Welcome { .. }, window)) => {
                             let pid = peer_pid(&window.stream).expect("the server's pid");
                             return (window, pid, missed);
                         }
-                        Ok(other) => panic!("the server answered Hello with {other:?}"),
+                        Ok((other, _)) => panic!("the server answered Hello with {other:?}"),
                         Err(RecvTimeoutError::Disconnected) => {
                             missed.cut += 1;
                             assert!(
@@ -172,6 +177,11 @@ impl Window {
 
     /// A window on `stream`, connected to the server at `runtime`, that attaches to `to`.
     fn on(stream: Stream, runtime: &Path, to: AttachTo) -> Self {
+        Self::try_on(stream, runtime, to).expect("send")
+    }
+
+    /// [`on`](Self::on), or the error writing `Hello` or `Attach` (a connection the server has already cut).
+    fn try_on(stream: Stream, runtime: &Path, to: AttachTo) -> std::io::Result<Self> {
         let stream = Arc::new(stream);
         let (tx, msgs) = unbounded();
         let mut reader = FrameReader::new(Shared(Arc::clone(&stream)));
@@ -190,16 +200,22 @@ impl Window {
             screens: RefCell::default(),
             tmp: runtime.parent().expect("the sandbox").to_path_buf(),
         };
-        window.send(&ClientMsg::Hello {
-            proto: PROTO_VERSION,
-            client_version: "test".into(),
-        });
-        window.send(&ClientMsg::Attach {
-            to,
-            launch: None,
-            env: Box::default(),
-        });
-        window
+        write_client_msg(
+            &mut &*window.stream,
+            &ClientMsg::Hello {
+                proto: PROTO_VERSION,
+                client_version: "test".into(),
+            },
+        )?;
+        write_client_msg(
+            &mut &*window.stream,
+            &ClientMsg::Attach {
+                to,
+                launch: None,
+                env: Box::default(),
+            },
+        )?;
+        Ok(window)
     }
 
     /// Types `line` and Enter into the first tab's terminal.
@@ -334,4 +350,12 @@ impl Window {
             _ => unreachable!("the predicate picked an update"),
         }
     }
+}
+
+/// Whether `e`, writing to a server, means the server had cut the connection.
+fn is_cut(e: &std::io::Error) -> bool {
+    matches!(
+        e.kind(),
+        std::io::ErrorKind::BrokenPipe | std::io::ErrorKind::ConnectionReset
+    )
 }
