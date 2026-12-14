@@ -84,12 +84,12 @@ targets already need.
 ## Out of scope
 
 The rest of #9:
-- the pid reuse window (`waitid` with `WNOWAIT`);
+- ~~the pid reuse window~~ (taken at the owner's request: Task 3a, ruling 1);
 - a spike window outliving its shell;
 - SIGHUP;
 - `TargetUnresponsive`'s partial block;
 - the live tests' signal handler;
-- Alacritty's user config;
+- ~~Alacritty's user config~~ (taken at the owner's request: Task 3b, ruling 1);
 - a cancel in the middle of a block.
 
 `measure.rs` is another plan's.
@@ -202,3 +202,47 @@ The rest of #9:
       - the kill order and the grandchild kill are tested (test names);
       - list the bullets that stay open.
 - [ ] Report: the ledger, the counts, and Review Focus item 5's owner check, marked NOT MEASURED.
+
+## Ledger of rulings
+
+Base `e5d96da1`. Task 0: `scripts/check.sh` green (cargo tests Passed: 6203, Failed: 0, Ignored: 40; every script
+test Failed: 0; `cargo deny` ok). `target::process`: 7 passed; `target::`: 45 passed. No commit touched
+`src/target` since `260e250a`; every location the plan names matched.
+
+1. The owner's session prompt added two #9 items this plan listed as out of scope: Task 3a, the pid-reuse window
+   (`process.rs`), and Task 3b, Alacritty's user config (`alacritty.rs`). Both ran after Task 3. Cost if wrong:
+   two revertable commits.
+2. Task 3a: `check_alive` peeks with `waitid(EXITED | NOHANG | NOWAIT)` instead of reaping with `try_wait`. An
+   exited child stays a zombie, so its pid, which is also its group id, stays reserved until `kill_and_reap`
+   signals the group and reaps it. The status becomes a std `ExitStatus` through `ExitStatusExt::from_raw`, so
+   `TargetError::Exited` keeps its type. Cost if wrong: the zombie lives until shutdown, where it is killed and
+   reaped anyway.
+3. Task 3b also passes `-o general.live_config_reload=false`. Alacritty 0.17's config watcher watches the config
+   file's parent directory (`src/config/monitor.rs`), which for `/dev/null` is `/dev`. Measured here:
+   `inotifywait -m /dev/` over 3 s saw 8,211 OPEN and 8,159 CLOSE_WRITE events on `null`. Cost if wrong: one
+   redundant `-o` pair.
+4. Task 1 added a one-line module doc to `process/tests.rs`, beyond the pure move. It follows `spike/tests.rs`.
+5. The Task 3a review's minors were taken in `7ec8e7b2`:
+   - stopped and continued statuses are encoded faithfully, not as a raw `0` (a success);
+   - `start_sends_stderr_to_the_log_with_the_env_added` no longer reaps before the group kill;
+   - the grandchild test puts its child in `Children` at spawn, so a panic cannot leak its `sleep 30` (Task 3's
+     parked minor);
+   - the status test was shown failing with `<< 8` dropped.
+
+   `7ec8e7b2` is typed `test(...)` but also changes `exit_status`. It was left unreworded, because rewording
+   rewrites history.
+6. The final review's minors were taken in `093007dd`:
+   - the live-reload doc names Alacritty 0.14 or later;
+   - `path_socket_listening`'s doc points at `listening`;
+   - `check_alive` borrows the list shared.
+
+   Not taken: a local variable named `listening` in a test, and an untested stop or continue encoding, which
+   is unreachable when only `EXITED` is requested.
+7. A Task 3 gate run once failed `jetty-server`'s
+   `upgrade_new::step_3_a_version_mismatch_restores_from_disk_with_blank_screens` ("server already running"). It
+   passed alone and on a rerun. It is in another crate and was not reproduced at the merge base: NOT MEASURED.
+8. Measured: the bundled Alacritty 0.17.0 on a private Xvfb, run with `-vv --config-file /dev/null -o
+   general.live_config_reload=false -o cursor.style.blinking="Never" -e true`, exited 0. It logged
+   `Configuration files loaded from: "/dev/null"` and no warning, error or unused-key lines. NOT MEASURED: Review
+   Focus 5's live tests with a display (`cargo test -p jetty-latency-probe --test live -- --ignored
+   --nocapture`), the owner's check.
