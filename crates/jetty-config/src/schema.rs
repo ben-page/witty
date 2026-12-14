@@ -41,7 +41,7 @@ pub use panes::{DEFAULT_UNFOCUSED_DIM, PaneSettings};
 pub use paste::{MAX_CONFIRM_OVER_KIB, PasteSettings};
 pub use profiles::{
     KNOWN_AGENTS, MAX_PROFILE_AGENT, MAX_PROFILE_ARGS, MAX_PROFILE_ENV, MAX_PROFILE_TEXT, Profile,
-    ProfileCwd, ProfileSplit, default_profiles, parse_profile_cwd, profile_bindings,
+    ProfileCwd, ProfileSplit, ProfileWrite, default_profiles, parse_profile_cwd, profile_bindings,
     set_profile_shortcut,
 };
 pub use schemes::{SCHEME_NAMES, scheme};

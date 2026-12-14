@@ -1,4 +1,5 @@
 //! Launch profiles: named commands, working directories and environments.
+//! `write` writes the whole list into the config file's text, from one edit.
 
 use std::collections::BTreeMap;
 
@@ -8,6 +9,11 @@ use crate::ConfigError;
 use crate::schema::keys::{self, Action, Chord};
 use crate::schema::menu_chords;
 use crate::schema::settings::{MenuSettings, Problem};
+
+mod write;
+
+pub use write::ProfileWrite;
+pub(in crate::schema) use write::{profiles_value, write_profiles};
 
 /// Where a profile's terminal starts.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]

@@ -6,9 +6,11 @@ use std::path::Path;
 use toml_edit::{DocumentMut, Item, Table, TableLike, Value};
 
 use crate::ConfigError;
+use crate::schema::profiles::{ProfileWrite, profiles_value, write_profiles};
 use crate::schema::settings::{Settings, line_col, parse};
 
-/// A value the config file holds: a scalar, or a list of strings.
+/// A value the config file holds: a scalar, a list of strings, or the whole
+/// profile list.
 #[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub enum SettingValue {
@@ -22,6 +24,9 @@ pub enum SettingValue {
     Str(String),
     /// A list of strings, written as a one-line array.
     List(Vec<String>),
+    /// The whole profile list, each as the dialog read it and as it is now:
+    /// the value of the key `profiles` alone.
+    Profiles(Vec<ProfileWrite>),
 }
 
 impl SettingValue {
@@ -42,6 +47,7 @@ impl SettingValue {
             Self::Float(f) => Value::from(*f),
             Self::Str(s) => Value::from(s.as_str()),
             Self::List(items) => Value::Array(items.iter().map(String::as_str).collect()),
+            Self::Profiles(writes) => profiles_value(writes),
         }
     }
 }
@@ -141,8 +147,15 @@ pub fn edit_text(path: &Path, text: &str, edits: &[SettingEdit]) -> Result<Strin
 /// replaced whole (comments inside its brackets are lost). So `shell = ["zsh",
 /// 1]`, a loader error, can still be repaired. A profile's edit
 /// ([`SettingEdit::in_profile`]) goes to its profile's table
-/// ([`profile_table`]); a missing profile is refused.
+/// ([`profile_table`]); a missing profile is refused. The key `profiles`
+/// takes [`SettingValue::Profiles`] alone, and the profile writer writes it
+/// ([`write_profiles`]); no other key takes that value.
 fn apply(doc: &mut DocumentMut, edit: &SettingEdit) -> Result<(), String> {
+    if matches!(edit.value, Some(SettingValue::Profiles(_)))
+        && (edit.key != PROFILES || edit.profile.is_some())
+    {
+        return Err(format!("{:?} does not take a list of profiles", edit.key));
+    }
     let mut parts = edit.key.split('.');
     let (table, key) = match (parts.next(), parts.next(), parts.next()) {
         (Some(key), None, _) if !key.is_empty() => (None, key),
@@ -162,6 +175,12 @@ fn apply(doc: &mut DocumentMut, edit: &SettingEdit) -> Result<(), String> {
             None => remove_in(tl, inline, key),
         }
         return Ok(());
+    }
+    if table.is_none() && key == PROFILES {
+        return match &edit.value {
+            Some(SettingValue::Profiles(writes)) => write_profiles(doc, writes),
+            _ => Err(format!("{PROFILES} takes the whole list of profiles")),
+        };
     }
     // A table in any form (header, inline, array of tables) is not one
     // setting: setting or removing it would replace them all. Any other array
@@ -212,34 +231,59 @@ fn apply(doc: &mut DocumentMut, edit: &SettingEdit) -> Result<(), String> {
 
 /// The top-level key of the profiles, and the first segment of a profile's
 /// edit's key.
-const PROFILES: &str = "profiles";
+pub(in crate::schema) const PROFILES: &str = "profiles";
 
 /// The table of the profile named `name`, and whether it is an inline table:
-/// the first `[[profiles]]` table, or inline table in `profiles = [{ … }]`,
-/// whose `name` is `name`. `None` when there is none.
+/// the first of [`profile_tables`] whose `name` is `name`. `None` when there
+/// is none.
 fn profile_table<'a>(
     doc: &'a mut DocumentMut,
     name: &str,
 ) -> Option<(&'a mut dyn TableLike, bool)> {
+    profile_tables(doc)?
+        .into_iter()
+        .find(|(t, _)| t.get("name").and_then(Item::as_str) == Some(name))
+}
+
+/// The profiles' tables in file order, each with whether it is an inline
+/// table: the `[[profiles]]` tables, or the inline tables in `profiles = [{
+/// … }]` (an item that is not a table is skipped). `None` when `profiles` is
+/// neither.
+pub(in crate::schema) fn profile_tables(
+    doc: &mut DocumentMut,
+) -> Option<Vec<(&mut dyn TableLike, bool)>> {
     match doc.get_mut(PROFILES)? {
-        Item::ArrayOfTables(tables) => tables
-            .iter_mut()
-            .find(|t| t.get("name").and_then(Item::as_str) == Some(name))
-            .map(|t| (t as &mut dyn TableLike, false)),
-        Item::Value(Value::Array(values)) => values
-            .iter_mut()
-            .filter_map(Value::as_inline_table_mut)
-            .find(|t| t.get("name").and_then(Value::as_str) == Some(name))
-            .map(|t| (t as &mut dyn TableLike, true)),
+        Item::ArrayOfTables(tables) => Some(
+            tables
+                .iter_mut()
+                .map(|t| (t as &mut dyn TableLike, false))
+                .collect(),
+        ),
+        Item::Value(Value::Array(values)) => Some(
+            values
+                .iter_mut()
+                .filter_map(Value::as_inline_table_mut)
+                .map(|t| (t as &mut dyn TableLike, true))
+                .collect(),
+        ),
         _ => None,
     }
 }
 
-/// Sets `key` in `tl` to `value`. A replaced value keeps its decor; a new key
+/// Sets `key` in `tl` to `value` ([`set_toml_in`]).
+fn set_in(tl: &mut dyn TableLike, inline: bool, key: &str, value: &SettingValue) {
+    set_toml_in(tl, inline, key, value.to_toml());
+}
+
+/// Sets `key` in `tl` to `new`. A replaced value keeps its decor; a new key
 /// goes last, and in an `inline` table it takes the old last value's suffix
 /// (the space before `}`), so the comma follows that value directly.
-fn set_in(tl: &mut dyn TableLike, inline: bool, key: &str, value: &SettingValue) {
-    let mut new = value.to_toml();
+pub(in crate::schema) fn set_toml_in(
+    tl: &mut dyn TableLike,
+    inline: bool,
+    key: &str,
+    mut new: Value,
+) {
     if let Some(item) = tl.get_mut(key) {
         if let Some(old) = item.as_value() {
             *new.decor_mut() = old.decor().clone();
@@ -264,7 +308,7 @@ fn set_in(tl: &mut dyn TableLike, inline: bool, key: &str, value: &SettingValue)
 
 /// Removes `key` from `tl`, if it is there. In an `inline` table the removed
 /// last value carried the space before `}`; the new last value takes it.
-fn remove_in(tl: &mut dyn TableLike, inline: bool, key: &str) {
+pub(in crate::schema) fn remove_in(tl: &mut dyn TableLike, inline: bool, key: &str) {
     let was_last = tl.iter().last().is_some_and(|(k, _)| k == key);
     let removed = tl.remove(key);
     if inline && was_last {
@@ -332,6 +376,16 @@ pub(crate) mod test_support {
             value,
             profile: None,
         }
+    }
+
+    /// `edits` applied to `text`; the edit must be accepted.
+    pub(crate) fn done(text: &str, edits: &[SettingEdit]) -> String {
+        edit_text(Path::new("config.toml"), text, edits).unwrap()
+    }
+
+    /// The error of an edit that must be refused.
+    pub(crate) fn refused(text: &str, edits: &[SettingEdit]) -> ConfigError {
+        edit_text(Path::new("config.toml"), text, edits).unwrap_err()
     }
 
     /// The settings `text` loads to; it must have no error.

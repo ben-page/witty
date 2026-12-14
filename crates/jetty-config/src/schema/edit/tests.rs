@@ -1,27 +1,19 @@
 use std::path::Path;
 
 use super::test_support::{
-    edit, font_size, loaded, panel_open, panel_width, scroll, tab_position, tray_enabled,
+    done, edit, font_size, loaded, panel_open, panel_width, refused, scroll, tab_position,
+    tray_enabled,
 };
 use super::*;
 use crate::schema::keys::{
     Action, bindings, key_edit, parse_chord, save_rule_cases, set_action_chord,
 };
 use crate::schema::settings::{PanelSide, TabPosition, TabStyle};
-
-/// `edits` applied to `text`; the edit must be accepted.
-fn done(text: &str, edits: &[SettingEdit]) -> String {
-    edit_text(Path::new("config.toml"), text, edits).unwrap()
-}
+use crate::schema::{Profile, ProfileWrite};
 
 /// `edit` applied to `text`; the edit must be accepted.
 fn changed(text: &str, edit: &SettingEdit) -> String {
     done(text, std::slice::from_ref(edit))
-}
-
-/// The error of an edit that must be refused.
-fn refused(text: &str, edits: &[SettingEdit]) -> ConfigError {
-    edit_text(Path::new("config.toml"), text, edits).unwrap_err()
 }
 
 /// The text of the first error `text` has.
@@ -449,21 +441,34 @@ fn a_root_key_that_is_a_table_is_not_removed_or_replaced() {
 
 #[test]
 fn a_root_table_or_array_of_tables_is_not_removed_or_replaced() {
+    // `profiles` takes one value, the whole list (`SettingValue::Profiles`);
+    // a table takes none.
+    let b = Profile {
+        name: "b".into(),
+        ..Profile::default()
+    };
+    let profiles = SettingValue::Profiles(vec![ProfileWrite::new(None, b.clone())]);
     for (key, text) in [
         ("font", "font = { size_px = 15.0 }\n"),
         ("profiles", "profiles = [{ name = \"a\" }]\n"),
         ("profiles", "[[profiles]]\nname = \"a\"\n"),
     ] {
+        let list_of_profiles = (key != "profiles").then(|| profiles.clone());
         for value in [
             None,
             Some(SettingValue::Str("x".into())),
             Some(SettingValue::List(vec!["x".into()])),
+            list_of_profiles,
         ] {
             let err = refused(text, &[edit(key, value.clone())]);
             assert!(
                 matches!(err, ConfigError::Edit { .. }),
                 "{key} {value:?}: {err:?}"
             );
+        }
+        if key == "profiles" {
+            let out = done(text, &[edit(key, Some(profiles.clone()))]);
+            assert_eq!(loaded(&out).profiles, std::slice::from_ref(&b), "{out}");
         }
     }
 }
