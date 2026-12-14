@@ -6,7 +6,8 @@
 //! decides what to ask for and keeps the answers. Typing searches toward
 //! older text from the viewport's last cell; Enter moves to the next older
 //! match and Shift+Enter to the next newer one, from the current match. A
-//! search that finds nothing wraps once from the edge of the text. Every
+//! search that finds nothing wraps once from the edge of the text, on the
+//! screen it started on (`SearchFrom::Edge`). Every
 //! key press (with its text), `Text` and `Paste` event goes to the bar while
 //! it is open: none reaches a terminal.
 //!
@@ -17,8 +18,8 @@
 use egui::{Event, Key, Modifiers};
 use jetty_config::{Action, Chord};
 use jetty_protocol::{
-    ClientMsg, Direction, MAX_SEARCH_PATTERN, PatternKind, Pos, PosRange, SearchOutcome,
-    SearchQuery, TerminalId, WireText,
+    CaseMode, ClientMsg, Direction, MAX_SEARCH_PATTERN, PatternKind, PosRange, SearchFrom,
+    SearchOutcome, SearchQuery, TerminalId, WireText,
 };
 
 use crate::key_units::KeyUnit;
@@ -54,14 +55,13 @@ pub struct BarInput<'a> {
     pub edges: SearchEdges,
 }
 
-/// The search last sent, waiting for its answer.
+/// The search last sent, waiting for its answer. One from an `Edge` is the
+/// once-only wrap.
 #[derive(Clone, Copy, Debug)]
 struct PendingSearch {
     id: u32,
     direction: Direction,
-    from: Pos,
-    /// This is the once-only search from the edge.
-    wrapped: bool,
+    from: SearchFrom,
 }
 
 /// The search bar of one terminal.
@@ -238,7 +238,7 @@ impl SearchBar {
             self.status = SearchStatus::BadQuery;
             return BarKey::Consumed;
         };
-        BarKey::Send(self.send_search(pattern, Direction::Backward, edges.start, false))
+        BarKey::Send(self.send_search(pattern, Direction::Backward, SearchFrom::At(edges.start)))
     }
 
     /// The query as the wire carries it; `None` over `MAX_SEARCH_PATTERN` bytes (refused, never cut).
@@ -256,7 +256,7 @@ impl SearchBar {
             return BarKey::Consumed;
         };
         let from = self.current.map_or(edges.start, |c| c.start);
-        BarKey::Send(self.send_search(pattern, direction, from, false))
+        BarKey::Send(self.send_search(pattern, direction, SearchFrom::At(from)))
     }
 
     /// The search for `pattern` (the query) from `from`, remembered as the one whose
@@ -265,15 +265,13 @@ impl SearchBar {
         &mut self,
         pattern: WireText<MAX_SEARCH_PATTERN>,
         direction: Direction,
-        from: Pos,
-        wrapped: bool,
+        from: SearchFrom,
     ) -> ClientMsg {
         let id = self.next_request();
         self.search = Some(PendingSearch {
             id,
             direction,
             from,
-            wrapped,
         });
         self.status = SearchStatus::Searching;
         ClientMsg::Search {
@@ -287,17 +285,20 @@ impl SearchBar {
     fn query_from(
         &self,
         pattern: WireText<MAX_SEARCH_PATTERN>,
-        from: Pos,
+        from: SearchFrom,
         direction: Direction,
     ) -> SearchQuery {
-        let mut q = SearchQuery::new(pattern, from);
-        q.kind = if self.regex {
-            PatternKind::Regex
-        } else {
-            PatternKind::Literal
-        };
-        q.direction = direction;
-        q
+        SearchQuery {
+            pattern,
+            kind: if self.regex {
+                PatternKind::Regex
+            } else {
+                PatternKind::Literal
+            },
+            case: CaseMode::Smart,
+            from,
+            direction,
+        }
     }
 
     fn next_request(&mut self) -> u32 {
@@ -306,20 +307,21 @@ impl SearchBar {
     }
 
     /// Takes the answer to a search: a found match becomes current and is
-    /// revealed (`ScrollTo`); nothing found wraps once from the edge (the
-    /// search returned). Answers to any but the latest search are ignored.
-    pub fn on_result(
-        &mut self,
-        id: u32,
-        outcome: SearchOutcome,
-        edges: &SearchEdges,
-    ) -> Option<ClientMsg> {
+    /// revealed (`ScrollTo`). Nothing found, or a start that is gone, wraps
+    /// once: a search `At` a position searches again from the edge of the
+    /// text on that position's screen (the search returned). A search from
+    /// the edge that finds nothing, or answers `Gone` (the screen switched
+    /// since), says "No matches" and never searches the other screen.
+    /// Answers to any but the latest search are ignored.
+    pub fn on_result(&mut self, id: u32, outcome: SearchOutcome) -> Option<ClientMsg> {
         let p = self.search.filter(|p| p.id == id)?;
         self.search = None;
         match outcome {
             SearchOutcome::Found(range) => {
                 self.current = Some(range);
-                self.status = SearchStatus::Found { wrapped: p.wrapped };
+                self.status = SearchStatus::Found {
+                    wrapped: matches!(p.from, SearchFrom::Edge(_)),
+                };
                 Some(ClientMsg::ScrollTo {
                     term: self.term,
                     at: range.start,
@@ -335,17 +337,11 @@ impl SearchBar {
                 if outcome == SearchOutcome::Gone {
                     self.current = None;
                 }
-                let edge = match p.direction {
-                    Direction::Forward => edges.oldest,
-                    Direction::Backward => edges.newest,
-                };
-                // Once, and only if the search did not already start at the edge
-                // (a current match always lies inside it).
-                if !p.wrapped
-                    && (self.current.is_some() || p.from != edge)
+                if let SearchFrom::At(at) = p.from
                     && let Some(pattern) = self.pattern()
                 {
-                    return Some(self.send_search(pattern, p.direction, edge, true));
+                    let edge = SearchFrom::Edge(at.screen);
+                    return Some(self.send_search(pattern, p.direction, edge));
                 }
                 self.current = None;
                 self.status = SearchStatus::NotFound;

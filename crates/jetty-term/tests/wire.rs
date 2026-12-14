@@ -8,7 +8,8 @@ use std::fmt::Write as _;
 
 use jetty_protocol::{
     CaseMode, Direction, KeyCode, KeyEvent, KeyKind, KeyName, MouseEvent, MouseKind, PatternKind,
-    Pos, PosRange, RowBuilder, ScreenView, SearchQuery, ServerMsg, SpanKind, TermUpdate, write_msg,
+    Pos, PosRange, RowBuilder, ScreenView, SearchFrom, SearchQuery, ServerMsg, SpanKind,
+    TermUpdate, write_msg,
 };
 use jetty_term::{
     Chunk, DamageKind, QueryError, RawRows, Search, SearchError, TermState, encode_rows,
@@ -244,7 +245,7 @@ fn search_resumes_across_a_small_budget() {
     let from = *row_starts(&t).last().expect("rows");
     let q = query("L7", from, Direction::Backward);
     let compiled = Search::new(&q).expect("valid");
-    let (mut chunks, mut at) = (0, from);
+    let (mut chunks, mut at) = (0, SearchFrom::At(from));
     let found = loop {
         chunks += 1;
         match t.search_chunk(&compiled, at, 4).expect("held") {

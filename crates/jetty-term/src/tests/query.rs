@@ -38,3 +38,78 @@ fn viewport_text_follows_a_scrolled_viewport() {
     t.scroll_to_bottom();
     assert_ne!(t.viewport_text(), scrolled);
 }
+
+/// Searches `t` for `pattern` from `from` in `direction`, a budget of one row a chunk, resuming on each `More`:
+/// the match and how many chunks it took.
+fn search_by_row(
+    t: &crate::TermState,
+    pattern: &str,
+    from: jetty_protocol::SearchFrom,
+    direction: jetty_protocol::Direction,
+) -> (Option<jetty_protocol::PosRange>, usize) {
+    let mut query = jetty_protocol::SearchQuery::new(
+        jetty_protocol::WireText::try_new(pattern.to_owned()).expect("within the cap"),
+        jetty_protocol::Pos::default(),
+    );
+    query.from = from;
+    query.direction = direction;
+    let search = crate::Search::new(&query).expect("a valid pattern");
+    let (mut from, mut chunks) = (query.from, 0);
+    loop {
+        chunks += 1;
+        match t.search_chunk(&search, from, 1).expect("the edge is held") {
+            crate::Chunk::Done(found) => return (found, chunks),
+            crate::Chunk::More(next) => from = next,
+        }
+    }
+}
+
+#[test]
+fn search_chunk_from_the_edge_reaches_the_oldest_and_the_newest_cells() {
+    use jetty_protocol::{Direction, Pos, ScreenView, SearchFrom};
+    let mut t = term();
+    // Past the 1000 lines of history, so the oldest lines were dropped. Lines alternate `A…` and `B…`; the last two
+    // end in a `Y` and a `Z` in their last cell.
+    for i in 0..1100 {
+        let letter = if i % 2 == 0 { 'A' } else { 'B' };
+        feed(&mut t, &format!("{letter}{i}\r\n"));
+    }
+    feed(
+        &mut t,
+        &format!("{}Y\r\n{}Z", "-".repeat(19), "-".repeat(19)),
+    );
+    let oldest = t.oldest();
+    let mut starts = Vec::new();
+    t.row_starts(&mut starts);
+    let newest = *starts.last().expect("rows");
+    let edge = SearchFrom::Edge(ScreenView::Primary);
+
+    // Forward from the edge: the oldest line's first cell is searched, once. Of `A` and `B`, one starts the oldest
+    // line (found in the first chunk); the other starts the next line (found in the second, at its first cell).
+    let found_a = search_by_row(&t, "A", edge, Direction::Forward);
+    let found_b = search_by_row(&t, "B", edge, Direction::Forward);
+    let (first, second) = if found_a.1 == 1 {
+        (found_a, found_b)
+    } else {
+        (found_b, found_a)
+    };
+    assert_eq!(first, (Some(range(oldest, oldest)), 1));
+    let next = Pos::new(oldest.screen, oldest.line + 1, 0);
+    assert_eq!(second, (Some(range(next, next)), 2));
+
+    // Backward from the edge: the newest line's last cell is searched, once; the line before it in the next chunk.
+    let last_cell = Pos::new(newest.screen, newest.line, 19);
+    assert_eq!(
+        search_by_row(&t, "Z", edge, Direction::Backward),
+        (Some(range(last_cell, last_cell)), 1)
+    );
+    let line_before = Pos::new(newest.screen, newest.line - 1, 19);
+    assert_eq!(
+        search_by_row(&t, "Y", edge, Direction::Backward),
+        (Some(range(line_before, line_before)), 2)
+    );
+}
+
+fn range(start: jetty_protocol::Pos, end: jetty_protocol::Pos) -> jetty_protocol::PosRange {
+    jetty_protocol::PosRange::new(start, end)
+}

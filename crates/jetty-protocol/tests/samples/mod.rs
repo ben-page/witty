@@ -16,9 +16,9 @@ use jetty_protocol::{
     LaunchPlace, LaunchSpec, LayoutNode, LayoutView, LinkTargetView, LinkView, Modes, MouseEvent,
     MouseKind, MouseMode, NotificationView, NotifySourceView, OccasionView, OverviewRequest,
     OverviewTab, OverviewTerminal, OverviewView, OverviewWorkspace, PatternKind, Pos, PosRange,
-    Run, ScratchView, ScreenView, SearchOutcome, SearchQuery, ServerMsg, SessionId, SessionView,
-    SpanKind, SplitDir, StatusView, Style, TabId, TabView, TermUpdate, TerminalId, TerminalView,
-    UrgencyView, WindowId, WindowModeView, WireText, WorkspaceId, WorkspaceSummary,
+    Run, ScratchView, ScreenView, SearchFrom, SearchOutcome, SearchQuery, ServerMsg, SessionId,
+    SessionView, SpanKind, SplitDir, StatusView, Style, TabId, TabView, TermUpdate, TerminalId,
+    TerminalView, UrgencyView, WindowId, WindowModeView, WireText, WorkspaceId, WorkspaceSummary,
     WorkspaceTarget, WorkspaceView,
 };
 
@@ -1479,6 +1479,15 @@ wire_enum!(
     [
         ("Forward", 0, Direction::Forward => Direction::Forward),
         ("Backward", 1, Direction::Backward => Direction::Backward),
+    ]
+);
+
+wire_enum!(
+    search_from,
+    SearchFrom,
+    [
+        ("At", 0, SearchFrom::At(..) => SearchFrom::At(at(4, 3))),
+        ("Edge", 1, SearchFrom::Edge(..) => SearchFrom::Edge(ScreenView::Alternate)),
     ]
 );
 

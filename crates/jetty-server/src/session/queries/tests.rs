@@ -4,7 +4,7 @@ use std::time::{Duration, Instant};
 use crossbeam_channel::{Receiver, Sender, bounded, unbounded};
 use jetty_core::WindowId;
 use jetty_platform::{Stream, accept, connect_at, listen_at, set_read_timeout};
-use jetty_protocol::{FrameReader, Pos, SearchOutcome, SearchQuery, ServerMsg};
+use jetty_protocol::{FrameReader, Pos, SearchFrom, SearchOutcome, SearchQuery, ServerMsg};
 use jetty_term::EventBatch;
 use jetty_term::ports::SharedTerm;
 
@@ -380,7 +380,7 @@ fn long_search(t: TerminalId) -> (SharedTerm, Query) {
     let Ask::Search { request, mut query } = search(1) else {
         unreachable!("`search` asks a search");
     };
-    query.from = state.with(|s| crate::query::tests::whole_range(s)).end;
+    query.from = SearchFrom::At(state.with(|s| crate::query::tests::whole_range(s)).end);
     let ask = Ask::Search { request, query };
     let q = Query::new(t, Some(state.clone()), ask, 100);
     (state, q)

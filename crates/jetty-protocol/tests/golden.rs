@@ -16,10 +16,10 @@ use jetty_protocol::{
     HandoffRequest, KeyCode, KeyEvent, KeyKind, KeyName, LaunchCwd, LaunchPlace, LaunchSpec,
     LinkTargetView, LinkView, NotificationView, NotifySourceView, OccasionView, OverviewTab,
     OverviewTerminal, OverviewView, OverviewWorkspace, PROTO_VERSION, Pos, PosRange, Run,
-    ScratchView, ScreenView, SearchOutcome, SearchQuery, ServerMsg, SpanKind, StatusView, Style,
-    TabId, TabView, TermUpdate, TerminalId, TerminalView, UrgencyView, WindowModeView, WireChars,
-    WireName, WirePath, WireText, WireToken, WireVec, WorkspaceId, WorkspaceSummary,
-    WorkspaceTarget, WorkspaceView, flags, write_msg,
+    ScratchView, ScreenView, SearchFrom, SearchOutcome, SearchQuery, ServerMsg, SpanKind,
+    StatusView, Style, TabId, TabView, TermUpdate, TerminalId, TerminalView, UrgencyView,
+    WindowModeView, WireChars, WireName, WirePath, WireText, WireToken, WireVec, WorkspaceId,
+    WorkspaceSummary, WorkspaceTarget, WorkspaceView, flags, write_msg,
 };
 
 fn framed<T: serde::Serialize>(msg: &T) -> Vec<u8> {
@@ -41,8 +41,8 @@ fn assert_bytes<T: serde::Serialize>(msg: &T, want: &str) {
 }
 
 #[test]
-fn proto_version_is_29() {
-    assert_eq!(PROTO_VERSION, 29);
+fn proto_version_is_30() {
+    assert_eq!(PROTO_VERSION, 30);
 }
 
 #[test]
@@ -146,7 +146,7 @@ fn client_messages_are_pinned() {
             proto: PROTO_VERSION,
             client_version: "jetty".into(),
         },
-        "08 00 00 00 00 1d 05 6a 65 74 74 79",
+        "08 00 00 00 00 1e 05 6a 65 74 74 79",
     );
     // Appended in PROTO_VERSION 3: Attach is ClientMsg variant 20 (0x14),
     // ClaimDroppedTab variant 23 (0x17).
@@ -594,6 +594,21 @@ fn key_and_text_messages_are_pinned() {
 }
 
 #[test]
+fn a_search_from_the_edge_is_pinned() {
+    // PROTO_VERSION 30: `SearchFrom::Edge` (1) and the screen (alternate is 1), where `At` (0) puts a position.
+    let mut query = SearchQuery::new(WireText::cut("ab"), at(300, 5));
+    query.from = SearchFrom::Edge(ScreenView::Alternate);
+    assert_bytes(
+        &ClientMsg::Search {
+            term: TerminalId::from(7),
+            request: 4,
+            query,
+        },
+        "0b 00 00 00 2f 07 04 02 61 62 00 02 01 01 01",
+    );
+}
+
+#[test]
 fn query_messages_are_pinned() {
     let term = TerminalId::from(7);
     let range = PosRange::new(at(300, 5), at(300, 9));
@@ -616,14 +631,15 @@ fn query_messages_are_pinned() {
         },
         "0b 00 00 00 2e 07 03 00 ac 02 05 01 02 2d 5f",
     );
-    // The query is pattern, kind (literal), case (smart is 2), from, direction (backward is 1).
+    // The query is pattern, kind (literal), case (smart is 2), from, direction (backward is 1). `from` is a
+    // `SearchFrom`: `At` (0) and a position, or `Edge` (1) and a screen.
     assert_bytes(
         &ClientMsg::Search {
             term,
             request: 4,
             query: SearchQuery::new(WireText::cut("ab"), at(300, 5)),
         },
-        "0d 00 00 00 2f 07 04 02 61 62 00 02 00 ac 02 05 01",
+        "0e 00 00 00 2f 07 04 02 61 62 00 02 00 00 ac 02 05 01",
     );
     // ServerMsg variants 21 (0x15) and 22, after the Overview's four.
     assert_bytes(
@@ -666,7 +682,7 @@ fn query_messages_are_pinned() {
             query: SearchQuery::new(WireText::cut("ab"), at(300, 5)),
             within: range,
         },
-        "15 00 00 00 30 07 05 02 61 62 00 02 00 ac 02 05 01 00 ac 02 05 00 ac 02 09",
+        "16 00 00 00 30 07 05 02 61 62 00 02 00 00 ac 02 05 01 00 ac 02 05 00 ac 02 09",
     );
     assert_bytes(
         &ClientMsg::ScrollTo {

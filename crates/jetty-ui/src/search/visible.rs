@@ -2,7 +2,7 @@
 //! the answer goes stale. They share the bar's private fields and its request ids
 //! (`next_request`) with the one-match searches in `search.rs`.
 
-use jetty_protocol::{ClientMsg, Direction, Pos, PosRange};
+use jetty_protocol::{ClientMsg, Direction, Pos, PosRange, SearchFrom};
 
 use super::{SearchBar, SearchStatus};
 
@@ -57,7 +57,7 @@ impl SearchBar {
         Some(ClientMsg::SearchVisible {
             term: self.term,
             request: id,
-            query: self.query_from(pattern, first, Direction::Forward),
+            query: self.query_from(pattern, SearchFrom::At(first), Direction::Forward),
             within: PosRange::new(first, end),
         })
     }

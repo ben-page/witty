@@ -1,37 +1,26 @@
-//! Where a search starts and wraps ([`SearchEdges`]) and what the bar says about the last
+//! Where a search starts ([`SearchEdges`]) and what the bar says about the last
 //! search ([`SearchStatus`]): the match model, away from the bar that keeps it.
 
 use jetty_protocol::Pos;
 
-/// Where searches start and wrap, from the terminal's view.
+/// Where searches start, from the terminal's view. A search wraps from the
+/// edge of the text (`SearchFrom::Edge`), which the server knows: the bar
+/// needs no position for it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SearchEdges {
-    /// Where typing starts: the viewport's last row, at its last cell.
+    /// Where typing starts: the viewport's last row, past its last cell (so a
+    /// backward search includes that cell).
     pub start: Pos,
-    /// The newest text the client has seen: the last row of the latest live
-    /// update, at its last cell. A backward search wraps from here.
-    pub newest: Pos,
-    /// The oldest position the terminal still holds. A forward search wraps
-    /// from here.
-    pub oldest: Pos,
 }
 
 impl SearchEdges {
-    /// The edges of a view whose rows start at `row_starts`; `live_bottom`
-    /// is the last row start of the latest live update (see
-    /// [`crate::term_view::TermView::live_bottom`]), used only when it is on
-    /// the viewport's screen. `None` for a view with no rows.
+    /// The edges of a view whose rows start at `row_starts`; `None` for a view
+    /// with no rows.
     #[must_use]
-    pub fn of(row_starts: &[Pos], live_bottom: Option<Pos>, oldest: Pos) -> Option<Self> {
+    pub fn of(row_starts: &[Pos]) -> Option<Self> {
         let last = row_starts.last()?;
-        let start = Pos::new(last.screen, last.line, u32::MAX);
-        let newest = live_bottom
-            .filter(|b| b.screen == last.screen)
-            .map_or(start, |b| Pos::new(b.screen, b.line, u32::MAX));
         Some(Self {
-            start,
-            newest,
-            oldest,
+            start: Pos::new(last.screen, last.line, u32::MAX),
         })
     }
 }

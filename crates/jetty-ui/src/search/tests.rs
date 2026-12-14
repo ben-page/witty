@@ -1,6 +1,6 @@
 use super::*;
 use crate::test_events::{press_with, text};
-use jetty_protocol::{CaseMode, ScreenView};
+use jetty_protocol::{CaseMode, Pos, ScreenView, SearchFrom};
 
 fn t() -> TerminalId {
     TerminalId::from(4)
@@ -14,14 +14,20 @@ fn r(line: u64, from: u32, to: u32) -> PosRange {
     PosRange::new(p(line, from), p(line, to))
 }
 
-/// Scrolled back: the viewport ends at line 20, the newest line is 30.
+/// The viewport ends at line 20.
 fn edges() -> SearchEdges {
     SearchEdges {
         start: p(20, u32::MAX),
-        newest: p(30, u32::MAX),
-        oldest: p(2, 0),
     }
 }
+
+/// A search from `at`.
+fn at(at: Pos) -> SearchFrom {
+    SearchFrom::At(at)
+}
+
+/// The primary screen's edge, where a search on it wraps from.
+const EDGE: SearchFrom = SearchFrom::Edge(ScreenView::Primary);
 
 fn bar() -> SearchBar {
     SearchBar::new(t())
@@ -92,12 +98,9 @@ fn a_reopened_bar_ignores_the_old_bars_answers() {
     let mut bar = slot.open(t());
     let new = type_query(&mut bar, "y");
     assert!(new != old && new != old_v, "ids are not reused");
-    assert_eq!(bar.on_result(old, SearchOutcome::NotFound, &edges()), None);
+    assert_eq!(bar.on_result(old, SearchOutcome::NotFound), None);
     assert_eq!(bar.status, SearchStatus::Searching);
-    assert_eq!(
-        bar.on_result(old_v, SearchOutcome::Found(r(1, 0, 0)), &edges()),
-        None
-    );
+    assert_eq!(bar.on_result(old_v, SearchOutcome::Found(r(1, 0, 0))), None);
     let Some(ClientMsg::SearchVisible { request, .. }) = bar.visible_request(&rows, 5) else {
         panic!("expected a visible request");
     };
@@ -123,13 +126,13 @@ fn typing_searches_backward_from_the_bottom() {
     let mut b = bar();
     let (_, q) = searched(send(&mut b, &text("a")));
     assert_eq!(q.pattern, "a");
-    assert_eq!(q.from, edges().start);
+    assert_eq!(q.from, at(edges().start));
     assert_eq!(q.direction, Direction::Backward);
     assert_eq!(q.kind, PatternKind::Literal);
     assert_eq!(q.case, CaseMode::Smart);
     assert_eq!(b.status, SearchStatus::Searching);
     let (_, q) = searched(send(&mut b, &text("b")));
-    assert_eq!((q.pattern.as_str(), q.from), ("ab", edges().start));
+    assert_eq!((q.pattern.as_str(), q.from), ("ab", at(edges().start)));
     let (_, q) = searched(send(&mut b, &press_with(Key::Backspace, Modifiers::NONE)));
     assert_eq!(q.pattern, "a");
     assert_eq!(
@@ -148,17 +151,17 @@ fn typing_searches_backward_from_the_bottom() {
 fn enter_and_shift_enter_move_from_the_current_match() {
     let mut b = bar();
     let id = type_query(&mut b, "x");
-    b.on_result(id, SearchOutcome::Found(r(18, 4, 4)), &edges());
+    b.on_result(id, SearchOutcome::Found(r(18, 4, 4)));
     assert_eq!(b.current, Some(r(18, 4, 4)));
     assert_eq!(b.status, SearchStatus::Found { wrapped: false });
 
     let (id, q) = searched(send(&mut b, &press_with(Key::Enter, Modifiers::NONE)));
-    assert_eq!((q.direction, q.from), (Direction::Backward, p(18, 4)));
-    b.on_result(id, SearchOutcome::Found(r(9, 0, 0)), &edges());
+    assert_eq!((q.direction, q.from), (Direction::Backward, at(p(18, 4))));
+    b.on_result(id, SearchOutcome::Found(r(9, 0, 0)));
     assert_eq!(b.current, Some(r(9, 0, 0)));
 
     let (_, q) = searched(send(&mut b, &press_with(Key::Enter, Modifiers::SHIFT)));
-    assert_eq!((q.direction, q.from), (Direction::Forward, p(9, 0)));
+    assert_eq!((q.direction, q.from), (Direction::Forward, at(p(9, 0))));
     assert_eq!(q.pattern, "x");
 }
 
@@ -166,45 +169,44 @@ fn enter_and_shift_enter_move_from_the_current_match() {
 fn not_found_wraps_once_from_the_edge() {
     let mut b = bar();
     let id = type_query(&mut b, "x");
-    b.on_result(id, SearchOutcome::Found(r(18, 4, 4)), &edges());
+    b.on_result(id, SearchOutcome::Found(r(18, 4, 4)));
 
     // Backward from the current match finds nothing older: once more
-    // from the newest line.
+    // from the edge of the text, past the newest cell.
     let (id, _) = searched(send(&mut b, &press_with(Key::Enter, Modifiers::NONE)));
-    let (id, q) = search_of(b.on_result(id, SearchOutcome::NotFound, &edges()));
-    assert_eq!((q.direction, q.from), (Direction::Backward, edges().newest));
+    let (id, q) = search_of(b.on_result(id, SearchOutcome::NotFound));
+    assert_eq!((q.direction, q.from), (Direction::Backward, EDGE));
     assert_eq!(b.status, SearchStatus::Searching);
-    let shown = b.on_result(id, SearchOutcome::Found(r(27, 1, 1)), &edges());
+    let shown = b.on_result(id, SearchOutcome::Found(r(27, 1, 1)));
     assert!(matches!(shown, Some(ClientMsg::ScrollTo { .. })));
     assert_eq!(b.status, SearchStatus::Found { wrapped: true });
     assert_eq!(b.status.text(), "Wrapped");
     assert_eq!(b.current, Some(r(27, 1, 1)));
 
-    // Forward wraps from the oldest position, and only once.
+    // Forward wraps from the edge, before the oldest cell, and only once.
     let (id, _) = searched(send(&mut b, &press_with(Key::Enter, Modifiers::SHIFT)));
-    let (id, q) = search_of(b.on_result(id, SearchOutcome::NotFound, &edges()));
-    assert_eq!((q.direction, q.from), (Direction::Forward, edges().oldest));
-    assert_eq!(b.on_result(id, SearchOutcome::NotFound, &edges()), None);
+    let (id, q) = search_of(b.on_result(id, SearchOutcome::NotFound));
+    assert_eq!((q.direction, q.from), (Direction::Forward, EDGE));
+    assert_eq!(b.on_result(id, SearchOutcome::NotFound), None);
     assert_eq!((b.status, b.current), (SearchStatus::NotFound, None));
     assert_eq!(b.status.text(), "No matches");
 
-    // At the live bottom with no current match there is nothing to wrap to.
-    let live = SearchEdges {
-        start: edges().newest,
-        ..edges()
-    };
+    // At the live bottom with no current match the search still wraps once: past the viewport's last cell the
+    // screen may hold newer text, and the edge reaches it.
     let mut b = bar();
-    let (id, _) = searched(send_at(&mut b, &KeyUnit::lone(&text("q")), live));
-    assert_eq!(b.on_result(id, SearchOutcome::NotFound, &live), None);
+    let (id, _) = searched(send(&mut b, &text("q")));
+    let (id, q) = search_of(b.on_result(id, SearchOutcome::NotFound));
+    assert_eq!(q.from, EDGE);
+    assert_eq!(b.on_result(id, SearchOutcome::NotFound), None);
     assert_eq!(b.status, SearchStatus::NotFound);
 
     // Gone drops the current match, then behaves like NotFound.
     let mut b = bar();
     let id = type_query(&mut b, "x");
-    b.on_result(id, SearchOutcome::Found(r(18, 4, 4)), &edges());
+    b.on_result(id, SearchOutcome::Found(r(18, 4, 4)));
     let (id, _) = searched(send(&mut b, &press_with(Key::Enter, Modifiers::NONE)));
-    let (_, q) = search_of(b.on_result(id, SearchOutcome::Gone, &edges()));
-    assert_eq!(q.from, edges().newest);
+    let (_, q) = search_of(b.on_result(id, SearchOutcome::Gone));
+    assert_eq!(q.from, EDGE);
     assert_eq!(b.current, None);
 }
 
@@ -212,8 +214,8 @@ fn not_found_wraps_once_from_the_edge() {
 fn typing_while_scrolled_back_wraps_to_newer_text() {
     let mut b = bar();
     let id = type_query(&mut b, "x");
-    let (_, q) = search_of(b.on_result(id, SearchOutcome::NotFound, &edges()));
-    assert_eq!((q.direction, q.from), (Direction::Backward, edges().newest));
+    let (_, q) = search_of(b.on_result(id, SearchOutcome::NotFound));
+    assert_eq!((q.direction, q.from), (Direction::Backward, EDGE));
 }
 
 #[test]
@@ -225,8 +227,7 @@ fn bad_pattern_says_invalid() {
     assert_eq!(
         b.on_result(
             id,
-            SearchOutcome::BadPattern(jetty_protocol::WireText::cut("unclosed")),
-            &edges()
+            SearchOutcome::BadPattern(jetty_protocol::WireText::cut("unclosed"))
         ),
         None
     );
@@ -246,21 +247,12 @@ fn results_for_stale_ids_are_ignored() {
     let mut b = bar();
     let old = type_query(&mut b, "a");
     let new = type_query(&mut b, "b");
-    assert_eq!(
-        b.on_result(old, SearchOutcome::Found(r(5, 0, 0)), &edges()),
-        None
-    );
+    assert_eq!(b.on_result(old, SearchOutcome::Found(r(5, 0, 0))), None);
     assert_eq!((b.current, b.status), (None, SearchStatus::Searching));
-    assert!(
-        b.on_result(new, SearchOutcome::Found(r(6, 0, 1)), &edges())
-            .is_some()
-    );
+    assert!(b.on_result(new, SearchOutcome::Found(r(6, 0, 1))).is_some());
     assert_eq!(b.current, Some(r(6, 0, 1)));
     // A late duplicate of the answered one changes nothing.
-    assert_eq!(
-        b.on_result(new, SearchOutcome::Found(r(1, 0, 1)), &edges()),
-        None
-    );
+    assert_eq!(b.on_result(new, SearchOutcome::Found(r(1, 0, 1))), None);
     assert_eq!(b.current, Some(r(6, 0, 1)));
 
     // Visible matches: an answer for an older query is dropped.
@@ -397,7 +389,7 @@ fn alt_r_toggles_regex() {
     assert_eq!(q.kind, PatternKind::Literal);
     // The platform's text for Alt+R is not typed.
     let (_, q) = searched(send_typed(&mut b, &press_with(Key::R, Modifiers::ALT), "r"));
-    assert_eq!((q.kind, q.from), (PatternKind::Regex, edges().start));
+    assert_eq!((q.kind, q.from), (PatternKind::Regex, at(edges().start)));
     assert!(b.regex);
     assert_eq!(b.query(), "a.b");
     let (_, q) = searched(send(&mut b, &press_with(Key::R, Modifiers::ALT)));
@@ -409,7 +401,7 @@ fn found_asks_to_scroll_to_it() {
     let mut b = bar();
     let id = type_query(&mut b, "x");
     assert_eq!(
-        b.on_result(id, SearchOutcome::Found(r(12, 3, 5)), &edges()),
+        b.on_result(id, SearchOutcome::Found(r(12, 3, 5))),
         Some(ClientMsg::ScrollTo {
             term: t(),
             at: p(12, 3)
@@ -489,19 +481,92 @@ fn changed_rows_ask_for_the_visible_matches_again() {
 }
 
 #[test]
-fn edges_start_at_the_last_row_and_wrap_from_the_live_bottom() {
+fn edges_start_at_the_last_row() {
     let rows = [p(10, 0), p(11, 0)];
-    let e = SearchEdges::of(&rows, Some(p(40, 80)), p(1, 0)).unwrap();
+    let e = SearchEdges::of(&rows).unwrap();
     assert_eq!(e.start, p(11, u32::MAX));
-    assert_eq!(e.newest, p(40, u32::MAX));
-    assert_eq!(e.oldest, p(1, 0));
-    // No live update seen, or one on another screen: the viewport's end.
-    let e = SearchEdges::of(&rows, None, p(1, 0)).unwrap();
-    assert_eq!(e.newest, p(11, u32::MAX));
-    let alt = Pos::new(ScreenView::Alternate, 3, 0);
+    // One row: its end.
+    assert_eq!(SearchEdges::of(&rows[..1]).unwrap().start, p(10, u32::MAX));
+    assert_eq!(SearchEdges::of(&[]), None);
+}
+
+#[test]
+fn a_search_from_the_edge_that_finds_nothing_does_not_wrap_again() {
+    for last in [SearchOutcome::NotFound, SearchOutcome::Gone] {
+        for direction in [Modifiers::NONE, Modifiers::SHIFT] {
+            let mut b = bar();
+            let id = type_query(&mut b, "x");
+            b.on_result(id, SearchOutcome::Found(r(18, 4, 4)));
+            let (id, _) = searched(send(&mut b, &press_with(Key::Enter, direction)));
+            let (id, q) = search_of(b.on_result(id, SearchOutcome::NotFound));
+            assert_eq!(q.from, EDGE);
+            // `Gone` from the edge: the screen switched since; the bar never searches the other one.
+            assert_eq!(b.on_result(id, last.clone()), None, "{last:?}");
+            assert_eq!((b.status, b.current), (SearchStatus::NotFound, None));
+            assert_eq!(b.status.text(), "No matches");
+            // A repeated answer to it sends nothing either.
+            assert_eq!(b.on_result(id, SearchOutcome::NotFound), None);
+        }
+    }
+}
+
+#[test]
+fn gone_after_a_current_match_wraps_once_from_the_edge() {
+    let mut b = bar();
+    let id = type_query(&mut b, "x");
+    b.on_result(id, SearchOutcome::Found(r(18, 4, 4)));
+    let (id, _) = searched(send(&mut b, &press_with(Key::Enter, Modifiers::SHIFT)));
+    let (id, q) = search_of(b.on_result(id, SearchOutcome::Gone));
+    assert_eq!((q.direction, q.from), (Direction::Forward, EDGE));
+    assert_eq!((b.status, b.current), (SearchStatus::Searching, None));
     assert_eq!(
-        SearchEdges::of(&rows, Some(alt), p(1, 0)).unwrap().newest,
-        p(11, u32::MAX)
+        b.on_result(id, SearchOutcome::Found(r(3, 0, 0))),
+        Some(ClientMsg::ScrollTo {
+            term: t(),
+            at: p(3, 0)
+        })
     );
-    assert_eq!(SearchEdges::of(&[], None, p(1, 0)), None);
+    assert_eq!(b.status, SearchStatus::Found { wrapped: true });
+}
+
+#[test]
+fn the_wrap_names_the_screen_the_search_started_on() {
+    let alt = SearchEdges {
+        start: Pos::new(ScreenView::Alternate, 4, u32::MAX),
+    };
+    let mut b = bar();
+    let (id, q) = searched(send_at(&mut b, &KeyUnit::lone(&text("x")), alt));
+    assert_eq!(q.from, at(alt.start));
+    let (_, q) = search_of(b.on_result(id, SearchOutcome::NotFound));
+    assert_eq!(q.from, SearchFrom::Edge(ScreenView::Alternate));
+
+    // From a current match: its screen.
+    let mut b = bar();
+    let (id, _) = searched(send_at(&mut b, &KeyUnit::lone(&text("x")), alt));
+    let found = PosRange::new(
+        Pos::new(ScreenView::Alternate, 2, 1),
+        Pos::new(ScreenView::Alternate, 2, 1),
+    );
+    b.on_result(id, SearchOutcome::Found(found));
+    let (id, _) = searched(send(&mut b, &press_with(Key::Enter, Modifiers::NONE)));
+    let (_, q) = search_of(b.on_result(id, SearchOutcome::NotFound));
+    assert_eq!(q.from, SearchFrom::Edge(ScreenView::Alternate));
+}
+
+#[test]
+fn an_answer_to_a_superseded_search_sends_nothing() {
+    let mut b = bar();
+    let first = type_query(&mut b, "x");
+    // Wrapped: the first search's id is superseded by the wrap's.
+    let (wrap, _) = search_of(b.on_result(first, SearchOutcome::NotFound));
+    assert_eq!(b.on_result(first, SearchOutcome::NotFound), None);
+    assert_eq!(b.on_result(first, SearchOutcome::Gone), None);
+    assert_eq!(b.status, SearchStatus::Searching);
+    // Typed again: the wrap is superseded too.
+    let next = type_query(&mut b, "y");
+    assert_eq!(b.on_result(wrap, SearchOutcome::NotFound), None);
+    assert_eq!(b.on_result(wrap, SearchOutcome::Found(r(5, 0, 0))), None);
+    assert_eq!((b.status, b.current), (SearchStatus::Searching, None));
+    let (_, q) = search_of(b.on_result(next, SearchOutcome::NotFound));
+    assert_eq!((q.pattern.as_str(), q.from), ("xy", EDGE));
 }

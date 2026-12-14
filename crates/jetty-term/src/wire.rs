@@ -110,11 +110,24 @@ pub(crate) fn to_wire(p: Position) -> Pos {
 /// The engine's position for the wire's. A forged position names nothing; queries answer `Gone`.
 #[must_use]
 pub(crate) fn from_wire(p: Pos) -> Position {
-    let screen = match p.screen {
+    Position::new(screen_kind(p.screen), p.line, p.offset)
+}
+
+/// The engine's search start for the wire's.
+#[must_use]
+pub(crate) fn search_from(from: jetty_protocol::SearchFrom) -> jetty_vt::SearchFrom {
+    match from {
+        jetty_protocol::SearchFrom::At(at) => jetty_vt::SearchFrom::At(from_wire(at)),
+        jetty_protocol::SearchFrom::Edge(screen) => jetty_vt::SearchFrom::Edge(screen_kind(screen)),
+    }
+}
+
+/// The engine's screen for the wire's.
+fn screen_kind(screen: ScreenView) -> ScreenKind {
+    match screen {
         ScreenView::Primary => ScreenKind::Primary,
         ScreenView::Alternate => ScreenKind::Alternate,
-    };
-    Position::new(screen, p.line, p.offset)
+    }
 }
 
 /// The engine's span kind for the wire's.

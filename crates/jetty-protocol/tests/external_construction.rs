@@ -9,8 +9,8 @@ use jetty_protocol::{
     KeyName, LaunchCwd, LaunchPlace, LaunchSpec, LayoutNode, LayoutView, LinkTargetView, LinkView,
     Modes, MouseEvent, MouseKind, MouseMode, NotificationView, NotifySourceView, OccasionView,
     OverviewTab, OverviewTerminal, OverviewView, OverviewWorkspace, PatternKind, Pos, PosRange,
-    Run, ScratchView, ScreenView, SearchQuery, ServerMsg, SessionId, SessionView, StatusView,
-    Style, TabId, TabView, TermUpdate, TerminalId, TerminalView, UrgencyView, WindowId,
+    Run, ScratchView, ScreenView, SearchFrom, SearchQuery, ServerMsg, SessionId, SessionView,
+    StatusView, Style, TabId, TabView, TermUpdate, TerminalId, TerminalView, UrgencyView, WindowId,
     WindowModeView, WorkspaceId, WorkspaceSummary, WorkspaceView, flags,
 };
 
@@ -323,8 +323,19 @@ fn client_builds_keys_mice_selections_and_searches() {
                 pattern: jetty_protocol::WireText::cut("a+"),
                 kind: PatternKind::Regex,
                 case: CaseMode::Insensitive,
-                from: pos(4, 0),
+                from: SearchFrom::At(pos(4, 0)),
                 direction: Direction::Forward,
+            },
+        },
+        ClientMsg::Search {
+            term: TerminalId(1),
+            request: 2,
+            query: SearchQuery {
+                pattern: jetty_protocol::WireText::cut("a+"),
+                kind: PatternKind::Literal,
+                case: CaseMode::Smart,
+                from: SearchFrom::Edge(ScreenView::Primary),
+                direction: Direction::Backward,
             },
         },
     ];

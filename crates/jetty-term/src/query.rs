@@ -4,9 +4,9 @@
 //! caller can drop the terminal's lock between chunks.
 
 use jetty_core::{RawLink, detect_link};
-use jetty_protocol::{Pos, PosRange, SearchQuery, SpanKind};
+use jetty_protocol::{Pos, PosRange, SearchFrom, SearchQuery, SpanKind};
 use jetty_vt::{
-    CellKind, LineText, Point, Position, RangeStep, SearchFrom, SearchStep, TextProgress, TextShape,
+    CellKind, LineText, Point, Position, RangeStep, SearchStep, TextProgress, TextShape,
 };
 
 use crate::events::cwd;
@@ -16,14 +16,15 @@ use crate::wire::{self, from_wire, span_kind, to_wire};
 /// How far a chunked query got.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[must_use]
-pub enum Chunk<T> {
+pub enum Chunk<T, M = Pos> {
     /// The query finished.
     Done(T),
-    /// The budget ran out. Call again from this position.
+    /// The budget ran out. Call again from here.
     ///
     /// A text query resumes as `PosRange::new(position, end)` with `end` the later of the original range's
-    /// endpoints, and the same `block`; a search resumes with the position as its `from`.
-    More(Pos),
+    /// endpoints, and the same `block`; a search resumes with this as its `from` (always [`SearchFrom::At`] a
+    /// position).
+    More(M),
 }
 
 /// Why a position could not be answered.
@@ -285,22 +286,22 @@ impl TermState {
     ///
     /// # Errors
     ///
-    /// [`QueryError`] when `from` is gone or on the other screen.
+    /// [`QueryError`] when `from` is gone or on the other screen (an `Edge` of the inactive screen too).
     pub fn search_chunk(
         &self,
         search: &Search,
-        from: Pos,
+        from: SearchFrom,
         budget: usize,
-    ) -> Result<Chunk<Option<PosRange>>, QueryError> {
+    ) -> Result<Chunk<Option<PosRange>, SearchFrom>, QueryError> {
         let step = self.term.search(
             &search.inner,
-            SearchFrom::At(from_wire(from)),
+            wire::search_from(from),
             search.direction,
             budget,
         )?;
         Ok(match step {
             SearchStep::Found(range) => Chunk::Done(Some(range_of(range))),
-            SearchStep::More(at) => Chunk::More(to_wire(at)),
+            SearchStep::More(at) => Chunk::More(SearchFrom::At(to_wire(at))),
             SearchStep::NotFound => Chunk::Done(None),
         })
     }

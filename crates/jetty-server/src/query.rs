@@ -10,8 +10,8 @@
 
 use jetty_core::TerminalId;
 use jetty_protocol::{
-    MAX_VISIBLE_MATCHES, Pos, PosRange, SearchOutcome, SearchQuery, ServerMsg, SpanKind, WireText,
-    WireVec,
+    MAX_VISIBLE_MATCHES, Pos, PosRange, SearchFrom, SearchOutcome, SearchQuery, ServerMsg,
+    SpanKind, WireText, WireVec,
 };
 use jetty_term::ports::SharedTerm;
 use jetty_term::{Chunk, LineText, Search, SearchError, TermState};
@@ -82,7 +82,7 @@ enum Work {
     /// The pattern is not compiled yet.
     Search { query: SearchQuery },
     /// Searching on from `from`.
-    Searching { search: Search, from: Pos },
+    Searching { search: Search, from: SearchFrom },
     /// The pattern is not compiled yet.
     Visible {
         query: SearchQuery,

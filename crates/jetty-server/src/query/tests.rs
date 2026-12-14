@@ -3,7 +3,9 @@ use std::ops::Deref;
 use std::time::Instant;
 
 use jetty_core::TerminalId;
-use jetty_protocol::{PatternKind, Pos, PosRange, SearchOutcome, SearchQuery, ServerMsg, SpanKind};
+use jetty_protocol::{
+    PatternKind, Pos, PosRange, SearchFrom, SearchOutcome, SearchQuery, ServerMsg, SpanKind,
+};
 use jetty_term::ports::SharedTerm;
 use jetty_term::{EventBatch, TermState};
 
@@ -129,7 +131,11 @@ fn a_query_step_visits_one_chunk() {
     });
     assert_eq!(q.prepare(), None);
     assert_eq!(q.step(&Guard::take(&state, &live)), None, "not done");
-    let Work::Searching { from: next, .. } = &q.work else {
+    let Work::Searching {
+        from: SearchFrom::At(next),
+        ..
+    } = &q.work
+    else {
         panic!("searching");
     };
     let moved = from.line - next.line;
@@ -459,4 +465,32 @@ fn an_unprepared_search_is_answered_empty_without_compiling() {
         q.step(&Guard::take(&state, &live)),
         Some(Answer::Matches(Vec::new()))
     );
+}
+
+#[test]
+fn a_search_from_the_edge_finds_the_oldest_cell_and_answers_gone_on_the_other_screen() {
+    let mut state = with_history(2000);
+    let oldest = state.oldest();
+    let from_edge = |screen| {
+        let mut q = SearchQuery::new(
+            jetty_protocol::WireText::try_new("line".to_owned()).expect("within the cap"),
+            Pos::default(),
+        );
+        q.from = SearchFrom::Edge(screen);
+        q.direction = jetty_protocol::Direction::Forward;
+        Ask::Search {
+            request: 1,
+            query: q,
+        }
+    };
+    let found = PosRange::new(oldest, Pos::new(oldest.screen, oldest.line, 3));
+    let mut q = query(from_edge(jetty_protocol::ScreenView::Primary));
+    assert_eq!(
+        run(&mut q, &state).0,
+        Answer::Search(SearchOutcome::Found(found))
+    );
+    // The alternate screen is active: the primary screen's edge is not searched.
+    state.feed(b"\x1b[?1049h", Instant::now(), &mut EventBatch::new());
+    let mut q = query(from_edge(jetty_protocol::ScreenView::Primary));
+    assert_eq!(run(&mut q, &state).0, Answer::Search(SearchOutcome::Gone));
 }

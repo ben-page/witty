@@ -48,7 +48,7 @@ pub use messages::{
 };
 pub use positions::{Pos, PosRange, ScreenView, SpanKind};
 pub use row::{Color, DecodedCell, EncodedRow, RowBuilder, Run, Style, decode_row, flags};
-pub use search::{CaseMode, Direction, PatternKind, SearchOutcome, SearchQuery};
+pub use search::{CaseMode, Direction, PatternKind, SearchFrom, SearchOutcome, SearchQuery};
 pub use version::{SUPPORTED_PROTOS, accepts, pick_proto};
 
 /// Protocol version exchanged in `Hello` / `Welcome`. Bumped on every wire
@@ -109,4 +109,5 @@ pub use version::{SUPPORTED_PROTOS, accepts, pick_proto};
 /// - 28: Jetty mode, app-wide: `ClientMsg::SetJettyMode` and `ServerMsg::JettyMode`.
 /// - 29: the Overview's older-build terminals (`OverviewView::older`, `ClientMsg::EndOlderTerminal`) are removed
 ///   (#515); the variants after it are renumbered one lower.
-pub const PROTO_VERSION: u32 = 29;
+/// - 30: `SearchQuery::from` is a `SearchFrom`: `Edge` searches from the end of the text the direction starts at.
+pub const PROTO_VERSION: u32 = 30;

@@ -85,11 +85,10 @@ impl ClientApp {
     /// Takes the answer to a search (and sends the wrap or the reveal it
     /// asks for).
     pub(super) fn search_result(&mut self, term: TerminalId, request: u32, outcome: SearchOutcome) {
-        let edges = edges_of(self.mirror.term(term));
         let Some(bar) = self.mode.search_mut().filter(|b| b.term == term) else {
             return;
         };
-        if let Some(msg) = bar.on_result(request, outcome, &edges) {
+        if let Some(msg) = bar.on_result(request, outcome) {
             self.send(msg);
         }
     }
@@ -226,14 +225,12 @@ pub(super) fn pending_paste_after(
     }
 }
 
-/// Where searches in `view` start and wrap; a view with no screen yet gives
-/// the default position for each (the server answers `NotFound` or `Gone`).
+/// Where searches in `view` start; a view with no screen yet gives the
+/// default position (the server answers `NotFound` or `Gone`).
 fn edges_of(view: Option<&TermView>) -> SearchEdges {
-    view.and_then(|v| SearchEdges::of(&v.row_starts, v.live_bottom, v.oldest))
+    view.and_then(|v| SearchEdges::of(&v.row_starts))
         .unwrap_or(SearchEdges {
             start: Pos::default(),
-            newest: Pos::default(),
-            oldest: Pos::default(),
         })
 }
 
@@ -297,7 +294,7 @@ mod tests {
         else {
             panic!("typing searches");
         };
-        let _ = bar.on_result(request, SearchOutcome::Found(at), &input.edges);
+        let _ = bar.on_result(request, SearchOutcome::Found(at));
         assert_eq!(bar.current(), Some(at));
     }
 
@@ -382,11 +379,7 @@ mod tests {
             panic!("expected a visible request");
         };
         bar.on_matches(request, &[PosRange::new(p(8, 1), p(8, 2))]);
-        let _ = bar.on_result(
-            id,
-            SearchOutcome::Found(PosRange::new(p(8, 1), p(8, 2))),
-            &input.edges,
-        );
+        let _ = bar.on_result(id, SearchOutcome::Found(PosRange::new(p(8, 1), p(8, 2))));
 
         // Output elsewhere keeps the current match; any changed row asks again.
         let u = update(false, &[(0, "abcdX")]);
@@ -442,7 +435,7 @@ mod tests {
                 panic!("typing searches");
             };
             let id = search_id(Some(m));
-            let _ = bar.on_result(id, SearchOutcome::Found(gh), &input.edges);
+            let _ = bar.on_result(id, SearchOutcome::Found(gh));
             if wrapped {
                 // Enter finds nothing older: the search wraps to the bottom
                 // and finds the same match.
@@ -451,8 +444,8 @@ mod tests {
                     panic!("Enter searches");
                 };
                 let id = search_id(Some(m));
-                let id = search_id(bar.on_result(id, SearchOutcome::NotFound, &input.edges));
-                let _ = bar.on_result(id, SearchOutcome::Found(gh), &input.edges);
+                let id = search_id(bar.on_result(id, SearchOutcome::NotFound));
+                let _ = bar.on_result(id, SearchOutcome::Found(gh));
             }
             assert_eq!(bar.status, SearchStatus::Found { wrapped });
 

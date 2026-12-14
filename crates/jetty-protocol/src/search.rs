@@ -1,6 +1,6 @@
 //! Search requests and their answers.
 
-use crate::positions::{Pos, PosRange};
+use crate::positions::{Pos, PosRange, ScreenView};
 use crate::{MAX_SEARCH_ERROR, MAX_SEARCH_PATTERN, WireText};
 use serde::{Deserialize, Serialize};
 
@@ -36,6 +36,17 @@ pub enum Direction {
     Backward,
 }
 
+/// Where a search starts.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SearchFrom {
+    /// At a position, which the search excludes: a match begins after it going forward and before it going
+    /// backward. A position past its row's last cell is after that cell, so a backward search includes the cell.
+    At(Pos),
+    /// At the edge of a screen's text, outside it: before its oldest cell going forward and after its newest going
+    /// backward, so the search includes that cell. A screen that is not the active one answers `Gone`.
+    Edge(ScreenView),
+}
+
 /// A search over a terminal's text.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct SearchQuery {
@@ -45,21 +56,23 @@ pub struct SearchQuery {
     pub kind: PatternKind,
     /// Whether case matters.
     pub case: CaseMode,
-    /// Where the search starts; a match begins after it going forward and before it going backward.
-    pub from: Pos,
+    /// Where the search starts: [`SearchFrom::At`] a position (a match begins after it going forward and before
+    /// it going backward; past its row's last cell is after that cell), or [`SearchFrom::Edge`] of a screen's
+    /// text (the end the direction starts at, so the cell there is included).
+    pub from: SearchFrom,
     /// Which way to search.
     pub direction: Direction,
 }
 
 impl SearchQuery {
-    /// A literal, smart-case, backward search for `pattern` from `from`.
+    /// A literal, smart-case, backward search for `pattern` [`At`](SearchFrom::At) `from`.
     #[must_use]
     pub fn new(pattern: WireText<MAX_SEARCH_PATTERN>, from: Pos) -> Self {
         Self {
             pattern,
             kind: PatternKind::default(),
             case: CaseMode::default(),
-            from,
+            from: SearchFrom::At(from),
             direction: Direction::default(),
         }
     }

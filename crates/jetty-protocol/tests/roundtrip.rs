@@ -162,6 +162,7 @@ macro_rules! every_enum {
         $check(&samples::pattern_kind());
         $check(&samples::case_mode());
         $check(&samples::direction());
+        $check(&samples::search_from());
         $check(&samples::search_outcome());
         $check(&samples::link_target_view());
         $check(&samples::key_kind());

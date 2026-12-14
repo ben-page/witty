@@ -40,11 +40,6 @@ pub struct TermView {
     pub row_starts: Vec<Pos>,
     /// The oldest position the terminal's screen still holds.
     pub oldest: Pos,
-    /// The last row start of the latest update shown at the live bottom
-    /// (`viewport_offset == 0`), at its last cell (`offset: u32::MAX`, which
-    /// the server clamps to the row's end): the newest text this client has
-    /// seen, where a backward search wraps from. `None` until such an update.
-    pub live_bottom: Option<Pos>,
     /// Decode buffer, reused so a row update allocates nothing.
     scratch: Vec<DecodedCell>,
     /// Rows a full update carried (reused).
@@ -125,11 +120,6 @@ impl TermView {
             self.row_starts.clone_from(starts);
         }
         self.oldest = u.oldest;
-        if u.viewport_offset == 0
-            && let Some(last) = self.row_starts.last()
-        {
-            self.live_bottom = Some(Pos::new(last.screen, last.line, u32::MAX));
-        }
         self.overlay.draw(&mut self.grid, u.cursor);
     }
 

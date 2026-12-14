@@ -411,7 +411,6 @@ fn an_update_without_row_starts_keeps_the_last() {
     v.apply(&u);
     assert_eq!(v.row_starts, starts());
     assert_eq!(v.pos_at(Cell { row: 2, col: 1 }), Some(p(8, 1)));
-    assert_eq!(v.live_bottom, Some(p(8, u32::MAX)));
     // A client with none yet (a first update was lost) has none to keep:
     // positions are unknown, not made up.
     let mut fresh = TermView::default();
@@ -434,29 +433,6 @@ fn a_selection_survives_an_update_without_row_starts() {
     assert!(!v.selection_survives(&s, &u), "edited under it");
     let click = sel(p(7, 1), p(7, 1), SelKind::Cell);
     assert!(v.selection_survives(&click, &u));
-}
-
-#[test]
-fn live_bottom_follows_live_updates_only() {
-    let mut v = view_with(&["abcde", "fghij", "klmno"]);
-    assert_eq!(v.live_bottom, Some(p(8, u32::MAX)));
-    // Scrolled back: the live bottom stays where it was last seen.
-    let mut u = next(&[]);
-    u.viewport_offset = 4;
-    u.row_starts = Some(vec![p(3, 0), p(4, 0), p(5, 0)]);
-    v.apply(&u);
-    assert_eq!(v.live_bottom, Some(p(8, u32::MAX)));
-    // Back at the bottom, after more output.
-    let mut u = next(&[]);
-    u.row_starts = Some(vec![p(9, 0), p(9, 5), p(10, 5)]);
-    v.apply(&u);
-    assert_eq!(v.live_bottom, Some(p(10, u32::MAX)));
-    // Never live yet: unknown.
-    let mut v = TermView::default();
-    let mut u = next(&[]);
-    u.viewport_offset = 1;
-    v.apply(&u);
-    assert_eq!(v.live_bottom, None);
 }
 
 #[test]
