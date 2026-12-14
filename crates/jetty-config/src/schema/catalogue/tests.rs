@@ -292,7 +292,11 @@ fn empty_font_and_profile_mean_the_default() {
         assert_eq!(s, Settings::default(), "{key}");
         assert_eq!(
             e.edit(&str_value("")),
-            SettingEdit { key, value: None },
+            SettingEdit {
+                key,
+                value: None,
+                profile: None
+            },
             "{key}: empty removes the key"
         );
     }
@@ -726,7 +730,11 @@ fn the_editor_template_matches_the_loader() {
 
 #[test]
 fn empty_lists_and_automatic_remove_the_key() {
-    let none = |key| SettingEdit { key, value: None };
+    let none = |key| SettingEdit {
+        key,
+        value: None,
+        profile: None,
+    };
     for key in ["font.fallbacks", "shell"] {
         assert_eq!(entry(key).unwrap().edit(&list(&[])), none(key), "{key}");
     }

@@ -419,11 +419,15 @@ fn write_each(
     (unlocked, errors)
 }
 
-/// Keeps the last edit of each key, in the order the keys first appeared.
+/// Keeps the last edit of each key (of each profile's, for a profile's key),
+/// in the order the keys first appeared.
 fn coalesce(edits: Vec<SettingEdit>) -> Vec<SettingEdit> {
     let mut out: Vec<SettingEdit> = Vec::new();
     for e in edits {
-        match out.iter_mut().find(|o| o.key == e.key) {
+        match out
+            .iter_mut()
+            .find(|o| o.key == e.key && o.profile == e.profile)
+        {
             Some(slot) => *slot = e,
             None => out.push(e),
         }

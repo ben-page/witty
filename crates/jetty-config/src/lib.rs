@@ -39,6 +39,6 @@ pub use schema::{
     TAB_MAX_WIDTH_DEFAULT, TAB_MAX_WIDTH_MAX, TAB_MAX_WIDTH_MIN, TOP_MENU_LETTERS, TabPosition,
     TabSettings, TabStyle, TopMenuLetter, TraySettings, WindowMode, WindowSettings,
     WorkspaceSettings, bindings, check_chord, chord_spelling, default_bindings, default_profiles,
-    edit_text, entries, entry, join_command, menu_chord_holders, menu_chord_menu, parse_chord,
-    profile_bindings, scheme, split_command,
+    edit_text, entries, entry, join_command, key_edit, menu_chord_holders, menu_chord_menu,
+    parse_chord, profile_bindings, scheme, set_action_chord, set_profile_shortcut, split_command,
 };

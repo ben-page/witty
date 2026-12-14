@@ -30,7 +30,10 @@ pub(crate) use edit::COMMENTED;
 pub(crate) use edit::test_support;
 pub use edit::{SettingEdit, SettingValue, edit_text};
 pub use file_read::{FileRead, SaveOutcome};
-pub use keys::{Action, Chord, bindings, chord_spelling, default_bindings, parse_chord};
+pub use keys::{
+    Action, Chord, bindings, chord_spelling, default_bindings, key_edit, parse_chord,
+    set_action_chord,
+};
 pub use links::LinksSettings;
 pub use menu_chords::{REFUSED_TOP_LETTERS, TOP_MENU_LETTERS, TopMenuLetter, menu_chord_menu};
 pub use notifications::{NotificationSettings, NotifyWhen, TraySettings};
@@ -38,7 +41,7 @@ pub use panes::{DEFAULT_UNFOCUSED_DIM, PaneSettings};
 pub use paste::{MAX_CONFIRM_OVER_KIB, PasteSettings};
 pub use profiles::{
     MAX_PROFILE_AGENT, MAX_PROFILE_ARGS, MAX_PROFILE_ENV, MAX_PROFILE_TEXT, Profile, ProfileCwd,
-    ProfileSplit, default_profiles, profile_bindings,
+    ProfileSplit, default_profiles, profile_bindings, set_profile_shortcut,
 };
 pub use schemes::{SCHEME_NAMES, scheme};
 pub use selection::{DEFAULT_WORD_CHARS, MAX_WORD_CHARS_BYTES, SelectionSettings};

@@ -3,6 +3,7 @@
 use std::str::FromStr;
 
 use crate::ConfigError;
+use crate::schema::edit::{SettingEdit, SettingValue};
 use crate::schema::settings::KeyOverrides;
 
 macro_rules! actions {
@@ -22,6 +23,13 @@ macro_rules! actions {
             #[must_use]
             pub fn name(self) -> &'static str {
                 match self { $(Action::$variant => $name,)* }
+            }
+
+            /// The action's dotted key in the config file, `"keys.<name>"`:
+            /// the key a [`SettingEdit`] of its chord names.
+            #[must_use]
+            pub fn key_path(self) -> &'static str {
+                match self { $(Action::$variant => concat!("keys.", $name),)* }
             }
         }
 
@@ -447,9 +455,97 @@ pub fn bindings(overrides: &KeyOverrides) -> Result<Vec<(Chord, Action)>, Config
     }
 }
 
+/// Gives `action` the chord `chord` in `keys` (`None`: unbound), by the save
+/// rule: a chord equal to the action's default removes its override; `None`
+/// overrides with `"none"`, unless the action is unbound by default too (then
+/// the override goes).
+pub fn set_action_chord(keys: &mut KeyOverrides, action: Action, chord: Option<&Chord>) {
+    match override_text(action, chord) {
+        Some(text) => keys.0.insert(action.name().to_owned(), text),
+        None => keys.0.remove(action.name()),
+    };
+}
+
+/// The file edit that gives `action` the chord `chord` (`None`: unbound), by
+/// the same rule as [`set_action_chord`]: a `value` of `None` removes the
+/// action's line from `[keys]`.
+#[must_use]
+pub fn key_edit(action: Action, chord: Option<&Chord>) -> SettingEdit {
+    SettingEdit {
+        key: action.key_path(),
+        value: override_text(action, chord).map(SettingValue::Str),
+        profile: None,
+    }
+}
+
+/// The `[keys]` override that gives `action` the chord `chord` (`None`:
+/// unbound), or `None` when the action's default already does.
+fn override_text(action: Action, chord: Option<&Chord>) -> Option<String> {
+    let default = default_bindings()
+        .into_iter()
+        .find(|(_, a)| *a == action)
+        .map(|(c, _)| c);
+    if chord == default.as_ref() {
+        return None;
+    }
+    Some(chord.map_or_else(|| "none".to_owned(), chord_spelling))
+}
+
+/// The save rule's cases, shared with the edit's tests: an action, the chord
+/// asked for, and the override the rule gives (`None`: no line).
+#[cfg(test)]
+pub(crate) fn save_rule_cases() -> Vec<(Action, Option<Chord>, Option<&'static str>)> {
+    let c = |s: &str| Some(parse_chord(s).unwrap());
+    vec![
+        // The default chord: no line.
+        (Action::NewTab, c("ctrl+shift+t"), None),
+        // Unbinding a bound action.
+        (Action::Paste, None, Some("none")),
+        // Unbinding an action unbound by default: no line.
+        (Action::PasteRaw, None, None),
+        // Another chord.
+        (Action::Find, c("ctrl+alt+f"), Some("ctrl+alt+f")),
+    ]
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn key_path_is_keys_dot_name() {
+        for a in Action::ALL {
+            assert_eq!(a.key_path(), format!("keys.{}", a.name()));
+        }
+    }
+
+    #[test]
+    fn set_action_chord_follows_the_save_rule() {
+        for (action, chord, text) in save_rule_cases() {
+            let mut keys = KeyOverrides::default();
+            set_action_chord(&mut keys, action, chord.as_ref());
+            assert_eq!(
+                keys.0.get(action.name()).map(String::as_str),
+                text,
+                "{}",
+                action.name()
+            );
+            let bound = bindings(&keys)
+                .unwrap()
+                .into_iter()
+                .find(|(_, a)| *a == action)
+                .map(|(c, _)| c);
+            assert_eq!(bound, chord, "{}", action.name());
+        }
+        // A set back to the default removes an earlier override.
+        let mut keys = ov(&[("find", "ctrl+alt+f")]);
+        set_action_chord(
+            &mut keys,
+            Action::Find,
+            Some(&parse_chord("ctrl+shift+f").unwrap()),
+        );
+        assert_eq!(keys, KeyOverrides::default());
+    }
 
     fn ov(pairs: &[(&str, &str)]) -> KeyOverrides {
         let mut o = KeyOverrides::default();

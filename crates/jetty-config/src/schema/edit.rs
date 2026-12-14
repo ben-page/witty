@@ -3,7 +3,7 @@
 
 use std::path::Path;
 
-use toml_edit::{DocumentMut, Item, Table, Value};
+use toml_edit::{DocumentMut, Item, Table, TableLike, Value};
 
 use crate::ConfigError;
 use crate::schema::settings::{Settings, line_col, parse};
@@ -50,11 +50,27 @@ impl SettingValue {
 #[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct SettingEdit {
-    /// A dotted path: `"scrollback_lines"` (top level) or `"font.size_px"`
-    /// (a table's key).
+    /// A dotted path: `"scrollback_lines"` (top level), `"font.size_px"`
+    /// (a table's key) or, with `profile`, `"profiles.shortcut"`.
     pub key: &'static str,
     /// The new value; `None` removes the key.
     pub value: Option<SettingValue>,
+    /// The `[[profiles]]` table the edit is in, by its `name`; `None` for any
+    /// other edit. Set by [`SettingEdit::in_profile`].
+    pub profile: Option<String>,
+}
+
+impl SettingEdit {
+    /// An edit of `key` (`"profiles.shortcut"`) in the `[[profiles]]` table
+    /// whose `name` is `profile`: `value` sets it, `None` removes it.
+    #[must_use]
+    pub fn in_profile(profile: &str, key: &'static str, value: Option<SettingValue>) -> Self {
+        Self {
+            key,
+            value,
+            profile: Some(profile.to_owned()),
+        }
+    }
 }
 
 /// Applies `edits` to the config file's `text` and returns the new text,
@@ -120,7 +136,9 @@ pub fn edit_text(path: &Path, text: &str, edits: &[SettingEdit]) -> Result<Strin
 /// whose value is a table, an inline table or an array holding an inline
 /// table is refused; any other array (empty included) is one setting,
 /// replaced whole (comments inside its brackets are lost). So `shell = ["zsh",
-/// 1]`, a loader error, can still be repaired.
+/// 1]`, a loader error, can still be repaired. A profile's edit
+/// ([`SettingEdit::in_profile`]) goes to its profile's table
+/// ([`profile_table`]); a missing profile is refused.
 fn apply(doc: &mut DocumentMut, edit: &SettingEdit) -> Result<(), String> {
     let mut parts = edit.key.split('.');
     let (table, key) = match (parts.next(), parts.next(), parts.next()) {
@@ -130,6 +148,18 @@ fn apply(doc: &mut DocumentMut, edit: &SettingEdit) -> Result<(), String> {
         }
         _ => return Err(format!("{:?} is not a setting key", edit.key)),
     };
+    if let Some(profile) = &edit.profile {
+        if table != Some(PROFILES) {
+            return Err(format!("{:?} is not a profile's key", edit.key));
+        }
+        let (tl, inline) =
+            profile_table(doc, profile).ok_or_else(|| format!("no profile named {profile:?}"))?;
+        match &edit.value {
+            Some(value) => set_in(tl, inline, key, value),
+            None => remove_in(tl, inline, key),
+        }
+        return Ok(());
+    }
     // A table in any form (header, inline, array of tables) is not one
     // setting: setting or removing it would replace them all. Any other array
     // is one setting, even one holding a wrong item.
@@ -155,30 +185,14 @@ fn apply(doc: &mut DocumentMut, edit: &SettingEdit) -> Result<(), String> {
                     let tl = item
                         .as_table_like_mut()
                         .ok_or_else(|| format!("{table} is not a table"))?;
-                    let was_last = tl.iter().last().is_some_and(|(k, _)| k == key);
-                    let removed = tl.remove(key);
-                    // The removed last value carried the space before `}`;
-                    // the new last value takes it.
-                    if inline && was_last {
-                        let suffix = removed
-                            .as_ref()
-                            .and_then(Item::as_value)
-                            .and_then(|v| v.decor().suffix().cloned());
-                        if let (Some(suffix), Some(last)) = (
-                            suffix,
-                            tl.iter_mut().last().and_then(|(_, i)| i.as_value_mut()),
-                        ) {
-                            last.decor_mut().set_suffix(suffix);
-                        }
-                    }
+                    remove_in(tl, inline, key);
                 }
             }
         }
         return Ok(());
     };
-    let mut new = value.to_toml();
     let inline = table.is_some_and(|t| doc.get(t).is_some_and(Item::is_inline_table));
-    let tl: &mut dyn toml_edit::TableLike = match table {
+    let tl: &mut dyn TableLike = match table {
         None => doc.as_table_mut(),
         Some(table) => {
             if doc.get(table).is_none() {
@@ -189,16 +203,47 @@ fn apply(doc: &mut DocumentMut, edit: &SettingEdit) -> Result<(), String> {
                 .ok_or_else(|| format!("{table} is not a table"))?
         }
     };
+    set_in(tl, inline, key, value);
+    Ok(())
+}
+
+/// The top-level key of the profiles, and the first segment of a profile's
+/// edit's key.
+const PROFILES: &str = "profiles";
+
+/// The table of the profile named `name`, and whether it is an inline table:
+/// the first `[[profiles]]` table, or inline table in `profiles = [{ … }]`,
+/// whose `name` is `name`. `None` when there is none.
+fn profile_table<'a>(
+    doc: &'a mut DocumentMut,
+    name: &str,
+) -> Option<(&'a mut dyn TableLike, bool)> {
+    match doc.get_mut(PROFILES)? {
+        Item::ArrayOfTables(tables) => tables
+            .iter_mut()
+            .find(|t| t.get("name").and_then(Item::as_str) == Some(name))
+            .map(|t| (t as &mut dyn TableLike, false)),
+        Item::Value(Value::Array(values)) => values
+            .iter_mut()
+            .filter_map(Value::as_inline_table_mut)
+            .find(|t| t.get("name").and_then(Value::as_str) == Some(name))
+            .map(|t| (t as &mut dyn TableLike, true)),
+        _ => None,
+    }
+}
+
+/// Sets `key` in `tl` to `value`. A replaced value keeps its decor; a new key
+/// goes last, and in an `inline` table it takes the old last value's suffix
+/// (the space before `}`), so the comma follows that value directly.
+fn set_in(tl: &mut dyn TableLike, inline: bool, key: &str, value: &SettingValue) {
+    let mut new = value.to_toml();
     if let Some(item) = tl.get_mut(key) {
         if let Some(old) = item.as_value() {
             *new.decor_mut() = old.decor().clone();
         }
         *item = Item::Value(new);
-        return Ok(());
+        return;
     }
-    // An inline table's last value carries the space before `}` as its
-    // suffix; the new last value takes it, so the comma follows the old
-    // value directly.
     if let Some(old) = tl
         .iter_mut()
         .last()
@@ -212,7 +257,25 @@ fn apply(doc: &mut DocumentMut, edit: &SettingEdit) -> Result<(), String> {
         }
     }
     tl.insert(key, Item::Value(new));
-    Ok(())
+}
+
+/// Removes `key` from `tl`, if it is there. In an `inline` table the removed
+/// last value carried the space before `}`; the new last value takes it.
+fn remove_in(tl: &mut dyn TableLike, inline: bool, key: &str) {
+    let was_last = tl.iter().last().is_some_and(|(k, _)| k == key);
+    let removed = tl.remove(key);
+    if inline && was_last {
+        let suffix = removed
+            .as_ref()
+            .and_then(Item::as_value)
+            .and_then(|v| v.decor().suffix().cloned());
+        if let (Some(suffix), Some(last)) = (
+            suffix,
+            tl.iter_mut().last().and_then(|(_, i)| i.as_value_mut()),
+        ) {
+            last.decor_mut().set_suffix(suffix);
+        }
+    }
 }
 
 /// The tests' commented config: a comment line, then a top-level key and a
@@ -261,7 +324,11 @@ pub(crate) mod test_support {
     }
 
     pub(crate) fn edit(key: &'static str, value: Option<SettingValue>) -> SettingEdit {
-        SettingEdit { key, value }
+        SettingEdit {
+            key,
+            value,
+            profile: None,
+        }
     }
 
     /// The settings `text` loads to; it must have no error.
@@ -280,6 +347,9 @@ mod tests {
         edit, font_size, loaded, panel_open, panel_width, scroll, tab_position, tray_enabled,
     };
     use super::*;
+    use crate::schema::keys::{
+        Action, bindings, key_edit, parse_chord, save_rule_cases, set_action_chord,
+    };
     use crate::schema::settings::{PanelSide, TabPosition, TabStyle};
 
     /// `edits` applied to `text`; the edit must be accepted.
@@ -848,5 +918,132 @@ mod tests {
             loaded(&out).emoji_font,
             crate::schema::settings::DEFAULT_EMOJI_FONT
         );
+    }
+
+    #[test]
+    fn key_edits_load_as_set_action_chord_says() {
+        for (action, chord, _) in save_rule_cases() {
+            let out = done("", &[key_edit(action, chord.as_ref())]);
+            let mut want = Settings::default();
+            set_action_chord(&mut want.keys, action, chord.as_ref());
+            assert_eq!(loaded(&out), want, "{}: {out}", action.name());
+        }
+    }
+
+    #[test]
+    fn a_keys_edit_keeps_the_table_s_comments() {
+        let text = "[keys]\n# mine\nfind = \"ctrl+shift+k\" # k\n";
+        let out = done(text, &[key_edit(Action::Copy, None)]);
+        assert_eq!(
+            out,
+            "[keys]\n# mine\nfind = \"ctrl+shift+k\" # k\ncopy = \"none\"\n"
+        );
+        loaded(&out);
+    }
+
+    #[test]
+    fn a_keys_edit_into_inline_or_dotted_keys() {
+        for (text, want) in [
+            (
+                "keys = { find = \"f5\" }\n",
+                "keys = { find = \"f5\", copy = \"none\" }\n",
+            ),
+            (
+                "keys.find = \"f5\"\n",
+                "keys.find = \"f5\"\nkeys.copy = \"none\"\n",
+            ),
+        ] {
+            let out = done(text, &[key_edit(Action::Copy, None)]);
+            assert_eq!(out, want);
+            let b = bindings(&loaded(&out).keys).unwrap();
+            let chord = |action| b.iter().find(|(_, a)| *a == action).map(|(c, _)| c);
+            assert_eq!(chord(Action::Find), Some(&parse_chord("f5").unwrap()));
+            assert_eq!(chord(Action::Copy), None, "{out}");
+        }
+    }
+
+    /// Two hand-written profiles, each with a shortcut and comments.
+    const TWO_PROFILES: &str = "# profiles\n[[profiles]]\nname = \"Logs\" # logs\nshortcut = \"ctrl+shift+j\" # mine\n\n# notes\n[[profiles]]\nname = \"Notes\"\nshortcut = \"ctrl+shift+k\" # also mine\nicon = \"N\" # n\n";
+
+    fn notes_shortcut(value: Option<SettingValue>) -> SettingEdit {
+        SettingEdit::in_profile("Notes", "profiles.shortcut", value)
+    }
+
+    fn str_value(s: &str) -> SettingValue {
+        SettingValue::Str(s.into())
+    }
+
+    #[test]
+    fn a_profile_edit_changes_only_that_profile() {
+        loaded(TWO_PROFILES);
+        let out = done(TWO_PROFILES, &[notes_shortcut(None)]);
+        assert_eq!(
+            out,
+            TWO_PROFILES.replace("shortcut = \"ctrl+shift+k\" # also mine\n", "")
+        );
+        loaded(&out);
+        let out = done(TWO_PROFILES, &[notes_shortcut(Some(str_value("alt+f2")))]);
+        assert_eq!(
+            out,
+            TWO_PROFILES.replace("\"ctrl+shift+k\" # also", "\"alt+f2\" # also")
+        );
+        loaded(&out);
+        // A profile with no shortcut takes one at its table's end.
+        let text = "[[profiles]]\nname = \"Logs\"\n\n[[profiles]]\nname = \"Notes\" # n\n";
+        assert_eq!(
+            done(text, &[notes_shortcut(Some(str_value("alt+f2")))]),
+            "[[profiles]]\nname = \"Logs\"\n\n[[profiles]]\nname = \"Notes\" # n\nshortcut = \"alt+f2\"\n"
+        );
+        // The inline form, `profiles = [{ … }]`.
+        let text = "profiles = [{ name = \"Logs\" }, { name = \"Notes\", shortcut = \"ctrl+shift+k\" }] # mine\n";
+        assert_eq!(
+            done(text, &[notes_shortcut(None)]),
+            "profiles = [{ name = \"Logs\" }, { name = \"Notes\" }] # mine\n"
+        );
+        assert_eq!(
+            done(
+                text,
+                &[SettingEdit::in_profile(
+                    "Logs",
+                    "profiles.shortcut",
+                    Some(str_value("alt+f2"))
+                )]
+            ),
+            "profiles = [{ name = \"Logs\", shortcut = \"alt+f2\" }, { name = \"Notes\", shortcut = \"ctrl+shift+k\" }] # mine\n"
+        );
+    }
+
+    #[test]
+    fn a_profile_edit_for_a_missing_profile_is_refused() {
+        for text in [TWO_PROFILES, COMMENTED, ""] {
+            for value in [None, Some(str_value("alt+f2"))] {
+                let err = refused(
+                    text,
+                    &[SettingEdit::in_profile("Nope", "profiles.shortcut", value)],
+                );
+                assert!(matches!(err, ConfigError::Edit { .. }), "{err:?}");
+                assert!(err.to_string().contains("\"Nope\""), "{err}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_profile_edit_outside_profiles_is_refused() {
+        for key in ["font.size_px", "profiles", "profiles.a.b", "shortcut"] {
+            let err = refused(TWO_PROFILES, &[SettingEdit::in_profile("Notes", key, None)]);
+            assert!(matches!(err, ConfigError::Edit { .. }), "{key}: {err:?}");
+        }
+    }
+
+    #[test]
+    fn freeing_a_profile_s_chord_and_taking_it_is_one_save() {
+        let k = parse_chord("ctrl+shift+k").unwrap();
+        let take = key_edit(Action::Find, Some(&k));
+        let out = done(TWO_PROFILES, &[take.clone(), notes_shortcut(None)]);
+        let b = bindings(&loaded(&out).keys).unwrap();
+        assert!(b.contains(&(k, Action::Find)), "{out}");
+        // Taking it alone breaks `[[profiles]]`, which had no error.
+        let err = refused(TWO_PROFILES, &[take]);
+        assert_eq!(err.key(), Some("profiles"), "{err:?}");
     }
 }
