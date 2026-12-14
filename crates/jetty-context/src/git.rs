@@ -5,6 +5,10 @@
 //! folder. The branch is read from `<git dir>/HEAD`, which also revalidates
 //! the cache, so a folder already known costs one small file read and no
 //! process. Only reftable's placeholder `HEAD` asks git for the branch.
+//!
+//! Every filesystem call runs through a [`Prober`] with a deadline, so a
+//! folder on a dead mount is unknown (and backs off) instead of stalling the
+//! context host.
 
 mod parse;
 mod runner;
@@ -19,6 +23,7 @@ use std::time::{Duration, Instant};
 
 use jetty_core::{Branch, ContextFact, ContextProvider, ContextRetry, GitContext, RepoId};
 
+use crate::probe::{PROBE_TIMEOUT, ProbeError, Prober};
 use parse::{Discovery, HeadRef, output_lines, parse_head, parse_rev_parse, repo_name};
 use runner::{GitRunner, RunOutcome};
 
@@ -72,6 +77,9 @@ pub struct GitConfig {
     pub recheck: Duration,
     /// The clock for back-off and recheck times.
     pub now: Arc<dyn Fn() -> Instant + Send + Sync>,
+    /// After this long a filesystem call is abandoned and its folder is
+    /// unknown.
+    pub probe_timeout: Duration,
 }
 
 impl GitConfig {
@@ -87,6 +95,7 @@ impl GitConfig {
             backoff_max: BACKOFF_MAX,
             recheck: GIT_RECHECK,
             now: Arc::new(Instant::now),
+            probe_timeout: PROBE_TIMEOUT,
         }
     }
 }
@@ -100,12 +109,14 @@ impl fmt::Debug for GitConfig {
             .field("backoff_start", &self.backoff_start)
             .field("backoff_max", &self.backoff_max)
             .field("recheck", &self.recheck)
+            .field("probe_timeout", &self.probe_timeout)
             .finish_non_exhaustive()
     }
 }
 
 /// A folder's discovery, and where to look for a repo made since.
 struct Cached {
+    /// What git found for the folder.
     discovery: Discovery,
     /// The canonical folder, set only when it is strictly under the
     /// discovery's worktree: a `.git` between it and the worktree (excluded)
@@ -117,9 +128,12 @@ struct Cached {
 /// defensive wrapper, and reading `HEAD`.
 ///
 /// Blocking: a call may wait for one `git` child for up to the configured
-/// timeout. Run it only on the context host's thread.
+/// timeout, and for each filesystem call for up to the probe timeout. Run it
+/// only on the context host's thread.
 pub struct GitProvider {
     runner: GitRunner,
+    /// Runs every filesystem call with a deadline.
+    prober: Prober,
     /// Discoveries by folder.
     discoveries: HashMap<String, Cached>,
     /// The fact the last `resolve` returned and the files `watch` names for it.
@@ -137,6 +151,7 @@ impl GitProvider {
     #[must_use]
     pub fn with_config(cfg: GitConfig) -> Self {
         Self {
+            prober: Prober::new(cfg.probe_timeout),
             runner: GitRunner::new(cfg),
             discoveries: HashMap::new(),
             last: None,
@@ -150,25 +165,35 @@ impl GitProvider {
         }
     }
 
+    /// `f`, which touches `path`, through the prober. A probe that gives no
+    /// value is a failure for `key`: unknown, backing off.
+    fn probe<T: Send + 'static>(
+        &mut self,
+        key: &str,
+        path: &str,
+        f: impl FnOnce() -> T + Send + 'static,
+    ) -> Result<T, ContextRetry> {
+        self.prober.run(path, f).map_err(|e: ProbeError| {
+            tracing::debug!(path, error = %e, "filesystem probe gave no answer");
+            self.runner.failed(key);
+            self.unknown(key)
+        })
+    }
+
     /// The folder's discovery and `HEAD`: from the cache while its `HEAD` is
     /// readable, otherwise from git. `Ok(None)`: not a repository. `Err`:
-    /// git could not tell.
+    /// git or the filesystem could not tell (the discovery stays cached).
     fn discover(&mut self, cwd: &str) -> Result<Option<(Discovery, HeadRef)>, ContextRetry> {
-        if let Some(c) = self.discoveries.get(cwd)
-            && let Some(head) = cache_hit_head(
-                &c.discovery.git_dir,
-                c.walk_from.as_deref(),
-                c.discovery.worktree.as_deref(),
-            )
-        {
-            return Ok(Some((c.discovery.clone(), parse_head(&head))));
-        }
         let key = self
             .discoveries
             .get(cwd)
             .map_or(cwd, |c| c.discovery.common_dir.as_str())
             .to_owned();
-        if !Path::new(cwd).is_dir() {
+        if let Some(hit) = self.cache_hit(&key, cwd)? {
+            return Ok(Some(hit));
+        }
+        let dir = cwd.to_owned();
+        if !self.probe(&key, cwd, move || Path::new(&dir).is_dir())? {
             self.discoveries.remove(cwd);
             return Ok(None);
         }
@@ -189,17 +214,67 @@ impl GitProvider {
             return Err(self.unknown(&key));
         };
         self.runner.succeeded(&key);
+        let (dir, top) = (cwd.to_owned(), d.worktree.clone());
+        let walk_from = self.probe(&key, cwd, move || walk_start(&dir, top.as_deref()))?;
         if self.discoveries.len() >= MAX_DISCOVERIES {
             self.discoveries.clear();
         }
-        let walk_from = walk_start(cwd, d.worktree.as_deref());
         let cached = Cached {
             discovery: d.clone(),
             walk_from,
         };
         self.discoveries.insert(cwd.to_owned(), cached);
-        let head = read_head(&d.git_dir).map_or(HeadRef::Unknown, |h| parse_head(&h));
+        let git_dir = d.git_dir.clone();
+        let head = self.probe(&key, &d.git_dir, move || read_head(&git_dir))?;
+        let head = head.map_or(HeadRef::Unknown, |h| parse_head(&h));
         Ok(Some((d, head)))
+    }
+
+    /// The cached folder's discovery and `HEAD` when the cache still answers:
+    /// `HEAD` is readable and, for a folder under its worktree, no `.git` has
+    /// appeared between them. Two probes: `HEAD` (on the git dir), then the
+    /// walk (on the folder it starts from). `Ok(None)`: discover again.
+    fn cache_hit(
+        &mut self,
+        key: &str,
+        cwd: &str,
+    ) -> Result<Option<(Discovery, HeadRef)>, ContextRetry> {
+        let Some(c) = self.discoveries.get(cwd) else {
+            return Ok(None);
+        };
+        let discovery = c.discovery.clone();
+        let walk = c.walk_from.clone().zip(discovery.worktree.clone());
+        let git_dir = discovery.git_dir.clone();
+        let Some(head) = self.probe(key, &discovery.git_dir, move || read_head(&git_dir))? else {
+            return Ok(None);
+        };
+        if let Some((from, top)) = walk {
+            let path = from.clone();
+            if self.probe(key, &path, move || nested_repo_between(&from, &top))? {
+                return Ok(None);
+            }
+        }
+        Ok(Some((discovery, parse_head(&head))))
+    }
+
+    /// Stalls this provider's filesystem calls at or under `prefix` until the
+    /// returned sender is dropped.
+    #[cfg(test)]
+    pub(crate) fn stall_probes_under(&mut self, prefix: &str) -> crossbeam_channel::Sender<()> {
+        self.prober.stall_under(prefix)
+    }
+
+    /// How many of this provider's filesystem calls are stuck.
+    #[cfg(test)]
+    pub(crate) fn stuck_probes(&self) -> usize {
+        self.prober.stuck()
+    }
+
+    /// Waits up to `within` for the stuck filesystem calls to end; true when
+    /// none are left.
+    #[cfg(test)]
+    pub(crate) fn settle_probes(&mut self, within: Duration) -> bool {
+        self.prober.settle(within)
     }
 
     /// The branch `head` names; reftable's placeholder asks git.
@@ -278,7 +353,10 @@ impl ContextProvider for GitProvider {
             return Ok(None);
         };
         let branch = self.branch(cwd, &d.common_dir, head)?;
-        let files = watch_files(&d.git_dir, &d.common_dir);
+        let (git_dir, common_dir) = (d.git_dir.clone(), d.common_dir.clone());
+        let files = self.probe(&d.common_dir, &d.git_dir, move || {
+            watch_files(&git_dir, &common_dir)
+        })?;
         let fact = ContextFact::Git(GitContext {
             repo: RepoId::new(d.common_dir.clone()),
             repo_name: repo_name(&d.common_dir),
@@ -313,19 +391,6 @@ fn watch_files(git_dir: &str, common_dir: &str) -> Vec<String> {
         }
     }
     files
-}
-
-/// The cached folder's `HEAD` when the cache still answers: `HEAD` is
-/// readable and, for a folder under its worktree, no `.git` has appeared
-/// between them. One probe of the filesystem.
-fn cache_hit_head(git_dir: &str, walk_from: Option<&str>, top: Option<&str>) -> Option<Vec<u8>> {
-    let head = read_head(git_dir)?;
-    if let (Some(from), Some(top)) = (walk_from, top)
-        && nested_repo_between(from, top)
-    {
-        return None;
-    }
-    Some(head)
 }
 
 /// The canonical `cwd`, when it lies strictly under `top` (the worktree as

@@ -13,6 +13,7 @@
 
 mod git;
 mod host;
+mod probe;
 
 pub use git::{GitConfig, GitProvider};
 pub use host::{ContextHost, HostConfig, HostSpawner};

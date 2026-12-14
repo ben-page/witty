@@ -1,4 +1,25 @@
+use std::time::Instant;
+
 use super::*;
+use crate::probe::MAX_STUCK_PROBES;
+
+/// Long enough that a missing message is a bug, not a slow machine.
+const WAIT: Duration = Duration::from_secs(5);
+
+/// A provider whose probes give up after 50 ms, whose `git` is missing (a
+/// spawn would back off for `recheck`, 60 s) and whose clock stands still.
+fn stuck_provider() -> GitProvider {
+    let mut cfg = GitConfig::from_env();
+    cfg.probe_timeout = Duration::from_millis(50);
+    cfg.program = PathBuf::from("/nonexistent/jetty-test/git");
+    let now = Instant::now();
+    cfg.now = Arc::new(move || now);
+    GitProvider::with_config(cfg)
+}
+
+fn utf8(p: &Path) -> String {
+    p.to_str().expect("temp paths are UTF-8").to_owned()
+}
 
 #[test]
 fn config_defaults_match_the_constants() {
@@ -8,6 +29,9 @@ fn config_defaults_match_the_constants() {
     assert_eq!(cfg.backoff_start, Duration::from_secs(5));
     assert_eq!(cfg.backoff_max, Duration::from_secs(300));
     assert_eq!(cfg.recheck, Duration::from_secs(60));
+    assert_eq!(cfg.probe_timeout, Duration::from_secs(1));
+    assert_eq!(PROBE_TIMEOUT, Duration::from_secs(1));
+    assert_eq!(MAX_STUCK_PROBES, 16);
     assert_eq!(MAX_GIT_OUTPUT, 65_536);
     assert_eq!(MAX_HEAD_BYTES, 4096);
     assert_eq!(MAX_GIT_CHILDREN, 1);
@@ -26,4 +50,73 @@ fn one_word_takes_a_single_clean_line() {
     assert!(is_short_id("abc1234"));
     assert!(!is_short_id("abc"));
     assert!(!is_short_id("xyz1234"));
+}
+
+#[test]
+fn a_stuck_folder_probe_is_unknown_and_backs_off() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let d = utf8(dir.path());
+    let mut p = stuck_provider();
+    let gate = p.stall_probes_under(&d);
+    assert_eq!(
+        p.resolve(&d),
+        Err(ContextRetry {
+            after: BACKOFF_START
+        }),
+        "a stuck folder is unknown for the back-off; 60 s would mean git was spawned"
+    );
+    assert_eq!(p.stuck_probes(), 1);
+    assert!(p.resolve(&d).is_err(), "a folder still stuck stays unknown");
+    assert_eq!(
+        p.stuck_probes(),
+        1,
+        "a stuck folder is refused, not probed again"
+    );
+    drop(gate);
+    assert!(p.settle_probes(WAIT));
+}
+
+#[test]
+fn a_stuck_head_read_keeps_a_cached_folder_unknown() {
+    let cwd = tempfile::tempdir().expect("tempdir");
+    let git = tempfile::tempdir().expect("tempdir");
+    std::fs::write(git.path().join("HEAD"), "ref: refs/heads/main\n").expect("write HEAD");
+    let (d, git_dir) = (utf8(cwd.path()), utf8(git.path()));
+    let common_dir = format!("{git_dir}/common");
+    let mut p = stuck_provider();
+    p.discoveries.insert(
+        d.clone(),
+        Cached {
+            discovery: Discovery {
+                git_dir: git_dir.clone(),
+                common_dir: common_dir.clone(),
+                worktree: Some(d.clone()),
+            },
+            walk_from: None,
+        },
+    );
+    let gate = p.stall_probes_under(&git_dir);
+    assert_eq!(
+        p.resolve(&d),
+        Err(ContextRetry {
+            after: BACKOFF_START
+        }),
+        "a stuck HEAD read is unknown: not `Ok(None)`, not a git run"
+    );
+    assert_eq!(
+        p.runner.retry_after(&common_dir),
+        BACKOFF_START,
+        "backs off on the common dir"
+    );
+    assert_eq!(p.runner.retry_after(&d), Duration::ZERO);
+    assert!(p.discoveries.contains_key(&d), "the discovery stays cached");
+    drop(gate);
+    assert!(
+        p.settle_probes(WAIT),
+        "the stuck read ends once its gate opens"
+    );
+    match p.resolve(&d) {
+        Ok(Some(ContextFact::Git(g))) => assert_eq!(g.branch, Branch::Named("main".to_owned())),
+        other => panic!("expected the cached folder's context, got {other:?}"),
+    }
 }
