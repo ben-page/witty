@@ -19,7 +19,7 @@ use super::draw::RADIUS;
 use super::drop_down::pick_name;
 use super::page::SMALL_PT;
 use super::prompt::error_colour;
-use crate::chrome::{ChromeColors, field_look};
+use crate::chrome::{ChromeColors, EDGE_W, field_look};
 use crate::settings_dialog::field_text::FieldText;
 use crate::settings_dialog::list_op::ListOp;
 
@@ -108,8 +108,8 @@ pub(super) fn field_message(ui: &mut Ui, problem: Option<&str>, chrome: &ChromeC
     }
 }
 
-/// `items` as an ordered list across the control column: each a bordered
-/// row in the field fill, `cell`'s content (cut with "…" when too long),
+/// `items` as an ordered list across the control column: each a row in a
+/// field's fill and border (`field`, `field_edge`), `cell`'s content (cut with "…" when too long),
 /// then ↑, ↓ and × buttons, each saying what it does on hover and named for
 /// assistive technology by what it does to the item's `name` ("Remove
 /// Noto Sans"). ↑ is disabled on the first row and ↓ on the last, both
@@ -128,8 +128,8 @@ pub(super) fn list_rows<T>(
         ui.spacing_mut().item_spacing.y = 4.0;
         for (i, item) in items.iter().enumerate() {
             Frame::new()
-                .fill(ui.visuals().text_edit_bg_color())
-                .stroke(Stroke::new(1.0, chrome.hint_edge))
+                .fill(chrome.field)
+                .stroke(Stroke::new(EDGE_W, chrome.field_edge))
                 .corner_radius(RADIUS)
                 .inner_margin(Margin::symmetric(8, 1))
                 .show(ui, |ui| {

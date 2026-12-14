@@ -304,9 +304,9 @@ fn float_value(
 /// A number on a slider over `min..=max` with its value box right of the
 /// rail (dragged or typed), filling the control column, snapped to the step
 /// within the range. A value outside the range is shown as it is until the
-/// user changes it. The rail and its fill up to the handle are quiet, as a
-/// segmented control's frame and chosen part are: the bar's fill and a
-/// framed button's (`chrome`), not egui's selection colour.
+/// user changes it. The rail is a trough in the `field` fill and its fill
+/// up to the handle is quiet: `active`, a pressed control's, not egui's
+/// selection colour. The value box is a field ([`field_look`]).
 fn slider_value(
     ui: &mut Ui,
     v: f64,
@@ -317,16 +317,16 @@ fn slider_value(
     let width = ui.available_width();
     // The column is right to left; the slider reads left to right, rail
     // first, and fills the column so its right edge is the other controls'.
-    let resp = ui
-        .with_layout(Layout::left_to_right(Align::Center), |ui| {
+    let resp = field_look(ui, chrome, |ui| {
+        ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
             let v = ui.visuals_mut();
             // egui paints the rail (and the handle at rest) in the inactive
             // fill and the trailing fill in the selection's, which the value
-            // box's text selection uses too: `button` keeps text on it
-            // readable, and the rail is a step darker (in a light scheme,
-            // lighter) so the fill shows.
-            v.widgets.inactive.bg_fill = chrome.bg;
-            v.selection.bg_fill = chrome.button;
+            // box's text selection uses too: `active` shows on the `field`
+            // rail in a dark and a light scheme, and `text` and `strong`
+            // read on it.
+            v.widgets.inactive.bg_fill = chrome.field;
+            v.selection.bg_fill = chrome.active;
             let spacing = ui.spacing_mut();
             spacing.interact_size.x = SLIDER_VALUE_W;
             spacing.slider_width = (width - SLIDER_VALUE_W - spacing.item_spacing.x).max(0.0);
@@ -339,7 +339,8 @@ fn slider_value(
                     .trailing_fill(true),
             )
         })
-        .inner;
+        .inner
+    });
     resp.changed()
         .then(|| SettingValue::Float(snap_float(shown, min, max, step)))
 }

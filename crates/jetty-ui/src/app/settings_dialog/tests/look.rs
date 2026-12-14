@@ -227,6 +227,17 @@ fn drop_downs_and_numbers_are_fields() {
 }
 
 #[test]
+fn the_longest_tab_slider_s_number_is_a_field() {
+    let (app, out) = styled(page(Category::TabsAndWindows, |_| {}));
+    let c = app.chrome;
+    let r = drawn_at(&out, control(&out, "Longest tab"));
+    assert_eq!(
+        (r.fill, r.stroke),
+        (c.field, Stroke::new(EDGE_W, c.field_edge))
+    );
+}
+
+#[test]
 fn a_number_is_a_field_under_the_pointer_and_typed_into() {
     let (mut app, out) = styled(page(Category::Appearance, |_| {}));
     let c = app.chrome;

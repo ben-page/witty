@@ -843,9 +843,26 @@ fn the_longest_tab_slider_fills_quietly() {
         .collect();
     assert_eq!(
         fills,
-        vec![chrome.bg, chrome.button],
+        vec![chrome.field, chrome.active],
         "the rail, then its fill up to the handle"
     );
+}
+
+#[test]
+fn the_longest_tab_slider_s_fill_shows_on_its_rail_and_text_reads_on_it() {
+    // The fill is also the value box's text selection.
+    for name in jetty_config::SCHEME_NAMES {
+        let c =
+            crate::chrome::chrome_colors(&jetty_config::scheme(name).expect("a bundled scheme"));
+        // As visible as a hovered title on the bar.
+        let step = crate::chrome::contrast32(c.hover, c.menu_bar) - 0.005;
+        let shows = crate::chrome::contrast32(c.active, c.field);
+        assert!(shows >= step, "{name}: fill on rail {shows:.3} < {step:.3}");
+        for (what, text) in [("text", c.text), ("strong", c.strong)] {
+            let r = crate::chrome::contrast32(text, c.active);
+            assert!(r >= 4.5, "{name}: {what} on the fill is {r:.2}");
+        }
+    }
 }
 
 #[test]

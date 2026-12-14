@@ -508,6 +508,28 @@ fn the_fallback_list_shows_each_font_with_its_buttons() {
 }
 
 #[test]
+fn a_fallback_font_row_is_a_field() {
+    let mut app = fallbacks_app(&["Noto Sans"], &[]);
+    crate::chrome::apply_style(&app.ctx, &app.chrome);
+    let out = fallbacks_frame(&mut app);
+    let c = app.chrome;
+    let (_, name) = text(&out, "Noto Sans");
+    let row = shapes(&out)
+        .into_iter()
+        .find_map(|s| match s {
+            Shape::Rect(r)
+                if r.rect.contains_rect(name) && r.rect.height() < 3.0 * name.height() =>
+            {
+                Some(r)
+            }
+            _ => None,
+        })
+        .expect("the row's frame is drawn around its name");
+    let edge = egui::Stroke::new(crate::chrome::EDGE_W, c.field_edge);
+    assert_eq!((row.fill, row.stroke), (c.field, edge));
+}
+
+#[test]
 fn moving_and_removing_fonts_edits_and_previews() {
     let mut app = fallbacks_app(&["A", "B", "C"], &[]);
     click_on_row(&mut app, "A", "↓");
