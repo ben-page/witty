@@ -1,7 +1,6 @@
 use super::super::oklab::lightness;
 use super::super::roles::{MIN_EDGE_GAP, MIN_SURFACE_GAP};
 use super::*;
-use crate::overview::frame::SCRIM_ALPHA;
 use jetty_config::{SCHEME_NAMES, scheme};
 
 /// The synthetic backgrounds every role property also holds on: the ends of
@@ -70,20 +69,22 @@ fn surface_pairs(c: &ChromeColors, bg: Color32) -> Vec<(&'static str, Color32, C
         ("accent/well", c.accent, c.well),
         ("accent/field", c.accent, c.field),
         // The Overview sheet against the window dimmed behind it: the
-        // terminal and the tab bar under the scrim.
-        ("well/scrimmed terminal", c.well, scrimmed(bg)),
-        ("well/scrimmed well", c.well, scrimmed(c.well)),
+        // terminal, the tab bar, and the menu bar and activity panel
+        // (`menu_bar`) under the scrim.
+        ("well/scrimmed terminal", c.well, scrimmed(c, bg)),
+        ("well/scrimmed well", c.well, scrimmed(c, c.well)),
+        ("well/scrimmed menu_bar", c.well, scrimmed(c, c.menu_bar)),
     ]
 }
 
-/// `c` under the Overview's scrim: black at `SCRIM_ALPHA` over it, blended
-/// as egui blends on its (non-sRGB) framebuffer, per gamma-encoded channel.
-fn scrimmed(c: Color32) -> Color32 {
-    let keep = f32::from(255 - SCRIM_ALPHA) / 255.0;
+/// `under` beneath `c`'s scrim (premultiplied black), blended as egui blends
+/// on its (non-sRGB) framebuffer, per gamma-encoded channel.
+fn scrimmed(c: &ChromeColors, under: Color32) -> Color32 {
+    let keep = f32::from(255 - c.scrim.a()) / 255.0;
     // A byte scaled by at most 1, so the cast cannot truncate.
     #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
     let ch = |v: u8| (f32::from(v) * keep).round() as u8;
-    Color32::from_rgb(ch(c.r()), ch(c.g()), ch(c.b()))
+    Color32::from_rgb(ch(under.r()), ch(under.g()), ch(under.b()))
 }
 
 /// Each edge with the fill inside it and the surface outside it.
@@ -128,6 +129,7 @@ fn text_matrix(c: &ChromeColors) -> Vec<(&'static str, Color32, Vec<Color32>)> {
                 c.well,
                 c.field,
                 c.tab,
+                // A selected tab, Overview header or row off a card.
                 c.tab_active,
                 c.hover,
                 c.active,
@@ -154,6 +156,7 @@ fn text_matrix(c: &ChromeColors) -> Vec<(&'static str, Color32, Vec<Color32>)> {
                 // The × glyph at rest on a hovered tab and on a dragged
                 // tab's floating copy.
                 c.tab_hover,
+                // A selected tab, Overview header or row off a card.
                 c.tab_active,
                 c.hover,
                 c.popup,

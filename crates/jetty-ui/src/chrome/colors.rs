@@ -6,7 +6,8 @@
 use egui::{Color32, Visuals};
 use jetty_config::{ColorScheme, Rgb};
 
-use super::roles::{self, Role};
+use super::oklab::lightness;
+use super::roles::{self, MIN_SURFACE_GAP, Role};
 use crate::status::colours::NEEDS_YOU;
 
 /// Minimum WCAG contrast ratio of chrome text against the chrome fills.
@@ -15,6 +16,9 @@ pub(crate) const MIN_CONTRAST: f32 = 4.5;
 /// How far the scope pill's fill moves from the well toward its amber, in
 /// percent, at most.
 const SCOPE_TINT: u8 = 16;
+
+/// The Overview scrim's least opacity (black, out of 255): about 50%.
+const SCRIM_ALPHA: u8 = 128;
 
 /// The chrome's colours, derived from a colour scheme by [`chrome_colors`].
 /// Fills and edges are steps in perceived lightness from the surface they sit
@@ -87,6 +91,10 @@ pub struct ChromeColors {
     pub card_edge: Color32,
     /// The Overview's live preview's 1-point border.
     pub preview_edge: Color32,
+    /// The Overview's scrim over the window behind its sheet: black, about
+    /// half opaque, more where a surface it dims would come within
+    /// `MIN_SURFACE_GAP` of the sheet (`well`); see [`scrim_alpha`].
+    pub scrim: Color32,
     /// A chrome scroll bar's track.
     pub scroll_track: Color32,
     /// A chrome scroll bar's thumb.
@@ -244,6 +252,34 @@ fn scope_colors(well: Rgb, amber: Rgb, dark: bool) -> (Rgb, Rgb) {
         .find(|&f| contrast(extreme, f) >= MIN_CONTRAST)
         .unwrap_or(well);
     (fill, ensure_contrast(amber, &[fill], MIN_CONTRAST, dark))
+}
+
+/// `c` under black at opacity `alpha` (out of 255), as egui blends on its
+/// non-sRGB framebuffer: each gamma-encoded channel scaled by what the black
+/// leaves.
+fn scrimmed(c: Rgb, alpha: u8) -> Rgb {
+    let keep = f32::from(255 - alpha) / 255.0;
+    // A byte scaled by at most 1, so the cast cannot truncate.
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    let ch = |v: u8| (f32::from(v) * keep).round() as u8;
+    Rgb(ch(c.0), ch(c.1), ch(c.2))
+}
+
+/// The scrim's opacity: [`SCRIM_ALPHA`], raised until every surface it dims
+/// (`dimmed`: the terminal, the tab bar, the menu bar and activity panel)
+/// keeps [`MIN_SURFACE_GAP`] from the `sheet` drawn over it, so the sheet
+/// never merges with the window behind it; opaque where no opacity does.
+/// Only a surface that the default scrim leaves just above the sheet (a
+/// dark scheme's raised menu bar) needs more: darker still, it moves away.
+fn scrim_alpha(sheet: Rgb, dimmed: &[Rgb]) -> u8 {
+    let l = lightness(sheet);
+    (SCRIM_ALPHA..=255)
+        .find(|&a| {
+            dimmed
+                .iter()
+                .all(|&d| (l - lightness(scrimmed(d, a))).abs() >= MIN_SURFACE_GAP)
+        })
+        .unwrap_or(255)
 }
 
 /// A scheme colour as egui's.
@@ -415,6 +451,7 @@ pub fn chrome_colors(scheme: &ColorScheme) -> ChromeColors {
         card_header: color32(card_header),
         card_edge: edge(Role::CardEdge),
         preview_edge: edge(Role::PreviewEdge),
+        scrim: Color32::from_black_alpha(scrim_alpha(well, &[bg, well, menu_bar])),
         scroll_track: edge(Role::ScrollTrack),
         scroll_thumb: edge(Role::ScrollThumb),
         accent: color32(accent),

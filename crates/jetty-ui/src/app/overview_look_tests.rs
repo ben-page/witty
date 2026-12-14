@@ -14,8 +14,9 @@ use super::overview_tests::{
     move_keyboard, row_center, with_overview, with_preview, with_two_cards,
 };
 use super::test_support::{AREA, FrameIn, callback_rects, shapes};
+use crate::chrome::{MIN_CONTRAST, contrast32};
 use crate::overview::preview::PREVIEW_PAD;
-use crate::overview::{KeyboardAt, frame};
+use crate::overview::{KeyboardAt, Row, frame};
 
 /// `app` in the chrome's style, as a window is.
 fn styled(app: ClientApp) -> ClientApp {
@@ -32,11 +33,6 @@ fn rects(out: &FullOutput) -> Vec<&RectShape> {
             _ => None,
         })
         .collect()
-}
-
-/// The scrim's fill.
-fn scrim() -> Color32 {
-    Color32::from_black_alpha(frame::SCRIM_ALPHA)
 }
 
 /// The fills drawn under `at` inside `sheet`, the sheet's own left out.
@@ -70,7 +66,8 @@ fn the_overview_sheet_is_the_well() {
     let sheet = frame::layout(AREA, AREA, true).sheet;
     let all = rects(&out);
     assert!(
-        all.iter().any(|r| r.rect == AREA && r.fill == scrim()),
+        all.iter()
+            .any(|r| r.rect == AREA && r.fill == app.chrome.scrim),
         "the window is dimmed"
     );
     assert!(
@@ -92,7 +89,7 @@ fn the_overview_sheet_is_the_well() {
     let area = bare.mirror.layout_area().expect("laid out");
     let sheet = frame::layout(AREA, area, false).sheet;
     let all = rects(&out);
-    assert!(all.iter().all(|r| r.fill != scrim()), "no scrim");
+    assert!(all.iter().all(|r| r.fill != bare.chrome.scrim), "no scrim");
     assert!(
         all.iter()
             .any(|r| r.rect == sheet && r.fill == bare.chrome.well),
@@ -186,4 +183,29 @@ fn a_filled_row_off_a_card_draws_no_dim_text() {
     let colors = text_colors(&hovered, row);
     assert_ne!(colors, []);
     assert!(!colors.contains(&app.chrome.dim), "{colors:?}");
+}
+
+#[test]
+fn a_selected_row_off_a_card_reads() {
+    // Grouped by status no row is in a card: a selected terminal row's fill
+    // is a chrome fill every text drawn on the row reads on.
+    let mut app = styled(with_overview());
+    let ov = app.overview.as_mut().expect("open");
+    let i = ov
+        .rows()
+        .iter()
+        .position(|r| matches!(r, Row::Terminal { .. }))
+        .expect("a terminal row");
+    ov.select(i);
+    let out = app.frame(FrameIn::new(vec![egui::Event::PointerGone]).after(0.1));
+    let row = row_rect(&app, i);
+    let sheet = frame::layout(AREA, AREA, true).sheet;
+    let fills = fills_under(&out, sheet, row.center());
+    assert_eq!(fills, [app.chrome.tab_active], "selected with the keys");
+    let colors = text_colors(&out, row);
+    assert_ne!(colors, []);
+    for c in colors {
+        let r = contrast32(c, app.chrome.tab_active);
+        assert!(r >= MIN_CONTRAST, "{c:?} reads {r:.2}");
+    }
 }
