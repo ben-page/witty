@@ -13,9 +13,12 @@
 //! of `GitConfig::probe_timeout` (ADR-0028). The probes are: the folder check
 //! and the folder's canonical path, at discovery; the `HEAD` read; the whole
 //! walk (one probe); and the reftable checks (one probe). A folder on a dead
-//! mount is unknown (and backs off) instead of stalling the context host.
+//! mount is unknown (and backs off) instead of stalling the context host. The
+//! `git` spawn is a probe too, on the program: a `PATH` entry or a `git` binary
+//! on a dead mount holds spawning instead of stalling the host.
 
 mod parse;
+mod reap;
 mod runner;
 
 use std::collections::HashMap;
@@ -32,7 +35,7 @@ use crate::probe::{PROBE_TIMEOUT, ProbeError, Prober};
 use parse::{Discovery, HeadRef, output_lines, parse_head, parse_rev_parse, repo_name};
 use runner::{GitRunner, RunOutcome};
 
-/// After this long a `git` child is killed and reaped.
+/// After this long a `git` child is killed.
 pub(crate) const GIT_TIMEOUT: Duration = Duration::from_secs(2);
 /// The most of a `git` child's stdout that is kept; the rest is ignored.
 pub(crate) const MAX_GIT_OUTPUT: usize = 64 * 1024;
@@ -44,10 +47,13 @@ pub(crate) const BACKOFF_MAX: Duration = Duration::from_secs(300);
 pub(crate) const GIT_RECHECK: Duration = Duration::from_secs(60);
 /// A `HEAD` file longer than this is not understood.
 pub(crate) const MAX_HEAD_BYTES: usize = 4096;
-/// The most `git` children alive at once. Held by structure, not counted:
+/// The most `git` children running at once. Held by structure, not counted:
 /// [`GitRunner::run`] takes `&mut self` and returns only after its child has
-/// exited and been reaped, and the context host runs providers one after
-/// another on its single thread.
+/// exited and been reaped, or been killed, and the context host runs providers
+/// one after another on its single thread. A killed child that has not exited
+/// waits on a reaper thread, at most [`MAX_UNREAPED`](reap::MAX_UNREAPED) of
+/// them; a spawn that outlived its probe counts against the provider prober's
+/// stuck cap, and its child is killed when it arrives.
 pub(crate) const MAX_GIT_CHILDREN: usize = 1;
 const _: () = assert!(MAX_GIT_CHILDREN == 1, "GitRunner runs one child at a time");
 /// Discovered folders kept; the cache is cleared when it reaches this.
@@ -69,7 +75,7 @@ const DISCOVER_ARGS: [&str; 6] = [
 pub struct GitConfig {
     /// The `git` program: a name looked up on `env`'s `PATH`, or a path.
     pub program: PathBuf,
-    /// After this long a child is killed and reaped.
+    /// After this long a child is killed.
     pub timeout: Duration,
     /// The environment children start from; every `GIT_*` variable is dropped
     /// from it and the wrapper's fixed variables are added.
@@ -133,8 +139,9 @@ struct Cached {
 /// defensive wrapper, and reading `HEAD`.
 ///
 /// Blocking: a call may wait for one `git` child for up to the configured
-/// timeout, and for each filesystem call for up to the probe timeout. Run it
-/// only on the context host's thread.
+/// timeout, then for its exit after `SIGKILL` for up to 100 ms (a reaper thread
+/// takes it after that), and for each filesystem call and each spawn of `git`
+/// for up to the probe timeout. Run it only on the context host's thread.
 pub struct GitProvider {
     runner: GitRunner,
     /// Runs every filesystem call with a deadline.
@@ -217,7 +224,9 @@ impl GitProvider {
             self.discoveries.remove(cwd);
             return Ok(None);
         }
-        let RunOutcome::Output { code, stdout } = self.runner.run(&key, cwd, &DISCOVER_ARGS) else {
+        let RunOutcome::Output { code, stdout } =
+            self.runner.run(&mut self.prober, &key, cwd, &DISCOVER_ARGS)
+        else {
             return Err(self.unknown(&key));
         };
         if code == 128 && output_lines(&stdout).count() < 4 {
@@ -310,7 +319,10 @@ impl GitProvider {
     /// `git rev-parse --abbrev-ref HEAD`: a branch name, or `HEAD` when
     /// detached (then the short id). An unborn branch exits 128: `Unknown`.
     fn ask_branch(&mut self, cwd: &str, key: &str) -> Result<Branch, ContextRetry> {
-        match self.runner.run(key, cwd, &["--abbrev-ref", "HEAD"]) {
+        match self
+            .runner
+            .run(&mut self.prober, key, cwd, &["--abbrev-ref", "HEAD"])
+        {
             RunOutcome::Output { code: 0, stdout } => match one_word(&stdout) {
                 Some("HEAD") => self.ask_short_id(cwd, key),
                 Some(name) => {
@@ -332,7 +344,10 @@ impl GitProvider {
 
     /// `git rev-parse --short=7 HEAD`: the detached `HEAD`'s short id.
     fn ask_short_id(&mut self, cwd: &str, key: &str) -> Result<Branch, ContextRetry> {
-        match self.runner.run(key, cwd, &["--short=7", "HEAD"]) {
+        match self
+            .runner
+            .run(&mut self.prober, key, cwd, &["--short=7", "HEAD"])
+        {
             RunOutcome::Output { code: 0, stdout } => match one_word(&stdout) {
                 Some(id) if is_short_id(id) => {
                     self.runner.succeeded(key);

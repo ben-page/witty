@@ -43,8 +43,12 @@ on 2026-12-07.
     environment is the server's minus every `GIT_*` variable, plus `GIT_TERMINAL_PROMPT=0`, `GIT_OPTIONAL_LOCKS=0`,
     `GIT_PAGER=cat` and `LC_ALL=C`. `HOME` and `XDG_CONFIG_HOME` are kept, so the user's git config applies.
   - **Lower priority.** The context thread sets its nice value to 10 when it starts
-    (`jetty_platform::lower_thread_priority`); on Linux the nice value is per thread and `git` inherits it.
-  - **Hard timeout.** After 2 s the child gets `SIGKILL` and is reaped: no zombie, no thread left waiting.
+    (`jetty_platform::lower_thread_priority`); on Linux the nice value is per thread and `git` inherits it (it is
+    spawned on the provider's probe worker, which the context thread starts).
+  - **Hard timeout.** After 2 s the child gets `SIGKILL`. Its reap waits up to 100 ms, then moves to a reaper thread (a
+    child in `D` state on a dead mount does not die until the mount answers), so the context thread never waits on it (a
+    zombie stays only if no thread can be started). At most 16 children wait on reaper threads; at 16, `git` is not
+    started, and spawning is held for 5 s for every folder (no folder's back-off grows), until one exits.
   - **Filesystem probes have a deadline.** Every filesystem call the provider makes (the folder checks, the `HEAD` read,
     the nested `.git` walk, the reftable checks) and the host's poll of watched files run on a kept worker thread, one
     per prober (the provider's and the host's), and the caller waits at most 1 s. A call that has not returned is
@@ -55,9 +59,14 @@ on 2026-12-07.
     back-off, except a refusal for a full prober, which says nothing about the folder: it answers `Err(retry)` at the
     folder's current back-off (at least the start value) and does not grow it. The poll has no back-off. A dead mount
     costs each prober its own deadlines: a path stuck in one prober is not refused by the other. A good answer resets
-    the back-off. Two waits have no deadline: the reap of a `git` child after `SIGKILL`, and the `PATH` search while
-    spawning `git`, if a `PATH` entry is a dead mount.
-  - **One child at a time.** The single context thread runs providers one after another, with no pool.
+    the back-off.
+  - **The spawn is a probe.** Starting `git` (the `PATH` search and the exec, which hang if a `PATH` entry or the
+    binary is on a dead mount) runs as a probe on the program's name in the provider's prober. One that gives no
+    answer (timed out, refused, or the probe failed) is unknown and holds spawning for 5 s for every folder, without growing any
+    folder's back-off: the stall is about the program, not the folder. An abandoned spawn counts against the prober's
+    16; its child, if it arrives, is killed and reaped on a thread of its own.
+  - **One child at a time.** The single context thread runs providers one after another, with no pool. Only killed
+    children that have not exited outlive a run, on reaper threads.
   - **Back-off.** A timeout, a death by signal, an exit code other than 0 or 128, or unparsable output suspends
     spawning for the folder's last known common dir (else the folder) for 5 s, doubling per consecutive failure up to
     300 s; a success resets it. A cached discovery is still used meanwhile. "Not a repository" (exit 128 with fewer

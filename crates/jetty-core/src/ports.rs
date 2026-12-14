@@ -207,10 +207,10 @@ pub trait ContextProvider: Send {
     ///   what it last sent and asks again after `retry.after`.
     ///
     /// Called only on the context host's thread. It never panics on any input. A provider blocks only within
-    /// bounds: its child process has a timeout and every filesystem call it makes has a deadline, after which the
-    /// answer is `Err(retry)`. A call that has not returned keeps its path refused until it does, and with too
-    /// many stuck the provider refuses every folder. The exceptions are the reap of a killed child and the `PATH`
-    /// search while spawning it, which have no deadline.
+    /// bounds: its child process has a timeout, and its spawn and every filesystem call it makes have a deadline,
+    /// after which the answer is `Err(retry)`. A call that has not returned keeps its path refused until it does,
+    /// and with too many stuck the provider refuses every folder. A killed child that does not exit at once is
+    /// reaped on a thread of its own, never on the caller's.
     ///
     /// # Errors
     /// Returns [`ContextRetry`] when the answer is unknown.

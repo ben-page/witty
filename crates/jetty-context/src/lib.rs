@@ -3,10 +3,10 @@
 //! Today that is git ([`GitProvider`]): the repo (through git's common dir,
 //! so every worktree of a repo shares one id), the worktree and the branch.
 //! Providers implement `jetty_core::ContextProvider`, block only within
-//! bounds (a timeout on the `git` child, a deadline on every filesystem call),
-//! and run only on the context host's thread ([`HostSpawner`] starts it), never
-//! on a PTY reader or the router. The router reaches the host only through
-//! `jetty_core::ContextService`, whose sends never block.
+//! bounds (a timeout on the `git` child, a deadline on its spawn and on every
+//! filesystem call), and run only on the context host's thread ([`HostSpawner`]
+//! starts it), never on a PTY reader or the router. The router reaches the
+//! host only through `jetty_core::ContextService`, whose sends never block.
 //!
 //! This crate depends on `jetty-core` and `jetty-platform` only. It must not
 //! depend on the GUI, the wire protocol, the server or any other adapter.

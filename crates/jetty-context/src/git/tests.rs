@@ -1,5 +1,12 @@
+use std::io::ErrorKind;
+use std::os::unix::fs::PermissionsExt;
+use std::process::Command;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Instant;
 
+use jetty_platform::{ProcessHandle, Signal};
+
+use super::reap::MAX_UNREAPED;
 use super::*;
 use crate::probe::{MAX_STUCK_PROBES, ProbeError};
 
@@ -220,4 +227,128 @@ fn a_full_prober_does_not_grow_a_healthy_folders_back_off() {
         other => panic!("expected the folder's context below the cap, got {other:?}"),
     }
     drop(gates);
+}
+
+/// A fake `git` in its own temp dir, a repo-like folder it discovers, and the
+/// marker it writes when it runs.
+struct FakeGit {
+    _bin: tempfile::TempDir,
+    _repo: tempfile::TempDir,
+    program: String,
+    folder: String,
+    marker: PathBuf,
+}
+
+/// Installs a fake `git` that writes a marker and prints the discovery of a
+/// repo-like folder whose `HEAD` names `main`. Run once with `--probe` until
+/// the kernel no longer reports it busy (another test thread that forked while
+/// the file was open for writing holds it until its child execs).
+fn fake_git() -> FakeGit {
+    let bin = tempfile::tempdir().expect("tempdir");
+    let repo = tempfile::tempdir().expect("tempdir");
+    let folder = utf8(&std::fs::canonicalize(repo.path()).expect("canonical"));
+    let git_dir = format!("{folder}/.git");
+    std::fs::create_dir(&git_dir).expect("mkdir .git");
+    std::fs::write(format!("{git_dir}/HEAD"), "ref: refs/heads/main\n").expect("write HEAD");
+    let marker = bin.path().join("ran");
+    let program = bin.path().join("git");
+    let text = format!(
+        "#!/bin/sh\n[ \"$1\" = --probe ] && exit 0\necho run >> '{}'\nprintf '%s\\n' '{git_dir}' '{git_dir}' false true '{folder}'\n",
+        marker.display()
+    );
+    std::fs::write(&program, text).expect("write fake git");
+    std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).expect("chmod");
+    let deadline = Instant::now() + WAIT;
+    loop {
+        match Command::new(&program).arg("--probe").status() {
+            Ok(s) => {
+                assert!(s.success());
+                break;
+            }
+            Err(e) if e.kind() == ErrorKind::ExecutableFileBusy && Instant::now() < deadline => {
+                std::thread::yield_now();
+            }
+            Err(e) => panic!("probe {}: {e}", program.display()),
+        }
+    }
+    FakeGit {
+        program: utf8(&program),
+        _bin: bin,
+        _repo: repo,
+        folder,
+        marker,
+    }
+}
+
+/// A provider running `git`'s fake, whose probes give up after `HEALTHY`, on a
+/// clock the test moves (milliseconds past the start).
+fn fake_provider(git: &FakeGit) -> (GitProvider, Arc<AtomicU64>) {
+    let mut cfg = GitConfig::from_env();
+    cfg.probe_timeout = HEALTHY;
+    cfg.program = PathBuf::from(&git.program);
+    let offset = Arc::new(AtomicU64::new(0));
+    let (base, ms) = (Instant::now(), Arc::clone(&offset));
+    cfg.now = Arc::new(move || base + Duration::from_millis(ms.load(Ordering::SeqCst)));
+    (GitProvider::with_config(cfg), offset)
+}
+
+#[test]
+fn a_stuck_spawn_is_unknown_and_holds_spawning() {
+    let git = fake_git();
+    let (mut p, clock) = fake_provider(&git);
+    let gate = p.stall_probes_under(&git.program);
+    assert_eq!(
+        p.resolve(&git.folder),
+        Err(ContextRetry {
+            after: BACKOFF_START
+        }),
+        "a spawn that does not return is unknown for the hold"
+    );
+    assert_eq!(p.stuck_probes(), 1, "the spawn is the stuck probe");
+    assert!(!git.marker.exists(), "git ran past the stalled spawn");
+    assert!(p.resolve(&git.folder).is_err(), "spawning is held");
+    assert_eq!(p.stuck_probes(), 1, "a held spawn is not tried again");
+    drop(gate);
+    assert!(
+        p.settle_probes(WAIT),
+        "the stuck spawn ends once its gate opens"
+    );
+    clock.store(
+        u64::try_from(BACKOFF_START.as_millis()).expect("ms") + 1,
+        Ordering::SeqCst,
+    );
+    match p.resolve(&git.folder) {
+        Ok(Some(ContextFact::Git(g))) => assert_eq!(g.branch, Branch::Named("main".to_owned())),
+        other => panic!("expected the folder's context after the hold, got {other:?}"),
+    }
+}
+
+#[test]
+fn at_the_reaper_cap_git_is_not_started() {
+    let git = fake_git();
+    let (mut p, _clock) = fake_provider(&git);
+    let handles: Vec<ProcessHandle> = (0..MAX_UNREAPED)
+        .map(|_| {
+            let child = Command::new("sleep")
+                .arg("30")
+                .spawn()
+                .expect("spawn sleep");
+            let pidfd = ProcessHandle::open(child.id()).expect("pidfd");
+            p.runner.reaper().reap(child, None, Duration::ZERO);
+            pidfd
+        })
+        .collect();
+    let r = p.resolve(&git.folder);
+    for h in &handles {
+        h.send_signal(Signal::Kill).expect("kill sleep");
+    }
+    assert!(
+        p.runner.reaper().settle(WAIT),
+        "the reaper threads end once their children die"
+    );
+    match r {
+        Err(ContextRetry { after }) => assert!(after >= BACKOFF_START, "{after:?}"),
+        other => panic!("expected unknown at the reaper cap, got {other:?}"),
+    }
+    assert!(!git.marker.exists(), "git ran at the reaper cap");
 }

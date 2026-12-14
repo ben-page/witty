@@ -3,9 +3,12 @@
 //!
 //! Every rule here keeps a broken or slow `git` away from the terminals: only
 //! `rev-parse` runs, with no stdin, no stderr, no inherited `GIT_*` variables
-//! and a hard timeout after which the child is killed and reaped. Failures
-//! suspend spawning per key with a doubling back-off, and a missing `git`
-//! turns spawning off until the recheck time.
+//! and a hard timeout after which the child is killed, and reaped at once or by
+//! a reaper thread ([`Reaper`]). The spawn itself runs as a probe on the
+//! program, so a `PATH` search or an exec that hangs is abandoned. Failures
+//! suspend spawning per key with a doubling back-off, a missing `git` turns
+//! spawning off until the recheck time, and a spawn that gave no answer or a
+//! full reaper holds spawning for the first back-off.
 
 use std::collections::HashMap;
 use std::ffi::OsString;
@@ -15,7 +18,9 @@ use std::time::{Duration, Instant};
 
 use jetty_platform::{ProcessHandle, Signal, wait_readable, wait_readable_or_exit};
 
+use super::reap::{REAP_WAIT, Reaper, Spawned};
 use super::{GitConfig, MAX_GIT_OUTPUT};
+use crate::probe::Prober;
 
 /// Options before the subcommand on every invocation.
 const GLOBAL_ARGS: [&str; 5] = [
@@ -63,10 +68,11 @@ pub(crate) enum RunOutcome {
 /// Why waiting for a child gave no exit status.
 #[derive(Debug, thiserror::Error)]
 enum WaitError {
-    /// The child outlived the timeout; it was killed and reaped.
+    /// The child outlived the timeout; it was killed and handed to the reaper.
     #[error("git did not exit within {0:?}")]
     TimedOut(Duration),
-    /// Polling, reading or reaping failed; the child was killed and reaped.
+    /// Polling, reading or reaping failed; the child was killed and handed to
+    /// the reaper.
     #[error("waiting for git: {0}")]
     Io(#[from] io::Error),
 }
@@ -79,17 +85,25 @@ struct Backoff {
 }
 
 /// Runs `git rev-parse` under the wrapper rules. At most
-/// [`MAX_GIT_CHILDREN`](super::MAX_GIT_CHILDREN) (one) child at a time: `run` takes `&mut self` and
-/// returns only after the child has exited and been reaped.
+/// [`MAX_GIT_CHILDREN`](super::MAX_GIT_CHILDREN) (one) running child at a time: `run` takes
+/// `&mut self` and returns only after the child has exited and been reaped, or
+/// has been killed and handed to the reaper.
 pub(crate) struct GitRunner {
     cfg: GitConfig,
     /// The environment for every child: `cfg.env` without `GIT_*`.
     env: Vec<(OsString, OsString)>,
     backoff: HashMap<String, Backoff>,
-    /// Spawning is off until then because `git` could not be started.
+    /// Spawning is off until then, for every key: `git` could not be started
+    /// (until the recheck), or its spawn gave no answer or the reaper is full
+    /// (for `backoff_start`).
     off_until: Option<Instant>,
     /// The missing-`git` line has been logged (once per runner).
     told_missing: bool,
+    /// Reaps killed children that do not exit at once.
+    reaper: Reaper,
+    /// The program as the spawn probe's path: a stuck spawn refuses the
+    /// next ones until it returns.
+    program_key: String,
 }
 
 impl GitRunner {
@@ -100,24 +114,45 @@ impl GitRunner {
             .filter(|(k, _)| !k.as_encoded_bytes().starts_with(b"GIT_"))
             .cloned()
             .collect();
+        let program_key = cfg.program.to_string_lossy().into_owned();
         Self {
             cfg,
             env,
             backoff: HashMap::new(),
             off_until: None,
             told_missing: false,
+            reaper: Reaper::new(),
+            program_key,
         }
     }
 
+    /// The reaper, so a test can fill it.
+    #[cfg(test)]
+    pub(crate) fn reaper(&mut self) -> &mut Reaper {
+        &mut self.reaper
+    }
+
     /// Runs `git … -C <cwd> rev-parse <args>`. `key` names the back-off
-    /// bucket (a repo's common dir, else the folder).
-    pub(crate) fn run(&mut self, key: &str, cwd: &str, args: &[&str]) -> RunOutcome {
+    /// bucket (a repo's common dir, else the folder). The spawn runs as a probe
+    /// on the program through `prober`: the `PATH` search and the exec can hang
+    /// on a dead mount.
+    pub(crate) fn run(
+        &mut self,
+        prober: &mut Prober,
+        key: &str,
+        cwd: &str,
+        args: &[&str],
+    ) -> RunOutcome {
         let now = (self.cfg.now)();
         if self.off_until.is_some_and(|t| now < t) {
             return RunOutcome::Unavailable;
         }
         if self.backoff.get(key).is_some_and(|b| now < b.until) {
             return RunOutcome::Suspended;
+        }
+        if self.reaper.full() {
+            self.hold(now);
+            return RunOutcome::Unavailable;
         }
         let mut cmd = Command::new(&self.cfg.program);
         cmd.args(GLOBAL_ARGS)
@@ -131,19 +166,32 @@ impl GitRunner {
             .env_clear()
             .envs(self.env.iter().map(|(k, v)| (k, v)))
             .envs(FIXED_ENV);
-        let mut child = match cmd.spawn() {
-            Ok(child) => child,
-            Err(e) if matches!(e.kind(), ErrorKind::NotFound | ErrorKind::PermissionDenied) => {
+        let spawned = prober.run(&self.program_key, move || cmd.spawn().map(Spawned::new));
+        let child = match spawned {
+            Ok(Ok(mut s)) => {
+                let Some(child) = s.take() else {
+                    // Not reached: `Spawned::new` holds a child.
+                    return RunOutcome::Failed;
+                };
+                child
+            }
+            Ok(Err(e)) if matches!(e.kind(), ErrorKind::NotFound | ErrorKind::PermissionDenied) => {
                 self.git_missing(now, &e);
                 return RunOutcome::Unavailable;
             }
-            Err(e) => {
+            Ok(Err(e)) => {
                 tracing::debug!(error = %e, "git could not be started");
                 self.failed(key);
                 return RunOutcome::Failed;
             }
+            Err(e) => {
+                // About the program, not the folder: no back-off grows.
+                tracing::debug!(error = %e, "starting git gave no answer");
+                self.hold(now);
+                return RunOutcome::Unavailable;
+            }
         };
-        let (status, mut stdout) = match wait_and_read(&mut child, self.cfg.timeout) {
+        let (status, mut stdout) = match wait_and_read(child, self.cfg.timeout, &mut self.reaper) {
             Ok(done) => done,
             Err(e) => {
                 tracing::debug!(error = %e, cwd, "git failed");
@@ -212,6 +260,12 @@ impl GitRunner {
         self.backoff.remove(key);
     }
 
+    /// Holds spawning for `backoff_start`, for every key: starting `git` gave
+    /// no answer, or killed children are still waiting to be reaped.
+    fn hold(&mut self, now: Instant) {
+        self.off_until = now.checked_add(self.cfg.backoff_start);
+    }
+
     fn git_missing(&mut self, now: Instant, e: &io::Error) {
         self.off_until = now.checked_add(self.cfg.recheck);
         if !self.told_missing {
@@ -227,22 +281,28 @@ impl GitRunner {
 }
 
 /// Waits up to `timeout` for `child` to exit while reading its stdout, then
-/// reaps it. On a timeout or an error the child is killed and reaped.
-fn wait_and_read(child: &mut Child, timeout: Duration) -> Result<(ExitStatus, Vec<u8>), WaitError> {
+/// reaps it. On a timeout or an error the child is killed and handed to
+/// `reaper`, which reaps it at once or on a reaper thread.
+fn wait_and_read(
+    mut child: Child,
+    timeout: Duration,
+    reaper: &mut Reaper,
+) -> Result<(ExitStatus, Vec<u8>), WaitError> {
     let (Some(mut stdout), Ok(pidfd)) = (child.stdout.take(), ProcessHandle::open(child.id()))
     else {
         // Neither happens in practice (stdout is piped; the kernel has
         // pidfds since 5.3), but without both there is no bounded wait.
         let _ = child.kill();
-        let _ = child.wait();
+        reaper.reap(child, None, REAP_WAIT);
         return Err(io::Error::other("cannot watch the git child").into());
     };
     match read_until_exit(&pidfd, &mut stdout, timeout) {
+        // The pidfd said it exited: this returns at once.
         Ok(out) => Ok((child.wait()?, out)),
         Err(e) => {
-            // Unreaped until the `wait`, so the pidfd still names this child.
+            // Unreaped until the reap, so the pidfd still names this child.
             let _ = pidfd.send_signal(Signal::Kill);
-            let _ = child.wait();
+            reaper.reap(child, Some(&pidfd), REAP_WAIT);
             Err(e)
         }
     }
