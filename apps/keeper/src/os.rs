@@ -10,7 +10,7 @@ use std::os::unix::process::CommandExt;
 use std::path::Path;
 use std::process::{Command, Stdio};
 
-use jetty_platform::{ChildExit, ProcessHandle, reap_any};
+use jetty_platform::{ChildExit, ProcessHandle, Signal, reap_any};
 
 use crate::{Hold, Processes};
 
@@ -72,6 +72,11 @@ impl Processes for OsProcesses {
 
     fn reap(&mut self) -> io::Result<Option<(u32, ChildExit)>> {
         reap_any()
+    }
+
+    /// Through a pidfd opened on the server: until the keeper reaps it, its pid names no other process.
+    fn kill(&mut self, pid: u32) -> io::Result<()> {
+        ProcessHandle::open(pid)?.send_signal(Signal::Kill)
     }
 }
 

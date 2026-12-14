@@ -3,9 +3,10 @@
 //! (`TakeTerminals`), and tells the starter that started the new server how it ended (`TakeOverDone`): when the new
 //! server reports it (`TakeOverResult`), or when it exits first (`exits`). The keeper waits on no peer for any of
 //! it: each step is an answer to a message, and an upgrade whose new server never reports ends at that server's
-//! exit.
+//! exit, or at [`TAKEOVER_BOUND`], when the keeper kills it.
 
-use jetty_platform::seq_pair;
+use std::time::{Duration, Instant};
+
 use jetty_protocol::handoff::TAKEOVER_TEXT;
 use jetty_protocol::keeper::FromKeeper;
 
@@ -13,12 +14,18 @@ use super::{Hold, Keeper, Outbox, Processes, send_copies};
 use crate::TakeoverError;
 use crate::conn::Out;
 
+/// How long an upgrade may run, from its `TakeOver`, before the keeper fails it and kills its new server: the
+/// starter's own wait for its end, past the new server's bounds from `TakeOver` to listening (ADR-0055).
+pub const TAKEOVER_BOUND: Duration = Duration::from_secs(60);
+
 /// `TakeOverDone`'s text when no server can hand over.
 const NO_SERVER: &str = "no running server can hand its terminals over";
 /// `TakeOverDone`'s text when the old server has no connection that speaks the upgrade.
 const NOT_CONNECTED: &str = "the running server is not connected to the keeper";
 /// `TakeOverDone`'s text when the new server exits before it reports.
 pub(super) const NEW_EXITED: &str = "the new server exited before it took over";
+/// `TakeOverDone`'s text when the upgrade runs past [`TAKEOVER_BOUND`].
+const PAST_BOUND: &str = "the new server did not take over in time; it was stopped";
 
 impl<H: Hold, P: Processes> Keeper<H, P> {
     /// Server `peer` says what it speaks. Its build is cut to [`TAKEOVER_TEXT`] bytes, so the `Server` item that
@@ -29,10 +36,20 @@ impl<H: Hold, P: Processes> Keeper<H, P> {
         self.table.server_info(peer, takeover_proto, build);
     }
 
-    /// Server `new` (on `out`) asks to take over: pairs it with the old server and gives each an end of the
-    /// channel, or answers `Busy` (to it and its starter) while another upgrade runs, or ends the upgrade at once
-    /// when no server can hand over.
-    pub(super) fn take_over(&mut self, new: u32, out: &Outbox, client: Vec<u8>) {
+    /// Server `new` (on `out`) asks to take over at `now`: pairs it with the old server and gives each an end of
+    /// the channel, the upgrade bounded by [`TAKEOVER_BOUND`]; or answers `Busy` (to it and its starter) while
+    /// another upgrade runs; or ends the upgrade at once when no server can hand over. A repeat from the upgrade's
+    /// own new server is ignored: it is no other upgrade, and its starter would report `Busy` as one. With no way to
+    /// ask the old server (not connected, or no channel), the pairing is cancelled: no upgrade began, so nobody
+    /// retires.
+    pub(super) fn take_over(&mut self, new: u32, out: &Outbox, client: Vec<u8>, now: Instant) {
+        if self.table.takeover().is_some_and(|(_, n)| n == new) {
+            tracing::warn!(
+                server = new,
+                "a repeated TakeOver from the upgrade's own new server; ignored"
+            );
+            return;
+        }
         let old = match self.table.begin_takeover(new) {
             Ok(old) => old,
             Err(TakeoverError::Busy) => {
@@ -56,14 +73,14 @@ impl<H: Hold, P: Processes> Keeper<H, P> {
             .map(|c| c.out.clone())
             .filter(|o| o.speaks(&request));
         let Some(to_old) = to_old else {
-            self.table.end_takeover(false);
+            self.table.cancel_takeover();
             self.refuse_takeover(new, out, NOT_CONNECTED.into());
             return;
         };
-        let (a, b) = match seq_pair() {
+        let (a, b) = match (self.pair)() {
             Ok(pair) => pair,
             Err(e) => {
-                self.table.end_takeover(false);
+                self.table.cancel_takeover();
                 self.refuse_takeover(new, out, format!("no channel for the upgrade: {e}"));
                 return;
             }
@@ -78,6 +95,7 @@ impl<H: Hold, P: Processes> Keeper<H, P> {
             fds: vec![b.into()],
         });
         self.takeover_starter = self.starters.get(&new).copied();
+        self.takeover_deadline = Some(now + TAKEOVER_BOUND);
     }
 
     /// An upgrade asked by server `new` (on `out`) that cannot happen: it and its starter are told why.
@@ -128,6 +146,43 @@ impl<H: Hold, P: Processes> Keeper<H, P> {
             tracing::info!(old, new, ok, %text, "an upgrade ended");
         }
         self.takeover_done(ok, text);
+    }
+
+    /// When the upgrade in progress fails if it has not ended by then: [`TAKEOVER_BOUND`] after its `TakeOver`.
+    /// `None` with no upgrade in progress.
+    #[must_use]
+    pub fn next_takeover_deadline(&self) -> Option<Instant> {
+        self.table.takeover().and(self.takeover_deadline)
+    }
+
+    /// Fails the upgrade in progress if it is past its bound at `now`: the terminals moved go back to the old server,
+    /// the starter is told, and the new server, which has outlived every bound of its own, is sent `SIGKILL`; its
+    /// exit is then handled as any failed new server's. One already reaped is not signalled: its pid may name
+    /// another process by now.
+    pub fn expire_takeover(&mut self, now: Instant) {
+        if self
+            .next_takeover_deadline()
+            .is_none_or(|deadline| now < deadline)
+        {
+            return;
+        }
+        self.takeover_deadline = None;
+        let Some((old, new)) = self.table.end_takeover(false) else {
+            return;
+        };
+        tracing::warn!(
+            old,
+            new,
+            bound = ?TAKEOVER_BOUND,
+            "an upgrade ran past its bound; it failed, and its new server is killed"
+        );
+        self.takeover_done(false, PAST_BOUND.into());
+        if self.reaped.contains_key(&new) {
+            return;
+        }
+        if let Err(e) = self.procs.kill(new) {
+            tracing::error!(server = new, error = %e, "the new server could not be killed");
+        }
     }
 
     /// Tells the starter waiting for the upgrade that it ended.

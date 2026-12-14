@@ -1,7 +1,7 @@
 //! The keeper's main thread: it owns the [`Table`] and the connections, and makes every decision. Its seams keep
-//! it free of OS calls, so it is unit-tested: each connection's [`Link`] (an outbox), [`Processes`] (starting and
-//! reaping servers), [`Hold`] (what is held for a terminal), and the clock, given to each handler as `now`. The one
-//! OS call left, an upgrade's socketpair, has no effect outside the process.
+//! it free of OS calls, so it is unit-tested: each connection's [`Link`] (an outbox), [`Processes`] (starting,
+//! killing and reaping servers), [`Hold`] (what is held for a terminal), an upgrade's socketpair (`pair`), and the
+//! clock, given to each handler as `now`.
 
 use std::collections::{HashMap, HashSet};
 use std::ffi::OsString;
@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use crossbeam_channel::{Receiver, Sender, never, select};
-use jetty_platform::ChildExit;
+use jetty_platform::{ChildExit, SeqStream, seq_pair};
 use jetty_protocol::TerminalId;
 use jetty_protocol::keeper::{FromKeeper, Role, ToKeeper};
 
@@ -23,6 +23,7 @@ mod exits;
 mod upgrade;
 
 pub use exits::{DECIDE_WAIT, UNCONNECTED_WAIT};
+pub use upgrade::TAKEOVER_BOUND;
 
 /// How long a keeper with nothing held and no server waits, after the last connection it saw, before it exits: a
 /// keeper started for a start that never came, or whose only callers listed and left. Three hello waits, so a
@@ -61,6 +62,11 @@ pub trait Processes {
     /// # Errors
     /// The reap failed.
     fn reap(&mut self) -> io::Result<Option<(u32, ChildExit)>>;
+    /// Sends `SIGKILL` to server `pid`, a child of the keeper's not yet reaped (so its pid names no other process).
+    ///
+    /// # Errors
+    /// The signal could not be sent.
+    fn kill(&mut self, pid: u32) -> io::Result<()>;
 }
 
 /// A connection that said `Hello` and was accepted.
@@ -132,6 +138,10 @@ pub struct Keeper<H, P> {
     reaped: HashMap<u32, exits::Reaped>,
     /// The starter connection waiting for the upgrade in progress to end (`TakeOverDone`).
     takeover_starter: Option<u64>,
+    /// When the upgrade in progress fails if it has not ended: its `TakeOver` plus [`TAKEOVER_BOUND`].
+    takeover_deadline: Option<Instant>,
+    /// Makes an upgrade's channel: [`seq_pair`], unless a test sets another.
+    pair: fn() -> io::Result<(SeqStream, SeqStream)>,
 }
 
 impl<H: Hold, P: Processes> Keeper<H, P> {
@@ -150,6 +160,8 @@ impl<H: Hold, P: Processes> Keeper<H, P> {
             connected: HashSet::new(),
             reaped: HashMap::new(),
             takeover_starter: None,
+            takeover_deadline: None,
+            pair: seq_pair,
         }
     }
 
@@ -169,6 +181,10 @@ impl<H: Hold, P: Processes> Keeper<H, P> {
             let decide = self
                 .next_decision()
                 .map_or_else(never, crossbeam_channel::at);
+            // An upgrade fails at its bound.
+            let takeover = self
+                .next_takeover_deadline()
+                .map_or_else(never, crossbeam_channel::at);
             let flow = select! {
                 recv(events) -> event => if let Ok(event) = event {
                     self.on_event(event, Instant::now())
@@ -180,6 +196,10 @@ impl<H: Hold, P: Processes> Keeper<H, P> {
                 },
                 recv(child) -> _ => self.reap(Instant::now()),
                 recv(decide) -> _ => self.decide_due(Instant::now()),
+                recv(takeover) -> _ => {
+                    self.expire_takeover(Instant::now());
+                    Flow::Go
+                },
                 recv(term) -> _ => self.on_term(),
                 recv(idle) -> _ => {
                     tracing::info!("idle: nothing held, no server and no connection");
@@ -268,7 +288,7 @@ impl<H: Hold, P: Processes> Keeper<H, P> {
                 let _ = verdict.send(accepted);
                 Flow::Go
             }
-            Event::Msg { conn, msg, fds } => self.on_msg(conn, msg, fds),
+            Event::Msg { conn, msg, fds } => self.on_msg(conn, msg, fds, now),
             Event::Gone { conn } => {
                 self.open.remove(&conn);
                 let Some(c) = self.conns.remove(&conn) else {
@@ -293,7 +313,7 @@ impl<H: Hold, P: Processes> Keeper<H, P> {
         }
     }
 
-    fn on_msg(&mut self, conn: u64, msg: ToKeeper, fds: Vec<OwnedFd>) -> Flow {
+    fn on_msg(&mut self, conn: u64, msg: ToKeeper, fds: Vec<OwnedFd>, now: Instant) -> Flow {
         let Some(c) = self.conns.get(&conn) else {
             return Flow::Go;
         };
@@ -359,7 +379,7 @@ impl<H: Hold, P: Processes> Keeper<H, P> {
                 takeover_proto,
                 build,
             } => self.server_info(peer, takeover_proto, build),
-            ToKeeper::TakeOver { client } => self.take_over(peer, &out, client),
+            ToKeeper::TakeOver { client } => self.take_over(peer, &out, client, now),
             ToKeeper::TakeTerminals { from } => self.take_terminals(peer, &out, from),
             ToKeeper::ListServers => self.list_servers(&out),
             // Retired: no build sends it any more, and an older one's is ignored.

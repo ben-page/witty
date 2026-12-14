@@ -415,6 +415,32 @@ fn the_new_server_exiting_mid_takeover_leaves_everything_with_the_old_one() {
     assert_eq!(t.orphan_exited(100), None, "still the old server's child");
 }
 
+/// The old server exits mid-takeover and the next server started gets its pid. That server is a stranger to the
+/// upgrade: it takes nothing from it, and a failed upgrade gives it nothing back.
+#[test]
+fn a_failed_takeover_gives_nothing_to_a_server_that_reused_the_old_pid() {
+    let now = Instant::now();
+    let mut t = two_servers();
+    assert_eq!(t.begin_takeover(11), Ok(10));
+    assert_eq!(t.server_exited(10, now, live), Decision::Wait);
+    t.server_started(10, exe(), args(), env(), log());
+    assert!(t.register(10, TerminalId(3), 300, "t3").is_ok());
+    assert_eq!(
+        t.take_terminals(10, 11),
+        vec![(T1, 100, &"t1"), (T2, 200, &"t2")],
+        "the stranger's terminal was taken"
+    );
+    assert_eq!(t.end_takeover(false), Some((10, 11)));
+    assert_eq!(
+        t.held(),
+        vec![
+            held(T1, 11, 100),
+            held(T2, 11, 200),
+            held(TerminalId(3), 10, 300)
+        ]
+    );
+}
+
 #[test]
 fn servers_are_listed_in_start_order_with_what_they_said() {
     let mut t = started(20);

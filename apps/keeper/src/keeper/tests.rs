@@ -61,6 +61,8 @@ struct ProcState {
     spawned: Vec<(u32, PathBuf)>,
     /// The exits the next reaps report, in order.
     exits: VecDeque<(u32, ChildExit)>,
+    /// Every server sent `SIGKILL`, in order.
+    killed: Vec<u32>,
 }
 
 /// Starts nothing: each spawn gets the next pid; each reap reports what the test queued.
@@ -83,6 +85,10 @@ impl FakeProcs {
     fn spawned(&self) -> Vec<(u32, PathBuf)> {
         self.0.borrow().spawned.clone()
     }
+
+    fn killed(&self) -> Vec<u32> {
+        self.0.borrow().killed.clone()
+    }
 }
 
 impl Processes for FakeProcs {
@@ -102,6 +108,11 @@ impl Processes for FakeProcs {
 
     fn reap(&mut self) -> io::Result<Option<(u32, ChildExit)>> {
         Ok(self.0.borrow_mut().exits.pop_front())
+    }
+
+    fn kill(&mut self, pid: u32) -> io::Result<()> {
+        self.0.borrow_mut().killed.push(pid);
+        Ok(())
     }
 }
 
@@ -209,10 +220,13 @@ impl Rig {
         self.keeper.reap(self.now)
     }
 
-    /// `wait` later: the exits due by then are decided.
+    /// `wait` later: the exits due by then are decided, and a takeover past its bound fails, as the main loop's
+    /// wake-ups do.
     fn later(&mut self, wait: Duration) -> Flow {
         self.now += wait;
-        self.keeper.decide_due(self.now)
+        let flow = self.keeper.decide_due(self.now);
+        self.keeper.expire_takeover(self.now);
+        flow
     }
 
     /// Connection `conn` ends.

@@ -85,6 +85,9 @@ impl Server {
 #[derive(Debug)]
 struct Takeover {
     old: u32,
+    /// `old`'s start sequence: once `old` has exited its pid may name a later server, which is no part of the
+    /// upgrade. A sequence never repeats in a keeper's life.
+    old_seq: u64,
     new: u32,
     /// The terminals moved from `old` to `new` (taken, or given at `old`'s exit): given back if it fails.
     moved: Vec<TerminalId>,
@@ -139,7 +142,9 @@ impl RestartBudget {
 ///
 /// An upgrade ([`Table::begin_takeover`]) pairs a new server with the server started before it; the new one takes
 /// the old one's terminals ([`Table::take_terminals`]) and reports the end ([`Table::end_takeover`]). If the old
-/// server exits meanwhile its terminals go to the new one; if the new one exits, the old one keeps everything.
+/// server exits meanwhile its terminals go to the new one; if the new one exits, the old one keeps everything. The old
+/// server is known by its start sequence, not its pid alone, so a later server that reuses the pid is a stranger to
+/// the upgrade.
 #[derive(Debug)]
 pub struct Table<H> {
     /// Running servers, by pid.
@@ -277,12 +282,16 @@ impl<H> Table<H> {
         now: Instant,
         ended: impl Fn(&H) -> bool,
     ) -> Decision {
-        let start = self.servers.remove(&server).map(|s| s.start);
+        let (start, seq) = self
+            .servers
+            .remove(&server)
+            .map(|s| (s.start, s.seq))
+            .unzip();
         match &self.takeover {
             Some(t) if t.new == server => {
                 self.end_takeover(false);
             }
-            Some(t) if t.old == server => {
+            Some(t) if t.old == server && seq == Some(t.old_seq) => {
                 let new = t.new;
                 self.move_terminals(server, new);
             }
@@ -360,15 +369,16 @@ impl<H> Table<H> {
         if self.takeover.is_some() {
             return Err(TakeoverError::Busy);
         }
-        let old = self
+        let (old, old_seq) = self
             .servers
             .iter()
             .filter(|&(&pid, s)| pid != new && !s.retiring && s.can_hand_over())
             .min_by_key(|(_, s)| s.seq)
-            .map(|(&pid, _)| pid)
+            .map(|(&pid, s)| (pid, s.seq))
             .ok_or(TakeoverError::NoServer)?;
         self.takeover = Some(Takeover {
             old,
+            old_seq,
             new,
             moved: Vec::new(),
         });
@@ -381,15 +391,32 @@ impl<H> Table<H> {
         self.takeover.as_ref().map(|t| (t.old, t.new))
     }
 
+    /// Whether the old server of the upgrade in progress still runs: its pid names a running server with its start
+    /// sequence, not a later one that reused the pid.
+    fn old_runs(&self) -> bool {
+        self.takeover
+            .as_ref()
+            .is_some_and(|t| self.servers.get(&t.old).is_some_and(|s| s.seq == t.old_seq))
+    }
+
+    /// Forgets the upgrade in progress, which never began: no server retires and no terminal moves. For a pairing
+    /// that could not be told to both servers.
+    pub fn cancel_takeover(&mut self) {
+        self.takeover = None;
+    }
+
     /// Server `to` takes server `from`'s terminals in the upgrade in progress: each, now owned by `to`, with its
     /// program and what is held, in terminal order, for the keeper to send copies of. The ones given to `to` at
     /// `from`'s exit come too, and asked again, the same ones come again. Nothing unless `to` is the upgrade's new
-    /// server and `from` its old one: no server takes a running server's terminals outside an upgrade.
+    /// server and `from` its old one: no server takes a running server's terminals outside an upgrade, nor those of a
+    /// later server that reused the old one's pid.
     pub fn take_terminals(&mut self, from: u32, to: u32) -> Vec<(TerminalId, u32, &H)> {
         if self.takeover() != Some((from, to)) {
             return Vec::new();
         }
-        self.move_terminals(from, to);
+        if self.old_runs() {
+            self.move_terminals(from, to);
+        }
         let Some(t) = &self.takeover else {
             return Vec::new();
         };
@@ -407,22 +434,24 @@ impl<H> Table<H> {
 
     /// Ends the upgrade in progress; the old and new servers, `None` when none was. It worked (`ok`): the old
     /// server retires. It failed: the new server retires and the terminals moved go back to the old one, if it
-    /// still runs (else they stay with the new one, which is all that can take them).
+    /// still runs (else they stay with the new one, which is all that can take them). A server that reused the old
+    /// one's pid is neither retired nor given anything.
     pub fn end_takeover(&mut self, ok: bool) -> Option<(u32, u32)> {
+        let old_runs = self.old_runs();
         let t = self.takeover.take()?;
         let retiring = if ok {
-            t.old
+            old_runs.then_some(t.old)
         } else {
-            if self.is_server(t.old) {
+            if old_runs {
                 for id in &t.moved {
                     if let Some(e) = self.terminals.get_mut(id).filter(|e| e.server == t.new) {
                         e.server = t.old;
                     }
                 }
             }
-            t.new
+            Some(t.new)
         };
-        if let Some(s) = self.servers.get_mut(&retiring) {
+        if let Some(s) = retiring.and_then(|pid| self.servers.get_mut(&pid)) {
             s.retiring = true;
         }
         Some((t.old, t.new))

@@ -22,14 +22,17 @@
 //! `ServerInfo` it can hand over (a takeover protocol above 0) and is not on its way out, creates a `SOCK_SEQPACKET`
 //! socketpair, and sends the old server `HandoffRequested` (with the new client's path) and one end, the new server
 //! `HandoffChannel` (with the old server's pid) and the other. One upgrade runs at a time: another `TakeOver` meanwhile
-//! is answered `Busy`, as is the starter that started its server, which retries after it. With no server to pair (or
-//! one not connected in protocol 2), the new server and its starter get `TakeOverDone` saying it failed. The new server
-//! takes the old one's terminals (`TakeTerminals`: an `Orphan` item for each, then `OrphansDone`, left out when a copy
-//! failed so that the new server aborts; only the upgrade's new server, from its old one) and reports the end
+//! is answered `Busy`, as is the starter that started its server, which retries after it; a repeat from the upgrade's
+//! own new server is ignored. With no server to pair (or one not connected in protocol 2, or no socketpair), the new
+//! server and its starter get `TakeOverDone` saying it failed, and neither server is marked on its way out. The new
+//! server takes the old one's terminals (`TakeTerminals`: an `Orphan` item for each, then `OrphansDone`, left out when
+//! a copy failed so that the new server aborts; only the upgrade's new server, from its old one) and reports the end
 //! (`TakeOverResult`), which its starter gets as `TakeOverDone`. If the old server exits meanwhile, nothing is
 //! restarted: its terminals go to the new server. If the new server exits before it reports, the old server keeps
 //! everything and the starter gets `TakeOverDone` saying it failed. The keeper waits on no peer: an upgrade whose new
-//! server never reports ends when that server exits.
+//! server never reports ends when that server exits, or 60 s after its `TakeOver` (`TAKEOVER_BOUND`), when it fails as
+//! above and the keeper sends the new server `SIGKILL`. The old server is known by its start, not its pid alone: a
+//! server started later with the old one's pid takes nothing from the upgrade and is given nothing back.
 //!
 //! After a crash, the restarted server takes the terminals held (`TakeOrphans`: an `Orphan` item for each, then
 //! `OrphansDone`). A terminal whose descriptors cannot be copied (the keeper is at its descriptor limit) is let go,

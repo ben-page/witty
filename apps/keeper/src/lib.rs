@@ -5,8 +5,8 @@
 //! - [`Table`] (`table`): the servers and the terminals held, the upgrade in progress, and what to do when a
 //!   process ends. Pure.
 //! - [`Keeper`] (`keeper`): the main thread's state machine over the table and the connections. Behind its seams
-//!   ([`Hold`], [`Processes`], each connection's [`Link`], and `now` given to each handler), it makes no OS call
-//!   but an upgrade's socketpair, so it is unit-tested.
+//!   ([`Hold`], [`Processes`], each connection's [`Link`], an upgrade's socketpair, and `now` given to each
+//!   handler), it makes no OS call, so it is unit-tested.
 //! - `conn`: the accept thread and each connection's reader and writer threads.
 //! - `os`: the OS side of the seams ([`Held`], [`OsProcesses`]).
 //!
@@ -19,7 +19,9 @@ mod os;
 mod table;
 
 pub use conn::{Event, HELLO_WAIT, Link, Out, accept_loop};
-pub use keeper::{DECIDE_WAIT, Flow, Hold, IDLE_GRACE, Keeper, Processes, UNCONNECTED_WAIT};
+pub use keeper::{
+    DECIDE_WAIT, Flow, Hold, IDLE_GRACE, Keeper, Processes, TAKEOVER_BOUND, UNCONNECTED_WAIT,
+};
 pub use os::{Held, OsProcesses, open_append};
 pub use table::{Decision, MAX_RESTARTS, RESTART_WINDOW, Table, TakeoverError};
 

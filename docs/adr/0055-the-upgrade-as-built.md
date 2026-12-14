@@ -1,6 +1,6 @@
 # 0055. The upgrade as built
 
-- Status: Accepted; revised 2026-12-13 (#517, #515, #510, #516)
+- Status: Accepted; revised 2026-12-13 (#517, #515, #510, #516, #520)
 - Date: 2026-12-13
 - Deciders: owner, Claude session
 
@@ -24,7 +24,11 @@ what is saved each workspace's, tab's and terminal's id, which every restore kee
 - **The keeper pairs them; nothing listens for a handoff.** The new server sends the keeper `TakeOver` with the new
   client's path. The keeper makes a `SOCK_SEQPACKET` socketpair and gives one end to the old server
   (`HandoffRequested`, with that path) and one to the new (`HandoffChannel`, naming the old server's pid, which the
-  new server echoes in `TakeTerminals`). One upgrade runs at a time: a second `TakeOver` is answered `Busy`.
+  new server echoes in `TakeTerminals`). One upgrade runs at a time: a second `TakeOver` is answered `Busy`, and a
+  repeat from the upgrade's own new server is ignored. The keeper knows the old server by its start sequence, not its
+  pid alone: a server started later with the old one's pid takes nothing from the upgrade and is given nothing back.
+  An upgrade whose old server the keeper cannot ask (not connected, or no socketpair) is cancelled: both servers hear
+  `TakeOverDone { ok: false }`, and neither is retired.
 - **Upgrade… is offered only for a server the keeper lists with a takeover version** (`ServerInfo`, which a server
   sends once it knows whether it can hand itself over: as it starts serving, or, as an upgrade's new server, once it
   took over); for any other the banner keeps Restart Now… (ADR-0015).
@@ -146,6 +150,9 @@ A program the old server had already reaped is closed in the keeper, from its pi
   server, whose exit restarts its own command, which starts plain.
 - Either way the restarted server takes the terminals as after a crash (ADR-0037's processes-only step): the programs
   survive, their screens do not, and the workspaces come from the layout saved as the upgrade began.
+- **The new server hung past `TAKEOVER_BOUND`** (it outlived every bound of its own): the keeper fails the upgrade as
+  if told `TakeOverResult { ok: false }`, its starter hears so, and the keeper sends the new server `SIGKILL`; its
+  exit is then that of any failed new server.
 
 ### Every bound
 - Old server: `PAUSE_WAIT` 2 s for every writer to have written its input, one deadline for them all shared by the
@@ -164,6 +171,11 @@ A program the old server had already reaped is closed in the keeper, from its pi
   and `MAX_SCREEN_BYTES` 128 MiB per screen; each chunk `TAKEOVER_CHUNK` 60 KiB; an abort reason or build text
   `TAKEOVER_TEXT` 256 bytes; `Listeners` carries `TAKEOVER_MAX_FDS` 4 descriptors.
 - Starter: `DAEMON_WAIT` 2 s for the keeper and `Started`, then `TAKE_OVER_WAIT` 60 s for the upgrade's end.
+- Keeper: `TAKEOVER_BOUND` 60 s from `TakeOver` to the upgrade's end, the starter's `TAKE_OVER_WAIT`: past the new
+  server's own bounds from `TakeOver` to listening (`TAKEOVER_STATE_WAIT` twice, `STORE_WAIT`, `LOCK_WAIT`,
+  `SOCKET_FREE_WAIT`: 10 + 10 + 5 + 10 + 2 s), and the starter has reported a failure by then. At the bound the
+  upgrade fails and the new server is killed; one merely slowed past it (a hung disk) is killed too, and its terminals
+  are recovered as after a crash.
 - Windows: `STARTER_WAIT` 75 s for the starter, then it is killed and the upgrade failed; `KEEPER_ASK_WAIT` 2 s per
   question to the keeper; `UPGRADING_WAIT` 30 s under the overlay with no word, and again for a relaunch handed to
   the window's link worker (ADR-0053), after which the window gives it up and the worker never runs it;
@@ -231,7 +243,12 @@ A new build keeps reading what an older build writes; each item changes only by 
   `an_upgrade_keeps_a_busy_shell_and_its_screen`, `an_upgrade_keeps_a_full_screen_programs_modes`,
   `an_aborted_upgrade_leaves_the_old_server_working` and `a_relaunch_names_the_workspace_the_window_showed`
   (`apps/server/tests/upgrade.rs`); `a_second_takeover_is_busy` (`apps/keeper/src/keeper/tests/takeover.rs`);
-  `a_failed_takeover_gives_the_terminals_back_and_retires_the_new_server` (`apps/keeper/src/table/tests.rs`);
+  `a_failed_takeover_gives_the_terminals_back_and_retires_the_new_server` and
+  `a_failed_takeover_gives_nothing_to_a_server_that_reused_the_old_pid` (`apps/keeper/src/table/tests.rs`);
+  `a_takeover_past_its_bound_fails_and_the_new_server_is_killed`,
+  `a_repeated_take_over_from_the_upgrades_new_server_is_ignored`,
+  `an_old_server_not_connected_cancels_the_takeover_and_retires_nobody` and
+  `no_channel_for_the_upgrade_cancels_it_and_retires_nobody` (`apps/keeper/src/keeper/tests/takeover.rs`);
   `the_starter_tells_each_end_of_an_upgrade_apart` (`apps/server/src/daemon/keeper.rs`);
   `the_starters_exit_says_how_the_upgrade_went` (`apps/client/src/upgrade_port.rs`);
   `relaunch_builds_the_window_command_with_token_and_clipboard_fd` (`apps/client/src/relaunch.rs`);
@@ -256,6 +273,12 @@ A new build keeps reading what an older build writes; each item changes only by 
 - As after a crash, a terminal taken over has no shell-integration nonce, so its marks are never trusted (#426).
 
 ## Revisions
+- 2026-12-13 (#520). Decision, "How the servers meet", the first item's last sentence, replaced: "One upgrade runs at
+  a time: a second `TakeOver` is answered `Busy`." Added, in "A server failing mid-upgrade", the item on a new server
+  hung past `TAKEOVER_BOUND`, and in "Every bound", the Keeper item. Why: a new server hung after `TakeOver` held the
+  keeper's upgrade open, every later one answered `Busy`, until it exited; its own repeated `TakeOver` was answered
+  `Busy`, which its starter reported as another upgrade; a server that reused the old one's pid could be given the
+  terminals; and an upgrade the keeper could not begin retired the new server.
 - 2026-12-13 (#516, #510). Decision, "Windows return through the layout", replaced: "**A relaunch names the workspace
   alone**: `--attach-workspace <id>` for a window that showed one, `--overview` for one that showed only the
   Overview, and `--overview` for every window when the new server did not keep the layout (`Ready.kept_layout`

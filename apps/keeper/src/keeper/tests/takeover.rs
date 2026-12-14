@@ -133,6 +133,177 @@ fn a_second_takeover_is_busy() {
     ));
 }
 
+/// A new server that hangs after `TakeOver` would hold the upgrade open, every later one answered `Busy`, until it
+/// exited. At `TAKEOVER_BOUND` the upgrade fails: the old server keeps everything, the starter hears it failed, and
+/// the new server is killed; its exit is then that of any failed new server.
+#[test]
+fn a_takeover_past_its_bound_fails_and_the_new_server_is_killed() {
+    let mut rig = Rig::new();
+    let (old, new, _programs) = paired(&mut rig);
+    let take = ToKeeper::TakeTerminals { from: old.pid };
+    assert_eq!(rig.msg(&new.server, take, vec![]), Flow::Go);
+    assert_eq!(new.server.received().len(), 3);
+    assert_eq!(
+        rig.keeper.next_takeover_deadline(),
+        Some(rig.now + TAKEOVER_BOUND),
+        "the main loop wakes at the bound"
+    );
+
+    assert_eq!(
+        rig.later(TAKEOVER_BOUND.saturating_sub(Duration::from_millis(1))),
+        Flow::Go
+    );
+    assert!(new.starter.msgs().is_empty(), "ended before the bound");
+    assert!(rig.procs.killed().is_empty(), "killed before the bound");
+
+    assert_eq!(rig.later(Duration::from_millis(1)), Flow::Go);
+    let told = new.starter.msgs();
+    assert!(
+        matches!(
+            told.as_slice(),
+            [FromKeeper::TakeOverDone { ok: false, .. }]
+        ),
+        "{told:?}"
+    );
+    assert_eq!(rig.procs.killed(), [new.pid]);
+    assert_eq!(rig.keeper.next_takeover_deadline(), None);
+    let _ = old.starter.received();
+    assert_eq!(rig.msg(&old.starter, ToKeeper::List, vec![]), Flow::Go);
+    let Some(FromKeeper::Held { terminals }) = old.starter.msgs().pop() else {
+        panic!("no list");
+    };
+    assert_eq!(terminals.len(), 2, "{terminals:?}");
+    assert!(
+        terminals.iter().all(|t| t.server == old.pid),
+        "given back: {terminals:?}"
+    );
+
+    // Before the killed server is reaped, the next upgrade pairs.
+    let third = rig.announced(5, "newer");
+    assert_eq!(rig.take_over(&third.server), Flow::Go);
+    assert_eq!(
+        third.server.msgs(),
+        [FromKeeper::HandoffChannel { old: old.pid }]
+    );
+    // The killed server's exit is told to its starter once, restarts nothing and leaves the next upgrade running.
+    assert_eq!(rig.exit(new.pid, Some(4), ChildExit::Signal(9)), Flow::Go);
+    assert_eq!(
+        new.starter.msgs(),
+        [FromKeeper::ServerExited { code: None }]
+    );
+    assert_eq!(rig.procs.spawned().len(), 3, "restarted a server");
+    assert_eq!(rig.keeper.table.takeover(), Some((old.pid, third.pid)));
+    let told = third.starter.msgs();
+    assert!(told.is_empty(), "{told:?}");
+}
+
+/// The new server's `TakeOver` repeated is not another upgrade: neither it nor its starter is told `Busy`, which the
+/// starter would report as another upgrade in progress, and the upgrade goes on as paired, its bound unchanged.
+#[test]
+fn a_repeated_take_over_from_the_upgrades_new_server_is_ignored() {
+    let mut rig = Rig::new();
+    let (old, new, _programs) = paired(&mut rig);
+    let deadline = rig.keeper.next_takeover_deadline();
+    assert!(deadline.is_some());
+    rig.now += Duration::from_secs(1);
+    assert_eq!(rig.take_over(&new.server), Flow::Go);
+    let told = new.server.msgs();
+    assert!(told.is_empty(), "{told:?}");
+    let told = new.starter.msgs();
+    assert!(told.is_empty(), "{told:?}");
+    assert!(
+        old.server.msgs().is_empty(),
+        "the old server was asked twice"
+    );
+    assert_eq!(rig.keeper.table.takeover(), Some((old.pid, new.pid)));
+    assert_eq!(
+        rig.keeper.next_takeover_deadline(),
+        deadline,
+        "the bound restarted"
+    );
+}
+
+/// After an upgrade that never began (`old` was not paired after all), both servers are as before: listed with their
+/// takeover versions, and either may still be paired. `old` exits, holding nothing (its connection `old_conn`, if
+/// still open, ends with it); a third server's `TakeOver` then pairs with `new`, which a retired server never is.
+fn retired_nobody(rig: &mut Rig, old: &Started, new: &Started, old_conn: Option<u64>) {
+    let (accepted, lister) = rig.hello(9, Role::Starter, 1);
+    assert!(accepted);
+    let _ = lister.received();
+    assert_eq!(rig.msg(&lister, ToKeeper::ListServers, vec![]), Flow::Go);
+    assert_eq!(
+        lister.msgs(),
+        [
+            FromKeeper::Server {
+                pid: old.pid,
+                takeover_proto: 1,
+                build: "old".into()
+            },
+            FromKeeper::Server {
+                pid: new.pid,
+                takeover_proto: 1,
+                build: "new".into()
+            },
+            FromKeeper::ServersDone
+        ]
+    );
+    assert_eq!(rig.keeper.table.takeover(), None);
+    assert_eq!(rig.keeper.next_takeover_deadline(), None);
+
+    assert_eq!(rig.exit(old.pid, old_conn, ChildExit::Code(0)), Flow::Go);
+    let third = rig.announced(11, "newer");
+    assert_eq!(rig.take_over(&third.server), Flow::Go);
+    assert_eq!(
+        third.server.msgs(),
+        [FromKeeper::HandoffChannel { old: new.pid }],
+        "the server that asked first was retired"
+    );
+}
+
+/// The old server can hand over but has no connection to be asked on: the upgrade is cancelled, not failed, and
+/// retires nobody.
+#[test]
+fn an_old_server_not_connected_cancels_the_takeover_and_retires_nobody() {
+    let mut rig = Rig::new();
+    let old = rig.announced(1, "old");
+    assert_eq!(rig.gone(old.server.conn), Flow::Go);
+    let new = rig.announced(3, "new");
+    assert_eq!(rig.take_over(&new.server), Flow::Go);
+    for told in [new.server.msgs(), new.starter.msgs()] {
+        assert!(
+            matches!(
+                told.as_slice(),
+                [FromKeeper::TakeOverDone { ok: false, text }] if text.contains("not connected")
+            ),
+            "{told:?}"
+        );
+    }
+    retired_nobody(&mut rig, &old, &new, None);
+}
+
+/// No socketpair for the upgrade (the keeper is out of descriptors, say): the upgrade is cancelled, not failed, and
+/// retires nobody.
+#[test]
+fn no_channel_for_the_upgrade_cancels_it_and_retires_nobody() {
+    let mut rig = Rig::new();
+    rig.keeper.pair = || Err(io::Error::from_raw_os_error(24));
+    let old = rig.announced(1, "old");
+    let new = rig.announced(3, "new");
+    assert_eq!(rig.take_over(&new.server), Flow::Go);
+    for told in [new.server.msgs(), new.starter.msgs()] {
+        assert!(
+            matches!(
+                told.as_slice(),
+                [FromKeeper::TakeOverDone { ok: false, text }] if text.starts_with("no channel for the upgrade")
+            ),
+            "{told:?}"
+        );
+    }
+    assert!(old.server.msgs().is_empty(), "the old server was asked");
+    rig.keeper.pair = jetty_platform::seq_pair;
+    retired_nobody(&mut rig, &old, &new, Some(old.server.conn));
+}
+
 #[test]
 fn take_terminals_moves_ownership_and_returns_the_fds() {
     let mut rig = Rig::new();
