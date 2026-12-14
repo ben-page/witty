@@ -239,6 +239,19 @@ sys.stdout.write(v[2])' "$d/jroot/cfg/jetty/config.toml" 2>&1)" || { msg+=" [$f:
   [ -z "$msg" ] && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "$msg"
 }
 
+# The reference Alacritty is always started on its defaults: every script line that runs "$ALACRITTY" with options passes
+# the shared array first, and the array holds exactly the two options.
+t_the_reference_alacritty_runs_on_its_defaults() {
+  local bad_lines good msg="" args
+  bad_lines="$(grep -nE '\$ALACRITTY"? +-' "$HERE"/scripts/*.sh | grep -vE '^[^:]*:[0-9]+:\s*#|--alacritty' || true)"
+  [ -z "$bad_lines" ] || msg+=" [without the args: $bad_lines]"
+  good="$(grep -cE '\$ALACRITTY"? +("\$\{ALACRITTY_ARGS\[@\]\}"|\$\{ALACRITTY_ARGS\[\*\]\})' "$HERE/scripts/bench-idle-mem.sh" "$HERE/scripts/bench-slice.sh" | tr '\n' ' ')"
+  case "$good" in *bench-idle-mem.sh:1*bench-slice.sh:2*) ;; *) msg+=" [want 1 start in bench-idle-mem.sh and 2 in bench-slice.sh: $good]" ;; esac
+  args="$(BENCH_HEADLESS=1 OUT="$TMP/out" bash -c 'source "$1"; echo "${ALACRITTY_ARGS[*]}"' _ "$HERE/scripts/bench-common.sh" 2>&1)"
+  [ "$args" = "--config-file /dev/null -o general.live_config_reload=false" ] || msg+=" [array: $args]"
+  [ -z "$msg" ] && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "$msg"
+}
+
 for t in $(declare -F | awk '{print $3}' | grep '^t_'); do $t; done
 echo "Passed: $PASS, Failed: $FAIL"
 [ $FAIL -eq 0 ] || { printf 'failed: %s\n' "${FAILED[@]}"; exit 1; }

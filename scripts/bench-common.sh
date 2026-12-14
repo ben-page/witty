@@ -12,6 +12,10 @@ SPIKE_BIN="${SPIKE_BIN:-$MAIN/spike/target/release}"
 # PIN_VTEBENCH, built in place) and the test file.
 BENCH_TOOLS="${BENCH_TOOLS:-$MAIN/target/bench-tools}"
 ALACRITTY="$BENCH_TOOLS/tools/bin/alacritty"
+# The reference Alacritty runs on its own defaults, not the owner's font or opacity, so runs repeat; live reload is off
+# because the watcher on /dev/null's parent /dev wakes on every open and close of /dev/null. Every start of
+# "$ALACRITTY" passes these first (the same two options as tools/jetty-latency-probe/src/target/alacritty.rs).
+ALACRITTY_ARGS=(--config-file /dev/null -o general.live_config_reload=false)
 HYPERFINE="$BENCH_TOOLS/tools/bin/hyperfine"
 DATA="$BENCH_TOOLS/spike-100mb.txt"
 VTE_DIR="$BENCH_TOOLS/vtebench"

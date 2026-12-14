@@ -62,7 +62,7 @@ run_all() {
 
   for round in $(seq 1 "$ROUNDS"); do
     echo "== round $round: throughput"
-    hf alacritty "$round" "timeout 120 $ALACRITTY -o window.dimensions.columns=$COLS -o window.dimensions.lines=$ROWS -e sh -c 'cat $DATA'"
+    hf alacritty "$round" "timeout 120 $ALACRITTY ${ALACRITTY_ARGS[*]} -o window.dimensions.columns=$COLS -o window.dimensions.lines=$ROWS -e sh -c 'cat $DATA'"
     jetty_config "cat $DATA"
     hf jetty "$round" "timeout 120 env $JENV_STR $JETTY $JETTY_GRID" "$HERE/bench-server-start.sh"
     if [ "$SPIKE" = 1 ]; then
@@ -73,7 +73,7 @@ run_all() {
     for t in "${cases[@]}"; do
       echo "== round $round: vtebench $t"
       a="--max-secs $MAX_SECS -b $VTE_BENCHMARKS/$t"
-      run_bounded 120 alacritty "$ALACRITTY" -o "window.dimensions.columns=$COLS" -o "window.dimensions.lines=$ROWS" \
+      run_bounded 120 alacritty "$ALACRITTY" "${ALACRITTY_ARGS[@]}" -o "window.dimensions.columns=$COLS" -o "window.dimensions.lines=$ROWS" \
         -e sh -c "$VTE_BIN $a --dat $OUT/vte-alacritty-$t-$round.dat"
       # jetty: wait for the window to size the grid (--grid) before the benchmark starts.
       jetty_config "sleep 1; $VTE_BIN $a --dat $OUT/vte-jetty-$t-$round.dat"

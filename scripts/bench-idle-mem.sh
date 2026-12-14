@@ -276,7 +276,7 @@ wait_own_gone jetty-server 10
 wait_own_gone sleep 10
 
 echo "== information only: alacritty idle, for reference"
-"$ALACRITTY" -o "window.dimensions.columns=$COLS" -o "window.dimensions.lines=$ROWS" -e sh -c 'sleep 60' >/dev/null 2>&1 &
+"$ALACRITTY" "${ALACRITTY_ARGS[@]}" -o "window.dimensions.columns=$COLS" -o "window.dimensions.lines=$ROWS" -e sh -c 'sleep 60' >/dev/null 2>&1 &
 a=$!
 sleep 1
 cpu=$(idle_cpu "$a")
