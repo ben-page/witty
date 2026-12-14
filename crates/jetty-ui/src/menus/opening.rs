@@ -12,9 +12,10 @@ pub(super) fn opens_upward(bar: Rect, window: Rect) -> bool {
 
 /// Where the bar's drop-downs open: under their titles, as egui opens them,
 /// or, from a bar in the window's lower half, above them, each drop-down's
-/// bottom edge on the bar's top and its rows in their usual order. There a
-/// submenu opens upward from its entry too, so a list fits above the entry
-/// and none covers the bar.
+/// bottom edge on the bar's top and its rows in their usual order. In menu
+/// mode a submenu then opens upward from its entry too, so a list fits above
+/// the entry and none covers the bar; a submenu opened by the mouse is placed
+/// by egui (see `bar.rs`).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) struct Opening {
     /// When the bar opens its menus upward: the lowest a drop-down at this
