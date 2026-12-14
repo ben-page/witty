@@ -206,9 +206,11 @@ pub trait ContextProvider: Send {
     /// - `Err(retry)`: the provider could not tell (its tool failed, timed out or is backing off). The host keeps
     ///   what it last sent and asks again after `retry.after`.
     ///
-    /// Called only on the context host's thread. It never panics on any input. Its `git` child is bounded by a
-    /// timeout, but a filesystem call on a path derived from `cwd` (a dead mount) is not: the host waits only a
-    /// bounded time for a stuck call when it is dropped, then detaches the thread.
+    /// Called only on the context host's thread. It never panics on any input. A provider blocks only within
+    /// bounds: its child process has a timeout and every filesystem call it makes has a deadline, after which the
+    /// answer is `Err(retry)`. A call that has not returned keeps its path refused until it does, and with too
+    /// many stuck the provider refuses every folder. The exceptions are the reap of a killed child and the `PATH`
+    /// search while spawning it, which have no deadline.
     ///
     /// # Errors
     /// Returns [`ContextRetry`] when the answer is unknown.

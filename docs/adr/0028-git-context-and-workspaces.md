@@ -1,6 +1,6 @@
 # 0028. Git context from the git CLI on a context thread; free-form workspaces placed by repo
 
-- Status: Accepted; superseded in part by 0042 (live config); superseded in part by 0044 (workspace names and repo adoption); revised 2026-12-10 (#370)
+- Status: Accepted; superseded in part by 0042 (live config); superseded in part by 0044 (workspace names and repo adoption); revised 2026-12-10 (#370); revised 2026-12-14 (#281, #92)
 - Date: 2026-12-07
 - Deciders: owner, Claude session
 
@@ -26,8 +26,10 @@ on 2026-12-07.
   absolute common dir. The branch comes from `<git-dir>/HEAD` (`ref: refs/heads/X`, or a hex object id when
   detached). For reftable's placeholder `ref: refs/heads/.invalid`, the branch comes from
   `git rev-parse --abbrev-ref HEAD` (`HEAD` means detached; then `git rev-parse --short=7 HEAD`; exit 128 means an
-  unborn branch, shown as unknown). Discovery is cached per folder (256 entries, cleared when full) and an entry is
-  revalidated by reading `HEAD`, so a refresh in a known repo is one small file read and no process.
+  unborn branch, shown as unknown). Discovery is cached per folder (256 entries, cleared when full). An entry is
+  used only while its `HEAD` reads and no folder from the cached folder's canonical path up to, but not including,
+  the worktree root has a `.git` entry (a nested repo or submodule created since). So a refresh in a known repo is a
+  few small file reads and no process.
   - Evidence (git 2.56.1, 2026-12-07): 50 runs of the discovery call took 47 ms in all, about 0.94 ms each (warm
     cache, load average 1.1). In a bare repo and inside `.git`, rev-parse prints the first four lines and then exits
     128 at `--show-toplevel`, so one call covers every case. A `git init --ref-format=reftable` repo has the
@@ -43,6 +45,14 @@ on 2026-12-07.
   - **Lower priority.** The context thread sets its nice value to 10 when it starts
     (`jetty_platform::lower_thread_priority`); on Linux the nice value is per thread and `git` inherits it.
   - **Hard timeout.** After 2 s the child gets `SIGKILL` and is reaped: no zombie, no thread left waiting.
+  - **Filesystem probes have a deadline.** Every filesystem call the provider makes (the folder checks, the `HEAD`
+    read, the nested `.git` walk, the reftable checks) and the host's poll of watched files runs on a kept worker
+    thread, and the caller waits at most 1 s. A call that has not returned is abandoned and the answer is
+    `Err(retry)`. Its path, and every path under it, is then refused at once until the call returns. At most 16 calls
+    may be stuck: then every probe is refused, so context pauses for every terminal until one returns. A refused or
+    timed-out probe counts as a failure for the back-off; a full answer resets it. Two waits have no deadline: the
+    reap of a `git` child after `SIGKILL`, and the `PATH` search while spawning `git`, if a `PATH` entry is a dead
+    mount.
   - **One child at a time.** The single context thread runs providers one after another, with no pool.
   - **Back-off.** A timeout, a death by signal, an exit code other than 0 or 128, or unparsable output suspends
     spawning for the folder's last known common dir (else the folder) for 5 s, doubling per consecutive failure up to
@@ -163,3 +173,13 @@ on 2026-12-07.
 
   Why: a workspace adopted at most once, so when its only terminal moved into another repo it kept the first repo and
   its name, and nothing told the user the workspace and its only terminal disagreed.
+
+- 2026-12-14 (#281, #92): in Decision, "Discovery through the installed `git`", the cache sentence gains the nested
+  `.git` check, and the defensive wrapper gains "Filesystem probes have a deadline". Replaced:
+
+  > Discovery is cached per folder (256 entries, cleared when full) and an entry is
+  > revalidated by reading `HEAD`, so a refresh in a known repo is one small file read and no process.
+
+  Why: a cached folder kept its old repo after a nested repo or submodule appeared under it (#92), and a stuck
+  filesystem call (a dead mount) held the context thread, and so every terminal's context, for as long as it hung
+  (#281).
