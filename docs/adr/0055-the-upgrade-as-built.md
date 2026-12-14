@@ -52,14 +52,16 @@ what is saved each workspace's, tab's and terminal's id, which every restore kee
   the new server takes stay whole, and nothing asks for a shell in its place or queues a Recently closed save, so none
   is written after `Released`; `Router::apply` still refuses any start as a guard.
 - **After an abort the old server serves what it held, in order; on success it drops it (#510).** The readers resume
-  and the saver goes on, the held exits are applied, then the held commands are replayed in arrival order, each in a
-  turn of its own (a panic is blamed as for a command that just came) before the router reads its inbox again; then
-  every window is told `UpgradeAborted`, the windows that waited attach, the tabs that waited are placed, and the
-  commands those windows sent while waiting follow. Cost: a layout command made in that instant (a new tab, a close)
-  runs a few seconds late. On `Ready` the held commands and exits are dropped: the windows relaunch, and the new
-  server closes a program the old one reaped, from its pidfd. A stop during the upgrade applies the held exits and
-  drops the held commands, the waiting windows and the waiting tabs, so it writes nothing and starts nothing on its
-  way out.
+  and the saver goes on, the held exits are applied, each as of the moment it came (a launched command that failed at
+  once is judged by when it ended, ADR-0052), then the held commands are replayed in arrival order, each in a turn of
+  its own (a panic is blamed as for a command that just came) before the router reads its inbox again; then every
+  window is told `UpgradeAborted`, the windows that waited attach, the tabs that waited are placed (the placement and
+  mouse-release timers wait for the replay to end), and the commands those windows sent while waiting follow. Cost:
+  a layout command made in that instant (a new tab, a close) runs a few seconds late. On `Ready` the held commands
+  and exits are dropped: the windows relaunch, and the new server closes a program the old one reaped, from its pidfd.
+  A stop during the upgrade applies the held exits while no terminal may start (no shell is kept open in place of a
+  launched command that failed at once) and drops the held commands, the waiting windows and the waiting tabs, so it
+  writes nothing and starts nothing on its way out.
 - **A mouse release owed for a press lost during an upgrade is written after an abort, never after a success (#510).**
   Written after the writers' wait, it could still wait in a writer when the old server exits. Cost: a program may see
   a press without its release when a window closes mid-press during a successful upgrade, as when a window is

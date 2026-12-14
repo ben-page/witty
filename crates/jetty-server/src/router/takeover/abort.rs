@@ -1,7 +1,10 @@
 //! The end of an upgrade before `Ready` on the older server's side (see `takeover`): an abort, which serves what was
 //! held, and a stop, which does not.
 
-use jetty_protocol::{ServerMsg, WireText};
+use std::collections::VecDeque;
+
+use jetty_core::WindowId;
+use jetty_protocol::{ClientMsg, ServerMsg, WireText};
 
 use super::held::Taken;
 use super::{TakeoverMsg, TakeoverState};
@@ -22,16 +25,13 @@ impl Router {
     /// [`finish_abort`](Self::finish_abort), then the held commands of the windows that waited to attach. Nothing
     /// when no handoff runs, or once it handed over.
     pub(in crate::router) fn abort_takeover(&mut self, why: &str) {
-        let Some(held) = self.end_handoff() else {
+        let Some(commands) = self.end_handoff(Ending::Abort) else {
             return;
         };
-        for (t, code) in held.exits {
-            self.terminal_exited(t, code);
-        }
         // A window neither served nor waiting has left: what it sent goes with it.
         let waiting = |w| self.takeover.waiting.iter().any(|l| l.window == w);
         let (mut served, mut late) = (Vec::new(), Vec::new());
-        for (w, m) in held.commands {
+        for (w, m) in commands {
             if self.connections.any(w).is_some() {
                 served.push(RouterMsg::FromClient(w, m));
             } else if waiting(w) {
@@ -64,19 +64,16 @@ impl Router {
         }
     }
 
-    /// A stop came while a handoff runs, `why`: it ends as an abort does up to the held exits, which are applied, but
-    /// serves nothing on the way out: the held commands, the windows that waited (cut) and the tabs that waited are
-    /// dropped, so no input is written and no terminal starts. Every window is told `UpgradeAborted`. Nothing when no
-    /// handoff runs, or once it handed over.
+    /// A stop came while a handoff runs, `why`: it ends as an abort does up to the held exits, which are applied while
+    /// no terminal may start yet, but serves nothing on the way out: no shell is kept open for an exited one, and the
+    /// held commands, the windows that waited (cut) and the tabs that waited are dropped, so no input is written and no
+    /// terminal starts. Every window is told `UpgradeAborted`. Nothing when no handoff runs, or once it handed over.
     pub(in crate::router) fn abort_takeover_for_stop(&mut self, why: &str) {
-        let Some(held) = self.end_handoff() else {
+        let Some(commands) = self.end_handoff(Ending::Stop) else {
             return;
         };
-        for (t, code) in held.exits {
-            self.terminal_exited(t, code);
-        }
         tracing::info!(
-            commands = held.commands.len(),
+            commands = commands.len(),
             "a stop drops the commands held during the upgrade"
         );
         for link in std::mem::take(&mut self.takeover.waiting) {
@@ -86,22 +83,34 @@ impl Router {
         self.tell_aborted(why);
     }
 
-    /// Ends the handoff under way before `Ready`: the channel is shut down (the new server exits), the readers resume
-    /// and the saver goes on. What it held, taken, so nothing of it is left for a later handoff; `None` when no
-    /// handoff runs, or once it handed over.
-    fn end_handoff(&mut self) -> Option<Taken> {
+    /// Ends the handoff under way before `Ready`: the channel is shut down (the new server exits), the readers
+    /// resume, the saver goes on and the held exits are applied, each as of when it came (ADR-0052). For an abort
+    /// they are applied once terminals may start again, so a launched command that failed at once keeps a shell in its
+    /// place, as it would have; for a stop, while none may (`Router::apply` refuses the shell), since the stop ends
+    /// everything next. The held commands, taken with the rest, so nothing held is left for a later handoff; `None`
+    /// when no handoff runs, or once it handed over.
+    fn end_handoff(&mut self, ending: Ending) -> Option<VecDeque<(WindowId, ClientMsg)>> {
         if !self.takeover.handing_over() {
             return None;
         }
-        self.takeover.state = TakeoverState::Idle;
-        let held = self.takeover.held.take();
+        let Taken { commands, exits } = self.takeover.held.take();
         // A test's handoff (`set_paused`) has nothing to end.
-        let handoff = self.takeover.current.take()?;
+        let Some(handoff) = self.takeover.current.take() else {
+            self.takeover.state = TakeoverState::Idle;
+            return None;
+        };
         // Already shut by the peer is fine: the thread ends either way.
         let _ = handoff.channel.shutdown(std::net::Shutdown::Both);
         self.resume(&handoff.paused);
         self.layouts.unhold(self.now.at);
-        Some(held)
+        if ending == Ending::Abort {
+            self.takeover.state = TakeoverState::Idle;
+        }
+        for (t, code, at) in exits {
+            self.terminal_exited_at(t, code, at);
+        }
+        self.takeover.state = TakeoverState::Idle;
+        Some(commands)
     }
 
     /// Tells every window the upgrade did not happen, `why`.
@@ -115,4 +124,13 @@ impl Router {
             text: WireText::cut(text),
         });
     }
+}
+
+/// How a handoff ends before `Ready` (see `Router::end_handoff`).
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Ending {
+    /// It aborted: the server serves on, and what was held is served.
+    Abort,
+    /// A stop: the server ends everything next, and serves nothing held.
+    Stop,
 }

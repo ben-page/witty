@@ -33,7 +33,7 @@ use jetty_term::ports::{
 
 use super::panics::{contained, panic_text};
 use super::rerun::PendingInput;
-use super::{Router, RouterMsg};
+use super::{Moment, Router, RouterMsg};
 use crate::damage::{DamageMap, PendingEvents, ServerSink};
 use crate::output_activity::OutputActivity;
 use crate::{Orphan, TerminalKeeper};
@@ -587,6 +587,14 @@ impl Router {
     /// everything that refers to it lets go, in this order (the sessions
     /// are told once the handle is gone), then the model ends it.
     pub(super) fn terminal_exited(&mut self, t: TerminalId, code: Option<i32>) {
+        self.terminal_exited_at(t, code, self.now);
+    }
+
+    /// [`terminal_exited`](Self::terminal_exited) for an exit that came at
+    /// `at`, an earlier turn's `now` (one held during an upgrade, see
+    /// `takeover`): its quick-exit check and its Recently closed stamp go by
+    /// when it ended.
+    pub(super) fn terminal_exited_at(&mut self, t: TerminalId, code: Option<i32>, at: Moment) {
         // Its reader sent every events wake before its exit, so nothing is
         // left pending here.
         self.terminals.forget_events(t);
@@ -598,8 +606,8 @@ impl Router {
         self.connections.forget_terminal(t);
         self.forget_previews(t);
         self.context.forget(t);
-        self.terminal_ended(t, code);
-        let fx = self.model.terminal_exited(t, self.now.unix);
+        self.terminal_ended(t, code, at.at);
+        let fx = self.model.terminal_exited(t, at.unix);
         self.apply(fx);
     }
 }

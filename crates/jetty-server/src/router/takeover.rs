@@ -33,11 +33,12 @@
 //! the state part sent, then to `Ready`. An abort (a bound passing, the new server's `Abort`, the channel closing or
 //! anything it sends out of turn, a pause or a copy failing, a writer still holding input, a re-run waiting, a stop
 //! asked) shuts the
-//! channel down, so the new server exits, then resumes the readers, lets the saver go on and applies the held exits.
-//! The held commands are then replayed in arrival order, one per turn as if they had just come, before the router
-//! reads its inbox again; then every window is told `UpgradeAborted`, the windows that waited attach, the tabs that
-//! waited are placed, and those windows' own held commands follow. A stop drops the held commands, the waiting windows
-//! and the waiting tabs instead, so it serves nothing and starts nothing on its way out. After `Ready`, a bound
+//! channel down, so the new server exits, then resumes the readers, lets the saver go on and applies the held exits,
+//! each as of the turn it came in. The held commands are then replayed in arrival order, one per turn as if they had
+//! just come, before the router reads its inbox again (the placement and mouse-release timers wait meanwhile); then
+//! every window is told `UpgradeAborted`, the windows that waited attach, the tabs that waited are placed, and those
+//! windows' own held commands follow. A stop applies the held exits while no terminal may start yet, and drops the
+//! held commands, the waiting windows and the waiting tabs, so it serves nothing and starts nothing on its way out. After `Ready`, a bound
 //! passing is a plain exit: the new server owns everything.
 //!
 //! The router does no I/O on the channel: the thread's reads and writes end when it shuts the channel down.
@@ -253,9 +254,16 @@ impl Takeover {
         }
     }
 
-    /// Terminal `t` exited with `code` while a handoff runs: applied after an abort, dropped on success.
-    pub(super) fn defer_exit(&mut self, t: TerminalId, code: Option<i32>) {
-        self.held.defer_exit(t, code);
+    /// Terminal `t` exited with `code` at `at` while a handoff runs: applied after an abort or a stop, as of `at`;
+    /// dropped on success.
+    pub(super) fn defer_exit(&mut self, t: TerminalId, code: Option<i32>, at: super::Moment) {
+        self.held.defer_exit(t, code, at);
+    }
+
+    /// Whether an abort's replay is under way: the timers that serve what waited (placements, mouse releases) wait
+    /// for its end, so they come after the held commands and `UpgradeAborted`.
+    pub(super) fn replaying(&self) -> bool {
+        !self.replay.is_empty()
     }
 
     /// The next message an abort left to handle before the inbox (see the module docs).

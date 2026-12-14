@@ -8,6 +8,7 @@ use jetty_core::{TerminalId, WindowId};
 use jetty_protocol::{ClientMsg, MAX_PASTE};
 
 use super::HELD_COMMANDS;
+use crate::router::Moment;
 
 /// What a handoff holds.
 #[derive(Default)]
@@ -16,8 +17,8 @@ pub(super) struct Held {
     commands: VecDeque<(WindowId, ClientMsg)>,
     /// What each window that sent a command holds.
     windows: HashMap<WindowId, WindowHold>,
-    /// The terminals' exits, in arrival order, each with its code (`None`: a signal).
-    exits: Vec<(TerminalId, Option<i32>)>,
+    /// The terminals' exits, in arrival order, each with its code (`None`: a signal) and the turn's `now` it came in.
+    exits: Vec<(TerminalId, Option<i32>, Moment)>,
 }
 
 /// What one window holds.
@@ -65,9 +66,9 @@ impl Held {
         }
     }
 
-    /// Terminal `t` exited with `code`: applied once the handoff ends.
-    pub(super) fn defer_exit(&mut self, t: TerminalId, code: Option<i32>) {
-        self.exits.push((t, code));
+    /// Terminal `t` exited with `code` at `at`: applied once the handoff ends, as of `at`.
+    pub(super) fn defer_exit(&mut self, t: TerminalId, code: Option<i32>, at: Moment) {
+        self.exits.push((t, code, at));
     }
 
     /// Everything held, leaving nothing: the exits and the commands, each in arrival order.
@@ -82,7 +83,7 @@ impl Held {
 /// What a handoff held, taken as it ends.
 pub(super) struct Taken {
     pub(super) commands: VecDeque<(WindowId, ClientMsg)>,
-    pub(super) exits: Vec<(TerminalId, Option<i32>)>,
+    pub(super) exits: Vec<(TerminalId, Option<i32>, Moment)>,
 }
 
 /// The bytes of text `msg` carries toward a terminal: `Text`, `Paste` and `PasteRaw`; 0 for any other.

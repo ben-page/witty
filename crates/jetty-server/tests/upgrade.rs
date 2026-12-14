@@ -1158,8 +1158,10 @@ mod held {
         assert!(term.take_written().is_empty(), "input reached the terminal");
     }
 
-    /// A window that detaches during the upgrade takes what it sent with it: nothing is written after the abort.
-    /// (State: `abort_resumes_terminals_and_tells_windows`, with an Overview window to hear the abort.)
+    /// A window that detaches during the upgrade takes what it sent with it: nothing is written after the abort. One
+    /// that attached during the upgrade and detaches before it ends is not attached after the abort: no workspace is
+    /// made for it. (State: `abort_resumes_terminals_and_tells_windows`, with an Overview window to hear the abort,
+    /// and the late window of `a_window_that_attaches_during_an_upgrade_waits_for_its_end`.)
     #[test]
     fn a_window_that_leaves_takes_its_held_commands_with_it() {
         let older = Older::start(LIVENESS);
@@ -1171,12 +1173,22 @@ mod held {
         upgrading(&mut c);
         c.type_str(t, "typed-then-gone");
         c.send(&ClientMsg::Detach);
+        let mut late = new_workspace(&older.server);
+        late.send(&ClientMsg::Sync { id: 1 });
+        late.send(&ClientMsg::Detach);
+        // Cut once it left, before the abort below.
+        late.wait_eof();
         let _state = peer.take_state();
 
         abort(&peer);
         let _ = aborted(&mut overview);
         overview.sync();
         assert!(term.take_written().is_empty(), "input reached the terminal");
+        assert_eq!(
+            older.spawner.specs().len(),
+            1,
+            "a workspace was made for the window that left"
+        );
     }
 
     /// Past `HELD_COMMANDS` (64) commands of one window, the rest are dropped: after an abort the first 64 bytes of 65
@@ -1234,17 +1246,44 @@ mod held {
         assert_eq!(written, b"x", "the byte, once in all");
     }
 
+    /// A window on a new workspace whose only terminal runs a launched command, and that terminal.
+    fn launched(server: &TestServer) -> (TestClient, u64) {
+        let mut spec = LaunchSpec::default();
+        spec.profile = jetty_protocol::WireName::cut("Test");
+        spec.command = common::args(&["failing-prog"]);
+        let mut c = server.connect_with(ClientOptions {
+            attach: AttachTo::NewWorkspace {
+                cwd_from: None,
+                name: None,
+            },
+            launch: Some(spec),
+            ..ClientOptions::default()
+        });
+        let (t, _) = first_terminal(&mut c);
+        (c, t)
+    }
+
+    /// Waits for the notice that `c`'s launched command failed right after starting, then for the shell kept open in
+    /// its place; the shell's terminal.
+    fn kept_open(c: &mut TestClient, failed: u64) -> u64 {
+        c.wait_until("the quick-exit notice", |c| {
+            c.notices.iter().any(|n| n.contains("exited with status 1"))
+        });
+        let ws = c.wait_workspace(|w| w.tabs.len() == 1 && !leaves(&w.tabs[0]).contains(&failed));
+        leaves(&ws.tabs[0])[0]
+    }
+
     /// A program that ends during the upgrade stays listed until the upgrade ends, so the list of terminals the new
-    /// server takes stays whole: the keeper is not told to close it and nothing starts in its place. After an abort it
-    /// ends as usual: the keeper closes it and Recently closed lists it. (State:
+    /// server takes stays whole: the keeper is not told to close it and nothing starts in its place, though it is a
+    /// launched command that failed at once, its workspace's only terminal. After an abort it ends as usual: the keeper
+    /// closes it, Recently closed lists it, and a shell is kept open in its place. (State:
     /// `abort_resumes_terminals_and_tells_windows`, its only terminal exiting as it is paused.)
     #[test]
     fn a_program_that_exits_during_a_handoff_stays_listed_until_it_ends() {
         let older = Older::start(LIVENESS);
-        let mut c = older.server.connect();
-        let (t, _) = first_terminal(&mut c);
         let mut overview = overview_window(&older.server);
-        script(&older.spawner, t).exit_at_the_pause(Some(0));
+        let (mut c, t) = launched(&older.server);
+        script(&older.spawner, t).exit_at_the_pause(Some(1));
         let mut peer = older.request();
         upgrading(&mut c);
         // The exit was reported as the terminal paused, before the thread that sends the state part started: this
@@ -1257,8 +1296,8 @@ mod held {
             overview.closed.as_ref().is_none_or(Vec::is_empty),
             "Recently closed lists it during the upgrade"
         );
-        unanswered(&mut c, "WindowClosed", |m| {
-            matches!(m, ServerMsg::WindowClosed)
+        unanswered(&mut c, "WindowClosed or a notice", |m| {
+            matches!(m, ServerMsg::WindowClosed | ServerMsg::Notice { .. })
         });
 
         abort(&peer);
@@ -1266,7 +1305,28 @@ mod held {
         overview.wait_until("Recently closed lists it", |o| {
             o.closed.as_ref().is_some_and(|s| !s.is_empty())
         });
-        assert_eq!(older.spawner.specs().len(), 1, "a terminal started");
+        let _ = kept_open(&mut c, t);
+        assert_eq!(older.spawner.specs().len(), 2, "the kept shell");
+    }
+
+    /// A launched command that fails at once during an upgrade is judged by when it ended, not by when the upgrade
+    /// ended: after an abort that comes past `quick_exit`, its window is still told and keeps a shell. (State:
+    /// `a_program_that_exits_during_a_handoff_stays_listed_until_it_ends`, the upgrade outlasting `quick_exit`.)
+    #[test]
+    fn a_quick_exit_during_a_handoff_is_timed_from_the_exit_not_the_abort() {
+        let quick_exit = Duration::from_millis(500);
+        let older = Older::start_with(LIVENESS, |cfg| cfg.intervals.quick_exit = quick_exit);
+        let (mut c, t) = launched(&older.server);
+        script(&older.spawner, t).exit_at_the_pause(Some(1));
+        let mut peer = older.request();
+        upgrading(&mut c);
+        let _state = peer.take_state();
+        // The upgrade outlasts `quick_exit`, counted from the launch.
+        std::thread::sleep(quick_exit + QUIET);
+
+        abort(&peer);
+        let _ = kept_open(&mut c, t);
+        assert_eq!(older.spawner.specs().len(), 2, "the kept shell");
     }
 
     /// Nothing is saved while the upgrade runs: an exit and a held `CloseTab` queue no save of Recently closed until
@@ -1304,7 +1364,8 @@ mod held {
     }
 
     /// A stop during the upgrade ends it without serving what waited: no tab is placed, nothing held is written and
-    /// no shell starts, and the server ends as a stop does. (State: `a_launch_pending_when_an_upgrade_begins_starts_no
+    /// no shell starts, not even one kept open for a launched command that failed at once, and the server ends as a
+    /// stop does. (State: `a_launch_pending_when_an_upgrade_begins_starts_no
     /// _terminal_until_it_ends`.)
     #[test]
     fn a_stop_during_a_handoff_starts_no_shell_and_writes_no_held_input() {
@@ -1320,6 +1381,10 @@ mod held {
         let mut c = older.server.connect();
         let (t, _) = first_terminal(&mut c);
         let term = script(&older.spawner, t);
+        // A launched command that fails at once as the upgrade pauses it, its workspace's only terminal: no shell is
+        // kept open in its place on the way out.
+        let (_l, failing) = launched(&older.server);
+        script(&older.spawner, failing).exit_at_the_pause(Some(1));
         launch_in(&c, dir.path());
         assert!(probed(&log), "the launch never waited for its lookup");
         let _peer = older.request();
@@ -1334,7 +1399,7 @@ mod held {
 
         older.server.stop();
         assert_eq!(older.server.wait_result().expect("served"), Served::Stopped);
-        assert_eq!(older.spawner.specs().len(), 1, "a terminal started");
+        assert_eq!(older.spawner.specs().len(), 2, "a terminal started");
         assert!(term.take_written().is_empty(), "input reached the terminal");
     }
 }

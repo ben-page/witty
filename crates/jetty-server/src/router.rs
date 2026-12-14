@@ -469,8 +469,9 @@ impl Router {
             return Turn::Aborted;
         }
         self.expire_drop();
-        // A tab waiting for its placement waits out an upgrade too (see `takeover`).
-        if !self.takeover.is_active() {
+        // A tab waiting for its placement waits out an upgrade too, and an abort's replay (see `takeover`).
+        let serving = !self.takeover.is_active() && !self.takeover.replaying();
+        if serving {
             self.expire_placements();
         }
         self.service_reruns();
@@ -479,8 +480,9 @@ impl Router {
         // terminal out of a window's reach (an expired tab drop, for one).
         // Not while an upgrade runs: written after the old server waited for
         // its writers, a release could still wait in one when it exits; those
-        // owed as the upgrade began were written before that wait.
-        if !self.takeover.is_active() {
+        // owed as the upgrade began were written before that wait. After an
+        // abort, once what it held is replayed.
+        if serving {
             self.release_lost_presses();
         }
         self.tick_status();
@@ -602,7 +604,7 @@ impl Router {
             RouterMsg::ClientGone(w) => self.detach(w),
             RouterMsg::TermEvents(t) => self.term_events(t),
             RouterMsg::TermExited(t, code) if self.takeover.handing_over() => {
-                self.takeover.defer_exit(t, code);
+                self.takeover.defer_exit(t, code, self.now);
             }
             RouterMsg::TermExited(t, code) => self.terminal_exited(t, code),
             RouterMsg::Context(key, ctx) => self.on_context(key, ctx),

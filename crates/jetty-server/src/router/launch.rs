@@ -3,6 +3,8 @@
 //! marks turned into command events (a prompt readies a pending re-run,
 //! `rerun.rs`), and the notice for a launched command that fails at once.
 
+use std::time::Instant;
+
 use jetty_core::{
     CommandEvent, Effect, Launch, ShellMark, StatusInput, TerminalContext, TerminalId, WindowId,
     WorkspaceId,
@@ -245,8 +247,9 @@ impl Router {
     /// Terminal `t` ended with `code`: a launched command that failed right
     /// after starting is reported to the window holding it, which keeps a
     /// shell if `t` was its workspace's last tab terminal; any pending
-    /// re-run is dropped. Call before the model forgets `t`.
-    pub(super) fn terminal_ended(&mut self, t: TerminalId, code: Option<i32>) {
+    /// re-run is dropped. Call before the model forgets `t`. `ended` is when
+    /// it exited.
+    pub(super) fn terminal_ended(&mut self, t: TerminalId, code: Option<i32>, ended: Instant) {
         self.terminals.take_rerun(t);
         self.links.forget(t);
         self.untrack_status(t);
@@ -254,8 +257,7 @@ impl Router {
         let Some((at, label)) = self.terminals.take_started(t) else {
             return;
         };
-        if code == Some(0) || self.now.at.saturating_duration_since(at) >= self.intervals.quick_exit
-        {
+        if code == Some(0) || ended.saturating_duration_since(at) >= self.intervals.quick_exit {
             return;
         }
         let status = code.map_or_else(

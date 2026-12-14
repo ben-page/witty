@@ -398,3 +398,102 @@ fn a_placement_due_while_a_handoff_runs_waits_for_its_end() {
     h.tick(RouterHarness::at(2 * wait + 1));
     assert_eq!(tabs(&h), 2, "not placed once the handoff ended");
 }
+
+/// After an abort the timers that serve what waited run only once the held commands are replayed, so the order stays
+/// held commands, then `UpgradeAborted`, then placements: a tab whose placement fell due during the handoff is not
+/// placed in the abort's turn, nor while a held command waits to be replayed.
+#[test]
+fn a_due_placement_waits_until_the_held_commands_are_replayed() {
+    use jetty_core::{ContextService, ContextSink, ContextSpawner, WindowId};
+    use jetty_protocol::{AttachTo, ClientPrefs, LaunchCwd, LaunchPlace, LaunchSpec, ServerMsg};
+
+    use crate::router::Wake;
+    use crate::router::test_support::{RouterHarness, config};
+
+    /// A context service that answers no lookup.
+    struct Unanswered;
+    impl ContextSpawner for Unanswered {
+        fn start(self: Box<Self>, _sink: Arc<dyn ContextSink>) -> Box<dyn ContextService> {
+            self
+        }
+    }
+    impl ContextService for Unanswered {
+        fn locate(&self, _key: jetty_core::ContextKey, _cwd: String) {}
+        fn refresh(&self, _terminal: jetty_core::TerminalId) {}
+        fn forget(&self, _terminal: jetty_core::TerminalId) {}
+    }
+
+    let mut cfg = config();
+    cfg.context = Box::new(Unanswered);
+    let mut h = RouterHarness::new(cfg);
+    h.next_poll = RouterHarness::at(3_600_000).at;
+    h.attach(1, AttachTo::Default);
+    let ws =
+        h.r.connections
+            .workspace_of(WindowId::from(1))
+            .expect("a workspace");
+    let tabs = |h: &RouterHarness| h.r.model.workspace(ws).map_or(0, |wk| wk.tabs.len());
+    let mut prefs = ClientPrefs::default();
+    prefs.auto_workspace_per_repo = true;
+    h.from(1, ClientMsg::SetPrefs(prefs), RouterHarness::at(0));
+    let mut spec = LaunchSpec::default();
+    spec.cwd = LaunchCwd::Path(WirePath::new("/repo/b".to_owned()).expect("within the cap"));
+    h.from(
+        1,
+        ClientMsg::Launch {
+            spec,
+            place: LaunchPlace::NewTab,
+        },
+        RouterHarness::at(0),
+    );
+    assert_eq!(tabs(&h), 1, "placed before its wait ended");
+    let _ = h.sent(1);
+    // A handoff begun at 0 whose thread waits on the channel: what `begin_takeover` leaves.
+    let (ours, _theirs) = jetty_platform::seq_pair().expect("a channel");
+    let (release, _release_rx) = crossbeam_channel::bounded(1);
+    let (_released_tx, released) = crossbeam_channel::bounded(1);
+    h.r.takeover.last_id = 1;
+    h.r.takeover.current = Some(Handoff {
+        id: 1,
+        exe: WirePath::new("/opt/jetty/jetty".to_owned()).expect("within the cap"),
+        channel: Arc::new(ours),
+        deadline: RouterHarness::at(3_600_000).at,
+        paused: Vec::new(),
+        thread: peer::Thread { release, released },
+    });
+    h.r.takeover.state = TakeoverState::Paused;
+    let past = ms(h.r.intervals.placement_wait) + 1;
+    h.from(1, ClientMsg::Sync { id: 1 }, RouterHarness::at(1));
+    h.from(
+        1,
+        ClientMsg::NewTab { cwd_from: None },
+        RouterHarness::at(1),
+    );
+    h.from(1, ClientMsg::Sync { id: 2 }, RouterHarness::at(1));
+    assert_eq!(tabs(&h), 1, "served during the handoff");
+
+    let failed = RouterMsg::Takeover(TakeoverMsg::Peer {
+        id: 1,
+        event: PeerEvent::Failed("the test says no".to_owned()),
+    });
+    let mut next_poll = h.next_poll;
+    let _ = h.r.turn(
+        Wake::Msg(failed),
+        RouterHarness::at(past),
+        &mut None,
+        &mut next_poll,
+    );
+    assert_eq!(tabs(&h), 1, "placed in the abort's turn");
+    h.tick(RouterHarness::at(past));
+    assert_eq!(tabs(&h), 3, "the held new tab, then the placed one");
+    let sent = h.sent(1);
+    let synced = sent
+        .iter()
+        .position(|m| matches!(m, ServerMsg::Synced { id: 2 }))
+        .expect("the held Sync answered");
+    let told = sent
+        .iter()
+        .position(|m| matches!(m, ServerMsg::UpgradeAborted { .. }))
+        .expect("told of the abort");
+    assert!(synced < told, "told before the held commands ran: {sent:?}");
+}
