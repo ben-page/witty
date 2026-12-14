@@ -1,9 +1,8 @@
-use std::cell::Cell;
 use std::collections::HashMap;
 use std::fs::File;
 use std::io::Write;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime};
 
@@ -144,6 +143,8 @@ struct Rig {
     gate: Option<Sender<()>>,
     most_in_flight: Arc<AtomicUsize>,
     alive: Receiver<()>,
+    /// Held while a host that panics runs, and dropped after the host has stopped. Declared last.
+    _panics: Option<MutexGuard<'static, ()>>,
 }
 
 #[derive(Default)]
@@ -160,6 +161,7 @@ struct Setup {
 impl Setup {
     /// Each folder `/f/<name>` answers `fact(<name>)`.
     fn start(self) -> Rig {
+        let panics = (self.panic_on.is_some() || self.sink_panics_on.is_some()).then(panic_logs);
         let answers: HashMap<String, ContextFact> = self
             .folders
             .iter()
@@ -209,6 +211,7 @@ impl Setup {
             gate: self.gated.then_some(gate_tx),
             most_in_flight,
             alive,
+            _panics: panics,
         }
     }
 }
@@ -882,28 +885,30 @@ fn a_lost_empty_context_after_a_cd_is_sent_again_on_the_retry() {
 fn drop_returns_at_once_when_the_thread_died_of_a_panic() {
     // Covers only `ContextHost::drop` on a thread that ended by a panic. The real thread catches its panics
     // (`run_guarded`) and returns normally, so this does not exercise the spawner's unwind path.
-    let (tx, _rx) = unbounded();
-    let (finished_tx, finished) = crossbeam_channel::bounded::<()>(0);
-    let handle = thread::spawn(move || {
-        let _finished = Finished(finished_tx);
-        panic!("the thread dies");
+    let logs = logged(|| {
+        let (tx, _rx) = unbounded();
+        let (finished_tx, finished) = crossbeam_channel::bounded::<()>(0);
+        let handle = thread::spawn(move || {
+            let _finished = Finished(finished_tx);
+            panic!("the thread dies");
+        });
+        assert_eq!(
+            finished.recv_timeout(WAIT),
+            Err(RecvTimeoutError::Disconnected)
+        );
+        let host = ContextHost {
+            tx,
+            thread: Some((handle, finished)),
+            stop_wait: WAIT,
+        };
+        let started = Instant::now();
+        drop(host);
+        assert!(
+            started.elapsed() < WAIT / 2,
+            "drop waited out the stop time: {:?}",
+            started.elapsed()
+        );
     });
-    assert_eq!(
-        finished.recv_timeout(WAIT),
-        Err(RecvTimeoutError::Disconnected)
-    );
-    let host = ContextHost {
-        tx,
-        thread: Some((handle, finished)),
-        stop_wait: WAIT,
-    };
-    let started = Instant::now();
-    let logs = logged(|| drop(host));
-    assert!(
-        started.elapsed() < WAIT / 2,
-        "drop waited out the stop time: {:?}",
-        started.elapsed()
-    );
     assert!(logs.contains("the thread dies"), "the log: {logs}");
 }
 
@@ -1058,15 +1063,32 @@ impl Write for Captured {
     }
 }
 
-/// What `f` logs on this thread, as text.
-fn logged(f: impl FnOnce()) -> String {
+/// Taken by every test whose host thread logs a caught panic, and by [`logged`]. `tracing` caches whether a
+/// callsite is enabled, computed when the callsite is first reached. A thread with no subscriber that is
+/// registering a callsite while a scoped subscriber is installed on another can store "never" after the
+/// subscriber's cache rebuild, and the subscriber's thread then logs nothing. Holding this keeps one thread
+/// at a time on those callsites.
+fn panic_logs() -> MutexGuard<'static, ()> {
+    static LOCK: Mutex<()> = Mutex::new(());
+    LOCK.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// What `f` logs on this thread, as text. `f` runs twice: first with no subscriber, so every callsite it
+/// reaches has registered (under [`panic_logs`]) before the scoped subscriber exists, which then asks each
+/// one afresh. `f` builds its own state, so it can run twice.
+fn logged(f: impl Fn()) -> String {
+    let _panics = panic_logs();
+    f();
     let logs = Captured::default();
     let writer = logs.clone();
     let subscriber = tracing_subscriber::fmt()
         .with_max_level(tracing::Level::ERROR)
         .with_writer(move || writer.clone())
         .finish();
-    tracing::subscriber::with_default(subscriber, f);
+    tracing::subscriber::with_default(subscriber, || {
+        tracing::callsite::rebuild_interest_cache();
+        f();
+    });
     let bytes = logs.0.lock().unwrap().clone();
     String::from_utf8_lossy(&bytes).into_owned()
 }
@@ -1094,12 +1116,12 @@ impl ContextProvider for Panics {
 
 #[test]
 fn a_panicking_provider_is_logged_with_its_message() {
-    let providers: Vec<Box<dyn ContextProvider>> = vec![Box::new(Panics {
-        text: "provider says no",
-        in_id: false,
-    })];
-    let mut host = Host::new(providers, quiet_sink(), HostConfig::default());
     let logs = logged(|| {
+        let providers: Vec<Box<dyn ContextProvider>> = vec![Box::new(Panics {
+            text: "provider says no",
+            in_id: false,
+        })];
+        let mut host = Host::new(providers, quiet_sink(), HostConfig::default());
         host.resolve("/f/a");
     });
     assert!(logs.contains("provider says no"), "the log: {logs}");
@@ -1107,15 +1129,17 @@ fn a_panicking_provider_is_logged_with_its_message() {
 
 #[test]
 fn a_panicking_sink_is_logged_with_its_message() {
-    let (tx, _rx) = unbounded();
-    let sink = PanicOnNthSink {
-        inner: ChannelSink(tx),
-        panic_on: 1,
-        calls: AtomicUsize::new(0),
-    };
-    let sent = Cell::new(true);
-    let logs = logged(|| sent.set(super::send(&sink, ContextKey::Probe(1), ctx("a"))));
-    assert!(!sent.get(), "the panicking send reports false");
+    let logs = logged(|| {
+        let sink = PanicOnNthSink {
+            inner: ChannelSink(unbounded().0),
+            panic_on: 1,
+            calls: AtomicUsize::new(0),
+        };
+        assert!(
+            !super::send(&sink, ContextKey::Probe(1), ctx("a")),
+            "the panicking send reports false"
+        );
+    });
     assert!(
         logs.contains("the sink panics on answer 1"),
         "the log: {logs}"
@@ -1125,14 +1149,16 @@ fn a_panicking_sink_is_logged_with_its_message() {
 #[test]
 fn a_panicking_host_thread_is_logged_with_its_message() {
     // `id` runs outside the provider guard, so its panic unwinds out of `run` into `run_guarded`.
-    let providers: Vec<Box<dyn ContextProvider>> = vec![Box::new(Panics {
-        text: "id panics",
-        in_id: true,
-    })];
-    let host = Host::new(providers, quiet_sink(), HostConfig::default());
-    let (tx, rx) = unbounded();
-    tx.send(Msg::Locate(ContextKey::Probe(1), "/f/a".to_owned()))
-        .unwrap();
-    let logs = logged(|| super::run_guarded(host, &rx));
+    let logs = logged(|| {
+        let providers: Vec<Box<dyn ContextProvider>> = vec![Box::new(Panics {
+            text: "id panics",
+            in_id: true,
+        })];
+        let host = Host::new(providers, quiet_sink(), HostConfig::default());
+        let (tx, rx) = unbounded();
+        tx.send(Msg::Locate(ContextKey::Probe(1), "/f/a".to_owned()))
+            .unwrap();
+        super::run_guarded(host, &rx);
+    });
     assert!(logs.contains("id panics"), "the log: {logs}");
 }
