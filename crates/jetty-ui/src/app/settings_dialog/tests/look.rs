@@ -288,12 +288,15 @@ fn an_overflowing_page_keeps_its_bar_inside_the_well() {
     let ctl = control(&out, "Colour scheme");
     let clear = track.right() - ctl.right();
     assert!(ctl.right() <= track.left(), "{ctl:?} clear of {track:?}");
-    assert!(clear <= room + 0.5, "one clearance of {room}: {clear}");
+    assert!(
+        (clear - room).abs() < 0.5,
+        "exactly one clearance of {room}: {clear}"
+    );
 }
 
 #[test]
 fn a_scope_pill_reads_on_the_well_on_every_scheme() {
-    // The pill's amber text on its faint amber fill, laid over the well.
+    // The pill's amber text on its faint amber fill, a step from the well.
     for name in jetty_config::SCHEME_NAMES {
         let mut app = ClientApp::for_test();
         let mut settings = app.settings.get().clone();
@@ -313,23 +316,9 @@ fn a_scope_pill_reads_on_the_well_on_every_scheme() {
             .min_by(|a, b| a.rect.area().total_cmp(&b.rect.area()))
             .expect("the pill has a fill")
             .fill;
-        // A premultiplied fill over the opaque well.
-        let well = app.chrome.well;
-        let a = f32::from(fill.a()) / 255.0;
-        let over = |f: u8, w: u8| {
-            let v = (f32::from(f) + f32::from(w) * (1.0 - a))
-                .round()
-                .clamp(0.0, 255.0);
-            #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)] // clamped to a byte
-            let b = v as u8;
-            b
-        };
-        let ground = Color32::from_rgb(
-            over(fill.r(), well.r()),
-            over(fill.g(), well.g()),
-            over(fill.b(), well.b()),
-        );
-        let r = contrast32(text_color(&out, "new terminals"), ground);
+        // An opaque fill: the well does not show through it.
+        assert_eq!(fill.a(), 255, "{name}: {fill:?}");
+        let r = contrast32(text_color(&out, "new terminals"), fill);
         assert!(r >= MIN_CONTRAST, "{name}: {r:.2}");
     }
 }

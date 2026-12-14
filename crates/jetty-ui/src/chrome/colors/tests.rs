@@ -61,6 +61,11 @@ fn surface_pairs(c: &ChromeColors, bg: Color32) -> Vec<(&'static str, Color32, C
         ("scroll_track/menu_bar", c.scroll_track, c.menu_bar),
         ("scroll_track/menu", c.scroll_track, c.menu),
         ("scroll_track/field", c.scroll_track, c.field),
+        // The accent on a dialog (a primary button), the well (a switch
+        // that is on) and a field (the selected segment).
+        ("accent/popup", c.accent, c.popup),
+        ("accent/well", c.accent, c.well),
+        ("accent/field", c.accent, c.field),
     ]
 }
 
