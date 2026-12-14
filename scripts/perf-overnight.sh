@@ -13,7 +13,9 @@
 #                                 latency with the probe-anchored trace split (perf-latency.sh runs latency-split.sh)
 #             profile-windowed    scripts/profile-windowed.sh for `scrolling` and for each slice case that failed
 #   headless  bench-headless      A=jetty-drainbench ROUNDS=5 scripts/bench-headless.sh (`cat` and every vtebench case)
+#             bench-headless-preview   the same with PREVIEW=1 (the link-preview scan on; #469)
 #             thread-stats        jetty-drainbench --runs 5 --thread-stats on the 100 MB file
+#             thread-stats-preview     the same with --preview (#469)
 #             profile-headless    scripts/profile-headless.sh for cat, scrolling, scrolling_fullscreen and dense_cells
 #             criterion           cargo bench for the hot-path benches standards §3 names, each saved as the baseline
 #                                 $PERF_OVERNIGHT_BASELINE (default wave-base)
@@ -22,6 +24,10 @@
 #                                 -- gate`, then `-- bench` (the reference engines live outside the workspace, ADR-0059)
 #             ab-noise            scripts/bench-ab.sh HEAD (the A/A noise floor)
 #             ab-switch           scripts/bench-ab.sh $SWITCH_BASE (default 8530aaa, the last commit on rio-vt)
+#             ab-replay, ab-proc-cwd, ab-tray-update   scripts/bench-ab.sh HEAD with ROUNDS=5 for the benches
+#                                 jetty-agents/replay (#131), jetty-platform/proc_cwd (#540) and jetty-tray/update (#540)
+#             flood-echo          cargo test --release -p jetty-server --test flood_echo -- --ignored --nocapture, 3 runs
+#                                 (the flood echo timings; #528)
 #             idle-1, idle-10, idle-30   jetty-drainbench --idle 30 --services with 1, 10 and 30 terminals, 3 runs each
 # Each step waits up to PERF_OVERNIGHT_LOAD_WAIT seconds (default 1800) for the 1-minute load average to fall under
 # MAX_LOAD (default 1.0); a step that starts above it is marked "(load L)" in the summary. With
@@ -91,8 +97,10 @@ if [ "$WINDOWED" = 1 ]; then
   STEPS+=("windowed profile-windowed")
 fi
 if [ "$HEADLESS" = 1 ]; then
-  STEPS+=("headless bench-headless" "headless thread-stats" "headless profile-headless" "headless criterion"
-          "headless engine-gate" "headless ab-noise" "headless ab-switch" "headless idle-1" "headless idle-10" "headless idle-30")
+  STEPS+=("headless bench-headless" "headless bench-headless-preview" "headless thread-stats" "headless thread-stats-preview"
+          "headless profile-headless" "headless criterion" "headless engine-gate" "headless ab-noise" "headless ab-switch"
+          "headless ab-replay" "headless ab-proc-cwd" "headless ab-tray-update" "headless flood-echo"
+          "headless idle-1" "headless idle-10" "headless idle-30")
 fi
 
 if [ "$DRY" = 1 ]; then
@@ -232,7 +240,9 @@ step_profile-windowed() {
   return "$rc"
 }
 step_bench-headless() { A="$BIN/jetty-drainbench" ROUNDS=5 OUT="$RUN/bench-headless" bash "$S/bench-headless.sh"; }
+step_bench-headless-preview() { A="$BIN/jetty-drainbench" ROUNDS=5 PREVIEW=1 OUT="$RUN/bench-headless-preview" bash "$S/bench-headless.sh"; }
 step_thread-stats()   { "$BIN/jetty-drainbench" --runs 5 --thread-stats "$DATA"; }
+step_thread-stats-preview() { "$BIN/jetty-drainbench" --runs 5 --thread-stats --preview "$DATA"; }
 step_profile-headless() {
   local c rc=0
   for c in "${HEADLESS_CASES[@]}"; do
@@ -262,6 +272,17 @@ step_engine-gate() {
 }
 step_ab-noise()  { bash "$S/bench-ab.sh" HEAD; }
 step_ab-switch() { bash "$S/bench-ab.sh" "$SWITCH_BASE"; }
+step_ab-replay()     { BENCH=jetty-agents/replay ROUNDS=5 bash "$S/bench-ab.sh" HEAD; }
+step_ab-proc-cwd()   { BENCH=jetty-platform/proc_cwd ROUNDS=5 bash "$S/bench-ab.sh" HEAD; }
+step_ab-tray-update() { BENCH=jetty-tray/update ROUNDS=5 bash "$S/bench-ab.sh" HEAD; }
+step_flood-echo() {
+  local i rc=0
+  for i in 1 2 3; do
+    echo "== flood echo, run $i"
+    $CARGO test --release -p jetty-server --test flood_echo -- --ignored --nocapture; one "$?" || return
+  done
+  return "$rc"
+}
 idle_n() {
   local i rc=0
   for i in 1 2 3; do

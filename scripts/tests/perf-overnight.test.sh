@@ -18,7 +18,7 @@ bad() { FAIL=$((FAIL+1)); FAILED+=("$1"); echo "FAIL $1: $2"; }
 inside() { case "${1:-}" in "$TMP"/?*) ;; *) echo "ABORT: path '${1:-}' is empty or outside $TMP" >&2; exit 99 ;; esac; }
 
 STUBS="$TMP/stubs"; mkdir -p "$STUBS/scripts" "$STUBS/bin" "$STUBS/path"
-# One stub for every script and binary: logs "<name> <args> CALLGRAPH=<v>" to $ORDER_LOG, records whether the
+# One stub for every script and binary: logs "<name> <args> BENCH=<v> ROUNDS=<v> PREVIEW=<v> CALLGRAPH=<v>" to $ORDER_LOG, records whether the
 # inhibitor is alive, and exits with $<NAME>_RC (name upper-cased, '-' and '.' as '_').
 # HOLD_STEP=<step>: that step's call (criterion: the first `cargo bench`; any other: the script or binary of that name)
 # writes a line to the fifo $HOLD_READY, then blocks on reading a line from the fifo $HOLD_GO (default $HOLD_READY.go,
@@ -27,7 +27,7 @@ STUBS="$TMP/stubs"; mkdir -p "$STUBS/scripts" "$STUBS/bin" "$STUBS/path"
 cat > "$STUBS/stub.sh" <<'STUB'
 #!/usr/bin/env bash
 name="$(basename "$0" .sh)"; var="$(tr 'a-z.-' 'A-Z__' <<<"$name")_RC"
-echo "$name $* CALLGRAPH=${CALLGRAPH:-}" >> "$ORDER_LOG"
+echo "$name $* BENCH=${BENCH:-} ROUNDS=${ROUNDS:-} PREVIEW=${PREVIEW:-} CALLGRAPH=${CALLGRAPH:-}" >> "$ORDER_LOG"
 if [ -n "${INHIBIT_PID_FILE:-}" ]; then
   # The inhibitor is a background process that writes its pid once it runs; when a test expects one, give it up to 5 s.
   if [ -n "${INHIBIT_EXPECTED:-}" ]; then for _ in $(seq 100); do [ -s "$INHIBIT_PID_FILE" ] && break; sleep 0.05; done; fi
@@ -105,7 +105,7 @@ setup() {
   export REFRESH_HZ=120 WAYLAND_DISPLAY=wayland-test SWITCH_BASE="$SHA"
   export LOADAVG_FILE="$T/load.ok" GOVERNOR_FILE="$T/governor" PARANOID_FILE="$T/paranoid"
   unset ALLOW_NOISY MAX_LOAD LOCKED_HINT BUILD_RC RG_FAILING SLICE_FAILING PERF_OVERNIGHT_SKIP_WINDOWED PERF_OVERNIGHT_SKIP_HEADLESS
-  unset RELEASE_GATE_RC VT_DIFF_RC JETTY_DRAINBENCH_RC BENCH_AB_RC PROFILE_HEADLESS_RC PERF_OVERNIGHT_BASELINE HOLD_STEP HOLD_READY HOLD_GO
+  unset BENCH ROUNDS PREVIEW RELEASE_GATE_RC VT_DIFF_RC JETTY_DRAINBENCH_RC BENCH_AB_RC PROFILE_HEADLESS_RC PERF_OVERNIGHT_BASELINE HOLD_STEP HOLD_READY HOLD_GO
 }
 # Run the script in R. Sets OUT_TXT, ERR_TXT, rc and RUN (the overnight folder, if any).
 run() {
@@ -171,7 +171,9 @@ calls() { awk '{ print $1 }' "$ORDER_LOG" | awk '!seen[$0]++' | tr '\n' ' ' | se
 row() { grep -E "^$1 " <<<"$OUT_TXT"; }
 refused() { [ $rc -eq 2 ] && [ ! -s "$ORDER_LOG" ] && [ ! -e "$BUILD_MARKER" ] && [ ! -e "$R/target/gate" ] && [ -n "$ERR_TXT" ]; }
 
-HEADLESS_ROWS="bench-headless thread-stats profile-headless criterion engine-gate ab-noise ab-switch idle-1 idle-10 idle-30"
+HEADLESS_ROWS="bench-headless bench-headless-preview thread-stats thread-stats-preview profile-headless criterion engine-gate ab-noise ab-switch
+  ab-replay ab-proc-cwd ab-tray-update flood-echo idle-1 idle-10 idle-30"
+HEADLESS_ROWS="${HEADLESS_ROWS//$'\n  '/ }"
 
 t_dry_run_lists_every_step_and_does_nothing() {
   setup a; run --dry-run
@@ -185,7 +187,7 @@ t_full_run_in_order_exits_0() {
   local want="release-gate profile-windowed bench-headless jetty-drainbench profile-headless cargo bench-ab"
   [ $rc -eq 0 ] && [ "$(calls)" = "$want" ] && [ -e "$BUILD_MARKER" ] \
     && [ "$(head -1 <<<"$OUT_TXT")" = "perf-overnight: $RUN" ] && grep -q "sha: $SHA" "$RUN/env.txt" \
-    && row release-gate | grep -q '^release-gate PASS ' && [ "$(grep -cE '^[a-z0-9-]+ (PASS|DONE) ' <<<"$OUT_TXT")" = 12 ] \
+    && row release-gate | grep -q '^release-gate PASS ' && [ "$(grep -cE '^[a-z0-9-]+ (PASS|DONE) ' <<<"$OUT_TXT")" = 18 ] \
     && [ -s "$RUN/summary.txt" ] && grep -q '^release-gate folder: ' "$RUN/summary.txt" && [ -e "$RUN/03-bench-headless.txt" ] \
     && grep -q "^bench-ab HEAD " "$ORDER_LOG" && grep -q "^bench-ab $SHA " "$ORDER_LOG" \
     && [ "$(grep -c -- '--idle 30 --services' "$ORDER_LOG")" = 9 ] && grep -q -- '--terminals 30' "$ORDER_LOG" \
@@ -226,6 +228,22 @@ t_a_failing_step_is_an_error_and_the_run_continues() {
   setup g; BENCH_AB_RC=1 run
   [ $rc -eq 1 ] && row ab-noise | grep -q '^ab-noise ERROR ' && row ab-switch | grep -q '^ab-switch ERROR ' && row idle-1 | grep -q '^idle-1 DONE ' \
     && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "rc=$rc out=$OUT_TXT"
+}
+t_new_baselines_run_as_the_review_asked() {
+  setup g3; run
+  local f="cargo test --release -p jetty-server --test flood_echo -- --ignored --nocapture" b ok=1
+  for b in jetty-agents/replay jetty-platform/proc_cwd jetty-tray/update; do
+    [ "$(grep -c "^bench-ab HEAD BENCH=$b ROUNDS=5 " "$ORDER_LOG")" = 1 ] || ok=0
+  done
+  [ $rc -eq 0 ] && [ "$ok" = 1 ] && [ "$(grep -c '^bench-headless .* PREVIEW=1 ' "$ORDER_LOG")" = 1 ] \
+    && [ "$(grep -c -- "^jetty-drainbench --runs 5 --thread-stats --preview $T/data " "$ORDER_LOG")" = 1 ] \
+    && [ "$(grep -c "^$f " "$ORDER_LOG")" = 3 ] && [ "$(grep -c '^cargo test ' "$ORDER_LOG")" = 3 ] \
+    && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "rc=$rc ok=$ok log=$(cat "$ORDER_LOG")"
+}
+t_a_failing_ab_replay_is_an_error_and_flood_echo_still_runs() {
+  setup g4; BENCH_AB_RC=1 run
+  row ab-replay | grep -q '^ab-replay ERROR ' && row flood-echo | grep -q '^flood-echo DONE ' \
+    && [ "$(grep -c '^cargo test ' "$ORDER_LOG")" = 3 ] && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "out=$OUT_TXT"
 }
 t_exit_130_stops_the_run() {
   setup h; PROFILE_HEADLESS_RC=130 run
