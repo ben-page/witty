@@ -7,7 +7,7 @@
 //! only by its terms shows a link to it.
 
 use egui::{Align, Frame, Label, Layout, Margin, RichText, ScrollArea, Sense, Ui, vec2};
-use jetty_config::{Applies, Category, Entry, Kind, entries};
+use jetty_config::{Applies, Category, Entry, Kind, ShortcutOwner, entries};
 
 use super::SettingsDialog;
 use super::controls::{RowCtx, control};
@@ -145,13 +145,23 @@ pub(super) fn pane(
     }
 }
 
-/// Closes the open question if the pane does not show its row: a shortcut
-/// row's off the Shortcuts page, the Menu shortcut keys row's off its page
-/// and the search's matches, or while it is read-only (`locked`), when its
+/// Closes the open question if the pane does not show its row: an
+/// action's off the Shortcuts page, a profile's off its own page or while
+/// that page is read-only (`locked`), the Menu shortcut keys row's off its
+/// page and the search's matches, or while it is read-only, when its
 /// Clear would write from values the file no longer says.
 fn close_unshown_question(d: &mut SettingsDialog, searching: bool, locked: bool) {
     let shortcuts = !searching && d.category == Category::Shortcuts;
+    // The profile whose page shows, by its place in the list.
+    let page = d
+        .profile_page
+        .filter(|_| !searching && d.category == Category::Profiles)
+        .and_then(|id| d.draft.profiles().index_of(id));
     let shown = match d.open_question() {
+        Some(ShortcutQuestion::Replace {
+            owner: ShortcutOwner::Profile(i),
+            ..
+        }) => !locked && page == Some(*i),
         Some(ShortcutQuestion::Replace { .. }) => shortcuts,
         Some(ShortcutQuestion::ClearMenuChords { .. }) => {
             !shortcuts && !locked && shows_menu_keys(d, searching)

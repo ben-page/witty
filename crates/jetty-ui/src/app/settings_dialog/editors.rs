@@ -108,8 +108,7 @@ pub(super) fn text_input(
 /// the area is cut with "…" and shown whole on hover.
 pub(super) fn field_message(ui: &mut Ui, problem: Option<&str>, chrome: &ChromeColors) {
     let font = FontId::proportional(SMALL_PT);
-    let line = ui.fonts_mut(|f| f.row_height(&font));
-    let size = vec2(ui.available_width(), line * f32::from(MESSAGE_LINES));
+    let size = vec2(ui.available_width(), message_h(ui));
     let (rect, resp) = ui.allocate_exact_size(size, Sense::hover());
     let Some(problem) = problem else {
         return;
@@ -125,6 +124,12 @@ pub(super) fn field_message(ui: &mut Ui, problem: Option<&str>, chrome: &ChromeC
     if cut {
         resp.on_hover_text(problem);
     }
+}
+
+/// The height of [`field_message`]'s area at `ui`'s fonts.
+pub(super) fn message_h(ui: &Ui) -> f32 {
+    let font = FontId::proportional(SMALL_PT);
+    ui.fonts_mut(|f| f.row_height(&font)) * f32::from(MESSAGE_LINES)
 }
 
 /// `items` as an ordered list across the control column: each a row in a

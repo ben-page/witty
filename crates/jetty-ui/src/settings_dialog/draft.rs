@@ -107,6 +107,13 @@ impl Draft {
         v: SettingValue,
         holders: &[ShortcutOwner],
     ) {
+        self.free(holders);
+        self.set(e, v);
+    }
+
+    /// Frees each of `holders`' chords, as part of a change counted by the
+    /// caller: an action is left unbound, a profile made Automatic.
+    fn free(&mut self, holders: &[ShortcutOwner]) {
         for &holder in holders {
             match holder {
                 ShortcutOwner::Action(a) => self.shortcuts.set(&self.base, a, None),
@@ -124,7 +131,6 @@ impl Draft {
                 _ => {}
             }
         }
-        self.set(e, v);
     }
 
     pub(crate) fn is_changed(&self, e: &Entry) -> bool {
@@ -151,6 +157,23 @@ impl Draft {
     /// nothing changed.
     pub(crate) fn set_profile(&mut self, id: RowId, p: Profile) -> bool {
         let changed = self.put_profile(id, p);
+        if changed {
+            self.revision += 1;
+        }
+        changed
+    }
+
+    /// Sets the profile row `id` to `p` and frees each of `holders`'
+    /// chords (an action is left unbound, a profile made Automatic), as one
+    /// change: a profile's page's Replace. False when nothing changed.
+    pub(crate) fn set_profile_freeing(
+        &mut self,
+        id: RowId,
+        p: Profile,
+        holders: &[ShortcutOwner],
+    ) -> bool {
+        self.free(holders);
+        let changed = self.put_profile(id, p) || !holders.is_empty();
         if changed {
             self.revision += 1;
         }
@@ -391,7 +414,7 @@ mod tests {
     use super::*;
     use crate::settings_dialog::list_op::ListOp;
     use crate::settings_dialog::profiles::test_support::{base_list, named};
-    use jetty_config::entry;
+    use jetty_config::{ChordCheck, check_chord, entry};
 
     fn e(key: &str) -> &'static Entry {
         entry(key).unwrap()
@@ -548,6 +571,53 @@ mod tests {
         assert!(change(&mut d, 0, |p| p.name = "Sh".into()));
         let keys: Vec<&str> = d.edits().iter().map(|x| x.key).collect();
         assert_eq!(keys, ["profiles"]);
+    }
+
+    #[test]
+    fn a_profile_takes_a_chord_from_its_holder_in_one_change() {
+        let mut d = Draft::new(over(base_list()));
+        let chord = jetty_config::parse_chord("ctrl+shift+t").unwrap();
+        // From an action: it is left with none.
+        let before = d.revision();
+        let mut notes = d.profiles().list()[1].clone();
+        notes.shortcut = Some("ctrl+shift+t".into());
+        let id = d.profiles().id_at(1).expect("Notes' row");
+        let holder = ShortcutOwner::Action(Action::NewTab);
+        assert!(d.set_profile_freeing(id, notes, &[holder]));
+        assert_eq!(d.revision(), before + 1, "one change");
+        assert_eq!(d.shortcuts().chord(d.base(), Action::NewTab), None);
+        assert_eq!(
+            d.candidate().profiles[1].shortcut.as_deref(),
+            Some("ctrl+shift+t")
+        );
+        assert!(
+            !matches!(
+                check_chord(&d.candidate(), ShortcutOwner::Profile(1), &chord),
+                ChordCheck::Taken(_)
+            ),
+            "no clash"
+        );
+        // From a profile: it is made Automatic.
+        let before = d.revision();
+        let mut b = d.profiles().list()[2].clone();
+        b.shortcut = Some("ctrl+shift+t".into());
+        let id = d.profiles().id_at(2).expect("Box's row");
+        assert!(d.set_profile_freeing(id, b, &[ShortcutOwner::Profile(1)]));
+        assert_eq!(d.revision(), before + 1, "one change");
+        let names_and_shortcuts: Vec<_> = d
+            .profiles()
+            .list()
+            .iter()
+            .map(|p| (p.name.as_str(), p.shortcut.as_deref()))
+            .collect();
+        assert_eq!(
+            names_and_shortcuts,
+            [
+                ("Shell", None),
+                ("Notes", None),
+                ("Box", Some("ctrl+shift+t"))
+            ]
+        );
     }
 
     #[test]

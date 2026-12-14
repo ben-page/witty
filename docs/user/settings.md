@@ -98,15 +98,21 @@ A profile's page edits its keys, a dot marking each field that differs from the 
 shown in menus) and Command (the program and its arguments, quoted as a shell would; blank runs your shell) are text
 fields. Starts in is This terminal's folder or A folder, with the folder's path under it (`~`, `~/…` or an absolute
 path); picking A folder starts at `~`. Environment lists the profile's variables, a name and a value each, in the order
-you give them; × removes one and + Add variable adds one. Shortcut shows the profile's shortcut; change it in
-`config.toml`. Agent is None, an agent Jetty knows (Claude Code), or an id Jetty doesn't list, shown as is and kept. A
-split starts is Automatic (the same profile when it runs your shell, else the default profile), The same profile or The
-default profile; The same profile is not offered with an agent, nor an agent while a split starts the same profile.
-Each field is checked as the file is: a text the file would refuse (a duplicate name, a fifth icon character, a
-relative folder, an empty or repeated variable name) shows the file's own error message under the field, and Save
-waits until you fix it. Save changes only the changed lines of an edited profile. Adding, deleting, duplicating or
-moving a profile rewrites the `[[profiles]]` tables where they were, and comments inside them are lost (the comment
-above the first one stays).
+you give them; × removes one and + Add variable adds one. Shortcut shows the profile's own shortcut, or Automatic with
+the Ctrl+Shift+N its place gives it (`Automatic (none free)` when that chord is taken or the place is past the ninth).
+Click it to record a chord, as on the Shortcuts page: the next key you press, with its modifiers, is the profile's;
+Backspace sets Automatic; Escape stops with no change. A chord the file would refuse shows the file's reason under the
+field and keeps recording. A chord an action or another profile has asks first, under the field: "Ctrl+Shift+T already
+does New Tab. Use it here instead?" Replace gives it to this profile and leaves the action with None, or the other
+profile Automatic; Cancel changes nothing. The question and the reason take a space kept under the field, so the fields
+below never move. Agent is None, an agent Jetty knows (Claude Code), or an id Jetty doesn't list, shown as is and kept.
+A split starts is Automatic (the same profile when it runs your shell, else the default profile), The same profile or
+The default profile; The same profile is not offered with an agent, nor an agent while a split starts the same profile.
+Each field is checked as the file is: a text the file would refuse (a duplicate name, a fifth icon character, a relative
+folder, an empty or repeated variable name) shows the file's own error message under the field, and Save waits until you
+fix it. Save changes only the changed lines of an edited profile. Adding, deleting, duplicating or moving a profile
+rewrites the `[[profiles]]` tables where they were, and comments inside them are lost (the comment above the first one
+stays).
 
 A text field with an error shows what is wrong under it. Save waits until you fix it, and Cancel or Escape asks
 "Discard changes?" first.

@@ -277,8 +277,8 @@ word. Bind the two actions to other chords under `[keys]` to give them back.
 
 **Ctrl+Shift+1 ... Ctrl+Shift+9** open the first nine profiles in a new tab, in the order of the New Tab with Profile
 list (with the built-in profiles, Ctrl+Shift+1 is Shell and Ctrl+Shift+2 is Claude Code here). A profile can have its
-own shortcut instead (`shortcut` in `[[profiles]]`, see [settings](settings.md)); its place's chord is then free. A
-place whose chord another profile's shortcut or an action uses has none.
+own shortcut instead (`shortcut` in `[[profiles]]`, see [settings](settings.md), or on its page in Settings > Profiles);
+its place's chord is then free. A place whose chord another profile's shortcut or an action uses has none.
 
 Ctrl+Shift+2 and Ctrl+Shift+6 are how a US keyboard types Ctrl+@ (NUL; Emacs's set-mark) and Ctrl+^ (Vim's
 alternate file) in some terminals. While the second or sixth profile exists, Jetty takes the chord; Ctrl+2 and Ctrl+6

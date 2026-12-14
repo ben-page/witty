@@ -1,6 +1,6 @@
 //! What the user did on a profile's page in a frame ([`Did`]), and
-//! carrying it out once the page is drawn ([`carry_out`]): typed text goes
-//! through
+//! carrying it out once the page is drawn ([`carry_out`]): the Shortcut
+//! row's goes to [`super::shortcut`]; typed text goes through
 //! [`ProfileFields`](crate::settings_dialog::profile_fields::ProfileFields),
 //! and each valid change is one
 //! [`Draft::set_profile`](crate::settings_dialog::draft::Draft::set_profile).
@@ -10,6 +10,7 @@ use jetty_config::{Profile, Settings};
 
 use super::super::SettingsDialog;
 use super::super::editors::problem_moved;
+use super::shortcut;
 use crate::settings_dialog::profile_fields::ProfileText;
 use crate::settings_dialog::profiles::RowId;
 
@@ -27,6 +28,10 @@ pub(super) struct Did {
     pub(super) env_remove: Option<usize>,
     /// `+ Add variable`.
     pub(super) env_add: bool,
+    /// A click on the Shortcut row's chord started recording.
+    pub(super) started: bool,
+    /// The Shortcut row's question's answer (Replace: `true`).
+    pub(super) answer: Option<bool>,
 }
 
 /// Carries out `did` on the profile at `i` (the row `id`), checking typed
@@ -40,6 +45,9 @@ pub(super) fn carry_out(
     candidate: &Settings,
     did: Did,
 ) -> bool {
+    if did.started || did.answer.is_some() {
+        return shortcut::carry_out(d, &did);
+    }
     let Some(mut p) = d.draft.profiles().list().get(i).cloned() else {
         return false;
     };

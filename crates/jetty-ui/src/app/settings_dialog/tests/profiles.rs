@@ -7,12 +7,12 @@
 //! checks it, Save held back while one has an error, and a Save that edits
 //! the profile in place.
 
-use egui::{Event, Key};
-use jetty_config::{Profile, ProfileCwd, ProfileSplit};
+use egui::{Event, Key, Modifiers};
+use jetty_config::{Action, Profile, ProfileCwd, ProfileSplit, ShortcutOwner};
 
 use super::editors::{TO_END, button_on_row, drawn, replace_with, scroll};
 use super::*;
-use crate::settings_dialog::shortcuts::LockedBy;
+use crate::settings_dialog::shortcuts::{LockedBy, owner_name};
 use crate::test_events::press;
 
 /// The line above the list while `[[profiles]]` has an error.
@@ -790,4 +790,227 @@ fn a_profile_s_page_is_read_only_while_profiles_are_locked() {
         assert_eq!(profile(&mut app, 1), notes_settings().profiles[1], "{key}");
         assert!(!the_dialog(&mut app).draft.is_dirty(), "{key}");
     }
+}
+
+/// What a recording chord button says.
+const PRESS_A_KEY: &str = "Press a key…";
+
+/// `ctrl`, `alt` and `shift` held, as egui reports them on Linux (Ctrl is
+/// also `command`).
+fn held(ctrl: bool, alt: bool, shift: bool) -> Modifiers {
+    Modifiers {
+        ctrl,
+        alt,
+        shift,
+        command: ctrl,
+        mac_cmd: false,
+    }
+}
+
+/// Scrolls the page to its end, where the Shortcut row is in view, and
+/// clicks the chord button showing `shown`; recording after it.
+fn record(app: &mut ClientApp, shown: &str) {
+    scroll(app, TO_END);
+    click_text(app, shown);
+    assert!(
+        the_dialog(app).is_recording(),
+        "recording after a click on {shown}"
+    );
+}
+
+/// A frame with a press and release of `key` with `m` held; its output.
+fn press_chord(app: &mut ClientApp, key: Key, m: Modifiers) -> egui::FullOutput {
+    let events = vec![
+        crate::test_events::press_with(key, m),
+        crate::test_events::release(key, m),
+    ];
+    app.show_dialog(big(), 1, events)
+}
+
+/// Clicks the button `label` on the line of the question `q` (not the
+/// footer's).
+fn answer(app: &mut ClientApp, q: &str, label: &str) {
+    let out = frame(app);
+    let (_, line) = text(&out, q);
+    let at = texts(&out)
+        .into_iter()
+        .find(|(t, r)| t == label && r.top() < line.bottom() && r.bottom() > line.top() - 8.0)
+        .unwrap_or_else(|| panic!("{label:?} beside {q:?}"))
+        .1;
+    click(app, big(), at.center());
+}
+
+#[test]
+fn recording_a_free_chord_sets_the_shortcut() {
+    let mut app = page_app(base(), "Notes");
+    record(&mut app, "Ctrl+Shift+K");
+    let out = frame(&mut app);
+    assert!(drawn(&out, PRESS_A_KEY), "the button says so");
+    press_chord(&mut app, Key::N, held(true, true, false));
+    assert_eq!(profile(&mut app, 1).shortcut.as_deref(), Some("ctrl+alt+n"));
+    assert!(!the_dialog(&mut app).is_recording());
+    let out = frame(&mut app);
+    assert!(in_pane(&app, &out, "Ctrl+Alt+N"), "the field");
+    assert!(dotted(&out, "Shortcut", 16.0), "the field's dot");
+    click_text(&mut app, BACK);
+    let out = frame(&mut app);
+    assert!(on_line(&out, "Notes", "Ctrl+Alt+N"), "the list");
+}
+
+#[test]
+fn backspace_sets_automatic() {
+    let mut app = page_app(base(), "Notes");
+    record(&mut app, "Ctrl+Shift+K");
+    press_chord(&mut app, Key::Backspace, Modifiers::NONE);
+    assert_eq!(profile(&mut app, 1).shortcut, None);
+    assert!(!the_dialog(&mut app).is_recording());
+    let out = frame(&mut app);
+    assert!(in_pane(&app, &out, "Automatic (Ctrl+Shift+2)"), "the field");
+    // Escape ends a recording only: no change, the dialog stays.
+    record(&mut app, "Automatic (Ctrl+Shift+2)");
+    press_chord(&mut app, Key::Escape, Modifiers::NONE);
+    assert!(app.dialog.is_open());
+    let d = the_dialog(&mut app);
+    assert!(!d.is_recording() && !d.confirm_discard);
+    assert_eq!(profile(&mut app, 1).shortcut, None);
+}
+
+#[test]
+fn an_action_s_chord_asks_and_replace_frees_it() {
+    let q = "Ctrl+Shift+T already does New Tab. Use it here instead?";
+    // Cancel: nothing changes.
+    let mut app = page_app(base(), "Notes");
+    record(&mut app, "Ctrl+Shift+K");
+    let out = press_chord(&mut app, Key::T, held(true, false, true));
+    assert!(drawn(&out, q), "{q}");
+    assert!(!the_dialog(&mut app).is_recording());
+    answer(&mut app, q, "Cancel");
+    let out = frame(&mut app);
+    assert!(!drawn(&out, q), "answered");
+    assert!(!the_dialog(&mut app).draft.is_dirty(), "Cancel: nothing");
+    // Replace: one change gives Notes the chord and New Tab none.
+    record(&mut app, "Ctrl+Shift+K");
+    press_chord(&mut app, Key::T, held(true, false, true));
+    let before = the_dialog(&mut app).draft.revision();
+    answer(&mut app, q, "Replace");
+    let d = the_dialog(&mut app);
+    assert_eq!(d.draft.revision(), before + 1, "one draft change");
+    assert_eq!(
+        d.draft.shortcuts().chord(d.draft.base(), Action::NewTab),
+        None
+    );
+    assert_eq!(
+        profile(&mut app, 1).shortcut.as_deref(),
+        Some("ctrl+shift+t")
+    );
+    // Saved, the file loads clean.
+    let dir = tempfile::tempdir().expect("tempdir");
+    let (mut app, path) = saving_app(dir.path(), Some(TWO));
+    app.on_settings_loaded(read_back(&path), &[]);
+    the_dialog(&mut app).category = Category::Profiles;
+    open_page(&mut app, "Notes");
+    record(&mut app, "Ctrl+Shift+K");
+    press_chord(&mut app, Key::T, held(true, false, true));
+    answer(&mut app, q, "Replace");
+    click_button(&mut app, "Save");
+    assert!(closes(&mut app), "closes on the writer's reply");
+    let written = std::fs::read_to_string(&path).expect("the file");
+    assert!(written.contains("new_tab = \"none\""), "{written}");
+    let back = read_back(&path);
+    assert_eq!(back.profiles[1].shortcut.as_deref(), Some("ctrl+shift+t"));
+}
+
+#[test]
+fn another_profile_s_chord_makes_it_automatic() {
+    let q = "Ctrl+Shift+K already does New Tab: Notes. Use it here instead?";
+    let mut app = page_app(base(), "Box");
+    record(&mut app, "Automatic (Ctrl+Shift+3)");
+    let out = press_chord(&mut app, Key::K, held(true, false, true));
+    assert!(drawn(&out, q), "{q}");
+    let before = the_dialog(&mut app).draft.revision();
+    answer(&mut app, q, "Replace");
+    assert_eq!(
+        the_dialog(&mut app).draft.revision(),
+        before + 1,
+        "one draft change"
+    );
+    assert_eq!(profile(&mut app, 1).shortcut, None, "Notes is Automatic");
+    assert_eq!(
+        profile(&mut app, 2).shortcut.as_deref(),
+        Some("ctrl+shift+k")
+    );
+    let out = frame(&mut app);
+    assert!(in_pane(&app, &out, "Ctrl+Shift+K"), "Box's field");
+}
+
+#[test]
+fn a_menu_chord_is_refused_and_keeps_recording() {
+    let why = "alt+t opens the Tab menu (a menu chord); bind another chord, or take alt out of [menus] chord_modifiers";
+    let mut app = page_app(base(), "Notes");
+    record(&mut app, "Ctrl+Shift+K");
+    let out = press_chord(&mut app, Key::T, held(false, true, false));
+    assert!(drawn(&out, why), "the loader's message");
+    assert!(!in_pane(&app, &out, "Replace"), "no question");
+    assert!(drawn(&out, PRESS_A_KEY), "still recording");
+    assert!(the_dialog(&mut app).is_recording());
+    assert!(!the_dialog(&mut app).draft.is_dirty());
+    assert!(app.mode.menu().is_none(), "no menu opened");
+}
+
+#[test]
+fn recording_moves_nothing() {
+    // The longest question a press can bring: the action with the longest
+    // name, on the chord with the longest text.
+    let longest = *Action::ALL
+        .iter()
+        .max_by_key(|&&a| owner_name(ShortcutOwner::Action(a), &Settings::default()).len())
+        .expect("actions");
+    let name = owner_name(ShortcutOwner::Action(longest), &Settings::default());
+    let chord = jetty_config::parse_chord("ctrl+alt+shift+backspace").expect("a chord");
+    let mut settings = base();
+    jetty_config::set_action_chord(&mut settings.keys, longest, Some(&chord));
+    let mut app = page_app(settings, "Notes");
+    scroll(&mut app, TO_END);
+    let out = frame(&mut app);
+    let agent = text(&out, "Agent").1;
+    record(&mut app, "Ctrl+Shift+K");
+    let out = frame(&mut app);
+    assert!(drawn(&out, PRESS_A_KEY));
+    assert_eq!(text(&out, "Agent").1, agent, "recording");
+    let out = press_chord(&mut app, Key::T, held(false, true, false));
+    assert!(drawn(&out, "alt+t opens the Tab menu"), "refused");
+    let out = frame(&mut app);
+    assert_eq!(text(&out, "Agent").1, agent, "a refusal");
+    press_chord(&mut app, Key::Backspace, held(true, true, true));
+    let q = format!("Ctrl+Alt+Shift+Backspace already does {name}. Use it here instead?");
+    let out = frame(&mut app);
+    let (galley, _) = text(&out, &q);
+    assert!(galley.rows.len() >= 2, "a question on two lines");
+    assert_eq!(text(&out, "Agent").1, agent, "the question");
+    answer(&mut app, &q, "Cancel");
+    let out = frame(&mut app);
+    assert!(!drawn(&out, &q), "answered");
+    assert_eq!(text(&out, "Agent").1, agent, "Cancel");
+    assert!(!the_dialog(&mut app).draft.is_dirty());
+}
+
+#[test]
+fn the_shortcut_is_read_only_while_keys_has_an_error() {
+    let mut app = profiles_app(base());
+    let feed = app.feed_settings();
+    let error = load_error(3, "keys", "keys is broken");
+    feed.send(FileRead::Reload(Loaded::new(base(), vec![error])));
+    app.reload_settings();
+    open_page(&mut app, "Notes");
+    scroll(&mut app, TO_END);
+    click_text(&mut app, "Ctrl+Shift+K");
+    let out = frame(&mut app);
+    assert!(!drawn(&out, PRESS_A_KEY), "nothing records");
+    assert!(!the_dialog(&mut app).is_recording());
+    assert!(in_pane(&app, &out, KEYS_ERROR), "the read-only line");
+    // The whole page is read-only: Name too.
+    scroll(&mut app, -TO_END);
+    type_into(&mut app, "Name", replace_with("Work"));
+    assert_eq!(names(&mut app), ["Shell", "Notes", "Box"]);
+    assert!(!the_dialog(&mut app).draft.is_dirty());
 }

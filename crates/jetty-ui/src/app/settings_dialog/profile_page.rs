@@ -13,16 +13,16 @@
 //! a space reserved whether or not there is one, so nothing moves on a key
 //! press. Every valid change is one
 //! [`Draft::set_profile`](crate::settings_dialog::draft::Draft::set_profile).
-//! The Shortcut row shows the shortcut, disabled, over the space its
-//! question will take. Every widget that keeps state (a text field, the
-//! drop-down, the scroll) has its id salted by the row's [`RowId`], so none
-//! follows another profile. While the page is read-only every control is
-//! disabled, still drawn.
+//! The Shortcut row records a chord ([`shortcut`]). Every widget that
+//! keeps state (a text field, the drop-down, the scroll) has its id salted
+//! by the row's [`RowId`], so none follows another profile. While the page
+//! is read-only every control is disabled, still drawn.
 //!
 //! The modules: `rows`, the rows' look; `did`, what the user did in a
-//! frame and carrying it out.
+//! frame and carrying it out; `shortcut`, the Shortcut row: recording, its
+//! question and the space under it.
 
-use egui::{Align, Button, Layout, ScrollArea, Sense, TextStyle, Ui, vec2};
+use egui::{Align, Button, Layout, ScrollArea, Ui, vec2};
 use jetty_config::{KNOWN_AGENTS, Profile, ProfileCwd, ProfileSplit};
 
 use super::SettingsDialog;
@@ -30,14 +30,18 @@ use super::controls::segmented;
 use super::drop_down::drop_down;
 use super::editors::{LIST_BUTTON_W, list_button, text_input};
 use super::page::ROW_PAD;
+use super::recorder::ChordRecorder;
 use crate::chrome::ChromeColors;
 use crate::settings_dialog::profile_fields::{ProfileFields, ProfileText};
-use crate::settings_dialog::profiles::{RowId, shortcut_texts};
+use crate::settings_dialog::profiles::RowId;
 use did::{Did, carry_out};
 use rows::{line, message, row, wide_label};
+use shortcut::ShortcutRow;
+pub(super) use shortcut::on_press as on_shortcut_press;
 
 mod did;
 mod rows;
+mod shortcut;
 
 /// The space between an environment row's fields and its ×, in points.
 const ENV_GAP: f32 = 4.0;
@@ -103,11 +107,8 @@ pub(super) fn fields(
     let Some(p) = candidate.profiles.get(i) else {
         return false;
     };
+    let shortcut = ShortcutRow::of(d, i, &candidate);
     let was = d.draft.profiles().was(id);
-    let shortcut = shortcut_texts(&candidate)
-        .into_iter()
-        .nth(i)
-        .unwrap_or_default();
     let mut did = Did::default();
     ScrollArea::vertical()
         .id_salt(("jetty-settings-profile", id))
@@ -117,7 +118,12 @@ pub(super) fn fields(
             ui.set_max_width((ui.available_width() - 12.0).max(0.0));
             ui.add_enabled_ui(editable, |ui| {
                 let page = Page { id, p, was, chrome };
-                page.draw(ui, &mut d.profile_fields, &shortcut, &mut did);
+                let SettingsDialog {
+                    profile_fields,
+                    recorder,
+                    ..
+                } = d;
+                page.draw(ui, profile_fields, (recorder, &shortcut), &mut did);
             });
         });
     editable && carry_out(ui, d, (id, i), &candidate, did)
@@ -143,7 +149,13 @@ impl Page<'_> {
     }
 
     /// Every row, in order.
-    fn draw(&self, ui: &mut Ui, fields: &mut ProfileFields, shortcut: &str, did: &mut Did) {
+    fn draw(
+        &self,
+        ui: &mut Ui,
+        fields: &mut ProfileFields,
+        (recorder, shortcut): (&mut ChordRecorder, &ShortcutRow),
+        did: &mut Did,
+    ) {
         let p = self.p;
         for (which, label, hint, placeholder) in [
             (ProfileText::Name, "Name", None, ""),
@@ -169,23 +181,7 @@ impl Page<'_> {
         }
         self.starts_in(ui, fields, did);
         self.environment(ui, fields, did);
-        let dot = self.dot(|w| w.shortcut != p.shortcut);
-        row(
-            ui,
-            "Shortcut",
-            Some(SHORTCUT_HINT),
-            dot,
-            self.chrome,
-            |ui| {
-                line(ui, |ui| ui.add_enabled(false, Button::new(shortcut)));
-            },
-        );
-        // The space the shortcut's question or refusal will take: a line
-        // with buttons.
-        let h = ui.text_style_height(&TextStyle::Button) + 2.0 * ui.spacing().button_padding.y;
-        let h = h.max(ui.spacing().interact_size.y);
-        ui.allocate_exact_size(vec2(ui.available_width(), h), Sense::hover());
-        ui.add_space(ROW_PAD);
+        self.shortcut(ui, recorder, shortcut, did);
         let dot = self.dot(|w| w.agent != p.agent);
         row(ui, "Agent", None, dot, self.chrome, |ui| {
             line(ui, |ui| self.agent(ui, did));

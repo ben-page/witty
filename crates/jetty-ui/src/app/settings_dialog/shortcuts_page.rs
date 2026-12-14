@@ -20,7 +20,7 @@ use jetty_config::{
 use super::SettingsDialog;
 use super::page::{DOT_R, DOT_W, PaneOutcome, SMALL_PT, page_title};
 use super::prompt::{error_colour, read_only_notice};
-use super::recorder::{chord_button, question_line};
+use super::recorder::{REPLACE, UNNAMED, chord_button, question_line};
 use crate::chords::chord_text;
 use crate::chrome::ChromeColors;
 use crate::settings_dialog::draft::NoteRow;
@@ -44,10 +44,6 @@ const ROW_GAP: f32 = 16.0;
 const RESET_GAP: f32 = 6.0;
 /// The reset button's text (Inter has the glyph).
 const RESET: &str = "↺";
-/// What a row says under it for a key no chord can name.
-const UNNAMED: &str = "That key can't be a shortcut.";
-/// The clash question's yes.
-const REPLACE: &str = "Replace";
 /// The profiles' group title.
 const PROFILES: &str = "Profiles";
 /// What a profile's row says: its shortcut is not edited here.

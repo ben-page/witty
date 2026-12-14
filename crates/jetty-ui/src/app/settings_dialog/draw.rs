@@ -12,9 +12,10 @@ use egui::{
     Align, Color32, Context, Frame, Key, Layout, Modifiers, Popup, Response, Role, ScrollArea,
     Sense, Stroke, StrokeKind, TextEdit, Ui, WidgetInfo, pos2, vec2,
 };
-use jetty_config::Category;
+use jetty_config::{Category, ShortcutOwner};
 
 use super::page::{PaneOutcome, pane};
+use super::profile_page::on_shortcut_press;
 use super::shortcuts_page::on_press;
 use super::{SettingsDialog, prompt};
 use crate::app::dialog_frame;
@@ -77,7 +78,10 @@ pub(in crate::app) fn show_settings(
     let mut changed = d
         .recorder
         .take_press(ctx)
-        .is_some_and(|(owner, press)| on_press(d, owner, press));
+        .is_some_and(|(owner, press)| match owner {
+            ShortcutOwner::Profile(i) => on_shortcut_press(d, i, press),
+            _ => on_press(d, owner, press),
+        });
     // Escape that closes a drop-down is the drop-down's.
     let popup_open = Popup::is_any_open(ctx);
     let asking = d.confirm_discard;

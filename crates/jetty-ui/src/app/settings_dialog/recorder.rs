@@ -15,6 +15,10 @@ use crate::settings_dialog::shortcuts::position;
 
 /// What a recording row's chord button says.
 pub(super) const PRESS_A_KEY: &str = "Press a key…";
+/// What a row says under it for a key no chord can name.
+pub(super) const UNNAMED: &str = "That key can't be a shortcut.";
+/// The clash question's yes.
+pub(super) const REPLACE: &str = "Replace";
 
 /// The keys that move egui's focus, locked to the recording button: Tab,
 /// the arrows and Escape act on it, and never move the focus away.
