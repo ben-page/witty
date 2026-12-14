@@ -313,9 +313,11 @@ fn select(c: &mut Criterion) {
         found.is_none(),
         "the search pattern must be absent from every line, or the bench times an early return"
     );
+    // Each line is one row (199 characters in 200 columns), so each `More` call visits exactly
+    // `SEARCH_CHUNK` rows and a full search takes at least this many calls.
     let lines = state.history() as usize + usize::from(rows);
     assert!(
-        chunks >= lines / SEARCH_CHUNK,
+        chunks >= lines.div_ceil(SEARCH_CHUNK),
         "the search must visit every line of history and screen: {chunks} chunks for {lines} lines"
     );
     group.bench_function("search_10k_x_200", |b| {
