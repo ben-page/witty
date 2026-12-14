@@ -196,3 +196,39 @@ when the tests outweigh the code, they move to `<module>/tests.rs`).
 - [ ] Comment on #9 with the landed sha: `measure.rs` is split (the module map); with the `target.rs` split
       (758c95dc) the bullet "`measure.rs` and `target.rs` exceed ~400 lines" is done.
 - [ ] Report: the ledger, the counts, and Review Focus item 5's owner check, marked NOT MEASURED.
+
+## Ledger of rulings
+
+Base `cd7a3470`. Task 0: `scripts/check.sh` green (cargo tests Passed: 6208, Failed: 0, Ignored: 40; script tests
+Passed: 251, Failed: 0; `cargo deny` ok). `cargo test -p jetty-latency-probe --lib`: Passed: 149, Failed: 0.
+`measure.rs` 1202 lines, `#[cfg(test)]` at 565, 15 tests; the `measure::` users were the six the plan names. The
+seven commits since `260e250a` (the lifecycle plan) touch only `target/alacritty.rs`, `target/process.rs`,
+`target/process/tests.rs` and `target/spike.rs`, so no task changed.
+
+1. The worktree and branch are `probe-measure-split` / `plan/probe-measure-split`, as the owner's session prompt
+   named them, not `measure-split`. Cost if wrong: none.
+2. The crate's lib count was 149 at the base, not 144: the lifecycle plan added 5 tests. The targets became 150
+   after Task 1 and 151 after Tasks 2 and 3; the `measure::` counts (15, 16, 17) are as planned. Cost if wrong:
+   none.
+3. Task 2's `ns(at - 3 µs)` case takes `at.checked_sub(..).expect(..)` instead of skipping when the subtraction
+   fails, so the else branch is always asserted. Cost if wrong: a panic on a host up less than 3 µs.
+4. Task 3: `measure.rs`'s module doc links `Probe::sample_while` as `crate::probe::Probe::sample_while`. `Probe` is
+   no longer imported in the root, and the old link failed `cargo doc` with `-D warnings`. Cost if wrong: none.
+5. The plan calls the 11 tests in `block/tests.rs` the ones that "drive one block (through `run`)". Three of them
+   (`only_evictions_while_sampling_are_reported`, `samples_are_logged_in_the_monotonic_clock`,
+   `cancel_before_launch_starts_nothing`) call `compare`. `a_timed_out_sample_is_logged_without_a_seen_time` tests
+   only `SampleTimes`'s `Display`. The split follows the plan's list of names; nothing was moved again. Cost if
+   wrong: four tests to move.
+6. The final review's minors were taken in one commit: the long `//!` line was rewrapped, and `FakeRunning`'s fields
+   and `EvictingSource::tick` lost a `pub(super)` that nothing outside `test_support.rs` used. Not taken, as the
+   final review triaged them:
+   - the error test pins `Display` only, as planned (the `#[source]` attributes moved verbatim);
+   - no boundary case for `ns(instant == at)`: both branches return `self.ns` there;
+   - no mutation test of the first branch's `saturating_add`: it differs from `+` only on `u64` overflow;
+   - `use` order: `cargo fmt --check` is clean.
+7. Task 4: `main` had not moved, so the rebase was a no-op. `scripts/check.sh` green (cargo tests Passed: 6210,
+   Failed: 0, Ignored: 40; script tests Passed: 251, Failed: 0; `cargo deny` ok); lib Passed: 151, `measure::`
+   Passed: 17; the untouched check printed nothing. File sizes: `measure.rs` 253, `block.rs` 186, `anchor.rs` 101,
+   `error.rs` 86, `launch.rs` 52, `block/tests.rs` 342, `test_support.rs` 185, `tests.rs` 128.
+8. Not measured: the owner's live check, `cargo test -p jetty-latency-probe --test live -- --ignored --nocapture`
+   (Review Focus 5).
