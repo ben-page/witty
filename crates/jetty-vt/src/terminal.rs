@@ -282,8 +282,7 @@ impl Terminal {
         query::text(&self.state.screens, from, to, shape, budget, out)
     }
 
-    /// Looks for `search` from `from` in `direction`, visiting at most `budget` rows. A [`Position`] is
-    /// [`SearchFrom::At`] it.
+    /// Looks for `search` from `from` in `direction`, visiting at most `budget` rows.
     ///
     /// # Errors
     ///
@@ -292,11 +291,11 @@ impl Terminal {
     pub fn search(
         &self,
         search: &Search,
-        from: impl Into<SearchFrom>,
+        from: SearchFrom,
         direction: Direction,
         budget: usize,
     ) -> Result<SearchStep, QueryError> {
-        query::search(&self.state.screens, search, from.into(), direction, budget)
+        query::search(&self.state.screens, search, from, direction, budget)
     }
 
     /// Appends to `out` every match of `search` that starts from `from` to `to`, both included, in text order,

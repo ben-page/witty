@@ -1,6 +1,8 @@
 //! Search over scrollback and screen through `Terminal::search`.
 
-use jetty_vt::{CaseMode, Direction, PatternKind, QueryError, Search, SearchStep, Terminal};
+use jetty_vt::{
+    CaseMode, Direction, PatternKind, QueryError, Search, SearchFrom, SearchStep, Terminal,
+};
 
 #[path = "support/common.rs"]
 mod common;
@@ -16,6 +18,7 @@ use support::{at, p};
 use CaseMode::{Insensitive, Sensitive, Smart};
 use Direction::{Backward as Bk, Forward as F};
 use PatternKind::{Literal as Lit, Regex as Re};
+use SearchFrom::At;
 
 type Span = ((i64, u16), (i64, u16));
 
@@ -179,21 +182,21 @@ fn an_empty_match_inside_a_multibyte_char_does_not_panic() {
 fn a_match_at_a_line_start_is_found_after_resuming() {
     let t = fed(10, 5, 0, "aaa\r\nbbb\r\nneedle");
     let s = search("needle");
-    let SearchStep::More(q) = t.search(&s, p(&t, 0, 0), F, 1).unwrap() else {
+    let SearchStep::More(q) = t.search(&s, At(p(&t, 0, 0)), F, 1).unwrap() else {
         panic!("expected More");
     };
     assert_eq!(at(&t, q), (1, 9));
-    let SearchStep::Found(r) = t.search(&s, q, F, 1).unwrap() else {
+    let SearchStep::Found(r) = t.search(&s, At(q), F, 1).unwrap() else {
         panic!("expected Found");
     };
     assert_eq!(support::range(&t, r), ((2, 0), (2, 5)));
 
     let t = fed(10, 5, 0, "needle\r\nbbb\r\naaa");
-    let SearchStep::More(q) = t.search(&s, p(&t, 2, 0), Bk, 1).unwrap() else {
+    let SearchStep::More(q) = t.search(&s, At(p(&t, 2, 0)), Bk, 1).unwrap() else {
         panic!("expected More");
     };
     assert_eq!(at(&t, q), (1, 0));
-    let SearchStep::Found(r) = t.search(&s, q, Bk, 1).unwrap() else {
+    let SearchStep::Found(r) = t.search(&s, At(q), Bk, 1).unwrap() else {
         panic!("expected Found");
     };
     assert_eq!(support::range(&t, r), ((0, 0), (0, 5)));
@@ -207,7 +210,9 @@ fn search_resumes_until_found() {
         find(&t, "needle", Lit, (4, 0), Bk),
         Some(((-97, 0), (-97, 5)))
     );
-    let step = t.search(&search("needle"), p(&t, 4, 0), Bk, 64).unwrap();
+    let step = t
+        .search(&search("needle"), At(p(&t, 4, 0)), Bk, 64)
+        .unwrap();
     assert!(matches!(step, SearchStep::More(_)), "{step:?}");
 }
 
@@ -215,12 +220,15 @@ fn search_resumes_until_found() {
 fn not_found_at_the_ends() {
     let t = fed(10, 2, 0, "abc");
     let zzz = search("zzz");
-    assert_eq!(t.search(&zzz, p(&t, 1, 9), F, 64), Ok(SearchStep::NotFound));
     assert_eq!(
-        t.search(&zzz, p(&t, 0, 0), Bk, 64),
+        t.search(&zzz, At(p(&t, 1, 9)), F, 64),
         Ok(SearchStep::NotFound)
     );
-    let SearchStep::Found(r) = t.search(&search("abc"), p(&t, 1, 9), Bk, 64).unwrap() else {
+    assert_eq!(
+        t.search(&zzz, At(p(&t, 0, 0)), Bk, 64),
+        Ok(SearchStep::NotFound)
+    );
+    let SearchStep::Found(r) = t.search(&search("abc"), At(p(&t, 1, 9)), Bk, 64).unwrap() else {
         panic!("expected Found");
     };
     assert_eq!(support::range(&t, r), ((0, 0), (0, 2)));
@@ -232,11 +240,14 @@ fn a_stale_from_is_an_error() {
     feed(&mut t, b"first");
     let stale = p(&t, 0, 0);
     feed(&mut t, "\r\nb\r\nc\r\nd\r\ne\r\nf".as_bytes());
-    assert_eq!(t.search(&search("x"), stale, F, 64), Err(QueryError::Stale));
+    assert_eq!(
+        t.search(&search("x"), At(stale), F, 64),
+        Err(QueryError::Stale)
+    );
     let primary = p(&t, 0, 0);
     feed(&mut t, b"\x1b[?1049h");
     assert_eq!(
-        t.search(&search("x"), primary, F, 64),
+        t.search(&search("x"), At(primary), F, 64),
         Err(QueryError::OtherScreen)
     );
 }
@@ -247,11 +258,11 @@ fn a_megabyte_line_is_searched_in_one_call() {
     let t = fed(100, 10, 20_000, &input);
     let ab = search("ab");
     let expected = ((8, 99), (9, 0));
-    let SearchStep::Found(r) = t.search(&ab, p(&t, 9, 99), Bk, 64).unwrap() else {
+    let SearchStep::Found(r) = t.search(&ab, At(p(&t, 9, 99)), Bk, 64).unwrap() else {
         panic!("backward: expected Found in one call");
     };
     assert_eq!(support::range(&t, r), expected);
-    let SearchStep::Found(r) = t.search(&ab, p(&t, -9991, 0), F, 64).unwrap() else {
+    let SearchStep::Found(r) = t.search(&ab, At(p(&t, -9991, 0)), F, 64).unwrap() else {
         panic!("forward: expected Found in one call");
     };
     assert_eq!(support::range(&t, r), expected);

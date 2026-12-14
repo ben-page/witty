@@ -5,7 +5,7 @@
 use std::hint::black_box;
 
 use criterion::{Criterion, criterion_group, criterion_main};
-use jetty_vt::{CaseMode, Direction, PatternKind, Search, SearchStep, Terminal};
+use jetty_vt::{CaseMode, Direction, PatternKind, Search, SearchFrom, SearchStep, Terminal};
 
 #[path = "support/scrollback.rs"]
 mod scrollback;
@@ -15,18 +15,20 @@ use scrollback::{SCROLLBACK, full_scrollback};
 /// Searches from the bottom row's last cell until the search ends, returning how it ended.
 fn run(terminal: &Terminal, search: &Search, direction: Direction) -> SearchStep {
     let size = terminal.size();
-    let mut from = terminal
-        .position_at(jetty_vt::Point {
-            row: i64::from(size.rows()) - 1,
-            col: size.cols() - 1,
-        })
-        .unwrap();
+    let mut from = SearchFrom::At(
+        terminal
+            .position_at(jetty_vt::Point {
+                row: i64::from(size.rows()) - 1,
+                col: size.cols() - 1,
+            })
+            .unwrap(),
+    );
     loop {
         match terminal
             .search(search, from, direction, SCROLLBACK)
             .unwrap()
         {
-            SearchStep::More(next) => from = next,
+            SearchStep::More(next) => from = SearchFrom::At(next),
             done => return done,
         }
     }

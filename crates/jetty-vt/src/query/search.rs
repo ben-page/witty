@@ -170,12 +170,6 @@ pub enum SearchFrom {
     Edge(ScreenKind),
 }
 
-impl From<Position> for SearchFrom {
-    fn from(position: Position) -> Self {
-        SearchFrom::At(position)
-    }
-}
-
 /// How far a search got.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SearchStep {
