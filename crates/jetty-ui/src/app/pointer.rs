@@ -1,6 +1,7 @@
 //! Mouse input over the panes: focus on click, selection (click, drag,
 //! double-click word, triple-click line, Ctrl+Alt+drag block), mouse reporting to programs that
-//! ask for it (Shift forces a selection instead), the wheel, and routing
+//! ask for it (Shift forces a selection instead; select mode keeps the wheel and motion from its
+//! terminal's program), the wheel, and routing
 //! presses and motion to the drags (separators and the activity panel's
 //! edge in `drags`, the scratch terminal's bottom edge in `scratch`,
 //! scrollbar thumbs: a press on a pane's scrollbar lane is the bar's, see
@@ -26,7 +27,7 @@ mod hit;
 mod report;
 
 use egui::{Event, LayerId, Modifiers, MouseWheelUnit, PointerButton, Pos2, Vec2};
-use jetty_protocol::{MouseKind, MouseMode, TabId};
+use jetty_protocol::{MouseKind, TabId};
 
 pub(super) use self::hit::covers_panes;
 use self::report::{REPORTED_BUTTONS, button_number, released_in};
@@ -34,7 +35,7 @@ use super::ClientApp;
 use crate::panes::drag_ratio;
 use crate::paste_check::PasteKind;
 use crate::pointer::ReportedPress;
-use crate::pointer::{WheelAction, middle_paste_target, press_kind, wheel_action};
+use crate::pointer::{WheelAction, middle_paste_target, motion_reported, press_kind, wheel_action};
 use crate::selection::{CopyTarget, SelKind, Selection};
 
 /// Mouse report button for "no button held" on motion events.
@@ -302,13 +303,11 @@ impl ClientApp {
             None => self.pane_at(pos).map(|(t, _)| (t, NO_BUTTON)),
         };
         let Some((term, button)) = target else { return };
-        let mode = self.mirror.term(term).map(|v| v.modes.mouse);
-        let wanted = match mode {
-            Some(MouseMode::Drag) => button != NO_BUTTON,
-            Some(MouseMode::Motion) => true,
-            Some(MouseMode::Off | MouseMode::Click) | None => false,
+        let Some(mode) = self.mirror.term(term).map(|v| v.modes.mouse) else {
+            return;
         };
-        if !wanted || (held.is_none() && keymods.shift) {
+        let select_mode = self.select_mode_in(term);
+        if !motion_reported(mode, held.is_some(), keymods.shift, select_mode) {
             return;
         }
         let last = held.map_or(self.pointer.last_report_cell(), |r| Some(r.cell));
@@ -346,7 +345,7 @@ impl ClientApp {
             MouseWheelUnit::Point => delta.y / cell_h_points,
         };
         let n = self.pointer.wheel(notches);
-        let select_mode = self.mode.select().is_some_and(|m| m.term == term);
+        let select_mode = self.select_mode_in(term);
         match wheel_action(modes, keymods.shift, select_mode, n) {
             Some(WheelAction::Report { up, count }) => {
                 self.report_wheel(term, pos, up, count.min(100), keymods);

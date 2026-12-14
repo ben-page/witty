@@ -26,7 +26,7 @@ impl ClientApp {
     /// when that is hidden or off screen). On already, or with no screen to
     /// select from yet, nothing changes.
     pub(super) fn enter_select_mode(&mut self, term: TerminalId) {
-        if self.mode.select().is_some_and(|m| m.term == term) {
+        if self.select_mode_in(term) {
             return;
         }
         let Some(v) = self.mirror.term(term) else {
@@ -45,6 +45,11 @@ impl ClientApp {
         // A drag still under way would fight the mode over the selection.
         self.pointer.end_selection_drag();
         self.selection.clear();
+    }
+
+    /// Whether select mode is on in `term`.
+    pub(super) fn select_mode_in(&self, term: TerminalId) -> bool {
+        self.mode.select().is_some_and(|m| m.term == term)
     }
 
     /// Whether select mode `mode`'s cursor text is gone: its terminal has no

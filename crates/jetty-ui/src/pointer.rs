@@ -13,8 +13,8 @@
 //!
 //! Its child modules hold the pure rules: `clicks` (multi-click counting, the
 //! cell under a point, the selection a press starts, the middle-click paste
-//! target) and `wheel` (what a wheel movement does, and the fractional
-//! remainder).
+//! target), `motion` (whether motion is reported to the program) and `wheel`
+//! (what a wheel movement does, and the fractional remainder).
 
 use jetty_protocol::{Pos, TabId, TerminalId};
 
@@ -23,9 +23,11 @@ use crate::mirror::Mirror;
 use crate::panes::Separator;
 
 pub(crate) use clicks::{ClickCounter, MULTI_CLICK_SECS, cell_at, middle_paste_target, press_kind};
+pub(crate) use motion::motion_reported;
 pub(crate) use wheel::{WheelAccum, WheelAction, wheel_action};
 
 mod clicks;
+mod motion;
 mod wheel;
 
 /// A separator being dragged.

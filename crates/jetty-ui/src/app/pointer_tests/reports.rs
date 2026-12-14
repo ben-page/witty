@@ -151,3 +151,53 @@ fn a_wheel_in_select_mode_scrolls_instead_of_reaching_the_program() {
         "terminal 2 gets its wheel"
     );
 }
+
+#[test]
+fn motion_in_select_mode_never_reaches_the_program() {
+    let mut app = stacked_with_panel();
+    all_report(&mut app);
+    app.add_term(term(1), term_view(80, 24, 100, 0));
+    app.mirror.term_mut(term(1)).expect("a screen").modes.mouse = MouseMode::Motion;
+    app.enter_select_mode(term(1));
+    let over_1 = app.pane_rects(term(1)).0.center();
+    let over_2 = app.pane_rects(term(2)).0.center();
+    let _ = app.take_sent();
+    // Hovering across cells of terminal 1: nothing reported.
+    for dx in [0.0, 30.0, 60.0] {
+        app.move_to(over_1 + egui::vec2(dx, 0.0));
+    }
+    assert_eq!(reports(&app.take_sent()), [], "no motion report");
+    assert!(app.mode.select().is_some(), "select mode stays on");
+    // Another terminal's motion is reported, as today.
+    app.move_to(over_2);
+    assert!(
+        reports(&app.take_sent())
+            .iter()
+            .any(|(t, k, ..)| *t == term(2) && *k == MouseKind::Move),
+        "terminal 2 gets its motion"
+    );
+}
+
+/// A press held for the program when select mode starts in its terminal (a key enters the mode
+/// mid-drag): its drag motion stops reaching the program, its release still does.
+#[test]
+fn a_held_drag_stops_reporting_in_select_mode_but_its_release_is_sent() {
+    let mut app = stacked_with_panel();
+    all_report(&mut app);
+    for mouse in [MouseMode::Drag, MouseMode::Motion] {
+        app.mirror.term_mut(term(2)).expect("a screen").modes.mouse = mouse;
+        let held = super::hold_over_2(&mut app);
+        app.enter_select_mode(term(2));
+        assert!(app.mode.select().is_some(), "{mouse:?}: select mode on");
+        let p = app.pane_rects(term(2)).0.center() + egui::vec2(90.0, 40.0);
+        app.move_to(p);
+        assert_eq!(reports(&app.take_sent()), [], "{mouse:?}: no drag report");
+        app.release_at(p);
+        let sent = reports(&app.take_sent());
+        assert!(
+            matches!(sent.as_slice(), [(t, MouseKind::Release, 0, _)] if *t == term(2)),
+            "{mouse:?}: the release alone, got {sent:?} (held at {held:?})"
+        );
+        app.end_mode();
+    }
+}
