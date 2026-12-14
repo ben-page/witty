@@ -82,8 +82,7 @@ run_all() {
         -e sh -c "$(sh_quote "$VTE_BIN") $a --dat $(sh_quote "$OUT/vte-alacritty-$t-$round.dat")"
       # jetty: wait for the window to size the grid (--grid) before the benchmark starts.
       jetty_config "sleep 1; $(sh_quote "$VTE_BIN") $a --dat $(sh_quote "$OUT/vte-jetty-$t-$round.dat")"
-      # run_all runs on the right of `||`, where errexit is off: each failure exits by hand.
-      jetty_server_start || exit
+      jetty_server_start
       # shellcheck disable=SC2086 # JETTY_GRID is two words
       run_bounded 120 jetty "${JENV[@]}" "$JETTY" $JETTY_GRID
       if [ "$SPIKE" = 1 ]; then
