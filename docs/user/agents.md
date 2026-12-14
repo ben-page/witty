@@ -32,11 +32,12 @@ notification.
   back in the foreground.
 - **Needs you** also comes from a bell, or from a program's own desktop notification (OSC 9, 99 or 777), while a
   program other than your shell is in the foreground and it has sent no status report of its own.
-- **Working** also comes from a command that has run for 10 seconds with a program in the foreground.
+- **Working** also comes from a command that has run for 10 seconds with a program in the foreground, and ends when
+  your shell is back in the foreground.
 - **Done** and **Failed** also come from the end of such a Working command: Failed when it exits with an error, Done
   otherwise. Jetty sees commands start and end through [shell integration](shell-integration.md).
 - **Gone quiet** comes from a program, not your shell, that printed for at least 2 seconds and then printed nothing for
-  30 seconds.
+  30 seconds. Pauses under 30 seconds count as printing.
 - **New output** comes from any output while the terminal is not on screen.
 
 When several apply, the loudest shows. The three times are settings: `[status]` in [settings](settings.md#status). A

@@ -38,7 +38,8 @@ pub fn loudest(it: impl IntoIterator<Item = Status>) -> Status {
 pub struct StatusThresholds {
     /// A foreground command running this long counts as working.
     pub long_running: Duration,
-    /// Silence this long after a busy spell is "gone quiet".
+    /// Silence this long after a busy spell is "gone quiet"; a burst continues across any gap
+    /// shorter than this.
     pub quiet_after: Duration,
     /// Output must have flowed this long before silence counts as "went quiet".
     pub busy_min: Duration,
@@ -113,7 +114,10 @@ pub enum StatusInput {
     Output,
     /// The user typed into the terminal.
     UserInput,
-    /// Whether a shell (not another program) owns the foreground.
+    /// Whether a shell (not another program) owns the foreground. The shell's return ends a
+    /// running command's Working and its pending `long_running` timer; a command that counted as
+    /// working still gives Done or Failed when it finishes, and a program after the return counts
+    /// from its own start.
     ForegroundShell(bool),
     /// Whether the terminal is on screen.
     Visible(bool),
@@ -161,10 +165,16 @@ fn in_subtree(id: &str, prefix: &str) -> bool {
 #[derive(Clone, Copy, Debug)]
 struct RunningCommand {
     started: Duration,
-    /// A non-shell foreground process was seen since it started.
-    saw_program: bool,
+    /// When the current non-shell foreground spell's long-running count began: the command's
+    /// start for the first program it sees, the program's own start after the shell's return.
+    /// `None` while the shell is in the foreground.
+    counting_from: Option<Duration>,
+    /// The shell has had the foreground back since the command started.
+    shell_returned: bool,
     /// It has run long enough, with a program in the foreground, to count as working.
     working: bool,
+    /// It counted as working at some point, so its end gives Done or Failed.
+    worked: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -297,8 +307,9 @@ impl StatusEngine {
     pub fn next_deadline(&self) -> Option<Duration> {
         let command = self
             .command
-            .filter(|c| c.saw_program && !c.working)
-            .map(|c| c.started + self.t.long_running);
+            .filter(|c| !c.working)
+            .and_then(|c| c.counting_from)
+            .map(|from| from + self.t.long_running);
         let quiet = if self.foreground == Foreground::Shell || self.gone_quiet {
             None
         } else {
@@ -319,10 +330,11 @@ impl StatusEngine {
 
     fn expire(&mut self, now: Duration) {
         if let Some(c) = &mut self.command
-            && c.saw_program
-            && now >= c.started + self.t.long_running
+            && let Some(from) = c.counting_from
+            && now >= from + self.t.long_running
         {
             c.working = true;
+            c.worked = true;
         }
         if self.foreground == Foreground::Program
             && let Some(b) = self.burst
@@ -354,14 +366,16 @@ impl StatusEngine {
             StatusInput::Command(CommandEvent::Started(_)) => {
                 self.command = Some(RunningCommand {
                     started: now,
-                    saw_program: false,
+                    counting_from: None,
+                    shell_returned: false,
                     working: false,
+                    worked: false,
                 });
                 self.command_result = None;
             }
             StatusInput::Command(CommandEvent::Finished(f)) => {
                 if let Some(c) = self.command.take()
-                    && c.working
+                    && c.worked
                 {
                     self.command_result = Some(match f.exit {
                         Some(code) if code != 0 => Status::Failed,
@@ -387,10 +401,18 @@ impl StatusEngine {
                 self.gone_quiet = false;
                 self.burst = None;
             }
-            StatusInput::ForegroundShell(true) => self.shell_in_foreground(),
+            StatusInput::ForegroundShell(true) => {
+                if let Some(c) = &mut self.command {
+                    c.working = false;
+                    c.counting_from = None;
+                    c.shell_returned = true;
+                }
+                self.shell_in_foreground();
+            }
             StatusInput::ForegroundShell(false) => {
                 if let Some(c) = &mut self.command {
-                    c.saw_program = true;
+                    c.counting_from
+                        .get_or_insert(if c.shell_returned { now } else { c.started });
                 }
                 if self.foreground == Foreground::Shell {
                     self.foreground = Foreground::Program;

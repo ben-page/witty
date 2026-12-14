@@ -198,3 +198,72 @@ fn next_deadline_is_earliest_pending_timer() {
     e.tick(secs(14));
     assert_eq!(e.next_deadline(), Some(secs(33)));
 }
+
+/// A command that counted as Working at 10 s, with the shell back in the foreground at 20 s.
+fn working_command_then_shell_returns() -> StatusEngine {
+    let mut e = engine();
+    e.apply(started(), secs(0));
+    e.apply(
+        StatusInput::ForegroundShell(false),
+        secs(0) + Duration::from_millis(500),
+    );
+    assert!(e.tick(secs(10)));
+    assert_eq!(e.status(), Status::Working);
+    assert!(e.apply(StatusInput::ForegroundShell(true), secs(20)));
+    e
+}
+
+#[test]
+fn the_shells_return_ends_a_commands_working() {
+    let mut e = working_command_then_shell_returns();
+    assert_eq!(e.status(), Status::Idle);
+    assert_eq!(e.next_deadline(), None);
+    assert!(!e.tick(secs(3600)));
+    assert_eq!(e.status(), Status::Idle);
+}
+
+#[test]
+fn a_finish_after_the_shells_return_still_gives_the_result() {
+    for (exit, want) in [(Some(0), Status::Done), (Some(2), Status::Failed)] {
+        let mut e = working_command_then_shell_returns();
+        e.apply(finished(exit), secs(20) + Duration::from_millis(100));
+        assert_eq!(e.status(), want);
+    }
+    // Returned before it ever counted as Working: no result.
+    let mut e = engine();
+    e.apply(started(), secs(0));
+    e.apply(StatusInput::ForegroundShell(false), secs(0));
+    e.apply(StatusInput::ForegroundShell(true), secs(5));
+    e.apply(finished(Some(2)), secs(6));
+    assert_eq!(e.status(), Status::Idle);
+}
+
+#[test]
+fn a_program_after_the_shells_return_counts_from_its_own_start() {
+    let mut e = working_command_then_shell_returns();
+    e.apply(StatusInput::ForegroundShell(false), secs(21));
+    assert_eq!(e.next_deadline(), Some(secs(31)));
+    assert!(!e.tick(secs(30)));
+    assert_eq!(e.status(), Status::Idle);
+    assert!(e.tick(secs(31)));
+    assert_eq!(e.status(), Status::Working);
+    e.apply(finished(Some(0)), secs(32));
+    assert_eq!(e.status(), Status::Done);
+}
+
+#[test]
+fn a_burst_spans_any_gap_shorter_than_quiet_after() {
+    let mut e = engine();
+    e.apply(StatusInput::ForegroundShell(false), secs(0));
+    e.apply(StatusInput::Output, secs(0));
+    e.apply(StatusInput::Output, secs(29));
+    assert_eq!(e.next_deadline(), Some(secs(59)));
+    assert!(e.tick(secs(59)));
+    assert_eq!(e.status(), Status::GoneQuiet);
+
+    let mut e = engine();
+    e.apply(StatusInput::ForegroundShell(false), secs(0));
+    e.apply(StatusInput::Output, secs(0));
+    e.apply(StatusInput::Output, secs(31));
+    assert_eq!(e.next_deadline(), None);
+}
