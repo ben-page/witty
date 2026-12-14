@@ -421,7 +421,7 @@ None is left for the owner. One to know: Task 6 changes the window protocol (`PR
 ## Task 9: vt-reference classifies kept history as intended (#401)
 
 - **Files:** `tools/vt-reference/src/differential.rs` (`classify`, `render`, `Class`), `src/differential/tests.rs`.
-  The crate is outside the workspace (ADR-0031); its gate is `scripts/check-vt-reference.sh`.
+  The crate is outside the workspace (ADR-0059); its gate is `scripts/check-vt-reference.sh`.
 - **Requirement:** `Class::Intended`, listed after `ReferencesDiffer`. A case where the references agree and every
   jetty-vt difference line is a `history:` line in which jetty-vt holds more is `Intended`. `render` lists it under
   "jetty-vt keeps rows a reflow kept (intended)" and counts it in the summary line.

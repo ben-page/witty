@@ -19,7 +19,7 @@
 #                                 $PERF_OVERNIGHT_BASELINE (default wave-base)
 #             engine-gate         ADR-0020's engine speed and memory gate, then its throughput table over the three
 #                                 engines: `cargo run --release --locked --manifest-path tools/vt-reference/Cargo.toml
-#                                 -- gate`, then `-- bench` (the reference engines live outside the workspace, ADR-0031)
+#                                 -- gate`, then `-- bench` (the reference engines live outside the workspace, ADR-0059)
 #             ab-noise            scripts/bench-ab.sh HEAD (the A/A noise floor)
 #             ab-switch           scripts/bench-ab.sh $SWITCH_BASE (default 8530aaa, the last commit on rio-vt)
 #             idle-1, idle-10, idle-30   jetty-drainbench --idle 30 --services with 1, 10 and 30 terminals, 3 runs each

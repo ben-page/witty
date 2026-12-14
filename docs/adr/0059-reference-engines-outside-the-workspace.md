@@ -1,4 +1,4 @@
-# 0031. The reference engines live outside the workspace, in `tools/vt-reference`
+# 0059. The reference engines live outside the workspace, in `tools/vt-reference`
 
 - Status: Accepted
 - Date: 2026-12-10
