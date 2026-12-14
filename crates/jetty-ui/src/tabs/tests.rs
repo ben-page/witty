@@ -881,7 +881,7 @@ fn over_the_empty_space_the_slot_opens_at_the_end_and_the_space_is_outlined() {
             let arrow = bar.text_rect("▾").expect("\"▾\" is drawn");
             assert!(space.left() >= arrow.right(), "{style:?}: after \"▾\"");
         } else {
-            let plus = bar.labeled("New tab").expect("the pinned + is drawn");
+            let plus = bar.labeled("New Tab").expect("the pinned + is drawn");
             assert!(space.right() <= plus.left(), "{style:?}: before the +");
         }
         picked.extend(release(&mut bar, &all, at));
@@ -1489,9 +1489,9 @@ fn wrap_style_puts_the_new_buttons_after_the_last_tab() {
         sum(&rows[1]) <= bar.ui.screen.x - PINNED_W,
         "the bottom row leaves room"
     );
-    let plus = bar.labeled("New tab").expect("the + button is named");
+    let plus = bar.labeled("New Tab").expect("the + button is named");
     let list = bar
-        .labeled("New tab from a profile")
+        .labeled("New Tab with Profile")
         .expect("the ▾ button is named");
     let bottom = bar.rects[9];
     for (name, r) in [("+", plus), ("▾", list)] {
@@ -1535,7 +1535,7 @@ fn wrap_style_puts_the_new_buttons_after_the_last_tab() {
 fn a_wrap_style_drag_moves_the_new_buttons_to_the_right_end() {
     let all = numbered(3);
     let mut bar = bar_of(&all);
-    let rest = bar.labeled("New tab").expect("the + button is named");
+    let rest = bar.labeled("New Tab").expect("the + button is named");
     assert!(
         rest.right() < bar.ui.screen.x - PINNED_W,
         "+ follows the tabs at rest: {rest:?}"
@@ -1543,7 +1543,7 @@ fn a_wrap_style_drag_moves_the_new_buttons_to_the_right_end() {
     let at = front(bar.rects[0]);
     let mut picked = start_drag(&mut bar, &all, 2, at);
     let list = bar
-        .labeled("New tab from a profile")
+        .labeled("New Tab with Profile")
         .expect("the ▾ button is named");
     assert!(
         (list.right() - bar.ui.screen.x).abs() < 0.5,
@@ -1558,7 +1558,7 @@ fn a_wrap_style_drag_moves_the_new_buttons_to_the_right_end() {
         }]
     );
     settle(&mut bar, &all);
-    let plus = bar.labeled("New tab").expect("the + button is named");
+    let plus = bar.labeled("New Tab").expect("the + button is named");
     assert!(
         (plus.left() - rest.left()).abs() < 0.5,
         "+ is back after the last tab: {plus:?}"
@@ -1603,8 +1603,8 @@ fn scrolled_wrap_rows_keep_the_new_buttons_in_view_with(
         .map(Rect::bottom)
         .fold(f32::MIN, f32::max);
     for (name, r) in [
-        ("+", bar.labeled("New tab")),
-        ("▾", bar.labeled("New tab from a profile")),
+        ("+", bar.labeled("New Tab")),
+        ("▾", bar.labeled("New Tab with Profile")),
     ] {
         let r = r.unwrap_or_else(|| panic!("{name} is named"));
         assert!(area.contains_rect(r), "{name} {r:?} is in the bar {area:?}");
@@ -1614,7 +1614,7 @@ fn scrolled_wrap_rows_keep_the_new_buttons_in_view_with(
         );
     }
     // A drop there is not beside a tab covered by the buttons.
-    let plus = bar.labeled("New tab").expect("+");
+    let plus = bar.labeled("New Tab").expect("+");
     for (i, t) in bar.rects.iter().enumerate() {
         assert!(
             !t.is_positive() || !t.intersects(plus),
@@ -1645,7 +1645,7 @@ fn scrolled_wrap_rows_keep_the_new_buttons_in_view_with(
         bar.rects[39].is_positive(),
         "switching {switching}: scrolled to the last tab"
     );
-    let plus = bar.labeled("New tab").expect("+");
+    let plus = bar.labeled("New Tab").expect("+");
     assert!(area.contains_rect(plus), "{plus:?} is in the bar");
     assert_eq!(plus.top(), bar.rects[39].top(), "on the bottom row's line");
     let picked = click(&mut bar, &all, plus.center());
@@ -1658,13 +1658,14 @@ fn only_scroll_style_draws_the_text_new_button() {
     let mut scroll = Bar::new(TabStyle::Scroll, &[]);
     settle(&mut scroll, &all);
     assert!(scroll.text_rect("+ New").is_some(), "Scroll: \"+ New\"");
+    assert_eq!(scroll.text_rect("+"), None, "Scroll: no bare +");
     assert!(scroll.labeled("New Tab").is_some(), "Scroll: named New Tab");
-    assert_eq!(scroll.labeled("New tab"), None, "Scroll: no pinned +");
     let mut wrap = Bar::new(TabStyle::Wrap, &[]);
     settle(&mut wrap, &all);
     assert_eq!(wrap.text_rect("+ New"), None, "Wrap: no \"+ New\"");
-    assert_eq!(wrap.labeled("New Tab"), None, "Wrap: no text button");
-    assert!(wrap.labeled("New tab").is_some(), "Wrap: the pinned +");
+    assert!(wrap.text_rect("+").is_some(), "Wrap: the bare +");
+    // One control: the same names in both styles.
+    assert!(wrap.labeled("New Tab").is_some(), "Wrap: named New Tab");
 }
 
 #[test]
@@ -2065,7 +2066,7 @@ fn in_wrap_style_a_lone_long_last_tab_clears_the_new_buttons() {
     settle(&mut bar, &t);
     assert_eq!(bar.rows(), vec![vec![0], vec![1]], "the long tab is alone");
     let tab = resting(&bar, 1);
-    for name in ["New tab", "New tab from a profile"] {
+    for name in ["New Tab", "New Tab with Profile"] {
         let b = bar
             .labeled(name)
             .unwrap_or_else(|| panic!("{name} is named"));

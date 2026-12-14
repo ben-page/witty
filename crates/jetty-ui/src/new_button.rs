@@ -23,20 +23,18 @@ use crate::tabs::{RADIUS, TAB_H};
 const LABEL: &str = "+ New";
 /// The label of the list half.
 const ARROW: &str = "▾";
-/// The main half's name (tooltip and accessibility label).
+/// The main half's name (tooltip and accessibility label) in both tab
+/// styles: the Tab menu's command.
 const MAIN_NAME: &str = "New Tab";
-/// The list half's name (tooltip and accessibility label).
-const LIST_NAME: &str = "New…";
+/// The list half's name (tooltip and accessibility label) in both tab
+/// styles: the Tab menu's submenu of profiles.
+const LIST_NAME: &str = "New Tab with Profile";
 /// Horizontal padding inside the main half.
 const LABEL_PAD: f32 = 10.0;
 /// Horizontal padding inside the list half.
 const ARROW_PAD: f32 = 7.0;
 /// Space kept above and below the divider.
 const DIVIDER_INSET: f32 = 8.0;
-/// Wrap style's "+" half's name (tooltip and accessibility label).
-const PLUS_NAME: &str = "New tab";
-/// Wrap style's "▾" half's name (tooltip and accessibility label).
-const PINNED_LIST_NAME: &str = "New tab from a profile";
 /// Wrap style's "▾" half's width.
 const PINNED_LIST_W: f32 = 20.0;
 /// The width Wrap style's control takes: a tab-high "+" half and the "▾" half.
@@ -134,22 +132,6 @@ impl NewLabel {
             Self::Text => LABEL,
         }
     }
-
-    /// The main half's name.
-    const fn main_name(self) -> &'static str {
-        match self {
-            Self::Glyph => PLUS_NAME,
-            Self::Text => MAIN_NAME,
-        }
-    }
-
-    /// The list half's name.
-    const fn list_name(self) -> &'static str {
-        match self {
-            Self::Glyph => PINNED_LIST_NAME,
-            Self::Text => LIST_NAME,
-        }
-    }
 }
 
 /// Widths of the two halves.
@@ -227,20 +209,19 @@ pub fn new_tab_control(
     let main_rect = Rect::from_min_max(rect.min, pos2(split, rect.bottom()));
     let list_rect = Rect::from_min_max(pos2(split, rect.top()), rect.max);
     let id = ui.scope_id().with("jetty-new-tab-control");
-    let (main_name, list_name) = (label.main_name(), label.list_name());
     let main = ui
         .interact(main_rect, id.with("main"), Sense::click())
         .on_hover_ui(|ui| {
-            ui.label(main_name);
+            ui.label(MAIN_NAME);
         });
     let list = ui
         .interact(list_rect, id.with("list"), Sense::click())
         .on_hover_ui(|ui| {
-            ui.label(list_name);
+            ui.label(LIST_NAME);
         });
     // Painted by hand, so named for assistive technology here. The tooltips
     // are built only when shown: no string per frame.
-    for (half, name) in [(&main, main_name), (&list, list_name)] {
+    for (half, name) in [(&main, MAIN_NAME), (&list, LIST_NAME)] {
         half.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, name));
     }
     let open = egui::Popup::is_id_open(ui.ctx(), egui::Popup::default_response_id(&list));
@@ -400,8 +381,8 @@ mod tests {
     #[test]
     fn both_halves_name_themselves() {
         for (label, names) in [
-            (NewLabel::Text, ["New Tab", "New…"]),
-            (NewLabel::Glyph, ["New tab", "New tab from a profile"]),
+            (NewLabel::Text, ["New Tab", "New Tab with Profile"]),
+            (NewLabel::Glyph, ["New Tab", "New Tab with Profile"]),
         ] {
             assert_eq!(
                 clicked_labels(label, |r| pos2(r.left() + 4.0, r.center().y)),
