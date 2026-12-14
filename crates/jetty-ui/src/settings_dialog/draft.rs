@@ -1,19 +1,42 @@
-//! The dialog's draft: edits over a base `Settings`, none applied until Save.
+//! The dialog's draft: edits over a base `Settings`, none applied until Save:
+//! the catalogue's, and the Shortcuts page's ([`ShortcutDraft`]).
 
 use std::collections::BTreeMap;
 
-use jetty_config::{Entry, SettingEdit, SettingValue, Settings, entries};
+use jetty_config::{Action, Entry, SettingEdit, SettingValue, Settings, entries};
+
+use super::shortcuts::{MENU_CHORD_MODIFIERS, MENU_CHORDS_NOTE, ShortcutDraft};
 
 /// The index of `e` in the catalogue, which orders the edits.
 fn index_of(e: &Entry) -> Option<usize> {
-    entries().iter().position(|c| c.key == e.key)
+    index_of_key(e.key)
 }
 
-/// Edits over a base `Settings`, keyed by catalogue index so they stay in
-/// catalogue order.
+/// The index of the entry `key` in the catalogue.
+fn index_of_key(key: &str) -> Option<usize> {
+    entries().iter().position(|c| c.key == key)
+}
+
+/// A row that can carry a note: an action's on the Shortcuts page, or a
+/// catalogue entry's, by key.
+#[cfg_attr(not(test), expect(dead_code, reason = "the Shortcuts page reads it"))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum NoteRow {
+    /// An action's shortcut row.
+    Action(Action),
+    /// A catalogue entry's row.
+    Entry(&'static str),
+}
+
+/// Edits over a base `Settings`: the catalogue's, keyed by catalogue index
+/// so they stay in catalogue order, and the shortcuts'.
 pub(crate) struct Draft {
     base: Settings,
     edits: BTreeMap<usize, SettingValue>,
+    shortcuts: ShortcutDraft,
+    /// The note on each catalogue row whose edit a reload undid, by
+    /// catalogue index; it clears on the row's next edit.
+    notes: BTreeMap<usize, &'static str>,
 }
 
 impl Draft {
@@ -21,6 +44,8 @@ impl Draft {
         Self {
             base,
             edits: BTreeMap::new(),
+            shortcuts: ShortcutDraft::default(),
+            notes: BTreeMap::new(),
         }
     }
 
@@ -36,9 +61,11 @@ impl Draft {
             .unwrap_or_else(|| e.read(&self.base))
     }
 
-    /// Sets `e` to `v`. The base's own value removes the edit.
+    /// Sets `e` to `v`. The base's own value removes the edit. The row's
+    /// note clears.
     pub(crate) fn set(&mut self, e: &'static Entry, v: SettingValue) {
         let Some(i) = index_of(e) else { return };
+        self.notes.remove(&i);
         if v == e.read(&self.base) {
             self.edits.remove(&i);
         } else {
@@ -50,15 +77,51 @@ impl Draft {
         index_of(e).is_some_and(|i| self.edits.contains_key(&i))
     }
 
+    /// Whether any edit is held, a shortcut's included.
     pub(crate) fn is_dirty(&self) -> bool {
-        !self.edits.is_empty()
+        !self.edits.is_empty() || self.shortcuts.is_dirty()
+    }
+
+    /// The shortcut edits.
+    #[cfg_attr(not(test), expect(dead_code, reason = "the Shortcuts page reads it"))]
+    pub(crate) fn shortcuts(&self) -> &ShortcutDraft {
+        &self.shortcuts
+    }
+
+    /// The shortcut edits, to change.
+    #[cfg_attr(not(test), expect(dead_code, reason = "the Shortcuts page reads it"))]
+    pub(crate) fn shortcuts_mut(&mut self) -> &mut ShortcutDraft {
+        &mut self.shortcuts
+    }
+
+    /// The note on `row`: why a reload undid its edit.
+    #[cfg_attr(not(test), expect(dead_code, reason = "the Shortcuts page reads it"))]
+    pub(crate) fn note(&self, row: NoteRow) -> Option<&str> {
+        match row {
+            NoteRow::Action(a) => self.shortcuts.note(a),
+            NoteRow::Entry(key) => index_of_key(key).and_then(|i| self.notes.get(&i)).copied(),
+        }
     }
 
     /// Adopts a new base (the file changed), keeping the edits. An edit the
-    /// new base already holds is dropped.
+    /// new base already holds is dropped, and so is a kept edit the loader
+    /// would refuse against it (the menu chord modifiers first, then the
+    /// shortcuts), its row noting why.
     pub(crate) fn rebase(&mut self, base: Settings) {
         self.edits
             .retain(|&i, v| entries().get(i).is_some_and(|e| *v != e.read(&base)));
+        let modifiers = index_of_key(MENU_CHORD_MODIFIERS)
+            .and_then(|i| Some((i, entries().get(i)?, self.edits.get(&i)?)));
+        let menus = modifiers.map(|(_, e, v)| {
+            let mut with = base.clone();
+            e.write(&mut with, v);
+            with.menus
+        });
+        let kept = self.shortcuts.rebase(&base, menus.as_ref());
+        if let (Some((i, _, _)), false) = (modifiers, kept) {
+            self.edits.remove(&i);
+            self.notes.insert(i, MENU_CHORDS_NOTE);
+        }
         self.base = base;
     }
 
@@ -73,12 +136,27 @@ impl Draft {
         s
     }
 
-    /// Every edit, in catalogue order.
+    /// The base with every edit: the catalogue's, previewing or not, and
+    /// the shortcuts'. What the file would load after Save.
+    #[cfg_attr(not(test), expect(dead_code, reason = "the Shortcuts page reads it"))]
+    pub(crate) fn candidate(&self) -> Settings {
+        let mut s = self.base.clone();
+        for (&i, v) in &self.edits {
+            if let Some(e) = entries().get(i) {
+                e.write(&mut s, v);
+            }
+        }
+        self.shortcuts.apply(&mut s);
+        s
+    }
+
+    /// Every edit: the catalogue's in catalogue order, then the shortcuts'.
     pub(crate) fn edits(&self) -> Vec<SettingEdit> {
-        self.edits
+        let catalogue = self
+            .edits
             .iter()
-            .filter_map(|(&i, v)| entries().get(i).map(|e| e.edit(v)))
-            .collect()
+            .filter_map(|(&i, v)| entries().get(i).map(|e| e.edit(v)));
+        catalogue.chain(self.shortcuts.edits(&self.base)).collect()
     }
 }
 
@@ -149,6 +227,40 @@ mod tests {
             s("window"),
             "default must differ from the edit for this test to mean anything"
         );
+    }
+
+    #[test]
+    fn a_shortcut_edit_is_dirty_and_saves_after_the_catalogue_edits() {
+        let mut d = Draft::new(Settings::default());
+        let base = d.base().clone();
+        let chord = jetty_config::parse_chord("ctrl+alt+t").unwrap();
+        d.shortcuts_mut()
+            .set(&base, Action::NewTab, Some(chord.clone()));
+        assert!(d.is_dirty(), "a shortcut edit alone is dirty");
+        assert!(d.preview() == base, "a shortcut does not preview");
+        d.set(e("tabs.style"), s("scroll"));
+        let keys: Vec<&str> = d.edits().iter().map(|x| x.key).collect();
+        assert_eq!(keys, ["tabs.style", "keys.new_tab"]);
+        let candidate = d.candidate();
+        assert_eq!(
+            candidate.keys.0.get("new_tab").map(String::as_str),
+            Some("ctrl+alt+t")
+        );
+        assert_eq!(e("tabs.style").read(&candidate), s("scroll"));
+        // No reload undid anything.
+        assert_eq!(d.note(NoteRow::Action(Action::NewTab)), None);
+        assert_eq!(d.note(NoteRow::Entry("tabs.style")), None);
+        d.shortcuts_mut()
+            .set(&base, Action::NewTab, base_chord(Action::NewTab));
+        d.set(e("tabs.style"), s("wrap"));
+        assert!(!d.is_dirty());
+    }
+
+    fn base_chord(a: Action) -> Option<jetty_config::Chord> {
+        jetty_config::default_bindings()
+            .into_iter()
+            .find(|(_, x)| *x == a)
+            .map(|(c, _)| c)
     }
 
     #[test]

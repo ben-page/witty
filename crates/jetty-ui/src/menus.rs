@@ -41,6 +41,7 @@ pub use overview_button::OverviewButton;
 pub use overview_button::badge_text;
 
 pub(crate) use bar::{closed_label, session_label};
+pub(crate) use layout::placed_commands;
 pub(crate) use mode_view::keycap_format;
 pub(crate) use opening::opens_upward;
 

@@ -968,6 +968,39 @@ fn a_command_in_two_places_or_none_is_misplaced() {
 }
 
 #[test]
+fn placed_commands_follow_each_menu() {
+    use CommandId as C;
+    assert_eq!(
+        layout::placed_commands(MenuId::File),
+        [
+            C::NewWindow,
+            C::CommandPalette,
+            C::OpenSettings,
+            C::CloseWindow,
+            C::QuitAll
+        ]
+    );
+    // A fixed submenu's commands count where it sits.
+    let tab = layout::placed_commands(MenuId::Tab);
+    assert!(
+        tab.ends_with(&[C::TabPositionTop, C::TabPositionBottom]),
+        "{tab:?}"
+    );
+    assert!(layout::placed_commands(MenuId::Pane).contains(&C::ToggleActivityPanel));
+    // No command is placed in two menus, and every placed one is outside
+    // the palette-only list.
+    let mut seen: Vec<CommandId> = Vec::new();
+    for m in TOP_MENUS {
+        for id in layout::placed_commands(m.id) {
+            assert!(!seen.contains(&id), "{id:?} in two menus");
+            assert!(!PALETTE_ONLY.contains(&id), "{id:?} is palette-only");
+            seen.push(id);
+        }
+    }
+    assert_eq!(seen.len() + PALETTE_ONLY.len(), CommandId::ALL.len());
+}
+
+#[test]
 fn tab_menu_offers_tab_position_only() {
     let f = fixture();
     for (cx, top_on, bottom_on) in [(full(&f), true, false), (bare(&f), false, true)] {

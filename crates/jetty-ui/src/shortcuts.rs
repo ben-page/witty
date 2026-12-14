@@ -95,12 +95,13 @@ fn chord_matches_by(
 }
 
 /// Whether a chord's key is one of `0` to `9`.
-fn is_digit(name: &str) -> bool {
+pub(crate) fn is_digit(name: &str) -> bool {
     matches!(name.as_bytes(), [b'0'..=b'9'])
 }
 
-/// The config name of a key, for the keys a binding can name.
-fn key_name(key: Key) -> Option<&'static str> {
+/// The config name of a key, for the keys a binding can name (the settings
+/// dialog's recorder names a press with it too).
+pub(crate) fn key_name(key: Key) -> Option<&'static str> {
     Some(match key {
         Key::A => "a",
         Key::B => "b",

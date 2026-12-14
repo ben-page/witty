@@ -287,6 +287,41 @@ fn a_failed_save_with_no_read_after_it_puts_back_only_its_keys() {
 }
 
 #[test]
+fn a_failed_shortcut_save_with_no_read_after_it_puts_back_keys_and_profiles() {
+    // The file the dialog opened over: `find` overridden, Notes with its
+    // own shortcut.
+    let mut base = Settings::default();
+    base.keys
+        .0
+        .insert("find".to_owned(), "ctrl+alt+f".to_owned());
+    let mut notes = jetty_config::Profile::default();
+    notes.name = "Notes".to_owned();
+    notes.shortcut = Some("ctrl+shift+k".to_owned());
+    base.profiles.push(notes);
+    let port = TestPort::default();
+    let mut ws = SettingsState::new(base.clone(), Box::new(port));
+    // The Save: `find` rebound, Notes made Automatic; the window's file
+    // values hold both changes.
+    let chord = jetty_config::parse_chord("ctrl+alt+g").expect("a chord");
+    let edits = vec![
+        jetty_config::key_edit(jetty_config::Action::Find, Some(&chord)),
+        SettingEdit::in_profile("Notes", "profiles.shortcut", None),
+    ];
+    let file = ws.get_mut();
+    file.keys
+        .0
+        .insert("find".to_owned(), "ctrl+alt+g".to_owned());
+    let last = file.profiles.len() - 1;
+    file.profiles[last].shortcut = None;
+    assert!(ws.save_now(edits, base.clone(), ws.font_px()));
+    ws.choose_tab_style(TabStyle::Scroll);
+    let save = ws.take_save().expect("the pending Save");
+    let mut expected = base;
+    expected.tabs.style = TabStyle::Scroll;
+    assert_eq!(ws.without_save(&save), expected);
+}
+
+#[test]
 fn a_pending_save_holds_the_reloaded_value_back() {
     let old = Settings::default();
     let mut new = old.clone();

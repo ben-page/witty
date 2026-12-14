@@ -1,9 +1,12 @@
 //! The settings dialog's pending Save: the Save the file has not answered yet,
 //! held by the window, and the methods that send, hold, take and compare it.
 
-use jetty_config::{SettingEdit, Settings, entry};
+use jetty_config::{Action, SettingEdit, Settings, entry};
 
 use super::{SettingsState, next_font_px};
+
+/// The key of a profile's own shortcut in a profile edit.
+const PROFILE_SHORTCUT: &str = "profiles.shortcut";
 
 /// A Save the file has not answered yet. The window holds it, not the
 /// dialog, so it applies whatever becomes of the dialog that saved; the
@@ -89,16 +92,17 @@ impl SettingsState {
 
     /// The settings to put back after `save` failed with no file read after
     /// it (the writer stopped): the file's values as the window keeps them,
-    /// with each key the Save named set back to its base's value. When a
-    /// read of the file applied while the Save was pending, the window
-    /// already shows the file, and nothing is set back. A menu choice of a key
-    /// the Save did not name stays; a choice of one of its keys goes back to
-    /// the base's value with it.
+    /// with each key the Save named set back to its base's value: a
+    /// catalogue key, an action's `[keys]` override, a profile's shortcut.
+    /// When a read of the file applied while the Save was pending, the
+    /// window already shows the file, and nothing is set back. A menu choice
+    /// of a key the Save did not name stays; a choice of one of its keys goes
+    /// back to the base's value with it.
     pub(crate) fn without_save(&self, save: &PendingSave) -> Settings {
         let mut s = self.file.clone();
         if !save.read_applied {
-            for e in save.edits.iter().filter_map(|edit| entry(edit.key)) {
-                e.write(&mut s, &e.read(&save.base));
+            for edit in &save.edits {
+                put_back(&mut s, &save.base, edit);
             }
         }
         s
@@ -118,5 +122,27 @@ impl SettingsState {
     /// pressed (a zoom, or a reload that resized it).
     pub(crate) fn zoomed_since(&self, save: &PendingSave) -> bool {
         save.saved_font_px.to_bits() != self.font_px.to_bits()
+    }
+}
+
+/// Sets the key `edit` names in `s` back to its value in `base`: a profile's
+/// shortcut (the profile matched by name), an action's `[keys]` override, or
+/// a catalogue entry.
+fn put_back(s: &mut Settings, base: &Settings, edit: &SettingEdit) {
+    if let Some(name) = &edit.profile {
+        if edit.key == PROFILE_SHORTCUT
+            && let Some(was) = base.profiles.iter().find(|p| p.name == *name)
+        {
+            for p in s.profiles.iter_mut().filter(|p| p.name == *name) {
+                p.shortcut.clone_from(&was.shortcut);
+            }
+        }
+    } else if let Some(a) = Action::ALL.iter().find(|a| a.key_path() == edit.key) {
+        match base.keys.0.get(a.name()) {
+            Some(text) => s.keys.0.insert(a.name().to_owned(), text.clone()),
+            None => s.keys.0.remove(a.name()),
+        };
+    } else if let Some(e) = entry(edit.key) {
+        e.write(s, &e.read(base));
     }
 }
