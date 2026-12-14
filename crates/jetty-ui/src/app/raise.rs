@@ -365,7 +365,11 @@ impl ClientApp {
 
     /// From `logic`: tells the server when this window's focus changes, and
     /// once each connection is ready.
+    /// Under the upgrade overlay nothing is sent, so nothing is taken as sent.
     pub(super) fn report_window_focus(&mut self, ctx: &egui::Context) {
+        if self.upgrade.holds_input() {
+            return;
+        }
         let focused = super::window_has_focus(ctx);
         let ready = self.conn_state() == Some(ConnState::Ready);
         if let Some(m) = self.raise.window_focus.update(focused, ready) {

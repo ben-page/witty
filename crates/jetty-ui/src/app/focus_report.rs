@@ -13,7 +13,12 @@ impl ClientApp {
     /// must not go to another terminal. Runs in `logic` (a hidden window
     /// too) and again at the end of `ui`, for a change the frame made; a
     /// change is reported once.
+    /// Under the upgrade overlay nothing is sent, so nothing is taken as sent: the first frame after an abort
+    /// reports the current focus.
     pub(super) fn send_focus_reports(&mut self) {
+        if self.upgrade.holds_input() {
+            return;
+        }
         // While the Overview is open its preview has the keys, or nothing.
         let target = self.overview.as_ref().map_or_else(
             || self.key_target(),

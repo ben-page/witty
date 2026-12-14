@@ -118,6 +118,7 @@ impl ClientApp {
     /// Right after an upgrade this window was part of ended without a word, the connect starts no server (see
     /// `upgrade`).
     pub(super) fn restart(&mut self) {
+        self.cut_retried = false;
         let start = self.upgrade.reconnect_start(Instant::now());
         self.reconnect_to(&AttachTo::Default, start);
     }
@@ -158,6 +159,7 @@ impl ClientApp {
             self.server = server;
             return;
         };
+        self.cut_retried = false;
         // The older server goes, and an upgrade that failed against it with it.
         self.forget_upgrade_run();
         let launch = self.reconnect_launch();
@@ -179,7 +181,24 @@ impl ClientApp {
 
     /// The live connection ended as `state`: the window now shows the end.
     /// A connection replaced meanwhile (a reconnect) is left alone.
+    ///
+    /// A connection the server cut before its `Welcome` is tried again once, at once, starting no server: a server
+    /// accepted it a moment ago, and such a cut is an older server letting go, where a start would race the new
+    /// server's bind. A second such cut shows the banner as any end does.
     pub(super) fn take_end(&mut self, state: ConnState) {
+        let before_welcome = state == ConnState::ServerGone
+            && matches!(&self.server, Server::Live(c) if c.proto().is_none());
+        if before_welcome && !self.cut_retried {
+            self.cut_retried = true;
+            if let Server::Live(c) = &self.server {
+                let attach = c.attach().clone();
+                self.reconnect_to(&attach, ServerStart::Never);
+                return;
+            }
+        }
+        if !before_welcome {
+            self.cut_retried = false;
+        }
         let server = std::mem::replace(&mut self.server, Server::Failed(String::new()));
         self.server = match server {
             Server::Live(conn) => Server::Ended(conn, state),

@@ -172,6 +172,7 @@ impl ClientApp {
             overview: None,
             overview_list: crate::overview::ListOptions::default(),
             pending_overview: None,
+            cut_retried: false,
             empty: empty_window::EmptyWindow::new(&AttachTo::Default),
             raise: raise::RaiseUi::default(),
             title: crate::window_title::WindowTitle::default(),

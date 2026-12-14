@@ -412,6 +412,9 @@ pub struct ClientApp {
     overview_list: crate::overview::ListOptions,
     /// The Overview request to open once connected (`AppOptions::overview`).
     pending_overview: Option<OverviewRequest>,
+    /// A connection cut before its `Welcome` was tried again, and no connection has been welcomed or asked for
+    /// since: a second such cut shows the banner.
+    cut_retried: bool,
     /// Whether this window still has no workspace.
     empty: empty_window::EmptyWindow,
     /// Raising this window and others, and reporting its focus.

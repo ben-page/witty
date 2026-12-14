@@ -1245,3 +1245,128 @@ fn a_relaunch_the_window_gave_up_on_never_runs() {
     assert!(!app.upgrade.holds_input());
     assert!(relaunch_failure(&app).contains("no exec in a test."));
 }
+
+// The window under the overlay keeps no bookkeeping of what it could not send.
+
+/// A window showing tab 1 that last told the server it was unfocused, under the overlay (`Upgrading`), with focus
+/// moved to terminal 2, the window focused and terminal 1 Done: what a frame would report and mark.
+fn changed_under_the_overlay() -> ClientApp {
+    use jetty_protocol::{StatusView, TerminalView};
+    let mut app = showing();
+    app.upgrader = Arc::new(FakeUpgrade::default());
+    app.frame(FrameIn::idle().focused(false));
+    app.take_sent();
+    app.deliver(ServerMsg::Upgrading);
+    app.mirror.focus(term(2));
+    let mut v = TerminalView::default();
+    v.id = term(1);
+    v.status = StatusView::Done;
+    app.mirror.insert_status(v);
+    app.frame(FrameIn::idle().focused(true));
+    app.frame(FrameIn::idle().focused(true).hidden());
+    assert_eq!(
+        app.take_sent(),
+        Vec::new(),
+        "nothing goes under the overlay"
+    );
+    app
+}
+
+#[test]
+fn seen_marks_and_focus_reports_under_the_overlay_go_out_after_an_abort() {
+    let mut app = changed_under_the_overlay();
+    app.deliver(ServerMsg::UpgradeAborted {
+        text: WireText::cut("The upgrade did not finish."),
+    });
+    app.frame(FrameIn::idle().focused(true));
+    let sent = app.take_sent();
+    assert!(
+        sent.contains(&ClientMsg::WindowFocused { focused: true }),
+        "{sent:?}"
+    );
+    assert!(
+        sent.iter().any(
+            |m| matches!(m, ClientMsg::FocusReport { term: t, focused: true } if *t == term(2))
+        ),
+        "{sent:?}"
+    );
+    assert!(
+        sent.contains(&ClientMsg::MarkSeen { term: term(1) }),
+        "{sent:?}"
+    );
+}
+
+#[test]
+fn a_relaunch_under_the_overlay_sends_no_focus_report_or_seen_mark() {
+    let mut app = changed_under_the_overlay();
+    app.deliver(ServerMsg::Relaunch {
+        exe: WirePath::new("/opt/jetty-new/jetty").expect("a path"),
+        args: WireVec::cut(Vec::new()),
+    });
+    app.frame(FrameIn::idle().focused(true));
+    app.frame(FrameIn::idle().focused(true));
+    assert_eq!(app.take_sent(), Vec::new());
+}
+
+// A connection cut before `Welcome`.
+
+/// A window whose connect answers each request with a connection the server cut with [`ConnState::ServerGone`],
+/// after a `Welcome` when `welcomed`; the requests are recorded as [`connects_to`] does.
+fn cut_connects(
+    app: &mut ClientApp,
+    welcomed: bool,
+) -> Arc<Mutex<Vec<(AttachTo, crate::conn::ServerStart)>>> {
+    connects_to(app, move || {
+        let (conn, peer) = Connection::pair();
+        if welcomed {
+            peer.ready(P);
+        }
+        peer.end(ConnState::ServerGone);
+        conn
+    })
+}
+
+#[test]
+fn a_connection_that_ends_before_welcome_is_tried_again_without_starting_a_server() {
+    use crate::conn::ServerStart::{IfNoneAnswers, Never};
+    let mut app = ClientApp::for_test_offline();
+    let asked = cut_connects(&mut app, false);
+    app.restart();
+    app.await_connect();
+    app.drain();
+    app.await_connect();
+    app.drain();
+    assert_eq!(
+        *asked.lock().unwrap(),
+        [
+            (AttachTo::Default, IfNoneAnswers),
+            (AttachTo::Default, Never)
+        ]
+    );
+    // The second cut shows the banner and asks for nothing more.
+    assert_eq!(
+        app.current_banner(),
+        Some((
+            "The Jetty server stopped.".to_owned(),
+            BannerAction::Reconnect
+        ))
+    );
+    assert_eq!(asked.lock().unwrap().len(), 2);
+}
+
+#[test]
+fn a_connection_that_ends_after_welcome_is_not_tried_again() {
+    let mut app = ClientApp::for_test_offline();
+    let asked = cut_connects(&mut app, true);
+    app.restart();
+    app.await_connect();
+    app.drain();
+    assert_eq!(asked.lock().unwrap().len(), 1);
+    assert_eq!(
+        app.current_banner(),
+        Some((
+            "The Jetty server stopped.".to_owned(),
+            BannerAction::Reconnect
+        ))
+    );
+}

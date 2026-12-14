@@ -26,6 +26,16 @@ use super::{
     render_changes::RenderChanges, toggle_only, windows, workspaces,
 };
 
+/// Whether the first connect may start a server: not for a relaunched window, whose older server hands its
+/// terminals to a new one meanwhile.
+pub(crate) fn first_start(relaunched: bool) -> crate::ServerStart {
+    if relaunched {
+        crate::ServerStart::Never
+    } else {
+        crate::ServerStart::IfNoneAnswers
+    }
+}
+
 impl ClientApp {
     /// Sets up the renderer and the window's state from `opts`. It does not
     /// connect: the composition root's connector does.
@@ -111,11 +121,7 @@ impl ClientApp {
             (connection::connected(pre.conn), pre.trace)
         } else {
             let trace = Arc::new(FrameStamps::new(opts.latency_trace));
-            let start = if opts.relaunched {
-                crate::ServerStart::Never
-            } else {
-                crate::ServerStart::IfNoneAnswers
-            };
+            let start = first_start(opts.relaunched);
             let rx = connection::spawn_connect(
                 &opts.connect,
                 opts.attach,
@@ -212,6 +218,7 @@ impl ClientApp {
             overview: None,
             overview_list: crate::overview::ListOptions::default(),
             pending_overview: opts.overview,
+            cut_retried: false,
             empty,
             raise: raise::RaiseUi::default(),
             title: crate::window_title::WindowTitle::default(),
@@ -222,5 +229,17 @@ impl ClientApp {
         app.take_startup_errors(opts.settings_errors);
         app.note_refused_launch(first.err().as_ref());
         Ok(app)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::first_start;
+    use crate::ServerStart;
+
+    #[test]
+    fn first_start_never_starts_a_server_for_a_relaunched_window() {
+        assert_eq!(first_start(true), ServerStart::Never);
+        assert_eq!(first_start(false), ServerStart::IfNoneAnswers);
     }
 }

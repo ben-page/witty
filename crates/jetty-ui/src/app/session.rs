@@ -331,7 +331,13 @@ impl ClientApp {
     /// Marks the terminals in view seen (see [`crate::status::seen_to_send`]):
     /// the active tab's and the shown scratch terminal, while the window has
     /// window focus. `now` is the frame's time.
+    ///
+    /// Under the upgrade overlay nothing is sent, so nothing is taken as sent: the first frame after an abort sends
+    /// the current state.
     pub(super) fn send_seen(&mut self, ctx: &egui::Context, now: Instant) {
+        if self.upgrade.holds_input() {
+            return;
+        }
         let focused = super::window_has_focus(ctx);
         if self.overview.is_some() {
             // The overlay covers the panes: only its preview is in view.
