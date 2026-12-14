@@ -142,7 +142,7 @@ impl Router {
             return;
         };
         let Some(terms) = c.shows().map(|s| s.terms.clone()) else {
-            if let Some(c) = self.connections.remove(w) {
+            if let Some(c) = self.remove_connection(w) {
                 self.forget_connection(w, &c);
                 c.link.hangup.shutdown();
                 // A focused empty window may have been looking at its preview.
@@ -162,10 +162,20 @@ impl Router {
         }
     }
 
+    /// Forgets connection `w`, marked overflowed or not, and tells the helper when it was a tray. Every removal of
+    /// a connection that may be a tray goes through here, so each attached tray is counted out once.
+    pub(super) fn remove_connection(&mut self, w: WindowId) -> Option<Connection> {
+        let c = self.connections.remove(w)?;
+        if matches!(c.role, Role::Tray) {
+            self.helper.tray_detached(self.now.at);
+        }
+        Some(c)
+    }
+
     /// Forgets a window, marked overflowed or not, and cuts its connection.
     /// Returns whether it existed.
     pub(super) fn remove_client(&mut self, w: WindowId) -> bool {
-        let Some(c) = self.connections.remove(w) else {
+        let Some(c) = self.remove_connection(w) else {
             return false;
         };
         self.forget_connection(w, &c);

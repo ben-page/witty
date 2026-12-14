@@ -502,6 +502,101 @@ fn file_wants_without_a_launcher_launches_nothing() {
 }
 
 #[test]
+fn a_window_attaching_while_a_tray_is_attached_launches_nothing() {
+    let (mut h, fake, _rx) = helper();
+    h.tray_attached();
+    attach(&mut h, Some("unix:path=/a"), Instant::now());
+    assert_eq!(fake.launches(), 0, "the attached tray serves");
+}
+
+#[test]
+fn once_the_tray_detaches_the_next_window_launches() {
+    let (mut h, fake, _rx) = helper();
+    let t0 = Instant::now();
+    h.tray_attached();
+    attach(&mut h, None, t0);
+    h.tray_detached(t0);
+    assert_eq!(fake.launches(), 0, "the detach launches nothing itself");
+    attach(&mut h, None, t0);
+    assert_eq!(fake.launches(), 1, "the next window launches");
+}
+
+#[test]
+fn a_failed_end_while_another_tray_is_attached_launches_nothing() {
+    let (mut h, fake, rx) = helper();
+    let t0 = Instant::now();
+    attach(&mut h, None, t0);
+    h.tray_attached();
+    end_latest(&mut h, &fake, &rx, failed(), t0);
+    assert_eq!(fake.launches(), 1, "the attached tray serves");
+}
+
+#[test]
+fn a_failed_end_heard_before_its_trays_detach_launches_once_that_tray_detaches() {
+    let (mut h, fake, rx) = helper();
+    let t0 = Instant::now();
+    attach(&mut h, None, t0);
+    h.tray_attached();
+    end_latest(&mut h, &fake, &rx, failed(), t0);
+    assert_eq!(fake.launches(), 1, "its connection still counts");
+    h.tray_detached(t0);
+    assert_eq!(fake.launches(), 2, "started again once its connection left");
+}
+
+#[test]
+fn a_clean_end_heard_before_its_trays_detach_owes_nothing_when_that_tray_detaches() {
+    let (mut h, fake, rx) = helper();
+    let t0 = Instant::now();
+    attach(&mut h, None, t0);
+    h.tray_attached();
+    end_latest(&mut h, &fake, &rx, HelperEnd::Exited, t0);
+    h.tray_detached(t0);
+    assert_eq!(fake.launches(), 1, "a tray leaving launches nothing itself");
+}
+
+#[test]
+fn a_failed_end_waits_for_one_tray_detach_only() {
+    let (mut h, fake, rx) = helper();
+    let t0 = Instant::now();
+    attach(&mut h, None, t0);
+    h.tray_attached();
+    h.tray_attached();
+    end_latest(&mut h, &fake, &rx, failed(), t0);
+    h.tray_detached(t0);
+    assert_eq!(fake.launches(), 1, "the other tray still serves");
+    h.tray_detached(t0);
+    assert_eq!(fake.launches(), 1, "a tray leaving launches nothing itself");
+}
+
+#[test]
+fn a_tray_leaving_as_the_server_exits_launches_nothing() {
+    let (mut h, fake, rx) = helper();
+    let t0 = Instant::now();
+    attach(&mut h, None, t0);
+    h.tray_attached();
+    end_latest(&mut h, &fake, &rx, failed(), t0);
+    h.server_exiting();
+    h.tray_detached(t0);
+    assert_eq!(
+        fake.launches(),
+        1,
+        "nothing is launched once the server exits"
+    );
+}
+
+#[test]
+fn the_file_turning_on_while_a_tray_is_attached_launches_nothing() {
+    let (mut h, fake, rx) = helper_seeded(false);
+    let t0 = Instant::now();
+    attach(&mut h, None, t0);
+    h.said_goodbye();
+    end_latest(&mut h, &fake, &rx, HelperEnd::Exited, t0);
+    h.tray_attached();
+    h.file_wants_changed(true, true, t0);
+    assert_eq!(fake.launches(), 1, "the attached tray serves");
+}
+
+#[test]
 fn no_launcher_launches_nothing() {
     let (tx, _rx) = unbounded();
     let mut h = Helper::new(None, tx, false, WINDOW);

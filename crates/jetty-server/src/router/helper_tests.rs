@@ -1,6 +1,7 @@
 //! #499: a window that names a session bus revives a tray helper that said
 //! goodbye, even when the window is Overview-only, once a window with a
-//! workspace has attached at some point (ADR-0045).
+//! workspace has attached at some point (ADR-0045). #121: while a tray is
+//! attached no helper is launched; once it leaves, the next window launches.
 
 use std::sync::Arc;
 use std::sync::atomic::AtomicUsize;
@@ -87,6 +88,63 @@ fn an_overview_window_naming_no_bus_leaves_the_goodbye_kept() {
     attach_naming(&mut h, 3, AttachTo::Overview, None);
     h.tick(RouterHarness::at(40));
     assert!(launches.try_recv().is_err(), "no bus, no revival");
+}
+
+/// #121: a tray attached by hand before the first workspace window serves, so
+/// that window launches no second helper.
+#[test]
+fn a_tray_attached_before_the_first_workspace_window_stops_its_launch() {
+    let (mut h, launches) = harness();
+    attach_naming(&mut h, 1, AttachTo::Tray, Some(BUS));
+    attach_naming(&mut h, 2, AttachTo::Default, Some(BUS));
+    h.tick(RouterHarness::at(10));
+    assert!(launches.try_recv().is_err(), "the attached tray serves");
+}
+
+/// A hand-started tray (1) serves while workspace window 2 attaches, then
+/// leaves as `leave` makes it; its leaving launches nothing itself. Returns
+/// the harness and the launches.
+fn a_serving_tray_leaves(
+    leave: impl FnOnce(&mut RouterHarness),
+) -> (RouterHarness, Receiver<(HelperExit, Option<String>)>) {
+    let (mut h, launches) = harness();
+    attach_naming(&mut h, 1, AttachTo::Tray, None);
+    attach_naming(&mut h, 2, AttachTo::Default, None);
+    assert!(launches.try_recv().is_err(), "the attached tray serves");
+    leave(&mut h);
+    h.tick(RouterHarness::at(20));
+    assert!(
+        launches.try_recv().is_err(),
+        "the tray leaving launches nothing itself"
+    );
+    (h, launches)
+}
+
+/// The tray says goodbye (`Detach`): kept as any goodbye is, so the next
+/// workspace window launches one once it names a bus.
+#[test]
+fn after_the_tray_says_goodbye_the_next_workspace_window_naming_a_bus_launches_one() {
+    let (mut h, launches) =
+        a_serving_tray_leaves(|h| h.from(1, ClientMsg::Detach, RouterHarness::at(10)));
+    attach_naming(&mut h, 3, AttachTo::Default, Some(BUS));
+    let (_exit, bus) = launches.try_recv().expect("window 3 launches one");
+    assert_eq!(bus.as_deref(), Some(BUS));
+    assert!(launches.try_recv().is_err(), "one launch");
+}
+
+/// The tray's connection ends without a goodbye: the next workspace window
+/// launches one.
+#[test]
+fn after_the_tray_hangs_up_the_next_workspace_window_launches_one() {
+    let (mut h, launches) = a_serving_tray_leaves(|h| {
+        h.msg(
+            RouterMsg::ClientGone(jetty_core::WindowId::from(1)),
+            RouterHarness::at(10),
+        );
+    });
+    attach_naming(&mut h, 3, AttachTo::Default, None);
+    assert!(launches.try_recv().is_ok(), "window 3 launches one");
+    assert!(launches.try_recv().is_err(), "one launch");
 }
 
 /// Adversarial: with no workspace window ever attached, an Overview-only

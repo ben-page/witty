@@ -285,7 +285,7 @@ impl Router {
             }
         };
         for w in served {
-            let Some(c) = self.connections.remove(w) else {
+            let Some(c) = self.remove_connection(w) else {
                 continue;
             };
             let msg = last(w, c.shows().map(|s| s.workspace.get()));

@@ -426,7 +426,7 @@ impl Router {
             // ending, so the bookkeeping is skipped: the client leaves the map
             // and is told at once, and a panic leaves the next window to close.
             contained("closing a window after a panic", || {
-                if let Some(c) = self.connections.remove(w) {
+                if let Some(c) = self.remove_connection(w) {
                     self.connections.close(w, c.link, ServerMsg::WindowClosed);
                 }
             });
@@ -439,6 +439,8 @@ impl Router {
         // Only the router's map of connections is touched, and each
         // removal drops the entry before telling the connection.
         contained("closing the connections", || {
+            // A tray leaving now must not start a helper the server will not serve.
+            self.helper.server_exiting();
             // Cut, as the turn's detach point cuts one marked overflowed.
             for w in self.connections.every_id(|c| c.shows().is_some()) {
                 self.remove_client(w);
@@ -453,7 +455,7 @@ impl Router {
     /// point cuts it.
     fn close_observers(&mut self) {
         for w in self.connections.every_id(|c| c.shows().is_none()) {
-            let Some(c) = self.connections.remove(w) else {
+            let Some(c) = self.remove_connection(w) else {
                 continue;
             };
             if c.is_overflowed() {

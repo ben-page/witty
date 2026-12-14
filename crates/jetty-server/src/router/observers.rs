@@ -38,13 +38,17 @@ impl Router {
     /// asks (`ClientLink::show_overview`), `OverviewRequest::Show`; it is
     /// subscribed from now on. It counts as a client for the server's start;
     /// an empty window, never the tray, keeps a server without terminals
-    /// alive while it is open (ADR-0035, `Router::keeping_alive`).
+    /// alive while it is open (ADR-0035, `Router::keeping_alive`). A tray is
+    /// counted into the helper, which launches none while one is attached.
     pub(super) fn attach_observer(&mut self, link: ClientLink) {
         let w = link.window;
         let tray = link.attach == AttachTo::Tray;
         let show_overview = link.show_overview && !tray;
         let role = if tray { Role::Tray } else { Role::EmptyWindow };
         self.connections.insert(w, Connection::new(link, role));
+        if tray {
+            self.helper.tray_attached();
+        }
         tracing::info!(window = w.get(), tray, "observer attached");
         let closed = session_views(self.model.recently_closed());
         self.connections.send(w, ServerMsg::ClosedSessions(closed));

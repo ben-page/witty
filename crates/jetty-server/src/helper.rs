@@ -8,6 +8,12 @@
 //! launch then says goodbye, revives it too. The cost: with no tray host and notifications off, each window can
 //! start a helper that says goodbye again, at most [`RespawnBudget`]'s launches.
 //!
+//! While a tray is attached (the server's own launch, or a `jetty-tray` started by hand) no helper is launched:
+//! the router counts tray connections in and out. A tray leaving launches nothing itself; the next launch rule
+//! that fires does (a window with a workspace attaching, the file turning the helper on, a failed end, a revival).
+//! The exception: a launch owed by the end of the server's own launch while a tray was attached is tried when the
+//! next tray leaves, since the router may hear the process end before its connection's.
+//!
 //! Every launch is given the session bus address of the latest window that sent one, so a server that outlives a
 //! login session starts the helper on the current login's bus. A running helper is never restarted for a new
 //! address: it may serve another, still-live login. Launches are bounded by [`RespawnBudget`].
@@ -170,6 +176,14 @@ impl Process {
     }
 }
 
+/// The tray connections attached: the server's own launch's and any started by hand.
+#[derive(Debug, Default)]
+struct Trays {
+    attached: usize,
+    /// A launch owed by the end of this server's own launch waits for the next tray to leave.
+    launch_on_detach: bool,
+}
+
 /// The router's view of the helper: whom to launch, whether a window has
 /// wanted it, what its process is doing, and the launch budget.
 pub(crate) struct Helper {
@@ -188,6 +202,7 @@ pub(crate) struct Helper {
     file_wants: bool,
     launches: u64,
     budget: RespawnBudget,
+    trays: Trays,
 }
 
 impl Helper {
@@ -207,12 +222,13 @@ impl Helper {
             file_wants,
             launches: 0,
             budget: RespawnBudget::new(window),
+            trays: Trays::default(),
         }
     }
 
     /// A window with a workspace attached: starts the helper unless one is
-    /// running or it said goodbye, so a launch that failed, or a helper that
-    /// exited, is tried again.
+    /// running, it said goodbye or a tray is attached, so a launch that
+    /// failed, or a helper that exited, is tried again.
     pub(crate) fn window_attached(&mut self, now: Instant) {
         self.window_attached_once = true;
         self.ensure(now);
@@ -266,6 +282,28 @@ impl Helper {
         }
     }
 
+    /// A tray connection attached: the server's own launch or one started by hand. While any is attached no
+    /// helper is launched.
+    pub(crate) fn tray_attached(&mut self) {
+        self.trays.attached += 1;
+    }
+
+    /// A tray connection left (a goodbye, a hang-up, or the server let it go). It launches nothing itself: the
+    /// next launch rule that fires does. The one exception is a launch owed by the end of this server's own
+    /// launch while a tray was attached ([`Helper::ended`]): it is tried at the next tray's leaving, once.
+    pub(crate) fn tray_detached(&mut self, now: Instant) {
+        self.trays.attached = self.trays.attached.saturating_sub(1);
+        if std::mem::take(&mut self.trays.launch_on_detach) {
+            self.ensure(now);
+        }
+    }
+
+    /// The server is exiting: nothing is launched from here on, not even by a tray leaving as its connection is
+    /// closed.
+    pub(crate) fn server_exiting(&mut self) {
+        self.launcher = None;
+    }
+
     /// The server dropped the helper's connection (its queue refused a message). The process notices and exits,
     /// and that clean exit alone would not start it again: so it is started when it ends, unless it said goodbye.
     pub(crate) fn connection_dropped(&mut self) {
@@ -277,8 +315,9 @@ impl Helper {
         }
     }
 
-    /// Launch `launch`'s process ended; one that failed is started again at
-    /// once.
+    /// Launch `launch`'s process ended; one that failed, or that owed a restart, is started again at once. While
+    /// a tray is attached that launch waits for the next tray to leave ([`Helper::tray_detached`]): the router
+    /// may hear the process end before its connection's, so the tray still counted is most likely its own.
     pub(crate) fn ended(&mut self, launch: u64, end: HelperEnd, now: Instant) {
         let (restart, next) = match self.process {
             Process::Running { launch: l, restart } if l == launch => {
@@ -290,27 +329,36 @@ impl Helper {
             _ => return,
         };
         self.process = next;
-        match end {
+        let owed = match end {
             HelperEnd::Exited => {
                 tracing::info!("tray helper exited");
-                if restart {
-                    self.ensure(now);
-                }
+                restart
             }
             HelperEnd::Failed { how } => {
                 tracing::warn!(%how, "tray helper ended unexpectedly");
-                self.ensure(now);
+                true
             }
+        };
+        if owed {
+            self.trays.launch_on_detach = self.trays.attached > 0;
+            self.ensure(now);
         }
     }
 
-    /// Launches if wanted, not running, no goodbye, and the budget allows (a
-    /// refusal is logged); a launch error counts against the budget too.
+    /// Launches if wanted, not running, no goodbye, no tray attached, and the budget allows (a refusal is
+    /// logged); a launch error counts against the budget too.
     fn ensure(&mut self, now: Instant) {
         let Some(launcher) = &self.launcher else {
             return;
         };
         if !self.window_attached_once || self.process != Process::NotRunning {
+            return;
+        }
+        if self.trays.attached > 0 {
+            tracing::debug!(
+                trays = self.trays.attached,
+                "a tray is attached; not starting the tray helper"
+            );
             return;
         }
         if !self.budget.try_take(now) {

@@ -94,7 +94,8 @@ impl Connections {
     }
 
     /// Forgets connection `w`, marked overflowed or not: only for letting it
-    /// go. The caller ends its connection.
+    /// go. The caller ends its connection. The router removes through
+    /// `Router::remove_connection`, which counts a tray out of the helper.
     pub(super) fn remove(&mut self, w: WindowId) -> Option<Connection> {
         self.overflowed.retain(|o| *o != w);
         self.all.remove(&w)
