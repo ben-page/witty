@@ -79,6 +79,7 @@ INTERNAL=(
   'JROOT|handoff inside a gate script: its private XDG root; the gate unsets a caller'"'"'s'
   'BENCH_HEADLESS|set by the gate for its own sourcing of bench-common.sh; the gate unsets a caller'"'"'s'
   'BENCH_NO_OUT|set by the gate for its own sourcing of bench-common.sh; the gate unsets a caller'"'"'s'
+  'BENCH_BUS|set by bench-common.sh'"'"'s private_bus_start in the idle gate'"'"'s own shell; sourcing bench-common.sh clears a caller'"'"'s'
   'OUT|set by the gate for the slice gate (the run folder); a caller'"'"'s value is overridden'
   'LATENCY_TARGET|set by the gate to jetty for the latency gate; a caller'"'"'s value is overridden'
   'WAYLAND_DISPLAY|the graphical session: the compositor the windows reach; not chosen per run'

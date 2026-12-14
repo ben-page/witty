@@ -104,6 +104,9 @@ sh_words() {
   printf '%s' "$out"
 }
 
+# BENCH_BUS names the private bus this shell started (private_bus_start), whose address is in this shell's JENV; a
+# caller's (or a parent script's) names none here.
+unset BENCH_BUS
 if [ -z "${BENCH_HEADLESS:-}" ]; then
   if [ -z "${JROOT:-}" ]; then
     JROOT="$(mktemp -d)"
@@ -252,11 +255,23 @@ EOF
   JENV_STR="$(sh_words "${JENV[@]:1}")"
 }
 
+# tray_bus_ready: true unless the tray is on (BENCH_TRAY other than 0 or empty) with no private bus (BENCH_BUS unset);
+# then it says so on stderr and returns 2 (unfit). The tray talks to the session bus, which the private XDG_RUNTIME_DIR
+# does not hide (DBUS_SESSION_BUS_ADDRESS wins), so without private_bus_start it would join the owner's bus.
+tray_bus_ready() {
+  case ${BENCH_TRAY:-0} in 0 | "") return 0 ;; esac
+  [ -n "${BENCH_BUS:-}" ] && return 0
+  echo "BENCH_TRAY=$BENCH_TRAY runs the tray helper, which needs the private session bus: call private_bus_start first" \
+    "(only bench-idle-mem.sh does; set BENCH_TRAY=0 for the other scripts)" >&2
+  return 2
+}
+
 # Start a background jetty server in the private environment: wait for the previous one to be
 # gone, remove the stale socket file, start, then wait until the socket is really listening.
-# The tray helper is off unless BENCH_TRAY=1: it talks to the session bus, which the private XDG_RUNTIME_DIR does not
-# hide (DBUS_SESSION_BUS_ADDRESS wins), so a script that runs it calls private_bus_start first.
+# The tray helper is off unless BENCH_TRAY=1; with it on, the server is refused (status 2) until private_bus_start
+# has run (tray_bus_ready).
 jetty_server_start() {
+  tray_bus_ready || return
   wait_own_gone jetty-server 10
   rm -f "$SOCK"
   (setsid "${JENV[@]}" "JETTY_TRAY=${BENCH_TRAY:-0}" "$JETTY_SERVER" --foreground >/dev/null 2>&1 &)

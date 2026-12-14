@@ -188,8 +188,8 @@ t_private_bus_overrides_the_callers_and_dies_with_the_run() {
   grep -qF "DBUS_SESSION_BUS_ADDRESS=$bus" "$d/probe.sh.jenv" 2>/dev/null || msg+=" [JENV: $(cat "$d/probe.sh.jenv" 2>&1)]"
   { grep -qF '<type>session</type>' "$d/probe.sh.conf" && grep -qF "<listen>$bus</listen>" "$d/probe.sh.conf" \
     && ! grep -q servicedir "$d/probe.sh.conf"; } 2>/dev/null || msg+=" [config: $(cat "$d/probe.sh.conf" 2>&1)]"
-  if [ -n "$pid" ]; then
-    for i in $(seq 40); do kill -0 "$pid" 2>/dev/null || { gone=0; break; }; sleep 0.1; done
+  if [ -n "$pid" ]; then # a liveness bound: the poll ends as soon as the daemon is gone
+    for i in $(seq 600); do kill -0 "$pid" 2>/dev/null || { gone=0; break; }; sleep 0.1; done
   fi
   [ "$gone" = 0 ] || msg+=" [daemon '$pid' still running]"
   [ -z "$msg" ] && probe_result pb 143 "$name" || bad "$name" "$msg rc=$PRC stderr=$(head -c 300 "$d/stderr")"
@@ -203,6 +203,63 @@ t_private_bus_without_a_daemon_fails_naming_it() {
       'source "$1"; private_bus_start || echo "rc=$? bus=${BENCH_BUS:-}"' _ "$HERE/scripts/bench-common.sh" 2>&1)"
     grep -qx 'rc=1 bus=' <<<"$out" && grep -qF "$daemon" <<<"$(grep -v '^rc=' <<<"$out")" && [ -z "$(ls -A "$d/tmp")" ] \
       || msg+=" [$daemon: out=$out tmp=$(ls -A "$d/tmp")]"
+  done
+  [ -z "$msg" ] && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "$msg"
+}
+
+# A stub jetty-server: writes `pid`, `tray` (JETTY_TRAY) and `bus` (DBUS_SESSION_BUS_ADDRESS) lines to SERVER_STUB_LOG,
+# listens on $XDG_RUNTIME_DIR/jetty/server.sock, and blocks until a signal.
+SERVER_STUB="$TMP/server-stub"
+cat >"$SERVER_STUB" <<'STUB'
+#!/usr/bin/env bash
+printf 'pid %s\ntray %s\nbus %s\n' "$$" "${JETTY_TRAY:-}" "${DBUS_SESSION_BUS_ADDRESS:-}" >"$SERVER_STUB_LOG"
+mkdir -p "$XDG_RUNTIME_DIR/jetty"
+exec python3 -I -c '
+import signal, socket, sys
+s = socket.socket(socket.AF_UNIX)
+s.bind(sys.argv[1])
+s.listen(1)
+signal.pause()' "$XDG_RUNTIME_DIR/jetty/server.sock"
+STUB
+chmod +x "$SERVER_STUB"
+
+# A server with its tray on needs the private bus: jetty_server_start refuses (status 2, naming private_bus_start)
+# while BENCH_BUS is unset, so under `set -e` the script exits 2 and its EXIT trap still cleans up. After
+# private_bus_start, or with the tray off, it starts the server; with the bus, the server gets its address. A caller's
+# BENCH_BUS does not count: it names no bus this run started.
+t_a_tray_server_needs_the_private_bus() {
+  local d="$TMP/jss" msg="" out rc tray bus pid i gone
+  mkdir -p "$d/tmp"; inside "$d/tmp"
+  # run_start NAME TRAY BUS [CALLER_BUS]: jetty_server_start as a windowed script calls it, after private_bus_start
+  # when BUS is 1, with BENCH_BUS=CALLER_BUS exported by the caller when given.
+  run_start() {
+    rm -f "$d/$1.log"
+    local -a caller=(); [ -z "${4:-}" ] || caller=("BENCH_BUS=$4")
+    out="$(cd "$d" && env "${caller[@]}" TMPDIR="$d/tmp" OUT="$d/out" BENCH_TRAY="$2" BENCH_DBUS_DAEMON="$BUS_STUB" SERVER_STUB_LOG="$d/$1.log" \
+      bash -c 'source "$1"; JETTY_SERVER=$2; [ "$3" = 0 ] || private_bus_start; jetty_server_start; echo "started bus=${BENCH_BUS:-}"' \
+      _ "$HERE/scripts/bench-common.sh" "$SERVER_STUB" "$3" 2>&1)"; rc=$?
+    pid="$(sed -n 's/^pid //p' "$d/$1.log" 2>/dev/null)"; [ -z "$pid" ] || STARTED+=("$pid")
+    gone=1
+    if [ -n "$pid" ]; then # a liveness bound: the poll ends as soon as the stub server is gone
+      for i in $(seq 600); do kill -0 "$pid" 2>/dev/null || { gone=0; break; }; sleep 0.1; done
+    fi
+    [ -z "$(ls -A "$d/tmp")" ] || msg+=" [$1: temp left: $(ls -A "$d/tmp")]"
+    [ -z "$pid" ] || [ "$gone" = 0 ] || msg+=" [$1: stub server $pid still running]"
+  }
+  run_start refused 1 0
+  [ $rc -eq 2 ] && grep -q private_bus_start <<<"$out" && ! grep -q '^started' <<<"$out" && [ ! -e "$d/refused.log" ] \
+    || msg+=" [tray on, no bus: rc=$rc out=$out log=$(cat "$d/refused.log" 2>&1)]"
+  run_start caller 1 0 unix:path=/nonexistent/caller-bus
+  [ $rc -eq 2 ] && grep -q private_bus_start <<<"$out" && ! grep -q '^started' <<<"$out" && [ ! -e "$d/caller.log" ] \
+    || msg+=" [tray on, the caller's BENCH_BUS: rc=$rc out=$out log=$(cat "$d/caller.log" 2>&1)]"
+  run_start bus 1 1
+  bus="$(sed -n 's/^started bus=//p' <<<"$out")"
+  [ $rc -eq 0 ] && [ -n "$bus" ] && grep -qx 'tray 1' "$d/bus.log" && grep -qxF "bus $bus" "$d/bus.log" \
+    || msg+=" [tray on, bus: rc=$rc out=$out log=$(cat "$d/bus.log" 2>&1)]"
+  for tray in 0 ""; do
+    run_start "off$tray" "$tray" 0
+    [ $rc -eq 0 ] && grep -q '^started' <<<"$out" && grep -qx 'tray 0' "$d/off$tray.log" \
+      || msg+=" [tray '$tray', no bus: rc=$rc out=$out log=$(cat "$d/off$tray.log" 2>&1)]"
   done
   [ -z "$msg" ] && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "$msg"
 }

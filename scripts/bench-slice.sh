@@ -54,6 +54,9 @@ run_all() {
   fi
   [ "${#cases[@]}" -gt 0 ] || { echo "no vtebench cases in $VTE_BENCHMARKS" >&2; exit 1; }
   for t in "${cases[@]}"; do require_tools "$VTE_BENCHMARKS/$t"; done
+  # This script starts no private bus, so a tray left on by BENCH_TRAY is refused here, before any window, and not
+  # only in bench-server-start.sh, whose message hyperfine's --prepare would hide.
+  tray_bus_ready || exit
   preflight
   rm -rf "${OUT:?}/tp" "$OUT"/vte-*.dat
   mkdir -p "$OUT/tp"
@@ -79,7 +82,8 @@ run_all() {
         -e sh -c "$(sh_quote "$VTE_BIN") $a --dat $(sh_quote "$OUT/vte-alacritty-$t-$round.dat")"
       # jetty: wait for the window to size the grid (--grid) before the benchmark starts.
       jetty_config "sleep 1; $(sh_quote "$VTE_BIN") $a --dat $(sh_quote "$OUT/vte-jetty-$t-$round.dat")"
-      jetty_server_start
+      # run_all runs on the right of `||`, where errexit is off: each failure exits by hand.
+      jetty_server_start || exit
       # shellcheck disable=SC2086 # JETTY_GRID is two words
       run_bounded 120 jetty "${JENV[@]}" "$JETTY" $JETTY_GRID
       if [ "$SPIKE" = 1 ]; then

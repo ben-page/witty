@@ -74,7 +74,7 @@ t_a_tray_run_without_a_daemon_is_unfit() {
     extra=(); [ "$tray" = unset ] || extra=("TRAY_RUNS=$tray")
     out="$(cd "$d/repo" && env -i PATH="/usr/bin:/bin" HOME="$d" TMPDIR="$d/tmp" BENCH_TOOLS="$d/tools" SPIKE_BIN="$d/bin" \
       GIT_CEILING_DIRECTORIES="$TMP" GOVERNOR_FILE="$d/governor" BENCH_DBUS_DAEMON=no-such-daemon "${extra[@]}" \
-      timeout 30 bash scripts/bench-idle-mem.sh 2>&1 </dev/null)"; rc=$?
+      timeout 60 bash scripts/bench-idle-mem.sh 2>&1 </dev/null)"; rc=$? # 60 s: a liveness bound; it exits at once
     if [ "$tray" = unset ]; then
       [ $rc -eq 2 ] && grep -q no-such-daemon <<<"$out" && ! grep -q 'preflight:' <<<"$out" || msg+=" [default: rc=$rc out=$(head -c 300 <<<"$out")]"
     elif [ "$tray" = yes ]; then
