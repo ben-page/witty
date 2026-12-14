@@ -134,7 +134,8 @@ impl SettingsState {
     /// The settings in effect: the dialog's preview while it shows one,
     /// else the file's values as the window keeps them. The window's own
     /// font size is [`Self::font_px`]; its tab bar is `get().tabs` (see
-    /// [`Self::tab_style`] and [`Self::tab_position`]).
+    /// [`Self::tab_style`], [`Self::tab_position`] and
+    /// [`Self::tab_repo_marker`]).
     pub(crate) fn get(&self) -> &Settings {
         self.preview.as_ref().unwrap_or(&self.file)
     }

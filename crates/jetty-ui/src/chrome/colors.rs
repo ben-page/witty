@@ -100,8 +100,8 @@ pub struct ChromeColors {
     /// on `menu_bar`, `well`, `popup` and `menu`.
     pub strong: Color32,
     /// Ordinary chrome text; readable on `menu_bar`, `well`, `field`, `tab`,
-    /// `hover`, `popup`, `active`, `popup_hover`, `button`, `tab_active`,
-    /// `card` and `card_header`.
+    /// `tab_hover` (a tab's × at rest), `hover`, `popup`, `active`,
+    /// `popup_hover`, `button`, `tab_active`, `card` and `card_header`.
     pub text: Color32,
     /// De-emphasised text: the scheme's bright black, or `text` toward the
     /// background where bright black reads stronger than `text`; never reads
@@ -332,6 +332,7 @@ pub fn chrome_colors(scheme: &ColorScheme) -> ChromeColors {
             well,
             field,
             tab,
+            tab_hover,
             hover,
             popup,
             active,

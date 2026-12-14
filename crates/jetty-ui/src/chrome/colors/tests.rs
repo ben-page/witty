@@ -115,6 +115,9 @@ fn text_matrix(c: &ChromeColors) -> Vec<(&'static str, Color32, Vec<Color32>)> {
                 c.well,
                 c.field,
                 c.tab,
+                // The × glyph at rest on a hovered tab and on a dragged
+                // tab's floating copy.
+                c.tab_hover,
                 c.tab_active,
                 c.hover,
                 c.popup,

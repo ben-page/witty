@@ -2596,3 +2596,76 @@ fn hovering_a_marker_names_it() {
         );
     }
 }
+
+/// The fill and border of the pill painted exactly at `tab`.
+fn pill_at(bar: &Bar, tab: Rect) -> (Color32, egui::Stroke) {
+    bar.shapes
+        .iter()
+        .find_map(|cs| match &cs.shape {
+            egui::Shape::Rect(r) if r.rect == tab => Some((r.fill, r.stroke)),
+            _ => None,
+        })
+        .unwrap_or_else(|| panic!("no pill painted at {tab:?}"))
+}
+
+#[test]
+fn each_tab_state_is_bordered_in_its_edge_role() {
+    let list = tabs(&["zsh", "vim", "htop"]);
+    let mut bar = marked_bar(&list, &[], RepoMarker::Dot);
+    let over = bar.text_in(bar.rects[1], "vim").center();
+    bar.step(&list, vec![egui::Event::PointerMoved(over)]);
+    bar.step(&list, Vec::new());
+    let c = bar.colors;
+    assert!(
+        c.tab_edge != c.tab_hover_edge && c.tab_hover_edge != c.tab_active_edge,
+        "the edge roles must differ for this to mean anything"
+    );
+    let edge = |color| egui::Stroke::new(1.0, color);
+    assert_eq!(
+        pill_at(&bar, bar.rects[0]),
+        (c.tab_active, edge(c.tab_active_edge)),
+        "active"
+    );
+    assert_eq!(
+        pill_at(&bar, bar.rects[1]),
+        (c.tab_hover, edge(c.tab_hover_edge)),
+        "hovered"
+    );
+    assert_eq!(
+        pill_at(&bar, bar.rects[2]),
+        (c.tab, edge(c.tab_edge)),
+        "at rest"
+    );
+}
+
+#[test]
+fn a_dragged_tabs_floating_copy_paints_the_hovered_face() {
+    let all = numbered(3);
+    let mut bar = bar_of(&all);
+    // Tab 1, not the active tab 0: the copy shows the hovered face.
+    let onto = front(bar.rects[2]);
+    start_drag(&mut bar, &all, 1, onto);
+    let c = bar.colors;
+    let fade = |color: Color32| color.gamma_multiply(drag::shapes::FLOAT_OPACITY);
+    let copies: Vec<(Rect, egui::Stroke)> = bar
+        .shapes
+        .iter()
+        .filter_map(|cs| match &cs.shape {
+            egui::Shape::Rect(r) if r.fill == fade(c.tab_hover) => Some((r.rect, r.stroke)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(copies.len(), 1, "one floating copy: {copies:?}");
+    let (copy, stroke) = copies[0];
+    assert_eq!(stroke, egui::Stroke::new(1.0, fade(c.tab_hover_edge)));
+    assert!(
+        (copy.width() - (bar.cache.widths[1] - GAP)).abs() < 0.5,
+        "the dragged tab's size: {copy:?}"
+    );
+    assert!(
+        bar.text_rects("×")
+            .iter()
+            .any(|x| close_rect(copy).contains(x.center())),
+        "the copy has its close button"
+    );
+}

@@ -14,7 +14,7 @@ use crate::tabs::{TabFace, paint_tab};
 /// Segments per corner of the open slot's outline.
 const CORNER_STEPS: u8 = 4;
 /// How opaque the floating copy of a dragged tab is.
-const FLOAT_OPACITY: f32 = 0.85;
+pub(in crate::tabs) const FLOAT_OPACITY: f32 = 0.85;
 /// How far the open slot's outline fades from `dim` toward the bar (the
 /// mockup's #6b6e76 on a #232428 bar).
 const SLOT_FADE: f32 = 0.3;
