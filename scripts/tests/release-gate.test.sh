@@ -1,10 +1,7 @@
 #!/usr/bin/env bash
-# Tests for scripts/release-gate.sh against throwaway repos in a temp directory, with stub gate scripts: run outcomes, D-Bus rows, SIGINT, inhibitors and summaries.
+# Tests for scripts/release-gate.sh against throwaway repos in a temp directory, with stub gate scripts: run outcomes, D-Bus rows, signals, inhibitors and summaries.
 # Run: bash scripts/tests/release-gate.test.sh   (prints PASS/FAIL per test and `Passed: N, Failed: M`; exits non-zero on any failure)
-#
-# Safety: release-gate.sh finds its repository from its own path (a copy in each throwaway repo), and the tests
-# also run it from inside another throwaway repo; every call runs inside the temp directory, the whole run starts inside the temp directory, and any path that is empty or outside it aborts the run
-# before a git command can touch another repository. The real gate scripts are never run: the stubs replace them.
+# Safety: see release-gate.fixture.sh.
 # shellcheck source=release-gate.fixture.sh
 source "$(dirname "${BASH_SOURCE[0]}")/release-gate.fixture.sh"
 
@@ -67,23 +64,61 @@ t_terminated_gate_stops_the_run() {
   [ $rc -eq 143 ] && [ "$(order)" = "idle" ] && row slice | grep -q '^slice NOT RUN' && row latency | grep -q '^latency NOT RUN' \
     && row idle | grep -q 'stopped: exit 143' && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "rc=$rc order=$(order) out=$OUT_TXT"
 }
-t_sigint_stops_and_keeps_partial_results() {
-  setup g; inside "$R"; ready="$T/slice.ready"
-  # A background job of a non-interactive shell starts with SIGINT ignored, and bash cannot trap what was ignored at
-  # entry; python resets it, makes a new session, and execs the script, so the signal is real.
-  (cd "$R" && SLICE_READY="$ready" exec python3 -I -c '
-import os, signal, sys
-signal.signal(signal.SIGINT, signal.SIG_DFL); os.setsid()
-os.execvp("bash", ["bash", "scripts/release-gate.sh"])' >"$T/stdout" 2>"$T/stderr") &
-  pid=$!
-  for _ in $(seq 100); do [ -e "$ready" ] && break; sleep 0.1; done
-  if [ ! -e "$ready" ]; then kill -KILL -- "-$pid" 2>/dev/null; wait "$pid" 2>/dev/null; bad "${FUNCNAME[0]}" "slice never became ready"; return; fi
-  kill -INT -- "-$pid"
-  wait "$pid"; rc=$?
-  OUT_TXT="$(cat "$T/stdout")"; RUN="$(ls -d "$R"/target/gate/*/ | tail -1)"; RUN="${RUN%/}"
-  [ $rc -eq 130 ] && [ "$(order)" = "idle slice" ] && row slice | grep -q '^slice NOT RUN stopped: exit 130 (' && row latency | grep -q '^latency NOT RUN (' && [ -s "$RUN/summary.txt" ] \
+t_hung_up_gate_stops_the_run() {
+  setup f3; IDLE_RC=129 gate
+  [ $rc -eq 129 ] && [ "$(order)" = "idle" ] && row slice | grep -q '^slice NOT RUN' && row latency | grep -q '^latency NOT RUN' \
+    && row idle | grep -q 'stopped: exit 129' && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "rc=$rc order=$(order) out=$OUT_TXT"
+}
+# signal_group NAME SIG [NAME=VALUE...]: a run whose slice gate is running when SIG is sent to its whole process group
+# (as Ctrl-C or a closed terminal sends it). Sets rc, OUT_TXT and RUN; returns 1 if slice never became ready.
+signal_group() {
+  local name="$1" sig="$2"; shift 2
+  setup "$name"; fifo "$T/slice.ready"; local ready=$FD
+  launch_gate SLICE_READY="$T/slice.ready" "$@"
+  if ! await_slice "$ready"; then
+    kill -KILL -- "-$GATE_PID" 2>/dev/null || kill -KILL "$GATE_PID" 2>/dev/null; finish_gate; exec {ready}<&-; return 1
+  fi
+  kill "-$sig" -- "-$GATE_PID"
+  finish_gate; exec {ready}<&-
+}
+# stopped_at_slice CODE: the state a group signal during slice leaves: idle passed, slice stopped with CODE and its
+# partial output kept with what its cleanup printed, latency and dbus not run, and the printed summary is the one in
+# summary.txt.
+stopped_at_slice() {
+  [ "$rc" -eq "$1" ] && [ "$(order)" = "idle slice" ] && row slice | grep -q "^slice NOT RUN stopped: exit $1 (" \
+    && row latency | grep -q '^latency NOT RUN (' && [ ! -s "$DBUS_LOG" ] \
     && [ -s "$RUN/idle.txt" ] && row idle | grep -q '^idle PASS ' \
-    && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "rc=$rc order=$(order) out=$OUT_TXT"
+    && grep -q '^scrolling ' "$RUN/slice.txt" && grep -qx 'slice stub: cleaned up' "$RUN/slice.txt" \
+    && [ -s "$RUN/summary.txt" ] && [ "$(tail -n +2 <<<"$OUT_TXT")" = "$(cat "$RUN/summary.txt")" ]
+}
+t_sigint_stops_and_keeps_partial_results() {
+  signal_group g INT || { bad "${FUNCNAME[0]}" "slice never became ready"; return; }
+  stopped_at_slice 130 && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "rc=$rc order=$(order) out=$OUT_TXT"
+}
+t_hup_to_the_group_stops_and_keeps_partial_results() {
+  signal_group g2 HUP RELEASE_GATE_INHIBIT="bash $STUBS/inhibit.sh" || { bad "${FUNCNAME[0]}" "slice never became ready"; return; }
+  stopped_at_slice 129 && gone "$INHIBIT_PID_FILE" && gone "$INHIBIT_PID_FILE.child" \
+    && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "rc=$rc order=$(order) out=$OUT_TXT err=$ERR_TXT"
+}
+t_term_to_the_group_stops_and_keeps_partial_results() {
+  signal_group g3 TERM RELEASE_GATE_INHIBIT="bash $STUBS/inhibit.sh" || { bad "${FUNCNAME[0]}" "slice never became ready"; return; }
+  stopped_at_slice 143 && gone "$INHIBIT_PID_FILE" && gone "$INHIBIT_PID_FILE.child" \
+    && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "rc=$rc order=$(order) out=$OUT_TXT err=$ERR_TXT"
+}
+# A signal to the script's pid alone waits for the running gate: bash runs a trap only after the foreground command ends.
+t_term_to_the_script_alone_stops_after_the_running_gate() {
+  setup g4; fifo "$T/slice.ready"; local ready=$FD; fifo "$T/slice.hold"; local hold=$FD
+  launch_gate SLICE_READY="$T/slice.ready" SLICE_HOLD="$T/slice.hold"
+  if ! await_slice "$ready"; then
+    kill -KILL -- "-$GATE_PID" 2>/dev/null || kill -KILL "$GATE_PID" 2>/dev/null; finish_gate; exec {ready}<&- {hold}<&-
+    bad "${FUNCNAME[0]}" "slice never became ready"; return
+  fi
+  kill -TERM "$GATE_PID"
+  echo go >&"$hold"
+  finish_gate; exec {ready}<&- {hold}<&-
+  [ $rc -eq 143 ] && [ "$(order)" = "idle slice" ] && row slice | grep -q '^slice PASS ' \
+    && row latency | grep -q '^latency NOT RUN (' && [ ! -s "$DBUS_LOG" ] \
+    && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "rc=$rc order=$(order) out=$OUT_TXT err=$ERR_TXT"
 }
 t_reruns_get_their_own_folders() {
   setup p; gate; gate

@@ -22,12 +22,13 @@
 # load average to fall under MAX_LOAD (default 1.0), then runs the preflight (governor, load, screen lock).
 # Gate outcomes: exit 0 is PASS only with the gate's pass line present and no fail line (slice `PASS: every case`,
 #   idle a `PASS ` line and no `FAIL ` line, latency `gate: PASS`). Exit 1, any other exit 0, or any other
-#   non-zero exit except 2, 130 and 143 is FAIL, and the run continues. Exit 2 stops the run; so do 130 and 143. Gates
-#   after a stop are NOT RUN. The summary is printed and written in every case.
+#   non-zero exit except 2, 129, 130 and 143 is FAIL, and the run continues. Exit 2 stops the run; so do 129, 130 and
+#   143. Gates after a stop are NOT RUN. The summary is written to summary.txt, then printed, in every case.
 # D-Bus suite outcome: PASS (exit 0), FAIL (any other exit: the gate fails, exit 1), SKIPPED (no dbus-daemon: the gate
 #   does not fail) or NOT RUN (the run stopped before it); one `dbus` row in the summary.
 # Exit:  0 all gates pass (a skipped D-Bus suite does not fail the gate) · 1 a gate or the D-Bus suite failed · 2 refused, preflight refused, build failed or a gate reported an
-#   unfit environment · 130 cancelled (Ctrl-C) · 143 a gate was terminated
+#   unfit environment · 129 hung up (HUP: the terminal closed) · 130 cancelled (Ctrl-C) · 143 terminated (TERM); the
+#   last three also when a gate exits with them
 # Environment: REFRESH_HZ (required). Every variable the gate scripts read is classified once, in the block below
 #   `set -uo pipefail`, which the repo tests read.
 #   Seams replace what is measured or judged, so any one set (the empty string too) is refused (exit 2, before the
@@ -52,7 +53,10 @@
 # none available, turn off automatic screen locking first. The first latency run opens a screen-share dialog: approve
 # it beforehand with a separate `LATENCY_TARGET=jetty REFRESH_HZ=<Hz> scripts/perf-latency.sh` run (the choice is
 # saved), so it does not appear mid-run.
-# To abort: press Ctrl-C in the terminal running this script (exit 130); the folder and the summary are kept.
+# To abort: press Ctrl-C in the terminal running this script (exit 130); the folder and the summary are kept. HUP (129)
+# and TERM (143) stop it the same way. A signal to the process group (Ctrl-C, a closed terminal, `kill -- -PGID`)
+# stops the run at once; a signal to the script's pid alone stops it after the running gate exits, because bash runs
+# a trap only after the foreground command ends.
 set -uo pipefail
 
 # classification:begin
@@ -126,12 +130,16 @@ LOAD_WAIT="${RELEASE_GATE_LOAD_WAIT:-300}"
 DBUS="${RELEASE_GATE_DBUS:-$(printf 'bash %q dbus' "$SCRIPTS/check-ignored.sh")}"
 DBUS_DAEMON="${RELEASE_GATE_DBUS_DAEMON:-dbus-daemon}"
 
+# INTERRUPTED: 0, or the exit code of the signal that stops the run.
 INTERRUPTED=0
-trap 'INTERRUPTED=1' INT
+trap 'INTERRUPTED=130' INT
+trap 'INTERRUPTED=143' TERM
+trap 'INTERRUPTED=129' HUP
 
 echo "release-gate: building" >&2
 bash -c "$BUILD" >&2; brc=$?
-[ "$brc" != 130 ] && [ "$INTERRUPTED" = 0 ] || { echo "release-gate: cancelled during the build" >&2; exit 130; }
+if [ "$INTERRUPTED" != 0 ]; then echo "release-gate: stopped during the build" >&2; exit "$INTERRUPTED"; fi
+[ "$brc" != 130 ] || { echo "release-gate: cancelled during the build" >&2; exit 130; }
 [ "$brc" = 0 ] || { echo "release-gate: build failed" >&2; exit 2; }
 
 SHA="$(git rev-parse HEAD)"
@@ -221,28 +229,29 @@ have_result() {
 run_gate() {
   local gate="$1" script="$2" out="$RUN/$1.txt" rc
   [ "$STOP" = 0 ] || return 0
-  [ "$INTERRUPTED" = 0 ] || { STOP=130; return 0; }
+  [ "$INTERRUPTED" = 0 ] || { STOP=$INTERRUPTED; return 0; }
   wait_for_load
-  [ "$INTERRUPTED" = 0 ] || { STOP=130; return 0; }
+  [ "$INTERRUPTED" = 0 ] || { STOP=$INTERRUPTED; return 0; }
   run_preflight; rc=$?
   if [ "$rc" != 0 ]; then
-    if [ "$rc" = 130 ] || [ "$INTERRUPTED" != 0 ]; then rc=130; else rc=2; fi
+    if [ "$INTERRUPTED" != 0 ]; then rc=$INTERRUPTED; elif [ "$rc" != 130 ]; then rc=2; fi
     STOP=$rc; STOPNOTE[$gate]="stopped: exit $rc, preflight refused"; return 0
   fi
   echo "release-gate: running $gate" >&2
-  # tee ignores INT so a Ctrl-C still lets it record what the gate printed before dying.
+  # tee ignores INT, TERM and HUP, so a signal to the process group still lets it record what the gate printed while
+  # it stops, and the gate's cleanup output finds its pipe open.
   case "$gate" in
-    idle)    bash "$script" 2>&1 | ( trap '' INT; exec tee "$out" >&2 ) ;;
-    slice)   OUT="$RUN/slice" bash "$script" 2>&1 | ( trap '' INT; exec tee "$out" >&2 ) ;;
-    latency) LATENCY_TARGET=jetty bash "$script" 2>&1 | ( trap '' INT; exec tee "$out" >&2 ) ;;
+    idle)    bash "$script" 2>&1 | ( trap '' INT TERM HUP; exec tee "$out" >&2 ) ;;
+    slice)   OUT="$RUN/slice" bash "$script" 2>&1 | ( trap '' INT TERM HUP; exec tee "$out" >&2 ) ;;
+    latency) LATENCY_TARGET=jetty bash "$script" 2>&1 | ( trap '' INT TERM HUP; exec tee "$out" >&2 ) ;;
   esac
   rc="${PIPESTATUS[0]}"; RC[$gate]=$rc
   case "$rc" in
-    2|130|143) STOPNOTE[$gate]="stopped: exit $rc"; STOP=$rc ;;
+    2|129|130|143) STOPNOTE[$gate]="stopped: exit $rc"; STOP=$rc ;;
     0)   if passed "$gate" "$out"; then RESULT[$gate]=PASS; else RESULT[$gate]=FAIL; ANYFAIL=1; fi ;;
     *)   RESULT[$gate]=FAIL; ANYFAIL=1 ;;
   esac
-  [ "$INTERRUPTED" = 0 ] || STOP=130
+  [ "$INTERRUPTED" = 0 ] || STOP=$INTERRUPTED
 }
 
 # run_dbus: the real-daemon D-Bus suite, after the windowed gates. Not a measurement, so no load wait or preflight; it
@@ -256,14 +265,14 @@ run_dbus() {
     return 0
   fi
   echo "release-gate: running dbus" >&2
-  bash -c "$DBUS" 2>&1 | ( trap '' INT; exec tee "$out" >&2 )
+  bash -c "$DBUS" 2>&1 | ( trap '' INT TERM HUP; exec tee "$out" >&2 )
   rc="${PIPESTATUS[0]}"; RC[dbus]=$rc
   case "$rc" in
-    0)       RESULT[dbus]=PASS ;;
-    130|143) STOPNOTE[dbus]="stopped: exit $rc"; STOP=$rc ;;
-    *)       RESULT[dbus]=FAIL; ANYFAIL=1 ;;
+    0)           RESULT[dbus]=PASS ;;
+    129|130|143) STOPNOTE[dbus]="stopped: exit $rc"; STOP=$rc ;;
+    *)           RESULT[dbus]=FAIL; ANYFAIL=1 ;;
   esac
-  [ "$INTERRUPTED" = 0 ] || STOP=130
+  [ "$INTERRUPTED" = 0 ] || STOP=$INTERRUPTED
 }
 
 # headline <gate>: the one-line result for the summary row.
@@ -325,7 +334,8 @@ run_gate slice "$SLICE"
 run_gate latency "$LATENCY"
 run_dbus
 
-summary | tee "$RUN/summary.txt"
+# Written before it is printed: printing to a hung-up terminal fails, and the file must still hold it.
+summary > "$RUN/summary.txt"; cat "$RUN/summary.txt"
 if [ "$STOP" != 0 ]; then exit "$STOP"; fi
 [ "$ANYFAIL" = 0 ] || exit 1
 exit 0

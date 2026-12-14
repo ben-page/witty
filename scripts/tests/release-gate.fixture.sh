@@ -1,6 +1,11 @@
 #!/usr/bin/env bash
 # Shared by release-gate.test.sh and release-gate-inputs.test.sh (sourced, not a suite): the temp dir, the stubs, the
 # pins, the repos and the helpers. The sourcing suite defines `t_*` functions and runs them.
+#
+# Safety: release-gate.sh finds its repository from its own path (a copy in each throwaway repo), and the tests
+# also run it from inside another throwaway repo; every call runs inside the temp directory, the whole run starts
+# inside the temp directory, and any path that is empty or outside it aborts the run before a git command can touch
+# another repository. The real gate scripts are never run: the stubs replace them.
 set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 TMP="$(mktemp -d)"; trap 'rm -rf "$TMP"' EXIT
@@ -15,6 +20,10 @@ inside() { case "${1:-}" in "$TMP"/?*) ;; *) echo "ABORT: path '${1:-}' is empty
 
 # Stubs live outside the repos. Each gate stub appends its name to $ORDER_LOG, writes its environment to
 # $STUB_ENV_DIR/<name>.env, prints canned output in the formats of the real gates and exits with $<NAME>_RC.
+# After its output the slice stub, given the fifo $SLICE_READY, writes a line to it and blocks on reading a line from the
+# fifo $SLICE_HOLD (the suite's release) or, without it, from a fifo nothing writes, until a signal stops it (60 s at
+# most). It blocks in bash's own `read`, with no child: a signal sent at any moment after the line stops it at once.
+# It then prints `slice stub: cleaned up` as it exits, as a real gate's cleanup prints after a signal.
 STUBS="$TMP/stubs"; mkdir -p "$STUBS"
 cat > "$STUBS/gate.sh" <<'STUB'
 #!/usr/bin/env bash
@@ -53,7 +62,12 @@ cat                            alacritty=    100.0ms jetty=     90.9ms  alacritt
 
 PASS: every case at or above 0.80
 OUT
-    [ -z "${SLICE_READY:-}" ] || { touch "$SLICE_READY"; sleep 30; }
+    if [ -n "${SLICE_READY:-}" ]; then
+      hold="${SLICE_HOLD:-$SLICE_READY.never}"; [ -p "$hold" ] || mkfifo "$hold"
+      trap 'echo "slice stub: cleaned up"' EXIT
+      echo ready > "$SLICE_READY"
+      read -t 60 -r _ <> "$hold"
+    fi
     ;;
   latency)
     cat <<'OUT'
@@ -149,12 +163,13 @@ stage() {
   export RELEASE_GATE_INHIBIT=none INHIBIT_PID_FILE="$T/inhibit.pid" INHIBIT_LOG="$T/inhibit.log" INHIBIT_ARGS_FILE="$T/inhibit.args"
   export REFRESH_HZ=120 LOADAVG_FILE="$T/load.ok" GOVERNOR_FILE="$T/governor" RELEASE_GATE_TEST=1
   unset CASES ROUNDS RUNS MAX_SECS COLS ROWS SPIKE_BIN SPIKE SUMMARY_ONLY TRAY_RUNS IDLE_AGENT BENCH_TRAY MAX_LOAD
-  unset DBUS_RC ALLOW_NOISY IDLE_RC SLICE_RC LATENCY_RC IDLE_QUIET SLICE_READY PREFLIGHT_FAIL_ON MAX_LOAD IDLE_FAILLINE SLICE_FAILING
+  unset DBUS_RC ALLOW_NOISY IDLE_RC SLICE_RC LATENCY_RC IDLE_QUIET SLICE_READY SLICE_HOLD PREFLIGHT_FAIL_ON MAX_LOAD IDLE_FAILLINE SLICE_FAILING
 }
 # setup NAME: a fresh repo of its own, clean tree.
 setup() { new_repo "$TMP/$1/jetty"; stage "$1"; }
-# setup_refusal NAME: for a case that asserts `refused` and leaves the tree clean. The suite's first call builds one repo;
-# later calls reuse it, each deleting R/target (so a run's leftovers cannot satisfy or defeat `refused`).
+# setup_refusal NAME: for a case that asserts `refused`. The suite's first call builds one repo; later calls reuse it,
+# each deleting R/target (so a run's leftovers cannot satisfy or defeat `refused`). A case that uses it writes nothing
+# into R outside target/: the next case runs on the same tree and needs it clean.
 setup_refusal() {
   if [ -z "${REFUSAL_R:-}" ]; then new_repo "$TMP/refusal-repo/jetty"; REFUSAL_R="$R"
   else R="$REFUSAL_R"; inside "$R/target"; rm -rf "$R/target"; fi
@@ -167,6 +182,41 @@ gate() {
   ERR_TXT="$(cat "$T/stderr")"
   RUN="$(ls -d "$R"/target/gate/*/ 2>/dev/null | tail -1)"; RUN="${RUN%/}"
 }
+# launch_gate [NAME=VALUE...]: starts release-gate in R in the background, with NAME=VALUE... added to the environment,
+# its stdout in $T/stdout and its stderr in $T/stderr. Sets GATE_PID, the script's own pid, which leads a new session
+# and process group, so `kill -SIG -- -$GATE_PID` signals the run as a terminal would. A background job of a
+# non-interactive shell starts with SIGINT ignored, and bash cannot trap what was ignored at entry; python resets INT
+# (and PIPE, which python itself ignores) to the default, makes the new session, and execs the script. A wrapper
+# outside that group reports the script's pid and then its exit status on the fifo $T/gate.fifo.
+launch_gate() {
+  inside "$R"; fifo "$T/gate.fifo"; GATE_FD=$FD
+  (
+    cd "$R" || exit 99
+    env "$@" python3 -I -c '
+import os, signal
+signal.signal(signal.SIGINT, signal.SIG_DFL); signal.signal(signal.SIGPIPE, signal.SIG_DFL); os.setsid()
+os.execvp("bash", ["bash", "scripts/release-gate.sh"])' >"$T/stdout" 2>"$T/stderr" &
+    echo "$!" >&"$GATE_FD"; wait "$!"; echo "$?" >&"$GATE_FD"
+  ) &
+  GATE_WRAPPER=$!
+  GATE_PID=""; read -t 60 -r -u "$GATE_FD" GATE_PID
+}
+# finish_gate: waits for the launched run to exit, then sets rc, OUT_TXT, ERR_TXT and RUN as `gate` does. The bound is
+# a liveness limit: a run still going after 60 s has its group killed, and rc is 124.
+finish_gate() {
+  if ! read -t 60 -r -u "$GATE_FD" rc; then
+    rc=124; kill -KILL -- "-$GATE_PID" 2>/dev/null || kill -KILL "$GATE_PID" 2>/dev/null
+  fi
+  wait "$GATE_WRAPPER" 2>/dev/null; exec {GATE_FD}<&-
+  OUT_TXT="$(cat "$T/stdout")"; ERR_TXT="$(cat "$T/stderr")"
+  RUN="$(ls -d "$R"/target/gate/*/ 2>/dev/null | tail -1)"; RUN="${RUN%/}"
+}
+# fifo PATH: makes the fifo PATH and holds it open read-write on the fd it names in FD. Opening it read-write never
+# blocks, so the stub never waits on the suite, and a `read -t` on FD times out if the stub never writes.
+fifo() { inside "$1"; mkfifo "$1" && exec {FD}<>"$1"; }
+# await_slice FD: waits for the slice stub's line on FD (liveness limit 60 s).
+await_slice() { read -t 60 -r -u "$1" _; }
+
 order() { tr '\n' ' ' < "$ORDER_LOG" | sed 's/ $//'; }
 row() { grep -E "^$1 " <<<"$OUT_TXT"; }
 # A refusal exits 2 before anything: no gate ran, no build, no run folder.

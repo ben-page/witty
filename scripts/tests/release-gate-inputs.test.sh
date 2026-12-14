@@ -1,10 +1,7 @@
 #!/usr/bin/env bash
 # Tests for scripts/release-gate.sh against throwaway repos in a temp directory, with stub gate scripts: refusals, pins, env.txt, knobs, seams, labels, build command and latency.
 # Run: bash scripts/tests/release-gate-inputs.test.sh   (prints PASS/FAIL per test and `Passed: N, Failed: M`; exits non-zero on any failure)
-#
-# Safety: release-gate.sh finds its repository from its own path (a copy in each throwaway repo), and the tests
-# also run it from inside another throwaway repo; every call runs inside the temp directory, the whole run starts inside the temp directory, and any path that is empty or outside it aborts the run
-# before a git command can touch another repository. The real gate scripts are never run: the stubs replace them.
+# Safety: see release-gate.fixture.sh.
 # shellcheck source=release-gate.fixture.sh
 source "$(dirname "${BASH_SOURCE[0]}")/release-gate.fixture.sh"
 
