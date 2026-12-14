@@ -168,10 +168,11 @@ const WORKSPACE: &[Item] = &[
     Id(C::PromoteScratch),
 ];
 
-/// The shortcut list, the user guides, About.
+/// The shortcut list, the user guides, the Tab markers legend, About.
 const HELP: &[Item] = &[
     Id(C::ShowShortcuts),
     Id(C::OpenUserGuides),
+    Id(C::ShowTabMarkers),
     Id(C::ShowAbout),
 ];
 

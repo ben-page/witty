@@ -79,6 +79,7 @@ fn a_binding_of_a_command_without_a_default_chord_runs_it() {
     let runs = [
         (Action::ShowShortcuts, Command::ShowShortcuts),
         (Action::OpenUserGuides, Command::OpenUserGuides),
+        (Action::ShowTabMarkers, Command::ShowTabMarkers),
         (Action::ShowAbout, Command::ShowAbout),
         (Action::SaveFontSize, Command::SaveFontSize),
         (
@@ -171,6 +172,7 @@ const ACTION_NAMES: &[(Action, &str)] = &[
     (Action::SelectMode, "Select Mode"),
     (Action::ShowShortcuts, "Keyboard Shortcuts"),
     (Action::OpenUserGuides, "User Guides"),
+    (Action::ShowTabMarkers, "Tab markers"),
     (Action::ShowAbout, "About Jetty"),
 ];
 

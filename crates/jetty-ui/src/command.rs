@@ -126,6 +126,8 @@ pub enum Command {
     ShowShortcuts,
     /// Open the user guides in the browser.
     OpenUserGuides,
+    /// Show the Tab markers legend.
+    ShowTabMarkers,
     /// Show the About dialog.
     ShowAbout,
     /// Start a new workspace: in switcher mode this window shows it, in

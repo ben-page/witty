@@ -47,6 +47,8 @@ pub(super) enum Dialog {
     Shortcuts(Vec<(String, crate::help::ShortcutKeys)>),
     /// The settings dialog (boxed: it is much larger than the rest).
     Settings(Box<settings_dialog::SettingsDialog>),
+    /// What the tab markers mean.
+    TabMarkers,
     /// Version and license.
     About,
     /// Asks before reopening a session and running its last command again.

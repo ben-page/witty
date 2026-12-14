@@ -79,7 +79,7 @@ use CommandId as C;
 use Row::{Command as Id, Separator as Sep};
 
 /// The tab menu: close, close the others, rename, move; its focused
-/// terminal's activity panel.
+/// terminal's activity panel; the Tab markers legend.
 const TAB_MENU: &[Row] = &[
     Id(C::CloseTab),
     Id(C::CloseOtherTabs),
@@ -88,6 +88,8 @@ const TAB_MENU: &[Row] = &[
     Row::MoveTabToWorkspace,
     Sep,
     Row::ActivityPanel,
+    Sep,
+    Id(C::ShowTabMarkers),
 ];
 
 /// The pane menu: copy and paste; split; promote and move; its activity

@@ -14,7 +14,7 @@ use super::held_dialog::held_dialog;
 use super::name_dialog::{Named, name_dialog};
 use super::paste_dialog::{PastePick, paste_question, show_paste};
 use super::reopen::{HELD_BUTTONS, REOPEN_BUTTONS, ReopenPick, show_reopen};
-use super::{ClientApp, help};
+use super::{ClientApp, help, tab_markers};
 use crate::consent::{self, ConsentPick};
 use crate::palette::{self, PaletteOutcome, PaletteTarget};
 use crate::paste_check::{self, PasteKind};
@@ -254,9 +254,8 @@ impl ClientApp {
             | Dialog::Held { .. }
             | Dialog::Paste { .. } => {}
             Dialog::Shortcuts(rows) => close = help::show_shortcuts(&ctx, rows),
-            Dialog::About => {
-                close = help::show_about(&ctx, &mut self.about_icon);
-            }
+            Dialog::TabMarkers => close = tab_markers::show_for(self),
+            Dialog::About => close = help::show_about(&ctx, &mut self.about_icon),
             Dialog::Consent(c) => {
                 let p = show_consent(&ctx, c, armed, focus_safe);
                 send.extend(consent::reply(&c.view.adapter, p));

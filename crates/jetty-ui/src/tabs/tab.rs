@@ -4,7 +4,9 @@
 
 use std::ops::RangeInclusive;
 
-use egui::{Align2, CornerRadius, FontId, Painter, Pos2, Rect, Sense, Stroke, StrokeKind, Ui};
+use egui::{
+    Align2, Color32, CornerRadius, FontId, Painter, Pos2, Rect, Sense, Stroke, StrokeKind, Ui,
+};
 use egui::{pos2, vec2};
 use jetty_config::RepoMarker;
 use jetty_protocol::TabId;
@@ -231,15 +233,21 @@ fn paint_tab_face(
         );
     }
     if let Some(t) = tab.deco.tint {
-        let tint = chrome::color32(t);
-        match tab.repo {
-            RepoMarker::Underline => {
-                painter.rect_filled(underline_rect(rect), CornerRadius::same(1), tint);
-            }
-            // Dot, and any marker added later until it is drawn.
-            _ => {
-                painter.circle_filled(dot_center(rect), TINT_D / 2.0, tint);
-            }
+        paint_repo_marker(painter, rect, chrome::color32(t), tab.repo);
+    }
+}
+
+/// Paints a tab's repo marker in `tint`: the dot before the close button, or
+/// the underline along the bottom edge, per `marker`. The tabs and the Tab
+/// markers legend both draw it here.
+pub(crate) fn paint_repo_marker(painter: &Painter, tab: Rect, tint: Color32, marker: RepoMarker) {
+    match marker {
+        RepoMarker::Underline => {
+            painter.rect_filled(underline_rect(tab), CornerRadius::same(1), tint);
+        }
+        // Dot, and any marker added later until it is drawn.
+        _ => {
+            painter.circle_filled(dot_center(tab), TINT_D / 2.0, tint);
         }
     }
 }
@@ -395,7 +403,7 @@ pub(super) fn paint_tab(
 /// Draws a status marker centred in `slot` (see [`status_slot`]): a filled
 /// circle or a ring, smaller for New output. Painter shapes only, never
 /// animated.
-fn draw_marker(painter: &Painter, slot: Rect, m: &Marker) {
+pub(crate) fn draw_marker(painter: &Painter, slot: Rect, m: &Marker) {
     let center = slot.center();
     if m.small {
         painter.circle_filled(center, MARK_R * 0.5, m.color);

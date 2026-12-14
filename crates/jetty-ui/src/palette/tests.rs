@@ -78,6 +78,7 @@ fn a_window_with_no_workspace_lists_only_what_can_run() {
             "Open Overview",
             "Keyboard Shortcuts",
             "User Guides",
+            "Tab markers",
             "About Jetty",
         ]
     );

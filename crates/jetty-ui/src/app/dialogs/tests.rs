@@ -1265,7 +1265,7 @@ fn name_openers() -> [(&'static str, Opener, Opened); 3] {
 /// Every way the user opens a dialog, by name, with the dialog it opens.
 fn openers() -> impl Iterator<Item = (&'static str, Opener, Opened)> {
     use crate::command::Command;
-    let all: [(&'static str, Opener, Opened); 10] = [
+    let all: [(&'static str, Opener, Opened); 11] = [
         (
             "Quit All",
             |a| a.run(Command::QuitAll),
@@ -1278,6 +1278,11 @@ fn openers() -> impl Iterator<Item = (&'static str, Opener, Opened)> {
                     }
                 )
             },
+        ),
+        (
+            "Tab markers",
+            |a| a.run(Command::ShowTabMarkers),
+            |d| matches!(d, Dialog::TabMarkers),
         ),
         (
             "About",

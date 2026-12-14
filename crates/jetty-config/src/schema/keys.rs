@@ -102,6 +102,7 @@ actions! {
     SelectMode => "select_mode", "Select and copy text with the keyboard.";
     ShowShortcuts => "show_shortcuts", "Show the list of keyboard shortcuts (unbound by default).";
     OpenUserGuides => "open_user_guides", "Open the user guides in the browser (unbound by default).";
+    ShowTabMarkers => "show_tab_markers", "Show what the tab markers mean (unbound by default).";
     ShowAbout => "show_about", "Show the About dialog (unbound by default).";
 }
 
@@ -484,7 +485,7 @@ mod tests {
             .collect();
         assert_eq!(default_bindings(), expected);
         assert_eq!(bindings(&KeyOverrides::default()).unwrap(), expected);
-        assert_eq!(Action::ALL.len(), 65);
+        assert_eq!(Action::ALL.len(), 66);
         for a in Action::ALL {
             assert_eq!(a.name().parse::<Action>().unwrap(), *a);
         }
@@ -529,10 +530,11 @@ mod tests {
     }
 
     #[test]
-    fn the_nine_command_actions_parse_and_are_unbound_by_default() {
-        let nine = [
+    fn the_ten_command_actions_parse_and_are_unbound_by_default() {
+        let ten = [
             ("show_shortcuts", Action::ShowShortcuts),
             ("open_user_guides", Action::OpenUserGuides),
+            ("show_tab_markers", Action::ShowTabMarkers),
             ("show_about", Action::ShowAbout),
             ("save_font_size", Action::SaveFontSize),
             ("close_other_tabs", Action::CloseOtherTabs),
@@ -541,7 +543,7 @@ mod tests {
             ("tab_position_top", Action::TabPositionTop),
             ("tab_position_bottom", Action::TabPositionBottom),
         ];
-        for (name, action) in nine {
+        for (name, action) in ten {
             assert_eq!(name.parse::<Action>().unwrap(), action);
             assert_eq!(action.name(), name);
             assert!(!default_bindings().iter().any(|(_, a)| *a == action));

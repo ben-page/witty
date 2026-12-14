@@ -752,6 +752,7 @@ fn help_menu_has_its_three_items() {
                 Some(Command::ShowShortcuts)
             ),
             ("User Guides", Some('u'), Some(Command::OpenUserGuides)),
+            ("Tab markers", Some('m'), Some(Command::ShowTabMarkers)),
             ("About Jetty", Some('a'), Some(Command::ShowAbout)),
         ]
     );
@@ -858,8 +859,8 @@ fn every_entry_with_an_action_shows_its_shortcut() {
             );
         }
     }
-    // Every table command the bar places (41) was asked about.
-    assert_eq!(asked, 41);
+    // Every table command the bar places (42) was asked about.
+    assert_eq!(asked, 42);
 }
 
 /// The table commands no bar menu offers: the palette and shortcuts run
@@ -1980,6 +1981,7 @@ fn the_tab_menu_runs_each_entry_on_its_tab() {
             Command::MoveTabToNewWindow(TabId::from(2)),
         ),
         ("Activity panel", Command::ToggleActivityPanel(term())),
+        ("Tab markers", Command::ShowTabMarkers),
     ] {
         let mut menu = tab_menu_of(&f, 2, WindowMode::Window);
         assert_eq!(

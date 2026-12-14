@@ -163,7 +163,7 @@ pub(super) fn show_about(ctx: &Context, icon: &mut AboutIcon) -> bool {
 }
 
 /// A Close button; Escape is Close too.
-fn close_row(ui: &mut Ui) -> bool {
+pub(super) fn close_row(ui: &mut Ui) -> bool {
     ui.button("Close").clicked() || super::dialog_frame::escape_pressed(ui.ctx())
 }
 

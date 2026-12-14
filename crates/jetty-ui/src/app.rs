@@ -42,7 +42,7 @@
 //! (asking the server for the selected text and the word at a click),
 //! `dialog` (the modal dialogs' type), `dialogs` (their dispatcher), `dialog_slot` (the one owner
 //! of opening and closing them), `dialog_frame` (the frame they share),
-//! `help` (the Help menu's dialogs), `consent`, `held_dialog`, `name_dialog`,
+//! `help` (the Help menu's dialogs), `tab_markers` (the Tab markers legend), `consent`, `held_dialog`, `name_dialog`,
 //! `paste_dialog` and `reopen` (those dialogs' views and builders),
 //! `galley_cache` (long text laid out once for the activity panel and the
 //! consent dialog), `client_state` (saving the scratch height and the
@@ -175,6 +175,7 @@ mod system_fonts_tests;
 mod tab_bar_tests;
 #[cfg(test)]
 mod tab_id_tests;
+mod tab_markers;
 #[cfg(test)]
 mod test_gpu;
 #[cfg(test)]

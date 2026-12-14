@@ -393,6 +393,9 @@ commands! {
     /// Open the user guides in the browser.
     OpenUserGuides: "User Guides", Action::OpenUserGuides, |_| Some(Command::OpenUserGuides) =>
         letter('u');
+    /// Show what the tab markers mean.
+    ShowTabMarkers: "Tab markers", Action::ShowTabMarkers, |_| Some(Command::ShowTabMarkers) =>
+        letter('m');
     /// Show the About dialog.
     ShowAbout: "About Jetty", Action::ShowAbout, |_| Some(Command::ShowAbout) =>
         letter('a');

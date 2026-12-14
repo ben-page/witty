@@ -75,6 +75,9 @@ impl ClientApp {
             Command::Resize(dir) => self.nudge_pane(dir, 1),
             Command::ShowShortcuts => self.show_shortcuts(),
             Command::OpenUserGuides => self.open_user_guides(),
+            Command::ShowTabMarkers => {
+                self.open_dialog(Dialog::TabMarkers);
+            }
             Command::ShowAbout => {
                 self.open_dialog(Dialog::About);
             }

@@ -104,6 +104,7 @@ impl Command {
             | Self::Resize(_)
             | Self::ShowShortcuts
             | Self::OpenUserGuides
+            | Self::ShowTabMarkers
             | Self::ShowAbout
             | Self::ToggleActivityPanel(_)
             | Self::FocusPane(_)
