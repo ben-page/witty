@@ -161,7 +161,7 @@ pub use unix::time::{monotonic_ns, next_local_midnight};
 #[cfg(feature = "wayland")]
 pub use wayland::WaylandSession;
 #[cfg(feature = "window-session")]
-pub use window::{Activator, TokenSource, WindowSession, window_session};
+pub use window::{Activator, Compositing, TokenSource, WindowSession, compositing, window_session};
 #[cfg(feature = "x11")]
 pub use x11::{X11Session, click_token, server_time, token_time};
 

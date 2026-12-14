@@ -16,6 +16,9 @@
 //! window this connection created for the purpose; it is destroyed with the connection.
 
 mod bounded;
+pub(crate) mod compositing;
+#[cfg(test)]
+mod fake_server;
 #[cfg(test)]
 mod hung_server_tests;
 mod token;
