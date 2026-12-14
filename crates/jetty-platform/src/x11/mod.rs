@@ -86,11 +86,11 @@ impl X11Session {
     /// the screen the display handle names.
     ///
     /// Call it on the window's thread. Blocks for the connection's setup and one roundtrip (the atoms), at most
-    /// [`X_DEADLINE`] in all.
+    /// `X_DEADLINE` in all.
     ///
     /// # Errors
     /// [`PlatformError::X11`] when a handle is unavailable, the window handle names no X11 window, the connection
-    /// fails or is not set up within [`X_DEADLINE`], or the display has no such screen.
+    /// fails or is not set up within `X_DEADLINE`, or the display has no such screen.
     pub fn new(
         handles: &(impl HasDisplayHandle + HasWindowHandle),
     ) -> Result<Option<Self>, PlatformError> {
@@ -170,7 +170,7 @@ impl WindowSession for X11Session {
 impl Activator for X11Session {
     /// Asks the window manager to activate the window with the time in `token` (`_NET_ACTIVE_WINDOW` to the root
     /// window: source indication 1, the time, no currently active window), then ends the token's startup
-    /// notification (`remove:`; for a token that started none it does nothing), and flushes, within [`X_DEADLINE`].
+    /// notification (`remove:`; for a token that started none it does nothing), and flushes, within `X_DEADLINE`.
     ///
     /// When the connection fails or does not take the messages in time, the session drops it: a request may be half
     /// written, and a server that is hung would cost every later raise the deadline again. The session then has no
@@ -179,7 +179,7 @@ impl Activator for X11Session {
     /// # Errors
     /// [`PlatformError::X11`] when `window` is not on the adopted display, the token carries no time (no `_TIME`
     /// suffix, or a time of 0: the session never sends `CurrentTime`), the session is closed, or the connection
-    /// failed or did not take the messages within [`X_DEADLINE`].
+    /// failed or did not take the messages within `X_DEADLINE`.
     fn activate(
         &mut self,
         window: &dyn HasDisplayHandle,
@@ -222,11 +222,11 @@ impl X11Session {
 /// The X server's current time, read on a connection of its own to `display` (`None`: `DISPLAY`): a zero-length
 /// property append on a window of its own, and the time of the `PropertyNotify` it causes.
 ///
-/// Every blocking step, from the connect to the `PropertyNotify`, ends within [`X_DEADLINE`] in all.
+/// Every blocking step, from the connect to the `PropertyNotify`, ends within `X_DEADLINE` in all.
 ///
 /// # Errors
 /// [`PlatformError::X11`] when the connection fails, the server reports an error, or the call does not finish within
-/// [`X_DEADLINE`].
+/// `X_DEADLINE`.
 pub fn server_time(display: Option<&str>) -> Result<u32, PlatformError> {
     server_time_at(&Target::parse(display)?)
 }
@@ -239,7 +239,7 @@ fn server_time_at(target: &Target) -> Result<u32, PlatformError> {
 /// A token for a click the tray received, when the host gave none: reads the X server's current time
 /// ([`server_time`]'s way) on a connection of its own to `display` (`None`: `DISPLAY`), starts a startup notification
 /// `new: ID=jetty-tray<pid>_TIME<time> NAME=<name> SCREEN=<screen>` and returns the ID. Every blocking step, from
-/// the connect to the message's flush, ends within [`X_DEADLINE`] in all.
+/// the connect to the message's flush, ends within `X_DEADLINE` in all.
 ///
 /// # Errors
 /// [`PlatformError::X11`] as [`server_time`], or when the message cannot be sent.
