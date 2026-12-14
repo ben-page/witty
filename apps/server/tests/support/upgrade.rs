@@ -26,6 +26,9 @@ use super::{Stray, keeper_log, keeper_pid, server_command};
 /// How long each step waits.
 pub const LIVENESS: Duration = Duration::from_secs(20);
 
+/// How long a window that may start no server waits for one to answer: jetty-ui's `AWAIT_SERVER`.
+pub const AWAIT_SERVER: Duration = Duration::from_secs(20);
+
 /// The server socket in the sandbox's runtime folder.
 pub fn socket(runtime: &Path) -> PathBuf {
     runtime.join("jetty").join("server.sock")
@@ -60,6 +63,26 @@ pub fn stdout(out: &Output) -> String {
 /// The takeover protocol the keeper in `runtime` lists for server `pid`, asked as a window asks (`ListServers`);
 /// `None` until that server has said it (`ServerInfo`). Each answer within [`LIVENESS`].
 pub fn listed_takeover_proto(runtime: &Path, pid: u32) -> Option<u32> {
+    listed_servers(runtime)
+        .into_iter()
+        .find(|s| s.pid == pid && !s.build.is_empty())
+        .map(|s| s.takeover_proto)
+}
+
+/// A server as the keeper lists it.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Listed {
+    /// Its pid.
+    pub pid: u32,
+    /// The takeover protocol it said it speaks; 0 when it cannot hand itself over or has said nothing yet.
+    pub takeover_proto: u32,
+    /// Its build; empty until it has said it (`ServerInfo`).
+    pub build: String,
+}
+
+/// Every server the keeper in `runtime` lists, asked as a window asks (`ListServers`). Each answer within
+/// [`LIVENESS`].
+pub fn listed_servers(runtime: &Path) -> Vec<Listed> {
     use jetty_platform::{
         keeper_socket_in, recv_with_fds, send_with_fds, seq_connect_at, wait_readable,
     };
@@ -86,15 +109,18 @@ pub fn listed_takeover_proto(runtime: &Path, pid: u32) -> Option<u32> {
     });
     assert!(matches!(recv(), FromKeeper::Welcome { .. }));
     send(&ToKeeper::ListServers);
-    let mut listed = None;
+    let mut listed = Vec::new();
     loop {
         match recv() {
             FromKeeper::Server {
-                pid: p,
+                pid,
                 takeover_proto,
                 build,
-            } if p == pid && !build.is_empty() => listed = Some(takeover_proto),
-            FromKeeper::Server { .. } => {}
+            } => listed.push(Listed {
+                pid,
+                takeover_proto,
+                build,
+            }),
             FromKeeper::ServersDone => return listed,
             other => panic!("the servers' list answered {other:?}"),
         }
@@ -231,9 +257,19 @@ pub fn config(tmp: &Path) {
 /// Starts a server the usual way (through the keeper) in the sandbox, with a window on it: the old server. The
 /// sandbox's guard comes first, made before anything starts, so a failure from then on leaves nothing running.
 pub fn old_server(tmp: &Path, runtime: &Path) -> (Cleanup, u32, Stray, Window) {
+    old_server_with(tmp, runtime, &[])
+}
+
+/// [`old_server`], with `env` added to the start's environment (the keeper and the server it starts inherit it).
+pub fn old_server_with(
+    tmp: &Path,
+    runtime: &Path,
+    env: &[(&str, &str)],
+) -> (Cleanup, u32, Stray, Window) {
     let sandbox = Cleanup::new(tmp);
     config(tmp);
     let out = server_command(tmp, runtime)
+        .envs(env.iter().copied())
         .stderr(Stdio::piped())
         .output()
         .expect("run jetty-server");
@@ -262,6 +298,28 @@ pub fn wait_file(path: &Path, want: &str, what: &str, tmp: &Path) {
         );
         thread::sleep(Duration::from_millis(20));
     }
+}
+
+/// Waits until the server's log holds `line`, and fails naming `what` if it does not within [`LIVENESS`].
+pub fn wait_log(tmp: &Path, line: &str, what: &str) {
+    let deadline = Instant::now() + LIVENESS;
+    while !server_log(tmp).contains(line) {
+        assert!(
+            Instant::now() < deadline,
+            "{what}: no {line:?} logged; {}",
+            logs(tmp)
+        );
+        thread::sleep(Duration::from_millis(20));
+    }
+}
+
+/// The tries of [`Window::reconnect`] that reached no server that answers.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Missed {
+    /// Nothing listened on the socket.
+    pub refused: usize,
+    /// The connection was cut before `Welcome`.
+    pub cut: usize,
 }
 
 /// A terminal's screen as a window last saw it: each viewport row's text (trailing blanks trimmed) and the modes.
@@ -347,7 +405,45 @@ impl Window {
 
     /// Connects to the server at `runtime` and attaches to `to`.
     pub fn connect(runtime: &Path, to: AttachTo) -> Self {
-        let stream = Arc::new(connect_at(&socket(runtime)).expect("connect"));
+        Self::on(connect_at(&socket(runtime)).expect("connect"), runtime, to)
+    }
+
+    /// A relaunched window's first connect, as a window that may start no server makes it (jetty-ui's
+    /// `ServerStart::Never`): it connects to the server at `runtime` at once, attaching to `to`, and while nothing
+    /// listens there, or the connection is cut before `Welcome` (one that waited in the queue of a server that
+    /// handed over and exited), tries again for at most [`AWAIT_SERVER`], starting nothing. Returns the window, the
+    /// pid of the server that welcomed it, and the tries that missed.
+    pub fn reconnect(runtime: &Path, to: &AttachTo) -> (Self, u32, Missed) {
+        let deadline = Instant::now() + AWAIT_SERVER;
+        let mut missed = Missed::default();
+        loop {
+            match connect_at(&socket(runtime)) {
+                Ok(stream) => {
+                    let window = Self::on(stream, runtime, to.clone());
+                    match window.msgs.recv_deadline(deadline) {
+                        Ok(ServerMsg::Welcome { .. }) => {
+                            let pid = peer_pid(&window.stream).expect("the server's pid");
+                            return (window, pid, missed);
+                        }
+                        Ok(other) => panic!("the server answered Hello with {other:?}"),
+                        Err(RecvTimeoutError::Disconnected) => missed.cut += 1,
+                        Err(RecvTimeoutError::Timeout) => {}
+                    }
+                }
+                Err(_) => missed.refused += 1,
+            }
+            assert!(
+                Instant::now() < deadline,
+                "no server answered within {AWAIT_SERVER:?}; {}",
+                logs(runtime.parent().expect("the sandbox"))
+            );
+            thread::sleep(Duration::from_millis(5));
+        }
+    }
+
+    /// A window on `stream`, connected to the server at `runtime`, that attaches to `to`.
+    fn on(stream: Stream, runtime: &Path, to: AttachTo) -> Self {
+        let stream = Arc::new(stream);
         let (tx, msgs) = unbounded();
         let mut reader = FrameReader::new(Shared(Arc::clone(&stream)));
         thread::spawn(move || {

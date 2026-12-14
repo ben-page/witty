@@ -378,6 +378,7 @@ fn start_keeping(
         old: old.pid(),
         bind_own: old.bind_own(),
         fail_at: None,
+        speaks: TAKEOVER_PROTO,
     };
     tweak(&mut cfg, &mut upgrade);
     let server = TestServer::taking_over(&old.sock, old.state.path(), cfg, upgrade);
@@ -603,6 +604,31 @@ fn step_4_terminals_unobtainable_aborts_before_ready() {
     );
     assert_eq!(new.spawner.adopted(), ids(&[]));
     assert_eq!(new.peer.recv(), None, "the channel is closed");
+}
+
+/// A new server says the takeover version it speaks (`Upgrade::speaks`) in `Hello`, and takes a state part only at
+/// that version: a `Welcome` at another is out of turn, and it aborts before taking anything.
+#[test]
+fn a_new_server_says_the_version_it_speaks_and_takes_no_state_part_at_another() {
+    let old = Old::start();
+    let mut new = start(&old, &[5], |_, upgrade| upgrade.speaks = TAKEOVER_PROTO + 1);
+    assert_eq!(
+        new.peer.recv(),
+        Some(Takeover::Hello {
+            proto: TAKEOVER_PROTO + 1
+        })
+    );
+    new.peer.send(
+        &Takeover::Welcome {
+            proto: TAKEOVER_PROTO,
+            build: jetty_protocol::WireText::cut("old"),
+        },
+        &[],
+    );
+    let reason = new.peer.abort();
+    assert!(reason.contains("Welcome"), "{reason}");
+    assert_eq!(new.server.wait_result().expect("served"), Served::Aborted);
+    assert_eq!(new.spawner.adopted(), ids(&[]));
 }
 
 /// Fallback step 4: a list of terminals the keeper did not end (it was slow, or went) may miss some, and with no
@@ -942,6 +968,7 @@ mod real_pty {
             old: old.pid(),
             bind_own: old.bind_own(),
             fail_at: None,
+            speaks: jetty_protocol::handoff::TAKEOVER_PROTO,
         };
         let server = TestServer::taking_over(&old.sock, old.state.path(), cfg, upgrade);
         let peer = Peer {

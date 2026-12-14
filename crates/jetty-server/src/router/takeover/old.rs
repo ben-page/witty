@@ -87,6 +87,7 @@ impl Router {
             fds,
             saved,
             save_wait: STORE_WAIT,
+            hold: self.takeover.hold.clone(),
         };
         self.takeover.last_id += 1;
         let id = self.takeover.last_id;

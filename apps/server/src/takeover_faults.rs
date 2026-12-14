@@ -1,20 +1,89 @@
-//! Fault injection for the upgrade abort tests (ADR-0037), built only with the `takeover-faults` feature (`cargo
-//! test` turns it on; a shipped build never has it, and `install.sh` builds without it).
+//! Fault injection for the upgrade tests (ADR-0037), built only with the `takeover-faults` feature (`cargo test`
+//! turns it on; a shipped build never has it, and `install.sh` builds without it).
 //!
-//! `JETTY_TAKEOVER_FAIL=<stage>`: an upgrade's new server gives up at that stage (`jetty_server::TakeoverStage`'s
-//! names: `hello`, `state`, `terminals`, `restore`, `ready`), as a real failure there would: the older server is told
-//! `Abort` and serves on. The starter passes its whole environment to the server the keeper starts, so a test sets it
-//! on the starter.
+//! - `JETTY_TAKEOVER_FAIL=<stage>`: an upgrade's new server gives up at that stage (`jetty_server::TakeoverStage`'s
+//!   names: `hello`, `state`, `terminals`, `restore`, `ready`), as a real failure there would: the older server is
+//!   told `Abort` and serves on.
+//! - `JETTY_TAKEOVER_PROTO=<n>`: an upgrade's new server speaks takeover version `n` (`Upgrade::speaks`) instead of
+//!   `TAKEOVER_PROTO`, as a newer build's would: with another one, the older server refuses it the state part
+//!   (fallback step 3).
+//!
+//! The starter passes its whole environment to the server the keeper starts, so a test sets those on the starter.
+//!
+//! - `JETTY_TAKEOVER_HOLD=<path>`: a server handing itself over holds after the new server's `Hello`, before the
+//!   state part or `Refused`, until a file exists at `path` (`ServerConfig::takeover_hold`), for at most
+//!   `TAKEOVER_STATE_WAIT`. Its readers are paused by then, so a test writes to a terminal while no server reads it,
+//!   or attaches a window that waits. A test sets it on the older server's start.
 
-use jetty_server::TakeoverStage;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::thread;
+use std::time::{Duration, Instant};
+
+use jetty_protocol::handoff::TAKEOVER_PROTO;
+use jetty_server::{TAKEOVER_STATE_WAIT, TakeoverStage};
 
 /// The environment variable naming the stage.
 pub const FAIL_VAR: &str = "JETTY_TAKEOVER_FAIL";
+
+/// The environment variable naming the takeover version an upgrade's new server speaks.
+pub const PROTO_VAR: &str = "JETTY_TAKEOVER_PROTO";
+
+/// The environment variable naming the file a server handing itself over waits for.
+pub const HOLD_VAR: &str = "JETTY_TAKEOVER_HOLD";
+
+/// How often the hold looks for its file.
+const HOLD_POLL: Duration = Duration::from_millis(10);
 
 /// The stage `JETTY_TAKEOVER_FAIL` names, if it is set to one (a name that is none is logged and ignored).
 #[must_use]
 pub fn fail_at() -> Option<TakeoverStage> {
     stage(std::env::var(FAIL_VAR).ok().as_deref())
+}
+
+/// The takeover version `JETTY_TAKEOVER_PROTO` names, else `TAKEOVER_PROTO` (a value that is no number is logged
+/// and ignored).
+#[must_use]
+pub fn speaks() -> u32 {
+    proto(std::env::var(PROTO_VAR).ok().as_deref())
+}
+
+fn proto(value: Option<&str>) -> u32 {
+    let Some(value) = value else {
+        return TAKEOVER_PROTO;
+    };
+    value.parse().unwrap_or_else(|_| {
+        tracing::warn!(value, "{PROTO_VAR} names no version; ignored");
+        TAKEOVER_PROTO
+    })
+}
+
+/// The hold `JETTY_TAKEOVER_HOLD` asks for: it waits until the file it names exists, at most
+/// `TAKEOVER_STATE_WAIT`. `None` when it is not set.
+#[must_use]
+pub fn hold() -> Option<Arc<dyn Fn() + Send + Sync>> {
+    let path = PathBuf::from(std::env::var_os(HOLD_VAR)?);
+    Some(Arc::new(move || {
+        tracing::info!(path = %path.display(), "{HOLD_VAR}: the handoff holds");
+        if !wait_for(&path, TAKEOVER_STATE_WAIT) {
+            tracing::warn!(path = %path.display(), "{HOLD_VAR}: no file in time; going on");
+        }
+    }))
+}
+
+/// Whether a file at `path` exists within `wait`.
+fn wait_for(path: &Path, wait: Duration) -> bool {
+    let deadline = Instant::now() + wait;
+    loop {
+        if path.exists() {
+            return true;
+        }
+        let left = deadline.saturating_duration_since(Instant::now());
+        if left.is_zero() {
+            return false;
+        }
+        thread::sleep(HOLD_POLL.min(left));
+    }
 }
 
 fn stage(value: Option<&str>) -> Option<TakeoverStage> {
@@ -38,5 +107,28 @@ mod tests {
         assert_eq!(stage(Some("ready")), Some(TakeoverStage::Ready));
         assert_eq!(stage(Some("nowhere")), None);
         assert_eq!(stage(None), None);
+    }
+
+    #[test]
+    fn the_version_spoken_is_the_variables_number_else_this_builds() {
+        assert_eq!(proto(Some("7")), 7);
+        assert_eq!(proto(Some("seven")), TAKEOVER_PROTO);
+        assert_eq!(proto(None), TAKEOVER_PROTO);
+    }
+
+    #[test]
+    fn the_hold_waits_for_its_file_within_its_bound() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let file = dir.path().join("hold");
+        assert!(!wait_for(&file, Duration::from_millis(30)));
+        let writer = {
+            let file = file.clone();
+            thread::spawn(move || {
+                thread::sleep(Duration::from_millis(30));
+                std::fs::write(file, b"").expect("the file");
+            })
+        };
+        assert!(wait_for(&file, Duration::from_secs(10)));
+        writer.join().expect("the writer");
     }
 }

@@ -82,4 +82,7 @@ pub struct Upgrade {
     pub bind_own: BindOwn,
     /// Where to give up on purpose; `None` in a shipped server.
     pub fail_at: Option<TakeoverStage>,
+    /// The takeover version this server says in `Hello` and expects in `Welcome`: `TAKEOVER_PROTO` in a shipped
+    /// server (the step-3 tests set another, as a newer build's would be).
+    pub speaks: u32,
 }

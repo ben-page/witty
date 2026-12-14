@@ -337,6 +337,10 @@ fn run_server(
     cfg.latency_trace = base.latency_trace;
     cfg.live = live;
     cfg.locks = locks;
+    #[cfg(feature = "takeover-faults")]
+    {
+        cfg.takeover_hold = jetty_server_app::takeover_faults::hold();
+    }
     let served = serve(cfg, base.shutdown);
     match served {
         Ok(Served::HandedOver) => {

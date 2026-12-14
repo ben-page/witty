@@ -302,7 +302,7 @@ impl Router {
                 jetty_platform::home_dir().and_then(|p| p.into_os_string().into_string().ok()),
             ),
             view_pace: ViewPace::new(cfg.intervals.view_pace),
-            takeover: Takeover::new(tx_takeover, cfg.locks, cfg.layout_codec),
+            takeover: Takeover::new(tx_takeover, cfg.locks, cfg.layout_codec, cfg.takeover_hold),
         };
         router.apply_settings(cfg.settings);
         Ok(router)

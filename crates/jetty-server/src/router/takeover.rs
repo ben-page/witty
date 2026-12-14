@@ -137,6 +137,8 @@ pub(super) struct Takeover {
     codec: Option<Arc<dyn LayoutCodec>>,
     /// As an upgrade's new server, the takeover under way, until `Released` and the listeners (see `new`).
     incoming: Option<new::Incoming>,
+    /// Called on the takeover thread after the new server's `Hello` (`ServerConfig::takeover_hold`, a test seam).
+    hold: Option<Arc<dyn Fn() + Send + Sync>>,
     /// As an upgrade's new server, it gave up: the router ends without dropping anything.
     aborted: bool,
 }
@@ -160,6 +162,7 @@ impl Takeover {
         tx: Sender<RouterMsg>,
         locks: Option<ServerLocks>,
         codec: Option<Arc<dyn LayoutCodec>>,
+        hold: Option<Arc<dyn Fn() + Send + Sync>>,
     ) -> Self {
         Self {
             state: TakeoverState::Idle,
@@ -173,6 +176,7 @@ impl Takeover {
             locks,
             codec,
             incoming: None,
+            hold,
             aborted: false,
         }
     }

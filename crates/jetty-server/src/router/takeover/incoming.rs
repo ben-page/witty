@@ -16,7 +16,7 @@ use std::time::Duration;
 use crossbeam_channel::{Receiver, Sender};
 use jetty_core::{SavedLayout, TerminalId};
 use jetty_platform::{ProcessHandle, SeqStream, listener_from_fd, recv_with_fds};
-use jetty_protocol::handoff::{TAKEOVER_MAX_FDS, TAKEOVER_PROTO, Takeover, decode};
+use jetty_protocol::handoff::{TAKEOVER_MAX_FDS, Takeover, decode};
 use jetty_protocol::keeper::KEEPER_MAX_PACKET;
 
 use super::TakeoverMsg;
@@ -79,6 +79,8 @@ pub(super) enum LayoutIn {
 pub(super) struct Context {
     /// The older server's pid: whose terminals to take, whose exit to wait for.
     pub(super) old: u32,
+    /// The takeover version to say in `Hello` and expect in `Welcome` (`Upgrade::speaks`).
+    pub(super) speaks: u32,
     pub(super) keeper: Arc<dyn TerminalKeeper>,
     pub(super) loader: LayoutLoader,
     pub(super) bind_own: BindOwn,
@@ -122,16 +124,10 @@ fn converse(
             |e| tracing::warn!(pid = cx.old, error = %e, "cannot watch the old server's exit"),
         )
         .ok();
-    send(
-        channel,
-        &Takeover::Hello {
-            proto: TAKEOVER_PROTO,
-        },
-        &[],
-    )?;
+    send(channel, &Takeover::Hello { proto: cx.speaks }, &[])?;
     let mut buf = vec![0u8; KEEPER_MAX_PACKET];
     let (layout, screens, handed) = match recv(channel, &mut buf)? {
-        Some((Takeover::Welcome { proto, build }, _)) if proto == TAKEOVER_PROTO => {
+        Some((Takeover::Welcome { proto, build }, _)) if proto == cx.speaks => {
             tracing::info!(old_build = %build, "the old server hands its state over");
             let state = receive_state(channel, &mut buf)?;
             (
@@ -143,7 +139,7 @@ fn converse(
         Some((Takeover::Refused { proto }, _)) => {
             tracing::info!(
                 theirs = proto,
-                ours = TAKEOVER_PROTO,
+                ours = cx.speaks,
                 "the old server speaks another state part; the layouts come from disk, the screens start blank"
             );
             let disk = cx.loader.load(STORE_WAIT);

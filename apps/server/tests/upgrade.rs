@@ -12,12 +12,18 @@ mod support;
 
 use std::os::unix::fs::DirBuilderExt;
 
+use std::time::{Duration, Instant};
+
+use jetty_protocol::handoff::TAKEOVER_PROTO;
 use jetty_protocol::{AttachTo, ClientMsg, MouseMode, ServerMsg, WireText, WorkspaceId};
+use jetty_server_app::takeover_faults::{HOLD_VAR, PROTO_VAR};
 use support::upgrade::{
-    LIVENESS, Screen, Window, listed_takeover_proto, logs, old_server, server_at, starter, stdout,
-    upgrade, wait_file,
+    LIVENESS, Listed, Screen, Window, listed_servers, listed_takeover_proto, logs, old_server,
+    old_server_with, server_at, starter, stdout, upgrade, wait_file, wait_log,
 };
-use support::{held, keeper_log, require_client, require_keeper, runtime_dir, server_command_at};
+use support::{
+    Stray, held, keeper_log, require_client, require_keeper, runtime_dir, server_command_at,
+};
 
 /// The height the busy shell's terminal is given: room for what it prints (some hundreds of counts a second, five
 /// or six characters each, wrapping from row to row) for many seconds past the upgrade, so nothing it printed scrolls
@@ -516,6 +522,246 @@ fn a_relaunch_names_the_workspace_the_window_showed() {
     let held = held(&runtime);
     assert_eq!(held.len(), 2, "{held:?}");
     assert!(held.iter().all(|h| h.server == new_pid), "{held:?}");
+    assert!(new.stop(LIVENESS), "the new server kept running");
+    assert!(keeper.exits_within(LIVENESS), "{}", keeper_log(tmp.path()));
+}
+
+/// The arguments of the `Relaunch` window `w` reads next.
+fn relaunch_args(w: &Window, what: &str) -> Vec<String> {
+    match w.wait(what, |m| matches!(m, ServerMsg::Relaunch { .. })) {
+        ServerMsg::Relaunch { args, .. } => args.iter().map(ToString::to_string).collect(),
+        _ => unreachable!("the predicate picked a Relaunch"),
+    }
+}
+
+/// The counts a screen that started blank under a running counter shows: every token between its commas but the
+/// first (the start of the screen can cut a count) and what follows the last comma; `None` if one is not a number.
+fn counts_from_blank(screen: &Screen) -> Option<Vec<u64>> {
+    let joined = screen.rows.concat();
+    let mut tokens: Vec<&str> = joined.split(',').collect();
+    tokens.pop();
+    tokens.iter().skip(1).map(|t| t.parse().ok()).collect()
+}
+
+/// Waits until the keeper in `runtime` lists server `pid` alone, once it said what it speaks, and fails if it does
+/// not within [`LIVENESS`] or lists it as one that cannot hand itself over (takeover protocol 0).
+fn assert_listed_alone(runtime: &std::path::Path, pid: u32) {
+    let deadline = Instant::now() + LIVENESS;
+    let listed = loop {
+        let listed = listed_servers(runtime);
+        let settled = matches!(listed.as_slice(), [one] if one.pid == pid && !one.build.is_empty());
+        if settled || Instant::now() >= deadline {
+            break listed;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    };
+    assert!(
+        matches!(listed.as_slice(), [Listed { pid: p, takeover_proto, .. }] if *p == pid && *takeover_proto != 0),
+        "the keeper lists {listed:?}; {}",
+        logs(runtime.parent().expect("the sandbox"))
+    );
+}
+
+/// The first tab's terminal on `window`, a busy counter's taken over at step 3: its screen starts blank (no line
+/// from before the upgrade, only counts), and the counter goes on from past `last_old`, rising by one.
+fn assert_counting_on_from_blank(window: &Window, last_old: u64) {
+    let term = window.first;
+    let (_, first) = window.next_update(term, "the terminal's first update on the new server");
+    assert!(
+        first
+            .rows
+            .iter()
+            .all(|r| r.chars().all(|c| c.is_ascii_digit() || c == ',')),
+        "the screen did not start blank (step 3)\n{}",
+        first.text()
+    );
+    let after = window.wait_screen(term, "the counter on the new server", |s| {
+        counts_from_blank(s).is_some_and(|c| c.len() >= 20)
+    });
+    let counted = counts_from_blank(&after).expect("counts");
+    assert!(
+        counted[0] > last_old,
+        "the counter started over: {} after {last_old}\n{}",
+        counted[0],
+        after.text()
+    );
+    assert!(
+        counted.windows(2).all(|w| w[1] == w[0] + 1),
+        "the counts are not unbroken\n{}",
+        after.text()
+    );
+}
+
+/// A step-3 upgrade (ADR-0055, "processes only"): the new server speaks another takeover version
+/// (`JETTY_TAKEOVER_PROTO`), so the old server refuses it the state part. A window that attaches while the old server
+/// holds after `Hello` (`JETTY_TAKEOVER_HOLD`) waits, and is relaunched with the other; its relaunch connects at once
+/// and, starting no server (as a relaunched window's first connect does), tries again through the gap where nothing
+/// listens (the old server has let go of its socket, the new one has not bound its own) until the new server answers.
+/// The keeper then lists that server alone, and the busy shell runs on in it: the same process, counting on, its
+/// screen blank before what it printed since.
+#[test]
+fn a_step_3_upgrade_keeps_every_program_and_a_window_attaching_meanwhile_starts_no_server() {
+    require_keeper();
+    require_client();
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let runtime = runtime_dir(tmp.path(), "run");
+    let hold = tmp.path().join("hold");
+    let held_at = hold.to_str().expect("a UTF-8 path");
+    let (mut sandbox, old_pid, old, a) =
+        old_server_with(tmp.path(), &runtime, &[(HOLD_VAR, held_at)]);
+    let keeper = sandbox.keeper();
+    let term = a.first;
+    let shell = a.shell_pid("shell");
+    a.send(&ClientMsg::Resize {
+        term,
+        cols: 80,
+        rows: TALL,
+    });
+    a.type_line(
+        "echo \"before-$((6*7))\"; i=0; while :; do i=$((i+1)); printf '%d,' \"$i\"; sleep 0.002; done",
+    );
+    let before = a.wait_screen(term, "20 counts on the old server", |s| counts(s) >= 20);
+    assert_unbroken(&before, "before the upgrade", 0);
+    let shown = a.workspace.expect("a workspace shown");
+
+    let starting = {
+        let (tmp, runtime) = (tmp.path().to_path_buf(), runtime.clone());
+        std::thread::spawn(move || {
+            let speaks = (TAKEOVER_PROTO + 1).to_string();
+            starter(&tmp, &runtime, &[(PROTO_VAR, speaks.as_str())])
+        })
+    };
+    a.wait("Upgrading", |m| matches!(m, ServerMsg::Upgrading));
+    let b = Window::connect(&runtime, AttachTo::Default);
+    wait_log(
+        tmp.path(),
+        "a window attaches during an upgrade; it waits",
+        "the second window",
+    );
+    std::fs::write(&hold, b"").expect("the hold file");
+
+    assert_eq!(
+        relaunch_args(&b, "the second window's Relaunch"),
+        ["--overview"]
+    );
+    drop(b);
+    let (b, new_pid, missed) = Window::reconnect(&runtime, &AttachTo::Overview);
+    b.wait("the Overview on the new server", |m| {
+        matches!(m, ServerMsg::Overview(_))
+    });
+    assert_ne!(new_pid, old_pid);
+    // The relaunch came before the new server could listen: it met the gap.
+    assert!(
+        missed.refused + missed.cut > 0,
+        "the relaunch found the new server at once: {missed:?}; {}",
+        logs(tmp.path())
+    );
+    eprintln!("the relaunch's tries that missed: {missed:?}");
+    assert_eq!(
+        relaunch_args(&a, "the first window's Relaunch"),
+        ["--attach-workspace".to_owned(), shown.0.to_string()]
+    );
+    let last_old = printed(&a.screen(term))
+        .iter()
+        .filter_map(|t| t.parse::<u64>().ok())
+        .max()
+        .expect("counts on the old server");
+    let out = starting.join().expect("the starter");
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "{}{}",
+        stdout(&out),
+        logs(tmp.path())
+    );
+    assert!(
+        stdout(&out).contains("took over 1 terminal"),
+        "{}",
+        stdout(&out)
+    );
+    assert!(
+        old.exits_within(LIVENESS),
+        "the old server kept running; {}",
+        logs(tmp.path())
+    );
+    let new = Stray::open(new_pid, "jetty-server").expect("the new server runs");
+
+    assert_listed_alone(&runtime, new_pid);
+    let running = jetty_platform::ProcessHandle::open(shell).expect("the shell's process");
+    assert!(!running.has_exited(), "the shell exited");
+
+    let window = Window::attach(&runtime);
+    assert_eq!(window.first, term, "the terminal kept its id");
+    assert_counting_on_from_blank(&window, last_old);
+    assert!(new.stop(LIVENESS), "the new server kept running");
+    assert!(keeper.exits_within(LIVENESS), "{}", keeper_log(tmp.path()));
+}
+
+/// Output a program's terminal gets while the old server's readers are paused (#512): the old server holds the
+/// upgrade after `Hello` (`JETTY_TAKEOVER_HOLD`) until the test has written it, so it lands while no server reads the
+/// terminal. It waits in the kernel's buffer, and the new server shows it once.
+#[test]
+fn output_written_while_the_readers_are_paused_arrives_once() {
+    const WRITTEN: &str = "marker-paused";
+    require_keeper();
+    require_client();
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let runtime = runtime_dir(tmp.path(), "run");
+    let hold = tmp.path().join("hold");
+    let held_at = hold.to_str().expect("a UTF-8 path");
+    let (mut sandbox, old_pid, old, window) =
+        old_server_with(tmp.path(), &runtime, &[(HOLD_VAR, held_at)]);
+    let keeper = sandbox.keeper();
+    let term = window.first;
+    let shell = window.shell_pid("shell");
+
+    let starting = {
+        let (tmp, runtime) = (tmp.path().to_path_buf(), runtime.clone());
+        std::thread::spawn(move || upgrade(&tmp, &runtime, 1))
+    };
+    window.wait("Upgrading", |m| matches!(m, ServerMsg::Upgrading));
+    window.send(&ClientMsg::Sync { id: 1 });
+    window.wait("the pause", |m| matches!(m, ServerMsg::Synced { id: 1 }));
+    let meanwhile = window.read_for(Duration::from_secs(1));
+    assert!(
+        !meanwhile.iter().any(|m| matches!(
+            m,
+            ServerMsg::Relaunch { .. } | ServerMsg::UpgradeAborted { .. }
+        )),
+        "the old server did not hold the upgrade: {meanwhile:?}"
+    );
+    write_as_output_of(shell, &format!("\n{WRITTEN}\n"));
+    std::fs::write(&hold, b"").expect("the hold file");
+    starting.join().expect("the upgrade");
+    window.wait("Relaunch", |m| matches!(m, ServerMsg::Relaunch { .. }));
+    assert!(
+        !window.screen(term).rows.iter().any(|r| r == WRITTEN),
+        "the old server read what was written after it paused\n{}",
+        window.screen(term).text()
+    );
+    assert!(
+        old.exits_within(LIVENESS),
+        "the old server kept running; {}",
+        logs(tmp.path())
+    );
+    let (_new_pid, new) = server_at(&runtime, Some(old_pid));
+
+    let window = Window::attach(&runtime);
+    assert_eq!(window.first, term, "the terminal kept its id");
+    window.wait_screen(term, "what was written during the pause", |s| {
+        s.rows.iter().any(|r| r == WRITTEN)
+    });
+    // A line typed and answered after it: anything the new server read twice would show by then.
+    window.type_line("echo \"after-$((6*7))\"");
+    let after = window.wait_screen(term, "a line typed after the upgrade", |s| {
+        s.rows.iter().any(|r| r == "after-42")
+    });
+    assert_eq!(
+        after.rows.iter().filter(|r| *r == WRITTEN).count(),
+        1,
+        "what was written during the pause, shown\n{}",
+        after.text()
+    );
     assert!(new.stop(LIVENESS), "the new server kept running");
     assert!(keeper.exits_within(LIVENESS), "{}", keeper_log(tmp.path()));
 }

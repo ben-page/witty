@@ -97,6 +97,7 @@ fn take_over(
         old,
         bind_own: bind_own(base.dir.clone(), base.socket.clone(), base.state.clone()),
         fail_at: fail_at(),
+        speaks: speaks(),
     };
     run_server(base, services, None, Some(link), |cfg, shutdown| {
         jetty_server::take_over(cfg, upgrade, shutdown)
@@ -113,6 +114,18 @@ fn fail_at() -> Option<jetty_server::TakeoverStage> {
 #[cfg(not(feature = "takeover-faults"))]
 fn fail_at() -> Option<jetty_server::TakeoverStage> {
     None
+}
+
+/// The takeover version the step-3 tests have this server speak (`JETTY_TAKEOVER_PROTO`).
+#[cfg(feature = "takeover-faults")]
+fn speaks() -> u32 {
+    jetty_server_app::takeover_faults::speaks()
+}
+
+/// This build's: a shipped server always speaks `TAKEOVER_PROTO`.
+#[cfg(not(feature = "takeover-faults"))]
+fn speaks() -> u32 {
+    jetty_protocol::handoff::TAKEOVER_PROTO
 }
 
 /// Starts as a plain server, with `services` composed for an upgrade: its own locks and listeners, then its own

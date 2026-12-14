@@ -97,6 +97,7 @@ impl Router {
             old,
             bind_own,
             fail_at,
+            speaks,
         } = upgrade;
         self.takeover.last_id += 1;
         let id = self.takeover.last_id;
@@ -121,6 +122,7 @@ impl Router {
         }
         let cx = incoming::Context {
             old,
+            speaks,
             keeper: self.terminals.keeper(),
             loader: self.persist.loader(),
             bind_own,

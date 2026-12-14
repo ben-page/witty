@@ -40,6 +40,9 @@ pub(super) struct Outgoing {
     pub(super) saved: Receiver<()>,
     /// How long to wait for that save.
     pub(super) save_wait: Duration,
+    /// Called after the new server's `Hello`, before the state part or `Refused` (`ServerConfig::takeover_hold`, a
+    /// test seam; `None` in a shipped server).
+    pub(super) hold: Option<Arc<dyn Fn() + Send + Sync>>,
 }
 
 /// What the takeover thread tells the router.
@@ -104,6 +107,9 @@ fn converse(
         Takeover::Hello { proto } => proto,
         other => return Err(format!("the new server said {} before Hello", other.name())),
     };
+    if let Some(hold) = &out.hold {
+        hold();
+    }
     if let Err(RecvTimeoutError::Timeout) = out.saved.recv_timeout(out.save_wait) {
         tracing::warn!(wait = ?out.save_wait, "the layouts were not saved in time; handing over anyway");
     }

@@ -85,6 +85,10 @@ pub struct ServerConfig {
     /// The layouts as bytes in the stored format, which an upgrade sends to the newer build's server (ADR-0037).
     /// `None`: this server cannot hand itself over, and refuses an upgrade.
     pub layout_codec: Option<Arc<dyn LayoutCodec>>,
+    /// Called on the takeover thread when this server hands itself over, after the new server's `Hello` and before
+    /// the state part (or `Refused`): a test seam that holds the handoff there (`jetty-server-app`'s
+    /// `takeover-faults`). It returns within a bound of its own. `None` in a shipped server: nothing is held.
+    pub takeover_hold: Option<Arc<dyn Fn() + Send + Sync>>,
 }
 
 /// Copies of the descriptors of the locks a server holds for its run: an upgrade sends them to the newer build's
@@ -107,7 +111,8 @@ impl ServerConfig {
     /// `spawner` and applies `settings` at start. Every other field has its
     /// production default; the composition root, a tool or a test sets the
     /// fields it needs: no saved layouts, no shell integration scripts, no
-    /// host name, no context, no agents, no tray helper, no keeper, no reloads, and no locks or layout codec to hand over.
+    /// host name, no context, no agents, no tray helper, no keeper, no reloads, no locks or layout codec to hand over,
+    /// and no takeover hold.
     #[must_use]
     pub fn new(
         store: Box<dyn SessionStore>,
@@ -135,6 +140,7 @@ impl ServerConfig {
             live: crossbeam_channel::never(),
             locks: None,
             layout_codec: None,
+            takeover_hold: None,
         }
     }
 }

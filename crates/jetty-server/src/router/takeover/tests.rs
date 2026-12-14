@@ -26,7 +26,7 @@ fn sync_waits_behind_held_commands_and_detach_passes() {
     use jetty_core::WindowId;
 
     let (tx, _rx) = crossbeam_channel::unbounded();
-    let mut t = Takeover::new(tx, None, None);
+    let mut t = Takeover::new(tx, None, None, None);
     let (w, other) = (WindowId::from(1), WindowId::from(2));
     let text = ClientMsg::Text {
         term: TerminalId(1),
@@ -62,7 +62,7 @@ fn held_text_past_max_paste_drops_the_rest_of_that_window() {
     use jetty_protocol::{MAX_PASTE, WireText};
 
     let (tx, _rx) = crossbeam_channel::unbounded();
-    let mut t = Takeover::new(tx, None, None);
+    let mut t = Takeover::new(tx, None, None, None);
     t.state = TakeoverState::Paused;
     let (w, other) = (WindowId::from(1), WindowId::from(2));
     let paste = |s: String| ClientMsg::Paste {
