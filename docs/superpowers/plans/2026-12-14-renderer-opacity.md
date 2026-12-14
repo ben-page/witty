@@ -373,3 +373,65 @@ unchanged).
       - delete the file, naming its last sha in the commit; land it with `scripts/land.sh`.
 - [ ] Remove the worktree and the `plan/renderer-opacity` branch.
 - [ ] Report: the ledger, the counts, the closed issues and the #86 owner check.
+
+## Ledger of rulings
+
+**Base and counts.** Base `ad473484` (rebased onto `39961f48` before Task 8; main had moved only in `jetty-tray`,
+`jetty-dbus`, `apps/server` and docs). Task 0 gate: cargo Passed: 6210, Failed: 0, Ignored: 40; script tests Passed:
+251, Failed: 0. Gate after the rebase and the final review's fixes: cargo Passed: 6265, Failed: 0, Ignored: 40; script
+tests Passed: 251, Failed: 0. The Untouched command printed nothing after every task (the one deliberate exception is
+the `docs/user` ruling below).
+
+**Pre-flight.** Every line reference re-located as the plan states. `git log aba7ddb1..main` over the plan's paths
+listed one commit, 71b5cf44 (the scratch height read through a getter), which touches no line the plan edits. Both
+in-flight branches (`tab-bar-feedback`, `settings-profiles-editor`) had landed.
+
+**Move counts.**
+- Task 2 (`atlas.rs`): `jetty-render --lib` 122 tests and 8 ignored, before and after. Files: `atlas.rs` 304,
+  `atlas/fonts.rs` 215, `atlas/test_font.rs` 34, `atlas/tests.rs` 224, `atlas/fonts/tests.rs` 307 lines.
+- Task 5 (fake server): `jetty-platform --features x11 --lib x11::` 13 tests before and after (19 with the new ones).
+- Task 7 (`jetty-pty` tests): `--tests -- --list` 146 before and after (149 with the new ones).
+
+**Pixel check (Task 6).** Private `Xvfb :97`, no window manager, lavapipe, `opacity = 0.5`, crisp-dark background
+`#1b1c1f` = (27,28,31), root pixel (640,400):
+1. `main`'s client: (14,14,16), about half the background: the bug reproduces (Xvfb offers no 32-bit visual, yet the
+   default background is drawn dark).
+2. The branch's client: (27,28,31), the scheme's background; its log has "the display does not composite windows;
+   drawing at opacity 1.0".
+3. The branch's client with a stand-in owner of `_NET_WM_CM_S0`: (14,14,16), dark again, and no such log line: the
+   selection drove the decision.
+
+**Fish.** fish 4.9.3 accepts `bind ctrl-x 'commandline -i -- a\x01b\x1bc\x07d\x7fe'`; the test types `: `, 0x18 and
+`\r`.
+
+**Rulings** (what was decided, why, and the cost if wrong):
+- The fake X server's setup takes a screen count, one by default, so the moved hung-server tests keep their bytes; only
+  `the_screen_names_the_selection` asks for two. Cost: none (a test helper).
+- Task 3's over-`u16::MAX` test went back for a fix although the review called it minor: it passed against a
+  truncating cast, and the plan requires that case pinned. Cost: one test commit.
+- Task 5's six minor review items went into one fix round (the untested `only_if_exists`, an avoidable `unsafe` on a
+  dangling handle, a second fake screen for every test, a hard-coded deadline in a doc, a duplicated screen-number
+  conversion, test tidiness). Cost: one commit.
+- Task 6's commit carries a two-line `cfg_attr(not(feature = "x11"), allow(clippy::unnecessary_wraps))` on
+  `compositing_of`, which Task 5's fix round needed for the Windows/macOS clippy step. It was not folded back into
+  Task 5's commit, so that one commit fails `scripts/check.sh` on its own. Cost: a bisect step over that commit.
+- Bash and zsh's control-byte tests wait for the drawn prompt before typing: until the line editor is up, the tty's
+  LNEXT swallows `^V`. The zsh test uses `PS1='%% '` so its prompt does not depend on the user being root. Cost: none.
+- `command_lines` lives in `tests/common/shell.rs`, since a test that stays in `shell_integration.rs` calls it. Cost:
+  none.
+- `docs/user/settings.md`'s sentence calling #84 "a known limit" is deleted, although `docs/user` is on the Untouched
+  list: the list protected the `settings-profiles-editor` branch, which had landed, and the sentence stated a bug this
+  branch fixes. The two #86 wording items (the notice on a display that does not composite, and the opacity row's
+  sentence) stay with the owner, in the #86 comment. Cost: one line.
+- The `--grid` case (Review Focus 4) is worded in the #403 comment as the code behaves: `fit_grid` compares the
+  unclamped `grid_dims` with the target, so a window the window manager lets grow reports a fit while the pane asks
+  for the clamped rows; `fit_grid` stops after `MAX_FIT_ATTEMPTS` only when the window manager refuses the size.
+  Cost: none.
+- A client forced onto X11 under a Wayland session, whose XWayland window manager does not own `_NET_WM_CM_S0`
+  (NOT MEASURED for any compositor), would draw opaque although it could be translucent. It is named in the #86
+  comment rather than filed, as the plan files nothing beyond that comment. Cost: the case is tracked inside #86.
+- ADR-0038's list of the `window-session` exports does not name `compositing`: accepted ADR bodies are records, and
+  `docs/adr` is on the Untouched list. Cost: the owner adds one line.
+
+**Not measured here:** the GPU smoke tests (`scripts/check-ignored.sh`, the owner's); an opaque surface on a
+compositing display (NVIDIA X11), the gap #86 stays open for.
