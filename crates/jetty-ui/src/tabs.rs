@@ -16,8 +16,10 @@
 //! decides what its release means (see [`crate::tab_drag`]).
 //!
 //! No tab is wider than the longest tab (`tabs.max_width_px`), or than the
-//! row when the row is narrower: that cap holds the whole tab, its padding,
-//! tint dot, marker, title and branch label. Its text room (the cap less
+//! row when the row is narrower (Scroll style's strip beside "+ New"; in
+//! Wrap style the bottom row beside "+" and "▾", so the buttons never cover
+//! a tab): that cap holds the whole tab, its padding, tint dot, marker,
+//! title and branch label. Its text room (the cap less
 //! the fixed parts) goes to the title and the label whole when they fit;
 //! else a part that needs at most half keeps its width and the other gets
 //! the rest, or each gets half; then the title keeps at least the whole
@@ -105,7 +107,8 @@ pub struct TabBarCache {
     /// Hash of everything besides the titles that a width depends on.
     font_key: u64,
     /// The longest tab in effect (the setting, or the row's width when
-    /// narrower) the titles and labels were last cut for.
+    /// narrower; see `cache`'s `prepare`) the titles and labels were last
+    /// cut for.
     max_width: f32,
     /// The active tab as of the last frame: a tab is scrolled into view
     /// only in the frame it becomes active.

@@ -155,12 +155,24 @@ impl TabBarCache {
         };
         let measure = measure_font(ui.style());
         let font_key = font_hash(&measure, ui.ctx().pixels_per_point());
-        // No tab runs past the row's edge, whatever the setting.
+        // No tab runs past the row's edge, whatever the setting. In Wrap
+        // style that is the bottom row beside the "+" and "▾" for every
+        // tab: any tab may end the list, alone on that row, and a tab's
+        // width must not change with its place (a row would gain or lose a
+        // tab, resizing every terminal). The tab's gap is in that row too:
+        // the buttons follow it, and the bar's fill under them reaches a
+        // gap to their left. Earlier rows are wider, so no tab is wider
+        // than its row either.
+        let row = if wrap {
+            (last_width - GAP).max(1.0)
+        } else {
+            width
+        };
         self.refresh(
             model.tabs,
             model.decos,
             font_key,
-            model.max_width.min(width),
+            model.max_width.min(row),
             |t| text_width(ui, t, &measure),
             |c| char_width(ui, c, &measure),
         );

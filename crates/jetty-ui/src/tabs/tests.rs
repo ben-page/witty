@@ -1890,12 +1890,24 @@ fn a_tab_is_never_wider_than_the_bar() {
         bar.max_width = 1200.0;
         bar.step(&t, Vec::new());
         bar.step(&t, Vec::new());
+        // The row a tab may fill: Scroll style's strip ends where "+ New"
+        // starts; in Wrap style every tab fits the bottom row beside the
+        // "+" and "▾", wherever it is.
+        let row = if style == TabStyle::Scroll {
+            bar.labeled("New Tab").expect("\"+ New\" is named").left()
+        } else {
+            bar.ui.screen.x - PINNED_W
+        };
         for (i, w) in bar.cache.widths.iter().enumerate() {
-            assert!(w - GAP <= 600.0, "{style:?}: tab {i} is {} wide", w - GAP);
+            assert!(
+                w - GAP <= row + 0.01,
+                "{style:?}: tab {i} is {} wide, its row {row}",
+                w - GAP
+            );
         }
         assert!(
-            bar.rects[0].right() <= 600.0,
-            "{style:?}: {:?}",
+            bar.rects[0].right() <= row + 0.01,
+            "{style:?}: {:?} past {row}",
             bar.rects[0]
         );
         if style == TabStyle::Wrap {
@@ -1903,6 +1915,27 @@ fn a_tab_is_never_wider_than_the_bar() {
             assert!(bar.cache.widths[0] - GAP > TAB_MAX_WIDTH_DEFAULT);
         }
     }
+}
+
+#[test]
+fn in_wrap_style_a_lone_long_last_tab_clears_the_new_buttons() {
+    let t = tabs(&["zsh", &letters(300)]);
+    let mut bar = Bar::new(TabStyle::Wrap, &[]);
+    bar.max_width = 1200.0;
+    settle(&mut bar, &t);
+    assert_eq!(bar.rows(), vec![vec![0], vec![1]], "the long tab is alone");
+    let tab = resting(&bar, 1);
+    for name in ["New tab", "New tab from a profile"] {
+        let b = bar
+            .labeled(name)
+            .unwrap_or_else(|| panic!("{name} is named"));
+        assert!(
+            b.left() >= tab.right(),
+            "{name} {b:?} is drawn over the tab {tab:?}"
+        );
+    }
+    assert_eq!(bar.rects[1], tab, "none of the tab is covered");
+    assert!(marker_slot(tab).right() <= bar.ui.screen.x - PINNED_W);
 }
 
 #[test]
