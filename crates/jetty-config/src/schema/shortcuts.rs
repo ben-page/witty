@@ -46,7 +46,8 @@ pub enum ChordCheck {
 /// chord is [`ChordCheck::Free`]. A [`ShortcutOwner::Profile`] past the list
 /// is checked as a new, unnamed profile at its end.
 ///
-/// `s` is assumed to load clean, as a load's settings always do.
+/// The answer is the loader's only for settings that load clean, as a
+/// load's settings always do; for other settings it may not be.
 #[must_use]
 pub fn check_chord(s: &Settings, owner: ShortcutOwner, chord: &Chord) -> ChordCheck {
     let text = chord_spelling(chord);
@@ -76,6 +77,9 @@ pub fn check_chord(s: &Settings, owner: ShortcutOwner, chord: &Chord) -> ChordCh
 /// Every action binding and every profile's own shortcut in `s` that `menus`
 /// would make a menu chord: actions in [`Action::ALL`] order, then profiles
 /// in list order.
+///
+/// The answer is the loader's only for settings that load clean, as a
+/// load's settings always do; for other settings it may not be.
 #[must_use]
 pub fn menu_chord_holders(s: &Settings, menus: &MenuSettings) -> Vec<(Chord, ShortcutOwner)> {
     held_chords(s)
@@ -86,15 +90,19 @@ pub fn menu_chord_holders(s: &Settings, menus: &MenuSettings) -> Vec<(Chord, Sho
 
 /// Every chord an owner holds in `s`: each action's binding, in
 /// [`Action::ALL`] order, then each profile's own `shortcut`, in list order.
-/// A load's settings always resolve; others that do not give the default
-/// bindings and no profile shortcut.
+/// A load's settings always resolve (a debug build asserts it); others that
+/// do not give the default bindings and no profile shortcut.
 fn held_chords(s: &Settings) -> Vec<(Chord, ShortcutOwner)> {
-    let bindings = keys::bindings(&s.keys).unwrap_or_else(|_| keys::default_bindings());
+    let bindings = keys::bindings(&s.keys);
+    debug_assert!(bindings.is_ok(), "[keys] does not resolve: {bindings:?}");
+    let bindings = bindings.unwrap_or_else(|_| keys::default_bindings());
     let actions = Action::ALL.iter().filter_map(|action| {
         let (chord, _) = bindings.iter().find(|(_, a)| a == action)?;
         Some((chord.clone(), ShortcutOwner::Action(*action)))
     });
-    let own = profiles::own_profile_bindings(&s.profiles).unwrap_or_default();
+    let own = profiles::own_profile_bindings(&s.profiles);
+    debug_assert!(own.is_ok(), "the profile shortcuts do not resolve: {own:?}");
+    let own = own.unwrap_or_default();
     let profiles = own
         .into_iter()
         .map(|(chord, i)| (chord, ShortcutOwner::Profile(i)));

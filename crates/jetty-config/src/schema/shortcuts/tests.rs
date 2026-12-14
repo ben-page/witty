@@ -287,3 +287,15 @@ fn menu_chord_holders_agree_with_the_loader() {
         cleared.load().errors
     );
 }
+
+#[test]
+fn the_default_bindings_hold_no_menu_chord() {
+    // The loader's menu-chord rule reads only `[keys]` lines; the holders
+    // read every binding, defaults included. They agree while no default is
+    // a menu chord.
+    let both = MenuSettings {
+        chord_modifiers: vec![ChordModifier::Ctrl, ChordModifier::Alt],
+        ..MenuSettings::default()
+    };
+    assert_eq!(menu_chord_holders(&Settings::default(), &both), []);
+}
