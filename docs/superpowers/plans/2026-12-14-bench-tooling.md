@@ -511,3 +511,59 @@ exits). Task 9 edits the product spec, which the unlanded `plan/tab-bar-feedback
   Run it on a `main` at or after that sha.
 - [ ] Report the ledger, the counts, and the owner checks left NOT MEASURED: the windowed tray run, and Task 14's
       bench if there was no adapter.
+
+## Ledger of rulings
+
+Base: `7e112d74` (plan start); rebased onto `9d395cc5` before closing (no overlap in `scripts`, `crates/jetty-term`,
+`crates/jetty-render` or the spec). Task 0: `scripts/check.sh` green at the base. Run-all gave Passed: 253, Failed: 0;
+cargo test gave 6334 passed, 0 failed, 40 ignored. `time bash scripts/tests/release-gate.test.sh`: Passed: 41, 12.7 s
+at load 14.7. After Task 1 the two suites took 7.2 s and 6.6 s, run in parallel by run-all. Closing gate after the
+rebase: run-all Passed: 299, Failed: 0; cargo test 6350 passed, 0 failed, 40 ignored; deny ok; the untouched list
+printed nothing.
+
+Pre-flight findings:
+- renderer-opacity landed first and moved the atlas clear to `atlas/fonts.rs:121` (the plan cited `atlas.rs:233`).
+  Task 14 followed the new path, with no behaviour change.
+- vt-handoff landed first: `search_chunk` takes `SearchFrom` and returns `Chunk<_, SearchFrom>`. Task 13 followed that
+  signature. The shims it left are #618, a second landing.
+- gate-health's `run-all.sh` half of #267 had already landed (3257c3b4).
+
+Rulings (deviation, reason, cost if wrong):
+- #618 lands separately after this plan. It edits `crates/jetty-vt`, `crates/jetty-term/src` and `crates/jetty-server`,
+  which this plan's untouched check forbids. Cost: one more `land.sh` run.
+- The reference Alacritty runs on `--config-file /dev/null` with live reload off. That is in bench-idle-mem (the owner's
+  ask) and also in bench-slice's two starts (ruling), with the flags kept in one array, `ALACRITTY_ARGS`. Cost: the
+  slice reference throughput moves to Alacritty's defaults; one revert.
+- Release-gate output quoting: `quote` leaves `,` and `=` bare, so env.txt reads `JETTY_LOG=debug,jetty=trace`, not the
+  plan's `'debug,jetty=trace'`. Cost: one test string.
+- `JETTY_PLATFORM_REDIRECT_CHILD` (read in an inline test module), `VISUAL`, `EDITOR` and `CLAUDE_CONFIG_DIR` are
+  unrecorded, each with its reason. Cost: an agent-idle run with a non-default Claude folder is not flagged; one word to
+  move.
+- Library-read GPU and driver variables are hand-listed in `BINARY_ENV`: `DRI_PRIME`, `MESA_LOADER_DRIVER_OVERRIDE`,
+  `MESA_VK_DEVICE_SELECT`, `VK_ICD_FILENAMES`, `VK_DRIVER_FILES`, `__NV_PRIME_RENDER_OFFLOAD`, `WGPU_BACKEND`, and
+  wgpu's cost and adapter flags (`WGPU_VALIDATION`, `WGPU_DEBUG`, `WGPU_GPU_BASED_VALIDATION`,
+  `WGPU_DISCARD_HAL_LABELS`, `WGPU_ALLOW_UNDERLYING_NONCOMPLIANT_ADAPTER`, `WGPU_STRICT_WEBGPU_COMPLIANCE`,
+  `WGPU_GLES_MINOR_VERSION`, `WGPU_GL_DEBUG_FNS`). #273's aim is anything that can change the numbers, and the scanner
+  cannot see library reads. The Mesa, Vulkan-loader and NVIDIA effects come from their documentation: NOT MEASURED
+  here. Cost: extra names on the first line when set.
+- `JETTY_TRAY` is unrecorded, not in `BINARY_ENV` as the plan said. The gate scripts set it (`jetty_server_start` from
+  `BENCH_TRAY`; the latency probe sets 0), so a caller's value never reaches a measured binary. Cost: one list line.
+- Review Focus 5's quoting also covers bench-slice.sh's and profile-windowed.sh's command strings. A fail-closed scan
+  guards them, and `jetty_config` refuses a control character. Cost: an hour.
+- `TRAY_RUNS` other than 0 or 1 exits 2. `jetty_server_start` refuses a tray without the private bus, and sourcing
+  bench-common clears a caller's `BENCH_BUS`. Release-gate refuses a set `BENCH_TRAY`, and refuses a missing bus daemon
+  when the tray runs, before the build. Cost: an owner who set `BENCH_TRAY` gets a refusal instead of a late exit 2.
+- The idle gate pre-seeds the tray's hint record (`tray`, `notifications`) in its private state, so the "no system
+  tray" notice's 6 s expiry repaint cannot land in the measured window. Cost: one file in a private dir.
+- The search bench's chunk floor is `div_ceil`, not the plan's floor division. The bench's lines are one row each, so a
+  full search takes exactly `ceil(lines / 512)` calls; the floor would pass a search that stopped one chunk early.
+  Cost: the bench panics if its payload ever wraps (its comment says why).
+- Three suites split past 400 lines: release-gate (Task 1), bench-headless out of bench-ab (Task 10) and bench-common
+  (after Tasks 6–9). perf-overnight's suite stayed at 351 lines, so it was not split.
+- Left as they are: preflight maps a non-interrupted 129 or 143 to 2, and a build exiting 129 or 143 without a trapped
+  signal exits 2 (both stop the run, as their headers say); `mark_clean` stays in the atlas-miss bench (the plan asks
+  for it; the epoch bump drives the rebuild).
+
+Owner checks NOT MEASURED here: the windowed tray run on the owner's desktop (no second icon in the real tray), and
+every real gate run (#404). The atlas-miss bench ran on this machine's adapter: `--test prepare/atlas_miss` panicked
+without the clear and passed with it.
