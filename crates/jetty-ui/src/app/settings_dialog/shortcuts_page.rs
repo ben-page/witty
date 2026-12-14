@@ -243,26 +243,9 @@ fn rows(ui: &mut Ui, d: &mut SettingsDialog, editable: bool, chrome: &ChromeColo
     let slot = reset_w(ui);
     let query = shortcut_filter.as_str();
     let mut any = false;
-    // What the user did on a row, carried out once the rows are drawn: ↺
-    // on an action's row, the open question's answer (Replace: `true`), a
-    // recording started.
-    let mut reset = None;
-    let mut answer = None;
-    let mut started = false;
+    let mut did = RowsDid::default();
     for g in action_groups() {
-        // Each row the filter shows: its action, name, chord and chord text.
-        let shown: Vec<(Action, String, Option<&Chord>, String)> = g
-            .actions
-            .iter()
-            .filter_map(|&a| {
-                let chord = position(a)
-                    .and_then(|i| chords.get(i))
-                    .and_then(Option::as_ref);
-                let text = chord.map_or_else(|| "None".to_owned(), chord_text);
-                let name = owner_name(ShortcutOwner::Action(a), base);
-                filter_matches(query, &name, chord, &text).then_some((a, name, chord, text))
-            })
-            .collect();
+        let shown = shown_actions(&g.actions, &chords, base, query);
         if shown.is_empty() {
             continue;
         }
@@ -286,10 +269,10 @@ fn rows(ui: &mut Ui, d: &mut SettingsDialog, editable: bool, chrome: &ChromeColo
                 .map(str::to_owned);
             let chord_column = |ui: &mut Ui| {
                 if reset_slot(ui, slot, editable && chord != default) {
-                    reset = Some(a);
+                    did.reset = Some(a);
                 }
                 if chord_button(ui, recorder, owner, text, editable).clicked() {
-                    started = true;
+                    did.started = true;
                 }
             };
             let has_line = refusal.is_some() || asked.is_some();
@@ -299,7 +282,7 @@ fn rows(ui: &mut Ui, d: &mut SettingsDialog, editable: bool, chrome: &ChromeColo
                     ui.add(Label::new(RichText::new(why).size(SMALL_PT).color(colour)).wrap());
                 } else if let Some(q) = asked {
                     let text = question_text(q, base);
-                    answer = question_line(ui, &text, REPLACE, chrome).or(answer);
+                    did.answer = question_line(ui, &text, REPLACE, chrome).or(did.answer);
                 }
             };
             shortcut_row(ui, &row, chrome, chord_column, has_line.then_some(under));
@@ -318,13 +301,53 @@ fn rows(ui: &mut Ui, d: &mut SettingsDialog, editable: bool, chrome: &ChromeColo
             ui.label(RichText::new("No shortcuts match.").color(chrome.dim));
         });
     }
-    if started {
-        // Starting another recording closes an open question.
+    carry_out(d, &did)
+}
+
+/// What the user did on the action rows in a frame, carried out once they
+/// are drawn ([`carry_out`]).
+#[derive(Default)]
+struct RowsDid {
+    /// ↺ on this action's row.
+    reset: Option<Action>,
+    /// The open question's answer (Replace: `true`).
+    answer: Option<bool>,
+    /// A recording started.
+    started: bool,
+}
+
+/// The rows of `actions` the filter `query` shows, each with its name, its
+/// chord in the draft (`chords`, in [`Action::ALL`] order, over `base`)
+/// and the chord's text.
+fn shown_actions<'c>(
+    actions: &[Action],
+    chords: &'c [Option<Chord>],
+    base: &Settings,
+    query: &str,
+) -> Vec<(Action, String, Option<&'c Chord>, String)> {
+    actions
+        .iter()
+        .filter_map(|&a| {
+            let chord = position(a)
+                .and_then(|i| chords.get(i))
+                .and_then(Option::as_ref);
+            let text = chord.map_or_else(|| "None".to_owned(), chord_text);
+            let name = owner_name(ShortcutOwner::Action(a), base);
+            filter_matches(query, &name, chord, &text).then_some((a, name, chord, text))
+        })
+        .collect()
+}
+
+/// Carries out `did`: a recording started closes the open question; ↺
+/// offers the action its default; an answer closes the question, and
+/// Replace carries it out. Whether the draft changed.
+fn carry_out(d: &mut SettingsDialog, did: &RowsDid) -> bool {
+    if did.started {
         d.take_question();
     }
-    if let Some(a) = reset {
+    if let Some(a) = did.reset {
         offer(d, ShortcutOwner::Action(a), default_chord(a))
-    } else if let Some(yes) = answer {
+    } else if let Some(yes) = did.answer {
         let q = d.take_question();
         yes && q.is_some_and(|q| replace(d, &q))
     } else {
