@@ -44,7 +44,9 @@ pub enum ChordCheck {
 /// `[keys]` problem or the menu chord it would be; for a profile, its
 /// `shortcut` problem or the menu chord it would be. The loader's message
 /// names the line first (`key binding: new_tab = "tab": `, `profile
-/// "Notes": `); the reason leaves that out.
+/// "Notes": `); the reason leaves that out. A menu chord's reason is the
+/// same bare text for an action and a profile (`alt+t opens the Tab menu
+/// …`).
 /// [`ChordCheck::Taken`] names the other owner whose own chord it is: an
 /// action's binding or a profile's own `shortcut` (a profile's automatic
 /// Ctrl+Shift+N gives way, so it is never taken). The owner's own current
