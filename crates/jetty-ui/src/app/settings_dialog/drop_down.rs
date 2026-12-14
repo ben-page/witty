@@ -87,12 +87,18 @@ pub(super) fn pick_name<'a>(
 /// height.
 pub(super) fn row_height(ui: &Ui) -> f32 {
     let style = ui.style();
-    let font = FontSelection::from(TextStyle::Body).resolve(style);
-    let font = style.override_font_id.clone().unwrap_or(font);
+    let font = row_font(style);
     let ppp = ui.ctx().pixels_per_point();
     let text = ui.fonts_mut(|f| f.row_height(&font)).round_to_pixels(ppp);
     let padding = Margin::from(style.spacing.button_padding).sum().y;
     (text + padding).max(style.spacing.interact_size.y)
+}
+
+/// The font a popup row's text is laid out in: the body font, unless the
+/// style overrides every font.
+fn row_font(style: &egui::Style) -> egui::FontId {
+    let font = FontSelection::from(TextStyle::Body).resolve(style);
+    style.override_font_id.clone().unwrap_or(font)
 }
 
 /// The rows of `list` in a drop-down's popup, each one line `row_h` high.
@@ -161,12 +167,12 @@ fn name_rows<'a>(
     picked
 }
 
-/// The row of `list` with the widest name in the button font, remembered
-/// for the list, font and scale it was measured for.
+/// The row of `list` with the widest name in the rows' font ([`row_font`]),
+/// remembered for the list, font and scale it was measured for.
 fn widest_row<'a>(ui: &Ui, list: impl Iterator<Item = &'a str> + Clone) -> Option<usize> {
     use std::hash::{Hash, Hasher};
     let id = ui.scope_id().with("jetty-widest-row");
-    let font = egui::TextStyle::Button.resolve(ui.style());
+    let font = row_font(ui.style());
     let mut h = std::collections::hash_map::DefaultHasher::new();
     font.hash(&mut h);
     ui.ctx().pixels_per_point().to_bits().hash(&mut h);

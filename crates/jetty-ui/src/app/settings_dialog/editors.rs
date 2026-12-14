@@ -152,6 +152,9 @@ pub(super) fn list_rows<T>(
                                 .on_hover_text(says)
                                 .on_disabled_hover_text(says);
                             // The glyph alone names nothing to a screen reader.
+                            // On a click egui's Button has already sent its own
+                            // `Clicked` ("×"); this one follows, and the
+                            // accessibility node keeps the last label.
                             resp.widget_info(|| {
                                 let label = format!("{says} {item_name}");
                                 WidgetInfo::labeled(Role::Button, enabled, label)
