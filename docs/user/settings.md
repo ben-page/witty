@@ -359,9 +359,8 @@ See [The Overview, notifications and the tray](notifications-and-tray.md).
 ## `[keys]`
 
 Maps an action name to a chord, such as `new_tab = "ctrl+shift+t"`. Settings > Shortcuts edits it: click a chord and
-press the new one. Defaults, actions
-and chord syntax are in [keyboard](keyboard.md). Empty by default. `toggle_jetty_mode` is `ctrl+shift+l` unless you
-rebind it; `menu_mode` has no chord until you bind one.
+press the new one. Defaults, actions and chord syntax are in [keyboard](keyboard.md). Empty by default.
+`toggle_jetty_mode` is `ctrl+shift+l` unless you rebind it; `menu_mode` has no chord until you bind one.
 
 ## `[[profiles]]`
 
