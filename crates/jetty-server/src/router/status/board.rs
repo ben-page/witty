@@ -267,19 +267,27 @@ impl StatusBoard {
 /// Tells the engines that a connection now shows `new` instead of `old`. A
 /// terminal it stops showing stays visible while `elsewhere` says another
 /// connection shows it: a window (a tab moved between windows may be shown
-/// by its new window first) or a preview.
+/// by its new window first) or a preview. Returns the terminals whose status,
+/// message or title changed, each once (a due timer fires on the way): the
+/// caller tells the views that show them.
 pub(super) fn publish_visibility(
     status: &mut StatusBoard,
     elsewhere: impl Fn(TerminalId) -> bool,
     (old, new): (&[TerminalId], &[TerminalId]),
     now: Duration,
-) {
-    for t in old.iter().filter(|t| !new.contains(t) && !elsewhere(**t)) {
-        status.apply(*t, StatusInput::Visible(false), now);
+) -> Vec<TerminalId> {
+    let hidden = old
+        .iter()
+        .filter(|t| !new.contains(t) && !elsewhere(**t))
+        .map(|t| (*t, false));
+    let shown = new.iter().filter(|t| !old.contains(t)).map(|t| (*t, true));
+    let mut changed = Vec::new();
+    for (t, visible) in hidden.chain(shown) {
+        if status.apply(t, StatusInput::Visible(visible), now) && !changed.contains(&t) {
+            changed.push(t);
+        }
     }
-    for t in new.iter().filter(|t| !old.contains(t)) {
-        status.apply(*t, StatusInput::Visible(true), now);
-    }
+    changed
 }
 
 #[cfg(test)]
@@ -336,6 +344,45 @@ mod tests {
         publish_visibility(&mut board, |_| false, (&[t], &[]), now);
         board.apply(t, StatusInput::Output, now);
         assert_eq!(board.status(t), Status::NewOutput);
+    }
+
+    /// State as `statuses_count_from_the_epoch` (`tracker.rs`): a program in
+    /// front, output from 0 s to 3 s, so the quiet timer is due at 33 s.
+    #[test]
+    fn publishing_visibility_returns_the_terminals_a_due_timer_changed() {
+        let secs = Duration::from_secs;
+        let mut board = StatusBoard::new(StatusThresholds::default());
+        let (t, both, unchanged) = (
+            TerminalId::from(1),
+            TerminalId::from(2),
+            TerminalId::from(3),
+        );
+        for id in [t, both] {
+            board.register(id, Duration::ZERO);
+            board.apply(id, StatusInput::ForegroundShell(false), Duration::ZERO);
+            for s in 0..=3 {
+                board.apply(id, StatusInput::Output, secs(s));
+            }
+            assert_eq!(board.status(id), Status::NewOutput, "hidden, so new");
+        }
+        // Already shown: publishing it shown again changes nothing.
+        board.register(unchanged, Duration::ZERO);
+        publish_visibility(&mut board, |_| false, (&[], &[unchanged]), secs(1));
+
+        let changed = publish_visibility(
+            &mut board,
+            |_| false,
+            (&[both], &[t, both, unchanged]),
+            secs(40),
+        );
+        assert_eq!(changed, [t], "only the terminal whose timer fired");
+        assert_eq!(board.status(t), Status::GoneQuiet);
+        assert_eq!(
+            board.status(both),
+            Status::NewOutput,
+            "in both sets: not applied"
+        );
+        assert_eq!(board.status(unchanged), Status::Idle);
     }
 
     #[test]

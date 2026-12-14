@@ -143,15 +143,16 @@ impl StatusTracker {
     }
 
     /// A connection now shows `new` instead of `old`, at `now`
-    /// (`publish_visibility`).
+    /// (`publish_visibility`), which returns the terminals whose status,
+    /// message or title that changed.
     pub(in crate::router) fn publish_visibility(
         &mut self,
         elsewhere: impl Fn(TerminalId) -> bool,
         sets: (&[TerminalId], &[TerminalId]),
         now: Instant,
-    ) {
+    ) -> Vec<TerminalId> {
         let now = self.since_start(now);
-        publish_visibility(&mut self.board, elsewhere, sets, now);
+        publish_visibility(&mut self.board, elsewhere, sets, now)
     }
 
     /// When the poll after one at `now` is due: `busy_poll` later. The loop

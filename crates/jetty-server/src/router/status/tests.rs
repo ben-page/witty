@@ -6,10 +6,10 @@ use std::time::Duration;
 use jetty_core::{
     ReportState, Status, StatusInput, StatusReport, TerminalId, UnixSeconds, WindowId, WorkspaceId,
 };
-use jetty_protocol::AttentionView;
+use jetty_protocol::{AttentionView, ClientMsg, ServerMsg, StatusView};
 
-use crate::router::Router;
 use crate::router::test_support::{RouterHarness, router};
+use crate::router::{Router, RouterMsg};
 
 /// A router whose window `w` holds a workspace with `n` terminals (one
 /// per tab), each registered on the status board.
@@ -154,5 +154,53 @@ fn a_full_reset_drops_the_programs_status_and_frees_the_bell() {
         h.r.status.board().status(t),
         Status::NeedsYou,
         "the bell attracts with no live record"
+    );
+}
+
+/// Window 1's terminal, a program in front printing for 3 s on each poll, and
+/// the poll parked an hour away: whatever a later message changes, no poll
+/// or timer turn sends it.
+fn busy_program(h: &mut RouterHarness) -> TerminalId {
+    h.attach(1, jetty_protocol::AttachTo::Default);
+    let t = h.r.connections.terms_of(WindowId::from(1))[0];
+    let poll = h.r.intervals.busy_poll;
+    let ms = |d: Duration| u64::try_from(d.as_millis()).expect("a poll in range");
+    let shell = h.r.terminals.get(t).expect("its terminal").shell_pid();
+    let program = h.terminal(t);
+    program.set_foreground(Some(shell + 1));
+    let mut at = ms(poll);
+    while at <= 3_000 {
+        program.output(b"x");
+        h.tick(RouterHarness::at(at));
+        at += ms(poll);
+    }
+    h.next_poll = RouterHarness::at(3_600_000).at;
+    t
+}
+
+/// The first `Workspace` of `sent` whose first tab shows `status`.
+fn sent_tab_status(sent: &[ServerMsg], status: StatusView) -> bool {
+    sent.iter()
+        .any(|m| matches!(m, ServerMsg::Workspace(v) if v.tabs[0].status == status))
+}
+
+/// A window's overview subscription hides its panes, and that fires the
+/// quiet timer of a program that stopped printing 30 s ago: the message runs
+/// before the turn's `tick_status` (`serve.rs`), so the window's tab is sent
+/// by the message's own turn or not at all.
+#[test]
+fn a_timer_a_subscription_fires_reaches_the_windows_tab() {
+    let mut h = RouterHarness::new(crate::router::test_support::config());
+    let t = busy_program(&mut h);
+    let _ = h.sent(1);
+    let at = RouterHarness::at(40_000);
+    h.msg(
+        RouterMsg::FromClient(WindowId::from(1), ClientMsg::SubscribeOverview { on: true }),
+        at,
+    );
+    assert_eq!(h.r.status.board().status(t), Status::GoneQuiet);
+    assert!(
+        sent_tab_status(&h.sent(1), StatusView::GoneQuiet),
+        "window 1 was not sent the GoneQuiet tab"
     );
 }

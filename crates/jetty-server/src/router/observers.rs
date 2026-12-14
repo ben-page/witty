@@ -27,6 +27,7 @@ use super::Router;
 use super::connections::{Connection, Role};
 use super::launch::{model_launch, path_of};
 use super::overview_actions::is_row_action;
+use super::view_pace::ViewCause;
 use crate::client::ClientLink;
 use jetty_protocol::convert::session_views;
 
@@ -353,9 +354,10 @@ impl Router {
         if on {
             // Only what counts as shown changes: its session streams the same.
             let change = self.connections.sync_visibility(w);
-            self.publish_shown(w, &change);
+            let changed = self.publish_shown(w, &change);
             self.stream(w, &change);
             self.want_fresh_overview(w);
+            self.status_changed(&changed, ViewCause::Immediate);
         } else {
             // Publishes its panes as shown, with the preview gone.
             self.set_preview(w, None);
@@ -382,10 +384,11 @@ impl Router {
         }
         self.connections.set_preview(w, term);
         let change = self.connections.sync_visibility(w);
-        self.publish_shown(w, &change);
+        let changed = self.publish_shown(w, &change);
         self.stream(w, &change);
         // Whether someone looks at it may have changed.
         self.overview.mark_stale();
+        self.status_changed(&changed, ViewCause::Immediate);
     }
 
     /// Terminal `t` ended: no connection previews it any more.

@@ -9,6 +9,7 @@ use jetty_protocol::{AttachTo, ServerMsg};
 use super::Router;
 use super::connections::{Connection, Role, Shows};
 use super::launch::{model_launch, path_of};
+use super::view_pace::ViewCause;
 use crate::client::ClientLink;
 
 impl Router {
@@ -192,8 +193,10 @@ impl Router {
         self.view_pace.forget(w);
         self.terminals.stop_streaming(&c.link.damage, c.streamed());
         let elsewhere = self.connections.shown_elsewhere(w);
-        self.status
+        let changed = self
+            .status
             .publish_visibility(elsewhere, (c.shown(), &[]), self.now.at);
+        self.status_changed(&changed, ViewCause::Immediate);
     }
 
     /// The turn's detach point: lets every connection marked overflowed go,

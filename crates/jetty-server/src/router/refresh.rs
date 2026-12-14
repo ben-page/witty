@@ -20,13 +20,23 @@ impl Router {
     /// terminal output marks the Overview stale from output, so it is paced
     /// as the view is.
     pub(super) fn refresh_by(&mut self, ws: WorkspaceId, cause: ViewCause) {
+        let changed = self.send_view(ws, cause);
+        // After the view: the window refreshed is not refreshed twice, and
+        // the others hear of a status its visibility change fired.
+        self.status_changed(&changed, ViewCause::Immediate);
+    }
+
+    /// The view of [`refresh_by`](Self::refresh_by), without the statuses
+    /// its visibility change fired: those terminals are returned for the
+    /// caller to pass to `status_changed`.
+    fn send_view(&mut self, ws: WorkspaceId, cause: ViewCause) -> Vec<TerminalId> {
         // Titles that follow a folder change through here without `apply`.
         self.overview.mark_stale_by(cause);
         let Some(wk) = self.model.workspace(ws) else {
-            return;
+            return Vec::new();
         };
         let Some(w) = wk.shown_in else {
-            return;
+            return Vec::new();
         };
         // The active tab's terminals, plus the scratch while it is shown.
         let mut visible = wk
@@ -35,20 +45,20 @@ impl Router {
             .map_or_default(|t| t.layout.terminals());
         visible.extend(wk.scratch.iter().filter(|s| s.shown).map(|s| s.terminal));
         let Some(s) = self.connections.shows(w) else {
-            return;
+            return Vec::new();
         };
         let reshown = visible != s.visible();
         self.connections.set_visible(w, visible);
         let change = self.connections.sync_visibility(w);
         // Before the view, so a status timer this lets fire is in it.
-        self.publish_shown(w, &change);
+        let changed = self.publish_shown(w, &change);
         // Before the view too: a terminal the view drops but the window
         // still previews is not consumed by it once the view can be written
         // (see `Terminals::route`).
         self.route_damage(w, &change);
         let (Some(wk), Some(c)) = (self.model.workspace(ws), self.connections.get_mut(w)) else {
             self.show_streamed(w, &change);
-            return;
+            return changed;
         };
         let Connection {
             link,
@@ -57,7 +67,7 @@ impl Router {
         } = c
         else {
             self.show_streamed(w, &change);
-            return;
+            return changed;
         };
         let terminals = &self.terminals;
         let inputs = ViewInputs {
@@ -83,14 +93,23 @@ impl Router {
         if reshown {
             self.poll_busy(w);
         }
+        changed
     }
 
     /// Tells the status engines what connection `w` stopped and started
-    /// counting as shown (see `connections::shown_set`).
-    pub(super) fn publish_shown(&mut self, w: WindowId, change: &VisibilityChange) {
+    /// counting as shown (see `connections::shown_set`). Returns the
+    /// terminals whose status, message or title that changed (a timer that
+    /// fired while they were hidden): the caller passes them to
+    /// `status_changed` after its own view, so `w` is not refreshed twice.
+    #[must_use]
+    pub(super) fn publish_shown(
+        &mut self,
+        w: WindowId,
+        change: &VisibilityChange,
+    ) -> Vec<TerminalId> {
         let elsewhere = self.connections.shown_elsewhere(w);
         let sets = (&change.old.shown[..], &change.new.shown[..]);
-        self.status.publish_visibility(elsewhere, sets, self.now.at);
+        self.status.publish_visibility(elsewhere, sets, self.now.at)
     }
 
     /// Makes connection `w`'s session stream what `change` gives, with its
