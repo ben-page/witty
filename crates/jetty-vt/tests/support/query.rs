@@ -7,8 +7,8 @@
 )]
 
 use jetty_vt::{
-    CaseMode, Direction, PatternKind, Point, Position, QueryError, Search, SearchStep, Terminal,
-    TextProgress, TextRange, TextShape,
+    CaseMode, Direction, PatternKind, Point, Position, QueryError, Search, SearchFrom, SearchStep,
+    Terminal, TextProgress, TextRange, TextShape,
 };
 
 /// The position of the cell at (`row`, `col`).
@@ -53,15 +53,22 @@ pub fn find(
     direction: Direction,
 ) -> Option<((i64, u16), (i64, u16))> {
     let search = Search::new(pattern, kind, case).expect("the pattern compiles");
-    let mut from = p(t, from.0, from.1);
+    find_from(t, &search, SearchFrom::At(p(t, from.0, from.1)), direction)
+}
+
+/// The first match of `search` from `from` in `direction`, searched 64 rows at a time.
+pub fn find_from(
+    t: &Terminal,
+    search: &Search,
+    from: SearchFrom,
+    direction: Direction,
+) -> Option<((i64, u16), (i64, u16))> {
+    let mut from = from;
     loop {
-        match t
-            .search(&search, from, direction, 64)
-            .expect("from is held")
-        {
+        match t.search(search, from, direction, 64).expect("from is held") {
             SearchStep::Found(r) => return Some(range(t, r)),
             SearchStep::NotFound => return None,
-            SearchStep::More(next) => from = next,
+            SearchStep::More(next) => from = SearchFrom::At(next),
         }
     }
 }

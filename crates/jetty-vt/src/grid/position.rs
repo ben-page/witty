@@ -102,20 +102,29 @@ impl Grid {
     /// Where the text at `at` is now; `None` when it was evicted or cleared, or is not written yet. An offset past
     /// the end of its line is on the line's last row, in the last column it can be.
     pub(crate) fn locate(&self, at: LineOffset) -> Option<Point> {
+        self.locate_past(at).map(|(point, _)| point)
+    }
+
+    /// Like [`locate`](Self::locate), and whether `at` lies past its row's last cell: true when the column was
+    /// clamped to the last one.
+    pub(crate) fn locate_past(&self, at: LineOffset) -> Option<(Point, bool)> {
         let last_col = self.size.cols().saturating_sub(1);
         let column = |start: LineOffset| {
             u16::try_from(at.offset.saturating_sub(start.offset))
-                .map_or(last_col, |c| c.min(last_col))
+                .ok()
+                .filter(|&col| col <= last_col)
+                .map_or((last_col, true), |col| (col, false))
+        };
+        let point = |row, start| {
+            let (col, past) = column(start);
+            (Point { row, col }, past)
         };
         match self.history.find(at) {
             HistoryHit::Gone => None,
             HistoryHit::Row(index) => {
                 let start = self.history.row_start(index)?;
                 let row = i64::try_from(index).ok()? - i64::try_from(self.history.len()).ok()?;
-                Some(Point {
-                    row,
-                    col: column(start),
-                })
+                Some(point(row, start))
             }
             HistoryHit::Later => self.live_starts().zip(0_u16..).zip(&self.rows).find_map(
                 |((start, row_index), row)| {
@@ -123,10 +132,7 @@ impl Grid {
                     let holds = at.line == start.line
                         && at.offset >= start.offset
                         && (!row.wraps() || at.offset < next.offset);
-                    holds.then(|| Point {
-                        row: i64::from(row_index),
-                        col: column(start),
-                    })
+                    holds.then(|| point(i64::from(row_index), start))
                 },
             ),
         }

@@ -76,10 +76,15 @@ impl Screens {
 
     /// The point `position` is at now; `None` when its text is gone or it is on the inactive screen.
     pub(crate) fn locate(&self, position: Position) -> Option<Point> {
+        self.locate_past(position).map(|(point, _)| point)
+    }
+
+    /// Like [`locate`](Self::locate), and whether `position` lies past its row's last cell.
+    pub(crate) fn locate_past(&self, position: Position) -> Option<(Point, bool)> {
         if position.screen() != self.active {
             return None;
         }
-        self.active().grid.locate(position.at())
+        self.active().grid.locate_past(position.at())
     }
 
     /// Back to two blank screens with the primary active (RIS), in place and at the same size. Line numbers keep

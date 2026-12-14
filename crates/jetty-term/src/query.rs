@@ -6,7 +6,7 @@
 use jetty_core::{RawLink, detect_link};
 use jetty_protocol::{Pos, PosRange, SearchQuery, SpanKind};
 use jetty_vt::{
-    CellKind, LineText, Point, Position, RangeStep, SearchStep, TextProgress, TextShape,
+    CellKind, LineText, Point, Position, RangeStep, SearchFrom, SearchStep, TextProgress, TextShape,
 };
 
 use crate::events::cwd;
@@ -292,9 +292,12 @@ impl TermState {
         from: Pos,
         budget: usize,
     ) -> Result<Chunk<Option<PosRange>>, QueryError> {
-        let step = self
-            .term
-            .search(&search.inner, from_wire(from), search.direction, budget)?;
+        let step = self.term.search(
+            &search.inner,
+            SearchFrom::At(from_wire(from)),
+            search.direction,
+            budget,
+        )?;
         Ok(match step {
             SearchStep::Found(range) => Chunk::Done(Some(range_of(range))),
             SearchStep::More(at) => Chunk::More(to_wire(at)),

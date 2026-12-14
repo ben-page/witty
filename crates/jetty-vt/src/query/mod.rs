@@ -10,7 +10,7 @@ mod text;
 
 pub use line_text::LineText;
 pub use links::LinkAt;
-pub use search::{CaseMode, PatternKind, RangeStep, Search, SearchError, SearchStep};
+pub use search::{CaseMode, PatternKind, RangeStep, Search, SearchError, SearchFrom, SearchStep};
 pub use spans::{Span, SpanKind};
 pub use text::{TextProgress, TextShape};
 
@@ -57,10 +57,15 @@ pub enum QueryError {
 
 /// Where `position` is on the active screen now.
 fn active_point(screens: &Screens, position: Position) -> Result<Point, QueryError> {
+    active_point_past(screens, position).map(|(point, _)| point)
+}
+
+/// Where `position` is on the active screen now, and whether it lies past its row's last cell.
+fn active_point_past(screens: &Screens, position: Position) -> Result<(Point, bool), QueryError> {
     if position.screen() != screens.kind() {
         return Err(QueryError::OtherScreen);
     }
-    screens.locate(position).ok_or(QueryError::Stale)
+    screens.locate_past(position).ok_or(QueryError::Stale)
 }
 
 /// The position of `point` on the active screen.

@@ -7,6 +7,9 @@ mod common;
 #[path = "support/query.rs"]
 mod support;
 
+#[path = "search/edges.rs"]
+mod edges;
+
 use common::{fed, feed, terminal_with_scrollback};
 use support::{at, p};
 

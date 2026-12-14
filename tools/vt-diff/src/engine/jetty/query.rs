@@ -1,8 +1,8 @@
 //! Case-format queries answered through jetty-vt's public query API.
 
 use jetty_vt::{
-    Direction, PatternKind, Point, Position, QueryError, Search, SearchStep, TextProgress,
-    TextRange, TextShape,
+    Direction, PatternKind, Point, Position, QueryError, Search, SearchFrom, SearchStep,
+    TextProgress, TextRange, TextShape,
 };
 
 use super::{JettyVt, QUERY_BUDGET};
@@ -65,7 +65,7 @@ pub(super) fn answer(engine: &JettyVt, query: &Query) -> Option<QueryResult> {
             };
             let mut from = position(from)?;
             loop {
-                match term.search(&search, from, direction, QUERY_BUDGET) {
+                match term.search(&search, SearchFrom::At(from), direction, QUERY_BUDGET) {
                     Ok(SearchStep::More(next)) => from = next,
                     Ok(SearchStep::Found(found)) => break Ok(range(found)),
                     Ok(_) => break Ok(Some(QueryResult::None)),

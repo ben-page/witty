@@ -13,7 +13,7 @@ pub(crate) use self::driver::search;
 pub use self::range::RangeStep;
 pub(crate) use self::range::search_range;
 use super::TextRange;
-use crate::grid::Position;
+use crate::grid::{Position, ScreenKind};
 
 /// How a pattern is read.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -159,6 +159,23 @@ fn escape_literal(pattern: &str) -> String {
     escaped
 }
 
+/// Where a search starts.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SearchFrom {
+    /// At a position, which the search excludes. A position past its row's last cell is after that cell, so a
+    /// backward search includes the cell.
+    At(Position),
+    /// At an edge of a screen's text, outside it: before the screen's oldest cell going forward and after its
+    /// newest going backward, so the search includes that cell.
+    Edge(ScreenKind),
+}
+
+impl From<Position> for SearchFrom {
+    fn from(position: Position) -> Self {
+        SearchFrom::At(position)
+    }
+}
+
 /// How far a search got.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SearchStep {
@@ -166,7 +183,7 @@ pub enum SearchStep {
     Found(TextRange),
     /// There is no match in the direction searched.
     NotFound,
-    /// The row budget ran out; call again from this position.
+    /// The row budget ran out; call again [`At`](SearchFrom::At) this position.
     More(Position),
 }
 

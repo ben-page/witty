@@ -37,7 +37,7 @@ pub use grid::{
 pub use input::{Key, KeyEvent, KeyKind, Modifiers, MouseButton, MouseEvent, MouseKind, NamedKey};
 pub use query::{
     CaseMode, Direction, LineText, LinkAt, PatternKind, QueryError, RangeStep, Search, SearchError,
-    SearchStep, Span, SpanKind, TextProgress, TextRange, TextShape,
+    SearchFrom, SearchStep, Span, SpanKind, TextProgress, TextRange, TextShape,
 };
 pub use state::{
     AnsiMode, CursorShape, DecMode, Keypad, KittyFlags, Modes, ModifyOtherKeys, MouseEncoding,

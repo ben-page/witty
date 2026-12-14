@@ -11,8 +11,8 @@ use crate::input::{self, KeyEvent, MouseEvent};
 use crate::ops::{self, Ctx};
 use crate::parser::Parser;
 use crate::query::{
-    self, Direction, LineText, LinkAt, QueryError, RangeStep, Search, SearchStep, Span, SpanKind,
-    TextProgress, TextRange, TextShape,
+    self, Direction, LineText, LinkAt, QueryError, RangeStep, Search, SearchFrom, SearchStep, Span,
+    SpanKind, TextProgress, TextRange, TextShape,
 };
 use crate::state::{CursorShape, DecMode, KittyFlags, Modes, State};
 use crate::state_vt;
@@ -282,19 +282,21 @@ impl Terminal {
         query::text(&self.state.screens, from, to, shape, budget, out)
     }
 
-    /// Looks for `search` from `from` in `direction`, visiting at most `budget` rows.
+    /// Looks for `search` from `from` in `direction`, visiting at most `budget` rows. A [`Position`] is
+    /// [`SearchFrom::At`] it.
     ///
     /// # Errors
     ///
-    /// [`QueryError`] when `from` is stale or on the other screen.
+    /// [`QueryError::Stale`] when an [`At`](SearchFrom::At) position's text is gone, and
+    /// [`QueryError::OtherScreen`] when `from` is on the screen that is not active.
     pub fn search(
         &self,
         search: &Search,
-        from: Position,
+        from: impl Into<SearchFrom>,
         direction: Direction,
         budget: usize,
     ) -> Result<SearchStep, QueryError> {
-        query::search(&self.state.screens, search, from, direction, budget)
+        query::search(&self.state.screens, search, from.into(), direction, budget)
     }
 
     /// Appends to `out` every match of `search` that starts from `from` to `to`, both included, in text order,
