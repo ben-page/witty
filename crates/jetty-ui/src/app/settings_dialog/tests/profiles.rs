@@ -460,6 +460,35 @@ fn a_reload_clash_shows_its_note() {
 }
 
 #[test]
+fn a_reload_that_undoes_the_open_profile_s_edit_says_so_on_its_page() {
+    let note = "config.toml changed \"Box\"; your changes to it were undone.";
+    let mut app = page_app(base(), "Box");
+    let d = the_dialog(&mut app);
+    let id = d.profile_page.expect("Box's page");
+    let mut edited = d.draft.profiles().list()[2].clone();
+    edited.shortcut = Some("ctrl+shift+j".into());
+    assert!(d.draft.set_profile(id, edited));
+    let mut new = base();
+    new.profiles[1].shortcut = Some("ctrl+shift+j".into());
+    app.on_settings_loaded(new, &[]);
+    let out = frame(&mut app);
+    assert!(in_pane(&app, &out, BACK), "still Box's page");
+    assert!(in_pane(&app, &out, note), "the note on the page");
+    let (_, at) = text(&out, note);
+    assert!(at.top() >= text(&out, BACK).1.bottom(), "under the heading");
+    assert!(
+        at.bottom() <= text(&out, "Name").1.top(),
+        "above the fields"
+    );
+    // A key press moves nothing: the note stays until the list changes.
+    let icon = text(&out, "Icon").1.top();
+    let out = type_into(&mut app, "Name", vec![Event::Text("x".into())]);
+    assert_eq!(names(&mut app), ["Shell", "Notes", "Boxx"]);
+    assert!(in_pane(&app, &out, note), "the note stays");
+    assert_eq!(text(&out, "Icon").1.top(), icon, "the fields stay");
+}
+
+#[test]
 fn the_search_finds_the_profiles_page() {
     for query in ["profile", "launch"] {
         let mut app = ClientApp::for_test();

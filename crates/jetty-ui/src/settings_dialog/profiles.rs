@@ -67,8 +67,9 @@ pub(crate) struct ProfilesDraft {
     rows: Vec<Row>,
     /// The id the next new row gets.
     next_id: u32,
-    /// Why a reload undid edits; they clear on the user's next change to
-    /// the list.
+    /// Why a reload undid edits; they clear on the user's next add,
+    /// duplicate, move or delete, never on a field's edit, so a key press
+    /// on a profile's page never moves the fields under them.
     notes: Vec<String>,
 }
 
@@ -191,7 +192,6 @@ impl ProfilesDraft {
             return false;
         }
         self.now[i] = p;
-        self.notes.clear();
         true
     }
 

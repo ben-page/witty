@@ -133,11 +133,27 @@ fn dots_mark_new_edited_and_moved_rows() {
 }
 
 #[test]
-fn a_user_change_clears_the_notes() {
+fn a_change_to_the_list_clears_the_notes_and_a_field_edit_does_not() {
+    let note = || vec!["a note".to_owned()];
+    // A field's edit is a key press on a profile's page: the notes above
+    // the fields stay, so nothing moves.
     let mut d = draft();
-    d.notes.push("a note".into());
+    d.notes = note();
     assert!(change(&mut d, 0, |p| p.icon = Some("S".into())));
-    assert_eq!(d.notes(), [] as [String; 0]);
+    assert_eq!(d.notes(), note());
+    let id = d.id_at(0).expect("a row");
+    for list_change in [
+        |d: &mut ProfilesDraft, _| assert!(d.move_row(ListOp::Down(0))),
+        |d: &mut ProfilesDraft, _| {
+            d.add();
+        },
+        |d: &mut ProfilesDraft, id| assert!(d.duplicate(id).is_some()),
+    ] {
+        let mut d = draft();
+        d.notes = note();
+        list_change(&mut d, id);
+        assert_eq!(d.notes(), [] as [String; 0]);
+    }
 }
 
 #[test]
