@@ -10,6 +10,11 @@
 //! its release reaches the program or starts a selection. The scratch
 //! terminal, when shown, is the topmost pane.
 //!
+//! A release the window does not see (a lost release, a focus loss, a dialog
+//! or the Overview over the panes) ends every drag and releases every held
+//! press as the release would; a focus loss counts where its event falls
+//! among the presses.
+//!
 //! `report` holds the mouse reports sent to programs and the release of held
 //! presses; `hit` the hit tests (the layer, pane, separator and cell under the
 //! pointer).
@@ -45,24 +50,19 @@ impl ClientApp {
                 REPORTED_BUTTONS.map(|b| i.pointer.button_down(b)),
             )
         });
-        let focus_lost = self
-            .events
-            .iter()
-            .any(|e| matches!(e, Event::WindowFocused(false)));
         let covered = covers_panes(self.input_owner());
-        self.release_lost_presses(down, covered || focus_lost, mods);
+        self.release_lost_presses(down, covered, mods);
         if covered {
-            self.end_drags();
+            self.end_drags_as_released();
             self.drop_link_hover();
             return;
         }
-        // A lost release or lost focus ends every drag as a release would,
-        // but the selection's (see `PointerState::end_drags_but_selection`).
-        // A release in this pass is left to its event, in order after any
-        // motion before it (egui already counts that button as up).
+        // A lost release ends every drag as its release would. A release in
+        // this pass is left to its event, in order after any motion before
+        // it (egui already counts that button as up).
         let released = released_in(&self.events, PointerButton::Primary);
-        if (!primary_down && !released) || focus_lost {
-            self.end_drags_but_selection();
+        if !primary_down && !released {
+            self.end_drags_as_released();
             // A Ctrl+click whose release was lost: no later release is its.
             self.link_press = false;
         }
@@ -88,6 +88,7 @@ impl ClientApp {
                 }
                 Event::PointerMoved(pos) => self.moved(*pos, mods, layer),
                 Event::PointerGone => self.drop_link_hover(),
+                Event::WindowFocused(false) => self.lose_pointer(mods),
                 Event::MouseWheel {
                     unit,
                     delta,
@@ -206,19 +207,45 @@ impl ClientApp {
             self.release_reported(usize::from(btn), Some(pos), mods);
         }
         if selection_drag.is_some() {
-            match self.selection.current().cloned() {
-                // A click, no drag: its press dropped the link under the pointer, so ask again, and
-                // a Ctrl+click without moving finds it armed.
-                Some(sel) if sel.is_empty() => {
-                    self.selection.clear();
+            self.settle_selection(Some((pos, layer)));
+        }
+    }
+
+    /// The window lost focus: no release after it reaches the window. Every
+    /// held press is released, and every drag ends as its release would.
+    fn lose_pointer(&mut self, mods: Modifiers) {
+        // With `all`, each held press is released whatever `down` says.
+        self.release_lost_presses([true; REPORTED_BUTTONS.len()], true, mods);
+        self.end_drags_as_released();
+        // A Ctrl+click whose release is lost: no later release is its.
+        self.link_press = false;
+    }
+
+    /// Ends every drag as a primary release would, where no release is seen:
+    /// a selection drag that ended settles ([`Self::settle_selection`]).
+    fn end_drags_as_released(&mut self) {
+        if self.end_drags().is_some() {
+            self.settle_selection(None);
+        }
+    }
+
+    /// Settles the selection whose drag ended. `at` is the release's point
+    /// and the panes' layer, if a release was seen.
+    fn settle_selection(&mut self, at: Option<(Pos2, LayerId)>) {
+        match self.selection.current().cloned() {
+            // A click, no drag: its press dropped the link under the pointer, so a seen release
+            // asks again, and a Ctrl+click without moving finds it armed.
+            Some(sel) if sel.is_empty() => {
+                self.selection.clear();
+                if let Some((pos, layer)) = at {
                     self.link_pointer_at(pos, layer);
                 }
-                // The word span is not here yet; its answer offers the text.
-                Some(_) if self.selection.span_pending() => {}
-                // The selection settled: offer it as PRIMARY.
-                Some(sel) => self.request_text(&sel, CopyTarget::Primary),
-                None => {}
             }
+            // The word span is not here yet; its answer offers the text.
+            Some(_) if self.selection.span_pending() => {}
+            // The selection settled: offer it as PRIMARY.
+            Some(sel) => self.request_text(&sel, CopyTarget::Primary),
+            None => {}
         }
     }
 

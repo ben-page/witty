@@ -7,6 +7,8 @@
 //! - `drags_end`: drags that end with their tab, terminal, bar, dialog or Overview.
 //! - `lost`: lost releases and focus loss for drags.
 //! - `lost_held`: lost releases and focus loss for held presses.
+//! - `lost_selection`: lost releases, focus loss and dialogs for the selection drag; focus loss in
+//!   order with the presses.
 //! - `reports`: mouse reports and the row-and-column test.
 //! - `selection`: clicks, words, block selection.
 
@@ -26,6 +28,7 @@ mod drags;
 mod drags_end;
 mod lost;
 mod lost_held;
+mod lost_selection;
 mod presses;
 mod presses_overview;
 mod reports;

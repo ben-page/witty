@@ -4,13 +4,12 @@
 //! motion, the click count and the wheel's remainder.
 //!
 //! [`PointerState`] is the one writer of all of it. Two drags can be on at
-//! once (a press ends no drag before it starts one, and a focus loss leaves
-//! the selection drag on), so each drag has its own slot. Ending drags gives
-//! back what ended ([`Ended`]): the window finishes them (a separator's last
-//! ratio to the server, a panel's width or the scratch height saved). A
-//! reconnect replaces the whole state. `app/pointer.rs`, `app/drags.rs`,
-//! `app/scrollbar.rs` and `app/scratch.rs` route the pointer's events
-//! here.
+//! once (a press ends no drag before it starts one), so each drag has its
+//! own slot. Ending drags gives back what ended ([`Ended`]): the window
+//! finishes them (a separator's last ratio to the server, a panel's width or
+//! the scratch height saved). A reconnect replaces the whole state.
+//! `app/pointer.rs`, `app/drags.rs`, `app/scrollbar.rs` and `app/scratch.rs`
+//! route the pointer's events here.
 //!
 //! Its child modules hold the pure rules: `clicks` (multi-click counting, the
 //! cell under a point, the selection a press starts, the middle-click paste
@@ -191,9 +190,10 @@ impl PointerState {
         }
     }
 
-    /// Ends every drag (a primary release; a dialog or the Overview over the
-    /// panes; a reconnect, which then replaces the whole state), returning
-    /// what ended for the window to finish.
+    /// Ends every drag (a primary release, seen or lost; a focus loss; a
+    /// dialog or the Overview over the panes; a reconnect, which then
+    /// replaces the whole state), returning what ended for the window to
+    /// finish.
     pub(crate) fn end_drags(&mut self) -> Ended {
         let Drags {
             sep,
@@ -207,20 +207,6 @@ impl PointerState {
             panel,
             edge,
             selection,
-        }
-    }
-
-    /// Ends every drag but the selection's: what a lost release or a focus
-    /// loss ends today. A selection drag left on is followed by the next move
-    /// with no button held (pinned by
-    /// `pointer_tests::after_a_focus_loss_mid_selection_a_move_with_no_button_extends_it`).
-    pub(crate) fn end_drags_but_selection(&mut self) -> Ended {
-        let selection = self.drags.selection;
-        let ended = self.end_drags();
-        self.drags.selection = selection;
-        Ended {
-            selection: None,
-            ..ended
         }
     }
 
@@ -383,17 +369,6 @@ mod tests {
         assert_eq!(ended.edge, Some(0.4));
         assert_eq!(ended.selection, Some(t(3)));
         assert!(p.holds_press(), "a press is not a drag");
-    }
-
-    #[test]
-    fn a_focus_loss_ends_every_drag_but_the_selections() {
-        let mut p = all_on();
-        let ended = p.end_drags_but_selection();
-        assert_eq!(ended.selection, None);
-        assert!(ended.sep.is_some() && ended.panel.is_some() && ended.edge.is_some());
-        assert!(p.scroll_drag().is_none());
-        assert_eq!(p.selection_drag(), Some(t(3)), "today's subset");
-        assert!(p.dragging());
     }
 
     #[test]

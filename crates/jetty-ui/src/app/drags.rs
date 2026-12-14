@@ -1,8 +1,9 @@
 //! The drags that resize things: a separator between panes (live while it
 //! moves, one `SetRatio` to the server when it ends), the activity panel's
 //! edge (live, saved once when it ends), ending drags (every one on a primary
-//! release; a drag whose tab or terminal left the layout at the next move)
-//! and finishing what ended, and the resize cursor over a drag handle.
+//! release, seen or lost, and a focus loss; a drag whose tab or terminal left
+//! the layout at the next move) and finishing what ended, and the resize
+//! cursor over a drag handle.
 //! `pointer` routes the presses and motion here; the scratch terminal's
 //! bottom edge lives in `scratch`. The drags themselves are
 //! [`PointerState`](crate::pointer::PointerState)'s.
@@ -15,20 +16,14 @@ use crate::panes::{Separator, min_grid_width, panel_edge, panel_width_at};
 use crate::pointer::{Ended, SepDrag};
 
 impl ClientApp {
-    /// Ends every drag (a primary release; a dialog or the Overview over the
-    /// panes) and finishes each; returns the terminal of the selection drag
-    /// that ended, if one did.
+    /// Ends every drag (a primary release, a lost release, a focus loss; a
+    /// dialog or the Overview over the panes) and finishes each; returns the
+    /// terminal of the selection drag that ended, if one did, for the caller
+    /// to settle the selection.
     pub(super) fn end_drags(&mut self) -> Option<TerminalId> {
         let ended = self.pointer.end_drags();
         self.finish_drags(ended);
         ended.selection
-    }
-
-    /// Ends every drag but the selection's (a lost release, a focus loss) and
-    /// finishes each.
-    pub(super) fn end_drags_but_selection(&mut self) {
-        let ended = self.pointer.end_drags_but_selection();
-        self.finish_drags(ended);
     }
 
     /// Ends each drag whose tab or terminal left the layout, and finishes it.

@@ -11,35 +11,6 @@ use super::{
 use crate::app::ClientApp;
 use crate::app::test_support::{FrameIn, split, term, term_view, with_scratch};
 
-/// Today's behaviour, pinned (a likely bug, #150): a focus
-/// loss ends every drag but the selection's, so after the window comes back
-/// with the button up, a move with no button held still extends the
-/// selection, and a press on a separator starts a second drag beside it.
-#[test]
-fn after_a_focus_loss_mid_selection_a_move_with_no_button_extends_it() {
-    let mut app = stacked_with_panel();
-    let p = app.pane_rects(term(2)).0.center();
-    app.press_at(p);
-    app.move_to(p - egui::vec2(40.0, 0.0));
-    let before = app.selection.current().expect("a selection").range();
-    app.frame(FrameIn::new(vec![egui::Event::WindowFocused(false)]));
-    // The release happened elsewhere; the window finds the button up.
-    app.lose_release(p);
-    app.frame(FrameIn::idle());
-    assert_eq!(
-        app.pointer.selection_drag(),
-        Some(term(2)),
-        "the drag ended"
-    );
-    app.move_to(p - egui::vec2(120.0, 0.0));
-    let after = app.selection.current().expect("a selection").range();
-    assert!(after.start < before.start, "{before:?} -> {after:?}");
-    // A second drag starts beside it.
-    app.press_at(grab(&app).center());
-    assert!(app.pointer.sep_drag().is_some());
-    assert_eq!(app.pointer.selection_drag(), Some(term(2)));
-}
-
 #[test]
 fn a_lost_release_ends_the_separator_drag_like_its_release() {
     let mut app = stacked_with_panel();

@@ -47,12 +47,12 @@ impl ClientApp {
 
     /// Releases each held press whose release will not reach
     /// [`Self::release`], at its last reported cell: every one when `all` (a
-    /// dialog or the Overview covers the panes, or the window lost focus);
-    /// one whose pane left the view (another tab shown, the scratch terminal
-    /// hidden, the terminal closed); one whose button egui counts as up
-    /// (`down`, by report button number) with no release in this pass: a
-    /// lost release, delivered in a pass that did not run `pointer` (the
-    /// window hidden, the panes not drawn).
+    /// dialog or the Overview covers the panes, or the window lost focus, at
+    /// its event); one whose pane left the view (another tab shown, the
+    /// scratch terminal hidden, the terminal closed); one whose button egui
+    /// counts as up (`down`, by report button number) with no release in
+    /// this pass: a lost release, delivered in a pass that did not run
+    /// `pointer` (the window hidden, the panes not drawn).
     pub(super) fn release_lost_presses(&mut self, down: [bool; 3], all: bool, mods: Modifiers) {
         for (i, button) in REPORTED_BUTTONS.into_iter().enumerate() {
             let Some(press) = self.pointer.reported(i) else {
