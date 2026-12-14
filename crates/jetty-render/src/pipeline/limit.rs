@@ -96,7 +96,8 @@ mod tests {
 
     #[test]
     fn a_fit_over_u16_max_rows_is_every_row() {
-        let limit = GridLimit::from_slots(OVERHEAD + SLOTS * 100_000);
-        assert_eq!(limit.rows(1, 7), 7);
+        // A fit of 65_536 rows truncates to 0 as a `u16`.
+        let limit = GridLimit::from_slots(OVERHEAD + SLOTS * 65_536);
+        assert_eq!(limit.rows(1, u16::MAX), u16::MAX);
     }
 }
