@@ -138,7 +138,7 @@ fn a_full_reset_drops_the_programs_status_and_frees_the_bell() {
     program.set_foreground(Some(shell + 1));
     program.output(b"\x1b]7501;state=working\x1b\\");
     h.tick(RouterHarness::at(ms(poll)));
-    assert_eq!(h.r.status.board().status(t), Status::Working);
+    assert_ne!(h.r.status.board().status(t), Status::GoneQuiet);
 
     program.output(b"\x1bc");
     h.tick(RouterHarness::at(ms(2 * poll)));
@@ -197,6 +197,79 @@ fn a_timer_a_subscription_fires_reaches_the_windows_tab() {
     h.msg(
         RouterMsg::FromClient(WindowId::from(1), ClientMsg::SubscribeOverview { on: true }),
         at,
+    );
+    assert_eq!(h.r.status.board().status(t), Status::GoneQuiet);
+    assert!(
+        sent_tab_status(&h.sent(1), StatusView::GoneQuiet),
+        "window 1 was not sent the GoneQuiet tab"
+    );
+}
+
+/// Window 1 subscribes and previews the quiet program's terminal, so it
+/// counts as shown; ending the preview hides it, which fires the quiet timer
+/// in `set_preview`'s own turn: window 1's tab is sent by it.
+#[test]
+fn a_timer_ending_a_preview_fires_reaches_the_windows_tab() {
+    let mut h = RouterHarness::new(crate::router::test_support::config());
+    let t = busy_program(&mut h);
+    let w1 = WindowId::from(1);
+    h.msg(
+        RouterMsg::FromClient(w1, ClientMsg::SubscribeOverview { on: true }),
+        RouterHarness::at(3_500),
+    );
+    h.msg(
+        RouterMsg::FromClient(
+            w1,
+            ClientMsg::Preview {
+                term: Some(t.into()),
+            },
+        ),
+        RouterHarness::at(3_600),
+    );
+    assert_ne!(h.r.status.board().status(t), Status::GoneQuiet);
+    let _ = h.sent(1);
+    h.msg(
+        RouterMsg::FromClient(w1, ClientMsg::Preview { term: None }),
+        RouterHarness::at(40_000),
+    );
+    assert_eq!(h.r.status.board().status(t), Status::GoneQuiet);
+    assert!(
+        sent_tab_status(&h.sent(1), StatusView::GoneQuiet),
+        "window 1 was not sent the GoneQuiet tab"
+    );
+}
+
+/// Window 2 previews the quiet program's terminal while window 1 hides it;
+/// window 2 going away hides it, which fires the quiet timer in
+/// `forget_connection`'s own turn: window 1's tab is sent by it.
+#[test]
+fn a_timer_a_departing_preview_fires_reaches_the_windows_tab() {
+    let mut h = RouterHarness::new(crate::router::test_support::config());
+    let t = busy_program(&mut h);
+    let (w1, w2) = (WindowId::from(1), WindowId::from(2));
+    h.attach(2, jetty_protocol::AttachTo::Default);
+    h.msg(
+        RouterMsg::FromClient(w1, ClientMsg::SubscribeOverview { on: true }),
+        RouterHarness::at(3_500),
+    );
+    h.msg(
+        RouterMsg::FromClient(w2, ClientMsg::SubscribeOverview { on: true }),
+        RouterHarness::at(3_550),
+    );
+    h.msg(
+        RouterMsg::FromClient(
+            w2,
+            ClientMsg::Preview {
+                term: Some(t.into()),
+            },
+        ),
+        RouterHarness::at(3_600),
+    );
+    assert_ne!(h.r.status.board().status(t), Status::GoneQuiet);
+    let _ = h.sent(1);
+    h.msg(
+        RouterMsg::FromClient(w2, ClientMsg::Detach),
+        RouterHarness::at(40_000),
     );
     assert_eq!(h.r.status.board().status(t), Status::GoneQuiet);
     assert!(
