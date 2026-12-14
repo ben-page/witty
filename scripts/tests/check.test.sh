@@ -126,6 +126,26 @@ t_a_doc_error_fails_the_gate() {
     && ! grep -q -e 'deny' "$D/cargo.log" && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "rc=$rc log=$(cat "$D/cargo.log") out=$out"
 }
 
+t_the_gate_runs_every_step_in_order() {
+  sandbox n; out="$(run)"; rc=$?
+  {
+    echo "fmt --check"
+    echo "run-all"
+    echo "clippy --locked --workspace --all-targets -- -D warnings"
+    # shellcheck disable=SC1091
+    ( source "$D/tree/scripts/install.sh"
+      while read -r _ pkg; do echo "clippy --locked -p $pkg -- -D warnings"; done < <(apps)
+      while read -r name pkg; do [ "$name" = server ] || echo "tree --locked -p $pkg -e normal"; done < <(apps) )
+    echo "clippy --locked --target x86_64-pc-windows-gnu -p jetty-platform -p jetty-core -p jetty-protocol -p jetty-vt -p jetty-term -p jetty-dbus --features jetty-platform/window-session -- -D warnings"
+    echo "clippy --locked --target aarch64-apple-darwin -p jetty-platform -p jetty-core -p jetty-protocol -p jetty-vt -p jetty-term -p jetty-dbus -p jetty-config -p jetty-persist -p jetty-preview -p jetty-render -p jetty-tray --features jetty-platform/window-session -- -D warnings"
+    echo "doc --locked --workspace --no-deps"
+    echo "test --locked --workspace"
+    echo "deny --locked check"
+  } >"$D/expected.log"
+  [ $rc -eq 0 ] && diff "$D/expected.log" "$D/cargo.log" >"$D/diff.out" \
+    && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "rc=$rc diff=$(cat "$D/diff.out" 2>/dev/null) out=$out"
+}
+
 for t in $(declare -F | awk '{print $3}' | grep '^t_'); do "$t"; done
 echo "Passed: $PASS, Failed: $FAIL"
 [ $FAIL -eq 0 ] || { printf '  %s\n' "${FAILED[@]}"; exit 1; }
