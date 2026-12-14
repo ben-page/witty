@@ -215,6 +215,9 @@ pub trait ContextProvider: Send {
     fn resolve(&mut self, cwd: &str) -> Result<Option<ContextFact>, ContextRetry>;
 
     /// Absolute files whose modification time changing means `fact` may be stale.
+    ///
+    /// `watch` is asked right after `resolve` returned `fact`; a provider may answer only for the fact its last
+    /// `resolve` returned.
     fn watch(&self, fact: &ContextFact) -> Vec<String>;
 }
 

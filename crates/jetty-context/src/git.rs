@@ -122,8 +122,8 @@ pub struct GitProvider {
     runner: GitRunner,
     /// Discoveries by folder.
     discoveries: HashMap<String, Cached>,
-    /// The git dir behind each reported (repo, worktree), for `watch`.
-    git_dirs: HashMap<(RepoId, Option<String>), String>,
+    /// The fact the last `resolve` returned and the files `watch` names for it.
+    last: Option<(ContextFact, Vec<String>)>,
 }
 
 impl GitProvider {
@@ -139,7 +139,7 @@ impl GitProvider {
         Self {
             runner: GitRunner::new(cfg),
             discoveries: HashMap::new(),
-            git_dirs: HashMap::new(),
+            last: None,
         }
     }
 
@@ -255,14 +255,6 @@ impl GitProvider {
             _ => Err(self.unknown(key)),
         }
     }
-
-    fn remember_git_dir(&mut self, repo: RepoId, worktree: Option<String>, git_dir: String) {
-        let key = (repo, worktree);
-        if self.git_dirs.len() >= MAX_DISCOVERIES && !self.git_dirs.contains_key(&key) {
-            self.git_dirs.clear();
-        }
-        self.git_dirs.insert(key, git_dir);
-    }
 }
 
 impl Default for GitProvider {
@@ -277,6 +269,8 @@ impl ContextProvider for GitProvider {
     }
 
     fn resolve(&mut self, cwd: &str) -> Result<Option<ContextFact>, ContextRetry> {
+        // No answer (none, or unknown) leaves nothing for `watch` to name.
+        self.last = None;
         if !Path::new(cwd).is_absolute() {
             return Ok(None);
         }
@@ -284,42 +278,41 @@ impl ContextProvider for GitProvider {
             return Ok(None);
         };
         let branch = self.branch(cwd, &d.common_dir, head)?;
-        let repo = RepoId::new(d.common_dir.clone());
-        self.remember_git_dir(repo.clone(), d.worktree.clone(), d.git_dir);
-        Ok(Some(ContextFact::Git(GitContext {
-            repo,
+        let files = watch_files(&d.git_dir, &d.common_dir);
+        let fact = ContextFact::Git(GitContext {
+            repo: RepoId::new(d.common_dir.clone()),
             repo_name: repo_name(&d.common_dir),
             worktree: d.worktree,
             branch,
-        })))
+        });
+        self.last = Some((fact.clone(), files));
+        Ok(Some(fact))
     }
 
-    /// `<git dir>/HEAD` for a context this provider reported, plus the
-    /// reftable stack lists that exist: `<git dir>/reftable/tables.list` (a
-    /// linked worktree keeps its own `HEAD` there, and in reftable its `HEAD`
-    /// file never changes) and `<common dir>/reftable/tables.list` (the
-    /// branches). The two are one file in the main worktree, listed once.
+    /// The files computed by the last `resolve`, when `fact` is the fact it
+    /// returned; otherwise none.
     fn watch(&self, fact: &ContextFact) -> Vec<String> {
-        let ContextFact::Git(g) = fact else {
-            return Vec::new();
-        };
-        let mut files = Vec::new();
-        let git_dir = self.git_dirs.get(&(g.repo.clone(), g.worktree.clone()));
-        if let Some(git_dir) = git_dir {
-            files.push(format!("{git_dir}/HEAD"));
+        match &self.last {
+            Some((last, files)) if last == fact => files.clone(),
+            _ => Vec::new(),
         }
-        let stacks = git_dir
-            .map(String::as_str)
-            .into_iter()
-            .chain([g.repo.as_str()]);
-        for dir in stacks {
-            let tables = format!("{dir}/reftable/tables.list");
-            if !files.contains(&tables) && Path::new(&tables).is_file() {
-                files.push(tables);
-            }
-        }
-        files
     }
+}
+
+/// `<git dir>/HEAD`, plus the reftable stack lists that exist:
+/// `<git dir>/reftable/tables.list` (a linked worktree keeps its own `HEAD`
+/// there, and in reftable its `HEAD` file never changes) and
+/// `<common dir>/reftable/tables.list` (the branches). The two are one file in
+/// the main worktree, listed once.
+fn watch_files(git_dir: &str, common_dir: &str) -> Vec<String> {
+    let mut files = vec![format!("{git_dir}/HEAD")];
+    for dir in [git_dir, common_dir] {
+        let tables = format!("{dir}/reftable/tables.list");
+        if !files.contains(&tables) && Path::new(&tables).is_file() {
+            files.push(tables);
+        }
+    }
+    files
 }
 
 /// The cached folder's `HEAD` when the cache still answers: `HEAD` is

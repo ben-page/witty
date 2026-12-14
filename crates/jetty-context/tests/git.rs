@@ -367,3 +367,26 @@ fn a_known_subfolder_refreshes_without_spawning() {
     assert_eq!(ctx(&mut p, &deep).branch, named("main"));
     assert_eq!(line_count(&count), 1);
 }
+
+#[test]
+fn watch_names_only_the_git_dir_of_the_last_resolve() {
+    let tmp = tempfile::tempdir().unwrap();
+    let main = tmp.path().join("main");
+    repo_with_commit(&main);
+    git(&main, &["worktree", "add", "-q", "../wt", "-b", "feat"]);
+    let mut p = GitProvider::new();
+    let git_dir = format!("{}/.git", canon(&main));
+    let f1 = p.resolve(&git_dir).unwrap().unwrap();
+    assert_eq!(p.watch(&f1), vec![format!("{git_dir}/HEAD")]);
+    let linked = format!("{git_dir}/worktrees/wt");
+    let f2 = p.resolve(&linked).unwrap().unwrap();
+    let ContextFact::Git(g2) = &f2 else {
+        panic!("not git")
+    };
+    assert_eq!(
+        (g2.worktree.clone(), g2.branch.clone()),
+        (None, named("feat"))
+    );
+    assert_eq!(p.watch(&f2), vec![format!("{linked}/HEAD")]);
+    assert!(!p.watch(&f1).iter().any(|f| f.contains("worktrees/wt/HEAD")));
+}
