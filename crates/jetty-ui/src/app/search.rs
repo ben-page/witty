@@ -226,7 +226,8 @@ pub(super) fn pending_paste_after(
 }
 
 /// Where searches in `view` start; a view with no screen yet gives the
-/// default position (the server answers `NotFound` or `Gone`).
+/// default position (the server answers `NotFound` or `Gone`, and the bar
+/// wraps once from the edge of the text).
 fn edges_of(view: Option<&TermView>) -> SearchEdges {
     view.and_then(|v| SearchEdges::of(&v.row_starts))
         .unwrap_or(SearchEdges {

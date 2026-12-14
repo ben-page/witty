@@ -7,13 +7,13 @@
 //! older text from the viewport's last cell; Enter moves to the next older
 //! match and Shift+Enter to the next newer one, from the current match. A
 //! search that finds nothing wraps once from the edge of the text, on the
-//! screen it started on (`SearchFrom::Edge`). Every
-//! key press (with its text), `Text` and `Paste` event goes to the bar while
-//! it is open: none reaches a terminal.
+//! screen it started on (`SearchFrom::Edge`). Every key press (with its
+//! text), `Text` and `Paste` event goes to the bar while it is open: none
+//! reaches a terminal.
 //!
-//! `matches` holds the match model (where searches start and wrap, and the status the bar
-//! shows); `visible` the bar's visible matches (the request for every match in the viewport
-//! and its answer).
+//! `matches` holds the match model (where searches start, and the status the
+//! bar shows); `visible` the bar's visible matches (the request for every
+//! match in the viewport and its answer).
 
 use egui::{Event, Key, Modifiers};
 use jetty_config::{Action, Chord};
@@ -51,7 +51,7 @@ pub enum BarKey {
 pub struct BarInput<'a> {
     /// The configured shortcuts.
     pub bindings: &'a [(Chord, Action)],
-    /// Where searches start and wrap.
+    /// Where searches start.
     pub edges: SearchEdges,
 }
 
