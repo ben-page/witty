@@ -25,9 +25,8 @@
 //!   ([`ProbeError::TargetUnresponsive`]), so only that many keys can go to
 //!   another window.
 
-use std::fmt;
 use std::sync::atomic::Ordering;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use rand::Rng;
 
@@ -37,127 +36,13 @@ use crate::probe::{Clock, FrameSource, Keyboard, Probe, ProbeConfig, ProbeError,
 use crate::stats::{self, Summary};
 use crate::target::TargetError;
 
+mod anchor;
 mod error;
+mod launch;
 
+pub use anchor::{MonotonicNs, SampleTimes};
 pub use error::MeasureError;
-
-/// Port: something that starts a fresh terminal under test.
-pub trait Launch {
-    /// Keeps the terminal alive; dropping it stops the terminal.
-    type Running: Alive;
-    /// A short name for messages.
-    fn label(&self) -> &str;
-    /// Starts the terminal, maximized if `maximized`.
-    ///
-    /// # Errors
-    /// Any error starting it.
-    fn launch(&self, maximized: bool) -> Result<Self::Running, TargetError>;
-}
-
-/// A started terminal that can say whether it is still running, and that
-/// may keep the probe's samples beside its own trace.
-pub trait Alive {
-    /// `Ok` while every process of the terminal is running.
-    ///
-    /// # Errors
-    /// An error naming the process that exited (or the query that failed).
-    fn check_alive(&mut self) -> Result<(), TargetError>;
-
-    /// Keeps the block's samples, once sampling has ended, if this launch
-    /// writes a latency trace that they anchor (the `jetty` preset writes them
-    /// to `probe-<n>.log` beside its `jetty-<n>.log`). Others ignore them.
-    ///
-    /// # Errors
-    /// A failed write loses only the trace's anchor; the measurement's
-    /// result stands.
-    fn record_samples(&mut self, _samples: &[SampleTimes]) -> Result<(), TargetError> {
-        Ok(())
-    }
-
-    /// Stops the terminal and finishes what its drop would have to do
-    /// silently (the `jetty` preset copies its logs out of its private
-    /// directory).
-    ///
-    /// # Errors
-    /// What that last step could not do; the terminal is stopped either way.
-    fn stop(self) -> Result<(), TargetError>
-    where
-        Self: Sized,
-    {
-        Ok(())
-    }
-}
-
-/// One sample's two ends on `CLOCK_MONOTONIC`, in nanoseconds: the clock of
-/// the latency trace's stamps ([`jetty_platform::monotonic_ns`]), so the
-/// trace's lines for this key fall inside `[injected, seen]`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct SampleTimes {
-    /// Just before the key was written.
-    pub injected: u64,
-    /// When the frame that showed the change arrived; `None` for a timeout.
-    pub seen: Option<u64>,
-}
-
-impl fmt::Display for SampleTimes {
-    /// The probe log's line: `injected=<ns> seen=<ns>`, or `seen=none` for a
-    /// timeout.
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self.seen {
-            Some(seen) => write!(f, "injected={} seen={seen}", self.injected),
-            None => write!(f, "injected={} seen=none", self.injected),
-        }
-    }
-}
-
-/// Converts an [`Instant`] to `CLOCK_MONOTONIC` nanoseconds through one pair
-/// of reads of both, taken together.
-///
-/// On Linux `Instant` reads `CLOCK_MONOTONIC` too, but does not expose its
-/// value; the pair supplies the offset. The pair's `Instant` is read between
-/// two reads of the nanosecond clock, and its value is their midpoint, so
-/// every converted stamp is off by at most half their spread (a few hundred
-/// nanoseconds). The offset is the same for every stamp, so differences
-/// between converted stamps are exact.
-#[derive(Debug, Clone, Copy)]
-pub struct MonotonicNs {
-    at: Instant,
-    ns: u64,
-}
-
-impl MonotonicNs {
-    /// Takes the pair now.
-    #[must_use]
-    pub fn now() -> Self {
-        let before = jetty_platform::monotonic_ns();
-        let at = Instant::now();
-        let after = jetty_platform::monotonic_ns();
-        Self {
-            at,
-            ns: before + after.saturating_sub(before) / 2,
-        }
-    }
-
-    /// `instant` in `CLOCK_MONOTONIC` nanoseconds.
-    #[must_use]
-    pub fn ns(&self, instant: Instant) -> u64 {
-        let nanos = |d: Duration| u64::try_from(d.as_nanos()).unwrap_or(u64::MAX);
-        if instant >= self.at {
-            self.ns.saturating_add(nanos(instant - self.at))
-        } else {
-            self.ns.saturating_sub(nanos(self.at - instant))
-        }
-    }
-
-    /// The sample's two ends in nanoseconds.
-    #[must_use]
-    pub fn sample(&self, sample: &TimedSample) -> SampleTimes {
-        SampleTimes {
-            injected: self.ns(sample.injected),
-            seen: sample.seen.map(|seen| self.ns(seen)),
-        }
-    }
-}
+pub use launch::{Alive, Launch};
 
 /// How each block runs.
 #[derive(Debug, Clone)]
