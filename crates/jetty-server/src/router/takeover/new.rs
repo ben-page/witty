@@ -12,12 +12,18 @@
 //!    from disk (saved there as the upgrade began), else "Recovered"; the screens start blank and each program is
 //!    asked to redraw; after `Released` the server binds its own listeners and takes its own locks.
 //! 4. **Nothing**: a terminal the older server sent a screen for that the keeper did not hand over, one that cannot
-//!    be built or placed, the restore panicking, a bound passing, a stop asked, or anything failing before
-//!    `Released`: the older server is told `Abort` (before `Ready`), the keeper that the takeover failed, and the
-//!    router ends without dropping anything (`Served::Aborted`): a dropped terminal would hang its program up.
-//!    After `Ready` the older server cannot serve on (it relaunched its windows and exits): the keeper gives the
-//!    terminals back to it while it runs and restarts its start command once it exits (or this server's, if it
-//!    had gone already), which takes them as after a crash: the programs survive, their screens do not.
+//!    be built or placed, the restore panicking, a bound passing, a stop asked before `Released`, or anything
+//!    failing before `Released`, or a listener that cannot start after it: the older server is told `Abort` (before
+//!    the go-ahead for `Ready`; after it the channel is only shut down, which ends the older server's read at once),
+//!    the keeper that the takeover failed, and the router ends without dropping anything (`Served::Aborted`): a
+//!    dropped terminal would hang its program up. After `Ready` the older server cannot serve on (it relaunched its
+//!    windows and exits): the keeper gives the terminals back to it while it runs and restarts its start command
+//!    once it exits (or this server's, if it had gone already), which takes them as after a crash: the programs
+//!    survive, their screens do not.
+//!
+//! A stop asked after `Released` is kept until the listening starts, within binding's own bounds: the takeover
+//! completes, then the server stops as any server does (layouts saved, every terminal ended). Giving up instead would
+//! leave every terminal to a crash's recovery, the older server having let go of everything.
 //!
 //! `Ready.kept_layout` says whether the older server's workspace ids are valid here: true when a layout was restored
 //! and every one of its workspaces kept its id, unless every terminal had to go to "Recovered".
@@ -50,7 +56,7 @@ enum Stage {
     /// `Ready` said; waiting for `Released`.
     AwaitingRelease,
     /// `Released` came: the older server let go of everything; waiting for the listeners, with no bound of its own
-    /// (binding has its own).
+    /// (binding has its own). A stop asked now waits for them.
     Binding,
 }
 
@@ -77,6 +83,8 @@ pub(in crate::router) struct Incoming {
     /// The workspaces the older server's windows relaunch to, when the layout was kept: a plain attach waits for
     /// them once listening starts (see `reattach`).
     reattach: BTreeSet<WorkspaceId>,
+    /// A stop asked in `Binding`: the server stops once listening starts.
+    stop_kept: bool,
 }
 
 impl Incoming {
@@ -122,6 +130,7 @@ impl Router {
                 .no_client_until
                 .map(|until| until.saturating_duration_since(self.now.at)),
             reattach: BTreeSet::new(),
+            stop_kept: false,
         });
         if self.injected(TakeoverStage::Hello) {
             return;
@@ -134,6 +143,7 @@ impl Router {
             bind_own,
             install_integration,
             ready: ready_rx,
+            fail_at,
         };
         if let Err(e) = incoming::spawn(id, channel, cx, self.takeover.tx.clone()) {
             self.abort_incoming(&format!("the takeover thread did not start: {e}"));
@@ -207,7 +217,8 @@ impl Router {
             Ok(kept) => kept,
             Err(why) => return self.abort_incoming(&why),
         };
-        if self.injected(TakeoverStage::Restore) || self.injected(TakeoverStage::Ready) {
+        // `Ready` is the takeover thread's stage: it says `Abort` in `Ready`'s place.
+        if self.injected(TakeoverStage::Restore) {
             return;
         }
         let wait = self.intervals.takeover_wait;
@@ -363,6 +374,24 @@ impl Router {
         tracing::info!(terminals = incoming.taken.len(), "took over; serving");
         self.tell_keeper_what_it_can_hand_over();
         self.terminals.keeper().takeover_result(true, &text);
+        if incoming.stop_kept {
+            tracing::info!("listening; the stop asked while binding goes ahead");
+            self.takeover.stop_due = true;
+        }
+    }
+
+    /// A stop asked while taking over: `true` when it is kept until the listening starts (`Released` came, see the
+    /// module docs), `false` when the takeover must give up instead.
+    pub(in crate::router) fn keep_stop(&mut self) -> bool {
+        let Some(i) = self.takeover.incoming.as_mut() else {
+            return false;
+        };
+        if i.stage != Stage::Binding {
+            return false;
+        }
+        tracing::info!("asked to stop after Released; stopping once listening");
+        i.stop_kept = true;
+        true
     }
 
     /// A bound passed before `Released`: an abort.
@@ -385,13 +414,13 @@ impl Router {
         if at != Some(stage) {
             return false;
         }
-        self.abort_incoming(&format!("an abort injected at {}", stage.name()));
+        self.abort_incoming(&incoming::injected(stage));
         true
     }
 
-    /// The takeover does not happen, `why`: before `Ready` the older server is told `Abort` (it serves on); the
-    /// channel is shut down (the thread ends), the keeper is told, and the router ends without dropping anything.
-    /// Nothing when no takeover runs.
+    /// The takeover does not happen, `why`: before the go-ahead for `Ready` the older server is told `Abort` (it
+    /// serves on); in every stage the channel is shut down, which ends the thread's read and the older server's at
+    /// once; the keeper is told, and the router ends without dropping anything. Nothing when no takeover runs.
     pub(in crate::router) fn abort_incoming(&mut self, why: &str) {
         let Some(incoming) = self.takeover.incoming.take() else {
             return;

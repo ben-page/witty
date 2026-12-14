@@ -905,11 +905,146 @@ fn a_stop_during_the_takeover_aborts_it() {
     assert!(!keeper.result().0);
 }
 
-/// With `takeover-faults` the composition root injects an abort at a stage (`JETTY_TAKEOVER_FAIL`): at each, the
-/// older server is told `Abort`, the keeper that it failed, and the terminals built so far stay paused.
+/// A stop asked once the older server said `Released` (`SIGTERM` while the new server binds its own listeners) is
+/// kept until listening starts: the takeover still completes (the keeper hears it worked), then the server stops as
+/// any server does, every terminal ended, and the router ends clean. The older server has let go of everything by
+/// then, so giving up instead would leave the terminals to a crash's recovery.
+#[test]
+fn a_stop_after_released_stops_the_server_once_it_listens() {
+    // Short, so that a router still awaiting `Released` gives up within the test's wait (see below).
+    const WAIT: Duration = Duration::from_millis(500);
+    let mut old = Old::start();
+    JsonLayoutStore::new(old.state.path())
+        .save(&layout(7))
+        .expect("save");
+    let (entered_tx, entered) = unbounded::<()>();
+    let (go_tx, go) = unbounded::<()>();
+    let mut new = start(&old, &[5, 6], |cfg, upgrade| {
+        cfg.intervals.takeover_wait = WAIT;
+        let bind = old.bind_own();
+        upgrade.bind_own = Box::new(move || {
+            let _ = entered_tx.send(());
+            go.recv_timeout(LIVENESS)
+                .map_err(|e| format!("the test never let the bind go on: {e}"))?;
+            bind()
+        });
+    });
+    new.peer.expect_hello();
+    new.peer.send(
+        &Takeover::Refused {
+            proto: TAKEOVER_PROTO + 1,
+        },
+        &[],
+    );
+    assert!(new.peer.ready());
+    release(&mut old, &new.peer);
+    entered
+        .recv_timeout(LIVENESS)
+        .expect("the new server binds its own listeners");
+    // `Released` was reported before the bind began; past the bound a router still awaiting it would have given up,
+    // so no result by then shows the router is in `Binding`.
+    std::thread::sleep(WAIT * 2);
+    assert!(
+        !new.keeper
+            .calls()
+            .iter()
+            .any(|c| matches!(c, Call::Result(_))),
+        "the takeover ended before the bind: {:?}",
+        new.keeper.calls()
+    );
+
+    new.server.stop();
+    go_tx.send(()).expect("the bind waits");
+    assert_eq!(new.server.wait_result().expect("served"), Served::Stopped);
+    let calls = new.keeper.calls();
+    let worked = calls
+        .iter()
+        .position(|c| *c == Call::Result(true))
+        .unwrap_or_else(|| panic!("the takeover did not complete: {calls:?}"));
+    for t in [5, 6] {
+        let closed = calls
+            .iter()
+            .position(|c| *c == Call::Close(t))
+            .unwrap_or_else(|| panic!("terminal {t} was not ended: {calls:?}"));
+        assert!(
+            closed > worked,
+            "terminal {t} ended before the result: {calls:?}"
+        );
+    }
+    assert!(!calls.contains(&Call::Result(false)), "{calls:?}");
+}
+
+/// The state part that does not come within its bound (`takeover_wait`) is an abort (#512): the older server, which
+/// said `Welcome` and then nothing, reads `Abort`, and the keeper hears the takeover failed.
+#[test]
+fn a_new_server_gives_up_when_the_state_part_does_not_come_within_its_bound() {
+    let old = Old::start();
+    let mut new = start(&old, &[5, 6], |cfg, _| {
+        cfg.intervals.takeover_wait = Duration::from_millis(200);
+    });
+    new.peer.expect_hello();
+    new.peer.send(
+        &Takeover::Welcome {
+            proto: TAKEOVER_PROTO,
+            build: jetty_protocol::WireText::cut("old"),
+        },
+        &[],
+    );
+    assert!(
+        wait_readable(&new.peer.stream, Some(Duration::from_secs(1))).expect("wait"),
+        "no word from the new server within 1 s"
+    );
+    let reason = new.peer.abort();
+    assert!(reason.contains("did not answer"), "{reason}");
+    assert_eq!(new.server.wait_result().expect("served"), Served::Aborted);
+    assert!(!new.keeper.result().0);
+}
+
+/// A stop once the new server gave the go-ahead for `Ready` (said or not yet) sends no `Abort`, which the older server
+/// would no longer read, but it shuts the channel down: the older server's read ends at once, not at its own bound
+/// (`takeover_wait`, 10 s here).
+#[test]
+fn a_stop_after_the_go_ahead_for_ready_closes_the_channel_at_once() {
+    let old = Old::start();
+    let mut new = start(&old, &[5, 6], |cfg, _| {
+        cfg.intervals.takeover_wait = Duration::from_secs(10);
+    });
+    new.peer.expect_hello();
+    new.peer.hand_over(
+        &JsonLayoutCodec.encode(&layout(7)),
+        &SCREENS,
+        &old.handed_fds(),
+    );
+    // `Ready` is written, so the go-ahead was given.
+    assert!(wait_readable(&new.peer.stream, Some(LIVENESS)).expect("wait"));
+    new.server.stop();
+    let stopped = Instant::now();
+    let mut said = Vec::new();
+    loop {
+        let left = Duration::from_secs(1).saturating_sub(stopped.elapsed());
+        assert!(
+            wait_readable(&new.peer.stream, Some(left)).expect("wait"),
+            "the channel still open 1 s after the stop; read {said:?}"
+        );
+        match new.peer.recv() {
+            None => break,
+            Some(msg @ Takeover::Ready { .. }) if said.is_empty() => said.push(msg),
+            Some(other) => panic!("the new server said {other:?} after {said:?}"),
+        }
+    }
+    assert_eq!(new.server.wait_result().expect("served"), Served::Aborted);
+    assert!(!new.keeper.result().0);
+}
+
+/// With `takeover-faults` the composition root injects an abort at a stage (`JETTY_TAKEOVER_FAIL`): at each before
+/// `Released`, the older server is told `Abort`, the keeper that it failed, and the terminals built so far stay
+/// paused. At `Ready` it is the takeover thread that says `Abort`, where it would have said `Ready`.
 #[test]
 fn an_abort_injected_at_each_stage_tells_the_old_server() {
-    for stage in TakeoverStage::ALL {
+    for stage in TakeoverStage::ALL
+        .into_iter()
+        .take_while(|s| *s != TakeoverStage::Released)
+    {
         let old = Old::start();
         let mut new = start(&old, &[5, 6], |_, upgrade| upgrade.fail_at = Some(stage));
         if stage != TakeoverStage::Hello {

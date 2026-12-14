@@ -141,6 +141,8 @@ pub(super) struct Takeover {
     hold: Option<Arc<dyn Fn() + Send + Sync>>,
     /// As an upgrade's new server, it gave up: the router ends without dropping anything.
     aborted: bool,
+    /// As an upgrade's new server, it took over with a stop asked after `Released`: the router stops now.
+    stop_due: bool,
 }
 
 /// A handoff under way.
@@ -178,6 +180,7 @@ impl Takeover {
             incoming: None,
             hold,
             aborted: false,
+            stop_due: false,
         }
     }
 
@@ -206,6 +209,11 @@ impl Takeover {
     /// Whether this server, an upgrade's new server, gave up: the router ends.
     pub(super) fn aborted(&self) -> bool {
         self.aborted
+    }
+
+    /// Whether a stop kept while taking over (see `new`) is due now that this server listens; asked once.
+    pub(super) fn take_stop_due(&mut self) -> bool {
+        std::mem::take(&mut self.stop_due)
     }
 
     /// Whether this server handed itself over: the router ends.

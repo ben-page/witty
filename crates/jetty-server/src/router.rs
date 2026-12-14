@@ -448,22 +448,22 @@ impl Router {
                 self.shutdown = never();
             }
             Wake::Shutdown => {
-                // Taking over from an older server, this server only gives up: the terminals are the older one's.
-                if self.takeover.is_incoming() {
+                // Taking over from an older server, this server gives up (the terminals are the older one's), unless
+                // the older one released everything: then it stops once it listens (see `takeover`'s `new`).
+                if !self.takeover.is_incoming() {
+                    return self.stop_for_restart();
+                }
+                if !self.keep_stop() {
                     self.abort_incoming("this server was asked to stop");
                     return Turn::Aborted;
                 }
-                // An upgrade under way ends first: its new server exits, and the terminals are this server's again.
-                // What it held is not served: nothing is written or started on the way out.
-                self.abort_takeover_for_stop("this server was asked to stop");
-                tracing::info!("shutdown requested; ending everything, keeping the layouts");
-                let fx = self.end_for_restart();
-                self.apply(fx);
-                return Turn::Exit;
             }
         }
         if self.takeover.handed_over() {
             return Turn::HandedOver;
+        }
+        if self.takeover.take_stop_due() {
+            return self.stop_for_restart();
         }
         // The one point a turn lets overflowed connections go: after the
         // message, before the timers (see `connections`).
@@ -522,6 +522,17 @@ impl Router {
             return Turn::Exit;
         }
         Turn::Continue
+    }
+
+    /// `SIGTERM`: an upgrade under way ends first (its new server exits, and the terminals are this server's again;
+    /// what it held is not served: nothing is written or started on the way out), then every terminal ends, the
+    /// layouts kept (`end_for_restart`), and the router exits.
+    fn stop_for_restart(&mut self) -> Turn {
+        self.abort_takeover_for_stop("this server was asked to stop");
+        tracing::info!("shutdown requested; ending everything, keeping the layouts");
+        let fx = self.end_for_restart();
+        self.apply(fx);
+        Turn::Exit
     }
 
     /// Waits for the next message, the shutdown signal, or (with clients

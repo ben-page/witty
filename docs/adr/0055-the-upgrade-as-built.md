@@ -138,8 +138,10 @@ what is saved each workspace's, tab's and terminal's id, which every restore kee
    itself.
 4. **Nothing:** a terminal the old server sent a screen for that the keeper did not hand over, a list of terminals the
    keeper did not finish (it leaves the list unfinished when it cannot copy a terminal's descriptors), a terminal that
-   cannot be built or placed, the restore panicking, a bound passing, a stop, or any failure before `Released`.
-   Before `Ready` the old server is told `Abort` and serves on, its windows warned (ADR-0037, "Nothing runs unseen").
+   cannot be built or placed, the restore panicking, a bound passing, a stop before `Released`, or any failure before
+   `Released`. Before `Ready` the old server is told `Abort` and serves on, its windows warned (ADR-0037, "Nothing
+   runs unseen"); after the new server's go-ahead for `Ready` no `Abort` is said, but the channel is shut down in every
+   stage, so the old server's read ends at once.
    The new server tells the keeper (`TakeOverResult { ok: false }`) and exits 1 without dropping a terminal handle.
 
 A program the old server had already reaped is closed in the keeper, from its pidfd, once the new server resumes it.
@@ -149,11 +151,16 @@ A program the old server had already reaped is closed in the keeper, from its pi
   nothing; the new server, its channel closed, aborts, and its exit has the keeper restart its command, which starts
   plain (no server to take over from) and takes the terminals as after a crash. The old server closing the channel
   after `Ready` counts as its `Released` if its process exits within `OLD_EXIT_WAIT`.
-- **The new server failing after `Ready`** (no `Released` within its bound, a stop, or a listener it cannot start):
+- **The new server failing after `Ready`** (no `Released` within its bound, a stop before `Released`, or a listener it
+  cannot start):
   the old server cannot serve on, since it relaunches its windows and exits on `Ready`. The keeper, told
   `TakeOverResult { ok: false }`, gives the moved terminals back to the old server while it still runs, then restarts
   the old server's start command once it exits; if the old server had exited first, the terminals stay with the new
   server, whose exit restarts its own command, which starts plain.
+- **A stop after `Released`** (`SIGTERM` while the new server binds): kept until listening starts, within binding's
+  own bounds (`OLD_EXIT_WAIT`, `LOCK_WAIT`, `SOCKET_FREE_WAIT`); the takeover completes (`TakeOverResult { ok: true
+  }`), then the server stops as any server does (`end_for_restart`: layouts saved, every terminal ended). A second
+  `SIGTERM` exits at once, as for any server; a bind that fails still aborts.
 - Either way the restarted server takes the terminals as after a crash (ADR-0037's processes-only step): the programs
   survive, their screens do not, and the workspaces come from the layout saved as the upgrade began.
 - **The new server hung past `TAKEOVER_BOUND`** (it outlived every bound of its own): the keeper fails the upgrade as
@@ -248,8 +255,12 @@ A new build keeps reading what an older build writes; each item changes only by 
   `step_4_an_incomplete_list_of_terminals_aborts_before_ready`, `an_abort_injected_at_each_stage_tells_the_old_server`
   and `nothing_is_read_before_released` (`crates/jetty-server/tests/upgrade_new.rs`);
   `an_upgrade_keeps_a_busy_shell_and_its_screen`, `an_upgrade_keeps_a_full_screen_programs_modes`,
-  `an_aborted_upgrade_leaves_the_old_server_working` and `a_relaunch_names_the_workspace_the_window_showed`
-  (`apps/server/tests/upgrade.rs`); `a_second_takeover_is_busy` (`apps/keeper/src/keeper/tests/takeover.rs`);
+  `an_aborted_upgrade_leaves_the_old_server_working`, `a_new_server_failing_after_ready_leaves_every_program_running`
+  and `a_relaunch_names_the_workspace_the_window_showed` (`apps/server/tests/upgrade.rs`);
+  `a_stop_after_released_stops_the_server_once_it_listens`,
+  `a_new_server_gives_up_when_the_state_part_does_not_come_within_its_bound` and
+  `a_stop_after_the_go_ahead_for_ready_closes_the_channel_at_once` (`crates/jetty-server/tests/upgrade_new.rs`);
+  `a_second_takeover_is_busy` (`apps/keeper/src/keeper/tests/takeover.rs`);
   `a_failed_takeover_gives_the_terminals_back_and_retires_the_new_server` and
   `a_failed_takeover_gives_nothing_to_a_server_that_reused_the_old_pid` (`apps/keeper/src/table/tests.rs`);
   `a_takeover_past_its_bound_fails_and_the_new_server_is_killed`,
@@ -276,10 +287,19 @@ A new build keeps reading what an older build writes; each item changes only by 
   `restore_keeps_saved_workspace_tab_and_terminal_ids` (`crates/jetty-core/src/lifecycle/restore/tests.rs`);
   `a_version_1_layout_migrates_with_no_ids` and `a_previous_version_layout_migrates_without_ids`
   (`crates/jetty-persist/src/layouts/tests.rs`). The abort tests run with the `takeover-faults` feature of
-  `jetty-server-app`, which only its own tests enable (`JETTY_TAKEOVER_FAIL=<stage>`).
+  `jetty-server-app`, which only its own tests enable (`JETTY_TAKEOVER_FAIL=<stage>`): `hello`, `state`,
+  `terminals`, `restore` and `ready` abort before `Ready` (at `ready` the takeover thread says `Abort` in `Ready`'s
+  place), and `released` fails after it, once the old server said `Released`.
 - As after a crash, a terminal taken over has no shell-integration nonce, so its marks are never trusted (#426).
 
 ## Revisions
+- 2026-12-13 (#520). Decision, "The fallback steps as shipped", step 4, replaced: "a bound passing, a stop, or any
+  failure before `Released`." Decision, "A server failing mid-upgrade", the new server's item, replaced: "(no
+  `Released` within its bound, a stop, or a listener it cannot start)". Added there the item on a stop after
+  `Released`. Consequences, the abort tests' last sentence, replaced: "The abort tests run with the
+  `takeover-faults` feature of `jetty-server-app`, which only its own tests enable (`JETTY_TAKEOVER_FAIL=<stage>`)."
+  Why: a stop after `Released` aborted, and the old server had let go of everything, so every screen was lost to a
+  crash's recovery; and the fault stages had no stage after `Ready`, while `ready` failed where `restore` did.
 - 2026-12-13 (#520). Decision, "A cross-build contract", the starter item's last sentence, removed: "The one
   exception: with no state folder it exits 1 and prints no line." Added, in "How the servers meet", the item on the
   shell integration scripts. Why: the new server installed its scripts as it started, before any lock, so an upgrade

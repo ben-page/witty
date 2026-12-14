@@ -17,6 +17,7 @@ use std::time::Duration;
 use crossbeam_channel::{Receiver, Sender};
 use jetty_core::{SavedLayout, TerminalId};
 use jetty_platform::{ProcessHandle, SeqStream, listener_from_fd, recv_with_fds};
+use jetty_protocol::WireText;
 use jetty_protocol::handoff::{TAKEOVER_MAX_FDS, Takeover, decode};
 use jetty_protocol::keeper::KEEPER_MAX_PACKET;
 use jetty_pty::IntegrationDir;
@@ -25,7 +26,9 @@ use super::TakeoverMsg;
 use super::peer::send;
 use crate::persist::{LayoutLoader, STORE_WAIT};
 use crate::router::RouterMsg;
-use crate::{BindOwn, InstallIntegration, Listeners, Orphan, ServerLocks, TerminalKeeper};
+use crate::{
+    BindOwn, InstallIntegration, Listeners, Orphan, ServerLocks, TakeoverStage, TerminalKeeper,
+};
 
 /// How long the new server waits for the older server's process to exit once it let go of everything, before it
 /// binds listeners of its own (or takes over after a `Ready` the older server answered by exiting).
@@ -100,6 +103,13 @@ pub(super) struct Context {
     pub(super) install_integration: InstallIntegration,
     /// The router's word to say `Ready`, with its `kept_layout`; disconnected when the router gave up.
     pub(super) ready: Receiver<bool>,
+    /// Where to give up on purpose (the abort tests); the thread's own stages are `Ready` and `Released`.
+    pub(super) fail_at: Option<TakeoverStage>,
+}
+
+/// Why a takeover given up on purpose at `stage` (`Upgrade::fail_at`) did not happen.
+pub(super) fn injected(stage: TakeoverStage) -> String {
+    format!("an abort injected at {}", stage.name())
 }
 
 /// Starts the takeover thread of takeover `id` on `channel`, reporting to `router`.
@@ -182,6 +192,15 @@ fn converse(
         // The router gave up, and tells the older server.
         return Ok(());
     };
+    // The go-ahead given, the router tells the older server nothing more: the abort is said here, in `Ready`'s place.
+    if cx.fail_at == Some(TakeoverStage::Ready) {
+        let why = injected(TakeoverStage::Ready);
+        let abort = Takeover::Abort {
+            reason: WireText::cut(&why),
+        };
+        send(channel, &abort, &[])?;
+        return Err(why);
+    }
     send(channel, &Takeover::Ready { kept_layout }, &[])?;
     match recv(channel, &mut buf) {
         Ok(Some((Takeover::Released, _))) => {}
@@ -200,6 +219,10 @@ fn converse(
             return Err("the old server closed the channel after Ready and still runs".to_owned());
         }
         Err(why) => return Err(why),
+    }
+    // The older server let go of everything and exits: a failure from here on is one after `Ready`.
+    if cx.fail_at == Some(TakeoverStage::Released) {
+        return Err(injected(TakeoverStage::Released));
     }
     report(IncomingEvent::Released);
     let bound = if let Some(listeners) = handed {

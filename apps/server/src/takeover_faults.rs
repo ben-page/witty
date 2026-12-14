@@ -2,8 +2,9 @@
 //! turns it on; a shipped build never has it, and `install.sh` builds without it).
 //!
 //! - `JETTY_TAKEOVER_FAIL=<stage>`: an upgrade's new server gives up at that stage (`jetty_server::TakeoverStage`'s
-//!   names: `hello`, `state`, `terminals`, `restore`, `ready`), as a real failure there would: the older server is
-//!   told `Abort` and serves on.
+//!   names: `hello`, `state`, `terminals`, `restore`, `ready`, `released`), as a real failure there would: up to
+//!   `ready` the older server is told `Abort` and serves on; at `released` the older server has let go of everything
+//!   and exits, and the keeper restarts a server that takes the terminals as after a crash.
 //! - `JETTY_TAKEOVER_PROTO=<n>`: an upgrade's new server speaks takeover version `n` (`Upgrade::speaks`) instead of
 //!   `TAKEOVER_PROTO`, as a newer build's would: with another one, the older server refuses it the state part
 //!   (fallback step 3).
@@ -105,6 +106,8 @@ mod tests {
             assert_eq!(stage(Some(s.name())), Some(s));
         }
         assert_eq!(stage(Some("ready")), Some(TakeoverStage::Ready));
+        assert_eq!(stage(Some("released")), Some(TakeoverStage::Released));
+        assert_eq!(TakeoverStage::ALL.len(), 6);
         assert_eq!(stage(Some("nowhere")), None);
         assert_eq!(stage(None), None);
     }

@@ -1,8 +1,8 @@
 //! What an upgrade keeps, end to end (ADR-0037): two `jetty-server` processes of this build, the old one started
 //! through the keeper as usual and the new one by the starter a newer window runs (`jetty-server --take-over`), with
 //! protocol clients as the windows. A busy shell keeps running and keeps its screen; a full-screen program keeps its
-//! modes and its input; each window is told to relaunch on the workspace it showed; and an upgrade that aborts at
-//! any stage leaves the old server working.
+//! modes and its input; each window is told to relaunch on the workspace it showed; an upgrade that aborts at any
+//! stage before `Ready` leaves the old server working; and one that fails after it leaves every program running.
 //!
 //! Sandboxed (see `support`): the keeper and the servers can never reach the user's own, and the guard kills what
 //! the sandbox's keeper started when a test fails. The harness is `support::upgrade`, shared with `take_over.rs`.
@@ -15,7 +15,9 @@ use std::os::unix::fs::DirBuilderExt;
 use std::time::{Duration, Instant};
 
 use jetty_protocol::handoff::TAKEOVER_PROTO;
-use jetty_protocol::{AttachTo, ClientMsg, MouseMode, ServerMsg, WireText, WorkspaceId};
+use jetty_protocol::{
+    AttachTo, ClientMsg, LayoutNode, MouseMode, ServerMsg, WireText, WorkspaceId,
+};
 use jetty_server_app::takeover_faults::{HOLD_VAR, PROTO_VAR};
 use support::upgrade::{
     LIVENESS, Listed, Screen, Window, listed_servers, listed_takeover_proto, logs, old_server,
@@ -332,6 +334,57 @@ fn an_aborted_upgrade_leaves_the_old_builds_shell_scripts() {
     );
     let (_new_pid, new) = server_at(&runtime, Some(old_pid));
     assert!(new.stop(LIVENESS), "the new server kept running");
+    assert!(keeper.exits_within(LIVENESS), "{}", keeper_log(tmp.path()));
+}
+
+/// A new server failing after `Ready` (#512): with `JETTY_TAKEOVER_FAIL=released` it gives up once the old server
+/// said `Released`, when the old server has relaunched its windows and exits, so neither serves on. No program is
+/// lost: the shell runs on, and within `AWAIT_SERVER` a server answers on the socket (the one the keeper restarts,
+/// whichever it saw first, the old server's exit or the failure) and lists the shell's terminal.
+#[test]
+fn a_new_server_failing_after_ready_leaves_every_program_running() {
+    require_keeper();
+    require_client();
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let runtime = runtime_dir(tmp.path(), "run");
+    let (mut sandbox, old_pid, old, window) = old_server(tmp.path(), &runtime);
+    let keeper = sandbox.keeper();
+    let term = window.first;
+    let shell = window.shell_pid("shell");
+    let running = jetty_platform::ProcessHandle::open(shell).expect("the shell's process");
+
+    let out = starter(tmp.path(), &runtime, &[("JETTY_TAKEOVER_FAIL", "released")]);
+    assert_eq!(
+        out.status.code(),
+        Some(1),
+        "{}{}",
+        stdout(&out),
+        logs(tmp.path())
+    );
+    assert!(
+        stdout(&out).contains("injected at released"),
+        "{}",
+        stdout(&out)
+    );
+    window.wait("Relaunch", |m| matches!(m, ServerMsg::Relaunch { .. }));
+    assert!(
+        old.exits_within(LIVENESS),
+        "the old server kept running; {}",
+        logs(tmp.path())
+    );
+    assert!(!running.has_exited(), "the shell exited");
+
+    let (restarted, pid, _) = Window::reconnect(&runtime, &AttachTo::Default);
+    assert_ne!(pid, old_pid, "the old server answers");
+    let shows_shell = |m: &ServerMsg| {
+        matches!(m, ServerMsg::Workspace(view) if view.tabs.iter().any(|tab| {
+            tab.layout.nodes.iter().any(|n| matches!(n, LayoutNode::Leaf(t) if *t == term))
+        }))
+    };
+    restarted.wait("the shell's terminal on the restarted server", shows_shell);
+    assert!(!running.has_exited(), "the shell exited");
+    let server = Stray::open(pid, "jetty-server").expect("the restarted server runs");
+    assert!(server.stop(LIVENESS), "the restarted server kept running");
     assert!(keeper.exits_within(LIVENESS), "{}", keeper_log(tmp.path()));
 }
 

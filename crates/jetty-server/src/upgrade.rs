@@ -44,18 +44,21 @@ pub enum TakeoverStage {
     Terminals,
     /// The layout restored.
     Restore,
-    /// About to say `Ready`.
+    /// About to say `Ready`: the takeover thread says `Abort` instead.
     Ready,
+    /// `Released` read: the older server let go of everything and exits, so the new server fails after `Ready`.
+    Released,
 }
 
 impl TakeoverStage {
     /// Every stage, in the order the takeover reaches them.
-    pub const ALL: [Self; 5] = [
+    pub const ALL: [Self; 6] = [
         Self::Hello,
         Self::State,
         Self::Terminals,
         Self::Restore,
         Self::Ready,
+        Self::Released,
     ];
 
     /// The stage's name, as `JETTY_TAKEOVER_FAIL` gives it and an injected abort's reason says it.
@@ -67,6 +70,7 @@ impl TakeoverStage {
             Self::Terminals => "terminals",
             Self::Restore => "restore",
             Self::Ready => "ready",
+            Self::Released => "released",
         }
     }
 
