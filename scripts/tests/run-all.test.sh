@@ -173,7 +173,7 @@ t_a_signal_stops_the_running_suites() {
   timeout 10 tail -s 0.1 --pid="$ra" -f /dev/null || kill -KILL "$ra" 2>/dev/null
   wait "$ra"; st=$?
   [ -n "$sp" ] && kill -KILL "$sp" 2>/dev/null
-  [ -n "$sp" ] && [ $dead -eq 0 ] && [ $st -ne 0 ] && ok "${FUNCNAME[0]}" \
+  [ -n "$sp" ] && [ $dead -eq 0 ] && [ $st -eq 130 ] && ok "${FUNCNAME[0]}" \
     || bad "${FUNCNAME[0]}" "suite-pid=$sp suite-dead-rc=$dead run-all-status=$st out=$(cat "$TMP/r.out")"
 }
 

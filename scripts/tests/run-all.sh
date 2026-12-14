@@ -27,15 +27,18 @@ shopt -s nullglob
 suites=("$dir"/*.test.sh)
 [ ${#suites[@]} -gt 0 ] || { echo "run-all: no suites in $dir"; exit 1; }
 
-tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
-pids=()
+tmp="$(mktemp -d)" || { echo "run-all: mktemp failed" >&2; exit 1; }
+trap 'rm -rf "$tmp"' EXIT
+# pids holds only suites not yet reaped (a reaped pid can be reused), so it is sparse once the waits begin.
+pids=(); starting=1
 # A trapped signal interrupts `wait` below; this runs instead of the rest of the script.
 stop_suites() {
   trap '' INT TERM HUP
-  local pid
-  # `$!` too: a signal can land between a suite's `&` and the line that records its pid.
-  for pid in "${pids[@]}" ${!:+"$!"}; do kill -TERM "$pid" 2>/dev/null; done
-  for pid in "${pids[@]}" ${!:+"$!"}; do wait "$pid" 2>/dev/null; done
+  local pid last=()
+  # While starting, `$!` too: a signal can land between a suite's `&` and the line that records its pid.
+  [ "$starting" -eq 1 ] && [ -n "${!:-}" ] && last=("$!")
+  for pid in "${pids[@]}" "${last[@]}"; do kill -TERM "$pid" 2>/dev/null; done
+  for pid in "${pids[@]}" "${last[@]}"; do wait "$pid" 2>/dev/null; done
   exit 130
 }
 trap stop_suites INT TERM HUP
@@ -45,9 +48,11 @@ for i in "${!suites[@]}"; do
   env -i "${scrubbed[@]}" timeout -k 10 "$limit" bash "${suites[$i]}" >"$tmp/$i.out" 2>&1 </dev/null &
   pids[i]=$!
 done
+starting=0
 rcs=()
 for i in "${!suites[@]}"; do
   wait "${pids[$i]}"; rcs[i]=$?
+  unset 'pids[i]'
 done
 
 total_pass=0; total_fail=0; broken=0
