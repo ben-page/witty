@@ -1,7 +1,7 @@
 //! What a new read of the file does to the profile rows: the reload rule
 //! ([`ProfilesDraft::rebase`]), the undoing of an edit the new file
-//! clashes with ([`ProfilesDraft::undo`]), and of the edits a file error
-//! locks ([`ProfilesDraft::undo_all`], [`ProfilesDraft::undo_shortcuts`]).
+//! clashes with ([`ProfilesDraft::undo`]), and of every edit while a file
+//! error locks the list ([`ProfilesDraft::undo_all`]).
 
 use jetty_config::Profile;
 
@@ -116,28 +116,22 @@ impl ProfilesDraft {
         Some((dropped, back))
     }
 
-    /// Adopts `new` with every edit dropped, as a reload whose
-    /// `[[profiles]]` has an error does: the list is the file's. Each
-    /// profile whose change went is noted `note(name)`: an edited or added
-    /// row (by the file's name when it has one), a row out of the file's
+    /// Adopts `new` with every edit dropped, as a reload with an error in
+    /// `[keys]` or `[[profiles]]` does: the list is the file's. Each
+    /// profile the user changed is noted `note(name)`, by the name the file
+    /// last had for it: an edited or added row, a row out of the file's
     /// order (the user moved it, or one past it) and a profile the user
-    /// deleted. The name each edited row had and the name it has now
-    /// (`None`: it went), so `default_profile` can follow.
+    /// deleted. A change the new file made is not the user's, so is not
+    /// noted.
     pub(in crate::settings_dialog) fn undo_all(
         &mut self,
         new: &[Profile],
         note: impl Fn(&str) -> String,
-    ) -> Vec<(String, Option<String>)> {
-        self.rebase(new);
-        if !self.is_dirty() {
-            return Vec::new();
-        }
+    ) {
         let mut names: Vec<&str> = Vec::new();
-        let mut renames = Vec::new();
         for (row, now) in self.rows.iter().zip(&self.now) {
             if row.is_edited(now) {
                 names.push(row.was_name().unwrap_or(&now.name));
-                renames.push((now.name.clone(), row.was_name().map(str::to_owned)));
             }
         }
         // The file's profiles in the draft's order, against the file's.
@@ -161,25 +155,9 @@ impl ProfilesDraft {
                 .map(|b| b.name.as_str()),
         );
         let notes: Vec<String> = names.into_iter().map(note).collect();
-        self.reset();
+        self.adopt(new.to_vec());
         for n in notes {
             self.note(n);
-        }
-        renames
-    }
-
-    /// Gives each row the file's shortcut back (none for a row the file
-    /// does not have), as a reload whose `[keys]` has an error does: a
-    /// profile's own shortcut is checked against `[keys]`. Each profile
-    /// whose shortcut changed is noted `note(name)`.
-    pub(in crate::settings_dialog) fn undo_shortcuts(&mut self, note: impl Fn(&str) -> String) {
-        for i in 0..self.now.len() {
-            let file = self.rows[i].was.as_ref().and_then(|w| w.shortcut.clone());
-            if self.now[i].shortcut != file {
-                self.now[i].shortcut = file;
-                let n = note(&self.now[i].name);
-                self.note(n);
-            }
         }
     }
 

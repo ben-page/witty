@@ -1450,7 +1450,7 @@ fn a_file_error_in_keys_or_profiles_undoes_the_shortcut_edits() {
             keys_broken(),
             &["keys"][..],
             KEYS_UNDONE,
-            "config.toml now has an error in [keys]; your change to the shortcut of \"Notes\" was undone.",
+            "config.toml now has an error in [keys]; your changes to \"Notes\" were undone.",
         ),
         (
             profiles_broken(),

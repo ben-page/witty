@@ -67,12 +67,6 @@ impl LockedBy {
         }
     }
 
-    /// Whether `[[profiles]]` has an error: a reload then undoes every
-    /// profile edit, not only a profile's shortcut.
-    pub(crate) fn locks_profiles(self) -> bool {
-        matches!(self, Self::Profiles | Self::Both)
-    }
-
     /// Which table has the error, as a note on an undone change starts.
     fn cause(self) -> &'static str {
         match self {
@@ -86,15 +80,6 @@ impl LockedBy {
     /// error undid.
     pub(crate) fn profile_note(self, name: &str) -> String {
         format!("{}; your changes to \"{name}\" were undone.", self.cause())
-    }
-
-    /// The note on the profile `name` whose shortcut change a reload with
-    /// this error undid.
-    pub(crate) fn profile_shortcut_note(self, name: &str) -> String {
-        format!(
-            "{}; your change to the shortcut of \"{name}\" was undone.",
-            self.cause()
-        )
     }
 
     /// The note on a row whose change a reload with this error undid.

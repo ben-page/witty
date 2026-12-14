@@ -164,8 +164,11 @@ impl ProfilesDraft {
         })
     }
 
-    /// Why a reload undid edits: `config.toml changed "<name>"; your changes
-    /// to it were undone.`, one per profile.
+    /// Why a reload undid edits, one per profile: `config.toml changed
+    /// "<name>"; your changes to it were undone.` when the new file clashes
+    /// with the edit, or `<cause>; your changes to "<name>" were undone.`
+    /// when the file has an error in `[keys]` or `[[profiles]]`, `<cause>`
+    /// saying which (`LockedBy::profile_note`).
     #[cfg_attr(
         not(test),
         expect(dead_code, reason = "the Profiles page is drawn from it next")

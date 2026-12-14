@@ -261,10 +261,9 @@ impl Draft {
     ///
     /// While the new read has an error in `[keys]` or `[[profiles]]`
     /// (`locked`), the edits of the rows that makes read-only (every
-    /// action's shortcut, each profile's own shortcut and the menu chord
-    /// modifiers') all go, each row noting the error, so Save can still
-    /// write the rest. An error in `[[profiles]]` undoes every profile edit
-    /// too: the list is the file's, each profile whose change went noted.
+    /// action's shortcut, the menu chord modifiers', `default_profile`'s and
+    /// the whole profile list) all go, each row noting the error, so Save
+    /// can still write the rest.
     pub(crate) fn rebase(&mut self, base: Settings, locked: Option<LockedBy>) {
         self.revision += 1;
         self.edits
@@ -283,34 +282,23 @@ impl Draft {
         }
     }
 
-    /// The rebase onto `base` while `locked`: the shortcut edits and the
-    /// menu chord modifiers' go, each row noting `locked`. With
-    /// `[[profiles]]` locked every profile edit goes; with only `[keys]`,
-    /// each profile's own shortcut edit goes and the rest follow the
-    /// reload rule. `default_profile` follows an undone rename back.
+    /// The rebase onto `base` while `locked`: the shortcut edits, the
+    /// menu chord modifiers' and `default_profile`'s go, each row noting
+    /// `locked`, and every profile edit goes (the list is the file's), each
+    /// profile the user changed noted.
     fn undo_locked(&mut self, base: Settings, locked: LockedBy) {
         let note = locked.undone_note();
         self.shortcuts.undo(&base, note);
-        if let Some(i) = index_of_key(MENU_CHORD_MODIFIERS)
-            && self.edits.remove(&i).is_some()
-        {
-            self.notes.insert(i, note);
-        }
-        if locked.locks_profiles() {
-            let renames = self
-                .profiles
-                .undo_all(&base.profiles, |name| locked.profile_note(name));
-            self.base = base;
-            for (from, back) in renames {
-                self.follow_default(&from, back.as_deref().unwrap_or(""));
+        for key in [MENU_CHORD_MODIFIERS, DEFAULT_PROFILE] {
+            if let Some(i) = index_of_key(key)
+                && self.edits.remove(&i).is_some()
+            {
+                self.notes.insert(i, note);
             }
-        } else {
-            self.profiles.rebase(&base.profiles);
-            self.profiles
-                .undo_shortcuts(|name| locked.profile_shortcut_note(name));
-            self.base = base;
-            self.drop_profile_clashes();
         }
+        self.profiles
+            .undo_all(&base.profiles, |name| locked.profile_note(name));
+        self.base = base;
     }
 
     /// The menu chord modifiers' and the shortcuts' pass of a rebase, over
@@ -694,10 +682,13 @@ mod tests {
         assert!(!d.is_dirty());
     }
 
+    /// Every lock.
+    const LOCKS: [LockedBy; 3] = [LockedBy::Profiles, LockedBy::Keys, LockedBy::Both];
+
     #[test]
-    fn a_profiles_error_undoes_every_profile_edit() {
+    fn a_lock_undoes_every_profile_edit() {
         let file = with_profiles("default_profile", &s("Notes"), base_list());
-        for locked in [LockedBy::Profiles, LockedBy::Both] {
+        for locked in LOCKS {
             let mut d = Draft::new(file.clone());
             d.set(e("tabs.style"), s("scroll"));
             assert!(change(&mut d, 1, |p| p.name = "Jot".into()));
@@ -707,8 +698,7 @@ mod tests {
             assert!(d.move_profile(ListOp::Up(1)), "Jot above Shell");
             d.rebase(file.clone(), Some(locked));
             assert_eq!(d.profiles().list(), base_list(), "{locked:?}");
-            // The rename's default_profile went back with it; the
-            // catalogue edit stays.
+            // The default_profile edit went too; the catalogue's stays.
             assert_eq!(d.value(e("default_profile")), s("Notes"));
             let keys: Vec<&str> = d.edits().iter().map(|x| x.key).collect();
             assert_eq!(keys, ["tabs.style"], "{locked:?}");
@@ -721,28 +711,55 @@ mod tests {
     }
 
     #[test]
-    fn a_keys_error_undoes_only_a_profile_s_shortcut() {
+    fn a_keys_error_undoes_a_profile_rename_and_its_shortcut_edit() {
         let mut d = Draft::new(over(base_list()));
         assert!(change(&mut d, 0, |p| p.name = "Sh".into()));
         assert!(change(&mut d, 1, |p| p.shortcut = None));
-        let added = d.add_profile();
-        let mut p = d.profiles().list()[3].clone();
-        p.shortcut = Some("ctrl+shift+n".into());
-        assert!(d.set_profile(added, p));
         d.rebase(over(base_list()), Some(LockedBy::Keys));
-        assert_eq!(names(&d), ["Sh", "Notes", "Box", "New profile"]);
-        let shortcuts: Vec<Option<&str>> = d
-            .profiles()
-            .list()
-            .iter()
-            .map(|p| p.shortcut.as_deref())
-            .collect();
-        assert_eq!(shortcuts, [None, Some("ctrl+shift+k"), None, None]);
-        let notes: Vec<String> = ["Notes", "New profile"]
+        assert_eq!(d.profiles().list(), base_list());
+        assert!(!d.is_dirty(), "{:?}", d.edits());
+        let notes: Vec<String> = ["Shell", "Notes"]
             .into_iter()
-            .map(|n| LockedBy::Keys.profile_shortcut_note(n))
+            .map(|n| LockedBy::Keys.profile_note(n))
             .collect();
         assert_eq!(d.profiles().notes(), notes);
+    }
+
+    #[test]
+    fn a_lock_undoes_the_default_profile_edit() {
+        let file = with_profiles("default_profile", &s("Notes"), base_list());
+        for locked in LOCKS {
+            let mut d = Draft::new(file.clone());
+            assert!(d.move_profile(ListOp::Remove(1)), "the default deleted");
+            assert!(d.is_changed(e("default_profile")), "the key removed");
+            d.rebase(file.clone(), Some(locked));
+            assert!(!d.is_dirty(), "{locked:?}: {:?}", d.edits());
+            assert_eq!(d.value(e("default_profile")), s("Notes"));
+            assert_eq!(
+                d.note(NoteRow::Entry("default_profile")),
+                Some(locked.undone_note()),
+                "{locked:?}"
+            );
+            assert_eq!(d.profiles().notes(), [locked.profile_note("Notes")]);
+        }
+    }
+
+    #[test]
+    fn a_lock_notes_only_the_user_s_changes() {
+        // The file adds Zed first: not the user's, so no note.
+        let mut new = vec![named("Zed")];
+        new.extend(base_list());
+        for locked in LOCKS {
+            let mut d = Draft::new(over(base_list()));
+            assert!(d.move_profile(ListOp::Up(2)), "Box above Notes");
+            d.rebase(over(new.clone()), Some(locked));
+            assert_eq!(d.profiles().list(), new, "{locked:?}");
+            let notes: Vec<String> = ["Box", "Notes"]
+                .into_iter()
+                .map(|n| locked.profile_note(n))
+                .collect();
+            assert_eq!(d.profiles().notes(), notes, "{locked:?}");
+        }
     }
 
     /// What `text` loads to; it must load clean.
