@@ -16,13 +16,13 @@ pub const KEEPER_LOST_NOTICE: &str =
 
 /// The keeper, as the server uses it.
 ///
-/// Contract: [`register`](Self::register) and [`close`](Self::close) never block the caller beyond queueing a
-/// message (they are called on the router thread); failures are logged, never returned, because a terminal must
-/// work without a keeper. Once the keeper is gone, both do nothing. Every terminal registered is closed exactly
-/// once, whichever way it ends; a close of a terminal never registered is harmless.
-/// [`take_orphans`](Self::take_orphans) and [`take_terminals`](Self::take_terminals) are the calls that wait, each a
-/// bounded time: the first once, as the server starts, before the router runs; the second once in an upgrade, on the
-/// new server's takeover thread. Any thread may call any method.
+/// Contract: [`register`](Self::register) and [`close`](Self::close) never block the caller: each sends its message at
+/// once without waiting, or queues it behind what waits to be sent (they are called on the router thread); failures are
+/// logged, never returned, because a terminal must work without a keeper. Once the keeper is gone, both do nothing.
+/// Every terminal registered is closed exactly once, whichever way it ends; a close of a terminal never registered is
+/// harmless. [`take_orphans`](Self::take_orphans) and [`take_terminals`](Self::take_terminals) are the calls that wait,
+/// each a bounded time: the first once, as the server starts, before the router runs; the second once in an upgrade, on
+/// the new server's takeover thread. Any thread may call any method.
 pub trait TerminalKeeper: Send + Sync {
     /// Has the keeper hold terminal `id`, whose program is `pid`: `fds` are close-on-exec copies of its PTY master
     /// and of a pidfd on `pid` (`TerminalIo::keeper_fds`), which the keeper now owns.
@@ -53,15 +53,15 @@ pub trait TerminalKeeper: Send + Sync {
         ))
     }
     /// Tells the keeper how the upgrade this server ran as the new server ended: `ok` when it took over, and a
-    /// line for the user saying so (`TakeOverResult`). Queues only, as [`register`](Self::register) does. The
+    /// line for the user saying so (`TakeOverResult`). Never blocks, as [`register`](Self::register) does not. The
     /// default does nothing.
     fn takeover_result(&self, ok: bool, text: &str) {
         let _ = (ok, text);
     }
     /// Tells the keeper whether this server can hand itself to a newer build's server (`ServerInfo`): a newer
     /// window offers Upgrade… only for one that can, and Restart Now… for any other (ADR-0037). Called once, when
-    /// the server knows: as it starts serving, or, as an upgrade's new server, once it took over. Queues only, as
-    /// [`register`](Self::register) does. The default does nothing.
+    /// the server knows: as it starts serving, or, as an upgrade's new server, once it took over. Never blocks, as
+    /// [`register`](Self::register) does not. The default does nothing.
     fn can_hand_over(&self, can: bool) {
         let _ = can;
     }

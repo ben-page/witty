@@ -1,16 +1,20 @@
 //! Saved workspace layouts (ADR-0034): restored at start as detached workspaces with fresh shells, or with the
 //! terminals a crashed server left taken over in their places (ADR-0037); a file whose restore panics is cleared,
-//! and every terminal taken over then goes to the "Recovered" workspace, so none is closed; saved as they change,
-//! kept through a restart, cleared by Quit and End Everything; and a restored terminal's held command, run or
-//! dismissed when its window answers the re-run prompt.
+//! and every terminal taken over then goes to the "Recovered" workspace (closed in the keeper only if that recovery
+//! panics too, or for an id the model refuses); saved as they change, kept through a restart, cleared by Quit and End
+//! Everything; and a restored terminal's held command, run or dismissed when its window answers the re-run prompt.
 //!
 //! A terminal the keeper hands over after the take at start (its list was not whole, so the restore kept every saved
 //! id free) is taken over by the running server into the "Recovered" workspace (`Model::recover_late`). It is let go
-//! instead while everything ends (closed in the keeper) or while an upgrade runs (only its copies here are dropped:
-//! the keeper keeps it, and the upgrade's take hands it on). If its id is one this server holds, it is the same
-//! terminal handed over twice when the program is the same (its copies are dropped), and otherwise a collision: the
-//! id was unsaved at the crash and this server issued it to a terminal of its own before the orphan came. The orphan
-//! is then closed in the keeper, as one the model refuses is: no program may run unseen (ADR-0037).
+//! instead while everything ends or once the server decided to exit (closed in the keeper; the exit closes those
+//! still in the inbox, see `exit`) or while an upgrade runs (only its copies here are dropped: the keeper keeps it,
+//! and the upgrade's take hands it on). If its id is one this server holds, it is the same terminal handed over twice
+//! when the program is the same (its copies are dropped), and otherwise a collision: the id was unsaved at the crash
+//! and this server issued it to a terminal of its own before the orphan came. The orphan is then closed in the
+//! keeper, as one the model refuses is: no program may run unseen (ADR-0037). The terminal of this server is not
+//! protected either: the keeper refused its `Register` (its table is keyed by id, and still held the unseen orphan),
+//! so it runs without the keeper until it ends. Rare: it needs an id unsaved at the crash and a keeper answer slower
+//! than the wait at start.
 
 use jetty_core::{CommandPhase, Effect, Model, SavedLayout, TerminalId, WindowId};
 use jetty_protocol::ServerMsg;

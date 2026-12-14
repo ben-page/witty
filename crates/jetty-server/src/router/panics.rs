@@ -311,7 +311,7 @@ impl Router {
         .unwrap_or(true);
         if keeps {
             // Set first: a leave that panics half-way leaves terminals held,
-            // and the router's end then drops none of them (see `serve`).
+            // and the router's end then drops none of them (see `conclude`).
             self.left_to_keeper = true;
             contained("leaving the terminals to the keeper", || {
                 self.leave_to_keeper();

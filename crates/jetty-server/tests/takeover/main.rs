@@ -254,7 +254,7 @@ fn a_tab_made_just_before_a_crash_is_taken_over_in_its_place() {
 }
 
 /// A restored shell holding a command (6, which ran `htop`) whose server then crashes, taken over by the next server
-/// as an orphan: the command is offered again (#576). The restore saved the layouts at once, 6's command held; a
+/// as an orphan: the command is offered again (#576). The restore saved the layouts, 6's command held; a
 /// terminal taken over keeps a command still held for it.
 #[test]
 fn a_held_command_after_a_second_crash() {

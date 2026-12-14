@@ -16,7 +16,9 @@ pub enum ServerError {
         source: io::Error,
     },
     /// The router thread panicked with no terminal to blame: everything was
-    /// ended, and the model is lost.
+    /// ended, and the model is lost. Also when the router thread's own guard
+    /// against an escaped panic panicked (the thread's join failed): then
+    /// what was ended is not known, and the unwind dropped the router.
     #[error("the router thread panicked")]
     RouterPanicked,
     /// The router thread panicked with no terminal to blame while a keeper

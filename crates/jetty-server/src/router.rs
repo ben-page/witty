@@ -317,8 +317,10 @@ impl Router {
     /// ([`finish_exit`](Self::finish_exit)). Once it has handed itself to a
     /// newer build's server (see `takeover`), it returns
     /// [`RouterEnd::HandedOver`] at once, dropping nothing. A panic that
-    /// escapes this containment, from the start-up steps to the exit, is
-    /// handled as a turn's panic no terminal is blamed for (see `escape`).
+    /// escapes this containment, from the start-up steps to the loop's end,
+    /// is handled as a turn's panic no terminal is blamed for (see `escape`);
+    /// what runs after the loop ([`conclude`](Self::conclude)) is outside
+    /// that guard, its steps contained one by one.
     pub(crate) fn run(self, listening: Listening) -> RouterEnd {
         let _span = tracing::info_span!("router").entered();
         self.run_guarded(|r| {
