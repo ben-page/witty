@@ -151,16 +151,33 @@ fn apply(doc: &mut DocumentMut, edit: &SettingEdit) -> Result<(), String> {
             }
             Some(table) => {
                 if let Some(item) = doc.get_mut(table) {
+                    let inline = item.is_inline_table();
                     let tl = item
                         .as_table_like_mut()
                         .ok_or_else(|| format!("{table} is not a table"))?;
-                    tl.remove(key);
+                    let was_last = tl.iter().last().is_some_and(|(k, _)| k == key);
+                    let removed = tl.remove(key);
+                    // The removed last value carried the space before `}`;
+                    // the new last value takes it.
+                    if inline && was_last {
+                        let suffix = removed
+                            .as_ref()
+                            .and_then(Item::as_value)
+                            .and_then(|v| v.decor().suffix().cloned());
+                        if let (Some(suffix), Some(last)) = (
+                            suffix,
+                            tl.iter_mut().last().and_then(|(_, i)| i.as_value_mut()),
+                        ) {
+                            last.decor_mut().set_suffix(suffix);
+                        }
+                    }
                 }
             }
         }
         return Ok(());
     };
     let mut new = value.to_toml();
+    let inline = table.is_some_and(|t| doc.get(t).is_some_and(Item::is_inline_table));
     let tl: &mut dyn toml_edit::TableLike = match table {
         None => doc.as_table_mut(),
         Some(table) => {
@@ -172,17 +189,29 @@ fn apply(doc: &mut DocumentMut, edit: &SettingEdit) -> Result<(), String> {
                 .ok_or_else(|| format!("{table} is not a table"))?
         }
     };
-    match tl.get_mut(key) {
-        Some(item) => {
-            if let Some(old) = item.as_value() {
-                *new.decor_mut() = old.decor().clone();
-            }
-            *item = Item::Value(new);
+    if let Some(item) = tl.get_mut(key) {
+        if let Some(old) = item.as_value() {
+            *new.decor_mut() = old.decor().clone();
         }
-        None => {
-            tl.insert(key, Item::Value(new));
+        *item = Item::Value(new);
+        return Ok(());
+    }
+    // An inline table's last value carries the space before `}` as its
+    // suffix; the new last value takes it, so the comma follows the old
+    // value directly.
+    if let Some(old) = tl
+        .iter_mut()
+        .last()
+        .and_then(|(_, i)| i.as_value_mut())
+        .filter(|_| inline)
+    {
+        let suffix = old.decor().suffix().cloned();
+        old.decor_mut().set_suffix("");
+        if let Some(suffix) = suffix {
+            new.decor_mut().set_suffix(suffix);
         }
     }
+    tl.insert(key, Item::Value(new));
     Ok(())
 }
 
@@ -504,6 +533,33 @@ mod tests {
         assert_eq!(
             changed("tabs.style = \"wrap\"\n", &scroll()),
             "tabs.style = \"scroll\"\n"
+        );
+    }
+
+    #[test]
+    fn a_key_added_to_an_inline_table_keeps_its_spacing() {
+        let pos = tab_position("bottom");
+        assert_eq!(
+            changed("tabs = { style = \"wrap\" }\n", &pos),
+            "tabs = { style = \"wrap\", position = \"bottom\" }\n"
+        );
+        assert_eq!(
+            changed(
+                "font = { size_px = 15.0 }\n",
+                &edit("font.fallbacks", Some(list(&["A"])))
+            ),
+            "font = { size_px = 15.0, fallbacks = [\"A\"] }\n"
+        );
+        assert_eq!(
+            changed("tabs = {}\n", &pos),
+            "tabs = { position = \"bottom\" }\n"
+        );
+        assert_eq!(
+            changed(
+                "tabs = { style = \"wrap\", position = \"bottom\" }\n",
+                &edit("tabs.position", None)
+            ),
+            "tabs = { style = \"wrap\" }\n"
         );
     }
 
