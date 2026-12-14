@@ -167,7 +167,8 @@ t_knobs_are_recorded_and_named_in_the_summary() {
 }
 # Every BINARY_ENV name set (the empty string too) is written to env.txt as `binary env: NAME=value` (quoted as a knob
 # is) and named on the summary's first line; with none set both say so. The session's and Jetty's handoff
-# variables are not recorded: a run started from a Jetty terminal carries JETTY_TERMINAL_ID. DRI_PRIME and
+# variables are not recorded: a run started from a Jetty terminal carries JETTY_TERMINAL_ID. Nor is JETTY_TRAY: the
+# gate scripts set it for every binary they start, so a caller's never reaches one. DRI_PRIME and
 # WGPU_VALIDATION stand for the names listed by hand (read inside a library).
 t_binary_env_is_recorded_and_named_in_the_summary() {
   local msg="" lines first
@@ -180,10 +181,10 @@ t_binary_env_is_recorded_and_named_in_the_summary() {
   { [ $rc -eq 0 ] && [ "$lines" = $'binary env: DRI_PRIME=1\nbinary env: JETTY_LOG=debug,jetty=trace\nbinary env: WGPU_POWER_PREF=high\nbinary env: WGPU_VALIDATION=1' ] \
     && [[ "$first" == *'; binary env: DRI_PRIME=1 JETTY_LOG=debug,jetty=trace WGPU_POWER_PREF=high WGPU_VALIDATION=1' ]]; } \
     || msg+=" [set: rc=$rc lines=$lines first=$first]"
-  setup be3; JETTY_TERMINAL_ID=7 HOME=/x gate
+  setup be3; JETTY_TERMINAL_ID=7 HOME=/x JETTY_TRAY=1 gate
   lines="$(grep '^binary env' "$RUN/env.txt")"; first="$(head -1 "$RUN/summary.txt")"
   { [ $rc -eq 0 ] && [ "$lines" = 'binary env: none set' ] && [[ "$first" == *'; binary env: none' ]] \
-    && ! grep -qE 'JETTY_TERMINAL_ID|\bHOME=' "$RUN/env.txt" "$RUN/summary.txt"; } \
+    && ! grep -qE 'JETTY_TERMINAL_ID|\bHOME=|JETTY_TRAY' "$RUN/env.txt" "$RUN/summary.txt"; } \
     || msg+=" [handoff: rc=$rc lines=$lines first=$first err=$ERR_TXT]"
   [ -z "$msg" ] && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "$msg"
 }

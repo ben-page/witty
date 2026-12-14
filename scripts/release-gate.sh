@@ -93,9 +93,8 @@ INTERNAL=(
 # Every variable the binaries under apps/ read that changes what they do in a run: each one set (the empty string
 # too) is written to env.txt and named on the summary's first line. scripts/tests/repo.test.sh fails on a read it sees
 # in neither this list nor the next; the names read through a closure or inside a library are listed by hand.
-# JETTY_TRAY: bench-common.sh's jetty_server_start sets it from BENCH_TRAY (a knob) for the servers it starts.
 BINARY_ENV=(JETTY_LATENCY_TRACE JETTY_LOG JETTY_TAKEOVER_FAIL JETTY_TAKEOVER_HOLD JETTY_TAKEOVER_PROTO JETTY_TEST_PANIC_FILE
-  JETTY_TRAY WGPU_POWER_PREF)
+  WGPU_POWER_PREF)
 # Read inside libraries, so listed by hand: the variables that choose the GPU, its driver or wgpu's backend. WGPU_BACKEND
 # (egui-wgpu's default setup, which jetty-ui keeps); DRI_PRIME, MESA_LOADER_DRIVER_OVERRIDE and MESA_VK_DEVICE_SELECT
 # (Mesa); VK_ICD_FILENAMES and VK_DRIVER_FILES (the Vulkan loader); __NV_PRIME_RENDER_OFFLOAD (NVIDIA's driver).
@@ -129,6 +128,7 @@ BINARY_ENV_UNRECORDED=(
   'EDITOR|the user'"'"'s editor, run only when a file is opened in it from a terminal'
   'CLAUDE_CONFIG_DIR|the user'"'"'s Claude Code folder (else $HOME/.claude), where the agent hooks go (jetty-agents from_vars)'
   'JETTY_PLATFORM_REDIRECT_CHILD|read only by jetty-platform'"'"'s own unit test (an inline test module, in unix/process.rs)'
+  'JETTY_TRAY|the gate scripts set it (jetty_server_start from BENCH_TRAY; the latency probe sets 0), so a caller'"'"'s value never reaches a measured binary'
 )
 # classification:end
 
