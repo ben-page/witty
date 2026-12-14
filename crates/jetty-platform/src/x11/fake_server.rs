@@ -39,6 +39,8 @@ pub(super) struct Seen {
     pub(super) names: Vec<String>,
     /// The opcode of every request, in order.
     pub(super) opcodes: Vec<u8>,
+    /// The `only_if_exists` flag of every `InternAtom`.
+    pub(super) only_if_exists: Vec<bool>,
     /// The selection atom of every `GetSelectionOwner`.
     pub(super) selections: Vec<u32>,
 }
@@ -184,6 +186,7 @@ fn answer_compositing(stream: &mut UnixStream, atom: u32, owner: u32, seen: &Mut
         reply[2..4].copy_from_slice(&sequence.to_ne_bytes());
         match head[0] {
             INTERN_ATOM => {
+                record.only_if_exists.push(head[1] != 0);
                 let len = usize::from(u16::from_ne_bytes([body[0], body[1]]));
                 record
                     .names

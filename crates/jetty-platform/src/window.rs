@@ -103,34 +103,35 @@ pub enum Compositing {
 /// `DISPLAY` (feature `x11`); any other display, or X11 without the feature, is [`Compositing::Unknown`].
 ///
 /// Call it once, when the window opens, on the window's thread: on X11 it blocks for the connection's setup and at
-/// most two roundtrips, at most 500 ms in all.
+/// most two roundtrips, at most `X_DEADLINE` in all (but for the unbounded steps `x11/bounded.rs` names: a TCP
+/// host name lookup, reading `XAUTHORITY`).
 ///
 /// # Errors
-/// [`PlatformError`] when the X11 connection fails, is not set up within the deadline, or the display has no such
-/// screen.
+/// [`PlatformError::X11`] when the display handle names no screen, the connection fails or is not set up within
+/// `X_DEADLINE`, a request fails, or the display has no such screen.
 pub fn compositing(
     window: &(impl HasDisplayHandle + HasWindowHandle),
 ) -> Result<Compositing, PlatformError> {
     let Ok(display) = window.display_handle() else {
         return Ok(Compositing::Unknown);
     };
-    match display.as_raw() {
-        RawDisplayHandle::Wayland(_) => Ok(Compositing::Composited),
-        #[cfg(feature = "x11")]
-        RawDisplayHandle::Xlib(d) => crate::x11::compositing::composited(screen_number(d.screen)?),
-        #[cfg(feature = "x11")]
-        RawDisplayHandle::Xcb(d) => crate::x11::compositing::composited(screen_number(d.screen)?),
-        _ => Ok(Compositing::Unknown),
-    }
+    compositing_of(display.as_raw())
 }
 
-/// The screen a display handle names, as an index.
-#[cfg(feature = "x11")]
-fn screen_number(screen: std::ffi::c_int) -> Result<usize, PlatformError> {
-    usize::try_from(screen).map_err(|_| PlatformError::X11 {
-        context: "screen",
-        message: format!("the display handle names screen {screen}"),
-    })
+/// [`compositing`] for the display `raw` names. Pure but for the X11 query.
+fn compositing_of(raw: RawDisplayHandle) -> Result<Compositing, PlatformError> {
+    match raw {
+        RawDisplayHandle::Wayland(_) => Ok(Compositing::Composited),
+        #[cfg(feature = "x11")]
+        RawDisplayHandle::Xlib(d) => {
+            crate::x11::compositing::composited(crate::x11::screen_index(d.screen)?)
+        }
+        #[cfg(feature = "x11")]
+        RawDisplayHandle::Xcb(d) => {
+            crate::x11::compositing::composited(crate::x11::screen_index(d.screen)?)
+        }
+        _ => Ok(Compositing::Unknown),
+    }
 }
 
 #[cfg(test)]
@@ -174,18 +175,9 @@ mod tests {
     }
 
     #[test]
-    #[expect(
-        unsafe_code,
-        reason = "a handle without a display behind it, for a test"
-    )]
     fn a_wayland_display_composites() {
         let dangling = std::ptr::NonNull::<u8>::dangling().cast();
         let raw = RawDisplayHandle::Wayland(WaylandDisplayHandle::new(dangling));
-        // SAFETY: the handle is never dereferenced, and `Elsewhere` lives only for this call.
-        let display = unsafe { DisplayHandle::borrow_raw(raw) };
-        assert_eq!(
-            compositing(&Elsewhere(display)).ok(),
-            Some(Compositing::Composited)
-        );
+        assert_eq!(compositing_of(raw).ok(), Some(Compositing::Composited));
     }
 }

@@ -59,25 +59,23 @@ fn composited_at(
 
 #[cfg(test)]
 mod tests {
-    use std::time::{Duration, Instant};
 
-    use super::super::X_DEADLINE;
-    use super::super::fake_server::{Answer, FakeServer, GET_SELECTION_OWNER, bounded};
+    use super::super::fake_server::{
+        Answer, FakeServer, GET_SELECTION_OWNER, MARGIN, Seen, bounded,
+    };
     use super::*;
 
     const INTERN_ATOM: u8 = 16;
 
     /// Asks a fake server that answers `InternAtom` with `atom` and `GetSelectionOwner` with `owner` about
-    /// `screen`; returns the answer and what the server was asked.
+    /// `screen` of a display of `screens`; returns the answer and what the server was asked.
     fn ask(
         atom: u32,
         owner: u32,
         screen: usize,
-    ) -> (
-        Result<Compositing, PlatformError>,
-        super::super::fake_server::Seen,
-    ) {
-        let server = FakeServer::start_with_screens(Answer::Compositing { atom, owner }, 2);
+        screens: usize,
+    ) -> (Result<Compositing, PlatformError>, Seen) {
+        let server = FakeServer::start_with_screens(Answer::Compositing { atom, owner }, screens);
         let target = server.target();
         let (result, _) =
             bounded(move || composited_at(&target, screen, Instant::now() + X_DEADLINE));
@@ -86,9 +84,14 @@ mod tests {
 
     #[test]
     fn an_owned_compositing_selection_composites() {
-        let (result, seen) = ask(0x123, 0x0040_0001, 0);
+        let (result, seen) = ask(0x123, 0x0040_0001, 0, 1);
         assert_eq!(result.ok(), Some(Compositing::Composited));
         assert_eq!(seen.names, ["_NET_WM_CM_S0"]);
+        assert_eq!(
+            seen.only_if_exists,
+            [true],
+            "a query must not create the atom"
+        );
         assert_eq!(
             seen.selections,
             [0x123],
@@ -98,14 +101,14 @@ mod tests {
 
     #[test]
     fn an_unowned_selection_does_not_composite() {
-        let (result, seen) = ask(0x123, 0, 0);
+        let (result, seen) = ask(0x123, 0, 0, 1);
         assert_eq!(result.ok(), Some(Compositing::NotComposited));
         assert_eq!(seen.opcodes, [INTERN_ATOM, GET_SELECTION_OWNER]);
     }
 
     #[test]
     fn an_atom_never_named_means_no_compositor() {
-        let (result, seen) = ask(0, 0x0040_0001, 0);
+        let (result, seen) = ask(0, 0x0040_0001, 0, 1);
         assert_eq!(result.ok(), Some(Compositing::NotComposited));
         assert_eq!(seen.opcodes, [INTERN_ATOM], "nothing after the intern");
         assert!(!seen.opcodes.contains(&GET_SELECTION_OWNER));
@@ -113,14 +116,14 @@ mod tests {
 
     #[test]
     fn the_screen_names_the_selection() {
-        let (result, seen) = ask(0x123, 0x0040_0001, 1);
+        let (result, seen) = ask(0x123, 0x0040_0001, 1, 2);
         assert_eq!(result.ok(), Some(Compositing::Composited));
         assert_eq!(seen.names, ["_NET_WM_CM_S1"]);
     }
 
     #[test]
     fn a_screen_the_display_lacks_is_an_error() {
-        let (result, seen) = ask(0x123, 0x0040_0001, 2);
+        let (result, seen) = ask(0x123, 0x0040_0001, 1, 1);
         assert!(result.is_err(), "{result:?}");
         assert!(seen.opcodes.is_empty(), "no request for a missing screen");
     }
@@ -139,7 +142,7 @@ mod tests {
             took >= X_DEADLINE,
             "gave up after {took:?}, before the deadline"
         );
-        assert!(took < X_DEADLINE + Duration::from_secs(2), "took {took:?}");
+        assert!(took < X_DEADLINE + MARGIN, "took {took:?}");
         server.join();
     }
 }

@@ -113,10 +113,7 @@ impl X11Session {
                 message: "the window handle names no X11 window".to_owned(),
             });
         };
-        let screen = usize::try_from(display.screen).map_err(|_| PlatformError::X11 {
-            context: "screen",
-            message: format!("the display handle names screen {}", display.screen),
-        })?;
+        let screen = screen_index(display.screen)?;
         let link = Link::open(
             &Target::parse(None)?,
             Some(screen),
@@ -419,6 +416,14 @@ impl Drop for Link {
 struct XDisplay {
     connection: Option<NonNull<c_void>>,
     screen: c_int,
+}
+
+/// The screen a display handle names, as an index.
+pub(crate) fn screen_index(screen: c_int) -> Result<usize, PlatformError> {
+    usize::try_from(screen).map_err(|_| PlatformError::X11 {
+        context: "screen",
+        message: format!("the display handle names screen {screen}"),
+    })
 }
 
 /// The X display in `handle`; `None` when it is not Xlib or XCB. Pure: dereferences nothing.
