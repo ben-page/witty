@@ -88,9 +88,10 @@ if [ "$needs_gate" -eq 1 ]; then
   echo "land: gate: $gate" >&2
   # The gate's descriptor 9 is closed: a process it leaves behind must not hold the lock. `exec` makes `$!` the
   # `timeout` itself, never a subshell that a TERM would orphan. The trap covers the gate only.
-  trap stop_gate INT TERM HUP
+  # Read before the start, so the measured run is never shorter than the gate's own.
+  trap stop_gate INT TERM HUP; started=$SECONDS
   (cd "$top" && exec timeout -k 30 "$bound" bash -c "$gate" 9>&-) &
-  gate_pid=$!; started=$SECONDS
+  gate_pid=$!
   wait "$gate_pid"; rc=$?
   trap - INT TERM HUP
   # 124 and 137 are also the gate's own statuses (an OOM kill is 137): only a gate that ran its whole bound timed out.
