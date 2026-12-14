@@ -1970,6 +1970,59 @@ fn tab_menu_of(
 }
 
 #[test]
+fn the_activity_panel_check_reads_on_its_box() {
+    let f = fixture();
+    let facts = WindowFacts {
+        tabs: &f.tabs[..2],
+        active_tab: f.tabs[..2].last().map(|t| t.id),
+        activity_panel: PanelItem {
+            open: true,
+            too_narrow: false,
+        },
+        ..full(&f)
+    };
+    let mut menu =
+        move |ui: &mut Ui, styles: &crate::chrome::MenuStyles| tab_menu(ui, &facts, styles);
+    let drawn = MenuRig::new().settle(&mut menu);
+    let label = drawn.text_rect("Activity panel");
+    // The box: the filled rect left of the label, on its row.
+    let boxed = drawn
+        .shapes
+        .iter()
+        .find_map(|cs| match &cs.shape {
+            egui::Shape::Rect(r)
+                if r.fill.a() > 0
+                    && r.rect.right() <= label.left()
+                    && r.rect.y_range().contains(label.center().y) =>
+            {
+                Some(r.clone())
+            }
+            _ => None,
+        })
+        .expect("the check box's box is drawn");
+    let mark = drawn
+        .shapes
+        .iter()
+        .find_map(|cs| match &cs.shape {
+            egui::Shape::Path(p)
+                if p.points.iter().all(|q| boxed.rect.expand(1.0).contains(*q)) =>
+            {
+                match p.stroke.color {
+                    egui::epaint::ColorMode::Solid(c) => Some(c),
+                    egui::epaint::ColorMode::UV(_) => None,
+                }
+            }
+            _ => None,
+        })
+        .expect("the check mark is drawn in the box");
+    let r = crate::chrome::contrast32(mark, boxed.fill);
+    assert!(
+        r >= crate::chrome::MIN_CONTRAST,
+        "the mark reads {r:.2} on its box"
+    );
+}
+
+#[test]
 fn the_tab_menu_runs_each_entry_on_its_tab() {
     let f = fixture();
     for (label, want) in [

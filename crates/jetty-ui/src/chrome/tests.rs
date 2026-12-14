@@ -307,3 +307,87 @@ fn a_fitting_list_shows_no_bar() {
     let rects = list.draw(10, Vec::new());
     assert_eq!(list.bar(&rects), (None, None), "no bar when the rows fit");
 }
+
+/// Every bundled scheme, then the synthetic extremes (crisp-dark on each
+/// background).
+fn schemes_and_extremes() -> Vec<(String, jetty_config::ColorScheme)> {
+    let mut all: Vec<_> = SCHEME_NAMES
+        .iter()
+        .map(|n| ((*n).to_owned(), scheme(n).unwrap()))
+        .collect();
+    for bg in [
+        Rgb(0, 0, 0),
+        Rgb(255, 255, 255),
+        Rgb(0x80, 0x80, 0x80),
+        Rgb(0x99, 0x99, 0x99),
+        Rgb(255, 0, 0),
+        Rgb(0, 0, 255),
+    ] {
+        let mut s = scheme("crisp-dark").unwrap();
+        s.background = bg;
+        all.push((format!("{bg:?}"), s));
+    }
+    all
+}
+
+#[test]
+fn a_menu_check_box_s_mark_reads_on_its_box() {
+    // egui fills a check box's box with the widgets' `bg_fill` (the scroll
+    // thumb's colour in the chrome) and draws its mark in `fg_stroke`.
+    for (name, s) in schemes_and_extremes() {
+        let c = chrome_colors(&s);
+        let mut st = egui::Style::default();
+        apply_style_to(&mut st, &c);
+        popup_menu_style_to(&mut st, &c);
+        check_box_style_to(&mut st, &c);
+        let menu = st.visuals.window_fill;
+        let w = &st.visuals.widgets;
+        for (state, v) in [
+            ("rest", w.inactive),
+            ("hovered", w.hovered),
+            ("pressed", w.active),
+        ] {
+            let r = contrast32(v.fg_stroke.color, v.bg_fill);
+            assert!(
+                r >= MIN_CONTRAST,
+                "{name}: the mark at {state} reads {r:.2}"
+            );
+            let d = (super::oklab::lightness(rgb(v.bg_fill)) - super::oklab::lightness(rgb(menu)))
+                .abs();
+            assert!(
+                d >= super::roles::MIN_SURFACE_GAP,
+                "{name}: the box at {state} shows on the menu, ΔL {d:.4}"
+            );
+        }
+    }
+}
+
+fn rgb(c: Color32) -> Rgb {
+    Rgb(c.r(), c.g(), c.b())
+}
+
+#[test]
+fn a_text_field_takes_the_field_fill_and_edge() {
+    let mut h = HeadlessUi::new(egui::vec2(400.0, 200.0));
+    let c = chrome_colors(&scheme("crisp-dark").unwrap());
+    let mut text = "name".to_owned();
+    let mut rects = Vec::new();
+    for _ in 0..2 {
+        let out = h.frame(Vec::new(), |ui| {
+            let _ = text_field(ui, &c, egui::TextEdit::singleline(&mut text));
+        });
+        rects = out
+            .shapes
+            .into_iter()
+            .filter_map(|s| match s.shape {
+                Shape::Rect(r) if r.fill == c.field => Some(r.stroke),
+                _ => None,
+            })
+            .collect();
+    }
+    assert_eq!(
+        rects,
+        vec![Stroke::new(EDGE_W, c.field_edge)],
+        "the field's frame at rest"
+    );
+}

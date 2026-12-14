@@ -1884,3 +1884,32 @@ mod in_frames {
         );
     }
 }
+
+#[test]
+fn the_name_dialog_s_field_takes_the_field_fill_and_edge() {
+    let mut app = ClientApp::for_test();
+    crate::chrome::apply_style(&app.ctx, &app.chrome);
+    assert!(app.open_dialog(Dialog::NewWorkspace {
+        text: "api".to_owned(),
+    }));
+    // The field takes the keyboard when the dialog opens; Tab leaves it.
+    app.show_dialog(AREA, 2, Vec::new());
+    app.show_dialog(AREA, 2, vec![press(Key::Tab)]);
+    let out = app.show_dialog(AREA, 1, Vec::new());
+    let c = app.chrome;
+    let dialog = super::super::test_support::dialog_rect(&app);
+    let edges: Vec<_> = super::super::test_support::shapes(&out)
+        .into_iter()
+        .filter_map(|s| match s {
+            egui::Shape::Rect(r) if r.fill == c.field && dialog.contains_rect(r.rect) => {
+                Some(r.stroke)
+            }
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        edges,
+        vec![egui::Stroke::new(crate::chrome::EDGE_W, c.field_edge)],
+        "the field's frame, unfocused"
+    );
+}

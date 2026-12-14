@@ -81,6 +81,8 @@ fn edge_pairs(c: &ChromeColors, bg: Color32) -> Vec<(&'static str, Color32, Colo
         ("button_edge/popup", c.button_edge, c.popup),
         ("button_edge/menu_bar", c.button_edge, c.menu_bar),
         ("button_edge/button_hover", c.button_edge, c.button_hover),
+        // A pressed framed button, an open drop-down.
+        ("button_edge/active", c.button_edge, c.active),
         ("button_edge/well", c.button_edge, c.well),
         ("field_edge/field", c.field_edge, c.field),
         ("field_edge/well", c.field_edge, c.well),

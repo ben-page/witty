@@ -369,7 +369,7 @@ fn frame_in(
     let chord = palette_chord();
     let mut outcomes = Vec::new();
     let _ = h.frame(events, |ui| {
-        outcomes.push(show(ui.ctx(), p, facts, Some(&chord)));
+        outcomes.push(show(ui.ctx(), p, facts, Some(&chord), &crisp_dark()));
     });
     outcomes.remove(0)
 }
@@ -557,10 +557,15 @@ fn enter_runs_nothing_without_an_enabled_row() {
     );
 }
 
+/// The chrome's colours [`HeadlessUi::new`] styles a context with.
+fn crisp_dark() -> crate::chrome::ChromeColors {
+    crate::chrome::chrome_colors(&jetty_config::scheme("crisp-dark").expect("a built-in scheme"))
+}
+
 /// What one frame draws of the palette.
 fn draw(h: &mut HeadlessUi, p: &mut Palette, facts: &WindowFacts<'_>) -> crate::test_frame::Drawn {
     h.frame(Vec::new(), |ui| {
-        let _ = show(ui.ctx(), p, facts, None);
+        let _ = show(ui.ctx(), p, facts, None, &crisp_dark());
     })
 }
 

@@ -149,7 +149,14 @@ fn context_menu(
                 let panel = cx.activity_panel;
                 let mut checked = panel.open;
                 let check = Checkbox::new(&mut checked, panel_item_label(panel));
-                if ui.add_enabled(command.is_some(), check).clicked() {
+                // Its box in a fill its mark reads on.
+                let clicked = ui
+                    .scope(|ui| {
+                        styles.check.apply(ui.style_mut());
+                        ui.add_enabled(command.is_some(), check).clicked()
+                    })
+                    .inner;
+                if clicked {
                     ui.close();
                     picked = command;
                 }

@@ -417,6 +417,46 @@ fn settings_fits_its_cap_and_nine_tenths_of_the_window() {
 }
 
 #[test]
+fn the_pane_keeps_one_clearance_from_its_scroll_bar() {
+    // In the chrome's style, in a window too small for the page: the
+    // shared scroll style keeps the rows clear of the bar, and the pane
+    // adds no room of its own.
+    let mut app = ClientApp::for_test();
+    crate::chrome::apply_style(&app.ctx, &app.chrome);
+    let room = app.ctx.global_style().spacing.scroll.allocated_width();
+    let first = the_first_entry_of(Settings::default());
+    assert!(app.open_dialog(dialog_with(Settings::default(), |_| {})));
+    let out = app.show_dialog(window(1600.0, 400.0), 8, Vec::new());
+    let track = shapes(&out)
+        .into_iter()
+        .find_map(|s| match s {
+            Shape::Rect(r) if r.fill == app.chrome.scroll_track => Some(r.rect),
+            _ => None,
+        })
+        .expect("the pane overflows and shows its bar");
+    let control = control(&out, first);
+    assert!(
+        control.right() <= track.left(),
+        "{control:?} clear of {track:?}"
+    );
+    assert!(
+        track.right() - control.right() <= room + 0.5,
+        "one clearance of {room}: {control:?} {track:?}"
+    );
+}
+
+/// The label of the first entry of the page a new dialog over `settings`
+/// opens on.
+fn the_first_entry_of(settings: Settings) -> &'static str {
+    let d = SettingsDialog::new(settings, 14.0);
+    entries()
+        .iter()
+        .find(|e| e.category == d.category)
+        .expect("the page has entries")
+        .label
+}
+
+#[test]
 fn the_buttons_are_open_config_left_and_cancel_save_right() {
     let (app, out) = shown(dialog_with(Settings::default(), |_| {}), big());
     let centre = dialog_rect(&app).center().x;

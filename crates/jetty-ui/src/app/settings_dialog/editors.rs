@@ -37,8 +37,9 @@ const REMOVE: (&str, &str) = ("×", "Remove");
 const LIST_BUTTON_W: f32 = 24.0;
 
 /// A one-line monospace text field showing `field`'s text, as wide as the
-/// control column, with `placeholder` while it is empty and a border in the
-/// error colour while the text has a problem. When the user changed the
+/// control column, with `placeholder` while it is empty and a border in
+/// `field_edge` ([`chrome::text_field`]), in the error colour while the text
+/// has a problem. When the user changed the
 /// text, `parse` turns it into a value ([`FieldText::edit`]): the value if
 /// it parsed, else `None` with the problem kept. Nothing is parsed in a
 /// frame the text did not change. The border is chosen before the text is
@@ -49,6 +50,7 @@ pub(super) fn text_field(
     id_salt: impl Hash + Debug,
     field: &mut FieldText,
     placeholder: &str,
+    chrome: &ChromeColors,
     parse: impl FnOnce(&str) -> Result<SettingValue, String>,
 ) -> Option<SettingValue> {
     let mut text = field.text().to_owned();
@@ -56,6 +58,10 @@ pub(super) fn text_field(
     let problem = field.problem().is_some();
     let changed = ui
         .scope(|ui| {
+            let edge = Stroke::new(crate::chrome::EDGE_W, chrome.field_edge);
+            let w = &mut ui.visuals_mut().widgets;
+            w.inactive.bg_stroke = edge;
+            w.hovered.bg_stroke = edge;
             if problem {
                 let stroke = Stroke::new(1.0, error_colour(ui.visuals().dark_mode));
                 let v = ui.visuals_mut();

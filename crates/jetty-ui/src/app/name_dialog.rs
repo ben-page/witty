@@ -1,11 +1,12 @@
 //! The rename and New Workspace dialogs' view: the open name dialog for one
 //! frame, and what its confirmation does.
 
-use egui::{Context, Id, Key, Ui};
+use egui::{Context, Id, Key, TextEdit, Ui};
 use jetty_protocol::{ClientMsg, WireName};
 
 use super::Dialog;
 use super::dialog_frame::{self, NARROW};
+use crate::chrome::{ChromeColors, text_field};
 use crate::workspaces::{cut_name, new_workspace_name, rename_message};
 
 /// What a confirmed name dialog does.
@@ -19,11 +20,16 @@ pub(super) enum Named {
 /// The open rename or New Workspace dialog for one frame: its answer once
 /// confirmed; `None` while it is open or when it closed unanswered (`close`
 /// set). Any other dialog: `None`.
-pub(super) fn name_dialog(ctx: &Context, dialog: &mut Dialog, close: &mut bool) -> Option<Named> {
+pub(super) fn name_dialog(
+    ctx: &Context,
+    dialog: &mut Dialog,
+    chrome: &ChromeColors,
+    close: &mut bool,
+) -> Option<Named> {
     match dialog {
         Dialog::Rename { tab, text } => {
             let prompt = "Rename tab (leave empty to use the program's title)";
-            let title = rename_dialog(ctx, prompt, "Rename", text, close)?;
+            let title = rename_dialog(ctx, chrome, prompt, "Rename", text, close)?;
             Some(Named::Send(Some(ClientMsg::RenameTab {
                 tab: *tab,
                 title: (!title.is_empty()).then_some(title),
@@ -34,12 +40,12 @@ pub(super) fn name_dialog(ctx: &Context, dialog: &mut Dialog, close: &mut bool) 
             current,
             text,
         } => {
-            let name = rename_dialog(ctx, "Rename workspace", "Rename", text, close)?;
+            let name = rename_dialog(ctx, chrome, "Rename workspace", "Rename", text, close)?;
             Some(Named::Send(rename_message(*workspace, current, &name)))
         }
         Dialog::NewWorkspace { text } => {
             let prompt = "Name the new workspace (leave empty for a generated name)";
-            let name = rename_dialog(ctx, prompt, "Create", text, close)?;
+            let name = rename_dialog(ctx, chrome, prompt, "Create", text, close)?;
             Some(Named::CreateWorkspace(new_workspace_name(&name)))
         }
         _ => None,
@@ -52,6 +58,7 @@ pub(super) fn name_dialog(ctx: &Context, dialog: &mut Dialog, close: &mut bool) 
 /// cut by [`cut_name`] (empty when the field was left empty).
 fn rename_dialog(
     ctx: &Context,
+    chrome: &ChromeColors,
     prompt: &str,
     ok: &str,
     text: &mut String,
@@ -60,7 +67,7 @@ fn rename_dialog(
     let mut enter = false;
     let body = |ui: &mut Ui| {
         ui.label(prompt);
-        let edit = ui.text_edit_singleline(text);
+        let edit = text_field(ui, chrome, TextEdit::singleline(text));
         // Once, when the dialog opens: Tab must be able to leave the field.
         let opening = super::dialog_slot::opening(ui.ctx());
         let focused = Id::unique("jetty-rename-focused");

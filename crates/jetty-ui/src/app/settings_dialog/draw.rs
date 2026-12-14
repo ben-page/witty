@@ -17,7 +17,7 @@ use jetty_config::{Category, Profile};
 use super::page::pane;
 use super::{SettingsDialog, prompt};
 use crate::app::dialog_frame;
-use crate::chrome::ChromeColors;
+use crate::chrome::{ChromeColors, text_field};
 
 /// What the user did in the settings dialog this frame.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -162,7 +162,9 @@ fn body(
 /// a category with no match is dimmed and none is filled; picking one
 /// clears the search.
 fn sidebar(ui: &mut Ui, d: &mut SettingsDialog, chrome: &ChromeColors) {
-    ui.add(
+    text_field(
+        ui,
+        chrome,
         TextEdit::singleline(&mut d.query)
             .hint_text("Search settings")
             .desired_width(f32::INFINITY),

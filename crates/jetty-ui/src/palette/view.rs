@@ -5,6 +5,7 @@ use egui::{Align2, FontId, Id, Key, Modal, Modifiers, Sense, TextEdit, Vec2};
 use jetty_config::Chord;
 
 use super::{Palette, PaletteEntry, PaletteOutcome};
+use crate::chrome::{ChromeColors, text_field};
 use crate::command::WindowFacts;
 use crate::shortcuts::chord_matches;
 
@@ -139,6 +140,7 @@ pub fn show(
     p: &mut Palette,
     facts: &WindowFacts<'_>,
     toggle_chord: Option<&Chord>,
+    colors: &ChromeColors,
 ) -> PaletteOutcome {
     let enabled = |e: &PaletteEntry| e.target.resolve(facts).is_some();
     p.settle(enabled);
@@ -159,7 +161,9 @@ pub fn show(
     let mut mouse = RowMouse::default();
     let res = Modal::new(modal_id()).show(ctx, |ui| {
         ui.set_width(width);
-        let edit = ui.add(
+        let edit = text_field(
+            ui,
+            colors,
             TextEdit::singleline(&mut query)
                 .desired_width(f32::INFINITY)
                 .hint_text("Type a command"),

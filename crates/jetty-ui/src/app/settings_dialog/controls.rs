@@ -125,13 +125,17 @@ pub(super) fn control(ui: &mut Ui, e: &'static Entry, cx: &mut RowCtx<'_>) -> bo
             let list = cx.profiles.iter().map(|p| p.name.as_str());
             names(ui, e.key, now, FIRST_PROFILE, list, chrome)
         }
-        (Kind::Text { max_bytes }, SettingValue::Str(now)) => text_value(ui, now, max_bytes),
+        (Kind::Text { max_bytes }, SettingValue::Str(now)) => {
+            text_value(ui, now, max_bytes, chrome)
+        }
         (Kind::FontList { max }, SettingValue::List(now)) => font_list(ui, e, now, max, cx),
         (k, _) if has_field_text(k) => {
             let placeholder = placeholder(e.kind, cx.login_shell);
             let field = cx.fields.field(e, &value);
             let salt = ("jetty-settings", e.key);
-            text_field(ui, salt, field, &placeholder, |t| parse_entry_text(e, t))
+            text_field(ui, salt, field, &placeholder, chrome, |t| {
+                parse_entry_text(e, t)
+            })
         }
         _ => None,
     };
@@ -159,13 +163,20 @@ pub(super) fn placeholder(kind: Kind, login_shell: Option<&str>) -> Cow<'static,
 /// A one-line monospace text field showing `now`; the edited text when it
 /// changed. The field stops at `max_bytes` characters; the loader checks
 /// the byte length on Save.
-fn text_value(ui: &mut Ui, now: &str, max_bytes: usize) -> Option<SettingValue> {
+fn text_value(
+    ui: &mut Ui,
+    now: &str,
+    max_bytes: usize,
+    chrome: &ChromeColors,
+) -> Option<SettingValue> {
     let mut text = now.to_owned();
     let edit = TextEdit::singleline(&mut text)
         .font(egui::TextStyle::Monospace)
         .char_limit(max_bytes)
         .desired_width(TEXT_FIELD_WIDTH);
-    ui.add(edit).changed().then_some(SettingValue::Str(text))
+    crate::chrome::text_field(ui, chrome, edit)
+        .changed()
+        .then_some(SettingValue::Str(text))
 }
 
 /// An on/off switch: a rounded track with a knob, the knob right when on.

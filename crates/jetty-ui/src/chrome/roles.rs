@@ -250,12 +250,19 @@ const TABLE: [Spec; COUNT - 1] = [
     edge(R::TabEdge, 0.125, &[R::Tab, R::Well]),
     edge(R::TabHoverEdge, 0.17, &[R::TabHover, R::Well]),
     edge(R::TabActiveEdge, 0.24, &[R::TabActive, R::Well]),
-    // One border for a framed button at rest, hovered and open, on the bar,
-    // a dialog or the tab bar.
+    // One border for a framed button at rest, hovered, pressed and open
+    // (`active`), on the bar, a dialog or the tab bar.
     edge(
         R::ButtonEdge,
         0.18,
-        &[R::Button, R::ButtonHover, R::Popup, R::MenuBar, R::Well],
+        &[
+            R::Button,
+            R::ButtonHover,
+            R::Active,
+            R::Popup,
+            R::MenuBar,
+            R::Well,
+        ],
     ),
     edge(R::FieldEdge, 0.163, &[R::Field, R::Well, R::Popup]),
     edge(R::CardEdge, 0.125, &[R::Card, R::Well]),

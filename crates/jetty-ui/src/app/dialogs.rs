@@ -56,7 +56,7 @@ impl ClientApp {
             .iter()
             .find(|(_, a)| *a == Action::CommandPalette)
             .map(|(c, _)| c);
-        let outcome = palette::show(&self.ctx, &mut p, &self.window_facts(), chord);
+        let outcome = palette::show(&self.ctx, &mut p, &self.window_facts(), chord, &self.chrome);
         if let Some(Dialog::Palette(slot)) = self.dialog.as_mut() {
             *slot = p;
         }
@@ -222,6 +222,7 @@ impl ClientApp {
         // New Workspace's Create: the name (`None`: a generated one).
         let mut create_workspace = None;
         let ctx = self.ctx.clone();
+        let chrome = self.chrome;
         match dialog {
             Dialog::Confirm { text, ok, then } => {
                 // A long question (the Overview's Quit and End Everything
@@ -279,7 +280,7 @@ impl ClientApp {
             Dialog::Rename { .. }
             | Dialog::RenameWorkspace { .. }
             | Dialog::NewWorkspace { .. } => {
-                if let Some(named) = name_dialog(&ctx, dialog, &mut close) {
+                if let Some(named) = name_dialog(&ctx, dialog, &chrome, &mut close) {
                     match named {
                         Named::Send(msg) => send.extend(msg),
                         Named::CreateWorkspace(name) => create_workspace = Some(name),

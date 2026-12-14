@@ -13,8 +13,8 @@
 use egui::containers::menu::MenuConfig;
 use egui::style::{ScrollStyle, StyleModifier};
 use egui::{
-    Color32, Context, FontData, FontDefinitions, FontFamily, FontId, Frame, Margin, Stroke, Style,
-    TextStyle, Vec2, Visuals, vec2,
+    Color32, Context, FontData, FontDefinitions, FontFamily, FontId, Frame, Margin, Response,
+    Stroke, Style, TextEdit, TextStyle, Ui, Vec2, Visuals, vec2,
 };
 
 use std::sync::{Arc, LazyLock};
@@ -194,6 +194,34 @@ pub fn scroll_style_to(style: &mut Style, colors: &ChromeColors) {
     }
 }
 
+/// A check box's style in a menu: egui fills its box with the widgets'
+/// `bg_fill` (the scroll thumb's colour, [`scroll_style_to`]) and draws its
+/// mark in `fg_stroke` (`text`, `strong` under the pointer); the box takes
+/// `menu_hover` instead, which both read on and which shows on the menu.
+/// Scoped to the check box: the menu's own list scroll keeps its thumb.
+pub fn check_box_style_to(style: &mut Style, colors: &ChromeColors) {
+    let w = &mut style.visuals.widgets;
+    for v in [&mut w.inactive, &mut w.hovered, &mut w.active] {
+        v.bg_fill = colors.menu_hover;
+    }
+}
+
+/// Adds `edit`, a text field, with its own border: `field_edge` at rest and
+/// under the pointer (egui outlines a focused field in the selection's
+/// colour). egui borders a field with the widgets' `bg_stroke`, the framed
+/// buttons' `button_edge` ([`apply_style_to`]), so every chrome text field
+/// is added through this.
+pub fn text_field(ui: &mut Ui, colors: &ChromeColors, edit: TextEdit<'_>) -> Response {
+    ui.scope(|ui| {
+        let w = &mut ui.visuals_mut().widgets;
+        let edge = Stroke::new(EDGE_W, colors.field_edge);
+        w.inactive.bg_stroke = edge;
+        w.hovered.bg_stroke = edge;
+        ui.add(edit)
+    })
+    .inner
+}
+
 /// The menu bar's style: egui's menu style (frameless buttons) with the
 /// chrome's button padding and fills.
 pub fn menu_bar_style_to(style: &mut Style, colors: &ChromeColors) {
@@ -242,6 +270,8 @@ pub struct MenuStyles {
     pub bar: StyleModifier,
     /// Drop-downs, context menus and their submenus ([`popup_menu_style_to`]).
     pub popup: StyleModifier,
+    /// A check box in a menu ([`check_box_style_to`]), over `popup`.
+    pub check: StyleModifier,
     /// A menu config carrying `popup`.
     config: MenuConfig,
 }
@@ -264,10 +294,11 @@ pub fn menu_styles(ctx: &Context, colors: &ChromeColors) -> MenuStyles {
     {
         return styles;
     }
-    let (bar, popup) = (*colors, *colors);
+    let (bar, popup, check) = (*colors, *colors, *colors);
     let popup = StyleModifier::new(move |s| popup_menu_style_to(s, &popup));
     let styles = MenuStyles {
         bar: StyleModifier::new(move |s| menu_bar_style_to(s, &bar)),
+        check: StyleModifier::new(move |s| check_box_style_to(s, &check)),
         config: MenuConfig::new().style(popup.clone()),
         popup,
     };

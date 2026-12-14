@@ -51,8 +51,7 @@ pub(super) fn pane(
         .id_salt(salt)
         .auto_shrink(false)
         .show(ui, |ui| {
-            // Clear of the scroll bar.
-            ui.set_max_width((ui.available_width() - 12.0).max(0.0));
+            // The chrome's scroll style keeps the rows clear of the bar.
             if searching {
                 d.results();
                 let SettingsDialog {
