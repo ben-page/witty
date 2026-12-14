@@ -107,9 +107,11 @@ receives the same key events winit does, in the same order.
   does; and egui reports keypad `*` as text with no modifiers, so its modifiers come from its keypad record.
 
 - 2026-12-14 (#364, #365): the Wayland tap records a release by its press, and a digit chord matches by place only
-  for a character key; a press named Keypad Begin fires no binding. Why: a release record under the keysym of the
-  release can name a different key than its press (Shift or Num Lock changed in between), and a keypad navigation
-  key on a digit's place matched that digit's binding. Replaced, in Decision (the Wayland impl): "records each press
-  and release whose keysym is a keypad keysym, while the keyboard focuses the window's surface." In Decision
-  (shortcuts): "Shortcuts match egui's keys as before: Keypad Enter fires a binding on Enter; keypad chords are not
-  bindable."
+  for a character key; a press named Keypad Begin fires no binding. Why: the tap named a release by the keysym at
+  release time, so a modifier change while the key was held changed it (on the default layout Ctrl+Alt+Keypad `*` is
+  `XF86ClearGrab`, so no release record was made and the program never saw `*` come up), and it recorded the release
+  of a key already held when the keyboard entered the window; a keypad navigation key on a digit's place matched
+  that digit's binding. Replaced, in Decision (the Wayland impl): "an xkb state, and records each press and release
+  whose keysym is a keypad keysym, while the keyboard focuses the window's surface." In Decision (shortcuts), the
+  "Shortcuts match egui's keys as before" line gained the sentences on digits matched by place and on Keypad Begin;
+  nothing in it was replaced.
