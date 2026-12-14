@@ -108,8 +108,8 @@ impl ClientApp {
         }
     }
 
-    /// The upgrade ended: after a takeover the window asks for what it was launched for; after a failure it connects as a
-    /// launch does; neither starts a server. Another upgrade in progress leaves the connection as it is.
+    /// The upgrade ended: after a takeover the window asks for what it was launched for; after a failure it connects
+    /// as a launch does; neither starts a server. Another upgrade in progress leaves the connection as it is.
     fn upgrade_ran(&mut self, ran: Ran) {
         tracing::info!(outcome = ?ran.outcome, "the upgrade ended");
         match ran.outcome {

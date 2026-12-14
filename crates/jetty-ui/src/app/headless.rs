@@ -174,6 +174,8 @@ impl ClientApp {
             pending_overview: None,
             cut_retried: false,
             launch_request: None,
+            request_in_flight: None,
+            retry_request: None,
             empty: empty_window::EmptyWindow::new(&AttachTo::Default),
             raise: raise::RaiseUi::default(),
             title: crate::window_title::WindowTitle::default(),

@@ -418,6 +418,10 @@ pub struct ClientApp {
     /// What this window was launched to attach, kept for the one reconnect after an upgrade or a restart it ran
     /// (`None` once used, and for a window with nothing to re-run).
     launch_request: Option<connection::LaunchRequest>,
+    /// The request a connect is running, until the connect succeeds.
+    request_in_flight: Option<connection::LaunchRequest>,
+    /// The request a failed connect gave back: the next try runs it.
+    retry_request: Option<connection::LaunchRequest>,
     /// Whether this window still has no workspace.
     empty: empty_window::EmptyWindow,
     /// Raising this window and others, and reporting its focus.

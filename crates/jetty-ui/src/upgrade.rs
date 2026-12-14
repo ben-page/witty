@@ -10,8 +10,8 @@
 //! on their own workspaces); after a failure,
 //! as a launch does, learning from the handshake which build serves. When the older server still serves, the banner
 //! says the new build could not take over and offers "End Old Terminals…" (a confirmation listing the terminals the
-//! keeper holds for it, then Restart Now's stop and start, which asks for the launch request too) and "Keep Old Build" (this window closes). Another
-//! upgrade in progress leaves the banner offering "Try Again".
+//! keeper holds for it, then Restart Now's stop and start, which asks for the launch request too) and "Keep Old
+//! Build" (this window closes). Another upgrade in progress leaves the banner offering "Try Again".
 //!
 //! **An older server's window** gets `Upgrading`: its open dialog goes unanswered (the new server asks again where it
 //! needs an answer), its drags end, its queued launches go, an overlay covers it, nothing it would send goes out but

@@ -85,6 +85,7 @@ impl ClientApp {
         match rx.try_recv() {
             Ok(Ok(conn)) => {
                 self.forget_reported_focus();
+                self.request_in_flight = None;
                 self.empty.connected(conn.attach());
                 self.server = Server::Live(conn);
                 // An overlay opened while connecting: what it sent was
@@ -103,10 +104,12 @@ impl ClientApp {
             }
             Ok(Err(e)) => {
                 tracing::warn!(error = %e, "could not connect");
+                self.request_failed();
                 self.server = Server::Failed(failure_text(&e));
             }
             Err(crossbeam_channel::TryRecvError::Empty) => {}
             Err(crossbeam_channel::TryRecvError::Disconnected) => {
+                self.request_failed();
                 self.server = Server::Failed(
                     "Could not reach the Jetty server: the connect thread ended.".into(),
                 );
@@ -132,7 +135,11 @@ impl ClientApp {
     pub(super) fn restart(&mut self) {
         self.cut_retried = false;
         let start = self.upgrade.reconnect_start(Instant::now());
-        self.reconnect_to(&AttachTo::Default, start);
+        if self.retry_request.is_some() {
+            self.reconnect_as_launched(start);
+        } else {
+            self.reconnect_to(&AttachTo::Default, start);
+        }
     }
 
     /// Connects again, attaching `attach` (a window with no workspace showing the Overview, for
@@ -143,15 +150,34 @@ impl ClientApp {
     }
 
     /// Connects again as this window was launched (once: its [`LaunchRequest`] is used up), after an upgrade this
-    /// window ran; a window with no request left attaches `Default`.
+    /// window ran; a window with no request left attaches `Default`. A connect that fails gives the request back
+    /// ([`Self::request_failed`]).
     pub(super) fn reconnect_as_launched(&mut self, start: ServerStart) {
-        match self.launch_request.take() {
+        match self.take_request() {
             Some(LaunchRequest {
                 attach,
                 launch,
                 overview,
             }) => self.connect_again(&attach, launch, overview, start),
             None => self.reconnect_to(&AttachTo::Default, start),
+        }
+    }
+
+    /// The request the next connect runs: one given back by a failed connect, else the window's own, now in
+    /// flight until a connect succeeds.
+    fn take_request(&mut self) -> Option<LaunchRequest> {
+        let request = self
+            .retry_request
+            .take()
+            .or_else(|| self.launch_request.take());
+        self.request_in_flight.clone_from(&request);
+        request
+    }
+
+    /// The connect that ran the request failed (a refused connect, or Restart Now's stop): the next try runs it.
+    fn request_failed(&mut self) {
+        if let Some(request) = self.request_in_flight.take() {
+            self.retry_request = Some(request);
         }
     }
 
@@ -207,7 +233,7 @@ impl ClientApp {
         // The older server goes, and an upgrade that failed against it with it.
         self.forget_upgrade_run();
         // What the window was launched for, as a reconnect after an upgrade asks it.
-        let (attach, launch, overview) = match self.launch_request.take() {
+        let (attach, launch, overview) = match self.take_request() {
             Some(r) => (r.attach, r.launch, r.overview),
             None => (AttachTo::Default, self.reconnect_launch(), None),
         };

@@ -115,11 +115,7 @@ impl ClientApp {
         // is shown once the window is up.
         let first = profiles.first_launch(s, opts.first_profile.as_deref());
         // What this window attached, to run again after an upgrade or a restart it runs.
-        let launch_request = connection::LaunchRequest {
-            attach: opts.attach.clone(),
-            launch: first.as_ref().ok().cloned().flatten(),
-            overview: opts.overview,
-        };
+        let launch_request = launch_request(&opts.attach, &first, opts.overview);
         let (rx, trace) = if let Some(pre) = opts.connection {
             let wake = ctx.clone();
             pre.conn
@@ -226,6 +222,8 @@ impl ClientApp {
             pending_overview: opts.overview,
             cut_retried: false,
             launch_request: Some(launch_request),
+            request_in_flight: None,
+            retry_request: None,
             empty,
             raise: raise::RaiseUi::default(),
             title: crate::window_title::WindowTitle::default(),
@@ -239,6 +237,20 @@ impl ClientApp {
     }
 }
 
+/// What a window launched with `attach`, the first launch `first` (a refused one is left out) and `overview`
+/// attached, as it runs again after an upgrade or a restart.
+pub(super) fn launch_request(
+    attach: &jetty_protocol::AttachTo,
+    first: &Result<Option<jetty_protocol::LaunchSpec>, jetty_protocol::CapError>,
+    overview: Option<jetty_protocol::OverviewRequest>,
+) -> super::connection::LaunchRequest {
+    super::connection::LaunchRequest {
+        attach: attach.clone(),
+        launch: first.as_ref().ok().cloned().flatten(),
+        overview,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::first_start;
@@ -248,5 +260,30 @@ mod tests {
     fn first_start_never_starts_a_server_for_a_relaunched_window() {
         assert_eq!(first_start(true), ServerStart::Never);
         assert_eq!(first_start(false), ServerStart::IfNoneAnswers);
+    }
+
+    #[test]
+    fn a_window_keeps_what_it_was_launched_for() {
+        use super::launch_request;
+        use crate::app::bindings::ProfileState;
+        use jetty_config::Settings;
+        use jetty_protocol::{AttachTo, OverviewRequest};
+        let s = Settings::default();
+        let state = ProfileState::load(&s, None);
+        let named = "Claude Code here";
+        let first = state.first_launch(&s, Some(named));
+        let new_workspace = AttachTo::NewWorkspace {
+            cwd_from: None,
+            name: None,
+        };
+        let request = launch_request(&new_workspace, &first, Some(OverviewRequest::Show));
+        assert_eq!(request.attach, new_workspace);
+        assert_eq!(request.launch.expect("a launch").profile, named);
+        assert_eq!(request.overview, Some(OverviewRequest::Show));
+
+        let plain = launch_request(&AttachTo::Default, &state.first_launch(&s, None), None);
+        assert_eq!(plain.attach, AttachTo::Default);
+        assert_eq!(plain.overview, None);
+        assert_ne!(plain.launch.expect("the default launch").profile, named);
     }
 }

@@ -152,7 +152,8 @@ reopens as this version." Then:
 - Each old window then reopens as the new build on the workspace it showed, with the same tab and pane focused. A
   window that showed only the Overview reopens on the Overview, and the window where you chose Upgrade… opens what it
   was opened for, once the other windows are back (it waits at most 30 seconds for them, then shows the Overview
-  instead if it was opened for nothing in particular). A window opened while the upgrade ran reopens too, on the workspace it asked for, else on the Overview.
+  instead if it was opened for nothing in particular). A window opened while the upgrade ran reopens too, on the
+  workspace it asked for, else on the Overview.
   Sizes and positions are not kept (see [Known limits](#known-limits)).
 - **The clipboard comes along:** text a window copied is put back on the clipboard when it reopens, as long as it was
   still on the clipboard and is at most 1 MiB. The primary selection (select to copy, middle-click to paste) is not

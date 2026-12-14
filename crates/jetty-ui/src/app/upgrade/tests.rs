@@ -841,6 +841,35 @@ fn restart_now_asks_for_what_the_window_was_launched_for() {
 }
 
 #[test]
+fn a_restart_that_could_not_stop_the_server_keeps_the_request_for_the_next_try() {
+    use crate::conn::ServerStart::IfNoneAnswers;
+    let attach = AttachTo::NewWorkspace {
+        cwd_from: None,
+        name: None,
+    };
+    let mut app = ClientApp::for_test_offline();
+    // A connection with no server process to stop: Restart Now's stop fails.
+    app.server = Server::Live(Connection::pair().0);
+    app.launch_request = Some(request(attach.clone(), Some("X"), false));
+    let asked = connects_to(&mut app, Connection::pair_for_test);
+    app.restart_server();
+    app.await_connect();
+    assert!(matches!(app.server, Server::Failed(_)), "the stop failed");
+    assert!(asked.lock().unwrap().is_empty(), "nothing connected");
+    app.restart();
+    app.await_connect();
+    assert_eq!(
+        asked.lock().unwrap()[0].0,
+        attach,
+        "the retry runs the request"
+    );
+    app.drain();
+    app.restart();
+    app.await_connect();
+    assert_eq!(asked.lock().unwrap()[1], (AttachTo::Default, IfNoneAnswers));
+}
+
+#[test]
 fn a_window_told_to_show_the_overview_after_an_upgrade_shows_it() {
     let (mut app, asked) = upgraded_after_launch(Some(request(AttachTo::Default, None, false)));
     assert_eq!(asked.lock().unwrap().len(), 1);
