@@ -906,6 +906,50 @@ fn escape_in_a_dialog_leaves_an_activity_selection() {
     }
 }
 
+/// A frame with Ctrl+C pressed, as the platform sends it (the key and
+/// [`Event::Copy`]); whether it copied any text.
+fn copies(app: &mut ClientApp) -> bool {
+    let ctrl = held(true, false, false);
+    let out = big_frame(
+        app,
+        vec![
+            crate::test_events::press_with(egui::Key::C, ctrl),
+            Event::Copy,
+            crate::test_events::release(egui::Key::C, ctrl),
+        ],
+    );
+    out.platform_output
+        .commands
+        .iter()
+        .any(|c| matches!(c, egui::OutputCommand::CopyText(_)))
+}
+
+#[test]
+fn copy_in_a_dialog_leaves_an_activity_selection_uncopied() {
+    let mut app = selected_activity_output();
+    assert!(
+        copies(&mut app),
+        "with no dialog, copy copies the selection"
+    );
+    for recording in [true, false] {
+        let mut app = selected_activity_output();
+        assert!(app.open_dialog(dialog_with(Settings::default(), |d| {
+            d.category = Category::Shortcuts;
+            d.shortcut_filter = "new tab".into();
+            if recording {
+                d.recorder.start(ShortcutOwner::Action(Action::NewTab));
+            }
+        })));
+        app.show_dialog(big(), 2, Vec::new());
+        assert_eq!(the_dialog(&mut app).is_recording(), recording);
+        assert!(
+            !copies(&mut app),
+            "recording {recording}: the dialog's copy is not the selection's"
+        );
+        assert!(app.activity_outputs.has_selection(), "{recording}");
+    }
+}
+
 #[test]
 fn reset_appearing_never_moves_the_chord_at_a_large_font() {
     let mut app = shortcuts_app(Settings::default(), "new tab");
