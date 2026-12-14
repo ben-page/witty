@@ -367,15 +367,19 @@ fn reset_w(ui: &Ui) -> f32 {
     glyph + 2.0 * ui.spacing().button_padding.x
 }
 
-/// The slot `width` wide at a row's right ([`reset_w`]) that holds ↺ when
-/// `shown`; kept empty otherwise, so the chord never moves. Whether ↺ was
-/// clicked.
+/// The slot `width` wide at a row's right ([`reset_w`]) that holds ↺
+/// (`Reset to default` on hover) when `shown`; kept empty otherwise, so the
+/// chord never moves. Whether ↺ was clicked.
 fn reset_slot(ui: &mut Ui, width: f32, shown: bool) -> bool {
     let size = vec2(width, ui.spacing().interact_size.y);
     let clicked = ui
         .allocate_ui_with_layout(size, Layout::right_to_left(Align::Center), |ui| {
             ui.set_min_size(size);
-            shown && ui.add(Button::new(RESET)).clicked()
+            shown
+                && ui
+                    .add(Button::new(RESET))
+                    .on_hover_text("Reset to default")
+                    .clicked()
         })
         .inner;
     ui.add_space(RESET_GAP);

@@ -703,6 +703,35 @@ fn reset_shows_off_default_and_restores_it() {
 }
 
 #[test]
+fn reset_says_what_it_does_on_hover() {
+    let mut app = ClientApp::for_test();
+    assert!(app.open_dialog(dialog_with(Settings::default(), |d| {
+        d.category = Category::Shortcuts;
+        d.shortcut_filter = "new tab".into();
+        let base = d.draft.base().clone();
+        let chord = jetty_config::parse_chord("ctrl+alt+t").ok();
+        d.draft.shortcuts_mut().set(&base, Action::NewTab, chord);
+    })));
+    let out = app.show_dialog(big(), 4, Vec::new());
+    assert!(
+        !pane_has(&app, &out, "Reset to default"),
+        "not before hover"
+    );
+    let n = in_pane(&app, &out, &name(Action::NewTab));
+    let reset = texts(&out)
+        .into_iter()
+        .find(|(t, r)| t == RESET && r.center().y > n.top() && r.center().y < n.bottom())
+        .expect("↺ drawn")
+        .1;
+    app.show_dialog(big(), 1, vec![Event::PointerMoved(reset.center())]);
+    let hovered = app.show_dialog(big(), 2, Vec::new());
+    assert!(
+        texts(&hovered).iter().any(|(t, _)| t == "Reset to default"),
+        "↺ says Reset to default"
+    );
+}
+
+#[test]
 fn nothing_records_while_the_page_is_read_only() {
     let mut app = ClientApp::for_test();
     let feed = app.feed_settings();
