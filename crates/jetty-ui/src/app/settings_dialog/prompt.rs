@@ -20,16 +20,23 @@ const BUTTON_GAP: f32 = 12.0;
 /// a broken table does not push the pages out of view.
 const MAX_BANNER_ERRORS: usize = 10;
 
-/// `text`, wrapped, with `buttons` at its right. The buttons are laid out
-/// first, right to left, so the text wraps in the width they leave at any
-/// font size. What `buttons` returned.
+/// `text`, wrapped, with `buttons` at its right, spaced as the dialog's
+/// footer spaces its own (the pane draws with none). The buttons are laid
+/// out first, right to left, so the text wraps in the width they leave at
+/// any font size. What `buttons` returned.
 pub(super) fn line_with_buttons<R>(
     ui: &mut Ui,
     text: RichText,
     buttons: impl FnOnce(&mut Ui) -> R,
 ) -> R {
     ui.with_layout(Layout::right_to_left(Align::Min), |ui| {
-        let did = buttons(ui);
+        let footer = ui.ctx().global_style().spacing.item_spacing.x;
+        let did = ui
+            .scope(|ui| {
+                ui.spacing_mut().item_spacing.x = footer;
+                buttons(ui)
+            })
+            .inner;
         let text_w = (ui.available_width() - BUTTON_GAP).max(0.0);
         ui.add_space(BUTTON_GAP);
         ui.allocate_ui_with_layout(vec2(text_w, 0.0), Layout::top_down(Align::Min), |ui| {

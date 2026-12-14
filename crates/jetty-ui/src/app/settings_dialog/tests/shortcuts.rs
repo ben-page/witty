@@ -979,6 +979,45 @@ fn a_question_closes_when_its_basis_goes() {
     assert!(!asks(&mut app), "and it stays closed");
 }
 
+/// The space between the texts of the buttons `left` and `right` on the
+/// question line `question`, and between the footer's Cancel and Save.
+fn button_gaps(out: &egui::FullOutput, question: &str, left: &str, right: &str) -> (f32, f32) {
+    let asked =
+        question_button(out, question, right).left() - question_button(out, question, left).right();
+    let footer = |label: &str| {
+        texts(out)
+            .into_iter()
+            .filter(|(t, _)| t == label)
+            .max_by(|a, b| a.1.top().total_cmp(&b.1.top()))
+            .unwrap_or_else(|| panic!("the footer's {label}"))
+            .1
+    };
+    (asked, footer("Save").left() - footer("Cancel").right())
+}
+
+#[test]
+fn the_question_buttons_are_spaced_as_the_footer_s() {
+    let mut app = shortcuts_app(Settings::default(), "new");
+    ask_on_new_tab(&mut app);
+    let out = app.show_dialog(big(), 1, Vec::new());
+    let padding = 2.0 * app.ctx.global_style().spacing.button_padding.x;
+    let (asked, footer) = button_gaps(&out, &close_pane_question(), "Cancel", "Replace");
+    assert!(asked > padding + 0.5, "Cancel and Replace touch: {asked}");
+    assert!(
+        (asked - footer).abs() < 0.5,
+        "{asked} as the footer's {footer}"
+    );
+
+    let mut app = keyboard_app(loaded(&alt_holders()));
+    tick(&mut app, "Alt");
+    let out = app.show_dialog(big(), 1, Vec::new());
+    let (asked, footer) = button_gaps(&out, CLEAR_ALT, "Cancel", "Clear");
+    assert!(
+        (asked - footer).abs() < 0.5,
+        "{asked} as the footer's {footer}"
+    );
+}
+
 #[test]
 fn escape_closes_the_replace_question_and_keeps_the_dialog() {
     let mut app = shortcuts_app(Settings::default(), "new");
