@@ -20,7 +20,7 @@ inside() { case "${1:-}" in "$TMP"/?*) ;; *) echo "ABORT: path '${1:-}' is empty
 # Stubs live outside the repos. The build leaves a "binary" that prints the commit it was built from; it logs each
 # run to $BUILD_LOG as "build <CARGO_TARGET_DIR> <commit> <compiler-visible path>" (the directory it runs in, after
 # any --remap-path-prefix in RUSTFLAGS or CARGO_ENCODED_RUSTFLAGS) and exits 7 for the base build (the commit
-# $STUB_BASE) when FAIL_BASE=1. With BREAK_SRC=1 the base build deletes the build worktree's .git file.
+# $STUB_BASE) when FAIL_BASE=1 and for any other commit when FAIL_HEAD=1. With BREAK_SRC=1 the base build deletes the build worktree's .git file.
 STUBS="$TMP/stubs"; mkdir -p "$STUBS"
 cat > "$STUBS/visible-path.sh" <<'STUB'
 vis="$PWD"; flags="${CARGO_ENCODED_RUSTFLAGS:-}"; flags="${flags//$'\x1f'/ } ${RUSTFLAGS:-}"
@@ -42,6 +42,7 @@ cat > "$STUBS/build.sh" <<'STUB'
 source "$(dirname "$0")/visible-path.sh"
 source "$(dirname "$0")/linger.sh"
 [ "${FAIL_BASE:-0}" = 1 ] && [ "$(git rev-parse HEAD)" = "$STUB_BASE" ] && exit 7
+[ "${FAIL_HEAD:-0}" = 1 ] && [ "$(git rev-parse HEAD)" != "$STUB_BASE" ] && exit 7
 [ "${BREAK_SRC:-0}" = 1 ] && [ "$(git rev-parse HEAD)" = "$STUB_BASE" ] && rm -f .git
 out="${CARGO_TARGET_DIR:-target}/release"; mkdir -p "$out"
 printf '#!/usr/bin/env bash\necho %s\n' "$(git rev-parse HEAD)" > "$out/jetty-drainbench"
@@ -51,6 +52,7 @@ cat > "$STUBS/headless.sh" <<'STUB'
 #!/usr/bin/env bash
 source "$(dirname "$0")/linger.sh"
 { echo "A=$A"; echo "B=$B"; echo "ROUNDS=$ROUNDS"; echo "A-prints=$("$A")"; echo "B-prints=$("$B")"; } > "$HEADLESS_LOG"
+exit "${HEADLESS_RC:-0}"
 STUB
 
 # A fresh repo: two commits on main (M1, M2), a branch plan/x with one commit checked out in a worktree W.
@@ -69,13 +71,16 @@ setup() {
   BUILD_LOG="$TMP/$1/build.log"; HEADLESS_LOG="$TMP/$1/headless.log"; : > "$BUILD_LOG"; STUB_BASE="$M2"
   export BUILD_LOG HEADLESS_LOG STUB_BASE
 }
-# Run bench-ab in W with the stubs; extra args are passed to it. Sets OUT_TXT and rc.
+# Run bench-ab in W with the stubs, its temp directory $TMPD_AB (empty beforehand, so a leftover shows); extra args are
+# passed to it. Sets OUT_TXT and rc.
 ab() {
-  inside "$W"
-  OUT_TXT="$(cd "$W" && BENCH_AB_BUILD="bash $STUBS/build.sh" BENCH_AB_HEADLESS="bash $STUBS/headless.sh" \
+  inside "$W"; TMPD_AB="${R%/jetty}/tmp"; inside "$TMPD_AB"; mkdir -p "$TMPD_AB"
+  OUT_TXT="$(cd "$W" && TMPDIR="$TMPD_AB" BENCH_AB_BUILD="bash $STUBS/build.sh" BENCH_AB_HEADLESS="bash $STUBS/headless.sh" \
     bash scripts/bench-ab.sh "$@" 2>/dev/null)"; rc=$?
 }
 wtlist() { git -C "$R" worktree list --porcelain; }
+# The entries left in bench-ab's temp directory by the last `ab`.
+tmp_left() { ls -A "$TMPD_AB" 2>&1; }
 
 t_ab_builds_base_and_head() {
   setup a; ab
@@ -150,11 +155,39 @@ t_ab_keeps_another_missing_worktree_beside_its_own() {
 # A build worktree that is no longer a worktree (its .git gone) exits 2 before a git command can reach the caller's
 # worktree above it: the caller's branch and ignored files are untouched.
 t_ab_never_runs_git_outside_the_build_worktree() {
-  setup br; mkdir -p "$W/target"; echo keep > "$W/target/keep"
+  setup br; mkdir -p "$W/target"; echo keep > "$W/target/keep"; before="$(wtlist)"
   BREAK_SRC=1 ab
   [ $rc -eq 2 ] && [ -f "$W/target/keep" ] && [ "$(git -C "$W" symbolic-ref -q --short HEAD)" = plan/x ] \
     && [ "$(git -C "$W" rev-parse HEAD)" = "$HEAD_SHA" ] && [ "$(wc -l < "$BUILD_LOG")" -eq 1 ] \
-    && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "rc=$rc keep=$(ls "$W/target" 2>&1) head=$(git -C "$W" status -sb | head -1)"
+    && [ ! -e "$W/target/ab/src" ] && [ "$before" = "$(wtlist)" ] \
+    && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "rc=$rc keep=$(ls "$W/target" 2>&1) head=$(git -C "$W" status -sb | head -1) src=$(ls -A "$W/target/ab" 2>&1) wt=$(wtlist)"
+}
+# The run's temp directory is removed on every exit path: after a success, a failed base build and a failed
+# headless run it holds nothing.
+t_ab_removes_its_temp_dir() {
+  setup td; ab; ok_rc=$rc; ok_left="$(tmp_left)"
+  FAIL_BASE=1 ab; base_rc=$rc; base_left="$(tmp_left)"
+  HEADLESS_RC=3 ab; hl_rc=$rc; hl_left="$(tmp_left)"
+  [ $ok_rc -eq 0 ] && [ -z "$ok_left" ] && [ $base_rc -eq 7 ] && [ -z "$base_left" ] && [ $hl_rc -eq 3 ] && [ -z "$hl_left" ] \
+    && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "ok=$ok_rc/$ok_left base=$base_rc/$base_left headless=$hl_rc/$hl_left"
+}
+# A failing head build exits with the build's code, removes the build worktree, and measures nothing.
+t_ab_failing_head_build_exits_with_its_code_and_cleans_up() {
+  setup fh; before="$(wtlist)"; FAIL_HEAD=1 ab; after="$(wtlist)"
+  [ $rc -eq 7 ] && [ "$before" = "$after" ] && [ ! -e "$HEADLESS_LOG" ] && [ "$(wc -l < "$BUILD_LOG")" -eq 2 ] \
+    && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "rc=$rc before=$before after=$after builds=$(cat "$BUILD_LOG")"
+}
+# A failing measurement exits with bench-headless.sh's code and removes the build worktree.
+t_ab_failing_headless_exits_with_its_code() {
+  setup fl; before="$(wtlist)"; HEADLESS_RC=3 ab; after="$(wtlist)"
+  [ $rc -eq 3 ] && [ "$before" = "$after" ] && [ -s "$HEADLESS_LOG" ] \
+    && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "rc=$rc before=$before after=$after"
+}
+# ROUNDS reaches bench-headless.sh; the default (5) is covered by t_ab_builds_base_and_head.
+t_ab_passes_rounds_through() {
+  setup rd; ROUNDS=3 ab
+  [ $rc -eq 0 ] && grep -qx "ROUNDS=3" "$HEADLESS_LOG" \
+    && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "rc=$rc log=$(cat "$HEADLESS_LOG" 2>&1)"
 }
 # A second run in the same worktree while one holds its lock exits 2 before any build.
 t_ab_refuses_a_concurrent_run() {
