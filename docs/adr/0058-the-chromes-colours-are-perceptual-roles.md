@@ -44,7 +44,8 @@ colours that look equally strong on dark and light schemes and across hues (prod
 - **The selected tab is the brightest tab** (`tab_active`): a step of 0.075 past the hovered tab on the same ramp
   (about 0.135 above the bar shade), lighter on dark and light schemes alike. On a dark scheme it is a step toward
   the text, cut back where its text would not read, and folded below the bar where even the least gap leaves its text
-  no room (a few mid tones, such as dark greys near #646464); on a light one it steps away from the text. Its branch
+  no room (synthetic dark greys from about #545454 to #757575 and a saturated blue; no bundled scheme, #594); on a
+  light one it steps away from the text. Its branch
   label and × are `tab_active_text`: `text`, moved only where `text` would not read on the brighter fill, so the
   chrome's other text stays as it is.
 - **The workspace picker is the strongest neutral fill on the bar** (`picker`): the least surface gap past the

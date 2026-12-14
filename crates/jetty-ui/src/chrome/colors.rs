@@ -72,7 +72,9 @@ pub struct ChromeColors {
     pub button_hover: Color32,
     /// A framed button's 1-point border.
     pub button_edge: Color32,
-    /// An unselected tab at rest: a pill raised from `well`; on a light
+    /// An unselected tab at rest: a pill raised from `well` (on 17 dark
+    /// mid greys, #414141 to #4e4e4e and #575757 to #595959, it sits under
+    /// `well` instead, still the surface gap apart, #593); on a light
     /// scheme near white, lower, so the fills lighter than it keep their
     /// gaps under white. The Tab markers legend's sample tab follows it.
     pub tab: Color32,
@@ -80,7 +82,9 @@ pub struct ChromeColors {
     pub tab_hover: Color32,
     /// The selected tab: the brightest tab, a larger step past `tab_hover`
     /// (lighter on dark and light schemes alike), apart from `tab_hover`,
-    /// `tab` and `well`. On a light scheme it keeps room under white for
+    /// `tab` and `well`; where its text has no room past `tab_hover` (the
+    /// dark greys #545454 to #757575 and a saturated blue), it folds below
+    /// them all (#594). On a light scheme it keeps room under white for
     /// `picker` and `picker_hover`: near white the tab fills step down from
     /// white, a gap apart, and it lies two steps under white.
     pub tab_active: Color32,
@@ -108,8 +112,9 @@ pub struct ChromeColors {
     /// a step past `pill_hover` on the unpainted recess, so the bar shade
     /// does not move it.
     pub selection: Color32,
-    /// The activity panel's "N commands" pill at rest: a resting tab's fill
-    /// from before the bar shade followed the polarity. Its text is
+    /// The activity panel's "N commands" pill at rest: a step raised from
+    /// the unpainted recess (as `selection` is), so the bar shade does not
+    /// move it, apart from `menu_bar`, the panel it sits on. Its text is
     /// `tab_text`.
     pub pill: Color32,
     /// The "N commands" pill hovered: a step from `pill`.

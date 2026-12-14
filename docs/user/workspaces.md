@@ -291,7 +291,9 @@ switcher, the menus and the Overview.
   Workspace opens a new window.
 - **`"switcher"`: a workspace button at the start of the tab bar.** It shows the workspace's name; with Wrap tabs,
   later rows run under it, and with more rows than the tab bar shows it scrolls away with the first row: **Workspace
-  → Switch to Workspace** and the command palette still reach every workspace. Picking a workspace shows it in this
+  → Switch to Workspace** and the command palette still reach every workspace. With Scroll tabs it stays put while
+  the tabs scroll. Its list opens directly under it (above it from a tab bar at the bottom), over any rows wrapped
+  under it. A tab dropped on the button goes first. Picking a workspace shows it in this
   window; the one it showed stays in the list. Picking one that another window shows swaps them: that window now shows
   the workspace this one was showing. New Workspace replaces this window's workspace with a new one, in the focused
   terminal's folder.

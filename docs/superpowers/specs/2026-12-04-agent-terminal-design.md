@@ -314,9 +314,9 @@ how to run it: `docs/rules/process/releasing.md`.
   state, strongest on the selected tab. The status marker is on the left, the × is always shown, and a repo shows as a
   dot or an underline in the repo's colour (`tabs.repo_marker`). The selected tab is the brightest tab, a step past a
   hovered one on the chrome's ramp, lighter on dark and light schemes alike. On a light scheme near white the tab fills
-  step down from white instead, a small step apart, leaving room above the selected tab for the picker; on a few
-  mid-tone terminals (dark greys near #646464), where its text would not read past the hovered tab, it folds below the
-  bar. Quiet pills are for small labels and counts.
+  step down from white instead, a small step apart, leaving room above the selected tab for the picker; where its text
+  would not read past the hovered tab (synthetic dark greys from about #545454 to #757575 and a saturated blue; no
+  bundled scheme), it folds below the bar (#594). Quiet pills are for small labels and counts.
 - **One bar shade.** The tab bar, the settings pane and the Overview sheet share one fill, which follows the
   scheme's polarity: lighter than the terminal on a dark scheme, clearly darker on a light one. The menu bar and
   dialogs are raised from the terminal (lighter) on dark and mid-light schemes, and fold slightly darker than it on

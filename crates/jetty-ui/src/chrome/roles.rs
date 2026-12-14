@@ -293,9 +293,9 @@ enum Side {
 use Role as R;
 
 /// Every role but [`Role::Bg`], each after its parent and the roles it keeps
-/// apart from. Steps are tuned to the approved mockups (spec "Roles and
-/// calibration", and the tab bar feedback design's Goal 1); the property
-/// tests hold them to the gaps.
+/// apart from. Steps are tuned to the approved mockups (ADR-0058; the
+/// calibration test holds them within its tolerance); the property tests
+/// hold them to the gaps.
 const TABLE: [Spec; COUNT - 1] = [
     // The menu bar and dialogs are raised; menus sit a shade away from the
     // text. Both rise clear of the bar shade on a dark scheme (a dialog holds
@@ -375,8 +375,8 @@ const TABLE: [Spec; COUNT - 1] = [
         ..toward(R::PickerHover, R::Picker, 0.025).light(-0.025)
     },
     // The activity panel's "N commands" pill at rest and hovered, and the
-    // Overview's selected header and rows: the tab fills from before the bar
-    // shade followed the polarity, on the old recess.
+    // Overview's selected header and rows: steps from the unpainted recess,
+    // so they keep one look whatever the bar shade does.
     stack(R::Pill, R::Sunk, 0.035).apart(&[R::Sunk, R::MenuBar]),
     stack(R::PillHover, R::Pill, 0.025).apart(&[R::Pill]),
     stack(R::Selection, R::PillHover, 0.075).apart(&[R::PillHover]),

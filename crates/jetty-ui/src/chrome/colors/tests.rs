@@ -444,7 +444,8 @@ fn the_tab_edges_strengthen_from_rest_to_active() {
 #[test]
 fn the_overview_selection_keeps_its_colour() {
     // The Overview's selected header and rows: a step past the pill's
-    // hover on the unpainted recess, which the bar shade does not move.
+    // hover on the unpainted recess, so the bar shade never moves it;
+    // pinned on two schemes.
     for (name, want) in [("crisp-dark", "#37383a"), ("crisp-light", "#ffffff")] {
         let c = chrome_colors(&scheme(name).unwrap());
         assert_eq!(c.selection, Color32::from_hex(want).unwrap(), "{name}");
@@ -453,9 +454,9 @@ fn the_overview_selection_keeps_its_colour() {
 
 #[test]
 fn the_activity_pill_keeps_its_colour() {
-    // A resting and a hovered tab's fills before the tab bar's retune: the
-    // "N commands" pill keeps them, but for crisp-light's, a byte lighter
-    // (#e4e4e3 and #ececeb before) to keep its gap from the panel.
+    // The "N commands" pill at rest and hovered: steps from the unpainted
+    // recess, so the bar shade never moves them, and apart from the panel
+    // (`menu_bar`); pinned on two schemes.
     for (name, rest, hover) in [
         ("crisp-dark", "#1f1f21", "#252527"),
         ("crisp-light", "#e5e5e4", "#ededec"),
@@ -585,10 +586,8 @@ fn the_accent_is_the_schemes_blue_where_it_reads() {
     assert_eq!(c.accent_text, Color32::BLACK);
 }
 
-/// The approved mockups' ΔL from the terminal background (spec "Roles and
-/// calibration", and the tab bar feedback design's Goal 1 for the bar shade,
-/// the menu bar, the tabs, the workspace picker and the dialog fill):
-/// `(role, colour, dark, light)`. On white the tab fills step down from
+/// The approved mockups' ΔL from the terminal background (the calibration
+/// ADR-0058 describes): `(role, colour, dark, light)`. On white the tab fills step down from
 /// white, so the picker stays the lightest fill on the bar with its hover
 /// at white.
 type Calibration = (&'static str, fn(&ChromeColors) -> Color32, f32, f32);
@@ -610,8 +609,8 @@ const CALIBRATION: [Calibration; 20] = [
     ("dialog fill", |c| c.popup, 0.080, -0.039),
     ("settings pane", |c| c.well, 0.045, -0.100),
     ("Overview sheet", |c| c.well, 0.045, -0.100),
-    // Raised a step on the bar shade (the design's "cards stay raised on the
-    // sheet"), still under the selection.
+    // Raised a step on the bar shade (cards stay raised on the Overview
+    // sheet, ADR-0058), still under the selection.
     ("Overview card", |c| c.card, 0.065, 0.000),
     ("card header", |c| c.card_header, 0.085, -0.020),
     ("field", |c| c.field, 0.000, 0.000),
