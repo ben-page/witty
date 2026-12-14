@@ -12,10 +12,10 @@ use jetty_config::RepoMarker;
 use jetty_protocol::TabId;
 
 use super::{
-    CLOSE_GAP, CLOSE_INSET, CLOSE_S, EDGE_W, MARK_GAP, MARK_W, PAD, Placed, RADIUS, TAB_H, TINT_D,
-    TabDrag, TabFace, TabInput, UNDERLINE_H, UNDERLINE_HOVER,
+    CLOSE_GAP, CLOSE_INSET, CLOSE_S, MARK_GAP, MARK_W, PAD, Placed, RADIUS, TAB_H, TINT_D, TabDrag,
+    TabFace, TabInput, UNDERLINE_H, UNDERLINE_HOVER,
 };
-use crate::chrome::{self, ChromeColors};
+use crate::chrome::{self, ChromeColors, EDGE_W};
 use crate::command::{Command, WindowFacts};
 use crate::menus::tab_menu;
 use crate::status::Marker;
@@ -191,28 +191,14 @@ fn paint_tab_face(
     font: &FontId,
     colors: &ChromeColors,
 ) {
-    // Every tab is a bordered pill: rest, hover and selected each have their
-    // own fill and edge, and the text is guarded against the fill
-    // (`tab_text` on the first two).
-    let (fill, edge) = if tab.active {
-        (colors.tab_active, colors.tab_active_edge)
-    } else if hovered {
-        (colors.tab_hover, colors.tab_hover_edge)
-    } else {
-        (colors.tab, colors.tab_edge)
-    };
+    // The text is guarded against the pill's fill (`tab_text` at rest and
+    // under the pointer).
     let (title_color, second_color) = if tab.active {
         (colors.strong, colors.text)
     } else {
         (colors.tab_text, colors.tab_text)
     };
-    painter.rect(
-        rect,
-        CornerRadius::same(RADIUS),
-        fill,
-        Stroke::new(EDGE_W, edge),
-        StrokeKind::Inside,
-    );
+    paint_pill(painter, rect, tab.active, hovered, colors);
     if let Some(m) = &tab.marker {
         draw_marker(painter, status_slot(rect), m);
     }
@@ -235,6 +221,32 @@ fn paint_tab_face(
     if let Some(t) = tab.deco.tint {
         paint_repo_marker(painter, rect, chrome::color32(t), tab.repo);
     }
+}
+
+/// Paints a tab's bordered pill in `rect`: selected (`active`), under the
+/// pointer (`hovered`) or at rest, each with its own fill and edge. The tabs
+/// and the Tab markers legend's sample tab both paint it here.
+pub(crate) fn paint_pill(
+    painter: &Painter,
+    rect: Rect,
+    active: bool,
+    hovered: bool,
+    colors: &ChromeColors,
+) {
+    let (fill, edge) = if active {
+        (colors.tab_active, colors.tab_active_edge)
+    } else if hovered {
+        (colors.tab_hover, colors.tab_hover_edge)
+    } else {
+        (colors.tab, colors.tab_edge)
+    };
+    painter.rect(
+        rect,
+        CornerRadius::same(RADIUS),
+        fill,
+        Stroke::new(EDGE_W, edge),
+        StrokeKind::Inside,
+    );
 }
 
 /// Paints a tab's repo marker in `tint`: the dot before the close button, or

@@ -54,7 +54,7 @@ use crate::new_button::NewShortcuts;
 use crate::profiles::ProfileLabel;
 use crate::status::{Marker, marker};
 use styles::{draw_rows, empty_space, uncover};
-pub(crate) use tab::{draw_marker, paint_repo_marker};
+pub(crate) use tab::{draw_marker, paint_pill, paint_repo_marker};
 use tab::{paint_tab, place_tab};
 use wheel::TabWheel;
 
@@ -69,8 +69,6 @@ const PAD: f32 = 14.0;
 const GAP: f32 = 4.0;
 /// Corner radius of a tab.
 pub(crate) const RADIUS: u8 = 7;
-/// Width of a tab's border.
-const EDGE_W: f32 = 1.0;
 /// Width (and height) of the status slot, left of the title, on every tab.
 const MARK_W: f32 = 14.0;
 /// Room between the status slot and the title.

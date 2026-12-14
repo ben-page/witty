@@ -1,9 +1,10 @@
-//! The Tab markers legend: what the marks on a tab mean. Each status marker
-//! and the repo marker are drawn by the painters the tabs use
-//! ([`crate::tabs::draw_marker`], [`crate::tabs::paint_repo_marker`]), so the
-//! legend cannot drift from the tab bar.
+//! The Tab markers legend: what the marks on a tab mean. Each status marker,
+//! the sample tab and its repo marker are drawn by the painters the tabs use
+//! ([`crate::tabs::draw_marker`], [`crate::tabs::paint_pill`],
+//! [`crate::tabs::paint_repo_marker`]), so the legend cannot drift from the
+//! tab bar.
 
-use egui::{Color32, Context, CornerRadius, RichText, Sense, Stroke, StrokeKind, Ui, vec2};
+use egui::{Color32, Context, RichText, Sense, Ui, vec2};
 use jetty_config::RepoMarker;
 use jetty_protocol::StatusView;
 
@@ -11,7 +12,7 @@ use super::dialog_frame::{NARROW, dialog};
 use super::help::close_row;
 use crate::chrome::{ChromeColors, color32};
 use crate::status::marker;
-use crate::tabs::{TAB_H, draw_marker, paint_repo_marker};
+use crate::tabs::{TAB_H, draw_marker, paint_pill, paint_repo_marker};
 
 /// The palette slot the repo example's tint comes from.
 pub(super) const SAMPLE_TINT: usize = 4;
@@ -53,13 +54,7 @@ pub(super) fn show(ctx: &Context, colors: &ChromeColors, repo: RepoMarker, tint:
         ui.horizontal(|ui| {
             let (sample, _) = ui.allocate_exact_size(vec2(SAMPLE_W, TAB_H), Sense::hover());
             let painter = ui.painter();
-            painter.rect(
-                sample,
-                CornerRadius::same(crate::tabs::RADIUS),
-                colors.tab,
-                Stroke::new(1.0, colors.tab_edge),
-                StrokeKind::Inside,
-            );
+            paint_pill(painter, sample, false, false, colors);
             paint_repo_marker(painter, sample, tint, repo);
             ui.label(RichText::new("Same colour, same git repo").color(colors.text));
         });
@@ -69,7 +64,7 @@ pub(super) fn show(ctx: &Context, colors: &ChromeColors, repo: RepoMarker, tint:
 
 #[cfg(test)]
 mod tests {
-    use egui::{FullOutput, Shape};
+    use egui::{CornerRadius, FullOutput, Shape, Stroke};
 
     use super::*;
     use crate::app::test_support::AREA;
@@ -145,6 +140,26 @@ mod tests {
             }
         }
         assert_eq!(counted, LISTED.len());
+    }
+
+    #[test]
+    fn the_sample_tab_is_a_tab_at_rest() {
+        let mut app = ClientApp::for_test();
+        let c = app.chrome;
+        let out = legend(&mut app);
+        let pills: Vec<_> = shapes(&out)
+            .into_iter()
+            .filter_map(|s| match s {
+                Shape::Rect(r) if r.fill == c.tab => Some(r),
+                _ => None,
+            })
+            .collect();
+        let [pill] = pills[..] else {
+            panic!("one tab fill: {pills:?}");
+        };
+        assert_eq!(pill.rect.height(), TAB_H);
+        assert_eq!(pill.corner_radius, CornerRadius::same(crate::tabs::RADIUS));
+        assert_eq!(pill.stroke, Stroke::new(crate::chrome::EDGE_W, c.tab_edge));
     }
 
     #[test]
