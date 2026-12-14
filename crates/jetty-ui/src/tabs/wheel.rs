@@ -17,7 +17,8 @@
 //! joins), and `End` or `Cancel` clears them. Every event inside the gesture
 //! counts with the latched modifiers, so Shift released mid swipe does not
 //! turn the rest of the swipe into notches. Outside a gesture (a mouse wheel
-//! sends only `Move`) an event counts with its own modifiers. Like egui, a
+//! sends only `Move`) an event counts with its own modifiers. A `Start`
+//! event only latches; its delta counts for nothing, as in egui. Like egui, a
 //! gesture with no event for a second (a trackpad) or 150 ms (anything else)
 //! is over, for a platform that never sends `End`.
 //!
@@ -142,7 +143,8 @@ pub(super) fn wheel_notches(
             continue;
         };
         let modifiers = gesture.event(now, phase, source, modifiers);
-        if sideways || !delta.is_finite() || delta == Vec2::ZERO {
+        // egui reads a gesture's `Start` for its modifiers only, never its delta.
+        if sideways || phase == TouchPhase::Start || !delta.is_finite() || delta == Vec2::ZERO {
             continue;
         }
         if modifiers.any() || delta.y.abs() <= delta.x.abs() {
@@ -467,6 +469,13 @@ mod tests {
     }
 
     #[test]
+    fn a_start_events_delta_counts_for_nothing() {
+        let mut w = TabWheel::default();
+        let start = touch(TouchPhase::Start, DOWN, NONE);
+        assert_eq!(frame(&mut w, 0.0, &[start]), None);
+    }
+
+    #[test]
     fn a_modifier_pressed_mid_gesture_joins_the_latch() {
         let mut w = TabWheel::default();
         let start = touch(TouchPhase::Start, Vec2::ZERO, NONE);
@@ -486,12 +495,9 @@ mod tests {
             assert_eq!(frame(&mut w, 0.0, std::slice::from_ref(&shift)), None);
             // The End arrives alone in a frame, with no movement.
             assert_eq!(frame(&mut w, 0.1, &[touch(last, Vec2::ZERO, NONE)]), None);
-            let start = touch(TouchPhase::Start, Vec2::ZERO, NONE);
+            // A bare Move, with no Start to reset the latch, counts.
             let mv = touch(TouchPhase::Move, DOWN, NONE);
-            assert_eq!(
-                w.turn(&[start.clone(), mv.clone()], 40.0, 0.2, &tabs, 0),
-                Some(tab(2))
-            );
+            assert_eq!(w.turn(&[mv], 40.0, 0.2, &tabs, 0), Some(tab(2)), "{last:?}");
         }
     }
 
