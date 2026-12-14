@@ -712,6 +712,94 @@ mod tests {
         assert!(!d.is_dirty(), "{:?}", d.edits());
     }
 
+    /// `edits` saved over `text`: it must be accepted, and load to
+    /// `candidate`.
+    fn saves(text: &str, d: &Draft) {
+        let path = std::path::Path::new("config.toml");
+        let out = jetty_config::edit_text(path, text, &d.edits()).expect("Save succeeds");
+        assert_eq!(loaded(&out), d.candidate(), "{out}");
+    }
+
+    /// `[[profiles]]` tables named `names`.
+    fn tables(names: &[&str]) -> String {
+        let mut out = String::new();
+        for n in names {
+            out += "[[profiles]]\nname = \"";
+            out += n;
+            out += "\"\n\n";
+        }
+        out
+    }
+
+    #[test]
+    fn a_dangling_default_falls_back_only_to_a_profile_the_list_has() {
+        // The user deletes Notes, the default, then picks Box; the file
+        // removes Box. The file's Notes is not in the draft's list either.
+        let head = "default_profile = \"Notes\"\n\n";
+        let text = format!("{head}{}", tables(&["Shell", "Notes", "Box"]));
+        let mut d = Draft::new(loaded(&text));
+        assert!(d.move_profile(ListOp::Remove(1)), "Notes deleted");
+        d.set(e("default_profile"), s("Box"));
+        let without_box = format!("{head}{}", tables(&["Shell", "Notes"]));
+        d.rebase(loaded(&without_box), None);
+        assert_eq!(names(&d), ["Shell"]);
+        assert_eq!(d.value(e("default_profile")), s(""), "no key");
+        assert_eq!(
+            d.note(NoteRow::Entry("default_profile")),
+            Some(PROFILES_CHANGED_NOTE)
+        );
+        saves(&without_box, &d);
+    }
+
+    #[test]
+    fn an_undone_added_default_never_names_a_deleted_profile() {
+        // The user deletes Notes, the default, adds New profile and makes
+        // it the default; the file adds its own New profile.
+        let head = "default_profile = \"Notes\"\n\n";
+        let text = format!("{head}{}", tables(&["Shell", "Notes", "Box"]));
+        let mut d = Draft::new(loaded(&text));
+        assert!(d.move_profile(ListOp::Remove(1)), "Notes deleted");
+        d.add_profile();
+        d.set(e("default_profile"), s("New profile"));
+        let with_new = format!("{text}{}", tables(&["New profile"]));
+        d.rebase(loaded(&with_new), None);
+        assert_eq!(names(&d), ["Shell", "Box", "New profile"]);
+        assert_eq!(
+            d.profiles()
+                .was(d.profiles().id_at(2).expect("a row"))
+                .map(|p| p.name.as_str()),
+            Some("New profile"),
+            "the file's row"
+        );
+        assert_eq!(
+            d.value(e("default_profile")),
+            s(""),
+            "not the deleted Notes"
+        );
+        saves(&with_new, &d);
+    }
+
+    #[test]
+    fn a_dangling_default_does_not_hide_a_menu_chord_clash() {
+        // Shell's Alt+F is free while the menu chords are Ctrl's alone; the
+        // file then makes Alt a menu key and drops Box, the picked default.
+        let menus = |m: &str| format!("[menus]\nchord_modifiers = {m}\n\n");
+        let text = format!("{}{}", menus("[\"ctrl\"]"), tables(&["Shell", "Box"]));
+        let mut d = Draft::new(loaded(&text));
+        d.set(e("default_profile"), s("Box"));
+        assert!(change(&mut d, 0, |p| p.shortcut = Some("alt+f".into())));
+        let new = format!("{}{}", menus("[\"ctrl\", \"alt\"]"), tables(&["Shell"]));
+        d.rebase(loaded(&new), None);
+        assert_eq!(d.profiles().list()[0].shortcut, None, "Alt+F undone");
+        assert_eq!(
+            d.profiles().notes(),
+            ["config.toml changed \"Shell\"; your changes to it were undone."]
+        );
+        assert_eq!(d.value(e("default_profile")), s(""));
+        assert!(!d.is_dirty(), "{:?}", d.edits());
+        saves(&new, &d);
+    }
+
     #[test]
     fn a_clash_on_a_file_added_profile_undoes_the_edit_that_made_it() {
         // Shell's icon and Box's rename are the user's; the file then adds

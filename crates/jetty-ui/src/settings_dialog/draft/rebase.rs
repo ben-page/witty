@@ -3,7 +3,7 @@
 //! and a kept edit the loader would refuse against it is undone, its row
 //! noting why.
 
-use jetty_config::{Profile, SettingValue, Settings, entries, entry, profile_problems};
+use jetty_config::{Entry, Profile, SettingValue, Settings, entries, entry, profile_problems};
 
 use super::{DEFAULT_PROFILE, Draft, index_of_key};
 use crate::settings_dialog::locked::LockedBy;
@@ -18,12 +18,13 @@ impl Draft {
     /// Adopts a new base (the file changed), keeping the edits. An edit the
     /// new base already holds is dropped. The profile rows follow the file
     /// ([`ProfilesDraft`](crate::settings_dialog::profiles::ProfilesDraft)'s
-    /// reload rule). Then a kept edit the loader would refuse against it is
-    /// dropped, its row noting why: the menu chord modifiers first, then the
-    /// shortcuts, then the profiles; the passes repeat while the profiles'
-    /// drops a profile edit, since that profile takes the file's chord back.
-    /// Last, a `default_profile` edit naming a profile the list no longer
-    /// has goes, noting it ([`PROFILES_CHANGED_NOTE`]).
+    /// reload rule), and `default_profile` is settled to a profile the list
+    /// has ([`Self::settle_default`], noting [`PROFILES_CHANGED_NOTE`]). Then
+    /// a kept edit the loader would refuse against it is dropped, its row
+    /// noting why: the menu chord modifiers first, then the shortcuts, then
+    /// the profiles (settling `default_profile` again after each); the
+    /// passes repeat while the profiles' drops a profile edit, since that
+    /// profile takes the file's chord back.
     ///
     /// While the new read has an error in `[keys]`, `[[profiles]]` or `[menus]`
     /// (`locked`), the edits of the rows that makes read-only (every action's
@@ -40,16 +41,15 @@ impl Draft {
         }
         self.profiles.rebase(&base.profiles);
         self.base = base;
+        // The loader reports one whole-file pair at a time, a dangling
+        // default before a menu chord: settled first, it hides no clash.
+        self.settle_default();
         loop {
             self.rebase_shortcuts();
             if !self.drop_profile_clashes() {
                 break;
             }
         }
-        // A default the user picked that the file no longer has.
-        self.drop_default_edit(|name, list| {
-            !name.is_empty() && !list.iter().any(|p| p.name == name)
-        });
     }
 
     /// The rebase onto `base` while `locked`: the shortcut edits, the
@@ -96,7 +96,7 @@ impl Draft {
     /// the problem (a clash the loader places on a profile the file
     /// added), else the first edited profile's. `default_profile` follows
     /// the profile's name back, or goes back to the file's when the undone
-    /// row goes. With no edited profile left, the list goes back to the
+    /// row goes, then is settled. With no edited profile left, the list goes back to the
     /// file's, each change the user made noted, and so does a
     /// `default_profile` the user's deletion removed. Whether it dropped
     /// any.
@@ -131,12 +131,14 @@ impl Draft {
                     )
                 });
                 self.drop_default_edit(|name, _| name.is_empty());
+                self.settle_default();
                 return true;
             };
             match back {
                 Some(name) => self.follow_default(&from, &name),
                 None => self.default_back(&from),
             }
+            self.settle_default();
             dropped = true;
         }
     }
@@ -157,15 +159,56 @@ impl Draft {
             })
     }
 
-    /// Gives `default_profile` the file's value back if the draft's names
-    /// `from`: a row the user added and made the default went.
+    /// Gives `default_profile` the file's value back ([`Self::file_default`])
+    /// if the draft's names `from`: a row the user added and made the
+    /// default went.
     fn default_back(&mut self, from: &str) {
         let Some(e) = entry(DEFAULT_PROFILE) else {
             return;
         };
         if self.value(e) == SettingValue::Str(from.to_owned()) {
-            let file = e.read(&self.base);
+            let file = self.file_default(e);
             self.put(e, file);
+        }
+    }
+
+    /// Settles `default_profile` (ruling P9): while the draft's names a
+    /// profile the draft's list does not have, it becomes the file's value
+    /// ([`Self::file_default`]), noting the row. So the candidate never holds
+    /// a dangling default while clashes are judged, nor does Save.
+    fn settle_default(&mut self) {
+        let Some(e) = entry(DEFAULT_PROFILE) else {
+            return;
+        };
+        if self.names_a_profile(&self.value(e)) {
+            return;
+        }
+        let file = self.file_default(e);
+        self.put(e, file);
+        if let Some(i) = index_of_key(DEFAULT_PROFILE) {
+            self.notes.insert(i, PROFILES_CHANGED_NOTE);
+        }
+    }
+
+    /// The file's `default_profile` (`e`) if the draft's list has that
+    /// profile, else `""` (no key: the first profile).
+    fn file_default(&self, e: &Entry) -> SettingValue {
+        let file = e.read(&self.base);
+        if self.names_a_profile(&file) {
+            file
+        } else {
+            SettingValue::Str(String::new())
+        }
+    }
+
+    /// Whether `v`, a `default_profile` value, is no key or names a
+    /// profile in the draft's list.
+    fn names_a_profile(&self, v: &SettingValue) -> bool {
+        match v {
+            SettingValue::Str(name) => {
+                name.is_empty() || self.profiles.list().iter().any(|p| p.name == *name)
+            }
+            _ => true,
         }
     }
 
