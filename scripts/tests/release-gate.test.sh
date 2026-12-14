@@ -5,6 +5,34 @@
 # shellcheck source=release-gate.fixture.sh
 source "$(dirname "${BASH_SOURCE[0]}")/release-gate.fixture.sh"
 
+# A date that prints one fixed stamp (STAMP, for the run folder) and one fixed date (for env.txt), so two runs fall in
+# the same second; any other format is the real date's.
+STAMP=20261214T120000Z
+DATE_BIN="$TMP/date-bin"; mkdir -p "$DATE_BIN"
+cat > "$DATE_BIN/date" <<STUB
+#!/usr/bin/env bash
+case "\${*: -1}" in
+  '+%Y%m%dT%H%M%SZ') echo $STAMP ;;
+  '+%Y-%m-%dT%H:%M:%SZ') echo 2026-12-14T12:00:00Z ;;
+  *) exec $(printf %q "$(type -P date)") "\$@" ;;
+esac
+STUB
+chmod +x "$DATE_BIN/date"
+# A sleep for the load wait: `sleep 10` (its poll) appends its parent's pid to $SLEEP_LOG, then, with SLEEP_DOES=quiet,
+# copies $LOAD_QUIET over $LOADAVG_FILE (the load falls) or, with SLEEP_DOES=int, sends SIGINT to its parent (Ctrl-C
+# during the wait), and exits at once. Every other sleep is the real one.
+SLEEP_BIN="$TMP/sleep-bin"; mkdir -p "$SLEEP_BIN"
+cat > "$SLEEP_BIN/sleep" <<STUB
+#!/usr/bin/env bash
+[ "\$*" = 10 ] || exec $(printf %q "$(type -P sleep)") "\$@"
+echo "\$PPID" >> "\$SLEEP_LOG"
+case "\${SLEEP_DOES:-}" in
+  quiet) cp "\$LOAD_QUIET" "\$LOADAVG_FILE" ;;
+  int)   kill -INT "\$PPID" ;;
+esac
+STUB
+chmod +x "$SLEEP_BIN/sleep"
+
 t_all_pass_runs_in_order_and_exits_0() {
   setup a; gate
   [ $rc -eq 0 ] && [ "$(order)" = "idle slice latency" ] && [ "$(grep -c -E '^(idle|slice|latency) PASS ' <<<"$OUT_TXT")" = 3 ] \
@@ -124,6 +152,58 @@ t_reruns_get_their_own_folders() {
   setup p; gate; gate
   [ "$(ls "$R/target/gate" | wc -l)" = 2 ] && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "$(ls "$R/target/gate")"
 }
+# Two runs in the same second: the first gets <short sha>-<stamp>, the second the same with `.2`.
+t_same_second_rerun_gets_dot_2() {
+  setup sa; local first base rc1
+  PATH="$DATE_BIN:$PATH" gate; rc1=$rc; first="$(head -1 <<<"$OUT_TXT")"
+  PATH="$DATE_BIN:$PATH" gate
+  base="$R/target/gate/$(git -C "$R" rev-parse --short HEAD)-$STAMP"
+  [ $rc1 -eq 0 ] && [ $rc -eq 0 ] && [ "$first" = "release-gate: $base" ] && [ "$(head -1 <<<"$OUT_TXT")" = "release-gate: $base.2" ] \
+    && [ "$(ls "$R/target/gate" | wc -l)" = 2 ] && grep -qx 'date: 2026-12-14T12:00:00Z' "$base.2/env.txt" \
+    && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "rc=$rc1,$rc first=$first out=$OUT_TXT folders=$(ls "$R/target/gate")"
+}
+# The run folder takes at most `.100`: with the base and `.2` to `.100` taken, the run stops (exit 2) before any gate
+# and before the inhibitor; with `.100` free, it runs there.
+t_run_folder_bound_is_100() {
+  setup sb; local base n
+  base="$R/target/gate/$(git -C "$R" rev-parse --short HEAD)-$STAMP"; inside "$base"
+  mkdir -p "$base"; for n in $(seq 2 100); do mkdir "$base.$n"; done
+  PATH="$DATE_BIN:$PATH" RELEASE_GATE_INHIBIT="bash $STUBS/inhibit.sh" gate; sweep_inhibitor
+  [ $rc -eq 2 ] && grep -q 'release-gate: cannot create a run folder under ' <<<"$ERR_TXT" && [ ! -s "$ORDER_LOG" ] \
+    && [ ! -e "$INHIBIT_PID_FILE" ] && [ ! -e "$base.101" ] || { bad "${FUNCNAME[0]}" "taken: rc=$rc order=$(order) err=$ERR_TXT"; return; }
+  rmdir "$base.100"; PATH="$DATE_BIN:$PATH" gate
+  [ $rc -eq 0 ] && [ "$(head -1 <<<"$OUT_TXT")" = "release-gate: $base.100" ] && [ "$(order)" = "idle slice latency" ] \
+    && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" ".100 free: rc=$rc out=$OUT_TXT err=$ERR_TXT"
+}
+# The load wait polls every 10 s: here the load falls during the first poll, so there is one waiting line and the gates run.
+t_load_wait_polls_until_quiet() {
+  setup lw; unset RELEASE_GATE_LOAD_WAIT; cp "$T/load.high" "$T/load"; : > "$T/sleep.log"
+  SLEEP_LOG="$T/sleep.log" SLEEP_DOES=quiet LOAD_QUIET="$T/load.ok" LOADAVG_FILE="$T/load" PATH="$SLEEP_BIN:$PATH" gate
+  [ $rc -eq 0 ] && [ "$(grep -c 'waiting (' <<<"$ERR_TXT")" = 1 ] \
+    && grep -q '^release-gate: load average 9.00 is not under 1.0; waiting (0 of 300 s)$' <<<"$ERR_TXT" \
+    && [ "$(wc -l < "$T/sleep.log")" = 1 ] && [ "$(order)" = "idle slice latency" ] \
+    && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "rc=$rc order=$(order) polls=$(wc -l < "$T/sleep.log") err=$ERR_TXT"
+}
+# A load that stays high is waited on for the budget (RELEASE_GATE_LOAD_WAIT, here 20 s: polls at 0 and 10 s), then the
+# default preflight refuses it (exit 2) before any gate. (t_load_wait_times_out_into_preflight covers a zero budget.)
+t_load_wait_times_out_after_its_budget() {
+  setup lt; unset RELEASE_GATE_PREFLIGHT; : > "$T/sleep.log"
+  SLEEP_LOG="$T/sleep.log" RELEASE_GATE_LOAD_WAIT=20 LOADAVG_FILE="$T/load.high" PATH="$SLEEP_BIN:$PATH" gate
+  [ $rc -eq 2 ] && [ "$(grep -o 'waiting ([0-9]* of [0-9]* s)$' <<<"$ERR_TXT" | tr '\n' '|')" = "waiting (0 of 20 s)|waiting (10 of 20 s)|" ] \
+    && [ "$(wc -l < "$T/sleep.log")" = 2 ] && grep -q '^preflight: 1-minute load average 9.00 is not under 1.0' <<<"$ERR_TXT" \
+    && [ ! -s "$ORDER_LOG" ] && row idle | grep -q '^idle NOT RUN stopped: exit 2, preflight refused (' \
+    && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "rc=$rc order=$(order) polls=$(wc -l < "$T/sleep.log") err=$ERR_TXT"
+}
+# Ctrl-C during the load wait (the poll's sleep sends SIGINT to release-gate's own shell, its parent) stops the run at
+# that poll: exit 130, no gate ran, every row NOT RUN.
+t_ctrl_c_during_the_load_wait_stops_with_130() {
+  setup lc; unset RELEASE_GATE_LOAD_WAIT; : > "$T/sleep.log"; local g rows=1
+  launch_gate SLEEP_LOG="$T/sleep.log" SLEEP_DOES=int LOADAVG_FILE="$T/load.high" PATH="$SLEEP_BIN:$PATH" && finish_gate || rc=255
+  for g in idle slice latency dbus; do row "$g" | grep -q "^$g NOT RUN (" || rows=0; done
+  [ $rc -eq 130 ] && [ ! -s "$ORDER_LOG" ] && [ "$rows" = 1 ] && [ "$(cat "$T/sleep.log")" = "$GATE_PID" ] \
+    && [ "$(grep -c 'waiting (' <<<"$ERR_TXT")" = 1 ] \
+    && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "rc=$rc order=$(order) pid=$GATE_PID polls=$(tr '\n' ' ' < "$T/sleep.log") out=$OUT_TXT err=$ERR_TXT"
+}
 t_summary_headlines() {
   setup q; gate
   row slice | grep -q 'lowest alacritty/jetty 0.81 (unicode)' && row slice | grep -q '(every case >= 0.80)$' \
@@ -155,7 +235,7 @@ t_inhibitor_runs_during_gates_and_is_stopped() {
 }
 t_a_slow_inhibitor_is_held_before_the_first_gate() {
   setup u3; RELEASE_GATE_INHIBIT="bash $STUBS/inhibit-slow.sh" gate
-  [ $rc -eq 0 ] && [ "$(tr '\n' ' ' < "$INHIBIT_LOG")" = "idle alive slice alive latency alive " ] \
+  inhibitor_gone && [ $rc -eq 0 ] && [ "$(tr '\n' ' ' < "$INHIBIT_LOG")" = "idle alive slice alive latency alive " ] \
     && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "rc=$rc log=$(cat "$INHIBIT_LOG") err=$ERR_TXT"
 }
 t_inhibitor_not_started_when_refused_or_none() {
@@ -166,7 +246,7 @@ t_inhibitor_not_started_when_refused_or_none() {
 }
 t_default_inhibitor_is_kde_inhibit_when_present() {
   setup w; unset RELEASE_GATE_INHIBIT; PATH="$STUBS/inh:$PATH" gate
-  [ $rc -eq 0 ] && [[ "$(cat "$INHIBIT_ARGS_FILE")" == "--power --screenSaver sh -c "* ]] \
+  inhibitor_gone && [ $rc -eq 0 ] && [[ "$(cat "$INHIBIT_ARGS_FILE")" == "--power --screenSaver sh -c "* ]] \
     && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "rc=$rc args=$(cat "$INHIBIT_ARGS_FILE" 2>&1)"
 }
 

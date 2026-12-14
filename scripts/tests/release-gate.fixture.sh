@@ -107,14 +107,20 @@ trap 'wait; exit 143' TERM
 "$@" & echo "$!" > "$INHIBIT_PID_FILE.child"
 wait
 STUB
-# The same, slow to take its lock (as on a loaded machine).
+# The same, slow to take its lock (as on a loaded machine). It execs the command, so the command's pid is its own.
 cat > "$STUBS/inhibit-slow.sh" <<'STUB'
 #!/usr/bin/env bash
-sleep 0.5; echo $$ > "$INHIBIT_PID_FILE"
+sleep 0.5; echo $$ > "$INHIBIT_PID_FILE"; echo $$ > "$INHIBIT_PID_FILE.child"
 exec "$@"
 STUB
+# A kde-inhibit that logs its arguments, records its pid (its command's too: it execs it) and execs the command.
 mkdir -p "$STUBS/inh"
-printf '#!/usr/bin/env bash\necho "$*" > "$INHIBIT_ARGS_FILE"\nexec "${@:3}"\n' > "$STUBS/inh/kde-inhibit"; chmod +x "$STUBS/inh/kde-inhibit"
+cat > "$STUBS/inh/kde-inhibit" <<'STUB'
+#!/usr/bin/env bash
+echo "$*" > "$INHIBIT_ARGS_FILE"; echo $$ > "$INHIBIT_PID_FILE"; echo $$ > "$INHIBIT_PID_FILE.child"
+exec "${@:3}"
+STUB
+chmod +x "$STUBS/inh/kde-inhibit"
 # A fake loginctl for the default preflight's lock check: the screen is unlocked.
 mkdir -p "$STUBS/bin"; printf '#!/usr/bin/env bash\necho no\n' > "$STUBS/bin/loginctl"; chmod +x "$STUBS/bin/loginctl"
 # The refusals before the build read the screen lock through loginctl: every test sees the unlocked one.
@@ -239,7 +245,8 @@ refused() {
   [ $rc -eq 2 ] && [ ! -s "$ORDER_LOG" ] && [ ! -e "$BUILD_MARKER" ] && [ ! -e "$R/target/gate" ] && [ -n "$ERR_TXT" ]
 }
 # The inhibitor must be alive while each gate runs and gone (with its child) after the run.
-gone() { ! kill -0 "$(cat "$1")" 2>/dev/null; }
+# gone PIDFILE: the pid PIDFILE names (it must name one) is no longer running.
+gone() { [ -s "$1" ] && ! kill -0 "$(cat "$1")" 2>/dev/null; }
 # inhibitor_gone: the stub inhibitor's leader and child are gone. It then sweeps the inhibitor's group either way, so
 # a run that never stopped it leaks nothing; a test calls it before its other checks, which may stop the && chain.
 inhibitor_gone() {

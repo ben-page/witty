@@ -77,10 +77,10 @@ trap 'wait; exit 143' TERM
 "$@" & echo "$!" > "$INHIBIT_PID_FILE.child"
 wait
 STUB
-# The same, slow to take its lock (as on a loaded machine).
+# The same, slow to take its lock (as on a loaded machine). It execs the command, so the command's pid is its own.
 cat > "$STUBS/inhibit-slow.sh" <<'STUB'
 #!/usr/bin/env bash
-sleep 0.5; echo $$ > "$INHIBIT_PID_FILE"
+sleep 0.5; echo $$ > "$INHIBIT_PID_FILE"; echo $$ > "$INHIBIT_PID_FILE.child"
 exec "$@"
 STUB
 # loginctl reports $LOCKED_HINT (default: unlocked).
@@ -298,7 +298,7 @@ t_inhibitor_held_for_every_step_then_released() {
 }
 t_a_slow_inhibitor_is_held_before_the_first_step() {
   setup l2; PERF_OVERNIGHT_INHIBIT="bash $STUBS/inhibit-slow.sh" run
-  [ $rc -eq 0 ] && [ -s "$INHIBIT_LOG" ] && ! grep -q ' dead$' "$INHIBIT_LOG" \
+  inhibitor_gone && [ $rc -eq 0 ] && [ -s "$INHIBIT_LOG" ] && ! grep -q ' dead$' "$INHIBIT_LOG" \
     && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "rc=$rc log=$(cat "$INHIBIT_LOG" 2>/dev/null)"
 }
 t_an_inhibitor_that_never_holds_warns_and_the_run_goes_on() {
