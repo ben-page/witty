@@ -9,7 +9,7 @@
 //!   method call to the dispatch thread (a bounded queue; when full the call is refused with `LimitsExceeded`).
 //!   A reply it cannot read fails its caller at once: one over `MAX_MESSAGE` (skipped unread, its reply serial
 //!   taken from its header fields) with [`DbusError::TooLarge`], one that does not decode with the decode error; when
-//!   its reply serial cannot be read either, it is logged and dropped.
+//!   its reply serial cannot be read either, or names no pending call, it is logged and dropped.
 //!   It never waits for a consumer; the only writes it makes are that refusal and a `RemoveMatch` for a dropped
 //!   receiver.
 //! - `dbus-dispatch` runs handlers one call at a time and writes their replies, so a slow handler never
