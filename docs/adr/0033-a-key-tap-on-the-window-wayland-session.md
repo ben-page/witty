@@ -1,6 +1,6 @@
 # 0033. A key tap on the window's Wayland session, with xkbcommon loaded at run time
 
-- Status: Accepted; superseded in part by 0049 (application keypad mode and keypad `*`); revised 2026-12-10 (#331)
+- Status: Accepted; superseded in part by 0049 (application keypad mode and keypad `*`); revised 2026-12-10 (#331); revised 2026-12-14 (#364, #365)
 - Date: 2026-12-10
 - Deciders: owner, Claude session
 
@@ -29,8 +29,11 @@ receives the same key events winit does, in the same order.
 - **The Wayland impl extends the window's session.** `Activator` becomes `WaylandSession`: the window's Wayland
   connection with two capabilities, activation (when the compositor offers `xdg_activation_v1`) and the key tap.
   It exists whenever the display is Wayland. Its keyboard listener reads the keymap, follows the modifier events in
-  an xkb state, and records each press and release whose keysym is a keypad keysym, while the keyboard focuses the
-  window's surface. Feature `wayland-activation` becomes `wayland`.
+  an xkb state, and records each press whose keysym is a keypad keysym, and the release of each recorded press under
+  its press's key, while the keyboard focuses the window's surface. The tracker remembers the recorded presses per
+  keyboard (`jetty_platform::HeldKeypadKeys`, a pure type in the platform port that an X11 tap can reuse); it forgets
+  them when the keyboard leaves the window and when the tap turns off, and keeps them across a usable new keymap.
+  Feature `wayland-activation` becomes `wayland`.
 - **xkbcommon is loaded at run time through `xkbcommon-dl`.** It is MIT licensed, already in `Cargo.lock` as winit's
   own dependency, and loads libxkbcommon with `dlopen` as winit does, so the build gains no crate and no link-time
   library. The FFI wrapper lives in `jetty-platform`, the one crate allowed `unsafe`. A missing library, an
@@ -47,6 +50,9 @@ receives the same key events winit does, in the same order.
   maps to a real modifier Super does not, and Meta only when it maps to one Alt does not. Mouse reports keep egui's
   three bits.
 - **Shortcuts match egui's keys as before**: Keypad Enter fires a binding on Enter; keypad chords are not bindable.
+  A digit chord matches by place only when egui's own key is a character key, so a keypad navigation key (End, an
+  arrow) fires only its own key's bindings. A press the tap names Keypad Begin fires no binding; it goes to the
+  program as `KpBegin`.
 - **No wire change, no engine change.** The engine's rule stays: under DECKPAM a keypad key sends `SS3` only while
   Num Lock is off.
 
@@ -74,6 +80,9 @@ receives the same key events winit does, in the same order.
 - Every eframe upgrade re-checks the predicted-key table against egui-winit and winit's keysym mapping; a wrong row
   costs that key its keypad name, never a wrong key.
 - A main-row key and its keypad twin pressed within one frame can swap names; each still types once.
+- With Num Lock on, Shift cancels Num Lock in xkb's default keypad type, so Ctrl+Shift+keypad digit reports a
+  navigation key and fires that key's binding (Ctrl+Shift+Keypad 4 moves the tab left), not a profile. With Num Lock
+  off, Ctrl+Shift+keypad digit opens profiles.
 - The keymap is compiled on the UI thread at window start and on a layout switch; the cost is not measured yet.
 - `WaylandSession` is the one place that touches the window's Wayland objects; the trait seam for both its
   capabilities is #126's.
@@ -96,3 +105,11 @@ receives the same key events winit does, in the same order.
   owner's request. Why: "DECKPAM works with Num Lock off" (Consequences) does not hold for the digit keys on xkb
   layouts, where Num Lock off turns them into navigation keysyms that the engine sends as navigation keys, as xterm
   does; and egui reports keypad `*` as text with no modifiers, so its modifiers come from its keypad record.
+
+- 2026-12-14 (#364, #365): the Wayland tap records a release by its press, and a digit chord matches by place only
+  for a character key; a press named Keypad Begin fires no binding. Why: a release record under the keysym of the
+  release can name a different key than its press (Shift or Num Lock changed in between), and a keypad navigation
+  key on a digit's place matched that digit's binding. Replaced, in Decision (the Wayland impl): "records each press
+  and release whose keysym is a keypad keysym, while the keyboard focuses the window's surface." In Decision
+  (shortcuts): "Shortcuts match egui's keys as before: Keypad Enter fires a binding on Enter; keypad chords are not
+  bindable."
