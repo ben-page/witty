@@ -203,3 +203,13 @@ pub(super) fn saved_ids(layout: &SavedLayout) -> Vec<u64> {
         .filter_map(|l| l.id.map(CoreTerminalId::get))
         .collect()
 }
+
+/// The command `layout` holds for terminal `id`.
+pub(super) fn saved_held(layout: &SavedLayout, id: u64) -> Option<String> {
+    layout
+        .workspaces
+        .iter()
+        .flat_map(|w| w.tabs.iter().flat_map(|t| t.tree.terminals()))
+        .find(|l| l.id == Some(CoreTerminalId::from(id)))
+        .and_then(|l| l.held.clone())
+}
