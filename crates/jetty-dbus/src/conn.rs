@@ -8,11 +8,15 @@
 //!   signal is dropped, with a warning at the first drop of a run and the run's count once delivery resumes), a
 //!   method call to the dispatch thread (a bounded queue; when full the call is refused with `LimitsExceeded`).
 //!   A reply it cannot read fails its caller at once: one over `MAX_MESSAGE` (skipped unread, its reply serial
-//!   taken from its header fields) with [`DbusError::TooLarge`], one that does not decode with the decode error.
+//!   taken from its header fields) with [`DbusError::TooLarge`], one that does not decode with the decode error; when
+//!   its reply serial cannot be read either, it is logged and dropped.
 //!   It never waits for a consumer; the only writes it makes are that refusal and a `RemoveMatch` for a dropped
 //!   receiver.
 //! - `dbus-dispatch` runs handlers one call at a time and writes their replies, so a slow handler never
 //!   delays the delivery of replies to the connection's own calls.
+//! - Subscriptions end two ways: an internal subscriber (the notification client) removes its subscription, its rule
+//!   and its owner-watch reference at once when dropped, while a [`Connection::signals`] receiver is removed lazily,
+//!   on the next matching signal after it is dropped.
 //! - Writes go through one mutex-held stream clone, with a write timeout; a failed write shuts the socket down.
 //!   Serials come from an atomic counter that skips 0.
 //! - One `state` mutex holds the pending calls, the subscriptions and the closed flag; it is never held across I/O.
@@ -255,7 +259,8 @@ impl Connection {
     }
 
     /// Subscribes to the signals `rule` matches: adds the rule on the bus and filters locally (see
-    /// [`MatchRule`]). The channel holds [`SIGNAL_QUEUE`] signals; past that, signals are dropped with a warning.
+    /// [`MatchRule`]). The channel holds [`SIGNAL_QUEUE`] signals; past that, signals are dropped, with one warning
+    /// per run of drops and an info with the run's count when delivery resumes.
     /// Dropping the receiver removes the rule from the bus only when the next matching signal arrives, so for a
     /// name that stays unowned (or a rule nothing matches) the rule stays until the connection ends. The channel
     /// closes when the connection ends.

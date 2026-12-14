@@ -129,7 +129,7 @@ pub enum NotificationEvent {
     },
 }
 
-/// The connection's notification client. Dropping it stops its events.
+/// The connection's notification client. Dropping it stops its events and removes its rules from the bus.
 #[derive(Debug)]
 pub struct Notifications {
     conn: Connection,
@@ -203,20 +203,22 @@ impl Notifications {
         )?;
         // The first subscription watches the name's owner; this one notes it as the changes start to reach the
         // worker, so the owner at start and the changes after it leave none out and repeat none.
-        let (owners_id, owner_at_start) = c.subscribe_noting(
-            owner_rule(NAME),
-            Box::new(move |m: &Message| match m.body.as_slice() {
-                [Value::Str(_), Value::Str(old), Value::Str(new)] if old != new => {
-                    let owner = (!new.is_empty()).then(|| new.clone());
-                    match incoming_tx.send(Incoming::OwnerChanged(owner)) {
-                        Ok(()) => Delivery::Delivered,
-                        Err(_) => Delivery::Closed,
+        let (owners_id, owner_at_start) = c
+            .subscribe_noting(
+                owner_rule(NAME),
+                Box::new(move |m: &Message| match m.body.as_slice() {
+                    [Value::Str(_), Value::Str(old), Value::Str(new)] if old != new => {
+                        let owner = (!new.is_empty()).then(|| new.clone());
+                        match incoming_tx.send(Incoming::OwnerChanged(owner)) {
+                            Ok(()) => Delivery::Delivered,
+                            Err(_) => Delivery::Closed,
+                        }
                     }
-                }
-                _ => Delivery::Ignored,
-            }),
-            Some(NAME),
-        )?;
+                    _ => Delivery::Ignored,
+                }),
+                Some(NAME),
+            )
+            .inspect_err(|_| c.unsubscribe(signals_id))?;
         let (stop, stopped) = bounded(0);
         let spawned = thread::Builder::new()
             .name("dbus-notify".into())

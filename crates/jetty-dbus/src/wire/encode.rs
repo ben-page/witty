@@ -25,8 +25,8 @@ impl<'a> Encoder<'a> {
         }
     }
 
-    #[cfg(feature = "testing")]
     /// An encoder that marshals big-endian, so tests can build what a big-endian peer sends.
+    #[cfg(feature = "testing")]
     pub(crate) fn big_endian(out: &'a mut Vec<u8>, base: usize) -> Self {
         Self {
             big_endian: true,

@@ -19,15 +19,14 @@ fn dropping_the_client_removes_its_rules_at_once() {
             _ => None,
         })
         .collect();
-    let want = [
-        MatchRule::new()
-            .sender(NAME)
-            .path(PATH)
-            .interface(NAME)
-            .to_rule_string(),
-        owner_rule(NAME).to_rule_string(),
-    ];
-    for rule in want {
-        assert!(removed.contains(&rule), "{rule} not in {removed:?}");
-    }
+    // The owner-change rule is added twice (the watch on the server's name and the owner subscription), so each
+    // is removed: a leaked owner watch would leave it once.
+    let count = |rule: &str| removed.iter().filter(|r| r.as_str() == rule).count();
+    let signals = MatchRule::new()
+        .sender(NAME)
+        .path(PATH)
+        .interface(NAME)
+        .to_rule_string();
+    assert_eq!(count(&signals), 1, "{removed:?}");
+    assert_eq!(count(&owner_rule(NAME).to_rule_string()), 2, "{removed:?}");
 }
