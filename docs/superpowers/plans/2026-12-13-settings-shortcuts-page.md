@@ -558,3 +558,77 @@ confirms it; Task 9 files an issue.
       it.
 - [ ] Remove the worktree and branch: `git -C ~/Solutions/jetty worktree remove ~/Solutions/jetty-settings-shortcuts-page`,
       then `git -C ~/Solutions/jetty branch -d plan/settings-shortcuts-page` (no `--force`).
+
+## Ledger of rulings
+
+Executed 2026-12-13 in `plan/settings-shortcuts-page` from `c7d14488`, subagent-driven, one review per task and a final
+whole-branch review. Plans 1, 2 and 3 had landed. Each line: the ruling, why, and what it costs if wrong.
+
+**Pre-flight (Task 1).** Every claim the plan names held, except as ruled below. The list value is
+`SettingValue::List(Vec<String>)`, and an empty one writes `key = []`, so Task 8 needed no exception. The Ctrl claim
+holds (`menu_chord` tests: 4 passed, 0 failed). The Tab Style submenu is gone, so `TabStyleWrap` and `TabStyleScroll`
+are under Other. Inter has U+21BA. The client package is `jetty-client-app`. The Ctrl+= alias hole is confirmed
+(`shortcuts.rs`, `chord_matches_by`). Baseline gate: cargo Passed 5661, Failed 0; `--list` counts: jetty-ui 1680,
+jetty-config 212.
+
+- R1: Task 6 uses `Category::search_terms()`. Plan 3 left no way to find a page-drawn row (`search.rs` matches entries
+  only). Cost: a later unification of page search.
+- R2: standards §4's catalogue bullet was amended in Task 6, which ships the hand-drawn page, not Task 8. Docs change in
+  the task that ships the behaviour. Cost: none.
+- R3: the window sends no clipboard request while a chord records, because `forward_clipboard_keys_to_dialog` checks
+  `is_recording()`. That function reads the window's own events, which input removal cannot reach. Cost: none.
+- R4: the recorder requests focus and a repaint when it starts, and re-asserts egui's focus lock filter every frame. The
+  filter needs focus in the last frame and in this one. Cost: a Tab in the very frame after the click could move
+  focus.
+- R5: ↺ is a text glyph (Inter has it). Cost: none.
+- R6: a refusal shows the loader's `message()` verbatim, prefix included (`key binding: find = "ctrl+t": …`); the
+  decisions table quoted it without the prefix. A menu-chord refusal has no prefix, so the two shapes differ. Cost: a
+  prefix strip in the UI later.
+- R7 (revised in Task 5): a reload's rebase starts each pass from the new base with every changed action unbound. It
+  checks the kept edits in order (`menus.chord_modifiers` first, then actions in `Action::ALL` order) and restarts
+  after a drop. "The candidate without that edit" (the plan's text) can still hold other clashing edits and fail to
+  load clean. Checking against "base plus edits kept so far" would wrongly drop a swap. Cost: extra passes, at most one
+  per edit.
+- R8: a kept action edit that the new file makes a menu chord is dropped with `config.toml now makes <Chord> a menu
+  chord; your change was undone.` (no copy in the plan). Cost: one string.
+- R9: the page filter matches a chord key by key. Every key but the last matches whole. The last may be partly typed,
+  and if it is a whole key name it also matches a modifier's start. Both the page's spelling (`PgUp`) and the file's
+  (`pageup`) match, and a row with no chord matches what it shows. The plan's own test (`ctrl+shift+t` shows New Tab
+  only) rules out a substring match. Cost: a few extra matches.
+- R10: the settings sidebar scrolls (a ninth category passed the dialog's size cap at 600×400). The Shortcuts page pins
+  its title, read-only line and filter above its own scroll area. Cost: a layout tweak.
+- R11: `each_category_shows_its_entries` exempts profile names on Shortcuts too, because the built-in profile "Shell"
+  equals the Shell entry's label. Cost: none (test only).
+- R12: while any dialog is open, the activity output ignores Escape and copy. It read them before the dialog could
+  take them. Cost: Ctrl+C with a dialog open no longer copies an output selection behind it.
+- R13: the Menu shortcut keys rule lives in `app/settings_dialog/menu_keys.rs` and reuses the page's one open question.
+  Cost: a module move.
+- R14: ↺ has the hover text `Reset to default`, the spec's own words for it. Cost: one string.
+- R15: two layout tests from main's contrast pass pick the rightmost scroll track. The sidebar scrolls (R10) and main's
+  bars show at rest, so at 1600×400 the first track found was the sidebar's. Cost: none (test only).
+- Task 2: `check_chord` checks a `Profile(i)` past the list as a new, unnamed profile, so its refusal reads
+  `profile "": …`. Plan 5 may pass the new profile's name. `held_chords` debug-asserts a clean load.
+- Task 3: inline `profiles = [{…}]` takes a profile edit (the loader accepts the form). The writer's delayed `save`
+  keeps one edit per profile, where it used to keep one per key. Shortcut edits go only through `save_now` (one
+  `edit_text`), which the dialog's Save uses. `is_pending` still answers per key. `jetty_config::PROFILE_SHORTCUT_KEY`
+  is the one spelling of `profiles.shortcut`.
+- Task 6: search terms match per word, as a prefix either way, so "keyboard" also finds Shortcuts. A profile list that
+  does not resolve shows `Automatic (none free)` (only while read-only). A reload note is drawn in the error colour.
+- Task 7: `ChordRecorder::end_frame` ends a recording whose row was not drawn this frame: a page switch, the search, the
+  filter, or read-only. `take_press` also removes paste-image, middle-click-paste and IME events. A repeat press
+  records nothing. Replace checks the chord again when clicked. An open question closes when the draft's revision
+  changes (any edit, a reload, a page switch, read-only). Escape closes it first. An invisible sizing pass keeps a
+  recording alive.
+- Task 8: the Menu shortcut keys entry reads in the flag set's order whatever the file's order, and a test ties the set
+  to every `ChordModifier`. Space on a focused checkbox can open the question, as a click does.
+
+**Closing.** Rebased onto `main` (the UI contrast pass among it), then `scripts/check.sh`: cargo Passed 5876,
+Failed 0; script tests Passed 236, Failed 0; deny ok. `--list` counts: jetty-ui 1859 (from 1680), jetty-config 239
+(from 212). Issues (the Ctrl+= alias hole, and a click in a dialog clearing an activity output's selection) wait on
+the owner's preview.
+
+**Left to the owner** (boundaries set without a ruling of theirs):
+- A shortcut edit made before `[keys]` or `[[profiles]]` gets a file error stays in the draft behind the read-only page,
+  and Save is refused until the file is fixed or the change is discarded.
+- `set on the Profiles page` (the spec's copy) is transitional until plan 5 makes that page edit profiles.
+- The refusal's two shapes (R6).
