@@ -23,7 +23,7 @@ use std::cell::{Cell, RefCell};
 use std::io;
 use std::os::unix::process::ExitStatusExt;
 use std::path::Path;
-use std::sync::atomic::AtomicUsize;
+use std::sync::atomic::{AtomicBool, AtomicUsize};
 use std::time::Instant;
 
 /// The upper bound of every wait: generous, so a loaded machine does not
@@ -177,10 +177,12 @@ impl Transport for Fake {
     type Tx = FakeTx;
 
     fn split(self) -> (FakeRx, FakeTx, Arc<dyn Close>) {
+        let closed = Arc::new(AtomicBool::new(false));
         let rx = FakeRx {
             steps: self.steps,
             log: self.log.clone(),
             recvs: self.recvs,
+            closed: Arc::clone(&closed),
         };
         let tx = FakeTx {
             log: self.log.clone(),
@@ -191,6 +193,7 @@ impl Transport for Fake {
         let close = FakeClose {
             hangup: self.hangup,
             log: self.log,
+            closed,
         };
         (rx, tx, Arc::new(close))
     }
@@ -200,16 +203,25 @@ struct FakeRx {
     steps: Receiver<Step>,
     log: Sender<Seen>,
     recvs: Arc<AtomicUsize>,
+    /// Set by [`FakeClose`]: every receive after it is end of stream.
+    closed: Arc<AtomicBool>,
 }
 
 impl RecvHalf for FakeRx {
-    /// Blocks until the next step, as a socket's read does; the close's
-    /// pushed end of stream wakes it.
+    /// Blocks until the next step, as a socket's read does. Once the
+    /// transport is closed it is end of stream, whatever steps remain; the
+    /// close's wake-up step ends a receive already blocked.
     fn recv(&mut self) -> io::Result<ServerMsg> {
         self.recvs.fetch_add(1, Ordering::SeqCst);
+        if self.closed.load(Ordering::SeqCst) {
+            return eof();
+        }
         let Ok(step) = self.steps.recv() else {
             return eof();
         };
+        if self.closed.load(Ordering::SeqCst) {
+            return eof();
+        }
         if let Ok(m) = &step {
             let _ = self.log.send(Seen::Gave(m.clone()));
         }
@@ -255,12 +267,18 @@ impl Drop for FakeTx {
 }
 
 struct FakeClose {
+    /// Wakes a receive blocked on the steps.
     hangup: Sender<Step>,
     log: Sender<Seen>,
+    closed: Arc<AtomicBool>,
 }
 
 impl Close for FakeClose {
+    /// Every receive after it is end of stream; calling it again does nothing more.
     fn close(&self) {
+        if self.closed.swap(true, Ordering::SeqCst) {
+            return;
+        }
         let _ = self.log.send(Seen::Closed);
         let _ = self.hangup.send(eof());
     }

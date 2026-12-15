@@ -67,9 +67,9 @@ pub(super) fn read_loop<R: RecvHalf, S: SendHalf>(
 /// welcomed this client.
 ///
 /// The wait for the answer checks `shared.stop` before it blocks; a
-/// connection dropped while it waits closes the transport, which wakes the
-/// blocked read (or write) with end of stream. A dropped connection's
-/// outcome is not kept.
+/// connection dropped while it waits closes the transport, which wakes a
+/// blocked read with end of stream and fails a blocked write (a broken
+/// pipe). A dropped connection's outcome is not kept.
 pub(super) fn handshake<R: RecvHalf, S: SendHalf>(
     rx: &mut R,
     tx: &mut S,

@@ -82,8 +82,50 @@ fn a_frame_over_the_handshake_cap_arrives_once_welcomed() {
     server.join().unwrap();
 }
 
-/// The socket's reader blocks with no read timeout; dropping the connection shuts the socket down, which wakes it,
-/// so the reader lets go of the socket and the server sees the hang-up.
+/// The socket transport, telling the test when its receiving half is let go: the reader thread returned.
+struct Watched {
+    socket: SocketTransport,
+    reader_done: Sender<()>,
+}
+
+/// The socket's receiving half, which says so when it is let go.
+struct WatchedRx {
+    socket: <SocketTransport as Transport>::Rx,
+    reader_done: Sender<()>,
+}
+
+impl Transport for Watched {
+    type Rx = WatchedRx;
+    type Tx = <SocketTransport as Transport>::Tx;
+
+    fn split(self) -> (WatchedRx, Self::Tx, Arc<dyn Close>) {
+        let (socket, tx, close) = self.socket.split();
+        let rx = WatchedRx {
+            socket,
+            reader_done: self.reader_done,
+        };
+        (rx, tx, close)
+    }
+}
+
+impl RecvHalf for WatchedRx {
+    fn recv(&mut self) -> io::Result<ServerMsg> {
+        self.socket.recv()
+    }
+
+    fn welcomed(&mut self) {
+        self.socket.welcomed();
+    }
+}
+
+impl Drop for WatchedRx {
+    fn drop(&mut self) {
+        let _ = self.reader_done.send(());
+    }
+}
+
+/// The socket's reader blocks with no read timeout; dropping the connection shuts the socket down, which wakes it:
+/// the reader thread returns, and the server sees the hang-up.
 #[test]
 fn the_socket_reader_wakes_when_the_connection_is_dropped() {
     let dir = tempfile::tempdir().expect("tempdir");
@@ -95,20 +137,28 @@ fn the_socket_reader_wakes_when_the_connection_is_dropped() {
         // The client sends nothing after its handshake: this read ends when it hangs up.
         let _ = read_tx.send(reader.read_msg::<ClientMsg>());
     });
+    let (reader_done, reader_returned) = bounded(1);
+    let socket = SocketTransport::new(jetty_platform::connect_at(&path).expect("connect"));
     let (repaint, woken) = woken();
-    let c = connect_or_start_at(
-        &path,
-        || panic!("must not start a server"),
-        Duration::from_secs(1),
-        &mut no_wait,
-        request(AttachTo::Default, repaint),
+    let c = Connection::new(
+        Watched {
+            socket,
+            reader_done,
+        },
+        AttachTo::Default,
+        None,
+        ClientEnv::default(),
+        repaint,
     )
-    .unwrap();
+    .expect("the connection's threads");
     woken.wait_for(&c, "Ready", |s| *s == ConnState::Ready);
     drop(c);
+    reader_returned
+        .recv_deadline(Instant::now() + LIVENESS)
+        .expect("the reader thread did not return: the close did not wake it");
     let got = read
         .recv_deadline(Instant::now() + LIVENESS)
-        .expect("the server saw no hang-up: the reader still holds the socket");
+        .expect("the server saw no hang-up");
     assert!(matches!(got, Ok(None)), "{got:?}");
     server.join().unwrap();
 }
