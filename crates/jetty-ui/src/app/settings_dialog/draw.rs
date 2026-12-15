@@ -97,10 +97,15 @@ pub(in crate::app) fn show_settings(
     }
     // A text field focused as the frame began takes Escape. egui lets go
     // of the focus for Escape before anything is drawn, so the field is the
-    // one that had it when the last frame ended. The key is not consumed: a
-    // number being typed reads it to abandon the text.
-    let field_took =
-        !asking && !popup_open && d.text_focus.is_some() && dialog_frame::escape_pressed(ctx);
+    // text field focused when the last frame was drawn, if egui still held
+    // its focus as this frame began (it drops a field no longer drawn). The
+    // key is not consumed: a number being typed reads it to abandon the
+    // text.
+    let field_took = !asking
+        && !popup_open
+        && dialog_frame::escape_pressed(ctx)
+        && d.text_focus
+            .is_some_and(|id| ctx.memory(|m| m.had_focus_last_frame(id)));
     if field_took && d.text_focus == Some(search_id()) {
         d.query.clear();
     }

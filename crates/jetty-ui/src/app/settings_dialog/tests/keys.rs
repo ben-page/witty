@@ -93,6 +93,17 @@ fn escape_after_a_field_lost_the_focus_closes() {
 }
 
 #[test]
+fn escape_after_a_focused_field_stopped_being_drawn_closes() {
+    let mut app = page_app(Category::Shortcuts);
+    type_into(&mut app, "Filter shortcuts", "new");
+    // Another page: the filter is not drawn, and egui drops its focus.
+    the_dialog(&mut app).category = Category::Appearance;
+    app.show_dialog(big(), 1, Vec::new());
+    escape(&mut app);
+    assert!(!app.dialog.is_open(), "no field had the focus");
+}
+
+#[test]
 fn a_recording_row_takes_escape_before_a_focused_field() {
     let mut app = page_app(Category::Shortcuts);
     type_into(&mut app, "Filter shortcuts", "new");
