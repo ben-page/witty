@@ -388,9 +388,9 @@ impl Model {
     }
 
     /// Takes over terminal `id`, which the keeper handed over after the restore (ADR-0037): a new tab of the first
-    /// workspace with a recovered name ("Recovered", `Recovered-2`, ...) that the user has not renamed and that has
-    /// room (invariant 7), or, with none, of a new one put first in the detached list, which the next late orphan
-    /// then finds.
+    /// workspace with a recovered name ("Recovered", `Recovered-2`, ...) that the user has not renamed, that belongs
+    /// to no repo (a repo's generated name may be one) and that has room (invariant 7), or, with none, of a new one
+    /// put first in the detached list, which the next late orphan then finds.
     /// Returns [`Effect::AdoptTerminal`] and that workspace's [`Effect::WorkspaceChanged`]. Every id issued from now on
     /// is past `id`. Nothing, and no change, when `id` is live, 0, or at or past the id limit.
     pub fn recover_late(&mut self, id: TerminalId, now_unix: UnixSeconds) -> Vec<Effect> {
@@ -402,7 +402,7 @@ impl Model {
             let found = self
                 .workspaces
                 .values()
-                .filter(|w| is_recovered_name(&w.name) && !w.renamed)
+                .filter(|w| is_recovered_name(&w.name) && !w.renamed && w.repo.is_none())
                 .map(|w| w.id)
                 .find(|ws| self.room(*ws) > 0);
             let ws = found.unwrap_or_else(|| self.create_recovered(now_unix, 0));

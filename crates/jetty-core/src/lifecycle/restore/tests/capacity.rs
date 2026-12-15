@@ -164,3 +164,29 @@ fn late_orphans_past_a_full_recovered_share_one_workspace() {
     assert_eq!(r.workspace(next).unwrap().name, "Recovered-2");
     assert_eq!(terminal_count(&r, full), MAX_WORKSPACE_TERMINALS);
 }
+
+#[test]
+fn a_late_orphan_never_joins_a_repo_workspace_named_recovered() {
+    // A workspace made for a repo whose folder is named "Recovered" is generated that name, not renamed.
+    let mut r = Model::new(vec![]);
+    let (repo_ws, _) = r.attach_window(w(1)).unwrap();
+    let mine = r.workspace(repo_ws).unwrap().terminals();
+    let wk = r.workspaces.get_mut(&repo_ws).unwrap();
+    wk.repo = Some(crate::context::RepoId::new("/src/Recovered/.git".into()));
+    wk.name = "Recovered".into();
+    assert!(!wk.renamed);
+
+    let late = TerminalId::from(50);
+    let fx = r.recover_late(late, UnixSeconds(6));
+    assert_eq!(r.workspace(repo_ws).unwrap().terminals(), mine, "{fx:?}");
+    let fresh = r.detached()[0];
+    assert_eq!(
+        fx,
+        [
+            Effect::AdoptTerminal { id: late },
+            Effect::WorkspaceChanged(fresh),
+        ]
+    );
+    assert_eq!(r.workspace(fresh).unwrap().terminals(), [late]);
+    assert_eq!(r.workspace(fresh).unwrap().repo, None);
+}
