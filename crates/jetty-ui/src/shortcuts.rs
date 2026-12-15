@@ -38,10 +38,8 @@ pub(crate) fn match_binding<T: Copy>(
 
 /// The action bound to this key press, if any.
 ///
-/// Modifiers must match exactly, except for `plus` chords (see
-/// `chord_matches`): they match egui's `Plus` key with or without Shift, and
-/// its `Equals` key ignoring Shift only when the chord itself has none (so
-/// Ctrl+= grows the font, but Alt+= is not Alt+Shift+plus). Ctrl is `mods.ctrl`; on Linux and
+/// Modifiers must match exactly, except for the shift rule of `plus` chords
+/// ([`Chord::fires_on`]). Ctrl is `mods.ctrl`; on Linux and
 /// Windows egui's `command` is the same key, and the Mac Command key is not
 /// used for bindings. A digit chord matches the key's position first (`physical`), then the
 /// key the layout types; a navigation key on a digit's place (a keypad End) has no digit position.
@@ -58,11 +56,8 @@ pub fn match_action(
 /// Whether this key press fires `chord`, by position (digit chords, for a character key only) or by the
 /// logical key.
 ///
-/// A "plus" chord matches the plus key whatever the shift state (it needs
-/// shift on some layouts, not on others or the keypad), and the `=` key (plus
-/// unshifted on a US layout): ignoring shift there too when the chord has no
-/// shift (Ctrl+= is Ctrl+plus), requiring it when the chord does (Alt+= is
-/// not Alt+Shift+plus). Every other chord matches its shift state exactly.
+/// The logical key and Shift state fire a chord by [`Chord::fires_on`], which
+/// holds the rule for `plus` and the `=` key.
 pub(crate) fn chord_matches(
     chord: &Chord,
     key: Key,
