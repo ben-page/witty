@@ -6,8 +6,8 @@ use crate::PlatformError;
 /// The mounts a process sees.
 pub trait MountTable: Send + Sync {
     /// The mount points the calling process sees: absolute, UTF-8, with no NUL (a newline is a legal path byte), in
-    /// any order, duplicates allowed (stacked mounts). A mount point that is not UTF-8 is left out: every path a caller holds is a `String`, so none lies
-    /// under it.
+    /// any order, duplicates allowed (stacked mounts). A mount point that is not UTF-8 is left out: every path a
+    /// caller holds is a `String`, so none lies under it.
     ///
     /// # Errors
     ///
@@ -34,7 +34,8 @@ impl MountTable for NoMountTable {
 pub(crate) mod conformance {
     use super::MountTable;
 
-    /// Checks `table` against the [`MountTable`] contract: on `Ok`, every point starts with `/`, holds no NUL, and has no trailing `/` except `/` itself. An `Err` passes (the contract allows it).
+    /// Checks `table` against the [`MountTable`] contract: on `Ok`, every point starts with `/`, holds no NUL, and
+    /// has no trailing `/` except `/` itself. An `Err` passes (the contract allows it).
     ///
     /// # Panics
     ///
