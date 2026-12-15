@@ -2,7 +2,7 @@
 //! both ways, the `Sync` barrier, the end of a connection, and the connect
 //! that follows a handshake an exiting server cut.
 
-use std::io;
+use std::io::{self, Read};
 use std::net::Shutdown;
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::Path;
@@ -314,6 +314,15 @@ impl Relay {
         }
     }
 
+    /// Whether the server has said nothing to the held window and not hung up on it: a read finds nothing yet. It never
+    /// waits.
+    fn server_is_waiting(&self) -> bool {
+        self.server.set_nonblocking(true).expect("stop blocking");
+        let read = (&*self.server).read(&mut [0u8; 1]);
+        self.server.set_nonblocking(false).expect("block again");
+        matches!(read, Err(e) if e.kind() == io::ErrorKind::WouldBlock)
+    }
+
     /// Passes everything on from here, what waited first, and each side's hang-up to the other.
     fn let_go(&mut self) {
         for (from, to) in [(&self.window, &self.server), (&self.server, &self.window)] {
@@ -361,6 +370,10 @@ fn a_window_cut_by_an_exiting_server_starts_the_next_one() {
     assert!(quitting.server_exiting(), "the server said it exits");
     wait_until("the server's socket file is gone", || !socket.exists());
     assert_eq!(held.state(), ConnState::Connecting, "nothing answered yet");
+    assert!(
+        relay.server_is_waiting(),
+        "the server ended the held handshake before its `Hello` came"
+    );
 
     relay.let_go();
     let (msgs, end) = wait_end(&held);

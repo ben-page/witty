@@ -36,7 +36,8 @@ pub const LIVENESS: Duration = Duration::from_secs(20);
 const POLL: Duration = Duration::from_millis(5);
 
 /// How long a server waits for a connection's whole handshake: longer than any test runs, so a handshake a test
-/// holds ends by what the test does, never by the server's own deadline.
+/// holds ends by what the test does, never by the server's own deadline. It also bounds an exiting server's wait for
+/// a window it welcomed that has not attached yet: a test that leaves one so fails at [`LIVENESS`], in the drop.
 const HANDSHAKE_WAIT: Duration = Duration::from_secs(600);
 
 /// A real server on scripted terminals, listening on a socket in a
