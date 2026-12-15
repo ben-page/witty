@@ -26,6 +26,14 @@
 //! or covered them as the frame started (an Escape that closed the Overview),
 //! none of that acts (the panels draw before them, #579), and a drag held then
 //! ends as its release would, as one does when the window loses focus.
+//! Ctrl+C makes egui's `Copy` and also reaches the focused terminal (#663).
+//!
+//! Known limits: a selection does not continue into another label; while one
+//! is held, the chunk it is drawn on is cloned each frame (up to 16 KiB, not
+//! measured); a single line over 16 KiB shows a row break at each cut; on the
+//! frame that corrects the offset after a height estimate changes, the scroll
+//! bar's thumb lags by one frame (the text does not move). A mouse press off
+//! the output, the menu bar's included, ends its selection (#665).
 //!
 //! The module `chunks` splits the text; `selection` holds the selection and
 //! what acts on it; `state` holds one output's chunks, heights and selection
