@@ -158,4 +158,4 @@ with them shrinks:
   one that served on and later stopped cleanly was restarted for terminals nobody wanted.
 - 2026-12-15 (#669). Decision, "The keeper", "A server that dies is replaced at once", added: the sentence on a server
   that stopped during an upgrade. Nothing replaced. Why: its terminals stayed with the new server, whose failure then
-  read as a crash with terminals left, so quitting during an upgrade could start a server for the programs just ended.
+  read as a crash with terminals left, so a stop during an upgrade could start a server for the programs just ended.

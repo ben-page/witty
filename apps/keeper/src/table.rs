@@ -203,8 +203,9 @@ impl RestartBudget {
 ///
 /// An upgrade ([`Table::begin_takeover`]) pairs a new server with the server started before it; the new one takes
 /// the old one's terminals ([`Table::take_terminals`]) and reports the end ([`Table::end_takeover`]). If the old
-/// server exits meanwhile its terminals go to the new one; if the new one exits, the old one keeps everything. If both
-/// go, the old one by a clean exit first, nobody wants its terminals: they are let go once the upgrade fails.
+/// server exits meanwhile its terminals go to the new one; if the upgrade fails (the new server exits or reports it, or
+/// the keeper's bound passes), the old one, still running, keeps everything. If the old one exited cleanly before the
+/// failure, nobody wants its terminals: they are let go.
 ///
 /// Every server is known by its [`ServerId`], never its pid alone: one that reuses a dead server's pid is a stranger to
 /// that server's terminals and to its upgrade.

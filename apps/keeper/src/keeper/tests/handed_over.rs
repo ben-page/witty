@@ -52,7 +52,7 @@ fn a_server_that_stops_after_a_failed_upgrade_lets_its_programs_go() {
     assert!(programs.iter().all(Program::hung_up), "still held");
 }
 
-/// An upgrade whose new server took the terminals, and whose old server then stopped (a quit, say) and exited 0.
+/// An upgrade whose new server took the terminals, and whose old server then stopped (`SIGTERM`) and exited 0.
 fn stopped_mid_upgrade(rig: &mut Rig) -> (Started, [Program; 2]) {
     let (old, new, programs) = paired(rig);
     let take = ToKeeper::TakeTerminals { from: old.pid };
@@ -70,7 +70,7 @@ fn stopped_mid_upgrade(rig: &mut Rig) -> (Started, [Program; 2]) {
     (new, programs)
 }
 
-/// The user quits during an upgrade and the keeper decides the old server's exit first: the new one's failure brings
+/// The old server is stopped during an upgrade and the keeper decides its exit first: the new one's failure brings
 /// nothing back (#669).
 #[test]
 fn a_new_server_exiting_after_the_old_one_stopped_brings_no_program_back() {

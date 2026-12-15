@@ -151,10 +151,6 @@ impl<H: Hold, P: Processes> Keeper<H, P> {
         let was_new = self.table.takeover().map(|(_, new)| new) == Some(server);
         let decision = decide_server_exit(&mut self.table, &self.term, server, end, now);
         if was_new {
-            tracing::warn!(
-                server = server.pid(),
-                "the new server exited mid-upgrade; the upgrade failed"
-            );
             self.takeover_done(false, super::upgrade::NEW_EXITED.into());
         }
         match decision {
@@ -207,6 +203,10 @@ pub(super) fn decide_server_exit<H: Hold>(
     }
     let exited = table.server_exited(server, now, H::has_exited, end);
     if let Some(failed) = exited.failed {
+        tracing::warn!(
+            server = server.pid(),
+            "the new server exited mid-upgrade; the upgrade failed"
+        );
         super::upgrade::log_let_go(failed);
     }
     match exited.let_go {

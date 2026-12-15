@@ -191,8 +191,9 @@ A program the old server had already reaped is closed in the keeper, from its pi
   bounds (`OLD_EXIT_WAIT`, then one `LOCK_WAIT`); the takeover completes (`TakeOverResult { ok: true }`), then the
   server stops as any server does (`end_for_restart`: layouts saved, every terminal ended). A second `SIGTERM` exits at
   once, as for any server; a bind that fails still aborts.
-- Either way the restarted server takes the terminals as after a crash (ADR-0037's processes-only step): the programs
-  survive, their screens do not, and the workspaces come from the layout saved as the upgrade began.
+- Wherever the keeper restarts a server here, that server takes the terminals as after a crash (ADR-0037's
+  processes-only step): the programs survive, their screens do not, and the workspaces come from the layout saved as the
+  upgrade began. A stop of the old server restarts none, and its programs end.
 - **The new server hung past `TAKEOVER_BOUND`** (it outlived every bound of its own): the keeper fails the upgrade as
   if told `TakeOverResult { ok: false }`, its starter hears so, and the keeper sends the new server `SIGKILL`; its
   exit is then that of any failed new server.
@@ -389,9 +390,11 @@ A new build keeps reading what an older build writes; each item changes only by 
   ran unseen, with no server reading it, for as long as the old server ran.
 - 2026-12-15 (#669). Decision, "A cross-build contract", the item on the exit code of a server that handed itself over,
   replaced: "0 says the server stopped, and the keeper lets go of what it still owns;" and "the programs given back to
-  it are ended." Consequences, added: its tests. Why: a server that stopped during an upgrade, its exit decided before
-  the new server's failure, left its terminals with the new server, whose exit then read as a crash, and a server was
-  started for the programs just ended.
+  it are ended." Decision, "A server failing mid-upgrade", the item on a restarted server, replaced: "Either way the
+  restarted server takes the terminals as after a crash (ADR-0037's processes-only step): the programs survive, their
+  screens do not, and the workspaces come from the layout saved as the upgrade began." Consequences, added: its tests.
+  Why: a server that stopped during an upgrade, its exit decided before the new server's failure, left its terminals
+  with the new server, whose exit then read as a crash, and a server was started for the programs just ended.
 - 2026-12-15 (#660). Decision, "How the servers meet", the first item, replaced: "The keeper knows the old server by
   its start sequence, not its pid alone: a server started later with the old one's pid takes nothing from the upgrade
   and is given nothing back." Why: the keeper keyed servers, connections and owners by pid alone, so a server
