@@ -5,8 +5,8 @@ use super::*;
 use crate::config::Size;
 use crate::grid::History;
 use crate::grid::testing::{
-    check_invariants, check_reflow_against_full_rewrap, grid, history_text, row, screen_text,
-    wrapped,
+    check_invariants, check_reflow_against_full_rewrap, check_same_grid, grid, history_text, row,
+    screen_text, wrapped,
 };
 
 pub(super) fn cursor(row: u16, col: u16) -> GridCursor {
@@ -25,9 +25,9 @@ pub(super) fn pending(row: u16, col: u16) -> GridCursor {
 }
 
 pub(super) fn reflow(grid: &mut Grid, cols: u16, at: GridCursor) -> GridCursor {
-    let cursor = grid.resize_cols(cols, ColumnResize::Reflow, at, &mut Styles::new());
+    let resized = grid.resize_cols(cols, ColumnResize::Reflow, at, None, &mut Styles::new());
     check_invariants(grid);
-    cursor
+    resized.cursor
 }
 
 pub(super) fn at(line: u64, offset: u32) -> LineOffset {
@@ -38,3 +38,4 @@ mod cap;
 mod cases;
 mod cols;
 mod rows;
+mod saved;

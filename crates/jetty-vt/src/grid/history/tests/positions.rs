@@ -161,7 +161,9 @@ fn a_reflow_between_two_lookups_keeps_every_position_on_its_character() {
         pending_wrap: false,
     };
     for cols in [7, 10] {
-        cursor = grid.resize_cols(cols, ColumnResize::Reflow, cursor, &mut Styles::new());
+        cursor = grid
+            .resize_cols(cols, ColumnResize::Reflow, cursor, None, &mut Styles::new())
+            .cursor;
         assert_starts_match_the_oracle(grid.history());
         check_invariants(&grid);
         for &(at, ch) in &before {

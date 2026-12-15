@@ -245,7 +245,7 @@ mod tests {
             col: 0,
             pending_wrap: false,
         };
-        let _ = grid.resize_cols(8, ColumnResize::Reflow, cursor, &mut Styles::new());
+        let _ = grid.resize_cols(8, ColumnResize::Reflow, cursor, None, &mut Styles::new());
         assert!(
             !viewport.costs_no_lookup(&grid),
             "the reflow rebuilt the history"

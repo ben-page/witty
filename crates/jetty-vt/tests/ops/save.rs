@@ -98,12 +98,11 @@ fn a_saved_pending_wrap_widened_by_one_column_is_a_plain_last_column() {
 }
 
 #[test]
-fn a_saved_pending_wrap_narrowed_below_its_column_stays_pending_at_the_last_column() {
+fn a_saved_pending_wrap_narrowed_below_its_column_follows_its_text() {
     let mut terminal = run(5, 2, b"abcde\x1b7");
     terminal.resize(Size::new(3, 2));
     feed(&mut terminal, b"\x1b8");
-    let (_, col, pending) = at(&terminal);
-    assert_eq!((col, pending), (2, true));
+    assert_eq!(at(&terminal), (1, 2, false));
 }
 
 #[test]

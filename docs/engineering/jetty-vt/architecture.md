@@ -77,10 +77,9 @@ over the screens. Input goes the other way: `encode_key`, `encode_paste`, `encod
 - **`Cursor` keeps its rules behind private fields**: the moves (`move_to`, `move_to_row`, `move_to_col`) clear a
   pending wrap and a tab (`tab_to`) keeps it; printing (`advance`) makes a wrap pending when it passes the last
   column, and no move does; the pen and erase style change together (`set_pens`). The methods that put back a saved
-  place or follow a resize carry the pending wrap with the place: `restore_wrap_and_pens` takes the saved one,
-  `follow_grid` the one the grid's resize gave, `follow_column_resize` keeps it only on the last column, and
-  `follow_rows_moved` changes only the row. The cursor does not know the screen's size, so callers clamp the place
-  they give it (`ops::cursor::go_to`).
+  place or follow a resize carry the pending wrap with the place: `restore_wrap_and_pens` takes the saved one, and
+  `follow_grid` the one the grid's resize gave. The cursor does not know the screen's size, so callers clamp the place
+  they give it (`ops::cursor::go_to`, `SavedPlace::on_screen`).
 - **The public API is one curated list** in `lib.rs`; everything else is `pub(crate)` or private.
 
 ## Invariants

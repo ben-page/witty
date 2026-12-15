@@ -120,22 +120,38 @@ fn rows_shrink_with_cap_zero_drops_rows() {
 #[test]
 fn truncate_clamps_the_cursor_and_blanks_a_split_wide_char() {
     let mut grid = grid(5, 1, 0, &["abc中"]);
-    let cursor_after =
-        grid.resize_cols(4, ColumnResize::Truncate, cursor(0, 4), &mut Styles::new());
-    assert_eq!(cursor_after, cursor(0, 3));
+    let resized = grid.resize_cols(
+        4,
+        ColumnResize::Truncate,
+        cursor(0, 4),
+        None,
+        &mut Styles::new(),
+    );
+    assert_eq!(resized.cursor, cursor(0, 3));
     let cell = grid.rows()[0].cells()[3];
     assert_eq!((cell, cell.kind()), (Cell::BLANK, CellKind::Narrow));
     check_invariants(&grid);
 
     let mut grid = self::grid(4, 1, 0, &["abcd"]);
-    let cursor_after =
-        grid.resize_cols(6, ColumnResize::Truncate, pending(0, 3), &mut Styles::new());
-    assert_eq!(cursor_after, cursor(0, 4));
+    let resized = grid.resize_cols(
+        6,
+        ColumnResize::Truncate,
+        pending(0, 3),
+        None,
+        &mut Styles::new(),
+    );
+    assert_eq!(resized.cursor, cursor(0, 4));
 }
 
 #[test]
 #[cfg_attr(debug_assertions, should_panic(expected = "needs an empty history"))]
 fn truncate_needs_an_empty_history() {
     let mut grid = grid(6, 2, 10, &["abcdef+", "ghijkl", "m"]);
-    let _ = grid.resize_cols(4, ColumnResize::Truncate, cursor(1, 0), &mut Styles::new());
+    let _ = grid.resize_cols(
+        4,
+        ColumnResize::Truncate,
+        cursor(1, 0),
+        None,
+        &mut Styles::new(),
+    );
 }

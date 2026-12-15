@@ -134,25 +134,36 @@ pub(crate) fn check_invariants_of(grid: &Grid, name: &str) {
 
 /// Reflows copies of `grid` to `cols` columns with the cursor at `cursor`, by [`Grid::resize_cols`], which moves a
 /// line that fits unchanged, and by the full rewrap, which rewrites every row; panics, naming `case`, where the two
-/// differ: a row's cells, wrap flag, shell marks, exit status, folder or zero-width text, a held row's start, the live start,
-/// the cursor, or [`Grid::position_at`] of any point. The moving reflow interns its leading spacers' styles in
-/// `styles`, as a resize does, and the full rewrap in a copy of it. Returns the grid the moving reflow left and its
-/// cursor.
+/// differ: the grids ([`check_same_grid`]), the cursor, or the place of the saved cursor `saved`. The moving reflow
+/// interns its leading spacers' styles in `styles`, as a resize does, and the full rewrap in a copy of it. Returns the
+/// grid the moving reflow left and its cursor.
 pub(crate) fn check_reflow_against_full_rewrap(
     grid: &Grid,
     styles: &mut Styles,
     cols: u16,
     cursor: GridCursor,
+    saved: Option<GridCursor>,
     case: &str,
 ) -> (Grid, GridCursor) {
     let mut full_styles = styles.clone();
     let mut moving = grid.clone();
-    let moved = moving.resize_cols(cols, ColumnResize::Reflow, cursor, styles);
+    let moved = moving.resize_cols(cols, ColumnResize::Reflow, cursor, saved, styles);
     let mut full = grid.clone();
-    let rewrapped = full.reflow_cols_rewrapping_all(cols, cursor, &mut full_styles);
+    let rewrapped = full.reflow_cols_rewrapping_all(cols, cursor, saved, &mut full_styles);
     let to = format!("{case}, reflowed to {cols}");
-    assert_eq!(moved, rewrapped, "{to}: the cursor differs");
-    let (history, oracle) = (moving.history(), full.history());
+    assert_eq!(
+        moved, rewrapped,
+        "{to}: the cursor or the saved cursor differs"
+    );
+    check_same_grid(&moving, &full, &to);
+    check_invariants_of(&moving, &to);
+    (moving, moved.cursor)
+}
+
+/// Panics, naming `to`, where `grid` differs from `expected`: their sizes, a row's cells, wrap flag, shell marks, exit
+/// status, folder or zero-width text, a held row's start, the live start, or [`Grid::position_at`] of any point.
+pub(crate) fn check_same_grid(grid: &Grid, expected: &Grid, to: &str) {
+    let (history, oracle) = (grid.history(), expected.history());
     assert_eq!(history.len(), oracle.len(), "{to}: history lengths differ");
     for (i, (row, expected)) in history.iter().zip(oracle.iter()).enumerate() {
         assert_eq!(
@@ -171,8 +182,8 @@ pub(crate) fn check_reflow_against_full_rewrap(
         oracle.live_start(),
         "{to}: the live start differs"
     );
-    assert_eq!(moving.size(), full.size(), "{to}: sizes differ");
-    for (i, (row, expected)) in moving.rows().iter().zip(full.rows()).enumerate() {
+    assert_eq!(grid.size(), expected.size(), "{to}: sizes differ");
+    for (i, (row, expected)) in grid.rows().iter().zip(expected.rows()).enumerate() {
         assert_eq!(
             row_parts(row),
             row_parts(expected),
@@ -180,18 +191,16 @@ pub(crate) fn check_reflow_against_full_rewrap(
         );
     }
     let held = i64::try_from(history.len()).unwrap_or(i64::MAX);
-    for row in -held..i64::from(moving.size().rows()) {
-        for col in 0..=cols {
+    for row in -held..i64::from(grid.size().rows()) {
+        for col in 0..=grid.size().cols() {
             let point = Point { row, col };
             assert_eq!(
-                moving.position_at(point),
-                full.position_at(point),
+                grid.position_at(point),
+                expected.position_at(point),
                 "{to}: the position at {point:?} differs"
             );
         }
     }
-    check_invariants_of(&moving, &to);
-    (moving, moved)
 }
 
 /// Everything a reflow writes into a row: its cells, wrap flag, shell marks, exit status, folder and each cell's

@@ -1,13 +1,13 @@
 //! Resizing the terminal.
 
 use crate::config::Size;
-use crate::grid::{ColumnResize, ScreenKind, Styles};
+use crate::grid::{ColumnResize, SavedPlace, ScreenKind, Styles};
 use crate::state::{DecMode, Screen, State};
 
-/// Gives both screens `size`. Each screen's cursor follows its text; its saved cursor is shifted by the rows that
-/// moved and, when the columns change, placed by `Cursor::follow_column_resize`; margins cover the whole screen and
-/// tab stops follow the width. The primary screen reflows and the alternate one truncates. Origin mode is reset, as
-/// xterm does.
+/// Gives both screens `size`. The primary screen reflows and the alternate one truncates. Each screen's cursor and
+/// saved cursor follow its text; a saved cursor whose text left the screen goes to the first row (text in history) or
+/// the last (text dropped below). Margins cover the whole screen and tab stops follow the width. Origin mode is reset,
+/// as xterm does.
 pub(crate) fn resize(state: &mut State, size: Size) {
     if size == state.config.size {
         return;
@@ -28,22 +28,25 @@ pub(crate) fn resize(state: &mut State, size: Size) {
 
 fn resize_screen(screen: &mut Screen, styles: &mut Styles, size: Size, how: ColumnResize) {
     let mut cursor = screen.cursor.grid_cursor();
-    let mut moved = 0;
-    let cols_changed = size.cols() != screen.grid.size().cols();
-    if cols_changed {
-        cursor = screen.grid.resize_cols(size.cols(), how, cursor, styles);
+    let saved_cursor = screen.saved.map(|saved| saved.cursor.grid_cursor());
+    let mut saved_place = saved_cursor.map(SavedPlace::from);
+    if size.cols() != screen.grid.size().cols() {
+        let resized = screen
+            .grid
+            .resize_cols(size.cols(), how, cursor, saved_cursor, styles);
+        cursor = resized.cursor;
+        saved_place = resized.saved;
     }
     if size.rows() != screen.grid.size().rows() {
         let resized = screen.grid.resize_rows(size.rows(), cursor);
         cursor = resized.cursor;
-        moved = resized.moved;
+        if let Some(place) = saved_place.as_mut() {
+            place.row += i64::from(resized.moved);
+        }
     }
     screen.cursor.follow_grid(cursor);
-    if let Some(saved) = screen.saved.as_mut() {
-        saved.cursor.follow_rows_moved(moved, size.rows());
-        if cols_changed {
-            saved.cursor.follow_column_resize(size.cols());
-        }
+    if let (Some(saved), Some(place)) = (screen.saved.as_mut(), saved_place) {
+        saved.cursor.follow_grid(place.on_screen(size.rows()));
     }
     screen.margins.top = 0;
     screen.margins.bottom = size.rows() - 1;

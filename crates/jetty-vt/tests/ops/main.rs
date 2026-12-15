@@ -9,6 +9,7 @@ mod cursor;
 mod edit;
 mod erase;
 mod save;
+mod saved_resize;
 mod scroll;
 mod sgr;
 mod styles;

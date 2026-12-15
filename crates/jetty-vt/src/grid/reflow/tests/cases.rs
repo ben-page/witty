@@ -3,15 +3,16 @@
 use super::*;
 
 /// A grid to reflow, built at some width, and its cursor.
-struct Case {
-    name: &'static str,
-    build: fn() -> (Grid, GridCursor),
+pub(super) struct Case {
+    pub(super) name: &'static str,
+    pub(super) build: fn() -> (Grid, GridCursor),
 }
 
 /// Grids at the edges of what a moved line must match: wide characters at the edge, lines exactly as wide as a new
 /// width with and without a wrap flag, a cursor with a pending wrap, shell marks, zero-width text, tab starts, a
-/// styled blank past the text, a history at its cap and an oldest held row whose line's start was evicted.
-const CASES: &[Case] = &[
+/// styled blank past the text, a history at its cap, an oldest held row whose line's start was evicted and blank rows
+/// below the text.
+pub(super) const CASES: &[Case] = &[
     Case {
         name: "short lines",
         build: || {
@@ -148,6 +149,10 @@ const CASES: &[Case] = &[
         build: || (grid(5, 3, 10, &["a", "bcdef+", "gh"]), cursor(2, 2)),
     },
     Case {
+        name: "blank rows below the text",
+        build: || (grid(10, 5, 10, &["ab", "cdefghij", "kl"]), cursor(2, 1)),
+    },
+    Case {
         name: "an empty grid",
         build: || (grid(5, 2, 10, &[]), cursor(0, 0)),
     },
@@ -162,12 +167,13 @@ fn a_skipping_reflow_equals_the_full_rewrap() {
         for to in (1..=12).filter(|&to| to != from) {
             let styles = &mut Styles::new();
             let name = format!("{}, {from} columns", case.name);
-            let (narrowed, at) = check_reflow_against_full_rewrap(&grid, styles, to, at, &name);
+            let (narrowed, at) =
+                check_reflow_against_full_rewrap(&grid, styles, to, at, None, &name);
             let back = format!("{name}, then {to}");
             let (widened, at) =
-                check_reflow_against_full_rewrap(&narrowed, styles, from, at, &back);
+                check_reflow_against_full_rewrap(&narrowed, styles, from, at, None, &back);
             let again = format!("{back}, then {from}");
-            let _ = check_reflow_against_full_rewrap(&widened, styles, to, at, &again);
+            let _ = check_reflow_against_full_rewrap(&widened, styles, to, at, None, &again);
         }
     }
 }

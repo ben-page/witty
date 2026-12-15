@@ -578,7 +578,7 @@ paste text, focus changes and mouse events.
 | Viewport | Scrolled-back view stays put as output arrives | Y | Y | — | v1 | |
 | Alternate screen | Separate grid, no scrollback, own saved cursor and kitty stack, cleared on entry | Y | Y | — | v1 | |
 | Resize: rows | Grow pulls lines back from scrollback; shrink pushes them in | Y | Y | — | v1 | |
-| Resize: columns | Reflow the primary screen by soft wraps; alternate screen truncates | Y | Y | — | v1 | The cursor reflows with its text. The saved cursor keeps its row, shifted by the rows a row change moves; a column change makes its column, plus one if a wrap was pending, a plain column when it fits the new width, else the last column, where a pending wrap stays pending. |
+| Resize: columns | Reflow the primary screen by soft wraps; alternate screen truncates | Y | Y | — | v1 | The cursor and the primary screen's saved cursor reflow with their text. A saved cursor whose text left the screen goes to the first row (text in scrollback) or the last (text dropped below). The alternate screen's saved cursor keeps its row, and its column is cut to the new width. |
 | Resize side effects | Region reset, tabs extended, damage full | Y | Y | — | v1 | Keep a pending synchronized update (workaround 5). |
 | Minimum size | | Y | Y | — | v1 | Engine accepts 1×1. |
 | Damage tracking | Per line plus a full flag | Y | Y | — | v1 | Report cursor and mode changes too (workaround 5). |

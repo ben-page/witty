@@ -160,15 +160,29 @@ fn check_reflow(terminal: &Terminal, cols: u16) {
     let screen = terminal.state.screens.get(ScreenKind::Primary);
     if cols != screen.grid.size().cols() {
         let cursor = screen.cursor.grid_cursor();
+        let saved = screen.saved.map(|saved| saved.cursor.grid_cursor());
         let mut styles = terminal.state.styles.clone();
         let _ = testing::check_reflow_against_full_rewrap(
             &screen.grid,
             &mut styles,
             cols,
             cursor,
+            saved,
             "Primary",
         );
     }
+}
+
+/// The screens whose saved cursor is at the cursor, with the same pending wrap.
+fn saved_at_the_cursor(terminal: &Terminal) -> Vec<ScreenKind> {
+    let mut kinds = vec![ScreenKind::Primary, ScreenKind::Alternate];
+    kinds.retain(|&kind| {
+        let screen = terminal.state.screens.get(kind);
+        screen
+            .saved
+            .is_some_and(|saved| saved.cursor.grid_cursor() == screen.cursor.grid_cursor())
+    });
+    kinds
 }
 
 /// One thing done to the terminal.
@@ -203,7 +217,15 @@ impl Step {
             Self::Feed(bytes) => terminal.feed(&bytes.0, now, &mut Discard),
             Self::Resize(size) => {
                 check_reflow(terminal, size.cols());
+                let together = saved_at_the_cursor(terminal);
                 terminal.resize(*size);
+                let still = saved_at_the_cursor(terminal);
+                for kind in together {
+                    assert!(
+                        still.contains(&kind),
+                        "{kind:?}: the resize parted the saved cursor from the cursor it equalled"
+                    );
+                }
             }
             Self::ScrollViewport(delta) => terminal.scroll_viewport(*delta),
         }

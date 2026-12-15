@@ -16,9 +16,8 @@ use crate::grid::{Cell, Grid, GridCursor, StyleId};
 /// - printing ([`advance`](Self::advance)) makes a wrap pending when it passes the last column; no move does;
 /// - the pen and the erase style change together ([`set_pens`](Self::set_pens));
 /// - the methods that put back a saved place or follow a resize carry the pending wrap with the place:
-///   [`restore_wrap_and_pens`](Self::restore_wrap_and_pens) takes the saved one, [`follow_grid`](Self::follow_grid)
-///   the one the grid's resize gave, [`follow_column_resize`](Self::follow_column_resize) keeps it only on the last
-///   column, and [`follow_rows_moved`](Self::follow_rows_moved) changes only the row.
+///   [`restore_wrap_and_pens`](Self::restore_wrap_and_pens) takes the saved one, and
+///   [`follow_grid`](Self::follow_grid) the one the grid's resize gave.
 ///
 /// The cursor does not know the screen's size: the caller keeps the place it gives on the screen.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -135,33 +134,11 @@ impl Cursor {
         }
     }
 
-    /// Takes the place and pending wrap that a grid resize gave `cursor`, keeping the pens.
+    /// Takes the place and pending wrap a grid resize gave this cursor, live or saved, keeping the pens.
     pub(crate) fn follow_grid(&mut self, cursor: GridCursor) {
         self.row = cursor.row;
         self.col = cursor.col;
         self.pending_wrap = cursor.pending_wrap;
-    }
-
-    /// Shifts a saved cursor's row by the rows a resize `moved` (positive: pulled back from history), clamped to
-    /// the screen's `rows` (at least 1).
-    pub(crate) fn follow_rows_moved(&mut self, moved: i32, rows: u16) {
-        let row = (i32::from(self.row) + moved).clamp(0, i32::from(rows - 1));
-        self.row = u16::try_from(row).unwrap_or(0);
-    }
-
-    /// Places a saved cursor after the screen's column count changed to `cols` (at least 1): the column, plus one
-    /// if a wrap was pending, is a plain column when it fits, else the last column, keeping the wrap pending.
-    /// A cursor with no pending wrap is clamped to the last column. This matches where the live cursor would
-    /// print the next character.
-    pub(crate) fn follow_column_resize(&mut self, cols: u16) {
-        let last = cols - 1;
-        let next = u32::from(self.col) + u32::from(self.pending_wrap);
-        if next <= u32::from(last) {
-            self.col = u16::try_from(next).unwrap_or(last);
-            self.pending_wrap = false;
-        } else {
-            self.col = last;
-        }
     }
 }
 

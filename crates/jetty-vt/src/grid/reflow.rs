@@ -16,6 +16,52 @@ pub(crate) struct GridCursor {
     pub(crate) pending_wrap: bool,
 }
 
+impl GridCursor {
+    /// The column the next character goes to: one past the cursor's when a wrap is pending.
+    fn next_col(self) -> u32 {
+        u32::from(self.col) + u32::from(self.pending_wrap)
+    }
+}
+
+/// A saved cursor's place while a resize is under way: a row change after a column change can bring its text back,
+/// so it is put on the screen ([`on_screen`](Self::on_screen)) only once both are done.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct SavedPlace {
+    /// Counted from the top of the screen: negative in history, past the last row for a row the resize dropped.
+    pub(crate) row: i64,
+    pub(crate) col: u16,
+    pub(crate) pending_wrap: bool,
+}
+
+impl SavedPlace {
+    /// The place with its row clamped to a screen of `rows` rows (at least 1); the column is kept.
+    pub(crate) fn on_screen(self, rows: u16) -> GridCursor {
+        let last = rows - 1;
+        GridCursor {
+            row: u16::try_from(self.row.max(0)).map_or(last, |row| row.min(last)),
+            col: self.col,
+            pending_wrap: self.pending_wrap,
+        }
+    }
+}
+
+impl From<GridCursor> for SavedPlace {
+    fn from(cursor: GridCursor) -> Self {
+        Self {
+            row: i64::from(cursor.row),
+            col: cursor.col,
+            pending_wrap: cursor.pending_wrap,
+        }
+    }
+}
+
+/// Where a column change put the cursor and the saved cursor.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct ColsResized {
+    pub(crate) cursor: GridCursor,
+    pub(crate) saved: Option<SavedPlace>,
+}
+
 /// What a column change does to the text.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum ColumnResize {
@@ -85,22 +131,23 @@ impl Grid {
         }
     }
 
-    /// Gives the grid `cols` columns and returns where `cursor` goes. Damages every row. A reflow interns in
-    /// `styles` the style of the leading spacers it makes.
+    /// Gives the grid `cols` columns and returns where `cursor` and the saved cursor `saved` go. `saved` never changes
+    /// where text goes. Damages every row. A reflow interns in `styles` the style of the leading spacers it makes.
     #[must_use]
     pub(crate) fn resize_cols(
         &mut self,
         cols: u16,
         how: ColumnResize,
         cursor: GridCursor,
+        saved: Option<GridCursor>,
         styles: &mut Styles,
-    ) -> GridCursor {
-        let cursor = match how {
-            ColumnResize::Reflow => self.reflow_cols(cols, cursor, styles, Rewrapper::new),
-            ColumnResize::Truncate => self.truncate_cols(cols, cursor),
+    ) -> ColsResized {
+        let resized = match how {
+            ColumnResize::Reflow => self.reflow_cols(cols, cursor, saved, styles, Rewrapper::new),
+            ColumnResize::Truncate => self.truncate_cols(cols, cursor, saved),
         };
         self.set_cols(cols);
-        cursor
+        resized
     }
 
     /// [`resize_cols`](Self::resize_cols) by reflow, rewriting every row, as the reflow did before a row that fits
@@ -110,11 +157,12 @@ impl Grid {
         &mut self,
         cols: u16,
         cursor: GridCursor,
+        saved: Option<GridCursor>,
         styles: &mut Styles,
-    ) -> GridCursor {
-        let cursor = self.reflow_cols(cols, cursor, styles, Rewrapper::rewrapping_all);
+    ) -> ColsResized {
+        let resized = self.reflow_cols(cols, cursor, saved, styles, Rewrapper::rewrapping_all);
         self.set_cols(cols);
-        cursor
+        resized
     }
 
     fn set_cols(&mut self, cols: u16) {
@@ -125,27 +173,23 @@ impl Grid {
     /// Re-splits every soft-wrapped line, scrollback included, at `cols`, with the rewrapper `rewrapper` makes; a line
     /// that is one row and fits `cols` is moved, not rewritten ([`Rewrapper`]). The screen keeps the text at its top
     /// where it can, and the cursor stays on its character. Rows that overflow the screen go to history.
+    ///
+    /// The saved cursor stays on its character too, wherever that goes; below the used rows
+    /// ([`used_rows`](Self::used_rows)) it keeps its distance from the last of them. Only `cursor` decides which rows
+    /// are used and where the screen starts.
     fn reflow_cols<'s>(
         &mut self,
         cols: u16,
         cursor: GridCursor,
+        saved: Option<GridCursor>,
         styles: &'s mut Styles,
         rewrapper: fn(u16, LineOffset, &'s mut Styles) -> Rewrapper<'s>,
-    ) -> GridCursor {
+    ) -> ColsResized {
         let rows = usize::from(self.size.rows());
         let used = self.used_rows(cursor.row);
         let top = self.history.live_start();
-        let cursor_at = self
-            .position_at(Point {
-                row: i64::from(cursor.row),
-                col: 0,
-            })
-            .map_or(top, |start| LineOffset {
-                offset: start
-                    .offset
-                    .saturating_add(u32::from(cursor.col) + u32::from(cursor.pending_wrap)),
-                ..start
-            });
+        let cursor_at = self.next_print_at(cursor);
+        let saved = saved.map(|saved| (saved, self.next_print_at(saved)));
 
         let (first, held) = self.history.take_rows();
         let mut rewrapper = rewrapper(cols, first, styles);
@@ -183,20 +227,38 @@ impl Grid {
         self.history
             .rebuild(out, &starts[..screen_top], starts[screen_top]);
 
-        let column = cursor_at.offset.saturating_sub(starts[cursor_row].offset);
-        let row = u16::try_from(cursor_row - screen_top).unwrap_or(self.size.rows() - 1);
-        match u16::try_from(column) {
-            Ok(col) if col < cols => GridCursor {
-                row,
+        let place = |row: usize, offset: u32| {
+            let (col, pending_wrap) = column_at(offset, cols);
+            SavedPlace {
+                row: signed(row) - signed(screen_top),
                 col,
-                pending_wrap: false,
-            },
-            _ => GridCursor {
-                row,
-                col: cols - 1,
-                pending_wrap: column == u32::from(cols),
-            },
+                pending_wrap,
+            }
+        };
+        let in_text =
+            |row: usize, at: LineOffset| place(row, at.offset.saturating_sub(starts[row].offset));
+        ColsResized {
+            cursor: in_text(cursor_row, cursor_at).on_screen(self.size.rows()),
+            saved: saved.map(
+                |(saved, at)| match usize::from(saved.row).checked_sub(used) {
+                    Some(below) => place(starts.len() + below, saved.next_col()),
+                    None => in_text(holding(at), at),
+                },
+            ),
         }
+    }
+
+    /// Where in the text the next character printed at `cursor` goes.
+    fn next_print_at(&self, cursor: GridCursor) -> LineOffset {
+        let row = Point {
+            row: i64::from(cursor.row),
+            col: 0,
+        };
+        self.position_at(row)
+            .map_or(self.history.live_start(), |start| LineOffset {
+                offset: start.offset.saturating_add(cursor.next_col()),
+                ..start
+            })
     }
 
     /// The number of top screen rows holding text: through the cursor row or the last row with content, and on
@@ -210,26 +272,53 @@ impl Grid {
         last + 1
     }
 
-    /// Cuts or pads every row at `cols` and clamps the cursor.
-    fn truncate_cols(&mut self, cols: u16, cursor: GridCursor) -> GridCursor {
+    /// Cuts or pads every row at `cols` and clamps the columns of the cursor and the saved cursor.
+    fn truncate_cols(
+        &mut self,
+        cols: u16,
+        cursor: GridCursor,
+        saved: Option<GridCursor>,
+    ) -> ColsResized {
         let width = usize::from(cols);
         debug_assert!(
             self.history.is_empty(),
             "truncating columns needs an empty history: only the alternate grid does it"
         );
         self.rows.iter_mut().for_each(|row| cut_row(row, width));
-        let logical = cursor.col + u16::from(cursor.pending_wrap);
-        if logical < cols {
-            GridCursor {
-                col: logical,
-                pending_wrap: false,
-                ..cursor
-            }
-        } else {
-            GridCursor {
-                col: cols - 1,
-                ..cursor
-            }
+        ColsResized {
+            cursor: truncated(cursor, cols),
+            saved: saved.map(|saved| truncated(saved, cols).into()),
+        }
+    }
+}
+
+fn signed(row: usize) -> i64 {
+    i64::try_from(row).unwrap_or(i64::MAX)
+}
+
+/// The column, and whether a wrap is pending there, of a cursor whose next character goes `offset` columns past the
+/// start of a row `cols` wide: one past the last column is a pending wrap, further right is the last column.
+fn column_at(offset: u32, cols: u16) -> (u16, bool) {
+    match u16::try_from(offset) {
+        Ok(col) if col < cols => (col, false),
+        _ => (cols - 1, offset == u32::from(cols)),
+    }
+}
+
+/// `cursor` after its row was cut or padded at `cols`: a pending wrap that fits the new width is a plain column, and
+/// a column that does not fit is the last one.
+fn truncated(cursor: GridCursor, cols: u16) -> GridCursor {
+    let logical = cursor.col + u16::from(cursor.pending_wrap);
+    if logical < cols {
+        GridCursor {
+            col: logical,
+            pending_wrap: false,
+            ..cursor
+        }
+    } else {
+        GridCursor {
+            col: cols - 1,
+            ..cursor
         }
     }
 }

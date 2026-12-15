@@ -23,7 +23,7 @@ pub(crate) use link::ObservedLink;
 pub(crate) use link::{Link, Links, Refused};
 pub(crate) use position::LineOffset;
 pub use position::Position;
-pub(crate) use reflow::{ColumnResize, GridCursor};
+pub(crate) use reflow::{ColumnResize, GridCursor, SavedPlace};
 #[cfg(test)]
 pub(crate) use row::MAX_ZERO_WIDTH_PER_CELL;
 #[cfg(test)]
