@@ -93,8 +93,9 @@ fn every_launch_target_round_trips_through_the_parser() {
     assert_eq!(launch_target(&from_zero), None);
 }
 
-/// The line a relaunching server of any build sends (ADR-0055): its own launch arguments, `--relaunched`, and
-/// `--clipboard-fd` when it carries clipboard text. The new client must parse every one.
+/// Every relaunch line this build's builders make (`launch::args` and `launch::relaunch_command`, ADR-0055) parses: the
+/// launch arguments of each kind of target or none, `--relaunched`, and `--clipboard-fd` when it carries clipboard text.
+/// An older build's lines are its own builders', which this does not run.
 #[test]
 fn every_relaunch_line_parses_to_its_target() {
     let exe = std::path::Path::new("/usr/bin/jetty");
