@@ -13,11 +13,16 @@
 //!   not yet written, so a client that reads slowly (or not at all) gets the latest of each.
 //!   Program notifications wait beside them and are written just before the
 //!   Overview, so no Overview queued after a notification overtakes it.
-//!   Every other message is counted, and so is a query or a `Sync`, from its
-//!   hand-over until the session has written its answer or its `Synced`; a
-//!   client whose backlog is over [`MAX_QUEUED_BYTES`] or [`MAX_QUEUED_MSGS`]
-//!   is refused and dropped by the router, so a client that stops reading
-//!   cannot grow the server without bound.
+//!   Every other message is counted, and so are a query, a `Sync` and a `Show`,
+//!   each from its hand-over until the session takes it from its queue (a
+//!   query until its answer is written, a `Sync` until its `Synced` is). Each
+//!   weighs what it holds: a message its encoded size, a query its own size
+//!   and text, a `Show` its list, each plus a queue slot. A `Forget` (one per
+//!   terminal exit), a `Close` (the last message) and a `Latest` (at most one
+//!   queued, its contents counted or coalesced) are not counted. A client
+//!   whose backlog is over [`MAX_QUEUED_BYTES`] or [`MAX_QUEUED_MSGS`] is
+//!   refused and dropped by the router, so a client that stops reading cannot
+//!   grow the server without bound.
 // A match on a wire enum names every variant, so a new variant is a compile error here (#198).
 #![deny(clippy::wildcard_enum_match_arm)]
 
@@ -34,7 +39,7 @@ use jetty_platform::{Stream, set_read_timeout, shutdown_stream, shutdown_stream_
 use jetty_protocol::{
     AttachTo, ClientMsg, FrameReader, LaunchSpec, MAX_CLOSED_SESSIONS, MAX_WORKSPACES,
     NotificationView, OverviewView, ServerMsg, SessionView, WireVec, WorkspaceSummary,
-    WorkspaceView, cap_refusal, validate_client_msg,
+    WorkspaceView, cap_refusal, encoded_len, validate_client_msg,
 };
 use jetty_term::ports::SharedTerm;
 use parking_lot::Mutex;
@@ -48,8 +53,8 @@ use crate::session::Session;
 /// Most `Pace`/`FrameDone` messages queued between reader and session.
 const CONTROL_QUEUE: usize = 256;
 
-/// Most bytes (text plus [`queued_size`] overhead) of counted messages
-/// queued for one client before it is dropped.
+/// Most bytes (as [`queued_size`] weighs them) of counted messages queued for
+/// one client before it is dropped.
 pub(crate) const MAX_QUEUED_BYTES: usize = 64 * 1024 * 1024;
 
 /// Most counted messages queued for one client before it is dropped.
@@ -75,53 +80,22 @@ impl Default for QueueBudget {
     }
 }
 
-/// What every counted message or query weighs against the bytes budget on
-/// top of the text it holds. A boxed `Query` is larger than this; the message
-/// budget (`QueueBudget::msgs`) still bounds how many are held.
-const QUEUED_OVERHEAD: usize = 64;
+/// What every counted message, query or `Show` weighs against the bytes
+/// budget on top of what it holds: the queue slot it takes.
+const QUEUED_OVERHEAD: usize = size_of::<Outgoing>();
 
-/// What a queued message weighs against the budgets: its text plus a
-/// per-message overhead.
+/// What a queued message weighs against the budgets: the bytes the session
+/// will write for it plus its queue slot. Every variant is weighed the same
+/// way, so a new one needs no new arm. An unencodable message weighs the slot
+/// alone: the session's write refuses it.
 pub(crate) fn queued_size(msg: &ServerMsg) -> usize {
-    QUEUED_OVERHEAD
-        + match msg {
-            ServerMsg::SelectedText { text } => text.len(),
-            ServerMsg::Notice { text } | ServerMsg::UpgradeAborted { text } => text.len(),
-            ServerMsg::Relaunch { exe, args } => {
-                exe.len() + args.iter().map(|a| a.len()).sum::<usize>()
-            }
-            ServerMsg::TerminalNotification(n) => {
-                n.body.len() + n.title.as_ref().map_or(0, |t| t.len())
-            }
-            // Weighed by the overhead alone.
-            ServerMsg::Welcome { .. }
-            | ServerMsg::Incompatible { .. }
-            | ServerMsg::Workspace(_)
-            | ServerMsg::TermUpdate(_)
-            | ServerMsg::ClosedSessions(_)
-            | ServerMsg::ForegroundBusy { .. }
-            | ServerMsg::WindowClosed
-            | ServerMsg::OpenWindow { .. }
-            | ServerMsg::TabDropOffered { .. }
-            | ServerMsg::Workspaces(_)
-            | ServerMsg::RepoOffer { .. }
-            | ServerMsg::Activity { .. }
-            | ServerMsg::ActivityOutput { .. }
-            | ServerMsg::ConsentRequest(_)
-            | ServerMsg::Overview(_)
-            | ServerMsg::Raise { .. }
-            | ServerMsg::OpenOverview { .. }
-            | ServerMsg::OverviewRequest(_)
-            | ServerMsg::Span { .. }
-            | ServerMsg::SearchResult { .. }
-            | ServerMsg::NeedsYou { .. }
-            | ServerMsg::JettyMode { .. }
-            | ServerMsg::SearchMatches { .. }
-            | ServerMsg::HandedOff
-            | ServerMsg::Link { .. }
-            | ServerMsg::Synced { .. }
-            | ServerMsg::Upgrading => 0,
-        }
+    QUEUED_OVERHEAD + encoded_len(msg).unwrap_or(0)
+}
+
+/// What a `Show` of `len` terminals weighs against the budgets until the
+/// session takes it: its list plus its queue slot.
+fn show_size(len: usize) -> usize {
+    QUEUED_OVERHEAD + len * size_of::<Shown>()
 }
 
 /// A connected socket shared by a client's reader and session threads
@@ -223,10 +197,10 @@ pub(crate) struct Shown {
     pub(crate) state: SharedTerm,
 }
 
-/// What a query weighs against the budgets until it is answered: the text it
-/// holds plus the per-message overhead.
+/// What a query weighs against the budgets until it is answered: its boxed
+/// self, the text it holds and its queue slot.
 fn query_size(q: &Query) -> usize {
-    QUEUED_OVERHEAD + q.held()
+    QUEUED_OVERHEAD + size_of::<Query>() + q.held()
 }
 
 /// What the router sends a session thread.
@@ -234,6 +208,7 @@ pub(crate) enum Outgoing {
     /// Write this message now (not paced).
     Msg(ServerMsg),
     /// The terminals now visible; newly visible ones get a full update.
+    /// Counted against the budgets until the session takes it.
     Show(Vec<Shown>),
     /// Write this last message, then end the session (which closes the
     /// connection). Queued behind every message already sent.
@@ -327,6 +302,14 @@ impl Latest {
         self.queued_msgs.fetch_sub(1, Ordering::Relaxed);
     }
 
+    /// Stops counting a `Show` of `len` terminals, which the session has taken
+    /// from its queue.
+    pub(crate) fn uncount_show(&self, len: usize) {
+        self.queued_bytes
+            .fetch_sub(show_size(len), Ordering::Relaxed);
+        self.queued_msgs.fetch_sub(1, Ordering::Relaxed);
+    }
+
     /// Holds the slot until the returned guard drops: a router that queues a
     /// view, list, Overview or message meanwhile waits for it.
     #[cfg(test)]
@@ -334,10 +317,16 @@ impl Latest {
         self.slot.lock()
     }
 
-    /// How many counted messages and queries are queued.
+    /// How many counted messages, queries, `Sync`s and `Show`s are queued.
     #[cfg(test)]
     pub(crate) fn queued_msgs(&self) -> usize {
         self.queued_msgs.load(Ordering::Relaxed)
+    }
+
+    /// What the counted items queued weigh, in bytes.
+    #[cfg(test)]
+    pub(crate) fn queued_bytes(&self) -> usize {
+        self.queued_bytes.load(Ordering::Relaxed)
     }
 
     /// Forgets busy flags of terminals not in `keep`.
@@ -510,14 +499,24 @@ impl Outbox {
         self.latest.retain_busy(keep);
     }
 
-    /// Replaces the visible set (see [`Outgoing::Show`]).
-    pub(crate) fn show(&self, list: Vec<Shown>) {
-        let _ = self.tx.send(Outgoing::Show(list));
+    /// Replaces the visible set (see [`Outgoing::Show`]). Counted like a
+    /// message until the session takes it. Returns false once the session has
+    /// ended, or once the client's backlog is already over a budget: the
+    /// caller drops it.
+    pub(crate) fn show(&self, list: Vec<Shown>) -> bool {
+        if self.latest.over_budget() {
+            return false;
+        }
+        self.latest
+            .queued_bytes
+            .fetch_add(show_size(list.len()), Ordering::Relaxed);
+        self.latest.queued_msgs.fetch_add(1, Ordering::Relaxed);
+        self.tx.send(Outgoing::Show(list)).is_ok()
     }
 
     /// Tells the session terminal `t` exited (see [`Outgoing::Forget`]). Costs
-    /// nothing against the budgets, like a `Show`; a session that has ended
-    /// needs no telling.
+    /// nothing against the budgets (one per exit, a few bytes); a session that
+    /// has ended needs no telling.
     pub(crate) fn forget(&self, t: TerminalId) {
         let _ = self.tx.send(Outgoing::Forget(t));
     }

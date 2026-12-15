@@ -1,4 +1,11 @@
+use jetty_protocol::{
+    ActivityEntryView, ConsentView, MAX_ACTIVITY_ENTRIES, MAX_ACTIVITY_OUTPUT, MAX_COMMAND,
+    MAX_CONSENT_TEXT, Pos, PosRange, WireText, encoded_len,
+};
+use jetty_term::TermState;
+
 use super::*;
+use crate::query::Ask;
 
 #[test]
 fn a_configured_budget_limits_the_backlog() {
@@ -111,18 +118,25 @@ fn overview_is_coalesced() {
     assert!(!out.overview(view("gone")), "the session has ended");
 }
 
-/// The session's writes, in order, for what `inbox` holds now.
+/// The session's writes, in order, for what `inbox` holds now, each item taken
+/// (and uncounted) as the session takes it.
 fn written(inbox: &Inbox) -> Vec<ServerMsg> {
     let mut got = Vec::new();
     while let Ok(o) = inbox.rx.try_recv() {
         match o {
-            Outgoing::Msg(m) => got.push(m),
+            Outgoing::Msg(m) => {
+                inbox.latest.uncount(&m);
+                got.push(m);
+            }
             Outgoing::Latest => inbox.latest.take_into(&mut got),
-            Outgoing::Show(_)
-            | Outgoing::Forget(_)
-            | Outgoing::Close(_)
-            | Outgoing::Query(_)
-            | Outgoing::Sync(_) => {}
+            Outgoing::Show(list) => inbox.latest.uncount_show(list.len()),
+            Outgoing::Query(q) => inbox.latest.uncount_query(&q),
+            Outgoing::Sync(id) => {
+                let m = ServerMsg::Synced { id };
+                inbox.latest.uncount(&m);
+                got.push(m);
+            }
+            Outgoing::Forget(_) | Outgoing::Close(_) => {}
         }
     }
     got
@@ -171,4 +185,131 @@ fn busy_flags_of_departed_terminals_are_pruned() {
     let mut got = Vec::new();
     inbox.latest.take_into(&mut got);
     assert_eq!(got.len(), 1, "{got:?}");
+}
+
+/// An activity output of `len` bytes.
+fn activity_output(len: usize) -> ServerMsg {
+    ServerMsg::ActivityOutput {
+        term: 1u64.into(),
+        entry: 1,
+        text: WireText::cut("x".repeat(len)),
+        truncated: false,
+    }
+}
+
+#[test]
+fn an_activity_output_weighs_its_text() {
+    let (out, _inbox) = outbox(QueueBudget {
+        bytes: 2 * MAX_ACTIVITY_OUTPUT,
+        msgs: 4096,
+    });
+    let big = || activity_output(MAX_ACTIVITY_OUTPUT);
+    // Two put the backlog over 2 MiB, so the third is refused.
+    assert!(out.msg(big()) && out.msg(big()));
+    assert!(!out.msg(big()), "a third 1 MiB output is over 2 MiB");
+}
+
+#[test]
+fn a_consent_request_and_an_activity_batch_weigh_their_text() {
+    let mut consent = ConsentView::default();
+    consent.path = WireText::cut("p".repeat(MAX_CONSENT_TEXT));
+    consent.addition = WireText::cut("a".repeat(MAX_CONSENT_TEXT));
+    let mut entry = ActivityEntryView::default();
+    entry.command = WireText::cut("c".repeat(MAX_COMMAND));
+    let batch = ServerMsg::Activity {
+        term: 1u64.into(),
+        reset: false,
+        entries: WireVec::cut(vec![entry; MAX_ACTIVITY_ENTRIES]),
+    };
+    for (what, m) in [
+        ("consent", ServerMsg::ConsentRequest(consent)),
+        ("batch", batch),
+    ] {
+        let len = encoded_len(&m).expect("encodable");
+        let size = queued_size(&m);
+        assert!(size >= len, "{what} weighs {size}, under its {len} bytes");
+        assert!(
+            size > QUEUED_OVERHEAD + 32 * 1024,
+            "{what} weighs {size}, not its text"
+        );
+    }
+}
+
+#[test]
+fn a_query_weighs_at_least_itself() {
+    let q = Query::new(
+        TerminalId::from(1),
+        None,
+        Ask::Text {
+            range: PosRange::default(),
+            block: false,
+        },
+        1024,
+    );
+    assert!(
+        query_size(&q) >= size_of::<Query>(),
+        "a query weighs {}, under its own {} bytes",
+        query_size(&q),
+        size_of::<Query>()
+    );
+}
+
+/// A terminal shown, with a fresh state.
+fn shown(id: u64) -> Shown {
+    Shown {
+        id: TerminalId::from(id),
+        state: SharedTerm::new(TermState::new(10, 3, 0)),
+    }
+}
+
+#[test]
+fn a_show_is_counted_until_taken() {
+    let (out, inbox) = outbox(QueueBudget {
+        bytes: usize::MAX,
+        msgs: 1,
+    });
+    // The check is on the backlog already queued: two put it over one.
+    assert!(out.show(vec![shown(1)]) && out.show(vec![shown(1), shown(2)]));
+    assert!(!out.show(vec![shown(1)]), "a third Show is over the budget");
+    let Ok(Outgoing::Show(list)) = inbox.rx.try_recv() else {
+        panic!("a queued Show");
+    };
+    inbox.latest.uncount_show(list.len());
+    assert!(out.show(vec![shown(1)]), "room after the session took one");
+    drop(inbox);
+    let (out, inbox) = outbox(QueueBudget::default());
+    drop(inbox);
+    assert!(!out.show(Vec::new()), "the session has ended");
+}
+
+#[test]
+fn the_count_returns_to_zero_when_all_is_taken() {
+    let (out, inbox) = outbox(QueueBudget::default());
+    let mut n = NotificationView::default();
+    n.body = jetty_protocol::WireChars::cut("done");
+    let mut consent = ConsentView::default();
+    consent.addition = WireText::cut("a".repeat(1000));
+    assert!(out.msg(ServerMsg::TerminalNotification(n)));
+    assert!(out.msg(ServerMsg::notice("hello")));
+    assert!(out.msg(activity_output(4096)));
+    assert!(out.msg(ServerMsg::ConsentRequest(consent)));
+    let q = Query::new(
+        TerminalId::from(1),
+        None,
+        Ask::Span {
+            request: 1,
+            at: Pos::default(),
+            kind: jetty_protocol::SpanKind::Word,
+            word_chars: "-_".repeat(100),
+        },
+        1024,
+    );
+    assert!(out.query(q));
+    assert!(out.sync(7));
+    assert!(out.show(vec![shown(1), shown(2), shown(3)]));
+    assert_eq!(inbox.latest.queued_msgs(), 7, "each is counted");
+    let got = written(&inbox);
+    assert_eq!(got.len(), 5, "{got:?}");
+    assert_eq!(inbox.latest.queued_bytes(), 0, "bytes drift");
+    assert_eq!(inbox.latest.queued_msgs(), 0, "messages drift");
 }

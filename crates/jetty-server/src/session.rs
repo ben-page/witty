@@ -281,7 +281,10 @@ impl Session {
                 ));
             }
             Event::Out(Ok(Outgoing::Latest)) => write_latest(&mut self.stream, &self.out.latest)?,
-            Event::Out(Ok(Outgoing::Show(list))) => self.show(list),
+            Event::Out(Ok(Outgoing::Show(list))) => {
+                self.out.latest.uncount_show(list.len());
+                self.show(list);
+            }
             Event::Out(Ok(Outgoing::Forget(t))) => self.forget(t),
             Event::Out(Ok(Outgoing::Query(q))) => {
                 self.queries.arrive(q, &mut self.stream, &self.out.latest)?;
@@ -722,7 +725,10 @@ fn lock_responsive<'a>(
                     write_or_drop(stream, &m)?;
                 }
                 Outgoing::Latest => write_latest(stream, &out.latest)?,
-                Outgoing::Show(list) => deferred.push(Deferred::Show(list)),
+                Outgoing::Show(list) => {
+                    out.latest.uncount_show(list.len());
+                    deferred.push(Deferred::Show(list));
+                }
                 Outgoing::Forget(t) => deferred.push(Deferred::Forget(t)),
                 Outgoing::Close(m) => return Err(closing(stream, queries, &out.latest, &m)),
                 Outgoing::Query(q) => queries.arrive(q, stream, &out.latest)?,

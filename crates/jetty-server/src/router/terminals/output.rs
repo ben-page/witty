@@ -65,8 +65,9 @@ impl Terminals {
 
     /// Tells connection `link`'s session that it streams `new`: newly
     /// streamed terminals get a full update, then updates on damage. After
-    /// [`route`](Self::route).
-    pub(in crate::router) fn show(&self, link: &ClientLink, new: &[TerminalId]) {
+    /// [`route`](Self::route). False when its queue refuses it (see
+    /// `Outbox::show`): the caller drops the connection.
+    pub(in crate::router) fn show(&self, link: &ClientLink, new: &[TerminalId]) -> bool {
         let shown = new
             .iter()
             .filter_map(|t| {
@@ -76,7 +77,7 @@ impl Terminals {
                 })
             })
             .collect();
-        link.out.show(shown);
+        link.out.show(shown)
     }
 
     /// A connection that streamed `streamed` is gone: its damage routing

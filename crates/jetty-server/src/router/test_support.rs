@@ -446,7 +446,7 @@ impl RouterHarness {
                     got.push(m);
                 }
                 Outgoing::Query(q) => inbox.latest.uncount_query(&q),
-                Outgoing::Show(_) => {}
+                Outgoing::Show(list) => inbox.latest.uncount_show(list.len()),
                 Outgoing::Forget(t) => self.forgotten.push((WindowId::from(w), t)),
             }
         }

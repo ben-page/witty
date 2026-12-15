@@ -118,7 +118,7 @@ impl Router {
     /// preview only (when only previewed) in full (see
     /// `connections::streamed_set`). Statuses are the caller's
     /// ([`publish_shown`](Self::publish_shown)).
-    pub(super) fn stream(&self, w: WindowId, change: &VisibilityChange) {
+    pub(super) fn stream(&mut self, w: WindowId, change: &VisibilityChange) {
         self.route_damage(w, change);
         self.show_streamed(w, change);
     }
@@ -140,15 +140,18 @@ impl Router {
     }
 
     /// The session half of [`stream`](Self::stream) (`Terminals::show`),
-    /// after [`route_damage`](Self::route_damage).
-    pub(super) fn show_streamed(&self, w: WindowId, change: &VisibilityChange) {
+    /// after [`route_damage`](Self::route_damage). A window whose queue
+    /// refuses it is marked overflowed.
+    pub(super) fn show_streamed(&mut self, w: WindowId, change: &VisibilityChange) {
         if !change.restreams() {
             return;
         }
         let Some(c) = self.connections.get(w) else {
             return;
         };
-        self.terminals.show(&c.link, &change.new.streamed);
+        if !self.terminals.show(&c.link, &change.new.streamed) {
+            self.connections.mark_overflowed(w);
+        }
     }
 
     /// Sends `ForegroundBusy` for every terminal in client `w`'s workspace
@@ -228,3 +231,6 @@ impl Router {
                 .any(|(tab, sent)| WireName::cut(tab_title(tab, &self.model, &inputs)) != *sent)
     }
 }
+
+#[cfg(test)]
+mod tests;
