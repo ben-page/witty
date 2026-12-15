@@ -406,4 +406,52 @@ links-core takes:
 
 ## Ledger of rulings
 
-(Filled in during execution.)
+Base: d861e86b (main at worktree creation); rebased onto 332015a2 after window-connection landed. Gates (`check.sh`,
+exit 0 each): baseline at d861e86b, script tests Passed: 299, Failed: 0, cargo tests Passed: 6586, Failed: 0 (40
+ignored); after Task 5 and the rebase, 525def40: 299/0 and 6653/0; after the final fix wave, 26f899b6: 299/0 and
+6658/0. Task 0 line counts: links_tests.rs 1557, link_worker.rs 498, link_worker/tests.rs 1297, open.rs 587,
+term_view/tests.rs 735. The untouched check printed nothing at every task (measured from 332015a2 after the rebase,
+since `d861e86b...HEAD` then spans main's own commits).
+
+Each ruling: what was decided — why — cost if wrong.
+- `links_tests/editor_in_tab.rs` (links-core's) stays its own child — it is that plan's matching child — a file move.
+- Task 1: `link_worker/tests/threads.rs` split further into `relaunch`, `launch`, `screenshot`, `threads` — one file
+  would be ~570 lines — file moves. Later `panic_message.rs`, `open_lane.rs` and `links_tests/late_opener.rs` split
+  out the same way.
+- Task 3: "within the window" is `elapsed < window` (strict) — `Duration::ZERO` then never reports, as the test
+  needs — an exit at exactly 10 s goes unreported.
+- Task 3: commit 1 carries jetty-ui's signature-only `Desktop` changes so every commit builds — a scope reading.
+- Task 3: `apps/client/src/main.rs` gains a 7-line `xdg_desktop()` helper beside the one-expression call — clippy's
+  `too_many_lines` on `main` — a textual conflict at the file's end.
+- Task 3: `OPENER_FAILURE_WINDOW` stays private; the public doc says "10 s" — rustdoc refuses a public link to a
+  private item — make it `pub` if #435's desktops need it outside `open`.
+- Task 3: `XdgDesktop` lost `Default` as well as `Copy` — a default with no `applications` dirs finds no app names —
+  add it back.
+- Task 3: `FakeDesktop` keeps an opener callback only when the open returns `Ok` — the contract drops it on `Err`.
+- Task 4: hover and click run one refusal function (`WorkerCore::refusal`, the type's app cached at hover, fresh at
+  click), and the pill and the click decide "refused" by one predicate (`refused_for_desktop`) — they must agree — a
+  small refactor.
+- Task 4: a facts entry cached without a verdict computes one when a later job asks — `NotAsked` there would let a
+  script's pill read "Open" — one more `xdg-mime` call per changed hover.
+- Task 4: a text file whose head can't be read at hover gets `NotAsked`, not `Refused` — the pill would otherwise blame
+  the desktop for an I/O error; the click's re-check names the real reason — a one-line change.
+- Task 4: the NotForDesktop pill rows are their own test — clippy's `too_many_lines` on `pill_text_for_each_target`.
+- Task 5: the pointer's whole row is compared only when there is no hover and no waiting file; any failure drops all,
+  as `drop_hover` does — the literal reading contradicts `a_change_beside_the_link_keeps_it` or leaves a waiting file
+  that can never hover; it rests on hover, pending request and waiting file never coexisting, now a `debug_assert!` —
+  three lines.
+- Rebase: `upgrade/tests.rs` conflicted with main's split of it; took main's side and re-applied the one-line third
+  `Start` in `upgrade/tests/banner_run.rs`.
+- Close: `SaveScreenshot` runs on `jetty-open`, not `jetty-launch` — opens and saves are both one-shot user actions
+  with file I/O; launches stay process spawns — a save to a hung destination holds opens.
+- Close: `jetty_platform::launch::spawn_reaped` (window launches) starts its thread first, like the opener's reaper —
+  #261's zombie item's twin, touched by no other plan — a launch refused when the process is out of threads, where it
+  used to open unreaped. Tested through a private `spawn_reaped_on` seam; the spawn bench's reap wait was fixed to
+  match.
+- Close: the hover row-start gap is fixed (every covered row's start is compared when an update carries starts) —
+  a few lines in a file this plan created — a hover dropped on an update that moves rows without redrawing them.
+- Close, left as is: the reaper tests' 10 s wait equals the window; no test forces the opener reaper's thread to fail
+  to start; `PillCache` is not keyed on the editor env (unreachable); no wide-char case in the cells tests; an
+  inconsistent grid drops the link on every update (only tests break a grid).
+- Close, filed: #656 (a file hover on a hung mount stalls later hovers; needs an owner decision on the approach) and
+  #657 (text hovers ask `xdg-mime` even when the desktop's text app is a known editor).
