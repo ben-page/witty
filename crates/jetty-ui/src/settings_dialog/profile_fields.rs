@@ -226,15 +226,22 @@ impl EnvRows {
         if let Some(p) = candidate.profiles.get_mut(i) {
             p.env.clone_from(&map);
         }
-        if let Some(message) = first_problem_of(&candidate) {
+        let problems = profile_problems(&candidate);
+        if let Some(first) = problems.first() {
+            // Rows are marked by the variable the loader placed a problem at,
+            // never by what its message quotes.
             self.bad = self
                 .rows
                 .iter()
                 .enumerate()
-                .filter(|(_, (name, _))| message.contains(&format!("{name:?}")))
+                .filter(|(_, (name, _))| {
+                    problems
+                        .iter()
+                        .any(|p| p.index == Some(i) && p.env_name.as_deref() == Some(name))
+                })
                 .map(|(n, _)| n)
                 .collect();
-            self.problem = Some(message);
+            self.problem = Some(first.message.clone());
             return None;
         }
         self.stands_for.clone_from(&map);

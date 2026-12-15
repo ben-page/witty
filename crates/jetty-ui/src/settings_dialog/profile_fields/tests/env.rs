@@ -132,10 +132,47 @@ fn a_name_with_nul_or_equals_is_refused() {
         let why = e.problem().expect("a problem");
         assert!(why.contains("contain no '='"), "{name:?}: {why}");
     }
-    // A NUL is the loader's rule; its message names no variable, so no row
-    // is marked (bad rows are found by name in the message).
+    // A NUL is the loader's rule.
     let mut e = EnvRows::new(&s.profiles[0].env);
     assert_eq!(e.edit(0, true, "A\0B".into(), &s, 0), None);
     let why = e.problem().expect("a problem");
     assert!(why.contains("an env name holds a NUL character"), "{why}");
+}
+
+/// Edits row `n`'s name or value on fresh rows of profile 0's env; the rows marked, and whether a message shows.
+fn marked_after(name_or_value: bool, n: usize, text: String, s: &Settings) -> (Vec<usize>, bool) {
+    let mut e = EnvRows::new(&s.profiles[0].env);
+    assert_eq!(e.edit(n, name_or_value, text, s, 0), None);
+    (e.bad_rows().to_vec(), e.problem().is_some())
+}
+
+#[test]
+fn a_refused_variable_marks_its_own_row() {
+    let s = env_state();
+    // A 5000-byte name: the loader shortens it in its message.
+    let (bad, shown) = marked_after(true, 0, "n".repeat(5000), &s);
+    assert_eq!((bad, shown), (vec![0], true), "long name");
+    // A NUL in a name: the message names no variable.
+    let (bad, shown) = marked_after(true, 0, "A\0B".into(), &s);
+    assert_eq!((bad, shown), (vec![0], true), "NUL name");
+    // A 5000-byte value, on the second of two rows.
+    let (bad, shown) = marked_after(false, 1, "v".repeat(5000), &{
+        let mut s = env_state();
+        s.profiles[0].env.insert("B".into(), String::new());
+        s
+    });
+    assert_eq!((bad, shown), (vec![1], true), "long value");
+}
+
+#[test]
+fn a_message_about_something_else_marks_no_row() {
+    let mut s = env_state();
+    s.profiles[0].name = "A".into();
+    s.profiles[1].name = "A".into();
+    let mut e = EnvRows::new(&BTreeMap::new());
+    e.add();
+    assert_eq!(e.edit(0, true, "A".into(), &s, 0), None);
+    let why = e.problem().expect("the duplicate profile name shows");
+    assert!(why.contains("duplicate profile name \"A\""), "{why}");
+    assert_eq!(e.bad_rows(), [] as [usize; 0]);
 }
