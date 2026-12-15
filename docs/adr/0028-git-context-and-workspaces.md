@@ -75,7 +75,7 @@ on 2026-12-07.
   - **The spawn is a probe.** Starting `git` (the `PATH` search and the exec, which hang if a `PATH` entry or the binary
     is on a dead mount) runs as a probe on the program's name in the provider's prober. One that gives no answer (timed
     out, refused, or the probe failed) is unknown and holds spawning for 5 s for every folder, without growing any
-    folder's back-off: the stall is about the program, not the folder. An abandoned spawn counts against the prober's
+    folder's back-off: the stall is about the program, not the folder. An abandoned spawn counts against the guard's
     16; its child, if it arrives, is killed and reaped on a thread of its own. A spawn that stalls and then returns
     leaves its program cooling like any probe path, so spawning is held for every folder for the cool-down (5 s,
     doubling each time it stalls again, up to 300 s), not only for the 5 s hold.
@@ -172,7 +172,7 @@ on 2026-12-07.
   folders on one slow mount make the shared worker's 1 s deadlines a visible lag.
 - **A shorter probe deadline, or no cap on stuck calls (#281).** A shorter deadline marks slow but healthy network
   folders as stuck; with no cap, the folders of one dead mount leak threads without bound. Right instead if real
-  mounts show healthy calls well under 1 s, or if blocking by mount (#611) makes the cap unreachable.
+  mounts show healthy calls well under 1 s, or if blocking by mount (#611, now in place) shows the cap is never reached.
 - **Cool down the whole mount (#611).** After a stuck call returns, refuse its mount, not only its path, for the
   cool-down. A flaky (slow but answering) network mount would then cost one deadline per cool-down instead of one per
   path, but one slow `HEAD` read on `/` would blank the context of every repo on the root disk for 5 to 300 s. Right
