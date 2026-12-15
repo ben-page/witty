@@ -17,10 +17,11 @@
 //! The id is not one this server issued to a terminal of its own (#604). After a take that was not whole, no fresh
 //! shell keeps a saved id, and the `LATE_ID_ROOM` ids past every saved one are never issued, even when nothing was
 //! saved or the restore panics. An id unsaved at the crash is normally a few past the last saved, since starting a
-//! terminal saves the layouts in the same turn. The room is the bound: an id beyond it (the crashed server's saves had
-//! failed through that many ids, or it had itself started with such a take and crashed before its first save) can
-//! still meet a terminal of this server. The orphan is then closed in the keeper, as one the model refuses is: no
-//! program may run unseen (ADR-0037).
+//! terminal saves the layouts in the same turn. The room is the bound: an id beyond it can still meet a terminal of
+//! this server. That takes, for example, a crashed server whose saves had failed through that many ids, or that had
+//! itself started with such a take and crashed before its first save, or a layout file that cannot be read: the room
+//! then starts past Recently closed and the orphans already taken, not past the ids the crashed server had saved. The
+//! orphan is then closed in the keeper, as one the model refuses is: no program may run unseen (ADR-0037).
 
 use jetty_core::{
     CommandPhase, Effect, MAX_WORKSPACE_TERMINALS, Model, SavedLayout, SavedWorkspace, Taken,
@@ -128,12 +129,15 @@ impl Router {
             self.recover_orphans(&adopted);
             return;
         };
-        tracing::info!(
-            workspaces = count,
-            taken_over = adopted.len(),
-            ended = ended.len(),
-            "restored the saved workspace layouts"
-        );
+        // Run with nothing saved, only to leave ids free, it restored nothing.
+        if count + adopted.len() + ended.len() > 0 {
+            tracing::info!(
+                workspaces = count,
+                taken_over = adopted.len(),
+                ended = ended.len(),
+                "restored the saved workspace layouts"
+            );
+        }
         self.apply(fx);
         self.terminals.close_orphans_left();
     }

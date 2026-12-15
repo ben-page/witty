@@ -9,7 +9,8 @@ use jetty_protocol::{AttachTo, ClientMsg};
 
 use super::tests::panicking_config;
 use crate::router::test_support::{
-    KeeperCalls, LIVENESS, RouterHarness, config, late, orphan_keeper, orphan_keeper_not_whole,
+    KeeperCalls, LIVENESS, RouterHarness, capture_logs, config, late, orphan_keeper,
+    orphan_keeper_not_whole,
 };
 use crate::router::{RouterEnd, RouterMsg, Turn, Wake};
 
@@ -157,6 +158,25 @@ fn a_late_orphan_is_taken_though_nothing_was_saved() {
     assert_eq!(calls.closes(two), 0, "{:?}", calls.all());
     assert!(h.r.terminals.get(two).is_some(), "not held");
     assert!(h.r.model.terminal(two).is_some(), "not in the model");
+}
+
+/// A start whose list was not whole restores even with nothing saved, to leave ids free; the log says layouts were
+/// restored only when something was.
+#[test]
+fn a_restore_of_nothing_is_not_logged_as_one() {
+    let restored = |orphans: &[u64]| {
+        let mut cfg = config();
+        let _calls = orphan_keeper_not_whole(&mut cfg, orphans);
+        let mut h = RouterHarness::new(cfg);
+        h.r.take_orphans();
+        let log = capture_logs(|| h.r.restore_layouts());
+        log.contains("restored the saved workspace layouts")
+    };
+    assert!(!restored(&[]), "logged though nothing was restored");
+    assert!(
+        restored(&[5]),
+        "not logged though a terminal was taken over"
+    );
 }
 
 /// A restore that panics after a take that was not whole: the model rebuilt leaves the ids of late orphans free as the

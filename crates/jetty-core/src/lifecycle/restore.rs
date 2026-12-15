@@ -28,7 +28,8 @@ const RECOVERED: &str = "Recovered";
 ///
 /// Each start whose take was not whole moves the ids on by this much. Of the 2^62 ids that is nothing, but the tray
 /// menu lists only terminals and workspaces with ids below about 2^29 (`menu::ids` in `jetty-tray`; the Overview has
-/// the rest): about 8,000 such starts, if some terminal or workspace is restored through all of them.
+/// the rest): about 8,000 such starts, as long as the saved layouts or Recently closed keep a recent id from each to
+/// the next.
 pub const LATE_ID_ROOM: u64 = 1 << 16;
 
 /// Whether `name` is a recovered workspace's: `Recovered`, or `Recovered-<n>` for `n` of 2 or more.
