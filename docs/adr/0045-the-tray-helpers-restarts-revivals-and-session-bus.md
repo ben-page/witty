@@ -34,12 +34,13 @@ the record of what ADR-0026's and ADR-0030's bodies say of these changes.
   successfully, unless it said goodbye.
 - **The server tells its own helper's connection from a `jetty-tray` started by hand by a launch token.** Each launch
   gets a fresh random one: the launcher puts it in the helper's environment (`JETTY_TRAY_LAUNCH_TOKEN`), and the tray
-  sends it when it attaches (`AttachTo::Tray { launch_token }`, protocol 32). The rules here (a goodbye, a dropped
-  connection, an unsuccessful end) act only on the own helper's connection and process; a hand-started tray's goodbye
-  and overflow change nothing. While a hand-started tray is attached, no helper is launched (#121), and its leaving
-  launches nothing itself: the next launch rule that fires does. The own helper's connection never blocks a launch, so
-  an unsuccessful end starts the helper again at once even when the server hears it before that connection's end.
-  The token identifies a launch, not a user: every peer is already checked to be this user.
+  sends it when it attaches (`AttachTo::Tray { launch_token }`, protocol 32). A tray that sends none, or one that is not
+  the latest launch's, counts as hand-started. The rules here (a goodbye, a dropped connection, an unsuccessful end) act
+  only on the own helper's connection and process; a hand-started tray's goodbye and overflow change nothing. While a
+  hand-started tray is attached, no helper is launched (#121), and its leaving launches nothing itself: the next launch
+  rule that fires does. The own helper's connection never blocks a launch, so an unsuccessful end starts the helper
+  again at once even when the server hears it before that connection's end. The token identifies a launch, not a user:
+  every peer is already checked to be this user.
 - **A goodbye is forgotten** when a reload turns the file from wanting no helper to wanting one (`[tray] enabled` or
   `[notifications] enabled`; a reload that leaves it on changes nothing, ADR-0042), and, while the file wants a helper,
   when a window attaches naming any session bus address, before or during a launch that then says goodbye. A window

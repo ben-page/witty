@@ -746,20 +746,6 @@ fn the_own_helper_failing_while_a_hand_started_tray_is_attached_launches_nothing
 }
 
 #[test]
-fn a_failed_end_as_the_server_exits_launches_nothing() {
-    let (mut h, fake, rx) = helper();
-    let t0 = Instant::now();
-    attach(&mut h, None, t0);
-    h.server_exiting();
-    end_latest(&mut h, &fake, &rx, failed(), t0);
-    assert_eq!(
-        fake.launches(),
-        1,
-        "nothing is launched once the server exits"
-    );
-}
-
-#[test]
 fn the_file_turning_on_while_a_tray_is_attached_launches_nothing() {
     let (mut h, fake, rx) = helper_seeded(false);
     let t0 = Instant::now();

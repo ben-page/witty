@@ -1594,8 +1594,9 @@ const RENAMES: usize = 50;
 /// new tab queues a counted `Show` of about 150 bytes, and a session thread
 /// starved by a loaded machine leaves 31 tabs' worth over the budget (#652).
 /// So the tests add tabs one at a time, each waiting for the view that shows
-/// it: a view is written only after every `Show` queued before it, so at most
-/// one tab's `Show`s wait.
+/// it. A tab's `Show` is queued right after its view, and the next tab's view
+/// is queued only once that view was written, so it comes after that `Show`:
+/// at most one tab's `Show`s wait.
 fn overflow_server() -> (
     TestServer,
     std::sync::Arc<ScriptedSpawner>,

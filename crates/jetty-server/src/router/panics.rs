@@ -437,8 +437,6 @@ impl Router {
         // Only the router's map of connections is touched, and each
         // removal drops the entry before telling the connection.
         contained("closing the connections", || {
-            // A tray leaving now must not start a helper the server will not serve.
-            self.helper.server_exiting();
             // Cut, as the turn's detach point cuts one marked overflowed.
             for w in self.connections.every_id(|c| c.shows().is_some()) {
                 self.remove_client(w);

@@ -338,11 +338,6 @@ impl Helper {
         }
     }
 
-    /// The server is exiting: nothing is launched from here on.
-    pub(crate) fn server_exiting(&mut self) {
-        self.launcher = None;
-    }
-
     /// The server dropped tray `kind`'s connection (its queue refused a message). When it is the running process's
     /// own, the process notices and exits, and that clean exit alone would not start it again: so it is started
     /// when it ends, unless it said goodbye. A hand-started tray's, or a stale launch's, owes nothing.
