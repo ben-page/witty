@@ -11,7 +11,7 @@ use std::path::Path;
 use std::thread;
 use std::time::{Duration, Instant};
 
-use jetty_protocol::{ClientMsg, TerminalId};
+use jetty_protocol::{AttachTo, ClientMsg, ServerMsg, TerminalId};
 use support::keeper::*;
 use support::{Stray, keeper_log, require_keeper, runtime_dir};
 
@@ -304,5 +304,78 @@ while kill -0 "$reader" 2>/dev/null; do wait "$reader"; done
     assert!(
         program.exits_within(LIVENESS),
         "the program outlived its server"
+    );
+}
+
+/// A tab killed the moment it shows (#604 f): the server registered the tab's terminal with the keeper as it started
+/// it, so a server killed as soon as a window shows the tab leaves it to the keeper, and the next server takes it over
+/// with its shell still the keeper's child. Where it lands depends on timing: layouts save [`SAVE_DELAY`] (1 s) after
+/// a change, so a kill that beats the save leaves the terminal unsaved, and an unsaved terminal goes to the "Recovered"
+/// workspace (ADR-0037), the usual case; one that the save beat is in tab 1 of the workspace it was made in. Either is
+/// right; in neither, the tab was lost.
+///
+/// [`SAVE_DELAY`]: https://github.com/ben-page/jetty/blob/main/crates/jetty-server/src/layout_saver.rs
+#[test]
+fn a_tab_killed_the_moment_it_shows_is_taken_over() {
+    require_keeper();
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let runtime = runtime_dir(tmp.path(), "run");
+    let (mut started, stream) = start(tmp.path(), &runtime, None);
+    let (mut window, _first) = first_terminal(stream);
+
+    window.send(&ClientMsg::NewTab { cwd_from: None });
+    let before = window.workspace(|w| w.tabs.len() == 2);
+    let term = leaves(&before, 1)[0];
+    let stream = started.crash_server(tmp.path(), &runtime);
+
+    // The new server shows its default workspace; the terminal is in it (saved in time) or in the detached
+    // "Recovered" workspace, which the window then switches to.
+    let mut window = Window::attach(stream);
+    let deadline = Instant::now() + LIVENESS;
+    let mut switched = false;
+    let found = loop {
+        match window.next(deadline) {
+            Ok(ServerMsg::Workspace(w))
+                if (0..w.tabs.len()).any(|tab| leaves(&w, tab).contains(&term)) =>
+            {
+                break w;
+            }
+            Ok(ServerMsg::Workspaces(list)) if !switched => {
+                if let Some(recovered) = list.iter().find(|w| &*w.name == "Recovered" && !w.shown) {
+                    switched = true;
+                    window.send(&ClientMsg::SwitchWorkspace {
+                        to: AttachTo::Workspace(recovered.id),
+                        launch: None,
+                    });
+                }
+            }
+            Ok(_) => {}
+            Err(e) => panic!(
+                "the killed tab's terminal is in no workspace: {e}; {}",
+                keeper_log(tmp.path())
+            ),
+        }
+    };
+    if &*found.name == "Recovered" {
+        assert!(
+            !switched || found.id != before.id,
+            "a recovered tab is in its own workspace"
+        );
+    } else {
+        assert_eq!(found.id, before.id, "the tab is in the wrong workspace");
+        assert!(leaves(&found, 1).contains(&term), "the tab is not tab 1");
+    }
+    let (shell_pid, shell) = shell_of(&window, term, tmp.path(), "pid");
+    assert_eq!(
+        try_parent_of(shell_pid),
+        Some(started.keeper_pid),
+        "the tab's shell is not the keeper's child, so it is not the one from before the kill; {}",
+        keeper_log(tmp.path())
+    );
+
+    started.stop(tmp.path());
+    assert!(
+        shell.exits_within(LIVENESS),
+        "the shell outlived its server"
     );
 }
