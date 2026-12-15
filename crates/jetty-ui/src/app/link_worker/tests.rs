@@ -4,7 +4,7 @@
 //! `screenshot` (each job through its port), `threads` (the lanes apart) and `panics` (a job that panics).
 
 use super::super::test_support::{DesktopCall, FakeDesktop, FakeFiles};
-use super::worker_core::{FACTS_CAP, FACTS_TTL};
+use super::worker_core::{APPS_TTL, FACTS_CAP, FACTS_TTL};
 use super::*;
 use std::io;
 use std::time::Duration;
@@ -140,6 +140,45 @@ fn the_text_app_is_asked_once_and_media_apps_once_per_type() {
     assert_eq!(
         asked,
         [r#"DefaultApp("text/plain")"#, r#"DefaultApp("image/png")"#]
+    );
+}
+
+#[test]
+fn a_default_app_is_asked_again_after_apps_ttl() {
+    let files = FakeFiles::with(&[("/a.txt", Some(text()))]);
+    let desktop = FakeDesktop::default();
+    desktop
+        .apps
+        .lock()
+        .expect("apps lock")
+        .push(("text/plain".to_owned(), app("org.kde.kate.desktop", "Kate")));
+    let mut core = WorkerCore::new(files, Arc::new(desktop.clone()), false);
+    let now = Instant::now();
+    let asked = || {
+        desktop
+            .calls()
+            .into_iter()
+            .filter(|c| format!("{c:?}") == r#"DefaultApp("text/plain")"#)
+            .count()
+    };
+    for at in [now, now + APPS_TTL.saturating_sub(Duration::from_millis(1))] {
+        core.run(facts_job("/a.txt"), at);
+    }
+    assert_eq!(
+        asked(),
+        1,
+        "asked once while the answer is younger than APPS_TTL"
+    );
+    core.run(facts_job("/a.txt"), now + APPS_TTL);
+    assert_eq!(asked(), 2, "asked again once it is APPS_TTL old");
+    core.run(
+        facts_job("/a.txt"),
+        now + APPS_TTL + Duration::from_millis(1),
+    );
+    assert_eq!(
+        asked(),
+        2,
+        "the new answer is kept, dated when it was asked"
     );
 }
 

@@ -70,8 +70,8 @@ struct WorkerCore {
     desktop: Arc<dyn Desktop>,
     /// Each file's facts and when they were read.
     facts: HashMap<String, (Instant, Option<FileFacts>)>,
-    /// Each type's default app, once asked (`text/plain` for every text file).
-    apps: HashMap<String, Option<DesktopApp>>,
+    /// Each type's default app and when it was asked (`text/plain` for every text file).
+    apps: HashMap<String, (Instant, Option<DesktopApp>)>,
     /// The login shell's `$VISUAL` and `$EDITOR`.
     login_editor: LoginEditor,
 }

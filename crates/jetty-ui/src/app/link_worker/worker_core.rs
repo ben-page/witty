@@ -17,6 +17,9 @@ use super::{LoginEditor, WorkerCore};
 /// How long a file's facts are reused: a file written after a check becomes a link this soon.
 pub(super) const FACTS_TTL: Duration = Duration::from_secs(2);
 
+/// How long a type's default app is reused: a changed default app is seen this soon.
+pub(super) const APPS_TTL: Duration = Duration::from_secs(30);
+
 /// Past this many cached files, expired entries are pruned on the next insert.
 const FACTS_PRUNE_AT: usize = 64;
 
@@ -65,7 +68,7 @@ impl WorkerCore {
                 path,
             } => {
                 let facts = self.facts_of(path, now);
-                let app = facts.as_ref().and_then(|f| self.app_for(f));
+                let app = facts.as_ref().and_then(|f| self.app_for(f, now));
                 let editor = if facts.as_ref().map(|f| f.kind) == Some(FileKind::Text) {
                     self.login_editor()
                 } else {
@@ -123,7 +126,7 @@ impl WorkerCore {
             Open::Path { path, kind } => {
                 self.check_again(path, *kind, now)?;
                 match kind {
-                    FileKind::Text => self.check_for_desktop(path)?,
+                    FileKind::Text => self.check_for_desktop(path, now)?,
                     FileKind::Image | FileKind::Audio | FileKind::Video => {
                         self.check_media_for_desktop(path, *kind)?;
                     }
@@ -143,7 +146,7 @@ impl WorkerCore {
     /// no `.desktop` name or `[Desktop Entry]` line, and an `xdg-mime` type whose default app is the
     /// default `text/plain` app (asked afresh for the file's type; `text/plain`'s is the cached one);
     /// no answer from `xdg-mime` refuses ([`desktop_refusal`]).
-    fn check_for_desktop(&mut self, path: &str) -> Result<(), OpenFailure> {
+    fn check_for_desktop(&mut self, path: &str, now: Instant) -> Result<(), OpenFailure> {
         let head = self
             .files
             .head(Path::new(path))
@@ -154,7 +157,7 @@ impl WorkerCore {
         let type_app = file_type
             .as_deref()
             .and_then(|t| self.desktop.default_app(t));
-        let text_app = self.default_app("text/plain");
+        let text_app = self.default_app("text/plain", now);
         let name = Path::new(path)
             .file_name()
             .map_or_else(Default::default, |n| n.to_string_lossy());
@@ -243,23 +246,25 @@ impl WorkerCore {
     }
 
     /// The desktop's app for a file with `facts`.
-    fn app_for(&mut self, facts: &FileFacts) -> Option<DesktopApp> {
+    fn app_for(&mut self, facts: &FileFacts, now: Instant) -> Option<DesktopApp> {
         let mime = match facts.kind {
             // The editor table keys on the default text app, whatever the file's own type.
             FileKind::Text => "text/plain",
             FileKind::Image | FileKind::Audio | FileKind::Video => facts.mime.as_deref()?,
             FileKind::Folder | FileKind::Other => return None,
         };
-        self.default_app(mime)
+        self.default_app(mime, now)
     }
 
-    /// The desktop's default app for `mime`, asked once per type.
-    fn default_app(&mut self, mime: &str) -> Option<DesktopApp> {
-        if let Some(app) = self.apps.get(mime) {
+    /// The desktop's default app for `mime`, from the cache while the answer is younger than [`APPS_TTL`] at `now`.
+    fn default_app(&mut self, mime: &str, now: Instant) -> Option<DesktopApp> {
+        if let Some((at, app)) = self.apps.get(mime)
+            && now.saturating_duration_since(*at) < APPS_TTL
+        {
             return app.clone();
         }
         let app = self.desktop.default_app(mime);
-        self.apps.insert(mime.to_owned(), app.clone());
+        self.apps.insert(mime.to_owned(), (now, app.clone()));
         app
     }
 }
