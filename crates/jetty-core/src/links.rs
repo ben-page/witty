@@ -285,15 +285,29 @@ fn split_suffix(text: &str) -> (&str, Option<u32>, Option<u32>) {
     (text, None, None)
 }
 
+/// Abbreviations shaped like a bare name with an extension, compared without case.
+const ABBREVIATIONS: [&str; 5] = ["e.g", "i.e", "a.k.a", "n.b", "p.s"];
+
 fn looks_like_path(p: &str) -> bool {
     if p.is_empty() || p.contains("://") {
         return false;
     }
-    if p.starts_with('/') {
-        return p.len() > 1;
+    // A drive letter then a separator starts a Windows path, which means nothing against a Unix folder.
+    if let [drive, b':', b'\\' | b'/', ..] = p.as_bytes()
+        && drive.is_ascii_alphabetic()
+    {
+        return false;
     }
+    // `~user/x` names another user's home, which pure code can't look up.
+    if p.starts_with('~') && !p.starts_with("~/") {
+        return false;
+    }
+    // A path with a slash, absolute or not, needs a character other than `/` and `.`.
     if p.contains('/') {
         return p != "~/" && p.chars().any(|c| c != '/' && c != '.');
+    }
+    if ABBREVIATIONS.iter().any(|a| p.eq_ignore_ascii_case(a)) {
+        return false;
     }
     // A bare name needs an extension with a letter in it ("README.md", not "3.14").
     match p.rsplit_once('.') {

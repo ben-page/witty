@@ -148,6 +148,47 @@ fn whitespace_and_plain_words_are_not_links() {
 }
 
 #[test]
+fn abbreviations_are_not_paths() {
+    for l in ["e.g", "i.e.", "E.g", "a.k.a", "n.b", "p.s"] {
+        assert_eq!(detect(l, 0), None, "{l}");
+    }
+    assert_eq!(
+        detect("a.c:3:1", 0).unwrap().kind,
+        path("a.c", Some(3), Some(1))
+    );
+    assert_eq!(detect("x.h", 0).unwrap().kind, path("x.h", None, None));
+}
+
+#[test]
+fn slashes_and_dots_alone_are_not_paths() {
+    for l in ["//", "///", "/.", "/..", "//."] {
+        assert_eq!(detect(l, 0), None, "{l}");
+    }
+    assert_eq!(detect("/a", 0).unwrap().kind, path("/a", None, None));
+    assert_eq!(
+        detect("//srv/x", 0).unwrap().kind,
+        path("//srv/x", None, None)
+    );
+}
+
+#[test]
+fn windows_paths_are_not_links() {
+    for l in [r"C:\foo.rs", "C:/foo.rs", r"c:\x", r"C:\foo.rs:3"] {
+        assert_eq!(detect(l, 0), None, "{l}");
+    }
+    assert_eq!(
+        detect("a:b/c.rs", 0).unwrap().kind,
+        path("a:b/c.rs", None, None)
+    );
+}
+
+#[test]
+fn a_tilde_user_path_is_not_a_link() {
+    assert_eq!(detect("~user/x", 0), None);
+    assert_eq!(detect("~/x", 0).unwrap().kind, path("~/x", None, None));
+}
+
+#[test]
 fn a_4096_byte_word_is_none_without_a_quadratic_scan() {
     let l = "a".repeat(4096);
     let t = Instant::now();
