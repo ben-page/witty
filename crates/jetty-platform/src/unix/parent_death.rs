@@ -90,22 +90,27 @@ mod tests {
             .stdout(Stdio::piped())
             .spawn()
             .unwrap();
-        let mut out = BufReader::new(run.stdout.take().unwrap());
-        let mut pid = None;
-        let mut line = String::new();
-        while pid.is_none() {
-            line.clear();
-            if out.read_line(&mut line).unwrap() == 0 {
-                break;
+        // A reader thread finds the pid, so a run that never prints it fails the test instead of hanging it.
+        // The pid may follow libtest's unfinished "test ... " text on the same line.
+        let out = run.stdout.take().unwrap();
+        let (sender, receiver) = std::sync::mpsc::channel();
+        let reader = std::thread::spawn(move || {
+            for line in BufReader::new(out).lines() {
+                let Ok(line) = line else { break };
+                if let Some((_, rest)) = line.split_once("pid=") {
+                    let _ = sender.send(rest.trim().parse::<i32>());
+                    break;
+                }
             }
-            pid = line
-                .trim()
-                .strip_prefix("pid=")
-                .map(|p| p.parse::<i32>().unwrap());
-        }
+        });
+        let pid = receiver
+            .recv_timeout(Duration::from_secs(30))
+            .ok()
+            .and_then(Result::ok);
         let Some(pid) = pid else {
             let _ = run.kill();
             let _ = run.wait();
+            let _ = reader.join();
             panic!("the child run reported no pid");
         };
         let pidfd = pidfd_open(Pid::from_raw(pid).unwrap(), PidfdFlags::empty()).unwrap();
@@ -123,6 +128,7 @@ mod tests {
         };
         run.kill().unwrap();
         run.wait().unwrap();
+        reader.join().unwrap();
         let gone = {
             let mut fds = [PollFd::new(&pidfd, PollFlags::IN)];
             let timeout = Timespec {
