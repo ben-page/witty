@@ -57,7 +57,7 @@ impl Model {
     }
 
     /// Puts the session `origin` names in Recently closed.
-    fn put_back(&mut self, origin: Origin, now_unix: UnixSeconds) {
+    pub(super) fn put_back(&mut self, origin: Origin, now_unix: UnixSeconds) {
         match origin {
             Origin::Closed(record) => self.recently.put_back(record),
             Origin::Saved(saved) => {

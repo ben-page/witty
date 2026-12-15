@@ -118,7 +118,9 @@ pub enum Effect {
 /// A terminal reopened from Recently closed, or started again by a restore, keeps the session it came from until the
 /// adapter says how its start went. [`start_known`](Self::start_known) forgets that session;
 /// [`drop_unstarted`](Self::drop_unstarted) and [`failed_at_start`](Self::failed_at_start) put it in Recently closed.
-/// A terminal that ends any other way before that is recorded as it is then, and the session it came from is forgotten.
+/// So does the end of a workspace that ran out of tabs, for its scratch terminal. A terminal that is closed, exits or is
+/// ended by [`quit_all`](Self::quit_all) before its start is known is recorded as it is then, and the session it came
+/// from is forgotten.
 #[derive(Debug)]
 pub struct Model {
     ids: IdGen,
@@ -240,8 +242,8 @@ impl Model {
     }
 
     /// Removes `ws` when it has no tabs left, reporting its end for the window showing it (`WorkspaceEnded`) and
-    /// ending its scratch terminal (recorded in Recently closed, which is then saved). The one place that decides
-    /// "this workspace is over".
+    /// ending its scratch terminal (recorded in Recently closed, which is then saved: whole, as the session it was
+    /// restored from, if its start is not known). The one place that decides "this workspace is over".
     fn retire_if_empty(&mut self, ws: WorkspaceId, now_unix: UnixSeconds, fx: &mut Vec<Effect>) {
         let Some(wk) = self.workspaces.get(&ws) else {
             return;
@@ -254,9 +256,13 @@ impl Model {
         self.workspaces.remove(&ws);
         self.detached.retain(|d| *d != ws);
         let mut recorded = false;
-        if let Some(info) = scratch.and_then(|s| self.terminals.remove(&s.terminal)) {
+        if let Some(mut info) = scratch.and_then(|s| self.terminals.remove(&s.terminal)) {
             fx.push(Effect::KillTerminal(info.id));
-            self.record_closed(info, now_unix, true);
+            // A start not yet known finds the terminal gone, whatever its answer, so its session goes back here.
+            match info.origin.take() {
+                Some(origin) => self.put_back(*origin, now_unix),
+                None => self.record_closed(info, now_unix, true),
+            }
             recorded = true;
         }
         if let Some(w) = shown {
