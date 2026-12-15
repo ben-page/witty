@@ -1,4 +1,5 @@
-//! Hover, arm and the pill, through the real `ClientApp` (see `test_support`), and the pill's text.
+//! Hover, arm and the pill, through the real `ClientApp` (see `test_support`), and the pill's text;
+//! `editor_in_tab` holds the `[links] editor_in_tab` switch's test.
 
 use std::sync::Arc;
 
@@ -19,6 +20,8 @@ use super::test_support::{
 };
 use crate::cell::Cell;
 use crate::links::{Opener, PillText, pill_text};
+
+mod editor_in_tab;
 
 /// A workspace whose one tab shows terminal 1 alone.
 fn one_pane() -> WorkspaceView {

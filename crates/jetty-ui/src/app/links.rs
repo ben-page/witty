@@ -9,6 +9,7 @@
 //! Nothing here touches the file system or the desktop: the worker does.
 
 use egui::{CursorIcon, LayerId, Pos2};
+use jetty_config::LinksSettings;
 use jetty_platform::{DesktopApp, EditorEnv, EditorSetting, OpenPlan, plan_open};
 use jetty_preview::{FileFacts, FileKind};
 use jetty_protocol::{
@@ -24,10 +25,14 @@ use crate::links::{Answer, Hover, not_for_desktop_notice, open_failure_notice};
 use crate::profiles::wire_args;
 use crate::term_view::range_cells;
 
-/// The `[links] editor` setting as `plan_open` takes it.
-fn editor_setting(editor: &str) -> EditorSetting<'_> {
+/// The `[links] editor` and `editor_in_tab` settings as `plan_open` takes them: `"auto"` is `Auto`
+/// whatever the switch; a template runs in a tab when `editor_in_tab` is set.
+fn editor_setting(links: &LinksSettings) -> EditorSetting<'_> {
+    let editor = links.editor.as_str();
     if editor == "auto" {
         EditorSetting::Auto
+    } else if links.editor_in_tab {
+        EditorSetting::TemplateInTab(editor)
     } else {
         EditorSetting::Template(editor)
     }
@@ -275,7 +280,7 @@ impl ClientApp {
             editor: self.editor_env.editor.as_deref(),
             desktop_text_app: hover.app.as_ref().map(|a| a.id.as_str()),
         };
-        let setting = editor_setting(&self.settings.get().links.editor);
+        let setting = editor_setting(&self.settings.get().links);
         Some(plan_open(setting, &env, path, *line, *col))
     }
 
