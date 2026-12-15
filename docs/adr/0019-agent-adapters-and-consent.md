@@ -1,6 +1,6 @@
 # 0019. Agent adapters, status and consent
 
-- Status: Accepted (2026-12-07); superseded in part by 0042 (live config); revised 2026-12-13 (#490); revised 2026-12-14 (#283)
+- Status: Accepted (2026-12-07); superseded in part by 0042 (live config); revised 2026-12-13 (#490); revised 2026-12-14 (#283); revised 2026-12-15 (#107)
 - Date: 2026-12-07
 - Deciders: owner, Claude session
 
@@ -73,8 +73,8 @@ Spec §7.4 wants a per-terminal status (working, needs you, done, failed, gone q
   `projects` folder under Claude's config folder that is itself a symlink is not listed (the fallback scan); the
   encoded-folder lookup still reaches transcripts through it." Why: one Find answers what up to 1026 folder reads did,
   and no monitor needs a listing any more.
-- 2026-12-15 (#107). Decision, "Global writes only after Add", replaced, which ended: "Not now" lasts until the
-  server restarts; "Add" and "Never" persist in `agent-consent.json`. It now says what an unsaved "Never" does, and a
-  new sub-bullet says Add refuses a settings file another user owns or one without its owner's write bit. Why: a
-  "Never" that failed to save asked again after a restart with no word why, and a read-only file or another user's is
-  not Jetty's to change.
+- 2026-12-15 (#107). Decision, "Global writes only after Add", extended; the bullet used to end: "Not now" lasts
+  until the server restarts; "Add" and "Never" persist in `agent-consent.json`. It now also says what an unsaved
+  "Never" does, and a new sub-bullet says Add refuses a settings file another user owns or one without its owner's
+  write bit. Why: a "Never" that failed to save asked again after a restart with no word why, and a read-only file or
+  another user's is not Jetty's to change.

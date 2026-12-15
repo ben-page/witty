@@ -174,7 +174,9 @@ impl Detection {
     /// Whether the detection vouches for a local process of the user, which earns a monitor
     /// its read rights (pidfiles, transcripts, the settings file); a status record alone can
     /// come from any program, even over ssh. A monitor's rights depend only on this, so the
-    /// host keeps a monitor across detection changes that leave it the same.
+    /// host keeps a monitor across detection changes that gain no read rights (`ByProcess` to
+    /// `ByStatusApp` keeps it, with the rights it started with); a change that gains them
+    /// starts a new one.
     #[must_use]
     pub const fn is_local(self) -> bool {
         matches!(self, Self::ByProfile | Self::ByProcess | Self::ByHook)
