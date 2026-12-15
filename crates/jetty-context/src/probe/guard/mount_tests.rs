@@ -1,0 +1,174 @@
+//! A stuck call refuses its mount: the longest mount point its path lies under, compared by equality.
+
+use std::io;
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+use crossbeam_channel::unbounded;
+use jetty_platform::{MountTable, PlatformError};
+
+use super::*;
+use crate::probe::test_support::{
+    TIMEOUT, WAIT, cooling_on, nothing_ran, reporting, stuck_on, test_clock,
+};
+use crate::probe::{MOUNT_TABLE_KEY, Prober};
+
+/// The mount points of the fake tables: `/m/inner` is nested in `/m`, and `/mx` shares its prefix.
+const MOUNTS: &[&str] = &["/", "/m", "/mx", "/m/inner"];
+
+/// A mount table that answers `points`, or an error when there are none; it counts its reads.
+struct FakeTable {
+    /// The answer: the points, or `None` for a table that cannot be read.
+    points: Option<Vec<String>>,
+    /// How many times it was read.
+    reads: AtomicUsize,
+}
+
+impl FakeTable {
+    fn new(points: Option<&[&str]>) -> Arc<Self> {
+        Arc::new(Self {
+            points: points.map(|ps| ps.iter().map(|&p| p.to_owned()).collect()),
+            reads: AtomicUsize::new(0),
+        })
+    }
+
+    fn reads(&self) -> usize {
+        self.reads.load(Ordering::SeqCst)
+    }
+}
+
+impl MountTable for FakeTable {
+    fn mount_points(&self) -> Result<Vec<String>, PlatformError> {
+        self.reads.fetch_add(1, Ordering::SeqCst);
+        self.points.clone().ok_or_else(|| PlatformError::Io {
+            context: "reading the mount table",
+            path: "/proc/self/mountinfo".into(),
+            source: io::Error::other("unreadable"),
+        })
+    }
+}
+
+/// A prober waiting up to [`TIMEOUT`] on a guard over `table` and a clock the test sets.
+fn on_table(table: &Arc<FakeTable>) -> Prober {
+    let (clock, _) = test_clock();
+    let mounts: Arc<dyn MountTable> = Arc::clone(table) as Arc<dyn MountTable>;
+    Prober::with_guard(TIMEOUT, ProbeGuard::with_clock(mounts, clock))
+}
+
+fn blocked_on(r: &Result<(), ProbeError>, on: &str) {
+    assert!(matches!(r, Err(ProbeError::Blocked(s)) if s == on), "{r:?}");
+}
+
+fn answers(p: &mut Prober, path: &str) {
+    let (ran, seen) = unbounded();
+    reporting(p, path, &ran).unwrap_or_else(|e| panic!("{path} answers: {e}"));
+    assert_eq!(seen.recv_timeout(WAIT).ok().as_deref(), Some(path));
+}
+
+#[test]
+fn a_stuck_call_refuses_every_path_on_its_mount() {
+    let table = FakeTable::new(Some(MOUNTS));
+    let mut p = on_table(&table);
+    let gate = stuck_on(&mut p, "/m/a/HEAD");
+    assert_eq!(table.reads(), 1, "the timeout read the table");
+    let (ran, seen) = unbounded();
+    blocked_on(&reporting(&mut p, "/m/b/HEAD", &ran), "/m");
+    nothing_ran(&seen);
+    assert_eq!(
+        p.stuck(),
+        1,
+        "the refused call never ran, so it is not stuck"
+    );
+    drop(gate);
+}
+
+#[test]
+fn a_sibling_with_a_shared_prefix_is_another_mount() {
+    let table = FakeTable::new(Some(MOUNTS));
+    let mut p = on_table(&table);
+    let gate = stuck_on(&mut p, "/m/a/HEAD");
+    answers(&mut p, "/mx/a");
+    drop(gate);
+}
+
+#[test]
+fn a_nested_mount_is_not_refused() {
+    let table = FakeTable::new(Some(MOUNTS));
+    let mut p = on_table(&table);
+    let gate = stuck_on(&mut p, "/m/a/HEAD");
+    answers(&mut p, "/m/inner/a");
+    drop(gate);
+}
+
+#[test]
+fn a_stuck_root_call_leaves_other_mounts_alone() {
+    let table = FakeTable::new(Some(MOUNTS));
+    let mut p = on_table(&table);
+    let gate = stuck_on(&mut p, "/r/HEAD");
+    let (ran, seen) = unbounded();
+    blocked_on(&reporting(&mut p, "/s/HEAD", &ran), "/");
+    nothing_ran(&seen);
+    answers(&mut p, "/m/a");
+    drop(gate);
+}
+
+#[test]
+fn a_relative_key_never_takes_a_mount() {
+    let table = FakeTable::new(Some(MOUNTS));
+    let mut p = on_table(&table);
+    let gate = stuck_on(&mut p, "git");
+    assert_eq!(
+        table.reads(),
+        0,
+        "a relative key's timeout never reads the table"
+    );
+    answers(&mut p, "/m/a");
+    let (ran, seen) = unbounded();
+    blocked_on(&reporting(&mut p, "git", &ran), "git");
+    nothing_ran(&seen);
+    drop(gate);
+}
+
+#[test]
+fn the_mount_is_free_once_the_call_returns() {
+    let table = FakeTable::new(Some(MOUNTS));
+    let mut p = on_table(&table);
+    drop(stuck_on(&mut p, "/m/a/HEAD"));
+    assert!(p.settle(WAIT), "the released call returned");
+    answers(&mut p, "/m/b");
+    cooling_on(&p.run("/m/a/HEAD", || ()), "/m/a/HEAD");
+}
+
+#[test]
+fn a_table_that_cannot_be_read_falls_back_to_the_path() {
+    let table = FakeTable::new(None);
+    let mut p = on_table(&table);
+    let gate = stuck_on(&mut p, "/m/a/HEAD");
+    assert_eq!(table.reads(), 1, "the timeout read the table");
+    answers(&mut p, "/m/b");
+    let (ran, seen) = unbounded();
+    blocked_on(&reporting(&mut p, "/m/a/HEAD", &ran), "/m/a/HEAD");
+    nothing_ran(&seen);
+    drop(gate);
+}
+
+#[test]
+fn a_stuck_table_read_costs_one_deadline_then_falls_back() {
+    let table = FakeTable::new(Some(&["/"]));
+    let mut p = on_table(&table);
+    let table_gate = p.stall_under(MOUNT_TABLE_KEY);
+    let started = Instant::now();
+    let first = stuck_on(&mut p, "/n/a");
+    assert_eq!(p.stuck(), 2, "the call and the table read are stuck");
+    assert!(
+        started.elapsed() >= 2 * TIMEOUT,
+        "the call and the table read each waited a deadline"
+    );
+    let second = stuck_on(&mut p, "/n/x");
+    assert_eq!(
+        p.stuck(),
+        3,
+        "the stuck table read refused the second read at once"
+    );
+    answers(&mut p, "/n/y");
+    drop((first, second, table_gate));
+}

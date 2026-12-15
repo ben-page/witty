@@ -1,22 +1,26 @@
-//! Filesystem calls with a deadline: one dead network or FUSE folder must not
-//! stall context for every terminal.
+//! Filesystem calls with a deadline: one dead network or FUSE folder must not stall context for every terminal.
 //!
-//! A [`Prober`] runs each call on a kept worker thread and waits for it up to
-//! its timeout. A call that outlives the timeout is abandoned: its worker
-//! keeps the call (a thread stuck in the kernel cannot be stopped), joins the
-//! stuck list with the call's path, and ends by itself if the call ever
-//! returns. Until then a call on that path, or under it, is refused at once.
-//! When the call returns the path cools down: still refused, for
-//! [`COOL_DOWN_START`] the first time, doubling each time it stalls again up
-//! to [`COOL_DOWN_MAX`], so a path that is slow but not dead costs one
-//! deadline per cool-down, not one per call. A call on it, or under it, that
-//! answers in time ends the cool-down. At [`MAX_STUCK_PROBES`] stuck workers
-//! every call is refused, so a dead mount costs a bounded number of threads.
+//! A [`Prober`] runs each call on a kept worker thread and waits for it up to its timeout. A call that outlives the
+//! timeout is abandoned: its worker keeps the call (a thread stuck in the kernel cannot be stopped), joins the stuck
+//! list with the call's path, and ends by itself if the call ever returns. Until then a call on that path, or under
+//! it, is refused at once, and so is a call on the same mount: when the stuck path is absolute and its guard has a
+//! mount table, the stuck call takes as its mount the longest mount point its path lies under, and a call whose own
+//! longest mount point equals it is refused (equal, never under: a call stuck on `/` leaves `/home` alone when it
+//! is its own mount). A dead mount then costs one deadline, not one per path on it. When the call returns the
+//! mount lives again, and only the path cools down: still refused, for [`COOL_DOWN_START`] the first time, doubling
+//! each time it stalls again up to [`COOL_DOWN_MAX`], so a path that is slow but not dead costs one deadline per
+//! cool-down, not one per call. A call on it, or under it, that answers in time ends the cool-down. At
+//! [`MAX_STUCK_PROBES`] stuck workers every call is refused, so a dead mount costs a bounded number of threads.
 //!
-//! The prober runs the call (the worker, the deadline, the test gates); its
-//! [`ProbeGuard`] keeps the stuck list, the cool-downs and the cap, and decides
-//! the refusals. Probers built on one guard share them: a path stuck in one is
-//! refused in all, and [`MAX_STUCK_PROBES`] counts the stuck workers of all.
+//! The mount table is read right after the timeout, through the prober itself, under [`MOUNT_TABLE_KEY`] with the
+//! same deadline: the read of `/proc/self/mountinfo` stalls in exactly this case (a hung `umount` holds the mount
+//! namespace's lock), so read directly it could hang the caller's thread. A table read that stalls costs one more
+//! deadline, once; while it is stuck or cooling, the read is refused at once and stuck calls refuse only their
+//! paths. A read that gives no table (an error, a refusal, a timeout) leaves the stuck call with no mount.
+//!
+//! The prober runs the call (the worker, the deadline, the test gates); its [`ProbeGuard`] keeps the stuck list,
+//! the cool-downs, the cap and the last mount table, and decides the refusals. Probers built on one guard share
+//! them: a path or mount stuck in one is refused in all, and [`MAX_STUCK_PROBES`] counts the stuck workers of all.
 
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::Arc;
@@ -24,8 +28,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use crossbeam_channel::{Receiver, RecvTimeoutError, Sender, TryRecvError, bounded, unbounded};
-use jetty_platform::NoMountTable;
-use tracing::warn;
+use tracing::{debug, warn};
 
 pub use guard::ProbeGuard;
 
@@ -42,6 +45,8 @@ pub(crate) const COOL_DOWN_START: Duration = Duration::from_secs(5);
 pub(crate) const COOL_DOWN_MAX: Duration = Duration::from_secs(300);
 /// The most cooling paths kept; at it, expired ones are dropped, then all.
 pub(crate) const MAX_COOLING: usize = 256;
+/// The key the mount table is read under: relative, so it has no mount, and its own timeout never reads the table.
+pub(crate) const MOUNT_TABLE_KEY: &str = "<mount table>";
 /// The shortest timeout a [`Prober`] takes.
 const MIN_TIMEOUT: Duration = Duration::from_millis(1);
 /// The longest timeout a [`Prober`] takes.
@@ -55,8 +60,9 @@ pub(crate) enum ProbeError {
     /// The call outlived the timeout; its worker was abandoned.
     #[error("the filesystem call did not return within {0:?}")]
     TimedOut(Duration),
-    /// Refused: a call on this path, which the probed path is or lies under,
-    /// is still stuck.
+    /// Refused: a filesystem call is still stuck. Names the stuck call's path, which the probed path is or lies
+    /// under (the path rule), or the stuck call's mount point, which is also the probed path's mount (the mount
+    /// rule).
     #[error("refused: a filesystem call on {0} is still stuck")]
     Blocked(String),
     /// Refused: a call on this path, which the probed path is or lies under,
@@ -93,12 +99,11 @@ struct Worker {
     ended: Receiver<Instant>,
 }
 
-/// Runs filesystem calls on a kept worker with a deadline, and abandons the
-/// stuck ones; its [`ProbeGuard`] refuses stuck and cooling paths and keeps at
-/// most [`MAX_STUCK_PROBES`] abandoned workers (see the module).
-/// Owned by one thread; [`run`](Self::run) blocks it for at most the
-/// timeout. Dropping it never waits: an idle worker ends when its queue
-/// closes, and a stuck one when its call returns.
+/// Runs filesystem calls on a kept worker with a deadline, and abandons the stuck ones; its [`ProbeGuard`] refuses
+/// stuck paths and their mounts and cooling paths, and keeps at most [`MAX_STUCK_PROBES`] abandoned workers (see the
+/// module). Owned by one thread; [`run`](Self::run) blocks it for at most the timeout, or twice it when a timeout
+/// reads the mount table. Dropping it never waits: an idle worker ends when its queue closes, and a stuck one when
+/// its call returns.
 pub(crate) struct Prober {
     /// How long [`run`](Self::run) waits for a call.
     timeout: Duration,
@@ -113,18 +118,17 @@ pub(crate) struct Prober {
 }
 
 impl Prober {
-    /// A prober that waits up to `timeout`, clamped to 1 ms ..= 1 day.
+    /// A prober that waits up to `timeout`, clamped to 1 ms ..= 1 day, on its own guard: it refuses by path only.
     pub(crate) fn new(timeout: Duration) -> Self {
-        Self::with_guard(timeout, ProbeGuard::new(Arc::new(NoMountTable)))
+        Self::with_clock(timeout, Arc::new(Instant::now))
     }
 
-    /// A prober that waits up to `timeout` and takes cool-down times from
-    /// `now`.
+    /// A prober like [`new`](Self::new) that takes cool-down times from `now`.
     pub(crate) fn with_clock(
         timeout: Duration,
         now: Arc<dyn Fn() -> Instant + Send + Sync>,
     ) -> Self {
-        Self::with_guard(timeout, ProbeGuard::with_clock(Arc::new(NoMountTable), now))
+        Self::with_guard(timeout, ProbeGuard::without_mounts(now))
     }
 
     /// A prober that waits up to `timeout`, clamped to 1 ms ..= 1 day, and
@@ -140,11 +144,11 @@ impl Prober {
         }
     }
 
-    /// Runs `f`, which touches the filesystem at `path`, on the worker, and
-    /// waits up to the timeout for its value. Refused at once when `path` is
-    /// (or is under) a stuck call's path or a cooling one, or when the most
-    /// workers are stuck. An answer in time ends the cool-down of every
-    /// cooling path that `path` is or lies under.
+    /// Runs `f`, which touches the filesystem at `path`, on the worker, and waits up to the timeout for its value.
+    /// Refused at once when `path` is (or is under) a stuck call's path or a cooling one, when its mount is a stuck
+    /// call's mount, or when the most workers are stuck. An answer in time ends the cool-down of every cooling path
+    /// that `path` is or lies under. A timeout on an absolute path then reads the guard's mount table, if it has
+    /// one, through this method (see the module), so this call can wait up to two timeouts.
     pub(crate) fn run<T: Send + 'static>(
         &mut self,
         path: &str,
@@ -176,20 +180,45 @@ impl Prober {
                 out
             }
             Err(RecvTimeoutError::Timeout) => {
-                if let Some(w) = self.worker.take() {
+                let abandoned = self.worker.take().map(|w| {
+                    let ended = w.ended.clone();
                     // Dropping `w.jobs` here lets the worker end once the call returns.
                     self.guard.abandoned(path, w.ended);
-                }
+                    ended
+                });
                 warn!(
                     path,
                     timeout = ?self.timeout,
-                    "a filesystem call did not return in time; calls on this path are refused until it does, then for a cool-down"
+                    "a filesystem call did not return in time; calls on this path, and on its mount once known, are refused until it does, then this path for a cool-down"
                 );
+                if let Some(ended) = abandoned
+                    && path.starts_with('/')
+                {
+                    self.read_mounts(&ended);
+                }
                 Err(ProbeError::TimedOut(self.timeout))
             }
             Err(RecvTimeoutError::Disconnected) => {
                 self.worker = None;
                 Err(worker_ended())
+            }
+        }
+    }
+
+    /// Reads the guard's mount table through [`run`](Self::run) under [`MOUNT_TABLE_KEY`], on a fresh worker with the
+    /// same deadline and refusals, after the call whose worker signals on `ended` timed out. A table gives that call
+    /// its mount; anything else leaves it with none. The key is relative, so this read's own timeout reads nothing.
+    fn read_mounts(&mut self, ended: &Receiver<Instant>) {
+        let Some(table) = self.guard.table() else {
+            return;
+        };
+        match self.run(MOUNT_TABLE_KEY, move || table.mount_points()) {
+            Ok(Ok(points)) => self.guard.mounts_read(ended, points),
+            Ok(Err(e)) => {
+                warn!(error = %e, "the mount table could not be read; the stuck call refuses only its path");
+            }
+            Err(e) => {
+                debug!(error = %e, "the mount table was not read; the stuck call refuses only its path");
             }
         }
     }

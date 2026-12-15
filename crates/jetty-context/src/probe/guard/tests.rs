@@ -1,7 +1,6 @@
 use std::sync::atomic::AtomicU64;
 
 use crossbeam_channel::{Sender, unbounded};
-use jetty_platform::NoMountTable;
 
 use super::*;
 use crate::probe::Prober;
@@ -11,9 +10,10 @@ use crate::probe::test_support::{
 };
 
 /// Two probers, A and B, waiting up to `timeout` on one guard over a clock the test sets; its millisecond counter.
+/// The guard reads no mount table: at [`QUICK_STALL`] a table read could time out and add a stuck worker.
 fn two_probers(timeout: Duration) -> (Prober, Prober, Arc<AtomicU64>) {
     let (clock, ms) = test_clock();
-    let guard = ProbeGuard::with_clock(Arc::new(NoMountTable), clock);
+    let guard = ProbeGuard::without_mounts(clock);
     let a = Prober::with_guard(timeout, guard.clone());
     let b = Prober::with_guard(timeout, guard);
     (a, b, ms)
