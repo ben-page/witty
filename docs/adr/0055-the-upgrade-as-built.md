@@ -1,6 +1,6 @@
 # 0055. The upgrade as built
 
-- Status: Accepted; revised 2026-12-13 (#517, #515, #510, #516, #520, #523); revised 2026-12-15 (#577, #580, #661)
+- Status: Accepted; revised 2026-12-13 (#517, #515, #510, #516, #520, #523); revised 2026-12-15 (#577, #580, #661, #646)
 - Date: 2026-12-13
 - Deciders: owner, Claude session
 
@@ -175,10 +175,10 @@ A program the old server had already reaped is closed in the keeper, from its pi
   `TakeOverResult { ok: false }`, gives the moved terminals back to the old server while it still runs, then restarts
   the old server's start command once it exits; if the old server had exited first, the terminals stay with the new
   server, whose exit restarts its own command, which starts plain.
-- **A stop after `Released`** (`SIGTERM` while the new server binds): kept until listening starts, within binding's
-  own bounds (`OLD_EXIT_WAIT`, `LOCK_WAIT`, `SOCKET_FREE_WAIT`); the takeover completes (`TakeOverResult { ok: true
-  }`), then the server stops as any server does (`end_for_restart`: layouts saved, every terminal ended). A second
-  `SIGTERM` exits at once, as for any server; a bind that fails still aborts.
+- **A stop after `Released`** (`SIGTERM` while the new server binds): kept until listening starts, within binding's own
+  bounds (`OLD_EXIT_WAIT`, then one `LOCK_WAIT`); the takeover completes (`TakeOverResult { ok: true }`), then the
+  server stops as any server does (`end_for_restart`: layouts saved, every terminal ended). A second `SIGTERM` exits at
+  once, as for any server; a bind that fails still aborts.
 - Either way the restarted server takes the terminals as after a crash (ADR-0037's processes-only step): the programs
   survive, their screens do not, and the workspaces come from the layout saved as the upgrade began.
 - **The new server hung past `TAKEOVER_BOUND`** (it outlived every bound of its own): the keeper fails the upgrade as
@@ -198,20 +198,23 @@ A program the old server had already reaped is closed in the keeper, from its pi
   socket's accept threads to end (`ACCEPT_STOP_WAIT`, `HOOK_STOP_WAIT`), then `RELAUNCH_FLUSH` 2 s
   (`Intervals::relaunch_flush`) for the windows to read `Relaunch` and `RELEASED_WAIT` 1 s to send `Released`: that
   turn ends well inside the new server's `TAKEOVER_STATE_WAIT` from `Ready` to `Released`.
-- New server: `TAKE_OVER_WAIT` 2 s for the keeper's answer to `TakeOver` (none: a plain start);
-  `TAKEOVER_STATE_WAIT` 10 s from its start to the state and terminals received, then again from `Ready` to
-  `Released`; `ORPHANS_WAIT` 2 s for the keeper's list of terminals; `STORE_WAIT` 5 s for the layout from disk
-  (step 3); `OLD_EXIT_WAIT` 5 s for the old process to exit; `LOCK_WAIT` 10 s (`STORE_WAIT` + 5 s) for the server
-  lock and `SOCKET_FREE_WAIT` 2 s for a stale socket that still answers. At most `MAX_LAYOUT_BYTES` 64 MiB of layout
-  and `MAX_SCREEN_BYTES` 128 MiB per screen; each chunk `TAKEOVER_CHUNK` 60 KiB; an abort reason or build text
+- New server: `TAKE_OVER_WAIT` 2 s for the keeper's answer to `TakeOver` (none: a plain start); `TAKEOVER_STATE_WAIT`
+  10 s from its start to the state and terminals received, then again from `Ready` to `Released`; `ORPHANS_WAIT` 2 s for
+  the keeper's list of terminals; `STORE_WAIT` 5 s for the layout from disk (step 3); `OLD_EXIT_WAIT` 5 s for the old
+  process to exit; `LOCK_WAIT` 10 s (`STORE_WAIT` + 5 s), one deadline for the server lock, the state lock, the server
+  socket and the hook socket, taken in that order, each tried again every `HELD_RETRY` 20 ms while it is held and at
+  least once even when an earlier one used the time up (#646). A child the old server forked holds copies of all four
+  until its `exec`, so a socket that answers does not end the wait. Still held at the deadline, the hook socket is done
+  without and any other fails the upgrade. Accepted: a second server on the same state folder is refused only at that
+  deadline, during an upgrade alone; a plain start is refused at once. At most `MAX_LAYOUT_BYTES` 64 MiB of layout and
+  `MAX_SCREEN_BYTES` 128 MiB per screen; each chunk `TAKEOVER_CHUNK` 60 KiB; an abort reason or build text
   `TAKEOVER_TEXT` 256 bytes; `Listeners` carries `TAKEOVER_MAX_FDS` 4 descriptors.
 - Starter: `DAEMON_WAIT` 2 s for the keeper and `Started`, then `TAKE_OVER_WAIT` 60 s for the upgrade's end.
 - Keeper: `TAKEOVER_BOUND` 60 s from `TakeOver` to the upgrade's end, the starter's `TAKE_OVER_WAIT`: past the new
   server's own bounds from `TakeOver` to listening, end to end (`TAKE_OVER_WAIT` 2 s, `TAKEOVER_STATE_WAIT` 10 s,
-  `ORPHANS_WAIT` 2 s, `STORE_WAIT` 5 s, `TAKEOVER_STATE_WAIT` 10 s, `OLD_EXIT_WAIT` 5 s, `LOCK_WAIT` 10 s,
-  `SOCKET_FREE_WAIT` 2 s: 46 s), and the starter has reported a failure by then. At the bound the upgrade fails and
-  the new server is killed; one merely slowed past it (a hung disk) is killed too, and its terminals are recovered as
-  after a crash.
+  `ORPHANS_WAIT` 2 s, `STORE_WAIT` 5 s, `TAKEOVER_STATE_WAIT` 10 s, `OLD_EXIT_WAIT` 5 s, `LOCK_WAIT` 10 s: 44 s), and
+  the starter has reported a failure by then. At the bound the upgrade fails and the new server is killed; one merely
+  slowed past it (a hung disk) is killed too, and its terminals are recovered as after a crash.
 - Windows: `STARTER_WAIT` 75 s for the starter, then it is killed and the upgrade failed; `KEEPER_ASK_WAIT` 2 s per
   question to the keeper; `UPGRADING_WAIT` 30 s under the overlay with no word, and again for a relaunch handed to
   the window's link worker (ADR-0053), after which the window gives it up and the worker never runs it;
@@ -331,6 +334,9 @@ A new build keeps reading what an older build writes; each item changes only by 
   (`apps/keeper/src/keeper/tests/takeover.rs`);
   `a_server_that_handed_over_before_its_upgrade_failed_is_restarted_for_its_programs` and
   `a_server_that_stops_after_a_failed_upgrade_lets_its_programs_go` (`apps/keeper/src/keeper/tests/handed_over.rs`);
+  `bind_waits_for_every_holder_in_turn`, `an_answering_socket_does_not_end_the_wait`,
+  `a_state_lock_held_to_the_deadline_is_an_error`, `the_holders_share_one_deadline` and
+  `without_its_hook_socket_the_server_still_binds` (`apps/server/src/upgrade/tests.rs`);
   `carried_text_reads_back_and_refuses_what_it_cannot_read` (`crates/jetty-ui/src/upgrade/port.rs`);
   `a_relaunch_carries_the_clipboard_only_while_this_window_owns_it` and
   `an_old_window_told_window_closed_under_the_overlay_exits_without_a_launch_or_a_server`
@@ -344,6 +350,13 @@ A new build keeps reading what an older build writes; each item changes only by 
 - As after a crash, a terminal taken over has no shell-integration nonce, so its marks are never trusted (#426).
 
 ## Revisions
+- 2026-12-15 (#646). Decision, "A server failing mid-upgrade", "A stop after `Released`", replaced: "within binding's
+  own bounds (`OLD_EXIT_WAIT`, `LOCK_WAIT`, `SOCKET_FREE_WAIT`)". "Every bound", the New server item, replaced:
+  "`LOCK_WAIT` 10 s (`STORE_WAIT` + 5 s) for the server lock and `SOCKET_FREE_WAIT` 2 s for a stale socket that still
+  answers." Same section, the Keeper item, replaced: "`LOCK_WAIT` 10 s, `SOCKET_FREE_WAIT` 2 s: 46 s)". Consequences,
+  added: its tests. Why: a child the old server had forked but that had not reached its `exec` held copies of its locks
+  and sockets, so the new server took an answering socket for a running server, or the state lock for another server's,
+  and gave up an upgrade the old server had already let go of.
 - 2026-12-15 (#661). Decision, "A cross-build contract", added: the item on the exit code of a server that handed itself
   over; Consequences, added: its tests. Nothing replaced. Why: such a server exited 0, as one that stopped does, and the
   keeper told them apart only by remembering which server a failed upgrade had given terminals back to.

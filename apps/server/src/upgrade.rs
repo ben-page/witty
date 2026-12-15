@@ -24,23 +24,15 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use anyhow::Context;
-use jetty_platform::{
-    Listener, PlatformError, SeqStream, connect_at, launch, listen_at, lock_server,
-};
+use jetty_platform::{SeqStream, launch, listen_at, lock_server, lock_state};
 use jetty_server::{BindOwn, Listeners, Upgrade};
 use jetty_server_app::{
     HOOK_SOCKET, HookSocket, Services, ShellIntegration, compose, install_integration,
 };
 
 use crate::keeper::{self, KeeperLink, TAKE_OVER_WAIT, TakeOverAnswer};
-use crate::state_lock::{LOCK_WAIT, pause_until, take_lock, take_state_lock};
+use crate::state_lock::{LOCK_WAIT, pause_until, state_lock_or_without, while_held};
 use crate::{Base, composition, handover_locks, run_server, serve_held, take_locks};
-
-/// How long a socket the server binds while holding the server lock may still answer: a process forked while the
-/// older server held it keeps a copy until its `exec` closes it (close-on-exec).
-const SOCKET_FREE_WAIT: Duration = Duration::from_secs(2);
-/// The pause between tries of such a socket.
-const SOCKET_RETRY: Duration = Duration::from_millis(20);
 
 /// Serves as an upgrade's new server (see the module docs).
 ///
@@ -168,25 +160,38 @@ fn serve_plain(
 }
 
 /// Binds this server's own listeners in `dir` (the server socket at `socket`) and takes its locks (the state
-/// folder's in `state`), for an upgrade whose older server handed none over. It has exited, or is about to: the
-/// server lock is waited for as at any start ([`LOCK_WAIT`]), and a socket that still answers once the lock is held
-/// is tried again for [`SOCKET_FREE_WAIT`]. Without a hook socket the server runs on, its agents' hooks silent.
+/// folder's in `state`), for an upgrade whose older server handed none over. See [`bind_within`], which gets
+/// [`LOCK_WAIT`] for all of it.
 fn bind_own(dir: PathBuf, socket: PathBuf, state: PathBuf) -> BindOwn {
     Box::new(move || bind(&dir, &socket, &state).map_err(|e| format!("{e:#}")))
 }
 
 fn bind(dir: &Path, socket: &Path, state: &Path) -> anyhow::Result<Listeners> {
     let deadline = Instant::now() + LOCK_WAIT;
-    let server_lock = take_lock(
-        || lock_server(dir),
-        || connect_at(socket).is_ok(),
-        |d| pause_until(deadline, d),
-    )
-    .context("take the server lock")?
-    .context("another server holds the server lock")?;
-    let state_lock = take_state_lock(state)?;
-    let server = listen_freed(socket).context("listen")?;
-    let hooks = listen_freed(&dir.join(HOOK_SOCKET))
+    bind_within(dir, socket, state, &mut |d| pause_until(deadline, d))
+}
+
+/// Takes the server lock, the state folder's lock, the server socket and the hook socket, in that order, each waited
+/// for with [`while_held`] until `pause`, shared by all four, says the time is up. The older server has exited, or is
+/// about to, but a child it forked may hold copies of all four until its `exec` closes them (close-on-exec); so a
+/// socket that answers does not mean a server runs, and the wait goes on. Each is tried at least once, even when an
+/// earlier one used the time up.
+///
+/// Without a hook socket the server runs on, its agents' hooks silent.
+///
+/// # Errors
+/// The server lock, the state folder's lock or the server socket was still held at the end, or the server lock or
+/// the server socket failed otherwise.
+fn bind_within(
+    dir: &Path,
+    socket: &Path,
+    state: &Path,
+    pause: &mut impl FnMut(Duration) -> bool,
+) -> anyhow::Result<Listeners> {
+    let server_lock = while_held(|| lock_server(dir), pause).context("take the server lock")?;
+    let state_lock = state_lock_or_without(while_held(|| lock_state(state), pause))?;
+    let server = while_held(|| listen_at(socket), pause).context("listen")?;
+    let hooks = while_held(|| listen_at(&dir.join(HOOK_SOCKET)), pause)
         .inspect_err(
             |e| tracing::warn!(error = %e, "no hook socket; agents are followed without hooks"),
         )
@@ -202,13 +207,5 @@ fn bind(dir: &Path, socket: &Path, state: &Path) -> anyhow::Result<Listeners> {
     })
 }
 
-/// `listen_at(path)`, tried again for [`SOCKET_FREE_WAIT`] while the socket still answers.
-fn listen_freed(path: &Path) -> Result<Listener, PlatformError> {
-    let deadline = Instant::now() + SOCKET_FREE_WAIT;
-    loop {
-        match listen_at(path) {
-            Err(PlatformError::AlreadyRunning { .. }) if pause_until(deadline, SOCKET_RETRY) => {}
-            other => return other,
-        }
-    }
-}
+#[cfg(test)]
+mod tests;

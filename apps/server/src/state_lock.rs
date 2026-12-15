@@ -1,4 +1,5 @@
-//! The server's locks: the server lock, waited for while another server finishes, and the state folder's lock.
+//! The server's locks: the server lock, waited for while another server finishes, and the state folder's lock; and the
+//! wait of an upgrade's new server for both, and for the sockets ([`while_held`]).
 
 use std::path::Path;
 use std::time::{Duration, Instant};
@@ -9,13 +10,17 @@ use jetty_server::STORE_WAIT;
 
 /// How long a server started while another finishes waits for the server
 /// lock: the finishing server's store wait, plus a margin for its closing
-/// windows' grace (2 s) and the rest of its exit.
+/// windows' grace (2 s) and the rest of its exit. An upgrade's new server that
+/// binds for itself waits as long for its locks and sockets together.
 pub(crate) const LOCK_WAIT: Duration = STORE_WAIT.saturating_add(Duration::from_secs(5));
 /// The first pause before the server lock is tried again; it doubles after
 /// each try, up to [`LOCK_BACKOFF_MAX`].
 const LOCK_BACKOFF: Duration = Duration::from_millis(20);
 /// The longest pause between tries of the server lock.
 const LOCK_BACKOFF_MAX: Duration = Duration::from_millis(500);
+/// The pause between tries in [`while_held`]: a child between its `fork` and its `exec` lets go within milliseconds.
+#[cfg(target_os = "linux")]
+const HELD_RETRY: Duration = Duration::from_millis(20);
 
 /// Sleeps `d`, cut short at `deadline`; `false` once `deadline` has passed.
 pub(crate) fn pause_until(deadline: Instant, d: Duration) -> bool {
@@ -64,13 +69,50 @@ pub(crate) fn take_lock<L>(
     }
 }
 
+/// Takes a lock or binds a socket with `take`, trying again after a `pause` of [`HELD_RETRY`] while another process
+/// holds it, until `pause` says the time is up. It is tried at least once.
+///
+/// # Errors
+/// The last failure of `take`: [`PlatformError::AlreadyRunning`] or [`PlatformError::StateInUse`] when it was still
+/// held at the end, any other at once.
+#[cfg(target_os = "linux")]
+pub(crate) fn while_held<T>(
+    mut take: impl FnMut() -> Result<T, PlatformError>,
+    pause: &mut impl FnMut(Duration) -> bool,
+) -> Result<T, PlatformError> {
+    let mut said = false;
+    loop {
+        match take() {
+            Err(e @ (PlatformError::AlreadyRunning { .. } | PlatformError::StateInUse { .. })) => {
+                if !std::mem::replace(&mut said, true) {
+                    tracing::info!(held = %e, "waiting for the older server to let go of it");
+                }
+                if !pause(HELD_RETRY) {
+                    return Err(e);
+                }
+            }
+            other => return other,
+        }
+    }
+}
+
 /// Takes the state folder's lock, so two servers never write the same store files (#299).
+///
+/// # Errors
+/// As [`state_lock_or_without`].
+pub(crate) fn take_state_lock(state: &Path) -> anyhow::Result<Option<StateLock>> {
+    state_lock_or_without(lock_state(state))
+}
+
+/// The state folder's lock as `locked` gave it, or `None` to run without it.
 ///
 /// # Errors
 /// Another server holds it: this server refuses to start. Any other failure is logged and the
 /// server runs without the lock, as its stores could not write to such a folder either.
-pub(crate) fn take_state_lock(state: &Path) -> anyhow::Result<Option<StateLock>> {
-    match lock_state(state) {
+pub(crate) fn state_lock_or_without(
+    locked: Result<StateLock, PlatformError>,
+) -> anyhow::Result<Option<StateLock>> {
+    match locked {
         Ok(lock) => Ok(Some(lock)),
         Err(e @ PlatformError::StateInUse { .. }) => {
             tracing::error!(error = %e, "refusing to start");
