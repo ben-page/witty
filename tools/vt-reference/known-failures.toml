@@ -445,6 +445,16 @@ reason = "does not accept the mixed 38;5:n and 38;2:r:g:b forms: the foreground 
 
 [[failure]]
 engine = "alacritty"
+case = "su_after_47_in_a_region_set_on_the_alternate_keeps_scrollback_empty"
+reason = "ignores mode 47: it stays on the alternate screen, which keeps no scrollback, so SU leaves the primary as it was"
+
+[[failure]]
+engine = "alacritty"
+case = "su_after_leaving_the_alternate_with_47_scrolls_the_primary_into_scrollback"
+reason = "ignores mode 47: it stays on the alternate screen, which keeps no scrollback, so SU leaves the primary as it was"
+
+[[failure]]
+engine = "alacritty"
 case = "su_in_a_region_from_the_top_keeps_scrollback_empty"
 reason = "pushes the top row into scrollback from a region whose top margin is row 0 (decision 9: only a region covering the screen pushes)"
 
@@ -867,6 +877,16 @@ reason = "reads SGR 21 as bold off, so the cell has no double underline"
 engine = "rio"
 case = "sgr_mixed_separator_forms"
 reason = "does not accept the mixed 38;5:n and 38;2:r:g:b forms: the foreground stays default"
+
+[[failure]]
+engine = "rio"
+case = "su_after_47_in_a_region_set_on_the_alternate_keeps_scrollback_empty"
+reason = "ignores mode 47: it stays on the alternate screen, which keeps no scrollback, so SU leaves the primary as it was"
+
+[[failure]]
+engine = "rio"
+case = "su_after_leaving_the_alternate_with_47_scrolls_the_primary_into_scrollback"
+reason = "ignores mode 47: it stays on the alternate screen, which keeps no scrollback, so SU leaves the primary as it was"
 
 [[failure]]
 engine = "rio"
