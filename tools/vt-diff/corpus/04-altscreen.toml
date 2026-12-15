@@ -163,6 +163,37 @@ sources = [
 modes = { reset = ["?47", "?1047", "?1049"] }
 
 [[case]]
+name = "su_after_leaving_the_alternate_with_47_scrolls_the_primary_into_scrollback"
+covers = ["`DECSET 47`", "`CSI Ps S`"]
+size = [5, 3]
+steps = [ { bytes = 'a\r\nb\e[?1049hX\e[?47l\e[S' } ]
+principle = 1
+sources = [
+  "xterm-snapshots fe8ad11 charproc.c, dpmodes() (line 7587), case srm_ALTBUF (line 7852): 'if (IsSM()) { ToAlternate(xw, False); } else { FromAlternate(xw, False); }': mode 47 switches buffers and clears neither, so ?47l leaves the alternate screen whichever mode entered it",
+  "xterm-snapshots fe8ad11 util.c, xtermScroll() (line 945), line 954: 'scroll_all_lines = (screen->scrollWidget && !screen->whichBuf && screen->top_marg == 0)': lines that scroll off the top are saved on the main buffer (whichBuf is 0) with the top margin at row 0",
+  "Ghostty c390e717 src/terminal/Terminal.zig, switchScreenMode() (line 5877): 'const to: ScreenSet.Key = if (enabled) .alternate else .primary;', and scrollUp() (lines 3451-3452): '// If our scroll region is at the top and we have no left/right // margins then we move the scrolled out text into the scrollback.'",
+  "kitty 87dddf22 kitty/screen.c, screen_scroll() (line 5338): 'const bool add_to_history = self->linebuf == self->main_linebuf && self->margin_top == 0;'",
+  "jetty-vt ruling (#621, owner, 2026-12-14): SU on the primary after leaving the alternate screen with ?47l pushes into history, as SU does on any primary screen with full margins (decision 9)",
+]
+[case.expect]
+screen = ["b", "", ""]
+scrollback = ["a"]
+
+[[case]]
+name = "su_after_47_in_a_region_set_on_the_alternate_keeps_scrollback_empty"
+covers = ["`DECSET 47`", "Scroll region into scrollback"]
+size = [5, 3]
+steps = [ { bytes = 'a\r\nb\r\nc\e[?1049h\e[1;2r\e[?47l\e[S' } ]
+principle = 3
+sources = [
+  "xterm-snapshots fe8ad11 ptyx.h, TScreen (ends line 3221), lines 2839-2840: 'int top_marg; /* top line of scrolling region */ int bot_marg; /* bottom line of \" \" */': one scrolling region per terminal, not per buffer, so the margins set on the alternate screen carry back to the primary",
+  "jetty-vt inventory (docs/engineering/vt-inventory.md), decision 9: \"A scroll region pushes lines into scrollback only when it covers the whole screen. Both engines push whenever the top margin is row 0, which leaves the rows below a bottom margin with the wrong line numbers (#41).\" (owner's ruling)",
+]
+[case.expect]
+screen = ["b", "", "c"]
+scrollback = []
+
+[[case]]
 name = "alt_47_sets_every_alternate_flag"
 covers = ["`DECSET 47`"]
 size = [10, 2]
