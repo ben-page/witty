@@ -127,13 +127,17 @@ fn a_symlinked_file_is_a_file() {
     );
 }
 
+/// How long `facts` may take before it counts as stuck. A blocking open never returns, so any bound catches it; this
+/// one is long enough that a loaded machine does not trip it.
+const STUCK: Duration = Duration::from_secs(10);
+
 /// Runs `facts` on a thread, failing instead of hanging when it blocks.
-fn facts_within_100ms(path: PathBuf) -> Option<FileFacts> {
+fn facts_or_stuck(path: PathBuf) -> Option<FileFacts> {
     let (tx, rx) = mpsc::channel();
     std::thread::spawn(move || {
         let _ = tx.send(LocalFiles.facts(&path));
     });
-    rx.recv_timeout(Duration::from_millis(100))
+    rx.recv_timeout(STUCK)
         .expect("facts blocked")
         .expect("facts")
 }
@@ -150,12 +154,12 @@ fn a_fifo_is_not_a_file() {
         0,
     )
     .expect("mkfifo");
-    assert_eq!(facts_within_100ms(fifo), None);
+    assert_eq!(facts_or_stuck(fifo), None);
 }
 
 #[test]
 fn dev_zero_is_not_a_file() {
-    assert_eq!(facts_within_100ms(PathBuf::from("/dev/zero")), None);
+    assert_eq!(facts_or_stuck(PathBuf::from("/dev/zero")), None);
 }
 
 #[test]
@@ -247,9 +251,6 @@ fn a_missing_file_a_folder_or_a_fifo_has_no_head() {
     std::thread::spawn(move || {
         let _ = tx.send(LocalFiles.head(&fifo).map(|h| h.is_none()));
     });
-    let none = rx
-        .recv_timeout(Duration::from_millis(100))
-        .expect("head blocked")
-        .expect("head");
+    let none = rx.recv_timeout(STUCK).expect("head blocked").expect("head");
     assert!(none, "a FIFO has no head");
 }
