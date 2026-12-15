@@ -82,6 +82,19 @@ impl RecentlyClosed {
         self.items.truncate(self.cap);
     }
 
+    /// Puts back `r`, a record [`take`](Self::take) removed, where it was: before the first record with a smaller id
+    /// (ids only grow, so the list is in descending id order). The oldest record beyond the cap is then evicted, be it
+    /// `r` itself.
+    pub fn put_back(&mut self, r: SessionRecord) {
+        let at = self
+            .items
+            .iter()
+            .position(|i| i.id < r.id)
+            .unwrap_or(self.items.len());
+        self.items.insert(at, r);
+        self.items.truncate(self.cap);
+    }
+
     /// Removes and returns the record with `id`.
     pub fn take(&mut self, id: SessionId) -> Option<SessionRecord> {
         let i = self.items.iter().position(|r| r.id == id)?;
@@ -191,6 +204,27 @@ mod tests {
             [newest_9],
             "the first (newest) record of an id is kept"
         );
+    }
+
+    fn ids(r: &RecentlyClosed) -> Vec<u64> {
+        r.items().iter().map(|s| s.id.get()).collect()
+    }
+
+    #[test]
+    fn put_back_into_an_empty_list_holds_the_record() {
+        let mut r = RecentlyClosed::new(2);
+        r.put_back(rec(3));
+        assert_eq!(r.items(), [rec(3)]);
+    }
+
+    #[test]
+    fn put_back_of_the_smallest_id_goes_last() {
+        let mut r = RecentlyClosed::from_loaded(5, vec![rec(9), rec(4)]);
+        r.put_back(rec(2));
+        assert_eq!(ids(&r), [9, 4, 2]);
+        let mut full = RecentlyClosed::from_loaded(2, vec![rec(9), rec(4)]);
+        full.put_back(rec(2));
+        assert_eq!(ids(&full), [9, 4], "past the cap, the oldest goes");
     }
 
     #[test]

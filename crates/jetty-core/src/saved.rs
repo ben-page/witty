@@ -5,8 +5,11 @@
 use crate::agent::{AdapterId, AgentSessionId};
 use crate::command::is_valid_command_text;
 use crate::context::RepoId;
-use crate::ids::{TabId, TerminalId, WorkspaceId};
+use crate::ids::{SessionId, TabId, TerminalId, WorkspaceId};
 use crate::layout::{MAX_SPLIT_DEPTH, SplitDir};
+use crate::lifecycle::DEFAULT_TITLE;
+use crate::session::{AgentSessionRef, SessionRecord};
+use crate::time::UnixSeconds;
 
 /// Every workspace to restore, most recently used last (a plain launch reattaches the last one first).
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -158,11 +161,52 @@ impl SavedTerminal {
             let argv = resume(&a.adapter, a.session.as_ref()?)?;
             Some(shell_line(&argv))
         };
-        let launched = || (!self.command.is_empty()).then(|| shell_line(&self.command));
         self.still_held()
             .or_else(|| resumed().filter(|c| usable(c)))
-            .or_else(|| self.running.clone().filter(|c| usable(c)))
-            .or_else(|| launched().filter(|c| usable(c)))
+            .or_else(|| self.was_running())
+            .or_else(|| self.launch_line())
+    }
+
+    /// The command its shell was running, when usable.
+    fn was_running(&self) -> Option<String> {
+        self.running.clone().filter(|c| usable(c))
+    }
+
+    /// The command it was launched with as a shell line, when usable; `None` for the shell.
+    fn launch_line(&self) -> Option<String> {
+        (!self.command.is_empty())
+            .then(|| shell_line(&self.command))
+            .filter(|c| usable(c))
+    }
+
+    /// The Recently closed record, under `id` and closed at `now`, of this terminal when a restore could not start it.
+    /// Its command is the one [`held_command`](Self::held_command) picks, with two exceptions: never an agent's resume
+    /// command (the record keeps the agent's session itself), and no launch command with a profile (the profile starts
+    /// it again).
+    pub(crate) fn closed_record(self, id: SessionId, now: UnixSeconds) -> SessionRecord {
+        let last_command = self
+            .still_held()
+            .or_else(|| self.was_running())
+            .or_else(|| self.launch_line().filter(|_| self.profile.is_none()));
+        let agent = self.agent.and_then(|a| {
+            a.session.map(|session| AgentSessionRef {
+                adapter: a.adapter,
+                session,
+            })
+        });
+        SessionRecord {
+            id,
+            cwd: self.cwd,
+            title: if self.title.is_empty() {
+                DEFAULT_TITLE.to_owned()
+            } else {
+                self.title
+            },
+            closed_at_unix: now,
+            last_command,
+            agent,
+            profile: self.profile,
+        }
     }
 }
 
@@ -255,6 +299,40 @@ mod tests {
             ..SavedTerminal::default()
         };
         assert_eq!(t.held_command(&none).as_deref(), Some("htop"));
+    }
+
+    #[test]
+    fn a_closed_record_of_a_bare_terminal_has_the_default_title() {
+        let r = SavedTerminal::default().closed_record(SessionId::from(4), UnixSeconds(7));
+        assert_eq!(
+            r,
+            SessionRecord {
+                id: SessionId::from(4),
+                cwd: None,
+                title: DEFAULT_TITLE.to_owned(),
+                closed_at_unix: UnixSeconds(7),
+                last_command: None,
+                agent: None,
+                profile: None,
+            }
+        );
+    }
+
+    #[test]
+    fn a_closed_record_skips_commands_that_are_not_usable() {
+        let record = |t: SavedTerminal| t.closed_record(SessionId::from(1), UnixSeconds(1));
+        let mut t = SavedTerminal {
+            held: Some("rm\u{1b}[2J".into()),
+            running: Some("  ".into()),
+            command: v(&["sh", "-c", "echo hi"]),
+            ..SavedTerminal::default()
+        };
+        assert_eq!(
+            record(t.clone()).last_command.as_deref(),
+            Some("sh -c 'echo hi'")
+        );
+        t.command = v(&["printf", "\u{1b}[2J"]);
+        assert_eq!(record(t).last_command, None);
     }
 
     #[test]

@@ -1,23 +1,70 @@
-//! Dropping a terminal that never started.
+//! What becomes of a terminal's start. A terminal reopened from Recently closed, or started again by a restore, carries
+//! the session it came from ([`Origin`]) until its start is known; a start that failed puts that session in Recently
+//! closed.
 
-use super::{Effect, Model};
+use super::{Effect, Model, push_unique};
 use crate::ids::TerminalId;
+use crate::model::Origin;
 use crate::time::UnixSeconds;
 
 impl Model {
+    /// Terminal `t` started: the session it was reopened or restored from is forgotten, so nothing puts it back any
+    /// more. Unknown `t`: nothing.
+    pub fn start_known(&mut self, t: TerminalId) {
+        checked!(self, {
+            if let Some(info) = self.terminals.get_mut(&t) {
+                info.origin = None;
+            }
+        });
+    }
+
     /// Ends terminal `t`, which never started (its spawn failed or was refused): removed from its layout, and its
-    /// workspace retired if that was its last terminal, but never recorded in Recently closed and never killed (there
-    /// is no process). `PersistRecentlyClosed` appears only when a retired workspace's scratch terminal was recorded.
-    /// Unknown `t`: no effects.
+    /// workspace retired if that was its last terminal, but never killed (there is no process). If it was reopened or
+    /// restored and its start is not known ([`start_known`](Self::start_known)), the session it came from goes to
+    /// Recently closed: a reopened record as it was, in its old place; a saved terminal as a new record closed at
+    /// `now_unix`. Any other terminal is not recorded. `PersistRecentlyClosed` appears, once, only when a session went
+    /// back or a retired workspace's scratch terminal was recorded. Unknown `t`: no effects.
     pub fn drop_unstarted(&mut self, t: TerminalId, now_unix: UnixSeconds) -> Vec<Effect> {
         checked!(self, {
             let mut fx = Vec::new();
+            let origin = self.terminals.get_mut(&t).and_then(|i| i.origin.take());
+            let put_back = origin.is_some();
+            if let Some(origin) = origin {
+                self.put_back(*origin, now_unix);
+            }
             self.end_one(t, now_unix, false, false, &mut fx);
+            if put_back {
+                push_unique(&mut fx, Effect::PersistRecentlyClosed);
+            }
             if fx.contains(&Effect::PersistRecentlyClosed) && self.terminals.is_empty() {
                 fx.push(Effect::ServerMayExit);
             }
             fx
         })
+    }
+
+    /// The program of terminal `t` started and failed at once. If `t` was reopened or restored and its start is not
+    /// known, its session goes back as in [`drop_unstarted`](Self::drop_unstarted), in place of a record of the
+    /// failed program; else this is [`terminal_exited`](Self::terminal_exited).
+    pub fn failed_at_start(&mut self, t: TerminalId, now_unix: UnixSeconds) -> Vec<Effect> {
+        checked!(self, {
+            if self.terminals.get(&t).is_some_and(|i| i.origin.is_some()) {
+                self.drop_unstarted(t, now_unix)
+            } else {
+                self.terminal_exited(t, now_unix)
+            }
+        })
+    }
+
+    /// Puts the session `origin` names in Recently closed.
+    fn put_back(&mut self, origin: Origin, now_unix: UnixSeconds) {
+        match origin {
+            Origin::Closed(record) => self.recently.put_back(record),
+            Origin::Saved(saved) => {
+                let id = self.ids.next();
+                self.recently.push(saved.closed_record(id, now_unix));
+            }
+        }
     }
 }
 

@@ -5,6 +5,8 @@ use crate::command::CommandState;
 use crate::context::{RepoId, TerminalContext};
 use crate::ids::{TabId, TerminalId, WindowId, WorkspaceId};
 use crate::layout::Layout;
+use crate::saved::SavedTerminal;
+use crate::session::SessionRecord;
 use crate::time::UnixSeconds;
 
 /// A terminal's working folder and how it is known.
@@ -75,6 +77,18 @@ pub struct TerminalInfo {
     pub detected: Option<AgentInfo>,
     /// How much the terminal's activity should draw attention.
     pub attention: Attention,
+    /// The closed or saved session it was started from, until its start is known (`Model::start_known`): a failed
+    /// start puts it back. `None` for any other terminal.
+    pub(crate) origin: Option<Box<Origin>>,
+}
+
+/// The session a terminal was started from, which goes back to Recently closed if the start fails.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum Origin {
+    /// A record taken from Recently closed.
+    Closed(SessionRecord),
+    /// A terminal of a saved workspace.
+    Saved(SavedTerminal),
 }
 
 /// An agent detected in a terminal, and what it has said about itself.

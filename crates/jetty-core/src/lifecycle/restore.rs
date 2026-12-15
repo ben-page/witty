@@ -8,8 +8,8 @@ use crate::agent::{AdapterId, AgentSessionId};
 use crate::ids::{ID_LIMIT, TabId, TerminalId, WorkspaceId};
 use crate::layout::{Layout, MAX_SPLIT_RATIO, MIN_SPLIT_RATIO};
 use crate::model::{
-    AgentInfo, Launch, MAX_WORKSPACE_NAME, MAX_WORKSPACE_TERMINALS, Scratch, Tab, TerminalInfo,
-    cut_chars,
+    AgentInfo, Launch, MAX_WORKSPACE_NAME, MAX_WORKSPACE_TERMINALS, Origin, Scratch, Tab,
+    TerminalInfo, cut_chars,
 };
 use crate::saved::{SavedAgent, SavedLayout, SavedPane, SavedTab, SavedTerminal, SavedWorkspace};
 use crate::time::UnixSeconds;
@@ -392,7 +392,8 @@ impl Model {
     }
 
     /// Saved terminal `t`: the terminal taken over under its id, if it is adopted and no leaf took it yet; else a
-    /// fresh shell, its command held.
+    /// fresh shell, its command held, which goes to Recently closed as saved if its start fails
+    /// ([`Model::drop_unstarted`]).
     fn restore_terminal(&mut self, t: SavedTerminal, r: &mut Restoring<'_>) -> TerminalId {
         if let Some(id) = t.id.filter(|id| r.adopting.remove(id)) {
             self.adopt_terminal(id, t, &mut r.fx);
@@ -408,6 +409,7 @@ impl Model {
             return id;
         }
         let held = t.held_command(r.resume);
+        let origin = Origin::Saved(t.clone());
         let launch = Launch {
             profile: t.profile,
             ..Launch::default()
@@ -427,6 +429,7 @@ impl Model {
                 info.title = t.title;
             }
             info.held = held;
+            info.origin = Some(Box::new(origin));
         }
         r.fx.push(Effect::SpawnTerminal {
             id,

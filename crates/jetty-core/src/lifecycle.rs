@@ -9,7 +9,7 @@ use crate::context::{ContextChange, RepoId, TerminalContext};
 use crate::ids::{IdGen, SessionId, TabId, TerminalId, WindowId, WorkspaceId};
 use crate::layout::{Layout, MAX_SPLIT_DEPTH, Removal, SplitDir};
 use crate::model::{
-    AgentInfo, Attention, Cwd, Launch, MAX_WORKSPACE_NAME, Tab, TerminalInfo, Workspace,
+    AgentInfo, Attention, Cwd, Launch, MAX_WORKSPACE_NAME, Origin, Tab, TerminalInfo, Workspace,
 };
 use crate::session::{AgentSessionRef, RECENTLY_CLOSED_CAP, RecentlyClosed, SessionRecord};
 use crate::time::UnixSeconds;
@@ -114,6 +114,11 @@ pub enum Effect {
 ///    and every terminal a workspace holds is live.
 /// 6. A repo has at most one workspace.
 /// 7. A workspace holds at most [`MAX_WORKSPACE_TERMINALS`](crate::MAX_WORKSPACE_TERMINALS) terminals.
+///
+/// A terminal reopened from Recently closed, or started again by a restore, keeps the session it came from until the
+/// adapter says how its start went. [`start_known`](Self::start_known) forgets that session;
+/// [`drop_unstarted`](Self::drop_unstarted) and [`failed_at_start`](Self::failed_at_start) put it in Recently closed.
+/// A terminal that ends any other way before that is recorded as it is then, and the session it came from is forgotten.
 #[derive(Debug)]
 pub struct Model {
     ids: IdGen,
@@ -379,6 +384,7 @@ impl Model {
                 context: None,
                 detected: None,
                 attention: Attention::default(),
+                origin: None,
             },
         );
     }
@@ -597,7 +603,10 @@ impl Model {
         })
     }
 
-    /// Starts a new tab in a closed session's folder and forgets the record.
+    /// Starts a new tab in a closed session's folder and takes its record out
+    /// of Recently closed. The new terminal keeps the record until its start is
+    /// known ([`Model::start_known`]): a start that fails puts it back whole,
+    /// in its old place ([`Model::drop_unstarted`], [`Model::failed_at_start`]).
     /// With a `launch` (the client's resolved profile) it starts that in the
     /// record's folder, not the profile's; without, the shell. With `rerun`
     /// and a recorded command, also types it at the first prompt, but only
@@ -624,16 +633,20 @@ impl Model {
             };
             let launch = launch.unwrap_or_default();
             let runs_shell = launch.command.is_empty();
-            let mut fx = self.new_tab_with(ws, rec.cwd, launch);
-            if rerun
-                && runs_shell
-                && let Some(text) = rec.last_command
-                && let Some(id) = fx.iter().find_map(|e| match e {
-                    Effect::SpawnTerminal { id, .. } => Some(*id),
-                    _ => None,
-                })
-            {
-                fx.push(Effect::TypeAtFirstPrompt { id, text });
+            let mut fx = self.new_tab_with(ws, rec.cwd.clone(), launch);
+            if let Some(id) = fx.iter().find_map(|e| match e {
+                Effect::SpawnTerminal { id, .. } => Some(*id),
+                _ => None,
+            }) {
+                if rerun
+                    && runs_shell
+                    && let Some(text) = rec.last_command.clone()
+                {
+                    fx.push(Effect::TypeAtFirstPrompt { id, text });
+                }
+                if let Some(info) = self.terminals.get_mut(&id) {
+                    info.origin = Some(Box::new(Origin::Closed(rec)));
+                }
             }
             fx.push(Effect::PersistRecentlyClosed);
             fx

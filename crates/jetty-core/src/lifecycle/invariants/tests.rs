@@ -9,6 +9,7 @@ use crate::ids::{TerminalId, WorkspaceId};
 use crate::lifecycle::Model;
 use crate::lifecycle::test_support::{two_windows, w};
 use crate::model::Workspace;
+use crate::session::RECENTLY_CLOSED_CAP;
 
 type Break = fn(&mut Model, WorkspaceId, WorkspaceId);
 
@@ -97,10 +98,21 @@ fn message_of(payload: &(dyn Any + Send)) -> String {
         .unwrap_or_default()
 }
 
+/// Recently closed is newest first by id, each id once, and within its cap. Not one of the model's invariants: a loaded
+/// list keeps the order it was saved in.
+fn check_recently_closed(m: &Model) {
+    let ids: Vec<_> = m.recently_closed().iter().map(|r| r.id).collect();
+    assert!(
+        ids.is_sorted_by(|a, b| a > b),
+        "session ids not strictly descending: {ids:?}"
+    );
+    assert!(ids.len() <= RECENTLY_CLOSED_CAP, "{} records", ids.len());
+}
+
 #[test]
 fn random_operations_keep_the_invariants() {
     for seed in [1, 2, 3, 0x5EED] {
-        let mut m = Model::new((1..=3).map(loaded).collect());
+        let mut m = Model::new((1..=3).rev().map(loaded).collect());
         let mut rng = Rng(seed);
         let mut seen = Seen::default();
         let mut log = Vec::new();
@@ -110,6 +122,7 @@ fn random_operations_keep_the_invariants() {
             let run = panic::catch_unwind(AssertUnwindSafe(|| {
                 apply(&mut m, op, args);
                 m.check_invariants();
+                check_recently_closed(&m);
             }));
             if let Err(p) = run {
                 let last = log[log.len().saturating_sub(6)..].join("\n");
