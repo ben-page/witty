@@ -700,7 +700,9 @@ fn assert_counting_on_from_blank(window: &Window, last_old: u64) {
 
 /// A step-3 upgrade (ADR-0055, "processes only"): the new server speaks another takeover version
 /// (`JETTY_TAKEOVER_PROTO`), so the old server refuses it the state part. A window that attaches while the old server
-/// holds after `Hello` (`JETTY_TAKEOVER_HOLD`) waits, and is relaunched with the other. Its relaunch connects at once,
+/// holds after `Hello` (`JETTY_TAKEOVER_HOLD`) waits, and is relaunched with the other, plain as it attached (#580):
+/// on the new server it waits for the other window's return (the reattach hold), then opens a workspace of its own.
+/// Its relaunch connects at once,
 /// before the new server listens: at step 3 the old server's takeover thread still holds a copy of its listener until
 /// it exits, so the relaunch waits in that socket's queue and is cut before `Welcome` when the old server exits.
 /// Tried again once, starting no server (as jetty-ui does), it reaches the new server; a connect that finds nothing
@@ -750,13 +752,11 @@ fn a_step_3_upgrade_keeps_every_program_and_a_window_attaching_meanwhile_starts_
 
     assert_eq!(
         relaunch_args(&b, "the second window's Relaunch"),
-        ["--overview"]
+        Vec::<String>::new(),
+        "a plain attach is relaunched plain"
     );
     drop(b);
-    let (b, new_pid, missed) = Window::reconnect(&runtime, &AttachTo::Overview);
-    b.wait("the Overview on the new server", |m| {
-        matches!(m, ServerMsg::Overview(_))
-    });
+    let (b, new_pid, missed) = Window::reconnect(&runtime, &AttachTo::Default);
     assert_ne!(new_pid, old_pid);
     // The relaunch came before the new server listened: it was cut in the old server's queue, or found nothing
     // listening, and reached the new server without starting one.
@@ -800,6 +800,11 @@ fn a_step_3_upgrade_keeps_every_program_and_a_window_attaching_meanwhile_starts_
 
     let window = Window::return_to(&runtime, &a);
     assert_eq!(window.first, term, "the terminal kept its id");
+    // The plain attach waited for that return, so it took no workspace a relaunched window comes back to.
+    b.wait(
+        "the second window's own workspace",
+        |m| matches!(m, ServerMsg::Workspace(w) if w.id != shown && !w.tabs.is_empty()),
+    );
     assert_counting_on_from_blank(&window, last_old);
     assert!(new.stop(LIVENESS), "the new server kept running");
     assert!(keeper.exits_within(LIVENESS), "{}", keeper_log(tmp.path()));
