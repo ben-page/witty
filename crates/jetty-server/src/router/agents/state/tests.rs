@@ -2,28 +2,8 @@
 //! goes; plus the delivery of an event sent before the router's first turn.
 
 use super::*;
+use crate::router::agents::tests::Recorder;
 use jetty_core::ActivityKey;
-use parking_lot::Mutex;
-
-/// Records the commands sent to the host.
-#[derive(Default)]
-struct Recorder(Mutex<Vec<AgentCmd>>);
-
-impl AgentService for Recorder {
-    fn send(&self, cmd: AgentCmd) {
-        self.0.lock().push(cmd);
-    }
-
-    fn launch_plan(&self, _: &AdapterId, _: &LaunchRequest) -> Option<LaunchPlan> {
-        None
-    }
-}
-
-impl Recorder {
-    fn take(&self) -> Vec<AgentCmd> {
-        std::mem::take(&mut *self.0.lock())
-    }
-}
 
 #[test]
 fn forget_ends_once_and_purges_the_terminal() {

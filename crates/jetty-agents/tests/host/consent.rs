@@ -289,13 +289,13 @@ fn a_dropped_question_is_asked_again() {
 }
 
 /// A drop never undoes an answer: after Not now, or after an Add whose hooks the user then
-/// removed (only "asked this run" stops that question), a drop asks nothing; nor does a drop for
-/// a question never asked.
+/// removed (only "asked this run" stops that question), a drop asks nothing.
 #[test]
 fn a_drop_after_an_answer_asks_nothing() {
     let fx = fixture();
     let store = MemStore::default();
     let mut h = fx.start(&store, None, procs("claude"));
+    // Smoke step only: a drop with no question asked must not stop the first question.
     h.send(dropped());
     h.claude_in(1);
     h.expect("the first question", is_consent_needed);

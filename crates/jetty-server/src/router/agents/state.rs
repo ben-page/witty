@@ -349,11 +349,12 @@ impl Agents {
         out
     }
 
-    /// `adapter`'s request was dropped unanswered with its terminal: the host,
-    /// which counts the question pending, is told, so the next detection asks
-    /// again. No other request for `adapter` is kept (at most one per
-    /// adapter), so none is still open.
-    fn dropped(&self, adapter: AdapterId) {
+    /// `adapter`'s request was dropped unanswered with its terminal (held for
+    /// it, or arriving after it ended): the host, which counts the question
+    /// pending, is told, so the next detection asks again. No other request
+    /// for `adapter` is open: the router keeps at most one per adapter, and the
+    /// host asks once per adapter while its question is pending.
+    pub(crate) fn dropped(&self, adapter: AdapterId) {
         self.service.send(AgentCmd::ConsentDropped { adapter });
     }
 

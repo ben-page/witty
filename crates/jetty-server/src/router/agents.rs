@@ -11,9 +11,9 @@
 //! counts the question asked. At most one request per adapter is kept, the
 //! latest, and any answer for the adapter drops it.
 //!
-//! A terminal that ends drops a request held for it, and the host is told
-//! (`AgentCmd::ConsentDropped`): it counts the question not asked, so the next
-//! detection asks again. One asked of a window stays open there, since the
+//! A terminal that ends drops a request held for it, or one that arrives
+//! after it ended, and the host is told (`AgentCmd::ConsentDropped`): it
+//! counts the question not asked, so the next detection asks again. One asked of a window stays open there, since the
 //! window may still answer (the integration is global, not the terminal's);
 //! if that window goes without answering, the request is dropped and the host
 //! told then.
@@ -214,7 +214,9 @@ impl Router {
 
     /// Asks the window holding terminal `t` whether to add `adapter`'s
     /// global integration; with no window holding `t`, the request waits for
-    /// one. Either way it replaces any earlier one for the same adapter.
+    /// one. Either way it replaces any earlier one for the same adapter. A
+    /// request for a terminal that has ended (the host asked as it ended) is
+    /// dropped, and the host told.
     fn consent_needed(
         &mut self,
         t: TerminalId,
@@ -223,6 +225,7 @@ impl Router {
         integration: GlobalIntegration,
     ) {
         if !self.terminals.contains(t) {
+            self.agents.dropped(adapter);
             return;
         }
         let Some(view) = consent_view(&adapter, agent_name, integration) else {

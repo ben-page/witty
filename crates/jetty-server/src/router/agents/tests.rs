@@ -358,9 +358,9 @@ fn a_question_taken_for_a_window_already_gone_is_held_again() {
     assert_eq!(sent.len(), 1, "{sent:?}");
 }
 
-/// Records the commands sent to the agent host.
+/// Records the commands sent to the agent host; shared with `state`'s tests.
 #[derive(Default)]
-struct Recorder(Mutex<Vec<AgentCmd>>);
+pub(super) struct Recorder(Mutex<Vec<AgentCmd>>);
 
 impl AgentService for Recorder {
     fn send(&self, cmd: AgentCmd) {
@@ -373,9 +373,14 @@ impl AgentService for Recorder {
 }
 
 impl Recorder {
+    /// Every command sent so far, taken.
+    pub(super) fn take(&self) -> Vec<AgentCmd> {
+        std::mem::take(&mut *self.0.lock())
+    }
+
     /// The `ConsentDropped` commands sent so far, taken with every other command.
     fn dropped(&self) -> Vec<AgentCmd> {
-        std::mem::take(&mut *self.0.lock())
+        self.take()
             .into_iter()
             .filter(|c| matches!(c, AgentCmd::ConsentDropped { .. }))
             .collect()
@@ -480,7 +485,8 @@ fn an_answer_after_the_terminal_exits_reaches_the_host_undropped() {
     exits(&mut h, t);
     answer(&mut h, 1, "claude-code", ConsentChoice::Add);
     h.msg(RouterMsg::ClientGone(w(1)), at(1));
-    let cmds: Vec<AgentCmd> = std::mem::take(&mut *host.0.lock())
+    let cmds: Vec<AgentCmd> = host
+        .take()
         .into_iter()
         .filter(|c| {
             matches!(
@@ -512,4 +518,19 @@ fn a_question_moved_to_another_terminal_is_not_dropped_with_the_first() {
     assert_eq!(host.dropped(), [], "u still holds claude-code's question");
     exits(&mut h, u);
     assert_eq!(host.dropped(), [claude_dropped()]);
+}
+
+/// A question the host asked for a terminal that ended before the router saw the request (the host's `offer` raced
+/// the terminal's end): nothing can show it, so the router tells the host it was dropped. The host asks once per
+/// adapter while a question is pending, so the late request is always its current one.
+#[test]
+fn a_question_arriving_after_its_terminal_ended_is_reported_dropped() {
+    let (mut h, host) = recorded();
+    let (t, _) = detached_pair(&mut h);
+    exits(&mut h, t);
+    assert_eq!(host.dropped(), [], "nothing held for t");
+
+    h.msg(needed(t, PATH), at(2));
+    assert_eq!(host.dropped(), [claude_dropped()]);
+    assert_eq!(h.r.agents.take_held(t), [], "never held");
 }
