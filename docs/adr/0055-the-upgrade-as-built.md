@@ -1,6 +1,6 @@
 # 0055. The upgrade as built
 
-- Status: Accepted; revised 2026-12-13 (#517, #515, #510, #516, #520, #523)
+- Status: Accepted; revised 2026-12-13 (#517, #515, #510, #516, #520, #523); revised 2026-12-15 (#577)
 - Date: 2026-12-13
 - Deciders: owner, Claude session
 
@@ -60,7 +60,7 @@ what is saved each workspace's, tab's and terminal's id, which every restore kee
   of that window's are dropped, logged once: a window covers itself within a frame of reading `Upgrading`, so the gap
   holds a handful of commands or one paste. A terminal's exit is held too: the terminal stays listed, so the terminals
   the new server takes stay whole, and nothing asks for a shell in its place or queues a Recently closed save, so none
-  is written after `Released`; `Router::apply` still refuses any start as a guard.
+  is written after `Released`; `Router::apply` still refuses any start as a guard, and drops it without a session.
 - **After an abort the old server serves what it held, in order; on success it drops it (#510).** The readers resume
   and the saver goes on, the held exits are applied, each as of the moment it came (a launched command that failed at
   once is judged by when it ended, ADR-0052), then the held commands are replayed in arrival order, each in a turn of
@@ -71,7 +71,8 @@ what is saved each workspace's, tab's and terminal's id, which every restore kee
   and exits are dropped: the windows relaunch, and the new server closes a program the old one reaped, from its pidfd.
   A stop during the upgrade applies the held exits while no terminal may start (no shell is kept open in place of a
   launched command that failed at once) and drops the held commands, the waiting windows and the waiting tabs, so it
-  writes nothing and starts nothing on its way out.
+  writes nothing and starts nothing on its way out; it records no session for a terminal it refused, and the layouts
+  saved stay those saved as the upgrade began, since an exit came since (ADR-0034).
 - **A mouse release owed for a press lost during an upgrade is written after an abort, never after a success (#510).**
   Written after the writers' wait, it could still wait in a writer when the old server exits. Cost: a program may see
   a press without its release when a window closes mid-press during a successful upgrade, as when a window is
@@ -293,6 +294,9 @@ A new build keeps reading what an older build writes; each item changes only by 
   `a_second_handoff_after_an_abort_holds_nothing_from_the_first`,
   `a_program_that_exits_during_a_handoff_stays_listed_until_it_ends` and
   `a_stop_during_a_handoff_starts_no_shell_and_writes_no_held_input` (`crates/jetty-server/tests/upgrade/held.rs`);
+  `a_stop_during_a_handoff_records_no_shell_it_never_started` (`crates/jetty-server/tests/upgrade/stop.rs`);
+  `a_start_refused_during_an_upgrade_leaves_no_session` and `a_failed_start_records_no_session_and_tells_the_windows`
+  (`crates/jetty-server/src/router/unstarted_tests.rs`);
   `a_window_that_attached_during_the_upgrade_is_relaunched_too` and
   `without_the_layout_exactly_one_connected_window_reopens_and_the_rest_close` (`crates/jetty-server/tests/upgrade.rs`);
   `input_a_program_has_not_read_holds_an_upgrade_back`, `a_server_that_cannot_hand_over_is_listed_as_such`,
@@ -314,6 +318,10 @@ A new build keeps reading what an older build writes; each item changes only by 
 - As after a crash, a terminal taken over has no shell-integration nonce, so its marks are never trusted (#426).
 
 ## Revisions
+- 2026-12-15 (#577). Decision, "How the servers meet", the held-exit item, replaced: "`Router::apply` still refuses
+  any start as a guard." Same section, the stop sentence, replaced: "so it writes nothing and starts nothing on its way
+  out." Why: the refused shell was dropped as an exit, so a stop during an upgrade recorded a session for a shell that
+  never started; a failed spawn did the same.
 - 2026-12-13 (#510, #523). Decision, "Every bound", the Old server item, replaced: "and no thread is started: the turn
   that begins an upgrade blocks the router at most twice `PAUSE_WAIT`, every window already showing the overlay
   (#510);" and "`STORE_WAIT` 5 s for its save before it answers `Hello`; `RELAUNCH_FLUSH` 2 s
