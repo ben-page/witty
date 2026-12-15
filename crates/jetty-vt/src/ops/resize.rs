@@ -4,9 +4,10 @@ use crate::config::Size;
 use crate::grid::{ColumnResize, ScreenKind, Styles};
 use crate::state::{DecMode, Screen, State};
 
-/// Gives both screens `size`. Each screen's cursor follows its text, its saved cursor is shifted by the rows that
-/// moved and clamped, margins cover the whole screen and tab stops follow the width. The primary screen reflows
-/// and the alternate one truncates. Origin mode is reset, as xterm does.
+/// Gives both screens `size`. Each screen's cursor follows its text; its saved cursor is shifted by the rows that
+/// moved and, when the columns change, placed by `Cursor::follow_column_resize`; margins cover the whole screen and
+/// tab stops follow the width. The primary screen reflows and the alternate one truncates. Origin mode is reset, as
+/// xterm does.
 pub(crate) fn resize(state: &mut State, size: Size) {
     if size == state.config.size {
         return;

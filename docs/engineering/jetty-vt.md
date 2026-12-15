@@ -375,10 +375,10 @@ no history, so the top rows it would push are dropped. Growing pulls rows back f
 its rows. Deliberate: xterm (and Konsole, alacritty) push only the rows that keep the cursor on screen and drop every
 row below it, which loses a right prompt, a completion menu, fzf `--height` or a progress display below the cursor for
 good, and a drag through smaller sizes compounds it; Ghostty, kitty, WezTerm and foot keep that text, column reflow
-already did, and no terminfo capability covers it (principle 3). A column change places its column by
-`Cursor::follow_column_resize`: the column, plus one if a wrap was pending, is a plain column when it fits the new
-width, else the last column with the wrap still pending; it is not only clamped. Margins reset, tab stops follow the
-width, DECOM resets.
+already did, and no terminfo capability covers it (principle 3). A column change does not reflow the saved cursor:
+it keeps its row, and `Cursor::follow_column_resize` places its column: the column, plus one if a wrap was pending,
+is a plain column when it fits the new width, else the last column with the wrap still pending. Margins reset, tab
+stops follow the width, DECOM resets.
 
 **Reflow** (`grid/reflow`): locate the cursor by line and offset; take the held rows and the used screen rows; re-split
 each soft-wrapped line with `Rewrapper`, carrying a row's shell marks and exit status to the row that receives its
