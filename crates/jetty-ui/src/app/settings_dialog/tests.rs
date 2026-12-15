@@ -8,7 +8,8 @@
 //! chrome's style; `shortcuts` tests the Shortcuts page; `profiles` tests the
 //! Profiles page; `keys` tests Escape in a text field and beside a recording
 //! row, an open question and an open drop-down; `search` tests the search,
-//! and rows as they show their values.
+//! and rows as they show their values; `shortcuts_reset` tests ↺ of an action
+//! with no default and of one whose default a profile holds.
 
 use jetty_config::{Loaded, SettingValue, TabStyle, entry};
 use jetty_protocol::ClientMsg;
@@ -892,6 +893,7 @@ mod profiles;
 mod save_after_close;
 mod search;
 mod shortcuts;
+mod shortcuts_reset;
 
 /// An app with the dialog open over a real writer on `dir`'s config file,
 /// holding `file` if any.

@@ -9,20 +9,15 @@
 //! open; reloads and answers come on one channel in the order the file was
 //! read ([`ClientApp::apply_file_reads`]). The dialog is drawn by [`draw`].
 //!
-//! The module `prompt` holds what the dialog says besides its settings: the
-//! error banner and the "Discard changes?" question. `save` is the Save path:
-//! the writer's answers and a failed Save. `page` draws the right-hand
-//! page of rows, `controls` one row's control, `numbers` its number
-//! controls, `drop_down` the drop-down of names, `editors` the text fields
-//! kept as typed, with their messages,
-//! `shortcuts_page` the Shortcuts page, `recorder` the recording of a
-//! shortcut from the keyboard: the recorder, its chord button and the
-//! question asked under a row, `menu_keys` the Menu shortcut keys row's
-//! own rule, `profiles_page` the Profiles page: the list, and a
-//! profile's own page, `profile_page` that page's fields, `profile_rows` what the
-//! dialog holds for the profile rows (forgotten with a row, the problem that
-//! holds Save back, the re-check of the texts, the rebase onto a reload), and `row_look` the dot and label column the pages' rows
-//! share.
+//! The module `prompt` holds what the dialog says besides its settings: the error banner and the "Discard changes?"
+//! question. `save` is the Save path: the writer's answers and a failed Save. `page` draws the right-hand page of
+//! rows, `controls` one row's control, `numbers` its number controls, `drop_down` the drop-down of names, `editors`
+//! the text fields kept as typed, with their messages, `shortcuts_page` the Shortcuts page, `recorder` the recording
+//! of a shortcut from the keyboard: the recorder, its chord button and the question asked under a row, `menu_keys`
+//! the Menu shortcut keys row's own rule, `profiles_page` the Profiles page: the list, and a profile's own page,
+//! `profile_page` that page's fields, `profile_rows` what the dialog holds for the profile rows (forgotten with a
+//! row, the problem that holds Save back, the re-check of the texts, the rebase onto a reload), and `row_look` the
+//! dot and label column the pages' rows share.
 
 use jetty_config::{Category, Entry, Settings, entry};
 use jetty_protocol::{ClientMsg, LaunchPlace};
