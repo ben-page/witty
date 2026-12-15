@@ -86,7 +86,23 @@ pub enum SearchOutcome {
     /// Nothing matches.
     #[default]
     NotFound,
-    /// The query's `from` names text the terminal no longer holds.
+    /// The search was not run to an answer. The server answers `Gone` when:
+    /// - the query's [`SearchFrom::At`] names text the terminal no longer holds;
+    /// - its `from` is on the screen that is not active (an [`At`](SearchFrom::At) or an
+    ///   [`Edge`](SearchFrom::Edge) of the other screen);
+    /// - the search was partway through and the terminal has since switched screens, so where it
+    ///   had got to is on the screen it left;
+    /// - the server refused the query (the terminal is not in the asking window's workspace, or
+    ///   taking its state panicked);
+    /// - the terminal exited before the search was run;
+    /// - a newer search of the same terminal superseded it before it was answered;
+    /// - a step of the search, or an earlier query's step on the same terminal for this window,
+    ///   panicked on the server;
+    /// - the window was closing, so its waiting queries were answered without a step.
+    ///
+    /// Where a search had got to that output has since pushed out of the scrollback is not
+    /// `Gone`: a forward search goes on from the oldest row, a backward one answers
+    /// [`NotFound`](Self::NotFound).
     Gone,
     /// The pattern is not valid; the message says why (at most `MAX_SEARCH_ERROR` bytes).
     BadPattern(WireText<MAX_SEARCH_ERROR>),
