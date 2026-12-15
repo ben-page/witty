@@ -14,7 +14,10 @@
 //! so a launch queued just before another window's Quit All starts no
 //! stray client and server (#85). Every exit that stops listening says so:
 //! Quit All, a shutdown (`SIGTERM`) and a panic exit. A window whose
-//! `Attach` comes after the decision (below) is not told.
+//! `Attach` comes after the decision (below) is not told, and neither are
+//! the windows held waiting for relaunched windows (`close_reattach_waiting`,
+//! in `router/reattach.rs`): they are outside `connections`, which
+//! `tell_windows` walks.
 //!
 //! A handshake that sent `Welcome` before the stop still sends its window's
 //! `Attach`, which the router no longer handles as a message: after the
