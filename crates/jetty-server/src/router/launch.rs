@@ -20,11 +20,12 @@ use super::workspaces::PendingWhat;
 /// ([`Router::launch_cwd`]). An agent id core rejects leaves the launch with no agent; that is logged here.
 pub(super) fn model_launch(spec: &LaunchSpec) -> Launch {
     let launch = Launch::from(spec);
-    if spec.agent.is_some() && launch.agent.is_none() {
+    if let (Some(agent), None) = (&spec.agent, &launch.agent) {
         // No terminal exists yet and the window is not in hand: the profile names the launch. It is client text,
-        // so it is capped (as a title is) before it is logged.
+        // so it is capped (as a title is) before it is logged, and the agent id (capped on the wire) is escaped.
         tracing::debug!(
             profile = %jetty_protocol::WireName::cut(spec.profile.as_str()),
+            agent = %agent.as_str().escape_debug(),
             "launch names an invalid agent id; no launch plan"
         );
     }
@@ -317,5 +318,53 @@ impl Router {
         if let Some(w) = self.connections.holder_of(t) {
             self.connections.send(w, ServerMsg::notice(text));
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::io;
+    use std::sync::{Arc, Mutex};
+
+    use jetty_protocol::{LaunchSpec, WireText};
+
+    use super::model_launch;
+
+    #[test]
+    fn an_invalid_agent_id_is_logged_escaped() {
+        let spec = LaunchSpec {
+            agent: Some(WireText::cut("Bad\u{1b}[31m")),
+            ..Default::default()
+        };
+        let mut launch = None;
+        let log = capture_logs(|| launch = Some(model_launch(&spec)));
+        assert_eq!(launch.map(|l| l.agent), Some(None), "{log}");
+        assert!(log.contains(r"Bad\u{1b}[31m"), "{log}");
+        assert!(!log.contains('\u{1b}'), "{log:?}");
+    }
+
+    /// Everything `f` logs on this thread, one line per event.
+    fn capture_logs(f: impl FnOnce()) -> String {
+        #[derive(Clone, Default)]
+        struct Buf(Arc<Mutex<Vec<u8>>>);
+        impl io::Write for Buf {
+            fn write(&mut self, b: &[u8]) -> io::Result<usize> {
+                self.0.lock().expect("buf").extend_from_slice(b);
+                Ok(b.len())
+            }
+            fn flush(&mut self) -> io::Result<()> {
+                Ok(())
+            }
+        }
+        let buf = Buf::default();
+        let sink = buf.clone();
+        let subscriber = tracing_subscriber::fmt()
+            .with_max_level(tracing::Level::DEBUG)
+            .with_ansi(false)
+            .with_writer(move || sink.clone())
+            .finish();
+        tracing::subscriber::with_default(subscriber, f);
+        let bytes = buf.0.lock().expect("buf").clone();
+        String::from_utf8(bytes).expect("utf8")
     }
 }
