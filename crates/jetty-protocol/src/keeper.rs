@@ -15,10 +15,20 @@ use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use crate::TerminalId;
 
 /// The keeper protocol version, exchanged in `Hello` / `Welcome`.
-pub const KEEPER_PROTO: u32 = 2;
+pub const KEEPER_PROTO: u32 = 3;
 
 /// The largest packet either side sends or accepts.
 pub const KEEPER_MAX_PACKET: usize = 64 * 1024;
+
+/// The most terminals one `Held` or `HeldMore` carries: a `HeldTerminal` encodes in at most 20 bytes, so this many fit in
+/// a [`KEEPER_MAX_PACKET`] (the tests pin it at the largest values).
+pub const HELD_PER_PACKET: usize = 2048;
+
+/// The most bytes of environment a `StartServerEnv`'s memory file may hold, as [`encode_env`] writes it.
+pub const KEEPER_MAX_ENV: usize = 16 << 20;
+
+/// An environment as `(name, value)` OS bytes.
+pub type Environment = Vec<(Vec<u8>, Vec<u8>)>;
 
 /// The most descriptors any message carries (`Register` and `Orphan` carry 2): what a reader takes with a packet.
 pub const KEEPER_MAX_FDS: usize = 2;
@@ -42,6 +52,12 @@ pub enum KeeperError {
     /// The bytes are not one whole message (including trailing bytes after one).
     #[error("malformed keeper packet: {0}")]
     Malformed(String),
+    /// An environment is over [`KEEPER_MAX_ENV`].
+    #[error("keeper environment of {len} bytes is over the {KEEPER_MAX_ENV} byte cap")]
+    EnvTooLarge {
+        /// The environment's length in bytes.
+        len: usize,
+    },
 }
 
 /// Who is talking to the keeper.
@@ -129,6 +145,17 @@ pub enum ToKeeper {
         ok: bool,
         /// What happened, for the user.
         text: String,
+    },
+    /// Start a server (starter only), with its environment in a file: the one descriptor beside the packet is a
+    /// memory file holding [`encode_env`]'s bytes, so an environment of any size to [`KEEPER_MAX_ENV`] starts
+    /// (version 3).
+    StartServerEnv {
+        /// The server executable.
+        exe: Vec<u8>,
+        /// Its arguments.
+        args: Vec<Vec<u8>>,
+        /// The path of its log file.
+        log: Vec<u8>,
     },
 }
 
@@ -223,6 +250,20 @@ pub enum FromKeeper {
     },
     /// An upgrade is already running (version 2).
     Busy,
+    /// A terminal that exited while no server owned it: its exit, kept for the next server and sent with the
+    /// orphans, before `OrphansDone` (version 3).
+    Ended {
+        /// The terminal.
+        terminal: TerminalId,
+        /// Its exit code, if it had one.
+        code: Option<i32>,
+    },
+    /// Some of the terminals the keeper holds, answering `List`: more follow, and the answer ends with a `Held`
+    /// (version 3).
+    HeldMore {
+        /// This part of the terminals.
+        terminals: Vec<HeldTerminal>,
+    },
 }
 
 impl ToKeeper {
@@ -243,6 +284,7 @@ impl ToKeeper {
             Self::ListServers => "ListServers",
             Self::End { .. } => "End",
             Self::TakeOverResult { .. } => "TakeOverResult",
+            Self::StartServerEnv { .. } => "StartServerEnv",
         }
     }
 
@@ -263,6 +305,7 @@ impl ToKeeper {
             | Self::ListServers
             | Self::End { .. }
             | Self::TakeOverResult { .. } => 2,
+            Self::StartServerEnv { .. } => 3,
         }
     }
 
@@ -282,6 +325,7 @@ impl ToKeeper {
             | Self::ListServers
             | Self::End { .. }
             | Self::TakeOverResult { .. } => 0,
+            Self::StartServerEnv { .. } => 1,
         }
     }
 }
@@ -306,6 +350,8 @@ impl FromKeeper {
             Self::ServersDone => "ServersDone",
             Self::TakeOverDone { .. } => "TakeOverDone",
             Self::Busy => "Busy",
+            Self::Ended { .. } => "Ended",
+            Self::HeldMore { .. } => "HeldMore",
         }
     }
 
@@ -329,6 +375,7 @@ impl FromKeeper {
             | Self::ServersDone
             | Self::TakeOverDone { .. }
             | Self::Busy => 2,
+            Self::Ended { .. } | Self::HeldMore { .. } => 3,
         }
     }
 
@@ -349,7 +396,9 @@ impl FromKeeper {
             | Self::Server { .. }
             | Self::ServersDone
             | Self::TakeOverDone { .. }
-            | Self::Busy => 0,
+            | Self::Busy
+            | Self::Ended { .. }
+            | Self::HeldMore { .. } => 0,
         }
     }
 }
@@ -385,4 +434,37 @@ pub fn decode<T: DeserializeOwned>(packet: &[u8]) -> Result<T, KeeperError> {
         )));
     }
     Ok(msg)
+}
+
+/// Encodes an environment, as `(name, value)` OS bytes, for the memory file of a `StartServerEnv`.
+///
+/// # Errors
+/// [`KeeperError::EnvTooLarge`] if it is over [`KEEPER_MAX_ENV`]; [`KeeperError::Malformed`] if postcard cannot
+/// serialize it.
+pub fn encode_env(env: &[(Vec<u8>, Vec<u8>)]) -> Result<Vec<u8>, KeeperError> {
+    let bytes = postcard::to_allocvec(env).map_err(|e| KeeperError::Malformed(e.to_string()))?;
+    if bytes.len() > KEEPER_MAX_ENV {
+        return Err(KeeperError::EnvTooLarge { len: bytes.len() });
+    }
+    Ok(bytes)
+}
+
+/// Decodes the bytes [`encode_env`] wrote.
+///
+/// # Errors
+/// [`KeeperError::EnvTooLarge`] for bytes over [`KEEPER_MAX_ENV`] (refused before parsing);
+/// [`KeeperError::Malformed`] if they are not exactly one environment.
+pub fn decode_env(bytes: &[u8]) -> Result<Environment, KeeperError> {
+    if bytes.len() > KEEPER_MAX_ENV {
+        return Err(KeeperError::EnvTooLarge { len: bytes.len() });
+    }
+    let (env, rest) =
+        postcard::take_from_bytes(bytes).map_err(|e| KeeperError::Malformed(e.to_string()))?;
+    if !rest.is_empty() {
+        return Err(KeeperError::Malformed(format!(
+            "{} trailing bytes",
+            rest.len()
+        )));
+    }
+    Ok(env)
 }

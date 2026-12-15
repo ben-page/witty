@@ -3,7 +3,7 @@
 
 use std::ffi::OsString;
 use std::fs::{File, OpenOptions};
-use std::io;
+use std::io::{self, Read, Seek, SeekFrom};
 use std::os::fd::OwnedFd;
 use std::os::unix::fs::OpenOptionsExt;
 use std::os::unix::process::CommandExt;
@@ -11,6 +11,7 @@ use std::path::Path;
 use std::process::{Command, Stdio};
 
 use jetty_platform::{ChildExit, ProcessHandle, Signal, reap_any};
+use jetty_protocol::keeper::{Environment, KEEPER_MAX_ENV, decode_env};
 
 use crate::{Hold, Processes};
 
@@ -102,4 +103,69 @@ pub fn open_append(path: &Path) -> io::Result<File> {
         .append(true)
         .mode(0o600)
         .open(path)
+}
+
+/// Reads the environment a `StartServerEnv` carries: the whole file from its start (the starter's write left the
+/// shared offset at the end), refused before reading if it is over `KEEPER_MAX_ENV`.
+///
+/// # Errors
+/// The file could not be read, or is over the cap (`InvalidData`) or not an environment (`InvalidData`).
+pub fn read_env(fd: OwnedFd) -> io::Result<Environment> {
+    let mut file = File::from(fd);
+    let len = file.metadata()?.len();
+    if len > KEEPER_MAX_ENV as u64 {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            format!("the environment is {len} bytes, over the {KEEPER_MAX_ENV} byte cap"),
+        ));
+    }
+    file.seek(SeekFrom::Start(0))?;
+    let mut bytes = Vec::new();
+    file.take(len).read_to_end(&mut bytes)?;
+    decode_env(&bytes).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::expect_used)]
+
+    use std::io::Write;
+
+    use jetty_platform::memfd_of;
+    use jetty_protocol::keeper::encode_env;
+
+    use super::*;
+
+    /// A memory file holding `bytes`, as the starter leaves it: the shared offset at the end.
+    fn file_of(bytes: &[u8]) -> OwnedFd {
+        memfd_of(bytes).expect("memfd")
+    }
+
+    #[test]
+    fn the_environment_is_read_whole_from_the_files_start() {
+        let env = vec![
+            (b"HOME".to_vec(), b"/home/u".to_vec()),
+            (vec![0xfe, b'X'], vec![0xff, 0x00]),
+        ];
+        let bytes = encode_env(&env).expect("encode");
+        // Written past its start: the offset is at the end, as the starter's write left it.
+        let mut file = File::from(file_of(&[]));
+        file.write_all(&bytes).expect("write");
+        assert_eq!(read_env(OwnedFd::from(file)).expect("read"), env);
+    }
+
+    #[test]
+    fn a_file_over_the_cap_is_refused_unread() {
+        let file = File::from(file_of(&[]));
+        file.set_len(KEEPER_MAX_ENV as u64 + 1).expect("len");
+        let err = read_env(OwnedFd::from(file)).expect_err("refused");
+        assert_eq!(err.kind(), io::ErrorKind::InvalidData, "{err}");
+        assert!(err.to_string().contains("cap"), "{err}");
+    }
+
+    #[test]
+    fn a_file_that_is_no_environment_is_refused() {
+        let err = read_env(file_of(&[0xff, 0xff, 0xff])).expect_err("refused");
+        assert_eq!(err.kind(), io::ErrorKind::InvalidData, "{err}");
+    }
 }

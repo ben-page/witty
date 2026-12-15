@@ -68,3 +68,34 @@ fn a_server_connection_skips_a_packet_it_cannot_read() {
         other => panic!("expected the later close, got {other:?}"),
     }
 }
+
+/// A server may not start a server: its `StartServerEnv` closes the connection, and never reaches the main
+/// thread (its descriptor is closed with it).
+#[test]
+fn a_server_connection_that_sends_a_start_is_closed() {
+    let (peer, events, _dir) = reading();
+    send(
+        &peer,
+        &ToKeeper::Hello {
+            proto: KEEPER_PROTO,
+            role: Role::Server,
+        },
+    );
+    let Ok(Event::Hello { verdict, .. }) = events.recv_timeout(LIVENESS) else {
+        panic!("no hello");
+    };
+    verdict.send(true).expect("verdict");
+
+    let (r, _w) = std::io::pipe().expect("pipe");
+    let start = encode(&ToKeeper::StartServerEnv {
+        exe: b"/bin/true".to_vec(),
+        args: vec![],
+        log: b"/log".to_vec(),
+    })
+    .expect("encode");
+    send_with_fds(&peer, &start, &[r.as_fd()]).expect("send");
+    match events.recv_timeout(LIVENESS) {
+        Ok(Event::Gone { conn }) => assert_eq!(conn, 1),
+        other => panic!("expected the connection gone, got {other:?}"),
+    }
+}

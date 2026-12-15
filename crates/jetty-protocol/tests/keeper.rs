@@ -3,8 +3,8 @@
 
 use jetty_protocol::TerminalId;
 use jetty_protocol::keeper::{
-    FromKeeper, HeldTerminal, KEEPER_MAX_FDS, KEEPER_MAX_PACKET, KEEPER_PROTO, KeeperError, Role,
-    ToKeeper, decode, encode, negotiate,
+    FromKeeper, HELD_PER_PACKET, HeldTerminal, KEEPER_MAX_ENV, KEEPER_MAX_FDS, KEEPER_MAX_PACKET,
+    KEEPER_PROTO, KeeperError, Role, ToKeeper, decode, decode_env, encode, encode_env, negotiate,
 };
 
 fn all_to() -> Vec<ToKeeper> {
@@ -52,6 +52,11 @@ fn all_to() -> Vec<ToKeeper> {
         ToKeeper::TakeOverResult {
             ok: false,
             text: "the new server could not start".into(),
+        },
+        ToKeeper::StartServerEnv {
+            exe: b"/usr/bin/jetty-server".to_vec(),
+            args: vec![b"--serve".to_vec(), vec![0xff, 0x00, 0x80]],
+            log: b"/tmp/log".to_vec(),
         },
     ]
 }
@@ -104,6 +109,21 @@ fn all_from() -> Vec<FromKeeper> {
             text: "done".into(),
         },
         FromKeeper::Busy,
+        FromKeeper::Ended {
+            terminal: TerminalId::from(4),
+            code: Some(3),
+        },
+        FromKeeper::Ended {
+            terminal: TerminalId::from(5),
+            code: None,
+        },
+        FromKeeper::HeldMore {
+            terminals: vec![HeldTerminal {
+                terminal: TerminalId::from(1),
+                server: 10,
+                pid: 11,
+            }],
+        },
     ]
 }
 
@@ -207,10 +227,10 @@ fn every_message_round_trips() {
 #[test]
 fn fd_counts_are_pinned() {
     for msg in all_to() {
-        let want = if matches!(msg, ToKeeper::Register { .. }) {
-            2
-        } else {
-            0
+        let want = match msg {
+            ToKeeper::Register { .. } => 2,
+            ToKeeper::StartServerEnv { .. } => 1,
+            _ => 0,
         };
         assert_eq!(msg.fd_count(), want, "{msg:?}");
     }
@@ -237,17 +257,26 @@ fn no_message_carries_more_than_keeper_max_fds() {
 }
 
 /// The version each message first appeared in: a sender sends it only to a peer that speaks that version or a
-/// later one. The upgrade messages are appended in version 2; every other message is in version 1.
+/// later one. The upgrade messages are appended in version 2, the start from a file, `Ended` and `HeldMore` in 3;
+/// every other message is in version 1.
 #[test]
 fn each_message_names_the_version_it_appeared_in() {
-    assert_eq!(KEEPER_PROTO, 2);
+    assert_eq!(KEEPER_PROTO, 3);
     for msg in all_to() {
-        let want = if all_to()[..7].contains(&msg) { 1 } else { 2 };
+        let want = if all_to()[..7].contains(&msg) {
+            1
+        } else if matches!(msg, ToKeeper::StartServerEnv { .. }) {
+            3
+        } else {
+            2
+        };
         assert_eq!(msg.since(), want, "{msg:?}");
     }
     for msg in all_from() {
         let want = if all_from()[..10].contains(&msg) {
             1
+        } else if matches!(msg, FromKeeper::Ended { .. } | FromKeeper::HeldMore { .. }) {
+            3
         } else {
             2
         };
@@ -275,7 +304,8 @@ fn a_message_name_is_its_variant_alone() {
             "TakeTerminals",
             "ListServers",
             "End",
-            "TakeOverResult"
+            "TakeOverResult",
+            "StartServerEnv"
         ]
     );
     let from: Vec<&str> = all_from().iter().map(FromKeeper::name).collect();
@@ -297,7 +327,10 @@ fn a_message_name_is_its_variant_alone() {
             "Server",
             "ServersDone",
             "TakeOverDone",
-            "Busy"
+            "Busy",
+            "Ended",
+            "Ended",
+            "HeldMore"
         ]
     );
 }
@@ -346,4 +379,90 @@ fn a_malformed_packet_is_refused() {
         decode::<ToKeeper>(&[0x00, 0x01, 0x00, 0x00]),
         Err(KeeperError::Malformed(_))
     ));
+}
+
+/// The version 3 messages take the next variant indices, after the version 2 ones (`TakeOverResult` is 11,
+/// `Busy` is 14).
+#[test]
+fn version_3_messages_take_the_next_indices() {
+    let start = ToKeeper::StartServerEnv {
+        exe: vec![],
+        args: vec![],
+        log: vec![],
+    };
+    assert_eq!(encode(&start).expect("encode"), [0x0c, 0x00, 0x00, 0x00]);
+    assert_eq!(
+        encode(&FromKeeper::Ended {
+            terminal: TerminalId::from(1),
+            code: None
+        })
+        .expect("encode"),
+        [0x0f, 0x01, 0x00]
+    );
+    assert_eq!(
+        encode(&FromKeeper::HeldMore { terminals: vec![] }).expect("encode"),
+        [0x10, 0x00]
+    );
+}
+
+/// `HELD_PER_PACKET` terminals at the largest values (varints at their longest) fit a packet, as a `Held` and as
+/// a `HeldMore`.
+#[test]
+fn a_held_per_packet_of_the_largest_terminals_fits_a_packet() {
+    assert_eq!(HELD_PER_PACKET, 2048);
+    let terminals = vec![
+        HeldTerminal {
+            terminal: TerminalId::from(u64::MAX),
+            server: u32::MAX,
+            pid: u32::MAX,
+        };
+        HELD_PER_PACKET
+    ];
+    let held = FromKeeper::Held {
+        terminals: terminals.clone(),
+    };
+    let more = FromKeeper::HeldMore { terminals };
+    for msg in [held, more] {
+        let bytes = encode(&msg).expect("encode");
+        assert!(bytes.len() <= KEEPER_MAX_PACKET, "{} bytes", bytes.len());
+        assert_eq!(decode::<FromKeeper>(&bytes).expect("decode"), msg);
+    }
+}
+
+#[test]
+fn an_environment_round_trips_through_its_file_bytes() {
+    let env = vec![
+        (b"HOME".to_vec(), b"/home/u".to_vec()),
+        (vec![0xfe, b'X'], vec![0xff, b'=', 0x00]),
+        (b"BIG".to_vec(), vec![b'x'; 100 * 1024]),
+    ];
+    let bytes = encode_env(&env).expect("encode");
+    assert!(bytes.len() > KEEPER_MAX_PACKET, "over one packet");
+    assert_eq!(decode_env(&bytes).expect("decode"), env);
+    assert_eq!(
+        decode_env(&encode_env(&[]).expect("encode")).expect("decode"),
+        []
+    );
+}
+
+#[test]
+fn an_environment_over_the_cap_is_refused_and_names_it() {
+    let env = vec![(b"BIG".to_vec(), vec![b'x'; KEEPER_MAX_ENV])];
+    let Err(e) = encode_env(&env) else {
+        panic!("encoded an environment over the cap");
+    };
+    assert!(matches!(e, KeeperError::EnvTooLarge { .. }));
+    assert!(e.to_string().contains(&KEEPER_MAX_ENV.to_string()), "{e}");
+    assert!(matches!(
+        decode_env(&vec![0u8; KEEPER_MAX_ENV + 1]),
+        Err(KeeperError::EnvTooLarge { .. })
+    ));
+    // Garbage and trailing bytes are not an environment.
+    assert!(matches!(
+        decode_env(&[0xff, 0xff]),
+        Err(KeeperError::Malformed(_))
+    ));
+    let mut bytes = encode_env(&[]).expect("encode");
+    bytes.push(0);
+    assert!(matches!(decode_env(&bytes), Err(KeeperError::Malformed(_))));
 }

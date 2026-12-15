@@ -35,7 +35,7 @@ use jetty_protocol::keeper::{Role, ToKeeper};
 pub fn allows(role: Role, msg: &ToKeeper) -> bool {
     match msg {
         ToKeeper::Hello { .. } => false,
-        ToKeeper::StartServer { .. } => role == Role::Starter,
+        ToKeeper::StartServer { .. } | ToKeeper::StartServerEnv { .. } => role == Role::Starter,
         ToKeeper::Register { .. }
         | ToKeeper::Close { .. }
         | ToKeeper::TakeOrphans
@@ -60,6 +60,11 @@ mod tests {
             exe: b"/bin/true".to_vec(),
             args: vec![],
             env: vec![],
+            log: b"/dev/null".to_vec(),
+        };
+        let start_env = ToKeeper::StartServerEnv {
+            exe: b"/bin/true".to_vec(),
+            args: vec![],
             log: b"/dev/null".to_vec(),
         };
         let register = ToKeeper::Register {
@@ -89,6 +94,7 @@ mod tests {
         };
         for (msg, starter, server) in [
             (&start, true, false),
+            (&start_env, true, false),
             (&register, false, true),
             (&close, false, true),
             (&ToKeeper::TakeOrphans, false, true),

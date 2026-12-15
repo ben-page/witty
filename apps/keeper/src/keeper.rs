@@ -17,7 +17,9 @@ use std::time::{Duration, Instant};
 
 use crossbeam_channel::{Receiver, Sender, never, select};
 use jetty_platform::{ChildExit, SeqStream, seq_pair};
-use jetty_protocol::keeper::{FromKeeper, Role, ToKeeper};
+use jetty_protocol::keeper::{Environment, FromKeeper, Role, ToKeeper};
+
+use crate::os::read_env;
 
 use crate::Table;
 use crate::conn::{Event, HELLO_WAIT, Link, Out};
@@ -146,6 +148,8 @@ pub struct Keeper<H, P> {
     takeover_deadline: Option<Instant>,
     /// Makes an upgrade's channel: [`seq_pair`], unless a test sets another.
     pair: fn() -> io::Result<(SeqStream, SeqStream)>,
+    /// Reads a `StartServerEnv`'s environment from its file: [`read_env`], unless a test sets another.
+    read_env: fn(OwnedFd) -> io::Result<Environment>,
 }
 
 impl<H: Hold, P: Processes> Keeper<H, P> {
@@ -166,6 +170,7 @@ impl<H: Hold, P: Processes> Keeper<H, P> {
             takeover_starter: None,
             takeover_deadline: None,
             pair: seq_pair,
+            read_env,
         }
     }
 
@@ -327,6 +332,7 @@ impl<H: Hold, P: Processes> Keeper<H, P> {
             msg,
             ToKeeper::Hello { .. }
                 | ToKeeper::StartServer { .. }
+                | ToKeeper::StartServerEnv { .. }
                 | ToKeeper::List
                 | ToKeeper::ListServers
         );
@@ -349,6 +355,9 @@ impl<H: Hold, P: Processes> Keeper<H, P> {
                 env,
                 log,
             } => return self.start_server(conn, exe, args, env, log),
+            ToKeeper::StartServerEnv { exe, args, log } => {
+                return self.start_server_env(conn, exe, args, log, fds);
+            }
             ToKeeper::Register { terminal, pid } => self.register(conn, peer, terminal, pid, fds),
             ToKeeper::Close { terminal } => self.close(peer, terminal),
             ToKeeper::TakeOrphans => self.take_orphans(peer, &out),
@@ -367,6 +376,30 @@ impl<H: Hold, P: Processes> Keeper<H, P> {
             ToKeeper::Hello { .. } => {}
         }
         Flow::Go
+    }
+
+    /// Starts a server for starter `conn`, with its environment read from the file `fds` holds. An environment
+    /// that cannot be read is a failed start.
+    fn start_server_env(
+        &mut self,
+        conn: u64,
+        exe: Vec<u8>,
+        args: Vec<Vec<u8>>,
+        log: Vec<u8>,
+        fds: Vec<OwnedFd>,
+    ) -> Flow {
+        let read = <[OwnedFd; 1]>::try_from(fds)
+            .map_err(|_| io::Error::other("no file"))
+            .and_then(|[file]| (self.read_env)(file));
+        match read {
+            Ok(env) => self.start_server(conn, exe, args, env, log),
+            Err(e) => {
+                let text = format!("read the server's environment: {e}");
+                tracing::warn!(%text, "a server did not start");
+                self.send(conn, FromKeeper::StartFailed { text });
+                self.exit_if_empty()
+            }
+        }
     }
 
     /// Starts a server for starter `conn`, with the starter's environment `env`, and answers it.

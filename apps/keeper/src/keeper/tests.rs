@@ -59,6 +59,8 @@ struct ProcState {
     next: u32,
     /// Every server started, by its executable.
     spawned: Vec<(u32, PathBuf)>,
+    /// The environment of each server started, in the same order.
+    envs: Vec<Vec<(OsString, OsString)>>,
     /// The exits the next reaps report, in order.
     exits: VecDeque<(u32, ChildExit)>,
     /// Every server sent `SIGKILL`, in order.
@@ -86,6 +88,10 @@ impl FakeProcs {
         self.0.borrow().spawned.clone()
     }
 
+    fn envs(&self) -> Vec<Vec<(OsString, OsString)>> {
+        self.0.borrow().envs.clone()
+    }
+
     fn killed(&self) -> Vec<u32> {
         self.0.borrow().killed.clone()
     }
@@ -96,13 +102,14 @@ impl Processes for FakeProcs {
         &mut self,
         exe: &Path,
         _args: &[OsString],
-        _env: &[(OsString, OsString)],
+        env: &[(OsString, OsString)],
         _log: &Path,
     ) -> io::Result<u32> {
         let mut s = self.0.borrow_mut();
         let pid = s.next;
         s.next += 1;
         s.spawned.push((pid, exe.to_path_buf()));
+        s.envs.push(env.to_vec());
         Ok(pid)
     }
 
@@ -415,6 +422,8 @@ fn a_server_hello_from_a_process_the_keeper_did_not_start_is_refused() {
     assert!(s.msgs().is_empty(), "no welcome");
 }
 
+mod env;
 mod exits;
+mod list;
 mod logs;
 mod takeover;

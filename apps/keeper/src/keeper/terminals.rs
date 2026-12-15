@@ -3,7 +3,7 @@
 use std::os::fd::OwnedFd;
 
 use jetty_protocol::TerminalId;
-use jetty_protocol::keeper::FromKeeper;
+use jetty_protocol::keeper::{FromKeeper, HELD_PER_PACKET, HeldTerminal};
 
 use super::{Hold, Keeper, Outbox, Processes};
 use crate::conn::Out;
@@ -70,12 +70,37 @@ impl<H: Hold, P: Processes> Keeper<H, P> {
         out.send(Out::plain(FromKeeper::OrphansDone));
     }
 
-    /// Answers a `List` on `out` with what is held.
+    /// Answers a `List` on `out` with what is held, in parts that fit a packet.
     pub(super) fn list(&self, out: &Outbox) {
-        out.send(Out::plain(FromKeeper::Held {
-            terminals: self.table.held(),
-        }));
+        for part in held_parts(self.table.held(), HELD_PER_PACKET, out.proto) {
+            out.send(Out::plain(part));
+        }
     }
+}
+
+/// The answer to a `List`, for a peer speaking `proto`: from version 3, `HeldMore` parts of `per` terminals and a
+/// final `Held` with the rest (empty when nothing is held). Before it, one `Held` of the first `per`: a `Held` over
+/// the packet cap cannot be sent, and the older peer cannot read parts (a `warn` when it is cut).
+pub(super) fn held_parts(mut held: Vec<HeldTerminal>, per: usize, proto: u32) -> Vec<FromKeeper> {
+    if proto < 3 {
+        if held.len() > per {
+            tracing::warn!(
+                held = held.len(),
+                sent = per,
+                "the held list is cut for a peer that cannot read it in parts"
+            );
+            held.truncate(per);
+        }
+        return vec![FromKeeper::Held { terminals: held }];
+    }
+    let mut parts = Vec::new();
+    while held.len() > per {
+        let rest = held.split_off(per);
+        parts.push(FromKeeper::HeldMore { terminals: held });
+        held = rest;
+    }
+    parts.push(FromKeeper::Held { terminals: held });
+    parts
 }
 
 /// Sends server `server` (on `out`) copies of each terminal it was given, as `Orphan` items, and no end of the list
