@@ -524,7 +524,7 @@ cursor = [1, 7]
 name = "saved_cursor_whose_text_is_in_scrollback_goes_to_the_first_row"
 covers = ["Resize: columns", "DECSC contents"]
 size = [10, 3]
-steps = [ { bytes = 'abc\e7defgh\r\nijklmnop\r\nqrstuvwx' }, { resize = [4, 3] }, { bytes = '\e8X' } ]
+steps = [ { bytes = 'abcdefgh\r\nijk\e7lmnop\r\nqrstuvwx' }, { resize = [4, 3] }, { bytes = '\e8X' } ]
 principle = 3
 sources = [
   "Jetty issue #666 (github.com/ben-page/jetty/issues/666), owner ruling (2026-12-15): \"reflow the primary screen's saved cursors (`?1049` and `ESC 7`) with their text, as kitty does. A saved cursor whose text has moved into scrollback goes to the first row of the screen.\"",
@@ -540,7 +540,7 @@ cursor = [0, 3]
 name = "saved_cursor_follows_its_text_when_columns_and_rows_change"
 covers = ["Resize: columns", "DECSC contents", "Resize: rows"]
 size = [10, 3]
-steps = [ { bytes = 'abcdefgh\r\nij\e7klmnop\r\nqrstuvwx' }, { resize = [4, 5] }, { bytes = '\e8X' } ]
+steps = [ { bytes = 'abcdefgh\r\nijklmnop\r\nqr\e7stuvwx' }, { resize = [4, 5] }, { bytes = '\e8X' } ]
 principle = 3
 sources = [
   "Jetty issue #666 (github.com/ben-page/jetty/issues/666), owner ruling (2026-12-15): \"reflow the primary screen's saved cursors (`?1049` and `ESC 7`) with their text, as kitty does. A saved cursor whose text has moved into scrollback goes to the first row of the screen.\"",
@@ -549,9 +549,9 @@ sources = [
   "jetty-vt engine architecture (docs/engineering/jetty-vt/storage.md § Storage), Resize: \"The primary screen's saved cursor reflows with its text, by the rule of the live cursor: it goes where the next character would print.\"",
 ]
 [case.expect]
-screen = ["efgh", "ijXl", "mnop", "qrst", "uvwx"]
+screen = ["efgh", "ijkl", "mnop", "qrXt", "uvwx"]
 scrollback = ["abcd"]
-cursor = [1, 3]
+cursor = [3, 3]
 
 [[case]]
 name = "saved_cursor_below_the_text_keeps_its_distance"
