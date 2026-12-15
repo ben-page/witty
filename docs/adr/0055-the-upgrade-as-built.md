@@ -1,6 +1,6 @@
 # 0055. The upgrade as built
 
-- Status: Accepted; revised 2026-12-13 (#517, #515, #510, #516, #520, #523); revised 2026-12-15 (#577, #580, #661, #646)
+- Status: Accepted; revised 2026-12-13 (#517, #515, #510, #516, #520, #523); revised 2026-12-15 (#577, #580, #661, #646, #644)
 - Date: 2026-12-13
 - Deciders: owner, Claude session
 
@@ -117,7 +117,9 @@ what is saved each workspace's, tab's and terminal's id, which every restore kee
   A value follows its flag whatever it looks like (the client reads the next argument as the value). A tray helper
   that waited is cut. Cost: a launch of a program with no profile opens the Overview, not the program; a relaunched
   client never hands off, so in single window mode a launch handed off during the upgrade comes back as a second
-  window (#644); a profile renamed between the builds opens the default profile, with a warning.
+  window (#644, accepted by the owner: a relaunched client that handed off again would need a relaunch flag every
+  later client must parse, for a launch made within the few seconds an upgrade takes, so no flag is added; ADR-0031); a
+  profile renamed between the builds opens the default profile, with a warning.
 - **Without the layout, one window reopens on the Overview and the others close (#516).** When the new server did not
   keep the layout (`Ready.kept_layout` false: the old workspace ids do not hold there), exactly one window, a window
   that waited included, is sent `Relaunch` with `--overview`: the one that reported focus most recently, else the one
@@ -350,6 +352,9 @@ A new build keeps reading what an older build writes; each item changes only by 
 - As after a crash, a terminal taken over has no shell-integration nonce, so its marks are never trusted (#426).
 
 ## Revisions
+- 2026-12-15 (#644). Decision, "A cross-build contract", the cost sentence of the relaunch-flags item, replaced: "comes
+  back as a second window (#644); a profile". Why: the cost was
+  stated but not decided; the owner accepted the second window and no relaunch flag is added.
 - 2026-12-15 (#646). Decision, "A server failing mid-upgrade", "A stop after `Released`", replaced: "within binding's
   own bounds (`OLD_EXIT_WAIT`, `LOCK_WAIT`, `SOCKET_FREE_WAIT`)". "Every bound", the New server item, replaced:
   "`LOCK_WAIT` 10 s (`STORE_WAIT` + 5 s) for the server lock and `SOCKET_FREE_WAIT` 2 s for a stale socket that still

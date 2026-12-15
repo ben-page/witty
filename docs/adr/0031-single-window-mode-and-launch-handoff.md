@@ -1,6 +1,6 @@
 # 0031. Single window mode and the launch handoff
 
-- Status: Accepted (2026-12-09, the owner approved single window mode in the UI feedback round)
+- Status: Accepted (2026-12-09, the owner approved single window mode in the UI feedback round); revised 2026-12-15 (#644)
 - Date: 2026-12-09
 - Deciders: owner, Claude session
 
@@ -40,6 +40,10 @@ append-only and versioned (ADR-0012, ADR-0029).
     and the process goes on to show its window.
   - The client waits at most `HANDOFF_WAIT` (2 s) for the answer before it shows its window; a late `HandedOff` then
     closes it.
+- **A launch handed off while an upgrade runs comes back as a window of its own** (#644), with the launch it asked
+  for. The server relaunches the waiting launch with the flags of its request and `--relaunched`, and a relaunched
+  window never hands off (ADR-0055). Handing off again would need a relaunch flag every later client must parse, for
+  a launch made within the few seconds an upgrade takes; the owner accepted the second window instead.
 - **`jetty --overview` and the tray's attach are exempt:** they open as in the other modes.
 - **Windows already open stay open** when the mode is turned on live; nothing closes them. New opens go to the window
   used most recently.
@@ -54,6 +58,12 @@ append-only and versioned (ADR-0012, ADR-0029).
 - Launching `jetty` in single window mode costs one extra round trip before any window appears (bounded by
   `HANDOFF_WAIT`), and a process start that shows nothing.
 - Any new path that would open a window must go through `Router::open_window` (server) or check single window mode
-  (client), or the mode leaks a second window.
+  (client), or the mode leaks a second window. The one accepted exception is a launch handed off during an upgrade.
 - A protocol-16 server cannot hand off: v1.0 speaks one version, so there is no fallback for it (ADR-0029).
 - `ServerMsg::HandedOff` is a link state (`ConnState::HandedOff`) the banner ignores.
+
+## Revisions
+- 2026-12-15 (#644). Decision, "The launch handoff", added: the item on a launch handed off while an upgrade runs.
+  Consequences, the bullet on new paths that open a window, added: the accepted exception. Why: a launch that waited
+  for the upgrade is relaunched as a relaunched window, which never hands off, so the mode opened a second window; the
+  owner accepted that rather than add a relaunch flag.

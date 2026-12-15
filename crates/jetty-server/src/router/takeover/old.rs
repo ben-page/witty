@@ -366,7 +366,8 @@ pub(super) fn survivor(
 /// meets it as that launch. A plain attach, and a handoff that only raised, relaunch with no target flag and attach
 /// plain again (the reattach hold holds only plain attaches). A launch that names a program but no profile cannot be
 /// written as a flag, and a workspace id the client refuses is not written: each is the Overview. `Tray` is cut
-/// before this runs; it is the Overview here.
+/// before this runs; it is the Overview here. A handoff that waited comes back as a window of its own: its line ends
+/// in `--relaunched`, which never hands off (#644, ADR-0031).
 fn waiting_args(attach: &AttachTo, launch: Option<&LaunchSpec>) -> Vec<String> {
     let profile = launch
         .map(|l| l.profile.as_str())
