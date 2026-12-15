@@ -287,6 +287,15 @@ impl LinkState {
         u: &TermUpdate,
         mut unchanged: impl FnMut(&[SelRange]) -> bool,
     ) -> bool {
+        // The pointer is on at most one of them, so each is asked about its own cells alone, and the
+        // pointer's row only when there is neither a hover nor a waiting file.
+        debug_assert!(
+            usize::from(self.hover.is_some())
+                + usize::from(self.pending.is_some())
+                + usize::from(self.waiting.is_some())
+                <= 1,
+            "a hover, a pending request and a waiting file never coexist"
+        );
         let hover = self
             .hover
             .as_ref()
