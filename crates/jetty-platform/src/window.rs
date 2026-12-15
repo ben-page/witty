@@ -68,11 +68,12 @@ pub trait WindowSession {
 
 /// The window session that applies to `window`, made on the window's thread: Wayland's (feature `wayland`), else
 /// X11's (feature `x11`); `Ok(None)` where none does (a build without an implementation for this platform). The
-/// Wayland one blocks for one registry roundtrip; the X11 one for its connection's setup and one roundtrip.
+/// Wayland one blocks for one registry roundtrip; the X11 one for its connection's setup and one roundtrip, and a
+/// failed setup still gives a session, which connects later.
 ///
 /// # Errors
 /// [`PlatformError`] when the window is the platform's but its session cannot be made (a handle is unavailable,
-/// the connection fails).
+/// Wayland's roundtrip fails).
 pub fn window_session(
     window: &(impl HasDisplayHandle + HasWindowHandle),
 ) -> Result<Option<Box<dyn WindowSession>>, PlatformError> {

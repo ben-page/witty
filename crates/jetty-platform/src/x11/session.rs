@@ -10,6 +10,7 @@ use raw_window_handle::{HasDisplayHandle, HasWindowHandle, RawDisplayHandle, Raw
 use x11rb::protocol::xproto::Window;
 
 use super::bounded::Target;
+use super::retry::Retry;
 use super::token_time;
 use super::{Link, X_DEADLINE, screen_index, x11_error};
 use crate::keys::{KeyTap, NoKeyTap};
@@ -19,14 +20,24 @@ use crate::{ActivationToken, Activator, PlatformError, TokenSource, WindowSessio
 /// ([`Activator`]). Made by [`window_session`](crate::window_session) for a window whose handles are Xlib or XCB;
 /// it captures the window's X id and screen at creation.
 ///
+/// A connection that failed (its setup, or a raise) is opened again by the next raise once a backoff is due: one
+/// second after the first failure, doubling with each failure up to a minute.
+///
 /// [`activate`](Activator::activate) checks that the window it is given is on the display the session adopted (the
 /// toolkit's `Display` or XCB connection and screen, compared, never dereferenced); the X window it raises is the
 /// one captured at creation. The connection is our own, so dropping the session without
 /// [`close`](WindowSession::close) is safe and releases it too. It stays on the window's thread (`!Send`, `!Sync`,
 /// as the adopted display's address is).
 pub struct X11Session {
-    /// `None` once [`close`](WindowSession::close) has released it.
+    /// `None` while the connection is lost (its setup or a raise failed), and once
+    /// [`close`](WindowSession::close) has released it.
     pub(super) link: Option<Link>,
+    /// Where the connection goes: `DISPLAY`.
+    pub(super) target: Target,
+    /// The screen the display handle names.
+    pub(super) screen: usize,
+    /// When the next try to connect is due, while the connection is lost.
+    pub(super) retry: Retry,
     /// The display the window's handle named at creation.
     pub(super) display: XDisplay,
     /// The window's X id.
@@ -41,11 +52,12 @@ impl X11Session {
     /// the screen the display handle names.
     ///
     /// Call it on the window's thread. Blocks for the connection's setup and one roundtrip (the atoms), at most
-    /// `X_DEADLINE` in all.
+    /// `X_DEADLINE` in all. A failed setup still gives a session, without a connection: a raise connects once the
+    /// backoff is due.
     ///
     /// # Errors
-    /// [`PlatformError::X11`] when a handle is unavailable, the window handle names no X11 window, the connection
-    /// fails or is not set up within `X_DEADLINE`, or the display has no such screen.
+    /// [`PlatformError::X11`] when a handle is unavailable, the window handle names no X11 window, the display
+    /// handle names a negative screen, or `DISPLAY` cannot be parsed.
     pub fn new(
         handles: &(impl HasDisplayHandle + HasWindowHandle),
     ) -> Result<Option<Self>, PlatformError> {
@@ -66,17 +78,45 @@ impl X11Session {
             });
         };
         let screen = screen_index(display.screen)?;
-        let link = Link::open(
-            &Target::parse(None)?,
-            Some(screen),
-            Instant::now() + X_DEADLINE,
-        )?;
-        Ok(Some(Self {
-            link: Some(link),
+        Ok(Some(Self::on(
+            Target::parse(None)?,
+            screen,
+            display,
+            window,
+            Instant::now(),
+        )))
+    }
+
+    /// A session for `window` on `display`, connected to `target`'s `screen` within `X_DEADLINE`; when that fails,
+    /// without a connection, the first try due a backoff after `now`.
+    pub(super) fn on(
+        target: Target,
+        screen: usize,
+        display: XDisplay,
+        window: Window,
+        now: Instant,
+    ) -> Self {
+        let mut retry = Retry::default();
+        let link = Link::open(&target, Some(screen), Instant::now() + X_DEADLINE)
+            .inspect_err(|e| {
+                tracing::warn!(error = %e, "could not connect to the X server; raises retry later");
+                retry.failed(now);
+            })
+            .ok();
+        Self {
+            link,
+            target,
+            screen,
+            retry,
             display,
             window,
             no_keys: NoKeyTap,
-        }))
+        }
+    }
+
+    /// Whether a raise at `now` may succeed: the connection is open, or a try to open it is due.
+    pub(super) fn ready(&self, now: Instant) -> bool {
+        self.link.is_some() || self.retry.due(now)
     }
 
     /// Whether `window` is on the display this session adopted.
@@ -103,10 +143,10 @@ impl WindowSession for X11Session {
         None
     }
 
-    /// This session, while its connection is open: not after [`close`](WindowSession::close), nor after an
-    /// activation failed on it.
+    /// This session, while its connection is open or a try to open it is due: none between tries, so the window
+    /// asks for attention.
     fn activator(&mut self) -> Option<&mut dyn Activator> {
-        if self.link.is_some() {
+        if self.ready(Instant::now()) {
             Some(self)
         } else {
             None
@@ -125,13 +165,14 @@ impl Activator for X11Session {
     /// notification (`remove:`; for a token that started none it does nothing), and flushes, within `X_DEADLINE`.
     ///
     /// When the connection fails or does not take the messages in time, the session drops it: a request may be half
-    /// written, and a server that is hung would cost every later raise the deadline again. The session then has no
-    /// activator and does not reconnect, so the window's later raises ask for attention at once.
+    /// written, and a server that is hung would cost every later raise the deadline again. Without a connection,
+    /// the session connects again once its backoff is due, within the raise's `X_DEADLINE`; between tries it has no
+    /// activator, so the window asks for attention.
     ///
     /// # Errors
     /// [`PlatformError::X11`] when `window` is not on the adopted display, the token carries no time (no `_TIME`
-    /// suffix, or a time of 0: the session never sends `CurrentTime`), the session is closed, or the connection
-    /// failed or did not take the messages within `X_DEADLINE`.
+    /// suffix, or a time of 0: the session never sends `CurrentTime`), the connection is lost and the backoff is not
+    /// due, or the connection failed or did not take the messages within `X_DEADLINE`.
     fn activate(
         &mut self,
         window: &dyn HasDisplayHandle,
@@ -143,29 +184,54 @@ impl Activator for X11Session {
                 message: "the window is not on the session's display".to_owned(),
             });
         }
-        self.raise(token)
+        self.raise_at(token, Instant::now())
     }
 }
 
 impl X11Session {
-    /// [`activate`](Activator::activate) past its display check.
-    pub(super) fn raise(&mut self, token: &ActivationToken) -> Result<(), PlatformError> {
+    /// [`activate`](Activator::activate) past its display check, at `now` on the backoff's clock: checks the token
+    /// with no I/O; without a connection, connects when the backoff is due, else fails at once; then raises. The
+    /// connect and the raise share one `X_DEADLINE`.
+    pub(super) fn raise_at(
+        &mut self,
+        token: &ActivationToken,
+        now: Instant,
+    ) -> Result<(), PlatformError> {
         let Some(time) = token_time(token.as_str()) else {
             return Err(PlatformError::X11 {
                 context: "activate",
                 message: "the token carries no X server time".to_owned(),
             });
         };
+        let deadline = Instant::now() + X_DEADLINE;
+        if self.link.is_none() && self.retry.due(now) {
+            match Link::open(&self.target, Some(self.screen), deadline) {
+                Ok(link) => {
+                    tracing::debug!("reconnected to the X server");
+                    self.link = Some(link);
+                }
+                Err(e) => {
+                    tracing::debug!(error = %e, "could not reconnect to the X server");
+                    self.retry.failed(now);
+                    return Err(e);
+                }
+            }
+        }
         let Some(link) = self.link.as_ref() else {
             return Err(PlatformError::X11 {
                 context: "activate",
-                message: "the session is closed".to_owned(),
+                message: "the connection is lost and its backoff is not due".to_owned(),
             });
         };
-        link.conn.stream().bound(Instant::now() + X_DEADLINE);
+        link.conn.stream().bound(deadline);
         let sent = link.activate(self.window, time, token);
-        if sent.is_err() {
-            self.link = None;
+        match &sent {
+            Ok(()) => self.retry.succeeded(),
+            Err(e) => {
+                tracing::debug!(error = %e, "the raise failed; dropping the X connection");
+                self.link = None;
+                self.retry.failed(now);
+            }
         }
         sent
     }

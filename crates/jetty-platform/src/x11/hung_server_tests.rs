@@ -4,13 +4,11 @@
 //! within [`X_DEADLINE`] and a margin.
 
 use std::os::unix::net::UnixListener;
-use std::time::{Duration, Instant};
-
-use x11rb::connection::Connection as _;
-use x11rb::protocol::xproto::{AtomEnum, ConnectionExt as _, PropMode};
+use std::time::Instant;
 
 use super::bounded::Target;
-use super::fake_server::{Answer, FakeServer, bounded, target};
+use super::fake_server::{self, Answer, FakeServer, bounded, target};
+use super::retry::Retry;
 use super::session::{X11Session, XDisplay};
 use super::{Link, X_DEADLINE, click_token_at, server_time_at};
 use crate::keys::NoKeyTap;
@@ -67,31 +65,15 @@ fn a_closed_socket_fails_at_once() {
 fn after_a_raise_times_out_the_next_fails_at_once() {
     let server = FakeServer::start(Answer::AtomsThenDeaf);
     let target = server.target();
+    let session_target = server.target();
     let (result, _) = bounded(move || {
         let link = Link::open(&target, None, Instant::now() + X_DEADLINE)?;
-        // Fill the socket: the server reads no more, so the writes stop at a short deadline of their own.
-        link.conn
-            .stream()
-            .bound(Instant::now() + Duration::from_millis(100));
-        let data = vec![0u8; 32 * 1024];
-        let filled = (0..1000).any(|_| {
-            link.conn
-                .change_property(
-                    PropMode::APPEND,
-                    link.window,
-                    link.atoms._JETTY_SERVER_TIME,
-                    AtomEnum::STRING,
-                    8,
-                    32 * 1024,
-                    &data,
-                )
-                .map(drop)
-                .and_then(|()| link.conn.flush())
-                .is_err()
-        });
-        assert!(filled, "the socket never filled");
+        fake_server::fill(&link);
         let mut session = X11Session {
             link: Some(link),
+            target: session_target,
+            screen: 0,
+            retry: Retry::default(),
             display: XDisplay {
                 connection: None,
                 screen: 0,
@@ -100,9 +82,11 @@ fn after_a_raise_times_out_the_next_fails_at_once() {
             no_keys: NoKeyTap,
         };
         let token = ActivationToken::new("test_TIME42").expect("a valid token");
-        let first = session.raise(&token);
+        // Both at `now`: the second comes before the backoff.
+        let now = Instant::now();
+        let first = session.raise_at(&token, now);
         let start = Instant::now();
-        let second = session.raise(&token);
+        let second = session.raise_at(&token, now);
         Ok((first, second, start.elapsed(), session.link.is_none()))
     });
     let (first, second, took, dropped) = result.expect("the session opened");

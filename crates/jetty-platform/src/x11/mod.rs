@@ -5,7 +5,8 @@
 //! window by sending `_NET_ACTIVE_WINDOW` to the root window, carrying the X server time of the input that made the
 //! token (the decimal digits after the token's last `_TIME`, [`token_time`]), then ends the token's startup
 //! notification (`remove:`). It makes no tokens (winit's X11 tokens already carry their input's time), and has no
-//! key tap ([`NoKeyTap`]). It reads no events: `pump` does nothing.
+//! key tap ([`NoKeyTap`]). It reads no events: `pump` does nothing. When its connection's setup or a raise fails,
+//! a later raise connects again once a backoff is due (`retry.rs`).
 //!
 //! [`server_time`] and [`click_token`] are the tray's: when the host gives no token with a click, the tray reads the
 //! X server's current time (a zero-length property append on a window of its own and the `PropertyNotify` it
@@ -24,6 +25,9 @@ mod fake_server;
 #[cfg(test)]
 mod hung_server_tests;
 mod lookup;
+#[cfg(test)]
+mod reconnect_tests;
+mod retry;
 mod session;
 mod token;
 
@@ -46,9 +50,9 @@ use crate::{ActivationToken, PlatformError};
 
 /// How long one call on our connection may take, every blocking step together: [`server_time`] and
 /// [`click_token`] from connecting to their last flush, [`X11Session::new`] and each
-/// [`activate`](Activator::activate). A local server answers the whole call in a few milliseconds and a busy one in
-/// tens; past this the server is taken as hung and the call fails, so the tray goes on without a token and a window
-/// thread without the raise.
+/// [`activate`](Activator::activate), its reconnect included. A local server answers the whole call in a few
+/// milliseconds and a busy one in tens; past this the server is taken as hung and the call fails, so the tray goes on
+/// without a token and a window thread without the raise.
 const X_DEADLINE: Duration = Duration::from_millis(500);
 
 /// `_NET_ACTIVE_WINDOW`'s source indication for a request from an application (EWMH).
