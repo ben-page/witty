@@ -336,6 +336,15 @@ mod tests {
         let v = build(&m);
         assert!(v.truncated);
         assert_eq!(terminal_ids(&v).len(), MAX_OVERVIEW_TERMINALS);
+        // The budget runs out at the 1023rd workspace: it and the 1022 before it are listed, the 1024th is not.
+        assert_eq!(v.workspaces.len(), MAX_OVERVIEW_TERMINALS - 1);
+        let listed: Vec<u64> = v.workspaces.iter().map(|w| w.id.0).collect();
+        let first: Vec<u64> = m
+            .workspaces()
+            .take(MAX_OVERVIEW_TERMINALS - 1)
+            .map(|w| w.id.get())
+            .collect();
+        assert_eq!(listed, first, "the first 1023 workspaces, in id order");
         assert!(
             v.workspaces.iter().all(|w| !w.tabs.is_empty()),
             "every listed workspace has a tab"
