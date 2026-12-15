@@ -11,7 +11,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use jetty_core::{AgentIntegration, IntegrationError};
 use jetty_platform::{
     FileMode, FileStamp, OnSymlink, ReplaceError, ReplaceOptions, create_new_private_file,
-    replace_file,
+    mode_bits, owned_by_us, replace_file,
 };
 
 use crate::files::{MAX_READ, Symlink, open_regular, read_capped, read_regular};
@@ -32,6 +32,13 @@ pub(crate) enum WriteError {
     /// The settings file is not a regular file or is implausibly large.
     #[error("{0} is not a settings file Jetty can change")]
     NotAFile(PathBuf),
+    /// The settings file belongs to another user; nothing was read or written.
+    #[error("{0} belongs to another user; Jetty did not change it")]
+    NotOurs(PathBuf),
+    /// The settings file lacks its owner's write bit (the user's own "do not touch"); nothing
+    /// was read or written.
+    #[error("{0} is read-only; Jetty did not change it")]
+    ReadOnly(PathBuf),
     /// The adapter would not extend the current contents (invalid JSON, odd shape).
     #[error(transparent)]
     Integration(#[from] IntegrationError),
@@ -282,7 +289,8 @@ fn resolve(path: &Path) -> Result<PathBuf, WriteError> {
 }
 
 /// The target's bytes and stamp, or `None` when it does not exist. Opened once, without
-/// waiting on a FIFO, and checked through that open file.
+/// waiting on a FIFO, and checked through that open file: another user's file, or one without
+/// its owner's write bit, is refused before a byte is read or backed up.
 fn read_original(target: &Path) -> Result<Option<Original>, WriteError> {
     let read_err = |source| WriteError::Read {
         path: target.to_path_buf(),
@@ -296,6 +304,12 @@ fn read_original(target: &Path) -> Result<Option<Original>, WriteError> {
         }
         Err(e) => return Err(read_err(e)),
     };
+    if !owned_by_us(&meta) {
+        return Err(WriteError::NotOurs(target.to_path_buf()));
+    }
+    if mode_bits(&meta) & 0o200 == 0 {
+        return Err(WriteError::ReadOnly(target.to_path_buf()));
+    }
     if meta.len() > MAX_READ {
         return Err(WriteError::NotAFile(target.to_path_buf()));
     }

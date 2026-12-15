@@ -187,3 +187,52 @@ fn the_new_backup_survives_pruning_behind_far_future_backups() {
         "the original's backup is kept: {saved:?}"
     );
 }
+
+/// A settings file without its owner's write bit is the user's own "do not touch": Add refuses
+/// it before any backup, says so, and the next detection asks again.
+#[test]
+fn a_read_only_settings_file_is_not_changed() {
+    let fx = fixture();
+    let store = MemStore::default();
+    fs::write(fx.settings(), "{}\n").unwrap();
+    fs::set_permissions(fx.settings(), fs::Permissions::from_mode(0o444)).unwrap();
+    let mut h = fx.start(&store, None, procs("claude"));
+    h.ask_consent(1);
+    h.send(add(AdapterId::new(CLAUDE_CODE_ID).unwrap()));
+    let seen = h.barrier();
+    assert!(
+        matches!(seen.as_slice(), [AgentEvent::Notice(n)] if n.contains("read-only")),
+        "{seen:?}"
+    );
+    assert_eq!(fs::read(fx.settings()).unwrap(), b"{}\n");
+    let mode = fs::metadata(fx.settings()).unwrap().permissions().mode() & 0o777;
+    assert_eq!(mode, 0o444);
+    assert_eq!(backups(&fx.config, "settings.json"), Vec::<PathBuf>::new());
+    assert_eq!(store.items(), Vec::new());
+
+    h.claude_in(2);
+    h.expect("ConsentNeeded again", is_consent_needed);
+}
+
+/// A settings file that another user owns (here a symlink to `/etc/passwd`) is refused by its
+/// owner before Jetty reads it as settings.
+#[test]
+fn a_settings_file_of_another_user_is_not_changed() {
+    if jetty_platform::own_euid() == 0 {
+        // Root owns `/etc/passwd`; nothing to test.
+        return;
+    }
+    let fx = fixture();
+    let store = MemStore::default();
+    std::os::unix::fs::symlink("/etc/passwd", fx.settings()).unwrap();
+    let mut h = fx.start(&store, None, procs("claude"));
+    h.ask_consent(1);
+    h.send(add(AdapterId::new(CLAUDE_CODE_ID).unwrap()));
+    let seen = h.barrier();
+    assert!(
+        matches!(seen.as_slice(), [AgentEvent::Notice(n)]
+            if n.contains("belongs to another user") && !n.contains("cannot parse")),
+        "{seen:?}"
+    );
+    assert_eq!(store.items(), Vec::new());
+}
