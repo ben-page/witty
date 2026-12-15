@@ -148,20 +148,26 @@ fn marked_after(name_or_value: bool, n: usize, text: String, s: &Settings) -> (V
 
 #[test]
 fn a_refused_variable_marks_its_own_row() {
-    let s = env_state();
     // A 5000-byte name: the loader shortens it in its message.
-    let (bad, shown) = marked_after(true, 0, "n".repeat(5000), &s);
-    assert_eq!((bad, shown), (vec![0], true), "long name");
-    // A NUL in a name: the message names no variable.
-    let (bad, shown) = marked_after(true, 0, "A\0B".into(), &s);
-    assert_eq!((bad, shown), (vec![0], true), "NUL name");
-    // A 5000-byte value, on the second of two rows.
-    let (bad, shown) = marked_after(false, 1, "v".repeat(5000), &{
-        let mut s = env_state();
-        s.profiles[0].env.insert("B".into(), String::new());
-        s
-    });
-    assert_eq!((bad, shown), (vec![1], true), "long value");
+    let (bad, shown) = marked_after(true, 0, "n".repeat(5000), &env_state());
+    assert_eq!((bad, shown), (vec![0], true));
+}
+
+#[test]
+fn a_refused_nul_name_marks_its_own_row() {
+    // The loader's message for a NUL names no variable.
+    let (bad, shown) = marked_after(true, 0, "A\0B".into(), &env_state());
+    assert_eq!((bad, shown), (vec![0], true));
+}
+
+#[test]
+fn a_refused_long_value_marks_its_own_row() {
+    // The message quotes a name over 64 chars shortened.
+    let mut s = env_state();
+    s.profiles[0].env.insert("k".repeat(100), String::new());
+    let long = s.profiles[0].env.keys().position(|k| k.len() == 100);
+    let (bad, shown) = marked_after(false, long.expect("row"), "v".repeat(5000), &s);
+    assert_eq!((bad, shown), (vec![long.expect("row")], true));
 }
 
 #[test]
