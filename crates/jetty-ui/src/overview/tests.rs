@@ -576,7 +576,7 @@ fn contexts(terms: &[OverviewTerminal]) -> Vec<&ContextView> {
         .collect()
 }
 
-fn idle(id: u64) -> OverviewTerminal {
+pub(super) fn idle(id: u64) -> OverviewTerminal {
     term(id, "zsh", StatusView::Idle)
 }
 

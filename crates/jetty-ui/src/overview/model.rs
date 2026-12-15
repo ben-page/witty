@@ -15,7 +15,8 @@ pub(super) use workspace::repo_line;
 use workspace::workspace_view;
 
 use jetty_protocol::{
-    OverviewTerminal, OverviewView, OverviewWorkspace, SessionView, TabId, WindowId,
+    MAX_OVERVIEW_TERMINALS, OverviewTerminal, OverviewView, OverviewWorkspace, SessionView, TabId,
+    WindowId,
 };
 
 use super::row_types::{Collapsed, GroupBy, Keep, ListOptions, Row};
@@ -89,8 +90,17 @@ pub fn rows(
     out
 }
 
+/// What the Overview says when the server cut it at its cap (#367). It names [`MAX_OVERVIEW_TERMINALS`].
+pub(super) const CUT_NOTICE: &str = "Showing the first 1,024 terminals.";
+const _: () = assert!(MAX_OVERVIEW_TERMINALS == 1024);
+
 fn notices(view: &OverviewView) -> Vec<Row> {
     let mut out = Vec::new();
+    if view.truncated {
+        out.push(Row::Notice {
+            text: CUT_NOTICE.to_owned(),
+        });
+    }
     if view.desktop.checked {
         if !view.desktop.tray_host {
             out.push(Row::Notice {
