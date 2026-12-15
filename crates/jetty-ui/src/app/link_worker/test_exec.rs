@@ -144,7 +144,7 @@ impl LinkWorker {
     }
 
     /// A worker whose jobs, of all lanes, wait in one queue until the test runs them through the returned
-    /// [`HeldJobs`], oldest first (tests only). The lanes share one core, so a job that panics stops both; see
+    /// [`HeldJobs`], oldest first (tests only). The lanes share one core, so a job that panics stops all three; see
     /// [`held_apart`](Self::held_apart) for a worker whose lanes stop apart, as the threads do.
     pub(in crate::app) fn held(
         files: Arc<dyn FileReader>,

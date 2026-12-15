@@ -81,8 +81,9 @@ impl ClientApp {
     /// Takes the server's answer to a `LinkAt`.
     ///
     /// The answer may arrive a frame before the `TermUpdate` the server built from the same engine
-    /// state (output that redrew the link's row). That update then drops the hover, or the file
-    /// waiting on the worker, when it is applied, so a stale underline lasts at most until it.
+    /// state (output that redrew the link's row). If that update changes the link's cells or moves
+    /// its rows, it drops the hover, or the file waiting on the worker, when it is applied, so a
+    /// stale underline lasts at most until it; one that redraws the same text keeps it.
     pub(super) fn apply_link(&mut self, term: TerminalId, request: u32, link: Option<LinkView>) {
         let cells_of = |link: &LinkView| {
             self.mirror.term(term).map_or_else(Vec::new, |v| {
