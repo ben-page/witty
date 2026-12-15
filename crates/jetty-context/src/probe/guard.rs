@@ -14,7 +14,10 @@ use crossbeam_channel::{Receiver, TryRecvError};
 use jetty_platform::MountTable;
 use tracing::warn;
 
-use super::{COOL_DOWN_MAX, COOL_DOWN_START, MAX_COOLING, MAX_STUCK_PROBES, ProbeError, is_under};
+use super::{
+    COOL_DOWN_MAX, COOL_DOWN_START, MAX_COOLING, MAX_STUCK_PROBES, ProbeError, is_absolute,
+    is_under,
+};
 
 /// A clock: the guard's, for cool-downs and for the time a call returned.
 pub(crate) type Clock = Arc<dyn Fn() -> Instant + Send + Sync>;
@@ -128,7 +131,9 @@ impl ProbeGuard {
         if let Some(s) = state.stuck.iter().find(|s| is_under(path, &s.path)) {
             return Err(ProbeError::Blocked(s.path.clone()));
         }
-        if let Some(mount) = mount_of(path, &state.mounts)
+        // The snapshot may hold hundreds of points: scanned only while a stuck call has a mount.
+        if state.stuck.iter().any(|s| s.mount.is_some())
+            && let Some(mount) = mount_of(path, &state.mounts)
             && state
                 .stuck
                 .iter()
@@ -181,14 +186,18 @@ impl ProbeGuard {
 
     /// Records a table read that answered after the call whose worker signals on `ended` timed out: the snapshot
     /// becomes `points`, and that call, while it is still stuck, takes as its mount the longest point its path lies
-    /// under.
-    pub(crate) fn mounts_read(&self, ended: &Receiver<Instant>, points: Vec<String>) {
+    /// under. Gives the mount it took, if any.
+    pub(crate) fn mounts_read(
+        &self,
+        ended: &Receiver<Instant>,
+        points: Vec<String>,
+    ) -> Option<String> {
         let mut state = self.lock();
         let State { stuck, mounts, .. } = &mut *state;
         *mounts = points;
-        if let Some(s) = stuck.iter_mut().find(|s| s.ended.same_channel(ended)) {
-            s.mount = mount_of(&s.path, mounts).map(str::to_owned);
-        }
+        let s = stuck.iter_mut().find(|s| s.ended.same_channel(ended))?;
+        s.mount = mount_of(&s.path, mounts).map(str::to_owned);
+        s.mount.clone()
     }
 
     /// The state. A poisoned lock is taken as it is: nothing panics while holding it, so the state is consistent.
@@ -276,10 +285,11 @@ impl fmt::Debug for ProbeGuard {
     }
 }
 
-/// The mount of `path`: the longest point of `points` it lies under (by [`is_under`]); `None` for a relative path or
-/// when no point holds it. Points carry no trailing `/` (except `/`), so the longest is the deepest.
+/// The mount of `path`: the longest point of `points` it lies under (by [`is_under`]); `None` for a relative path
+/// (see [`is_absolute`]) or when no point holds it. Points carry no trailing `/` (except `/`), so the longest is the
+/// deepest.
 fn mount_of<'a>(path: &str, points: &'a [String]) -> Option<&'a str> {
-    if !path.starts_with('/') {
+    if !is_absolute(path) {
         return None;
     }
     points

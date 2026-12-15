@@ -2,6 +2,7 @@
 
 use std::io;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Mutex, PoisonError};
 
 use crossbeam_channel::unbounded;
 use jetty_platform::{MountTable, PlatformError};
@@ -17,8 +18,8 @@ const MOUNTS: &[&str] = &["/", "/m", "/mx", "/m/inner"];
 
 /// A mount table that answers `points`, or an error when there are none; it counts its reads.
 struct FakeTable {
-    /// The answer: the points, or `None` for a table that cannot be read.
-    points: Option<Vec<String>>,
+    /// The answer: the points, or `None` for a table that cannot be read. The test may change it.
+    points: Mutex<Option<Vec<String>>>,
     /// How many times it was read.
     reads: AtomicUsize,
 }
@@ -26,9 +27,14 @@ struct FakeTable {
 impl FakeTable {
     fn new(points: Option<&[&str]>) -> Arc<Self> {
         Arc::new(Self {
-            points: points.map(|ps| ps.iter().map(|&p| p.to_owned()).collect()),
+            points: Mutex::new(points.map(|ps| ps.iter().map(|&p| p.to_owned()).collect())),
             reads: AtomicUsize::new(0),
         })
+    }
+
+    /// Makes every later read fail.
+    fn break_it(&self) {
+        *self.points.lock().unwrap_or_else(PoisonError::into_inner) = None;
     }
 
     fn reads(&self) -> usize {
@@ -39,7 +45,12 @@ impl FakeTable {
 impl MountTable for FakeTable {
     fn mount_points(&self) -> Result<Vec<String>, PlatformError> {
         self.reads.fetch_add(1, Ordering::SeqCst);
-        self.points.clone().ok_or_else(|| PlatformError::Io {
+        let points = self
+            .points
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone();
+        points.ok_or_else(|| PlatformError::Io {
             context: "reading the mount table",
             path: "/proc/self/mountinfo".into(),
             source: io::Error::other("unreadable"),
@@ -171,4 +182,20 @@ fn a_stuck_table_read_costs_one_deadline_then_falls_back() {
     );
     answers(&mut p, "/n/y");
     drop((first, second, table_gate));
+}
+
+#[test]
+fn a_table_read_that_fails_keeps_the_last_table() {
+    let table = FakeTable::new(Some(MOUNTS));
+    let mut p = on_table(&table);
+    let on_m = stuck_on(&mut p, "/m/a/HEAD");
+    table.break_it();
+    let on_mx = stuck_on(&mut p, "/mx/a/HEAD");
+    assert_eq!(table.reads(), 2, "each timeout read the table");
+    let (ran, seen) = unbounded();
+    blocked_on(&reporting(&mut p, "/m/b", &ran), "/m");
+    blocked_on(&reporting(&mut p, "/mx/a/HEAD", &ran), "/mx/a/HEAD");
+    nothing_ran(&seen);
+    answers(&mut p, "/mx/b");
+    drop((on_m, on_mx));
 }

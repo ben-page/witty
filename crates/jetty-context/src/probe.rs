@@ -186,17 +186,26 @@ impl Prober {
                     self.guard.abandoned(path, w.ended);
                     ended
                 });
-                warn!(
-                    path,
-                    timeout = ?self.timeout,
-                    "a filesystem call did not return in time; calls on this path, and on its mount once known, are refused until it does, then this path for a cool-down"
-                );
-                if let Some(ended) = abandoned
-                    && path.starts_with('/')
-                {
-                    self.read_mounts(&ended);
+                let mount = match abandoned {
+                    Some(ended) if is_absolute(path) => self.read_mounts(&ended),
+                    _ => None,
+                };
+                let timeout = self.timeout;
+                if let Some(mount) = mount {
+                    warn!(
+                        path,
+                        mount,
+                        ?timeout,
+                        "a filesystem call timed out; its mount is refused until it returns, then its path cools down"
+                    );
+                } else {
+                    warn!(
+                        path,
+                        ?timeout,
+                        "a filesystem call timed out; its path is refused until it returns, then cools down"
+                    );
                 }
-                Err(ProbeError::TimedOut(self.timeout))
+                Err(ProbeError::TimedOut(timeout))
             }
             Err(RecvTimeoutError::Disconnected) => {
                 self.worker = None;
@@ -207,20 +216,23 @@ impl Prober {
 
     /// Reads the guard's mount table through [`run`](Self::run) under [`MOUNT_TABLE_KEY`], on a fresh worker with the
     /// same deadline and refusals, after the call whose worker signals on `ended` timed out. A table gives that call
-    /// its mount; anything else leaves it with none. The key is relative, so this read's own timeout reads nothing.
-    fn read_mounts(&mut self, ended: &Receiver<Instant>) {
-        let Some(table) = self.guard.table() else {
-            return;
-        };
+    /// its mount, which this gives; anything else leaves it with none. The key is relative, so this read's own
+    /// timeout reads nothing.
+    fn read_mounts(&mut self, ended: &Receiver<Instant>) -> Option<String> {
+        let table = self.guard.table()?;
         match self.run(MOUNT_TABLE_KEY, move || table.mount_points()) {
-            Ok(Ok(points)) => self.guard.mounts_read(ended, points),
+            Ok(Ok(points)) => return self.guard.mounts_read(ended, points),
             Ok(Err(e)) => {
                 warn!(error = %e, "the mount table could not be read; the stuck call refuses only its path");
+            }
+            Err(e @ ProbeError::Panicked(_)) => {
+                warn!(error = %e, "reading the mount table panicked; the stuck call refuses only its path");
             }
             Err(e) => {
                 debug!(error = %e, "the mount table was not read; the stuck call refuses only its path");
             }
         }
+        None
     }
 
     /// The kept worker, started when there is none or it has ended.
@@ -321,6 +333,11 @@ fn spawn_worker() -> Result<Worker, ProbeError> {
 /// call's panic is caught on the worker.
 fn worker_ended() -> ProbeError {
     ProbeError::Panicked("the probe worker ended without an answer".to_owned())
+}
+
+/// Whether `path` is absolute: only an absolute path has a mount, so only its timeout reads the mount table.
+fn is_absolute(path: &str) -> bool {
+    path.starts_with('/')
 }
 
 /// Whether `path` is `prefix` or lies under it: `prefix` followed by `/`
