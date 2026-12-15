@@ -8,10 +8,19 @@ use super::ClientApp;
 use crate::selection::{CopyTarget, SelKind, Selection};
 
 impl ClientApp {
-    /// Asks the server for the selected text; it is copied when it arrives.
-    /// The selection names positions, so output arriving meanwhile cannot
-    /// shift it.
+    /// Copies an activity output's selection, which the window holds, if
+    /// one has a selection; otherwise asks the server for the terminal's
+    /// selected text, copied when it arrives. The terminal's selection names
+    /// positions, so output arriving meanwhile cannot shift it.
     pub(super) fn copy(&mut self) {
+        if let Some(text) = self
+            .activity_outputs
+            .selected_text(self.mirror.activity_panels())
+        {
+            let text = text.to_owned();
+            self.set_clipboard(CopyTarget::Clipboard, text);
+            return;
+        }
         let Some(sel) = self.selection.current().cloned() else {
             return;
         };
@@ -87,6 +96,8 @@ impl ClientApp {
             word: None,
         };
         self.selection.forget_span();
+        // The selection made last is the one copied.
+        self.activity_outputs.end_selection();
         self.selection.set(Some(sel.clone()));
         self.request_text(&sel, CopyTarget::Primary);
     }

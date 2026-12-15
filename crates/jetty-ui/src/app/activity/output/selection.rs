@@ -112,7 +112,7 @@ pub(super) fn select(
 }
 
 /// The drag, if any, stops: the head and the auto-scroll with it.
-fn stop(state: &mut OutputState) {
+pub(super) fn stop(state: &mut OutputState) {
     state.dragging = false;
     state.auto = EdgeScroll::default();
     state.last = None;

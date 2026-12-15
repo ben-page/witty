@@ -16,9 +16,10 @@
 //! drawn, and copies only the labels drawn. A press, a drag, a shift-press, a
 //! double-click (a word) or a triple-click (a line) sets it; egui's `Copy` or
 //! `Cut` event, and its end (the primary selection, egui's
-//! `TextSelectionSettled`), copy that slice of the whole text. Escape or a
-//! press elsewhere ends it. A drag held past the view's top or bottom edge
-//! keeps scrolling it, whole rows at a time, while the pointer is still.
+//! `TextSelectionSettled`), copy that slice of the whole text, and so does
+//! the Copy command (`selected_text`). Escape or a press elsewhere ends it, as
+//! do select mode and Select All. A drag held past the view's top or bottom
+//! edge keeps scrolling it, whole rows at a time, while the pointer is still.
 //! While a dialog, the Overview or menu mode over it covers the panes, or
 //! covered them as the frame started (an Escape that closed the Overview),
 //! none of that acts (the panels draw before them, #579), and a drag held
@@ -44,7 +45,7 @@ use egui::{
 use jetty_protocol::TerminalId;
 
 use super::PanelFrame;
-use crate::activity::{OutputView, RowView};
+use crate::activity::{ActivityPanel, OutputView, RowView};
 use crate::app::galley_cache::{AtlasState, LayoutCache, LayoutKey};
 
 /// Most height of an expanded entry's output, in points.
@@ -234,6 +235,39 @@ impl OutputCache {
     fn drawn_in(&mut self, id: OutputId, area: egui::Id) {
         if let Some(state) = self.outputs.get_mut(&id) {
             state.area = Some(area);
+        }
+    }
+
+    /// The text an output's selection holds, read from `panels` (the
+    /// window's activity panels), if one has a non-empty selection and its
+    /// row still shows the answer the selection was made in: collapsed, or
+    /// fetched again and not yet drawn, it holds none. A press anywhere ends
+    /// every other output's selection (`select`), so at most one has one.
+    pub(in crate::app) fn selected_text<'a>(
+        &self,
+        panels: &'a HashMap<TerminalId, ActivityPanel>,
+    ) -> Option<&'a str> {
+        self.outputs.iter().find_map(|(&(term, entry), s)| {
+            let bytes = s.selected()?;
+            let output = panels
+                .get(&term)?
+                .rows()
+                .find(|r| r.entry.id == entry)?
+                .output
+                .filter(|o| o.fetch == s.fetch)?;
+            // A range that is not on character boundaries gives nothing.
+            output.text.get(bytes)
+        })
+    }
+
+    /// Ends every output's selection and drag; none becomes the primary
+    /// selection. Another selection is taking over (select mode, Select
+    /// All).
+    pub(in crate::app) fn end_selection(&mut self) {
+        for s in self.outputs.values_mut() {
+            s.selection = None;
+            s.unsettled = false;
+            selection::stop(s);
         }
     }
 

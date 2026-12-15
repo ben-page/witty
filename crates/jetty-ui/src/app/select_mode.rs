@@ -45,6 +45,8 @@ impl ClientApp {
         // A drag still under way would fight the mode over the selection.
         self.pointer.end_selection_drag();
         self.selection.clear();
+        // The selection the mode makes is the one copied.
+        self.activity_outputs.end_selection();
     }
 
     /// Whether select mode is on in `term`.

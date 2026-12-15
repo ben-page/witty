@@ -13,19 +13,19 @@ use crate::app::{ClientApp, Dialog};
 use crate::test_events::primary;
 
 /// The window the outputs are drawn in.
-fn big() -> Rect {
+pub(super) fn big() -> Rect {
     window(1600.0, 1000.0)
 }
 
 /// Frames in a `big()` window: `events` in one, a tenth of a second on.
-fn big_frame(app: &mut ClientApp, events: Vec<Event>) -> FullOutput {
+pub(super) fn big_frame(app: &mut ClientApp, events: Vec<Event>) -> FullOutput {
     app.frame(FrameIn::new(events).after(0.1).screen(big()))
 }
 
 /// An agent's activity panel open with a command's output (`ok: 3
 /// passed`) expanded, in a `big()` window, no dialog open: the app and
 /// where the output's text is drawn.
-fn shown_output() -> (ClientApp, Rect) {
+pub(super) fn shown_output() -> (ClientApp, Rect) {
     let agent = term(1);
     let mut app = agent_beside_a_shell(1);
     app.open_panel(agent);
@@ -48,14 +48,14 @@ fn shown_output() -> (ClientApp, Rect) {
 
 /// Where a drag over `shown` starts and ends: its first character's
 /// right half to its middle.
-fn drag_ends(shown: Rect) -> (Pos2, Pos2) {
+pub(super) fn drag_ends(shown: Rect) -> (Pos2, Pos2) {
     (shown.left_center() + egui::vec2(1.0, 0.0), shown.center())
 }
 
 /// [`shown_output`] with part of the output selected and the drag
 /// released (the settings dialog's tests hold a copy; the two fold into one
 /// in the plan's closing task).
-fn selected_activity_output() -> ClientApp {
+pub(super) fn selected_activity_output() -> ClientApp {
     let (mut app, shown) = shown_output();
     let (from, to) = drag_ends(shown);
     big_frame(
@@ -85,7 +85,7 @@ fn open_about(app: &mut ClientApp) {
 }
 
 /// The text a frame with [`Event::Copy`] copies, if any.
-fn copy(app: &mut ClientApp) -> Option<String> {
+pub(super) fn copy(app: &mut ClientApp) -> Option<String> {
     let out = big_frame(app, vec![Event::Copy]);
     out.platform_output.commands.iter().find_map(|c| match c {
         OutputCommand::CopyText(t) => Some(t.clone()),

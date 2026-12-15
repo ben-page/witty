@@ -297,7 +297,11 @@ impl ClientApp {
             key_target: self.key_target(),
             closed: self.mirror.closed(),
             tab_position: self.settings.tab_position(),
-            has_selection: self.selection.is_some(),
+            has_selection: self.selection.is_some()
+                || self
+                    .activity_outputs
+                    .selected_text(self.mirror.activity_panels())
+                    .is_some(),
             active_tab: self.active_tab_id(),
             tabs: ws.map_or(&[], |w| w.tabs.as_slice()),
             has_scratch: ws.is_some_and(|w| w.scratch.is_some()),

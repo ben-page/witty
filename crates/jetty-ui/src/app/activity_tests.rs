@@ -2,7 +2,7 @@
 //! agent's panel stays closed until the user opens it, its "N commands" pill
 //! opens it, and the choice is saved for every window; and the panel's look.
 //! `selection` holds an output selection's tests while something covers the
-//! panes.
+//! panes; `copy` the Copy command's with an output's selection.
 
 use egui::{Color32, Event, FullOutput, Pos2, Shape};
 use jetty_config::{SettingEdit, SettingValue};
@@ -261,4 +261,5 @@ fn a_hovered_row_has_the_hover_fill() {
     assert_eq!(color_of(&out, "2.0s"), app.chrome.text);
 }
 
+mod copy;
 mod selection;
