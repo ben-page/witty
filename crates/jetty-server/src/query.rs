@@ -6,15 +6,16 @@
 //! [`Query::step`] takes the terminal's lock once. A text, search or matches step reads at most
 //! [`QUERY_BUDGET_ROWS`] rows, so the PTY reader is never kept waiting for a whole range; a span
 //! is answered in one step (see the constant for its rows). Between steps the session looks at
-//! its other inputs.
+//! its other inputs. A search's resume point that output has evicted does not answer `Gone`:
+//! a forward search goes on from the oldest row, a backward one is `NotFound`.
 
 use jetty_core::TerminalId;
 use jetty_protocol::{
-    MAX_VISIBLE_MATCHES, Pos, PosRange, SearchFrom, SearchOutcome, SearchQuery, ServerMsg,
-    SpanKind, WireText, WireVec,
+    Direction, MAX_VISIBLE_MATCHES, Pos, PosRange, SearchFrom, SearchOutcome, SearchQuery,
+    ServerMsg, SpanKind, WireText, WireVec,
 };
 use jetty_term::ports::SharedTerm;
-use jetty_term::{Chunk, LineText, Search, SearchError, TermState};
+use jetty_term::{Chunk, LineText, QueryError, Search, SearchError, TermState};
 
 use crate::copy::selected_text_reply;
 
@@ -26,6 +27,12 @@ pub(crate) use link::{LinkContext, host_is_remote};
 /// many plus one on each side (to tell whether the word goes on); a line span reads its whole
 /// logical line, however long.
 pub(crate) const QUERY_BUDGET_ROWS: usize = 512;
+
+/// The most times one forward search restarts from the oldest row after output evicted its resume
+/// point. Queries are answered in order, so a search with no bound would hold back the window's
+/// later queries while output outruns the step. A restart happens only when output outran the
+/// scan, so a few let a burst pass; one more stale resume answers `NotFound`.
+pub(crate) const MAX_SEARCH_RESTARTS: usize = 4;
 
 /// What a window asked of one of its terminals.
 pub(crate) enum Ask {
@@ -81,8 +88,15 @@ enum Work {
     },
     /// The pattern is not compiled yet.
     Search { query: SearchQuery },
-    /// Searching on from `from`.
-    Searching { search: Search, from: SearchFrom },
+    /// Searching on from `from`. `resumed` once a step has answered `More`, so `from` is a
+    /// resume point and not the query's own start; `restarts` counts the restarts from the edge.
+    Searching {
+        search: Search,
+        from: SearchFrom,
+        direction: Direction,
+        resumed: bool,
+        restarts: usize,
+    },
     /// The pattern is not compiled yet.
     Visible {
         query: SearchQuery,
@@ -279,6 +293,9 @@ impl Query {
                 Ok(search) => Work::Searching {
                     search,
                     from: query.from,
+                    direction: query.direction,
+                    resumed: false,
+                    restarts: 0,
                 },
                 Err(SearchError::Pattern(why)) => {
                     return Some(Answer::Search(SearchOutcome::BadPattern(WireText::cut(
@@ -309,7 +326,9 @@ impl Query {
 
     /// One step under the terminal's lock (`state`), its rows bounded as [`QUERY_BUDGET_ROWS`]
     /// says. `Some` when that answers the query. A position the terminal no longer holds answers
-    /// empty (`Gone` for a search); a selection stops once it is past its limit.
+    /// empty (`Gone` for a search's own start, but a search's resume point that eviction took goes
+    /// on from the oldest row going forward, up to [`MAX_SEARCH_RESTARTS`], and is `NotFound`
+    /// going backward); a selection stops once it is past its limit.
     pub(crate) fn step(&mut self, state: &TermState) -> Option<Answer> {
         match &mut self.work {
             Work::Text {
@@ -340,14 +359,35 @@ impl Query {
                 state.span(*at, *kind, word_chars, QUERY_BUDGET_ROWS).ok(),
             )),
             Work::Link { at, scratch, .. } => Some(Answer::Link(link::find(state, *at, scratch))),
-            Work::Searching { search, from } => {
-                match state.search_chunk(search, *from, QUERY_BUDGET_ROWS) {
+            Work::Searching {
+                search,
+                from,
+                direction,
+                resumed,
+                restarts,
+            } => {
+                let mut chunk = state.search_chunk(search, *from, QUERY_BUDGET_ROWS);
+                // A resume point eviction took: nothing older than it is held, so a forward
+                // search goes on from the oldest row (a bounded number of times) and a backward
+                // one has nothing left. Any other error is `Gone`.
+                if let (Err(QueryError::Gone), true, SearchFrom::At(at)) = (&chunk, *resumed, *from)
+                {
+                    if *direction == Direction::Backward || *restarts >= MAX_SEARCH_RESTARTS {
+                        return Some(Answer::Search(SearchOutcome::NotFound));
+                    }
+                    *from = SearchFrom::Edge(at.screen);
+                    *resumed = false;
+                    *restarts += 1;
+                    chunk = state.search_chunk(search, *from, QUERY_BUDGET_ROWS);
+                }
+                match chunk {
                     Ok(Chunk::Done(Some(range))) => {
                         Some(Answer::Search(SearchOutcome::Found(range)))
                     }
                     Ok(Chunk::Done(None)) => Some(Answer::Search(SearchOutcome::NotFound)),
                     Ok(Chunk::More(at)) => {
                         *from = SearchFrom::At(at);
+                        *resumed = true;
                         None
                     }
                     Err(_) => Some(Answer::Search(SearchOutcome::Gone)),

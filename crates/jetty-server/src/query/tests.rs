@@ -281,3 +281,5 @@ fn a_selection_over_the_limit_stops_reading_and_answers_with_a_notice() {
 }
 
 mod search;
+
+mod resume;
