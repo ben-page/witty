@@ -169,9 +169,12 @@ impl ClientApp {
         let atlas = || AtlasState::of(ui);
         // A dialog's, the Overview's or menu mode's press, Escape (a
         // recording shortcut's, say) and copy are not a selection's: the
-        // panels draw before what covers them takes its input (#579).
-        let input = !super::pointer::covers_panes(self.input_owner());
+        // panels draw before what covers them takes its input (#579). Nor is
+        // a key that ended the cover in this frame's key pass (Escape closing
+        // the Overview): the panes covered at the frame's start count too.
+        let covered_now = super::pointer::covers_panes(self.input_owner());
         let outputs = &mut self.activity_outputs;
+        let input = !(outputs.take_covered_at_start() || covered_now);
         outputs.begin_frame(atlas, input);
         if self.mirror.panels().is_empty() {
             outputs.end_frame(atlas);

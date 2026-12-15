@@ -82,6 +82,10 @@ impl ClientApp {
         // Never waits: the provider arrives when its scan is done.
         self.system_fonts.install_when_ready(&self.ctx);
         self.set_handed_text();
+        // Before the key pass, which can end the cover (Escape closes the
+        // Overview): the activity outputs read it when they draw (#579).
+        let covered = super::pointer::covers_panes(self.input_owner());
+        self.activity_outputs.note_covered_at_start(covered);
         // While the server hands its terminals over, the overlay takes every key and click: none is routed.
         if self.upgrade.holds_input() {
             self.events.clear();

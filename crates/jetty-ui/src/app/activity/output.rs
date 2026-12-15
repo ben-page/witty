@@ -19,9 +19,10 @@
 //! `TextSelectionSettled`), copy that slice of the whole text. Escape or a
 //! press elsewhere ends it. A drag held past the view's top or bottom edge
 //! keeps scrolling it, whole rows at a time, while the pointer is still.
-//! While a dialog, the Overview or menu mode over it covers the panes, none
-//! of that acts (the panels draw before them, #579), and a drag held then
-//! ends as its release would.
+//! While a dialog, the Overview or menu mode over it covers the panes, or
+//! covered them as the frame started (an Escape that closed the Overview),
+//! none of that acts (the panels draw before them, #579), and a drag held
+//! then ends as its release would.
 //!
 //! The module `chunks` splits the text; `selection` holds the selection and
 //! what acts on it; `state` holds one output's chunks, heights and selection
@@ -65,6 +66,10 @@ pub(in crate::app) struct OutputCache {
     /// false while a dialog, the Overview or menu mode over it covers the
     /// panes (`covers_panes`, the panes' own rule).
     input: bool,
+    /// Whether the panes were covered when the frame started, before the
+    /// key pass: a key there that ends the cover (Escape closing the
+    /// Overview) is still the cover's when the outputs draw (#579).
+    covered_at_start: bool,
 }
 
 impl OutputCache {
@@ -75,6 +80,18 @@ impl OutputCache {
         self.frame += 1;
         self.input = input;
         self.galleys.begin_frame(atlas);
+    }
+
+    /// Notes whether the panes are covered as the frame starts, before the
+    /// key pass; [`Self::take_covered_at_start`] reads it once.
+    pub(in crate::app) fn note_covered_at_start(&mut self, covered: bool) {
+        self.covered_at_start = covered;
+    }
+
+    /// Whether the panes were covered as this frame started; false once
+    /// read, so a cover never outlasts its frame.
+    pub(in crate::app) fn take_covered_at_start(&mut self) -> bool {
+        std::mem::take(&mut self.covered_at_start)
     }
 
     /// Ends a frame: drops what it did not draw.
@@ -100,6 +117,7 @@ impl OutputCache {
             outputs,
             frame,
             input,
+            ..
         } = self;
         let state = outputs
             .entry(id)

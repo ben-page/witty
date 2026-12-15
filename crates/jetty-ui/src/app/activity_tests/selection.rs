@@ -1,7 +1,8 @@
 //! An activity output's selection through the real window while something
 //! covers the panes (#579): a press in a dialog or the Overview ends no
 //! selection, and a drag held when a dialog opens ends as its release would.
-//! A press on the panes once the cover is gone ends it, as before.
+//! Nor does the Escape that closes the Overview, or its copy. A press on the
+//! panes, or Escape, once the cover is gone ends it, as before.
 
 use egui::{Event, FullOutput, OutputCommand, Pos2, Rect};
 use jetty_protocol::OverviewRequest;
@@ -205,4 +206,74 @@ fn copy_under_the_overview_copies_no_activity_selection() {
         "the Overview's copy is not the output's"
     );
     assert!(app.activity_outputs.has_selection(), "the selection stays");
+}
+
+/// A frame with Escape pressed and released.
+fn escape(app: &mut ClientApp) {
+    use crate::test_events::{press_with, release};
+    let none = egui::Modifiers::NONE;
+    big_frame(
+        app,
+        vec![
+            press_with(egui::Key::Escape, none),
+            release(egui::Key::Escape, none),
+        ],
+    );
+}
+
+#[test]
+fn an_escape_that_closes_the_overview_leaves_an_activity_selection() {
+    let mut app = selected_activity_output();
+    app.open_overview(OverviewRequest::Show);
+    big_frame(&mut app, Vec::new());
+    escape(&mut app);
+    assert!(app.overview.is_none(), "Escape closed the Overview");
+    assert!(
+        app.activity_outputs.has_selection(),
+        "the Overview's Escape is not the output's"
+    );
+    // The Overview's cover ends with the frame it closed in: a later press
+    // on the panes, or Escape, is the output's again.
+    big_frame(&mut app, Vec::new());
+    let p = app.pane_rects(term(2)).0.center();
+    click(&mut app, p);
+    assert!(
+        !app.activity_outputs.has_selection(),
+        "a press on terminal 2 ends it"
+    );
+}
+
+#[test]
+fn an_escape_after_the_overview_closed_ends_an_activity_selection() {
+    let mut app = selected_activity_output();
+    app.open_overview(OverviewRequest::Show);
+    big_frame(&mut app, Vec::new());
+    escape(&mut app);
+    assert!(
+        app.activity_outputs.has_selection(),
+        "the Overview's Escape"
+    );
+    escape(&mut app);
+    assert!(
+        !app.activity_outputs.has_selection(),
+        "the next Escape is the output's"
+    );
+}
+
+#[test]
+fn an_escape_in_menu_mode_over_the_overview_leaves_an_activity_selection() {
+    let mut app = selected_activity_output();
+    app.open_overview(OverviewRequest::Show);
+    app.toggle_menu_mode();
+    assert_eq!(
+        app.input_owner(),
+        crate::key_mode::InputOwner::Menu(crate::key_mode::Over::Overview)
+    );
+    big_frame(&mut app, Vec::new());
+    escape(&mut app);
+    assert!(app.overview.is_some(), "Escape left menu mode only");
+    assert!(
+        app.activity_outputs.has_selection(),
+        "menu mode's Escape is not the output's"
+    );
 }
