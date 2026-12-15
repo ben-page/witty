@@ -13,6 +13,7 @@ use super::chunks::{Chunk, split};
 use super::selection::Selection;
 use super::{OutputId, OutputView};
 use crate::app::galley_cache::{LayoutCache, LayoutKey};
+use crate::pointer::EdgeScroll;
 
 /// What the chunks' heights are for: a change in any of it estimates them
 /// again.
@@ -44,6 +45,11 @@ pub(super) struct OutputState {
     pub(super) selection: Option<Selection>,
     /// A press on the text is held: the selection's head follows the pointer.
     pub(super) dragging: bool,
+    /// The drag's auto-scroll while held past the view's top or bottom edge.
+    pub(super) auto: EdgeScroll,
+    /// The pointer's last known position on screen in the drag: egui forgets
+    /// it the pass after the pointer leaves the window, and the drag goes on.
+    pub(super) last: Option<Pos2>,
     /// The selection changed since it was last given as the primary
     /// selection.
     pub(super) unsettled: bool,
@@ -71,6 +77,8 @@ impl OutputState {
             row_h: 0.0,
             selection: None,
             dragging: false,
+            auto: EdgeScroll::default(),
+            last: None,
             unsettled: false,
             shown: Vec::new(),
             pending: 0.0,
@@ -165,9 +173,9 @@ impl OutputState {
     }
 
     /// The byte offset at `p` (in the content, from its top left) in the
-    /// chunks laid out this frame, and the cursor's rect there (in the
-    /// content); above them their start, below them their end.
-    pub(super) fn locate(&self, text: &str, p: Pos2) -> Option<(usize, Rect)> {
+    /// chunks laid out this frame; above them their start, below them their
+    /// end.
+    pub(super) fn locate(&self, text: &str, p: Pos2) -> Option<usize> {
         let (first, last) = (self.shown.first()?, self.shown.last()?);
         let (i, top, galley) = if p.y < first.1 {
             first
@@ -179,9 +187,7 @@ impl OutputState {
         };
         let bytes = &self.chunks[*i].bytes;
         let cursor = galley.cursor_from_pos(vec2(p.x, p.y - top));
-        let at = bytes.start + byte_index_from_char_index(&text[bytes.clone()], cursor.index).0;
-        let rect = galley.pos_from_cursor(cursor).translate(vec2(0.0, *top));
-        Some((at, rect))
+        Some(bytes.start + byte_index_from_char_index(&text[bytes.clone()], cursor.index).0)
     }
 
     /// The selection's bytes, if any are selected.

@@ -17,7 +17,8 @@
 //! double-click (a word) or a triple-click (a line) sets it; egui's `Copy` or
 //! `Cut` event, and its end (the primary selection, egui's
 //! `TextSelectionSettled`), copy that slice of the whole text. Escape or a
-//! press elsewhere ends it.
+//! press elsewhere ends it. A drag held past the view's top or bottom edge
+//! keeps scrolling it, whole rows at a time, while the pointer is still.
 //!
 //! The module `chunks` splits the text; `selection` holds the selection and
 //! what acts on it; `state` holds one output's chunks, heights and selection
@@ -167,7 +168,7 @@ impl OutputCache {
         let (rect, resp) = ui.allocate_exact_size(vec2(wide, y), sense);
         let origin = rect.min;
         resp.widget_info(|| WidgetInfo::labeled(Role::Label, ui.is_enabled(), text));
-        select(ui, &resp, origin, view, text, state, *keys);
+        select(ui, &resp, view, text, state, *keys);
 
         let selected = state.selected();
         for (i, top, galley) in state.shown.drain(..) {
@@ -250,10 +251,17 @@ pub(super) fn output_ui(ui: &mut Ui, row: RowView<'_>, mono: &FontId, f: &mut Pa
                 ui.weak("Loading…");
                 return;
             };
+            // Not animated: a scroll asked for in a pass (a drag held past
+            // the edge) moves the offset at that pass's end, so the next
+            // pass's view shows it. egui moves an animated one in the next
+            // pass, after placing its view, so the view would lag a pass
+            // behind the rows asked for, and that pass's correction of the
+            // heights above the view (`take_offset`) would be overwritten.
             let mut area = ScrollArea::vertical()
                 .id_salt(("jetty-activity-output", term.0, row.entry.id))
                 .max_height(OUTPUT_MAX_H)
-                .auto_shrink([false, true]);
+                .auto_shrink([false, true])
+                .animated(false);
             if output.text.is_empty() {
                 area.show(ui, |ui| ui.weak("No output."));
             } else {

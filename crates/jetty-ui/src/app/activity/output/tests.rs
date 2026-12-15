@@ -1,7 +1,8 @@
 //! An expanded row's output drawn alone, in a context with the chrome's fonts
 //! and style, driven by egui input events: what it lays out, what it shows,
 //! how far it scrolls, and what a selection copies. The harness is here; `layout`
-//! holds the layout and scroll tests and `selection` the selection tests.
+//! holds the layout and scroll tests, `selection` the selection tests and
+//! `edge_scroll` those of a drag held past the view's edge.
 
 use std::fmt::Write as _;
 
@@ -296,5 +297,6 @@ fn words(n: usize) -> String {
     s
 }
 
+mod edge_scroll;
 mod layout;
 mod selection;
