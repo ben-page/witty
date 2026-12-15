@@ -40,7 +40,7 @@ impl<H> Table<H> {
             .iter()
             .filter(|&(&id, s)| id != new && !s.retiring && s.can_hand_over())
             .map(|(&id, _)| id)
-            .min_by_key(|id| id.seq)
+            .min()
             .ok_or(TakeoverError::NoServer)?;
         self.takeover = Some(Takeover {
             old,

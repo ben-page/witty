@@ -31,11 +31,12 @@ pub const MAX_ENDED: usize = 64;
 
 /// A server the keeper started: its pid, and its place in start order. A pid is free once its process is reaped, so a
 /// later server may get it while an earlier one's exit is undecided or its terminals are still held; the place never
-/// repeats in a keeper's life, so a dead server's id never matches a running one. The ids order by pid, then start.
+/// repeats in a keeper's life, so a dead server's id never matches a running one. The ids sort in start order.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct ServerId {
-    pid: u32,
+    /// Its place in start order. First, so that the derived order is the start order.
     seq: u64,
+    pid: u32,
 }
 
 impl ServerId {
@@ -257,8 +258,8 @@ impl<H> Table<H> {
             log,
         };
         let id = ServerId {
-            pid,
             seq: self.next_seq,
+            pid,
         };
         self.next_seq += 1;
         self.servers.insert(
@@ -285,7 +286,7 @@ impl<H> Table<H> {
     #[must_use]
     pub fn servers(&self) -> Vec<(u32, u32, &str)> {
         let mut servers: Vec<(&ServerId, &Server)> = self.servers.iter().collect();
-        servers.sort_unstable_by_key(|(id, _)| id.seq);
+        servers.sort_unstable_by_key(|&(id, _)| id);
         servers
             .into_iter()
             .map(|(id, s)| match &s.info {
@@ -302,7 +303,7 @@ impl<H> Table<H> {
         self.servers
             .keys()
             .filter(|id| id.pid == pid)
-            .max_by_key(|id| id.seq)
+            .max()
             .copied()
     }
 
