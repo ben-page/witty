@@ -2,11 +2,10 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Owner flag (one, with a default taken):** the ruling on #661 names exit code **3**, and 3 is taken. A server that
-refuses to start because another server uses its state folder exits 3 today (`EXIT_STATE_IN_USE`,
-`apps/server/src/daemon.rs:35`, documented at `apps/server/src/main.rs:17`). This plan keeps the ruling's number:
-`HandedOver` gets 3, and the state-folder refusal moves to **4**. The other way round (handover 4, refusal stays 3)
-changes two constants and their docs. Unless the owner says otherwise before Task 1, build the default.
+**Owner flag: answered (2026-12-15).** The ruling on #661 first named exit code 3, and 3 is taken: a server that
+refuses to start because another server uses its state folder exits 3 (`EXIT_STATE_IN_USE`,
+`apps/server/src/daemon.rs:35`, documented at `apps/server/src/main.rs:17`). The owner then chose: `HandedOver` gets
+**4**, and the state-folder refusal stays 3. No existing code changes its meaning.
 
 **Goal:** A server that handed over says so with its own exit code, so the keeper stops inferring it and a clean stop is
 always let go (#661). An upgrade's step-3 bind waits out a forked child's copies (#646). The single-window handoff's
@@ -20,7 +19,7 @@ rework each other.
   reused in a keeper's life, so a dead server's id never matches a running one. Owners, parents, the upgrade's two
   sides and the keeper's per-server maps all use it. Pids appear only where a message or the OS names one.
 - **There is no `given_back` mark.** `ServerEnd` has three values, read from the exit code: `Clean` (0) lets go of what
-  the server owns; `HandedOver` (3) and `Crashed` (anything else) leave it for a restarted server.
+  the server owns; `HandedOver` (4) and `Crashed` (anything else) leave it for a restarted server.
 - **There is no new keeper message.** A refused `Register` stays a logged refusal. The id collision that caused it is
   prevented at its source: after a take that was not whole, `jetty-core` leaves a gap before the next id.
   `KEEPER_PROTO` stays 3 and `PROTO_VERSION` is untouched.
@@ -28,7 +27,7 @@ rework each other.
 **Tech Stack:** Rust 1.100, edition 2024. No new dependency.
 
 **Spec:** the issues.
-- #661 (owner ruling): "`HandedOver` exits with its own code (3). The keeper reads "handed over" from the code, the
+- #661 (owner ruling; its code is now 4, see above): "`HandedOver` exits with its own code (3). The keeper reads "handed over" from the code, the
   `given_back` mark goes, and a clean stop is always let go. Document the code and check every observer of the exit
   status."
 - #646 (owner ruling): "in the upgrade's `bind`, wait for both locks and both sockets within one deadline, as
@@ -63,9 +62,9 @@ landing. Tasks 7 to 9 (tests only) are the third; drop from the end. A cut leave
 
 | Decision | Today | This plan's choice, and why | Cost of choosing otherwise |
 |---|---|---|---|
-| #661: the number | Handover 0; state folder in use 3 | Handover 3 (the ruling), state folder in use 4. A starter reads the second code to print its reason, so the two must differ. Only `daemon.rs` reads it, from a server of its own executable. | See the owner flag. Sharing 3 would make the keeper read a refusal as a handover, and a starter report a handover as "another server uses the state folder". |
+| #661: the number | Handover 0; state folder in use 3 | Handover 4 (the owner's answer), state folder in use stays 3. A starter reads the second code to print its reason, so the two must differ. Only `daemon.rs` reads it, from a server of its own executable. | Renumbering the refusal: an older build's refusal would read as a handover. Sharing 3 would make the keeper read a refusal as a handover, and a starter report a handover as "another server uses the state folder". |
 | #661: what `HandedOver` means in the table | `Clean`, or `Crashed` with the mark | What the server still owns is kept and is a reason to restart, as for `Crashed`. After a success it owns nothing and another server runs, so the keeper waits. | Treating it as `Clean` ends every program when an upgrade fails after `Ready`. |
-| #661: a starter that sees code 3 | Code 0: asks the socket once more, then says "exited without starting" | `StillStarting` if nothing answers: the newer server is binding. The window's own retry covers it. | A false "the server exited at start (exit status: 3)". |
+| #661: a starter that sees code 4 | Code 0: asks the socket once more, then says "exited without starting" | `StillStarting` if nothing answers: the newer server is binding. The window's own retry covers it. | A false "the server exited at start (exit status: 4)". |
 | #661/#660: a mixed keeper and server | – | Accepted as in the matrix below; no compatibility code (today's build is a private release candidate). | A keeper that also guesses for older builds keeps the mark this ruling removes. |
 | #646: the deadline | `LOCK_WAIT` 10 s, then `SOCKET_FREE_WAIT` 2 s per socket; the state lock tried once | One `LOCK_WAIT` deadline for all four, each tried at least once. An answering socket no longer ends the wait. Binding is bounded by 10 s instead of 14 s, so `TAKEOVER_BOUND` and the windows' `AWAIT_SERVER` still hold. | Separate waits add up and need their own sum in ADR-0055. |
 | #660: the key | pid, with `old_seq` in the upgrade only | `ServerId` everywhere, the keeper's maps included: between a server's reaping and its decision (up to `DECIDE_WAIT` 2 s) its pid is free, and a new server could get it and overwrite its entry. | Only the table's owner field: the maps in `keeper.rs` keep the same confusion. |
@@ -82,10 +81,10 @@ under the old keeper's mark: unchanged.
 
 | Keeper | Server that exits | Result |
 |---|---|---|
-| older (has the mark) | this build, handed over (3) | Read as a crash. Success: it owns nothing and another server runs, so the keeper waits. Failure: restarted for what it got back. Right in both. |
+| older (has the mark) | this build, handed over (4) | Read as a crash. Success: it owns nothing and another server runs, so the keeper waits. Failure: restarted for what it got back. Right in both. |
 | older | this build, stopped (0) | Clean, unless marked: today's #661 bug lasts until that keeper exits. |
 | this build | older, handed over (0) | Clean. Right after a success. After a failure past `Ready`, the programs given back are let go. Needs an older server started under a newer keeper, then such a failure. Accepted. |
-| this build | older, state folder in use (3) | Read as handed over. It owns nothing, so the decision is the one for a crash; only the log line is wrong. |
+| this build | older, state folder in use (3) | Read as a crash, as today: the code keeps its meaning. |
 
 ## Global Constraints
 
@@ -109,7 +108,7 @@ under the old keeper's mark: unchanged.
 
 ## Review Focus
 
-1. **An upgrade that fails after `Ready`.** The old server has exited 3 and was given its terminals back: its programs
+1. **An upgrade that fails after `Ready`.** The old server has exited 4 and was given its terminals back: its programs
    must survive. Pinned at the table, the rig and with real processes (Task 1).
 2. **A clean stop after an aborted upgrade.** The server exits 0 with terminals the keeper still lists (its link was
    lost): they are let go, nothing restarts. Pinned by Task 1's table and rig tests.
@@ -139,7 +138,7 @@ under the old keeper's mark: unchanged.
 - [ ] Confirm no script or unit file reads the server's exit code:
       `git grep -n 'jetty-server' -- scripts packaging '*.service' '*.desktop'`. Record the result.
 
-## Task 1: A server that handed over exits 3 (#661)
+## Task 1: A server that handed over exits 4 (#661)
 
 - **Files:**
   - Pure move first: `daemon.rs`'s inline tests to `apps/server/src/daemon/tests.rs` (the file is 643 lines).
@@ -150,10 +149,10 @@ under the old keeper's mark: unchanged.
     `keeper/tests/handed_over.rs`, `daemon/tests.rs`, `apps/server/tests/upgrade.rs`.
   - ADR-0037, ADR-0055.
 - **Interfaces (Produces):**
-  - `jetty_protocol::keeper::SERVER_HANDED_OVER: i32 = 3`: the exit code of a server that handed itself over. The keeper
+  - `jetty_protocol::keeper::SERVER_HANDED_OVER: i32 = 4`: the exit code of a server that handed itself over. The keeper
     and the server share it, so it lives with their protocol. Not a wire change.
   - `ServerEnd::HandedOver`, beside `Clean` and `Crashed`. `Exited::let_go` is `Some` for `Clean` only.
-  - `EXIT_STATE_IN_USE: u8 = 4` in `daemon.rs`.
+  - `EXIT_STATE_IN_USE: u8 = 3` in `daemon.rs` stays as it is.
 - **Requirement, every observer:**
   - `keeper/exits.rs` `on_exit`: 0 → `Clean`, `SERVER_HANDED_OVER` → `HandedOver`, the rest and signals → `Crashed`.
     Log a handover at `info`. The "exit 0 after a failed upgrade" log arm in `decide_server_exit` goes.
@@ -176,22 +175,22 @@ under the old keeper's mark: unchanged.
       other server and nothing held → `Exit`.
   - `keeper/tests/handed_over.rs`, from `paired(&mut rig)`, after `TakeTerminals` and
     `TakeOverResult { ok: false }`, the new server gone:
-    - the old one exits `Code(3)`: one more server is spawned and both programs are `held()`;
+    - the old one exits `Code(4)`: one more server is spawned and both programs are `held()`;
     - the old one exits `Code(0)`: nothing is spawned and both programs are `hung_up()`.
-    - Break: map 3 to `Clean`.
+    - Break: map 4 to `Clean`.
   - `keeper/tests/takeover.rs:256` and `:422`: the old server of these upgrades exits with the constant, as it now
     does.
   - `daemon/tests.rs`: `a_server_that_handed_over_is_still_starting_until_its_successor_answers`: answers on the second
-    ask → `Answers`; never → `StillStarting`, and `start_failure` is `None`. Adversarial: code 4 still gives the state
-    folder line, code 3 never does. `the_exit_codes_are_distinct`: 0, 1, 2, the two constants, `EXIT_BUSY`, 101, 130
+    ask → `Answers`; never → `StillStarting`, and `start_failure` is `None`. Adversarial: code 3 still gives the state
+    folder line, code 4 never does. `the_exit_codes_are_distinct`: 0, 1, 2, the two constants, `EXIT_BUSY`, 101, 130
     and 143.
   - `apps/server/tests/upgrade.rs`, real processes:
     - `an_upgrade_keeps_a_busy_shell_and_its_screen` also asserts that the keeper's log line for the old pid's exit
-      shows `Code(3)`;
+      shows `Code(4)`;
     - `a_new_server_failing_after_ready_leaves_every_program_running` asserts the same and otherwise stays as it is: it
       is the proof that nothing is lost without the mark.
 - **Docs:** `apps/server/src/main.rs`'s module doc gets one list of the exit codes: 0 stopped or stepped aside; 1 an
-  error, or an upgrade's new server that did not take over; 2 usage; 3 handed over; 4 state folder in use; 130 and 143 a second
+  error, or an upgrade's new server that did not take over; 2 usage; 3 state folder in use; 4 handed over; 130 and 143 a second
   signal. ADR-0037 "A server that dies is replaced at once" loses its exception and gains the code. ADR-0055
   "A cross-build contract" gains an item for the code. Both: `; revised <date> (#661)` and a `## Revisions` entry with the
   replaced text (`docs-and-rules.md`).
@@ -199,7 +198,7 @@ under the old keeper's mark: unchanged.
       `refactor(apps/server): the daemon's tests load from their own file` (`Refs #661`).
 - [ ] Red, implement, breaks, full gate. Commits: `feat(jetty-protocol): the exit code of a server that handed over`,
       `fix(apps/keeper): a handover is read from the exit code, and a clean stop is always let go`,
-      `fix(apps/server): a server that handed over exits 3, a state folder in use 4`,
+      `fix(apps/server): a server that handed over exits 4`,
       `docs(adr): the handover's exit code` (each `Refs #661`). If one alone does not build, fold it into the next.
 
 ## Task 2: The upgrade's bind waits for both locks and both sockets within one deadline (#646)
