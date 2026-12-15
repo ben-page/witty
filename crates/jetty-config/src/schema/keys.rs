@@ -1,4 +1,8 @@
 //! Key chords, actions and bindings.
+//!
+//! - `press`: which chords one key press fires ([`Chord::fires_on`], [`Chord::same_press`]).
+
+mod press;
 
 use std::str::FromStr;
 
@@ -426,7 +430,7 @@ fn resolve(overrides: &KeyOverrides) -> (Vec<(Chord, Action)>, Vec<BindingProble
         let others: Vec<&str> = out
             .iter()
             .enumerate()
-            .filter(|(j, (o, _))| *j != i && o == c)
+            .filter(|(j, (o, _))| *j != i && o.same_press(c))
             .map(|(_, (_, x))| x.name())
             .collect();
         if !others.is_empty() {
@@ -628,7 +632,10 @@ mod tests {
         let defaults = default_bindings();
         for (i, (c, _)) in defaults.iter().enumerate() {
             assert!(check_reserved(c, "default").is_ok(), "{c:?}");
-            assert!(!defaults[..i].iter().any(|(o, _)| o == c), "{c:?} repeats");
+            assert!(
+                !defaults[..i].iter().any(|(o, _)| o.same_press(c)),
+                "{c:?} repeats"
+            );
         }
     }
 

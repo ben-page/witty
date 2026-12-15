@@ -148,8 +148,8 @@ pub fn profile_bindings(
             alt: false,
             key: (i + 1).to_string(),
         };
-        let taken =
-            out.iter().any(|(c, _)| *c == chord) || actions.iter().any(|(c, _)| *c == chord);
+        let taken = out.iter().any(|(c, _)| c.same_press(&chord))
+            || actions.iter().any(|(c, _)| c.same_press(&chord));
         if !taken {
             out.push((chord, i));
         }
@@ -165,7 +165,7 @@ pub(crate) fn own_profile_bindings(
     for (i, p) in profiles.iter().enumerate() {
         let Some(text) = &p.shortcut else { continue };
         let chord = shortcut_chord(p, text)?;
-        if let Some((_, j)) = out.iter().find(|(c, _)| *c == chord) {
+        if let Some((_, j)) = out.iter().find(|(c, _)| c.same_press(&chord)) {
             return Err(ConfigError::Binding(format!(
                 "profiles {:?} and {:?} have the same shortcut",
                 profiles[*j].name, p.name
@@ -341,7 +341,7 @@ pub(crate) fn problems(profiles: &[Profile]) -> Vec<Problem> {
         if let Some(text) = &p.shortcut {
             match shortcut_chord(p, text) {
                 Err(e) => bad("shortcut", e.to_string()),
-                Ok(chord) => match chords.iter().find(|(c, _)| *c == chord) {
+                Ok(chord) => match chords.iter().find(|(c, _)| c.same_press(&chord)) {
                     Some((_, j)) => bad(
                         "shortcut",
                         format!(
@@ -390,7 +390,7 @@ pub(crate) fn clash(profiles: &[Profile], action_bindings: &[(Chord, Action)]) -
         .enumerate()
         .filter_map(|(i, p)| {
             let chord = shortcut_chord(p, p.shortcut.as_deref()?).ok()?;
-            let (_, action) = action_bindings.iter().find(|(c, _)| *c == chord)?;
+            let (_, action) = action_bindings.iter().find(|(c, _)| c.same_press(&chord))?;
             Some(
                 Problem::new(format!(
                     "profile {:?}: shortcut clashes with the {} action",

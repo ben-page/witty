@@ -82,7 +82,7 @@ pub fn check_chord(s: &Settings, owner: ShortcutOwner, chord: &Chord) -> ChordCh
     }
     held_chords(s)
         .into_iter()
-        .find(|(held, other)| held == chord && *other != owner)
+        .find(|(held, other)| held.same_press(chord) && *other != owner)
         .map_or(ChordCheck::Free, |(_, other)| ChordCheck::Taken(other))
 }
 

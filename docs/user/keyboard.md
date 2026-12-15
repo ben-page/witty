@@ -388,6 +388,8 @@ close_tab = "ctrl+shift+q"
   `chord_modifiers`; for example `alt+t` while Alt is a chord modifier) clashes with the menu and is reported. Change
   `chord_modifiers` or pick another chord.
 - Two actions, or an action and a profile shortcut, cannot share a chord. An unknown action is an error.
+- `plus` also names the `=` key, so `ctrl+plus`, `ctrl+equals`, `ctrl+shift+equals` and `ctrl+shift+plus` are one
+  key press: two of them in one file clash.
 - Every problem in `[keys]` is reported, each at its own line: an unknown action, a bad or refused chord and every
   clash. `[keys]` with an error keeps its earlier bindings (the defaults at start) and the rest of the file loads; the
   message names the file, line and column when it can.
