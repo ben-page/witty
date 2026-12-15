@@ -12,7 +12,10 @@
 //! - a target's numbers are implausible ([`check_target`]): its median
 //!   (successful samples) is outside (0, 3 frames], or its spread
 //!   (p95 − min) is under half a frame, which suggests samples locked to
-//!   vsync or a wrong `--refresh-hz`.
+//!   vsync or a wrong `--refresh-hz`;
+//! - the capture dropped more than [`MAX_EVICTED_PERCENT`] of a target's
+//!   sample count in frames while sampling it: each dropped frame can delay a
+//!   sample by a frame.
 
 use std::fmt;
 use std::time::Duration;
@@ -21,10 +24,22 @@ use crate::stats::{self, summarize};
 
 /// Most timeouts a target may have, in percent of its samples (spec: 0–5%).
 pub const MAX_TIMEOUT_PERCENT: usize = 5;
+/// Most frames the capture may drop while sampling a target, in percent of
+/// its sample count.
+pub const MAX_EVICTED_PERCENT: u64 = 5;
 /// Largest plausible median, in frames.
 pub const MAX_PLAUSIBLE_FRAMES: f64 = 3.0;
 /// Smallest plausible spread (p95 − min), in frames.
 pub const MIN_SPREAD_FRAMES: f64 = 0.5;
+
+/// One target's samples and the frames the capture dropped while taking them.
+#[derive(Clone, Copy, Debug)]
+pub struct Measured<'a> {
+    /// One entry per sample: the latency, or `None` for a timeout.
+    pub samples: &'a [Option<Duration>],
+    /// Frames the capture dropped (its queue was full) during sampling.
+    pub evicted: u64,
+}
 
 /// Which target of a comparison a check is about.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -74,6 +89,16 @@ pub enum GateFailure {
         side: Side,
         /// Samples that timed out.
         timeouts: usize,
+        /// All samples.
+        total: usize,
+    },
+    /// The capture dropped more than [`MAX_EVICTED_PERCENT`] of the sample
+    /// count in frames.
+    FramesDropped {
+        /// The target.
+        side: Side,
+        /// Frames the capture dropped while sampling.
+        evicted: u64,
         /// All samples.
         total: usize,
     },
@@ -129,8 +154,17 @@ impl fmt::Display for GateFailure {
                 max_ms,
             } => write!(
                 f,
-                "{side}: p50 {p50_ms:.1} ms is outside the plausible (0, {max_ms:.1}] ms \
+                "{side}: p50 of the successful samples {p50_ms:.1} ms is outside the plausible (0, {max_ms:.1}] ms \
                  (3 frames); is --refresh-hz right?"
+            ),
+            Self::FramesDropped {
+                side,
+                evicted,
+                total,
+            } => write!(
+                f,
+                "{side}: the capture dropped {evicted} frames while sampling {total} keys \
+                 (more than {MAX_EVICTED_PERCENT}%); each can delay a sample by a frame"
             ),
             Self::TooLittleSpread {
                 side,
@@ -175,11 +209,11 @@ impl Gate {
     clippy::similar_names,
     reason = "`_a_`/`_b_` name the comparison's two sides"
 )]
-pub fn evaluate(a: &[Option<Duration>], b: &[Option<Duration>], refresh_hz: f64) -> Gate {
+pub fn evaluate(a: Measured<'_>, b: Measured<'_>, refresh_hz: f64) -> Gate {
     let frame_ms = 1000.0 / refresh_hz;
     let (p50_a_ms, p50_b_ms) = (
-        stats::median_with_timeouts_ms(a),
-        stats::median_with_timeouts_ms(b),
+        stats::median_with_timeouts_ms(a.samples),
+        stats::median_with_timeouts_ms(b.samples),
     );
     let delta_p50_ms = p50_b_ms - p50_a_ms;
     let mut failures = check_target(Side::A, a, refresh_hz);
@@ -203,11 +237,14 @@ pub fn evaluate(a: &[Option<Duration>], b: &[Option<Duration>], refresh_hz: f64)
 }
 
 /// The checks on one target alone: it has samples, its median is not a
-/// timeout, at most [`MAX_TIMEOUT_PERCENT`] of its samples timed out, and its
+/// timeout, at most [`MAX_TIMEOUT_PERCENT`] of its samples timed out, the
+/// capture dropped at most [`MAX_EVICTED_PERCENT`] of its sample count in
+/// frames, and its
 /// successful samples are plausible: median in (0, 3 frames], spread
 /// (p95 − min) at least half a frame.
 #[must_use]
-pub fn check_target(side: Side, samples: &[Option<Duration>], refresh_hz: f64) -> Vec<GateFailure> {
+pub fn check_target(side: Side, m: Measured<'_>, refresh_hz: f64) -> Vec<GateFailure> {
+    let Measured { samples, evicted } = m;
     let frame_ms = 1000.0 / refresh_hz;
     let summary = summarize(samples);
     let total = samples.len();
@@ -228,6 +265,14 @@ pub fn check_target(side: Side, samples: &[Option<Duration>], refresh_hz: f64) -
         failures.push(GateFailure::TooManyTimeouts {
             side,
             timeouts,
+            total,
+        });
+    }
+    // In `u128`, so that no `evicted` overflows.
+    if u128::from(evicted) * 100 > total as u128 * u128::from(MAX_EVICTED_PERCENT) {
+        failures.push(GateFailure::FramesDropped {
+            side,
+            evicted,
             total,
         });
     }
@@ -262,6 +307,33 @@ pub fn check_target(side: Side, samples: &[Option<Duration>], refresh_hz: f64) -
 #[must_use]
 pub fn refresh_mismatch(negotiated_hz: f64, refresh_hz: f64) -> bool {
     (negotiated_hz - refresh_hz).abs() > 0.05 * refresh_hz
+}
+
+/// The refresh rate the gate uses, and where it came from.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct RefreshRate {
+    /// Refresh rate, in Hz.
+    pub hz: f64,
+    /// True if the capture's negotiated rate, not a flag, supplied it.
+    pub negotiated: bool,
+}
+
+/// The `--refresh-hz` flag if given, else the capture's negotiated rate if
+/// it is finite and positive, else `None`.
+#[must_use]
+pub fn refresh_rate(flag: Option<f64>, negotiated: Option<f64>) -> Option<RefreshRate> {
+    if let Some(hz) = flag {
+        return Some(RefreshRate {
+            hz,
+            negotiated: false,
+        });
+    }
+    negotiated
+        .filter(|hz| hz.is_finite() && *hz > 0.0)
+        .map(|hz| RefreshRate {
+            hz,
+            negotiated: true,
+        })
 }
 
 #[cfg(test)]

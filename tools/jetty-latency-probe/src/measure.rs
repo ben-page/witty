@@ -246,7 +246,17 @@ where
         b: stats::summarize(&samples_b),
         evicted_a,
         evicted_b,
-        gate: gate::evaluate(&samples_a, &samples_b, compare_options.refresh_hz),
+        gate: gate::evaluate(
+            gate::Measured {
+                samples: &samples_a,
+                evicted: evicted_a,
+            },
+            gate::Measured {
+                samples: &samples_b,
+                evicted: evicted_b,
+            },
+            compare_options.refresh_hz,
+        ),
         samples_a,
         samples_b,
     })

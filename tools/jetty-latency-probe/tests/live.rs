@@ -80,26 +80,34 @@ fn live_uinput_device_creates_and_drops() -> Result<(), ProbeError> {
     Ok(())
 }
 
-/// `REFRESH_HZ` from the environment, else 60.
-fn refresh_hz() -> anyhow::Result<f64> {
-    match std::env::var("REFRESH_HZ") {
-        Ok(v) => v
-            .parse()
-            .ok()
-            .filter(|hz: &f64| hz.is_finite() && *hz > 0.0)
-            .with_context(|| format!("REFRESH_HZ `{v}` is not a positive number")),
-        Err(_) => Ok(60.0),
-    }
-}
-
-/// Prints the negotiated capture rate, and a warning if `REFRESH_HZ` is off
-/// by more than 5%.
-fn warn_on_refresh_mismatch(capture: &PortalCapture, refresh_hz: f64) {
+/// The refresh rate: `REFRESH_HZ` if set, else the capture's negotiated
+/// rate. Prints both, and a warning if they differ by more than 5%.
+fn refresh_hz(capture: &PortalCapture) -> anyhow::Result<f64> {
+    let flag = match std::env::var("REFRESH_HZ") {
+        Ok(v) => Some(
+            v.parse()
+                .ok()
+                .filter(|hz: &f64| hz.is_finite() && *hz > 0.0)
+                .with_context(|| format!("REFRESH_HZ `{v}` is not a positive number"))?,
+        ),
+        Err(_) => None,
+    };
     let negotiated = capture.max_framerate_hz();
-    println!("negotiated max frame rate {negotiated:?} Hz; REFRESH_HZ {refresh_hz}");
-    if negotiated.is_some_and(|hz| gate::refresh_mismatch(hz, refresh_hz)) {
+    let rate = gate::refresh_rate(flag, negotiated)
+        .context("the capture negotiated no frame rate: set REFRESH_HZ")?;
+    println!(
+        "negotiated max frame rate {negotiated:?} Hz; refresh rate {} Hz ({})",
+        rate.hz,
+        if rate.negotiated {
+            "negotiated"
+        } else {
+            "REFRESH_HZ"
+        }
+    );
+    if negotiated.is_some_and(|hz| gate::refresh_mismatch(hz, rate.hz)) {
         println!("warning: REFRESH_HZ differs from the negotiated rate by more than 5%");
     }
+    Ok(rate.hz)
 }
 
 /// The repository root (preset binaries are looked up under it).
@@ -112,7 +120,7 @@ fn repo_root() -> anyhow::Result<std::path::PathBuf> {
 /// The latency gate: the spike's median keystroke-to-frame latency must be
 /// within one frame of Alacritty's, and both must pass the gate's timeout and
 /// plausibility checks (ADR-0013, `jetty_latency_probe::gate`). Same defaults as
-/// `scripts/perf-latency.sh`; `REFRESH_HZ` overrides the 60 Hz default.
+/// `scripts/perf-latency.sh`; `REFRESH_HZ` overrides the negotiated rate.
 ///
 /// Needs the release binaries: `cd spike && cargo build --release --workspace`
 /// and `cargo build --release -p jetty-latency-probe`. Don't touch the keyboard or
@@ -121,7 +129,6 @@ fn repo_root() -> anyhow::Result<std::path::PathBuf> {
 #[test]
 #[ignore = "needs a graphical session; types into launched windows; owner runs it by hand"]
 fn live_gate_spike_vs_alacritty() -> anyhow::Result<()> {
-    let refresh_hz = refresh_hz()?;
     let root = repo_root()?;
     let alacritty = Target::preset("alacritty", &root).context("no alacritty preset")?;
     let spike = Target::preset("spike", &root).context("no spike preset")?;
@@ -131,7 +138,7 @@ fn live_gate_spike_vs_alacritty() -> anyhow::Result<()> {
 
     // Capture first, so the share dialog appears before any window takes focus.
     let mut capture = PortalCapture::open().context("opening the screencast")?;
-    warn_on_refresh_mismatch(&capture, refresh_hz);
+    let refresh_hz = refresh_hz(&capture)?;
     let mut keyboard = UinputKeyboard::new().context("creating the virtual keyboard")?;
     let launches = Launches::default();
     let report = measure::compare(
@@ -173,13 +180,12 @@ fn live_gate_spike_vs_alacritty() -> anyhow::Result<()> {
 #[test]
 #[ignore = "needs a graphical session; types into a launched window; owner runs it by hand"]
 fn live_alacritty_is_plausible() -> anyhow::Result<()> {
-    let refresh_hz = refresh_hz()?;
     let alacritty = Target::preset("alacritty", &repo_root()?).context("no alacritty preset")?;
     alacritty.check()?;
     println!("{}", alacritty.identify().unwrap_or_default());
 
     let mut capture = PortalCapture::open().context("opening the screencast")?;
-    warn_on_refresh_mismatch(&capture, refresh_hz);
+    let refresh_hz = refresh_hz(&capture)?;
     let mut keyboard = UinputKeyboard::new().context("creating the virtual keyboard")?;
     let launches = Launches::default();
     let result = measure::run(
@@ -198,7 +204,14 @@ fn live_alacritty_is_plausible() -> anyhow::Result<()> {
         &mut |_| {},
     )?;
     println!("alacritty: {:?}", summarize(&result.samples));
-    let failures = gate::check_target(Side::A, &result.samples, refresh_hz);
+    let failures = gate::check_target(
+        Side::A,
+        gate::Measured {
+            samples: &result.samples,
+            evicted: result.evicted,
+        },
+        refresh_hz,
+    );
     let reasons: Vec<String> = failures.iter().map(ToString::to_string).collect();
     assert!(failures.is_empty(), "implausible: {reasons:#?}");
     Ok(())
