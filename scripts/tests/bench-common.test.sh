@@ -98,8 +98,10 @@ os.execvp("bash", ["bash", sys.argv[1], sys.argv[1]])' "$d/probe.sh" >"$d/stdout
 }
 probe_result() { # NAME EXPECTED_RC [LABEL]: the probe exited with it, removed its temp dir and stopped its sleep
   local gone=1 i label=${3:-$1}
+  # The probe has exited; its killed sleep lingers until it is reaped (by the probe, or once orphaned by whoever adopts
+  # it): wait for that up to 60 s, a liveness bound past any load (the poll ends as soon as it is gone).
   if [ -n "$PSLEEP" ]; then
-    for i in $(seq 40); do kill -0 "$PSLEEP" 2>/dev/null || { gone=0; break; }; sleep 0.1; done
+    for i in $(seq 600); do kill -0 "$PSLEEP" 2>/dev/null || { gone=0; break; }; sleep 0.1; done
   fi
   [ "$PRC" = "$2" ] && [ -n "$PJROOT" ] && [ ! -e "$PJROOT" ] && [ -z "$(ls -A "$TMP/$1/tmp")" ] && [ "$gone" = 0 ] \
     && ok "$label" || bad "$label" "rc=$PRC (want $2) jroot=$PJROOT exists=$([ -e "$PJROOT" ] && echo yes || echo no) tmp=$(ls -A "$TMP/$1/tmp") sleep-gone=$gone"
