@@ -81,7 +81,8 @@ A split (Split Right, Split Down, their shortcuts) opens a shell in the same pla
 - **A terminal ends only** when its program exits, when you close it, when you end its workspace, with **File →
   Quit and End Everything**, or when the Jetty server stops (see [After a crash, a reboot or an
   upgrade](#after-a-crash-a-reboot-or-an-upgrade)). Closing it, ending its workspace and Quit and End Everything put
-  its session in Recently Closed. A terminal whose program could not start is never listed.
+  its session in Recently Closed. A terminal whose program could not start is never listed; reopening an entry whose
+  program or folder is gone removes it (issue #647).
 
 ## After a crash, a reboot or an upgrade
 

@@ -115,7 +115,9 @@ what is saved each workspace's, tab's and terminal's id, which every restore kee
     the client refuses.
 
   A value follows its flag whatever it looks like (the client reads the next argument as the value). A tray helper
-  that waited is cut. Cost: a launch of a program with no profile opens the Overview, not the program.
+  that waited is cut. Cost: a launch of a program with no profile opens the Overview, not the program; a relaunched
+  client never hands off, so in single window mode a launch handed off during the upgrade comes back as a second
+  window (#644); a profile renamed between the builds opens the default profile, with a warning.
 - **Without the layout, one window reopens on the Overview and the others close (#516).** When the new server did not
   keep the layout (`Ready.kept_layout` false: the old workspace ids do not hold there), exactly one window, a window
   that waited included, is sent `Relaunch` with `--overview`: the one that reported focus most recently, else the one
