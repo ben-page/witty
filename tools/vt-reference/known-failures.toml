@@ -351,7 +351,7 @@ reason = "ignores mode 1048: nothing is saved, so the restore does not move the 
 [[failure]]
 engine = "alacritty"
 case = "narrowing_and_adding_rows_keeps_the_text_below_the_cursor"
-reason = "puts 2 rows in scrollback and shows ijkl, mnop, q where the case expects abcd to q on the 6-row screen and none in scrollback; it resizes the rows before the columns, and grow_lines scrolls the old-width rows up for the rows history cannot supply (alacritty grid/resize.rs:22-31 and 56-60, rio crosswords/grid/resize.rs:23-32 and 56-58)"
+reason = "puts 2 rows in scrollback and shows ijkl, mnop, q where the case expects abcd to q on the 6-row screen and none in scrollback; it adds the rows before it narrows the columns (alacritty grid/resize.rs:22-32, rio crosswords/grid/resize.rs:23-33), and shrink_columns re-splits every row and keeps the blank rows below the text, so the rows over the screen height go to scrollback (alacritty grid/resize.rs:258-285 and 366-369, rio crosswords/grid/resize.rs:368-409 and 535-544): 5 text rows + 3 blank - 6 = 2"
 
 [[failure]]
 engine = "alacritty"
@@ -431,22 +431,22 @@ reason = "drops the text below the cursor once the blank rows are gone instead o
 [[failure]]
 engine = "alacritty"
 case = "saved_cursor_below_the_text_keeps_its_distance"
-reason = "ESC 8 X lands at row 2, column 2 (cursor (2, 3)) where the case expects row 3: it clamps only the saved column when the columns change and leaves its row (alacritty grid/resize.rs:387, rio crosswords/grid/resize.rs:335 and 562); separately, the narrowing puts abcde in scrollback (1 row), so the screen starts at fgh"
+reason = "ESC 8 X lands at row 2, column 2 (cursor (2, 3)) where the case expects row 3: it clamps only the saved column when the columns change and leaves its row (alacritty grid/resize.rs:387, rio crosswords/grid/resize.rs:335 and 562); separately, the narrowing puts abcde in scrollback, so the screen starts at fgh: shrink_columns re-splits every row and keeps the blank rows below the text, so the rows over the screen height go to scrollback (alacritty grid/resize.rs:258-285 and 366-369, rio crosswords/grid/resize.rs:368-409 and 535-544): 2 text rows + 3 blank - 4 = 1"
 
 [[failure]]
 engine = "alacritty"
 case = "saved_cursor_follows_its_text_through_a_narrowing"
-reason = "after the narrowing and ?1049l the screen holds promp, tX over two blank rows with X at (1, 2), where the case expects abcde, fgh, promp, tX and X at (3, 2); the narrowing put abcde and fgh in scrollback (2 rows)"
+reason = "after the narrowing and ?1049l the screen holds promp, tX over two blank rows, cursor (1, 2), where the case expects abcde, fgh, promp, tX, cursor (3, 2); the narrowing puts abcde and fgh in scrollback: shrink_columns re-splits every row and keeps the blank rows below the text, so the rows over the screen height go to scrollback (alacritty grid/resize.rs:258-285 and 366-369, rio crosswords/grid/resize.rs:368-409 and 535-544): 4 text rows + 2 blank - 4 = 2"
 
 [[failure]]
 engine = "alacritty"
 case = "saved_cursor_follows_its_text_through_a_widening"
-reason = "ESC 8 X lands at row 3, column 1 (cursor (3, 2)) on a screen with prompt unchanged on row 1, where the case expects X after prompt at (1, 7): it clamps only the saved column when the columns change and leaves its row (alacritty grid/resize.rs:387, rio crosswords/grid/resize.rs:335 and 562)"
+reason = "ESC 8 X lands at row 3, column 1 (cursor (3, 2)) on a screen with prompt unchanged on row 1, where the case expects promptX on row 1, cursor (1, 7): it clamps only the saved column when the columns change and leaves its row (alacritty grid/resize.rs:387, rio crosswords/grid/resize.rs:335 and 562)"
 
 [[failure]]
 engine = "alacritty"
 case = "saved_cursor_follows_its_text_when_columns_and_rows_change"
-reason = "ESC 8 X lands at row 2, column 2 (uvXx, cursor (2, 3)) where the case expects qrXt on row 3: it clamps only the saved column when the columns change and leaves its row (alacritty grid/resize.rs:387, rio crosswords/grid/resize.rs:335 and 562); separately, the screen holds mnop, qrst, uvXx and scrollback has 3 rows where the case expects 1"
+reason = "ESC 8 X lands at row 2, column 2 (uvXx, cursor (2, 3)) where the case expects qrXt on row 3: it clamps only the saved column when the columns change and leaves its row (alacritty grid/resize.rs:387, rio crosswords/grid/resize.rs:335 and 562); separately, the screen holds mnop, qrst, uvXx and scrollback has 3 rows where the case expects 1: it adds the rows before it narrows the columns (alacritty grid/resize.rs:22-32, rio crosswords/grid/resize.rs:23-33), and shrink_columns re-splits every row and keeps the blank rows below the text, so the rows over the screen height go to scrollback (alacritty grid/resize.rs:258-285 and 366-369, rio crosswords/grid/resize.rs:368-409 and 535-544): 6 text rows + 2 blank - 5 = 3"
 
 [[failure]]
 engine = "alacritty"
@@ -456,7 +456,7 @@ reason = "ESC 8 X lands on row 1 (qrsX, cursor (1, 3)) where the case expects th
 [[failure]]
 engine = "alacritty"
 case = "saved_pending_wrap_follows_a_narrowing_resize"
-reason = "ESC 8 X lands at (1, 1) after the narrowing where the case expects deX with the cursor at (1, 2): it clamps only the saved column when the columns change and leaves its row (alacritty grid/resize.rs:387, rio crosswords/grid/resize.rs:335 and 562); separately, the narrowing puts abc in scrollback (1 row), so the screen starts at de"
+reason = "after the narrowing ESC 8 X leaves de, X, cursor (1, 1), where the case expects abc, deX, cursor (1, 2): it clamps only the saved column when the columns change and leaves its row (alacritty grid/resize.rs:387, rio crosswords/grid/resize.rs:335 and 562), so the save stays pending at (0, 2) and X wraps onto row 1; separately, the narrowing puts abc in scrollback, so the screen starts at de: shrink_columns re-splits every row and keeps the blank rows below the text, so the rows over the screen height go to scrollback (alacritty grid/resize.rs:258-285 and 366-369, rio crosswords/grid/resize.rs:368-409 and 535-544): 2 text rows + 2 blank - 3 = 1"
 
 [[failure]]
 engine = "alacritty"
@@ -821,7 +821,7 @@ reason = "ignores mode 1048: nothing is saved, so the restore does not move the 
 [[failure]]
 engine = "rio"
 case = "narrowing_and_adding_rows_keeps_the_text_below_the_cursor"
-reason = "puts 2 rows in scrollback and shows ijkl, mnop, q where the case expects abcd to q on the 6-row screen and none in scrollback; it resizes the rows before the columns, and grow_lines scrolls the old-width rows up for the rows history cannot supply (alacritty grid/resize.rs:22-31 and 56-60, rio crosswords/grid/resize.rs:23-32 and 56-58)"
+reason = "puts 2 rows in scrollback and shows ijkl, mnop, q where the case expects abcd to q on the 6-row screen and none in scrollback; it adds the rows before it narrows the columns (alacritty grid/resize.rs:22-32, rio crosswords/grid/resize.rs:23-33), and shrink_columns re-splits every row and keeps the blank rows below the text, so the rows over the screen height go to scrollback (alacritty grid/resize.rs:258-285 and 366-369, rio crosswords/grid/resize.rs:368-409 and 535-544): 5 text rows + 3 blank - 6 = 2"
 
 [[failure]]
 engine = "rio"
@@ -901,22 +901,22 @@ reason = "drops the text below the cursor once the blank rows are gone instead o
 [[failure]]
 engine = "rio"
 case = "saved_cursor_below_the_text_keeps_its_distance"
-reason = "ESC 8 X lands at row 2, column 2 (cursor (2, 3)) where the case expects row 3: it clamps only the saved column when the columns change and leaves its row (alacritty grid/resize.rs:387, rio crosswords/grid/resize.rs:335 and 562); separately, the narrowing puts abcde in scrollback (1 row), so the screen starts at fgh"
+reason = "ESC 8 X lands at row 2, column 2 (cursor (2, 3)) where the case expects row 3: it clamps only the saved column when the columns change and leaves its row (alacritty grid/resize.rs:387, rio crosswords/grid/resize.rs:335 and 562); separately, the narrowing puts abcde in scrollback, so the screen starts at fgh: shrink_columns re-splits every row and keeps the blank rows below the text, so the rows over the screen height go to scrollback (alacritty grid/resize.rs:258-285 and 366-369, rio crosswords/grid/resize.rs:368-409 and 535-544): 2 text rows + 3 blank - 4 = 1"
 
 [[failure]]
 engine = "rio"
 case = "saved_cursor_follows_its_text_through_a_narrowing"
-reason = "after the narrowing and ?1049l the screen holds promp, tX over two blank rows with X at (1, 2), where the case expects abcde, fgh, promp, tX and X at (3, 2); the narrowing put abcde and fgh in scrollback (2 rows)"
+reason = "after the narrowing and ?1049l the screen holds promp, tX over two blank rows, cursor (1, 2), where the case expects abcde, fgh, promp, tX, cursor (3, 2); the narrowing puts abcde and fgh in scrollback: shrink_columns re-splits every row and keeps the blank rows below the text, so the rows over the screen height go to scrollback (alacritty grid/resize.rs:258-285 and 366-369, rio crosswords/grid/resize.rs:368-409 and 535-544): 4 text rows + 2 blank - 4 = 2"
 
 [[failure]]
 engine = "rio"
 case = "saved_cursor_follows_its_text_through_a_widening"
-reason = "ESC 8 X lands at row 3, column 1 (cursor (3, 2)) on a screen with prompt unchanged on row 1, where the case expects X after prompt at (1, 7): it clamps only the saved column when the columns change and leaves its row (alacritty grid/resize.rs:387, rio crosswords/grid/resize.rs:335 and 562)"
+reason = "ESC 8 X lands at row 3, column 1 (cursor (3, 2)) on a screen with prompt unchanged on row 1, where the case expects promptX on row 1, cursor (1, 7): it clamps only the saved column when the columns change and leaves its row (alacritty grid/resize.rs:387, rio crosswords/grid/resize.rs:335 and 562)"
 
 [[failure]]
 engine = "rio"
 case = "saved_cursor_follows_its_text_when_columns_and_rows_change"
-reason = "ESC 8 X lands at row 2, column 2 (uvXx, cursor (2, 3)) where the case expects qrXt on row 3: it clamps only the saved column when the columns change and leaves its row (alacritty grid/resize.rs:387, rio crosswords/grid/resize.rs:335 and 562); separately, the screen holds mnop, qrst, uvXx and scrollback has 3 rows where the case expects 1"
+reason = "ESC 8 X lands at row 2, column 2 (uvXx, cursor (2, 3)) where the case expects qrXt on row 3: it clamps only the saved column when the columns change and leaves its row (alacritty grid/resize.rs:387, rio crosswords/grid/resize.rs:335 and 562); separately, the screen holds mnop, qrst, uvXx and scrollback has 3 rows where the case expects 1: it adds the rows before it narrows the columns (alacritty grid/resize.rs:22-32, rio crosswords/grid/resize.rs:23-33), and shrink_columns re-splits every row and keeps the blank rows below the text, so the rows over the screen height go to scrollback (alacritty grid/resize.rs:258-285 and 366-369, rio crosswords/grid/resize.rs:368-409 and 535-544): 6 text rows + 2 blank - 5 = 3"
 
 [[failure]]
 engine = "rio"
@@ -926,7 +926,7 @@ reason = "ESC 8 X lands on row 1 (qrsX, cursor (1, 3)) where the case expects th
 [[failure]]
 engine = "rio"
 case = "saved_pending_wrap_follows_a_narrowing_resize"
-reason = "ESC 8 X lands at (1, 1) after the narrowing where the case expects deX with the cursor at (1, 2): it clamps only the saved column when the columns change and leaves its row (alacritty grid/resize.rs:387, rio crosswords/grid/resize.rs:335 and 562); separately, the narrowing puts abc in scrollback (1 row), so the screen starts at de"
+reason = "after the narrowing ESC 8 X leaves de, X, cursor (1, 1), where the case expects abc, deX, cursor (1, 2): it clamps only the saved column when the columns change and leaves its row (alacritty grid/resize.rs:387, rio crosswords/grid/resize.rs:335 and 562), so the save stays pending at (0, 2) and X wraps onto row 1; separately, the narrowing puts abc in scrollback, so the screen starts at de: shrink_columns re-splits every row and keeps the blank rows below the text, so the rows over the screen height go to scrollback (alacritty grid/resize.rs:258-285 and 366-369, rio crosswords/grid/resize.rs:368-409 and 535-544): 2 text rows + 2 blank - 3 = 1"
 
 [[failure]]
 engine = "rio"
