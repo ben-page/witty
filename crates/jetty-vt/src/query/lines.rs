@@ -205,6 +205,7 @@ impl DoubleEndedIterator for TextCells<'_> {
         }
     }
 }
+
 /// The rows of the logical line through `row`, none above `top` or below `bottom`: the walk follows each row that
 /// `wraps` (row `r` wraps into `r + 1`) away from `row`, so it asks about at most `bottom - top` rows.
 fn wrap_walk(
