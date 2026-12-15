@@ -23,7 +23,8 @@ STUBS="$TMP/stubs"; mkdir -p "$STUBS/scripts" "$STUBS/bin" "$STUBS/path"
 # HOLD_STEP=<step>: that step's call (criterion: the first `cargo bench`; any other: the script or binary of that name)
 # writes a line to the fifo $HOLD_READY, then blocks on reading a line from the fifo $HOLD_GO (default $HOLD_READY.go,
 # which nothing writes) until a signal stops it (60 s at most). It blocks in bash's own `read`, with no child, and
-# prints `<step> stub: cleaned up` as it exits, as a real step's cleanup prints after a signal.
+# prints `<step> stub: cleaned up` to its stdout as it exits, as a real step's cleanup prints after a signal, even when
+# the signal lands while its stdout is still redirected to $HOLD_READY.
 cat > "$STUBS/stub.sh" <<'STUB'
 #!/usr/bin/env bash
 name="$(basename "$0" .sh)"; var="$(tr 'a-z.-' 'A-Z__' <<<"$name")_RC"
@@ -36,7 +37,10 @@ fi
 step="$name"; [ "$name:${1:-}" != cargo:bench ] || step=criterion
 if [ -n "${HOLD_STEP:-}" ] && [ "$step" = "$HOLD_STEP" ]; then
   hold="${HOLD_GO:-$HOLD_READY.go}"; [ -p "$hold" ] || mkfifo "$hold"
-  trap 'echo "$step stub: cleaned up"' EXIT
+  # The trap writes to the stub's stdout saved on its own fd: a signal that lands while `echo ready` still has fd 1
+  # on the ready fifo runs the trap inside that redirection, and a bare `echo` would write into the fifo.
+  exec {stdout}>&1
+  trap 'echo "$step stub: cleaned up" >&"$stdout"' EXIT
   echo ready > "$HOLD_READY"
   read -t 60 -r _ <> "$hold"
 fi
@@ -158,10 +162,17 @@ fifo() {
   inside "$1"; rm -f "$1"
   mkfifo "$1" && exec {FD}<>"$1" || { echo "fifo: cannot make $1" >&2; return 1; }
 }
-# gone PIDFILE: the pid PIDFILE names (it must name one) is no longer running.
-gone() { [ -s "$1" ] && ! kill -0 "$(cat "$1")" 2>/dev/null; }
-# inhibitor_gone: the stub inhibitor's leader and child are gone. It then sweeps the inhibitor's group either way, so
-# a run that never stopped it leaks nothing; a test calls it before its other checks, which may stop the && chain.
+# gone PIDFILE: the pid PIDFILE names (it must name one) is no longer running; otherwise WHY says what was found.
+gone() {
+  local pid
+  pid="$(cat "$1" 2>/dev/null)"; [ -n "$pid" ] || { WHY="no pid in $(basename "$1")"; return 1; }
+  kill -0 "$pid" 2>/dev/null || return 0
+  WHY="$(basename "$1") pid $pid still there: $(awk '/^(State|PPid):/ {printf "%s %s ", $1, $2}' "/proc/$pid/status" 2>/dev/null)"
+  return 1
+}
+# inhibitor_gone: the stub inhibitor's leader and child are gone (WHY names the one that is not). It then sweeps the
+# inhibitor's group either way, so a run that never stopped it leaks nothing; a test calls it before its other checks,
+# which may stop the && chain.
 inhibitor_gone() {
   local r=1
   gone "$INHIBIT_PID_FILE" && gone "$INHIBIT_PID_FILE.child" && r=0
@@ -271,22 +282,30 @@ signal_group() {
 }
 # stopped_at_criterion CODE: the state a group signal during criterion leaves: the steps before it done, criterion
 # stopped with CODE after its first bench, its output kept with what its cleanup printed, the steps after it not run,
-# the printed summary the one in summary.txt, and the inhibitor (leader and child) gone.
+# the printed summary the one in summary.txt, and the inhibitor (leader and child) gone. WHY names the first check that
+# fails.
 stopped_at_criterion() {
   local out=("$RUN"/*-criterion.txt)
-  inhibitor_gone && [ "$rc" -eq "$1" ] && row profile-headless | grep -q '^profile-headless DONE ' \
-    && row criterion | grep -q "^criterion NOT RUN stopped: exit $1$" && row engine-gate | grep -qx 'engine-gate NOT RUN' \
-    && [ "$(grep -c '^cargo ' "$ORDER_LOG")" = 1 ] \
-    && [ "${#out[@]}" = 1 ] && grep -qx 'criterion stub: cleaned up' "${out[0]}" \
-    && [ -s "$RUN/summary.txt" ] && [ "$(tail -n +2 <<<"$OUT_TXT")" = "$(cat "$RUN/summary.txt")" ]
+  inhibitor_gone || return 1
+  WHY="rc is not $1"; [ "$rc" -eq "$1" ] || return 1
+  WHY="profile-headless row is not DONE"; row profile-headless | grep -q '^profile-headless DONE ' || return 1
+  WHY="criterion row is not NOT RUN stopped: exit $1"; row criterion | grep -q "^criterion NOT RUN stopped: exit $1$" || return 1
+  WHY="engine-gate row is not NOT RUN"; row engine-gate | grep -qx 'engine-gate NOT RUN' || return 1
+  WHY="cargo ran $(grep -c '^cargo ' "$ORDER_LOG") times, not once"; [ "$(grep -c '^cargo ' "$ORDER_LOG")" = 1 ] || return 1
+  WHY="not exactly one criterion output: ${out[*]}"; [ "${#out[@]}" = 1 ] || return 1
+  WHY="the criterion output lacks the stub's cleanup line: $(tail -c 300 "${out[0]}" | tr '\n' '|')"
+  grep -qx 'criterion stub: cleaned up' "${out[0]}" || return 1
+  WHY="summary.txt is empty"; [ -s "$RUN/summary.txt" ] || return 1
+  WHY="the printed summary is not summary.txt"; [ "$(tail -n +2 <<<"$OUT_TXT")" = "$(cat "$RUN/summary.txt")" ] || return 1
+  WHY=""
 }
 t_hup_stops_the_run_and_keeps_the_summary() {
   signal_group h3 HUP || { bad "${FUNCNAME[0]}" "the run did not start or criterion never became ready"; return; }
-  stopped_at_criterion 129 && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "rc=$rc calls='$(calls)' out=$OUT_TXT err=$ERR_TXT"
+  stopped_at_criterion 129 && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "$WHY; rc=$rc calls='$(calls)' out=$OUT_TXT err=$ERR_TXT"
 }
 t_term_stops_the_run_and_keeps_the_summary() {
   signal_group h4 TERM || { bad "${FUNCNAME[0]}" "the run did not start or criterion never became ready"; return; }
-  stopped_at_criterion 143 && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "rc=$rc calls='$(calls)' out=$OUT_TXT err=$ERR_TXT"
+  stopped_at_criterion 143 && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "$WHY; rc=$rc calls='$(calls)' out=$OUT_TXT err=$ERR_TXT"
 }
 t_rehearsal_replaces_release_gate_and_says_so() {
   setup i; echo powersave > "$T/governor"; ALLOW_NOISY=1 SLICE_FAILING=1 run
