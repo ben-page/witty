@@ -1,0 +1,81 @@
+//! What the new server hears when the older one ends the handoff before `Ready` (#671).
+
+use std::time::Duration;
+
+use crossbeam_channel::bounded;
+use jetty_platform::{SeqStream, recv_with_fds, try_send_with_fds, wait_readable};
+use jetty_protocol::AttachTo;
+use jetty_protocol::handoff::{TAKEOVER_CHUNK, TAKEOVER_MAX_PACKET, decode};
+
+pub(super) use jetty_protocol::handoff::Takeover as Said;
+
+use super::begin_handoff;
+use crate::router::test_support::{LIVENESS, RouterHarness, config};
+use crate::router::{Turn, Wake};
+
+/// Everything the new server's end `theirs` reads up to the channel's end, which must have come.
+pub(super) fn heard(theirs: &SeqStream) -> Vec<Said> {
+    let mut buf = vec![0; TAKEOVER_MAX_PACKET];
+    let mut said = Vec::new();
+    loop {
+        assert!(
+            wait_readable(theirs, Some(Duration::ZERO)).expect("wait"),
+            "the channel was not shut down; read {said:?}"
+        );
+        match recv_with_fds(theirs, &mut buf, 0).expect("read") {
+            (0, _) => return said,
+            (n, _) => said.push(decode(&buf[..n]).expect("a message")),
+        }
+    }
+}
+
+/// A harness with window 1 attached, in a handoff, and the new server's end of its channel.
+fn handing_over() -> (RouterHarness, SeqStream) {
+    let mut h = RouterHarness::new(config());
+    h.attach(1, AttachTo::Default);
+    let theirs = begin_handoff(&mut h, 3_600_000);
+    (h, theirs)
+}
+
+fn stop(h: &mut RouterHarness) -> Turn {
+    let (now, mut next_poll) = (h.r.now, h.next_poll);
+    h.r.turn(Wake::Shutdown, now, &mut None, &mut next_poll)
+}
+
+/// A stop says `Abort` before it shuts the channel down: a new server that has said `Ready` would otherwise take the
+/// closed channel and this process's exit for a lost `Released`, and serve on after the user quit.
+#[test]
+fn a_stop_says_abort_before_the_channel_closes() {
+    let (mut h, theirs) = handing_over();
+
+    assert!(matches!(stop(&mut h), Turn::Exit), "the stop did not exit");
+
+    let heard = heard(&theirs);
+    assert!(
+        matches!(&heard[..], [Said::Abort { reason }] if reason.as_str().contains("asked to stop")),
+        "{heard:?}"
+    );
+}
+
+/// The router never waits for the new server to read: with the channel full, as while the state part goes to a server
+/// that stopped reading, the stop goes on without its `Abort`. Such a server has not said `Ready`, so the closed
+/// channel is a failure to it.
+#[test]
+fn a_stop_does_not_wait_on_a_full_channel() {
+    let (mut h, theirs) = handing_over();
+    let ours = std::sync::Arc::clone(&h.r.takeover.current.as_ref().expect("a handoff").channel);
+    let chunk = vec![7; TAKEOVER_CHUNK];
+    let full = (0..1_000_000).any(|_| !try_send_with_fds(&ours, &chunk, &[]).expect("send"));
+    assert!(full, "the channel never filled");
+    // What a whole chunk no longer fits may still take a short message.
+    while try_send_with_fds(&ours, b"x", &[]).expect("send") {}
+
+    // On its own thread: a stop that waited would hang the test.
+    let (done, stopped) = bounded(1);
+    std::thread::spawn(move || {
+        let exited = matches!(stop(&mut h), Turn::Exit);
+        let _ = done.send(exited);
+    });
+    assert_eq!(stopped.recv_timeout(LIVENESS), Ok(true), "the stop waited");
+    drop(theirs);
+}

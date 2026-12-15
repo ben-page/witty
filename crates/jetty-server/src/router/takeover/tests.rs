@@ -6,6 +6,7 @@ use super::old::{exe_of, survivor};
 use super::*;
 use crate::router::test_support::RouterHarness;
 
+mod abort;
 mod late_orphans;
 
 /// Puts `h` in handoff 1, begun at 0 and bounded at `deadline` ms, with no terminal paused and no takeover thread: the
@@ -335,13 +336,10 @@ fn the_bound_restarts_when_the_state_part_is_sent_and_passing_it_aborts() {
         )),
         "{told:?}"
     );
-    let mut byte = [0u8; 1];
-    assert_eq!(
-        jetty_platform::recv_with_fds(&theirs, &mut byte, 0)
-            .map(|(n, _)| n)
-            .ok(),
-        Some(0),
-        "the channel was not shut down"
+    let heard = abort::heard(&theirs);
+    assert!(
+        matches!(&heard[..], [abort::Said::Abort { reason }] if reason.as_str().contains("did not answer")),
+        "{heard:?}"
     );
 }
 

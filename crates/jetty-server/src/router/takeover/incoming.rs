@@ -1,11 +1,12 @@
-//! The takeover thread of an upgrade's new server (`jetty-takeover`): the newer server's half of the takeover
-//! protocol (`jetty_protocol::handoff`), on the channel the keeper paired it with the older server. It holds no
-//! router state: it says `Hello`, receives the state part (or the older server's refusal of it, and then reads the
-//! layouts from disk), takes the terminals from the keeper and reports them; on the router's word it says `Ready`,
-//! waits for `Released`, then for the listeners (those handed over, or its own, bound once the older server has
-//! exited), and, holding them, installs this build's shell integration scripts, reporting each step
-//! ([`TakeoverMsg::Incoming`]). Its reads block: the router bounds each stage and shuts the channel down when a bound
-//! passes or it gives up, which ends a read here at once.
+//! The takeover thread of an upgrade's new server (`jetty-takeover`): the newer server's half of the takeover protocol
+//! (`jetty_protocol::handoff`), on the channel the keeper paired it with the older server. It holds no router state: it
+//! says `Hello`, receives the state part (or the older server's refusal of it, and then reads the layouts from disk),
+//! takes the terminals from the keeper and reports them; on the router's word it says `Ready`, waits for `Released`,
+//! then for the listeners (those handed over, or its own, bound once the older server has exited), and, holding them,
+//! installs this build's shell integration scripts, reporting each step ([`TakeoverMsg::Incoming`]). The older server's
+//! `Abort` ends the takeover wherever it comes; a channel it closed without one, its process gone after `Ready`, counts
+//! as `Released`. Its reads block: the router bounds each stage and shuts the channel down when a bound passes or it
+//! gives up, which ends a read here at once.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
@@ -49,7 +50,7 @@ pub(crate) enum IncomingEvent {
         listeners: Result<Listeners, String>,
         integration: Option<IntegrationDir>,
     },
-    /// The takeover cannot go on: the older server refused, closed the channel or broke the protocol.
+    /// The takeover cannot go on: the older server said `Abort`, closed the channel or broke the protocol.
     Failed(String),
 }
 
@@ -169,10 +170,7 @@ fn converse(
             (LayoutIn::Disk(disk), BTreeMap::new(), None)
         }
         Some((other, _)) => {
-            return Err(format!(
-                "the old server answered Hello with {}",
-                other.name()
-            ));
+            return Err(unexpected(&other, "in answer to Hello"));
         }
         None => return Err("the old server closed the channel".to_owned()),
     };
@@ -204,10 +202,7 @@ fn converse(
     match recv(channel, &mut buf) {
         Ok(Some((Takeover::Released, _))) => {}
         Ok(Some((other, _))) => {
-            return Err(format!(
-                "the old server said {} instead of Released",
-                other.name()
-            ));
+            return Err(unexpected(&other, "instead of Released"));
         }
         Ok(None) | Err(_) if exited_within(old.as_ref(), OLD_EXIT_WAIT) => {
             tracing::warn!(
@@ -244,6 +239,15 @@ fn converse(
         integration,
     });
     Ok(())
+}
+
+/// Why `msg`, which the older server said `when`, ends the takeover: the reason of its `Abort`, or that `msg` is out of
+/// place.
+fn unexpected(msg: &Takeover, when: &str) -> String {
+    match msg {
+        Takeover::Abort { reason } => format!("the old server ended the upgrade: {reason}"),
+        other => format!("the old server said {} {when}", other.name()),
+    }
 }
 
 /// Whether the older server's process exits within `wait`; `false` without a handle on it.
@@ -294,7 +298,7 @@ fn receive_state(channel: &SeqStream, buf: &mut [u8]) -> Result<StateIn, String>
                 });
             }
             other => {
-                return Err(format!("the old server sent {} out of turn", other.name()));
+                return Err(unexpected(&other, "out of turn"));
             }
         }
     }
@@ -330,11 +334,14 @@ fn listeners_from(fds: Vec<OwnedFd>) -> Result<Listeners, String> {
 /// channel.
 fn recv(channel: &SeqStream, buf: &mut [u8]) -> Result<Option<(Takeover, Vec<OwnedFd>)>, String> {
     let (n, fds) = match recv_with_fds(channel, buf, TAKEOVER_MAX_FDS) {
-        Ok(got) => got,
-        // Shut down or closed with what this end sent unread.
-        Err(e) if e.kind() == std::io::ErrorKind::ConnectionReset => return Ok(None),
-        Err(e) => return Err(format!("could not read from the old server: {e}")),
-    };
+        // Closed with what this end sent unread: said once, ahead of what the older server sent before (an `Abort`,
+        // say), so that and the end are read next.
+        Err(e) if e.kind() == std::io::ErrorKind::ConnectionReset => {
+            recv_with_fds(channel, buf, TAKEOVER_MAX_FDS)
+        }
+        got => got,
+    }
+    .map_err(|e| format!("could not read from the old server: {e}"))?;
     if n == 0 && fds.is_empty() {
         return Ok(None);
     }
@@ -349,4 +356,31 @@ fn recv(channel: &SeqStream, buf: &mut [u8]) -> Result<Option<(Takeover, Vec<Own
         ));
     }
     Ok(Some((msg, fds)))
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::expect_used)]
+
+    use jetty_platform::seq_pair;
+
+    use super::*;
+
+    /// An older server that exits with `Ready` unread resets the connection, ahead of the `Abort` it said: the `Abort`
+    /// is read all the same, and then the end. Taken for the end, the reset would make a stop look like a lost
+    /// `Released`.
+    #[test]
+    fn an_abort_is_read_behind_a_reset() {
+        let (old, new) = seq_pair().expect("pair");
+        send(&new, &Takeover::Ready { kept_layout: true }, &[]).expect("Ready");
+        super::super::peer::say_abort(&old, "asked to stop");
+        drop(old);
+        let mut buf = vec![0u8; TAKEOVER_MAX_PACKET];
+        let (said, _) = recv(&new, &mut buf).expect("read").expect("a message");
+        let Takeover::Abort { reason } = said else {
+            panic!("{said:?}");
+        };
+        assert_eq!(reason.as_str(), "asked to stop");
+        assert!(recv(&new, &mut buf).expect("read").is_none(), "the end");
+    }
 }

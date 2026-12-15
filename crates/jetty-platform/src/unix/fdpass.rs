@@ -392,6 +392,34 @@ mod tests {
         assert_eq!(&got, b"through");
     }
 
+    /// A packet sent before a shutdown of both ways is still read, then the end.
+    #[test]
+    fn a_packet_sent_before_a_shutdown_is_still_read() {
+        let (tx, rx) = pair();
+        assert!(try_send_with_fds(&tx, b"last", &[]).unwrap());
+        tx.shutdown(std::net::Shutdown::Both).unwrap();
+        let mut buf = [0u8; 8];
+        let (n, _) = recv_with_fds(&rx, &mut buf, 0).unwrap();
+        assert_eq!(&buf[..n], b"last");
+        assert_eq!(recv_with_fds(&rx, &mut buf, 0).unwrap().0, 0, "the end");
+    }
+
+    /// A peer that closes with a packet unread resets the connection: the next read fails with `ECONNRESET`, once,
+    /// ahead of what the peer sent before it closed. A reader that takes the reset for the end loses that.
+    #[test]
+    fn a_reset_comes_once_before_the_packets_already_sent() {
+        let (tx, rx) = pair();
+        send_with_fds(&rx, b"unread", &[]).unwrap();
+        assert!(try_send_with_fds(&tx, b"last", &[]).unwrap());
+        drop(tx);
+        let mut buf = [0u8; 8];
+        let reset = recv_with_fds(&rx, &mut buf, 0).unwrap_err();
+        assert_eq!(reset.kind(), io::ErrorKind::ConnectionReset);
+        let (n, _) = recv_with_fds(&rx, &mut buf, 0).unwrap();
+        assert_eq!(&buf[..n], b"last");
+        assert_eq!(recv_with_fds(&rx, &mut buf, 0).unwrap().0, 0, "the end");
+    }
+
     /// A send that would wait for the peer to read says so instead: `Ok(false)`, nothing sent.
     #[test]
     fn a_send_that_would_wait_returns_false() {

@@ -46,7 +46,13 @@
 //! nothing and starts nothing on its way out. After `Ready`, a bound passing is a plain exit: the new server owns
 //! everything.
 //!
-//! The router does no I/O on the channel: the thread's reads and writes end when it shuts the channel down.
+//! Before it shuts the channel down, the router says `Abort` on it (an abort before the takeover thread runs only
+//! closes it: the new server still waits for an answer to `Hello`). The new server may have said `Ready` by then, and a
+//! channel that only closed, followed by this process's exit, reads to it as a lost `Released`: it would take over
+//! after a stop (#671). After a crash, which says nothing, that reading is right.
+//!
+//! The router does no other I/O on the channel, and that send never waits: the thread's reads and writes end when it
+//! shuts the channel down.
 
 mod abort;
 pub(super) mod held;

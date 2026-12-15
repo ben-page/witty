@@ -4,7 +4,7 @@
 //! beside the packet (`fd_count` says how many).
 //!
 //! Old to new: `Welcome` (or `Refused`), `Layout` chunks, `Screen` chunks per terminal, `Listeners`, `StateDone`,
-//! then `Released`. New to old: `Hello`, `Ready`, `Abort`.
+//! then `Released`. New to old: `Hello`, `Ready`. Either way, before `Released`: `Abort`.
 //!
 //! Two parts. The frozen part (`Hello`, `Welcome`, `Refused`, `Ready`, `Abort`, `Released`) is read by every build
 //! of either side, so these variants keep their indices and fields forever:
@@ -87,7 +87,9 @@ pub enum Takeover {
         /// Whether the new server kept the layout it was sent (it may have refused a newer one).
         kept_layout: bool,
     },
-    /// New to old: the new server gives up; the old one keeps serving. Frozen.
+    /// Either way: the side that says it ends the upgrade. From the new server, it gives up, and the old one keeps
+    /// serving; from the old one, it keeps serving or stops, and the new one must not take over, `Ready` said or not.
+    /// Frozen.
     Abort {
         /// Why.
         reason: WireText<TAKEOVER_TEXT>,

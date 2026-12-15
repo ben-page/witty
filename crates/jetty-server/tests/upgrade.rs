@@ -321,6 +321,15 @@ impl Peer {
         state
     }
 
+    /// The old server ended the upgrade: the reason in its `Abort`, after which it closed the channel.
+    fn aborted(&mut self) -> String {
+        let Takeover::Abort { reason } = self.recv_msg() else {
+            panic!("no Abort");
+        };
+        assert!(self.closed(), "the channel stays open");
+        reason.into_string()
+    }
+
     /// Whether the old server closed the channel, its next read being its end.
     fn closed(&mut self) -> bool {
         self.recv().is_none()
@@ -621,7 +630,7 @@ fn abort_resumes_terminals_and_tells_windows() {
     assert!(text.contains("the test says no"), "{text}");
     assert!(!term.is_paused(), "the reader was not resumed");
     c.wait_screen(t, "written-while-paused");
-    assert!(peer.closed(), "the channel stays open");
+    peer.aborted();
     c.type_str(t, "typed-after");
     c.send(&ClientMsg::NewTab { cwd_from: None });
     c.wait_workspace(|w| w.tabs.len() == 2);
@@ -644,7 +653,8 @@ fn a_peer_that_never_says_hello_is_an_abort_after_the_bound() {
     upgrading(&mut c);
     let text = aborted(&mut c);
     assert!(text.contains("did not answer"), "{text}");
-    assert!(silent.closed(), "the channel stays open");
+    let reason = silent.aborted();
+    assert!(reason.contains("did not answer"), "{reason}");
     assert!(!term.is_paused(), "the reader was not resumed");
     c.type_str(t, "typed-after");
     c.sync();

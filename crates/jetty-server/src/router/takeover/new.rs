@@ -11,15 +11,15 @@
 //! 3. **Processes only**: the older server speaks another version of the state part (`Refused`): the layouts come
 //!    from disk (saved there as the upgrade began), else "Recovered"; the screens start blank and each program is
 //!    asked to redraw; after `Released` the server binds its own listeners and takes its own locks.
-//! 4. **Nothing**: a terminal the older server sent a screen for that the keeper did not hand over, one that cannot
-//!    be built or placed, the restore panicking, a bound passing, a stop asked before `Released`, or anything
-//!    failing before `Released`, or a listener that cannot start after it: the older server is told `Abort` (before
-//!    the go-ahead for `Ready`; after it the channel is only shut down, which ends the older server's read at once),
-//!    the keeper that the takeover failed, and the router ends without dropping anything (`Served::Aborted`): a
-//!    dropped terminal would hang its program up. After `Ready` the older server cannot serve on (it relaunched its
-//!    windows and exits): the keeper gives the terminals back to it while it runs and restarts its start command
-//!    once it exits (or this server's, if it had gone already), which takes them as after a crash: the programs
-//!    survive, their screens do not.
+//! 4. **Nothing**: a terminal the older server sent a screen for that the keeper did not hand over, one that cannot be
+//!    built or placed, the restore panicking, a bound passing, the older server's `Abort`, a stop asked before
+//!    `Released`, or anything failing before `Released`, or a listener that cannot start after it: the older server is
+//!    told `Abort` (before the go-ahead for `Ready`; after it the channel is only shut down, which ends the older
+//!    server's read at once), the keeper that the takeover failed, and the router ends without dropping anything
+//!    (`Served::Aborted`): a dropped terminal would hang its program up. After `Ready` the older server cannot serve on
+//!    (it relaunched its windows and exits): the keeper gives the terminals back to it while it runs and restarts its
+//!    start command once it exits (or this server's, if it had gone already), which takes them as after a crash: the
+//!    programs survive, their screens do not.
 //!
 //! A stop asked after `Released` is kept until the listening starts, within binding's own bounds: the takeover
 //! completes, then the server stops as any server does (layouts saved, every terminal ended). Giving up instead would

@@ -2,8 +2,8 @@
 //! (`jetty_protocol::handoff`), on the channel the keeper paired with the new server. It holds no router state: it
 //! answers the new server's `Hello`, sends the state part, reads `Ready` or `Abort`, and on the router's word sends
 //! `Released`, reporting each step to the router ([`TakeoverMsg::Peer`]). Its reads and writes block: the router
-//! bounds every stage and, when a bound passes or it aborts, shuts the channel down, which ends any read or write
-//! here at once.
+//! bounds every stage and, when a bound passes or it aborts, says `Abort` on the channel itself ([`say_abort`]) and
+//! shuts it down, which ends any read or write here at once.
 
 use std::os::fd::{AsFd, BorrowedFd, OwnedFd};
 use std::sync::Arc;
@@ -12,7 +12,7 @@ use std::time::Duration;
 
 use crossbeam_channel::{Receiver, RecvTimeoutError, Sender};
 use jetty_core::TerminalId;
-use jetty_platform::{SeqStream, recv_with_fds, send_with_fds};
+use jetty_platform::{SeqStream, recv_with_fds, send_with_fds, try_send_with_fds};
 use jetty_protocol::WireText;
 use jetty_protocol::handoff::{
     Chunk, TAKEOVER_CHUNK, TAKEOVER_MAX_FDS, TAKEOVER_MAX_PACKET, TAKEOVER_PROTO, Takeover, decode,
@@ -204,6 +204,25 @@ pub(super) fn send(
 ) -> Result<(), String> {
     let bytes = encode(msg).map_err(|e| format!("could not encode {}: {e}", msg.name()))?;
     send_with_fds(channel, &bytes, fds).map_err(|e| format!("could not send {}: {e}", msg.name()))
+}
+
+/// Tells the new server that the upgrade is over, `why`, just before the router shuts the channel down: a channel that
+/// only closes, and this process's exit, read to a server that said `Ready` as a lost `Released`. For the router, so it
+/// never waits, though the thread may be sending too: a full channel means the new server has not read the state part
+/// to its end, so it has not said `Ready`, and the closed channel is a failure to it.
+pub(super) fn say_abort(channel: &SeqStream, why: &str) {
+    let abort = Takeover::Abort {
+        reason: WireText::cut(why),
+    };
+    let sent = encode(&abort)
+        .map_err(|e| e.to_string())
+        .and_then(|bytes| try_send_with_fds(channel, &bytes, &[]).map_err(|e| e.to_string()));
+    match sent {
+        Ok(true) => {}
+        Ok(false) => tracing::debug!("the channel is full; the new server is not told Abort"),
+        // A new server that gave up first has closed it.
+        Err(e) => tracing::debug!(error = %e, "Abort did not reach the new server"),
+    }
 }
 
 /// The new server's next message. It sends no descriptors: a packet with some is a broken protocol.

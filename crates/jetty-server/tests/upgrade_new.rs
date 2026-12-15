@@ -284,6 +284,15 @@ impl Peer {
         send_with_fds(&self.stream, &encode(msg).expect("encode"), &fds)
     }
 
+    /// The older server ends the upgrade for `reason`: says `Abort`, then shuts the channel down.
+    fn abort_and_close(&self, reason: &str) {
+        let reason = jetty_protocol::WireText::cut(reason);
+        self.send(&Takeover::Abort { reason }, &[]);
+        self.stream
+            .shutdown(std::net::Shutdown::Both)
+            .expect("shut down");
+    }
+
     /// The new server's next message; `None` once it closed the channel.
     fn recv(&mut self) -> Option<Takeover> {
         assert!(
@@ -881,6 +890,65 @@ fn an_older_server_that_exits_after_ready_without_released_counts_as_released() 
     let mut c = window_on(&new.server, 7);
     c.wait_screen(5, "hello five");
     assert!(new.keeper.result().0);
+}
+
+/// An older server that was stopped says `Abort` as it goes: the new one, though it said `Ready` and the older
+/// process is gone, does not take over, so no server runs on after the user quit (#671).
+#[test]
+fn an_older_server_that_says_abort_after_ready_is_not_taken_over_from() {
+    let mut old = Old::start();
+    let mut new = start(&old, &[5, 6], |_, _| {});
+    new.peer.expect_hello();
+    new.peer.hand_over(
+        &JsonLayoutCodec.encode(&layout(7)),
+        &SCREENS,
+        &old.handed_fds(),
+    );
+    assert!(new.peer.ready());
+    old.exit();
+    new.peer.abort_and_close("asked to stop");
+    assert_eq!(new.server.wait_result().expect("served"), Served::Aborted);
+    let (ok, text) = new.keeper.result();
+    assert!(!ok, "{text}");
+    assert!(text.contains("asked to stop"), "{text}");
+}
+
+/// The older server's `Abort` ends the takeover wherever it comes: in answer to `Hello`, in the middle of the state
+/// part, and after it, before `Ready`. (There `Ready` may be what fails, on the closed channel, so its reason is not
+/// looked for.)
+#[test]
+fn an_abort_from_the_older_server_ends_the_takeover_at_each_stage_before_ready() {
+    for stage in ["hello", "state", "ready"] {
+        let old = Old::start();
+        let mut new = start(&old, &[5, 6], |_, _| {});
+        new.peer.expect_hello();
+        match stage {
+            "hello" => {}
+            "state" => new.peer.send(
+                &Takeover::Welcome {
+                    proto: TAKEOVER_PROTO,
+                    build: jetty_protocol::WireText::cut("old"),
+                },
+                &[],
+            ),
+            _ => new.peer.hand_over(
+                &JsonLayoutCodec.encode(&layout(7)),
+                &SCREENS,
+                &old.handed_fds(),
+            ),
+        }
+        new.peer.abort_and_close("asked to stop");
+        assert_eq!(
+            new.server.wait_result().expect("served"),
+            Served::Aborted,
+            "{stage}"
+        );
+        let (ok, text) = new.keeper.result();
+        assert!(!ok, "{stage}: {text}");
+        if stage != "ready" {
+            assert!(text.contains("asked to stop"), "{stage}: {text}");
+        }
+    }
 }
 
 /// A saved workspace whose id the new model does not keep gets a new one: the older windows' ids are then not all

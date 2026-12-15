@@ -1,6 +1,6 @@
 # 0055. The upgrade as built
 
-- Status: Accepted; revised 2026-12-13 (#517, #515, #510, #516, #520, #523); revised 2026-12-15 (#577, #580, #661, #646, #644, #660, #669, #604)
+- Status: Accepted; revised 2026-12-13 (#517, #515, #510, #516, #520, #523); revised 2026-12-15 (#577, #580, #661, #646, #644, #660, #669, #604, #671)
 - Date: 2026-12-13
 - Deciders: owner, Claude session
 
@@ -163,10 +163,10 @@ what is saved each workspace's, tab's and terminal's id, which every restore kee
    itself.
 4. **Nothing:** a terminal the old server sent a screen for that the keeper did not hand over, a list of terminals the
    keeper did not finish (it leaves the list unfinished when it cannot copy a terminal's descriptors), a terminal that
-   cannot be built or placed, the restore panicking, a bound passing, a stop before `Released`, or any failure before
-   `Released`. Before `Ready` the old server is told `Abort` and serves on, its windows warned (ADR-0037, "Nothing
-   runs unseen"); after the new server's go-ahead for `Ready` no `Abort` is said, but the channel is shut down in every
-   stage, so the old server's read ends at once.
+   cannot be built or placed, the restore panicking, a bound passing, the old server's `Abort`, a stop before
+   `Released`, or any failure before `Released`. Before `Ready` the old server is told `Abort` and serves on, its
+   windows warned (ADR-0037, "Nothing runs unseen"); after the new server's go-ahead for `Ready` no `Abort` is said, but
+   the channel is shut down in every stage, so the old server's read ends at once.
    The new server tells the keeper (`TakeOverResult { ok: false }`) and exits 1 without dropping a terminal handle.
 
 A program the old server had already reaped is closed in the keeper, from its pidfd, once the new server resumes it.
@@ -174,8 +174,13 @@ A program the old server had already reaped is closed in the keeper, from its pi
 ### A server failing mid-upgrade
 - **The old server crashing before `Ready`:** the keeper gives its terminals to the waiting new server and restarts
   nothing; the new server, its channel closed, aborts, and its exit has the keeper restart its command, which starts
-  plain (no server to take over from) and takes the terminals as after a crash. The old server closing the channel
-  after `Ready` counts as its `Released` if its process exits within `OLD_EXIT_WAIT`.
+  plain (no server to take over from) and takes the terminals as after a crash. The old server closing the channel after
+  `Ready` without a word counts as its `Released` if its process exits within `OLD_EXIT_WAIT`.
+- **The old server stopping, or aborting, before it handled `Ready`:** it says `Abort { reason }` before it shuts the
+  channel down, so the new server, `Ready` said or not, gives up instead of taking the closed channel and the old
+  process's exit for a lost `Released` (#671). The send never waits: on a full channel it is skipped, since the new
+  server has then not read the state part to its end and has not said `Ready`. An old server that aborted serves on
+  with its terminals; one that stopped ends them, and the keeper lets go of any it had moved to the new server.
 - **The new server failing after `Ready`** (no `Released` within its bound, a stop before `Released`, or a listener it
   cannot start):
   the old server cannot serve on, since it relaunches its windows and exits on `Ready`. The keeper, told
@@ -330,6 +335,13 @@ A new build keeps reading what an older build writes; each item changes only by 
   `a_program_that_exits_during_a_handoff_stays_listed_until_it_ends` and
   `a_stop_during_a_handoff_starts_no_shell_and_writes_no_held_input` (`crates/jetty-server/tests/upgrade/held.rs`);
   `a_stop_during_a_handoff_records_no_shell_it_never_started` (`crates/jetty-server/tests/upgrade/stop.rs`);
+  `a_stop_says_abort_before_the_channel_closes` and `a_stop_does_not_wait_on_a_full_channel`
+  (`crates/jetty-server/src/router/takeover/tests/abort.rs`); `an_abort_is_read_behind_a_reset`
+  (`crates/jetty-server/src/router/takeover/incoming.rs`);
+  `an_older_server_that_says_abort_after_ready_is_not_taken_over_from`,
+  `an_older_server_that_exits_after_ready_without_released_counts_as_released` and
+  `an_abort_from_the_older_server_ends_the_takeover_at_each_stage_before_ready`
+  (`crates/jetty-server/tests/upgrade_new.rs`);
   `a_late_orphan_during_a_handoff_is_taken_over_after_an_abort`,
   `a_late_orphan_during_a_handoff_is_closed_by_a_stop` and
   `a_late_orphan_during_a_handoff_is_left_to_the_new_server`
@@ -364,6 +376,11 @@ A new build keeps reading what an older build writes; each item changes only by 
 - As after a crash, a terminal taken over has no shell-integration nonce, so its marks are never trusted (#426).
 
 ## Revisions
+- 2026-12-15 (#671). Decision, "A server failing mid-upgrade", the first item's last sentence, replaced: "The old server
+  closing the channel after `Ready` counts as its `Released` if its process exits within `OLD_EXIT_WAIT`." Added there
+  the item on the old server stopping or aborting, and in "The fallback steps as shipped", step 4, "the old server's
+  `Abort`". Consequences, added: its tests. Why: a stop of the old server between the new one's `Ready` and its
+  handling looked like a crash to the new server, which took over, so a server ran on after the user quit.
 - 2026-12-15 (#604). Decision, "How the servers meet", the item on what the old server holds, added: the sentence on an
   orphan. The item after it, replaced: "once is judged by when it ended, ADR-0052), then the held commands are
   replayed", "On `Ready` the held commands and exits are dropped: the windows relaunch, and the new server closes a
