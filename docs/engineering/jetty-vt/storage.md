@@ -53,14 +53,15 @@ xterm; Ghostty homes it).
 
 **Resize** takes columns first, then rows, on both screens. The primary screen reflows; the alternate one truncates.
 Shrinking rows first drops blank rows below the cursor, then pushes top rows into history while the cursor keeps its
-row, and drops rows below the cursor that hold text only once the cursor is on the top row. The alternate screen has no
-history, so the top rows it would push are dropped. Growing pulls rows back from history. A resize that narrows the
-columns and adds rows keeps the text, above and below the cursor, that the new rows have room for, before it pulls rows
-back. A saved cursor moves with its rows. Deliberate: xterm (and Konsole, alacritty) push only the rows that keep the
-cursor on screen and drop every row below it, which loses a right prompt, a completion menu, fzf `--height` or a
-progress display below the cursor for good, and a drag through smaller sizes compounds it; Ghostty, kitty, WezTerm and
-foot keep that text, column reflow already did, and no terminfo capability covers it (principle 3). Margins reset, tab
-stops follow the width, DECOM resets.
+row, and drops rows below the cursor that hold text only once the cursor is on the top row. Deliberate: xterm (and
+Konsole, alacritty) push only the rows that keep the cursor on screen and drop every row below it, which loses a right
+prompt, a completion menu, fzf `--height` or a progress display below the cursor for good, and a drag through smaller
+sizes compounds it; Ghostty, kitty, WezTerm and foot keep that text, column reflow already did, and no terminfo
+capability covers it (principle 3). The alternate screen has no history, so the top rows it would push are dropped.
+
+Growing pulls rows back from history. A resize that narrows the columns and adds rows keeps the text, above and below
+the cursor, that the new rows have room for, before it pulls rows back. A saved cursor moves with its rows. Margins
+reset, tab stops follow the width, DECOM resets.
 
 The primary screen's saved cursor reflows with its text, by the rule of the live cursor: it goes where the next
 character would print. One past the last column is a pending wrap, and further right is the last column with no wrap
