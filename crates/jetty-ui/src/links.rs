@@ -12,10 +12,10 @@
 //! - [`LinkState::drop_hover`] forgets the hover, the pending request and the pointer's cell, so nothing
 //!   is asked again until the pointer moves. An update drops them too, so no underline lands on other
 //!   text and an answer computed before it can't make a hover: one that scrolls or resizes the
-//!   terminal, or that redraws a row under the hover's cells, a waiting file's cells or (with neither)
-//!   the pointer's whole row, with other text in those cells or as the start of another line. A
-//!   repaint that leaves their text alone (`watch`, a full-screen program), or changes only its style,
-//!   keeps them.
+//!   terminal, or that moves the start of a row under the hover's cells, a waiting file's cells or
+//!   (with neither) the pointer's whole row, redrawn or not, or redraws such a row with other text in
+//!   those cells. A repaint that leaves their text alone (`watch`, a full-screen program), or changes
+//!   only its style, keeps them.
 
 use jetty_platform::DesktopApp;
 use jetty_preview::FileFacts;
@@ -170,8 +170,8 @@ impl LinkState {
     }
 
     /// Drops the hover, the pending request, a file waiting on the worker and the pointer's cell
-    /// (the pointer left the pane, a row under the hover was redrawn, the view scrolled, the terminal
-    /// closed, a selection drag started). Returns whether a hover was shown.
+    /// (the pointer left the pane, the text under the hover changed or its rows moved, the view
+    /// scrolled, the terminal closed, a selection drag started). Returns whether a hover was shown.
     pub fn drop_hover(&mut self) -> bool {
         self.pending = None;
         self.waiting = None;

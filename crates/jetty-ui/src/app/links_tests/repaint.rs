@@ -243,25 +243,28 @@ fn a_waiting_file_partly_off_screen_is_dropped_by_a_change_on_its_visible_part()
     assert!(app.links.hover().is_none(), "its visible part changed");
     assert_eq!(requests(&app), []);
 
-    // Adversarial: the rows moved up under a pending request without a row redrawn, so the answer
-    // lies wholly below the grid. With no visible cells it is ignored, and the worker is not asked.
-    let mut below = super::app();
-    let text = facts(FileKind::Text, "text/plain");
-    let files = FakeFiles::with(&[(WRAPPED, Some(text))]);
-    below.link_worker = LinkWorker::inline(files.clone(), Arc::new(FakeDesktop::default()));
-    let lower = rows_from_line(&below, 10);
-    take(&mut below, lower);
-    below.move_to(at(&below, 72, 23));
-    let (id, asked) = one_request(&below);
-    assert_eq!(asked, p(72, 33));
-    let raised = rows_from_line(&below, 0);
-    take(&mut below, raised);
-    let link = LinkView::new(
-        vec![PosRange::new(p(70, 33), p(9, 34))],
-        file_target(WRAPPED, None),
-    );
-    answer(&mut below, id, Some(link));
-    below.flush_worker();
-    assert_eq!(files.calls(), 0, "the worker was not asked");
-    assert!(below.links.hover().is_none());
+    // Adversarial: the rows move up under a pending request without a row redrawn. The pointer's row
+    // now shows another line, so the move drops the request: its answer is ignored and the worker is
+    // not asked, both for an answer wholly below the grid and for one that reaches the rows now shown.
+    for (reach, range) in [
+        ("below the grid", PosRange::new(p(70, 33), p(9, 34))),
+        ("reaching row 23", PosRange::new(p(70, 23), p(9, 34))),
+    ] {
+        let mut below = super::app();
+        let text = facts(FileKind::Text, "text/plain");
+        let files = FakeFiles::with(&[(WRAPPED, Some(text))]);
+        below.link_worker = LinkWorker::inline(files.clone(), Arc::new(FakeDesktop::default()));
+        let lower = rows_from_line(&below, 10);
+        take(&mut below, lower);
+        below.move_to(at(&below, 72, 23));
+        let (id, asked) = one_request(&below);
+        assert_eq!(asked, p(72, 33));
+        let raised = rows_from_line(&below, 0);
+        take(&mut below, raised);
+        let link = LinkView::new(vec![range], file_target(WRAPPED, None));
+        answer(&mut below, id, Some(link));
+        below.flush_worker();
+        assert_eq!(files.calls(), 0, "{reach}: the worker was not asked");
+        assert!(below.links.hover().is_none(), "{reach}");
+    }
 }

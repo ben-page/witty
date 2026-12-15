@@ -10,11 +10,11 @@ use super::TermView;
 
 impl TermView {
     /// Whether update `u` (not applied yet: `self` still holds the state before it) leaves `cells`
-    /// (viewport cells) showing what they show now. Not when `u` brings a new size or viewport offset.
-    /// Otherwise, for each changed row that `cells` cover: not when its start moved (`u.row_starts`,
-    /// when it carries them), or when a covered cell's text (its base char plus zero-width chars)
-    /// differs. Style is not compared. Under a preedit overlay the real (saved) cells are compared,
-    /// never the preedit.
+    /// (viewport cells) showing what they show now. Not when `u` brings a new size or viewport offset,
+    /// nor when the start of any row that `cells` cover moved (`u.row_starts`, when it carries them),
+    /// redrawn or not. Otherwise, for each changed row that `cells` cover: not when a covered cell's
+    /// text (its base char plus zero-width chars) differs. Style is not compared. Under a preedit
+    /// overlay the real (saved) cells are compared, never the preedit.
     ///
     /// A method because it reuses the decode buffer: it allocates nothing once that has grown.
     #[must_use]
@@ -26,6 +26,20 @@ impl TermView {
         {
             return false;
         }
+        if let Some(starts) = &u.row_starts {
+            // Every covered row, redrawn or not: a row whose start moved shows another line.
+            let moved = cells
+                .iter()
+                .flat_map(|c| {
+                    (c.start.0..=c.end.0.min(rows.saturating_sub(1)))
+                        .filter(move |&row| c.cols_on_row(row, cols).is_some())
+                })
+                .map(usize::from)
+                .any(|row| starts.get(row) != self.row_starts.get(row));
+            if moved {
+                return false;
+            }
+        }
         let width = usize::from(cols);
         for r in &u.changed {
             if r.index >= rows {
@@ -36,11 +50,6 @@ impl TermView {
                 continue;
             }
             let index = usize::from(r.index);
-            if let Some(starts) = &u.row_starts
-                && starts.get(index) != self.row_starts.get(index)
-            {
-                return false;
-            }
             decode_row(r, cols, &mut self.scratch);
             let from = index * width;
             let Some(old) = self.grid.cells().get(from..from + width) else {

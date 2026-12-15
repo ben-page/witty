@@ -78,6 +78,26 @@ fn a_moved_row_start_is_a_change() {
 }
 
 #[test]
+fn a_moved_row_start_with_no_row_redrawn_is_a_change() {
+    let mut v = view_with(&ROWS);
+    let gh = cells(1, 1, 1, 2);
+    let line = |l: u64, o: u32| Pos::new(ScreenView::Primary, l, o);
+    // No row is redrawn, but the second row now starts another line: its text left with it.
+    let mut moved = next(&[]);
+    moved.row_starts = Some(vec![line(7, 0), line(8, 0), line(9, 0)]);
+    assert!(!v.cells_unchanged(&gh, &moved));
+    // Over two rows, the first moved.
+    let wrapped = cells(0, 3, 1, 1);
+    let mut first = next(&[]);
+    first.row_starts = Some(vec![line(6, 0), line(7, 5), line(8, 0)]);
+    assert!(!v.cells_unchanged(&wrapped, &first));
+    // A row they do not cover moved: not theirs to compare.
+    let mut other = next(&[]);
+    other.row_starts = Some(vec![line(7, 0), line(7, 5), line(9, 0)]);
+    assert!(v.cells_unchanged(&gh, &other));
+}
+
+#[test]
 fn a_new_size_or_offset_is_a_change() {
     let mut v = view_with(&ROWS);
     let gh = cells(1, 1, 1, 2);
