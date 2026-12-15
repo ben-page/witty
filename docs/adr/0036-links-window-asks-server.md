@@ -1,6 +1,6 @@
 # 0036. Links: the window asks the server; the engine keeps the folder per mark; file checks and opens run in the window's worker
 
-- Status: Accepted (2026-12-11); revised 2026-12-14 (#254, #410)
+- Status: Accepted (2026-12-11); revised 2026-12-14 (#254, #410); revised 2026-12-15 (#257, #264)
 - Date: 2026-12-09
 - Deciders: owner, Claude session
 
@@ -56,12 +56,13 @@ The forces:
   plain-text paths and `file://` URLs with an empty or local host are not links; URLs still are. The same programs
   on this machine's files (`docker build`, `kubectl apply`) keep their paths. A `file://` URL naming another host
   is a link that does not open.
-- **File checks and opens run on one worker thread per window.** The worker `stat`s and sniffs a file target before
-  the underline shows (cached 2 s; only an existing regular file or folder is a link; a FIFO or device is never
-  opened for reading), checks the file again before opening, runs `xdg-mime` with a 2 s deadline, and makes every
-  spawn. A helper past its deadline is killed with its process group, and its output is read with the same
-  deadline, so a child it left holding the pipe can't stall the worker. The render loop only sends jobs and reads
-  replies.
+- **File checks and opens run on the window's link worker, each on a thread of its own.** A hover's check runs on
+  the worker's `jetty-links` thread: it `stat`s and sniffs a file target before the underline shows (cached 2 s; only
+  an existing regular file or folder is a link; a FIFO or device is never opened for reading). An open runs on the
+  worker's `jetty-open` thread, which checks the file again before opening, so an open never waits behind a hover's
+  check stuck on a hung mount. The worker runs `xdg-mime` with a 2 s deadline and makes every spawn. A helper past
+  its deadline is killed with its process group, and its output is read with the same deadline, so a child it left
+  holding the pipe can't stall the worker. The render loop only sends jobs and reads replies.
 - **What opens is decided by `plan_open` in `jetty-platform`:** `[links] editor` (`auto` or a template); `auto` tries
   `$VISUAL`, `$EDITOR`, the desktop's text app when the editor table knows it, then the desktop opener. `$VISUAL`
   and `$EDITOR` come from the window's environment; when it has neither (a window started from the desktop, which
@@ -105,8 +106,9 @@ The forces:
 - Easier: quick-select hints (#65) can reuse the detector; previews (#155) reuse the worker, the file check and the
   arm state.
 - Easier: a remote client (#137) gets links unchanged: the server answers positions, the window checks its own files.
-- Harder: one local round trip per new cell under the pointer; the window's link state must drop a hover when its rows
-  are redrawn or scrolled.
+- Harder: one local round trip per new cell under the pointer; the window's link state must drop a hover when the
+  text under it changes (its base chars and zero-width chars; style is ignored), when its rows move, or when the
+  terminal scrolls, resizes or changes its viewport offset.
 - Harder: without `xdg-mime`, media never opens from a link, and text opens only through an editor. Text files on
   FAT or NTFS mounts (every execute bit set) need an editor.
 - Must do: the follow-ups filed from the plan (#253 to #264, #410), Windows and macOS openers (#435), the owner's
@@ -120,3 +122,12 @@ The forces:
   Why: the owner ruled (2026-12-14) that `[links] editor_in_tab` runs any template in a tab, and that a shell word
   anywhere in the template, followed by an option holding `c` or `C`, is refused, so `env sh -c …` and
   `sudo bash -lc …` are caught.
+- 2026-12-15 (#257, #264): opens have a thread of their own, and a hover outlives a repaint that leaves its text.
+  Replaced, in Decision, the "File checks and opens" bullet's first two sentences:
+  > File checks and opens run on one worker thread per window. The worker `stat`s and sniffs a file target before the underline shows (cached 2 s; only an existing regular file or folder is a link; a FIFO or device is never opened for reading), checks the file again before opening, runs `xdg-mime` with a 2 s deadline, and makes every spawn.
+
+  Why: an open waited behind a hover's file check stuck on a hung mount (#257); opens now run on `jetty-open`.
+  Replaced, in Consequences, the "Harder: one local round trip" item's last clause:
+  > the window's link state must drop a hover when its rows are redrawn or scrolled.
+
+  Why: `watch` and full-screen programs redraw rows with the same text, which disarmed a still pointer (#264).
