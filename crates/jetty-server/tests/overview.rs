@@ -1589,7 +1589,13 @@ const RENAMES: usize = 50;
 /// `Activity` message for each of its terminals, 64 bytes each, when its
 /// session lags) and below four of the notifications [`notify_then_title`]
 /// prints, so only a connection that reads nothing crosses it. (A message
-/// budget of two is crossed by a window that is merely slow.)
+/// budget of two is crossed by a window that is merely slow.) A window that
+/// reads is still not safe from it when it asks for many tabs at once: each
+/// new tab queues a counted `Show` of about 150 bytes, and a session thread
+/// starved by a loaded machine leaves 31 tabs' worth over the budget (#652).
+/// So the tests add tabs one at a time, each waiting for the view that shows
+/// it: a view is written only after every `Show` queued before it, so at most
+/// one tab's `Show`s wait.
 fn overflow_server() -> (
     TestServer,
     std::sync::Arc<ScriptedSpawner>,
@@ -1651,10 +1657,12 @@ fn an_overflowing_tray_reaches_the_helper() {
     let (mut a, ta) = attach(&server);
     let exit = launches.recv_timeout(LIVENESS).expect("first launch");
     let token = tokens.recv_timeout(LIVENESS).expect("its token");
-    for _ in 1..TABS {
+    // One tab at a time (see `overflow_server`).
+    let mut ws = a.wait_workspace(|w| w.tabs.len() == 1);
+    for n in 2..=TABS {
         a.send(&ClientMsg::NewTab { cwd_from: None });
+        ws = a.wait_workspace(|w| w.tabs.len() == n);
     }
-    let ws = a.wait_workspace(|w| w.tabs.len() == TABS);
 
     // The helper's own tray, that reads its first Overview, then nothing: big
     // Overviews leave its session stuck writing.
@@ -1717,10 +1725,12 @@ fn an_overflowing_window_starts_no_helper() {
     let first = view(1);
     let ta = leaves(&first.tabs[0])[0];
     let exit = launches.recv_timeout(LIVENESS).expect("first launch");
-    for _ in 1..TABS {
+    // One tab at a time (see `overflow_server`).
+    let mut ws = first;
+    for n in 2..=TABS {
         write_msg(&mut &stream, &ClientMsg::NewTab { cwd_from: None }).expect("tab");
+        ws = view(n);
     }
-    let ws = view(TABS);
     for tab in &ws.tabs {
         for i in 0..RENAMES {
             let rename = ClientMsg::RenameTab {
