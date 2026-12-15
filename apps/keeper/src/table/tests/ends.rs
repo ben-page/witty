@@ -177,28 +177,82 @@ fn an_orphan_exit_before_takeover_is_kept_for_the_next_server() {
     assert_eq!(t.take_ended(), vec![(T1, Some(4))]);
 }
 
-/// An upgrade that fails after its new server took the old one's terminals gives them back to the old one, which may
-/// have handed over already and exits 0 (`HandedOver`): its 0 does not mean it closed them, so it ends as a crash,
-/// restarted for them.
-#[test]
-fn a_clean_exit_after_a_failed_upgrade_gave_terminals_back_is_a_crash() {
-    let now = Instant::now();
+/// Servers 10 and 11 after an upgrade that failed once 11 had taken 10's terminals: they are 10's again, and 11 has
+/// exited.
+fn given_back() -> Table<&'static str> {
     let mut t = mid_upgrade();
     assert_eq!(t.take_terminals(10, 11).len(), 2);
     assert_eq!(t.end_takeover(false), Some((10, 11)));
     assert_eq!(
-        t.server_exited(11, now, live, ServerEnd::Crashed).decision,
+        t.server_exited(11, Instant::now(), live, ServerEnd::Crashed)
+            .decision,
         Decision::Wait,
         "10 runs"
     );
+    t
+}
+
+/// An upgrade that fails after its old server handed over gives the terminals back to it. Its exit says it handed over,
+/// not that it closed them, so it is restarted for them.
+#[test]
+fn a_handed_over_server_given_its_terminals_back_is_restarted_for_them() {
+    let mut t = given_back();
     assert_eq!(
-        t.server_exited(10, now, live, ServerEnd::Clean),
+        t.server_exited(10, Instant::now(), live, ServerEnd::HandedOver),
         Exited {
             decision: restart(),
             let_go: None
         }
     );
     assert_eq!(t.held(), vec![held(T1, 10, 100), held(T2, 10, 200)]);
+}
+
+/// A server that stopped meant to, whatever happened to it before: one that a failed upgrade gave its terminals back
+/// to, and that served on, lets go of them as any other does.
+#[test]
+fn a_clean_exit_after_a_failed_upgrade_lets_go_of_what_it_got_back() {
+    let mut t = given_back();
+    assert_eq!(
+        t.server_exited(10, Instant::now(), live, ServerEnd::Clean),
+        Exited {
+            decision: Decision::Exit,
+            let_go: Some(2)
+        }
+    );
+    assert!(t.is_empty());
+}
+
+/// A handover is no reason to restart by itself: the old server of an upgrade owns nothing once it handed over.
+#[test]
+fn a_handed_over_server_that_owns_nothing_is_not_restarted() {
+    let now = Instant::now();
+    let waits = Exited {
+        decision: Decision::Wait,
+        let_go: None,
+    };
+    let moved = vec![held(T1, 11, 100), held(T2, 11, 200)];
+    // It exits after the new server said it took over.
+    let mut t = mid_upgrade();
+    assert_eq!(t.take_terminals(10, 11).len(), 2);
+    assert_eq!(t.end_takeover(true), Some((10, 11)));
+    assert_eq!(t.server_exited(10, now, live, ServerEnd::HandedOver), waits);
+    assert_eq!(t.held(), moved);
+
+    // It exits before: the upgrade is still in progress.
+    let mut t = mid_upgrade();
+    assert_eq!(t.take_terminals(10, 11).len(), 2);
+    assert_eq!(t.server_exited(10, now, live, ServerEnd::HandedOver), waits);
+    assert_eq!(t.held(), moved);
+
+    // No other server runs, and nothing is held.
+    let mut t = started(10);
+    assert_eq!(
+        t.server_exited(10, now, live, ServerEnd::HandedOver),
+        Exited {
+            decision: Decision::Exit,
+            let_go: None
+        }
+    );
 }
 
 /// A failed upgrade that moved nothing gave nothing back: the old server's clean exit still lets go.

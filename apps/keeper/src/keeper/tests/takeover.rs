@@ -6,12 +6,13 @@
 
 use super::*;
 use jetty_platform::{SeqStream, recv_with_fds, send_with_fds};
+use jetty_protocol::keeper::SERVER_HANDED_OVER;
 
 /// A server started by its own starter and connected, which said `ServerInfo` with `build`.
-struct Started {
-    pid: u32,
-    starter: Peer,
-    server: Peer,
+pub(super) struct Started {
+    pub(super) pid: u32,
+    pub(super) starter: Peer,
+    pub(super) server: Peer,
 }
 
 impl Rig {
@@ -59,7 +60,7 @@ fn channel(out: Out) -> SeqStream {
 }
 
 /// An old server holding two terminals, and a new one that asked to take over and got its channel.
-fn paired(rig: &mut Rig) -> (Started, Started, [Program; 2]) {
+pub(super) fn paired(rig: &mut Rig) -> (Started, Started, [Program; 2]) {
     let old = rig.announced(1, "old");
     let programs = [
         rig.register(&old.server, 1, 500),
@@ -419,7 +420,8 @@ fn the_new_servers_result_reaches_its_starter_and_the_old_server_retires() {
         }]
     );
     // The old server exits as it should: nothing is restarted, and its programs' exits go to the new server.
-    assert_eq!(rig.exit(old.pid, Some(2), ChildExit::Code(0)), Flow::Go);
+    let handed_over = ChildExit::Code(SERVER_HANDED_OVER);
+    assert_eq!(rig.exit(old.pid, Some(2), handed_over), Flow::Go);
     assert_eq!(rig.procs.spawned().len(), 2, "restarted a server");
     assert_eq!(rig.reap(500, ChildExit::Code(3)), Flow::Go);
     assert_eq!(

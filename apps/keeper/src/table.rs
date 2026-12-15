@@ -30,16 +30,18 @@ pub const MAX_ENDED: usize = 64;
 
 /// How a server the keeper started ended.
 ///
-/// Only a server that stopped (`Served::Stopped`) or handed itself over in an upgrade (`Served::HandedOver`) exits
-/// with code 0 (`apps/server`'s `main.rs`); an abort exits 1, an error returns one, and a panic or a signal is never
-/// 0. So code 0 is `Clean`, and anything else `Crashed`. One exception, which [`Table::server_exited`] applies:
-/// `HandedOver` exits 0 with its terminals handed off, and an upgrade that fails after that gives them back to it
-/// ([`Table::end_takeover`]); its 0 does not mean it closed them, so it ends as `Crashed`.
+/// Its exit code says it (the list is in `apps/server`'s `main.rs`): only a server that stopped, or stepped aside for
+/// one already running, exits with 0, and only one that handed itself over in an upgrade with
+/// [`SERVER_HANDED_OVER`](jetty_protocol::keeper::SERVER_HANDED_OVER). Every other code, and a signal, is a crash.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ServerEnd {
     /// It exited with code 0: it meant to. It is never restarted, and what it still owned is let go.
     Clean,
-    /// Any other exit: a non-zero code or a signal. It is restarted for the terminals it left.
+    /// It handed itself over to a newer build's server, so it did not mean to end what it still owns: the terminals an
+    /// upgrade that failed afterwards gave back to it ([`Table::end_takeover`]). They are kept, and it is restarted for
+    /// them, as after a crash. After an upgrade that worked it owns nothing.
+    HandedOver,
+    /// Any other exit. It is restarted for the terminals it left.
     Crashed,
 }
 
@@ -48,8 +50,7 @@ pub enum ServerEnd {
 pub struct Exited {
     /// What the keeper does next.
     pub decision: Decision,
-    /// For an exit taken as [`ServerEnd::Clean`], how many terminals it let go; `None` for one taken as
-    /// [`ServerEnd::Crashed`], including a code 0 after a failed upgrade gave the server terminals back.
+    /// For a [`ServerEnd::Clean`] exit, how many terminals it let go; `None` for any other, which lets go of none.
     pub let_go: Option<usize>,
 }
 
@@ -82,7 +83,7 @@ pub enum Closed<H> {
 /// What the keeper does after a server it started has exited.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Decision {
-    /// Start a new server at once, with the command line and environment the one that crashed was started
+    /// Start a new server at once, with the command line and environment the one that exited was started
     /// with: it left terminals, or exits kept for the next server, which no other server can take now.
     Restart {
         /// The server executable.
@@ -122,9 +123,6 @@ struct Server {
     /// It is on its way out: the old server of an upgrade that worked, or the new one of an upgrade that failed.
     /// No later upgrade pairs with it.
     retiring: bool,
-    /// A failed upgrade gave terminals back to it: its exit 0 may follow its handover, so it ends as
-    /// [`ServerEnd::Crashed`] whatever its code.
-    given_back: bool,
 }
 
 impl Server {
@@ -250,7 +248,6 @@ impl<H> Table<H> {
                 seq,
                 info: None,
                 retiring: false,
-                given_back: false,
             },
         );
     }
@@ -322,21 +319,20 @@ impl<H> Table<H> {
         })
     }
 
-    /// Server `server` has exited at `now`, as `end` says: what the keeper does, and whether the exit was taken as
-    /// clean ([`Exited`]). In order:
+    /// Server `server` has exited at `now`, as `end` says: what the keeper does, and what a clean exit let go of
+    /// ([`Exited`]). In order:
     /// 1. In an upgrade, the old server's terminals go to the new one (which waits for them: no restart), and the
     ///    new server's exit ends the upgrade with everything left to the old one.
     /// 2. The programs it started are now the keeper's children.
     /// 3. A [`ServerEnd::Clean`] exit lets go of every terminal the server still owns: it meant to exit, and no
-    ///    server will ask for them. A server a failed upgrade gave terminals back to is `Crashed` whatever `end`
-    ///    says: `HandedOver` exits 0 with its terminals handed off, so its 0 does not mean it closed them.
+    ///    server will ask for them.
     /// 4. Every orphan whose program `ended` says has exited is dropped (one the dead server reaped but never
     ///    closed), and its end kept for the next server with no code.
     /// 5. With restarts stopped and no server left, nothing can take the terminals over: every one is let go, the
     ///    kept exits too, and the keeper exits.
-    /// 6. A clean exit is never restarted. A crashed server is restarted when it left terminals that no running
-    ///    server owns or exits kept for the next server, no other server runs and the budget has room. The keeper
-    ///    exits when nothing is held or kept and no server runs.
+    /// 6. A clean exit is never restarted. A server that crashed or handed over is restarted when there are terminals
+    ///    that no running server owns or exits kept for the next server, no other server runs and the budget has room.
+    ///    The keeper exits when nothing is held or kept and no server runs.
     pub fn server_exited(
         &mut self,
         server: u32,
@@ -344,12 +340,11 @@ impl<H> Table<H> {
         ended: impl Fn(&H) -> bool,
         end: ServerEnd,
     ) -> Exited {
-        let removed = self.servers.remove(&server);
-        let end = match &removed {
-            Some(s) if s.given_back => ServerEnd::Crashed,
-            _ => end,
-        };
-        let (start, seq) = removed.map(|s| (s.start, s.seq)).unzip();
+        let (start, seq) = self
+            .servers
+            .remove(&server)
+            .map(|s| (s.start, s.seq))
+            .unzip();
         match &self.takeover {
             Some(t) if t.new == server => {
                 self.end_takeover(false);

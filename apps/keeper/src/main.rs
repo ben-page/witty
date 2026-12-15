@@ -65,17 +65,18 @@
 //! terminals is decided once every message it sent before dying has been handled: once each of its connections has
 //! ended (at most 2 s), or, if it never had one accepted, 500 ms later. Then every terminal held whose program has
 //! exited (one the dead server reaped but never closed) is dropped, its end kept for the next server with no code.
-//! A server that exits with code 0 meant to (it stopped, or handed itself over): it is never restarted, and every
-//! terminal it still owns is let go (its program gets its hangup), the count logged. The one exception is a server a
-//! failed upgrade gave terminals back to: it may have exited 0 after handing them off, so its exit is taken as a
-//! crash. A server that crashed (any other exit) and left terminals held, or exits kept for the next server, is
-//! restarted at once, with the command line and environment it was started with, up to 3 times in 600 s; past
-//! that the terminals stay held for the next server started. An orphan's exit is sent to the server that took it
-//! over (`Exited`); one that exits while no running server owns it has its exit kept (the last 64) and told to the
-//! next server that takes the orphans (`Ended`; a server of an older version cannot be told, and the count is
-//! logged). `SIGTERM` (logout) stops restarts, and a pending `SIGTERM` is applied before any server's exit is
-//! decided; once it has come and no server runs (then, or when the last one exits), nothing can take the terminals
-//! over, so every one is let go (its program gets its hangup) and the kept exits are forgotten.
+//! A server that exits with code 0 meant to: it is never restarted, and every terminal it still owns is let go (its
+//! program gets its hangup), the count logged. One that exits with code 4 (`SERVER_HANDED_OVER`) handed itself over in
+//! an upgrade: it normally owns nothing by then, and if the upgrade failed after that, what it was given back is kept,
+//! as after a crash. A server that crashed (any other exit) or handed over, and left terminals held or exits kept for
+//! the next server with no other server running, is restarted at once, with the command line and environment it was
+//! started with, up to 3 times in 600 s; past that the terminals stay held for the next server started. An orphan's
+//! exit is sent to the server that took it over (`Exited`); one that exits while no running server owns it has its
+//! exit kept (the last 64) and told to the next server that takes the orphans (`Ended`; a server of an older version
+//! cannot be told, and the count is logged). `SIGTERM` (logout) stops restarts, and a pending `SIGTERM` is applied
+//! before any server's exit is decided; once it has come and no server runs (then, or when the last one exits),
+//! nothing can take the terminals over, so every one is let go (its program gets its hangup) and the kept exits are
+//! forgotten.
 //!
 //! The keeper exits 0, removing `keeper.sock`, once it holds no terminal, keeps no exit and runs no server: when its
 //! last server or orphan exits, when a start fails, on `SIGTERM` with no server running, and after its idle grace:

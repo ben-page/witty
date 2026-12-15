@@ -75,7 +75,7 @@ fn an_orphan_whose_program_exited_is_let_go_at_a_server_exit_and_its_end_kept() 
     );
 }
 
-/// A server that exits with code 0 (it stopped, or handed over) is not restarted, even with a terminal held: the
+/// A server that exits with code 0 (it stopped) is not restarted, even with a terminal held: the
 /// terminal is let go (its program gets its hangup), and the keeper, with nothing left, exits.
 #[test]
 fn a_clean_exit_with_a_terminal_held_lets_it_go_and_is_not_restarted() {

@@ -505,6 +505,7 @@ fn a_server_hello_from_a_process_the_keeper_did_not_start_is_refused() {
 
 mod env;
 mod exits;
+mod handed_over;
 mod list;
 mod logs;
 mod takeover;

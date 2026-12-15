@@ -6,7 +6,7 @@
 use std::time::{Duration, Instant};
 
 use jetty_platform::ChildExit;
-use jetty_protocol::keeper::FromKeeper;
+use jetty_protocol::keeper::{FromKeeper, SERVER_HANDED_OVER};
 
 use super::{Flow, Hold, Keeper, Processes};
 use crate::{Decision, OrphanExit, ServerEnd, Table};
@@ -24,7 +24,7 @@ pub const DECIDE_WAIT: Duration = Duration::from_secs(2);
 pub(super) struct Reaped {
     /// When it was reaped.
     at: Instant,
-    /// How it ended: code 0 is clean.
+    /// How it ended, by its exit code.
     end: ServerEnd,
 }
 
@@ -82,6 +82,7 @@ impl<H: Hold, P: Processes> Keeper<H, P> {
         }
         let end = match exit {
             ChildExit::Code(0) => ServerEnd::Clean,
+            ChildExit::Code(SERVER_HANDED_OVER) => ServerEnd::HandedOver,
             ChildExit::Code(_) | ChildExit::Signal(_) => ServerEnd::Crashed,
         };
         self.reaped.insert(pid, Reaped { at: now, end });
@@ -159,7 +160,7 @@ impl<H: Hold, P: Processes> Keeper<H, P> {
                 match self.procs.spawn(&exe, &args, &env, &log) {
                     Ok(new) => {
                         tracing::warn!(
-                            crashed = pid,
+                            exited = pid,
                             pid = new,
                             "restarted the server: it left terminals"
                         );
@@ -184,8 +185,8 @@ impl<H: Hold, P: Processes> Keeper<H, P> {
 /// Server `pid` has exited (as `end` says) at `now`: what to do. A `SIGTERM` waiting on `term` is applied first:
 /// `select!` picks among ready arms at random, so at logout the server's exit may be handled before the keeper's own
 /// `SIGTERM`, and that server must not be restarted. A clean exit lets go of what the server still owned, and is
-/// never restarted; orphans whose program has exited are dropped, their ends kept for the next server
-/// ([`Table::server_exited`]).
+/// never restarted; after a handover or a crash it stays held. Orphans whose program has exited are dropped, their
+/// ends kept for the next server ([`Table::server_exited`]).
 pub(super) fn decide_server_exit<H: Hold>(
     table: &mut Table<H>,
     term: &crossbeam_channel::Receiver<()>,
@@ -204,9 +205,9 @@ pub(super) fn decide_server_exit<H: Hold>(
             terminals = let_go,
             "a clean exit: not restarted, and the terminals it still owned are let go"
         ),
-        None if end == ServerEnd::Clean => tracing::info!(
+        None if end == ServerEnd::HandedOver => tracing::info!(
             server = pid,
-            "exit 0 after a failed upgrade gave terminals back: treated as a crash"
+            "it had handed over to a newer build's server; any terminal given back to it is kept"
         ),
         None => {}
     }
