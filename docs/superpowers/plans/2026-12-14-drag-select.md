@@ -367,3 +367,58 @@ argument; no sleeps); ADR-0006 (vocabulary).
     and land it with `scripts/land.sh`.
 - [ ] **Clean up:** remove the worktree and the `plan/drag-select` branch. Report the ledger, the counts and the
       issues filed, with Review Focus 5 marked NOT MEASURED.
+
+## Ledger of rulings
+
+Executed 2026-12-15 on `plan/drag-select`, from main c773aa6c, rebased onto 332015a2 before closing.
+
+**Task 0.**
+- Base gate at c773aa6c: red in `jetty-server` only, `an_overflowing_window_starts_no_helper` (eof, `tests/overview.rs:1680`), at load average ~40. Run alone it passed 5 of 5. Filed #654.
+- Drift f40bc55b..main on the plan's paths: none. Every cite was re-located within two lines of the plan's.
+- egui 0.38: `scroll_with_delta_animation`, `ScrollAnimation::none` and egui-winit's `is_copy_command = command_only() && C` hold as the plan says. The plan's `interact_pos` claim does not hold (R6).
+- Copy, measured: Ctrl+C with an activity selection gives a `CopyText` of the selection, and also sends `ClientMsg::Key` press and release (Ctrl) to the focused terminal. Ctrl+Shift+C gave no `CopyText` and sent nothing.
+
+**Gates.** Each task's full `scripts/check.sh` ran in a detached gate worktree at the task's head (R4), all exit 0:
+- t1: Passed 6586, Failed 0
+- t2: 6597 / 0
+- t3: 6607 / 0
+- t4: 6614 / 0
+- t5: 6622 / 0
+- t6: 6635 / 0
+- rebased head 0cbce163: 6667 / 0
+- fix-wave head: c7b79b52, 6670 / 0
+
+The t7 run is not counted: the rebased run checked out a new head in the same gate worktree while t7 was still running. The rebased run covers the same commits.
+
+**Rulings** (each: the ruling, why, and the cost if wrong):
+- R1. Task 4's held-below test holds at +32 pt (2 rows a frame) and the held-above test at ≥112 pt. Why: at +8 the rate is 0.8 rows a frame, so "grows every frame" cannot hold. Cost: test distances only.
+- R2. The closing task's helper fold edits `settings_dialog/tests/shortcuts.rs` despite the untouched list. Why: it is the owner's directive. Cost: a test import.
+- R3. We proceeded past the red base gate. Why: a load flake in jetty-server, filed as #654. Cost: none if the flake is real.
+- R4. Per-task full gates ran in a detached gate worktree with its own target directory, overlapping the next task. Why: an hour per gate under load. Cost: a failure is found one task later.
+- R5. `EDGE_MAX_DT = 0.25 s` (= 1 / `EDGE_MIN_RATE`), not 0.1. Why: with 0.1, every self-paced frame under 10 rows/s is clamped, so a held drag runs at about half its rate. Cost: a stalled frame scrolls up to 15 rows, not 6.
+- R6. egui 0.38 clears `interact_pos` the pass after `PointerGone` (`input_state/mod.rs:1136`). So both drags remember the last pointer position and read `interact_pos().or(last)`. Cost: one field each.
+- R7. Task 3's stop test holds 8 idle frames before asserting `repaint_delay` is MAX. Why: egui's own fades over the tab bar repaint for 5 frames. Cost: a longer test.
+- R8. The output's `ScrollArea` is `.animated(false)`. Why: egui applies an animated delta a pass late, losing the heights correction. The wheel is unaffected. Cost: a future animated `scroll_to` on the output would jump.
+- R9. MAX assertions start after one settle frame. Why: egui repaints an input frame and the frame after it by itself. Cost: one frame in tests.
+- R10. The output treats the panes as covered if they were covered at the frame's start or are now (a bool noted in `app/frame.rs`). Why: an Escape that closed the Overview also ended the selection behind it. Cost: in the frame a cover ends, that frame's input stays the cover's.
+- R11. `OutputCache::selected_text` checks the fetch number. Why: a refetch answered before the redraw then copies nothing, not wrong bytes. Cost: none.
+- R12. Select All also ends an activity selection, as select mode does, so the selection made last is the one copied. Cost: one line, if the owner disagrees.
+- R13. The Copy command copies through `set_clipboard`, as the terminal's copy does. Why: the same `CopyText`, and the text also survives an upgrade relaunch. Cost: none.
+- R14. Three things left as they are:
+  - the two remembered pointer positions stay separate;
+  - the `room` shadowing in `drag_head`;
+  - an Escape that leaves menu mode over the panes also ends an activity selection, as Escape does everywhere uncovered.
+
+  Cost: cosmetic.
+
+**Deviations accepted from the reviews:**
+- New test files kept under §1.3: `pointer_tests/edge_scroll.rs`, `output/tests/{edge_scroll,gaps}.rs`, `activity_tests/{selection,copy}.rs`.
+- The output's room checks have half a point of slack, so the rule rests at an end that f32 rounds an ulp short.
+- `window_facts().has_selection` counts only a non-empty, readable activity selection.
+- The multibyte cut test uses `"x"` + `"é"` × (`LINE_CUT_BYTES` + 10), because the plan's string made two identical chunks.
+
+**Follow-ups done before landing (from the final review):**
+- Select All ends a held selection drag, and a drag only re-heads its own terminal's selection.
+- A window focus loss ends an output's drag.
+- `docs/user/agents.md` names the output's edge auto-scroll.
+- The duplicated activity-selection test helpers in `shortcuts.rs` are folded into `activity_tests`.
