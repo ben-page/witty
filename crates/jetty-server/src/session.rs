@@ -1449,7 +1449,7 @@ mod tests {
 
         let state = SharedTerm::new(TermState::new(80, 24, 0));
         let (out_tx, inbox) = outbox(QueueBudget::default());
-        out_tx.show(Vec::new());
+        assert!(out_tx.show(Vec::new()));
         assert!(out_tx.msg(ServerMsg::notice("hi")));
         let (locked_tx, locked_rx) = bounded(0);
         let (release_tx, release_rx) = bounded::<()>(0);
@@ -1486,6 +1486,44 @@ mod tests {
             }
         });
         assert_eq!(deferred.len(), 1, "Show is deferred, not applied mid-push");
+        // Each item taken from the queue is uncounted, the deferred Show at its take.
+        assert_eq!(inbox.latest.queued_msgs(), 0, "messages drift");
+        assert_eq!(inbox.latest.queued_bytes(), 0, "bytes drift");
+    }
+
+    /// A `Show` the session takes as an event is uncounted, so a window that
+    /// changes what it shows many times is never over its budget for it.
+    #[test]
+    fn a_show_taken_as_an_event_is_uncounted() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join("s.sock");
+        let listener = listen_at(&path).expect("listen");
+        let _peer = connect_at(&path).expect("connect");
+        let stream = SharedStream::new(accept(&listener).expect("accept"));
+        let (out, inbox) = outbox(QueueBudget::default());
+        let (_ctl_tx, ctl_rx) = bounded(1);
+        let (wake_tx, wake_rx) = bounded(1);
+        let mut session = Session::new(
+            WindowId::from(1),
+            stream,
+            inbox,
+            ctl_rx,
+            wake_rx,
+            Arc::new(ClientDamage::new(wake_tx)),
+            Instant::now(),
+            Arc::new(KeyStamps::new(false)),
+            unbounded().0,
+        );
+        let t = TerminalId::from(4);
+        let state = SharedTerm::new(TermState::new(10, 3, 0));
+        assert!(out.show(vec![Shown { id: t, state }]));
+        assert_eq!(session.out.latest.queued_msgs(), 1, "counted while queued");
+        let event = session.next_event(Some(Duration::ZERO));
+        assert!(matches!(event, Event::Out(Ok(Outgoing::Show(_)))));
+        assert!(session.handle(event).expect("handled"));
+        assert!(session.visible.iter().any(|v| v.id == t), "shown");
+        assert_eq!(session.out.latest.queued_msgs(), 0, "messages drift");
+        assert_eq!(session.out.latest.queued_bytes(), 0, "bytes drift");
     }
 
     /// The latency trace: the update written after a key answers it, so the
