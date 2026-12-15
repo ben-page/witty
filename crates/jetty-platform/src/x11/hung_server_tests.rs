@@ -10,7 +10,8 @@ use x11rb::connection::Connection as _;
 use x11rb::protocol::xproto::{AtomEnum, ConnectionExt as _, PropMode};
 
 use super::fake_server::{Answer, FakeServer, bounded, target};
-use super::{Link, X_DEADLINE, X11Session, XDisplay, click_token_at, server_time_at};
+use super::session::{X11Session, XDisplay};
+use super::{Link, X_DEADLINE, click_token_at, server_time_at};
 use crate::keys::NoKeyTap;
 use crate::{ActivationToken, PlatformError};
 
