@@ -567,6 +567,7 @@ fn a_relaunch_the_worker_never_answers_fails_after_the_overlays_bound() {
             let _ = replies_tx.send(tx);
             Some(Box::new(Keeps(keeps)))
         }),
+        Box::new(|_| None),
     );
     let replies: Sender<Reply> = replies.recv().expect("the worker's reply sender");
     relaunching(&mut app, &fake, "x");

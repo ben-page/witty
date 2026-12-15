@@ -269,13 +269,15 @@ impl Executor for GivesBack {
     }
 }
 
-/// A worker whose lanes each give every job back, counting the calls in `calls`.
+/// A worker whose three lanes each give every job back, counting the calls in `calls`.
 fn giving_back(calls: &Arc<std::sync::atomic::AtomicUsize>) -> LinkWorker {
     let launch_calls = Arc::clone(calls);
     let links_calls = Arc::clone(calls);
+    let open_calls = Arc::clone(calls);
     LinkWorker::new(
         Box::new(move |_| Some(Box::new(GivesBack(links_calls)))),
         Box::new(move |_| Some(Box::new(GivesBack(launch_calls)))),
+        Box::new(move |_| Some(Box::new(GivesBack(open_calls)))),
     )
 }
 
@@ -283,31 +285,38 @@ fn giving_back(calls: &Arc<std::sync::atomic::AtomicUsize>) -> LinkWorker {
 fn a_job_the_executor_gives_back_fails_and_the_worker_stays_off() {
     let calls = Arc::new(std::sync::atomic::AtomicUsize::new(0));
     let mut worker = giving_back(&calls);
-    // The first job given back is a file check: no answer, and the worker is off.
+    // The first job given back is a file check: no answer, and its lane is off.
     worker.send(facts_job("/a.txt"));
     assert_eq!(worker.try_recv(), None, "a file check needs no answer");
     assert_eq!(calls.load(std::sync::atomic::Ordering::SeqCst), 1);
-    let open = Open::Url("https://a.example/".into());
-    worker.send(Job::Open {
-        open: open.clone(),
-        origin: Origin::Link,
-    });
-    assert_eq!(
-        worker.try_recv(),
-        Some(Reply::Opened {
-            open,
-            origin: Origin::Link,
-            result: Err(OpenFailure::Failed(
-                "Jetty's link worker is not running".into()
-            ))
-        })
-    );
-    assert_eq!(worker.try_recv(), None);
+    worker.send(facts_job("/b.txt"));
     assert_eq!(
         calls.load(std::sync::atomic::Ordering::SeqCst),
         1,
-        "the executor is never called again"
+        "the links executor is never called again"
     );
+    // An open is another lane's: its executor gives the job back, and the open fails.
+    let open = Open::Url("https://a.example/".into());
+    let failed = Reply::Opened {
+        open: open.clone(),
+        origin: Origin::Link,
+        result: Err(OpenFailure::Failed(
+            "Jetty's link worker is not running".into(),
+        )),
+    };
+    for expected_calls in [2, 2] {
+        worker.send(Job::Open {
+            open: open.clone(),
+            origin: Origin::Link,
+        });
+        assert_eq!(worker.try_recv(), Some(failed.clone()));
+        assert_eq!(
+            calls.load(std::sync::atomic::Ordering::SeqCst),
+            expected_calls,
+            "the open executor is called once, then never again"
+        );
+    }
+    assert_eq!(worker.try_recv(), None);
 }
 
 /// A recording port's calls, each with the name of the thread it ran on.

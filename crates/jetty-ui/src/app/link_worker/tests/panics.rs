@@ -3,7 +3,7 @@
 use super::launch::{OpenRecorder, a_launch, launch_job};
 use super::relaunch::{RelaunchRecorder, a_relaunch, relaunch_failed, relaunch_job};
 use super::screenshot::{SaveRecorder, save_job};
-use super::threads::launched;
+use super::threads::{launched, opened_ok};
 use super::*;
 
 // A job that panics (#542).
@@ -172,7 +172,7 @@ fn a_panic_with_no_text_is_still_answered_inline() {
 }
 
 /// A file reader that panics.
-struct PanickingFiles;
+pub(super) struct PanickingFiles;
 
 impl FileReader for PanickingFiles {
     fn facts(
@@ -191,15 +191,24 @@ impl FileReader for PanickingFiles {
 }
 
 #[test]
-fn a_file_check_that_panics_needs_no_answer_and_stops_the_worker() {
+fn a_file_check_that_panics_needs_no_answer_and_stops_its_lane() {
     let mut worker = LinkWorker::inline(Arc::new(PanickingFiles), Arc::new(FakeDesktop::default()));
     worker.send(facts_job("/a.txt"));
     assert_eq!(worker.try_recv(), None, "a file check needs no answer");
+    let save = SaveRecorder::working();
+    worker.send(save_job(&save));
+    assert_eq!(
+        worker.try_recv(),
+        Some(Reply::ScreenshotSaved {
+            result: Err(NOT_RUNNING.into()),
+        }),
+        "the links lane is off"
+    );
     worker.send(open_url_job("https://a.example/"));
     assert_eq!(
         worker.try_recv(),
-        Some(open_url_failed("https://a.example/", NOT_RUNNING)),
-        "the worker is off"
+        Some(opened_ok(Open::Url("https://a.example/".into()))),
+        "the open lane carries on"
     );
 }
 
@@ -246,15 +255,16 @@ fn a_login_shell_query_that_panics_answers_the_jobs_queued_behind_it() {
     );
     // Queued behind the query, which holds the links thread until the gate opens.
     let save = SaveRecorder::working();
+    let wait = Duration::from_secs(10);
     worker.send(open_url_job("https://a.example/"));
+    assert_eq!(
+        worker.recv_timeout(wait),
+        Some(opened_ok(Open::Url("https://a.example/".into()))),
+        "an open does not wait for the query"
+    );
     worker.send(facts_job("/a.txt"));
     worker.send(save_job(&save));
     gate_tx.send(()).expect("the gate");
-    let wait = Duration::from_secs(10);
-    assert_eq!(
-        worker.recv_timeout(wait),
-        Some(open_url_failed("https://a.example/", NOT_RUNNING))
-    );
     assert_eq!(
         worker.recv_timeout(wait),
         Some(Reply::ScreenshotSaved {
@@ -262,11 +272,19 @@ fn a_login_shell_query_that_panics_answers_the_jobs_queued_behind_it() {
         }),
         "the file check needs no answer; the save gets its own"
     );
+    worker.send(save_job(&save));
+    assert_eq!(
+        worker.recv_timeout(wait),
+        Some(Reply::ScreenshotSaved {
+            result: Err(NOT_RUNNING.into()),
+        }),
+        "the links thread is off"
+    );
     worker.send(open_url_job("https://b.example/"));
     assert_eq!(
         worker.recv_timeout(wait),
-        Some(open_url_failed("https://b.example/", NOT_RUNNING)),
-        "the links thread is off"
+        Some(opened_ok(Open::Url("https://b.example/".into()))),
+        "the open thread carries on"
     );
     let open = OpenRecorder::working();
     worker.send(launch_job(&open));

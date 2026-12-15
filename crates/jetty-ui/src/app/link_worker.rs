@@ -1,17 +1,22 @@
-//! The window's link worker: two threads that do what links need from the file system and the desktop, and start
+//! The window's link worker: three threads that do what links need from the file system and the desktop, and start
 //! the window's processes, so none of it runs on the UI thread. Each [`Job`] runs on one of them ([`Lane`]):
 //!
-//! - `jetty-links` checks and sniffs files (through a [`FileReader`], cached by path for
+//! - `jetty-links` checks and sniffs the files a hover asks about (through a [`FileReader`], cached by path for
 //!   [`FACTS_TTL`](worker_core::FACTS_TTL)), names the desktop's apps (through a [`Desktop`]: the default `text/plain`
-//!   app once, a media type's default app once per type), makes every `Desktop` call and saves the `--screenshot`
-//!   image. Before any job it may ask the login shell for `$VISUAL` and `$EDITOR`, and a file check on a slow mount
-//!   holds every job behind it.
+//!   app and a media type's default app, each asked again after [`APPS_TTL`](worker_core::APPS_TTL)) and saves the
+//!   `--screenshot` image. Before any job it may ask the login shell for `$VISUAL` and `$EDITOR`, and a file check on
+//!   a slow mount holds the jobs behind it.
+//! - `jetty-open` runs the opens ([`Job::Open`]): their file re-check and their `Desktop` calls. It has its own core
+//!   and never asks the login shell, so an open waits behind neither a hover's file check nor the shell. It waits
+//!   behind an earlier open, in the order sent; only an open whose own file sits on a hung mount holds the opens
+//!   after it.
 //! - `jetty-launch` runs the jobs that start or become a process: a new window's process ([`Job::Launch`]) and an
 //!   upgrade's relaunch ([`Job::Relaunch`]). So neither waits behind the login shell or a file check, and one thread
 //!   keeps them in the order sent.
 //!
-//! Jobs on different threads are not ordered against each other: a relaunch can overtake an open or a screenshot save
-//! still waiting on `jetty-links`, and its `exec` then ends the window before they run.
+//! Jobs on different threads are not ordered against each other: a relaunch can overtake an open still waiting on
+//! `jetty-open` or a screenshot save still waiting on `jetty-links`, and its `exec` then ends the window before they
+//! run.
 //!
 //! The window sends jobs and drains [`Reply`]s each frame, from the one channel both threads answer on; each thread
 //! wakes the window after each reply. Opening a link or the user guides is a [`Job::Open`], and its outcome comes back
@@ -29,7 +34,7 @@
 //! A worker hands each job to its lane's [`Executor`]: in production a thread, and in tests one that runs
 //! the job when it is sent (see [`inline`](LinkWorker::inline)), so its reply waits in the channel
 //! and a test drains it deterministically. An executor that gives a job back, or none at all,
-//! turns its lane off; the other lane runs on.
+//! turns its lane off; the other lanes run on.
 //!
 //! A job that panics is answered with its failure, naming the panic, and stops its thread (logged): its state may be
 //! broken. The jobs already handed to that thread are answered as not run, and so is every later job of its lane, as
@@ -245,6 +250,8 @@ pub(super) struct LinkWorker {
     links: Option<Box<dyn Executor>>,
     /// The `Launch` lane's executor; `None` as for `links`.
     launch: Option<Box<dyn Executor>>,
+    /// The `Open` lane's executor; `None` as for `links`, but its opens fail.
+    open: Option<Box<dyn Executor>>,
     replies: Receiver<Reply>,
     /// Answers a job no executor runs (an open's, a relaunch's, a launch's or a screenshot save's failure), so the
     /// window still hears of it.
@@ -255,27 +262,29 @@ pub(super) struct LinkWorker {
 pub(super) type Start<'a> = Box<dyn FnOnce(Sender<Reply>) -> Option<Box<dyn Executor>> + 'a>;
 
 impl LinkWorker {
-    /// A worker whose `Links` jobs run on what `links` builds and whose `Launch` jobs run on what `launch` builds
-    /// ([`Lane`]). A lane whose start returns `None` is off.
-    pub(super) fn new(links: Start<'_>, launch: Start<'_>) -> Self {
+    /// A worker whose `Links` jobs run on what `links` builds, its `Launch` jobs on what `launch` builds and its
+    /// `Open` jobs on what `open` builds ([`Lane`]). A lane whose start returns `None` is off.
+    pub(super) fn new(links: Start<'_>, launch: Start<'_>, open: Start<'_>) -> Self {
         let (not_run, replies) = unbounded();
         Self {
             links: links(not_run.clone()),
             launch: launch(not_run.clone()),
+            open: open(not_run.clone()),
             replies,
             not_run,
         }
     }
 
-    /// A worker with neither lane running: every job that needs an answer fails at once (tests only).
+    /// A worker with no lane running: every job that needs an answer fails at once (tests only).
     #[cfg(test)]
     pub(super) fn off() -> Self {
-        Self::new(Box::new(|_| None), Box::new(|_| None))
+        Self::new(Box::new(|_| None), Box::new(|_| None), Box::new(|_| None))
     }
 
-    /// Starts the worker's two threads, `jetty-links` and `jetty-launch`; `wake` runs after each reply (a repaint
-    /// request). A thread that cannot start leaves its lane off (logged): with no `jetty-links`, file links never
-    /// hover, and opens and screenshot saves fail; with no `jetty-launch`, launches and relaunches fail.
+    /// Starts the worker's three threads, `jetty-links`, `jetty-launch` and `jetty-open`; `wake` runs after each
+    /// reply (a repaint request). A thread that cannot start leaves its lane off (logged): with no `jetty-links`,
+    /// file links never hover and screenshot saves fail; with no `jetty-launch`, launches and relaunches fail; with
+    /// no `jetty-open`, opens fail.
     ///
     /// With `ask_login_shell` (the window's own environment has neither `$VISUAL` nor `$EDITOR`),
     /// `jetty-links` first asks the login shell for them ([`Desktop::login_shell_editor`]), and text
@@ -287,15 +296,19 @@ impl LinkWorker {
         wake: impl Fn() + Send + Sync + 'static,
     ) -> Self {
         let wake: Arc<dyn Fn() + Send + Sync> = Arc::new(wake);
-        // The launch thread's jobs use neither port: its core only runs them.
+        // The launch thread's jobs use neither port: its core only runs them. The open thread never asks the login
+        // shell: only a hover's facts carry its answer.
         let launch_core = WorkerCore::new(Arc::clone(&files), Arc::clone(&desktop), false);
+        let open_core = WorkerCore::new(Arc::clone(&files), Arc::clone(&desktop), false);
         let links_core = WorkerCore::new(files, desktop, ask_login_shell);
         let launch_wake = Arc::clone(&wake);
+        let open_wake = Arc::clone(&wake);
         Self::new(
             Box::new(move |replies| spawn_thread("jetty-links", links_core, replies, wake)),
             Box::new(move |replies| {
                 spawn_thread("jetty-launch", launch_core, replies, launch_wake)
             }),
+            Box::new(move |replies| spawn_thread("jetty-open", open_core, replies, open_wake)),
         )
     }
 
@@ -307,6 +320,7 @@ impl LinkWorker {
         let executor = match lane {
             Lane::Links => &mut self.links,
             Lane::Launch => &mut self.launch,
+            Lane::Open => &mut self.open,
         };
         let unsent = match executor.as_mut() {
             Some(running) => running.run(job).err().inspect(|_| {

@@ -117,6 +117,7 @@ impl LinkWorker {
         ask_login_shell: bool,
     ) -> Self {
         let launch_core = WorkerCore::new(Arc::clone(&files), Arc::clone(&desktop), false);
+        let open_core = WorkerCore::new(Arc::clone(&files), Arc::clone(&desktop), false);
         let links_core = WorkerCore::new(files, desktop, ask_login_shell);
         Self::new(
             Box::new(|replies| {
@@ -131,10 +132,16 @@ impl LinkWorker {
                     replies,
                 }))
             }),
+            Box::new(|replies| {
+                Some(Box::new(InlineExecutor {
+                    core: Some(open_core),
+                    replies,
+                }))
+            }),
         )
     }
 
-    /// A worker whose jobs, of both lanes, wait in one queue until the test runs them through the returned
+    /// A worker whose jobs, of all lanes, wait in one queue until the test runs them through the returned
     /// [`HeldJobs`], oldest first (tests only). The lanes share one core, so a job that panics stops both; see
     /// [`held_apart`](Self::held_apart) for a worker whose lanes stop apart, as the threads do.
     pub(in crate::app) fn held(
@@ -146,27 +153,32 @@ impl LinkWorker {
         let worker = Self {
             links: Some(Box::new(held.clone())),
             launch: Some(Box::new(held.clone())),
+            open: Some(Box::new(held.clone())),
             replies,
             not_run,
         };
         (worker, held)
     }
 
-    /// A [`held`](Self::held) worker with a queue per lane: the `Links` jobs', then the `Launch` jobs' (tests only).
+    /// A [`held`](Self::held) worker with a queue per lane: the `Links` jobs', the `Launch` jobs', then the `Open`
+    /// jobs' (tests only).
     pub(in crate::app) fn held_apart(
         files: Arc<dyn FileReader>,
         desktop: Arc<dyn Desktop>,
-    ) -> (Self, HeldJobs, HeldJobs) {
+    ) -> (Self, HeldJobs, HeldJobs, HeldJobs) {
         let (not_run, replies) = unbounded();
         let launch_core = WorkerCore::new(Arc::clone(&files), Arc::clone(&desktop), false);
+        let open_core = WorkerCore::new(Arc::clone(&files), Arc::clone(&desktop), false);
         let links = HeldJobs::new(WorkerCore::new(files, desktop, false), not_run.clone());
         let launch = HeldJobs::new(launch_core, not_run.clone());
+        let open = HeldJobs::new(open_core, not_run.clone());
         let worker = Self {
             links: Some(Box::new(links.clone())),
             launch: Some(Box::new(launch.clone())),
+            open: Some(Box::new(open.clone())),
             replies,
             not_run,
         };
-        (worker, links, launch)
+        (worker, links, launch, open)
     }
 }

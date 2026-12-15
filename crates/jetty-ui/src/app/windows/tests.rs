@@ -581,13 +581,14 @@ fn a_launch_is_answered_while_a_file_job_waits() {
     let (open, opened) = recording_open(None);
     let mut app = app_in(WindowMode::Window);
     app.open_window = open;
-    let (worker, links, launch) =
+    let (worker, links, launch, opens) =
         LinkWorker::held_apart(FakeFiles::with(&[]), Arc::new(FakeDesktop::default()));
     app.link_worker = worker;
-    // The links thread is stuck on an open (or the login shell, or a file on a hung mount).
-    app.link_worker.send(Job::Open {
-        open: Open::Url("https://a.example/".into()),
-        origin: Origin::Link,
+    // The links thread is stuck on a file on a hung mount (or the login shell).
+    app.link_worker.send(Job::Facts {
+        term: TerminalId::from(1),
+        request: 1,
+        path: "/hung/x".into(),
     });
     send_launch(&mut app, ws(3));
     assert!(launch.run_next(), "the launch waits on its own thread");
@@ -595,7 +596,11 @@ fn a_launch_is_answered_while_a_file_job_waits() {
     assert_eq!(launches(&opened), [(ws(3), Some("tok".to_owned()))]);
     assert_eq!(app.windows.in_flight, 0, "answered");
     assert!(!launch.run_next(), "nothing else went to the launch thread");
-    assert!(links.run_next(), "the open still waits on the links thread");
+    assert!(!opens.run_next(), "nothing went to the open thread");
+    assert!(
+        links.run_next(),
+        "the file check still waits on the links thread"
+    );
 }
 
 #[test]
@@ -640,6 +645,7 @@ fn the_exit_wait_skips_other_replies() {
             replies = Some(tx);
             Some(Box::new(Keeps))
         }),
+        Box::new(|_| Some(Box::new(Keeps))),
     );
     let replies = replies.expect("the worker's reply sender");
     send_launch(&mut app, ws(3));
