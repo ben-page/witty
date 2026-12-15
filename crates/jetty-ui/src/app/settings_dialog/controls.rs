@@ -6,7 +6,8 @@
 //! returning a value only when the user picked one. The Menu shortcut keys
 //! row's own rule is [`super::menu_keys`]'s. The rows the writer checks
 //! against `[keys]`, `[[profiles]]` and `[menus]` (Menu shortcut keys, Default
-//! profile) are read-only while any has an error ([`RowCtx::locks`]).
+//! profile) are read-only while any has an error ([`RowCtx::locks`]). The
+//! kinds that take a few lines are drawn by [`kinds`].
 
 use std::borrow::Cow;
 
@@ -17,14 +18,14 @@ use egui::{
 use jetty_config::{Entry, Kind, SettingValue};
 use jetty_render::FontFamilies;
 
+use self::kinds::{choice_value, field_value, font_value, number_value};
 use super::draw::RADIUS;
-use super::drop_down::{drop_down, names};
-use super::editors::{font_list, text_field};
+use super::drop_down::names;
+use super::editors::font_list;
 use super::menu_keys::MenuKeys;
-use super::numbers::{float_value, int_value, slider_value};
 use crate::chrome::{ChromeColors, EDGE_W};
 use crate::settings_dialog::draft::Draft;
-use crate::settings_dialog::field_text::{FieldTexts, has_field_text, parse_entry_text};
+use crate::settings_dialog::field_text::{FieldTexts, has_field_text};
 use crate::settings_dialog::shortcuts::MENU_CHORD_MODIFIERS;
 
 /// Width of a free-text setting's field, in points.
@@ -48,6 +49,7 @@ const LOCKED_ROWS: [&str; 2] = [MENU_CHORD_MODIFIERS, "default_profile"];
 /// A locked row's hint.
 const LOCKED_HINT: &str = "Not editable while [keys], [[profiles]] or [menus] has an error";
 
+mod kinds;
 #[cfg(test)]
 mod tests;
 
@@ -99,66 +101,12 @@ pub(super) fn control(ui: &mut Ui, e: &'static Entry, cx: &mut RowCtx<'_>) -> bo
                 .changed()
                 .then_some(SettingValue::Bool(on))
         }
-        (Kind::Choice(choices), SettingValue::Str(now)) if choices.len() <= 3 => {
-            segmented(ui, choices, now, None, chrome).map(|v| SettingValue::Str(v.to_owned()))
-        }
         (Kind::Choice(choices), SettingValue::Str(now)) => {
-            let shown = choices
-                .iter()
-                .find(|(v, _)| v == now)
-                .map_or(now.as_str(), |(_, name)| name);
-            drop_down(ui, e.key, shown, chrome, |ui| {
-                let mut picked = None;
-                for (v, name) in choices {
-                    if ui.selectable_label(v == now, *name).clicked() {
-                        picked = Some(SettingValue::Str((*v).to_owned()));
-                    }
-                }
-                picked
-            })
+            choice_value(ui, e, choices, now, chrome)
         }
-        (
-            Kind::Int {
-                min,
-                max,
-                step,
-                unit,
-            },
-            SettingValue::Int(n),
-        ) => int_value(ui, *n, (min, max, step), unit, chrome),
-        (
-            Kind::Float {
-                min,
-                max,
-                step,
-                percent,
-                slider,
-            },
-            SettingValue::Float(v),
-        ) => {
-            if slider {
-                slider_value(ui, *v, (min, max, step), chrome)
-            } else {
-                float_value(ui, *v, (min, max, step), percent, chrome)
-            }
-        }
+        (Kind::Int { .. } | Kind::Float { .. }, _) => number_value(ui, e.kind, &value, chrome),
         (Kind::Font { monospace, empty }, SettingValue::Str(now)) => {
-            let list = if monospace {
-                &cx.fonts.monospace
-            } else {
-                &cx.fonts.all
-            };
-            names(
-                ui,
-                e.key,
-                now,
-                empty.unwrap_or(SYSTEM_DEFAULT),
-                // The font the empty choice names is not offered again.
-                list.iter()
-                    .map(String::as_str)
-                    .filter(move |n| Some(*n) != empty),
-                chrome,
-            )
+            font_value(ui, e, (monospace, empty), now, cx)
         }
         (Kind::Profile, SettingValue::Str(now)) => profile_value(ui, e, now, cx),
         (Kind::Text { max_bytes }, SettingValue::Str(now)) => {
@@ -170,14 +118,7 @@ pub(super) fn control(ui: &mut Ui, e: &'static Entry, cx: &mut RowCtx<'_>) -> bo
             ui.add_enabled_ui(enabled, |ui| flags_value(ui, flags, now, chrome))
                 .inner
         }
-        (k, _) if has_field_text(k) => {
-            let placeholder = placeholder(e.kind, cx.login_shell);
-            let field = cx.fields.field(e, &value);
-            let salt = ("jetty-settings", e.key);
-            text_field(ui, salt, field, &placeholder, chrome, |t| {
-                parse_entry_text(e, t)
-            })
-        }
+        (k, _) if has_field_text(k) => field_value(ui, e, &value, cx),
         _ => None,
     };
     match picked {
