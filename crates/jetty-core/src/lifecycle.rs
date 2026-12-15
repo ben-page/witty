@@ -493,7 +493,7 @@ impl Model {
 
     /// Ends one terminal; returns whether it existed. `record` adds it to Recently closed; a terminal that never
     /// started passes `false`.
-    pub(super) fn end_one(
+    fn end_one(
         &mut self,
         t: TerminalId,
         now_unix: UnixSeconds,
