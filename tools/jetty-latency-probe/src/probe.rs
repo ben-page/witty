@@ -383,11 +383,14 @@ impl<S: FrameSource, K: Keyboard, C: Clock> Probe<'_, S, K, C> {
             } else {
                 timeouts_in_a_row + 1
             };
+            samples.push(TimedSample { injected, seen });
             let limit = self.config.max_consecutive_timeouts;
             if limit > 0 && timeouts_in_a_row >= limit {
-                return Err(ProbeError::TargetUnresponsive(timeouts_in_a_row));
+                return Err(ProbeError::TargetUnresponsive {
+                    timeouts: timeouts_in_a_row,
+                    samples,
+                });
             }
-            samples.push(TimedSample { injected, seen });
         }
         Ok(samples)
     }

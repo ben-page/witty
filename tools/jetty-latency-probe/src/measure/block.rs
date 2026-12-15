@@ -152,6 +152,15 @@ impl<S: FrameSource, K: Keyboard, C: Clock, R: Rng> Ports<'_, S, K, C, R> {
         // calibration and teardown drops are not the sampling's.
         let evicted_before = probe.source.evicted_frames();
         let timed = match probe.sample_timed(calibrated, self.rng, &mut alive) {
+            Err(ProbeError::TargetUnresponsive { timeouts, samples }) => {
+                // The samples taken before the stall are still a result:
+                // they reach the trace and the progress report.
+                report_samples(self.clock, &mut *self.progress, running, label, &samples);
+                return Err(probe_error(ProbeError::TargetUnresponsive {
+                    timeouts,
+                    samples,
+                }));
+            }
             Err(ProbeError::TargetGone) => {
                 // `alive` said so, so it kept the reason; the fallback only
                 // keeps the stop honest if it ever did not.
@@ -162,19 +171,7 @@ impl<S: FrameSource, K: Keyboard, C: Clock, R: Rng> Ports<'_, S, K, C, R> {
             other => other.map_err(probe_error)?,
         };
         let evicted = probe.source.evicted_frames().saturating_sub(evicted_before);
-        let samples: Vec<Option<Duration>> = timed.iter().map(TimedSample::latency).collect();
-        // After sampling, so writing the log never delays a key.
-        let anchors: Vec<SampleTimes> = timed.iter().map(|t| self.clock.sample(t)).collect();
-        if let Err(error) = running.record_samples(&anchors) {
-            (self.progress)(Progress::NotSaved {
-                label,
-                error: &error,
-            });
-        }
-        (self.progress)(Progress::Sampled {
-            label,
-            samples: &samples,
-        });
+        let samples = report_samples(self.clock, &mut *self.progress, running, label, &timed);
         Ok(BlockResult {
             region,
             samples,
@@ -183,5 +180,31 @@ impl<S: FrameSource, K: Keyboard, C: Clock, R: Rng> Ports<'_, S, K, C, R> {
     }
 }
 
+/// Records `timed` in the target's trace, reports it as sampled and returns
+/// the latencies. Runs after sampling, so writing the log never delays a key.
+fn report_samples<A: Alive>(
+    clock: MonotonicNs,
+    progress: &mut dyn FnMut(Progress<'_>),
+    running: &mut A,
+    label: &str,
+    timed: &[TimedSample],
+) -> Vec<Option<Duration>> {
+    let samples: Vec<Option<Duration>> = timed.iter().map(TimedSample::latency).collect();
+    let anchors: Vec<SampleTimes> = timed.iter().map(|t| clock.sample(t)).collect();
+    if let Err(error) = running.record_samples(&anchors) {
+        progress(Progress::NotSaved {
+            label,
+            error: &error,
+        });
+    }
+    progress(Progress::Sampled {
+        label,
+        samples: &samples,
+    });
+    samples
+}
+
+#[cfg(test)]
+mod stop_tests;
 #[cfg(test)]
 mod tests;

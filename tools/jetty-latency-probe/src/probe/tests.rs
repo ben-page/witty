@@ -105,7 +105,13 @@ fn only_failures_after_which_the_target_reacted_allow_typing_again() {
             .target_reacted()
     );
     assert!(!ProbeError::TargetGone.target_reacted());
-    assert!(!ProbeError::TargetUnresponsive(5).target_reacted());
+    assert!(
+        !ProbeError::TargetUnresponsive {
+            timeouts: 5,
+            samples: Vec::new()
+        }
+        .target_reacted()
+    );
 }
 
 #[test]
@@ -254,7 +260,7 @@ fn unresponsive_target_stops_typing() {
     assert_eq!(n, 5);
     assert!(matches!(
         probe.sample(region, &mut rng()),
-        Err(ProbeError::TargetUnresponsive(5))
+        Err(ProbeError::TargetUnresponsive { timeouts: 5, .. })
     ));
     assert_eq!(screen.borrow().log.len(), 6 + n);
 }
@@ -336,10 +342,13 @@ fn consecutive_timeouts_at_limit_stop_sampling() {
             ..config(9)
         },
     };
-    assert!(matches!(
-        probe.sample(Calibrated::assumed(SPOT), &mut rng()),
-        Err(ProbeError::TargetUnresponsive(3))
-    ));
+    let Err(ProbeError::TargetUnresponsive { timeouts, samples }) =
+        probe.sample_timed(Calibrated::assumed(SPOT), &mut rng(), &mut || true)
+    else {
+        panic!("expected TargetUnresponsive");
+    };
+    assert_eq!(timeouts, 3);
+    assert_eq!(samples.len(), 5);
     assert_eq!(screen.borrow().log.len(), 5);
 }
 

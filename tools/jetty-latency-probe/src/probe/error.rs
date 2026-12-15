@@ -8,6 +8,7 @@ use pipewire::spa::buffer::DataType;
 use pipewire::spa::param::video::VideoFormat;
 
 use crate::frame::Region;
+use crate::probe::TimedSample;
 
 #[cfg(doc)]
 use super::{Probe, ProbeConfig};
@@ -55,8 +56,17 @@ pub enum ProbeError {
     Cancelled,
     /// This many samples in a row timed out
     /// ([`ProbeConfig::max_consecutive_timeouts`]); typing stopped.
-    #[error("target stopped responding: {0} consecutive samples timed out; stopped typing")]
-    TargetUnresponsive(usize),
+    #[error(
+        "target stopped responding: {timeouts} consecutive samples timed out after {} samples; \
+         stopped typing",
+        samples.len()
+    )]
+    TargetUnresponsive {
+        /// The timeouts in a row that ended the run.
+        timeouts: usize,
+        /// Every sample taken, the last timeout included.
+        samples: Vec<TimedSample>,
+    },
     /// The liveness guard given to [`Probe::sample_while`] reported the
     /// target gone; typing stopped before the next key.
     #[error("target is gone; stopped typing")]

@@ -71,6 +71,9 @@ pub struct FakeScreen {
     /// `(tap index, flag)`: that tap sets `flag` after it is typed, like a
     /// cancel arriving mid-run.
     pub cancel_at_tap: Option<(usize, Arc<AtomicBool>)>,
+    /// Taps at this index and later show nothing: the target stopped
+    /// answering.
+    pub dead_after: Option<usize>,
     /// Every key tapped, in order.
     pub log: Vec<Key>,
     shown: Frame,
@@ -95,6 +98,7 @@ impl FakeScreen {
             noise: false,
             ticking: false,
             cancel_at_tap: None,
+            dead_after: None,
             log: Vec::new(),
             shown: Frame {
                 width: WIDTH,
@@ -168,6 +172,9 @@ impl FakeScreen {
             None => now,
         };
         self.last_t0 = t0;
+        if self.dead_after.is_some_and(|dead| index >= dead) {
+            return t0;
+        }
         let spot = self.spots[(index / 2) % self.spots.len()];
         if self.stale_taps.contains(&index) {
             self.pending.push_back(Change {
