@@ -48,8 +48,8 @@ pub(crate) enum KeeperStartError {
 /// Asks the keeper (started first if none runs, [`ensure_keeper`]) to start this executable as
 /// `jetty-server --foreground --keeper` with [`child_args`], this process's whole environment and `log`
 /// ([`start_request`]), then waits for that server as [`wait_for_start`] does: until it answers on the server socket
-/// in `runtime`, or the keeper says it exited (`ServerExited`). The whole start, the keeper's included, ends at `deadline`; a start the keeper has
-/// not answered by then is a server still starting.
+/// in `runtime`, or the keeper says it exited (`ServerExited`). The whole start, the keeper's included, ends at
+/// `deadline`; a start the keeper has not answered by then is a server still starting.
 ///
 /// # Errors
 /// See [`KeeperStartError`].
@@ -123,7 +123,9 @@ pub(crate) fn start_server(
 /// a small environment still starts. Both starters, the usual one and the upgrade's, send it.
 ///
 /// # Errors
-/// The environment cannot be encoded for the memory file: it is over `KEEPER_MAX_ENV`.
+/// The environment cannot be encoded for the memory file: it is over `KEEPER_MAX_ENV`. Or no memory file could be
+/// made and the start is over `KEEPER_MAX_PACKET` without one: the error names both, so the starter's line gives the
+/// memory file's failure, not only the packet's size.
 pub(crate) fn start_request(
     proto: u32,
     exe: Vec<u8>,
@@ -131,14 +133,24 @@ pub(crate) fn start_request(
     env: Environment,
     log: Vec<u8>,
 ) -> anyhow::Result<(ToKeeper, Vec<OwnedFd>)> {
+    start_request_with(proto, exe, args, env, log, memfd_of)
+}
+
+/// [`start_request`], its memory file made by `memfd`.
+fn start_request_with(
+    proto: u32,
+    exe: Vec<u8>,
+    args: Vec<Vec<u8>>,
+    env: Environment,
+    log: Vec<u8>,
+    memfd: impl FnOnce(&[u8]) -> std::io::Result<OwnedFd>,
+) -> anyhow::Result<(ToKeeper, Vec<OwnedFd>)> {
+    let mut no_memfd = None;
     if takes_env_file(proto) {
         let bytes = encode_env(&env).context("encode the server's environment")?;
-        match memfd_of(&bytes) {
+        match memfd(&bytes) {
             Ok(fd) => return Ok((ToKeeper::StartServerEnv { exe, args, log }, vec![fd])),
-            Err(e) => tracing::warn!(
-                error = %e,
-                "no memory file for the server's environment: it goes in the start's packet"
-            ),
+            Err(e) => no_memfd = Some(e),
         }
     }
     let start = ToKeeper::StartServer {
@@ -147,6 +159,19 @@ pub(crate) fn start_request(
         env,
         log,
     };
+    if let Some(memfd_err) = no_memfd {
+        if let Err(too_large) = encode(&start) {
+            return Err(anyhow::Error::new(memfd_err)
+                .context("make a memory file for the server's environment")
+                .context(format!(
+                    "{too_large}, and the environment has no memory file"
+                )));
+        }
+        tracing::warn!(
+            error = %memfd_err,
+            "no memory file for the server's environment: it goes in the start's packet"
+        );
+    }
     Ok((start, Vec::new()))
 }
 

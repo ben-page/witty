@@ -3,17 +3,18 @@
 //! ([`KeeperLink`]). The starter's half, which asks the keeper to start a server, is `daemon::keeper`.
 //!
 //! Nothing here blocks the router: [`KeeperLink::register`] and [`KeeperLink::close`] never wait. With nothing waiting
-//! to be sent, a message is sent on the caller's thread, so it is in the keeper's socket when the call returns, and
-//! the kernel delivers it, descriptors included, even if this process is killed next (#428). Otherwise, or when the
-//! socket is full, it joins a backlog behind everything sent before, so a `SIGKILL` while a backlog exists still loses
-//! what it holds (the newest terminal's `Register`, say). The backlog holds at most an eighth of the descriptor
-//! limit in messages, up to [`QUEUE_CAP`] (`cap`); past it the link ends, as after a failed send (#431). Two threads
-//! own the socket (ADR-0011): `jetty-keeper-link-write` sends the backlog, and `jetty-keeper-link-read` takes what
-//! the keeper says: orphans and the end of their list for [`KeeperLink::take_orphans`], an orphan's exit code for
-//! that orphan's `exit` receiver, the answers to `List` (the terminals other servers hold, for the router's
-//! Overview, and the one [`KeeperLink::finish`] waits for), and the end of the connection. An orphan that comes once
-//! `take_orphans` has returned (the keeper's list was not whole) is handed to the router, which takes it over into
-//! the "Recovered" workspace (`KeeperEvents::late_orphan`); its exit code still reaches it.
+//! to be sent, a message is sent on the caller's thread, so it is in the keeper's socket when the call returns, and the
+//! kernel delivers it, descriptors included, even if this process is killed next (#428). Otherwise, or when the socket
+//! is full, it joins a backlog behind everything sent before, so a `SIGKILL` while a backlog exists still loses what it
+//! holds (the newest terminal's `Register`, say). The backlog holds at most an eighth of the descriptor limit in
+//! messages, up to [`QUEUE_CAP`] (`cap`); past it the link ends, as after a failed send (#431). Two threads own the
+//! socket (ADR-0011): `jetty-keeper-link-write` sends the backlog, and `jetty-keeper-link-read` takes what the keeper
+//! says: orphans, the terminals that ended while no server owned them (`Ended`) and the end of their list for
+//! [`KeeperLink::take_orphans`], an orphan's exit code for that orphan's `exit` receiver, the answers to `List` (any
+//! `HeldMore` parts, then the final `Held` that counts it answered, the one [`KeeperLink::finish`] waits for), and the
+//! end of the connection. An orphan that comes once `take_orphans` has returned (the keeper's list was not whole) is
+//! handed to the router, which takes it over into the "Recovered" workspace (`KeeperEvents::late_orphan`); its exit
+//! code still reaches it.
 //!
 //! The link speaks the lower of the keeper's version and its own (`Welcome`), and sends only messages that version
 //! has. A packet it cannot read (a newer keeper's message, say) is skipped with a `warn`. When the router knows
@@ -206,8 +207,9 @@ struct Loss {
 /// Hands the router a `HandoffRequested`: the newer client's path and this server's end of the channel.
 pub(crate) type Handoff = Box<dyn Fn(Vec<u8>, OwnedFd) + Send + Sync>;
 
-/// The answers to `List`, counted in order on both sides: the keeper answers each `List` with one `Held`, in the
-/// order asked, so the `n`th answer read means the keeper has handled everything sent before the `n`th `List`.
+/// The answers to `List`, counted in order on both sides: the keeper answers each `List` with one final `Held`, after
+/// any `HeldMore` parts, in the order asked, so the `n`th `Held` read means the keeper has handled everything sent
+/// before the `n`th `List`.
 #[derive(Default)]
 pub(crate) struct Lists {
     /// How many `List`s were queued.

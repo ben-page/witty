@@ -91,6 +91,44 @@ fn the_start_request_follows_the_keepers_protocol() {
     assert!(fds.is_empty());
 }
 
+/// A memory file that cannot be made, as `memfd_create` failing for want of memory.
+fn no_memfd(_: &[u8]) -> std::io::Result<OwnedFd> {
+    Err(std::io::Error::from_raw_os_error(12))
+}
+
+/// With no memory file, a v3 keeper gets `StartServer` while the environment fits the packet. Over the packet, the
+/// error names the memory file's failure, not only the packet's size.
+#[test]
+fn a_start_with_no_memory_file_names_why() {
+    let (exe, args, log) = (
+        b"/bin/jetty-server".to_vec(),
+        Vec::new(),
+        b"/s/log".to_vec(),
+    );
+    let (msg, fds) = start_request_with(
+        3,
+        exe.clone(),
+        args.clone(),
+        some_env(),
+        log.clone(),
+        no_memfd,
+    )
+    .expect("a small start");
+    assert_eq!(msg.name(), "StartServer");
+    assert!(fds.is_empty());
+
+    let big = vec![(b"BIG".to_vec(), vec![b'x'; KEEPER_MAX_PACKET])];
+    let err = match start_request_with(3, exe, args, big, log, no_memfd) {
+        Ok((msg, _)) => panic!("an environment over the packet went as {}", msg.name()),
+        Err(e) => e,
+    };
+    let text = format!("{err:#}");
+    assert!(text.contains("byte cap"), "{text}");
+    assert!(text.contains("memory file"), "{text}");
+    let errno = std::io::Error::from_raw_os_error(12).to_string();
+    assert!(text.contains(&errno), "{text}");
+}
+
 /// A fake keeper at `keeper_socket_in(runtime)`, for one starter: it welcomes it with `proto`, reads its start, and
 /// then does `then` on the connection, which closes as `then` returns. The thread's result is the start and how
 /// many descriptors came beside it.

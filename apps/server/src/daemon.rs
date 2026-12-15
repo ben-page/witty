@@ -141,15 +141,13 @@ fn state_folder(dir: Result<PathBuf, PlatformError>) -> Result<PathBuf, String> 
     Ok(dir)
 }
 
-/// Has the keeper start the server as its child ([`keeper::start_server`]), the whole start
-/// ending [`DAEMON_WAIT`] from now. When no working keeper takes the start, one line on stderr
-/// says why, and the server is started without one ([`start_plain`], with a wait of its own):
-/// it works the same, only its terminals do not outlive a crash. A start the keeper took but left
-/// unanswered may still have started a server, so a server answering by the same deadline
-/// ([`answered_by`]) is the start, and only none answering starts one without the keeper; two
-/// servers would race for the state folder. The log is rotated and opened
-/// first, so a log that cannot be opened is reported here either way; the keeper opens it again
-/// for the server it starts.
+/// Has the keeper start the server as its child ([`keeper::start_server`]), the whole start ending [`DAEMON_WAIT`] from
+/// now. When no working keeper takes the start, one line on stderr says why, and the server is started without one
+/// ([`start_plain`], with a wait of its own): it works the same, only its terminals do not outlive a crash. A start the
+/// keeper took but left unanswered may still have started a server, so a server answering by the same deadline
+/// ([`answered_by`]) is the start, and only none answering starts one without the keeper ([`after_keeper_start`]);
+/// two servers would race for the state folder. The log is rotated and opened first, so a log that cannot be opened
+/// is reported here either way; the keeper opens it again for the server it starts.
 ///
 /// # Errors
 /// The start failed other than for want of a keeper (see [`keeper::KeeperStartError`]), or the
@@ -159,23 +157,53 @@ fn start_in_background(state: &Path, log: &Path) -> anyhow::Result<Started> {
     let stdio = server_stdio(log);
     let deadline = Instant::now() + DAEMON_WAIT;
     let cause = match runtime_dir().context("find the runtime folder") {
-        Ok(runtime) => match keeper::start_server(&runtime, state, log, deadline) {
-            Ok(started) => return Ok(started),
-            Err(keeper::KeeperStartError::Failed(e)) => return Err(e),
-            Err(keeper::KeeperStartError::NoKeeper(e)) => e,
-            Err(keeper::KeeperStartError::Unanswered(e)) => {
-                if answered_by(&socket_path_in(&runtime), deadline) {
-                    return Ok(Started::Answers);
-                }
-                e
+        Ok(runtime) => {
+            let result = keeper::start_server(&runtime, state, log, deadline);
+            let answered = || answered_by(&socket_path_in(&runtime), deadline);
+            match after_keeper_start(result, answered)? {
+                AfterKeeper::Done(started) => return Ok(started),
+                AfterKeeper::Plain(cause) => cause,
             }
-        },
+        }
         Err(e) => e,
     };
     eprintln!(
         "jetty-server: starting the server without the keeper, so its terminals will not outlive a crash: {cause:#}"
     );
     start_plain(log, stdio)
+}
+
+/// What follows a start through the keeper.
+#[cfg(target_os = "linux")]
+#[derive(Debug)]
+enum AfterKeeper {
+    /// The start is over, as this says.
+    Done(Started),
+    /// No server is known to run: one is started without the keeper, and this says why.
+    Plain(anyhow::Error),
+}
+
+/// What follows a start through the keeper that ended as `result`. A start the keeper took but left unanswered may
+/// still have started a server, so only then is `answered` asked (whether a server answers by the start's deadline):
+/// a server answering is the start, and only none answering starts one without the keeper.
+///
+/// # Errors
+/// The start failed other than for want of a keeper ([`keeper::KeeperStartError::Failed`]).
+#[cfg(target_os = "linux")]
+fn after_keeper_start(
+    result: Result<Started, keeper::KeeperStartError>,
+    answered: impl FnOnce() -> bool,
+) -> anyhow::Result<AfterKeeper> {
+    Ok(match result {
+        Ok(started) => AfterKeeper::Done(started),
+        Err(keeper::KeeperStartError::Failed(e)) => return Err(e),
+        Err(keeper::KeeperStartError::Unanswered(_)) if answered() => {
+            AfterKeeper::Done(Started::Answers)
+        }
+        Err(keeper::KeeperStartError::NoKeeper(e) | keeper::KeeperStartError::Unanswered(e)) => {
+            AfterKeeper::Plain(e)
+        }
+    })
 }
 
 /// Starts the server ([`start_plain`]).
@@ -361,6 +389,45 @@ mod tests {
         assert!(dir.is_dir());
     }
 
+    /// A start the keeper left unanswered is the server that answers by the deadline, and starts nothing without the
+    /// keeper; with none answering, it falls back. Only that start asks.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn an_unanswered_start_waits_for_its_server_before_a_plain_start() {
+        use keeper::KeeperStartError::{Failed, NoKeeper, Unanswered};
+        let asked = &Cell::new(0);
+        let answers = |yes: bool| {
+            move || {
+                asked.set(asked.get() + 1);
+                yes
+            }
+        };
+        let unanswered = || Unanswered(anyhow::anyhow!("the keeper closed"));
+        assert!(matches!(
+            after_keeper_start(Err(unanswered()), answers(true)),
+            Ok(AfterKeeper::Done(Started::Answers))
+        ));
+        match after_keeper_start(Err(unanswered()), answers(false)) {
+            Ok(AfterKeeper::Plain(cause)) => assert_eq!(cause.to_string(), "the keeper closed"),
+            other => panic!("{other:?}"),
+        }
+        assert_eq!(asked.get(), 2);
+
+        let no_keeper = Err(NoKeeper(anyhow::anyhow!("no keeper")));
+        assert!(matches!(
+            after_keeper_start(no_keeper, answers(true)),
+            Ok(AfterKeeper::Plain(_))
+        ));
+        let failed = Err(Failed(anyhow::anyhow!("no such file")));
+        assert!(after_keeper_start(failed, answers(true)).is_err());
+        let started = Ok(Started::StillStarting);
+        assert!(matches!(
+            after_keeper_start(started, answers(true)),
+            Ok(AfterKeeper::Done(Started::StillStarting))
+        ));
+        assert_eq!(asked.get(), 2, "only an unanswered start asks");
+    }
+
     #[test]
     fn the_daemonized_command_line_parses_as_a_foreground_run() {
         use std::os::unix::ffi::OsStrExt as _;
@@ -450,7 +517,7 @@ mod tests {
 
     #[test]
     fn a_server_that_answers_has_started() {
-        let asked = Cell::new(0);
+        let asked = &Cell::new(0);
         let got = wait_for_start(
             || {
                 asked.set(asked.get() + 1);
@@ -484,7 +551,7 @@ mod tests {
 
     #[test]
     fn a_server_that_steps_aside_for_one_now_answering_has_started() {
-        let asked = Cell::new(0);
+        let asked = &Cell::new(0);
         let got = wait_for_start(
             || {
                 asked.set(asked.get() + 1);

@@ -309,12 +309,10 @@ while kill -0 "$reader" 2>/dev/null; do wait "$reader"; done
 
 /// A tab killed the moment it shows (#604 f): the server registered the tab's terminal with the keeper as it started
 /// it, so a server killed as soon as a window shows the tab leaves it to the keeper, and the next server takes it over
-/// with its shell still the keeper's child. Where it lands depends on timing: layouts save [`SAVE_DELAY`] (1 s) after
-/// a change, so a kill that beats the save leaves the terminal unsaved, and an unsaved terminal goes to the "Recovered"
-/// workspace (ADR-0037), the usual case; one that the save beat is in tab 1 of the workspace it was made in. Either is
-/// right; in neither, the tab was lost.
-///
-/// [`SAVE_DELAY`]: https://github.com/ben-page/jetty/blob/main/crates/jetty-server/src/layout_saver.rs
+/// with its shell still the keeper's child. Where it lands depends on timing: layouts save `SAVE_DELAY` (1 s,
+/// `jetty-server`'s `layout_saver`) after a change, so a kill that beats the save leaves the terminal unsaved, and an
+/// unsaved terminal goes to the "Recovered" workspace (ADR-0037), the usual case; one that the save beat is in tab 1
+/// of the workspace it was made in. Either is right; in neither, the tab was lost.
 #[test]
 fn a_tab_killed_the_moment_it_shows_is_taken_over() {
     require_keeper();
@@ -358,7 +356,7 @@ fn a_tab_killed_the_moment_it_shows_is_taken_over() {
     };
     if &*found.name == "Recovered" {
         assert!(
-            !switched || found.id != before.id,
+            found.id != before.id,
             "a recovered tab is in its own workspace"
         );
     } else {

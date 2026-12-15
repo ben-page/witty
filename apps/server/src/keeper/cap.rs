@@ -8,7 +8,8 @@ const QUEUE_CAP_MIN: usize = 16;
 
 /// The most messages the link's backlog holds under the soft descriptor limit `limit` (`None` when unlimited): an
 /// eighth of it, from [`QUEUE_CAP_MIN`] to [`QUEUE_CAP`]. A backlog of `Register`s, 2 descriptors each, then holds at
-/// most a quarter of the limit's descriptors, and leaves the rest to the terminals and windows.
+/// most a quarter of the limit's descriptors, and leaves the rest to the terminals and windows. Bound: that holds from
+/// a limit of 128; below it the floor holds more (half the limit at 64, all of it at 32).
 pub(super) fn queue_cap(limit: Option<u64>) -> usize {
     let Some(limit) = limit else {
         return QUEUE_CAP;

@@ -155,6 +155,8 @@ impl Reader {
                 self.lists.answered.fetch_add(1, Ordering::AcqRel);
                 let _ = self.handled.try_send(());
             }
+            // A part of a `List`'s answer: only the final `Held` counts it answered.
+            FromKeeper::HeldMore { .. } => {}
             FromKeeper::HandoffRequested { client } => {
                 let Ok([channel]) = <[OwnedFd; 1]>::try_from(fds) else {
                     // `recv` checked the count.
