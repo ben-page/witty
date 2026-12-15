@@ -250,10 +250,9 @@ impl Router {
     /// upgrade that started this server: `reattach`), its last message; a tray helper that waited is cut. With the
     /// layout kept, each is sent `Relaunch` as `exe`: `--attach-workspace <id>` for a window showing workspace `id`,
     /// `--overview` for any other served window, and for one that waited, the launch it asked for ([`waiting_args`]).
-    /// Without it (the new server put the
-    /// terminals in a workspace of its own), exactly one window is relaunched with `--overview` ([`survivor`]) and
-    /// every other is sent `WindowClosed`: no window execs the new build only to close, and the close depends on
-    /// nothing the new build understands.
+    /// Without it (the new server put the terminals in a workspace of its own), exactly one window is relaunched with
+    /// `--overview` ([`survivor`]) and every other is sent `WindowClosed`: no window execs the new build only to
+    /// close, and the close depends on nothing the new build understands.
     pub(in crate::router) fn relaunch_windows(&mut self, exe: &WirePath, kept_layout: bool) {
         // The plain attaches still waiting for the windows of the upgrade before this one came first.
         let mut waiting = self.take_reattach_waiting();
@@ -275,17 +274,17 @@ impl Router {
             })
             .flatten();
         let last = |w: WindowId, kept: Vec<String>| {
-            let args = if kept_layout {
+            let line = if kept_layout {
                 kept
             } else if survivor == Some(w) {
                 args(&OVERVIEW)
             } else {
                 return ServerMsg::WindowClosed;
             };
-            let args = WireVec::cut(args.into_iter().map(WireText::cut).collect());
+            let line = WireVec::cut(line.into_iter().map(WireText::cut).collect());
             ServerMsg::Relaunch {
                 exe: exe.clone(),
-                args,
+                args: line,
             }
         };
         for w in served {
