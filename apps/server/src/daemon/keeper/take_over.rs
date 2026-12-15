@@ -1,16 +1,15 @@
 //! The upgrade's starter (`jetty-server --take-over`): asks the keeper to start this build as an upgrade's newer
 //! server and waits, bounded, for the keeper to say how the upgrade ended ([`TookOver`]).
 
-use std::ffi::OsString;
 use std::os::unix::ffi::OsStringExt;
 use std::path::Path;
 use std::time::{Duration, Instant};
 
 use anyhow::Context;
 use jetty_platform::launch;
-use jetty_protocol::keeper::{FromKeeper, KEEPER_MAX_PACKET, ToKeeper};
+use jetty_protocol::keeper::{FromKeeper, KEEPER_MAX_PACKET};
 
-use super::{Waited, ensure_keeper, recv_by, send};
+use super::{Waited, ensure_keeper, os_bytes, own_env, recv_by, send, start_request};
 use crate::daemon::{ServerExit, take_over_args};
 
 /// The starter's exit code when another upgrade is in progress (`EX_TEMPFAIL`): the window asks again after it.
@@ -53,7 +52,7 @@ impl TookOver {
 }
 
 /// Asks the keeper (started first if none runs) to start this executable as an upgrade's newer server
-/// ([`take_over_args`], with this process's whole environment and `log`), then waits, up to [`TAKE_OVER_WAIT`], for
+/// ([`take_over_args`], with this process's whole environment and `log`: [`start_request`]), then waits, up to [`TAKE_OVER_WAIT`], for
 /// the upgrade to end ([`wait_took_over`]).
 pub(crate) fn take_over(runtime: &Path, state: &Path, log: &Path) -> TookOver {
     // The windows relaunch as the client beside the new server (`upgrade::new_client`): without it nothing is asked.
@@ -64,19 +63,15 @@ pub(crate) fn take_over(runtime: &Path, state: &Path, log: &Path) -> TookOver {
     let started = std::env::current_exe()
         .context("locate own executable")
         .and_then(|exe| {
-            let keeper = ensure_keeper(runtime, state, deadline)?;
-            let start = ToKeeper::StartServer {
-                exe: exe.into_os_string().into_vec(),
-                args: take_over_args(log)
-                    .into_iter()
-                    .map(OsString::into_vec)
-                    .collect(),
-                env: std::env::vars_os()
-                    .map(|(name, value)| (name.into_vec(), value.into_vec()))
-                    .collect(),
-                log: log.as_os_str().to_owned().into_vec(),
-            };
-            send(&keeper, &start).context("ask the keeper to start the new server")?;
+            let (keeper, proto) = ensure_keeper(runtime, state, deadline)?;
+            let (start, fds) = start_request(
+                proto,
+                exe.into_os_string().into_vec(),
+                os_bytes(take_over_args(log)),
+                own_env(),
+                log.as_os_str().to_owned().into_vec(),
+            )?;
+            send(&keeper, &start, &fds).context("ask the keeper to start the new server")?;
             Ok(keeper)
         });
     let keeper = match started {

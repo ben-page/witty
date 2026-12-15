@@ -4,6 +4,7 @@
 //! background, as `daemonize` did before the keeper.
 
 use std::ffi::OsString;
+use std::os::fd::{AsFd, OwnedFd};
 use std::os::unix::ffi::OsStringExt;
 use std::path::Path;
 use std::process::{Child, Command, Stdio};
@@ -11,11 +12,12 @@ use std::time::Instant;
 
 use anyhow::{Context, anyhow, bail};
 use jetty_platform::{
-    SeqStream, connect_at, keeper_log_in, keeper_socket_in, launch, own_euid, recv_with_fds,
-    send_with_fds, seq_connect_at, socket_path_in, wait_readable,
+    SeqStream, connect_at, keeper_log_in, keeper_socket_in, launch, memfd_of, own_euid,
+    recv_with_fds, send_with_fds, seq_connect_at, socket_path_in, wait_readable,
 };
 use jetty_protocol::keeper::{
-    FromKeeper, KEEPER_MAX_FDS, KEEPER_MAX_PACKET, KEEPER_PROTO, Role, ToKeeper, decode, encode,
+    Environment, FromKeeper, KEEPER_MAX_FDS, KEEPER_MAX_PACKET, KEEPER_PROTO, Role, ToKeeper,
+    decode, encode, encode_env,
 };
 
 use super::{DAEMON_POLL, ServerExit, Started, child_args, wait_for_start};
@@ -30,8 +32,8 @@ pub(crate) use take_over::{TookOver, take_over};
 pub(crate) enum KeeperStartError {
     /// No working keeper took the start, so no server was started through it: the keeper was not found or failed
     /// to start, did not answer in time, speaks another protocol or runs as another user, the start could not be
-    /// sent (an environment over the packet cap, say), or the keeper closed or answered nonsense before saying
-    /// whether it started the server. The server can start without a keeper.
+    /// made or sent (an environment over an older keeper's packet cap, say), or the keeper closed or answered
+    /// nonsense before saying whether it started the server. The server can start without a keeper.
     NoKeeper(anyhow::Error),
     /// The start itself failed: this executable cannot be located, or the keeper could not start it
     /// (`StartFailed`, with its text). Starting it another way would fail the same.
@@ -39,7 +41,8 @@ pub(crate) enum KeeperStartError {
 }
 
 /// Asks the keeper (started first if none runs, [`ensure_keeper`]) to start this executable as
-/// `jetty-server --foreground --keeper` with [`child_args`], this process's whole environment and `log`, then waits
+/// `jetty-server --foreground --keeper` with [`child_args`], this process's whole environment and `log`
+/// ([`start_request`]), then waits
 /// for that server as [`wait_for_start`] does: until it answers on the server socket in `runtime`, or the keeper says
 /// it exited (`ServerExited`). The whole start, the keeper's included, ends at `deadline`; a start the keeper has
 /// not answered by then is a server still starting.
@@ -56,21 +59,19 @@ pub(crate) fn start_server(
         .context("locate own executable")
         .map_err(KeeperStartError::Failed)?;
     let no_keeper = KeeperStartError::NoKeeper;
-    let keeper = ensure_keeper(runtime, state, deadline).map_err(no_keeper)?;
-    let start = ToKeeper::StartServer {
-        exe: exe.into_os_string().into_vec(),
-        args: child_args(log, true)
-            .into_iter()
-            .map(OsString::into_vec)
-            .collect(),
-        env: std::env::vars_os()
-            .map(|(name, value)| (name.into_vec(), value.into_vec()))
-            .collect(),
-        log: log.as_os_str().to_owned().into_vec(),
-    };
-    send(&keeper, &start)
+    let (keeper, proto) = ensure_keeper(runtime, state, deadline).map_err(no_keeper)?;
+    let (start, fds) = start_request(
+        proto,
+        exe.into_os_string().into_vec(),
+        os_bytes(child_args(log, true)),
+        own_env(),
+        log.as_os_str().to_owned().into_vec(),
+    )
+    .map_err(no_keeper)?;
+    send(&keeper, &start, &fds)
         .context("ask the keeper to start the server")
         .map_err(no_keeper)?;
+    drop(fds);
     let mut buf = vec![0u8; KEEPER_MAX_PACKET];
     let answer = recv_by(&keeper, &mut buf, deadline)
         .context("the keeper's answer to the start")
@@ -109,7 +110,65 @@ pub(crate) fn start_server(
     ))
 }
 
-/// A connection to the keeper listening in `runtime` that has said `Hello` as a starter and been welcomed. When
+/// The start of a server, as the keeper speaking `proto` (its `Welcome`) takes it, and the descriptors that go beside
+/// it: the server executable `exe` with `args`, its environment `env` and its `log`, all as OS bytes. A keeper of
+/// version 3 or later gets `StartServerEnv`, the environment encoded in a close-on-exec memory file, its one
+/// descriptor, so an environment of any size to `KEEPER_MAX_ENV` starts; an older keeper gets `StartServer`, the
+/// environment in the packet. A memory file that cannot be made falls back to `StartServer` too, logged at `warn`:
+/// a small environment still starts. Both starters, the usual one and the upgrade's, send it.
+///
+/// # Errors
+/// The environment cannot be encoded for the memory file: it is over `KEEPER_MAX_ENV`.
+pub(crate) fn start_request(
+    proto: u32,
+    exe: Vec<u8>,
+    args: Vec<Vec<u8>>,
+    env: Environment,
+    log: Vec<u8>,
+) -> anyhow::Result<(ToKeeper, Vec<OwnedFd>)> {
+    if takes_env_file(proto) {
+        let bytes = encode_env(&env).context("encode the server's environment")?;
+        match memfd_of(&bytes) {
+            Ok(fd) => return Ok((ToKeeper::StartServerEnv { exe, args, log }, vec![fd])),
+            Err(e) => tracing::warn!(
+                error = %e,
+                "no memory file for the server's environment: it goes in the start's packet"
+            ),
+        }
+    }
+    let start = ToKeeper::StartServer {
+        exe,
+        args,
+        env,
+        log,
+    };
+    Ok((start, Vec::new()))
+}
+
+/// Whether a keeper speaking `proto` takes `StartServerEnv`.
+fn takes_env_file(proto: u32) -> bool {
+    let start = ToKeeper::StartServerEnv {
+        exe: Vec::new(),
+        args: Vec::new(),
+        log: Vec::new(),
+    };
+    start.since() <= proto
+}
+
+/// This process's whole environment, as OS bytes.
+fn own_env() -> Environment {
+    std::env::vars_os()
+        .map(|(name, value)| (name.into_vec(), value.into_vec()))
+        .collect()
+}
+
+/// `args` as OS bytes.
+fn os_bytes(args: Vec<OsString>) -> Vec<Vec<u8>> {
+    args.into_iter().map(OsString::into_vec).collect()
+}
+
+/// A connection to the keeper listening in `runtime` that has said `Hello` as a starter and been welcomed, and the
+/// keeper protocol it speaks (the lower of its `Welcome` and this build's). When
 /// the connect fails, or the keeper closes before its `Welcome` (it was exiting: its last connection had gone, or
 /// it had been idle), the keeper is started unless one this call started is still starting, and the hello is tried
 /// again every [`DAEMON_POLL`] until `deadline`. A keeper started here that finds another holding the lock exits
@@ -122,12 +181,12 @@ pub(crate) fn ensure_keeper(
     runtime: &Path,
     state: &Path,
     deadline: Instant,
-) -> anyhow::Result<SeqStream> {
+) -> anyhow::Result<(SeqStream, u32)> {
     let socket = keeper_socket_in(runtime);
     let mut started: Option<Child> = None;
     loop {
         let why = match hello(&socket, deadline) {
-            Ok(HelloAnswer::Welcome(stream)) => return Ok(stream),
+            Ok(HelloAnswer::Welcome(stream, proto)) => return Ok((stream, proto)),
             Ok(HelloAnswer::Refused { keeper_proto }) => bail!(
                 "the keeper speaks keeper protocol {keeper_proto}, this jetty-server {KEEPER_PROTO}; \
                  stop the keeper (and its servers) to start this version's"
@@ -162,8 +221,8 @@ pub(crate) fn ensure_keeper(
 
 /// How a keeper answered a hello.
 enum HelloAnswer {
-    /// It welcomed us: a starter's connection.
-    Welcome(SeqStream),
+    /// It welcomed us: a starter's connection, and the protocol it speaks (the lower of the keeper's and ours).
+    Welcome(SeqStream, u32),
     /// It speaks another keeper protocol.
     Refused { keeper_proto: u32 },
     /// The socket's listener runs as another user.
@@ -187,10 +246,13 @@ fn hello(socket: &Path, deadline: Instant) -> anyhow::Result<HelloAnswer> {
             proto: KEEPER_PROTO,
             role: Role::Starter,
         },
+        &[],
     )?;
     let mut buf = vec![0u8; KEEPER_MAX_PACKET];
     match recv_by(&stream, &mut buf, deadline)? {
-        Waited::Msg(FromKeeper::Welcome { .. }) => Ok(HelloAnswer::Welcome(stream)),
+        Waited::Msg(FromKeeper::Welcome { proto }) => {
+            Ok(HelloAnswer::Welcome(stream, proto.min(KEEPER_PROTO)))
+        }
         Waited::Msg(FromKeeper::Refused { keeper_proto }) => {
             Ok(HelloAnswer::Refused { keeper_proto })
         }
@@ -253,13 +315,14 @@ enum Waited {
     Out,
 }
 
-/// Sends `msg` to the keeper as one packet.
+/// Sends `msg` to the keeper as one packet, with `fds` beside it.
 ///
 /// # Errors
 /// The message is over the packet cap, or the send failed.
-fn send(stream: &SeqStream, msg: &ToKeeper) -> anyhow::Result<()> {
+fn send(stream: &SeqStream, msg: &ToKeeper, fds: &[OwnedFd]) -> anyhow::Result<()> {
     let bytes = encode(msg)?;
-    send_with_fds(stream, &bytes, &[]).context("send to the keeper")
+    let fds: Vec<_> = fds.iter().map(AsFd::as_fd).collect();
+    send_with_fds(stream, &bytes, &fds).context("send to the keeper")
 }
 
 /// The keeper's next message, waiting until `deadline` (a deadline passed checks once, without waiting). A packet

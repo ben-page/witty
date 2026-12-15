@@ -485,43 +485,60 @@ fn a_missing_keeper_falls_back_to_a_plain_start() {
     assert!(server.stop(LIVENESS), "the server kept running");
 }
 
+/// An environment over the keeper's packet cap goes in a memory file beside the start (#440): the server still starts
+/// as the keeper's child, with the whole environment, and the starter says nothing.
 #[test]
-fn a_start_the_keeper_cannot_take_falls_back_to_a_plain_start() {
-    // A keeper answers, but the environment is over the keeper's packet cap, so the start cannot be sent to it.
+fn a_large_environment_still_starts_through_the_keeper() {
     require_keeper();
     let tmp = tempfile::tempdir().expect("tempdir");
     let runtime = runtime_dir(tmp.path(), "run");
+    let big = "x".repeat(70 * 1024);
     let out = server_command(tmp.path(), &runtime)
-        .env("JETTY_TEST_BIG", "x".repeat(70 * 1024))
+        .env("JETTY_TEST_BIG", &big)
         .stderr(Stdio::piped())
         .output()
         .expect("run jetty-server");
     let said = String::from_utf8_lossy(&out.stderr);
 
+    // Both found before any assertion, so a failing test still ends them.
+    let keeper =
+        keeper_pid(tmp.path()).and_then(|pid| Some((pid, Stray::open(pid, "jetty-keeper")?)));
     let sock = runtime.join("jetty").join("server.sock");
     let server = connect_at(&sock)
         .ok()
         .and_then(|s| peer_pid(&s))
-        .and_then(|pid| Stray::open(pid, "jetty-server"));
-    let keeper = keeper_pid(tmp.path()).and_then(|pid| Stray::open(pid, "jetty-keeper"));
+        .and_then(|pid| Some((pid, Stray::open(pid, "jetty-server")?)));
     assert!(
         out.status.success(),
         "exited with {}; stderr:\n{said}",
         out.status
     );
-    let server = server.expect("the server answers");
-    assert_eq!(said.lines().count(), 1, "one warning line; stderr:\n{said}");
-    assert!(
-        said.contains("without the keeper") && said.contains("byte cap"),
-        "the warning names the cause; stderr:\n{said}"
-    );
-    // The keeper it reached holds nothing and runs no server: it exits once the starter has gone.
-    assert!(
-        keeper.is_none_or(|k| k.exits_within(LIVENESS)),
-        "the keeper kept running; {}",
+    assert_eq!(said, "", "the starter said something");
+    let (keeper_pid, keeper) = keeper.expect("the keeper runs");
+    let (server_pid, server) = server.expect("the server answers");
+    assert_eq!(
+        parent_of(server_pid),
+        keeper_pid,
+        "the server's parent is not the keeper; {}",
         keeper_log(tmp.path())
     );
+    assert!(
+        cmdline(server_pid).contains("--keeper"),
+        "the server does not register with the keeper: {}",
+        cmdline(server_pid)
+    );
+    let environ = std::fs::read(format!("/proc/{server_pid}/environ")).expect("read environ");
+    let want = format!("JETTY_TEST_BIG={big}");
+    assert!(
+        environ.split(|&b| b == 0).any(|var| var == want.as_bytes()),
+        "the server's environment lacks the large variable"
+    );
     assert!(server.stop(LIVENESS), "the server kept running");
+    assert!(
+        keeper.exits_within(LIVENESS),
+        "the keeper kept running after its last server; {}",
+        keeper_log(tmp.path())
+    );
 }
 
 /// The keeper's copy of a master left open keeps a program from its hangup, an invisible process. The program here

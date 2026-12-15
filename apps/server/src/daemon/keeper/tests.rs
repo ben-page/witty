@@ -2,9 +2,12 @@
 
 #![allow(clippy::expect_used)]
 
+use std::io::{Read, Seek, SeekFrom};
+use std::thread;
 use std::time::Duration;
 
 use jetty_platform::seq_listen_at;
+use jetty_protocol::keeper::decode_env;
 
 use super::*;
 
@@ -26,5 +29,114 @@ fn a_packet_the_starter_cannot_read_is_skipped() {
         Ok(Waited::Msg(other)) => panic!("read {}", other.name()),
         Ok(_) => panic!("no message"),
         Err(e) => panic!("{e:#}"),
+    }
+}
+
+/// A small environment, as the starter reads its own.
+fn some_env() -> Environment {
+    vec![
+        (b"HOME".to_vec(), b"/home/someone".to_vec()),
+        (b"EMPTY".to_vec(), Vec::new()),
+    ]
+}
+
+/// The bytes of `fd` from its start, wherever the write left its offset.
+fn read_from_start(fd: OwnedFd) -> Vec<u8> {
+    let mut file = std::fs::File::from(fd);
+    file.seek(SeekFrom::Start(0)).expect("seek");
+    let mut bytes = Vec::new();
+    file.read_to_end(&mut bytes).expect("read");
+    bytes
+}
+
+/// A v3 keeper gets `StartServerEnv` and one descriptor: a memory file that holds the environment from its start. A v2
+/// keeper gets `StartServer`, the environment in the packet, and no descriptor.
+#[test]
+fn the_start_request_follows_the_keepers_protocol() {
+    let (exe, args, log) = (
+        b"/bin/jetty-server".to_vec(),
+        vec![b"--foreground".to_vec()],
+        b"/s/server.log".to_vec(),
+    );
+    let (msg, fds) =
+        start_request(3, exe.clone(), args.clone(), some_env(), log.clone()).expect("v3 start");
+    assert_eq!(
+        msg,
+        ToKeeper::StartServerEnv {
+            exe: exe.clone(),
+            args: args.clone(),
+            log: log.clone(),
+        }
+    );
+    assert_eq!(fds.len(), msg.fd_count());
+    let fd = fds.into_iter().next().expect("one descriptor");
+    assert_eq!(
+        decode_env(&read_from_start(fd)).expect("an environment"),
+        some_env()
+    );
+
+    let (msg, fds) =
+        start_request(2, exe.clone(), args.clone(), some_env(), log.clone()).expect("v2 start");
+    assert_eq!(
+        msg,
+        ToKeeper::StartServer {
+            exe,
+            args,
+            env: some_env(),
+            log,
+        }
+    );
+    assert!(fds.is_empty());
+}
+
+/// A fake keeper at `keeper_socket_in(runtime)`, for one starter: it welcomes it with `proto`, reads its start, and
+/// then does `then` on the connection, which closes as `then` returns. The thread's result is the start and how
+/// many descriptors came beside it.
+fn fake_keeper(
+    runtime: &Path,
+    proto: u32,
+    then: impl FnOnce(&SeqStream) + Send + 'static,
+) -> thread::JoinHandle<(ToKeeper, usize)> {
+    let listener = seq_listen_at(&keeper_socket_in(runtime)).expect("listen");
+    thread::spawn(move || {
+        let conn = listener.accept().expect("accept");
+        let mut buf = vec![0u8; KEEPER_MAX_PACKET];
+        let mut next = || {
+            let (n, fds) = recv_with_fds(&conn, &mut buf, KEEPER_MAX_FDS).expect("receive");
+            (decode::<ToKeeper>(&buf[..n]).expect("a message"), fds.len())
+        };
+        assert!(matches!(next().0, ToKeeper::Hello { .. }));
+        let welcome = encode(&FromKeeper::Welcome { proto }).expect("encode");
+        send_with_fds(&conn, &welcome, &[]).expect("send");
+        let start = next();
+        then(&conn);
+        start
+    })
+}
+
+/// The keeper's `StartFailed`, sent on `conn`.
+fn start_failed(conn: &SeqStream) {
+    let failed = FromKeeper::StartFailed {
+        text: "no such file".into(),
+    };
+    send_with_fds(conn, &encode(&failed).expect("encode"), &[]).expect("send");
+}
+
+/// The starter sends the start its keeper's version takes: `StartServerEnv` and its memory file to a v3 keeper,
+/// `StartServer` alone to a v2 keeper. Either keeper's `StartFailed` is a failed start.
+#[test]
+fn each_keeper_version_gets_its_start() {
+    for (proto, name, fds) in [(3, "StartServerEnv", 1), (2, "StartServer", 0)] {
+        let dir = tempfile::tempdir().expect("dir");
+        let keeper = fake_keeper(dir.path(), proto, start_failed);
+        let log = dir.path().join("server.log");
+        let deadline = Instant::now() + Duration::from_secs(10);
+        let got = start_server(dir.path(), dir.path(), &log, deadline);
+        assert!(
+            matches!(&got, Err(KeeperStartError::Failed(e)) if format!("{e}").contains("no such file")),
+            "v{proto}: {got:?}"
+        );
+        let (start, sent) = keeper.join().expect("the fake keeper");
+        assert_eq!((start.name(), sent), (name, fds), "v{proto}");
     }
 }
