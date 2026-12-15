@@ -13,14 +13,15 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
+use self::print::{cancelled, note_rounding, print_identity, print_progress, print_summary};
 use anyhow::Context;
 use clap::{Args, Parser, Subcommand};
 use jetty_latency_probe::gate;
-use jetty_latency_probe::measure::{self, CompareOptions, MeasureOptions, Progress};
+use jetty_latency_probe::measure::{self, CompareOptions, MeasureOptions};
 use jetty_latency_probe::target::{Launches, PRESETS, Target};
-use jetty_latency_probe::{
-    PortalCapture, ProbeConfig, Summary, SystemClock, UinputKeyboard, write_csv,
-};
+use jetty_latency_probe::{PortalCapture, ProbeConfig, SystemClock, UinputKeyboard, write_csv};
+
+mod print;
 
 /// What the numbers mean; printed once per invocation.
 const SCOPE: &str =
@@ -334,72 +335,4 @@ fn compare(args: &CompareArgs) -> anyhow::Result<ExitCode> {
         println!("gate: PASS");
     }
     Ok(ExitCode::SUCCESS)
-}
-
-fn cancelled() -> ExitCode {
-    println!("cancelled");
-    ExitCode::from(EXIT_CANCELLED)
-}
-
-/// Which Alacritty build runs, if the target is the Alacritty preset.
-fn print_identity(target: &Target) {
-    if let Some(identity) = target.identify() {
-        println!("{identity}");
-    }
-}
-
-fn note_rounding(flag: &str, n: u32) {
-    let even = measure::even(n as usize);
-    if even != n as usize {
-        println!("{flag} {n} rounded up to {even} (sampling ends on Backspace)");
-    }
-}
-
-fn print_progress(progress: Progress<'_>) {
-    match progress {
-        Progress::Launching { label, block, of } => {
-            println!("[{block}/{of}] {label}: launching");
-        }
-        Progress::Recalibrating {
-            label,
-            attempt,
-            of,
-            cause,
-        } => println!(
-            "        {label}: {cause}\n        {label}: calibration attempt {attempt}/{of}"
-        ),
-        Progress::NotSaved { label, error } => {
-            eprintln!("warning: {label}: {}", chain(error));
-        }
-        Progress::Calibrated { label, region } => {
-            println!("        {label}: calibrated {region} region");
-        }
-        Progress::Sampled { label, samples } => {
-            let s = jetty_latency_probe::summarize(samples);
-            println!(
-                "        {label}: {} samples, {} timeouts, p50 {:.1} ms",
-                s.n, s.timeouts, s.p50_ms
-            );
-        }
-    }
-}
-
-fn print_summary(label: &str, s: &Summary, evicted: u64) {
-    println!(
-        "{label}: n={} timeouts={} | min {:.1}  p50 {:.1}  p95 {:.1}  max {:.1}  mean {:.1}  sd {:.1} ms",
-        s.n, s.timeouts, s.min_ms, s.p50_ms, s.p95_ms, s.max_ms, s.mean_ms, s.stddev_ms
-    );
-    println!("{label}: evicted frames: {evicted}");
-}
-
-/// `error` and each of its sources, outermost first, joined by `: `.
-fn chain(error: &dyn std::error::Error) -> String {
-    let mut text = error.to_string();
-    let mut source = error.source();
-    while let Some(inner) = source {
-        text.push_str(": ");
-        text.push_str(&inner.to_string());
-        source = inner.source();
-    }
-    text
 }
