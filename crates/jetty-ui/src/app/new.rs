@@ -120,6 +120,7 @@ impl ClientApp {
         }
 
         let empty = empty_window::EmptyWindow::new(&opts.attach);
+        let launch_used = launch_used(&opts.attach);
         // Also for a connection made before the window (a launch's handoff), which sent the same launch: a refusal
         // is shown once the window is up.
         let first = profiles.first_launch(s, opts.first_profile.as_deref());
@@ -242,8 +243,21 @@ impl ClientApp {
             ctx,
         };
         app.take_startup_errors(opts.settings_errors);
-        app.note_refused_launch(first.err().as_ref());
+        if launch_used {
+            app.note_refused_launch(first.err().as_ref());
+        }
         Ok(app)
+    }
+}
+
+/// Whether a window that attaches as `attach` starts the first launch's terminal: only an attach that makes a
+/// workspace does. A refused launch is noticed only then (#369 g).
+fn launch_used(attach: &jetty_protocol::AttachTo) -> bool {
+    use jetty_protocol::AttachTo;
+    match attach {
+        AttachTo::Default | AttachTo::NewWorkspace { .. } => true,
+        AttachTo::Workspace(_) | AttachTo::Overview | AttachTo::Tray => false,
+        AttachTo::Handoff { request, .. } => launch_used(&request.attach_to()),
     }
 }
 
@@ -270,6 +284,48 @@ mod tests {
     fn first_start_never_starts_a_server_for_a_relaunched_window() {
         assert_eq!(first_start(true), ServerStart::Never);
         assert_eq!(first_start(false), ServerStart::IfNoneAnswers);
+    }
+
+    #[test]
+    fn a_launch_is_noticed_only_where_the_attach_can_use_it() {
+        use super::launch_used;
+        use jetty_protocol::{AttachTo, HandoffRequest, WorkspaceId};
+        let new_workspace = HandoffRequest::NewWorkspace { cwd_from: None };
+        let cases = [
+            ("Default", AttachTo::Default, true),
+            (
+                "NewWorkspace",
+                AttachTo::NewWorkspace {
+                    cwd_from: None,
+                    name: None,
+                },
+                true,
+            ),
+            (
+                "Workspace",
+                AttachTo::Workspace(WorkspaceId::from(1)),
+                false,
+            ),
+            ("Overview", AttachTo::Overview, false),
+            ("Tray", AttachTo::Tray, false),
+            ("Handoff Raise", handoff(HandoffRequest::Raise), true),
+            ("Handoff NewWorkspace", handoff(new_workspace), true),
+            (
+                "Handoff Workspace",
+                handoff(HandoffRequest::Workspace(WorkspaceId::from(1))),
+                false,
+            ),
+        ];
+        for (name, attach, used) in cases {
+            assert_eq!(launch_used(&attach), used, "{name}");
+        }
+    }
+
+    fn handoff(request: jetty_protocol::HandoffRequest) -> jetty_protocol::AttachTo {
+        jetty_protocol::AttachTo::Handoff {
+            request,
+            activation_token: None,
+        }
     }
 
     #[test]

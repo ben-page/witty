@@ -279,6 +279,10 @@ impl KeyRouter {
     /// Sends the press as a key event (its keypad key's, when it has one)
     /// and owes its release.
     fn send_press(&mut self, press: Press, text: &str, out: &mut Vec<Routed>) {
+        debug_assert!(
+            text.len() <= MAX_KEY_TEXT,
+            "route_press sends longer text as Text"
+        );
         let Some(mut event) = key_event(press.key, press.physical, press.mods, press.kind, text)
         else {
             return;

@@ -292,3 +292,19 @@ fn text_too_long_for_a_key_event_is_sent_as_text() {
     ]);
     assert_eq!(got, vec![Routed::Text(long)]);
 }
+
+/// `route_press` sends text over `MAX_KEY_TEXT` as `Text`; `send_press` is never given it (#369 h).
+#[cfg(debug_assertions)]
+#[test]
+#[should_panic(expected = "route_press")]
+fn send_press_is_never_given_text_over_the_cap() {
+    let press = Press {
+        key: Key::E,
+        physical: None,
+        mods: Modifiers::NONE,
+        kind: KeyKind::Press,
+        keypad: None,
+        platform: 0,
+    };
+    KeyRouter::default().send_press(press, &"é".repeat(MAX_KEY_TEXT), &mut Vec::new());
+}
