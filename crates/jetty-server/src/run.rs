@@ -26,10 +26,10 @@ pub enum Served {
     HandedOver,
     /// It was an upgrade's new server ([`take_over`]) and did not take over. Before `Ready` the older server was
     /// told and serves on. After `Ready` it exits all the same: the keeper, told here (`TakeOverResult`), gives the
-    /// terminals back to it while it runs and restarts its start command once it exits; if it had exited already,
-    /// they stay with this server and the keeper restarts this server's command, which starts plain. Either way
-    /// the programs survive and their screens do not. Nothing was ended or saved here. The caller exits at once
-    /// with a failure, before anything else of the server drops or runs (a dropped terminal would end its program).
+    /// terminals back to it while it runs, else leaves them with this server, and once both have exited restarts the
+    /// start command of the one that exited last, which starts plain. The programs survive and their
+    /// screens do not. Nothing was ended or saved here. The caller exits at once with a failure, before anything else
+    /// of the server drops or runs (a dropped terminal would end its program).
     Aborted,
 }
 

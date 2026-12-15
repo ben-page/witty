@@ -17,9 +17,9 @@
 //!    told `Abort` (before the go-ahead for `Ready`; after it the channel is only shut down, which ends the older
 //!    server's read at once), the keeper that the takeover failed, and the router ends without dropping anything
 //!    (`Served::Aborted`): a dropped terminal would hang its program up. After `Ready` the older server cannot serve on
-//!    (it relaunched its windows and exits): the keeper gives the terminals back to it while it runs and restarts its
-//!    start command once it exits (or this server's, if it had gone already), which takes them as after a crash: the
-//!    programs survive, their screens do not.
+//!    (it relaunched its windows and exits): the keeper gives the terminals back to it while it runs, else leaves them
+//!    with this server. Once both have exited, it restarts the start command of the one that exited last, which takes
+//!    the terminals as after a crash: the programs survive, their screens do not.
 //!
 //! A stop asked after `Released` is kept until the listening starts, within binding's own bounds: the takeover
 //! completes, then the server stops as any server does (layouts saved, every terminal ended). Giving up instead would

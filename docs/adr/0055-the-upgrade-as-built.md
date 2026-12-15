@@ -191,8 +191,9 @@ A program the old server had already reaped is closed in the keeper, from its pi
   the old server cannot serve on, since it relaunches its windows and exits on `Ready`. The keeper, told
   `TakeOverResult { ok: false }`, gives the moved terminals back to the old server while it still runs; if the old
   server had exited first, they stay with the new one. Either way it restarts nothing while one of the two runs: the
-  exit of the last restarts that server's own start command, so the new build's when the old server exits first, and
-  the old build's when the new one does. It starts plain, with no server to take over from.
+  exit of the last restarts that server's own start command, so the new server's when the old one exits first, and the
+  old one's when the new one does (by its path, so a build installed over the old one's file is what runs). It starts
+  plain, with no server to take over from.
 - **A stop after `Released`** (`SIGTERM` while the new server binds): kept until listening starts, within binding's own
   bounds (`OLD_EXIT_WAIT`, then one `LOCK_WAIT`); the takeover completes (`TakeOverResult { ok: true }`), then the
   server stops as any server does (`end_for_restart`: layouts saved, every terminal ended). A second `SIGTERM` exits at

@@ -192,10 +192,10 @@ Upgrade… falls back a step at a time rather than failing:
   This window serves on with the build it runs on."
 - **A window can't reopen as the new build:** it says "Could not reopen this window as the new version: *why*. Its
   terminals run on in the new version; launching Jetty shows them."
-- **The new server fails after the old one let go** (rare): Jetty restarts a server as after a crash, usually the old
-  build's, with the terminals given back to it. Every program keeps running, on a blank screen, in the workspaces
-  saved as the upgrade began. The reopened windows, now the new build, meet that older server and offer Upgrade…
-  again, so you can try again.
+- **The new server fails after the old one let go** (rare): Jetty restarts a server as after a crash, the old
+  build's or the new one's, and gives it the terminals. Every program keeps running, on a blank screen, in the
+  workspaces saved as the upgrade began. If it is the old build's, the reopened windows, now the new build, offer
+  Upgrade… again, so you can try again.
 
 ## Branch label and repo marker
 
