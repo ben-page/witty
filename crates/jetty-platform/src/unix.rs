@@ -22,6 +22,9 @@ pub(crate) mod memfd;
 /// The mount table from `/proc/self/mountinfo` (Linux).
 #[cfg(target_os = "linux")]
 pub(crate) mod mounts;
+/// A child that dies with its parent (Linux).
+#[cfg(target_os = "linux")]
+pub(crate) mod parent_death;
 /// Well-known directories and files.
 pub(crate) mod paths;
 /// The process's priority, standard streams, user and host name.

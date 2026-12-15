@@ -20,6 +20,8 @@
 //! - Replacing a file (`unix/replace.rs`): [`replace_file`], one temp-file-and-rename writer whose fixed
 //!   guarantees are its own and whose choices ([`ReplaceOptions`]: the mode, a symlink, the folder sync, the
 //!   [`FileStamp`] check) each caller names; [`remove_stale_temps`] sweeps the temp files of crashed saves.
+//! - Dying with the parent (`unix/parent_death.rs`, Linux): [`die_with_parent`], which makes a spawned child get
+//!   `SIGKILL` when the thread that started it ends.
 //! - The process (`unix/process.rs`): its priority, standard streams, user database entry, host name and a new
 //!   session ([`new_session`]).
 //! - `/proc` (`unix/procfs.rs`, Linux): [`ProcFs`], a process's identity, working directory and group.
@@ -144,6 +146,8 @@ pub use unix::ipc::{
 pub use unix::memfd::{memfd_of, take_text_memfd, text_memfd};
 #[cfg(all(unix, target_os = "linux"))]
 pub use unix::mounts::{MAX_MOUNT_TABLE_BYTES, ProcMountTable, mount_table};
+#[cfg(all(unix, target_os = "linux"))]
+pub use unix::parent_death::die_with_parent;
 #[cfg(unix)]
 pub use unix::paths::{
     APP_ID, config_path, config_path_from, home_dir, home_dir_from, keeper_log_in,
