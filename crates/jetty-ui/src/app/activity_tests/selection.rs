@@ -7,8 +7,7 @@ use egui::{Event, FullOutput, OutputCommand, Pos2, Rect};
 use jetty_protocol::OverviewRequest;
 
 use super::agent_beside_a_shell;
-use crate::app::dialog_frame::modal_id;
-use crate::app::test_support::{FrameIn, dialog_rect, term, text, window};
+use crate::app::test_support::{FrameIn, dialog_rect, settled, term, text, window};
 use crate::app::{ClientApp, Dialog};
 use crate::test_events::primary;
 
@@ -69,8 +68,9 @@ fn selected_activity_output() -> ClientApp {
     app
 }
 
-/// A click at `pos` in `big()`: the pointer moves there, then a press and a
-/// release a tenth of a second apart.
+/// A click at `pos` in `big()` with no dialog open: the pointer moves
+/// there, then a press and a release a tenth of a second apart (a dialog's
+/// click is `click_dialog_in`).
 fn click(app: &mut ClientApp, pos: Pos2) {
     big_frame(app, vec![Event::PointerMoved(pos)]);
     big_frame(app, vec![primary(pos, true)]);
@@ -81,18 +81,6 @@ fn click(app: &mut ClientApp, pos: Pos2) {
 fn open_about(app: &mut ClientApp) {
     assert!(app.open_dialog(Dialog::About));
     app.show_dialog(big(), 3, Vec::new());
-}
-
-/// The primary selections `out` gave.
-fn settled(out: &FullOutput) -> Vec<String> {
-    out.platform_output
-        .commands
-        .iter()
-        .filter_map(|c| match c {
-            OutputCommand::TextSelectionSettled(t) => Some(t.clone()),
-            _ => None,
-        })
-        .collect()
 }
 
 /// The text a frame with [`Event::Copy`] copies, if any.
@@ -109,7 +97,7 @@ fn a_click_in_a_dialog_leaves_an_activity_selection() {
     let mut app = selected_activity_output();
     open_about(&mut app);
     let inside = dialog_rect(&app).center();
-    click(&mut app, inside);
+    app.click_dialog_in(big(), inside);
     assert!(app.dialog.is_open(), "the click landed in the dialog");
     assert!(
         app.activity_outputs.has_selection(),
@@ -124,7 +112,7 @@ fn a_press_over_the_output_beside_an_open_dialog_leaves_the_selection() {
     let out = big_frame(&mut app, Vec::new());
     let over = text(&out, "ok: 3 passed").1.center();
     assert!(!dialog_rect(&app).contains(over), "beside the dialog");
-    click(&mut app, over);
+    app.click_dialog_in(big(), over);
     assert!(
         app.activity_outputs.has_selection(),
         "the dialog's backdrop covers the output"
@@ -135,13 +123,7 @@ fn a_press_over_the_output_beside_an_open_dialog_leaves_the_selection() {
 fn a_press_on_a_terminal_in_the_first_frame_after_a_dialog_closes_ends_the_selection() {
     let mut app = selected_activity_output();
     let p = app.pane_rects(term(2)).0.center();
-    open_about(&mut app);
-    app.close_dialog();
-    assert_eq!(
-        app.ctx.layer_id_at(p).map(|l| l.id),
-        Some(modal_id()),
-        "egui still finds the closed dialog at {p:?} (#503)"
-    );
+    app.close_a_dialog_over_in(big(), p, false);
     big_frame(&mut app, vec![Event::PointerMoved(p), primary(p, true)]);
     assert!(
         !app.activity_outputs.has_selection(),
@@ -153,8 +135,7 @@ fn a_press_on_a_terminal_in_the_first_frame_after_a_dialog_closes_ends_the_selec
 fn a_press_on_a_terminal_after_a_dialog_closes_ends_the_selection() {
     let mut app = selected_activity_output();
     let p = app.pane_rects(term(2)).0.center();
-    open_about(&mut app);
-    app.close_dialog();
+    app.close_a_dialog_over_in(big(), p, true);
     big_frame(&mut app, Vec::new());
     big_frame(&mut app, Vec::new());
     assert!(app.activity_outputs.has_selection(), "kept until a press");
@@ -211,4 +192,17 @@ fn a_click_in_the_overview_leaves_an_activity_selection() {
         app.activity_outputs.has_selection(),
         "a click in the Overview is not the output's"
     );
+}
+
+#[test]
+fn copy_under_the_overview_copies_no_activity_selection() {
+    let mut app = selected_activity_output();
+    app.open_overview(OverviewRequest::Show);
+    big_frame(&mut app, Vec::new());
+    assert_eq!(
+        copy(&mut app),
+        None,
+        "the Overview's copy is not the output's"
+    );
+    assert!(app.activity_outputs.has_selection(), "the selection stays");
 }

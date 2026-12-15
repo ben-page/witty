@@ -11,6 +11,7 @@ use egui::ViewportId;
 
 use super::super::selection::room;
 use super::*;
+use crate::app::test_support::settled;
 use crate::pointer::Room;
 
 /// The repaint `out` asked for.
@@ -24,17 +25,6 @@ fn copy_of(out: &FullOutput) -> &str {
         [OutputCommand::CopyText(t)] => t,
         other => panic!("one copy, not {other:?}"),
     }
-}
-
-/// The primary selections `out` gave.
-fn settled(out: &FullOutput) -> Vec<String> {
-    copied(out)
-        .into_iter()
-        .filter_map(|c| match c {
-            OutputCommand::TextSelectionSettled(t) => Some(t.clone()),
-            _ => None,
-        })
-        .collect()
 }
 
 /// The frame after an input event, which egui repaints for itself whatever
@@ -258,7 +248,7 @@ fn a_drag_held_below_ends_when_the_panes_are_covered() {
     assert!(settled(&out).is_empty(), "held: not yet settled");
     // A dialog opens over the panes with the button still held: the drag
     // ends as its release would.
-    o.input = false;
+    o.covered = true;
     let out = o.frame(&[]);
     let given = settled(&out);
     let [t] = given.as_slice() else {
@@ -278,7 +268,7 @@ fn a_drag_held_below_ends_when_the_panes_are_covered() {
     }
     // Uncovered, still held below: the ended drag scrolls no more and
     // moves no head.
-    o.input = true;
+    o.covered = false;
     for i in 0..3 {
         let out = o.frame(&[]);
         assert_eq!(o.line_in_view(&out).0, line, "uncovered frame {i}");

@@ -75,6 +75,18 @@ pub(in crate::app) fn shapes(out: &FullOutput) -> Vec<&Shape> {
     all
 }
 
+/// The primary selections (egui's `TextSelectionSettled`) `out` gave.
+pub(in crate::app) fn settled(out: &FullOutput) -> Vec<String> {
+    out.platform_output
+        .commands
+        .iter()
+        .filter_map(|c| match c {
+            egui::OutputCommand::TextSelectionSettled(t) => Some(t.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
 /// The rects of the paint callbacks (the grids the renderer draws) in `out`.
 pub(in crate::app) fn callback_rects(out: &FullOutput) -> Vec<Rect> {
     shapes(out)

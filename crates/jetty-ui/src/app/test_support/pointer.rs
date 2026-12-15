@@ -117,26 +117,44 @@ impl ClientApp {
             .cursor_icon
     }
 
-    /// A primary click at `pos` on the open dialog: the pointer moves there
-    /// (after the dialog is laid out), then a press and a release a tenth of
-    /// a second apart (`show_dialog`'s second between frames is too long for
-    /// a click).
+    /// A primary click at `pos` on the open dialog in a window of [`AREA`]
+    /// (see [`Self::click_dialog_in`]).
     pub(in crate::app) fn click_dialog(&mut self, pos: egui::Pos2) {
-        self.show_dialog(AREA, 1, vec![Event::PointerMoved(pos)]);
+        self.click_dialog_in(AREA, pos);
+    }
+
+    /// A primary click at `pos` on the open dialog in a window of `screen`:
+    /// the pointer moves there (after the dialog is laid out), then a press
+    /// and a release a tenth of a second apart (`show_dialog`'s second
+    /// between frames is too long for a click).
+    pub(in crate::app) fn click_dialog_in(&mut self, screen: egui::Rect, pos: egui::Pos2) {
+        self.show_dialog(screen, 1, vec![Event::PointerMoved(pos)]);
         for pressed in [true, false] {
-            self.frame(FrameIn::new(vec![crate::test_events::primary(pos, pressed)]).after(0.1));
+            let press = crate::test_events::primary(pos, pressed);
+            self.frame(FrameIn::new(vec![press]).after(0.1).screen(screen));
         }
     }
 
-    /// Opens About, shows it until it is laid out, and closes it: between
-    /// frames, or (`by_button`) by a click on its Close button. The next
-    /// frame is the first after the close, where egui still finds the
-    /// dialog's layer at `over`: it reads the last pass's layers (#503).
+    /// [`Self::close_a_dialog_over_in`] in a window of [`AREA`].
     pub(in crate::app) fn close_a_dialog_over(&mut self, over: Pos2, by_button: bool) {
+        self.close_a_dialog_over_in(AREA, over, by_button);
+    }
+
+    /// Opens About, shows it until it is laid out in a window of `screen`,
+    /// and closes it: between frames, or (`by_button`) by a click on its
+    /// Close button. The next frame is the first after the close, where egui
+    /// still finds the dialog's layer at `over`: it reads the last pass's
+    /// layers (#503).
+    pub(in crate::app) fn close_a_dialog_over_in(
+        &mut self,
+        screen: egui::Rect,
+        over: Pos2,
+        by_button: bool,
+    ) {
         assert!(self.open_dialog(Dialog::About));
-        let out = self.show_dialog(AREA, 3, Vec::new());
+        let out = self.show_dialog(screen, 3, Vec::new());
         if by_button {
-            self.click_dialog(button(&out, "Close").center());
+            self.click_dialog_in(screen, button(&out, "Close").center());
         } else {
             self.close_dialog();
         }

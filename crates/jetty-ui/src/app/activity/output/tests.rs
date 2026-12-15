@@ -62,9 +62,9 @@ struct Out {
     truncated: bool,
     width: f32,
     time: f64,
-    /// Whether the pointer, Escape and copy are the output's (nothing
-    /// covers the panes).
-    input: bool,
+    /// Whether something covers the panes (a dialog, the Overview): the
+    /// pointer, Escape and copy are not the output's.
+    covered: bool,
 }
 
 impl Out {
@@ -79,7 +79,7 @@ impl Out {
             truncated: false,
             width,
             time: 0.0,
-            input: true,
+            covered: false,
         }
     }
 
@@ -99,11 +99,11 @@ impl Out {
             text,
             truncated,
             width,
-            input,
+            covered,
             ..
         } = self;
         let mut out = ctx.run_ui(raw, |ui| {
-            outputs.begin_frame(|| AtlasState::of(ui), *input);
+            outputs.begin_frame(|| AtlasState::of(ui), !*covered);
             let rect = area(*width);
             ui.scope_builder(
                 UiBuilder::new()
