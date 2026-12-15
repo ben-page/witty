@@ -1,6 +1,6 @@
 # 0055. The upgrade as built
 
-- Status: Accepted; revised 2026-12-13 (#517, #515, #510, #516, #520, #523); revised 2026-12-15 (#577, #580, #661, #646, #644)
+- Status: Accepted; revised 2026-12-13 (#517, #515, #510, #516, #520, #523); revised 2026-12-15 (#577, #580, #661, #646, #644, #660)
 - Date: 2026-12-13
 - Deciders: owner, Claude session
 
@@ -25,8 +25,9 @@ what is saved each workspace's, tab's and terminal's id, which every restore kee
   client's path. The keeper makes a `SOCK_SEQPACKET` socketpair and gives one end to the old server
   (`HandoffRequested`, with that path) and one to the new (`HandoffChannel`, naming the old server's pid, which the
   new server echoes in `TakeTerminals`). One upgrade runs at a time: a second `TakeOver` is answered `Busy`, and a
-  repeat from the upgrade's own new server is ignored. The keeper knows the old server by its start sequence, not its
-  pid alone: a server started later with the old one's pid takes nothing from the upgrade and is given nothing back.
+  repeat from the upgrade's own new server is ignored. The keeper knows every server by its pid and start sequence
+  (`ServerId`), never its pid alone: a server started later with the old one's pid takes nothing from the upgrade and
+  is given nothing back.
   An upgrade whose old server the keeper cannot ask (not connected, or no socketpair) is cancelled: both servers hear
   `TakeOverDone { ok: false }`, and neither is retired.
 - **The new server installs its shell integration scripts only once it holds the server (#520).** The scripts live
@@ -352,6 +353,11 @@ A new build keeps reading what an older build writes; each item changes only by 
 - As after a crash, a terminal taken over has no shell-integration nonce, so its marks are never trusted (#426).
 
 ## Revisions
+- 2026-12-15 (#660). Decision, "How the servers meet", the first item, replaced: "The keeper knows the old server by
+  its start sequence, not its pid alone: a server started later with the old one's pid takes nothing from the upgrade
+  and is given nothing back." Why: the keeper keyed servers, connections and owners by pid alone, so a server
+  restarted with a crashed one's pid looked like the owner of its terminals and was never handed them; a server is now
+  a `ServerId`, its pid and its start sequence.
 - 2026-12-15 (#644). Decision, "A cross-build contract", the cost sentence of the relaunch-flags item, replaced: "comes
   back as a second window (#644); a profile". Why: the cost was stated but not decided; the owner accepted the second
   window and no relaunch flag is added.
