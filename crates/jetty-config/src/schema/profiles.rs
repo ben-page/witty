@@ -209,16 +209,6 @@ fn valid_agent_id(s: &str) -> bool {
             .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_' || b == b'-')
 }
 
-/// `s` cut to its first `max` characters, with `…` after a cut: a name quoted in
-/// a message stays short whatever its length.
-fn shortened(s: &str, max: usize) -> String {
-    let mut out: String = s.chars().take(max).collect();
-    if s.chars().nth(max).is_some() {
-        out.push('…');
-    }
-    out
-}
-
 /// Why one text of a launch breaks the wire's caps: over
 /// [`MAX_PROFILE_TEXT`] bytes, or a NUL; `field` names it.
 fn text_problem(field: &str, s: &str) -> Option<String> {
@@ -278,8 +268,13 @@ fn launch_cap_problems(p: &Profile) -> Vec<Problem> {
         );
     }
     for (key, value) in &p.env {
+        // A name quoted in a message stays short whatever its length.
+        let mut quoted = key.clone();
+        if jetty_core::truncate_chars(&mut quoted, 64) {
+            quoted.push('…');
+        }
         let why = text_problem("an env name", key)
-            .or_else(|| text_problem(&format!("env {:?}", shortened(key, 64)), value));
+            .or_else(|| text_problem(&format!("env {quoted:?}"), value));
         if let Some(why) = why {
             out.push(Problem::new(why).at("env").at(key.as_str()));
         }
