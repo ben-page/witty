@@ -316,4 +316,30 @@ Nothing is left for the owner beyond the flag at the top.
 
 ## Ledger of rulings
 
-(Filled in during execution.)
+- **Base:** `main` at c8156daf (wire-boundary landed: 8f550e57..fd347ee2); rebased onto 766d4d62 (X11 hardening, none of
+  this plan's files) before the final review.
+- **Task 0:** `scripts/check.sh` at c8156daf green: cargo tests Passed: 6517, Failed: 0, Ignored: 40; cargo deny ok.
+  Every cited function re-located; the claims held. `Persist::finish` joins its writer, and `run` joins the router
+  thread whose exit calls it, so Task 3 reads the store after `wait_result`.
+- **Ruling 1:** `drop_unstarted` calls `end_one` directly, not through `end_terminals`, which pushes
+  `PersistRecentlyClosed` whenever the terminal existed. Persist comes only from a retired workspace's recorded scratch
+  terminal. Cost if wrong: none observable (`ServerMayExit` is a no-op in the router).
+- **Ruling 2:** #639 (the upgrade_new step-3 flake, filed 2026-12-15) taken as a closely related follow-up, diagnosed
+  from the code first.
+- **Ruling 3:** the per-task gate was the touched crates' tests, fmt, clippy and doc; the full `scripts/check.sh` ran at
+  Task 0 and after the final fix wave (and in `land.sh`). Cost if wrong: a cross-crate break found at the end gate.
+- **Ruling 4:** #639 is a test-harness race: the stand-in `bind` retried the listeners but took both locks once, and a
+  forked, not-yet-`exec`ed child of another test holds an `flock` copy. Fixed in the test only (`while_held`, one
+  deadline for the whole bind; the state lock dropped before the server lock). The production `bind`'s narrower form of
+  the same hole is #646, as it touches `apps`.
+- **Ruling 5:** the `AdoptTerminal` failure arm keeps `terminal_exited`: an adopted terminal ran.
+- **Ruling 6:** Task 6 ran beside Task 4's read-only review (disjoint files).
+- **Ruling 7 (final review, Important):** a Recently Closed reopen, or a restore, whose spawn fails now loses its record
+  (`reopen_closed` takes it before the spawn; before, `terminal_exited` put back a reduced record). Kept the
+  owner-approved drop on the failed-spawn arm; #647 recommends putting the original record back.
+  Cost if wrong: until then, a reopen whose folder or program is gone loses its entry.
+- **Ruling 8:** the final fix wave took the review's minors (private `end_one`, a held `LinkGuard`, an assert message,
+  two rewraps, a shadowed `args`, two more relaunch pins, one bind deadline); the client parse test for the
+  `--relaunched` lines is #648, since `apps` stayed untouched.
+- **Review Focus 5** (single window mode's handoff during an upgrade comes back as a second window): NOT MEASURED,
+  #644. The 1672-line `jetty-ui` upgrade tests file: #645 (after window-connection lands, which edits it).
