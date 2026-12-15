@@ -81,8 +81,8 @@ A split (Split Right, Split Down, their shortcuts) opens a shell in the same pla
 - **A terminal ends only** when its program exits, when you close it, when you end its workspace, with **File →
   Quit and End Everything**, or when the Jetty server stops (see [After a crash, a reboot or an
   upgrade](#after-a-crash-a-reboot-or-an-upgrade)). Closing it, ending its workspace and Quit and End Everything put
-  its session in Recently Closed. A terminal whose program could not start is never listed; reopening an entry whose
-  program or folder is gone removes it (issue #647).
+  its session in Recently Closed. A new terminal whose program could not start is never listed; an entry you reopen
+  that cannot start stays in Recently Closed, unchanged.
 
 ## After a crash, a reboot or an upgrade
 
@@ -103,7 +103,8 @@ scrollback.
 - **When the server stops any other way** (you logged out or rebooted, a newer Jetty restarted it with **Restart
   Now…**, or it crashed with no keeper), the next server brings every workspace back **detached**, with a fresh shell
   in each terminal's folder. They wait in the switcher and the [Overview](notifications-and-tray.md#the-overview) like any
-  detached workspace, and running `jetty` opens the one you used last.
+  detached workspace, and running `jetty` opens the one you used last. A terminal whose shell cannot start goes to
+  Recently Closed instead, with its command.
 - **Nothing runs again on its own.** A terminal that was running a command, or an agent, comes back as a shell holding
   that command: for Claude Code with a known session, the command that resumes it (`claude --resume=…`); otherwise the
   command its shell was running, or the command it was started with. When a window shows the terminal and no program

@@ -1,6 +1,6 @@
 # 0055. The upgrade as built
 
-- Status: Accepted; revised 2026-12-13 (#517, #515, #510, #516, #520, #523); revised 2026-12-15 (#577, #580, #661, #646, #644, #660, #669, #604, #671, #674)
+- Status: Accepted; revised 2026-12-13 (#517, #515, #510, #516, #520, #523); revised 2026-12-15 (#577, #580, #661, #646, #644, #660, #669, #604, #671, #674, #647)
 - Date: 2026-12-13
 - Deciders: owner, Claude session
 
@@ -61,7 +61,8 @@ what is saved each workspace's, tab's and terminal's id, which every restore kee
   of that window's are dropped, logged once: a window covers itself within a frame of reading `Upgrading`, so the gap
   holds a handful of commands or one paste. A terminal's exit is held too: the terminal stays listed, so the terminals
   the new server takes stay whole, and nothing asks for a shell in its place or queues a Recently closed save, so none
-  is written after `Released`; `Router::apply` still refuses any start as a guard, and drops it without a session.
+  is written after `Released`; `Router::apply` still refuses any start as a guard, and drops it without a session,
+  except that one reopened from Recently closed, or restored, puts its session back there (#647).
   An orphan the keeper hands over meanwhile (a crashed server's terminal that came after the start-up wait) is held
   with its descriptors, neither taken over nor closed (#604).
 - **After an abort the old server serves what it held, in order; on success it drops it (#510).** The readers resume and
@@ -358,6 +359,7 @@ A new build keeps reading what an older build writes; each item changes only by 
   (`crates/jetty-server/src/router/takeover/tests/late_orphans.rs`);
   `a_start_refused_during_an_upgrade_leaves_no_session` and `a_failed_start_records_no_session_and_tells_the_windows`
   (`crates/jetty-server/src/router/unstarted_tests.rs`);
+  `a_reopen_refused_during_an_upgrade_keeps_the_record` (`crates/jetty-server/src/router/failed_start_tests.rs`);
   `a_window_that_attached_during_the_upgrade_is_relaunched_too` and
   `without_the_layout_exactly_one_connected_window_reopens_and_the_rest_close` (`crates/jetty-server/tests/upgrade.rs`);
   `input_a_program_has_not_read_holds_an_upgrade_back`, `a_server_that_cannot_hand_over_is_listed_as_such`,
@@ -390,6 +392,9 @@ A new build keeps reading what an older build writes; each item changes only by 
 - As after a crash, a terminal taken over has no shell-integration nonce, so its marks are never trusted (#426).
 
 ## Revisions
+- 2026-12-15 (#647). Decision, "How the servers meet", the item on what the old server holds, added: the exception for
+  a start reopened from Recently closed or restored. Consequences, added: its test. Nothing replaced. Why: the refused
+  terminal's session had been taken from Recently closed, so dropping it lost the session.
 - 2026-12-15 (#674). Decision, "A server failing mid-upgrade", added: the item on the old server closing a terminal the
   new one has been given. Consequences, added: its tests. Nothing replaced. Why: the keeper ignored such a close, and a
   failed upgrade gave the terminal back to a server that never closes it again, so an ended program's entry stayed held

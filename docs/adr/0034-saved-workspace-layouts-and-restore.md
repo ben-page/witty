@@ -1,6 +1,6 @@
 # 0034. Saved workspace layouts, restored detached with fresh shells
 
-- Status: Accepted (2026-12-10); amended by 0037 (running programs survive the server on Linux); superseded in part by 0055 (layout version 4, kept ids and which workspaces a window showed); revised 2026-12-14 (#444)
+- Status: Accepted (2026-12-10); amended by 0037 (running programs survive the server on Linux); superseded in part by 0055 (layout version 4, kept ids and which workspaces a window showed); revised 2026-12-14 (#444); revised 2026-12-15 (#647)
 - Date: 2026-12-10
 - Deciders: owner, Claude session
 
@@ -33,10 +33,11 @@ gone (Zellij holds commands behind "Press ENTER to run"; tmux-resurrect runs onl
   change bumps `version` with its migration step, as for every store.
 - **When it is saved.** The router marks the layouts changed on every message it handles and on a folder it observes
   changing. At most once per second after a change, or in the same router turn when a terminal is started or taken
-  over or a held command is run or dismissed, it builds the layouts from the model and, if anything besides terminal
-  titles differs from the last save, sends them to the existing `jetty-persist` thread, which coalesces to the newest
-  and writes. Saved at once, a terminal made just before a crash is taken over in its place, not in "Recovered", and a
-  command already answered is not offered again; both are rare next to the drags and resizes the delay exists for.
+  over or could not start, or a held command is run or dismissed, it builds the layouts from the model and, if anything
+  besides terminal titles differs from the last save, sends them to the existing `jetty-persist` thread, which coalesces
+  to the newest and writes. Saved at once, a terminal made just before a crash is taken over in its place, not in
+  "Recovered", a command already answered is not offered again, and the session of a terminal that could not start is
+  not recorded a second time; all are rare next to the drags and resizes the delay exists for.
   Bound: the persist thread writes that save after the turn, so a `SIGKILL` before the write still loses it; a panic
   waits for it (bounded). A
   program retitling itself many times a second never rewrites the file; its title rides along with the next real
@@ -45,7 +46,11 @@ gone (Zellij holds commands behind "Press ENTER to run"; tmux-resurrect runs onl
   server ended without Quit and End Everything and with workspaces open: a crash, `SIGKILL`, a reboot, a logout or a
   restart for an upgrade. Each workspace comes back **detached**, the most recently used last, so a plain `jetty`
   reattaches it first; every terminal starts as the shell in its saved folder (the server's folder if that is gone),
-  with its profile's name and saved title. The Overview lists them like any detached workspace.
+  with its profile's name and saved title. The Overview lists them like any detached workspace. When
+  neither the shell nor a fallback shell can be started, the terminal is left out of its workspace (a workspace with no
+  tab left does not come back) and its session goes to Recently closed (#647): its folder, title, profile and agent
+  session, and the command it would have held. An agent's resume command is not recorded, since the agent session is,
+  nor a profile's launch command, since the profile starts it again.
 - **Nothing runs on its own.** A terminal that ran something other than a plain shell holds one command: a command
   still held from before; else the agent's resume command from its adapter (the optional `AgentAdapter::resume_command`,
   reached through `AgentService::resume_command`; Claude Code: `claude --resume=<id>`, only for a safe id); else the trusted command its shell was running; else the command it was launched
@@ -99,6 +104,11 @@ gone (Zellij holds commands behind "Press ENTER to run"; tmux-resurrect runs onl
 - Every `ServerConfig` names a `LayoutStore`; tests and tools that need none use `NoLayouts`.
 
 ## Revisions
+- 2026-12-15 (#647). Decision, "When it is saved", replaced: "or in the same router turn when a terminal is started or
+  taken over or a held command is run or dismissed, it builds" and "is taken over in its place, not in "Recovered", and
+  a command already answered is not offered again; both are rare next to". "Restore", added: the sentences on a terminal
+  for which no shell can be started. Why: such a terminal's session was lost, and the layouts named it until some later
+  change, so a server that crashed soon after each start would have recorded it again every time.
 - 2026-12-14 (#444). Decision, "When it is saved", replaced: "At most once per second after a change it builds the
   layouts from the model and, if anything besides terminal titles differs from the last save, sends them to the
   existing `jetty-persist` thread, which coalesces to the newest and writes." Why: a tab made, or a held command
