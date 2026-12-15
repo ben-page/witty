@@ -56,13 +56,14 @@ The forces:
   plain-text paths and `file://` URLs with an empty or local host are not links; URLs still are. The same programs
   on this machine's files (`docker build`, `kubectl apply`) keep their paths. A `file://` URL naming another host
   is a link that does not open.
-- **File checks and opens run on the window's link worker, each on a thread of its own.** A hover's check runs on
-  the worker's `jetty-links` thread: it `stat`s and sniffs a file target before the underline shows (cached 2 s; only
-  an existing regular file or folder is a link; a FIFO or device is never opened for reading). An open runs on the
-  worker's `jetty-open` thread, which checks the file again before opening, so an open never waits behind a hover's
-  check stuck on a hung mount. The worker runs `xdg-mime` with a 2 s deadline and makes every spawn. A helper past
-  its deadline is killed with its process group, and its output is read with the same deadline, so a child it left
-  holding the pipe can't stall the worker. The render loop only sends jobs and reads replies.
+- **File checks and opens run on the window's link worker, each on a thread of its own.** A hover's check runs on the
+  worker's `jetty-links` thread: it `stat`s and sniffs a file target before the underline shows (cached 2 s; only an
+  existing regular file or folder is a link; a FIFO or device is never opened for reading). An open runs on the worker's
+  `jetty-open` thread, which checks the file again before opening, so an open never waits behind a hover's check stuck
+  on a hung mount; an open whose own file is on a hung mount still holds the opens after it. The worker runs `xdg-mime`
+  with a 2 s deadline and makes every spawn. A helper past its deadline is killed with its process group, and its output
+  is read with the same deadline, so a child it left holding the pipe can't stall the worker. The render loop only sends
+  jobs and reads replies.
 - **What opens is decided by `plan_open` in `jetty-platform`:** `[links] editor` (`auto` or a template); `auto` tries
   `$VISUAL`, `$EDITOR`, the desktop's text app when the editor table knows it, then the desktop opener. `$VISUAL`
   and `$EDITOR` come from the window's environment; when it has neither (a window started from the desktop, which
@@ -108,11 +109,13 @@ The forces:
 - Easier: a remote client (#137) gets links unchanged: the server answers positions, the window checks its own files.
 - Harder: one local round trip per new cell under the pointer; the window's link state must drop a hover when the
   text under it changes (its base chars and zero-width chars; style is ignored), when its rows move, or when the
-  terminal scrolls, resizes or changes its viewport offset.
+  terminal scrolls, resizes or changes its viewport offset. So an OSC 8 target swapped under the same text keeps the
+  old target until the pointer moves; the pill names what opens.
 - Harder: without `xdg-mime`, media never opens from a link, and text opens only through an editor. Text files on
   FAT or NTFS mounts (every execute bit set) need an editor.
-- Must do: the follow-ups filed from the plan (#253 to #264, #410), Windows and macOS openers (#435), the owner's
-  hand check in a real window (#409), and the upstream request for tools to recognise `TERM_PROGRAM=jetty` (#277).
+- Must do: the follow-ups filed from the plans (#253 to #264, #410, #656, #657), Windows and macOS openers (#435), the
+  owner's hand check in a real window (#409), and the upstream request for tools to recognise `TERM_PROGRAM=jetty`
+  (#277).
 
 ## Revisions
 - 2026-12-14 (#254, #410): a template can be forced into a tab, and the shell refusal covers a wrapped shell.
