@@ -6,7 +6,7 @@
 
 use std::path::Path;
 
-use jetty_core::{runs_shell_command, split_command_line};
+use jetty_core::{editor_template_is_valid, split_command_line};
 
 /// The `[links] editor` setting.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -15,6 +15,9 @@ pub enum EditorSetting<'a> {
     Auto,
     /// A command line with `{file}`, `{line}` and `{col}` placeholders.
     Template(&'a str),
+    /// As [`Template`](Self::Template), but a usable template always runs in a new terminal tab, a GUI editor's
+    /// included.
+    TemplateInTab(&'a str),
 }
 
 /// What the client's environment says about editors.
@@ -235,8 +238,9 @@ fn by_desktop_id(id: &str) -> Option<&'static Editor> {
 ///
 /// A `Template` replaces `{file}`, `{line}` and `{col}` in each word of the command line, after splitting it, so a
 /// path with spaces stays one argument; a missing line or column is 1. A template that fills its program word or
-/// is a shell running a command string (`sh -c …`) plans [`OpenPlan::Desktop`]. Its program runs in a tab if the table
-/// knows it as a terminal editor, else detached. `Auto` tries `$VISUAL`, then `$EDITOR` (an unknown one runs in a
+/// is a shell running a command string (`sh -c …`) plans [`OpenPlan::Desktop`]: the config refuses the same templates
+/// (`editor_template_is_valid`). Its program runs in a tab if the table knows it as a terminal editor, else detached;
+/// a `TemplateInTab` always runs in a tab, and never moves a terminal editor out of one. `Auto` tries `$VISUAL`, then `$EDITOR` (an unknown one runs in a
 /// tab, with the file only), then the desktop's text app if the table knows it, else [`OpenPlan::Desktop`].
 #[must_use]
 pub fn plan_open(
@@ -247,7 +251,8 @@ pub fn plan_open(
     col: Option<u32>,
 ) -> OpenPlan {
     match setting {
-        EditorSetting::Template(t) => from_template(t, file, line, col),
+        EditorSetting::Template(t) => from_template(t, false, file, line, col),
+        EditorSetting::TemplateInTab(t) => from_template(t, true, file, line, col),
         EditorSetting::Auto => [env.visual, env.editor]
             .into_iter()
             .flatten()
@@ -266,28 +271,34 @@ pub fn plan_open(
     }
 }
 
-fn from_template(template: &str, file: &str, line: Option<u32>, col: Option<u32>) -> OpenPlan {
-    let Some(words) = split_command_line(template).filter(|w| !w.is_empty()) else {
-        return OpenPlan::Desktop;
-    };
-    // The program is never filled: a path from terminal output must not become the program to run. Nor does a
-    // shell get it in a command string, where it would be parsed as shell code.
-    if ["{file}", "{line}", "{col}"]
-        .iter()
-        .any(|p| words[0].contains(p))
-        || runs_shell_command(&words)
-    {
+fn from_template(
+    template: &str,
+    in_tab: bool,
+    file: &str,
+    line: Option<u32>,
+    col: Option<u32>,
+) -> OpenPlan {
+    // The one rule the config loads by: a template it refuses is never planned. It covers an empty or unsplittable
+    // template, a filled program word, a template with no `{file}`, and a shell running a command string.
+    if !editor_template_is_valid(template) {
         return OpenPlan::Desktop;
     }
+    let Some(words) = split_command_line(template) else {
+        return OpenPlan::Desktop;
+    };
     let argv: Vec<String> = words.iter().map(|w| fill(w, file, line, col)).collect();
     match by_program(&words[0]) {
-        Some(e) if runs_in_tab(e, &words[1..]) => OpenPlan::InTab {
+        Some(e) if in_tab || runs_in_tab(e, &words[1..]) => OpenPlan::InTab {
             argv,
             name: e.display.to_owned(),
         },
         Some(e) => OpenPlan::Detached {
             argv,
             name: e.display.to_owned(),
+        },
+        None if in_tab => OpenPlan::InTab {
+            name: program_name(&argv[0]),
+            argv,
         },
         None => OpenPlan::Detached {
             name: program_name(&argv[0]),

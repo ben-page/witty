@@ -115,3 +115,46 @@ fn a_template_never_fills_its_program_word() {
         assert_eq!(plan, OpenPlan::Desktop, "{t:?}");
     }
 }
+
+#[test]
+fn a_template_forced_into_a_tab_runs_there() {
+    let plan = |setting| plan_open(setting, &env(None, None, None), "/f", Some(8), Some(3));
+    assert_eq!(
+        plan(EditorSetting::TemplateInTab("myed +{line} {file}")),
+        OpenPlan::InTab {
+            argv: argv(&["myed", "+8", "/f"]),
+            name: "myed".into()
+        }
+    );
+    assert_eq!(
+        plan(EditorSetting::TemplateInTab("code -g {file}:{line}:{col}")),
+        OpenPlan::InTab {
+            argv: argv(&["code", "-g", "/f:8:3"]),
+            name: "VS Code".into()
+        }
+    );
+    // The switch only forces: a terminal editor stays in a tab without it.
+    assert_eq!(
+        plan(EditorSetting::Template("nvim +{line} {file}")),
+        OpenPlan::InTab {
+            argv: argv(&["nvim", "+8", "/f"]),
+            name: "nvim".into()
+        }
+    );
+}
+
+#[test]
+fn an_invalid_template_is_desktop_in_either_form() {
+    for t in [
+        "'' {file}",
+        "vim",
+        "sh -c 'x {file}'",
+        "env sh -c 'x {file}'",
+        "{file} x",
+    ] {
+        for setting in [EditorSetting::Template(t), EditorSetting::TemplateInTab(t)] {
+            let plan = plan_open(setting, &env(None, None, None), "/f", Some(1), None);
+            assert_eq!(plan, OpenPlan::Desktop, "{setting:?}");
+        }
+    }
+}
