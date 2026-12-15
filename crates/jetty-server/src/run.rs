@@ -19,9 +19,10 @@ pub enum Served {
     /// It stopped: its terminals ended, its windows closed and its state saved, as usual.
     Stopped,
     /// It handed itself to a newer build's server (ADR-0037): the windows were told to relaunch, the listeners
-    /// released with their socket files kept, and nothing ended or saved. The caller exits at once with success,
-    /// before anything else of the server drops or runs: the terminals, the locks and the socket files are the new
-    /// server's now (a dropped terminal would end its program).
+    /// released with their socket files kept, and nothing ended or saved. The caller exits at once with
+    /// [`SERVER_HANDED_OVER`](jetty_protocol::keeper::SERVER_HANDED_OVER), which tells the keeper so, before anything
+    /// else of the server drops or runs: the terminals, the locks and the socket files are the new server's now (a
+    /// dropped terminal would end its program).
     HandedOver,
     /// It was an upgrade's new server ([`take_over`]) and did not take over. Before `Ready` the older server was
     /// told and serves on. After `Ready` it exits all the same: the keeper, told here (`TakeOverResult`), gives the

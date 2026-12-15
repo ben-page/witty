@@ -18,6 +18,7 @@ use std::os::unix::fs::DirBuilderExt;
 use std::time::{Duration, Instant};
 
 use jetty_protocol::handoff::TAKEOVER_PROTO;
+use jetty_protocol::keeper::SERVER_HANDED_OVER;
 use jetty_protocol::{
     AttachTo, ClientMsg, LayoutNode, MouseMode, ServerMsg, WireText, WorkspaceId,
 };
@@ -89,6 +90,22 @@ fn write_as_output_of(pid: u32, text: &str) {
         .expect("write to the shell's terminal");
 }
 
+/// Waits until the keeper in the sandbox `tmp` logs server `pid`'s exit, and checks that its code says it handed over.
+fn assert_exit_says_handed_over(tmp: &std::path::Path, pid: u32) {
+    let exited = format!("a server exited pid={pid} ");
+    let deadline = Instant::now() + LIVENESS;
+    let line = loop {
+        let log = keeper_log(tmp);
+        if let Some(line) = log.lines().find(|l| l.contains(&exited)) {
+            break line.to_owned();
+        }
+        assert!(Instant::now() < deadline, "no {exited:?} logged; {log}");
+        std::thread::sleep(Duration::from_millis(20));
+    };
+    let code = format!("exit=Code({SERVER_HANDED_OVER})");
+    assert!(line.ends_with(&code), "{line}");
+}
+
 /// A shell printing a counter is upgraded while it prints, and once the old server has paused its terminal (its
 /// window is told `Upgrading` as the upgrade begins, and its `Sync` is answered after the turn that paused) the test
 /// writes to that terminal too. On the new server it is the same
@@ -137,6 +154,7 @@ fn an_upgrade_keeps_a_busy_shell_and_its_screen() {
         "the old server kept running; {}",
         logs(tmp.path())
     );
+    assert_exit_says_handed_over(tmp.path(), old_pid);
     let (_new_pid, new) = server_at(&runtime, Some(old_pid));
 
     let window = Window::return_to(&runtime, &window);
@@ -372,6 +390,7 @@ fn a_new_server_failing_after_ready_leaves_every_program_running() {
         "the old server kept running; {}",
         logs(tmp.path())
     );
+    assert_exit_says_handed_over(tmp.path(), old_pid);
     assert!(!running.has_exited(), "the shell exited");
 
     let (restarted, pid, _) = Window::reconnect(&runtime, &AttachTo::Default);

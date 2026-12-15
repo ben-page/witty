@@ -13,12 +13,11 @@
 //! it works the same, but its terminals do not outlive a crash. A server
 //! that exits first is reported in one line on stderr and a failed exit, so
 //! whoever started it can say why (#344). With `--foreground` it serves until
-//! no terminals and no clients remain; refusing to start because another
-//! server uses the state folder, it exits 3.
+//! no terminals and no clients remain.
 //!
 //! A server the keeper started says which upgrades it can take part in, and
 //! when the keeper asks it to hand itself to a newer build's server
-//! (ADR-0037), it does; once handed over it exits 0 at once, before any lock,
+//! (ADR-0037), it does; once handed over it exits at once, before any lock,
 //! listener or terminal of its own drops.
 //!
 //! `jetty-server --take-over` is how a newer build's window upgrades: it has
@@ -29,7 +28,18 @@
 //! server took over, 75 when another upgrade is in progress (ask again after
 //! it), and 1 when it did not happen: the running server serves on, or, when
 //! none ran, the new server started as a plain one. A server that did not
-//! take over exits 1 at once, dropping nothing.
+//! take over exits at once, dropping nothing.
+//!
+//! What a server's exit code says:
+//! - 0: it stopped, or stepped aside for a server already running;
+//! - 1: an error, or an upgrade's new server that did not take over;
+//! - 2: usage;
+//! - 3: it refused to start, as another server uses the state folder;
+//! - 4: it handed itself over to a newer build's server
+//!   (`jetty_protocol::keeper::SERVER_HANDED_OVER`); the keeper keeps what
+//!   an upgrade that fails afterwards gives back to it, where after a 0 it
+//!   lets go;
+//! - 130 and 143: a second `SIGINT` or `SIGTERM`.
 //!
 //! The server the keeper starts gets a hidden `--keeper` after `--foreground`
 //! (a plain start does not): it connects to the keeper as a server, registers
@@ -93,6 +103,7 @@ use jetty_platform::{
     Listener, PlatformError, ServerLock, StateLock, config_path, connect_at, listen_at,
     lock_server, runtime_dir, socket_path_in, state_dir,
 };
+use jetty_protocol::keeper::SERVER_HANDED_OVER;
 use jetty_pty::PtySpawner;
 use jetty_server::{Served, ServerConfig, ServerError, ServerLocks, run_with_shutdown};
 use jetty_server_app::{Composition, HookSocket, OnFailure, Services, ShellIntegration, compose};
@@ -291,8 +302,9 @@ fn composition(
 }
 
 /// Configures the server on `services` and `locks` (copies to hand over in an upgrade), runs it with `serve` until
-/// it ends, and ends as it did: a server handed over exits 0 at once, and one that did not take over (an upgrade's
-/// new server) exits 1 at once, once the keeper has handled its report; neither drops anything more.
+/// it ends, and ends as it did: a server handed over exits with [`SERVER_HANDED_OVER`] at once, and one that did not
+/// take over (an upgrade's new server) exits 1 at once, once the keeper has handled its report; neither drops anything
+/// more.
 fn run_server(
     base: Base,
     services: Services,
@@ -354,7 +366,7 @@ fn run_server(
             // else runs or drops here (no keeper finish, no lock or listener drop). The exit closes this process's
             // copies.
             tracing::info!("handed over to a newer build's server; exiting");
-            std::process::exit(0);
+            std::process::exit(SERVER_HANDED_OVER);
         }
         Ok(Served::Aborted) => {
             // The terminals built are the older server's again, or the keeper's: nothing here may drop them. The

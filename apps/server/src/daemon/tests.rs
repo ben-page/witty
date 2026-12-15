@@ -202,6 +202,61 @@ fn a_server_that_steps_aside_for_one_now_answering_has_started() {
     assert_eq!(got, Started::Exited(exit_code(0)));
 }
 
+/// A server that handed over while its starter still waited for it: the newer build's server is the one to ask for, and
+/// until it has bound the socket the start goes on, which is no failure to report.
+#[test]
+fn a_server_that_handed_over_is_still_starting_until_its_successor_answers() {
+    let (state, log) = (Path::new("/s/jetty"), Path::new("/s/jetty/server.log"));
+    let asked = &Cell::new(0);
+    let exits = |code: i32, answers_at: u32| {
+        asked.set(0);
+        wait_for_start(
+            || {
+                asked.set(asked.get() + 1);
+                asked.get() >= answers_at
+            },
+            || Some(exit_code(code)),
+            |_| panic!("no wait"),
+        )
+    };
+    assert_eq!(exits(SERVER_HANDED_OVER, 2), Started::Answers);
+    assert_eq!(asked.get(), 2, "asked once more after the exit");
+    let unanswered = exits(SERVER_HANDED_OVER, u32::MAX);
+    assert_eq!(unanswered, Started::StillStarting);
+    assert_eq!(asked.get(), 2, "asked once more after the exit");
+    assert_eq!(start_failure(unanswered, state, log), None);
+
+    // The code beside it is still the refusal for the state folder, and only that one.
+    let refused = start_failure(exits(EXIT_STATE_IN_USE.into(), u32::MAX), state, log);
+    assert_eq!(
+        refused.as_deref(),
+        Some("another server uses the state folder (/s/jetty)")
+    );
+    let line = start_failure(Started::Exited(exit_code(SERVER_HANDED_OVER)), state, log);
+    assert!(
+        line.as_deref().is_some_and(|l| !l.contains("state folder")),
+        "{line:?}"
+    );
+}
+
+/// Every code `jetty-server` exits with, and a panic's, means one thing.
+#[test]
+fn the_exit_codes_are_distinct() {
+    let codes = [
+        0,
+        1,
+        2,
+        EXIT_STATE_IN_USE.into(),
+        SERVER_HANDED_OVER,
+        jetty_platform::launch::TAKE_OVER_BUSY.into(),
+        101,
+        130,
+        143,
+    ];
+    let distinct: std::collections::BTreeSet<i32> = codes.into_iter().collect();
+    assert_eq!(distinct.len(), codes.len(), "{codes:?}");
+}
+
 #[test]
 fn a_server_still_starting_when_the_wait_ends_is_left_running() {
     let pauses = Cell::new(0);

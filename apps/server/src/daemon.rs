@@ -18,6 +18,7 @@ use anyhow::Context;
 use jetty_platform::{
     PlatformError, connect_at, create_private_dir_all, runtime_dir, socket_path_in, state_dir,
 };
+use jetty_protocol::keeper::SERVER_HANDED_OVER;
 
 use crate::log::{KEEPER_ARG, LOG_ARG, TAKE_OVER_ARG, open_log};
 use crate::state_lock::pause_until;
@@ -277,7 +278,8 @@ impl fmt::Display for ServerExit {
 enum Started {
     /// A server answers on the socket.
     Answers,
-    /// The wait ended with the server still running.
+    /// The wait ended with the server still running, or it handed itself over to a newer build's server, which does not
+    /// answer yet.
     StillStarting,
     /// The server exited first, this way, and no server answers.
     Exited(ServerExit),
@@ -285,7 +287,9 @@ enum Started {
 
 /// Waits for a started server: until a server `answers` on the socket, or the server has
 /// `exited`, checking every [`DAEMON_POLL`] until `pause` says the wait is over. A server that
-/// exited with success stepped aside for one already running, so the socket is asked once more.
+/// exited with success stepped aside for one already running, and one that exited with [`SERVER_HANDED_OVER`] handed
+/// itself to a newer build's server, so the socket is asked once more. With no answer the first failed to start; after
+/// the second, the newer server is still binding the socket.
 fn wait_for_start(
     mut answers: impl FnMut() -> bool,
     mut exited: impl FnMut() -> Option<ServerExit>,
@@ -296,8 +300,12 @@ fn wait_for_start(
             return Started::Answers;
         }
         if let Some(status) = exited() {
-            if status.success() && answers() {
+            let handed_over = status.code == Some(SERVER_HANDED_OVER);
+            if (status.success() || handed_over) && answers() {
                 return Started::Answers;
+            }
+            if handed_over {
+                return Started::StillStarting;
             }
             return Started::Exited(status);
         }

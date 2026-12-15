@@ -27,9 +27,9 @@
 //!   and every window that waited to attach, was sent `Relaunch` (without the layout, one window; the others
 //!   `WindowClosed`; a tray helper that waited is cut) and given `RELAUNCH_FLUSH` to read it (one that relaunches at
 //!   once waits in the socket's queue for the new server), and `Released` sent (bounded); the router then ends
-//!   without dropping anything (`RouterEnd::HandedOver`), and the process exits 0: no terminal is ended, no state
-//!   saved, a tab still waiting for its placement is not placed, and what was held is dropped (the new server closes a
-//!   program this one reaped meanwhile, from its pidfd).
+//!   without dropping anything (`RouterEnd::HandedOver`), and the process exits 4 (`SERVER_HANDED_OVER`): no
+//!   terminal is ended, no state saved, a tab still waiting for its placement is not placed, and what was held is
+//!   dropped (the new server closes a program this one reaped meanwhile, from its pidfd).
 //!
 //! Every stage before `Ready` is bounded by `Intervals::takeover_wait` (`TAKEOVER_STATE_WAIT`), from the request to
 //! the state part sent, then to `Ready`. An abort (a bound passing, the new server's `Abort`, the channel closing or
