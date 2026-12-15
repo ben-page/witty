@@ -188,6 +188,7 @@ principle = 3
 sources = [
   "xterm-snapshots fe8ad11 ptyx.h, TScreen (ends line 3221), lines 2839-2840: 'int top_marg; /* top line of scrolling region */ int bot_marg; /* bottom line of \" \" */': one scrolling region per terminal, not per buffer, so the margins set on the alternate screen carry back to the primary",
   "jetty-vt inventory (docs/engineering/vt-inventory.md), decision 9: \"A scroll region pushes lines into scrollback only when it covers the whole screen. Both engines push whenever the top margin is row 0, which leaves the rows below a bottom margin with the wrong line numbers (#41).\" (owner's ruling)",
+  "xterm-snapshots fe8ad11 util.c, xtermScroll() (line 954): 'scroll_all_lines = (screen->scrollWidget && !screen->whichBuf && screen->top_marg == 0)': xterm pushes from any region whose top margin is row 0; Jetty narrows this to the whole screen (principle 3, decision 9)",
 ]
 [case.expect]
 screen = ["b", "", "c"]
