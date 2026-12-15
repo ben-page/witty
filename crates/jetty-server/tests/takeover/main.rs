@@ -11,14 +11,14 @@ mod support;
 use std::sync::Arc;
 
 use common::{attach_with, leaves, poll_until, script};
-use jetty_core::{LayoutStore, TerminalId as CoreTerminalId};
+use jetty_core::{LayoutStore, SavedPane, TerminalId as CoreTerminalId};
 use jetty_persist::JsonLayoutStore;
 use jetty_protocol::{AttachTo, ClientMsg, TerminalId};
 use jetty_pty::testing::ScriptedSpawner;
 use jetty_server::ServerError;
 use support::{
-    Call, PanicOnSpawn, calls, held_of, layout, orphans, saved_held, saved_ids, start, start_on,
-    start_partial, start_partial_with_events,
+    Call, PanicOnSpawn, calls, held_of, layout, orphans, saved_held, saved_ids, start,
+    start_ending, start_on, start_partial, start_partial_with_events,
 };
 
 #[test]
@@ -295,4 +295,49 @@ fn a_held_command_after_a_second_crash() {
     assert_eq!(held_of(&ws, 6).as_deref(), Some("htop"), "offered again");
     // 5 was taken over the first time: its leaf carries only the command it was launched with, which still runs.
     assert_eq!(held_of(&ws, 5), None);
+}
+
+/// A terminal whose program ended after its server crashed, before this server took over (#439): the keeper reports
+/// it ended, with its code, and the restore records it as closed. Its saved leaf (6, whose shell was running `make`)
+/// is in no workspace, its command is offered nowhere, and no shell starts in its place; 5 is taken over in place.
+#[test]
+fn a_terminal_that_ended_during_the_restart_is_recorded_not_offered() {
+    let state = tempfile::tempdir().expect("state dir");
+    let mut saved = layout();
+    let SavedPane::Split { b, .. } = &mut saved.workspaces[0].tabs[0].tree else {
+        panic!("the layout's tab is a split");
+    };
+    let SavedPane::Leaf(six) = b.as_mut() else {
+        panic!("6 is a leaf");
+    };
+    six.running = Some("make".into());
+    JsonLayoutStore::new(state.path())
+        .save(&saved)
+        .expect("save");
+    let spawner = ScriptedSpawner::new();
+    let (server, _log, _exits) = start_ending(state.path(), &spawner, &[5], &[(6, Some(3))]);
+
+    let mut c = server.connect();
+    let ws = c.wait_workspace(|w| !w.tabs.is_empty());
+    assert_eq!(ws.name.as_str(), "work");
+    let tabs: Vec<Vec<u64>> = ws.tabs.iter().map(leaves).collect();
+    assert_eq!(tabs, [vec![5]], "6 is gone from its tab");
+    assert_eq!(held_of(&ws, 5), None);
+    assert!(
+        ws.terminals.iter().all(|t| t.held_command.is_none()),
+        "a command is offered: {:?}",
+        ws.terminals
+    );
+    assert_eq!(spawner.adopted(), [CoreTerminalId::from(5)]);
+    assert!(spawner.specs().is_empty(), "a shell started in 6's place");
+
+    // No other workspace holds 6 (no "Recovered").
+    c.wait_until("the workspace list", |c| c.workspaces.is_some());
+    let names: Vec<String> = c
+        .workspaces
+        .iter()
+        .flatten()
+        .map(|w| w.name.as_str().to_owned())
+        .collect();
+    assert_eq!(names, ["work"]);
 }

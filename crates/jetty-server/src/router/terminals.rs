@@ -37,7 +37,7 @@ use super::rerun::PendingInput;
 use super::{Moment, Router, RouterMsg};
 use crate::damage::{DamageMap, PendingEvents, ServerSink};
 use crate::output_activity::OutputActivity;
-use crate::{Orphan, TakenOrphans, TerminalKeeper};
+use crate::{EndedOrphan, Orphan, TakenOrphans, TerminalKeeper};
 
 mod output;
 mod reruns;
@@ -223,9 +223,14 @@ impl Terminals {
     /// Takes the terminals a crashed server left from the keeper (the one
     /// call that waits on it, bounded, made once as the router starts, before
     /// any window is served) and keeps them until each is taken over or
-    /// closed. How many were taken, and whether the keeper's list was whole.
-    pub(super) fn take_orphans(&mut self) -> (usize, bool) {
-        let TakenOrphans { orphans, whole } = self.keeper.take_orphans();
+    /// closed. How many were taken, the terminals the keeper reported ended
+    /// during the restart, and whether the keeper's list was whole.
+    pub(super) fn take_orphans(&mut self) -> (usize, Vec<EndedOrphan>, bool) {
+        let TakenOrphans {
+            orphans,
+            ended,
+            whole,
+        } = self.keeper.take_orphans();
         for orphan in orphans {
             if let Some(twice) = self.orphans.insert(orphan.id, orphan) {
                 // The copies of the first go with it; the keeper holds one terminal per id.
@@ -235,7 +240,7 @@ impl Terminals {
                 );
             }
         }
-        (self.orphans.len(), whole)
+        (self.orphans.len(), ended, whole)
     }
 
     /// The orphans waiting to be taken over, in id order.

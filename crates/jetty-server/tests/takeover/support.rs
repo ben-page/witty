@@ -12,7 +12,7 @@ use jetty_core::{
 };
 use jetty_protocol::TerminalId;
 use jetty_pty::testing::ScriptedSpawner;
-use jetty_server::{KeeperEvents, Orphan, ServerConfig, TakenOrphans, TerminalKeeper};
+use jetty_server::{EndedOrphan, KeeperEvents, Orphan, ServerConfig, TakenOrphans, TerminalKeeper};
 use jetty_term::ports::{
     AdoptSpec, PtyError, SpawnSpec, TerminalIo, TerminalSink, TerminalSpawner,
 };
@@ -31,6 +31,8 @@ pub(super) enum Call {
 /// A keeper holding orphans for the server it starts, and recording what it is asked.
 pub(super) struct OrphanKeeper {
     orphans: Mutex<Vec<Orphan>>,
+    /// The terminals it reports ended during the restart.
+    ended: Mutex<Vec<EndedOrphan>>,
     /// Whether the list it hands over is whole.
     whole: bool,
     log: Log,
@@ -49,6 +51,7 @@ impl TerminalKeeper for OrphanKeeper {
         self.log.lock().expect("log").push(Call::TakeOrphans);
         TakenOrphans {
             orphans: std::mem::take(&mut *self.orphans.lock().expect("orphans")),
+            ended: std::mem::take(&mut *self.ended.lock().expect("ended")),
             whole: self.whole,
         }
     }
@@ -200,6 +203,7 @@ pub(super) fn start_partial_with_events(
         state,
         Arc::clone(spawner) as Arc<dyn TerminalSpawner>,
         ids,
+        &[],
         false,
         move |cfg| *grab.lock().expect("events") = Some(cfg.inbox.keeper_events()),
     );
@@ -213,20 +217,47 @@ fn start_listed(
     ids: &[u64],
     whole: bool,
 ) -> (TestServer, Log, Vec<Sender<Option<i32>>>) {
-    start_tweaked(state, spawner, ids, whole, |_| {})
+    start_tweaked(state, spawner, ids, &[], whole, |_| {})
+}
+
+/// Like [`start`], the keeper also reporting `ended` (each a terminal id and its exit code) as ended during the
+/// restart (#439).
+pub(super) fn start_ending(
+    state: &std::path::Path,
+    spawner: &Arc<ScriptedSpawner>,
+    ids: &[u64],
+    ended: &[(u64, Option<i32>)],
+) -> (TestServer, Log, Vec<Sender<Option<i32>>>) {
+    start_tweaked(
+        state,
+        Arc::clone(spawner) as Arc<dyn TerminalSpawner>,
+        ids,
+        ended,
+        true,
+        |_| {},
+    )
 }
 
 fn start_tweaked(
     state: &std::path::Path,
     spawner: Arc<dyn TerminalSpawner>,
     ids: &[u64],
+    ended: &[(u64, Option<i32>)],
     whole: bool,
     tweak: impl FnOnce(&mut ServerConfig),
 ) -> (TestServer, Log, Vec<Sender<Option<i32>>>) {
     let (held, exits) = orphans(ids);
     let log = Arc::new(Mutex::new(Vec::new()));
+    let ended = ended
+        .iter()
+        .map(|&(id, code)| EndedOrphan {
+            id: CoreTerminalId::from(id),
+            code,
+        })
+        .collect();
     let keeper = Arc::new(OrphanKeeper {
         orphans: Mutex::new(held),
+        ended: Mutex::new(ended),
         whole,
         log: Arc::clone(&log),
     });

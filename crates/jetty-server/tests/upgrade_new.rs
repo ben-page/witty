@@ -94,6 +94,7 @@ impl TerminalKeeper for Keeper {
         self.call(Call::TakeOrphans);
         TakenOrphans {
             orphans: Vec::new(),
+            ended: Vec::new(),
             whole: true,
         }
     }

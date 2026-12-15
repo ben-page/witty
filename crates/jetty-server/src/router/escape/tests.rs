@@ -131,6 +131,7 @@ impl TerminalKeeper for PanickingKeeper {
         assert!(!self.1, "injected: taking the orphans panicked");
         TakenOrphans {
             orphans: Vec::new(),
+            ended: Vec::new(),
             whole: true,
         }
     }

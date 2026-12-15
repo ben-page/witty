@@ -11,6 +11,7 @@ use jetty_protocol::keeper::{FromKeeper, KEEPER_MAX_PACKET, KEEPER_PROTO, Role, 
 
 use super::*;
 
+mod ended;
 mod take;
 
 /// Bounds every wait, so a hang fails instead of stalling.

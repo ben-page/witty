@@ -10,8 +10,9 @@ use crossbeam_channel::{Sender, bounded};
 use jetty_core::TerminalId;
 use jetty_platform::{SeqStream, recv_with_fds};
 use jetty_protocol::keeper::{FromKeeper, KEEPER_MAX_FDS, KEEPER_MAX_PACKET, decode};
-use jetty_server::Orphan;
+use jetty_server::{EndedOrphan, Orphan};
 
+use super::take::ended_late;
 use super::{Handoff, Late, Lists, Loss, OrphanNews, Queue, TakeOverAnswer, Takeover};
 
 /// What one receive from the keeper came to.
@@ -117,6 +118,20 @@ impl Reader {
                         let _ = self.orphans.send(OrphanNews::One(orphan));
                     } else {
                         self.takeover.late(*late, orphan, &self.queue);
+                    }
+                });
+            }
+            FromKeeper::Ended { terminal, code } => {
+                let ended = EndedOrphan {
+                    id: TerminalId::from(terminal.0),
+                    code,
+                };
+                // Under the lock, as an orphan: a take that returned has drained the channel, so none is left in it.
+                self.takeover.with(|late| {
+                    if *late == Late::Taking {
+                        let _ = self.orphans.send(OrphanNews::Ended(ended));
+                    } else {
+                        ended_late(ended);
                     }
                 });
             }

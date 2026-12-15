@@ -78,9 +78,23 @@ pub struct TakeIncomplete(pub String);
 pub struct TakenOrphans {
     /// The orphans that came by the wait.
     pub orphans: Vec<Orphan>,
+    /// The terminals whose programs ended after their server crashed and before any server took them over, as the
+    /// keeper reported them by the wait (#439): the restore records each as closed, instead of offering its command
+    /// again.
+    pub ended: Vec<EndedOrphan>,
     /// `false` when the keeper's answer did not end in time or the keeper is gone: more orphans may come later, so
     /// the restore keeps every saved terminal id free for them (`Model::restore_reserving`).
     pub whole: bool,
+}
+
+/// A terminal a crashed server left with the keeper whose program ended before any server took it over, as the
+/// keeper reported it (#439).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct EndedOrphan {
+    /// The terminal's id.
+    pub id: TerminalId,
+    /// Its program's exit code; `None` for a program a signal ended, or one the keeper found already ended.
+    pub code: Option<i32>,
 }
 
 /// A terminal a crashed server left with the keeper, handed to this server to take over.
@@ -113,6 +127,7 @@ impl TerminalKeeper for NoKeeper {
     fn take_orphans(&self) -> TakenOrphans {
         TakenOrphans {
             orphans: Vec::new(),
+            ended: Vec::new(),
             whole: true,
         }
     }

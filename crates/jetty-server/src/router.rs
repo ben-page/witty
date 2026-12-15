@@ -173,6 +173,9 @@ pub(crate) struct Router {
     /// Whether the keeper's list of orphans was whole (see `TakenOrphans`); false makes the restore reserve every
     /// saved terminal id.
     orphans_whole: bool,
+    /// The terminals the keeper reported ended during the restart (see `TakenOrphans::ended`), for the restore to
+    /// record as closed.
+    ended_at_start: Vec<crate::EndedOrphan>,
     /// Every terminal, and what is kept per terminal.
     terminals: Terminals,
     /// Every window, empty window and tray helper, and what was last sent to
@@ -280,6 +283,7 @@ impl Router {
             layouts: LayoutSaver::new(SAVE_DELAY),
             to_restore: Some(to_restore),
             orphans_whole: true,
+            ended_at_start: Vec::new(),
             terminals: Terminals::new(cfg.spawner, cfg.keeper, shells, tx),
             connections: Connections::new(cfg.intervals.close_grace),
             overview: Overview::new(cfg.intervals.view_pace),

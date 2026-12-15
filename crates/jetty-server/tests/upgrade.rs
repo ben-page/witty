@@ -112,6 +112,7 @@ impl TerminalKeeper for InfoKeeper {
     fn take_orphans(&self) -> TakenOrphans {
         TakenOrphans {
             orphans: Vec::new(),
+            ended: Vec::new(),
             whole: true,
         }
     }

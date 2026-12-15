@@ -574,6 +574,7 @@ impl crate::TerminalKeeper for LateAtClose {
     fn take_orphans(&self) -> crate::TakenOrphans {
         crate::TakenOrphans {
             orphans: Vec::new(),
+            ended: Vec::new(),
             whole: true,
         }
     }

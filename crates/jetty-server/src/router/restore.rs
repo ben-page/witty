@@ -1,5 +1,6 @@
 //! Saved workspace layouts (ADR-0034): restored at start as detached workspaces with fresh shells, or with the
-//! terminals a crashed server left taken over in their places (ADR-0037); a file whose restore panics is cleared,
+//! terminals a crashed server left taken over in their places (ADR-0037) and those that ended during the restart
+//! recorded as closed (#439); a file whose restore panics is cleared,
 //! and every terminal taken over then goes to the "Recovered" workspace (closed in the keeper only if that recovery
 //! panics too, or for an id the model refuses); saved as they change, kept through a restart, cleared by Quit and End
 //! Everything; and a restored terminal's held command, run or dismissed when its window answers the re-run prompt.
@@ -17,8 +18,8 @@
 //! than the wait at start.
 
 use jetty_core::{
-    CommandPhase, Effect, MAX_WORKSPACE_TERMINALS, Model, SavedLayout, SavedWorkspace, TerminalId,
-    WindowId,
+    CommandPhase, Effect, MAX_WORKSPACE_TERMINALS, Model, SavedLayout, SavedWorkspace, Taken,
+    TerminalId, WindowId,
 };
 use jetty_protocol::{ServerMsg, WireName};
 
@@ -59,8 +60,9 @@ impl Router {
     /// to take over. Called once, as the router starts: the keeper's answer is the one wait before the loop
     /// (bounded by the keeper link).
     pub(super) fn take_orphans(&mut self) {
-        let (taken, whole) = self.terminals.take_orphans();
+        let (taken, ended, whole) = self.terminals.take_orphans();
         self.orphans_whole = whole;
+        self.ended_at_start = ended;
         if !whole {
             tracing::warn!(
                 "the keeper's list of orphans was not whole; saved terminal ids stay free for late ones"
@@ -75,13 +77,27 @@ impl Router {
     }
 
     /// Restores the layouts loaded at start, once, taking over the terminals the keeper handed over: each in the
-    /// place its id has in the layouts, the rest in a workspace named "Recovered" (`Model::restore`). If the restore
-    /// panics, the saved layouts are cleared and every one goes to "Recovered"
-    /// ([`recover_orphans`](Self::recover_orphans)). Any the model did not take are closed in the keeper.
+    /// place its id has in the layouts, the rest in a workspace named "Recovered" (`Model::restore_taken`). A saved
+    /// terminal the keeper reported ended during the restart (#439) is recorded as closed, as a live exit is, and its
+    /// command is not offered again; each such code is logged, even for an id no saved layout names (nothing to
+    /// record it against). If the restore panics, the saved layouts are cleared and every one taken over goes to
+    /// "Recovered" ([`recover_orphans`](Self::recover_orphans)), and those ended are not recorded. Any the model did
+    /// not take are closed in the keeper.
     pub(super) fn restore_layouts(&mut self) {
         let Some(saved) = self.to_restore.take() else {
             return;
         };
+        let ended: Vec<TerminalId> = std::mem::take(&mut self.ended_at_start)
+            .into_iter()
+            .map(|e| {
+                tracing::info!(
+                    terminal = e.id.get(),
+                    code = ?e.code,
+                    "a terminal ended during the restart; its saved place, if any, is recorded as closed"
+                );
+                e.id
+            })
+            .collect();
         let adopted = self.terminals.orphan_ids();
         if saved.workspaces.is_empty() && adopted.is_empty() {
             return;
@@ -92,12 +108,13 @@ impl Router {
         let resume = |a: &_, s: &_| agents.resume_command(a, s);
         let (whole, now) = (self.orphans_whole, self.now.unix);
         let Some(fx) = contained("restoring the saved layouts", || {
-            // A list that is not whole leaves every saved id free: a late orphan may still come for it.
-            if whole {
-                model.restore(saved, &adopted, &resume, now)
-            } else {
-                model.restore_reserving(saved, &adopted, &resume, now)
-            }
+            let taken = Taken {
+                adopted: &adopted,
+                ended: &ended,
+                // A list that is not whole leaves every saved id free: a late orphan may still come for it.
+                reserving: !whole,
+            };
+            model.restore_taken(saved, &taken, &resume, now)
         }) else {
             // A file that makes the restore panic must not make every later start panic: it is replaced by an
             // empty one.
@@ -108,6 +125,7 @@ impl Router {
         tracing::info!(
             workspaces = count,
             taken_over = adopted.len(),
+            ended = ended.len(),
             "restored the saved workspace layouts"
         );
         self.apply(fx);
@@ -269,5 +287,7 @@ impl Router {
 
 #[cfg(test)]
 mod cap_tests;
+#[cfg(test)]
+mod ended_tests;
 #[cfg(test)]
 mod tests;

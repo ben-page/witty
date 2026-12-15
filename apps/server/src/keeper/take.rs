@@ -1,7 +1,9 @@
 //! Taking terminals from the keeper: the orphans as the server starts (`TakeOrphans`) and an upgrade's terminals
 //! (`TakeTerminals`), each waited for in one bounded call. The reader hands them over until a take has returned;
 //! an orphan that comes later is handed to the router after the take of the orphans, closed in the keeper after an
-//! upgrade's whole take, or after an incomplete one only dropped here ([`Late`]).
+//! upgrade's whole take, or after an incomplete one only dropped here ([`Late`]). The take of the orphans also
+//! brings the terminals the keeper reports ended during the restart (#439); one reported once the take has returned
+//! is logged and dropped: the restore it was for has run.
 
 use std::sync::Mutex;
 use std::sync::PoisonError;
@@ -9,14 +11,25 @@ use std::time::Instant;
 
 use crossbeam_channel::RecvTimeoutError;
 use jetty_protocol::keeper::ToKeeper;
-use jetty_server::{Orphan, TakeIncomplete, TakenOrphans};
+use jetty_server::{EndedOrphan, Orphan, TakeIncomplete, TakenOrphans};
 
 use super::{KeeperLink, Queue};
 
 /// What the reader hands [`TerminalKeeper::take_orphans`].
 pub(super) enum OrphanNews {
     One(Orphan),
+    /// A terminal whose program ended during the restart (`FromKeeper::Ended`).
+    Ended(EndedOrphan),
     Done,
+}
+
+/// Logs and drops a terminal the keeper reported ended once no take waits for it: the restore it was for has run.
+pub(super) fn ended_late(ended: EndedOrphan) {
+    tracing::info!(
+        terminal = ended.id.get(),
+        code = ?ended.code,
+        "the keeper reported a terminal ended during the restart after the take; dropped it"
+    );
 }
 
 /// What becomes of an orphan the reader receives.
@@ -96,10 +109,11 @@ impl KeeperLink {
     /// [`TerminalKeeper::take_orphans`], waiting until `deadline`: what came by then, and whether the keeper ended
     /// the list. Once it returns, an orphan that comes later is handed to the router ([`Takeover::hand`]).
     pub(super) fn take_orphans_by(&self, deadline: Instant) -> TakenOrphans {
-        let (orphans, whole) = self.wait_for_orphans(ToKeeper::TakeOrphans, deadline);
+        let (orphans, ended, whole) = self.wait_for_orphans(ToKeeper::TakeOrphans, deadline);
         self.stop_taking(Late::Hand);
         TakenOrphans {
             orphans,
+            ended,
             whole: whole.is_ok(),
         }
     }
@@ -112,7 +126,11 @@ impl KeeperLink {
         from: u32,
         deadline: Instant,
     ) -> Result<Vec<Orphan>, TakeIncomplete> {
-        match self.wait_for_orphans(ToKeeper::TakeTerminals { from }, deadline) {
+        // The keeper reports ended terminals only to the take of the orphans; one here has no restore to go to.
+        let (taken, ended, whole) =
+            self.wait_for_orphans(ToKeeper::TakeTerminals { from }, deadline);
+        ended.into_iter().for_each(ended_late);
+        match (taken, whole) {
             (taken, Ok(())) => {
                 self.stop_taking(Late::Close);
                 Ok(taken)
@@ -129,46 +147,45 @@ impl KeeperLink {
         self.takeover.with(|now| {
             *now = late;
             for news in self.orphans.try_iter() {
-                if let OrphanNews::One(orphan) = news {
-                    self.takeover.late(late, orphan, &self.queue);
+                match news {
+                    OrphanNews::One(orphan) => self.takeover.late(late, orphan, &self.queue),
+                    OrphanNews::Ended(ended) => ended_late(ended),
+                    OrphanNews::Done => {}
                 }
             }
         });
     }
 
-    /// The orphans `ask` brings by `deadline`, or by the keeper's `OrphansDone`; `Err` says why the list is not
-    /// known to be whole (no `OrphansDone` by `deadline`, the keeper gone).
+    /// The orphans `ask` brings by `deadline`, or by the keeper's `OrphansDone`, and the terminals it reports
+    /// ended by then; `Err` says why the list is not known to be whole (no `OrphansDone` by `deadline`, the keeper
+    /// gone).
     fn wait_for_orphans(
         &self,
         ask: ToKeeper,
         deadline: Instant,
-    ) -> (Vec<Orphan>, Result<(), String>) {
-        let mut taken = Vec::new();
+    ) -> (Vec<Orphan>, Vec<EndedOrphan>, Result<(), String>) {
+        let (mut taken, mut ended) = (Vec::new(), Vec::new());
         if self.is_lost() {
-            return (taken, Err("the keeper is gone".to_owned()));
+            return (taken, ended, Err("the keeper is gone".to_owned()));
         }
         self.queue(ask, Vec::new());
-        loop {
+        let why = loop {
             match self.orphans.recv_deadline(deadline) {
                 Ok(OrphanNews::One(orphan)) => taken.push(orphan),
-                Ok(OrphanNews::Done) => return (taken, Ok(())),
+                Ok(OrphanNews::Ended(e)) => ended.push(e),
+                Ok(OrphanNews::Done) => return (taken, ended, Ok(())),
                 Err(RecvTimeoutError::Disconnected) => {
-                    return (
-                        taken,
-                        Err("the keeper went before the list ended".to_owned()),
-                    );
+                    break "the keeper went before the list ended";
                 }
                 Err(RecvTimeoutError::Timeout) => {
                     tracing::warn!(
                         taken = taken.len(),
                         "the keeper did not finish listing the orphans in time"
                     );
-                    return (
-                        taken,
-                        Err("the keeper did not end the list in time".to_owned()),
-                    );
+                    break "the keeper did not end the list in time";
                 }
             }
-        }
+        };
+        (taken, ended, Err(why.to_owned()))
     }
 }

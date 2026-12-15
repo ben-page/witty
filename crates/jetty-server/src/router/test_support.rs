@@ -139,6 +139,7 @@ impl TerminalKeeper for RecordingKeeper {
     fn take_orphans(&self) -> TakenOrphans {
         TakenOrphans {
             orphans: Vec::new(),
+            ended: Vec::new(),
             whole: true,
         }
     }
@@ -549,6 +550,7 @@ impl TerminalKeeper for OrphanKeeper {
             .collect();
         TakenOrphans {
             orphans,
+            ended: Vec::new(),
             whole: true,
         }
     }
@@ -588,4 +590,63 @@ impl RouterHarness {
             _ => None,
         })
     }
+}
+
+/// An [`OrphanKeeper`] whose take of the orphans also reports terminals that ended during the restart (#439).
+struct EndingKeeper {
+    inner: OrphanKeeper,
+    ended: parking_lot::Mutex<Vec<crate::EndedOrphan>>,
+}
+
+impl TerminalKeeper for EndingKeeper {
+    fn register(
+        &self,
+        id: TerminalId,
+        pid: u32,
+        fds: (std::os::fd::OwnedFd, std::os::fd::OwnedFd),
+    ) {
+        self.inner.register(id, pid, fds);
+    }
+
+    fn close(&self, id: TerminalId) {
+        self.inner.close(id);
+    }
+
+    fn take_orphans(&self) -> TakenOrphans {
+        TakenOrphans {
+            ended: std::mem::take(&mut *self.ended.lock()),
+            ..self.inner.take_orphans()
+        }
+    }
+
+    fn keeps(&self) -> bool {
+        self.inner.keeps()
+    }
+}
+
+/// Like [`orphan_keeper`], the take also reporting `ended`, each a terminal id and its exit code, as ended during
+/// the restart; returns what it records.
+pub(crate) fn orphan_keeper_ending(
+    cfg: &mut ServerConfig,
+    ids: &[u64],
+    ended: &[(u64, Option<i32>)],
+) -> KeeperCalls {
+    let calls = KeeperCalls::default();
+    cfg.keeper = Arc::new(EndingKeeper {
+        inner: OrphanKeeper {
+            calls: calls.clone(),
+            ids: parking_lot::Mutex::new(ids.iter().copied().map(TerminalId::from).collect()),
+            exits: parking_lot::Mutex::new(Vec::new()),
+        },
+        ended: parking_lot::Mutex::new(
+            ended
+                .iter()
+                .map(|&(id, code)| crate::EndedOrphan {
+                    id: TerminalId::from(id),
+                    code,
+                })
+                .collect(),
+        ),
+    });
+    calls
 }
