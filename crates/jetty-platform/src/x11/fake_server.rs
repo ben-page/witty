@@ -1,6 +1,7 @@
 //! A fake X server on a Unix socket of its own, never a real display, for the tests that talk to one.
 
 use std::io::{Read as _, Write as _};
+use std::net::Shutdown;
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -21,7 +22,7 @@ use crate::PlatformError;
 /// What a call may take past the deadline: scheduling slack on a loaded test machine.
 pub(super) const MARGIN: Duration = Duration::from_secs(2);
 
-/// How a fake server answers the one connection it accepts.
+/// How a fake server answers a connection: one answer per connection, in order ([`FakeServer::start_each`]).
 #[derive(Clone, Copy)]
 pub(super) enum Answer {
     /// Reads and answers nothing.
@@ -31,6 +32,11 @@ pub(super) enum Answer {
     /// Answers the setup and the session's four `InternAtom` requests, then reads nothing more until the test ends
     /// ([`FakeServer::join`]), so the client's socket fills ([`fill`]).
     AtomsThenDeaf,
+    /// Answers the setup and the session's four `InternAtom` requests, but shuts its reading side before the last
+    /// reply: on Linux that shuts the client's sending side, so the session opens and its next write (a raise) fails
+    /// at once (`EPIPE`). The window the open made was written with the atoms, before the shutdown. The connection
+    /// stays open until the test ends ([`FakeServer::join`]).
+    AtomsThenRefuse,
     /// Answers the setup, then every `InternAtom` with `atom` and every `GetSelectionOwner` with `owner`, until the
     /// client hangs up, recording what it was asked ([`FakeServer::join_seen`]). Also the recording server a
     /// session reconnects to.
@@ -65,7 +71,7 @@ pub(super) struct FakeServer {
     _dir: tempfile::TempDir,
     path: PathBuf,
     thread: JoinHandle<()>,
-    /// Dropped by [`join_seen`](Self::join_seen): a deaf connection reads again from then on.
+    /// Dropped by [`join_seen`](Self::join_seen): a deaf or refusing connection reads again from then on.
     release: Vec<mpsc::Sender<()>>,
     /// Set by [`join_seen`](Self::join_seen): the connection accepted next is its wake-up, not a client.
     stop: Arc<AtomicBool>,
@@ -143,14 +149,15 @@ impl FakeServer {
     pub(super) fn join_seen(self) -> Seen {
         drop(self.release);
         self.stop.store(true, Ordering::SeqCst);
-        // Refused once the server accepts no more: then nothing is pending.
+        // Once every answer has had its connection, no accept is pending: the wake-up waits in the listen queue,
+        // never accepted, until the listener closes.
         let _ = UnixStream::connect(&self.path);
         self.thread.join().expect("the fake server panicked");
         std::mem::take(&mut *self.seen.lock().expect("the fake server's record"))
     }
 }
 
-/// Answers one connection as `answer` says; a deaf one waits for `released` to end before it reads again.
+/// Answers one connection as `answer` says; a deaf or refusing one waits for `released` to end before it reads again.
 fn answer_connection(
     mut stream: UnixStream,
     answer: Answer,
@@ -158,7 +165,11 @@ fn answer_connection(
     released: &mpsc::Receiver<()>,
     seen: &Mutex<Seen>,
 ) {
-    if let Answer::SetupOnly | Answer::AtomsThenDeaf | Answer::Compositing { .. } = answer {
+    if let Answer::SetupOnly
+    | Answer::AtomsThenDeaf
+    | Answer::AtomsThenRefuse
+    | Answer::Compositing { .. } = answer
+    {
         read_setup_request(&mut stream);
         stream
             .write_all(&setup_reply(screens))
@@ -168,7 +179,12 @@ fn answer_connection(
         answer_compositing(&mut stream, atom, owner, seen);
     }
     if let Answer::AtomsThenDeaf = answer {
-        answer_atoms(&mut stream, 4);
+        answer_atoms(&mut stream, 4, false);
+        let _ = released.recv();
+    }
+    if let Answer::AtomsThenRefuse = answer {
+        answer_atoms(&mut stream, 4, true);
+        // Held open: a close would end the client's reads too.
         let _ = released.recv();
     }
     // Read until the client hangs up, answering nothing.
@@ -224,8 +240,9 @@ fn read_setup_request(stream: &mut UnixStream) {
 }
 
 /// Reads requests (in the host's byte order) and answers each `InternAtom` with a distinct atom, until it has
-/// answered `count` of them.
-fn answer_atoms(stream: &mut UnixStream, count: usize) {
+/// answered `count` of them; with `refuse`, shuts its reading side before the last reply, so the client's writes
+/// fail from then on.
+fn answer_atoms(stream: &mut UnixStream, count: usize, refuse: bool) {
     let mut sequence = 0u16;
     let mut answered = 0;
     while answered < count {
@@ -240,8 +257,13 @@ fn answer_atoms(stream: &mut UnixStream, count: usize) {
             reply[0] = 1;
             reply[2..4].copy_from_slice(&sequence.to_ne_bytes());
             reply[8..12].copy_from_slice(&(0x100 + u32::from(sequence)).to_ne_bytes());
-            stream.write_all(&reply).expect("InternAtom reply");
             answered += 1;
+            if refuse && answered == count {
+                stream
+                    .shutdown(Shutdown::Read)
+                    .expect("shut the reading side");
+            }
+            stream.write_all(&reply).expect("InternAtom reply");
         }
     }
 }

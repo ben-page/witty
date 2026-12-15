@@ -78,6 +78,8 @@ fn a_raise_after_the_backoff_reconnects_and_raises() {
             atom: 0x123,
             owner: 0,
         },
+        // A spare: a connection too many is counted.
+        Answer::Nothing,
     ]);
     let target = server.target();
     let (result, _) = bounded(move || {
@@ -107,6 +109,8 @@ fn a_hung_server_costs_one_deadline_per_backoff_period() {
     let server = FakeServer::start_each(vec![
         Answer::AtomsThenDeaf,
         Answer::Nothing,
+        Answer::Nothing,
+        // A spare: a connection too many is counted.
         Answer::Nothing,
     ]);
     let target = server.target();
@@ -162,6 +166,8 @@ fn a_session_whose_setup_failed_reconnects_later() {
             atom: 0x123,
             owner: 0,
         },
+        // A spare: a connection too many is counted.
+        Answer::Nothing,
     ]);
     let target = server.target();
     let (result, _) = bounded(move || {
@@ -179,6 +185,51 @@ fn a_session_whose_setup_failed_reconnects_later() {
     assert!(!linked, "a connection from a silent server");
     assert!(!ready, "ready at once after a failed setup");
     assert!(raised.is_ok(), "the raise after the backoff: {raised:?}");
+    assert_eq!(server.join_seen().connections, 2, "connections");
+}
+
+#[test]
+fn a_reconnect_whose_raise_fails_keeps_the_backoff_doubling() {
+    let server = FakeServer::start_each(vec![
+        Answer::AtomsThenDeaf,
+        Answer::AtomsThenRefuse,
+        // A spare: a connection too many is counted.
+        Answer::Nothing,
+    ]);
+    let target = server.target();
+    let (result, _) = bounded(move || {
+        let t0 = Instant::now();
+        let mut session = after_a_failed_raise(target, t0)?;
+        let t1 = t0 + RETRY_FIRST;
+        let start = Instant::now();
+        let refused = session.raise_at(&token(), t1);
+        let took = start.elapsed();
+        let wait = session.retry.wait();
+        let linked = session.link.is_some();
+        let early = raise_timed(&mut session, just_before(t1 + 2 * RETRY_FIRST));
+        Ok((refused, took, wait, linked, early))
+    });
+    let (refused, took, wait, linked, early) = result.expect("the session opened");
+    // The reconnect opened: the error is the raise's own, and it came at once, not at the deadline.
+    assert!(
+        matches!(
+            &refused,
+            Err(PlatformError::X11 {
+                context: "_NET_ACTIVE_WINDOW" | "startup notification" | "flush",
+                ..
+            })
+        ),
+        "a raise on a connection that refuses it: {refused:?}"
+    );
+    assert!(took < X_DEADLINE / 2, "the refused raise took {took:?}");
+    assert_eq!(wait, 2 * RETRY_FIRST, "the wait after the second failure");
+    assert!(!linked, "the session kept the refusing connection");
+    assert!(early.0, "a raise before the doubled backoff");
+    assert!(
+        early.1 < X_DEADLINE / 2,
+        "a raise before the doubled backoff took {:?}",
+        early.1
+    );
     assert_eq!(server.join_seen().connections, 2, "connections");
 }
 
