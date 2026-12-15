@@ -1,0 +1,286 @@
+use std::sync::atomic::{AtomicU32, Ordering};
+
+use super::*;
+use crate::agent::{AgentMonitor, GlobalIntegration, IntegrationError};
+
+struct Quiet;
+struct QuietMonitor;
+
+impl AgentMonitor for QuietMonitor {
+    fn handle(&mut self, _: AgentInput) -> Vec<AgentOutput> {
+        Vec::new()
+    }
+}
+
+impl AgentAdapter for Quiet {
+    fn id(&self) -> AdapterId {
+        AdapterId::generic()
+    }
+    fn display_name(&self) -> String {
+        "Quiet".into()
+    }
+    fn detect(&self, cx: &DetectContext) -> Detection {
+        if cx.profile_adapter.is_some() {
+            Detection::ByProfile
+        } else {
+            Detection::No
+        }
+    }
+    fn monitor(&self, _: MonitorContext) -> (Box<dyn AgentMonitor>, Vec<AgentOutput>) {
+        (Box::new(QuietMonitor), Vec::new())
+    }
+}
+
+#[test]
+fn trivial_adapter_conforms() {
+    let sample = DetectContext {
+        profile_adapter: Some(AdapterId::generic()),
+        ..DetectContext::default()
+    };
+    adapter_conformance(&Quiet, &[sample]);
+}
+
+/// The word the fake integration adds to a file of one word per line: present when a line is
+/// it. A line holding a space is unparsable.
+const MARK: &[u8] = b"jetty";
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Flaw {
+    /// None: a correct adapter with an integration.
+    No,
+    AcceptsGarbageIntegration,
+    DetectsEmptyContext,
+    ChattyMonitor,
+    /// `global_integration` names another file on each call.
+    UnsteadyIntegration,
+    /// `apply_integration` returns contents `integration_present` does not accept.
+    AppliesWithoutPresence,
+    /// `apply_integration` always fails, though a global integration is offered.
+    AppliesNothing,
+    /// `reduce_hook` returns its input as is, which need not be one JSON object.
+    ReducesToNonObject,
+    /// `file_roots` names a relative folder.
+    RelativeRoot,
+    /// `global_integration` has an empty summary.
+    EmptySummary,
+    /// The monitor starts by reading with a cap of zero.
+    ZeroCapRead,
+}
+
+struct Flawed {
+    flaw: Flaw,
+    calls: AtomicU32,
+}
+
+fn flawed(flaw: Flaw) -> Flawed {
+    Flawed {
+        flaw,
+        calls: AtomicU32::new(0),
+    }
+}
+
+struct ChattyMonitor;
+
+impl AgentMonitor for ChattyMonitor {
+    fn handle(&mut self, _: AgentInput) -> Vec<AgentOutput> {
+        vec![AgentOutput::Activity(
+            crate::agent::ActivityEvent::CommandStarted {
+                key: crate::agent::ActivityKey::new("k").unwrap(),
+                command: "x".into(),
+                at_unix_ms: None,
+            },
+        )]
+    }
+}
+
+impl AgentAdapter for Flawed {
+    fn id(&self) -> AdapterId {
+        AdapterId::generic()
+    }
+    fn display_name(&self) -> String {
+        String::new()
+    }
+    fn detect(&self, _: &DetectContext) -> Detection {
+        if self.flaw == Flaw::DetectsEmptyContext {
+            Detection::ByProfile
+        } else {
+            Detection::No
+        }
+    }
+    fn monitor(&self, _: MonitorContext) -> (Box<dyn AgentMonitor>, Vec<AgentOutput>) {
+        if self.flaw == Flaw::ChattyMonitor {
+            (Box::new(ChattyMonitor), Vec::new())
+        } else if self.flaw == Flaw::ZeroCapRead {
+            let read = AgentOutput::Read {
+                path: "/state/projects/a".into(),
+                max_bytes: 0,
+            };
+            (Box::new(QuietMonitor), vec![read])
+        } else {
+            (Box::new(QuietMonitor), Vec::new())
+        }
+    }
+    fn integration(&self) -> Option<&dyn AgentIntegration> {
+        Some(self)
+    }
+    fn file_roots(&self) -> Vec<String> {
+        let root = if self.flaw == Flaw::RelativeRoot {
+            "state/projects"
+        } else {
+            "/state/projects"
+        };
+        vec![root.into()]
+    }
+}
+
+impl AgentIntegration for Flawed {
+    fn global_integration(&self) -> Option<GlobalIntegration> {
+        let n = if self.flaw == Flaw::UnsteadyIntegration {
+            self.calls.fetch_add(1, Ordering::Relaxed)
+        } else {
+            0
+        };
+        Some(GlobalIntegration {
+            path: format!("/no/such/settings-{n}"),
+            addition: "jetty".into(),
+            summary: if self.flaw == Flaw::EmptySummary {
+                String::new()
+            } else {
+                "Jetty can add a marker.".into()
+            },
+        })
+    }
+    fn integration_present(&self, current: Option<&[u8]>) -> bool {
+        current.is_some_and(|c| c.split(|&b| b == b'\n').any(|line| line == MARK))
+    }
+    fn apply_integration(&self, current: Option<&[u8]>) -> Result<Vec<u8>, IntegrationError> {
+        if self.flaw == Flaw::AppliesNothing {
+            return Err(IntegrationError::Unparsable("never applies".into()));
+        }
+        let current = current.unwrap_or_default();
+        if self.flaw != Flaw::AcceptsGarbageIntegration && current.contains(&b' ') {
+            return Err(IntegrationError::Unparsable("not one word per line".into()));
+        }
+        if self.flaw == Flaw::AppliesWithoutPresence || self.integration_present(Some(current)) {
+            return Ok(current.to_vec());
+        }
+        let mut out = current.to_vec();
+        out.extend_from_slice(MARK);
+        out.push(b'\n');
+        Ok(out)
+    }
+    fn reduce_hook(&self, payload: &[u8]) -> Option<Vec<u8>> {
+        if self.flaw == Flaw::ReducesToNonObject {
+            return Some(payload.to_vec());
+        }
+        (!payload.is_empty()).then(|| format!("{{\"len\":{}}}", payload.len()).into_bytes())
+    }
+}
+
+#[test]
+fn adapter_with_an_integration_conforms() {
+    adapter_conformance(&flawed(Flaw::No), &[]);
+}
+
+#[test]
+#[should_panic(expected = "refuse unparsable")]
+fn accepting_garbage_integration_fails_conformance() {
+    adapter_conformance(&flawed(Flaw::AcceptsGarbageIntegration), &[]);
+}
+
+#[test]
+#[should_panic(expected = "must not detect")]
+fn detecting_an_empty_context_fails_conformance() {
+    adapter_conformance(&flawed(Flaw::DetectsEmptyContext), &[]);
+}
+
+#[test]
+#[should_panic(expected = "Activity from garbage")]
+fn activity_from_garbage_fails_conformance() {
+    adapter_conformance(&flawed(Flaw::ChattyMonitor), &[]);
+}
+
+#[test]
+#[should_panic(expected = "same on every call")]
+fn an_unsteady_global_integration_fails_conformance() {
+    adapter_conformance(&flawed(Flaw::UnsteadyIntegration), &[]);
+}
+
+#[test]
+#[should_panic(expected = "must supply a summary")]
+fn an_empty_summary_fails_conformance() {
+    adapter_conformance(&flawed(Flaw::EmptySummary), &[]);
+}
+
+#[test]
+#[should_panic(expected = "integration_present")]
+fn applying_without_presence_fails_conformance() {
+    adapter_conformance(&flawed(Flaw::AppliesWithoutPresence), &[]);
+}
+
+#[test]
+#[should_panic(expected = "must accept an absent file")]
+fn an_apply_that_always_fails_fails_conformance() {
+    adapter_conformance(&flawed(Flaw::AppliesNothing), &[]);
+}
+
+#[test]
+#[should_panic(expected = "one JSON object")]
+fn reducing_a_hook_to_a_non_object_fails_conformance() {
+    adapter_conformance(&flawed(Flaw::ReducesToNonObject), &[]);
+}
+
+#[test]
+#[should_panic(expected = "file_roots must be absolute")]
+fn a_relative_file_root_fails_conformance() {
+    adapter_conformance(&flawed(Flaw::RelativeRoot), &[]);
+}
+
+#[test]
+#[should_panic(expected = "at least one byte")]
+fn a_read_with_no_cap_fails_conformance() {
+    adapter_conformance(&flawed(Flaw::ZeroCapRead), &[]);
+}
+
+#[test]
+fn the_object_check_accepts_exactly_one_json_object_on_one_line() {
+    for good in [
+        &b"{}"[..],
+        b" { } ",
+        br#"{"a":[1,-2.5e3,0,true,false,null,{"b":"\u00e9\n\""}],"c":"\u00e9"}"#,
+        "{\"\u{e9}\":1E+2}".as_bytes(),
+    ] {
+        assert!(
+            is_one_json_object(good),
+            "{}",
+            String::from_utf8_lossy(good)
+        );
+    }
+    for bad in [
+        &b""[..],
+        b"[]",
+        b"null",
+        b"\"s\"",
+        b"1",
+        b"{",
+        b"{} {}",
+        b"{}x",
+        br#"{"a":}"#,
+        br#"{"a":1,}"#,
+        br#"{"a" 1}"#,
+        br"{a:1}",
+        br#"{"a":01}"#,
+        br#"{"a":-}"#,
+        br#"{"a":1.}"#,
+        br#"{"a":"\x"}"#,
+        br#"{"a":"\u12"}"#,
+        b"{\"a\":\"\x01\"}",
+        b"{\"a\":\"\xff\"}",
+        b"{\n}",
+        b"{\"a\":\"b\"}\r",
+    ] {
+        assert!(!is_one_json_object(bad), "{}", String::from_utf8_lossy(bad));
+    }
+    let deep = format!("{{\"a\":{}{}}}", "[".repeat(1000), "]".repeat(1000));
+    assert!(!is_one_json_object(deep.as_bytes()), "nesting is bounded");
+}
