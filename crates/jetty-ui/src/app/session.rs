@@ -100,9 +100,13 @@ impl ClientApp {
     pub(super) fn handle(&mut self, msg: ServerMsg) {
         match msg {
             ServerMsg::Workspace(ws) => self.set_workspace(ws),
-            // Sent after each `SelectTab` (see `command`): the server has
-            // caught up with the window's tab picks up to `id`.
-            ServerMsg::Synced { id } => self.windows.tab_synced(id),
+            // Sent after each `SelectTab` (see `command`) and an empty
+            // window's attach (see `empty_window`): the server has caught up
+            // with the window's tab picks and attaches up to `id`.
+            ServerMsg::Synced { id } => {
+                self.windows.tab_synced(id);
+                self.empty.synced(id);
+            }
             ServerMsg::TermUpdate(u) => {
                 let streamed = self.overview.as_ref().and_then(OverviewState::streamed);
                 match self.mirror.update_route(u.term, streamed) {

@@ -39,9 +39,8 @@ pub(super) struct WindowsUi {
     tab_rects: Vec<Rect>,
     /// The tab bar's titles, widths and rows, reused across frames.
     tab_bar_cache: crate::tabs::TabBarCache,
-    /// The id of the last `Sync` sent after a `SelectTab` (see
-    /// [`Self::next_tab_sync`]).
-    tab_sync: u64,
+    /// The id of the last `Sync` the window sent (see [`Self::next_sync`]).
+    sync: u64,
 }
 
 impl WindowsUi {
@@ -61,13 +60,14 @@ impl WindowsUi {
         self.tab_bar_cache = cache;
     }
 
-    /// The id for the `Sync` the window sends after a `SelectTab`: one more
+    /// The id for the next `Sync` the window sends: one rising id for every
+    /// `Sync` (after a `SelectTab`, after an empty window's attach), one more
     /// than the last. It never goes back, not even on a reconnect, so a
-    /// `Synced` from an earlier connection carries an id below every pick of
-    /// this one and ends none of them.
-    pub(super) fn next_tab_sync(&mut self) -> u64 {
-        self.tab_sync = self.tab_sync.saturating_add(1);
-        self.tab_sync
+    /// `Synced` from an earlier connection carries an id below every barrier
+    /// of this one and ends none of them.
+    pub(super) fn next_sync(&mut self) -> u64 {
+        self.sync = self.sync.saturating_add(1);
+        self.sync
     }
 
     /// The window sent `SelectTab` for `tab`, then `Sync` with `id`: the tab
@@ -346,7 +346,7 @@ impl ClientApp {
 
     /// Forgets offers, launches and the tab bar's wheel pick from a server
     /// that is gone (its ids mean nothing to the next one). The `Sync` ids
-    /// go on rising (see [`WindowsUi::next_tab_sync`]).
+    /// go on rising (see [`WindowsUi::next_sync`]).
     pub(super) fn reset_windows(&mut self) {
         self.windows.launches = LaunchQueue::default();
         self.windows.drops = DropOffers::default();

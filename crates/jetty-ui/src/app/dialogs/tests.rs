@@ -1166,7 +1166,7 @@ fn new_workspace_asks_for_a_name_first() {
             [ClientMsg::SwitchWorkspace {
                 to: AttachTo::NewWorkspace { cwd_from: None, name: Some(n) },
                 launch: Some(_),
-            }] if n == "docs"
+            }, ClientMsg::Sync { .. }] if n == "docs"
         ),
         "{sent:?}"
     );

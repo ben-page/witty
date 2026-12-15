@@ -124,3 +124,128 @@ fn open_overview_toggles_locally() {
     let empty = EmptyWindow::new(&AttachTo::Overview);
     assert_eq!(empty.toggle(true), Toggle::Close(CloseStep::Window));
 }
+
+/// A window with no workspace, its first frame run (nothing sent since).
+fn no_workspace() -> ClientApp {
+    let mut app = ClientApp::for_test();
+    app.settle();
+    app.empty = EmptyWindow::new(&AttachTo::Overview);
+    app
+}
+
+/// The `Sync` id `sent` ends with: the attach's barrier.
+fn barrier(sent: &[ClientMsg]) -> u64 {
+    match sent.last() {
+        Some(ClientMsg::Sync { id }) => *id,
+        _ => panic!("no trailing Sync: {sent:?}"),
+    }
+}
+
+fn switches(sent: &[ClientMsg]) -> usize {
+    sent.iter()
+        .filter(|m| matches!(m, ClientMsg::SwitchWorkspace { .. }))
+        .count()
+}
+
+#[test]
+fn a_second_new_window_before_the_view_sends_nothing() {
+    let mut app = no_workspace();
+    app.run(Command::NewWindow);
+    app.run(Command::NewWindow);
+    let sent = app.take_sent();
+    assert!(
+        matches!(
+            sent.as_slice(),
+            [
+                ClientMsg::SwitchWorkspace {
+                    to: AttachTo::NewWorkspace { .. },
+                    launch: Some(_),
+                },
+                ClientMsg::Sync { .. },
+            ]
+        ),
+        "{sent:?}"
+    );
+    assert!(app.empty.attaching());
+}
+
+#[test]
+fn every_choice_waits_for_the_pending_attach() {
+    // New Window, New Tab, New Workspace once named, and the Overview's
+    // AttachHere: one SwitchWorkspace in all.
+    let mut app = no_workspace();
+    app.run(Command::NewWindow);
+    app.run(Command::NewTab);
+    app.start_new_workspace(None);
+    app.attach_here(AttachTo::Workspace(WorkspaceId::from(4)));
+    let sent = app.take_sent();
+    assert_eq!(switches(&sent), 1, "{sent:?}");
+    assert_eq!(sent.len(), 2, "{sent:?}");
+
+    // A `Synced` below the attach's barrier keeps the guard.
+    let id = barrier(&sent);
+    app.deliver(ServerMsg::Synced { id: id - 1 });
+    assert!(app.empty.attaching());
+    app.attach_here(AttachTo::Workspace(WorkspaceId::from(4)));
+    assert_eq!(app.take_sent(), vec![]);
+
+    // A refusal: its notice, then the barrier. The next choice sends again.
+    app.deliver(ServerMsg::notice("Not attached"));
+    app.deliver(ServerMsg::Synced { id });
+    assert!(!app.empty.attaching());
+    app.attach_here(AttachTo::Workspace(WorkspaceId::from(4)));
+    let sent = app.take_sent();
+    assert_eq!(
+        sent.first(),
+        Some(&ClientMsg::SwitchWorkspace {
+            to: AttachTo::Workspace(WorkspaceId::from(4)),
+            launch: None,
+        }),
+        "{sent:?}"
+    );
+    assert_eq!(sent.len(), 2, "{sent:?}");
+    assert!(barrier(&sent) > id, "the ids keep rising");
+    assert!(app.empty.attaching());
+}
+
+#[test]
+fn the_view_makes_new_window_a_launch() {
+    let mut app = no_workspace();
+    app.run(Command::NewWindow);
+    assert_eq!(switches(&app.take_sent()), 1);
+    app.deliver(ServerMsg::Workspace(split(
+        SplitDir::Right,
+        term(1),
+        term(2),
+    )));
+    assert!(app.has_workspace());
+    app.take_sent();
+    app.run(Command::NewWindow);
+    let sent = app.take_sent();
+    assert_eq!(switches(&sent), 0, "{sent:?}");
+    assert!(
+        app.windows.next_launch_for_test(Some("t".into())).is_some(),
+        "a window opens"
+    );
+}
+
+#[test]
+fn a_reconnect_ends_the_guard() {
+    let mut app = no_workspace();
+    app.run(Command::NewWindow);
+    assert!(app.empty.attaching());
+    let _peer = app.reconnect();
+    assert!(!app.empty.attaching());
+}
+
+#[test]
+fn a_press_whose_sync_is_not_sent_sets_no_guard() {
+    let mut app = no_workspace();
+    app.deliver(ServerMsg::Upgrading);
+    app.take_sent();
+    app.run(Command::NewWindow);
+    app.attach_here(AttachTo::Workspace(WorkspaceId::from(4)));
+    app.attach_new_here(0, None);
+    assert_eq!(app.take_sent(), vec![]);
+    assert!(!app.empty.attaching());
+}

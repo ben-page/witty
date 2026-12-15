@@ -7,6 +7,13 @@
 //! Workspace attach a new workspace in place the same way. A
 //! workspace the server attaches unasked (a launch's handoff, the tray's
 //! open in single window mode) closes the overlay too.
+//!
+//! One attach at a time: each `SwitchWorkspace` sent here is followed by a
+//! `Sync`, and until that `Sync`'s `Synced` (which follows every reply the
+//! attach caused, its view or the notice refusing it) another choice here
+//! (`AttachHere`, New Window, New Tab, New Workspace) does nothing, so a
+//! double press attaches one workspace. A reconnect ends the wait: the
+//! window's state from the old connection goes.
 
 use jetty_protocol::{AttachTo, ClientMsg, LaunchSpec, OverviewRequest, WireName};
 
@@ -19,6 +26,9 @@ use crate::profiles::launch_spec;
 pub(super) struct EmptyWindow {
     /// Attached with `AttachTo::Overview`, and no workspace view yet.
     empty: bool,
+    /// The `Sync` id sent right behind an attach chosen here, until its
+    /// `Synced`.
+    attaching: Option<u64>,
 }
 
 /// What closing the overlay does.
@@ -48,6 +58,7 @@ impl EmptyWindow {
     pub(super) fn new(attach: &AttachTo) -> Self {
         Self {
             empty: matches!(attach, AttachTo::Overview),
+            attaching: None,
         }
     }
 
@@ -62,6 +73,27 @@ impl EmptyWindow {
     /// Whether the window has no workspace (it shows only the Overview).
     pub(super) fn is_empty(&self) -> bool {
         self.empty
+    }
+
+    /// Whether an attach chosen here waits for its `Synced`.
+    pub(super) fn attaching(&self) -> bool {
+        self.attaching.is_some()
+    }
+
+    /// The window sent an attach chosen here, then `Sync` with `sync`: no
+    /// other choice attaches until that `Sync`'s `Synced`.
+    pub(super) fn attach_sent(&mut self, sync: u64) {
+        self.attaching = Some(sync);
+    }
+
+    /// The server sent `Synced` with `id`: it has sent every reply to the
+    /// messages before that `Sync`. An attach whose `Sync` it covers had its
+    /// answer (the workspace's view, or the notice refusing it), so the guard
+    /// ends.
+    pub(super) fn synced(&mut self, id: u64) {
+        if self.attaching.is_some_and(|sync| sync <= id) {
+            self.attaching = None;
+        }
     }
 
     /// `AttachHere(to)`: the message that shows `to` in this window
@@ -134,17 +166,38 @@ impl ClientApp {
         !self.empty.is_empty()
     }
 
-    /// A window with no workspace attaches `to` (`AttachHere`).
+    /// A window with no workspace attaches `to` (`AttachHere`); nothing
+    /// while an attach chosen here waits for its `Synced`.
     pub(super) fn attach_here(&mut self, to: AttachTo) {
-        self.send(EmptyWindow::attach(to));
+        if !self.empty.attaching() {
+            self.send_attach(EmptyWindow::attach(to));
+        }
+    }
+
+    /// Sends `attach` (a `SwitchWorkspace`), then a `Sync` right behind it;
+    /// when both were queued, the window waits for that `Sync`'s `Synced`
+    /// before it attaches again. Returns whether `attach` was sent.
+    fn send_attach(&mut self, attach: ClientMsg) -> bool {
+        if !self.try_send(attach) {
+            return false;
+        }
+        let id = self.windows.next_sync();
+        if self.try_send(ClientMsg::Sync { id }) {
+            self.empty.attach_sent(id);
+        }
+        true
     }
 
     /// A window with no workspace attaches a new one here running the
     /// profile at `index` (as New Tab builds its launch, in the profile's
     /// own folder), named `name` (`None`: a generated name); the overlay
     /// closes when its view arrives. An index the settings no longer have
-    /// does nothing.
+    /// does nothing, and so does a press while an attach chosen here waits
+    /// for its `Synced`.
     pub(super) fn attach_new_here(&mut self, index: usize, name: Option<WireName>) {
+        if self.empty.attaching() {
+            return;
+        }
         let Some(profile) = self.settings.get().profiles.get(index) else {
             return;
         };
@@ -155,8 +208,9 @@ impl ClientApp {
             self.settings.get().shell_integration.enabled,
         ) {
             Ok(spec) => {
-                self.send(EmptyWindow::attach_new(spec, name));
-                self.close_overlay(true);
+                if self.send_attach(EmptyWindow::attach_new(spec, name)) {
+                    self.close_overlay(true);
+                }
             }
             Err(e) => self.show_notice(format!("Not launched: {e}")),
         }

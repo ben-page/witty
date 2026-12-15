@@ -135,7 +135,7 @@ impl ClientApp {
     /// server's `Synced` (a pick whose `Sync` was not sent is none).
     fn select_tab(&mut self, tab: TabId) {
         if self.has_tab(tab) && self.try_send(ClientMsg::SelectTab { tab }) {
-            let id = self.windows.next_tab_sync();
+            let id = self.windows.next_sync();
             if self.try_send(ClientMsg::Sync { id }) {
                 self.windows.select_tab_sent(tab, id);
             } else {
