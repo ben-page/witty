@@ -20,7 +20,7 @@ use jetty_platform::{ProcessHandle, Signal, wait_readable, wait_readable_or_exit
 
 use super::reap::{REAP_WAIT, Reaper, Spawned};
 use super::{GitConfig, MAX_GIT_OUTPUT};
-use crate::probe::Prober;
+use jetty_platform::probe::Prober;
 
 /// Options before the subcommand on every invocation.
 const GLOBAL_ARGS: [&str; 5] = [

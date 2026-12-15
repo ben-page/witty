@@ -1,4 +1,5 @@
-//! Filesystem calls with a deadline: one dead network or FUSE folder must not stall context for every terminal.
+//! Filesystem calls with a deadline: one dead network or FUSE folder must not stall the thread that asks, nor, through
+//! it, every terminal or window that thread serves.
 //!
 //! A [`Prober`] runs each call on a kept worker thread and waits for it up to its timeout. A call that outlives the
 //! timeout is abandoned: its worker keeps the call (a thread stuck in the kernel cannot be stopped), joins the stuck
@@ -20,8 +21,8 @@
 //! the caller got it ([`PathKind::AsGiven`], the default of [`Prober::run`]) refuses only itself and what lies under
 //! it. The refusal side compares strings for every call: any path under a dead mount's point is refused.
 //!
-//! The mount table is read right after a canonical path's timeout, through the prober itself, under
-//! [`MOUNT_TABLE_KEY`] with the same deadline: the read of `/proc/self/mountinfo` stalls in exactly this case (a hung
+//! The mount table is read right after a canonical path's timeout, through the prober itself, under the key
+//! `MOUNT_TABLE_KEY` with the same deadline: the read of `/proc/self/mountinfo` stalls in exactly this case (a hung
 //! `umount` holds the mount namespace's lock), so read directly it could hang the caller's thread. A table read
 //! that stalls costs one more deadline, once; while it is stuck or cooling, the read is refused at once and stuck
 //! calls refuse only their paths. A read that gives no table (an error, a refusal, a timeout) leaves the stuck call
@@ -39,19 +40,19 @@ use std::time::{Duration, Instant};
 use crossbeam_channel::{Receiver, RecvTimeoutError, Sender, TryRecvError, bounded, unbounded};
 use tracing::{debug, warn};
 
-pub use guard::ProbeGuard;
+pub use guard::{Clock, ProbeGuard};
 
 mod guard;
 
 /// How long a filesystem call may take before it is abandoned.
-pub(crate) const PROBE_TIMEOUT: Duration = Duration::from_secs(1);
+pub const PROBE_TIMEOUT: Duration = Duration::from_secs(1);
 /// The most abandoned workers kept at once; past it every call is refused.
-pub(crate) const MAX_STUCK_PROBES: usize = 16;
+pub const MAX_STUCK_PROBES: usize = 16;
 /// How long a path is refused after its first stuck call returns; it doubles
 /// each time the path stalls again.
-pub(crate) const COOL_DOWN_START: Duration = Duration::from_secs(5);
+pub const COOL_DOWN_START: Duration = Duration::from_secs(5);
 /// The longest cool-down.
-pub(crate) const COOL_DOWN_MAX: Duration = Duration::from_secs(300);
+pub const COOL_DOWN_MAX: Duration = Duration::from_secs(300);
 /// The most cooling paths kept; at it, expired ones are dropped, then all.
 pub(crate) const MAX_COOLING: usize = 256;
 /// The key the mount table is read under: relative, so it has no mount, and its own timeout never reads the table.
@@ -60,12 +61,14 @@ pub(crate) const MOUNT_TABLE_KEY: &str = "<mount table>";
 const MIN_TIMEOUT: Duration = Duration::from_millis(1);
 /// The longest timeout a [`Prober`] takes.
 const MAX_TIMEOUT: Duration = Duration::from_hours(24);
-/// The kept worker's thread name.
-const WORKER_NAME: &str = "jetty-ctx-probe";
+/// The most bytes of a worker's thread name: Linux cuts a longer one.
+const MAX_NAME: usize = 15;
+/// The worker's thread name until [`Prober::named`] gives another.
+const DEFAULT_NAME: &str = "jetty-probe";
 
 /// What a probed path says about its mount: whether its stuck call may refuse the whole mount (see the module).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum PathKind {
+pub enum PathKind {
     /// As the caller got it, perhaps through a symlink (the shell's folder, the `git` program): a stuck call
     /// refuses only this path and what lies under it, and reads no mount table.
     AsGiven,
@@ -76,7 +79,7 @@ pub(crate) enum PathKind {
 
 /// Why a probe gave no value.
 #[derive(Debug, thiserror::Error)]
-pub(crate) enum ProbeError {
+pub enum ProbeError {
     /// The call outlived the timeout; its worker was abandoned.
     #[error("the filesystem call did not return within {0:?}")]
     TimedOut(Duration),
@@ -127,7 +130,9 @@ struct Worker {
 /// abandoned workers (see the module). Owned by one thread; [`run`](Self::run) blocks it for at most the timeout,
 /// and [`run_canonical`](Self::run_canonical) for twice it when its timeout reads the mount table. Dropping it never
 /// waits: an idle worker ends when its queue closes, and a stuck one when its call returns.
-pub(crate) struct Prober {
+pub struct Prober {
+    /// The worker's thread name.
+    name: &'static str,
     /// How long [`run`](Self::run) waits for a call.
     timeout: Duration,
     /// Started on the first call, on the caller's thread, so it inherits
@@ -142,17 +147,16 @@ pub(crate) struct Prober {
 
 impl Prober {
     /// A prober that waits up to `timeout`, clamped to 1 ms ..= 1 day, on its own guard: it refuses by path only.
-    #[cfg(test)]
-    pub(crate) fn new(timeout: Duration) -> Self {
+    #[cfg(any(test, feature = "testing"))]
+    #[must_use]
+    pub fn new(timeout: Duration) -> Self {
         Self::with_clock(timeout, Arc::new(Instant::now))
     }
 
     /// A prober that waits up to `timeout`, clamped to 1 ms ..= 1 day, on its own guard, which refuses by path only
     /// and takes cool-down times from `now`.
-    pub(crate) fn with_clock(
-        timeout: Duration,
-        now: Arc<dyn Fn() -> Instant + Send + Sync>,
-    ) -> Self {
+    #[must_use]
+    pub fn with_clock(timeout: Duration, now: Arc<dyn Fn() -> Instant + Send + Sync>) -> Self {
         Self::with_guard(timeout, ProbeGuard::without_mounts(now))
     }
 
@@ -160,8 +164,10 @@ impl Prober {
     /// refuses through `guard`, which other probers may share: a call stuck
     /// in one is refused in all, and the cap counts them all. Cool-downs and
     /// return times are taken on the guard's clock.
-    pub(crate) fn with_guard(timeout: Duration, guard: ProbeGuard) -> Self {
+    #[must_use]
+    pub fn with_guard(timeout: Duration, guard: ProbeGuard) -> Self {
         Self {
+            name: DEFAULT_NAME,
             timeout: timeout.clamp(MIN_TIMEOUT, MAX_TIMEOUT),
             worker: None,
             guard,
@@ -169,12 +175,29 @@ impl Prober {
         }
     }
 
+    /// This prober, with its worker's thread named `name`, which shows in a debugger and in `top`. At most 15 bytes:
+    /// Linux cuts a longer name. The default is `jetty-probe`.
+    ///
+    /// # Panics
+    ///
+    /// In a debug build, when `name` is longer than 15 bytes.
+    #[must_use]
+    pub fn named(mut self, name: &'static str) -> Self {
+        debug_assert!(name.len() <= MAX_NAME, "a thread name is at most 15 bytes");
+        self.name = name;
+        self
+    }
+
     /// Runs `f`, which touches the filesystem at `path`, on the worker, and waits up to the timeout for its value;
     /// `path` is as the caller got it ([`PathKind::AsGiven`]), so a timeout refuses only `path` and what lies under
     /// it, and this call waits at most one timeout. Refused at once when `path` is (or is under) a stuck call's path
     /// or a cooling one, when it lies on a stuck canonical call's mount, or when the most workers are stuck. An
     /// answer in time ends the cool-down of every cooling path that `path` is or lies under.
-    pub(crate) fn run<T: Send + 'static>(
+    ///
+    /// # Errors
+    ///
+    /// A [`ProbeError`]: the timeout, a refusal, or a call that panicked.
+    pub fn run<T: Send + 'static>(
         &mut self,
         path: &str,
         f: impl FnOnce() -> T + Send + 'static,
@@ -186,7 +209,11 @@ impl Prober {
     /// symlink resolved. A timeout then reads the guard's mount table, if it has one, through
     /// [`run`](Self::run) (see the module), and the stuck call refuses its whole mount; so this call can wait up to
     /// two timeouts.
-    pub(crate) fn run_canonical<T: Send + 'static>(
+    ///
+    /// # Errors
+    ///
+    /// As [`run`](Self::run).
+    pub fn run_canonical<T: Send + 'static>(
         &mut self,
         path: &str,
         f: impl FnOnce() -> T + Send + 'static,
@@ -195,7 +222,11 @@ impl Prober {
     }
 
     /// [`run`](Self::run) or [`run_canonical`](Self::run_canonical), as `kind` says.
-    pub(crate) fn run_as<T: Send + 'static>(
+    ///
+    /// # Errors
+    ///
+    /// As [`run`](Self::run).
+    pub fn run_as<T: Send + 'static>(
         &mut self,
         path: &str,
         kind: PathKind,
@@ -287,21 +318,21 @@ impl Prober {
     /// The kept worker, started when there is none or it has ended.
     ///
     /// It must start here, on the first call, and not when the prober is
-    /// built: the `git` child inherits the nice value of the thread that
-    /// starts this worker, which is the context host's thread only after the
-    /// host has lowered its priority.
+    /// built: the worker inherits the priority of the thread that starts it, and a spawned child inherits it
+    /// in turn (the context host lowers its thread's priority before its first call, so the `git` child runs at
+    /// the lowered one).
     fn worker(&mut self) -> Result<&Worker, ProbeError> {
         let w = match self.worker.take() {
             Some(w) if !has_ended(&w.ended) => w,
-            _ => spawn_worker()?,
+            _ => spawn_worker(self.name)?,
         };
         Ok(self.worker.insert(w))
     }
 
     /// Stalls every later call at or under `prefix`, on the worker before it
     /// runs, until the returned sender is dropped.
-    #[cfg(test)]
-    pub(crate) fn stall_under(&mut self, prefix: &str) -> Sender<()> {
+    #[cfg(any(test, feature = "testing"))]
+    pub fn stall_under(&mut self, prefix: &str) -> Sender<()> {
         let (tx, rx) = bounded(0);
         self.gates.push((prefix.to_owned(), rx));
         tx
@@ -309,42 +340,44 @@ impl Prober {
 
     /// Waits up to `within` for the guard's stuck workers to end, drops the
     /// ended ones, and is true when none are left.
-    #[cfg(test)]
-    pub(crate) fn settle(&mut self, within: Duration) -> bool {
+    #[cfg(any(test, feature = "testing"))]
+    pub fn settle(&mut self, within: Duration) -> bool {
         self.guard.settle(within)
     }
 
     /// Waits up to `within` for the guard's stuck workers to end, without
     /// noticing them as [`run`](Self::run) does, so a test can move the clock
     /// between a stuck call's return and the prober's next call.
-    #[cfg(test)]
-    pub(crate) fn await_returns(&mut self, within: Duration) {
+    #[cfg(any(test, feature = "testing"))]
+    pub fn await_returns(&mut self, within: Duration) {
         self.guard.await_returns(within);
     }
 
     /// Changes the timeout (not clamped), so a test can stall fast and then
     /// give a healthy probe room.
-    #[cfg(test)]
-    pub(crate) fn set_timeout(&mut self, timeout: Duration) {
+    #[cfg(any(test, feature = "testing"))]
+    pub fn set_timeout(&mut self, timeout: Duration) {
         self.timeout = timeout;
     }
 
     /// Moves the guard's clock forward by `by`, so a test can pass a
     /// cool-down without waiting.
-    #[cfg(test)]
-    pub(crate) fn advance_clock(&mut self, by: Duration) {
+    #[cfg(any(test, feature = "testing"))]
+    pub fn advance_clock(&mut self, by: Duration) {
         self.guard.advance_clock(by);
     }
 
     /// How many paths the guard keeps cooling.
-    #[cfg(test)]
-    pub(crate) fn cooling(&self) -> usize {
+    #[cfg(any(test, feature = "testing"))]
+    #[must_use]
+    pub fn cooling(&self) -> usize {
         self.guard.cooling()
     }
 
     /// How many of the guard's workers are stuck.
-    #[cfg(test)]
-    pub(crate) fn stuck(&self) -> usize {
+    #[cfg(any(test, feature = "testing"))]
+    #[must_use]
+    pub fn stuck(&self) -> usize {
         self.guard.stuck()
     }
 }
@@ -355,11 +388,11 @@ fn has_ended(ended: &Receiver<Instant>) -> bool {
 }
 
 /// Starts a worker thread that runs jobs until its queue closes.
-fn spawn_worker() -> Result<Worker, ProbeError> {
+fn spawn_worker(name: &'static str) -> Result<Worker, ProbeError> {
     let (jobs, queue) = unbounded::<Job>();
     let (end, ended) = bounded::<Instant>(1);
     thread::Builder::new()
-        .name(WORKER_NAME.to_owned())
+        .name(name.to_owned())
         .spawn(move || {
             let mut returned = None;
             for job in queue {
@@ -398,7 +431,8 @@ fn is_under(path: &str, prefix: &str) -> bool {
         .is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
 }
 
-#[cfg(test)]
-pub(crate) mod test_support;
+/// Helpers for tests of probers, here and in the crates that use them (feature `testing`).
+#[cfg(any(test, feature = "testing"))]
+pub mod test_support;
 #[cfg(test)]
 mod tests;

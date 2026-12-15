@@ -5,14 +5,13 @@ use std::io;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Mutex, PoisonError};
 
-use crossbeam_channel::unbounded;
-use jetty_platform::{MountTable, PlatformError};
-
 use super::*;
 use crate::probe::test_support::{
     TIMEOUT, WAIT, cooling_on, nothing_ran, reporting, stuck_canonical, stuck_on, test_clock,
 };
 use crate::probe::{MOUNT_TABLE_KEY, Prober};
+use crate::{MountTable, PlatformError};
+use crossbeam_channel::unbounded;
 
 /// The mount points of the fake tables: `/m/inner` is nested in `/m`, and `/mx` shares its prefix.
 const MOUNTS: &[&str] = &["/", "/m", "/mx", "/m/inner"];

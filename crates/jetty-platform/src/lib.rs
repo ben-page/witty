@@ -27,6 +27,10 @@
 //! - `/proc` (`unix/procfs.rs`, Linux): [`ProcFs`], a process's identity, working directory and group.
 //! - The mount table (`mounts.rs`, the trait; `unix/mounts.rs`, Linux): [`MountTable`], the mount points the process
 //!   sees, read from `/proc/self/mountinfo` by [`ProcMountTable`] (`mount_table`); [`NoMountTable`] knows none.
+//! - Filesystem calls with a deadline (`probe.rs`, portable): [`probe::Prober`] runs each call on a kept worker thread
+//!   and abandons one that outlives its timeout; its [`probe::ProbeGuard`] refuses a path or mount that is still
+//!   stuck, so a dead mount costs one deadline. Any caller that must not hang on a dead mount
+//!   may use it; the context host does.
 //! - The server socket (`unix/ipc.rs`) and its paths (`unix/paths.rs`), the clock and local midnight
 //!   (`unix/time.rs`) and random nonces (`unix/random.rs`).
 //! - The PTY's descriptor (`unix/pty.rs`, feature `pty`, which only `jetty-pty` enables): `dup_master_fd`,
@@ -48,8 +52,9 @@
 //!
 //! On a target with no implementation yet (Windows) the root holds only the portable names: the error, the
 //! activation token, `launch`, the font question, the editor plan, the key tap's types, the mount table's trait and
-//! `NoMountTable`, and the window session traits. Every Unix-only name, `Desktop` included, is absent, never
-//! stubbed, so a missing port is a compile error; the gate's Windows `cargo check` keeps it so (ADR-0038).
+//! `NoMountTable`, the filesystem prober, and the window session traits. Every Unix-only name, `Desktop` included, is
+//! absent, never stubbed, so a missing port is a compile error; the gate's Windows `cargo check` keeps it so
+//! (ADR-0038).
 //!
 //! This crate is the product library crates' home for system calls of their
 //! own and for `unsafe` code (a tool may make its own, as
@@ -84,6 +89,7 @@ pub mod launch;
 mod mounts;
 #[cfg(unix)]
 mod open;
+pub mod probe;
 mod token;
 #[cfg(unix)]
 mod unix;

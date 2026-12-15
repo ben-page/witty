@@ -1,6 +1,6 @@
 # 0038. Platform capabilities are cfg-selected modules, and the gate checks Windows and macOS builds
 
-- Status: Accepted (2026-12-11); revised 2026-12-13 (#448); revised 2026-12-13 (#477); revised 2026-12-13 (#475); revised 2026-12-14 (#525); revised 2026-12-15 (#611)
+- Status: Accepted (2026-12-11); revised 2026-12-13 (#448); revised 2026-12-13 (#477); revised 2026-12-13 (#475); revised 2026-12-14 (#525); revised 2026-12-15 (#611); revised 2026-12-15 (#656)
 - Date: 2026-12-11
 - Deciders: owner, Claude session
 - Related: ADR-0021
@@ -24,6 +24,10 @@ functions. The capabilities now live in `src/unix/`, one file each, and the root
   `Activator` (`window.rs`, feature `window-session`). Which session a window gets depends on its display
   (`window_session`): Wayland's (feature `wayland`), X11's (feature `x11`), none elsewhere.
   `MountTable` (`mounts.rs`) and its portable `NoMountTable` are the same: a caller fakes the table.
+- **Filesystem calls with a deadline are a portable module** (`probe.rs`: `Prober`, `ProbeGuard`, `ProbeError`,
+  `PathKind`). They use std threads and channels and make no OS call: the one OS fact, the mount table, comes through
+  the `MountTable` trait, and `NoMountTable` on a target with none. The context host and the windows' file checks share
+  them (ADR-0028). The test hooks and helpers are behind feature `testing`, which only dev-dependencies enable.
 - **A window session offers two capabilities apart.** A `TokenSource` makes tokens that
   carry the latest input on the window; an `Activator` raises a window with a token another window made. A session
   returns either, both or neither (`WindowSession::tokens`, `activator`); a window with no activator asks the toolkit
@@ -84,7 +88,7 @@ functions. The capabilities now live in `src/unix/`, one file each, and the root
 - On Windows the root holds the portable names only: `PlatformError`, `ActivationToken`, `MAX_ACTIVATION_TOKEN`,
   `launch`, `MonospaceFamilies`, the editor plan (`EditorEnv`, `EditorSetting`, `OpenPlan`, `plan_open`), the key
   tap's types (`KeyTap`, `NoKeyTap`, `KeyAction`, `KeyMods`, `KeyRecord`, `KeypadKey`, `MAX_KEY_RECORDS`), the mount
-  table's (`MountTable`, `NoMountTable`) and, with
+  table's (`MountTable`, `NoMountTable`), the `probe` module and, with
   feature `window-session` (checked), `WindowSession`, `TokenSource`, `Activator`, `window_session` and
   `raw_window_handle`.
 
@@ -191,3 +195,12 @@ library crates that depend on `jetty-config` stop compiling for Windows through 
 - 2026-12-15 (#611): Added, replacing no text: `MountTable` and `NoMountTable` in the trait bullet and the portable
   names, and the mount table in "What a port must supply" (`mount_table` is Linux only, absent elsewhere). Why: the
   context host's prober refuses every path on a mount whose call is stuck, and needs the mount table through a port.
+- 2026-12-15 (#656): in Decision, "The gate checks Windows and macOS builds, narrowly", the Windows root's list gains
+  the `probe` module, and the capabilities list gains the bullet on filesystem calls with a deadline. Replaced:
+
+  > table's (`MountTable`, `NoMountTable`) and, with
+  >   feature `window-session` (checked),
+
+  Why: the windows' file checks need the prober that the context host uses, and `jetty-ui` cannot depend on
+  `jetty-context`. The module needs no port: it makes no OS call, and the Windows and macOS clippy lines already build
+  it.

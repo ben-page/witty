@@ -11,20 +11,20 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError, TryLockError};
 use std::time::{Duration, Instant};
 
 use crossbeam_channel::{Receiver, TryRecvError};
-use jetty_platform::MountTable;
 use tracing::warn;
 
 use super::{
     COOL_DOWN_MAX, COOL_DOWN_START, MAX_COOLING, MAX_STUCK_PROBES, ProbeError, is_absolute,
     is_under,
 };
+use crate::MountTable;
 
 /// A clock: the guard's, for cool-downs and for the time a call returned.
-pub(crate) type Clock = Arc<dyn Fn() -> Instant + Send + Sync>;
+pub type Clock = Arc<dyn Fn() -> Instant + Send + Sync>;
 
-/// The refusal state the context host's probers share: the stuck calls, the paths cooling down and the cap (see the
-/// `probe` module for the rules). Clones share one state. Built at the composition root and handed to each prober;
-/// a prober built without one keeps its own, which reads no mount table.
+/// The refusal state that probers share (the context host's two do): the stuck calls, the paths cooling down and the
+/// cap (see the `probe` module for the rules). Clones share one state. Built at the composition root and handed to
+/// each prober; a prober built without one keeps its own, which reads no mount table.
 #[derive(Clone)]
 pub struct ProbeGuard {
     /// The one state; its lock is never held while a worker is awaited.
@@ -39,8 +39,8 @@ struct State {
     /// The clock for cool-downs.
     now: Clock,
     /// The abandoned workers, at most [`MAX_STUCK_PROBES`]. The cap is checked before a call, so only calls running
-    /// at once could pass it; today every caller shares one thread (the `jetty-context` thread), so it is exact,
-    /// and only a future share across threads could overshoot it, by the calls in flight.
+    /// at once could pass it. Probers that share a thread (the context host's do) keep it exact; probers on
+    /// several threads could overshoot it, by the calls in flight.
     stuck: Vec<Stuck>,
     /// The paths cooling down, or expired and waiting for an answer in time.
     cooling: Vec<Cooling>,
@@ -93,17 +93,20 @@ impl ProbeGuard {
     /// A guard on the real clock that reads `mounts` after a call on a canonical path times out, so the stuck call
     /// also refuses its mount.
     pub fn new(mounts: Arc<dyn MountTable>) -> Self {
-        Self::with_clock(mounts, Arc::new(Instant::now))
+        Self::build(Some(mounts), Arc::new(Instant::now))
     }
 
     /// A guard like [`new`](Self::new) that takes cool-down times from `now`.
-    pub(crate) fn with_clock(mounts: Arc<dyn MountTable>, now: Clock) -> Self {
+    #[cfg(any(test, feature = "testing"))]
+    #[must_use]
+    pub fn with_clock(mounts: Arc<dyn MountTable>, now: Clock) -> Self {
         Self::build(Some(mounts), now)
     }
 
     /// A prober's own guard, for a prober built without a shared one: it takes cool-down times from `now`, refuses
     /// by path only, and never reads a mount table.
-    pub(crate) fn without_mounts(now: Clock) -> Self {
+    #[must_use]
+    pub fn without_mounts(now: Clock) -> Self {
         Self::build(None, now)
     }
 
@@ -154,7 +157,7 @@ impl ProbeGuard {
                 state.told_full = true;
                 warn!(
                     stuck = state.stuck.len(),
-                    "filesystem calls are stuck; context lookups are refused until one returns"
+                    "filesystem calls are stuck; more are refused until one returns"
                 );
             }
             return Err(ProbeError::Full(state.stuck.len()));
@@ -208,7 +211,7 @@ impl ProbeGuard {
     }
 
     /// Waits up to `within` for the stuck workers to end, drops the ended ones, and is true when none are left.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "testing"))]
     pub(crate) fn settle(&self, within: Duration) -> bool {
         self.await_returns(within);
         let mut state = self.lock();
@@ -219,7 +222,7 @@ impl ProbeGuard {
 
     /// Waits up to `within` for the stuck workers to end, without noticing them as [`admit`](Self::admit) does, so
     /// a test can move the clock between a stuck call's return and the next call. Waits outside the lock.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "testing"))]
     pub(crate) fn await_returns(&self, within: Duration) {
         let deadline = Instant::now() + within;
         let waiting: Vec<Receiver<Instant>> = self
@@ -249,7 +252,7 @@ impl ProbeGuard {
     }
 
     /// Moves the clock forward by `by`, so a test can pass a cool-down without waiting.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "testing"))]
     pub(crate) fn advance_clock(&self, by: Duration) {
         let mut state = self.lock();
         let before = Arc::clone(&state.now);
@@ -257,13 +260,13 @@ impl ProbeGuard {
     }
 
     /// How many paths are kept cooling.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "testing"))]
     pub(crate) fn cooling(&self) -> usize {
         self.lock().cooling.len()
     }
 
     /// How many workers are stuck.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "testing"))]
     pub(crate) fn stuck(&self) -> usize {
         self.lock().stuck.len()
     }

@@ -1,6 +1,6 @@
 # 0028. Git context from the git CLI on a context thread; free-form workspaces placed by repo
 
-- Status: Accepted; superseded in part by 0042 (live config); superseded in part by 0044 (workspace names and repo adoption); revised 2026-12-10 (#370); revised 2026-12-14 (#281, #92); revised 2026-12-14 (#606, #610, #608)
+- Status: Accepted; superseded in part by 0042 (live config); superseded in part by 0044 (workspace names and repo adoption); revised 2026-12-10 (#370); revised 2026-12-14 (#281, #92); revised 2026-12-14 (#606, #610, #608); revised 2026-12-15 (#656)
 - Date: 2026-12-07
 - Deciders: owner, Claude session
 
@@ -72,8 +72,10 @@ on 2026-12-07.
     table is read right after a canonical path's timeout, through the prober under the key `<mount table>` with the
     same deadline (a hung `umount` stalls `/proc/self/mountinfo` too); a read that stalls costs one more deadline,
     once, and while it is stuck or cooling, or when it gives no whole table, a stuck call refuses only its path. When
-    the call returns only its path cools down, not the mount. Both probers share one guard, built in `apps/server` over
-    `jetty_platform::mount_table()`: one stuck list, one cooling list and one cap, so a path or mount stuck in one
+    the call returns only its path cools down, not the mount. The prober and its guard live in
+    `jetty_platform::probe` (portable, no OS call of their own), so a window's file checks can use the same worker,
+    deadline and mount rules; `jetty-context` names its prober threads `jetty-ctx-probe` and re-exports `ProbeGuard`.
+    Both probers share one guard, built in `apps/server` over `jetty_platform::mount_table()`: one stuck list, one cooling list and one cap, so a path or mount stuck in one
     prober is refused by the other, and a dead mount costs one deadline, not one per path or per prober. At most 16
     calls may be stuck between the two; then both refuse every probe, which stops change detection and every resolve,
     so context pauses for every terminal until a call returns. In the provider, a timed-out or refused probe counts
@@ -319,3 +321,15 @@ on 2026-12-07.
   other folders, and another folder's full answer cleared the failing folder's back-off, so it ran `git` again at
   once; an undiscovered folder ignored its repo's back-off anyway. The cost: a fault in `git` itself costs one run
   (at most 2 s) per folder per back-off step, bounded by the folders terminals sit in.
+
+- 2026-12-15 (#656): in Decision, "Filesystem probes have a deadline", the prober and its guard moved from
+  `jetty-context` to `jetty_platform::probe`. Replaced:
+
+  > Both probers share one guard, built in `apps/server` over
+  > `jetty_platform::mount_table()`:
+
+  which now follows two added sentences: where the prober and its guard live, and the prober thread's name.
+
+  Why: the windows check files on hover, and a dead mount must not stall them either. `jetty-ui` cannot depend on
+  `jetty-context`; both depend on `jetty-platform`, which already owns the mount table. Nothing else changed: the
+  rules above are the moved code's.

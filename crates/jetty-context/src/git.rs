@@ -40,7 +40,9 @@ use std::time::{Duration, Instant, SystemTime};
 
 use jetty_core::{Branch, ContextFact, ContextProvider, ContextRetry, GitContext, RepoId};
 
-use crate::probe::{PROBE_TIMEOUT, PathKind, ProbeError, ProbeGuard, Prober};
+use jetty_platform::probe::{PROBE_TIMEOUT, PathKind, ProbeError, ProbeGuard, Prober};
+
+use crate::PROBE_THREAD;
 use parse::{Discovery, HeadRef, output_lines, parse_head, parse_rev_parse, repo_name};
 use runner::{GitRunner, RunOutcome};
 
@@ -223,7 +225,8 @@ impl GitProvider {
         let prober = match &cfg.probe_guard {
             Some(guard) => Prober::with_guard(cfg.probe_timeout, guard.clone()),
             None => Prober::with_clock(cfg.probe_timeout, Arc::clone(&cfg.now)),
-        };
+        }
+        .named(PROBE_THREAD);
         Self {
             prober,
             backoff_start: cfg.backoff_start,

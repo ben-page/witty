@@ -26,7 +26,9 @@ use jetty_core::{
 };
 use tracing::{debug, error, warn};
 
-use crate::probe::{PROBE_TIMEOUT, ProbeError, ProbeGuard, Prober};
+use jetty_platform::probe::{PROBE_TIMEOUT, ProbeError, ProbeGuard, Prober};
+
+use crate::PROBE_THREAD;
 
 /// The nice value the context host thread (and so every `git` child it forks) runs at.
 pub(crate) const CONTEXT_NICE: i32 = 10;
@@ -330,7 +332,7 @@ impl Host {
         Self {
             providers,
             sink,
-            prober: Prober::with_guard(cfg.probe_timeout, guard),
+            prober: Prober::with_guard(cfg.probe_timeout, guard).named(PROBE_THREAD),
             cfg,
             terminals: HashMap::new(),
             mtimes: HashMap::new(),

@@ -7,6 +7,8 @@ rust-version.workspace = true
 publish.workspace = true
 
 [dependencies]
+# The filesystem prober's worker queue and its end signal (`probe`).
+crossbeam-channel.workspace = true
 jetty-core.workspace = true
 # Feature `pty` (the PTY master helpers): only jetty-pty enables it, so the client and tray apps never link it.
 portable-pty = { workspace = true, optional = true }
@@ -39,6 +41,10 @@ rustix.workspace = true
 [features]
 # Exposes `jetty_platform::conformance`, the contract suites, to adapter crates' tests.
 conformance = []
+## The prober's test hooks and helpers (`probe::test_support`, and `Prober`'s and `ProbeGuard`'s stall, settle and clock
+## methods): stalling a call, moving the clock, counting stuck workers. Only dev-dependencies enable it, so no release
+## build has them.
+testing = []
 ## The PTY plumbing (`unix/pty.rs`): `dup_master_fd` (it names `portable_pty::MasterPty`), `set_nonblocking`, `Waker`,
 ## `Writable` and `poll_writable_or_woken`. Only jetty-pty enables it; the gate fails if the client or tray app links
 ## `portable-pty`.

@@ -10,8 +10,8 @@ use jetty_platform::NoMountTable;
 
 use super::{Host, HostConfig, HostSpawner, probe_modified};
 use crate::git::{GitConfig, GitProvider};
-use crate::probe::test_support::test_clock;
-use crate::probe::{ProbeError, ProbeGuard};
+use jetty_platform::probe::test_support::test_clock;
+use jetty_platform::probe::{ProbeError, ProbeGuard};
 
 /// The probe deadline: a gated stall times out at any deadline, and a loaded machine must not make the mount table
 /// read on a fresh worker miss this one.
@@ -83,6 +83,18 @@ fn a_folder_stuck_in_the_git_provider_is_refused_by_the_poll() {
 
     drop(gate);
     assert!(host.prober.settle(WAIT), "the stuck call ended");
+}
+
+#[test]
+fn the_hosts_probe_thread_is_named_for_the_context_host() {
+    let mut host = HostSpawner::new(Vec::new(), host_config()).into_host(Arc::new(Quiet));
+    let name = host
+        .prober
+        .run("/a", || std::thread::current().name().map(str::to_owned));
+    assert_eq!(
+        name.expect("name probe").as_deref(),
+        Some("jetty-ctx-probe")
+    );
 }
 
 #[test]

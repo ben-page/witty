@@ -8,8 +8,8 @@ use jetty_core::ContextProvider;
 
 use super::guard_tests::{MISSING_GIT, Quiet, WAIT, host_config, stuck_provider};
 use super::{Host, probe_modified};
-use crate::probe::ProbeError;
-use crate::probe::test_support::guard_over;
+use jetty_platform::probe::ProbeError;
+use jetty_platform::probe::test_support::guard_over;
 
 /// A temp dir's canonical path.
 fn canonical(dir: &tempfile::TempDir) -> String {
@@ -21,7 +21,7 @@ fn canonical(dir: &tempfile::TempDir) -> String {
 }
 
 /// A host with no provider, refusing through `guard`.
-fn bare_host(guard: crate::probe::ProbeGuard) -> Host {
+fn bare_host(guard: jetty_platform::probe::ProbeGuard) -> Host {
     Host::with_guard(Vec::new(), Arc::new(Quiet), host_config(), guard)
 }
 

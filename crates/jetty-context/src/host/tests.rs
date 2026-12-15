@@ -12,7 +12,7 @@ use jetty_core::{
     ContextSpawner, GitContext, RepoId, TerminalContext, TerminalId,
 };
 
-use crate::probe::COOL_DOWN_START;
+use jetty_platform::probe::COOL_DOWN_START;
 
 use super::{
     ContextHost, Finished, Host, HostConfig, HostSpawner, Job, MAX_INTERVAL, MIN_REFRESH, Msg,

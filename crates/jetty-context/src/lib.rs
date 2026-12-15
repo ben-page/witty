@@ -14,8 +14,10 @@
 
 mod git;
 mod host;
-mod probe;
+
+/// The name of the prober thread each context prober starts (15 bytes at most: Linux cuts a longer name).
+pub(crate) const PROBE_THREAD: &str = "jetty-ctx-probe";
 
 pub use git::{GitConfig, GitProvider};
 pub use host::{ContextHost, HostConfig, HostSpawner};
-pub use probe::ProbeGuard;
+pub use jetty_platform::probe::ProbeGuard;

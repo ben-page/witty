@@ -8,7 +8,7 @@ use jetty_platform::{ProcessHandle, Signal};
 
 use super::reap::MAX_UNREAPED;
 use super::*;
-use crate::probe::{COOL_DOWN_START, MAX_STUCK_PROBES, ProbeError};
+use jetty_platform::probe::{COOL_DOWN_START, MAX_STUCK_PROBES, ProbeError};
 
 /// Long enough that a missing message is a bug, not a slow machine.
 const WAIT: Duration = Duration::from_secs(5);
@@ -61,6 +61,18 @@ fn one_word_takes_a_single_clean_line() {
     assert!(is_short_id("abc1234"));
     assert!(!is_short_id("abc"));
     assert!(!is_short_id("xyz1234"));
+}
+
+#[test]
+fn the_providers_probe_thread_is_named_for_the_context_host() {
+    let mut p = stuck_provider();
+    let name = p
+        .prober
+        .run("/a", || std::thread::current().name().map(str::to_owned));
+    assert_eq!(
+        name.expect("name probe").as_deref(),
+        Some("jetty-ctx-probe")
+    );
 }
 
 #[test]

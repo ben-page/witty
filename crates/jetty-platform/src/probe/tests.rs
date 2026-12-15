@@ -13,6 +13,13 @@ fn worker_id(p: &mut Prober, path: &str) -> Result<ThreadId, ProbeError> {
 }
 
 #[test]
+fn a_named_prober_names_its_worker() {
+    let mut p = Prober::new(TIMEOUT).named("jetty-test-prb");
+    let name = p.run("/a", || thread::current().name().map(str::to_owned));
+    assert_eq!(name.expect("name probe").as_deref(), Some("jetty-test-prb"));
+}
+
+#[test]
 fn a_probe_gives_its_value_on_one_kept_worker() {
     let mut p = Prober::new(TIMEOUT);
     let first = worker_id(&mut p, "/a").expect("first probe");
@@ -24,10 +31,7 @@ fn a_probe_gives_its_value_on_one_kept_worker() {
         "a probe runs off the caller's thread"
     );
     let name = p.run("/a", || thread::current().name().map(str::to_owned));
-    assert_eq!(
-        name.expect("name probe").as_deref(),
-        Some("jetty-ctx-probe")
-    );
+    assert_eq!(name.expect("name probe").as_deref(), Some("jetty-probe"));
     assert_eq!(p.stuck(), 0);
 }
 

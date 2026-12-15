@@ -4,7 +4,7 @@
 use std::time::Instant;
 
 use super::*;
-use crate::probe::test_support::{TIMEOUT, WAIT, guard_over};
+use jetty_platform::probe::test_support::{TIMEOUT, WAIT, guard_over};
 
 /// A git dir on its own mount, `/jt-git`; the folder lies on `/`.
 const MOUNT: &str = "/jt-git";
