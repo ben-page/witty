@@ -1,8 +1,9 @@
 //! A selection drag held past an output's top or bottom edge keeps scrolling
 //! it (#537): faster the farther it is, while the pointer is still or gone
 //! from the window, and the copy is the exact slice of the text the head
-//! reached. Once the drag is back inside, beside the view, released or at the
-//! end the view can reach, nothing scrolls or repaints.
+//! reached. Once the drag is back inside, beside the view, released, ended by
+//! a cover over the panes or at the end the view can reach, nothing scrolls
+//! or repaints.
 
 use std::time::Duration;
 
@@ -23,6 +24,17 @@ fn copy_of(out: &FullOutput) -> &str {
         [OutputCommand::CopyText(t)] => t,
         other => panic!("one copy, not {other:?}"),
     }
+}
+
+/// The primary selections `out` gave.
+fn settled(out: &FullOutput) -> Vec<String> {
+    copied(out)
+        .into_iter()
+        .filter_map(|c| match c {
+            OutputCommand::TextSelectionSettled(t) => Some(t.clone()),
+            _ => None,
+        })
+        .collect()
 }
 
 /// The frame after an input event, which egui repaints for itself whatever
@@ -229,6 +241,52 @@ fn a_drag_held_below_the_end_rests_there() {
         "it rests at the end"
     );
     assert_eq!(delay(&out), Duration::MAX, "no room down: no repaint");
+}
+
+#[test]
+fn a_drag_held_below_ends_when_the_panes_are_covered() {
+    let all = lines(2000, 3);
+    let mut o = Out::new(Some(&all), 560.0, 1.0);
+    let (from, start, _) = press_line(&mut o, "line 00010");
+    let below = pos2(start.x, o.view().bottom() + 32.0);
+    o.frame(&[Event::PointerMoved(below)]);
+    let out = o.frame(&[]);
+    assert!(
+        delay(&out) < Duration::from_secs(1),
+        "held below: scrolling"
+    );
+    assert!(settled(&out).is_empty(), "held: not yet settled");
+    // A dialog opens over the panes with the button still held: the drag
+    // ends as its release would.
+    o.input = false;
+    let out = o.frame(&[]);
+    let given = settled(&out);
+    let [t] = given.as_slice() else {
+        panic!("one primary selection, not {given:?}");
+    };
+    assert_eq!(
+        all.get(from..from + t.len()),
+        Some(t.as_str()),
+        "from the press"
+    );
+    let (line, _) = o.line_in_view(&out);
+    settle_after_input(&mut o);
+    for i in 0..3 {
+        let out = o.frame(&[]);
+        assert_eq!(o.line_in_view(&out).0, line, "covered frame {i}");
+        assert_eq!(delay(&out), Duration::MAX, "covered frame {i}");
+    }
+    // Uncovered, still held below: the ended drag scrolls no more and
+    // moves no head.
+    o.input = true;
+    for i in 0..3 {
+        let out = o.frame(&[]);
+        assert_eq!(o.line_in_view(&out).0, line, "uncovered frame {i}");
+        assert_eq!(delay(&out), Duration::MAX, "uncovered frame {i}");
+    }
+    let out = o.frame(&[primary(below, false)]);
+    assert!(settled(&out).is_empty(), "the release gives nothing more");
+    assert_eq!(copy_of(&o.frame(&[Event::Copy])), t, "the selection stays");
 }
 
 #[test]

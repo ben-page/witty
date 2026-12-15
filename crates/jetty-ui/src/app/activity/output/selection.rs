@@ -61,26 +61,29 @@ fn line_at(text: &str, at: usize) -> Range<usize> {
 /// The pointer's, Escape's and copy's effects on `state`'s selection,
 /// whose text's content `resp` covers (its top left the content's origin),
 /// `view` of it shown. A drag held beyond the view keeps scrolling it (see
-/// [`drag_head`]). Escape and copy act only when `keys` (the frame's keys
-/// are the window's, not a dialog's).
+/// [`drag_head`]). They act only when `input` (nothing covers the panes:
+/// the panels draw before a dialog or the Overview takes its press, #579);
+/// without it, a drag held ends as its release would.
 pub(super) fn select(
     ui: &Ui,
     resp: &egui::Response,
     view: Rect,
     text: &str,
     state: &mut OutputState,
-    keys: bool,
+    input: bool,
 ) {
+    if !input {
+        release(ui, text, state);
+        return;
+    }
     let (pressed, down, escape, copy) = ui.input(|i| {
-        let copy = keys
-            && i.events
-                .iter()
-                .any(|e| matches!(e, Event::Copy | Event::Cut));
         (
             i.pointer.primary_pressed(),
             i.pointer.primary_down(),
-            keys && i.key_pressed(Key::Escape),
-            copy,
+            i.key_pressed(Key::Escape),
+            i.events
+                .iter()
+                .any(|e| matches!(e, Event::Copy | Event::Cut)),
         )
     });
     let seen = ui.ctx().pointer_interact_pos();
@@ -94,28 +97,37 @@ pub(super) fn select(
         }
     } else if escape || (ui.input(|i| i.pointer.any_pressed()) && !resp.hovered()) {
         state.selection = None;
-        state.dragging = false;
+        stop(state);
     }
     if state.dragging && down && !pressed {
         drag_head(ui, resp.rect, view, text, state, seen);
     }
     multi_click(resp, text, state);
     if !down {
-        state.dragging = false;
-        if state.unsettled {
-            state.unsettled = false;
-            if let Some(r) = state.selected() {
-                let t = text[r].to_owned();
-                ui.ctx().send_cmd(OutputCommand::TextSelectionSettled(t));
-            }
-        }
-    }
-    if !state.dragging {
-        state.auto = EdgeScroll::default();
-        state.last = None;
+        release(ui, text, state);
     }
     if copy && let Some(r) = state.selected() {
         ui.ctx().copy_text(text[r].to_owned());
+    }
+}
+
+/// The drag, if any, stops: the head and the auto-scroll with it.
+fn stop(state: &mut OutputState) {
+    state.dragging = false;
+    state.auto = EdgeScroll::default();
+    state.last = None;
+}
+
+/// The button is up, or the input lost: the drag stops and a selection
+/// changed since it was last given becomes the primary selection.
+fn release(ui: &Ui, text: &str, state: &mut OutputState) {
+    stop(state);
+    if state.unsettled {
+        state.unsettled = false;
+        if let Some(r) = state.selected() {
+            let t = text[r].to_owned();
+            ui.ctx().send_cmd(OutputCommand::TextSelectionSettled(t));
+        }
     }
 }
 

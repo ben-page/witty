@@ -19,6 +19,9 @@
 //! `TextSelectionSettled`), copy that slice of the whole text. Escape or a
 //! press elsewhere ends it. A drag held past the view's top or bottom edge
 //! keeps scrolling it, whole rows at a time, while the pointer is still.
+//! While a dialog, the Overview or menu mode over it covers the panes, none
+//! of that acts (the panels draw before them, #579), and a drag held then
+//! ends as its release would.
 //!
 //! The module `chunks` splits the text; `selection` holds the selection and
 //! what acts on it; `state` holds one output's chunks, heights and selection
@@ -58,18 +61,19 @@ pub(in crate::app) struct OutputCache {
     galleys: LayoutCache<Arc<Galley>, (TerminalId, u64, usize)>,
     outputs: HashMap<OutputId, OutputState>,
     frame: u64,
-    /// Whether this frame's keys are the window's: false while a dialog
-    /// owns the input, whose Escape and copy are not a selection's.
-    keys: bool,
+    /// Whether this frame's pointer, Escape and copy are the outputs':
+    /// false while a dialog, the Overview or menu mode over it covers the
+    /// panes (`covers_panes`, the panes' own rule).
+    input: bool,
 }
 
 impl OutputCache {
     /// Starts a frame; `atlas` is read as [`LayoutCache::begin_frame`] reads
-    /// it. `keys`: whether the frame's keys are the window's (no dialog owns
-    /// the input); only then do Escape and copy act on a selection.
-    pub(in crate::app) fn begin_frame(&mut self, atlas: impl FnOnce() -> AtlasState, keys: bool) {
+    /// it. `input`: whether nothing covers the panes; only then do the
+    /// pointer, Escape and copy act on a selection.
+    pub(in crate::app) fn begin_frame(&mut self, atlas: impl FnOnce() -> AtlasState, input: bool) {
         self.frame += 1;
-        self.keys = keys;
+        self.input = input;
         self.galleys.begin_frame(atlas);
     }
 
@@ -95,7 +99,7 @@ impl OutputCache {
             galleys,
             outputs,
             frame,
-            keys,
+            input,
         } = self;
         let state = outputs
             .entry(id)
@@ -168,7 +172,7 @@ impl OutputCache {
         let (rect, resp) = ui.allocate_exact_size(vec2(wide, y), sense);
         let origin = rect.min;
         resp.widget_info(|| WidgetInfo::labeled(Role::Label, ui.is_enabled(), text));
-        select(ui, &resp, view, text, state, *keys);
+        select(ui, &resp, view, text, state, *input);
 
         let selected = state.selected();
         for (i, top, galley) in state.shown.drain(..) {

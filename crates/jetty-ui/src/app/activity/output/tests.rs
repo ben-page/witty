@@ -62,6 +62,9 @@ struct Out {
     truncated: bool,
     width: f32,
     time: f64,
+    /// Whether the pointer, Escape and copy are the output's (nothing
+    /// covers the panes).
+    input: bool,
 }
 
 impl Out {
@@ -76,6 +79,7 @@ impl Out {
             truncated: false,
             width,
             time: 0.0,
+            input: true,
         }
     }
 
@@ -95,10 +99,11 @@ impl Out {
             text,
             truncated,
             width,
+            input,
             ..
         } = self;
         let mut out = ctx.run_ui(raw, |ui| {
-            outputs.begin_frame(|| AtlasState::of(ui), true);
+            outputs.begin_frame(|| AtlasState::of(ui), *input);
             let rect = area(*width);
             ui.scope_builder(
                 UiBuilder::new()
