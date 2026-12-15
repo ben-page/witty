@@ -8,7 +8,7 @@ use std::ffi::OsString;
 use std::io;
 use std::ops::ControlFlow;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, mpsc};
+use std::sync::{Arc, Mutex, Weak, mpsc};
 use std::time::Duration;
 
 use notify::{RecommendedWatcher, RecursiveMode, Watcher as _};
@@ -20,7 +20,7 @@ use crate::{ConfigError, WatchError};
 mod burst;
 mod target;
 
-use target::{Target, concerns};
+use target::{DirWatch, Target, concerns};
 
 const DEBOUNCE: Duration = Duration::from_millis(200);
 
@@ -158,20 +158,41 @@ fn watch_with(
         let mut rx = rx;
         // Ends when the watcher (and with it the sender) is dropped.
         burst::run(&mut rx, DEBOUNCE, || {
-            // The link may now point elsewhere: move the target watch.
-            let Some(inner) = weak.upgrade() else {
-                return ControlFlow::Break(());
-            };
-            if let Ok(mut w) = inner.lock() {
-                target.follow(&mut *w, &path, &dir, &target_name);
-            }
-            drop(inner);
-            on_change();
-            ControlFlow::Continue(())
+            burst_end(
+                &weak,
+                &mut target,
+                &path,
+                &dir,
+                &target_name,
+                &mut on_change,
+            )
         });
     }))
     .map_err(|e| werr(WatchError::Thread(e)))?;
     Ok(Watcher { _inner: inner })
+}
+
+/// What the watcher's thread does at the end of each burst: moves the target
+/// watch (the link may now point elsewhere), then calls `on_change`. It
+/// breaks, with no call, when the watcher is already dropped: the burst
+/// ended before `notify`'s own thread dropped the sender.
+fn burst_end<W: DirWatch>(
+    weak: &Weak<Mutex<W>>,
+    target: &mut Target,
+    path: &Path,
+    dir: &Path,
+    target_name: &Mutex<Option<OsString>>,
+    on_change: &mut impl FnMut(),
+) -> ControlFlow<()> {
+    let Some(inner) = weak.upgrade() else {
+        return ControlFlow::Break(());
+    };
+    if let Ok(mut w) = inner.lock() {
+        target.follow(&mut *w, path, dir, target_name);
+    }
+    drop(inner);
+    on_change();
+    ControlFlow::Continue(())
 }
 
 #[cfg(test)]
