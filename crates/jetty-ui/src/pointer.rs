@@ -13,8 +13,9 @@
 //!
 //! Its child modules hold the pure rules: `clicks` (multi-click counting, the
 //! cell under a point, the selection a press starts, the middle-click paste
-//! target), `motion` (whether motion is reported to the program) and `wheel`
-//! (what a wheel movement does, and the fractional remainder).
+//! target), `motion` (whether motion is reported to the program), `wheel`
+//! (what a wheel movement does, and the fractional remainder) and `edge_scroll`
+//! (the rows a drag held past a view's edge scrolls, and when to repaint).
 
 use jetty_protocol::{Pos, TabId, TerminalId};
 
@@ -23,10 +24,13 @@ use crate::mirror::Mirror;
 use crate::panes::Separator;
 
 pub(crate) use clicks::{ClickCounter, MULTI_CLICK_SECS, cell_at, middle_paste_target, press_kind};
+#[expect(unused_imports, reason = "used by the selection drags (Tasks 3, 4)")]
+pub(crate) use edge_scroll::{EdgeScroll, EdgeStep, Room, past_edge};
 pub(crate) use motion::motion_reported;
 pub(crate) use wheel::{WheelAccum, WheelAction, wheel_action};
 
 mod clicks;
+mod edge_scroll;
 mod motion;
 mod wheel;
 
