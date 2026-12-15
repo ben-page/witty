@@ -34,6 +34,24 @@ pub(super) fn escape_pressed(ctx: &egui::Context) -> bool {
     ctx.input(|i| i.key_pressed(egui::Key::Escape))
 }
 
+/// Whether Escape was pressed with no modifier held: the only Escape egui lets
+/// a focused text field take.
+pub(super) fn plain_escape_pressed(ctx: &egui::Context) -> bool {
+    ctx.input(|i| {
+        i.events.iter().any(|e| {
+            matches!(
+                e,
+                egui::Event::Key {
+                    key: egui::Key::Escape,
+                    pressed: true,
+                    modifiers,
+                    ..
+                } if modifiers.is_none()
+            )
+        })
+    })
+}
+
 /// A dialog's safe button, labelled `label`, taking the keyboard focus when
 /// `focus` (the dialog's first Tab, see `dialog_slot`).
 pub(super) fn safe_button(ui: &mut Ui, label: &str, focus: bool) -> egui::Response {

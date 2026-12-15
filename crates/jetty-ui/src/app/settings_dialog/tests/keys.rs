@@ -1,13 +1,13 @@
 //! Escape in the settings dialog: a text field focused takes the first one
 //! (the search box clears, a number being typed is abandoned), and the next
 //! is the dialog's. A recording row, an open question and an open drop-down
-//! keep their own rules.
+//! keep their own rules. Shift+Escape is not a field's: egui keeps the focus.
 
-use egui::{Event, Key, Popup};
+use egui::{Event, Key, Modifiers, Popup};
 
 use super::*;
 use crate::app::test_support::text;
-use crate::test_events::press;
+use crate::test_events::{press, press_with};
 
 /// An app with the dialog open on `category`'s page, shown for a few
 /// frames.
@@ -49,6 +49,17 @@ fn escape_in_the_search_clears_it_and_keeps_the_dialog() {
     assert_eq!(the_dialog(&mut app).query, "", "and cleared");
     escape(&mut app);
     assert!(!app.dialog.is_open(), "the second Escape closes");
+}
+
+#[test]
+fn shift_escape_in_the_search_is_the_dialogs() {
+    let mut app = page_app(Category::Appearance);
+    search_for(&mut app, "tab");
+    app.show_dialog(big(), 1, vec![press_with(Key::Escape, Modifiers::SHIFT)]);
+    assert!(
+        !app.dialog.is_open(),
+        "egui keeps the focus for Shift+Escape, so the field did not take it"
+    );
 }
 
 #[test]
