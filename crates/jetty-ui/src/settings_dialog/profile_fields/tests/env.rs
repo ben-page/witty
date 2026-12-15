@@ -148,7 +148,8 @@ fn marked_after(name_or_value: bool, n: usize, text: String, s: &Settings) -> (V
 
 #[test]
 fn a_refused_variable_marks_its_own_row() {
-    // A 5000-byte name: the loader shortens it in its message.
+    // A 5000-byte name: the row is marked by where the loader placed the
+    // problem, whatever its message quotes.
     let (bad, shown) = marked_after(true, 0, "n".repeat(5000), &env_state());
     assert_eq!((bad, shown), (vec![0], true));
 }

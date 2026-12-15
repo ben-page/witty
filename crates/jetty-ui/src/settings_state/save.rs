@@ -20,8 +20,9 @@ pub(crate) struct PendingSave {
     /// values its keys go back to when no read of the file applied since.
     base: Settings,
     /// Whether the saving dialog closed with its preview kept
-    /// ([`SettingsState::keep_preview`]): the window's values then hold the
-    /// Save's, and a reload keeps each of its keys at the window's value.
+    /// ([`SettingsState::keep_preview`]): a reload then keeps each of the
+    /// Save's keys at the window's value (the Save's for a previewed key, the
+    /// window's from before the Save for the rest).
     /// Reads come from the writer thread, in order, so a read that applies
     /// while the Save is pending was made before the Save's write.
     kept: bool,
