@@ -10,10 +10,14 @@
 //!   for as long as a test needs.
 //! - `JETTY_TEST_KILL_AFTER_REGISTER=<path>` (Linux): once a terminal's `Register` was handed to the keeper link, and
 //!   a file exists at `<path>`, the server removes the file and kills itself with `SIGKILL`
-//!   ([`kill_after_register`]): the earliest crash that terminal can outlive.
+//!   ([`kill_after_register`]): the earliest crash that terminal can outlive. From the moment the file exists the
+//!   link's writer thread sends nothing more ([`park_if_killing`]), so only what was sent on the caller's own thread
+//!   reaches the keeper, however long the kill takes.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+#[cfg(target_os = "linux")]
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -29,6 +33,10 @@ const HOLD_START: &str = "JETTY_TEST_HOLD_START";
 /// The environment variable naming the file that has the server kill itself after a `Register`.
 #[cfg(target_os = "linux")]
 const KILL_AFTER_REGISTER: &str = "JETTY_TEST_KILL_AFTER_REGISTER";
+
+/// [`kill_after_register`] is about to remove its file and kill this process.
+#[cfg(target_os = "linux")]
+static KILLING: AtomicBool = AtomicBool::new(false);
 
 /// The longest a start is held.
 pub const START_HOLD: Duration = Duration::from_secs(20);
@@ -68,16 +76,34 @@ fn gone_within(path: &Path, wait: Duration) -> bool {
 /// so the server started in its place lives. It does not return then.
 #[cfg(target_os = "linux")]
 pub fn kill_after_register() {
-    let Some(path) = std::env::var_os(KILL_AFTER_REGISTER) else {
+    let Some(path) = std::env::var_os(KILL_AFTER_REGISTER).map(PathBuf::from) else {
         return;
     };
-    if std::fs::remove_file(path).is_err() {
+    if !path.exists() {
         return;
+    }
+    // Before the file goes, so `park_if_killing` always sees one of the two.
+    KILLING.store(true, Ordering::SeqCst);
+    if let Err(e) = std::fs::remove_file(path) {
+        tracing::error!(error = %e, "{KILL_AFTER_REGISTER}: the file stays; the next server dies too");
     }
     let killed = jetty_platform::ProcessHandle::open(std::process::id())
         .and_then(|me| me.send_signal(jetty_platform::Signal::Kill));
     if let Err(e) = killed {
         tracing::error!(error = %e, "{KILL_AFTER_REGISTER}: this server could not kill itself");
+    }
+}
+
+/// For the keeper link's writer thread, before each send: never returns once [`kill_after_register`]'s file exists or
+/// its kill has begun.
+#[cfg(target_os = "linux")]
+pub fn park_if_killing() {
+    // The file first: the flag is set before the file goes.
+    let armed = std::env::var_os(KILL_AFTER_REGISTER).is_some_and(|f| Path::new(&f).exists());
+    if armed || KILLING.load(Ordering::SeqCst) {
+        loop {
+            thread::park();
+        }
     }
 }
 

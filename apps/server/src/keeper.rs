@@ -576,6 +576,8 @@ impl TerminalKeeper for KeeperLink {
 /// lock, so a caller never waits for the keeper, and lowers the count only after the kernel has taken the message.
 fn write_loop(backlog: &Backlog, queued: &Receiver<Out>, loss: &Loss) {
     for Out { msg, fds } in queued {
+        #[cfg(feature = "test-hooks")]
+        jetty_server_app::test_hooks::park_if_killing();
         let borrowed: Vec<BorrowedFd<'_>> = fds.iter().map(AsFd::as_fd).collect();
         if let Err(e) = send(&backlog.stream, &msg, &borrowed) {
             fail(&backlog.stream, loss, &msg, &e);

@@ -100,9 +100,10 @@ fn an_orphan_that_exits_before_a_server_takes_it_is_closed_at_the_next_start() {
     );
 }
 
-/// A server killed as the `Register` of a new terminal returns, before its writer thread could have run or any window
-/// saw the tab: the `Register` is in the keeper's socket by then (#604), so the next server takes the terminal over,
-/// with its shell still the keeper's child. No save can have named it, so it is in "Recovered".
+/// A server killed as the `Register` of a new terminal returns, before any window saw the tab: the `Register` is in the
+/// keeper's socket by then (#604), so the next server takes the terminal over, with its shell still the keeper's child.
+/// The trigger parks the link's writer thread while it is armed, so a `Register` left to the writer never arrives. No
+/// save can have named the terminal, so it is in "Recovered".
 #[test]
 fn a_terminal_registered_the_instant_its_server_dies_is_taken_over() {
     require_keeper();
