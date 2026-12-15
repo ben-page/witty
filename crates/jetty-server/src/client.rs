@@ -290,24 +290,18 @@ impl Latest {
 
     /// Stops counting `msg`, which the session has taken from its queue.
     pub(crate) fn uncount(&self, msg: &ServerMsg) {
-        self.queued_bytes
-            .fetch_sub(queued_size(msg), Ordering::Relaxed);
-        self.queued_msgs.fetch_sub(1, Ordering::Relaxed);
+        self.discount(queued_size(msg));
     }
 
     /// Stops counting query `q`, whose answer the session has written.
     pub(crate) fn uncount_query(&self, q: &Query) {
-        self.queued_bytes
-            .fetch_sub(query_size(q), Ordering::Relaxed);
-        self.queued_msgs.fetch_sub(1, Ordering::Relaxed);
+        self.discount(query_size(q));
     }
 
     /// Stops counting a `Show` of `len` terminals, which the session has taken
     /// from its queue.
     pub(crate) fn uncount_show(&self, len: usize) {
-        self.queued_bytes
-            .fetch_sub(show_size(len), Ordering::Relaxed);
-        self.queued_msgs.fetch_sub(1, Ordering::Relaxed);
+        self.discount(show_size(len));
     }
 
     /// Holds the slot until the returned guard drops: a router that queues a
@@ -332,6 +326,24 @@ impl Latest {
     /// Forgets busy flags of terminals not in `keep`.
     fn retain_busy(&self, keep: &[TerminalId]) {
         self.slot.lock().busy.retain(|t, _| keep.contains(t));
+    }
+
+    /// Counts one more queued item of `bytes()` bytes, unless the backlog is already over a budget: then counts
+    /// nothing (and does not weigh the item) and returns `false`, and the caller drops it. Every count is undone
+    /// by [`discount`](Self::discount), with the same size function, once the item leaves the queue.
+    fn count(&self, bytes: impl FnOnce() -> usize) -> bool {
+        if self.over_budget() {
+            return false;
+        }
+        self.queued_bytes.fetch_add(bytes(), Ordering::Relaxed);
+        self.queued_msgs.fetch_add(1, Ordering::Relaxed);
+        true
+    }
+
+    /// Undoes one [`count`](Self::count) of `bytes` bytes.
+    fn discount(&self, bytes: usize) {
+        self.queued_bytes.fetch_sub(bytes, Ordering::Relaxed);
+        self.queued_msgs.fetch_sub(1, Ordering::Relaxed);
     }
 
     fn over_budget(&self) -> bool {
@@ -383,12 +395,10 @@ impl Outbox {
             ServerMsg::ClosedSessions(list) => slot.closed = Some(list),
             ServerMsg::Overview(v) => slot.overview = Some(v),
             ServerMsg::TerminalNotification(n) => {
-                if self.latest.over_budget() {
+                let size = || queued_size(&ServerMsg::TerminalNotification(n.clone()));
+                if !self.latest.count(size) {
                     return false;
                 }
-                let size = queued_size(&ServerMsg::TerminalNotification(n.clone()));
-                self.latest.queued_bytes.fetch_add(size, Ordering::Relaxed);
-                self.latest.queued_msgs.fetch_add(1, Ordering::Relaxed);
                 slot.notifications.push(n);
             }
             ServerMsg::ForegroundBusy { term, busy } => {
@@ -427,14 +437,8 @@ impl Outbox {
             | ServerMsg::Relaunch { .. }
             | ServerMsg::UpgradeAborted { .. }) => {
                 drop(slot);
-                if self.latest.over_budget() {
-                    return false;
-                }
-                self.latest
-                    .queued_bytes
-                    .fetch_add(queued_size(&other), Ordering::Relaxed);
-                self.latest.queued_msgs.fetch_add(1, Ordering::Relaxed);
-                return self.tx.send(Outgoing::Msg(other)).is_ok();
+                return self.latest.count(|| queued_size(&other))
+                    && self.tx.send(Outgoing::Msg(other)).is_ok();
             }
         }
         if slot.queued {
@@ -449,14 +453,7 @@ impl Outbox {
     /// the session has ended, or once the client's backlog is already over a
     /// budget: the caller drops it.
     pub(crate) fn query(&self, q: Query) -> bool {
-        if self.latest.over_budget() {
-            return false;
-        }
-        self.latest
-            .queued_bytes
-            .fetch_add(query_size(&q), Ordering::Relaxed);
-        self.latest.queued_msgs.fetch_add(1, Ordering::Relaxed);
-        self.tx.send(Outgoing::Query(Box::new(q))).is_ok()
+        self.latest.count(|| query_size(&q)) && self.tx.send(Outgoing::Query(Box::new(q))).is_ok()
     }
 
     /// Hands a `Sync { id }` to the session, which writes `Synced { id }` once
@@ -466,13 +463,8 @@ impl Outbox {
     /// session has ended, or once the client's backlog is already over a
     /// budget: the caller drops it.
     pub(crate) fn sync(&self, id: u64) -> bool {
-        if self.latest.over_budget() {
-            return false;
-        }
-        let size = queued_size(&ServerMsg::Synced { id });
-        self.latest.queued_bytes.fetch_add(size, Ordering::Relaxed);
-        self.latest.queued_msgs.fetch_add(1, Ordering::Relaxed);
-        self.tx.send(Outgoing::Sync(id)).is_ok()
+        self.latest.count(|| queued_size(&ServerMsg::Synced { id }))
+            && self.tx.send(Outgoing::Sync(id)).is_ok()
     }
 
     /// Queues the list of every workspace, coalesced like a workspace view:
@@ -504,14 +496,7 @@ impl Outbox {
     /// ended, or once the client's backlog is already over a budget: the
     /// caller drops it.
     pub(crate) fn show(&self, list: Vec<Shown>) -> bool {
-        if self.latest.over_budget() {
-            return false;
-        }
-        self.latest
-            .queued_bytes
-            .fetch_add(show_size(list.len()), Ordering::Relaxed);
-        self.latest.queued_msgs.fetch_add(1, Ordering::Relaxed);
-        self.tx.send(Outgoing::Show(list)).is_ok()
+        self.latest.count(|| show_size(list.len())) && self.tx.send(Outgoing::Show(list)).is_ok()
     }
 
     /// Tells the session terminal `t` exited (see [`Outgoing::Forget`]). Costs
