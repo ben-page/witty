@@ -89,3 +89,32 @@ fn a_reused_pid_resets_the_edge() {
     let outs = m.handle(file(PIDFILE, &pidfile("s-1", "fixing")));
     assert!(outs.contains(&session("s-1")), "{outs:?}");
 }
+
+/// Another program in front between two runs of the same claude is not that claude: the edge
+/// stays, and the claude's stale pidfile does not undo the session a hook reported.
+#[test]
+fn another_program_between_two_runs_of_the_same_claude_keeps_the_edge() {
+    let mut m = watching_t1();
+    m.handle(hook(&format!(
+        r#"{{"hook_event_name":"SessionStart","session_id":"s-2","source":"clear","transcript_path":"{T2}"}}"#
+    )));
+    let bash = ForegroundProcess {
+        name: "bash".into(),
+        argv: vec!["bash".into()],
+        ..claude(7)
+    };
+    let mut outs = m.handle(AgentInput::Foreground(Some(bash)));
+    assert!(
+        outs.contains(&read("/home/u/.claude/sessions/7.json")),
+        "{outs:?}"
+    );
+    outs.extend(m.handle(AgentInput::FileMissing {
+        path: "/home/u/.claude/sessions/7.json".into(),
+    }));
+    outs.extend(m.handle(AgentInput::Foreground(Some(claude(42)))));
+    outs.extend(m.handle(file(PIDFILE, &pidfile("s-1", "fixing"))));
+    assert!(
+        !outs.contains(&session("s-1")) && !outs.contains(&AgentOutput::ActivityReset),
+        "{outs:?}"
+    );
+}

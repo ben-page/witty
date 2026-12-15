@@ -22,7 +22,10 @@ pub(super) struct Followed {
 }
 
 impl ClaudeMonitor {
-    /// Starts reading `p`'s pidfile (the same process again changes nothing).
+    /// Starts reading `p`'s pidfile. The process already followed changes nothing; one followed
+    /// again after it was unfollowed is read again, and keeps the pidfile's edge (see
+    /// `last_followed`): only a pidfile read for another process resets it, so a program in front
+    /// between two runs of the same claude, with no pidfile of its own, leaves the edge alone.
     pub(super) fn follow(&mut self, p: &ForegroundProcess, out: &mut Vec<AgentOutput>) {
         if !self.reads_allowed() {
             self.unfollow();
@@ -46,10 +49,6 @@ impl ClaudeMonitor {
             named: is_claude_process(p),
         });
         self.pidfile_pending = false;
-        if self.last_followed != Some((p.pid, p.start_ticks)) {
-            self.pidfile_session = None;
-        }
-        self.last_followed = Some((p.pid, p.start_ticks));
         self.request_pidfile(out);
     }
 
@@ -98,6 +97,12 @@ impl ClaudeMonitor {
         let Some(pf) = parse_pidfile(bytes, pid, start) else {
             return;
         };
+        // The pidfile is this process's: its edge resets only when it is another claude than the
+        // one whose pidfile was read last.
+        if self.last_followed != Some((pid, start)) {
+            self.pidfile_session = None;
+            self.last_followed = Some((pid, start));
+        }
         let Some(id) = pf.session_id.filter(|id| is_safe_session_id(id.as_str())) else {
             return;
         };

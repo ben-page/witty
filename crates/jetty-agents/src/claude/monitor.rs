@@ -39,9 +39,11 @@ pub(crate) struct ClaudeMonitor {
     /// The id the pidfile gave last: it is acted on only when it changes, so a stale pidfile
     /// never undoes a newer session a hook reported.
     pidfile_session: Option<AgentSessionId>,
-    /// The (pid, start ticks) last followed, kept when it is unfollowed: following the same
-    /// process again keeps `pidfile_session`, so its stale pidfile still cannot undo a hook's
-    /// newer session; any other process (a reused pid has other start ticks) resets it.
+    /// The (pid, start ticks) whose pidfile was last read, kept when it is unfollowed and set
+    /// only by a pidfile parsed for the followed process: the same process again keeps
+    /// `pidfile_session`, so its stale pidfile still cannot undo a hook's newer session, even
+    /// with another program (no pidfile) in front between; a pidfile for any other process (a
+    /// reused pid has other start ticks) resets it.
     last_followed: Option<(u32, u64)>,
     session: Option<AgentSessionId>,
     cwd: Option<String>,
