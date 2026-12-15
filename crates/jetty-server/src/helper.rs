@@ -321,7 +321,6 @@ impl Helper {
         if kind == TrayKind::HandStarted {
             self.hand_started_trays += 1;
         }
-        tracing::debug!(?kind, "tray attached");
         kind
     }
 

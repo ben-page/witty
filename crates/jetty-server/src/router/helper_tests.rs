@@ -170,15 +170,14 @@ fn a_serving_tray_leaves(
     (h, launches)
 }
 
-/// The tray says goodbye (`Detach`): kept as any goodbye is, so the next
-/// workspace window launches one once it names a bus.
+/// A hand-started tray's goodbye (`Detach`) is its own, not the server's
+/// helper's: the next workspace window launches one, though it names no bus.
 #[test]
-fn after_the_tray_says_goodbye_the_next_workspace_window_naming_a_bus_launches_one() {
+fn after_the_tray_says_goodbye_the_next_workspace_window_launches_one() {
     let (mut h, launches) =
         a_serving_tray_leaves(|h| h.from(1, ClientMsg::Detach, RouterHarness::at(10)));
-    attach_naming(&mut h, 3, AttachTo::Default, Some(BUS));
-    let (_exit, bus, _) = launches.try_recv().expect("window 3 launches one");
-    assert_eq!(bus.as_deref(), Some(BUS));
+    attach_naming(&mut h, 3, AttachTo::Default, None);
+    assert!(launches.try_recv().is_ok(), "window 3 launches one");
     assert!(launches.try_recv().is_err(), "one launch");
 }
 
