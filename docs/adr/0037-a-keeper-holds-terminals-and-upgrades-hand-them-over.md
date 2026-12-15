@@ -1,6 +1,6 @@
 # 0037. A keeper holds the terminals, and an upgrade hands them to the new server
 
-- Status: Accepted (2026-12-10); superseded in part by 0050 (the keeper as built) and 0055 (the upgrade as built); revised 2026-12-13 (#515); revised 2026-12-14 (#576)
+- Status: Accepted (2026-12-10); superseded in part by 0050 (the keeper as built) and 0055 (the upgrade as built); revised 2026-12-13 (#515); revised 2026-12-14 (#576); revised 2026-12-15 (#429, #439)
 - Date: 2026-12-10
 - Deciders: owner, Claude session
 
@@ -29,14 +29,19 @@ Three facts bound what can survive a server:
   keeper never reads or writes a PTY.
 - **It reaps orphans and reports their exits.** A program whose server has exited is the keeper's child: the keeper
   reaps it and reports the terminal's exit code to the current server, which handles it as it handles its own child's
-  exit.
+  exit. An orphan that exits while no running server owns it (before the next server takes it over) has its exit kept,
+  the last 64, for the next server: it is told them with the orphans it takes, and records each terminal as ended
+  instead of offering its command again.
 - **Ending a terminal closes the keeper's copy.** A copy still open keeps the program from its hangup, so the server
   tells the keeper to close it as part of ending a terminal, beside the signal it sends now.
-- **A server that dies is replaced at once.** If the server exits while the keeper holds terminals (a panic,
-  `SIGKILL`), the keeper starts a new server straight away, because a program writing to a PTY nobody reads blocks once
-  the buffer fills. That server recovers the terminals at the processes-only step below, arranged by the layout last
-  saved (ADR-0034).
-- **It exits when it holds no terminal and runs no server.**
+- **A server that dies is replaced at once.** If the server crashes (any exit but code 0: a panic, `SIGKILL`) while
+  the keeper holds terminals or exits kept for the next server, the keeper starts a new server straight away, because a
+  program writing to a PTY nobody reads blocks once the buffer fills. That server recovers the terminals at the
+  processes-only step below, arranged by the layout last saved (ADR-0034). A server that exits with code 0 (it stopped,
+  or handed itself over in an upgrade) meant to exit: it is not restarted, and the terminals it still owns are let go.
+  The exception is a server that a failed upgrade gave terminals back to: it exits 0 after handing them off, so its exit
+  counts as a crash.
+- **It exits when it holds no terminal, keeps no exit and runs no server.**
 - **It is frozen and tiny.** Its socket protocol (start a server, register, hand over and close a terminal, report an
   exit, list the terminals held and their servers) carries a version and changes only by new messages, as the handshake
   does (ADR-0029). It holds no model, no screen state and no configuration, so it is rarely upgraded; when it is, it
@@ -133,3 +138,13 @@ with them shrinks:
   terminal and restores the layout with these terminals in place of fresh shells, holding no commands." Why: a command
   still held for a terminal (offered, not yet run or dismissed) was lost on every takeover, after a crash and after an
   upgrade (#576).
+- 2026-12-15 (#429). Decision, "The keeper", "A server that dies is replaced at once", replaced: "If the server exits
+  while the keeper holds terminals (a panic, `SIGKILL`), the keeper starts a new server straight away, because a
+  program writing to a PTY nobody reads blocks once the buffer fills." Why: a server that exited cleanly after losing
+  its keeper link left its terminals held, and the keeper restarted it (#429). A server that a failed upgrade gave
+  terminals back to still counts as crashed: it exits 0 once it has handed over, before the upgrade fails (#512).
+- 2026-12-15 (#439). Decision, "The keeper", "It reaps orphans and reports their exits", replaced: "A program whose
+  server has exited is the keeper's child: the keeper reaps it and reports the terminal's exit code to the current
+  server, which handles it as it handles its own child's exit." And "It exits when it holds no terminal and runs no
+  server." Why: an orphan that exited before any server took it over was dropped, and the next server offered its
+  command again (#439).

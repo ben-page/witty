@@ -23,7 +23,9 @@ pub use keeper::{
     DECIDE_WAIT, Flow, Hold, IDLE_GRACE, Keeper, Processes, TAKEOVER_BOUND, UNCONNECTED_WAIT,
 };
 pub use os::{Held, OsProcesses, open_append};
-pub use table::{Decision, MAX_RESTARTS, RESTART_WINDOW, Table, TakeoverError};
+pub use table::{
+    Decision, MAX_ENDED, MAX_RESTARTS, RESTART_WINDOW, ServerEnd, Table, TakeoverError,
+};
 
 use jetty_protocol::keeper::{Role, ToKeeper};
 

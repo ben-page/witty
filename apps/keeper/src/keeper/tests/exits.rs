@@ -39,10 +39,10 @@ fn sigterm_with_terminals_held_and_no_server_lets_them_go_and_exits() {
     assert!(program.hung_up(), "the keeper's copy is still open");
 }
 
-/// An orphan whose program has exited (its dead server reaped it but never closed it) is dropped at a server's
-/// exit, and is no reason to restart one.
+/// An orphan whose program has exited (its dead server reaped it but never closed it) is let go at a server's exit,
+/// and its end is kept: the server restarted for it is told the terminal ended, with no code.
 #[test]
-fn an_orphan_whose_program_exited_is_dropped_at_a_server_exit() {
+fn an_orphan_whose_program_exited_is_let_go_at_a_server_exit_and_its_end_kept() {
     let mut rig = Rig::new();
     let (server, _starter) = rig.start_server(1);
     let (accepted, s) = rig.hello(2, Role::Server, server);
@@ -54,9 +54,114 @@ fn an_orphan_whose_program_exited_is_dropped_at_a_server_exit() {
     };
     assert_eq!(rig.msg(&s, register, fds), Flow::Go);
     program.exit();
-    assert_eq!(rig.exit(server, Some(2), ChildExit::Signal(9)), Flow::Exit);
-    assert_eq!(rig.procs.spawned().len(), 1, "restarted for a dead program");
+    assert_eq!(rig.exit(server, Some(2), ChildExit::Signal(9)), Flow::Go);
     assert!(program.hung_up(), "still held");
+    let spawned = rig.procs.spawned();
+    assert_eq!(spawned.len(), 2, "not restarted to tell the end");
+
+    let (accepted, s) = rig.hello(3, Role::Server, spawned[1].0);
+    assert!(accepted);
+    let _ = s.received();
+    assert_eq!(rig.msg(&s, ToKeeper::TakeOrphans, vec![]), Flow::Go);
+    assert_eq!(
+        s.msgs(),
+        [
+            FromKeeper::Ended {
+                terminal: TerminalId(1),
+                code: None
+            },
+            FromKeeper::OrphansDone
+        ]
+    );
+}
+
+/// A server that exits with code 0 (it stopped, or handed over) is not restarted, even with a terminal held: the
+/// terminal is let go (its program gets its hangup), and the keeper, with nothing left, exits.
+#[test]
+fn a_clean_exit_with_a_terminal_held_lets_it_go_and_is_not_restarted() {
+    let mut rig = Rig::new();
+    let (server, starter) = rig.start_server(1);
+    let (accepted, s) = rig.hello(2, Role::Server, server);
+    assert!(accepted);
+    let (program, fds) = Program::new();
+    let register = ToKeeper::Register {
+        terminal: TerminalId(1),
+        pid: 500,
+    };
+    assert_eq!(rig.msg(&s, register, fds), Flow::Go);
+    assert_eq!(rig.exit(server, Some(2), ChildExit::Code(0)), Flow::Exit);
+    assert_eq!(rig.procs.spawned().len(), 1, "restarted after a clean exit");
+    assert!(program.hung_up(), "still held");
+    assert_eq!(
+        starter.msgs().last(),
+        Some(&FromKeeper::ServerExited { code: Some(0) })
+    );
+}
+
+/// An orphan that exits while no server owns it (its server crashed, the restarted one has not taken it yet) is
+/// told to the server that takes the orphans: after the orphans, before the list's end.
+#[test]
+fn a_restarted_server_is_told_an_orphan_exit_after_the_orphans() {
+    let mut rig = Rig::new();
+    let (s, [_first, _second]) = crashed_with_two_terminals(&mut rig);
+    assert_eq!(rig.reap(500, ChildExit::Code(4)), Flow::Go);
+    assert!(s.msgs().is_empty(), "told before it took the orphans");
+    assert_eq!(rig.msg(&s, ToKeeper::TakeOrphans, vec![]), Flow::Go);
+    assert_eq!(
+        s.msgs(),
+        [
+            FromKeeper::Orphan {
+                terminal: TerminalId(2),
+                pid: 501
+            },
+            FromKeeper::Ended {
+                terminal: TerminalId(1),
+                code: Some(4)
+            },
+            FromKeeper::OrphansDone
+        ]
+    );
+    assert_eq!(rig.msg(&s, ToKeeper::TakeOrphans, vec![]), Flow::Go);
+    assert_eq!(s.msgs(), [FromKeeper::OrphansDone], "told once");
+}
+
+/// A version 2 server cannot read `Ended`: it gets the orphans and the list's end, and the kept exits are drained
+/// all the same, so no later server is told them.
+#[test]
+fn a_v2_server_is_not_told_kept_exits_and_they_are_drained() {
+    let mut rig = Rig::new();
+    let (server, _starter) = rig.start_server(1);
+    let (accepted, s) = rig.hello(2, Role::Server, server);
+    assert!(accepted);
+    // Kept alive: a program dropped reads as exited.
+    let mut programs = Vec::new();
+    for (terminal, pid) in [(1, 500), (2, 501)] {
+        let (program, fds) = Program::new();
+        programs.push(program);
+        let register = ToKeeper::Register {
+            terminal: TerminalId(terminal),
+            pid,
+        };
+        assert_eq!(rig.msg(&s, register, fds), Flow::Go);
+    }
+    assert_eq!(rig.exit(server, Some(2), ChildExit::Signal(9)), Flow::Go);
+    assert_eq!(rig.reap(500, ChildExit::Code(4)), Flow::Go);
+    let restarted = rig.procs.spawned()[1].0;
+    let (accepted, s) = rig.hello_at(3, Role::Server, restarted, 2);
+    assert!(accepted);
+    let _ = s.received();
+    assert_eq!(rig.msg(&s, ToKeeper::TakeOrphans, vec![]), Flow::Go);
+    assert_eq!(
+        s.msgs(),
+        [
+            FromKeeper::Orphan {
+                terminal: TerminalId(2),
+                pid: 501
+            },
+            FromKeeper::OrphansDone
+        ]
+    );
+    assert_eq!(rig.keeper.table.take_ended(), vec![], "still kept");
 }
 
 /// A server's exit is decided only once its connection has ended, after every message it sent. A `Register`
@@ -209,7 +314,7 @@ fn a_pending_sigterm_is_applied_before_a_server_exit_is_decided() {
     term_tx.try_send(()).unwrap();
     let (mut table, _program) = crashed_with_a_terminal();
     assert_eq!(
-        decide_server_exit(&mut table, &term_rx, 10, Instant::now()),
+        decide_server_exit(&mut table, &term_rx, 10, ServerEnd::Crashed, Instant::now()),
         Decision::Exit
     );
     assert!(term_rx.try_recv().is_err(), "the SIGTERM was taken");
@@ -217,7 +322,7 @@ fn a_pending_sigterm_is_applied_before_a_server_exit_is_decided() {
     // No SIGTERM: the crash restarts the server.
     let (mut table, _program) = crashed_with_a_terminal();
     assert!(matches!(
-        decide_server_exit(&mut table, &term_rx, 10, Instant::now()),
+        decide_server_exit(&mut table, &term_rx, 10, ServerEnd::Crashed, Instant::now()),
         Decision::Restart { .. }
     ));
 }

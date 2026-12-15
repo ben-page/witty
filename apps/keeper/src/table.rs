@@ -24,11 +24,30 @@ pub const MAX_RESTARTS: usize = 3;
 /// The span [`MAX_RESTARTS`] restarts are counted over (`Intervals::helper_window`'s 600 s).
 pub const RESTART_WINDOW: Duration = Duration::from_secs(600);
 
+/// Most exits [`Table::orphan_exited`] keeps for the next server (orphans that exited while no running server owned
+/// them); past it the oldest is dropped first.
+pub const MAX_ENDED: usize = 64;
+
+/// How a server the keeper started ended.
+///
+/// Only a server that stopped (`Served::Stopped`) or handed itself over in an upgrade (`Served::HandedOver`) exits
+/// with code 0 (`apps/server`'s `main.rs`); an abort exits 1, an error returns one, and a panic or a signal is never
+/// 0. So code 0 is `Clean`, and anything else `Crashed`. One exception, which [`Table::server_exited`] applies:
+/// `HandedOver` exits 0 with its terminals handed off, and an upgrade that fails after that gives them back to it
+/// ([`Table::end_takeover`]); its 0 does not mean it closed them, so it ends as `Crashed`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ServerEnd {
+    /// It exited with code 0: it meant to. It is never restarted, and what it still owned is let go.
+    Clean,
+    /// Any other exit: a non-zero code or a signal. It is restarted for the terminals it left.
+    Crashed,
+}
+
 /// What the keeper does after a server it started has exited.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Decision {
     /// Start a new server at once, with the command line and environment the one that crashed was started
-    /// with: it held terminals, which no other server can take now.
+    /// with: it left terminals, or exits kept for the next server, which no other server can take now.
     Restart {
         /// The server executable.
         exe: PathBuf,
@@ -42,7 +61,7 @@ pub enum Decision {
     /// Keep holding what is held and wait: another server runs, restarts are stopped, or the restart budget is
     /// spent (the next server started takes the terminals over).
     Wait,
-    /// Nothing is held and no server runs: the keeper exits.
+    /// Nothing is held or kept and no server runs: the keeper exits.
     Exit,
 }
 
@@ -67,6 +86,9 @@ struct Server {
     /// It is on its way out: the old server of an upgrade that worked, or the new one of an upgrade that failed.
     /// No later upgrade pairs with it.
     retiring: bool,
+    /// A failed upgrade gave terminals back to it: its exit 0 may follow its handover, so it ends as
+    /// [`ServerEnd::Crashed`] whatever its code.
+    given_back: bool,
 }
 
 impl Server {
@@ -120,8 +142,9 @@ impl RestartBudget {
 /// The servers the keeper started that still run, and the terminals it holds, each owned by one server.
 ///
 /// A server's terminals become orphans when it exits; [`Table::take_orphans`] hands them to the next server.
-/// An orphan's exit is reported to the server that owns it now ([`Table::orphan_exited`]), and dropped when that
-/// server has exited too (no server has taken it over yet).
+/// An orphan's exit is reported to the server that owns it now ([`Table::orphan_exited`]). When that server has
+/// exited too (no server has taken it over yet), the exit is kept, the last [`MAX_ENDED`], for the next server
+/// ([`Table::take_ended`]).
 ///
 /// An upgrade ([`Table::begin_takeover`]) pairs a new server with the server started before it; the new one takes
 /// the old one's terminals ([`Table::take_terminals`]) and reports the end ([`Table::end_takeover`]). If the old
@@ -140,6 +163,9 @@ pub struct Table<H> {
     restarts_stopped: bool,
     /// The upgrade in progress.
     takeover: Option<Takeover>,
+    /// The exits of orphans no running server owned, oldest first: each terminal and its exit code, `None` for one
+    /// whose code is unknown. At most [`MAX_ENDED`].
+    ended: VecDeque<(TerminalId, Option<i32>)>,
 }
 
 impl<H> Default for Table<H> {
@@ -159,6 +185,7 @@ impl<H> Table<H> {
             budget: RestartBudget::default(),
             restarts_stopped: false,
             takeover: None,
+            ended: VecDeque::new(),
         }
     }
 
@@ -187,6 +214,7 @@ impl<H> Table<H> {
                 seq,
                 info: None,
                 retiring: false,
+                given_back: false,
             },
         );
     }
@@ -251,25 +279,47 @@ impl<H> Table<H> {
         self.terminals.remove(&terminal).map(|e| e.held)
     }
 
-    /// Server `server` has exited at `now`: the programs it started are now the keeper's children. In an upgrade,
-    /// the old server's terminals go to the new one (which waits for them: no restart), and the new server's exit
-    /// ends the upgrade with everything left to the old one. First every orphan whose program `ended` says has
-    /// exited is dropped (one the dead server reaped but never closed: no terminal for the next server, and no
-    /// reason to restart one). With restarts stopped and no server left, nothing can take the terminals over:
-    /// every one is let go, and the keeper exits. Otherwise the server is restarted when it left terminals that no
-    /// running server owns, no other server runs and the budget has room; the keeper exits when nothing is held
-    /// and no server runs.
+    /// Server `server` has exited at `now`, as `end` says: what the keeper does. A server a failed upgrade gave
+    /// terminals back to ends as [`ServerEnd::Crashed`] even with code 0 ([`ServerEnd`]). See
+    /// [`Table::server_exited_letting_go`], which also says how many terminals a clean exit let go.
     pub fn server_exited(
         &mut self,
         server: u32,
         now: Instant,
         ended: impl Fn(&H) -> bool,
+        end: ServerEnd,
     ) -> Decision {
-        let (start, seq) = self
-            .servers
-            .remove(&server)
-            .map(|s| (s.start, s.seq))
-            .unzip();
+        self.server_exited_letting_go(server, now, ended, end).0
+    }
+
+    /// Server `server` has exited at `now`, as `end` says: what the keeper does, and how many terminals a clean
+    /// exit let go. In order:
+    /// 1. In an upgrade, the old server's terminals go to the new one (which waits for them: no restart), and the
+    ///    new server's exit ends the upgrade with everything left to the old one.
+    /// 2. The programs it started are now the keeper's children.
+    /// 3. A [`ServerEnd::Clean`] exit lets go of every terminal the server still owns: it meant to exit, and no
+    ///    server will ask for them. A server a failed upgrade gave terminals back to is `Crashed` whatever `end`
+    ///    says: `HandedOver` exits 0 with its terminals handed off, so its 0 does not mean it closed them.
+    /// 4. Every orphan whose program `ended` says has exited is dropped (one the dead server reaped but never
+    ///    closed), and its end kept for the next server with no code.
+    /// 5. With restarts stopped and no server left, nothing can take the terminals over: every one is let go, the
+    ///    kept exits too, and the keeper exits.
+    /// 6. A clean exit is never restarted. A crashed server is restarted when it left terminals that no running
+    ///    server owns or exits kept for the next server, no other server runs and the budget has room. The keeper
+    ///    exits when nothing is held or kept and no server runs.
+    pub fn server_exited_letting_go(
+        &mut self,
+        server: u32,
+        now: Instant,
+        ended: impl Fn(&H) -> bool,
+        end: ServerEnd,
+    ) -> (Decision, usize) {
+        let removed = self.servers.remove(&server);
+        let end = match &removed {
+            Some(s) if s.given_back => ServerEnd::Crashed,
+            _ => end,
+        };
+        let (start, seq) = removed.map(|s| (s.start, s.seq)).unzip();
         match &self.takeover {
             Some(t) if t.new == server => {
                 self.end_takeover(false);
@@ -285,17 +335,37 @@ impl<H> Table<H> {
                 entry.orphaned = true;
             }
         }
+        let mut let_go = 0;
+        if end == ServerEnd::Clean {
+            let before = self.terminals.len();
+            self.terminals.retain(|_, e| e.server != server);
+            let_go = before - self.terminals.len();
+        }
         let servers = &self.servers;
-        self.terminals
-            .retain(|_, e| servers.contains_key(&e.server) || !ended(&e.held));
+        let mut dropped = Vec::new();
+        self.terminals.retain(|&terminal, e| {
+            let keep = servers.contains_key(&e.server) || !ended(&e.held);
+            if !keep {
+                dropped.push(terminal);
+            }
+            keep
+        });
+        dropped.sort_unstable_by_key(|terminal| terminal.0);
+        for terminal in dropped {
+            self.keep_ended(terminal, None);
+        }
         if self.release_if_stopped() > 0 || self.is_empty() {
-            return Decision::Exit;
+            return (Decision::Exit, let_go);
+        }
+        if end == ServerEnd::Clean {
+            return (Decision::Wait, let_go);
         }
         let orphans = self.terminals.values().any(|e| !self.is_server(e.server));
-        if !orphans || !self.servers.is_empty() || self.restarts_stopped {
-            return Decision::Wait;
+        let left = orphans || !self.ended.is_empty();
+        if !left || !self.servers.is_empty() || self.restarts_stopped {
+            return (Decision::Wait, let_go);
         }
-        match start {
+        let decision = match start {
             Some(Start {
                 exe,
                 args,
@@ -308,21 +378,42 @@ impl<H> Table<H> {
                 log,
             },
             _ => Decision::Wait,
-        }
+        };
+        (decision, let_go)
     }
 
-    /// An orphan `pid` has exited and been reaped. When it is a held terminal's program, the terminal is
-    /// forgotten (what was held drops) and, if a running server owns it, that server and the terminal are
-    /// returned, to tell it the exit. `None` for an exit nobody is told about: a terminal no server has taken
-    /// over yet (dropped), or a process the keeper holds nothing for.
-    pub fn orphan_exited(&mut self, pid: u32) -> Option<(u32, TerminalId)> {
+    /// An orphan `pid` has exited and been reaped, with exit code `code` (`None`: a signal ended it). When it is a
+    /// held terminal's program, the terminal is forgotten (what was held drops) and, if a running server owns it,
+    /// that server and the terminal are returned, to tell it the exit. A terminal no running server owns (none has
+    /// taken it over yet) has its exit kept for the next server instead ([`Table::take_ended`]), and `None` is
+    /// returned, as for a process the keeper holds nothing for.
+    pub fn orphan_exited(&mut self, pid: u32, code: Option<i32>) -> Option<(u32, TerminalId)> {
         let (&terminal, entry) = self
             .terminals
             .iter()
             .find(|(_, e)| e.orphaned && e.pid == pid)?;
         let server = entry.server;
         self.terminals.remove(&terminal);
-        self.is_server(server).then_some((server, terminal))
+        if self.is_server(server) {
+            Some((server, terminal))
+        } else {
+            self.keep_ended(terminal, code);
+            None
+        }
+    }
+
+    /// Keeps `terminal`'s exit for the next server, dropping the oldest past [`MAX_ENDED`].
+    fn keep_ended(&mut self, terminal: TerminalId, code: Option<i32>) {
+        self.ended.push_back((terminal, code));
+        while self.ended.len() > MAX_ENDED {
+            self.ended.pop_front();
+        }
+    }
+
+    /// The exits kept for the next server, oldest first, each terminal and its exit code (`None` when unknown);
+    /// they are no longer kept. The server taking the orphans is told them.
+    pub fn take_ended(&mut self) -> Vec<(TerminalId, Option<i32>)> {
+        self.ended.drain(..).collect()
     }
 
     /// Hands every orphan (a terminal whose owner has exited) to `server`, which now owns them, in terminal
@@ -364,20 +455,22 @@ impl<H> Table<H> {
     }
 
     /// With restarts stopped and no server running, nothing can take the terminals over any more: lets go of
-    /// every one (its program gets its hangup once no other copy of its master is open). How many were let go.
+    /// every one (its program gets its hangup once no other copy of its master is open), and forgets the exits kept
+    /// for a next server that will not come. How many terminals were let go.
     pub fn release_if_stopped(&mut self) -> usize {
         if !self.restarts_stopped || !self.servers.is_empty() {
             return 0;
         }
         let released = self.terminals.len();
         self.terminals.clear();
+        self.ended.clear();
         released
     }
 
-    /// Whether nothing is held and no server runs: the keeper has nothing left to do.
+    /// Whether nothing is held or kept and no server runs: the keeper has nothing left to do.
     #[must_use]
     pub fn is_empty(&self) -> bool {
-        self.terminals.is_empty() && self.servers.is_empty()
+        self.terminals.is_empty() && self.servers.is_empty() && self.ended.is_empty()
     }
 }
 

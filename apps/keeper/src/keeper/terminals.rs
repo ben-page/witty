@@ -55,7 +55,9 @@ impl<H: Hold, P: Processes> Keeper<H, P> {
         }
     }
 
-    /// Hands server `peer` (on `out`) the terminals no server holds, then ends the list.
+    /// Hands server `peer` (on `out`) the terminals no server holds, then the exits kept for the next server
+    /// (`Ended`), then ends the list. The kept exits are no longer kept, told or not: a peer whose version cannot
+    /// hear them is not told (logged).
     pub(super) fn take_orphans(&mut self, peer: u32, out: &Outbox) {
         let taken = self.table.take_orphans(peer);
         // A terminal whose copies fail is let go: nothing would ever show one held for no server.
@@ -65,6 +67,29 @@ impl<H: Hold, P: Processes> Keeper<H, P> {
                 server = peer,
                 terminal = terminal.0,
                 "a terminal that could not be handed over was let go"
+            );
+        }
+        let mut untold = 0usize;
+        for (terminal, code) in self.table.take_ended() {
+            let ended = FromKeeper::Ended { terminal, code };
+            if out.speaks(&ended) {
+                tracing::debug!(
+                    server = peer,
+                    terminal = terminal.0,
+                    ?code,
+                    "told a terminal's exit"
+                );
+                out.send(Out::plain(ended));
+            } else {
+                untold += 1;
+            }
+        }
+        if untold > 0 {
+            tracing::info!(
+                server = peer,
+                proto = out.proto,
+                ended = untold,
+                "terminals that exited while no server owned them; the server's version cannot be told"
             );
         }
         out.send(Out::plain(FromKeeper::OrphansDone));

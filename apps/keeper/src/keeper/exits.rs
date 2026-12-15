@@ -9,7 +9,7 @@ use jetty_platform::ChildExit;
 use jetty_protocol::keeper::FromKeeper;
 
 use super::{Flow, Hold, Keeper, Processes};
-use crate::{Decision, Table};
+use crate::{Decision, ServerEnd, Table};
 
 /// How long a reaped server that never had a connection accepted is given for one it made before dying (still in
 /// the listener's queue) to be accepted. Short: it delays the restart of a server that crashed as it started.
@@ -24,6 +24,8 @@ pub const DECIDE_WAIT: Duration = Duration::from_secs(2);
 pub(super) struct Reaped {
     /// When it was reaped.
     at: Instant,
+    /// How it ended: code 0 is clean.
+    end: ServerEnd,
 }
 
 impl<H: Hold, P: Processes> Keeper<H, P> {
@@ -51,7 +53,7 @@ impl<H: Hold, P: Processes> Keeper<H, P> {
             ChildExit::Signal(_) => None,
         };
         if !self.table.is_server(pid) {
-            if let Some((server, terminal)) = self.table.orphan_exited(pid) {
+            if let Some((server, terminal)) = self.table.orphan_exited(pid, code) {
                 if let Some(&conn) = self.server_conns.get(&server) {
                     self.send(conn, FromKeeper::Exited { terminal, code });
                 } else {
@@ -62,7 +64,11 @@ impl<H: Hold, P: Processes> Keeper<H, P> {
                     );
                 }
             } else {
-                tracing::info!(pid, ?exit, "reaped an orphan no server is told about");
+                tracing::info!(
+                    pid,
+                    ?exit,
+                    "reaped an orphan no running server is told about; a held terminal's exit is kept for the next server"
+                );
             }
             return self.exit_if_empty();
         }
@@ -70,7 +76,11 @@ impl<H: Hold, P: Processes> Keeper<H, P> {
         if let Some(conn) = self.starters.remove(&pid) {
             self.send(conn, FromKeeper::ServerExited { code });
         }
-        self.reaped.insert(pid, Reaped { at: now });
+        let end = match exit {
+            ChildExit::Code(0) => ServerEnd::Clean,
+            ChildExit::Code(_) | ChildExit::Signal(_) => ServerEnd::Crashed,
+        };
+        self.reaped.insert(pid, Reaped { at: now, end });
         self.decide_due(now)
     }
 
@@ -95,7 +105,7 @@ impl<H: Hold, P: Processes> Keeper<H, P> {
     /// Decides, at `now`, the exit of every reaped server that is due: each of its connections accepted has
     /// ended and it had one, or its wait has run out.
     pub fn decide_due(&mut self, now: Instant) -> Flow {
-        let mut due: Vec<u32> = self
+        let mut due: Vec<(u32, ServerEnd)> = self
             .reaped
             .iter()
             .filter(|&(&pid, r)| {
@@ -103,10 +113,10 @@ impl<H: Hold, P: Processes> Keeper<H, P> {
                 let ended = !open && self.connected.contains(&pid);
                 ended || now >= r.at + self.wait_for(pid)
             })
-            .map(|(&pid, _)| pid)
+            .map(|(&pid, r)| (pid, r.end))
             .collect();
-        due.sort_unstable();
-        for pid in due {
+        due.sort_unstable_by_key(|&(pid, _)| pid);
+        for (pid, end) in due {
             self.reaped.remove(&pid);
             if self.open.values().any(|&p| p == pid) {
                 tracing::warn!(
@@ -114,20 +124,20 @@ impl<H: Hold, P: Processes> Keeper<H, P> {
                     "a reaped server's connection is still open; deciding its exit anyway"
                 );
             }
-            if self.decide(pid, now) == Flow::Exit {
+            if self.decide(pid, end, now) == Flow::Exit {
                 return Flow::Exit;
             }
         }
         Flow::Go
     }
 
-    /// Decides reaped server `pid`'s exit at `now`, and acts on it. The new server of an upgrade in progress
-    /// exiting ends the upgrade (the old server keeps everything), and its starter is told.
-    fn decide(&mut self, pid: u32, now: Instant) -> Flow {
+    /// Decides reaped server `pid`'s exit (ended as `end`) at `now`, and acts on it. The new server of an upgrade
+    /// in progress exiting ends the upgrade (the old server keeps everything), and its starter is told.
+    fn decide(&mut self, pid: u32, end: ServerEnd, now: Instant) -> Flow {
         self.server_conns.remove(&pid);
         self.connected.remove(&pid);
         let was_new = self.table.takeover().map(|(_, new)| new) == Some(pid);
-        let decision = decide_server_exit(&mut self.table, &self.term, pid, now);
+        let decision = decide_server_exit(&mut self.table, &self.term, pid, end, now);
         if was_new {
             tracing::warn!(
                 server = pid,
@@ -167,18 +177,29 @@ impl<H: Hold, P: Processes> Keeper<H, P> {
     }
 }
 
-/// Server `pid` has exited at `now`: what to do. A `SIGTERM` waiting on `term` is applied first: `select!` picks
-/// among ready arms at random, so at logout the server's exit may be handled before the keeper's own `SIGTERM`, and
-/// that server must not be restarted. Orphans whose program has exited are dropped first ([`Table::server_exited`]).
+/// Server `pid` has exited (as `end` says) at `now`: what to do. A `SIGTERM` waiting on `term` is applied first:
+/// `select!` picks among ready arms at random, so at logout the server's exit may be handled before the keeper's own
+/// `SIGTERM`, and that server must not be restarted. A clean exit lets go of what the server still owned, and is
+/// never restarted; orphans whose program has exited are dropped, their ends kept for the next server
+/// ([`Table::server_exited`]).
 pub(super) fn decide_server_exit<H: Hold>(
     table: &mut Table<H>,
     term: &crossbeam_channel::Receiver<()>,
     pid: u32,
+    end: ServerEnd,
     now: Instant,
 ) -> Decision {
     if term.try_recv().is_ok() {
         tracing::info!("SIGTERM: a server that exits from now on is not restarted");
         table.stop_restarts();
     }
-    table.server_exited(pid, now, H::has_exited)
+    let (decision, let_go) = table.server_exited_letting_go(pid, now, H::has_exited, end);
+    if end == ServerEnd::Clean {
+        tracing::info!(
+            server = pid,
+            terminals = let_go,
+            "a clean exit: not restarted, and the terminals it still owned are let go"
+        );
+    }
+    decision
 }

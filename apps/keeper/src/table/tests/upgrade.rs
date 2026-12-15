@@ -101,8 +101,11 @@ fn a_takeover_that_worked_retires_the_old_server() {
     assert_eq!(t.end_takeover(false), Some((11, 12)));
 
     // The old server exits: its programs are now the keeper's children, reported to their new owner.
-    assert_eq!(t.server_exited(10, now, live), Decision::Wait);
-    assert_eq!(t.orphan_exited(100), Some((11, T1)));
+    assert_eq!(
+        t.server_exited(10, now, live, ServerEnd::Crashed),
+        Decision::Wait
+    );
+    assert_eq!(t.orphan_exited(100, None), Some((11, T1)));
 }
 
 /// The old server crashes mid-handoff (ADR-0037). Nothing is restarted: its terminals go to the new server,
@@ -112,7 +115,10 @@ fn the_old_server_dying_mid_takeover_gives_its_terminals_to_the_new_one() {
     let now = Instant::now();
     let mut t = two_servers();
     assert_eq!(t.begin_takeover(11), Ok(10));
-    assert_eq!(t.server_exited(10, now, live), Decision::Wait);
+    assert_eq!(
+        t.server_exited(10, now, live, ServerEnd::Crashed),
+        Decision::Wait
+    );
     assert_eq!(t.held(), vec![held(T1, 11, 100), held(T2, 11, 200)]);
     assert!(
         t.take_orphans(12).is_empty(),
@@ -123,7 +129,7 @@ fn the_old_server_dying_mid_takeover_gives_its_terminals_to_the_new_one() {
         t.take_terminals(10, 11),
         vec![(T1, 100, &"t1"), (T2, 200, &"t2")]
     );
-    assert_eq!(t.orphan_exited(200), Some((11, T2)));
+    assert_eq!(t.orphan_exited(200, None), Some((11, T2)));
     assert_eq!(t.end_takeover(true), Some((10, 11)));
     assert_eq!(t.held(), vec![held(T1, 11, 100)]);
 }
@@ -135,10 +141,17 @@ fn the_new_server_exiting_mid_takeover_leaves_everything_with_the_old_one() {
     let mut t = two_servers();
     assert_eq!(t.begin_takeover(11), Ok(10));
     assert_eq!(t.take_terminals(10, 11).len(), 2);
-    assert_eq!(t.server_exited(11, now, live), Decision::Wait);
+    assert_eq!(
+        t.server_exited(11, now, live, ServerEnd::Crashed),
+        Decision::Wait
+    );
     assert_eq!(t.takeover(), None);
     assert_eq!(t.held(), vec![held(T1, 10, 100), held(T2, 10, 200)]);
-    assert_eq!(t.orphan_exited(100), None, "still the old server's child");
+    assert_eq!(
+        t.orphan_exited(100, None),
+        None,
+        "still the old server's child"
+    );
 }
 
 /// The old server exits mid-takeover and the next server started gets its pid. That server is a stranger to the
@@ -148,7 +161,10 @@ fn a_failed_takeover_gives_nothing_to_a_server_that_reused_the_old_pid() {
     let now = Instant::now();
     let mut t = two_servers();
     assert_eq!(t.begin_takeover(11), Ok(10));
-    assert_eq!(t.server_exited(10, now, live), Decision::Wait);
+    assert_eq!(
+        t.server_exited(10, now, live, ServerEnd::Crashed),
+        Decision::Wait
+    );
     t.server_started(10, exe(), args(), env(), log());
     assert!(t.register(10, TerminalId(3), 300, "t3").is_ok());
     assert_eq!(
@@ -174,10 +190,16 @@ fn a_server_that_reused_the_old_pid_exiting_mid_takeover_moves_nothing() {
     let now = Instant::now();
     let mut t = two_servers();
     assert_eq!(t.begin_takeover(11), Ok(10));
-    assert_eq!(t.server_exited(10, now, live), Decision::Wait);
+    assert_eq!(
+        t.server_exited(10, now, live, ServerEnd::Crashed),
+        Decision::Wait
+    );
     t.server_started(10, exe(), args(), env(), log());
     assert!(t.register(10, TerminalId(3), 300, "t3").is_ok());
-    assert_eq!(t.server_exited(10, now, live), Decision::Wait);
+    assert_eq!(
+        t.server_exited(10, now, live, ServerEnd::Crashed),
+        Decision::Wait
+    );
     assert_eq!(
         t.held(),
         vec![
@@ -196,12 +218,18 @@ fn a_takeover_that_worked_does_not_retire_a_server_that_reused_the_old_pid() {
     let now = Instant::now();
     let mut t = two_servers();
     assert_eq!(t.begin_takeover(11), Ok(10));
-    assert_eq!(t.server_exited(10, now, live), Decision::Wait);
+    assert_eq!(
+        t.server_exited(10, now, live, ServerEnd::Crashed),
+        Decision::Wait
+    );
     t.server_started(10, exe(), args(), env(), log());
     t.server_info(10, 1, "stranger".into());
     assert_eq!(t.end_takeover(true), Some((10, 11)));
     // The upgrade's new server exits; the next server to ask pairs with the stranger, the only one left.
-    assert_eq!(t.server_exited(11, now, live), Decision::Wait);
+    assert_eq!(
+        t.server_exited(11, now, live, ServerEnd::Crashed),
+        Decision::Wait
+    );
     t.server_started(12, exe(), args(), env(), log());
     assert_eq!(
         t.begin_takeover(12),
@@ -216,6 +244,9 @@ fn servers_are_listed_in_start_order_with_what_they_said() {
     t.server_started(11, exe(), args(), env(), log());
     t.server_info(11, 1, "b".into());
     assert_eq!(t.servers(), vec![(20, 0, ""), (11, 1, "b")]);
-    assert_eq!(t.server_exited(20, Instant::now(), live), Decision::Wait);
+    assert_eq!(
+        t.server_exited(20, Instant::now(), live, ServerEnd::Crashed),
+        Decision::Wait
+    );
     assert_eq!(t.servers(), vec![(11, 1, "b")]);
 }

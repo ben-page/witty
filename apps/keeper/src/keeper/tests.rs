@@ -12,7 +12,7 @@ use super::exits::decide_server_exit;
 use super::*;
 use std::time::Duration;
 
-use crate::{DECIDE_WAIT, Decision, MAX_RESTARTS, UNCONNECTED_WAIT};
+use crate::{DECIDE_WAIT, Decision, MAX_RESTARTS, ServerEnd, UNCONNECTED_WAIT};
 
 /// Held as the keeper holds it, over any two descriptors: its program has exited once the second (standing in for
 /// the pidfd) is a pipe's read end with something written to it.
@@ -167,6 +167,11 @@ impl Rig {
     /// Connection `conn` from process `pid` is accepted and says `Hello` as `role`; whether it was welcomed, and the
     /// peer.
     fn hello(&mut self, conn: u64, role: Role, pid: u32) -> (bool, Peer) {
+        self.hello_at(conn, role, pid, KEEPER_PROTO)
+    }
+
+    /// As [`Rig::hello`], from a peer speaking keeper protocol `proto`.
+    fn hello_at(&mut self, conn: u64, role: Role, pid: u32, proto: u32) -> (bool, Peer) {
         let accepted = Event::Accepted { conn, pid };
         assert_eq!(self.keeper.on_event(accepted, self.now), Flow::Go);
         let (out_tx, out) = unbounded();
@@ -178,7 +183,7 @@ impl Rig {
         };
         let event = Event::Hello {
             conn,
-            proto: KEEPER_PROTO,
+            proto,
             role,
             pid,
             link,

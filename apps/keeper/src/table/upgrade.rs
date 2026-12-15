@@ -103,8 +103,9 @@ impl<H> Table<H> {
 
     /// Ends the upgrade in progress; the old and new servers, `None` when none was. It worked (`ok`): the old
     /// server retires. It failed: the new server retires and the terminals moved go back to the old one, if it
-    /// still runs (else they stay with the new one, which is all that can take them). A server that reused the old
-    /// one's pid is neither retired nor given anything.
+    /// still runs (else they stay with the new one, which is all that can take them); an old server given any back
+    /// is marked, so its exit, even with code 0, ends as a crash ([`super::ServerEnd`]). A server that reused the
+    /// old one's pid is neither retired nor given anything.
     pub fn end_takeover(&mut self, ok: bool) -> Option<(u32, u32)> {
         let old_runs = self.old_runs();
         let t = self.takeover.take()?;
@@ -112,10 +113,15 @@ impl<H> Table<H> {
             old_runs.then_some(t.old)
         } else {
             if old_runs {
+                let mut given_back = false;
                 for id in &t.moved {
                     if let Some(e) = self.terminals.get_mut(id).filter(|e| e.server == t.new) {
                         e.server = t.old;
+                        given_back = true;
                     }
+                }
+                if let Some(old) = self.servers.get_mut(&t.old).filter(|_| given_back) {
+                    old.given_back = true;
                 }
             }
             Some(t.new)
