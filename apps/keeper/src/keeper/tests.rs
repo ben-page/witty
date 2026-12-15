@@ -84,6 +84,11 @@ impl FakeProcs {
         self.0.borrow_mut().exits.push_back((pid, exit));
     }
 
+    /// The next spawn gets `pid`, as if the OS reused it.
+    fn next_is(&self, pid: u32) {
+        self.0.borrow_mut().next = pid;
+    }
+
     fn spawned(&self) -> Vec<(u32, PathBuf)> {
         self.0.borrow().spawned.clone()
     }
@@ -239,6 +244,12 @@ impl Rig {
         let flow = self.keeper.decide_due(self.now);
         self.keeper.expire_takeover(self.now);
         flow
+    }
+
+    /// The pids of the upgrade in progress: its old server's and its new one's.
+    fn upgrade(&self) -> Option<(u32, u32)> {
+        let (old, new) = self.keeper.table.takeover()?;
+        Some((old.pid(), new.pid()))
     }
 
     /// Connection `conn` ends.
@@ -506,6 +517,7 @@ fn a_server_hello_from_a_process_the_keeper_did_not_start_is_refused() {
 mod env;
 mod exits;
 mod handed_over;
+mod ids;
 mod list;
 mod logs;
 mod takeover;

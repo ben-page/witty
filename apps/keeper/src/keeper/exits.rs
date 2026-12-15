@@ -9,7 +9,7 @@ use jetty_platform::ChildExit;
 use jetty_protocol::keeper::{FromKeeper, SERVER_HANDED_OVER};
 
 use super::{Flow, Hold, Keeper, Processes};
-use crate::{Decision, OrphanExit, ServerEnd, Table};
+use crate::{Decision, OrphanExit, ServerEnd, ServerId, Table};
 
 /// How long a reaped server that never had a connection accepted is given for one it made before dying (still in
 /// the listener's queue) to be accepted. Short: it delays the restart of a server that crashed as it started.
@@ -47,12 +47,15 @@ impl<H: Hold, P: Processes> Keeper<H, P> {
         }
     }
 
+    /// Process `pid`, a child, was reaped at `now`. It is a server's exit only if a server not reaped yet has that pid:
+    /// a reaped server's pid is free, so the process is another, an orphan.
     fn on_exit(&mut self, pid: u32, exit: ChildExit, now: Instant) -> Flow {
         let code = match exit {
             ChildExit::Code(code) => Some(code),
             ChildExit::Signal(_) => None,
         };
-        if !self.table.is_server(pid) {
+        let server = self.table.server_named(pid);
+        let Some(server) = server.filter(|id| !self.reaped.contains_key(id)) else {
             match self.table.orphan_exited(pid, code) {
                 OrphanExit::Tell { server, terminal } => {
                     if let Some(&conn) = self.server_conns.get(&server) {
@@ -75,9 +78,9 @@ impl<H: Hold, P: Processes> Keeper<H, P> {
                 }
             }
             return self.exit_if_empty();
-        }
+        };
         tracing::info!(pid, ?exit, "a server exited");
-        if let Some(conn) = self.starters.remove(&pid) {
+        if let Some(conn) = self.starters.remove(&server) {
             self.send(conn, FromKeeper::ServerExited { code });
         }
         let end = match exit {
@@ -85,7 +88,7 @@ impl<H: Hold, P: Processes> Keeper<H, P> {
             ChildExit::Code(SERVER_HANDED_OVER) => ServerEnd::HandedOver,
             ChildExit::Code(_) | ChildExit::Signal(_) => ServerEnd::Crashed,
         };
-        self.reaped.insert(pid, Reaped { at: now, end });
+        self.reaped.insert(server, Reaped { at: now, end });
         self.decide_due(now)
     }
 
@@ -93,14 +96,14 @@ impl<H: Hold, P: Processes> Keeper<H, P> {
     pub(super) fn next_decision(&self) -> Option<Instant> {
         self.reaped
             .iter()
-            .map(|(pid, r)| r.at + self.wait_for(*pid))
+            .map(|(&server, r)| r.at + self.wait_for(server))
             .min()
     }
 
-    /// How long reaped server `pid`'s exit may wait: for its connections to end, or for a first one to be
+    /// How long reaped server `server`'s exit may wait: for its connections to end, or for a first one to be
     /// accepted.
-    fn wait_for(&self, pid: u32) -> Duration {
-        if self.connected.contains(&pid) {
+    fn wait_for(&self, server: ServerId) -> Duration {
+        if self.connected.contains(&server) {
             DECIDE_WAIT
         } else {
             UNCONNECTED_WAIT
@@ -110,42 +113,46 @@ impl<H: Hold, P: Processes> Keeper<H, P> {
     /// Decides, at `now`, the exit of every reaped server that is due: each of its connections accepted has
     /// ended and it had one, or its wait has run out.
     pub fn decide_due(&mut self, now: Instant) -> Flow {
-        let mut due: Vec<(u32, ServerEnd)> = self
+        let mut due: Vec<(ServerId, ServerEnd)> = self
             .reaped
             .iter()
-            .filter(|&(&pid, r)| {
-                let open = self.open.values().any(|&p| p == pid);
-                let ended = !open && self.connected.contains(&pid);
-                ended || now >= r.at + self.wait_for(pid)
+            .filter(|&(&server, r)| {
+                let ended = !self.has_open(server) && self.connected.contains(&server);
+                ended || now >= r.at + self.wait_for(server)
             })
-            .map(|(&pid, r)| (pid, r.end))
+            .map(|(&server, r)| (server, r.end))
             .collect();
-        due.sort_unstable_by_key(|&(pid, _)| pid);
-        for (pid, end) in due {
-            self.reaped.remove(&pid);
-            if self.open.values().any(|&p| p == pid) {
+        due.sort_unstable_by_key(|&(server, _)| server);
+        for (server, end) in due {
+            self.reaped.remove(&server);
+            if self.has_open(server) {
                 tracing::warn!(
-                    pid,
+                    pid = server.pid(),
                     "a reaped server's connection is still open; deciding its exit anyway"
                 );
             }
-            if self.decide(pid, end, now) == Flow::Exit {
+            if self.decide(server, end, now) == Flow::Exit {
                 return Flow::Exit;
             }
         }
         Flow::Go
     }
 
-    /// Decides reaped server `pid`'s exit (ended as `end`) at `now`, and acts on it. The new server of an upgrade
+    /// Whether a connection of `server`'s is accepted and has not ended.
+    fn has_open(&self, server: ServerId) -> bool {
+        self.open.values().any(|&of| of == Some(server))
+    }
+
+    /// Decides reaped server `server`'s exit (ended as `end`) at `now`, and acts on it. The new server of an upgrade
     /// in progress exiting ends the upgrade (the old server keeps everything), and its starter is told.
-    fn decide(&mut self, pid: u32, end: ServerEnd, now: Instant) -> Flow {
-        self.server_conns.remove(&pid);
-        self.connected.remove(&pid);
-        let was_new = self.table.takeover().map(|(_, new)| new) == Some(pid);
-        let decision = decide_server_exit(&mut self.table, &self.term, pid, end, now);
+    fn decide(&mut self, server: ServerId, end: ServerEnd, now: Instant) -> Flow {
+        self.server_conns.remove(&server);
+        self.connected.remove(&server);
+        let was_new = self.table.takeover().map(|(_, new)| new) == Some(server);
+        let decision = decide_server_exit(&mut self.table, &self.term, server, end, now);
         if was_new {
             tracing::warn!(
-                server = pid,
+                server = server.pid(),
                 "the new server exited mid-upgrade; the upgrade failed"
             );
             self.takeover_done(false, super::upgrade::NEW_EXITED.into());
@@ -160,7 +167,7 @@ impl<H: Hold, P: Processes> Keeper<H, P> {
                 match self.procs.spawn(&exe, &args, &env, &log) {
                     Ok(new) => {
                         tracing::warn!(
-                            exited = pid,
+                            exited = server.pid(),
                             pid = new,
                             "restarted the server: it left terminals"
                         );
@@ -182,7 +189,7 @@ impl<H: Hold, P: Processes> Keeper<H, P> {
     }
 }
 
-/// Server `pid` has exited (as `end` says) at `now`: what to do. A `SIGTERM` waiting on `term` is applied first:
+/// Server `server` has exited (as `end` says) at `now`: what to do. A `SIGTERM` waiting on `term` is applied first:
 /// `select!` picks among ready arms at random, so at logout the server's exit may be handled before the keeper's own
 /// `SIGTERM`, and that server must not be restarted. A clean exit lets go of what the server still owned, and is
 /// never restarted; after a handover or a crash it stays held, unless restarts are stopped and no server is left.
@@ -190,7 +197,7 @@ impl<H: Hold, P: Processes> Keeper<H, P> {
 pub(super) fn decide_server_exit<H: Hold>(
     table: &mut Table<H>,
     term: &crossbeam_channel::Receiver<()>,
-    pid: u32,
+    server: ServerId,
     end: ServerEnd,
     now: Instant,
 ) -> Decision {
@@ -198,15 +205,18 @@ pub(super) fn decide_server_exit<H: Hold>(
         tracing::info!("SIGTERM: a server that exits from now on is not restarted");
         table.stop_restarts();
     }
-    let exited = table.server_exited(pid, now, H::has_exited, end);
+    let exited = table.server_exited(server, now, H::has_exited, end);
     match exited.let_go {
         Some(let_go) => tracing::info!(
-            server = pid,
+            server = server.pid(),
             terminals = let_go,
             "a clean exit: not restarted, and the terminals it still owned are let go"
         ),
         None if end == ServerEnd::HandedOver => {
-            tracing::info!(server = pid, "it had handed over to a newer build's server");
+            tracing::info!(
+                server = server.pid(),
+                "it had handed over to a newer build's server"
+            );
         }
         None => {}
     }

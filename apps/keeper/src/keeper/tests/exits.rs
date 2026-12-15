@@ -291,19 +291,19 @@ fn sigterm_with_nothing_held_exits() {
     drop(rig.term);
 }
 
-/// A table whose server 10 holds one terminal, and that terminal's program.
-fn crashed_with_a_terminal() -> (Table<FakeHeld>, Program) {
+/// A table whose one server holds one terminal, the server, and the terminal's program.
+fn crashed_with_a_terminal() -> (Table<FakeHeld>, ServerId, Program) {
     let mut table = Table::new();
-    table.server_started(10, "/bin/server".into(), vec![], vec![], "/log".into());
+    let server = table.server_started(10, "/bin/server".into(), vec![], vec![], "/log".into());
     let (program, fds) = Program::new();
     let [master, pidfd]: [OwnedFd; 2] = fds.try_into().expect("two");
     let held = FakeHeld::from_fds(master, pidfd);
     assert!(
         table
-            .register(10, jetty_protocol::TerminalId(1), 100, held)
+            .register(server, jetty_protocol::TerminalId(1), 100, held)
             .is_ok()
     );
-    (table, program)
+    (table, server, program)
 }
 
 #[test]
@@ -312,17 +312,29 @@ fn a_pending_sigterm_is_applied_before_a_server_exit_is_decided() {
     // own SIGTERM. The pending SIGTERM must still stop the restart: with no server left, the terminal is let go.
     let (term_tx, term_rx) = bounded(1);
     term_tx.try_send(()).unwrap();
-    let (mut table, _program) = crashed_with_a_terminal();
+    let (mut table, server, _program) = crashed_with_a_terminal();
     assert_eq!(
-        decide_server_exit(&mut table, &term_rx, 10, ServerEnd::Crashed, Instant::now()),
+        decide_server_exit(
+            &mut table,
+            &term_rx,
+            server,
+            ServerEnd::Crashed,
+            Instant::now()
+        ),
         Decision::Exit
     );
     assert!(term_rx.try_recv().is_err(), "the SIGTERM was taken");
 
     // No SIGTERM: the crash restarts the server.
-    let (mut table, _program) = crashed_with_a_terminal();
+    let (mut table, server, _program) = crashed_with_a_terminal();
     assert!(matches!(
-        decide_server_exit(&mut table, &term_rx, 10, ServerEnd::Crashed, Instant::now()),
+        decide_server_exit(
+            &mut table,
+            &term_rx,
+            server,
+            ServerEnd::Crashed,
+            Instant::now()
+        ),
         Decision::Restart { .. }
     ));
 }

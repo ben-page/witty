@@ -12,8 +12,8 @@ use jetty_protocol::keeper::FromKeeper;
 
 use super::terminals::send_copies;
 use super::{Hold, Keeper, Outbox, Processes};
-use crate::TakeoverError;
 use crate::conn::Out;
+use crate::{ServerId, TakeoverError};
 
 /// How long an upgrade may run, from its `TakeOver`, before the keeper fails it and kills its new server: the
 /// starter's own wait for its end, past the new server's bounds from `TakeOver` to listening (ADR-0055).
@@ -31,9 +31,9 @@ const PAST_BOUND: &str = "the new server did not take over in time; it was stopp
 impl<H: Hold, P: Processes> Keeper<H, P> {
     /// Server `peer` says what it speaks. Its build is cut to [`TAKEOVER_TEXT`] bytes, so the `Server` item that
     /// repeats it always fits a packet.
-    pub(super) fn server_info(&mut self, peer: u32, takeover_proto: u32, mut build: String) {
+    pub(super) fn server_info(&mut self, peer: ServerId, takeover_proto: u32, mut build: String) {
         build.truncate(build.floor_char_boundary(TAKEOVER_TEXT));
-        tracing::info!(server = peer, takeover_proto, %build, "a server said what it speaks");
+        tracing::info!(server = peer.pid(), takeover_proto, %build, "a server said what it speaks");
         self.table.server_info(peer, takeover_proto, build);
     }
 
@@ -43,10 +43,10 @@ impl<H: Hold, P: Processes> Keeper<H, P> {
     /// own new server is ignored: it is no other upgrade, and its starter would report `Busy` as one. With no way to
     /// ask the old server (not connected, or no channel), the pairing is cancelled: no upgrade began, so nobody
     /// retires.
-    pub(super) fn take_over(&mut self, new: u32, out: &Outbox, client: Vec<u8>, now: Instant) {
+    pub(super) fn take_over(&mut self, new: ServerId, out: &Outbox, client: Vec<u8>, now: Instant) {
         if self.table.takeover().is_some_and(|(_, n)| n == new) {
             tracing::warn!(
-                server = new,
+                server = new.pid(),
                 "a repeated TakeOver from the upgrade's own new server; ignored"
             );
             return;
@@ -54,7 +54,10 @@ impl<H: Hold, P: Processes> Keeper<H, P> {
         let old = match self.table.begin_takeover(new) {
             Ok(old) => old,
             Err(TakeoverError::Busy) => {
-                tracing::info!(server = new, "an upgrade asked while another runs: busy");
+                tracing::info!(
+                    server = new.pid(),
+                    "an upgrade asked while another runs: busy"
+                );
                 out.send(Out::plain(FromKeeper::Busy));
                 if let Some(&starter) = self.starters.get(&new) {
                     self.send(starter, FromKeeper::Busy);
@@ -86,13 +89,13 @@ impl<H: Hold, P: Processes> Keeper<H, P> {
                 return;
             }
         };
-        tracing::info!(old, new, "an upgrade begins");
+        tracing::info!(old = old.pid(), new = new.pid(), "an upgrade begins");
         to_old.send(Out {
             msg: request,
             fds: vec![a.into()],
         });
         out.send(Out {
-            msg: FromKeeper::HandoffChannel { old },
+            msg: FromKeeper::HandoffChannel { old: old.pid() },
             fds: vec![b.into()],
         });
         self.takeover_starter = self.starters.get(&new).copied();
@@ -100,8 +103,8 @@ impl<H: Hold, P: Processes> Keeper<H, P> {
     }
 
     /// An upgrade asked by server `new` (on `out`) that cannot happen: it and its starter are told why.
-    fn refuse_takeover(&mut self, new: u32, out: &Outbox, text: String) {
-        tracing::warn!(server = new, %text, "an upgrade cannot happen");
+    fn refuse_takeover(&mut self, new: ServerId, out: &Outbox, text: String) {
+        tracing::warn!(server = new.pid(), %text, "an upgrade cannot happen");
         let done = FromKeeper::TakeOverDone { ok: false, text };
         out.send(Out::plain(done.clone()));
         if let Some(&starter) = self.starters.get(&new) {
@@ -109,25 +112,27 @@ impl<H: Hold, P: Processes> Keeper<H, P> {
         }
     }
 
-    /// Server `peer` (on `out`) takes server `from`'s terminals, as the upgrade's new server; any other asker is
-    /// sent none. A terminal whose copies cannot be made leaves the list without its end (`OrphansDone`): the new
-    /// server, which owns it now but cannot read it, takes the list as incomplete and aborts, and its failed result
-    /// gives every terminal back to the old server (`end_takeover`). Ended, the list would let the program run with
-    /// no server reading it.
-    pub(super) fn take_terminals(&mut self, peer: u32, out: &Outbox, from: u32) {
-        if self.table.takeover() != Some((from, peer)) {
+    /// Server `peer` (on `out`) takes the terminals of the server with pid `from`, as the upgrade's new server from its
+    /// old one; any other asker, or one that names another pid, is sent none. A terminal whose copies cannot be made
+    /// leaves the list without its end (`OrphansDone`): the new server, which owns it now but cannot read it, takes the
+    /// list as incomplete and aborts, and its failed result gives every terminal back to the old server
+    /// (`end_takeover`). Ended, the list would let the program run with no server reading it.
+    pub(super) fn take_terminals(&mut self, peer: ServerId, out: &Outbox, from: u32) {
+        let upgrade = self.table.takeover();
+        let old = upgrade.and_then(|(old, new)| (new == peer && old.pid() == from).then_some(old));
+        if old.is_none() {
             tracing::warn!(
-                server = peer,
+                server = peer.pid(),
                 from,
                 "took terminals outside its upgrade; sent none"
             );
         }
-        let taken = self.table.take_terminals(from, peer);
+        let taken = old.map_or_else(Vec::new, |old| self.table.take_terminals(old, peer));
         if send_copies(out, peer, taken).is_empty() {
             out.send(Out::plain(FromKeeper::OrphansDone));
         } else {
             tracing::warn!(
-                server = peer,
+                server = peer.pid(),
                 from,
                 "a terminal could not be handed over; the list stays unended, so the upgrade aborts"
             );
@@ -135,16 +140,16 @@ impl<H: Hold, P: Processes> Keeper<H, P> {
     }
 
     /// Server `peer` reports its upgrade's end: the table settles who owns what, and the starter is told.
-    pub(super) fn take_over_result(&mut self, peer: u32, ok: bool, text: String) {
+    pub(super) fn take_over_result(&mut self, peer: ServerId, ok: bool, text: String) {
         if self.table.takeover().map(|(_, new)| new) != Some(peer) {
             tracing::warn!(
-                server = peer,
+                server = peer.pid(),
                 "an upgrade result from no upgrade's new server; ignored"
             );
             return;
         }
         if let Some((old, new)) = self.table.end_takeover(ok) {
-            tracing::info!(old, new, ok, %text, "an upgrade ended");
+            tracing::info!(old = old.pid(), new = new.pid(), ok, %text, "an upgrade ended");
         }
         self.takeover_done(ok, text);
     }
@@ -172,8 +177,8 @@ impl<H: Hold, P: Processes> Keeper<H, P> {
             return;
         };
         tracing::warn!(
-            old,
-            new,
+            old = old.pid(),
+            new = new.pid(),
             bound = ?TAKEOVER_BOUND,
             "an upgrade ran past its bound; it failed, and its new server is killed"
         );
@@ -181,8 +186,8 @@ impl<H: Hold, P: Processes> Keeper<H, P> {
         if self.reaped.contains_key(&new) {
             return;
         }
-        if let Err(e) = self.procs.kill(new) {
-            tracing::error!(server = new, error = %e, "the new server could not be killed");
+        if let Err(e) = self.procs.kill(new.pid()) {
+            tracing::error!(server = new.pid(), error = %e, "the new server could not be killed");
         }
     }
 

@@ -19,9 +19,9 @@ use crossbeam_channel::{Receiver, Sender, never, select};
 use jetty_platform::{ChildExit, SeqStream, seq_pair};
 use jetty_protocol::keeper::{Environment, FromKeeper, Role, ToKeeper};
 
-use crate::Table;
 use crate::conn::{Event, HELLO_WAIT, Link, Out};
 use crate::os::read_env;
+use crate::{ServerId, Table};
 
 mod exits;
 mod terminals;
@@ -77,7 +77,10 @@ pub trait Processes {
 /// A connection that said `Hello` and was accepted.
 struct Conn {
     role: Role,
+    /// Its process.
     pid: u32,
+    /// The server its process was when it was accepted.
+    server: Option<ServerId>,
     out: Outbox,
     /// Disconnects once the connection's writer has stopped.
     flushed: Receiver<()>,
@@ -130,17 +133,18 @@ pub struct Keeper<H, P> {
     /// When the last event from a connection arrived (or the keeper started): the idle grace counts from it.
     last_seen: Instant,
     conns: HashMap<u64, Conn>,
-    /// The latest server connection of each running server, by pid.
-    server_conns: HashMap<u32, u64>,
-    /// The starter connection that asked for each running server, by the server's pid.
-    starters: HashMap<u32, u64>,
-    /// Every connection accepted that has not ended, welcomed or not, and its process.
-    open: HashMap<u64, u32>,
+    /// The latest server connection of each running server.
+    server_conns: HashMap<ServerId, u64>,
+    /// The starter connection that asked for each running server.
+    starters: HashMap<ServerId, u64>,
+    /// Every connection accepted that has not ended, welcomed or not, and the server its process was then (`None`:
+    /// no server). Found once, at `Accepted`: later, its pid may name another server.
+    open: HashMap<u64, Option<ServerId>>,
     /// The servers that have had a connection accepted (while they run, or until their exit is decided).
-    connected: HashSet<u32>,
+    connected: HashSet<ServerId>,
     /// The servers reaped whose exit is not decided yet, waiting for their connections' last messages
     /// (see `exits`).
-    reaped: HashMap<u32, exits::Reaped>,
+    reaped: HashMap<ServerId, exits::Reaped>,
     /// The starter connection waiting for the upgrade in progress to end (`TakeOverDone`).
     takeover_starter: Option<u64>,
     /// When the upgrade in progress fails if it has not ended: its `TakeOver` plus [`TAKEOVER_BOUND`].
@@ -256,10 +260,9 @@ impl<H: Hold, P: Processes> Keeper<H, P> {
         self.last_seen = now;
         match event {
             Event::Accepted { conn, pid } => {
-                self.open.insert(conn, pid);
-                if self.table.is_server(pid) {
-                    self.connected.insert(pid);
-                }
+                let server = self.table.server_named(pid);
+                self.open.insert(conn, server);
+                self.connected.extend(server);
                 Flow::Go
             }
             Event::Hello {
@@ -270,17 +273,20 @@ impl<H: Hold, P: Processes> Keeper<H, P> {
                 link,
                 verdict,
             } => {
-                let accepted = role == Role::Starter || self.table.is_server(pid);
+                let server = self.open.get(&conn).copied().flatten();
+                let server = server.filter(|&id| self.table.runs(id));
+                let accepted = role == Role::Starter || server.is_some();
                 if accepted {
                     let Link { out, flushed } = link;
                     let out = Outbox { out, proto };
                     out.send(Out::plain(FromKeeper::Welcome { proto }));
-                    if role == Role::Server {
-                        self.server_conns.insert(pid, conn);
+                    if let (Role::Server, Some(server)) = (role, server) {
+                        self.server_conns.insert(server, conn);
                     }
                     let c = Conn {
                         role,
                         pid,
+                        server,
                         out,
                         flushed,
                     };
@@ -304,9 +310,8 @@ impl<H: Hold, P: Processes> Keeper<H, P> {
                     return self.decide_due(now);
                 };
                 tracing::info!(conn, pid = c.pid, role = ?c.role, "disconnected");
-                if self.server_conns.get(&c.pid) == Some(&conn) {
-                    self.server_conns.remove(&c.pid);
-                }
+                self.server_conns
+                    .retain(|_, &mut server_conn| server_conn != conn);
                 self.starters.retain(|_, &mut starter| starter != conn);
                 // A connection's end never ends the keeper by itself: one accepted but not yet welcomed (or still
                 // in the listen queue) would find it gone. The idle grace, counted from this event, ends a keeper
@@ -320,54 +325,58 @@ impl<H: Hold, P: Processes> Keeper<H, P> {
         let Some(c) = self.conns.get(&conn) else {
             return Flow::Go;
         };
-        let peer = c.pid;
+        let pid = c.pid;
         let out = c.out.clone();
-        let from_server = !matches!(
-            msg,
-            ToKeeper::Hello { .. }
-                | ToKeeper::StartServer { .. }
-                | ToKeeper::StartServerEnv { .. }
-                | ToKeeper::List
-                | ToKeeper::ListServers
-        );
-        if from_server && !self.table.is_server(peer) {
-            // A reaped server's exit is decided only once its connections have ended, so every message it sent
-            // before dying is applied first. This one came after that decision's wait ran out: what it carries
-            // (its descriptors) is dropped.
-            tracing::warn!(
-                conn,
-                pid = peer,
-                msg = msg.name(),
-                "from a server whose exit was decided; ignored"
-            );
-            return Flow::Go;
-        }
-        match msg {
-            ToKeeper::StartServer {
-                exe,
-                args,
-                env,
-                log,
-            } => return self.start_server(conn, exe, args, env, log),
-            ToKeeper::StartServerEnv { exe, args, log } => {
+        let server = c.server.filter(|&id| self.table.runs(id));
+        match (msg, server) {
+            (
+                ToKeeper::StartServer {
+                    exe,
+                    args,
+                    env,
+                    log,
+                },
+                _,
+            ) => return self.start_server(conn, exe, args, env, log),
+            (ToKeeper::StartServerEnv { exe, args, log }, _) => {
                 return self.start_server_env(conn, exe, args, log, fds);
             }
-            ToKeeper::Register { terminal, pid } => self.register(conn, peer, terminal, pid, fds),
-            ToKeeper::Close { terminal } => self.close(peer, &out, terminal),
-            ToKeeper::TakeOrphans => self.take_orphans(peer, &out),
-            ToKeeper::List => self.list(&out),
-            ToKeeper::ServerInfo {
-                takeover_proto,
-                build,
-            } => self.server_info(peer, takeover_proto, build),
-            ToKeeper::TakeOver { client } => self.take_over(peer, &out, client, now),
-            ToKeeper::TakeTerminals { from } => self.take_terminals(peer, &out, from),
-            ToKeeper::ListServers => self.list_servers(&out),
-            // Retired: no build sends it any more, and an older one's is ignored.
-            ToKeeper::End { .. } => tracing::debug!("End is retired; ignored"),
-            ToKeeper::TakeOverResult { ok, text } => self.take_over_result(peer, ok, text),
+            (ToKeeper::List, _) => self.list(&out),
+            (ToKeeper::ListServers, _) => self.list_servers(&out),
             // The reader lets no second hello through.
-            ToKeeper::Hello { .. } => {}
+            (ToKeeper::Hello { .. }, _) => {}
+            // Only a server sends the rest. A reaped server's exit is decided only once its connections have ended, so
+            // every message it sent before dying is applied first. This one came after that decision's wait ran out:
+            // what it carries (its descriptors) is dropped.
+            (msg, None) => tracing::warn!(
+                conn,
+                pid,
+                msg = msg.name(),
+                "from a server whose exit was decided; ignored"
+            ),
+            (ToKeeper::Register { terminal, pid }, Some(server)) => {
+                self.register(conn, server, terminal, pid, fds);
+            }
+            (ToKeeper::Close { terminal }, Some(server)) => self.close(server, &out, terminal),
+            (ToKeeper::TakeOrphans, Some(server)) => self.take_orphans(server, &out),
+            (
+                ToKeeper::ServerInfo {
+                    takeover_proto,
+                    build,
+                },
+                Some(server),
+            ) => self.server_info(server, takeover_proto, build),
+            (ToKeeper::TakeOver { client }, Some(server)) => {
+                self.take_over(server, &out, client, now);
+            }
+            (ToKeeper::TakeTerminals { from }, Some(server)) => {
+                self.take_terminals(server, &out, from);
+            }
+            // Retired: no build sends it any more, and an older one's is ignored.
+            (ToKeeper::End { .. }, Some(_)) => tracing::debug!("End is retired; ignored"),
+            (ToKeeper::TakeOverResult { ok, text }, Some(server)) => {
+                self.take_over_result(server, ok, text);
+            }
         }
         Flow::Go
     }
@@ -415,8 +424,8 @@ impl<H: Hold, P: Processes> Keeper<H, P> {
         match self.procs.spawn(&exe, &args, &env, &log) {
             Ok(pid) => {
                 tracing::info!(pid, exe = %exe.display(), "started a server");
-                self.table.server_started(pid, exe, args, env, log);
-                self.starters.insert(pid, conn);
+                let server = self.table.server_started(pid, exe, args, env, log);
+                self.starters.insert(server, conn);
                 self.send(conn, FromKeeper::Started { pid });
                 Flow::Go
             }

@@ -29,6 +29,23 @@ pub const RESTART_WINDOW: Duration = Duration::from_secs(600);
 /// them); past it the oldest is dropped first.
 pub const MAX_ENDED: usize = 64;
 
+/// A server the keeper started: its pid, and its place in start order. A pid is free once its process is reaped, so a
+/// later server may get it while an earlier one's exit is undecided or its terminals are still held; the place never
+/// repeats in a keeper's life, so a dead server's id never matches a running one. The ids order by pid, then start.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct ServerId {
+    pid: u32,
+    seq: u64,
+}
+
+impl ServerId {
+    /// Its pid: what a message and the OS name it by.
+    #[must_use]
+    pub fn pid(self) -> u32 {
+        self.pid
+    }
+}
+
 /// How a server the keeper started ended.
 ///
 /// Its exit code says it (the list is in `apps/server`'s `main.rs`): only a server that stopped, or stepped aside for
@@ -61,7 +78,7 @@ pub enum OrphanExit {
     /// A held terminal's program, owned by running server `server`: tell it the exit.
     Tell {
         /// The server that owns the terminal.
-        server: u32,
+        server: ServerId,
         /// The terminal.
         terminal: TerminalId,
     },
@@ -116,8 +133,6 @@ struct Start {
 #[derive(Debug)]
 struct Server {
     start: Start,
-    /// Its place in start order: an upgrade pairs with the server started first.
-    seq: u64,
     /// What it said in `ServerInfo`: its takeover protocol and build. `None` until it says it (a server that never
     /// does cannot hand over, nor can one that says protocol 0).
     info: Option<(u32, String)>,
@@ -137,10 +152,10 @@ impl Server {
 #[derive(Debug)]
 struct Kept<H> {
     /// The server that owns it: the one that registered it or took it over.
-    server: u32,
+    server: ServerId,
     /// The server whose child its program is: the one that registered it. Ownership moves in an upgrade; the
     /// parent never does.
-    parent: u32,
+    parent: ServerId,
     /// Its program.
     pid: u32,
     /// Its program is the keeper's child: its parent server has exited, so the keeper reaps it. A program whose
@@ -183,13 +198,14 @@ impl RestartBudget {
 ///
 /// An upgrade ([`Table::begin_takeover`]) pairs a new server with the server started before it; the new one takes
 /// the old one's terminals ([`Table::take_terminals`]) and reports the end ([`Table::end_takeover`]). If the old
-/// server exits meanwhile its terminals go to the new one; if the new one exits, the old one keeps everything. The old
-/// server is known by its start sequence, not its pid alone, so a later server that reuses the pid is a stranger to
-/// the upgrade.
+/// server exits meanwhile its terminals go to the new one; if the new one exits, the old one keeps everything.
+///
+/// Every server is known by its [`ServerId`], never its pid alone: one that reuses a dead server's pid is a stranger to
+/// that server's terminals and to its upgrade.
 #[derive(Debug)]
 pub struct Table<H> {
-    /// Running servers, by pid.
-    servers: HashMap<u32, Server>,
+    /// Running servers: started, and their exit not yet decided ([`Table::server_exited`]).
+    servers: HashMap<ServerId, Server>,
     /// The next server's place in start order.
     next_seq: u64,
     terminals: HashMap<TerminalId, Kept<H>>,
@@ -224,38 +240,41 @@ impl<H> Table<H> {
         }
     }
 
-    /// Records that the keeper started server `server` (its pid) with this command line and environment, which
-    /// a restart re-runs.
+    /// Records that the keeper started a server, whose pid is `pid`, with this command line and environment, which
+    /// a restart re-runs; its id.
     pub fn server_started(
         &mut self,
-        server: u32,
+        pid: u32,
         exe: PathBuf,
         args: Vec<OsString>,
         env: Vec<(OsString, OsString)>,
         log: PathBuf,
-    ) {
+    ) -> ServerId {
         let start = Start {
             exe,
             args,
             env,
             log,
         };
-        let seq = self.next_seq;
+        let id = ServerId {
+            pid,
+            seq: self.next_seq,
+        };
         self.next_seq += 1;
         self.servers.insert(
-            server,
+            id,
             Server {
                 start,
-                seq,
                 info: None,
                 retiring: false,
             },
         );
+        id
     }
 
-    /// Server `server` says what it speaks (`ServerInfo`): its takeover protocol and its build. Ignored for a pid
-    /// that is no running server.
-    pub fn server_info(&mut self, server: u32, takeover_proto: u32, build: String) {
+    /// Server `server` says what it speaks (`ServerInfo`): its takeover protocol and its build. Ignored for one
+    /// that no longer runs.
+    pub fn server_info(&mut self, server: ServerId, takeover_proto: u32, build: String) {
         if let Some(s) = self.servers.get_mut(&server) {
             s.info = Some((takeover_proto, build));
         }
@@ -265,22 +284,32 @@ impl<H> Table<H> {
     /// not said them).
     #[must_use]
     pub fn servers(&self) -> Vec<(u32, u32, &str)> {
-        let mut servers: Vec<(&u32, &Server)> = self.servers.iter().collect();
-        servers.sort_unstable_by_key(|(_, s)| s.seq);
+        let mut servers: Vec<(&ServerId, &Server)> = self.servers.iter().collect();
+        servers.sort_unstable_by_key(|(id, _)| id.seq);
         servers
             .into_iter()
-            .map(|(&pid, s)| match &s.info {
-                Some((proto, build)) => (pid, *proto, build.as_str()),
-                None => (pid, 0, ""),
+            .map(|(id, s)| match &s.info {
+                Some((proto, build)) => (id.pid, *proto, build.as_str()),
+                None => (id.pid, 0, ""),
             })
             .collect()
     }
 
-    /// Whether `pid` is a server the keeper started that has not been reported exited: only such a process may
-    /// speak as a server.
+    /// The running server process `pid` is: the one started last with that pid, as any other is dead and waits for
+    /// its exit to be decided. `None` when none has it: only a server the keeper started may speak as one.
     #[must_use]
-    pub fn is_server(&self, pid: u32) -> bool {
-        self.servers.contains_key(&pid)
+    pub fn server_named(&self, pid: u32) -> Option<ServerId> {
+        self.servers
+            .keys()
+            .filter(|id| id.pid == pid)
+            .max_by_key(|id| id.seq)
+            .copied()
+    }
+
+    /// Whether `server` still runs: its exit has not been decided ([`Table::server_exited`]).
+    #[must_use]
+    pub fn runs(&self, server: ServerId) -> bool {
+        self.servers.contains_key(&server)
     }
 
     /// Holds `terminal`, whose program is `pid` (a child of `server`), for `server`.
@@ -288,7 +317,13 @@ impl<H> Table<H> {
     /// # Errors
     /// `terminal` is held already (registered by this server or another, or an orphan): `h` is given back for the
     /// caller to drop, and the copy held stays, since dropping it could hang up a live program.
-    pub fn register(&mut self, server: u32, terminal: TerminalId, pid: u32, h: H) -> Result<(), H> {
+    pub fn register(
+        &mut self,
+        server: ServerId,
+        terminal: TerminalId,
+        pid: u32,
+        h: H,
+    ) -> Result<(), H> {
         match self.terminals.entry(terminal) {
             Entry::Occupied(_) => Err(h),
             Entry::Vacant(slot) => {
@@ -307,16 +342,15 @@ impl<H> Table<H> {
     /// Stops holding `terminal` for `server`, giving back what was held so the caller drops it, and whether
     /// `server` registered it or took it over ([`Closed`]). `None` when `server` does not own `terminal` (unknown,
     /// closed already, or another server's).
-    pub fn close(&mut self, server: u32, terminal: TerminalId) -> Option<Closed<H>> {
+    pub fn close(&mut self, server: ServerId, terminal: TerminalId) -> Option<Closed<H>> {
         if self.terminals.get(&terminal)?.server != server {
             return None;
         }
         let entry = self.terminals.remove(&terminal)?;
-        // An orphan's parent has exited, so the closing server is not its parent even when it has the parent's pid.
-        Some(if entry.orphaned || entry.parent != server {
-            Closed::TakenOver(entry.held)
-        } else {
+        Some(if entry.parent == server {
             Closed::Own(entry.held)
+        } else {
+            Closed::TakenOver(entry.held)
         })
     }
 
@@ -336,21 +370,17 @@ impl<H> Table<H> {
     ///    The keeper exits when nothing is held or kept and no server runs.
     pub fn server_exited(
         &mut self,
-        server: u32,
+        server: ServerId,
         now: Instant,
         ended: impl Fn(&H) -> bool,
         end: ServerEnd,
     ) -> Exited {
-        let (start, seq) = self
-            .servers
-            .remove(&server)
-            .map(|s| (s.start, s.seq))
-            .unzip();
+        let start = self.servers.remove(&server).map(|s| s.start);
         match &self.takeover {
             Some(t) if t.new == server => {
                 self.end_takeover(false);
             }
-            Some(t) if t.old == server && seq == Some(t.old_seq) => {
+            Some(t) if t.old == server => {
                 let new = t.new;
                 self.move_terminals(server, new);
             }
@@ -391,7 +421,7 @@ impl<H> Table<H> {
                 let_go,
             };
         }
-        let orphans = self.terminals.values().any(|e| !self.is_server(e.server));
+        let orphans = self.terminals.values().any(|e| !self.runs(e.server));
         let left = orphans || !self.ended.is_empty();
         if !left || !self.servers.is_empty() || self.restarts_stopped {
             return Exited {
@@ -430,7 +460,7 @@ impl<H> Table<H> {
         };
         let server = entry.server;
         self.terminals.remove(&terminal);
-        if self.is_server(server) {
+        if self.runs(server) {
             OrphanExit::Tell { server, terminal }
         } else {
             self.keep_ended(terminal, code);
@@ -454,7 +484,7 @@ impl<H> Table<H> {
 
     /// Hands every orphan (a terminal whose owner has exited) to `server`, which now owns them, in terminal
     /// order: each terminal, its program and what is held, for the keeper to send copies of.
-    pub fn take_orphans(&mut self, server: u32) -> Vec<(TerminalId, u32, &H)> {
+    pub fn take_orphans(&mut self, server: ServerId) -> Vec<(TerminalId, u32, &H)> {
         let servers = &self.servers;
         let mut taken: Vec<(TerminalId, u32, &H)> = self
             .terminals
@@ -469,7 +499,7 @@ impl<H> Table<H> {
         taken
     }
 
-    /// Every held terminal, its owner and its program, in terminal order.
+    /// Every held terminal, its owner's pid and its program, in terminal order.
     #[must_use]
     pub fn held(&self) -> Vec<HeldTerminal> {
         let mut held: Vec<HeldTerminal> = self
@@ -477,7 +507,7 @@ impl<H> Table<H> {
             .iter()
             .map(|(&terminal, e)| HeldTerminal {
                 terminal,
-                server: e.server,
+                server: e.server.pid,
                 pid: e.pid,
             })
             .collect();

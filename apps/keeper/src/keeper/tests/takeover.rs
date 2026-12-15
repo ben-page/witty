@@ -196,7 +196,7 @@ fn a_takeover_past_its_bound_fails_and_the_new_server_is_killed() {
         [FromKeeper::ServerExited { code: None }]
     );
     assert_eq!(rig.procs.spawned().len(), 3, "restarted a server");
-    assert_eq!(rig.keeper.table.takeover(), Some((old.pid, third.pid)));
+    assert_eq!(rig.upgrade(), Some((old.pid, third.pid)));
     let told = third.starter.msgs();
     assert!(told.is_empty(), "{told:?}");
 }
@@ -219,7 +219,7 @@ fn a_repeated_take_over_from_the_upgrades_new_server_is_ignored() {
         old.server.msgs().is_empty(),
         "the old server was asked twice"
     );
-    assert_eq!(rig.keeper.table.takeover(), Some((old.pid, new.pid)));
+    assert_eq!(rig.upgrade(), Some((old.pid, new.pid)));
     assert_eq!(
         rig.keeper.next_takeover_deadline(),
         deadline,
@@ -251,7 +251,7 @@ fn retired_nobody(rig: &mut Rig, old: &Started, new: &Started, old_conn: Option<
             FromKeeper::ServersDone
         ]
     );
-    assert_eq!(rig.keeper.table.takeover(), None);
+    assert_eq!(rig.upgrade(), None);
     assert_eq!(rig.keeper.next_takeover_deadline(), None);
 
     assert_eq!(rig.exit(old.pid, old_conn, ChildExit::Code(0)), Flow::Go);

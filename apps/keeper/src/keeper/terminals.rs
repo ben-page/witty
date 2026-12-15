@@ -6,15 +6,15 @@ use jetty_protocol::TerminalId;
 use jetty_protocol::keeper::{FromKeeper, HELD_PER_PACKET, HeldTerminal};
 
 use super::{Hold, Keeper, Outbox, Processes};
-use crate::Closed;
 use crate::conn::Out;
+use crate::{Closed, ServerId};
 
 impl<H: Hold, P: Processes> Keeper<H, P> {
     /// Holds `terminal` (program `pid`) for server `peer`, with the master and pidfd it sent.
     pub(super) fn register(
         &mut self,
         conn: u64,
-        peer: u32,
+        peer: ServerId,
         terminal: TerminalId,
         pid: u32,
         fds: Vec<OwnedFd>,
@@ -27,7 +27,7 @@ impl<H: Hold, P: Processes> Keeper<H, P> {
         let held = H::from_fds(master, pidfd);
         if self.table.register(peer, terminal, pid, held).is_ok() {
             tracing::debug!(
-                server = peer,
+                server = peer.pid(),
                 terminal = terminal.0,
                 pid,
                 "holding a terminal"
@@ -35,7 +35,7 @@ impl<H: Hold, P: Processes> Keeper<H, P> {
         } else {
             // The copies it sent drop here; the copy held stays, so a live program is never hung up.
             tracing::warn!(
-                server = peer,
+                server = peer.pid(),
                 terminal = terminal.0,
                 pid,
                 "refused a register of a terminal held already"
@@ -46,11 +46,11 @@ impl<H: Hold, P: Processes> Keeper<H, P> {
     /// Lets go of `terminal`, held for server `peer` (on `out`). A terminal `peer` took over is not its child, so it
     /// can never reap the program's exit code: it is answered `Exited` with no code at once, rather than left to
     /// wait for an exit that never comes. Its own terminal's code it reaps itself, so that close gets no answer.
-    pub(super) fn close(&mut self, peer: u32, out: &Outbox, terminal: TerminalId) {
+    pub(super) fn close(&mut self, peer: ServerId, out: &Outbox, terminal: TerminalId) {
         match self.table.close(peer, terminal) {
             Some(Closed::TakenOver(_held)) => {
                 tracing::debug!(
-                    server = peer,
+                    server = peer.pid(),
                     terminal = terminal.0,
                     "closed a terminal taken over; its exit answered"
                 );
@@ -60,10 +60,14 @@ impl<H: Hold, P: Processes> Keeper<H, P> {
                 }));
             }
             Some(Closed::Own(_held)) => {
-                tracing::debug!(server = peer, terminal = terminal.0, "closed a terminal");
+                tracing::debug!(
+                    server = peer.pid(),
+                    terminal = terminal.0,
+                    "closed a terminal"
+                );
             }
             None => tracing::debug!(
-                server = peer,
+                server = peer.pid(),
                 terminal = terminal.0,
                 "close of a terminal not held for it"
             ),
@@ -73,13 +77,13 @@ impl<H: Hold, P: Processes> Keeper<H, P> {
     /// Hands server `peer` (on `out`) the terminals no server holds, then the exits kept for the next server
     /// (`Ended`), then ends the list. The kept exits are no longer kept, told or not: a peer whose version cannot
     /// hear them is not told (logged).
-    pub(super) fn take_orphans(&mut self, peer: u32, out: &Outbox) {
+    pub(super) fn take_orphans(&mut self, peer: ServerId, out: &Outbox) {
         let taken = self.table.take_orphans(peer);
         // A terminal whose copies fail is let go: nothing would ever show one held for no server.
         for terminal in send_copies(out, peer, taken) {
             self.table.close(peer, terminal);
             tracing::warn!(
-                server = peer,
+                server = peer.pid(),
                 terminal = terminal.0,
                 "a terminal that could not be handed over was let go"
             );
@@ -89,7 +93,7 @@ impl<H: Hold, P: Processes> Keeper<H, P> {
             let ended = FromKeeper::Ended { terminal, code };
             if out.speaks(&ended) {
                 tracing::debug!(
-                    server = peer,
+                    server = peer.pid(),
                     terminal = terminal.0,
                     ?code,
                     "told a terminal's exit"
@@ -101,7 +105,7 @@ impl<H: Hold, P: Processes> Keeper<H, P> {
         }
         if untold > 0 {
             tracing::info!(
-                server = peer,
+                server = peer.pid(),
                 proto = out.proto,
                 ended = untold,
                 "terminals that exited while no server owned them; the server's version cannot be told"
@@ -150,14 +154,19 @@ pub(super) fn held_parts(mut held: Vec<HeldTerminal>, per: usize, proto: u32) ->
 /// misses; empty when it is whole.
 pub(super) fn send_copies<H: Hold>(
     out: &Outbox,
-    server: u32,
+    server: ServerId,
     taken: Vec<(TerminalId, u32, &H)>,
 ) -> Vec<TerminalId> {
     let mut failed = Vec::new();
     for (terminal, pid, held) in taken {
         match held.copies() {
             Ok(fds) => {
-                tracing::debug!(server, terminal = terminal.0, pid, "handed over a terminal");
+                tracing::debug!(
+                    server = server.pid(),
+                    terminal = terminal.0,
+                    pid,
+                    "handed over a terminal"
+                );
                 out.send(Out {
                     msg: FromKeeper::Orphan { terminal, pid },
                     fds: fds.into(),

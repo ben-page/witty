@@ -39,8 +39,12 @@
 //! restarted: its terminals go to the new server. If the new server exits before it reports, the old server keeps
 //! everything and the starter gets `TakeOverDone` saying it failed. The keeper waits on no peer: an upgrade whose new
 //! server never reports ends when that server exits, or `TAKEOVER_BOUND` after its `TakeOver`, when it fails as above
-//! and the keeper sends the new server `SIGKILL`. The old server is known by its start, not its pid alone: a
-//! server started later with the old one's pid takes nothing from the upgrade and is given nothing back.
+//! and the keeper sends the new server `SIGKILL`.
+//!
+//! Every server is known by its pid and its place in start order, never its pid alone, since a pid is free once its
+//! process is reaped: a server started with a dead one's pid is no part of that one's upgrade, owns none of its
+//! terminals (they are orphans, for it to take as any server may), and is untouched when that one's exit is decided. A
+//! connection belongs to the server its process was when it was accepted.
 //!
 //! After a crash, the restarted server takes the terminals held (`TakeOrphans`: an `Orphan` item for each, then an
 //! `Ended` item for each exit kept for it, then `OrphansDone`). A terminal whose descriptors cannot be copied (the
