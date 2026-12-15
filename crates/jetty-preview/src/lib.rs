@@ -9,7 +9,7 @@
 mod desktop;
 mod local;
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 pub use desktop::{DesktopRefusal, desktop_refusal, media_desktop_refusal};
 pub use local::LocalFiles;
@@ -79,4 +79,21 @@ pub trait FileReader: Send + Sync {
     /// # Errors
     /// [`PreviewError::Io`] for a failure other than a missing path.
     fn head(&self, path: &Path) -> Result<Option<FileHead>, PreviewError>;
+
+    /// The canonical path of the absolute `path`: every symlink resolved. `step` is told each path before it is
+    /// touched, and says whether to go on; the path returned is the last one told. So a caller whose filesystem call
+    /// may hang knows where it hangs, and can keep it off a mount that does. `None`: the path is not there, or `step`
+    /// said stop.
+    ///
+    /// This body, for a reader with no symlinks, tells `path` and returns it.
+    ///
+    /// # Errors
+    /// [`PreviewError::Io`] for a failure other than a missing path; a relative path may be refused so.
+    fn canonical(
+        &self,
+        path: &Path,
+        step: &mut dyn FnMut(&Path) -> bool,
+    ) -> Result<Option<PathBuf>, PreviewError> {
+        Ok(step(path).then(|| path.to_path_buf()))
+    }
 }

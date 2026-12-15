@@ -1,12 +1,14 @@
 //! The reader for the local file system.
 
 use std::io::{self, Read};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use infer::MatcherType;
 use jetty_platform::{mode_bits, open_regular};
 
 use crate::{FileFacts, FileHead, FileKind, FileReader, PreviewError};
+
+mod canonical;
 
 /// How much of a file is sniffed.
 const SNIFF_BYTES: u64 = 8192;
@@ -49,6 +51,17 @@ impl FileReader for LocalFiles {
 
     fn head(&self, path: &Path) -> Result<Option<FileHead>, PreviewError> {
         read_head(path)
+    }
+
+    /// Resolves one name at a time (see the `canonical` module). A link under `/proc` is returned as it is written,
+    /// with what follows it and without a look at whether that is there. More than 40 links are an error, and so is a
+    /// relative path ([`io::ErrorKind::InvalidInput`]).
+    fn canonical(
+        &self,
+        path: &Path,
+        step: &mut dyn FnMut(&Path) -> bool,
+    ) -> Result<Option<PathBuf>, PreviewError> {
+        canonical::canonical(path, step)
     }
 }
 
