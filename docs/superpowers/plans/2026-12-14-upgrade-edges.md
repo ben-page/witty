@@ -341,5 +341,11 @@ Nothing is left for the owner beyond the flag at the top.
 - **Ruling 8:** the final fix wave took the review's minors (private `end_one`, a held `LinkGuard`, an assert message,
   two rewraps, a shadowed `args`, two more relaunch pins, one bind deadline); the client parse test for the
   `--relaunched` lines is #648, since `apps` stayed untouched.
+- **Ruling 9 (land gate):** `land.sh`'s gate failed `apps/server/tests/upgrade.rs`
+  `a_step_3_upgrade_keeps_every_program_and_a_window_attaching_meanwhile_starts_no_server`, which still expected
+  `--overview` for the plain window that attached during the upgrade; the plan's untouched list had missed it. Updated
+  that test only (relaunched plain, waits for the first window's return, then opens its own workspace): the untouched
+  list guards the client's code, not a test of the relaunch line. Cost if wrong: none; production `apps` code is
+  unchanged. The first gate run also hit the known `release-gate.test.sh` signal flakes (#627, #592, #640).
 - **Review Focus 5** (single window mode's handoff during an upgrade comes back as a second window): NOT MEASURED,
   #644. The 1672-line `jetty-ui` upgrade tests file: #645 (after window-connection lands, which edits it).
