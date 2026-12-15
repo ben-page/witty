@@ -2,7 +2,8 @@
 //! clipboard and primary-selection text it owns into the newer build's client that replaces it (ADR-0037).
 //! [`text_memfd`] makes the file and leaves it open across `exec`; the new program reads it, by number, with
 //! [`take_text_memfd`]. A memory file, not an argument or a variable: `MAX_ARG_STRLEN` caps those at 128 KiB, and a
-//! variable leaks into every child.
+//! variable leaks into every child. [`memfd_of`] makes a close-on-exec one instead, for bytes passed on explicitly
+//! (the keeper starter's environment, over its socket).
 
 use std::fs::{File, OpenOptions};
 use std::io::{self, Read, Write};
@@ -15,6 +16,8 @@ use rustix::io::FdFlags;
 const NAME: &str = "jetty-text";
 /// How `/proc/self/fd/<n>` names a memory file called [`NAME`].
 const LINK: &str = "/memfd:jetty-text (deleted)";
+/// The name of a file [`memfd_of`] makes, which no reader checks.
+const BYTES_NAME: &str = "jetty-bytes";
 
 /// A memory file holding `bytes`, its descriptor left open across `exec` (no `FD_CLOEXEC`), so a program this
 /// process `exec`s finds it under the same number (pass the number on its command line). Every other descriptor
@@ -23,10 +26,7 @@ const LINK: &str = "/memfd:jetty-text (deleted)";
 /// # Errors
 /// The file could not be made or written.
 pub fn text_memfd(bytes: &[u8]) -> io::Result<OwnedFd> {
-    let fd = rustix::fs::memfd_create(NAME, MemfdFlags::empty())?;
-    let mut file = File::from(fd);
-    file.write_all(bytes)?;
-    Ok(file.into())
+    memfd_with(NAME, MemfdFlags::empty(), bytes)
 }
 
 /// A memory file holding `bytes`, close-on-exec: no program this process `exec`s inherits it. The holder passes it
@@ -35,7 +35,12 @@ pub fn text_memfd(bytes: &[u8]) -> io::Result<OwnedFd> {
 /// # Errors
 /// The file could not be made or written.
 pub fn memfd_of(bytes: &[u8]) -> io::Result<OwnedFd> {
-    let fd = rustix::fs::memfd_create("jetty-bytes", MemfdFlags::CLOEXEC)?;
+    memfd_with(BYTES_NAME, MemfdFlags::CLOEXEC, bytes)
+}
+
+/// A memory file called `name`, made with `flags`, holding `bytes` (the offset left at their end).
+fn memfd_with(name: &str, flags: MemfdFlags, bytes: &[u8]) -> io::Result<OwnedFd> {
+    let fd = rustix::fs::memfd_create(name, flags)?;
     let mut file = File::from(fd);
     file.write_all(bytes)?;
     Ok(file.into())
