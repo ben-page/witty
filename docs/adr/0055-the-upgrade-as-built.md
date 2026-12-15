@@ -181,11 +181,12 @@ A program the old server had already reaped is closed in the keeper, from its pi
   process's exit for a lost `Released` (#671). The send never waits: on a full channel it is skipped, since the new
   server has then not read the state part to its end and has not said `Ready`. An old server that aborted serves on
   with its terminals; one that stopped ends them, and the keeper lets go of any it had moved to the new server.
-- **The old server closing a terminal the new one has been given** (its program ended, it refused a late orphan, or it
-  is stopping, each before the keeper hears of the failure): the keeper notes the close and lets go of nothing yet. If
-  the upgrade works, the new server keeps the terminal and closes it itself. If it fails, in whichever way, the keeper
-  lets go of it instead of giving it back or leaving it with the new server, whether the old server still runs or not,
-  and starts no server for it (#674). A close by any other server of a terminal it does not own stays ignored.
+- **The old server closing a terminal the new one has been given** (its program ended, its tab was closed after an
+  abort, it refused a late orphan, or it is stopping, each before the keeper hears of the failure): the keeper notes the
+  close and lets go of nothing yet. If the upgrade works, the new server keeps the terminal and closes it itself. If it
+  fails, in whichever way, the keeper lets go of it instead of giving it back or leaving it with the new server, whether
+  the old server still runs or not, and starts no server for it (#674). A close by any other server of a terminal it
+  does not own stays ignored.
 - **The new server failing after `Ready`** (no `Released` within its bound, a stop before `Released`, or a listener it
   cannot start):
   the old server cannot serve on, since it relaunches its windows and exits on `Ready`. The keeper, told

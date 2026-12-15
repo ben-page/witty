@@ -23,7 +23,7 @@ pub(super) struct Takeover {
     pub(super) old: ServerId,
     pub(super) new: ServerId,
     /// The terminals moved from `old` to `new` (taken, or given at `old`'s exit): given back if it fails, or let go if
-    /// `old` has stopped.
+    /// `old` has stopped or closed them.
     pub(super) moved: Vec<TerminalId>,
     /// Those of `moved` that `old` closed while `new` owned them: let go if it fails.
     pub(super) closed: HashSet<TerminalId>,
@@ -123,7 +123,7 @@ impl<H> Table<H> {
     /// keeps every terminal, those the old one closed included. It failed: the new server retires, and each terminal
     /// moved that it still owns (never one it registered itself)
     /// - is let go, if the old server closed it meanwhile ([`Table::close`]), whether that server still runs or not:
-    ///   its program ended, or that server refused it, and it never closes it again;
+    ///   its program ended, its tab was closed or that server refused it, and it never closes it again;
     /// - else is let go, if the old server exited cleanly: it stopped, and ended its programs;
     /// - else goes back to the old server, if it still runs. If that one had handed over by then, it says so as it
     ///   exits, and a server is started for them ([`super::ServerEnd::HandedOver`]);

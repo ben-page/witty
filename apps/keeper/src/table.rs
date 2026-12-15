@@ -58,8 +58,9 @@ pub enum ServerEnd {
     /// upgrade in progress moved from it, if that upgrade then fails ([`Table::end_takeover`]).
     Clean,
     /// It handed itself over to a newer build's server, so it did not mean to end what it still owns: the terminals an
-    /// upgrade that failed afterwards gave back to it ([`Table::end_takeover`]). They are kept, and it is restarted for
-    /// them, as after a crash. After an upgrade that worked it owns nothing.
+    /// upgrade that failed afterwards gave back to it ([`Table::end_takeover`]). They are kept, and a server is started
+    /// for them once no other runs, as after a crash ([`Table::server_exited`]). After an upgrade that worked it owns
+    /// nothing.
     HandedOver,
     /// Any other exit. It is restarted for the terminals it left.
     Crashed,
