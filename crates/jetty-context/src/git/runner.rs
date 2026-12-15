@@ -134,23 +134,17 @@ impl GitRunner {
         &mut self.reaper
     }
 
-    /// Runs `git … -C <cwd> rev-parse <args>`. `key` names the back-off
+    /// Runs `git … -C <cwd> rev-parse <args>`. `cwd` names the back-off
     /// bucket: the folder, never its repo, so one folder's failure or answer
     /// leaves the repo's other folders alone. The spawn runs as a probe
     /// on the program through `prober`: the `PATH` search and the exec can hang
     /// on a dead mount.
-    pub(crate) fn run(
-        &mut self,
-        prober: &mut Prober,
-        key: &str,
-        cwd: &str,
-        args: &[&str],
-    ) -> RunOutcome {
+    pub(crate) fn run(&mut self, prober: &mut Prober, cwd: &str, args: &[&str]) -> RunOutcome {
         let now = (self.cfg.now)();
         if self.off_until.is_some_and(|t| now < t) {
             return RunOutcome::Unavailable;
         }
-        if self.backoff.get(key).is_some_and(|b| now < b.until) {
+        if self.backoff.get(cwd).is_some_and(|b| now < b.until) {
             return RunOutcome::Suspended;
         }
         if self.reaper.full() {
@@ -184,7 +178,7 @@ impl GitRunner {
             }
             Ok(Err(e)) => {
                 tracing::debug!(error = %e, "git could not be started");
-                self.failed(key);
+                self.failed(cwd);
                 return RunOutcome::Failed;
             }
             Err(e) => {
@@ -198,7 +192,7 @@ impl GitRunner {
             Ok(done) => done,
             Err(e) => {
                 tracing::debug!(error = %e, cwd, "git failed");
-                self.failed(key);
+                self.failed(cwd);
                 return RunOutcome::Failed;
             }
         };
@@ -214,7 +208,7 @@ impl GitRunner {
             (Some(code @ (0 | 128)), Ok(stdout)) => RunOutcome::Output { code, stdout },
             (code, out) => {
                 tracing::debug!(?code, utf8 = out.is_ok(), cwd, "git failed");
-                self.failed(key);
+                self.failed(cwd);
                 RunOutcome::Failed
             }
         }

@@ -285,9 +285,8 @@ fn hung_git_is_killed_and_reaped() {
 /// A fake that reads the word in `mode`, counts its run, then acts on the
 /// word: `ok` prints a discovery whose git and common dir are the folder
 /// itself and whose `HEAD` is missing (so every resolve discovers again);
-/// anything else runs `fail`. `mode` is
-/// read before the count grows, so a run already counted acts on the word it
-/// read then, never on one written after.
+/// anything else runs `fail`. `mode` is read before the count grows, so a run
+/// already counted acts on the word it read then, never on one written after.
 fn moody_git(tmp: &Path, folder: &str, fail: &str) -> (PathBuf, PathBuf, PathBuf) {
     let count = tmp.join("count");
     let mode = tmp.join("mode");

@@ -295,39 +295,38 @@ impl GitProvider {
     /// git. `Ok(None)`: not a repository. `Err`: git or the filesystem could
     /// not tell (the discovery stays cached).
     fn discover(&mut self, cwd: &str) -> Result<Option<(Discovery, HeadRef)>, ContextRetry> {
-        // The back-off is the folder's own: another folder's failure or answer
-        // says nothing about this one, even in the same repo.
-        let key = cwd.to_owned();
-        if let Some(hit) = self.cache_hit(&key, cwd)? {
+        // The back-off is keyed by the folder: another folder's failure or
+        // answer says nothing about this one, even in the same repo.
+        if let Some(hit) = self.cache_hit(cwd)? {
             return Ok(Some(hit));
         }
         let dir = cwd.to_owned();
-        if !self.probe(&key, cwd, move || Path::new(&dir).is_dir())? {
+        if !self.probe(cwd, cwd, move || Path::new(&dir).is_dir())? {
             self.discoveries.remove(cwd);
             return Ok(None);
         }
         let before_git = SystemTime::now();
         let RunOutcome::Output { code, stdout } =
-            self.runner.run(&mut self.prober, &key, cwd, &DISCOVER_ARGS)
+            self.runner.run(&mut self.prober, cwd, &DISCOVER_ARGS)
         else {
-            return Err(self.unknown(&key));
+            return Err(self.unknown(cwd));
         };
         if code == 128 && output_lines(&stdout).count() < 4 {
             // Not a repository (or one git refuses, such as another user's):
             // an answer, not a failure.
             tracing::debug!(cwd, "not in a git repository");
-            self.runner.succeeded(&key);
+            self.runner.succeeded(cwd);
             self.discoveries.remove(cwd);
             return Ok(None);
         }
         let Some(d) = parse_rev_parse(&stdout) else {
             tracing::debug!(cwd, code, "git rev-parse output not understood");
-            self.runner.failed(&key);
-            return Err(self.unknown(&key));
+            self.runner.failed(cwd);
+            return Err(self.unknown(cwd));
         };
-        self.runner.succeeded(&key);
+        self.runner.succeeded(cwd);
         let (dir, top) = (cwd.to_owned(), d.worktree.clone());
-        let (walk_from, entries) = self.probe(&key, cwd, move || {
+        let (walk_from, entries) = self.probe(cwd, cwd, move || {
             walk_at_discovery(&dir, top.as_deref(), before_git)
         })?;
         if self.discoveries.len() >= MAX_DISCOVERIES {
@@ -340,7 +339,7 @@ impl GitProvider {
         };
         self.discoveries.insert(cwd.to_owned(), cached);
         let git_dir = d.git_dir.clone();
-        let head = self.probe_canonical(&key, &d.git_dir, move || read_head(&git_dir))?;
+        let head = self.probe_canonical(cwd, &d.git_dir, move || read_head(&git_dir))?;
         let head = head.map_or(HeadRef::Unknown, |h| parse_head(&h));
         Ok(Some((d, head)))
     }
@@ -352,11 +351,7 @@ impl GitProvider {
     /// miss). Two probes: `HEAD` (on the git dir), then the walk (on the
     /// folder it starts from); none when the walk at discovery was not
     /// trusted, which always misses. `Ok(None)`: discover again.
-    fn cache_hit(
-        &mut self,
-        key: &str,
-        cwd: &str,
-    ) -> Result<Option<(Discovery, HeadRef)>, ContextRetry> {
+    fn cache_hit(&mut self, cwd: &str) -> Result<Option<(Discovery, HeadRef)>, ContextRetry> {
         let Some(c) = self.discoveries.get(cwd) else {
             return Ok(None);
         };
@@ -367,13 +362,13 @@ impl GitProvider {
         let walk = c.walk_from.clone().zip(discovery.worktree.clone());
         let git_dir = discovery.git_dir.clone();
         let Some(head) =
-            self.probe_canonical(key, &discovery.git_dir, move || read_head(&git_dir))?
+            self.probe_canonical(cwd, &discovery.git_dir, move || read_head(&git_dir))?
         else {
             return Ok(None);
         };
         if let Some((from, top)) = walk {
             let path = from.clone();
-            let now = self.probe(key, &path, move || {
+            let now = self.probe(cwd, &path, move || {
                 git_entries_between(&from, &top, SystemTime::now())
             })?;
             let known = self.discoveries.get(cwd).and_then(|c| c.entries.as_ref());
@@ -405,62 +400,62 @@ impl GitProvider {
     }
 
     /// The branch `head` names; reftable's placeholder asks git.
-    fn branch(&mut self, cwd: &str, key: &str, head: HeadRef) -> Result<Branch, ContextRetry> {
+    fn branch(&mut self, cwd: &str, head: HeadRef) -> Result<Branch, ContextRetry> {
         Ok(match head {
             HeadRef::Branch(name) => Branch::Named(name),
             HeadRef::Detached(id) => Branch::Detached(id.chars().take(7).collect()),
-            HeadRef::Placeholder => self.ask_branch(cwd, key)?,
+            HeadRef::Placeholder => self.ask_branch(cwd)?,
             HeadRef::Unknown => Branch::Unknown,
         })
     }
 
     /// `git rev-parse --abbrev-ref HEAD`: a branch name, or `HEAD` when
     /// detached (then the short id). An unborn branch exits 128: `Unknown`.
-    fn ask_branch(&mut self, cwd: &str, key: &str) -> Result<Branch, ContextRetry> {
+    fn ask_branch(&mut self, cwd: &str) -> Result<Branch, ContextRetry> {
         match self
             .runner
-            .run(&mut self.prober, key, cwd, &["--abbrev-ref", "HEAD"])
+            .run(&mut self.prober, cwd, &["--abbrev-ref", "HEAD"])
         {
             RunOutcome::Output { code: 0, stdout } => match one_word(&stdout) {
-                Some("HEAD") => self.ask_short_id(cwd, key),
+                Some("HEAD") => self.ask_short_id(cwd),
                 Some(name) => {
-                    self.runner.succeeded(key);
+                    self.runner.succeeded(cwd);
                     Ok(Branch::Named(name.to_owned()))
                 }
                 None => {
-                    self.runner.failed(key);
-                    Err(self.unknown(key))
+                    self.runner.failed(cwd);
+                    Err(self.unknown(cwd))
                 }
             },
             RunOutcome::Output { .. } => {
-                self.runner.succeeded(key);
+                self.runner.succeeded(cwd);
                 Ok(Branch::Unknown)
             }
-            _ => Err(self.unknown(key)),
+            _ => Err(self.unknown(cwd)),
         }
     }
 
     /// `git rev-parse --short=7 HEAD`: the detached `HEAD`'s short id.
-    fn ask_short_id(&mut self, cwd: &str, key: &str) -> Result<Branch, ContextRetry> {
+    fn ask_short_id(&mut self, cwd: &str) -> Result<Branch, ContextRetry> {
         match self
             .runner
-            .run(&mut self.prober, key, cwd, &["--short=7", "HEAD"])
+            .run(&mut self.prober, cwd, &["--short=7", "HEAD"])
         {
             RunOutcome::Output { code: 0, stdout } => match one_word(&stdout) {
                 Some(id) if is_short_id(id) => {
-                    self.runner.succeeded(key);
+                    self.runner.succeeded(cwd);
                     Ok(Branch::Detached(id.to_owned()))
                 }
                 _ => {
-                    self.runner.failed(key);
-                    Err(self.unknown(key))
+                    self.runner.failed(cwd);
+                    Err(self.unknown(cwd))
                 }
             },
             RunOutcome::Output { .. } => {
-                self.runner.succeeded(key);
+                self.runner.succeeded(cwd);
                 Ok(Branch::Unknown)
             }
-            _ => Err(self.unknown(key)),
+            _ => Err(self.unknown(cwd)),
         }
     }
 }
@@ -485,7 +480,7 @@ impl ContextProvider for GitProvider {
         let Some((d, head)) = self.discover(cwd)? else {
             return Ok(None);
         };
-        let branch = self.branch(cwd, cwd, head)?;
+        let branch = self.branch(cwd, head)?;
         let (git_dir, common_dir) = (d.git_dir.clone(), d.common_dir.clone());
         let files =
             self.probe_canonical(cwd, &d.git_dir, move || watch_files(&git_dir, &common_dir))?;
