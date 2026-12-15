@@ -6,14 +6,14 @@
 //! to be sent, a message is sent on the caller's thread, so it is in the keeper's socket when the call returns, and
 //! the kernel delivers it, descriptors included, even if this process is killed next (#428). Otherwise, or when the
 //! socket is full, it joins a backlog behind everything sent before, so a `SIGKILL` while a backlog exists still loses
-//! what it holds (the newest terminal's `Register`, say). The backlog holds at most [`QUEUE_CAP`] messages; past it
-//! the link ends, as after a failed send (#431). Two threads own the socket (ADR-0011): `jetty-keeper-link-write`
-//! sends the backlog, and `jetty-keeper-link-read` takes what the keeper says: orphans and the end of their list for
-//! [`KeeperLink::take_orphans`], an orphan's exit code for that orphan's `exit` receiver, the answers to `List` (the
-//! terminals other servers hold, for the router's Overview, and the one [`KeeperLink::finish`] waits for), and the
-//! end of the connection. An orphan that comes once `take_orphans` has returned (the keeper's list was not whole) is
-//! handed to the router, which takes it over into the "Recovered" workspace (`KeeperEvents::late_orphan`); its exit
-//! code still reaches it.
+//! what it holds (the newest terminal's `Register`, say). The backlog holds at most an eighth of the descriptor
+//! limit in messages, up to [`QUEUE_CAP`] (`cap`); past it the link ends, as after a failed send (#431). Two threads
+//! own the socket (ADR-0011): `jetty-keeper-link-write` sends the backlog, and `jetty-keeper-link-read` takes what
+//! the keeper says: orphans and the end of their list for [`KeeperLink::take_orphans`], an orphan's exit code for
+//! that orphan's `exit` receiver, the answers to `List` (the terminals other servers hold, for the router's
+//! Overview, and the one [`KeeperLink::finish`] waits for), and the end of the connection. An orphan that comes once
+//! `take_orphans` has returned (the keeper's list was not whole) is handed to the router, which takes it over into
+//! the "Recovered" workspace (`KeeperEvents::late_orphan`); its exit code still reaches it.
 //!
 //! The link speaks the lower of the keeper's version and its own (`Welcome`), and sends only messages that version
 //! has. A packet it cannot read (a newer keeper's message, say) is skipped with a `warn`. When the router knows
@@ -26,8 +26,9 @@
 //! does nothing. The server runs on, its terminals no longer protected from a crash; a later keeper is not used,
 //! since it would not be the server's parent.
 //!
-//! The file stays whole: its reader (`read`) and its takes (`take`) are their own modules, and what is left is the
-//! link itself (its connect, its queue, its loss and its writer) and the [`TerminalKeeper`] it is.
+//! The file stays whole: its reader (`read`), its takes (`take`) and its backlog's cap (`cap`) are their own modules,
+//! and what is left is the link itself (its connect, its queue, its loss and its writer) and the [`TerminalKeeper`] it
+//! is.
 
 use std::collections::HashMap;
 use std::os::fd::{AsFd, BorrowedFd, OwnedFd};
@@ -41,8 +42,8 @@ use anyhow::{Context, bail};
 use crossbeam_channel::{Receiver, RecvTimeoutError, Sender, bounded, unbounded};
 use jetty_core::TerminalId;
 use jetty_platform::{
-    SeqStream, keeper_socket_in, own_euid, send_with_fds, seq_connect_at, try_send_with_fds,
-    wait_readable,
+    SeqStream, keeper_socket_in, open_file_limit, own_euid, send_with_fds, seq_connect_at,
+    try_send_with_fds, wait_readable,
 };
 use jetty_protocol::handoff::TAKEOVER_PROTO;
 use jetty_protocol::keeper::{FromKeeper, KEEPER_MAX_PACKET, KEEPER_PROTO, Role, ToKeeper, encode};
@@ -60,8 +61,9 @@ pub(crate) const FINISH_WAIT: Duration = Duration::from_secs(1);
 pub(crate) const FLUSH_WAIT: Duration = Duration::from_secs(1);
 /// How long an upgrade's new server waits for the keeper's answer to `TakeOver`: the keeper answers at once.
 pub(crate) const TAKE_OVER_WAIT: Duration = Duration::from_secs(2);
-/// The most messages the link's backlog holds (queued plus the one being sent; a `Register` holds 2 descriptors). A
-/// message past it ends the link, as a failed send does: a keeper that far behind has stopped reading, and dropping
+/// The most messages the link's backlog ever holds (queued plus the one being sent; a `Register` holds 2
+/// descriptors), with no descriptor limit or a high one; a lower limit lowers it (`cap::queue_cap`). A message past
+/// the cap ends the link, as a failed send does: a keeper that far behind has stopped reading, and dropping
 /// one message instead (a `Close`, say) would leave a program that never gets its hangup.
 pub(crate) const QUEUE_CAP: usize = 1024;
 
@@ -99,7 +101,7 @@ pub(crate) fn connect(
     handoff: impl Fn(Vec<u8>, OwnedFd) + Send + Sync + 'static,
     late: impl Fn(Orphan) + Send + Sync + 'static,
 ) -> anyhow::Result<KeeperLink> {
-    connect_capped(socket, QUEUE_CAP, lost, handoff, late)
+    connect_capped(socket, queue_cap(open_file_limit()), lost, handoff, late)
 }
 
 /// [`connect`], the link's backlog holding at most `cap` messages.
@@ -264,7 +266,7 @@ struct Queue {
     proto: u32,
     loss: Arc<Loss>,
     backlog: Arc<Backlog>,
-    /// The most messages the backlog holds ([`QUEUE_CAP`]).
+    /// The most messages the backlog holds (`cap::queue_cap`).
     cap: usize,
 }
 
@@ -338,7 +340,7 @@ pub(crate) struct KeeperLink {
 
 impl KeeperLink {
     /// Starts the link's threads on `stream`, which the keeper has welcomed in version `proto`, its backlog holding at
-    /// most `cap` messages ([`QUEUE_CAP`]).
+    /// most `cap` messages (`cap::queue_cap`).
     fn start(
         stream: SeqStream,
         proto: u32,
@@ -610,9 +612,11 @@ fn end(stream: &SeqStream, loss: &Loss, why: &str) {
     let _ = stream.shutdown(std::net::Shutdown::Both);
 }
 
+mod cap;
 mod read;
 mod take;
 
+use cap::queue_cap;
 use read::{Reader, Received, recv};
 use take::{Late, OrphanNews, Takeover};
 
