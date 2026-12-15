@@ -21,9 +21,9 @@ pub(crate) struct ViewInputs<'a> {
     pub(crate) status: &'a StatusBoard,
 }
 
-/// The full view of a workspace, as sent on attach and on every change. A workspace of more than
-/// [`MAX_WORKSPACE_TERMINALS`] terminals (which nothing creates) sends its
-/// first tabs and terminals up to that cap.
+/// The full view of a workspace, as sent on attach and on every change. A workspace holds at most
+/// [`MAX_WORKSPACE_TERMINALS`] terminals (core invariant 7), and so at most that many tabs: the view is always whole,
+/// and the `take`s only state the wire's cap.
 pub(crate) fn workspace_view(
     wk: &Workspace,
     model: &Model,
@@ -60,7 +60,8 @@ fn tab_view(tab: &Tab, model: &Model, inputs: &ViewInputs<'_>) -> TabView {
 }
 
 /// Every terminal of `wk` (the scratch terminal last) with its context, if
-/// one is known, its status and its detected agent.
+/// one is known, its status and its detected agent. All of them: a workspace
+/// holds at most [`MAX_WORKSPACE_TERMINALS`] (core invariant 7).
 fn terminal_views(
     wk: &Workspace,
     model: &Model,

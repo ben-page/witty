@@ -16,12 +16,36 @@
 //! so it runs without the keeper until it ends. Rare: it needs an id unsaved at the crash and a keeper answer slower
 //! than the wait at start.
 
-use jetty_core::{CommandPhase, Effect, Model, SavedLayout, TerminalId, WindowId};
-use jetty_protocol::ServerMsg;
+use jetty_core::{
+    CommandPhase, Effect, MAX_WORKSPACE_TERMINALS, Model, SavedLayout, TerminalId, WindowId,
+};
+use jetty_protocol::{ServerMsg, WireName};
 
 use super::Router;
 use super::panics::contained;
 use crate::Orphan;
+
+/// Logs each saved workspace of more terminals than a workspace holds: the restore keeps its tabs while they fit and
+/// starts no fresh shell for the rest; a terminal taken over among them goes to "Recovered" (`Model::restore`, core
+/// invariant 7). Core is pure, so the log is here.
+fn warn_over_the_cap(saved: &SavedLayout) {
+    for sw in &saved.workspaces {
+        let terminals = sw
+            .tabs
+            .iter()
+            .map(|t| t.tree.terminals().len())
+            .sum::<usize>()
+            + usize::from(sw.scratch.is_some());
+        if terminals > MAX_WORKSPACE_TERMINALS {
+            tracing::warn!(
+                workspace = %WireName::cut(sw.name.as_str()),
+                terminals,
+                cap = MAX_WORKSPACE_TERMINALS,
+                "a saved workspace holds more terminals than a workspace can; the tabs that do not fit start no shell (one taken over goes to \"Recovered\")"
+            );
+        }
+    }
+}
 
 impl Router {
     /// Takes from the keeper the terminals a crashed server left, for [`restore_layouts`](Self::restore_layouts)
@@ -56,6 +80,7 @@ impl Router {
             return;
         }
         let count = saved.workspaces.len();
+        warn_over_the_cap(&saved);
         let (model, agents) = (&mut self.model, &self.agents);
         let resume = |a: &_, s: &_| agents.resume_command(a, s);
         let (whole, now) = (self.orphans_whole, self.now.unix);

@@ -2,13 +2,13 @@
 //! and read back as a client reads it (#199).
 
 use jetty_core::{
-    AdapterId, AgentInfo, Branch, GitContext, Launch, Model, RepoId, ReportState, SessionId,
-    SessionRecord, StatusInput, StatusReport, StatusThresholds, TerminalContext, TerminalId,
-    UnixSeconds,
+    AdapterId, AgentInfo, Branch, GitContext, Launch, MAX_WORKSPACE_TERMINALS, Model, RepoId,
+    ReportState, SessionId, SessionRecord, SplitDir, StatusInput, StatusReport, StatusThresholds,
+    TerminalContext, TerminalId, UnixSeconds, WindowId,
 };
 use jetty_protocol::{
-    BranchView, DesktopServicesView, FrameReader, MAX_ARG, MAX_COMMAND, MAX_STATUS_MSG, MAX_TITLE,
-    ServerMsg, convert, validate_server_msg, write_msg,
+    BranchView, DesktopServicesView, FrameReader, LayoutNode, MAX_ARG, MAX_COMMAND, MAX_STATUS_MSG,
+    MAX_TITLE, ServerMsg, convert, validate_server_msg, write_msg,
 };
 use std::time::Duration;
 
@@ -235,4 +235,50 @@ fn every_built_view_decodes() {
         check_overview(&case);
         check_closed_sessions(&case);
     }
+}
+
+/// A workspace at the cap: a tab of three panes, a scratch terminal, and one-terminal tabs to fill it.
+fn full_model() -> (Model, StatusBoard) {
+    let mut m = Model::new(Vec::new());
+    let (ws, _) = m.attach_window(WindowId::from(1)).expect("attached");
+    let first = m.workspace(ws).expect("workspace").tabs[0].focused;
+    m.split(ws, first, SplitDir::Right, None);
+    let second = m.workspace(ws).expect("workspace").tabs[0].focused;
+    m.split(ws, second, SplitDir::Down, None);
+    m.toggle_scratch(ws, None);
+    while m.room(ws) > 0 {
+        m.new_tab(ws, None);
+    }
+    let mut board = StatusBoard::new(StatusThresholds::default());
+    for t in m.workspace(ws).expect("workspace").terminals() {
+        board.register(t, Duration::ZERO);
+    }
+    (m, board)
+}
+
+#[test]
+fn a_full_workspace_view_decodes_whole() {
+    let (m, board) = full_model();
+    let wk = m.workspaces().next().expect("workspace");
+    assert_eq!(wk.terminals().len(), MAX_WORKSPACE_TERMINALS);
+    assert_eq!(wk.tabs[0].layout.terminals().len(), 3);
+    let inputs = ViewInputs {
+        cwd_of: &|_| None,
+        status: &board,
+    };
+    let msg = read_back(&ServerMsg::Workspace(workspace_view(wk, &m, &inputs)));
+    let ServerMsg::Workspace(v) = msg else {
+        unreachable!("read back as sent")
+    };
+    assert_eq!(v.tabs.len(), wk.tabs.len());
+    assert_eq!(v.terminals.len(), MAX_WORKSPACE_TERMINALS);
+    let has_view = |t: jetty_protocol::TerminalId| v.terminals.iter().any(|x| x.id == t);
+    let leaves = v.tabs.iter().flat_map(|tab| tab.layout.nodes.iter());
+    for node in leaves {
+        if let LayoutNode::Leaf(leaf) = node {
+            assert!(has_view(*leaf), "leaf {leaf:?} has no terminal view");
+        }
+    }
+    let scratch = v.scratch.as_ref().expect("the scratch terminal").term;
+    assert!(has_view(scratch), "the scratch terminal has a view");
 }

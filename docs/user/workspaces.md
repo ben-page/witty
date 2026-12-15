@@ -371,3 +371,5 @@ hooks, takes locks or touches the network. Most refreshes read the branch from `
   once, context pauses for every terminal until one answers.
 - **Folders outside any repository** start `git` on every lookup, and so do folders under an empty or broken `.git`
   folder inside a repository.
+- **A workspace holds at most 1,024 terminals.** A new tab, split, scratch terminal, reopened session or moved tab past
+  that is refused with a notice.

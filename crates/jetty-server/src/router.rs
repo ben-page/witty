@@ -488,12 +488,7 @@ impl Router {
                 }
                 // Checked after every message in `run`.
                 Effect::ServerMayExit => {}
-                Effect::WorkspaceFull(ws) => {
-                    tracing::info!(
-                        workspace = ws.get(),
-                        "a workspace is full; nothing was added"
-                    );
-                }
+                Effect::WorkspaceFull(ws) => self.workspace_full(ws),
             }
         }
         for ws in changed {

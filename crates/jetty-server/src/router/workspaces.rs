@@ -37,6 +37,13 @@ fn spawned(fx: &[Effect]) -> Option<TerminalId> {
     })
 }
 
+/// Whether `fx` refuses what was asked because its workspace is full: then
+/// nothing moved or was placed, so nothing is delivered (the refusal's notice
+/// says why).
+fn refused(fx: &[Effect]) -> bool {
+    fx.iter().any(|e| matches!(e, Effect::WorkspaceFull(_)))
+}
+
 /// Whether a move to `dest` follows it in switcher mode: "Move to
 /// *repo* workspace" does; a move picked from a menu does not.
 fn follows(dest: WorkspaceDest) -> bool {
@@ -202,7 +209,8 @@ impl Router {
     /// when missing), else in the workspace its window showed (if that
     /// workspace is gone, the tab is dropped). The new terminal starts with
     /// `ctx`. A tab placed by its repo is then delivered to its window, if
-    /// still attached (following in switcher mode).
+    /// still attached (following in switcher mode), unless its workspace was
+    /// full and refused it.
     pub(super) fn place_tab(&mut self, p: PendingTab, ctx: Option<TerminalContext>) {
         if let PendingWhat::Reopen { session, .. } = &p.what
             && !self
@@ -261,11 +269,12 @@ impl Router {
         if let (Some(t), Some(ctx)) = (spawned(&fx), ctx) {
             self.model.set_context(t, ctx);
         }
+        let full = refused(&fx);
         self.apply(fx);
         // Only a tab placed by its repo is followed. One that fell back to
         // the workspace it was asked from stays there: if the window left
         // that workspace meanwhile, it is not pulled back (no jumps).
-        if by_repo && self.connections.shows(p.window).is_some() {
+        if by_repo && !full && self.connections.shows(p.window).is_some() {
             self.deliver(p.window, dest, true, None);
         }
     }
@@ -375,7 +384,8 @@ impl Router {
     /// Moves `tab`, in whichever workspace holds it (a window's own, or any
     /// from the Overview), to `to`, then delivers it to requester `w`. An
     /// unknown tab, its workspace's only tab, or a destination that
-    /// is its own workspace changes nothing.
+    /// is its own workspace changes nothing; a full destination changes
+    /// nothing either, and only its notice is sent.
     pub(super) fn move_tab(&mut self, w: WindowId, tab: TabId, to: &WorkspaceTarget) {
         let Some(ws) = self.model.workspace_of_tab(tab) else {
             return;
@@ -392,6 +402,10 @@ impl Router {
         let Some((to, fx)) = self.model.move_tab_to(ws, tab, dest, self.now.unix) else {
             return;
         };
+        if refused(&fx) {
+            self.apply(fx);
+            return;
+        }
         // They may go out of view: note their folders now.
         self.observe_cwds(&terms);
         self.apply(fx);
@@ -402,7 +416,8 @@ impl Router {
     /// `to` (alone in its tab, the tab goes; from a split, it becomes a new
     /// tab), then delivers it to requester `w`. The scratch terminal,
     /// its workspace's only terminal, or a destination that is its own
-    /// workspace changes nothing.
+    /// workspace changes nothing; a full destination changes nothing either,
+    /// and only its notice is sent.
     pub(super) fn move_terminal(&mut self, w: WindowId, t: TerminalId, to: &WorkspaceTarget) {
         let dest = WorkspaceDest::from(to);
         if !self.terminals.contains(t) {
@@ -414,6 +429,10 @@ impl Router {
         else {
             return;
         };
+        if refused(&fx) {
+            self.apply(fx);
+            return;
+        }
         // It may go out of view: note its folder now.
         self.observe_cwds(&[t]);
         self.apply(fx);
