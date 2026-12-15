@@ -23,6 +23,7 @@ pub(crate) mod compositing;
 mod fake_server;
 #[cfg(test)]
 mod hung_server_tests;
+mod lookup;
 mod session;
 mod token;
 

@@ -9,6 +9,7 @@ use std::time::{Duration, Instant};
 use x11rb::connection::Connection as _;
 use x11rb::protocol::xproto::{AtomEnum, ConnectionExt as _, PropMode};
 
+use super::bounded::Target;
 use super::fake_server::{Answer, FakeServer, bounded, target};
 use super::session::{X11Session, XDisplay};
 use super::{Link, X_DEADLINE, click_token_at, server_time_at};
@@ -110,4 +111,15 @@ fn after_a_raise_times_out_the_next_fails_at_once() {
     assert!(second.is_err(), "a raise after the timeout: {second:?}");
     assert!(took < X_DEADLINE / 2, "the second raise took {took:?}");
     server.join();
+}
+
+#[test]
+fn a_tcp_display_on_a_closed_loopback_port_fails_at_once() {
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind");
+    let port = listener.local_addr().expect("addr").port();
+    drop(listener);
+    let target = Target::tcp("localhost", port);
+    let (result, took) = bounded(move || click_token_at(&target, "Jetty"));
+    assert!(result.is_err(), "a token from a closed port: {result:?}");
+    assert!(took < X_DEADLINE / 2, "a refused connection took {took:?}");
 }

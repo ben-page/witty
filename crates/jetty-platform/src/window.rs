@@ -105,8 +105,7 @@ pub enum Compositing {
 /// `DISPLAY` (feature `x11`); any other display, or X11 without the feature, is [`Compositing::Unknown`].
 ///
 /// Call it once, when the window opens, on the window's thread: on X11 it blocks for the connection's setup and at
-/// most two roundtrips, at most `X_DEADLINE` in all (but for the unbounded steps `x11/bounded.rs` names: a TCP
-/// host name lookup, reading `XAUTHORITY`).
+/// most two roundtrips, at most `X_DEADLINE` in all.
 ///
 /// # Errors
 /// [`PlatformError::X11`] when the display handle names no screen, the connection fails or is not set up within

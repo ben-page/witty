@@ -3,13 +3,13 @@
 //! request, reply and event), which goes through [`BoundedStream::poll`]. Past the deadline a wait fails with
 //! [`io::ErrorKind::TimedOut`], which x11rb returns as the failing call's error.
 //!
-//! Bound: two steps are not. The name lookup for a display on a TCP host (`host:N`, and the `localhost` fallback after
-//! a display's Unix socket fails), which the system resolver does with no time limit; and the read of the
-//! authorization file (`XAUTHORITY`, else `~/.Xauthority`), a local file read with none.
+//! Bound: every step ends by the deadline. The name lookup for a display on a TCP host and the read of the
+//! authorization file (`XAUTHORITY`, else `~/.Xauthority`) run on a thread of their own ([`within`]); a late one is
+//! left to finish.
 
 use std::cell::Cell;
 use std::io::{self, IoSlice};
-use std::net::{TcpStream, ToSocketAddrs as _};
+use std::net::TcpStream;
 use std::os::fd::AsFd;
 use std::os::unix::net::UnixStream;
 use std::time::{Duration, Instant};
@@ -22,6 +22,7 @@ use x11rb::reexports::x11rb_protocol::xauth::get_auth;
 use x11rb::rust_connection::{DefaultStream, PollMode, RustConnection, Stream};
 use x11rb::utils::RawFdContainer;
 
+use super::lookup::{tcp_addresses, within};
 use super::x11_error;
 use crate::PlatformError;
 
@@ -72,6 +73,16 @@ impl Target {
             screen: 0,
         }
     }
+
+    /// Display 0, screen 0, on the TCP host `host` and port `port` alone.
+    #[cfg(test)]
+    pub(super) fn tcp(host: &str, port: u16) -> Self {
+        Self {
+            addresses: vec![Address::Tcp(host.to_owned(), port)],
+            display: 0,
+            screen: 0,
+        }
+    }
 }
 
 /// Connects to `target` and completes the connection setup by `deadline`; the connection's stream keeps the
@@ -85,10 +96,13 @@ pub(super) fn connect(
         match open(address, deadline) {
             Ok((stream, (family, peer))) => {
                 // As x11rb's own connect: with no usable authorization entry, try without one.
-                let (name, data) = get_auth(family, &peer, target.display)
-                    .ok()
-                    .flatten()
-                    .unwrap_or_default();
+                let display = target.display;
+                let (name, data) = within(deadline, move || {
+                    get_auth(family, &peer, display).map_err(io::Error::other)
+                })
+                .ok()
+                .flatten()
+                .unwrap_or_default();
                 let stream = BoundedStream {
                     inner: stream,
                     deadline: Cell::new(deadline),
@@ -125,7 +139,7 @@ fn open(
     match address {
         Address::Tcp(host, port) => {
             let mut last = None;
-            for addr in (host.as_str(), *port).to_socket_addrs()? {
+            for addr in tcp_addresses(host, *port, deadline)? {
                 let left = time_left(deadline)?;
                 match TcpStream::connect_timeout(&addr, left) {
                     Ok(stream) => return DefaultStream::from_tcp_stream(stream),
