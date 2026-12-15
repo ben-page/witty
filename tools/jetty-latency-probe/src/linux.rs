@@ -39,7 +39,8 @@ Don't touch keyboard or mouse while it runs: keys go to the focused window.
 To abort: press Ctrl-C in the probe's own terminal (exit 130), or in the target window: that ends
 the target, and the probe stops typing before its next key (exit 2, \"not running\").
 The probe turns echo off on its own terminal while it measures, so keys that miss the target fail
-calibration instead of echoing; if the probe is killed, `stty echo` turns echo back on.";
+calibration instead of echoing; if the probe is killed, `stty echo` turns echo back on. A probe in
+the background (`&`, or `timeout` in a script) can't do that: it warns and goes on.";
 
 /// Exit code when the gate fails.
 const EXIT_GATE_FAILED: u8 = 1;
@@ -279,15 +280,15 @@ fn run(args: &RunArgs) -> anyhow::Result<ExitCode> {
 }
 
 /// Turns echo off on the probe's own terminal until the guard drops, so keys
-/// that miss the target fail calibration instead of echoing. Failing to do so
-/// only warns.
+/// that miss the target fail calibration instead of echoing. Failing to do so,
+/// as a probe in the background always does, only warns.
 fn hold_echo_off() -> Option<EchoOff> {
     match EchoOff::controlling_terminal() {
         Ok(guard) => guard,
         Err(e) => {
             say_err!(
-                "warning: could not turn echo off on the probe's terminal ({e}); keys that miss \
-                 the target may echo and be mistaken for it"
+                "warning: could not turn echo off on the probe's terminal ({e}); keys that reach \
+                 it may still be echoed, and calibration may take the echo for the target"
             );
             None
         }

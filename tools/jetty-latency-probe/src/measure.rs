@@ -28,7 +28,9 @@
 //!   another window.
 //! - Keys that reach the probe's own terminal fail calibration: the binary
 //!   turns echo off there while it measures ([`crate::tty::EchoOff`]), so the
-//!   terminal shows no change and calibration ends with `NothingChanged`.
+//!   terminal shows no change and calibration ends with `NothingChanged`. A
+//!   binary in the background can't turn echo off; it warns, and there this
+//!   does not hold.
 
 use std::time::Duration;
 
