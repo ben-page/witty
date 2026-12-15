@@ -233,6 +233,13 @@ fn an_excused_row_does_not_stop_the_walk_at_a_later_row() {
 }
 
 #[test]
+fn an_excuse_for_the_rows_covers_a_row_difference() {
+    let excusal = excusing(b"a\r\nb", b"x\r\ny", &["primary.rows"]);
+    assert_eq!(excusal.first, None);
+    assert_eq!(excusal.used, BTreeSet::from(["primary.rows".to_owned()]));
+}
+
+#[test]
 fn an_excused_screen_does_not_excuse_a_later_field() {
     let excusal = excusing(b"a", b"x\x1b]2;t\x1b\\", &["primary"]);
     assert!(
