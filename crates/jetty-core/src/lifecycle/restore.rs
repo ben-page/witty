@@ -3,7 +3,7 @@
 
 use std::collections::BTreeSet;
 
-use super::{Effect, Model};
+use super::{Effect, Model, push_unique};
 use crate::agent::{AdapterId, AgentSessionId};
 use crate::ids::{ID_LIMIT, TabId, TerminalId, WorkspaceId};
 use crate::layout::{Layout, MAX_SPLIT_RATIO, MIN_SPLIT_RATIO};
@@ -38,6 +38,10 @@ struct Restoring<'a> {
     /// Whether no fresh shell keeps its saved terminal id, so every saved id stays free for a terminal the keeper
     /// hands over later ([`Model::restore_reserving`]).
     reserving: bool,
+    /// The saved terminal ids whose programs ended during the restart ([`Taken::ended`]).
+    ended: BTreeSet<TerminalId>,
+    /// The ended terminals this restore inserted, to end once the layout stands.
+    ended_kept: Vec<TerminalId>,
     /// The tab ids this restore has kept: a saved id repeated is not kept twice. A workspace or terminal kept is live
     /// at once, so the live check finds it; a tab is live only once its workspace's tabs are all restored.
     kept_tabs: BTreeSet<TabId>,
@@ -48,6 +52,19 @@ struct Restoring<'a> {
 /// Whether `raw` is an id core may keep: one it issues.
 fn issuable(raw: u64) -> bool {
     (1..ID_LIMIT).contains(&raw)
+}
+
+/// What the keeper reported a crashed server left, for [`Model::restore_taken`].
+#[derive(Debug, Clone, Copy)]
+pub struct Taken<'a> {
+    /// The terminals still running, which the restore takes over in place (ADR-0037).
+    pub adopted: &'a [TerminalId],
+    /// The terminals whose programs ended during the restart. A leaf that saved one (and is not adopted) comes back
+    /// as closed, not as a shell offering its command again: it goes into Recently closed and out of the layout.
+    pub ended: &'a [TerminalId],
+    /// Whether `adopted` may not be every terminal left: no fresh shell keeps its saved id
+    /// ([`Model::restore_reserving`]).
+    pub reserving: bool,
 }
 
 impl Model {
@@ -151,7 +168,7 @@ impl Model {
         now_unix: UnixSeconds,
     ) -> Vec<Effect> {
         checked!(self, {
-            self.restore_with(saved, adopted, resume, now_unix, false)
+            self.restore_with(saved, adopted, &[], resume, now_unix, false)
         })
     }
 
@@ -166,15 +183,43 @@ impl Model {
         now_unix: UnixSeconds,
     ) -> Vec<Effect> {
         checked!(self, {
-            self.restore_with(saved, adopted, resume, now_unix, true)
+            self.restore_with(saved, adopted, &[], resume, now_unix, true)
         })
     }
 
-    /// The body of [`restore`](Self::restore) and [`restore_reserving`](Self::restore_reserving).
+    /// [`restore`](Self::restore) (or [`restore_reserving`](Self::restore_reserving), per [`Taken::reserving`]) that
+    /// also knows the terminals whose programs ended during the restart ([`Taken::ended`], #439). A leaf that saved
+    /// one, and is not adopted, is laid out under its saved id like any leaf (it counts for [`MAX_WORKSPACE_TERMINALS`]
+    /// room), then ended as a live exit ends it ([`terminal_exited`](Self::terminal_exited)): it goes into Recently
+    /// closed with its folder and launch, out of its tab (an emptied tab, workspace or scratch goes as a live exit
+    /// leaves it), and no program is spawned, adopted or offered again. The effects are a live exit's, including
+    /// [`Effect::PersistRecentlyClosed`] and [`Effect::ServerMayExit`] when no terminal remains. An ended id that
+    /// no restored leaf names, or that is also adopted, changes nothing beyond what `restore` does.
+    pub fn restore_taken(
+        &mut self,
+        saved: SavedLayout,
+        taken: &Taken<'_>,
+        resume: &dyn Fn(&AdapterId, &AgentSessionId) -> Option<Vec<String>>,
+        now_unix: UnixSeconds,
+    ) -> Vec<Effect> {
+        checked!(self, {
+            self.restore_with(
+                saved,
+                taken.adopted,
+                taken.ended,
+                resume,
+                now_unix,
+                taken.reserving,
+            )
+        })
+    }
+
+    /// The body of the restores.
     fn restore_with(
         &mut self,
         saved: SavedLayout,
         adopted: &[TerminalId],
+        ended: &[TerminalId],
         resume: &dyn Fn(&AdapterId, &AgentSessionId) -> Option<Vec<String>>,
         now_unix: UnixSeconds,
         reserving: bool,
@@ -200,6 +245,8 @@ impl Model {
             resume,
             adopting,
             reserving,
+            ended: ended.iter().copied().collect(),
+            ended_kept: Vec::new(),
             kept_tabs: BTreeSet::new(),
             fx: Vec::new(),
         };
@@ -208,6 +255,11 @@ impl Model {
             self.restore_workspace(sw, now_unix, &mut r);
         }
         self.recover(now_unix, first, &mut r);
+        let ended = std::mem::take(&mut r.ended_kept);
+        let ending = self.end_terminals(&ended, now_unix, false);
+        for e in ending {
+            push_unique(&mut r.fx, e);
+        }
         r.fx
     }
 
@@ -322,6 +374,15 @@ impl Model {
             self.adopt_terminal(id, t, &mut r.fx);
             return id;
         }
+        // An ended terminal keeps its saved id if issuable and not live (else it is a fresh shell as below: ending
+        // a terminal under another's id would close the wrong one).
+        if let Some(id) = t.id.filter(|id| {
+            r.ended.contains(id) && issuable(id.get()) && !self.terminals.contains_key(id)
+        }) {
+            self.ended_terminal(id, t);
+            r.ended_kept.push(id);
+            return id;
+        }
         let held = t.held_command(r.resume);
         let launch = Launch {
             profile: t.profile,
@@ -349,6 +410,22 @@ impl Model {
             launch,
         });
         id
+    }
+
+    /// Terminal `id`, ended during the restart: what `t` saved about it, for the record of its closing; nothing starts.
+    fn ended_terminal(&mut self, id: TerminalId, t: SavedTerminal) {
+        let launch = Launch {
+            command: t.command,
+            profile: t.profile,
+            agent: t.agent.map(|a| a.adapter),
+            ..Launch::default()
+        };
+        self.insert_info(id, t.cwd, &launch);
+        if let Some(info) = self.terminals.get_mut(&id)
+            && !t.title.is_empty()
+        {
+            info.title = t.title;
+        }
     }
 
     /// Terminal `id`, taken over: what `t` saved about it. Its program still runs, so it holds only a command

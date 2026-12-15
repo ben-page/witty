@@ -5,6 +5,7 @@ use crate::saved::shell_line;
 
 mod adopt;
 mod capacity;
+mod ended;
 
 fn no_resume(_: &AdapterId, _: &AgentSessionId) -> Option<Vec<String>> {
     None

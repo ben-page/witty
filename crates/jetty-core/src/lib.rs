@@ -51,7 +51,7 @@ pub use layout::{
     FocusDir, Layout, MAX_SPLIT_DEPTH, MAX_SPLIT_RATIO, MIN_SPLIT_RATIO, Rect, Removal, SplitDir,
     grid_dims,
 };
-pub use lifecycle::{DEFAULT_TITLE, Effect, Model, WorkspaceDest};
+pub use lifecycle::{DEFAULT_TITLE, Effect, Model, Taken, WorkspaceDest};
 pub use links::{
     Base, Detected, DetectedKind, LinkTarget, MAX_URI_BYTES, RawLink, Refusal,
     detect as detect_link, host_is_remote, resolve as resolve_link,

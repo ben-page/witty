@@ -42,6 +42,7 @@ mod names;
 mod overview;
 mod promote;
 mod restore;
+pub use restore::Taken;
 mod scratch;
 mod windows;
 mod workspaces;
