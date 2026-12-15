@@ -106,11 +106,13 @@ and never writes to it. It works with no setup.
   (`~/.claude/settings.json`) and the exact text it would add.
   - **Add** writes the hooks. A backup of the current file is saved next to it first, as
     `settings.json.jetty-backup-<time>`; Jetty keeps the newest three backups and deletes older ones. Your own hooks
-    are kept. A symlinked settings file stays a symlink. If Add fails (the file is not valid JSON, or changed while
-    Jetty was writing it), Jetty says why, leaves the file as it was, and asks again the next time it sees Claude
-    Code; in the rare case that it cannot put the original back, it says so, and the backup is beside the file.
+    are kept. A symlinked settings file stays a symlink. If Add fails (the file is not valid JSON, is read-only or
+    belongs to another user, or changed while Jetty was writing it), Jetty says why, leaves the file as it was, and
+    asks again the next time it sees Claude Code; in the rare case that it cannot put the original back, it says so,
+    and the backup is beside the file.
   - **Not now** asks again after the Jetty server restarts.
-  - **Never** never asks again.
+  - **Never** never asks again. If Jetty cannot save that answer, it says so, and may ask again after the server
+    restarts.
   - Closing the dialog or pressing Esc counts as Not now. Nothing is written without Add.
   - If the window is lost with the dialog open (a crash or a lost connection), the next window that shows that
     terminal asks again.

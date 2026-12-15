@@ -17,7 +17,8 @@ Spec §7.4 wants a per-terminal status (working, needs you, done, failed, gone q
   - A terminal started with a launch's command (`Router::spawn_command`) counts as a program in the foreground whatever its pid (R22). The login shell `exec`s the command and keeps the shell's pid, so `pid == shell_pid` would hold for the program's whole life: its bell and OSC 9/99/777 would never raise Needs you (D11), Gone quiet would never fire, and its busy flag would stay false.
   - For the same reason the server reports no foreground change when the login shell becomes the agent. While a monitor started for its profile (`ByProfile`) has a foreground its adapter would not detect by process, the agent host looks the identity up again on every tick (2 s) and hands a changed one to the monitor (R22).
 - **Transcript first; hooks per process for profiles.** Launched agents get hook settings through `--settings`, so no global file changes. A hand-typed `claude` is read from its transcript, found through `~/.claude/sessions/<pid>.json` (undocumented, used tolerantly) or the project folder.
-- **Global writes only after Add, with a backup and an atomic write.** The dialog appears only for an agent detected by process. "Not now" lasts until the server restarts; "Add" and "Never" persist in `agent-consent.json`.
+- **Global writes only after Add, with a backup and an atomic write.** The dialog appears only for an agent detected by process. "Not now" lasts until the server restarts; "Add" and "Never" persist in `agent-consent.json`. A "Never" the store cannot save lasts for the run, and a notice says Jetty may ask again after a restart; a failed save of "Added" is only logged.
+  - Add never writes a settings file another user owns or one without its owner's write bit: it refuses after opening the file and before reading or backing it up, and says which.
   - The server recomputes the merge from the current file at Add; the addition is fixed per adapter.
   - Jetty's global hook entries are matched by their exact command and stale ones are replaced; the user's entries are kept (R14).
   - A stored "Added" whose hooks are missing (stale path, user removed them) asks again and never rewrites silently (R15).
@@ -72,3 +73,8 @@ Spec §7.4 wants a per-terminal status (working, needs you, done, failed, gone q
   `projects` folder under Claude's config folder that is itself a symlink is not listed (the fallback scan); the
   encoded-folder lookup still reaches transcripts through it." Why: one Find answers what up to 1026 folder reads did,
   and no monitor needs a listing any more.
+- 2026-12-15 (#107). Decision, "Global writes only after Add", replaced, which ended: "Not now" lasts until the
+  server restarts; "Add" and "Never" persist in `agent-consent.json`. It now says what an unsaved "Never" does, and a
+  new sub-bullet says Add refuses a settings file another user owns or one without its owner's write bit. Why: a
+  "Never" that failed to save asked again after a restart with no word why, and a read-only file or another user's is
+  not Jetty's to change.
