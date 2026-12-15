@@ -15,6 +15,7 @@ use egui::text_selection::text_cursor_state::is_word_char;
 use egui::{CursorIcon, Event, Key, OutputCommand, Pos2, Rect, Ui, vec2};
 
 use super::OutputState;
+use super::chunks::Chunk;
 use crate::pointer::{EdgeScroll, Room, past_edge};
 
 /// The selection: from where it started to where it ends now, as byte
@@ -49,6 +50,18 @@ fn word_at(text: &str, at: usize) -> Range<usize> {
     } else {
         at..text[at..].chars().next().map_or(at, |c| at + c.len_utf8())
     }
+}
+
+/// Whether `selected` covers the newline between chunk `i` of `chunks` and
+/// the next. That newline is in neither chunk's galley, so the selection
+/// painted in them does not show it; the draw loop marks it as egui marks one
+/// in a galley. A long line's cut has no newline, so it gets no mark.
+pub(super) fn join_mark(chunks: &[Chunk], i: usize, selected: &Range<usize>) -> bool {
+    let newline = chunks[i].bytes.end;
+    chunks
+        .get(i + 1)
+        .is_some_and(|next| next.bytes.start == newline + 1)
+        && selected.contains(&newline)
 }
 
 /// The line around byte `at` of `text`, without its newline.

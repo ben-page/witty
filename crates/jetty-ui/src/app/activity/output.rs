@@ -17,9 +17,11 @@
 //! double-click (a word) or a triple-click (a line) sets it; egui's `Copy` or
 //! `Cut` event, and its end (the primary selection, egui's
 //! `TextSelectionSettled`), copy that slice of the whole text, and so does
-//! the Copy command (`selected_text`). Escape or a press elsewhere ends it, as
-//! do select mode and Select All. A drag held past the view's top or bottom
-//! edge keeps scrolling it, whole rows at a time, while the pointer is still.
+//! the Copy command (`selected_text`). A selected newline between two chunks
+//! (it is in neither's galley) shows as egui shows one in a galley: a mark
+//! half a row wide after the first chunk's last row. Escape or a press elsewhere ends it, as do select mode and
+//! Select All. A drag held past the view's top or bottom edge keeps scrolling
+//! it, whole rows at a time, while the pointer is still.
 //! While a dialog, the Overview or menu mode over it covers the panes, or
 //! covered them as the frame started (an Escape that closed the Overview),
 //! none of that acts (the panels draw before them, #579), and a drag held
@@ -215,6 +217,17 @@ impl OutputCache {
                 let range = CCursorRange::two(CCursor::new(from), CCursor::new(to));
                 paint_text_selection(&mut galley, ui.visuals(), &range, None);
             }
+            if let Some(s) = &selected
+                && join_mark(&state.chunks, i, s)
+                && let Some(row) = galley.rows.last()
+            {
+                // After the last row, half a row wide, as egui marks a
+                // selected newline in a galley (`paint_text_selection`).
+                let min = pos + row.pos.to_vec2() + vec2(row.size.x, 0.0);
+                let mark = Rect::from_min_size(min, vec2(row.height() / 2.0, row.size.y));
+                ui.painter()
+                    .rect_filled(mark, 0.0, ui.visuals().selection.bg_fill);
+            }
             ui.painter().add(TextShape::new(pos, galley, color));
         }
     }
@@ -340,7 +353,7 @@ pub(super) fn output_ui(ui: &mut Ui, row: RowView<'_>, mono: &FontId, f: &mut Pa
 mod chunks;
 mod selection;
 mod state;
-use selection::select;
+use selection::{join_mark, select};
 use state::{Fit, OutputState};
 
 #[cfg(test)]

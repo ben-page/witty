@@ -1,4 +1,4 @@
-//! What a selection in an output covers and copies.
+//! What a selection in an output covers, shows and copies.
 
 use super::*;
 
@@ -160,4 +160,60 @@ fn a_double_click_selects_a_word_and_shift_extends() {
         copied(&out),
         [&OutputCommand::CopyText(all[from..to].to_owned())]
     );
+}
+
+/// The rects `out` fills in the selection's colour: a newline's mark.
+fn marks(o: &Out, out: &FullOutput) -> Vec<Rect> {
+    let fill = o.ctx.global_style().visuals.selection.bg_fill;
+    shapes(out)
+        .into_iter()
+        .filter_map(|s| match s {
+            Shape::Rect(r) if r.fill == fill => Some(r.rect),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn a_selection_across_a_chunk_join_marks_the_newline() {
+    let all = lines(400, 3);
+    let (chunks, _) = split(&all);
+    let (end, next) = (chunks[0].bytes.end, chunks[1].bytes.start);
+    assert_eq!(next, end + 1, "a newline between the chunks");
+    let from = all[..end].rfind('\n').expect("two lines") + 1;
+    let to = next + all[next..].find('\n').expect("a line");
+    // Across the join, from the first chunk's last line or its end, to the
+    // second chunk's first line or its start: the newline is selected.
+    for (from, to) in [(from, to), (end, to), (from, next)] {
+        let (mut o, out) = at_join(&all);
+        let out = drag_copy(&mut o, &out, from, to);
+        let first = drawn_chunks(&out, &all)[0];
+        let row = first.galley.rows.last().expect("a row");
+        let min = first.pos + row.pos.to_vec2() + vec2(row.size.x, 0.0);
+        let want = Rect::from_min_size(min, vec2(row.height() / 2.0, row.size.y));
+        let got = marks(&o, &out);
+        assert_eq!(got.len(), 1, "one mark for {from}..{to}: {got:?}");
+        assert!(
+            (got[0].min - want.min).length() < 0.01 && (got[0].max - want.max).length() < 0.01,
+            "{from}..{to}: the mark {:?}, not {want:?}",
+            got[0]
+        );
+    }
+    // Up to the newline, or from after it: the newline is not selected.
+    for (from, to) in [(from, end), (next, to)] {
+        let (mut o, out) = at_join(&all);
+        let out = drag_copy(&mut o, &out, from, to);
+        assert_eq!(marks(&o, &out), [], "no mark for {from}..{to}");
+    }
+}
+
+#[test]
+fn a_selection_across_a_cut_long_line_marks_nothing() {
+    let all = words(LINE_CUT_BYTES + 100);
+    let (chunks, _) = split(&all);
+    let cut = chunks[0].bytes.end;
+    assert_eq!(chunks[1].bytes.start, cut, "no newline at a cut");
+    let (mut o, out) = at_join(&all);
+    let out = drag_copy(&mut o, &out, cut - 20, cut + 10);
+    assert_eq!(marks(&o, &out), []);
 }

@@ -1,7 +1,8 @@
 //! An expanded row's output drawn alone, in a context with the chrome's fonts
 //! and style, driven by egui input events: what it lays out, what it shows,
 //! how far it scrolls, and what a selection copies. The harness is here; `layout`
-//! holds the layout and scroll tests, `selection` the selection tests and
+//! holds the layout and scroll tests, `selection` the selection tests,
+//! `gaps` those of a triple-click, Escape and multibyte text, and
 //! `edge_scroll` those of a drag held past the view's edge.
 
 use std::fmt::Write as _;
@@ -291,6 +292,32 @@ fn copied(out: &FullOutput) -> Vec<&OutputCommand> {
     out.platform_output.commands.iter().collect()
 }
 
+/// `all` at 560 points wide, scrolled so that the end of its first chunk is
+/// in the middle of the view, and that frame.
+fn at_join(all: &str) -> (Out, FullOutput) {
+    let mut o = Out::new(Some(all), 560.0, 1.0);
+    let out = o.frame(&[]);
+    let h = drawn_chunks(&out, all)[0].galley.size().y;
+    let out = o.wheel(-(h - OUTPUT_MAX_H / 2.0));
+    assert_eq!(drawn_chunks(&out, all).len(), 2, "two chunks in view");
+    (o, out)
+}
+
+/// A drag from byte `from` to byte `to` (both in view in `out`), released,
+/// then a copy, which copies exactly the bytes between them; returns the
+/// copy's frame.
+fn drag_copy(o: &mut Out, out: &FullOutput, from: usize, to: usize) -> FullOutput {
+    let start = o.pos_of(out, from).expect("the start in view");
+    let end = o.pos_of(out, to).expect("the end in view");
+    o.frame(&[Event::PointerMoved(start), primary(start, true)]);
+    o.frame(&[Event::PointerMoved(end)]);
+    o.frame(&[primary(end, false)]);
+    let out = o.frame(&[Event::Copy]);
+    let want = o.text()[from.min(to)..from.max(to)].to_owned();
+    assert_eq!(copied(&out), [&OutputCommand::CopyText(want)]);
+    out
+}
+
 /// A line of `n` bytes of words.
 fn words(n: usize) -> String {
     let mut s = String::new();
@@ -308,5 +335,6 @@ fn words(n: usize) -> String {
 }
 
 mod edge_scroll;
+mod gaps;
 mod layout;
 mod selection;
