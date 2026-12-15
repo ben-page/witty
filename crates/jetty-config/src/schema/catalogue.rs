@@ -634,6 +634,19 @@ static ENTRIES: &[Entry] = &[
             }
         },
     },
+    Entry {
+        key: "links.editor_in_tab",
+        category: Category::Terminal,
+        label: "Editor runs in a tab",
+        hint: Some(
+            "For a template whose terminal editor Jetty doesn't know; not used with Automatic",
+        ),
+        kind: Kind::Switch,
+        applies: Applies::Now,
+        previews: false,
+        read: |s| SettingValue::Bool(s.links.editor_in_tab),
+        write: |s, v| set_bool(&mut s.links.editor_in_tab, v),
+    },
     // Tabs & Windows
     Entry {
         key: "tabs.style",

@@ -367,6 +367,7 @@ without an agent they show or hide that terminal's panel in this window only.
 | Setting | Default | Range |
 |---|---|---|
 | `editor` | `"auto"` | `auto`, or a command template; how a Ctrl+clicked text file opens; applies at once |
+| `editor_in_tab` | `false` | `true` or `false`; with a template, `true` runs it in a new tab even when Jetty doesn't know its program as a terminal editor; no effect with `auto`; applies at once |
 
 With `auto`, Jetty tries these in order: `$VISUAL`, then `$EDITOR`, then the desktop's default text editor (found
 with `xdg-mime`, and used only if Jetty knows how to open that editor at a line), then the desktop opener with the
@@ -383,7 +384,8 @@ path, `{line}` the line number and `{col}` the column; each is 1 when the link g
 (`env sh -c …`, `sudo bash -lc …`, `env -S "sh -c …"`): a shell word anywhere, followed later by an option holding
 `c` or `C`. That also refuses `tool --lang sh --color {file}`. A terminal editor opens in a new tab, in the folder of
 the terminal you clicked. A GUI editor starts on its own. A template whose program Jetty doesn't know runs
-as a GUI editor (#254 tracks forcing a tab).
+as a GUI editor, unless `editor_in_tab` is `true`: then every template runs in a tab. In the settings dialog that is
+Editor runs in a tab, on the Terminal page.
 
 With `auto`, a `$VISUAL` or `$EDITOR` whose program Jetty doesn't know opens in a tab with the file only (no line),
 since those variables usually name terminal editors. emacs starts as a GUI editor, but with `-nw`, `-t`,

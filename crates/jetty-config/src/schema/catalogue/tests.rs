@@ -680,7 +680,20 @@ fn the_list_and_template_entries() {
         .iter()
         .rposition(|e| e.category == Category::Terminal)
         .unwrap();
-    assert_eq!(index_of("links.editor"), last_terminal);
+    assert_eq!(index_of("links.editor_in_tab"), last_terminal);
+}
+
+#[test]
+fn the_editor_in_tab_entry_follows_the_editor() {
+    let e = entry("links.editor_in_tab").unwrap();
+    assert_eq!(e.kind, Kind::Switch);
+    assert_eq!(e.category, Category::Terminal);
+    assert_eq!(e.applies, Applies::Now);
+    assert!(!e.previews);
+    assert_eq!(
+        index_of("links.editor_in_tab"),
+        index_of("links.editor") + 1
+    );
 }
 
 #[test]

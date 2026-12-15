@@ -10,12 +10,16 @@ pub struct LinksSettings {
     /// How a Ctrl+clicked text file opens: `"auto"` (find an editor) or a command template whose program is
     /// a plain word and whose later words may hold `{file}`, `{line}` and `{col}`. Default `"auto"`.
     pub editor: String,
+    /// With a command template, run it in a new tab even when Jetty doesn't know its program as a terminal
+    /// editor. No effect with `"auto"`. Default `false`.
+    pub editor_in_tab: bool,
 }
 
 impl Default for LinksSettings {
     fn default() -> Self {
         Self {
             editor: "auto".to_owned(),
+            editor_in_tab: false,
         }
     }
 }
@@ -89,5 +93,35 @@ mod tests {
             assert_eq!(s.links, LinksSettings::default(), "the default is kept");
         }
         assert!(!loaded("[links]\nbogus = 1\n").1.is_empty());
+    }
+
+    #[test]
+    fn links_editor_in_tab_defaults_to_false_and_loads() {
+        assert!(!Settings::default().links.editor_in_tab);
+        let (s, errors) = loaded("[links]\neditor_in_tab = true\n");
+        assert!(errors.is_empty(), "{errors:?}");
+        assert!(s.links.editor_in_tab);
+        let (s, errors) = loaded("[font]\nsize_px = 15.0\n");
+        assert!(errors.is_empty(), "{errors:?}");
+        assert!(!s.links.editor_in_tab);
+    }
+
+    #[test]
+    fn a_bad_editor_drops_the_whole_links_table() {
+        let (s, errors) = loaded("[links]\neditor = 'sh -c x'\neditor_in_tab = true\n");
+        match errors.as_slice() {
+            [ConfigError::Invalid { message, .. }] => {
+                assert!(message.contains("links.editor"), "{message:?}");
+            }
+            other => panic!("expected one links.editor error, got {other:?}"),
+        }
+        assert_eq!(s.links, LinksSettings::default());
+    }
+
+    #[test]
+    fn a_non_boolean_editor_in_tab_is_rejected() {
+        let (s, errors) = loaded("[links]\neditor_in_tab = \"yes\"\n");
+        assert_eq!(errors.len(), 1, "{errors:?}");
+        assert_eq!(s.links, LinksSettings::default());
     }
 }
