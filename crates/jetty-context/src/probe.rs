@@ -12,6 +12,10 @@
 //! deadline per cool-down, not one per call. A call on it, or under it, that
 //! answers in time ends the cool-down. At [`MAX_STUCK_PROBES`] stuck workers
 //! every call is refused, so a dead mount costs a bounded number of threads.
+//!
+//! The prober runs the call (the worker, the deadline, the test gates); its
+//! [`ProbeGuard`] keeps the stuck list, the cool-downs and the cap, and decides
+//! the refusals.
 
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::Arc;
@@ -19,7 +23,12 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use crossbeam_channel::{Receiver, RecvTimeoutError, Sender, TryRecvError, bounded, unbounded};
+use jetty_platform::NoMountTable;
 use tracing::warn;
+
+pub use guard::ProbeGuard;
+
+mod guard;
 
 /// How long a filesystem call may take before it is abandoned.
 pub(crate) const PROBE_TIMEOUT: Duration = Duration::from_secs(1);
@@ -83,45 +92,9 @@ struct Worker {
     ended: Receiver<Instant>,
 }
 
-/// An abandoned worker: the path of its stuck call, and its end signal.
-struct Stuck {
-    /// The path the stuck call touches.
-    path: String,
-    /// Gets the time the stuck call returned, then disconnects, when the
-    /// worker's thread ends.
-    ended: Receiver<Instant>,
-    /// The time taken from `ended`, once it came.
-    returned: Option<Instant>,
-}
-
-impl Stuck {
-    /// When the stuck call returned, once its worker has ended; `now` for a
-    /// worker that ended without saying (not expected).
-    fn returned(&mut self, now: Instant) -> Option<Instant> {
-        if self.returned.is_none() {
-            match self.ended.try_recv() {
-                Ok(at) => self.returned = Some(at),
-                Err(TryRecvError::Disconnected) => self.returned = Some(now),
-                Err(TryRecvError::Empty) => {}
-            }
-        }
-        self.returned
-    }
-}
-
-/// A path whose stuck call returned: refused until `until`.
-struct Cooling {
-    /// The path the stuck call touched.
-    path: String,
-    /// Refused before this.
-    until: Instant,
-    /// The cool-down that set `until`; the next stall doubles it.
-    delay: Duration,
-}
-
-/// Runs filesystem calls on a kept worker with a deadline, abandons and
-/// refuses stuck paths, and keeps at most [`MAX_STUCK_PROBES`] abandoned
-/// workers. A path whose stuck call returns cools down (see the module).
+/// Runs filesystem calls on a kept worker with a deadline, and abandons the
+/// stuck ones; its [`ProbeGuard`] refuses stuck and cooling paths and keeps at
+/// most [`MAX_STUCK_PROBES`] abandoned workers (see the module).
 /// Owned by one thread; [`run`](Self::run) blocks it for at most the
 /// timeout. Dropping it never waits: an idle worker ends when its queue
 /// closes, and a stuck one when its call returns.
@@ -131,14 +104,9 @@ pub(crate) struct Prober {
     /// Started on the first call, on the caller's thread, so it inherits
     /// that thread's priority (on Linux, its nice value).
     worker: Option<Worker>,
-    /// The clock for cool-downs.
-    now: Arc<dyn Fn() -> Instant + Send + Sync>,
-    /// The paths cooling down, or expired and waiting for an answer in time.
-    cooling: Vec<Cooling>,
-    /// The abandoned workers, at most [`MAX_STUCK_PROBES`].
-    stuck: Vec<Stuck>,
-    /// The cap's warning has been logged since the prober last fell below it.
-    told_full: bool,
+    /// The refusal state: the stuck calls, the cooling paths, the cap and the
+    /// clock.
+    guard: ProbeGuard,
     /// Test stalls by path prefix; empty outside tests.
     gates: Vec<(String, Receiver<()>)>,
 }
@@ -146,7 +114,7 @@ pub(crate) struct Prober {
 impl Prober {
     /// A prober that waits up to `timeout`, clamped to 1 ms ..= 1 day.
     pub(crate) fn new(timeout: Duration) -> Self {
-        Self::with_clock(timeout, Arc::new(Instant::now))
+        Self::on_guard(timeout, ProbeGuard::new(Arc::new(NoMountTable)))
     }
 
     /// A prober that waits up to `timeout` and takes cool-down times from
@@ -155,13 +123,15 @@ impl Prober {
         timeout: Duration,
         now: Arc<dyn Fn() -> Instant + Send + Sync>,
     ) -> Self {
+        Self::on_guard(timeout, ProbeGuard::with_clock(Arc::new(NoMountTable), now))
+    }
+
+    /// A prober that waits up to `timeout` and refuses through `guard`.
+    fn on_guard(timeout: Duration, guard: ProbeGuard) -> Self {
         Self {
             timeout: timeout.clamp(MIN_TIMEOUT, MAX_TIMEOUT),
             worker: None,
-            now,
-            cooling: Vec::new(),
-            stuck: Vec::new(),
-            told_full: false,
+            guard,
             gates: Vec::new(),
         }
     }
@@ -176,28 +146,7 @@ impl Prober {
         path: &str,
         f: impl FnOnce() -> T + Send + 'static,
     ) -> Result<T, ProbeError> {
-        let now = (self.now)();
-        self.reap(now);
-        if let Some(s) = self.stuck.iter().find(|s| is_under(path, &s.path)) {
-            return Err(ProbeError::Blocked(s.path.clone()));
-        }
-        if let Some(c) = self
-            .cooling
-            .iter()
-            .find(|c| now < c.until && is_under(path, &c.path))
-        {
-            return Err(ProbeError::Cooling(c.path.clone()));
-        }
-        if self.stuck.len() >= MAX_STUCK_PROBES {
-            if !self.told_full {
-                self.told_full = true;
-                warn!(
-                    stuck = self.stuck.len(),
-                    "filesystem calls are stuck; context lookups are refused until one returns"
-                );
-            }
-            return Err(ProbeError::Full(self.stuck.len()));
-        }
+        let clock = self.guard.admit(path)?;
         let (tx, rx) = bounded(1);
         let gates = self
             .gates
@@ -205,7 +154,6 @@ impl Prober {
             .filter(|(prefix, _)| is_under(path, prefix))
             .map(|(_, gate)| gate.clone())
             .collect();
-        let clock = Arc::clone(&self.now);
         let work = Box::new(move || {
             let out = catch_unwind(AssertUnwindSafe(f))
                 .map_err(|p| ProbeError::Panicked(jetty_core::panic_message(&*p).to_owned()));
@@ -220,17 +168,13 @@ impl Prober {
         }
         match rx.recv_timeout(self.timeout) {
             Ok(out) => {
-                self.cooling.retain(|c| !is_under(path, &c.path));
+                self.guard.answered(path);
                 out
             }
             Err(RecvTimeoutError::Timeout) => {
                 if let Some(w) = self.worker.take() {
                     // Dropping `w.jobs` here lets the worker end once the call returns.
-                    self.stuck.push(Stuck {
-                        path: path.to_owned(),
-                        ended: w.ended,
-                        returned: None,
-                    });
+                    self.guard.abandoned(path, w.ended);
                 }
                 warn!(
                     path,
@@ -260,48 +204,6 @@ impl Prober {
         Ok(self.worker.insert(w))
     }
 
-    /// Drops the stuck workers that have ended; their paths cool down from
-    /// when their calls returned. `now` is the prober's clock.
-    fn reap(&mut self, now: Instant) {
-        let mut ended = Vec::new();
-        self.stuck.retain_mut(|s| match s.returned(now) {
-            Some(at) => {
-                ended.push((std::mem::take(&mut s.path), at));
-                false
-            }
-            None => true,
-        });
-        for (path, returned) in ended {
-            self.start_cooling(path, returned, now);
-        }
-        if self.stuck.len() < MAX_STUCK_PROBES {
-            self.told_full = false;
-        }
-    }
-
-    /// Starts `path`'s cool-down at `returned`, when its stuck call returned:
-    /// [`COOL_DOWN_START`], or twice its last one (at most [`COOL_DOWN_MAX`])
-    /// when it is already kept. `now` is the prober's clock.
-    fn start_cooling(&mut self, path: String, returned: Instant, now: Instant) {
-        let same = |c: &Cooling| c.path.trim_end_matches('/') == path.trim_end_matches('/');
-        if let Some(c) = self.cooling.iter_mut().find(|c| same(c)) {
-            c.delay = c.delay.saturating_mul(2).min(COOL_DOWN_MAX);
-            c.until = returned.checked_add(c.delay).unwrap_or(returned);
-            return;
-        }
-        if self.cooling.len() >= MAX_COOLING {
-            self.cooling.retain(|c| now < c.until);
-            if self.cooling.len() >= MAX_COOLING {
-                self.cooling.clear();
-            }
-        }
-        self.cooling.push(Cooling {
-            path,
-            until: returned.checked_add(COOL_DOWN_START).unwrap_or(returned),
-            delay: COOL_DOWN_START,
-        });
-    }
-
     /// Stalls every later call at or under `prefix`, on the worker before it
     /// runs, until the returned sender is dropped.
     #[cfg(test)]
@@ -311,28 +213,19 @@ impl Prober {
         tx
     }
 
-    /// Waits up to `within` for the stuck workers to end, drops the ended
-    /// ones, and is true when none are left.
+    /// Waits up to `within` for the guard's stuck workers to end, drops the
+    /// ended ones, and is true when none are left.
     #[cfg(test)]
     pub(crate) fn settle(&mut self, within: Duration) -> bool {
-        self.await_returns(within);
-        let now = (self.now)();
-        self.reap(now);
-        self.stuck.is_empty()
+        self.guard.settle(within)
     }
 
-    /// Waits up to `within` for the stuck workers to end, without noticing
-    /// them as [`run`](Self::run) does, so a test can move the clock between
-    /// a stuck call's return and the prober's next call.
+    /// Waits up to `within` for the guard's stuck workers to end, without
+    /// noticing them as [`run`](Self::run) does, so a test can move the clock
+    /// between a stuck call's return and the prober's next call.
     #[cfg(test)]
     pub(crate) fn await_returns(&mut self, within: Duration) {
-        let deadline = Instant::now() + within;
-        for s in self.stuck.iter_mut().filter(|s| s.returned.is_none()) {
-            // Gets the return time as the worker ends, or nothing when time is up.
-            if let Ok(at) = s.ended.recv_deadline(deadline) {
-                s.returned = Some(at);
-            }
-        }
+        self.guard.await_returns(within);
     }
 
     /// Changes the timeout (not clamped), so a test can stall fast and then
@@ -342,24 +235,23 @@ impl Prober {
         self.timeout = timeout;
     }
 
-    /// Moves the clock forward by `by`, so a test can pass a cool-down
-    /// without waiting.
+    /// Moves the guard's clock forward by `by`, so a test can pass a
+    /// cool-down without waiting.
     #[cfg(test)]
     pub(crate) fn advance_clock(&mut self, by: Duration) {
-        let before = Arc::clone(&self.now);
-        self.now = Arc::new(move || before() + by);
+        self.guard.advance_clock(by);
     }
 
-    /// How many paths are kept cooling.
+    /// How many paths the guard keeps cooling.
     #[cfg(test)]
     pub(crate) fn cooling(&self) -> usize {
-        self.cooling.len()
+        self.guard.cooling()
     }
 
-    /// How many workers are stuck.
+    /// How many of the guard's workers are stuck.
     #[cfg(test)]
     pub(crate) fn stuck(&self) -> usize {
-        self.stuck.len()
+        self.guard.stuck()
     }
 }
 

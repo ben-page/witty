@@ -1,0 +1,267 @@
+//! The refusal state of the filesystem probes: which calls are stuck, which paths cool down, and the cap.
+//!
+//! A [`ProbeGuard`] decides whether a call may run and records how it ended; the
+//! [`Prober`](super::Prober) runs it on a worker with a deadline. Probers built on one guard share one stuck list,
+//! one cooling list and one cap, so a path stuck in one prober is refused in every other, and [`MAX_STUCK_PROBES`]
+//! bounds the abandoned workers of them all. The guard's lock is held only to read or record; never while a worker
+//! is awaited.
+
+use std::fmt;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::{Duration, Instant};
+
+use crossbeam_channel::{Receiver, TryRecvError};
+use jetty_platform::MountTable;
+use tracing::warn;
+
+use super::{COOL_DOWN_MAX, COOL_DOWN_START, MAX_COOLING, MAX_STUCK_PROBES, ProbeError, is_under};
+
+/// A clock: the guard's, for cool-downs and for the time a call returned.
+pub(crate) type Clock = Arc<dyn Fn() -> Instant + Send + Sync>;
+
+/// The refusal state the context host's probers share: the stuck calls, the paths cooling down and the cap (see the
+/// `probe` module for the rules). Clones share one state. Built at the composition root and handed to each prober;
+/// a prober built without one keeps its own.
+#[derive(Clone)]
+pub struct ProbeGuard {
+    /// The one state; its lock is never held while a worker is awaited.
+    state: Arc<Mutex<State>>,
+}
+
+/// What a [`ProbeGuard`] keeps.
+struct State {
+    /// The clock for cool-downs.
+    now: Clock,
+    /// The abandoned workers, at most [`MAX_STUCK_PROBES`] (plus one per prober calling at once: the cap is checked
+    /// before a call).
+    stuck: Vec<Stuck>,
+    /// The paths cooling down, or expired and waiting for an answer in time.
+    cooling: Vec<Cooling>,
+    /// The cap's warning has been logged since the stuck list last fell below it.
+    told_full: bool,
+}
+
+/// An abandoned worker: the path of its stuck call, and its end signal.
+struct Stuck {
+    /// The path the stuck call touches.
+    path: String,
+    /// Gets the time the stuck call returned, then disconnects, when the
+    /// worker's thread ends.
+    ended: Receiver<Instant>,
+    /// The time taken from `ended`, once it came.
+    returned: Option<Instant>,
+}
+
+impl Stuck {
+    /// When the stuck call returned, once its worker has ended; `now` for a
+    /// worker that ended without saying (not expected).
+    fn returned(&mut self, now: Instant) -> Option<Instant> {
+        if self.returned.is_none() {
+            match self.ended.try_recv() {
+                Ok(at) => self.returned = Some(at),
+                Err(TryRecvError::Disconnected) => self.returned = Some(now),
+                Err(TryRecvError::Empty) => {}
+            }
+        }
+        self.returned
+    }
+}
+
+/// A path whose stuck call returned: refused until `until`.
+struct Cooling {
+    /// The path the stuck call touched.
+    path: String,
+    /// Refused before this.
+    until: Instant,
+    /// The cool-down that set `until`; the next stall doubles it.
+    delay: Duration,
+}
+
+impl ProbeGuard {
+    /// A guard on the real clock. It refuses by path: `mounts` is not consulted.
+    pub fn new(mounts: Arc<dyn MountTable>) -> Self {
+        Self::with_clock(mounts, Arc::new(Instant::now))
+    }
+
+    /// A guard that takes cool-down times from `now`. It refuses by path: `_mounts` is not consulted.
+    pub(crate) fn with_clock(_mounts: Arc<dyn MountTable>, now: Clock) -> Self {
+        Self {
+            state: Arc::new(Mutex::new(State {
+                now,
+                stuck: Vec::new(),
+                cooling: Vec::new(),
+                told_full: false,
+            })),
+        }
+    }
+
+    /// Admits a call on `path`, giving the clock its return time is taken on; or refuses it when `path` is (or is
+    /// under) a stuck call's path or a cooling one, or when the most workers are stuck. First drops the stuck
+    /// workers that have ended; their paths cool down.
+    pub(crate) fn admit(&self, path: &str) -> Result<Clock, ProbeError> {
+        let mut state = self.lock();
+        let now = (state.now)();
+        state.reap(now);
+        if let Some(s) = state.stuck.iter().find(|s| is_under(path, &s.path)) {
+            return Err(ProbeError::Blocked(s.path.clone()));
+        }
+        if let Some(c) = state
+            .cooling
+            .iter()
+            .find(|c| now < c.until && is_under(path, &c.path))
+        {
+            return Err(ProbeError::Cooling(c.path.clone()));
+        }
+        if state.stuck.len() >= MAX_STUCK_PROBES {
+            if !state.told_full {
+                state.told_full = true;
+                warn!(
+                    stuck = state.stuck.len(),
+                    "filesystem calls are stuck; context lookups are refused until one returns"
+                );
+            }
+            return Err(ProbeError::Full(state.stuck.len()));
+        }
+        Ok(Arc::clone(&state.now))
+    }
+
+    /// Records that a call on `path` answered in time: the cool-down of every cooling path that `path` is or lies
+    /// under ends.
+    pub(crate) fn answered(&self, path: &str) {
+        self.lock().cooling.retain(|c| !is_under(path, &c.path));
+    }
+
+    /// Records that a call on `path` outlived its deadline: its worker is abandoned, and `ended` gets the time the
+    /// call returned, then disconnects, when the worker's thread ends.
+    pub(crate) fn abandoned(&self, path: &str, ended: Receiver<Instant>) {
+        self.lock().stuck.push(Stuck {
+            path: path.to_owned(),
+            ended,
+            returned: None,
+        });
+    }
+
+    /// The state. A poisoned lock is taken as it is: nothing panics while holding it, so the state is consistent.
+    fn lock(&self) -> MutexGuard<'_, State> {
+        self.state.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Waits up to `within` for the stuck workers to end, drops the ended
+    /// ones, and is true when none are left.
+    #[cfg(test)]
+    pub(crate) fn settle(&self, within: Duration) -> bool {
+        self.await_returns(within);
+        let mut state = self.lock();
+        let now = (state.now)();
+        state.reap(now);
+        state.stuck.is_empty()
+    }
+
+    /// Waits up to `within` for the stuck workers to end, without noticing
+    /// them as [`admit`](Self::admit) does, so a test can move the clock between
+    /// a stuck call's return and the next call. Waits outside the lock.
+    #[cfg(test)]
+    pub(crate) fn await_returns(&self, within: Duration) {
+        let deadline = Instant::now() + within;
+        let waiting: Vec<Receiver<Instant>> = self
+            .lock()
+            .stuck
+            .iter()
+            .filter(|s| s.returned.is_none())
+            .map(|s| s.ended.clone())
+            .collect();
+        let mut came = Vec::new();
+        for ended in waiting {
+            // Gets the return time as the worker ends, or nothing when time is up.
+            if let Ok(at) = ended.recv_deadline(deadline) {
+                came.push((ended, at));
+            }
+        }
+        let mut state = self.lock();
+        for (ended, at) in came {
+            if let Some(s) = state
+                .stuck
+                .iter_mut()
+                .find(|s| s.ended.same_channel(&ended))
+            {
+                s.returned.get_or_insert(at);
+            }
+        }
+    }
+
+    /// Moves the clock forward by `by`, so a test can pass a cool-down
+    /// without waiting.
+    #[cfg(test)]
+    pub(crate) fn advance_clock(&self, by: Duration) {
+        let mut state = self.lock();
+        let before = Arc::clone(&state.now);
+        state.now = Arc::new(move || before() + by);
+    }
+
+    /// How many paths are kept cooling.
+    #[cfg(test)]
+    pub(crate) fn cooling(&self) -> usize {
+        self.lock().cooling.len()
+    }
+
+    /// How many workers are stuck.
+    #[cfg(test)]
+    pub(crate) fn stuck(&self) -> usize {
+        self.lock().stuck.len()
+    }
+}
+
+impl fmt::Debug for ProbeGuard {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let state = self.lock();
+        f.debug_struct("ProbeGuard")
+            .field("stuck", &state.stuck.len())
+            .field("cooling", &state.cooling.len())
+            .field("told_full", &state.told_full)
+            .finish_non_exhaustive()
+    }
+}
+
+impl State {
+    /// Drops the stuck workers that have ended; their paths cool down from
+    /// when their calls returned. `now` is the guard's clock.
+    fn reap(&mut self, now: Instant) {
+        let mut ended = Vec::new();
+        self.stuck.retain_mut(|s| match s.returned(now) {
+            Some(at) => {
+                ended.push((std::mem::take(&mut s.path), at));
+                false
+            }
+            None => true,
+        });
+        for (path, returned) in ended {
+            self.start_cooling(path, returned, now);
+        }
+        if self.stuck.len() < MAX_STUCK_PROBES {
+            self.told_full = false;
+        }
+    }
+
+    /// Starts `path`'s cool-down at `returned`, when its stuck call returned:
+    /// [`COOL_DOWN_START`], or twice its last one (at most [`COOL_DOWN_MAX`])
+    /// when it is already kept. `now` is the guard's clock.
+    fn start_cooling(&mut self, path: String, returned: Instant, now: Instant) {
+        let same = |c: &Cooling| c.path.trim_end_matches('/') == path.trim_end_matches('/');
+        if let Some(c) = self.cooling.iter_mut().find(|c| same(c)) {
+            c.delay = c.delay.saturating_mul(2).min(COOL_DOWN_MAX);
+            c.until = returned.checked_add(c.delay).unwrap_or(returned);
+            return;
+        }
+        if self.cooling.len() >= MAX_COOLING {
+            self.cooling.retain(|c| now < c.until);
+            if self.cooling.len() >= MAX_COOLING {
+                self.cooling.clear();
+            }
+        }
+        self.cooling.push(Cooling {
+            path,
+            until: returned.checked_add(COOL_DOWN_START).unwrap_or(returned),
+            delay: COOL_DOWN_START,
+        });
+    }
+}
