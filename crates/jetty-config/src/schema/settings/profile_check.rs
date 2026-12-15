@@ -158,6 +158,22 @@ mod tests {
     }
 
     #[test]
+    fn an_env_values_message_quotes_a_shortened_name() {
+        let name = x(100);
+        let s = with(vec![prof("A", |p| {
+            p.env.insert(name.clone(), x(MAX_PROFILE_TEXT + 1));
+        })]);
+        let got = profile_problems(&s);
+        assert_eq!(got.len(), 1, "{got:?}");
+        let message = &got[0].message;
+        assert!(
+            message.contains(&format!("env \"{}…\"", x(64))),
+            "{message}"
+        );
+        assert!(!message.contains(&x(65)), "{message}");
+    }
+
+    #[test]
     fn an_env_problem_names_its_variable() {
         let name = x(100);
         let s = with(vec![prof("A", |p| {
