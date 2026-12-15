@@ -8,7 +8,7 @@ fn spoofed_status_app_emits_no_reads() {
         AgentInput::Tick,
         AgentInput::Foreground(Some(claude(43))),
         file(PIDFILE, &pidfile("s-1", "x")),
-        file(DIR, b"s-1.jsonl\n"),
+        found(&[T1]),
         AgentInput::Tick,
         hook(&format!(
             r#"{{"hook_event_name":"SessionStart","session_id":"s-1","transcript_path":"{T1}"}}"#
@@ -64,11 +64,10 @@ fn hook_transcript_outside_config_dir_is_ignored() {
 #[test]
 fn traversal_session_id_is_refused() {
     let evil = "../../../../etc/x";
-    // From the pidfile: no session, no listing, and no watch once a search would end.
+    // From the pidfile: no session, no Find, and no watch when an answer comes anyway.
     let (mut m, _) = start(Detection::ByProcess, Some(claude(42)));
     let mut outs = m.handle(file(PIDFILE, &pidfile(evil, "")));
-    outs.extend(m.handle(AgentInput::FileMissing { path: DIR.into() }));
-    outs.extend(m.handle(file("/home/u/.claude/projects", b"")));
+    outs.extend(m.handle(found_for(PROJECTS, evil, &[])));
     assert_eq!(outs, Vec::new());
     for id in ["-rf", "a/b", "a.b", ".."] {
         let (mut m, _) = start(Detection::ByProcess, Some(claude(42)));

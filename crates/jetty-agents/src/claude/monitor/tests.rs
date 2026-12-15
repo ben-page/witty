@@ -44,11 +44,29 @@ fn start(
 fn read(path: &str) -> AgentOutput {
     AgentOutput::Read {
         path: path.into(),
-        max_bytes: if path == PIDFILE {
-            PIDFILE_MAX_BYTES
-        } else {
-            LISTING_MAX_BYTES
-        },
+        max_bytes: PIDFILE_MAX_BYTES,
+    }
+}
+
+/// The Find for session `id`'s transcript.
+fn find(id: &str) -> AgentOutput {
+    AgentOutput::Find {
+        root: PROJECTS.into(),
+        file_name: format!("{id}.jsonl"),
+    }
+}
+
+/// The answer to `find("s-1")`.
+fn found(paths: &[&str]) -> AgentInput {
+    found_for(PROJECTS, "s-1", paths)
+}
+
+/// The answer to a Find of session `id`'s transcript in `root`.
+fn found_for(root: &str, id: &str, paths: &[&str]) -> AgentInput {
+    AgentInput::Found {
+        root: root.into(),
+        file_name: format!("{id}.jsonl"),
+        paths: paths.iter().map(|p| (*p).to_owned()).collect(),
     }
 }
 
@@ -85,11 +103,15 @@ fn hook(json: &str) -> AgentInput {
 fn is_io(o: &AgentOutput) -> bool {
     matches!(
         o,
-        AgentOutput::Read { .. } | AgentOutput::Watch { .. } | AgentOutput::Unwatch { .. }
+        AgentOutput::Read { .. }
+            | AgentOutput::Watch { .. }
+            | AgentOutput::Unwatch { .. }
+            | AgentOutput::Find { .. }
     )
 }
 
 const PIDFILE: &str = "/home/u/.claude/sessions/42.json";
+const PROJECTS: &str = "/home/u/.claude/projects";
 const DIR: &str = "/home/u/.claude/projects/-w-p";
 const T1: &str = "/home/u/.claude/projects/-w-p/s-1.jsonl";
 const T2: &str = "/home/u/.claude/projects/-w-p/s-2.jsonl";
@@ -103,13 +125,10 @@ fn watching_t1() -> Box<dyn AgentMonitor> {
         vec![
             session("s-1"),
             AgentOutput::Title("fixing".into()),
-            read(DIR)
+            find("s-1")
         ]
     );
-    assert_eq!(
-        m.handle(file(DIR, b"other.jsonl\ns-1.jsonl\n")),
-        vec![watch(T1)]
-    );
+    assert_eq!(m.handle(found(&[T1])), vec![watch(T1)]);
     m
 }
 

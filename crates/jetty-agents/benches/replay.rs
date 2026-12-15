@@ -2,10 +2,10 @@
 //! host's step budget (#282).
 //!
 //! A step is what the host times: one input handed to the monitor plus the acting on its outputs
-//! (the file reads and the first watch poll they trigger), timed from the end of the previous step
-//! to the end of this one. The driver below does that I/O as the host's `act` does, through the
-//! public adapter and `std::fs`, and polls the transcript's watch again (at most 8 MiB a poll, as
-//! the host does) until it is read to its end.
+//! (the file reads and finds, and the first watch poll they trigger), timed from the end of the
+//! previous step to the end of this one. The driver below does that I/O as the host's `act` does,
+//! through the public adapter and `std::fs`, and polls the transcript's watch again (at most
+//! 8 MiB a poll, as the host does) until it is read to its end.
 //!
 //! - `replay/*_step`: the slowest single step of one whole replay (time per iteration = that
 //!   step's time).

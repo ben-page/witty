@@ -12,20 +12,18 @@
 //! # Host contract
 //!
 //! - `Read` of a file answers `FileRead` with its bytes; a file larger than the read's `max_bytes`
-//!   or than 64 MiB answers `FileMissing`. `Read` of a directory answers `FileRead` with its
-//!   UTF-8 entry names, sorted, one per line (`\n`-separated, one level, no `.`/`..`; the last
-//!   names are dropped past the cap). A missing or unreadable path, a symlink, and anything but a
-//!   regular file or folder answer `FileMissing`: reads never follow a symlink in the last
-//!   component nor wait on a FIFO (the path is opened once, `O_NOFOLLOW | O_NONBLOCK`, and
-//!   checked by `fstat`).
+//!   or than 64 MiB answers `FileMissing`. A missing or unreadable path, a symlink, a folder and
+//!   anything but a regular file answer `FileMissing`: folders are never listed, and reads never
+//!   follow a symlink in the last component nor wait on a FIFO (the path is opened once,
+//!   `O_NOFOLLOW | O_NONBLOCK`, and checked by `fstat`).
 //! - `Find` answers `Found` with the regular files named `file_name` in the folders directly
 //!   inside `root`, as `<root>/<folder>/<file_name>` on the normalised root, sorted by folder.
 //!   At most 16,384 of `root`'s entries are read and 8 files named; a cut is logged at `debug`.
-//!   `root` is opened once without following a symlink or waiting on a FIFO and must be a
-//!   folder; each folder is opened without following a symlink, and a symlinked file, a FIFO or
-//!   a folder named `file_name` is never found. A `root` that cannot be searched, or a
-//!   `file_name` that is not one component, finds nothing. `root` and `file_name` are echoed as
-//!   asked.
+//!   `root` is opened once without following a symlink in its last component or waiting on a
+//!   FIFO and must be a folder; each folder is opened without following a symlink, and a
+//!   symlinked file, a FIFO or a folder named `file_name` is never found. A `root` that cannot
+//!   be searched, or a `file_name` that is not one component, finds nothing. `root` and
+//!   `file_name` are echoed as asked.
 //! - Reads, watches and finds are confined to the adapter's `file_roots` (read and normalised
 //!   once at registration, compared lexically by component): outside them a `Read` answers
 //!   `FileMissing`, a `Watch` is not started and a `Find` finds nothing.

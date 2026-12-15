@@ -80,7 +80,7 @@ impl ClaudeCodeAdapter {
 /// The folder name Claude Code gives a working folder under `projects/`.
 ///
 /// `None` when the name would be over 200 characters: Claude truncates and hashes those, and the
-/// monitor finds the transcript from the folder listing instead of guessing.
+/// monitor finds the transcript with a `Find` in every `projects/*` folder instead of guessing.
 ///
 /// Each character that is not an ASCII letter or digit becomes one `-` per UTF-16 unit, as
 /// Claude's JavaScript `replace(/[^a-zA-Z0-9]/g, "-")` does; for ASCII that is one per byte.

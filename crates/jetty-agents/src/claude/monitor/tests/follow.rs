@@ -1,35 +1,6 @@
 use super::*;
 
 #[test]
-fn transcript_found_by_listing_fallback() {
-    let (mut m, _) = start(Detection::ByProcess, Some(claude(42)));
-    m.handle(file(PIDFILE, &pidfile("s-1", "")));
-    let projects = "/home/u/.claude/projects";
-    assert_eq!(
-        m.handle(AgentInput::FileMissing { path: DIR.into() }),
-        vec![read(projects)]
-    );
-    assert_eq!(
-        m.handle(file(projects, b"a\n-w-p\n..\nb\n")),
-        vec![read("/home/u/.claude/projects/a")]
-    );
-    assert_eq!(
-        m.handle(file("/home/u/.claude/projects/a", b"x.jsonl\n")),
-        vec![read("/home/u/.claude/projects/b")]
-    );
-    assert_eq!(
-        m.handle(file("/home/u/.claude/projects/b", b"s-1.jsonl\n")),
-        vec![watch("/home/u/.claude/projects/b/s-1.jsonl")]
-    );
-
-    // Found nowhere: the new session's file will appear in the encoded folder.
-    let (mut m, _) = start(Detection::ByProcess, Some(claude(42)));
-    m.handle(file(PIDFILE, &pidfile("s-1", "")));
-    m.handle(file(DIR, b""));
-    assert_eq!(m.handle(file(projects, b"-w-p\n")), vec![watch(T1)]);
-}
-
-#[test]
 fn foreground_claude_starts_pidfile_reads() {
     let (mut m, first) = start(Detection::ByProfile, None);
     assert_eq!(first, Vec::new());
@@ -55,7 +26,7 @@ fn an_unnamed_process_is_followed_while_its_session_file_exists() {
     let named = r#"{"pid":42,"procStart":"9","sessionId":"s-1","cwd":"/w/p"}"#;
     assert_eq!(
         m.handle(file(PIDFILE, named.as_bytes())),
-        vec![session("s-1"), read(DIR)]
+        vec![session("s-1"), find("s-1")]
     );
     assert_eq!(m.handle(AgentInput::Tick), vec![read(PIDFILE)]);
 

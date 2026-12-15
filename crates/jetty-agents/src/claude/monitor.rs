@@ -3,16 +3,16 @@
 //! - The process in the foreground (detection by process, profile or hook, never by status app
 //!   alone) has its pidfile read at once and again on every tick, while its name says it is a
 //!   claude or its pidfile exists; a pidfile whose `procStart` is not the process's start is a
-//!   reused pid's and ignored. The pidfile names the session; its transcript is `projects/<encoded cwd>/<id>.jsonl` when that folder lists it,
-//!   else it is looked for in every `projects/*` folder, else it is watched in the encoded folder
-//!   until it appears.
+//!   reused pid's and ignored. The pidfile names the session; its transcript is found with one
+//!   `Find` of `<id>.jsonl` in the `projects/*` folders: the encoded cwd's folder's when it holds
+//!   one, else the first found, else it is watched in the encoded folder until it appears. Folders
+//!   are never listed.
 //! - A `SessionStart` hook names the session and its transcript. Every watched path must lie
 //!   inside `<config_dir>/projects` after lexical normalisation, and session ids must be safe file
 //!   stems; a monitor detected by status app alone never reads or watches anything.
 //! - The watched transcript is the activity source. Bash hook events count only while no
 //!   transcript is watched: the transcript has the times and the output.
 
-use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
 
 use jetty_core::{
@@ -26,12 +26,8 @@ use super::transcript::{TranscriptParser, exit_code};
 use super::{encode_project_dir, is_claude_process, is_safe_session_id};
 use crate::paths::lexical;
 
-/// Most `projects/*` folders listed when looking for a transcript.
-const MAX_SCAN_DIRS: usize = 1024;
 /// Most bytes a pidfile read asks for: the file holds a pid, a session id and a few fields.
 const PIDFILE_MAX_BYTES: usize = 16 * 1024;
-/// Most bytes a folder listing read asks for (a project folder holds one transcript per session).
-const LISTING_MAX_BYTES: usize = 4 * 1024 * 1024;
 /// Pidfile reads to wait before looking for an unfound transcript again (about 30 s).
 const RETRY_READS: u32 = 15;
 
@@ -51,22 +47,6 @@ impl Paths {
             projects,
         })
     }
-}
-
-/// Where the transcript search stands; each state waits for one listing.
-enum Search {
-    Idle,
-    /// Listing the encoded-cwd folder.
-    Encoded {
-        dir: String,
-    },
-    /// Listing `projects/`.
-    Projects,
-    /// Listing the `projects/*` folders one at a time.
-    Dirs {
-        current: String,
-        rest: VecDeque<String>,
-    },
 }
 
 /// The process whose pidfile a monitor reads.
@@ -93,7 +73,9 @@ pub(crate) struct ClaudeMonitor {
     pidfile_session: Option<AgentSessionId>,
     session: Option<AgentSessionId>,
     cwd: Option<String>,
-    search: Search,
+    /// The file name the pending `Find` asked for (`<id>.jsonl`); only its answer is acted on.
+    finding: Option<String>,
+    /// Unchanged pidfile reads left before an unfound transcript is looked for again.
     retry_in: u32,
     watched: Option<String>,
     parser: TranscriptParser,
@@ -121,7 +103,7 @@ impl ClaudeMonitor {
             pidfile_session: None,
             session: None,
             cwd: cx.cwd,
-            search: Search::Idle,
+            finding: None,
             retry_in: 0,
             watched: None,
             parser: TranscriptParser::new(),
@@ -136,7 +118,7 @@ impl ClaudeMonitor {
         (m, out)
     }
 
-    /// Whether this monitor may ask for pidfiles and listings: a status app alone is not enough
+    /// Whether this monitor may ask for pidfiles and finds: a status app alone is not enough
     /// (any program can print OSC 7501, even over ssh); a hook comes from a local process.
     fn reads_allowed(&self) -> bool {
         matches!(
@@ -224,7 +206,7 @@ impl ClaudeMonitor {
         let changed = self.pidfile_session.as_ref() != Some(&id);
         let search = if self.session.as_ref() == Some(&id) {
             self.pidfile_session = Some(id);
-            let idle = self.watched.is_none() && matches!(self.search, Search::Idle);
+            let idle = self.watched.is_none() && self.finding.is_none();
             if idle && self.retry_in > 0 {
                 self.retry_in -= 1;
             }
@@ -256,7 +238,7 @@ impl ClaudeMonitor {
         }
         self.parser = TranscriptParser::new();
         self.transcript_name = None;
-        self.search = Search::Idle;
+        self.finding = None;
         self.retry_in = 0;
         out.push(AgentOutput::Session(id.clone()));
         self.session = Some(id);
@@ -267,81 +249,50 @@ impl ClaudeMonitor {
         path_str(&self.paths.as_ref()?.projects.join(enc))
     }
 
+    /// Asks the host for the session's transcript in every `projects/*` folder.
     fn start_search(&mut self, out: &mut Vec<AgentOutput>) {
-        if !self.reads_allowed() || self.session.is_none() {
+        if !self.reads_allowed() {
             return;
         }
-        match self.encoded_dir() {
-            Some(dir) => {
-                out.push(AgentOutput::Read {
-                    path: dir.clone(),
-                    max_bytes: LISTING_MAX_BYTES,
-                });
-                self.search = Search::Encoded { dir };
-            }
-            None => self.scan_projects(out),
-        }
-    }
-
-    fn scan_projects(&mut self, out: &mut Vec<AgentOutput>) {
-        if let Some(paths) = &self.paths {
-            out.push(AgentOutput::Read {
-                path: paths.projects_str.clone(),
-                max_bytes: LISTING_MAX_BYTES,
-            });
-            self.search = Search::Projects;
-        }
-    }
-
-    /// The answer to a listing; `bytes` is `None` when the folder is missing.
-    fn on_listing(&mut self, path: &str, bytes: Option<&[u8]>, out: &mut Vec<AgentOutput>) {
-        let Some(file) = self.session.as_ref().map(|s| format!("{s}.jsonl")) else {
+        let (Some(paths), Some(id)) = (&self.paths, &self.session) else {
             return;
         };
-        let lists = |dir: &str| {
-            bytes
-                .is_some_and(|b| entries(b).any(|n| n == file))
-                .then(|| format!("{dir}/{file}"))
-        };
-        match std::mem::replace(&mut self.search, Search::Idle) {
-            Search::Encoded { dir } if dir == path => match lists(&dir) {
-                Some(t) => self.watch_transcript(&t, out),
-                None => self.scan_projects(out),
-            },
-            Search::Projects if self.paths.as_ref().is_some_and(|p| p.projects_str == path) => {
-                let encoded = self.cwd.as_deref().and_then(encode_project_dir);
-                let rest = bytes.map_or_else(VecDeque::new, |b| {
-                    entries(b)
-                        .filter(|n| is_dir_name(n) && Some(*n) != encoded.as_deref())
-                        .take(MAX_SCAN_DIRS)
-                        .map(|n| format!("{path}/{n}"))
-                        .collect()
-                });
-                self.next_dir(rest, out);
-            }
-            Search::Dirs { current, rest } if current == path => match lists(&current) {
-                Some(t) => self.watch_transcript(&t, out),
-                None => self.next_dir(rest, out),
-            },
-            other => self.search = other,
-        }
+        let file_name = format!("{id}.jsonl");
+        out.push(AgentOutput::Find {
+            root: paths.projects_str.clone(),
+            file_name: file_name.clone(),
+        });
+        self.finding = Some(file_name);
     }
 
-    fn next_dir(&mut self, mut rest: VecDeque<String>, out: &mut Vec<AgentOutput>) {
-        if let Some(current) = rest.pop_front() {
-            out.push(AgentOutput::Read {
-                path: current.clone(),
-                max_bytes: LISTING_MAX_BYTES,
-            });
-            self.search = Search::Dirs { current, rest };
+    /// The answer to a `Find`, acted on only if it answers the pending one. Of the paths inside
+    /// the projects folder, the encoded folder's is watched, else the first; with none, the
+    /// encoded target is watched until it appears, or, when the cwd cannot be encoded, the Find
+    /// is asked again after [`RETRY_READS`] pidfile reads.
+    fn on_found(
+        &mut self,
+        root: &str,
+        file_name: &str,
+        paths: &[String],
+        out: &mut Vec<AgentOutput>,
+    ) {
+        let Some(projects) = self.paths.as_ref() else {
+            return;
+        };
+        if root != projects.projects_str || self.finding.as_deref() != Some(file_name) {
             return;
         }
-        // Found nowhere: a new session's transcript appears in the encoded folder.
-        let target = self
-            .encoded_dir()
-            .zip(self.session.as_ref())
-            .map(|(dir, id)| format!("{dir}/{id}.jsonl"));
-        match target {
+        self.finding = None;
+        let found: Vec<String> = paths
+            .iter()
+            .filter_map(|p| inside(&projects.projects, p))
+            .collect();
+        let target = self.encoded_dir().map(|dir| format!("{dir}/{file_name}"));
+        let pick = match target {
+            Some(t) if found.is_empty() || found.contains(&t) => Some(t),
+            _ => found.into_iter().next(),
+        };
+        match pick {
             Some(t) => self.watch_transcript(&t, out),
             None => self.retry_in = RETRY_READS,
         }
@@ -350,7 +301,7 @@ impl ClaudeMonitor {
     /// Watches `path` from its start. Every watch passes here: refused, and logged, unless reads
     /// are allowed and `path` lies inside the projects folder.
     fn watch_transcript(&mut self, path: &str, out: &mut Vec<AgentOutput>) {
-        self.search = Search::Idle;
+        self.finding = None;
         if !self.reads_allowed() {
             return;
         }
@@ -437,20 +388,17 @@ impl AgentMonitor for ClaudeMonitor {
             AgentInput::Foreground(Some(p)) => self.follow(&p, &mut out),
             AgentInput::Foreground(None) => self.unfollow(),
             AgentInput::Tick => self.request_pidfile(&mut out),
+            // The pidfile is the only file read: any other answer is not this monitor's.
             AgentInput::FileRead { path, bytes } => {
                 if self.is_pending_pidfile(&path) {
                     self.pidfile_pending = false;
                     self.on_pidfile(&bytes, &mut out);
-                } else {
-                    self.on_listing(&path, Some(&bytes), &mut out);
                 }
             }
             AgentInput::FileMissing { path } => {
                 if self.is_pending_pidfile(&path) {
                     self.pidfile_pending = false;
                     self.on_pidfile_missing();
-                } else {
-                    self.on_listing(&path, None, &mut out);
                 }
             }
             AgentInput::FileAppended { path, bytes } => {
@@ -465,8 +413,11 @@ impl AgentMonitor for ClaudeMonitor {
                 }
             }
             AgentInput::Hook { json } => self.on_hook(&json, &mut out),
-            // The monitor asks for no Find yet.
-            AgentInput::Found { .. } => {}
+            AgentInput::Found {
+                root,
+                file_name,
+                paths,
+            } => self.on_found(&root, &file_name, &paths, &mut out),
         }
         out
     }
@@ -502,19 +453,6 @@ fn hook_activity(h: HookPayload) -> Option<ActivityEvent> {
             }
         }
     })
-}
-
-/// The entry names in a directory listing (UTF-8 lines).
-fn entries(bytes: &[u8]) -> impl Iterator<Item = &str> {
-    bytes
-        .split(|&b| b == b'\n')
-        .filter_map(|l| std::str::from_utf8(l).ok())
-        .map(|l| l.strip_suffix('\r').unwrap_or(l))
-}
-
-/// Whether a listing entry can name a `projects/*` folder.
-fn is_dir_name(n: &str) -> bool {
-    !n.is_empty() && n != "." && n != ".." && !n.contains(['/', '\\', '\0'])
 }
 
 fn path_str(p: &Path) -> Option<String> {

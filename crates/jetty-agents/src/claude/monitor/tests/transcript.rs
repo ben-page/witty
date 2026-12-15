@@ -40,7 +40,7 @@ fn session_switch_resets_activity() {
 
     assert_eq!(m.handle(AgentInput::Tick), vec![read(PIDFILE)]);
     let mut outs = m.handle(file(PIDFILE, &pidfile("s-2", "fixing")));
-    outs.extend(m.handle(file(DIR, b"s-1.jsonl\ns-2.jsonl\n")));
+    outs.extend(m.handle(found_for(PROJECTS, "s-2", &[T2])));
     let pos = |o: &AgentOutput| outs.iter().position(|x| x == o).unwrap();
     assert!(
         pos(&AgentOutput::ActivityReset) < pos(&unwatch(T1)),
@@ -54,4 +54,97 @@ fn session_switch_resets_activity() {
         bytes: BASH.to_vec(),
     };
     assert_eq!(m.handle(late), Vec::new());
+}
+
+/// A monitor that asked `find("s-1")` and has no answer yet.
+fn finding_s1() -> Box<dyn AgentMonitor> {
+    let (mut m, _) = start(Detection::ByProcess, Some(claude(42)));
+    assert_eq!(
+        m.handle(file(PIDFILE, &pidfile("s-1", ""))),
+        vec![session("s-1"), find("s-1")]
+    );
+    m
+}
+
+/// The transcript is where the Find found it, even outside the encoded folder; a folder's read
+/// or a missing path that is not the pidfile changes nothing.
+#[test]
+fn transcript_found_by_find() {
+    let mut m = finding_s1();
+    assert_eq!(m.handle(file(DIR, b"s-1.jsonl\n")), Vec::new());
+    assert_eq!(
+        m.handle(AgentInput::FileMissing { path: DIR.into() }),
+        Vec::new()
+    );
+    let b = "/home/u/.claude/projects/b/s-1.jsonl";
+    assert_eq!(m.handle(found(&[b])), vec![watch(b)]);
+}
+
+#[test]
+fn the_encoded_folder_wins_when_two_hold_the_session() {
+    let mut m = finding_s1();
+    assert_eq!(
+        m.handle(found(&["/home/u/.claude/projects/a/s-1.jsonl", T1])),
+        vec![watch(T1)]
+    );
+}
+
+/// Found nowhere: a new session's transcript appears in the encoded folder, so it is watched
+/// there until it does.
+#[test]
+fn found_nowhere_watches_the_encoded_target() {
+    let mut m = finding_s1();
+    assert_eq!(m.handle(found(&[])), vec![watch(T1)]);
+}
+
+/// A cwd too long to encode has no target to wait at: the Find is asked again after 15 pidfile
+/// reads (about 30 s).
+#[test]
+fn found_nowhere_with_a_long_cwd_finds_again_after_15_pidfile_reads() {
+    let cwd = format!("/{}", "a".repeat(249));
+    assert_eq!(cwd.len(), 250);
+    let pidfile = format!(r#"{{"pid":42,"sessionId":"s-1","cwd":"{cwd}"}}"#).into_bytes();
+    let (mut m, _) = start(Detection::ByProcess, Some(claude(42)));
+    assert_eq!(
+        m.handle(file(PIDFILE, &pidfile)),
+        vec![session("s-1"), find("s-1")]
+    );
+    assert_eq!(m.handle(found(&[])), Vec::new());
+    for n in 1..=14 {
+        assert_eq!(m.handle(AgentInput::Tick), vec![read(PIDFILE)], "{n}");
+        assert_eq!(m.handle(file(PIDFILE, &pidfile)), Vec::new(), "read {n}");
+    }
+    m.handle(AgentInput::Tick);
+    assert_eq!(m.handle(file(PIDFILE, &pidfile)), vec![find("s-1")]);
+}
+
+/// An answer for the session before a switch, or for another root, is not this Find's.
+#[test]
+fn a_stale_found_is_ignored() {
+    let mut m = finding_s1();
+    m.handle(AgentInput::Tick);
+    assert_eq!(
+        m.handle(file(PIDFILE, &pidfile("s-2", ""))),
+        vec![AgentOutput::ActivityReset, session("s-2"), find("s-2")]
+    );
+    assert_eq!(m.handle(found(&[T1])), Vec::new(), "the old session's");
+    assert_eq!(
+        m.handle(found_for("/home/u/.other/projects", "s-2", &[T2])),
+        Vec::new(),
+        "another root's"
+    );
+    assert_eq!(m.handle(found_for(PROJECTS, "s-2", &[T2])), vec![watch(T2)]);
+}
+
+/// The host's paths are checked as a hook's are: outside the projects folder they count as none.
+#[test]
+fn a_found_path_outside_projects_is_not_watched() {
+    let mut m = finding_s1();
+    assert_eq!(
+        m.handle(found(&[
+            "/etc/s-1.jsonl",
+            "/home/u/.claude/projects/../x/s-1.jsonl"
+        ])),
+        vec![watch(T1)]
+    );
 }

@@ -7,13 +7,14 @@ use std::path::{Path, PathBuf};
 
 use crate::paths::lexical;
 use jetty_core::AgentInput;
-use jetty_platform::{file_identity, open_read_no_follow, open_read_nonblocking, utf8_entry_names};
+use jetty_platform::{file_identity, open_read_no_follow, open_read_nonblocking};
 
 mod find;
 
 pub(crate) use find::find_at;
 
-/// Most bytes a `Read` answers with: a longer file is cut, a longer listing loses its last names.
+/// Most bytes a read returns: [`read_capped`] cuts a longer file, and a monitor's `Read` answers
+/// `FileMissing` for one.
 pub(crate) const MAX_READ: u64 = 64 * 1024 * 1024;
 /// Most new bytes one poll of a watch delivers; the rest follows on the next polls, so a large
 /// transcript is caught up without one huge buffer.
@@ -71,25 +72,16 @@ pub(crate) fn confine(roots: &[PathBuf], path: &str) -> Option<PathBuf> {
     roots.iter().any(|r| norm.starts_with(r)).then_some(norm)
 }
 
-/// Answers [`AgentOutput::Read`](jetty_core::AgentOutput::Read): a file's bytes, a folder's
-/// sorted entry names one per line, or `FileMissing` for anything else (missing, unreadable, a
-/// symlink, not a regular file or folder, a file larger than the read's cap). The cap is the
-/// monitor's `max_bytes` or [`MAX_READ`], whichever is smaller; a folder's listing loses its last
-/// names instead. The path is opened once, without following a symlink and without waiting on a
-/// FIFO, and what was opened is what is read.
+/// Answers [`AgentOutput::Read`](jetty_core::AgentOutput::Read): a file's bytes, or
+/// `FileMissing` for anything else (missing, unreadable, a symlink, a folder, not a regular file,
+/// a file larger than the read's cap). Folders are never listed. The cap is the monitor's
+/// `max_bytes` or [`MAX_READ`], whichever is smaller. The path is opened once, without following
+/// a symlink and without waiting on a FIFO, and what was opened is what is read.
 /// Opened at `open`, which is the path asked for or its normalised form; the answer names `path`,
 /// what the monitor asked for.
 pub(crate) fn read_at(open: &Path, path: &str, max_bytes: usize) -> AgentInput {
     let cap = (max_bytes as u64).min(MAX_READ);
-    let bytes = open_nonblocking(open, Symlink::Refuse).and_then(|(file, meta)| {
-        if meta.is_dir() {
-            list(file, cap)
-        } else if meta.is_file() {
-            read_within(file, cap)
-        } else {
-            Err(io::Error::from(io::ErrorKind::InvalidInput))
-        }
-    });
+    let bytes = open_regular(open, Symlink::Refuse).and_then(|(file, _)| read_within(file, cap));
     match bytes {
         Ok(bytes) => AgentInput::FileRead {
             path: path.to_owned(),
@@ -115,27 +107,6 @@ fn read_within(file: File, cap: u64) -> io::Result<Vec<u8>> {
         return Err(io::Error::from(io::ErrorKind::InvalidInput));
     }
     Ok(bytes)
-}
-
-/// The UTF-8 entry names of the open folder `dir`, sorted, `\n`-separated, at most `cap` bytes.
-fn list(dir: File, cap: u64) -> io::Result<Vec<u8>> {
-    let mut names: Vec<String> = utf8_entry_names(dir)?
-        .into_iter()
-        .filter(|n| !n.contains('\n'))
-        .collect();
-    names.sort_unstable();
-    let mut out = Vec::new();
-    for n in names {
-        let need = n.len() + usize::from(!out.is_empty());
-        if (out.len() + need) as u64 > cap {
-            break;
-        }
-        if !out.is_empty() {
-            out.push(b'\n');
-        }
-        out.extend_from_slice(n.as_bytes());
-    }
-    Ok(out)
 }
 
 /// Where a watch stands in the file it last saw.
@@ -288,17 +259,6 @@ pub(crate) mod tests {
             matches!(read_cap(&big, usize::MAX), AgentInput::FileRead { bytes, .. } if bytes.len() as u64 == MAX_READ),
             "a file at the host's cap is read"
         );
-        fs::write(dir.path().join("name-b"), "").unwrap();
-        fs::write(dir.path().join("name-a"), "").unwrap();
-        let listing = s(dir.path());
-        assert_eq!(
-            read_cap(&listing, 9),
-            AgentInput::FileRead {
-                path: listing,
-                bytes: b"big\nempty".to_vec()
-            },
-            "a listing loses its last names"
-        );
     }
 
     fn watch(path: String) -> Watch {
@@ -363,18 +323,9 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn read_answers_files_sorted_listings_and_missing() {
+    fn read_answers_files_and_missing() {
         let dir = tempfile::tempdir().unwrap();
-        fs::write(dir.path().join("b"), "B").unwrap();
         fs::write(dir.path().join("a"), "A").unwrap();
-        fs::create_dir(dir.path().join("c")).unwrap();
-        assert_eq!(
-            read(&s(dir.path())),
-            AgentInput::FileRead {
-                path: s(dir.path()),
-                bytes: b"a\nb\nc".to_vec()
-            }
-        );
         let a = s(&dir.path().join("a"));
         assert_eq!(
             read(&a),
@@ -385,6 +336,20 @@ pub(crate) mod tests {
         );
         let missing = s(&dir.path().join("none"));
         assert_eq!(read(&missing), AgentInput::FileMissing { path: missing });
+    }
+
+    /// A folder is never listed (ADR 0019): its read answers `FileMissing`, whatever the cap.
+    #[test]
+    fn a_folder_read_is_missing() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::write(dir.path().join("a"), "A").unwrap();
+        fs::create_dir(dir.path().join("b")).unwrap();
+        let folder = s(dir.path());
+        let missing = AgentInput::FileMissing {
+            path: folder.clone(),
+        };
+        assert_eq!(read(&folder), missing);
+        assert_eq!(read_at(dir.path(), &folder, 64), missing, "a small cap");
     }
 
     /// Makes a FIFO at `path`.
