@@ -179,6 +179,22 @@ fn a_command_is_blamed_on_a_terminal_only_if_its_window_can_reach_it() {
         "window 1 cannot reach it"
     );
     assert!(!r.terminals.is_stopped(term), "its terminal is not stopped");
+
+    // So is a link request from that window.
+    let (mut r, term, _ga, _gb) = setup();
+    let link = RouterMsg::FromClient(
+        WindowId::from(1),
+        ClientMsg::LinkAt {
+            term: WireId::from(term.get()),
+            request: 7,
+            at: jetty_protocol::Pos::default(),
+        },
+    );
+    assert!(
+        !r.contain(blamed(&link), &*panicked),
+        "window 1 cannot reach it"
+    );
+    assert!(!r.terminals.is_stopped(term), "its terminal is not stopped");
 }
 
 /// A command that names a terminal in any workspace by design (a row's
