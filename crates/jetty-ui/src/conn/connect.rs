@@ -92,8 +92,14 @@ pub fn connect_or_start_server(
 /// until `wait` has gone by in the waits between tries, each made with
 /// `sleep`. When `req.start` is [`ServerStart::Never`] it starts nothing and
 /// tries again until [`AWAIT_SERVER`] has gone by; [`ServerStart::IfSocketGone`]
-/// does too, until a try finds no socket file ([`await_or_start`]).
-pub(super) fn connect_or_start_at(
+/// does too, until a try finds no socket file (`await_or_start`).
+///
+/// Public for `tests/e2e`, which connects at a path of its own; not API.
+///
+/// # Errors
+/// As [`connect_or_start_server`].
+#[doc(hidden)]
+pub fn connect_or_start_at(
     path: &Path,
     start: impl FnOnce() -> io::Result<()>,
     wait: Duration,

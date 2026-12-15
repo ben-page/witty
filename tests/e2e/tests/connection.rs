@@ -1,17 +1,25 @@
 //! `jetty-ui`'s connection against a real server: the handshake, messages
-//! both ways, the `Sync` barrier, and the end of a connection.
+//! both ways, the `Sync` barrier, the end of a connection, and the connect
+//! that follows a handshake an exiting server cut.
 
-use std::os::unix::net::UnixListener;
+use std::io;
+use std::net::Shutdown;
+use std::os::unix::net::{UnixListener, UnixStream};
+use std::path::Path;
+use std::sync::Arc;
 use std::thread;
 use std::time::Duration;
 
-use jetty_e2e::{Server, connect, connect_to, wait_end, wait_for, wait_until};
+use jetty_e2e::{
+    LIVENESS, Server, connect, connect_to, runtime_folder, wait_end, wait_for, wait_until,
+};
 use jetty_protocol::{
-    AttachTo, ClientMsg, FrameReader, PROTO_VERSION, Pos, ScreenView, ServerMsg, SpanKind,
-    TerminalId, WireText, WorkspaceView, write_msg,
+    AttachTo, ClientEnv, ClientMsg, FrameReader, PROTO_VERSION, Pos, ScreenView, ServerMsg,
+    SpanKind, TerminalId, WireText, WorkspaceView, write_msg,
 };
 use jetty_pty::testing::TerminalScript;
-use jetty_ui::{ConnState, Connection, Incoming};
+use jetty_ui::latency::FrameStamps;
+use jetty_ui::{ConnState, ConnectRequest, Connection, Incoming, ServerStart, connect_or_start_at};
 
 /// The focused terminal of `w`'s active tab, once it has one.
 fn focused(w: &WorkspaceView) -> Option<TerminalId> {
@@ -282,4 +290,113 @@ fn a_server_of_another_protocol_version_is_refused_with_its_reason() {
         }
     );
     assert_eq!(conn.proto(), None);
+}
+
+/// A window's connection to a server, held by the test between the two: nothing passes, in either direction, until
+/// [`let_go`](Self::let_go). Dropping it closes both sides and joins its threads.
+struct Relay {
+    window: Arc<UnixStream>,
+    server: Arc<UnixStream>,
+    /// One for each direction, once let go.
+    passing: Vec<thread::JoinHandle<()>>,
+}
+
+impl Relay {
+    /// Takes the window that already connected to `listener` (so the accept does not wait), and connects on to the
+    /// server at `server`.
+    fn hold(listener: &UnixListener, server: &Path) -> Self {
+        let (window, _) = listener.accept().expect("accept the window");
+        let server = UnixStream::connect(server).expect("connect on to the server");
+        Self {
+            window: Arc::new(window),
+            server: Arc::new(server),
+            passing: Vec::new(),
+        }
+    }
+
+    /// Passes everything on from here, what waited first, and each side's hang-up to the other.
+    fn let_go(&mut self) {
+        for (from, to) in [(&self.window, &self.server), (&self.server, &self.window)] {
+            let (from, to) = (Arc::clone(from), Arc::clone(to));
+            self.passing.push(thread::spawn(move || {
+                // An error is a side that hung up with bytes unread: an end like any other.
+                let _ = io::copy(&mut &*from, &mut &*to);
+                let _ = to.shutdown(Shutdown::Write);
+            }));
+        }
+    }
+}
+
+impl Drop for Relay {
+    fn drop(&mut self) {
+        // Ends a copy still blocked on either side.
+        let _ = self.window.shutdown(Shutdown::Both);
+        let _ = self.server.shutdown(Shutdown::Both);
+        for t in self.passing.drain(..) {
+            let _ = t.join();
+        }
+    }
+}
+
+/// A server that decided to exit answers a window's `Hello` with no `Welcome`: it hangs up. The window's connection
+/// then ends [`ConnState::ServerGone`] with no protocol version, which is what the window retries with
+/// [`ServerStart::IfSocketGone`] (#655); as the server removed its socket file, that connect starts the next server.
+#[test]
+fn a_window_cut_by_an_exiting_server_starts_the_next_one() {
+    let runtime = runtime_folder();
+    let server = Server::start_in(Arc::clone(&runtime));
+    let socket = server.socket().to_owned();
+    let dir = tempfile::tempdir().expect("a temporary folder");
+    let between = dir.path().join("relay.sock");
+    let listener = UnixListener::bind(&between).expect("listen");
+    let held = connect_to(&between, AttachTo::Default);
+    let mut relay = Relay::hold(&listener, &socket);
+
+    // The server accepts in order: once it welcomed this window, it has accepted the held one, whose `Hello` is in
+    // the relay.
+    let (quitting, _) = attached(&server);
+    quitting.send(ClientMsg::QuitAll);
+    let (_, end) = wait_end(&quitting);
+    assert_eq!(end, ConnState::Closed);
+    assert!(quitting.server_exiting(), "the server said it exits");
+    wait_until("the server's socket file is gone", || !socket.exists());
+    assert_eq!(held.state(), ConnState::Connecting, "nothing answered yet");
+
+    relay.let_go();
+    let (msgs, end) = wait_end(&held);
+    assert_eq!(end, ConnState::ServerGone);
+    assert_eq!(held.proto(), None, "cut before its `Welcome`");
+    assert_eq!(msgs, [], "the server said nothing");
+
+    let mut starts = 0;
+    let mut next = None;
+    let conn = connect_or_start_at(
+        &socket,
+        || {
+            starts += 1;
+            next = Some(Server::start_in(runtime));
+            Ok(())
+        },
+        LIVENESS,
+        &mut thread::sleep,
+        ConnectRequest {
+            attach: held.attach().clone(),
+            launch: None,
+            env: ClientEnv::default(),
+            repaint: Box::new(|| {}),
+            trace: Arc::new(FrameStamps::new(false)),
+            start: ServerStart::IfSocketGone,
+        },
+    )
+    .expect("connect to the next server");
+    assert_eq!(starts, 1, "it started one server");
+    let next = next.expect("the start ran");
+    let term = wait_for(
+        &conn,
+        "a workspace view with a terminal",
+        workspace_terminal,
+    );
+    assert_eq!(conn.state(), ConnState::Ready);
+    // The next server's own terminal, not one of the server that exited.
+    let _ = script(&next, term);
 }

@@ -97,6 +97,8 @@ use jetty_protocol::{AttachTo, ClientEnv, ClientMsg, LaunchSpec, ServerMsg};
 
 use crate::latency::FrameStamps;
 
+#[doc(hidden)]
+pub use connect::connect_or_start_at;
 pub use connect::over_socket;
 pub use connect::{AWAIT_SERVER, Connect, ConnectRequest, ServerStart, connect_or_start_server};
 pub use error::UiError;
@@ -194,8 +196,12 @@ impl Connection {
     }
 
     /// What this connection's `Attach` asked for (after
-    /// [`connect_or_start_server`] chose it).
-    pub(crate) fn attach(&self) -> &AttachTo {
+    /// [`connect_or_start_server`] chose it): what a retry asks for again.
+    ///
+    /// Public for `tests/e2e`, which retries as the window does; not API.
+    #[doc(hidden)]
+    #[must_use]
+    pub fn attach(&self) -> &AttachTo {
         &self.attach
     }
 

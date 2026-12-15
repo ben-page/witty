@@ -182,6 +182,9 @@ pub use conn::{
 pub use app::HeadlessPorts;
 #[doc(hidden)]
 pub use conn::Peer;
+// The connect at a given path, for `tests/e2e`: not API.
+#[doc(hidden)]
+pub use conn::connect_or_start_at;
 pub use device_loss::WindowFailure;
 pub use gpu::{GpuPower, PowerSource};
 pub use handoff::{Handoff, PreConnected, hand_off, handoff_request};

@@ -35,7 +35,11 @@ pub const LIVENESS: Duration = Duration::from_secs(20);
 /// synchronisation point.
 const POLL: Duration = Duration::from_millis(5);
 
-/// A real server on scripted terminals, listening on a socket in its own
+/// How long a server waits for a connection's whole handshake: longer than any test runs, so a handshake a test
+/// holds ends by what the test does, never by the server's own deadline.
+const HANDSHAKE_WAIT: Duration = Duration::from_secs(600);
+
+/// A real server on scripted terminals, listening on a socket in a
 /// temporary runtime folder. Dropping it ends the server and waits for it.
 pub struct Server {
     socket: PathBuf,
@@ -44,29 +48,38 @@ pub struct Server {
     done: Receiver<Result<Served, ServerError>>,
     /// The server's thread, joined once it has ended.
     thread: Option<thread::JoinHandle<()>>,
-    /// Removed after the server returned (fields drop after [`Drop::drop`]).
-    _runtime: TempDir,
+    /// Removed with the last server in it, after that server returned (fields drop after [`Drop::drop`]).
+    _runtime: Arc<TempDir>,
 }
 
 impl Server {
-    /// Starts [`run_with_shutdown`] with [`ServerConfig::for_tests`] on a
-    /// thread of its own. It is listening when this returns: a connect
-    /// waits in the socket's backlog until the server accepts it.
+    /// [`Self::start_in`] a runtime folder of its own ([`runtime_folder`]).
     ///
     /// # Panics
-    /// The runtime folder, the socket or the server's thread cannot be set up.
+    /// As [`runtime_folder`] and [`Self::start_in`].
     #[must_use]
     pub fn start() -> Self {
-        let runtime = tempfile::Builder::new()
-            .permissions(std::os::unix::fs::PermissionsExt::from_mode(0o700))
-            .tempdir()
-            .expect("a temporary runtime folder");
+        Self::start_in(runtime_folder())
+    }
+
+    /// Starts [`run_with_shutdown`] with [`ServerConfig::for_tests`] on a
+    /// thread of its own, its socket in `runtime`: a server started where
+    /// an earlier one exited listens at the same path. It is listening when
+    /// this returns: a connect waits in the socket's backlog until the
+    /// server accepts it. Its wait for a connection's handshake outlasts
+    /// any test (`HANDSHAKE_WAIT`).
+    ///
+    /// # Panics
+    /// The socket (another server listens at it) or the server's thread cannot be set up.
+    #[must_use]
+    pub fn start_in(runtime: Arc<TempDir>) -> Self {
         let dir = jetty_platform::runtime_dir_in(runtime.path()).expect("the runtime folder");
         let socket = jetty_platform::socket_path_in(&dir);
         let listener = jetty_platform::listen_at(&socket).expect("listen on the socket");
         let terminals = ScriptedSpawner::new();
         let mut cfg = ServerConfig::for_tests();
         cfg.spawner = terminals.clone();
+        cfg.exit_waits.handshake = HANDSHAKE_WAIT;
         let (shutdown, shutdown_rx) = bounded(1);
         let (done_tx, done) = bounded(1);
         let thread = thread::Builder::new()
@@ -125,6 +138,19 @@ impl Drop for Server {
             }
         }
     }
+}
+
+/// A temporary runtime folder for [`Server::start_in`], only this user's.
+///
+/// # Panics
+/// It cannot be made.
+#[must_use]
+pub fn runtime_folder() -> Arc<TempDir> {
+    let dir = tempfile::Builder::new()
+        .permissions(std::os::unix::fs::PermissionsExt::from_mode(0o700))
+        .tempdir()
+        .expect("a temporary runtime folder");
+    Arc::new(dir)
 }
 
 /// Connects a window to `server` through `jetty-ui`'s production
