@@ -86,12 +86,7 @@ fn chord_matches_by(
             digit_by_position(key, physical) == Some(chord.key.as_str())
                 && chord.shift == mods.shift
         }
-        KeyMatch::Logical if chord.key == "plus" => match key {
-            Key::Plus => true,
-            Key::Equals => !chord.shift || mods.shift,
-            _ => false,
-        },
-        KeyMatch::Logical => key_name(key) == Some(chord.key.as_str()) && chord.shift == mods.shift,
+        KeyMatch::Logical => key_name(key).is_some_and(|name| chord.fires_on(name, mods.shift)),
     };
     key_ok && chord.ctrl == mods.ctrl && chord.alt == mods.alt
 }
