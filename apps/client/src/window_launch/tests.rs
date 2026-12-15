@@ -93,6 +93,39 @@ fn every_launch_target_round_trips_through_the_parser() {
     assert_eq!(launch_target(&from_zero), None);
 }
 
+/// The line a relaunching server of any build sends (ADR-0055): its own launch arguments, `--relaunched`, and
+/// `--clipboard-fd` when it carries clipboard text. The new client must parse every one.
+#[test]
+fn every_relaunch_line_parses_to_its_target() {
+    let exe = std::path::Path::new("/usr/bin/jetty");
+    let targets = launch_target_samples().into_iter().map(Some).chain([None]);
+    for target in targets {
+        let server_args = target.as_ref().map_or_else(Vec::new, launch::args);
+        for fd in [None, Some(7)] {
+            let cmd = launch::relaunch_command(exe, &server_args, None, fd);
+            let line: Vec<String> = cmd
+                .get_args()
+                .map(|a| a.to_string_lossy().into_owned())
+                .collect();
+            let parsed = parse_args(line.clone().into_iter())
+                .unwrap_or_else(|e| panic!("{line:?} does not parse: {e}"));
+            assert_eq!(
+                parsed.relaunched,
+                Some(crate::args::Relaunched { clipboard_fd: fd }),
+                "{line:?}"
+            );
+            if let Some(target) = &target {
+                assert_eq!(&parsed_target(&parsed), target, "{line:?}");
+            } else {
+                assert_eq!(parsed.attach, AttachTo::Default, "{line:?}");
+                assert_eq!(parsed.overview, None, "{line:?}");
+            }
+            // A relaunched window comes back as itself: it is never handed off.
+            assert!(!may_hand_off(&parsed), "{line:?}");
+        }
+    }
+}
+
 #[test]
 fn window_targets_map_to_launch_targets() {
     assert_eq!(
