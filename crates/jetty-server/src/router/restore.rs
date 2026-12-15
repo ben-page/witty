@@ -290,4 +290,6 @@ mod cap_tests;
 #[cfg(test)]
 mod ended_tests;
 #[cfg(test)]
+mod late_tests;
+#[cfg(test)]
 mod tests;
