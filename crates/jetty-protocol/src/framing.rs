@@ -10,7 +10,7 @@
 //! ([`FrameReader::with_limit`]): [`MAX_HANDSHAKE_FRAME`] until the handshake is done, then the direction's cap.
 
 use crate::caps::{MAX_CLIENT_FRAME, MAX_HANDSHAKE_FRAME, MAX_SERVER_FRAME};
-use crate::{CapError, ClientMsg, capped};
+use crate::{CapError, ClientMsg, ServerMsg, capped};
 use serde::de::{self, DeserializeOwned, Deserializer, Visitor};
 use serde::{Serialize, forward_to_deserialize_any};
 use std::fmt;
@@ -50,6 +50,13 @@ pub fn write_msg<W: Write, T: Serialize>(w: &mut W, msg: &T) -> io::Result<()> {
 /// written; otherwise any error from the writer.
 pub fn write_client_msg<W: Write>(w: &mut W, msg: &ClientMsg) -> io::Result<()> {
     write_frame(w, msg, MAX_CLIENT_FRAME)
+}
+
+/// The body length [`write_msg`] writes for `msg`, not counting the 4-byte length prefix: what a queue weighs a
+/// message at. `None` when the message cannot be encoded, as [`write_msg`] refuses it.
+#[must_use]
+pub fn encoded_len(msg: &ServerMsg) -> Option<usize> {
+    postcard::experimental::serialized_size(msg).ok()
 }
 
 /// [`write_msg`] within `limit` bytes of body.

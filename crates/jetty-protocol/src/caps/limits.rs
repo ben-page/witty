@@ -54,7 +54,8 @@ pub const MAX_ACTIVATION_TOKEN: usize = jetty_core::MAX_ACTIVATION_TOKEN;
 /// Most terminals (and, separately, tabs) in one `ServerMsg::Overview`. The server stops its Overview here, in build
 /// order (#123); a test pins that an Overview at this count, every text at its cap, fits [`MAX_SERVER_FRAME`].
 pub const MAX_OVERVIEW_TERMINALS: usize = 1024;
-/// Most terminals (and so tabs, since a tab holds a terminal) in one `ServerMsg::Workspace`.
+/// Most terminals (and so tabs, since a tab holds a terminal) in one `ServerMsg::Workspace`: the most a workspace
+/// holds (core invariant 7), so a view never cuts.
 pub const MAX_WORKSPACE_TERMINALS: usize = jetty_core::MAX_WORKSPACE_TERMINALS;
 /// Longest `Hello.client_version`, `Welcome.server_version` and `Incompatible.server_version`, in bytes.
 pub const MAX_VERSION: usize = 64;

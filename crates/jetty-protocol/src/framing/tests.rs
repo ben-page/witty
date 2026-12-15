@@ -282,3 +282,46 @@ fn write_refuses_a_body_over_its_limit() {
     assert_eq!(err.kind(), io::ErrorKind::InvalidData);
     assert_eq!(out.len(), written, "nothing written");
 }
+
+#[test]
+fn encoded_len_is_the_body_write_msg_writes() {
+    use crate::{
+        ActivityEntryView, ConsentView, MAX_ACTIVITY_ENTRIES, MAX_ACTIVITY_OUTPUT,
+        MAX_CONSENT_TEXT, WireText, WireVec, WorkspaceSummary,
+    };
+    let consent = ConsentView {
+        path: WireText::try_new("p".repeat(MAX_CONSENT_TEXT)).expect("within the cap"),
+        addition: WireText::try_new("a".repeat(MAX_CONSENT_TEXT)).expect("within the cap"),
+        ..ConsentView::default()
+    };
+    let msgs = [
+        ServerMsg::notice("a notice"),
+        ServerMsg::ActivityOutput {
+            term: TerminalId(1),
+            entry: 2,
+            text: WireText::try_new("o".repeat(MAX_ACTIVITY_OUTPUT)).expect("within the cap"),
+            truncated: true,
+        },
+        ServerMsg::ConsentRequest(consent),
+        ServerMsg::Activity {
+            term: TerminalId(1),
+            reset: false,
+            entries: WireVec::try_new(vec![ActivityEntryView::default(); MAX_ACTIVITY_ENTRIES])
+                .expect("within the cap"),
+        },
+        ServerMsg::Workspaces(
+            WireVec::try_new(vec![WorkspaceSummary::default(); 3]).expect("within the cap"),
+        ),
+        ServerMsg::Synced { id: u64::MAX },
+    ];
+    for msg in &msgs {
+        let mut out = Vec::new();
+        write_msg(&mut out, msg).expect("writes");
+        assert_eq!(
+            encoded_len(msg),
+            Some(out.len() - HEADER),
+            "{}",
+            message_name::<ServerMsg>(&out[HEADER..]).unwrap_or("?")
+        );
+    }
+}

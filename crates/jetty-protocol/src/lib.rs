@@ -33,7 +33,7 @@ pub use caps::{
     MAX_ZEROWIDTH_PER_CELL, valid_activation_token, valid_client_env_value, validate_client_msg,
     validate_server_msg,
 };
-pub use framing::{FrameReader, cap_refusal, write_client_msg, write_msg};
+pub use framing::{FrameReader, cap_refusal, encoded_len, write_client_msg, write_msg};
 pub use keys::{KeyCode, KeyEvent, KeyKind, KeyName};
 pub use messages::{
     ActivityEntryView, AgentView, AttachTo, AttentionView, BranchView, ClientEnv, ClientMsg,

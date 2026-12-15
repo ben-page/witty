@@ -38,7 +38,8 @@ pub struct WorkspaceView {
     /// The workspace's scratch terminal, once started.
     pub scratch: Option<ScratchView>,
     /// Every terminal in the workspace (the scratch terminal last), with
-    /// its git context, status and agent; the server sends the first [`MAX_WORKSPACE_TERMINALS`].
+    /// its git context, status and agent (at most [`MAX_WORKSPACE_TERMINALS`], the most a workspace holds: core
+    /// invariant 7).
     pub terminals: WireVec<TerminalView, MAX_WORKSPACE_TERMINALS>,
     /// The id of the repository this workspace belongs to, if any (at most 4096 bytes): assigned when the server
     /// created it as that repo's workspace, or adopted from its only terminal. Its terminals may be in other repos.

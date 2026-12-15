@@ -94,6 +94,8 @@ impl From<SplitDir> for jetty_core::SplitDir {
     }
 }
 
+const _: () = assert!(crate::MAX_LAYOUT_NODES >= 2 * crate::MAX_WORKSPACE_TERMINALS - 1);
+
 impl From<&Layout> for LayoutView {
     fn from(layout: &Layout) -> Self {
         fn push(layout: &Layout, nodes: &mut Vec<LayoutNode>) {
@@ -111,8 +113,8 @@ impl From<&Layout> for LayoutView {
         }
         let mut nodes = Vec::new();
         push(layout, &mut nodes);
-        // A tab of more than `MAX_LAYOUT_NODES` nodes holds more terminals than a workspace view carries; its cut
-        // layout is refused by the client's conversion, not by the decode.
+        // The cut never happens: a tab holds at most a workspace's cap of terminals (core invariant 7), and a layout
+        // of that many leaves has at most 2 * MAX_WORKSPACE_TERMINALS - 1 nodes (asserted below).
         Self {
             nodes: WireVec::cut(nodes),
         }
