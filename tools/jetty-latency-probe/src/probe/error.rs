@@ -33,9 +33,16 @@ pub enum ProbeError {
          or clock in it?"
     )]
     ChangedWithoutTyping(Region),
-    /// The calibrated region covers this percentage of the screen.
-    #[error("calibration: changed region covers {0:.1}% of the screen (max 5%)")]
-    RegionTooLarge(f64),
+    /// The calibrated region covers more of the screen than allowed.
+    #[error(
+        "calibration: changed region covers {percent:.1}% of the screen (max {max_percent:.1}%)"
+    )]
+    RegionTooLarge {
+        /// The share of the screen the region covers, in percent.
+        percent: f64,
+        /// The configured limit ([`ProbeConfig::max_region_fraction`]), in percent.
+        max_percent: f64,
+    },
     /// The frame source failed. Shared, because a failed stream reports the
     /// same error on every later call.
     #[error("frame source")]
@@ -86,7 +93,7 @@ impl ProbeError {
     pub fn target_reacted(&self) -> bool {
         matches!(
             self,
-            Self::RoundsDisagree(_) | Self::ChangedWithoutTyping(_) | Self::RegionTooLarge(_)
+            Self::RoundsDisagree(_) | Self::ChangedWithoutTyping(_) | Self::RegionTooLarge { .. }
         )
     }
 }

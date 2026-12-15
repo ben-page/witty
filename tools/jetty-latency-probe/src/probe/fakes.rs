@@ -12,6 +12,8 @@
 use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
 use std::rc::Rc;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use super::{Clock, FrameSource, Key, Keyboard, ProbeError};
@@ -66,11 +68,16 @@ pub struct FakeScreen {
     /// frames are stamped with the latest tap's `t0`, so the fake's clock
     /// never advances: a source flooding frames forever.
     pub ticking: bool,
+    /// `(tap index, flag)`: that tap sets `flag` after it is typed, like a
+    /// cancel arriving mid-run.
+    pub cancel_at_tap: Option<(usize, Arc<AtomicBool>)>,
     /// Every key tapped, in order.
     pub log: Vec<Key>,
     shown: Frame,
     pending: VecDeque<Change>,
     last_t0: Instant,
+    /// The stamp the latest frame handed out by either source method carried.
+    last_stamp: Instant,
     ticks: usize,
 }
 
@@ -87,6 +94,7 @@ impl FakeScreen {
             drop_every: None,
             noise: false,
             ticking: false,
+            cancel_at_tap: None,
             log: Vec::new(),
             shown: Frame {
                 width: WIDTH,
@@ -97,6 +105,7 @@ impl FakeScreen {
             },
             pending: VecDeque::new(),
             last_t0: now,
+            last_stamp: now,
             ticks: 0,
         }
     }
@@ -137,6 +146,7 @@ impl FakeScreen {
         self.ticks += 1;
         assert!(self.ticks <= MAX_TICKS, "probe polled the source forever");
         self.toggle(NOISE);
+        self.last_stamp = self.last_t0;
         Some(self.snapshot(self.last_t0))
     }
 
@@ -210,16 +220,20 @@ impl FrameSource for FakeSource {
             return Ok(None);
         };
         screen.toggle(change.region);
+        screen.last_stamp = change.at;
         Ok(Some(screen.snapshot(change.at)))
     }
 
     fn current(&mut self, _timeout: Duration) -> Result<Frame, ProbeError> {
         let mut screen = self.screen.borrow_mut();
+        // The newest drained change's stamp, else the tick's, else the stamp
+        // last returned: an idle screen shows the frame it showed before.
         screen.tick();
         while let Some(change) = screen.pending.pop_front() {
             screen.toggle(change.region);
+            screen.last_stamp = change.at;
         }
-        Ok(screen.snapshot(Instant::now()))
+        Ok(screen.snapshot(screen.last_stamp))
     }
 }
 
@@ -230,7 +244,14 @@ pub struct FakeKeyboard {
 
 impl Keyboard for FakeKeyboard {
     fn tap(&mut self, key: Key) -> Result<Instant, ProbeError> {
-        Ok(self.screen.borrow_mut().tap(key))
+        let mut screen = self.screen.borrow_mut();
+        let t0 = screen.tap(key);
+        if let Some((index, flag)) = &screen.cancel_at_tap
+            && screen.log.len() == index + 1
+        {
+            flag.store(true, Ordering::Relaxed);
+        }
+        Ok(t0)
     }
 }
 

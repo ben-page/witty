@@ -107,6 +107,27 @@ impl TimedSample {
     }
 }
 
+/// The screen region a successful [`Probe::calibrate`] found.
+///
+/// Sampling takes this type, so it can only run on a region that calibration
+/// returned.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Calibrated(Region);
+
+impl Calibrated {
+    /// The calibrated region.
+    #[must_use]
+    pub fn region(&self) -> Region {
+        self.0
+    }
+
+    /// A region taken as calibrated, for tests that sample without calibrating.
+    #[cfg(test)]
+    pub(crate) fn assumed(region: Region) -> Self {
+        Self(region)
+    }
+}
+
 /// Tuning for a probe run.
 #[derive(Debug, Clone)]
 pub struct ProbeConfig {
@@ -213,7 +234,7 @@ impl<S: FrameSource, K: Keyboard, C: Clock> Probe<'_, S, K, C> {
     ///   `max_region_fraction` of the screen.
     /// - [`ProbeError::Cancelled`] if the cancel flag was set before a round.
     /// - Port errors, unchanged.
-    pub fn calibrate(&mut self) -> Result<Region, ProbeError> {
+    pub fn calibrate(&mut self) -> Result<Calibrated, ProbeError> {
         let rounds = self.config.calibration_rounds.max(1);
         let mut boxes: Vec<Region> = Vec::with_capacity(rounds);
         let mut screen_pixels = 0;
@@ -250,12 +271,15 @@ impl<S: FrameSource, K: Keyboard, C: Clock> Probe<'_, S, K, C> {
         )]
         let fraction = union.area() as f64 / screen_pixels as f64;
         if fraction > self.config.max_region_fraction {
-            return Err(ProbeError::RegionTooLarge(fraction * 100.0));
+            return Err(ProbeError::RegionTooLarge {
+                percent: fraction * 100.0,
+                max_percent: self.config.max_region_fraction * 100.0,
+            });
         }
         if self.changes_without_typing(union)? {
             return Err(ProbeError::ChangedWithoutTyping(union));
         }
-        Ok(union)
+        Ok(Calibrated(union))
     }
 
     /// Quiet check: true if `region` changes within `settle` while nothing is
@@ -290,7 +314,7 @@ impl<S: FrameSource, K: Keyboard, C: Clock> Probe<'_, S, K, C> {
     /// `max_consecutive_timeouts` of them come in a row: then sampling stops,
     /// as the target is no longer reacting and keys may be going elsewhere.
     ///
-    /// Call this only after [`calibrate`](Self::calibrate) has succeeded.
+    /// Takes the [`Calibrated`] region [`calibrate`](Self::calibrate) returned.
     /// [`sample_while`](Self::sample_while) does the same, but also stops as
     /// soon as the target is gone.
     ///
@@ -303,10 +327,10 @@ impl<S: FrameSource, K: Keyboard, C: Clock> Probe<'_, S, K, C> {
     /// - Port errors, unchanged.
     pub fn sample(
         &mut self,
-        region: Region,
+        calibrated: Calibrated,
         rng: &mut impl Rng,
     ) -> Result<Vec<Option<Duration>>, ProbeError> {
-        self.sample_while(region, rng, &mut || true)
+        self.sample_while(calibrated, rng, &mut || true)
     }
 
     /// [`sample`](Self::sample) with a liveness guard: `alive` is called
@@ -319,11 +343,11 @@ impl<S: FrameSource, K: Keyboard, C: Clock> Probe<'_, S, K, C> {
     /// `alive` returns `false`.
     pub fn sample_while(
         &mut self,
-        region: Region,
+        calibrated: Calibrated,
         rng: &mut impl Rng,
         alive: &mut dyn FnMut() -> bool,
     ) -> Result<Vec<Option<Duration>>, ProbeError> {
-        let samples = self.sample_timed(region, rng, alive)?;
+        let samples = self.sample_timed(calibrated, rng, alive)?;
         Ok(samples.iter().map(TimedSample::latency).collect())
     }
 
@@ -334,10 +358,11 @@ impl<S: FrameSource, K: Keyboard, C: Clock> Probe<'_, S, K, C> {
     /// As for [`sample_while`](Self::sample_while).
     pub fn sample_timed(
         &mut self,
-        region: Region,
+        calibrated: Calibrated,
         rng: &mut impl Rng,
         alive: &mut dyn FnMut() -> bool,
     ) -> Result<Vec<TimedSample>, ProbeError> {
+        let region = calibrated.region();
         let mut samples = Vec::with_capacity(self.config.samples);
         let mut timeouts_in_a_row = 0;
         for i in 0..self.config.samples {
@@ -388,7 +413,10 @@ impl<S: FrameSource, K: Keyboard, C: Clock> Probe<'_, S, K, C> {
     /// `reference` starts as `before`, the frame taken just before the tap. A
     /// frame stamped before `t0` can't be a response to the tap (it was
     /// rendered earlier and delivered late), so it isn't offered to `matches`:
-    /// it becomes the new reference, and the wait goes on.
+    /// it becomes the new reference, and the wait goes on. So does a frame of
+    /// another size than the reference (the target was resized): its pixels
+    /// can't be compared with the reference's, and the resize isn't a
+    /// response to the tap.
     ///
     /// The deadline has passed when the source has nothing more within the
     /// remaining time, when a frame is stamped after it (so a late change is
@@ -412,7 +440,7 @@ impl<S: FrameSource, K: Keyboard, C: Clock> Probe<'_, S, K, C> {
             if frame.captured_at > deadline {
                 return Ok(None);
             }
-            if frame.captured_at < t0 {
+            if !frame.same_size(&reference) || frame.captured_at < t0 {
                 reference = frame;
             } else if let Some(found) = matches(&reference, &frame) {
                 return Ok(Some(found));

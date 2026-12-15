@@ -2,6 +2,8 @@ use super::fakes::{FakeClock, FakeScreen, HEIGHT, NOISE, WIDTH};
 use super::*;
 use rand::SeedableRng;
 use rand::rngs::StdRng;
+use std::cell::RefCell;
+use std::rc::Rc;
 
 const SPOT: Region = Region {
     x: 40,
@@ -35,7 +37,7 @@ fn calibration_finds_typed_region() {
         clock: &FakeClock::default(),
         config: config(0),
     };
-    assert_eq!(probe.calibrate().unwrap(), SPOT);
+    assert_eq!(probe.calibrate().unwrap().region(), SPOT);
     // Every round types a `.` and erases it again.
     let log = &screen.borrow().log;
     assert_eq!(log.len(), 6);
@@ -88,7 +90,13 @@ fn calibration_rejects_rounds_that_disagree_and_names_the_boxes() {
 fn only_failures_after_which_the_target_reacted_allow_typing_again() {
     assert!(ProbeError::RoundsDisagree(vec![SPOT, FAR]).target_reacted());
     assert!(ProbeError::ChangedWithoutTyping(SPOT).target_reacted());
-    assert!(ProbeError::RegionTooLarge(10.0).target_reacted());
+    assert!(
+        ProbeError::RegionTooLarge {
+            percent: 10.0,
+            max_percent: 5.0
+        }
+        .target_reacted()
+    );
     assert!(!ProbeError::NothingChanged.target_reacted());
     assert!(!ProbeError::Cancelled.target_reacted());
     assert!(!ProbeError::from(SourceError::Stopped).target_reacted());
@@ -118,7 +126,7 @@ fn calibration_rejects_large_region() {
         config: config(0),
     };
     match probe.calibrate() {
-        Err(ProbeError::RegionTooLarge(pct)) => assert!((pct - 10.0).abs() < 1e-9),
+        Err(ProbeError::RegionTooLarge { percent, .. }) => assert!((percent - 10.0).abs() < 1e-9),
         other => panic!("expected RegionTooLarge, got {other:?}"),
     }
 }
@@ -132,7 +140,7 @@ fn sample_measures_injected_delay() {
         clock: &FakeClock::default(),
         config: config(10),
     };
-    let samples = probe.sample(SPOT, &mut rng()).unwrap();
+    let samples = probe.sample(Calibrated::assumed(SPOT), &mut rng()).unwrap();
     assert_eq!(samples, vec![Some(DELAY); 10]);
 }
 
@@ -147,7 +155,7 @@ fn sample_timeout_is_counted_not_dropped() {
         clock: &FakeClock::default(),
         config: config(9),
     };
-    let samples = probe.sample(SPOT, &mut rng()).unwrap();
+    let samples = probe.sample(Calibrated::assumed(SPOT), &mut rng()).unwrap();
     assert_eq!(samples.len(), 9);
     assert_eq!(samples.iter().filter(|s| s.is_none()).count(), 3);
     for (i, s) in samples.iter().enumerate() {
@@ -172,7 +180,7 @@ fn noise_outside_region_is_ignored() {
         clock: &FakeClock::default(),
         config: config(6),
     };
-    let samples = probe.sample(SPOT, &mut rng()).unwrap();
+    let samples = probe.sample(Calibrated::assumed(SPOT), &mut rng()).unwrap();
     assert_eq!(samples, vec![Some(DELAY); 6]);
 }
 
@@ -185,7 +193,7 @@ fn samples_alternate_dot_and_backspace() {
         clock: &FakeClock::default(),
         config: config(5),
     };
-    probe.sample(SPOT, &mut rng()).unwrap();
+    probe.sample(Calibrated::assumed(SPOT), &mut rng()).unwrap();
     assert_eq!(
         screen.borrow().log,
         [Key::Dot, Key::Backspace, Key::Dot, Key::Backspace, Key::Dot]
@@ -206,7 +214,7 @@ fn cancel_stops_sampling() {
         },
     };
     assert!(matches!(
-        probe.sample(SPOT, &mut rng()),
+        probe.sample(Calibrated::assumed(SPOT), &mut rng()),
         Err(ProbeError::Cancelled)
     ));
     assert_eq!(screen.borrow().log, []);
@@ -286,7 +294,7 @@ fn target_gone_before_first_sample_types_nothing() {
         config: config(4),
     };
     assert!(matches!(
-        probe.sample_while(SPOT, &mut rng(), &mut || false),
+        probe.sample_while(Calibrated::assumed(SPOT), &mut rng(), &mut || false),
         Err(ProbeError::TargetGone)
     ));
     assert_eq!(screen.borrow().log, []);
@@ -308,7 +316,7 @@ fn success_resets_consecutive_timeouts() {
             ..config(9)
         },
     };
-    let samples = probe.sample(SPOT, &mut rng()).unwrap();
+    let samples = probe.sample(Calibrated::assumed(SPOT), &mut rng()).unwrap();
     assert_eq!(samples.len(), 9);
     assert_eq!(samples.iter().filter(|s| s.is_none()).count(), 6);
 }
@@ -329,7 +337,7 @@ fn consecutive_timeouts_at_limit_stop_sampling() {
         },
     };
     assert!(matches!(
-        probe.sample(SPOT, &mut rng()),
+        probe.sample(Calibrated::assumed(SPOT), &mut rng()),
         Err(ProbeError::TargetUnresponsive(3))
     ));
     assert_eq!(screen.borrow().log.len(), 5);
@@ -384,7 +392,7 @@ fn late_change_is_timeout_and_next_sample_is_fresh() {
         config: config(3),
     };
     assert_eq!(probe.config.timeout, Duration::from_millis(500));
-    let samples = probe.sample(SPOT, &mut rng()).unwrap();
+    let samples = probe.sample(Calibrated::assumed(SPOT), &mut rng()).unwrap();
     assert_eq!(samples, [None, Some(DELAY), Some(DELAY)]);
 }
 
@@ -402,7 +410,7 @@ fn change_stamped_after_deadline_is_timeout() {
         clock: &FakeClock::default(),
         config: config(2),
     };
-    let samples = probe.sample(SPOT, &mut rng()).unwrap();
+    let samples = probe.sample(Calibrated::assumed(SPOT), &mut rng()).unwrap();
     assert_eq!(samples, [None, Some(DELAY)]);
 }
 
@@ -420,7 +428,7 @@ fn stalled_probe_still_measures_change_that_arrived_in_time() {
         clock: &FakeClock::default(),
         config: config(1),
     };
-    let samples = probe.sample(SPOT, &mut rng()).unwrap();
+    let samples = probe.sample(Calibrated::assumed(SPOT), &mut rng()).unwrap();
     assert_eq!(samples, [Some(DELAY)]);
 }
 
@@ -438,7 +446,7 @@ fn change_stamped_before_tap_is_not_a_zero_latency() {
         clock: &FakeClock::default(),
         config: config(2),
     };
-    let samples = probe.sample(SPOT, &mut rng()).unwrap();
+    let samples = probe.sample(Calibrated::assumed(SPOT), &mut rng()).unwrap();
     assert_eq!(samples, [Some(DELAY), Some(DELAY)]);
 }
 
@@ -458,7 +466,7 @@ fn endless_noise_still_times_out() {
             ..config(2)
         },
     };
-    let samples = probe.sample(SPOT, &mut rng()).unwrap();
+    let samples = probe.sample(Calibrated::assumed(SPOT), &mut rng()).unwrap();
     assert_eq!(samples, [None, None]);
 }
 
@@ -495,6 +503,162 @@ fn probe_waits_on_the_injected_clock() {
             ..config(0)
         },
     };
-    assert_eq!(probe.calibrate().unwrap(), SPOT);
+    assert_eq!(probe.calibrate().unwrap().region(), SPOT);
     assert_eq!(clock.slept(), [Duration::from_secs(60); 3]);
+}
+
+#[test]
+fn an_idle_fake_current_keeps_the_last_stamp() {
+    let (_screen, mut source, mut keyboard) =
+        FakeScreen::new(SPOT, Some(Duration::from_millis(7))).rig();
+    let t0 = keyboard.tap(Key::Dot).unwrap();
+    let change = source.next_frame(Duration::from_secs(1)).unwrap().unwrap();
+    assert_eq!(change.captured_at, t0 + Duration::from_millis(7));
+    for _ in 0..2 {
+        let current = source.current(Duration::from_secs(1)).unwrap();
+        assert_eq!(current.captured_at, change.captured_at);
+    }
+}
+
+#[test]
+fn a_cancel_mid_sampling_stops_before_the_next_key() {
+    let cancel = Arc::new(AtomicBool::new(false));
+    let mut fake = FakeScreen::new(SPOT, Some(DELAY));
+    fake.cancel_at_tap = Some((2, Arc::clone(&cancel)));
+    let (screen, mut source, mut keyboard) = fake.rig();
+    let mut probe = Probe {
+        source: &mut source,
+        keyboard: &mut keyboard,
+        clock: &FakeClock::default(),
+        config: ProbeConfig {
+            cancel: Some(cancel),
+            ..config(6)
+        },
+    };
+    assert!(matches!(
+        probe.sample(Calibrated::assumed(SPOT), &mut rng()),
+        Err(ProbeError::Cancelled)
+    ));
+    assert_eq!(screen.borrow().log, [Key::Dot, Key::Backspace, Key::Dot]);
+}
+
+#[test]
+fn a_cancel_mid_calibration_stops_before_the_next_round() {
+    let cancel = Arc::new(AtomicBool::new(false));
+    let mut fake = FakeScreen::new(SPOT, Some(DELAY));
+    fake.cancel_at_tap = Some((1, Arc::clone(&cancel)));
+    let (screen, mut source, mut keyboard) = fake.rig();
+    let mut probe = Probe {
+        source: &mut source,
+        keyboard: &mut keyboard,
+        clock: &FakeClock::default(),
+        config: ProbeConfig {
+            cancel: Some(cancel),
+            ..config(0)
+        },
+    };
+    assert!(matches!(probe.calibrate(), Err(ProbeError::Cancelled)));
+    assert_eq!(screen.borrow().log, [Key::Dot, Key::Backspace]);
+}
+
+#[test]
+fn region_too_large_names_the_configured_limit() {
+    // 26 x 20 = 520 pixels = 10.4% of the screen, just over the 10% limit.
+    let big = Region {
+        x: 10,
+        y: 10,
+        w: 26,
+        h: 20,
+    };
+    let (_screen, mut source, mut keyboard) = FakeScreen::new(big, Some(DELAY)).rig();
+    let mut probe = Probe {
+        source: &mut source,
+        keyboard: &mut keyboard,
+        clock: &FakeClock::default(),
+        config: ProbeConfig {
+            max_region_fraction: 0.10,
+            ..config(0)
+        },
+    };
+    let err = probe.calibrate().unwrap_err();
+    assert!(err.to_string().ends_with("(max 10.0%)"), "{err}");
+}
+
+/// The last tap's instant and how many frames the scripted source has
+/// delivered since.
+#[derive(Default)]
+struct Script {
+    tap: Option<Instant>,
+    delivered: usize,
+}
+
+struct ScriptedKeyboard(Rc<RefCell<Script>>);
+
+impl Keyboard for ScriptedKeyboard {
+    fn tap(&mut self, _key: Key) -> Result<Instant, ProbeError> {
+        let t0 = Instant::now();
+        *self.0.borrow_mut() = Script {
+            tap: Some(t0),
+            delivered: 0,
+        };
+        Ok(t0)
+    }
+}
+
+/// After each tap: a frame of another size at tap + 1 ms, then one of that
+/// size with `SPOT` changed at tap + 6 ms.
+struct ScriptedSource(Rc<RefCell<Script>>);
+
+const RESIZED_WIDTH: u32 = WIDTH + 8;
+
+fn blank(width: u32, captured_at: Instant) -> Frame {
+    Frame {
+        width,
+        height: HEIGHT,
+        stride: width * 4,
+        data: vec![0; (width * 4 * HEIGHT) as usize],
+        captured_at,
+    }
+}
+
+impl FrameSource for ScriptedSource {
+    fn next_frame(&mut self, _timeout: Duration) -> Result<Option<Frame>, ProbeError> {
+        let mut script = self.0.borrow_mut();
+        let Some(tap) = script.tap else {
+            return Ok(None);
+        };
+        let frame = match script.delivered {
+            0 => blank(RESIZED_WIDTH, tap + Duration::from_millis(1)),
+            1 => {
+                let mut frame = blank(RESIZED_WIDTH, tap + Duration::from_millis(6));
+                for y in SPOT.y..SPOT.y + SPOT.h {
+                    let start = (y * frame.stride + SPOT.x * 4) as usize;
+                    frame.data[start..start + SPOT.w as usize * 4].fill(0xFF);
+                }
+                frame
+            }
+            _ => return Ok(None),
+        };
+        script.delivered += 1;
+        Ok(Some(frame))
+    }
+
+    fn current(&mut self, _timeout: Duration) -> Result<Frame, ProbeError> {
+        Ok(blank(WIDTH, Instant::now()))
+    }
+}
+
+#[test]
+fn a_resized_frame_is_never_a_sample() {
+    let script = Rc::new(RefCell::new(Script::default()));
+    let mut source = ScriptedSource(Rc::clone(&script));
+    let mut keyboard = ScriptedKeyboard(script);
+    let mut probe = Probe {
+        source: &mut source,
+        keyboard: &mut keyboard,
+        clock: &FakeClock::default(),
+        config: config(1),
+    };
+    let samples = probe.sample(Calibrated::assumed(SPOT), &mut rng()).unwrap();
+    assert_eq!(samples, [Some(Duration::from_millis(6))]);
 }

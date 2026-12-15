@@ -118,10 +118,10 @@ impl<S: FrameSource, K: Keyboard, C: Clock, R: Rng> Ports<'_, S, K, C, R> {
         };
         let attempts = self.options.calibration_attempts.max(1);
         let mut attempt = 1;
-        let region = loop {
+        let calibrated = loop {
             running.check_alive().map_err(exited)?;
             match probe.calibrate() {
-                Ok(region) => break region,
+                Ok(calibrated) => break calibrated,
                 Err(cause) if attempt < attempts && cause.target_reacted() => {
                     attempt += 1;
                     (self.progress)(Progress::Recalibrating {
@@ -134,6 +134,7 @@ impl<S: FrameSource, K: Keyboard, C: Clock, R: Rng> Ports<'_, S, K, C, R> {
                 Err(e) => return Err(probe_error(e)),
             }
         };
+        let region = calibrated.region();
         (self.progress)(Progress::Calibrated { label, region });
         running.check_alive().map_err(exited)?;
         // Checked right before every sample key: a target that exits (say,
@@ -150,7 +151,7 @@ impl<S: FrameSource, K: Keyboard, C: Clock, R: Rng> Ports<'_, S, K, C, R> {
         // Only drops while keys are being typed count: the launch, settle,
         // calibration and teardown drops are not the sampling's.
         let evicted_before = probe.source.evicted_frames();
-        let timed = match probe.sample_timed(region, self.rng, &mut alive) {
+        let timed = match probe.sample_timed(calibrated, self.rng, &mut alive) {
             Err(ProbeError::TargetGone) => {
                 // `alive` said so, so it kept the reason; the fallback only
                 // keeps the stop honest if it ever did not.

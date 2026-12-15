@@ -65,7 +65,9 @@ pub struct MeasureOptions {
     /// Calibration attempts per block, at least one. A failed attempt is
     /// retried only if the target reacted to every key
     /// ([`ProbeError::target_reacted`]), never after
-    /// [`ProbeError::NothingChanged`] or a cancel.
+    /// [`ProbeError::NothingChanged`] or a cancel. So a block types at most
+    /// attempts x `calibration_rounds` x 2 keys during calibration (18 by
+    /// default), each of which showed a change.
     pub calibration_attempts: usize,
 }
 

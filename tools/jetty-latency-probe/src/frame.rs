@@ -43,12 +43,15 @@ impl Frame {
             .unwrap_or_default()
     }
 
+    /// True if both frames have the same width and height.
+    #[must_use]
+    pub fn same_size(&self, other: &Frame) -> bool {
+        self.width == other.width && self.height == other.height
+    }
+
     /// True if both frames are well formed and have identical dimensions.
     fn comparable(&self, other: &Frame) -> bool {
-        self.width == other.width
-            && self.height == other.height
-            && self.is_well_formed()
-            && other.is_well_formed()
+        self.same_size(other) && self.is_well_formed() && other.is_well_formed()
     }
 }
 

@@ -28,6 +28,7 @@ pub use frame::{Frame, Region, diff_bbox, region_differs};
 pub use gate::{Gate, GateFailure, Side};
 pub use keyboard::{UinputKeyboard, tap_events};
 pub use measure::{BlockResult, CompareOptions, CompareReport, MeasureError, MeasureOptions};
+pub use probe::Calibrated;
 pub use probe::{
     Clock, FrameSource, Key, Keyboard, KeyboardError, Probe, ProbeConfig, ProbeError, SourceError,
     SystemClock,
