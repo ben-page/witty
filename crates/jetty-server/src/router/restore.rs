@@ -93,7 +93,7 @@ impl Router {
                 tracing::info!(
                     terminal = e.id.get(),
                     code = ?e.code,
-                    "a terminal ended during the restart; its saved place, if any, is recorded as closed"
+                    "the keeper reported a terminal ended during the restart"
                 );
                 e.id
             })
