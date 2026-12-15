@@ -159,6 +159,12 @@ pub fn mode_bits(meta: &std::fs::Metadata) -> u32 {
     meta.permissions().mode()
 }
 
+/// Whether `meta`'s file belongs to our effective user.
+#[must_use]
+pub fn owned_by_us(meta: &std::fs::Metadata) -> bool {
+    meta.uid() == rustix::process::geteuid().as_raw()
+}
+
 /// The UTF-8 entry names of the folder open as `dir`, without `.` and `..`, in no particular
 /// order; a name that is not UTF-8 is skipped. Read from the open handle, so the folder listed is
 /// the one that was opened and checked.
@@ -672,6 +678,18 @@ mod tests {
             err.to_string().contains("another user"),
             "refused by the owner check, not by a failed chmod: {err}"
         );
+    }
+
+    #[test]
+    fn our_files_are_ours() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let file = dir.path().join("f");
+        std::fs::write(&file, b"").expect("write");
+        assert!(owned_by_us(&std::fs::metadata(&file).expect("meta")));
+        // `/` belongs to root; as root it is ours.
+        if !rustix::process::geteuid().is_root() {
+            assert!(!owned_by_us(&std::fs::metadata("/").expect("meta")));
+        }
     }
 
     /// Makes a FIFO at `path` with permission bits `mode`.

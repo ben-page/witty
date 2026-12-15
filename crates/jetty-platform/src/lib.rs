@@ -15,6 +15,8 @@
 //! - Files (`unix/files.rs`): private files and folders (0600 and 0700, owner checked through the open
 //!   handle; a FIFO or other non-regular file at a private path refused without waiting), no-follow opens and
 //!   the `flock` locks ([`lock_server`], [`lock_state`], and [`lock_file`], a lock file waited on for a bound).
+//! - Finding a file (`unix/find.rs`): [`child_folders_holding`], the child folders of a folder that hold a regular
+//!   file, read through the open folder, never through a symlink, and capped.
 //! - Replacing a file (`unix/replace.rs`): [`replace_file`], one temp-file-and-rename writer whose fixed
 //!   guarantees are its own and whose choices ([`ReplaceOptions`]: the mode, a symlink, the folder sync, the
 //!   [`FileStamp`] check) each caller names; [`remove_stale_temps`] sweeps the temp files of crashed saves.
@@ -117,8 +119,11 @@ pub use unix::fdpass::{
 pub use unix::files::{
     FileLock, LockError, ServerLock, StateLock, create_new_private_file, create_private_dir_all,
     file_change_time, file_identity, lock_file, lock_server, lock_state, mode_bits,
-    open_read_no_follow, open_read_nonblocking, open_regular, open_write_no_ctty, utf8_entry_names,
+    open_read_no_follow, open_read_nonblocking, open_regular, open_write_no_ctty, owned_by_us,
+    utf8_entry_names,
 };
+#[cfg(unix)]
+pub use unix::find::{ChildFolders, child_folders_holding};
 #[cfg(all(unix, target_os = "linux"))]
 pub use unix::ipc::listener_from_fd;
 #[cfg(unix)]

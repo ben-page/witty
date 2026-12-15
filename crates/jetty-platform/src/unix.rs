@@ -10,6 +10,8 @@ pub(crate) mod child;
 pub(crate) mod fdpass;
 /// Private files and folders, no-follow opens, file identity and `flock` locks.
 pub(crate) mod files;
+/// Finding a file in a folder's child folders.
+pub(crate) mod find;
 /// The per-user server socket and peer checks.
 pub(crate) mod ipc;
 /// Bytes carried across `exec` in a memory file (Linux).
