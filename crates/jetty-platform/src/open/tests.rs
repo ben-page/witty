@@ -7,7 +7,7 @@ pub(super) fn unwatched() -> OnOpenerFailure {
 
 #[test]
 fn open_url_refuses_other_schemes() {
-    let desktop = XdgDesktop;
+    let desktop = XdgDesktop::new(None, None, None);
     for url in [
         "file:///etc/passwd",
         "javascript:x",
@@ -56,7 +56,11 @@ fn default_app_refuses_a_bad_mime_type() {
         "a/b/c",
         "text/plain; rm",
     ] {
-        assert_eq!(XdgDesktop.default_app(mime), None, "{mime:?}");
+        assert_eq!(
+            XdgDesktop::new(None, None, None).default_app(mime),
+            None,
+            "{mime:?}"
+        );
     }
     assert!(is_plain_mime("text/plain"));
     assert!(is_plain_mime("image/svg+xml"));

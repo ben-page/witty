@@ -11,11 +11,29 @@ use super::{
     Desktop, DesktopApp, OPENER_FAILURE_WINDOW, OnOpenerFailure, ShellEditor, check_web_url,
     is_plain_mime,
 };
-use crate::home_dir;
 
 /// The freedesktop implementation of [`Desktop`].
-#[derive(Debug, Clone, Copy, Default)]
-pub struct XdgDesktop;
+#[derive(Debug, Clone)]
+pub struct XdgDesktop {
+    /// The `applications` directories a default app's desktop file is looked for in, in order.
+    applications: Vec<PathBuf>,
+}
+
+impl XdgDesktop {
+    /// A desktop that looks for its apps' desktop files under `data_home` (`$XDG_DATA_HOME`; by default `home`'s
+    /// `.local/share`), then under each of `data_dirs` (`$XDG_DATA_DIRS`; by default `/usr/local/share:/usr/share`).
+    /// Unset and empty both take the default, and a relative directory is skipped. The composition root passes the
+    /// process's own.
+    pub fn new(
+        data_home: Option<OsString>,
+        data_dirs: Option<OsString>,
+        home: Option<PathBuf>,
+    ) -> Self {
+        Self {
+            applications: applications_dirs(data_home, data_dirs, home),
+        }
+    }
+}
 
 impl Desktop for XdgDesktop {
     fn open_url(&self, url: &str, failed: OnOpenerFailure) -> io::Result<()> {
@@ -85,13 +103,7 @@ impl Desktop for XdgDesktop {
         if !is_desktop_id(&id) {
             return None;
         }
-        let name = applications_dirs(
-            std::env::var_os("XDG_DATA_HOME"),
-            std::env::var_os("XDG_DATA_DIRS"),
-            home_dir(),
-        )
-        .into_iter()
-        .find_map(|dir| {
+        let name = self.applications.iter().find_map(|dir| {
             let text = std::fs::read_to_string(dir.join(&id)).ok()?;
             desktop_entry_name(&text)
         })?;

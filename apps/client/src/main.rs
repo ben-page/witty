@@ -173,7 +173,7 @@ fn main() -> anyhow::Result<ExitCode> {
         client_state,
         client_state_store,
         open_window,
-        desktop: Arc::new(jetty_platform::XdgDesktop),
+        desktop: Arc::new(xdg_desktop()),
         files: Arc::new(jetty_preview::LocalFiles),
         editor_env: jetty_ui::EditorVars {
             visual: std::env::var("VISUAL").ok(),
@@ -204,4 +204,13 @@ fn main() -> anyhow::Result<ExitCode> {
         failure.failed(),
         screenshot_exit(screenshot_asked, &screenshot_taken),
     ))
+}
+
+/// The freedesktop desktop, its data dirs from this process's `XDG_DATA_HOME`, `XDG_DATA_DIRS` and home.
+fn xdg_desktop() -> jetty_platform::XdgDesktop {
+    jetty_platform::XdgDesktop::new(
+        std::env::var_os("XDG_DATA_HOME"),
+        std::env::var_os("XDG_DATA_DIRS"),
+        jetty_platform::home_dir(),
+    )
 }

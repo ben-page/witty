@@ -6,7 +6,7 @@ use super::*;
 
 #[test]
 fn open_path_refuses_a_relative_path() {
-    let err = XdgDesktop
+    let err = XdgDesktop::new(None, None, None)
         .open_path(Path::new("-x"), unwatched())
         .unwrap_err();
     assert_eq!(err.kind(), io::ErrorKind::InvalidInput);
@@ -15,9 +15,15 @@ fn open_path_refuses_a_relative_path() {
 #[test]
 fn file_type_refuses_a_relative_path() {
     // `-x` would be an option to xdg-mime: refused before anything runs.
-    assert_eq!(XdgDesktop.file_type(Path::new("-x")), None);
+    assert_eq!(
+        XdgDesktop::new(None, None, None).file_type(Path::new("-x")),
+        None
+    );
     // The crate's own manifest is there (tests run in the crate's folder), yet relative.
-    assert_eq!(XdgDesktop.file_type(Path::new("Cargo.toml")), None);
+    assert_eq!(
+        XdgDesktop::new(None, None, None).file_type(Path::new("Cargo.toml")),
+        None
+    );
 }
 
 #[test]
@@ -71,7 +77,9 @@ fn a_quick_command_answers() {
 
 #[test]
 fn spawn_detached_refuses_no_program() {
-    let err = XdgDesktop.spawn_detached(&[], unwatched()).unwrap_err();
+    let err = XdgDesktop::new(None, None, None)
+        .spawn_detached(&[], unwatched())
+        .unwrap_err();
     assert_eq!(err.kind(), io::ErrorKind::InvalidInput);
 }
 
@@ -110,7 +118,9 @@ fn spawn_detached_refuses_an_empty_program() {
         vec![String::new()],
         vec![String::new(), "/a.txt".to_owned()],
     ] {
-        let err = XdgDesktop.spawn_detached(&argv, unwatched()).unwrap_err();
+        let err = XdgDesktop::new(None, None, None)
+            .spawn_detached(&argv, unwatched())
+            .unwrap_err();
         assert_eq!(err.kind(), io::ErrorKind::InvalidInput, "{argv:?}");
     }
 }
@@ -153,7 +163,7 @@ fn name_values_keep_inner_spaces() {
 fn applications_dirs_follow_the_xdg_defaults() {
     let home = Some(PathBuf::from("/home/u"));
     assert_eq!(
-        applications_dirs(None, None, home.clone()),
+        XdgDesktop::new(None, None, home.clone()).applications,
         [
             "/home/u/.local/share/applications",
             "/usr/local/share/applications",
@@ -162,8 +172,13 @@ fn applications_dirs_follow_the_xdg_defaults() {
         .map(PathBuf::from)
     );
     assert_eq!(
-        applications_dirs(Some("/d".into()), Some("/a:rel:/b".into()), home),
+        XdgDesktop::new(Some("/d".into()), Some("/a:rel:/b".into()), home).applications,
         ["/d/applications", "/a/applications", "/b/applications"].map(PathBuf::from)
+    );
+    // Empty is unset; with no home, only the data dirs.
+    assert_eq!(
+        XdgDesktop::new(Some("".into()), Some("".into()), None).applications,
+        ["/usr/local/share/applications", "/usr/share/applications"].map(PathBuf::from)
     );
 }
 
