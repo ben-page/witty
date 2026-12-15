@@ -84,20 +84,63 @@ pub fn editor_template_is_valid(s: &str) -> bool {
 }
 
 /// The shells whose `-c` runs its argument as a command line.
-const SHELLS: [&str; 9] = [
-    "sh", "bash", "zsh", "fish", "dash", "ksh", "mksh", "csh", "tcsh",
+const SHELLS: [&str; 20] = [
+    "sh", "bash", "zsh", "fish", "dash", "ksh", "mksh", "csh", "tcsh", "ash", "hush", "yash",
+    "oksh", "loksh", "posh", "rbash", "pwsh", "nu", "xonsh", "elvish",
 ];
 
-/// Whether the command line `words` (program first) is a shell running a command string: the program's file name
-/// is a known shell and a later word is `-c`, or an option holding `c` (combined short options such as `-lc`;
-/// any such option is refused, failing closed).
+/// How many times a word holding whitespace is split again while flattening.
+const FLATTEN_DEPTH: usize = 4;
+
+/// `words`, plus the value after the first `=` of each option word, plus each of those split again by [`split`]
+/// when it holds whitespace, down to [`FLATTEN_DEPTH`] levels.
+fn flatten(words: &[String], depth: usize, out: &mut Vec<String>) {
+    for word in words {
+        out.push(word.clone());
+        let value = word
+            .starts_with('-')
+            .then(|| word.split_once('='))
+            .flatten()
+            .map(|(_, v)| v);
+        if let Some(v) = value {
+            out.push(v.to_owned());
+        }
+        if depth == 0 {
+            continue;
+        }
+        for candidate in std::iter::once(word.as_str()).chain(value) {
+            if candidate.contains(char::is_whitespace)
+                && let Some(inner) = split(candidate)
+            {
+                flatten(&inner, depth - 1, out);
+            }
+        }
+    }
+}
+
+/// Whether `word`'s file name, minus a trailing version (`zsh-5.9`, `bash5`), is a known shell.
+fn is_shell(word: &str) -> bool {
+    let name = word.rsplit('/').next().unwrap_or(word);
+    SHELLS.contains(&name.trim_end_matches(|c: char| c.is_ascii_digit() || c == '.' || c == '-'))
+}
+
+/// Whether the command line `words` runs a shell on a command string: a word whose file name is a known shell
+/// (`SHELLS`) is followed later by an option holding `c` or `C` (`-c`, `-lc`, `-Command`; any such option is
+/// refused, failing closed).
+///
+/// The shell may stand anywhere, so no wrapper list is kept. It was written against `env` (including `-S` and
+/// `--split-string=`, whose value is split again), `busybox`, `nice`, `nohup`, `setsid`, `stdbuf`, `timeout`,
+/// `sudo` and `flatpak-spawn`. The false positive kept: `tool --lang sh --color {file}` is refused.
 #[must_use]
 pub fn runs_shell_command(words: &[String]) -> bool {
-    let Some((program, rest)) = words.split_first() else {
-        return false;
-    };
-    let name = program.rsplit('/').next().unwrap_or(program);
-    SHELLS.contains(&name) && rest.iter().any(|w| w.starts_with('-') && w.contains('c'))
+    let mut flat = Vec::new();
+    flatten(words, FLATTEN_DEPTH, &mut flat);
+    flat.iter().enumerate().any(|(i, w)| {
+        is_shell(w)
+            && flat[i + 1..]
+                .iter()
+                .any(|o| o.starts_with('-') && o.contains(['c', 'C']))
+    })
 }
 
 #[cfg(test)]
@@ -146,6 +189,27 @@ mod tests {
             "mksh -c 'x {file}'",
             "csh -c 'x {file}'",
             "/usr/bin/tcsh -fc 'x {file}'",
+            // Behind a wrapper.
+            "env sh -c 'nvim {file}'",
+            "env FOO=1 bash -lc 'x {file}'",
+            "/usr/bin/env -i sh -c 'x {file}'",
+            "busybox sh -c 'x {file}'",
+            "busybox ash -c 'x {file}'",
+            "nice -n 5 sh -c 'x {file}'",
+            "nohup sh -c 'x {file}'",
+            "setsid -f sh -c 'x {file}'",
+            "stdbuf -oL sh -c 'x {file}'",
+            "timeout 5 sh -c 'x {file}'",
+            "sudo -u me bash -c 'x {file}'",
+            "flatpak-spawn --host sh -c 'x {file}'",
+            "env -S \"sh -c 'x {file}'\"",
+            "env --split-string=\"sh -c 'x {file}'\"",
+            // A trailing version, and shells beyond the POSIX ones.
+            "/usr/bin/zsh-5.9 -c 'x {file}'",
+            "pwsh -Command 'x {file}'",
+            "nu -c 'x {file}'",
+            // The false positive kept: fail closed.
+            "tool --lang sh --color {file}",
         ] {
             assert!(!editor_template_is_valid(bad), "{bad:?}");
         }
@@ -155,6 +219,10 @@ mod tests {
             "bash-language-server {file}",
             // A shell with no command string runs the file, as any program may get it.
             "bash {file}",
+            "bash-language-server {file}",
+            "nvim -c 'set ft=sh' {file}",
+            "env FOO=1 nvim {file}",
+            "kate -l {line} -c {col} {file}",
         ] {
             assert!(editor_template_is_valid(ok), "{ok:?}");
         }
