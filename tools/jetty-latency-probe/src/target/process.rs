@@ -6,6 +6,14 @@
 //! away. [`Children`] kills each child's whole process group on drop, which
 //! also catches processes a `--cmd` shell forked. A process that leaves its
 //! group (`setsid`) is out of that kill's reach.
+//!
+//! Each child also gets `SIGKILL` if the probe dies without dropping them
+//! (a kill, a crash), through [`jetty_platform::die_with_parent`]. That
+//! signal follows the thread that spawned the child, so a launch runs on a
+//! thread that outlives its targets, and it covers only the child itself: a
+//! `--cmd` whose `sh` forks its terminal instead of `exec`-ing it leaves that
+//! terminal running if the probe is killed. The group kill on drop still
+//! covers it when the probe exits normally.
 
 use std::ffi::OsString;
 use std::fs::File;
@@ -75,7 +83,7 @@ pub(super) fn path_socket_listening(table: &str, path: &Path) -> bool {
 
 /// The [`Command`] for `line` with `env` set on top of the inherited
 /// environment: no stdin, stdout discarded (stderr kept for diagnostics), in
-/// a new process group.
+/// a new process group, killed if the thread that spawns it ends.
 pub(super) fn command(line: &CommandLine, env: &[(OsString, OsString)]) -> Command {
     let mut cmd = Command::new(&line.program);
     cmd.envs(env.iter().map(|(k, v)| (k, v)))
@@ -83,6 +91,7 @@ pub(super) fn command(line: &CommandLine, env: &[(OsString, OsString)]) -> Comma
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .process_group(0);
+    jetty_platform::die_with_parent(&mut cmd);
     cmd
 }
 

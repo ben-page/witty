@@ -116,8 +116,8 @@ fn repo_root() -> anyhow::Result<std::path::PathBuf> {
 ///
 /// Needs the release binaries: `cd spike && cargo build --release --workspace`
 /// and `cargo build --release -p jetty-latency-probe`. Don't touch the keyboard or
-/// mouse while it runs. It installs no signal handler: to abort, press Ctrl-C
-/// in the target window (the probe stops typing before its next key).
+/// mouse while it runs. To abort, press Ctrl-C on `cargo test`: the launched
+/// terminals go down with it.
 #[test]
 #[ignore = "needs a graphical session; types into launched windows; owner runs it by hand"]
 fn live_gate_spike_vs_alacritty() -> anyhow::Result<()> {

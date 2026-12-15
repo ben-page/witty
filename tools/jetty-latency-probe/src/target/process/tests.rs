@@ -3,6 +3,7 @@
 use super::super::test_support::sleeper;
 use super::super::{Running, TargetError};
 use rustix::process::{WaitId, WaitIdOptions, waitid};
+use std::os::unix::process::ExitStatusExt;
 
 use super::*;
 
@@ -261,4 +262,12 @@ fn a_group_kill_takes_the_grandchildren_too() {
     };
     assert_eq!(poll(&mut fds, Some(&bound)).unwrap(), 1, "exited after");
     assert!(fds[0].revents().contains(PollFlags::IN));
+}
+
+#[test]
+fn a_child_dies_with_the_thread_that_started_it() {
+    // The death signal follows the spawning thread: once it ends, the child is killed.
+    let mut child = thread::spawn(sleeper).join().unwrap();
+    let status = child.wait().unwrap();
+    assert_eq!(status.signal(), Some(9), "{status:?}");
 }
