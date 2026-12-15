@@ -17,7 +17,6 @@ use super::server_process::{SERVER_NAME, ServerProcess, stop_process};
 use super::threads::handshake;
 use super::transport::{RecvHalf, SendHalf, SharedStream};
 use super::*;
-use crossbeam_channel::RecvTimeoutError;
 use jetty_platform::Stream;
 use jetty_protocol::{FrameReader, MAX_HANDSHAKE_FRAME, PROTO_VERSION, write_msg};
 use std::cell::{Cell, RefCell};
@@ -32,7 +31,7 @@ use std::time::Instant;
 const LIVENESS: Duration = Duration::from_secs(10);
 
 /// What the scripted server does at the reader's next receive.
-type Step = io::Result<Option<ServerMsg>>;
+type Step = io::Result<ServerMsg>;
 
 /// What the fake saw, in order across its halves.
 #[derive(Debug)]
@@ -65,6 +64,8 @@ struct Fake {
     sends_ok: usize,
     /// Sends after the first `n` wait until the gate opens.
     send_gate: Option<(usize, Arc<Gate>)>,
+    /// How many receives the reader started.
+    recvs: Arc<AtomicUsize>,
 }
 
 /// The test's end of a [`Fake`]: the steps its reader takes next, and what
@@ -72,6 +73,7 @@ struct Fake {
 struct Server {
     steps: Sender<Step>,
     log: Receiver<Seen>,
+    recvs: Arc<AtomicUsize>,
 }
 
 /// A fake whose reader takes `script` first, and the test's end of it.
@@ -81,18 +83,21 @@ fn scripted(script: Vec<Step>) -> (Fake, Server) {
         steps_tx.send(step).expect("the fake's steps");
     }
     let (log_tx, log) = unbounded();
+    let recvs = Arc::new(AtomicUsize::new(0));
     let fake = Fake {
         steps,
         hangup: steps_tx.clone(),
         log: log_tx,
         sends_ok: usize::MAX,
         send_gate: None,
+        recvs: Arc::clone(&recvs),
     };
     (
         fake,
         Server {
             steps: steps_tx,
             log,
+            recvs,
         },
     )
 }
@@ -107,7 +112,7 @@ impl Server {
     /// The next thing the fake saw.
     fn next(&self) -> Seen {
         self.log
-            .recv_timeout(LIVENESS)
+            .recv_deadline(Instant::now() + LIVENESS)
             .expect("the fake saw nothing more")
     }
 
@@ -137,6 +142,12 @@ impl Server {
                 )
             })
             .collect()
+    }
+
+    /// How many receives the reader started, including one still blocked.
+    /// Not logged as [`Seen`], so the log's order is only the halves' traffic.
+    fn recvs(&self) -> usize {
+        self.recvs.load(Ordering::SeqCst)
     }
 
     /// Waits until the reader returned (it let go of its half).
@@ -169,6 +180,7 @@ impl Transport for Fake {
         let rx = FakeRx {
             steps: self.steps,
             log: self.log.clone(),
+            recvs: self.recvs,
         };
         let tx = FakeTx {
             log: self.log.clone(),
@@ -187,20 +199,21 @@ impl Transport for Fake {
 struct FakeRx {
     steps: Receiver<Step>,
     log: Sender<Seen>,
+    recvs: Arc<AtomicUsize>,
 }
 
 impl RecvHalf for FakeRx {
-    fn recv_timeout(&mut self, d: Duration) -> io::Result<Option<ServerMsg>> {
-        match self.steps.recv_timeout(d) {
-            Ok(step) => {
-                if let Ok(Some(m)) = &step {
-                    let _ = self.log.send(Seen::Gave(m.clone()));
-                }
-                step
-            }
-            Err(RecvTimeoutError::Timeout) => Ok(None),
-            Err(RecvTimeoutError::Disconnected) => eof(),
+    /// Blocks until the next step, as a socket's read does; the close's
+    /// pushed end of stream wakes it.
+    fn recv(&mut self) -> io::Result<ServerMsg> {
+        self.recvs.fetch_add(1, Ordering::SeqCst);
+        let Ok(step) = self.steps.recv() else {
+            return eof();
+        };
+        if let Ok(m) = &step {
+            let _ = self.log.send(Seen::Gave(m.clone()));
         }
+        step
     }
 }
 
@@ -345,7 +358,7 @@ fn welcome() -> ServerMsg {
     }
 }
 
-fn eof() -> io::Result<Option<ServerMsg>> {
+fn eof() -> Step {
     Err(io::ErrorKind::UnexpectedEof.into())
 }
 
@@ -376,7 +389,7 @@ fn no_wait(_: Duration) {
 
 #[test]
 fn hello_goes_first_and_welcome_makes_the_connection_ready() {
-    let (fake, server) = scripted(vec![Ok(Some(welcome()))]);
+    let (fake, server) = scripted(vec![Ok(welcome())]);
     let (c, woken) = open(fake);
     woken.wait_for(&c, "Ready", |s| *s == ConnState::Ready);
     c.send(ClientMsg::Pace { refresh_hz: 60.0 });
@@ -404,7 +417,7 @@ fn messages_queued_before_welcome_follow_attach_in_order() {
         "{handshake:?}"
     );
     assert_eq!(c.state(), ConnState::Connecting);
-    server.push(Ok(Some(welcome())));
+    server.push(Ok(welcome()));
     woken.wait_for(&c, "Ready", |s| *s == ConnState::Ready);
     // Nothing is written before Welcome: the next thing the fake sees is the reader taking it.
     let after: Vec<Seen> = (0..4).map(|_| server.next()).collect();
@@ -439,7 +452,7 @@ fn welcome_at_a_supported_older_version_is_accepted() {
         proto: older,
         server_version: "0.9.0".into(),
     };
-    let (fake, _server) = scripted(vec![Ok(Some(msg))]);
+    let (fake, _server) = scripted(vec![Ok(msg)]);
     let (mut rx, mut tx, _close) = fake.split();
     let (incoming, taken) = unbounded();
     assert!(handshake(
@@ -462,7 +475,7 @@ fn welcome_at_an_unsupported_version_is_incompatible() {
         proto: PROTO_VERSION - 1,
         server_version: "0.9.0".into(),
     };
-    let (fake, _server) = scripted(vec![Ok(Some(msg))]);
+    let (fake, _server) = scripted(vec![Ok(msg)]);
     let (mut rx, mut tx, _close) = fake.split();
     let (incoming, taken) = unbounded();
     assert!(!handshake(
@@ -493,7 +506,7 @@ fn a_refusal_behind_a_failed_write_is_incompatible() {
         server_proto: PROTO_VERSION + 1,
         server_version: "9.9.9".into(),
     };
-    let (mut fake, _server) = scripted(vec![Ok(Some(msg)), eof()]);
+    let (mut fake, _server) = scripted(vec![Ok(msg), eof()]);
     fake.sends_ok = 0;
     let (c, woken) = open(fake);
     woken.wait_for(&c, "Incompatible", |s| {
@@ -512,7 +525,7 @@ fn a_refusal_behind_a_failed_write_is_incompatible() {
 /// end the connection as the server gone.
 #[test]
 fn a_handshake_out_of_order_is_server_gone() {
-    let (fake, _server) = scripted(vec![Ok(Some(notice("early"))), Ok(Some(welcome()))]);
+    let (fake, _server) = scripted(vec![Ok(notice("early")), Ok(welcome())]);
     let (c, woken) = open(fake);
     woken.wait_for(&c, "ServerGone", |s| *s == ConnState::ServerGone);
     assert_eq!(
@@ -521,7 +534,7 @@ fn a_handshake_out_of_order_is_server_gone() {
         "nothing reaches the UI but the end"
     );
 
-    let (fake, _server) = scripted(vec![Ok(Some(welcome())), Ok(Some(welcome()))]);
+    let (fake, _server) = scripted(vec![Ok(welcome()), Ok(welcome())]);
     let (c, woken) = open(fake);
     woken.wait_for(&c, "ServerGone", |s| *s == ConnState::ServerGone);
 }
@@ -536,7 +549,7 @@ fn proto_is_none_before_welcome() {
 #[test]
 fn attach_follows_hello() {
     let to = AttachTo::Workspace(5.into());
-    let (fake, server) = scripted(vec![Ok(Some(welcome()))]);
+    let (fake, server) = scripted(vec![Ok(welcome())]);
     let (repaint, woken) = woken();
     let c = Connection::new(fake, to.clone(), None, ClientEnv::default(), repaint).unwrap();
     woken.wait_for(&c, "Ready", |s| *s == ConnState::Ready);
@@ -562,7 +575,7 @@ fn attach_carries_the_launch() {
     launch.profile = jetty_protocol::WireName::cut("Claude Code here");
     launch.command = [jetty_protocol::WireText::cut("claude")].into();
     launch.agent = Some(jetty_protocol::WireText::cut("claude-code"));
-    let (fake, server) = scripted(vec![Ok(Some(welcome()))]);
+    let (fake, server) = scripted(vec![Ok(welcome())]);
     let (repaint, woken) = woken();
     let c = Connection::new(
         fake,
@@ -595,7 +608,7 @@ fn attach_carries_the_clients_session_variables() {
     env.session_bus = Some(jetty_protocol::WireText::cut(
         "unix:path=/run/user/1000/bus",
     ));
-    let (fake, server) = scripted(vec![Ok(Some(welcome()))]);
+    let (fake, server) = scripted(vec![Ok(welcome())]);
     let (repaint, woken) = woken();
     let c = Connection::new(fake, AttachTo::Default, None, env.clone(), repaint).unwrap();
     woken.wait_for(&c, "Ready", |s| *s == ConnState::Ready);
@@ -617,10 +630,7 @@ fn the_reader_stamps_each_update_on_arrival() {
     let mut update = jetty_protocol::TermUpdate::default();
     (update.seq, update.cols, update.rows) = (3, 10, 1);
     update.row_starts = Some(vec![jetty_protocol::Pos::default()]);
-    let (fake, _server) = scripted(vec![
-        Ok(Some(welcome())),
-        Ok(Some(ServerMsg::TermUpdate(update))),
-    ]);
+    let (fake, _server) = scripted(vec![Ok(welcome()), Ok(ServerMsg::TermUpdate(update))]);
     let trace = Arc::new(FrameStamps::new(true));
     let before = jetty_platform::monotonic_ns();
     let (repaint, woken) = woken();
@@ -640,7 +650,7 @@ fn the_reader_stamps_each_update_on_arrival() {
 
 #[test]
 fn client_reports_server_gone() {
-    let (fake, _server) = scripted(vec![Ok(Some(welcome())), eof()]);
+    let (fake, _server) = scripted(vec![Ok(welcome()), eof()]);
     let (c, woken) = open(fake);
     woken.wait_for(&c, "ServerGone", |s| *s == ConnState::ServerGone);
 }
@@ -652,7 +662,7 @@ fn incompatible_server_state() {
         server_version: "9.9.9".into(),
     };
     // The server hangs up after refusing; that must not read as "gone".
-    let (fake, server) = scripted(vec![Ok(Some(msg)), eof()]);
+    let (fake, server) = scripted(vec![Ok(msg), eof()]);
     let (c, woken) = open(fake);
     woken.wait_for(&c, "Incompatible", |s| {
         matches!(s, ConnState::Incompatible { .. })
@@ -674,7 +684,7 @@ fn incompatible_reports_the_server_proto() {
         server_proto: 2,
         server_version: "0.0.9".into(),
     };
-    let (fake, _server) = scripted(vec![Ok(Some(msg)), eof()]);
+    let (fake, _server) = scripted(vec![Ok(msg), eof()]);
     let (c, woken) = open(fake);
     woken.wait_for(&c, "Incompatible", |s| {
         matches!(s, ConnState::Incompatible { .. })
@@ -704,9 +714,22 @@ fn welcome_with_another_protocol_version_is_incompatible() {
         proto: PROTO_VERSION + 1,
         server_version: "9.9.9".into(),
     };
-    let (fake, _server) = scripted(vec![Ok(Some(msg))]);
+    let (fake, _server) = scripted(vec![Ok(msg)]);
     let (c, woken) = open(fake);
     woken.wait_for(&c, "Incompatible", |s| {
         matches!(s, ConnState::Incompatible { .. })
     });
+}
+
+/// The reader blocks with no timeout once welcomed; dropping the connection closes the transport, and the close is
+/// what wakes it: the threads let go of the transport at once, after the one receive that took `Welcome` and the
+/// one the close woke.
+#[test]
+fn close_wakes_a_blocked_reader() {
+    let (fake, server) = scripted(vec![Ok(welcome())]);
+    let (c, woken) = open(fake);
+    woken.wait_for(&c, "Ready", |s| *s == ConnState::Ready);
+    drop(c);
+    server.until_released();
+    assert_eq!(server.recvs(), 2, "the Welcome's receive and the woken one");
 }

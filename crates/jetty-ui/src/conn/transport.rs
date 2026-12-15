@@ -10,9 +10,8 @@
 use std::any::Any;
 use std::io::{self, Read};
 use std::sync::Arc;
-use std::time::Duration;
 
-use jetty_platform::{Stream, set_read_timeout, shutdown_stream};
+use jetty_platform::{Stream, shutdown_stream};
 use jetty_protocol::{
     ClientMsg, FrameReader, MAX_HANDSHAKE_FRAME, MAX_SERVER_FRAME, ServerMsg, write_client_msg,
 };
@@ -31,13 +30,12 @@ pub(crate) trait Transport: Send + 'static {
 
 /// A transport's receiving half, owned by the connection's reader thread.
 pub(crate) trait RecvHalf: Send + 'static {
-    /// Waits up to `d` for the next message. `Ok(None)` means the time ran
-    /// out with nothing received. End of stream is
-    /// `Err(ErrorKind::UnexpectedEof)`.
+    /// Blocks until the next message. End of stream, including the one
+    /// [`Close::close`] causes, is `Err(ErrorKind::UnexpectedEof)`.
     ///
     /// # Errors
     /// End of stream, a broken connection, or an undecodable message.
-    fn recv_timeout(&mut self, d: Duration) -> io::Result<Option<ServerMsg>>;
+    fn recv(&mut self) -> io::Result<ServerMsg>;
 
     /// The handshake succeeded: later messages are read under the server's
     /// frame cap (the answer was read under the handshake's). Default: nothing.
@@ -57,7 +55,10 @@ pub(crate) trait SendHalf: Send + 'static {
 /// Ends a transport from any thread: a receive blocked on the other half
 /// wakes, and the server sees the connection close.
 pub(crate) trait Close: Any + Send + Sync {
-    /// Ends the transport. Calling it again does nothing more.
+    /// Ends the transport: a [`RecvHalf::recv`] blocked on it, or called
+    /// after it, returns end of stream. The reader waits with no timeout, so
+    /// this is what wakes it when the connection is dropped. Calling it again
+    /// does nothing more.
     fn close(&self);
 }
 
@@ -95,25 +96,12 @@ pub(crate) struct SocketRx {
 }
 
 impl RecvHalf for SocketRx {
-    fn recv_timeout(&mut self, d: Duration) -> io::Result<Option<ServerMsg>> {
-        // A zero timeout would mean "block forever" to the OS.
-        set_read_timeout(
-            &self.reader.get_ref().0,
-            Some(d.max(Duration::from_millis(1))),
-        )?;
-        match self.reader.read_msg::<ServerMsg>() {
-            Ok(m @ Some(_)) => Ok(m),
-            Ok(None) => Err(io::ErrorKind::UnexpectedEof.into()),
-            Err(e)
-                if matches!(
-                    e.kind(),
-                    io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut
-                ) =>
-            {
-                Ok(None)
-            }
-            Err(e) => Err(e),
-        }
+    fn recv(&mut self) -> io::Result<ServerMsg> {
+        // No read timeout: the read blocks until a frame, the server's
+        // hang-up, or `SocketClose`'s shutdown, which ends it as end of stream.
+        self.reader
+            .read_msg::<ServerMsg>()?
+            .ok_or_else(|| io::ErrorKind::UnexpectedEof.into())
     }
 
     fn welcomed(&mut self) {
@@ -136,6 +124,12 @@ struct SocketClose(Arc<Stream>);
 
 impl Close for SocketClose {
     fn close(&self) {
+        // On Linux, `shutdown` of an `AF_UNIX` stream does not fail while
+        // this `Arc` keeps its fd open (#415): `EBADF` and `ENOTSOCK` need a
+        // closed or non-socket fd, `EINVAL` a bad `how` (this is
+        // `SHUT_RDWR`), and `AF_UNIX` never returns `ENOTCONN`, even after
+        // the peer closed (whose reads see end of stream already). So a
+        // blocked read always wakes, and the error is ignored.
         let _ = shutdown_stream(&self.0);
     }
 }

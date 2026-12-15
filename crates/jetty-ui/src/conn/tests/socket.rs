@@ -82,6 +82,37 @@ fn a_frame_over_the_handshake_cap_arrives_once_welcomed() {
     server.join().unwrap();
 }
 
+/// The socket's reader blocks with no read timeout; dropping the connection shuts the socket down, which wakes it,
+/// so the reader lets go of the socket and the server sees the hang-up.
+#[test]
+fn the_socket_reader_wakes_when_the_connection_is_dropped() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let path = dir.path().join("s.sock");
+    let listener = jetty_platform::listen_at(&path).expect("listen");
+    let (read_tx, read) = bounded(1);
+    let server = thread::spawn(move || {
+        let (mut reader, _) = accept_handshake(&listener);
+        // The client sends nothing after its handshake: this read ends when it hangs up.
+        let _ = read_tx.send(reader.read_msg::<ClientMsg>());
+    });
+    let (repaint, woken) = woken();
+    let c = connect_or_start_at(
+        &path,
+        || panic!("must not start a server"),
+        Duration::from_secs(1),
+        &mut no_wait,
+        request(AttachTo::Default, repaint),
+    )
+    .unwrap();
+    woken.wait_for(&c, "Ready", |s| *s == ConnState::Ready);
+    drop(c);
+    let got = read
+        .recv_deadline(Instant::now() + LIVENESS)
+        .expect("the server saw no hang-up: the reader still holds the socket");
+    assert!(matches!(got, Ok(None)), "{got:?}");
+    server.join().unwrap();
+}
+
 #[test]
 fn starts_the_server_once_and_retries_until_it_listens() {
     let dir = tempfile::tempdir().expect("tempdir");

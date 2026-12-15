@@ -5,8 +5,9 @@
 //!
 //! A [`Connection`] runs two threads (`threads`). The reader first runs the
 //! handshake ([`client_handshake`]: `Hello`, the server's `Welcome`, then
-//! `Attach` only if the `Welcome` is accepted), then pulls messages with `recv_timeout`, validates them, queues
-//! them for the UI and calls the repaint callback. The writer drains an unbounded queue of
+//! `Attach` only if the `Welcome` is accepted), then blocks on the transport for each message (no timeout, no
+//! polling), validates it, queues it for the UI and calls the repaint callback. Dropping the [`Connection`] closes
+//! the transport, which is what wakes a blocked reader. The writer drains an unbounded queue of
 //! outgoing messages once the handshake succeeded, so what a window queued
 //! before `Welcome` follows `Attach`, in order. [`Connection::send`] only
 //! pushes onto that queue, so the UI thread never waits for the socket, even
@@ -355,6 +356,7 @@ impl Connection {
 impl Drop for Connection {
     fn drop(&mut self) {
         self.shared.stop.store(true, Ordering::SeqCst);
+        // Wakes the reader, which blocks on the transport with no timeout.
         self.close.close();
         // The writer ends when `out` is dropped with this struct.
     }

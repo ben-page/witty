@@ -5,7 +5,6 @@
 use std::io;
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
-use std::time::Duration;
 
 use crossbeam_channel::{Receiver, Sender};
 use jetty_protocol::handshake::{ClientHello, HandshakeError, client_handshake};
@@ -14,9 +13,6 @@ use jetty_protocol::{ClientMsg, SUPPORTED_PROTOS, ServerMsg, validate_server_msg
 use super::transport::{RecvHalf, SendHalf};
 use super::{Close, ConnState, Incoming, Repaint, Shared, lock};
 use crate::latency::FrameStamps;
-
-/// How often the reader wakes to check whether the connection was dropped.
-const POLL: Duration = Duration::from_millis(100);
 
 /// What the reader does after handling one message.
 pub(super) enum Next {
@@ -70,10 +66,10 @@ pub(super) fn read_loop<R: RecvHalf, S: SendHalf>(
 /// invalid answer, anything but `Welcome`). Returns whether the server
 /// welcomed this client.
 ///
-/// The wait for the answer checks `shared.stop` every [`POLL`], as the read
-/// loop does, so a connection dropped while it waits ends it (the drop also
-/// closes the transport, which wakes a blocked read or write); a dropped
-/// connection's outcome is not kept.
+/// The wait for the answer checks `shared.stop` before it blocks; a
+/// connection dropped while it waits closes the transport, which wakes the
+/// blocked read (or write) with end of stream. A dropped connection's
+/// outcome is not kept.
 pub(super) fn handshake<R: RecvHalf, S: SendHalf>(
     rx: &mut R,
     tx: &mut S,
@@ -83,24 +79,23 @@ pub(super) fn handshake<R: RecvHalf, S: SendHalf>(
     supported: &[u32],
 ) -> bool {
     let recv = || {
-        while !shared.stop.load(Ordering::SeqCst) {
-            match rx.recv_timeout(POLL) {
-                Ok(None) => {}
-                Ok(Some(msg)) => {
-                    if let Err(e) = validate_server_msg(&msg) {
-                        tracing::warn!(error = %e, "invalid message from server; treating it as gone");
-                        return Err(io::Error::new(io::ErrorKind::InvalidData, e));
-                    }
-                    return Ok(Some(msg));
-                }
-                Err(e) if e.kind() == io::ErrorKind::UnexpectedEof => return Ok(None),
-                Err(e) => return Err(e),
-            }
+        if shared.stop.load(Ordering::SeqCst) {
+            return Err(io::Error::new(
+                io::ErrorKind::Interrupted,
+                "the connection was dropped",
+            ));
         }
-        Err(io::Error::new(
-            io::ErrorKind::Interrupted,
-            "the connection was dropped",
-        ))
+        match rx.recv() {
+            Ok(msg) => {
+                if let Err(e) = validate_server_msg(&msg) {
+                    tracing::warn!(error = %e, "invalid message from server; treating it as gone");
+                    return Err(io::Error::new(io::ErrorKind::InvalidData, e));
+                }
+                Ok(Some(msg))
+            }
+            Err(e) if e.kind() == io::ErrorKind::UnexpectedEof => Ok(None),
+            Err(e) => Err(e),
+        }
     };
     let outcome = client_handshake(|m| tx.send(m), recv, hello, supported);
     if shared.stop.load(Ordering::SeqCst) {
@@ -135,6 +130,11 @@ pub(super) fn handshake<R: RecvHalf, S: SendHalf>(
     }
 }
 
+/// Reads until the connection ends. The read blocks with no timeout: the
+/// server's next message wakes it, or its hang-up, or the transport's close
+/// when the connection is dropped. So it looks at `shared.stop` after each
+/// message, and an error after the drop (the close's end of stream) ends the
+/// reader without an end: a dropped connection's outcome is not kept.
 fn read_until_end<R: RecvHalf>(
     rx: &mut R,
     shared: &Shared,
@@ -142,10 +142,11 @@ fn read_until_end<R: RecvHalf>(
     repaint: &Repaint,
     trace: &FrameStamps,
 ) {
-    while !shared.stop.load(Ordering::SeqCst) {
-        match rx.recv_timeout(POLL) {
-            Ok(None) => {}
-            Ok(Some(msg)) => {
+    loop {
+        match rx.recv() {
+            // Dropped: what arrived (or the close's end of stream) is not kept.
+            _ if shared.stop.load(Ordering::SeqCst) => return,
+            Ok(msg) => {
                 if trace.on()
                     && let ServerMsg::TermUpdate(u) = &msg
                 {

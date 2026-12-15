@@ -5,9 +5,9 @@ use super::*;
 #[test]
 fn window_closed_is_not_server_gone() {
     let (fake, server) = scripted(vec![
-        Ok(Some(welcome())),
-        Ok(Some(notice("bye"))),
-        Ok(Some(ServerMsg::WindowClosed)),
+        Ok(welcome()),
+        Ok(notice("bye")),
+        Ok(ServerMsg::WindowClosed),
         eof(),
     ]);
     let (c, woken) = open(fake);
@@ -60,10 +60,10 @@ fn the_end_state_follows_every_message_before_it() {
         (
             "WindowClosed straight after OpenWindow",
             vec![
-                Ok(Some(welcome())),
-                Ok(Some(open_window.clone())),
-                Ok(Some(ServerMsg::WindowClosed)),
-                Ok(Some(notice("after"))),
+                Ok(welcome()),
+                Ok(open_window.clone()),
+                Ok(ServerMsg::WindowClosed),
+                Ok(notice("after")),
             ],
             vec![
                 Incoming::Msg(open_window.clone()),
@@ -73,10 +73,10 @@ fn the_end_state_follows_every_message_before_it() {
         (
             "a bad message after a good one",
             vec![
-                Ok(Some(welcome())),
-                Ok(Some(notice("good"))),
-                Ok(Some(ServerMsg::TermUpdate(bad))),
-                Ok(Some(notice("after"))),
+                Ok(welcome()),
+                Ok(notice("good")),
+                Ok(ServerMsg::TermUpdate(bad)),
+                Ok(notice("after")),
             ],
             vec![
                 Incoming::Msg(notice("good")),
@@ -85,7 +85,7 @@ fn the_end_state_follows_every_message_before_it() {
         ),
         (
             "end of stream",
-            vec![Ok(Some(welcome())), Ok(Some(notice("last"))), eof()],
+            vec![Ok(welcome()), Ok(notice("last")), eof()],
             vec![
                 Incoming::Msg(notice("last")),
                 Incoming::End(ConnState::ServerGone),
@@ -93,11 +93,7 @@ fn the_end_state_follows_every_message_before_it() {
         ),
         (
             "HandedOff",
-            vec![
-                Ok(Some(welcome())),
-                Ok(Some(notice("first"))),
-                Ok(Some(ServerMsg::HandedOff)),
-            ],
+            vec![Ok(welcome()), Ok(notice("first")), Ok(ServerMsg::HandedOff)],
             vec![
                 Incoming::Msg(notice("first")),
                 Incoming::End(ConnState::HandedOff),
@@ -105,7 +101,7 @@ fn the_end_state_follows_every_message_before_it() {
         ),
         (
             "a refused handshake",
-            vec![Ok(Some(refusal)), eof()],
+            vec![Ok(refusal), eof()],
             vec![Incoming::End(ConnState::Incompatible {
                 server_version: "9.9.9".into(),
                 server_proto: PROTO_VERSION + 1,
@@ -119,14 +115,14 @@ fn the_end_state_follows_every_message_before_it() {
     }
 
     // A write error before WindowClosed: the end is still the server's, after what came first.
-    let (mut fake, server) = scripted(vec![Ok(Some(welcome())), Ok(Some(notice("first")))]);
+    let (mut fake, server) = scripted(vec![Ok(welcome()), Ok(notice("first"))]);
     fake.sends_ok = 2;
     let (c, _woken) = open(fake);
     c.send(ClientMsg::Pace { refresh_hz: 60.0 });
     server.wait("the writer's send fails", |s| {
         matches!(s, Seen::SendFailed).then_some(())
     });
-    server.push(Ok(Some(ServerMsg::WindowClosed)));
+    server.push(Ok(ServerMsg::WindowClosed));
     assert_eq!(
         until_end(&c, &server),
         [
@@ -142,7 +138,7 @@ fn write_error_does_not_preempt_window_closed() {
     // The server wrote WindowClosed and hung up; our send (after the
     // handshake's two) hits a broken pipe before the reader gets to the
     // buffered message.
-    let (mut fake, server) = scripted(vec![Ok(Some(welcome()))]);
+    let (mut fake, server) = scripted(vec![Ok(welcome())]);
     fake.sends_ok = 2;
     let (c, woken) = open(fake);
     c.send(ClientMsg::Pace { refresh_hz: 60.0 });
@@ -151,13 +147,13 @@ fn write_error_does_not_preempt_window_closed() {
         matches!(s, Seen::SendFailed).then_some(())
     });
     assert_ne!(c.state(), ConnState::ServerGone, "writer must not classify");
-    server.push(Ok(Some(ServerMsg::WindowClosed)));
+    server.push(Ok(ServerMsg::WindowClosed));
     woken.wait_for(&c, "Closed", |s| *s == ConnState::Closed);
 }
 
 #[test]
 fn write_error_then_eof_is_server_gone() {
-    let (mut fake, _server) = scripted(vec![Ok(Some(welcome())), eof()]);
+    let (mut fake, _server) = scripted(vec![Ok(welcome()), eof()]);
     fake.sends_ok = 0;
     let (c, woken) = open(fake);
     woken.wait_for(&c, "ServerGone", |s| *s == ConnState::ServerGone);
@@ -169,9 +165,9 @@ fn invalid_server_message_is_server_gone() {
     bad.cols = 0;
     bad.rows = 24;
     let (fake, _server) = scripted(vec![
-        Ok(Some(welcome())),
-        Ok(Some(ServerMsg::TermUpdate(bad))),
-        Ok(Some(notice("after"))),
+        Ok(welcome()),
+        Ok(ServerMsg::TermUpdate(bad)),
+        Ok(notice("after")),
     ]);
     let (c, woken) = open(fake);
     woken.wait_for(&c, "ServerGone", |s| *s == ConnState::ServerGone);
@@ -192,9 +188,9 @@ fn a_bad_message_closes_the_transport_and_ends_sends() {
         server_version: "9".into(),
     };
     let decode_error = || Err(io::Error::new(io::ErrorKind::InvalidData, "undecodable"));
-    let cases: Vec<(&str, io::Result<Option<ServerMsg>>)> = vec![
-        ("invalid message", Ok(Some(ServerMsg::TermUpdate(bad)))),
-        ("unsupported welcome", Ok(Some(unsupported))),
+    let cases: Vec<(&str, Step)> = vec![
+        ("invalid message", Ok(ServerMsg::TermUpdate(bad))),
+        ("unsupported welcome", Ok(unsupported)),
         ("decode error", decode_error()),
     ];
     for (what, ending) in cases {
@@ -260,7 +256,7 @@ fn a_pair_that_ended_takes_no_message_and_no_welcome() {
 
 #[test]
 fn a_send_while_ready_is_written() {
-    let (fake, server) = scripted(vec![Ok(Some(welcome()))]);
+    let (fake, server) = scripted(vec![Ok(welcome())]);
     let (c, woken) = open(fake);
     woken.wait_for(&c, "Ready", |s| *s == ConnState::Ready);
     c.send(ClientMsg::Pace { refresh_hz: 60.0 });
@@ -271,11 +267,7 @@ fn a_send_while_ready_is_written() {
 
 #[test]
 fn messages_arrive_in_order_and_each_requests_a_repaint() {
-    let (fake, _server) = scripted(vec![
-        Ok(Some(welcome())),
-        Ok(Some(notice("one"))),
-        Ok(Some(notice("two"))),
-    ]);
+    let (fake, _server) = scripted(vec![Ok(welcome()), Ok(notice("one")), Ok(notice("two"))]);
     let count = Arc::new(AtomicUsize::new(0));
     let counter = Arc::clone(&count);
     let (wake, woken) = woken();
@@ -300,7 +292,7 @@ fn messages_arrive_in_order_and_each_requests_a_repaint() {
 
 #[test]
 fn send_does_not_block_on_a_slow_transport() {
-    let (mut fake, server) = scripted(vec![Ok(Some(welcome()))]);
+    let (mut fake, server) = scripted(vec![Ok(welcome())]);
     let gate = Arc::new(Gate::default());
     // `Hello` and `Attach` go through; every later send waits for the gate.
     fake.send_gate = Some((2, Arc::clone(&gate)));
@@ -320,7 +312,7 @@ fn send_does_not_block_on_a_slow_transport() {
         let _ = done_tx.send(c);
     });
     let c = done
-        .recv_timeout(LIVENESS)
+        .recv_deadline(Instant::now() + LIVENESS)
         .expect("send blocked while the transport's send waits");
     gate.open();
     drop(c);
