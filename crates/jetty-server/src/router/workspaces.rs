@@ -349,7 +349,10 @@ impl Router {
                 (None, fx)
             }
             // Not a workspace to switch to.
-            AttachTo::Default | AttachTo::Overview | AttachTo::Tray | AttachTo::Handoff { .. } => {
+            AttachTo::Default
+            | AttachTo::Overview
+            | AttachTo::Tray { .. }
+            | AttachTo::Handoff { .. } => {
                 return;
             }
         };

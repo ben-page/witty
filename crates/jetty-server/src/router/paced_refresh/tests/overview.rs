@@ -155,7 +155,7 @@ fn the_last_terminal_exiting_publishes_the_overview_at_once() {
     let mut h = RouterHarness::new(ServerConfig::for_tests());
     h.attach(W, AttachTo::Default);
     let t = h.r.connections.terms_of(WindowId::from(W))[0];
-    h.attach(TRAY, AttachTo::Tray);
+    h.attach(TRAY, AttachTo::Tray { launch_token: None });
     h.from(W, ClientMsg::Detach, at(0));
     let _ = h.sent(TRAY);
 

@@ -406,7 +406,22 @@ pub fn client_msg() -> WireEnum<ClientMsg> {
             ),
         ),
         m("Attach", attach(AttachTo::Overview, None)),
-        m("Attach", attach(AttachTo::Tray, None)),
+        m(
+            "Attach",
+            attach(AttachTo::Tray { launch_token: None }, None),
+        ),
+        m(
+            "Attach",
+            attach(
+                AttachTo::Tray {
+                    launch_token: Some(
+                        jetty_protocol::WireToken::try_new("0123456789abcdef0123456789abcdef")
+                            .expect("a valid token"),
+                    ),
+                },
+                None,
+            ),
+        ),
         m(
             "Attach",
             ClientMsg::Attach {
@@ -1337,7 +1352,7 @@ pub fn attach_to() -> WireEnum<AttachTo> {
                 },
             ),
             ("Overview", AttachTo::Overview),
-            ("Tray", AttachTo::Tray),
+            ("Tray", AttachTo::Tray { launch_token: None }),
             ("Handoff", handoff(HandoffRequest::Raise)),
             (
                 "Handoff",
@@ -1364,7 +1379,7 @@ pub fn attach_to() -> WireEnum<AttachTo> {
                 AttachTo::Workspace(_) => "Workspace",
                 AttachTo::NewWorkspace { .. } => "NewWorkspace",
                 AttachTo::Overview => "Overview",
-                AttachTo::Tray => "Tray",
+                AttachTo::Tray { .. } => "Tray",
                 AttachTo::Handoff { .. } => "Handoff",
             ]
         ),

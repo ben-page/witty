@@ -15,7 +15,7 @@ fn a_tray_attach_gets_the_overview_and_detach_hangs_up() {
     // A window with a workspace, so there is one a wrongly attached tray could be handed.
     let (_window, _term) = attach(&server);
 
-    let mut tray = attach_with(&server, AttachTo::Tray);
+    let mut tray = attach_with(&server, AttachTo::Tray { launch_token: None });
     let view = tray.wait_overview(|v| v.workspaces.len() == 1);
     assert_eq!(view.workspaces.len(), 1, "it sees the window's workspace");
 
@@ -36,7 +36,7 @@ fn a_tray_attach_gets_the_overview_and_detach_hangs_up() {
 fn a_tray_connection_can_sync() {
     let (server, _spawner) = TestServer::scripted();
     let (_window, _term) = attach(&server);
-    let mut tray = attach_with(&server, AttachTo::Tray);
+    let mut tray = attach_with(&server, AttachTo::Tray { launch_token: None });
     tray.wait_overview(|v| v.workspaces.len() == 1);
     let before = tray.overviews;
 

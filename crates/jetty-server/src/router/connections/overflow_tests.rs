@@ -48,7 +48,7 @@ fn an_overflow_mid_turn_hides_the_window_at_once_and_detaches_it_once() {
     let mut h = RouterHarness::new(cfg);
     h.attach(1, AttachTo::Default);
     h.attach(2, AttachTo::Default);
-    h.attach(3, AttachTo::Tray);
+    h.attach(3, AttachTo::Tray { launch_token: None });
     let ws1 = workspace_of(&h, 1);
     h.from(
         1,

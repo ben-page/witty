@@ -615,7 +615,7 @@ fn single_mode_tray_open_goes_to_the_last_focused_window() {
     a.send(&ClientMsg::WindowFocused { focused: false });
     b.send(&ClientMsg::WindowFocused { focused: true });
     flush(&mut b);
-    let mut tray = attach_with(&server, AttachTo::Tray);
+    let mut tray = attach_with(&server, AttachTo::Tray { launch_token: None });
     tray.wait_overview(|v| is_detached(v, d));
 
     tray.send(&ClientMsg::Reveal {
@@ -659,7 +659,7 @@ fn single_mode_tray_reopen_goes_to_the_last_focused_window() {
     a.send(&ClientMsg::WindowFocused { focused: false });
     b.send(&ClientMsg::WindowFocused { focused: true });
     flush(&mut b);
-    let mut tray = attach_with(&server, AttachTo::Tray);
+    let mut tray = attach_with(&server, AttachTo::Tray { launch_token: None });
     tray.wait_until("closed sessions", |c| {
         c.closed.as_ref().is_some_and(|l| l.len() == 1)
     });
@@ -696,7 +696,7 @@ fn single_mode_tray_open_can_go_to_an_empty_window() {
     set_mode(&e, WindowModeView::Single);
     e.send(&ClientMsg::WindowFocused { focused: true });
     e.sync();
-    let mut tray = attach_with(&server, AttachTo::Tray);
+    let mut tray = attach_with(&server, AttachTo::Tray { launch_token: None });
     tray.wait_overview(|v| is_detached(v, d));
 
     tray.send(&ClientMsg::Reveal {
@@ -723,7 +723,7 @@ fn single_mode_tray_open_without_a_window_opens_one() {
     let (d, td) = detached_with_two_tabs(&server);
     a.send(&ClientMsg::Detach);
     a.wait_eof();
-    let mut tray = attach_with(&server, AttachTo::Tray);
+    let mut tray = attach_with(&server, AttachTo::Tray { launch_token: None });
     tray.wait_overview(|v| is_detached(v, d));
 
     tray.send(&ClientMsg::Reveal {

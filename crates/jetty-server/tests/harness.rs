@@ -26,7 +26,7 @@ fn sync_works_for_an_empty_window_and_the_tray() {
     let server = TestServer::start();
     let mut empty = attach_with(&server, AttachTo::Overview);
     empty.sync();
-    let mut tray = attach_with(&server, AttachTo::Tray);
+    let mut tray = attach_with(&server, AttachTo::Tray { launch_token: None });
     tray.sync();
     // A second one on each: the id is fresh every time.
     empty.sync();

@@ -117,7 +117,7 @@ fn a_handoff_turned_plain_waits_and_the_tray_does_not() {
             activation_token: None,
         },
     );
-    h.attach(3, AttachTo::Tray);
+    h.attach(3, AttachTo::Tray { launch_token: None });
     assert!(views(&h.sent(2)).is_empty(), "the handoff waits");
     assert!(
         h.r.connections.any(3.into()).is_some(),

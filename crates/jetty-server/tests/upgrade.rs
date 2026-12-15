@@ -1014,7 +1014,7 @@ fn a_window_that_attached_during_the_upgrade_is_relaunched_too() {
     let mut named = attached_to(&older.server, ws1);
     let mut default = older.server.connect();
     let mut tray = older.server.connect_with(ClientOptions {
-        attach: AttachTo::Tray,
+        attach: AttachTo::Tray { launch_token: None },
         ..ClientOptions::default()
     });
     for late in [&mut named, &mut default, &mut tray] {

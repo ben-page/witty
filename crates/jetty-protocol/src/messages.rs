@@ -15,7 +15,8 @@ mod views;
 pub use client::ClientMsg;
 pub use ids::{SessionId, TabId, TerminalId, WindowId, WorkspaceId};
 pub use launch::{
-    AttachTo, ClientEnv, HandoffRequest, LaunchCwd, LaunchPlace, LaunchSpec, OverviewRequest,
+    AttachTo, ClientEnv, HandoffRequest, LAUNCH_TOKEN_VAR, LaunchCwd, LaunchPlace, LaunchSpec,
+    OverviewRequest,
 };
 pub use layout::{LayoutError, LayoutNode, LayoutView, MAX_LAYOUT_DEPTH, SplitDir};
 pub use server::ServerMsg;

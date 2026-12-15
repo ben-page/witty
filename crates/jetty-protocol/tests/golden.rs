@@ -41,8 +41,31 @@ fn assert_bytes<T: serde::Serialize>(msg: &T, want: &str) {
 }
 
 #[test]
-fn proto_version_is_31() {
-    assert_eq!(PROTO_VERSION, 31);
+fn proto_version_is_32() {
+    assert_eq!(PROTO_VERSION, 32);
+}
+
+#[test]
+fn attach_as_the_tray_is_pinned() {
+    // Appended in PROTO_VERSION 32: AttachTo::Tray is variant 4 and carries `launch_token`, an Option<WireToken>.
+    assert_bytes(
+        &ClientMsg::Attach {
+            to: AttachTo::Tray { launch_token: None },
+            launch: None,
+            env: Box::default(),
+        },
+        "08 00 00 00 14 04 00 00 00 00 00 00",
+    );
+    assert_bytes(
+        &ClientMsg::Attach {
+            to: AttachTo::Tray {
+                launch_token: Some(jetty_protocol::WireToken::try_new("ab").expect("a token")),
+            },
+            launch: None,
+            env: Box::default(),
+        },
+        "0b 00 00 00 14 04 01 02 61 62 00 00 00 00 00",
+    );
 }
 
 #[test]
@@ -146,7 +169,7 @@ fn client_messages_are_pinned() {
             proto: PROTO_VERSION,
             client_version: "jetty".into(),
         },
-        "08 00 00 00 00 1f 05 6a 65 74 74 79",
+        "08 00 00 00 00 20 05 6a 65 74 74 79",
     );
     // Appended in PROTO_VERSION 3: Attach is ClientMsg variant 20 (0x14),
     // ClaimDroppedTab variant 23 (0x17).

@@ -42,7 +42,7 @@ impl Router {
     /// counted into the helper, which launches none while one is attached.
     pub(super) fn attach_observer(&mut self, link: ClientLink) {
         let w = link.window;
-        let tray = link.attach == AttachTo::Tray;
+        let tray = matches!(link.attach, AttachTo::Tray { .. });
         let show_overview = link.show_overview && !tray;
         let role = if tray { Role::Tray } else { Role::EmptyWindow };
         self.connections.insert(w, Connection::new(link, role));
@@ -319,7 +319,7 @@ impl Router {
                     (ws, fx)
                 }),
             // Not a workspace to show.
-            AttachTo::Overview | AttachTo::Tray | AttachTo::Handoff { .. } => return,
+            AttachTo::Overview | AttachTo::Tray { .. } | AttachTo::Handoff { .. } => return,
         };
         // `w` is an empty window (an observer), so the model shows nothing in it and never refuses here.
         let Some((ws, fx)) = attached else {

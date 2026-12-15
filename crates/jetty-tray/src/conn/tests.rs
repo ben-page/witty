@@ -56,7 +56,7 @@ fn fake_server_then(
                     matches!(
                         attach,
                         ClientMsg::Attach {
-                            to: AttachTo::Tray,
+                            to: AttachTo::Tray { launch_token: None },
                             launch: None,
                             ref env
                         } if **env == ClientEnv::default()
@@ -81,7 +81,7 @@ fn connect_tray_reports_incompatible() {
             server_version: "99.0".into(),
         }),
     );
-    let err = connect_tray(connect_at(&sock).unwrap()).unwrap_err();
+    let err = connect_tray(connect_at(&sock).unwrap(), None).unwrap_err();
     assert!(
         matches!(&err, TrayError::Incompatible { server_proto, server_version }
             if *server_proto == PROTO_VERSION + 1 && server_version == "99.0"),
@@ -101,7 +101,7 @@ fn connect_tray_reports_incompatible() {
             server_version: "0.0".into(),
         }),
     );
-    let err = connect_tray(connect_at(&sock).unwrap()).unwrap_err();
+    let err = connect_tray(connect_at(&sock).unwrap(), None).unwrap_err();
     assert!(
         matches!(&err, TrayError::Incompatible { server_proto, .. } if *server_proto == PROTO_VERSION - 1),
         "{err:?}"
@@ -112,7 +112,7 @@ fn connect_tray_reports_incompatible() {
     let dir = tempfile::tempdir().unwrap();
     let sock = socket(&dir);
     let server = fake_server(&sock, None);
-    let err = connect_tray(connect_at(&sock).unwrap()).unwrap_err();
+    let err = connect_tray(connect_at(&sock).unwrap(), None).unwrap_err();
     assert!(matches!(err, TrayError::Handshake(_)), "{err:?}");
     server.join().unwrap();
 }
@@ -135,7 +135,7 @@ fn a_refusal_is_reported_when_the_server_closed_before_the_handshake_was_written
     )
     .unwrap();
     drop(server);
-    let err = connect_tray(client).unwrap_err();
+    let err = connect_tray(client, None).unwrap_err();
     assert!(
         matches!(&err, TrayError::Incompatible { server_proto, server_version }
             if *server_proto == PROTO_VERSION + 1 && server_version == "99.0"),
@@ -148,7 +148,7 @@ fn a_refusal_is_reported_when_the_server_closed_before_the_handshake_was_written
     let listener = listen_at(&sock).unwrap();
     let client = connect_at(&sock).unwrap();
     drop(accept(&listener).unwrap());
-    let err = connect_tray(client).unwrap_err();
+    let err = connect_tray(client, None).unwrap_err();
     assert!(
         matches!(err, TrayError::Handshake(m) if m == HUNG_UP),
         "{err:?}"
@@ -170,7 +170,7 @@ fn read_end_after(
     let dir = tempfile::tempdir().unwrap();
     let sock = socket(&dir);
     let server = fake_server_then(&sock, Some(welcome()), then);
-    let conn = connect_tray(connect_at(&sock).unwrap()).unwrap();
+    let conn = connect_tray(connect_at(&sock).unwrap(), None).unwrap();
     let mut got = Vec::new();
     loop {
         match conn.incoming.recv_timeout(WAIT) {
@@ -262,17 +262,41 @@ fn connect_tray_sends_hello_then_attach() {
         let attach = r.read_msg::<ClientMsg>().unwrap().unwrap();
         (hello, attach)
     });
-    let _conn = connect_tray(connect_at(&sock).unwrap()).unwrap();
+    let _conn = connect_tray(connect_at(&sock).unwrap(), None).unwrap();
     let (hello, attach) = server.join().unwrap();
     assert!(matches!(hello, ClientMsg::Hello { proto, .. } if proto == PROTO_VERSION));
     assert!(
         matches!(
             attach,
             ClientMsg::Attach {
-                to: AttachTo::Tray,
+                to: AttachTo::Tray { launch_token: None },
                 launch: None,
                 ref env
             } if **env == ClientEnv::default()
+        ),
+        "{attach:?}"
+    );
+}
+
+#[test]
+fn connect_tray_attaches_with_the_launch_token_it_is_given() {
+    let dir = tempfile::tempdir().unwrap();
+    let sock = socket(&dir);
+    let listener = listen_at(&sock).unwrap();
+    let server = thread::spawn(move || {
+        let s = accept(&listener).unwrap();
+        let mut r = FrameReader::new(&s);
+        r.read_msg::<ClientMsg>().unwrap().unwrap();
+        write_msg(&mut &s, &welcome()).unwrap();
+        r.read_msg::<ClientMsg>().unwrap().unwrap()
+    });
+    let token = jetty_protocol::WireToken::try_new("0123456789abcdef0123456789abcdef").unwrap();
+    let _conn = connect_tray(connect_at(&sock).unwrap(), Some(token.clone())).unwrap();
+    let attach = server.join().unwrap();
+    assert!(
+        matches!(
+            &attach,
+            ClientMsg::Attach { to: AttachTo::Tray { launch_token: Some(t) }, .. } if *t == token
         ),
         "{attach:?}"
     );

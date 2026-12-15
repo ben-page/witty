@@ -154,7 +154,7 @@ fn empty_window_and_tray_do_not_keep_the_server_alive() {
     let (mut server, _) = TestServer::scripted();
     let (real, _) = attach(&server);
     let mut empty = attach_with(&server, AttachTo::Overview);
-    let mut tray = attach_with(&server, AttachTo::Tray);
+    let mut tray = attach_with(&server, AttachTo::Tray { launch_token: None });
     // Both are subscribed from the start and see the real window's workspace.
     empty.wait_overview(|v| v.workspaces.len() == 1);
     tray.wait_overview(|v| v.workspaces.len() == 1);
@@ -171,7 +171,7 @@ fn looking_follows_window_focus_and_active_tab() {
     let (server, _) = TestServer::scripted();
     let (mut a, t1) = attach(&server);
     // Watched from the tray: a window's own Overview covers its panes (#128).
-    let mut tray = attach_with(&server, AttachTo::Tray);
+    let mut tray = attach_with(&server, AttachTo::Tray { launch_token: None });
     let v = tray.wait_overview(|v| v.workspaces.len() == 1);
     assert_eq!(looking(&v), Vec::<u64>::new(), "an unfocused window");
 
@@ -677,7 +677,7 @@ fn reveal_of_a_detached_terminal_asks_the_requester_to_open_it() {
     // The tray is told to open a window.
     e.send(&ClientMsg::Detach);
     e.wait_eof();
-    let mut tray = attach_with(&server, AttachTo::Tray);
+    let mut tray = attach_with(&server, AttachTo::Tray { launch_token: None });
     tray.wait_overview(|v| is_detached(v, d));
     tray.send(&reveal);
     tray.wait_until("OpenWindow", |c| !c.opened.is_empty());
@@ -731,7 +731,7 @@ fn empty_window_attaches_a_chosen_workspace() {
 fn show_overview_goes_to_the_last_focused_window_or_back() {
     let (server, _) = TestServer::scripted();
     let _keep = detached_workspace(&server);
-    let mut tray = attach_with(&server, AttachTo::Tray);
+    let mut tray = attach_with(&server, AttachTo::Tray { launch_token: None });
     tray.send(&ClientMsg::ShowOverview {
         activation_token: Some(jetty_protocol::WireToken::try_new("t1").expect("a valid token")),
         request: OverviewRequest::Show,
@@ -770,7 +770,7 @@ fn show_overview_goes_to_the_last_focused_window_or_back() {
 fn program_notification_reaches_the_tray() {
     let (server, spawner) = TestServer::scripted();
     let (_a, ta) = attach(&server);
-    let mut tray = attach_with(&server, AttachTo::Tray);
+    let mut tray = attach_with(&server, AttachTo::Tray { launch_token: None });
     tray.wait_overview(|v| v.workspaces.len() == 1);
     script(&spawner, ta).output(NOTIFY);
     tray.wait_until("a notification", |c| !c.notifications.is_empty());
@@ -788,7 +788,7 @@ fn program_notification_of_a_detached_terminal_reaches_the_tray() {
     let (server, spawner) = TestServer::scripted();
     let (mut a, ta) = attach(&server);
     let id = ws_of(&a);
-    let mut tray = attach_with(&server, AttachTo::Tray);
+    let mut tray = attach_with(&server, AttachTo::Tray { launch_token: None });
     a.send(&ClientMsg::Detach);
     a.wait_eof();
     tray.wait_overview(|v| is_detached(v, id));
@@ -821,7 +821,7 @@ fn program_notification_without_a_tray_is_dropped_quietly() {
     assert!(!b.eof && !b.window_closed, "the window stays connected");
     assert!(b.notifications.is_empty(), "{:?}", b.notifications);
     // Nothing was held for a tray that comes later.
-    let mut tray = attach_with(&server, AttachTo::Tray);
+    let mut tray = attach_with(&server, AttachTo::Tray { launch_token: None });
     tray.wait_overview(|v| v.workspaces.len() == 2);
     tray.sync();
     assert!(tray.notifications.is_empty(), "{:?}", tray.notifications);
@@ -831,7 +831,7 @@ fn program_notification_without_a_tray_is_dropped_quietly() {
 fn program_notification_flood_is_capped_for_the_tray() {
     let (server, spawner) = TestServer::scripted();
     let (_a, ta) = attach(&server);
-    let mut tray = attach_with(&server, AttachTo::Tray);
+    let mut tray = attach_with(&server, AttachTo::Tray { launch_token: None });
     tray.wait_overview(|v| v.workspaces.len() == 1);
     let s = script(&spawner, ta);
     for _ in 0..20 {
@@ -846,7 +846,7 @@ fn program_notification_flood_is_capped_for_the_tray() {
 fn desktop_hint_is_one_notice_and_is_held_without_a_window() {
     let (server, _) = TestServer::scripted();
     let _keep = detached_workspace(&server);
-    let mut tray = attach_with(&server, AttachTo::Tray);
+    let mut tray = attach_with(&server, AttachTo::Tray { launch_token: None });
     tray.send(&ClientMsg::DesktopServices {
         tray_host: false,
         notification_service: true,
@@ -890,7 +890,7 @@ fn attention_is_in_the_view() {
         attention: AttentionView::Muted,
     });
     a.wait_overview(|v| terminal(v, ta).is_some_and(|t| t.attention == AttentionView::Muted));
-    let tray = attach_with(&server, AttachTo::Tray);
+    let tray = attach_with(&server, AttachTo::Tray { launch_token: None });
     tray.send(&ClientMsg::SetAttention {
         term: TerminalId::from(ta),
         attention: AttentionView::Watched,
@@ -946,7 +946,7 @@ fn row_actions_act_by_id() {
     let reopened = e.wait_workspace(|w| w.tabs.len() == 1);
     assert_ne!(reopened.id, ws.id);
     // From the tray: a window is opened for it.
-    let mut tray = attach_with(&server, AttachTo::Tray);
+    let mut tray = attach_with(&server, AttachTo::Tray { launch_token: None });
     tray.wait_until("closed sessions", |c| {
         c.closed.as_ref().is_some_and(|l| l.len() == 1)
     });
@@ -988,7 +988,7 @@ fn empty_window_can_end_a_workspace() {
 fn end_workspace_from_the_tray_is_ignored() {
     let (server, spawner) = TestServer::scripted();
     let (mut a, ta) = attach(&server);
-    let mut tray = attach_with(&server, AttachTo::Tray);
+    let mut tray = attach_with(&server, AttachTo::Tray { launch_token: None });
     tray.send(&ClientMsg::EndWorkspace {
         workspace: ws_of(&a),
     });
@@ -1001,7 +1001,7 @@ fn end_workspace_from_the_tray_is_ignored() {
 fn quit_all_from_the_tray_is_ignored() {
     let (server, spawner) = TestServer::scripted();
     let (mut a, ta) = attach(&server);
-    let mut tray = attach_with(&server, AttachTo::Tray);
+    let mut tray = attach_with(&server, AttachTo::Tray { launch_token: None });
     tray.send(&ClientMsg::QuitAll);
     tray.sync();
     type_reaches(&mut a, &spawner, ta, "echo alive-$((40+2))\r");
@@ -1012,7 +1012,7 @@ fn quit_all_from_the_tray_is_ignored() {
 fn mark_all_seen_from_the_tray_is_ignored() {
     let (server, spawner) = TestServer::scripted();
     let (mut a, four) = four_to_clear(&server, &spawner);
-    let mut tray = attach_with(&server, AttachTo::Tray);
+    let mut tray = attach_with(&server, AttachTo::Tray { launch_token: None });
     tray.wait_overview(|v| {
         four.iter()
             .all(|t| status_in(v, *t) != Some(StatusView::Idle))
@@ -1031,7 +1031,7 @@ fn mark_all_seen_from_the_tray_is_ignored() {
 fn detach_from_an_observer_closes_it() {
     let (server, spawner) = TestServer::scripted();
     let (mut a, ta) = attach(&server);
-    for to in [AttachTo::Overview, AttachTo::Tray] {
+    for to in [AttachTo::Overview, AttachTo::Tray { launch_token: None }] {
         let mut o = attach_with(&server, to);
         o.wait_overview(|v| v.workspaces.len() == 1);
         o.send(&ClientMsg::Detach);
@@ -1066,7 +1066,7 @@ fn a_slow_tray_gets_the_notification_before_the_overview_it_caused() {
     let stream = server.raw_stream();
     write_msg(&mut &stream, &hello()).expect("hello");
     let attach_msg = ClientMsg::Attach {
-        to: AttachTo::Tray,
+        to: AttachTo::Tray { launch_token: None },
         launch: None,
         env: Box::default(),
     };
@@ -1273,7 +1273,7 @@ fn subscribed_window_panes_are_not_looked_at() {
 fn closing_the_overview_restores_looked_at() {
     let (server, _) = TestServer::scripted();
     let (a, t1, t2) = split_window_previewing_its_first(&server);
-    let mut tray = attach_with(&server, AttachTo::Tray);
+    let mut tray = attach_with(&server, AttachTo::Tray { launch_token: None });
     tray.wait_overview(|v| looking(v) == [t1]);
 
     a.send(&ClientMsg::SubscribeOverview { on: false });
@@ -1496,7 +1496,7 @@ fn a_running_helper_is_started_once() {
     let (_w1, _) = attach(&h.server);
     let _running = h.launched("the first real window starts it");
     let mut empty = attach_with(&h.server, AttachTo::Overview);
-    let mut tray = attach_with(&h.server, AttachTo::Tray);
+    let mut tray = attach_with(&h.server, AttachTo::Tray { launch_token: None });
     let (mut w2, _) = attach(&h.server);
     h.quiet(&mut [&mut empty, &mut tray, &mut w2], "one is running");
 }
@@ -1548,7 +1548,7 @@ fn a_connected_helper_that_crashes_is_restarted() {
     let h = HelperServer::start();
     let (_w, _) = attach(&h.server);
     let exit = h.launched("first");
-    let mut tray = attach_with(&h.server, AttachTo::Tray);
+    let mut tray = attach_with(&h.server, AttachTo::Tray { launch_token: None });
     tray.wait_overview(|_| true);
     tray.disconnect();
     exit.ended(crashed());
@@ -1631,7 +1631,7 @@ fn an_overflowing_tray_reaches_the_helper() {
 
     // A tray that reads its first Overview, then nothing: big Overviews
     // leave its session stuck writing.
-    let stream = raw_attach(&server, AttachTo::Tray);
+    let stream = raw_attach(&server, AttachTo::Tray { launch_token: None });
     let mut reader = FrameReader::new(&stream);
     while !matches!(
         reader.read_msg::<ServerMsg>().expect("read").expect("eof"),
@@ -1740,7 +1740,7 @@ fn helper_goodbye_is_not_restarted() {
     let h = HelperServer::start();
     let (mut w, _) = attach(&h.server);
     let exit = h.launched("first");
-    let mut tray = attach_with(&h.server, AttachTo::Tray);
+    let mut tray = attach_with(&h.server, AttachTo::Tray { launch_token: None });
     tray.wait_overview(|_| true);
     tray.send(&ClientMsg::Detach);
     tray.wait_eof();
@@ -1764,7 +1764,7 @@ fn tray_off_then_on_restarts_the_helper_once() {
     let (h, settings) = HelperServer::start_live();
     let (mut w, _) = attach(&h.server);
     let exit = h.launched("first");
-    let mut tray = attach_with(&h.server, AttachTo::Tray);
+    let mut tray = attach_with(&h.server, AttachTo::Tray { launch_token: None });
     tray.wait_overview(|_| true);
     tray.send(&ClientMsg::Detach);
     tray.wait_eof();
@@ -1793,7 +1793,7 @@ fn reloads_that_leave_it_on_do_not_restart_the_helper() {
     let (h, settings) = HelperServer::start_live_from(true);
     let (mut w, _) = attach(&h.server);
     let exit = h.launched("first");
-    let mut tray = attach_with(&h.server, AttachTo::Tray);
+    let mut tray = attach_with(&h.server, AttachTo::Tray { launch_token: None });
     tray.wait_overview(|_| true);
     tray.send(&ClientMsg::Detach);
     tray.wait_eof();
@@ -1815,7 +1815,7 @@ fn a_toggle_with_no_window_open_waits_for_the_next_window() {
     let (h, settings) = HelperServer::start_live();
     let (mut w, _) = attach(&h.server);
     let exit = h.launched("first");
-    let mut tray = attach_with(&h.server, AttachTo::Tray);
+    let mut tray = attach_with(&h.server, AttachTo::Tray { launch_token: None });
     tray.wait_overview(|_| true);
     tray.send(&ClientMsg::Detach);
     tray.wait_eof();

@@ -6,6 +6,10 @@ use crate::{
 };
 use serde::{Deserialize, Serialize};
 
+/// The environment variable the server sets on the tray helper it launches: the launch token the helper sends back in
+/// [`AttachTo::Tray`].
+pub const LAUNCH_TOKEN_VAR: &str = "JETTY_TRAY_LAUNCH_TOKEN";
+
 /// Which workspace a new connection's window shows. Later variants (the
 /// switcher, the Overview) append.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq, Default)]
@@ -31,7 +35,11 @@ pub enum AttachTo {
     /// workspace with `SwitchWorkspace`.
     Overview,
     /// The tray helper: no window, no workspace; it receives the Overview and raises. Only `Attach` takes it.
-    Tray,
+    Tray {
+        /// The token the server put in the helper's environment ([`LAUNCH_TOKEN_VAR`]) when it launched it: which
+        /// launch this connection is. `None` from a tray started by hand.
+        launch_token: Option<WireToken>,
+    },
     /// A launch in single window mode (ADR-0031): with a window connected, the server carries out `request` in the
     /// window used most recently, raises it with `activation_token`, and answers [`ServerMsg::HandedOff`](crate::ServerMsg::HandedOff); with none,
     /// this connection attaches as [`HandoffRequest::attach_to`] says. Only `Attach` takes it.

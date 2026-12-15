@@ -647,7 +647,7 @@ fn handoff_without_a_window_attaches_normally() {
     let newer = detached_workspace(&server);
     assert_ne!(id, newer);
     // The tray is no window: the launch still opens one.
-    let mut tray = attach_with(&server, AttachTo::Tray);
+    let mut tray = attach_with(&server, AttachTo::Tray { launch_token: None });
     tray.sync();
 
     let mut h = attach_with(&server, handoff(HandoffRequest::Workspace(id)));

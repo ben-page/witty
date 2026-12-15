@@ -19,7 +19,7 @@ impl Router {
             return;
         };
         // Every window says which session bus it lives on, whether or not a window carries its request out.
-        if link.attach != AttachTo::Tray {
+        if !matches!(link.attach, AttachTo::Tray { .. }) {
             self.helper
                 .session_bus_seen(self.now.at, link.session_bus.as_deref());
         }
@@ -71,7 +71,7 @@ impl Router {
                     m.attach_window_to_new(w, cwd, launch)
                 })
             }
-            AttachTo::Overview | AttachTo::Tray => {
+            AttachTo::Overview | AttachTo::Tray { .. } => {
                 self.attach_observer(link);
                 return;
             }

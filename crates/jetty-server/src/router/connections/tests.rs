@@ -434,7 +434,7 @@ fn jetty_mode_reaches_every_window_and_later_ones() {
     let mut h = RouterHarness::new(crate::router::test_support::config());
     h.attach(1, AttachTo::Default);
     h.attach(2, AttachTo::Overview);
-    h.attach(3, AttachTo::Tray);
+    h.attach(3, AttachTo::Tray { launch_token: None });
     for n in 1..=3 {
         assert!(jetty_modes(&h.sent(n)).is_empty(), "none before a set: {n}");
     }

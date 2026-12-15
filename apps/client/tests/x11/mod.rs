@@ -851,7 +851,7 @@ impl X11Desk {
             let conn = over_socket(
                 stream,
                 ConnectRequest {
-                    attach: AttachTo::Tray,
+                    attach: AttachTo::Tray { launch_token: None },
                     launch: None,
                     env: ClientEnv::default(),
                     repaint: Box::new(|| {}),

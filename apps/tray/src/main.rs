@@ -17,6 +17,7 @@ mod click_token;
 mod config_writer;
 mod exit;
 mod icons;
+mod launch_token;
 mod launcher;
 mod logging;
 mod services;
@@ -56,7 +57,7 @@ fn main() -> anyhow::Result<ExitCode> {
             return Ok(ExitCode::SUCCESS);
         }
     };
-    let conn = connect_tray(stream).context("attach to the server")?;
+    let conn = connect_tray(stream, launch_token::from_env()).context("attach to the server")?;
 
     let bus = Connection::session(jetty_platform::own_euid())
         .inspect_err(

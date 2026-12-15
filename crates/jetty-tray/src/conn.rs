@@ -17,7 +17,7 @@ use jetty_platform::{Stream, peer_is_us, set_read_timeout, shutdown_stream};
 use jetty_protocol::handshake::{ClientHello, HandshakeError, client_handshake};
 use jetty_protocol::{
     AttachTo, ClientEnv, ClientMsg, FrameReader, MAX_HANDSHAKE_FRAME, MAX_SERVER_FRAME,
-    SUPPORTED_PROTOS, ServerMsg, validate_server_msg, write_client_msg,
+    SUPPORTED_PROTOS, ServerMsg, WireToken, validate_server_msg, write_client_msg,
 };
 
 use crate::TrayError;
@@ -59,13 +59,17 @@ impl Read for SharedStream {
 }
 
 /// Attaches to the server on `stream` as the tray: checks the server runs as this user, sends `Hello`,
-/// waits up to 5 s for `Welcome`, sends `Attach { to: Tray }`, then starts the reader and writer threads.
+/// waits up to 5 s for `Welcome`, sends `Attach { to: Tray { launch_token } }` (the token the server launched this
+/// helper with, `None` when started by hand), then starts the reader and writer threads.
 ///
 /// # Errors
 /// [`TrayError::UntrustedPeer`] when another user owns the socket; [`TrayError::Incompatible`] when the server
 /// speaks another protocol version; [`TrayError::Handshake`] when it hangs up, stays silent or answers with
 /// something other than `Welcome`; [`TrayError::Io`] when writing or a thread fails.
-pub fn connect_tray(stream: Stream) -> Result<TrayConnection, TrayError> {
+pub fn connect_tray(
+    stream: Stream,
+    launch_token: Option<WireToken>,
+) -> Result<TrayConnection, TrayError> {
     if !peer_is_us(&stream) {
         return Err(TrayError::UntrustedPeer);
     }
@@ -76,7 +80,7 @@ pub fn connect_tray(stream: Stream) -> Result<TrayConnection, TrayError> {
     set_read_timeout(&stream, Some(HANDSHAKE_TIMEOUT))?;
     let hello = ClientHello {
         client_version: env!("CARGO_PKG_VERSION").into(),
-        attach: AttachTo::Tray,
+        attach: AttachTo::Tray { launch_token },
         launch: None,
         env: ClientEnv::default(),
     };

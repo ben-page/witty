@@ -360,7 +360,7 @@ fn two_windows_and_a_tray() -> test_support::RouterHarness {
     let mut h = test_support::RouterHarness::new(test_support::config());
     h.attach(1, AttachTo::Default);
     h.attach(2, AttachTo::Overview);
-    h.attach(3, AttachTo::Tray);
+    h.attach(3, AttachTo::Tray { launch_token: None });
     for n in 1..=3 {
         let _ = h.sent(n);
     }

@@ -256,7 +256,7 @@ fn launch_used(attach: &jetty_protocol::AttachTo) -> bool {
     use jetty_protocol::AttachTo;
     match attach {
         AttachTo::Default | AttachTo::NewWorkspace { .. } => true,
-        AttachTo::Workspace(_) | AttachTo::Overview | AttachTo::Tray => false,
+        AttachTo::Workspace(_) | AttachTo::Overview | AttachTo::Tray { .. } => false,
         AttachTo::Handoff { request, .. } => launch_used(&request.attach_to()),
     }
 }
@@ -307,7 +307,7 @@ mod tests {
                 false,
             ),
             ("Overview", AttachTo::Overview, false),
-            ("Tray", AttachTo::Tray, false),
+            ("Tray", AttachTo::Tray { launch_token: None }, false),
             ("Handoff Raise", handoff(HandoffRequest::Raise), true),
             ("Handoff NewWorkspace", handoff(new_workspace), true),
             (

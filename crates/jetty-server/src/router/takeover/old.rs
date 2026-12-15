@@ -258,7 +258,7 @@ impl Router {
         let mut waiting = self.take_reattach_waiting();
         let (trays, during): (Vec<_>, Vec<_>) = std::mem::take(&mut self.takeover.waiting)
             .into_iter()
-            .partition(|l| l.attach == AttachTo::Tray);
+            .partition(|l| matches!(l.attach, AttachTo::Tray { .. }));
         waiting.extend(during);
         for tray in trays {
             tray.hangup.shutdown();
@@ -398,7 +398,7 @@ fn waiting_args(attach: &AttachTo, launch: Option<&LaunchSpec>) -> Vec<String> {
         AttachTo::NewWorkspace { cwd_from, name } => {
             new_workspace(cwd_from.as_ref(), name.as_ref())
         }
-        AttachTo::Overview | AttachTo::Tray => OVERVIEW,
+        AttachTo::Overview | AttachTo::Tray { .. } => OVERVIEW,
         AttachTo::Handoff { request, .. } => match request {
             HandoffRequest::Raise => return Vec::new(),
             HandoffRequest::NewWorkspace { cwd_from } => new_workspace(cwd_from.as_ref(), None),

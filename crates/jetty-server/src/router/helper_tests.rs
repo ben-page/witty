@@ -59,7 +59,7 @@ fn goodbye_after_a_workspace_window() -> (RouterHarness, Receiver<(HelperExit, O
     assert_eq!(bus, None);
     assert!(launches.try_recv().is_err(), "one launch");
     h.from(1, ClientMsg::Detach, RouterHarness::at(10));
-    attach_naming(&mut h, 2, AttachTo::Tray, None);
+    attach_naming(&mut h, 2, AttachTo::Tray { launch_token: None }, None);
     h.from(2, ClientMsg::Detach, RouterHarness::at(20));
     exit.ended(HelperEnd::Exited);
     h.tick(RouterHarness::at(30));
@@ -95,7 +95,7 @@ fn an_overview_window_naming_no_bus_leaves_the_goodbye_kept() {
 #[test]
 fn a_tray_attached_before_the_first_workspace_window_stops_its_launch() {
     let (mut h, launches) = harness();
-    attach_naming(&mut h, 1, AttachTo::Tray, Some(BUS));
+    attach_naming(&mut h, 1, AttachTo::Tray { launch_token: None }, Some(BUS));
     attach_naming(&mut h, 2, AttachTo::Default, Some(BUS));
     h.tick(RouterHarness::at(10));
     assert!(launches.try_recv().is_err(), "the attached tray serves");
@@ -108,7 +108,7 @@ fn a_serving_tray_leaves(
     leave: impl FnOnce(&mut RouterHarness),
 ) -> (RouterHarness, Receiver<(HelperExit, Option<String>)>) {
     let (mut h, launches) = harness();
-    attach_naming(&mut h, 1, AttachTo::Tray, None);
+    attach_naming(&mut h, 1, AttachTo::Tray { launch_token: None }, None);
     attach_naming(&mut h, 2, AttachTo::Default, None);
     assert!(launches.try_recv().is_err(), "the attached tray serves");
     leave(&mut h);

@@ -38,9 +38,9 @@ pub use keys::{KeyCode, KeyEvent, KeyKind, KeyName};
 pub use messages::{
     ActivityEntryView, AgentView, AttachTo, AttentionView, BranchView, ClientEnv, ClientMsg,
     ClientPrefs, ConsentChoice, ConsentView, ContextView, CursorShape, CursorView,
-    DesktopServicesView, EntryStateView, HandoffRequest, LaunchCwd, LaunchPlace, LaunchSpec,
-    LayoutError, LayoutNode, LayoutView, LinkTargetView, LinkView, MAX_LAYOUT_DEPTH, Modes,
-    MouseEvent, MouseKind, MouseMode, NotificationView, NotifySourceView, OccasionView,
+    DesktopServicesView, EntryStateView, HandoffRequest, LAUNCH_TOKEN_VAR, LaunchCwd, LaunchPlace,
+    LaunchSpec, LayoutError, LayoutNode, LayoutView, LinkTargetView, LinkView, MAX_LAYOUT_DEPTH,
+    Modes, MouseEvent, MouseKind, MouseMode, NotificationView, NotifySourceView, OccasionView,
     OverviewRequest, OverviewTab, OverviewTerminal, OverviewView, OverviewWorkspace, ScratchView,
     ServerMsg, SessionId, SessionView, SplitDir, StatusView, TabId, TabView, TermUpdate,
     TerminalId, TerminalView, UrgencyView, WindowId, WindowModeView, WorkspaceId, WorkspaceSummary,
@@ -111,4 +111,5 @@ pub use version::{SUPPORTED_PROTOS, accepts, pick_proto};
 ///   (#515); the variants after it are renumbered one lower.
 /// - 30: `SearchQuery::from` is a `SearchFrom`: `Edge` searches from the end of the text the direction starts at.
 /// - 31: `ServerMsg::Exiting`: the server tells every window it exits before it closes any (#85).
-pub const PROTO_VERSION: u32 = 31;
+/// - 32: `AttachTo::Tray::launch_token`: the server's own tray helper says which launch it is (#624).
+pub const PROTO_VERSION: u32 = 32;

@@ -1,10 +1,11 @@
 //! Opening windows: a tray launch as the client's command line, started as a `jetty` process.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use std::process::Command;
 
 use jetty_platform::ActivationToken;
 use jetty_platform::launch::{self, LaunchTarget};
-use jetty_protocol::OverviewRequest;
+use jetty_protocol::{LAUNCH_TOKEN_VAR, OverviewRequest};
 use jetty_tray::{Launch, Launcher};
 
 /// `what` as the client's command line says it; `None` for a workspace id 0, which no server issues and the client
@@ -40,16 +41,34 @@ impl Launcher for ProcessLauncher {
         // Checked here, whatever the caller did: an invalid token never reaches a child's environment.
         let token = token.as_deref().and_then(ActivationToken::new);
         launch::spawn_reaped(
-            launch::command(&self.exe, &target, token.as_ref()),
+            window_command(&self.exe, &target, token.as_ref()),
             "jetty-tray-reap",
         )
     }
+}
+
+/// The command that starts a window: [`launch::command`] with [`LAUNCH_TOKEN_VAR`] removed from the child's
+/// environment, so a window never carries the token this helper was launched with.
+fn window_command(exe: &Path, target: &LaunchTarget, token: Option<&ActivationToken>) -> Command {
+    let mut cmd = launch::command(exe, target, token);
+    cmd.env_remove(LAUNCH_TOKEN_VAR);
+    cmd
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use jetty_protocol::WorkspaceId;
+    use std::ffi::OsStr;
+
+    #[test]
+    fn a_window_does_not_inherit_the_launch_token() {
+        let cmd = window_command(Path::new("jetty"), &LaunchTarget::Workspace(1), None);
+        let removed = cmd
+            .get_envs()
+            .any(|(k, v)| k == OsStr::new(LAUNCH_TOKEN_VAR) && v.is_none());
+        assert!(removed, "{:?}", cmd.get_envs().collect::<Vec<_>>());
+    }
 
     #[test]
     fn launches_map_to_launch_targets() {

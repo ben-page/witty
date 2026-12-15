@@ -42,7 +42,7 @@ pub fn handoff_request(mode: WindowMode, attach: &AttachTo) -> Option<HandoffReq
             cwd_from: *cwd_from,
         }),
         AttachTo::Workspace(id) => Some(HandoffRequest::Workspace(*id)),
-        AttachTo::Overview | AttachTo::Tray | AttachTo::Handoff { .. } => None,
+        AttachTo::Overview | AttachTo::Tray { .. } | AttachTo::Handoff { .. } => None,
     }
 }
 

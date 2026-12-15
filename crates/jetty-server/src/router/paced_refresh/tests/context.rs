@@ -139,7 +139,7 @@ fn a_context_answer_for_an_unshown_workspace_still_publishes_the_overview() {
     let mut h = RouterHarness::new(ServerConfig::for_tests());
     h.attach(W, AttachTo::Default);
     let t = h.r.connections.terms_of(WindowId::from(W))[0];
-    h.attach(TRAY, AttachTo::Tray);
+    h.attach(TRAY, AttachTo::Tray { launch_token: None });
     h.from(W, ClientMsg::Detach, at(0));
     let _ = h.sent(TRAY);
 

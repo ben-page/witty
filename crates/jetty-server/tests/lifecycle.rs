@@ -203,7 +203,7 @@ fn quit_all_from_an_empty_window_ends_the_server() {
 #[test]
 fn the_tray_alone_does_not_keep_a_server_without_terminals() {
     let mut server = TestServer::start();
-    let _tray = attach_with(&server, AttachTo::Tray);
+    let _tray = attach_with(&server, AttachTo::Tray { launch_token: None });
     server.wait_exit();
 }
 
