@@ -188,6 +188,6 @@ library crates that depend on `jetty-config` stop compiling for Windows through 
   Why: the probe's non-Linux stub could rot unseen; the check costs under 0.2 s and catches a Linux-only dependency
   that leaks out of the `cfg` table. "Pure" left the Windows bullet because the crates it lists are not all pure:
   `jetty-platform` makes system calls, `jetty-dbus` holds a socket and threads, and the probe is a tool binary.
-- 2026-12-15 (#611): Added, replacing no text: `MountTable` and `NoMountTable` in the trait bullet and the portable names, and the mount table
-  in "What a port must supply" (`mount_table` is Linux only, absent elsewhere). Why: the context host's prober
-  refuses every path on a mount whose call is stuck, and needs the mount table through a port.
+- 2026-12-15 (#611): Added, replacing no text: `MountTable` and `NoMountTable` in the trait bullet and the portable
+  names, and the mount table in "What a port must supply" (`mount_table` is Linux only, absent elsewhere). Why: the
+  context host's prober refuses every path on a mount whose call is stuck, and needs the mount table through a port.

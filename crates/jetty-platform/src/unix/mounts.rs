@@ -77,6 +77,12 @@ fn parse(raw: &[u8], path: &Path) -> Result<Vec<String>, PlatformError> {
             .ok_or_else(|| invalid(path, "a line has fewer than five fields"))?;
         let bytes =
             unescape(field).ok_or_else(|| invalid(path, "a bad escape in a mount point"))?;
+        if bytes.first() != Some(&b'/') {
+            return Err(invalid(path, "a mount point is not absolute"));
+        }
+        if bytes.contains(&0) {
+            return Err(invalid(path, "a mount point holds a NUL"));
+        }
         if let Ok(point) = String::from_utf8(bytes) {
             points.push(point);
         }
@@ -173,6 +179,52 @@ mod tests {
         let n = usize::try_from(MAX_MOUNT_TABLE_BYTES).unwrap() / line.len() + 2;
         let (_f, t) = table(line.repeat(n).as_bytes());
         assert!(invalid_data(&t));
+    }
+
+    #[test]
+    fn blank_lines_are_skipped() {
+        let (_f, t) = table(format!("\n{LINE1}\n\n{LINE2}\n\n").as_bytes());
+        assert_eq!(t.mount_points().unwrap(), ["/mnt/parent", "/dev/shm"]);
+    }
+
+    #[test]
+    fn exactly_the_bound_is_accepted_and_one_more_is_refused() {
+        let line = format!("{LINE1}\n");
+        let max = usize::try_from(MAX_MOUNT_TABLE_BYTES).unwrap();
+        let mut text = line.repeat(max / line.len());
+        // Pad the last line's final field so the text is exactly `max` bytes.
+        text.truncate(text.len() - 1);
+        text.push_str(&"x".repeat(max - text.len() - 1));
+        text.push('\n');
+        assert_eq!(text.len(), max);
+        let (_f, t) = table(text.as_bytes());
+        assert_eq!(t.mount_points().unwrap().len(), max / line.len());
+        text.push('\n');
+        let (_f, t) = table(text.as_bytes());
+        assert!(invalid_data(&t));
+    }
+
+    #[test]
+    fn an_octal_escape_over_a_byte_is_an_error() {
+        let (_f, t) = table(b"1 0 0:1 / /a\\777 rw - tmpfs t rw\n");
+        assert!(invalid_data(&t));
+    }
+
+    #[test]
+    fn a_nul_point_is_an_error() {
+        let (_f, t) = table(b"1 0 0:1 / /a\\000b rw - tmpfs t rw\n");
+        assert!(invalid_data(&t));
+    }
+
+    #[test]
+    fn a_relative_or_empty_point_is_an_error() {
+        for line in [
+            "1 0 0:1 / rel rw - tmpfs t rw\n",
+            "1 0 0:1 /  rw - tmpfs t rw\n",
+        ] {
+            let (_f, t) = table(line.as_bytes());
+            assert!(invalid_data(&t), "{line}");
+        }
     }
 
     #[test]

@@ -46,8 +46,8 @@
 //!
 //! On a target with no implementation yet (Windows) the root holds only the portable names: the error, the
 //! activation token, `launch`, the font question, the editor plan, the key tap's types, the mount table's trait and
-//! `NoMountTable`, and the window session traits. Every Unix-only name, `Desktop` included, is absent, never stubbed, so a missing port is a compile error;
-//! the gate's Windows `cargo check` keeps it so (ADR-0038).
+//! `NoMountTable`, and the window session traits. Every Unix-only name, `Desktop` included, is absent, never
+//! stubbed, so a missing port is a compile error; the gate's Windows `cargo check` keeps it so (ADR-0038).
 //!
 //! This crate is the product library crates' home for system calls of their
 //! own and for `unsafe` code (a tool may make its own, as
