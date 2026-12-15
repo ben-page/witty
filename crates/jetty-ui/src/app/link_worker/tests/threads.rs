@@ -70,9 +70,9 @@ pub(super) fn launched() -> Reply {
 }
 
 #[test]
-fn a_launch_is_not_held_behind_the_links_thread() {
-    // A thread the launch could queue behind is busy: the links thread asking the login shell at start, or the open
-    // thread opening an address.
+fn a_launch_is_not_held_behind_the_other_threads() {
+    // Another thread is busy: the links thread asking the login shell at start (`true`), or the open thread opening an
+    // address (`false`). The launch must not queue behind either.
     for ask_login_shell in [true, false] {
         let (gate_tx, gate) = unbounded();
         let mut worker = LinkWorker::spawn(

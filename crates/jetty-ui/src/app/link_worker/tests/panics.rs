@@ -253,7 +253,6 @@ fn a_login_shell_query_that_panics_answers_the_jobs_queued_behind_it() {
         true,
         || {},
     );
-    // Queued behind the query, which holds the links thread until the gate opens.
     let save = SaveRecorder::working();
     let wait = Duration::from_secs(10);
     worker.send(open_url_job("https://a.example/"));
@@ -262,6 +261,7 @@ fn a_login_shell_query_that_panics_answers_the_jobs_queued_behind_it() {
         Some(opened_ok(Open::Url("https://a.example/".into()))),
         "an open does not wait for the query"
     );
+    // Queued behind the query, which holds the links thread until the gate opens.
     worker.send(facts_job("/a.txt"));
     worker.send(save_job(&save));
     gate_tx.send(()).expect("the gate");
