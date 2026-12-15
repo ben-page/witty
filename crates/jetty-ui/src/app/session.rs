@@ -223,13 +223,13 @@ impl ClientApp {
         self.ctx.request_repaint();
     }
 
-    /// Drops the link under the pointer, or the file still waiting on the link worker, when update
-    /// `u` (not applied yet) redraws a row it covers or scrolls its terminal: the underline never
-    /// sits on text that is no longer the link.
+    /// Drops the link under the pointer, the file still waiting on the link worker or the pending
+    /// request, when update `u` (not applied yet) changes the text of a cell it covers, moves its
+    /// rows, or scrolls or resizes its terminal: the underline never sits on text that is no longer
+    /// the link. A repaint with the same text keeps it (`crate::links`' rules).
     fn drop_redrawn_link(&mut self, u: &jetty_protocol::TermUpdate) {
-        if let Some(v) = self.mirror.term(u.term) {
-            let dims = (v.grid.cols(), v.grid.rows());
-            self.links.update(u, v.viewport_offset, dims);
+        if let Some(v) = self.mirror.term_mut(u.term) {
+            self.links.update(u, |cells| v.cells_unchanged(cells, u));
         }
     }
 

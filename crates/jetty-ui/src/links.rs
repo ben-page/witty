@@ -10,8 +10,12 @@
 //! - A `File` target becomes a hover only once the worker found the file (`Some` facts); a `Url` or a
 //!   refused link hovers at once.
 //! - [`LinkState::drop_hover`] forgets the hover, the pending request and the pointer's cell, so nothing
-//!   is asked again until the pointer moves. An update that redraws the pointer's row, scrolls or
-//!   resizes drops them too, so an answer computed before it can't make a hover.
+//!   is asked again until the pointer moves. An update drops them too, so no underline lands on other
+//!   text and an answer computed before it can't make a hover: one that scrolls or resizes the
+//!   terminal, or that redraws a row under the hover's cells, a waiting file's cells or (with neither)
+//!   the pointer's whole row, with other text in those cells or as the start of another line. A
+//!   repaint that leaves their text alone (`watch`, a full-screen program), or changes only its style,
+//!   keeps them.
 
 use jetty_platform::DesktopApp;
 use jetty_preview::FileFacts;
@@ -44,8 +48,6 @@ pub(crate) struct Hover {
     pub desktop: DesktopCheck,
     /// Its visible cells when it was answered, in viewport cells.
     pub cells: Vec<SelRange>,
-    /// The first and last viewport rows `cells` covers.
-    pub rows: (u16, u16),
 }
 
 impl Hover {
@@ -102,8 +104,8 @@ struct Waiting {
     term: TerminalId,
     request: u32,
     link: LinkView,
-    /// The first and last viewport rows its ranges covered when it was answered.
-    rows: (u16, u16),
+    /// Its visible cells when it was answered, in viewport cells.
+    cells: Vec<SelRange>,
 }
 
 /// What to do with a `Link` answer.
@@ -191,15 +193,15 @@ impl LinkState {
             .is_some_and(|p| p.term == term && covers_pos(link, p.at))
     }
 
-    /// Takes the server's answer to request `request` in `term`. `rows_of` gives the first and last
-    /// viewport rows a link's ranges cover as the screen is now (`None`: none visible), so a file
-    /// waiting on the worker is dropped when an update redraws them.
+    /// Takes the server's answer to request `request` in `term`. `cells_of` gives a link's visible
+    /// cells as the screen is now, so a file waiting on the worker is dropped when an update changes
+    /// them; a file with none is ignored.
     pub fn answer(
         &mut self,
         term: TerminalId,
         request: u32,
         link: Option<LinkView>,
-        rows_of: impl FnOnce(&LinkView) -> Option<(u16, u16)>,
+        cells_of: impl FnOnce(&LinkView) -> Vec<SelRange>,
     ) -> Answer {
         if self.pending != Some((term, request)) {
             return Answer::Ignore;
@@ -210,15 +212,16 @@ impl LinkState {
         };
         match &link.target {
             LinkTargetView::File { path, .. } => {
-                let Some(rows) = rows_of(&link) else {
+                let cells = cells_of(&link);
+                if cells.is_empty() {
                     return Answer::Ignore;
-                };
+                }
                 let path = path.to_string();
                 self.waiting = Some(Waiting {
                     term,
                     request,
                     link,
-                    rows,
+                    cells,
                 });
                 Answer::Facts(path)
             }
@@ -257,11 +260,9 @@ impl LinkState {
         desktop: DesktopCheck,
         cells: Vec<SelRange>,
     ) {
-        let first = cells.iter().map(|r| r.start.0).min();
-        let last = cells.iter().map(|r| r.end.0).max();
-        let (Some(first), Some(last)) = (first, last) else {
+        if cells.is_empty() {
             return;
-        };
+        }
         self.hover = Some(Hover {
             term,
             link,
@@ -270,25 +271,36 @@ impl LinkState {
             app,
             desktop,
             cells,
-            rows: (first, last),
         });
         self.generation += 1;
     }
 
-    /// Update `u` is about to be applied to its terminal, whose view was scrolled back `offset` lines
-    /// and was `dims` (`(cols, rows)`) before it. When it redraws a row under the hover, under a file
-    /// still waiting on the worker or under the pointer, or scrolls or resizes that terminal,
-    /// everything is dropped as by [`drop_hover`](Self::drop_hover): no underline lands on text that is
-    /// no longer the link, and an answer to a request sent before the change is ignored. Returns
-    /// whether a hover or a waiting file was dropped.
-    pub fn update(&mut self, u: &TermUpdate, offset: u32, dims: (u16, u16)) -> bool {
-        let hits =
-            |term: TerminalId, rows| term == u.term && update_drops_hover(rows, offset, dims, u);
-        let hover = self.hover.as_ref().is_some_and(|h| hits(h.term, h.rows));
-        let waiting = self.waiting.as_ref().is_some_and(|w| hits(w.term, w.rows));
-        let pointer = self
-            .pointer
-            .is_some_and(|p| hits(p.term, (p.cell.row, p.cell.row)));
+    /// Update `u` is about to be applied to its terminal. `unchanged` says whether it leaves given
+    /// viewport cells of that terminal showing the same text at the same positions, its size and
+    /// scroll included (`TermView::cells_unchanged`). It is asked about the hover's cells, a waiting
+    /// file's cells, and, when there is neither, the pointer's whole row (for its pending request).
+    /// When any of them does not hold, everything is dropped as by [`drop_hover`](Self::drop_hover):
+    /// no underline lands on text that is no longer the link, and an answer to a request sent before
+    /// the change is ignored. Returns whether a hover or a waiting file was dropped.
+    pub fn update(
+        &mut self,
+        u: &TermUpdate,
+        mut unchanged: impl FnMut(&[SelRange]) -> bool,
+    ) -> bool {
+        let hover = self
+            .hover
+            .as_ref()
+            .is_some_and(|h| h.term == u.term && !unchanged(&h.cells));
+        let waiting = self
+            .waiting
+            .as_ref()
+            .is_some_and(|w| w.term == u.term && !unchanged(&w.cells));
+        // With a hover or a waiting file the pointer is on it, and its cells decide.
+        let pointer = self.hover.is_none()
+            && self.waiting.is_none()
+            && self
+                .pointer
+                .is_some_and(|p| p.term == u.term && !unchanged(&[whole_row(p.cell.row)]));
         if hover || waiting || pointer {
             self.drop_hover();
         }
@@ -308,14 +320,11 @@ impl LinkState {
     }
 }
 
-/// Whether update `u` redraws what a hover over viewport rows `rows` shows, for a terminal whose
-/// view was scrolled back `offset` lines and was `dims` (`(cols, rows)`) before it: a changed row
-/// among them, a scroll, or a new size.
-#[must_use]
-fn update_drops_hover(rows: (u16, u16), offset: u32, dims: (u16, u16), u: &TermUpdate) -> bool {
-    u.viewport_offset != offset
-        || (u.cols, u.rows) != dims
-        || u.changed
-            .iter()
-            .any(|r| r.index >= rows.0 && r.index <= rows.1)
+/// The whole of viewport row `row`, whatever the grid's width ([`SelRange::cols_on_row`] stops at it).
+fn whole_row(row: u16) -> SelRange {
+    SelRange {
+        start: (row, 0),
+        end: (row, u16::MAX),
+        block: false,
+    }
 }

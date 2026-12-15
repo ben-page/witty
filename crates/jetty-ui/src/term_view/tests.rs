@@ -145,7 +145,7 @@ fn starts() -> Vec<Pos> {
 }
 
 /// A 5-column view of three rows holding `texts`, starting at `starts()`.
-fn view_with(texts: &[&str]) -> TermView {
+pub(super) fn view_with(texts: &[&str]) -> TermView {
     let changed = texts
         .iter()
         .enumerate()
@@ -159,7 +159,7 @@ fn view_with(texts: &[&str]) -> TermView {
 }
 
 /// An update of the view's shape changing the given `(row, text)` pairs.
-fn next(changed: &[(u16, &str)]) -> TermUpdate {
+pub(super) fn next(changed: &[(u16, &str)]) -> TermUpdate {
     let mut u = update(
         5,
         3,

@@ -1,7 +1,7 @@
 //! Hover, arm and the pill, through the real `ClientApp` (see `test_support`), and the pill's text;
-//! this file holds the helpers, and `hover`, `pill`, `opens`, `desktop`, `desktop_pill` (the pill
-//! says when the desktop won't take a file) and `editor_in_tab` (the `[links] editor_in_tab` switch)
-//! the tests.
+//! this file holds the helpers, and `hover`, `repaint` (what a repaint keeps), `pill`, `opens`,
+//! `desktop`, `desktop_pill` (the pill says when the desktop won't take a file) and `editor_in_tab`
+//! (the `[links] editor_in_tab` switch) the tests.
 
 use std::sync::Arc;
 
@@ -10,7 +10,7 @@ use jetty_platform::{DesktopApp, ShellEditor};
 use jetty_preview::{FileFacts, FileKind};
 use jetty_protocol::{
     ClientMsg, EncodedRow, LaunchCwd, LaunchPlace, LaunchSpec, LayoutNode, LinkTargetView,
-    LinkView, MouseKind, MouseMode, Pos, PosRange, ScreenView, ServerMsg, TabView, TermUpdate,
+    LinkView, MouseKind, MouseMode, Pos, PosRange, Run, ScreenView, ServerMsg, TabView, TermUpdate,
     WireText, WorkspaceView,
 };
 use jetty_render::{LinkLook, SelRange};
@@ -29,6 +29,7 @@ mod editor_in_tab;
 mod hover;
 mod opens;
 mod pill;
+mod repaint;
 
 /// A workspace whose one tab shows terminal 1 alone.
 fn one_pane() -> WorkspaceView {
@@ -143,8 +144,9 @@ fn hovering_url(app: &mut ClientApp, col: u16, row: u16, c0: u16, c1: u16) {
     assert!(app.links.hover().is_some(), "hovering");
 }
 
-/// An update of terminal 1 at its size and positions, changing `rows`, scrolled back `offset`.
-fn update(app: &ClientApp, rows: &[u16], offset: u32) -> ServerMsg {
+/// An update of terminal 1 at its size and positions, writing each `(row, text)` of `rows`,
+/// scrolled back `offset`.
+fn update(app: &ClientApp, rows: &[(u16, &str)], offset: u32) -> ServerMsg {
     let v = &app.mirror.term(term(1)).expect("a screen");
     let mut u = TermUpdate::default();
     u.term = term(1);
@@ -155,14 +157,46 @@ fn update(app: &ClientApp, rows: &[u16], offset: u32) -> ServerMsg {
     u.row_starts = Some(v.row_starts.clone());
     u.changed = rows
         .iter()
-        .map(|&index| {
+        .map(|&(index, text)| {
+            let mut run = Run::default();
+            run.text = text.into();
             let mut r = EncodedRow::default();
             r.index = index;
+            r.runs = vec![run];
             r
         })
         .collect();
     ServerMsg::TermUpdate(u)
 }
+
+/// Text that differs from what a row of [`app`]'s terminal shows in its first 17 columns.
+const REDRAWN: &str = "a new row of text";
+
+/// Terminal 1 shows `rows` (`(row, text)`), written by an update as the server sends it.
+fn write_rows(app: &mut ClientApp, rows: &[(u16, &str)]) {
+    let offset = app.mirror.term(term(1)).expect("a screen").viewport_offset;
+    let u = update(app, rows, offset);
+    app.inbox.push(u);
+    app.drain();
+}
+
+/// Terminal 1 with row 2 showing "  /p/a.rs" and a text file link over row 2, columns 2..=8, whose
+/// worker reply is ready but not yet applied (the inline worker answers when the job is sent).
+fn checking_a_file() -> ClientApp {
+    let mut app = app();
+    write_rows(&mut app, &[(2, CHECKED_ROW)]);
+    let text = facts(FileKind::Text, "text/plain");
+    let files = FakeFiles::with(&[("/p/a.rs", Some(text))]);
+    app.link_worker = LinkWorker::inline(files, Arc::new(FakeDesktop::default()));
+    app.move_to(at(&app, 3, 2));
+    let (a, _) = one_request(&app);
+    answer(&mut app, a, Some(file(2, 2, 8, "/p/a.rs")));
+    assert!(app.links.hover().is_none(), "waiting on the worker");
+    app
+}
+
+/// Row 2 of [`checking_a_file`]'s terminal.
+const CHECKED_ROW: &str = "  /p/a.rs";
 
 /// The next frame's time.
 fn next(app: &ClientApp) -> f64 {

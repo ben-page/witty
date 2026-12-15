@@ -84,19 +84,15 @@ impl ClientApp {
     /// state (output that redrew the link's row). That update then drops the hover, or the file
     /// waiting on the worker, when it is applied, so a stale underline lasts at most until it.
     pub(super) fn apply_link(&mut self, term: TerminalId, request: u32, link: Option<LinkView>) {
-        let rows_of = |link: &LinkView| {
-            let v = self.mirror.term(term)?;
-            let cells = link
-                .ranges
-                .iter()
-                .filter_map(|r| range_cells(*r, &v.row_starts, v.grid.cols()));
-            cells.fold(None, |rows: Option<(u16, u16)>, c| {
-                Some(rows.map_or((c.start.0, c.end.0), |(a, b)| {
-                    (a.min(c.start.0), b.max(c.end.0))
-                }))
+        let cells_of = |link: &LinkView| {
+            self.mirror.term(term).map_or_else(Vec::new, |v| {
+                link.ranges
+                    .iter()
+                    .filter_map(|r| range_cells(*r, &v.row_starts, v.grid.cols()))
+                    .collect()
             })
         };
-        match self.links.answer(term, request, link, rows_of) {
+        match self.links.answer(term, request, link, cells_of) {
             Answer::Ignore => {}
             Answer::Facts(path) => {
                 let desktop_check = self.wants_desktop_check(&path);

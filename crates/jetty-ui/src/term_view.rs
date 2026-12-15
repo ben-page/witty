@@ -1,8 +1,10 @@
 //! The client's copy of one terminal's screen, updated in place from
 //! [`TermUpdate`]s, plus the pure helpers that map selections and pane sizes
 //! onto it (tested). An input method's preedit is drawn into the grid as an
-//! overlay (`overlay`). The position helpers are the child `positions`.
+//! overlay (`overlay`). The position helpers are the child `positions`; whether an update keeps
+//! given cells' text, the child `cells`.
 
+mod cells;
 mod overlay;
 mod positions;
 

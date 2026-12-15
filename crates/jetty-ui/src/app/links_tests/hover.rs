@@ -148,11 +148,11 @@ fn a_drag_does_not_ask_on_release() {
 fn a_redrawn_row_drops_the_hover() {
     let mut app = app();
     hovering_url(&mut app, 3, 2, 2, 10);
-    let other = update(&app, &[5], 0);
+    let other = update(&app, &[(5, REDRAWN)], 0);
     app.inbox.push(other);
     app.drain();
     assert!(app.links.hover().is_some(), "another row changed");
-    let mine = update(&app, &[2], 0);
+    let mine = update(&app, &[(2, REDRAWN)], 0);
     app.inbox.push(mine);
     app.drain();
     assert!(app.links.hover().is_none(), "its row was redrawn");
@@ -178,7 +178,7 @@ fn scrolling_drops_the_hover() {
 #[test]
 fn an_update_under_the_pointer_cancels_a_pending_request() {
     for (why, rows, offset) in [
-        ("the pointer's row was redrawn", &[2_u16][..], 0),
+        ("the pointer's row was redrawn", &[(2_u16, REDRAWN)][..], 0),
         ("the view scrolled", &[][..], 1),
     ] {
         let mut app = app();
@@ -200,7 +200,7 @@ fn an_update_under_the_pointer_cancels_a_pending_request() {
     let mut app = app();
     app.move_to(at(&app, 3, 2));
     let (id, _) = one_request(&app);
-    let u = update(&app, &[5], 0);
+    let u = update(&app, &[(5, REDRAWN)], 0);
     app.inbox.push(u);
     app.drain();
     answer(&mut app, id, Some(url(2, 2, 10)));
@@ -245,24 +245,10 @@ fn hovering_leaves_mouse_reports_as_they_were() {
     );
 }
 
-/// Terminal 1 answering a text file over row 2, columns 2..=10, whose worker reply is ready but not
-/// yet applied (the inline worker answers when the job is sent).
-fn checking_a_file() -> ClientApp {
-    let mut app = app();
-    let text = facts(FileKind::Text, "text/plain");
-    let files = FakeFiles::with(&[("/p/a.rs", Some(text))]);
-    app.link_worker = LinkWorker::inline(files, Arc::new(FakeDesktop::default()));
-    app.move_to(at(&app, 3, 2));
-    let (a, _) = one_request(&app);
-    answer(&mut app, a, Some(file(2, 2, 10, "/p/a.rs")));
-    assert!(app.links.hover().is_none(), "waiting on the worker");
-    app
-}
-
 #[test]
 fn a_redrawn_row_while_the_worker_checks_drops_the_file() {
     let mut app = checking_a_file();
-    let other = update(&app, &[5], 0);
+    let other = update(&app, &[(5, REDRAWN)], 0);
     app.inbox.push(other);
     app.drain();
     app.flush_worker();
@@ -272,7 +258,7 @@ fn a_redrawn_row_while_the_worker_checks_drops_the_file() {
     );
 
     let mut app = checking_a_file();
-    let mine = update(&app, &[2], 0);
+    let mine = update(&app, &[(2, REDRAWN)], 0);
     app.inbox.push(mine);
     app.drain();
     app.flush_worker();
