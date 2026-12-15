@@ -8,7 +8,8 @@ use serde::Deserialize;
 #[non_exhaustive]
 pub struct LinksSettings {
     /// How a Ctrl+clicked text file opens: `"auto"` (find an editor) or a command template whose program is
-    /// a plain word and whose later words may hold `{file}`, `{line}` and `{col}`. Default `"auto"`.
+    /// a plain word and that holds `{file}` as an argument of its own (`{file}`, `{file}:{line}:{col}`,
+    /// `--option={file}` or `file://{file}`); other words may hold `{line}` and `{col}`. Default `"auto"`.
     pub editor: String,
     /// With a command template, run it in a new tab even when Jetty doesn't know its program as a terminal
     /// editor. No effect with `"auto"`. Default `false`.
@@ -27,15 +28,12 @@ impl Default for LinksSettings {
 impl LinksSettings {
     /// Why `editor` is neither `"auto"` nor a usable template, if it is not.
     pub(crate) fn editor_problem(&self) -> Option<String> {
-        (self.editor != "auto"
-            && !jetty_core::editor_template_is_valid(&self.editor))
-        .then(|| {
-            format!(
-                "links.editor {:?} must be \"auto\" or a command whose program is a plain word (not a shell \
-                 with -c) and whose later words include {{file}}, such as \"nvim +{{line}} {{file}}\"",
-                self.editor
-            )
-        })
+        if self.editor == "auto" {
+            return None;
+        }
+        jetty_core::check_editor_template(&self.editor)
+            .err()
+            .map(|why| format!("links.editor {:?} is refused: {why}", self.editor))
     }
 }
 
@@ -93,6 +91,24 @@ mod tests {
             assert_eq!(s.links, LinksSettings::default(), "the default is kept");
         }
         assert!(!loaded("[links]\nbogus = 1\n").1.is_empty());
+    }
+
+    #[test]
+    fn a_refused_template_says_why() {
+        let text = "[links]\neditor = \"nvim -c 'e {file}'\"\n";
+        let (s, errors) = loaded(text);
+        let message = match errors.as_slice() {
+            [ConfigError::Invalid { message, .. }] => message.clone(),
+            other => panic!("expected one links.editor error, got {other:?}"),
+        };
+        assert!(message.contains("links.editor"), "{message:?}");
+        assert!(message.contains("e {file}"), "{message:?}");
+        assert!(message.contains("an argument of its own"), "{message:?}");
+        assert_eq!(s.links, LinksSettings::default());
+        let checked = crate::entry("links.editor")
+            .expect("the entry")
+            .check(&crate::SettingValue::Str("nvim -c 'e {file}'".into()));
+        assert_eq!(checked, Err(message));
     }
 
     #[test]

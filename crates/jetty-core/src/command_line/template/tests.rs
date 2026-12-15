@@ -157,6 +157,11 @@ fn a_file_inside_a_larger_word_is_refused() {
 #[test]
 fn a_file_argument_loads() {
     for ok in [
+        "nvim +{line} {file}",
+        "code -g {file}:{line}:{col}",
+        "my-open {file}",
+        "tool --file={file}",
+        "tool --file-uri=file://{file}",
         "x {file}:{line}",
         "x --file={file}",
         "x -f={file}",
