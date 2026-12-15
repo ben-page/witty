@@ -114,7 +114,7 @@ impl From<&Layout> for LayoutView {
         let mut nodes = Vec::new();
         push(layout, &mut nodes);
         // The cut never happens: a tab holds at most a workspace's cap of terminals (core invariant 7), and a layout
-        // of that many leaves has at most 2 * MAX_WORKSPACE_TERMINALS - 1 nodes (asserted below).
+        // of that many leaves has at most 2 * MAX_WORKSPACE_TERMINALS - 1 nodes (asserted above this impl).
         Self {
             nodes: WireVec::cut(nodes),
         }
