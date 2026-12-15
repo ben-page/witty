@@ -444,3 +444,39 @@ under the old keeper's mark: unchanged.
       `git grep -n 2026-12-15-handover-exit`, de-link, delete the file, name the sha that holds it, and land.
 - [ ] **Clean up:** remove the worktree and the `plan/handover-exit` branch. Report the ledger, the counts and the
       issues filed.
+
+## Ledger of rulings
+
+Base b34b8afd (code as at 9d1090dc: only plans landed between), rebased onto 50792b2f after vt-rulings landed; no file was
+changed on both sides.
+
+**Pre-flight.** The gate at the base: Passed: 6840, Failed: 0, Ignored: 41. Every cited line was current. The observer
+search found no new reader of the server's exit code, and no script, service or desktop file reads it.
+
+**Gates** (`scripts/check.sh`): 6840 at the base, 6846 after Task 1, 6852 after 2, 6859 after 3 and 4, 6877 after 5,
+6892 after 6, 6898 after 7 and 8, 6934 rebased, 6945 after the final fixes; Failed: 0 each time.
+
+**Beyond the tasks**, found by this branch's reviews in the code it changed, filed and fixed here: #669 (a stop during an
+upgrade could bring its ended programs back), #671 (a stop between `Ready` and its handling left the new server running),
+#674 (a terminal the old server closed during an upgrade that aborts was given back to it). Filed only: #670 (a server
+started while a crashed one is undecided gets none of its terminals), since its fix changes when the keeper answers.
+
+| Ruling | Why | Cost if wrong |
+|---|---|---|
+| The old server at `keeper/tests/takeover.rs:256` still exits 0 | Its upgrade was cancelled before it began, so it never handed over | One token |
+| The server's commit comes before the keeper's (#661) | No commit in between reads a handover's 0 as a stop | Order only |
+| `listen_at`'s blocking probe stays (#646) | It blocks past the deadline only with `somaxconn` below about 500 and a child stuck before `exec` for 10 s; the keeper's bound ends it. Documented at `bind_within` | A longer wait in such an upgrade |
+| Task 4's break was fitted to each test | The named one turns one of the three table tests red | None |
+| `ServerId` sorts by start, so exits due together are decided in start order | Pid order means nothing | Order of two decisions |
+| #669: a clean exit in mid-upgrade lets the moved terminals go if the upgrade then fails | It follows from "a clean stop is always let go" | An older build's server exits 0 after handing over. Under this keeper its programs end if the upgrade then fails, in both orders of the exits; the pairing table accepted one |
+| `LATE_ID_ROOM`'s docs say "normally", and name what is left | Saves failing through 65,536 ids, two slow starts in a row (the first crashing before its first save) or an unreadable layout file can still collide; the guard then closes the orphan | One program closed in a double fault |
+| `Abort` is sent on an abort too, not only on a stop (#671) | The new server then fails at once with the reason | A pointless packet |
+| The fresh-terminal test parks the link's writer once the kill is armed | Without that it passed 10 of 48 runs with the direct send broken; with it, 0 of 40 | A few `test-hooks` lines |
+| `Connection::attach` is `#[doc(hidden)] pub` too (#655) | The test calls it | One more hidden name |
+| The e2e servers wait 600 s for a handshake | With 2 s a slow run could be cut by that deadline and pass without testing the exit | None in production |
+| #674 is fixed here, though the final review said to file it | Small, in these files, no owner decision | One table field |
+| #674: the keeper answers a noted close of a terminal the old server had taken over with `Exited` at once | No outcome brings that exit to it later | One unneeded message |
+| No permanent test pins the order of the two log lines of a failed upgrade | The keeper's log capture needs its own child process | The order can change back unnoticed |
+
+**NOT MEASURED with real processes:** a stop in mid-upgrade (#669, #671) and #674. Each side is tested against a stand-in
+or on the keeper's rig.
