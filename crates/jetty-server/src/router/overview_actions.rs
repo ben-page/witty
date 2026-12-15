@@ -304,13 +304,15 @@ impl Router {
     /// changed (at once, or from output within its interval: see `overview`)
     /// and anyone receives it, builds one view and sends it to every
     /// subscriber, unless it equals the last one sent; then only subscribers
-    /// that asked for a fresh view get it.
+    /// that asked for a fresh view get it. With no one receiving it, forgets
+    /// what was sent and re-arms the cut warning (`Overview::unwatched`).
     pub(super) fn publish_overview(&mut self) {
         if !self.overview.take_stale(self.now.at) {
             return;
         }
         if !self.connections.has_subscribers() {
             self.connections.forget_overview();
+            self.overview.unwatched();
             return;
         }
         let view = self.overview_now();

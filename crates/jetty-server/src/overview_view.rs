@@ -16,52 +16,43 @@ struct Facts<'a> {
     busy: &'a dyn Fn(TerminalId) -> bool,
 }
 
-/// What is left of the Overview's caps as it is built, and whether anything did not fit.
+// A workspace or tab is listed only while a terminal is left, and its first tab's first terminal then takes it (a
+// workspace has a tab and a tab a terminal: `Model`'s invariants 3 and 4). So every listed workspace and tab holds a
+// terminal, none can outnumber the terminals listed, and with this assert the terminal budget binds first: the
+// Overview needs no workspace or tab budget of its own (#369).
+const _: () = assert!(MAX_WORKSPACES >= MAX_OVERVIEW_TERMINALS);
+
+/// What is left of the Overview's terminal budget as it is built, and whether anything did not fit.
 struct Room {
-    workspaces: usize,
-    tabs: usize,
     terminals: usize,
     cut: bool,
 }
 
 impl Room {
-    /// Takes one from `left`; `false`, marking the view cut, when none is left.
-    fn take(left: &mut usize, cut: &mut bool) -> bool {
-        if *left == 0 {
-            *cut = true;
+    /// Room for one more workspace or tab: a terminal left for it to show. `false`, marking the view cut, when none is.
+    fn any_left(&mut self) -> bool {
+        if self.terminals == 0 {
+            self.cut = true;
             return false;
         }
-        *left -= 1;
         true
     }
 
-    /// Room for one more workspace: a workspace slot, and a terminal left for it to show.
-    fn workspace(&mut self) -> bool {
-        if self.terminals == 0 {
-            self.cut = true;
-            return false;
-        }
-        Self::take(&mut self.workspaces, &mut self.cut)
-    }
-
-    /// Room for one more tab: a tab slot, and a terminal left for it to show.
-    fn tab(&mut self) -> bool {
-        if self.terminals == 0 {
-            self.cut = true;
-            return false;
-        }
-        Self::take(&mut self.tabs, &mut self.cut)
-    }
-
+    /// Takes one terminal from the budget; `false`, marking the view cut, when none is left.
     fn terminal(&mut self) -> bool {
-        Self::take(&mut self.terminals, &mut self.cut)
+        if !self.any_left() {
+            return false;
+        }
+        self.terminals -= 1;
+        true
     }
 }
 
 /// The Overview of `model` now, workspaces in id order. `looking` says whether someone is looking at a terminal
 /// (`Router::looking`), `busy` whether a program, not the shell, owns its foreground; `desktop` is what the tray helper
 /// last reported. Titles are cut and over-long folders left out by the capped wire types. The view stops, in build
-/// order, at [`MAX_WORKSPACES`] workspaces or [`MAX_OVERVIEW_TERMINALS`] tabs or terminals (#123): `truncated` is
+/// order, at [`MAX_OVERVIEW_TERMINALS`] terminals (#123), and lists a workspace or tab only while a terminal is left
+/// for it, so it also stays within [`MAX_WORKSPACES`] workspaces and [`MAX_OVERVIEW_TERMINALS`] tabs. `truncated` is
 /// `true` when anything was left out.
 pub(crate) fn overview_view(
     model: &Model,
@@ -76,14 +67,12 @@ pub(crate) fn overview_view(
         busy,
     };
     let mut room = Room {
-        workspaces: MAX_WORKSPACES,
-        tabs: MAX_OVERVIEW_TERMINALS,
         terminals: MAX_OVERVIEW_TERMINALS,
         cut: false,
     };
     let mut workspaces = Vec::new();
     for wk in model.workspaces() {
-        if !room.workspace() {
+        if !room.any_left() {
             break;
         }
         workspaces.push(workspace(wk, model, &facts, &mut room));
@@ -103,7 +92,7 @@ fn workspace(
 ) -> OverviewWorkspace {
     let mut tabs = Vec::new();
     for tab in &wk.tabs {
-        if !room.tab() {
+        if !room.any_left() {
             break;
         }
         tabs.push(tab_of(tab, model, facts, room));
@@ -325,6 +314,32 @@ mod tests {
             .expect("listed");
         assert_eq!(w.tabs.len(), wk.tabs.len() - 1);
         assert!(w.tabs.iter().all(|t| t.terminals.len() == 1));
+        read_back(&v);
+    }
+
+    /// Past the terminal budget no workspace is listed empty: 1025 detached workspaces of one terminal each, the first
+    /// with a second tab, use the budget up at the 1023rd, and the 1024th (inside the wire's workspace cut) is left out.
+    #[test]
+    fn no_workspace_is_listed_without_a_terminal() {
+        let mut m = Model::new(Vec::new());
+        for n in 1..=MAX_OVERVIEW_TERMINALS + 1 {
+            let w = WindowId::from(u64::try_from(n).expect("small"));
+            let (ws, _) = m
+                .attach_window_to_new(w, None, jetty_core::Launch::default())
+                .expect("attached");
+            if n == 1 {
+                m.new_tab(ws, None);
+            }
+            m.detach_window(w, UnixSeconds(42));
+        }
+        assert_eq!(m.workspaces().count(), MAX_OVERVIEW_TERMINALS + 1);
+        let v = build(&m);
+        assert!(v.truncated);
+        assert_eq!(terminal_ids(&v).len(), MAX_OVERVIEW_TERMINALS);
+        assert!(
+            v.workspaces.iter().all(|w| !w.tabs.is_empty()),
+            "every listed workspace has a tab"
+        );
         read_back(&v);
     }
 

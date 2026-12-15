@@ -122,6 +122,12 @@ impl Overview {
         self.cut.note(cut, "overview", MAX_OVERVIEW_TERMINALS)
     }
 
+    /// No one receives the Overview any more: its cut warning is re-armed, so the next Overview built cut, for a
+    /// new subscriber, warns again even if the cut never ended while no one watched.
+    pub(super) fn unwatched(&mut self) {
+        self.cut = CutWarning::default();
+    }
+
     /// Notes whether the workspace list just built was cut at its cap;
     /// whether this call logged.
     pub(super) fn note_workspaces_cut(&mut self, cut: bool) -> bool {
@@ -253,6 +259,19 @@ mod tests {
         o.mark_stale_from_output();
         assert!(o.hurry(), "a mark from output");
         assert!(o.take_stale(at(start, 3)));
+    }
+
+    /// The Overview is built only while someone receives it, so a cut that ends unwatched is never seen to end:
+    /// going unwatched re-arms the warning.
+    #[test]
+    fn an_unwatched_overview_warns_again_when_cut_again() {
+        let mut o = overview();
+        assert!(o.note_overview_cut(true), "the first Overview cut warns");
+        o.unwatched();
+        assert!(
+            o.note_overview_cut(true),
+            "a cut after going unwatched warns again"
+        );
     }
 
     #[test]
