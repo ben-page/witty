@@ -1,6 +1,6 @@
 # 0045. The tray helper's restarts, revivals and session bus
 
-- Status: Accepted
+- Status: Accepted; revised 2026-12-15 (#624)
 - Date: 2026-12-12
 - Deciders: owner, Claude session
 
@@ -30,8 +30,16 @@ the record of what ADR-0026's and ADR-0030's bodies say of these changes.
 - **The helper ends unsuccessfully, without a goodbye, when its session bus connection ends or its reader refuses a
   server message**, so ADR-0026's rule starts it again. A server that hangs up, `WindowClosed` and a goodbye end it
   successfully.
-- **A helper whose connection the server dropped is started again when its process ends**, even successfully, unless
-  it said goodbye.
+- **The server's own helper, when the server dropped its connection, is started again when its process ends**, even
+  successfully, unless it said goodbye.
+- **The server tells its own helper's connection from a `jetty-tray` started by hand by a launch token.** Each launch
+  gets a fresh random one: the launcher puts it in the helper's environment (`JETTY_TRAY_LAUNCH_TOKEN`), and the tray
+  sends it when it attaches (`AttachTo::Tray { launch_token }`, protocol 32). The rules here (a goodbye, a dropped
+  connection, an unsuccessful end) act only on the own helper's connection and process; a hand-started tray's goodbye
+  and overflow change nothing. While a hand-started tray is attached, no helper is launched (#121), and its leaving
+  launches nothing itself: the next launch rule that fires does. The own helper's connection never blocks a launch, so
+  an unsuccessful end starts the helper again at once even when the server hears it before that connection's end.
+  The token identifies a launch, not a user: every peer is already checked to be this user.
 - **A goodbye is forgotten** when a reload turns the file from wanting no helper to wanting one (`[tray] enabled` or
   `[notifications] enabled`; a reload that leaves it on changes nothing, ADR-0042), and, while the file wants a helper,
   when a window attaches naming any session bus address, before or during a launch that then says goodbye. A window
@@ -46,13 +54,18 @@ the record of what ADR-0026's and ADR-0030's bodies say of these changes.
   every login, so the comparison would never fire. A goodbye while the file wants a helper means it found nothing to
   serve, most often no bus; a window naming one is evidence that one may exist now.
 - **Restart a running helper for a new address.** Rejected: the old login may still be live and served by it.
+- **Match the socket's peer credentials against the launched child's pid.** Rejected: `SO_PEERCRED` is Linux-only, and
+  a token works on every platform Jetty targets.
+- **Count attached trays without telling them apart, and try a launch owed by the helper's failed end when the next
+  tray leaves.** Rejected: the next tray to leave may be a hand-started one, and a hand-started tray's goodbye and
+  overflow would change the own helper's state.
 - **Apply the session variables to shells now.** Deferred to #294.
 
 ## Consequences
-- Code: `Helper::session_bus_seen`, `said_goodbye`, `file_wants_changed`, `connection_dropped` and `ended`
-  (`crates/jetty-server/src/helper.rs`); `tray_command` (`apps/server/src/tray_helper.rs`); `succeeded`
-  (`apps/tray/src/exit.rs`); `ClientEnv` (`crates/jetty-protocol/src/messages/launch.rs`) and `client_env`
-  (`apps/client/src/args.rs`).
+- Code: `Helper::session_bus_seen`, `said_goodbye`, `file_wants_changed`, `tray_attached`, `connection_dropped` and
+  `ended`, and `TrayKind` (`crates/jetty-server/src/helper.rs`); `tray_command` (`apps/server/src/tray_helper.rs`);
+  `launch_token::parse` (`apps/tray/src/launch_token.rs`); `succeeded` (`apps/tray/src/exit.rs`); `ClientEnv`
+  (`crates/jetty-protocol/src/messages/launch.rs`) and `client_env` (`apps/client/src/args.rs`).
 - Tests in `crates/jetty-server/src/helper.rs`: `the_first_launch_gets_the_windows_address`,
   `the_latest_address_is_used_at_the_next_launch_and_none_keeps_it`,
   `a_running_helper_is_not_started_again_for_a_new_address`,
@@ -61,7 +74,10 @@ the record of what ADR-0026's and ADR-0030's bodies say of these changes.
   `a_window_that_names_a_bus_while_a_launch_runs_revives_it_when_it_says_goodbye`,
   `a_different_address_does_not_revive_it_when_the_file_does_not_want_a_helper`, `a_revival_still_obeys_the_respawn_budget`,
   `file_wants_restarts_a_helper_that_said_goodbye_once`, `a_reload_that_leaves_it_on_is_not_a_change`,
-  `a_helper_the_server_dropped_is_started_again` and `a_dropped_helper_that_said_goodbye_is_not_started`. Elsewhere:
+  `a_helper_the_server_dropped_is_started_again` and `a_dropped_helper_that_said_goodbye_is_not_started`; for the
+  launch token, `a_tray_with_the_latest_launchs_token_is_the_own_helper_and_any_other_is_hand_started`,
+  `the_own_helpers_failed_end_launches_at_once_while_its_connection_is_attached` and
+  `the_own_helper_failing_while_a_hand_started_tray_is_attached_launches_nothing`. Elsewhere:
   `a_windows_session_bus_reaches_the_helper_launch`, `tray_off_then_on_restarts_the_helper_once` and
   `reloads_that_leave_it_on_do_not_restart_the_helper` (`crates/jetty-server/tests/overview.rs`);
   `exit_code_follows_why_the_helper_ended` (`apps/tray/src/exit.rs`); `a_lost_bus_ends_the_loop_without_a_goodbye`
@@ -74,3 +90,18 @@ the record of what ADR-0026's and ADR-0030's bodies say of these changes.
 - Cost: with no tray host and notifications off, each window attach can start a helper that says goodbye again, at
   most the budget's 3 per 10 minutes.
 - A server that always sends a message the helper refuses uses up the budget; then the tray stays off.
+- After a hand-started tray leaves with windows open, the icon is missing until the next window with a workspace
+  attaches or the file turns the helper on.
+- A launch whose token cannot be made (the OS supplies no random bytes) counts against the budget and starts nothing.
+
+## Revisions
+
+- 2026-12-15 (#624): added, in Decision, the bullet on the launch token, in Alternatives considered, the two on peer
+  credentials and on counting trays, and, in Consequences, the last two bullets. Replaced, in Decision:
+
+  > - **A helper whose connection the server dropped is started again when its process ends**, even successfully, unless
+  >   it said goodbye.
+
+  Why: the server counted tray connections without knowing which was its own helper's, so a hand-started tray's goodbye
+  and overflow changed the helper's state, and a launch owed by the helper's failed end waited for the next tray to
+  leave, which might be the hand-started one.
