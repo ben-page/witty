@@ -11,7 +11,10 @@ use crossbeam_channel::{RecvTimeoutError, bounded};
 use jetty_core::{TerminalId, WindowId};
 use jetty_platform::SeqStream;
 use jetty_platform::launch::{LaunchTarget, args};
-use jetty_protocol::{AttachTo, HandoffRequest, ServerMsg, WirePath, WireText, WireVec};
+use jetty_protocol::{
+    AttachTo, HandoffRequest, LaunchSpec, ServerMsg, WireChars, WireName, WirePath, WireText,
+    WireVec, WorkspaceId,
+};
 use jetty_pty::PAUSE_WAIT;
 
 use super::peer;
@@ -245,8 +248,9 @@ impl Router {
 
     /// Sends every window, and every window that waited to attach (during this handoff, or for the windows of the
     /// upgrade that started this server: `reattach`), its last message; a tray helper that waited is cut. With the
-    /// layout kept, each is sent `Relaunch` as `exe`: `--attach-workspace <id>` for a window showing workspace `id`, or
-    /// one that waited with an attach naming it, `--overview` for any other. Without it (the new server put the
+    /// layout kept, each is sent `Relaunch` as `exe`: `--attach-workspace <id>` for a window showing workspace `id`,
+    /// `--overview` for any other served window, and for one that waited, the launch it asked for ([`waiting_args`]).
+    /// Without it (the new server put the
     /// terminals in a workspace of its own), exactly one window is relaunched with `--overview` ([`survivor`]) and
     /// every other is sent `WindowClosed`: no window execs the new build only to close, and the close depends on
     /// nothing the new build understands.
@@ -270,15 +274,15 @@ impl Router {
                 survivor(self.connections.last_reported_focus(), ids)
             })
             .flatten();
-        let last = |w: WindowId, named: Option<u64>| {
-            let target = if kept_layout {
-                named.map_or(OVERVIEW, LaunchTarget::Workspace)
+        let last = |w: WindowId, kept: Vec<String>| {
+            let args = if kept_layout {
+                kept
             } else if survivor == Some(w) {
-                OVERVIEW
+                args(&OVERVIEW)
             } else {
                 return ServerMsg::WindowClosed;
             };
-            let args = WireVec::cut(args(&target).into_iter().map(WireText::cut).collect());
+            let args = WireVec::cut(args.into_iter().map(WireText::cut).collect());
             ServerMsg::Relaunch {
                 exe: exe.clone(),
                 args,
@@ -288,12 +292,16 @@ impl Router {
             let Some(c) = self.remove_connection(w) else {
                 continue;
             };
-            let msg = last(w, c.shows().map(|s| s.workspace.get()));
+            let kept = c.shows().map_or_else(
+                || args(&OVERVIEW),
+                |s| args(&LaunchTarget::Workspace(s.workspace.get())),
+            );
+            let msg = last(w, kept);
             self.connections.close(w, c.link, msg);
         }
         for link in waiting {
             let w = link.window;
-            let msg = last(w, named_workspace(&link.attach));
+            let msg = last(w, waiting_args(&link.attach, link.launch.as_deref()));
             self.connections.close(w, link, msg);
         }
     }
@@ -354,18 +362,52 @@ pub(super) fn survivor(
     if focused_among { focused } else { lowest }
 }
 
-/// The workspace a window's attach names, if any.
-fn named_workspace(attach: &AttachTo) -> Option<u64> {
-    match attach {
-        AttachTo::Workspace(id)
-        | AttachTo::Handoff {
-            request: HandoffRequest::Workspace(id),
-            ..
-        } => Some(id.0),
-        AttachTo::Default
-        | AttachTo::NewWorkspace { .. }
-        | AttachTo::Overview
-        | AttachTo::Tray
-        | AttachTo::Handoff { .. } => None,
+/// The relaunch arguments of a window that waited to attach, with the layout kept: the launch it asked for, written
+/// as the flags every later build's client parses (built only by `jetty_platform::launch::args`), so the new server
+/// meets it as that launch. A plain attach, and a handoff that only raised, relaunch with no target flag and attach
+/// plain again (the reattach hold holds only plain attaches). A launch that names a program but no profile cannot be
+/// written as a flag, and a workspace id the client refuses is not written: each is the Overview. `Tray` is cut
+/// before this runs; it is the Overview here.
+fn waiting_args(attach: &AttachTo, launch: Option<&LaunchSpec>) -> Vec<String> {
+    let profile = launch
+        .map(|l| l.profile.as_str())
+        .filter(|p| !p.is_empty())
+        .map(str::to_owned);
+    if profile.is_none() && launch.is_some_and(|l| !l.command.is_empty()) {
+        return args(&OVERVIEW);
     }
+    let new_workspace = |cwd_from: Option<&jetty_protocol::TerminalId>, name: Option<&WireName>| {
+        LaunchTarget::NewWorkspace {
+            cwd_from: cwd_from.map(|t| t.0).filter(|&id| id != 0),
+            profile: profile.clone(),
+            name: name
+                .map(WireChars::as_str)
+                .filter(|n| !n.trim().is_empty())
+                .map(str::to_owned),
+        }
+    };
+    let workspace = |id: &WorkspaceId| {
+        if id.0 == 0 {
+            OVERVIEW
+        } else {
+            LaunchTarget::Workspace(id.0)
+        }
+    };
+    let target = match attach {
+        AttachTo::Default => return Vec::new(),
+        AttachTo::Workspace(id) => workspace(id),
+        AttachTo::NewWorkspace { cwd_from, name } => {
+            new_workspace(cwd_from.as_ref(), name.as_ref())
+        }
+        AttachTo::Overview | AttachTo::Tray => OVERVIEW,
+        AttachTo::Handoff { request, .. } => match request {
+            HandoffRequest::Raise => return Vec::new(),
+            HandoffRequest::NewWorkspace { cwd_from } => new_workspace(cwd_from.as_ref(), None),
+            HandoffRequest::Workspace(id) => workspace(id),
+        },
+    };
+    args(&target)
 }
+
+#[cfg(test)]
+mod tests;

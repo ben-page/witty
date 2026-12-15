@@ -1001,7 +1001,8 @@ fn attached_to(server: &TestServer, ws: u64) -> TestClient {
 }
 
 /// The handoff succeeds with the layout kept: a window that attached during it is relaunched too, not cut, on the
-/// workspace its attach named, else on the Overview; a tray helper that attached during it is cut.
+/// workspace its attach named, else with no target flag (a plain attach reattaches plain); a tray helper that
+/// attached during it is cut.
 #[test]
 fn a_window_that_attached_during_the_upgrade_is_relaunched_too() {
     let mut older = Older::start(LIVENESS);
@@ -1025,7 +1026,7 @@ fn a_window_that_attached_during_the_upgrade_is_relaunched_too() {
     let attach = vec!["--attach-workspace".to_owned(), ws1.to_string()];
     assert_eq!(relaunch(&mut one), (new.clone(), attach.clone()));
     assert_eq!(relaunch(&mut named), (new.clone(), attach));
-    assert_eq!(relaunch(&mut default), (new, vec!["--overview".to_owned()]));
+    assert_eq!(relaunch(&mut default), (new, Vec::new()));
     ends_without_relaunch(&mut tray);
     assert_eq!(peer.recv_msg(), Takeover::Released);
     assert_eq!(

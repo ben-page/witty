@@ -577,3 +577,15 @@ impl RouterHarness {
         self.r
     }
 }
+
+impl RouterHarness {
+    /// The arguments of the first `Relaunch` `w` was sent; `None` when it was sent no `Relaunch`.
+    pub(crate) fn relaunch_args(&mut self, w: u64) -> Option<Vec<String>> {
+        self.sent(w).into_iter().find_map(|m| match m {
+            ServerMsg::Relaunch { args, .. } => {
+                Some(args.iter().map(|a| a.as_str().to_owned()).collect())
+            }
+            _ => None,
+        })
+    }
+}

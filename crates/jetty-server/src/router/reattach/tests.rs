@@ -21,16 +21,6 @@ fn awaiting_one() -> (RouterHarness, WorkspaceId) {
     (h, ws)
 }
 
-/// The arguments of the first `Relaunch` `w` was sent; `None` when it was sent no `Relaunch`.
-fn relaunch_args(h: &mut RouterHarness, w: u64) -> Option<Vec<String>> {
-    h.sent(w).into_iter().find_map(|m| match m {
-        ServerMsg::Relaunch { args, .. } => {
-            Some(args.iter().map(|a| a.as_str().to_owned()).collect())
-        }
-        _ => None,
-    })
-}
-
 fn views(sent: &[ServerMsg]) -> Vec<WorkspaceId> {
     sent.iter()
         .filter_map(|m| match m {
@@ -40,9 +30,10 @@ fn views(sent: &[ServerMsg]) -> Vec<WorkspaceId> {
         .collect()
 }
 
-/// This server is itself upgraded while a plain attach waits: the waiting window is relaunched with the others, to
-/// the Overview when the layout is kept (it asked for no workspace), and takes part in choosing the one window that
-/// reopens when it is not.
+/// This server is itself upgraded while a plain attach waits: the waiting window is relaunched with the others, a
+/// plain attach relaunches plain (and waits again) when the layout is kept, and it takes part in choosing the one
+/// window that reopens on the Overview when it is not. A plain attach launched for a program no flag names is the
+/// Overview.
 #[test]
 fn a_waiting_window_is_relaunched_when_this_server_hands_over() {
     let exe = WirePath::new("/opt/new/jetty").expect("a path");
@@ -50,17 +41,27 @@ fn a_waiting_window_is_relaunched_when_this_server_hands_over() {
     h.attach(2, AttachTo::Default);
     assert!(views(&h.sent(2)).is_empty(), "it waits");
     h.r.relaunch_windows(&exe, true);
-    assert_eq!(
-        relaunch_args(&mut h, 2),
-        Some(vec!["--overview".to_owned()])
-    );
+    assert_eq!(h.relaunch_args(2), Some(Vec::new()), "plain, to wait again");
     assert!(h.r.reattach.is_none(), "nothing waits any more");
+
+    let (mut h, _) = awaiting_one();
+    let launch = LaunchSpec {
+        command: WireVec::cut(vec![WireText::cut("launched-program")]),
+        ..LaunchSpec::default()
+    };
+    h.attach_launching(2, AttachTo::Default, launch);
+    h.r.relaunch_windows(&exe, true);
+    assert_eq!(
+        h.relaunch_args(2),
+        Some(vec!["--overview".to_owned()]),
+        "no flag names a program"
+    );
 
     let (mut h, _) = awaiting_one();
     h.attach(2, AttachTo::Default);
     h.r.relaunch_windows(&exe, false);
     assert_eq!(
-        relaunch_args(&mut h, 2),
+        h.relaunch_args(2),
         Some(vec!["--overview".to_owned()]),
         "the only window reopens"
     );
