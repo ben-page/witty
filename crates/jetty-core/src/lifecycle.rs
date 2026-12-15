@@ -33,6 +33,7 @@ macro_rules! checked {
     }};
 }
 
+mod capacity;
 mod command;
 mod end;
 #[cfg(test)]
@@ -91,6 +92,10 @@ pub enum Effect {
     CloseWindow(WindowId),
     /// The last live terminal is gone; the server may exit if no clients remain.
     ServerMayExit,
+    /// Nothing was added, and nothing changed: the workspace is at its cap, or a moved tab's terminals would take it
+    /// past it ([`MAX_WORKSPACE_TERMINALS`](crate::MAX_WORKSPACE_TERMINALS), invariant 7). Always the only effect of
+    /// the call that returns it.
+    WorkspaceFull(WorkspaceId),
 }
 
 /// All workspaces, terminals and Recently closed sessions.
@@ -106,6 +111,7 @@ pub enum Effect {
 /// 5. Every live terminal is held exactly once (a pane of a tab, or a scratch terminal) by exactly one workspace,
 ///    and every terminal a workspace holds is live.
 /// 6. A repo has at most one workspace.
+/// 7. A workspace holds at most [`MAX_WORKSPACE_TERMINALS`](crate::MAX_WORKSPACE_TERMINALS) terminals.
 #[derive(Debug)]
 pub struct Model {
     ids: IdGen,
@@ -311,7 +317,8 @@ impl Model {
         self.detached.push(id);
     }
 
-    /// Appends a tab with one terminal and makes it active.
+    /// Appends a tab with one terminal and makes it active. Refused (`[WorkspaceFull(ws)]`, no change) when `ws` is
+    /// full ([`Model::room`]).
     pub fn new_tab(&mut self, ws: WorkspaceId, cwd: Option<String>) -> Vec<Effect> {
         checked!(self, { self.new_tab_with(ws, cwd, Launch::default()) })
     }
@@ -326,6 +333,9 @@ impl Model {
         checked!(self, {
             if !self.workspaces.contains_key(&ws) {
                 return Vec::new();
+            }
+            if self.room(ws) == 0 {
+                return vec![Effect::WorkspaceFull(ws)];
             }
             let id = self.spawn_info(cwd.clone(), &launch);
             let tab = Tab {
@@ -387,7 +397,8 @@ impl Model {
     /// reports now, passed by the adapter), else the folder last observed for
     /// `target`. Refused (no effects,
     /// layout unchanged) when the new panes would sit deeper than
-    /// [`MAX_SPLIT_DEPTH`].
+    /// [`MAX_SPLIT_DEPTH`], and (`[WorkspaceFull(ws)]`, no change) when `ws`
+    /// is full ([`Model::room`]).
     pub fn split(
         &mut self,
         ws: WorkspaceId,
@@ -418,6 +429,9 @@ impl Model {
                 .and_then(|wk| wk.tabs.iter().find_map(|t| t.layout.depth_of(target)));
             if depth.is_none_or(|d| d >= MAX_SPLIT_DEPTH) {
                 return Vec::new();
+            }
+            if self.room(ws) == 0 {
+                return vec![Effect::WorkspaceFull(ws)];
             }
             let id = self.spawn_info(cwd.clone(), &launch);
             if let Some(wk) = self.workspaces.get_mut(&ws) {
@@ -582,7 +596,8 @@ impl Model {
     /// record's folder, not the profile's; without, the shell. With `rerun`
     /// and a recorded command, also types it at the first prompt, but only
     /// when the launch runs a shell: a profile command records no command
-    /// and runs no integration.
+    /// and runs no integration. Refused (`[WorkspaceFull(ws)]`) when `ws` is
+    /// full ([`Model::room`]): the record stays in Recently closed.
     pub fn reopen_closed(
         &mut self,
         ws: WorkspaceId,
@@ -593,6 +608,10 @@ impl Model {
         checked!(self, {
             if !self.workspaces.contains_key(&ws) {
                 return Vec::new();
+            }
+            // Before the record is taken, so a refusal keeps it.
+            if self.room(ws) == 0 && self.recently.items().iter().any(|r| r.id == session) {
+                return vec![Effect::WorkspaceFull(ws)];
             }
             let Some(rec) = self.recently.take(session) else {
                 return Vec::new();

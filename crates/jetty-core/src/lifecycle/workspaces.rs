@@ -122,7 +122,8 @@ impl Model {
     }
 
     /// Appends a tab with one terminal, running `launch` in `cwd`, to the workspace of `git`'s repo, and makes it
-    /// active. A repo with no workspace gets one, detached, with this tab as its first. Returns the workspace.
+    /// active. A repo with no workspace gets one, detached, with this tab as its first. Returns the workspace, with
+    /// `[WorkspaceFull(ws)]` (and no change) when it is full ([`Model::room`]).
     pub fn new_tab_in_repo(
         &mut self,
         git: &GitContext,
@@ -140,7 +141,7 @@ impl Model {
 
     /// Reopens closed `session` as a new tab of the workspace of `git`'s repo, as [`Model::reopen_closed`] does. A
     /// repo with no workspace gets one, detached, with this tab as its first. Returns the workspace; `None`, with no
-    /// change, if the session is unknown.
+    /// change, if the session is unknown. A full workspace refuses it as `reopen_closed` does: the record stays.
     pub fn reopen_closed_in_repo(
         &mut self,
         git: &GitContext,
@@ -163,7 +164,8 @@ impl Model {
     /// Moves terminal `t` to `dest`: its tab when it is alone in it, otherwise it leaves its split and becomes a new
     /// last tab, active and focused. Nothing is killed or recorded. `None` (and no change) for an unknown or scratch
     /// terminal, a destination equal to the source or unknown, `Repo` without a git context, or the source's only
-    /// terminal in its only tab. Returns the destination workspace.
+    /// terminal in its only tab. Returns the destination workspace, with `[WorkspaceFull(to)]` (and no change) when
+    /// it is full ([`Model::room`]).
     pub fn move_terminal_to_workspace(
         &mut self,
         t: TerminalId,
@@ -188,6 +190,10 @@ impl Model {
             let tab_id = tab.id;
             let git = self.git_of(t).cloned();
             let to = self.resolve_dest(from, dest, git.as_ref(), now_unix)?;
+            // A destination created just now (`New`, a repo's first) is empty: only an existing one can be full.
+            if self.room(to) == 0 {
+                return Some((to, vec![Effect::WorkspaceFull(to)]));
+            }
             let moved = if alone {
                 self.take_tab(from, tab_id)?
             } else {
@@ -206,7 +212,8 @@ impl Model {
 
     /// Moves `tab` of `from` to `dest` as its last, active tab. `Repo` resolves through the tab's focused terminal.
     /// `None` (and no change) when `from` or `tab` is unknown, the destination equals the source or is unknown,
-    /// `Repo` has no git context, or `tab` is the source's only tab.
+    /// `Repo` has no git context, or `tab` is the source's only tab. A destination without room for the tab's
+    /// terminals refuses it as [`Model::move_tab_to_workspace`] does: `Some((to, [WorkspaceFull(to)]))`, no change.
     pub fn move_tab_to(
         &mut self,
         from: WorkspaceId,

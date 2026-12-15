@@ -7,7 +7,9 @@ use super::{Effect, Model};
 use crate::agent::{AdapterId, AgentSessionId};
 use crate::ids::{ID_LIMIT, TabId, TerminalId, WorkspaceId};
 use crate::layout::{Layout, MAX_SPLIT_DEPTH, MAX_SPLIT_RATIO, MIN_SPLIT_RATIO};
-use crate::model::{Launch, MAX_WORKSPACE_NAME, Scratch, Tab, TerminalInfo, cut_chars};
+use crate::model::{
+    Launch, MAX_WORKSPACE_NAME, MAX_WORKSPACE_TERMINALS, Scratch, Tab, TerminalInfo, cut_chars,
+};
 use crate::saved::{SavedAgent, SavedLayout, SavedPane, SavedTab, SavedTerminal, SavedWorkspace};
 use crate::time::UnixSeconds;
 
@@ -115,13 +117,17 @@ impl Model {
     /// as the shell in its saved folder, with its profile's name and its saved title; nothing it ran runs again: the
     /// command [`SavedTerminal::held_command`] picks (with `resume` for agents) is held on the terminal until the
     /// user runs or dismisses it. A workspace without a tab, and a tab deeper than [`MAX_SPLIT_DEPTH`], are skipped;
-    /// a scratch terminal comes back hidden. A name already taken gets a generated one.
+    /// a scratch terminal comes back hidden. A name already taken gets a generated one. A workspace holds at most
+    /// [`MAX_WORKSPACE_TERMINALS`] terminals (invariant 7): its tabs come back in order while they fit (a tab that
+    /// does not is skipped whole, a later one that fits still comes back), then its scratch terminal if room remains.
+    /// A skipped terminal's fresh shell is not started; one taken over goes to "Recovered", as below.
     ///
     /// `adopted` are the terminals a crashed server left running, which this server takes over (ADR-0037): a leaf whose
     /// saved id is one of them is that terminal, under its id (its shell's `JETTY_TERMINAL_ID`, and so its agent hooks,
     /// name it), holding only a command still held ([`SavedTerminal::still_held`]; [`Effect::AdoptTerminal`]). Those no
     /// restored leaf names come back first in the detached list, so after the saved ones, in a new workspace named
-    /// "Recovered" with one tab each (or a generated name, if that one is taken). An id already live, 0, or at or past
+    /// "Recovered" with one tab each (or a generated name, if that one is taken), and in as many more as the cap
+    /// needs, each filled before the next. An id already live, 0, or at or past
     /// the id limit is not taken over. Every id issued from now on is past the largest adopted one and the largest
     /// saved one, of any kind, so a new id never collides with a kept one, nor, until this server saves its own layout,
     /// with one a crash leaves `saved` naming for the next server's takeover.
@@ -199,14 +205,26 @@ impl Model {
         now_unix: UnixSeconds,
         r: &mut Restoring<'_>,
     ) {
+        // Invariant 7: tabs in order while they fit, then the scratch if room remains. A skipped leaf taken over
+        // stays in `adopting`, so `recover` takes it.
+        let mut room = MAX_WORKSPACE_TERMINALS;
         let tabs: Vec<SavedTab> = sw
             .tabs
             .into_iter()
             .filter(|t| t.tree.depth() <= MAX_SPLIT_DEPTH)
+            .filter(|t| {
+                let n = t.tree.terminals().len();
+                let fits = n <= room;
+                if fits {
+                    room -= n;
+                }
+                fits
+            })
             .collect();
         if tabs.is_empty() {
             return;
         }
+        let saved_scratch = sw.scratch.filter(|_| room > 0);
         let ws = match sw.id.filter(|id| self.workspace_id_free(*id)) {
             Some(id) => self.create_workspace_as(id, None, Some(now_unix)),
             None => self.create_workspace(None, Some(now_unix)),
@@ -226,7 +244,7 @@ impl Model {
                 }
             })
             .collect();
-        let scratch = sw.scratch.map(|t| Scratch {
+        let scratch = saved_scratch.map(|t| Scratch {
             terminal: self.restore_terminal(t, r),
             shown: false,
         });
@@ -343,18 +361,23 @@ impl Model {
 
     /// The adopted terminals no leaf took (no program may run unseen, ADR-0037): a new detached workspace, "Recovered",
     /// with one tab each, put at `front` of the detached list so the workspaces restored with it are reattached first.
+    /// One that fills (invariant 7) is followed by another, put after it.
     fn recover(&mut self, now_unix: UnixSeconds, front: usize, r: &mut Restoring<'_>) {
-        if r.adopting.is_empty() {
-            return;
-        }
-        let ws = self.create_recovered(now_unix, front);
+        let mut at = front;
+        let mut into: Option<WorkspaceId> = None;
         for id in std::mem::take(&mut r.adopting) {
+            let ws = into.filter(|ws| self.room(*ws) > 0).unwrap_or_else(|| {
+                at += 1;
+                self.create_recovered(now_unix, at - 1)
+            });
+            into = Some(ws);
             self.recover_into(ws, id, &mut r.fx);
         }
     }
 
-    /// Takes over terminal `id`, which the keeper handed over after the restore (ADR-0037): a new tab of the workspace
-    /// named "Recovered" that the user has not renamed, or, with none, of a new one put first in the detached list.
+    /// Takes over terminal `id`, which the keeper handed over after the restore (ADR-0037): a new tab of the first
+    /// workspace named "Recovered" that the user has not renamed and that has room (invariant 7), or, with none, of a
+    /// new one put first in the detached list.
     /// Returns [`Effect::AdoptTerminal`] and that workspace's [`Effect::WorkspaceChanged`]. Every id issued from now on
     /// is past `id`. Nothing, and no change, when `id` is live, 0, or at or past the id limit.
     pub fn recover_late(&mut self, id: TerminalId, now_unix: UnixSeconds) -> Vec<Effect> {
@@ -366,8 +389,9 @@ impl Model {
             let found = self
                 .workspaces
                 .values()
-                .find(|w| w.name == RECOVERED && !w.renamed)
-                .map(|w| w.id);
+                .filter(|w| w.name == RECOVERED && !w.renamed)
+                .map(|w| w.id)
+                .find(|ws| self.room(*ws) > 0);
             let ws = found.unwrap_or_else(|| self.create_recovered(now_unix, 0));
             let mut fx = Vec::new();
             self.recover_into(ws, id, &mut fx);

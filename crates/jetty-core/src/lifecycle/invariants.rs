@@ -5,10 +5,10 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use super::Model;
 use crate::ids::TerminalId;
-use crate::model::Workspace;
+use crate::model::{MAX_WORKSPACE_TERMINALS, Workspace};
 
 /// Each invariant, in the words of [`Model`]'s rustdoc; invariant `n` is `RULES[n - 1]`.
-const RULES: [&str; 6] = [
+const RULES: [&str; 7] = [
     "A workspace is detached (shows in no window) exactly when its id is in the detached list, which lists each id \
      once and only live workspaces.",
     "A window shows at most one workspace.",
@@ -17,6 +17,7 @@ const RULES: [&str; 6] = [
     "Every live terminal is held exactly once (a pane of a tab, or a scratch terminal) by exactly one workspace, and \
      every terminal a workspace holds is live.",
     "A repo has at most one workspace.",
+    "A workspace holds at most `MAX_WORKSPACE_TERMINALS` terminals.",
 ];
 
 /// Panics with `invariant <rule> (<its wording>): <detail>` unless `ok`.
@@ -90,6 +91,13 @@ impl Model {
                     format!("{:?} is a second workspace of {repo:?}", wk.id)
                 });
             }
+        }
+
+        for wk in self.workspaces.values() {
+            let n = wk.terminals().len();
+            holds(n <= MAX_WORKSPACE_TERMINALS, 7, || {
+                format!("{:?} holds {n} terminals", wk.id)
+            });
         }
     }
 }

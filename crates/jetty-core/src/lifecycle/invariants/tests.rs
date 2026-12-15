@@ -18,7 +18,7 @@ fn wk(m: &mut Model, ws: WorkspaceId) -> &mut Workspace {
 
 #[test]
 fn check_invariants_catches_each_rule() {
-    let cases: [(u8, &str, Break); 12] = [
+    let cases: [(u8, &str, Break); 13] = [
         (1, "a workspace in no window, not listed", |m, a, _| {
             wk(m, a).shown_in = None;
         }),
@@ -63,6 +63,16 @@ fn check_invariants_catches_each_rule() {
             for ws in [a, b] {
                 wk(m, ws).repo = Some(RepoId::new("/r/jetty/.git".into()));
             }
+        }),
+        (7, "a full workspace given one more tab", |m, a, b| {
+            // `a` filled to the cap, `b` given a second tab, which is then moved into `a` by hand: `b` keeps a tab.
+            while m.room(a) > 0 {
+                m.new_tab(a, None);
+            }
+            m.new_tab(b, None);
+            let tab = wk(m, b).tabs.pop().expect("b's second tab");
+            wk(m, b).active_tab = 0;
+            wk(m, a).tabs.push(tab);
         }),
     ];
     let mut missed = Vec::new();

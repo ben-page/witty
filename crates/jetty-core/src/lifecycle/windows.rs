@@ -8,8 +8,10 @@ use crate::time::UnixSeconds;
 impl Model {
     /// Moves `tab` from `from` to `to` at `index` (clamped; `None` appends) and
     /// makes it `to`'s active tab. Refused (no effects) when either is
-    /// unknown, `from == to`, or `tab` is not in `from`. A source left with no
-    /// tabs is retired (its end is reported for its window).
+    /// unknown, `from == to`, or `tab` is not in `from`, and
+    /// (`[WorkspaceFull(to)]`, no change) when `tab` holds more terminals than
+    /// `to` has room for ([`Model::room`]). A source left with no tabs is
+    /// retired (its end is reported for its window).
     pub fn move_tab_to_workspace(
         &mut self,
         from: WorkspaceId,
@@ -27,6 +29,15 @@ impl Model {
                     .is_some_and(|wk| wk.tabs.iter().any(|t| t.id == tab));
             if !known {
                 return Vec::new();
+            }
+            // Before the tab is taken, so a refusal leaves both workspaces as they were.
+            let size = self
+                .workspaces
+                .get(&from)
+                .and_then(|wk| wk.tabs.iter().find(|t| t.id == tab))
+                .map_or(0, |t| t.layout.terminals().len());
+            if size > self.room(to) {
+                return vec![Effect::WorkspaceFull(to)];
             }
             let Some(moved) = self.take_tab(from, tab) else {
                 return Vec::new();

@@ -122,8 +122,10 @@ pub struct Tab {
 /// refuses a longer one, so every producer cuts to it.
 pub const MAX_DISPLAY_NAME: usize = 256;
 
-/// The most terminals one workspace may hold on the wire. Nothing in the model enforces it yet: the server's
-/// workspace view keeps the first this many, and a client refuses a longer list.
+/// The most terminals one workspace holds, its scratch terminal included: invariant 7 of [`Model`](crate::Model).
+/// Every operation that would add a terminal past it is refused
+/// ([`Effect::WorkspaceFull`](crate::Effect::WorkspaceFull)), and a restore splits at it, so a workspace's view always
+/// fits the wire.
 pub const MAX_WORKSPACE_TERMINALS: usize = 1024;
 
 /// The longest workspace name, in characters. Names are cut to it, so a

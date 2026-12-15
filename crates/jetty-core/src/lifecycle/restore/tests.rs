@@ -4,6 +4,7 @@ use crate::lifecycle::test_support::{first_terminal, run_command, spawned, w};
 use crate::saved::shell_line;
 
 mod adopt;
+mod capacity;
 
 fn no_resume(_: &AdapterId, _: &AgentSessionId) -> Option<Vec<String>> {
     None

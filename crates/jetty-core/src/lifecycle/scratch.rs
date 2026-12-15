@@ -8,7 +8,8 @@ use crate::model::{Launch, Scratch, Tab};
 impl Model {
     /// No scratch yet: starts one, shown. Its folder is the one the active tab's focused terminal's shell reported,
     /// else `live_cwd` (the folder the OS reports for that terminal now, passed by the adapter), else the one last
-    /// observed for it. Otherwise flips `shown`. Unknown `ws`: no effects.
+    /// observed for it. Otherwise flips `shown`. Unknown `ws`: no effects. A full `ws` ([`Model::room`]) starts none:
+    /// `[WorkspaceFull(ws)]`, no change.
     pub fn toggle_scratch(&mut self, ws: WorkspaceId, live_cwd: Option<String>) -> Vec<Effect> {
         checked!(self, {
             let Some(wk) = self.workspaces.get_mut(&ws) else {
@@ -18,6 +19,12 @@ impl Model {
                 scratch.shown = !scratch.shown;
                 return vec![Effect::WorkspaceChanged(ws)];
             }
+            if self.room(ws) == 0 {
+                return vec![Effect::WorkspaceFull(ws)];
+            }
+            let Some(wk) = self.workspaces.get(&ws) else {
+                return Vec::new();
+            };
             let cwd = match wk.tabs.get(wk.active_tab).map(|tab| tab.focused) {
                 Some(focused) => self.inherited_cwd(focused, live_cwd),
                 None => live_cwd,
