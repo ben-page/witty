@@ -58,6 +58,8 @@ mod takeover;
 mod terminals;
 #[cfg(test)]
 pub(crate) mod test_support;
+#[cfg(test)]
+mod unstarted_tests;
 mod view_pace;
 mod windows;
 mod workspaces;
@@ -408,7 +410,7 @@ impl Router {
     }
 
     /// Executes effects in order; effects produced while doing so (a failed
-    /// spawn ends its terminal) are appended. Views are sent once at the end.
+    /// spawn drops its terminal, with no session) are appended. Views are sent once at the end.
     fn apply(&mut self, fx: Vec<Effect>) {
         self.overview.mark_stale();
         let mut queue: VecDeque<Effect> = fx.into();
@@ -418,13 +420,14 @@ impl Router {
             match effect {
                 // While an upgrade runs nothing starts a terminal, whatever asks (a tab placed late, a workspace
                 // kept open): one started now would be missing from what the new server takes over, and read by
-                // both servers after the handover. It is refused, as a spawn that failed.
+                // both servers after the handover. It is refused, as a spawn that failed: dropped from the model,
+                // with no session, since the program never ran.
                 Effect::SpawnTerminal { id, .. } if self.takeover.is_active() => {
                     tracing::warn!(
                         terminal = id.get(),
                         "a terminal would start during an upgrade; refused"
                     );
-                    queue.extend(self.model.terminal_exited(id, self.now.unix));
+                    queue.extend(self.model.drop_unstarted(id, self.now.unix));
                 }
                 Effect::SpawnTerminal { id, cwd, launch } => {
                     self.track_status(id);
@@ -441,7 +444,7 @@ impl Router {
                             self.connections.broadcast(&ServerMsg::notice(format!(
                                 "Could not start a terminal: {e}"
                             )));
-                            queue.extend(self.model.terminal_exited(id, self.now.unix));
+                            queue.extend(self.model.drop_unstarted(id, self.now.unix));
                         }
                     }
                 }

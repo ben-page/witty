@@ -211,7 +211,7 @@ fn a_second_handoff_after_an_abort_holds_nothing_from_the_first() {
 }
 
 /// A window on a new workspace whose only terminal runs a launched command, and that terminal.
-fn launched(server: &TestServer) -> (TestClient, u64) {
+pub(super) fn launched(server: &TestServer) -> (TestClient, u64) {
     let mut spec = LaunchSpec::default();
     spec.profile = jetty_protocol::WireName::cut("Test");
     spec.command = common::args(&["failing-prog"]);

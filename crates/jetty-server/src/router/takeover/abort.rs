@@ -86,7 +86,7 @@ impl Router {
     /// Ends the handoff under way before `Ready`: the channel is shut down (the new server exits), the readers
     /// resume, the saver goes on and the held exits are applied, each as of when it came (ADR-0052). For an abort
     /// they are applied once terminals may start again, so a launched command that failed at once keeps a shell in its
-    /// place, as it would have; for a stop, while none may (`Router::apply` refuses the shell), since the stop ends
+    /// place, as it would have; for a stop, while none may (`Router::apply` refuses the shell and drops it without a session), since the stop ends
     /// everything next. The held commands, taken with the rest, so nothing held is left for a later handoff; `None`
     /// when no handoff runs, or once it handed over.
     fn end_handoff(&mut self, ending: Ending) -> Option<VecDeque<(WindowId, ClientMsg)>> {
