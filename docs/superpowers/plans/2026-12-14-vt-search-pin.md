@@ -308,4 +308,51 @@ ruling principles and § The conformance corpus; `docs/rules/process/specs-and-p
 
 ## Ledger of rulings
 
-Written by the executing session.
+Executed 2026-12-14 on `plan/vt-search-pin` from base 8bd794d2 (main did not move; the rebase was a no-op).
+
+**Task 0.** `check.sh` at the base: cargo tests Passed: 6350, Failed: 0; the script tests' files each Failed: 0
+(`run-all.test.sh` Passed: 19, Failed: 0); cargo deny ok. `git log f40bc55b..main` over the plan's paths printed
+nothing. Every cited line held except `jetty-vt.md`'s exception sentence, at `:529-532`.
+
+**Gate at the head (e225f8ce).** `check.sh` exit 0: cargo tests Passed: 6368, Failed: 0; `run-all.test.sh`
+Passed: 19, Failed: 0; cargo deny ok. `check-vt-reference.sh` exit 0: Passed: 35, Failed: 0. The untouched check
+printed nothing.
+
+**Rulings** (deviation or decision, reason, cost if wrong):
+
+- The owner approved the decisions table on 2026-12-14, #621 included, so Task 6's owner review did not stop the
+  session; the seven new cases are listed in the session's report. Cost if wrong: none; the approval is the owner's.
+- `jetty-vt.md`: the edit replaced the exception sentence at `:529-532` (the plan said `:531-533`). It is the same
+  sentence, so nothing is lost.
+- Task 4 also ran `cargo check --locked --manifest-path tools/vt-reference/Cargo.toml --all-targets`, because the
+  task changed the vt-diff API that the tool builds against. Cost: a minute.
+- Task 5 also ran `cargo run -p vt-diff -- uncovered` (unchanged). Cost: none.
+- Task 2's `cursor_style` test feeds `\x1b[2 q`, not `\x1b[5 q`. A blinking style also changes `modes`, which the walk
+  visits first, so the test would not reach `cursor_style`. Cost: none; the test still checks the `cursor` prefix.
+- Task 2: one walk (`Walk` in `observe/asserts.rs`) serves both the excusing check and the plain one, so the old
+  `first_difference` is not duplicated.
+- Task 3 was reviewed by a sorted-line diff of the old file against the three new ones. Only `mod`/`use` lines,
+  `pub(super)` on three helpers and two `//!` headers differ. `spec/tests.rs` was still 448 lines after the first move,
+  so `bad_names_are_errors` went to `spec/tests/names.rs`, as the plan allowed.
+- Final review fixes, in the plan's files with no owner decision:
+  - Two resume tests (`a_resume_point_evicted_on_a_screen_left_answers_gone`,
+    `a_forward_search_never_restarts_on_the_other_screen`) pin Review Focus 2's eviction-plus-switch combination.
+  - The search's work moved to `query/search.rs` as `Searching { .., resume: Option<Pos>, restarts }`. `query.rs`
+    went from 439 to 395 lines (standards §1.3), and a resumed search can now only hold a position.
+  - A test covers the excuse rule's `[` boundary (`primary.rows`).
+  - The second #621 case quotes `xtermScroll`, as its sibling in `04-scrollback.toml` does.
+- Parked and not fixed (the final reviewer triaged each as fine to keep; cost: cosmetic only):
+  - `a_match_in_the_oldest_row_after_the_eviction_is_found` floods one row at a time (about 1.3 s for the module).
+  - Docs on test-only items.
+  - Mixed import style in `pinned.rs`.
+  - The `Past` doc's out-of-range case.
+  - The wide-char `past` case is pinned only by the corpus. The adapter's `+1` is pinned elsewhere: by the backward
+    corpus case and by `past_a_wrapped_row_is_not_a_start`.
+- The evicted-plus-left test overlaps the screen-left test. jetty-vt's `locate_past` maps a position on the inactive
+  screen to stale, as `active_point_past`'s screen check does, so no single reorder separates them. It stays as the
+  explicit pin of the combination.
+
+**Issues filed:**
+- #625: vt-reference fuzz reports mode 47, 1047 and 1048 streams as leads (needs a design, ADR-0059).
+- #626: `SearchOutcome::Gone`'s protocol doc names one cause of several (`jetty-protocol` belongs to another wave-2
+  plan).
