@@ -19,10 +19,9 @@ use crossbeam_channel::{Receiver, Sender, never, select};
 use jetty_platform::{ChildExit, SeqStream, seq_pair};
 use jetty_protocol::keeper::{Environment, FromKeeper, Role, ToKeeper};
 
-use crate::os::read_env;
-
 use crate::Table;
 use crate::conn::{Event, HELLO_WAIT, Link, Out};
+use crate::os::read_env;
 
 mod exits;
 mod terminals;
@@ -403,7 +402,7 @@ impl<H: Hold, P: Processes> Keeper<H, P> {
         conn: u64,
         exe: Vec<u8>,
         args: Vec<Vec<u8>>,
-        env: Vec<(Vec<u8>, Vec<u8>)>,
+        env: Environment,
         log: Vec<u8>,
     ) -> Flow {
         let exe = PathBuf::from(OsString::from_vec(exe));

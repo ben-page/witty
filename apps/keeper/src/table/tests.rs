@@ -273,6 +273,28 @@ fn take_orphans_moves_ownership_to_the_new_server() {
     );
 }
 
+/// A later server can reuse the pid of an orphan's crashed parent: an orphan it took over is still not its child, so
+/// its close is a takeover's, and the keeper tells it the exit it cannot reap.
+#[test]
+fn an_orphan_taken_over_by_a_server_with_its_parents_pid_is_taken_over() {
+    let now = Instant::now();
+    let mut t = started(10);
+    assert!(t.register(10, T1, 100, "t1").is_ok());
+    assert_eq!(
+        t.server_exited(10, now, live, ServerEnd::Crashed).decision,
+        restart()
+    );
+    t.server_started(11, exe(), args(), env(), log());
+    assert_eq!(t.take_orphans(11), vec![(T1, 100, &"t1")]);
+    assert_eq!(
+        t.server_exited(11, now, live, ServerEnd::Crashed).decision,
+        restart()
+    );
+    t.server_started(10, exe(), args(), env(), log());
+    assert_eq!(t.take_orphans(10), vec![(T1, 100, &"t1")]);
+    assert_eq!(t.close(10, T1), Some(Closed::TakenOver("t1")));
+}
+
 #[test]
 fn close_returns_the_handle_so_it_drops() {
     let h = Rc::new(());

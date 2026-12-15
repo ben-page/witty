@@ -57,6 +57,15 @@ fn an_empty_list_is_one_empty_held() {
     );
 }
 
+/// A part size of 0 is taken as 1, so the parts end.
+#[test]
+fn a_part_size_of_zero_still_ends() {
+    assert_eq!(
+        ids(&held_parts(held(2), 0, 3)),
+        [("HeldMore", 1), ("Held", 1)]
+    );
+}
+
 /// A v2 peer cannot read parts: it gets the first `per`, as one `Held`.
 #[test]
 fn a_v2_peer_gets_one_held_cut_to_the_part_size() {

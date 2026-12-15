@@ -160,7 +160,9 @@ mod tests {
         file.set_len(KEEPER_MAX_ENV as u64 + 1).expect("len");
         let err = read_env(OwnedFd::from(file)).expect_err("refused");
         assert_eq!(err.kind(), io::ErrorKind::InvalidData, "{err}");
-        assert!(err.to_string().contains("cap"), "{err}");
+        // The length check's own words: a file read whole and refused by `decode_env` names the
+        // "keeper environment" instead.
+        assert!(err.to_string().starts_with("the environment is "), "{err}");
     }
 
     #[test]

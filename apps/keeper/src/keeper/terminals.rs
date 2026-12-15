@@ -120,8 +120,10 @@ impl<H: Hold, P: Processes> Keeper<H, P> {
 
 /// The answer to a `List`, for a peer speaking `proto`: from version 3, `HeldMore` parts of `per` terminals and a
 /// final `Held` with the rest (empty when nothing is held). Before it, one `Held` of the first `per`: a `Held` over
-/// the packet cap cannot be sent, and the older peer cannot read parts (a `warn` when it is cut).
+/// the packet cap cannot be sent, and the older peer cannot read parts (a `warn` when it is cut). A `per` of 0 is
+/// taken as 1, so the parts end.
 pub(super) fn held_parts(mut held: Vec<HeldTerminal>, per: usize, proto: u32) -> Vec<FromKeeper> {
+    let per = per.max(1);
     if proto < 3 {
         if held.len() > per {
             tracing::warn!(

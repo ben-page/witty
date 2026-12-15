@@ -314,10 +314,11 @@ impl<H> Table<H> {
             return None;
         }
         let entry = self.terminals.remove(&terminal)?;
-        Some(if entry.parent == server {
-            Closed::Own(entry.held)
-        } else {
+        // An orphan's parent has exited, so the closing server is not its parent even when it has the parent's pid.
+        Some(if entry.orphaned || entry.parent != server {
             Closed::TakenOver(entry.held)
+        } else {
+            Closed::Own(entry.held)
         })
     }
 
