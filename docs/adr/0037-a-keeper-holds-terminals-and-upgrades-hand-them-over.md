@@ -1,6 +1,6 @@
 # 0037. A keeper holds the terminals, and an upgrade hands them to the new server
 
-- Status: Accepted (2026-12-10); superseded in part by 0050 (the keeper as built) and 0055 (the upgrade as built); revised 2026-12-13 (#515); revised 2026-12-14 (#576); revised 2026-12-15 (#429, #439)
+- Status: Accepted (2026-12-10); superseded in part by 0050 (the keeper as built) and 0055 (the upgrade as built); revised 2026-12-13 (#515); revised 2026-12-14 (#576); revised 2026-12-15 (#429, #439, #661)
 - Date: 2026-12-10
 - Deciders: owner, Claude session
 
@@ -34,13 +34,13 @@ Three facts bound what can survive a server:
   instead of offering its command again.
 - **Ending a terminal closes the keeper's copy.** A copy still open keeps the program from its hangup, so the server
   tells the keeper to close it as part of ending a terminal, beside the signal it sends now.
-- **A server that dies is replaced at once.** If the server crashes (any exit but code 0: a panic, `SIGKILL`) while
-  the keeper holds terminals or exits kept for the next server, the keeper starts a new server straight away, because a
-  program writing to a PTY nobody reads blocks once the buffer fills. That server recovers the terminals at the
-  processes-only step below, arranged by the layout last saved (ADR-0034). A server that exits with code 0 (it stopped,
-  or handed itself over in an upgrade) meant to exit: it is not restarted, and the terminals it still owns are let go.
-  The exception is a server that a failed upgrade gave terminals back to: it exits 0 after handing them off, so its exit
-  counts as a crash.
+- **A server that dies is replaced at once.** If the server crashes (a panic, `SIGKILL`, any exit code but 0 and 4)
+  while the keeper holds terminals or exits kept for the next server, the keeper starts a new server straight away,
+  because a program writing to a PTY nobody reads blocks once the buffer fills. That server recovers the terminals at
+  the processes-only step below, arranged by the layout last saved (ADR-0034). A server that exits with code 0 stopped:
+  it is not restarted, and the terminals it still owns are let go. A server that exits with code 4 handed itself over in
+  an upgrade (ADR-0055). It normally owns nothing by then; if the upgrade failed after that, it was given its terminals
+  back, and they are kept and a server started for them, as after a crash.
 - **It exits when it holds no terminal, keeps no exit and runs no server.**
 - **It is frozen and tiny.** Its socket protocol (start a server, register, hand over and close a terminal, report an
   exit, list the terminals held and their servers) carries a version and changes only by new messages, as the handshake
@@ -149,3 +149,9 @@ with them shrinks:
   server." And in "A server that dies is replaced at once", the clause "or exits kept for the next server" added.
   Why: an orphan that exited before any server took it over was dropped, and the next server offered its command again
   (#439).
+- 2026-12-15 (#661). Decision, "The keeper", "A server that dies is replaced at once", replaced: "If the server crashes
+  (any exit but code 0: a panic, `SIGKILL`)" and "A server that exits with code 0 (it stopped, or handed itself over in
+  an upgrade) meant to exit: it is not restarted, and the terminals it still owns are let go. The exception is a server
+  that a failed upgrade gave terminals back to: it exits 0 after handing them off, so its exit counts as a crash." Why:
+  code 0 said two things, so the keeper had to remember which server a failed upgrade had given terminals back to, and
+  one that served on and later stopped cleanly was restarted for terminals nobody wanted.

@@ -1,6 +1,6 @@
 # 0055. The upgrade as built
 
-- Status: Accepted; revised 2026-12-13 (#517, #515, #510, #516, #520, #523); revised 2026-12-15 (#577, #580)
+- Status: Accepted; revised 2026-12-13 (#517, #515, #510, #516, #520, #523); revised 2026-12-15 (#577, #580, #661)
 - Date: 2026-12-13
 - Deciders: owner, Claude session
 
@@ -236,6 +236,13 @@ A new build keeps reading what an older build writes; each item changes only by 
 - **The keeper protocol's retired `End`:** `ToKeeper::End { server, terminal }` keeps its variant index and fields,
   and `KEEPER_PROTO` stays. No build sends it (#515) and a keeper ignores it; the slot stays because a running older
   keeper reads by index, and removing the variant would make it read the next one, `TakeOverResult`, as `End`.
+- **The exit code of a server that handed itself over:** 4 (`SERVER_HANDED_OVER`,
+  `crates/jetty-protocol/src/keeper.rs`), which the keeper, possibly another build's, reads. 0 says the server stopped,
+  and the keeper lets go of what it still owns; 4 says it handed over, and the keeper keeps what an upgrade that then
+  failed gave back to it, and restarts it for that. A keeper from before the code takes 4 as a crash, which comes to the
+  same. A server from before it exits 0 once it handed over, which reads as a stop: when an upgrade from such a server,
+  under a newer keeper, fails after `Ready`, the programs given back to it are ended. Accepted: no code serves older
+  builds' servers.
 - **The starter, `jetty-server --take-over`**, run from a newer window: exactly one line on stdout, and exit 0 (the
   new server took over; the keeper's line, such as "The new build took over 2 terminals."), 75 (`TAKE_OVER_BUSY`,
   `EX_TEMPFAIL`: "an upgrade is already in progress"; ask again after it), 1 (it did not happen, the line says why;
@@ -322,6 +329,8 @@ A new build keeps reading what an older build writes; each item changes only by 
   `output_written_while_the_readers_are_paused_arrives_once` (`apps/server/tests/upgrade.rs`);
   `a_failed_copy_leaves_the_list_unended_and_the_abort_gives_the_terminals_back`
   (`apps/keeper/src/keeper/tests/takeover.rs`);
+  `a_server_that_handed_over_before_its_upgrade_failed_is_restarted_for_its_programs` and
+  `a_server_that_stops_after_a_failed_upgrade_lets_its_programs_go` (`apps/keeper/src/keeper/tests/handed_over.rs`);
   `carried_text_reads_back_and_refuses_what_it_cannot_read` (`crates/jetty-ui/src/upgrade/port.rs`);
   `a_relaunch_carries_the_clipboard_only_while_this_window_owns_it` and
   `an_old_window_told_window_closed_under_the_overlay_exits_without_a_launch_or_a_server`
@@ -335,6 +344,9 @@ A new build keeps reading what an older build writes; each item changes only by 
 - As after a crash, a terminal taken over has no shell-integration nonce, so its marks are never trusted (#426).
 
 ## Revisions
+- 2026-12-15 (#661). Decision, "A cross-build contract", added: the item on the exit code of a server that handed itself
+  over; Consequences, added: its tests. Nothing replaced. Why: such a server exited 0, as one that stopped does, and the
+  keeper told them apart only by remembering which server a failed upgrade had given terminals back to.
 - 2026-12-15 (#577). Decision, "How the servers meet", the held-exit item, replaced: "`Router::apply` still refuses
   any start as a guard." Same section, the stop sentence, replaced: "so it writes nothing and starts nothing on its way
   out." Why: the refused shell was dropped as an exit, so a stop during an upgrade recorded a session for a shell that
