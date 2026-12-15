@@ -418,6 +418,24 @@ fn the_exit_decision_tells_every_window_before_it_closes_any() {
     an_ordinary_close_does_not_say_the_server_exits();
 }
 
+/// A panic no terminal is blamed for, with no keeper keeping the terminals, is an exit decision too: it tells every
+/// window once before it closes any (#85).
+#[test]
+fn the_panic_exit_tells_every_window_before_it_closes_any() {
+    let mut h = two_windows_and_a_tray();
+    let first: Box<dyn std::any::Any + Send> = Box::new("the first panic");
+    assert!(!h.r.after_panic(None, &*first), "the router ends");
+    told_before_closed(&h.sent(1), "panic, window 1");
+    // The empty window is not closed on this path (it is sent its last notices); it is told first.
+    let sent = h.sent(2);
+    assert_eq!(exitings(&sent), 1, "panic, the empty window: {sent:?}");
+    assert!(
+        matches!(sent[0], ServerMsg::Exiting),
+        "told first: {sent:?}"
+    );
+    assert_eq!(exitings(&h.sent(3)), 0, "panic: the tray is not told");
+}
+
 /// A window closed while the server goes on (its last terminal closed, another window still shows a workspace with
 /// a terminal) is closed with no `Exiting`.
 fn an_ordinary_close_does_not_say_the_server_exits() {
