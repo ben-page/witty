@@ -3,6 +3,7 @@
 use jetty_vt::{Config, Size, Terminal};
 
 use crate::common::{at, feed, history_text, rows, run};
+use crate::shared::fed;
 
 /// Three lines, the cursor home: at 4 columns they take five rows.
 const LINES: &[u8] = b"abcdefgh\r\nijklmnop\r\nq\x1b[H";
@@ -46,4 +47,18 @@ fn a_narrower_taller_screen_keeps_the_text_above_the_cursor_without_scrollback()
     terminal.resize(Size::new(4, 6));
     assert_eq!(rows(&terminal), ["abcd", "efgh", "ijkl", "mnop", "q", ""]);
     assert_eq!(at(&terminal), (4, 1, false));
+}
+
+#[test]
+fn a_narrower_taller_screen_keeps_the_text_above_the_cursor_with_a_small_scrollback() {
+    // A reflow keeps up to four caps of history, so one row of scrollback cannot hold the six rows the old screen
+    // would have pushed.
+    let mut terminal = fed(10, 3, 1, b"abcdefgh\r\nijklmnop\r\nq");
+    terminal.resize(Size::new(2, 10));
+    assert_eq!(
+        rows(&terminal),
+        ["ab", "cd", "ef", "gh", "ij", "kl", "mn", "op", "q", ""]
+    );
+    assert_eq!(history_text(&terminal), Vec::<String>::new());
+    assert_eq!(at(&terminal), (8, 1, false));
 }

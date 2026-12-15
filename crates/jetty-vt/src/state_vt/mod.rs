@@ -82,8 +82,8 @@ fn write_alternate(
     let alternate = state.screens.get(ScreenKind::Alternate);
     if state.screens.kind() == ScreenKind::Alternate {
         // The switch copies the primary's cursor and leaves it in place, where a resize's reflow is anchored to it.
-        // The margins and origin mode are the defaults here, so
-        // the row is absolute, and a `CUP` ends a pending wrap. The alternate's own cursor is placed later.
+        // The margins and origin mode are the defaults here, so the row is absolute, and a `CUP` ends a pending wrap.
+        // The alternate's own cursor is placed later.
         let cursor = state.screens.get(ScreenKind::Primary).cursor;
         screen::write_cup(out, cursor.row(), cursor.col());
     }

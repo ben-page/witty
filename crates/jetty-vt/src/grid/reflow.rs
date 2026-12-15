@@ -3,6 +3,7 @@
 mod rewrap;
 
 use std::mem;
+use std::ops::RangeInclusive;
 
 use super::{Cell, CellKind, Grid, LineOffset, Point, Row, Styles};
 use crate::config::Size;
@@ -171,9 +172,9 @@ impl Grid {
 
     /// Re-splits every soft-wrapped line, scrollback included, at `to`'s columns, with the rewrapper `rewrapper` makes;
     /// a line that is one row and fits them is moved, not rewritten ([`Rewrapper`]). The screen keeps the text at its
-    /// top where it can, and the cursor stays on its character. Rows that overflow the screen go to history, or are
-    /// dropped below a cursor on the top row. The screen overflows only past the rows of `to` when those are more than
-    /// the grid has; the grid then takes the rows its text needs.
+    /// top where it can, and the cursor stays on its character. The screen has room for the larger of the grid's rows
+    /// and `to`'s; rows past that go to history, or are dropped below a cursor on the top row. The grid ends with as
+    /// many rows as its text needs, never fewer than it had.
     ///
     /// The saved cursor stays on its character too, wherever that goes; below the used rows
     /// ([`used_rows`](Self::used_rows)) it keeps its distance from the last of them. Only `cursor` decides which rows
@@ -187,8 +188,7 @@ impl Grid {
         rewrapper: fn(u16, LineOffset, &'s mut Styles) -> Rewrapper<'s>,
     ) -> ColsResized {
         let cols = to.cols();
-        let rows = self.size.rows();
-        let room = rows.max(to.rows());
+        let old_rows = self.size.rows();
         let used = self.used_rows(cursor.row);
         let top = self.history.live_start();
         let cursor_at = self.next_print_at(cursor);
@@ -214,26 +214,23 @@ impl Grid {
                 .partition_point(|start| *start <= at)
                 .saturating_sub(1)
         };
-        // `starts` is never empty: `used_rows` is at least 1, so at least one row was pushed. `holding` and the
-        // clamps below keep `cursor_row` and `screen_top` inside it.
+        // `starts` is never empty: `used_rows` is at least 1, so at least one row was pushed. `holding` and
+        // `place_screen` keep `cursor_row` and `screen_top` inside it.
         let cursor_row = holding(cursor_at);
-        let screen_top = holding(top)
-            .max(out.len().saturating_sub(usize::from(room)))
-            .min(cursor_row);
+        let room = old_rows.max(to.rows());
+        let (screen_top, kept_rows) =
+            place_screen(out.len(), holding(top), cursor_row, old_rows..=room);
         self.rows = out.split_off(screen_top);
-        let rows = u16::try_from(self.rows.len())
-            .unwrap_or(room)
-            .clamp(rows, room);
-        self.rows.truncate(usize::from(rows));
+        self.rows.truncate(usize::from(kept_rows));
         if let Some(last) = self.rows.last_mut() {
             last.end_line();
         }
         let width = usize::from(cols);
         self.rows
-            .resize_with(usize::from(rows), || take_row(&mut spare, width));
+            .resize_with(usize::from(kept_rows), || take_row(&mut spare, width));
         self.history
             .rebuild(out, &starts[..screen_top], starts[screen_top]);
-        self.set_size(Size::new(cols, rows));
+        self.set_size(Size::new(cols, kept_rows));
 
         let place = |row: usize, offset: u32| {
             let (col, pending_wrap) = column_at(offset, cols);
@@ -246,7 +243,7 @@ impl Grid {
         let in_text =
             |row: usize, at: LineOffset| place(row, at.offset.saturating_sub(starts[row].offset));
         ColsResized {
-            cursor: in_text(cursor_row, cursor_at).on_screen(self.size.rows()),
+            cursor: in_text(cursor_row, cursor_at).on_screen(kept_rows),
             saved: saved.map(
                 |(saved, at)| match usize::from(saved.row).checked_sub(used) {
                     Some(below) => place(starts.len() + below, saved.next_col()),
@@ -299,6 +296,23 @@ impl Grid {
             saved: saved.map(|saved| truncated(saved, cols).into()),
         }
     }
+}
+
+/// The first of `len` reflowed rows on the screen, and how many rows the screen then has, within `rows`. The screen
+/// starts at `old_top`, the row holding the old screen's top text, or further down when the rows from there do not
+/// fit, but never below `cursor_row`.
+fn place_screen(
+    len: usize,
+    old_top: usize,
+    cursor_row: usize,
+    rows: RangeInclusive<u16>,
+) -> (usize, u16) {
+    let (fewest, most) = rows.into_inner();
+    let top = old_top
+        .max(len.saturating_sub(usize::from(most)))
+        .min(cursor_row);
+    let kept = u16::try_from(len - top).unwrap_or(most).clamp(fewest, most);
+    (top, kept)
 }
 
 fn signed(row: usize) -> i64 {
