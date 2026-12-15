@@ -104,6 +104,11 @@ mod tests {
         let (s, errors) = loaded("[font]\nsize_px = 15.0\n");
         assert!(errors.is_empty(), "{errors:?}");
         assert!(!s.links.editor_in_tab);
+        // A config from before the key: an editor template and no editor_in_tab loads as it did.
+        let (s, errors) = loaded("[links]\neditor = 'nvim {file}'\n");
+        assert!(errors.is_empty(), "{errors:?}");
+        assert_eq!(s.links.editor, "nvim {file}");
+        assert!(!s.links.editor_in_tab);
     }
 
     #[test]
@@ -121,7 +126,10 @@ mod tests {
     #[test]
     fn a_non_boolean_editor_in_tab_is_rejected() {
         let (s, errors) = loaded("[links]\neditor_in_tab = \"yes\"\n");
-        assert_eq!(errors.len(), 1, "{errors:?}");
+        match errors.as_slice() {
+            [ConfigError::Parse { key: Some(key), .. }] => assert_eq!(key, "links"),
+            other => panic!("expected one error costing links, got {other:?}"),
+        }
         assert_eq!(s.links, LinksSettings::default());
     }
 }
