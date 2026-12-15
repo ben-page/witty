@@ -39,7 +39,7 @@ steps = [ { bytes = '\e]7;file://otherhost/tmp/a%20b\e\\' } ]
 principle = 4
 sources = [
   "WezTerm shell integration (https://wezterm.org/shell-integration.html): \"The current working directory can be specified as a URL like this: printf \"\\033]7;file://HOSTNAME/CURRENT/DIR\\033\\\\\"\"",
-  "jetty-vt inventory (docs/engineering/vt-inventory.md), OSC 7: \"rio refuses remote hosts; Jetty ignores the host. Typed event (workaround 1).\"",
+  "jetty-vt inventory (docs/engineering/vt-inventory.md), OSC 7: \"Working directory\" - \"rio refuses remote hosts; Jetty passes the host on and the server takes only a local one. Typed event (workaround 1).\"",
 ]
 [case.expect]
 output = [ { event = 'cwd file://otherhost/tmp/a%20b' } ]

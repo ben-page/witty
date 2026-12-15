@@ -58,6 +58,7 @@ bad="$(git log --format='%h %ae %ce' "$base"..HEAD | awk -v ok="$ALLOWED_EMAIL" 
 COMPILED_DOCS=(
   docs/user/settings.md
   docs/engineering/vt-inventory.md
+  docs/engineering/jetty-vt.md
 )
 
 # Docs only: every path (renames split into a delete and an add) is under docs/ or ends in .md, and is not compiled in.

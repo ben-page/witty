@@ -247,7 +247,7 @@ size = [10, 1]
 steps = [ { bytes = 'a\xc2\x9b31mb\xc2\x85c' } ]
 principle = 5
 sources = [
-  "jetty-vt inventory (docs/engineering/vt-inventory.md), 8-bit C1 bytes: \"A C1 code point decoded from UTF-8 is ignored.\"; Unprintable code points: \"Controls, surrogates ...\" - \"Dropped.\"",
+  "jetty-vt inventory (docs/engineering/vt-inventory.md), 8-bit C1 bytes: \"A C1 code point decoded from UTF-8 is ignored.\"; Unprintable code points: \"Controls, surrogates (and unassigned, per rio's docs)\" - \"Dropped.\"",
   "unicode-width 0.2.3 (https://docs.rs/unicode-width/0.2.3/unicode_width/trait.UnicodeWidthChar.html), UnicodeWidthChar::width: \"Returns the character’s displayed width in columns, or None if the character is a control character.\" (U+009B and U+0085 are C1 controls)",
   "jetty-vt.md principle 5: U+009B must not act as CSI",
 ]
