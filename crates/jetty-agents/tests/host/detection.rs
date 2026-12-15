@@ -310,6 +310,9 @@ fn a_hook_detected_agent_found_by_process_keeps_its_monitor() {
     );
     let asked = seen.iter().filter(|e| is_consent_needed(e)).count();
     assert_eq!(asked, 1, "{seen:?}");
+    // The kept monitor still follows the transcript.
+    append(&fx.transcript, &bash_line(4));
+    h.expect("toolu_fail started", |e| started(e, "toolu_fail"));
 }
 
 /// claude writes its session file a moment after it starts, and a terminal its status reports
