@@ -1,9 +1,12 @@
-//! The link worker's jobs that panic: answered, the lane stopped, the jobs behind it answered as not run.
+//! The link worker's jobs that panic: answered, the lane stopped, the jobs behind it answered as not run. How the
+//! panic's message reads in the answer is in `panic_message`.
 
 use super::launch::{OpenRecorder, a_launch, launch_job};
+use super::open_lane::opened_ok;
+use super::panic_message::launch_failed;
 use super::relaunch::{RelaunchRecorder, a_relaunch, relaunch_failed, relaunch_job};
 use super::screenshot::{SaveRecorder, save_job};
-use super::threads::{launched, opened_ok};
+use super::threads::launched;
 use super::*;
 
 // A job that panics (#542).
@@ -294,54 +297,6 @@ fn a_login_shell_query_that_panics_answers_the_jobs_queued_behind_it() {
         "the launch thread carries on"
     );
     assert!(save.calls().is_empty(), "the save never ran");
-}
-
-/// What a launch whose opener panics with `message` is answered with (inline).
-fn launch_panic_answer(message: String) -> Option<Reply> {
-    let mut worker = LinkWorker::inline(FakeFiles::with(&[]), Arc::new(FakeDesktop::default()));
-    worker.send(Job::Launch {
-        open: WindowOpener(Arc::new(move |_: WindowLaunch| -> io::Result<()> {
-            panic!("{message}")
-        })),
-        launch: a_launch(),
-    });
-    worker.try_recv()
-}
-
-pub(super) fn launch_failed(error: String) -> Reply {
-    Reply::Launched {
-        shows: a_launch().target,
-        result: Err(error),
-    }
-}
-
-#[test]
-fn a_long_panic_message_is_cut_at_a_character() {
-    // 2-byte characters: a cut by bytes past the 120th would split one.
-    let long = "é".repeat(200);
-    assert_eq!(
-        launch_panic_answer(long),
-        Some(launch_failed(format!(
-            "an internal error stopped it ({}…)",
-            "é".repeat(120)
-        )))
-    );
-    let fits = "é".repeat(120);
-    assert_eq!(
-        launch_panic_answer(fits.clone()),
-        Some(launch_failed(panicked(&fits))),
-        "120 characters fit uncut"
-    );
-}
-
-#[test]
-fn a_panic_message_of_several_lines_keeps_its_first() {
-    assert_eq!(
-        launch_panic_answer("assertion `left == right` failed\n  left: 1\n right: 2".into()),
-        Some(launch_failed(
-            "an internal error stopped it (assertion `left == right` failed…)".into()
-        ))
-    );
 }
 
 /// An upgrade port whose relaunch panics.
