@@ -1,6 +1,6 @@
 # 0059. The reference engines live outside the workspace, in `tools/vt-reference`
 
-- Status: Accepted
+- Status: Accepted; revised 2026-12-15 (#625)
 - Date: 2026-12-10
 - Deciders: owner, Claude session
 - Amends: [0020](0020-own-vt-engine.md) decision 6
@@ -32,6 +32,12 @@ ADR-0020 decision 6 kept rio-vt and alacritty_terminal as comparison engines in 
 3. **Checked by hand.** `scripts/check-vt-reference.sh` runs fmt, clippy (`-D warnings`, all targets) and the tests,
    all `--locked`. The tool copies the root's lint tables; `scripts/tests/repo.test.sh` keeps the copy equal. It is
    never added to `members`, to `scripts/check.sh` or to a root manifest table, and runs no cargo-deny: it never ships.
+4. **A reference gap is its own class.** rio-vt and alacritty implement only `?1049` and ignore `?47`, `?1047` and
+   `?1048`. A stream where they agree and jetty-vt differs is replayed with those modes replaced by one no engine
+   knows. If the difference goes, it is a reference gap, listed in its own section and count. If one remains, it is a
+   lead, with a note that the modes do not explain it. If the references differ in the replay, it proves nothing and
+   the stream stays a lead. A panic in jetty-vt is never a reference gap. The generator keeps emitting the modes.
+   Bound: a fault in jetty-vt's own handling of these modes also reads as a gap; the corpus is what checks it.
 
 This amends ADR-0020 decision 6: rio-vt and alacritty_terminal stay as comparison engines, in `tools/vt-reference`,
 not in `vt-diff`, and the gate no longer runs them.
@@ -49,4 +55,9 @@ not in `vt-diff`, and the gate no longer runs them.
   `vt-diff`'s API, breaks it unseen until the next run of `scripts/check-vt-reference.sh`. Its criterion baselines
   (`feed/{payload}/rio`) sit in its own `target/`, apart from `vt-diff`'s `feed/{payload}/jetty-vt`.
 - **What we now must do:** run `scripts/check-vt-reference.sh` after changing `vt-diff`'s public API or the corpus;
-  triage a reference engine's new failure there, not in the gate.
+  triage a reference engine's new failure there, not in the gate. On a reference version bump, the test
+  `the_references_ignore_every_gap_mode` says whether the list of modes in Decision 4 still holds.
+
+## Revisions
+- 2026-12-15 (#625): Added, replacing no text: Decision 4 and its Consequences line. Why: a stream that uses a mode
+  only jetty-vt implements was reported as a lead, though the references' silence says nothing about jetty-vt.
