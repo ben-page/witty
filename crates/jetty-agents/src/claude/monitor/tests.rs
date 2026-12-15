@@ -1,3 +1,4 @@
+use super::follow::PIDFILE_MAX_BYTES;
 use super::*;
 use jetty_core::TerminalId;
 use jetty_core::{
