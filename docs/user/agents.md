@@ -112,6 +112,8 @@ and never writes to it. It works with no setup.
   - **Not now** asks again after the Jetty server restarts.
   - **Never** never asks again.
   - Closing the dialog or pressing Esc counts as Not now. Nothing is written without Add.
+  - If the window is lost with the dialog open (a crash or a lost connection), the next window that shows that
+    terminal asks again.
   - The dialog ignores keys and clicks for half a second after it appears, and until any key or button you were
     already holding is let go (at most 2 seconds), so a key you were typing for the terminal cannot answer it. Its
     buttons look disabled until then.

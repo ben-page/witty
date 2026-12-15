@@ -2,8 +2,18 @@
 //! agent sessions, the activity feed per window, consent requests), facts
 //! reported to the host, and the launch plan for a profile's agent. The
 //! state the router keeps for this is in [`state`].
+//!
+//! A consent request goes to the window holding its terminal, or is held
+//! until one does. One asked is kept until it is answered: a window that goes
+//! without answering (a lost connection, a `Detach`, a close, a drop for
+//! overflow) answered nothing, so the request is held again and asked of the
+//! terminal's holder at once, if it has one. The host is not told: it still
+//! counts the question asked. At most one request per adapter is kept, the
+//! latest, and any answer for the adapter drops it.
 
 mod state;
+#[cfg(test)]
+mod tests;
 
 use jetty_agents::AgentCmd;
 use jetty_core::{AdapterId, AgentEvent, ConsentChoiceCore, GlobalIntegration, LaunchRequest};
@@ -95,7 +105,7 @@ impl Router {
     }
 
     /// Terminal `t` ended or was closed: the host is told once, and its
-    /// activity, held consent and samples go.
+    /// activity, consent requests and samples go.
     pub(super) fn agent_terminal_gone(&mut self, t: TerminalId) {
         self.agents.forget(t);
     }
@@ -196,7 +206,7 @@ impl Router {
 
     /// Asks the window holding terminal `t` whether to add `adapter`'s
     /// global integration; with no window holding `t`, the request waits for
-    /// one, replacing any earlier one for the same adapter.
+    /// one. Either way it replaces any earlier one for the same adapter.
     fn consent_needed(
         &mut self,
         t: TerminalId,
@@ -211,9 +221,38 @@ impl Router {
             return;
         };
         if let Some(w) = self.connections.holder_of(t) {
-            self.connections.send(w, ServerMsg::ConsentRequest(view));
+            self.ask_consent(w, t, adapter, view);
         } else {
             self.agents.hold(t, adapter, view);
+        }
+    }
+
+    /// Sends window `w` the consent request `view` for terminal `t`, noted as
+    /// asked of `w` until it is answered. A window the router no longer has
+    /// cannot be asked: the request is held.
+    fn ask_consent(&mut self, w: WindowId, t: TerminalId, adapter: AdapterId, view: ConsentView) {
+        // One marked overflowed still counts: it is let go through
+        // `remove_connection`, which holds the request again.
+        if self.connections.any(w).is_none() {
+            self.agents.hold(t, adapter, view);
+            return;
+        }
+        self.agents.ask(w, t, adapter, view.clone());
+        self.connections.send(w, ServerMsg::ConsentRequest(view));
+    }
+
+    /// Window `w` is gone: the consent requests it was asked and did not
+    /// answer are held again, and each terminal's holder, if any, is asked
+    /// at once (a tab that moved to another window while the request was
+    /// open).
+    pub(super) fn consent_window_gone(&mut self, w: WindowId) {
+        for t in self.agents.window_gone(w) {
+            let Some(holder) = self.connections.holder_of(t) else {
+                continue;
+            };
+            for (adapter, view) in self.agents.take_held(t) {
+                self.ask_consent(holder, t, adapter, view);
+            }
         }
     }
 
@@ -249,8 +288,8 @@ impl Router {
             for chunk in chunks {
                 self.send_activity(w, t, false, chunk.to_vec());
             }
-            for view in self.agents.take_held(t) {
-                self.connections.send(w, ServerMsg::ConsentRequest(view));
+            for (adapter, view) in self.agents.take_held(t) {
+                self.ask_consent(w, t, adapter, view);
             }
         }
     }
@@ -273,13 +312,18 @@ impl Router {
         );
     }
 
-    /// `ClientMsg::Consent`: the answer goes to the host. An invalid adapter
-    /// id is ignored.
-    pub(super) fn consent(&self, adapter: &str, choice: ConsentChoice) {
+    /// `ClientMsg::Consent` from window `w`: the answer goes to the host, and
+    /// the router keeps no copy of the request for that adapter. An invalid
+    /// adapter id is ignored.
+    pub(super) fn consent(&mut self, w: WindowId, adapter: &str, choice: ConsentChoice) {
         let Some(adapter) = convert::adapter_id(adapter) else {
-            tracing::debug!("consent for an invalid adapter id ignored");
+            tracing::debug!(
+                window = w.get(),
+                "consent for an invalid adapter id ignored"
+            );
             return;
         };
+        self.agents.answered(&adapter);
         let choice = ConsentChoiceCore::from(choice);
         self.agents.send(AgentCmd::Consent { adapter, choice });
     }

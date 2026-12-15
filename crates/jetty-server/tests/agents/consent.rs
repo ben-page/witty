@@ -97,3 +97,44 @@ fn an_over_long_consent_summary_is_cut_not_dropped() {
     assert!(got.len() <= cap, "{} bytes", got.len());
     assert!(!got.is_empty() && long.starts_with(got));
 }
+
+/// #103: a window lost with the question open (its connection dropped, no `Detach`) answered nothing; the next window that shows
+/// the terminal is asked again, and its answer reaches the host.
+#[test]
+fn a_question_a_lost_window_left_open_is_asked_again() {
+    let h = Harness::start(None, None);
+    let (mut lost, t) = attach(&h.server);
+    let ws = lost.workspace.as_ref().expect("workspace").id;
+    // A second window on its own workspace sees the list say when `ws` is no longer shown.
+    let (mut watcher, _) = attach(&h.server);
+    h.inject(consent_needed(t, "/home/me/.claude/settings.json"));
+    lost.wait_until("the request", |c| c.consents.len() == 1);
+    lost.disconnect();
+    watcher.wait_until("the lost window's workspace detached", |c| {
+        c.workspaces
+            .as_ref()
+            .is_some_and(|l| l.iter().any(|s| s.id == ws && !s.shown))
+    });
+
+    let mut again = h.server.connect_with(ClientOptions {
+        attach: AttachTo::Workspace(ws),
+        ..ClientOptions::default()
+    });
+    again.sync();
+    assert_eq!(again.consents.len(), 1, "{:?}", again.consents);
+    assert_eq!(again.consents[0].path, "/home/me/.claude/settings.json");
+    again.send(&ClientMsg::Consent {
+        adapter: jetty_protocol::WireText::cut("claude-code"),
+        choice: ConsentChoice::Add,
+    });
+    let cmd = h.wait_cmd("a consent", |c| matches!(c, AgentCmd::Consent { .. }));
+    assert_eq!(
+        cmd,
+        AgentCmd::Consent {
+            adapter: AdapterId::new("claude-code").expect("adapter id"),
+            choice: ConsentChoiceCore::Add,
+        }
+    );
+    watcher.sync();
+    assert_eq!(watcher.consents, [], "the watcher never shows t");
+}

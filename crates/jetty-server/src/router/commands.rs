@@ -255,7 +255,7 @@ impl Router {
             ClientMsg::ActivityOutput { term, entry } => {
                 self.activity_output(w, term.into(), entry);
             }
-            ClientMsg::Consent { adapter, choice } => self.consent(&adapter, choice),
+            ClientMsg::Consent { adapter, choice } => self.consent(w, &adapter, choice),
             ClientMsg::Paste { term, text } => self.paste(w, term, &text),
             ClientMsg::PasteRaw { term, text } => self.paste_raw(w, term, &text),
             ClientMsg::Key { term, event } => self.key(w, term, &event),

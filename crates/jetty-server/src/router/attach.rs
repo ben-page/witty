@@ -163,12 +163,14 @@ impl Router {
     }
 
     /// Forgets connection `w`, marked overflowed or not, and tells the helper when it was a tray. Every removal of
-    /// a connection that may be a tray goes through here, so each attached tray is counted out once.
+    /// a connection that may be a tray goes through here, so each attached tray is counted out once, and each
+    /// consent request `w` left open is held again (see `consent_window_gone`).
     pub(super) fn remove_connection(&mut self, w: WindowId) -> Option<Connection> {
         let c = self.connections.remove(w)?;
         if matches!(c.role, Role::Tray) {
             self.helper.tray_detached(self.now.at);
         }
+        self.consent_window_gone(w);
         Some(c)
     }
 
@@ -187,13 +189,15 @@ impl Router {
     }
 
     /// Closes a client's window on purpose: tells it so, after everything
-    /// already queued for it, and lets its session end the connection.
+    /// already queued for it, and lets its session end the connection. A
+    /// consent request it left open is held again.
     pub(super) fn close_window(&mut self, w: WindowId) {
         let Some(c) = self.connections.take_window(w) else {
             return;
         };
         self.forget_connection(w, &c);
         self.connections.close(w, c.link, ServerMsg::WindowClosed);
+        self.consent_window_gone(w);
     }
 
     /// Connection `w`, just forgotten, shows nothing any more: its damage

@@ -1,14 +1,15 @@
 //! What the router keeps for the agent host: the sink the host sends into,
-//! the no-op service, and [`Agents`]: per-terminal activity logs, held
-//! consent requests, and the samples (foreground pid, status app) reported
-//! to the host on change. No router access here; the glue is in the parent.
+//! the no-op service, and [`Agents`]: per-terminal activity logs, consent
+//! requests (held for a window, or asked of one and not yet answered), and
+//! the samples (foreground pid, status app) reported to the host on change.
+//! No router access here; the glue is in the parent.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use crossbeam_channel::Sender;
 use jetty_agents::{AgentCmd, AgentService};
-use jetty_core::{ActivityEntryId, ActivityLimits, ActivityLog, TerminalId};
+use jetty_core::{ActivityEntryId, ActivityLimits, ActivityLog, TerminalId, WindowId};
 use jetty_core::{
     ActivityEvent, AdapterId, AgentEvent, AgentSessionId, AgentSink, LaunchPlan, LaunchRequest,
 };
@@ -56,6 +57,15 @@ struct HeldConsent {
     view: ConsentView,
 }
 
+/// A consent request sent to a window and not yet answered: if that window
+/// goes without answering, the request is held again.
+struct AskedConsent {
+    window: WindowId,
+    terminal: TerminalId,
+    adapter: AdapterId,
+    view: ConsentView,
+}
+
 /// What the router keeps for the agent host and the activity feed.
 pub(crate) struct Agents {
     service: Arc<dyn AgentService>,
@@ -65,8 +75,11 @@ pub(crate) struct Agents {
     started: HashSet<TerminalId>,
     /// Each terminal's activity log, from its first activity event.
     logs: HashMap<TerminalId, ActivityLog>,
-    /// Consent requests waiting for a window, at most one per adapter.
+    /// Consent requests waiting for a window. With `asked`, at most one
+    /// request per adapter: the latest.
     held: Vec<HeldConsent>,
+    /// Consent requests sent to a window and not yet answered.
+    asked: Vec<AskedConsent>,
     /// The foreground pid last reported per terminal.
     foreground: HashMap<TerminalId, (Option<u32>, bool)>,
     /// The status app last reported per terminal.
@@ -82,6 +95,7 @@ impl Agents {
             started: HashSet::new(),
             logs: HashMap::new(),
             held: Vec::new(),
+            asked: Vec::new(),
             foreground: HashMap::new(),
             apps: HashMap::new(),
         }
@@ -146,8 +160,8 @@ impl Agents {
     }
 
     /// Terminal `t` ended or was closed: the host is told once (only if it
-    /// was told `t` started), and `t`'s activity log, held consent and
-    /// samples go.
+    /// was told `t` started), and `t`'s activity log, consent requests (held
+    /// or asked) and samples go.
     pub(crate) fn forget(&mut self, t: TerminalId) {
         if self.started.remove(&t) {
             self.service.send(AgentCmd::TerminalEnded { terminal: t });
@@ -156,6 +170,7 @@ impl Agents {
         self.foreground.remove(&t);
         self.apps.remove(&t);
         self.held.retain(|h| h.terminal != t);
+        self.asked.retain(|a| a.terminal != t);
     }
 
     /// One poll sample of terminal `t`'s foreground process group leader and
@@ -249,9 +264,9 @@ impl Agents {
     }
 
     /// Keeps `view` for terminal `t` until a window holds it, replacing any
-    /// request already held for `adapter`.
+    /// request held or asked for `adapter`.
     pub(crate) fn hold(&mut self, t: TerminalId, adapter: AdapterId, view: ConsentView) {
-        self.held.retain(|h| h.adapter != adapter);
+        self.drop_adapter(&adapter);
         self.held.push(HeldConsent {
             terminal: t,
             adapter,
@@ -259,103 +274,66 @@ impl Agents {
         });
     }
 
-    /// Takes the requests held for terminal `t`.
-    pub(crate) fn take_held(&mut self, t: TerminalId) -> Vec<ConsentView> {
+    /// Notes `view`, for terminal `t`, as asked of window `w` until it is
+    /// answered, replacing any request held or asked for `adapter`.
+    pub(crate) fn ask(
+        &mut self,
+        w: WindowId,
+        t: TerminalId,
+        adapter: AdapterId,
+        view: ConsentView,
+    ) {
+        self.drop_adapter(&adapter);
+        self.asked.push(AskedConsent {
+            window: w,
+            terminal: t,
+            adapter,
+            view,
+        });
+    }
+
+    /// `adapter`'s request was answered: no copy of it is kept.
+    pub(crate) fn answered(&mut self, adapter: &AdapterId) {
+        self.drop_adapter(adapter);
+    }
+
+    /// Window `w` went: the requests asked of it and not answered are held
+    /// again. The terminals they are for, each once.
+    pub(crate) fn window_gone(&mut self, w: WindowId) -> Vec<TerminalId> {
+        let mut terminals = Vec::new();
+        let (gone, kept) = std::mem::take(&mut self.asked)
+            .into_iter()
+            .partition(|a| a.window == w);
+        self.asked = kept;
+        for a in gone {
+            if !terminals.contains(&a.terminal) {
+                terminals.push(a.terminal);
+            }
+            self.held.push(HeldConsent {
+                terminal: a.terminal,
+                adapter: a.adapter,
+                view: a.view,
+            });
+        }
+        terminals
+    }
+
+    /// Takes the requests held for terminal `t`, with the adapter each is for.
+    pub(crate) fn take_held(&mut self, t: TerminalId) -> Vec<(AdapterId, ConsentView)> {
         let mut out = Vec::new();
         while let Some(i) = self.held.iter().position(|h| h.terminal == t) {
-            out.push(self.held.swap_remove(i).view);
+            let h = self.held.swap_remove(i);
+            out.push((h.adapter, h.view));
         }
         out
+    }
+
+    /// Drops every request, held or asked, for `adapter`.
+    fn drop_adapter(&mut self, adapter: &AdapterId) {
+        self.held.retain(|h| h.adapter != *adapter);
+        self.asked.retain(|a| a.adapter != *adapter);
     }
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use jetty_core::ActivityKey;
-    use parking_lot::Mutex;
-
-    /// Records the commands sent to the host.
-    #[derive(Default)]
-    struct Recorder(Mutex<Vec<AgentCmd>>);
-
-    impl AgentService for Recorder {
-        fn send(&self, cmd: AgentCmd) {
-            self.0.lock().push(cmd);
-        }
-
-        fn launch_plan(&self, _: &AdapterId, _: &LaunchRequest) -> Option<LaunchPlan> {
-            None
-        }
-    }
-
-    impl Recorder {
-        fn take(&self) -> Vec<AgentCmd> {
-            std::mem::take(&mut *self.0.lock())
-        }
-    }
-
-    #[test]
-    fn forget_ends_once_and_purges_the_terminal() {
-        let host = Arc::new(Recorder::default());
-        let mut a = Agents::new(Arc::clone(&host) as Arc<dyn AgentService>, None);
-        let (t, other) = (TerminalId::from(1), TerminalId::from(2));
-        a.started(t, None, None);
-        let ev = ActivityEvent::CommandStarted {
-            key: ActivityKey::new("k").expect("key"),
-            command: "make".into(),
-            at_unix_ms: None,
-        };
-        assert_eq!(a.apply_activity(t, vec![ev]).len(), 1);
-        a.hold(
-            t,
-            AdapterId::new("claude-code").expect("adapter id"),
-            ConsentView::default(),
-        );
-        a.hold(other, AdapterId::generic(), ConsentView::default());
-        a.foreground(t, Some(7), false);
-        a.status_app(t, Some("demo"));
-        assert_eq!(host.take().len(), 3, "started, foreground, app");
-
-        a.forget(t);
-        a.forget(t);
-        assert_eq!(host.take(), [AgentCmd::TerminalEnded { terminal: t }]);
-        assert_eq!(a.snapshot(t), [], "its activity log is gone");
-        assert!(!a.reset_activity(t));
-        assert_eq!(a.take_held(t), [], "its held consent is gone");
-        assert_eq!(a.take_held(other).len(), 1, "another terminal's stays");
-        // The samples went too: the same values count as new again.
-        a.foreground(t, Some(7), false);
-        a.status_app(t, Some("demo"));
-        assert_eq!(host.take().len(), 2);
-        // Never started: never told it ended.
-        a.forget(other);
-        assert_eq!(host.take(), []);
-    }
-
-    /// #386: an event the agent host sends once its sink exists, before the
-    /// router's first turn, waits in the inbox and the router handles it.
-    /// The harness handles the attach before it drains the inbox, so the
-    /// notice's broadcast has a window to show it; in production a notice
-    /// queued before any window attaches reaches no window. What this proves
-    /// is the delivery to the router, not the notice's audience.
-    #[test]
-    fn an_event_sent_before_the_routers_first_turn_is_delivered() {
-        use jetty_protocol::{AttachTo, ServerMsg};
-
-        use crate::ServerConfig;
-        use crate::router::test_support::RouterHarness;
-
-        let cfg = ServerConfig::for_tests();
-        cfg.inbox
-            .agent_events()
-            .event(AgentEvent::Notice("early".to_owned()));
-        let mut h = RouterHarness::new(cfg);
-        h.attach(1, AttachTo::Default);
-        let sent = h.sent(1);
-        assert!(
-            sent.contains(&ServerMsg::notice("early")),
-            "the early notice reached the window: {sent:?}"
-        );
-    }
-}
+mod tests;
