@@ -205,7 +205,9 @@ impl Old {
         if let Some((server, hooks, server_lock, state_lock)) = self.held.take() {
             drop(listener_into_fd(server));
             drop(listener_into_fd(hooks));
-            drop((server_lock, state_lock));
+            // The state lock first, the production order (`apps/server/src/main.rs`: taken after the server lock).
+            drop(state_lock);
+            drop(server_lock);
         }
         let _ = self.process.kill();
         let _ = self.process.wait();
@@ -222,9 +224,10 @@ impl Old {
 }
 
 fn bind(runtime: &Path, state: &Path) -> Result<Listeners, jetty_platform::PlatformError> {
-    let server = listen_retrying(&socket_path_in(runtime))?;
-    let hooks = listen_retrying(&runtime.join("hooks.sock"))?;
-    let (server_lock, state_lock) = (lock_server(runtime)?, lock_state(state)?);
+    let server = while_held(|| listen_at(&socket_path_in(runtime)))?;
+    let hooks = while_held(|| listen_at(&runtime.join("hooks.sock")))?;
+    let server_lock = while_held(|| lock_server(runtime))?;
+    let state_lock = while_held(|| lock_state(state))?;
     Ok(Listeners {
         server,
         hooks: Some(hooks),
@@ -235,18 +238,20 @@ fn bind(runtime: &Path, state: &Path) -> Result<Listeners, jetty_platform::Platf
     })
 }
 
-/// `listen_at`, tried again while the socket still answers: a child another test forks while the older server's
-/// listener is open holds a copy of it until its `exec` closes it (close-on-exec), a moment the server waits out as
-/// a real server's start waits out a finishing one.
-fn listen_retrying(path: &Path) -> Result<Listener, jetty_platform::PlatformError> {
-    let deadline = std::time::Instant::now() + LIVENESS;
+/// `take`, tried again while another open file holds what it takes, until the `LIVENESS` deadline: a child another
+/// test forks while the older server holds its listeners and locks keeps a copy of each until its `exec` closes it
+/// (close-on-exec). An `flock` belongs to the open file, so a copy holds the lock as the original did. The copies go
+/// in no order of ours, so each is waited for, as a real server's start waits out a finishing one.
+fn while_held<T>(
+    take: impl Fn() -> Result<T, jetty_platform::PlatformError>,
+) -> Result<T, jetty_platform::PlatformError> {
+    let deadline = Instant::now() + LIVENESS;
     loop {
-        match listen_at(path) {
-            Err(jetty_platform::PlatformError::AlreadyRunning { .. })
-                if std::time::Instant::now() < deadline =>
-            {
-                std::thread::sleep(Duration::from_millis(10));
-            }
+        match take() {
+            Err(
+                jetty_platform::PlatformError::AlreadyRunning { .. }
+                | jetty_platform::PlatformError::StateInUse { .. },
+            ) if Instant::now() < deadline => std::thread::sleep(Duration::from_millis(10)),
             other => return other,
         }
     }
