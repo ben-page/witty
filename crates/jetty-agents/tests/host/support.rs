@@ -1,0 +1,383 @@
+use std::collections::HashMap;
+use std::fs;
+use std::io::Write;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use crossbeam_channel::{Receiver, Sender, unbounded};
+use jetty_agents::{
+    AgentCmd, AgentHost, AgentHostConfig, AgentService, ClaudeCodeAdapter, ClaudeConfig,
+    GenericAdapter,
+};
+use jetty_core::TerminalId;
+use jetty_core::{
+    ActivityEvent, AdapterId, AgentAdapter, ConsentChoiceCore, ForegroundProcess, ProcessLookup,
+};
+use jetty_core::{AgentEvent, AgentSink, ConsentState, ConsentStore, StoreError};
+
+/// Generous: the machine running the suite is often heavily loaded.
+pub(crate) const WAIT: Duration = Duration::from_secs(15);
+pub(crate) const BASH: &str = include_str!("../fixtures/claude/bash.jsonl");
+pub(crate) const HOOK_COMMAND: [&str; 2] = ["/opt/jetty/jetty-server", "hook"];
+
+pub(crate) fn bash_line(n: usize) -> String {
+    format!("{}\n", BASH.lines().nth(n).unwrap())
+}
+
+pub(crate) struct ChanSink(pub(crate) Sender<AgentEvent>);
+
+impl AgentSink for ChanSink {
+    fn event(&self, ev: AgentEvent) {
+        let _ = self.0.send(ev);
+    }
+}
+
+#[derive(Clone, Default)]
+pub(crate) struct MemStore(pub(crate) Arc<Mutex<Vec<(AdapterId, ConsentState)>>>);
+
+impl MemStore {
+    pub(crate) fn items(&self) -> Vec<(AdapterId, ConsentState)> {
+        self.0.lock().unwrap().clone()
+    }
+}
+
+impl ConsentStore for MemStore {
+    fn load(&self) -> Result<Vec<(AdapterId, ConsentState)>, StoreError> {
+        Ok(self.items())
+    }
+    fn save(&self, items: &[(AdapterId, ConsentState)]) -> Result<(), StoreError> {
+        *self.0.lock().unwrap() = items.to_vec();
+        Ok(())
+    }
+}
+
+/// The foreground processes the host sees, and the members a group leader has besides itself;
+/// a test may rename one (an `exec`) or add a member.
+#[derive(Clone)]
+pub(crate) struct FakeProcs(
+    pub(crate) Arc<Mutex<HashMap<u32, ForegroundProcess>>>,
+    pub(crate) Arc<Mutex<HashMap<u32, Vec<u32>>>>,
+);
+
+impl ProcessLookup for FakeProcs {
+    fn foreground(&self, pid: u32) -> Option<ForegroundProcess> {
+        let mut p = self.0.lock().unwrap().get(&pid).cloned()?;
+        // The environment comes from `env_var` only.
+        p.env.clear();
+        Some(p)
+    }
+
+    fn group(&self, pgid: u32) -> Vec<u32> {
+        let mut members = vec![pgid];
+        members.extend(self.1.lock().unwrap().get(&pgid).into_iter().flatten());
+        members
+    }
+
+    fn env_var(&self, pid: u32, name: &str) -> Option<String> {
+        self.0
+            .lock()
+            .unwrap()
+            .get(&pid)?
+            .env_var(name)
+            .map(str::to_owned)
+    }
+}
+
+impl FakeProcs {
+    /// The test's own pid now runs `name`, as after an `exec` (same pid and start time).
+    pub(crate) fn exec(&self, name: &str) {
+        let pid = std::process::id();
+        let mut map = self.0.lock().unwrap();
+        let p = map.get_mut(&pid).unwrap();
+        p.name = name.into();
+        p.argv = vec![name.into()];
+    }
+
+    /// Adds process `p` to the group the test's own pid leads.
+    pub(crate) fn add(&self, p: ForegroundProcess) {
+        let leader = std::process::id();
+        self.1
+            .lock()
+            .unwrap()
+            .entry(leader)
+            .or_default()
+            .push(p.pid);
+        self.0.lock().unwrap().insert(p.pid, p);
+    }
+}
+
+pub(crate) fn procs(name: &str) -> FakeProcs {
+    let pid = std::process::id();
+    FakeProcs(
+        Arc::new(Mutex::new(HashMap::from([(
+            pid,
+            ForegroundProcess {
+                pid,
+                name: name.into(),
+                argv: vec![name.into()],
+                start_ticks: 1,
+                ..ForegroundProcess::default()
+            },
+        )]))),
+        Arc::default(),
+    )
+}
+
+/// Short intervals for every host the tests start.
+pub(crate) const SHORT: AgentHostConfig = AgentHostConfig::new(
+    Duration::from_millis(10),
+    Duration::from_millis(20),
+    Duration::from_millis(300),
+);
+
+/// A Claude config folder: `sessions/<pid>.json` names session `s-1` in `/w/p`, whose transcript
+/// `projects/-w-p/s-1.jsonl` exists and is empty.
+pub(crate) struct Fixture {
+    pub(crate) dir: tempfile::TempDir,
+    pub(crate) config: PathBuf,
+    pub(crate) transcript: PathBuf,
+}
+
+pub(crate) fn fixture() -> Fixture {
+    let dir = tempfile::tempdir().unwrap();
+    let config = dir.path().join("claude");
+    let pid = std::process::id();
+    fs::create_dir_all(config.join("sessions")).unwrap();
+    fs::write(
+        config.join(format!("sessions/{pid}.json")),
+        format!(r#"{{"pid":{pid},"sessionId":"s-1","cwd":"/w/p"}}"#),
+    )
+    .unwrap();
+    fs::create_dir_all(config.join("projects/-w-p")).unwrap();
+    let transcript = config.join("projects/-w-p/s-1.jsonl");
+    fs::write(&transcript, "").unwrap();
+    Fixture {
+        dir,
+        config,
+        transcript,
+    }
+}
+
+impl Fixture {
+    pub(crate) fn adapter(&self) -> ClaudeCodeAdapter {
+        ClaudeCodeAdapter::new(ClaudeConfig {
+            config_dir: self.config.clone(),
+            hook_command: HOOK_COMMAND.iter().map(|s| (*s).to_owned()).collect(),
+        })
+    }
+
+    pub(crate) fn settings(&self) -> PathBuf {
+        self.config.join("settings.json")
+    }
+
+    /// A host with short intervals: no test waits on a default one.
+    pub(crate) fn start(
+        &self,
+        store: &MemStore,
+        hook_socket: Option<PathBuf>,
+        procs: FakeProcs,
+    ) -> Host {
+        self.start_with(store, hook_socket, procs, SHORT)
+    }
+
+    pub(crate) fn start_with(
+        &self,
+        store: &MemStore,
+        hook_socket: Option<PathBuf>,
+        procs: FakeProcs,
+        cfg: AgentHostConfig,
+    ) -> Host {
+        let adapters: Vec<Arc<dyn AgentAdapter>> =
+            vec![Arc::new(self.adapter()), Arc::new(GenericAdapter::new())];
+        start_adapters(adapters, store, hook_socket, Box::new(procs), cfg)
+    }
+}
+
+/// A host over `adapters`, started with `cfg`.
+pub(crate) fn start_adapters(
+    adapters: Vec<Arc<dyn AgentAdapter>>,
+    store: &MemStore,
+    hook_socket: Option<PathBuf>,
+    procs: Box<dyn ProcessLookup>,
+    cfg: AgentHostConfig,
+) -> Host {
+    let (tx, rx) = unbounded();
+    let host = AgentHost::start(
+        adapters,
+        Box::new(store.clone()),
+        hook_socket,
+        Arc::new(ChanSink(tx)),
+        procs,
+        cfg,
+    )
+    .unwrap();
+    Host {
+        service: host,
+        rx,
+        next_barrier: 1000,
+    }
+}
+
+pub(crate) struct Host {
+    pub(crate) service: Arc<AgentHost>,
+    pub(crate) rx: Receiver<AgentEvent>,
+    pub(crate) next_barrier: u64,
+}
+
+pub(crate) fn t(n: u64) -> TerminalId {
+    TerminalId::from(n)
+}
+
+impl Host {
+    pub(crate) fn send(&self, cmd: AgentCmd) {
+        self.service.send(cmd);
+    }
+
+    /// Starts terminal `n` in `/w/p` with claude (per the fake lookup) in the foreground.
+    pub(crate) fn claude_in(&self, n: u64) {
+        self.send(AgentCmd::TerminalStarted {
+            terminal: t(n),
+            cwd: Some("/w/p".into()),
+            profile_adapter: None,
+        });
+        self.send(AgentCmd::Foreground {
+            terminal: t(n),
+            pid: Some(std::process::id()),
+            shell: false,
+        });
+    }
+
+    /// Starts terminal `n` with claude in the foreground and waits for the consent question
+    /// about Claude Code's global integration: an `Add` is honoured only while one is pending.
+    pub(crate) fn ask_consent(&self, n: u64) {
+        self.claude_in(n);
+        self.expect("ConsentNeeded", |e| {
+            matches!(e, AgentEvent::ConsentNeeded { .. })
+        });
+    }
+
+    /// The first event matching `want` within [`WAIT`], skipping others.
+    pub(crate) fn expect(&self, what: &str, want: impl Fn(&AgentEvent) -> bool) -> AgentEvent {
+        let deadline = Instant::now() + WAIT;
+        loop {
+            let left = deadline.saturating_duration_since(Instant::now());
+            match self.rx.recv_timeout(left) {
+                Ok(ev) if want(&ev) => return ev,
+                Ok(_) => {}
+                Err(_) => panic!("no {what} within {WAIT:?}"),
+            }
+        }
+    }
+
+    /// Every event before the host has handled all commands sent so far: a generic profile
+    /// terminal is started and the events up to its `Detected` are returned.
+    pub(crate) fn barrier(&mut self) -> Vec<AgentEvent> {
+        self.next_barrier += 1;
+        let id = t(self.next_barrier);
+        self.send(AgentCmd::TerminalStarted {
+            terminal: id,
+            cwd: None,
+            profile_adapter: Some(AdapterId::generic()),
+        });
+        let deadline = Instant::now() + WAIT;
+        let mut seen = Vec::new();
+        loop {
+            let left = deadline.saturating_duration_since(Instant::now());
+            match self.rx.recv_timeout(left) {
+                Ok(AgentEvent::Detected { terminal, .. }) if terminal == id => return seen,
+                Ok(ev) => seen.push(ev),
+                Err(_) => panic!("barrier {id:?} not reached within {WAIT:?}; saw {seen:?}"),
+            }
+        }
+    }
+
+    /// Every event up to and including the first matching `last`, within [`WAIT`].
+    pub(crate) fn collect_until(
+        &self,
+        what: &str,
+        last: impl Fn(&AgentEvent) -> bool,
+    ) -> Vec<AgentEvent> {
+        let deadline = Instant::now() + WAIT;
+        let mut seen = Vec::new();
+        loop {
+            let left = deadline.saturating_duration_since(Instant::now());
+            match self.rx.recv_timeout(left) {
+                Ok(ev) => {
+                    let done = last(&ev);
+                    seen.push(ev);
+                    if done {
+                        return seen;
+                    }
+                }
+                Err(_) => panic!("no {what} within {WAIT:?}; saw {seen:?}"),
+            }
+        }
+    }
+
+    /// Every event within `d`.
+    pub(crate) fn collect_for(&self, d: Duration) -> Vec<AgentEvent> {
+        let deadline = Instant::now() + d;
+        let mut seen = Vec::new();
+        while let Ok(ev) = self
+            .rx
+            .recv_timeout(deadline.saturating_duration_since(Instant::now()))
+        {
+            seen.push(ev);
+        }
+        seen
+    }
+}
+
+pub(crate) fn is_activity(ev: &AgentEvent) -> bool {
+    matches!(ev, AgentEvent::Activity { .. })
+}
+
+pub(crate) fn started(ev: &AgentEvent, key: &str) -> bool {
+    matches!(ev, AgentEvent::Activity { events, .. } if events.iter().any(|e| matches!(e,
+        ActivityEvent::CommandStarted { key: k, .. } if k.as_str() == key)))
+}
+
+pub(crate) fn session(ev: &AgentEvent, id: &str) -> bool {
+    matches!(ev, AgentEvent::Session { session, .. } if session.as_str() == id)
+}
+
+pub(crate) fn append(path: &Path, text: &str) {
+    let mut f = fs::OpenOptions::new().append(true).open(path).unwrap();
+    f.write_all(text.as_bytes()).unwrap();
+}
+
+pub(crate) fn backups(dir: &Path, stem: &str) -> Vec<PathBuf> {
+    let prefix = format!("{stem}.jetty-backup-");
+    let mut v: Vec<PathBuf> = fs::read_dir(dir)
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .filter(|p| {
+            p.file_name()
+                .and_then(|n| n.to_str())
+                .and_then(|n| n.strip_prefix(&prefix))
+                .is_some_and(|ts| !ts.is_empty() && ts.bytes().all(|b| b.is_ascii_digit()))
+        })
+        .collect();
+    v.sort();
+    v
+}
+
+pub(crate) fn is_notice(ev: &AgentEvent) -> bool {
+    matches!(ev, AgentEvent::Notice(_))
+}
+
+pub(crate) fn is_detected(ev: &AgentEvent) -> bool {
+    matches!(ev, AgentEvent::Detected { .. })
+}
+
+pub(crate) fn add(adapter: AdapterId) -> AgentCmd {
+    AgentCmd::Consent {
+        adapter,
+        choice: ConsentChoiceCore::Add,
+    }
+}
+
+pub(crate) fn is_consent_needed(ev: &AgentEvent) -> bool {
+    matches!(ev, AgentEvent::ConsentNeeded { .. })
+}
