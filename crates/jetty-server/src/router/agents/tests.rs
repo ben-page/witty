@@ -6,7 +6,12 @@ use jetty_protocol::{
     AttachTo, ClientMsg, ConsentChoice, ConsentView, ServerMsg, WireText, WorkspaceTarget,
 };
 
-use crate::router::test_support::{RouterHarness, config};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+use super::consent_view;
+use crate::client::{Outgoing, QueueBudget};
+use crate::router::test_support::{self, CwdPanicSpawner, RouterHarness, config, memory_link};
 use crate::router::{Moment, RouterMsg};
 
 const PATH: &str = "/home/me/.claude/settings.json";
@@ -133,10 +138,9 @@ fn a_question_left_open_by_a_detach_is_asked_again() {
     assert_eq!(attach_and_take(&mut h, 2, ws), [view]);
 }
 
-/// The terminal's tab moved to window 2's workspace while window 1 had the question open: window 2 is not asked
-/// while window 1 may still answer, and is asked in the turn window 1 goes.
-#[test]
-fn a_moved_terminals_question_goes_to_its_new_window_when_the_old_one_goes() {
+/// [`asked`], then `t`'s tab moves to window 2's new workspace while window 1 has the question open; what window 2
+/// was sent so far is taken. Window 1 going would ask window 2.
+fn moved() -> Asked {
     let Asked { mut h, ws, t, view } = asked();
     // A second tab keeps window 1's workspace once `t`'s tab leaves.
     h.from(1, ClientMsg::NewTab { cwd_from: None }, at(0));
@@ -160,9 +164,99 @@ fn a_moved_terminals_question_goes_to_its_new_window_when_the_old_one_goes() {
     assert_eq!(h.r.connections.holder_of(t), Some(w(2)), "the tab moved");
     let sent = consents(&h.sent(2));
     assert_eq!(sent, [], "window 1 still has it open");
+    Asked { h, ws, t, view }
+}
 
+/// The terminal's tab moved to window 2's workspace while window 1 had the question open: window 2 is not asked
+/// while window 1 may still answer, and is asked in the turn window 1 goes.
+#[test]
+fn a_moved_terminals_question_goes_to_its_new_window_when_the_old_one_goes() {
+    let Asked { mut h, view, .. } = moved();
     h.msg(RouterMsg::ClientGone(w(1)), at(0));
     assert_eq!(consents(&h.sent(2)), [view], "asked in that same turn");
+}
+
+/// Window 2's messages once the server has ended: closed, and never asked first.
+fn closed_unasked(h: &mut RouterHarness) {
+    let sent = h.sent(2);
+    assert!(
+        matches!(sent.last(), Some(ServerMsg::WindowClosed)),
+        "window 2 is closed: {sent:?}"
+    );
+    assert_eq!(consents(&sent), [], "never asked on the way out");
+}
+
+/// A panic that cuts ending everything short (here as it notes the folders) leaves every terminal running in its
+/// window. Closing window 1 then runs no consent work before a window is told `WindowClosed`, and asks window 2,
+/// which shows the terminal and is closed next, nothing.
+#[test]
+fn a_panic_asks_no_window_on_the_way_out() {
+    let spawner = Arc::new(CwdPanicSpawner::default());
+    let mut r = test_support::router_with(spawner.clone());
+    let cuts = Arc::new(AtomicUsize::new(0));
+    let link = |n: u64, attach: AttachTo| {
+        memory_link(w(n), attach, QueueBudget::default(), Arc::clone(&cuts))
+    };
+    let (l1, _inbox1) = link(1, AttachTo::Default);
+    let (l2, inbox2) = link(
+        2,
+        AttachTo::NewWorkspace {
+            cwd_from: None,
+            name: None,
+        },
+    );
+    r.attach(l1);
+    r.attach(l2);
+    let t = r.connections.terms_of(w(2))[0];
+    // Window 1 has the question for `t` open (`t`'s tab moved to window 2 since).
+    let claude = AdapterId::new("claude-code").expect("adapter id");
+    let integration = GlobalIntegration {
+        path: PATH.into(),
+        addition: "{}".into(),
+        summary: "summary".into(),
+    };
+    let view = consent_view(&claude, "Claude Code".into(), integration).expect("in the caps");
+    r.agents.ask(w(1), t, claude, view);
+    spawner.cwd.store(true, Ordering::SeqCst);
+
+    r.end_after_panic();
+
+    let mut sent = Vec::new();
+    while let Ok(o) = inbox2.rx.try_recv() {
+        match o {
+            Outgoing::Msg(m) | Outgoing::Close(m) => sent.push(m),
+            Outgoing::Latest => inbox2.latest.take_into(&mut sent),
+            _ => {}
+        }
+    }
+    assert!(r.terminals.ids().any(|id| id == t), "t still runs");
+    assert!(
+        matches!(sent.last(), Some(ServerMsg::WindowClosed)),
+        "window 2 is closed: {sent:?}"
+    );
+    assert_eq!(consents(&sent), [], "never asked on the way out");
+}
+
+/// Quit and End Everything, and a shutdown, end every terminal before they close a window: no window is asked
+/// on the way out.
+#[test]
+fn ending_everything_asks_no_window() {
+    let Asked { mut h, .. } = moved();
+    h.from(1, ClientMsg::QuitAll, at(0));
+    closed_unasked(&mut h);
+
+    let Asked { mut h, .. } = moved();
+    h.r.stop_for_restart();
+    closed_unasked(&mut h);
+}
+
+/// Letting a connection go asks no window by itself: the server's end and an upgrade's handoff let every window
+/// go that way, about to close or hand over the rest. A lost window asks through `let_go`.
+#[test]
+fn removing_a_connection_asks_no_other_window() {
+    let Asked { mut h, .. } = moved();
+    assert!(h.r.remove_connection(w(1)).is_some());
+    assert_eq!(consents(&h.sent(2)), []);
 }
 
 #[test]

@@ -232,7 +232,7 @@ impl Router {
     /// cannot be asked: the request is held.
     fn ask_consent(&mut self, w: WindowId, t: TerminalId, adapter: AdapterId, view: ConsentView) {
         // One marked overflowed still counts: it is let go through
-        // `remove_connection`, which holds the request again.
+        // `let_go`, which holds the request again.
         if self.connections.any(w).is_none() {
             self.agents.hold(t, adapter, view);
             return;
