@@ -38,6 +38,17 @@ fn a_start_failure_says_so_once() {
     );
 }
 
+#[test]
+fn a_connect_failure_says_so_once() {
+    let text = failure_text(&UiError::Connect(
+        jetty_platform::PlatformError::NoRuntimeDir,
+    ));
+    assert_eq!(
+        text,
+        "Could not reach the Jetty server: XDG_RUNTIME_DIR is not set; refusing to fall back to a shared directory."
+    );
+}
+
 // A connection cut before `Welcome`.
 
 /// A window whose connect answers each request with a connection the server cut with [`ConnState::ServerGone`],

@@ -412,7 +412,9 @@ fn failure_text(e: &UiError) -> String {
     match e {
         UiError::StopServer(cause) => format!("Could not stop the old Jetty server: {cause}."),
         UiError::StartServer(cause) => format!("Could not start the Jetty server: {cause}."),
-        other @ (UiError::Connect(_) | UiError::UntrustedPeer | UiError::Io(_)) => {
+        // The connect error's own text: `UiError::Connect`'s display repeats "could not connect".
+        UiError::Connect(cause) => format!("Could not reach the Jetty server: {cause}."),
+        other @ (UiError::UntrustedPeer | UiError::Io(_)) => {
             format!("Could not reach the Jetty server: {other}.")
         }
     }
