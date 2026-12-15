@@ -136,7 +136,6 @@ pub fn open_read_nonblocking(path: &Path) -> io::Result<File> {
 /// # Errors
 /// Any I/O error from opening the file; `InvalidInput` if it is not a regular file.
 pub fn open_regular(path: &Path) -> io::Result<File> {
-    use std::os::unix::fs::FileTypeExt;
     let flags = rustix::fs::OFlags::NONBLOCK | rustix::fs::OFlags::NOCTTY;
     let file = OpenOptions::new()
         .read(true)
@@ -146,14 +145,6 @@ pub fn open_regular(path: &Path) -> io::Result<File> {
     if kind.is_file() {
         Ok(file)
     } else {
-        debug_assert!(
-            kind.is_dir()
-                || kind.is_fifo()
-                || kind.is_char_device()
-                || kind.is_block_device()
-                || kind.is_socket()
-                || kind.is_symlink()
-        );
         Err(io::Error::new(
             io::ErrorKind::InvalidInput,
             "not a regular file",
