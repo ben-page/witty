@@ -43,6 +43,7 @@ mod overview;
 mod promote;
 mod restore;
 mod scratch;
+mod start;
 mod windows;
 mod workspaces;
 
