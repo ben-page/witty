@@ -10,6 +10,7 @@ use jetty_preview::{FileFacts, FileKind};
 use jetty_protocol::TerminalId;
 
 use crate::app::{OpenWindow, SaveScreenshot, WindowLaunch, WindowTarget};
+use crate::links::DesktopCheck;
 use crate::upgrade::{Relaunch, RelaunchTicket, UpgradePort};
 
 /// Why a job that needs an answer failed when no worker runs it.
@@ -163,7 +164,8 @@ impl Eq for ScreenshotSaver {}
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(in crate::app) enum Job {
     /// Check and sniff `path`, the file the server answered to request `request` in `term`, and name
-    /// the app for its type.
+    /// the app for its type. For an image, audio or video file, and for a text file when
+    /// `desktop_check` is set, check whether the desktop opener may get it, as a click would.
     Facts {
         /// The terminal the link is in.
         term: TerminalId,
@@ -171,6 +173,8 @@ pub(in crate::app) enum Job {
         request: u32,
         /// The file.
         path: String,
+        /// The window would hand a text file to the desktop opener (no editor is set): check it.
+        desktop_check: bool,
     },
     /// Open `open` on the desktop, for `origin`.
     Open {
@@ -254,6 +258,9 @@ pub(in crate::app) enum Reply {
         /// For a text file, `$VISUAL` and `$EDITOR` as the login shell sets them, when the worker was
         /// told to ask ([`LinkWorker::spawn`](super::LinkWorker::spawn)) and the shell answered.
         editor: Option<ShellEditor>,
+        /// Whether the desktop opener may get it: checked for media always, and for a text file when
+        /// the job's `desktop_check` was set.
+        desktop: DesktopCheck,
     },
     /// The outcome of [`Job::Open`].
     Opened {

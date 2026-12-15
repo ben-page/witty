@@ -69,9 +69,10 @@ document:
 - when `xdg-mime` is missing, fails or takes over 2 seconds, or a type has no default app, nothing goes to the
   desktop opener.
 
-A text file refused this way shows "Jetty won't hand … to the desktop; set [links] editor to open it": an editor
-still opens scripts and other text files. Text files on FAT or NTFS mounts have every execute bit set, so they open
-only through an editor. Set `[links] editor` (or `$VISUAL`) if your desktop has no text editor Jetty knows.
+The pill says so before you click: "Jetty won't hand … to the desktop; set [links] editor to open it", and Ctrl+click
+does nothing. An editor still opens scripts and other text files. Text files on FAT or NTFS mounts have every execute
+bit set, so they open only through an editor. Set `[links] editor` (or `$VISUAL`) if your desktop has no text editor
+Jetty knows.
 
 ## Programs see Jetty
 

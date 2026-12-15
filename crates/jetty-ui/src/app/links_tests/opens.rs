@@ -316,6 +316,7 @@ fn a_file_deleted_after_the_hover_shows_a_notice() {
     let png = facts(FileKind::Image, "image/png");
     let (mut app, files, desktop) = app_with(&[("/home/u/a.png", Some(png))]);
     app.profiles.home = Some("/home/u".into());
+    file_type(&desktop, "/home/u/a.png", "image/png");
     hovering(&mut app, file_target("/home/u/a.png", None));
     files.set("/home/u/a.png", None);
     ctrl_click(&mut app, 5, 2);
@@ -330,6 +331,7 @@ fn a_file_deleted_after_the_hover_shows_a_notice() {
 fn a_file_that_changed_kind_after_the_hover_is_not_opened() {
     let png = facts(FileKind::Image, "image/png");
     let (mut app, files, desktop) = app_with(&[("/p/a.png", Some(png))]);
+    file_type(&desktop, "/p/a.png", "image/png");
     hovering(&mut app, file_target("/p/a.png", None));
     let other = FileFacts {
         kind: FileKind::Other,

@@ -4,20 +4,27 @@ use super::*;
 
 #[test]
 fn a_plain_text_file_still_opens_with_the_desktop() {
-    let (opened, notice) = desktop_click("/home/u/notes.txt", |_, d| {
+    let click = desktop_click("/home/u/notes.txt", |_, d| {
         file_type(d, "/home/u/notes.txt", "text/plain");
     });
-    assert_eq!(opened, [DesktopCall::Path("/home/u/notes.txt".into())]);
-    assert_eq!(notice, None);
+    assert_eq!(click.pill.text, "Open · ~/notes.txt");
+    assert_eq!(
+        click.opened,
+        [DesktopCall::Path("/home/u/notes.txt".into())]
+    );
+    assert_eq!(click.notice, None);
     // No answer from xdg-mime (missing, failed, too slow): the type is unknown, so not to the desktop.
-    let (opened, notice) = desktop_click("/home/u/notes.txt", |_, d| {
+    // The pill says so, and the click does nothing.
+    let click = desktop_click("/home/u/notes.txt", |_, d| {
         d.file_types.lock().expect("file types lock").clear();
     });
-    assert_eq!(opened, []);
     assert_eq!(
-        notice.as_deref(),
-        Some("Jetty won't hand ~/notes.txt to the desktop; set [links] editor to open it")
+        click.pill.text,
+        "Jetty won't hand ~/notes.txt to the desktop; set [links] editor to open it"
     );
+    assert_eq!(click.opened, []);
+    assert_eq!(click.notice, None);
+    assert_eq!(click.type_checks, 1, "the hover's check alone");
 }
 
 #[test]
@@ -27,22 +34,22 @@ fn a_text_file_whose_type_opens_in_the_text_app_goes_to_the_desktop() {
         ("/home/u/a.json", "application/json"),
         ("/home/u/a.py", "text/x-python"),
     ] {
-        let (opened, notice) = desktop_click(path, |_, d| {
+        let click = desktop_click(path, |_, d| {
             file_type(d, path, filetype);
             default_app(d, filetype, NOTES);
         });
-        assert_eq!(opened, [DesktopCall::Path(path.into())], "{filetype}");
-        assert_eq!(notice, None, "{filetype}");
+        assert_eq!(click.opened, [DesktopCall::Path(path.into())], "{filetype}");
+        assert_eq!(click.notice, None, "{filetype}");
     }
 }
 
 #[test]
 fn the_desktop_never_gets_a_script_or_a_desktop_file() {
     let refused = |path: &str| {
-        Some(format!(
+        format!(
             "Jetty won't hand {} to the desktop; set [links] editor to open it",
             path.replace("/home/u", "~")
-        ))
+        )
     };
     let cases: Vec<(&str, &str, Box<Setup>)> = vec![
         (
@@ -92,9 +99,11 @@ fn the_desktop_never_gets_a_script_or_a_desktop_file() {
         ),
     ];
     for (why, path, setup) in cases {
-        let (opened, notice) = desktop_click(path, |f, d| setup(f, d));
-        assert_eq!(opened, [], "{why}");
-        assert_eq!(notice, refused(path), "{why}");
+        let click = desktop_click(path, |f, d| setup(f, d));
+        assert_eq!(click.pill.text, refused(path), "{why}: the pill says so");
+        assert_eq!(click.opened, [], "{why}");
+        assert_eq!(click.notice, None, "{why}: the click does nothing");
+        assert_eq!(click.type_checks, 1, "{why}: nothing went to the worker");
     }
 }
 
@@ -144,7 +153,7 @@ fn focus_lost_after_a_consumed_press_forgets_it() {
 #[test]
 fn a_media_file_the_desktop_could_run_is_not_handed_to_it() {
     let png = facts(FileKind::Image, "image/png");
-    let refused = |path: &str| Some(format!("Jetty won't hand {path} to the desktop"));
+    let refused = |path: &str| format!("Jetty won't hand {path} to the desktop");
     let cases: Vec<(&str, &str, Option<&str>)> = vec![
         ("a .desktop name", "/m/App.DESKTOP", Some("image/png")),
         ("a desktop type", "/m/a.png", Some("application/x-desktop")),
@@ -170,9 +179,11 @@ fn a_media_file_the_desktop_could_run_is_not_handed_to_it() {
             file_type(&desktop, path, t);
         }
         hovering(&mut app, file_target(path, None));
-        ctrl_click(&mut app, 5, 2);
-        assert_eq!(opened(&desktop), [], "{why}");
-        assert_eq!(app.notice.map(|(text, _)| text), refused(path), "{why}");
+        let click = click_hover(app, &desktop);
+        assert_eq!(click.pill.text, refused(path), "{why}: the pill says so");
+        assert_eq!(click.opened, [], "{why}");
+        assert_eq!(click.notice, None, "{why}: the click does nothing");
+        assert_eq!(click.type_checks, 1, "{why}: nothing went to the worker");
     }
 }
 
@@ -220,7 +231,7 @@ fn a_tab_for_a_terminal_closed_meanwhile_is_not_launched() {
 
 #[test]
 fn media_goes_to_the_desktop_only_as_its_own_type() {
-    let refused = |path: &str| Some(format!("Jetty won't hand {path} to the desktop"));
+    let refused = |path: &str| format!("Jetty won't hand {path} to the desktop");
     let cases: Vec<(&str, &str, FileKind, &str, Option<&str>)> = vec![
         (
             "a polyglot",
@@ -257,9 +268,10 @@ fn media_goes_to_the_desktop_only_as_its_own_type() {
             file_type(&desktop, path, t);
         }
         hovering(&mut app, file_target(path, None));
-        ctrl_click(&mut app, 5, 2);
-        assert_eq!(opened(&desktop), [], "{why}");
-        assert_eq!(app.notice.map(|(text, _)| text), refused(path), "{why}");
+        let click = click_hover(app, &desktop);
+        assert_eq!(click.pill.text, refused(path), "{why}: the pill says so");
+        assert_eq!(click.opened, [], "{why}");
+        assert_eq!(click.notice, None, "{why}: the click does nothing");
     }
     // A PNG xdg-mime calls a PNG opens.
     let (mut app, _, desktop) =

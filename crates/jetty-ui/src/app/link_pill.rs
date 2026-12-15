@@ -60,7 +60,8 @@ fn pill_place(cell: Rect, height: f32, pane: Rect) -> (Pos2, Align2) {
 
 impl ClientApp {
     /// What the pill says for `hover`: for a text file the editor [`Self::text_plan`] picks, for
-    /// media the desktop's app.
+    /// media the desktop's app, and for a file the desktop won't take
+    /// ([`Self::refused_for_desktop`]) why not.
     pub(super) fn hover_pill_text(&self, hover: &Hover) -> PillText {
         let kind = hover.facts.as_ref().map(|f| f.kind);
         let app_name = hover.app.as_ref().map(|a| a.name.as_str());
@@ -68,9 +69,16 @@ impl ClientApp {
             Some(OpenPlan::InTab { name, .. } | OpenPlan::Detached { name, .. }) => Some(name),
             Some(OpenPlan::Desktop) | None => None,
         };
-        let opener = match (kind, editor.as_deref(), app_name) {
-            (Some(FileKind::Text), Some(name), _) => Opener::Editor(name),
-            (Some(FileKind::Image | FileKind::Audio | FileKind::Video), _, Some(name)) => {
+        let opener = match (
+            self.refused_for_desktop(hover),
+            kind,
+            editor.as_deref(),
+            app_name,
+        ) {
+            // The same predicate as Ctrl+click's, which then sends nothing.
+            (Some(text), ..) => Opener::NotForDesktop { text },
+            (None, Some(FileKind::Text), Some(name), _) => Opener::Editor(name),
+            (None, Some(FileKind::Image | FileKind::Audio | FileKind::Video), _, Some(name)) => {
                 Opener::App(name)
             }
             _ => Opener::Desktop,

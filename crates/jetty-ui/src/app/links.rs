@@ -21,7 +21,7 @@ use super::link_worker::{Job, Open, OpenFailure, Origin, Reply};
 use super::windows::launch_notice;
 use super::{ClientApp, EditorVars};
 use crate::cell::Cell;
-use crate::links::{Answer, Hover, not_for_desktop_notice, open_failure_notice};
+use crate::links::{Answer, DesktopCheck, Hover, not_for_desktop_notice, open_failure_notice};
 use crate::profiles::wire_args;
 use crate::term_view::range_cells;
 
@@ -98,12 +98,16 @@ impl ClientApp {
         };
         match self.links.answer(term, request, link, rows_of) {
             Answer::Ignore => {}
-            Answer::Facts(path) => self.link_worker.send(Job::Facts {
-                term,
-                request,
-                path,
-            }),
-            Answer::Hover(link) => self.show_link(term, link, None, None),
+            Answer::Facts(path) => {
+                let desktop_check = self.wants_desktop_check(&path);
+                self.link_worker.send(Job::Facts {
+                    term,
+                    request,
+                    path,
+                    desktop_check,
+                });
+            }
+            Answer::Hover(link) => self.show_link(term, link, None, None, DesktopCheck::NotAsked),
         }
     }
 
@@ -114,6 +118,7 @@ impl ClientApp {
         link: LinkView,
         facts: Option<FileFacts>,
         app: Option<DesktopApp>,
+        desktop: DesktopCheck,
     ) {
         let Some(v) = self.mirror.term(term) else {
             return;
@@ -123,7 +128,7 @@ impl ClientApp {
             .iter()
             .filter_map(|r| range_cells(*r, &v.row_starts, v.grid.cols()))
             .collect();
-        self.links.set_hover(term, link, facts, app, cells);
+        self.links.set_hover(term, link, facts, app, desktop, cells);
     }
 
     /// Applies the link worker's replies that arrived (each frame, from `logic`).
@@ -143,6 +148,7 @@ impl ClientApp {
                     facts,
                     app,
                     editor,
+                    desktop,
                 } => {
                     // The login shell's editor stands in only for a window started with neither.
                     if let Some(vars) = editor
@@ -155,7 +161,7 @@ impl ClientApp {
                         };
                     }
                     if let Some(link) = self.links.facts(term, request, facts.as_ref()) {
-                        self.show_link(term, link, facts, app);
+                        self.show_link(term, link, facts, app, desktop);
                         self.ctx.request_repaint();
                     }
                 }
@@ -284,16 +290,54 @@ impl ClientApp {
         Some(plan_open(setting, &env, path, *line, *col))
     }
 
+    /// Whether the worker should check a text file at `path` for the desktop opener with its facts:
+    /// `plan_open`, by the window's setting and `$VISUAL`/`$EDITOR` alone (no desktop text app, which
+    /// the worker names with those facts), would hand it to the desktop. A window with an editor makes
+    /// no check, so no `xdg-mime` runs on its hovers.
+    pub(super) fn wants_desktop_check(&self, path: &str) -> bool {
+        let env = EditorEnv {
+            visual: self.editor_env.visual.as_deref(),
+            editor: self.editor_env.editor.as_deref(),
+            desktop_text_app: None,
+        };
+        let setting = editor_setting(&self.settings.get().links);
+        matches!(
+            plan_open(setting, &env, path, None, None),
+            OpenPlan::Desktop
+        )
+    }
+
+    /// Whether `hover`'s file is for the desktop opener, which the worker found won't take it: a text
+    /// file whose plan is the desktop ([`Self::text_plan`]: an editor always wins), or an image, audio
+    /// or video file, checked `Refused`. `Some(text)`, `text` for a text file; `None` otherwise. The
+    /// pill and Ctrl+click both ask here: the pill says so, and the click sends nothing.
+    pub(super) fn refused_for_desktop(&self, hover: &Hover) -> Option<bool> {
+        if hover.desktop != DesktopCheck::Refused {
+            return None;
+        }
+        match hover.facts.as_ref().map(|f| f.kind)? {
+            FileKind::Text => {
+                matches!(self.text_plan(hover), Some(OpenPlan::Desktop)).then_some(true)
+            }
+            FileKind::Image | FileKind::Audio | FileKind::Video => Some(false),
+            FileKind::Folder | FileKind::Other => None,
+        }
+    }
+
     /// Opens `hover`'s link (a Ctrl+click on it), as its pill says:
     /// - a URL: the browser, through the worker;
     /// - a text file: the plan's editor in a new tab in the clicked terminal's folder (sent once the
     ///   worker has checked the file), or detached through the worker, or the desktop opener through
     ///   the worker (never for a script, a `.desktop` file or an executable);
     /// - an image, audio or video file, or a folder: the desktop opener, through the worker;
-    /// - any other file, or a refused link: nothing.
+    /// - a file the pill says the desktop won't take ([`Self::refused_for_desktop`]), any other file,
+    ///   or a refused link: nothing.
     ///
     /// The worker checks a file again before the desktop gets it; a failure comes back as a notice.
     pub(super) fn open_link(&mut self, hover: &Hover) {
+        if self.refused_for_desktop(hover).is_some() {
+            return;
+        }
         let kind = hover.facts.as_ref().map(|f| f.kind);
         let open = match (&hover.link.target, kind) {
             (LinkTargetView::Url(url), _) => Open::Url(url.to_string()),

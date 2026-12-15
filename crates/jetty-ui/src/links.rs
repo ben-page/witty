@@ -40,6 +40,8 @@ pub(crate) struct Hover {
     /// For a file: the desktop's app for its type, as the worker named it (for text, the default
     /// `text/plain` app); `None` when unknown or not a file.
     pub app: Option<DesktopApp>,
+    /// For a file: whether the worker found the desktop opener may get it, when it was asked.
+    pub desktop: DesktopCheck,
     /// Its visible cells when it was answered, in viewport cells.
     pub cells: Vec<SelRange>,
     /// The first and last viewport rows `cells` covers.
@@ -65,6 +67,20 @@ impl Hover {
             LinkLook::Hover
         }
     }
+}
+
+/// Whether the desktop opener may get a hovered file, as the worker checked it with the file's facts: the
+/// same checks as a Ctrl+click's (`jetty_preview::desktop_refusal`, `media_desktop_refusal`). The click
+/// checks again all the same.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum DesktopCheck {
+    /// Not checked: not a file, a text file an editor opens, or the check could not run.
+    #[default]
+    NotAsked,
+    /// The desktop opener may get it.
+    Opens,
+    /// The desktop opener could run it, or its type is unknown: it is never handed to it.
+    Refused,
 }
 
 /// Whether `link` covers the position `at`.
@@ -238,6 +254,7 @@ impl LinkState {
         link: LinkView,
         facts: Option<FileFacts>,
         app: Option<DesktopApp>,
+        desktop: DesktopCheck,
         cells: Vec<SelRange>,
     ) {
         let first = cells.iter().map(|r| r.start.0).min();
@@ -251,6 +268,7 @@ impl LinkState {
             facts,
             armed: self.ctrl,
             app,
+            desktop,
             cells,
             rows: (first, last),
         });

@@ -1,7 +1,8 @@
 //! The link worker's jobs, through `WorkerCore` and `LinkWorker`.
 //!
-//! The facts and open tests are here, with the helpers. The children hold the rest: `relaunch`, `launch` and
-//! `screenshot` (each job through its port), `threads` (the lanes apart) and `panics` (a job that panics).
+//! The facts and open tests are here, with the helpers. The children hold the rest: `desktop_check` (a hover's
+//! desktop check), `relaunch`, `launch` and `screenshot` (each job through its port), `threads` (the lanes apart)
+//! and `panics` (a job that panics).
 
 use super::super::test_support::{DesktopCall, FakeDesktop, FakeFiles};
 use super::worker_core::{APPS_TTL, FACTS_CAP, FACTS_TTL};
@@ -14,6 +15,7 @@ use jetty_preview::{FileFacts, FileKind};
 use jetty_protocol::TerminalId;
 
 use crate::app::{WindowLaunch, WindowTarget};
+use crate::links::DesktopCheck;
 use crate::upgrade::{Relaunch, RelaunchTicket};
 
 fn text() -> FileFacts {
@@ -35,6 +37,7 @@ fn facts_job(path: &str) -> Job {
         term: TerminalId::from(1),
         request: 7,
         path: path.into(),
+        desktop_check: false,
     }
 }
 
@@ -96,6 +99,7 @@ fn an_unreadable_file_has_no_facts() {
             facts: None,
             app: None,
             editor: None,
+            desktop: DesktopCheck::NotAsked,
         }
     );
 }
@@ -136,6 +140,7 @@ fn the_text_app_is_asked_once_and_media_apps_once_per_type() {
     let asked: Vec<_> = desktop
         .calls()
         .into_iter()
+        .filter(|c| matches!(c, DesktopCall::DefaultApp(_)))
         .map(|c| format!("{c:?}"))
         .collect();
     assert_eq!(
@@ -267,10 +272,12 @@ fn a_file_is_checked_again_before_it_opens() {
         file: "/a.png".into(),
     };
     assert!(open_with(&mut core, editor).is_err(), "not a text file");
+    // The hover's desktop check asks for the type, and the click asks again.
     assert_eq!(
         desktop.calls(),
         [
             DesktopCall::DefaultApp("image/png".into()),
+            DesktopCall::FileType("/a.png".into()),
             DesktopCall::FileType("/a.png".into()),
             DesktopCall::Path("/a.png".into())
         ]
@@ -362,6 +369,8 @@ fn a_job_the_executor_gives_back_fails_and_the_worker_stays_off() {
 /// A recording port's calls, each with the name of the thread it ran on.
 type Calls<T> = Arc<std::sync::Mutex<Vec<(Option<String>, T)>>>;
 
+#[cfg(test)]
+mod desktop_check;
 #[cfg(test)]
 mod launch;
 #[cfg(test)]

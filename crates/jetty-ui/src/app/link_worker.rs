@@ -3,9 +3,10 @@
 //!
 //! - `jetty-links` checks and sniffs the files a hover asks about (through a [`FileReader`], cached by path for
 //!   [`FACTS_TTL`](worker_core::FACTS_TTL)), names the desktop's apps (through a [`Desktop`]: the default `text/plain`
-//!   app and a media type's default app, each asked again after [`APPS_TTL`](worker_core::APPS_TTL)) and saves the
-//!   `--screenshot` image. Before any job it may ask the login shell for `$VISUAL` and `$EDITOR`, and a file check on
-//!   a slow mount holds the jobs behind it.
+//!   app and a media type's default app, each asked again after [`APPS_TTL`](worker_core::APPS_TTL)), checks whether
+//!   the desktop opener may get a media file, or a text file when the window asks (cached with the facts), and saves
+//!   the `--screenshot` image. Before any job it may ask the login shell for `$VISUAL` and `$EDITOR`, and a file check
+//!   on a slow mount holds the jobs behind it.
 //! - `jetty-open` runs the opens ([`Job::Open`]): their file re-check and their `Desktop` calls. It has its own core
 //!   and never asks the login shell, so an open waits behind neither a hover's file check nor the shell. It waits
 //!   behind an earlier open, in the order sent; only an open whose own file sits on a hung mount holds the opens
@@ -51,7 +52,7 @@ use std::time::{Duration, Instant};
 
 use crossbeam_channel::{Receiver, Sender, unbounded};
 use jetty_platform::{Desktop, DesktopApp, ShellEditor};
-use jetty_preview::{FileFacts, FileReader};
+use jetty_preview::FileReader;
 
 mod jobs;
 #[cfg(test)]
@@ -64,13 +65,14 @@ pub(super) use jobs::{
 };
 #[cfg(test)]
 pub(super) use test_exec::HeldJobs;
+use worker_core::CachedFile;
 
 /// The worker's state and its jobs' work, without the thread.
 struct WorkerCore {
     files: Arc<dyn FileReader>,
     desktop: Arc<dyn Desktop>,
-    /// Each file's facts and when they were read.
-    facts: HashMap<String, (Instant, Option<FileFacts>)>,
+    /// Each file's facts, when they were read and their desktop check.
+    facts: HashMap<String, CachedFile>,
     /// Each type's default app and when it was asked (`text/plain` for every text file).
     apps: HashMap<String, (Instant, Option<DesktopApp>)>,
     /// The login shell's `$VISUAL` and `$EDITOR`.

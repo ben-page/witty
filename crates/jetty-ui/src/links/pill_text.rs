@@ -124,13 +124,21 @@ pub(crate) enum Opener<'a> {
     /// The desktop opener: `plan_open` found no editor, the type's app is unknown, or the target is
     /// not a file. It cannot open at a line.
     Desktop,
+    /// Nothing: the file is for the desktop opener, which won't get it (a script, a `.desktop` file,
+    /// an executable, or a type it would not open as such). `text`: a text file, which an editor may
+    /// open instead.
+    NotForDesktop {
+        /// It is a text file.
+        text: bool,
+    },
 }
 
 /// The pill for a link to `target`: what Ctrl+click will do, or why it won't.
 ///
 /// `facts` are the worker's for a file; `opener` says what opens it. `home` is shown as `~` in
 /// paths. For the desktop opener the pill reads "Open · {path}" with nothing bold; only an editor
-/// is followed by a text file's line (", line {n}").
+/// is followed by a text file's line (", line {n}"). For a file the desktop won't take
+/// ([`Opener::NotForDesktop`]) it reads [`not_for_desktop_notice`], with nothing bold.
 #[must_use]
 pub(crate) fn pill_text(
     target: &LinkTargetView,
@@ -138,6 +146,12 @@ pub(crate) fn pill_text(
     opener: Opener<'_>,
     home: Option<&str>,
 ) -> PillText {
+    if let (LinkTargetView::File { path, .. }, Opener::NotForDesktop { text }) = (target, opener) {
+        return PillText {
+            text: not_for_desktop_notice(path, text, home),
+            bold: None,
+        };
+    }
     let mut p = PillText::default();
     let open_with = |p: &mut PillText| match opener {
         Opener::Editor(name) | Opener::App(name) => {
@@ -145,7 +159,8 @@ pub(crate) fn pill_text(
             p.push(name, true);
             p.push(" · ", false);
         }
-        Opener::Desktop => p.push("Open · ", false),
+        // `NotForDesktop` names a file, answered above.
+        Opener::Desktop | Opener::NotForDesktop { .. } => p.push("Open · ", false),
     };
     match target {
         LinkTargetView::Url(url) => {

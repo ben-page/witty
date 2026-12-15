@@ -1,6 +1,7 @@
 //! Hover, arm and the pill, through the real `ClientApp` (see `test_support`), and the pill's text;
-//! this file holds the helpers, and `hover`, `pill`, `opens`, `desktop` and `editor_in_tab` (the
-//! `[links] editor_in_tab` switch) the tests.
+//! this file holds the helpers, and `hover`, `pill`, `opens`, `desktop`, `desktop_pill` (the pill
+//! says when the desktop won't take a file) and `editor_in_tab` (the `[links] editor_in_tab` switch)
+//! the tests.
 
 use std::sync::Arc;
 
@@ -20,9 +21,10 @@ use super::test_support::{
     AREA, CELL_PX, DesktopCall, FakeDesktop, FakeFiles, FrameIn, term, term_view,
 };
 use crate::cell::Cell;
-use crate::links::{Opener, PillText, pill_text};
+use crate::links::{DesktopCheck, Opener, PillText, pill_text};
 
 mod desktop;
+mod desktop_pill;
 mod editor_in_tab;
 mod hover;
 mod opens;
@@ -262,11 +264,11 @@ fn login_shell_asks(desktop: &FakeDesktop) -> usize {
 }
 
 /// Terminal 1 hovering the text file `path` (set up by `setup`), with no editor set: the desktop
-/// opener is the plan, as the pill says. Returns what the Ctrl+click handed the desktop and the notice.
-fn desktop_click(
+/// opener is the plan, unless the pill says the desktop won't take it.
+fn desktop_hover(
     path: &str,
     setup: impl FnOnce(&FakeFiles, &FakeDesktop),
-) -> (Vec<DesktopCall>, Option<String>) {
+) -> (ClientApp, Arc<FakeFiles>, FakeDesktop) {
     let text = facts(FileKind::Text, "text/plain");
     let (mut app, files, desktop) = app_with(&[(path, Some(text))]);
     app.profiles.home = Some("/home/u".into());
@@ -276,8 +278,47 @@ fn desktop_click(
     default_app(&desktop, "text/plain", NOTES);
     setup(&files, &desktop);
     hovering(&mut app, file_target(path, None));
+    (app, files, desktop)
+}
+
+/// What a hover over a file showed and its Ctrl+click did.
+struct Clicked {
+    /// The hover's pill.
+    pill: PillText,
+    /// What the desktop was handed.
+    opened: Vec<DesktopCall>,
+    /// The notice shown.
+    notice: Option<String>,
+    /// How often the desktop was asked for the file's type, by the hover's check and the click's.
+    type_checks: usize,
+}
+
+/// Ctrl+click on `app`'s hover over a file, after its pill was read.
+fn click_hover(mut app: ClientApp, desktop: &FakeDesktop) -> Clicked {
+    let pill = shown_pill(&app);
     ctrl_click(&mut app, 5, 2);
-    (opened(&desktop), app.notice.map(|(text, _)| text))
+    Clicked {
+        pill,
+        opened: opened(desktop),
+        notice: app.notice.map(|(text, _)| text),
+        type_checks: desktop
+            .calls()
+            .iter()
+            .filter(|c| matches!(c, DesktopCall::FileType(_)))
+            .count(),
+    }
+}
+
+/// Terminal 1 hovering the text file `path` as [`desktop_hover`] sets it up, then a Ctrl+click on it.
+fn desktop_click(path: &str, setup: impl FnOnce(&FakeFiles, &FakeDesktop)) -> Clicked {
+    let (app, _, desktop) = desktop_hover(path, setup);
+    click_hover(app, &desktop)
+}
+
+/// The pill the hover shows.
+fn shown_pill(app: &ClientApp) -> PillText {
+    let hover = app.links.hover().expect("hovering").clone();
+    app.hover_pill_text(&hover)
 }
 
 /// A desktop text app the editor table doesn't know.

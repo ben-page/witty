@@ -1,6 +1,7 @@
 //! The worker's state and its jobs' work, without the thread: [`WorkerCore`] runs one [`Job`] at a time,
-//! with the files' facts cached for [`FACTS_TTL`]. A child of [`link_worker`](super), which holds the thread
-//! that drives it.
+//! with the files' facts and their desktop checks cached for [`FACTS_TTL`]. A hover's desktop check and a
+//! click's run the same checks ([`WorkerCore::refusal`]). A child of [`link_worker`](super), which holds the
+//! thread that drives it.
 
 use std::collections::HashMap;
 use std::io;
@@ -10,10 +11,13 @@ use std::time::{Duration, Instant};
 
 use crossbeam_channel::Sender;
 use jetty_platform::{Desktop, DesktopApp, OnOpenerFailure, ShellEditor};
-use jetty_preview::{FileFacts, FileKind, FileReader, desktop_refusal, media_desktop_refusal};
+use jetty_preview::{
+    DesktopRefusal, FileFacts, FileKind, FileReader, desktop_refusal, media_desktop_refusal,
+};
 
 use super::jobs::{Job, Open, OpenFailure, Origin, Reply, is_web_url};
 use super::{LateReplies, LoginEditor, WorkerCore};
+use crate::links::DesktopCheck;
 
 /// How long a file's facts are reused: a file written after a check becomes a link this soon.
 pub(super) const FACTS_TTL: Duration = Duration::from_secs(2);
@@ -26,6 +30,25 @@ const FACTS_PRUNE_AT: usize = 64;
 
 /// The most files cached, fresh or not.
 pub(super) const FACTS_CAP: usize = 256;
+
+/// A file's facts as the worker cached them.
+pub(super) struct CachedFile {
+    /// When they were read.
+    at: Instant,
+    /// What was found.
+    facts: Option<FileFacts>,
+    /// The desktop check a hover asked for, once made.
+    desktop: DesktopCheck,
+}
+
+/// Where a file type's default app comes from for a desktop check.
+#[derive(Clone, Copy)]
+enum TypeApp {
+    /// The [`APPS_TTL`] cache: a hover's check, which the click makes again.
+    Cached,
+    /// The desktop, asked afresh: a click's check, as a stale answer could hand the file to an app that runs it.
+    Fresh,
+}
 
 impl WorkerCore {
     pub(super) fn new(
@@ -80,20 +103,23 @@ impl WorkerCore {
                 term,
                 request,
                 path,
+                desktop_check,
             } => {
-                let facts = self.facts_of(path, now);
+                let facts = self.facts_of(path.clone(), now);
                 let app = facts.as_ref().and_then(|f| self.app_for(f, now));
                 let editor = if facts.as_ref().map(|f| f.kind) == Some(FileKind::Text) {
                     self.login_editor()
                 } else {
                     None
                 };
+                let desktop = self.desktop_check(&path, facts.as_ref(), desktop_check, now);
                 Reply::Facts {
                     term,
                     request,
                     facts,
                     app,
                     editor,
+                    desktop,
                 }
             }
             Job::Open { open, origin } => {
@@ -141,12 +167,11 @@ impl WorkerCore {
             )),
             Open::Path { path, kind } => {
                 self.check_again(path, *kind, now)?;
-                match kind {
-                    FileKind::Text => self.check_for_desktop(path, now)?,
-                    FileKind::Image | FileKind::Audio | FileKind::Video => {
-                        self.check_media_for_desktop(path, *kind)?;
-                    }
-                    FileKind::Folder | FileKind::Other => {}
+                if let Some(why) = self.refusal(path, *kind, TypeApp::Fresh, now)? {
+                    tracing::debug!(?why, ?kind, "a file was not handed to the desktop");
+                    return Err(OpenFailure::NotForDesktop {
+                        text: *kind == FileKind::Text,
+                    });
                 }
                 Ok(self.desktop.open_path(Path::new(path), failed)?)
             }
@@ -180,56 +205,101 @@ impl WorkerCore {
         })
     }
 
-    /// Requires the text file `path` to be safe for the desktop opener: no execute bit, no `#!`,
-    /// no `.desktop` name or `[Desktop Entry]` line, and an `xdg-mime` type whose default app is the
-    /// default `text/plain` app (asked afresh for the file's type; `text/plain`'s is the cached one);
-    /// no answer from `xdg-mime` refuses ([`desktop_refusal`]).
-    fn check_for_desktop(&mut self, path: &str, now: Instant) -> Result<(), OpenFailure> {
-        let head = self
-            .files
-            .head(Path::new(path))
-            .map_err(|e| OpenFailure::Failed(e.to_string()))?
-            .ok_or_else(|| OpenFailure::Failed("it is no longer there".to_owned()))?;
-        let file_type = self.desktop.file_type(Path::new(path));
-        // Not cached: a stale answer for the file's type could hand it to an app that runs it.
-        let type_app = file_type
-            .as_deref()
-            .and_then(|t| self.desktop.default_app(t));
-        let text_app = self.default_app("text/plain", now);
-        let name = Path::new(path)
-            .file_name()
-            .map_or_else(Default::default, |n| n.to_string_lossy());
-        match desktop_refusal(
-            head.mode,
-            &head.head,
-            &name,
-            file_type.as_deref(),
-            type_app.as_ref().map(|a| a.id.as_str()),
-            text_app.as_ref().map(|a| a.id.as_str()),
-        ) {
-            None => Ok(()),
-            Some(why) => {
-                tracing::debug!(?why, "a text file was not handed to the desktop");
-                Err(OpenFailure::NotForDesktop { text: true })
-            }
+    /// Whether a hover's file `path`, found to have `facts`, may go to the desktop opener: checked for an
+    /// image, audio or video file always, and for a text file when the window `asked` (it has no editor). The
+    /// check is cached with the facts, so a facts job within [`FACTS_TTL`] makes none; one that asks after
+    /// cached facts without a check makes it then. A check that cannot run (the file's head unreadable) is
+    /// `NotAsked`: the click's own check then says why.
+    fn desktop_check(
+        &mut self,
+        path: &str,
+        facts: Option<&FileFacts>,
+        asked: bool,
+        now: Instant,
+    ) -> DesktopCheck {
+        let Some(kind) = facts.map(|f| f.kind) else {
+            return DesktopCheck::NotAsked;
+        };
+        let wanted = match kind {
+            FileKind::Text => asked,
+            FileKind::Image | FileKind::Audio | FileKind::Video => true,
+            FileKind::Folder | FileKind::Other => false,
+        };
+        if !wanted {
+            return DesktopCheck::NotAsked;
         }
+        // `facts_of` has just cached the entry, so it is fresh.
+        let cached = self.facts.get(path).map(|c| c.desktop);
+        if let Some(known @ (DesktopCheck::Opens | DesktopCheck::Refused)) = cached {
+            return known;
+        }
+        let check = match self.refusal(path, kind, TypeApp::Cached, now) {
+            Ok(None) => DesktopCheck::Opens,
+            Ok(Some(why)) => {
+                tracing::debug!(?why, ?kind, "a hovered file is not for the desktop");
+                DesktopCheck::Refused
+            }
+            Err(e) => {
+                tracing::debug!(error = %e, "a hovered file's desktop check could not run");
+                DesktopCheck::NotAsked
+            }
+        };
+        if let Some(c) = self.facts.get_mut(path) {
+            c.desktop = check;
+        }
+        check
     }
 
-    /// Requires the image, audio or video file `path` (sniffed as `kind`) to be safe for the desktop
-    /// opener: no `.desktop` name, and an `xdg-mime` type of `kind`'s own top type, not
-    /// `image/svg+xml`; no answer from `xdg-mime` refuses ([`media_desktop_refusal`]). No execute-bit
-    /// check (FAT and NTFS mark every file so).
-    fn check_media_for_desktop(&self, path: &str, kind: FileKind) -> Result<(), OpenFailure> {
-        let file_type = self.desktop.file_type(Path::new(path));
+    /// Why the file `path`, sniffed as `kind`, may not go to the desktop opener; `None` when it may. A hover
+    /// and a click both ask here, so they run the same checks; only the type's default app comes from
+    /// `type_app`.
+    ///
+    /// - Text: no execute bit, no `#!`, no `.desktop` name or `[Desktop Entry]` line, and an `xdg-mime` type
+    ///   whose default app is the default `text/plain` app (that one from the [`APPS_TTL`] cache);
+    ///   [`desktop_refusal`]. A head that is gone fails: "it is no longer there".
+    /// - Image, audio or video: no `.desktop` name, and an `xdg-mime` type of `kind`'s own top type, not
+    ///   `image/svg+xml`; [`media_desktop_refusal`]. No execute-bit check (FAT and NTFS mark every file so).
+    /// - A folder, or another file: `None` (a folder goes as it is; another file never gets here).
+    ///
+    /// No answer from `xdg-mime` refuses.
+    fn refusal(
+        &mut self,
+        path: &str,
+        kind: FileKind,
+        type_app: TypeApp,
+        now: Instant,
+    ) -> Result<Option<DesktopRefusal>, OpenFailure> {
         let name = Path::new(path)
             .file_name()
             .map_or_else(Default::default, |n| n.to_string_lossy());
-        match media_desktop_refusal(kind, &name, file_type.as_deref()) {
-            None => Ok(()),
-            Some(why) => {
-                tracing::debug!(?why, "a media file was not handed to the desktop");
-                Err(OpenFailure::NotForDesktop { text: false })
+        match kind {
+            FileKind::Text => {
+                let head = self
+                    .files
+                    .head(Path::new(path))
+                    .map_err(|e| OpenFailure::Failed(e.to_string()))?
+                    .ok_or_else(|| OpenFailure::Failed("it is no longer there".to_owned()))?;
+                let file_type = self.desktop.file_type(Path::new(path));
+                let own_app = match (file_type.as_deref(), type_app) {
+                    (None, _) => None,
+                    (Some(t), TypeApp::Cached) => self.default_app(t, now),
+                    (Some(t), TypeApp::Fresh) => self.desktop.default_app(t),
+                };
+                let text_app = self.default_app("text/plain", now);
+                Ok(desktop_refusal(
+                    head.mode,
+                    &head.head,
+                    &name,
+                    file_type.as_deref(),
+                    own_app.as_ref().map(|a| a.id.as_str()),
+                    text_app.as_ref().map(|a| a.id.as_str()),
+                ))
             }
+            FileKind::Image | FileKind::Audio | FileKind::Video => {
+                let file_type = self.desktop.file_type(Path::new(path));
+                Ok(media_desktop_refusal(kind, &name, file_type.as_deref()))
+            }
+            FileKind::Folder | FileKind::Other => Ok(None),
         }
     }
 
@@ -255,10 +325,10 @@ impl WorkerCore {
 
     /// `path`'s facts, from the cache while they are younger than [`FACTS_TTL`].
     fn facts_of(&mut self, path: String, now: Instant) -> Option<FileFacts> {
-        if let Some((at, facts)) = self.facts.get(&path)
-            && now.saturating_duration_since(*at) < FACTS_TTL
+        if let Some(c) = self.facts.get(&path)
+            && now.saturating_duration_since(c.at) < FACTS_TTL
         {
-            return facts.clone();
+            return c.facts.clone();
         }
         let facts = self.files.facts(Path::new(&path)).unwrap_or_else(|e| {
             tracing::debug!(error = %e, "a linked file could not be checked");
@@ -266,20 +336,27 @@ impl WorkerCore {
         });
         if self.facts.len() >= FACTS_PRUNE_AT {
             self.facts
-                .retain(|_, (at, _)| now.saturating_duration_since(*at) < FACTS_TTL);
+                .retain(|_, c| now.saturating_duration_since(c.at) < FACTS_TTL);
         }
         if self.facts.len() >= FACTS_CAP {
             // All fresh (a pointer sweeping many files within 2 s): the oldest makes room.
             let oldest = self
                 .facts
                 .iter()
-                .min_by_key(|(_, (at, _))| *at)
+                .min_by_key(|(_, c)| c.at)
                 .map(|(path, _)| path.clone());
             if let Some(oldest) = oldest {
                 self.facts.remove(&oldest);
             }
         }
-        self.facts.insert(path, (now, facts.clone()));
+        self.facts.insert(
+            path,
+            CachedFile {
+                at: now,
+                facts: facts.clone(),
+                desktop: DesktopCheck::NotAsked,
+            },
+        );
         facts
     }
 

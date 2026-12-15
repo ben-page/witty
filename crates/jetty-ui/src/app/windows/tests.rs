@@ -589,6 +589,7 @@ fn a_launch_is_answered_while_a_file_job_waits() {
         term: TerminalId::from(1),
         request: 1,
         path: "/hung/x".into(),
+        desktop_check: false,
     });
     send_launch(&mut app, ws(3));
     assert!(launch.run_next(), "the launch waits on its own thread");

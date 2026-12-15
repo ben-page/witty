@@ -156,6 +156,38 @@ fn pill_text_for_each_target() {
 }
 
 #[test]
+fn pill_text_for_a_file_the_desktop_wont_take() {
+    let home = Some("/home/u");
+    let text = facts(FileKind::Text, "text/plain");
+    let src = file_target("/home/u/src/main.rs", Some(12));
+    let png = facts(FileKind::Image, "image/png");
+    let shot = file_target("/home/u/shot.png", None);
+    assert_eq!(
+        pill_text(
+            &src,
+            Some(&text),
+            Opener::NotForDesktop { text: true },
+            home
+        ),
+        pill(
+            "Jetty won't hand ~/src/main.rs to the desktop; set [links] editor to open it",
+            None
+        ),
+        "a text file the desktop won't take, which an editor may open"
+    );
+    assert_eq!(
+        pill_text(
+            &shot,
+            Some(&png),
+            Opener::NotForDesktop { text: false },
+            home
+        ),
+        pill("Jetty won't hand ~/shot.png to the desktop", None),
+        "media the desktop won't take"
+    );
+}
+
+#[test]
 fn pill_text_escapes_controls_and_bidi() {
     let target = LinkTargetView::Url(WireText::cut(
         "https://a.example/\u{202E}x\x1b[2J\u{85}\u{2067}y\u{200E}\u{200F}\u{61C}\u{2028}\u{2029}z",
