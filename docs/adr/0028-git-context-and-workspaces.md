@@ -75,13 +75,13 @@ on 2026-12-07.
     the call returns only its path cools down, not the mount. The prober and its guard live in
     `jetty_platform::probe` (portable, no OS call of their own), so a window's file checks can use the same worker,
     deadline and mount rules; `jetty-context` names its prober threads `jetty-ctx-probe` and re-exports `ProbeGuard`.
-    Both probers share one guard, built in `apps/server` over `jetty_platform::mount_table()`: one stuck list, one cooling list and one cap, so a path or mount stuck in one
-    prober is refused by the other, and a dead mount costs one deadline, not one per path or per prober. At most 16
-    calls may be stuck between the two; then both refuse every probe, which stops change detection and every resolve,
-    so context pauses for every terminal until a call returns. In the provider, a timed-out or refused probe counts
-    as a failure for the back-off, except a refusal for a full guard, which says nothing about the folder: it answers
-    `Err(retry)` at the folder's current back-off (at least the start value) and does not grow it. The poll has no
-    back-off. A good answer resets the back-off.
+    Both probers share one guard, built in `apps/server` over `jetty_platform::mount_table()`: one stuck list, one
+    cooling list and one cap, so a path or mount stuck in one prober is refused by the other, and a dead mount costs one
+    deadline, not one per path or per prober. At most 16 calls may be stuck between the two; then both refuse every
+    probe, which stops change detection and every resolve, so context pauses for every terminal until a call returns. In
+    the provider, a timed-out or refused probe counts as a failure for the back-off, except a refusal for a full guard,
+    which says nothing about the folder: it answers `Err(retry)` at the folder's current back-off (at least the start
+    value) and does not grow it. The poll has no back-off. A good answer resets the back-off.
   - **The spawn is a probe.** Starting `git` (the `PATH` search and the exec, which hang if a `PATH` entry or the binary
     is on a dead mount) runs as a probe on the program's name in the provider's prober. One that gives no answer (timed
     out, refused, or the probe failed) is unknown and holds spawning for 5 s for every folder, without growing any
