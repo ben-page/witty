@@ -1,6 +1,6 @@
 # 0055. The upgrade as built
 
-- Status: Accepted; revised 2026-12-13 (#517, #515, #510, #516, #520, #523); revised 2026-12-15 (#577)
+- Status: Accepted; revised 2026-12-13 (#517, #515, #510, #516, #520, #523); revised 2026-12-15 (#577, #580)
 - Date: 2026-12-13
 - Deciders: owner, Claude session
 
@@ -102,9 +102,20 @@ what is saved each workspace's, tab's and terminal's id, which every restore kee
   does.
 - **A busy upgrade is retried by the user (#516).** `Busy` offers "Try Again", which connects again; the user decides
   when. No change, decided.
-- **A window that attached while the upgrade ran is relaunched too (#510).** It waited unanswered, so it is
-  relaunched as any window is: `--attach-workspace <id>` when its attach named workspace `id`, else `--overview`. A
-  tray helper that waited is cut.
+- **A window that attached while the upgrade ran is relaunched too (#510, #580).** It waited unanswered, so it is
+  relaunched as the launch it asked for, in flags every later client parses; with the layout kept:
+  - a new workspace (`NewWorkspace`, or a handoff asking for one): `--new-workspace`, with `--cwd-from <terminal>` when
+    it names a non-zero terminal, `--profile <name>` when its launch has a profile and `--name <name>` when its name
+    is not blank;
+  - workspace `id` (`Workspace`, or a handoff asking for it): `--attach-workspace <id>`;
+  - a plain attach, or a handoff that only raised: no target flag, so it attaches plain on the new server, where the
+    reattach hold waits for it (only plain attaches wait);
+  - the Overview: `--overview`;
+  - `--overview` for what no flag expresses: a launch that names a program but no profile, or workspace id 0, which
+    the client refuses.
+
+  A value follows its flag whatever it looks like (the client reads the next argument as the value). A tray helper
+  that waited is cut. Cost: a launch of a program with no profile opens the Overview, not the program.
 - **Without the layout, one window reopens on the Overview and the others close (#516).** When the new server did not
   keep the layout (`Ready.kept_layout` false: the old workspace ids do not hold there), exactly one window, a window
   that waited included, is sent `Relaunch` with `--overview`: the one that reported focus most recently, else the one
@@ -213,9 +224,10 @@ A new build keeps reading what an older build writes; each item changes only by 
 - **The takeover protocol's frozen part:** `Hello { proto }`, `Welcome { proto, build }`, `Refused { proto }`,
   `Ready { kept_layout }`, `Abort { reason }` and `Released` keep their variant indices and fields, and the state
   part's version is `TAKEOVER_PROTO`; a side that does not speak the other's state part answers `Refused`.
-- **The relaunch command line**, which an older server writes and a newer client parses: `--attach-workspace <id>` or
-  `--overview`, then `--relaunched` and, with text to carry, `--clipboard-fd N`; the activation token in
-  `XDG_ACTIVATION_TOKEN` and `DESKTOP_STARTUP_ID`.
+- **The relaunch command line**, which an older server writes and a newer client parses: `--attach-workspace <id>`,
+  `--overview`, `--new-workspace` with `--cwd-from <terminal>`, `--profile <name>` and `--name <name>`, or no target
+  flag at all (a plain attach); every later client keeps parsing each; then `--relaunched` and,
+  with text to carry, `--clipboard-fd N`; the activation token in `XDG_ACTIVATION_TOKEN` and `DESKTOP_STARTUP_ID`.
 - **The carried text:** a memfd named `jetty-text`, inherited across `exec`, holding format v1: one version byte (1),
   then the clipboard and the primary selection, each a little-endian `u32` length (0: none) and UTF-8 bytes, each at
   most 1 MiB, else not carried. A reader refuses any other name or version and reads nothing.
@@ -280,6 +292,9 @@ A new build keeps reading what an older build writes; each item changes only by 
   `a_reattach_bound_passed_during_a_handoff_still_asks_for_the_overview`,
   `the_writer_wait_after_the_pause_looks_once_more_past_its_deadline` and
   `the_survivor_is_the_focused_window_only_if_it_is_among_them` (`crates/jetty-server/src/router/takeover/tests.rs`);
+  `a_waiting_launch_is_relaunched_as_that_launch`, `a_relaunch_never_writes_what_the_client_refuses` and
+  `a_launch_waiting_on_a_handoff_is_relaunched_as_that_launch`
+  (`crates/jetty-server/src/router/takeover/old/tests.rs`);
   `a_second_takeover_is_busy` (`apps/keeper/src/keeper/tests/takeover.rs`);
   `a_failed_takeover_gives_the_terminals_back_and_retires_the_new_server` and
   `a_failed_takeover_gives_nothing_to_a_server_that_reused_the_old_pid` (`apps/keeper/src/table/tests.rs`);
@@ -322,6 +337,11 @@ A new build keeps reading what an older build writes; each item changes only by 
   any start as a guard." Same section, the stop sentence, replaced: "so it writes nothing and starts nothing on its way
   out." Why: the refused shell was dropped as an exit, so a stop during an upgrade recorded a session for a shell that
   never started; a failed spawn did the same.
+- 2026-12-15 (#580). Decision, "Windows return through the layout", the waiting-window item, replaced: "It waited
+  unanswered, so it is relaunched as any window is: `--attach-workspace <id>` when its attach named workspace `id`,
+  else `--overview`." Same ADR, "A cross-build contract", the relaunch command line, replaced: "`--attach-workspace
+  <id>` or `--overview`, then `--relaunched`". Why: a window that waited for a new workspace, a profile or a name came
+  back as the Overview and lost its launch; the flags it needs are ones every later client already parses.
 - 2026-12-13 (#510, #523). Decision, "Every bound", the Old server item, replaced: "and no thread is started: the turn
   that begins an upgrade blocks the router at most twice `PAUSE_WAIT`, every window already showing the overlay
   (#510);" and "`STORE_WAIT` 5 s for its save before it answers `Hello`; `RELAUNCH_FLUSH` 2 s
