@@ -6,9 +6,36 @@ use crate::saved::shell_line;
 mod adopt;
 mod capacity;
 mod ended;
+mod late;
 
 fn no_resume(_: &AdapterId, _: &AgentSessionId) -> Option<Vec<String>> {
     None
+}
+
+fn adopted_leaf(id: u64, cwd: &str) -> SavedTerminal {
+    SavedTerminal {
+        id: Some(TerminalId::from(id)),
+        cwd: Some(cwd.into()),
+        title: format!("t{id}"),
+        ..SavedTerminal::default()
+    }
+}
+
+fn ids(raw: &[u64]) -> Vec<TerminalId> {
+    raw.iter().copied().map(TerminalId::from).collect()
+}
+
+fn saved_ids_workspace(id: u64, tab_id: u64, terminal: u64) -> SavedWorkspace {
+    SavedWorkspace {
+        id: Some(id.into()),
+        ..workspace(
+            &format!("w{id}"),
+            vec![SavedTab {
+                id: Some(tab_id.into()),
+                ..tab(SavedPane::Leaf(adopted_leaf(terminal, "/a")))
+            }],
+        )
+    }
 }
 
 /// Workspace `a` (shown in window 1): a tab split right at 0.3 with the right pane split down and focused, a

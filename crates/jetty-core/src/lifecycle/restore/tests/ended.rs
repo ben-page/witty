@@ -27,10 +27,6 @@ fn split(a: SavedTerminal, b: SavedTerminal) -> SavedPane {
     }
 }
 
-fn ids(raw: &[u64]) -> Vec<TerminalId> {
-    raw.iter().copied().map(TerminalId::from).collect()
-}
-
 fn taken<'a>(adopted: &'a [TerminalId], ended: &'a [TerminalId], reserving: bool) -> Taken<'a> {
     Taken {
         adopted,
