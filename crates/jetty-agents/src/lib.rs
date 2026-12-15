@@ -35,7 +35,7 @@
 //! - Agent text is cut before the sink: a title to [`MAX_TITLE_CHARS`], command text to
 //!   [`MAX_COMMAND_TEXT_CHARS`], command output to [`MAX_OUTPUT_BYTES`], on a character boundary.
 //! - `Tick` arrives every tick interval ([`AgentHostConfig`], 2 s by default).
-//! - A monitor step (an input handled, plus the reads and watches its outputs ask for) is timed
+//! - A monitor step (an input handled, plus the reads, finds and watches its outputs ask for) is timed
 //!   once it returns. One terminal's monitor runs for about a poll interval at a time: past it,
 //!   its remaining inputs wait, in order, behind the other terminals' work, and inputs arriving
 //!   meanwhile join them. That slice alone bounds how long the other terminals wait, except for

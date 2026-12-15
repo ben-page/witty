@@ -93,7 +93,8 @@ supplies the names `src/unix/` supplies, or the callers that use a missing one s
   `wait_readable_or_exit`.
 - Files: `FileLock`, `LockError`, `ServerLock`, `StateLock`, `create_new_private_file`, `create_private_dir_all`,
   `file_change_time`, `file_identity`, `lock_file`, `lock_server`, `lock_state`, `mode_bits`, `open_read_no_follow`,
-  `open_read_nonblocking`, `open_regular`.
+  `open_read_nonblocking`, `open_regular`, `owned_by_us`.
+- Finding a file in child folders: `ChildFolders`, `child_folders_holding`.
 - Replacing a file: `FileMode`, `FileStamp`, `OnSymlink`, `ReplaceError`, `ReplaceOptions`, `remove_stale_temps`,
   `replace_file`.
 - IPC: `ConnectError`, `Listener`, `Stream`, `accept`, `connect`, `connect_at`, `connect_trusted_at`, `listen`,
