@@ -309,15 +309,10 @@ impl<H: Hold, P: Processes> Keeper<H, P> {
                     self.server_conns.remove(&c.pid);
                 }
                 self.starters.retain(|_, &mut starter| starter != conn);
-                if self.decide_due(now) == Flow::Exit {
-                    return Flow::Exit;
-                }
-                // The last caller of a keeper with nothing to do has gone.
-                if self.conns.is_empty() {
-                    self.exit_if_empty()
-                } else {
-                    Flow::Go
-                }
+                // A connection's end never ends the keeper by itself: one accepted but not yet welcomed (or still
+                // in the listen queue) would find it gone. The idle grace, counted from this event, ends a keeper
+                // with nothing left; only a server exit this end lets be decided may end it now.
+                self.decide_due(now)
             }
         }
     }
@@ -359,7 +354,7 @@ impl<H: Hold, P: Processes> Keeper<H, P> {
                 return self.start_server_env(conn, exe, args, log, fds);
             }
             ToKeeper::Register { terminal, pid } => self.register(conn, peer, terminal, pid, fds),
-            ToKeeper::Close { terminal } => self.close(peer, terminal),
+            ToKeeper::Close { terminal } => self.close(peer, &out, terminal),
             ToKeeper::TakeOrphans => self.take_orphans(peer, &out),
             ToKeeper::List => self.list(&out),
             ToKeeper::ServerInfo {

@@ -69,6 +69,16 @@ pub enum OrphanExit {
     Unknown,
 }
 
+/// A terminal [`Table::close`] stopped holding, with what was held (dropping it releases it).
+#[derive(Debug, PartialEq, Eq)]
+pub enum Closed<H> {
+    /// The closing server registered it: its program is that server's child, which reaps its exit code.
+    Own(H),
+    /// The closing server took it over (after a crash or in an upgrade): its program is not that server's child,
+    /// so the server can never reap its exit code.
+    TakenOver(H),
+}
+
 /// What the keeper does after a server it started has exited.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Decision {
@@ -296,13 +306,19 @@ impl<H> Table<H> {
         }
     }
 
-    /// Stops holding `terminal` for `server`, giving back what was held so the caller drops it. `None` when
-    /// `server` does not own `terminal` (unknown, closed already, or another server's).
-    pub fn close(&mut self, server: u32, terminal: TerminalId) -> Option<H> {
+    /// Stops holding `terminal` for `server`, giving back what was held so the caller drops it, and whether
+    /// `server` registered it or took it over ([`Closed`]). `None` when `server` does not own `terminal` (unknown,
+    /// closed already, or another server's).
+    pub fn close(&mut self, server: u32, terminal: TerminalId) -> Option<Closed<H>> {
         if self.terminals.get(&terminal)?.server != server {
             return None;
         }
-        self.terminals.remove(&terminal).map(|e| e.held)
+        let entry = self.terminals.remove(&terminal)?;
+        Some(if entry.parent == server {
+            Closed::Own(entry.held)
+        } else {
+            Closed::TakenOver(entry.held)
+        })
     }
 
     /// Server `server` has exited at `now`, as `end` says: what the keeper does, and whether the exit was taken as

@@ -6,6 +6,7 @@ use jetty_protocol::TerminalId;
 use jetty_protocol::keeper::{FromKeeper, HELD_PER_PACKET, HeldTerminal};
 
 use super::{Hold, Keeper, Outbox, Processes};
+use crate::Closed;
 use crate::conn::Out;
 
 impl<H: Hold, P: Processes> Keeper<H, P> {
@@ -42,16 +43,30 @@ impl<H: Hold, P: Processes> Keeper<H, P> {
         }
     }
 
-    /// Lets go of `terminal`, held for server `peer`.
-    pub(super) fn close(&mut self, peer: u32, terminal: TerminalId) {
-        if self.table.close(peer, terminal).is_some() {
-            tracing::debug!(server = peer, terminal = terminal.0, "closed a terminal");
-        } else {
-            tracing::debug!(
+    /// Lets go of `terminal`, held for server `peer` (on `out`). A terminal `peer` took over is not its child, so it
+    /// can never reap the program's exit code: it is answered `Exited` with no code at once, rather than left to
+    /// wait for an exit that never comes. Its own terminal's code it reaps itself, so that close gets no answer.
+    pub(super) fn close(&mut self, peer: u32, out: &Outbox, terminal: TerminalId) {
+        match self.table.close(peer, terminal) {
+            Some(Closed::TakenOver(_held)) => {
+                tracing::debug!(
+                    server = peer,
+                    terminal = terminal.0,
+                    "closed a terminal taken over; its exit answered"
+                );
+                out.send(Out::plain(FromKeeper::Exited {
+                    terminal,
+                    code: None,
+                }));
+            }
+            Some(Closed::Own(_held)) => {
+                tracing::debug!(server = peer, terminal = terminal.0, "closed a terminal");
+            }
+            None => tracing::debug!(
                 server = peer,
                 terminal = terminal.0,
                 "close of a terminal not held for it"
-            );
+            ),
         }
     }
 

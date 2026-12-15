@@ -174,10 +174,11 @@ fn os_bytes(args: Vec<OsString>) -> Vec<Vec<u8>> {
 
 /// A connection to the keeper listening in `runtime` that has said `Hello` as a starter and been welcomed, and the
 /// keeper protocol it speaks (the lower of its `Welcome` and this build's). When
-/// the connect fails, or the keeper closes before its `Welcome` (it was exiting: its last connection had gone, or
-/// it had been idle), the keeper is started unless one this call started is still starting, and the hello is tried
-/// again every [`DAEMON_POLL`] until `deadline`. A keeper started here that finds another holding the lock exits
-/// 0 at once, so one is started again while the other finishes exiting.
+/// the connect fails, or the keeper closes before its `Welcome` (it was exiting: it had nothing left, or it had
+/// been idle), the keeper is started unless one this call started is still starting, and the hello is tried
+/// again every [`DAEMON_POLL`] until `deadline`. A keeper started here that finds another holding the lock waits
+/// up to 2 s for it (an exiting keeper lets go well within that) and runs; only if the other still holds it then
+/// does it exit 0, and one is started again.
 ///
 /// # Errors
 /// The keeper refuses our protocol version (naming both), its socket belongs to another user, a keeper started

@@ -265,7 +265,12 @@ fn take_orphans_moves_ownership_to_the_new_server() {
         ]
     );
     assert_eq!(t.close(10, T1), None, "the old server no longer owns it");
-    assert_eq!(t.close(11, T1), Some("t1"));
+    assert_eq!(t.close(11, T1), Some(Closed::TakenOver("t1")));
+    assert_eq!(
+        t.close(11, TerminalId(3)),
+        Some(Closed::Own("t3")),
+        "its own"
+    );
 }
 
 #[test]

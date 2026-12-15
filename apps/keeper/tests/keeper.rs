@@ -60,21 +60,6 @@ fn relay_packets(from: &SeqStream, to: &SeqStream) {
 }
 
 #[test]
-fn a_second_keeper_exits_at_once() {
-    let sandbox = Sandbox::new();
-    let mut first = sandbox.running_keeper();
-    let mut second = sandbox.keeper();
-    let status = exit_of(&mut second, "the second keeper");
-    assert!(status.success(), "exited with {status}; {}", sandbox.log());
-    assert!(
-        first.0.try_wait().expect("try_wait").is_none(),
-        "the first keeper stopped"
-    );
-    let (_s, answer) = sandbox.hello(Role::Starter);
-    assert_eq!(answer, WELCOME, "the first keeper still answers");
-}
-
-#[test]
 fn start_server_runs_it_as_our_child_and_reports_its_exit() {
     let sandbox = Sandbox::new();
     let mut keeper = sandbox.running_keeper();

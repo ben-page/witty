@@ -419,6 +419,82 @@ fn when_every_copy_fails_the_list_is_empty_and_ended() {
     assert!(terminals.is_empty(), "{terminals:?}");
 }
 
+/// A server that closes a terminal it took over does not reap its program (it is not that server's child), so the
+/// keeper answers its exit at once with no code, and the program's later exit tells it nothing more. A terminal
+/// the server registered itself is its own child, whose code it reaps: its close gets no answer. A close of another
+/// server's terminal does nothing.
+#[test]
+fn closing_a_terminal_taken_over_answers_its_exit_at_once() {
+    let mut rig = Rig::new();
+    let (s, [first, second]) = crashed_with_two_terminals(&mut rig);
+    assert_eq!(rig.msg(&s, ToKeeper::TakeOrphans, vec![]), Flow::Go);
+    let _ = s.received();
+
+    let close = ToKeeper::Close {
+        terminal: TerminalId(1),
+    };
+    assert_eq!(rig.msg(&s, close, vec![]), Flow::Go);
+    assert_eq!(
+        s.msgs(),
+        [FromKeeper::Exited {
+            terminal: TerminalId(1),
+            code: None
+        }]
+    );
+    assert!(first.hung_up(), "the closed terminal is still held");
+    assert_eq!(rig.reap(500, ChildExit::Code(0)), Flow::Go);
+    assert!(s.msgs().is_empty(), "a second exit for a closed terminal");
+
+    // Its own terminal: no answer.
+    let (own, fds) = Program::new();
+    let register = ToKeeper::Register {
+        terminal: TerminalId(3),
+        pid: 502,
+    };
+    assert_eq!(rig.msg(&s, register, fds), Flow::Go);
+    let close = ToKeeper::Close {
+        terminal: TerminalId(3),
+    };
+    assert_eq!(rig.msg(&s, close, vec![]), Flow::Go);
+    assert!(s.msgs().is_empty(), "an answer to closing its own terminal");
+    assert!(own.hung_up(), "its own closed terminal is still held");
+
+    // Another server's terminal: nothing, and nothing closed.
+    let (other, _starter) = rig.start_server(4);
+    let (accepted, o) = rig.hello(5, Role::Server, other);
+    assert!(accepted);
+    let (theirs, fds) = Program::new();
+    let register = ToKeeper::Register {
+        terminal: TerminalId(4),
+        pid: 503,
+    };
+    assert_eq!(rig.msg(&o, register, fds), Flow::Go);
+    let _ = o.received();
+    let close = ToKeeper::Close {
+        terminal: TerminalId(4),
+    };
+    assert_eq!(rig.msg(&s, close, vec![]), Flow::Go);
+    assert!(
+        s.msgs().is_empty(),
+        "an answer to closing another's terminal"
+    );
+    assert!(o.msgs().is_empty(), "the owner was told of a close");
+    assert!(theirs.held(), "another server's terminal was closed");
+    assert!(second.held(), "an unclosed terminal was let go");
+}
+
+/// A keeper never exits on a connection's end: a starter whose connection is accepted but has not said `Hello` yet
+/// would find it gone. Only the idle grace ends an empty keeper.
+#[test]
+fn a_starter_before_its_hello_keeps_the_keeper() {
+    let mut rig = Rig::new();
+    let (accepted, a) = rig.hello(1, Role::Starter, 1);
+    assert!(accepted);
+    let accepted = Event::Accepted { conn: 2, pid: 1 };
+    assert_eq!(rig.keeper.on_event(accepted, rig.now), Flow::Go);
+    assert_eq!(rig.gone(a.conn), Flow::Go);
+}
+
 #[test]
 fn a_server_hello_from_a_process_the_keeper_did_not_start_is_refused() {
     let mut rig = Rig::new();

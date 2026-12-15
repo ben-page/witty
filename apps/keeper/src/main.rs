@@ -2,21 +2,29 @@
 //! a copy of each terminal's PTY master and a handle on its program, so a server that crashes is replaced at once
 //! and the new server takes the terminals over. It never reads or writes a PTY.
 //!
-//! Run without arguments. One keeper runs per user: it takes `<runtime>/keeper.lock` (`<runtime>` is
-//! `$XDG_RUNTIME_DIR/jetty`, where `server.sock` lives), and a second keeper finds it held and exits 0 at once.
-//! It then leaves its starter's session (`setsid`), becomes a child subreaper, and listens on
+//! Run without arguments. Its first act is to close every descriptor above 2 it inherited (listed from
+//! `/proc/self/fd`): a pipe or socket its starter left open across `exec` would otherwise stay open for the
+//! keeper's whole life, and reach every server it starts. How many it closed is logged once its log is up.
+//!
+//! One keeper runs per user: it takes `<runtime>/keeper.lock` (`<runtime>` is `$XDG_RUNTIME_DIR/jetty`, where
+//! `server.sock` lives). A keeper that finds the lock held waits up to 2 s for it, since a keeper on its way out
+//! holds it through its last 1 s of sending; if the lock is still held then, the other keeper is the one, and this
+//! one exits 0. It then leaves its starter's session (`setsid`), becomes a child subreaper, and listens on
 //! `<runtime>/keeper.sock` (`SOCK_SEQPACKET`; the keeper protocol, `jetty_protocol::keeper`). Its stdout and
-//! stderr go to `$XDG_STATE_HOME/jetty/keeper.log` (over 1 MiB at a start, it becomes `keeper.log.1`).
+//! stderr go to `$XDG_STATE_HOME/jetty/keeper.log` (over 1 MiB at a start, it becomes `keeper.log.1`); a starter
+//! gives it that log as its stdout and stderr already, so an error before then is kept too.
 //!
 //! Every connection must come from our own user. It says `Hello` first, within 2 s, and is welcomed in the lower
 //! of its keeper protocol version and the keeper's, which it speaks from then on (only version 0 gets `Refused`):
 //! a server the keeper restarts after an install may be a newer build. A starter may only ask to start a server
-//! (`StartServer`); a connection may speak as a server only if its process is a server the keeper started and
-//! still runs. Either may list the terminals held and the servers running (`ListServers`: each with the takeover
-//! protocol and build it said in `ServerInfo`, 0 and empty if it said none, in start order). A message the role
-//! does not allow is logged at `warn` and closes the connection; a packet that is not one message the keeper knows
-//! is skipped (logged at `warn`), and the connection goes on. A message of keeper protocol 2 is never sent on a
-//! connection that speaks 1.
+//! (`StartServer`, or `StartServerEnv`); a connection may speak as a server only if its process is a server the
+//! keeper started and still runs. Either may list the terminals held (`List`) and the servers running
+//! (`ListServers`: each with the takeover protocol and build it said in `ServerInfo`, 0 and empty if it said none,
+//! in start order). A `List` is answered in parts that each fit a packet: from version 3, `HeldMore` parts of 2048
+//! terminals and a final `Held` with the rest; a peer of an older version, which cannot read parts, gets one `Held`
+//! of the first 2048 (logged at `warn` when it is cut). A message the role does not allow is logged at `warn` and
+//! closes the connection; a packet that is not one message the keeper knows is skipped (logged at `warn`), and the
+//! connection goes on. A message is never sent on a connection whose version is older than the message.
 //!
 //! An upgrade: a new server sends `TakeOver`. The keeper pairs it with the running server started first that said in
 //! `ServerInfo` it can hand over (a takeover protocol above 0) and is not on its way out, creates a `SOCK_SEQPACKET`
@@ -34,28 +42,48 @@
 //! and the keeper sends the new server `SIGKILL`. The old server is known by its start, not its pid alone: a
 //! server started later with the old one's pid takes nothing from the upgrade and is given nothing back.
 //!
-//! After a crash, the restarted server takes the terminals held (`TakeOrphans`: an `Orphan` item for each, then
-//! `OrphansDone`). A terminal whose descriptors cannot be copied (the keeper is at its descriptor limit) is let go,
-//! not moved: nothing would ever show a terminal held for no server, so it is closed here (its program gets its
-//! hangup), left out of the list, and its place in the layout restores with a fresh shell.
+//! After a crash, the restarted server takes the terminals held (`TakeOrphans`: an `Orphan` item for each, then an
+//! `Ended` item for each exit kept for it, then `OrphansDone`). A terminal whose descriptors cannot be copied (the
+//! keeper is at its descriptor limit) is let go, not moved: nothing would ever show a terminal held for no server,
+//! so it is closed here (its program gets its hangup), left out of the list, and its place in the layout restores
+//! with a fresh shell.
+//!
+//! A server's `Close` lets go of a terminal it owns; a close of a terminal it does not own does nothing. A terminal
+//! it took over (after a crash or in an upgrade) is not its child, so it can never reap the program's exit code: its
+//! close is answered at once with `Exited` and no code. A terminal it registered itself gets no answer: it reaps
+//! that code itself.
 //!
 //! `End` is retired: no build sends it, and the keeper ignores one an older build's server does.
 //!
-//! A server runs with exactly its starter's environment (sent in `StartServer`), never the keeper's own, and in `/`,
-//! as the keeper itself does once its starter has started it there.
+//! A server runs with exactly its starter's environment, never the keeper's own, and in `/`, as the keeper itself
+//! does once its starter has started it there. `StartServer` carries the environment in its packet, so it is capped
+//! by the packet's size; `StartServerEnv` (version 3) carries it in a memory file beside the packet, read from its
+//! start (the starter's write left the file's shared offset at its end) and refused over 16 MiB. An environment that
+//! cannot be read is a failed start (`StartFailed`).
 //!
 //! When a server exits, its starter (if still connected) is told (`ServerExited`). What then happens to its
 //! terminals is decided once every message it sent before dying has been handled: once each of its connections has
-//! ended (at most 2 s), or, if it never had one accepted, 500 ms later. Then every terminal held whose
-//! program has exited (one the dead server reaped but never closed) is dropped. A server that left terminals held
-//! is restarted at once, with the command line and environment it was started with, up to 3 times in 600 s; past
+//! ended (at most 2 s), or, if it never had one accepted, 500 ms later. Then every terminal held whose program has
+//! exited (one the dead server reaped but never closed) is dropped, its end kept for the next server with no code.
+//! A server that exits with code 0 meant to (it stopped, or handed itself over): it is never restarted, and every
+//! terminal it still owns is let go (its program gets its hangup), the count logged. The one exception is a server a
+//! failed upgrade gave terminals back to: it may have exited 0 after handing them off, so its exit is taken as a
+//! crash. A server that crashed (any other exit) and left terminals held, or exits kept for the next server, is
+//! restarted at once, with the command line and environment it was started with, up to 3 times in 600 s; past
 //! that the terminals stay held for the next server started. An orphan's exit is sent to the server that took it
-//! over, and dropped (logged at `info`) before any has. `SIGTERM` (logout) stops restarts, and a pending `SIGTERM`
-//! is applied before any server's exit is decided; once it has come and no server runs (then, or when the last one
-//! exits), nothing can take the terminals over, so every one is let go (its program gets its hangup). The keeper
-//! exits, removing `keeper.sock`, once it holds no terminal and runs no server: when its last server or orphan
-//! exits, on `SIGTERM` with no server running, when its last connection closes, and after 6 s with no connection
-//! at all.
+//! over (`Exited`); one that exits while no running server owns it has its exit kept (the last 64) and told to the
+//! next server that takes the orphans (`Ended`; a server of an older version cannot be told, and the count is
+//! logged). `SIGTERM` (logout) stops restarts, and a pending `SIGTERM` is applied before any server's exit is
+//! decided; once it has come and no server runs (then, or when the last one exits), nothing can take the terminals
+//! over, so every one is let go (its program gets its hangup) and the kept exits are forgotten.
+//!
+//! The keeper exits 0, removing `keeper.sock`, once it holds no terminal, keeps no exit and runs no server: when its
+//! last server or orphan exits, when a start fails, on `SIGTERM` with no server running, and after its idle grace:
+//! 6 s with no event from any connection (its arrival, a message or its end; or since the keeper started). A
+//! connection's end never ends the keeper by itself: a starter connected but not yet welcomed would find it gone, so
+//! the grace counts from the last connection's end instead. Before it exits it gives its connections up to 1 s to
+//! send what is queued, and only then lets go of the lock, so a keeper started meanwhile finds it held, never a
+//! socket about to be removed.
 //!
 //! Log level: `JETTY_LOG` (`error`, `warn`, `info`, `debug`, `trace`; default `info`).
 //!
@@ -74,8 +102,9 @@ use anyhow::Context;
 use crossbeam_channel::{Sender, bounded, unbounded};
 use jetty_keeper_app::{Held, Keeper, OsProcesses, accept_loop, open_append};
 use jetty_platform::{
-    LockError, become_subreaper, create_private_dir_all, keeper_log_in, keeper_socket_in,
-    lock_file, new_session, redirect_stdout_stderr, runtime_dir, seq_listen_at, state_dir,
+    LockError, become_subreaper, close_inherited_fds, create_private_dir_all, keeper_log_in,
+    keeper_socket_in, lock_file, new_session, redirect_stdout_stderr, runtime_dir, seq_listen_at,
+    state_dir,
 };
 use signal_hook::consts::{SIGCHLD, SIGTERM};
 
@@ -86,21 +115,30 @@ const LOCK_NAME: &str = "keeper.lock";
 const LOG_MAX: u64 = 1024 * 1024;
 /// How long the exiting keeper waits for its connections' last messages to be sent.
 const EXIT_FLUSH: Duration = Duration::from_secs(1);
+/// How long a keeper waits for `keeper.lock` while another keeper holds it: a keeper on its way out holds it
+/// through its [`EXIT_FLUSH`], well inside this.
+const KEEPER_LOCK_WAIT: Duration = Duration::from_secs(2);
 
 fn main() -> anyhow::Result<ExitCode> {
+    // First: nothing is open yet that is worth keeping, and no thread has started.
+    let inherited = close_inherited_fds();
     if std::env::args_os().len() > 1 {
         eprintln!("{USAGE}");
         return Ok(ExitCode::from(2));
     }
     let runtime = runtime_dir().context("find the runtime folder")?;
     let lock_path = runtime.join(LOCK_NAME);
-    let lock = match lock_file(&lock_path, Duration::ZERO) {
+    let lock = match lock_file(&lock_path, KEEPER_LOCK_WAIT) {
         Ok(lock) => lock,
-        // Another keeper runs: it is the one.
+        // Another keeper runs, and kept running through the wait: it is the one.
         Err(LockError::Busy) => return Ok(ExitCode::SUCCESS),
         Err(e) => return Err(e).with_context(|| format!("lock {}", lock_path.display())),
     };
     init_log(&state_dir().context("find the state folder")?)?;
+    match inherited {
+        Ok(closed) => tracing::info!(closed, "closed the descriptors the keeper inherited"),
+        Err(e) => tracing::warn!(error = %e, "the inherited descriptors were not closed"),
+    }
     if let Err(e) = new_session() {
         // Only a process group leader cannot; it keeps its starter's session, which works all the same.
         tracing::warn!(error = %e, "the keeper stays in its starter's session");

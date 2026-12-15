@@ -68,6 +68,12 @@ impl Sandbox {
     /// Starts a keeper and waits for its socket.
     pub fn running_keeper(&self) -> ChildGuard {
         let mut keeper = self.keeper();
+        self.wait_listening(&mut keeper);
+        keeper
+    }
+
+    /// Waits for `keeper`'s socket, failing if it exits first or after [`LIVENESS`].
+    pub fn wait_listening(&self, keeper: &mut ChildGuard) {
         let deadline = Instant::now() + LIVENESS;
         while !self.socket().exists() {
             if let Some(status) = keeper.0.try_wait().expect("try_wait") {
@@ -79,7 +85,6 @@ impl Sandbox {
             assert!(Instant::now() < deadline, "no keeper.sock; {}", self.log());
             std::thread::sleep(Duration::from_millis(10));
         }
-        keeper
     }
 
     /// The keeper's log, for failure messages.
