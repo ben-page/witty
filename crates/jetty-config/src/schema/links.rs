@@ -76,6 +76,8 @@ mod tests {
             "{line} {file}",
             "",
             "sh -c \"nvim {file}\"",
+            "env sh -c \"nvim {file}\"",
+            "busybox sh -c \"x {file}\"",
         ] {
             let (s, errors) = loaded(&format!("[links]\neditor = '{value}'\n"));
             match errors.as_slice() {
