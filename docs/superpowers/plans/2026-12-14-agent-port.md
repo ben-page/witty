@@ -461,3 +461,57 @@ Task 4), ADR-0004.
       - land it with `scripts/land.sh`.
 - [ ] **Clean up:** remove the worktree and the `plan/agent-port` branch. Report: the ledger, the counts, the issues
       filed, and Review Focus 5 as NOT MEASURED.
+
+## Ledger of rulings
+
+Base 9b41d819; rebased onto 30abda51..fd347ee2 `main` before landing (clean; main's changes in this plan's paths were
+links-core's `open_regular` `debug_assert` deletion and wire-boundary's consent re-ask in `router/agents`).
+
+Task 0 counts (`scripts/check.sh` at 9b41d819): cargo 129 test results, Passed 6368, Failed 0; script tests Passed 299,
+Failed 0; `cargo deny` ok. Per binary: jetty-agents lib 86, `tests/conformance` 3, `tests/host` 66; jetty-core lib 341;
+`cargo test -p jetty-core --features conformance --lib agent::` 16. The gate ran green at every task's end (Passed
+6373, 6379, 6385, 6387, 6389, 6393, 6394 after Tasks 2-8).
+
+Pre-flight: every cited line was re-located; the "Already done" claims (m12, m14, m20, m36, the duplicate-detection
+rule) hold; `AgentInput`/`AgentOutput` are matched only in jetty-core and jetty-agents.
+
+- R1 (Task 6, m24): `Agent.detection` stays the detection the monitor started with (its read rights); a new `latest`
+  field drives the consent offer (`new == ByProcess && latest != ByProcess`). The keep rule is the plan's. — Why:
+  recording the newest detection as the rights would restart a monitor on ByProcess → ByStatusApp → ByProcess (a
+  process exiting to a shell and back). — Cost if wrong: one field.
+- R2 (Task 7, m30): with `not_now` deleted, a Not now inserts the adapter into `asked`. — Why: keeps "Not now and Never
+  only ever ask less" for a Not now with no pending question (a stale second window). — Cost if wrong: none observable.
+- R3: host.rs (756 → 781), files.rs and settings_write.rs were already over ~400 lines and took small edits; their
+  splits belong to another plan.
+- R4 (Task 1): the settings host tests split once more (`tests/host/settings_guards.rs`) to stay under ~400 lines.
+- R5 (Task 2): `ChildFolders::cut` is set only when an entry remains past a cap (the search peeks), not whenever
+  `max_found` is reached.
+- R6: review Minors waited for the final review's single fix wave instead of entering each task's fix loop.
+- R7/R8 (Tasks 3-4): the bench's Find answers as the host does (one level, regular files, cap 8 in directory order, then
+  sorted); the host contract's Find bullet says "in its last component".
+- R9 (Task 6): a return to ByProcess after ByStatusApp runs the consent offer again: one settings-file read per claude
+  start when the integration is present; `asked` prevents a second question. — Cost if wrong: one small read.
+- R10-R12 (Task 7): an extra test pins R2; the Never notice names the adapter id if no registered adapter matches
+  (unreachable); the host test support gains a failing-store starter.
+- R13 (final review, m23): the pidfile edge moved into `on_pidfile`: `pidfile_session` resets only when a confirmed
+  pidfile's process differs from the last confirmed one. — Why: the plan's literal "any other process resets it" let a
+  shell in front between two runs of the same claude reset the edge. — Cost if wrong: differs only in claude → other
+  program → same claude.
+- R14 (final review): the fix wave took the review's doc and test minors and the named follow-up "a replaced file keeps
+  its group" (`replace_file` `KeepExisting`: `fchown(temp, None, gid)`, EPERM ignored). jetty-config's settings writer
+  uses `KeepExisting` too, so its saves now keep the file's group. The EPERM path is NOT MEASURED (needs root).
+- R15: the final review's "the conformance suite never drives a real adapter to a Find or a Watch" is a new design:
+  filed as #638.
+- R16: #634 (a consent question held for an exiting terminal is never asked again) was taken at a peer session's request:
+  `AgentCmd::ConsentDropped` in jetty-agents, sent by the router's `router/agents`. This widened the plan's jetty-server
+  rule (only `launch.rs`) to `router/agents*` and `tests/agents/consent.rs`; no unlanded plan names those files.
+- R17 (#634): a question already sent to a window is reported dropped when that window goes without answering, not when
+  its terminal exits (the dialog names no terminal and the integration is global; dropping at exit would ignore that
+  window's later Add). A held question is reported at terminal exit, and so is a question that reaches the router after
+  its terminal ended. An oversize request the router drops still leaves the host's question pending for the run (a
+  re-ask would repeat it); left.
+
+Gate note: `scripts/check.sh` at the #634 fix's head failed once in `release-gate.test.sh` (`t_sigint_stops_and_keeps_partial_results`), the known flake #592; eight reruns on this branch: 1 failure, 7 clean; no script changed here.
+
+Not measured: Review Focus 5 (Find's system calls on a slow filesystem run on the host thread) — commented on #469.
+Filed: #637 (#107's Task 11, one `Resize` per activity-panel toggle), #638 (R15).
