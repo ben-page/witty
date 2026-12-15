@@ -97,12 +97,10 @@ pub(super) fn connect(
             Ok((stream, (family, peer))) => {
                 // As x11rb's own connect: with no usable authorization entry, try without one.
                 let display = target.display;
-                let (name, data) = within(deadline, move || {
-                    get_auth(family, &peer, display).map_err(io::Error::other)
-                })
-                .ok()
-                .flatten()
-                .unwrap_or_default();
+                let (name, data) = within(deadline, move || get_auth(family, &peer, display))
+                    .ok()
+                    .flatten()
+                    .unwrap_or_default();
                 let stream = BoundedStream {
                     inner: stream,
                     deadline: Cell::new(deadline),

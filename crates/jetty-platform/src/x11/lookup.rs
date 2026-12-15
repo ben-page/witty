@@ -16,26 +16,28 @@ pub(super) fn within<T: Send + 'static>(
     deadline: Instant,
     call: impl FnOnce() -> io::Result<T> + Send + 'static,
 ) -> io::Result<T> {
-    let left = deadline
-        .checked_duration_since(Instant::now())
-        .filter(|left| !left.is_zero())
-        .ok_or_else(timed_out)?;
+    if deadline <= Instant::now() {
+        return Err(timed_out());
+    }
     let (tx, rx) = mpsc::channel();
     thread::Builder::new()
         .name("jetty-x11-lookup".into())
         .spawn(move || {
             let _ = tx.send(call());
         })
-        .map_err(|e| io::Error::new(e.kind(), format!("cannot start the lookup thread: {e}")))?;
-    match rx.recv_timeout(left) {
+        .map_err(|e| io::Error::new(e.kind(), format!("cannot start the call's thread: {e}")))?;
+    match rx.recv_timeout(deadline.saturating_duration_since(Instant::now())) {
         Ok(result) => result,
         Err(RecvTimeoutError::Timeout) => Err(timed_out()),
-        Err(RecvTimeoutError::Disconnected) => Err(io::Error::other("the lookup panicked")),
+        Err(RecvTimeoutError::Disconnected) => Err(io::Error::other("the call panicked")),
     }
 }
 
 fn timed_out() -> io::Error {
-    io::Error::new(io::ErrorKind::TimedOut, "the name lookup timed out")
+    io::Error::new(
+        io::ErrorKind::TimedOut,
+        "the call did not finish by its deadline",
+    )
 }
 
 /// The socket addresses of `host` on `port`, by the system's lookup, ending by `deadline`.
@@ -81,9 +83,10 @@ mod tests {
     use std::sync::mpsc;
     use std::time::{Duration, Instant};
 
+    use super::super::X_DEADLINE;
     use super::super::fake_server::{MARGIN, bounded};
-    use super::super::{X_DEADLINE, x11_error};
     use super::{tcp_addresses_with, within};
+    use crate::PlatformError;
 
     const PORT: u16 = 6011;
 
@@ -151,7 +154,7 @@ mod tests {
             let kind = got.expect_err("a lookup that never answers").kind();
             assert!(took >= deadline - start, "ended early, after {took:?}");
             assert!(took < X_DEADLINE + MARGIN, "ended late, after {took:?}");
-            Ok(kind).map_err(|e: io::ErrorKind| x11_error("test", &e))
+            Ok::<_, PlatformError>(kind)
         });
         drop(release);
         assert_eq!(result.expect("measured"), io::ErrorKind::TimedOut);
