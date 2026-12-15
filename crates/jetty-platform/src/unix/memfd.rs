@@ -29,6 +29,18 @@ pub fn text_memfd(bytes: &[u8]) -> io::Result<OwnedFd> {
     Ok(file.into())
 }
 
+/// A memory file holding `bytes`, close-on-exec: no program this process `exec`s inherits it. The holder passes it
+/// on explicitly (over a socket, or by `dup2` in a child), or reads it by `/proc/self/fd/<n>`. Dropping it closes it.
+///
+/// # Errors
+/// The file could not be made or written.
+pub fn memfd_of(bytes: &[u8]) -> io::Result<OwnedFd> {
+    let fd = rustix::fs::memfd_create("jetty-bytes", MemfdFlags::CLOEXEC)?;
+    let mut file = File::from(fd);
+    file.write_all(bytes)?;
+    Ok(file.into())
+}
+
 /// Reads the memory file [`text_memfd`] made in the process that `exec`ed this one, by its descriptor number `fd`:
 /// at most `max` bytes, from its start, then empties it. The file is read through its `/proc/self/fd` link, a new
 /// open of the same file: the inherited descriptor itself is never taken over (nothing here can tell which
@@ -99,6 +111,25 @@ mod tests {
         assert_eq!(take_text_memfd(fd.as_raw_fd(), 64).unwrap(), b"copied text");
         // Emptied by the read; the descriptor is still the caller's.
         assert_eq!(rustix::fs::fstat(&fd).unwrap().st_size, 0);
+    }
+
+    #[test]
+    fn a_memfd_of_round_trips_and_does_not_survive_exec() {
+        use std::os::unix::fs::FileExt;
+        let fd = memfd_of(b"the environment").unwrap();
+        let flags = rustix::io::fcntl_getfd(&fd).unwrap();
+        assert!(flags.contains(FdFlags::CLOEXEC), "{flags:?}");
+        let file = File::from(fd);
+        let mut buf = [0u8; 15];
+        file.read_exact_at(&mut buf, 0).unwrap();
+        assert_eq!(&buf, b"the environment");
+        // A child that execs does not see it.
+        let status = std::process::Command::new("/bin/sh")
+            .arg("-c")
+            .arg(format!("test ! -e /proc/self/fd/{}", file.as_raw_fd()))
+            .status()
+            .unwrap();
+        assert!(status.success());
     }
 
     #[test]

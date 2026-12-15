@@ -8,6 +8,8 @@ pub(crate) mod child;
 /// Packet sockets that carry descriptors: the keeper's socket (Linux).
 #[cfg(target_os = "linux")]
 pub(crate) mod fdpass;
+/// Descriptors inherited at start, and the open-file limit.
+pub(crate) mod fds;
 /// Private files and folders, no-follow opens, file identity and `flock` locks.
 pub(crate) mod files;
 /// Finding a file in a folder's child folders.

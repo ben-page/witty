@@ -119,6 +119,10 @@ pub use unix::fdpass::{
     SCM_MAX_FD, SeqListener, SeqStream, recv_with_fds, send_with_fds, seq_connect_at,
     seq_listen_at, seq_pair,
 };
+#[cfg(all(unix, target_os = "linux"))]
+pub use unix::fds::close_inherited_fds;
+#[cfg(unix)]
+pub use unix::fds::open_file_limit;
 #[cfg(unix)]
 pub use unix::files::{
     FileLock, LockError, ServerLock, StateLock, create_new_private_file, create_private_dir_all,
@@ -137,7 +141,7 @@ pub use unix::ipc::{
     wake_accept,
 };
 #[cfg(all(unix, target_os = "linux"))]
-pub use unix::memfd::{take_text_memfd, text_memfd};
+pub use unix::memfd::{memfd_of, take_text_memfd, text_memfd};
 #[cfg(all(unix, target_os = "linux"))]
 pub use unix::mounts::{MAX_MOUNT_TABLE_BYTES, ProcMountTable, mount_table};
 #[cfg(unix)]
