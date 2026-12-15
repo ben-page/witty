@@ -154,8 +154,8 @@ impl fmt::Display for GateFailure {
                 max_ms,
             } => write!(
                 f,
-                "{side}: p50 of the successful samples {p50_ms:.1} ms is outside the plausible (0, {max_ms:.1}] ms \
-                 (3 frames); is --refresh-hz right?"
+                "{side}: p50 of the successful samples {p50_ms:.1} ms is outside the \
+                 plausible (0, {max_ms:.1}] ms (3 frames); is --refresh-hz right?"
             ),
             Self::FramesDropped {
                 side,
@@ -238,10 +238,9 @@ pub fn evaluate(a: Measured<'_>, b: Measured<'_>, refresh_hz: f64) -> Gate {
 
 /// The checks on one target alone: it has samples, its median is not a
 /// timeout, at most [`MAX_TIMEOUT_PERCENT`] of its samples timed out, the
-/// capture dropped at most [`MAX_EVICTED_PERCENT`] of its sample count in
-/// frames, and its
-/// successful samples are plausible: median in (0, 3 frames], spread
-/// (p95 − min) at least half a frame.
+/// capture dropped frames numbering at most [`MAX_EVICTED_PERCENT`] of its
+/// sample count, and its successful samples are plausible: median in
+/// (0, 3 frames], spread (p95 − min) at least half a frame.
 #[must_use]
 pub fn check_target(side: Side, m: Measured<'_>, refresh_hz: f64) -> Vec<GateFailure> {
     let Measured { samples, evicted } = m;
@@ -318,8 +317,9 @@ pub struct RefreshRate {
     pub negotiated: bool,
 }
 
-/// The `--refresh-hz` flag if given, else the capture's negotiated rate if
-/// it is finite and positive, else `None`.
+/// The `--refresh-hz` flag if given (taken as given: the CLI validates it),
+/// else the capture's negotiated rate if it is finite and positive, else
+/// `None`.
 #[must_use]
 pub fn refresh_rate(flag: Option<f64>, negotiated: Option<f64>) -> Option<RefreshRate> {
     if let Some(hz) = flag {

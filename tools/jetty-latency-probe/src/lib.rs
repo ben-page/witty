@@ -28,10 +28,9 @@ pub use frame::{Frame, Region, diff_bbox, region_differs};
 pub use gate::{Gate, GateFailure, Measured, RefreshRate, Side, refresh_rate};
 pub use keyboard::{UinputKeyboard, tap_events};
 pub use measure::{BlockResult, CompareOptions, CompareReport, MeasureError, MeasureOptions};
-pub use probe::Calibrated;
 pub use probe::{
-    Clock, FrameSource, Key, Keyboard, KeyboardError, Probe, ProbeConfig, ProbeError, SourceError,
-    SystemClock,
+    Calibrated, Clock, FrameSource, Key, Keyboard, KeyboardError, Probe, ProbeConfig, ProbeError,
+    SourceError, SystemClock,
 };
 pub use stats::{Summary, gate_failed, median_with_timeouts_ms, summarize, write_csv};
 pub use target::{Launcher, Launches, Running, Target, TargetError};

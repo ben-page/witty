@@ -111,6 +111,8 @@ fn a_signal_during_the_dialog_leaves_no_temp_file() -> anyhow::Result<()> {
     use std::sync::mpsc;
     use std::time::Duration;
 
+    use rustix::event::{PollFd, PollFlags, Timespec, poll};
+
     // A bus that accepts and never answers: the probe sits in the portal step.
     let bus_dir = tempfile::tempdir()?;
     let socket = bus_dir.path().join("bus");
@@ -140,7 +142,18 @@ fn a_signal_during_the_dialog_leaves_no_temp_file() -> anyhow::Result<()> {
         .recv_timeout(Duration::from_secs(30))
         .context("the probe never reached the portal")?;
     let pid = rustix::process::Pid::from_child(&child.0);
+    let pidfd = rustix::process::pidfd_open(pid, rustix::process::PidfdFlags::empty())?;
     rustix::process::kill_process(pid, rustix::process::Signal::TERM)?;
+    // A probe that ignores the signal fails here; `Reaped` still kills and reaps it.
+    let mut fds = [PollFd::new(&pidfd, PollFlags::IN)];
+    let bound = Timespec {
+        tv_sec: 30,
+        tv_nsec: 0,
+    };
+    anyhow::ensure!(
+        poll(&mut fds, Some(&bound))? == 1,
+        "the probe ignored SIGTERM for 30 s"
+    );
     let status = child.0.wait()?;
     assert!(!status.success(), "{status:?}");
 

@@ -67,7 +67,8 @@ pub struct MeasureOptions {
     /// ([`ProbeError::target_reacted`]), never after
     /// [`ProbeError::NothingChanged`] or a cancel. So a block types at most
     /// attempts x `calibration_rounds` x 2 keys during calibration (18 by
-    /// default), each of which showed a change.
+    /// default). Every attempt before the last saw each of its `.` keys show
+    /// a change.
     pub calibration_attempts: usize,
 }
 

@@ -323,7 +323,7 @@ impl<S: FrameSource, K: Keyboard, C: Clock> Probe<'_, S, K, C> {
     ///   nothing further is typed.
     /// - [`ProbeError::TargetUnresponsive`] right after the
     ///   `max_consecutive_timeouts`-th timeout in a row; nothing further is
-    ///   typed.
+    ///   typed. It carries the samples taken so far.
     /// - Port errors, unchanged.
     pub fn sample(
         &mut self,
@@ -419,7 +419,9 @@ impl<S: FrameSource, K: Keyboard, C: Clock> Probe<'_, S, K, C> {
     /// it becomes the new reference, and the wait goes on. So does a frame of
     /// another size than the reference (the target was resized): its pixels
     /// can't be compared with the reference's, and the resize isn't a
-    /// response to the tap.
+    /// response to the tap. The limit: after a resize, a later redraw in the
+    /// region at the new size counts as the response, and the region's
+    /// coordinates are still those from before the resize.
     ///
     /// The deadline has passed when the source has nothing more within the
     /// remaining time, when a frame is stamped after it (so a late change is
