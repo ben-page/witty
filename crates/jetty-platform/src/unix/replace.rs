@@ -4,10 +4,13 @@
 use std::ffi::OsString;
 use std::fs::{self, File, Metadata, Permissions};
 use std::io::{self, Write as _};
-use std::os::unix::fs::PermissionsExt as _;
+use std::os::unix::fs::{MetadataExt as _, PermissionsExt as _};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, SystemTime};
+
+use rustix::fs::{Gid, fchown};
+use rustix::io::Errno;
 
 use super::files::{create_new_private_file, file_change_time, file_identity, mode_bits};
 
@@ -18,7 +21,9 @@ pub enum FileMode {
     Private,
     /// The replaced file's permission bits, as its owner chose them; 0600 for a new file, and for
     /// anything at the path that is not a regular file (a link's own bits are never taken). With
-    /// [`OnSymlink::WriteThrough`] the replaced file is the link's final target.
+    /// [`OnSymlink::WriteThrough`] the replaced file is the link's final target. A replaced regular
+    /// file's group is kept too, so the same people can read it; when we may not give the new file
+    /// that group (`EPERM`: it is not one of ours), it gets the group a new file gets.
     KeepExisting,
 }
 
@@ -124,7 +129,8 @@ impl From<ReplaceError> for io::Error {
 /// Fixed, whatever the options: the temp file is beside the file it replaces (so the rename
 /// stays on one file system), named `.<file name>.<pid>.<n>.jetty-tmp` (hidden, unique per process
 /// and save, and ending in neither the file's name nor its extension); it is created exclusively,
-/// so a link or anything else already at its name is never followed or reused; its mode is set
+/// so a link or anything else already at its name is never followed or reused; its group (with
+/// [`FileMode::KeepExisting`], the replaced file's when we may give it) and then its mode are set
 /// before the first byte; it is synced (`fsync`) before the rename; and it is removed on any
 /// failure. [`ReplaceOptions`] names the rest: the mode, a symlink at `path`, the folder sync and
 /// the stamp check. The stamp is compared just before the rename, after the temp file is written
@@ -163,8 +169,8 @@ fn replace_with(
         OnSymlink::WriteThrough => link_target(path)?,
     };
     let target = through_link.clone().unwrap_or_else(|| path.to_path_buf());
-    let mode = match options.mode {
-        FileMode::Private => 0o600,
+    let (mode, group) = match options.mode {
+        FileMode::Private => (0o600, None),
         FileMode::KeepExisting => existing_mode(&target)?,
     };
     // `O_CREAT | O_EXCL`: anything at the temp name, a link included, fails with `EEXIST` and is
@@ -183,7 +189,7 @@ fn replace_with(
         let exhausted = taken.unwrap_or_else(|| io::ErrorKind::AlreadyExists.into());
         return Err(exhausted.into());
     };
-    let replaced = write_temp(file, bytes, mode)
+    let replaced = write_temp(file, bytes, mode, group)
         .map_err(ReplaceError::Io)
         .and_then(|()| {
             after_sync();
@@ -247,19 +253,27 @@ fn link_target(path: &Path) -> io::Result<Option<PathBuf>> {
     }
 }
 
-/// The permission bits of the regular file at `target` (not following a link); 0600 when there is
-/// none.
-fn existing_mode(target: &Path) -> io::Result<u32> {
+/// The permission bits and group of the regular file at `target` (not following a link); 0600 and
+/// no group when there is none.
+fn existing_mode(target: &Path) -> io::Result<(u32, Option<Gid>)> {
     match fs::symlink_metadata(target) {
-        Ok(m) if m.is_file() => Ok(mode_bits(&m) & 0o7777),
-        Ok(_) => Ok(0o600),
-        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(0o600),
+        Ok(m) if m.is_file() => Ok((mode_bits(&m) & 0o7777, Some(Gid::from_raw(m.gid())))),
+        Ok(_) => Ok((0o600, None)),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok((0o600, None)),
         Err(e) => Err(e),
     }
 }
 
-/// Sets the temp file's mode (`fchmod`, exact whatever the umask), then writes and syncs it.
-fn write_temp(mut file: File, bytes: &[u8], mode: u32) -> io::Result<()> {
+/// Gives the temp file `group` when there is one (`fchown`; `EPERM`, a group not ours, keeps the
+/// group it has), then sets its mode (`fchmod`, exact whatever the umask, and after the group, since
+/// a change of group may clear the set-id bits), then writes and syncs it.
+fn write_temp(mut file: File, bytes: &[u8], mode: u32, group: Option<Gid>) -> io::Result<()> {
+    if let Some(group) = group {
+        match fchown(&file, None, Some(group)) {
+            Ok(()) | Err(Errno::PERM) => {}
+            Err(e) => return Err(e.into()),
+        }
+    }
     file.set_permissions(Permissions::from_mode(mode))?;
     file.write_all(bytes)?;
     file.sync_all()
@@ -873,5 +887,52 @@ mod tests {
         symlink(&target, &link).expect("symlink");
         assert_eq!(remove_stale_temps(&path, SystemTime::now()), 0);
         assert!(link.symlink_metadata().is_ok() && target.exists());
+    }
+
+    /// The group of `path`, without following a symlink.
+    fn group_of(path: &Path) -> u32 {
+        use std::os::unix::fs::MetadataExt as _;
+        fs::symlink_metadata(path).expect("metadata").gid()
+    }
+
+    /// One of our supplementary groups other than our effective one, if we have any.
+    fn other_group_of_ours() -> Option<u32> {
+        let egid = rustix::process::getegid();
+        rustix::process::getgroups()
+            .ok()?
+            .into_iter()
+            .find(|g| *g != egid)
+            .map(rustix::process::Gid::as_raw)
+    }
+
+    #[test]
+    fn a_kept_file_keeps_its_group() {
+        // Needs a supplementary group other than our effective one; without one, nothing to show.
+        let Some(group) = other_group_of_ours() else {
+            return;
+        };
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join("settings.json");
+        fs::write(&path, b"old").expect("write");
+        std::os::unix::fs::chown(&path, None, Some(group)).expect("chgrp");
+        set_mode(&path, 0o640);
+        for symlink in [OnSymlink::ReplaceLink, OnSymlink::WriteThrough] {
+            replace_file(&path, b"new", &kept(symlink, None)).expect("replace");
+            assert_eq!(group_of(&path), group, "{symlink:?}");
+            assert_eq!(mode_of(&path), 0o640, "{symlink:?}");
+            assert_eq!(fs::read(&path).expect("read"), b"new");
+        }
+        no_temp_in(dir.path());
+    }
+
+    #[test]
+    fn a_kept_file_with_our_group_stays_so() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join("settings.json");
+        fs::write(&path, b"old").expect("write");
+        let before = group_of(&path);
+        replace_file(&path, b"new", &kept(OnSymlink::ReplaceLink, None)).expect("replace");
+        assert_eq!(group_of(&path), before);
+        assert_eq!(fs::read(&path).expect("read"), b"new");
     }
 }
