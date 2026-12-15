@@ -10,6 +10,15 @@ use super::jetty::JETTY_BUILD;
 /// Why a target could not be checked, started or kept running.
 #[derive(Debug, thiserror::Error)]
 pub enum TargetError {
+    /// A target spec that is neither a preset nor `cmd:<command>`.
+    #[error(
+        "unknown target `{spec}`: give a preset (alacritty, spike, jetty) or a command as \
+         `cmd:<command>`"
+    )]
+    UnknownTarget {
+        /// The spec as given.
+        spec: String,
+    },
     /// The Alacritty binary is missing.
     #[error(
         "alacritty not found (looked for `{}`); install it or build the spike benchmark tools \
@@ -160,6 +169,12 @@ mod tests {
         let launch_text =
             "launching Jetty failed; the server and client logs are copied to /t/jetty-1.log";
         let cases = [
+            (
+                TargetError::UnknownTarget {
+                    spec: "alacrity".into(),
+                },
+                "unknown target `alacrity`: give a preset (alacritty, spike, jetty) or a command as `cmd:<command>`".to_string(),
+            ),
             (
                 TargetError::AlacrittyNotFound {
                     bin: PathBuf::from("/x/alacritty"),

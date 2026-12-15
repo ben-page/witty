@@ -124,10 +124,21 @@ impl Target {
         }
     }
 
-    /// The preset called `spec`, or else `spec` as a shell command.
-    #[must_use]
-    pub fn parse(spec: &str, repo_root: &Path) -> Self {
-        Self::preset(spec, repo_root).unwrap_or_else(|| Self::Command(spec.to_owned()))
+    /// The preset called `spec`, or the shell command after a `cmd:` prefix.
+    ///
+    /// # Errors
+    /// [`TargetError::UnknownTarget`] for anything else, so a mistyped preset
+    /// is refused instead of being run as a command.
+    pub fn parse(spec: &str, repo_root: &Path) -> Result<Self, TargetError> {
+        if let Some(target) = Self::preset(spec, repo_root) {
+            return Ok(target);
+        }
+        match spec.strip_prefix("cmd:") {
+            Some(command) if !command.trim().is_empty() => Ok(Self::Command(command.to_owned())),
+            _ => Err(TargetError::UnknownTarget {
+                spec: spec.to_owned(),
+            }),
+        }
     }
 
     /// A short name for messages: the preset name, or the command.

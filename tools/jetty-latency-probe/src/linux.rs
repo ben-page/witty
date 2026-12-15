@@ -5,7 +5,6 @@
 //! installs the Ctrl-C / SIGTERM / SIGHUP handler, and prints results. All measuring logic lives
 //! in the library.
 
-use std::fs::File;
 use std::io::{BufWriter, Write};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -13,7 +12,9 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
-use self::print::{cancelled, note_rounding, print_identity, print_progress, print_summary};
+use self::print::{
+    cancelled, note_rounding, print_identity, print_progress, print_summary, say, say_err,
+};
 use anyhow::Context;
 use clap::{Args, Parser, Subcommand};
 use jetty_latency_probe::gate;
@@ -31,6 +32,7 @@ const SCOPE: &str =
 /// Shown after every `--help`: exit codes, the dialog, safety, aborting.
 const AFTER_HELP: &str = "\
 Exit codes: 0 ok, 1 gate failed (compare --gate), 2 error, 130 cancelled (Ctrl-C, SIGTERM, SIGHUP).
+A compare target is a preset or `cmd:<command>`; anything else is refused before the dialog.
 Opens the screen-share dialog unless a saved restore token lets the portal skip it.
 Don't touch keyboard or mouse while it runs: keys go to the focused window.
 To abort: press Ctrl-C in the probe's own terminal (exit 130), or in the target window: that ends
@@ -98,8 +100,8 @@ struct Which {
 
 #[derive(Args)]
 struct CompareArgs {
-    /// Baseline terminal: a preset (alacritty, spike, jetty) or else a shell command
-    /// (see `run --cmd` for its requirements).
+    /// Baseline terminal: a preset (alacritty, spike, jetty) or a shell command
+    /// as `cmd:<command>` (see `run --cmd` for its requirements).
     a: String,
     /// Terminal under test, same forms as A.
     b: String,
@@ -111,11 +113,11 @@ struct CompareArgs {
     /// Backspace, leaves no `.`).
     #[arg(long, default_value_t = 50, value_parser = clap::value_parser!(u32).range(1..=100_000))]
     samples_per_block: u32,
-    /// Display refresh rate in Hz; one frame (1000 / Hz ms) is the gate. Set
-    /// it to the monitor's rate: a warning is printed when it is more than 5%
-    /// off the capture's negotiated max frame rate.
-    #[arg(long, default_value_t = 60.0, value_parser = positive_hz)]
-    refresh_hz: f64,
+    /// Display refresh rate in Hz; one frame (1000 / Hz ms) is the gate.
+    /// Default: the capture's negotiated max frame rate. Give it to override:
+    /// a warning is printed when it is more than 5% off that rate.
+    #[arg(long, value_parser = positive_hz)]
+    refresh_hz: Option<f64>,
     /// Exit with code 1, printing every reason, if p50(B) − p50(A) exceeds
     /// one frame (medians rank timeouts as slowest), if more than 5% of either
     /// terminal's samples timed out, or if either looks implausible: p50
@@ -192,14 +194,13 @@ impl Devices {
     fn open(cancel: &Arc<AtomicBool>) -> anyhow::Result<Self> {
         let capture = PortalCapture::open().context("opening the screencast")?;
         if let Some(warning) = capture.restore_token_error() {
-            eprintln!("warning: {warning}");
+            say_err!("warning: {warning}");
         }
         let (w, h) = capture.screen_size();
-        match capture.max_framerate_hz() {
-            Some(hz) => {
-                println!("capturing a {w}x{h} monitor; negotiated max frame rate {hz:.1} Hz");
-            }
-            None => println!("capturing a {w}x{h} monitor; the compositor reported no frame rate"),
+        if let Some(hz) = capture.max_framerate_hz() {
+            say!("capturing a {w}x{h} monitor; negotiated max frame rate {hz:.1} Hz");
+        } else {
+            say!("capturing a {w}x{h} monitor; the compositor reported no frame rate");
         }
         let flag = Arc::clone(cancel);
         ctrlc::set_handler(move || flag.store(true, Ordering::Relaxed))
@@ -211,14 +212,14 @@ impl Devices {
 
 pub fn main() -> ExitCode {
     let cli = Cli::parse();
-    println!("{SCOPE}");
+    say!("{SCOPE}");
     let outcome = match cli.command {
         Command::Run(args) => run(&args),
         Command::Compare(args) => compare(&args),
     };
     // Every device and child process was dropped inside `run`/`compare`.
     outcome.unwrap_or_else(|e| {
-        eprintln!("error: {e:#}");
+        say_err!("error: {e:#}");
         ExitCode::from(EXIT_ERROR)
     })
 }
@@ -233,6 +234,9 @@ fn run(args: &RunArgs) -> anyhow::Result<ExitCode> {
         (None, None) => anyhow::bail!("give --target or --cmd"),
     };
     target.check()?;
+    // The CSV's temp file is made now, so a bad path fails before the dialog and the run's samples are never lost to
+    // it. It replaces the CSV only at the end; an error or a cancel drops it, and an existing CSV stays as it was.
+    let csv = args.csv.as_deref().map(csv_temp_file).transpose()?;
     print_identity(&target);
     note_rounding("--samples", args.samples);
 
@@ -261,16 +265,27 @@ fn run(args: &RunArgs) -> anyhow::Result<ExitCode> {
         &jetty_latency_probe::summarize(&result.samples),
         result.evicted,
     );
-    if let Some(path) = &args.csv {
-        let mut out = BufWriter::new(
-            File::create(path).with_context(|| format!("creating {}", path.display()))?,
-        );
+    if let (Some(path), Some(mut temp)) = (&args.csv, csv) {
+        let mut out = BufWriter::new(temp.as_file_mut());
         write_csv(&mut out, &result.samples)
             .and_then(|()| out.flush())
             .with_context(|| format!("writing {}", path.display()))?;
-        println!("wrote {}", path.display());
+        drop(out);
+        temp.persist(path)
+            .map_err(|e| e.error)
+            .with_context(|| format!("writing {}", path.display()))?;
+        say!("wrote {}", path.display());
     }
     Ok(ExitCode::SUCCESS)
+}
+
+/// A temporary file beside `path`, so that persisting it onto `path` is a rename within one folder.
+fn csv_temp_file(path: &Path) -> anyhow::Result<tempfile::NamedTempFile> {
+    let dir = path
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new("."));
+    tempfile::NamedTempFile::new_in(dir).with_context(|| format!("creating {}", path.display()))
 }
 
 /// Turns echo off on the probe's own terminal until the guard drops, so keys
@@ -280,7 +295,7 @@ fn hold_echo_off() -> Option<EchoOff> {
     match EchoOff::controlling_terminal() {
         Ok(guard) => guard,
         Err(e) => {
-            eprintln!(
+            say_err!(
                 "warning: could not turn echo off on the probe's terminal ({e}); keys that miss \
                  the target may echo and be mistaken for it"
             );
@@ -292,8 +307,8 @@ fn hold_echo_off() -> Option<EchoOff> {
 fn compare(args: &CompareArgs) -> anyhow::Result<ExitCode> {
     let root = args.common.repo_root();
     let pinned = args.alacritty.as_deref();
-    let a = Target::parse(&args.a, &root).with_alacritty(pinned);
-    let b = Target::parse(&args.b, &root).with_alacritty(pinned);
+    let a = Target::parse(&args.a, &root)?.with_alacritty(pinned);
+    let b = Target::parse(&args.b, &root)?.with_alacritty(pinned);
     a.check()?;
     b.check()?;
     print_identity(&a);
@@ -304,17 +319,29 @@ fn compare(args: &CompareArgs) -> anyhow::Result<ExitCode> {
 
     let cancel = Arc::new(AtomicBool::new(false));
     let mut devices = Devices::open(&cancel)?;
+    let negotiated = devices.capture.max_framerate_hz();
+    let Some(rate) = gate::refresh_rate(args.refresh_hz, negotiated) else {
+        anyhow::bail!("the compositor reported no frame rate; pass --refresh-hz");
+    };
     let echo_off = hold_echo_off();
-    if let Some(hz) = devices.capture.max_framerate_hz()
-        && gate::refresh_mismatch(hz, args.refresh_hz)
-    {
-        eprintln!(
-            "warning: --refresh-hz {} differs from the negotiated capture rate {hz:.1} Hz by \
-             more than 5%; the gate's one frame ({:.1} ms) may be wrong. Set it to the \
-             monitor's refresh rate.",
-            args.refresh_hz,
-            1000.0 / args.refresh_hz
+    if rate.negotiated {
+        say!(
+            "refresh rate for the gate: {} Hz (the negotiated capture rate)",
+            rate.hz
         );
+    } else {
+        say!("refresh rate for the gate: {} Hz (--refresh-hz)", rate.hz);
+        if let Some(hz) = negotiated
+            && gate::refresh_mismatch(hz, rate.hz)
+        {
+            say_err!(
+                "warning: --refresh-hz {} differs from the negotiated capture rate {hz:.1} Hz by \
+                 more than 5%; the gate's one frame ({:.1} ms) may be wrong. Set it to the \
+                 monitor's refresh rate.",
+                rate.hz,
+                1000.0 / rate.hz
+            );
+        }
     }
     // One count for both sides: the Jetty trace files of a comparison number
     // on from 1 across A and B, and the trace folder is emptied once.
@@ -327,7 +354,7 @@ fn compare(args: &CompareArgs) -> anyhow::Result<ExitCode> {
         &args.common.options(args.samples_per_block, cancel),
         &CompareOptions {
             blocks: args.blocks as usize,
-            refresh_hz: args.refresh_hz,
+            refresh_hz: rate.hz,
         },
         &mut rand::rng(),
         &mut print_progress,
@@ -342,20 +369,38 @@ fn compare(args: &CompareArgs) -> anyhow::Result<ExitCode> {
     print_summary(&format!("A {}", a.label()), &report.a, report.evicted_a);
     print_summary(&format!("B {}", b.label()), &report.b, report.evicted_b);
     let gate = &report.gate;
-    println!(
+    say!(
         "gate medians (timeouts rank slowest): A {:.1} ms, B {:.1} ms; Δp50 = {:+.1} ms; \
          one frame at {} Hz = {:.1} ms",
-        gate.p50_a_ms, gate.p50_b_ms, gate.delta_p50_ms, args.refresh_hz, gate.frame_ms
+        gate.p50_a_ms,
+        gate.p50_b_ms,
+        gate.delta_p50_ms,
+        rate.hz,
+        gate.frame_ms
     );
     if args.gate {
         if !gate.passed() {
-            println!("gate: FAIL");
+            say!("gate: FAIL");
             for failure in &gate.failures {
-                println!("  - {failure}");
+                say!("  - {failure}");
             }
             return Ok(ExitCode::from(EXIT_GATE_FAILED));
         }
-        println!("gate: PASS");
+        say!("gate: PASS");
     }
     Ok(ExitCode::SUCCESS)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::positive_hz;
+
+    #[test]
+    fn refresh_hz_takes_only_finite_positive_rates() {
+        assert_eq!(positive_hz("144"), Ok(144.0));
+        assert_eq!(positive_hz("59.94"), Ok(59.94));
+        for bad in ["0", "-60", "NaN", "inf", "-inf", "", "fast"] {
+            assert!(positive_hz(bad).is_err(), "{bad:?}");
+        }
+    }
 }

@@ -83,20 +83,35 @@ fn jetty_check_names_the_build_command() {
 }
 
 #[test]
-fn parse_falls_back_to_command() {
+fn parse_takes_presets_and_prefixed_commands() {
     let root = Path::new("/repo");
-    assert!(matches!(Target::parse("spike", root), Target::Spike { .. }));
+    assert!(matches!(
+        Target::parse("spike", root),
+        Ok(Target::Spike { .. })
+    ));
     assert_eq!(
-        Target::parse("foot -o x=y", root),
+        Target::parse("cmd:foot -o x=y", root).unwrap(),
         Target::Command("foot -o x=y".into())
     );
+    // A prefixed name is a command, never the preset of the same name.
+    assert_eq!(
+        Target::parse("cmd:alacritty", root).unwrap(),
+        Target::Command("alacritty".into())
+    );
+    for spec in ["alacrity", "Spike", "cmd:", "cmd:  ", ""] {
+        let err = Target::parse(spec, root).unwrap_err();
+        assert!(
+            matches!(&err, TargetError::UnknownTarget { spec: s } if s == spec),
+            "{spec:?}: {err:?}"
+        );
+    }
 }
 
 #[test]
 fn only_alacritty_identifies_its_binary() {
     let root = Path::new("/repo");
-    assert_eq!(Target::parse("spike", root).identify(), None);
-    assert_eq!(Target::parse("foot", root).identify(), None);
+    assert_eq!(Target::parse("spike", root).unwrap().identify(), None);
+    assert_eq!(Target::parse("cmd:foot", root).unwrap().identify(), None);
     let missing = Target::Alacritty {
         bin: PathBuf::from("/nonexistent/alacritty"),
     };
