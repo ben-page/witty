@@ -2,9 +2,13 @@
 //!
 //! A [`ProbeGuard`] decides whether a call may run and records how it ended; the [`Prober`](super::Prober) runs it
 //! on a worker with a deadline. Probers built on one guard share one stuck list, one cooling list, one cap and one
-//! snapshot of the mount table, so a path or mount stuck in one prober is refused in every other, and
-//! [`MAX_STUCK_PROBES`] bounds the abandoned workers of them all. The guard's lock is held only to read or record;
-//! never while a worker is awaited.
+//! snapshot of the mount table, so a path or mount stuck in one prober is refused in every other, and the cap
+//! ([`MAX_STUCK_PROBES`] unless [`ProbeGuard::with_max_stuck`] sets another) bounds the abandoned workers of them all.
+//! The guard's lock is held only to read or record; never while a worker is awaited.
+//!
+//! A call is known by its worker's end signal: a worker runs one call at a time, and an abandoned one gets no other. A
+//! walking call stands at the last path it named. That path moves from the running walks to the stuck list in
+//! the same lock that marks the call abandoned, so a step is always recorded in the one the timeout reads.
 
 use std::fmt;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, TryLockError};
@@ -14,8 +18,8 @@ use crossbeam_channel::{Receiver, TryRecvError};
 use tracing::warn;
 
 use super::{
-    COOL_DOWN_MAX, COOL_DOWN_START, MAX_COOLING, MAX_STUCK_PROBES, ProbeError, is_absolute,
-    is_under,
+    COOL_DOWN_MAX, COOL_DOWN_START, MAX_COOLING, MAX_STUCK_PROBES, PathKind, ProbeError,
+    is_absolute, is_under,
 };
 use crate::MountTable;
 
@@ -41,10 +45,14 @@ pub struct ProbeGuard {
 struct State {
     /// The clock for cool-downs.
     now: Clock,
-    /// The abandoned workers, at most [`MAX_STUCK_PROBES`]. The cap is checked before a call, so only calls running
+    /// The most abandoned workers: [`MAX_STUCK_PROBES`] unless [`ProbeGuard::with_max_stuck`] set another.
+    max_stuck: usize,
+    /// The abandoned workers, at most `max_stuck`. The cap is checked before a call, so only calls running
     /// at once could pass it. Probers that share a thread (the context host's do) keep it exact; probers on
     /// several threads could overshoot it, by the calls in flight.
     stuck: Vec<Stuck>,
+    /// The walking calls that run inside their deadline and have named a path: at most one per prober.
+    walking: Vec<Walking>,
     /// The paths cooling down, or expired and waiting for an answer in time.
     cooling: Vec<Cooling>,
     /// The cap's warning has been logged since the stuck list last fell below it.
@@ -53,13 +61,21 @@ struct State {
     mounts: Vec<String>,
 }
 
+/// A walking call inside its deadline: the last path it named, and its worker's end signal, which names the call.
+struct Walking {
+    /// The canonical path the call is about to touch, or touches.
+    at: String,
+    /// The end signal of the call's worker; only compared.
+    ended: Receiver<Instant>,
+}
+
 /// An abandoned worker: the path of its stuck call, its mount once known, and its end signal.
 struct Stuck {
-    /// The path the stuck call touches.
+    /// The path the stuck call touches; a walk that moves on changes it.
     path: String,
-    /// The longest mount point `path` lies under, from the table read after the call timed out; `None` for a path
-    /// not known to be canonical (only a canonical path names its mount; see the `probe` module), a relative one,
-    /// or when that read gave no table.
+    /// The longest mount point `path` lies under, from the table read after the call timed out, or from the last
+    /// table when a walk moved here later; `None` for a path not known to be canonical (only a canonical path names
+    /// its mount; see the `probe` module), a relative one, or when there was no table.
     mount: Option<String>,
     /// Gets the time the stuck call returned, then disconnects, when the worker's thread ends.
     ended: Receiver<Instant>,
@@ -118,13 +134,23 @@ impl ProbeGuard {
         Self {
             state: Arc::new(Mutex::new(State {
                 now,
+                max_stuck: MAX_STUCK_PROBES,
                 stuck: Vec::new(),
+                walking: Vec::new(),
                 cooling: Vec::new(),
                 told_full: false,
                 mounts: Vec::new(),
             })),
             table,
         }
+    }
+
+    /// This guard, keeping at most `max` stuck calls (at least 1) in place of [`MAX_STUCK_PROBES`]; at it every call
+    /// is refused. Set it when the guard is built, before it is cloned: clones share one cap.
+    #[must_use]
+    pub fn with_max_stuck(self, max: usize) -> Self {
+        self.lock().max_stuck = max.max(1);
+        self
     }
 
     /// Admits a call on `path`, giving the clock its return time is taken on; or refuses it when `path` is (or is
@@ -135,27 +161,8 @@ impl ProbeGuard {
         let mut state = self.lock();
         let now = (state.now)();
         state.reap(now);
-        if let Some(s) = state.stuck.iter().find(|s| is_under(path, &s.path)) {
-            return Err(ProbeError::Blocked(s.path.clone()));
-        }
-        // The snapshot may hold hundreds of points: scanned only while a stuck call has a mount.
-        if state.stuck.iter().any(|s| s.mount.is_some())
-            && let Some(mount) = mount_of(path, &state.mounts)
-            && state
-                .stuck
-                .iter()
-                .any(|s| s.mount.as_deref() == Some(mount))
-        {
-            return Err(ProbeError::MountBlocked(mount.to_owned()));
-        }
-        if let Some(c) = state
-            .cooling
-            .iter()
-            .find(|c| now < c.until && is_under(path, &c.path))
-        {
-            return Err(ProbeError::Cooling(c.path.clone()));
-        }
-        if state.stuck.len() >= MAX_STUCK_PROBES {
+        state.refuse(path, None, now)?;
+        if state.stuck.len() >= state.max_stuck {
             if !state.told_full {
                 state.told_full = true;
                 warn!(
@@ -168,22 +175,66 @@ impl ProbeGuard {
         Ok(Arc::clone(&state.now))
     }
 
-    /// Records that a call on `path` answered in time: the cool-down of every cooling path that `path` is or lies
-    /// under ends.
-    pub(crate) fn answered(&self, path: &str) {
-        self.lock().cooling.retain(|c| !is_under(path, &c.path));
+    /// Records that the call whose worker signals on `call` is about to touch `canonical`: in its stuck entry, with the
+    /// mount the last table gives, when it was abandoned; else as where the running walk stands. Refuses as
+    /// [`admit`](Self::admit) does, recording nothing, but never for the cap nor for the call's own entry.
+    pub(crate) fn step(&self, call: &Receiver<Instant>, canonical: &str) -> Result<(), ProbeError> {
+        let mut state = self.lock();
+        let now = (state.now)();
+        state.reap(now);
+        state.refuse(canonical, Some(call), now)?;
+        let State {
+            stuck,
+            walking,
+            mounts,
+            ..
+        } = &mut *state;
+        if let Some(s) = stuck.iter_mut().find(|s| s.ended.same_channel(call)) {
+            canonical.clone_into(&mut s.path);
+            s.mount = mount_of(canonical, mounts).map(str::to_owned);
+        } else if let Some(w) = walking.iter_mut().find(|w| w.ended.same_channel(call)) {
+            canonical.clone_into(&mut w.at);
+        } else {
+            walking.push(Walking {
+                at: canonical.to_owned(),
+                ended: call.clone(),
+            });
+        }
+        Ok(())
     }
 
-    /// Records that a call on `path` outlived its deadline: its worker is abandoned, and `ended` gets the time the
-    /// call returned, then disconnects, when the worker's thread ends. The call has no mount until
-    /// [`mounts_read`](Self::mounts_read) gives it one.
-    pub(crate) fn abandoned(&self, path: &str, ended: Receiver<Instant>) {
-        self.lock().stuck.push(Stuck {
-            path: path.to_owned(),
+    /// Records that the call on `path` whose worker signals on `call` answered in time: the cool-down of every cooling
+    /// path that `path`, or the last path the call named, is or lies under ends.
+    pub(crate) fn answered(&self, path: &str, call: &Receiver<Instant>) {
+        let mut state = self.lock();
+        let at = state.stop_walking(call);
+        state.cooling.retain(|c| {
+            !is_under(path, &c.path) && !at.as_deref().is_some_and(|at| is_under(at, &c.path))
+        });
+    }
+
+    /// Records that a call on `path`, of this `kind`, outlived its deadline: its worker is abandoned, and `ended` gets
+    /// the time the call returned, then disconnects, when the worker's thread ends. The call stands at the last path it
+    /// named, which is canonical, else at `path`; gives where, and the kind of that path. It has no mount until
+    /// [`mounts_read`](Self::mounts_read) or a later step gives it one.
+    pub(crate) fn abandoned(
+        &self,
+        path: &str,
+        kind: PathKind,
+        ended: Receiver<Instant>,
+    ) -> (String, PathKind) {
+        let mut state = self.lock();
+        let (at, kind) = match state.stop_walking(&ended) {
+            Some(at) => (at, PathKind::Canonical),
+            None => (path.to_owned(), kind),
+        };
+        state.stuck.push(Stuck {
+            path: at.clone(),
             mount: None,
             ended,
             returned: None,
         });
+        (at, kind)
     }
 
     /// The mount table to read after a call on a canonical path times out; `None` for a guard that never reads one.
@@ -193,8 +244,9 @@ impl ProbeGuard {
 
     /// Records a table read that answered after the call whose worker signals on `ended` timed out: the snapshot
     /// becomes `points`, and that call, while it is still stuck, takes as its mount the longest point its path lies
-    /// under, by string. Call it only for a call on a canonical path: through a symlink the string names the
-    /// link's mount, not the mount the call hangs in. Gives the mount it took, if any.
+    /// under, by string (the path it stands at now: a walk may have moved on since). Call it only for a call that
+    /// stands at a canonical path: through a symlink the string names the link's mount, not the mount the call
+    /// hangs in. Gives the mount it took, if any.
     pub(crate) fn mounts_read(
         &self,
         ended: &Receiver<Instant>,
@@ -224,6 +276,7 @@ impl fmt::Debug for ProbeGuard {
             Err(TryLockError::WouldBlock) => return out.finish_non_exhaustive(),
         };
         out.field("stuck", &state.stuck.len())
+            .field("max_stuck", &state.max_stuck)
             .field("cooling", &state.cooling.len())
             .field("told_full", &state.told_full)
             .field("mounts", &state.mounts.len())
@@ -247,6 +300,51 @@ fn mount_of<'a>(path: &str, points: &'a [String]) -> Option<&'a str> {
 }
 
 impl State {
+    /// Refuses a call that is to touch `path` when `path` is (or is under) a stuck call's path, when its mount (the
+    /// longest point of the snapshot it lies under) equals a stuck call's mount, or when it is (or is under) a cooling
+    /// path. `own` is the asking call's end signal when it runs already: its own entry refuses nothing. `now` is the
+    /// guard's clock.
+    fn refuse(
+        &self,
+        path: &str,
+        own: Option<&Receiver<Instant>>,
+        now: Instant,
+    ) -> Result<(), ProbeError> {
+        let others = || {
+            self.stuck
+                .iter()
+                .filter(|s| own.is_none_or(|own| !s.ended.same_channel(own)))
+        };
+        if let Some(s) = others().find(|s| is_under(path, &s.path)) {
+            return Err(ProbeError::Blocked(s.path.clone()));
+        }
+        // The snapshot may hold hundreds of points: scanned only while a stuck call has a mount.
+        if others().any(|s| s.mount.is_some())
+            && let Some(mount) = mount_of(path, &self.mounts)
+            && others().any(|s| s.mount.as_deref() == Some(mount))
+        {
+            return Err(ProbeError::MountBlocked(mount.to_owned()));
+        }
+        match self
+            .cooling
+            .iter()
+            .find(|c| now < c.until && is_under(path, &c.path))
+        {
+            Some(c) => Err(ProbeError::Cooling(c.path.clone())),
+            None => Ok(()),
+        }
+    }
+
+    /// Drops the running walk whose worker signals on `call`, and gives the last path it named; `None` for a call that
+    /// named none.
+    fn stop_walking(&mut self, call: &Receiver<Instant>) -> Option<String> {
+        let i = self
+            .walking
+            .iter()
+            .position(|w| w.ended.same_channel(call))?;
+        Some(self.walking.swap_remove(i).at)
+    }
+
     /// Drops the stuck workers that have ended; their paths (never their mounts) cool down from when their calls
     /// returned. `now` is the guard's clock.
     fn reap(&mut self, now: Instant) {
@@ -261,7 +359,7 @@ impl State {
         for (path, returned) in ended {
             self.start_cooling(path, returned, now);
         }
-        if self.stuck.len() < MAX_STUCK_PROBES {
+        if self.stuck.len() < self.max_stuck {
             self.told_full = false;
         }
     }

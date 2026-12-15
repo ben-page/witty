@@ -11,8 +11,8 @@
 //! per path on it. When the call returns the mount lives again, and only the path cools down: still refused, for
 //! [`COOL_DOWN_START`] the first time, doubling each time it stalls again up to [`COOL_DOWN_MAX`], so a path that is
 //! slow but not dead costs one deadline per cool-down, not one per call. A call on it, or under it, that answers in
-//! time ends the cool-down. At [`MAX_STUCK_PROBES`] stuck workers every call is refused, so a dead mount costs a
-//! bounded number of threads.
+//! time ends the cool-down. At the guard's cap of stuck workers ([`MAX_STUCK_PROBES`], or the caller's own,
+//! [`ProbeGuard::with_max_stuck`]) every call is refused, so a dead mount costs a bounded number of threads.
 //!
 //! Only a canonical path (absolute, symlinks resolved) takes a mount: a mount is found by comparing strings, and a
 //! path through a symlink names the mount of the link, not of the folder its call hangs in. The shell reports its
@@ -21,16 +21,28 @@
 //! the caller got it ([`PathKind::AsGiven`], the default of [`Prober::run`]) refuses only itself and what lies under
 //! it. The refusal side compares strings for every call: any path under a dead mount's point is refused.
 //!
-//! The mount table is read right after a canonical path's timeout, through the prober itself, under the key
-//! `MOUNT_TABLE_KEY` with the same deadline: the read of `/proc/self/mountinfo` stalls in exactly this case (a hung
-//! `umount` holds the mount namespace's lock), so read directly it could hang the caller's thread. A table read
-//! that stalls costs one more deadline, once; while it is stuck or cooling, the read is refused at once and stuck
-//! calls refuse only their paths. A read that gives no table (an error, a refusal, a timeout) leaves the stuck call
-//! with no mount.
+//! A caller that has only a path as given, but wants the mount rule, resolves it inside the call, one name at a time
+//! ([`Prober::run_walk`]). Before it touches anything it names the canonical path it is about to touch (the folder
+//! resolved so far plus the next name) with [`Walk::step`]. So when the call hangs, the last path named is the one it
+//! hangs on, and a timeout takes it as a canonical path: with `~/nfs` linked to a dead `/mnt/nfs`, a walk on
+//! `~/nfs/proj` refuses the mount `/mnt/nfs`, and `/home` goes on. A walk that named nothing yet refuses only the path
+//! it was asked for. A step is refused like a call, so a second walk through the link ends at its step onto the dead
+//! mount and takes no thread; it is never refused for the cap (its thread runs already), nor for what the walk itself
+//! is stuck on. A walk that was abandoned and gets moving again takes its refusals along: each step moves its entry to
+//! the new path, with the mount the last table read gives it, and the mount it left is free. When it returns, the last
+//! path it named cools down.
+//!
+//! The mount table is read right after a canonical path's timeout (the last path a walk named included), through the
+//! prober itself, under the key `MOUNT_TABLE_KEY` with the same deadline: the read of `/proc/self/mountinfo` stalls in
+//! exactly this case (a hung `umount` holds the mount namespace's lock), so read directly it could hang the caller's
+//! thread. A table read that stalls costs one more deadline, once; while it is stuck or cooling, the read is refused
+//! at once and stuck calls refuse only their paths. A read that gives no table (an error, a refusal, a timeout)
+//! leaves the stuck call with no mount, though an older table is there: a mount made since would look like a part of
+//! the healthy one above it.
 //!
 //! The prober runs the call (the worker, the deadline, the test gates); its [`ProbeGuard`] keeps the stuck list,
 //! the cool-downs, the cap and the last mount table, and decides the refusals. Probers built on one guard share
-//! them: a path or mount stuck in one is refused in all, and [`MAX_STUCK_PROBES`] counts the stuck workers of all.
+//! them: a path or mount stuck in one is refused in all, and the cap counts the stuck workers of all.
 
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::Arc;
@@ -41,14 +53,17 @@ use crossbeam_channel::{Receiver, RecvTimeoutError, Sender, TryRecvError, bounde
 use tracing::{debug, warn};
 
 pub use guard::{Clock, ProbeGuard};
+pub use walk::Walk;
 
 mod guard;
 #[cfg(any(test, feature = "testing"))]
 mod hooks;
+mod walk;
 
 /// How long a filesystem call may take before it is abandoned.
 pub const PROBE_TIMEOUT: Duration = Duration::from_secs(1);
-/// The most abandoned workers kept at once; past it every call is refused.
+/// The most abandoned workers kept at once, unless the guard has its own cap ([`ProbeGuard::with_max_stuck`]); at it
+/// every call is refused.
 pub const MAX_STUCK_PROBES: usize = 16;
 /// How long a path is refused after its first stuck call returns; it doubles
 /// each time the path stalls again.
@@ -128,10 +143,11 @@ struct Worker {
 }
 
 /// Runs filesystem calls on a kept worker with a deadline, and abandons the stuck ones; its [`ProbeGuard`] refuses
-/// stuck paths, the mounts of stuck canonical paths and cooling paths, and keeps at most [`MAX_STUCK_PROBES`]
-/// abandoned workers (see the module). Owned by one thread; [`run`](Self::run) blocks it for at most the timeout,
-/// and [`run_canonical`](Self::run_canonical) for twice it when its timeout reads the mount table. Dropping it never
-/// waits: an idle worker ends when its queue closes, and a stuck one when its call returns.
+/// stuck paths, the mounts of stuck canonical paths and cooling paths, and caps the abandoned workers (see the
+/// module). Owned by one thread; [`run`](Self::run) blocks it for at most the timeout, and
+/// [`run_canonical`](Self::run_canonical) and [`run_walk`](Self::run_walk) for twice it when their timeout reads the
+/// mount table. Dropping it never waits: an idle worker ends when its queue closes, and a stuck one when its call
+/// returns.
 pub struct Prober {
     /// The worker's thread name.
     name: &'static str,
@@ -234,6 +250,34 @@ impl Prober {
         kind: PathKind,
         f: impl FnOnce() -> T + Send + 'static,
     ) -> Result<T, ProbeError> {
+        self.call(path, kind, move |_| f())
+    }
+
+    /// [`run`](Self::run) for a call that resolves `path` itself and goes where it leads: `f` names each canonical path
+    /// with [`Walk::step`] before it touches it, and returns the step's refusal, if any, as its own. A timeout then
+    /// takes the last path named as a canonical one, as [`run_canonical`](Self::run_canonical) takes its path (so this
+    /// call too can wait up to two timeouts); with none named it takes `path`, as [`run`](Self::run) does. An answer in
+    /// time ends the cool-down of every cooling path that `path` or the last path named is or lies under.
+    ///
+    /// # Errors
+    ///
+    /// As [`run`](Self::run), and whatever error `f` gives.
+    pub fn run_walk<T: Send + 'static>(
+        &mut self,
+        path: &str,
+        f: impl FnOnce(&Walk) -> Result<T, ProbeError> + Send + 'static,
+    ) -> Result<T, ProbeError> {
+        self.call(path, PathKind::AsGiven, f)?
+    }
+
+    /// Runs `f` on the worker, with the walk it may name its steps on, and waits up to the timeout for its value.
+    /// `kind` is of `path`, which counts on a timeout when `f` named no step.
+    fn call<T: Send + 'static>(
+        &mut self,
+        path: &str,
+        kind: PathKind,
+        f: impl FnOnce(&Walk) -> T + Send + 'static,
+    ) -> Result<T, ProbeError> {
         let clock = self.guard.admit(path)?;
         let (tx, rx) = bounded(1);
         let gates = self
@@ -242,49 +286,51 @@ impl Prober {
             .filter(|(prefix, _)| is_under(path, prefix))
             .map(|(_, gate)| gate.clone())
             .collect();
+        let guard = self.guard.clone();
+        let worker = self.worker()?;
+        let ended = worker.ended.clone();
+        let walk = Walk::new(guard, ended.clone());
         let work = Box::new(move || {
-            let out = catch_unwind(AssertUnwindSafe(f))
+            let out = catch_unwind(AssertUnwindSafe(|| f(&walk)))
                 .map_err(|p| ProbeError::Panicked(jetty_core::panic_message(&*p).to_owned()));
             let returned = clock();
             // The caller may have given up on this call; then nobody reads it.
             let _ = tx.send(out);
             returned
         });
-        if self.worker()?.jobs.send(Job { gates, work }).is_err() {
+        if worker.jobs.send(Job { gates, work }).is_err() {
             self.worker = None;
             return Err(worker_ended());
         }
         match rx.recv_timeout(self.timeout) {
             Ok(out) => {
-                self.guard.answered(path);
+                self.guard.answered(path, &ended);
                 out
             }
             Err(RecvTimeoutError::Timeout) => {
-                let abandoned = self.worker.take().map(|w| {
-                    let ended = w.ended.clone();
-                    // Dropping `w.jobs` here lets the worker end once the call returns.
-                    self.guard.abandoned(path, w.ended);
-                    ended
-                });
-                let mount = match abandoned {
-                    Some(ended) if kind == PathKind::Canonical && is_absolute(path) => {
-                        self.read_mounts(&ended)
-                    }
-                    _ => None,
+                let (at, kind) = self.guard.abandoned(path, kind, ended.clone());
+                // Dropping its queue lets the worker end once the call returns.
+                self.worker = None;
+                let mount = if kind == PathKind::Canonical && is_absolute(&at) {
+                    self.read_mounts(&ended)
+                } else {
+                    None
                 };
                 let timeout = self.timeout;
                 if let Some(mount) = mount {
                     warn!(
                         path,
+                        at,
                         mount,
                         ?timeout,
-                        "a filesystem call timed out; its mount is refused until it returns, then its path cools down"
+                        "a filesystem call timed out; its mount is refused until it returns, then where it stands cools down"
                     );
                 } else {
                     warn!(
                         path,
+                        at,
                         ?timeout,
-                        "a filesystem call timed out; its path is refused until it returns, then cools down"
+                        "a filesystem call timed out; where it stands is refused until it returns, then cools down"
                     );
                 }
                 Err(ProbeError::TimedOut(timeout))
@@ -386,3 +432,5 @@ fn is_under(path: &str, prefix: &str) -> bool {
 pub mod test_support;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod walk_tests;

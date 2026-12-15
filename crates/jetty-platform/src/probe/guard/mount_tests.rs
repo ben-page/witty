@@ -225,3 +225,24 @@ fn a_table_read_that_fails_keeps_the_last_table() {
     answers(&mut p, "/mx/b");
     drop((on_m, on_mx));
 }
+
+#[test]
+fn a_stuck_walk_takes_no_mount_from_an_older_table() {
+    let table = FakeTable::new(Some(&["/", "/m"]));
+    let mut p = on_table(&table);
+    let on_m = stuck_canonical(&mut p, "/m/a/HEAD");
+    // `/mx` is mounted after that read, and the next read fails: by the old table it is on `/`.
+    table.break_it();
+    let (gate, held) = crossbeam_channel::bounded::<()>(0);
+    let r: Result<(), _> = p.run_walk("/l", move |walk| {
+        walk.step("/mx/a")?;
+        let _ = held.recv();
+        Ok(())
+    });
+    assert!(matches!(r, Err(ProbeError::TimedOut(_))), "{r:?}");
+    assert_eq!(table.reads(), 2, "each timeout read the table");
+    blocked_on(&p.run("/mx/a", || ()), "/mx/a");
+    answers(&mut p, "/mx/b");
+    answers(&mut p, "/r");
+    drop((on_m, gate));
+}
