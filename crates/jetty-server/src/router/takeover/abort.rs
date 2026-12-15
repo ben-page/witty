@@ -20,10 +20,10 @@ impl Router {
     }
 
     /// The upgrade does not happen, `why`: the channel is shut down (the new server exits), the readers resume, the
-    /// saver goes on and the held exits are applied. The held commands of the windows served are then replayed, each
-    /// in a turn of its own as if it had just come, before the inbox is read again; then
-    /// [`finish_abort`](Self::finish_abort), then the held commands of the windows that waited to attach. Nothing
-    /// when no handoff runs, or once it handed over.
+    /// saver goes on, the held exits are applied and the held orphans taken over. The held commands of the windows
+    /// served are then replayed, each in a turn of its own as if it had just come, before the inbox is read again; then
+    /// [`finish_abort`](Self::finish_abort), then the held commands of the windows that waited to attach. Nothing when
+    /// no handoff runs, or once it handed over.
     pub(in crate::router) fn abort_takeover(&mut self, why: &str) {
         let Some(commands) = self.end_handoff(Ending::Abort) else {
             return;
@@ -65,9 +65,10 @@ impl Router {
     }
 
     /// A stop came while a handoff runs, `why`: it ends as an abort does up to the held exits, which are applied while
-    /// no terminal may start yet, but serves nothing on the way out: no shell is kept open for an exited one, and the
-    /// held commands, the windows that waited (cut) and the tabs that waited are dropped, so no input is written and no
-    /// terminal starts. Every window is told `UpgradeAborted`. Nothing when no handoff runs, or once it handed over.
+    /// no terminal may start yet, but serves nothing on the way out: no shell is kept open for an exited one, the held
+    /// orphans are closed in the keeper, and the held commands, the windows that waited (cut) and the tabs that waited
+    /// are dropped, so no input is written and no terminal starts. Every window is told `UpgradeAborted`. Nothing when
+    /// no handoff runs, or once it handed over.
     pub(in crate::router) fn abort_takeover_for_stop(&mut self, why: &str) {
         let Some(commands) = self.end_handoff(Ending::Stop) else {
             return;
@@ -87,22 +88,26 @@ impl Router {
     /// resume, the saver goes on and the held exits are applied, each as of when it came (ADR-0052). For an abort
     /// they are applied once terminals may start again, so a launched command that failed at once keeps a shell in its
     /// place, as it would have; for a stop, while none may (`Router::apply` refuses the shell and drops it without a
-    /// session), since the stop ends everything next. The held commands, taken with the rest, so nothing held is left
-    /// for a later handoff; `None` when no handoff runs, or once it handed over.
+    /// session), since the stop ends everything next. Then the held orphans: an abort takes each over as one that just
+    /// came ([`late_orphan`](Self::late_orphan)), a stop closes each in the keeper. The held commands, taken with the
+    /// rest, so nothing held is left for a later handoff; `None` when no handoff runs, or once it handed over.
     fn end_handoff(&mut self, ending: Ending) -> Option<VecDeque<(WindowId, ClientMsg)>> {
         if !self.takeover.handing_over() {
             return None;
         }
-        let Taken { commands, exits } = self.takeover.held.take();
-        // A test's handoff (`set_paused`) has nothing to end.
-        let Some(handoff) = self.takeover.current.take() else {
-            self.takeover.state = TakeoverState::Idle;
-            return None;
-        };
-        // Already shut by the peer is fine: the thread ends either way.
-        let _ = handoff.channel.shutdown(std::net::Shutdown::Both);
-        self.resume(&handoff.paused);
-        self.layouts.unhold(self.now.at);
+        let Taken {
+            commands,
+            exits,
+            orphans,
+        } = self.takeover.held.take();
+        // A test's handoff (`set_paused`) has no channel and paused nothing; its commands are not replayed.
+        let handoff = self.takeover.current.take();
+        if let Some(handoff) = &handoff {
+            // Already shut by the peer is fine: the thread ends either way.
+            let _ = handoff.channel.shutdown(std::net::Shutdown::Both);
+            self.resume(&handoff.paused);
+            self.layouts.unhold(self.now.at);
+        }
         if ending == Ending::Abort {
             self.takeover.state = TakeoverState::Idle;
         }
@@ -110,7 +115,19 @@ impl Router {
             self.terminal_exited_at(t, code, at);
         }
         self.takeover.state = TakeoverState::Idle;
-        Some(commands)
+        for orphan in orphans {
+            match ending {
+                Ending::Abort => self.late_orphan(orphan),
+                Ending::Stop => {
+                    tracing::info!(
+                        terminal = orphan.id.get(),
+                        "a stop closes an orphan held during the upgrade"
+                    );
+                    self.terminals.close_orphan(orphan);
+                }
+            }
+        }
+        handoff.map(|_| commands)
     }
 
     /// Tells every window the upgrade did not happen, `why`.

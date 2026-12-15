@@ -18,7 +18,8 @@
 //!   (`held`: at most `HELD_COMMANDS` commands and `MAX_PASTE` bytes of text per window, the rest dropped), a `Sync`
 //!   waits behind its window's held commands (with none, it is answered), a window that leaves takes its held
 //!   commands with it, a terminal's exit is held (it stays listed, so the terminals the new server takes stay whole,
-//!   and no Recently closed save is queued), no re-run is typed, no mouse release is written for a press lost meanwhile
+//!   and no Recently closed save is queued), a late orphan (see `restore`) is held with its descriptors and exit code,
+//!   neither taken over nor closed, no re-run is typed, no mouse release is written for a press lost meanwhile
 //!   (after an abort it is), a window that attaches waits until the upgrade ends, a tab waiting for its placement waits
 //!   too (its deadline and its repo lookup's answer are held), and any other start is refused (`Router::apply`). The
 //!   thread answers the new server's `Hello` and sends the state part.
@@ -29,19 +30,21 @@
 //!   once waits in the socket's queue for the new server), and `Released` sent (bounded); the router then ends
 //!   without dropping anything (`RouterEnd::HandedOver`), and the process exits 4 (`SERVER_HANDED_OVER`): no
 //!   terminal is ended, no state saved, a tab still waiting for its placement is not placed, and what was held is
-//!   dropped (the new server closes a program this one reaped meanwhile, from its pidfd).
+//!   dropped (the new server closes a program this one reaped meanwhile, from its pidfd; a held orphan is one of the
+//!   terminals it took from the keeper, so only the copies here go).
 //!
-//! Every stage before `Ready` is bounded by `Intervals::takeover_wait` (`TAKEOVER_STATE_WAIT`), from the request to
-//! the state part sent, then to `Ready`. An abort (a bound passing, the new server's `Abort`, the channel closing or
+//! Every stage before `Ready` is bounded by `Intervals::takeover_wait` (`TAKEOVER_STATE_WAIT`), from the request to the
+//! state part sent, then to `Ready`. An abort (a bound passing, the new server's `Abort`, the channel closing or
 //! anything it sends out of turn, a pause or a copy failing, a writer still holding input, a re-run waiting, a stop
-//! asked) shuts the
-//! channel down, so the new server exits, then resumes the readers, lets the saver go on and applies the held exits,
-//! each as of the turn it came in. The held commands are then replayed in arrival order, one per turn as if they had
-//! just come, before the router reads its inbox again (the placement and mouse-release timers wait meanwhile); then
-//! every window is told `UpgradeAborted`, the windows that waited attach, the tabs that waited are placed, and those
-//! windows' own held commands follow. A stop applies the held exits while no terminal may start yet, and drops the held
-//! commands, the waiting windows and the waiting tabs, so it serves nothing and starts nothing on its way out. After
-//! `Ready`, a bound passing is a plain exit: the new server owns everything.
+//! asked) shuts the channel down, so the new server exits, then resumes the readers, lets the saver go on, applies the
+//! held exits, each as of the turn it came in, and takes the held orphans over (the keeper, which counts them as this
+//! server's, would not hand them over again). The held commands are then replayed in arrival order, one per turn as if
+//! they had just come, before the router reads its inbox again (the placement and mouse-release timers wait meanwhile);
+//! then every window is told `UpgradeAborted`, the windows that waited attach, the tabs that waited are placed, and
+//! those windows' own held commands follow. A stop applies the held exits while no terminal may start yet, closes the
+//! held orphans in the keeper, and drops the held commands, the waiting windows and the waiting tabs, so it serves
+//! nothing and starts nothing on its way out. After `Ready`, a bound passing is a plain exit: the new server owns
+//! everything.
 //!
 //! The router does no I/O on the channel: the thread's reads and writes end when it shuts the channel down.
 
@@ -64,8 +67,8 @@ use jetty_protocol::{ClientMsg, WirePath};
 
 use super::placement::PendingTab;
 use super::{Router, RouterMsg};
-use crate::ServerLocks;
 use crate::client::ClientLink;
+use crate::{Orphan, ServerLocks};
 pub(crate) use incoming::IncomingEvent;
 pub(crate) use peer::PeerEvent;
 
@@ -125,7 +128,7 @@ pub(super) struct Takeover {
     waiting: Vec<ClientLink>,
     /// Tabs whose repo lookup was answered while a handoff ran, placed once it ends.
     placements: Vec<(PendingTab, TerminalContext)>,
-    /// What arrived while a handoff ran: the windows' commands and the terminals' exits.
+    /// What arrived while a handoff ran: the windows' commands, the terminals' exits and the late orphans.
     held: held::Held,
     /// After an abort, what the router handles before it reads its inbox again, in order (see the module docs).
     replay: VecDeque<RouterMsg>,
@@ -272,6 +275,12 @@ impl Takeover {
     /// dropped on success.
     pub(super) fn defer_exit(&mut self, t: TerminalId, code: Option<i32>, at: super::Moment) {
         self.held.defer_exit(t, code, at);
+    }
+
+    /// The keeper handed over `orphan` while a handoff runs: kept until it ends (see `Router::end_handoff`); its copies
+    /// are dropped on success.
+    pub(super) fn hold_orphan(&mut self, orphan: Orphan) {
+        self.held.hold_orphan(orphan);
     }
 
     /// Whether an abort's replay is under way: the timers that serve what waited (placements, mouse releases) wait

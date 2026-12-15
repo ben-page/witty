@@ -9,25 +9,9 @@ use jetty_protocol::{AttachTo, ClientMsg};
 
 use super::tests::panicking_config;
 use crate::router::test_support::{
-    KeeperCalls, LIVENESS, RouterHarness, config, orphan_keeper, orphan_keeper_not_whole,
+    KeeperCalls, LIVENESS, RouterHarness, config, late, orphan_keeper, orphan_keeper_not_whole,
 };
 use crate::router::{RouterEnd, RouterMsg, Turn, Wake};
-
-/// Orphan `id` of program `pid`, as the keeper hands one over after the take: stand-in descriptors (a scripted
-/// terminal opens no PTY), and the sender of its exit code, which the test keeps so the code never comes.
-fn late(id: TerminalId, pid: u32) -> (crate::Orphan, Sender<Option<i32>>) {
-    let null =
-        || -> std::os::fd::OwnedFd { std::fs::File::open("/dev/null").expect("/dev/null").into() };
-    let (tx, exit) = unbounded();
-    let orphan = crate::Orphan {
-        id,
-        pid,
-        master: null(),
-        pidfd: null(),
-        exit,
-    };
-    (orphan, tx)
-}
 
 /// A harness whose keeper keeps the terminals and hands over no orphan at start, with window 1 attached: its
 /// terminal, and what the keeper is asked.

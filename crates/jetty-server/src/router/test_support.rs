@@ -480,6 +480,11 @@ impl RouterHarness {
         self.scripts.specs()
     }
 
+    /// Every terminal the router took over, in order.
+    pub(crate) fn adopted(&self) -> Vec<TerminalId> {
+        self.scripts.adopted()
+    }
+
     /// The script of terminal `t`, which the router started.
     pub(crate) fn terminal(&self, t: TerminalId) -> TerminalScript {
         self.scripts
@@ -571,6 +576,22 @@ impl TerminalKeeper for OrphanKeeper {
     fn keeps(&self) -> bool {
         true
     }
+}
+
+/// Orphan `id` of program `pid`, as the keeper hands one over after the take: stand-in descriptors (a scripted
+/// terminal opens no PTY), and the sender of its exit code (kept unused by a test in which the program runs on).
+pub(crate) fn late(id: TerminalId, pid: u32) -> (Orphan, Sender<Option<i32>>) {
+    let null =
+        || -> std::os::fd::OwnedFd { std::fs::File::open("/dev/null").expect("/dev/null").into() };
+    let (tx, exit) = crossbeam_channel::unbounded();
+    let orphan = Orphan {
+        id,
+        pid,
+        master: null(),
+        pidfd: null(),
+        exit,
+    };
+    (orphan, tx)
 }
 
 /// Points `cfg` at a keeper that keeps the terminals and hands over, once, the orphans `ids` a crashed server left;

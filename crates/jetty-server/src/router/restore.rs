@@ -7,9 +7,12 @@
 //!
 //! A terminal the keeper hands over after the take at start (its list was not whole) is taken over by the running
 //! server into the "Recovered" workspace (`Model::recover_late`). It is let go instead while everything ends or once
-//! the server decided to exit (closed in the keeper; the exit closes those still in the inbox, see `exit`) or while an
-//! upgrade runs (only its copies here are dropped: the keeper keeps it, and the upgrade's take hands it on). If its id
-//! is one this server holds, with the same program, it is the same terminal handed over twice: its copies are dropped.
+//! the server decided to exit (closed in the keeper; the exit closes those still in the inbox, see `exit`). While this
+//! server hands itself to a newer build's, it is held until the upgrade ends: taken over if the upgrade aborts, closed
+//! in the keeper if a stop ends it, and on success only its copies here are dropped, the new server having taken it
+//! from the keeper (see `takeover`). While this server is the new one, only its copies are dropped: the keeper keeps
+//! it. If its id is one this server holds, with the same program, it is the same terminal handed over twice: its copies
+//! are dropped.
 //!
 //! The id is not one this server issued to a terminal of its own (#604). After a take that was not whole, no fresh
 //! shell keeps a saved id, and the `LATE_ID_ROOM` ids past every saved one are never issued, even when nothing was
@@ -162,7 +165,7 @@ impl Router {
     }
 
     /// Takes over `orphan`, which the keeper handed over after [`take_orphans`](Self::take_orphans) returned, into
-    /// "Recovered", or lets it go, as the module docs say.
+    /// "Recovered", holds it while an upgrade runs, or lets it go, as the module docs say.
     pub(super) fn late_orphan(&mut self, orphan: Orphan) {
         let (id, pid) = (orphan.id, orphan.pid);
         if self.ending {
@@ -173,10 +176,18 @@ impl Router {
             self.terminals.close_orphan(orphan);
             return;
         }
-        if self.takeover.is_active() {
+        if self.takeover.handing_over() {
             tracing::info!(
                 terminal = id.get(),
-                "an orphan came during an upgrade; left with the keeper"
+                "an orphan came during an upgrade; held until it ends"
+            );
+            self.takeover.hold_orphan(orphan);
+            return;
+        }
+        if self.takeover.is_incoming() {
+            tracing::info!(
+                terminal = id.get(),
+                "an orphan came while taking over from an older server; left with the keeper"
             );
             return;
         }

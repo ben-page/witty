@@ -4,6 +4,35 @@ use jetty_protocol::{ClientMsg, TerminalId};
 
 use super::old::{exe_of, survivor};
 use super::*;
+use crate::router::test_support::RouterHarness;
+
+mod late_orphans;
+
+/// Puts `h` in handoff 1, begun at 0 and bounded at `deadline` ms, with no terminal paused and no takeover thread: the
+/// test reports for it ([`reports`]), and asked for `Released` it has said it already. The new server's end of the
+/// channel: kept, it stays open and silent.
+fn begin_handoff(h: &mut RouterHarness, deadline: u64) -> SeqStream {
+    let (ours, theirs) = jetty_platform::seq_pair().expect("a channel");
+    let (release, _) = crossbeam_channel::bounded(1);
+    let (said, released) = crossbeam_channel::bounded(1);
+    said.send(true).expect("room for one");
+    h.r.takeover.last_id = 1;
+    h.r.takeover.current = Some(Handoff {
+        id: 1,
+        exe: WirePath::new("/opt/jetty/jetty".to_owned()).expect("within the cap"),
+        channel: Arc::new(ours),
+        deadline: RouterHarness::at(deadline).at,
+        paused: Vec::new(),
+        thread: peer::Thread { release, released },
+    });
+    h.r.takeover.state = TakeoverState::Paused;
+    theirs
+}
+
+/// The takeover thread of [`begin_handoff`]'s handoff reports `event`.
+fn reports(event: PeerEvent) -> RouterMsg {
+    RouterMsg::Takeover(TakeoverMsg::Peer { id: 1, event })
+}
 
 #[test]
 fn the_new_client_must_be_a_utf8_path_the_wire_carries() {
@@ -123,7 +152,7 @@ fn a_rerun_is_not_typed_while_a_handoff_runs() {
     use jetty_core::{SessionId, SessionRecord, SessionStore, StoreError, UnixSeconds, WindowId};
     use jetty_protocol::AttachTo;
 
-    use crate::router::test_support::{RouterHarness, config};
+    use crate::router::test_support::config;
 
     const LAST: &str = "echo RERUN-42";
     struct Preloaded;
@@ -194,7 +223,7 @@ fn a_due_rerun_does_not_pull_the_wake_into_the_past_while_a_handoff_runs() {
     use jetty_core::{SessionId, SessionRecord, SessionStore, StoreError, UnixSeconds, WindowId};
     use jetty_protocol::AttachTo;
 
-    use crate::router::test_support::{RouterHarness, config};
+    use crate::router::test_support::config;
 
     const LAST: &str = "echo RERUN-42";
     struct Preloaded;
@@ -272,36 +301,17 @@ fn ms(d: Duration) -> u64 {
 fn the_bound_restarts_when_the_state_part_is_sent_and_passing_it_aborts() {
     use jetty_protocol::{AttachTo, ServerMsg};
 
-    use crate::router::test_support::{RouterHarness, config};
+    use crate::router::test_support::config;
 
     let mut h = RouterHarness::new(config());
     h.next_poll = RouterHarness::at(3_600_000).at;
     h.attach(1, AttachTo::Default);
     let _ = h.sent(1);
     let wait = ms(h.r.intervals.takeover_wait);
-    // A handoff begun at 0 whose thread waits on the channel: what `begin_takeover` leaves.
-    let (ours, theirs) = jetty_platform::seq_pair().expect("a channel");
-    let (release, _release_rx) = crossbeam_channel::bounded(1);
-    let (_released_tx, released) = crossbeam_channel::bounded(1);
-    h.r.takeover.last_id = 1;
-    h.r.takeover.current = Some(Handoff {
-        id: 1,
-        exe: WirePath::new("/opt/jetty/jetty".to_owned()).expect("within the cap"),
-        channel: Arc::new(ours),
-        deadline: RouterHarness::at(wait).at,
-        paused: Vec::new(),
-        thread: peer::Thread { release, released },
-    });
-    h.r.takeover.state = TakeoverState::Paused;
+    let theirs = begin_handoff(&mut h, wait);
 
     let sent = wait - 1;
-    h.msg(
-        RouterMsg::Takeover(TakeoverMsg::Peer {
-            id: 1,
-            event: PeerEvent::StateSent,
-        }),
-        RouterHarness::at(sent),
-    );
+    h.msg(reports(PeerEvent::StateSent), RouterHarness::at(sent));
     h.tick(RouterHarness::at(sent + wait - 1));
     assert_eq!(
         h.r.takeover.state,
@@ -342,7 +352,7 @@ fn a_placement_due_while_a_handoff_runs_waits_for_its_end() {
     use jetty_core::{ContextService, ContextSink, ContextSpawner, WindowId};
     use jetty_protocol::{AttachTo, ClientPrefs, LaunchCwd, LaunchPlace, LaunchSpec};
 
-    use crate::router::test_support::{RouterHarness, config};
+    use crate::router::test_support::config;
 
     /// A context service that answers no lookup.
     struct Unanswered;
@@ -408,7 +418,7 @@ fn a_due_placement_waits_until_the_held_commands_are_replayed() {
     use jetty_protocol::{AttachTo, ClientPrefs, LaunchCwd, LaunchPlace, LaunchSpec, ServerMsg};
 
     use crate::router::Wake;
-    use crate::router::test_support::{RouterHarness, config};
+    use crate::router::test_support::config;
 
     /// A context service that answers no lookup.
     struct Unanswered;
@@ -448,20 +458,7 @@ fn a_due_placement_waits_until_the_held_commands_are_replayed() {
     );
     assert_eq!(tabs(&h), 1, "placed before its wait ended");
     let _ = h.sent(1);
-    // A handoff begun at 0 whose thread waits on the channel: what `begin_takeover` leaves.
-    let (ours, _theirs) = jetty_platform::seq_pair().expect("a channel");
-    let (release, _release_rx) = crossbeam_channel::bounded(1);
-    let (_released_tx, released) = crossbeam_channel::bounded(1);
-    h.r.takeover.last_id = 1;
-    h.r.takeover.current = Some(Handoff {
-        id: 1,
-        exe: WirePath::new("/opt/jetty/jetty".to_owned()).expect("within the cap"),
-        channel: Arc::new(ours),
-        deadline: RouterHarness::at(3_600_000).at,
-        paused: Vec::new(),
-        thread: peer::Thread { release, released },
-    });
-    h.r.takeover.state = TakeoverState::Paused;
+    let _theirs = begin_handoff(&mut h, 3_600_000);
     let past = ms(h.r.intervals.placement_wait) + 1;
     h.from(1, ClientMsg::Sync { id: 1 }, RouterHarness::at(1));
     h.from(
@@ -472,10 +469,7 @@ fn a_due_placement_waits_until_the_held_commands_are_replayed() {
     h.from(1, ClientMsg::Sync { id: 2 }, RouterHarness::at(1));
     assert_eq!(tabs(&h), 1, "served during the handoff");
 
-    let failed = RouterMsg::Takeover(TakeoverMsg::Peer {
-        id: 1,
-        event: PeerEvent::Failed("the test says no".to_owned()),
-    });
+    let failed = reports(PeerEvent::Failed("the test says no".to_owned()));
     let mut next_poll = h.next_poll;
     let _ = h.r.turn(
         Wake::Msg(failed),
@@ -505,7 +499,7 @@ fn a_due_placement_waits_until_the_held_commands_are_replayed() {
 fn the_writer_wait_after_the_pause_looks_once_more_past_its_deadline() {
     use jetty_protocol::AttachTo;
 
-    use crate::router::test_support::{RouterHarness, config};
+    use crate::router::test_support::config;
 
     let mut h = RouterHarness::new(config());
     h.attach(1, AttachTo::Default);
@@ -560,7 +554,7 @@ fn a_reattach_bound_passed_during_a_handoff_still_asks_for_the_overview() {
 
     use jetty_protocol::{AttachTo, OverviewRequest, ServerMsg};
 
-    use crate::router::test_support::{RouterHarness, config};
+    use crate::router::test_support::config;
 
     let mut h = RouterHarness::new(config());
     h.next_poll = RouterHarness::at(3_600_000).at;

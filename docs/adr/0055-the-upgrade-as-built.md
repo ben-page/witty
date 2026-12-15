@@ -1,6 +1,6 @@
 # 0055. The upgrade as built
 
-- Status: Accepted; revised 2026-12-13 (#517, #515, #510, #516, #520, #523); revised 2026-12-15 (#577, #580, #661, #646, #644, #660, #669)
+- Status: Accepted; revised 2026-12-13 (#517, #515, #510, #516, #520, #523); revised 2026-12-15 (#577, #580, #661, #646, #644, #660, #669, #604)
 - Date: 2026-12-13
 - Deciders: owner, Claude session
 
@@ -62,18 +62,22 @@ what is saved each workspace's, tab's and terminal's id, which every restore kee
   holds a handful of commands or one paste. A terminal's exit is held too: the terminal stays listed, so the terminals
   the new server takes stay whole, and nothing asks for a shell in its place or queues a Recently closed save, so none
   is written after `Released`; `Router::apply` still refuses any start as a guard, and drops it without a session.
-- **After an abort the old server serves what it held, in order; on success it drops it (#510).** The readers resume
-  and the saver goes on, the held exits are applied, each as of the moment it came (a launched command that failed at
-  once is judged by when it ended, ADR-0052), then the held commands are replayed in arrival order, each in a turn of
-  its own (a panic is blamed as for a command that just came) before the router reads its inbox again; then every
-  window is told `UpgradeAborted`, the windows that waited attach, the tabs that waited are placed (the placement and
-  mouse-release timers wait for the replay to end), and the commands those windows sent while waiting follow. Cost:
-  a layout command made in that instant (a new tab, a close) runs a few seconds late. On `Ready` the held commands
-  and exits are dropped: the windows relaunch, and the new server closes a program the old one reaped, from its pidfd.
-  A stop during the upgrade applies the held exits while no terminal may start (no shell is kept open in place of a
-  launched command that failed at once) and drops the held commands, the waiting windows and the waiting tabs, so it
-  writes nothing and starts nothing on its way out; it records no session for a terminal it refused, and the layouts
-  saved stay those saved as the upgrade began, since an exit came since (ADR-0034).
+  An orphan the keeper hands over meanwhile (a crashed server's terminal that came after the start-up wait) is held
+  with its descriptors, neither taken over nor closed (#604).
+- **After an abort the old server serves what it held, in order; on success it drops it (#510).** The readers resume and
+  the saver goes on, the held exits are applied, each as of the moment it came (a launched command that failed at once
+  is judged by when it ended, ADR-0052), the held orphans are taken over (the keeper counts them as this server's and
+  would not hand them over again), then the held commands are replayed in arrival order, each in a turn of its own (a
+  panic is blamed as for a command that just came) before the router reads its inbox again; then every window is told
+  `UpgradeAborted`, the windows that waited attach, the tabs that waited are placed (the placement and mouse-release
+  timers wait for the replay to end), and the commands those windows sent while waiting follow. Cost: a layout command
+  made in that instant (a new tab, a close) runs a few seconds late. On `Ready` the held commands, exits and orphans are
+  dropped: the windows relaunch, the new server closes a program the old one reaped, from its pidfd, and it took each
+  orphan from the keeper with the old server's other terminals (into "Recovered", since no layout names it). A stop
+  during the upgrade applies the held exits while no terminal may start (no shell is kept open in place of a launched
+  command that failed at once), closes the held orphans in the keeper, and drops the held commands, the waiting windows
+  and the waiting tabs, so it writes nothing and starts nothing on its way out; it records no session for a terminal it
+  refused, and the layouts saved stay those saved as the upgrade began, since an exit came since (ADR-0034).
 - **A mouse release owed for a press lost during an upgrade is written after an abort, never after a success (#510).**
   Written after the writers' wait, it could still wait in a writer when the old server exits. Cost: a program may see
   a press without its release when a window closes mid-press during a successful upgrade, as when a window is
@@ -326,6 +330,10 @@ A new build keeps reading what an older build writes; each item changes only by 
   `a_program_that_exits_during_a_handoff_stays_listed_until_it_ends` and
   `a_stop_during_a_handoff_starts_no_shell_and_writes_no_held_input` (`crates/jetty-server/tests/upgrade/held.rs`);
   `a_stop_during_a_handoff_records_no_shell_it_never_started` (`crates/jetty-server/tests/upgrade/stop.rs`);
+  `a_late_orphan_during_a_handoff_is_taken_over_after_an_abort`,
+  `a_late_orphan_during_a_handoff_is_closed_by_a_stop` and
+  `a_late_orphan_during_a_handoff_is_left_to_the_new_server`
+  (`crates/jetty-server/src/router/takeover/tests/late_orphans.rs`);
   `a_start_refused_during_an_upgrade_leaves_no_session` and `a_failed_start_records_no_session_and_tells_the_windows`
   (`crates/jetty-server/src/router/unstarted_tests.rs`);
   `a_window_that_attached_during_the_upgrade_is_relaunched_too` and
@@ -356,6 +364,12 @@ A new build keeps reading what an older build writes; each item changes only by 
 - As after a crash, a terminal taken over has no shell-integration nonce, so its marks are never trusted (#426).
 
 ## Revisions
+- 2026-12-15 (#604). Decision, "How the servers meet", the item on what the old server holds, added: the sentence on an
+  orphan. The item after it, replaced: "once is judged by when it ended, ADR-0052), then the held commands are
+  replayed", "On `Ready` the held commands and exits are dropped: the windows relaunch, and the new server closes a
+  program the old one reaped, from its pidfd." and "launched command that failed at once) and drops the held commands".
+  Consequences, added: its tests. Why: the old server dropped such an orphan's copies, so after an abort its program
+  ran unseen, with no server reading it, for as long as the old server ran.
 - 2026-12-15 (#669). Decision, "A cross-build contract", the item on the exit code of a server that handed itself over,
   replaced: "0 says the server stopped, and the keeper lets go of what it still owns;" and "the programs given back to
   it are ended." Consequences, added: its tests. Why: a server that stopped during an upgrade, its exit decided before

@@ -1,7 +1,8 @@
 //! What the older server holds while a handoff runs (see `takeover`): the windows' commands in arrival order, each
-//! window's within its bounds, and the terminals' exits. After an abort they are applied, the exits first; on success
-//! and on a stop the commands are dropped. After an upgrade, the new server holds the commands of the windows whose
-//! attach waits for the relaunched windows the same way (see `reattach`).
+//! window's within its bounds, the terminals' exits, and the late orphans the keeper hands over. After an abort they
+//! are applied: the exits, then the orphans, then the commands. On success everything is dropped; on a stop the
+//! commands are, and the orphans are closed in the keeper. After an upgrade, the new server holds the commands of the
+//! windows whose attach waits for the relaunched windows the same way (see `reattach`).
 
 use std::collections::{HashMap, VecDeque};
 
@@ -9,6 +10,7 @@ use jetty_core::{TerminalId, WindowId};
 use jetty_protocol::{ClientMsg, MAX_PASTE};
 
 use super::HELD_COMMANDS;
+use crate::Orphan;
 use crate::router::Moment;
 
 /// What a handoff holds.
@@ -20,6 +22,9 @@ pub(in crate::router) struct Held {
     windows: HashMap<WindowId, WindowHold>,
     /// The terminals' exits, in arrival order, each with its code (`None`: a signal) and the turn's `now` it came in.
     exits: Vec<(TerminalId, Option<i32>, Moment)>,
+    /// The late orphans, in arrival order, each with its copies of the keeper's descriptors and its exit code's
+    /// receiver.
+    orphans: Vec<Orphan>,
 }
 
 /// What one window holds.
@@ -72,12 +77,24 @@ impl Held {
         self.exits.push((t, code, at));
     }
 
-    /// Everything held, leaving nothing: the exits and the commands, each in arrival order.
+    /// The keeper handed over `orphan`: kept until the handoff ends.
+    pub(super) fn hold_orphan(&mut self, orphan: Orphan) {
+        self.orphans.push(orphan);
+    }
+
+    /// Everything held, leaving nothing: the exits, the late orphans and the commands, each in arrival order.
     pub(in crate::router) fn take(&mut self) -> Taken {
         let Self {
-            commands, exits, ..
+            commands,
+            exits,
+            orphans,
+            ..
         } = std::mem::take(self);
-        Taken { commands, exits }
+        Taken {
+            commands,
+            exits,
+            orphans,
+        }
     }
 }
 
@@ -85,6 +102,7 @@ impl Held {
 pub(in crate::router) struct Taken {
     pub(in crate::router) commands: VecDeque<(WindowId, ClientMsg)>,
     pub(super) exits: Vec<(TerminalId, Option<i32>, Moment)>,
+    pub(super) orphans: Vec<Orphan>,
 }
 
 /// The bytes of text `msg` carries toward a terminal: `Text`, `Paste` and `PasteRaw`; 0 for any other.
