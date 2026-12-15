@@ -16,7 +16,7 @@ const GAP_MODES: [u16; 3] = [47, 1047, 1048];
 const DEC_PRIVATE: &[u8] = b"\x1b[?";
 
 /// The last line of a lead that uses a gap mode and differs without it.
-const NOTE: &str = "also uses modes the references ignore; differs without them";
+pub(super) const NOTE: &str = "also uses modes the references ignore; differs without them";
 
 /// Sorts `case` by its observations. `run` observes the neutralized case on the same engines; it is called only for a
 /// lead that a gap mode could explain. A panic in jetty-vt is never a reference gap.
@@ -39,8 +39,9 @@ pub(super) fn judge(
     settle(report, replay)
 }
 
-/// What a lead is, given the report on its neutralized case: a reference gap when the difference went, a lead with the
-/// lines of the difference that stayed, or the same lead when the references differ and the replay proves nothing.
+/// What a lead is, given the report on its neutralized case: a reference gap when the difference went or only an
+/// intended one stayed, a lead with the lines of any other difference that stayed, or the same lead when the references
+/// differ and the replay proves nothing.
 fn settle(lead: CaseReport, replay: CaseReport) -> CaseReport {
     match replay.class {
         Class::Agree | Class::Intended => CaseReport {

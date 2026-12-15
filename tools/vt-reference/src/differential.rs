@@ -6,7 +6,8 @@
 //! - a lead: the references agree and jetty-vt differs from them;
 //! - the references differ: whether or not jetty-vt matches one of them;
 //! - a reference gap: the references agree and jetty-vt differs only by a mode they ignore. A lead that uses such a
-//!   mode runs again without it: if the difference goes, the mode explains it; if one remains, it is a lead with a note;
+//!   mode runs again without it: if the difference goes, or only an intended one remains, the mode explains it; if any
+//!   other remains, it is a lead with a note;
 //! - intended: the references agree, their history is full, the case narrows the grid, and jetty-vt differs only by
 //!   holding more history: rows a reflow kept over the cap.
 //!
@@ -52,7 +53,8 @@ pub enum Class {
     Lead,
     /// The references differ from each other.
     ReferencesDiffer,
-    /// The references agree and jetty-vt differs from them only by a mode they ignore.
+    /// The references agree and jetty-vt differs from them by a mode they ignore: without it, they agree or the
+    /// difference is intended.
     ReferenceGap,
     /// The references agree, their history is at its cap, the case narrows the grid, and jetty-vt differs only by
     /// holding more history: rows a reflow kept over the cap.

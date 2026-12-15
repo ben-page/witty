@@ -346,6 +346,23 @@ fn the_fuzz_report_labels_and_counts_every_class() {
 }
 
 #[test]
+fn a_fuzz_example_prints_the_note_of_a_lead_that_also_uses_a_gap_mode() {
+    let min = Case::bytes("random_1", 15, 4, b"\x1b[?47ho".to_vec());
+    let mut report = CaseReport {
+        name: "random_1".into(),
+        class: Class::Lead,
+        lines: vec!["attrs: x\n  more".into(), "color: y".into()],
+    };
+    let plain = "random_1  [attrs]  first: attrs: x\n      minimal (15x4): \\x1b[?47ho";
+    assert_eq!(fuzz::example(&min, &report), plain);
+    report.lines.push(gap::NOTE.into());
+    assert_eq!(
+        fuzz::example(&min, &report),
+        format!("{plain}\n      also uses modes the references ignore; differs without them")
+    );
+}
+
+#[test]
 fn real_engines_agree_on_plain_text() {
     let case = Case::bytes("plain", 10, 3, b"hello".to_vec());
     assert_eq!(compare(&case, &DEFAULT_ENGINES).class, Class::Agree);

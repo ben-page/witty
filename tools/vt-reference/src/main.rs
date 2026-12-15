@@ -7,10 +7,11 @@
 //!
 //! LIST names the engines to run: two or three of `jetty-vt`, `rio`, `alacritty`, comma-separated (default all three).
 //! A case is sorted as all agree (no line), jetty-vt differing from references that agree (a lead, listed first), the
-//! references differing, a reference gap (jetty-vt differs only by mode 47, 1047 or 1048, which the references ignore),
-//! or intended (after a narrowing, jetty-vt keeps rows over the references' full history). With one reference there is
-//! no "references agree" to test, so any difference a gap or a narrowing does not explain is a lead; with no jetty-vt
-//! there are no leads. A panic in an engine is a finding. A difference is a lead to judge, not a verdict.
+//! references differing, a reference gap (without modes 47, 1047 and 1048, which the references ignore, no difference
+//! or only an intended one remains), or intended (after a narrowing, jetty-vt keeps rows over the references' full
+//! history). With one reference there is no "references agree" to test, so any difference a gap or a narrowing does not
+//! explain is a lead; with no jetty-vt there are no leads. A panic in an engine is a finding. A difference is a lead to
+//! judge, not a verdict.
 //! - `conformance`        runs the conformance corpus on all three engines
 //! - `bench`              parse throughput on the bench payloads, every engine
 //! - `mem <alacritty|rio|jetty-vt>` RSS after 200,000 lines into 10,000 lines of scrollback at 103x28

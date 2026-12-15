@@ -6,6 +6,7 @@ use vt_diff::Case;
 use vt_diff::corpus;
 use vt_diff::fuzz::{show, shrink};
 
+use super::gap::NOTE;
 use super::{CaseReport, Class, compare};
 use crate::reference::EngineKind;
 
@@ -81,6 +82,28 @@ fn kind_of(report: &CaseReport) -> String {
         .to_owned()
 }
 
+/// A minimal reproducer as text: the first line of its report, the stream, and the note of a lead that has one.
+pub(super) fn example(min: &Case, report: &CaseReport) -> String {
+    let first = report
+        .lines
+        .first()
+        .and_then(|l| l.lines().next())
+        .unwrap_or_default();
+    let mut text = format!(
+        "{}  [{}]  first: {first}\n      minimal ({}x{}): {}",
+        min.name,
+        kind_of(report),
+        min.cols,
+        min.rows,
+        show(min)
+    );
+    if report.lines.last().is_some_and(|l| l == NOTE) {
+        text.push_str("\n      ");
+        text.push_str(NOTE);
+    }
+    text
+}
+
 /// What a trial must keep for a shrink to accept it: the class and the kind of the first difference.
 fn signature(case: &Case, engines: &[EngineKind]) -> (Class, String) {
     let report = compare(case, engines);
@@ -106,23 +129,8 @@ pub fn fuzz(engines: &[EngineKind], seed: u64, n: usize) -> FuzzReport {
         *count += 1;
         if *count <= EXAMPLES_PER_KIND {
             let min = shrink(&case, &|trial| signature(trial, engines) == found);
-            let first = compare(&min, engines);
-            let first_line = first
-                .lines
-                .first()
-                .and_then(|l| l.lines().next())
-                .unwrap_or_default();
-            report.examples.push((
-                found.0,
-                format!(
-                    "{}  [{}]  first: {first_line}\n      minimal ({}x{}): {}",
-                    min.name,
-                    found.1,
-                    min.cols,
-                    min.rows,
-                    show(&min)
-                ),
-            ));
+            let text = example(&min, &compare(&min, engines));
+            report.examples.push((found.0, text));
         }
     }
     report.examples.sort_by_key(|(class, _)| *class);
