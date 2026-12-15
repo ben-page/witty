@@ -36,7 +36,7 @@
 //! for a lane that is off. Every executor runs its jobs through the one catch ([`run_caught`]).
 //!
 //! The module has two children: `jobs` (what the window sends and gets back) and `worker_core` (running one
-//! job, with the facts cache).
+//! job, with the facts cache); `test_exec` holds the test executors and their constructors.
 
 use std::collections::HashMap;
 use std::panic::{AssertUnwindSafe, catch_unwind};
@@ -48,12 +48,16 @@ use jetty_platform::{Desktop, DesktopApp, ShellEditor};
 use jetty_preview::{FileFacts, FileReader};
 
 mod jobs;
+#[cfg(test)]
+mod test_exec;
 mod worker_core;
 
 use jobs::{Awaited, Lane, panic_error, prune_superseded};
 pub(super) use jobs::{
     Job, Open, OpenFailure, Origin, Reply, ScreenshotSaver, UpgradeHandle, WindowOpener,
 };
+#[cfg(test)]
+pub(super) use test_exec::HeldJobs;
 
 /// The worker's state and its jobs' work, without the thread.
 struct WorkerCore {
@@ -234,98 +238,6 @@ fn spawn_thread(
     }
 }
 
-/// Runs each job when it is sent, on the caller's thread (tests only). It catches a job's panic as the thread does,
-/// then gives every later job back: `None` once stopped.
-#[cfg(test)]
-struct InlineExecutor {
-    core: Option<WorkerCore>,
-    replies: Sender<Reply>,
-}
-
-#[cfg(test)]
-impl Executor for InlineExecutor {
-    fn run(&mut self, job: Job) -> Result<(), Job> {
-        let Some(core) = self.core.as_mut() else {
-            return Err(job);
-        };
-        let reply = match run_caught(core, job, Instant::now()) {
-            Ran::Answered(reply) => Some(reply),
-            Ran::Panicked(answer) => {
-                self.core = None;
-                answer
-            }
-        };
-        if let Some(reply) = reply {
-            let _ = self.replies.send(reply);
-        }
-        Ok(())
-    }
-}
-
-/// A held worker's state: its jobs wait until a test runs them (tests only). It catches a job's panic as the thread
-/// does: the jobs waiting are answered as not run, and every later job is given back (`core` is `None` once
-/// stopped).
-#[cfg(test)]
-struct Held {
-    core: Option<WorkerCore>,
-    replies: Sender<Reply>,
-    jobs: std::collections::VecDeque<Job>,
-}
-
-/// The jobs of a [`LinkWorker::held`] worker, run when the test says (tests only): a worker that is busy, or stuck.
-#[cfg(test)]
-#[derive(Clone)]
-pub(super) struct HeldJobs(Arc<std::sync::Mutex<Held>>);
-
-#[cfg(test)]
-impl HeldJobs {
-    /// Jobs held for `core`, answered on `replies`.
-    fn new(core: WorkerCore, replies: Sender<Reply>) -> Self {
-        Self(Arc::new(Mutex::new(Held {
-            core: Some(core),
-            replies,
-            jobs: std::collections::VecDeque::new(),
-        })))
-    }
-
-    /// Runs the oldest job waiting, as the worker would now; whether one waited.
-    pub(super) fn run_next(&self) -> bool {
-        let Ok(mut held) = self.0.lock() else {
-            return false;
-        };
-        let held = &mut *held;
-        let (Some(core), Some(job)) = (held.core.as_mut(), held.jobs.pop_front()) else {
-            return false;
-        };
-        match run_caught(core, job, Instant::now()) {
-            Ran::Answered(reply) => {
-                let _ = held.replies.send(reply);
-            }
-            Ran::Panicked(answer) => {
-                held.core = None;
-                let unrun = held.jobs.drain(..).filter_map(|job| Reply::not_run(&job));
-                for reply in answer.into_iter().chain(unrun) {
-                    let _ = held.replies.send(reply);
-                }
-            }
-        }
-        true
-    }
-}
-
-#[cfg(test)]
-impl Executor for HeldJobs {
-    fn run(&mut self, job: Job) -> Result<(), Job> {
-        match self.0.lock() {
-            Ok(mut held) if held.core.is_some() => {
-                held.jobs.push_back(job);
-                Ok(())
-            }
-            Ok(_) | Err(_) => Err(job),
-        }
-    }
-}
-
 /// The window's handle on the worker; see the module docs.
 pub(super) struct LinkWorker {
     /// The `Links` lane's executor. `None`: it does not run (it did not start, or stopped): its file checks are
@@ -385,81 +297,6 @@ impl LinkWorker {
                 spawn_thread("jetty-launch", launch_core, replies, launch_wake)
             }),
         )
-    }
-
-    /// A worker that runs each job when it is sent, on the caller's thread (tests only). Each lane has its own
-    /// executor and core, as each thread does.
-    #[cfg(test)]
-    pub(super) fn inline(files: Arc<dyn FileReader>, desktop: Arc<dyn Desktop>) -> Self {
-        Self::inline_with(files, desktop, false)
-    }
-
-    /// An [`inline`](Self::inline) worker that asks the login shell for an editor (tests only).
-    #[cfg(test)]
-    pub(super) fn inline_asking_login_shell(
-        files: Arc<dyn FileReader>,
-        desktop: Arc<dyn Desktop>,
-    ) -> Self {
-        Self::inline_with(files, desktop, true)
-    }
-
-    #[cfg(test)]
-    fn inline_with(
-        files: Arc<dyn FileReader>,
-        desktop: Arc<dyn Desktop>,
-        ask_login_shell: bool,
-    ) -> Self {
-        let launch_core = WorkerCore::new(Arc::clone(&files), Arc::clone(&desktop), false);
-        let links_core = WorkerCore::new(files, desktop, ask_login_shell);
-        Self::new(
-            Box::new(|replies| {
-                Some(Box::new(InlineExecutor {
-                    core: Some(links_core),
-                    replies,
-                }))
-            }),
-            Box::new(|replies| {
-                Some(Box::new(InlineExecutor {
-                    core: Some(launch_core),
-                    replies,
-                }))
-            }),
-        )
-    }
-
-    /// A worker whose jobs, of both lanes, wait in one queue until the test runs them through the returned
-    /// [`HeldJobs`], oldest first (tests only). The lanes share one core, so a job that panics stops both; see
-    /// [`held_apart`](Self::held_apart) for a worker whose lanes stop apart, as the threads do.
-    #[cfg(test)]
-    pub(super) fn held(files: Arc<dyn FileReader>, desktop: Arc<dyn Desktop>) -> (Self, HeldJobs) {
-        let (not_run, replies) = unbounded();
-        let held = HeldJobs::new(WorkerCore::new(files, desktop, false), not_run.clone());
-        let worker = Self {
-            links: Some(Box::new(held.clone())),
-            launch: Some(Box::new(held.clone())),
-            replies,
-            not_run,
-        };
-        (worker, held)
-    }
-
-    /// A [`held`](Self::held) worker with a queue per lane: the `Links` jobs', then the `Launch` jobs' (tests only).
-    #[cfg(test)]
-    pub(super) fn held_apart(
-        files: Arc<dyn FileReader>,
-        desktop: Arc<dyn Desktop>,
-    ) -> (Self, HeldJobs, HeldJobs) {
-        let (not_run, replies) = unbounded();
-        let launch_core = WorkerCore::new(Arc::clone(&files), Arc::clone(&desktop), false);
-        let links = HeldJobs::new(WorkerCore::new(files, desktop, false), not_run.clone());
-        let launch = HeldJobs::new(launch_core, not_run.clone());
-        let worker = Self {
-            links: Some(Box::new(links.clone())),
-            launch: Some(Box::new(launch.clone())),
-            replies,
-            not_run,
-        };
-        (worker, links, launch)
     }
 
     /// Hands `job` to its lane's executor; its reply comes from [`try_recv`](Self::try_recv). With the lane not
