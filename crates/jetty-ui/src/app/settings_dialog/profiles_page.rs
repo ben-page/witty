@@ -30,7 +30,7 @@ use super::draw::{RADIUS, TITLE_PT};
 use super::editors::{DOWN, UP, list_button};
 use super::page::{PaneOutcome, SCROLL_GUTTER, SMALL_PT, page_title};
 use super::prompt::{error_colour, read_only_notice};
-use super::row_look::{DOT_R, DOT_W};
+use super::row_look::{DOT_GAP, DOT_W, changed_dot};
 use super::{SettingsDialog, profile_page};
 use crate::chrome::{ChromeColors, EDGE_W};
 use crate::settings_dialog::list_op::ListOp;
@@ -139,7 +139,7 @@ fn list(
             }
             ui.add_space(8.0);
             ui.horizontal(|ui| {
-                ui.add_space(DOT_W + 6.0);
+                ui.add_space(DOT_W + DOT_GAP);
                 did.add = ui.add_enabled(editable, Button::new(ADD)).clicked();
             });
         });
@@ -157,7 +157,7 @@ fn notes<'a>(ui: &mut Ui, notes: impl Iterator<Item = &'a str>, chrome: &ChromeC
     let colour = error_colour(chrome.dark);
     for note in notes {
         ui.horizontal_top(|ui| {
-            ui.add_space(DOT_W + 6.0);
+            ui.add_space(DOT_W + DOT_GAP);
             ui.add(Label::new(RichText::new(note).size(SMALL_PT).color(colour)).wrap());
         });
     }
@@ -187,12 +187,8 @@ struct Row<'a> {
 fn profile_row(ui: &mut Ui, row: &Row<'_>, chrome: &ChromeColors, did: &mut ListDid) {
     let line = ui.text_style_height(&TextStyle::Body);
     ui.horizontal(|ui| {
-        ui.spacing_mut().item_spacing.x = 6.0;
-        let (dot, _) = ui.allocate_exact_size(vec2(DOT_W, line), Sense::hover());
-        if row.marked {
-            ui.painter()
-                .circle_filled(dot.center(), DOT_R, chrome.strong);
-        }
+        ui.spacing_mut().item_spacing.x = DOT_GAP;
+        changed_dot(ui, line, row.marked, chrome);
         Frame::new()
             .fill(chrome.field)
             .stroke(Stroke::new(EDGE_W, chrome.field_edge))
@@ -352,7 +348,7 @@ fn profile_page(
         .map_or("", |p| p.name.as_str());
     let back = ui
         .horizontal(|ui| {
-            ui.add_space(DOT_W + 6.0);
+            ui.add_space(DOT_W + DOT_GAP);
             let back = ui.link(RichText::new(BACK).size(TITLE_PT)).clicked();
             ui.add_space(8.0);
             ui.style_mut().wrap_mode = Some(TextWrapMode::Truncate);

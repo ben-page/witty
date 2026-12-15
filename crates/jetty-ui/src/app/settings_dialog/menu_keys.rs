@@ -11,7 +11,7 @@ use jetty_config::{Entry, SettingValue, Settings};
 
 use super::SettingsDialog;
 use super::recorder::question_line;
-use super::row_look::DOT_W;
+use super::row_look::{DOT_GAP, DOT_W};
 use crate::chrome::ChromeColors;
 use crate::settings_dialog::draft::Draft;
 use crate::settings_dialog::shortcuts::{
@@ -90,7 +90,7 @@ impl MenuKeys {
         let text = question_text(q, base);
         ui.add_space(4.0);
         ui.horizontal_top(|ui| {
-            ui.add_space(DOT_W + 6.0);
+            ui.add_space(DOT_W + DOT_GAP);
             if let Some(yes) = ui
                 .vertical(|ui| question_line(ui, &text, CLEAR, chrome))
                 .inner

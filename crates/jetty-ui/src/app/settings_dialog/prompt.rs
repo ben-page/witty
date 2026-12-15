@@ -6,7 +6,7 @@
 use egui::{Align, Color32, Label, Layout, RichText, Ui, vec2};
 
 use super::draw::TITLE_PT;
-use super::row_look::DOT_W;
+use super::row_look::{DOT_GAP, DOT_W};
 use crate::chrome::ChromeColors;
 use crate::settings_state::SettingsFileError;
 
@@ -16,7 +16,7 @@ use crate::settings_state::SettingsFileError;
 /// font size. Whether the button was clicked.
 pub(super) fn read_only_notice(ui: &mut Ui, line: &str, chrome: &ChromeColors) -> bool {
     ui.horizontal_top(|ui| {
-        ui.add_space(DOT_W + 6.0);
+        ui.add_space(DOT_W + DOT_GAP);
         let text = RichText::new(line).color(error_colour(chrome.dark));
         line_with_buttons(ui, text, |ui| ui.button("Open config.toml").clicked())
     })

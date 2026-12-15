@@ -175,7 +175,7 @@ fn close_unshown_question(d: &mut SettingsDialog, searching: bool, locked: bool)
 /// A page's title, in line with the row labels, after the dot column.
 pub(super) fn page_title(ui: &mut Ui, c: Category, chrome: &ChromeColors) {
     ui.horizontal(|ui| {
-        ui.add_space(DOT_W + 6.0);
+        ui.add_space(DOT_W + DOT_GAP);
         ui.label(RichText::new(c.label()).size(TITLE_PT).color(chrome.strong));
     });
     ui.add_space(4.0);
@@ -187,7 +187,7 @@ fn page_link(ui: &mut Ui, c: Category) -> bool {
     ui.add_space(ROW_PAD);
     let clicked = ui
         .horizontal(|ui| {
-            ui.add_space(DOT_W + 6.0);
+            ui.add_space(DOT_W + DOT_GAP);
             ui.link(format!("Open the {} page", c.label())).clicked()
         })
         .inner;

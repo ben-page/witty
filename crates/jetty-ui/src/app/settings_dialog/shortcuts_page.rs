@@ -70,7 +70,7 @@ pub(super) fn shortcuts_page(
     }
     ui.add_space(4.0);
     ui.horizontal(|ui| {
-        ui.add_space(DOT_W + 6.0);
+        ui.add_space(DOT_W + DOT_GAP);
         ui.add(
             TextEdit::singleline(&mut d.shortcut_filter)
                 .id_salt("jetty-settings-shortcut-filter")
@@ -200,7 +200,7 @@ fn rows(ui: &mut Ui, d: &mut SettingsDialog, editable: bool, chrome: &ChromeColo
     if !any {
         ui.add_space(GROUP_GAP);
         ui.horizontal(|ui| {
-            ui.add_space(DOT_W + 6.0);
+            ui.add_space(DOT_W + DOT_GAP);
             ui.label(RichText::new("No shortcuts match.").color(chrome.dim));
         });
     }
@@ -335,7 +335,7 @@ fn profile_rows(
 fn heading(ui: &mut Ui, title: &str, chrome: &ChromeColors) {
     ui.add_space(GROUP_GAP);
     ui.horizontal(|ui| {
-        ui.add_space(DOT_W + 6.0);
+        ui.add_space(DOT_W + DOT_GAP);
         ui.label(RichText::new(title).size(SMALL_PT).color(chrome.dim));
     });
 }
