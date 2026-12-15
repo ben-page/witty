@@ -82,7 +82,7 @@ fn expected_steps() -> Vec<SpecStep> {
         SpecStep::Query {
             query: Query::Search {
                 pattern: "ab".into(),
-                from: cell(0, 0),
+                from: SearchStart::At(cell(0, 0)),
                 backward: true,
                 regex: true,
                 case: CaseMode::Insensitive,
@@ -92,7 +92,7 @@ fn expected_steps() -> Vec<SpecStep> {
         SpecStep::Query {
             query: Query::Search {
                 pattern: "zz".into(),
-                from: At::Mark("b".into()),
+                from: SearchStart::At(At::Mark("b".into())),
                 backward: false,
                 regex: false,
                 case: CaseMode::Smart,
@@ -214,4 +214,72 @@ fn a_query_step_alone_satisfies_expect() {
     let query = r"{ text = { from = [0, 0], to = [0, 1] }, result = '' }";
     assert!(parse_file("t.toml", &doc("", query, "")).is_ok());
     assert!(err_message(parse_file("t.toml", &doc("", "{ bytes = 'a' }", ""))).contains("expect"));
+}
+
+/// The `from` of the only step of `steps`, a search.
+fn search_from(steps: &str) -> SearchStart {
+    let case = parse_one(&doc("", steps, "cursor = [0, 0]"));
+    match case.steps.last() {
+        Some(SpecStep::Query {
+            query: Query::Search { from, .. },
+            ..
+        }) => from.clone(),
+        other => panic!("expected a search step, got {other:?}"),
+    }
+}
+
+#[test]
+fn a_search_starts_at_the_edge_or_past_a_row() {
+    let search = |from: &str| {
+        format!(r#"{{ search = {{ pattern = "a", from = {from} }}, result = "none" }}"#)
+    };
+    assert_eq!(search_from(&search("{ edge = true }")), SearchStart::Edge);
+    assert_eq!(search_from(&search("{ past = 3 }")), SearchStart::Past(3));
+    assert_eq!(search_from(&search("{ past = -2 }")), SearchStart::Past(-2));
+    assert_eq!(
+        search_from(&search("[1, 2]")),
+        SearchStart::At(At::Cell(1, 2))
+    );
+    // A mark named `edge` is still a mark: only a table names the edge.
+    let marked = format!(
+        r#"{{ mark = "edge", at = [0, 1] }}, {}"#,
+        search(r#""edge""#)
+    );
+    assert_eq!(
+        search_from(&marked),
+        SearchStart::At(At::Mark("edge".into()))
+    );
+}
+
+#[test]
+fn a_bad_search_start_table_names_the_four_forms() {
+    for from in [
+        "{ edge = false }",
+        "{ edge = 1 }",
+        "{ past = 0, edge = true }",
+        "{ near = 0 }",
+        "{}",
+        r#"{ past = "a" }"#,
+    ] {
+        let step = format!(r#"{{ search = {{ pattern = "a", from = {from} }}, result = "none" }}"#);
+        let message = err_message(parse_file("t.toml", &doc("", &step, "cursor = [0, 0]")));
+        for form in ["[row, col]", "mark", "edge = true", "past = <row>"] {
+            assert!(message.contains(form), "{from}: {message}");
+        }
+    }
+}
+
+#[test]
+fn only_a_search_takes_an_edge() {
+    for step in [
+        "{ text = { from = { edge = true }, to = [0, 1] }, result = '' }",
+        r#"{ span = { kind = "word", at = { past = 0 } }, result = [[0, 0], [0, 0]] }"#,
+        "{ prompt = { from = { edge = true } }, result = \"none\" }",
+        "{ command_output = { at = { past = 0 } }, result = \"none\" }",
+    ] {
+        assert!(
+            parse_file("t.toml", &doc("", step, "cursor = [0, 0]")).is_err(),
+            "{step}"
+        );
+    }
 }

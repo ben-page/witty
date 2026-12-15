@@ -206,9 +206,11 @@ impl EngineUnderTest for JettyVtUnderTest {
 
 #[cfg(test)]
 mod tests {
-    use jetty_vt::{Config, Size};
+    use jetty_vt::{CaseMode, Config, Size};
 
+    use super::query::answer;
     use super::{Engine, JettyVt};
+    use crate::spec::{Query, QueryResult, SearchStart};
 
     fn run(mut engine: JettyVt) -> Vec<Vec<String>> {
         engine.feed(b"ab");
@@ -229,5 +231,37 @@ mod tests {
         assert_eq!(by_new, by_config);
         assert_eq!(by_new.len(), 2);
         assert_eq!(by_new[0][..2], ["a", "b"]);
+    }
+
+    /// The answer to a search from `from` through the adapter.
+    fn search(
+        engine: &JettyVt,
+        from: SearchStart,
+        backward: bool,
+        pattern: &str,
+    ) -> Option<QueryResult> {
+        answer(
+            engine,
+            &Query::Search {
+                pattern: pattern.into(),
+                from,
+                backward,
+                regex: false,
+                case: CaseMode::Sensitive,
+            },
+        )
+    }
+
+    #[test]
+    fn past_a_wrapped_row_is_not_a_start() {
+        let mut wrapped = JettyVt::new(5, 2, 10);
+        wrapped.feed(b"abcdefg");
+        assert_eq!(search(&wrapped, SearchStart::Past(0), true, "e"), None);
+        let mut plain = JettyVt::new(5, 2, 10);
+        plain.feed(b"abcde");
+        assert_eq!(
+            search(&plain, SearchStart::Past(0), true, "e"),
+            Some(QueryResult::Range((0, 4), (0, 4)))
+        );
     }
 }

@@ -21,7 +21,7 @@ pub use expect::{
     CellExpect, DamageExpect, Expect, KindExpect, ModeName, ModesExpect, OutputExpect,
     PositionExpect, ViewportExpect, cursor_shape_name, mode_names, modify_other_keys_level,
 };
-pub use query::{At, Query, QueryResult};
+pub use query::{At, Query, QueryResult, SearchStart};
 pub use steps::{SpecStep, ViewportScroll};
 
 /// The file, in a case directory, that lists the cases each engine is known to fail.

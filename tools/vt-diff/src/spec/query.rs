@@ -18,6 +18,17 @@ pub enum At {
     Mark(String),
 }
 
+/// Where a search starts: a position, the active screen's edge, or one past a row's last cell.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum SearchStart {
+    /// A cell or a mark: the search excludes it.
+    At(At),
+    /// Past the row's last cell, for a row that ends its line. Written `{ past = <row> }`.
+    Past(i64),
+    /// Outside the active screen's text, so nothing is excluded. Written `{ edge = true }`.
+    Edge,
+}
+
 /// A question about the terminal's text.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Query {
@@ -35,7 +46,7 @@ pub enum Query {
         /// The pattern.
         pattern: String,
         /// Where the search starts.
-        from: At,
+        from: SearchStart,
         /// Search toward older text.
         backward: bool,
         /// The pattern is a regular expression.
@@ -152,6 +163,19 @@ fn at(value: &Value, marks: &BTreeSet<String>) -> Result<At, String> {
     }
 }
 
+/// A search's start: a position or mark as `at` reads it, `{ edge = true }` or `{ past = <row> }`.
+fn search_start(value: &Value, marks: &BTreeSet<String>) -> Result<SearchStart, String> {
+    let Value::Table(table) = value else {
+        return at(value, marks).map(SearchStart::At);
+    };
+    let forms = "a search start is [row, col], a mark name, { edge = true } or { past = <row> }";
+    match (table.len(), table.get("edge"), table.get("past")) {
+        (1, Some(Value::Boolean(true)), _) => Ok(SearchStart::Edge),
+        (1, _, Some(Value::Integer(row))) => Ok(SearchStart::Past(*row)),
+        _ => Err(format!("{forms}, not {value}")),
+    }
+}
+
 pub(super) fn parse(step: RawQuery, marks: &BTreeSet<String>) -> Result<SpecStep, String> {
     let Some(result) = step.result else {
         return Err("a query needs a result".to_owned());
@@ -165,7 +189,7 @@ pub(super) fn parse(step: RawQuery, marks: &BTreeSet<String>) -> Result<SpecStep
     } else if let Some(s) = step.search {
         Query::Search {
             pattern: s.pattern,
-            from: at(&s.from, marks)?,
+            from: search_start(&s.from, marks)?,
             backward: s.backward,
             regex: s.regex,
             case: s.case.map_or(Ok(CaseMode::Smart), |c| {

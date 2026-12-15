@@ -146,3 +146,60 @@ sources = [
   "jetty-vt design (git show 68540ac:docs/superpowers/specs/2026-12-07-jetty-vt-engine-design.md), 5.4 Search: \"forward and backward over scrollback and screen with `regex-automata`, matching across soft wraps and wide characters\"",
   "jetty-vt inventory (docs/engineering/vt-inventory.md), Occupied line length: \"Last non-blank cell, full width if soft-wrapped\"",
 ]
+
+[[case]]
+name = "search_backward_from_past_a_rows_last_cell_finds_that_cell"
+covers = ["Regex search over scrollback"]
+size = [10, 2]
+steps = [ { bytes = 'abcdefghix' }, { search = { pattern = "x", from = { past = 0 }, backward = true, case = "sensitive" }, result = [[0, 9], [0, 9]] }, { search = { pattern = "x", from = [0, 9], backward = true, case = "sensitive" }, result = "none" } ]
+principle = 4
+sources = [
+  "jetty-vt.md (docs/engineering/jetty-vt.md), Queries and shell marks, Rulings: \"a `from` past its row's last cell excludes nothing there, and `SearchFrom::Edge` starts outside the text\"",
+  "jetty-vt design (git show 68540ac:docs/superpowers/specs/2026-12-07-jetty-vt-engine-design.md), 5.4 Search: \"forward and backward over scrollback and screen with `regex-automata`, matching across soft wraps and wide characters\"",
+]
+
+[[case]]
+name = "search_forward_from_past_a_wide_char_at_a_rows_end_starts_on_the_next_line"
+covers = ["Regex search over scrollback"]
+size = [10, 2]
+steps = [ { bytes = 'abcdefgh中\r\n中' }, { search = { pattern = "中", from = { past = 0 }, case = "sensitive" }, result = [[1, 0], [1, 1]] } ]
+principle = 4
+sources = [
+  "jetty-vt.md (docs/engineering/jetty-vt.md), Queries and shell marks, Rulings: \"a `from` past its row's last cell excludes nothing there, and `SearchFrom::Edge` starts outside the text\"",
+  "jetty-vt design (git show 68540ac:docs/superpowers/specs/2026-12-07-jetty-vt-engine-design.md), 5.4 Search: \"forward and backward over scrollback and screen with `regex-automata`, matching across soft wraps and wide characters\"",
+]
+
+[[case]]
+name = "search_forward_from_the_edge_finds_the_oldest_cell"
+covers = ["Regex search over scrollback"]
+size = [5, 2]
+config = { scrollback = 3 }
+steps = [ { bytes = 'q\r\nxa\r\nb\r\nxc\r\nd\r\ne' }, { search = { pattern = "x", from = { edge = true }, case = "sensitive" }, result = [[-3, 0], [-3, 0]] } ]
+principle = 4
+sources = [
+  "jetty-vt.md (docs/engineering/jetty-vt.md), Queries and shell marks, Rulings: \"a `from` past its row's last cell excludes nothing there, and `SearchFrom::Edge` starts outside the text\"",
+  "jetty-vt design (git show 68540ac:docs/superpowers/specs/2026-12-07-jetty-vt-engine-design.md), 5.4 Search: \"forward and backward over scrollback and screen with `regex-automata`, matching across soft wraps and wide characters\"",
+]
+
+[[case]]
+name = "search_backward_from_the_edge_finds_the_newest_cell"
+covers = ["Regex search over scrollback"]
+size = [5, 2]
+steps = [ { bytes = 'ab\r\ncdefx' }, { search = { pattern = "x", from = { edge = true }, backward = true, case = "sensitive" }, result = [[1, 4], [1, 4]] } ]
+principle = 4
+sources = [
+  "jetty-vt.md (docs/engineering/jetty-vt.md), Queries and shell marks, Rulings: \"a `from` past its row's last cell excludes nothing there, and `SearchFrom::Edge` starts outside the text\"",
+  "jetty-vt design (git show 68540ac:docs/superpowers/specs/2026-12-07-jetty-vt-engine-design.md), 5.4 Search: \"forward and backward over scrollback and screen with `regex-automata`, matching across soft wraps and wide characters\"",
+]
+
+[[case]]
+name = "search_from_the_edge_on_a_one_column_screen"
+covers = ["Regex search over scrollback"]
+size = [1, 2]
+config = { scrollback = 3 }
+steps = [ { bytes = 'q\r\nx\r\na\r\nb\r\nc\r\nd' }, { search = { pattern = "x", from = { edge = true }, case = "sensitive" }, result = [[-3, 0], [-3, 0]] } ]
+principle = 4
+sources = [
+  "jetty-vt.md (docs/engineering/jetty-vt.md), Queries and shell marks, Rulings: \"a `from` past its row's last cell excludes nothing there, and `SearchFrom::Edge` starts outside the text\"",
+  "jetty-vt design (git show 68540ac:docs/superpowers/specs/2026-12-07-jetty-vt-engine-design.md), 5.4 Search: \"forward and backward over scrollback and screen with `regex-automata`, matching across soft wraps and wide characters\"",
+]
