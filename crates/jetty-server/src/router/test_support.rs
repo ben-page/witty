@@ -578,6 +578,31 @@ impl TerminalKeeper for OrphanKeeper {
     }
 }
 
+/// Everything `f` logs on this thread, one line per event.
+pub(crate) fn capture_logs(f: impl FnOnce()) -> String {
+    #[derive(Clone, Default)]
+    struct Buf(Arc<parking_lot::Mutex<Vec<u8>>>);
+    impl io::Write for Buf {
+        fn write(&mut self, b: &[u8]) -> io::Result<usize> {
+            self.0.lock().extend_from_slice(b);
+            Ok(b.len())
+        }
+        fn flush(&mut self) -> io::Result<()> {
+            Ok(())
+        }
+    }
+    let buf = Buf::default();
+    let sink = buf.clone();
+    let subscriber = tracing_subscriber::fmt()
+        .with_max_level(tracing::Level::DEBUG)
+        .with_ansi(false)
+        .with_writer(move || sink.clone())
+        .finish();
+    tracing::subscriber::with_default(subscriber, f);
+    let bytes = buf.0.lock().clone();
+    String::from_utf8(bytes).expect("utf8")
+}
+
 /// Orphan `id` of program `pid`, as the keeper hands one over after the take: stand-in descriptors (a scripted
 /// terminal opens no PTY), and the sender of its exit code (kept unused by a test in which the program runs on).
 pub(crate) fn late(id: TerminalId, pid: u32) -> (Orphan, Sender<Option<i32>>) {

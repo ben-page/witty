@@ -323,12 +323,10 @@ impl Router {
 
 #[cfg(test)]
 mod tests {
-    use std::io;
-    use std::sync::{Arc, Mutex};
-
     use jetty_protocol::{LaunchSpec, WireText};
 
     use super::model_launch;
+    use crate::router::test_support::capture_logs;
 
     #[test]
     fn an_invalid_agent_id_is_logged_escaped() {
@@ -341,30 +339,5 @@ mod tests {
         assert_eq!(launch.map(|l| l.agent), Some(None), "{log}");
         assert!(log.contains(r"Bad\u{1b}[31m"), "{log}");
         assert!(!log.contains('\u{1b}'), "{log:?}");
-    }
-
-    /// Everything `f` logs on this thread, one line per event.
-    fn capture_logs(f: impl FnOnce()) -> String {
-        #[derive(Clone, Default)]
-        struct Buf(Arc<Mutex<Vec<u8>>>);
-        impl io::Write for Buf {
-            fn write(&mut self, b: &[u8]) -> io::Result<usize> {
-                self.0.lock().expect("buf").extend_from_slice(b);
-                Ok(b.len())
-            }
-            fn flush(&mut self) -> io::Result<()> {
-                Ok(())
-            }
-        }
-        let buf = Buf::default();
-        let sink = buf.clone();
-        let subscriber = tracing_subscriber::fmt()
-            .with_max_level(tracing::Level::DEBUG)
-            .with_ansi(false)
-            .with_writer(move || sink.clone())
-            .finish();
-        tracing::subscriber::with_default(subscriber, f);
-        let bytes = buf.0.lock().expect("buf").clone();
-        String::from_utf8(bytes).expect("utf8")
     }
 }

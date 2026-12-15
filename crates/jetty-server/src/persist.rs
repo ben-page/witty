@@ -206,7 +206,7 @@ mod tests {
     use jetty_core::{SavedWorkspace, SessionId, StoreError, UnixSeconds};
 
     use super::*;
-    use crate::router::test_support::LIVENESS;
+    use crate::router::test_support::{LIVENESS, capture_logs};
 
     type Seen = Arc<Mutex<Vec<Vec<SessionRecord>>>>;
 
@@ -477,30 +477,5 @@ mod tests {
         });
         assert_eq!(log.matches("WARN").count(), 1, "{log}");
         assert_eq!(log.matches("DEBUG").count(), 1, "{log}");
-    }
-
-    /// Everything `f` logs on this thread, one line per event.
-    fn capture_logs(f: impl FnOnce()) -> String {
-        #[derive(Clone, Default)]
-        struct Buf(Arc<Mutex<Vec<u8>>>);
-        impl std::io::Write for Buf {
-            fn write(&mut self, b: &[u8]) -> io::Result<usize> {
-                self.0.lock().expect("buf").extend_from_slice(b);
-                Ok(b.len())
-            }
-            fn flush(&mut self) -> io::Result<()> {
-                Ok(())
-            }
-        }
-        let buf = Buf::default();
-        let sink = buf.clone();
-        let subscriber = tracing_subscriber::fmt()
-            .with_max_level(tracing::Level::DEBUG)
-            .with_ansi(false)
-            .with_writer(move || sink.clone())
-            .finish();
-        tracing::subscriber::with_default(subscriber, f);
-        let bytes = buf.0.lock().expect("buf").clone();
-        String::from_utf8(bytes).expect("utf8")
     }
 }
