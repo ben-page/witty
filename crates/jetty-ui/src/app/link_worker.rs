@@ -3,21 +3,20 @@
 //!
 //! - `jetty-links` checks and sniffs the files a hover asks about (through a [`FileReader`], cached by path for
 //!   [`FACTS_TTL`](worker_core::FACTS_TTL)), names the desktop's apps (through a [`Desktop`]: the default `text/plain`
-//!   app and a media type's default app, each asked again after [`APPS_TTL`](worker_core::APPS_TTL)), checks whether
-//!   the desktop opener may get a media file, or a text file when the window asks (cached with the facts), and saves
-//!   the `--screenshot` image. Before any job it may ask the login shell for `$VISUAL` and `$EDITOR`, and a file check
-//!   on a slow mount holds the jobs behind it.
-//! - `jetty-open` runs the opens ([`Job::Open`]): their file re-check and their `Desktop` calls. It has its own core
-//!   and never asks the login shell, so an open waits behind neither a hover's file check nor the shell. It waits
-//!   behind an earlier open, in the order sent; only an open whose own file sits on a hung mount holds the opens
-//!   after it.
+//!   app and a media type's default app, each asked again after [`APPS_TTL`](worker_core::APPS_TTL)), and checks
+//!   whether the desktop opener may get a media file, or a text file when the window asks (cached with the facts).
+//!   Before any job it may ask the login shell for `$VISUAL` and `$EDITOR`, and a file check on a slow mount holds
+//!   the checks behind it.
+//! - `jetty-open` runs the opens ([`Job::Open`]: their file re-check and their `Desktop` calls) and saves the
+//!   `--screenshot` image ([`Job::SaveScreenshot`]). It has its own core and never asks the login shell, so neither
+//!   waits behind a hover's file check nor the shell. Its jobs wait behind each other, in the order sent; only an open
+//!   whose own file sits on a hung mount holds the jobs after it.
 //! - `jetty-launch` runs the jobs that start or become a process: a new window's process ([`Job::Launch`]) and an
 //!   upgrade's relaunch ([`Job::Relaunch`]). So neither waits behind the login shell or a file check, and one thread
 //!   keeps them in the order sent.
 //!
-//! Jobs on different threads are not ordered against each other: a relaunch can overtake an open still waiting on
-//! `jetty-open` or a screenshot save still waiting on `jetty-links`, and its `exec` then ends the window before they
-//! run.
+//! Jobs on different threads are not ordered against each other: a relaunch can overtake an open or a screenshot
+//! save still waiting on `jetty-open`, and its `exec` then ends the window before they run.
 //!
 //! The window sends jobs and drains [`Reply`]s each frame, from the one channel every thread answers on; each thread
 //! wakes the window after each reply. Opening a link or the user guides is a [`Job::Open`], and its outcome comes back
@@ -261,11 +260,11 @@ fn spawn_thread(
 /// The window's handle on the worker; see the module docs.
 pub(super) struct LinkWorker {
     /// The `Links` lane's executor. `None`: it does not run (it did not start, or stopped): its file checks are
-    /// dropped (file links never hover), and its other jobs fail.
+    /// dropped (file links never hover).
     links: Option<Box<dyn Executor>>,
-    /// The `Launch` lane's executor; `None` as for `links`.
+    /// The `Launch` lane's executor; `None` as for `links`, but its launches and relaunches fail.
     launch: Option<Box<dyn Executor>>,
-    /// The `Open` lane's executor; `None` as for `links`, but its opens fail.
+    /// The `Open` lane's executor; `None` as for `links`, but its opens and screenshot saves fail.
     open: Option<Box<dyn Executor>>,
     replies: Receiver<Reply>,
     /// Answers a job no executor runs (an open's, a relaunch's, a launch's or a screenshot save's failure), so the
@@ -298,8 +297,8 @@ impl LinkWorker {
 
     /// Starts the worker's three threads, `jetty-links`, `jetty-launch` and `jetty-open`; `wake` runs after each
     /// reply (a repaint request). A thread that cannot start leaves its lane off (logged): with no `jetty-links`,
-    /// file links never hover and screenshot saves fail; with no `jetty-launch`, launches and relaunches fail; with
-    /// no `jetty-open`, opens fail.
+    /// file links never hover; with no `jetty-launch`, launches and relaunches fail; with no `jetty-open`, opens and
+    /// screenshot saves fail.
     ///
     /// With `ask_login_shell` (the window's own environment has neither `$VISUAL` nor `$EDITOR`),
     /// `jetty-links` first asks the login shell for them ([`Desktop::login_shell_editor`]), and text

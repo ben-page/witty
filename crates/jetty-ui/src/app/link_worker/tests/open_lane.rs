@@ -8,9 +8,9 @@ use super::*;
 
 /// A file reader whose `facts` for `/hung/x` waits for the test's word (at most 30 s), as a check on a hung mount
 /// does; every other path answers from `inner`.
-struct GatedFiles {
-    inner: Arc<FakeFiles>,
-    gate: Receiver<()>,
+pub(super) struct GatedFiles {
+    pub(super) inner: Arc<FakeFiles>,
+    pub(super) gate: Receiver<()>,
 }
 
 impl FileReader for GatedFiles {

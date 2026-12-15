@@ -222,8 +222,8 @@ impl Job {
     /// Which of the worker's threads runs it.
     pub(super) fn lane(&self) -> Lane {
         match self {
-            Self::Facts { .. } | Self::SaveScreenshot { .. } => Lane::Links,
-            Self::Open { .. } => Lane::Open,
+            Self::Facts { .. } => Lane::Links,
+            Self::Open { .. } | Self::SaveScreenshot { .. } => Lane::Open,
             Self::Launch { .. } | Self::Relaunch { .. } => Lane::Launch,
         }
     }
@@ -232,10 +232,10 @@ impl Job {
 /// Which of the link worker's three threads runs a job ([`Job::lane`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Lane {
-    /// `jetty-links`: the hover's file checks and the screenshot save, after the login shell's answer.
+    /// `jetty-links`: the hover's file checks, after the login shell's answer.
     Links,
-    /// `jetty-open`: the opens, with their file re-check and their desktop calls, so none waits behind a file check
-    /// or the login shell.
+    /// `jetty-open`: the opens, with their file re-check and their desktop calls, and the screenshot save, so none
+    /// waits behind a hover's file check or the login shell.
     Open,
     /// `jetty-launch`: the jobs that start or become a process (a launch, a relaunch), in the order sent.
     Launch,

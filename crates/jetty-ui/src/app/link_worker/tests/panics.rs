@@ -6,7 +6,7 @@ use super::open_lane::opened_ok;
 use super::panic_message::launch_failed;
 use super::relaunch::{RelaunchRecorder, a_relaunch, relaunch_failed, relaunch_job};
 use super::screenshot::{SaveRecorder, save_job};
-use super::threads::launched;
+use super::threads::{launched, waking};
 use super::*;
 
 // A job that panics (#542).
@@ -198,14 +198,12 @@ fn a_file_check_that_panics_needs_no_answer_and_stops_its_lane() {
     let mut worker = LinkWorker::inline(Arc::new(PanickingFiles), Arc::new(FakeDesktop::default()));
     worker.send(facts_job("/a.txt"));
     assert_eq!(worker.try_recv(), None, "a file check needs no answer");
-    let save = SaveRecorder::working();
-    worker.send(save_job(&save));
+    worker.send(facts_job("/a.txt"));
+    assert!(worker.links.is_none(), "the links lane is off");
     assert_eq!(
         worker.try_recv(),
-        Some(Reply::ScreenshotSaved {
-            result: Err(NOT_RUNNING.into()),
-        }),
-        "the links lane is off"
+        None,
+        "a file check it drops needs no answer"
     );
     worker.send(open_url_job("https://a.example/"));
     assert_eq!(
@@ -248,15 +246,13 @@ impl Desktop for PanicsOnLoginShell {
 }
 
 #[test]
-fn a_login_shell_query_that_panics_answers_the_jobs_queued_behind_it() {
+fn a_login_shell_query_that_panics_stops_only_the_links_thread() {
     let (gate_tx, gate) = unbounded();
-    let mut worker = LinkWorker::spawn(
+    let (mut worker, woke) = waking(
         FakeFiles::with(&[]),
         Arc::new(PanicsOnLoginShell { gate }),
         true,
-        || {},
     );
-    let save = SaveRecorder::working();
     let wait = Duration::from_secs(10);
     worker.send(open_url_job("https://a.example/"));
     assert_eq!(
@@ -264,25 +260,23 @@ fn a_login_shell_query_that_panics_answers_the_jobs_queued_behind_it() {
         Some(opened_ok(Open::Url("https://a.example/".into()))),
         "an open does not wait for the query"
     );
+    woke.recv_timeout(wait).expect("the open's wake");
     // Queued behind the query, which holds the links thread until the gate opens.
     worker.send(facts_job("/a.txt"));
+    let save = SaveRecorder::working();
     worker.send(save_job(&save));
+    assert_eq!(
+        worker.recv_timeout(wait),
+        Some(Reply::ScreenshotSaved { result: Ok(()) }),
+        "a save does not wait for the query"
+    );
+    woke.recv_timeout(wait).expect("the save's wake");
     gate_tx.send(()).expect("the gate");
-    assert_eq!(
-        worker.recv_timeout(wait),
-        Some(Reply::ScreenshotSaved {
-            result: Err(NOT_RUNNING.into()),
-        }),
-        "the file check needs no answer; the save gets its own"
-    );
-    worker.send(save_job(&save));
-    assert_eq!(
-        worker.recv_timeout(wait),
-        Some(Reply::ScreenshotSaved {
-            result: Err(NOT_RUNNING.into()),
-        }),
-        "the links thread is off"
-    );
+    woke.recv_timeout(wait)
+        .expect("the links thread wakes the window as it stops");
+    assert_eq!(worker.try_recv(), None, "the file check needs no answer");
+    worker.send(facts_job("/a.txt"));
+    assert!(worker.links.is_none(), "the links thread is off");
     worker.send(open_url_job("https://b.example/"));
     assert_eq!(
         worker.recv_timeout(wait),
@@ -296,7 +290,6 @@ fn a_login_shell_query_that_panics_answers_the_jobs_queued_behind_it() {
         Some(launched()),
         "the launch thread carries on"
     );
-    assert!(save.calls().is_empty(), "the save never ran");
 }
 
 /// An upgrade port whose relaunch panics.

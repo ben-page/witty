@@ -1,5 +1,7 @@
-//! The link worker's screenshot saves: through the saver, with no worker, and on the links thread.
+//! The link worker's screenshot saves: through the saver, with no worker, and on the open thread, apart from a
+//! stuck file check.
 
+use super::open_lane::GatedFiles;
 use super::*;
 
 /// A screenshot saver that fails with `error` (or saves, with `None`), recording each image and the name of the
@@ -115,7 +117,37 @@ fn the_thread_runs_a_screenshot_save_off_the_callers_thread() {
     assert_eq!(calls.len(), 1);
     assert_eq!(
         calls[0].0.as_deref(),
-        Some("jetty-links"),
-        "the save ran on the worker's `jetty-links` thread"
+        Some("jetty-open"),
+        "the save ran on the worker's `jetty-open` thread"
     );
+}
+
+#[test]
+fn a_screenshot_save_is_not_held_behind_a_stuck_file_check() {
+    let (gate_tx, gate) = unbounded();
+    let files = GatedFiles {
+        inner: FakeFiles::with(&[("/hung/x", Some(text()))]),
+        gate,
+    };
+    let mut worker = LinkWorker::spawn(
+        Arc::new(files),
+        Arc::new(FakeDesktop::default()),
+        false,
+        || {},
+    );
+    // The links thread is stuck on a file on a hung mount.
+    worker.send(facts_job("/hung/x"));
+    let save = SaveRecorder::working();
+    worker.send(save_job(&save));
+    let wait = Duration::from_secs(10);
+    assert_eq!(
+        worker.recv_timeout(wait),
+        Some(Reply::ScreenshotSaved { result: Ok(()) }),
+        "the save ran while the file check hung"
+    );
+    gate_tx.send(()).expect("the gate");
+    assert!(matches!(
+        worker.recv_timeout(wait),
+        Some(Reply::Facts { facts: Some(_), .. })
+    ));
 }

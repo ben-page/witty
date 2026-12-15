@@ -63,6 +63,19 @@ impl Desktop for GatedDesktop {
     }
 }
 
+/// A worker on threads, and what tells of each wake.
+pub(super) fn waking(
+    files: Arc<dyn FileReader>,
+    desktop: Arc<dyn Desktop>,
+    ask_login_shell: bool,
+) -> (LinkWorker, Receiver<()>) {
+    let (woke_tx, woke) = unbounded();
+    let worker = LinkWorker::spawn(files, desktop, ask_login_shell, move || {
+        let _ = woke_tx.send(());
+    });
+    (worker, woke)
+}
+
 pub(super) fn launched() -> Reply {
     Reply::Launched {
         shows: a_launch().target,
@@ -220,27 +233,22 @@ fn a_thread_that_stops_leaves_the_others_running() {
         worker.recv_timeout(wait),
         Some(open_url_failed("https://b.example/", NOT_RUNNING))
     );
-    // The links thread stops alone: opens and launches still run, and a screenshot save is not run.
-    let mut worker = LinkWorker::spawn(
+    // The links thread stops alone: file checks are dropped, and screenshot saves and launches still run.
+    let (mut worker, woke) = waking(
         Arc::new(PanickingFiles),
         Arc::new(FakeDesktop::default()),
         false,
-        || {},
     );
     worker.send(facts_job("/a.txt"));
+    woke.recv_timeout(wait)
+        .expect("the links thread wakes the window as it stops");
+    worker.send(facts_job("/a.txt"));
+    assert!(worker.links.is_none(), "the links thread stopped");
     let save = SaveRecorder::working();
     worker.send(save_job(&save));
     assert_eq!(
         worker.recv_timeout(wait),
-        Some(Reply::ScreenshotSaved {
-            result: Err(NOT_RUNNING.into()),
-        }),
-        "the links thread stopped"
-    );
-    worker.send(open_url_job("https://a.example/"));
-    assert_eq!(
-        worker.recv_timeout(wait),
-        Some(opened_ok(Open::Url("https://a.example/".into()))),
+        Some(Reply::ScreenshotSaved { result: Ok(()) }),
         "the open thread carries on"
     );
     worker.send(launch_job(&open));
@@ -249,5 +257,5 @@ fn a_thread_that_stops_leaves_the_others_running() {
         Some(launched()),
         "the launch thread carries on"
     );
-    assert!(save.calls().is_empty(), "the save never ran");
+    assert_eq!(worker.try_recv(), None, "no file check was answered");
 }
