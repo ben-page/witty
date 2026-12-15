@@ -184,6 +184,11 @@ fn a_bare_dollar_counts_only_beside_env() {
         check_editor_template("nvim -c 'cd $HOME' -c e {file}"),
         Ok(())
     );
+    // A `${` earlier in the word does not make the program a shell.
+    assert_eq!(
+        check_editor_template("env -S '${HOME}/bin/nvim -c \"set nu\"' {file}"),
+        Ok(())
+    );
     for (template, word) in [
         ("env -S '${SHELL} -c' {file}", "${SHELL}"),
         ("env -S '$SHELL -c' {file}", "$SHELL"),
@@ -191,6 +196,17 @@ fn a_bare_dollar_counts_only_beside_env() {
         ("env -S 'A=1 ba$X -c' {file}", "ba$X"),
         ("sudo env -S '$SHELL -c' {file}", "$SHELL"),
         ("nvim -c 'cd ${HOME}' -c e {file}", "${HOME}"),
+        // A shell word inside a larger word is found before its parts.
+        ("x 'foo -c /bin/sh' {file}", "foo -c /bin/sh"),
+        ("env -S 'nvim -c ${X}' {file}", "nvim -c ${X}"),
+        ("nvim -c 'set a -c ${HOME}' {file}", "set a -c ${HOME}"),
+        // A default value may hold a `/`, which hides the `${` from the file name.
+        ("env -S '${X:/bin/sh} -c' {file}", "${X:/bin/sh}"),
+        ("env -S '${X:/bin/ba}sh -c' {file}", "${X:/bin/ba}sh"),
+        (
+            "env -S '${X:/opt/my dir/sh} -c' {file}",
+            "${X:/opt/my dir/sh} -c",
+        ),
     ] {
         assert_eq!(
             problem(template),

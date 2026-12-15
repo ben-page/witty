@@ -197,13 +197,13 @@ fn file_name(word: &str) -> &str {
 /// it holds `${` (`env -S '${SHELL} -c …'`), or holds `$` and `env_splits` says the words name `env`, whose `-S`
 /// expands a bare `$NAME` (uutils coreutils 0.0.27 through 0.9.0, read in its source). Elsewhere a `$` is plain
 /// text, as in `nvim -c 'cd $HOME'`.
+///
+/// A default value may hold a `/` (`${X:/bin/sh}`), which cuts the `${` off the file name. So a file name that holds
+/// `}` counts too when the word holds `${`. A `${` earlier in the word, as in `${HOME}/bin/nvim`, does not.
 fn is_shell(word: &str, env_splits: bool) -> bool {
-    // A word holding whitespace is not a name; the words it splits into are in the list too.
-    if word.contains(char::is_whitespace) {
-        return false;
-    }
     let name = file_name(word);
     name.contains("${")
+        || (name.contains('}') && word.contains("${"))
         || (env_splits && name.contains('$'))
         || SHELLS
             .contains(&name.trim_end_matches(|c: char| c.is_ascii_digit() || c == '.' || c == '-'))
@@ -232,11 +232,16 @@ fn check_no_shell(words: &[String]) -> Result<(), TemplateProblem> {
     let last_option_with_c = flat
         .iter()
         .rposition(|o| o.starts_with('-') && o.contains(['c', 'C']));
-    match last_option_with_c.and_then(|last| flat[..last].iter().find(|w| is_shell(w, env_splits)))
-    {
-        Some(word) => Err(TemplateProblem::RunsShell { word: word.clone() }),
-        None => Ok(()),
-    }
+    let Some(last) = last_option_with_c else {
+        return Ok(());
+    };
+    let mut shells = flat[..last].iter().filter(|w| is_shell(w, env_splits));
+    // Name the first match that is a word of its own; a match holding whitespace is named only when no part is.
+    let first = shells.clone().next();
+    let named = shells.find(|w| !w.contains(char::is_whitespace)).or(first);
+    named.map_or(Ok(()), |word| {
+        Err(TemplateProblem::RunsShell { word: word.clone() })
+    })
 }
 
 #[cfg(test)]

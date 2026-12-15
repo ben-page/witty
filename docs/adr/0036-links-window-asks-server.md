@@ -68,17 +68,15 @@ The forces:
   `$VISUAL`, `$EDITOR`, the desktop's text app when the editor table knows it, then the desktop opener. `$VISUAL`
   and `$EDITOR` come from the window's environment; when it has neither (a window started from the desktop, which
   never ran the shell's startup files), the worker asks the login shell once, interactive with no terminal and a
-  3 s deadline, and uses its answer. A template's
-  program word is never filled from output, and the config refuses a template whose program is a placeholder, that
-  is a shell running a command string (`sh -c`, `bash -lc`, …), or that holds `{file}` inside a larger word;
-  `plan_open` plans the desktop opener for one. A shell running a command string is refused wherever it stands in
-  the template (`env sh -c …`). `{file}` may appear only as a word of its own: bare, `{file}:{line}:{col}`,
-  `--option={file}` or `file://{file}`; a word that holds it inside other text (`nvim -c 'e {file}'`,
-  `vim +e{file}`) is refused, since a program could read the file's name as code. The config says which word and
-  why. Jetty can't tell when a program runs or evaluates an
-  argument of its own (`watch`, `ssh`, `python -c {file}`), so a template for such a program is the user's to
-  write safely. A template runs in a tab when the table knows its program as a terminal editor, or when
-  `editor_in_tab` is set.
+  3 s deadline, and uses its answer. A template's program word is never filled from output, and the config refuses a
+  template whose program is a placeholder, that is a shell running a command string (`sh -c`, `bash -lc`, …), or that
+  holds `{file}` inside a larger word; `plan_open` plans the desktop opener for one. A shell running a command string
+  is refused wherever it stands in the template (`env sh -c …`). `{file}` may appear only as a word of its own: bare,
+  `{file}:{line}:{col}`, `--option={file}` or `file://{file}`; a word that holds it inside other text
+  (`nvim -c 'e {file}'`, `vim +e{file}`) is refused, since a program could read the file's name as code. The config
+  says which word and why. Jetty can't tell when a program runs or evaluates an argument of its own (`watch`, `ssh`,
+  `python -c {file}`), so a template for such a program is the user's to write safely. A template runs in a tab when
+  the table knows its program as a terminal editor, or when `editor_in_tab` is set.
 - **The desktop opener is guarded in layers.** A text file goes to it only with no execute bit, no `#!` start, no
   `.desktop` name, no `[Desktop Entry]` line, and an `xdg-mime query filetype` answer whose default app
   (`xdg-mime query default`, asked afresh) is the default `text/plain` app, whatever its top type: the desktop
@@ -150,5 +148,6 @@ The forces:
   shell rule's `$`: a word with `$` counts as a shell only with `${`, or when a word names `env` or `uu-env`.
   `env -S` in uutils coreutils expands a bare `$NAME` in releases 0.0.27 through 0.9.0 (read in its source,
   `parse_unbraced_variable_name`; gone in 0.10.0, not run), so `env -S '$SHELL -c' {file}` stays refused, while
-  `nvim -c 'cd $HOME' -c e {file}` loads. Jetty builds no list of programs, so `watch nvim {file}`,
+  `nvim -c 'cd $HOME' -c e {file}` loads. A `${NAME:default}` whose default holds a `/` counts too: a file name
+  holding `}` is a shell word when its word holds `${`. Jetty builds no list of programs, so `watch nvim {file}`,
   `ssh host nvim {file}` and `python -c {file}` still load.

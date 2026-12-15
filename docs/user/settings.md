@@ -383,25 +383,24 @@ A template is a command line such as `"nvim +{line} {file}"` or `"code -g {file}
 can't be a placeholder.
 
 `{file}` must be a word of its own, in one of these forms: `{file}`, `{file}:{line}`, `{file}:{line}:{col}`,
-`--option={file}` (also with `:{line}:{col}`), or either of those after `file://` (`--file-uri=file://{file}`). A
-template with no `{file}`, or with `{file}` anywhere else, is refused: a path from terminal output inside a larger
-word, as in `nvim -c "e {file}"`, `vim +e{file}` or `python -c 'open("{file}")'`, can be read by the program as code,
-and a file name may hold what the program runs. The refusal names the word and the reason, in the settings notice
-at startup and under the field in the settings dialog. To use such a program, put the command in a script that takes
-the path as its argument, and give the script `{file}`: `"my-open {file}"`.
+`--option={file}` (also with `:{line}:{col}`), or `file://{file}`, alone or as an option's value
+(`--file-uri=file://{file}`). A template with no `{file}`, or with `{file}` anywhere else, is refused: a path from
+terminal output inside a larger word, as in `nvim -c "e {file}"`, `vim +e{file}` or `python -c 'open("{file}")'`, can
+be read by the program as code, and a file name may hold what the program runs. The refusal names the word and the
+reason, in the settings notice at startup and under the field in the settings dialog. To use such a program, put the
+command in a script that takes the path as its argument, and give the script `{file}`: `"my-open {file}"`.
 
-A shell running a command string (`sh -c "nvim {file}"`, `bash -lc …`) is refused too, since the path would be read
-as shell code; so is one behind a wrapper (`env sh -c …`, `sudo bash -lc …`, `env -S "sh -c …"`): a shell word
-anywhere, followed later by an option holding `c` or `C`. That also refuses `tool --lang sh --color {file}`. A word
-with `${` counts as a shell word, and so does a word with `$` beside `env`, whose `-S` expands a bare `$SHELL` in
-some versions (uutils coreutils 0.0.27 through 0.9.0, read in its source); `nvim -c 'cd $HOME' -c e {file}` is fine.
-Jetty can't tell when a program runs or evaluates an argument of its own (`watch`, `ssh`, `python -c {file}`), so
-don't give it `{file}`.
+A shell running a command string (`sh -c "nvim {file}"`, `bash -lc …`) is refused too, since the path would be read as
+shell code; so is one behind a wrapper (`env sh -c …`, `sudo bash -lc …`, `env -S "sh -c …"`): a shell word anywhere,
+followed later by an option holding `c` or `C`. That also refuses `tool --lang sh --color {file}`. A word with `${`
+counts as a shell word (even with a default value that holds a `/`, as `${X:/bin/sh}`), and so does a word with `$`
+beside `env`, whose `-S` expands a bare `$SHELL` in some versions (uutils coreutils 0.0.27 through 0.9.0, read in its
+source); `nvim -c 'cd $HOME' -c e {file}` is fine. Jetty can't tell when a program runs or evaluates an argument of
+its own (`watch`, `ssh`, `python -c {file}`), so don't give it `{file}`.
 
-A terminal editor
-opens in a new tab, in the folder of the terminal you clicked. A GUI editor starts on its own. A template whose program
-Jetty doesn't know runs as a GUI editor, unless `editor_in_tab` is `true`: then every template runs in a tab. In the
-settings dialog that is **Editor runs in a tab**, on the Terminal page.
+A terminal editor opens in a new tab, in the folder of the terminal you clicked. A GUI editor starts on its own. A
+template whose program Jetty doesn't know runs as a GUI editor, unless `editor_in_tab` is `true`: then every template
+runs in a tab. In the settings dialog that is **Editor runs in a tab**, on the Terminal page.
 
 With `auto`, a `$VISUAL` or `$EDITOR` whose program Jetty doesn't know opens in a tab with the file only (no line),
 since those variables usually name terminal editors. emacs starts as a GUI editor, but with `-nw`, `-t`,
