@@ -109,6 +109,34 @@ fn the_held_terminals_are_those_of_the_server_asked_about() {
     assert!(got[0].starts_with(&argv0), "{got:?}");
 }
 
+/// A list too long for one packet comes in parts: the terminals of each `HeldMore` and the final `Held` all count.
+#[test]
+fn a_held_list_in_parts_is_read_whole() {
+    let held = |terminal, pid| HeldTerminal {
+        terminal: TerminalId::from(terminal),
+        server: 40,
+        pid,
+    };
+    let mut acc = Vec::new();
+    let more = FromKeeper::HeldMore {
+        terminals: vec![held(1, 500)],
+    };
+    assert_eq!(held_of(&more, &mut acc), None, "a part is not the end");
+    let last = FromKeeper::Held {
+        terminals: vec![held(2, 501)],
+    };
+    assert_eq!(held_of(&last, &mut acc), Some(()));
+    assert_eq!(acc, [(40, 500), (40, 501)]);
+
+    // Through the socket: the answer is read past the part to the final `Held`.
+    let dir = tempfile::tempdir().expect("tempdir");
+    let socket = dir.path().join("keeper.sock");
+    let keeper = keeper_once(&socket, ToKeeper::List, vec![more, last]);
+    let got = ask_keeper(&socket, &ToKeeper::List, held_of).expect("an answer");
+    keeper.join().expect("the keeper");
+    assert_eq!(got, [(40, 500), (40, 501)]);
+}
+
 #[test]
 fn a_starter_is_run_and_killed_past_its_wait() {
     let mut said = Command::new("sh");

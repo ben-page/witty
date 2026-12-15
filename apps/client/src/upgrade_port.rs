@@ -154,9 +154,14 @@ fn servers_of(msg: &FromKeeper, acc: &mut Vec<ServerSeen>) -> Option<()> {
     }
 }
 
-/// What a `List` answer says: each held terminal's server and child, in one `Held`.
+/// What a `List` answer says: each held terminal's server and child, in `HeldMore` parts and the final `Held`
+/// (the one message a keeper before version 3 sends). `None`: keep reading.
 fn held_of(msg: &FromKeeper, acc: &mut Vec<(u32, u32)>) -> Option<()> {
     match msg {
+        FromKeeper::HeldMore { terminals } => {
+            acc.extend(terminals.iter().map(|t| (t.server, t.pid)));
+            None
+        }
         FromKeeper::Held { terminals } => {
             acc.extend(terminals.iter().map(|t| (t.server, t.pid)));
             Some(())
