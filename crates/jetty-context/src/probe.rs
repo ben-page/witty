@@ -15,7 +15,8 @@
 //!
 //! The prober runs the call (the worker, the deadline, the test gates); its
 //! [`ProbeGuard`] keeps the stuck list, the cool-downs and the cap, and decides
-//! the refusals.
+//! the refusals. Probers built on one guard share them: a path stuck in one is
+//! refused in all, and [`MAX_STUCK_PROBES`] counts the stuck workers of all.
 
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::Arc;
@@ -114,7 +115,7 @@ pub(crate) struct Prober {
 impl Prober {
     /// A prober that waits up to `timeout`, clamped to 1 ms ..= 1 day.
     pub(crate) fn new(timeout: Duration) -> Self {
-        Self::on_guard(timeout, ProbeGuard::new(Arc::new(NoMountTable)))
+        Self::with_guard(timeout, ProbeGuard::new(Arc::new(NoMountTable)))
     }
 
     /// A prober that waits up to `timeout` and takes cool-down times from
@@ -123,11 +124,14 @@ impl Prober {
         timeout: Duration,
         now: Arc<dyn Fn() -> Instant + Send + Sync>,
     ) -> Self {
-        Self::on_guard(timeout, ProbeGuard::with_clock(Arc::new(NoMountTable), now))
+        Self::with_guard(timeout, ProbeGuard::with_clock(Arc::new(NoMountTable), now))
     }
 
-    /// A prober that waits up to `timeout` and refuses through `guard`.
-    fn on_guard(timeout: Duration, guard: ProbeGuard) -> Self {
+    /// A prober that waits up to `timeout`, clamped to 1 ms ..= 1 day, and
+    /// refuses through `guard`, which other probers may share: a call stuck
+    /// in one is refused in all, and the cap counts them all. Cool-downs and
+    /// return times are taken on the guard's clock.
+    pub(crate) fn with_guard(timeout: Duration, guard: ProbeGuard) -> Self {
         Self {
             timeout: timeout.clamp(MIN_TIMEOUT, MAX_TIMEOUT),
             worker: None,
@@ -298,5 +302,7 @@ fn is_under(path: &str, prefix: &str) -> bool {
         .is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
 }
 
+#[cfg(test)]
+pub(crate) mod test_support;
 #[cfg(test)]
 mod tests;
