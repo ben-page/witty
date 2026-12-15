@@ -177,6 +177,11 @@ fn bind(dir: &Path, socket: &Path, state: &Path) -> anyhow::Result<Listeners> {
 /// socket that answers does not mean a server runs, and the wait goes on. Each is tried at least once, even when an
 /// earlier one used the time up.
 ///
+/// Each try on a held socket leaves a connection in its backlog that nobody accepts (`listen_at` probes it with a
+/// blocking connect), so up to about 500 tries fit the [`LOCK_WAIT`] deadline (10 s at a 20 ms pause) and the backlog,
+/// which is `net.core.somaxconn` (the kernel's default is 4096), takes them all. With a `somaxconn` below that, the
+/// probe would block past the deadline, until the forked child is gone.
+///
 /// Without a hook socket the server runs on, its agents' hooks silent.
 ///
 /// # Errors
