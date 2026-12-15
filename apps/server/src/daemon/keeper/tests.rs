@@ -3,6 +3,8 @@
 #![allow(clippy::expect_used)]
 
 use std::io::{Read, Seek, SeekFrom};
+use std::os::unix::fs::PermissionsExt;
+use std::path::PathBuf;
 use std::thread;
 use std::time::Duration;
 
@@ -139,4 +141,72 @@ fn each_keeper_version_gets_its_start() {
         let (start, sent) = keeper.join().expect("the fake keeper");
         assert_eq!((start.name(), sent), (name, fds), "v{proto}");
     }
+}
+
+/// A keeper that welcomed a v3 starter and took its start, then closed before saying whether the server started,
+/// leaves the start unanswered: a server may run all the same.
+#[test]
+fn a_start_the_keeper_closes_on_is_unanswered() {
+    let dir = tempfile::tempdir().expect("dir");
+    let keeper = fake_keeper(dir.path(), 3, |_| {});
+    let log = dir.path().join("server.log");
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let got = start_server(dir.path(), dir.path(), &log, deadline);
+    assert!(
+        matches!(&got, Err(KeeperStartError::Unanswered(_))),
+        "{got:?}"
+    );
+    let (start, _) = keeper.join().expect("the fake keeper");
+    assert_eq!(start.name(), "StartServerEnv");
+}
+
+/// A script at `dir/keeper` that says `line` on its stderr and exits 3, as a keeper failing before its log would.
+fn failing_keeper(dir: &Path, line: &str) -> PathBuf {
+    let path = dir.join("keeper");
+    std::fs::write(&path, format!("#!/bin/sh\necho '{line}' >&2\nexit 3\n")).expect("write");
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).expect("chmod");
+    path
+}
+
+/// [`spawn_keeper_at`], tried again while the kernel calls the script busy: another test thread that forked while
+/// it was open for writing holds it until its child execs.
+fn spawn_retrying(program: &Path, log: &Path) -> Child {
+    let deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        match spawn_keeper_at(program, log) {
+            Ok(child) => return child,
+            Err(e)
+                if Instant::now() < deadline
+                    && e.root_cause()
+                        .downcast_ref::<std::io::Error>()
+                        .is_some_and(|e| e.kind() == std::io::ErrorKind::ExecutableFileBusy) =>
+            {
+                thread::yield_now();
+            }
+            Err(e) => panic!("spawn {}: {e:#}", program.display()),
+        }
+    }
+}
+
+/// What a keeper says on its stderr before its own log is set up lands in `keeper.log`.
+#[test]
+fn a_keeper_failing_early_says_why_in_its_log() {
+    let dir = tempfile::tempdir().expect("dir");
+    let program = failing_keeper(dir.path(), "no keeper today");
+    let log = dir.path().join("keeper.log");
+    let status = spawn_retrying(&program, &log).wait().expect("wait");
+    assert_eq!(status.code(), Some(3));
+    let text = std::fs::read_to_string(&log).expect("read keeper.log");
+    assert!(text.contains("no keeper today"), "keeper.log: {text:?}");
+}
+
+/// A log that cannot be opened (a folder stands there) does not stop the keeper's start.
+#[test]
+fn a_keeper_log_that_cannot_be_opened_does_not_stop_the_start() {
+    let dir = tempfile::tempdir().expect("dir");
+    let program = failing_keeper(dir.path(), "said to nobody");
+    let log = dir.path().join("keeper.log");
+    std::fs::create_dir(&log).expect("a folder as the log");
+    let status = spawn_retrying(&program, &log).wait().expect("wait");
+    assert_eq!(status.code(), Some(3), "the keeper ran");
 }

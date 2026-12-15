@@ -21,6 +21,7 @@ use jetty_protocol::keeper::{
 };
 
 use super::{DAEMON_POLL, ServerExit, Started, child_args, wait_for_start};
+use crate::log::open_append;
 use crate::state_lock::pause_until;
 
 mod take_over;
@@ -30,11 +31,15 @@ pub(crate) use take_over::{TookOver, take_over};
 /// Why a start through the keeper did not happen.
 #[derive(Debug)]
 pub(crate) enum KeeperStartError {
-    /// No working keeper took the start, so no server was started through it: the keeper was not found or failed
-    /// to start, did not answer in time, speaks another protocol or runs as another user, the start could not be
-    /// made or sent (an environment over an older keeper's packet cap, say), or the keeper closed or answered
-    /// nonsense before saying whether it started the server. The server can start without a keeper.
+    /// No working keeper took the start, and nothing was asked of one: the keeper was not found or failed to start,
+    /// did not answer its hello in time, speaks another protocol or runs as another user, or the start could not be
+    /// made or sent (an environment over an older keeper's packet cap, say). No server was started through it, so
+    /// the server can start without a keeper.
     NoKeeper(anyhow::Error),
+    /// The start was sent, but the keeper did not say whether it started the server: the receive failed, or the
+    /// keeper closed or answered nonsense before its `Started` or `StartFailed`. A server it started may still
+    /// answer, so a start without the keeper waits for that first, or the two race for the state folder.
+    Unanswered(anyhow::Error),
     /// The start itself failed: this executable cannot be located, or the keeper could not start it
     /// (`StartFailed`, with its text). Starting it another way would fail the same.
     Failed(anyhow::Error),
@@ -72,10 +77,11 @@ pub(crate) fn start_server(
         .context("ask the keeper to start the server")
         .map_err(no_keeper)?;
     drop(fds);
+    let unanswered = KeeperStartError::Unanswered;
     let mut buf = vec![0u8; KEEPER_MAX_PACKET];
     let answer = recv_by(&keeper, &mut buf, deadline)
         .context("the keeper's answer to the start")
-        .map_err(no_keeper)?;
+        .map_err(unanswered)?;
     match answer {
         Waited::Msg(FromKeeper::Started { .. }) => {}
         Waited::Msg(FromKeeper::StartFailed { text }) => {
@@ -84,13 +90,13 @@ pub(crate) fn start_server(
             )));
         }
         Waited::Msg(other) => {
-            return Err(no_keeper(anyhow!(
+            return Err(unanswered(anyhow!(
                 "the keeper answered the start with {}",
                 other.name()
             )));
         }
         Waited::Closed => {
-            return Err(no_keeper(anyhow!(
+            return Err(unanswered(anyhow!(
                 "the keeper closed the connection before it answered the start; see {}",
                 keeper_log_in(state).display()
             )));
@@ -208,7 +214,8 @@ pub(crate) fn ensure_keeper(
             Some(Err(e)) => return Err(e).context("check on the keeper started"),
         };
         if !starting {
-            started = Some(spawn_keeper()?);
+            let program = launch::sibling_binary(launch::KEEPER_PROGRAM);
+            started = Some(spawn_keeper_at(&program, &keeper_log_in(state))?);
         }
         if !pause_until(deadline, DAEMON_POLL) {
             bail!(
@@ -262,19 +269,24 @@ fn hello(socket: &Path, deadline: Instant) -> anyhow::Result<HelloAnswer> {
     }
 }
 
-/// Starts `jetty-keeper`, beside this executable if it is there, else from `PATH` (as the client finds
-/// `jetty-server`). Its stdin, stdout and stderr are `/dev/null`, so it holds none of this process's pipes open (a
-/// client reading this process's stderr to its end would otherwise wait for the keeper); every other descriptor
-/// here is close-on-exec. It is not put in a process group: it leaves this session itself (`setsid`), which a group
-/// leader cannot. It runs in `/`, so it pins no folder of this process for its whole life. It outlives this process,
-/// which only checks whether it has exited ([`Child::try_wait`]).
-fn spawn_keeper() -> anyhow::Result<Child> {
-    let program = launch::sibling_binary(launch::KEEPER_PROGRAM);
-    Command::new(&program)
+/// Starts the keeper `program` (`jetty-keeper`, beside this executable if it is there, else from `PATH`, as the
+/// client finds `jetty-server`). Its stdout and stderr are `log` (`keeper.log`, opened to append, private to the
+/// user), so what it says before it sets up its own log is kept; when `log` cannot be opened, they are `/dev/null`
+/// and it starts all the same. Its stdin is `/dev/null`. It holds none of this process's pipes open (a client
+/// reading this process's stderr to its end would otherwise wait for the keeper); every other descriptor here is
+/// close-on-exec. It is not put in a process group: it leaves this session itself (`setsid`), which a group leader
+/// cannot. It runs in `/`, so it pins no folder of this process for its whole life. It outlives this process, which
+/// only checks whether it has exited ([`Child::try_wait`]).
+fn spawn_keeper_at(program: &Path, log: &Path) -> anyhow::Result<Child> {
+    let (out, err) = match open_append(log).and_then(|file| Ok((file.try_clone()?, file))) {
+        Ok((out, err)) => (Stdio::from(out), Stdio::from(err)),
+        Err(_) => (Stdio::null(), Stdio::null()),
+    };
+    Command::new(program)
         .current_dir("/")
         .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
+        .stdout(out)
+        .stderr(err)
         .spawn()
         .with_context(|| format!("start {}", program.display()))
 }

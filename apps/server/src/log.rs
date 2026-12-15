@@ -40,7 +40,7 @@ pub(crate) fn open_log(path: &Path, warn: &mut impl FnMut(String)) -> anyhow::Re
 }
 
 /// Opens `path` for appending, creating it private to the user.
-fn open_append(path: &Path) -> std::io::Result<File> {
+pub(crate) fn open_append(path: &Path) -> std::io::Result<File> {
     OpenOptions::new()
         .create(true)
         .append(true)

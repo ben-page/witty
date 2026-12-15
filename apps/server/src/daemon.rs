@@ -144,7 +144,10 @@ fn state_folder(dir: Result<PathBuf, PlatformError>) -> Result<PathBuf, String> 
 /// Has the keeper start the server as its child ([`keeper::start_server`]), the whole start
 /// ending [`DAEMON_WAIT`] from now. When no working keeper takes the start, one line on stderr
 /// says why, and the server is started without one ([`start_plain`], with a wait of its own):
-/// it works the same, only its terminals do not outlive a crash. The log is rotated and opened
+/// it works the same, only its terminals do not outlive a crash. A start the keeper took but left
+/// unanswered may still have started a server, so a server answering by the same deadline
+/// ([`answered_by`]) is the start, and only none answering starts one without the keeper; two
+/// servers would race for the state folder. The log is rotated and opened
 /// first, so a log that cannot be opened is reported here either way; the keeper opens it again
 /// for the server it starts.
 ///
@@ -160,6 +163,12 @@ fn start_in_background(state: &Path, log: &Path) -> anyhow::Result<Started> {
             Ok(started) => return Ok(started),
             Err(keeper::KeeperStartError::Failed(e)) => return Err(e),
             Err(keeper::KeeperStartError::NoKeeper(e)) => e,
+            Err(keeper::KeeperStartError::Unanswered(e)) => {
+                if answered_by(&socket_path_in(&runtime), deadline) {
+                    return Ok(Started::Answers);
+                }
+                e
+            }
         },
         Err(e) => e,
     };
@@ -268,6 +277,18 @@ fn wait_for_start(
             return Started::StillStarting;
         }
     }
+}
+
+/// Whether a server answers on `socket` by `deadline`: [`wait_for_start`] with no exit to watch, for a start whose
+/// server cannot be watched (the keeper left it unanswered). A deadline passed checks once.
+#[cfg(target_os = "linux")]
+fn answered_by(socket: &Path, deadline: Instant) -> bool {
+    let started = wait_for_start(
+        || connect_at(socket).is_ok(),
+        || None,
+        |d| pause_until(deadline, d),
+    );
+    started == Started::Answers
 }
 
 /// The line `daemonize` prints for `started`, naming the `state` folder or the `log`; `None`
@@ -538,5 +559,18 @@ mod tests {
             "other errors keep main's exit"
         );
         assert_eq!(serve_exit(Ok(())).unwrap(), ExitCode::SUCCESS);
+    }
+
+    /// A server answering at the socket is an answer; with none, and the deadline passed, there is none, at once.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_server_answers_by_the_deadline_or_not() {
+        let dir = tempfile::tempdir().expect("dir");
+        let socket = dir.path().join("server.sock");
+        let far = Instant::now() + Duration::from_secs(10);
+        let listener = jetty_platform::listen_at(&socket).expect("listen");
+        assert!(answered_by(&socket, far));
+        drop(listener);
+        assert!(!answered_by(&dir.path().join("none.sock"), Instant::now()));
     }
 }
