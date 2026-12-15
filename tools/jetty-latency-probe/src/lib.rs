@@ -4,6 +4,8 @@
 //! sampling, and the gate's verdict in [`gate`]), the orchestration of runs
 //! and comparisons over ports ([`measure`]), and thin adapters to the OS
 //! (portal screencast, `PipeWire`, evdev, launched terminals in [`target`]).
+//! The probe's own terminal has echo turned off while it measures ([`tty`]), so
+//! keys that miss the target fail calibration instead of echoing.
 //! `main.rs` and `linux.rs` (the binary) are the composition root that wires
 //! adapters to the logic and prints; nothing else in the crate prints or
 //! keeps process-wide state.
@@ -19,6 +21,7 @@ pub mod probe;
 pub mod stats;
 pub mod target;
 pub mod token;
+pub mod tty;
 
 pub use capture::PortalCapture;
 pub use frame::{Frame, Region, diff_bbox, region_differs};

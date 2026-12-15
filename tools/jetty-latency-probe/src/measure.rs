@@ -26,6 +26,9 @@
 //!   after [`ProbeConfig::max_consecutive_timeouts`] timeouts in a row
 //!   ([`ProbeError::TargetUnresponsive`]), so only that many keys can go to
 //!   another window.
+//! - Keys that reach the probe's own terminal fail calibration: the binary
+//!   turns echo off there while it measures ([`crate::tty::EchoOff`]), so the
+//!   terminal shows no change and calibration ends with `NothingChanged`.
 
 use std::time::Duration;
 

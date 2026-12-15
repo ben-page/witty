@@ -31,6 +31,7 @@ thiserror.workspace = true
 # The preset's settings text is loaded by the real loader in a test.
 [target.'cfg(target_os = "linux")'.dev-dependencies]
 jetty-config.workspace = true
+rustix = { workspace = true, features = ["pty"] }
 
 [lints]
 workspace = true

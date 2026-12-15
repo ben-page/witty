@@ -19,6 +19,7 @@ use clap::{Args, Parser, Subcommand};
 use jetty_latency_probe::gate;
 use jetty_latency_probe::measure::{self, CompareOptions, MeasureOptions};
 use jetty_latency_probe::target::{Launches, PRESETS, Target};
+use jetty_latency_probe::tty::EchoOff;
 use jetty_latency_probe::{PortalCapture, ProbeConfig, SystemClock, UinputKeyboard, write_csv};
 
 mod print;
@@ -33,7 +34,9 @@ Exit codes: 0 ok, 1 gate failed (compare --gate), 2 error, 130 cancelled (Ctrl-C
 Opens the screen-share dialog unless a saved restore token lets the portal skip it.
 Don't touch keyboard or mouse while it runs: keys go to the focused window.
 To abort: press Ctrl-C in the probe's own terminal (exit 130), or in the target window: that ends
-the target, and the probe stops typing before its next key (exit 2, \"not running\").";
+the target, and the probe stops typing before its next key (exit 2, \"not running\").
+The probe turns echo off on its own terminal while it measures, so keys that miss the target fail
+calibration instead of echoing; if the probe is killed, `stty echo` turns echo back on.";
 
 /// Exit code when the gate fails.
 const EXIT_GATE_FAILED: u8 = 1;
@@ -235,6 +238,7 @@ fn run(args: &RunArgs) -> anyhow::Result<ExitCode> {
 
     let cancel = Arc::new(AtomicBool::new(false));
     let mut devices = Devices::open(&cancel)?;
+    let echo_off = hold_echo_off();
     let launches = Launches::default();
     let result = measure::run(
         &mut devices.capture,
@@ -245,6 +249,7 @@ fn run(args: &RunArgs) -> anyhow::Result<ExitCode> {
         &mut rand::rng(),
         &mut print_progress,
     );
+    drop(echo_off);
     drop(devices);
     let result = match result {
         Err(e) if e.is_cancelled() => return Ok(cancelled()),
@@ -268,6 +273,22 @@ fn run(args: &RunArgs) -> anyhow::Result<ExitCode> {
     Ok(ExitCode::SUCCESS)
 }
 
+/// Turns echo off on the probe's own terminal until the guard drops, so keys
+/// that miss the target fail calibration instead of echoing. Failing to do so
+/// only warns.
+fn hold_echo_off() -> Option<EchoOff> {
+    match EchoOff::controlling_terminal() {
+        Ok(guard) => guard,
+        Err(e) => {
+            eprintln!(
+                "warning: could not turn echo off on the probe's terminal ({e}); keys that miss \
+                 the target may echo and be mistaken for it"
+            );
+            None
+        }
+    }
+}
+
 fn compare(args: &CompareArgs) -> anyhow::Result<ExitCode> {
     let root = args.common.repo_root();
     let pinned = args.alacritty.as_deref();
@@ -283,6 +304,7 @@ fn compare(args: &CompareArgs) -> anyhow::Result<ExitCode> {
 
     let cancel = Arc::new(AtomicBool::new(false));
     let mut devices = Devices::open(&cancel)?;
+    let echo_off = hold_echo_off();
     if let Some(hz) = devices.capture.max_framerate_hz()
         && gate::refresh_mismatch(hz, args.refresh_hz)
     {
@@ -310,6 +332,7 @@ fn compare(args: &CompareArgs) -> anyhow::Result<ExitCode> {
         &mut rand::rng(),
         &mut print_progress,
     );
+    drop(echo_off);
     drop(devices);
     let report = match report {
         Err(e) if e.is_cancelled() => return Ok(cancelled()),
