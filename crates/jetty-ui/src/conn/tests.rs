@@ -5,10 +5,12 @@
 //! only guards against a hang), on what the fake saw ([`Server`]), on the
 //! connection's repaints ([`Woken`]), or on a test server's thread.
 //!
-//! The tests of the socket connect (`socket`), the server's stop (`stop`) and
-//! how a connection ends (`ends`) are in their own files.
+//! The tests of the socket connect (`socket`), the server's stop (`stop`),
+//! how a connection ends (`ends`) and its flush (`flush`) are in their own
+//! files.
 
 mod ends;
+mod flush;
 mod socket;
 mod stop;
 
