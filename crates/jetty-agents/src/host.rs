@@ -549,21 +549,26 @@ impl HostThread {
             let d = guarded("detect", || a.adapter.detect(&cx)).unwrap_or(Detection::No);
             (d != Detection::No).then_some((i, d))
         });
-        let current = t.agent.as_ref().map(|a| (a.adapter, a.detection));
+        let current = t.agent.as_ref().map(|a| (a.adapter, a.detection, a.latest));
         match (current, found) {
-            (Some(cur), Some(new)) if cur == new => {
-                if foreground_changed {
-                    self.feed(terminal, AgentInput::Foreground(cx.foreground));
-                }
-            }
-            // The same adapter now claims the terminal by status app alone, as when its process
-            // exits to a shell: the monitor and its activity stay. A status record never earns
-            // read rights, so the reverse change (to a trusted kind) restarts below.
-            (Some((cur_adapter, _)), Some((adapter, Detection::ByStatusApp)))
-                if cur_adapter == adapter =>
+            // The same adapter, and the change gains no read rights (a monitor's rights are those
+            // of the detection it started with): the monitor and its activity stay, as when a
+            // hook's agent is found by process or a process exits to a shell.
+            (Some((cur, started, latest)), Some((adapter, new)))
+                if cur == adapter && (started.is_local() || !new.is_local()) =>
             {
                 if foreground_changed {
                     self.feed(terminal, AgentInput::Foreground(cx.foreground));
+                }
+                if new == Detection::ByProcess && latest != Detection::ByProcess {
+                    self.offer_consent(terminal, adapter);
+                }
+                if let Some(a) = self
+                    .terminals
+                    .get_mut(&terminal)
+                    .and_then(|t| t.agent.as_mut())
+                {
+                    a.latest = new;
                 }
             }
             (cur, Some((adapter, detection))) => {
@@ -607,6 +612,7 @@ impl HostThread {
         t.agent = Some(Agent {
             adapter,
             detection,
+            latest: detection,
             monitor,
             roots: Arc::clone(&a.roots),
             watches: Vec::new(),
@@ -622,9 +628,15 @@ impl HostThread {
         };
         let driven = start(&*self.sink, terminal, t, pace, first);
         wait_behind(&mut self.deferred, terminal, driven);
-        if detection == Detection::ByProcess
-            && let Some(ask) = self.consent.offer(terminal, &a)
-        {
+        if detection == Detection::ByProcess {
+            self.offer_consent(terminal, adapter);
+        }
+    }
+
+    /// Asks the consent question about `adapter`'s global integration for its agent found by
+    /// process in `terminal`, if [`Consent::offer`] says to.
+    fn offer_consent(&mut self, terminal: TerminalId, adapter: usize) {
+        if let Some(ask) = self.consent.offer(terminal, &self.adapters[adapter]) {
             self.sink.event(ask);
         }
     }

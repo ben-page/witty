@@ -170,6 +170,17 @@ pub enum Detection {
     ByHook,
 }
 
+impl Detection {
+    /// Whether the detection vouches for a local process of the user, which earns a monitor
+    /// its read rights (pidfiles, transcripts, the settings file); a status record alone can
+    /// come from any program, even over ssh. A monitor's rights depend only on this, so the
+    /// host keeps a monitor across detection changes that leave it the same.
+    #[must_use]
+    pub const fn is_local(self) -> bool {
+        matches!(self, Self::ByProfile | Self::ByProcess | Self::ByHook)
+    }
+}
+
 /// What starts a monitor.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct MonitorContext {
@@ -319,6 +330,15 @@ pub trait AgentMonitor: Send {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_profile_process_and_hook_are_local() {
+        assert!(Detection::ByProfile.is_local());
+        assert!(Detection::ByProcess.is_local());
+        assert!(Detection::ByHook.is_local());
+        assert!(!Detection::No.is_local());
+        assert!(!Detection::ByStatusApp.is_local());
+    }
 
     #[test]
     fn adapter_id_validates() {

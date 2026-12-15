@@ -6,6 +6,7 @@ use jetty_agents::{AgentCmd, AgentHostConfig, AgentService, CLAUDE_CODE_ID, Gene
 use jetty_core::AgentEvent;
 use jetty_core::{AdapterId, ForegroundProcess};
 
+use crate::hooks::send_line;
 use crate::scripted::*;
 use crate::support::*;
 
@@ -275,6 +276,40 @@ fn a_spoofed_app_then_a_real_process_restarts_and_reads() {
         matches!(e, AgentEvent::ActivityReset { .. })
     });
     h.expect("toolu_pass started", |e| started(e, "toolu_pass"));
+}
+
+/// A hook claims the terminal first and the process is found second: read rights stay the
+/// same, so the monitor and its activity stay, and the consent question is still asked once.
+#[test]
+fn a_hook_detected_agent_found_by_process_keeps_its_monitor() {
+    let fx = fixture();
+    fs::write(&fx.transcript, bash_line(2) + &bash_line(3)).unwrap();
+    let socket = fx.dir.path().join("hooks.sock");
+    let p = procs("bash");
+    let mut h = fx.start(&MemStore::default(), Some(socket.clone()), p.clone());
+    h.claude_in(1);
+    let start = serde_json::json!({"terminal": 1, "event": {
+        "hook_event_name": "SessionStart",
+        "session_id": "s-1",
+        "transcript_path": fx.transcript,
+    }});
+    send_line(&socket, &format!("{start}\n"));
+    h.expect("Detected", |e| matches!(e, AgentEvent::Detected { .. }));
+    h.expect("toolu_pass started", |e| started(e, "toolu_pass"));
+    p.exec("claude");
+    h.send(AgentCmd::Foreground {
+        terminal: t(1),
+        pid: Some(std::process::id()),
+        shell: false,
+    });
+    let seen = h.barrier();
+    assert!(!seen.iter().any(reset_or_detected), "{seen:?}");
+    assert!(
+        !seen.iter().any(|e| started(e, "toolu_pass")),
+        "read again: {seen:?}"
+    );
+    let asked = seen.iter().filter(|e| is_consent_needed(e)).count();
+    assert_eq!(asked, 1, "{seen:?}");
 }
 
 /// claude writes its session file a moment after it starts, and a terminal its status reports

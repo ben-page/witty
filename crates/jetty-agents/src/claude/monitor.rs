@@ -94,10 +94,7 @@ impl ClaudeMonitor {
     /// Whether this monitor may ask for pidfiles and finds: a status app alone is not enough
     /// (any program can print OSC 7501, even over ssh); a hook comes from a local process.
     fn reads_allowed(&self) -> bool {
-        matches!(
-            self.detection,
-            Detection::ByProcess | Detection::ByProfile | Detection::ByHook
-        ) && self.paths.is_some()
+        self.detection.is_local() && self.paths.is_some()
     }
 
     /// A new agent session: reset the activity if there was one before, stop the old transcript.

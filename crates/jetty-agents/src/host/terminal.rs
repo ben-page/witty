@@ -42,7 +42,10 @@ fn cut_event(event: &mut ActivityEvent) {
 /// The adapter running a terminal's monitor.
 pub(super) struct Agent {
     pub(super) adapter: usize,
+    /// The detection the monitor started with: its read rights.
     pub(super) detection: Detection,
+    /// The most recent detection.
+    pub(super) latest: Detection,
     pub(super) monitor: Box<dyn AgentMonitor>,
     /// The adapter's file roots: a read or watch outside them is refused.
     pub(super) roots: Arc<[PathBuf]>,
