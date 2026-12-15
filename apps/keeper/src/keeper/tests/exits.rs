@@ -25,7 +25,7 @@ fn held_with_no_server(rig: &mut Rig) -> Program {
         1 + MAX_RESTARTS,
         "the budget is spent"
     );
-    assert!(!program.hung_up(), "held");
+    assert!(program.held(), "held");
     program
 }
 
@@ -84,7 +84,7 @@ fn a_register_read_after_its_server_was_reaped_is_held_for_the_next() {
     assert_eq!(rig.gone(2), Flow::Go);
     let spawned = rig.procs.spawned();
     assert_eq!(spawned.len(), 2, "not restarted for its terminal");
-    assert!(!program.hung_up(), "its terminal was let go");
+    assert!(program.held(), "its terminal was let go");
 
     let (accepted, s) = rig.hello(3, Role::Server, spawned[1].0);
     assert!(accepted);

@@ -332,7 +332,7 @@ fn take_terminals_moves_ownership_and_returns_the_fds() {
     assert_eq!(got[0].fds.len(), 2, "the master and pidfd copies");
     assert_eq!(got[1].fds.len(), 2);
     drop(got);
-    assert!(!programs[0].hung_up(), "the keeper still holds its copy");
+    assert!(programs[0].held(), "the keeper still holds its copy");
 
     // The new server owns them now: listed so, and the old one's close is refused.
     let _ = old.starter.received();
@@ -349,7 +349,7 @@ fn take_terminals_moves_ownership_and_returns_the_fds() {
     };
     assert_eq!(rig.msg(&old.server, close, vec![]), Flow::Go);
     assert!(
-        !programs[0].hung_up(),
+        programs[0].held(),
         "the old server closed what it gave away"
     );
 
@@ -395,7 +395,7 @@ fn a_failed_copy_leaves_the_list_unended_and_the_abort_gives_the_terminals_back(
         "given back: {terminals:?}"
     );
     assert!(
-        programs.iter().all(|p| !p.hung_up()),
+        programs.iter().all(super::Program::held),
         "a program was hung up"
     );
 }
@@ -541,7 +541,7 @@ fn a_retired_end_changes_nothing() {
         };
         assert_eq!(rig.msg(&old.server, end, vec![]), Flow::Go);
     }
-    assert!(!program.hung_up(), "no hangup");
+    assert!(program.held(), "no hangup");
     assert_eq!(rig.later(Duration::from_secs(60)), Flow::Go, "no kill");
     assert_eq!(rig.msg(&old.starter, ToKeeper::List, vec![]), Flow::Go);
     assert_eq!(

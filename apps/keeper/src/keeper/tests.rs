@@ -245,6 +245,9 @@ impl Rig {
     }
 }
 
+/// How long [`Program::hung_up`] waits for a hangup.
+const HANGUP_WAIT: Duration = Duration::from_secs(10);
+
 /// A program standing in for a terminal's: [`Program::fds`] are its master and pidfd, and the master's other end
 /// tells whether every copy of the master has closed (the program's hangup).
 struct Program {
@@ -263,9 +266,18 @@ impl Program {
         (Self { slave, exits }, fds)
     }
 
-    /// Whether every copy of its master is closed: it got its hangup.
+    /// Whether every copy of its master is closed: it got its hangup. It waits up to `HANGUP_WAIT` for it, and
+    /// returns as soon as it arrives: a sibling test's fork (the log test re-runs the test binary) briefly holds a
+    /// copy of every open descriptor until its exec closes them.
     fn hung_up(&self) -> bool {
-        jetty_platform::wait_readable(&self.slave, Some(std::time::Duration::ZERO)).unwrap_or(false)
+        jetty_platform::wait_readable(&self.slave, Some(HANGUP_WAIT)).unwrap_or(false)
+    }
+
+    /// Whether a copy of its master is still open: no hangup yet. It checks at once, never waiting: a sibling's
+    /// fork can only make a terminal look more held, so an instant "not hung up" stays sound.
+    fn held(&self) -> bool {
+        !jetty_platform::wait_readable(&self.slave, Some(std::time::Duration::ZERO))
+            .unwrap_or(false)
     }
 
     /// The program exits: its pidfd says so.
@@ -370,7 +382,7 @@ fn a_terminal_whose_copies_fail_after_a_crash_is_let_go_not_moved() {
     assert_eq!(terminals.len(), 1, "{terminals:?}");
     assert_eq!(terminals[0].terminal, TerminalId(1));
     assert_eq!(terminals[0].server, rig.procs.spawned()[1].0);
-    assert!(!first.hung_up(), "the copied terminal was hung up");
+    assert!(first.held(), "the copied terminal was hung up");
     assert!(second.hung_up(), "the terminal not copied was kept");
 
     assert_eq!(rig.reap(501, ChildExit::Code(0)), Flow::Go);
