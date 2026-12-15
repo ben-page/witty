@@ -14,7 +14,9 @@ impl ProfileFields {
     /// next check, so two texts that clash settle in list order. The pass
     /// repeats until one accepts nothing: an acceptance can clear a refusal
     /// earlier in the order, and each accepting pass removes a problem, so it
-    /// ends. Returns each acceptance, in order, as the row's profile with it
+    /// ends. Passes are capped at one more than the most problems there can be
+    /// (a row's four texts and its environment), so a re-check that wrongly
+    /// kept accepting ends there, not never. Returns each acceptance, in order, as the row's profile with it
     /// applied. A text still refused keeps the newer message.
     pub(crate) fn recheck(
         &mut self,
@@ -22,13 +24,14 @@ impl ProfileFields {
         order: &[(RowId, usize)],
     ) -> Vec<(RowId, Profile)> {
         let mut accepted = Vec::new();
-        loop {
+        for _ in 0..=order.len() * 5 {
             let before = accepted.len();
             self.recheck_pass(s, order, &mut accepted);
             if accepted.len() == before {
-                return accepted;
+                break;
             }
         }
+        accepted
     }
 
     /// One pass over `order`, pushing each acceptance onto `accepted`.
