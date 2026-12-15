@@ -104,7 +104,7 @@ impl FakeScreen {
                 width: WIDTH,
                 height: HEIGHT,
                 stride: WIDTH * 4,
-                data: vec![0; (WIDTH * 4 * HEIGHT) as usize],
+                data: vec![0; (WIDTH * 4 * HEIGHT) as usize].into(),
                 captured_at: now,
             },
             pending: VecDeque::new(),
@@ -130,7 +130,7 @@ impl FakeScreen {
         let stride = self.shown.stride as usize;
         for y in r.y..r.y + r.h {
             let start = y as usize * stride + r.x as usize * 4;
-            for b in &mut self.shown.data[start..start + r.w as usize * 4] {
+            for b in &mut Arc::make_mut(&mut self.shown.data)[start..start + r.w as usize * 4] {
                 *b ^= 0xFF;
             }
         }

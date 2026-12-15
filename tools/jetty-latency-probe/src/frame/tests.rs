@@ -1,4 +1,5 @@
 use super::*;
+use std::sync::Arc;
 use std::time::Instant;
 
 fn frame(w: u32, h: u32, stride: u32, fill: u8) -> Frame {
@@ -6,14 +7,14 @@ fn frame(w: u32, h: u32, stride: u32, fill: u8) -> Frame {
         width: w,
         height: h,
         stride,
-        data: vec![fill; (stride * h) as usize],
+        data: vec![fill; (stride * h) as usize].into(),
         captured_at: Instant::now(),
     }
 }
 
 fn set_px(frame: &mut Frame, x: u32, y: u32, value: u8) {
     let i = (y * frame.stride + x * 4) as usize;
-    frame.data[i..i + 4].fill(value);
+    Arc::make_mut(&mut frame.data)[i..i + 4].fill(value);
 }
 
 #[test]
@@ -79,7 +80,7 @@ fn diff_respects_stride_padding() {
     let mut b = frame(4, 4, 32, 0);
     // Padding bytes (x >= 4 pixels) in row 1.
     let i = (32 + 16) as usize;
-    b.data[i..i + 16].fill(7);
+    Arc::make_mut(&mut b.data)[i..i + 16].fill(7);
     assert_eq!(diff_bbox(&a, &b), None);
     set_px(&mut b, 3, 1, 9);
     assert_eq!(
@@ -201,7 +202,7 @@ fn malformed_stride_is_treated_as_change() {
 fn short_data_is_treated_as_change() {
     let a = frame(4, 4, 16, 0);
     let mut b = frame(4, 4, 16, 0);
-    b.data.truncate(63);
+    b.data = Arc::from(&b.data[..63]);
     let r = Region {
         x: 0,
         y: 0,
@@ -217,7 +218,7 @@ fn short_data_is_treated_as_change() {
 fn last_row_without_trailing_padding_is_well_formed() {
     let a = frame(4, 4, 32, 0);
     let mut b = frame(4, 4, 32, 0);
-    b.data.truncate(3 * 32 + 16);
+    b.data = Arc::from(&b.data[..3 * 32 + 16]);
     assert_eq!(diff_bbox(&a, &b), None);
     assert!(!region_differs(
         &a,

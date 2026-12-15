@@ -184,6 +184,9 @@ pub enum SourceError {
     /// The compositor chose a pixel format the probe cannot diff.
     #[error("compositor negotiated unsupported pixel format {0:?}")]
     UnsupportedFormat(VideoFormat),
+    /// The negotiated video format could not be used.
+    #[error("PipeWire negotiated an unusable video format: {0}")]
+    BadFormat(&'static str),
     /// The compositor offers only DMA-BUF frames.
     #[error("compositor offered only DMA-BUF frames; shared-memory capture unavailable")]
     DmaBufOnly,

@@ -160,6 +160,7 @@ fn on_param_changed(state: &mut State, id: u32, param: Option<&Pod>) {
         return;
     }
     let Ok((media_type, media_subtype)) = spa::param::format_utils::parse_format(param) else {
+        state.fail(SourceError::BadFormat("it could not be parsed"));
         return;
     };
     if media_type != MediaType::Video || media_subtype != MediaSubtype::Raw {
@@ -167,6 +168,7 @@ fn on_param_changed(state: &mut State, id: u32, param: Option<&Pod>) {
     }
     let mut info = VideoInfoRaw::new();
     if info.parse(param).is_err() {
+        state.fail(SourceError::BadFormat("it could not be parsed"));
         return;
     }
     if !FORMATS.contains(&info.format()) {
@@ -175,6 +177,7 @@ fn on_param_changed(state: &mut State, id: u32, param: Option<&Pod>) {
     }
     let size = info.size();
     if size.width == 0 || size.height == 0 {
+        state.fail(SourceError::BadFormat("its size is zero"));
         return;
     }
     state.size = Some((size.width, size.height));
@@ -239,7 +242,7 @@ fn on_process(stream: &pw::stream::Stream, state: &mut State) {
             width,
             height,
             stride,
-            data: bytes.to_vec(),
+            data: Arc::from(bytes),
             captured_at,
         }));
     }

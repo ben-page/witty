@@ -73,8 +73,8 @@ pub(super) struct FrameQueue {
     /// Items the producer dropped because the channel was full.
     evicted: Arc<AtomicU64>,
     /// The newest frame seen so far, for [`FrameQueue::current`] on an idle
-    /// screen. Its buffer is reused on every update, so keeping it costs a
-    /// copy per frame but no allocation.
+    /// screen. It shares its pixels with the frame handed out, so keeping it
+    /// copies and allocates nothing.
     last: Option<Frame>,
     /// Set once the stream has failed; every later call returns it again.
     failed: Option<Arc<SourceError>>,
@@ -98,7 +98,11 @@ impl FrameQueue {
             self.rx.recv_timeout(timeout)
         };
         match item {
-            Ok(item) => self.accept(item).map(Some),
+            Ok(item) => {
+                let frame = self.accept(item)?;
+                self.remember(&frame);
+                Ok(Some(frame))
+            }
             Err(RecvTimeoutError::Timeout) => Ok(None),
             Err(RecvTimeoutError::Disconnected) => Err(self.ended()),
         }
@@ -108,7 +112,7 @@ impl FrameQueue {
     ///
     /// The compositor sends frames only when the screen changes, so on an
     /// idle screen nothing is queued; the newest frame seen earlier is still
-    /// what is on screen, and a copy of it is returned (with its original
+    /// what is on screen, and it is returned (sharing its pixels) (with its original
     /// `captured_at`). That is the one case where the same image can be
     /// returned twice.
     pub(super) fn current(&mut self, timeout: Duration) -> Result<Frame, ProbeError> {
@@ -122,6 +126,7 @@ impl FrameQueue {
             }
         }
         if let Some(frame) = newest {
+            self.remember(&frame);
             return Ok(frame);
         }
         if let Some(last) = &self.last {
@@ -131,13 +136,10 @@ impl FrameQueue {
             .ok_or_else(|| SourceError::NoFrame(timeout).into())
     }
 
-    /// Unwraps a received item, remembering a frame or the failure.
+    /// Unwraps a received item, remembering a failure.
     fn accept(&mut self, item: Item) -> Result<Frame, ProbeError> {
         match item {
-            Ok(frame) => {
-                self.remember(&frame);
-                Ok(frame)
-            }
+            Ok(frame) => Ok(frame),
             Err(err) => {
                 self.failed = Some(Arc::clone(&err));
                 Err(err.into())
@@ -145,18 +147,9 @@ impl FrameQueue {
         }
     }
 
-    /// Copies `frame` into `last`, reusing its buffer.
+    /// Remembers `frame` as the newest seen; the pixels are shared, not copied.
     fn remember(&mut self, frame: &Frame) {
-        match &mut self.last {
-            Some(last) => {
-                last.width = frame.width;
-                last.height = frame.height;
-                last.stride = frame.stride;
-                last.captured_at = frame.captured_at;
-                last.data.clone_from(&frame.data);
-            }
-            None => self.last = Some(frame.clone()),
-        }
+        self.last = Some(frame.clone());
     }
 
     /// The sticky failure, if any.
@@ -186,7 +179,7 @@ mod tests {
             width: 1,
             height: 1,
             stride: 4,
-            data: vec![tag; 4],
+            data: vec![tag; 4].into(),
             captured_at: Instant::now(),
         }
     }
@@ -248,6 +241,15 @@ mod tests {
         tx.send(Ok(frame(8)));
         assert_eq!(tag(&q.current(NO_WAIT).unwrap()), 8);
         assert_eq!(tag(&q.current(NO_WAIT).unwrap()), 8);
+    }
+
+    #[test]
+    fn an_idle_current_shares_the_last_frames_pixels() {
+        let (tx, mut q) = channel();
+        tx.send(Ok(frame(5)));
+        let f = q.next_frame(NO_WAIT).unwrap().unwrap();
+        let g = q.current(NO_WAIT).unwrap();
+        assert!(Arc::ptr_eq(&f.data, &g.data));
     }
 
     #[test]

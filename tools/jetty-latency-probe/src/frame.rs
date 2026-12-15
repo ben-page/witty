@@ -1,5 +1,6 @@
 //! Frame buffers and pure pixel diffing.
 
+use std::sync::Arc;
 use std::time::Instant;
 
 /// One captured frame, 4 bytes per pixel (`BGRx` or `RGBx`; only equality matters).
@@ -15,8 +16,8 @@ pub struct Frame {
     pub height: u32,
     /// Bytes per row, including any padding.
     pub stride: u32,
-    /// Pixel data, `stride * height` bytes.
-    pub data: Vec<u8>,
+    /// Pixel data, `stride * height` bytes. Shared: cloning a frame copies no pixels.
+    pub data: Arc<[u8]>,
     /// When the frame arrived in this process.
     pub captured_at: Instant,
 }

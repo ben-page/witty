@@ -625,7 +625,7 @@ fn blank(width: u32, captured_at: Instant) -> Frame {
         width,
         height: HEIGHT,
         stride: width * 4,
-        data: vec![0; (width * 4 * HEIGHT) as usize],
+        data: vec![0; (width * 4 * HEIGHT) as usize].into(),
         captured_at,
     }
 }
@@ -642,7 +642,7 @@ impl FrameSource for ScriptedSource {
                 let mut frame = blank(RESIZED_WIDTH, tap + Duration::from_millis(6));
                 for y in SPOT.y..SPOT.y + SPOT.h {
                     let start = (y * frame.stride + SPOT.x * 4) as usize;
-                    frame.data[start..start + SPOT.w as usize * 4].fill(0xFF);
+                    Arc::make_mut(&mut frame.data)[start..start + SPOT.w as usize * 4].fill(0xFF);
                 }
                 frame
             }

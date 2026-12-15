@@ -6,6 +6,13 @@
 //! restore token, and starts a `PipeWire` thread that copies every
 //! shared-memory frame into a [`Frame`] and sends it over a bounded channel.
 //!
+//! Each frame is copied once, out of the shared-memory buffer, into an
+//! `Arc<[u8]>`; the queue's remembered frame and every clone share it. A bad
+//! negotiated video format fails at once (`SourceError::BadFormat`).
+//!
+//! Remaining limits: a pixel-format change mid-run reads as one change, and the
+//! presentation timestamp is still a follow-up (#7).
+//!
 //! Timestamps: `captured_at` is `Instant::now()` when the buffer reaches our
 //! `process` callback, so latency includes `PipeWire` delivery to this
 //! process. Follow-up: use the buffer's presentation timestamp (`spa_meta_header`
