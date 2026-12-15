@@ -1,6 +1,6 @@
 # 0036. Links: the window asks the server; the engine keeps the folder per mark; file checks and opens run in the window's worker
 
-- Status: Accepted (2026-12-11)
+- Status: Accepted (2026-12-11); revised 2026-12-14 (#254, #410)
 - Date: 2026-12-09
 - Deciders: owner, Claude session
 
@@ -68,7 +68,9 @@ The forces:
   never ran the shell's startup files), the worker asks the login shell once, interactive with no terminal and a
   3 s deadline, and uses its answer. A template's
   program word is never filled from output, and the config refuses a template whose program is a placeholder or
-  that is a shell running a command string (`sh -c`, `bash -lc`, …); `plan_open` plans the desktop opener for one.
+  that is a shell running a command string (`sh -c`, `bash -lc`, …), a shell refused wherever it stands in the
+  template (`env sh -c …`); `plan_open` plans the desktop opener for one. A template runs in a tab when the table
+  knows its program as a terminal editor, or when `editor_in_tab` is set.
 - **The desktop opener is guarded in layers.** A text file goes to it only with no execute bit, no `#!` start, no
   `.desktop` name, no `[Desktop Entry]` line, and an `xdg-mime query filetype` answer whose default app
   (`xdg-mime query default`, asked afresh) is the default `text/plain` app, whatever its top type: the desktop
@@ -109,3 +111,11 @@ The forces:
   FAT or NTFS mounts (every execute bit set) need an editor.
 - Must do: the follow-ups filed from the plan (#253 to #264, #410), Windows and macOS openers (#435), the owner's
   hand check in a real window (#409), and the upstream request for tools to recognise `TERM_PROGRAM=jetty` (#277).
+
+## Revisions
+- 2026-12-14 (#254, #410): a template can be forced into a tab, and the shell refusal covers a wrapped shell.
+  Replaced, in Decision, the "What opens is decided by `plan_open`" bullet's last clause:
+  > and the config refuses a template whose program is a placeholder or that is a shell running a command string (`sh -c`, `bash -lc`, …); `plan_open` plans the desktop opener for one.
+
+  Why: the owner ruled (2026-12-14) that `[links] editor_in_tab` runs any template in a tab, and that a shell word
+  anywhere in the template, followed by a `-c` option, is refused, so `env sh -c …` and `sudo bash -lc …` are caught.
