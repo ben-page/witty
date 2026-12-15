@@ -478,3 +478,49 @@ Skip with a ruling if Task 0 found `ProfileCwdError` on `main`.
       - land it.
 - [ ] Remove the worktree and the `plan/settings-dialog` branch. Report the ledger and the counts. If Task 4 ran,
       tell the owner to discard `~/Solutions/jetty-settings-followups` and `plan/settings-followups`.
+
+## Ledger of rulings
+
+Base `8bd794d2`; rebased onto `main` at the close (clean, no conflicts); the gate after it: exit 0, Passed: 6480, Failed: 0, Ignored: 40. Each ruling: what, why, cost if wrong.
+
+**Task 0.** Gate at the base: `scripts/check.sh` exit 0, Passed: 6350, Failed: 0, Ignored: 40. Focused counts:
+`jetty-config --lib` 262; `jetty-ui --lib settings_dialog` 285, `settings_state` 15, `shortcuts` 77, all 0 failed.
+`ProfileCwdError` was not on `main` and `main..plan/settings-followups` was empty, so Task 4 ran here.
+`f40bc55b..main` touched none of the plan's paths. Every pre-flight location was where the plan said it would be.
+
+- Gate per task ran in the background beside the read-only task review: a gate took 10-25 minutes. Cost: none.
+- T1: `a_failed_save_after_the_dialog_closed_keeps_a_zoom_made_since` also moved into `save_after_close/reload.rs`,
+  because the parent was still 414 lines. `tests/profiles.rs`'s helpers stayed private, because child modules see them.
+  Cost: none.
+- T3: the look test asserts that label-left minus title-left is 0, not `DOT_W + DOT_GAP`, because titles were already
+  indented by `DOT_W + 6`. Its break still fails it. `Draft::shortcuts_mut` became `#[cfg(test)]` once it was dead. Nine
+  `DOT_W + 6.0` literals and the Profiles list's dot copy now use `row_look`. Cost: none.
+- T4: the test asserts the exact `Display` text, because the containment check could not fail under the named break.
+  rustfmt reflowed `lib.rs`'s sorted re-export block; a new name can't be appended there. Cost: one rebase conflict at
+  most (none happened).
+- T5: `{key:.64?}` never shortened (`Debug` for `str` ignores precision), so the long-value case could not fail under
+  the old text search. It was kept as a guard of the value path, and the three cases are separate tests. The loader
+  message was then fixed in the final wave (#641). Cost: none.
+- T7: the red is the named-break run, since dropping the reopen is today's behaviour. Cost: none.
+- T8: the Done-when test failed (`crisp-dark`), so the fix branch was taken. The named break does not fail the #451 test,
+  because `edited_file()`'s scheme equals the base's, but it fails three other tests. A held reload also holds Save keys
+  that do not preview (`[keys]`, profiles) at the window's value until the answer, per "each of the Save's keys". Cost:
+  a reload's `[keys]` change shows one Save answer later.
+- T9: the red was behavioural only. The plan's `keyboard.md` sentence ("are one key press") was wrong for
+  `ctrl+equals`/`ctrl+shift+equals` and `ctrl+equals`/`ctrl+shift+plus`, because the relation is not transitive. It now
+  names the four clashing pairs. The loader test pins the exact message and that `[keys]` keeps the defaults. Cost: a
+  doc wording change.
+- T10: egui clears the focus on a plain Escape before app code runs (`memory/mod.rs:614`), so
+  `ctx.text_edit_focused()` could never fire. The dialog asks egui whether its remembered field
+  `had_focus_last_frame`, which is the decided "a text field focused at the frame's start". Only a plain Escape is the
+  field's. `a_duplicate_name_is_refused_and_moves_nothing` needed no extra Escape (its Save click takes the focus), and
+  `closing_with_an_invalid_text_asks_first` got one. `headless.rs` has two extra small hunks forced by its one body. Only
+  a font drop-down leaves its empty choice's name out of the list: in `names`, the filter hid a profile named
+  "First profile". Cost: none.
+- Final review: the #589 re-check runs list-order passes until one accepts nothing, because one pass left a 3-row
+  rotation stale. The passes are capped and the cap is documented, so a broken guard fails a test instead of hanging.
+  `recheck` moved to `profile_fields/recheck.rs` (the parent was 407 lines). The re-check returns early when no field
+  has a problem. Reset's no-default and profile-held paths are tested. The env-name shortening uses
+  `jetty_core::truncate_chars`. `control()` is a 41-line dispatcher, with its kinds in `controls/kinds.rs`. Cost: none.
+- Filed: #639 and #640 (two test flakes seen under load, outside this plan), and #641 (the env-name message, fixed
+  here).
