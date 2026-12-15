@@ -119,6 +119,20 @@ pub(super) fn select(
     }
 }
 
+/// How far from an end of the content the view must be for room that way,
+/// in points: egui clamps the offset to the content less the view, and the
+/// view's bottom (offset + height) can land an ulp short of the content's.
+const ROOM_SLACK: f32 = 0.5;
+
+/// Whether `view` (in the content) can scroll toward the start and toward
+/// the end of content `height` points high: by more than [`ROOM_SLACK`].
+pub(super) fn room(view: Rect, height: f32) -> Room {
+    Room {
+        up: view.top() > ROOM_SLACK,
+        down: view.bottom() + ROOM_SLACK < height,
+    }
+}
+
 /// A press on the text at byte `at`: the selection starts there, or a
 /// shift-press extends it there, and a drag starts.
 fn press(ui: &Ui, state: &mut OutputState, at: usize) {
@@ -175,10 +189,7 @@ fn drag_head(
     };
     state.last = Some(at);
     let p = at - content.min.to_vec2();
-    let room = Room {
-        up: view.top() > 0.0,
-        down: view.bottom() < content.height(),
-    };
+    let room = room(view, content.height());
     let past = past_edge(p.y, view.top(), view.bottom());
     let step = state.auto.tick(past, room, ui.input(|i| i.time));
     if step.rows != 0 {

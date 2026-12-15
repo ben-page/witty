@@ -81,7 +81,12 @@ impl Out {
 
     /// One frame, a tenth of a second after the last, with `events`.
     fn frame(&mut self, events: &[Event]) -> FullOutput {
-        self.time += 0.1;
+        self.frame_after(0.1, events)
+    }
+
+    /// One frame, `dt` seconds after the last, with `events`.
+    fn frame_after(&mut self, dt: f64, events: &[Event]) -> FullOutput {
+        self.time += dt;
         let raw = input(self.time, events);
         let Self {
             ctx,

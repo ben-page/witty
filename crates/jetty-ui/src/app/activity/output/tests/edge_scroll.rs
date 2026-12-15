@@ -8,7 +8,9 @@ use std::time::Duration;
 
 use egui::ViewportId;
 
+use super::super::selection::room;
 use super::*;
+use crate::pointer::Room;
 
 /// The repaint `out` asked for.
 fn delay(out: &FullOutput) -> Duration {
@@ -65,14 +67,16 @@ fn a_drag_held_below_the_view_keeps_scrolling() {
     let edge = pos2(start.x, o.view().bottom() + 1.0);
     o.frame(&[Event::PointerMoved(edge)]);
     let before = line;
+    let mut held = None;
     for i in 0..10 {
-        o.time -= 0.05;
-        let out = o.frame(&[]);
+        let out = o.frame_after(0.05, &[]);
         let (now, _) = o.line_in_view(&out);
         assert!(now >= line, "slow frame {i}: line {now} after {line}");
         assert!(delay(&out) < Duration::from_secs(1), "slow frame {i}");
         line = now;
+        held = Some(out);
     }
+    let held = held.expect("slow frames");
     assert!(line > before, "the slow frames scrolled");
     o.frame(&[primary(edge, false)]);
     settle_after_input(&mut o);
@@ -89,6 +93,19 @@ fn a_drag_held_below_the_view_keeps_scrolling() {
         .expect("a line below the view");
     let head_line = all[..e].rfind('\n').map_or(0, |i| i + 1);
     assert!(head_line >= first_below, "{head_line} < {first_below}");
+    // And no farther than the row just past the last held frame's view: a
+    // head that jumped ahead of the view (a wrong height) fails here.
+    let last_shown = all[line..]
+        .match_indices('\n')
+        .map(|(i, _)| line + i + 1)
+        .take_while(|&b| o.pos_of(&held, b).is_some())
+        .last()
+        .expect("lines below the first in view");
+    let past = all[last_shown..head_line].matches('\n').count();
+    assert!(
+        head_line >= last_shown && past <= 2,
+        "the head's line is {past} lines past the last one shown"
+    );
 }
 
 #[test]
@@ -212,4 +229,35 @@ fn a_drag_held_below_the_end_rests_there() {
         "it rests at the end"
     );
     assert_eq!(delay(&out), Duration::MAX, "no room down: no repaint");
+}
+
+#[test]
+fn a_view_within_half_a_point_of_an_end_has_no_room_that_way() {
+    // egui clamps the offset to the content less the view, and the view's
+    // bottom (offset + its height) can land an ulp short of the content's.
+    let h = 30_413.688_f32;
+    let at = |top: f32, bottom: f32| Rect::from_min_max(pos2(0.0, top), pos2(500.0, bottom));
+    let both = Room {
+        up: true,
+        down: true,
+    };
+    assert_eq!(room(at(1.0, 301.0), h), both);
+    assert_eq!(room(at(h - 301.0, h - 1.0), h), both);
+    let end = h.next_down();
+    assert_eq!(
+        room(at(end - 300.0, end), h),
+        Room {
+            up: true,
+            down: false
+        },
+        "an ulp short of the end"
+    );
+    assert_eq!(
+        room(at(1e-4, 300.0001), h),
+        Room {
+            up: false,
+            down: true
+        },
+        "a hair below the start"
+    );
 }
