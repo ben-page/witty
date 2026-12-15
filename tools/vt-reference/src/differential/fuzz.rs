@@ -38,11 +38,12 @@ impl FuzzReport {
         let count = |class| self.counts.get(&class).copied().unwrap_or(0);
         let _ = writeln!(
             out,
-            "streams: {}, all agree: {}, jetty-vt differs from agreeing references: {}, references differ: {}, intended: {} (engines: {})",
+            "streams: {}, all agree: {}, jetty-vt differs from agreeing references: {}, references differ: {}, reference gaps: {}, intended: {} (engines: {})",
             self.streams,
             count(Class::Agree),
             count(Class::Lead),
             count(Class::ReferencesDiffer),
+            count(Class::ReferenceGap),
             count(Class::Intended),
             engines.join(", ")
         );
@@ -62,6 +63,7 @@ fn label(class: Class) -> (&'static str, &'static str) {
     match class {
         Class::Lead => ("LEAD", "lead"),
         Class::ReferencesDiffer => ("REFS", "references differ"),
+        Class::ReferenceGap => ("GAP", "reference gap"),
         Class::Intended => ("INTENDED", "intended"),
         Class::Agree => ("AGREE", "all agree"),
     }

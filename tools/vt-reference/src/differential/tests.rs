@@ -73,6 +73,11 @@ fn report_leads_with_jetty_against_agreeing_references() {
         trio("matches_rio", "abcd", "wxyz", "abcd"),
         trio("matches_neither", "abcd", "wxyz", "mnop"),
         trio("jetty_alone", "abcd", "zzzz", "zzzz"),
+        CaseReport {
+            name: "mode_47".into(),
+            class: Class::ReferenceGap,
+            lines: vec!["cursor: x".into()],
+        },
     ];
     let text = render(&reports, &ALL);
     let lines: Vec<&str> = text.lines().collect();
@@ -90,6 +95,12 @@ fn report_leads_with_jetty_against_agreeing_references() {
             "{name} is not under the references differ: {text}"
         );
     }
+    assert!(
+        text[heading..].contains(
+            "jetty-vt differs only by a mode the references ignore (reference gap):\n  mode_47\n      cursor: x\n"
+        ),
+        "{text}"
+    );
     assert!(text.contains("jetty-vt matches rio"), "{text}");
     assert!(text.contains("jetty-vt matches neither"), "{text}");
     assert!(!text.contains("agree\n"), "{text}");
@@ -98,7 +109,9 @@ fn report_leads_with_jetty_against_agreeing_references() {
     assert_eq!(reports[2].class, Class::ReferencesDiffer);
     assert_eq!(reports[3].class, Class::Lead);
     assert!(
-        text.ends_with("references differ: 2, intended: 0 (engines: jetty-vt, rio, alacritty)\n"),
+        text.ends_with(
+            "references differ: 2, reference gaps: 1, intended: 0 (engines: jetty-vt, rio, alacritty)\n"
+        ),
         "{text}"
     );
 }
@@ -187,7 +200,7 @@ fn jetty_vt_holding_more_of_a_full_history_after_a_narrowing_is_intended() {
         text.contains("jetty-vt keeps rows a reflow kept (intended):\n  kept\n"),
         "{text}"
     );
-    assert!(text.contains("intended: 1"), "{text}");
+    assert!(text.contains("reference gaps: 0, intended: 1"), "{text}");
 }
 
 #[test]
@@ -279,23 +292,25 @@ fn a_case_narrows_when_a_resize_leaves_fewer_columns_than_before_it() {
 
 #[test]
 fn a_history_surplus_with_no_resize_on_real_engines_is_not_intended() {
-    // A fuzz finding: jetty-vt pushes a row on `SU` after leaving the alternate screen with `?47l`.
+    // A fuzz finding: jetty-vt pushes a row on `SU` after leaving the alternate screen with `?47l`. The references
+    // ignore `?47`.
     let case = Case::bytes(
         "su_after_47l",
         16,
         5,
         b"\x1b[?1049h\x1b[?47l\x1b[S".to_vec(),
     );
-    assert_ne!(compare(&case, &DEFAULT_ENGINES).class, Class::Intended);
+    assert_eq!(compare(&case, &DEFAULT_ENGINES).class, Class::ReferenceGap);
 }
 
 #[test]
 fn the_fuzz_report_labels_and_counts_every_class() {
     let report = FuzzReport {
-        streams: 4,
+        streams: 5,
         counts: [
             (Class::Lead, 1),
             (Class::ReferencesDiffer, 1),
+            (Class::ReferenceGap, 1),
             (Class::Intended, 1),
             (Class::Agree, 1),
         ]
@@ -303,13 +318,15 @@ fn the_fuzz_report_labels_and_counts_every_class() {
         kinds: [
             ((Class::Lead, "text".to_owned()), 1),
             ((Class::ReferencesDiffer, "cursor".to_owned()), 1),
+            ((Class::ReferenceGap, "attrs".to_owned()), 1),
             ((Class::Intended, "history".to_owned()), 1),
         ]
         .into(),
         examples: vec![
             (Class::Lead, "random_1".to_owned()),
             (Class::ReferencesDiffer, "random_2".to_owned()),
-            (Class::Intended, "random_3".to_owned()),
+            (Class::ReferenceGap, "random_3".to_owned()),
+            (Class::Intended, "random_4".to_owned()),
         ],
     };
     let text = report.render(&ALL);
@@ -317,11 +334,13 @@ fn the_fuzz_report_labels_and_counts_every_class() {
         text,
         "LEAD  random_1\n\
          REFS  random_2\n\
-         INTENDED  random_3\n\
-         streams: 4, all agree: 1, jetty-vt differs from agreeing references: 1, references differ: 1, intended: 1 \
-         (engines: jetty-vt, rio, alacritty)\n  \
+         GAP  random_3\n\
+         INTENDED  random_4\n\
+         streams: 5, all agree: 1, jetty-vt differs from agreeing references: 1, references differ: 1, \
+         reference gaps: 1, intended: 1 (engines: jetty-vt, rio, alacritty)\n  \
          lead, first difference in text: 1\n  \
          references differ, first difference in cursor: 1\n  \
+         reference gap, first difference in attrs: 1\n  \
          intended, first difference in history: 1\n"
     );
 }

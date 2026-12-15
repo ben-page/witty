@@ -1,20 +1,24 @@
 //! The differential commands: the same bytes into jetty-vt and each reference engine, and a report that sorts every
 //! case by who agrees with whom. A difference is a lead to judge, never a verdict (ADR-0018).
 //!
-//! Four classes:
+//! Five classes:
 //! - all agree: no line in the report;
 //! - a lead: the references agree and jetty-vt differs from them;
 //! - the references differ: whether or not jetty-vt matches one of them;
+//! - a reference gap: the references agree and jetty-vt differs only by a mode they ignore. A lead that uses such a
+//!   mode runs again without it: if the difference goes, the mode explains it; if one remains, it is a lead with a note;
 //! - intended: the references agree, their history is full, the case narrows the grid, and jetty-vt differs only by
 //!   holding more history: rows a reflow kept over the cap.
 //!
-//! With only one reference selected, "the references agree" holds trivially, so any difference from it is a lead. With
-//! no jetty-vt selected there are no leads: the report only shows where the references differ. A panic is a finding:
-//! it agrees with nothing, itself included.
+//! With only one reference selected, "the references agree" holds trivially, so any difference from it that is neither
+//! a reference gap nor intended is a lead. With no jetty-vt selected there are no leads: the report only shows where the
+//! references differ. A panic is a finding: it agrees with nothing, itself included, and one in jetty-vt is never a
+//! reference gap.
 //!
 //! This module returns data and prints nothing; `main.rs` prints.
 
 mod fuzz;
+mod gap;
 
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::PathBuf;
@@ -48,6 +52,8 @@ pub enum Class {
     Lead,
     /// The references differ from each other.
     ReferencesDiffer,
+    /// The references agree and jetty-vt differs from them only by a mode they ignore.
+    ReferenceGap,
     /// The references agree, their history is at its cap, the case narrows the grid, and jetty-vt differs only by
     /// holding more history: rows a reflow kept over the cap.
     Intended,
@@ -62,7 +68,7 @@ pub struct CaseReport {
     pub name: String,
     /// The class.
     pub class: Class,
-    /// Why, at most [`LINES_PER_CASE`] lines; empty when the engines agree.
+    /// Why, at most [`LINES_PER_CASE`] lines and a note; empty when the engines agree.
     pub lines: Vec<String>,
 }
 
@@ -107,7 +113,7 @@ fn differences(a: &Observation, b: &Observation) -> Vec<String> {
     }
 }
 
-/// Sorts one case of this shape by its observations.
+/// Sorts one case of this shape by its observations alone, so a reference gap reads as a lead here.
 #[must_use]
 pub fn classify(name: &str, shape: Shape, observed: &[Observation]) -> CaseReport {
     let report = |class, mut lines: Vec<String>| {
@@ -179,7 +185,7 @@ fn keeps_more_of_a_full_history(line: &str, cap: usize) -> bool {
     }
 }
 
-/// The report: the leads first, then where the references differ, then the counts. Cases where all agree get no line.
+/// The report: one section per class, in [`Class`]'s order, then the counts. Cases where all agree get no line.
 /// `engines` are the names that ran.
 #[must_use]
 pub fn render(reports: &[CaseReport], engines: &[&str]) -> String {
@@ -200,6 +206,10 @@ pub fn render(reports: &[CaseReport], engines: &[&str]) -> String {
         ),
         (Class::ReferencesDiffer, "the references differ"),
         (
+            Class::ReferenceGap,
+            "jetty-vt differs only by a mode the references ignore (reference gap)",
+        ),
+        (
             Class::Intended,
             "jetty-vt keeps rows a reflow kept (intended)",
         ),
@@ -219,11 +229,12 @@ pub fn render(reports: &[CaseReport], engines: &[&str]) -> String {
     let count = |class| reports.iter().filter(|r| r.class == class).count();
     let _ = writeln!(
         out,
-        "cases: {}, all agree: {}, jetty-vt differs from agreeing references: {}, references differ: {}, intended: {} (engines: {})",
+        "cases: {}, all agree: {}, jetty-vt differs from agreeing references: {}, references differ: {}, reference gaps: {}, intended: {} (engines: {})",
         reports.len(),
         count(Class::Agree),
         count(Class::Lead),
         count(Class::ReferencesDiffer),
+        count(Class::ReferenceGap),
         count(Class::Intended),
         engines.join(", ")
     );
@@ -278,11 +289,12 @@ pub fn observe(kind: EngineKind, case: &Case) -> Observation {
     }
 }
 
-/// Runs a case on every engine and sorts it.
+/// Runs a case on every engine and sorts it. A lead that uses a mode the references ignore runs again without it.
 #[must_use]
 pub fn compare(case: &Case, engines: &[EngineKind]) -> CaseReport {
-    let observed: Vec<Observation> = engines.iter().map(|k| observe(*k, case)).collect();
-    classify(&case.name, Shape::of(case), &observed)
+    let run =
+        |case: &Case| -> Vec<Observation> { engines.iter().map(|k| observe(*k, case)).collect() };
+    gap::judge(case, &run(case), run)
 }
 
 /// Runs the built-in corpus; sorted by case name.
