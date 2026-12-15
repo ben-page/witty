@@ -82,6 +82,8 @@ pub(in crate::app) fn show_settings(
             ShortcutOwner::Profile(i) => on_shortcut_press(d, i, press),
             _ => on_press(d, owner, press),
         });
+    // A profile field's text another edit made valid reaches the draft first.
+    changed |= d.recheck_profile_fields();
     // Escape that closes a drop-down is the drop-down's.
     let popup_open = Popup::is_any_open(ctx);
     let asking = d.confirm_discard;

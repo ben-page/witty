@@ -3,7 +3,8 @@
 //! the draft only when the settings with it have no `[[profiles]]` problem, by
 //! the loader's own rules ([`profile_problems`]); otherwise the first message
 //! shows under the field and the text stays as typed. A check runs when a text
-//! changes, never every frame. Pure.
+//! changes, and again for each text with a problem when another edit may have
+//! made it valid ([`ProfileFields::recheck`]); never every frame. Pure.
 
 use std::collections::{BTreeMap, HashMap};
 
@@ -339,6 +340,56 @@ impl ProfileFields {
         self.texts.retain(|(id, _), _| keep(*id));
         self.envs.retain(|id, _| keep(*id));
         self.agents.retain(|id, _| keep(*id));
+    }
+
+    /// Checks again each text and environment with a problem, for settings
+    /// another edit has changed: the rows of `order` (profile `i` of `s`, in
+    /// the list's order), each row's Name, Icon, Command, Folder, then its
+    /// environment. An accepted text or map is written into `s` before the
+    /// next check, so two texts that clash settle in list order. Returns each
+    /// acceptance, in order, as the row's profile with it applied. A text still
+    /// refused keeps the newer message.
+    pub(crate) fn recheck(
+        &mut self,
+        s: &mut Settings,
+        order: &[(RowId, usize)],
+    ) -> Vec<(RowId, Profile)> {
+        const TEXTS: [ProfileText; 4] = [
+            ProfileText::Name,
+            ProfileText::Icon,
+            ProfileText::Command,
+            ProfileText::Folder,
+        ];
+        let mut accepted = Vec::new();
+        for &(id, i) in order {
+            for which in TEXTS {
+                let Some(f) = self.texts.get_mut(&(id, which)) else {
+                    continue;
+                };
+                let mut applied = None;
+                f.recheck(|t| {
+                    let p = apply_text(which, t, s, i)?;
+                    let value = stands(&profile_text(which, &p));
+                    applied = Some(p);
+                    Ok(value)
+                });
+                if let Some(p) = applied {
+                    if let Some(slot) = s.profiles.get_mut(i) {
+                        slot.clone_from(&p);
+                    }
+                    accepted.push((id, p));
+                }
+            }
+            if let Some(e) = self.envs.get_mut(&id)
+                && e.problem().is_some()
+                && let Some(map) = e.revalidate(s, i)
+                && let Some(slot) = s.profiles.get_mut(i)
+            {
+                slot.env = map;
+                accepted.push((id, slot.clone()));
+            }
+        }
+        accepted
     }
 
     /// The first row of `order` (the list's order) with a field problem.

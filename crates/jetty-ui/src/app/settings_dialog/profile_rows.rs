@@ -36,4 +36,29 @@ impl SettingsDialog {
             .map_or("", |p| p.name.as_str());
         Some(format!("Profile \"{name}\" has an error: fix it to save"))
     }
+
+    /// Checks again the profile fields with a problem when the draft changed
+    /// since the last check: another edit (a rename, a reload) may have made
+    /// a text valid. Each text that passes reaches the draft, in the list's
+    /// order, before the next is checked, so the checks settle: the revision
+    /// the changes make is the one stored. Nothing is checked while a table is
+    /// locked (the pages are read-only then). True when the draft changed.
+    pub(super) fn recheck_profile_fields(&mut self) -> bool {
+        let revision = self.draft.revision();
+        if revision == self.fields_checked_at || self.draft.lock().is_some() {
+            return false;
+        }
+        let mut candidate = self.draft.candidate();
+        let profiles = self.draft.profiles();
+        let order: Vec<_> = (0..profiles.list().len())
+            .filter_map(|i| profiles.id_at(i).map(|id| (id, i)))
+            .collect();
+        let accepted = self.profile_fields.recheck(&mut candidate, &order);
+        let mut changed = false;
+        for (id, p) in accepted {
+            changed |= self.draft.set_profile(id, p);
+        }
+        self.fields_checked_at = self.draft.revision();
+        changed
+    }
 }

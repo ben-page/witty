@@ -264,6 +264,11 @@ impl Draft {
         }
     }
 
+    /// The lock of the last rebase.
+    pub(crate) fn lock(&self) -> Option<LockedBy> {
+        self.lock
+    }
+
     /// A number that changes with each change to the draft (an edit, a
     /// reach for the shortcut edits to change, a rebase): what was asked of
     /// an older revision may no longer hold.

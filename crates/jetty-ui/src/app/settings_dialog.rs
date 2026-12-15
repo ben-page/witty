@@ -94,6 +94,9 @@ pub(super) struct SettingsDialog {
     question: Option<ShortcutQuestion>,
     /// The draft's revision when `question` was asked.
     question_revision: u64,
+    /// The draft's revision when the profile fields with a problem were last
+    /// checked again ([`Self::recheck_profile_fields`]).
+    fields_checked_at: u64,
     /// The installed font families, filled once after opening (see
     /// `apply_render_changes`); empty until then.
     pub(super) fonts: FontFamilies,
@@ -131,6 +134,7 @@ impl SettingsDialog {
             recorder: ChordRecorder::default(),
             question: None,
             question_revision: 0,
+            fields_checked_at: 0,
             fonts: FontFamilies::default(),
             saving: false,
             error: None,

@@ -71,6 +71,19 @@ impl FieldText {
             }
         }
     }
+
+    /// Checks the text again, for a value `parse` may now accept: it is
+    /// [`Self::edit`] of the field's own text while there is a problem, so a
+    /// text still refused gets the newer message. `None`, and no change, with
+    /// no problem.
+    pub(crate) fn recheck(
+        &mut self,
+        parse: impl FnOnce(&str) -> Result<SettingValue, String>,
+    ) -> Option<SettingValue> {
+        self.problem.as_ref()?;
+        let text = self.text.clone();
+        self.edit(text, parse)
+    }
 }
 
 /// The text fields of the dialog, by entry key.

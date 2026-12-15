@@ -1,6 +1,6 @@
 //! The profile fields: what each text shows, the loader's checks on each
 //! change, and how a reload treats a typed text. The environment rows are in the
-//! child module `env`.
+//! child module `env`, the re-check of a refused text in `recheck`.
 
 use super::*;
 use crate::settings_dialog::profiles::ProfilesDraft;
@@ -199,3 +199,4 @@ fn reset_forgets_a_text_with_a_problem() {
 }
 
 mod env;
+mod recheck;

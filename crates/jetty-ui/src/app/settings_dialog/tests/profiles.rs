@@ -6,7 +6,7 @@
 //! built-ins. A profile's page: its fields, each checked as the loader checks
 //! it, Save held back while one has an error, and a Save that edits the profile
 //! in place. Its tests are split by topic into the child modules `list`,
-//! `reload`, `page` and `shortcut`; the helpers they share stay here.
+//! `reload`, `page`, `recheck` and `shortcut`; the helpers they share stay here.
 
 use egui::{Event, Key, Modifiers};
 use jetty_config::{Action, Profile, ProfileCwd, ProfileSplit, ShortcutOwner};
@@ -356,5 +356,6 @@ fn agent_stays(settings: Settings, screen: Rect, (key, m): (Key, Modifiers), q: 
 
 mod list;
 mod page;
+mod recheck;
 mod reload;
 mod shortcut;
