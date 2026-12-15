@@ -10,8 +10,9 @@
 # (4 blocks x 50 samples per terminal, interleaved). The gate fails if B's
 # median is more than one frame above Alacritty's (timeouts rank as the
 # slowest samples), if more than 5% of either terminal's samples time out,
-# or if either result is implausible (p50 outside (0, 3 frames], or spread
-# under half a frame). The probe prints every reason.
+# if the capture dropped frames worth more than 5% of either terminal's
+# sample count, or if either result is implausible (p50 outside (0, 3 frames],
+# or spread under half a frame). The probe prints every reason.
 #
 # Needs a graphical Wayland session and /dev/uinput access. The first run
 # opens a screen-share dialog (approve it; the choice is saved). While it
