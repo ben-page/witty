@@ -47,9 +47,8 @@ pub(crate) enum KeeperStartError {
 
 /// Asks the keeper (started first if none runs, [`ensure_keeper`]) to start this executable as
 /// `jetty-server --foreground --keeper` with [`child_args`], this process's whole environment and `log`
-/// ([`start_request`]), then waits
-/// for that server as [`wait_for_start`] does: until it answers on the server socket in `runtime`, or the keeper says
-/// it exited (`ServerExited`). The whole start, the keeper's included, ends at `deadline`; a start the keeper has
+/// ([`start_request`]), then waits for that server as [`wait_for_start`] does: until it answers on the server socket
+/// in `runtime`, or the keeper says it exited (`ServerExited`). The whole start, the keeper's included, ends at `deadline`; a start the keeper has
 /// not answered by then is a server still starting.
 ///
 /// # Errors

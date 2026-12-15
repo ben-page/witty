@@ -52,8 +52,8 @@ impl TookOver {
 }
 
 /// Asks the keeper (started first if none runs) to start this executable as an upgrade's newer server
-/// ([`take_over_args`], with this process's whole environment and `log`: [`start_request`]), then waits, up to [`TAKE_OVER_WAIT`], for
-/// the upgrade to end ([`wait_took_over`]).
+/// ([`take_over_args`], with this process's whole environment and `log`: [`start_request`]), then waits, up to
+/// [`TAKE_OVER_WAIT`], for the upgrade to end ([`wait_took_over`]).
 pub(crate) fn take_over(runtime: &Path, state: &Path, log: &Path) -> TookOver {
     // The windows relaunch as the client beside the new server (`upgrade::new_client`): without it nothing is asked.
     if let Err(line) = crate::upgrade::new_client() {
