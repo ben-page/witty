@@ -153,6 +153,10 @@ pub(crate) enum RouterEnd {
     Aborted,
 }
 
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "flags set at different points of the restore and the exit; one state for them is a refactor of its own"
+)]
 pub(crate) struct Router {
     /// The listener, from [`run`](Self::run) until the router decides to
     /// exit (see `exit`). Declared first, so a router dropped without that
@@ -180,6 +184,8 @@ pub(crate) struct Router {
     /// Everything is ending (Quit All, a shutdown, a panic): an empty window
     /// no longer keeps the server (`keeping_alive`).
     ending: bool,
+    /// Every window was told the server exits (`exit`'s `announce_exit`): told once.
+    exit_announced: bool,
     /// After a panic no terminal could be blamed for, every terminal was
     /// left to the keeper (`panics`): the exit closes and saves nothing.
     left_to_keeper: bool,
@@ -278,6 +284,7 @@ impl Router {
             connections: Connections::new(cfg.intervals.close_grace),
             overview: Overview::new(cfg.intervals.view_pace),
             ending: false,
+            exit_announced: false,
             left_to_keeper: false,
             rx,
             shutdown,

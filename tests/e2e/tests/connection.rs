@@ -221,6 +221,32 @@ fn the_connection_ends_when_the_server_exits() {
     assert_eq!(conn.state(), ConnState::Closed);
 }
 
+/// An exiting server says so before it closes the window (#85): the window's connection keeps it.
+#[test]
+fn the_server_says_it_exits_before_it_closes_the_window() {
+    let server = Server::start();
+    let (conn, _term) = attached(&server);
+    assert!(!conn.server_exiting(), "nothing said yet");
+    drop(server);
+    let (_, end) = wait_end(&conn);
+    assert_eq!(end, ConnState::Closed);
+    assert!(conn.server_exiting(), "the server said it exits");
+}
+
+/// A window the server closes while it goes on (a second window keeps it) is not told the server exits.
+#[test]
+fn an_ordinary_close_does_not_say_the_server_exits() {
+    let server = Server::start();
+    let (first, term) = attached(&server);
+    let (second, _) = attached(&server);
+    first.send(ClientMsg::CloseTerminal { term });
+    let (_, end) = wait_end(&first);
+    assert_eq!(end, ConnState::Closed);
+    assert!(!first.server_exiting(), "an ordinary close");
+    assert_eq!(second.state(), ConnState::Ready, "the second window stays");
+    assert!(!second.server_exiting());
+}
+
 #[test]
 fn a_server_of_another_protocol_version_is_refused_with_its_reason() {
     let dir = tempfile::tempdir().expect("a temporary folder");

@@ -8,6 +8,14 @@
 //! path. A closing window gets its last message, and a watchdog cuts a
 //! client that stopped reading.
 //!
+//! At the decision, before it stops listening, it tells every window and
+//! empty window once that it exits (`ServerMsg::Exiting`; never the tray
+//! helper): a window closed after it opens none of the launches it queued,
+//! so a launch queued just before another window's Quit All starts no
+//! stray client and server (#85). Every exit that stops listening says so:
+//! Quit All, a shutdown (`SIGTERM`) and a panic exit. A window whose
+//! `Attach` comes after the decision (below) is not told.
+//!
 //! A handshake that sent `Welcome` before the stop still sends its window's
 //! `Attach`, which the router no longer handles as a message: after the
 //! stop it waits for those handshakes (each ends by its own deadline) and
@@ -85,12 +93,26 @@ impl Router {
         self.no_client_wait().is_some_and(|at| self.now.at >= at) && self.nothing_left()
     }
 
-    /// The router has decided to exit: stops listening (see
+    /// The router has decided to exit: tells every window so
+    /// ([`announce_exit`](Self::announce_exit)), then stops listening (see
     /// `Listening::stop`). Idempotent.
     pub(super) fn stop_listening(&mut self) {
+        self.announce_exit();
         if let Some(l) = self.listening.as_mut() {
             l.stop();
         }
+    }
+
+    /// Tells every window and empty window, once, that the server exits
+    /// (`ServerMsg::Exiting`), before any is closed: a window closed after it
+    /// opens none of its queued launches (#85). Never the tray helper, which
+    /// has no launches of its own.
+    fn announce_exit(&mut self) {
+        if self.exit_announced {
+            return;
+        }
+        self.exit_announced = true;
+        self.connections.tell_windows(&ServerMsg::Exiting);
     }
 
     /// After the exit decision: stops listening, closes every window (those

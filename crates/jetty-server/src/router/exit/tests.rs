@@ -353,3 +353,103 @@ fn a_close_without_a_watchdog_cuts_the_connection() {
         "the closing session never ended: the connection was not cut"
     );
 }
+
+/// Windows 1 (`Default`) and 2 (`Overview`) and a tray link (3), attached on a harness; what they were sent so far
+/// is taken.
+fn two_windows_and_a_tray() -> test_support::RouterHarness {
+    let mut h = test_support::RouterHarness::new(test_support::config());
+    h.attach(1, AttachTo::Default);
+    h.attach(2, AttachTo::Overview);
+    h.attach(3, AttachTo::Tray);
+    for n in 1..=3 {
+        let _ = h.sent(n);
+    }
+    h
+}
+
+/// How many `Exiting` `sent` holds.
+fn exitings(sent: &[ServerMsg]) -> usize {
+    sent.iter()
+        .filter(|m| matches!(m, ServerMsg::Exiting))
+        .count()
+}
+
+/// `sent` holds one `Exiting`, before its `WindowClosed`.
+fn told_before_closed(sent: &[ServerMsg], what: &str) {
+    assert_eq!(exitings(sent), 1, "{what}: one Exiting: {sent:?}");
+    let told = sent.iter().position(|m| matches!(m, ServerMsg::Exiting));
+    let closed = sent
+        .iter()
+        .position(|m| matches!(m, ServerMsg::WindowClosed));
+    assert!(
+        closed.is_some() && told < closed,
+        "{what}: Exiting before WindowClosed: {sent:?}"
+    );
+}
+
+/// Quit All: every window and empty window is told the server exits before any is closed, so a window closed next
+/// opens none of its queued launches (#85); the tray helper is told nothing.
+#[test]
+fn the_exit_decision_tells_every_window_before_it_closes_any() {
+    let mut h = two_windows_and_a_tray();
+    let now = test_support::RouterHarness::at(1);
+    h.from(1, jetty_protocol::ClientMsg::QuitAll, now);
+    assert!(h.r.finish_exit(), "a clean exit");
+    told_before_closed(&h.sent(1), "window 1");
+    told_before_closed(&h.sent(2), "the empty window");
+    assert_eq!(exitings(&h.sent(3)), 0, "the tray is not told");
+
+    // The decision is told once: a second stop tells nothing more.
+    let mut h = two_windows_and_a_tray();
+    h.r.stop_listening();
+    h.r.stop_listening();
+    assert_eq!(exitings(&h.sent(1)), 1, "told once");
+    assert_eq!(exitings(&h.sent(2)), 1, "told once");
+    assert_eq!(exitings(&h.sent(3)), 0, "the tray is not told");
+
+    // `SIGTERM` (a reboot, a logout, a restart) is an exit decision too.
+    let mut h = two_windows_and_a_tray();
+    assert!(matches!(h.r.stop_for_restart(), Turn::Exit));
+    assert!(h.r.finish_exit(), "a clean exit");
+    told_before_closed(&h.sent(1), "SIGTERM, window 1");
+    told_before_closed(&h.sent(2), "SIGTERM, the empty window");
+    assert_eq!(exitings(&h.sent(3)), 0, "SIGTERM: the tray is not told");
+
+    an_ordinary_close_does_not_say_the_server_exits();
+}
+
+/// A window closed while the server goes on (its last terminal closed, another window still shows a workspace with
+/// a terminal) is closed with no `Exiting`.
+fn an_ordinary_close_does_not_say_the_server_exits() {
+    let mut h = test_support::RouterHarness::new(test_support::config());
+    h.attach(1, AttachTo::Default);
+    h.attach(2, AttachTo::Default);
+    let ws = |h: &test_support::RouterHarness, n| {
+        h.r.connections
+            .workspace_of(WindowId::from(n))
+            .expect("a window")
+    };
+    let (one, two) = (ws(&h, 1), ws(&h, 2));
+    assert_ne!(one, two, "each window shows its own workspace");
+    let first = |h: &test_support::RouterHarness, w| {
+        h.r.model.workspace(w).expect("a workspace").tabs[0]
+            .layout
+            .terminals()[0]
+    };
+    let (t, other) = (first(&h, one), first(&h, two));
+    h.from(
+        1,
+        jetty_protocol::ClientMsg::CloseTerminal {
+            term: t.get().into(),
+        },
+        test_support::RouterHarness::at(1),
+    );
+    let sent = h.sent(1);
+    assert!(
+        sent.iter().any(|m| matches!(m, ServerMsg::WindowClosed)),
+        "window 1 is closed: {sent:?}"
+    );
+    assert_eq!(exitings(&sent), 0, "an ordinary close: {sent:?}");
+    assert!(h.r.terminals.contains(other), "window 2's terminal runs");
+    assert_eq!(exitings(&h.sent(2)), 0, "window 2 goes on");
+}
