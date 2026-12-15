@@ -1,6 +1,6 @@
 # 0050. The keeper as built
 
-- Status: Accepted
+- Status: Accepted; revised 2026-12-15 (#440)
 - Date: 2026-12-12
 - Deciders: owner, Claude session
 
@@ -18,8 +18,11 @@ messages" (now with the lower of two versions spoken). In ADR-0039 it supersedes
 … does not go in `jetty-term`: the keeper plan decides its shape".
 
 - **A background start that no working keeper takes starts the server without one**, with one warning line: no keeper
-  found or answering within the start's 2 s, a keeper of another protocol or user, or a start over the 64 KiB packet
-  cap. That server works the same; its terminals do not outlive a crash.
+  found or answering within the start's 2 s, a keeper of another protocol or user, or a start the keeper cannot take.
+  A keeper of protocol 3 or later takes the environment in a memory file beside the start, up to 16 MiB
+  (`KEEPER_MAX_ENV`). A start falls back when its environment is over that, when the keeper is older and the start is
+  over the 64 KiB packet cap, or when no memory file can be made and the start is over the cap. That server works the
+  same; its terminals do not outlive a crash.
 - **A crashed server is restarted at most 3 times in 600 s**; past that the terminals stay held for the next server
   started.
 - **`SIGTERM` (logout) stops restarts**, and once no server runs, the keeper lets every terminal it holds go (its
@@ -42,14 +45,16 @@ messages" (now with the lower of two versions spoken). In ADR-0039 it supersedes
   adapter crate, or every implementation would convert handles; `#[cfg(unix)]` defaults cost a ConPTY port nothing.
 
 ## Consequences
-- Code: `start_in_background` (`apps/server/src/daemon.rs`) and `KeeperStartError` (`apps/server/src/daemon/keeper.rs`);
-  `DAEMON_WAIT`; `MAX_RESTARTS` and `RESTART_WINDOW` (`apps/keeper/src/table.rs`); the keeper's rules
-  (`apps/keeper/src/main.rs`); `KeeperLink` and `KEEPER_LOST_NOTICE` (`apps/server/src/keeper.rs`,
-  `crates/jetty-server/src/keeper.rs`); `KEEPER_PROTO` and `KEEPER_MAX_PACKET` (`crates/jetty-protocol/src/keeper.rs`);
-  the port defaults (`crates/jetty-term/src/ports/spawn.rs`); `CommandState::apply` (`crates/jetty-core/src/command.rs`).
-- Tests: `a_missing_keeper_falls_back_to_a_plain_start`, `a_start_the_keeper_cannot_take_falls_back_to_a_plain_start`,
+- Code: `start_in_background` (`apps/server/src/daemon.rs`), and `KeeperStartError` and `start_request`
+  (`apps/server/src/daemon/keeper.rs`); `DAEMON_WAIT`; `MAX_RESTARTS` and `RESTART_WINDOW` (`apps/keeper/src/table.rs`);
+  the keeper's rules (`apps/keeper/src/main.rs`); `KeeperLink` and `KEEPER_LOST_NOTICE` (`apps/server/src/keeper.rs`,
+  `crates/jetty-server/src/keeper.rs`); `KEEPER_PROTO`, `KEEPER_MAX_PACKET` and `KEEPER_MAX_ENV`
+  (`crates/jetty-protocol/src/keeper.rs`); the port defaults (`crates/jetty-term/src/ports/spawn.rs`);
+  `CommandState::apply` (`crates/jetty-core/src/command.rs`).
+- Tests: `a_missing_keeper_falls_back_to_a_plain_start` and `a_large_environment_still_starts_through_the_keeper`
+  (`apps/server/tests/keeper.rs`); `a_start_with_no_memory_file_names_why` (`apps/server/src/daemon/keeper/tests.rs`);
   `a_killed_server_is_replaced_and_its_shell_keeps_running` and
-  `after_sigterm_a_keeper_left_without_a_server_lets_its_terminals_go` (`apps/server/tests/keeper.rs`);
+  `after_sigterm_a_keeper_left_without_a_server_lets_its_terminals_go` (`apps/server/tests/crash.rs`);
   `the_fourth_crash_in_600_s_waits` and `stopping_restarts_with_no_server_lets_every_terminal_go`
   (`apps/keeper/src/table/tests.rs`); `sigterm_with_terminals_held_and_no_server_lets_them_go_and_exits`
   (`apps/keeper/src/keeper/tests/exits.rs`); `a_lost_keeper_tells_each_window_open_once`
@@ -58,3 +63,13 @@ messages" (now with the lower of two versions spoken). In ADR-0039 it supersedes
   (`apps/keeper/src/conn/tests.rs`) and `a_packet_the_link_cannot_read_is_skipped` (`apps/server/src/keeper/tests.rs`);
   `unarmed_terminal_tracks_but_never_trusts` (`crates/jetty-core/src/command.rs`).
 - #426 asks the keeper to carry the nonce and the agent's session id, so a taken-over terminal keeps both.
+
+## Revisions
+- 2026-12-15 (#440). Decision, "A background start that no working keeper takes starts the server without one",
+  replaced: "no keeper found or answering within the start's 2 s, a keeper of another protocol or user, or a start
+  over the 64 KiB packet cap." And in Consequences, the tests replaced:
+  "`a_missing_keeper_falls_back_to_a_plain_start`, `a_start_the_keeper_cannot_take_falls_back_to_a_plain_start`,
+  `a_killed_server_is_replaced_and_its_shell_keeps_running` and
+  `after_sigterm_a_keeper_left_without_a_server_lets_its_terminals_go` (`apps/server/tests/keeper.rs`)". Why: a
+  start whose environment was over the packet cap lost the keeper; protocol 3 carries the environment in a memory
+  file instead, and the crash tests moved to their own file (#440).
