@@ -81,7 +81,9 @@ impl TokenWaiter for LaunchQueue {
 /// longer exists (#85). Not when the server is gone or never answered: its ids
 /// mean nothing to the next one. A window the server closed on purpose while it
 /// goes on (`Closed` with no `Exiting`: its last terminal ended) still opens
-/// them: a tab moved out just before is waiting for its window.
+/// them: a tab moved out just before is waiting for its window. A window its
+/// user closes while the server exits skips them only if its reader read
+/// `Exiting` before the exit; the exit's write flush gives it up to that bound.
 pub(super) fn flush_on_exit(ending: bool, conn: Option<&ConnState>) -> bool {
     !ending && matches!(conn, Some(ConnState::Ready | ConnState::Closed))
 }
