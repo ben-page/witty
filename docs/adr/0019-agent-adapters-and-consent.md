@@ -1,6 +1,6 @@
 # 0019. Agent adapters, status and consent
 
-- Status: Accepted (2026-12-07); superseded in part by 0042 (live config); revised 2026-12-13 (#490)
+- Status: Accepted (2026-12-07); superseded in part by 0042 (live config); revised 2026-12-13 (#490); revised 2026-12-14 (#283)
 - Date: 2026-12-07
 - Deciders: owner, Claude session
 
@@ -36,7 +36,7 @@ Spec §7.4 wants a per-terminal status (working, needs you, done, failed, gone q
 - **Tab title (D10, R19).** The agent step uses only the agent's session name; the adapter's display name never appears in the title. Order: custom title, session name, OSC 7501 `title`, OSC 0/2, folder.
 - **Security rules the host enforces.** Session ids must be safe file stems (`[A-Za-z0-9_-]`, no leading `-`). Transcript watches must resolve inside `projects/` (no `..`). Resuming a session (ADR-0034) passes the id as one argument, `--resume=<id>`, never a separate argv, and only for a safe id (`AgentAdapter::resume_command`).
   - Every monitor read and watch is confined to its adapter's `file_roots`, read once at start. The path is normalised lexically (`.` and `..` resolved without touching the filesystem) and compared by component, and the normalised path is the one opened. A read outside every root answers `FileMissing`; a watch outside is not started. An adapter with no roots reads nothing.
-  - Every monitor read and watch (transcripts, pidfiles, folder listings) opens its path once with `O_NOFOLLOW | O_NONBLOCK` and checks what it opened with `fstat`. A symlink in the last component is never followed, a FIFO swapped in never stalls the host thread, and a folder is listed from the handle that was checked.
+  - Every monitor read and watch (transcripts, pidfiles) opens its path once with `O_NOFOLLOW | O_NONBLOCK` and checks what it opened with `fstat`, and Find opens its folder the same way and each child folder `O_DIRECTORY | O_NOFOLLOW`; folders are never listed for a monitor. A symlink in the last component is never followed, and a FIFO swapped in never stalls the host thread.
   - The user's settings file is read and written through its symlink (dotfiles often keep it elsewhere), still opened `O_NONBLOCK` and checked by `fstat`.
 - **Scope kept out.** Subagent commands (D7) and tool calls other than Bash are not in the panel. The scratch terminal has status but no panel (D16).
 
@@ -57,10 +57,18 @@ Spec §7.4 wants a per-terminal status (working, needs you, done, failed, gone q
 - A reinstall that moves the server binary costs one re-ask of the consent dialog.
 - A profile whose command is itself a shell (`bash`) reads as a program in the foreground: its bell raises Needs you and its busy flag is set (R22).
 - An agent's panel appears at its first command, not at detection (R24); every tab is 14 pt wider (R25).
-- A `projects` folder under Claude's config folder that is itself a symlink is not listed (the fallback scan); the encoded-folder lookup still reaches transcripts through it.
+- A `projects` folder under Claude's config folder that is itself a symlink is not searched; the encoded folder's transcript is still watched through it.
 
 ## Revisions
 
 - 2026-12-13 (#490). Decision, "Security rules the host enforces", replaced: "Resuming a session is not built; when it
   is, the id goes as `--resume=<id>`, never a separate argv (R12)." Why: ADR-0034 built the resume
   (`AgentAdapter::resume_command`), as this rule asked.
+- 2026-12-14 (#283). The Claude Code monitor finds its transcript with one `Find` instead of listing folders, and
+  `Read` of a folder answers `FileMissing`. Decision, "Security rules the host enforces", replaced: "Every monitor
+  read and watch (transcripts, pidfiles, folder listings) opens its path once with `O_NOFOLLOW | O_NONBLOCK` and
+  checks what it opened with `fstat`. A symlink in the last component is never followed, a FIFO swapped in never
+  stalls the host thread, and a folder is listed from the handle that was checked." Consequences, replaced: "A
+  `projects` folder under Claude's config folder that is itself a symlink is not listed (the fallback scan); the
+  encoded-folder lookup still reaches transcripts through it." Why: one Find answers what up to 1026 folder reads did,
+  and no monitor needs a listing any more.

@@ -120,7 +120,6 @@ pub use unix::files::{
     FileLock, LockError, ServerLock, StateLock, create_new_private_file, create_private_dir_all,
     file_change_time, file_identity, lock_file, lock_server, lock_state, mode_bits,
     open_read_no_follow, open_read_nonblocking, open_regular, open_write_no_ctty, owned_by_us,
-    utf8_entry_names,
 };
 #[cfg(unix)]
 pub use unix::find::{ChildFolders, child_folders_holding};

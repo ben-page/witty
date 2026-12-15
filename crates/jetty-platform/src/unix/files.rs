@@ -3,7 +3,7 @@
 
 use std::fs::{File, OpenOptions};
 use std::io;
-use std::os::fd::{AsFd, BorrowedFd, OwnedFd};
+use std::os::fd::{AsFd, BorrowedFd};
 use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsExt};
 use std::path::Path;
 use std::time::{Duration, Instant};
@@ -163,26 +163,6 @@ pub fn mode_bits(meta: &std::fs::Metadata) -> u32 {
 #[must_use]
 pub fn owned_by_us(meta: &std::fs::Metadata) -> bool {
     meta.uid() == rustix::process::geteuid().as_raw()
-}
-
-/// The UTF-8 entry names of the folder open as `dir`, without `.` and `..`, in no particular
-/// order; a name that is not UTF-8 is skipped. Read from the open handle, so the folder listed is
-/// the one that was opened and checked.
-///
-/// # Errors
-/// Any I/O error from reading the folder (`ENOTDIR` if `dir` is not one).
-pub fn utf8_entry_names(dir: File) -> io::Result<Vec<String>> {
-    let mut names = Vec::new();
-    for entry in rustix::fs::Dir::new(OwnedFd::from(dir))? {
-        let entry = entry?;
-        if let Ok(name) = entry.file_name().to_str()
-            && name != "."
-            && name != ".."
-        {
-            names.push(name.to_owned());
-        }
-    }
-    Ok(names)
 }
 
 /// Creates `path` for writing with mode 0600, failing if anything (a symlink included) is
@@ -443,7 +423,7 @@ mod tests {
     }
 
     #[test]
-    fn nonblocking_open_follows_symlinks_and_lists_folders() {
+    fn nonblocking_open_never_waits_and_follows_symlinks() {
         let dir = tempfile::tempdir().expect("tempdir");
         let fifo = dir.path().join("fifo");
         rustix::fs::mknodat(
@@ -474,13 +454,6 @@ mod tests {
         std::os::unix::fs::symlink(dir.path().join("a"), &link).expect("symlink");
         let followed = open_read_nonblocking(&link).expect("a symlink is followed");
         assert!(followed.metadata().expect("fstat").is_file());
-
-        let listed = open_read_nonblocking(dir.path()).expect("a folder opens");
-        let mut names = utf8_entry_names(listed).expect("list");
-        names.sort();
-        assert_eq!(names, ["a", "fifo", "link"]);
-        let file = open_read_nonblocking(&dir.path().join("a")).expect("open");
-        assert!(utf8_entry_names(file).is_err(), "a file is no folder");
     }
 
     #[test]

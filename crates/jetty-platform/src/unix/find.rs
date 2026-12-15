@@ -29,7 +29,7 @@ pub struct ChildFolders {
 /// (`ENOTDIR` if it is not a folder).
 #[allow(
     clippy::needless_pass_by_value,
-    reason = "the folder is handed over, as `utf8_entry_names` takes it"
+    reason = "the folder is handed over: the search owns the open handle it reads"
 )]
 pub fn child_folders_holding(
     dir: File,
