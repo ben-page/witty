@@ -405,3 +405,46 @@ in-process fix closes the window.
       ADR-0037, the module docs and the keeper's `main.rs` doc. Residuals go to issues. Name the sha that holds it.
 - [ ] **Clean up:** remove the worktree and the `plan/keeper-edges` branch. Report the ledger, the counts, and Review
       Focus 5 as NOT MEASURED.
+
+## Ledger of rulings
+
+- Base: d861e86b; rebased onto 332015a2 (window-connection's retirement) before the final review, cleanly.
+- Task 0: gate at base green on its second run (cargo Passed: 6586, Failed: 0, Ignored: 40; scripts Passed: 299,
+  Failed: 0); the first stopped on the known #592 flake (passed 3/3 alone). Every cite re-located. Exit 0 in apps/server:
+  only `Served::Stopped` (`serve_exit`) and `Served::HandedOver` (`exit(0)`); `Aborted`, errors and panics are non-zero.
+  #622's cause confirmed in tracing-core 0.1.36 (`Dispatch::new` registers callsites before `set_global_default` stores
+  the global). rustix 1.1.6 has `memfd_create`/`MemfdFlags::CLOEXEC` and `getrlimit`. The keeper's `Outbox::send` already
+  drops a message newer than the peer's protocol.
+- A v2 server's `TakeOrphans` drains the kept exits it cannot be told, logged at info (cost if wrong: it offers ended
+  commands again, as before).
+- A restore ends ended leaves with every effect a live exit gives, `ServerMayExit` included; the router ignores it
+  until its first client (cost if wrong: none seen; pinned by a router test).
+- The full gate ran at task-group ends (12a3387a, 73a9cc97 after the rebase, c5caad8e after the final fix wave), not
+  after every task; touched-crate tests, clippy, fmt and doc stood in between (cost if wrong: a break found up to three
+  tasks late).
+- Task 1: the #622 child re-run made sibling tests flaky (18/60 at its head, 0/60 at base): a fork holds every open
+  pipe until its exec. The rig's `hung_up` now waits for the hangup (bounded) and `held` checks at once.
+- Task 5 ran before Tasks 4a/4b, and Task 7 before 4b and 6 (no shared files).
+- Task 5: an ended agent leaf keeps its session in Recently closed (as a live exit does). An ended last tab leaf retires
+  its workspace with its scratch, as a live exit does, even an adopted scratch (cost if wrong: a scratch program that
+  outlived the crash ends with its workspace); an ended scratch is ended first, so no stray kill.
+- Task 4a: decision 1's "exit 0 is clean" failed the #512 test: the old server exits 0 via `HandedOver`, and a failed
+  upgrade can give its terminals back first. A server a failed upgrade gave terminals back to ends as a crash even with
+  code 0 (cost if wrong: such a server that later stops cleanly after losing its link is restarted; #661 recommends a
+  distinct exit code instead).
+- Task 4b: a `Gone` that completes a server's deferred exit decision may still end the keeper when that decision is to
+  exit; only the "last connection gone" exit is removed.
+- Task 8: the plan's assertion "in tab 1 of the same workspace, not Recovered" was wrong: layouts save `SAVE_DELAY`
+  (1 s) after a change, so a tab killed at once is unsaved and goes to "Recovered". The test accepts either place and
+  asserts the shell's parent is the keeper. The plan's break (`Queue::send` always queues) failed it 0/20 runs: the
+  writer thread sends within microseconds. It was shown failing with the register skipped (3/3) instead; the direct
+  send stays pinned by the link's unit tests (#659).
+- Final review: one Important (ADR-0050 still described the 64 KiB fallback). Its fix wave (73a9cc97..c5caad8e) also
+  took: `Close` treats an orphaned terminal as taken over whatever the closer's pid; a test of the starter waiting for an
+  unanswered start; the memory file's error named when the fallback packet is over the cap; one memory-file helper;
+  the over-cap test pinned to the early refusal; `held_parts` guarded against a zero part size; doc wraps and wording.
+- Filed: #658 (#431's downgrade item), #659 (keeper end-to-end gaps), #660 (server identity by pid alone), #661
+  (`HandedOver`'s exit code).
+- Gate at c5caad8e: cargo Passed: 6675, Failed: 0, Ignored: 41; scripts Passed: 299, Failed: 0; deny ok. Untouched
+  check: empty.
+- Review Focus 5 (two starters at first start, end to end): NOT MEASURED (#659).
