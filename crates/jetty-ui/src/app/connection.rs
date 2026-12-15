@@ -271,9 +271,12 @@ impl ClientApp {
     /// The live connection ended as `state`: the window now shows the end.
     /// A connection replaced meanwhile (a reconnect) is left alone.
     ///
-    /// A connection the server cut before its `Welcome` is tried again once, at once, starting no server: a server
-    /// accepted it a moment ago, and such a cut is an older server letting go, where a start would race the new
-    /// server's bind. A second such cut shows the banner as any end does.
+    /// A connection the server cut before its `Welcome` is tried again once, at once, with
+    /// [`ServerStart::IfSocketGone`]: a server accepted it a moment ago, and such a cut is a server letting go. While
+    /// its socket file stays (an upgrade's older server) a start would race the new server's bind, so the retry waits;
+    /// once a connect finds no file (a clean exit) it starts a server. While the upgrade holds starts
+    /// (`reconnect_start` is [`ServerStart::Never`]) the retry is `Never`. A second such cut shows the banner as any
+    /// end does.
     pub(super) fn take_end(&mut self, state: ConnState) {
         let before_welcome = state == ConnState::ServerGone
             && matches!(&self.server, Server::Live(c) if c.proto().is_none());
@@ -281,7 +284,12 @@ impl ClientApp {
             self.cut_retried = true;
             if let Server::Live(c) = &self.server {
                 let attach = c.attach().clone();
-                self.reconnect_to(&attach, ServerStart::Never);
+                let start = if self.upgrade.reconnect_start(Instant::now()) == ServerStart::Never {
+                    ServerStart::Never
+                } else {
+                    ServerStart::IfSocketGone
+                };
+                self.reconnect_to(&attach, start);
                 return;
             }
         }

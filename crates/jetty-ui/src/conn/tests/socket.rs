@@ -321,3 +321,125 @@ fn a_failing_start_is_reported() {
     );
     assert!(matches!(r, Err(UiError::StartServer(_))));
 }
+
+/// A request for `attach` that retries a cut before `Welcome` ([`ServerStart::IfSocketGone`]).
+fn cut_retry(attach: AttachTo) -> ConnectRequest {
+    ConnectRequest {
+        start: ServerStart::IfSocketGone,
+        ..request(attach, Box::new(|| {}))
+    }
+}
+
+/// A clean exit removed the socket file: the retry starts a server at once, and connects to it.
+#[test]
+fn a_cut_retry_starts_a_server_once_the_socket_file_is_gone() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let path = dir.path().join("s.sock");
+    let starts = Cell::new(0);
+    let server = RefCell::new(None);
+    let c = connect_or_start_at(
+        &path,
+        || {
+            starts.set(starts.get() + 1);
+            *server.borrow_mut() = Some(serve_once(&path));
+            Ok(())
+        },
+        Duration::from_secs(1),
+        &mut no_wait,
+        cut_retry(AttachTo::Workspace(4.into())),
+    )
+    .unwrap();
+    assert_eq!(starts.get(), 1);
+    let handle = server.take().unwrap();
+    assert_eq!(handle.join().unwrap(), AttachTo::Workspace(4.into()));
+    assert_eq!(c.attach(), &AttachTo::Workspace(4.into()));
+    drop(c);
+}
+
+/// A socket file nobody listens on: what a crash leaves, and what an upgrade keeps between the older server's release
+/// and the new one's bind. Dropping the listener leaves the file.
+fn stale_socket(path: &Path) {
+    drop(std::os::unix::net::UnixListener::bind(path).expect("bind"));
+    assert!(path.exists(), "the stale socket file stays");
+}
+
+/// While the socket file stays the retry waits as [`ServerStart::Never`] does: once it is gone it starts a server; a
+/// server that binds meanwhile (`listen_at` replaces the stale file) is connected to, and none is started.
+#[test]
+fn a_cut_retry_waits_while_a_stale_socket_file_remains() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let path = dir.path().join("s.sock");
+    stale_socket(&path);
+    let waits = Cell::new(0);
+    let starts = Cell::new(0);
+    let server = RefCell::new(None);
+    let mut wait = |_| {
+        waits.set(waits.get() + 1);
+        if waits.get() == 3 {
+            std::fs::remove_file(&path).expect("remove the socket file");
+        }
+    };
+    let c = connect_or_start_at(
+        &path,
+        || {
+            assert!(!path.exists(), "no start while the socket file exists");
+            starts.set(starts.get() + 1);
+            *server.borrow_mut() = Some(serve_once(&path));
+            Ok(())
+        },
+        Duration::from_secs(1),
+        &mut wait,
+        cut_retry(AttachTo::Default),
+    )
+    .unwrap();
+    assert_eq!(starts.get(), 1);
+    assert!(waits.get() >= 3, "{}", waits.get());
+    let handle = server.take().unwrap();
+    assert_eq!(handle.join().unwrap(), AttachTo::Default);
+    drop(c);
+
+    // A new server binds over the stale file during the waits: the window connects to it.
+    stale_socket(&path);
+    let waits = Cell::new(0);
+    let server = RefCell::new(None);
+    let mut wait = |_| {
+        waits.set(waits.get() + 1);
+        if waits.get() == 3 {
+            *server.borrow_mut() = Some(serve_once(&path));
+        }
+    };
+    let c = connect_or_start_at(
+        &path,
+        || panic!("must not start a server"),
+        Duration::from_secs(1),
+        &mut wait,
+        cut_retry(AttachTo::Overview),
+    )
+    .unwrap();
+    let handle = server.take().unwrap();
+    assert_eq!(handle.join().unwrap(), AttachTo::Overview);
+    drop(c);
+}
+
+/// A stale socket file that stays: the retry gives up after [`AWAIT_SERVER`] of waits, having started nothing; the
+/// window shows the banner, whose Reconnect starts a server.
+#[test]
+fn a_cut_retry_gives_up_while_the_stale_file_stays() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let path = dir.path().join("s.sock");
+    stale_socket(&path);
+    let mut waited = Duration::ZERO;
+    let r = connect_or_start_at(
+        &path,
+        || panic!("must not start a server"),
+        Duration::from_secs(1),
+        &mut |d| waited += d,
+        cut_retry(AttachTo::Default),
+    );
+    assert!(matches!(r, Err(UiError::Connect(_))));
+    // The whole bound, and no more than one wait past it.
+    assert!(
+        waited >= AWAIT_SERVER && waited < AWAIT_SERVER + Duration::from_millis(200),
+        "{waited:?}"
+    );
+}

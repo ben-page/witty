@@ -56,23 +56,14 @@ fn cut_connects(
     })
 }
 
-#[test]
-fn a_connection_that_ends_before_welcome_is_tried_again_without_starting_a_server() {
-    use crate::conn::ServerStart::{IfNoneAnswers, Never};
-    let mut app = ClientApp::for_test_offline();
-    let asked = cut_connects(&mut app, false);
+/// Cuts `app`'s connection before `Welcome` twice (restart, then the retry), and returns what each connect asked.
+fn cut_twice(app: &mut ClientApp) -> Vec<(AttachTo, crate::conn::ServerStart)> {
+    let asked = cut_connects(app, false);
     app.restart();
     app.await_connect();
     app.drain();
     app.await_connect();
     app.drain();
-    assert_eq!(
-        *asked.lock().unwrap(),
-        [
-            (AttachTo::Default, IfNoneAnswers),
-            (AttachTo::Default, Never)
-        ]
-    );
     // The second cut shows the banner and asks for nothing more.
     assert_eq!(
         app.current_banner(),
@@ -81,7 +72,35 @@ fn a_connection_that_ends_before_welcome_is_tried_again_without_starting_a_serve
             BannerAction::Reconnect
         ))
     );
-    assert_eq!(asked.lock().unwrap().len(), 2);
+    let asked = asked.lock().unwrap().clone();
+    assert_eq!(asked.len(), 2);
+    asked
+}
+
+#[test]
+fn a_connection_that_ends_before_welcome_is_tried_again_starting_a_server_only_once_the_socket_is_gone()
+ {
+    use crate::conn::ServerStart::{IfNoneAnswers, IfSocketGone};
+    let mut app = ClientApp::for_test_offline();
+    assert_eq!(
+        cut_twice(&mut app),
+        [
+            (AttachTo::Default, IfNoneAnswers),
+            (AttachTo::Default, IfSocketGone)
+        ]
+    );
+}
+
+/// While an upgrade holds starts, nothing may start a server, the retry included.
+#[test]
+fn a_cut_while_the_upgrade_holds_starts_is_retried_with_never() {
+    use crate::conn::ServerStart::Never;
+    let mut app = ClientApp::for_test_offline();
+    app.upgrade.hold_server_start(Instant::now());
+    assert_eq!(
+        cut_twice(&mut app),
+        [(AttachTo::Default, Never), (AttachTo::Default, Never)]
+    );
 }
 
 #[test]
