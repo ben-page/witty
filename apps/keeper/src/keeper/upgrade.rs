@@ -115,7 +115,7 @@ impl<H: Hold, P: Processes> Keeper<H, P> {
     /// Server `peer` (on `out`) takes the terminals of the server with pid `from`, as the upgrade's new server from its
     /// old one; any other asker, or one that names another pid, is sent none. A terminal whose copies cannot be made
     /// leaves the list without its end (`OrphansDone`): the new server, which owns it now but cannot read it, takes the
-    /// list as incomplete and aborts, and its failed result gives every terminal back to the old server
+    /// list as incomplete and aborts, and its failed result gives the terminals back to the old server
     /// (`end_takeover`). Ended, the list would let the program run with no server reading it.
     pub(super) fn take_terminals(&mut self, peer: ServerId, out: &Outbox, from: u32) {
         let upgrade = self.table.takeover();
@@ -214,14 +214,22 @@ impl<H: Hold, P: Processes> Keeper<H, P> {
     }
 }
 
-/// Logs the terminals a failed upgrade let go of, if its old server had stopped.
+/// Logs the terminals a failed upgrade let go of, and why: its old server had closed them, or had stopped.
 pub(super) fn log_let_go(end: TakeoverEnd) {
+    if end.closed > 0 {
+        tracing::info!(
+            old = end.old.pid(),
+            new = end.new.pid(),
+            terminals = end.closed,
+            "the upgrade failed: the terminals its old server had closed while the new one had them are let go"
+        );
+    }
     if let Some(let_go) = end.let_go {
         tracing::info!(
             old = end.old.pid(),
             new = end.new.pid(),
             terminals = let_go,
-            "the upgrade failed after its old server had stopped: the terminals moved from it are let go"
+            "the upgrade failed after its old server had stopped: the other terminals moved from it are let go"
         );
     }
 }

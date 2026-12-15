@@ -514,6 +514,7 @@ fn a_server_hello_from_a_process_the_keeper_did_not_start_is_refused() {
     assert!(s.msgs().is_empty(), "no welcome");
 }
 
+mod closes;
 mod env;
 mod exits;
 mod handed_over;

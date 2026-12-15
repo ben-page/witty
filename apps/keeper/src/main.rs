@@ -37,11 +37,11 @@
 //! a copy failed so that the new server aborts; only the upgrade's new server, from its old one) and reports the end
 //! (`TakeOverResult`), which its starter gets as `TakeOverDone`. If the old server exits meanwhile, nothing is
 //! restarted: its terminals go to the new server. If the new server exits before it reports, the old server keeps
-//! everything and the starter gets `TakeOverDone` saying it failed. If the old server exited with code 0 meanwhile and
-//! the upgrade then fails, however it does, the terminals moved from it are let go, the count logged: it stopped, and
-//! nobody wants them. The keeper waits on no peer: an upgrade whose new server never reports ends when that server
-//! exits, or `TAKEOVER_BOUND` after its `TakeOver`, when it fails as above and the keeper sends the new server
-//! `SIGKILL`.
+//! everything and the starter gets `TakeOverDone` saying it failed. However the upgrade fails, two kinds of terminals
+//! moved from the old server are let go instead, the counts logged: those it closed meanwhile (it never closes them
+//! again), and all of them if it exited with code 0 (it stopped, and nobody wants them). The keeper waits on no peer:
+//! an upgrade whose new server never reports ends when that server exits, or `TAKEOVER_BOUND` after its `TakeOver`,
+//! when it fails as above and the keeper sends the new server `SIGKILL`.
 //!
 //! Every server is known by its pid and its place in start order, never its pid alone, since a pid is free once its
 //! process is reaped: a server started with a dead one's pid is no part of that one's upgrade, owns none of its
@@ -54,10 +54,11 @@
 //! so it is closed here (its program gets its hangup), left out of the list, and its place in the layout restores
 //! with a fresh shell.
 //!
-//! A server's `Close` lets go of a terminal it owns; a close of a terminal it does not own does nothing. A terminal
-//! it took over (after a crash or in an upgrade) is not its child, so it can never reap the program's exit code: its
-//! close is answered at once with `Exited` and no code. A terminal it registered itself gets no answer: it reaps
-//! that code itself.
+//! A server's `Close` lets go of a terminal it owns. A close of a terminal it does not own does nothing, but one by the
+//! old server of an upgrade, of a terminal moved from it, counts if that upgrade fails (above). A terminal it took over
+//! (after a crash or in an upgrade) is not its child, so it can never reap the program's exit code: its close is
+//! answered at once with `Exited` and no code. A terminal it registered itself gets no answer: it reaps that code
+//! itself.
 //!
 //! `End` is retired: no build sends it, and the keeper ignores one an older build's server does.
 //!

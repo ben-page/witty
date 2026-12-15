@@ -93,7 +93,8 @@ pub enum OrphanExit {
     Unknown,
 }
 
-/// A terminal [`Table::close`] stopped holding, with what was held (dropping it releases it).
+/// What [`Table::close`] did with a terminal: it stopped holding it, with what was held (dropping it releases it), or
+/// noted the close for the end of the upgrade in progress.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Closed<H> {
     /// The closing server registered it: its program is that server's child, which reaps its exit code.
@@ -101,6 +102,12 @@ pub enum Closed<H> {
     /// The closing server took it over (after a crash or in an upgrade): its program is not that server's child,
     /// so the server can never reap its exit code.
     TakenOver(H),
+    /// The closing server is the old one of the upgrade in progress, and the terminal moved from it to the new one: it
+    /// stays held, and is let go only if the upgrade fails ([`Table::end_takeover`]).
+    Noted {
+        /// The closing server had taken it over, as for [`Closed::TakenOver`]: it can never reap its exit code.
+        taken_over: bool,
+    },
 }
 
 /// What the keeper does after a server it started has exited.
@@ -204,8 +211,9 @@ impl RestartBudget {
 /// An upgrade ([`Table::begin_takeover`]) pairs a new server with the server started before it; the new one takes
 /// the old one's terminals ([`Table::take_terminals`]) and reports the end ([`Table::end_takeover`]). If the old
 /// server exits meanwhile its terminals go to the new one; if the upgrade fails (the new server exits or reports it, or
-/// the keeper's bound passes), the old one, still running, keeps everything. If the old one exited cleanly before the
-/// failure, nobody wants its terminals: they are let go.
+/// the keeper's bound passes), the old one, still running, keeps everything but what it closed meanwhile
+/// ([`Table::close`]), which is let go. If the old one exited cleanly before the failure, nobody wants its terminals:
+/// they are all let go.
 ///
 /// Every server is known by its [`ServerId`], never its pid alone: one that reuses a dead server's pid is a stranger to
 /// that server's terminals and to its upgrade.
@@ -347,11 +355,25 @@ impl<H> Table<H> {
     }
 
     /// Stops holding `terminal` for `server`, giving back what was held so the caller drops it, and whether
-    /// `server` registered it or took it over ([`Closed`]). `None` when `server` does not own `terminal` (unknown,
-    /// closed already, or another server's).
+    /// `server` registered it or took it over ([`Closed`]).
+    ///
+    /// When `server` is the old server of the upgrade in progress and `terminal` moved from it to the new one, which
+    /// owns it now, the close is only noted ([`Closed::Noted`]): the new server keeps the terminal if the upgrade
+    /// works, and a failure lets go of it instead of giving it back ([`Table::end_takeover`]), since the old server
+    /// never closes it again.
+    ///
+    /// `None` when `server` does not own `terminal` otherwise (unknown, closed already, or another server's).
     pub fn close(&mut self, server: ServerId, terminal: TerminalId) -> Option<Closed<H>> {
-        if self.terminals.get(&terminal)?.server != server {
-            return None;
+        let entry = self.terminals.get(&terminal)?;
+        if entry.server != server {
+            let t = self.takeover.as_mut().filter(|t| t.old == server)?;
+            if !t.holds_moved(terminal, entry) {
+                return None;
+            }
+            t.closed.insert(terminal);
+            return Some(Closed::Noted {
+                taken_over: entry.parent != server,
+            });
         }
         let entry = self.terminals.remove(&terminal)?;
         Some(if entry.parent == server {
@@ -365,7 +387,8 @@ impl<H> Table<H> {
     /// ([`Exited`]). In order:
     /// 1. In an upgrade, the old server's terminals go to the new one (which waits for them: no restart), and a clean
     ///    exit is noted, since it decides what a failure does with them. The new server's exit fails the upgrade
-    ///    ([`Table::end_takeover`]): everything is left to the old one, or let go if that one had exited cleanly.
+    ///    ([`Table::end_takeover`]): everything is left to the old one, but what it had closed, which is let go, as
+    ///    all of it is if that one had exited cleanly.
     /// 2. The programs it started are now the keeper's children.
     /// 3. A [`ServerEnd::Clean`] exit lets go of every terminal the server still owns: it meant to exit, and no
     ///    server will ask for them.

@@ -1,6 +1,6 @@
 # 0055. The upgrade as built
 
-- Status: Accepted; revised 2026-12-13 (#517, #515, #510, #516, #520, #523); revised 2026-12-15 (#577, #580, #661, #646, #644, #660, #669, #604, #671)
+- Status: Accepted; revised 2026-12-13 (#517, #515, #510, #516, #520, #523); revised 2026-12-15 (#577, #580, #661, #646, #644, #660, #669, #604, #671, #674)
 - Date: 2026-12-13
 - Deciders: owner, Claude session
 
@@ -181,6 +181,11 @@ A program the old server had already reaped is closed in the keeper, from its pi
   process's exit for a lost `Released` (#671). The send never waits: on a full channel it is skipped, since the new
   server has then not read the state part to its end and has not said `Ready`. An old server that aborted serves on
   with its terminals; one that stopped ends them, and the keeper lets go of any it had moved to the new server.
+- **The old server closing a terminal the new one has been given** (its program ended, it refused a late orphan, or it
+  is stopping, each before the keeper hears of the failure): the keeper notes the close and lets go of nothing yet. If the
+  upgrade works, the new server keeps the terminal and closes it itself. If it fails, in whichever way, the keeper lets
+  go of it instead of giving it back or leaving it with the new server, whether the old server still runs or not, and
+  starts no server for it (#674). A close by any other server of a terminal it does not own stays ignored.
 - **The new server failing after `Ready`** (no `Released` within its bound, a stop before `Released`, or a listener it
   cannot start):
   the old server cannot serve on, since it relaunches its windows and exits on `Ready`. The keeper, told
@@ -361,6 +366,10 @@ A new build keeps reading what an older build writes; each item changes only by 
   `a_server_that_stops_after_a_failed_upgrade_lets_its_programs_go` and
   `a_new_server_exiting_after_the_old_one_stopped_brings_no_program_back`
   (`apps/keeper/src/keeper/tests/handed_over.rs`);
+  `a_terminal_the_old_server_closed_mid_upgrade_is_let_go_when_it_fails` and
+  `a_bound_passed_lets_go_of_what_the_old_server_closed_and_nothing_is_restarted`
+  (`apps/keeper/src/keeper/tests/closes.rs`); `what_the_old_server_closed_before_it_exited_restarts_nothing` and
+  `a_close_by_a_stranger_or_of_a_terminal_that_never_moved_is_ignored` (`apps/keeper/src/table/tests/closes.rs`);
   `bind_waits_for_every_holder_in_turn`, `an_answering_socket_does_not_end_the_wait`,
   `a_state_lock_held_to_the_deadline_is_an_error`, `the_holders_share_one_deadline` and
   `without_its_hook_socket_the_server_still_binds` (`apps/server/src/upgrade/tests.rs`);
@@ -377,6 +386,10 @@ A new build keeps reading what an older build writes; each item changes only by 
 - As after a crash, a terminal taken over has no shell-integration nonce, so its marks are never trusted (#426).
 
 ## Revisions
+- 2026-12-15 (#674). Decision, "A server failing mid-upgrade", added: the item on the old server closing a terminal the
+  new one has been given. Consequences, added: its tests. Nothing replaced. Why: the keeper ignored such a close, and a
+  failed upgrade gave the terminal back to a server that never closes it again, so an ended program's entry stayed held
+  (a later crash could restart a server for it), and an orphan refused after an abort ran unseen.
 - 2026-12-15 (#671). Decision, "A server failing mid-upgrade", the first item's last sentence, replaced: "The old server
   closing the channel after `Ready` counts as its `Released` if its process exits within `OLD_EXIT_WAIT`." Added there
   the item on the old server stopping or aborting, and in "The fallback steps as shipped", step 4, "the old server's

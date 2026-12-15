@@ -1,6 +1,6 @@
 # 0037. A keeper holds the terminals, and an upgrade hands them to the new server
 
-- Status: Accepted (2026-12-10); superseded in part by 0050 (the keeper as built) and 0055 (the upgrade as built); revised 2026-12-13 (#515); revised 2026-12-14 (#576); revised 2026-12-15 (#429, #439, #661, #669)
+- Status: Accepted (2026-12-10); superseded in part by 0050 (the keeper as built) and 0055 (the upgrade as built); revised 2026-12-13 (#515); revised 2026-12-14 (#576); revised 2026-12-15 (#429, #439, #661, #669, #674)
 - Date: 2026-12-10
 - Deciders: owner, Claude session
 
@@ -39,7 +39,8 @@ Three facts bound what can survive a server:
   because a program writing to a PTY nobody reads blocks once the buffer fills. That server recovers the terminals at
   the processes-only step below, arranged by the layout last saved (ADR-0034). A server that exits with code 0 stopped:
   it is not restarted, and the terminals it still owns are let go. If it stopped during an upgrade whose new server had
-  been given its terminals, they are let go once that upgrade fails. A server that exits with code 4 handed itself over
+  been given its terminals, they are let go once that upgrade fails. So is each terminal the old server closed while the
+  new one had it, whether the old server still runs or not. A server that exits with code 4 handed itself over
   in an upgrade (ADR-0055). It normally owns nothing by then; if the upgrade failed after that, it was given its
   terminals back, and they are kept and a server started for them, as after a crash.
 - **It exits when it holds no terminal, keeps no exit and runs no server.**
@@ -159,3 +160,7 @@ with them shrinks:
 - 2026-12-15 (#669). Decision, "The keeper", "A server that dies is replaced at once", added: the sentence on a server
   that stopped during an upgrade. Nothing replaced. Why: its terminals stayed with the new server, whose failure then
   read as a crash with terminals left, so a stop during an upgrade could start a server for the programs just ended.
+- 2026-12-15 (#674). Decision, "The keeper", "A server that dies is replaced at once", added: the sentence on a terminal
+  the old server closed. Nothing replaced. Why: the keeper ignored that close, since the new server owned the terminal,
+  and a failed upgrade then gave back a terminal its server never closes again: an ended program's entry that a later
+  crash restarted a server for, or a refused orphan's program running unseen.

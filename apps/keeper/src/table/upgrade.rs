@@ -1,9 +1,11 @@
 //! The upgrade in progress in the keeper's table (one at most): pairing a new server with the old one, moving the
 //! old one's terminals, and its end, which retires one of the two (see [`Table`]).
 
+use std::collections::HashSet;
+
 use jetty_protocol::TerminalId;
 
-use super::{ServerId, Table};
+use super::{Kept, ServerId, Table};
 
 /// Why [`Table::begin_takeover`] paired no server.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -23,9 +25,19 @@ pub(super) struct Takeover {
     /// The terminals moved from `old` to `new` (taken, or given at `old`'s exit): given back if it fails, or let go if
     /// `old` has stopped.
     pub(super) moved: Vec<TerminalId>,
+    /// Those of `moved` that `old` closed while `new` owned them: let go if it fails.
+    pub(super) closed: HashSet<TerminalId>,
     /// `old` has exited cleanly. It stopped, unless it is an older build's that handed over, which also exits 0: so this
     /// ends nothing by itself, and only a failure reads it.
     pub(super) old_stopped: bool,
+}
+
+impl Takeover {
+    /// Whether `held`, the terminal held as `id`, is one moved from `old` that `new` still owns. One `new` registered
+    /// is not, even under the id of one moved that it has closed.
+    pub(super) fn holds_moved<H>(&self, id: TerminalId, held: &Kept<H>) -> bool {
+        held.server == self.new && held.parent != self.new && self.moved.contains(&id)
+    }
 }
 
 /// How [`Table::end_takeover`] ended an upgrade.
@@ -35,8 +47,11 @@ pub struct TakeoverEnd {
     pub old: ServerId,
     /// The new one.
     pub new: ServerId,
-    /// When it failed after its old server had exited cleanly, how many terminals moved from it were let go; `None` for
-    /// any other end, which lets go of none.
+    /// When it failed, how many terminals moved from the old server were let go because that server had closed them
+    /// meanwhile ([`Table::close`]); 0 for one that worked.
+    pub closed: usize,
+    /// When it failed after its old server had exited cleanly, how many of the other terminals moved from it were let
+    /// go; `None` for any other end, which lets go of none of them.
     pub let_go: Option<usize>,
 }
 
@@ -62,6 +77,7 @@ impl<H> Table<H> {
             old,
             new,
             moved: Vec::new(),
+            closed: HashSet::new(),
             old_stopped: false,
         });
         Ok(old)
@@ -103,41 +119,47 @@ impl<H> Table<H> {
         taken
     }
 
-    /// Ends the upgrade in progress; `None` when none was. It worked (`ok`): the old server retires. It failed: the new
-    /// server retires, and the terminals moved
-    /// - go back to the old one, if it still runs. If it had handed over by then, it says so as it exits, and is
-    ///   restarted for them ([`super::ServerEnd::HandedOver`]);
-    /// - are let go, if it exited cleanly: it ended their programs, and its closes of them did nothing, since the new
-    ///   one owned them. A terminal the new server registered is not among them, even under the id of one moved;
-    /// - else stay with the new one, which is all that can take them.
+    /// Ends the upgrade in progress; `None` when none was. It worked (`ok`): the old server retires, and the new one
+    /// keeps every terminal, those the old one closed included. It failed: the new server retires, and each terminal
+    /// moved that it still owns (never one it registered itself)
+    /// - is let go, if the old server closed it meanwhile ([`Table::close`]), whether that server still runs or not:
+    ///   its program ended, or that server refused it, and it never closes it again;
+    /// - else is let go, if the old server exited cleanly: it stopped, and ended its programs;
+    /// - else goes back to the old server, if it still runs. If that one had handed over by then, it says so as it
+    ///   exits, and a server is started for them ([`super::ServerEnd::HandedOver`]);
+    /// - else stays with the new server, which is all that can take it.
     pub fn end_takeover(&mut self, ok: bool) -> Option<TakeoverEnd> {
         let t = self.takeover.take()?;
-        let mut let_go = None;
-        let retiring = if ok {
-            t.old
-        } else {
-            if self.runs(t.old) {
-                for id in &t.moved {
-                    if let Some(e) = self.terminals.get_mut(id).filter(|e| e.server == t.new) {
-                        e.server = t.old;
-                    }
+        let (mut closed, mut stopped) = (0, 0);
+        if !ok {
+            let old_runs = self.runs(t.old);
+            self.terminals.retain(|&id, e| {
+                if !t.holds_moved(id, e) {
+                    return true;
                 }
-            } else if t.old_stopped {
-                let before = self.terminals.len();
-                self.terminals.retain(|id, e| {
-                    e.server != t.new || e.parent == t.new || !t.moved.contains(id)
-                });
-                let_go = Some(before - self.terminals.len());
-            }
-            t.new
-        };
+                if t.closed.contains(&id) {
+                    closed += 1;
+                    return false;
+                }
+                if t.old_stopped {
+                    stopped += 1;
+                    return false;
+                }
+                if old_runs {
+                    e.server = t.old;
+                }
+                true
+            });
+        }
+        let retiring = if ok { t.old } else { t.new };
         if let Some(s) = self.servers.get_mut(&retiring) {
             s.retiring = true;
         }
         Some(TakeoverEnd {
             old: t.old,
             new: t.new,
-            let_go,
+            closed,
+            let_go: (!ok && t.old_stopped).then_some(stopped),
         })
     }
 

@@ -17,7 +17,7 @@ pub(super) struct Started {
 
 impl Rig {
     /// Starter connection `conn` starts a server, which connects as `conn + 1` and says `ServerInfo`.
-    fn announced(&mut self, conn: u64, build: &str) -> Started {
+    pub(super) fn announced(&mut self, conn: u64, build: &str) -> Started {
         let (pid, starter) = self.start_server(conn);
         let (accepted, server) = self.hello(conn + 1, Role::Server, pid);
         assert!(accepted);
@@ -35,7 +35,7 @@ impl Rig {
     }
 
     /// `peer` registers terminal `id` for program `pid`; the program.
-    fn register(&mut self, peer: &Peer, id: u64, pid: u32) -> Program {
+    pub(super) fn register(&mut self, peer: &Peer, id: u64, pid: u32) -> Program {
         let (program, fds) = Program::new();
         let register = ToKeeper::Register {
             terminal: TerminalId(id),
@@ -45,7 +45,7 @@ impl Rig {
         program
     }
 
-    fn take_over(&mut self, peer: &Peer) -> Flow {
+    pub(super) fn take_over(&mut self, peer: &Peer) -> Flow {
         let msg = ToKeeper::TakeOver {
             client: b"/new/jetty".to_vec(),
         };
@@ -335,7 +335,7 @@ fn take_terminals_moves_ownership_and_returns_the_fds() {
     drop(got);
     assert!(programs[0].held(), "the keeper still holds its copy");
 
-    // The new server owns them now: listed so, and the old one's close is refused.
+    // The new server owns them now: listed so, and the old one's close lets go of nothing.
     let _ = old.starter.received();
     assert_eq!(rig.msg(&old.starter, ToKeeper::List, vec![]), Flow::Go);
     let Some(FromKeeper::Held { terminals }) = old.starter.msgs().pop() else {

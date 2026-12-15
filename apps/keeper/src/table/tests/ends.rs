@@ -4,7 +4,7 @@
 use super::*;
 
 /// Servers 10 (the old one) and 11 (the new one) in an upgrade, both announced, 10 holding `T1` and `T2`.
-fn mid_upgrade() -> (Table<&'static str>, ServerId, ServerId) {
+pub(super) fn mid_upgrade() -> (Table<&'static str>, ServerId, ServerId) {
     let (mut t, s10) = started(10);
     let s11 = t.server_started(11, exe(), args(), env(), log());
     t.server_info(s10, 1, "old".into());

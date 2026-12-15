@@ -44,6 +44,7 @@ fn ended(old: ServerId, new: ServerId) -> TakeoverEnd {
     TakeoverEnd {
         old,
         new,
+        closed: 0,
         let_go: None,
     }
 }
@@ -357,6 +358,7 @@ fn registering_a_held_terminal_again_is_refused() {
     assert_eq!(t.held(), vec![held(T1, 10, 100)]);
 }
 
+mod closes;
 mod ends;
 mod ids;
 mod upgrade;

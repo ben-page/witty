@@ -69,7 +69,6 @@ fn take_terminals_moves_the_old_servers_terminals_to_the_new_one() {
             held(TerminalId(3), 11, 300)
         ]
     );
-    assert_eq!(t.close(s10, T1), None, "the old server no longer owns it");
     // Asked again, the same terminals come again.
     assert_eq!(t.take_terminals(s10, s11).len(), 2);
 }

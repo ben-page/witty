@@ -46,18 +46,19 @@ impl<H: Hold, P: Processes> Keeper<H, P> {
     /// Lets go of `terminal`, held for server `peer` (on `out`). A terminal `peer` took over is not its child, so it
     /// can never reap the program's exit code: it is answered `Exited` with no code at once, rather than left to
     /// wait for an exit that never comes. Its own terminal's code it reaps itself, so that close gets no answer.
+    ///
+    /// The old server of an upgrade closing a terminal that moved to the new one lets go of nothing yet
+    /// ([`Closed::Noted`]), but the answer is the same: the keeper tells that program's exit to the new server, or to
+    /// nobody once the terminal is let go.
     pub(super) fn close(&mut self, peer: ServerId, out: &Outbox, terminal: TerminalId) {
-        match self.table.close(peer, terminal) {
+        let exit_unseen = match self.table.close(peer, terminal) {
             Some(Closed::TakenOver(_held)) => {
                 tracing::debug!(
                     server = peer.pid(),
                     terminal = terminal.0,
                     "closed a terminal taken over; its exit answered"
                 );
-                out.send(Out::plain(FromKeeper::Exited {
-                    terminal,
-                    code: None,
-                }));
+                true
             }
             Some(Closed::Own(_held)) => {
                 tracing::debug!(
@@ -65,12 +66,30 @@ impl<H: Hold, P: Processes> Keeper<H, P> {
                     terminal = terminal.0,
                     "closed a terminal"
                 );
+                false
             }
-            None => tracing::debug!(
-                server = peer.pid(),
-                terminal = terminal.0,
-                "close of a terminal not held for it"
-            ),
+            Some(Closed::Noted { taken_over }) => {
+                tracing::debug!(
+                    server = peer.pid(),
+                    terminal = terminal.0,
+                    "the old server of an upgrade closed a terminal the new one has; let go if the upgrade fails"
+                );
+                taken_over
+            }
+            None => {
+                tracing::debug!(
+                    server = peer.pid(),
+                    terminal = terminal.0,
+                    "close of a terminal not held for it"
+                );
+                false
+            }
+        };
+        if exit_unseen {
+            out.send(Out::plain(FromKeeper::Exited {
+                terminal,
+                code: None,
+            }));
         }
     }
 
