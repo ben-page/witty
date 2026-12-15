@@ -478,3 +478,51 @@ probe's dev-dependencies), `tempfile`, `ashpd` 0.14, `pipewire` 0.10. Bash for t
       terminal, and the negotiated refresh rate.
 
 ## Ledger of rulings
+
+Executed 2026-12-15 from 332015a2, rebased onto 1a9f5501 without conflicts.
+
+**Pre-flight.** Gate at 332015a2: cargo Passed: 6613, Failed: 0, Ignored: 40. `jetty-latency-probe` lib Passed: 151,
+Failed: 0; `jetty-platform --lib unix::` Passed: 133, Failed: 0. Every file, line and API the plan cites was found. No
+commit since f40bc55b touched the probe. The spike server exited 0 at once when its shell exited. `shellcheck` is not
+installed.
+
+**Rulings** (what, why, cost if wrong):
+
+1. Task 8 edits every test and fake that builds a `Frame`, beyond its file list: the `Arc` needs it. Cost: none.
+2. The full gate runs at every task's end: it takes about 5 minutes here. Cost: none.
+3. `scripts/release-gate.sh` joins the allowed files: one line classifies the test variable
+   `JETTY_PLATFORM_PARENT_DEATH_CHILD`, which `repo.test.sh` requires. Cost: one line.
+4. A new test, `two_changes_in_one_row_give_the_whole_span`, pins `diff_bbox`'s `rev()`. The test the plan named has one
+   change per row and passes without it. Cost: one extra test.
+5. `region_too_large_names_the_configured_limit` uses a 26×20 region: the plan's state is exactly 10%, which is not
+   above a 0.10 limit. Cost: none.
+6. `probe/tests.rs` (673 lines) is split by subject, and the CSV code of `linux.rs` moves to `linux/csv.rs`. Cost: none.
+7. A pod that `parse_format` or `info.parse` refuses is `BadFormat`; a media type other than raw video stays ignored,
+   because the stream offers only raw video. Cost: one arm.
+8. The `info.parse` arm stays untested: libspa accepted every wrongly typed property tried. Cost: one untested guard.
+9. `--refresh-hz` refuses NaN, infinities and values of 0 or less. Cost: one parser.
+10. The CSV path is only checked before the dialog; its temp file is created after `Devices::open`. The plan's order left
+    a stray file when a signal came during the dialog (reproduced). A directory or a trailing slash is refused too.
+    Cost: one extra create.
+11. A saved CSV keeps the umask's permissions, not `NamedTempFile`'s 0600. Cost: one builder call.
+12. Left as they are: the two explicit drops of `EchoOff`, `Progress::Calibrated` carrying a `Region`, `--csv` to a
+    device failing early, a symlinked CSV being replaced, `probe.rs` at about 490 lines. Cost: cosmetic.
+13. **The dropped-frame gate counts only evictions between a key and the end of the wait for its change.** The plan's
+    count included the random gap between keys, where the probe reads no frames and drops delay nothing: a valid run
+    with two short animations on screen failed (reproduced). The 5% limit is unchanged. Cost: the gate is more lenient
+    about drops between keys; one counting point to move.
+14. **A probe in the background of its terminal leaves echo alone and warns.** Changing the terminal there stops the
+    process with `SIGTTOU` (reproduced). Refusing to run was the alternative; it would end backgrounded runs that worked
+    before, and this plan says a failed echo change only warns. Cost: such a run can still calibrate on an echoing
+    terminal; the warning says so.
+15. The 1000 Hz `maxFramerate` ceiling could be negotiated back by a compositor that does not limit it. It is left to #7's
+    non-KWin check: the gate would be too strict, never too lenient. Cost: a false failure there.
+
+**Reviews.** Every task had its own review; Tasks 2, 8 and 10 needed one fix round each. The whole-branch review found 2
+Important and 6 Minor items; one fix wave closed all but ruling 15, and its re-review was clean.
+
+**Final counts** at 48f966e3: cargo Passed: 6840, Failed: 0, Ignored: 41; script suites Passed: 301, Failed: 0.
+
+**NOT MEASURED** (the owner's live run, #482): `EchoOff` on a real terminal, the background warning, the negotiated rate,
+the dropped-frame count on a real capture, `SIGHUP` and `SIGKILL` mid-run, and saving a CSV after a real run. `shellcheck`
+on `scripts/perf-latency.sh` stays on #11.
