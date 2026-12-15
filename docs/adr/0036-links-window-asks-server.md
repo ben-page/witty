@@ -68,9 +68,9 @@ The forces:
   never ran the shell's startup files), the worker asks the login shell once, interactive with no terminal and a
   3 s deadline, and uses its answer. A template's
   program word is never filled from output, and the config refuses a template whose program is a placeholder or
-  that is a shell running a command string (`sh -c`, `bash -lc`, …), a shell refused wherever it stands in the
-  template (`env sh -c …`); `plan_open` plans the desktop opener for one. A template runs in a tab when the table
-  knows its program as a terminal editor, or when `editor_in_tab` is set.
+  that is a shell running a command string (`sh -c`, `bash -lc`, …); `plan_open` plans the desktop opener for one.
+  A shell running a command string is refused wherever it stands in the template (`env sh -c …`). A template runs
+  in a tab when the table knows its program as a terminal editor, or when `editor_in_tab` is set.
 - **The desktop opener is guarded in layers.** A text file goes to it only with no execute bit, no `#!` start, no
   `.desktop` name, no `[Desktop Entry]` line, and an `xdg-mime query filetype` answer whose default app
   (`xdg-mime query default`, asked afresh) is the default `text/plain` app, whatever its top type: the desktop
@@ -118,4 +118,5 @@ The forces:
   > and the config refuses a template whose program is a placeholder or that is a shell running a command string (`sh -c`, `bash -lc`, …); `plan_open` plans the desktop opener for one.
 
   Why: the owner ruled (2026-12-14) that `[links] editor_in_tab` runs any template in a tab, and that a shell word
-  anywhere in the template, followed by a `-c` option, is refused, so `env sh -c …` and `sudo bash -lc …` are caught.
+  anywhere in the template, followed by an option holding `c` or `C`, is refused, so `env sh -c …` and
+  `sudo bash -lc …` are caught.
