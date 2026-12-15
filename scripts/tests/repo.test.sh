@@ -215,8 +215,8 @@ t_every_variable_the_gates_read_is_classified() {
 # BINARY_ENV_UNRECORDED (with a reason), and in only one; a name also in INTERNAL (the gate scripts read it too) has
 # the same reason there. The scanner reads apps/*/src and crates/*/src, skipping tests.rs and tests/. It takes
 # `env::var("NAME")` and `env::var_os("NAME")`, and the same with a bare constant whose `const IDENT: &str = "NAME"` is
-# in the same file; it skips a lower-case bare argument (a closure's parameter) and an escaped `\"` (the call is inside
-# a string). It fails, naming the site, on an upper-case constant it cannot resolve, on any other argument (a path
+# in the same file, or else is `pub` in another scanned file (two with different values stay unresolved). It skips a
+# lower-case bare argument (a closure's parameter) and an escaped `\"` (the call is inside a string). It fails, naming the site, on an upper-case constant it cannot resolve, on any other argument (a path
 # such as `super::X` or `Self::X`, a reference `&X`, a raw string, an expression), and on a `use std::env::var` (or
 # `var_os`, or a glob) import, whose bare `var(...)` calls it would not see. Not seen, so listed by hand: names read
 # through a closure (apps/client's `client_env`, jetty-agents' `from_vars`, jetty-server's shells.rs through
@@ -245,8 +245,10 @@ literal = re.compile(r'\s*"([^"\\]*)"')
 bare = re.compile(r'\s*([A-Za-z_][A-Za-z0-9_]*)\s*\)')
 escaped = re.compile(r'\s*\\"')
 imports = re.compile(r'(?m)^[ \t]*(?:pub(?:\([^)]*\))?[ \t]+)?use[ \t]+std::env::(?:\*|var(?:_os)?\b|\{[^}]*(?:\bvar(?:_os)?\b|\*)[^}]*\})')
+public = re.compile(r'(?m)^[ \t]*pub(?:\([^)]*\))?[ \t]+' + const.pattern)
 def line(text, pos):
     return str(text.count("\n", 0, pos) + 1)
+sources = []
 for top in ("apps", "crates"):
     for member in sorted(os.listdir(os.path.join(root, top))):
         for d, dirs, files in os.walk(os.path.join(root, top, member, "src")):
@@ -255,27 +257,32 @@ for top in ("apps", "crates"):
                 if not f.endswith(".rs") or f == "tests.rs":
                     continue
                 path = os.path.join(d, f)
-                rel = os.path.relpath(path, root)
-                text = open(path, encoding="utf-8").read()
-                consts = dict(const.findall(text))
-                for m in imports.finditer(text):
-                    print("import", "use_std::env", rel + ":" + line(text, m.start()))
-                for m in call.finditer(text):
-                    where = rel + ":" + line(text, m.start())
-                    rest = text[m.end():]
-                    if (lit := literal.match(rest)):
-                        print("read", lit.group(1), where)
-                    elif escaped.match(rest):
-                        continue
-                    elif (b := bare.match(rest)):
-                        ident = b.group(1)
-                        if ident in consts:
-                            print("read", consts[ident], where)
-                        elif re.fullmatch(r"[A-Z][A-Z0-9_]*", ident):
-                            print("unresolved", ident, where)
-                    else:
-                        arg = rest.split("\n", 1)[0].split(")", 1)[0]
-                        print("unscanned", re.sub(r"\s+", "", arg)[:30] or "(line-end)", where)
+                sources.append((os.path.relpath(path, root), open(path, encoding="utf-8").read()))
+shared = {}
+for _, text in sources:
+    for ident, value in public.findall(text):
+        shared.setdefault(ident, set()).add(value)
+for rel, text in sources:
+    consts = {i: next(iter(v)) for i, v in shared.items() if len(v) == 1}
+    consts.update(const.findall(text))
+    for m in imports.finditer(text):
+        print("import", "use_std::env", rel + ":" + line(text, m.start()))
+    for m in call.finditer(text):
+        where = rel + ":" + line(text, m.start())
+        rest = text[m.end():]
+        if (lit := literal.match(rest)):
+            print("read", lit.group(1), where)
+        elif escaped.match(rest):
+            continue
+        elif (b := bare.match(rest)):
+            ident = b.group(1)
+            if ident in consts:
+                print("read", consts[ident], where)
+            elif re.fullmatch(r"[A-Z][A-Z0-9_]*", ident):
+                print("unresolved", ident, where)
+        else:
+            arg = rest.split("\n", 1)[0].split(")", 1)[0]
+            print("unscanned", re.sub(r"\s+", "", arg)[:30] or "(line-end)", where)
 PY
 )" || { bad "$name" "python failed"; return; }
   [ -n "$finds" ] || { bad "$name" "the scanner found no read"; return; }

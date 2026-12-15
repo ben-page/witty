@@ -122,6 +122,7 @@ BINARY_ENV_UNRECORDED=(
   'DESKTOP_STARTUP_ID|handoff from the launcher: the X11 startup id, one per launch'
   'JETTY_TERMINAL_ID|handoff to the hook client: set in every shell Jetty starts, read only by `jetty-server hook`'
   'JETTY_HOOK_SOCKET|handoff to the hook client: set in every shell Jetty starts, read only by `jetty-server hook`'
+  'JETTY_TRAY_LAUNCH_TOKEN|handoff to the tray helper: says which launch of the server it is, one per launch'
   'SHELL|the user'"'"'s: the terminals'"'"' last fallback shell, after the setting and the passwd entry'
   'ZDOTDIR|the user'"'"'s zsh setup, passed on to a zsh terminal (jetty-pty integration, through shells.rs)'
   'VISUAL|the user'"'"'s editor, run only when a file is opened in it from a terminal'
