@@ -41,20 +41,20 @@ ports.
     channel. That thread runs only the jobs that start or become a process (launches and an upgrade's relaunch), in
     the order sent, so a launch never waits behind the login-shell query that `jetty-links` runs at start, a file
     check or an open. Jobs on the three threads are not ordered against each other: a relaunch can overtake an open
-    still waiting on `jetty-open` or a screenshot save still waiting on `jetty-links`, and its `exec` ends the window
-    before they run. On exit (`on_exit`, after the last frame), the window first tells the server it goes
-    (`Detach`), then waits up to `LAUNCH_EXIT_WAIT` (2 s) for the launches already handed to the worker, then opens
-    the ones still queued on the exiting thread, so they open oldest first: the worker's threads are detached, and the
-    process's exit would end them before they ran those launches. No frame follows, so nothing waits on the exit. A
-    quitting window (Quit and End Everything), and one whose server is gone or never answered, neither waits nor
-    opens any (`flush_on_exit`): the server is ending, or its ids mean nothing to the next one.
+    or a screenshot save still waiting on `jetty-open`, and its `exec` ends the window before they run. On exit
+    (`on_exit`, after the last frame), the window first tells the server it goes (`Detach`), then waits up to
+    `LAUNCH_EXIT_WAIT` (2 s) for the launches already handed to the worker, then opens the ones still queued on the
+    exiting thread, so they open oldest first: the worker's threads are detached, and the process's exit would end
+    them before they ran those launches. No frame follows, so nothing waits on the exit. A quitting window (Quit and
+    End Everything), and one whose server is gone or never answered, neither waits nor opens any (`flush_on_exit`):
+    the server is ending, or its ids mean nothing to the next one.
   - `SaveScreenshot` (`crates/jetty-ui/src/app/options.rs`): writes the `--screenshot` debug option's PNG. Adapter:
     `screenshot_saver` (`apps/client/src/screenshot.rs`). egui runs its `ScreenshotCallback` on the UI thread (in
     wgpu's buffer-mapping callback, inside a later frame's `Queue::submit`), so the callback only hands the image
-    over; the next frame sends it to the link worker (`Job::SaveScreenshot`), and the window closes on the reply. The
-    adapter writes a temporary file beside FILE and renames it into place, so FILE is never a partial PNG: it is
-    complete if the screenshot's own close ends the window, and absent (or an earlier run's file, untouched) if
-    another close ends it first.
+    over; the next frame sends it to the link worker's `jetty-open` thread (`Job::SaveScreenshot`), so it never waits
+    behind a hover's file check, and the window closes on the reply. The adapter writes a temporary file beside FILE
+    and renames it into place, so FILE is never a partial PNG: it is complete if the screenshot's own close ends the
+    window, and absent (or an earlier run's file, untouched) if another close ends it first.
 - **A test holds the crate side.** `layering` (`crates/jetty-ui/src/layering.rs`, test-only) scans the crate's
   non-test code and fails on any path into `std::fs`, `std::process`, `std::env::var*` or `jetty_config`'s file
   calls (`io`, `load`, `watch`, `write_settings`, `SettingsFile`, …), a renamed or glob import included.
@@ -117,6 +117,8 @@ ports.
   only the jobs that start or become a process (launches and an upgrade's relaunch), in the order sent, so a launch
   never waits behind the login-shell query that `jetty-links` runs at start or behind a file check. Jobs on the two
   threads are not ordered against each other: a relaunch can overtake an open or a screenshot save still waiting on
-  `jetty-links`, and its `exec` ends the window before they run." Why: an open waited behind a hover's file check
-  stuck on a hung mount; opens now run on a third thread, `jetty-open`, with a cache of their own, and the
-  `FileReader` item names the hover's `Desktop` queries and the limits of the two caches.
+  `jetty-links`, and its `exec` ends the window before they run." Decision, the `SaveScreenshot` item, replaced:
+  "the next frame sends it to the link worker (`Job::SaveScreenshot`)". Why: an open waited behind a hover's file
+  check stuck on a hung mount; opens now run on a third thread, `jetty-open`, with a cache of their own, and the
+  screenshot save runs there too, for the same reason. The `FileReader` item names the hover's `Desktop` queries and
+  the limits of the two caches.
