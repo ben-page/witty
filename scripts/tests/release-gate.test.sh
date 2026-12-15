@@ -110,27 +110,35 @@ signal_group() {
 }
 # stopped_at_slice CODE: the state a group signal during slice leaves: idle passed, slice stopped with CODE and its
 # partial output kept with what its cleanup printed, latency and dbus not run, and the printed summary is the one in
-# summary.txt.
+# summary.txt. WHY names the first check that fails.
 stopped_at_slice() {
-  [ "$rc" -eq "$1" ] && [ "$(order)" = "idle slice" ] && row slice | grep -q "^slice NOT RUN stopped: exit $1 (" \
-    && row latency | grep -q '^latency NOT RUN (' && [ ! -s "$DBUS_LOG" ] \
-    && [ -s "$RUN/idle.txt" ] && row idle | grep -q '^idle PASS ' \
-    && grep -q '^scrolling ' "$RUN/slice.txt" && grep -qx 'slice stub: cleaned up' "$RUN/slice.txt" \
-    && [ -s "$RUN/summary.txt" ] && [ "$(tail -n +2 <<<"$OUT_TXT")" = "$(cat "$RUN/summary.txt")" ]
+  WHY="rc is not $1"; [ "$rc" -eq "$1" ] || return 1
+  WHY="order is not 'idle slice'"; [ "$(order)" = "idle slice" ] || return 1
+  WHY="slice row is not NOT RUN stopped: exit $1"; row slice | grep -q "^slice NOT RUN stopped: exit $1 (" || return 1
+  WHY="latency row is not NOT RUN"; row latency | grep -q '^latency NOT RUN (' || return 1
+  WHY="the dbus suite ran"; [ ! -s "$DBUS_LOG" ] || return 1
+  WHY="idle.txt is empty"; [ -s "$RUN/idle.txt" ] || return 1
+  WHY="idle row is not PASS"; row idle | grep -q '^idle PASS ' || return 1
+  WHY="slice.txt lacks the partial output"; grep -q '^scrolling ' "$RUN/slice.txt" || return 1
+  WHY="slice.txt lacks the stub's cleanup line: $(tail -c 300 "$RUN/slice.txt" | tr '\n' '|')"
+  grep -qx 'slice stub: cleaned up' "$RUN/slice.txt" || return 1
+  WHY="summary.txt is empty"; [ -s "$RUN/summary.txt" ] || return 1
+  WHY="the printed summary is not summary.txt"; [ "$(tail -n +2 <<<"$OUT_TXT")" = "$(cat "$RUN/summary.txt")" ] || return 1
+  WHY=""
 }
 t_sigint_stops_and_keeps_partial_results() {
   signal_group g INT || { bad "${FUNCNAME[0]}" "the run did not start or slice never became ready"; return; }
-  stopped_at_slice 130 && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "rc=$rc order=$(order) out=$OUT_TXT"
+  stopped_at_slice 130 && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "$WHY; rc=$rc order=$(order) out=$OUT_TXT err=$ERR_TXT"
 }
 t_hup_to_the_group_stops_and_keeps_partial_results() {
   signal_group g2 HUP RELEASE_GATE_INHIBIT="bash $STUBS/inhibit.sh" || { bad "${FUNCNAME[0]}" "the run did not start or slice never became ready"; return; }
   inhibitor_gone && stopped_at_slice 129 \
-    && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "rc=$rc order=$(order) out=$OUT_TXT err=$ERR_TXT"
+    && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "$WHY; rc=$rc order=$(order) out=$OUT_TXT err=$ERR_TXT"
 }
 t_term_to_the_group_stops_and_keeps_partial_results() {
   signal_group g3 TERM RELEASE_GATE_INHIBIT="bash $STUBS/inhibit.sh" || { bad "${FUNCNAME[0]}" "the run did not start or slice never became ready"; return; }
   inhibitor_gone && stopped_at_slice 143 \
-    && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "rc=$rc order=$(order) out=$OUT_TXT err=$ERR_TXT"
+    && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "$WHY; rc=$rc order=$(order) out=$OUT_TXT err=$ERR_TXT"
 }
 # A signal to the script's pid alone waits for the running gate: bash runs a trap only after the foreground command ends.
 t_term_to_the_script_alone_stops_after_the_running_gate() {

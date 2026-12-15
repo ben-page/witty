@@ -27,7 +27,8 @@ inside() { case "${1:-}" in "$TMP"/?*) ;; *) echo "ABORT: path '${1:-}' is empty
 # After its output the slice stub, given the fifo $SLICE_READY, writes a line to it and blocks on reading a line from the
 # fifo $SLICE_HOLD (the suite's release) or, without it, from a fifo nothing writes, until a signal stops it (60 s at
 # most). It blocks in bash's own `read`, with no child: a signal sent at any moment after the line stops it at once.
-# It then prints `slice stub: cleaned up` as it exits, as a real gate's cleanup prints after a signal.
+# It then prints `slice stub: cleaned up` to its stdout as it exits, as a real gate's cleanup prints after a signal, even
+# when the signal lands while its stdout is still redirected to $SLICE_READY.
 STUBS="$TMP/stubs"; mkdir -p "$STUBS"
 cat > "$STUBS/gate.sh" <<'STUB'
 #!/usr/bin/env bash
@@ -68,7 +69,10 @@ PASS: every case at or above 0.80
 OUT
     if [ -n "${SLICE_READY:-}" ]; then
       hold="${SLICE_HOLD:-$SLICE_READY.never}"; [ -p "$hold" ] || mkfifo "$hold"
-      trap 'echo "slice stub: cleaned up"' EXIT
+      # The trap writes to the stub's stdout saved on its own fd: a signal that lands while `echo ready` still has fd 1
+      # on the ready fifo runs the trap inside that redirection, and a bare `echo` would write into the fifo.
+      exec {stdout}>&1
+      trap 'echo "slice stub: cleaned up" >&"$stdout"' EXIT
       echo ready > "$SLICE_READY"
       read -t 60 -r _ <> "$hold"
     fi
@@ -255,10 +259,17 @@ refused() {
   [ $rc -eq 2 ] && [ ! -s "$ORDER_LOG" ] && [ ! -e "$BUILD_MARKER" ] && [ ! -e "$R/target/gate" ] && [ -n "$ERR_TXT" ]
 }
 # The inhibitor must be alive while each gate runs and gone (with its child) after the run.
-# gone PIDFILE: the pid PIDFILE names (it must name one) is no longer running.
-gone() { [ -s "$1" ] && ! kill -0 "$(cat "$1")" 2>/dev/null; }
-# inhibitor_gone: the stub inhibitor's leader and child are gone. It then sweeps the inhibitor's group either way, so
-# a run that never stopped it leaks nothing; a test calls it before its other checks, which may stop the && chain.
+# gone PIDFILE: the pid PIDFILE names (it must name one) is no longer running; otherwise WHY says what was found.
+gone() {
+  local pid
+  pid="$(cat "$1" 2>/dev/null)"; [ -n "$pid" ] || { WHY="no pid in $(basename "$1")"; return 1; }
+  kill -0 "$pid" 2>/dev/null || return 0
+  WHY="$(basename "$1") pid $pid still there: $(awk '/^(State|PPid):/ {printf "%s %s ", $1, $2}' "/proc/$pid/status" 2>/dev/null)"
+  return 1
+}
+# inhibitor_gone: the stub inhibitor's leader and child are gone (WHY names the one that is not). It then sweeps the
+# inhibitor's group either way, so a run that never stopped it leaks nothing; a test calls it before its other checks,
+# which may stop the && chain.
 inhibitor_gone() {
   local r=1
   gone "$INHIBIT_PID_FILE" && gone "$INHIBIT_PID_FILE.child" && r=0
