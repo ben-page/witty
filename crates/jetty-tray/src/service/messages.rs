@@ -65,6 +65,8 @@ impl<L: Launcher, W: ConfigWriter> Loop<'_, L, W> {
             | ServerMsg::Upgrading
             | ServerMsg::Relaunch { .. }
             | ServerMsg::UpgradeAborted { .. }
+            // The server's exit is told to windows only; the tray sees its server's connection end.
+            | ServerMsg::Exiting
             // Nothing in the tray sends `Sync`.
             | ServerMsg::Synced { .. } => {}
         }

@@ -41,8 +41,8 @@ fn assert_bytes<T: serde::Serialize>(msg: &T, want: &str) {
 }
 
 #[test]
-fn proto_version_is_30() {
-    assert_eq!(PROTO_VERSION, 30);
+fn proto_version_is_31() {
+    assert_eq!(PROTO_VERSION, 31);
 }
 
 #[test]
@@ -146,7 +146,7 @@ fn client_messages_are_pinned() {
             proto: PROTO_VERSION,
             client_version: "jetty".into(),
         },
-        "08 00 00 00 00 1e 05 6a 65 74 74 79",
+        "08 00 00 00 00 1f 05 6a 65 74 74 79",
     );
     // Appended in PROTO_VERSION 3: Attach is ClientMsg variant 20 (0x14),
     // ClaimDroppedTab variant 23 (0x17).
@@ -981,5 +981,15 @@ fn upgrade_messages_are_pinned() {
             text: WireText::cut("no"),
         },
         "04 00 00 00 1e 02 6e 6f",
+    );
+}
+
+#[test]
+fn exiting_is_pinned() {
+    // PROTO_VERSION 31, after JettyMode: Exiting is ServerMsg variant 32 (0x20), with no fields.
+    assert_bytes(&ServerMsg::Exiting, "01 00 00 00 20");
+    assert_eq!(
+        jetty_protocol::validate_server_msg(&ServerMsg::Exiting),
+        Ok(())
     );
 }

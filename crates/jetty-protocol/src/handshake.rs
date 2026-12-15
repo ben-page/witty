@@ -160,7 +160,8 @@ where
         | ServerMsg::Synced { .. }
         | ServerMsg::Upgrading
         | ServerMsg::Relaunch { .. }
-        | ServerMsg::UpgradeAborted { .. } => Err(HandshakeError::NotWelcome),
+        | ServerMsg::UpgradeAborted { .. }
+        | ServerMsg::Exiting => Err(HandshakeError::NotWelcome),
     }
 }
 

@@ -169,6 +169,7 @@ fn read_loop(
             | ServerMsg::Upgrading
             | ServerMsg::Relaunch { .. }
             | ServerMsg::UpgradeAborted { .. }
+            | ServerMsg::Exiting
             // Nothing in the bench sends `Sync`.
             | ServerMsg::Synced { .. } => continue,
         };

@@ -42,6 +42,13 @@
 //! that only ask (the launch's handoff); it changes as soon as the reader
 //! meets the end.
 //!
+//! # The server's exit
+//!
+//! A server that decided to exit sends `Exiting` to every window before it
+//! closes any (#85). The reader keeps it as the connection's flag and hands
+//! the window nothing: [`Connection::server_exiting`]. A window closed after
+//! it opens none of its queued launches.
+//!
 //! # One type, any transport
 //!
 //! [`Connection`] names no transport: its threads are generic over the one
@@ -145,6 +152,8 @@ struct Shared {
     stop: AtomicBool,
     /// The version `Welcome` was accepted at; 0 before.
     proto: AtomicU32,
+    /// The server said it exits (`ServerMsg::Exiting`); set by the reader, never cleared.
+    exiting: AtomicBool,
 }
 
 /// A live connection. Dropping it ends the connection.
@@ -174,6 +183,14 @@ impl Connection {
     #[must_use]
     pub fn proto(&self) -> Option<u32> {
         self.shared.proto()
+    }
+
+    /// Whether the server said it exits (`ServerMsg::Exiting`, sent at its exit decision before it closes any
+    /// window). The reader keeps it as this flag; the window never sees the message. A window closed after it opens
+    /// none of its queued launches (#85).
+    #[must_use]
+    pub fn server_exiting(&self) -> bool {
+        self.shared.exiting.load(Ordering::SeqCst)
     }
 
     /// What this connection's `Attach` asked for (after

@@ -20,6 +20,7 @@ impl Shared {
             state: Mutex::new(ConnState::Connecting),
             stop: AtomicBool::new(false),
             proto: AtomicU32::new(0),
+            exiting: AtomicBool::new(false),
         }
     }
 

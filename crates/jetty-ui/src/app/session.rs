@@ -195,11 +195,13 @@ impl ClientApp {
             ServerMsg::Relaunch { exe, args } => self.relaunch_asked(&exe, args),
             ServerMsg::UpgradeAborted { text } => self.upgrade_aborted(text.into_string()),
             // The connection's reader takes these itself and never passes them on (`conn`: the handshake's answer,
-            // and the ends, which arrive as `Incoming::End`); and a program's notification is the tray's to show.
+            // the ends, which arrive as `Incoming::End`, and `Exiting`, its flag); and a program's notification is
+            // the tray's to show.
             ServerMsg::Welcome { .. }
             | ServerMsg::Incompatible { .. }
             | ServerMsg::WindowClosed
             | ServerMsg::HandedOff
+            | ServerMsg::Exiting
             | ServerMsg::TerminalNotification(_) => {}
         }
     }

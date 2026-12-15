@@ -183,7 +183,8 @@ pub(super) fn end(shared: &Shared, incoming: &Sender<Incoming>, state: ConnState
 }
 
 /// Applies one server message after the handshake: validation,
-/// `WindowClosed` and `HandedOff` (the end), or delivery to the UI.
+/// `WindowClosed` and `HandedOff` (the end), `Exiting` (the connection's
+/// flag), or delivery to the UI.
 pub(super) fn handle(msg: ServerMsg, shared: &Shared, incoming: &Sender<Incoming>) -> Next {
     if let Err(e) = validate_server_msg(&msg) {
         tracing::warn!(error = %e, "invalid message from server; treating it as gone");
@@ -204,6 +205,12 @@ pub(super) fn handle(msg: ServerMsg, shared: &Shared, incoming: &Sender<Incoming
         ServerMsg::HandedOff => {
             end(shared, incoming, ConnState::HandedOff);
             Next::Stop
+        }
+        // The server decided to exit: kept as the connection's flag (`Connection::server_exiting`), which the
+        // window reads once the close comes; the window is handed nothing.
+        ServerMsg::Exiting => {
+            shared.exiting.store(true, Ordering::SeqCst);
+            Next::Continue
         }
         // The rest go to the UI (`app/session.rs` dispatches them; a `Synced` answers the `Sync` the window sends
         // after each tab pick).

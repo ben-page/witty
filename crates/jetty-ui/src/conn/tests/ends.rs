@@ -133,6 +133,51 @@ fn the_end_state_follows_every_message_before_it() {
     );
 }
 
+/// `Exiting` is the connection's flag, never a message for the window: the window asks
+/// [`Connection::server_exiting`] once its connection ends.
+#[test]
+fn exiting_is_kept_and_not_handed_to_the_window() {
+    let (fake, server) = scripted(vec![
+        Ok(welcome()),
+        Ok(ServerMsg::Exiting),
+        Ok(ServerMsg::WindowClosed),
+    ]);
+    let (c, _woken) = open(fake);
+    assert_eq!(
+        until_end(&c, &server),
+        [Incoming::End(ConnState::Closed)],
+        "Exiting is not handed to the window"
+    );
+    assert!(c.server_exiting(), "the flag is kept");
+
+    // `Exiting` alone ends nothing: the connection stays ready, the flag set.
+    let (fake, _server) = scripted(vec![
+        Ok(welcome()),
+        Ok(ServerMsg::Exiting),
+        Ok(notice("after")),
+    ]);
+    let (c, woken) = open(fake);
+    assert_eq!(woken.next_msg(&c), notice("after"), "the next message");
+    assert_eq!(c.state(), ConnState::Ready);
+    assert!(c.server_exiting());
+
+    // A connection the server never said it exits over reads false.
+    let (fake, server) = scripted(vec![
+        Ok(welcome()),
+        Ok(notice("bye")),
+        Ok(ServerMsg::WindowClosed),
+    ]);
+    let (c, _woken) = open(fake);
+    assert_eq!(
+        until_end(&c, &server),
+        [
+            Incoming::Msg(notice("bye")),
+            Incoming::End(ConnState::Closed)
+        ]
+    );
+    assert!(!c.server_exiting(), "no Exiting, no flag");
+}
+
 #[test]
 fn write_error_does_not_preempt_window_closed() {
     // The server wrote WindowClosed and hung up; our send (after the

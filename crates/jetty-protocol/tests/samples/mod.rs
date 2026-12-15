@@ -1052,6 +1052,7 @@ pub fn server_msg() -> WireEnum<ServerMsg> {
             },
         ),
         m("JettyMode", ServerMsg::JettyMode { on: true }),
+        m("Exiting", ServerMsg::Exiting),
     ];
     WireEnum {
         name: "ServerMsg",
@@ -1088,6 +1089,7 @@ pub fn server_msg() -> WireEnum<ServerMsg> {
             ("Relaunch", 29),
             ("UpgradeAborted", 30),
             ("JettyMode", 31),
+            ("Exiting", 32),
         ],
         samples,
         labels: labels!(
@@ -1125,6 +1127,7 @@ pub fn server_msg() -> WireEnum<ServerMsg> {
                 ServerMsg::Relaunch { .. } => "Relaunch",
                 ServerMsg::UpgradeAborted { .. } => "UpgradeAborted",
                 ServerMsg::JettyMode { .. } => "JettyMode",
+                ServerMsg::Exiting => "Exiting",
             ]
         ),
     }

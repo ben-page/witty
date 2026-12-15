@@ -212,6 +212,11 @@ pub enum ServerMsg {
         /// Jetty mode is on.
         on: bool,
     },
+    /// The server has decided to exit (Quit All, `SIGTERM`, a panic): sent once to every window and empty window
+    /// at that decision, before any of them is closed. Never to the tray helper. A window closed after it opens
+    /// none of its queued windows, so a launch queued before another window's Quit All starts no client and no
+    /// server (#85). Added in `PROTO_VERSION` 31.
+    Exiting,
 }
 
 impl ServerMsg {

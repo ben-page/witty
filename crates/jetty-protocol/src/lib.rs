@@ -110,4 +110,5 @@ pub use version::{SUPPORTED_PROTOS, accepts, pick_proto};
 /// - 29: the Overview's older-build terminals (`OverviewView::older`, `ClientMsg::EndOlderTerminal`) are removed
 ///   (#515); the variants after it are renumbered one lower.
 /// - 30: `SearchQuery::from` is a `SearchFrom`: `Edge` searches from the end of the text the direction starts at.
-pub const PROTO_VERSION: u32 = 30;
+/// - 31: `ServerMsg::Exiting`: the server tells every window it exits before it closes any (#85).
+pub const PROTO_VERSION: u32 = 31;
