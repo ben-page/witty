@@ -32,7 +32,8 @@ pub(in crate::app) enum DesktopCall {
 /// A [`Desktop`] that records its calls instead of opening anything.
 ///
 /// `fail` makes `open_url`, `open_path` and `spawn_detached` return an error (a `NotFound` with that text);
-/// `apps` answers `default_app` by MIME type, and `file_types` answers `file_type` by path (`None`
+/// otherwise each keeps its failure callback, for [`FakeDesktop::fail_opener`] (an opener that started, then
+/// failed). `apps` answers `default_app` by MIME type, and `file_types` answers `file_type` by path (`None`
 /// otherwise, as with no `xdg-mime`). Clones share the same record.
 #[derive(Clone, Default)]
 pub(in crate::app) struct FakeDesktop {
@@ -46,15 +47,35 @@ pub(in crate::app) struct FakeDesktop {
     pub(in crate::app) file_types: Arc<Mutex<Vec<(String, String)>>>,
     /// What the login shell sets `$VISUAL` and `$EDITOR` to; `None`: no answer.
     pub(in crate::app) login_editor: Arc<Mutex<Option<ShellEditor>>>,
+    /// The failure callback of each open that started, oldest first.
+    pub(in crate::app) openers: Arc<Mutex<Vec<OnOpenerFailure>>>,
 }
 
 impl FakeDesktop {
-    /// Records `call`, then fails if told to.
-    fn record(&self, call: DesktopCall) -> io::Result<()> {
+    /// Records `call`, then fails if told to (dropping `failed`, as a failure known at once does), else keeps
+    /// `failed`.
+    fn record(&self, call: DesktopCall, failed: OnOpenerFailure) -> io::Result<()> {
         self.calls.lock().expect("calls lock").push(call);
-        match self.fail.lock().expect("fail lock").as_deref() {
-            Some(text) => Err(io::Error::new(io::ErrorKind::NotFound, text.to_owned())),
-            None => Ok(()),
+        if let Some(text) = self.fail.lock().expect("fail lock").as_deref() {
+            return Err(io::Error::new(io::ErrorKind::NotFound, text.to_owned()));
+        }
+        self.openers.lock().expect("openers lock").push(failed);
+        Ok(())
+    }
+
+    /// The oldest open still kept fails after its start with `error`, as a real opener's exit reports it; whether
+    /// one was kept.
+    pub(in crate::app) fn fail_opener(&self, error: &str) -> bool {
+        let oldest = {
+            let mut openers = self.openers.lock().expect("openers lock");
+            (!openers.is_empty()).then(|| openers.remove(0))
+        };
+        match oldest {
+            Some(failed) => {
+                failed(error.to_owned());
+                true
+            }
+            None => false,
         }
     }
 
@@ -65,16 +86,16 @@ impl FakeDesktop {
 }
 
 impl Desktop for FakeDesktop {
-    fn open_url(&self, url: &str, _failed: OnOpenerFailure) -> io::Result<()> {
-        self.record(DesktopCall::Url(url.to_owned()))
+    fn open_url(&self, url: &str, failed: OnOpenerFailure) -> io::Result<()> {
+        self.record(DesktopCall::Url(url.to_owned()), failed)
     }
 
-    fn open_path(&self, path: &Path, _failed: OnOpenerFailure) -> io::Result<()> {
-        self.record(DesktopCall::Path(path.to_owned()))
+    fn open_path(&self, path: &Path, failed: OnOpenerFailure) -> io::Result<()> {
+        self.record(DesktopCall::Path(path.to_owned()), failed)
     }
 
-    fn spawn_detached(&self, argv: &[String], _failed: OnOpenerFailure) -> io::Result<()> {
-        self.record(DesktopCall::Spawn(argv.to_vec()))
+    fn spawn_detached(&self, argv: &[String], failed: OnOpenerFailure) -> io::Result<()> {
+        self.record(DesktopCall::Spawn(argv.to_vec()), failed)
     }
 
     fn default_app(&self, mime: &str) -> Option<DesktopApp> {

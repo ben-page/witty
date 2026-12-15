@@ -10,11 +10,27 @@ use jetty_preview::FileReader;
 
 use super::{Executor, Job, LinkWorker, Ran, Reply, WorkerCore, run_caught};
 
+/// A test worker's wake: none, as a test drains the replies itself.
+fn no_wake() -> Arc<dyn Fn() + Send + Sync> {
+    Arc::new(|| {})
+}
+
 /// Runs each job when it is sent, on the caller's thread (tests only). It catches a job's panic as the thread does,
 /// then gives every later job back: `None` once stopped.
 struct InlineExecutor {
     core: Option<WorkerCore>,
     replies: Sender<Reply>,
+}
+
+impl InlineExecutor {
+    /// Runs `core`'s jobs when sent, answering on `replies`, late opener failures included.
+    fn boxed(mut core: WorkerCore, replies: Sender<Reply>) -> Box<dyn Executor> {
+        core.answer_late(&replies, no_wake());
+        Box::new(Self {
+            core: Some(core),
+            replies,
+        })
+    }
 }
 
 impl Executor for InlineExecutor {
@@ -50,8 +66,9 @@ struct Held {
 pub(in crate::app) struct HeldJobs(Arc<std::sync::Mutex<Held>>);
 
 impl HeldJobs {
-    /// Jobs held for `core`, answered on `replies`.
-    fn new(core: WorkerCore, replies: Sender<Reply>) -> Self {
+    /// Jobs held for `core`, answered on `replies`, late opener failures included.
+    fn new(mut core: WorkerCore, replies: Sender<Reply>) -> Self {
+        core.answer_late(&replies, no_wake());
         Self(Arc::new(Mutex::new(Held {
             core: Some(core),
             replies,
@@ -120,24 +137,9 @@ impl LinkWorker {
         let open_core = WorkerCore::new(Arc::clone(&files), Arc::clone(&desktop), false);
         let links_core = WorkerCore::new(files, desktop, ask_login_shell);
         Self::new(
-            Box::new(|replies| {
-                Some(Box::new(InlineExecutor {
-                    core: Some(links_core),
-                    replies,
-                }))
-            }),
-            Box::new(|replies| {
-                Some(Box::new(InlineExecutor {
-                    core: Some(launch_core),
-                    replies,
-                }))
-            }),
-            Box::new(|replies| {
-                Some(Box::new(InlineExecutor {
-                    core: Some(open_core),
-                    replies,
-                }))
-            }),
+            Box::new(|replies| Some(InlineExecutor::boxed(links_core, replies))),
+            Box::new(|replies| Some(InlineExecutor::boxed(launch_core, replies))),
+            Box::new(|replies| Some(InlineExecutor::boxed(open_core, replies))),
         )
     }
 

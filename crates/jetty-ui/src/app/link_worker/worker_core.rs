@@ -8,11 +8,12 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use crossbeam_channel::Sender;
 use jetty_platform::{Desktop, DesktopApp, OnOpenerFailure, ShellEditor};
 use jetty_preview::{FileFacts, FileKind, FileReader, desktop_refusal, media_desktop_refusal};
 
-use super::jobs::{Job, Open, OpenFailure, Reply, is_web_url};
-use super::{LoginEditor, WorkerCore};
+use super::jobs::{Job, Open, OpenFailure, Origin, Reply, is_web_url};
+use super::{LateReplies, LoginEditor, WorkerCore};
 
 /// How long a file's facts are reused: a file written after a check becomes a link this soon.
 pub(super) const FACTS_TTL: Duration = Duration::from_secs(2);
@@ -42,7 +43,20 @@ impl WorkerCore {
             } else {
                 LoginEditor::NotWanted
             },
+            late: None,
         }
+    }
+
+    /// Answers this core's opens' failures after their start on `replies`, each followed by `wake`.
+    pub(super) fn answer_late(
+        &mut self,
+        replies: &Sender<Reply>,
+        wake: Arc<dyn Fn() + Send + Sync>,
+    ) {
+        self.late = Some(LateReplies {
+            replies: replies.clone(),
+            wake,
+        });
     }
 
     /// The login shell's `$VISUAL` and `$EDITOR`, asked the first time (slow: the shell starts) and
@@ -83,7 +97,7 @@ impl WorkerCore {
                 }
             }
             Job::Open { open, origin } => {
-                let result = self.open(&open, now);
+                let result = self.open(&open, origin, now);
                 Reply::Opened {
                     open,
                     origin,
@@ -115,11 +129,13 @@ impl WorkerCore {
         }
     }
 
-    /// Opens `open` on the desktop, a file only once checked again at `now`. An `InTab` is only
-    /// checked: the window launches it.
-    fn open(&mut self, open: &Open, now: Instant) -> Result<(), OpenFailure> {
+    /// Opens `open` on the desktop for `origin`, a file only once checked again at `now`; an opener that fails
+    /// after its start is answered later ([`Self::late_failure`]). An `InTab` is only checked: the window launches
+    /// it.
+    fn open(&mut self, open: &Open, origin: Origin, now: Instant) -> Result<(), OpenFailure> {
+        let failed = self.late_failure(open, origin);
         match open {
-            Open::Url(url) if is_web_url(url) => Ok(self.desktop.open_url(url, logged())?),
+            Open::Url(url) if is_web_url(url) => Ok(self.desktop.open_url(url, failed)?),
             Open::Url(_) => Err(OpenFailure::Failed(
                 "Jetty opens http and https addresses only".to_owned(),
             )),
@@ -132,14 +148,36 @@ impl WorkerCore {
                     }
                     FileKind::Folder | FileKind::Other => {}
                 }
-                Ok(self.desktop.open_path(Path::new(path), logged())?)
+                Ok(self.desktop.open_path(Path::new(path), failed)?)
             }
             Open::Editor { argv, file } => {
                 self.check_again(file, FileKind::Text, now)?;
-                Ok(self.desktop.spawn_detached(argv, logged())?)
+                Ok(self.desktop.spawn_detached(argv, failed)?)
             }
             Open::InTab { file, .. } => Ok(self.check_again(file, FileKind::Text, now)?),
         }
+    }
+
+    /// What `open`'s opener calls if it fails after its start: a second [`Reply::Opened`], with the failure, for
+    /// `origin`, then the window's wake. A window gone by then (its receiver dropped) gets neither; nothing blocks or
+    /// panics. With no [`LateReplies`] the failure is only logged.
+    fn late_failure(&self, open: &Open, origin: Origin) -> OnOpenerFailure {
+        let Some(late) = &self.late else {
+            return Box::new(|error| tracing::debug!(error, "an opener failed after it started"));
+        };
+        let replies = late.replies.clone();
+        let wake = Arc::clone(&late.wake);
+        let open = open.clone();
+        Box::new(move |error| {
+            let reply = Reply::Opened {
+                open,
+                origin,
+                result: Err(OpenFailure::Failed(error)),
+            };
+            if replies.send(reply).is_ok() {
+                wake();
+            }
+        })
     }
 
     /// Requires the text file `path` to be safe for the desktop opener: no execute bit, no `#!`,
@@ -267,9 +305,4 @@ impl WorkerCore {
         self.apps.insert(mime.to_owned(), (now, app.clone()));
         app
     }
-}
-
-/// Where an opener's failure after its start goes: the log.
-fn logged() -> OnOpenerFailure {
-    Box::new(|error| tracing::debug!(error, "an opener failed after it started"))
 }

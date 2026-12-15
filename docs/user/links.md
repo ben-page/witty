@@ -36,7 +36,7 @@ Paths may carry a line and column: `src/main.rs:42`, `src/main.rs:42:7`, `src/ma
 16 rows or 4 KiB of a line around the pointer, so a plain-text URL or path longer than that is not a link (an OSC 8
 link is, however long its text).
 
-If the opener fails to start, a notice says "Couldn't open …" with the reason.
+If the opener fails to start, or reports a failure within 10 seconds, a notice says "Couldn't open …" with the reason.
 
 ## Which folder a relative path means
 

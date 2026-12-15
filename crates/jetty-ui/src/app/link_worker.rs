@@ -18,16 +18,17 @@
 //! `jetty-open` or a screenshot save still waiting on `jetty-links`, and its `exec` then ends the window before they
 //! run.
 //!
-//! The window sends jobs and drains [`Reply`]s each frame, from the one channel both threads answer on; each thread
+//! The window sends jobs and drains [`Reply`]s each frame, from the one channel every thread answers on; each thread
 //! wakes the window after each reply. Opening a link or the user guides is a [`Job::Open`], and its outcome comes back
-//! as a [`Reply::Opened`]. Before a file opens the worker checks it again ([`Open`]), so a file deleted or changed
-//! since its hover fails with an error instead of opening; a text file reaches the desktop opener only if it is no
-//! script, `.desktop` file or executable, and its type's default app is the text app
-//! ([`desktop_refusal`](jetty_preview::desktop_refusal)). A terminal editor's tab is checked here too, and the window
-//! sends its `Launch` on the reply. A relaunch's `exec` ends the window, and only its failure comes back. A new
-//! window's process starts through the window's [`OpenWindow`](super::OpenWindow), and its outcome comes back as a
-//! [`Reply::Launched`]; only the launches still queued when the window exits start on the exiting thread instead
-//! (`ClientApp::flush_launches`). The screenshot is saved through the window's
+//! as a [`Reply::Opened`]. An opener that started and then fails within 10 s is answered by a second [`Reply::Opened`]
+//! with its failure, sent from the opener's own reaper thread ([`LateReplies`]). Before a file opens the worker checks
+//! it again ([`Open`]), so a file deleted or changed since its hover fails with an error instead of opening; a text
+//! file reaches the desktop opener only if it is no script, `.desktop` file or executable, and its type's default app
+//! is the text app ([`desktop_refusal`](jetty_preview::desktop_refusal)). A terminal editor's tab is checked here too,
+//! and the window sends its `Launch` on the reply. A relaunch's `exec` ends the window, and only its failure comes
+//! back. A new window's process starts through the window's [`OpenWindow`](super::OpenWindow), and its outcome comes
+//! back as a [`Reply::Launched`]; only the launches still queued when the window exits start on the exiting thread
+//! instead (`ClientApp::flush_launches`). The screenshot is saved through the window's
 //! [`SaveScreenshot`](super::SaveScreenshot) (a file and a PNG encode; [`Job::SaveScreenshot`]), and its outcome comes
 //! back as a [`Reply::ScreenshotSaved`], on which the window closes.
 //!
@@ -74,6 +75,16 @@ struct WorkerCore {
     apps: HashMap<String, (Instant, Option<DesktopApp>)>,
     /// The login shell's `$VISUAL` and `$EDITOR`.
     login_editor: LoginEditor,
+    /// Where an opener's failure after its start is answered; `None`: only logged (a core run directly, in tests).
+    late: Option<LateReplies>,
+}
+
+/// Where an opener that started, then failed, is answered ([`OnOpenerFailure`](jetty_platform::OnOpenerFailure)):
+/// a second [`Reply::Opened`] on the window's channel, then its wake. It is sent from the opener's own thread, so it
+/// may arrive before the job's own `Ok` answer, which shows nothing; a window gone by then drops it.
+struct LateReplies {
+    replies: Sender<Reply>,
+    wake: Arc<dyn Fn() + Send + Sync>,
 }
 
 /// Whether the worker asks the login shell for `$VISUAL` and `$EDITOR`, and its answer.
@@ -221,13 +232,15 @@ fn stop(
 }
 
 /// Starts the worker thread `name`, which runs its jobs through `core` ([`work`]), answers on `replies` and calls
-/// `wake` after each answer; its executor, or `None` when it cannot start (logged).
+/// `wake` after each answer, an opener's late failure included; its executor, or `None` when it cannot start
+/// (logged).
 fn spawn_thread(
     name: &str,
-    core: WorkerCore,
+    mut core: WorkerCore,
     replies: Sender<Reply>,
     wake: Arc<dyn Fn() + Send + Sync>,
 ) -> Option<Box<dyn Executor>> {
+    core.answer_late(&replies, Arc::clone(&wake));
     let (jobs_tx, jobs_rx) = unbounded::<Job>();
     let sender = Arc::new(Mutex::new(Some(jobs_tx)));
     let weak = Arc::downgrade(&sender);

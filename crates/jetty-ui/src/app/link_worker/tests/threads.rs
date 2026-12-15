@@ -405,3 +405,57 @@ fn an_open_is_not_held_behind_the_login_shell() {
     );
     gate_tx.send(()).expect("the gate");
 }
+
+// An opener that fails after it started (#256).
+
+#[test]
+fn a_late_opener_failure_is_answered_and_wakes_the_window() {
+    let desktop = FakeDesktop::default();
+    let (woke_tx, woke) = unbounded();
+    let mut worker = LinkWorker::spawn(
+        FakeFiles::with(&[]),
+        Arc::new(desktop.clone()),
+        false,
+        move || {
+            let _ = woke_tx.send(());
+        },
+    );
+    let wait = Duration::from_secs(10);
+    worker.send(open_url_job("https://a.example/"));
+    assert_eq!(
+        worker.recv_timeout(wait),
+        Some(opened_ok(Open::Url("https://a.example/".into())))
+    );
+    woke.recv_timeout(wait).expect("the open's wake");
+    assert!(desktop.fail_opener("x"), "the open kept its callback");
+    assert_eq!(
+        worker.recv_timeout(wait),
+        Some(open_url_failed("https://a.example/", "x"))
+    );
+    assert_eq!(woke.try_recv(), Ok(()), "the late failure woke the window");
+}
+
+#[test]
+fn a_late_failure_after_the_worker_is_gone_is_dropped() {
+    let desktop = FakeDesktop::default();
+    let (woke_tx, woke) = unbounded();
+    let mut worker = LinkWorker::spawn(
+        FakeFiles::with(&[]),
+        Arc::new(desktop.clone()),
+        false,
+        move || {
+            let _ = woke_tx.send(());
+        },
+    );
+    let wait = Duration::from_secs(10);
+    worker.send(open_url_job("https://a.example/"));
+    assert_eq!(
+        worker.recv_timeout(wait),
+        Some(opened_ok(Open::Url("https://a.example/".into())))
+    );
+    woke.recv_timeout(wait).expect("the open's wake");
+    drop(worker);
+    // The window is gone: the failure has nowhere to go, and neither blocks nor panics.
+    assert!(desktop.fail_opener("x"), "the open kept its callback");
+    assert!(woke.try_recv().is_err(), "no wake for an answer not sent");
+}
