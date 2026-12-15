@@ -1,6 +1,6 @@
 //! An expanded row's output drawn alone, in a context with the chrome's fonts
 //! and style, driven by egui input events: what it lays out, what it shows,
-//! how far it scrolls, and what a selection copies. The harness is here; `layout`
+//! how far it scrolls, and what a selection holds. The harness is here; `layout`
 //! holds the layout and scroll tests, `selection` the selection tests,
 //! `gaps` those of a triple-click, Escape and multibyte text, and
 //! `edge_scroll` those of a drag held past the view's edge.
@@ -64,7 +64,7 @@ struct Out {
     width: f32,
     time: f64,
     /// Whether something covers the panes (a dialog, the Overview): the
-    /// pointer, Escape and copy are not the output's.
+    /// pointer and Escape are not the output's.
     covered: bool,
 }
 
@@ -93,6 +93,10 @@ impl Out {
     fn frame_after(&mut self, dt: f64, events: &[Event]) -> FullOutput {
         self.time += dt;
         let raw = input(self.time, events);
+        // Nothing is drawn over the panes here, so every press is on them.
+        let pressed_panes = events
+            .iter()
+            .any(|e| matches!(e, Event::PointerButton { pressed: true, .. }));
         let Self {
             ctx,
             outputs,
@@ -104,7 +108,12 @@ impl Out {
             ..
         } = self;
         let mut out = ctx.run_ui(raw, |ui| {
-            outputs.begin_frame(|| AtlasState::of(ui), !*covered);
+            let input = if *covered {
+                OutputInput::Covered
+            } else {
+                OutputInput::Open { pressed_panes }
+            };
+            outputs.begin_frame(|| AtlasState::of(ui), input);
             let rect = area(*width);
             ui.scope_builder(
                 UiBuilder::new()
@@ -179,6 +188,12 @@ impl Out {
     /// The text of the output.
     fn text(&self) -> &str {
         self.text.as_deref().expect("an answer")
+    }
+
+    /// The text the output's selection holds, which the Copy command copies.
+    fn selected(&self) -> Option<&str> {
+        let bytes = self.outputs.outputs.get(&(term(), ENTRY))?.selected()?;
+        Some(&self.text()[bytes])
     }
 
     /// The output's view on screen: the top of its scroll area and
@@ -304,18 +319,15 @@ fn at_join(all: &str) -> (Out, FullOutput) {
 }
 
 /// A drag from byte `from` to byte `to` (both in view in `out`), released,
-/// then a copy, which copies exactly the bytes between them; returns the
-/// copy's frame.
-fn drag_copy(o: &mut Out, out: &FullOutput, from: usize, to: usize) -> FullOutput {
+/// which selects exactly the bytes between them; returns the next frame.
+fn drag_select(o: &mut Out, out: &FullOutput, from: usize, to: usize) -> FullOutput {
     let start = o.pos_of(out, from).expect("the start in view");
     let end = o.pos_of(out, to).expect("the end in view");
     o.frame(&[Event::PointerMoved(start), primary(start, true)]);
     o.frame(&[Event::PointerMoved(end)]);
     o.frame(&[primary(end, false)]);
-    let out = o.frame(&[Event::Copy]);
-    let want = o.text()[from.min(to)..from.max(to)].to_owned();
-    assert_eq!(copied(&out), [&OutputCommand::CopyText(want)]);
-    out
+    assert_eq!(o.selected(), Some(&o.text()[from.min(to)..from.max(to)]));
+    o.frame(&[])
 }
 
 /// A line of `n` bytes of words.

@@ -265,6 +265,12 @@ mod tests {
     }
 
     #[test]
+    fn native_options_leave_ctrl_c_to_the_terminal() {
+        // On, the platform would send a copy event for Ctrl+C and no key.
+        assert!(!native_options(false, low_power()).clipboard_shortcuts);
+    }
+
+    #[test]
     fn native_options_request_the_adapter_with_the_chosen_preference() {
         use egui_wgpu::wgpu::PowerPreference as Wgpu;
         for preference in [Wgpu::LowPower, Wgpu::HighPerformance, Wgpu::None] {

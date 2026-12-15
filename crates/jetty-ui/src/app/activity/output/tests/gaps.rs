@@ -19,8 +19,7 @@ fn a_triple_click_selects_the_line() {
     }
     let want = &all[o.line_start("line 00003")..o.line_end("line 00003")];
     assert_eq!(want, "line 00003: Compiling crate-3 ");
-    let out = o.frame(&[Event::Copy]);
-    assert_eq!(copied(&out), [&OutputCommand::CopyText(want.into())]);
+    assert_eq!(o.selected(), Some(want));
 }
 
 #[test]
@@ -29,12 +28,9 @@ fn escape_ends_the_selection() {
     let mut o = Out::new(Some(&all), 560.0, 1.0);
     let out = o.frame(&[]);
     let (from, to) = (o.line_start("line 00002"), o.line_end("line 00004"));
-    drag_copy(&mut o, &out, from, to);
+    drag_select(&mut o, &out, from, to);
     o.frame(&tap(Key::Escape));
-    assert_eq!(
-        copied(&o.frame(&[Event::Copy])),
-        Vec::<&OutputCommand>::new()
-    );
+    assert_eq!(o.selected(), None);
     // Escape mid-drag: the motion after it selects nothing.
     o.time += 1.0;
     let out = o.frame(&[]);
@@ -49,14 +45,11 @@ fn escape_ends_the_selection() {
     assert!(!o.outputs.has_selection(), "the motion selects nothing");
     let released = o.frame(&[primary(end, false)]);
     assert_eq!(copied(&released), Vec::<&OutputCommand>::new());
-    assert_eq!(
-        copied(&o.frame(&[Event::Copy])),
-        Vec::<&OutputCommand>::new()
-    );
+    assert_eq!(o.selected(), None);
 }
 
 #[test]
-fn a_multibyte_selection_copies_whole_characters() {
+fn a_multibyte_selection_holds_whole_characters() {
     let line = "héllo wörld 日本語 🎉";
     let all = format!("{line}\n").repeat(20);
     let mut o = Out::new(Some(&all), 560.0, 1.0);
@@ -76,8 +69,7 @@ fn a_multibyte_selection_copies_whole_characters() {
     o.frame(&[primary(past, false)]);
     let want = &all[ri..end];
     assert_eq!(want, "日本語 🎉");
-    let out = o.frame(&[Event::Copy]);
-    assert_eq!(copied(&out), [&OutputCommand::CopyText(want.into())]);
+    assert_eq!(o.selected(), Some(want));
     // A double-click on 本 selects the word.
     o.time += 1.0;
     let on = pos2(f32::midpoint(hon_x.x, go_x.x), y);
@@ -85,8 +77,7 @@ fn a_multibyte_selection_copies_whole_characters() {
         o.frame(&[Event::PointerMoved(on), primary(on, true)]);
         o.frame(&[primary(on, false)]);
     }
-    let out = o.frame(&[Event::Copy]);
-    assert_eq!(copied(&out), [&OutputCommand::CopyText("日本語".into())]);
+    assert_eq!(o.selected(), Some("日本語"));
     // Across the cut of a long line of two-byte characters: the exact slice.
     // One byte before them puts the cut's limit inside a character (and
     // keeps the first two chunks' texts apart, as `pos_of` needs).
@@ -97,6 +88,6 @@ fn a_multibyte_selection_copies_whole_characters() {
     assert_eq!(chunks[1].bytes.start, cut, "a cut, not a newline");
     let (mut o, out) = at_join(&all);
     let (from, to) = (cut - 2 * 10, cut + 2 * 5);
-    drag_copy(&mut o, &out, from, to);
+    drag_select(&mut o, &out, from, to);
     assert_eq!(all[from..to].chars().count(), 15);
 }

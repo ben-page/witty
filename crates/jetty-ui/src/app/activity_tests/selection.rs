@@ -1,16 +1,18 @@
 //! An activity output's selection through the real window while something
 //! covers the panes (#579): a press in a dialog or the Overview ends no
 //! selection, and a drag held when a dialog opens ends as its release would.
-//! Nor does the Escape that closes the Overview, or its copy. A press on the
+//! Nor does the Escape that closes the Overview; nor does a Copy chord there
+//! copy it. A press on the
 //! panes, or Escape, once the cover is gone ends it, as before.
 
-use egui::{Event, FullOutput, OutputCommand, Pos2, Rect};
+use egui::{Event, FullOutput, Pos2, Rect};
 use jetty_protocol::OverviewRequest;
 
 use super::agent_beside_a_shell;
+use super::copy::copied;
 use crate::app::test_support::{FrameIn, dialog_rect, settled, term, text, window};
 use crate::app::{ClientApp, Dialog};
-use crate::test_events::primary;
+use crate::test_events::{press_with, primary, release};
 
 /// The window the outputs are drawn in.
 pub(super) fn big() -> Rect {
@@ -71,7 +73,7 @@ pub(in crate::app) fn selected_activity_output() -> ClientApp {
 /// A click at `pos` in `big()` with no dialog open: the pointer moves
 /// there, then a press and a release a tenth of a second apart (a dialog's
 /// click is `click_dialog_in`).
-fn click(app: &mut ClientApp, pos: Pos2) {
+pub(super) fn click(app: &mut ClientApp, pos: Pos2) {
     big_frame(app, vec![Event::PointerMoved(pos)]);
     big_frame(app, vec![primary(pos, true)]);
     big_frame(app, vec![primary(pos, false)]);
@@ -83,13 +85,20 @@ fn open_about(app: &mut ClientApp) {
     app.show_dialog(big(), 3, Vec::new());
 }
 
-/// The text a frame with [`Event::Copy`] copies, if any.
-pub(super) fn copy(app: &mut ClientApp) -> Option<String> {
-    let out = big_frame(app, vec![Event::Copy]);
-    out.platform_output.commands.iter().find_map(|c| match c {
-        OutputCommand::CopyText(t) => Some(t.clone()),
-        _ => None,
-    })
+/// What the Copy binding's chord (Ctrl+Shift+C), and a copy event with it,
+/// copies, if anything.
+fn copy(app: &mut ClientApp) -> Option<String> {
+    let mods = egui::Modifiers {
+        command: true,
+        ..egui::Modifiers::CTRL | egui::Modifiers::SHIFT
+    };
+    let events = [
+        press_with(egui::Key::C, mods),
+        Event::Copy,
+        release(egui::Key::C, mods),
+    ];
+    let outs = [events.to_vec(), Vec::new()].map(|e| big_frame(app, e));
+    copied(&outs).pop()
 }
 
 #[test]
@@ -208,8 +217,7 @@ fn copy_under_the_overview_copies_no_activity_selection() {
 }
 
 /// A frame with Escape pressed and released.
-fn escape(app: &mut ClientApp) {
-    use crate::test_events::{press_with, release};
+pub(super) fn escape(app: &mut ClientApp) {
     let none = egui::Modifiers::NONE;
     big_frame(
         app,

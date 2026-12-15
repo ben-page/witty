@@ -1,7 +1,7 @@
 //! The hit tests over the panes: whether something covers them, the layer a press lands on, the pane, grid,
 //! separator and cell under the pointer, and a cell's position. Read-only: nothing here changes the window.
 
-use egui::{LayerId, Pos2};
+use egui::{Event, LayerId, Pos2, Rect};
 use jetty_protocol::{Pos, TerminalId};
 
 use crate::app::ClientApp;
@@ -31,8 +31,22 @@ pub(in crate::app) fn covers_panes(owner: InputOwner) -> bool {
 }
 
 impl ClientApp {
+    /// Whether `pos` is on `layer`, the panes', with nothing above it there.
+    /// It is also the menu bar's and the tab bar's layer
+    /// ([`Self::pressed_panes`]).
     pub(in crate::app) fn on_panes(&self, pos: Pos2, layer: LayerId) -> bool {
         self.layer_at(pos) == Some(layer)
+    }
+
+    /// Whether this frame's events press a button on the panes: in their
+    /// `area`, with nothing drawn over their `layer` there. The area counts
+    /// because the menu bar, the banner and the tab bar are drawn beside the
+    /// panes in the same layer.
+    pub(in crate::app) fn pressed_panes(&self, layer: LayerId, area: Rect) -> bool {
+        self.events.iter().any(|e| {
+            matches!(e, Event::PointerButton { pos, pressed: true, .. }
+                if area.contains(*pos) && self.on_panes(*pos, layer))
+        })
     }
 
     /// The layer a press at `pos` lands on: the window's one hit test by

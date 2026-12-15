@@ -30,6 +30,7 @@ mod output;
 mod panel;
 
 pub(super) use output::OutputCache;
+use output::OutputInput;
 
 /// How often a visible running row's time so far is redrawn.
 const RUNNING_TICK: Duration = Duration::from_secs(1);
@@ -167,14 +168,21 @@ impl ClientApp {
     /// close button); sends output requests for rows expanded this frame.
     pub(super) fn draw_activity_panels(&mut self, ui: &mut Ui) -> Option<Command> {
         let atlas = || AtlasState::of(ui);
-        // A dialog's, the Overview's or menu mode's press, Escape (a
-        // recording shortcut's, say) and copy are not a selection's: the
+        // A dialog's, the Overview's or menu mode's press and Escape (a
+        // recording shortcut's, say) are not a selection's: the
         // panels draw before what covers them takes its input (#579). Nor is
         // a key that ended the cover in this frame's key pass (Escape closing
         // the Overview): the panes covered at the frame's start count too.
         let covered_now = super::pointer::covers_panes(self.input_owner());
+        let covered = self.activity_outputs.take_covered_at_start() || covered_now;
+        let input = if covered {
+            OutputInput::Covered
+        } else {
+            OutputInput::Open {
+                pressed_panes: self.pressed_panes(ui.layer_id(), ui.max_rect()),
+            }
+        };
         let outputs = &mut self.activity_outputs;
-        let input = !(outputs.take_covered_at_start() || covered_now);
         outputs.begin_frame(atlas, input);
         if self.mirror.panels().is_empty() {
             outputs.end_frame(atlas);

@@ -1,6 +1,6 @@
 //! An output's selection: one range of byte offsets into the whole text,
-//! whichever chunks are drawn, and what the pointer, Escape and copy do to
-//! it (see the parent module).
+//! whichever chunks are drawn, and what the pointer and Escape do to it (see
+//! the parent module).
 //!
 //! A drag held past the view's top or bottom edge keeps scrolling the view
 //! (#537), at the rate [`EdgeScroll`] gives, while the pointer is still or
@@ -14,8 +14,8 @@ use egui::style::ScrollAnimation;
 use egui::text_selection::text_cursor_state::is_word_char;
 use egui::{CursorIcon, Event, Key, OutputCommand, Pos2, Rect, Ui, vec2};
 
-use super::OutputState;
 use super::chunks::Chunk;
+use super::{OutputInput, OutputState};
 use crate::pointer::{EdgeScroll, Room, past_edge};
 
 /// The selection: from where it started to where it ends now, as byte
@@ -71,26 +71,27 @@ fn line_at(text: &str, at: usize) -> Range<usize> {
     start..end
 }
 
-/// The pointer's, Escape's and copy's effects on `state`'s selection,
-/// whose text's content `resp` covers (its top left the content's origin),
-/// `view` of it shown. A drag held beyond the view keeps scrolling it (see
-/// [`drag_head`]). They act only when `input` (nothing covers the panes:
-/// the panels draw before a dialog or the Overview takes its press, #579);
-/// without it, or when the window loses focus, a drag held ends as its
-/// release would.
+/// The pointer's and Escape's effects on `state`'s selection, whose text's
+/// content `resp` covers (its top left the content's origin), `view` of it
+/// shown. A drag held beyond the view keeps scrolling it (see
+/// [`drag_head`]). They act only while nothing covers the panes (the panels
+/// draw before a dialog or the Overview takes its press, #579); covered, or
+/// when the window loses focus, a drag held ends as its release would. A
+/// press off the text ends the selection only where `input` says it landed on
+/// the panes (#665).
 pub(super) fn select(
     ui: &Ui,
     resp: &egui::Response,
     view: Rect,
     text: &str,
     state: &mut OutputState,
-    input: bool,
+    input: OutputInput,
 ) {
-    if !input {
+    let OutputInput::Open { pressed_panes } = input else {
         release(ui, text, state);
         return;
-    }
-    let (pressed, down, escape, copy) = ui.input(|i| {
+    };
+    let (pressed, down, escape) = ui.input(|i| {
         // egui clears only the keys when the window loses focus, so the
         // button reads as still down: the focus loss is the drag's release.
         let unfocused = i
@@ -101,9 +102,6 @@ pub(super) fn select(
             i.pointer.primary_pressed(),
             i.pointer.primary_down() && !unfocused,
             i.key_pressed(Key::Escape),
-            i.events
-                .iter()
-                .any(|e| matches!(e, Event::Copy | Event::Cut)),
         )
     });
     let seen = ui.ctx().pointer_interact_pos();
@@ -115,7 +113,7 @@ pub(super) fn select(
         if let Some(at) = pointer.and_then(|p| state.locate(text, p)) {
             press(ui, state, at);
         }
-    } else if escape || (ui.input(|i| i.pointer.any_pressed()) && !resp.hovered()) {
+    } else if escape || (pressed_panes && !resp.hovered()) {
         state.selection = None;
         stop(state);
     }
@@ -125,9 +123,6 @@ pub(super) fn select(
     multi_click(resp, text, state);
     if !down {
         release(ui, text, state);
-    }
-    if copy && let Some(r) = state.selected() {
-        ui.ctx().copy_text(text[r].to_owned());
     }
 }
 

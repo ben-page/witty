@@ -182,7 +182,8 @@ A selection larger than 63 MiB, made with the keyboard or the mouse, is not copi
 - **A finished mouse selection** becomes the primary selection, and a **middle click** pastes the primary selection.
 - **Programs that use the mouse** (vim with `mouse=a`, htop, tmux) get your clicks, drags and the wheel. Hold
   **Shift** to select or middle-click paste yourself.
-- **Ctrl+C and Ctrl+V** go to the program, as in any terminal. Copy is **Ctrl+Shift+C**; paste is **Ctrl+Shift+V** or
+- **Ctrl+C and Ctrl+V** go to the program, as in any terminal, also with text selected in an
+  [activity panel](agents.md#the-activity-panel)'s output. Copy is **Ctrl+Shift+C**; paste is **Ctrl+Shift+V** or
   **Shift+Insert**.
 
 ## Scrolling

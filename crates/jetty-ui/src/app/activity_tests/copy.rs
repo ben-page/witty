@@ -1,21 +1,23 @@
 //! The Copy command (the Copy binding, Ctrl+Shift+C by default) with an
 //! activity output's selection, through the real window (#537): it copies the
-//! output's text, as egui's own copy does, and asks the server for nothing.
+//! output's text, and asks the server for nothing.
 //! The terminal's selection is copied when no output has one, or when select
-//! mode or Select All made it after the output's. Ctrl+C is left as it was:
-//! it copies the output's selection and still reaches the terminal.
+//! mode or Select All made it after the output's. Ctrl+C is the program's, as
+//! in the panes: only the Copy binding and the Copy entries copy (#663).
 
 use egui::{Event, FullOutput, Key, Modifiers, OutputCommand};
+use jetty_config::Action;
 use jetty_protocol::{ClientMsg, KeyCode, KeyKind, TerminalId};
 
-use super::selection::{big_frame, copy, selected_activity_output, shown_output};
-use crate::app::ClientApp;
+use super::selection::{big_frame, selected_activity_output, shown_output};
 use crate::app::test_support::term;
+use crate::app::{ClientApp, Dialog};
 use crate::command::Command;
+use crate::key_mode::InputOwner;
 use crate::test_events::{press_with, release};
 
 /// The texts `outs` copied to the clipboard, in order.
-fn copied<'a>(outs: impl IntoIterator<Item = &'a FullOutput>) -> Vec<String> {
+pub(super) fn copied<'a>(outs: impl IntoIterator<Item = &'a FullOutput>) -> Vec<String> {
     outs.into_iter()
         .flat_map(|o| &o.platform_output.commands)
         .filter_map(|c| match c {
@@ -26,7 +28,7 @@ fn copied<'a>(outs: impl IntoIterator<Item = &'a FullOutput>) -> Vec<String> {
 }
 
 /// The terminals `sent` asks for a selection's text (`SelectRange`).
-fn selects(sent: &[ClientMsg]) -> Vec<TerminalId> {
+pub(super) fn selects(sent: &[ClientMsg]) -> Vec<TerminalId> {
     sent.iter()
         .filter_map(|m| match m {
             ClientMsg::SelectRange { term, .. } => Some(*term),
@@ -37,7 +39,7 @@ fn selects(sent: &[ClientMsg]) -> Vec<TerminalId> {
 
 /// Runs the Copy command, then a frame: what it copied, and what the window
 /// sent.
-fn run_copy(app: &mut ClientApp) -> (Vec<String>, Vec<ClientMsg>) {
+pub(super) fn run_copy(app: &mut ClientApp) -> (Vec<String>, Vec<ClientMsg>) {
     app.take_sent();
     app.run(Command::Copy);
     let out = big_frame(app, Vec::new());
@@ -68,18 +70,15 @@ fn chord_c(app: &mut ClientApp, mods: Modifiers, extra: &[Event]) -> (Vec<String
 #[test]
 fn the_copy_command_copies_an_activity_selection() {
     let mut app = selected_activity_output();
-    let want = copy(&mut app).expect("egui's copy copies the selection");
-    assert!(!want.is_empty(), "a selection to copy");
     assert_eq!(app.selection.current(), None, "no terminal selection");
-
     let (got, sent) = run_copy(&mut app);
-    assert_eq!(got, std::slice::from_ref(&want), "the output's text");
+    assert_eq!(got, ["ok: 3 "], "the output's text");
     assert_eq!(selects(&sent), [], "the server is asked for nothing");
 
-    // The binding: Ctrl+Shift+C, which carries no egui copy event.
+    // The binding: Ctrl+Shift+C.
     let mut app = selected_activity_output();
     let (got, sent) = chord_c(&mut app, ctrl(true), &[]);
-    assert_eq!(got, [want], "Ctrl+Shift+C copies it");
+    assert_eq!(got, ["ok: 3 "], "Ctrl+Shift+C copies it");
     assert_eq!(sent, [], "nothing reaches the server");
 }
 
@@ -205,27 +204,94 @@ fn the_copy_command_with_nothing_selected_copies_nothing() {
     assert_eq!(sent, []);
 }
 
-#[test]
-fn ctrl_c_with_an_activity_selection_copies_it_and_still_reaches_the_terminal() {
-    let mut app = selected_activity_output();
-    // egui-winit gives Ctrl+C a copy event as well as the key.
-    let (got, sent) = chord_c(&mut app, ctrl(false), &[Event::Copy]);
-    assert_eq!(got, ["ok: 3 "], "copied once");
-    let keys: Vec<_> = sent
-        .iter()
-        .map(|m| match m {
+/// The keys `sent` gives terminals: the terminal, key, modifiers and kind.
+fn keys(sent: &[ClientMsg]) -> Vec<(TerminalId, KeyCode, u8, KeyKind)> {
+    sent.iter()
+        .filter_map(|m| match m {
             ClientMsg::Key { term, event } => Some((*term, event.key, event.mods, event.kind)),
             _ => None,
         })
-        .collect();
-    let c = KeyCode::Char('c');
-    assert_eq!(
-        keys,
-        [
-            Some((term(1), c, 4, KeyKind::Press)),
-            Some((term(1), c, 4, KeyKind::Release)),
-        ],
-        "the key reaches the focused terminal: {sent:?}"
-    );
+        .collect()
+}
+
+/// `app` with Copy bound to `chord` alone.
+fn bind_copy(app: &mut ClientApp, chord: &str) {
+    app.bindings.retain(|(_, a)| *a != Action::Copy);
+    let chord = jetty_config::parse_chord(chord).expect("a chord");
+    app.bindings.push((chord, Action::Copy));
+}
+
+#[test]
+fn ctrl_c_with_an_activity_selection_goes_to_the_terminal_only() {
+    // The window turns egui's clipboard shortcuts off, so the platform sends
+    // the key alone; a copy event beside it changes nothing either.
+    for extra in [&[][..], &[Event::Copy], &[Event::Cut]] {
+        let mut app = selected_activity_output();
+        let (got, sent) = chord_c(&mut app, ctrl(false), extra);
+        assert_eq!(got, [] as [String; 0], "{extra:?}: nothing is copied");
+        let c = KeyCode::Char('c');
+        assert_eq!(
+            keys(&sent),
+            [
+                (term(1), c, 4, KeyKind::Press),
+                (term(1), c, 4, KeyKind::Release),
+            ],
+            "{extra:?}: the key reaches the focused terminal: {sent:?}"
+        );
+        assert!(app.activity_outputs.has_selection(), "the selection stays");
+    }
+}
+
+#[test]
+fn ctrl_c_in_the_search_bar_copies_no_activity_selection() {
+    let mut app = selected_activity_output();
+    app.run(Command::Find(term(1)));
+    assert_eq!(app.input_owner(), InputOwner::Mode, "the bar has the keys");
+    let (got, sent) = chord_c(&mut app, ctrl(false), &[Event::Copy]);
+    assert_eq!(got, [] as [String; 0], "nothing is copied");
+    assert_eq!(keys(&sent), [], "no terminal has the keyboard");
+    assert!(app.activity_outputs.has_selection(), "the selection stays");
+    // The bar's own Copy chord is the binding.
+    let (got, sent) = chord_c(&mut app, ctrl(true), &[]);
+    assert_eq!(got, ["ok: 3 "], "Ctrl+Shift+C copies it");
+    assert_eq!(keys(&sent), []);
+}
+
+#[test]
+fn a_copy_binding_on_ctrl_c_copies_an_activity_selection_once() {
+    let mut app = selected_activity_output();
+    bind_copy(&mut app, "ctrl+c");
+    let (got, sent) = chord_c(&mut app, ctrl(false), &[Event::Copy]);
+    assert_eq!(got, ["ok: 3 "], "the binding copies it, once");
+    assert_eq!(sent, [], "the shortcut's key reaches no terminal");
+    assert!(app.activity_outputs.has_selection(), "the selection stays");
+}
+
+#[test]
+fn the_palettes_copy_copies_an_activity_selection() {
+    let mut app = selected_activity_output();
+    app.run(Command::OpenPalette);
+    let Some(Dialog::Palette(p)) = app.dialog.as_mut() else {
+        panic!("the palette is open");
+    };
+    p.set_query("copy", |_| true);
+    let row = p.chosen().expect("a match");
+    assert_eq!(row.label, "Copy", "the first match");
+    let picked = big_frame(&mut app, vec![press_with(Key::Enter, Modifiers::NONE)]);
+    assert!(!app.dialog.is_open(), "the palette closed");
+    let next = big_frame(&mut app, Vec::new());
+    assert_eq!(copied([&picked, &next]), ["ok: 3 "]);
+    assert!(app.activity_outputs.has_selection(), "the selection stays");
+}
+
+#[test]
+fn menu_modes_copy_copies_an_activity_selection() {
+    let mut app = selected_activity_output();
+    app.take_sent();
+    app.toggle_menu_mode();
+    let outs = [Key::E, Key::C].map(|key| big_frame(&mut app, crate::test_events::tap(key)));
+    assert_eq!(app.mode.menu(), None, "the entry ran");
+    assert_eq!(copied(&outs), ["ok: 3 "]);
+    assert_eq!(keys(&app.take_sent()), [], "menu mode took the keys");
     assert!(app.activity_outputs.has_selection(), "the selection stays");
 }

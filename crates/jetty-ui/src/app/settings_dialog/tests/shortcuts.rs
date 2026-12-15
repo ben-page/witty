@@ -872,16 +872,16 @@ fn escape_in_a_dialog_leaves_an_activity_selection() {
     }
 }
 
-/// A frame with Ctrl+C pressed, as the platform sends it (the key and
-/// [`Event::Copy`]); whether it copied any text.
+/// A frame with the Copy binding's chord (Ctrl+Shift+C) pressed and the copy
+/// event a dialog's Ctrl+C asks for; whether it copied any text.
 fn copies(app: &mut ClientApp) -> bool {
-    let ctrl = held(true, false, false);
+    let chord = held(true, false, true);
     let out = big_frame(
         app,
         vec![
-            crate::test_events::press_with(egui::Key::C, ctrl),
+            crate::test_events::press_with(egui::Key::C, chord),
             Event::Copy,
-            crate::test_events::release(egui::Key::C, ctrl),
+            crate::test_events::release(egui::Key::C, chord),
         ],
     );
     out.platform_output
@@ -895,7 +895,7 @@ fn copy_in_a_dialog_leaves_an_activity_selection_uncopied() {
     let mut app = selected_activity_output();
     assert!(
         copies(&mut app),
-        "with no dialog, copy copies the selection"
+        "with no dialog, the chord copies the selection"
     );
     for recording in [true, false] {
         let mut app = selected_activity_output();

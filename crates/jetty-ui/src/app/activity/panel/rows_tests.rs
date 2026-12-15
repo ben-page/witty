@@ -15,7 +15,7 @@ use egui::{
 };
 use jetty_protocol::{ActivityEntryView, ServerMsg, TerminalId, WireText, WireVec};
 
-use super::super::{OutputCache, PanelOutcome};
+use super::super::{OutputCache, OutputInput, PanelOutcome};
 use super::*;
 use crate::app::galley_cache::AtlasState;
 use crate::app::test_support::{shapes, text, window};
@@ -157,7 +157,10 @@ impl Twins {
                 outputs,
             } = s;
             let mut out = ctx.run_ui(raw, |ui| {
-                outputs.begin_frame(|| AtlasState::of(ui), true);
+                let input = OutputInput::Open {
+                    pressed_panes: false,
+                };
+                outputs.begin_frame(|| AtlasState::of(ui), input);
                 let mut f = PanelFrame {
                     term: term(),
                     colors: &colors(),

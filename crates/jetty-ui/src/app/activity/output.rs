@@ -14,26 +14,27 @@
 //! The selection is one range of byte offsets into the whole text, held here
 //! for every chunk: egui's selection across labels ends when either end is not
 //! drawn, and copies only the labels drawn. A press, a drag, a shift-press, a
-//! double-click (a word) or a triple-click (a line) sets it; egui's `Copy` or
-//! `Cut` event, and its end (the primary selection, egui's
-//! `TextSelectionSettled`), copy that slice of the whole text, and so does the
-//! Copy command (`selected_text`). A selected newline between two chunks (it
-//! is in neither's galley) shows as egui shows one in a galley: a mark half a
-//! row wide after the first chunk's last row. Escape or a press elsewhere ends
-//! it, as do select mode and Select All. A drag held past the view's top or
+//! double-click (a word) or a triple-click (a line) sets it. Once
+//! the button is up, that slice of the whole text becomes the primary
+//! selection (egui's `TextSelectionSettled`); the Copy command copies it
+//! (`selected_text`). egui's `Copy` and `Cut` events do nothing here: Ctrl+C
+//! is the program's, as in the panes (#663). A selected newline between two
+//! chunks (it is in neither's galley) shows as egui shows one in a galley: a mark half a
+//! row wide after the first chunk's last row. Escape, or a press elsewhere on
+//! the panes, ends it, as do select mode and Select All; a press on the menu
+//! bar, the tab bar or anything drawn over the panes leaves it, so Edit › Copy
+//! can copy it (#665). A drag held past the view's top or
 //! bottom edge keeps scrolling it, whole rows at a time, while the pointer is
 //! still. While a dialog, the Overview or menu mode over it covers the panes,
 //! or covered them as the frame started (an Escape that closed the Overview),
 //! none of that acts (the panels draw before them, #579), and a drag held then
 //! ends as its release would, as one does when the window loses focus.
-//! Ctrl+C makes egui's `Copy` and also reaches the focused terminal (#663).
 //!
 //! Known limits: a selection does not continue into another label; while one
 //! is held, the chunk it is drawn on is cloned each frame (up to 16 KiB, not
 //! measured); a single line over 16 KiB shows a row break at each cut; on the
 //! frame that corrects the offset after a height estimate changes, the scroll
-//! bar's thumb lags by one frame (the text does not move). A mouse press off
-//! the output, the menu bar's included, ends its selection (#665).
+//! bar's thumb lags by one frame (the text does not move).
 //!
 //! The module `chunks` splits the text; `selection` holds the selection and
 //! what acts on it; `state` holds one output's chunks, heights and selection
@@ -65,6 +66,21 @@ const OUTPUT_MAX_H: f32 = 300.0;
 /// An output: its terminal and entry.
 type OutputId = (TerminalId, u64);
 
+/// The input the outputs' selections take in a frame.
+#[derive(Clone, Copy, Debug, Default)]
+pub(in crate::app) enum OutputInput {
+    /// A dialog, the Overview or menu mode over it covers the panes
+    /// (`covers_panes`, the panes' own rule): none.
+    #[default]
+    Covered,
+    /// The pointer and Escape act.
+    Open {
+        /// Whether a button was pressed on the panes: in their area, with
+        /// nothing drawn over them there (`ClientApp::pressed_panes`).
+        pressed_panes: bool,
+    },
+}
+
 /// The activity panels' expanded outputs: their chunks' layouts (kept while
 /// drawn, laid out again when the answer, width, scale, font or text color
 /// change or egui rebuilds its font atlas) and each output's chunks, heights
@@ -74,10 +90,8 @@ pub(in crate::app) struct OutputCache {
     galleys: LayoutCache<Arc<Galley>, (TerminalId, u64, usize)>,
     outputs: HashMap<OutputId, OutputState>,
     frame: u64,
-    /// Whether this frame's pointer, Escape and copy are the outputs':
-    /// false while a dialog, the Overview or menu mode over it covers the
-    /// panes (`covers_panes`, the panes' own rule).
-    input: bool,
+    /// What this frame's pointer and Escape do to a selection.
+    input: OutputInput,
     /// Whether the panes were covered when the frame started, before the
     /// key pass: a key there that ends the cover (Escape closing the
     /// Overview) is still the cover's when the outputs draw (#579).
@@ -86,9 +100,12 @@ pub(in crate::app) struct OutputCache {
 
 impl OutputCache {
     /// Starts a frame; `atlas` is read as [`LayoutCache::begin_frame`] reads
-    /// it. `input`: whether nothing covers the panes; only then do the
-    /// pointer, Escape and copy act on a selection.
-    pub(in crate::app) fn begin_frame(&mut self, atlas: impl FnOnce() -> AtlasState, input: bool) {
+    /// it. `input`: what the pointer and Escape do to a selection.
+    pub(in crate::app) fn begin_frame(
+        &mut self,
+        atlas: impl FnOnce() -> AtlasState,
+        input: OutputInput,
+    ) {
         self.frame += 1;
         self.input = input;
         self.galleys.begin_frame(atlas);
@@ -115,7 +132,7 @@ impl OutputCache {
 
     /// Draws `output` (not empty) of output `id` in a scroll area's content
     /// `ui`, whose view (in the content) is `view`: the chunks in it, and the
-    /// selection, which the pointer, Escape and copy act on here.
+    /// selection, which the pointer and Escape act on here.
     fn text_ui(
         &mut self,
         ui: &mut Ui,
@@ -263,8 +280,8 @@ impl OutputCache {
     /// The text an output's selection holds, read from `panels` (the
     /// window's activity panels), if one has a non-empty selection and its
     /// row still shows the answer the selection was made in: collapsed, or
-    /// fetched again and not yet drawn, it holds none. A press anywhere ends
-    /// every other output's selection (`select`), so at most one has one.
+    /// fetched again and not yet drawn, it holds none. A press on an output ends
+    /// every other's selection (`select`), so at most one has one.
     pub(in crate::app) fn selected_text<'a>(
         &self,
         panels: &'a HashMap<TerminalId, ActivityPanel>,

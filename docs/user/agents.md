@@ -58,8 +58,9 @@ reports in OSC 7501, the window title the program sets, then the folder.
 The activity panel lists the shell commands a detected agent runs, one row each: a mark (✓ passed, ✗ failed, ⋯
 running, ■ interrupted), the command's first line and how long it ran. The newest is at the bottom, and the list
 follows it unless you scroll up. Click a row to show its output; drag across the output to select it (hold the
-pointer above or below it while dragging to keep scrolling; the farther, the faster), and **Ctrl+Shift+C** (`copy`)
-copies the selection.
+pointer above or below it while dragging to keep scrolling; the farther, the faster), and **Ctrl+Shift+C** (`copy`) or
+Edit › Copy copies the selection. Ctrl+C still goes to the program in the terminal. **Escape**, or a press elsewhere on
+the panes, ends the selection; a press on the menu bar or the tab bar keeps it.
 
 - **It stays closed until you open it**, so it never takes width from an agent's terminal in the middle of a turn.
   Once a detected agent has run a command, a quiet **"N commands"** pill shows at the top of its pane, on the panel's

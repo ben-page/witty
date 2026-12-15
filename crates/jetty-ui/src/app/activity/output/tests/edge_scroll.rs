@@ -19,14 +19,6 @@ fn delay(out: &FullOutput) -> Duration {
     out.viewport_output[&ViewportId::ROOT].repaint_delay
 }
 
-/// The text `out` copied with `Event::Copy`.
-fn copy_of(out: &FullOutput) -> &str {
-    match copied(out).as_slice() {
-        [OutputCommand::CopyText(t)] => t,
-        other => panic!("one copy, not {other:?}"),
-    }
-}
-
 /// The frame after an input event, which egui repaints for itself whatever
 /// the output does (it does after a move inside a short output, too): the
 /// checks of no repaint start after it.
@@ -83,8 +75,7 @@ fn a_drag_held_below_the_view_keeps_scrolling() {
     o.frame(&[primary(edge, false)]);
     settle_after_input(&mut o);
     assert_eq!(delay(&o.frame(&[])), Duration::MAX, "released: no repaint");
-    let out = o.frame(&[Event::Copy]);
-    let t = copy_of(&out);
+    let t = o.selected().expect("a selection");
     let e = from + t.len();
     assert_eq!(all.get(from..e), Some(t), "the exact slice from the press");
     // The head's line was below the view at the press.
@@ -138,8 +129,7 @@ fn a_drag_held_above_scrolls_back_to_the_start_and_then_rests() {
     let out = o.frame(&[]);
     assert_eq!(delay(&out), Duration::MAX, "no room up: no repaint");
     o.frame(&[primary(above, false)]);
-    let out = o.frame(&[Event::Copy]);
-    assert_eq!(copy_of(&out), &all[..at], "the exact slice to the start");
+    assert_eq!(o.selected(), Some(&all[..at]), "the exact slice");
 }
 
 #[test]
@@ -276,7 +266,7 @@ fn a_drag_held_below_ends_when_the_panes_are_covered() {
     }
     let out = o.frame(&[primary(below, false)]);
     assert!(settled(&out).is_empty(), "the release gives nothing more");
-    assert_eq!(copy_of(&o.frame(&[Event::Copy])), t, "the selection stays");
+    assert_eq!(o.selected(), Some(t.as_str()), "the selection stays");
 }
 
 #[test]

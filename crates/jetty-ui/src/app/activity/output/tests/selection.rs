@@ -1,4 +1,4 @@
-//! What a selection in an output covers, shows and copies.
+//! What a selection in an output covers, shows and holds.
 
 use super::*;
 
@@ -17,17 +17,17 @@ fn a_press_beside_short_lines_selects_and_a_right_click_keeps_it() {
     o.frame(&[Event::PointerMoved(start), primary(start, true)]);
     o.frame(&[Event::PointerMoved(beside)]);
     o.frame(&[primary(beside, false)]);
-    let want = OutputCommand::CopyText(all[from..to].to_owned());
-    assert_eq!(copied(&o.frame(&[Event::Copy])), [&want]);
+    let want = Some(&all[from..to]);
+    assert_eq!(o.selected(), want);
     // A right-click on the text keeps the selection.
     let secondary = |pressed| button(start, PointerButton::Secondary, pressed, Modifiers::NONE);
     o.frame(&[Event::PointerMoved(start), secondary(true)]);
     o.frame(&[secondary(false)]);
-    assert_eq!(copied(&o.frame(&[Event::Copy])), [&want]);
+    assert_eq!(o.selected(), want);
 }
 
 #[test]
-fn a_selection_across_two_chunks_copies_both_parts() {
+fn a_selection_across_two_chunks_holds_both_parts() {
     let all = lines(400, 3);
     let mut o = Out::new(Some(&all), 560.0, 1.0);
     let out = o.frame(&[]);
@@ -61,8 +61,8 @@ fn a_selection_across_two_chunks_copies_both_parts() {
         [&OutputCommand::TextSelectionSettled(want.clone())],
         "the release sets the primary selection"
     );
-    let out = o.frame(&[Event::Copy]);
-    assert_eq!(copied(&out), [&OutputCommand::CopyText(want.clone())]);
+    assert_eq!(o.selected(), Some(&*want));
+    let out = o.frame(&[]);
     // The selection is painted in both chunks.
     let painted = drawn_chunks(&out, &all)
         .iter()
@@ -77,20 +77,17 @@ fn a_selection_across_two_chunks_copies_both_parts() {
         })
         .count();
     assert_eq!(painted, 2, "both chunks show the selection");
-    // A press elsewhere ends it: a copy copies nothing.
+    // A press elsewhere ends it.
     o.frame(&[
         Event::PointerMoved(pos2(5.0, 5.0)),
         primary(pos2(5.0, 5.0), true),
     ]);
     o.frame(&[primary(pos2(5.0, 5.0), false)]);
-    assert_eq!(
-        copied(&o.frame(&[Event::Copy])),
-        Vec::<&OutputCommand>::new()
-    );
+    assert_eq!(o.selected(), None);
 }
 
 #[test]
-fn a_selection_whose_middle_is_scrolled_out_copies_all_of_it() {
+fn a_selection_whose_middle_is_scrolled_out_holds_all_of_it() {
     let all = lines(2000, 9);
     let mut o = Out::new(Some(&all), 360.0, 1.0);
     let out = o.frame(&[]);
@@ -123,9 +120,8 @@ fn a_selection_whose_middle_is_scrolled_out_copies_all_of_it() {
         .expect("the last line stays in view");
     o.frame(&[Event::PointerMoved(end)]);
     o.frame(&[primary(end, false)]);
-    let out = o.frame(&[Event::Copy]);
-    let want = all[from..o.line_end("line 01999")].to_owned();
-    assert_eq!(copied(&out), [&OutputCommand::CopyText(want)]);
+    let want = &all[from..o.line_end("line 01999")];
+    assert_eq!(o.selected(), Some(want));
 }
 
 #[test]
@@ -139,8 +135,7 @@ fn a_double_click_selects_a_word_and_shift_extends() {
         o.frame(&[Event::PointerMoved(at), primary(at, true)]);
         o.frame(&[primary(at, false)]);
     }
-    let out = o.frame(&[Event::Copy]);
-    assert_eq!(copied(&out), [&OutputCommand::CopyText("Compiling".into())]);
+    assert_eq!(o.selected(), Some("Compiling"));
     // A shift-press extends it to the end of line 4.
     let to = o.line_end("line 00004");
     let end = o.pos_of(&out, to).expect("in view");
@@ -155,11 +150,7 @@ fn a_double_click_selects_a_word_and_shift_extends() {
     o.frame(&[button(end, PointerButton::Primary, false, shift)]);
     o.frame(&[Event::ModifiersChanged(Modifiers::NONE)]);
     let from = o.line_start("line 00002") + "line 00002: ".len();
-    let out = o.frame(&[Event::Copy]);
-    assert_eq!(
-        copied(&out),
-        [&OutputCommand::CopyText(all[from..to].to_owned())]
-    );
+    assert_eq!(o.selected(), Some(&all[from..to]));
 }
 
 /// The rects `out` fills in the selection's colour: a newline's mark.
@@ -186,7 +177,7 @@ fn a_selection_across_a_chunk_join_marks_the_newline() {
     // second chunk's first line or its start: the newline is selected.
     for (from, to) in [(from, to), (end, to), (from, next)] {
         let (mut o, out) = at_join(&all);
-        let out = drag_copy(&mut o, &out, from, to);
+        let out = drag_select(&mut o, &out, from, to);
         let first = drawn_chunks(&out, &all)[0];
         let row = first.galley.rows.last().expect("a row");
         let min = first.pos + row.pos.to_vec2() + vec2(row.size.x, 0.0);
@@ -202,7 +193,7 @@ fn a_selection_across_a_chunk_join_marks_the_newline() {
     // Up to the newline, or from after it: the newline is not selected.
     for (from, to) in [(from, end), (next, to)] {
         let (mut o, out) = at_join(&all);
-        let out = drag_copy(&mut o, &out, from, to);
+        let out = drag_select(&mut o, &out, from, to);
         assert_eq!(marks(&o, &out), [], "no mark for {from}..{to}");
     }
 }
@@ -214,6 +205,6 @@ fn a_selection_across_a_cut_long_line_marks_nothing() {
     let cut = chunks[0].bytes.end;
     assert_eq!(chunks[1].bytes.start, cut, "no newline at a cut");
     let (mut o, out) = at_join(&all);
-    let out = drag_copy(&mut o, &out, cut - 20, cut + 10);
+    let out = drag_select(&mut o, &out, cut - 20, cut + 10);
     assert_eq!(marks(&o, &out), []);
 }
