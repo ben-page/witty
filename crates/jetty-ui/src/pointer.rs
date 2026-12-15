@@ -3,7 +3,9 @@
 //! selection), the presses reported to programs, the cell last reported for
 //! motion, the click count and the wheel's remainder.
 //!
-//! [`PointerState`] is the one writer of all of it. Two drags can be on at
+//! [`PointerState`] is the one writer of all of it, but for the selection
+//! drag's edge auto-scroll: the window's tick writes that drag's `auto` and
+//! `at` through [`PointerState::selection_auto`]. Two drags can be on at
 //! once (a press ends no drag before it starts one), so each drag has its
 //! own slot. Ending drags gives back what ended ([`Ended`]): the window
 //! finishes them (a separator's last ratio to the server, a panel's width or

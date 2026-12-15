@@ -87,11 +87,11 @@ fn rows_in_4_frames(mut app: ClientApp, p: Pos2) -> i32 {
     sent.iter().map(|(_, d)| d).sum()
 }
 
-/// Held frames scroll nothing, and the last asks for no repaint. Eight, not
-/// three: a release over the tab bar leaves egui's own tooltip and area fades
-/// repainting for five frames.
+/// Nothing scrolled since the caller last drained the sends (its ending
+/// frame included) or in eight held frames, and the last asks for no repaint.
+/// Eight, not three: a release over the tab bar leaves egui's own tooltip and
+/// area fades repainting for five frames.
 fn assert_stopped(app: &mut ClientApp, what: &str) {
-    app.take_sent();
     let mut delay = Duration::ZERO;
     for _ in 0..8 {
         delay = held(app);
@@ -120,17 +120,25 @@ fn a_drag_held_above_the_top_keeps_scrolling_back() {
 
 #[test]
 fn the_head_follows_the_rows_the_server_scrolls_in() {
+    let head = |app: &ClientApp| app.selection.current().expect("a selection").head;
+    let line = |l: u64| Pos::new(ScreenView::Primary, l, 5);
     let mut app = app_at(100, 0);
     let p = above(&app, 8.0);
     drag_to(&mut app, p);
-    held(&mut app);
-    // The server's answer: the view is 3 lines back.
-    show_at(&mut app, 3);
-    held(&mut app);
+    let mut sent = 0;
+    // Each step: the view the server has answered with (lines back), then
+    // the head on that view's first row, whatever count of rows has gone out.
+    for (back, want) in [(0, 100), (0, 100), (1, 99), (3, 97)] {
+        show_at(&mut app, back);
+        held(&mut app);
+        sent += scrolls(&app).iter().map(|(_, d)| d).sum::<i32>();
+        assert_eq!(head(&app), line(want), "{back} back, {sent} rows sent");
+    }
+    // Rows went out ahead of every answer: a head predicted from them would
+    // not be on the view's first row.
+    assert!(sent > 3, "{sent} rows sent");
     let sel = app.selection.current().expect("a selection");
-    assert_eq!(sel.head, Pos::new(ScreenView::Primary, 97, 5));
-    assert_eq!(sel.anchor, Pos::new(ScreenView::Primary, 103, 5));
-    app.take_sent();
+    assert_eq!(sel.anchor, line(103));
     app.release_at(p);
     let ranges: Vec<_> = app
         .take_sent()
@@ -223,13 +231,10 @@ fn a_dialog_opening_mid_drag_ends_it() {
     let mut app = app_at(100, 0);
     let p = above(&app, 8.0);
     drag_to(&mut app, p);
+    assert!(!scrolls(&app).is_empty(), "scrolling first");
     assert!(app.open_dialog(Dialog::About));
     app.show_dialog(AREA, 1, Vec::new());
-    app.take_sent();
-    for _ in 0..3 {
-        held(&mut app);
-    }
-    assert_eq!(scrolls(&app), []);
+    assert_stopped(&mut app, "covered");
     assert_eq!(app.pointer.selection_drag(), None);
 }
 
