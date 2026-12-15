@@ -19,8 +19,10 @@
 //! shortcut from the keyboard: the recorder, its chord button and the
 //! question asked under a row, `menu_keys` the Menu shortcut keys row's
 //! own rule, `profiles_page` the Profiles page: the list, and a
-//! profile's own page, `profile_page` that page's fields, and `row_look` the
-//! dot and label column the pages' rows share.
+//! profile's own page, `profile_page` that page's fields, `profile_rows` what the
+//! dialog holds for the profile rows (forgotten with a row, the problem that
+//! holds Save back), and `row_look` the dot and label column the pages' rows
+//! share.
 
 use jetty_config::{Category, Entry, Settings, entry};
 use jetty_protocol::{ClientMsg, LaunchPlace};
@@ -47,6 +49,7 @@ mod menu_keys;
 mod numbers;
 mod page;
 mod profile_page;
+mod profile_rows;
 mod profiles_page;
 mod prompt;
 mod recorder;
@@ -164,39 +167,6 @@ impl SettingsDialog {
         self.category = c;
         self.query.clear();
         self.profile_page = None;
-    }
-
-    /// Forgets what the dialog holds for profile rows the draft no longer
-    /// has: their typed fields, and the page of one.
-    pub(super) fn forget_gone_rows(&mut self) {
-        let profiles = self.draft.profiles();
-        self.profile_fields
-            .retain(|id| profiles.index_of(id).is_some());
-        if self
-            .profile_page
-            .is_some_and(|id| profiles.index_of(id).is_none())
-        {
-            self.profile_page = None;
-        }
-    }
-
-    /// Why Save is held back by a text: the first catalogue field with a
-    /// problem says `<label> has an error: fix it to save`, else the first
-    /// profile in the list with a field problem says `Profile "<name>" has
-    /// an error: fix it to save`, `<name>` being the draft's. `None` while
-    /// every text is a value.
-    pub(super) fn field_problem(&self) -> Option<String> {
-        if let Some(e) = self.fields.first_problem() {
-            return Some(format!("{} has an error: fix it to save", e.label));
-        }
-        let profiles = self.draft.profiles();
-        let order = (0..profiles.list().len()).filter_map(|i| profiles.id_at(i));
-        let id = self.profile_fields.first_problem(order)?;
-        let name = profiles
-            .index_of(id)
-            .and_then(|i| profiles.list().get(i))
-            .map_or("", |p| p.name.as_str());
-        Some(format!("Profile \"{name}\" has an error: fix it to save"))
     }
 
     /// Whether a shortcut row is recording: the window then sends no
