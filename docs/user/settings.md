@@ -377,20 +377,21 @@ asks your login shell once, in the background, and uses what its startup files s
 `config.fish`, and bash its profile, which usually reads `~/.bashrc`). A shell that takes more than 3 seconds to
 start gives no answer.
 
-A template is a command line such as `"nvim +{line} {file}"` or `"code -g {file}:{line}:{col}"`. `{file}` is the
-path, `{line}` the line number and `{col}` the column; each is 1 when the link gives none. The template must hold
-`{file}`, and the program (the first word) can't be a placeholder. A shell running a command string (`sh -c "nvim
-{file}"`, `bash -lc …`) is refused, since the path would be read as shell code; so is one behind a wrapper
-(`env sh -c …`, `sudo bash -lc …`, `env -S "sh -c …"`): a shell word anywhere, followed later by an option holding
-`c` or `C`. That also refuses `tool --lang sh --color {file}`. A terminal editor opens in a new tab, in the folder of
-the terminal you clicked. A GUI editor starts on its own. A template whose program Jetty doesn't know runs
-as a GUI editor, unless `editor_in_tab` is `true`: then every template runs in a tab. In the settings dialog that is
-Editor runs in a tab, on the Terminal page.
+A template is a command line such as `"nvim +{line} {file}"` or `"code -g {file}:{line}:{col}"`. `{file}` is the path,
+`{line}` the line number and `{col}` the column; each is 1 when the link gives none. The template must hold `{file}`,
+and the program (the first word) can't be a placeholder. A shell running a command string (`sh -c "nvim {file}"`,
+`bash -lc …`) is refused, since the path would be read as shell code; so is one behind a wrapper (`env sh -c …`,
+`sudo bash -lc …`, `env -S "sh -c …"`): a shell word anywhere, followed later by an option holding `c` or `C`. That also
+refuses `tool --lang sh --color {file}`. Jetty doesn't recognise programs that hand their argument to a shell themselves
+(`su -c`, `script -c`, `tmux new-window`, `watch`), so don't put `{file}` inside their command string. A terminal editor
+opens in a new tab, in the folder of the terminal you clicked. A GUI editor starts on its own. A template whose program
+Jetty doesn't know runs as a GUI editor, unless `editor_in_tab` is `true`: then every template runs in a tab. In the
+settings dialog that is **Editor runs in a tab**, on the Terminal page.
 
 With `auto`, a `$VISUAL` or `$EDITOR` whose program Jetty doesn't know opens in a tab with the file only (no line),
 since those variables usually name terminal editors. emacs starts as a GUI editor, but with `-nw`, `-t`,
-`--no-window-system` or `--tty` among its arguments it opens in a tab. In the settings dialog, `editor` is Open files
-in on the Terminal page: blank or `auto` is automatic. See [Links](links.md) for what opens where.
+`--no-window-system` or `--tty` among its arguments it opens in a tab. In the settings dialog, `editor` is **Open files
+in** on the Terminal page: blank or `auto` is automatic. See [Links](links.md) for what opens where.
 
 ## `[notifications]` and `[tray]`
 
