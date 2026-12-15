@@ -83,4 +83,4 @@ pub(super) fn concerns(event: &notify::Event, name: &OsStr, target: Option<&OsSt
 }
 
 #[cfg(test)]
-mod tests;
+pub(super) mod tests;

@@ -71,4 +71,4 @@ pub(super) fn run(
 }
 
 #[cfg(test)]
-mod tests;
+pub(super) mod tests;

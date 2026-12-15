@@ -189,3 +189,35 @@ fn watch_follows_a_retargeted_symlink() {
     save(&other, "scrollback_lines = 12\n");
     assert_eq!(next_good(&rx).scrollback_lines, 12);
 }
+
+/// Runs the thread body's loop over `script`, its burst end on `weak`; the
+/// number of `on_change` calls.
+fn burst_ends(script: &mut burst::tests::Script, weak: &Weak<Mutex<target::tests::Dirs>>) -> usize {
+    let (path, dir) = (PathBuf::from("/nowhere/config.toml"), Path::new("/nowhere"));
+    let (mut target, name) = (Target::default(), Mutex::new(None));
+    let mut changes = 0;
+    burst::run(script, DEBOUNCE, || {
+        burst_end(weak, &mut target, &path, dir, &name, &mut || changes += 1)
+    });
+    changes
+}
+
+#[test]
+fn a_watcher_dropped_mid_burst_gives_no_reload() {
+    use burst::Next::{Event, Quiet};
+    let mut script = burst::tests::Script::new([Event, Quiet, Event, Quiet]);
+    let changes = burst_ends(&mut script, &Weak::new());
+    assert_eq!(changes, 0);
+    assert_eq!(script.asks, [None, Some(DEBOUNCE)]);
+    assert_eq!(script.next.len(), 2);
+}
+
+#[test]
+fn a_live_watcher_gives_a_reload_after_each_burst() {
+    use burst::Next::{Closed, Event, Quiet};
+    let live = Arc::new(Mutex::new(target::tests::Dirs::default()));
+    let mut script = burst::tests::Script::new([Event, Quiet, Closed]);
+    let changes = burst_ends(&mut script, &Arc::downgrade(&live));
+    assert_eq!(changes, 1);
+    assert!(script.next.is_empty());
+}

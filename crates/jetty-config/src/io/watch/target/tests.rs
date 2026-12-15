@@ -18,7 +18,7 @@ enum Call {
 /// A directory watch that records each call; with `refuse`, every watch
 /// fails and is recorded as [`Call::Refused`].
 #[derive(Default)]
-struct Dirs {
+pub(in crate::io::watch) struct Dirs {
     calls: Vec<Call>,
     refuse: bool,
 }

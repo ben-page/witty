@@ -9,13 +9,13 @@ use super::*;
 const D: Duration = Duration::from_millis(200);
 
 /// An event source that gives its entries in order and records each ask.
-struct Script {
-    next: VecDeque<Next>,
-    asks: Vec<Option<Duration>>,
+pub(in crate::io::watch) struct Script {
+    pub(in crate::io::watch) next: VecDeque<Next>,
+    pub(in crate::io::watch) asks: Vec<Option<Duration>>,
 }
 
 impl Script {
-    fn new(next: impl IntoIterator<Item = Next>) -> Self {
+    pub(in crate::io::watch) fn new(next: impl IntoIterator<Item = Next>) -> Self {
         Self {
             next: next.into_iter().collect(),
             asks: Vec::new(),
