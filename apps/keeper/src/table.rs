@@ -17,8 +17,9 @@ mod upgrade;
 use upgrade::Takeover;
 pub use upgrade::TakeoverError;
 
-/// Most restarts of a crashed server within [`RESTART_WINDOW`]. Mirrors `jetty-server`'s `RespawnBudget` for the
-/// tray helper (`HELPER_RESPAWNS` launches in `Intervals::helper_window`), which the keeper may not depend on.
+/// Most restarts within [`RESTART_WINDOW`], of a server that crashed or handed over alike. Mirrors `jetty-server`'s
+/// `RespawnBudget` for the tray helper (`HELPER_RESPAWNS` launches in `Intervals::helper_window`), which the keeper
+/// may not depend on.
 pub const MAX_RESTARTS: usize = 3;
 
 /// The span [`MAX_RESTARTS`] restarts are counted over (`Intervals::helper_window`'s 600 s).

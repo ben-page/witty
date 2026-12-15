@@ -185,8 +185,8 @@ impl<H: Hold, P: Processes> Keeper<H, P> {
 /// Server `pid` has exited (as `end` says) at `now`: what to do. A `SIGTERM` waiting on `term` is applied first:
 /// `select!` picks among ready arms at random, so at logout the server's exit may be handled before the keeper's own
 /// `SIGTERM`, and that server must not be restarted. A clean exit lets go of what the server still owned, and is
-/// never restarted; after a handover or a crash it stays held. Orphans whose program has exited are dropped, their
-/// ends kept for the next server ([`Table::server_exited`]).
+/// never restarted; after a handover or a crash it stays held, unless restarts are stopped and no server is left.
+/// Orphans whose program has exited are dropped, their ends kept for the next server ([`Table::server_exited`]).
 pub(super) fn decide_server_exit<H: Hold>(
     table: &mut Table<H>,
     term: &crossbeam_channel::Receiver<()>,
@@ -205,10 +205,9 @@ pub(super) fn decide_server_exit<H: Hold>(
             terminals = let_go,
             "a clean exit: not restarted, and the terminals it still owned are let go"
         ),
-        None if end == ServerEnd::HandedOver => tracing::info!(
-            server = pid,
-            "it had handed over to a newer build's server; any terminal given back to it is kept"
-        ),
+        None if end == ServerEnd::HandedOver => {
+            tracing::info!(server = pid, "it had handed over to a newer build's server");
+        }
         None => {}
     }
     exited.decision
