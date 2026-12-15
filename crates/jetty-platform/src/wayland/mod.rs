@@ -17,7 +17,8 @@
 //! the display handle again and proceeds only if it is the adopted display, so a handle to another live display is
 //! refused. The check compares addresses, so it assumes one Wayland connection per process: a display freed and
 //! another allocated at the same address, and a display and surface taken from different connections, are not
-//! detected. The `WaylandSession` stays on the window's thread (`!Send`, `!Sync`). [`WindowSession::close`]
+//! detected. `wl_proxy_get_display` would detect the second, but libwayland has it only from 1.23, which Jetty does
+//! not require (#642). The `WaylandSession` stays on the window's thread (`!Send`, `!Sync`). [`WindowSession::close`]
 //! releases our objects given the display; a plain drop has no display to use, so it leaks them instead.
 
 mod activation;
