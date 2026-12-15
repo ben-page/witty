@@ -1228,14 +1228,16 @@ fn a_server_gone_under_the_overlay_leaves_it_and_reconnects_without_starting_one
     );
 }
 
+/// The bound is measured from the instant the overlay went up, which the test reads from the app: a clock read after
+/// `deliver` would trail it on a loaded machine and make the first call land at the bound.
 #[test]
 fn a_silent_upgrade_leaves_the_overlay_after_its_bound() {
     let mut app = showing();
     app.deliver(ServerMsg::Upgrading);
-    let now = std::time::Instant::now();
-    app.leave_silent_upgrade(now + UPGRADING_WAIT.saturating_sub(Duration::from_millis(1)));
+    let since = app.upgrade.upgrading_since().expect("the overlay is up");
+    app.leave_silent_upgrade(since + UPGRADING_WAIT.saturating_sub(Duration::from_millis(1)));
     assert!(app.upgrade.holds_input(), "not yet");
-    app.leave_silent_upgrade(now + UPGRADING_WAIT);
+    app.leave_silent_upgrade(since + UPGRADING_WAIT);
     assert!(!app.upgrade.holds_input(), "the overlay went");
     assert_eq!(
         app.notice.as_ref().map(|(t, _)| t.as_str()),
