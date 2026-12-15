@@ -21,6 +21,7 @@ mod schemes;
 mod selection;
 mod settings;
 mod shortcuts;
+mod toml_table;
 
 pub use catalogue::{Applies, Category, Entry, Kind, entries, entry};
 pub use command::{CommandSplitError, join_command, split_command};

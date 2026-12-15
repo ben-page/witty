@@ -15,6 +15,9 @@ mod write;
 pub use write::ProfileWrite;
 pub(in crate::schema) use write::{profiles_value, write_profiles};
 
+/// The top-level key of the profiles.
+pub(in crate::schema) const PROFILES: &str = "profiles";
+
 /// Where a profile's terminal starts.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 #[non_exhaustive]

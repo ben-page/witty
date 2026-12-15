@@ -15,8 +15,31 @@
 
 use toml_edit::{ArrayOfTables, Decor, DocumentMut, InlineTable, Item, Table, TableLike, Value};
 
-use super::{Profile, ProfileCwd, ProfileSplit, default_profiles};
-use crate::schema::edit::{PROFILES, profile_tables, remove_in, set_toml_in};
+use super::{PROFILES, Profile, ProfileCwd, ProfileSplit, default_profiles};
+use crate::schema::toml_table::{remove_in, set_toml_in};
+
+/// The profiles' tables in file order, each with whether it is an inline
+/// table: the `[[profiles]]` tables, or the inline tables in `profiles = [{
+/// … }]` (an item that is not a table is skipped). `None` when `profiles` is
+/// neither.
+fn profile_tables(doc: &mut DocumentMut) -> Option<Vec<(&mut dyn TableLike, bool)>> {
+    match doc.get_mut(PROFILES)? {
+        Item::ArrayOfTables(tables) => Some(
+            tables
+                .iter_mut()
+                .map(|t| (t as &mut dyn TableLike, false))
+                .collect(),
+        ),
+        Item::Value(Value::Array(values)) => Some(
+            values
+                .iter_mut()
+                .filter_map(Value::as_inline_table_mut)
+                .map(|t| (t as &mut dyn TableLike, true))
+                .collect(),
+        ),
+        _ => None,
+    }
+}
 
 /// One profile of a `profiles` edit ([`crate::SettingValue::Profiles`]): as
 /// the dialog last read it from the file (`was`; `None` for a profile the

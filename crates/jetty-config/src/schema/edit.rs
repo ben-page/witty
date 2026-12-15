@@ -6,8 +6,9 @@ use std::path::Path;
 use toml_edit::{DocumentMut, Item, Table, TableLike, Value};
 
 use crate::ConfigError;
-use crate::schema::profiles::{ProfileWrite, profiles_value, write_profiles};
+use crate::schema::profiles::{PROFILES, ProfileWrite, profiles_value, write_profiles};
 use crate::schema::settings::{Settings, line_col, parse};
+use crate::schema::toml_table::{remove_in, set_toml_in};
 
 /// A value the config file holds: a scalar, a list of strings, or the whole
 /// profile list.
@@ -207,87 +208,9 @@ fn apply(doc: &mut DocumentMut, edit: &SettingEdit) -> Result<(), String> {
     Ok(())
 }
 
-/// The top-level key of the profiles.
-pub(in crate::schema) const PROFILES: &str = "profiles";
-
-/// The profiles' tables in file order, each with whether it is an inline
-/// table: the `[[profiles]]` tables, or the inline tables in `profiles = [{
-/// … }]` (an item that is not a table is skipped). `None` when `profiles` is
-/// neither.
-pub(in crate::schema) fn profile_tables(
-    doc: &mut DocumentMut,
-) -> Option<Vec<(&mut dyn TableLike, bool)>> {
-    match doc.get_mut(PROFILES)? {
-        Item::ArrayOfTables(tables) => Some(
-            tables
-                .iter_mut()
-                .map(|t| (t as &mut dyn TableLike, false))
-                .collect(),
-        ),
-        Item::Value(Value::Array(values)) => Some(
-            values
-                .iter_mut()
-                .filter_map(Value::as_inline_table_mut)
-                .map(|t| (t as &mut dyn TableLike, true))
-                .collect(),
-        ),
-        _ => None,
-    }
-}
-
 /// Sets `key` in `tl` to `value` ([`set_toml_in`]).
 fn set_in(tl: &mut dyn TableLike, inline: bool, key: &str, value: &SettingValue) {
     set_toml_in(tl, inline, key, value.to_toml());
-}
-
-/// Sets `key` in `tl` to `new`. A replaced value keeps its decor; a new key
-/// goes last, and in an `inline` table it takes the old last value's suffix
-/// (the space before `}`), so the comma follows that value directly.
-pub(in crate::schema) fn set_toml_in(
-    tl: &mut dyn TableLike,
-    inline: bool,
-    key: &str,
-    mut new: Value,
-) {
-    if let Some(item) = tl.get_mut(key) {
-        if let Some(old) = item.as_value() {
-            *new.decor_mut() = old.decor().clone();
-        }
-        *item = Item::Value(new);
-        return;
-    }
-    if let Some(old) = tl
-        .iter_mut()
-        .last()
-        .and_then(|(_, i)| i.as_value_mut())
-        .filter(|_| inline)
-    {
-        let suffix = old.decor().suffix().cloned();
-        old.decor_mut().set_suffix("");
-        if let Some(suffix) = suffix {
-            new.decor_mut().set_suffix(suffix);
-        }
-    }
-    tl.insert(key, Item::Value(new));
-}
-
-/// Removes `key` from `tl`, if it is there. In an `inline` table the removed
-/// last value carried the space before `}`; the new last value takes it.
-pub(in crate::schema) fn remove_in(tl: &mut dyn TableLike, inline: bool, key: &str) {
-    let was_last = tl.iter().last().is_some_and(|(k, _)| k == key);
-    let removed = tl.remove(key);
-    if inline && was_last {
-        let suffix = removed
-            .as_ref()
-            .and_then(Item::as_value)
-            .and_then(|v| v.decor().suffix().cloned());
-        if let (Some(suffix), Some(last)) = (
-            suffix,
-            tl.iter_mut().last().and_then(|(_, i)| i.as_value_mut()),
-        ) {
-            last.decor_mut().set_suffix(suffix);
-        }
-    }
 }
 
 /// The tests' commented config: a comment line, then a top-level key and a
