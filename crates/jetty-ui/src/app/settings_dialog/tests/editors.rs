@@ -334,7 +334,14 @@ fn closing_with_an_invalid_text_asks_first() {
         type_into(&mut app, "Shell", vec![Event::Text("zsh '".into())]);
         assert!(!the_dialog(&mut app).draft.is_dirty(), "{how}");
         if how == "Escape" {
+            // The first Escape is the focused field's; the second closes.
             app.show_dialog(big(), 4, vec![press(Key::Escape)]);
+            assert!(app.dialog.is_open(), "the field took Escape");
+            assert!(!drawn(
+                &app.show_dialog(big(), 1, Vec::new()),
+                "Discard changes?"
+            ));
+            app.show_dialog(big(), 1, vec![press(Key::Escape)]);
         } else {
             click_button(&mut app, "Cancel");
         }

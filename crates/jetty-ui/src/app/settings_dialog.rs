@@ -117,6 +117,10 @@ pub(super) struct SettingsDialog {
     results: Vec<(Category, Vec<&'static Entry>)>,
     /// The query `results` is for.
     results_for: String,
+    /// The text field (a number being typed is one) that had the keyboard
+    /// focus when the last frame ended: it takes the next frame's Escape,
+    /// which egui lets go of the focus for before the dialog is drawn.
+    pub(super) text_focus: Option<egui::Id>,
 }
 
 impl SettingsDialog {
@@ -143,6 +147,7 @@ impl SettingsDialog {
             login_shell: None,
             results: search(""),
             results_for: String::new(),
+            text_focus: None,
         }
     }
 

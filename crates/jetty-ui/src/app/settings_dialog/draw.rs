@@ -9,7 +9,7 @@
 use std::cell::Cell;
 
 use egui::{
-    Align, Color32, Context, Frame, Key, Layout, Modifiers, Popup, Response, Role, ScrollArea,
+    Align, Color32, Context, Frame, Id, Key, Layout, Modifiers, Popup, Response, Role, ScrollArea,
     Sense, Stroke, StrokeKind, TextEdit, Ui, WidgetInfo, pos2, vec2,
 };
 use jetty_config::{Category, ShortcutOwner};
@@ -58,7 +58,10 @@ pub(super) const TITLE_PT: f32 = 17.0;
 /// Shows the settings dialog for one frame and says what the user did.
 /// While a shortcut row records, the frame's key press is its, and nothing
 /// else sees it. Escape is Cancel, unless it closes an open drop-down or a
-/// row's open question; on the "Discard changes?" prompt it is Keep editing.
+/// row's open question, or a text field had the focus as the frame began:
+/// the field lets go of it (egui's own; a number being typed is abandoned),
+/// and the search box also clears. On the "Discard changes?" prompt Escape
+/// is Keep editing.
 /// `save_pending` disables Save (any Save of the window's, this dialog's or
 /// an earlier one's), as does a text field whose text has a problem, on any
 /// page or profile's page ([`SettingsDialog::field_problem`], which its
@@ -91,6 +94,15 @@ pub(in crate::app) fn show_settings(
     if !asking && !popup_open && d.open_question().is_some() && dialog_frame::escape_pressed(ctx) {
         d.take_question();
         ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape));
+    }
+    // A text field focused as the frame began takes Escape. egui lets go
+    // of the focus for Escape before anything is drawn, so the field is the
+    // one that had it when the last frame ended. The key is not consumed: a
+    // number being typed reads it to abandon the text.
+    let field_took =
+        !asking && !popup_open && d.text_focus.is_some() && dialog_frame::escape_pressed(ctx);
+    if field_took && d.text_focus == Some(search_id()) {
+        d.query.clear();
     }
     let mut open_config = false;
     let mut page_open_config = false;
@@ -133,7 +145,10 @@ pub(in crate::app) fn show_settings(
     });
     // A recording row no longer drawn (another page, the search) ends.
     d.recorder.end_frame();
-    let escape = !popup_open && dialog_frame::escape_pressed(ctx);
+    d.text_focus = ctx
+        .memory(egui::Memory::focused)
+        .filter(|_| ctx.text_edit_focused());
+    let escape = !popup_open && !field_took && dialog_frame::escape_pressed(ctx);
     if asking {
         if second {
             return SettingsOutcome::Discard;
@@ -206,6 +221,7 @@ fn sidebar(ui: &mut Ui, d: &mut SettingsDialog, chrome: &ChromeColors) {
         ui,
         chrome,
         TextEdit::singleline(&mut d.query)
+            .id(search_id())
             .hint_text("Search settings")
             .desired_width(f32::INFINITY),
     );
@@ -214,6 +230,11 @@ fn sidebar(ui: &mut Ui, d: &mut SettingsDialog, chrome: &ChromeColors) {
         .id_salt("jetty-settings-sidebar")
         .auto_shrink(false)
         .show(ui, |ui| pills(ui, d, chrome));
+}
+
+/// The search box's id: Escape in it clears it.
+fn search_id() -> Id {
+    Id::unique("jetty-settings-search")
 }
 
 /// A pill per category.

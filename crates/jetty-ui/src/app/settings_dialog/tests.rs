@@ -6,7 +6,8 @@
 //! list does; `editors` tests the Shell, Open files in and Fallback fonts
 //! rows; `look` tests the dialog's fills, borders and accent in the
 //! chrome's style; `shortcuts` tests the Shortcuts page; `profiles` tests the
-//! Profiles page.
+//! Profiles page; `keys` tests Escape in a text field and beside a recording
+//! row, an open question and an open drop-down.
 
 use jetty_config::{Loaded, SettingValue, TabStyle, entry};
 use jetty_protocol::ClientMsg;
@@ -884,6 +885,7 @@ use crate::settings_port::fake::TestPort;
 
 mod drop_down;
 mod editors;
+mod keys;
 mod look;
 mod profiles;
 mod save_after_close;

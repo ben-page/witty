@@ -35,7 +35,8 @@ Open it with File > Settings..., Ctrl+, or Open Settings in the command palette.
 window as you make them: colours, fonts, cursor, opacity, pane dimming, tabs, the menu bar's position, Overview rows and
 the activity panel. Everything else (workspace preferences, keyboard, notifications, tray and server settings) applies
 at Save. Save writes the file and every window follows. The GPU applies at Save too, but only to windows opened after
-it. Cancel or Escape puts this window back; with edits made, it asks "Discard changes?" first.
+it. Cancel or Escape puts this window back; with edits made, it asks "Discard changes?" first. In a text field, the
+first Escape leaves the field (the search box also clears, and a number being typed is abandoned); the next one closes.
 
 While it saves, Jetty holds a hidden `.config.toml.jetty-lock` beside the file so that two windows (or a window and the
 tray) saving at once both land; the file stays afterwards and is safe to leave in place.
@@ -121,7 +122,7 @@ a profile rewrites the `[[profiles]]` tables where they were, and comments insid
 first one stays).
 
 A text field with an error shows what is wrong under it. Save waits until you fix it, and Cancel or Escape asks
-"Discard changes?" first.
+"Discard changes?" first (Escape in the field first leaves it).
 When the file has errors, a banner at the top of the dialog lists the first ten, then "and N more", until a reload has
 none. Save still works beside an error elsewhere in the file, and that text is kept as it is. It is refused only when
 the file is not TOML, or when a table (or top-level setting) that the Save changes still has an error afterwards: fix that one in the file.
