@@ -66,7 +66,7 @@ fn held_rows(grid: &Grid) -> impl Iterator<Item = &Row> {
 /// or cleared them would lose the primary's text. The switch gives the alternate screen the primary's cursor,
 /// margins, tab stops and charsets, which are still those [`screen::write_screen`] requires; the active screen's own
 /// are written after, by [`write_shared`]: a switch overwrites the inactive screen's, so they are not carried. The
-/// primary's cursor place is the exception while the alternate screen is active: the switch keeps it there, and a
+/// primary's cursor place is the exception while the alternate screen is active: the switch leaves it there, and a
 /// resize's reflow is anchored to it. Its pending wrap is not carried.
 ///
 /// Every switch and every `?1048` set `?47`, `?1047` and `?1049` together to whether the alternate screen is
@@ -81,8 +81,8 @@ fn write_alternate(
 ) {
     let alternate = state.screens.get(ScreenKind::Alternate);
     if state.screens.kind() == ScreenKind::Alternate {
-        // The switch hands the primary's cursor to the alternate screen, which keeps the primary's place for the
-        // switch back, and a resize's reflow is anchored to it. The margins and origin mode are the defaults here, so
+        // The switch copies the primary's cursor and leaves it in place, where a resize's reflow is anchored to it.
+        // The margins and origin mode are the defaults here, so
         // the row is absolute, and a `CUP` ends a pending wrap. The alternate's own cursor is placed later.
         let cursor = state.screens.get(ScreenKind::Primary).cursor;
         screen::write_cup(out, cursor.row(), cursor.col());

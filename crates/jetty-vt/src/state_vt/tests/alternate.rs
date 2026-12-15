@@ -249,15 +249,21 @@ fn a_resize_after_a_round_trip_under_the_alternate_lays_out_the_primary_the_same
 #[test]
 fn the_primarys_place_under_the_alternate_round_trips() {
     let config = small();
+    // Each primary input with the place its cursor is left in, and whether a wrap is pending there.
+    let primaries: [(&str, (u16, u16), bool); 4] = [
+        ("0123456789", (0, 9), true),
+        ("\x1b[2;3r\x1b[?6h\x1b[2;4Hx", (2, 4), false),
+        ("ab\x1b[2;5H\x1b7\x1b[3;2Hcd", (2, 3), false),
+        ("0123456789\x1b7", (0, 9), true),
+    ];
     for enter in ["\x1b[?47h", "\x1b[?1049h"] {
-        // A pending wrap on the primary; margins with origin mode; a save or none.
-        for primary in [
-            "0123456789",
-            "\x1b[2;3r\x1b[?6h\x1b[2;4Hx",
-            "ab\x1b[2;5H\x1b7\x1b[3;2Hcd",
-            "0123456789\x1b7",
-        ] {
+        for (primary, place, pending_wrap) in primaries {
             let input = format!("{primary}{enter}\x1b[1;1Halt");
+            let observed = fed(&config, input.as_bytes());
+            assert_eq!(observed.primary_place, Some(place), "{input:?}");
+            assert!(!observed.cursor.pending_wrap, "{input:?}");
+            let before = fed(&config, primary.as_bytes());
+            assert_eq!(before.cursor.pending_wrap, pending_wrap, "{primary:?}");
             assert_round_trips(&config, input.as_bytes());
             // Left again, the primary is active with the alternate's text behind it.
             assert_round_trips(&config, format!("{input}\x1b[?47l").as_bytes());

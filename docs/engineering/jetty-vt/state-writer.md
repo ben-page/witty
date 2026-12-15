@@ -23,7 +23,7 @@ and the parser only when called and writes only sequences the engine already par
    prompt as `OSC 133;P` (`A` starts a fresh line, which would split the row), with an `OSC 7` first when the mark's
    stamp differs from the last one written.
 3. The alternate screen, active or not, because `?47` and `?1049` leave its text, saved cursor and kitty stack behind:
-   when it is active, `CUP` to the primary cursor's place first, because the switch keeps the primary's place and a
+   when it is active, `CUP` to the primary cursor's place first, because the switch leaves the primary's cursor in place and a
    resize's reflow is anchored to it (the margins and origin mode are still the defaults, so the row is absolute, and
    the `CUP` ends any pending wrap); entered with `?47h`, its saved cursor and kitty stack, its rows, then left with
    `?47l` when the primary is active.
