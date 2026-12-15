@@ -1,6 +1,6 @@
 # 0038. Platform capabilities are cfg-selected modules, and the gate checks Windows and macOS builds
 
-- Status: Accepted (2026-12-11); revised 2026-12-13 (#448); revised 2026-12-13 (#477); revised 2026-12-13 (#475); revised 2026-12-14 (#525)
+- Status: Accepted (2026-12-11); revised 2026-12-13 (#448); revised 2026-12-13 (#477); revised 2026-12-13 (#475); revised 2026-12-14 (#525); revised 2026-12-15 (#611)
 - Date: 2026-12-11
 - Deciders: owner, Claude session
 - Related: ADR-0021
@@ -23,6 +23,7 @@ functions. The capabilities now live in `src/unix/`, one file each, and the root
 - **A capability chosen at run time, or that a caller fakes, is a trait**: `WindowSession`, `TokenSource` and
   `Activator` (`window.rs`, feature `window-session`). Which session a window gets depends on its display
   (`window_session`): Wayland's (feature `wayland`), X11's (feature `x11`), none elsewhere.
+  `MountTable` (`mounts.rs`) and its portable `NoMountTable` are the same: a caller fakes the table.
 - **A window session offers two capabilities apart.** A `TokenSource` makes tokens that
   carry the latest input on the window; an `Activator` raises a window with a token another window made. A session
   returns either, both or neither (`WindowSession::tokens`, `activator`); a window with no activator asks the toolkit
@@ -82,7 +83,8 @@ functions. The capabilities now live in `src/unix/`, one file each, and the root
   `x11` or `desktop-settings`, or any other crate, and it proves nothing about running on Windows or macOS.
 - On Windows the root holds the portable names only: `PlatformError`, `ActivationToken`, `MAX_ACTIVATION_TOKEN`,
   `launch`, `MonospaceFamilies`, the editor plan (`EditorEnv`, `EditorSetting`, `OpenPlan`, `plan_open`), the key
-  tap's types (`KeyTap`, `NoKeyTap`, `KeyAction`, `KeyMods`, `KeyRecord`, `KeypadKey`, `MAX_KEY_RECORDS`) and, with
+  tap's types (`KeyTap`, `NoKeyTap`, `KeyAction`, `KeyMods`, `KeyRecord`, `KeypadKey`, `MAX_KEY_RECORDS`), the mount
+  table's (`MountTable`, `NoMountTable`) and, with
   feature `window-session` (checked), `WindowSession`, `TokenSource`, `Activator`, `window_session` and
   `raw_window_handle`.
 
@@ -105,6 +107,8 @@ supplies the names `src/unix/` supplies, or the callers that use a missing one s
 - The process: `host_name`, `login_shell`, `lower_thread_priority`, `passwd_home`, `redirect_stdout_stderr`.
 - `/proc` (Linux only; another target answers the same questions its own way): `MAX_GROUP_MEMBERS`, `ProcFs`,
   `ProcIdentity`, `proc_cwd`, `proc_identity`, `process_name`.
+- The mount table (Linux only): `MAX_MOUNT_TABLE_BYTES`, `ProcMountTable`, `mount_table` (a port with none returns
+  `NoMountTable`; the context host then refuses per path only).
 - Random and time: `random_nonce`, `monotonic_ns`, `next_local_midnight`.
 - PTY plumbing (feature `pty`): `dup_master_fd`, `set_nonblocking`; on Linux also `Waker`, `Writable`,
   `poll_writable_or_woken`.
@@ -184,3 +188,6 @@ library crates that depend on `jetty-config` stop compiling for Windows through 
   Why: the probe's non-Linux stub could rot unseen; the check costs under 0.2 s and catches a Linux-only dependency
   that leaks out of the `cfg` table. "Pure" left the Windows bullet because the crates it lists are not all pure:
   `jetty-platform` makes system calls, `jetty-dbus` holds a socket and threads, and the probe is a tool binary.
+- 2026-12-15 (#611): Added, replacing no text: `MountTable` and `NoMountTable` in the trait bullet and the portable names, and the mount table
+  in "What a port must supply" (`mount_table` is Linux only, absent elsewhere). Why: the context host's prober
+  refuses every path on a mount whose call is stuck, and needs the mount table through a port.

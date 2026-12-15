@@ -23,6 +23,8 @@
 //! - The process (`unix/process.rs`): its priority, standard streams, user database entry, host name and a new
 //!   session ([`new_session`]).
 //! - `/proc` (`unix/procfs.rs`, Linux): [`ProcFs`], a process's identity, working directory and group.
+//! - The mount table (`mounts.rs`, the trait; `unix/mounts.rs`, Linux): [`MountTable`], the mount points the process
+//!   sees, read from `/proc/self/mountinfo` by [`ProcMountTable`] (`mount_table`); [`NoMountTable`] knows none.
 //! - The server socket (`unix/ipc.rs`) and its paths (`unix/paths.rs`), the clock and local midnight
 //!   (`unix/time.rs`) and random nonces (`unix/random.rs`).
 //! - The PTY's descriptor (`unix/pty.rs`, feature `pty`, which only `jetty-pty` enables): `dup_master_fd`,
@@ -43,8 +45,8 @@
 //!   tap, the X11 session) name the desktop's interfaces and may use `std::os::unix` for what they speak.
 //!
 //! On a target with no implementation yet (Windows) the root holds only the portable names: the error, the
-//! activation token, `launch`, the font question, the editor plan, the key tap's types and the window session
-//! traits. Every Unix-only name, `Desktop` included, is absent, never stubbed, so a missing port is a compile error;
+//! activation token, `launch`, the font question, the editor plan, the key tap's types, the mount table's trait and
+//! `NoMountTable`, and the window session traits. Every Unix-only name, `Desktop` included, is absent, never stubbed, so a missing port is a compile error;
 //! the gate's Windows `cargo check` keeps it so (ADR-0038).
 //!
 //! This crate is the product library crates' home for system calls of their
@@ -76,6 +78,7 @@ mod error;
 mod font;
 mod keys;
 pub mod launch;
+mod mounts;
 #[cfg(unix)]
 mod open;
 mod token;
@@ -97,6 +100,7 @@ pub use keys::{
     HeldKeypadKeys, KeyAction, KeyMods, KeyRecord, KeyTap, KeypadKey, MAX_HELD_KEYPAD_KEYS,
     MAX_KEY_RECORDS, NoKeyTap,
 };
+pub use mounts::{MountTable, NoMountTable};
 #[cfg(unix)]
 pub use open::{Desktop, DesktopApp, ShellEditor, XdgDesktop};
 /// The window handle traits the `WindowSession`, `TokenSource` and `Activator` methods take, at the version this
@@ -134,6 +138,8 @@ pub use unix::ipc::{
 };
 #[cfg(all(unix, target_os = "linux"))]
 pub use unix::memfd::{take_text_memfd, text_memfd};
+#[cfg(all(unix, target_os = "linux"))]
+pub use unix::mounts::{MAX_MOUNT_TABLE_BYTES, ProcMountTable, mount_table};
 #[cfg(unix)]
 pub use unix::paths::{
     APP_ID, config_path, config_path_from, home_dir, home_dir_from, keeper_log_in,
@@ -173,4 +179,5 @@ pub use x11::{X11Session, click_token, server_time, token_time};
 #[cfg(any(test, feature = "conformance"))]
 pub mod conformance {
     pub use crate::keys::conformance::key_tap_conformance;
+    pub use crate::mounts::conformance::mount_table_conformance;
 }
