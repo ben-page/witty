@@ -120,3 +120,29 @@ fn file_urls_are_not_links_when_remote() {
     assert_eq!(r(&uri("file:///x"), None, true), None);
     assert_eq!(r(&uri("file://localhost/x"), None, true), None);
 }
+
+#[test]
+fn a_file_url_drops_its_query_and_fragment() {
+    let file = |p: &str| {
+        Some(LinkTarget::File {
+            path: p.into(),
+            line: None,
+            col: None,
+        })
+    };
+    assert_eq!(r(&uri("file:///a/b.rs#L3"), None, false), file("/a/b.rs"));
+    assert_eq!(
+        r(&uri("file:///a/b.rs?x=1#y"), None, false),
+        file("/a/b.rs")
+    );
+    // An encoded `#` is part of the name.
+    assert_eq!(
+        r(&uri("file:///a/b%23c.rs"), None, false),
+        file("/a/b#c.rs")
+    );
+    assert_eq!(r(&uri("file://localhost?x"), None, false), None);
+    assert_eq!(
+        r(&uri("file://elsewhere#/x"), None, false),
+        Some(LinkTarget::Refused(Refusal::RemoteHost("elsewhere".into())))
+    );
+}

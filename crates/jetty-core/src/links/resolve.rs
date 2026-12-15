@@ -50,6 +50,9 @@ fn resolve_uri(uri: &str, base: &Base<'_>, local_host: &str) -> Option<LinkTarge
         "http" | "https" => Some(LinkTarget::Url(uri.to_owned())),
         "file" => {
             let rest = uri[colon + 1..].strip_prefix("//")?;
+            // The query and fragment name no part of the file; cut before decoding, so `%23` stays a `#` in
+            // the name (RFC 3986).
+            let rest = rest.find(['?', '#']).map_or(rest, |cut| &rest[..cut]);
             let slash = rest.find('/').unwrap_or(rest.len());
             let (host, path) = rest.split_at(slash);
             if !(host.is_empty() || host.eq_ignore_ascii_case("localhost") || host == local_host) {
