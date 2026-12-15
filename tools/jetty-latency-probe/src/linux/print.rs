@@ -87,7 +87,7 @@ pub(super) fn print_summary(label: &str, s: &Summary, evicted: u64) {
         s.mean_ms,
         s.stddev_ms
     );
-    say!("{label}: evicted frames: {evicted}");
+    say!("{label}: frames dropped while a key was awaited: {evicted}");
 }
 
 /// `error` and each of its sources, outermost first, joined by `: `.

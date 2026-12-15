@@ -9,7 +9,7 @@ use std::time::Duration;
 use super::{Alive, Launch, MeasureOptions, SampleTimes};
 use crate::frame::Region;
 use crate::probe::fakes::FakeScreen;
-use crate::probe::{FrameSource, Key, ProbeConfig, ProbeError};
+use crate::probe::{Key, ProbeConfig};
 use crate::target::TargetError;
 
 pub(super) const SPOT: Region = Region {
@@ -140,38 +140,6 @@ impl Rig {
 
     pub(super) fn keys(&self) -> Vec<Key> {
         self.screen.borrow().log.clone()
-    }
-}
-
-/// A source that counts the frames it hands out as evictions while `sampling`
-/// is set, and whose counter the test can also bump from outside sampling.
-pub(super) struct EvictingSource {
-    pub(super) inner: crate::probe::fakes::FakeSource,
-    pub(super) evicted: Rc<std::cell::Cell<u64>>,
-    pub(super) sampling: Rc<std::cell::Cell<bool>>,
-    pub(super) during_sampling: Rc<std::cell::Cell<u64>>,
-}
-
-impl EvictingSource {
-    fn tick(&self) {
-        if self.sampling.get() {
-            self.evicted.set(self.evicted.get() + 1);
-            self.during_sampling.set(self.during_sampling.get() + 1);
-        }
-    }
-}
-
-impl FrameSource for EvictingSource {
-    fn next_frame(&mut self, timeout: Duration) -> Result<Option<crate::frame::Frame>, ProbeError> {
-        self.tick();
-        self.inner.next_frame(timeout)
-    }
-    fn current(&mut self, timeout: Duration) -> Result<crate::frame::Frame, ProbeError> {
-        self.tick();
-        self.inner.current(timeout)
-    }
-    fn evicted_frames(&self) -> u64 {
-        self.evicted.get()
     }
 }
 

@@ -122,9 +122,9 @@ struct CompareArgs {
     /// Exit with code 1, printing every reason, if p50(B) − p50(A) exceeds
     /// one frame (medians rank timeouts as slowest), if more than 5% of either
     /// terminal's samples timed out, if the capture dropped frames worth more
-    /// than 5% of either terminal's sample count, or if either looks
-    /// implausible: p50 outside (0, 3 frames], or spread (p95 − min) under
-    /// half a frame.
+    /// than 5% of either terminal's sample count while waiting for its keys to
+    /// show, or if either looks implausible: p50 outside (0, 3 frames], or
+    /// spread (p95 − min) under half a frame.
     #[arg(long)]
     gate: bool,
     /// The Alacritty binary to measure, in place of the `alacritty` preset's

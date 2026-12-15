@@ -179,6 +179,33 @@ fn consecutive_timeouts_at_limit_stop_sampling() {
 }
 
 #[test]
+fn a_sample_counts_only_the_frames_dropped_while_its_key_is_awaited() {
+    // Each wait reads two frames, the noise and then the change, and the
+    // source drops one frame per read. Left out: what it drops before each
+    // key, and the test's own drops right before the tap.
+    let mut fake = FakeScreen::new(SPOT, Some(DELAY));
+    fake.noise = true;
+    let (_screen, source, mut keyboard) = fake.rig();
+    let mut source = EvictingSource::new(source);
+    source.sampling.set(true);
+    let evicted = Rc::clone(&source.evicted);
+    let mut probe = Probe {
+        source: &mut source,
+        keyboard: &mut keyboard,
+        clock: &FakeClock::default(),
+        config: config(3),
+    };
+    let samples = probe
+        .sample_timed(Calibrated::assumed(SPOT), &mut rng(), &mut || {
+            evicted.set(evicted.get() + 1000);
+            true
+        })
+        .unwrap();
+    let counts: Vec<u64> = samples.iter().map(|s| s.evicted).collect();
+    assert_eq!(counts, [2; 3]);
+}
+
+#[test]
 fn random_gap_stays_within_bounds() {
     let mut rng = rng();
     let (lo, hi) = (Duration::from_millis(50), Duration::from_millis(150));

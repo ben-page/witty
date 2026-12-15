@@ -1,4 +1,4 @@
-use super::fakes::{FakeClock, FakeScreen, HEIGHT, NOISE, WIDTH};
+use super::fakes::{EvictingSource, FakeClock, FakeScreen, HEIGHT, NOISE, WIDTH};
 use super::*;
 use rand::SeedableRng;
 use rand::rngs::StdRng;

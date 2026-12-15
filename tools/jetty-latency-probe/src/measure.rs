@@ -99,7 +99,9 @@ pub struct BlockResult {
     pub region: Region,
     /// One entry per sample: the latency, or `None` for a timeout.
     pub samples: Vec<Option<Duration>>,
-    /// Frames the capture dropped (its queue was full) during the block.
+    /// Frames the capture dropped (its queue was full) while the block awaited
+    /// a sample key's change ([`TimedSample::evicted`](crate::probe::TimedSample::evicted),
+    /// summed). Drops at any other time delay no sample and are not counted.
     pub evicted: u64,
 }
 
@@ -114,9 +116,9 @@ pub struct CompareReport {
     pub samples_a: Vec<Option<Duration>>,
     /// Target B's samples, blocks in order.
     pub samples_b: Vec<Option<Duration>>,
-    /// Frames dropped during target A's blocks.
+    /// Target A's [`BlockResult::evicted`], summed over its blocks.
     pub evicted_a: u64,
-    /// Frames dropped during target B's blocks.
+    /// Target B's [`BlockResult::evicted`], summed over its blocks.
     pub evicted_b: u64,
     /// The gate's verdict on these samples ([`gate::evaluate`]).
     pub gate: Gate,

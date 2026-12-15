@@ -244,6 +244,56 @@ impl FrameSource for FakeSource {
     }
 }
 
+/// Evictions [`EvictingSource`] reports for the time before each key.
+pub const DROPS_BEFORE_A_KEY: u64 = 100;
+
+/// A source that drops frames while `sampling` is set: one per frame asked for
+/// while a change is awaited, and [`DROPS_BEFORE_A_KEY`] before each key, when
+/// the probe pauses and then drains with `current`. The test can also bump the
+/// counter itself.
+pub struct EvictingSource {
+    inner: FakeSource,
+    /// What [`FrameSource::evicted_frames`] returns.
+    pub evicted: Rc<Cell<u64>>,
+    /// Whether the source drops frames now.
+    pub sampling: Rc<Cell<bool>>,
+    /// The part of `evicted` that was dropped while a change was awaited.
+    pub while_awaited: Rc<Cell<u64>>,
+}
+
+impl EvictingSource {
+    /// Wraps `inner`; nothing is dropped until `sampling` is set.
+    pub fn new(inner: FakeSource) -> Self {
+        Self {
+            inner,
+            evicted: Rc::default(),
+            sampling: Rc::default(),
+            while_awaited: Rc::default(),
+        }
+    }
+}
+
+impl FrameSource for EvictingSource {
+    fn next_frame(&mut self, timeout: Duration) -> Result<Option<Frame>, ProbeError> {
+        if self.sampling.get() {
+            self.evicted.set(self.evicted.get() + 1);
+            self.while_awaited.set(self.while_awaited.get() + 1);
+        }
+        self.inner.next_frame(timeout)
+    }
+
+    fn current(&mut self, timeout: Duration) -> Result<Frame, ProbeError> {
+        if self.sampling.get() {
+            self.evicted.set(self.evicted.get() + DROPS_BEFORE_A_KEY);
+        }
+        self.inner.current(timeout)
+    }
+
+    fn evicted_frames(&self) -> u64 {
+        self.evicted.get()
+    }
+}
+
 /// [`Keyboard`] over a shared [`FakeScreen`].
 pub struct FakeKeyboard {
     screen: Rc<RefCell<FakeScreen>>,

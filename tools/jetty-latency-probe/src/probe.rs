@@ -87,8 +87,8 @@ pub trait Keyboard {
     fn tap(&mut self, key: Key) -> Result<Instant, ProbeError>;
 }
 
-/// One sample's two ends, on the clock of [`Keyboard::tap`] and
-/// [`Frame::captured_at`].
+/// One sample: its two ends, on the clock of [`Keyboard::tap`] and
+/// [`Frame::captured_at`], and the frames dropped in between.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct TimedSample {
     /// The instant [`Keyboard::tap`] returned: just before the key was written.
@@ -96,6 +96,10 @@ pub struct TimedSample {
     /// The `captured_at` of the first frame whose region changed; `None` for a
     /// timeout.
     pub seen: Option<Instant>,
+    /// Frames the source dropped from just before the key was written until
+    /// the wait for its change ended. Frames dropped before that are left out:
+    /// they delay no sample, as the queue is emptied before each key anyway.
+    pub evicted: u64,
 }
 
 impl TimedSample {
@@ -351,8 +355,9 @@ impl<S: FrameSource, K: Keyboard, C: Clock> Probe<'_, S, K, C> {
         Ok(samples.iter().map(TimedSample::latency).collect())
     }
 
-    /// [`sample_while`](Self::sample_while), keeping each sample's two ends:
-    /// the instant the key was written and the instant its change was seen.
+    /// [`sample_while`](Self::sample_while), keeping for each sample the
+    /// instant the key was written, the instant its change was seen, and how
+    /// many frames were dropped during the wait.
     ///
     /// # Errors
     /// As for [`sample_while`](Self::sample_while).
@@ -374,16 +379,22 @@ impl<S: FrameSource, K: Keyboard, C: Clock> Probe<'_, S, K, C> {
             if !alive() {
                 return Err(ProbeError::TargetGone);
             }
+            let evicted_before = self.source.evicted_frames();
             let injected = self.keyboard.tap(key)?;
             let seen = self.wait_for(injected, before, |reference, f| {
                 region_differs(reference, f, region).then_some(f.captured_at)
             })?;
+            let evicted = self.source.evicted_frames().saturating_sub(evicted_before);
             timeouts_in_a_row = if seen.is_some() {
                 0
             } else {
                 timeouts_in_a_row + 1
             };
-            samples.push(TimedSample { injected, seen });
+            samples.push(TimedSample {
+                injected,
+                seen,
+                evicted,
+            });
             let limit = self.config.max_consecutive_timeouts;
             if limit > 0 && timeouts_in_a_row >= limit {
                 return Err(ProbeError::TargetUnresponsive {

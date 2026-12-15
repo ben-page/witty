@@ -148,9 +148,6 @@ impl<S: FrameSource, K: Keyboard, C: Clock, R: Rng> Ports<'_, S, K, C, R> {
                 false
             }
         };
-        // Only drops while keys are being typed count: the launch, settle,
-        // calibration and teardown drops are not the sampling's.
-        let evicted_before = probe.source.evicted_frames();
         let timed = match probe.sample_timed(calibrated, self.rng, &mut alive) {
             Err(ProbeError::TargetUnresponsive { timeouts, samples }) => {
                 // The samples taken before the stall are still a result:
@@ -170,7 +167,7 @@ impl<S: FrameSource, K: Keyboard, C: Clock, R: Rng> Ports<'_, S, K, C, R> {
             }
             other => other.map_err(probe_error)?,
         };
-        let evicted = probe.source.evicted_frames().saturating_sub(evicted_before);
+        let evicted = timed.iter().map(|sample| sample.evicted).sum();
         let samples = report_samples(self.clock, &mut *self.progress, running, label, &timed);
         Ok(BlockResult {
             region,

@@ -11,8 +11,9 @@
 # median is more than one frame above Alacritty's (timeouts rank as the
 # slowest samples), if more than 5% of either terminal's samples time out,
 # if the capture dropped frames worth more than 5% of either terminal's
-# sample count, or if either result is implausible (p50 outside (0, 3 frames],
-# or spread under half a frame). The probe prints every reason.
+# sample count while waiting for its keys to show, or if either result is
+# implausible (p50 outside (0, 3 frames], or spread under half a frame). The
+# probe prints every reason.
 #
 # Needs a graphical Wayland session and /dev/uinput access. The first run
 # opens a screen-share dialog (approve it; the choice is saved). While it

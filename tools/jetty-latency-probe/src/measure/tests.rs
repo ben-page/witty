@@ -5,9 +5,9 @@ use std::rc::Rc;
 use rand::SeedableRng;
 use rand::rngs::StdRng;
 
-use super::test_support::{EvictingSource, Rig, ms, options};
+use super::test_support::{Rig, ms, options};
 use super::*;
-use crate::probe::fakes::FakeClock;
+use crate::probe::fakes::{EvictingSource, FakeClock};
 
 #[test]
 fn even_rounds_odd_counts_up() {
@@ -139,19 +139,10 @@ fn compare_gate_fails_when_b_misses_a_third_of_its_keys() {
 
 #[test]
 fn compare_gate_fails_when_a_side_drops_frames() {
-    // The `EvictingSource` setup of `only_evictions_while_sampling_are_reported`:
-    // every frame read while sampling counts as an eviction, so a side's
-    // evictions follow how many frames its block reads.
     let mut rig = Rig::new();
     let (a, b) = (rig.target("a", ms(10)), rig.target("b", ms(10)));
-    let evicted = Rc::new(std::cell::Cell::new(0));
-    let sampling = Rc::new(std::cell::Cell::new(false));
-    let mut source = EvictingSource {
-        inner: rig.source,
-        evicted: Rc::clone(&evicted),
-        sampling: Rc::clone(&sampling),
-        during_sampling: Rc::new(std::cell::Cell::new(0)),
-    };
+    let mut source = EvictingSource::new(rig.source);
+    let sampling = Rc::clone(&source.sampling);
     let report = compare(
         &mut source,
         &mut rig.keyboard,
@@ -164,15 +155,15 @@ fn compare_gate_fails_when_a_side_drops_frames() {
         },
         &mut StdRng::seed_from_u64(1),
         &mut |p| match p {
-            // Only B's sampling counts its frames as evictions.
+            // Frames are dropped only while B is sampled.
             Progress::Calibrated { label, .. } => sampling.set(label == "b"),
             Progress::Sampled { .. } => sampling.set(false),
             _ => {}
         },
     )
     .unwrap();
-    assert_eq!(report.evicted_a, 0);
-    assert!(report.evicted_b > 0);
+    // One frame for each of B's 20 keys.
+    assert_eq!((report.evicted_a, report.evicted_b), (0, 20));
     // The fake screen's latencies are constant, so spread failures come too;
     // only the dropped-frames failures are of interest.
     let dropped: Vec<_> = report
@@ -185,7 +176,7 @@ fn compare_gate_fails_when_a_side_drops_frames() {
         dropped,
         [&gate::GateFailure::FramesDropped {
             side: gate::Side::B,
-            evicted: report.evicted_b,
+            evicted: 20,
             total: 20,
         }]
     );

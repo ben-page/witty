@@ -10,24 +10,19 @@ use rand::SeedableRng;
 use rand::rngs::StdRng;
 
 use crate::frame::Region;
-use crate::measure::test_support::{EvictingSource, Rig, SPOT, ms, options, parse_sample_line};
+use crate::measure::test_support::{Rig, SPOT, ms, options, parse_sample_line};
 use crate::measure::{CompareOptions, MeasureError, Progress, SampleTimes, compare, run};
-use crate::probe::fakes::FakeClock;
+use crate::probe::fakes::{EvictingSource, FakeClock};
 use crate::probe::{Key, ProbeError};
 
 #[test]
-fn only_evictions_while_sampling_are_reported() {
+fn only_evictions_while_a_key_is_awaited_are_reported() {
     let mut rig = Rig::new();
     let (a, b) = (rig.target("a", ms(10)), rig.target("b", ms(20)));
-    let evicted = Rc::new(std::cell::Cell::new(0));
-    let sampling = Rc::new(std::cell::Cell::new(false));
-    let during = Rc::new(std::cell::Cell::new(0));
-    let mut source = EvictingSource {
-        inner: rig.source,
-        evicted: Rc::clone(&evicted),
-        sampling: Rc::clone(&sampling),
-        during_sampling: Rc::clone(&during),
-    };
+    let mut source = EvictingSource::new(rig.source);
+    let evicted = Rc::clone(&source.evicted);
+    let sampling = Rc::clone(&source.sampling);
+    let while_awaited = Rc::clone(&source.while_awaited);
     let report = compare(
         &mut source,
         &mut rig.keyboard,
@@ -55,19 +50,15 @@ fn only_evictions_while_sampling_are_reported() {
         },
     )
     .unwrap();
-    let total = during.get();
-    assert!(total > 0, "sampling never read a frame");
-    // `Calibrated` is reported before sampling begins and `Sampled` after
-    // it ends, so their bumps and the launch bumps are outside the delta.
-    assert_eq!(report.evicted_a + report.evicted_b, total);
-    assert!(report.evicted_a > 0 && report.evicted_b > 0);
-    assert!(report.evicted_a < 100 && report.evicted_b < 100);
+    // Four keys a side, each awaited for one frame. Left out: the bumps above
+    // and the source's own drops before each key.
+    assert_eq!((report.evicted_a, report.evicted_b), (4, 4));
+    assert_eq!(while_awaited.get(), 8);
 }
 
 #[test]
 fn samples_are_logged_in_the_monotonic_clock() {
-    // The state `only_evictions_while_sampling_are_reported` builds: A and
-    // B, one block each, on the fake screen and keyboard.
+    // A and B, one block each, on the fake screen and keyboard.
     let mut rig = Rig::new();
     let (a, b) = (rig.target("a", ms(10)), rig.target("b", ms(20)));
     let start = jetty_platform::monotonic_ns();

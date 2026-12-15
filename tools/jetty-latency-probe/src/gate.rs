@@ -14,8 +14,9 @@
 //!   (p95 − min) is under half a frame, which suggests samples locked to
 //!   vsync or a wrong `--refresh-hz`;
 //! - the capture dropped more than [`MAX_EVICTED_PERCENT`] of a target's
-//!   sample count in frames while sampling it: each dropped frame can delay a
-//!   sample by a frame.
+//!   sample count in frames while its keys' changes were awaited: each such
+//!   frame can delay a sample by a frame. Frames dropped between keys delay
+//!   nothing and are not counted.
 
 use std::fmt;
 use std::time::Duration;
@@ -24,20 +25,21 @@ use crate::stats::{self, summarize};
 
 /// Most timeouts a target may have, in percent of its samples (spec: 0–5%).
 pub const MAX_TIMEOUT_PERCENT: usize = 5;
-/// Most frames the capture may drop while sampling a target, in percent of
-/// its sample count.
+/// Most frames the capture may drop while a target's keys are awaited, in
+/// percent of its sample count.
 pub const MAX_EVICTED_PERCENT: u64 = 5;
 /// Largest plausible median, in frames.
 pub const MAX_PLAUSIBLE_FRAMES: f64 = 3.0;
 /// Smallest plausible spread (p95 − min), in frames.
 pub const MIN_SPREAD_FRAMES: f64 = 0.5;
 
-/// One target's samples and the frames the capture dropped while taking them.
+/// One target's samples and the frames dropped while they were awaited.
 #[derive(Clone, Copy, Debug)]
 pub struct Measured<'a> {
     /// One entry per sample: the latency, or `None` for a timeout.
     pub samples: &'a [Option<Duration>],
-    /// Frames the capture dropped (its queue was full) during sampling.
+    /// Frames the capture dropped (its queue was full) between a sample's key
+    /// and the end of the wait for its change, over all samples.
     pub evicted: u64,
 }
 
@@ -97,7 +99,7 @@ pub enum GateFailure {
     FramesDropped {
         /// The target.
         side: Side,
-        /// Frames the capture dropped while sampling.
+        /// Frames the capture dropped while the samples' changes were awaited.
         evicted: u64,
         /// All samples.
         total: usize,
