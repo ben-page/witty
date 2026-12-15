@@ -140,7 +140,7 @@ impl ProbeGuard {
                 .iter()
                 .any(|s| s.mount.as_deref() == Some(mount))
         {
-            return Err(ProbeError::Blocked(mount.to_owned()));
+            return Err(ProbeError::MountBlocked(mount.to_owned()));
         }
         if let Some(c) = state
             .cooling

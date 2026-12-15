@@ -50,7 +50,7 @@ fn a_stuck_head_read_refuses_the_git_dirs_mount() {
     let mut other = Prober::with_guard(TIMEOUT, guard);
     let r = other.run("/jt-git/s/.git/HEAD", || ());
     assert!(
-        matches!(&r, Err(ProbeError::Blocked(m)) if m == MOUNT),
+        matches!(&r, Err(ProbeError::MountBlocked(m)) if m == MOUNT),
         "another repo on the git dir's mount is refused: {r:?}"
     );
     other.run("/jt-w/s", || ()).expect("a path on `/` answers");

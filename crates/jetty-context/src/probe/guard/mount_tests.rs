@@ -66,8 +66,17 @@ fn on_table(table: &Arc<FakeTable>) -> Prober {
     Prober::with_guard(TIMEOUT, ProbeGuard::with_clock(mounts, clock))
 }
 
+/// Refused by the path rule: `on` is the stuck call's path.
 fn blocked_on(r: &Result<(), ProbeError>, on: &str) {
     assert!(matches!(r, Err(ProbeError::Blocked(s)) if s == on), "{r:?}");
+}
+
+/// Refused by the mount rule: `on` is the stuck call's mount point.
+fn mount_blocked_on(r: &Result<(), ProbeError>, on: &str) {
+    assert!(
+        matches!(r, Err(ProbeError::MountBlocked(s)) if s == on),
+        "{r:?}"
+    );
 }
 
 fn answers(p: &mut Prober, path: &str) {
@@ -83,7 +92,7 @@ fn a_stuck_call_refuses_every_path_on_its_mount() {
     let gate = stuck_canonical(&mut p, "/m/a/HEAD");
     assert_eq!(table.reads(), 1, "the timeout read the table");
     let (ran, seen) = unbounded();
-    blocked_on(&reporting(&mut p, "/m/b/HEAD", &ran), "/m");
+    mount_blocked_on(&reporting(&mut p, "/m/b/HEAD", &ran), "/m");
     nothing_ran(&seen);
     assert_eq!(
         p.stuck(),
@@ -117,7 +126,7 @@ fn a_stuck_root_call_leaves_other_mounts_alone() {
     let mut p = on_table(&table);
     let gate = stuck_canonical(&mut p, "/r/HEAD");
     let (ran, seen) = unbounded();
-    blocked_on(&reporting(&mut p, "/s/HEAD", &ran), "/");
+    mount_blocked_on(&reporting(&mut p, "/s/HEAD", &ran), "/");
     nothing_ran(&seen);
     answers(&mut p, "/m/a");
     drop(gate);
@@ -211,7 +220,7 @@ fn a_table_read_that_fails_keeps_the_last_table() {
     let on_mx = stuck_canonical(&mut p, "/mx/a/HEAD");
     assert_eq!(table.reads(), 2, "each timeout read the table");
     let (ran, seen) = unbounded();
-    blocked_on(&reporting(&mut p, "/m/b", &ran), "/m");
+    mount_blocked_on(&reporting(&mut p, "/m/b", &ran), "/m");
     blocked_on(&reporting(&mut p, "/mx/a/HEAD", &ran), "/mx/a/HEAD");
     nothing_ran(&seen);
     answers(&mut p, "/mx/b");

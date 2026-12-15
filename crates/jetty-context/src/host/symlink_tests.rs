@@ -85,7 +85,7 @@ fn a_stuck_watched_file_refuses_its_mount() {
 
     let r = probe_modified(&mut host.prober, "/m/s/.git/HEAD");
     assert!(
-        matches!(&r, Err(ProbeError::Blocked(p)) if p == "/m"),
+        matches!(&r, Err(ProbeError::MountBlocked(p)) if p == "/m"),
         "another file on the mount is refused: {r:?}"
     );
     let r = probe_modified(&mut host.prober, "/n/.git/HEAD");

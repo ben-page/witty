@@ -80,11 +80,14 @@ pub(crate) enum ProbeError {
     /// The call outlived the timeout; its worker was abandoned.
     #[error("the filesystem call did not return within {0:?}")]
     TimedOut(Duration),
-    /// Refused: a filesystem call is still stuck. Names the stuck call's path, which the probed path is or lies
-    /// under (the path rule), or the stuck call's mount point, which is also the probed path's mount (the mount
+    /// Refused: a filesystem call is still stuck on this path, which the probed path is or lies under (the path
     /// rule).
     #[error("refused: a filesystem call on {0} is still stuck")]
     Blocked(String),
+    /// Refused: a filesystem call on the mount at this point, which is also the probed path's mount, is still stuck
+    /// (the mount rule).
+    #[error("refused: a filesystem call on the mount at {0} is still stuck")]
+    MountBlocked(String),
     /// Refused: a call on this path, which the probed path is or lies under,
     /// was slow, and its path is cooling down.
     #[error("refused: a filesystem call on {0} was slow; cooling down")]
