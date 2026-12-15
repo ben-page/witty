@@ -445,4 +445,40 @@ One compile unit: the new `Effect` variant breaks `Router::apply`'s exhaustive m
 
 ## Ledger of rulings
 
-(Written by the executing session.)
+- Base: 8bd794d2; rebased onto 9b41d819 (vt-search-pin) before landing, cleanly.
+- Task 0: no change on the plan's paths since f40bc55b; every cited fn re-located. postcard 1.2.0's `serialized_size` is
+  public only as `postcard::experimental::serialized_size` (ungated). `PROTO_VERSION` 30, unchanged. `scripts/check.sh`:
+  Passed: 6350, Failed: 0, Ignored: 40.
+- Task 1: the `session/queries` fixture stays private (a child module reaches it through `use super::*`), not
+  `pub(super)`.
+- Task 2: `encoded_len` uses `postcard::experimental::serialized_size` (cost if postcard moves it: one import). The
+  re-export joins the existing `pub use framing::{..}` line.
+- Task 3: `QUEUED_OVERHEAD = size_of::<Outgoing>()` is 136 bytes; `size_of::<Query>()` is 1568. No existing budget test
+  assumed 64. The refresh test drains after attach and after `NewTab` (attach alone queues 3 counted items, over
+  `msgs: 2`), then loops undrained. Review round 1 added tests pinning the uncount in both session loops.
+- Task 4: the over-cap restore test expects `MAX` spawns, not `MAX − 1` (MAX fresh tabs fit; the adopted last leaf goes
+  to "Recovered"). A saved tab that does not fit is skipped and later tabs that fit still restore. `reopen_closed`
+  refuses only when the record exists. The over-cap `warn` lives in the server (`router/restore.rs`; core cannot log);
+  the upgrade path does not call it (#635). Recovered workspaces are named "Recovered", "Recovered-2", … so recovery and
+  `recover_late` fill one per cap (review round 1). The core commit carried a logging placeholder arm so each commit
+  builds.
+- Task 5: `hold` also drops an asked copy (one question per adapter across held and asked). `ask_consent` holds the
+  question if its window is already gone. The state tests moved to `agents/state/tests.rs`.
+- Task 6: the Overview test gives the first workspace a second tab: with 1,025 one-terminal workspaces the wire's
+  `MAX_WORKSPACES` cut hides the break. The adversarial `AnswerHeld` case is shown failing against "terminal named,
+  window `None`" (the old arm blames nobody, which also passes).
+- Task 7: `overview/tests.rs`'s `idle` went `pub(super)`; `overview/mod.rs`'s `//!` names the new test module (the
+  layering test requires it).
+- Final review: no Critical or Important. Its fix wave (d900815b..81329524) took #626, the panic-path consent
+  ordering, the session tests' split, the cap warning's depth filter, `Latest::count`, `recover_late`'s repo filter and
+  four test or comment fixes. Dropped: a duplicated three-line test helper; `room()`'s per-call `Vec` (startup only; performance
+  wave).
+- Fix wave: the consent re-ask runs in `let_go` and `close_window`, not `remove_connection`, so the panic path, a
+  server ending and a takeover hand-off ask no window before they close it (cost if wrong: a future path that keeps the
+  server running after `remove_connection` would not re-hold that window's questions). `SavedTab::restorable()` gives
+  core and the server's over-cap warning one depth rule.
+- Filed: #631 (#369 (e), performance wave), #632 (#369 (d)), #633 (#369 (g) rest), #634 (a held question for an exited
+  terminal), #635 (no over-cap warning on the upgrade path).
+- Neighbour: window-connection's Task 6 lists "client.rs (both matches)"; `queued_size` no longer matches on
+  `ServerMsg`, so there is one.
+- Review Focus 1 and 5: NOT MEASURED.
