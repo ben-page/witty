@@ -60,7 +60,10 @@ pub fn summarize(samples: &[Option<Duration>]) -> Summary {
         };
     }
     ms.sort_by(f64::total_cmp);
-    #[allow(clippy::cast_precision_loss)] // sample counts are far below 2^52
+    #[expect(
+        clippy::cast_precision_loss,
+        reason = "sample counts are far below 2^52"
+    )]
     let count = n as f64;
     let mean = ms.iter().sum::<f64>() / count;
     let variance = ms.iter().map(|v| (v - mean).powi(2)).sum::<f64>() / count;
@@ -141,6 +144,16 @@ mod tests {
         assert!((s.max_ms - 40.0).abs() < 1e-9);
         assert!((s.mean_ms - 25.0).abs() < 1e-9);
         assert!((s.stddev_ms - 11.180_339_887).abs() < 1e-6);
+    }
+
+    #[test]
+    fn one_sample_is_every_statistic() {
+        let s = summarize(&[ms(7)]);
+        assert_eq!((s.n, s.timeouts), (1, 0));
+        for v in [s.min_ms, s.p50_ms, s.p95_ms, s.max_ms, s.mean_ms] {
+            assert!((v - 7.0).abs() < 1e-9, "{v}");
+        }
+        assert!(s.stddev_ms.abs() < 1e-9);
     }
 
     #[test]

@@ -280,3 +280,43 @@ fn portal_error(context: &'static str, err: ashpd::Error) -> SourceError {
         source => SourceError::Portal { context, source },
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use ashpd::zbus::names::OwnedInterfaceName;
+
+    use super::*;
+
+    #[test]
+    fn portal_errors_map_to_their_hints() {
+        let context = "starting the screencast";
+        let missing = OwnedInterfaceName::try_from("org.freedesktop.portal.ScreenCast")
+            .expect("a valid interface name");
+
+        let denied = portal_error(context, ashpd::Error::Response(ResponseError::Cancelled));
+        assert!(
+            matches!(denied, SourceError::PortalDenied { .. }),
+            "{denied:?}"
+        );
+        let refused = portal_error(context, ashpd::Error::Response(ResponseError::Other));
+        assert!(
+            matches!(refused, SourceError::PortalRefused { .. }),
+            "{refused:?}"
+        );
+        let absent = portal_error(context, ashpd::Error::PortalNotFound(missing));
+        assert!(
+            matches!(absent, SourceError::PortalMissing { .. }),
+            "{absent:?}"
+        );
+        assert!(
+            absent.to_string().contains("xdg-desktop-portal"),
+            "{absent}"
+        );
+        let other = portal_error(context, ashpd::Error::NoResponse);
+        assert!(matches!(other, SourceError::Portal { .. }), "{other:?}");
+
+        for error in [denied, refused, absent, other] {
+            assert!(error.to_string().starts_with(context), "{error}");
+        }
+    }
+}

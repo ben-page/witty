@@ -11,9 +11,8 @@
 //! environment and delegate to them.
 
 use std::ffi::OsString;
-use std::fs::{self, DirBuilder};
+use std::fs;
 use std::io;
-use std::os::unix::fs::DirBuilderExt;
 use std::path::{Path, PathBuf};
 
 /// Directory under the state home that holds this program's state.
@@ -72,7 +71,7 @@ pub fn load_token() -> Option<String> {
 /// Any I/O error creating the directory or writing the file.
 pub fn save_token_at(path: &Path, token: &str) -> io::Result<()> {
     if let Some(dir) = path.parent() {
-        DirBuilder::new().recursive(true).mode(0o700).create(dir)?;
+        jetty_platform::create_private_dir_all(dir)?;
     }
     // Private: the token lets this program capture the screen. ReplaceLink: the probe's own file is
     // replaced, never a link's target. No folder sync and no stamp: a lost token only costs a share
@@ -162,6 +161,21 @@ mod tests {
             .permissions()
             .mode();
         assert_eq!(dir_mode & 0o777, 0o700);
+    }
+
+    #[test]
+    fn an_existing_wide_folder_is_tightened() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path().join("latency-probe");
+        std::fs::create_dir(&dir).unwrap();
+        std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let path = dir.join("restore-token");
+
+        save_token_at(&path, "abc").unwrap();
+
+        let mode = |p: &Path| std::fs::metadata(p).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode(&dir), 0o700);
+        assert_eq!(mode(&path), 0o600);
     }
 
     #[test]

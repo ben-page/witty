@@ -223,3 +223,26 @@ fn uinput_hint(err: &io::Error) -> &'static str {
         _ => "",
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn message(kind: io::ErrorKind) -> String {
+        KeyboardError::Uinput {
+            context: "creating the uinput device",
+            source: io::Error::from(kind),
+        }
+        .to_string()
+    }
+
+    #[test]
+    fn uinput_failures_carry_a_hint() {
+        assert!(message(io::ErrorKind::PermissionDenied).contains("setfacl"));
+        assert!(message(io::ErrorKind::NotFound).contains("modprobe uinput"));
+        assert_eq!(
+            message(io::ErrorKind::TimedOut),
+            "creating the uinput device"
+        );
+    }
+}
