@@ -34,10 +34,14 @@ ADR-0020 decision 6 kept rio-vt and alacritty_terminal as comparison engines in 
    never added to `members`, to `scripts/check.sh` or to a root manifest table, and runs no cargo-deny: it never ships.
 4. **A reference gap is its own class.** rio-vt and alacritty implement only `?1049` and ignore `?47`, `?1047` and
    `?1048`. A stream where they agree and jetty-vt differs is replayed with those modes replaced by one no engine
-   knows. If the difference goes, it is a reference gap, listed in its own section and count. If one remains, it is a
-   lead, with a note that the modes do not explain it. If the references differ in the replay, it proves nothing and
-   the stream stays a lead. A panic in jetty-vt is never a reference gap. The generator keeps emitting the modes.
-   Bound: a fault in jetty-vt's own handling of these modes also reads as a gap; the corpus is what checks it.
+   knows. If the difference goes, or only an intended one remains (rows a reflow kept over the cap), it is a reference
+   gap, listed in its own section and count. If any other remains, it is a lead, with a note that the modes do not
+   explain it. If the references differ in the replay, it proves nothing and the stream stays a lead. A panic in
+   jetty-vt is never a reference gap. The generator is unchanged: it keeps emitting `?47`, and emits neither `?1047`
+   nor `?1048`, so the fuzz does not exercise those two; the corpus does.
+   Bound: a fault in jetty-vt's own handling of these modes also reads as a gap. So does a fault that shows only on
+   the screen the mode leads to, such as a resize fault on the alternate screen entered by `?47h`: the replay never
+   makes that switch. The corpus is what checks both.
 
 This amends ADR-0020 decision 6: rio-vt and alacritty_terminal stay as comparison engines, in `tools/vt-reference`,
 not in `vt-diff`, and the gate no longer runs them.
