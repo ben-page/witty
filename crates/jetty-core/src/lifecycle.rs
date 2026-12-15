@@ -480,7 +480,7 @@ impl Model {
         let mut fx = Vec::new();
         let mut recorded = false;
         for &t in ts {
-            recorded |= self.end_one(t, now_unix, kill, &mut fx);
+            recorded |= self.end_one(t, now_unix, kill, true, &mut fx);
         }
         if recorded {
             push_unique(&mut fx, Effect::PersistRecentlyClosed);
@@ -491,18 +491,22 @@ impl Model {
         fx
     }
 
-    /// Ends one terminal; returns whether it existed.
-    fn end_one(
+    /// Ends one terminal; returns whether it existed. `record` adds it to Recently closed; a terminal that never
+    /// started passes `false`.
+    pub(super) fn end_one(
         &mut self,
         t: TerminalId,
         now_unix: UnixSeconds,
         kill: bool,
+        record: bool,
         fx: &mut Vec<Effect>,
     ) -> bool {
         let Some(info) = self.terminals.remove(&t) else {
             return false;
         };
-        self.record_closed(info, now_unix, kill);
+        if record {
+            self.record_closed(info, now_unix, kill);
+        }
         if kill {
             fx.push(Effect::KillTerminal(t));
         }
