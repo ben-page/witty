@@ -79,7 +79,7 @@ fn write_saved(
 }
 
 /// Moves the target's cursor to `row` and `col`, counted from the top-left cell (`CUP`).
-fn write_cup(out: &mut Vec<u8>, row: u16, col: u16) {
+pub(super) fn write_cup(out: &mut Vec<u8>, row: u16, col: u16) {
     push_csi(out);
     push_decimal(out, u32::from(row) + 1);
     out.push(b';');

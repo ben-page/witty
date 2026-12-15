@@ -23,7 +23,10 @@ and the parser only when called and writes only sequences the engine already par
    prompt as `OSC 133;P` (`A` starts a fresh line, which would split the row), with an `OSC 7` first when the mark's
    stamp differs from the last one written.
 3. The alternate screen, active or not, because `?47` and `?1049` leave its text, saved cursor and kitty stack behind:
-   entered with `?47h`, its saved cursor and kitty stack, its rows, then left with `?47l` when the primary is active.
+   when it is active, `CUP` to the primary cursor's place first, because the switch keeps the primary's place and a
+   resize's reflow is anchored to it (the margins and origin mode are still the defaults, so the row is absolute, and
+   the `CUP` ends any pending wrap); entered with `?47h`, its saved cursor and kitty stack, its rows, then left with
+   `?47l` when the primary is active.
    `?47` only switches: `?1049h` would save over the primary's saved cursor, and `?1047l` and `?1049h` clear the
    alternate screen.
 4. The active screen's shared state, after all text: tab stops, margins, cursor style, the title stack and titles, the
@@ -40,7 +43,8 @@ the width), not by their representation.
 
 - `last_printed`, what `REP` repeats: recreating it means printing a character, which changes a cell.
 - The inactive screen's cursor, margins, tab stops and character sets: a switch overwrites them with the active
-  screen's, so nothing observes them.
+  screen's, so nothing observes them. The exception is the primary's row and column while the alternate screen is
+  active, which a resize's reflow is anchored to; its pending wrap, pen and the rest are not carried.
 - Host state a new server starts fresh: the viewport (at the bottom), damage (full), what the host last saw (`Seen`),
   a synchronized update's deadline (mode `?2026` itself is carried, so the receiver starts a fresh hold: a frozen
   frame for up to the hold limit after an upgrade), the interning tables' bookkeeping (styles and

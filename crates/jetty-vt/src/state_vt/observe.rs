@@ -64,6 +64,10 @@ pub(crate) struct Observed {
     pub(crate) primary: ObservedScreen,
     pub(crate) alternate: ObservedScreen,
     pub(crate) active: ScreenKind,
+    /// The primary cursor's row and column while the alternate screen is active, else `None`: a resize's reflow is
+    /// anchored to the primary's cursor, so its place is carried, though its pen, pending wrap and the rest of
+    /// the inactive screen's cursor are not.
+    pub(crate) primary_place: Option<(u16, u16)>,
     /// The active screen's cursor, margins, tab stops and charsets: a switch gives them to the other screen, so the
     /// inactive screen's are not carried.
     pub(crate) cursor: ObservedCursor<ObservedStyle>,
@@ -102,6 +106,8 @@ pub(crate) fn observe(t: &Terminal) -> Observed {
     } = state;
     let resolve = |id: StyleId| resolve_style(styles.get(id), links);
     let (primary, alternate, active) = screens.observe();
+    let primary_place =
+        (active == ScreenKind::Alternate).then(|| (primary.cursor.row(), primary.cursor.col()));
     // The active screen's grid, saved cursor and kitty stack are observed with the screen, below.
     let Screen {
         grid: _,
@@ -138,6 +144,7 @@ pub(crate) fn observe(t: &Terminal) -> Observed {
         primary,
         alternate,
         active,
+        primary_place,
         cursor,
         margins: *margins,
         tabs: tabs.observe(config.size.cols()),
@@ -153,7 +160,8 @@ pub(crate) fn observe(t: &Terminal) -> Observed {
 
 fn observe_screen(screen: &Screen, resolve: &impl Fn(StyleId) -> ObservedStyle) -> ObservedScreen {
     // A switch overwrites the inactive screen's cursor, margins, tab stops and charsets with the active screen's, so
-    // they are not carried; the active screen's are observed once, in `Observed`.
+    // they are not carried, except the primary cursor's place under the alternate screen (`Observed::primary_place`);
+    // the active screen's are observed once, in `Observed`.
     let Screen {
         grid,
         cursor: _,

@@ -56,8 +56,8 @@ fn held_rows(grid: &Grid) -> impl Iterator<Item = &Row> {
         .chain(grid.rows())
 }
 
-/// Writes the alternate screen: entered with `?47h`, its saved cursor and kitty stack, its rows from its top-left
-/// cell, then left with `?47l` when the primary is active.
+/// Writes the alternate screen: when it is active, the primary cursor's place (`CUP`); then entered with `?47h`, its
+/// saved cursor and kitty stack, its rows from its top-left cell, then left with `?47l` when the primary is active.
 ///
 /// It is written whether or not it is active, because `?47` and `?1049` leave its text, its saved cursor and its
 /// kitty stack behind when the primary becomes active again. `?47` is the switch because it does nothing but switch:
@@ -65,7 +65,9 @@ fn held_rows(grid: &Grid) -> impl Iterator<Item = &Row> {
 /// the alternate screen. `?47h` and `?47l` touch neither the primary's rows nor its history: a switch that scrolled
 /// or cleared them would lose the primary's text. The switch gives the alternate screen the primary's cursor,
 /// margins, tab stops and charsets, which are still those [`screen::write_screen`] requires; the active screen's own
-/// are written after, by [`write_shared`]: a switch overwrites the inactive screen's, so they are not carried.
+/// are written after, by [`write_shared`]: a switch overwrites the inactive screen's, so they are not carried. The
+/// primary's cursor place is the exception while the alternate screen is active: the switch keeps it there, and a
+/// resize's reflow is anchored to it. Its pending wrap is not carried.
 ///
 /// Every switch and every `?1048` set `?47`, `?1047` and `?1049` together to whether the alternate screen is
 /// active, and only RIS otherwise sets them (it clears them and makes the primary active). So in the source the
@@ -78,6 +80,13 @@ fn write_alternate(
     with_1048: bool,
 ) {
     let alternate = state.screens.get(ScreenKind::Alternate);
+    if state.screens.kind() == ScreenKind::Alternate {
+        // The switch hands the primary's cursor to the alternate screen, which keeps the primary's place for the
+        // switch back, and a resize's reflow is anchored to it. The margins and origin mode are the defaults here, so
+        // the row is absolute, and a `CUP` ends a pending wrap. The alternate's own cursor is placed later.
+        let cursor = state.screens.get(ScreenKind::Primary).cursor;
+        screen::write_cup(out, cursor.row(), cursor.col());
+    }
     modes::write_dec(out, DecMode::AltScreen47, true);
     screen::write_screen(out, writer, alternate, with_1048);
     push_csi(out);

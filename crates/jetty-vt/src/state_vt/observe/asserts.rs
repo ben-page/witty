@@ -159,6 +159,7 @@ impl Walk<'_> {
             primary,
             alternate,
             active,
+            primary_place,
             cursor,
             margins,
             tabs,
@@ -174,6 +175,7 @@ impl Walk<'_> {
         self.screen("primary", primary, &target.primary);
         self.screen("alternate", alternate, &target.alternate);
         self.differs("active", active, &target.active);
+        self.differs("primary_place", primary_place, &target.primary_place);
         self.differs("cursor", cursor, &target.cursor);
         self.differs("margins", margins, &target.margins);
         self.differs("tabs", tabs, &target.tabs);

@@ -214,3 +214,53 @@ fn every_alternate_screen_combination_round_trips() {
     // A soft reset on the alternate screen saves its default cursor there.
     assert_round_trips(&config, b"\x1b[?1049h\x1b[!p\x1b[?1049l");
 }
+
+#[test]
+fn a_resize_after_a_round_trip_under_the_alternate_lays_out_the_primary_the_same() {
+    use super::super::observe::{assert_observe_the_same, observe};
+    use crate::grid::ScreenKind;
+    let mut config = Config::new(Size::new(10, 6));
+    config.scrollback = 6;
+    let input = b"aaaaaaaaaa\r\nbbbbbbbb\r\nprompt\x1b[?1049h";
+    let mut source = terminal(&config, input);
+    let written = source.state_as_vt();
+    let mut target = terminal(&config, &written);
+    for t in [&mut source, &mut target] {
+        t.resize(Size::new(4, 6));
+        let now = std::time::Instant::now();
+        t.feed(b"\x1b[?1049l", now, &mut crate::event::Discard);
+    }
+    let text = |row: &crate::grid::ObservedRow<_>| -> String {
+        let text: String = row.cells.iter().map(|cell| cell.ch).collect();
+        text.trim_end_matches([' ', '\0']).to_owned()
+    };
+    for t in [&source, &target] {
+        let observed = observe(t);
+        assert_eq!(observed.active, ScreenKind::Primary);
+        let rows: Vec<String> = observed.primary.rows.iter().map(text).collect();
+        assert_eq!(rows, ["aaaa", "aa", "bbbb", "bbbb", "prom", "pt"]);
+        let history: Vec<String> = observed.primary.history.iter().map(text).collect();
+        assert_eq!(history, ["aaaa"]);
+        assert_eq!((observed.cursor.row, observed.cursor.col), (5, 2));
+    }
+    assert_observe_the_same(&source, &target, input, &written);
+}
+
+#[test]
+fn the_primarys_place_under_the_alternate_round_trips() {
+    let config = small();
+    for enter in ["\x1b[?47h", "\x1b[?1049h"] {
+        // A pending wrap on the primary; margins with origin mode; a save or none.
+        for primary in [
+            "0123456789",
+            "\x1b[2;3r\x1b[?6h\x1b[2;4Hx",
+            "ab\x1b[2;5H\x1b7\x1b[3;2Hcd",
+            "0123456789\x1b7",
+        ] {
+            let input = format!("{primary}{enter}\x1b[1;1Halt");
+            assert_round_trips(&config, input.as_bytes());
+            // Left again, the primary is active with the alternate's text behind it.
+            assert_round_trips(&config, format!("{input}\x1b[?47l").as_bytes());
+        }
+    }
+}
