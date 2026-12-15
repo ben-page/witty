@@ -17,7 +17,8 @@
 //! than the wait at start.
 
 use jetty_core::{
-    CommandPhase, Effect, MAX_WORKSPACE_TERMINALS, Model, SavedLayout, TerminalId, WindowId,
+    CommandPhase, Effect, MAX_WORKSPACE_TERMINALS, Model, SavedLayout, SavedWorkspace, TerminalId,
+    WindowId,
 };
 use jetty_protocol::{ServerMsg, WireName};
 
@@ -30,12 +31,7 @@ use crate::Orphan;
 /// invariant 7). Core is pure, so the log is here.
 fn warn_over_the_cap(saved: &SavedLayout) {
     for sw in &saved.workspaces {
-        let terminals = sw
-            .tabs
-            .iter()
-            .map(|t| t.tree.terminals().len())
-            .sum::<usize>()
-            + usize::from(sw.scratch.is_some());
+        let terminals = restorable_terminals(sw);
         if terminals > MAX_WORKSPACE_TERMINALS {
             tracing::warn!(
                 workspace = %WireName::cut(sw.name.as_str()),
@@ -45,6 +41,17 @@ fn warn_over_the_cap(saved: &SavedLayout) {
             );
         }
     }
+}
+
+/// The terminals of `sw` its restore would place, room allowing: those of the tabs a restore brings back
+/// ([`SavedTab::restorable`](jetty_core::SavedTab::restorable); a deeper tab is skipped whole) and its scratch.
+fn restorable_terminals(sw: &SavedWorkspace) -> usize {
+    sw.tabs
+        .iter()
+        .filter(|t| t.restorable())
+        .map(|t| t.tree.terminals().len())
+        .sum::<usize>()
+        + usize::from(sw.scratch.is_some())
 }
 
 impl Router {
@@ -260,5 +267,7 @@ impl Router {
     }
 }
 
+#[cfg(test)]
+mod cap_tests;
 #[cfg(test)]
 mod tests;
