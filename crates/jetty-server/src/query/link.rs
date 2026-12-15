@@ -1,6 +1,8 @@
 //! The link under a position: found in one query step under the terminal's lock, resolved after the lock is
 //! released, when the session writes the answer.
 
+/// The host check `resolve_link` makes, also used here for the mark's host and by the router for the OSC 7 host.
+pub(crate) use jetty_core::host_is_remote;
 use jetty_core::{Base, DetectedKind, RawLink, resolve_link};
 use jetty_protocol::convert::link_target_view;
 use jetty_protocol::{LinkView, MAX_LINK_RANGES, Pos, PosRange};
@@ -168,12 +170,6 @@ fn runs_elsewhere(name: &str, argv: &[String]) -> bool {
     })
 }
 
-/// Whether `host`, from an OSC 7 or `file://` URL, names another machine: not empty, not `localhost`, not
-/// `local_host`. The same test as [`resolve_link`] makes.
-pub(crate) fn host_is_remote(host: &str, local_host: &str) -> bool {
-    !(host.is_empty() || host.eq_ignore_ascii_case("localhost") || host == local_host)
-}
-
 #[cfg(test)]
 mod tests {
     use jetty_protocol::ScreenView;
@@ -293,17 +289,5 @@ mod tests {
         // Anything else.
         assert!(!runs_elsewhere("cargo", &argv(&["cargo", "run"])));
         assert!(!runs_elsewhere("bash", &argv(&["bash"])));
-    }
-
-    #[test]
-    fn only_another_machine_is_remote() {
-        assert!(!host_is_remote("", "box"));
-        assert!(!host_is_remote("localhost", "box"));
-        assert!(!host_is_remote("LocalHost", "box"));
-        assert!(!host_is_remote("box", "box"));
-        assert!(host_is_remote("elsewhere", "box"));
-        // An unknown local name: only an empty host or localhost is local.
-        assert!(host_is_remote("box", ""));
-        assert!(!host_is_remote("", ""));
     }
 }

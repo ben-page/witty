@@ -7,7 +7,7 @@ use std::ops::Range;
 
 mod resolve;
 
-pub use resolve::resolve;
+pub use resolve::{host_is_remote, resolve};
 
 /// The longest URI kept, in bytes; a longer one is dropped.
 pub const MAX_URI_BYTES: usize = 4096;

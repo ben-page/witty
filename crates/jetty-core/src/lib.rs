@@ -54,7 +54,7 @@ pub use layout::{
 pub use lifecycle::{DEFAULT_TITLE, Effect, Model, WorkspaceDest};
 pub use links::{
     Base, Detected, DetectedKind, LinkTarget, MAX_URI_BYTES, RawLink, Refusal,
-    detect as detect_link, resolve as resolve_link,
+    detect as detect_link, host_is_remote, resolve as resolve_link,
 };
 pub use model::{
     AgentInfo, Attention, Cwd, Launch, MAX_DISPLAY_NAME, MAX_WORKSPACE_NAME,

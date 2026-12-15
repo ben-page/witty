@@ -146,3 +146,17 @@ fn a_file_url_drops_its_query_and_fragment() {
         Some(LinkTarget::Refused(Refusal::RemoteHost("elsewhere".into())))
     );
 }
+
+#[test]
+fn only_another_machine_is_remote() {
+    // Through the crate root, as jetty-server reaches it.
+    use crate::host_is_remote;
+    assert!(!host_is_remote("", "box"));
+    assert!(!host_is_remote("localhost", "box"));
+    assert!(!host_is_remote("LocalHost", "box"));
+    assert!(!host_is_remote("box", "box"));
+    assert!(host_is_remote("elsewhere", "box"));
+    // An unknown local name: only an empty host or localhost is local.
+    assert!(host_is_remote("box", ""));
+    assert!(!host_is_remote("", ""));
+}
