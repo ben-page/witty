@@ -239,7 +239,9 @@ fn by_desktop_id(id: &str) -> Option<&'static Editor> {
 /// A `Template` replaces `{file}`, `{line}` and `{col}` in each word of the command line, after splitting it, so a
 /// path with spaces stays one argument; a missing line or column is 1. A template the config refuses plans
 /// [`OpenPlan::Desktop`] ([`editor_template_is_valid`]): one whose program word holds a placeholder, one that is a
-/// shell running a command string (`sh -c …`), one with an empty program word, and one with no `{file}`.
+/// shell running a command string (`sh -c …`), one with an empty program word, one with no `{file}`, and one that
+/// holds `{file}` inside a larger word (`nvim -c 'e {file}'`, `vim +e{file}`): `{file}` must be an argument of its
+/// own, bare or as `{file}:{line}:{col}`, `--option={file}` or `file://{file}`.
 ///
 /// A `Template`'s program runs in a tab if the table knows it as a terminal editor, else detached. A `TemplateInTab`
 /// always runs in a tab, and never moves a terminal editor out of one. `Auto` tries `$VISUAL`, then `$EDITOR` (an
@@ -281,8 +283,7 @@ fn from_template(
     line: Option<u32>,
     col: Option<u32>,
 ) -> OpenPlan {
-    // The one rule the config loads by: a template it refuses is never planned. It covers an empty or unsplittable
-    // template, a filled program word, a template with no `{file}`, and a shell running a command string.
+    // The one rule the config loads by: a template it refuses is never planned.
     if !editor_template_is_valid(template) {
         return OpenPlan::Desktop;
     }

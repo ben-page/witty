@@ -106,3 +106,141 @@ fn a_template_that_flattens_too_far_is_refused() {
     let long_ok = format!("nvim -c '{}' {{file}}", "set ft=rust ".repeat(100));
     assert!(editor_template_is_valid(&long_ok));
 }
+
+fn problem(template: &str) -> Option<TemplateProblem> {
+    check_editor_template(template).err()
+}
+
+fn inside(word: &str) -> TemplateProblem {
+    TemplateProblem::FileInsideWord { word: word.into() }
+}
+
+#[test]
+fn a_file_inside_a_larger_word_is_refused() {
+    for (template, word) in [
+        (r#"python -c 'open("{file}")'"#, r#"open("{file}")"#),
+        (r#"perl -e 'do "{file}"'"#, r#"do "{file}""#),
+        (r#"node -e 'require("{file}")'"#, r#"require("{file}")"#),
+        (r#"ruby -e 'load "{file}"'"#, r#"load "{file}""#),
+        ("nu -e 'open {file}'", "open {file}"),
+        ("su -c 'nvim {file}' me", "nvim {file}"),
+        ("script -qc 'nvim {file}' /dev/null", "nvim {file}"),
+        ("tmux new-window 'nvim {file}'", "nvim {file}"),
+        ("nvim -c 'e {file}'", "e {file}"),
+        (
+            r#"emacs --eval '(find-file "{file}")'"#,
+            r#"(find-file "{file}")"#,
+        ),
+        (
+            r#"emacs '--eval=(find-file "{file}")'"#,
+            r#"--eval=(find-file "{file}")"#,
+        ),
+        ("env -S 'nvim {file}'", "nvim {file}"),
+        (r"env -S 'nvim\_{file}'", r"nvim\_{file}"),
+        ("vim +e{file}", "+e{file}"),
+        ("vim -ce{file}", "-ce{file}"),
+        ("x /mnt/h{file}", "/mnt/h{file}"),
+        ("x {file}.bak", "{file}.bak"),
+        ("x '{file}({line})'", "{file}({line})"),
+        ("x {file}{file}", "{file}{file}"),
+        ("x {file}:{col}", "{file}:{col}"),
+        ("x ' {file}'", " {file}"),
+        ("x --={file}", "--={file}"),
+        ("x '--a b={file}'", "--a b={file}"),
+        ("x 'sh://{file}'", "sh://{file}"),
+        ("x {file} 'e {file}'", "e {file}"),
+    ] {
+        assert_eq!(problem(template), Some(inside(word)), "{template:?}");
+    }
+}
+
+#[test]
+fn a_file_argument_loads() {
+    for ok in [
+        "x {file}:{line}",
+        "x --file={file}",
+        "x -f={file}",
+        "x --goto={file}:{line}:{col}",
+        "x file://{file}",
+        "x --file-uri=file://{file}",
+        "vim '+call cursor({line},{col})' {file}",
+        "vim {file} {file}",
+        "watch nvim {file}",
+        "ssh host nvim {file}",
+        "tmux new-window nvim +{line} {file}",
+    ] {
+        assert_eq!(check_editor_template(ok), Ok(()), "{ok:?}");
+    }
+}
+
+#[test]
+fn a_bare_dollar_counts_only_beside_env() {
+    assert_eq!(
+        check_editor_template("nvim -c 'cd $HOME' -c e {file}"),
+        Ok(())
+    );
+    for (template, word) in [
+        ("env -S '${SHELL} -c' {file}", "${SHELL}"),
+        ("env -S '$SHELL -c' {file}", "$SHELL"),
+        ("/usr/bin/env -S '$SHELL -c' {file}", "$SHELL"),
+        ("env -S 'A=1 ba$X -c' {file}", "ba$X"),
+        ("sudo env -S '$SHELL -c' {file}", "$SHELL"),
+        ("nvim -c 'cd ${HOME}' -c e {file}", "${HOME}"),
+    ] {
+        assert_eq!(
+            problem(template),
+            Some(TemplateProblem::RunsShell { word: word.into() }),
+            "{template:?}"
+        );
+    }
+}
+
+#[test]
+fn the_first_problem_is_the_one_named() {
+    let shell = |word: &str| Some(TemplateProblem::RunsShell { word: word.into() });
+    for (template, expected) in [
+        ("vim 'x {file}", Some(TemplateProblem::Unterminated)),
+        ("", Some(TemplateProblem::NoProgram)),
+        ("'' {file}", Some(TemplateProblem::NoProgram)),
+        ("{file} x", Some(TemplateProblem::PlaceholderProgram)),
+        ("{line} {file}", Some(TemplateProblem::PlaceholderProgram)),
+        ("sh -c 'nvim {file}'", shell("sh")),
+        ("nvim -c 'setf sh' -c 'norm G' {file}", shell("sh")),
+        (
+            &nested_env(FLATTEN_DEPTH + 1),
+            Some(TemplateProblem::TooNested),
+        ),
+        ("vim +{line}", Some(TemplateProblem::NoFile)),
+        ("nvim -c 'e {file}'", Some(inside("e {file}"))),
+        ("nvim {file}", None),
+    ] {
+        assert_eq!(problem(template), expected, "{template:?}");
+    }
+}
+
+#[test]
+fn each_problem_says_what_to_do() {
+    let text = |t: &str| check_editor_template(t).unwrap_err().to_string();
+    assert_eq!(
+        text("nvim -c 'e {file}'"),
+        "{file} must be an argument of its own ({file}, {file}:{line}:{col} or --option={file}), not part of \"e {file}\", which a program could read as code"
+    );
+    assert_eq!(
+        text("sh -c 'nvim {file}'"),
+        "\"sh\" followed by an option with a \"c\" looks like a shell running a command string, which would read the file's name as code; put the command in a script and give the script {file}"
+    );
+    assert_eq!(text("vim"), "it has no {file}");
+    assert_eq!(text(""), "it names no program");
+    assert_eq!(
+        text("{file} x"),
+        "its program, the first word, can't hold {file}, {line} or {col}"
+    );
+    assert_eq!(
+        text("vim 'x"),
+        "it has an unclosed quote, or a backslash at the end"
+    );
+    assert_eq!(
+        text(&nested_env(FLATTEN_DEPTH + 1)),
+        "its quoting is nested too deeply to check"
+    );
+}

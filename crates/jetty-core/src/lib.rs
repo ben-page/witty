@@ -42,7 +42,9 @@ pub use command::{
     CommandEvent, CommandPhase, CommandRun, CommandState, FinishedCommand, MAX_COMMAND_LEN,
     MarkKind, ShellMark, is_valid_command_text, rerun_input,
 };
-pub use command_line::{editor_template_is_valid, runs_shell_command, split as split_command_line};
+pub use command_line::{
+    TemplateProblem, check_editor_template, editor_template_is_valid, split as split_command_line,
+};
 pub use context::{
     Branch, ContextChange, ContextFact, ContextKey, GitContext, RepoId, TerminalContext,
 };

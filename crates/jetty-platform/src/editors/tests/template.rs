@@ -1,3 +1,5 @@
+use jetty_core::check_editor_template;
+
 use super::*;
 
 #[test]
@@ -93,6 +95,27 @@ fn every_table_form_names_the_file() {
             "{} has no {{file}} in its form",
             e.program
         );
+    }
+}
+
+#[test]
+fn every_table_form_is_a_valid_template() {
+    for e in EDITORS {
+        let template = std::iter::once(e.program)
+            .chain(e.form.iter().copied())
+            .collect::<Vec<_>>()
+            .join(" ");
+        assert_eq!(check_editor_template(&template), Ok(()), "{template:?}");
+    }
+}
+
+#[test]
+fn a_template_that_embeds_the_file_in_a_word_falls_back_to_desktop() {
+    for t in ["nvim -c 'e {file}'", "vim +e{file}", "x {file}.bak"] {
+        for setting in [EditorSetting::Template(t), EditorSetting::TemplateInTab(t)] {
+            let plan = plan_open(setting, &env(None, None, None), "/f", Some(1), None);
+            assert_eq!(plan, OpenPlan::Desktop, "{setting:?}");
+        }
     }
 }
 

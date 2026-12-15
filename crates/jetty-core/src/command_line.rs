@@ -66,7 +66,7 @@ pub fn split(s: &str) -> Option<Vec<String>> {
 
 mod template;
 
-pub use template::{editor_template_is_valid, runs_shell_command};
+pub use template::{TemplateProblem, check_editor_template, editor_template_is_valid};
 
 #[cfg(test)]
 mod tests {
