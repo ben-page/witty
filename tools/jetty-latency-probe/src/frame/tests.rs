@@ -57,6 +57,23 @@ fn two_changes_give_enclosing_box() {
 }
 
 #[test]
+fn two_changes_in_one_row_give_the_whole_span() {
+    let a = frame(16, 16, 64, 0);
+    let mut b = frame(16, 16, 64, 0);
+    set_px(&mut b, 2, 3, 9);
+    set_px(&mut b, 10, 3, 9);
+    assert_eq!(
+        diff_bbox(&a, &b),
+        Some(Region {
+            x: 2,
+            y: 3,
+            w: 9,
+            h: 1
+        })
+    );
+}
+
+#[test]
 fn diff_respects_stride_padding() {
     let a = frame(4, 4, 32, 0);
     let mut b = frame(4, 4, 32, 0);
@@ -330,4 +347,56 @@ fn same_size_different_stride_compares_equal() {
             h: 1
         })
     );
+}
+
+#[test]
+fn union_saturates_at_the_edge() {
+    let a = Region {
+        x: u32::MAX - 1,
+        y: 0,
+        w: 5,
+        h: 1,
+    };
+    let b = Region {
+        x: 0,
+        y: 0,
+        w: 1,
+        h: 1,
+    };
+    assert_eq!(
+        a.union(&b),
+        Region {
+            x: 0,
+            y: 0,
+            w: u32::MAX,
+            h: 1,
+        }
+    );
+}
+
+#[test]
+fn a_zero_area_region_overlaps_nothing() {
+    let big = Region {
+        x: 0,
+        y: 0,
+        w: 10,
+        h: 10,
+    };
+    for empty in [
+        Region {
+            x: 5,
+            y: 5,
+            w: 0,
+            h: 3,
+        },
+        Region {
+            x: 5,
+            y: 5,
+            w: 3,
+            h: 0,
+        },
+    ] {
+        assert!(!empty.overlaps(&big), "{empty} overlapped");
+        assert!(!big.overlaps(&empty), "{empty} overlapped");
+    }
 }

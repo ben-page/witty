@@ -72,22 +72,30 @@ impl Region {
         u64::from(self.w) * u64::from(self.h)
     }
 
-    /// True if the two rectangles share at least one pixel.
+    /// True if the two rectangles share at least one pixel (so never if either has no area).
     #[must_use]
     pub fn overlaps(&self, other: &Region) -> bool {
-        self.x < other.x.saturating_add(other.w)
+        self.area() > 0
+            && other.area() > 0
+            && self.x < other.x.saturating_add(other.w)
             && other.x < self.x.saturating_add(self.w)
             && self.y < other.y.saturating_add(other.h)
             && other.y < self.y.saturating_add(self.h)
     }
 
-    /// Smallest rectangle containing both.
+    /// Smallest rectangle containing both; edges saturate at `u32::MAX`.
     #[must_use]
     pub fn union(&self, other: &Region) -> Region {
         let x = self.x.min(other.x);
         let y = self.y.min(other.y);
-        let right = (self.x + self.w).max(other.x + other.w);
-        let bottom = (self.y + self.h).max(other.y + other.h);
+        let right = self
+            .x
+            .saturating_add(self.w)
+            .max(other.x.saturating_add(other.w));
+        let bottom = self
+            .y
+            .saturating_add(self.h)
+            .max(other.y.saturating_add(other.h));
         Region {
             x,
             y,
@@ -119,10 +127,10 @@ pub fn diff_bbox(a: &Frame, b: &Frame) -> Option<Region> {
         }
         let (pa, _) = ra.as_chunks::<4>();
         let (pb, _) = rb.as_chunks::<4>();
-        let first = pa.iter().zip(pb).position(|(p, q)| p != q);
-        let last = pa.iter().zip(pb).rposition(|(p, q)| p != q);
+        let cols = || (0..a.width).zip(pa.iter().zip(pb));
+        let first = cols().find(|(_, (p, q))| p != q).map(|(x, _)| x);
+        let last = cols().rev().find(|(_, (p, q))| p != q).map(|(x, _)| x);
         if let (Some(f), Some(l)) = (first, last) {
-            let (f, l) = (u32::try_from(f).ok()?, u32::try_from(l).ok()?);
             bbox = Some(match bbox {
                 None => (f, y, l, y),
                 Some((x0, y0, x1, _)) => (x0.min(f), y0, x1.max(l), y),
