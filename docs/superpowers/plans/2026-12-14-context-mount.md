@@ -325,4 +325,18 @@ folder's mode file (`mode-a`, `mode-b`): `ok` (or no file) prints `topic`, `cras
 
 ## Ledger of rulings
 
-Format: `Ruling: <what> — <why> — cost if wrong: <cost>`. Empty until execution.
+Format: `Ruling: <what> — <why> — cost if wrong: <cost>`.
+
+- Ruling: the per-task gate was the two crates' test, clippy, fmt and doc (plus Task 1's Windows and macOS clippy lines); the full `scripts/check.sh` ran after the last task, after the rebase — the plan's own between-commit list; the full gate takes up to an hour here — cost if wrong: a cross-crate break found at the end (apps/server is the only other crate touched).
+- Ruling: `mount_table_conformance` drops the "no newline" rule; the parser makes a decoded NUL or a non-absolute point an `InvalidData` error — a newline is a legal Linux path byte the parser decodes from `\012`, so the plan's parser and suite contradicted each other — cost if wrong: none (such a mount point is kept, correctly).
+- Ruling: the stuck cap cannot overshoot — both probers run on the one `jetty-context` thread, so a call's admit and abandon finish before the next starts (stated on the guard's state) — cost if wrong: a future cross-thread share could abandon one or two threads past 16.
+- Ruling: probers built without a shared guard use `ProbeGuard::without_mounts` (reads no table), not a guard over `NoMountTable` — reading an always-empty table costs a worker per timeout and could itself time out in the 5 ms tests — cost if wrong: none observable.
+- Ruling: a failed mount-table read keeps the last snapshot; the new stuck call takes no mount — a transient failure should not drop refusals other stuck calls earned — cost if wrong: a stale snapshot, only while that mount's own call is stuck.
+- Ruling: `Host::new` and `Prober::new` are `#[cfg(test)]` — the library no longer calls them and `-D warnings` rejects dead code; signatures kept — cost if wrong: one attribute to remove.
+- Ruling: Task 5's named break (the common-dir key in `discover` only) did not fail test 1, whose steps are all cache hits; a fourth test, `one_folders_failed_discovery_does_not_suspend_another_folders_discovery`, forces misses and fails under it — cost if wrong: none.
+- Ruling (final review C1): only a canonical path's stuck call takes a mount (`PathKind::Canonical`: git dirs as `git rev-parse --path-format=absolute` prints them, verified on git 2.56.1 through symlinks, and files under them); the folder checks, the discovery and cache walks and the `git` spawn refuse only their paths — the shell's folder is the logical `$PWD`, so comparing strings credited a stall through `~/nfs -> /mnt/nfs` to `/home` or `/`; canonicalising it would itself hang — cost if wrong: a dead mount reached only through a symlinked folder costs one deadline per folder (#651).
+- Ruling: `ContextProvider::watch` promises files in a canonical folder (`jetty-core/src/ports.rs`, rustdoc only) — the poll's mount rule relies on it — cost if wrong: a future provider returning logical paths would credit a stall to the wrong mount.
+- Ruling: a mount-rule refusal is its own `ProbeError::MountBlocked` — "a call on / is stuck" misled a log reader — cost if wrong: none.
+- Ruling: the branch's `key` parameters (`branch`, `ask_branch`, `ask_short_id`, `runner.run`, `cache_hit`) are dropped — with the back-off per folder each always equalled the folder — cost if wrong: none (behaviour identical, tests unchanged).
+- Ruling: the real-git test helper pins `init.defaultRefFormat=files` — a global reftable default made the watch tests see `tables.list` — cost if wrong: none.
+- Deferred, filed: #649 (split the two oversized jetty-context test files), #650 (per-mount cool-down for flaky network mounts, owner ruling), #651 (probe the shell's canonical folder from `/proc/<pid>/cwd`, new design). The gate's one failure, jetty-ui's `a_silent_upgrade_leaves_the_overlay_after_its_bound` under load, is #583 (commented).
