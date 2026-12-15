@@ -1,5 +1,5 @@
 use super::*;
-use crate::layout::SplitDir;
+use crate::layout::{MAX_SPLIT_DEPTH, SplitDir};
 use crate::lifecycle::test_support::{first_terminal, run_command, spawned, w};
 use crate::saved::shell_line;
 

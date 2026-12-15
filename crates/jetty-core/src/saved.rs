@@ -6,7 +6,7 @@ use crate::agent::{AdapterId, AgentSessionId};
 use crate::command::is_valid_command_text;
 use crate::context::RepoId;
 use crate::ids::{TabId, TerminalId, WorkspaceId};
-use crate::layout::SplitDir;
+use crate::layout::{MAX_SPLIT_DEPTH, SplitDir};
 
 /// Every workspace to restore, most recently used last (a plain launch reattaches the last one first).
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -48,6 +48,15 @@ pub struct SavedTab {
     pub focused: usize,
     /// A user-chosen title, if any.
     pub custom_title: Option<String>,
+}
+
+impl SavedTab {
+    /// Whether a restore brings this tab back, room allowing: its tree is at most [`MAX_SPLIT_DEPTH`] splits deep. A
+    /// deeper tab is skipped whole (`Model::restore`).
+    #[must_use]
+    pub fn restorable(&self) -> bool {
+        self.tree.depth() <= MAX_SPLIT_DEPTH
+    }
 }
 
 /// A saved split tree, the shape of [`crate::Layout`] with terminals in its leaves.
@@ -283,5 +292,29 @@ mod tests {
         let titles: Vec<&str> = tree.terminals().iter().map(|t| t.title.as_str()).collect();
         assert_eq!(titles, ["a", "b", "c"]);
         assert_eq!(leaf("x").depth(), 0);
+    }
+
+    #[test]
+    fn a_tab_deeper_than_the_split_limit_is_not_restorable() {
+        let tab = |depth: usize| {
+            let mut tree = SavedPane::Leaf(SavedTerminal::default());
+            for _ in 0..depth {
+                tree = SavedPane::Split {
+                    dir: SplitDir::Right,
+                    ratio: 0.5,
+                    a: Box::new(SavedPane::Leaf(SavedTerminal::default())),
+                    b: Box::new(tree),
+                };
+            }
+            SavedTab {
+                id: None,
+                tree,
+                focused: 0,
+                custom_title: None,
+            }
+        };
+        assert!(tab(0).restorable());
+        assert!(tab(MAX_SPLIT_DEPTH).restorable());
+        assert!(!tab(MAX_SPLIT_DEPTH + 1).restorable());
     }
 }

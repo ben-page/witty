@@ -6,7 +6,7 @@ use std::collections::BTreeSet;
 use super::{Effect, Model};
 use crate::agent::{AdapterId, AgentSessionId};
 use crate::ids::{ID_LIMIT, TabId, TerminalId, WorkspaceId};
-use crate::layout::{Layout, MAX_SPLIT_DEPTH, MAX_SPLIT_RATIO, MIN_SPLIT_RATIO};
+use crate::layout::{Layout, MAX_SPLIT_RATIO, MIN_SPLIT_RATIO};
 use crate::model::{
     Launch, MAX_WORKSPACE_NAME, MAX_WORKSPACE_TERMINALS, Scratch, Tab, TerminalInfo, cut_chars,
 };
@@ -141,6 +141,8 @@ impl Model {
     /// the id limit is not taken over. Every id issued from now on is past the largest adopted one and the largest
     /// saved one, of any kind, so a new id never collides with a kept one, nor, until this server saves its own layout,
     /// with one a crash leaves `saved` naming for the next server's takeover.
+    ///
+    /// [`MAX_SPLIT_DEPTH`]: crate::MAX_SPLIT_DEPTH
     pub fn restore(
         &mut self,
         saved: SavedLayout,
@@ -221,7 +223,7 @@ impl Model {
         let tabs: Vec<SavedTab> = sw
             .tabs
             .into_iter()
-            .filter(|t| t.tree.depth() <= MAX_SPLIT_DEPTH)
+            .filter(SavedTab::restorable)
             .filter(|t| {
                 let n = t.tree.terminals().len();
                 let fits = n <= room;
