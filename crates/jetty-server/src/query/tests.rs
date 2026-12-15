@@ -3,10 +3,11 @@ use std::ops::Deref;
 use std::time::Instant;
 
 use jetty_core::TerminalId;
-use jetty_protocol::{Pos, PosRange, SearchFrom, SearchOutcome, SearchQuery, ServerMsg, SpanKind};
+use jetty_protocol::{Pos, PosRange, SearchOutcome, SearchQuery, ServerMsg, SpanKind};
 use jetty_term::ports::SharedTerm;
 use jetty_term::{EventBatch, TermState};
 
+use super::search::Searching;
 use super::{Answer, Ask, QUERY_BUDGET_ROWS, Query, Work};
 
 /// A guard that counts how many are alive and refuses a second.
@@ -129,10 +130,9 @@ fn a_query_step_visits_one_chunk() {
     });
     assert_eq!(q.prepare(), None);
     assert_eq!(q.step(&Guard::take(&state, &live)), None, "not done");
-    let Work::Searching {
-        from: SearchFrom::At(next),
-        ..
-    } = &q.work
+    let Work::Searching(Searching {
+        resume: Some(next), ..
+    }) = &q.work
     else {
         panic!("searching");
     };

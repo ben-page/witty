@@ -11,17 +11,19 @@
 
 use jetty_core::TerminalId;
 use jetty_protocol::{
-    Direction, MAX_VISIBLE_MATCHES, Pos, PosRange, SearchFrom, SearchOutcome, SearchQuery,
-    ServerMsg, SpanKind, WireText, WireVec,
+    MAX_VISIBLE_MATCHES, Pos, PosRange, SearchOutcome, SearchQuery, ServerMsg, SpanKind, WireText,
+    WireVec,
 };
 use jetty_term::ports::SharedTerm;
-use jetty_term::{Chunk, LineText, QueryError, Search, SearchError, TermState};
+use jetty_term::{Chunk, LineText, Search, SearchError, TermState};
 
 use crate::copy::selected_text_reply;
 
 mod link;
+mod search;
 
 pub(crate) use link::{LinkContext, host_is_remote};
+use search::Searching;
 
 /// The rows a text, search or matches step reads under one lock. A word span reads up to this
 /// many plus one on each side (to tell whether the word goes on); a line span reads its whole
@@ -88,15 +90,8 @@ enum Work {
     },
     /// The pattern is not compiled yet.
     Search { query: SearchQuery },
-    /// Searching on from `from`. `resumed` once a step has answered `More`, so `from` is a
-    /// resume point and not the query's own start; `restarts` counts the restarts from the edge.
-    Searching {
-        search: Search,
-        from: SearchFrom,
-        direction: Direction,
-        resumed: bool,
-        restarts: usize,
-    },
+    /// Searching on from its start or its resume point.
+    Searching(Searching),
     /// The pattern is not compiled yet.
     Visible {
         query: SearchQuery,
@@ -221,7 +216,7 @@ impl Query {
         match self.work {
             Work::Text { .. } => Kind::Text,
             Work::Span { .. } => Kind::Span,
-            Work::Search { .. } | Work::Searching { .. } => Kind::Search,
+            Work::Search { .. } | Work::Searching(_) => Kind::Search,
             Work::Visible { .. } | Work::Matching { .. } => Kind::Visible,
             Work::Link { .. } => Kind::Link,
         }
@@ -290,13 +285,7 @@ impl Query {
     pub(crate) fn prepare(&mut self) -> Option<Answer> {
         let compiled = match &self.work {
             Work::Search { query } => match Search::new(query) {
-                Ok(search) => Work::Searching {
-                    search,
-                    from: query.from,
-                    direction: query.direction,
-                    resumed: false,
-                    restarts: 0,
-                },
+                Ok(search) => Work::Searching(Searching::new(search, query)),
                 Err(SearchError::Pattern(why)) => {
                     return Some(Answer::Search(SearchOutcome::BadPattern(WireText::cut(
                         why,
@@ -359,40 +348,7 @@ impl Query {
                 state.span(*at, *kind, word_chars, QUERY_BUDGET_ROWS).ok(),
             )),
             Work::Link { at, scratch, .. } => Some(Answer::Link(link::find(state, *at, scratch))),
-            Work::Searching {
-                search,
-                from,
-                direction,
-                resumed,
-                restarts,
-            } => {
-                let mut chunk = state.search_chunk(search, *from, QUERY_BUDGET_ROWS);
-                // A resume point eviction took: nothing older than it is held, so a forward
-                // search goes on from the oldest row (a bounded number of times) and a backward
-                // one has nothing left. Any other error is `Gone`.
-                if let (Err(QueryError::Gone), true, SearchFrom::At(at)) = (&chunk, *resumed, *from)
-                {
-                    if *direction == Direction::Backward || *restarts >= MAX_SEARCH_RESTARTS {
-                        return Some(Answer::Search(SearchOutcome::NotFound));
-                    }
-                    *from = SearchFrom::Edge(at.screen);
-                    *resumed = false;
-                    *restarts += 1;
-                    chunk = state.search_chunk(search, *from, QUERY_BUDGET_ROWS);
-                }
-                match chunk {
-                    Ok(Chunk::Done(Some(range))) => {
-                        Some(Answer::Search(SearchOutcome::Found(range)))
-                    }
-                    Ok(Chunk::Done(None)) => Some(Answer::Search(SearchOutcome::NotFound)),
-                    Ok(Chunk::More(at)) => {
-                        *from = SearchFrom::At(at);
-                        *resumed = true;
-                        None
-                    }
-                    Err(_) => Some(Answer::Search(SearchOutcome::Gone)),
-                }
-            }
+            Work::Searching(searching) => searching.step(state),
             Work::Matching {
                 search,
                 next,
