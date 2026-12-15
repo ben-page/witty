@@ -9,10 +9,10 @@
 //!   is what `own_binary` finds; the stub is what is started.
 //!
 //! The setup and the wait for each child run outside the timed region: after each launch the bench waits, untimed,
-//! until the waiting thread has reaped the child (`/proc/thread-self/children` is empty again), so no zombie or
-//! running stub carries over to the next iteration; one not reaped within 10 s fails the bench. The temp dir is
-//! removed at the end. A bench that cannot write the stub or read `/proc/thread-self/children` (not Linux) fails,
-//! naming it.
+//! until the waiting thread has reaped the child (every `/proc/self/task/*/children` is empty again: the waiting
+//! thread spawns the child, so it is that thread's), so no zombie or running stub carries over to the next
+//! iteration; one not reaped within 10 s fails the bench. The temp dir is removed at the end. A bench that cannot
+//! write the stub or read `/proc/self/task` (not Linux) fails, naming it.
 
 #![allow(missing_docs, clippy::unwrap_used, clippy::expect_used)]
 
@@ -29,13 +29,26 @@ use jetty_platform::launch::{self, LaunchTarget};
 /// How long a child may take to exit and be reaped before the bench fails.
 const REAP_DEADLINE: Duration = Duration::from_secs(10);
 
-/// The pids of this thread's children that are not yet reaped (running or zombie).
+/// The pids of this process's children that are not yet reaped (running or zombie), whichever thread spawned them.
+/// A thread that ended between the listing and the read has none.
 fn unreaped_children() -> String {
-    fs::read_to_string("/proc/thread-self/children")
-        .expect("spawn bench: reading /proc/thread-self/children (Linux, CONFIG_PROC_CHILDREN)")
+    fs::read_dir("/proc/self/task")
+        .expect("spawn bench: reading /proc/self/task (Linux)")
+        .map(|task| {
+            let task = task.expect("spawn bench: listing /proc/self/task").path();
+            match fs::read_to_string(task.join("children")) {
+                Ok(pids) => pids,
+                Err(_) if !task.exists() => String::new(),
+                Err(e) => panic!(
+                    "spawn bench: reading {}/children (CONFIG_PROC_CHILDREN): {e}",
+                    task.display()
+                ),
+            }
+        })
+        .collect()
 }
 
-/// Waits, untimed, until every child of this thread has been reaped; fails the bench after [`REAP_DEADLINE`].
+/// Waits, untimed, until every child of this process has been reaped; fails the bench after [`REAP_DEADLINE`].
 fn wait_reaped() {
     let start = Instant::now();
     loop {
@@ -75,7 +88,7 @@ fn make_executable(_: &Path) {
 fn spawn(c: &mut Criterion) {
     assert!(
         unreaped_children().trim().is_empty(),
-        "spawn bench: this thread has children before the first launch"
+        "spawn bench: this process has children before the first launch"
     );
     let dir = tempfile::tempdir().expect("spawn bench: creating a temp dir for the stub program");
     let stub = write_stub(dir.path());
