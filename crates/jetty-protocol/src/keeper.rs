@@ -20,8 +20,8 @@ pub const KEEPER_PROTO: u32 = 3;
 /// The largest packet either side sends or accepts.
 pub const KEEPER_MAX_PACKET: usize = 64 * 1024;
 
-/// The most terminals one `Held` or `HeldMore` carries: a `HeldTerminal` encodes in at most 20 bytes, so this many fit in
-/// a [`KEEPER_MAX_PACKET`] (the tests pin it at the largest values).
+/// The most terminals one `Held` or `HeldMore` carries: a `HeldTerminal` encodes in at most 20 bytes, so this many fit
+/// in a [`KEEPER_MAX_PACKET`] (the tests pin it at the largest values).
 pub const HELD_PER_PACKET: usize = 2048;
 
 /// The most bytes of environment a `StartServerEnv`'s memory file may hold, as [`encode_env`] writes it.
