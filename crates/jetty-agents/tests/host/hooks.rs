@@ -2,7 +2,7 @@ use std::fs;
 use std::io::{self, Read, Write};
 use std::os::unix::net::UnixStream;
 use std::path::Path;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use jetty_agents::{AgentCmd, AgentHostConfig, AgentService, CLAUDE_CODE_ID};
 use jetty_core::{AdapterId, AgentSessionId};
@@ -41,34 +41,29 @@ pub(crate) fn hook_host(fx: &Fixture, socket: &Path, cfg: AgentHostConfig) -> Ho
 fn hook_socket_rejects_oversize_and_serves_peers_past_a_silent_one() {
     let fx = fixture();
     let socket = fx.dir.path().join("hooks.sock");
-    // A line timeout far above the wait below: a host that served peers one at a time would
-    // answer the second only after the silent peer timed out.
+    // A line timeout far above anything the test waits: a host that served peers one at a time
+    // would answer the second only after the silent peer timed out, so `WAIT` bounds nothing
+    // tight and the silent peer must still be open when the second is served.
     let long = AgentHostConfig::new(
         Duration::from_millis(10),
         Duration::from_millis(20),
-        Duration::from_secs(30),
+        Duration::from_secs(600),
     );
     let h = hook_host(&fx, &socket, long);
-    let _silent = UnixStream::connect(&socket).unwrap();
+    let mut silent = UnixStream::connect(&socket).unwrap();
 
     let mut quick = UnixStream::connect(&socket).unwrap();
     quick.write_all(hook_line(1, "s-quick").as_bytes()).unwrap();
     drop(quick);
     // The first hook replaces the status-app monitor (its reset and detection come first).
-    let deadline = Instant::now() + Duration::from_secs(5);
-    let got = loop {
-        match h
-            .rx
-            .recv_timeout(deadline.saturating_duration_since(Instant::now()))
-        {
-            Ok(e) if session(&e, "s-quick") => break Ok(e),
-            Ok(_) => {}
-            Err(e) => break Err(e),
-        }
-    };
+    h.expect("the quick peer's session", |e| session(e, "s-quick"));
+    // The silent peer was not timed out to serve it: still open, so a read would block.
+    silent.set_nonblocking(true).unwrap();
+    let mut buf = [0u8; 1];
+    let read = silent.read(&mut buf);
     assert!(
-        got.is_ok(),
-        "the second peer was not served while the first was silent: {got:?}"
+        matches!(&read, Err(e) if e.kind() == io::ErrorKind::WouldBlock),
+        "the silent peer should still be open: {read:?}"
     );
 
     // A line over 64 KiB is dropped, however valid.
