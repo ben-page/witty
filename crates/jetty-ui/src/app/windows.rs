@@ -312,15 +312,25 @@ impl ClientApp {
     /// Oldest first either way. The replies taken meanwhile show no notice (no frame follows): a failed launch is
     /// logged, and any other reply is dropped.
     ///
-    /// Deliberate: a quitting window, or one whose server is gone or never answered, neither waits nor opens any
-    /// ([`flush_on_exit`]): a quitting window's server is ending, so a launch would only start a fresh one for a
-    /// workspace that no longer exists, and a gone server's ids mean nothing to the next one.
+    /// Deliberate: a quitting window, one whose server said it exits ([`server_exiting`](Self::server_exiting):
+    /// another window's Quit All, a shutdown), or one whose server is gone or never answered, neither waits nor opens
+    /// any ([`flush_on_exit`]): an ending server's launch would only start a fresh one for a workspace that no longer
+    /// exists (#85), and a gone server's ids mean nothing to the next one.
     pub(super) fn flush_launches(&mut self, bound: Duration) {
-        if !flush_on_exit(self.life.quitting(), self.conn_state().as_ref()) {
+        let ending = self.life.quitting() || self.server_exiting();
+        if !flush_on_exit(ending, self.conn_state().as_ref()) {
             return;
         }
         self.await_launches(bound);
         flush_launches(&self.open_window, &mut self.windows.launches);
+    }
+
+    /// Whether this window's server said it exits (`ServerMsg::Exiting`, before it closed any window): kept by the
+    /// connection ([`Connection::server_exiting`](crate::Connection::server_exiting)); false with none.
+    pub(super) fn server_exiting(&self) -> bool {
+        self.server
+            .conn()
+            .is_some_and(crate::Connection::server_exiting)
     }
 
     /// Takes the link worker's replies until it has answered every launch handed to it, or `bound` passes (logged).

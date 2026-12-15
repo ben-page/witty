@@ -74,15 +74,16 @@ impl TokenWaiter for LaunchQueue {
     }
 }
 
-/// Whether the launches still queued run when the window exits. Not after
-/// Quit and End Everything from this window (`quitting`): the server is
-/// ending, and a launch would start a fresh one for a workspace that no longer
-/// exists. Not when the server is gone or never answered: its ids mean nothing
-/// to the next one. A window the server closed on purpose (`Closed`: its last
-/// terminal ended) still opens them: a tab moved out just before is waiting
-/// for its window.
-pub(super) fn flush_on_exit(quitting: bool, conn: Option<&ConnState>) -> bool {
-    !quitting && matches!(conn, Some(ConnState::Ready | ConnState::Closed))
+/// Whether the launches still queued run when the window exits. Not when the
+/// server is ending (`ending`): Quit and End Everything from this window, or
+/// the server said it exits (`ServerMsg::Exiting`: another window's Quit All, a
+/// shutdown), and a launch would start a fresh one for a workspace that no
+/// longer exists (#85). Not when the server is gone or never answered: its ids
+/// mean nothing to the next one. A window the server closed on purpose while it
+/// goes on (`Closed` with no `Exiting`: its last terminal ended) still opens
+/// them: a tab moved out just before is waiting for its window.
+pub(super) fn flush_on_exit(ending: bool, conn: Option<&ConnState>) -> bool {
+    !ending && matches!(conn, Some(ConnState::Ready | ConnState::Closed))
 }
 
 /// How long the window's exit waits for the launches it already handed to the link worker

@@ -1,5 +1,7 @@
 //! The exit: launches still queued or held flush as the window quits.
 
+use jetty_protocol::ServerMsg;
+
 use super::*;
 
 #[test]
@@ -88,6 +90,40 @@ fn a_quitting_window_does_not_wait_for_its_launches() {
     );
 }
 
+/// Another window's Quit All: the server says it exits, then closes this window. A launch queued just before is
+/// not opened, so it starts no stray client and server (#85); the exit does not wait for it.
+#[test]
+fn a_launch_queued_before_another_windows_quit_all_is_not_opened() {
+    let (open, opened) = recording_open(None);
+    let (mut app, _held) = held_app(open);
+    send_launch(&mut app, ws(3));
+    app.deliver(ServerMsg::Exiting);
+    app.deliver(ServerMsg::WindowClosed);
+    assert_eq!(app.conn_state(), Some(ConnState::Closed));
+    let start = Instant::now();
+    app.flush_launches(Duration::from_secs(30));
+    assert!(
+        start.elapsed() < Duration::from_secs(5),
+        "the exiting server's window exits at once"
+    );
+    assert_eq!(launches(&opened), [], "nothing opened");
+
+    // The same close with no `Exiting` (the server goes on): the launch opens.
+    let (open, opened) = recording_open(None);
+    let (mut app, held) = held_app(open);
+    send_launch(&mut app, ws(3));
+    app.deliver(ServerMsg::WindowClosed);
+    assert_eq!(app.conn_state(), Some(ConnState::Closed));
+    let runner = std::thread::spawn(move || held.run_next());
+    app.flush_launches(Duration::from_secs(30));
+    assert!(runner.join().expect("the runner"), "the worker ran it");
+    assert_eq!(
+        launches(&opened),
+        [(ws(3), Some("tok".to_owned()))],
+        "an ordinary close opens it"
+    );
+}
+
 #[test]
 fn the_exit_tells_the_server_before_it_waits_for_launches() {
     let (open, opened) = recording_open(None);
@@ -122,8 +158,9 @@ fn quitting_or_a_gone_server_skips_the_flush() {
         flush_on_exit(false, Some(&ConnState::Closed)),
         "closed by its server: the moved tab still gets its window"
     );
-    assert!(!flush_on_exit(true, Some(&ConnState::Ready)), "Quit All");
-    assert!(!flush_on_exit(true, Some(&ConnState::Closed)), "Quit All");
+    // Ending: this window's Quit All, or the server said it exits.
+    assert!(!flush_on_exit(true, Some(&ConnState::Ready)), "ending");
+    assert!(!flush_on_exit(true, Some(&ConnState::Closed)), "ending");
     assert!(!flush_on_exit(false, Some(&ConnState::ServerGone)));
     assert!(!flush_on_exit(false, Some(&ConnState::Connecting)));
     assert!(!flush_on_exit(false, None));
