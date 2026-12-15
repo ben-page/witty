@@ -7,20 +7,20 @@ use std::path::Path;
 
 use jetty_core::TerminalId;
 use jetty_core::{AdapterId, AgentEvent};
-use jetty_core::{ConsentState, ConsentStore, NewerOnce};
+use jetty_core::{ConsentState, ConsentStore, NewerOnce, StoreError};
 
 use super::Registered;
 use crate::files::{Symlink, read_regular};
 use crate::guard::guarded;
 
-/// The user's consent answers: stored (`Added`, `Never`) and for this run ("not now", asked,
-/// and the questions not yet answered).
+/// The user's consent answers: stored (`Added`, `Never`) and for this run (asked, and the
+/// questions not yet answered).
 pub(super) struct Consent {
     store: Box<dyn ConsentStore>,
     /// Whether a refusal to save over a newer file has been warned about.
     newer: NewerOnce,
     stored: Vec<(AdapterId, ConsentState)>,
-    not_now: HashSet<AdapterId>,
+    /// The adapters asked about, or answered, in this run: each gets one question per run.
     asked: HashSet<AdapterId>,
     pending: HashSet<AdapterId>,
 }
@@ -35,21 +35,20 @@ impl Consent {
             store,
             newer: NewerOnce::new(),
             stored,
-            not_now: HashSet::new(),
             asked: HashSet::new(),
             pending: HashSet::new(),
         }
     }
 
-    /// Whether the user may be asked about `id` now: not `Never`, not "not now", not asked
-    /// already in this run. A stored `Added` does not stop a question: the caller asks only when
+    /// Whether the user may be asked about `id` now: not `Never`, not asked or answered already
+    /// in this run. A stored `Added` does not stop a question: the caller asks only when
     /// the integration is missing, and then it was removed or went stale.
     fn may_ask(&self, id: &AdapterId) -> bool {
         let never = self
             .stored
             .iter()
             .any(|(a, s)| a == id && *s == ConsentState::Never);
-        !never && !self.not_now.contains(id) && !self.asked.contains(id)
+        !never && !self.asked.contains(id)
     }
 
     /// An answer about `id` arrived: true when a question about it was asked in this run and not
@@ -58,36 +57,43 @@ impl Consent {
         self.pending.remove(id)
     }
 
-    pub(super) fn remember(&mut self, id: &AdapterId, state: ConsentState) {
+    /// Stores `state` for `id`, keeping it for this run whether or not the store saves it. A
+    /// failed save is logged here and returned, for the caller to tell the user if it matters.
+    pub(super) fn remember(
+        &mut self,
+        id: &AdapterId,
+        state: ConsentState,
+    ) -> Result<(), StoreError> {
         match self.stored.iter_mut().find(|(a, _)| a == id) {
             Some(item) => item.1 = state,
             None => self.stored.push((id.clone(), state)),
         }
-        if let Err(e) = self.store.save(&self.stored) {
+        self.store.save(&self.stored).inspect_err(|e| {
             // A newer store file refuses every save: say so once at `warn`.
-            if self.newer.is_first(&e) {
+            if self.newer.is_first(e) {
                 tracing::warn!(adapter = %id, error = %e, "agent consent not saved");
             } else {
                 tracing::debug!(adapter = %id, error = %e, "agent consent not saved");
             }
-        }
+        })
     }
 
-    /// "Not now": not asked again until the server restarts.
+    /// "Not now": `id` counts as asked, so it is not asked again until the server restarts,
+    /// even when no question was pending (a second window answering after a failed Add).
     pub(super) fn not_now(&mut self, id: &AdapterId) {
-        self.not_now.insert(id.clone());
+        self.asked.insert(id.clone());
     }
 
     /// The Add about `id` failed: its question counts as not asked, so the next detection by
-    /// process asks again. "Not now" and "Never" are untouched.
+    /// process asks again. A stored "Never" is untouched.
     pub(super) fn add_failed(&mut self, id: &AdapterId) {
         self.asked.remove(id);
     }
 
-    /// The integration was written.
+    /// The integration was written. A failed save of `Added` stays a log only: a stored `Added`
+    /// stops no question, so losing it changes what Jetty asks in no run.
     pub(super) fn added(&mut self, id: &AdapterId) {
-        self.not_now.remove(id);
-        self.remember(id, ConsentState::Added);
+        let _logged = self.remember(id, ConsentState::Added);
     }
 
     /// The question about `adapter`'s global integration for an agent found in `terminal`, if
@@ -142,7 +148,6 @@ fn read_settings(path: &Path) -> io::Result<Option<Vec<u8>>> {
 mod tests {
     use super::*;
     use crate::files::tests::{mkfifo, within_5s};
-    use jetty_core::StoreError;
     use std::sync::{Arc, Mutex};
 
     /// Refuses every save as a newer file refuses it.
@@ -184,8 +189,8 @@ mod tests {
         tracing::subscriber::with_default(subscriber, || {
             let mut consent = Consent::new(Box::new(NewerStore));
             let id = AdapterId::new("claude-code").unwrap();
-            consent.remember(&id, ConsentState::Never);
-            consent.remember(&id, ConsentState::Added);
+            assert!(consent.remember(&id, ConsentState::Never).is_err());
+            assert!(consent.remember(&id, ConsentState::Added).is_err());
         });
         let log = String::from_utf8(buf.0.lock().unwrap().clone()).unwrap();
         assert_eq!(log.matches("WARN").count(), 1, "{log}");

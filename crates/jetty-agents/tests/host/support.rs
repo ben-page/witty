@@ -192,6 +192,13 @@ impl Fixture {
             vec![Arc::new(self.adapter()), Arc::new(GenericAdapter::new())];
         start_adapters(adapters, store, hook_socket, Box::new(procs), cfg)
     }
+
+    /// A host with short intervals whose consent answers go to `store`.
+    pub(crate) fn start_storing(&self, store: Box<dyn ConsentStore>, procs: FakeProcs) -> Host {
+        let adapters: Vec<Arc<dyn AgentAdapter>> =
+            vec![Arc::new(self.adapter()), Arc::new(GenericAdapter::new())];
+        start_boxed(adapters, store, None, Box::new(procs), SHORT)
+    }
 }
 
 /// A host over `adapters`, started with `cfg`.
@@ -202,10 +209,21 @@ pub(crate) fn start_adapters(
     procs: Box<dyn ProcessLookup>,
     cfg: AgentHostConfig,
 ) -> Host {
+    start_boxed(adapters, Box::new(store.clone()), hook_socket, procs, cfg)
+}
+
+/// A host over `adapters` whose consent answers go to `store`, started with `cfg`.
+pub(crate) fn start_boxed(
+    adapters: Vec<Arc<dyn AgentAdapter>>,
+    store: Box<dyn ConsentStore>,
+    hook_socket: Option<PathBuf>,
+    procs: Box<dyn ProcessLookup>,
+    cfg: AgentHostConfig,
+) -> Host {
     let (tx, rx) = unbounded();
     let host = AgentHost::start(
         adapters,
-        Box::new(store.clone()),
+        store,
         hook_socket,
         Arc::new(ChanSink(tx)),
         procs,

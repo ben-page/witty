@@ -2,7 +2,7 @@ use std::fs;
 
 use jetty_agents::{AgentCmd, CLAUDE_CODE_ID};
 use jetty_core::{AdapterId, AgentIntegration, ConsentChoiceCore};
-use jetty_core::{AgentEvent, ConsentState, ConsentStore};
+use jetty_core::{AgentEvent, ConsentState, ConsentStore, StoreError};
 
 use crate::scripted::*;
 use crate::support::*;
@@ -211,6 +211,27 @@ fn not_now_after_a_failed_add_stays_quiet() {
     assert_eq!(store.items(), Vec::new());
 }
 
+/// A "Not now" with no question pending (a second window answering after a failed Add) still
+/// stops questions for the run.
+#[test]
+fn a_stale_not_now_after_a_failed_add_stays_quiet() {
+    let fx = fixture();
+    let store = MemStore::default();
+    fs::write(fx.settings(), b"{ \"hooks\": not json").unwrap();
+    let mut h = fx.start(&store, None, procs("claude"));
+    h.ask_consent(1);
+    h.send(add(AdapterId::new(CLAUDE_CODE_ID).unwrap()));
+    h.expect("a Notice", is_notice);
+    h.send(AgentCmd::Consent {
+        adapter: AdapterId::new(CLAUDE_CODE_ID).unwrap(),
+        choice: ConsentChoiceCore::NotNow,
+    });
+    h.claude_in(2);
+    let seen = h.barrier();
+    assert!(!seen.iter().any(is_consent_needed), "{seen:?}");
+    assert_eq!(store.items(), Vec::new());
+}
+
 /// The failed Add of a panicking adapter is asked again too, and the question is pending once:
 /// a second Add without a new question writes nothing.
 #[test]
@@ -240,4 +261,52 @@ fn a_panicking_apply_is_asked_again() {
 fn the_memory_consent_store_meets_the_store_contract() {
     use jetty_core::conformance::{Retention, consent_store_conformance};
     consent_store_conformance(MemStore::default, Retention::Keeps);
+}
+
+/// Refuses every save as a store file from a newer build refuses it.
+struct NewerStore;
+
+impl ConsentStore for NewerStore {
+    fn load(&self) -> Result<Vec<(AdapterId, ConsentState)>, StoreError> {
+        Ok(Vec::new())
+    }
+    fn save(&self, _: &[(AdapterId, ConsentState)]) -> Result<(), StoreError> {
+        Err(StoreError::Newer {
+            path: "consent.json".into(),
+            found: 9,
+            supported: 1,
+        })
+    }
+}
+
+/// A Never the store refuses to keep tells the user it may be asked again after a restart; a
+/// Not now, which never saves, says nothing.
+#[test]
+fn a_never_that_cannot_be_saved_gives_a_notice() {
+    let fx = fixture();
+    let mut h = fx.start_storing(Box::new(NewerStore), procs("claude"));
+    h.ask_consent(1);
+    h.send(AgentCmd::Consent {
+        adapter: AdapterId::new(CLAUDE_CODE_ID).unwrap(),
+        choice: ConsentChoiceCore::NotNow,
+    });
+    let seen = h.barrier();
+    assert!(!seen.iter().any(is_notice), "{seen:?}");
+
+    h.send(AgentCmd::Consent {
+        adapter: AdapterId::new(CLAUDE_CODE_ID).unwrap(),
+        choice: ConsentChoiceCore::Never,
+    });
+    let seen = h.barrier();
+    let refused = StoreError::Newer {
+        path: "consent.json".into(),
+        found: 9,
+        supported: 1,
+    }
+    .to_string();
+    assert!(
+        matches!(seen.as_slice(), [AgentEvent::Notice(n)]
+            if n.contains("Claude Code") && n.contains(&refused)),
+        "{seen:?}"
+    );
 }

@@ -643,7 +643,8 @@ impl HostThread {
 
     /// The user's answer to the consent question about `id`. `Add` is honoured only as the
     /// answer to a question asked in this run and not yet answered; "Not now" and "Never" only
-    /// ever ask less, so they count either way.
+    /// ever ask less, so they count either way. A "Never" the store cannot save holds for this
+    /// run only, and a Notice says so.
     fn on_consent(&mut self, id: &AdapterId, choice: ConsentChoiceCore) {
         if !self.consent.answer(id) && choice == ConsentChoiceCore::Add {
             tracing::warn!(adapter = %id, "Add with no consent question pending ignored");
@@ -651,7 +652,19 @@ impl HostThread {
         }
         match choice {
             ConsentChoiceCore::NotNow => self.consent.not_now(id),
-            ConsentChoiceCore::Never => self.consent.remember(id, ConsentState::Never),
+            ConsentChoiceCore::Never => {
+                if let Err(e) = self.consent.remember(id, ConsentState::Never) {
+                    let name = self
+                        .adapters
+                        .iter()
+                        .find(|a| a.id == *id)
+                        .map_or_else(|| id.to_string(), |a| a.name.clone());
+                    self.sink.event(AgentEvent::Notice(format!(
+                        "Could not save your answer for {name}; Jetty may ask again after the \
+                         server restarts: {e}"
+                    )));
+                }
+            }
             ConsentChoiceCore::Add => {
                 let Some(adapter) = self.adapters.iter().find(|a| a.id == *id).cloned() else {
                     tracing::warn!(adapter = %id, "consent for an unknown adapter ignored");
