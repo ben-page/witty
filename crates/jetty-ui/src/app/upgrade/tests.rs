@@ -1578,7 +1578,7 @@ fn an_old_window_told_window_closed_under_the_overlay_exits_without_a_launch_or_
         !commands.contains(&egui::ViewportCommand::CancelClose),
         "nothing holds the close"
     );
-    app.exit_within(Duration::from_secs(5));
+    app.exit_within(Duration::from_secs(5), Duration::from_secs(5));
     assert!(!app.dialog.is_open(), "no confirmation");
     assert_eq!(*opened.lock().unwrap(), [], "no window opened");
     assert_eq!(*asked.lock().unwrap(), [], "no connect, so no server start");

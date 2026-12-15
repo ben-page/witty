@@ -9,7 +9,7 @@ use std::sync::{Arc, Mutex};
 use crossbeam_channel::{Receiver, Sender, unbounded};
 use jetty_protocol::{AttachTo, ClientMsg, ServerMsg};
 
-use super::threads::handle;
+use super::threads::{Out, handle};
 use super::{Close, ConnState, Connection, Incoming, Repaint, Shared, lock};
 
 /// The test end of [`Connection::pair`]: plays the server's reader and
@@ -20,7 +20,7 @@ use super::{Close, ConnState, Connection, Incoming, Repaint, Shared, lock};
 pub struct Peer {
     shared: Arc<Shared>,
     to_window: Sender<Incoming>,
-    from_window: Receiver<ClientMsg>,
+    from_window: Receiver<Out>,
     repaint: Arc<Repaint>,
 }
 
@@ -65,10 +65,17 @@ impl Peer {
         self.repaint.call();
     }
 
-    /// What the window sent since the last call, in order.
+    /// What the window sent since the last call, in order: the messages
+    /// only (a pair's flush queues no marker).
     #[doc(hidden)]
     pub fn sent(&self) -> Vec<ClientMsg> {
-        self.from_window.try_iter().collect()
+        self.from_window
+            .try_iter()
+            .filter_map(|out| match out {
+                Out::Msg(msg) => Some(msg),
+                Out::Flush(_) => None,
+            })
+            .collect()
     }
 }
 
@@ -79,7 +86,8 @@ impl Close for Peer {
 impl Connection {
     /// A connection over an in-memory pair, connecting (call
     /// [`Peer::ready`]), with no thread and no wait: the window's side is
-    /// this `Connection`, the server's is the [`Peer`]. Tests and the
+    /// this `Connection`, the server's is the [`Peer`]. It has no writer, so
+    /// its [`Connection::flush`] is `true` at once. Tests and the
     /// benches' headless window (`ClientApp::headless`) run over one.
     pub(crate) fn pair() -> (Self, Peer) {
         let (out, from_window) = unbounded();
@@ -98,6 +106,7 @@ impl Connection {
             server_pid: None,
             shared,
             out,
+            writer: false,
             incoming,
             repaint,
             attach: AttachTo::Default,

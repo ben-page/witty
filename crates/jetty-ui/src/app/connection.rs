@@ -4,7 +4,7 @@
 
 use std::sync::Arc;
 use std::thread;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use crossbeam_channel::Receiver;
 use jetty_protocol::{AttachTo, ClientEnv, LaunchSpec, OverviewRequest};
@@ -15,6 +15,11 @@ use crate::conn::{
 };
 use crate::latency::FrameStamps;
 use crate::overview::overlay::OverviewState;
+
+/// How long a closing window waits for its writer to write what it queued last (its `Detach`, a `Reveal`) before
+/// the process exits ([`Connection::flush`], #127). A local socket's write takes microseconds; the bound only keeps a
+/// stalled server from holding the exit.
+pub(super) const WRITE_EXIT_WAIT: Duration = Duration::from_millis(500);
 
 /// The connection's lifecycle as the app sees it.
 pub(super) enum Server {

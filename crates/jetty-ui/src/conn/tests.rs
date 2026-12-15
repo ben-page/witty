@@ -751,3 +751,17 @@ fn close_wakes_a_blocked_reader() {
     server.until_released();
     assert_eq!(server.recvs(), 2, "the Welcome's receive and the woken one");
 }
+
+impl Connection {
+    /// A Ready connection over a [`Fake`] whose sends after the handshake's (`Hello`, `Attach`) wait at a [`Gate`],
+    /// so what it queues is never written; and what opens the gate. For a test of a window's exit, which waits on
+    /// the writer.
+    pub(crate) fn stuck_writer_for_test() -> (Connection, impl FnOnce()) {
+        let (mut fake, _server) = scripted(vec![Ok(welcome())]);
+        let gate = Arc::new(Gate::default());
+        fake.send_gate = Some((2, Arc::clone(&gate)));
+        let (c, woken) = open(fake);
+        woken.wait_for(&c, "Ready", |s| *s == ConnState::Ready);
+        (c, move || gate.open())
+    }
+}

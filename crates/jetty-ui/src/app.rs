@@ -597,19 +597,30 @@ impl eframe::App for ClientApp {
     }
 
     fn on_exit(&mut self) {
-        self.exit_within(windows::LAUNCH_EXIT_WAIT);
+        self.exit_within(connection::WRITE_EXIT_WAIT, windows::LAUNCH_EXIT_WAIT);
     }
 }
 
 impl ClientApp {
-    /// `on_exit`, waiting at most `launch_wait` for the launches the link worker holds. The server hears first that
-    /// the window goes, so the wait delays no `Detach`; then the windows this one asked for open, oldest first.
-    fn exit_within(&mut self, launch_wait: std::time::Duration) {
+    /// `on_exit`, waiting at most `write_wait` for the connection's writer to write what the window queued last
+    /// (its `Detach`), then at most `launch_wait` for the launches the link worker holds. The server hears first that
+    /// the window goes, so the launches' wait delays no `Detach`; then the windows this one asked for open, oldest
+    /// first.
+    fn exit_within(&mut self, write_wait: std::time::Duration, launch_wait: std::time::Duration) {
         // Closing the window leaves the open dialog unanswered: a consent
         // dialog answers Not now.
         self.close_dialog();
         if self.life.detach() {
             self.send(ClientMsg::Detach);
+        }
+        // The process's exit would end the writer before it wrote them (#127).
+        if let Some(conn) = self.server.conn()
+            && !conn.flush(write_wait)
+        {
+            tracing::debug!(
+                ?write_wait,
+                "the last messages were not written before the exit"
+            );
         }
         self.flush_launches(launch_wait);
     }

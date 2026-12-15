@@ -1,8 +1,10 @@
-//! The window's connection lifecycle: what a failure says, and a connection cut before `Welcome`.
+//! The window's connection lifecycle: what a failure says, a connection cut before `Welcome`, and the exit's wait
+//! for the last messages.
 
 use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
-use jetty_protocol::{AttachTo, PROTO_VERSION};
+use jetty_protocol::{AttachTo, ClientMsg, PROTO_VERSION};
 
 use super::super::test_support::connects_to;
 use super::*;
@@ -97,4 +99,39 @@ fn a_connection_that_ends_after_welcome_is_not_tried_again() {
             BannerAction::Reconnect
         ))
     );
+}
+
+// The exit's wait for the last messages (#127).
+
+/// The upper bound of a wait that should end well before it.
+const LIVENESS: Duration = Duration::from_secs(10);
+
+#[test]
+fn an_exit_waits_up_to_its_bound_for_the_last_messages() {
+    let mut app = ClientApp::for_test();
+    let (conn, open_gate) = Connection::stuck_writer_for_test();
+    app.server = Server::Live(conn);
+    let start = Instant::now();
+    app.exit_within(Duration::from_millis(200), Duration::ZERO);
+    let took = start.elapsed();
+    open_gate();
+    assert!(
+        took >= Duration::from_millis(200),
+        "the exit waited for the writer: {took:?}"
+    );
+    assert!(took < LIVENESS, "the wait is bounded: {took:?}");
+}
+
+/// A pair has no writer: the exit does not wait on it.
+#[test]
+fn an_exit_over_a_pair_does_not_wait() {
+    let mut app = ClientApp::for_test();
+    let start = Instant::now();
+    app.exit_within(LIVENESS, Duration::ZERO);
+    assert!(
+        start.elapsed() < Duration::from_secs(5),
+        "{:?}",
+        start.elapsed()
+    );
+    assert!(app.take_sent().contains(&ClientMsg::Detach));
 }

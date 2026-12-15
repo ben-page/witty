@@ -106,7 +106,7 @@ fn the_exit_tells_the_server_before_it_waits_for_launches() {
         }
         sent.contains(&ClientMsg::Detach) && worker.run_next()
     });
-    app.exit_within(Duration::from_secs(30));
+    app.exit_within(Duration::from_secs(30), Duration::from_secs(30));
     assert_eq!(
         launches(&opened),
         [(ws(3), Some("tok".to_owned()))],

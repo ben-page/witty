@@ -1,6 +1,6 @@
 //! The connection's two threads: the reader (the handshake, then every
 //! message until the end, which it sends in-band) and the writer (the queued
-//! messages, once the reader hands it the sending half).
+//! messages and flush markers, once the reader hands it the sending half).
 
 use std::io;
 use std::sync::Arc;
@@ -13,6 +13,13 @@ use jetty_protocol::{ClientMsg, SUPPORTED_PROTOS, ServerMsg, validate_server_msg
 use super::transport::{RecvHalf, SendHalf};
 use super::{Close, ConnState, Incoming, Repaint, Shared, lock};
 use crate::latency::FrameStamps;
+
+/// What the writer's queue carries: a message for the server, or a flush marker, which the writer answers once it
+/// reaches it, so after every message queued before it is written ([`Connection::flush`](super::Connection::flush)).
+pub(super) enum Out {
+    Msg(ClientMsg),
+    Flush(Sender<()>),
+}
 
 /// What the reader does after handling one message.
 pub(super) enum Next {
@@ -249,21 +256,34 @@ pub(super) fn handle(msg: ServerMsg, shared: &Shared, incoming: &Sender<Incoming
 /// handed it over (`welcomed`), so it writes nothing before; a handshake that
 /// failed, or a connection dropped first, drops the half unsent and the
 /// writer returns.
+///
+/// A flush marker is answered when the writer reaches it, so only once it
+/// holds the sending half and has written every message queued before it.
+/// A writer that returns drops the markers still queued, which answers their
+/// flushes `false` at once.
 pub(super) fn write_loop<S: SendHalf>(
     shared: &Shared,
     welcomed: &Receiver<S>,
-    outgoing: &Receiver<ClientMsg>,
+    outgoing: &Receiver<Out>,
 ) {
     let Ok(mut tx) = welcomed.recv() else {
         return;
     };
-    for msg in outgoing {
+    for out in outgoing {
         if !shared.live() {
             return;
         }
-        if let Err(e) = tx.send(&msg) {
-            tracing::debug!(error = %e, "connection write failed");
-            return;
+        match out {
+            Out::Msg(msg) => {
+                if let Err(e) = tx.send(&msg) {
+                    tracing::debug!(error = %e, "connection write failed");
+                    return;
+                }
+            }
+            // A flush that gave up waiting has let go of its end: nothing to answer.
+            Out::Flush(done) => {
+                let _ = done.send(());
+            }
         }
     }
 }

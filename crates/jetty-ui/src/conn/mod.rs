@@ -15,6 +15,17 @@
 //! queue grow; input is small and the server is the user's own process, so
 //! this is accepted over dropping keystrokes.
 //!
+//! # The flush
+//!
+//! The writer's queue carries messages and flush markers (`Out`).
+//! [`Connection::flush`] queues a marker and waits, up to its bound, for the
+//! writer to reach it: once it does, every message queued before it is
+//! written. A closing window flushes after its `Detach`, so its last messages
+//! reach the socket before the process exits (#127). A writer that is gone
+//! drops the markers with its queue, so a flush over a connection with no
+//! writer is `false` at once; a pair has no writer to wait for, and its flush
+//! is `true` at once.
+//!
 //! Each thread owns one half of the `Transport`: the reader the receiving
 //! half (and the sending half for the handshake), the writer the sending half
 //! once the handshake succeeded. So a send goes out while the reader is
@@ -86,7 +97,7 @@ pub(crate) use server_process::STOP_GRACE;
 use server_process::ServerProcess;
 pub use server_process::StopError;
 use shared::lock;
-use threads::{Ends, read_loop, write_loop};
+use threads::{Ends, Out, read_loop, write_loop};
 pub(crate) use transport::{Close, SocketTransport, Transport};
 
 /// Where the connection stands.
@@ -145,7 +156,11 @@ pub struct Connection {
     /// The server's pid, as pinned at connect (a test sets it without a process).
     server_pid: Option<u32>,
     shared: Arc<Shared>,
-    out: Sender<ClientMsg>,
+    /// The writer's queue: messages and flush markers.
+    out: Sender<Out>,
+    /// Whether a writer thread drains `out`; a pair's queue is read by its
+    /// [`Peer`], so a flush has nothing to wait for.
+    writer: bool,
     incoming: Receiver<Incoming>,
     repaint: Arc<Repaint>,
     /// What `Attach` asked for.
@@ -216,7 +231,7 @@ impl Connection {
     ) -> Result<Self, UiError> {
         let (rx, tx, close) = transport.split();
         let shared = Arc::new(Shared::new());
-        let (out, out_rx) = unbounded::<ClientMsg>();
+        let (out, out_rx) = unbounded::<Out>();
         let (in_tx, incoming) = unbounded::<Incoming>();
         // The reader hands the sending half over once the handshake succeeded; it drops it unsent when it did not.
         let (welcomed_tx, welcomed_rx) = bounded::<T::Tx>(1);
@@ -255,6 +270,7 @@ impl Connection {
             server_pid: None,
             shared,
             out,
+            writer: true,
             incoming,
             repaint,
             attach,
@@ -288,7 +304,24 @@ impl Connection {
     /// connecting or ready the message is dropped. Returns whether it was
     /// queued.
     pub fn send(&self, msg: ClientMsg) -> bool {
-        self.shared.live() && self.out.send(msg).is_ok()
+        self.shared.live() && self.out.send(Out::Msg(msg)).is_ok()
+    }
+
+    /// Waits, up to `bound`, until every message queued before the call is
+    /// written: `true` once it is. `false` when `bound` passes first, or at
+    /// once when the writer is gone (the connection ended, or its handshake
+    /// failed): the marker's sender drops with the writer's queue. A pair
+    /// ([`Self::pair`]) has no writer, and its flush is `true` at once.
+    /// Blocks: the window calls it only as it exits, after its last frame.
+    pub(crate) fn flush(&self, bound: Duration) -> bool {
+        if !self.writer {
+            return true;
+        }
+        let (done_tx, done) = bounded(1);
+        if self.out.send(Out::Flush(done_tx)).is_err() {
+            return false;
+        }
+        done.recv_timeout(bound).is_ok()
     }
 
     /// Stops the server this connection reached (used when it is an older,
