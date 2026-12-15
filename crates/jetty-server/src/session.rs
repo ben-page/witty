@@ -376,13 +376,12 @@ impl Session {
 
     /// Terminal `t` exited and the router dropped its handle: forgets it, so
     /// `panicked` does not grow. It is no longer visible or pending either,
-    /// so a report of a panic cannot follow the exit.
+    /// so a report of a panic cannot follow the exit. A query handed over
+    /// before the exit, panicked or not, is answered empty: it is never
+    /// stepped on the exited terminal's state, so a panic in a step cannot
+    /// put `t` back in `panicked` for good (#341).
     fn forget(&mut self, t: TerminalId) {
-        // A query handed over before the exit holds the terminal's state: it
-        // must not read what the session stopped reading.
-        if self.panicked.contains(&t) {
-            self.queries.drop_states_of(t);
-        }
+        self.queries.drop_states_of(t);
         self.panicked.retain(|p| *p != t);
         self.visible.retain(|v| v.id != t);
         self.pending.retain(|p| *p != t);
