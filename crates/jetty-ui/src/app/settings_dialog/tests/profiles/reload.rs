@@ -165,6 +165,56 @@ fn a_reload_that_removes_the_open_profile_returns_to_the_list() {
     assert_eq!(names(&mut app), ["Shell", "Notes", "Box"]);
 }
 
+/// Reloads `base()` with an error in `[keys]`, which locks the profile table.
+fn reload_locked(app: &mut ClientApp) {
+    app.feed_settings().send(FileRead::Reload(Loaded::new(
+        base(),
+        vec![load_error(3, "keys", "keys is broken")],
+    )));
+    app.reload_settings();
+}
+
+#[test]
+fn a_locked_reload_keeps_the_open_profile_s_page() {
+    let mut app = page_app(base(), "Notes");
+    let d = the_dialog(&mut app);
+    let notes = d.profile_page.expect("Notes's page");
+    d.draft.add_profile();
+    reload_locked(&mut app);
+    let d = the_dialog(&mut app);
+    assert_ne!(d.profile_page, Some(notes), "the rows have new ids");
+    let page = d.profile_page.expect("the page stays open");
+    assert_eq!(
+        d.draft.profiles().was(page).map(|p| p.name.as_str()),
+        Some("Notes")
+    );
+    let out = frame(&mut app);
+    assert!(in_pane(&app, &out, BACK), "Notes's page");
+    assert!(in_pane(&app, &out, KEYS_ERROR), "read-only");
+    text(&out, "Notes");
+    // The page's name is the file's: a rename made before the reload is gone.
+    let mut app = page_app(base(), "Notes");
+    let d = the_dialog(&mut app);
+    let id = d.profile_page.expect("Notes's page");
+    let mut renamed = d.draft.profiles().list()[1].clone();
+    renamed.name = "Work".into();
+    assert!(d.draft.set_profile(id, renamed));
+    reload_locked(&mut app);
+    let out = frame(&mut app);
+    assert!(in_pane(&app, &out, BACK), "still a page");
+    text(&out, "Notes");
+    assert_eq!(names(&mut app), ["Shell", "Notes", "Box"]);
+    // A page of a profile added in the dialog has no file name: the list.
+    let mut app = profiles_app(base());
+    let d = the_dialog(&mut app);
+    d.profile_page = Some(d.draft.add_profile());
+    reload_locked(&mut app);
+    assert_eq!(the_dialog(&mut app).profile_page, None);
+    let out = frame(&mut app);
+    assert!(in_pane(&app, &out, KEYS_ERROR), "the list's line");
+    assert!(!in_pane(&app, &out, BACK), "not a page");
+}
+
 #[test]
 fn a_reload_clash_shows_its_note() {
     let note = "config.toml changed \"Box\"; your changes to it were undone.";

@@ -1,9 +1,35 @@
 //! What the dialog holds for the profile rows: their typed fields, the page of
-//! one, and the problem that holds Save back.
+//! one, the problem that holds Save back, the re-check of the texts, and the
+//! rebase onto a reload that keeps the open page.
+
+use jetty_config::Settings;
 
 use super::SettingsDialog;
+use crate::settings_dialog::locked::LockedBy;
 
 impl SettingsDialog {
+    /// Rebases the draft onto a reload (see [`Draft::rebase`](crate::settings_dialog::draft::Draft::rebase))
+    /// and forgets what the dialog held for rows now gone. A locked reload
+    /// gives the rows new ids, which would close the open profile's page: it
+    /// reopens the page of the row whose file name (`was`) is the closed
+    /// page's. A row added in the dialog has none, so the list shows.
+    pub(super) fn rebase(&mut self, base: Settings, locked: Option<LockedBy>) {
+        let was = self
+            .profile_page
+            .and_then(|id| self.draft.profiles().was(id))
+            .map(|p| p.name.clone());
+        self.draft.rebase(base, locked);
+        self.forget_gone_rows();
+        if self.profile_page.is_some() {
+            return;
+        }
+        let Some(was) = was else { return };
+        let profiles = self.draft.profiles();
+        self.profile_page = (0..profiles.list().len())
+            .filter_map(|i| profiles.id_at(i))
+            .find(|&id| profiles.was(id).is_some_and(|p| p.name == was));
+    }
+
     /// Forgets what the dialog holds for profile rows the draft no longer
     /// has: their typed fields, and the page of one.
     pub(super) fn forget_gone_rows(&mut self) {

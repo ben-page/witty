@@ -21,7 +21,7 @@
 //! own rule, `profiles_page` the Profiles page: the list, and a
 //! profile's own page, `profile_page` that page's fields, `profile_rows` what the
 //! dialog holds for the profile rows (forgotten with a row, the problem that
-//! holds Save back), and `row_look` the dot and label column the pages' rows
+//! holds Save back, the re-check of the texts, the rebase onto a reload), and `row_look` the dot and label column the pages' rows
 //! share.
 
 use jetty_config::{Category, Entry, Settings, entry};
@@ -343,8 +343,7 @@ impl ClientApp {
                 d.draft.base().font.size_px,
                 held.font.size_px,
             );
-            d.draft.rebase(held.clone(), LockedBy::of(errors));
-            d.forget_gone_rows();
+            d.rebase(held.clone(), LockedBy::of(errors));
             // A failed Save's error is as stale as the banner.
             d.error = None;
             Some(d.preview())
