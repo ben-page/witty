@@ -237,11 +237,14 @@ fn by_desktop_id(id: &str) -> Option<&'static Editor> {
 /// Decides how to open `file` at `line` and `col`.
 ///
 /// A `Template` replaces `{file}`, `{line}` and `{col}` in each word of the command line, after splitting it, so a
-/// path with spaces stays one argument; a missing line or column is 1. A template that fills its program word or
-/// is a shell running a command string (`sh -c …`) plans [`OpenPlan::Desktop`]: the config refuses the same templates
-/// (`editor_template_is_valid`). Its program runs in a tab if the table knows it as a terminal editor, else detached;
-/// a `TemplateInTab` always runs in a tab, and never moves a terminal editor out of one. `Auto` tries `$VISUAL`, then `$EDITOR` (an unknown one runs in a
-/// tab, with the file only), then the desktop's text app if the table knows it, else [`OpenPlan::Desktop`].
+/// path with spaces stays one argument; a missing line or column is 1. A template the config refuses plans
+/// [`OpenPlan::Desktop`] ([`editor_template_is_valid`]): one whose program word holds a placeholder, one that is a
+/// shell running a command string (`sh -c …`), one with an empty program word, and one with no `{file}`.
+///
+/// A `Template`'s program runs in a tab if the table knows it as a terminal editor, else detached. A `TemplateInTab`
+/// always runs in a tab, and never moves a terminal editor out of one. `Auto` tries `$VISUAL`, then `$EDITOR` (an
+/// unknown one runs in a tab, with the file only), then the desktop's text app if the table knows it, else
+/// [`OpenPlan::Desktop`].
 #[must_use]
 pub fn plan_open(
     setting: EditorSetting<'_>,
@@ -283,6 +286,7 @@ fn from_template(
     if !editor_template_is_valid(template) {
         return OpenPlan::Desktop;
     }
+    // A valid template has split already, so this second split can't fail.
     let Some(words) = split_command_line(template) else {
         return OpenPlan::Desktop;
     };
