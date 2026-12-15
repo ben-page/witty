@@ -28,8 +28,13 @@ ports.
     saves it on a short-lived thread (`save_client_state`, `crates/jetty-ui/src/app/client_state.rs`).
   - `FileReader` (`jetty-preview`): checks and sniffs a link's file. Adapter: `jetty_preview::LocalFiles`. Called
     only on the window's link worker (`crates/jetty-ui/src/app/link_worker.rs`): a hover's check on its `jetty-links`
-    thread; an open, its re-check of the file and its `Desktop` calls (opening files, addresses and the user guides;
-    adapter `jetty_platform::XdgDesktop`) on its `jetty-open` thread, so an open never waits behind a file check.
+    thread, with the hover's `Desktop` queries (the type's `default_app`, its `file_type` for the pill's desktop
+    verdict, and the login shell's editor); an open, its re-check of the file and its `Desktop` calls (opening files,
+    addresses and the user guides; adapter `jetty_platform::XdgDesktop`) on its `jetty-open` thread, so an open never
+    waits behind a file check. Bound: a pill's desktop verdict takes the type's default app from a cache kept for
+    `APPS_TTL` (30 s), so after the default app changes a pill can stay refused for up to 30 s; the click asks the
+    desktop afresh. Bound: the click's re-check runs on `jetty-open`'s own cache, so it does not refresh the hover's
+    cached facts, which stand for up to `FACTS_TTL` (2 s).
   - `OpenWindow` (`crates/jetty-ui/src/app/options.rs`): starts a new client process for a window. Adapter:
     `open_window` (`apps/client/src/window_launch.rs`). It blocks (a stat and a fork/exec), so the window calls it on
     its link worker's `jetty-launch` thread (`Job::Launch`), and its outcome comes back as a reply on the worker's one
@@ -113,4 +118,5 @@ ports.
   never waits behind the login-shell query that `jetty-links` runs at start or behind a file check. Jobs on the two
   threads are not ordered against each other: a relaunch can overtake an open or a screenshot save still waiting on
   `jetty-links`, and its `exec` ends the window before they run." Why: an open waited behind a hover's file check
-  stuck on a hung mount; opens now run on a third thread, `jetty-open`.
+  stuck on a hung mount; opens now run on a third thread, `jetty-open`, with a cache of their own, and the
+  `FileReader` item names the hover's `Desktop` queries and the limits of the two caches.
