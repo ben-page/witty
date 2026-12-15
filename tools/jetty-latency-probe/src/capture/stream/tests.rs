@@ -171,20 +171,25 @@ fn a_zero_size_format_fails_at_once() {
     let (mut queue, ready) = negotiate(&format_pod(VideoFormat::BGRx, Some((0, 0))));
     assert!(matches!(
         ready.try_recv().unwrap(),
-        Err(e) if matches!(*e, SourceError::BadFormat(_))
+        Err(e) if matches!(*e, SourceError::BadFormat("its size is zero"))
     ));
     assert!(matches!(
         queue.next_frame(Duration::ZERO),
-        Err(crate::probe::ProbeError::Source(e)) if matches!(*e, SourceError::BadFormat(_))
+        Err(crate::probe::ProbeError::Source(e))
+            if matches!(*e, SourceError::BadFormat("its size is zero"))
     ));
 }
 
 #[test]
 fn an_unparsable_format_fails_at_once() {
-    let (_queue, ready) = negotiate(&format_pod(VideoFormat::BGRx, None));
+    // Not an object at all: `parse_format` rejects it.
+    let pod = PodSerializer::serialize(std::io::Cursor::new(Vec::new()), &Value::Int(7))
+        .map(|(cursor, _)| cursor.into_inner())
+        .unwrap();
+    let (_queue, ready) = negotiate(&pod);
     assert!(matches!(
         ready.try_recv().unwrap(),
-        Err(e) if matches!(*e, SourceError::BadFormat(_))
+        Err(e) if matches!(*e, SourceError::BadFormat("it could not be parsed"))
     ));
 }
 

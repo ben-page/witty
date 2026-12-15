@@ -112,8 +112,8 @@ impl FrameQueue {
     ///
     /// The compositor sends frames only when the screen changes, so on an
     /// idle screen nothing is queued; the newest frame seen earlier is still
-    /// what is on screen, and it is returned (sharing its pixels) (with its original
-    /// `captured_at`). That is the one case where the same image can be
+    /// what is on screen, and it is returned, sharing its pixels and keeping its
+    /// original `captured_at`. That is the one case where the same image can be
     /// returned twice.
     pub(super) fn current(&mut self, timeout: Duration) -> Result<Frame, ProbeError> {
         self.check_failed()?;
