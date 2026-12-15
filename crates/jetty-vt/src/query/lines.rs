@@ -66,16 +66,9 @@ impl<'a> Lines<'a> {
         let row = row.clamp(self.top(), self.bottom());
         let top = self.top().max(row.saturating_sub(reach));
         let bottom = self.bottom().min(row.saturating_add(reach));
-        let wraps = |row: i64| self.row(row).is_some_and(Row::wraps);
-        let mut start = row;
-        while start > top && wraps(start - 1) {
-            start -= 1;
-        }
-        let mut end = row;
-        while end < bottom && wraps(end) {
-            end += 1;
-        }
-        start..=end
+        wrap_walk(row, top, bottom, |row| {
+            self.row(row).is_some_and(Row::wraps)
+        })
     }
 
     /// The text cells from `from` to `to`, both included, row by row. A `from` on a spacer starts at its wide
@@ -212,6 +205,25 @@ impl DoubleEndedIterator for TextCells<'_> {
         }
     }
 }
+/// The rows of the logical line through `row`, none above `top` or below `bottom`: the walk follows each row that
+/// `wraps` (row `r` wraps into `r + 1`) away from `row`, so it asks about at most `bottom - top` rows.
+fn wrap_walk(
+    row: i64,
+    top: i64,
+    bottom: i64,
+    mut wraps: impl FnMut(i64) -> bool,
+) -> RangeInclusive<i64> {
+    let mut start = row;
+    while start > top && wraps(start - 1) {
+        start -= 1;
+    }
+    let mut end = row;
+    while end < bottom && wraps(end) {
+        end += 1;
+    }
+    start..=end
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -229,6 +241,20 @@ mod tests {
         cells
             .map(|c| (c.point, c.last, c.ch, c.marks.to_owned()))
             .collect()
+    }
+
+    #[test]
+    fn the_wrap_walk_visits_at_most_its_reach() {
+        let mut calls = 0_u32;
+        let walked = wrap_walk(0, -16, 16, |row| {
+            calls += 1;
+            (-1_000_000..=1_000_000).contains(&row)
+        });
+        assert_eq!(walked, -16..=16);
+        assert!(
+            calls <= 34,
+            "{calls} rows asked about; the reach is 16 each way"
+        );
     }
 
     #[test]

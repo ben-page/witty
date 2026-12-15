@@ -5,7 +5,11 @@ use crate::event::Discard;
 use crate::grid::Links;
 
 fn uri_at(t: &Terminal, col: u16) -> Option<String> {
-    let at = t.position_at(Point { row: 0, col })?;
+    uri_on(t, 0, col)
+}
+
+fn uri_on(t: &Terminal, row: i64, col: u16) -> Option<String> {
+    let at = t.position_at(Point { row, col })?;
     let link = t.link_at(at).ok()??;
     Some(link.uri.to_owned())
 }
@@ -125,4 +129,79 @@ fn a_resize_while_scrolled_back_leaves_the_view_costing_no_lookup() {
         "a reflow locates the view's top text again"
     );
     terminal.state.viewport.check_anchor(terminal.grid());
+}
+
+#[test]
+fn distinct_links_are_collected() {
+    const COLS: u16 = 80;
+    const ROWS: u16 = 24;
+    const SCROLLBACK: usize = 1_000;
+    let mut config = Config::new(Size::new(COLS, ROWS));
+    config.scrollback = SCROLLBACK;
+    let mut t = Terminal::new(config);
+    let mut chunk = Vec::new();
+    for batch in 0..100 {
+        chunk.clear();
+        for line in 0..1_000 {
+            let n = batch * 1_000 + line;
+            chunk.extend_from_slice(
+                format!("\x1b]8;;https://example.com/{n}\x1b\\line {n}\x1b]8;;\x1b\\\r\n")
+                    .as_bytes(),
+            );
+        }
+        t.feed(&chunk, Instant::now(), &mut Vec::new());
+    }
+    // Bound on the styles: a collection runs once the table passes its trigger, max(COLLECT_FLOOR, 2 * live,
+    // live + walked / WALK_PER_STYLE) as of the last collection, and the pen that crosses it is interned first, so
+    // the table holds at most that + 1. Every live style is referenced by a held cell or by a pen (each screen's
+    // pen and erase style, live and saved: 8), plus the default: live <= cells + 8 + 1, and a collection walks
+    // the cells and the pens. Without collection the table would hold all 100 000 links' styles.
+    // The link table collects (with the styles) once its bytes pass max(4 MiB, 2 * held), and when the styles
+    // do. 100 000 short URIs are under the byte floor, so here the styles' trigger collected the links: the
+    // table is seen below the 100 000 interned, and a forced collection leaves only the links a held cell uses.
+    let cells = (SCROLLBACK + usize::from(ROWS)) * usize::from(COLS);
+    let live = cells + 8 + 1;
+    let walked = cells + 8;
+    let bound = crate::grid::COLLECT_FLOOR
+        .max(2 * live)
+        .max(live + walked / Styles::WALK_PER_STYLE)
+        + 1;
+    let held = t.styles().len();
+    assert!(held <= bound, "{held} styles held, bound {bound}");
+    assert!(
+        held < 100_000,
+        "{held} styles held: they were not collected"
+    );
+    let links = t.state.links.len();
+    assert!(
+        links < 100_000,
+        "{links} links held: the link table did not collect on its own"
+    );
+    ops::sgr::collect(&mut t.state);
+    let kept = t.state.links.len();
+    let most = SCROLLBACK + usize::from(ROWS) + 8;
+    assert!(
+        kept <= most,
+        "{kept} links held after a collection, at most {most} are in use"
+    );
+    let oldest = -i64::try_from(t.grid().history().len()).unwrap_or(0);
+    let text: String = t
+        .grid()
+        .history()
+        .get(0)
+        .expect("history is full")
+        .cells()
+        .iter()
+        .map(|c| c.ch())
+        .collect();
+    let n = text.trim().strip_prefix("line ").expect("a line of output");
+    assert_eq!(
+        uri_on(&t, oldest, 0),
+        Some(format!("https://example.com/{n}")),
+        "the oldest held row keeps its link"
+    );
+    assert_eq!(
+        uri_on(&t, i64::from(ROWS) - 2, 0).as_deref(),
+        Some("https://example.com/99999")
+    );
 }

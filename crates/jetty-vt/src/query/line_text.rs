@@ -134,3 +134,15 @@ fn cut(out: &mut LineText, offset: usize, max_bytes: usize) -> usize {
     }
     offset.clamp(low, high) - low
 }
+
+#[cfg(test)]
+mod tests {
+    use super::row_window;
+
+    #[test]
+    fn row_window_of_zero_rows_is_the_row() {
+        assert_eq!(row_window(0, 99, 50, 0), (50, 50));
+        assert_eq!(row_window(0, 99, 0, 0), (0, 0));
+        assert_eq!(row_window(5, 5, 5, 0), (5, 5));
+    }
+}

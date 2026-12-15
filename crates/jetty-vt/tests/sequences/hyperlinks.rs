@@ -218,58 +218,6 @@ fn a_uri_over_4096_bytes_is_dropped() {
 }
 
 #[test]
-fn distinct_links_are_collected() {
-    const COLS: u16 = 80;
-    const ROWS: u16 = 24;
-    const SCROLLBACK: usize = 1_000;
-    let mut t = with_scrollback(COLS, ROWS, SCROLLBACK);
-    let mut chunk = Vec::new();
-    for batch in 0..100 {
-        chunk.clear();
-        for line in 0..1_000 {
-            let n = batch * 1_000 + line;
-            chunk.extend_from_slice(
-                format!("\x1b]8;;https://example.com/{n}\x1b\\line {n}\x1b]8;;\x1b\\\r\n")
-                    .as_bytes(),
-            );
-        }
-        feed(&mut t, &chunk);
-    }
-    // Bound: every live style is referenced by a held cell or by a pen (each screen's pen and erase style, live
-    // and saved: 8), plus the default. A collection runs at the latest when the table passes its trigger, so the
-    // table never holds more than the cells it could need: (scrollback + screen rows) * cols + pens + 1. Without
-    // collection it would hold all 100 000 links' styles.
-    let cells = (SCROLLBACK + usize::from(ROWS)) * usize::from(COLS);
-    let bound = cells + 8 + 1;
-    let held = t.styles().len();
-    assert!(held <= bound, "{held} styles held, bound {bound}");
-    assert!(
-        held < 100_000,
-        "{held} styles held: links were not collected"
-    );
-    let oldest = -i64::try_from(t.grid().history().len()).unwrap_or(0);
-    let text: String = t
-        .grid()
-        .history()
-        .get(0)
-        .expect("history is full")
-        .cells()
-        .iter()
-        .map(|c| c.ch())
-        .collect();
-    let n = text.trim().strip_prefix("line ").expect("a line of output");
-    assert_eq!(
-        uri(&t, oldest, 0),
-        Some(format!("https://example.com/{n}")),
-        "the oldest held row keeps its link"
-    );
-    assert_eq!(
-        uri(&t, i64::from(ROWS) - 2, 0).as_deref(),
-        Some("https://example.com/99999")
-    );
-}
-
-#[test]
 fn link_ids_have_no_16_bit_cap() {
     const COLS: u16 = 1_000;
     const ROWS: u16 = 70;

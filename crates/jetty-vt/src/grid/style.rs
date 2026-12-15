@@ -116,7 +116,7 @@ const DEFAULT_STYLE: Style = Style {
 };
 
 /// The slots a table keeps before it first collects, and the smallest size a collection sets for the next one.
-const COLLECT_FLOOR: usize = 1 << 16;
+pub(crate) const COLLECT_FLOOR: usize = 1 << 16;
 
 /// The styles of one terminal, interned: equal styles share an id.
 ///

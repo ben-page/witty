@@ -29,6 +29,8 @@ pub(crate) use row::MAX_ZERO_WIDTH_PER_CELL;
 #[cfg(test)]
 pub(crate) use row::ObservedRow;
 pub use row::{MarkKinds, Row};
+#[cfg(test)]
+pub(crate) use style::COLLECT_FLOOR;
 pub use style::{Attrs, Blink, Color, Style, StyleId, Styles, Underline};
 
 use crate::config::Size;
