@@ -412,3 +412,51 @@ One commit per crate.
       - delete the file. Commit `docs(plans): retire the links core plan`, naming the sha that holds it, and land it
         with `scripts/land.sh`.
 - [ ] Remove the worktree and the `plan/links-core` branch. Report the ledger, the counts and the issues filed.
+
+## Ledger of rulings
+
+- **Base:** 8bd794d2; rebased onto 9b41d819 before landing (no `main` change touched this plan's paths).
+- **Task 0:** gate green at base: Passed: 6350, Failed: 0, Ignored: 40; script tests Passed: 299, Failed: 0.
+  links-window and settings-dialog had not landed. Every location the plan names was where it said (sizes:
+  `links.rs` 419, `editors/tests.rs` 381, `links_tests.rs` 1554, `osc.rs` 572, `grid/link.rs` 450 lines).
+- **Rulings:**
+  - R1: the resolver (`resolve`, `resolve_uri`, `percent_decode`, `normalise`, `host_is_remote`) moved to
+    `links/resolve.rs` first, a pure move: `links.rs` was already 419 lines. Its tests are that module's own
+    (`links/resolve/tests.rs`), not `links/tests/resolve.rs`. Cost if wrong: one refactor commit.
+  - R2/R4: `links_tests.rs` gets the `mod editor_in_tab;` line and one `//!` line naming the child
+    (`layering::module_docs` requires it); the untouched check names that file. Cost: two lines for links-window to
+    rebase over.
+  - R3: Task 6's break (`Links::wants_collect` → `false`) cannot fail: the styles trigger collects links too. The
+    break shown instead: `collect_styles` skips `links.collect`. Cost: none.
+  - R5: the styles bound is style.rs's full rule, `max(FLOOR, 2 × live, live + walked / 8) + 1`; the plan's formula
+    lacked the walked term. That bound exceeds 100 000, so `held < 100_000` stays beside it. Cost: none.
+  - R6: the NONBLOCK break is caught by `a_missing_file_a_folder_or_a_fifo_has_no_head` (its own 100 ms bound), not
+    `a_fifo_is_not_a_file` (it stats before opening); both now use the 10 s `STUCK`. Cost: none.
+  - R7: the `TERM_PROGRAM_VERSION` note is a `//` comment: `///` on an array element warns. Cost: none.
+  - R8: the final review found `env -S'sh -c …'` (attached value), `env -S '${SHELL} -c …'` and `env -S 'sh\_-c\_…'`
+    still accepted and the depth limit fail-open. Fixed here, fail-closed, inside the owner's shell rule. Cost if
+    wrong: odd templates refused.
+  - R9: the two host checks disagreed on case (`file://BOX/x` on machine `box`; filed as #628). `host_is_remote`
+    compares without case and `jetty_term::is_local_host` delegates to it. Cost if wrong: a one-line revert.
+  - R10: programs that parse their argument as code (`python -c`, `su -c`, `tmux`, `nvim -c 'e {file}'`) are not
+    caught; the rule stays about shells. Filed as #629 with a generic rule to rule on; `settings.md` warns.
+  - R11: left as is: a duplicate push in `flatten` (harmless), `links.rs` at 401 lines (down from 419), the
+    `nvim -c 'setf sh'` false positive (fail-closed, on #629), the pill cache key ignoring `editor_in_tab` (same
+    name either way), a `docs/user/links.md` sentence on `~user` and drive letters (links-window's file; nothing
+    false).
+  - R12: the fix wave added two fail-closed guards: unbalanced quotes fall back to a whitespace split (GNU `env -S`
+    runs such a line), and flattening has a 64 KiB budget. Cost if wrong: odd templates refused.
+  - R13: a shell word starting with `$` counts as a shell, which refuses `nvim -c 'cd $HOME' -c e {file}`; only
+    `${` is expanded by `env -S`, so `${` alone would do. Kept fail-closed; on #629 for the owner.
+- **Failures shown:** every new test failed once against its named break. Task 1: the wrapper cases with only
+  `words[0]` scanned. Task 2: `"a" + ")" * 4096` cost 8 415 259 work for 4 097 bytes before the linear trim (max
+  after: 13.26 per byte); the per-pass `rfind` restored fails again; decode-before-cut fails `%23`. Task 3: both
+  breaks (the `''` case). Task 4: `every_documented_key_has_an_entry` with the entry and no doc row. Task 5:
+  `editor_setting` ignoring the switch. Task 6: `wrap_walk` ignoring its bounds; `row_window` without `.max(1)` gave
+  `(50, 49)`; R3's break (`100000 links held`). Task 7: jetty-term end offset 20 vs 19; the FIFO head test hung to
+  10 s; jetty-pty `the_spec_cannot_override_term_or_term_program` (left `Some("vt100")`, right
+  `Some("xterm-256color")`) and `the_child_sees_term_program_jetty` ("timed out waiting for the variables"). Fix
+  wave: each `env -S` form, the depth case and `("BOX", "box")`.
+- **Gates:** each task's `scripts/check.sh` was green; the last before rebase (91591f36): Passed: 6365, Failed: 0;
+  script tests Passed: 299, Failed: 0. One run hit a jetty-dbus flake under load (#630); its rerun passed.
+- **Filed:** #628 (fixed here), #629, #630.
