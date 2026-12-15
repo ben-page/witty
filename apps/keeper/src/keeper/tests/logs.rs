@@ -1,4 +1,9 @@
-//! The per-terminal log level.
+//! The per-terminal log level. The check installs a process-wide subscriber, and it runs alone, in a child process
+//! with one test thread: `tracing::subscriber::set_global_default` builds its `Dispatch` (`Dispatch::new`, which
+//! rebuilds every callsite's interest) before it stores the global, and a callsite another test thread registers in
+//! that window computes its interest against no subscriber and caches `never` for good. In this binary other
+//! tests restart servers, so the "restarted the server" line could be lost. With one thread, nothing else registers
+//! a callsite.
 
 use super::*;
 
@@ -18,10 +23,48 @@ impl std::io::Write for LogBuf {
 }
 
 /// A long-lived keeper's log rotates only at its start, so what happens per terminal (held, closed, handed
-/// over) is logged at `debug`, not at the default `info`. Other tests' lines may reach the log too: at `info`,
-/// none of them is a per-terminal line either.
+/// over) is logged at `debug`, not at the default `info`. It runs the check in a child process, alone (see the
+/// module's doc).
 #[test]
 fn per_terminal_lines_are_not_logged_at_info() {
+    let exe = std::env::current_exe().expect("the test binary");
+    let list = std::process::Command::new(&exe)
+        .args(["--list", "--ignored"])
+        .output()
+        .expect("list the tests");
+    let list = String::from_utf8_lossy(&list.stdout);
+    let name = list
+        .lines()
+        .filter_map(|l| l.strip_suffix(": test"))
+        .find(|n| n.ends_with("per_terminal_log_lines_alone"))
+        .unwrap_or_else(|| panic!("the child test is not listed:\n{list}"));
+    let out = std::process::Command::new(&exe)
+        .args([
+            name,
+            "--exact",
+            "--ignored",
+            "--test-threads=1",
+            "--nocapture",
+        ])
+        .env("JETTY_TEST_LOG_ALONE", "1")
+        .output()
+        .expect("run the child test");
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        out.status.success() && stdout.contains("log levels: checked"),
+        "the child test did not pass ({}):\nstdout:\n{stdout}\nstderr:\n{stderr}",
+        out.status
+    );
+}
+
+/// The check itself: run by [`per_terminal_lines_are_not_logged_at_info`] with `JETTY_TEST_LOG_ALONE` set.
+#[test]
+#[ignore = "run alone by per_terminal_lines_are_not_logged_at_info"]
+fn per_terminal_log_lines_alone() {
+    if std::env::var_os("JETTY_TEST_LOG_ALONE").is_none() {
+        return;
+    }
     let buf = LogBuf::default();
     let writer = buf.clone();
     let subscriber = tracing_subscriber::fmt()
@@ -69,4 +112,5 @@ fn per_terminal_lines_are_not_logged_at_info() {
         log.contains("restarted the server"),
         "the log is not captured:\n{log}"
     );
+    println!("log levels: checked");
 }
