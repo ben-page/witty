@@ -1,5 +1,6 @@
 //! The state the connection's threads and its handle share: the connection's
-//! state, whether to stop, and the protocol version. [`Shared`] itself (and
+//! state, whether to stop, whether the server said it is exiting, and the
+//! protocol version. [`Shared`] itself (and
 //! its fields) stays in the parent; this module holds its methods and the
 //! poison-tolerant `lock`.
 
