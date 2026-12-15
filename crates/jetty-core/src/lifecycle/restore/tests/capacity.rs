@@ -92,9 +92,20 @@ fn recovered_orphans_fill_one_workspace_per_cap() {
     let first = r.workspace(r.detached()[0]).unwrap();
     assert_eq!(first.name, "Recovered");
     assert_eq!(first.terminals(), ids(1..=MAX));
+    let second = r.workspace(r.detached()[1]).unwrap();
+    assert_eq!(second.name, "Recovered-2");
+    assert_eq!(second.terminals(), ids(MAX + 1..=MAX + 1));
+
+    // A late orphan joins the one with room.
+    let late = TerminalId::from(MAX + 9);
+    let fx = r.recover_late(late, UnixSeconds(6));
+    assert!(
+        fx.contains(&Effect::WorkspaceChanged(r.detached()[1])),
+        "{fx:?}"
+    );
     assert_eq!(
         r.workspace(r.detached()[1]).unwrap().terminals(),
-        ids(MAX + 1..=MAX + 1)
+        [TerminalId::from(MAX + 1), late]
     );
 }
 
@@ -123,5 +134,33 @@ fn a_late_orphan_skips_a_full_recovered() {
         ]
     );
     assert_eq!(r.workspace(fresh).unwrap().terminals(), [late]);
+    assert_eq!(terminal_count(&r, full), MAX_WORKSPACE_TERMINALS);
+}
+
+#[test]
+fn late_orphans_past_a_full_recovered_share_one_workspace() {
+    let mut r = Model::new(vec![]);
+    r.restore_reserving(
+        SavedLayout::default(),
+        &ids(1..=MAX),
+        &no_resume,
+        UnixSeconds(5),
+    );
+    let full = r.detached()[0];
+
+    let (a, b) = (TerminalId::from(MAX + 5), TerminalId::from(MAX + 6));
+    r.recover_late(a, UnixSeconds(6));
+    let next = r.detached()[0];
+    assert_ne!(next, full);
+    let fx = r.recover_late(b, UnixSeconds(7));
+    assert_eq!(
+        fx,
+        [
+            Effect::AdoptTerminal { id: b },
+            Effect::WorkspaceChanged(next)
+        ]
+    );
+    assert_eq!(r.workspace(next).unwrap().terminals(), [a, b]);
+    assert_eq!(r.workspace(next).unwrap().name, "Recovered-2");
     assert_eq!(terminal_count(&r, full), MAX_WORKSPACE_TERMINALS);
 }

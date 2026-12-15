@@ -16,8 +16,18 @@ use crate::time::UnixSeconds;
 /// Ratio of a restored split whose saved ratio is not a number.
 const DEFAULT_RATIO: f32 = 0.5;
 
-/// The name of the workspace that holds the terminals taken over that no saved leaf names.
+/// The name of the workspace that holds the terminals taken over that no saved leaf names. When a workspace already
+/// has it (a full "Recovered", or one the user named so), the next is `Recovered-2`, `Recovered-3`, ...
 const RECOVERED: &str = "Recovered";
+
+/// Whether `name` is a recovered workspace's: `Recovered`, or `Recovered-<n>` for `n` of 2 or more.
+fn is_recovered_name(name: &str) -> bool {
+    name == RECOVERED
+        || name
+            .strip_prefix(RECOVERED)
+            .and_then(|rest| rest.strip_prefix('-'))
+            .is_some_and(|n| n.parse::<u64>().is_ok_and(|n| n >= 2))
+}
 
 /// What a restore carries from leaf to leaf.
 struct Restoring<'a> {
@@ -126,7 +136,7 @@ impl Model {
     /// saved id is one of them is that terminal, under its id (its shell's `JETTY_TERMINAL_ID`, and so its agent hooks,
     /// name it), holding only a command still held ([`SavedTerminal::still_held`]; [`Effect::AdoptTerminal`]). Those no
     /// restored leaf names come back first in the detached list, so after the saved ones, in a new workspace named
-    /// "Recovered" with one tab each (or a generated name, if that one is taken), and in as many more as the cap
+    /// "Recovered" with one tab each (`Recovered-2`, ... if that one is taken), and in as many more as the cap
     /// needs, each filled before the next. An id already live, 0, or at or past
     /// the id limit is not taken over. Every id issued from now on is past the largest adopted one and the largest
     /// saved one, of any kind, so a new id never collides with a kept one, nor, until this server saves its own layout,
@@ -376,8 +386,9 @@ impl Model {
     }
 
     /// Takes over terminal `id`, which the keeper handed over after the restore (ADR-0037): a new tab of the first
-    /// workspace named "Recovered" that the user has not renamed and that has room (invariant 7), or, with none, of a
-    /// new one put first in the detached list.
+    /// workspace with a recovered name ("Recovered", `Recovered-2`, ...) that the user has not renamed and that has
+    /// room (invariant 7), or, with none, of a new one put first in the detached list, which the next late orphan
+    /// then finds.
     /// Returns [`Effect::AdoptTerminal`] and that workspace's [`Effect::WorkspaceChanged`]. Every id issued from now on
     /// is past `id`. Nothing, and no change, when `id` is live, 0, or at or past the id limit.
     pub fn recover_late(&mut self, id: TerminalId, now_unix: UnixSeconds) -> Vec<Effect> {
@@ -389,7 +400,7 @@ impl Model {
             let found = self
                 .workspaces
                 .values()
-                .filter(|w| w.name == RECOVERED && !w.renamed)
+                .filter(|w| is_recovered_name(&w.name) && !w.renamed)
                 .map(|w| w.id)
                 .find(|ws| self.room(*ws) > 0);
             let ws = found.unwrap_or_else(|| self.create_recovered(now_unix, 0));
@@ -400,15 +411,16 @@ impl Model {
         })
     }
 
-    /// A new detached workspace without tabs, named "Recovered" (or a generated name, if that one is taken), put at
-    /// `front` of the detached list.
+    /// A new detached workspace without tabs, named "Recovered" (`Recovered-2`, `Recovered-3`, ... when a workspace
+    /// has that name), put at `front` of the detached list.
     fn create_recovered(&mut self, now_unix: UnixSeconds, front: usize) -> WorkspaceId {
         let ws = self.create_workspace(None, Some(now_unix));
-        let taken = self.name_taken(ws, RECOVERED);
+        // The new workspace's generated name is never a recovered one, so it takes no name from this pick.
+        let name = self.repo_workspace_name(RECOVERED);
         if let Some(wk) = self.workspaces.get_mut(&ws)
-            && !taken
+            && !name.is_empty()
         {
-            RECOVERED.clone_into(&mut wk.name);
+            wk.name = name;
         }
         self.detached.retain(|d| *d != ws);
         self.detached.insert(front.min(self.detached.len()), ws);

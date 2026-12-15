@@ -55,8 +55,8 @@ impl Model {
     }
 
     /// `base`, or `base-2`, `base-3`, ... when a workspace already has the name. `base` is cut so the name stays
-    /// within [`MAX_WORKSPACE_NAME`] characters.
-    fn repo_workspace_name(&self, base: &str) -> String {
+    /// within [`MAX_WORKSPACE_NAME`] characters. Also names the "Recovered" workspaces (`restore.rs`).
+    pub(super) fn repo_workspace_name(&self, base: &str) -> String {
         let taken = |name: &str| self.workspaces.values().any(|wk| wk.name == name);
         let whole = cut_chars(base, MAX_WORKSPACE_NAME);
         if !taken(whole) {
