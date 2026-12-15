@@ -111,3 +111,30 @@ fn nothing_changes_without_a_problem() {
     assert_eq!(fields.recheck(&mut s, &order), vec![]);
     assert_eq!(s, before);
 }
+
+#[test]
+fn a_rotation_of_names_settles_whatever_the_order() {
+    let mut s = state();
+    s.profiles[1].name = "B".into();
+    s.profiles[2].name = "C".into();
+    let order = order();
+    let (first, second) = (order[0].0, order[1].0);
+    let mut fields = ProfileFields::default();
+    assert_eq!(
+        fields.edit(first, ProfileText::Name, "B".into(), &s, 0),
+        None
+    );
+    assert_eq!(
+        fields.edit(second, ProfileText::Name, "C".into(), &s, 1),
+        None
+    );
+    s.profiles[2].name = "D".into();
+    let got = fields.recheck(&mut s, &order);
+    assert_eq!(
+        got.iter().map(|(id, _)| *id).collect::<Vec<_>>(),
+        [second, first]
+    );
+    let names: Vec<_> = s.profiles.iter().map(|p| p.name.as_str()).collect();
+    assert_eq!(names, ["B", "C", "D"]);
+    assert_eq!(fields.first_problem([first, second]), None);
+}

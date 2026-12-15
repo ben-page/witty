@@ -8,11 +8,12 @@ use super::SettingsDialog;
 use crate::settings_dialog::locked::LockedBy;
 
 impl SettingsDialog {
-    /// Rebases the draft onto a reload (see [`Draft::rebase`](crate::settings_dialog::draft::Draft::rebase))
-    /// and forgets what the dialog held for rows now gone. A locked reload
-    /// gives the rows new ids, which would close the open profile's page: it
-    /// reopens the page of the row whose file name (`was`) is the closed
-    /// page's. A row added in the dialog has none, so the list shows.
+    /// Rebases the draft onto a reload (see
+    /// [`Draft::rebase`](crate::settings_dialog::draft::Draft::rebase)) and
+    /// forgets what the dialog held for rows now gone. A reload that closes the
+    /// page gives the rows new ids: it reopens the page of the row whose file
+    /// name (`was`) is the closed page's. A row added in the dialog has none,
+    /// so the list shows.
     pub(super) fn rebase(&mut self, base: Settings, locked: Option<LockedBy>) {
         let was = self
             .profile_page
@@ -66,12 +67,18 @@ impl SettingsDialog {
     /// Checks again the profile fields with a problem when the draft changed
     /// since the last check: another edit (a rename, a reload) may have made
     /// a text valid. Each text that passes reaches the draft, in the list's
-    /// order, before the next is checked, so the checks settle: the revision
-    /// the changes make is the one stored. Nothing is checked while a table is
-    /// locked (the pages are read-only then). True when the draft changed.
+    /// order, before the next is checked, and the passes repeat until none
+    /// accepts, so the checks settle: the revision the changes make is the one
+    /// stored. Nothing is checked while a table is locked (the pages are
+    /// read-only then), and no candidate is built while no field has a
+    /// problem. True when the draft changed.
     pub(super) fn recheck_profile_fields(&mut self) -> bool {
         let revision = self.draft.revision();
         if revision == self.fields_checked_at || self.draft.lock().is_some() {
+            return false;
+        }
+        if !self.profile_fields.any_problem() {
+            self.fields_checked_at = revision;
             return false;
         }
         let mut candidate = self.draft.candidate();
