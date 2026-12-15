@@ -74,9 +74,11 @@ fn resolve_uri(uri: &str, base: &Base<'_>, local_host: &str) -> Option<LinkTarge
 }
 
 /// Whether `host`, from an OSC 7 or `file://` URL, names another machine: not empty, not `localhost`, not
-/// `local_host`.
+/// `local_host`, ignoring ASCII case. An empty `local_host` (the machine's name unknown) matches no host.
 pub fn host_is_remote(host: &str, local_host: &str) -> bool {
-    !(host.is_empty() || host.eq_ignore_ascii_case("localhost") || host == local_host)
+    !(host.is_empty()
+        || host.eq_ignore_ascii_case("localhost")
+        || host.eq_ignore_ascii_case(local_host))
 }
 
 fn percent_decode(s: &str) -> Option<String> {

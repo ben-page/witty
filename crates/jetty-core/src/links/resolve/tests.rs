@@ -155,6 +155,8 @@ fn only_another_machine_is_remote() {
     assert!(!host_is_remote("localhost", "box"));
     assert!(!host_is_remote("LocalHost", "box"));
     assert!(!host_is_remote("box", "box"));
+    // Host names compare without ASCII case, as DNS names do.
+    assert!(!host_is_remote("BOX", "box"));
     assert!(host_is_remote("elsewhere", "box"));
     // An unknown local name: only an empty host or localhost is local.
     assert!(host_is_remote("box", ""));

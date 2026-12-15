@@ -106,12 +106,11 @@ pub(crate) fn cwd(url: &[u8]) -> Option<(String, String)> {
 
 /// Whether an OSC 7 host names this machine: empty, `localhost`, or `this_host` (the machine's
 /// host name, `None` when unknown), ignoring ASCII case. A folder reported from any other host
-/// (a shell over ssh) is not a local folder.
+/// (a shell over ssh) is not a local folder. It delegates to [`jetty_core::host_is_remote`], so
+/// a link's host and a folder's host are judged by one rule.
 #[must_use]
 pub fn is_local_host(host: &str, this_host: Option<&str>) -> bool {
-    host.is_empty()
-        || host.eq_ignore_ascii_case("localhost")
-        || this_host.is_some_and(|h| !h.is_empty() && host.eq_ignore_ascii_case(h))
+    !jetty_core::host_is_remote(host, this_host.unwrap_or(""))
 }
 
 /// Strips C0 (including ESC and DEL) and C1 control characters and caps the title at
