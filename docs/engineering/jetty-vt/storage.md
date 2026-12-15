@@ -60,8 +60,8 @@ row below it, which loses a right prompt, a completion menu, fzf `--height` or a
 good, and a drag through smaller sizes compounds it; Ghostty, kitty, WezTerm and foot keep that text, column reflow
 already did, and no terminfo capability covers it (principle 3). A column change does not reflow the saved cursor:
 it keeps its row, and `Cursor::follow_column_resize` places its column: the column, plus one if a wrap was pending,
-is a plain column when it fits the new width, else the last column with the wrap still pending. Margins reset, tab
-stops follow the width, DECOM resets.
+is a plain column when it fits the new width, else the last column, where a pending wrap stays pending. Margins reset,
+tab stops follow the width, DECOM resets.
 
 **Reflow** (`grid/reflow`): locate the cursor by line and offset; take the held rows and the used screen rows; re-split
 each soft-wrapped line with `Rewrapper`, carrying a row's shell marks and exit status to the row that receives its

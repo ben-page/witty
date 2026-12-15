@@ -128,17 +128,22 @@ fn normalized(text: &str, rust: bool) -> String {
         .join(" ")
 }
 
-/// The part of a markdown doc under the first heading whose text starts with `section`, up to the next heading of
-/// the same or a higher level; `None` when no heading matches.
+/// The part of a markdown doc under the first heading whose text starts with the whole words of `section`, up to the
+/// next heading of the same or a higher level; `None` when no heading matches.
 fn section_of<'a>(doc: &'a str, section: &str) -> Option<&'a str> {
     let level = |line: &str| line.chars().take_while(|&c| c == '#').count();
+    let names = |heading: &str| {
+        heading
+            .strip_prefix(section)
+            .is_some_and(|rest| !rest.starts_with(char::is_alphanumeric))
+    };
     let mut offset = 0;
     let mut start = None;
     for line in doc.split_inclusive('\n') {
         let n = level(line);
         if n > 0 && line[n..].starts_with(' ') {
             match start {
-                None if line[n..].trim().starts_with(section) => start = Some((offset, n)),
+                None if names(line[n..].trim()) => start = Some((offset, n)),
                 Some((s, at)) if n <= at => return Some(&doc[s..offset]),
                 _ => {}
             }
@@ -184,7 +189,8 @@ fn problems_in_source(source: &str) -> Vec<String> {
         let rust = Path::new(cited.path).extension().is_some_and(|e| e == "rs");
         let haystack = normalized(haystack, rust);
         for quote in cited.quotes {
-            if !haystack.contains(&normalized(quote, false)) {
+            let wanted = normalized(quote, false);
+            if wanted.is_empty() || !haystack.contains(&wanted) {
                 let place = cited.section.map_or(String::new(), |s| format!(" § {s}"));
                 problems.push(format!("{}{place} does not say \"{quote}\"", cited.path));
             }
@@ -277,6 +283,17 @@ fn a_section_runs_to_the_next_heading_at_its_level() {
     );
     assert_eq!(section_of(doc, "Queries"), Some("## Queries\n\nC.\n"));
     assert_eq!(section_of(doc, "Parser"), None);
+    assert_eq!(section_of(doc, "Stor"), None, "a cut word names no section");
+}
+
+#[test]
+fn an_empty_quote_is_a_problem() {
+    for source in [
+        "crates/jetty-vt/src/lib.rs: \"",
+        "crates/jetty-vt/src/lib.rs: \"\"",
+    ] {
+        assert_eq!(problems_in_source(source).len(), 1, "{source}");
+    }
 }
 
 #[test]
