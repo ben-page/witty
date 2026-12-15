@@ -1,3 +1,8 @@
+//! The windows' tests: launches, the token wait and the window mode. The exit's
+//! launch flush is tested in `exit`.
+
+mod exit;
+
 use std::io;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -157,45 +162,6 @@ fn second_launch_waits_for_the_first_token() {
         ))
     );
     assert!(w.launches.is_empty());
-}
-
-#[test]
-fn pending_launches_flush_on_exit() {
-    let t = Instant::now();
-    let mut q = LaunchQueue::default();
-    q.push(ws(1));
-    q.push(WindowTarget::NewWorkspace {
-        cwd_from: None,
-        profile: None,
-        name: None,
-    });
-    q.push(ws(2));
-    assert!(q.token_request(t), "the first is waiting for its token");
-    let opened = Arc::new(Mutex::new(Vec::new()));
-    let seen = Arc::clone(&opened);
-    let open: OpenWindow = Arc::new(move |l: WindowLaunch| {
-        seen.lock().expect("lock").push(as_pair(l));
-        Ok(())
-    });
-    flush_launches(&open, &mut q);
-    assert_eq!(
-        *opened.lock().expect("lock"),
-        vec![
-            (ws(1), None),
-            (
-                WindowTarget::NewWorkspace {
-                    cwd_from: None,
-                    profile: None,
-                    name: None,
-                },
-                None
-            ),
-            (ws(2), None),
-        ],
-        "every launch, oldest first, token or not"
-    );
-    assert!(q.is_empty());
-    assert_eq!(q.drain_all(), []);
 }
 
 /// A test app in `mode`.
@@ -519,39 +485,6 @@ fn a_launch_with_the_link_worker_off_fails_with_its_notice() {
     );
 }
 
-#[test]
-fn the_exit_flush_opens_every_launch_on_the_exiting_thread() {
-    // The worker is a detached thread the process's exit ends: a launch handed to it might never run.
-    for off in [false, true] {
-        let (open, opened) = recording_open(None);
-        let (mut app, held) = held_app(open);
-        if off {
-            app.link_worker = LinkWorker::off();
-        }
-        app.queue_window(WorkspaceId::from(3));
-        app.new_window(None, None);
-        assert!(app.windows.launches.token_request(Instant::now()));
-        app.flush_launches(LAUNCH_EXIT_WAIT);
-        assert_eq!(
-            launches(&opened),
-            [(ws(3), None), (fresh(), None)],
-            "off: {off}; every launch, oldest first, token or not"
-        );
-        assert!(
-            opened
-                .lock()
-                .expect("lock")
-                .iter()
-                .all(|(_, thread)| *thread == std::thread::current().id()),
-            "off: {off}; on the exiting thread"
-        );
-        assert!(!held.run_next(), "off: {off}; nothing went to the worker");
-        app.flush_worker();
-        assert_eq!(notice(&app), None, "off: {off}");
-        assert!(app.windows.launches.is_empty());
-    }
-}
-
 /// `app`'s one queued launch, sent to its link worker with the token `tok`.
 fn send_launch(app: &mut ClientApp, target: WindowTarget) {
     app.queue_launch(target);
@@ -644,20 +577,6 @@ fn a_launch_answered_in_a_frame_is_no_longer_awaited() {
 }
 
 #[test]
-fn a_quitting_window_does_not_wait_for_its_launches() {
-    let (open, _) = recording_open(None);
-    let (mut app, _held) = held_app(open);
-    send_launch(&mut app, ws(3));
-    app.life.quit();
-    let start = Instant::now();
-    app.flush_launches(Duration::from_secs(30));
-    assert!(
-        start.elapsed() < Duration::from_secs(5),
-        "Quit All exits at once"
-    );
-}
-
-#[test]
 fn a_launch_is_answered_while_a_file_job_waits() {
     let (open, opened) = recording_open(None);
     let mut app = app_in(WindowMode::Window);
@@ -698,33 +617,6 @@ fn the_exit_opens_the_launches_the_worker_holds_before_the_queued_ones() {
         [(ws(3), Some("tok".to_owned())), (ws(4), None)],
         "oldest first: the one the worker held, then the queued one"
     );
-}
-
-#[test]
-fn the_exit_tells_the_server_before_it_waits_for_launches() {
-    let (open, opened) = recording_open(None);
-    let (mut app, held) = held_app(open);
-    send_launch(&mut app, ws(3));
-    assert_eq!(app.take_sent(), []);
-    let peer = app.peer();
-    let worker = held.clone();
-    // The worker runs the launch only once the window's `Detach` has reached the server.
-    let runner = std::thread::spawn(move || {
-        let deadline = Instant::now() + Duration::from_secs(30);
-        let mut sent = Vec::new();
-        while !sent.contains(&ClientMsg::Detach) && Instant::now() < deadline {
-            sent.extend(peer.sent());
-            std::thread::yield_now();
-        }
-        sent.contains(&ClientMsg::Detach) && worker.run_next()
-    });
-    app.exit_within(Duration::from_secs(30));
-    assert_eq!(
-        launches(&opened),
-        [(ws(3), Some("tok".to_owned()))],
-        "the launch ran while the exit waited, after the Detach"
-    );
-    assert!(runner.join().expect("the runner"), "the Detach was sent");
 }
 
 /// An executor that keeps every job and runs none.
@@ -782,18 +674,4 @@ fn a_launch_in_flight_across_a_server_change_is_still_counted() {
     assert!(held.run_next());
     app.flush_worker();
     assert_eq!(app.windows.in_flight, 0);
-}
-
-#[test]
-fn quitting_or_a_gone_server_skips_the_flush() {
-    assert!(flush_on_exit(false, Some(&ConnState::Ready)));
-    assert!(
-        flush_on_exit(false, Some(&ConnState::Closed)),
-        "closed by its server: the moved tab still gets its window"
-    );
-    assert!(!flush_on_exit(true, Some(&ConnState::Ready)), "Quit All");
-    assert!(!flush_on_exit(true, Some(&ConnState::Closed)), "Quit All");
-    assert!(!flush_on_exit(false, Some(&ConnState::ServerGone)));
-    assert!(!flush_on_exit(false, Some(&ConnState::Connecting)));
-    assert!(!flush_on_exit(false, None));
 }

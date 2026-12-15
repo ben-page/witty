@@ -406,32 +406,4 @@ fn failure_text(e: &UiError) -> String {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::conn::StopError;
-
-    #[test]
-    fn a_stop_failure_is_not_called_unreachable() {
-        let text = failure_text(&UiError::StopServer(StopError::StillRunning));
-        assert_eq!(
-            text,
-            "Could not stop the old Jetty server: the server is still running after SIGKILL."
-        );
-        let text = failure_text(&UiError::UntrustedPeer);
-        assert_eq!(
-            text,
-            "Could not reach the Jetty server: the server socket belongs to another user."
-        );
-    }
-
-    #[test]
-    fn a_start_failure_says_so_once() {
-        let text = failure_text(&UiError::StartServer(std::io::Error::other(
-            "another server uses the state folder (/s/jetty)",
-        )));
-        assert_eq!(
-            text,
-            "Could not start the Jetty server: another server uses the state folder (/s/jetty)."
-        );
-    }
-}
+mod tests;

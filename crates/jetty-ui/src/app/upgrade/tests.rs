@@ -20,7 +20,7 @@ use jetty_protocol::{
 use super::super::connection::LaunchRequest;
 use super::super::link_worker::{Executor, Job, LinkWorker, Reply};
 use super::super::test_support::{
-    AREA, FakeDesktop, FakeFiles, FrameIn, split, tabs, term, term_view,
+    AREA, FakeDesktop, FakeFiles, FrameIn, connects_to, split, tabs, term, term_view,
 };
 use super::super::{ClientApp, Confirmed, Dialog, Server};
 use crate::banner::BannerAction;
@@ -595,20 +595,6 @@ fn new_window_and_detach_are_off_after_an_abort() {
 }
 
 // The new build's window: the run and its outcomes.
-
-/// `app.connect` answers each connect with what `next` makes, recording each request's attach and start.
-fn connects_to(
-    app: &mut ClientApp,
-    next: impl Fn() -> Connection + Send + Sync + 'static,
-) -> Arc<Mutex<Vec<(AttachTo, crate::conn::ServerStart)>>> {
-    let asked = Arc::new(Mutex::new(Vec::new()));
-    let record = Arc::clone(&asked);
-    app.connect = Arc::new(move |req: ConnectRequest| {
-        record.lock().unwrap().push((req.attach, req.start));
-        Ok(next())
-    });
-    asked
-}
 
 /// A window refused by the older server that has run Upgrade… (confirmed), with `fake`'s outcome held until
 /// the returned gate opens.
@@ -1548,69 +1534,6 @@ fn a_relaunch_under_the_overlay_sends_no_focus_report_or_seen_mark() {
     app.frame(FrameIn::idle().focused(true));
     app.frame(FrameIn::idle().focused(true));
     assert_eq!(app.take_sent(), Vec::new());
-}
-
-// A connection cut before `Welcome`.
-
-/// A window whose connect answers each request with a connection the server cut with [`ConnState::ServerGone`],
-/// after a `Welcome` when `welcomed`; the requests are recorded as [`connects_to`] does.
-fn cut_connects(
-    app: &mut ClientApp,
-    welcomed: bool,
-) -> Arc<Mutex<Vec<(AttachTo, crate::conn::ServerStart)>>> {
-    connects_to(app, move || {
-        let (conn, peer) = Connection::pair();
-        if welcomed {
-            peer.ready(P);
-        }
-        peer.end(ConnState::ServerGone);
-        conn
-    })
-}
-
-#[test]
-fn a_connection_that_ends_before_welcome_is_tried_again_without_starting_a_server() {
-    use crate::conn::ServerStart::{IfNoneAnswers, Never};
-    let mut app = ClientApp::for_test_offline();
-    let asked = cut_connects(&mut app, false);
-    app.restart();
-    app.await_connect();
-    app.drain();
-    app.await_connect();
-    app.drain();
-    assert_eq!(
-        *asked.lock().unwrap(),
-        [
-            (AttachTo::Default, IfNoneAnswers),
-            (AttachTo::Default, Never)
-        ]
-    );
-    // The second cut shows the banner and asks for nothing more.
-    assert_eq!(
-        app.current_banner(),
-        Some((
-            "The Jetty server stopped.".to_owned(),
-            BannerAction::Reconnect
-        ))
-    );
-    assert_eq!(asked.lock().unwrap().len(), 2);
-}
-
-#[test]
-fn a_connection_that_ends_after_welcome_is_not_tried_again() {
-    let mut app = ClientApp::for_test_offline();
-    let asked = cut_connects(&mut app, true);
-    app.restart();
-    app.await_connect();
-    app.drain();
-    assert_eq!(asked.lock().unwrap().len(), 1);
-    assert_eq!(
-        app.current_banner(),
-        Some((
-            "The Jetty server stopped.".to_owned(),
-            BannerAction::Reconnect
-        ))
-    );
 }
 
 // An older server that did not keep the layout closes every window but one.

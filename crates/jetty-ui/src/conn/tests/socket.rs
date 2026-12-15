@@ -1,0 +1,242 @@
+//! Connecting over a real socket: handshake, starting the server, giving up.
+
+use super::*;
+
+/// Accepts one client on `listener` and serves its handshake in the server's order: reads `Hello`, writes `Welcome`,
+/// then reads `Attach` (the client sends it only after an accepted `Welcome`).
+fn accept_handshake(listener: &jetty_platform::Listener) -> (FrameReader<SharedStream>, AttachTo) {
+    let stream: Stream = jetty_platform::accept(listener).expect("accept");
+    let stream = Arc::new(stream);
+    let mut reader = FrameReader::new(SharedStream(Arc::clone(&stream)));
+    let mut read = || reader.read_msg::<ClientMsg>().expect("read").expect("msg");
+    assert!(matches!(read(), ClientMsg::Hello { .. }));
+    write_msg(&mut &*stream, &welcome()).expect("welcome");
+    let ClientMsg::Attach { to, .. } = read() else {
+        panic!("no Attach");
+    };
+    (reader, to)
+}
+
+/// A one-shot server: accepts one client, reads its handshake, answers
+/// `Welcome`, closes the window, and reports the client's `Attach`.
+fn serve_once(path: &Path) -> thread::JoinHandle<AttachTo> {
+    let listener = jetty_platform::listen_at(path).expect("listen");
+    thread::spawn(move || {
+        let (reader, to) = accept_handshake(&listener);
+        let stream = Arc::clone(&reader.get_ref().0);
+        write_msg(&mut &*stream, &ServerMsg::WindowClosed).expect("closed");
+        to
+    })
+}
+
+#[test]
+fn connects_to_a_running_server_without_starting_one() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let path = dir.path().join("s.sock");
+    let server = serve_once(&path);
+    let (repaint, woken) = woken();
+    let c = connect_or_start_at(
+        &path,
+        || panic!("must not start a server"),
+        Duration::from_secs(1),
+        &mut no_wait,
+        request(AttachTo::Default, repaint),
+    )
+    .unwrap();
+    woken.wait_for(&c, "Closed", |s| *s == ConnState::Closed);
+    server.join().unwrap();
+}
+
+/// The handshake's answer is read under the handshake's frame cap; once welcomed, the server's cap applies.
+#[test]
+fn a_frame_over_the_handshake_cap_arrives_once_welcomed() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let path = dir.path().join("s.sock");
+    let listener = jetty_platform::listen_at(&path).expect("listen");
+    let text = "a".repeat(MAX_HANDSHAKE_FRAME + 1024);
+    let sent = text.clone();
+    let server = thread::spawn(move || {
+        let (mut reader, _) = accept_handshake(&listener);
+        let stream = Arc::clone(&reader.get_ref().0);
+        let big = ServerMsg::SelectedText {
+            text: jetty_protocol::WireText::cut(sent),
+        };
+        write_msg(&mut &*stream, &big).expect("big frame");
+        // Keep the connection open until the client hangs up: it must not
+        // have hung up on the frame.
+        let _ = reader.read_msg::<ClientMsg>();
+    });
+    let (repaint, woken) = woken();
+    let c = connect_or_start_at(
+        &path,
+        || panic!("must not start a server"),
+        Duration::from_secs(1),
+        &mut no_wait,
+        request(AttachTo::Default, repaint),
+    )
+    .unwrap();
+    let got = woken.next_msg(&c);
+    assert!(matches!(got, ServerMsg::SelectedText { text: t } if t.as_str() == text));
+    assert_eq!(c.state(), ConnState::Ready);
+    drop(c);
+    server.join().unwrap();
+}
+
+#[test]
+fn starts_the_server_once_and_retries_until_it_listens() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let path = dir.path().join("s.sock");
+    let started = Cell::new(0);
+    let waits = Cell::new(0);
+    let server = RefCell::new(None);
+    // The "server" comes up during the second wait between tries.
+    let mut wait = |_| {
+        waits.set(waits.get() + 1);
+        if waits.get() == 2 {
+            *server.borrow_mut() = Some(serve_once(&path));
+        }
+    };
+    let (repaint, woken) = woken();
+    let c = connect_or_start_at(
+        &path,
+        || {
+            started.set(started.get() + 1);
+            Ok(())
+        },
+        Duration::from_secs(3),
+        &mut wait,
+        request(AttachTo::Default, repaint),
+    )
+    .unwrap();
+    woken.wait_for(&c, "Ready or Closed", |s| {
+        matches!(s, ConnState::Ready | ConnState::Closed)
+    });
+    assert_eq!(started.get(), 1);
+    assert_eq!(waits.get(), 2, "it tried again until the server listened");
+    let handle = server.take().unwrap();
+    handle.join().unwrap();
+}
+
+#[test]
+fn an_overview_attach_that_starts_the_server_stays_an_overview() {
+    // A running server: the window has no workspace.
+    let dir = tempfile::tempdir().expect("tempdir");
+    let path = dir.path().join("s.sock");
+    let server = serve_once(&path);
+    let c = connect_or_start_at(
+        &path,
+        || panic!("must not start a server"),
+        Duration::from_secs(1),
+        &mut no_wait,
+        request(AttachTo::Overview, Box::new(|| {})),
+    )
+    .unwrap();
+    assert_eq!(server.join().unwrap(), AttachTo::Overview);
+    assert_eq!(c.attach(), &AttachTo::Overview);
+    drop(c);
+
+    // No server: it is started, and the window still attaches with no
+    // workspace (the empty window keeps the server, ADR-0035): no stray
+    // shell.
+    let path = dir.path().join("t.sock");
+    let server = RefCell::new(None);
+    let c = connect_or_start_at(
+        &path,
+        || {
+            *server.borrow_mut() = Some(serve_once(&path));
+            Ok(())
+        },
+        Duration::from_secs(3),
+        &mut no_wait,
+        request(AttachTo::Overview, Box::new(|| {})),
+    )
+    .unwrap();
+    let handle = server.take().unwrap();
+    assert_eq!(handle.join().unwrap(), AttachTo::Overview);
+    assert_eq!(c.attach(), &AttachTo::Overview, "what the app reads");
+    drop(c);
+}
+
+#[test]
+fn gives_up_when_the_server_never_appears() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let path = dir.path().join("none.sock");
+    let mut waits = Vec::new();
+    let r = connect_or_start_at(
+        &path,
+        || Ok(()),
+        Duration::from_millis(300),
+        &mut |d| waits.push(d),
+        request(AttachTo::Default, Box::new(|| {})),
+    );
+    assert!(matches!(r, Err(UiError::Connect(_))));
+    // It waited out the whole 300 ms between tries, doubling each wait, and no longer.
+    let ms = Duration::from_millis;
+    assert_eq!(waits, [ms(20), ms(40), ms(80), ms(160)]);
+    assert_eq!(waits.iter().sum::<Duration>(), ms(300));
+}
+
+/// A window an upgrade relaunched (or the one that ran it) never starts a server: nobody listens between the older
+/// server's release and the new one's bind, and a server started then would take the lock the new one needs. It
+/// tries again for [`AWAIT_SERVER`], then gives up.
+#[test]
+fn a_connect_that_must_not_start_waits_for_a_server_and_starts_none() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let path = dir.path().join("none.sock");
+    let mut waited = Duration::ZERO;
+    let r = connect_or_start_at(
+        &path,
+        || panic!("must not start a server"),
+        Duration::from_millis(300),
+        &mut |d| waited += d,
+        ConnectRequest {
+            start: ServerStart::Never,
+            ..request(AttachTo::Default, Box::new(|| {}))
+        },
+    );
+    assert!(matches!(r, Err(UiError::Connect(_))));
+    // The whole bound, and no more than one wait past it.
+    assert!(
+        waited >= AWAIT_SERVER && waited < AWAIT_SERVER + Duration::from_millis(200),
+        "{waited:?}"
+    );
+    assert_eq!(AWAIT_SERVER, Duration::from_secs(20));
+
+    // The new server binds during the waits: the window connects to it.
+    let waits = Cell::new(0);
+    let server = RefCell::new(None);
+    let mut wait = |_| {
+        waits.set(waits.get() + 1);
+        if waits.get() == 3 {
+            *server.borrow_mut() = Some(serve_once(&path));
+        }
+    };
+    let c = connect_or_start_at(
+        &path,
+        || panic!("must not start a server"),
+        Duration::from_millis(300),
+        &mut wait,
+        ConnectRequest {
+            start: ServerStart::Never,
+            ..request(AttachTo::Workspace(4.into()), Box::new(|| {}))
+        },
+    )
+    .unwrap();
+    let handle = server.take().unwrap();
+    assert_eq!(handle.join().unwrap(), AttachTo::Workspace(4.into()));
+    drop(c);
+}
+
+#[test]
+fn a_failing_start_is_reported() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let path = dir.path().join("none.sock");
+    let r = connect_or_start_at(
+        &path,
+        || Err(io::Error::other("no binary")),
+        Duration::from_millis(300),
+        &mut no_wait,
+        request(AttachTo::Default, Box::new(|| {})),
+    );
+    assert!(matches!(r, Err(UiError::StartServer(_))));
+}

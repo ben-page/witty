@@ -52,27 +52,26 @@
 //! at the socket path, with the request that asks for it (`Connect`,
 //! `ConnectRequest`, `ServerStart`); `shared` the methods of the state the threads
 //! and the handle share; `peer` the test end of a connection (for tests and the
-//! benches' headless window).
+//! benches' headless window); `error` [`UiError`], the errors of setting one up.
 //!
 //! [`client_handshake`]: jetty_protocol::handshake::client_handshake
 // A match on a wire enum names every variant, so a new variant is a compile error here (#198).
 #![deny(clippy::wildcard_enum_match_arm)]
 
 mod connect;
+mod error;
 mod peer;
 mod server_process;
 mod shared;
 mod threads;
 mod transport;
 
-use std::io;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Duration;
 
 use crossbeam_channel::{Receiver, Sender, bounded, unbounded};
-use jetty_platform::PlatformError;
 use jetty_protocol::handshake::ClientHello;
 use jetty_protocol::{AttachTo, ClientEnv, ClientMsg, LaunchSpec, ServerMsg};
 
@@ -80,6 +79,7 @@ use crate::latency::FrameStamps;
 
 pub use connect::over_socket;
 pub use connect::{AWAIT_SERVER, Connect, ConnectRequest, ServerStart, connect_or_start_server};
+pub use error::UiError;
 pub use peer::Peer;
 pub(crate) use server_process::STOP_GRACE;
 use server_process::ServerProcess;
@@ -125,32 +125,6 @@ pub enum Incoming {
     /// The connection ended (never `Connecting` or `Ready`): every message
     /// that arrived before the end comes before it, and nothing after it.
     End(ConnState),
-}
-
-/// Errors from setting up a connection.
-#[derive(Debug, thiserror::Error)]
-pub enum UiError {
-    /// No server is listening, even after starting one.
-    #[error("could not connect to the Jetty server: {0}")]
-    Connect(PlatformError),
-    /// Starting the server failed.
-    #[error("could not start the Jetty server: {0}")]
-    StartServer(io::Error),
-    /// The socket's owner is another user.
-    #[error("the server socket belongs to another user")]
-    UntrustedPeer,
-    /// Setting up the connection threads or socket failed.
-    #[error("connection setup failed: {0}")]
-    Io(io::Error),
-    /// Stopping an incompatible server failed.
-    #[error("could not stop the old Jetty server: {0}")]
-    StopServer(StopError),
-}
-
-impl From<io::Error> for UiError {
-    fn from(e: io::Error) -> Self {
-        Self::Io(e)
-    }
 }
 
 struct Shared {

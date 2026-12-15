@@ -285,3 +285,17 @@ mod tests {
         assert_eq!(app.ctx.input(|i| i.pointer.hover_pos()), Some(mid));
     }
 }
+
+/// `app.connect` answers each connect with what `next` makes, recording each request's attach and start.
+pub(super) fn connects_to(
+    app: &mut ClientApp,
+    next: impl Fn() -> Connection + Send + Sync + 'static,
+) -> Arc<std::sync::Mutex<Vec<(jetty_protocol::AttachTo, crate::conn::ServerStart)>>> {
+    let asked = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let record = Arc::clone(&asked);
+    app.connect = Arc::new(move |req: crate::conn::ConnectRequest| {
+        record.lock().unwrap().push((req.attach, req.start));
+        Ok(next())
+    });
+    asked
+}
