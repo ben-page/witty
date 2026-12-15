@@ -8,6 +8,7 @@ mod common;
 mod cursor;
 mod edit;
 mod erase;
+mod resize;
 mod save;
 mod saved_resize;
 mod scroll;

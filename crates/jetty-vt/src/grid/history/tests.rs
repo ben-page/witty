@@ -3,6 +3,7 @@
 use super::super::MarkKinds;
 use super::super::{Color, ColumnResize, GridCursor, Point, Style, Styles};
 use super::*;
+use crate::config::Size;
 use crate::grid::testing::{check_invariants, grid, history_text, row, screen_text};
 
 pub(super) fn at(line: u64, offset: u32) -> LineOffset {

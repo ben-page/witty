@@ -53,24 +53,25 @@ xterm; Ghostty homes it).
 
 **Resize** takes columns first, then rows, on both screens. The primary screen reflows; the alternate one truncates.
 Shrinking rows first drops blank rows below the cursor, then pushes top rows into history while the cursor keeps its
-row, and drops rows below the cursor that hold text only once the cursor is on the top row. The alternate screen has
-no history, so the top rows it would push are dropped. Growing pulls rows back from history. A saved cursor moves with
-its rows. Deliberate: xterm (and Konsole, alacritty) push only the rows that keep the cursor on screen and drop every
-row below it, which loses a right prompt, a completion menu, fzf `--height` or a progress display below the cursor for
-good, and a drag through smaller sizes compounds it; Ghostty, kitty, WezTerm and foot keep that text, column reflow
-already did, and no terminfo capability covers it (principle 3). Margins reset, tab stops follow the width, DECOM
-resets.
+row, and drops rows below the cursor that hold text only once the cursor is on the top row. The alternate screen has no
+history, so the top rows it would push are dropped. Growing pulls rows back from history. A resize that narrows the
+columns and adds rows keeps the text, above and below the cursor, that the new rows have room for, before it pulls rows
+back. A saved cursor moves with its rows. Deliberate: xterm (and Konsole, alacritty) push only the rows that keep the
+cursor on screen and drop every row below it, which loses a right prompt, a completion menu, fzf `--height` or a
+progress display below the cursor for good, and a drag through smaller sizes compounds it; Ghostty, kitty, WezTerm and
+foot keep that text, column reflow already did, and no terminfo capability covers it (principle 3). Margins reset, tab
+stops follow the width, DECOM resets.
 
 The primary screen's saved cursor reflows with its text, by the rule of the live cursor: it goes where the next
 character would print. One past the last column is a pending wrap, and further right is the last column with no wrap
 pending, so a saved cursor equal to the live one stays equal. Its row is settled once both the columns and the rows have
-changed, so it follows text that the new rows bring back from scrollback. A saved cursor whose text is then in
-scrollback goes to the first row, and one whose text was dropped below the screen to the last row; both keep the column
-the reflow gave. On a blank row below both the text and the live cursor it keeps its distance from the last row above it
-that counts as text, down to the last row of the screen. A saved cursor never changes where text goes: a forgotten
-`ESC 7` must not push text into scrollback. After each resize it is a place on the screen and nothing more, so one put
-on the first row stays with that row's text, even if a later resize brings its own text back. The alternate screen's
-saved cursor keeps its row, moved by the rows a row change moves, and its column is cut to the new width.
+changed, so it follows text that the new rows have room for. A saved cursor whose text is then in scrollback goes to the
+first row, and one whose text was dropped below the screen to the last row; both keep the column the reflow gave. On a
+blank row below both the text and the live cursor it keeps its distance from the last row above it that counts as text,
+down to the last row of the screen. A saved cursor never changes where text goes: a forgotten `ESC 7` must not push text
+into scrollback. After each resize it is a place on the screen and nothing more, so one put on the first row stays with
+that row's text, even if a later resize brings its own text back. The alternate screen's saved cursor keeps its row,
+moved by the rows a row change moves, and its column is cut to the new width.
 
 **Reflow** (`grid/reflow`): locate the cursor and the saved cursor by line and offset; take the held rows and the used
 screen rows; re-split each soft-wrapped line with `Rewrapper`, carrying a row's shell marks and exit status to the row

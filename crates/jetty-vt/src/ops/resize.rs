@@ -33,7 +33,7 @@ fn resize_screen(screen: &mut Screen, styles: &mut Styles, size: Size, how: Colu
     if size.cols() != screen.grid.size().cols() {
         let resized = screen
             .grid
-            .resize_cols(size.cols(), how, cursor, saved_cursor, styles);
+            .resize_cols(size, how, cursor, saved_cursor, styles);
         cursor = resized.cursor;
         saved_place = resized.saved;
     }

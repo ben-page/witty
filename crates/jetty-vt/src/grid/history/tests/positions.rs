@@ -162,7 +162,13 @@ fn a_reflow_between_two_lookups_keeps_every_position_on_its_character() {
     };
     for cols in [7, 10] {
         cursor = grid
-            .resize_cols(cols, ColumnResize::Reflow, cursor, None, &mut Styles::new())
+            .resize_cols(
+                Size::new(cols, 3),
+                ColumnResize::Reflow,
+                cursor,
+                None,
+                &mut Styles::new(),
+            )
             .cursor;
         assert_starts_match_the_oracle(grid.history());
         check_invariants(&grid);

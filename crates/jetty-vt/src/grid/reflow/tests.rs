@@ -25,7 +25,8 @@ pub(super) fn pending(row: u16, col: u16) -> GridCursor {
 }
 
 pub(super) fn reflow(grid: &mut Grid, cols: u16, at: GridCursor) -> GridCursor {
-    let resized = grid.resize_cols(cols, ColumnResize::Reflow, at, None, &mut Styles::new());
+    let to = Size::new(cols, grid.size().rows());
+    let resized = grid.resize_cols(to, ColumnResize::Reflow, at, None, &mut Styles::new());
     check_invariants(grid);
     resized.cursor
 }

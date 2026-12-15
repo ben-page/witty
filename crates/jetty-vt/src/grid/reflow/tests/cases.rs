@@ -10,8 +10,8 @@ pub(super) struct Case {
 
 /// Grids at the edges of what a moved line must match: wide characters at the edge, lines exactly as wide as a new
 /// width with and without a wrap flag, a cursor with a pending wrap, shell marks, zero-width text, tab starts, a
-/// styled blank past the text, a history at its cap, an oldest held row whose line's start was evicted and blank rows
-/// below the text.
+/// styled blank past the text, a history at its cap, an oldest held row whose line's start was evicted, blank rows
+/// below the text and text below a cursor on the top row.
 pub(super) const CASES: &[Case] = &[
     Case {
         name: "short lines",
@@ -153,10 +153,25 @@ pub(super) const CASES: &[Case] = &[
         build: || (grid(10, 5, 10, &["ab", "cdefghij", "kl"]), cursor(2, 1)),
     },
     Case {
+        name: "text below a cursor on the top row",
+        build: || {
+            (
+                grid(10, 3, 10, &["ab", "cdefghij", "klmnopqr", "s"]),
+                cursor(0, 1),
+            )
+        },
+    },
+    Case {
         name: "an empty grid",
         build: || (grid(5, 2, 10, &[]), cursor(0, 0)),
     },
 ];
+
+/// The columns and rows to resize `grid` to: 1 to 12 columns, at its own height and three rows taller.
+pub(super) fn targets(grid: &Grid) -> impl Iterator<Item = (u16, u16)> + use<> {
+    let rows = grid.size().rows();
+    (1..=12).flat_map(move |cols| [(cols, rows), (cols, rows + 3)])
+}
 
 #[test]
 fn a_skipping_reflow_equals_the_full_rewrap() {
@@ -164,15 +179,16 @@ fn a_skipping_reflow_equals_the_full_rewrap() {
         let (grid, at) = (case.build)();
         check_invariants(&grid);
         let from = grid.size().cols();
-        for to in (1..=12).filter(|&to| to != from) {
+        for (to, rows) in targets(&grid).filter(|&(to, _)| to != from) {
+            let (to, from) = (Size::new(to, rows), Size::new(from, rows));
             let styles = &mut Styles::new();
-            let name = format!("{}, {from} columns", case.name);
+            let name = format!("{}, {:?}", case.name, grid.size());
             let (narrowed, at) =
                 check_reflow_against_full_rewrap(&grid, styles, to, at, None, &name);
-            let back = format!("{name}, then {to}");
+            let back = format!("{name}, then {to:?}");
             let (widened, at) =
                 check_reflow_against_full_rewrap(&narrowed, styles, from, at, None, &back);
-            let again = format!("{back}, then {from}");
+            let again = format!("{back}, then {from:?}");
             let _ = check_reflow_against_full_rewrap(&widened, styles, to, at, None, &again);
         }
     }

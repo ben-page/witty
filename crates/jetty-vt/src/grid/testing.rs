@@ -132,25 +132,25 @@ pub(crate) fn check_invariants_of(grid: &Grid, name: &str) {
     }
 }
 
-/// Reflows copies of `grid` to `cols` columns with the cursor at `cursor`, by [`Grid::resize_cols`], which moves a
-/// line that fits unchanged, and by the full rewrap, which rewrites every row; panics, naming `case`, where the two
-/// differ: the grids ([`check_same_grid`]), the cursor, or the place of the saved cursor `saved`. The moving reflow
-/// interns its leading spacers' styles in `styles`, as a resize does, and the full rewrap in a copy of it. Returns the
-/// grid the moving reflow left and its cursor.
+/// Reflows copies of `grid` to the columns of `to`, the size the resize ends with, with the cursor at `cursor`, by
+/// [`Grid::resize_cols`], which moves a line that fits unchanged, and by the full rewrap, which rewrites every row;
+/// panics, naming `case`, where the two differ: the grids ([`check_same_grid`]), the cursor, or the place of the saved
+/// cursor `saved`. The moving reflow interns its leading spacers' styles in `styles`, as a resize does, and the full
+/// rewrap in a copy of it. Returns the grid the moving reflow left and its cursor.
 pub(crate) fn check_reflow_against_full_rewrap(
     grid: &Grid,
     styles: &mut Styles,
-    cols: u16,
+    to: Size,
     cursor: GridCursor,
     saved: Option<GridCursor>,
     case: &str,
 ) -> (Grid, GridCursor) {
     let mut full_styles = styles.clone();
     let mut moving = grid.clone();
-    let moved = moving.resize_cols(cols, ColumnResize::Reflow, cursor, saved, styles);
+    let moved = moving.resize_cols(to, ColumnResize::Reflow, cursor, saved, styles);
     let mut full = grid.clone();
-    let rewrapped = full.reflow_cols_rewrapping_all(cols, cursor, saved, &mut full_styles);
-    let to = format!("{case}, reflowed to {cols}");
+    let rewrapped = full.reflow_cols_rewrapping_all(to, cursor, saved, &mut full_styles);
+    let to = format!("{case}, reflowed for {to:?}");
     assert_eq!(
         moved, rewrapped,
         "{to}: the cursor or the saved cursor differs"

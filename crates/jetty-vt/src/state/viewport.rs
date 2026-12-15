@@ -181,6 +181,7 @@ impl Viewport {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::config::Size;
     use crate::grid::testing::{check_invariants, grid};
     use crate::grid::{Cell, ColumnResize, GridCursor, Styles};
 
@@ -245,7 +246,13 @@ mod tests {
             col: 0,
             pending_wrap: false,
         };
-        let _ = grid.resize_cols(8, ColumnResize::Reflow, cursor, None, &mut Styles::new());
+        let _ = grid.resize_cols(
+            Size::new(8, 2),
+            ColumnResize::Reflow,
+            cursor,
+            None,
+            &mut Styles::new(),
+        );
         assert!(
             !viewport.costs_no_lookup(&grid),
             "the reflow rebuilt the history"

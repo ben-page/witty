@@ -1,6 +1,6 @@
 //! The saved cursor through a reflow, over the edge cases.
 
-use super::cases::CASES;
+use super::cases::{CASES, targets};
 use super::*;
 
 /// Every place a saved cursor can have on `grid`.
@@ -19,7 +19,8 @@ fn places(grid: &Grid) -> Vec<GridCursor> {
 fn a_saved_place_never_moves_text() {
     for case in CASES {
         let (grid, at) = (case.build)();
-        for to in 1..=12 {
+        for (cols, rows) in targets(&grid) {
+            let to = Size::new(cols, rows);
             let resize = |saved| {
                 let mut grid = grid.clone();
                 let styles = &mut Styles::new();
@@ -28,7 +29,7 @@ fn a_saved_place_never_moves_text() {
             };
             let (expected, expected_cursor) = resize(None);
             for saved in places(&grid) {
-                let name = format!("{}, reflowed to {to} with {saved:?}", case.name);
+                let name = format!("{}, resized to {to:?} with {saved:?}", case.name);
                 let (reflowed, cursor) = resize(Some(saved));
                 assert_eq!(cursor, expected_cursor, "{name}: the cursor differs");
                 check_same_grid(&reflowed, &expected, &name);
@@ -41,14 +42,15 @@ fn a_saved_place_never_moves_text() {
 fn a_saved_place_equal_to_the_cursor_stays_equal() {
     for case in CASES {
         let (grid, at) = (case.build)();
-        for to in 1..=12 {
+        for (cols, rows) in targets(&grid) {
+            let to = Size::new(cols, rows);
             let mut grid = grid.clone();
             let styles = &mut Styles::new();
             let resized = grid.resize_cols(to, ColumnResize::Reflow, at, Some(at), styles);
             assert_eq!(
                 resized.saved,
                 Some(resized.cursor.into()),
-                "{}, reflowed to {to}",
+                "{}, resized to {to:?}",
                 case.name
             );
         }

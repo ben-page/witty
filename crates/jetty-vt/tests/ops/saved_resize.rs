@@ -90,6 +90,13 @@ fn a_save_below_the_text_keeps_its_distance() {
 }
 
 #[test]
+fn a_save_below_the_text_keeps_its_distance_on_a_taller_screen() {
+    let terminal = run(10, 4, b"abcdefgh\x1b[4;3H\x1b7\x1b[1;1H");
+    let terminal = restored(terminal, &[(5, 6)], b"\x1b8");
+    assert_eq!(at(&terminal), (4, 2, false));
+}
+
+#[test]
 fn a_save_on_a_row_the_resize_dropped_is_on_the_last_row() {
     let terminal = run(10, 3, b"abcdefgh\r\nijklmnop\r\nq\x1b7\x1b[H");
     let terminal = restored(terminal, &[(4, 3)], b"\x1b8");
@@ -114,4 +121,20 @@ fn a_save_after_a_wide_character_moves_whole() {
     let text = "ab中cd\x1b7\r\n".as_bytes();
     let terminal = restored(run(6, 3, text), &[(3, 3)], b"\x1b8");
     assert_eq!(at(&terminal), (1, 1, false));
+}
+
+#[test]
+fn a_save_follows_text_below_the_cursor_that_the_taller_screen_keeps() {
+    let terminal = run(10, 3, b"abcdefgh\r\nijklmnop\r\nq\x1b7\x1b[H");
+    let terminal = restored(terminal, &[(4, 6)], b"\x1b8");
+    assert_eq!(rows(&terminal), ["abcd", "efgh", "ijkl", "mnop", "q", ""]);
+    assert_eq!(at(&terminal), (4, 1, false));
+}
+
+#[test]
+fn a_save_on_text_the_taller_screen_has_no_room_for_is_on_the_last_row() {
+    let terminal = run(10, 3, b"abcdefgh\r\nijklmnop\r\nq\x1b7\x1b[H");
+    let terminal = restored(terminal, &[(4, 4)], b"\x1b8");
+    assert_eq!(rows(&terminal), ["abcd", "efgh", "ijkl", "mnop"]);
+    assert_eq!(at(&terminal), (3, 1, false));
 }

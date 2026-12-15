@@ -121,7 +121,7 @@ fn rows_shrink_with_cap_zero_drops_rows() {
 fn truncate_clamps_the_cursor_and_blanks_a_split_wide_char() {
     let mut grid = grid(5, 1, 0, &["abc中"]);
     let resized = grid.resize_cols(
-        4,
+        Size::new(4, 1),
         ColumnResize::Truncate,
         cursor(0, 4),
         None,
@@ -134,7 +134,7 @@ fn truncate_clamps_the_cursor_and_blanks_a_split_wide_char() {
 
     let mut grid = self::grid(4, 1, 0, &["abcd"]);
     let resized = grid.resize_cols(
-        6,
+        Size::new(6, 1),
         ColumnResize::Truncate,
         pending(0, 3),
         None,
@@ -148,7 +148,7 @@ fn truncate_clamps_the_cursor_and_blanks_a_split_wide_char() {
 fn truncate_needs_an_empty_history() {
     let mut grid = grid(6, 2, 10, &["abcdef+", "ghijkl", "m"]);
     let _ = grid.resize_cols(
-        4,
+        Size::new(4, 2),
         ColumnResize::Truncate,
         cursor(1, 0),
         None,

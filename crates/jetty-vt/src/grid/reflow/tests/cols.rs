@@ -252,3 +252,30 @@ fn reflow_of_a_megabyte_line_keeps_the_held_tail() {
     assert_eq!(grid.position_at(point), Some(before));
     assert_eq!(i64::from(after.row), point.row);
 }
+
+#[test]
+fn a_reflow_keeps_the_rows_below_the_cursor_that_the_final_size_has_room_for() {
+    let text = ["abcdefgh", "ijklmnop", "q"];
+    // Five rows of text at 4 columns: the grid takes what it needs, no less than it had and no more than the target.
+    for (target, kept) in [(2, 3), (3, 3), (4, 4), (5, 5), (6, 5)] {
+        let mut grid = grid(10, 3, 10, &text);
+        let resized = grid.resize_cols(
+            Size::new(4, target),
+            ColumnResize::Reflow,
+            cursor(0, 0),
+            None,
+            &mut Styles::new(),
+        );
+        check_invariants(&grid);
+        assert_eq!(resized.cursor, cursor(0, 0), "for {target} rows");
+        assert_eq!(grid.size(), Size::new(4, kept), "for {target} rows");
+        assert_eq!(
+            screen_text(&grid),
+            ["abcd", "efgh", "ijkl", "mnop", "q"][..usize::from(kept)],
+            "for {target} rows"
+        );
+        let mut damaged = Vec::new();
+        assert!(grid.damage.take(&mut damaged), "for {target} rows");
+        assert_eq!(damaged, Vec::from_iter(0..kept), "for {target} rows");
+    }
+}

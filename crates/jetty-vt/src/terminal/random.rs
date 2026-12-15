@@ -9,7 +9,7 @@ use std::time::Instant;
 use super::Terminal;
 use crate::config::{Config, Size};
 use crate::event::Discard;
-use crate::grid::{ScreenKind, testing};
+use crate::grid::{LineOffset, Point, ScreenKind, testing};
 use crate::state_vt::observe::assert_terminal_round_trips_to_cap;
 
 const SEEDS: u64 = 32;
@@ -154,23 +154,67 @@ fn primary_history_len(terminal: &Terminal) -> usize {
         .len()
 }
 
-/// Panics where reflowing the primary grid to `cols` columns, as the resize about to run does, differs from the full
-/// rewrap ([`testing::check_reflow_against_full_rewrap`]).
-fn check_reflow(terminal: &Terminal, cols: u16) {
+/// Panics where reflowing the primary grid for `size`, as the resize about to run does, differs from the full rewrap
+/// ([`testing::check_reflow_against_full_rewrap`]).
+fn check_reflow(terminal: &Terminal, size: Size) {
     let screen = terminal.state.screens.get(ScreenKind::Primary);
-    if cols != screen.grid.size().cols() {
+    if size.cols() != screen.grid.size().cols() {
         let cursor = screen.cursor.grid_cursor();
         let saved = screen.saved.map(|saved| saved.cursor.grid_cursor());
         let mut styles = terminal.state.styles.clone();
         let _ = testing::check_reflow_against_full_rewrap(
             &screen.grid,
             &mut styles,
-            cols,
+            size,
             cursor,
             saved,
             "Primary",
         );
     }
+}
+
+/// Where in the text the primary's saved cursor prints next, if a resize to `size` changes the columns.
+fn saved_text(terminal: &Terminal, size: Size) -> Option<LineOffset> {
+    let screen = terminal.state.screens.get(ScreenKind::Primary);
+    if size.cols() == screen.grid.size().cols() {
+        return None;
+    }
+    let saved = screen.saved?.cursor;
+    let row = Point {
+        row: i64::from(saved.row()),
+        col: 0,
+    };
+    let start = screen.grid.position_at(row)?;
+    Some(LineOffset {
+        offset: start.offset + u32::from(saved.col()) + u32::from(saved.pending_wrap()),
+        ..start
+    })
+}
+
+/// Panics unless the primary's saved cursor is where the text at `at` now is, or on the first row if that is in history
+/// or evicted, or on the last row if it was dropped below the screen. The column is compared where the text is on its
+/// row: past the row's last cell it may have been clamped, or be in a part of the line that was dropped.
+fn check_saved_follows(terminal: &Terminal, at: LineOffset) {
+    let screen = terminal.state.screens.get(ScreenKind::Primary);
+    let grid = &screen.grid;
+    let saved = screen
+        .saved
+        .expect("a resize keeps the saved cursor")
+        .cursor;
+    let top = grid.position_at(Point { row: 0, col: 0 });
+    let (row, col) = match grid.locate_past(at) {
+        Some((point, past)) => (
+            u16::try_from(point.row).unwrap_or(0),
+            if past { saved.col() } else { point.col },
+        ),
+        None if Some(at) < top => (0, saved.col()),
+        None => (grid.size().rows() - 1, saved.col()),
+    };
+    assert_eq!(
+        (saved.row(), saved.col()),
+        (row, col),
+        "Primary: the saved cursor is not where its text at {at:?} is"
+    );
 }
 
 /// The screens whose saved cursor is at the cursor, with the same pending wrap.
@@ -216,9 +260,13 @@ impl Step {
         match self {
             Self::Feed(bytes) => terminal.feed(&bytes.0, now, &mut Discard),
             Self::Resize(size) => {
-                check_reflow(terminal, size.cols());
+                check_reflow(terminal, *size);
+                let saved_text = saved_text(terminal, *size);
                 let together = saved_at_the_cursor(terminal);
                 terminal.resize(*size);
+                if let Some(at) = saved_text {
+                    check_saved_follows(terminal, at);
+                }
                 let still = saved_at_the_cursor(terminal);
                 for kind in together {
                     assert!(
