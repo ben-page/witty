@@ -73,7 +73,8 @@ pub trait WindowSession {
 ///
 /// # Errors
 /// [`PlatformError`] when the window is the platform's but its session cannot be made: a handle is unavailable,
-/// Wayland's roundtrip fails, or on X11 the window handle names no X11 window or `DISPLAY` does not parse.
+/// Wayland's roundtrip fails, or on X11 the window handle names no X11 window, the display handle names a negative
+/// screen or `DISPLAY` does not parse.
 pub fn window_session(
     window: &(impl HasDisplayHandle + HasWindowHandle),
 ) -> Result<Option<Box<dyn WindowSession>>, PlatformError> {

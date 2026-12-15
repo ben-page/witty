@@ -1,7 +1,8 @@
 //! Name lookups and file reads that end by a deadline. An IP literal and `localhost` never reach the resolver; any
 //! other name is resolved on a thread of its own ([`within`]), waited for until the deadline. A late lookup is
-//! abandoned, and its thread ends when the resolver returns (glibc: `timeout` times `attempts` per nameserver in
-//! `resolv.conf`).
+//! abandoned and left to finish: it may outlast glibc's `timeout` times `attempts` (an NSS module such as sssd, LDAP
+//! or mdns has its own waits), and a file read on a hung hard NFS mount may never return. Each try abandons at most
+//! one thread, and the session paces its tries by its backoff.
 
 use std::io;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, ToSocketAddrs as _};

@@ -5,7 +5,8 @@
 //!
 //! Bound: every step ends by the deadline. The name lookup for a display on a TCP host and the read of the
 //! authorization file (`XAUTHORITY`, else `~/.Xauthority`) run on a thread of their own ([`within`]); a late one is
-//! left to finish.
+//! left to finish, which may be long (a lookup in an NSS module) or for good (a read on a hung hard mount); each try
+//! abandons at most one thread, and the session's tries are paced by its backoff.
 
 use std::cell::Cell;
 use std::io::{self, IoSlice};
@@ -137,7 +138,9 @@ fn open(
     match address {
         Address::Tcp(host, port) => {
             let mut last = None;
-            for addr in tcp_addresses(host, *port, deadline)? {
+            for addr in tcp_addresses(host, *port, deadline)
+                .map_err(|e| io::Error::new(e.kind(), format!("looking up {host}: {e}")))?
+            {
                 let left = time_left(deadline)?;
                 match TcpStream::connect_timeout(&addr, left) {
                     Ok(stream) => return DefaultStream::from_tcp_stream(stream),
