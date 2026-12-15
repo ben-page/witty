@@ -94,27 +94,46 @@ fn ends_token(c: char) -> bool {
 
 /// Finds the link covering byte offset `at` in `line`, if any. Linear in the token around `at`: each scan is one pass.
 pub fn detect(line: &str, at: usize) -> Option<Detected> {
+    let mut work = 0;
+    detect_metered(line, at, &mut work)
+}
+
+/// [`detect`], adding to `work` one for each loop step and a slice's length for each library search or copy over
+/// it, so a test bounds the cost by counting instead of by the clock.
+fn detect_metered(line: &str, at: usize, work: &mut usize) -> Option<Detected> {
     if at >= line.len() {
         return None;
     }
     let at = line.floor_char_boundary(at);
-    let (ts, te) = bounds(line, at, ends_token)?;
+    let (ts, te) = bounds(line, at, ends_token, work)?;
     let token = &line[ts..te];
-    if let Some(found) = detect_url(token, ts, at) {
+    if let Some(found) = detect_url(token, ts, at, work) {
         return Some(found);
     }
     // Brackets and an opening parenthesis (not a `(line)` suffix) enclose a path.
-    let (ps, pe) = bounds_in(line, ts, te, at, |i, c| {
-        ends_token(c)
-            || matches!(c, '[' | ']' | '{' | '}')
-            || (c == '(' && !line[i + 1..te].starts_with(|d: char| d.is_ascii_digit()))
-    })?;
-    detect_path(line, ps, pe, at)
+    let (ps, pe) = bounds_in(
+        line,
+        ts,
+        te,
+        at,
+        |i, c| {
+            ends_token(c)
+                || matches!(c, '[' | ']' | '{' | '}')
+                || (c == '(' && !line[i + 1..te].starts_with(|d: char| d.is_ascii_digit()))
+        },
+        work,
+    )?;
+    detect_path(line, ps, pe, at, work)
 }
 
 /// The run around `at` bounded by `stop` characters (not including them); `None` if `at` is on one.
-fn bounds(line: &str, at: usize, stop: impl Fn(char) -> bool) -> Option<(usize, usize)> {
-    bounds_in(line, 0, line.len(), at, |_, c| stop(c))
+fn bounds(
+    line: &str,
+    at: usize,
+    stop: impl Fn(char) -> bool,
+    work: &mut usize,
+) -> Option<(usize, usize)> {
+    bounds_in(line, 0, line.len(), at, |_, c| stop(c), work)
 }
 
 fn bounds_in(
@@ -123,6 +142,7 @@ fn bounds_in(
     hi: usize,
     at: usize,
     stop: impl Fn(usize, char) -> bool,
+    work: &mut usize,
 ) -> Option<(usize, usize)> {
     let here = line[at..hi].chars().next()?;
     if stop(at, here) {
@@ -130,6 +150,7 @@ fn bounds_in(
     }
     let mut start = lo;
     for (i, c) in line[lo..at].char_indices().rev() {
+        *work += 1;
         if stop(lo + i, c) {
             start = lo + i + c.len_utf8();
             break;
@@ -137,6 +158,7 @@ fn bounds_in(
     }
     let mut end = hi;
     for (i, c) in line[at..hi].char_indices() {
+        *work += 1;
         if stop(at + i, c) {
             end = at + i;
             break;
@@ -145,13 +167,15 @@ fn bounds_in(
     Some((start, end))
 }
 
-fn detect_url(token: &str, base: usize, at: usize) -> Option<Detected> {
+fn detect_url(token: &str, base: usize, at: usize, work: &mut usize) -> Option<Detected> {
     // Candidate starts at or before `at`. Only the first and the last are tried (two linear trims), so a token
     // full of schemes costs no more than a token without.
     let mut first = None;
     let mut last = None;
     for scheme in URL_SCHEMES {
+        *work += token.len();
         for (s, _) in token.match_indices(scheme) {
+            *work += 1;
             if s + base > at {
                 break;
             }
@@ -170,8 +194,9 @@ fn detect_url(token: &str, base: usize, at: usize) -> Option<Detected> {
         }
     }
     for (s, scheme_len) in [first, last].into_iter().flatten() {
-        let end = s + trim_url_end(&token[s..]);
+        let end = s + trim_url_end(&token[s..], work);
         if end - s > scheme_len && at < base + end {
+            *work += end - s;
             return Some(Detected {
                 range: base + s..base + end,
                 token: base + s..base + token.len(),
@@ -184,8 +209,11 @@ fn detect_url(token: &str, base: usize, at: usize) -> Option<Detected> {
 
 /// The length of `url` after dropping trailing punctuation and closers with no opener inside it. Linear: the
 /// bracket counts are taken once and adjusted as characters drop.
-fn trim_url_end(url: &str) -> usize {
-    let count = |c: char| url.matches(c).count();
+fn trim_url_end(url: &str, work: &mut usize) -> usize {
+    let mut count = |c: char| {
+        *work += url.len();
+        url.matches(c).count()
+    };
     let (mut round, mut square, mut curly) = (
         (count('('), count(')')),
         (count('['), count(']')),
@@ -193,6 +221,7 @@ fn trim_url_end(url: &str) -> usize {
     );
     let mut end = url.len();
     while let Some(last) = url[..end].chars().next_back() {
+        *work += 1;
         let drop = match last {
             '.' | ',' | ';' | ':' | '!' | '?' => true,
             ')' if round.1 > round.0 => {
@@ -217,15 +246,39 @@ fn trim_url_end(url: &str) -> usize {
     end
 }
 
-fn detect_path(line: &str, start: usize, token_end: usize, at: usize) -> Option<Detected> {
+fn detect_path(
+    line: &str,
+    start: usize,
+    token_end: usize,
+    at: usize,
+    work: &mut usize,
+) -> Option<Detected> {
+    // Trim trailing punctuation, but keep a `(line)` / `(line,col)` suffix. The trim drops no `(`, so the last `(`
+    // in the token stays the last one before `end`: it, and where the digits and commas after it end, are found
+    // once, not once per `)`.
+    let token = &line[start..token_end];
+    *work += token.len();
+    let suffix = token.rfind('(').map(|o| {
+        let after = &token[o + 1..];
+        let run = after
+            .find(|c: char| !(c.is_ascii_digit() || c == ','))
+            .unwrap_or(after.len());
+        *work += run + 1;
+        (start + o, start + o + 1 + run)
+    });
     let mut end = token_end;
-    // Trim trailing punctuation, but keep a `(line)` / `(line,col)` suffix.
     loop {
-        let cur = &line[start..end];
-        let last = cur.chars().next_back()?;
+        *work += 1;
+        let last = line[start..end].chars().next_back()?;
         let drop = match last {
             '.' | ',' | ';' | ':' | '!' | '?' | ']' | '}' => true,
-            ')' => paren_suffix(cur).is_none(),
+            // Only the `)` that ends the run reads the digits, and only once: kept, it ends the trim; dropped, it
+            // leaves the run's digits, commas or `(` last.
+            ')' => !suffix.is_some_and(|(open, run_end)| {
+                run_end == end - 1
+                    && open > start
+                    && line_col(&line[open + 1..end - 1], work).is_some()
+            }),
             _ => false,
         };
         if !drop {
@@ -237,10 +290,11 @@ fn detect_path(line: &str, start: usize, token_end: usize, at: usize) -> Option<
         return None;
     }
     let text = &line[start..end];
-    let (path, line_no, col) = split_suffix(text);
-    if !looks_like_path(path) {
+    let (path, line_no, col) = split_suffix(text, work);
+    if !looks_like_path(path, work) {
         return None;
     }
+    *work += path.len();
     Some(Detected {
         range: start..end,
         token: start..token_end,
@@ -253,42 +307,59 @@ fn detect_path(line: &str, start: usize, token_end: usize, at: usize) -> Option<
 }
 
 /// `(digits)` or `(digits,digits)` at the end of `s`: the text before it, the line and the column.
-fn paren_suffix(s: &str) -> Option<(&str, u32, Option<u32>)> {
+fn paren_suffix<'s>(s: &'s str, work: &mut usize) -> Option<(&'s str, u32, Option<u32>)> {
     let inner = s.strip_suffix(')')?;
+    *work += inner.len();
     let open = inner.rfind('(')?;
-    let (line, col) = match inner[open + 1..].split_once(',') {
-        Some((l, c)) => (l.parse().ok()?, Some(c.parse().ok()?)),
-        None => (inner[open + 1..].parse().ok()?, None),
-    };
-    let digits_ok = inner[open + 1..]
-        .chars()
-        .all(|c| c.is_ascii_digit() || c == ',');
-    (digits_ok && open > 0).then_some((&inner[..open], line, col))
+    let (line, col) = line_col(&inner[open + 1..], work)?;
+    (open > 0).then_some((&inner[..open], line, col))
+}
+
+/// `digits` or `digits,digits`: the line and the column.
+fn line_col(s: &str, work: &mut usize) -> Option<(u32, Option<u32>)> {
+    *work += s.len();
+    match s.split_once(',') {
+        Some((l, c)) => Some((number(l, work)?, Some(number(c, work)?))),
+        None => Some((number(s, work)?, None)),
+    }
+}
+
+/// `s` as a `u32` when it is only ASCII digits.
+fn number(s: &str, work: &mut usize) -> Option<u32> {
+    // One pass to check, one to parse.
+    *work += 2 * s.len();
+    (!s.is_empty() && s.bytes().all(|b| b.is_ascii_digit()))
+        .then(|| s.parse().ok())
+        .flatten()
 }
 
 /// Splits `:line`, `:line:col` or `(line[,col])` off the end of `text`.
-fn split_suffix(text: &str) -> (&str, Option<u32>, Option<u32>) {
-    if let Some((p, l, c)) = paren_suffix(text) {
+fn split_suffix<'t>(text: &'t str, work: &mut usize) -> (&'t str, Option<u32>, Option<u32>) {
+    if let Some((p, l, c)) = paren_suffix(text, work) {
         return (p, Some(l), c);
     }
-    let num = |s: &str| -> Option<u32> {
-        (!s.is_empty() && s.bytes().all(|b| b.is_ascii_digit()))
-            .then(|| s.parse().ok())
-            .flatten()
+    let Some((rest, last)) = colon_number(text, work) else {
+        return (text, None, None);
     };
-    if let Some((rest, last)) = text.rsplit_once(':').and_then(|(r, l)| Some((r, num(l)?))) {
-        if let Some((rest2, first)) = rest.rsplit_once(':').and_then(|(r, l)| Some((r, num(l)?))) {
-            return (rest2, Some(first), Some(last));
-        }
-        return (rest, Some(last), None);
+    match colon_number(rest, work) {
+        Some((rest2, first)) => (rest2, Some(first), Some(last)),
+        None => (rest, Some(last), None),
     }
-    (text, None, None)
+}
+
+/// `text` before a trailing `:digits`, and the number.
+fn colon_number<'t>(text: &'t str, work: &mut usize) -> Option<(&'t str, u32)> {
+    *work += text.len();
+    let (rest, digits) = text.rsplit_once(':')?;
+    Some((rest, number(digits, work)?))
 }
 
 /// Abbreviations shaped like a bare name with an extension, compared without case.
 const ABBREVIATIONS: [&str; 5] = ["e.g", "i.e", "a.k.a", "n.b", "p.s"];
 
-fn looks_like_path(p: &str) -> bool {
+fn looks_like_path(p: &str, work: &mut usize) -> bool {
+    // `contains("://")` and `contains('/')`.
+    *work += 2 * p.len();
     if p.is_empty() || p.contains("://") {
         return false;
     }
@@ -304,14 +375,20 @@ fn looks_like_path(p: &str) -> bool {
     }
     // A path with a slash, absolute or not, needs a character other than `/` and `.`.
     if p.contains('/') {
+        *work += p.len();
         return p != "~/" && p.chars().any(|c| c != '/' && c != '.');
     }
-    if ABBREVIATIONS.iter().any(|a| p.eq_ignore_ascii_case(a)) {
+    if ABBREVIATIONS.iter().any(|a| {
+        *work += a.len();
+        p.eq_ignore_ascii_case(a)
+    }) {
         return false;
     }
     // A bare name needs an extension with a letter in it ("README.md", not "3.14").
+    *work += p.len();
     match p.rsplit_once('.') {
         Some((stem, ext)) => {
+            *work += 2 * ext.len();
             !stem.is_empty()
                 && ext.chars().all(|c| c.is_ascii_alphanumeric())
                 && ext.chars().any(|c| c.is_ascii_alphabetic())

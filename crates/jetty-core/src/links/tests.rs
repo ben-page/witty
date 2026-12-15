@@ -1,5 +1,4 @@
 use super::*;
-use std::time::{Duration, Instant};
 
 fn at_in(line: &str, needle: &str) -> usize {
     line.find(needle).unwrap() + 1
@@ -188,40 +187,42 @@ fn a_tilde_user_path_is_not_a_link() {
     assert_eq!(detect("~/x", 0).unwrap().kind, path("~/x", None, None));
 }
 
-#[test]
-fn a_4096_byte_word_is_none_without_a_quadratic_scan() {
-    let l = "a".repeat(4096);
-    let t = Instant::now();
-    for at in [0, 2048, 4095] {
-        assert_eq!(detect(&l, at), None);
-    }
-    assert!(
-        t.elapsed() < Duration::from_millis(50),
-        "took {:?}",
-        t.elapsed()
-    );
-    let l = "(".repeat(4096);
-    assert_eq!(detect(&l, 100), None);
-}
+/// The most work `detect` may do per byte of its line.
+const WORK_PER_BYTE: usize = 32;
 
 #[test]
-fn adversarial_url_tokens_stay_fast() {
-    let tokens = [
+fn detection_work_is_linear() {
+    let cases = [
+        "a".repeat(4096),
+        "(".repeat(4096),
+        format!("a{}", ")".repeat(4096)),
         format!("{}{}", "http://".repeat(500), ")".repeat(500)),
         format!("{}{}", "https://(".repeat(400), ")]}".repeat(200)),
         format!("{}{}", "file://[{(".repeat(300), ")]}.,".repeat(200)),
+        format!("src/a.rs:{}", "1:".repeat(2000)),
+        // A `(` the trim must not look for again at each `)`, nor read the digits after again.
+        format!("a({}", "),".repeat(2000)),
+        format!("a({}{}", "1".repeat(2000), ")".repeat(2000)),
     ];
-    for l in &tokens {
-        let t = Instant::now();
+    for l in &cases {
         for at in [0, l.len() / 2, l.len() - 1] {
-            let _ = detect(l, at);
+            let mut work = 0;
+            let found = detect_metered(l, at, &mut work);
+            assert_eq!(found, detect(l, at));
+            assert!(
+                work <= WORK_PER_BYTE * l.len(),
+                "{work} work for {} bytes at {at}: {}…",
+                l.len(),
+                &l[..16]
+            );
         }
-        assert!(
-            t.elapsed() < Duration::from_millis(100),
-            "took {:?}",
-            t.elapsed()
-        );
     }
+    // A word with no path or URL shape, and a run of openers, are nothing.
+    let l = "a".repeat(4096);
+    for at in [0, 2048, 4095] {
+        assert_eq!(detect(&l, at), None);
+    }
+    assert_eq!(detect(&"(".repeat(4096), 100), None);
     // A trailing closer is still outside the range.
     let l = format!("{}{}", "http://".repeat(500), ")".repeat(500));
     assert_eq!(detect(&l, l.len() - 1), None);
