@@ -216,9 +216,9 @@ pub trait ContextProvider: Send {
     /// Returns [`ContextRetry`] when the answer is unknown.
     fn resolve(&mut self, cwd: &str) -> Result<Option<ContextFact>, ContextRetry>;
 
-    /// Absolute files whose modification time changing means `fact` may be stale. Each is canonical, with every
-    /// symlink resolved: the host's check of a file that does not answer refuses every file on its mount, found by
-    /// comparing paths, so a path through a symlink would refuse the wrong mount.
+    /// Absolute files whose modification time changing means `fact` may be stale. Each lies in a canonical folder
+    /// (every symlink on the way to it resolved): the host's check of a file that does not answer refuses every file
+    /// on its mount, found by comparing paths, so a path through a symlinked folder would refuse the wrong mount.
     ///
     /// `watch` is asked right after `resolve` returned `fact`; a provider may answer only for the fact its last
     /// `resolve` returned.
