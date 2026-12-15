@@ -12,6 +12,9 @@ pub struct ProfileProblem {
     pub index: Option<usize>,
     /// What is wrong, as the loader words it.
     pub message: String,
+    /// The variable's name, for a problem about one environment variable of
+    /// the profile (the key below `env`); `None` otherwise.
+    pub env_name: Option<String>,
 }
 
 /// Every message the loader's check gives under the key `profiles`, in its
@@ -24,6 +27,12 @@ pub fn profile_problems(s: &Settings) -> Vec<ProfileProblem> {
         .map(|(_, p)| ProfileProblem {
             index: match p.at.first() {
                 Some(Seg::Index(i)) => Some(*i),
+                _ => None,
+            },
+            env_name: match p.at.as_slice() {
+                [Seg::Index(_), Seg::Key(env), Seg::Key(name), ..] if env == "env" => {
+                    Some(name.clone())
+                }
                 _ => None,
             },
             message: p.message,
@@ -146,6 +155,21 @@ mod tests {
             rows.push((a(&body), one("A", &*f)));
         }
         rows
+    }
+
+    #[test]
+    fn an_env_problem_names_its_variable() {
+        let name = x(100);
+        let s = with(vec![prof("A", |p| {
+            p.env.insert(name.clone(), x(MAX_PROFILE_TEXT + 1));
+        })]);
+        let got = profile_problems(&s);
+        assert_eq!(got.len(), 1, "{got:?}");
+        assert_eq!(got[0].env_name.as_deref(), Some(name.as_str()));
+        let dup = with(vec![prof("A", |_| {}), prof("A", |_| {})]);
+        let got = profile_problems(&dup);
+        assert_eq!(got.len(), 1, "{got:?}");
+        assert!(got.iter().all(|p| p.env_name.is_none()), "{got:?}");
     }
 
     #[test]
