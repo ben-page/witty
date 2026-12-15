@@ -43,6 +43,8 @@ use tracing::{debug, warn};
 pub use guard::{Clock, ProbeGuard};
 
 mod guard;
+#[cfg(any(test, feature = "testing"))]
+mod hooks;
 
 /// How long a filesystem call may take before it is abandoned.
 pub const PROBE_TIMEOUT: Duration = Duration::from_secs(1);
@@ -327,58 +329,6 @@ impl Prober {
             _ => spawn_worker(self.name)?,
         };
         Ok(self.worker.insert(w))
-    }
-
-    /// Stalls every later call at or under `prefix`, on the worker before it
-    /// runs, until the returned sender is dropped.
-    #[cfg(any(test, feature = "testing"))]
-    pub fn stall_under(&mut self, prefix: &str) -> Sender<()> {
-        let (tx, rx) = bounded(0);
-        self.gates.push((prefix.to_owned(), rx));
-        tx
-    }
-
-    /// Waits up to `within` for the guard's stuck workers to end, drops the
-    /// ended ones, and is true when none are left.
-    #[cfg(any(test, feature = "testing"))]
-    pub fn settle(&mut self, within: Duration) -> bool {
-        self.guard.settle(within)
-    }
-
-    /// Waits up to `within` for the guard's stuck workers to end, without
-    /// noticing them as [`run`](Self::run) does, so a test can move the clock
-    /// between a stuck call's return and the prober's next call.
-    #[cfg(any(test, feature = "testing"))]
-    pub fn await_returns(&mut self, within: Duration) {
-        self.guard.await_returns(within);
-    }
-
-    /// Changes the timeout (not clamped), so a test can stall fast and then
-    /// give a healthy probe room.
-    #[cfg(any(test, feature = "testing"))]
-    pub fn set_timeout(&mut self, timeout: Duration) {
-        self.timeout = timeout;
-    }
-
-    /// Moves the guard's clock forward by `by`, so a test can pass a
-    /// cool-down without waiting.
-    #[cfg(any(test, feature = "testing"))]
-    pub fn advance_clock(&mut self, by: Duration) {
-        self.guard.advance_clock(by);
-    }
-
-    /// How many paths the guard keeps cooling.
-    #[cfg(any(test, feature = "testing"))]
-    #[must_use]
-    pub fn cooling(&self) -> usize {
-        self.guard.cooling()
-    }
-
-    /// How many of the guard's workers are stuck.
-    #[cfg(any(test, feature = "testing"))]
-    #[must_use]
-    pub fn stuck(&self) -> usize {
-        self.guard.stuck()
     }
 }
 
