@@ -19,6 +19,13 @@ pub(crate) fn read_of(p: &Path) -> AgentOutput {
     }
 }
 
+pub(crate) fn find_in(root: &Path, file_name: &str) -> AgentOutput {
+    AgentOutput::Find {
+        root: root.to_string_lossy().into_owned(),
+        file_name: file_name.to_owned(),
+    }
+}
+
 pub(crate) fn watch_of(p: &Path) -> AgentOutput {
     AgentOutput::Watch {
         path: p.to_string_lossy().into_owned(),
@@ -185,5 +192,59 @@ fn a_dotdot_after_a_symlink_does_not_escape_the_roots() {
             AgentEvent::Title { title, .. } if title.starts_with("read ") && title.contains("link")
                 || title.starts_with("appended"))),
         "{seen:?} {more:?}"
+    );
+}
+
+/// A Find answers only inside the roots: an outside folder, a `..` out of the root and a sibling
+/// sharing the root's prefix find nothing though each holds the file, as do a relative root and
+/// a file name that is not one component.
+#[test]
+fn a_find_outside_the_roots_finds_nothing() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("root");
+    let out = dir.path().join("out");
+    let sibling = dir.path().join("root-evil");
+    for folder in [&root, &out, &sibling] {
+        fs::create_dir_all(folder.join("p")).unwrap();
+        fs::write(folder.join("p/f.jsonl"), "x").unwrap();
+    }
+    fs::create_dir(root.join("q")).unwrap();
+    fs::write(root.join("q/other.jsonl"), "x").unwrap();
+    let scripted = Scripted::new("s1").rooted(&[&root]).asking(vec![
+        find_in(&out, "f.jsonl"),
+        find_in(&root.join("../out"), "f.jsonl"),
+        find_in(&sibling, "f.jsonl"),
+        find_in(Path::new("relative"), "f.jsonl"),
+        find_in(&root, "a/b"),
+        find_in(&root, ".."),
+        find_in(&root, "f.jsonl"),
+    ]);
+    let h = scripted_host(vec![scripted]);
+    h.claude_in(1);
+    let path = |p: &Path| p.to_string_lossy().into_owned();
+    let last = format!(
+        "found {} f.jsonl {}",
+        path(&root),
+        path(&root.join("p/f.jsonl"))
+    );
+    let seen = h.collect_until("the last answer", |e| titled(e, &last));
+    let titles: Vec<&str> = seen
+        .iter()
+        .filter_map(|e| match e {
+            AgentEvent::Title { title, .. } => Some(title.as_str()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        titles,
+        [
+            format!("found {} f.jsonl ", path(&out)),
+            format!("found {} f.jsonl ", path(&root.join("../out"))),
+            format!("found {} f.jsonl ", path(&sibling)),
+            "found relative f.jsonl ".to_owned(),
+            format!("found {} a/b ", path(&root)),
+            format!("found {} .. ", path(&root)),
+            last,
+        ]
     );
 }

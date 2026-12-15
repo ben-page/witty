@@ -9,6 +9,10 @@ use crate::paths::lexical;
 use jetty_core::AgentInput;
 use jetty_platform::{file_identity, open_read_no_follow, open_read_nonblocking, utf8_entry_names};
 
+mod find;
+
+pub(crate) use find::find_at;
+
 /// Most bytes a `Read` answers with: a longer file is cut, a longer listing loses its last names.
 pub(crate) const MAX_READ: u64 = 64 * 1024 * 1024;
 /// Most new bytes one poll of a watch delivers; the rest follows on the next polls, so a large

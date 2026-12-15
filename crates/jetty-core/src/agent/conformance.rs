@@ -3,9 +3,12 @@
 //! This is a test helper: it panics (asserts) on a violation, which is its purpose. It exists
 //! under `cfg(test)` and the `conformance` feature, for adapter crates' own tests.
 
+use std::collections::VecDeque;
+use std::fmt;
+
 use super::{
-    AdapterId, AgentAdapter, AgentInput, AgentIntegration, AgentOutput, DetectContext, Detection,
-    MAX_HOOK_PAYLOAD, MonitorContext,
+    AgentAdapter, AgentInput, AgentIntegration, AgentMonitor, AgentOutput, DetectContext,
+    Detection, ForegroundProcess, MAX_HOOK_PAYLOAD, MonitorContext,
 };
 use crate::ids::TerminalId;
 
@@ -19,6 +22,14 @@ fn garbage_bytes(len: usize) -> Vec<u8> {
         })
         .collect()
 }
+
+/// Most of the monitor's requests the suite answers: a monitor that asks again on every answer
+/// is answered this many times, then left.
+const MAX_ANSWERS: usize = 64;
+/// The size of a large garbage file read, file growth or hook.
+const MIB: usize = 1024 * 1024;
+/// How much of an input's description an assertion message shows.
+const WHAT_CHARS: usize = 60;
 
 fn assert_no_activity(outs: &[AgentOutput], what: &str) {
     assert!(
@@ -36,18 +47,203 @@ fn assert_reads_ask_for_bytes(outs: &[AgentOutput], what: &str) {
     );
 }
 
+fn assert_finds_name_one_file(outs: &[AgentOutput], what: &str) {
+    for o in outs {
+        if let AgentOutput::Find { root, file_name } = o {
+            let one_file = !file_name.is_empty()
+                && file_name != "."
+                && file_name != ".."
+                && !file_name.contains(['/', '\0']);
+            assert!(
+                one_file && std::path::Path::new(root).is_absolute(),
+                "a Find must name one file in an absolute folder: {root:?}, {file_name:?} ({what})"
+            );
+        }
+    }
+}
+
+/// Every check a monitor's outputs must pass, for the outputs of `what`.
+fn check_outputs(outs: &[AgentOutput], what: &str) {
+    assert_no_activity(outs, what);
+    assert_reads_ask_for_bytes(outs, what);
+    assert_finds_name_one_file(outs, what);
+}
+
+/// The start of `input`'s debug form, at most [`WHAT_CHARS`] characters, formatted no further
+/// (a large input's bytes are never all formatted).
+fn describe(input: &AgentInput) -> String {
+    struct Bounded(String, usize);
+    impl fmt::Write for Bounded {
+        fn write_str(&mut self, s: &str) -> fmt::Result {
+            for c in s.chars() {
+                if self.1 == 0 {
+                    return Err(fmt::Error);
+                }
+                self.0.push(c);
+                self.1 -= 1;
+            }
+            Ok(())
+        }
+    }
+    let mut b = Bounded(String::new(), WHAT_CHARS);
+    // An error only means the description is full.
+    let _ = fmt::write(&mut b, format_args!("{input:?}"));
+    b.0
+}
+
+/// The answers to one of the monitor's requests, in garbage: a `Read` gets 1 MiB of garbage, a
+/// `Watch` a garbage growth then a reset, a `Find` garbage paths. Anything else is no request.
+fn answer(request: AgentOutput, big: &[u8]) -> Vec<AgentInput> {
+    match request {
+        AgentOutput::Read { path, .. } => vec![AgentInput::FileRead {
+            path,
+            bytes: big.to_vec(),
+        }],
+        AgentOutput::Watch { path } => vec![
+            AgentInput::FileAppended {
+                path: path.clone(),
+                bytes: big.to_vec(),
+            },
+            AgentInput::FileReset { path },
+        ],
+        AgentOutput::Find { root, file_name } => {
+            let inside = format!("{root}/no-such/{file_name}");
+            vec![AgentInput::Found {
+                root,
+                file_name,
+                paths: vec![
+                    String::new(),
+                    "relative".into(),
+                    "/no/such/../../etc/passwd".into(),
+                    inside,
+                ],
+            }]
+        }
+        _ => Vec::new(),
+    }
+}
+
+/// Whether the suite answers `o` ([`answer`]).
+fn is_request(o: &AgentOutput) -> bool {
+    matches!(
+        o,
+        AgentOutput::Read { .. } | AgentOutput::Watch { .. } | AgentOutput::Find { .. }
+    )
+}
+
+/// Hands `input` to `monitor` and checks the outputs; returns the requests among them.
+fn feed(monitor: &mut dyn AgentMonitor, input: AgentInput) -> impl Iterator<Item = AgentOutput> {
+    let what = describe(&input);
+    let outs = monitor.handle(input);
+    check_outputs(&outs, &what);
+    outs.into_iter().filter(is_request)
+}
+
+/// The fixed garbage the suite hands a monitor, whatever it asked for. `samples` add their
+/// foreground processes.
+fn garbage_inputs(samples: &[DetectContext], big: &[u8]) -> Vec<AgentInput> {
+    let all_bytes: Vec<u8> = (0..=255).collect();
+    let mut inputs = vec![
+        AgentInput::Hook { json: Vec::new() },
+        AgentInput::Hook {
+            json: garbage_bytes(512),
+        },
+        AgentInput::Hook {
+            json: garbage_bytes(64 * 1024),
+        },
+        AgentInput::Hook {
+            json: all_bytes.clone(),
+        },
+        AgentInput::Hook {
+            json: b"{\"a\":".to_vec(),
+        },
+        AgentInput::Hook {
+            json: b"null".to_vec(),
+        },
+        AgentInput::Tick,
+        AgentInput::Foreground(None),
+    ];
+    let odd_processes = [
+        ForegroundProcess::default(),
+        ForegroundProcess {
+            pid: u32::MAX,
+            ..ForegroundProcess::default()
+        },
+        ForegroundProcess {
+            pid: 2,
+            name: "x".repeat(4 * 1024),
+            ..ForegroundProcess::default()
+        },
+        ForegroundProcess {
+            pid: 3,
+            argv: vec![String::new(); 10_000],
+            ..ForegroundProcess::default()
+        },
+    ];
+    let from_samples = samples.iter().filter_map(|s| s.foreground.clone());
+    inputs.extend(
+        odd_processes
+            .into_iter()
+            .chain(from_samples)
+            .map(|p| AgentInput::Foreground(Some(p))),
+    );
+    for path in ["", "/no/such", "relative", "\u{0}"] {
+        let path = || path.to_owned();
+        for bytes in [
+            Vec::new(),
+            garbage_bytes(2048),
+            all_bytes.clone(),
+            big.to_vec(),
+        ] {
+            inputs.push(AgentInput::FileRead {
+                path: path(),
+                bytes,
+            });
+        }
+        inputs.push(AgentInput::FileMissing { path: path() });
+        for bytes in [Vec::new(), garbage_bytes(777), big.to_vec()] {
+            inputs.push(AgentInput::FileAppended {
+                path: path(),
+                bytes,
+            });
+        }
+        inputs.push(AgentInput::FileReset { path: path() });
+    }
+    let many: Vec<String> = (0..1_000).map(|i| format!("/no/such/{i}/x")).collect();
+    for paths in [
+        vec![String::new()],
+        vec!["relative".to_owned()],
+        vec!["/no/such/../../etc/passwd".to_owned()],
+        many,
+    ] {
+        inputs.push(AgentInput::Found {
+            root: "/no/such".into(),
+            file_name: "x".into(),
+            paths,
+        });
+    }
+    inputs.push(AgentInput::Tick);
+    inputs
+}
+
 /// Asserts that `a` meets the adapter contract.
 ///
-/// Checks that the id round-trips, an empty context detects `No`, `detect` accepts every one of
-/// `samples`, and a monitor survives a fixed stream of garbage inputs without emitting
-/// `Activity`, and every `Read` it asks for names a `max_bytes` above zero. An adapter with an
+/// Checks that `id` answers the same on every call, an empty context detects `No`, `detect`
+/// accepts every one of `samples`, and a monitor survives garbage: a fixed stream of inputs (odd
+/// and sampled foreground processes, garbage and large file reads, growth, hooks and `Found`
+/// answers), then garbage answers to the `Read`s, `Watch`es and `Find`s it asked for, from its
+/// start on (at most 64 answers). Through all of it the monitor must never emit `Activity`;
+/// every `Read` it asks for must name a `max_bytes` above zero, and every `Find` an absolute
+/// `root` and a `file_name` of one component. An adapter with an
 /// [`integration`](AgentAdapter::integration) is also held to the integration's contract.
 ///
 /// # Panics
 /// On any contract violation.
 pub fn adapter_conformance(a: &dyn AgentAdapter, samples: &[DetectContext]) {
     let id = a.id();
-    assert_eq!(AdapterId::new(id.as_str()), Ok(id), "id must round-trip");
+    for _ in 0..2 {
+        assert_eq!(a.id(), id, "id must answer the same on every call");
+    }
     assert_eq!(
         a.detect(&DetectContext::default()),
         Detection::No,
@@ -75,58 +271,19 @@ pub fn adapter_conformance(a: &dyn AgentAdapter, samples: &[DetectContext]) {
         foreground: None,
     };
     let (mut monitor, initial) = a.monitor(cx);
-    assert_no_activity(&initial, "monitor start");
-    assert_reads_ask_for_bytes(&initial, "monitor start");
-
-    let all_bytes: Vec<u8> = (0..=255).collect();
-    let mut inputs = vec![
-        AgentInput::Hook { json: Vec::new() },
-        AgentInput::Hook {
-            json: garbage_bytes(512),
-        },
-        AgentInput::Hook {
-            json: all_bytes.clone(),
-        },
-        AgentInput::Hook {
-            json: b"{\"a\":".to_vec(),
-        },
-        AgentInput::Hook {
-            json: b"null".to_vec(),
-        },
-        AgentInput::Tick,
-        AgentInput::Foreground(None),
-    ];
-    for path in ["", "/no/such", "relative", "\u{0}"] {
-        let path = || path.to_owned();
-        inputs.push(AgentInput::FileRead {
-            path: path(),
-            bytes: Vec::new(),
-        });
-        inputs.push(AgentInput::FileRead {
-            path: path(),
-            bytes: garbage_bytes(2048),
-        });
-        inputs.push(AgentInput::FileRead {
-            path: path(),
-            bytes: all_bytes.clone(),
-        });
-        inputs.push(AgentInput::FileMissing { path: path() });
-        inputs.push(AgentInput::FileAppended {
-            path: path(),
-            bytes: Vec::new(),
-        });
-        inputs.push(AgentInput::FileAppended {
-            path: path(),
-            bytes: garbage_bytes(777),
-        });
-        inputs.push(AgentInput::FileReset { path: path() });
+    check_outputs(&initial, "monitor start");
+    let mut requests: VecDeque<AgentOutput> = initial.into_iter().filter(is_request).collect();
+    let big = garbage_bytes(MIB);
+    for input in garbage_inputs(samples, &big) {
+        requests.extend(feed(monitor.as_mut(), input));
     }
-    inputs.push(AgentInput::Tick);
-    for input in inputs {
-        let what = format!("{input:?}").chars().take(60).collect::<String>();
-        let outs = monitor.handle(input);
-        assert_no_activity(&outs, &what);
-        assert_reads_ask_for_bytes(&outs, &what);
+    for _ in 0..MAX_ANSWERS {
+        let Some(request) = requests.pop_front() else {
+            break;
+        };
+        for input in answer(request, &big) {
+            requests.extend(feed(monitor.as_mut(), input));
+        }
     }
 
     if let Some(i) = a.integration() {

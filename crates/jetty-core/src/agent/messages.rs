@@ -39,6 +39,16 @@ pub enum AgentInput {
     },
     /// A periodic wake-up.
     Tick,
+    /// The answer to [`AgentOutput::Find`].
+    Found {
+        /// The folder searched, exactly as asked.
+        root: String,
+        /// The file name looked for, exactly as asked.
+        file_name: String,
+        /// The files found: `<root>/<child folder>/<file_name>`, built on the normalised root,
+        /// sorted by child folder. Empty when nothing was found or the Find was refused.
+        paths: Vec<String>,
+    },
 }
 
 /// A request or fact a monitor hands the host.
@@ -69,6 +79,17 @@ pub enum AgentOutput {
     Unwatch {
         /// The file.
         path: String,
+    },
+    /// Find the regular files named `file_name` in the folders directly inside `root`; the
+    /// answer is `Found`. A `root` outside the adapter's file roots, or a `file_name` that is not
+    /// one component (empty, holding `/` or NUL, `.` or `..`), finds nothing. The host's caps
+    /// apply: it reads a bounded number of `root`'s entries and names a bounded number of files.
+    /// Neither a symlink nor anything but a regular file is ever found.
+    Find {
+        /// The folder whose child folders are searched: absolute.
+        root: String,
+        /// The file looked for in each child folder: one component.
+        file_name: String,
     },
 }
 

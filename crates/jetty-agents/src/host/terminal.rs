@@ -266,7 +266,7 @@ fn run(
     }
 }
 
-/// Performs one monitor output: facts go out, reads and watches are done here.
+/// Performs one monitor output: facts go out, reads, watches and finds are done here.
 fn act(out: &mut Out<'_>, agent: &mut Agent, o: AgentOutput, queue: &mut VecDeque<AgentInput>) {
     let terminal = out.terminal;
     match o {
@@ -301,5 +301,17 @@ fn act(out: &mut Out<'_>, agent: &mut Agent, o: AgentOutput, queue: &mut VecDequ
             agent.watches.push(w);
         }
         AgentOutput::Unwatch { path } => agent.watches.retain(|w| w.path() != path),
+        AgentOutput::Find { root, file_name } => {
+            if let Some(open) = files::confine(&agent.roots, &root) {
+                queue.push_back(files::find_at(&open, &root, &file_name));
+            } else {
+                tracing::debug!(root = %root.escape_debug(), "agent find outside its file roots");
+                queue.push_back(AgentInput::Found {
+                    root,
+                    file_name,
+                    paths: Vec::new(),
+                });
+            }
+        }
     }
 }

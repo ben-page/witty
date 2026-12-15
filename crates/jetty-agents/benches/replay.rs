@@ -26,10 +26,13 @@ use std::collections::VecDeque;
 use std::fs;
 use std::hint::black_box;
 use std::io::{Read, Seek, SeekFrom};
-use std::path::Path;
 use std::time::{Duration, Instant};
 
 use criterion::{Criterion, criterion_group, criterion_main};
+
+#[path = "support/answers.rs"]
+mod answers;
+use answers::{find, read};
 use jetty_agents::{ClaudeCodeAdapter, ClaudeConfig};
 use jetty_core::{
     ActivityEvent, AgentAdapter, AgentInput, AgentMonitor, AgentOutput, Detection,
@@ -279,6 +282,7 @@ impl Driver {
                 queue.extend(self.poll_one(last));
             }
             AgentOutput::Unwatch { path } => self.watches.retain(|(p, _)| *p != path),
+            AgentOutput::Find { root, file_name } => queue.push_back(find(&root, &file_name)),
         }
     }
 
@@ -305,38 +309,6 @@ impl Driver {
             path: path.clone(),
             bytes,
         })
-    }
-}
-
-/// A `Read`'s answer: a file's bytes (`FileMissing` past `max_bytes`) or a folder's sorted entry
-/// names, one per line.
-fn read(path: &str, max_bytes: usize) -> AgentInput {
-    let p = Path::new(path);
-    let missing = || AgentInput::FileMissing {
-        path: path.to_owned(),
-    };
-    let Ok(meta) = fs::metadata(p) else {
-        return missing();
-    };
-    let bytes = if meta.is_dir() {
-        let mut names: Vec<String> = fs::read_dir(p)
-            .unwrap()
-            .filter_map(|e| e.ok()?.file_name().into_string().ok())
-            .collect();
-        names.sort_unstable();
-        names.join("\n").into_bytes()
-    } else {
-        let Ok(bytes) = fs::read(p) else {
-            return missing();
-        };
-        if bytes.len() > max_bytes {
-            return missing();
-        }
-        bytes
-    };
-    AgentInput::FileRead {
-        path: path.to_owned(),
-        bytes,
     }
 }
 

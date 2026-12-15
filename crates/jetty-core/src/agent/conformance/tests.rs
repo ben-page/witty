@@ -1,7 +1,8 @@
+use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
 
 use super::*;
-use crate::agent::{AgentMonitor, GlobalIntegration, IntegrationError};
+use crate::agent::{AdapterId, AgentMonitor, GlobalIntegration, IntegrationError};
 
 struct Quiet;
 struct QuietMonitor;
@@ -65,6 +66,12 @@ enum Flaw {
     EmptySummary,
     /// The monitor starts by reading with a cap of zero.
     ZeroCapRead,
+    /// `id` names another valid id on each call.
+    UnsteadyId,
+    /// The monitor starts with an `Activity`.
+    ChattyStart,
+    /// The monitor starts by asking for a Find whose file name is two components.
+    BadFind,
 }
 
 struct Flawed {
@@ -81,21 +88,28 @@ fn flawed(flaw: Flaw) -> Flawed {
 
 struct ChattyMonitor;
 
+fn command_started() -> AgentOutput {
+    AgentOutput::Activity(crate::agent::ActivityEvent::CommandStarted {
+        key: crate::agent::ActivityKey::new("k").unwrap(),
+        command: "x".into(),
+        at_unix_ms: None,
+    })
+}
+
 impl AgentMonitor for ChattyMonitor {
     fn handle(&mut self, _: AgentInput) -> Vec<AgentOutput> {
-        vec![AgentOutput::Activity(
-            crate::agent::ActivityEvent::CommandStarted {
-                key: crate::agent::ActivityKey::new("k").unwrap(),
-                command: "x".into(),
-                at_unix_ms: None,
-            },
-        )]
+        vec![command_started()]
     }
 }
 
 impl AgentAdapter for Flawed {
     fn id(&self) -> AdapterId {
-        AdapterId::generic()
+        if self.flaw == Flaw::UnsteadyId {
+            let n = self.calls.fetch_add(1, Ordering::Relaxed);
+            AdapterId::new(&format!("flawed-{n}")).unwrap()
+        } else {
+            AdapterId::generic()
+        }
     }
     fn display_name(&self) -> String {
         String::new()
@@ -116,6 +130,14 @@ impl AgentAdapter for Flawed {
                 max_bytes: 0,
             };
             (Box::new(QuietMonitor), vec![read])
+        } else if self.flaw == Flaw::ChattyStart {
+            (Box::new(QuietMonitor), vec![command_started()])
+        } else if self.flaw == Flaw::BadFind {
+            let find = AgentOutput::Find {
+                root: "/state".into(),
+                file_name: "a/b".into(),
+            };
+            (Box::new(QuietMonitor), vec![find])
         } else {
             (Box::new(QuietMonitor), Vec::new())
         }
@@ -240,6 +262,73 @@ fn a_relative_file_root_fails_conformance() {
 #[should_panic(expected = "at least one byte")]
 fn a_read_with_no_cap_fails_conformance() {
     adapter_conformance(&flawed(Flaw::ZeroCapRead), &[]);
+}
+
+#[test]
+#[should_panic(expected = "same on every call")]
+fn an_unsteady_id_fails_conformance() {
+    adapter_conformance(&flawed(Flaw::UnsteadyId), &[]);
+}
+
+#[test]
+#[should_panic(expected = "monitor start")]
+fn activity_at_monitor_start_fails_conformance() {
+    adapter_conformance(&flawed(Flaw::ChattyStart), &[]);
+}
+
+#[test]
+#[should_panic(expected = "a Find must name one file in an absolute folder")]
+fn a_find_without_one_file_name_fails_conformance() {
+    adapter_conformance(&flawed(Flaw::BadFind), &[]);
+}
+
+/// Asks to read [`AskAgain::PATH`] as it starts and again on every answer to that read,
+/// counting the answers.
+struct AskAgain(Arc<AtomicU32>);
+
+impl AskAgain {
+    const PATH: &str = "/state/r";
+
+    fn read() -> AgentOutput {
+        AgentOutput::Read {
+            path: Self::PATH.into(),
+            max_bytes: 1024,
+        }
+    }
+}
+
+impl AgentMonitor for AskAgain {
+    fn handle(&mut self, input: AgentInput) -> Vec<AgentOutput> {
+        match input {
+            AgentInput::FileRead { path, .. } if path == Self::PATH => {
+                self.0.fetch_add(1, Ordering::Relaxed);
+                vec![Self::read()]
+            }
+            _ => Vec::new(),
+        }
+    }
+}
+
+impl AgentAdapter for AskAgain {
+    fn id(&self) -> AdapterId {
+        AdapterId::generic()
+    }
+    fn display_name(&self) -> String {
+        "Ask again".into()
+    }
+    fn detect(&self, _: &DetectContext) -> Detection {
+        Detection::No
+    }
+    fn monitor(&self, _: MonitorContext) -> (Box<dyn AgentMonitor>, Vec<AgentOutput>) {
+        (Box::new(AskAgain(Arc::clone(&self.0))), vec![Self::read()])
+    }
+}
+
+#[test]
+fn a_monitor_that_asks_again_is_answered_64_times() {
+    let answers = Arc::new(AtomicU32::new(0));
+    adapter_conformance(&AskAgain(Arc::clone(&answers)), &[]);
+    assert_eq!(answers.load(Ordering::Relaxed), 64);
 }
 
 #[test]

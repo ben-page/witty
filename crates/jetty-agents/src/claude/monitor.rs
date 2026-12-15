@@ -465,6 +465,8 @@ impl AgentMonitor for ClaudeMonitor {
                 }
             }
             AgentInput::Hook { json } => self.on_hook(&json, &mut out),
+            // The monitor asks for no Find yet.
+            AgentInput::Found { .. } => {}
         }
         out
     }

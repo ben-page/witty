@@ -144,7 +144,8 @@ impl Scripted {
     }
 }
 
-/// Reports every file answer as a title: `read <path>`, `missing <path>`, `appended <path>`.
+/// Reports every file answer as a title: `read <path>`, `missing <path>`, `appended <path>`,
+/// `found <root> <file_name> <paths joined by ,>`.
 pub(crate) struct EchoMonitor;
 
 impl AgentMonitor for EchoMonitor {
@@ -153,6 +154,11 @@ impl AgentMonitor for EchoMonitor {
             AgentInput::FileRead { path, .. } => format!("read {path}"),
             AgentInput::FileMissing { path } => format!("missing {path}"),
             AgentInput::FileAppended { path, .. } => format!("appended {path}"),
+            AgentInput::Found {
+                root,
+                file_name,
+                paths,
+            } => format!("found {root} {file_name} {}", paths.join(",")),
             _ => return Vec::new(),
         };
         vec![AgentOutput::Title(title)]
