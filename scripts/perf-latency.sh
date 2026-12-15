@@ -5,7 +5,7 @@
 # Builds the probe (and the spike, if B is the spike; the Jetty server and client, if B is
 # jetty) in release mode, then
 # runs
-#   latency-probe compare alacritty "$LATENCY_TARGET" --gate --alacritty "$ALACRITTY" --refresh-hz "$REFRESH_HZ"
+#   latency-probe compare alacritty "$LATENCY_TARGET" --gate --alacritty "$ALACRITTY" [--refresh-hz "$REFRESH_HZ"]
 # where ALACRITTY is the pinned reference build (scripts/bench-common.sh; scripts/bench-setup.sh installs it)
 # (4 blocks x 50 samples per terminal, interleaved). The gate fails if B's
 # median is more than one frame above Alacritty's (timeouts rank as the
@@ -23,13 +23,12 @@
 # before its next key (exit 2).
 #
 # Environment:
-#   REFRESH_HZ      your monitor's refresh rate in Hz (default 60). Set it:
-#                   one frame is the gate's threshold, and 60 is lenient on a
-#                   faster monitor. The probe prints the capture's negotiated
-#                   rate and warns if this differs by more than 5%. Set the
-#                   rate here, not with --refresh-hz: the script already
-#                   passes that flag, and clap rejects it given twice.
-#   LATENCY_TARGET  terminal B: a preset (spike, jetty) or a shell command (see
+#   REFRESH_HZ      optional: your monitor's refresh rate in Hz. Unset, the gate uses the capture's
+#                   negotiated rate, which the probe prints. Set it to override: one frame is the gate's
+#                   threshold, and the probe warns if this differs from the negotiated rate by more than 5%.
+#                   Set the rate here, not with --refresh-hz: the script passes that flag when this is
+#                   set, and clap rejects it given twice.
+#   LATENCY_TARGET  terminal B: a preset (spike, jetty) or a shell command as `cmd:<command>` (see
 #                   `latency-probe run --help`); default spike. scripts/release-gate.sh
 #                   gates the `jetty` preset (standards.md §3): it runs the
 #                   release server and client in a private XDG environment, so
@@ -55,9 +54,12 @@ if [[ "$TARGET_B" == jetty ]]; then
 fi
 cargo build --release --locked -p jetty-latency-probe
 
+# --refresh-hz only when REFRESH_HZ is set: the probe reads the negotiated rate otherwise.
+hz=()
+[ -z "${REFRESH_HZ:-}" ] || hz=(--refresh-hz "$REFRESH_HZ")
 status=0
 target/release/latency-probe compare alacritty "$TARGET_B" --gate \
-  --alacritty "$ALACRITTY" --refresh-hz "${REFRESH_HZ:-60}" "$@" || status=$?
+  --alacritty "$ALACRITTY" ${hz[@]+"${hz[@]}"} "$@" || status=$?
 
 # The jetty preset's launches leave their server and client logs, with the latency trace, here as jetty-<n>.log, and
 # the probe's samples of each launch as probe-<n>.log: print where the key's time went, so the split lands in this
