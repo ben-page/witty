@@ -351,3 +351,33 @@ the loud side.
       name the sha of its last version in the commit, and land that.
 - [ ] **Clean up:** remove the worktree and the `plan/vt-rulings` branch. Report the ledger, the counts and the issues
       filed. A real window resized with vim open is NOT MEASURED here; offer it to the owner as a hand check.
+
+## Ledger of rulings
+
+Executed 2026-12-15 from b34b8afd. Each line: the decision, why, and the cost if it is wrong.
+
+1. **#668 fixed on this branch.** Review of Task 1 found that a resize that narrows the columns and adds rows dropped
+   text the taller screen has room for, so a save on that text ended on a blank row. The reflow now has room for the
+   larger of the old and new row counts. Cost: revert one commit and reword one sentence in three places.
+2. **The reflowed screen's top counts from the larger row count, not the old one.** With no scrollback, or a small
+   cap, the old count still lost text above the cursor. A probe of 1.5 million cases found no other screen that
+   changed. Cost: a different top row after a narrower, taller resize.
+3. **A test grid with blank rows below its text** joined `CASES`: without it, the break "count the save's row as used"
+   passed. Cost: one more test grid.
+4. **Two of Task 3's corpus cases moved their `ESC 7`** (scrollback; columns and rows): as planned, the old row equalled
+   the right one, so they passed with the saved row merely kept. Cost: none, the rules are the same.
+5. **One corpus case added for #668.** Cost: one case.
+6. **Task 4's baseline was taken at its own base, not Task 0's:** Task 1 moves the lead count (1,483 at b34b8afd, 1,484
+   after Task 3). Cost: none, both are recorded.
+7. **ADR-0059 says "a panic in jetty-vt is never a reference gap"**, not "a panic is always a lead": a panic in a stream
+   where the references differ is sorted as that. Cost: one sentence.
+8. **The fuzz generator is unchanged, and the ADR says what it emits:** `?47` and `?1049`, never `?1047` or `?1048`. The
+   ruling on #625 assumed it emits all three. #672 proposes adding them; it shifts every seed. Cost: the fuzz does not
+   exercise two modes until then.
+9. **The primary's pending wrap is still not carried across an upgrade**, as the decision table says. Cost: after an
+   upgrade under an alternate-screen program entered from a full last line, a resize can place the primary one row off.
+10. **`reflow_cols` stays at 73 lines**, as long as before this plan, with the choice of the screen's top extracted.
+    Cost: one more refactor.
+
+**Counts.** `fuzz 1 2000`: leads 1,484 → 1,434, references differ 319 → 319, reference gaps 50. `fuzz 1 1000`: leads
+712, references differ 165, reference gaps 27.
