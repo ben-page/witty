@@ -8,7 +8,8 @@ use crate::agent::{AdapterId, AgentSessionId};
 use crate::ids::{ID_LIMIT, TabId, TerminalId, WorkspaceId};
 use crate::layout::{Layout, MAX_SPLIT_RATIO, MIN_SPLIT_RATIO};
 use crate::model::{
-    Launch, MAX_WORKSPACE_NAME, MAX_WORKSPACE_TERMINALS, Scratch, Tab, TerminalInfo, cut_chars,
+    AgentInfo, Launch, MAX_WORKSPACE_NAME, MAX_WORKSPACE_TERMINALS, Scratch, Tab, TerminalInfo,
+    cut_chars,
 };
 use crate::saved::{SavedAgent, SavedLayout, SavedPane, SavedTab, SavedTerminal, SavedWorkspace};
 use crate::time::UnixSeconds;
@@ -255,7 +256,15 @@ impl Model {
             self.restore_workspace(sw, now_unix, &mut r);
         }
         self.recover(now_unix, first, &mut r);
-        let ended = std::mem::take(&mut r.ended_kept);
+        // A scratch first: a workspace retired by its last tab leaf's ending would otherwise kill the scratch and
+        // record it a second time.
+        let mut ended = std::mem::take(&mut r.ended_kept);
+        let scratches: BTreeSet<TerminalId> = self
+            .workspaces
+            .values()
+            .filter_map(|w| w.scratch.map(|s| s.terminal))
+            .collect();
+        ended.sort_by_key(|t| !scratches.contains(t));
         let ending = self.end_terminals(&ended, now_unix, false);
         for e in ending {
             push_unique(&mut r.fx, e);
@@ -412,12 +421,18 @@ impl Model {
         id
     }
 
-    /// Terminal `id`, ended during the restart: what `t` saved about it, for the record of its closing; nothing starts.
-    fn ended_terminal(&mut self, id: TerminalId, t: SavedTerminal) {
+    /// Inserts terminal `id` as `t` saved it: its folder, launch (command, profile, agent) and title. Nothing starts.
+    /// Returns the saved agent, for a caller that keeps its session.
+    fn insert_saved(
+        &mut self,
+        id: TerminalId,
+        t: SavedTerminal,
+    ) -> (Option<SavedAgent>, Option<String>) {
+        let held = t.still_held();
         let launch = Launch {
             command: t.command,
             profile: t.profile,
-            agent: t.agent.map(|a| a.adapter),
+            agent: t.agent.as_ref().map(|a| a.adapter.clone()),
             ..Launch::default()
         };
         self.insert_info(id, t.cwd, &launch);
@@ -426,23 +441,30 @@ impl Model {
         {
             info.title = t.title;
         }
+        (t.agent, held)
+    }
+
+    /// Terminal `id`, ended during the restart: what `t` saved about it, for the record of its closing; nothing
+    /// starts. An agent with a saved session is detected again, so the record keeps the session as a live exit's does.
+    fn ended_terminal(&mut self, id: TerminalId, t: SavedTerminal) {
+        let (agent, _) = self.insert_saved(id, t);
+        if let (Some(a), Some(info)) = (agent, self.terminals.get_mut(&id))
+            && a.session.is_some()
+        {
+            info.detected = Some(AgentInfo {
+                name: a.adapter.to_string(),
+                adapter: a.adapter,
+                title: None,
+                session: a.session,
+            });
+        }
     }
 
     /// Terminal `id`, taken over: what `t` saved about it. Its program still runs, so it holds only a command
     /// still held from before ([`SavedTerminal::still_held`]): never a resume, running or launch command.
     fn adopt_terminal(&mut self, id: TerminalId, t: SavedTerminal, fx: &mut Vec<Effect>) {
-        let held = t.still_held();
-        let launch = Launch {
-            command: t.command,
-            profile: t.profile,
-            agent: t.agent.map(|a| a.adapter),
-            ..Launch::default()
-        };
-        self.insert_info(id, t.cwd, &launch);
+        let (_, held) = self.insert_saved(id, t);
         if let Some(info) = self.terminals.get_mut(&id) {
-            if !t.title.is_empty() {
-                info.title = t.title;
-            }
             info.held = held;
         }
         fx.push(Effect::AdoptTerminal { id });

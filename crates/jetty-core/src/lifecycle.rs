@@ -42,12 +42,12 @@ mod names;
 mod overview;
 mod promote;
 mod restore;
-pub use restore::Taken;
 mod scratch;
 mod windows;
 mod workspaces;
 
 use names::NameGen;
+pub use restore::Taken;
 pub use workspaces::WorkspaceDest;
 
 /// A side effect the adapter layer must carry out after a model change.
