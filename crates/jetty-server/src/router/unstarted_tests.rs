@@ -1,5 +1,6 @@
-//! A terminal that never started leaves no session (#577): one refused during an upgrade, and one whose program could
-//! not start, are dropped from the model without a record in Recently closed and without a kill.
+//! A new terminal that never started leaves no session (#577; one reopened or restored keeps its own, see
+//! `failed_start_tests`): one refused during an upgrade, and one whose program could not start, are dropped from the
+//! model without a record in Recently closed and without a kill.
 
 use std::sync::Arc;
 

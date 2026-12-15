@@ -618,7 +618,9 @@ impl Terminals {
 impl Router {
     /// Terminal `t`'s process ended with `code` and its output is drained:
     /// everything that refers to it lets go, in this order (the sessions
-    /// are told once the handle is gone), then the model ends it.
+    /// are told once the handle is gone), then the model ends it: as a start
+    /// that failed when a launched command failed right after starting
+    /// ([`terminal_ended`](Self::terminal_ended)).
     pub(super) fn terminal_exited(&mut self, t: TerminalId, code: Option<i32>) {
         self.terminal_exited_at(t, code, self.now);
     }
@@ -639,8 +641,11 @@ impl Router {
         self.connections.forget_terminal(t);
         self.forget_previews(t);
         self.context.forget(t);
-        self.terminal_ended(t, code, at.at);
-        let fx = self.model.terminal_exited(t, at.unix);
+        let fx = if self.terminal_ended(t, code, at.at) {
+            self.model.failed_at_start(t, at.unix)
+        } else {
+            self.model.terminal_exited(t, at.unix)
+        };
         self.apply(fx);
     }
 }

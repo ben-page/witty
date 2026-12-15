@@ -1,9 +1,9 @@
 //! When the workspace layouts are saved (ADR-0034): at most once per [`SAVE_DELAY`] after a change, only when
 //! something besides titles changed, never again after a restart froze them, at once when Quit and End Everything
 //! clears them, and in the same turn when a terminal is started or taken over or a held command is taken (so a crash
-//! right after finds it in its place). That save is written by the persist thread after the turn: a panic waits for
-//! it (bounded), but a `SIGKILL` before the write still loses it. Time comes in as an argument, so the rules are
-//! tested without a clock.
+//! right after finds it in its place), or a terminal could not start (so a crash right after does not restore it
+//! again). That save is written by the persist thread after the turn: a panic waits for it (bounded), but a `SIGKILL`
+//! before the write still loses it. Time comes in as an argument, so the rules are tested without a clock.
 
 use std::time::{Duration, Instant};
 
@@ -46,8 +46,8 @@ impl LayoutSaver {
         }
     }
 
-    /// A terminal was started or taken over, or a held command taken, at `now`: the save is due at once, even if a
-    /// later deadline was pending, so the turn's save writes it. Nothing while frozen.
+    /// A terminal was started or taken over, or could not start, or a held command was taken, at `now`: the save is due
+    /// at once, even if a later deadline was pending, so the turn's save writes it. Nothing while frozen.
     pub(crate) fn changed_now(&mut self, now: Instant) {
         if !self.frozen {
             self.due = Some(self.due.map_or(now, |d| d.min(now)));

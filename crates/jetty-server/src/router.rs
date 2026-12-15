@@ -30,6 +30,8 @@ mod context;
 mod end_workspace;
 mod escape;
 mod exit;
+#[cfg(test)]
+mod failed_start_tests;
 mod handoff;
 mod held_presses;
 #[cfg(test)]
@@ -420,8 +422,9 @@ impl Router {
             .broadcast(&ServerMsg::notice(crate::KEEPER_LOST_NOTICE));
     }
 
-    /// Executes effects in order; effects produced while doing so (a failed
-    /// spawn drops its terminal, with no session) are appended. Views are sent once at the end.
+    /// Executes effects in order; effects produced while doing so are appended. A start that fails drops its
+    /// terminal; one reopened from Recently closed or restored puts its session back there
+    /// ([`Model::drop_unstarted`]). Views are sent once at the end.
     fn apply(&mut self, fx: Vec<Effect>) {
         self.overview.mark_stale();
         let mut queue: VecDeque<Effect> = fx.into();
@@ -431,19 +434,22 @@ impl Router {
             match effect {
                 // While an upgrade runs nothing starts a terminal, whatever asks (a tab placed late, a workspace
                 // kept open): one started now would be missing from what the new server takes over, and read by
-                // both servers after the handover. It is refused, as a spawn that failed: dropped from the model,
-                // with no session, since the program never ran.
+                // both servers after the handover. It is refused, as a spawn that failed.
                 Effect::SpawnTerminal { id, .. } if self.takeover.is_active() => {
                     tracing::warn!(
                         terminal = id.get(),
                         "a terminal would start during an upgrade; refused"
                     );
-                    queue.extend(self.model.drop_unstarted(id, self.now.unix));
+                    queue.extend(self.drop_unstarted(id));
                 }
                 Effect::SpawnTerminal { id, cwd, launch } => {
                     self.track_status(id);
                     match self.spawn(id, cwd.as_deref(), &launch) {
                         Ok(()) => {
+                            // A launched command's start is known only at its exit (`terminal_ended`).
+                            if launch.command.is_empty() {
+                                self.model.start_known(id);
+                            }
                             // Saved in this turn: a crash right after finds it in its place, not in "Recovered".
                             self.layouts.changed_now(self.now.at);
                             self.locate_terminal(id);
@@ -455,7 +461,7 @@ impl Router {
                             self.connections.broadcast(&ServerMsg::notice(format!(
                                 "Could not start a terminal: {e}"
                             )));
-                            queue.extend(self.model.drop_unstarted(id, self.now.unix));
+                            queue.extend(self.drop_unstarted(id));
                         }
                     }
                 }
@@ -514,6 +520,14 @@ impl Router {
             self.connections.tell_observers(&msg);
         }
         self.publish_workspaces();
+    }
+
+    /// Drops terminal `id`, whose start failed or was refused, from the model, and saves the layouts in this turn: a
+    /// server started after a crash would else restore it again, and record its session once more if it fails again.
+    fn drop_unstarted(&mut self, id: TerminalId) -> Vec<Effect> {
+        let fx = self.model.drop_unstarted(id, self.now.unix);
+        self.layouts.changed_now(self.now.at);
+        fx
     }
 
     /// The folder the OS reports for terminal `t`.

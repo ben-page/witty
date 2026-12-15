@@ -249,17 +249,23 @@ impl Router {
     /// after starting is reported to the window holding it, which keeps a
     /// shell if `t` was its workspace's last tab terminal; any pending
     /// re-run is dropped. Call before the model forgets `t`. `ended` is when
-    /// it exited.
-    pub(super) fn terminal_ended(&mut self, t: TerminalId, code: Option<i32>, ended: Instant) {
+    /// it exited. True when it is such a command: its start failed.
+    #[must_use = "a failed start keeps the session it came from"]
+    pub(super) fn terminal_ended(
+        &mut self,
+        t: TerminalId,
+        code: Option<i32>,
+        ended: Instant,
+    ) -> bool {
         self.terminals.take_rerun(t);
         self.links.forget(t);
         self.untrack_status(t);
         self.agent_terminal_gone(t);
         let Some((at, label)) = self.terminals.take_started(t) else {
-            return;
+            return false;
         };
         if code == Some(0) || ended.saturating_duration_since(at) >= self.intervals.quick_exit {
-            return;
+            return false;
         }
         let status = code.map_or_else(
             || "unknown (killed by a signal)".to_owned(),
@@ -271,6 +277,7 @@ impl Router {
         );
         self.notify_holder(t, text);
         self.keep_workspace_open(t);
+        true
     }
 
     /// When `t` is the only terminal left in the tabs of the workspace a
