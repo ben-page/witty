@@ -224,10 +224,11 @@ impl Old {
 }
 
 fn bind(runtime: &Path, state: &Path) -> Result<Listeners, jetty_platform::PlatformError> {
-    let server = while_held(|| listen_at(&socket_path_in(runtime)))?;
-    let hooks = while_held(|| listen_at(&runtime.join("hooks.sock")))?;
-    let server_lock = while_held(|| lock_server(runtime))?;
-    let state_lock = while_held(|| lock_state(state))?;
+    let deadline = Instant::now() + LIVENESS;
+    let server = while_held(deadline, || listen_at(&socket_path_in(runtime)))?;
+    let hooks = while_held(deadline, || listen_at(&runtime.join("hooks.sock")))?;
+    let server_lock = while_held(deadline, || lock_server(runtime))?;
+    let state_lock = while_held(deadline, || lock_state(state))?;
     Ok(Listeners {
         server,
         hooks: Some(hooks),
@@ -238,14 +239,15 @@ fn bind(runtime: &Path, state: &Path) -> Result<Listeners, jetty_platform::Platf
     })
 }
 
-/// `take`, tried again while another open file holds what it takes, until the `LIVENESS` deadline: a child another
-/// test forks while the older server holds its listeners and locks keeps a copy of each until its `exec` closes it
-/// (close-on-exec). An `flock` belongs to the open file, so a copy holds the lock as the original did. The copies go
-/// in no order of ours, so each is waited for, as a real server's start waits out a finishing one.
+/// `take`, tried again while another open file holds what it takes, until `deadline` (`bind` gives all four its one
+/// `LIVENESS` deadline): a child another test forks while the older server holds its listeners and locks keeps a copy
+/// of each until its `exec` closes it (close-on-exec). An `flock` belongs to the open file, so a copy holds the lock
+/// as the original did. The copies go in no order of ours, so each is waited for, as a real server's start waits out
+/// a finishing one.
 fn while_held<T>(
+    deadline: Instant,
     take: impl Fn() -> Result<T, jetty_platform::PlatformError>,
 ) -> Result<T, jetty_platform::PlatformError> {
-    let deadline = Instant::now() + LIVENESS;
     loop {
         match take() {
             Err(
