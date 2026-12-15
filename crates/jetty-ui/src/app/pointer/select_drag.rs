@@ -17,11 +17,13 @@ use crate::pointer::{Room, past_edge};
 
 impl ClientApp {
     /// Moves the selection's head to `term`'s cell under `pos`, clamped to
-    /// its grid, as the view shows it now.
+    /// its grid, as the view shows it now. A selection in another terminal
+    /// is left alone.
     pub(super) fn extend_selection(&mut self, term: TerminalId, pos: Pos2) {
         if let Some(cell) = self.cell(term, pos) {
             let head = self.pos_of(term, cell);
-            if let (Some(sel), Some(head)) = (self.selection.current_mut(), head) {
+            let sel = self.selection.current_mut().filter(|s| s.term == term);
+            if let (Some(sel), Some(head)) = (sel, head) {
                 sel.drag_to(head);
             }
         }

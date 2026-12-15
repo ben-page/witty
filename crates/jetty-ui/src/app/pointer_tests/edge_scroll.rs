@@ -2,7 +2,8 @@
 //! scrolling terminal 1 (#584): up into history, down toward live, faster the
 //! farther it is, while the pointer is still or gone from the window. The
 //! head follows the rows the server's view brings; once the drag is back
-//! inside, released, lost or covered, nothing scrolls or repaints.
+//! inside, released, lost, covered or ended by Select All, nothing scrolls or
+//! repaints, and it moves no other terminal's selection.
 
 use std::time::Duration;
 
@@ -12,6 +13,7 @@ use jetty_protocol::{ClientMsg, MouseMode, Pos, ScreenView, TerminalId};
 use super::super::test_support::{AREA, FrameIn, term, term_view};
 use super::super::{ClientApp, Dialog};
 use super::{cell_point, stacked_with_panel};
+use crate::selection::{SelKind, Selection};
 
 /// Seconds between the held frames: 1 row a frame at 8 points past.
 const HELD_DT: f64 = 0.125;
@@ -236,6 +238,45 @@ fn a_dialog_opening_mid_drag_ends_it() {
     app.show_dialog(AREA, 1, Vec::new());
     assert_stopped(&mut app, "covered");
     assert_eq!(app.pointer.selection_drag(), None);
+}
+
+#[test]
+fn select_all_mid_drag_ends_it() {
+    for t in [term(1), term(2)] {
+        let mut app = app_at(100, 0);
+        let p = above(&app, 8.0);
+        drag_to(&mut app, p);
+        held(&mut app);
+        assert!(!scrolls(&app).is_empty(), "{t:?}: scrolling first");
+        app.select_all(t);
+        let all = app.selection.current().cloned();
+        assert_eq!(all.as_ref().map(|s| s.term), Some(t));
+        for _ in 0..4 {
+            held(&mut app);
+        }
+        assert_eq!(app.selection.current(), all.as_ref(), "{t:?}");
+        assert_stopped(&mut app, "after Select All");
+        assert_eq!(app.pointer.selection_drag(), None);
+    }
+}
+
+#[test]
+fn the_drag_moves_no_other_terminal_s_selection() {
+    let mut app = app_at(100, 0);
+    let p = above(&app, 8.0);
+    drag_to(&mut app, p);
+    let other = Selection {
+        term: term(2),
+        anchor: Pos::new(ScreenView::Primary, 0, 0),
+        head: Pos::new(ScreenView::Primary, 1, 3),
+        kind: SelKind::Cell,
+        word: None,
+    };
+    app.selection.set(Some(other.clone()));
+    for _ in 0..4 {
+        held(&mut app);
+    }
+    assert_eq!(app.selection.current(), Some(&other));
 }
 
 #[test]

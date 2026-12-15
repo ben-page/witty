@@ -96,6 +96,8 @@ impl ClientApp {
             word: None,
         };
         self.selection.forget_span();
+        // A drag still under way would move the new selection's head.
+        self.pointer.end_selection_drag();
         // The selection made last is the one copied.
         self.activity_outputs.end_selection();
         self.selection.set(Some(sel.clone()));
