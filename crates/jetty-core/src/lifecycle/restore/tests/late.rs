@@ -164,3 +164,105 @@ fn a_late_orphan_skips_a_workspace_the_user_named_recovered() {
     assert_eq!(recovered_tabs(&r, mine), [ids(&[9])]);
     assert_eq!(recovered_tabs(&r, fresh), [ids(&[5])]);
 }
+
+/// Every id `r`'s window 1 shows once attached to a new workspace: the workspace, its tab and its terminal.
+fn fresh_ids(r: &mut Model) -> [u64; 3] {
+    let (ws, fx) = r
+        .attach_window_to_new(w(1), None, Launch::default())
+        .unwrap();
+    let tab = r.workspace(ws).unwrap().tabs[0].id;
+    [ws.get(), tab.get(), spawned(&fx)[0].get()]
+}
+
+#[test]
+fn a_reserving_restore_leaves_room_for_unsaved_ids() {
+    let saved = SavedLayout {
+        workspaces: vec![saved_ids_workspace(40, 41, 42)],
+    };
+    let mut r = Model::new(vec![]);
+    let fx = r.restore_reserving(saved, &[], &no_resume, UnixSeconds(5));
+    let last = 42 + LATE_ID_ROOM;
+    let restored = spawned(&fx);
+    assert_eq!(restored.len(), 1);
+    assert!(restored[0].get() > last, "{restored:?}");
+    let fresh = fresh_ids(&mut r);
+    assert!(fresh.iter().all(|id| *id > last), "{fresh:?}");
+
+    for unsaved in ids(&[43, last]) {
+        let fx = r.recover_late(unsaved, UnixSeconds(6));
+        assert_eq!(fx[0], Effect::AdoptTerminal { id: unsaved });
+    }
+}
+
+#[test]
+fn a_reserving_restore_of_nothing_leaves_room_too() {
+    let mut r = Model::new(vec![]);
+    r.restore_reserving(SavedLayout::default(), &[], &no_resume, UnixSeconds(5));
+    let fresh = fresh_ids(&mut r);
+    assert!(fresh.iter().all(|id| *id > LATE_ID_ROOM), "{fresh:?}");
+
+    let one = TerminalId::from(1);
+    let fx = r.recover_late(one, UnixSeconds(6));
+    assert_eq!(fx[0], Effect::AdoptTerminal { id: one });
+}
+
+/// The take was whole, so no orphan comes late: nothing is left unissued.
+#[test]
+fn a_plain_restore_leaves_no_room() {
+    let saved = SavedLayout {
+        workspaces: vec![saved_ids_workspace(40, 41, 42)],
+    };
+    let mut r = Model::new(vec![]);
+    r.restore(saved, &[], &no_resume, UnixSeconds(5));
+    let mut fresh = fresh_ids(&mut r);
+    fresh.sort_unstable();
+    assert_eq!(fresh, [43, 44, 45]);
+}
+
+#[test]
+fn a_model_that_replaces_another_issues_past_its_ids() {
+    let mut old = Model::new(vec![]);
+    old.restore_reserving(SavedLayout::default(), &[], &no_resume, UnixSeconds(5));
+    let last = *fresh_ids(&mut old).iter().max().unwrap();
+
+    let mut new = Model::new(vec![]);
+    new.issue_after(&old);
+    // One that issued less takes nothing back.
+    new.issue_after(&Model::new(vec![]));
+    let mut fresh = fresh_ids(&mut new);
+    fresh.sort_unstable();
+    assert_eq!(fresh, [last + 1, last + 2, last + 3]);
+}
+
+/// The layout holds the "Recovered" of an earlier crash: a late orphan joins the one this restore made, and the older
+/// one only once that is full.
+#[test]
+fn a_late_orphan_joins_this_runs_recovered_not_a_restored_one() {
+    let saved = SavedLayout {
+        workspaces: vec![SavedWorkspace {
+            name: "Recovered".into(),
+            ..saved_ids_workspace(40, 41, 42)
+        }],
+    };
+    let mut r = Model::new(vec![]);
+    r.restore_reserving(saved, &ids(&[9]), &no_resume, UnixSeconds(5));
+    let older = WorkspaceId::from(40);
+    assert_eq!(r.workspace(older).unwrap().name, "Recovered");
+    let this_run = r.detached()[0];
+    assert_eq!(r.workspace(this_run).unwrap().name, "Recovered-2");
+
+    r.recover_late(TerminalId::from(5), UnixSeconds(6));
+    assert_eq!(recovered_tabs(&r, this_run), [ids(&[9]), ids(&[5])]);
+    assert_eq!(recovered_tabs(&r, older).len(), 1, "joined the older one");
+
+    let mut next = 100;
+    while r.room(this_run) > 0 {
+        r.recover_late(TerminalId::from(next), UnixSeconds(7));
+        next += 1;
+    }
+    assert_eq!(recovered_tabs(&r, older).len(), 1, "joined the older one");
+    let last = TerminalId::from(next);
+    let fx = r.recover_late(last, UnixSeconds(8));
+    assert!(fx.contains(&Effect::WorkspaceChanged(older)), "{fx:?}");
+    assert_eq!(recovered_tabs(&r, older)[1], [last]);
+}

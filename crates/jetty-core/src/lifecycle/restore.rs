@@ -21,6 +21,16 @@ const DEFAULT_RATIO: f32 = 0.5;
 /// has it (a full "Recovered", or one the user named so), the next is `Recovered-2`, `Recovered-3`, ...
 const RECOVERED: &str = "Recovered";
 
+/// How many ids a reserving restore ([`Model::restore_reserving`]) leaves unissued past every id it knows, for the
+/// terminals the keeper may still hand over whose ids the crashed server had not saved. A terminal's start is saved in
+/// the same turn (#444), so such an id is normally a few past the last one saved, in the layouts or in Recently closed;
+/// the rest of the room is for a server whose saves were failing. An id past the room can still be issued twice.
+///
+/// Each start whose take was not whole moves the ids on by this much. Of the 2^62 ids that is nothing, but the tray
+/// menu lists only terminals and workspaces with ids below about 2^29 (`menu::ids` in `jetty-tray`; the Overview has
+/// the rest): about 8,000 such starts, if some terminal or workspace is restored through all of them.
+pub const LATE_ID_ROOM: u64 = 1 << 16;
+
 /// Whether `name` is a recovered workspace's: `Recovered`, or `Recovered-<n>` for `n` of 2 or more.
 fn is_recovered_name(name: &str) -> bool {
     name == RECOVERED
@@ -63,8 +73,8 @@ pub struct Taken<'a> {
     /// The terminals whose programs ended during the restart. A leaf that saved one (and is not adopted) comes back
     /// as closed, not as a shell offering its command again: it goes into Recently closed and out of the layout.
     pub ended: &'a [TerminalId],
-    /// Whether `adopted` may not be every terminal left: no fresh shell keeps its saved id
-    /// ([`Model::restore_reserving`]).
+    /// Whether `adopted` may not be every terminal left: no fresh shell keeps its saved id, and the ids just past
+    /// the saved ones are left unissued ([`Model::restore_reserving`]).
     pub reserving: bool,
 }
 
@@ -174,8 +184,9 @@ impl Model {
     }
 
     /// [`restore`](Self::restore) when `adopted` may not be every terminal a crashed server left: no fresh shell keeps
-    /// its saved terminal id (each gets one past every saved id), so a terminal the keeper hands over later can still
-    /// take its own id ([`recover_late`](Self::recover_late)). Workspaces and tabs keep their ids as in `restore`.
+    /// its saved terminal id, and the [`LATE_ID_ROOM`] ids past every saved and adopted one are never issued, with
+    /// nothing saved or adopted too. So a terminal the keeper hands over later can still take its own id, saved or not
+    /// ([`recover_late`](Self::recover_late)). Workspaces and tabs keep their ids as in `restore`.
     pub fn restore_reserving(
         &mut self,
         saved: SavedLayout,
@@ -241,6 +252,9 @@ impl Model {
             .max();
         if let Some(last) = last {
             self.ids.skip_past(last);
+        }
+        if reserving {
+            self.ids.leave_room(LATE_ID_ROOM);
         }
         let mut r = Restoring {
             resume,
@@ -486,10 +500,18 @@ impl Model {
         }
     }
 
-    /// Takes over terminal `id`, which the keeper handed over after the restore (ADR-0037): a new tab of the first
-    /// workspace with a recovered name ("Recovered", `Recovered-2`, ...) that the user has not renamed, that belongs
-    /// to no repo (a repo's generated name may be one) and that has room (invariant 7), or, with none, of a new one
-    /// put first in the detached list, which the next late orphan then finds.
+    /// Makes every id issued from now on past every id `other` issued or skipped, the room it left for late orphans
+    /// ([`LATE_ID_ROOM`]) included: for a model that replaces `other`.
+    pub fn issue_after(&mut self, other: &Model) {
+        checked!(self, { self.ids.skip_past(other.ids.passed()) });
+    }
+
+    /// Takes over terminal `id`, which the keeper handed over after the restore (ADR-0037): a new tab of a workspace
+    /// with a recovered name ("Recovered", `Recovered-2`, ...) that the user has not renamed, that belongs to no repo
+    /// (a repo's generated name may be one) and that has room (invariant 7), or, with none, of a new one put first in
+    /// the detached list, which the next late orphan then finds. Of several, the one with the highest id: a restore
+    /// issues ids past every saved one, so that is one made since this server started, if there is one, not one
+    /// restored from an earlier crash.
     /// Returns [`Effect::AdoptTerminal`] and that workspace's [`Effect::WorkspaceChanged`]. Every id issued from now on
     /// is past `id`. Nothing, and no change, when `id` is live, 0, or at or past the id limit.
     pub fn recover_late(&mut self, id: TerminalId, now_unix: UnixSeconds) -> Vec<Effect> {
@@ -503,7 +525,8 @@ impl Model {
                 .values()
                 .filter(|w| is_recovered_name(&w.name) && !w.renamed && w.repo.is_none())
                 .map(|w| w.id)
-                .find(|ws| self.room(*ws) > 0);
+                .filter(|ws| self.room(*ws) > 0)
+                .max();
             let ws = found.unwrap_or_else(|| self.create_recovered(now_unix, 0));
             let mut fx = Vec::new();
             self.recover_into(ws, id, &mut fx);

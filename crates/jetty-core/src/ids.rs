@@ -51,9 +51,9 @@ pub const ID_LIMIT: u64 = 1 << 62;
 /// ids are never reused.
 ///
 /// Invariant: `next` is at most `ID_LIMIT` plus the ids issued since
-/// creation, because [`IdGen::starting_after`] clamps to the limit. Issuing
-/// 2^62 ids is unreachable, so the increment in [`IdGen::next`] never
-/// overflows.
+/// creation, because [`IdGen::starting_after`], [`IdGen::skip_past`] and
+/// [`IdGen::leave_room`] clamp to the limit. Issuing 2^62 ids is unreachable,
+/// so the increment in [`IdGen::next`] never overflows.
 #[derive(Debug)]
 pub struct IdGen {
     next: u64,
@@ -81,6 +81,17 @@ impl IdGen {
     /// [`starting_after`](Self::starting_after).
     pub fn skip_past(&mut self, last: u64) {
         self.next = self.next.max(last.min(ID_LIMIT - 1) + 1);
+    }
+
+    /// Leaves the next `n` ids unissued: the next one issued is `n` further on, or `ID_LIMIT` where that would be
+    /// past it (the same id as before if the generator is there already).
+    pub fn leave_room(&mut self, n: u64) {
+        self.skip_past(self.passed().saturating_add(n));
+    }
+
+    /// The largest id issued or skipped so far; 0 before the first.
+    pub(crate) fn passed(&self) -> u64 {
+        self.next - 1
     }
 
     /// Returns the next id as the requested type.
@@ -130,6 +141,26 @@ mod tests {
         assert_eq!(g.next::<TerminalId>().get(), 42, "an id already passed");
         g.skip_past(u64::MAX);
         assert_eq!(g.next::<TerminalId>().get(), ID_LIMIT);
+    }
+
+    #[test]
+    fn room_left_is_never_issued() {
+        let mut g = IdGen::starting_after(10);
+        g.leave_room(5);
+        assert_eq!(g.next::<TerminalId>().get(), 16, "11 to 15 are left");
+        g.leave_room(0);
+        assert_eq!(g.next::<TerminalId>().get(), 17);
+    }
+
+    #[test]
+    fn room_left_near_the_limit_is_clamped() {
+        for n in [4, u64::MAX] {
+            let mut g = IdGen::starting_after(ID_LIMIT - 3);
+            g.leave_room(n);
+            assert_eq!(g.next::<TerminalId>().get(), ID_LIMIT, "room {n}");
+            g.leave_room(n);
+            assert_eq!(g.next::<TerminalId>().get(), ID_LIMIT + 1, "never back");
+        }
     }
 
     #[test]
