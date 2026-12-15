@@ -217,7 +217,7 @@ fn a_tab_start_under_a_pending_wrap_round_trips_when_the_save_holds_the_cursor()
 #[test]
 fn a_tab_start_under_a_pending_wrap_no_save_holds_is_not_compared() {
     // A new pen keeps the wrap pending and makes the save differ: the wrap is made by printing the cell again, which
-    // clears the tab start (`docs/engineering/jetty-vt.md` § The state writer); the wrap is kept.
+    // clears the tab start (`docs/engineering/jetty-vt/state-writer.md`); the wrap is kept.
     let config = small();
     let input = b"0123456789\x1b7\x1b[2K\x1b[1;1Ha\tx\x1b[1;1H\x1b[8@\x1b8\x1b[1m";
     let source = terminal(&config, input);
@@ -242,7 +242,7 @@ fn a_tab_start_under_a_pending_wrap_no_save_holds_is_not_compared() {
 fn a_tab_start_on_a_one_column_screen_is_not_compared() {
     use super::super::observe::assert_terminal_round_trips;
     // A shrink crops the alternate screen and leaves the tab start of `\t` in the only column, with no column to its
-    // left to make it in (`docs/engineering/jetty-vt.md` § The state writer).
+    // left to make it in (`docs/engineering/jetty-vt/state-writer.md`).
     let mut source = terminal(&Config::new(Size::new(2, 3)), b"\x1b[?47h\t");
     source.resize(Size::new(1, 3));
     assert!(
@@ -257,7 +257,7 @@ fn a_tab_start_in_the_last_column_of_a_wrapped_row_on_a_one_row_screen_is_not_co
     use super::super::observe::assert_terminal_round_trips;
     // The row's tab start is moved into the last column from the next row, after its first character makes the
     // wrap; on a one-row screen that wrap has scrolled the row into history, out of reach
-    // (`docs/engineering/jetty-vt.md` § The state writer).
+    // (`docs/engineering/jetty-vt/state-writer.md`).
     let tall = small();
     let mut source = terminal(&tall, b"a\txyz\x1b[1;1H\x1b[8@\x1b[2;2H");
     source.resize(Size::new(10, 1));

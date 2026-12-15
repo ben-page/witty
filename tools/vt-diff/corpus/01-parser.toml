@@ -1,5 +1,5 @@
 # Parser: strings, parameters, private markers, caps, UTF-8 and C1. Case format: see src/spec/. Every expected value is a ruling under
-# the ruling principles in docs/engineering/jetty-vt.md, with its sources (one quote per entry) and principle.
+# the ruling principles in docs/engineering/jetty-vt/principles.md, with its sources (one quote per entry) and principle.
 # xterm source quotes: ThomasDickey/xterm-snapshots fe8ad11 (master, read 2026-12-07, re-read 2026-12-08).
 
 [[case]]
@@ -234,7 +234,7 @@ principle = 5
 sources = [
   "jetty-vt inventory (docs/engineering/vt-inventory.md), 8-bit C1 bytes (raw 0x80-0x9F, or C1 decoded from UTF-8): \"UTF-8 only, like both engines. A C1 code point decoded from UTF-8 is ignored.\" (won't, tier: a raw 0x9B is not a CSI)",
   "The Unicode Standard 3.9.6, Table 3-10: \"any other byte that does not contribute to a valid sequence, is also replaced with one U+FFFD\" (0x9B is a continuation byte with no lead)",
-  "jetty-vt.md principle 5, security beats compatibility: honoring raw C1 bytes would let a program that emits Latin-1 text write control sequences",
+  "docs/engineering/jetty-vt/principles.md principle 5, security beats compatibility: honoring raw C1 bytes would let a program that emits Latin-1 text write control sequences",
 ]
 [case.expect]
 screen = ["a\uFFFD31m"]
@@ -249,7 +249,7 @@ principle = 5
 sources = [
   "jetty-vt inventory (docs/engineering/vt-inventory.md), 8-bit C1 bytes: \"A C1 code point decoded from UTF-8 is ignored.\"; Unprintable code points: \"Controls, surrogates (and unassigned, per rio's docs)\" - \"Dropped.\"",
   "unicode-width 0.2.3 (https://docs.rs/unicode-width/0.2.3/unicode_width/trait.UnicodeWidthChar.html), UnicodeWidthChar::width: \"Returns the character’s displayed width in columns, or None if the character is a control character.\" (U+009B and U+0085 are C1 controls)",
-  "jetty-vt.md principle 5: U+009B must not act as CSI",
+  "docs/engineering/jetty-vt/principles.md principle 5: U+009B must not act as CSI",
 ]
 [case.expect]
 screen = ["a31mbc"]

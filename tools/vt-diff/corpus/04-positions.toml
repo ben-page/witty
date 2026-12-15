@@ -1,5 +1,5 @@
 # Positions: line numbers that survive scrolling, eviction, reflow and screen switches. Case format: see src/spec/. Every expected value is a ruling under
-# the ruling principles in docs/engineering/jetty-vt.md, with its sources (one quote per entry) and principle.
+# the ruling principles in docs/engineering/jetty-vt/principles.md, with its sources (one quote per entry) and principle.
 # xterm source quotes: ThomasDickey/xterm-snapshots fe8ad11 (master, read 2026-12-08). Ghostty main c459db3 and kitty master e970d21, read 2026-12-08.
 
 [[case]]

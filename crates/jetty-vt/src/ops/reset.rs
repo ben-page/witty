@@ -27,7 +27,7 @@ fn soft_reset_state(state: &mut State) {
     let modes = &mut state.modes;
     modes.set_dec(DecMode::ShowCursor, true);
     modes.set_dec(DecMode::Origin, false);
-    // xterm keeps its initial autowrap; VT510 resets it (jetty-vt.md principle 2).
+    // xterm keeps its initial autowrap; VT510 resets it (`docs/engineering/jetty-vt/principles.md`, principle 2).
     modes.set_dec(DecMode::AutoWrap, true);
     modes.set_dec(DecMode::CursorKeys, false);
     modes.set_dec(DecMode::CursorBlink, false);

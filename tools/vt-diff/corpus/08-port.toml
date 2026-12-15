@@ -1,4 +1,4 @@
-# Conformance cases for what the jetty-term workarounds used to patch. Case format: see src/spec/mod.rs. Every expected value is a ruling under the ruling principles in docs/engineering/jetty-vt.md,
+# Conformance cases for what the jetty-term workarounds used to patch. Case format: see src/spec/mod.rs. Every expected value is a ruling under the ruling principles in docs/engineering/jetty-vt/principles.md,
 # with its sources (one quote per entry) and principle. The output list holds one entry per reply, event or host-input step that produced bytes, in order.
 # Versions read (2026-12-08): kitty shell integration, kitty desktop notifications, VS Code terminal shell integration, the OSC 7501 Program Status Protocol, ConEmu ANSI escape codes,
 # xterm ctlseqs and xterm's terminfo, all as served on that date; the jetty-vt design and inventory from this repository.

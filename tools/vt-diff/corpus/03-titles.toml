@@ -1,5 +1,5 @@
 # Titles, icon names, the title stack and window operations. Case format: see src/spec/. Every expected value is a ruling
-# under the ruling principles in docs/engineering/jetty-vt.md, with its sources (one quote per entry) and principle.
+# under the ruling principles in docs/engineering/jetty-vt/principles.md, with its sources (one quote per entry) and principle.
 # xterm source quotes: ThomasDickey/xterm-snapshots fe8ad11 (master, read 2026-12-08).
 
 [[case]]
@@ -137,7 +137,7 @@ principle = 5
 sources = [
   "jetty-vt inventory (docs/engineering/vt-inventory.md), Decisions, 10: \"Window operations (`CSI 1`-`10 t`, `CSI 24+ t`, `CSI 8 ; h ; w t`): won't; parse and ignore** (owner, 2026-12-07). Programs don't move or resize Jetty's windows. Title reports (`CSI 20 t`, `CSI 21 t`): won't, because they enable title echo-back attacks.\"",
   "jetty-vt design (git show 68540ac:docs/superpowers/specs/2026-12-07-jetty-vt-engine-design.md), 5.2 Output from the program: \"**Unknown or ignored sequences** are consumed to their end and produce nothing (window operations included).\"",
-  "jetty-vt ruling principles (docs/engineering/jetty-vt.md § Scope and ruling principles): \"**Security beats compatibility** (no title reports; clipboard reads off by default; paste sanitizing).\"",
+  "jetty-vt ruling principles (docs/engineering/jetty-vt/principles.md § Scope and ruling principles): \"**Security beats compatibility** (no title reports; clipboard reads off by default; paste sanitizing).\"",
 ]
 [case.expect]
 screen = ["x"]

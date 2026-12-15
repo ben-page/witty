@@ -147,7 +147,7 @@ fn a_pending_wrap_on_a_leading_spacer_round_trips() {
 #[test]
 fn a_pending_wrap_a_scroll_puts_on_a_leading_spacer_is_not_compared() {
     // `SU` keeps the pending wrap of `xyz` while its cell becomes the leading spacer of `ab中`: only `ESC 8` restores
-    // a wrap pending there, and no save holds this one (`docs/engineering/jetty-vt.md` § The state writer).
+    // a wrap pending there, and no save holds this one (`docs/engineering/jetty-vt/state-writer.md`).
     let config = Config::new(Size::new(3, 3));
     let input = "\x1b[2;1Hab\u{4e2d}\x1b[1;1Hxyz\x1b[S".as_bytes();
     let source = terminal(&config, input);

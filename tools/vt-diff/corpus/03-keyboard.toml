@@ -1,5 +1,5 @@
 # modifyOtherKeys and the kitty keyboard protocol. Case format: see src/spec/. Every expected value is a ruling
-# under the ruling principles in docs/engineering/jetty-vt.md, with its sources (one quote per entry) and principle.
+# under the ruling principles in docs/engineering/jetty-vt/principles.md, with its sources (one quote per entry) and principle.
 # xterm source quotes: ThomasDickey/xterm-snapshots fe8ad11 (master, read 2026-12-08).
 
 [[case]]
@@ -140,7 +140,7 @@ principle = 4
 sources = [
   "kitty keyboard protocol (https://sw.kovidgoyal.net/kitty/keyboard-protocol/), Detection of support: \"An application can query the terminal for support of this protocol by sending the escape code querying for the current progressive enhancement status followed by request for the primary device attributes.\"",
   "jetty-vt design (git show 68540ac:docs/superpowers/specs/2026-12-07-jetty-vt-engine-design.md), 5 The engine, Shape: \"feature switches the host owns: the kitty keyboard protocol (`[keyboard] kitty_protocol`), and later ones.\"",
-  "jetty-vt scope (docs/engineering/jetty-vt.md § Scope and ruling principles), What belongs in the engine: \"Where policy shapes a mechanism, the engine takes it as a parameter (the word characters, smart case, which replies are on) instead of leaving the mechanism outside.\"",
+  "jetty-vt scope (docs/engineering/jetty-vt/principles.md § Scope and ruling principles), What belongs in the engine: \"Where policy shapes a mechanism, the engine takes it as a parameter (the word characters, smart case, which replies are on) instead of leaving the mechanism outside.\"",
 ]
 [case.expect]
 output = []

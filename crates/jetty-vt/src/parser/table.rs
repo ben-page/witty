@@ -1,7 +1,7 @@
 //! The transition table: for every state and byte, what to do and which state comes next.
 //!
 //! Paul Williams' DEC parser (`vt100.net/emu/dec_ansi_parser`) with the deviations listed in
-//! `docs/engineering/jetty-vt.md`. Entry actions (clearing the collected sequence) are not in the table; the
+//! `docs/engineering/jetty-vt/parser.md`. Entry actions (clearing the collected sequence) are not in the table; the
 //! parser runs them when a transition enters a state.
 
 /// Where the parser is within a sequence or string.

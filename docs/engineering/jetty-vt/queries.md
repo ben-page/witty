@@ -1,0 +1,52 @@
+# jetty-vt: queries and shell marks
+
+Part of the engine doc; index: [jetty-vt.md](../jetty-vt.md).
+
+## Queries and shell marks
+
+**`query` is read-only.** It takes `&Screens` and never mutates; `ops` is the only writer. Results name positions on the
+active screen only (`position_at` names active points; a point on the other screen could not be converted back), so
+other-screen and stale positions are typed errors.
+
+**One definition of a row's text.** `query::lines` (`Lines`, text cells, occupied length) is shared by extraction and
+search, so a match is always copyable text: trailing blanks are dropped except where a soft wrap ends a row, a wide
+character's spacer maps to its first cell, zero-width marks stay with their character. Extraction alone restores tabs
+(search matches the spaces the cells hold): HT sets the tab-start bit on the first cell it crosses when every crossed
+cell is blank, any write to that cell clears it, and extraction emits a tab only while the blanks still reach the next
+stop. ICH, DCH and insert mode move the bit with its cell, which is safe for that reason; reflow drops it, so text
+copied after a resize holds spaces. A stream selection that ends inside a line's text keeps every cell it covers,
+blanks included; only the blank tail past the row's text (`occupied_len`) is dropped, and a block drops trailing
+blanks.
+
+**Budgets and resume.** `text` and `search` take a work budget and return `More` with where to resume, so a call stays
+short on a huge scrollback. Text may split a logical line between rows; search counts whole logical lines, because DFA state cannot live
+in a `Position`, so a line is never split and a megabyte line is scanned in one call. `search_range` collects every
+match starting between two positions (up to a cap) the same way, tiling each logical line once however many matches
+it holds, and resumes at the next line's first cell.
+
+**Search** compiles the pattern to two lazy DFAs (regex-automata `hybrid`), a forward one that finds a match end and a
+reverse one that, bounded by the forward start, finds its start. Both are stepped over cells' UTF-8 bytes. Caches are
+created per search call, so `Search` is immutable, `Send` and `Sync`. Rejected: caches kept in `Search` behind `&mut`,
+which would save re-determinizing states between calls but break the `&Search` contract. Bound: a Unicode word
+boundary (`\b`, `\B`) cannot be stepped byte by byte, so such a pattern is refused; `(?-u:\b)` works. Bound: a
+pattern whose compiled automaton (either direction) needs more than 10 MiB is refused as `SearchError::Pattern`
+("pattern too large") before that memory is used; the largest literal the wire allows (4,096 bytes, case-insensitive)
+still compiles. A match never crosses a hard line break and is never
+empty.
+
+**Spans** classify cells as blanks, word characters (alphanumerics plus the host's set) or single-character
+punctuation classes, and join soft-wrapped rows; a line span is whole rows of the logical line.
+
+**Marks are row metadata.** `ops::marks` sets them before the mark's event (A and N fresh-line first); the grid's row
+primitives and reflow move them with their row. Prompt navigation and command output read row metadata only, never
+cells.
+A mark with more than 16 `;`-separated fields is no mark: nothing is recorded and no event is sent, as for an OSC
+cut at the size cap. The fields are counted before any is copied.
+
+**Rulings.** Each is a corpus case in `tools/vt-diff/corpus/06-*.toml`. Both search directions use one match set
+(leftmost-first, non-overlapping, from the line start) and exclude `from` (a `from` past its row's last cell excludes
+nothing there, and `SearchFrom::Edge` starts outside the text), so next and previous step past the current
+match. There is no wrap-around at either end (host policy). Block text is one line per row: it does not join soft
+wraps, drops every row's trailing blanks (a soft wrap keeps none, as its row is a line of its own), and includes a wide
+character cut by either edge. `133;A` and `133;N` start a fresh line before marking; `633;A` does not; `133;L` and
+`133;I` change no row.

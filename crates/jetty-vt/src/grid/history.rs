@@ -369,7 +369,7 @@ impl History {
     pub(crate) fn observe<S>(&self, resolve: &impl Fn(StyleId) -> S) -> Vec<ObservedRow<S>> {
         // `cap` is the config's scrollback, which the round trip compares once. `lines` numbers positions, which
         // do not outlive the host that held them, so it is not carried
-        // (`docs/engineering/jetty-vt.md` § The state writer).
+        // (`docs/engineering/jetty-vt/state-writer.md`).
         let Self {
             rows,
             cap: _,

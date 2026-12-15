@@ -1,0 +1,84 @@
+# jetty-vt: embedding
+
+Part of the engine doc; index: [jetty-vt.md](../jetty-vt.md).
+
+## Embedding: jetty-term
+
+`jetty-term` is the only product crate that names `jetty_vt` types; it keeps `TermState`'s public API and the wire
+types. The engine takes policy as parameters ([principles](principles.md) § Scope), so everything Jetty-specific lives
+in the adapter: which identity and reply kinds the engine answers with, which OSC payloads become events, and how rows
+reach the wire.
+
+| Module | Responsibility |
+|---|---|
+| `policy` | `engine_config`: identity (DA1 `62;22`), `V1_DEFAULT` reply kinds, the kitty keyboard switch |
+| `events` | a `jetty_vt::Sink` turning engine events into `TermEvent`s in byte order |
+| `marks` | OSC 133/633 raw marks as `ShellMark`s |
+| `notify` | OSC 9 and 777 notifications, and OSC 99 chunk assembly |
+| `program_status` | OSC 7501 reports and the capability query |
+| `decode` | byte decoders shared by the policies |
+| `encode` | viewport rows copied under the lock, encoded outside it |
+| `modes` | modes and cursor shape between engine and wire |
+| `wire` | wire types to engine types and back: keys, positions, spans, search, mouse events |
+| `input` | the engine's key, text, paste, focus and mouse encoders behind `TermState` |
+| `query` | text, span and search in resumable chunks; each viewport row's position |
+| `term` | the `TermState` facade; each method delegates and translates types |
+
+**Event policy.** The shell mark's nonce is read here and checked by the server, not by the adapter. A 7501 report
+that breaks a limit, fails to decode or holds a control character is discarded whole. OSC 99 chunks are assembled in
+`notify` (at most four pending, ids up to 64 bytes). Jetty's caps (title, command line, notification title and body,
+mark and URL bytes) apply after the engine's own, so a long title is truncated, not dropped. Progress and icon-name
+events have no consumer and are dropped.
+
+**Feed and locking.** One `feed` per PTY read, stamped with `Instant::now()`. Viewport rows are copied under the
+terminal lock into `RawRows` and encoded outside it, so encoding never blocks the read loop.
+
+**Wide-character cursor.** The engine's cursor column is the raw column. On the second cell of a wide character
+`TermState` reports the first cell's column, so the cursor sits on the glyph.
+
+**Kitty keyboard.** On by default; `[keyboard] kitty_protocol` turns it off for terminals started afterwards
+(ADR-0025). Off, the engine neither tracks the flags nor answers the kitty query. The client always sends full key
+events, so the switch is policy only. The wire `Modes` carry no kitty field.
+
+**Damage.** A cursor- or mode-only change is `DamageKind::Partial` with no rows, so it still reaches clients.
+
+**Bench.** `crates/jetty-term/benches/pipeline.rs` measures the bare engine and `TermState` over the same bytes;
+rio-vt remains only inside `tools/vt-reference` as a comparison engine.
+
+### Over the wire
+
+**Host input is encoded by the server.** The client sends portable key events (`ClientMsg::Key`), committed text with
+no key (`Text`), raw paste text (`Paste`), focus changes (`FocusReport`) and mouse events (`Mouse`). The server's
+`router/input.rs` encodes each under the terminal's lock, with the modes the program has set at that moment, into a
+fresh buffer, then drops the lock and writes to the PTY. The client cannot know the modes in force when a key is
+processed: its copy is a frame old, and a program that changes a mode and reads a key can race it. The engine is also
+the one place that knows kitty, legacy and application-mode encodings. A panic in an encoder kills one terminal, not
+the router (`guarded`).
+
+**Positions on the wire.** `Pos { screen, line, offset }` mirrors `jetty_vt::Position`: the screen, a logical line
+number, and a cell offset within that line. `TermUpdate::row_starts` holds the position of every viewport row's first
+cell (`rows` entries), and the client computes a cell's position as its row's start plus its column. That needs
+the engine's numbering to count cells within a logical line, not rows; `positions_count_cells_within_a_logical_line`
+in `jetty-vt` pins it. `TermUpdate::oldest` is the first position the screen still holds, so the client sees eviction.
+The starts cost about 4 bytes per viewport row, so an update carries them only when they changed since the session's
+last update of the terminal, and with every full update; `None` otherwise, and the client keeps the last set (#468).
+Selections are `PosRange`s, so they survive a resize, a reflow and scrolling, which absolute line numbers did not.
+
+**Queries.** `SelectRange` (text), `Span` (word or line around a position) and `Search` are requests answered
+by the server. The router hands each to the asking window's session thread, which runs it in steps of at most
+`QUERY_BUDGET_ROWS` (512) rows, taking the terminal's lock again for every step (`jetty-server`'s `query`), so the
+PTY reader waits for one step, never a whole scrollback. A `Chunk::More` resumes from the returned position, toward
+the later endpoint. A span is one engine call. Between steps the session serves the window's other output, so a very
+large scrollback delays only that window's later answers, never the router or another window. A position the engine
+does not know (forged, or evicted) answers empty, `None` or `Gone`; a panicking query still answers exactly once and
+stops that terminal.
+
+**Conversions live in `jetty-term`.** `wire.rs` is the only place that converts between `jetty-protocol` and
+`jetty-vt` types; `jetty-server` and `jetty-ui` never name an engine type, and `jetty-protocol` has no engine
+dependency. The conversions are total: no protocol enum is `#[non_exhaustive]`, so a new variant fails to compile
+until `wire.rs` handles it. Two inputs are still refused: a key name outside F1-F35 and a mouse button above 2. The list
+of key names in `wire.rs` is the one place to extend when the protocol gains a key.
+
+**The old wire's leftovers.** `Paste` carries raw text the server encodes. `Input`, `SelectText`, `SelectTextAbs`,
+`TermUpdate::epoch` and `scrolled` were removed in protocol 24. The `Modes` fields the client no longer reads are
+still filled truthfully.

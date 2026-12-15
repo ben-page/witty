@@ -1,5 +1,5 @@
 # Typed OSC events: working directory, notifications, progress, cursor shape, shell marks, program status. Case format: see src/spec/. Every expected value is a ruling
-# under the ruling principles in docs/engineering/jetty-vt.md, with its sources (one quote per entry) and principle.
+# under the ruling principles in docs/engineering/jetty-vt/principles.md, with its sources (one quote per entry) and principle.
 # xterm source quotes: ThomasDickey/xterm-snapshots fe8ad11 (master, read 2026-12-08).
 
 [[case]]

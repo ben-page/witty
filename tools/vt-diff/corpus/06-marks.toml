@@ -1,5 +1,5 @@
 # Shell marks on rows (OSC 133 and 633). Case format: see src/spec/. Every expected value is a ruling under
-# the ruling principles in docs/engineering/jetty-vt.md, with its sources (one quote per entry) and principle. All cases are query cases: rio-vt and alacritty report them not supported.
+# the ruling principles in docs/engineering/jetty-vt/principles.md, with its sources (one quote per entry) and principle. All cases are query cases: rio-vt and alacritty report them not supported.
 # Sources read 2026-12-08: xterm(1), kitty changelog, Vim options, VS Code shell integration, the semantic prompts proposal (raw text), the jetty-vt design and inventory.
 
 [[case]]
@@ -108,5 +108,5 @@ steps = [ { bytes = '\e]133;A;;;;;;;;;;;;;;;;;\x07a\r\n\e]133;A;;;;;;;;;;;;;;;;\
 principle = 4
 sources = [
   "Jetty issue #228 (github.com/ben-page/jetty/issues/228), Bugs: \"`frame_mark` (`dispatch/osc.rs:59`) splits the payload on `;` with no cap on the field count\"",
-  "docs/engineering/jetty-vt.md, Queries and shell marks: \"A mark with more than 16 `;`-separated fields is no mark: nothing is recorded and no event is sent, as for an OSC cut at the size cap.\"",
+  "docs/engineering/jetty-vt/queries.md § Queries and shell marks: \"A mark with more than 16 `;`-separated fields is no mark: nothing is recorded and no event is sent, as for an OSC cut at the size cap.\"",
 ]

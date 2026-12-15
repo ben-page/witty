@@ -3,8 +3,8 @@
 //!
 //! Every struct is read by an exhaustive destructuring (types with private fields do it in their own module's
 //! `observe`), so a field added later does not compile until the projection says whether it round trips. A field
-//! skipped is bound to `_` beside the reason it is not carried, from the list in `docs/engineering/jetty-vt.md`
-//! § The state writer.
+//! skipped is bound to `_` beside the reason it is not carried, from the list in
+//! `docs/engineering/jetty-vt/state-writer.md`.
 
 use std::sync::Arc;
 
@@ -83,7 +83,7 @@ pub(crate) struct Observed {
 /// The observable state of `t`.
 pub(crate) fn observe(t: &Terminal) -> Observed {
     let (parser, hooked, state) = t.observe_parts();
-    // Not carried (`docs/engineering/jetty-vt.md` § The state writer): `styles` and `links` are interning tables,
+    // Not carried (`docs/engineering/jetty-vt/state-writer.md`): `styles` and `links` are interning tables,
     // through which every cell and pen is compared resolved, and their bookkeeping is not carried; `last_printed`,
     // because recreating it prints a character; `sync`, a synchronized update's deadline and counts, and `viewport`,
     // the host's scroll position, which a new server starts fresh. Mode `?2026` itself is in `modes`.
@@ -180,7 +180,7 @@ fn observe_screen(screen: &Screen, resolve: &impl Fn(StyleId) -> ObservedStyle) 
 }
 
 /// A tab start in the last column is not carried on a one-column screen, nor in a wrapped row on a one-row screen
-/// (`docs/engineering/jetty-vt.md` § The state writer), so it is not compared there: the writer makes it in the
+/// (`docs/engineering/jetty-vt/state-writer.md`), so it is not compared there: the writer makes it in the
 /// column to its left, which a one-column screen lacks, and moves it into a wrapped row from the next row, which on a
 /// one-row screen has scrolled that row away. `every_row` masks every row's, else only the wrapped rows'. Any other
 /// tab start is compared.
@@ -193,7 +193,7 @@ fn mask_last_column_tab_starts(rows: &mut [ObservedRow<ObservedStyle>], every_ro
 }
 
 /// What a live pending wrap the screen's save does not hold cannot carry is not compared
-/// (`docs/engineering/jetty-vt.md` § The state writer). The wrap is made by printing its cell again. No print leaves
+/// (`docs/engineering/jetty-vt/state-writer.md`). The wrap is made by printing its cell again. No print leaves
 /// a wrap pending on a leading spacer (a wide character printed in the last column wraps; a narrow one replaces the
 /// spacer), so there the wrap is not compared; a scroll under a pending wrap (`SU`) makes one. A print clears a tab
 /// start, so under the wrap the tab start is not compared; ICH, a shrink or `ESC 8` leaves one there. A saved

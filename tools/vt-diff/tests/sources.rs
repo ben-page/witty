@@ -19,10 +19,24 @@ const DOCS: &[(&str, &str)] = &[
         vt_diff::inventory::INVENTORY,
     ),
     (
-        "docs/engineering/jetty-vt.md",
+        "docs/engineering/jetty-vt/principles.md",
         include_str!(concat!(
             env!("CARGO_MANIFEST_DIR"),
-            "/../../docs/engineering/jetty-vt.md"
+            "/../../docs/engineering/jetty-vt/principles.md"
+        )),
+    ),
+    (
+        "docs/engineering/jetty-vt/queries.md",
+        include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../docs/engineering/jetty-vt/queries.md"
+        )),
+    ),
+    (
+        "docs/engineering/jetty-vt/storage.md",
+        include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../docs/engineering/jetty-vt/storage.md"
         )),
     ),
 ];

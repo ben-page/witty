@@ -1,5 +1,5 @@
 # Scrollback, ED 2 and ED 3, regions and the viewport. Case format: see src/spec/. Every expected value is a ruling under
-# the ruling principles in docs/engineering/jetty-vt.md, with its sources (one quote per entry) and principle.
+# the ruling principles in docs/engineering/jetty-vt/principles.md, with its sources (one quote per entry) and principle.
 # xterm source quotes: ThomasDickey/xterm-snapshots fe8ad11 (master, read 2026-12-08). Ghostty main c459db3 and kitty master e970d21, read 2026-12-08.
 
 [[case]]
@@ -252,7 +252,7 @@ sources = [
   "jetty-vt inventory (docs/engineering/vt-inventory.md), Viewport: \"Scrolled-back view stays put as output arrives\"",
   "jetty-vt design (git show 68540ac:docs/superpowers/specs/2026-12-07-jetty-vt-engine-design.md), 5.4 Reading state: \"Scroll the viewport by a checked amount (workaround 9).\"",
   "xterm manual (xterm.man), scrollTtyOutput: \"Specifies whether or not output to the terminal should automatically cause the scrollbar to go to the bottom of the scrolling region. The default is “true”.\" (xterm makes jumping to the bottom a setting; the engine keeps the view and the host may snap it)",
-  "jetty-vt scope (docs/engineering/jetty-vt.md § Scope and ruling principles), What belongs in the engine: \"The host owns policy and presentation: settings, gestures, consent, drawing.\" (whether the view snaps to the bottom on output is the host's policy; the engine keeps the view where it is)",
+  "jetty-vt scope (docs/engineering/jetty-vt/principles.md § Scope and ruling principles), What belongs in the engine: \"The host owns policy and presentation: settings, gestures, consent, drawing.\" (whether the view snaps to the bottom on output is the host's policy; the engine keeps the view where it is)",
 ]
 [case.expect]
 viewport = { offset = 3, rows = ["2", "3"] }

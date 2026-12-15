@@ -30,8 +30,7 @@ const REST: &[u8] = b"5mX";
 
 /// What a pin that no longer restores means.
 const NO_LONGER_RESTORES: &str = "an older build's handoff no longer restores: changing how the engine parses a \
-    sequence the state writer writes is a handoff compatibility change (docs/engineering/jetty-vt.md § The state \
-    writer)";
+    sequence the state writer writes is a handoff compatibility change (docs/engineering/jetty-vt/state-writer.md)";
 
 /// One build's pin: the day it wrote [`HEAD`]'s state, the bytes escaped, and the fields a later build carries that
 /// this build's bytes do not.

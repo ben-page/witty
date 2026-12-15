@@ -123,7 +123,7 @@ impl TermState {
     /// The bytes that recreate this terminal's state (screens, history, modes, cursor, titles,
     /// working directory and an unfinished sequence) when fed to a fresh `TermState` built with
     /// the same size, scrollback and kitty keyboard setting, which the bytes do not carry. See
-    /// "The state writer" in `docs/engineering/jetty-vt.md` for what is not carried.
+    /// `docs/engineering/jetty-vt/state-writer.md` for what is not carried.
     ///
     /// OSC 99 notification chunks still being assembled are not carried: a notification in
     /// progress is transient, and the receiver starts with none.

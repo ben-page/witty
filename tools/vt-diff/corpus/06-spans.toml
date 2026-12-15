@@ -1,7 +1,7 @@
 # Word and line spans. Case format: see src/spec/. Every expected value is a ruling under
-# the ruling principles in docs/engineering/jetty-vt.md, with its sources (one quote per entry) and principle. All cases are query cases: rio-vt and alacritty report them not supported.
+# the ruling principles in docs/engineering/jetty-vt/principles.md, with its sources (one quote per entry) and principle. All cases are query cases: rio-vt and alacritty report them not supported.
 # Sources read 2026-12-08: xterm(1), kitty changelog, Vim options, VS Code shell integration, the semantic prompts proposal (raw text), the jetty-vt design and inventory.
-# Principle 4 on the word cases: jetty-vt.md § Scope decides which characters belong to a word (the host's word characters), xterm's CHARACTER CLASSES decide the shape. xterm's default table puts `_` with the letters; Jetty's engine counts alphanumerics only and leaves `_` to the word characters, so word_span_without_word_chars stops at `foo`.
+# Principle 4 on the word cases: docs/engineering/jetty-vt/principles.md § Scope decides which characters belong to a word (the host's word characters), xterm's CHARACTER CLASSES decide the shape. xterm's default table puts `_` with the letters; Jetty's engine counts alphanumerics only and leaves `_` to the word characters, so word_span_without_word_chars stops at `foo`.
 
 [[case]]
 name = "word_span_with_word_chars"
