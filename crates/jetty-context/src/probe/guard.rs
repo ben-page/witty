@@ -29,7 +29,7 @@ pub(crate) type Clock = Arc<dyn Fn() -> Instant + Send + Sync>;
 pub struct ProbeGuard {
     /// The one state; its lock is never held while a worker is awaited.
     state: Arc<Mutex<State>>,
-    /// The mount table, read through a prober after a call on an absolute path times out; `None` for a prober's
+    /// The mount table, read through a prober after a call on a canonical path times out; `None` for a prober's
     /// own guard, which refuses by path only and never reads one.
     table: Option<Arc<dyn MountTable>>,
 }
@@ -54,8 +54,9 @@ struct State {
 struct Stuck {
     /// The path the stuck call touches.
     path: String,
-    /// The longest mount point `path` lies under, from the table read after the call timed out; `None` for a
-    /// relative path, or when that read gave no table.
+    /// The longest mount point `path` lies under, from the table read after the call timed out; `None` for a path
+    /// not known to be canonical (only a canonical path names its mount; see the `probe` module), a relative one,
+    /// or when that read gave no table.
     mount: Option<String>,
     /// Gets the time the stuck call returned, then disconnects, when the worker's thread ends.
     ended: Receiver<Instant>,
@@ -89,7 +90,7 @@ struct Cooling {
 }
 
 impl ProbeGuard {
-    /// A guard on the real clock that reads `mounts` after a call on an absolute path times out, so the stuck call
+    /// A guard on the real clock that reads `mounts` after a call on a canonical path times out, so the stuck call
     /// also refuses its mount.
     pub fn new(mounts: Arc<dyn MountTable>) -> Self {
         Self::with_clock(mounts, Arc::new(Instant::now))
@@ -179,14 +180,15 @@ impl ProbeGuard {
         });
     }
 
-    /// The mount table to read after a call on an absolute path times out; `None` for a guard that never reads one.
+    /// The mount table to read after a call on a canonical path times out; `None` for a guard that never reads one.
     pub(crate) fn table(&self) -> Option<Arc<dyn MountTable>> {
         self.table.clone()
     }
 
     /// Records a table read that answered after the call whose worker signals on `ended` timed out: the snapshot
     /// becomes `points`, and that call, while it is still stuck, takes as its mount the longest point its path lies
-    /// under. Gives the mount it took, if any.
+    /// under, by string. Call it only for a call on a canonical path: through a symlink the string names the
+    /// link's mount, not the mount the call hangs in. Gives the mount it took, if any.
     pub(crate) fn mounts_read(
         &self,
         ended: &Receiver<Instant>,

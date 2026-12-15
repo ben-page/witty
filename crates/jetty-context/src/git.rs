@@ -17,6 +17,14 @@
 //! mount is unknown (and backs off) instead of stalling the context host. The
 //! `git` spawn is a probe too, on the program: a `PATH` entry or a `git` binary
 //! on a dead mount holds spawning instead of stalling the host.
+//!
+//! Only the probes on the git dir (the `HEAD` read, the reftable checks) are
+//! canonical ([`PathKind::Canonical`]), so only their stuck calls refuse the
+//! whole mount: `git rev-parse --path-format=absolute` prints the git and
+//! common dirs with every symlink resolved. The folder is the shell's logical
+//! one (symlinks kept), the program is as configured, and the walk climbs from
+//! the canonical folder to the worktree through folders that may lie on other
+//! mounts: their stuck calls refuse only their paths.
 
 mod parse;
 mod reap;
@@ -32,7 +40,7 @@ use std::time::{Duration, Instant, SystemTime};
 
 use jetty_core::{Branch, ContextFact, ContextProvider, ContextRetry, GitContext, RepoId};
 
-use crate::probe::{PROBE_TIMEOUT, ProbeError, ProbeGuard, Prober};
+use crate::probe::{PROBE_TIMEOUT, PathKind, ProbeError, ProbeGuard, Prober};
 use parse::{Discovery, HeadRef, output_lines, parse_head, parse_rev_parse, repo_name};
 use runner::{GitRunner, RunOutcome};
 
@@ -232,20 +240,44 @@ impl GitProvider {
         }
     }
 
-    /// `f`, which touches `path`, through the prober. A probe that gives no
-    /// value is unknown. A timeout, a refusal for a stuck or cooling path, a
-    /// spawn error or a panic is a failure for `key`: it backs off. A refusal
-    /// for a full prober (`ProbeError::Full`) says nothing about this folder,
-    /// so it is not a failure: the answer is `Err(retry)` at the folder's
-    /// current back-off, and at least the configured start value, and the
-    /// back-off does not grow.
+    /// `f`, which touches `path` as the caller got it ([`PathKind::AsGiven`]),
+    /// through the prober. A probe that gives no value is unknown. A timeout,
+    /// a refusal for a stuck or cooling path or mount, a spawn error or a
+    /// panic is a failure for `key`: it backs off. A refusal for a full prober
+    /// (`ProbeError::Full`) says nothing about this folder, so it is not a
+    /// failure: the answer is `Err(retry)` at the folder's current back-off,
+    /// and at least the configured start value, and the back-off does not
+    /// grow.
     fn probe<T: Send + 'static>(
         &mut self,
         key: &str,
         path: &str,
         f: impl FnOnce() -> T + Send + 'static,
     ) -> Result<T, ContextRetry> {
-        self.prober.run(path, f).map_err(|e: ProbeError| {
+        self.probe_as(key, path, PathKind::AsGiven, f)
+    }
+
+    /// [`probe`](Self::probe) on a canonical `path` (a git dir git printed):
+    /// a stuck call refuses its whole mount.
+    fn probe_canonical<T: Send + 'static>(
+        &mut self,
+        key: &str,
+        path: &str,
+        f: impl FnOnce() -> T + Send + 'static,
+    ) -> Result<T, ContextRetry> {
+        self.probe_as(key, path, PathKind::Canonical, f)
+    }
+
+    /// [`probe`](Self::probe) or [`probe_canonical`](Self::probe_canonical),
+    /// as `kind` says.
+    fn probe_as<T: Send + 'static>(
+        &mut self,
+        key: &str,
+        path: &str,
+        kind: PathKind,
+        f: impl FnOnce() -> T + Send + 'static,
+    ) -> Result<T, ContextRetry> {
+        self.prober.run_as(path, kind, f).map_err(|e: ProbeError| {
             tracing::debug!(path, error = %e, "filesystem probe gave no answer");
             if matches!(e, ProbeError::Full(_)) {
                 return ContextRetry {
@@ -308,7 +340,7 @@ impl GitProvider {
         };
         self.discoveries.insert(cwd.to_owned(), cached);
         let git_dir = d.git_dir.clone();
-        let head = self.probe(&key, &d.git_dir, move || read_head(&git_dir))?;
+        let head = self.probe_canonical(&key, &d.git_dir, move || read_head(&git_dir))?;
         let head = head.map_or(HeadRef::Unknown, |h| parse_head(&h));
         Ok(Some((d, head)))
     }
@@ -334,7 +366,9 @@ impl GitProvider {
         let discovery = c.discovery.clone();
         let walk = c.walk_from.clone().zip(discovery.worktree.clone());
         let git_dir = discovery.git_dir.clone();
-        let Some(head) = self.probe(key, &discovery.git_dir, move || read_head(&git_dir))? else {
+        let Some(head) =
+            self.probe_canonical(key, &discovery.git_dir, move || read_head(&git_dir))?
+        else {
             return Ok(None);
         };
         if let Some((from, top)) = walk {
@@ -453,7 +487,8 @@ impl ContextProvider for GitProvider {
         };
         let branch = self.branch(cwd, cwd, head)?;
         let (git_dir, common_dir) = (d.git_dir.clone(), d.common_dir.clone());
-        let files = self.probe(cwd, &d.git_dir, move || watch_files(&git_dir, &common_dir))?;
+        let files =
+            self.probe_canonical(cwd, &d.git_dir, move || watch_files(&git_dir, &common_dir))?;
         // A full answer ends the folder's run of failures, so a later stall
         // backs off from the start, not doubled. It comes after any git run
         // (reftable's placeholder), so a git back-off is never undone before
@@ -612,5 +647,7 @@ fn is_short_id(id: &str) -> bool {
     (4..=64).contains(&id.len()) && id.bytes().all(|b| b.is_ascii_hexdigit())
 }
 
+#[cfg(test)]
+mod mount_tests;
 #[cfg(test)]
 mod tests;

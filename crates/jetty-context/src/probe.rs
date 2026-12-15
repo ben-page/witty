@@ -3,20 +3,29 @@
 //! A [`Prober`] runs each call on a kept worker thread and waits for it up to its timeout. A call that outlives the
 //! timeout is abandoned: its worker keeps the call (a thread stuck in the kernel cannot be stopped), joins the stuck
 //! list with the call's path, and ends by itself if the call ever returns. Until then a call on that path, or under
-//! it, is refused at once, and so is a call on the same mount: when the stuck path is absolute and its guard has a
-//! mount table, the stuck call takes as its mount the longest mount point its path lies under, and a call whose own
-//! longest mount point equals it is refused (equal, never under: a call stuck on `/` leaves `/home` alone when it
-//! is its own mount). A dead mount then costs one deadline, not one per path on it. When the call returns the
-//! mount lives again, and only the path cools down: still refused, for [`COOL_DOWN_START`] the first time, doubling
-//! each time it stalls again up to [`COOL_DOWN_MAX`], so a path that is slow but not dead costs one deadline per
-//! cool-down, not one per call. A call on it, or under it, that answers in time ends the cool-down. At
-//! [`MAX_STUCK_PROBES`] stuck workers every call is refused, so a dead mount costs a bounded number of threads.
+//! it, is refused at once, and so is a call on the same mount: when the stuck path is canonical (the caller says so,
+//! [`PathKind::Canonical`]) and its guard has a mount table, the stuck call takes as its mount the longest mount
+//! point its path lies under, and a call whose own longest mount point equals it is refused (equal, never under: a
+//! call stuck on `/` leaves `/home` alone when it is its own mount). A dead mount then costs one deadline, not one
+//! per path on it. When the call returns the mount lives again, and only the path cools down: still refused, for
+//! [`COOL_DOWN_START`] the first time, doubling each time it stalls again up to [`COOL_DOWN_MAX`], so a path that is
+//! slow but not dead costs one deadline per cool-down, not one per call. A call on it, or under it, that answers in
+//! time ends the cool-down. At [`MAX_STUCK_PROBES`] stuck workers every call is refused, so a dead mount costs a
+//! bounded number of threads.
 //!
-//! The mount table is read right after the timeout, through the prober itself, under [`MOUNT_TABLE_KEY`] with the
-//! same deadline: the read of `/proc/self/mountinfo` stalls in exactly this case (a hung `umount` holds the mount
-//! namespace's lock), so read directly it could hang the caller's thread. A table read that stalls costs one more
-//! deadline, once; while it is stuck or cooling, the read is refused at once and stuck calls refuse only their
-//! paths. A read that gives no table (an error, a refusal, a timeout) leaves the stuck call with no mount.
+//! Only a canonical path (absolute, symlinks resolved) takes a mount: a mount is found by comparing strings, and a
+//! path through a symlink names the mount of the link, not of the folder its call hangs in. The shell reports its
+//! folder logically (`$PWD`, symlinks kept), so with `~/nfs` linked to `/mnt/nfs`, a call stuck on `~/nfs/proj`
+//! would refuse `/home` (or `/`) and every healthy terminal on it, for as long as the call stays stuck. A path as
+//! the caller got it ([`PathKind::AsGiven`], the default of [`Prober::run`]) refuses only itself and what lies under
+//! it. The refusal side compares strings for every call: any path under a dead mount's point is refused.
+//!
+//! The mount table is read right after a canonical path's timeout, through the prober itself, under
+//! [`MOUNT_TABLE_KEY`] with the same deadline: the read of `/proc/self/mountinfo` stalls in exactly this case (a hung
+//! `umount` holds the mount namespace's lock), so read directly it could hang the caller's thread. A table read
+//! that stalls costs one more deadline, once; while it is stuck or cooling, the read is refused at once and stuck
+//! calls refuse only their paths. A read that gives no table (an error, a refusal, a timeout) leaves the stuck call
+//! with no mount.
 //!
 //! The prober runs the call (the worker, the deadline, the test gates); its [`ProbeGuard`] keeps the stuck list,
 //! the cool-downs, the cap and the last mount table, and decides the refusals. Probers built on one guard share
@@ -53,6 +62,17 @@ const MIN_TIMEOUT: Duration = Duration::from_millis(1);
 const MAX_TIMEOUT: Duration = Duration::from_hours(24);
 /// The kept worker's thread name.
 const WORKER_NAME: &str = "jetty-ctx-probe";
+
+/// What a probed path says about its mount: whether its stuck call may refuse the whole mount (see the module).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum PathKind {
+    /// As the caller got it, perhaps through a symlink (the shell's folder, the `git` program): a stuck call
+    /// refuses only this path and what lies under it, and reads no mount table.
+    AsGiven,
+    /// Canonical: absolute with every symlink resolved, so its string names the mount its call runs in (a git dir
+    /// `git rev-parse --path-format=absolute` printed, a file under one). A stuck call also refuses that mount.
+    Canonical,
+}
 
 /// Why a probe gave no value.
 #[derive(Debug, thiserror::Error)]
@@ -100,10 +120,10 @@ struct Worker {
 }
 
 /// Runs filesystem calls on a kept worker with a deadline, and abandons the stuck ones; its [`ProbeGuard`] refuses
-/// stuck paths and their mounts and cooling paths, and keeps at most [`MAX_STUCK_PROBES`] abandoned workers (see the
-/// module). Owned by one thread; [`run`](Self::run) blocks it for at most the timeout, or twice it when a timeout
-/// reads the mount table. Dropping it never waits: an idle worker ends when its queue closes, and a stuck one when
-/// its call returns.
+/// stuck paths, the mounts of stuck canonical paths and cooling paths, and keeps at most [`MAX_STUCK_PROBES`]
+/// abandoned workers (see the module). Owned by one thread; [`run`](Self::run) blocks it for at most the timeout,
+/// and [`run_canonical`](Self::run_canonical) for twice it when its timeout reads the mount table. Dropping it never
+/// waits: an idle worker ends when its queue closes, and a stuck one when its call returns.
 pub(crate) struct Prober {
     /// How long [`run`](Self::run) waits for a call.
     timeout: Duration,
@@ -146,14 +166,36 @@ impl Prober {
         }
     }
 
-    /// Runs `f`, which touches the filesystem at `path`, on the worker, and waits up to the timeout for its value.
-    /// Refused at once when `path` is (or is under) a stuck call's path or a cooling one, when its mount is a stuck
-    /// call's mount, or when the most workers are stuck. An answer in time ends the cool-down of every cooling path
-    /// that `path` is or lies under. A timeout on an absolute path then reads the guard's mount table, if it has
-    /// one, through this method (see the module), so this call can wait up to two timeouts.
+    /// Runs `f`, which touches the filesystem at `path`, on the worker, and waits up to the timeout for its value;
+    /// `path` is as the caller got it ([`PathKind::AsGiven`]), so a timeout refuses only `path` and what lies under
+    /// it, and this call waits at most one timeout. Refused at once when `path` is (or is under) a stuck call's path
+    /// or a cooling one, when it lies on a stuck canonical call's mount, or when the most workers are stuck. An
+    /// answer in time ends the cool-down of every cooling path that `path` is or lies under.
     pub(crate) fn run<T: Send + 'static>(
         &mut self,
         path: &str,
+        f: impl FnOnce() -> T + Send + 'static,
+    ) -> Result<T, ProbeError> {
+        self.run_as(path, PathKind::AsGiven, f)
+    }
+
+    /// [`run`](Self::run) on a canonical `path` ([`PathKind::Canonical`]): pass only a path known to have every
+    /// symlink resolved. A timeout then reads the guard's mount table, if it has one, through
+    /// [`run`](Self::run) (see the module), and the stuck call refuses its whole mount; so this call can wait up to
+    /// two timeouts.
+    pub(crate) fn run_canonical<T: Send + 'static>(
+        &mut self,
+        path: &str,
+        f: impl FnOnce() -> T + Send + 'static,
+    ) -> Result<T, ProbeError> {
+        self.run_as(path, PathKind::Canonical, f)
+    }
+
+    /// [`run`](Self::run) or [`run_canonical`](Self::run_canonical), as `kind` says.
+    pub(crate) fn run_as<T: Send + 'static>(
+        &mut self,
+        path: &str,
+        kind: PathKind,
         f: impl FnOnce() -> T + Send + 'static,
     ) -> Result<T, ProbeError> {
         let clock = self.guard.admit(path)?;
@@ -189,7 +231,9 @@ impl Prober {
                     ended
                 });
                 let mount = match abandoned {
-                    Some(ended) if is_absolute(path) => self.read_mounts(&ended),
+                    Some(ended) if kind == PathKind::Canonical && is_absolute(path) => {
+                        self.read_mounts(&ended)
+                    }
                     _ => None,
                 };
                 let timeout = self.timeout;
@@ -217,9 +261,9 @@ impl Prober {
     }
 
     /// Reads the guard's mount table through [`run`](Self::run) under [`MOUNT_TABLE_KEY`], on a fresh worker with the
-    /// same deadline and refusals, after the call whose worker signals on `ended` timed out. A table gives that call
-    /// its mount, which this gives; anything else leaves it with none. The key is relative, so this read's own
-    /// timeout reads nothing.
+    /// same deadline and refusals, after the canonical call whose worker signals on `ended` timed out. A table gives
+    /// that call its mount, which this gives; anything else leaves it with none. The key is relative, so this read's
+    /// own timeout reads nothing.
     fn read_mounts(&mut self, ended: &Receiver<Instant>) -> Option<String> {
         let table = self.guard.table()?;
         match self.run(MOUNT_TABLE_KEY, move || table.mount_points()) {
@@ -337,7 +381,8 @@ fn worker_ended() -> ProbeError {
     ProbeError::Panicked("the probe worker ended without an answer".to_owned())
 }
 
-/// Whether `path` is absolute: only an absolute path has a mount, so only its timeout reads the mount table.
+/// Whether `path` is absolute: only an absolute path has a mount, so only a canonical one's timeout reads the mount
+/// table.
 fn is_absolute(path: &str) -> bool {
     path.starts_with('/')
 }

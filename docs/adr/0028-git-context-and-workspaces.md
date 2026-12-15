@@ -55,16 +55,24 @@ on 2026-12-07.
     not started, and spawning is held for 5 s for every folder (no folder's back-off grows), until one exits.
   - **Filesystem probes have a deadline.** Every filesystem call the provider makes (the folder checks, the `HEAD` read,
     the `.git` walk, the reftable checks) and the host's poll of watched files run on a kept worker thread, one
-    per prober (the provider's and the host's), and the caller waits at most 1 s. A call that has not returned is
-    abandoned: the provider's answer is `Err(retry)`, and the poll skips that file. Its path, and every path under it,
-    is then refused at once until the call returns, and for a cool-down after: 5 s, doubling each time the path times
-    out again and returns, up to 300 s; a call on it or under it that answers in time ends the cool-down. While a
-    call is stuck, every call on its mount is refused too: a path's mount is the longest mount point it lies under,
-    compared by equality, never by prefix, so a call stuck on `/` leaves a separately mounted `/home` alone. The mount
-    table is read right after the timeout, through the prober under the key `<mount table>` with the same deadline
-    (a hung `umount` stalls `/proc/self/mountinfo` too); a read that stalls costs one more deadline, once, and while
-    it is stuck or cooling, or when it gives no whole table, a stuck call refuses only its path. When the call returns
-    only its path cools down, not the mount. Both probers share one guard, built in `apps/server` over
+    per prober (the provider's and the host's), and the caller waits at most 1 s, or 2 s when the timeout reads the
+    mount table (below). A call that has not returned is abandoned: the provider's answer is `Err(retry)`, and the
+    poll skips that file. Its path, and every path under it, is then refused at once until the call returns, and for
+    a cool-down after: 5 s, doubling each time the path times out again and returns, up to 300 s; a call on it or
+    under it that answers in time ends the cool-down. While a call on a canonical path is stuck, every call on its
+    mount is refused too: a path's mount is the longest mount point it lies under, compared by equality, never by
+    prefix, so a call stuck on `/` leaves a separately mounted `/home` alone. Only a canonical path (absolute, every
+    symlink resolved) takes a mount, because the mount is found by comparing strings and the shell reports its folder
+    logically (`$PWD`, symlinks kept): with `~/nfs` linked to `/mnt/nfs`, a call stuck on `~/nfs/proj` would refuse
+    `/home` and every healthy repo on it. The canonical paths are the git dir and common dir, which `git rev-parse
+    --path-format=absolute` prints with every symlink resolved, and the files under them: the `HEAD` read, the
+    reftable checks and the poll of watched files (`ContextProvider::watch` names canonical files). The folder checks,
+    the `.git` walk (it climbs folders that may lie on other mounts) and the spawn (on the program as configured)
+    refuse only their paths. Every call, canonical or not, is refused when it lies on a stuck call's mount. The mount
+    table is read right after a canonical path's timeout, through the prober under the key `<mount table>` with the
+    same deadline (a hung `umount` stalls `/proc/self/mountinfo` too); a read that stalls costs one more deadline,
+    once, and while it is stuck or cooling, or when it gives no whole table, a stuck call refuses only its path. When
+    the call returns only its path cools down, not the mount. Both probers share one guard, built in `apps/server` over
     `jetty_platform::mount_table()`: one stuck list, one cooling list and one cap, so a path or mount stuck in one
     prober is refused by the other, and a dead mount costs one deadline, not one per path or per prober. At most 16
     calls may be stuck between the two; then both refuse every probe, which stops change detection and every resolve,
@@ -280,9 +288,10 @@ on 2026-12-07.
   Why: a path that is slow but not dead was tried again at once after each return, so it cost one 1 s deadline on
   every lookup instead of one per cool-down.
 
-- 2026-12-15 (#611): in Decision, "Filesystem probes have a deadline", a stuck call refuses its mount while it is
-  stuck, and the two probers share one guard and one cap; Alternatives considered gains the two marked #611.
-  Replaced:
+- 2026-12-15 (#611): in Decision, "Filesystem probes have a deadline", a stuck call on a canonical path refuses its
+  mount while it is stuck, the caller's wait names the table read's second deadline, and the two probers share one
+  guard and one cap; Alternatives considered gains the two marked #611. Replaced "and the caller waits at most 1 s",
+  and:
 
   > At most 16
   > calls may be stuck in each prober; then it refuses every probe. A full poll prober stops change detection; a full
@@ -294,7 +303,10 @@ on 2026-12-07.
 
   Why: refusal by path only meant K paths on one dead mount cost K deadlines, each in both probers, and the two
   probers' separate caps allowed 32 abandoned threads. The mount rule makes a dead mount cost one deadline; the
-  shared guard makes it cost one in both probers, under one cap of 16.
+  shared guard makes it cost one in both probers, under one cap of 16. Only canonical paths take a mount: a path
+  through a symlink names the link's mount, so a stuck call on the shell's folder (or on a configured `/usr/bin/git`)
+  would refuse a healthy mount, `/` included, for as long as it stays stuck. The cost: a dead mount reached only
+  through the shell's folder costs one deadline per folder until a git dir or watched file on it stalls.
 
 - 2026-12-15 (#609): in Decision, the defensive wrapper's "Back-off" is kept per folder. Replaced:
 

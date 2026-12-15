@@ -15,12 +15,12 @@ use crate::probe::{ProbeError, ProbeGuard};
 
 /// The probe deadline: a gated stall times out at any deadline, and a loaded machine must not make the mount table
 /// read on a fresh worker miss this one.
-const DEADLINE: Duration = Duration::from_millis(250);
+pub(super) const DEADLINE: Duration = Duration::from_millis(250);
 /// Long enough that a stuck worker that does not end is a bug, not a slow machine.
-const WAIT: Duration = Duration::from_secs(5);
+pub(super) const WAIT: Duration = Duration::from_secs(5);
 
 /// Drops every answer.
-struct Quiet;
+pub(super) struct Quiet;
 
 impl ContextSink for Quiet {
     fn context(&self, _: ContextKey, _: TerminalContext) {}
@@ -31,18 +31,22 @@ fn shared_guard() -> ProbeGuard {
     ProbeGuard::with_clock(Arc::new(NoMountTable), test_clock().0)
 }
 
+/// The missing `git` of [`stuck_provider`]: an absolute path, so a stalled spawn shows whether the program takes a
+/// mount.
+pub(super) const MISSING_GIT: &str = "/nonexistent/jetty-test/git";
+
 /// A git provider on `guard` whose probes give up after [`DEADLINE`], whose `git` is missing (a spawn would back off
 /// for `recheck`, 60 s) and whose clock stands still.
-fn stuck_provider(guard: ProbeGuard) -> GitProvider {
+pub(super) fn stuck_provider(guard: ProbeGuard) -> GitProvider {
     let mut cfg = GitConfig::from_env();
     cfg.probe_timeout = DEADLINE;
-    cfg.program = PathBuf::from("/nonexistent/jetty-test/git");
+    cfg.program = PathBuf::from(MISSING_GIT);
     let now = Instant::now();
     cfg.now = Arc::new(move || now);
     GitProvider::with_config(cfg.with_probe_guard(guard))
 }
 
-fn host_config() -> HostConfig {
+pub(super) fn host_config() -> HostConfig {
     HostConfig::new(Duration::from_millis(5), Duration::from_millis(1)).with_probe_timeout(DEADLINE)
 }
 

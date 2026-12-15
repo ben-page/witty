@@ -210,12 +210,13 @@ enum Msg {
 /// terminals keep their updates. The git provider's filesystem calls and its spawns of `git` (the `PATH` search and the
 /// exec) are bounded by `GitConfig::probe_timeout`; one that gives no answer makes the lookup `Err(retry)`, and the
 /// host asks again. At the composition root the host's prober and the git provider's share one `ProbeGuard`
-/// ([`HostSpawner::with_probe_guard`], `GitConfig::with_probe_guard`): a stuck call refuses its path, and its whole
-/// mount while it is stuck, in both probers, and both refuse every call once 16 calls are stuck between them: change
-/// detection and every resolve stop until a stuck call returns. A path whose stuck call returns is still refused for
-/// a cool-down: 5 s, doubling while the path keeps timing out, up to 300 s; an answer in time ends it. That is one
-/// shared cap: up to 16 abandoned probe threads and 16 reaper threads, plus the reap thread of each spawn that
-/// outlived its probe and then returned a child (one per such spawn, not counted).
+/// ([`HostSpawner::with_probe_guard`], `GitConfig::with_probe_guard`): a stuck call refuses its path in both
+/// probers, and a stuck call on a canonical path (a watched file, a git dir) its whole mount while it is stuck; a
+/// call on the shell's folder, which may go through a symlink, refuses only that folder. Both refuse every call once
+/// 16 calls are stuck between them: change detection and every resolve stop until a stuck call returns. A path whose
+/// stuck call returns is still refused for a cool-down: 5 s, doubling while the path keeps timing out, up to 300 s;
+/// an answer in time ends it. That is one shared cap: up to 16 abandoned probe threads and 16 reaper threads, plus the
+/// reap thread of each spawn that outlived its probe and then returned a child (one per such spawn, not counted).
 pub struct ContextHost {
     tx: Sender<Msg>,
     /// The thread and the channel that disconnects when its body ends.
@@ -636,13 +637,16 @@ fn modified(file: &str) -> Option<SystemTime> {
     fs::metadata(file).and_then(|m| m.modified()).ok()
 }
 
-/// [`modified`] with a deadline: an error if the check did not finish in time or was refused.
+/// [`modified`] with a deadline: an error if the check did not finish in time or was refused. A watched file is
+/// canonical (`ContextProvider::watch`), so a stuck check refuses its whole mount.
 fn probe_modified(prober: &mut Prober, file: &str) -> Result<Option<SystemTime>, ProbeError> {
     let path = file.to_owned();
-    prober.run(file, move || modified(&path))
+    prober.run_canonical(file, move || modified(&path))
 }
 
 #[cfg(test)]
 mod guard_tests;
+#[cfg(test)]
+mod symlink_tests;
 #[cfg(test)]
 mod tests;

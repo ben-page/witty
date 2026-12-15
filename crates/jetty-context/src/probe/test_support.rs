@@ -1,13 +1,14 @@
-//! Test helpers for the probers, shared by `probe/tests.rs` and `probe/guard/tests.rs`.
+//! Test helpers for the probers, shared by their tests and by the host's and the git provider's probe tests.
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 use crossbeam_channel::{Receiver, Sender};
+use jetty_platform::{MountTable, PlatformError};
 
 use super::guard::Clock;
-use super::{ProbeError, Prober};
+use super::{ProbeError, ProbeGuard, Prober};
 
 /// Long enough that a healthy probe on a fresh worker answers inside it on a loaded machine (a gated stall times
 /// out at any deadline).
@@ -35,6 +36,18 @@ pub(crate) fn reporting(
 pub(crate) fn stuck_on(p: &mut Prober, path: &str) -> Sender<()> {
     let gate = p.stall_under(path);
     let r = p.run(path, || ());
+    assert!(
+        matches!(r, Err(ProbeError::TimedOut(t)) if t == p.timeout),
+        "{r:?}"
+    );
+    gate
+}
+
+/// `p` with a probe stuck on the canonical `path`, which takes its mount when the guard has a table; the gate that
+/// holds it.
+pub(crate) fn stuck_canonical(p: &mut Prober, path: &str) -> Sender<()> {
+    let gate = p.stall_under(path);
+    let r = p.run_canonical(path, || ());
     assert!(
         matches!(r, Err(ProbeError::TimedOut(t)) if t == p.timeout),
         "{r:?}"
@@ -75,6 +88,21 @@ pub(crate) fn advance(clock: &AtomicU64, by: Duration) {
         u64::try_from(by.as_millis()).expect("ms fit"),
         Ordering::SeqCst,
     );
+}
+
+/// A mount table that always answers the same points.
+pub(crate) struct FixedMounts(pub(crate) Vec<String>);
+
+impl MountTable for FixedMounts {
+    fn mount_points(&self) -> Result<Vec<String>, PlatformError> {
+        Ok(self.0.clone())
+    }
+}
+
+/// A guard over a table of `points`, on a clock the test sets.
+pub(crate) fn guard_over(points: &[&str]) -> ProbeGuard {
+    let table = FixedMounts(points.iter().map(|&p| p.to_owned()).collect());
+    ProbeGuard::with_clock(Arc::new(table), test_clock().0)
 }
 
 pub(crate) fn cooling_on(r: &Result<(), ProbeError>, path: &str) {

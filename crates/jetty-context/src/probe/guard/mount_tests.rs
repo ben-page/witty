@@ -1,4 +1,5 @@
-//! A stuck call refuses its mount: the longest mount point its path lies under, compared by equality.
+//! A stuck call on a canonical path refuses its mount: the longest mount point its path lies under, compared by
+//! equality. A path as given refuses only itself.
 
 use std::io;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -9,7 +10,7 @@ use jetty_platform::{MountTable, PlatformError};
 
 use super::*;
 use crate::probe::test_support::{
-    TIMEOUT, WAIT, cooling_on, nothing_ran, reporting, stuck_on, test_clock,
+    TIMEOUT, WAIT, cooling_on, nothing_ran, reporting, stuck_canonical, stuck_on, test_clock,
 };
 use crate::probe::{MOUNT_TABLE_KEY, Prober};
 
@@ -79,7 +80,7 @@ fn answers(p: &mut Prober, path: &str) {
 fn a_stuck_call_refuses_every_path_on_its_mount() {
     let table = FakeTable::new(Some(MOUNTS));
     let mut p = on_table(&table);
-    let gate = stuck_on(&mut p, "/m/a/HEAD");
+    let gate = stuck_canonical(&mut p, "/m/a/HEAD");
     assert_eq!(table.reads(), 1, "the timeout read the table");
     let (ran, seen) = unbounded();
     blocked_on(&reporting(&mut p, "/m/b/HEAD", &ran), "/m");
@@ -96,7 +97,7 @@ fn a_stuck_call_refuses_every_path_on_its_mount() {
 fn a_sibling_with_a_shared_prefix_is_another_mount() {
     let table = FakeTable::new(Some(MOUNTS));
     let mut p = on_table(&table);
-    let gate = stuck_on(&mut p, "/m/a/HEAD");
+    let gate = stuck_canonical(&mut p, "/m/a/HEAD");
     answers(&mut p, "/mx/a");
     drop(gate);
 }
@@ -105,7 +106,7 @@ fn a_sibling_with_a_shared_prefix_is_another_mount() {
 fn a_nested_mount_is_not_refused() {
     let table = FakeTable::new(Some(MOUNTS));
     let mut p = on_table(&table);
-    let gate = stuck_on(&mut p, "/m/a/HEAD");
+    let gate = stuck_canonical(&mut p, "/m/a/HEAD");
     answers(&mut p, "/m/inner/a");
     drop(gate);
 }
@@ -114,7 +115,7 @@ fn a_nested_mount_is_not_refused() {
 fn a_stuck_root_call_leaves_other_mounts_alone() {
     let table = FakeTable::new(Some(MOUNTS));
     let mut p = on_table(&table);
-    let gate = stuck_on(&mut p, "/r/HEAD");
+    let gate = stuck_canonical(&mut p, "/r/HEAD");
     let (ran, seen) = unbounded();
     blocked_on(&reporting(&mut p, "/s/HEAD", &ran), "/");
     nothing_ran(&seen);
@@ -123,10 +124,27 @@ fn a_stuck_root_call_leaves_other_mounts_alone() {
 }
 
 #[test]
+fn a_path_as_given_takes_no_mount() {
+    let table = FakeTable::new(Some(MOUNTS));
+    let mut p = on_table(&table);
+    let gate = stuck_on(&mut p, "/m/a/HEAD");
+    assert_eq!(
+        table.reads(),
+        0,
+        "a path as given (perhaps through a symlink) never reads the table"
+    );
+    answers(&mut p, "/m/b");
+    let (ran, seen) = unbounded();
+    blocked_on(&reporting(&mut p, "/m/a/HEAD", &ran), "/m/a/HEAD");
+    nothing_ran(&seen);
+    drop(gate);
+}
+
+#[test]
 fn a_relative_key_never_takes_a_mount() {
     let table = FakeTable::new(Some(MOUNTS));
     let mut p = on_table(&table);
-    let gate = stuck_on(&mut p, "git");
+    let gate = stuck_canonical(&mut p, "git");
     assert_eq!(
         table.reads(),
         0,
@@ -143,7 +161,7 @@ fn a_relative_key_never_takes_a_mount() {
 fn the_mount_is_free_once_the_call_returns() {
     let table = FakeTable::new(Some(MOUNTS));
     let mut p = on_table(&table);
-    drop(stuck_on(&mut p, "/m/a/HEAD"));
+    drop(stuck_canonical(&mut p, "/m/a/HEAD"));
     assert!(p.settle(WAIT), "the released call returned");
     answers(&mut p, "/m/b");
     cooling_on(&p.run("/m/a/HEAD", || ()), "/m/a/HEAD");
@@ -153,7 +171,7 @@ fn the_mount_is_free_once_the_call_returns() {
 fn a_table_that_cannot_be_read_falls_back_to_the_path() {
     let table = FakeTable::new(None);
     let mut p = on_table(&table);
-    let gate = stuck_on(&mut p, "/m/a/HEAD");
+    let gate = stuck_canonical(&mut p, "/m/a/HEAD");
     assert_eq!(table.reads(), 1, "the timeout read the table");
     answers(&mut p, "/m/b");
     let (ran, seen) = unbounded();
@@ -168,13 +186,13 @@ fn a_stuck_table_read_costs_one_deadline_then_falls_back() {
     let mut p = on_table(&table);
     let table_gate = p.stall_under(MOUNT_TABLE_KEY);
     let started = Instant::now();
-    let first = stuck_on(&mut p, "/n/a");
+    let first = stuck_canonical(&mut p, "/n/a");
     assert_eq!(p.stuck(), 2, "the call and the table read are stuck");
     assert!(
         started.elapsed() >= 2 * TIMEOUT,
         "the call and the table read each waited a deadline"
     );
-    let second = stuck_on(&mut p, "/n/x");
+    let second = stuck_canonical(&mut p, "/n/x");
     assert_eq!(
         p.stuck(),
         3,
@@ -188,9 +206,9 @@ fn a_stuck_table_read_costs_one_deadline_then_falls_back() {
 fn a_table_read_that_fails_keeps_the_last_table() {
     let table = FakeTable::new(Some(MOUNTS));
     let mut p = on_table(&table);
-    let on_m = stuck_on(&mut p, "/m/a/HEAD");
+    let on_m = stuck_canonical(&mut p, "/m/a/HEAD");
     table.break_it();
-    let on_mx = stuck_on(&mut p, "/mx/a/HEAD");
+    let on_mx = stuck_canonical(&mut p, "/mx/a/HEAD");
     assert_eq!(table.reads(), 2, "each timeout read the table");
     let (ran, seen) = unbounded();
     blocked_on(&reporting(&mut p, "/m/b", &ran), "/m");
