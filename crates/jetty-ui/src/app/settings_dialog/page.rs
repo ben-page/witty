@@ -6,7 +6,7 @@
 //! and the Profiles page [`super::profiles_page`]; a page the search finds
 //! only by its terms shows a link to it.
 
-use egui::{Align, Frame, Label, Layout, Margin, RichText, ScrollArea, Sense, Ui, vec2};
+use egui::{Align, Frame, Label, Layout, Margin, RichText, ScrollArea, Ui, vec2};
 use jetty_config::{Applies, Category, Entry, Kind, ShortcutOwner, entries};
 
 use super::SettingsDialog;
@@ -16,6 +16,7 @@ use super::editors::field_message;
 use super::menu_keys::{MenuKeys, shows_menu_keys};
 use super::profiles_page::profiles_page;
 use super::prompt::error_colour;
+use super::row_look::{DOT_GAP, DOT_W, ROW_GAP, changed_dot, label_column, under_label};
 use super::shortcuts_page::shortcuts_page;
 use crate::chrome::ChromeColors;
 use crate::settings_dialog::draft::NoteRow;
@@ -31,12 +32,6 @@ pub(super) const ROW_PAD: f32 = 9.0;
 pub(super) const SCROLL_GUTTER: f32 = 12.0;
 /// The widest a row's control column gets, in points.
 const CONTROL_W: f32 = 230.0;
-/// The space between a row's label column and its control, in points.
-pub(super) const ROW_GAP: f32 = 16.0;
-/// The width kept before each label for the changed dot, in points.
-pub(super) const DOT_W: f32 = 8.0;
-/// The changed dot's radius, in points.
-pub(super) const DOT_R: f32 = 3.0;
 /// Hint, heading and note text size, in points.
 pub(super) const SMALL_PT: f32 = 12.0;
 /// The scope pill's text size, in points.
@@ -226,16 +221,9 @@ fn row(ui: &mut Ui, e: &'static Entry, cx: &mut RowCtx<'_>) -> bool {
     ui.add_space(ROW_PAD);
     let changed = ui
         .horizontal_top(|ui| {
-            ui.spacing_mut().item_spacing.x = 6.0;
-            let (dot, _) = ui.allocate_exact_size(vec2(DOT_W, line), Sense::hover());
-            if cx.draft.is_changed(e) {
-                ui.painter()
-                    .circle_filled(dot.center(), DOT_R, chrome.strong);
-            }
-            let left = vec2((label_w - DOT_W - 6.0).max(0.0), 0.0);
-            ui.allocate_ui_with_layout(left, Layout::top_down(Align::Min), |ui| {
-                ui.set_width(left.x);
-                ui.spacing_mut().item_spacing.y = 2.0;
+            ui.spacing_mut().item_spacing.x = DOT_GAP;
+            changed_dot(ui, line, cx.draft.is_changed(e), chrome);
+            label_column(ui, (label_w - DOT_W - DOT_GAP).max(0.0), |ui| {
                 ui.horizontal(|ui| {
                     ui.label(RichText::new(e.label).color(chrome.strong));
                     if let Some(scope) = scope_text(e.applies) {
@@ -262,11 +250,8 @@ fn row(ui: &mut Ui, e: &'static Entry, cx: &mut RowCtx<'_>) -> bool {
         })
         .inner;
     if has_field_text(e.kind) {
-        ui.horizontal_top(|ui| {
-            // In line with the label, after the dot column and its gap.
-            ui.add_space(DOT_W + 6.0);
-            field_message(ui, cx.fields.problem(e), chrome);
-        });
+        // In line with the label, after the dot column and its gap.
+        under_label(ui, |ui| field_message(ui, cx.fields.problem(e), chrome));
     }
     cx.menu_keys.question_under(ui, e, cx.draft.base(), chrome);
     ui.add_space(ROW_PAD);

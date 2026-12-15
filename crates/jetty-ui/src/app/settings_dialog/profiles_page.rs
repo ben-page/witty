@@ -28,8 +28,9 @@ use jetty_config::{Category, Profile, join_command};
 
 use super::draw::{RADIUS, TITLE_PT};
 use super::editors::{DOWN, UP, list_button};
-use super::page::{DOT_R, DOT_W, PaneOutcome, SCROLL_GUTTER, SMALL_PT, page_title};
+use super::page::{PaneOutcome, SCROLL_GUTTER, SMALL_PT, page_title};
 use super::prompt::{error_colour, read_only_notice};
+use super::row_look::{DOT_R, DOT_W};
 use super::{SettingsDialog, profile_page};
 use crate::chrome::{ChromeColors, EDGE_W};
 use crate::settings_dialog::list_op::ListOp;

@@ -3,7 +3,10 @@
 //! [`chord_button`] that starts it and holds the focus while it records, and
 //! the [`question_line`] asked under a row before a change that takes a
 //! chord from its holder. Owner-based, so any row holding a shortcut (an
-//! action's, a profile's) records the same way.
+//! action's, a profile's) records the same way. The module `offer` carries
+//! out a recorded press on a row, as every owner's row does.
+
+pub(super) mod offer;
 
 use egui::{Button, Context, Event, EventFilter, Response, RichText, Ui};
 use jetty_config::ShortcutOwner;

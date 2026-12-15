@@ -10,8 +10,8 @@ use egui::Ui;
 use jetty_config::{Entry, SettingValue, Settings};
 
 use super::SettingsDialog;
-use super::page::DOT_W;
 use super::recorder::question_line;
+use super::row_look::DOT_W;
 use crate::chrome::ChromeColors;
 use crate::settings_dialog::draft::Draft;
 use crate::settings_dialog::shortcuts::{

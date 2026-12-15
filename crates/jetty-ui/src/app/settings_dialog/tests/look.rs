@@ -6,15 +6,17 @@
 
 use egui::epaint::RectShape;
 use egui::{Color32, Event, FullOutput, Rect, Shape, Stroke};
-use jetty_config::{Category, SettingValue, Settings, entry};
+use jetty_config::{Category, SettingValue, Settings, ShortcutOwner, entry};
 
 use super::super::draw::WELL_PAD;
-use super::{big, click, control, dialog_with, pane_left};
+use super::super::row_look::{DOT_GAP, DOT_W};
+use super::{big, click, control, dialog_with, pane_left, texts};
 use crate::app::dialog_frame::PAD;
 use crate::app::test_support::{button, dialog_rect, shapes, text, window};
 use crate::app::{ClientApp, Dialog};
 use crate::chrome::{EDGE_W, MIN_CONTRAST, contrast32};
 use crate::settings_dialog::draft::Draft;
+use crate::settings_dialog::shortcuts::{action_groups, owner_name};
 
 /// An app in the chrome's style with `dialog` open, shown for a few passes.
 fn styled(dialog: Dialog) -> (ClientApp, FullOutput) {
@@ -334,5 +336,48 @@ fn a_scope_pill_reads_on_the_well_on_every_scheme() {
         assert_eq!(fill.a(), 255, "{name}: {fill:?}");
         let r = contrast32(text_color(&out, "new terminals"), fill);
         assert!(r >= MIN_CONTRAST, "{name}: {r:.2}");
+    }
+}
+
+#[test]
+fn every_page_puts_the_dot_and_the_label_in_one_place() {
+    let settings = Settings::default();
+    let first = action_groups()[0].actions[0];
+    let action = owner_name(ShortcutOwner::Action(first), &settings);
+    // Each page: its title, a row's label, and what the page shows.
+    let pages = [
+        ("Appearance", "Font size", Category::Appearance, false),
+        ("Shortcuts", action.as_str(), Category::Shortcuts, false),
+        ("‹ Profiles", "Name", Category::Profiles, true),
+    ];
+    let mut kept_before: Option<f32> = None;
+    for (title, label, category, profile) in pages {
+        let mut app = ClientApp::for_test();
+        assert!(app.open_dialog(dialog_with(settings.clone(), |d| {
+            d.category = category;
+            if profile {
+                d.profile_page = d.draft.profiles().id_at(0);
+            }
+        })));
+        let out = app.show_dialog(big(), 8, Vec::new());
+        // The sidebar names the category too: only the pane's text counts.
+        let left = pane_left(&app);
+        let at = |t: &str| {
+            texts(&out)
+                .into_iter()
+                .find_map(|(s, r)| (s == t && r.left() >= left).then_some(r.left()))
+                .unwrap_or_else(|| panic!("{t:?} is drawn in the pane"))
+        };
+        // The title is in line with the labels, after the dot's column and
+        // its gap, at the same place on every page.
+        let gap = at(label) - at(title);
+        assert!(
+            gap.abs() < 0.5,
+            "{title}: the label is {gap} from the title"
+        );
+        let kept = at(label) - left;
+        assert!(kept >= DOT_W + DOT_GAP, "{title}: room for the dot: {kept}");
+        let want = *kept_before.get_or_insert(kept);
+        assert!((kept - want).abs() < 0.5, "{title}: {kept}, not {want}");
     }
 }

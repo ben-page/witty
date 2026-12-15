@@ -271,7 +271,9 @@ impl Draft {
         self.revision
     }
 
-    /// The shortcut edits, to change.
+    /// The shortcut edits, to change (tests set up drafts with it; the pages
+    /// go through [`Self::set_shortcut_freeing`]).
+    #[cfg(test)]
     pub(crate) fn shortcuts_mut(&mut self) -> &mut ShortcutDraft {
         self.revision += 1;
         &mut self.shortcuts

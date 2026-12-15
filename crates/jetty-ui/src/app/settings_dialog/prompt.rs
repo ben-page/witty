@@ -6,7 +6,7 @@
 use egui::{Align, Color32, Label, Layout, RichText, Ui, vec2};
 
 use super::draw::TITLE_PT;
-use super::page::DOT_W;
+use super::row_look::DOT_W;
 use crate::chrome::ChromeColors;
 use crate::settings_state::SettingsFileError;
 

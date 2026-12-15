@@ -19,7 +19,8 @@
 //! shortcut from the keyboard: the recorder, its chord button and the
 //! question asked under a row, `menu_keys` the Menu shortcut keys row's
 //! own rule, `profiles_page` the Profiles page: the list, and a
-//! profile's own page, and `profile_page` that page's fields.
+//! profile's own page, `profile_page` that page's fields, and `row_look` the
+//! dot and label column the pages' rows share.
 
 use jetty_config::{Category, Entry, Settings, entry};
 use jetty_protocol::{ClientMsg, LaunchPlace};
@@ -49,6 +50,7 @@ mod profile_page;
 mod profiles_page;
 mod prompt;
 mod recorder;
+mod row_look;
 mod save;
 mod shortcuts_page;
 #[cfg(test)]

@@ -20,14 +20,14 @@
 use std::hash::{DefaultHasher, Hash, Hasher};
 
 use egui::{Align, Id, Layout, Rect, TextStyle, Ui, UiBuilder, vec2};
-use jetty_config::{
-    Action, Chord, ChordCheck, Settings, ShortcutOwner, check_chord, chord_spelling,
-};
+use jetty_config::{Action, Chord, Settings, ShortcutOwner, chord_spelling};
 
 use super::super::SettingsDialog;
 use super::super::editors::{field_message, message_h};
-use super::super::page::{DOT_W, ROW_PAD};
-use super::super::recorder::{ChordRecorder, REPLACE, UNNAMED, chord_button, question_line};
+use super::super::page::ROW_PAD;
+use super::super::recorder::offer;
+use super::super::recorder::{ChordRecorder, REPLACE, chord_button, question_line};
+use super::super::row_look::under_label;
 use super::did::Did;
 use super::rows::{line, row};
 use super::{Page, SHORTCUT_HINT};
@@ -114,25 +114,22 @@ impl Page<'_> {
 /// whether it holds the refusal, the question or nothing; then the space
 /// below the row. The question's answer (Replace: `true`).
 fn under(ui: &mut Ui, sc: &ShortcutRow<'_>, chrome: &ChromeColors) -> Option<bool> {
-    let answer = ui
-        .horizontal_top(|ui| {
-            ui.add_space(DOT_W + 6.0);
-            let size = vec2(ui.available_width(), 0.0);
-            let size = vec2(size.x, reserved_h(ui, size.x, sc, chrome));
-            ui.allocate_ui_with_layout(size, Layout::top_down(Align::Min), |ui| {
-                ui.set_min_size(size);
-                if let Some(why) = &sc.refusal {
-                    field_message(ui, Some(why), chrome);
-                    None
-                } else if let Some(q) = &sc.asked {
-                    question_line(ui, q, REPLACE, chrome)
-                } else {
-                    None
-                }
-            })
-            .inner
+    let answer = under_label(ui, |ui| {
+        let size = vec2(ui.available_width(), 0.0);
+        let size = vec2(size.x, reserved_h(ui, size.x, sc, chrome));
+        ui.allocate_ui_with_layout(size, Layout::top_down(Align::Min), |ui| {
+            ui.set_min_size(size);
+            if let Some(why) = &sc.refusal {
+                field_message(ui, Some(why), chrome);
+                None
+            } else if let Some(q) = &sc.asked {
+                question_line(ui, q, REPLACE, chrome)
+            } else {
+                None
+            }
         })
-        .inner;
+        .inner
+    });
     ui.add_space(ROW_PAD);
     answer
 }
@@ -216,63 +213,18 @@ fn longest_chord() -> Chord {
     c
 }
 
-/// Carries out the press `press` recorded for the profile at `i`: a chord
-/// is offered to it ([`offer`]), plain Backspace makes it Automatic, plain
-/// Escape ends recording with no change, and a key no chord names says so
-/// under the row and keeps recording. Whether the draft changed.
+/// Carries out the press `press` recorded for the profile at `i`
+/// ([`offer::on_press`]): plain Backspace makes it Automatic. Whether the
+/// draft changed.
 pub(in crate::app::settings_dialog) fn on_press(
     d: &mut SettingsDialog,
     i: usize,
     press: RecordPress,
 ) -> bool {
-    match press {
-        RecordPress::Chord(chord) => offer(d, i, chord),
-        RecordPress::Clear => {
-            d.take_question();
-            d.recorder.cancel();
-            give(d, i, None, &[])
-        }
-        RecordPress::Cancel => {
-            d.recorder.cancel();
-            false
-        }
-        RecordPress::Unnamed => {
-            d.recorder.refuse(UNNAMED.to_owned());
-            false
-        }
-    }
-}
-
-/// Gives the profile at `i` `chord` as the loader would take it from the
-/// draft's candidate: free, it is the profile's and recording ends; held
-/// by another, recording ends and the row asks Replace; refused, the row
-/// says the loader's reason and keeps recording. An open question closes
-/// first. Whether the draft changed.
-fn offer(d: &mut SettingsDialog, i: usize, chord: Chord) -> bool {
-    d.take_question();
     let owner = ShortcutOwner::Profile(i);
-    match check_chord(&d.draft.candidate(), owner, &chord) {
-        ChordCheck::Free => {
-            d.recorder.cancel();
-            give(d, i, Some(&chord), &[])
-        }
-        ChordCheck::Taken(taken) => {
-            d.recorder.cancel();
-            d.ask(ShortcutQuestion::Replace {
-                owner,
-                chord,
-                taken,
-            });
-            false
-        }
-        ChordCheck::Refused(why) => {
-            d.recorder.refuse(why);
-            false
-        }
-        // `ChordCheck` is `#[non_exhaustive]`: an answer added later
-        // changes nothing until the row knows it.
-        _ => false,
-    }
+    offer::on_press(d, owner, press, &mut |d, chord, holders| {
+        give(d, i, chord, holders)
+    })
 }
 
 /// Gives the profile at `i` `chord` (`None`: Automatic) and frees
@@ -306,24 +258,15 @@ pub(super) fn carry_out(d: &mut SettingsDialog, did: &Did) -> bool {
     yes && q.is_some_and(|q| replace(d, &q))
 }
 
-/// Replace, on the question `q`: its profile gets the chord, and whatever
-/// holds it in the draft now gives it up, in one change. Asked again of the
-/// candidate, since a reload may have moved the chord since. Whether the
-/// draft changed.
+/// Replace, on the question `q`, for a profile's row ([`offer::replace`]).
 fn replace(d: &mut SettingsDialog, q: &ShortcutQuestion) -> bool {
     let ShortcutQuestion::Replace {
-        owner: owner @ ShortcutOwner::Profile(i),
-        chord,
+        owner: ShortcutOwner::Profile(i),
         ..
     } = q
     else {
         return false;
     };
-    let holder = match check_chord(&d.draft.candidate(), *owner, chord) {
-        ChordCheck::Free => None,
-        ChordCheck::Taken(holder) => Some(holder),
-        // Refused now (a reload's `[menus]`): nothing to give.
-        _ => return false,
-    };
-    give(d, *i, Some(chord), holder.as_slice())
+    let i = *i;
+    offer::replace(d, q, &mut |d, chord, holders| give(d, i, chord, holders))
 }

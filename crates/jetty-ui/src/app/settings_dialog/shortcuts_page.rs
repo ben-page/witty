@@ -12,15 +12,15 @@
 //! the loader refuses says why under the row and keeps recording. The
 //! draft never holds a clash.
 
-use egui::{Align, Button, Label, Layout, RichText, ScrollArea, Sense, TextEdit, Ui, vec2};
-use jetty_config::{
-    Action, Category, Chord, ChordCheck, Settings, ShortcutOwner, check_chord, default_bindings,
-};
+use egui::{Align, Button, Label, Layout, RichText, ScrollArea, TextEdit, Ui, vec2};
+use jetty_config::{Action, Category, Chord, Settings, ShortcutOwner, default_bindings};
 
 use super::SettingsDialog;
-use super::page::{DOT_R, DOT_W, PaneOutcome, SCROLL_GUTTER, SMALL_PT, page_title};
+use super::page::{PaneOutcome, SCROLL_GUTTER, SMALL_PT, page_title};
 use super::prompt::{error_colour, read_only_notice};
-use super::recorder::{REPLACE, UNNAMED, chord_button, question_line};
+use super::recorder::offer;
+use super::recorder::{REPLACE, chord_button, question_line};
+use super::row_look::{DOT_GAP, DOT_W, ROW_GAP, changed_dot, label_column, under_label};
 use crate::chords::chord_text;
 use crate::chrome::ChromeColors;
 use crate::settings_dialog::draft::NoteRow;
@@ -39,8 +39,6 @@ const ROW_PAD: f32 = 5.0;
 const GROUP_GAP: f32 = 14.0;
 /// The widest a row's chord column gets, in points.
 const CHORD_W: f32 = 200.0;
-/// The space between a row's name and its chord, in points.
-const ROW_GAP: f32 = 16.0;
 /// The space between a row's chord and ↺, in points.
 const RESET_GAP: f32 = 6.0;
 /// The reset button's text (Inter has the glyph).
@@ -95,92 +93,44 @@ pub(super) fn shortcuts_page(
     out
 }
 
-/// Carries out the press `press` recorded for `owner`'s row: a chord is
-/// offered to the row ([`offer`]), plain Backspace unbinds it, plain Escape
-/// ends recording with no change, and a key no chord names says so under
-/// the row and keeps recording. Whether the draft changed.
+/// Carries out the press `press` recorded for `owner`'s row
+/// ([`offer::on_press`]), giving an action its chord in the draft. Only an
+/// action's row is edited here (a profile's shortcut is the Profiles
+/// page's): a chord or Backspace for a profile's ends recording, and
+/// changes nothing. Whether the draft changed.
 pub(super) fn on_press(d: &mut SettingsDialog, owner: ShortcutOwner, press: RecordPress) -> bool {
-    match press {
-        RecordPress::Chord(chord) => offer(d, owner, Some(chord)),
-        RecordPress::Clear => offer(d, owner, None),
-        RecordPress::Cancel => {
-            d.recorder.cancel();
-            false
-        }
-        RecordPress::Unnamed => {
-            d.recorder.refuse(UNNAMED.to_owned());
-            false
-        }
-    }
-}
-
-/// Gives `owner` `chord` (`None`: unbound) as the loader would take it from
-/// the draft's candidate: free, it is the row's and recording ends; held by
-/// another, recording ends and the row asks Replace; refused, the row says
-/// the loader's reason and keeps recording. An open question closes
-/// first. Only an action's row is edited here (a profile's shortcut is the
-/// Profiles page's). Whether the draft changed.
-fn offer(d: &mut SettingsDialog, owner: ShortcutOwner, chord: Option<Chord>) -> bool {
-    d.take_question();
     let ShortcutOwner::Action(a) = owner else {
-        d.recorder.cancel();
-        return false;
-    };
-    let Some(chord) = chord else {
-        d.recorder.cancel();
-        let base = d.draft.base().clone();
-        d.draft.shortcuts_mut().set(&base, a, None);
-        return true;
-    };
-    match check_chord(&d.draft.candidate(), owner, &chord) {
-        ChordCheck::Free => {
+        if matches!(press, RecordPress::Chord(_) | RecordPress::Clear) {
+            d.take_question();
             d.recorder.cancel();
-            let base = d.draft.base().clone();
-            d.draft.shortcuts_mut().set(&base, a, Some(chord));
-            true
+            return false;
         }
-        ChordCheck::Taken(taken) => {
-            d.recorder.cancel();
-            d.ask(ShortcutQuestion::Replace {
-                owner,
-                chord,
-                taken,
-            });
-            false
-        }
-        ChordCheck::Refused(why) => {
-            d.recorder.refuse(why);
-            false
-        }
-        // `ChordCheck` is `#[non_exhaustive]`: an answer added later
-        // changes nothing until the page knows it.
-        _ => false,
-    }
+        return offer::on_press(d, owner, press, &mut |_, _, _| false);
+    };
+    offer::on_press(d, owner, press, &mut give_action(a))
 }
 
-/// Replace, on the question `q`: its owner gets its chord, and whatever
-/// holds the chord in the draft now gives it up (an action is left
-/// unbound, a profile made Automatic), both in one step so the draft never
-/// holds a clash. Asked again of the candidate, since a reload may have
-/// moved the chord since. Whether the draft changed.
+/// Replace, on the question `q`, for an action's row.
 fn replace(d: &mut SettingsDialog, q: &ShortcutQuestion) -> bool {
     let ShortcutQuestion::Replace {
-        owner: owner @ ShortcutOwner::Action(a),
-        chord,
+        owner: ShortcutOwner::Action(a),
         ..
     } = q
     else {
         return false;
     };
-    let holder = match check_chord(&d.draft.candidate(), *owner, chord) {
-        ChordCheck::Free => None,
-        ChordCheck::Taken(holder) => Some(holder),
-        // Refused now (a reload's `[menus]`): nothing to give.
-        _ => return false,
-    };
-    d.draft
-        .set_shortcut_freeing(*a, Some(chord.clone()), holder.as_slice());
-    true
+    offer::replace(d, q, &mut give_action(*a))
+}
+
+/// How the Shortcuts page gives the action `a` a chord and frees its
+/// holders.
+fn give_action(
+    a: Action,
+) -> impl FnMut(&mut SettingsDialog, Option<&Chord>, &[ShortcutOwner]) -> bool {
+    move |d, chord, holders| {
+        d.draft.set_shortcut_freeing(a, chord.cloned(), holders);
+        true
+    }
 }
 
 /// The groups' rows the filter shows, then the profiles'; `No shortcuts
@@ -299,7 +249,8 @@ fn carry_out(d: &mut SettingsDialog, did: &RowsDid) -> bool {
         d.take_question();
     }
     if let Some(a) = did.reset {
-        offer(d, ShortcutOwner::Action(a), default_chord(a))
+        let press = default_chord(a).map_or(RecordPress::Clear, RecordPress::Chord);
+        on_press(d, ShortcutOwner::Action(a), press)
     } else if let Some(yes) = did.answer {
         let q = d.take_question();
         yes && q.is_some_and(|q| replace(d, &q))
@@ -416,7 +367,7 @@ fn shortcut_row(
 ) {
     let width = ui.available_width();
     let chord_w = CHORD_W.min(width * 0.4);
-    let name_w = (width - chord_w - ROW_GAP - DOT_W - 6.0).max(0.0);
+    let name_w = (width - chord_w - ROW_GAP - DOT_W - DOT_GAP).max(0.0);
     let line = ui.text_style_height(&egui::TextStyle::Body);
     let name_colour = if row.greyed {
         chrome.dim
@@ -425,15 +376,9 @@ fn shortcut_row(
     };
     ui.add_space(ROW_PAD);
     ui.horizontal_top(|ui| {
-        ui.spacing_mut().item_spacing.x = 6.0;
-        let (dot, _) = ui.allocate_exact_size(vec2(DOT_W, line), Sense::hover());
-        if row.changed {
-            ui.painter()
-                .circle_filled(dot.center(), DOT_R, chrome.strong);
-        }
-        ui.allocate_ui_with_layout(vec2(name_w, 0.0), Layout::top_down(Align::Min), |ui| {
-            ui.set_width(name_w);
-            ui.spacing_mut().item_spacing.y = 2.0;
+        ui.spacing_mut().item_spacing.x = DOT_GAP;
+        changed_dot(ui, line, row.changed, chrome);
+        label_column(ui, name_w, |ui| {
             ui.label(RichText::new(row.name).color(name_colour));
             if let Some(note) = row.note {
                 let colour = if row.greyed {
@@ -452,10 +397,7 @@ fn shortcut_row(
     });
     if let Some(under) = under {
         ui.add_space(4.0);
-        ui.horizontal_top(|ui| {
-            ui.add_space(DOT_W + 6.0);
-            ui.vertical(under);
-        });
+        under_label(ui, |ui| ui.vertical(under));
     }
     ui.add_space(ROW_PAD);
 }
