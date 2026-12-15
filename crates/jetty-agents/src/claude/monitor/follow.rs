@@ -46,7 +46,10 @@ impl ClaudeMonitor {
             named: is_claude_process(p),
         });
         self.pidfile_pending = false;
-        self.pidfile_session = None;
+        if self.last_followed != Some((p.pid, p.start_ticks)) {
+            self.pidfile_session = None;
+        }
+        self.last_followed = Some((p.pid, p.start_ticks));
         self.request_pidfile(out);
     }
 

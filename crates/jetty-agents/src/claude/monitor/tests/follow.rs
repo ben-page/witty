@@ -55,3 +55,37 @@ fn a_session_file_from_a_reused_pid_is_ignored() {
     let stale = r#"{"pid":42,"procStart":"8","sessionId":"s-1","cwd":"/w/p"}"#;
     assert_eq!(m.handle(file(PIDFILE, stale.as_bytes())), Vec::new());
 }
+
+/// The same claude followed again (it left the foreground and came back) keeps the pidfile's
+/// edge: a pidfile still naming the old session does not undo the session a hook reported.
+#[test]
+fn refollowing_the_same_process_keeps_a_hooks_newer_session() {
+    let mut m = watching_t1();
+    m.handle(hook(&format!(
+        r#"{{"hook_event_name":"SessionStart","session_id":"s-2","source":"clear","transcript_path":"{T2}"}}"#
+    )));
+    let mut outs = m.handle(AgentInput::Foreground(None));
+    outs.extend(m.handle(AgentInput::Foreground(Some(claude(42)))));
+    outs.extend(m.handle(file(PIDFILE, &pidfile("s-1", "fixing"))));
+    assert!(
+        !outs.contains(&session("s-1")) && !outs.contains(&AgentOutput::ActivityReset),
+        "{outs:?}"
+    );
+}
+
+/// A reused pid is another process: the edge resets, and the pidfile's session is acted on.
+#[test]
+fn a_reused_pid_resets_the_edge() {
+    let mut m = watching_t1();
+    m.handle(hook(&format!(
+        r#"{{"hook_event_name":"SessionStart","session_id":"s-2","source":"clear","transcript_path":"{T2}"}}"#
+    )));
+    m.handle(AgentInput::Foreground(None));
+    let reused = ForegroundProcess {
+        start_ticks: 10,
+        ..claude(42)
+    };
+    m.handle(AgentInput::Foreground(Some(reused)));
+    let outs = m.handle(file(PIDFILE, &pidfile("s-1", "fixing")));
+    assert!(outs.contains(&session("s-1")), "{outs:?}");
+}
