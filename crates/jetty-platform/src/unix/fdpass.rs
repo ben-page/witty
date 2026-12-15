@@ -324,12 +324,13 @@ pub fn recv_with_fds(
 mod tests {
     use super::*;
     use crate::{PlatformError, own_euid, wait_readable};
+    use rustix::event::{PollFd, PollFlags, poll};
     use rustix::net::{AddressFamily, SocketType};
     use rustix::pipe::{PipeFlags, pipe_with};
     use std::fs::File;
     use std::io::{Read, Write};
     use std::os::fd::AsFd;
-    use std::time::Duration;
+    use std::time::{Duration, Instant};
 
     /// A connected pair, as `accept` and `seq_connect_at` give.
     fn pair() -> (SeqStream, SeqStream) {
@@ -404,6 +405,22 @@ mod tests {
         assert_eq!(recv_with_fds(&rx, &mut buf, 0).unwrap().0, 0, "the end");
     }
 
+    /// Waits until the peer's reset reached `s`. A program another test starts holds a copy of the peer's end between
+    /// its fork and its `exec`, so dropping that end may not be its last close yet.
+    fn wait_for_reset(s: &SeqStream) {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        loop {
+            let mut fds = [PollFd::new(s, PollFlags::empty())];
+            let left = deadline.saturating_duration_since(Instant::now());
+            let n = poll(&mut fds, Some(&left.try_into().unwrap())).unwrap();
+            assert_eq!(n, 1, "the peer never closed");
+            // The hangup may show a moment before the error.
+            if fds[0].revents().contains(PollFlags::ERR) {
+                return;
+            }
+        }
+    }
+
     /// A peer that closes with a packet unread resets the connection: the next read fails with `ECONNRESET`, once,
     /// ahead of what the peer sent before it closed. A reader that takes the reset for the end loses that.
     #[test]
@@ -412,6 +429,7 @@ mod tests {
         send_with_fds(&rx, b"unread", &[]).unwrap();
         assert!(try_send_with_fds(&tx, b"last", &[]).unwrap());
         drop(tx);
+        wait_for_reset(&rx);
         let mut buf = [0u8; 8];
         let reset = recv_with_fds(&rx, &mut buf, 0).unwrap_err();
         assert_eq!(reset.kind(), io::ErrorKind::ConnectionReset);
