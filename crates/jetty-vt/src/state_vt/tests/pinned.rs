@@ -1,6 +1,9 @@
 //! A handoff from an older build: the bytes an older build's state writer wrote for a fixed input, checked in, must
 //! restore in this build as this build reads the input itself.
 
+use std::collections::BTreeSet;
+
+use super::super::observe::{Excusal, differences_excusing};
 use super::*;
 
 /// The pinned case's input, fed to a terminal built from [`small`]: what the state writer writes for it is pinned.
@@ -30,15 +33,29 @@ const NO_LONGER_RESTORES: &str = "an older build's handoff no longer restores: c
     sequence the state writer writes is a handoff compatibility change (docs/engineering/jetty-vt.md § The state \
     writer)";
 
-/// The pins of [`HEAD`]'s written state, oldest first: `(the day a build wrote it, its bytes escaped)`. A build whose
-/// writer writes different bytes adds a pin named for its day and keeps the older ones.
-const PINNED: &[(&str, &str)] = &[(
-    "2026-12-14",
-    include_str!(concat!(
+/// One build's pin: the day it wrote [`HEAD`]'s state, the bytes escaped, and the fields a later build carries that
+/// this build's bytes do not.
+struct Pin {
+    date: &'static str,
+    text: &'static str,
+    /// A legitimate break: state a later build carries that this build did not write. Each names a path as the
+    /// pin check's failure prints it (`last_printed`, `primary.saved`, `primary.rows[3]`); it covers that path and
+    /// the paths under it (the next character is `.` or `[`), never a longer name (`cursor` does not cover
+    /// `cursor_style`). Each needs a `//` comment naming the build and the reason. An excuse that matches no
+    /// difference fails the check, so it cannot hide a later break.
+    excused: &'static [&'static str],
+}
+
+/// The pins of [`HEAD`]'s written state, oldest first. A build whose writer writes different bytes adds a pin named
+/// for its day and keeps the older ones: a pin is never deleted, and a break is excused in its `excused`.
+const PINNED: &[Pin] = &[Pin {
+    date: "2026-12-14",
+    text: include_str!(concat!(
         env!("CARGO_MANIFEST_DIR"),
         "/testdata/state-vt/2026-12-14.txt"
     )),
-)];
+    excused: &[],
+}];
 
 /// Reverses `<[u8]>::escape_ascii`: `\t`, `\r`, `\n`, `\\`, `\'`, `\"` and `\xHH`; any other character stands for
 /// itself. A raw newline or carriage return is ignored, so a pin may be wrapped anywhere, in LF or CRLF. Panics on
@@ -104,10 +121,15 @@ fn holds(haystack: &[u8], needle: &[u8]) -> bool {
 
 #[test]
 fn every_pin_restores_as_this_build_reads_its_input() {
-    use super::super::observe::assert_observe_the_same_noting;
+    use super::super::observe::assert_observe_the_same_excusing;
     let config = small();
-    for (date, pin) in PINNED {
-        let pin = unescape(pin);
+    for Pin {
+        date,
+        text,
+        excused,
+    } in PINNED
+    {
+        let pin = unescape(text);
         // The sequences whose parsing the writer relies on: a prompt mark with no fresh line, a switch that clears
         // nothing, a mode that saves the cursor, and a sequence that reaches the CSI ignore state.
         for sequence in [&b"\x1b]133;P"[..], b"\x1b[?47h", b"\x1b[?1048h", b"\x1b[0?"] {
@@ -120,20 +142,35 @@ fn every_pin_restores_as_this_build_reads_its_input() {
         let mut source = terminal(&config, HEAD.as_bytes());
         let mut target = terminal(&config, &pin);
         let note = format!("the pin of {date}: {NO_LONGER_RESTORES}");
-        assert_observe_the_same_noting(&source, &target, HEAD.as_bytes(), &pin, &note);
+        let mut used = assert_observe_the_same_excusing(
+            &source,
+            &target,
+            HEAD.as_bytes(),
+            &pin,
+            &note,
+            excused,
+        );
         for t in [&mut source, &mut target] {
             t.feed(REST, std::time::Instant::now(), &mut crate::event::Discard);
         }
         let input = [HEAD.as_bytes(), REST].concat();
         let written = [&pin[..], REST].concat();
-        assert_observe_the_same_noting(&source, &target, &input, &written, &note);
+        used.extend(assert_observe_the_same_excusing(
+            &source, &target, &input, &written, &note, excused,
+        ));
+        for name in *excused {
+            assert!(
+                used.contains(*name),
+                "the pin of {date} excuses {name}, which this build restores the same: remove the excuse"
+            );
+        }
     }
 }
 
 #[test]
 fn the_newest_pin_is_what_this_build_writes() {
     let written = terminal(&small(), HEAD.as_bytes()).state_as_vt();
-    let newest = PINNED.last().map(|(_, pin)| unescape(pin));
+    let newest = PINNED.last().map(|pin| unescape(pin.text));
     assert!(
         newest.as_deref() == Some(&written[..]),
         "this build writes the pinned case's state differently from the newest pin: add a pin named for today \
@@ -151,4 +188,64 @@ fn the_osc_cap_is_pinned() {
         "an older build cut an OSC at its own cap and wrote the kept bytes plus one, so a different cap restores the \
          cut differently: changing it is a handoff compatibility change"
     );
+}
+
+/// What walking two inputs' observations with `excused` finds.
+fn excusing(want: &[u8], got: &[u8], excused: &[&str]) -> Excusal {
+    differences_excusing(&fed(&small(), want), &fed(&small(), got), excused)
+}
+
+#[test]
+fn an_excused_field_passes_and_an_unexcused_one_fails() {
+    let titled = b"a\x1b]2;t\x1b\\";
+    let excusal = excusing(b"a", titled, &["titles"]);
+    assert_eq!(excusal.first, None);
+    assert_eq!(excusal.used, BTreeSet::from(["titles".to_owned()]));
+    let excusal = excusing(b"a", titled, &[]);
+    assert!(
+        excusal
+            .first
+            .is_some_and(|first| first.starts_with("titles"))
+    );
+    assert!(excusal.used.is_empty());
+}
+
+#[test]
+fn an_excuse_never_covers_a_longer_name() {
+    let excusal = excusing(b"a", b"a\x1b[2 q", &["cursor"]);
+    assert!(
+        excusal
+            .first
+            .is_some_and(|first| first.starts_with("cursor_style"))
+    );
+    assert!(excusal.used.is_empty());
+}
+
+#[test]
+fn an_excused_row_does_not_stop_the_walk_at_a_later_row() {
+    let excusal = excusing(b"a\r\nb", b"x\r\ny", &["primary.rows[0]"]);
+    assert!(
+        excusal
+            .first
+            .is_some_and(|first| first.starts_with("primary.rows[1]"))
+    );
+    assert_eq!(excusal.used, BTreeSet::from(["primary.rows[0]".to_owned()]));
+}
+
+#[test]
+fn an_excused_screen_does_not_excuse_a_later_field() {
+    let excusal = excusing(b"a", b"x\x1b]2;t\x1b\\", &["primary"]);
+    assert!(
+        excusal
+            .first
+            .is_some_and(|first| first.starts_with("titles"))
+    );
+    assert_eq!(excusal.used, BTreeSet::from(["primary".to_owned()]));
+}
+
+#[test]
+fn an_excuse_for_no_difference_is_unused() {
+    let excusal = excusing(b"a", b"a", &["titles"]);
+    assert_eq!(excusal.first, None);
+    assert!(excusal.used.is_empty());
 }

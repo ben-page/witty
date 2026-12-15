@@ -529,8 +529,9 @@ trips; a skipped field is bound to `_` with its reason from the list above. Enfo
 a fixed input are pinned in `crates/jetty-vt/testdata/state-vt/` and restored by every later build
 (`every_pin_restores_as_this_build_reads_its_input`), so changing how the engine parses a sequence the writer writes,
 or `MAX_OSC_BYTES`, is a handoff compatibility change. A legitimate break, a later build carrying state an older pin's
-build did not write, fails the pin on that field: it is recorded as a documented exception beside that pin in
-`state_vt/tests/pinned.rs`, never by deleting the pin.
+build did not write, fails the pin on that field: it is listed in that pin's `excused` in
+`state_vt/tests/pinned.rs`, with the build and the reason; an excuse that no longer matches a difference fails the
+check. A pin is never deleted.
 
 ## Measuring speed and memory
 

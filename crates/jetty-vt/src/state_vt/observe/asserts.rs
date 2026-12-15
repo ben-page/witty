@@ -1,6 +1,7 @@
 //! The round trip's assertions: a target fed the written bytes observes what the source does, and a failure names the
 //! first field that differs.
 
+use std::collections::BTreeSet;
 use std::fmt::Debug;
 use std::time::Instant;
 
@@ -61,17 +62,27 @@ pub(crate) fn assert_observe_the_same(
     assert_observed_the_same(&observe(source), &observe(target), input, written, "");
 }
 
-/// [`assert_observe_the_same`], its failure followed by `note`, a line on what the failure means.
+/// [`assert_observe_the_same`], except that a difference `excused` covers does not fail: a path as a failure prints
+/// it covers itself and the paths under it. A failure is followed by `note`, a line on what it means. Returns the
+/// excuses that covered a difference.
 #[track_caller]
-pub(crate) fn assert_observe_the_same_noting(
+pub(crate) fn assert_observe_the_same_excusing(
     source: &Terminal,
     target: &Terminal,
     input: &[u8],
     written: &[u8],
     note: &str,
-) {
+    excused: &[&str],
+) -> BTreeSet<String> {
     let note = format!("\n{note}");
-    assert_observed_the_same(&observe(source), &observe(target), input, written, &note);
+    assert_observed_the_same_excusing(
+        &observe(source),
+        &observe(target),
+        input,
+        written,
+        &note,
+        excused,
+    )
 }
 
 /// Asserts that `want`, observed of a source `input` describes, and `got`, observed of a target fed `written`, are
@@ -84,135 +95,189 @@ fn assert_observed_the_same(
     written: &[u8],
     note: &str,
 ) {
+    assert_observed_the_same_excusing(want, got, input, written, note, &[]);
+}
+
+#[track_caller]
+fn assert_observed_the_same_excusing(
+    want: &Observed,
+    got: &Observed,
+    input: &[u8],
+    written: &[u8],
+    note: &str,
+    excused: &[&str],
+) -> BTreeSet<String> {
     let input = input.escape_ascii();
     let written = written.escape_ascii();
-    if let Some(difference) = first_difference(want, got) {
+    let Excusal { first, used } = differences_excusing(want, got, excused);
+    if let Some(difference) = first {
         panic!(
             "the round trip differs at {difference}\n input:   {input}\n written: {written}{note}"
         );
     }
-    assert_eq!(want, got, "input: {input}\nwritten: {written}{note}");
+    if used.is_empty() {
+        assert_eq!(want, got, "input: {input}\nwritten: {written}{note}");
+    }
+    used
 }
 
-/// The path and both values of the first field that differs between `source` and `target`, walked in the order of
-/// the written bytes' effect: screens and their rows first, then the shared state.
-fn first_difference(source: &Observed, target: &Observed) -> Option<String> {
-    let Observed {
-        config,
-        primary,
-        alternate,
-        active,
-        cursor,
-        margins,
-        tabs,
-        charsets,
-        modes,
-        cursor_style,
-        titles,
-        cwd,
-        parser_pending,
-        hooked,
-    } = source;
-    differs("config", config, &target.config)
-        .or_else(|| screen_difference("primary", primary, &target.primary))
-        .or_else(|| screen_difference("alternate", alternate, &target.alternate))
-        .or_else(|| differs("active", active, &target.active))
-        .or_else(|| differs("cursor", cursor, &target.cursor))
-        .or_else(|| differs("margins", margins, &target.margins))
-        .or_else(|| differs("tabs", tabs, &target.tabs))
-        .or_else(|| differs("charsets", charsets, &target.charsets))
-        .or_else(|| differs("modes", modes, &target.modes))
-        .or_else(|| differs("cursor_style", cursor_style, &target.cursor_style))
-        .or_else(|| differs("titles", titles, &target.titles))
-        .or_else(|| differs("cwd", cwd, &target.cwd))
-        .or_else(|| {
-            differs(
-                "parser_pending",
-                &parser_pending.escape_ascii().to_string(),
-                &target.parser_pending.escape_ascii().to_string(),
-            )
-        })
-        .or_else(|| differs("hooked", hooked, &target.hooked))
+/// What a walk of two observations finds: the first difference no excuse covers, and the excuses that covered one.
+pub(crate) struct Excusal {
+    pub(crate) first: Option<String>,
+    pub(crate) used: BTreeSet<String>,
 }
 
-fn screen_difference(
-    path: &str,
-    source: &ObservedScreen,
-    target: &ObservedScreen,
-) -> Option<String> {
-    let ObservedScreen {
-        history,
-        rows,
-        saved,
-        kitty,
-    } = source;
-    rows_difference(&format!("{path}.history"), history, &target.history)
-        .or_else(|| rows_difference(&format!("{path}.rows"), rows, &target.rows))
-        .or_else(|| differs(&format!("{path}.saved"), saved, &target.saved))
-        .or_else(|| differs(&format!("{path}.kitty"), kitty, &target.kitty))
+/// Walks `source` and `target` for their differences, in the order of the written bytes' effect: screens and their
+/// rows first, then the shared state. The first difference no entry of `excused` covers is `first`; one an entry
+/// covers is recorded in `used`, and the walk goes on. An entry covers its path and the paths under it (the next
+/// character is `.` or `[`), never a longer name. With `excused` empty, `first` is the first difference.
+pub(crate) fn differences_excusing(
+    source: &Observed,
+    target: &Observed,
+    excused: &[&str],
+) -> Excusal {
+    let mut walk = Walk {
+        excused,
+        excusal: Excusal {
+            first: None,
+            used: BTreeSet::new(),
+        },
+    };
+    walk.observed(source, target);
+    walk.excusal
 }
 
-fn rows_difference(
-    path: &str,
-    source: &[ObservedRow<ObservedStyle>],
-    target: &[ObservedRow<ObservedStyle>],
-) -> Option<String> {
-    // Rows are compared whole first, so a path is formatted only for the row that differs.
-    source
-        .iter()
-        .zip(target)
-        .enumerate()
-        .find(|(_, (source, target))| source != target)
-        .and_then(|(i, (source, target))| row_difference(&format!("{path}[{i}]"), source, target))
-        .or_else(|| differs(&format!("{path}.len()"), &source.len(), &target.len()))
+struct Walk<'a> {
+    excused: &'a [&'a str],
+    excusal: Excusal,
 }
 
-fn row_difference(
-    path: &str,
-    source: &ObservedRow<ObservedStyle>,
-    target: &ObservedRow<ObservedStyle>,
-) -> Option<String> {
-    let ObservedRow {
-        cells,
-        wraps,
-        marks,
-        exit_status,
-        cwd,
-        zero_width,
-    } = source;
-    cells
-        .iter()
-        .zip(&target.cells)
-        .enumerate()
-        .find_map(|(col, (source, target))| {
-            differs(&format!("{path}.cells[{col}]"), source, target)
-        })
-        .or_else(|| {
-            differs(
-                &format!("{path}.cells.len()"),
-                &cells.len(),
-                &target.cells.len(),
-            )
-        })
-        .or_else(|| differs(&format!("{path}.wraps"), wraps, &target.wraps))
-        .or_else(|| differs(&format!("{path}.marks"), marks, &target.marks))
-        .or_else(|| {
-            differs(
-                &format!("{path}.exit_status"),
-                exit_status,
-                &target.exit_status,
-            )
-        })
-        .or_else(|| differs(&format!("{path}.cwd"), cwd, &target.cwd))
-        .or_else(|| {
-            differs(
-                &format!("{path}.zero_width"),
-                zero_width,
-                &target.zero_width,
-            )
-        })
+impl Walk<'_> {
+    fn observed(&mut self, source: &Observed, target: &Observed) {
+        let Observed {
+            config,
+            primary,
+            alternate,
+            active,
+            cursor,
+            margins,
+            tabs,
+            charsets,
+            modes,
+            cursor_style,
+            titles,
+            cwd,
+            parser_pending,
+            hooked,
+        } = source;
+        self.differs("config", config, &target.config);
+        self.screen("primary", primary, &target.primary);
+        self.screen("alternate", alternate, &target.alternate);
+        self.differs("active", active, &target.active);
+        self.differs("cursor", cursor, &target.cursor);
+        self.differs("margins", margins, &target.margins);
+        self.differs("tabs", tabs, &target.tabs);
+        self.differs("charsets", charsets, &target.charsets);
+        self.differs("modes", modes, &target.modes);
+        self.differs("cursor_style", cursor_style, &target.cursor_style);
+        self.differs("titles", titles, &target.titles);
+        self.differs("cwd", cwd, &target.cwd);
+        self.differs(
+            "parser_pending",
+            &parser_pending.escape_ascii().to_string(),
+            &target.parser_pending.escape_ascii().to_string(),
+        );
+        self.differs("hooked", hooked, &target.hooked);
+    }
+
+    fn screen(&mut self, path: &str, source: &ObservedScreen, target: &ObservedScreen) {
+        let ObservedScreen {
+            history,
+            rows,
+            saved,
+            kitty,
+        } = source;
+        self.rows(&format!("{path}.history"), history, &target.history);
+        self.rows(&format!("{path}.rows"), rows, &target.rows);
+        self.differs(&format!("{path}.saved"), saved, &target.saved);
+        self.differs(&format!("{path}.kitty"), kitty, &target.kitty);
+    }
+
+    fn rows(
+        &mut self,
+        path: &str,
+        source: &[ObservedRow<ObservedStyle>],
+        target: &[ObservedRow<ObservedStyle>],
+    ) {
+        // Rows are compared whole first, so a path is formatted only for a row that differs.
+        for (i, (source, target)) in source.iter().zip(target).enumerate() {
+            if source != target {
+                self.row(&format!("{path}[{i}]"), source, target);
+            }
+        }
+        self.differs(&format!("{path}.len()"), &source.len(), &target.len());
+    }
+
+    fn row(
+        &mut self,
+        path: &str,
+        source: &ObservedRow<ObservedStyle>,
+        target: &ObservedRow<ObservedStyle>,
+    ) {
+        let ObservedRow {
+            cells,
+            wraps,
+            marks,
+            exit_status,
+            cwd,
+            zero_width,
+        } = source;
+        for (col, (source, target)) in cells.iter().zip(&target.cells).enumerate() {
+            if source != target {
+                self.differs(&format!("{path}.cells[{col}]"), source, target);
+            }
+        }
+        self.differs(
+            &format!("{path}.cells.len()"),
+            &cells.len(),
+            &target.cells.len(),
+        );
+        self.differs(&format!("{path}.wraps"), wraps, &target.wraps);
+        self.differs(&format!("{path}.marks"), marks, &target.marks);
+        self.differs(
+            &format!("{path}.exit_status"),
+            exit_status,
+            &target.exit_status,
+        );
+        self.differs(&format!("{path}.cwd"), cwd, &target.cwd);
+        self.differs(
+            &format!("{path}.zero_width"),
+            zero_width,
+            &target.zero_width,
+        );
+    }
+
+    /// Records the difference at `path`, if `source` and `target` differ: an excuse that covers it is used, and with
+    /// none the first such difference is the walk's `first`.
+    fn differs<T: PartialEq + Debug>(&mut self, path: &str, source: &T, target: &T) {
+        if source == target {
+            return;
+        }
+        let mut covered = false;
+        for excuse in self.excused {
+            if covers(excuse, path) {
+                covered = true;
+                self.excusal.used.insert((*excuse).to_owned());
+            }
+        }
+        if !covered && self.excusal.first.is_none() {
+            self.excusal.first = Some(format!("{path}:\n source: {source:?}\n target: {target:?}"));
+        }
+    }
 }
 
-fn differs<T: PartialEq + Debug>(path: &str, source: &T, target: &T) -> Option<String> {
-    (source != target).then(|| format!("{path}:\n source: {source:?}\n target: {target:?}"))
+/// Whether `excuse` names `path` or a path under it.
+fn covers(excuse: &str, path: &str) -> bool {
+    path.strip_prefix(excuse)
+        .is_some_and(|rest| rest.is_empty() || rest.starts_with(['.', '[']))
 }

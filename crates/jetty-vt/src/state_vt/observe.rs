@@ -23,8 +23,8 @@ use crate::terminal::Terminal;
 mod asserts;
 
 pub(crate) use asserts::{
-    assert_observe_the_same, assert_observe_the_same_noting, assert_round_trips,
-    assert_terminal_round_trips, assert_terminal_round_trips_to_cap,
+    Excusal, assert_observe_the_same, assert_observe_the_same_excusing, assert_round_trips,
+    assert_terminal_round_trips, assert_terminal_round_trips_to_cap, differences_excusing,
 };
 
 /// A style resolved: its link is the link itself, not where it is interned.
