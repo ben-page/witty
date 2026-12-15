@@ -40,7 +40,8 @@ To abort: press Ctrl-C in the probe's own terminal (exit 130), or in the target 
 the target, and the probe stops typing before its next key (exit 2, \"not running\").
 The probe turns echo off on its own terminal while it measures, so keys that miss the target fail
 calibration instead of echoing; if the probe is killed, `stty echo` turns echo back on. A probe in
-the background (`&`, or `timeout` in a script) can't do that: it warns and goes on.";
+the background (`&`, or `timeout` in a script) can't do that: it warns and goes on.
+A `run --csv` killed with SIGKILL also leaves its temporary `.tmp...` file beside the CSV.";
 
 /// Exit code when the gate fails.
 const EXIT_GATE_FAILED: u8 = 1;

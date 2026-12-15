@@ -12,7 +12,7 @@
 //! - a target's numbers are implausible ([`check_target`]): its median
 //!   (successful samples) is outside (0, 3 frames], or its spread
 //!   (p95 − min) is under half a frame, which suggests samples locked to
-//!   vsync or a wrong `--refresh-hz`;
+//!   vsync or a wrong refresh rate;
 //! - the capture dropped more than [`MAX_EVICTED_PERCENT`] of a target's
 //!   sample count in frames while its keys' changes were awaited: each such
 //!   frame can delay a sample by a frame. Frames dropped between keys delay
@@ -157,7 +157,7 @@ impl fmt::Display for GateFailure {
             } => write!(
                 f,
                 "{side}: p50 of the successful samples {p50_ms:.1} ms is outside the \
-                 plausible (0, {max_ms:.1}] ms (3 frames); is --refresh-hz right?"
+                 plausible (0, {max_ms:.1}] ms (3 frames); is the refresh rate right (--refresh-hz)?"
             ),
             Self::FramesDropped {
                 side,
@@ -175,7 +175,7 @@ impl fmt::Display for GateFailure {
             } => write!(
                 f,
                 "{side}: spread p95 − min {spread_ms:.1} ms is under half a frame \
-                 ({min_ms:.1} ms); samples may be locked to vsync, or --refresh-hz is wrong"
+                 ({min_ms:.1} ms); samples may be locked to vsync, or the refresh rate (--refresh-hz) is wrong"
             ),
         }
     }

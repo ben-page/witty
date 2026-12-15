@@ -94,6 +94,23 @@ fn a_csv_path_that_is_a_directory_fails_before_the_screencast() -> anyhow::Resul
     Ok(())
 }
 
+#[test]
+fn a_csv_path_without_a_file_name_fails_before_the_screencast() -> anyhow::Result<()> {
+    let tmp = tempfile::tempdir()?;
+    // Neither can be created by a rename: `new` does not exist, so it is no folder either.
+    for path in ["new/", "new/."] {
+        let csv = format!("{}/{path}", tmp.path().display());
+        let (out, stderr) = run(&["run", "--cmd", "true", "--csv", &csv])?;
+        assert_eq!(out.status.code(), Some(2), "{stderr}");
+        assert!(
+            stderr.contains(&format!("{csv} does not name a file")),
+            "{stderr}"
+        );
+        assert!(!stderr.contains("screencast"), "{stderr}");
+    }
+    Ok(())
+}
+
 /// Kills and reaps the child when dropped, so a failed assertion leaves no probe running.
 struct Reaped(std::process::Child);
 

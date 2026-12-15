@@ -203,9 +203,9 @@ fn every_failure_explains_itself() {
             "Δp50 +20.0 ms is more than one frame (16.7 ms)",
             "B: 6 of 100 samples timed out (more than 5%)",
             "A: p50 of the successful samples 55.0 ms is outside the plausible (0, 50.0] ms (3 frames); is \
-             --refresh-hz right?",
+             the refresh rate right (--refresh-hz)?",
             "B: spread p95 − min 1.0 ms is under half a frame (8.3 ms); samples may be \
-             locked to vsync, or --refresh-hz is wrong",
+             locked to vsync, or the refresh rate (--refresh-hz) is wrong",
             "A: the capture dropped 11 frames while sampling 200 keys (more than 5%); each can \
              delay a sample by a frame",
         ]

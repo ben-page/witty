@@ -21,12 +21,19 @@ pub(super) fn csv_temp_file(path: &Path) -> anyhow::Result<tempfile::NamedTempFi
         .with_context(|| format!("creating {}", path.display()))
 }
 
-/// Refuses a CSV path that cannot be written, before the screen-share dialog: a directory, or a folder that takes
-/// no new file. It makes a temp file and drops it at once; the real one is made once the signal handler is
-/// installed (`Devices::open`), so a signal during the dialog leaves nothing behind. A folder can still change
-/// during the run, in which case the samples are printed but not saved.
+/// Refuses a CSV path that cannot be written, before the screen-share dialog: a directory, a path that does not end
+/// in a file name (`new/`), or a folder that takes no new file. It makes a temp file and drops it at once; the real
+/// one is made once the signal handler is installed (`Devices::open`), so a signal during the dialog leaves nothing
+/// behind. A folder can still change during the run, in which case the summary is printed and the samples are lost.
 pub(super) fn check_csv_path(path: &Path) -> anyhow::Result<()> {
     anyhow::ensure!(!path.is_dir(), "{} is a directory", path.display());
+    // `file_name` ignores a trailing `/` or `/.`, but a rename onto such a path fails.
+    let names_a_file = path.file_name().is_some_and(|name| {
+        path.as_os_str()
+            .as_encoded_bytes()
+            .ends_with(name.as_encoded_bytes())
+    });
+    anyhow::ensure!(names_a_file, "{} does not name a file", path.display());
     csv_temp_file(path).map(drop)
 }
 

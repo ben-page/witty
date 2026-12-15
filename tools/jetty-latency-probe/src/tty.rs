@@ -63,7 +63,11 @@ impl EchoOff {
     /// Opening `/dev/tty` failed for a reason other than there being no
     /// controlling terminal, or [`EchoOff::on`] failed.
     pub fn controlling_terminal() -> io::Result<Option<Self>> {
-        match rustix::fs::open("/dev/tty", OFlags::RDWR | OFlags::NOCTTY, Mode::empty()) {
+        match rustix::fs::open(
+            "/dev/tty",
+            OFlags::RDWR | OFlags::NOCTTY | OFlags::CLOEXEC,
+            Mode::empty(),
+        ) {
             Ok(tty) => Self::on(tty),
             Err(Errno::NXIO | Errno::NODEV | Errno::NOENT) => Ok(None),
             Err(e) => Err(e.into()),

@@ -48,6 +48,8 @@ fn a_guard_dropped_in_the_background_leaves_the_terminal_alone() {
         let guard = EchoOff::controlling_terminal()
             .expect("in the foreground")
             .expect("a terminal");
+        let flags = rustix::io::fcntl_getfd(&guard.tty).expect("F_GETFD");
+        assert!(flags.contains(rustix::io::FdFlags::CLOEXEC));
         // Back to the shell, whose group has its pid, as after Ctrl-Z and `bg`.
         termios::tcsetpgrp(&tty, getppid().expect("the shell")).expect("tcsetpgrp");
         drop(guard);
