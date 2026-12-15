@@ -76,7 +76,8 @@ fn line_at(text: &str, at: usize) -> Range<usize> {
 /// `view` of it shown. A drag held beyond the view keeps scrolling it (see
 /// [`drag_head`]). They act only when `input` (nothing covers the panes:
 /// the panels draw before a dialog or the Overview takes its press, #579);
-/// without it, a drag held ends as its release would.
+/// without it, or when the window loses focus, a drag held ends as its
+/// release would.
 pub(super) fn select(
     ui: &Ui,
     resp: &egui::Response,
@@ -90,9 +91,15 @@ pub(super) fn select(
         return;
     }
     let (pressed, down, escape, copy) = ui.input(|i| {
+        // egui clears only the keys when the window loses focus, so the
+        // button reads as still down: the focus loss is the drag's release.
+        let unfocused = i
+            .events
+            .iter()
+            .any(|e| matches!(e, Event::WindowFocused(false)));
         (
             i.pointer.primary_pressed(),
-            i.pointer.primary_down(),
+            i.pointer.primary_down() && !unfocused,
             i.key_pressed(Key::Escape),
             i.events
                 .iter()

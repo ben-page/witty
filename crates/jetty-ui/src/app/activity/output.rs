@@ -1,35 +1,36 @@
 //! An expanded row's output: monospace text in its own scroll area, at most
 //! [`OUTPUT_MAX_H`] high, laid out only where that area's view shows it.
 //!
-//! An answer is split once into chunks of whole lines (`chunks`), whatever
-//! the width; only a line far longer than any a log prints is cut, so every
-//! line wraps as it would in one galley of the whole text. A frame
-//! lays out (or takes from the cache) only the chunks in the view, and a row
-//! beyond each edge for a drag that scrolls. Every other chunk counts as its
-//! height when last laid out at this width, scale and font, or else as an
-//! estimate: each of its lines' characters at the font's advance, wrapped at
-//! the width, at the font's row height. So a new width lays out a view's
-//! worth of text, not the whole of it.
+//! An answer is split once into chunks of whole lines (`chunks`), whatever the
+//! width; only a line far longer than any a log prints is cut, so every line
+//! wraps as it would in one galley of the whole text. A frame lays out (or
+//! takes from the cache) only the chunks in the view, and a row beyond each
+//! edge for a drag that scrolls. Every other chunk counts as its height when
+//! last laid out at this width, scale and font, or else as an estimate: each
+//! of its lines' characters at the font's advance, wrapped at the width, at
+//! the font's row height. So a new width lays out a view's worth of text, not
+//! the whole of it.
 //!
 //! The selection is one range of byte offsets into the whole text, held here
 //! for every chunk: egui's selection across labels ends when either end is not
 //! drawn, and copies only the labels drawn. A press, a drag, a shift-press, a
 //! double-click (a word) or a triple-click (a line) sets it; egui's `Copy` or
 //! `Cut` event, and its end (the primary selection, egui's
-//! `TextSelectionSettled`), copy that slice of the whole text, and so does
-//! the Copy command (`selected_text`). A selected newline between two chunks
-//! (it is in neither's galley) shows as egui shows one in a galley: a mark
-//! half a row wide after the first chunk's last row. Escape or a press elsewhere ends it, as do select mode and
-//! Select All. A drag held past the view's top or bottom edge keeps scrolling
-//! it, whole rows at a time, while the pointer is still.
-//! While a dialog, the Overview or menu mode over it covers the panes, or
-//! covered them as the frame started (an Escape that closed the Overview),
-//! none of that acts (the panels draw before them, #579), and a drag held
-//! then ends as its release would.
+//! `TextSelectionSettled`), copy that slice of the whole text, and so does the
+//! Copy command (`selected_text`). A selected newline between two chunks (it
+//! is in neither's galley) shows as egui shows one in a galley: a mark half a
+//! row wide after the first chunk's last row. Escape or a press elsewhere ends
+//! it, as do select mode and Select All. A drag held past the view's top or
+//! bottom edge keeps scrolling it, whole rows at a time, while the pointer is
+//! still. While a dialog, the Overview or menu mode over it covers the panes,
+//! or covered them as the frame started (an Escape that closed the Overview),
+//! none of that acts (the panels draw before them, #579), and a drag held then
+//! ends as its release would, as one does when the window loses focus.
 //!
 //! The module `chunks` splits the text; `selection` holds the selection and
 //! what acts on it; `state` holds one output's chunks, heights and selection
-//! and lays its chunks out; `tests` draws an output alone and drives it with egui's events.
+//! and lays its chunks out; `tests` draws an output alone and drives it with
+//! egui's events.
 
 use std::collections::HashMap;
 use std::sync::Arc;

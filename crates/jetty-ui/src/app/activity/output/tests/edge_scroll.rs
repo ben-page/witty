@@ -2,8 +2,8 @@
 //! it (#537): faster the farther it is, while the pointer is still or gone
 //! from the window, and the copy is the exact slice of the text the head
 //! reached. Once the drag is back inside, beside the view, released, ended by
-//! a cover over the panes or at the end the view can reach, nothing scrolls
-//! or repaints.
+//! a cover over the panes or a focus loss, or at the end the view can reach,
+//! nothing scrolls or repaints.
 
 use std::time::Duration;
 
@@ -277,6 +277,37 @@ fn a_drag_held_below_ends_when_the_panes_are_covered() {
     let out = o.frame(&[primary(below, false)]);
     assert!(settled(&out).is_empty(), "the release gives nothing more");
     assert_eq!(copy_of(&o.frame(&[Event::Copy])), t, "the selection stays");
+}
+
+#[test]
+fn a_drag_held_below_ends_when_the_window_loses_focus() {
+    let all = lines(2000, 3);
+    let mut o = Out::new(Some(&all), 560.0, 1.0);
+    let (from, start, _) = press_line(&mut o, "line 00010");
+    o.frame(&[Event::PointerMoved(pos2(start.x, o.view().bottom() + 32.0))]);
+    let out = o.frame(&[]);
+    assert!(
+        delay(&out) < Duration::from_secs(1),
+        "held below: scrolling"
+    );
+    // egui clears only the keys on a focus loss: the button stays down.
+    let out = o.frame(&[Event::WindowFocused(false)]);
+    let given = settled(&out);
+    let [t] = given.as_slice() else {
+        panic!("one primary selection, not {given:?}");
+    };
+    assert_eq!(
+        all.get(from..from + t.len()),
+        Some(t.as_str()),
+        "from the press"
+    );
+    let (line, _) = o.line_in_view(&out);
+    settle_after_input(&mut o);
+    for i in 0..3 {
+        let out = o.frame(&[]);
+        assert_eq!(o.line_in_view(&out).0, line, "unfocused frame {i}");
+        assert_eq!(delay(&out), Duration::MAX, "unfocused frame {i}");
+    }
 }
 
 #[test]
