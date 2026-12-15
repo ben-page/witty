@@ -350,6 +350,11 @@ reason = "ignores mode 1048: nothing is saved, so the restore does not move the 
 
 [[failure]]
 engine = "alacritty"
+case = "narrowing_and_adding_rows_keeps_the_text_below_the_cursor"
+reason = "narrows the columns and adds rows in a way that leaves the screen starting at ijkl, with abcd and efgh in scrollback (2 rows) although the 6-row screen has room for all five rows"
+
+[[failure]]
+engine = "alacritty"
 case = "non_ascii_in_an_escape_intermediate_or_csi_header_abandons_it"
 reason = "ignores the bytes of U+0101 inside the CSI and the ESC ( sequence, so CSI 1 m and ESC ( c dispatch and the row reads \"ab\""
 
@@ -422,6 +427,31 @@ reason = "drops the text below the cursor on the shrink, so the grow cannot brin
 engine = "alacritty"
 case = "rows_shrink_trims_blank_rows_below_the_cursor_first"
 reason = "drops the text below the cursor once the blank rows are gone instead of pushing a top row into scrollback"
+
+[[failure]]
+engine = "alacritty"
+case = "saved_cursor_below_the_text_keeps_its_distance"
+reason = "clamps only the saved column on a column change and keeps its row, so X lands on row 2 (cursor 3,2 after ESC 8 X) where the case expects row 3; the screen after the narrowing starts at fgh, not abcde"
+
+[[failure]]
+engine = "alacritty"
+case = "saved_cursor_follows_its_text_through_a_narrowing"
+reason = "leaves the screen at promp, tX over two blank rows after the narrowing and ?1049l, with X at (1,2) where the case expects abcde, fgh, promp, tX and X at (3,2)"
+
+[[failure]]
+engine = "alacritty"
+case = "saved_cursor_follows_its_text_through_a_widening"
+reason = "clamps only the saved column on a column change and keeps its row and column: ESC 8 X lands on row 3 (cursor 3,2) after the widening, where the case expects X after prompt on row 1"
+
+[[failure]]
+engine = "alacritty"
+case = "saved_cursor_follows_its_text_when_columns_and_rows_change"
+reason = "clamps only the saved column on a column change and keeps its row, so X lands on row 1 of a screen that holds mnop, qrXt, uvwx (3 rows in scrollback, the case expects 1) where the case expects ijXl on row 1"
+
+[[failure]]
+engine = "alacritty"
+case = "saved_pending_wrap_follows_a_narrowing_resize"
+reason = "clamps only the saved column on a column change and keeps its row, so after the narrowing the screen starts at de and ESC 8 X lands at (1,1) where the case expects abc, deX"
 
 [[failure]]
 engine = "alacritty"
@@ -785,6 +815,11 @@ reason = "ignores mode 1048: nothing is saved, so the restore does not move the 
 
 [[failure]]
 engine = "rio"
+case = "narrowing_and_adding_rows_keeps_the_text_below_the_cursor"
+reason = "narrows the columns and adds rows in a way that leaves the screen starting at ijkl, with abcd and efgh in scrollback (2 rows) although the 6-row screen has room for all five rows"
+
+[[failure]]
+engine = "rio"
 case = "non_ascii_in_an_escape_intermediate_or_csi_header_abandons_it"
 reason = "ignores the bytes of U+0101 inside the CSI and the ESC ( sequence, so CSI 1 m and ESC ( c dispatch and the row reads \"ab\""
 
@@ -857,6 +892,31 @@ reason = "drops the text below the cursor on the shrink, so the grow cannot brin
 engine = "rio"
 case = "rows_shrink_trims_blank_rows_below_the_cursor_first"
 reason = "drops the text below the cursor once the blank rows are gone instead of pushing a top row into scrollback"
+
+[[failure]]
+engine = "rio"
+case = "saved_cursor_below_the_text_keeps_its_distance"
+reason = "clamps only the saved column on a column change and keeps its row, so X lands on row 2 (cursor 3,2 after ESC 8 X) where the case expects row 3; the screen after the narrowing starts at fgh, not abcde"
+
+[[failure]]
+engine = "rio"
+case = "saved_cursor_follows_its_text_through_a_narrowing"
+reason = "leaves the screen at promp, tX over two blank rows after the narrowing and ?1049l, with X at (1,2) where the case expects abcde, fgh, promp, tX and X at (3,2)"
+
+[[failure]]
+engine = "rio"
+case = "saved_cursor_follows_its_text_through_a_widening"
+reason = "clamps only the saved column on a column change and keeps its row and column: ESC 8 X lands on row 3 (cursor 3,2) after the widening, where the case expects X after prompt on row 1"
+
+[[failure]]
+engine = "rio"
+case = "saved_cursor_follows_its_text_when_columns_and_rows_change"
+reason = "clamps only the saved column on a column change and keeps its row, so X lands on row 1 of a screen that holds mnop, qrXt, uvwx (3 rows in scrollback, the case expects 1) where the case expects ijXl on row 1"
+
+[[failure]]
+engine = "rio"
+case = "saved_pending_wrap_follows_a_narrowing_resize"
+reason = "clamps only the saved column on a column change and keeps its row, so after the narrowing the screen starts at de and ESC 8 X lands at (1,1) where the case expects abc, deX"
 
 [[failure]]
 engine = "rio"
