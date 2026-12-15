@@ -1,6 +1,6 @@
 # 0055. The upgrade as built
 
-- Status: Accepted; revised 2026-12-13 (#517, #515, #510, #516, #520, #523); revised 2026-12-15 (#577, #580, #661, #646, #644, #660)
+- Status: Accepted; revised 2026-12-13 (#517, #515, #510, #516, #520, #523); revised 2026-12-15 (#577, #580, #661, #646, #644, #660, #669)
 - Date: 2026-12-13
 - Deciders: owner, Claude session
 
@@ -244,10 +244,11 @@ A new build keeps reading what an older build writes; each item changes only by 
   keeper reads by index, and removing the variant would make it read the next one, `TakeOverResult`, as `End`.
 - **The exit code of a server that handed itself over:** 4 (`SERVER_HANDED_OVER`,
   `crates/jetty-protocol/src/keeper.rs`), which the keeper, possibly another build's, reads. 0 says the server stopped,
-  and the keeper lets go of what it still owns; 4 says it handed over, and the keeper keeps what an upgrade that then
-  failed gave back to it, and restarts it for that. A keeper from before the code takes 4 as a crash, which comes to the
-  same. A server from before it exits 0 once it handed over, which reads as a stop: when an upgrade from such a server,
-  under a newer keeper, fails after `Ready`, the programs given back to it are ended. Accepted: no code serves older
+  and the keeper lets go of what it still owns, and, if an upgrade in progress then fails, of what that had moved from
+  it; 4 says it handed over, and the keeper keeps what an upgrade that then failed gave back to it, and restarts it for
+  that. A keeper from before the code takes 4 as a crash, which comes to the same. A server from before it exits 0 once
+  it handed over, which reads as a stop: when an upgrade from such a server, under a newer keeper, fails after `Ready`,
+  the programs it handed over are ended, whether it exits before the failure or after it. Accepted: no code serves older
   builds' servers.
 - **The starter, `jetty-server --take-over`**, run from a newer window: exactly one line on stdout, and exit 0 (the
   new server took over; the keeper's line, such as "The new build took over 2 terminals."), 75 (`TAKE_OVER_BUSY`,
@@ -335,8 +336,10 @@ A new build keeps reading what an older build writes; each item changes only by 
   `output_written_while_the_readers_are_paused_arrives_once` (`apps/server/tests/upgrade.rs`);
   `a_failed_copy_leaves_the_list_unended_and_the_abort_gives_the_terminals_back`
   (`apps/keeper/src/keeper/tests/takeover.rs`);
-  `a_server_that_handed_over_before_its_upgrade_failed_is_restarted_for_its_programs` and
-  `a_server_that_stops_after_a_failed_upgrade_lets_its_programs_go` (`apps/keeper/src/keeper/tests/handed_over.rs`);
+  `a_server_that_handed_over_before_its_upgrade_failed_is_restarted_for_its_programs`,
+  `a_server_that_stops_after_a_failed_upgrade_lets_its_programs_go` and
+  `a_new_server_exiting_after_the_old_one_stopped_brings_no_program_back`
+  (`apps/keeper/src/keeper/tests/handed_over.rs`);
   `bind_waits_for_every_holder_in_turn`, `an_answering_socket_does_not_end_the_wait`,
   `a_state_lock_held_to_the_deadline_is_an_error`, `the_holders_share_one_deadline` and
   `without_its_hook_socket_the_server_still_binds` (`apps/server/src/upgrade/tests.rs`);
@@ -353,6 +356,11 @@ A new build keeps reading what an older build writes; each item changes only by 
 - As after a crash, a terminal taken over has no shell-integration nonce, so its marks are never trusted (#426).
 
 ## Revisions
+- 2026-12-15 (#669). Decision, "A cross-build contract", the item on the exit code of a server that handed itself over,
+  replaced: "0 says the server stopped, and the keeper lets go of what it still owns;" and "the programs given back to
+  it are ended." Consequences, added: its tests. Why: a server that stopped during an upgrade, its exit decided before
+  the new server's failure, left its terminals with the new server, whose exit then read as a crash, and a server was
+  started for the programs just ended.
 - 2026-12-15 (#660). Decision, "How the servers meet", the first item, replaced: "The keeper knows the old server by
   its start sequence, not its pid alone: a server started later with the old one's pid takes nothing from the upgrade
   and is given nothing back." Why: the keeper keyed servers, connections and owners by pid alone, so a server

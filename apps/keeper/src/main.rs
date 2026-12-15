@@ -37,9 +37,11 @@
 //! a copy failed so that the new server aborts; only the upgrade's new server, from its old one) and reports the end
 //! (`TakeOverResult`), which its starter gets as `TakeOverDone`. If the old server exits meanwhile, nothing is
 //! restarted: its terminals go to the new server. If the new server exits before it reports, the old server keeps
-//! everything and the starter gets `TakeOverDone` saying it failed. The keeper waits on no peer: an upgrade whose new
-//! server never reports ends when that server exits, or `TAKEOVER_BOUND` after its `TakeOver`, when it fails as above
-//! and the keeper sends the new server `SIGKILL`.
+//! everything and the starter gets `TakeOverDone` saying it failed. If the old server exited with code 0 meanwhile and
+//! the upgrade then fails, however it does, the terminals moved from it are let go, the count logged: it stopped, and
+//! nobody wants them. The keeper waits on no peer: an upgrade whose new server never reports ends when that server
+//! exits, or `TAKEOVER_BOUND` after its `TakeOver`, when it fails as above and the keeper sends the new server
+//! `SIGKILL`.
 //!
 //! Every server is known by its pid and its place in start order, never its pid alone, since a pid is free once its
 //! process is reaped: a server started with a dead one's pid is no part of that one's upgrade, owns none of its

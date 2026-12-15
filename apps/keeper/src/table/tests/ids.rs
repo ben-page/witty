@@ -45,7 +45,8 @@ fn a_clean_exit_lets_go_only_of_its_own_terminals() {
         t.server_exited(again, Instant::now(), live, ServerEnd::Clean),
         Exited {
             decision: Decision::Wait,
-            let_go: Some(1)
+            let_go: Some(1),
+            failed: None,
         }
     );
     assert_eq!(t.held(), vec![held(T1, 10, 100)]);

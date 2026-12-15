@@ -13,7 +13,7 @@ use jetty_protocol::keeper::FromKeeper;
 use super::terminals::send_copies;
 use super::{Hold, Keeper, Outbox, Processes};
 use crate::conn::Out;
-use crate::{ServerId, TakeoverError};
+use crate::{ServerId, TakeoverEnd, TakeoverError};
 
 /// How long an upgrade may run, from its `TakeOver`, before the keeper fails it and kills its new server: the
 /// starter's own wait for its end, past the new server's bounds from `TakeOver` to listening (ADR-0055).
@@ -148,8 +148,9 @@ impl<H: Hold, P: Processes> Keeper<H, P> {
             );
             return;
         }
-        if let Some((old, new)) = self.table.end_takeover(ok) {
-            tracing::info!(old = old.pid(), new = new.pid(), ok, %text, "an upgrade ended");
+        if let Some(end) = self.table.end_takeover(ok) {
+            tracing::info!(old = end.old.pid(), new = end.new.pid(), ok, %text, "an upgrade ended");
+            log_let_go(end);
         }
         self.takeover_done(ok, text);
     }
@@ -161,7 +162,7 @@ impl<H: Hold, P: Processes> Keeper<H, P> {
         self.table.takeover().and(self.takeover_deadline)
     }
 
-    /// Fails the upgrade in progress if it is past its bound at `now`: the terminals moved go back to the old server,
+    /// Fails the upgrade in progress if it is past its bound at `now`: the table settles who owns the terminals moved,
     /// the starter is told, and the new server, which has outlived every bound of its own, is sent `SIGKILL`; its
     /// exit is then handled as any failed new server's. One already reaped is not signalled: its pid may name
     /// another process by now.
@@ -173,15 +174,17 @@ impl<H: Hold, P: Processes> Keeper<H, P> {
             return;
         }
         self.takeover_deadline = None;
-        let Some((old, new)) = self.table.end_takeover(false) else {
+        let Some(end) = self.table.end_takeover(false) else {
             return;
         };
+        let new = end.new;
         tracing::warn!(
-            old = old.pid(),
+            old = end.old.pid(),
             new = new.pid(),
             bound = ?TAKEOVER_BOUND,
             "an upgrade ran past its bound; it failed, and its new server is killed"
         );
+        log_let_go(end);
         self.takeover_done(false, PAST_BOUND.into());
         if self.reaped.contains_key(&new) {
             return;
@@ -208,5 +211,17 @@ impl<H: Hold, P: Processes> Keeper<H, P> {
             }));
         }
         out.send(Out::plain(FromKeeper::ServersDone));
+    }
+}
+
+/// Logs the terminals a failed upgrade let go of, if its old server had stopped.
+pub(super) fn log_let_go(end: TakeoverEnd) {
+    if let Some(let_go) = end.let_go {
+        tracing::info!(
+            old = end.old.pid(),
+            new = end.new.pid(),
+            terminals = let_go,
+            "the upgrade failed after its old server had stopped: the terminals moved from it are let go"
+        );
     }
 }

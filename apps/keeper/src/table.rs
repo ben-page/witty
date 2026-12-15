@@ -15,7 +15,7 @@ use jetty_protocol::keeper::HeldTerminal;
 mod upgrade;
 
 use upgrade::Takeover;
-pub use upgrade::TakeoverError;
+pub use upgrade::{TakeoverEnd, TakeoverError};
 
 /// Most restarts within [`RESTART_WINDOW`], of a server that crashed or handed over alike. Mirrors `jetty-server`'s
 /// `RespawnBudget` for the tray helper (`HELPER_RESPAWNS` launches in `Intervals::helper_window`), which the keeper
@@ -54,7 +54,8 @@ impl ServerId {
 /// [`SERVER_HANDED_OVER`](jetty_protocol::keeper::SERVER_HANDED_OVER). Every other code, and a signal, is a crash.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ServerEnd {
-    /// It exited with code 0: it meant to. It is never restarted, and what it still owned is let go.
+    /// It exited with code 0: it meant to. It is never restarted, and what it still owned is let go. So is what an
+    /// upgrade in progress moved from it, if that upgrade then fails ([`Table::end_takeover`]).
     Clean,
     /// It handed itself over to a newer build's server, so it did not mean to end what it still owns: the terminals an
     /// upgrade that failed afterwards gave back to it ([`Table::end_takeover`]). They are kept, and it is restarted for
@@ -69,8 +70,11 @@ pub enum ServerEnd {
 pub struct Exited {
     /// What the keeper does next.
     pub decision: Decision,
-    /// For a [`ServerEnd::Clean`] exit, how many terminals it let go; `None` for any other, which lets go of none.
+    /// For a [`ServerEnd::Clean`] exit, how many terminals the server still owned and so were let go; `None` for any
+    /// other.
     pub let_go: Option<usize>,
+    /// The upgrade this exit failed: its new server's, before it reported. `None` for any other exit.
+    pub failed: Option<TakeoverEnd>,
 }
 
 /// What [`Table::orphan_exited`] did with an orphan's exit.
@@ -199,7 +203,8 @@ impl RestartBudget {
 ///
 /// An upgrade ([`Table::begin_takeover`]) pairs a new server with the server started before it; the new one takes
 /// the old one's terminals ([`Table::take_terminals`]) and reports the end ([`Table::end_takeover`]). If the old
-/// server exits meanwhile its terminals go to the new one; if the new one exits, the old one keeps everything.
+/// server exits meanwhile its terminals go to the new one; if the new one exits, the old one keeps everything. If both
+/// go, the old one by a clean exit first, nobody wants its terminals: they are let go once the upgrade fails.
 ///
 /// Every server is known by its [`ServerId`], never its pid alone: one that reuses a dead server's pid is a stranger to
 /// that server's terminals and to its upgrade.
@@ -357,8 +362,9 @@ impl<H> Table<H> {
 
     /// Server `server` has exited at `now`, as `end` says: what the keeper does, and what a clean exit let go of
     /// ([`Exited`]). In order:
-    /// 1. In an upgrade, the old server's terminals go to the new one (which waits for them: no restart), and the
-    ///    new server's exit ends the upgrade with everything left to the old one.
+    /// 1. In an upgrade, the old server's terminals go to the new one (which waits for them: no restart), and a clean
+    ///    exit is noted, since it decides what a failure does with them. The new server's exit fails the upgrade
+    ///    ([`Table::end_takeover`]): everything is left to the old one, or let go if that one had exited cleanly.
     /// 2. The programs it started are now the keeper's children.
     /// 3. A [`ServerEnd::Clean`] exit lets go of every terminal the server still owns: it meant to exit, and no
     ///    server will ask for them.
@@ -377,11 +383,11 @@ impl<H> Table<H> {
         end: ServerEnd,
     ) -> Exited {
         let start = self.servers.remove(&server).map(|s| s.start);
-        match &self.takeover {
-            Some(t) if t.new == server => {
-                self.end_takeover(false);
-            }
+        let mut failed = None;
+        match &mut self.takeover {
+            Some(t) if t.new == server => failed = self.end_takeover(false),
             Some(t) if t.old == server => {
+                t.old_stopped = end == ServerEnd::Clean;
                 let new = t.new;
                 self.move_terminals(server, new);
             }
@@ -410,27 +416,23 @@ impl<H> Table<H> {
         for terminal in dropped {
             self.keep_ended(terminal, None);
         }
+        let exited = |decision| Exited {
+            decision,
+            let_go,
+            failed,
+        };
         if self.release_if_stopped() > 0 || self.is_empty() {
-            return Exited {
-                decision: Decision::Exit,
-                let_go,
-            };
+            return exited(Decision::Exit);
         }
         if let_go.is_some() {
-            return Exited {
-                decision: Decision::Wait,
-                let_go,
-            };
+            return exited(Decision::Wait);
         }
         let orphans = self.terminals.values().any(|e| !self.runs(e.server));
         let left = orphans || !self.ended.is_empty();
         if !left || !self.servers.is_empty() || self.restarts_stopped {
-            return Exited {
-                decision: Decision::Wait,
-                let_go,
-            };
+            return exited(Decision::Wait);
         }
-        let decision = match start {
+        exited(match start {
             Some(Start {
                 exe,
                 args,
@@ -443,8 +445,7 @@ impl<H> Table<H> {
                 log,
             },
             _ => Decision::Wait,
-        };
-        Exited { decision, let_go }
+        })
     }
 
     /// An orphan `pid` has exited and been reaped, with exit code `code` (`None`: a signal ended it). When it is a

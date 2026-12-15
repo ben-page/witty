@@ -144,7 +144,7 @@ impl<H: Hold, P: Processes> Keeper<H, P> {
     }
 
     /// Decides reaped server `server`'s exit (ended as `end`) at `now`, and acts on it. The new server of an upgrade
-    /// in progress exiting ends the upgrade (the old server keeps everything), and its starter is told.
+    /// in progress exiting fails the upgrade ([`Table::end_takeover`]), and its starter is told.
     fn decide(&mut self, server: ServerId, end: ServerEnd, now: Instant) -> Flow {
         self.server_conns.remove(&server);
         self.connected.remove(&server);
@@ -206,6 +206,9 @@ pub(super) fn decide_server_exit<H: Hold>(
         table.stop_restarts();
     }
     let exited = table.server_exited(server, now, H::has_exited, end);
+    if let Some(failed) = exited.failed {
+        super::upgrade::log_let_go(failed);
+    }
     match exited.let_go {
         Some(let_go) => tracing::info!(
             server = server.pid(),

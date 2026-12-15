@@ -39,6 +39,15 @@ fn started(pid: u32) -> (Table<&'static str>, ServerId) {
     (t, server)
 }
 
+/// The end of the upgrade from `old` to `new`, which let go of nothing.
+fn ended(old: ServerId, new: ServerId) -> TakeoverEnd {
+    TakeoverEnd {
+        old,
+        new,
+        let_go: None,
+    }
+}
+
 /// No held terminal's program has exited.
 fn live<H>(_: &H) -> bool {
     false

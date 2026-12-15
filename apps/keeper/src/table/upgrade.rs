@@ -20,8 +20,24 @@ pub enum TakeoverError {
 pub(super) struct Takeover {
     pub(super) old: ServerId,
     pub(super) new: ServerId,
-    /// The terminals moved from `old` to `new` (taken, or given at `old`'s exit): given back if it fails.
+    /// The terminals moved from `old` to `new` (taken, or given at `old`'s exit): given back if it fails, or let go if
+    /// `old` has stopped.
     pub(super) moved: Vec<TerminalId>,
+    /// `old` has exited cleanly. It stopped, unless it is an older build's that handed over, which also exits 0: so this
+    /// ends nothing by itself, and only a failure reads it.
+    pub(super) old_stopped: bool,
+}
+
+/// How [`Table::end_takeover`] ended an upgrade.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct TakeoverEnd {
+    /// The old server.
+    pub old: ServerId,
+    /// The new one.
+    pub new: ServerId,
+    /// When it failed after its old server had exited cleanly, how many terminals moved from it were let go; `None` for
+    /// any other end, which lets go of none.
+    pub let_go: Option<usize>,
 }
 
 impl<H> Table<H> {
@@ -46,6 +62,7 @@ impl<H> Table<H> {
             old,
             new,
             moved: Vec::new(),
+            old_stopped: false,
         });
         Ok(old)
     }
@@ -86,12 +103,16 @@ impl<H> Table<H> {
         taken
     }
 
-    /// Ends the upgrade in progress; the old and new servers, `None` when none was. It worked (`ok`): the old
-    /// server retires. It failed: the new server retires and the terminals moved go back to the old one, if it
-    /// still runs (else they stay with the new one, which is all that can take them). An old server that had handed
-    /// over by then says so as it exits, and is restarted for them ([`super::ServerEnd::HandedOver`]).
-    pub fn end_takeover(&mut self, ok: bool) -> Option<(ServerId, ServerId)> {
+    /// Ends the upgrade in progress; `None` when none was. It worked (`ok`): the old server retires. It failed: the new
+    /// server retires, and the terminals moved
+    /// - go back to the old one, if it still runs. If it had handed over by then, it says so as it exits, and is
+    ///   restarted for them ([`super::ServerEnd::HandedOver`]);
+    /// - are let go, if it exited cleanly: it ended their programs, and its closes of them did nothing, since the new
+    ///   one owned them. A terminal the new server registered is not among them, even under the id of one moved;
+    /// - else stay with the new one, which is all that can take them.
+    pub fn end_takeover(&mut self, ok: bool) -> Option<TakeoverEnd> {
         let t = self.takeover.take()?;
+        let mut let_go = None;
         let retiring = if ok {
             t.old
         } else {
@@ -101,13 +122,23 @@ impl<H> Table<H> {
                         e.server = t.old;
                     }
                 }
+            } else if t.old_stopped {
+                let before = self.terminals.len();
+                self.terminals.retain(|id, e| {
+                    e.server != t.new || e.parent == t.new || !t.moved.contains(id)
+                });
+                let_go = Some(before - self.terminals.len());
             }
             t.new
         };
         if let Some(s) = self.servers.get_mut(&retiring) {
             s.retiring = true;
         }
-        Some((t.old, t.new))
+        Some(TakeoverEnd {
+            old: t.old,
+            new: t.new,
+            let_go,
+        })
     }
 
     /// Moves every terminal `from` owns to `to`, noting each in the upgrade in progress.

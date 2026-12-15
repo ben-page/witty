@@ -42,7 +42,8 @@ fn a_clean_exit_lets_go_of_what_its_server_still_held() {
         t.server_exited(s10, now, live, ServerEnd::Clean),
         Exited {
             decision: Decision::Exit,
-            let_go: Some(1)
+            let_go: Some(1),
+            failed: None,
         }
     );
     assert_eq!(t.held(), vec![]);
@@ -55,7 +56,8 @@ fn a_clean_exit_lets_go_of_what_its_server_still_held() {
         t.server_exited(s10, now, live, ServerEnd::Clean),
         Exited {
             decision: Decision::Wait,
-            let_go: Some(0)
+            let_go: Some(0),
+            failed: None,
         }
     );
     assert_eq!(t.held(), vec![held(T1, 11, 100), held(T2, 11, 200)]);
@@ -92,7 +94,8 @@ fn a_clean_exit_lets_go_of_what_its_server_still_held() {
         t.server_exited(s10, now, live, ServerEnd::Crashed),
         Exited {
             decision: restart(),
-            let_go: None
+            let_go: None,
+            failed: None,
         }
     );
     assert_eq!(t.held(), vec![held(T1, 10, 100)]);
@@ -183,7 +186,7 @@ fn an_orphan_exit_before_takeover_is_kept_for_the_next_server() {
 fn given_back() -> (Table<&'static str>, ServerId) {
     let (mut t, s10, s11) = mid_upgrade();
     assert_eq!(t.take_terminals(s10, s11).len(), 2);
-    assert_eq!(t.end_takeover(false), Some((s10, s11)));
+    assert_eq!(t.end_takeover(false), Some(ended(s10, s11)));
     assert_eq!(
         t.server_exited(s11, Instant::now(), live, ServerEnd::Crashed)
             .decision,
@@ -202,7 +205,8 @@ fn a_handed_over_server_given_its_terminals_back_is_restarted_for_them() {
         t.server_exited(s10, Instant::now(), live, ServerEnd::HandedOver),
         Exited {
             decision: restart(),
-            let_go: None
+            let_go: None,
+            failed: None,
         }
     );
     assert_eq!(t.held(), vec![held(T1, 10, 100), held(T2, 10, 200)]);
@@ -217,7 +221,8 @@ fn a_clean_exit_after_a_failed_upgrade_lets_go_of_what_it_got_back() {
         t.server_exited(s10, Instant::now(), live, ServerEnd::Clean),
         Exited {
             decision: Decision::Exit,
-            let_go: Some(2)
+            let_go: Some(2),
+            failed: None,
         }
     );
     assert!(t.is_empty());
@@ -230,12 +235,13 @@ fn a_handed_over_server_that_owns_nothing_is_not_restarted() {
     let waits = Exited {
         decision: Decision::Wait,
         let_go: None,
+        failed: None,
     };
     let moved = vec![held(T1, 11, 100), held(T2, 11, 200)];
     // It exits after the new server said it took over.
     let (mut t, s10, s11) = mid_upgrade();
     assert_eq!(t.take_terminals(s10, s11).len(), 2);
-    assert_eq!(t.end_takeover(true), Some((s10, s11)));
+    assert_eq!(t.end_takeover(true), Some(ended(s10, s11)));
     assert_eq!(
         t.server_exited(s10, now, live, ServerEnd::HandedOver),
         waits
@@ -257,7 +263,8 @@ fn a_handed_over_server_that_owns_nothing_is_not_restarted() {
         t.server_exited(s10, now, live, ServerEnd::HandedOver),
         Exited {
             decision: Decision::Exit,
-            let_go: None
+            let_go: None,
+            failed: None,
         }
     );
 }
@@ -267,7 +274,7 @@ fn a_handed_over_server_that_owns_nothing_is_not_restarted() {
 fn a_clean_exit_after_an_upgrade_that_moved_nothing_lets_go() {
     let now = Instant::now();
     let (mut t, s10, s11) = mid_upgrade();
-    assert_eq!(t.end_takeover(false), Some((s10, s11)));
+    assert_eq!(t.end_takeover(false), Some(ended(s10, s11)));
     assert_eq!(
         t.server_exited(s11, now, live, ServerEnd::Crashed).decision,
         Decision::Wait
@@ -276,8 +283,156 @@ fn a_clean_exit_after_an_upgrade_that_moved_nothing_lets_go() {
         t.server_exited(s10, now, live, ServerEnd::Clean),
         Exited {
             decision: Decision::Exit,
-            let_go: Some(2)
+            let_go: Some(2),
+            failed: None,
         }
     );
     assert!(t.is_empty());
+}
+
+/// [`mid_upgrade`] once 11 has taken 10's terminals and 10 has exited as `end`: they are 11's, and the upgrade goes on.
+/// The table, and servers 10 and 11.
+fn old_exited_mid_upgrade(end: ServerEnd) -> (Table<&'static str>, ServerId, ServerId) {
+    let (mut t, s10, s11) = mid_upgrade();
+    assert_eq!(t.take_terminals(s10, s11).len(), 2);
+    assert_eq!(
+        t.server_exited(s10, Instant::now(), live, end).decision,
+        Decision::Wait,
+        "11 runs"
+    );
+    assert_eq!(t.held(), vec![held(T1, 11, 100), held(T2, 11, 200)]);
+    assert_eq!(t.takeover(), Some((s10, s11)), "11 still reports");
+    (t, s10, s11)
+}
+
+/// A stop in the middle of an upgrade ends the old server's programs, though the keeper lists them as the new one's by
+/// then. When the new server says the upgrade failed, they are let go, and its own exit restarts nothing (#669).
+#[test]
+fn a_failure_reported_after_the_old_server_stopped_lets_its_terminals_go() {
+    let (mut t, s10, s11) = old_exited_mid_upgrade(ServerEnd::Clean);
+    let failed = TakeoverEnd {
+        let_go: Some(2),
+        ..ended(s10, s11)
+    };
+    assert_eq!(t.end_takeover(false), Some(failed));
+    assert_eq!(t.held(), vec![]);
+    assert_eq!(
+        t.orphan_exited(100, Some(0)),
+        OrphanExit::Unknown,
+        "the exit of a program let go is nobody's"
+    );
+    assert_eq!(
+        t.server_exited(s11, Instant::now(), live, ServerEnd::Crashed)
+            .decision,
+        Decision::Exit
+    );
+    assert!(t.is_empty());
+}
+
+/// The same when the new server exits without a word, whether or not it had taken the terminals yet, and whether or not
+/// their programs have exited: no end is kept for a next server either.
+#[test]
+fn a_new_server_exiting_after_the_old_one_stopped_is_not_restarted_for_its_terminals() {
+    let now = Instant::now();
+    for exited in [false, true] {
+        let (mut t, s10, s11) = old_exited_mid_upgrade(ServerEnd::Clean);
+        assert_eq!(
+            t.server_exited(s11, now, |_| exited, ServerEnd::Crashed),
+            Exited {
+                decision: Decision::Exit,
+                let_go: None,
+                failed: Some(TakeoverEnd {
+                    let_go: Some(2),
+                    ..ended(s10, s11)
+                }),
+            }
+        );
+        assert!(t.is_empty());
+    }
+
+    let (mut t, s10, s11) = mid_upgrade();
+    assert_eq!(
+        t.server_exited(s10, now, live, ServerEnd::Clean).decision,
+        Decision::Wait
+    );
+    assert_eq!(
+        t.server_exited(s11, now, live, ServerEnd::Crashed).decision,
+        Decision::Exit
+    );
+    assert!(t.is_empty());
+}
+
+/// The two exits in the other order come to the same: the terminals go back to the old server, whose stop lets them go.
+#[test]
+fn an_old_server_stopping_after_the_new_one_exited_lets_its_terminals_go() {
+    let now = Instant::now();
+    let (mut t, s10, s11) = mid_upgrade();
+    assert_eq!(t.take_terminals(s10, s11).len(), 2);
+    assert_eq!(
+        t.server_exited(s11, now, live, ServerEnd::Crashed).decision,
+        Decision::Wait,
+        "10 runs"
+    );
+    let exited = t.server_exited(s10, now, live, ServerEnd::Clean);
+    assert_eq!(exited.decision, Decision::Exit);
+    assert_eq!(exited.let_go, Some(2));
+    assert!(t.is_empty());
+}
+
+/// Only what came from the old server goes: a terminal the new server registered is its own, one under an id it took
+/// over and closed included, and it is restarted for them.
+#[test]
+fn a_failed_upgrade_lets_go_of_no_terminal_the_new_server_registered() {
+    let (mut t, s10, s11) = old_exited_mid_upgrade(ServerEnd::Clean);
+    assert_eq!(t.close(s11, T1), Some(Closed::TakenOver("t1")));
+    assert!(t.register(s11, T1, 101, "fresh").is_ok());
+    assert!(t.register(s11, TerminalId(3), 300, "t3").is_ok());
+    let exited = t.server_exited(s11, Instant::now(), live, ServerEnd::Crashed);
+    assert_eq!(exited.decision, restart());
+    assert_eq!(
+        exited.failed,
+        Some(TakeoverEnd {
+            let_go: Some(1),
+            ..ended(s10, s11)
+        })
+    );
+    assert_eq!(
+        t.held(),
+        vec![held(T1, 11, 101), held(TerminalId(3), 11, 300)]
+    );
+}
+
+/// An old server that handed over, or crashed, did not mean to end its programs: after a failed upgrade they stay with
+/// the new server, and a server is started for them when it exits.
+#[test]
+fn a_failure_after_the_old_server_handed_over_or_crashed_keeps_its_terminals() {
+    for end in [ServerEnd::HandedOver, ServerEnd::Crashed] {
+        for reported in [false, true] {
+            let (mut t, s10, s11) = old_exited_mid_upgrade(end);
+            if reported {
+                assert_eq!(t.end_takeover(false), Some(ended(s10, s11)));
+            }
+            assert_eq!(
+                t.server_exited(s11, Instant::now(), live, ServerEnd::Crashed)
+                    .decision,
+                restart(),
+                "{end:?}, reported: {reported}"
+            );
+            assert_eq!(t.held(), vec![held(T1, 11, 100), held(T2, 11, 200)]);
+        }
+    }
+}
+
+/// An older build's server exits 0 once it has handed over, so a clean exit ends nothing by itself: an upgrade that then
+/// works leaves the terminals with the new server, which is restarted for them as for its own.
+#[test]
+fn an_upgrade_that_works_after_the_old_server_exited_cleanly_keeps_its_terminals() {
+    let (mut t, s10, s11) = old_exited_mid_upgrade(ServerEnd::Clean);
+    assert_eq!(t.end_takeover(true), Some(ended(s10, s11)));
+    assert_eq!(t.held(), vec![held(T1, 11, 100), held(T2, 11, 200)]);
+    assert_eq!(
+        t.server_exited(s11, Instant::now(), live, ServerEnd::Crashed)
+            .decision,
+        restart()
+    );
 }

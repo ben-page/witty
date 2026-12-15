@@ -79,7 +79,7 @@ fn a_failed_takeover_gives_the_terminals_back_and_retires_the_new_server() {
     let (mut t, s10, s11) = two_servers();
     assert_eq!(t.begin_takeover(s11), Ok(s10));
     assert_eq!(t.take_terminals(s10, s11).len(), 2);
-    assert_eq!(t.end_takeover(false), Some((s10, s11)));
+    assert_eq!(t.end_takeover(false), Some(ended(s10, s11)));
     assert_eq!(t.takeover(), None);
     assert_eq!(t.held(), vec![held(T1, 10, 100), held(T2, 10, 200)]);
     // A later upgrade pairs with the old server again, never the one that failed.
@@ -93,12 +93,12 @@ fn a_takeover_that_worked_retires_the_old_server() {
     let (mut t, s10, s11) = two_servers();
     assert_eq!(t.begin_takeover(s11), Ok(s10));
     assert_eq!(t.take_terminals(s10, s11).len(), 2);
-    assert_eq!(t.end_takeover(true), Some((s10, s11)));
+    assert_eq!(t.end_takeover(true), Some(ended(s10, s11)));
     assert_eq!(t.end_takeover(true), None, "ended once");
     // A next upgrade, asked before the old server has exited, pairs with the new one.
     let s12 = t.server_started(12, exe(), args(), env(), log());
     assert_eq!(t.begin_takeover(s12), Ok(s11));
-    assert_eq!(t.end_takeover(false), Some((s11, s12)));
+    assert_eq!(t.end_takeover(false), Some(ended(s11, s12)));
 
     // The old server exits: its programs are now the keeper's children, reported to their new owner.
     assert_eq!(
@@ -147,7 +147,7 @@ fn the_old_server_dying_mid_takeover_gives_its_terminals_to_the_new_one() {
             terminal: T2
         }
     );
-    assert_eq!(t.end_takeover(true), Some((s10, s11)));
+    assert_eq!(t.end_takeover(true), Some(ended(s10, s11)));
     assert_eq!(t.held(), vec![held(T1, 11, 100)]);
 }
 
@@ -189,7 +189,7 @@ fn a_failed_takeover_gives_nothing_to_a_server_that_reused_the_old_pid() {
         vec![(T1, 100, &"t1"), (T2, 200, &"t2")],
         "the stranger's terminal was taken"
     );
-    assert_eq!(t.end_takeover(false), Some((s10, s11)));
+    assert_eq!(t.end_takeover(false), Some(ended(s10, s11)));
     assert_eq!(
         t.held(),
         vec![
@@ -242,7 +242,7 @@ fn a_takeover_that_worked_does_not_retire_a_server_that_reused_the_old_pid() {
     );
     let stranger = t.server_started(10, exe(), args(), env(), log());
     t.server_info(stranger, 1, "stranger".into());
-    assert_eq!(t.end_takeover(true), Some((s10, s11)));
+    assert_eq!(t.end_takeover(true), Some(ended(s10, s11)));
     // The upgrade's new server exits; the next server to ask pairs with the stranger, the only one left.
     assert_eq!(
         t.server_exited(s11, now, live, ServerEnd::Crashed).decision,
