@@ -49,6 +49,7 @@ use super::peer::send;
 use crate::listener::ListenPlan;
 use crate::router::Router;
 use crate::router::panics::contained;
+use crate::router::restore::warn_over_the_cap;
 use crate::{Listeners, TakeoverStage, Upgrade};
 
 /// Where the new server's takeover stands.
@@ -279,6 +280,7 @@ impl Router {
     ) -> Result<bool, String> {
         let restored = saved.is_some();
         let layout = saved.unwrap_or_default();
+        warn_over_the_cap(&layout);
         let workspaces: Vec<Option<WorkspaceId>> = layout.workspaces.iter().map(|w| w.id).collect();
         let shown: BTreeSet<WorkspaceId> = layout
             .workspaces
@@ -465,3 +467,6 @@ fn saved_terminals(layout: &SavedLayout) -> Vec<TerminalId> {
     }
     out
 }
+
+#[cfg(test)]
+mod cap_tests;

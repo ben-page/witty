@@ -8,7 +8,7 @@ use jetty_core::{
 use super::restorable_terminals;
 
 /// A tab whose tree is a chain `depth` splits deep: `depth + 1` terminals.
-fn chain(depth: usize) -> SavedTab {
+pub(in crate::router) fn chain(depth: usize) -> SavedTab {
     let mut tree = SavedPane::Leaf(SavedTerminal::default());
     for _ in 0..depth {
         tree = SavedPane::Split {
@@ -26,7 +26,7 @@ fn chain(depth: usize) -> SavedTab {
     }
 }
 
-fn workspace(tabs: Vec<SavedTab>, scratch: bool) -> SavedWorkspace {
+pub(in crate::router) fn workspace(tabs: Vec<SavedTab>, scratch: bool) -> SavedWorkspace {
     SavedWorkspace {
         id: None,
         name: "deep".into(),

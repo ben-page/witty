@@ -35,8 +35,8 @@ use crate::Orphan;
 
 /// Logs each saved workspace of more terminals than a workspace holds: the restore keeps its tabs while they fit and
 /// starts no fresh shell for the rest; a terminal taken over among them goes to "Recovered" (`Model::restore`, core
-/// invariant 7). Core is pure, so the log is here.
-fn warn_over_the_cap(saved: &SavedLayout) {
+/// invariant 7). Core is pure, so the log is here. Both restores call it: a plain start's and an upgrade's.
+pub(in crate::router) fn warn_over_the_cap(saved: &SavedLayout) {
     for sw in &saved.workspaces {
         let terminals = restorable_terminals(sw);
         if terminals > MAX_WORKSPACE_TERMINALS {
@@ -307,7 +307,7 @@ impl Router {
 }
 
 #[cfg(test)]
-mod cap_tests;
+pub(in crate::router) mod cap_tests;
 #[cfg(test)]
 mod ended_tests;
 #[cfg(test)]
