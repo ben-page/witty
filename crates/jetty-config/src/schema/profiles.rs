@@ -35,20 +35,29 @@ impl<'de> Deserialize<'de> for ProfileCwd {
     }
 }
 
+/// Why a `cwd` text is not a profile's working directory.
+#[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
+#[error("invalid cwd {text:?}: expected \"current\", \"~\", \"~/…\" or an absolute path")]
+#[non_exhaustive]
+pub struct ProfileCwdError {
+    /// The text that was refused, unescaped.
+    pub text: String,
+}
+
 /// The loader's rule for a `cwd` text: `"current"` is [`ProfileCwd::Current`]; `"~"`, `"~/…"` or
 /// an absolute path is [`ProfileCwd::Fixed`].
 ///
 /// # Errors
-/// The loader's message for any other text.
-pub fn parse_profile_cwd(text: &str) -> Result<ProfileCwd, String> {
+/// [`ProfileCwdError`] for any other text; its message is the loader's.
+pub fn parse_profile_cwd(text: &str) -> Result<ProfileCwd, ProfileCwdError> {
     if text == "current" {
         Ok(ProfileCwd::Current)
     } else if text == "~" || text.starts_with("~/") || std::path::Path::new(text).is_absolute() {
         Ok(ProfileCwd::Fixed(text.to_owned()))
     } else {
-        Err(format!(
-            "invalid cwd {text:?}: expected \"current\", \"~\", \"~/…\" or an absolute path"
-        ))
+        Err(ProfileCwdError {
+            text: text.to_owned(),
+        })
     }
 }
 

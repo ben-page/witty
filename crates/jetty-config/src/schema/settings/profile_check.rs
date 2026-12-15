@@ -260,14 +260,28 @@ mod tests {
                 "{ok}"
             );
         }
-        let mut first = None;
-        for bad in ["relative/dir", "", "~user"] {
-            let e = parse_profile_cwd(bad).expect_err(bad);
-            assert!(e.contains("invalid cwd"), "{bad}: {e}");
-            first.get_or_insert(e);
+        for (bad, file_text) in [
+            ("relative/dir", "relative/dir"),
+            ("", ""),
+            ("~user", "~user"),
+            ("a\"b\nc", "a\\\"b\\nc"),
+        ] {
+            let Err(crate::ProfileCwdError { text }) = parse_profile_cwd(bad) else {
+                panic!("{bad:?} parsed");
+            };
+            assert_eq!(text, bad);
+            let shown = parse_profile_cwd(bad).unwrap_err().to_string();
+            assert_eq!(
+                shown,
+                format!(
+                    "invalid cwd {bad:?}: expected \"current\", \"~\", \"~/…\" or an absolute path"
+                )
+            );
+            let loader = loader_message_raw(&format!(
+                "[[profiles]]\nname = \"A\"\ncwd = \"{file_text}\"\n"
+            ));
+            assert!(loader.contains(&shown), "{bad:?}: {loader}");
         }
-        let loader = loader_message_raw("[[profiles]]\nname = \"A\"\ncwd = \"relative/dir\"\n");
-        assert!(loader.contains(&first.unwrap()), "{loader}");
     }
 
     fn loader_message_raw(text: &str) -> String {

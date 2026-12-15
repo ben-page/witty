@@ -65,7 +65,7 @@ pub(crate) fn apply_text(
             let words = split_command(text).map_err(|e| e.to_string())?;
             p.command = (!words.is_empty()).then_some(words);
         }
-        ProfileText::Folder => match parse_profile_cwd(text)? {
+        ProfileText::Folder => match parse_profile_cwd(text).map_err(|e| e.to_string())? {
             ProfileCwd::Fixed(path) => p.cwd = ProfileCwd::Fixed(path),
             _ => {
                 return Err(format!(
