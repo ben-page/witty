@@ -1,0 +1,201 @@
+use std::time::{Duration, Instant};
+
+use super::*;
+
+#[test]
+fn open_path_refuses_a_relative_path() {
+    let err = XdgDesktop.open_path(Path::new("-x")).unwrap_err();
+    assert_eq!(err.kind(), io::ErrorKind::InvalidInput);
+}
+
+#[test]
+fn file_type_refuses_a_relative_path() {
+    // `-x` would be an option to xdg-mime: refused before anything runs.
+    assert_eq!(XdgDesktop.file_type(Path::new("-x")), None);
+    // The crate's own manifest is there (tests run in the crate's folder), yet relative.
+    assert_eq!(XdgDesktop.file_type(Path::new("Cargo.toml")), None);
+}
+
+#[test]
+fn file_type_answers_are_plain_mime_types() {
+    assert_eq!(
+        filetype_answer(b"text/plain\n").as_deref(),
+        Some("text/plain")
+    );
+    assert_eq!(
+        filetype_answer(b"Text/X-ShellScript\n").as_deref(),
+        Some("text/x-shellscript")
+    );
+    for bad in [&b""[..], b"text/plain; charset=x\n", b"\xff/x", b"a/b c"] {
+        assert_eq!(filetype_answer(bad), None, "{bad:?}");
+    }
+}
+
+#[test]
+fn a_slow_command_is_cut_off_at_the_deadline() {
+    let started = Instant::now();
+    assert_eq!(
+        bounded_stdout(Command::new("sleep").arg("5"), XDG_MIME_TIMEOUT),
+        None
+    );
+    assert!(
+        started.elapsed() < XDG_MIME_TIMEOUT + Duration::from_millis(1500),
+        "{:?}",
+        started.elapsed()
+    );
+}
+
+#[test]
+fn a_quick_command_answers() {
+    assert_eq!(
+        bounded_stdout(
+            Command::new("printf").arg("text/plain\\n"),
+            XDG_MIME_TIMEOUT
+        )
+        .as_deref(),
+        Some(&b"text/plain\n"[..])
+    );
+    assert_eq!(
+        bounded_stdout(&mut Command::new("false"), XDG_MIME_TIMEOUT),
+        None
+    );
+    assert_eq!(
+        bounded_stdout(&mut Command::new("/nonexistent/jetty-x"), XDG_MIME_TIMEOUT),
+        None
+    );
+}
+
+#[test]
+fn spawn_detached_refuses_no_program() {
+    let err = XdgDesktop.spawn_detached(&[]).unwrap_err();
+    assert_eq!(err.kind(), io::ErrorKind::InvalidInput);
+}
+
+#[test]
+fn desktop_ids_are_one_file_name() {
+    assert!(is_desktop_id("org.kde.kate.desktop"));
+    for id in ["", "kate", "../x.desktop", "a/b.desktop", ".hidden.desktop"] {
+        assert!(!is_desktop_id(id), "{id:?}");
+    }
+}
+
+#[test]
+fn the_name_comes_from_the_desktop_entry_group() {
+    let text = "[Desktop Entry]\nType=Application\nName[de]=Kate DE\nName=Kate\nName=Other\n\
+                    \n[Desktop Action new]\nName=New Window\n";
+    assert_eq!(desktop_entry_name(text).as_deref(), Some("Kate"));
+}
+
+#[test]
+fn a_name_in_another_group_does_not_count() {
+    let text = "[Desktop Action x]\nName=Nope\n[Desktop Entry]\nExec=x\n";
+    assert_eq!(desktop_entry_name(text), None);
+    assert_eq!(desktop_entry_name(""), None);
+    assert_eq!(desktop_entry_name("[Desktop Entry]\nName=\n"), None);
+}
+
+#[test]
+fn name_values_keep_inner_spaces() {
+    let text = "# c\n[Desktop Entry]\nName = Text Editor \n";
+    // `Name =` with spaces around the equals is not the key `Name=`; the strict form is what desktops write.
+    assert_eq!(desktop_entry_name(text), None);
+    assert_eq!(
+        desktop_entry_name("[Desktop Entry]\nName= Text Editor \n").as_deref(),
+        Some("Text Editor")
+    );
+}
+
+#[test]
+fn applications_dirs_follow_the_xdg_defaults() {
+    let home = Some(PathBuf::from("/home/u"));
+    assert_eq!(
+        applications_dirs(None, None, home.clone()),
+        [
+            "/home/u/.local/share/applications",
+            "/usr/local/share/applications",
+            "/usr/share/applications"
+        ]
+        .map(PathBuf::from)
+    );
+    assert_eq!(
+        applications_dirs(Some("/d".into()), Some("/a:rel:/b".into()), home),
+        ["/d/applications", "/a/applications", "/b/applications"].map(PathBuf::from)
+    );
+}
+
+/// Whether process `pid` is gone or a zombie, within a second.
+fn ends_soon(pid: &str) -> bool {
+    let stat = format!("/proc/{pid}/stat");
+    let started = Instant::now();
+    while started.elapsed() < Duration::from_secs(1) {
+        match std::fs::read_to_string(&stat) {
+            Err(_) => return true,
+            Ok(text)
+                if text
+                    .rsplit(") ")
+                    .next()
+                    .is_some_and(|rest| rest.starts_with('Z')) =>
+            {
+                return true;
+            }
+            Ok(_) => std::thread::sleep(Duration::from_millis(10)),
+        }
+    }
+    false
+}
+
+#[test]
+fn a_child_left_running_past_the_deadline_is_killed_with_its_group() {
+    let dir = tempfile::tempdir().unwrap();
+    let pid_file = dir.path().join("pid");
+    let started = Instant::now();
+    let out = bounded_stdout(
+        Command::new("sh")
+            .arg("-c")
+            .arg("sleep 30 & echo $! > \"$1\"; wait")
+            .arg("sh")
+            .arg(&pid_file),
+        Duration::from_millis(300),
+    );
+    assert_eq!(out, None);
+    assert!(
+        started.elapsed() < Duration::from_secs(2),
+        "{:?}",
+        started.elapsed()
+    );
+    let grandchild = std::fs::read_to_string(&pid_file).unwrap();
+    assert!(
+        ends_soon(grandchild.trim()),
+        "the shell's sleep outlived the deadline"
+    );
+}
+
+#[test]
+fn a_background_child_holding_the_output_open_does_not_hold_the_answer() {
+    // The command exits at once, but a background child keeps its standard output open: the answer is what
+    // was written by the deadline, not a read that waits for the child.
+    let started = Instant::now();
+    let out = bounded_stdout(
+        Command::new("sh").arg("-c").arg("echo hi; sleep 30 &"),
+        Duration::from_millis(300),
+    );
+    assert_eq!(out.as_deref(), Some(&b"hi\n"[..]));
+    assert!(
+        started.elapsed() < Duration::from_secs(2),
+        "{:?}",
+        started.elapsed()
+    );
+}
+
+#[test]
+fn editor_vars_come_from_env_output() {
+    let vars = editor_vars(b"Welcome!\nVISUAL=nvim\nPATH=/bin\nEDITOR=vi -e\n");
+    assert_eq!(
+        (vars.visual.as_deref(), vars.editor.as_deref()),
+        (Some("nvim"), Some("vi -e"))
+    );
+    // Unset or empty is none; the last line of a name wins (an rc's greeting comes first).
+    let vars = editor_vars(b"EDITOR=\nVISUAL=a\nVISUAL=b\nMY_VISUAL=c\n");
+    assert_eq!((vars.visual.as_deref(), vars.editor), (Some("b"), None));
+    assert_eq!(editor_vars(b""), ShellEditor::default());
+}
