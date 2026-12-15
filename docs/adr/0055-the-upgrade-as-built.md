@@ -381,7 +381,7 @@ A new build keeps reading what an older build writes; each item changes only by 
   closing the channel after `Ready` counts as its `Released` if its process exits within `OLD_EXIT_WAIT`." Added there
   the item on the old server stopping or aborting, and in "The fallback steps as shipped", step 4, "the old server's
   `Abort`". Consequences, added: its tests. Why: a stop of the old server between the new one's `Ready` and its
-  handling looked like a crash to the new server, which took over, so a server ran on after the user quit.
+  handling looked like a crash to the new server, which took over, so a server ran on after the stop.
 - 2026-12-15 (#604). Decision, "How the servers meet", the item on what the old server holds, added: the sentence on an
   orphan. The item after it, replaced: "once is judged by when it ended, ADR-0052), then the held commands are
   replayed", "On `Ready` the held commands and exits are dropped: the windows relaunch, and the new server closes a

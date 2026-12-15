@@ -154,7 +154,7 @@ impl Router {
                     return self.stop_for_restart();
                 }
                 if !self.keep_stop() {
-                    self.abort_incoming("this server was asked to stop");
+                    self.abort_incoming("the new server was asked to stop");
                     return Turn::Aborted;
                 }
             }
@@ -228,7 +228,7 @@ impl Router {
     /// what it held is not served: nothing is written or started on the way out), then every terminal ends, the
     /// layouts kept (`end_for_restart`), and the router exits.
     pub(super) fn stop_for_restart(&mut self) -> Turn {
-        self.abort_takeover_for_stop("this server was asked to stop");
+        self.abort_takeover_for_stop("the old server was asked to stop");
         tracing::info!("shutdown requested; ending everything, keeping the layouts");
         let fx = self.end_for_restart();
         self.apply(fx);

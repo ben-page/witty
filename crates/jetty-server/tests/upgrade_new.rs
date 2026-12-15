@@ -893,7 +893,7 @@ fn an_older_server_that_exits_after_ready_without_released_counts_as_released() 
 }
 
 /// An older server that was stopped says `Abort` as it goes: the new one, though it said `Ready` and the older
-/// process is gone, does not take over, so no server runs on after the user quit (#671).
+/// process is gone, does not take over, so no server runs on after the stop (#671).
 #[test]
 fn an_older_server_that_says_abort_after_ready_is_not_taken_over_from() {
     let mut old = Old::start();
@@ -988,7 +988,10 @@ fn a_stop_during_the_takeover_aborts_it() {
     peer.expect_hello();
     drop(server);
     let reason = peer.abort();
-    assert!(reason.contains("stop"), "{reason}");
+    assert!(
+        reason.contains("the new server was asked to stop"),
+        "{reason}"
+    );
     assert!(!keeper.result().0);
 }
 

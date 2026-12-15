@@ -43,7 +43,7 @@ fn stop(h: &mut RouterHarness) -> Turn {
 }
 
 /// A stop says `Abort` before it shuts the channel down: a new server that has said `Ready` would otherwise take the
-/// closed channel and this process's exit for a lost `Released`, and serve on after the user quit.
+/// closed channel and this process's exit for a lost `Released`, and serve on after the stop.
 #[test]
 fn a_stop_says_abort_before_the_channel_closes() {
     let (mut h, theirs) = handing_over();
@@ -52,7 +52,7 @@ fn a_stop_says_abort_before_the_channel_closes() {
 
     let heard = heard(&theirs);
     assert!(
-        matches!(&heard[..], [Said::Abort { reason }] if reason.as_str().contains("asked to stop")),
+        matches!(&heard[..], [Said::Abort { reason }] if reason.as_str() == "the old server was asked to stop"),
         "{heard:?}"
     );
 }
