@@ -27,7 +27,7 @@ use jetty_render::FontFamilies;
 
 use super::link_worker::LinkWorker;
 use super::{
-    ClientApp, Dialog, ProfileState, RenderChanges, ScratchUi, Server, ShotState, empty_window,
+    ClientApp, ProfileState, RenderChanges, ScratchUi, Server, ShotState, empty_window,
     load_bindings, raise, toggle_only, windows, workspaces,
 };
 use crate::chrome;
@@ -239,12 +239,7 @@ impl ClientApp {
     /// dialog open. For the benches: not API.
     #[doc(hidden)]
     pub fn headless_font_families(&mut self, fonts: FontFamilies) -> bool {
-        if let Some(Dialog::Settings(d)) = self.dialog.as_mut() {
-            d.fonts = fonts;
-            true
-        } else {
-            false
-        }
+        self.give_font_families(fonts)
     }
 
     /// Waits up to `limit` for the system's fonts (started by
@@ -401,7 +396,7 @@ mod tests {
         assert!(!app.headless_font_families(fonts.clone()), "no dialog open");
         app.headless_run(Command::OpenSettings);
         assert!(app.headless_font_families(fonts.clone()));
-        let Some(Dialog::Settings(d)) = app.dialog.as_mut() else {
+        let Some(crate::app::Dialog::Settings(d)) = app.dialog.as_mut() else {
             panic!("the settings dialog is open");
         };
         assert_eq!(d.fonts, fonts);

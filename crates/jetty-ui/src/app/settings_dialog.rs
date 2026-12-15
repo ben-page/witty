@@ -223,6 +223,19 @@ impl ClientApp {
         }
     }
 
+    /// Gives the open settings dialog `fonts` as its font list (the window
+    /// reads it from its renderer once the dialog opens,
+    /// `apply_render_changes`). True when a settings dialog is open and took
+    /// them.
+    pub(super) fn give_font_families(&mut self, fonts: FontFamilies) -> bool {
+        if let Some(Dialog::Settings(d)) = self.dialog.as_mut() {
+            d.fonts = fonts;
+            true
+        } else {
+            false
+        }
+    }
+
     /// Shows the open settings dialog for one frame and carries out what the
     /// user did: an edit previews; Save writes the draft; Cancel puts the
     /// window back and closes, asking first when there are edits or a text

@@ -105,9 +105,9 @@ impl ClientApp {
             self.cell_px = res.shared.cell_size();
             self.mirror.invalidate_layout();
         }
-        if font_list && let Some(Dialog::Settings(d)) = self.dialog.as_mut() {
+        if font_list {
             // The font database in memory: no file I/O.
-            d.fonts = res.shared.font_families();
+            self.give_font_families(res.shared.font_families());
         }
     }
 }
