@@ -263,11 +263,9 @@ impl GitProvider {
     /// git. `Ok(None)`: not a repository. `Err`: git or the filesystem could
     /// not tell (the discovery stays cached).
     fn discover(&mut self, cwd: &str) -> Result<Option<(Discovery, HeadRef)>, ContextRetry> {
-        let key = self
-            .discoveries
-            .get(cwd)
-            .map_or(cwd, |c| c.discovery.common_dir.as_str())
-            .to_owned();
+        // The back-off is the folder's own: another folder's failure or answer
+        // says nothing about this one, even in the same repo.
+        let key = cwd.to_owned();
         if let Some(hit) = self.cache_hit(&key, cwd)? {
             return Ok(Some(hit));
         }
@@ -453,16 +451,15 @@ impl ContextProvider for GitProvider {
         let Some((d, head)) = self.discover(cwd)? else {
             return Ok(None);
         };
-        let branch = self.branch(cwd, &d.common_dir, head)?;
+        let branch = self.branch(cwd, cwd, head)?;
         let (git_dir, common_dir) = (d.git_dir.clone(), d.common_dir.clone());
-        let files = self.probe(&d.common_dir, &d.git_dir, move || {
-            watch_files(&git_dir, &common_dir)
-        })?;
-        // A full answer ends the repo's run of failures, so a later stall
+        let files = self.probe(cwd, &d.git_dir, move || watch_files(&git_dir, &common_dir))?;
+        // A full answer ends the folder's run of failures, so a later stall
         // backs off from the start, not doubled. It comes after any git run
         // (reftable's placeholder), so a git back-off is never undone before
-        // git has answered: every failure above returns early.
-        self.runner.succeeded(&d.common_dir);
+        // git has answered: every failure above returns early. Only this
+        // folder's: another folder of the repo keeps its own.
+        self.runner.succeeded(cwd);
         let fact = ContextFact::Git(GitContext {
             repo: RepoId::new(d.common_dir.clone()),
             repo_name: repo_name(&d.common_dir),

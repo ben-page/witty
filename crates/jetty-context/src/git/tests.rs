@@ -129,11 +129,15 @@ fn a_stuck_head_read_keeps_a_cached_folder_unknown() {
         "a stuck HEAD read is unknown: not `Ok(None)`, not a git run"
     );
     assert_eq!(
-        p.runner.retry_after(&common_dir),
+        p.runner.retry_after(&d),
         BACKOFF_START,
-        "backs off on the common dir"
+        "backs off on the folder: the failure is its own evidence"
     );
-    assert_eq!(p.runner.retry_after(&d), Duration::ZERO);
+    assert_eq!(
+        p.runner.retry_after(&common_dir),
+        Duration::ZERO,
+        "not on the common dir: the repo's other folders keep running git"
+    );
     assert!(p.discoveries.contains_key(&d), "the discovery stays cached");
     drop(gate);
     assert!(
@@ -202,7 +206,6 @@ fn fill_the_prober(p: &mut GitProvider) -> Vec<crossbeam_channel::Sender<()>> {
 #[test]
 fn a_full_prober_does_not_grow_a_healthy_folders_back_off() {
     let (_cwd, _git, d, git_dir) = cached_folder_dirs();
-    let common_dir = format!("{git_dir}/common");
     let mut p = stuck_provider();
     seed_cache(&mut p, &d, &git_dir);
     let mut gates = fill_the_prober(&mut p);
@@ -216,9 +219,9 @@ fn a_full_prober_does_not_grow_a_healthy_folders_back_off() {
         "a second refusal asks at the start value, not at double"
     );
     assert_eq!(
-        p.runner.retry_after(&common_dir),
+        p.runner.retry_after(&d),
         Duration::ZERO,
-        "a full prober says nothing about the folder: no back-off"
+        "a full prober says nothing about the folder: no back-off on the folder, its key"
     );
     drop(gates.pop());
     let deadline = Instant::now() + WAIT;

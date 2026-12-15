@@ -6,7 +6,7 @@
 //! and a hard timeout after which the child is killed, and reaped at once or by
 //! a reaper thread ([`Reaper`]). The spawn itself runs as a probe on the
 //! program, so a `PATH` search or an exec that hangs is abandoned. Failures
-//! suspend spawning per key with a doubling back-off, a missing `git` turns
+//! suspend spawning per folder with a doubling back-off, a missing `git` turns
 //! spawning off until the recheck time, and a spawn that gave no answer or a
 //! full reaper holds spawning for the first back-off.
 
@@ -40,6 +40,8 @@ const FIXED_ENV: [(&str, &str); 4] = [
 ];
 
 /// Most keys with a back-off held at once; past it, expired ones are dropped.
+/// The keys are folders, so the count is bounded by the folders terminals sit
+/// in.
 const MAX_BACKOFF_KEYS: usize = 256;
 
 /// What one `git rev-parse` run gave.
@@ -133,7 +135,8 @@ impl GitRunner {
     }
 
     /// Runs `git … -C <cwd> rev-parse <args>`. `key` names the back-off
-    /// bucket (a repo's common dir, else the folder). The spawn runs as a probe
+    /// bucket: the folder, never its repo, so one folder's failure or answer
+    /// leaves the repo's other folders alone. The spawn runs as a probe
     /// on the program through `prober`: the `PATH` search and the exec can hang
     /// on a dead mount.
     pub(crate) fn run(

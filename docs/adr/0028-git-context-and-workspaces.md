@@ -82,9 +82,10 @@ on 2026-12-07.
   - **One child at a time.** The single context thread runs providers one after another, with no pool. Only killed
     children that have not exited outlive a run, on reaper threads.
   - **Back-off.** A timeout, a death by signal, an exit code other than 0 or 128, or unparsable output suspends
-    spawning for the folder's last known common dir (else the folder) for 5 s, doubling per consecutive failure up to
-    300 s; a success resets it. A cached discovery is still used meanwhile. "Not a repository" (exit 128 with fewer
-    than four lines) is an answer, not a failure.
+    spawning for the folder for 5 s, doubling per consecutive failure up to 300 s; the folder's own answer resets it.
+    The back-off is per folder, never per repo: one folder's failure leaves the repo's other folders running `git`,
+    and their answers leave its back-off running. A cached discovery is still used meanwhile. "Not a repository"
+    (exit 128 with fewer than four lines) is an answer, not a failure.
   - **`git` missing.** A spawn error `NotFound` or `PermissionDenied` turns spawning off for 60 s and logs one `info`
     line per server life. There is no context and no user notice.
 - **One context thread (D2).** The adapter crate `jetty-context` holds `GitProvider` and the context host: one thread,
@@ -294,3 +295,15 @@ on 2026-12-07.
   Why: refusal by path only meant K paths on one dead mount cost K deadlines, each in both probers, and the two
   probers' separate caps allowed 32 abandoned threads. The mount rule makes a dead mount cost one deadline; the
   shared guard makes it cost one in both probers, under one cap of 16.
+
+- 2026-12-15 (#609): in Decision, the defensive wrapper's "Back-off" is kept per folder. Replaced:
+
+  > suspends
+  > spawning for the folder's last known common dir (else the folder) for 5 s, doubling per consecutive failure up to
+  > 300 s; a success resets it.
+
+  Why: the back-off answers "may this lookup run `git` again?", and the evidence is the folder's own. Keyed by the
+  common dir, one folder's failure (its own dead mount, a folder `git` cannot enter) suspended `git` for the repo's
+  other folders, and another folder's full answer cleared the failing folder's back-off, so it ran `git` again at
+  once; an undiscovered folder ignored its repo's back-off anyway. The cost: a fault in `git` itself costs one run
+  (at most 2 s) per folder per back-off step, bounded by the folders terminals sit in.
