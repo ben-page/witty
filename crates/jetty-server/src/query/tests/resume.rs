@@ -185,6 +185,42 @@ fn a_resume_point_on_a_screen_left_answers_gone() {
 }
 
 #[test]
+fn a_resume_point_evicted_on_a_screen_left_answers_gone() {
+    let mut state = with_history(2000);
+    let mut q = search(
+        "needle",
+        SearchFrom::Edge(ScreenView::Primary),
+        Direction::Backward,
+    );
+    assert_eq!(q.prepare(), None);
+    assert_eq!(step(&mut q, &state), None);
+    flood(&mut state, 600);
+    feed(&mut state, b"\x1b[?1049h");
+    assert_eq!(
+        step(&mut q, &state),
+        Some(Answer::Search(SearchOutcome::Gone))
+    );
+}
+
+#[test]
+fn a_forward_search_never_restarts_on_the_other_screen() {
+    let mut state = with_history(2000);
+    let mut q = search(
+        "needle",
+        SearchFrom::Edge(ScreenView::Primary),
+        Direction::Forward,
+    );
+    assert_eq!(q.prepare(), None);
+    assert_eq!(step(&mut q, &state), None);
+    flood(&mut state, 600);
+    feed(&mut state, b"\x1b[?1049h");
+    assert_eq!(
+        step(&mut q, &state),
+        Some(Answer::Search(SearchOutcome::Gone))
+    );
+}
+
+#[test]
 fn a_flood_ends_the_search_after_the_restart_cap() {
     let mut state = with_history(2000);
     let mut q = search(
