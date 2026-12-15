@@ -12,18 +12,23 @@ const PROFILES: &str = "profiles";
 /// dialog, so it applies whatever becomes of the dialog that saved; the
 /// answer comes with the file's reads ([`jetty_config::FileRead::Saved`]).
 pub(crate) struct PendingSave {
-    /// The edits the Save handed to the file: the keys a failure with no
-    /// file read after it (the writer stopped) puts back
-    /// ([`SettingsState::without_save`]).
+    /// The edits the Save handed to the file: the keys a reload holds
+    /// while [`Self::kept`], and the keys a failure with no file read after
+    /// it (the writer stopped) puts back ([`SettingsState::without_save`]).
     edits: Vec<SettingEdit>,
     /// The saving dialog's base, the settings from before the Save: the
-    /// values its keys go back to.
+    /// values its keys go back to when no read of the file applied since.
     base: Settings,
-    /// Whether a read of the file applied while the Save was pending
-    /// ([`SettingsState::reload`]): the window then shows the file, which
-    /// a failure leaves as it is. Reads come from the writer thread, in
-    /// order, so one that applied was made before the Save's write.
-    read_applied: bool,
+    /// Whether the saving dialog closed with its preview kept
+    /// ([`SettingsState::keep_preview`]): the window's values then hold the
+    /// Save's, and a reload keeps each of its keys at the window's value.
+    /// Reads come from the writer thread, in order, so a read that applies
+    /// while the Save is pending was made before the Save's write.
+    kept: bool,
+    /// The file as the last read applied while the Save was pending read
+    /// it, before anything was held ([`SettingsState::reload`]): the values
+    /// the Save's keys go back to after a failure with no read after it.
+    last_read: Option<Settings>,
     /// The window's font size when the saving dialog opened (it may have
     /// been zoomed), put back after a failure with that dialog gone.
     opened_font_px: f32,
@@ -34,9 +39,23 @@ pub(crate) struct PendingSave {
 }
 
 impl PendingSave {
-    /// Notes that a read of the file applied while this Save was pending.
-    pub(super) fn mark_read_applied(&mut self) {
-        self.read_applied = true;
+    /// Notes that the saving dialog closed with its preview kept.
+    pub(super) fn mark_kept(&mut self) {
+        self.kept = true;
+    }
+
+    /// A read of the file applied while this Save was pending: `read` as
+    /// read, `held` as the window keeps it, over `shown`, the window's
+    /// values before it. Once the saving dialog closed with its preview
+    /// kept, each of the Save's keys in `held` keeps its value in `shown`:
+    /// the file still has the value from before the Save.
+    pub(super) fn on_read(&mut self, read: Settings, held: &mut Settings, shown: &Settings) {
+        if self.kept {
+            for edit in &self.edits {
+                put_back(held, shown, edit);
+            }
+        }
+        self.last_read = Some(read);
     }
 
     /// The font size the saving dialog opened with, following the file's
@@ -72,7 +91,8 @@ impl SettingsState {
         self.pending_save = Some(PendingSave {
             edits,
             base,
-            read_applied: false,
+            kept: false,
+            last_read: None,
             opened_font_px,
             saved_font_px: self.font_px,
         });
@@ -92,18 +112,16 @@ impl SettingsState {
 
     /// The settings to put back after `save` failed with no file read after
     /// it (the writer stopped): the file's values as the window keeps them,
-    /// with each key the Save named set back to its base's value: a
-    /// catalogue key, an action's `[keys]` override, the profile list.
-    /// When a read of the file applied while the Save was pending, the
-    /// window already shows the file, and nothing is set back. A menu choice
-    /// of a key the Save did not name stays; a choice of one of its keys goes
-    /// back to the base's value with it.
+    /// with each key the Save named set back to its value in the last read
+    /// of the file applied while the Save was pending, or with none to its
+    /// base's value: a catalogue key, an action's `[keys]` override, the
+    /// profile list. A menu choice of a key the Save did not name stays; a
+    /// choice of one of its keys goes back with it.
     pub(crate) fn without_save(&self, save: &PendingSave) -> Settings {
         let mut s = self.file.clone();
-        if !save.read_applied {
-            for edit in &save.edits {
-                put_back(&mut s, &save.base, edit);
-            }
+        let from = save.last_read.as_ref().unwrap_or(&save.base);
+        for edit in &save.edits {
+            put_back(&mut s, from, edit);
         }
         s
     }

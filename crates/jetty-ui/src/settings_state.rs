@@ -246,8 +246,10 @@ impl SettingsState {
 
     /// One good read of the file. A value whose write is pending keeps the
     /// window's (a menu's tab choice included), as does the panel's width
-    /// while its edge is `dragging`. A pending Save notes that a read
-    /// applied ([`Self::without_save`]). The result is
+    /// while its edge is `dragging`. While a Save is pending, it notes the
+    /// read ([`Self::without_save`]), and once its dialog closed with the
+    /// preview kept, each of the Save's keys keeps the window's value: the
+    /// read was made before the Save's write. The result is
     /// the file's values from now on. With the settings dialog open,
     /// `preview` gets them (the draft's new base) and gives the preview to
     /// show over them; with none (it returns `None`), they are shown. The
@@ -261,9 +263,11 @@ impl SettingsState {
         let port = self.port.as_deref();
         let pending =
             |key: &str| (dragging && key == PANEL_WIDTH) || port.is_some_and(|p| p.is_pending(key));
-        let held = hold_pending(new, &self.file, pending);
-        if let Some(save) = &mut self.pending_save {
-            save.mark_read_applied();
+        // A copy only while a Save is pending: a reload is rare.
+        let read = self.pending_save.as_ref().map(|_| new.clone());
+        let mut held = hold_pending(new, &self.file, pending);
+        if let (Some(save), Some(read)) = (&mut self.pending_save, read) {
+            save.on_read(read, &mut held, &self.file);
         }
         let file_before = std::mem::replace(&mut self.file, held);
         let shown = if let Some(p) = preview(&self.file) {
@@ -312,10 +316,14 @@ impl SettingsState {
 
     /// The settings dialog closed with its preview kept (its Save is pending
     /// or answered): the preview stays, as the window's file values until
-    /// the next read of the file.
+    /// the next read of the file; a pending Save's keys stay until its
+    /// answer ([`Self::reload`]).
     pub(crate) fn keep_preview(&mut self) {
         if let Some(p) = self.preview.take() {
             self.file = p;
+        }
+        if let Some(save) = &mut self.pending_save {
+            save.mark_kept();
         }
     }
 }

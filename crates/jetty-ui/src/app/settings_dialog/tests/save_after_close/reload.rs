@@ -184,3 +184,108 @@ fn a_failed_save_after_the_dialog_closed_keeps_a_zoom_made_since() {
     );
     assert_eq!(*app.settings.get(), Settings::default());
 }
+
+/// A Save of [`SAVED_SCHEME`] pending with its dialog gone, then a reload of
+/// `file` read before the Save's write: returns the port the answer comes on.
+fn save_then_reload(app: &mut ClientApp, file: Settings) -> TestPort {
+    open(app);
+    set(app, "colors.scheme", SettingValue::Str(SAVED_SCHEME.into()));
+    app.preview_settings();
+    let tx = pending_save(app);
+    cancel_saving(app);
+    app.reload_file(file);
+    settings_frame(app);
+    tx
+}
+
+#[test]
+fn a_reload_read_before_the_save_shows_the_saved_values() {
+    // #462: the reload was read before the Save's write, so the file has
+    // the scheme from before it; the window keeps the Save's scheme and
+    // takes the reload's other values.
+    let mut app = ClientApp::for_test();
+    let tx = save_then_reload(&mut app, edited_file());
+    assert!(app.settings.is_saving());
+    assert_eq!(app.settings.get().colors.name(), SAVED_SCHEME);
+    assert_eq!(app.settings.tab_style(), TabStyle::Scroll, "the reload's");
+    // The Save is written: the window shows the file as read back.
+    let mut file = edited_file();
+    file.colors = jetty_config::scheme(SAVED_SCHEME).expect("scheme");
+    file.scrollback_lines = 4321;
+    tx.send(written(Loaded::new(file.clone(), Vec::new())));
+    settings_frame(&mut app);
+    assert!(!app.settings.is_saving());
+    assert_eq!(*app.settings.get(), file, "the written file");
+}
+
+/// The file after an outside edit of the Save's own key: scrolling tabs and
+/// a scheme neither the Save's nor the one from before it.
+fn edited_scheme_file() -> Settings {
+    let mut s = edited_file();
+    s.colors = jetty_config::scheme("gruvbox-dark").expect("scheme");
+    s
+}
+
+#[test]
+fn a_stopped_writer_after_a_held_reload_shows_the_last_read() {
+    // The reload held the Save's scheme; the writer stops with no read
+    // after it. The Save's key goes back to the last read's value, not
+    // the value from before the Save.
+    let mut app = ClientApp::for_test();
+    let _tx = save_then_reload(&mut app, edited_scheme_file());
+    assert_eq!(app.settings.get().colors.name(), SAVED_SCHEME, "held");
+    hang_up(&mut app);
+    settings_frame(&mut app);
+    assert!(!app.settings.is_saving());
+    assert_eq!(
+        notice_text(&app).as_deref(),
+        Some(super::super::save::WRITER_STOPPED)
+    );
+    assert_eq!(*app.settings.get(), edited_scheme_file(), "the last read");
+}
+
+#[test]
+fn a_failed_save_after_a_held_reload_shows_the_file_read_after_it() {
+    // The reload held the Save's scheme; the write fails, and the file as
+    // read after it applies over the held values.
+    let mut app = ClientApp::for_test();
+    let tx = save_then_reload(&mut app, edited_scheme_file());
+    assert_eq!(app.settings.get().colors.name(), SAVED_SCHEME, "held");
+    let mut after = edited_scheme_file();
+    after.scrollback_lines = 4321;
+    tx.send(failed(write_error(), after.clone()));
+    settings_frame(&mut app);
+    assert!(!app.settings.is_saving());
+    assert_eq!(*app.settings.get(), after, "the file as read after it");
+}
+
+#[test]
+fn a_reload_with_the_saving_dialog_open_rebases_its_draft() {
+    // The dialog that saved is still open: nothing is held. The draft's
+    // base takes the reload's values, its preview shows over them, and
+    // once it closes a stopped writer leaves the last read.
+    let mut app = ClientApp::for_test();
+    open(&mut app);
+    set(
+        &mut app,
+        "colors.scheme",
+        SettingValue::Str(SAVED_SCHEME.into()),
+    );
+    app.preview_settings();
+    let _tx = pending_save(&mut app);
+    app.reload_file(edited_scheme_file());
+    settings_frame(&mut app);
+    assert!(app.settings.is_saving());
+    assert_eq!(
+        the_dialog(&mut app).draft.base(),
+        &edited_scheme_file(),
+        "the reload's values"
+    );
+    assert_eq!(app.settings.get().colors.name(), SAVED_SCHEME, "previewed");
+    assert_eq!(app.settings.tab_style(), TabStyle::Scroll);
+    cancel_saving(&mut app);
+    hang_up(&mut app);
+    settings_frame(&mut app);
+    assert!(!app.settings.is_saving());
+    assert_eq!(*app.settings.get(), edited_scheme_file(), "the last read");
+}
