@@ -10,6 +10,9 @@ use rustix::process::{Signal, getpid, getppid, set_parent_process_death_signal};
 /// Makes the child `cmd` starts receive `SIGKILL` when its parent ends, so a crash or a kill of the parent
 /// orphans nothing.
 ///
+/// The parent's pid is read when this function is called, so call it in the process that will spawn: a `Command`
+/// prepared before a fork and spawned after it fails with `ESRCH`.
+///
 /// The hook runs in the child before `exec`. If the parent has already ended by then, the spawn fails (`ESRCH`)
 /// rather than leaving an orphan, because the kernel only signals a parent that dies after the setting.
 ///
@@ -132,7 +135,7 @@ mod tests {
         let gone = {
             let mut fds = [PollFd::new(&pidfd, PollFlags::IN)];
             let timeout = Timespec {
-                tv_sec: i64::try_from(Duration::from_secs(5).as_secs()).unwrap(),
+                tv_sec: 5,
                 tv_nsec: 0,
             };
             poll(&mut fds, Some(&timeout)).unwrap() == 1
