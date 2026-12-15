@@ -6,6 +6,7 @@
 //! in the library.
 
 use std::io::{BufWriter, Write};
+use std::os::unix::fs::PermissionsExt as _;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::Arc;
@@ -120,8 +121,10 @@ struct CompareArgs {
     refresh_hz: Option<f64>,
     /// Exit with code 1, printing every reason, if p50(B) − p50(A) exceeds
     /// one frame (medians rank timeouts as slowest), if more than 5% of either
-    /// terminal's samples timed out, or if either looks implausible: p50
-    /// outside (0, 3 frames], or spread (p95 − min) under half a frame.
+    /// terminal's samples timed out, if the capture dropped frames worth more
+    /// than 5% of either terminal's sample count, or if either looks
+    /// implausible: p50 outside (0, 3 frames], or spread (p95 − min) under
+    /// half a frame.
     #[arg(long)]
     gate: bool,
     /// The Alacritty binary to measure, in place of the `alacritty` preset's
@@ -189,8 +192,8 @@ impl Devices {
     /// Opens capture first (so the share dialog appears before any target
     /// window takes focus), then installs the handler for Ctrl-C, SIGTERM and
     /// SIGHUP (ctrlc's `termination` feature), then creates the keyboard. A
-    /// signal during the dialog still ends the process the default way;
-    /// nothing needs cleaning up yet.
+    /// signal during the dialog still ends the process the default way, so
+    /// nothing that needs cleaning up (the CSV's temp file) exists yet.
     fn open(cancel: &Arc<AtomicBool>) -> anyhow::Result<Self> {
         let capture = PortalCapture::open().context("opening the screencast")?;
         if let Some(warning) = capture.restore_token_error() {
@@ -234,14 +237,17 @@ fn run(args: &RunArgs) -> anyhow::Result<ExitCode> {
         (None, None) => anyhow::bail!("give --target or --cmd"),
     };
     target.check()?;
-    // The CSV's temp file is made now, so a bad path fails before the dialog and the run's samples are never lost to
-    // it. It replaces the CSV only at the end; an error or a cancel drops it, and an existing CSV stays as it was.
-    let csv = args.csv.as_deref().map(csv_temp_file).transpose()?;
+    if let Some(path) = &args.csv {
+        check_csv_path(path)?;
+    }
     print_identity(&target);
     note_rounding("--samples", args.samples);
 
     let cancel = Arc::new(AtomicBool::new(false));
     let mut devices = Devices::open(&cancel)?;
+    // Made now, with the handler installed: a signal then cancels the run and drops the file. It replaces the CSV
+    // only at the end; an error or a cancel leaves an existing CSV as it was.
+    let csv = args.csv.as_deref().map(csv_temp_file).transpose()?;
     let echo_off = hold_echo_off();
     let launches = Launches::default();
     let result = measure::run(
@@ -265,15 +271,8 @@ fn run(args: &RunArgs) -> anyhow::Result<ExitCode> {
         &jetty_latency_probe::summarize(&result.samples),
         result.evicted,
     );
-    if let (Some(path), Some(mut temp)) = (&args.csv, csv) {
-        let mut out = BufWriter::new(temp.as_file_mut());
-        write_csv(&mut out, &result.samples)
-            .and_then(|()| out.flush())
-            .with_context(|| format!("writing {}", path.display()))?;
-        drop(out);
-        temp.persist(path)
-            .map_err(|e| e.error)
-            .with_context(|| format!("writing {}", path.display()))?;
+    if let (Some(path), Some(temp)) = (&args.csv, csv) {
+        save_csv(temp, path, &result.samples)?;
         say!("wrote {}", path.display());
     }
     Ok(ExitCode::SUCCESS)
@@ -285,7 +284,37 @@ fn csv_temp_file(path: &Path) -> anyhow::Result<tempfile::NamedTempFile> {
         .parent()
         .filter(|p| !p.as_os_str().is_empty())
         .unwrap_or_else(|| Path::new("."));
-    tempfile::NamedTempFile::new_in(dir).with_context(|| format!("creating {}", path.display()))
+    // 0666 before the umask, which `open` applies: the mode `File::create` gives, not the temp file's 0600.
+    tempfile::Builder::new()
+        .permissions(std::fs::Permissions::from_mode(0o666))
+        .tempfile_in(dir)
+        .with_context(|| format!("creating {}", path.display()))
+}
+
+/// Refuses a CSV path that cannot be written, before the screen-share dialog: a directory, or a folder that takes
+/// no new file. It makes a temp file and drops it at once; the real one is made once the signal handler is
+/// installed (`Devices::open`), so a signal during the dialog leaves nothing behind. A folder can still change
+/// during the run, in which case the samples are printed but not saved.
+fn check_csv_path(path: &Path) -> anyhow::Result<()> {
+    anyhow::ensure!(!path.is_dir(), "{} is a directory", path.display());
+    csv_temp_file(path).map(drop)
+}
+
+/// Writes `samples` to `temp` and moves it onto `path`, replacing any file there.
+fn save_csv(
+    mut temp: tempfile::NamedTempFile,
+    path: &Path,
+    samples: &[Option<Duration>],
+) -> anyhow::Result<()> {
+    let mut out = BufWriter::new(temp.as_file_mut());
+    write_csv(&mut out, samples)
+        .and_then(|()| out.flush())
+        .with_context(|| format!("writing {}", path.display()))?;
+    drop(out);
+    temp.persist(path)
+        .map_err(|e| e.error)
+        .with_context(|| format!("writing {}", path.display()))?;
+    Ok(())
 }
 
 /// Turns echo off on the probe's own terminal until the guard drops, so keys
@@ -326,11 +355,14 @@ fn compare(args: &CompareArgs) -> anyhow::Result<ExitCode> {
     let echo_off = hold_echo_off();
     if rate.negotiated {
         say!(
-            "refresh rate for the gate: {} Hz (the negotiated capture rate)",
+            "refresh rate for the gate: {:.2} Hz (the negotiated capture rate)",
             rate.hz
         );
     } else {
-        say!("refresh rate for the gate: {} Hz (--refresh-hz)", rate.hz);
+        say!(
+            "refresh rate for the gate: {:.2} Hz (--refresh-hz)",
+            rate.hz
+        );
         if let Some(hz) = negotiated
             && gate::refresh_mismatch(hz, rate.hz)
         {
@@ -371,7 +403,7 @@ fn compare(args: &CompareArgs) -> anyhow::Result<ExitCode> {
     let gate = &report.gate;
     say!(
         "gate medians (timeouts rank slowest): A {:.1} ms, B {:.1} ms; Δp50 = {:+.1} ms; \
-         one frame at {} Hz = {:.1} ms",
+         one frame at {:.2} Hz = {:.1} ms",
         gate.p50_a_ms,
         gate.p50_b_ms,
         gate.delta_p50_ms,
@@ -393,7 +425,11 @@ fn compare(args: &CompareArgs) -> anyhow::Result<ExitCode> {
 
 #[cfg(test)]
 mod tests {
-    use super::positive_hz;
+    use std::fs;
+    use std::os::unix::fs::PermissionsExt as _;
+    use std::time::Duration;
+
+    use super::{csv_temp_file, positive_hz, save_csv};
 
     #[test]
     fn refresh_hz_takes_only_finite_positive_rates() {
@@ -402,5 +438,30 @@ mod tests {
         for bad in ["0", "-60", "NaN", "inf", "-inf", "", "fast"] {
             assert!(positive_hz(bad).is_err(), "{bad:?}");
         }
+    }
+
+    #[test]
+    fn a_saved_csv_replaces_the_old_one_with_a_files_usual_mode() -> anyhow::Result<()> {
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("x.csv");
+        fs::write(&path, "old")?;
+        let usual = dir.path().join("usual");
+        fs::File::create(&usual)?;
+        let samples = [Some(Duration::from_micros(1500)), None];
+
+        save_csv(csv_temp_file(&path)?, &path, &samples)?;
+
+        assert_eq!(
+            fs::read_to_string(&path)?,
+            "sample,latency_ms\n0,1.500\n1,\n"
+        );
+        let mode = |p: &std::path::Path| fs::metadata(p).map(|m| m.permissions().mode());
+        assert_eq!(mode(&path)?, mode(&usual)?);
+        let mut names: Vec<_> = fs::read_dir(dir.path())?
+            .map(|e| e.map(|e| e.file_name()))
+            .collect::<Result<_, _>>()?;
+        names.sort();
+        assert_eq!(names, ["usual", "x.csv"], "a temp file was left behind");
+        Ok(())
     }
 }
