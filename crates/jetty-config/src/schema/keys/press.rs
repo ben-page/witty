@@ -90,8 +90,23 @@ mod tests {
                 .collect(),
         );
         let err = bindings(&keys).unwrap_err().to_string();
-        assert!(err.contains("are bound to the same chord"), "{err}");
-        assert!(err.contains("font_bigger"), "{err}");
+        assert_eq!(
+            err,
+            "key binding: find and font_bigger are bound to the same chord"
+        );
+
+        let d = Settings::default();
+        let l = parse(
+            Path::new("config.toml"),
+            "[keys]\nfind = \"ctrl+equals\"\n",
+            &d,
+        );
+        assert_eq!(l.errors.len(), 1, "{:?}", l.errors);
+        assert_eq!(
+            l.errors[0].to_string(),
+            "config.toml:2:8: find and font_bigger are bound to the same chord"
+        );
+        assert_eq!(l.settings.keys, d.keys, "[keys] keeps its defaults");
 
         let text = "[[profiles]]\nname = \"P\"\nshortcut = \"ctrl+equals\"\n";
         let loaded = parse(Path::new("/c/config.toml"), text, &Settings::default());
