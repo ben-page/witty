@@ -17,6 +17,11 @@ use crate::TerminalId;
 /// The keeper protocol version, exchanged in `Hello` / `Welcome`.
 pub const KEEPER_PROTO: u32 = 3;
 
+/// The exit code of a server that handed itself over to a newer build's server (ADR-0037). The keeper reads it when it
+/// reaps the server: its terminals are the other server's, not ones it meant to end, so any a failed upgrade gave back
+/// to it are kept. Both builds of an upgrade share it, so it never changes (ADR-0055).
+pub const SERVER_HANDED_OVER: i32 = 4;
+
 /// The largest packet either side sends or accepts.
 pub const KEEPER_MAX_PACKET: usize = 64 * 1024;
 
