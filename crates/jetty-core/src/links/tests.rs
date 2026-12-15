@@ -163,117 +163,6 @@ fn a_4096_byte_word_is_none_without_a_quadratic_scan() {
     assert_eq!(detect(&l, 100), None);
 }
 
-fn r(raw: &RawLink, dir: Option<&str>, remote: bool) -> Option<LinkTarget> {
-    resolve(raw, &Base { dir, remote }, Some("/home/u"), "myhost")
-}
-
-fn uri(s: &str) -> RawLink {
-    RawLink::Uri(s.into())
-}
-
-#[test]
-fn refuses_other_schemes() {
-    for (u, s) in [
-        ("javascript:x", "javascript"),
-        ("ssh://h", "ssh"),
-        ("mailto:a@b", "mailto"),
-    ] {
-        assert_eq!(
-            r(&uri(u), None, false),
-            Some(LinkTarget::Refused(Refusal::Scheme(s.into())))
-        );
-    }
-}
-
-#[test]
-fn refuses_remote_file_hosts() {
-    assert_eq!(
-        r(&uri("file://other/etc/x"), None, false),
-        Some(LinkTarget::Refused(Refusal::RemoteHost("other".into())))
-    );
-    let file = |p: &str| {
-        Some(LinkTarget::File {
-            path: p.into(),
-            line: None,
-            col: None,
-        })
-    };
-    assert_eq!(r(&uri("file://localhost/a%20b"), None, false), file("/a b"));
-    assert_eq!(r(&uri("file:///a"), None, false), file("/a"));
-    assert_eq!(r(&uri("file://myhost/a"), None, false), file("/a"));
-}
-
-#[test]
-fn http_urls_resolve_even_when_remote() {
-    assert_eq!(
-        r(&uri("https://x.org/a"), None, true),
-        Some(LinkTarget::Url("https://x.org/a".into()))
-    );
-    assert_eq!(
-        r(
-            &RawLink::Text(DetectedKind::Url("http://x".into())),
-            None,
-            true
-        ),
-        Some(LinkTarget::Url("http://x".into()))
-    );
-}
-
-fn rel(p: &str) -> RawLink {
-    RawLink::Text(path(p, Some(3), None))
-}
-
-#[test]
-fn paths_join_the_folder_and_normalise() {
-    assert_eq!(
-        r(&rel("src/../../lib.rs"), Some("/r/x"), false),
-        Some(LinkTarget::File {
-            path: "/r/lib.rs".into(),
-            line: Some(3),
-            col: None
-        })
-    );
-    let f = |p: &str| {
-        Some(LinkTarget::File {
-            path: p.into(),
-            line: Some(3),
-            col: None,
-        })
-    };
-    assert_eq!(r(&rel("../../../a"), Some("/r"), false), f("/a"));
-    assert_eq!(r(&rel("/abs/./b"), None, false), f("/abs/b"));
-    assert_eq!(r(&rel("~/c"), None, false), f("/home/u/c"));
-    assert_eq!(
-        resolve(
-            &rel("~/c"),
-            &Base {
-                dir: None,
-                remote: false
-            },
-            None,
-            "h"
-        ),
-        None
-    );
-}
-
-#[test]
-fn unresolvable_paths_are_not_links() {
-    assert_eq!(r(&rel("a/b"), None, false), None);
-    assert_eq!(r(&rel("/abs"), Some("/r"), true), None);
-}
-
-#[test]
-fn a_uri_over_4096_bytes_is_dropped() {
-    let long = format!("https://x.org/{}", "a".repeat(MAX_URI_BYTES));
-    assert_eq!(r(&RawLink::Uri(long), None, false), None);
-    let exact = format!("https://x.org/{}", "a".repeat(MAX_URI_BYTES - 14));
-    assert_eq!(exact.len(), MAX_URI_BYTES);
-    assert!(r(&RawLink::Uri(exact), None, false).is_some());
-    let over = format!("https://x.org/{}", "a".repeat(MAX_URI_BYTES - 13));
-    assert_eq!(r(&RawLink::Uri(over), None, false), None);
-}
-
 #[test]
 fn adversarial_url_tokens_stay_fast() {
     let tokens = [
@@ -295,12 +184,6 @@ fn adversarial_url_tokens_stay_fast() {
     // A trailing closer is still outside the range.
     let l = format!("{}{}", "http://".repeat(500), ")".repeat(500));
     assert_eq!(detect(&l, l.len() - 1), None);
-}
-
-#[test]
-fn file_urls_are_not_links_when_remote() {
-    assert_eq!(r(&uri("file:///x"), None, true), None);
-    assert_eq!(r(&uri("file://localhost/x"), None, true), None);
 }
 
 #[test]

@@ -114,3 +114,6 @@ fn normalise(path: &str) -> String {
     let joined = parts.join("/");
     if abs { format!("/{joined}") } else { joined }
 }
+
+#[cfg(test)]
+mod tests;
