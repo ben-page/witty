@@ -15,6 +15,11 @@
 //! queue grow; input is small and the server is the user's own process, so
 //! this is accepted over dropping keystrokes.
 //!
+//! Each thread owns one half of the `Transport`: the reader the receiving
+//! half (and the sending half for the handshake), the writer the sending half
+//! once the handshake succeeded. So a send goes out while the reader is
+//! blocked waiting, with no lock between them.
+//!
 //! # The flush
 //!
 //! The writer's queue carries messages and flush markers (`Out`).
@@ -22,14 +27,10 @@
 //! writer to reach it: once it does, every message queued before it is
 //! written. A closing window flushes after its `Detach`, so its last messages
 //! reach the socket before the process exits (#127). A writer that is gone
-//! drops the markers with its queue, so a flush over a connection with no
-//! writer is `false` at once; a pair has no writer to wait for, and its flush
-//! is `true` at once.
-//!
-//! Each thread owns one half of the `Transport`: the reader the receiving
-//! half (and the sending half for the handshake), the writer the sending half
-//! once the handshake succeeded. So a send goes out while the reader is
-//! blocked waiting, with no lock between them.
+//! (the connection ended, or its handshake failed) drops the markers with its
+//! queue, so a flush over a connection whose writer is gone is `false` at
+//! once; a pair never had a writer to wait for, and its flush is `true` at
+//! once.
 //!
 //! # The end arrives in-band
 //!

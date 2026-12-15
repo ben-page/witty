@@ -619,7 +619,7 @@ impl ClientApp {
         {
             tracing::debug!(
                 ?write_wait,
-                "the last messages were not written before the exit"
+                "the writer did not confirm the last messages before the exit"
             );
         }
         self.flush_launches(launch_wait);
