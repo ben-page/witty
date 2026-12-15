@@ -369,7 +369,7 @@ fn focus_edge(ui: &Ui, resp: &Response, selected: bool, chrome: &ChromeColors) {
     } else {
         chrome.accent
     };
-    let radius = ui.visuals().widgets.active.corner_radius;
+    let radius = ui.style().interact_selectable(resp, selected).corner_radius;
     ui.painter().rect_stroke(
         resp.rect,
         radius,
