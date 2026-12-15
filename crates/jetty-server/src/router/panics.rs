@@ -113,6 +113,8 @@ fn command_terminal(msg: &ClientMsg) -> Option<TerminalId> {
         | ClientMsg::SearchVisible { term, .. }
         | ClientMsg::ScrollTo { term, .. }
         | ClientMsg::ScrollToOffset { term, .. }
+        | ClientMsg::AnswerHeld { term, .. }
+        | ClientMsg::LinkAt { term, .. }
         | ClientMsg::PromotePane { term } => *term,
         // These add a terminal: a split spawns one, and a move puts the
         // terminal into another (maybe new) workspace. A panic may leave a
@@ -123,12 +125,8 @@ fn command_terminal(msg: &ClientMsg) -> Option<TerminalId> {
         | ClientMsg::MoveTerminalToWorkspace { .. }
         | ClientMsg::MoveTerminalToNewWindow { .. }
         // No terminal, or none it is about (a new tab's `cwd_from` only
-        // lends a folder; `SetRatio` names two). `AnswerHeld` and `LinkAt`
-        // name one and are blamed on nobody, as they have been since they
-        // were added.
+        // lends a folder; `SetRatio` names two).
         | ClientMsg::Preview { term: None }
-        | ClientMsg::AnswerHeld { .. }
-        | ClientMsg::LinkAt { .. }
         | ClientMsg::Hello { .. }
         | ClientMsg::Pace { .. }
         | ClientMsg::FrameDone { .. }
@@ -191,7 +189,9 @@ fn command_window(msg: &ClientMsg, w: WindowId) -> Option<WindowId> {
         | ClientMsg::Search { .. }
         | ClientMsg::SearchVisible { .. }
         | ClientMsg::ScrollTo { .. }
-        | ClientMsg::ScrollToOffset { .. } => Some(w),
+        | ClientMsg::ScrollToOffset { .. }
+        | ClientMsg::AnswerHeld { .. }
+        | ClientMsg::LinkAt { .. } => Some(w),
         ClientMsg::Hello { .. }
         | ClientMsg::Pace { .. }
         | ClientMsg::FrameDone { .. }
@@ -232,9 +232,7 @@ fn command_window(msg: &ClientMsg, w: WindowId) -> Option<WindowId> {
         | ClientMsg::PromotePane { .. }
         | ClientMsg::EndWorkspace { .. }
         | ClientMsg::RaiseWorkspace { .. }
-        | ClientMsg::AnswerHeld { .. }
         | ClientMsg::MoveTerminalToNewWindow { .. }
-        | ClientMsg::LinkAt { .. }
         | ClientMsg::Sync { .. } => None,
     }
 }

@@ -86,6 +86,36 @@ fn a_command_that_adds_a_terminal_blames_nobody() {
     }
 }
 
+/// A held command's answer and a link request name their terminal, and their
+/// handlers check the window's reach (`owned`, `guarded`): a panic in either
+/// stops only that terminal.
+#[test]
+fn answer_held_and_link_at_blame_their_terminal() {
+    let w = WindowId::from(1);
+    for (i, msg) in [
+        ClientMsg::AnswerHeld {
+            term: WireId::from(4),
+            run: true,
+        },
+        ClientMsg::LinkAt {
+            term: WireId::from(4),
+            request: 7,
+            at: jetty_protocol::Pos::default(),
+        },
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let b = blamed(&RouterMsg::FromClient(w, msg))
+            .unwrap_or_else(|| panic!("message {i} names a terminal"));
+        assert_eq!(
+            (b.term, b.event, b.window),
+            (t(4), false, Some(w)),
+            "message {i}"
+        );
+    }
+}
+
 /// A panic in a command from a window that cannot reach the named
 /// terminal is the window's, not the terminal's: everything ends. The
 /// window that shows it blames and stops it.
@@ -133,6 +163,22 @@ fn a_command_is_blamed_on_a_terminal_only_if_its_window_can_reach_it() {
     let blame = blamed(&msg(2, term));
     assert!(r.contain(blame, &*panicked), "window 2 shows it");
     assert!(r.terminals.is_stopped(term), "its terminal is stopped");
+
+    // A held command's answer from a window that cannot reach the terminal
+    // (another window's workspace) is refused by the same reach rule.
+    let (mut r, term, _ga, _gb) = setup();
+    let answer = RouterMsg::FromClient(
+        WindowId::from(1),
+        ClientMsg::AnswerHeld {
+            term: WireId::from(term.get()),
+            run: true,
+        },
+    );
+    assert!(
+        !r.contain(blamed(&answer), &*panicked),
+        "window 1 cannot reach it"
+    );
+    assert!(!r.terminals.is_stopped(term), "its terminal is not stopped");
 }
 
 /// A command that names a terminal in any workspace by design (a row's
