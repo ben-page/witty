@@ -10,8 +10,9 @@ use rustix::fs::{AtFlags, Dir, FileType, Mode, OFlags, openat, statat};
 pub struct ChildFolders {
     /// The UTF-8 names of the child folders that hold a regular file of the asked name, sorted.
     pub names: Vec<String>,
-    /// A cap stopped the search before `dir` was read to its end, so `names` may be incomplete. Reaching
-    /// `max_found` names counts, even if no further entry would have matched.
+    /// A cap stopped the search before `dir` was read to its end, so `names` may be incomplete. A cap counts only
+    /// with an entry left: reaching `max_found` names (or `max_entries` entries) at the last entry does not set
+    /// it; with another entry left it does, even if that entry would not have matched.
     pub cut: bool,
 }
 
@@ -19,10 +20,10 @@ pub struct ChildFolders {
 ///
 /// `file_name` is one component. At most `max_entries` entries of `dir` are read (`.` and `..` do not count; every
 /// other entry does, whether or not it qualifies), streamed and never collected first, and the search stops at
-/// `max_found` names; either cap sets `cut`. Each child is opened through `dir` without following a symlink, and
-/// the file is looked up without following one, so a symlinked child folder, a symlinked file, a FIFO or a folder
-/// named `file_name` is never found and nothing waits. A child that fails either step, or whose name is not UTF-8,
-/// is skipped.
+/// `max_found` names; either cap, reached with an entry left, sets `cut`. Each child is opened through `dir`
+/// without following a symlink, and the file is looked up without following one, so a symlinked child folder, a
+/// symlinked file, a FIFO or a folder named `file_name` is never found and nothing waits. A child that fails
+/// either step, or whose name is not UTF-8, is skipped.
 ///
 /// # Errors
 /// `InvalidInput` if `file_name` is empty, holds `/` or NUL, or is `.` or `..`; any I/O error from reading `dir`
@@ -75,7 +76,8 @@ fn holds_regular_file(dir: &File, child: &std::ffi::CStr, file_name: &str) -> bo
     let Ok(fd) = openat(
         dir,
         child,
-        OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC,
+        // `NONBLOCK` as well: should a FIFO ever pass `DIRECTORY`, its open still does not wait.
+        OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::NONBLOCK | OFlags::CLOEXEC,
         Mode::empty(),
     ) else {
         return false;
@@ -118,6 +120,16 @@ mod tests {
         // The folder searched is `dir/root`; the real `x` files live outside it.
         let p = &dir.path().join("root");
         std::fs::create_dir(p).expect("mkdir");
+        let fifo = |path: &Path| {
+            rustix::fs::mknodat(
+                rustix::fs::CWD,
+                path,
+                FileType::Fifo,
+                Mode::from_raw_mode(0o644),
+                0,
+            )
+            .expect("mkfifo");
+        };
         let outside = dir.path().join("outside");
         touch(&outside.join("x"));
         touch(&p.join("x"));
@@ -125,14 +137,11 @@ mod tests {
         std::fs::create_dir(p.join("d")).expect("mkdir");
         std::os::unix::fs::symlink(outside.join("x"), p.join("d/x")).expect("symlink");
         std::fs::create_dir(p.join("f")).expect("mkdir");
-        rustix::fs::mknodat(
-            rustix::fs::CWD,
-            p.join("f/x"),
-            FileType::Fifo,
-            Mode::from_raw_mode(0o644),
-            0,
-        )
-        .expect("mkfifo");
+        fifo(&p.join("f/x"));
+        // A FIFO child, and a symlinked child naming a FIFO outside: neither is opened as a folder.
+        fifo(&p.join("q"));
+        fifo(&outside.join("q"));
+        std::os::unix::fs::symlink(outside.join("q"), p.join("lq")).expect("symlink");
         std::fs::create_dir_all(p.join("g/x")).expect("mkdir");
         touch(&p.join(OsStr::from_bytes(b"bad\xff")).join("x"));
         let root = open(p);
@@ -155,7 +164,8 @@ mod tests {
             touch(&dir.path().join(format!("p{i}/x")));
         }
         let found = child_folders_holding(open(dir.path()), "x", 4, 100).expect("find");
-        assert!(found.names.len() <= 4 && found.cut, "{found:?}");
+        assert_eq!(found.names.len(), 4, "{found:?}");
+        assert!(found.cut);
         let found = child_folders_holding(open(dir.path()), "x", 100, 2).expect("find");
         assert_eq!(found.names.len(), 2);
         assert!(found.cut);
