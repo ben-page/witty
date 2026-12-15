@@ -59,7 +59,7 @@ fn a_server_exit_with_terminals_held_restarts_it() {
     assert!(t.register(10, T1, 100, "t1").is_ok());
     assert!(t.is_server(10));
     assert_eq!(
-        t.server_exited(10, now, live, ServerEnd::Crashed),
+        t.server_exited(10, now, live, ServerEnd::Crashed).decision,
         restart()
     );
     assert!(!t.is_server(10));
@@ -73,7 +73,7 @@ fn a_server_exit_with_nothing_held_and_no_other_server_exits() {
     assert!(t.register(10, T1, 100, "t1").is_ok());
     assert!(t.close(10, T1).is_some());
     assert_eq!(
-        t.server_exited(10, now, live, ServerEnd::Crashed),
+        t.server_exited(10, now, live, ServerEnd::Crashed).decision,
         Decision::Exit
     );
     assert!(t.is_empty());
@@ -82,12 +82,12 @@ fn a_server_exit_with_nothing_held_and_no_other_server_exits() {
     let mut t = started(10);
     t.server_started(11, exe(), args(), env(), log());
     assert_eq!(
-        t.server_exited(11, now, live, ServerEnd::Crashed),
+        t.server_exited(11, now, live, ServerEnd::Crashed).decision,
         Decision::Wait
     );
     assert!(!t.is_empty());
     assert_eq!(
-        t.server_exited(10, now, live, ServerEnd::Crashed),
+        t.server_exited(10, now, live, ServerEnd::Crashed).decision,
         Decision::Exit
     );
 }
@@ -100,7 +100,8 @@ fn the_fourth_crash_in_600_s_waits() {
     for (i, server) in (10..13).enumerate() {
         let at = now + Duration::from_secs(u64::try_from(i).unwrap() * 100);
         assert_eq!(
-            t.server_exited(server, at, live, ServerEnd::Crashed),
+            t.server_exited(server, at, live, ServerEnd::Crashed)
+                .decision,
             restart(),
             "crash {}",
             i + 1
@@ -109,7 +110,8 @@ fn the_fourth_crash_in_600_s_waits() {
     }
     // A fourth crash 300 s after the first: the budget is spent, and the terminal stays held.
     assert_eq!(
-        t.server_exited(13, now + Duration::from_secs(300), live, ServerEnd::Crashed),
+        t.server_exited(13, now + Duration::from_secs(300), live, ServerEnd::Crashed)
+            .decision,
         Decision::Wait
     );
     assert_eq!(t.held(), vec![held(T1, 10, 100)]);
@@ -119,7 +121,8 @@ fn the_fourth_crash_in_600_s_waits() {
     t.server_started(14, exe(), args(), env(), log());
     assert_eq!(t.take_orphans(14).len(), 1);
     assert_eq!(
-        t.server_exited(14, now + RESTART_WINDOW, live, ServerEnd::Crashed),
+        t.server_exited(14, now + RESTART_WINDOW, live, ServerEnd::Crashed)
+            .decision,
         restart()
     );
 }
@@ -136,13 +139,13 @@ fn after_stop_restarts_the_last_server_exit_lets_every_terminal_go() {
     assert!(t.register(10, T1, 100, Rc::clone(&h)).is_ok());
     t.stop_restarts();
     assert_eq!(
-        t.server_exited(10, now, live, ServerEnd::Crashed),
+        t.server_exited(10, now, live, ServerEnd::Crashed).decision,
         Decision::Wait,
         "11 runs"
     );
     assert_eq!(Rc::strong_count(&h), 2, "held while a server runs");
     assert_eq!(
-        t.server_exited(11, now, live, ServerEnd::Crashed),
+        t.server_exited(11, now, live, ServerEnd::Crashed).decision,
         Decision::Exit
     );
     assert_eq!(Rc::strong_count(&h), 1, "let go");
@@ -151,7 +154,7 @@ fn after_stop_restarts_the_last_server_exit_lets_every_terminal_go() {
     let mut t = started(10);
     t.stop_restarts();
     assert_eq!(
-        t.server_exited(10, now, live, ServerEnd::Crashed),
+        t.server_exited(10, now, live, ServerEnd::Crashed).decision,
         Decision::Exit
     );
 }
@@ -166,13 +169,13 @@ fn stopping_restarts_with_no_server_lets_every_terminal_go() {
     assert!(t.register(10, T1, 100, Rc::clone(&h)).is_ok());
     for _ in 0..MAX_RESTARTS {
         assert_eq!(
-            t.server_exited(10, now, live, ServerEnd::Crashed),
+            t.server_exited(10, now, live, ServerEnd::Crashed).decision,
             restart()
         );
         t.server_started(10, exe(), args(), env(), log());
     }
     assert_eq!(
-        t.server_exited(10, now, live, ServerEnd::Crashed),
+        t.server_exited(10, now, live, ServerEnd::Crashed).decision,
         Decision::Wait,
         "budget spent"
     );
@@ -201,7 +204,8 @@ fn a_server_exit_drops_orphans_whose_program_has_exited() {
     assert!(t.register(10, T1, 100, "live").is_ok());
     assert!(t.register(10, T2, 200, "dead").is_ok());
     assert_eq!(
-        t.server_exited(10, now, |h| *h == "dead", ServerEnd::Crashed),
+        t.server_exited(10, now, |h| *h == "dead", ServerEnd::Crashed)
+            .decision,
         restart()
     );
     assert_eq!(t.held(), vec![held(T1, 10, 100)]);
@@ -214,16 +218,22 @@ fn an_orphan_exit_names_its_terminal_and_current_server() {
     let mut t = started(10);
     assert!(t.register(10, T1, 100, "t1").is_ok());
     assert_eq!(
-        t.server_exited(10, now, live, ServerEnd::Crashed),
+        t.server_exited(10, now, live, ServerEnd::Crashed).decision,
         restart()
     );
     t.server_started(11, exe(), args(), env(), log());
     assert_eq!(t.take_orphans(11), vec![(T1, 100, &"t1")]);
-    assert_eq!(t.orphan_exited(100, None), Some((11, T1)));
+    assert_eq!(
+        t.orphan_exited(100, None),
+        OrphanExit::Tell {
+            server: 11,
+            terminal: T1
+        }
+    );
     assert_eq!(t.held(), vec![]);
     assert!(!t.is_empty(), "server 11 still runs");
     assert_eq!(
-        t.server_exited(11, now, live, ServerEnd::Crashed),
+        t.server_exited(11, now, live, ServerEnd::Crashed).decision,
         Decision::Exit
     );
 }
@@ -235,7 +245,7 @@ fn take_orphans_moves_ownership_to_the_new_server() {
     assert!(t.register(10, T2, 200, "t2").is_ok());
     assert!(t.register(10, T1, 100, "t1").is_ok());
     assert_eq!(
-        t.server_exited(10, now, live, ServerEnd::Crashed),
+        t.server_exited(10, now, live, ServerEnd::Crashed).decision,
         restart()
     );
     t.server_started(11, exe(), args(), env(), log());
@@ -278,8 +288,8 @@ fn an_exit_no_orphan_explains_is_ignored() {
     // the terminal's exit. A pid the keeper holds nothing for (a shell's background job) is reaped and forgotten.
     let mut t = started(10);
     assert!(t.register(10, T1, 100, "t1").is_ok());
-    assert_eq!(t.orphan_exited(100, None), None);
-    assert_eq!(t.orphan_exited(555, None), None);
+    assert_eq!(t.orphan_exited(100, None), OrphanExit::Unknown);
+    assert_eq!(t.orphan_exited(555, None), OrphanExit::Unknown);
     assert_eq!(t.held(), vec![held(T1, 10, 100)]);
 }
 

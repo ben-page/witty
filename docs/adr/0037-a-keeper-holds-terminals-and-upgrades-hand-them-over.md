@@ -141,10 +141,11 @@ with them shrinks:
 - 2026-12-15 (#429). Decision, "The keeper", "A server that dies is replaced at once", replaced: "If the server exits
   while the keeper holds terminals (a panic, `SIGKILL`), the keeper starts a new server straight away, because a
   program writing to a PTY nobody reads blocks once the buffer fills." Why: a server that exited cleanly after losing
-  its keeper link left its terminals held, and the keeper restarted it (#429). A server that a failed upgrade gave
-  terminals back to still counts as crashed: it exits 0 once it has handed over, before the upgrade fails (#512).
+  its keeper link was restarted for terminals nobody wanted; the exception covers an old server, which exits 0 once it
+  has handed over, before a failed upgrade gives its terminals back (#429, #512).
 - 2026-12-15 (#439). Decision, "The keeper", "It reaps orphans and reports their exits", replaced: "A program whose
   server has exited is the keeper's child: the keeper reaps it and reports the terminal's exit code to the current
   server, which handles it as it handles its own child's exit." And "It exits when it holds no terminal and runs no
-  server." Why: an orphan that exited before any server took it over was dropped, and the next server offered its
-  command again (#439).
+  server." And in "A server that dies is replaced at once", the clause "or exits kept for the next server" added.
+  Why: an orphan that exited before any server took it over was dropped, and the next server offered its command again
+  (#439).

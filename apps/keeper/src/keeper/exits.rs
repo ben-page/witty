@@ -9,7 +9,7 @@ use jetty_platform::ChildExit;
 use jetty_protocol::keeper::FromKeeper;
 
 use super::{Flow, Hold, Keeper, Processes};
-use crate::{Decision, ServerEnd, Table};
+use crate::{Decision, OrphanExit, ServerEnd, Table};
 
 /// How long a reaped server that never had a connection accepted is given for one it made before dying (still in
 /// the listener's queue) to be accepted. Short: it delays the restart of a server that crashed as it started.
@@ -53,22 +53,26 @@ impl<H: Hold, P: Processes> Keeper<H, P> {
             ChildExit::Signal(_) => None,
         };
         if !self.table.is_server(pid) {
-            if let Some((server, terminal)) = self.table.orphan_exited(pid, code) {
-                if let Some(&conn) = self.server_conns.get(&server) {
-                    self.send(conn, FromKeeper::Exited { terminal, code });
-                } else {
-                    tracing::info!(
-                        terminal = terminal.0,
-                        ?exit,
-                        "an orphan exited; its server is not connected"
-                    );
+            match self.table.orphan_exited(pid, code) {
+                OrphanExit::Tell { server, terminal } => {
+                    if let Some(&conn) = self.server_conns.get(&server) {
+                        self.send(conn, FromKeeper::Exited { terminal, code });
+                    } else {
+                        tracing::info!(
+                            terminal = terminal.0,
+                            ?exit,
+                            "an orphan exited; its server is not connected"
+                        );
+                    }
                 }
-            } else {
-                tracing::info!(
-                    pid,
+                OrphanExit::Kept(terminal) => tracing::info!(
+                    terminal = terminal.0,
                     ?exit,
-                    "reaped an orphan no running server is told about; a held terminal's exit is kept for the next server"
-                );
+                    "an orphan no running server owns exited; its exit is kept for the next server"
+                ),
+                OrphanExit::Unknown => {
+                    tracing::info!(pid, ?exit, "reaped an orphan no server is told about");
+                }
             }
             return self.exit_if_empty();
         }
@@ -193,13 +197,18 @@ pub(super) fn decide_server_exit<H: Hold>(
         tracing::info!("SIGTERM: a server that exits from now on is not restarted");
         table.stop_restarts();
     }
-    let (decision, let_go) = table.server_exited_letting_go(pid, now, H::has_exited, end);
-    if end == ServerEnd::Clean {
-        tracing::info!(
+    let exited = table.server_exited(pid, now, H::has_exited, end);
+    match exited.let_go {
+        Some(let_go) => tracing::info!(
             server = pid,
             terminals = let_go,
             "a clean exit: not restarted, and the terminals it still owned are let go"
-        );
+        ),
+        None if end == ServerEnd::Clean => tracing::info!(
+            server = pid,
+            "exit 0 after a failed upgrade gave terminals back: treated as a crash"
+        ),
+        None => {}
     }
-    decision
+    exited.decision
 }

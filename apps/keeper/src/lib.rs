@@ -24,7 +24,8 @@ pub use keeper::{
 };
 pub use os::{Held, OsProcesses, open_append};
 pub use table::{
-    Decision, MAX_ENDED, MAX_RESTARTS, RESTART_WINDOW, ServerEnd, Table, TakeoverError,
+    Decision, Exited, MAX_ENDED, MAX_RESTARTS, OrphanExit, RESTART_WINDOW, ServerEnd, Table,
+    TakeoverError,
 };
 
 use jetty_protocol::keeper::{Role, ToKeeper};

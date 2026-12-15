@@ -120,6 +120,9 @@ impl<H> Table<H> {
                         given_back = true;
                     }
                 }
+                // Never cleared, deliberately: a marked server that hands over again later owns nothing when it
+                // exits, so taken as a crash it only leads to a `Wait`. One that later stops cleanly with terminals
+                // still held is restarted rather than let go: erring to a restart keeps the programs.
                 if let Some(old) = self.servers.get_mut(&t.old).filter(|_| given_back) {
                     old.given_back = true;
                 }

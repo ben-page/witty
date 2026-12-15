@@ -43,6 +43,32 @@ pub enum ServerEnd {
     Crashed,
 }
 
+/// What [`Table::server_exited`] did with a server's exit, and what the keeper does next.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Exited {
+    /// What the keeper does next.
+    pub decision: Decision,
+    /// For an exit taken as [`ServerEnd::Clean`], how many terminals it let go; `None` for one taken as
+    /// [`ServerEnd::Crashed`], including a code 0 after a failed upgrade gave the server terminals back.
+    pub let_go: Option<usize>,
+}
+
+/// What [`Table::orphan_exited`] did with an orphan's exit.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OrphanExit {
+    /// A held terminal's program, owned by running server `server`: tell it the exit.
+    Tell {
+        /// The server that owns the terminal.
+        server: u32,
+        /// The terminal.
+        terminal: TerminalId,
+    },
+    /// A held terminal's program that no running server owns: its exit is kept for the next server.
+    Kept(TerminalId),
+    /// No held terminal's program (a shell's background job, say): nothing to do.
+    Unknown,
+}
+
 /// What the keeper does after a server it started has exited.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Decision {
@@ -279,21 +305,8 @@ impl<H> Table<H> {
         self.terminals.remove(&terminal).map(|e| e.held)
     }
 
-    /// Server `server` has exited at `now`, as `end` says: what the keeper does. A server a failed upgrade gave
-    /// terminals back to ends as [`ServerEnd::Crashed`] even with code 0 ([`ServerEnd`]). See
-    /// [`Table::server_exited_letting_go`], which also says how many terminals a clean exit let go.
-    pub fn server_exited(
-        &mut self,
-        server: u32,
-        now: Instant,
-        ended: impl Fn(&H) -> bool,
-        end: ServerEnd,
-    ) -> Decision {
-        self.server_exited_letting_go(server, now, ended, end).0
-    }
-
-    /// Server `server` has exited at `now`, as `end` says: what the keeper does, and how many terminals a clean
-    /// exit let go. In order:
+    /// Server `server` has exited at `now`, as `end` says: what the keeper does, and whether the exit was taken as
+    /// clean ([`Exited`]). In order:
     /// 1. In an upgrade, the old server's terminals go to the new one (which waits for them: no restart), and the
     ///    new server's exit ends the upgrade with everything left to the old one.
     /// 2. The programs it started are now the keeper's children.
@@ -307,13 +320,13 @@ impl<H> Table<H> {
     /// 6. A clean exit is never restarted. A crashed server is restarted when it left terminals that no running
     ///    server owns or exits kept for the next server, no other server runs and the budget has room. The keeper
     ///    exits when nothing is held or kept and no server runs.
-    pub fn server_exited_letting_go(
+    pub fn server_exited(
         &mut self,
         server: u32,
         now: Instant,
         ended: impl Fn(&H) -> bool,
         end: ServerEnd,
-    ) -> (Decision, usize) {
+    ) -> Exited {
         let removed = self.servers.remove(&server);
         let end = match &removed {
             Some(s) if s.given_back => ServerEnd::Crashed,
@@ -335,12 +348,11 @@ impl<H> Table<H> {
                 entry.orphaned = true;
             }
         }
-        let mut let_go = 0;
-        if end == ServerEnd::Clean {
+        let let_go = (end == ServerEnd::Clean).then(|| {
             let before = self.terminals.len();
             self.terminals.retain(|_, e| e.server != server);
-            let_go = before - self.terminals.len();
-        }
+            before - self.terminals.len()
+        });
         let servers = &self.servers;
         let mut dropped = Vec::new();
         self.terminals.retain(|&terminal, e| {
@@ -355,15 +367,24 @@ impl<H> Table<H> {
             self.keep_ended(terminal, None);
         }
         if self.release_if_stopped() > 0 || self.is_empty() {
-            return (Decision::Exit, let_go);
+            return Exited {
+                decision: Decision::Exit,
+                let_go,
+            };
         }
-        if end == ServerEnd::Clean {
-            return (Decision::Wait, let_go);
+        if let_go.is_some() {
+            return Exited {
+                decision: Decision::Wait,
+                let_go,
+            };
         }
         let orphans = self.terminals.values().any(|e| !self.is_server(e.server));
         let left = orphans || !self.ended.is_empty();
         if !left || !self.servers.is_empty() || self.restarts_stopped {
-            return (Decision::Wait, let_go);
+            return Exited {
+                decision: Decision::Wait,
+                let_go,
+            };
         }
         let decision = match start {
             Some(Start {
@@ -379,26 +400,28 @@ impl<H> Table<H> {
             },
             _ => Decision::Wait,
         };
-        (decision, let_go)
+        Exited { decision, let_go }
     }
 
     /// An orphan `pid` has exited and been reaped, with exit code `code` (`None`: a signal ended it). When it is a
     /// held terminal's program, the terminal is forgotten (what was held drops) and, if a running server owns it,
     /// that server and the terminal are returned, to tell it the exit. A terminal no running server owns (none has
-    /// taken it over yet) has its exit kept for the next server instead ([`Table::take_ended`]), and `None` is
-    /// returned, as for a process the keeper holds nothing for.
-    pub fn orphan_exited(&mut self, pid: u32, code: Option<i32>) -> Option<(u32, TerminalId)> {
-        let (&terminal, entry) = self
+    /// taken it over yet) has its exit kept for the next server instead ([`Table::take_ended`]).
+    pub fn orphan_exited(&mut self, pid: u32, code: Option<i32>) -> OrphanExit {
+        let Some((&terminal, entry)) = self
             .terminals
             .iter()
-            .find(|(_, e)| e.orphaned && e.pid == pid)?;
+            .find(|(_, e)| e.orphaned && e.pid == pid)
+        else {
+            return OrphanExit::Unknown;
+        };
         let server = entry.server;
         self.terminals.remove(&terminal);
         if self.is_server(server) {
-            Some((server, terminal))
+            OrphanExit::Tell { server, terminal }
         } else {
             self.keep_ended(terminal, code);
-            None
+            OrphanExit::Kept(terminal)
         }
     }
 
