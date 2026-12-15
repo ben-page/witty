@@ -29,7 +29,8 @@ use crate::settings_dialog::shortcuts::MENU_CHORD_MODIFIERS;
 
 /// Width of a free-text setting's field, in points.
 const TEXT_FIELD_WIDTH: f32 = 180.0;
-/// The empty font name's entry in a font drop-down.
+/// The empty font name's entry in a font drop-down whose empty value is
+/// not one font ([`Kind::Font`]'s `empty`).
 const SYSTEM_DEFAULT: &str = "System default";
 /// The empty profile name's entry in a profile drop-down.
 const FIRST_PROFILE: &str = "First profile";
@@ -141,7 +142,7 @@ pub(super) fn control(ui: &mut Ui, e: &'static Entry, cx: &mut RowCtx<'_>) -> bo
                 float_value(ui, *v, (min, max, step), percent, chrome)
             }
         }
-        (Kind::Font { monospace }, SettingValue::Str(now)) => {
+        (Kind::Font { monospace, empty }, SettingValue::Str(now)) => {
             let list = if monospace {
                 &cx.fonts.monospace
             } else {
@@ -151,7 +152,7 @@ pub(super) fn control(ui: &mut Ui, e: &'static Entry, cx: &mut RowCtx<'_>) -> bo
                 ui,
                 e.key,
                 now,
-                SYSTEM_DEFAULT,
+                empty.unwrap_or(SYSTEM_DEFAULT),
                 list.iter().map(String::as_str),
                 chrome,
             )

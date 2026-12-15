@@ -138,6 +138,14 @@ fn defaults_match_settings_default() {
             // `none`: the list is empty.
             want = SettingValue::List(Vec::new());
         }
+        if let Kind::Font {
+            empty: Some(name), ..
+        } = e.kind
+            && want == str_value(name)
+        {
+            // The font an empty value stands for reads as empty.
+            want = str_value("");
+        }
         assert_eq!(
             e.read(&d),
             want,

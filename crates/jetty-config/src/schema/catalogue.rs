@@ -22,9 +22,10 @@ use crate::schema::profiles::{MAX_PROFILE_ARGS, MAX_PROFILE_TEXT};
 use crate::schema::schemes;
 use crate::schema::selection::MAX_WORD_CHARS_BYTES;
 use crate::schema::settings::{
-    ACTIVITY_PANEL_WIDTH_MAX, ACTIVITY_PANEL_WIDTH_MIN, MAX_FONT_FALLBACKS, MAX_FONT_SIZE,
-    MAX_OPACITY, MAX_SCROLLBACK, MAX_STATUS_SECS, MIN_FONT_SIZE, MIN_OPACITY, Settings,
-    TAB_MAX_WIDTH_MAX, TAB_MAX_WIDTH_MIN, emoji_font_or_default, family_or_default, spelling,
+    ACTIVITY_PANEL_WIDTH_MAX, ACTIVITY_PANEL_WIDTH_MIN, DEFAULT_EMOJI_FONT, MAX_FONT_FALLBACKS,
+    MAX_FONT_SIZE, MAX_OPACITY, MAX_SCROLLBACK, MAX_STATUS_SECS, MIN_FONT_SIZE, MIN_OPACITY,
+    Settings, TAB_MAX_WIDTH_MAX, TAB_MAX_WIDTH_MIN, emoji_font_or_default, family_or_default,
+    spelling,
 };
 
 /// A page of the settings dialog.
@@ -147,6 +148,9 @@ pub enum Kind {
     Font {
         /// Offer monospace families only.
         monospace: bool,
+        /// The font an empty value stands for, when it is one font: the
+        /// empty choice is named after it, and it is not offered again.
+        empty: Option<&'static str>,
     },
     /// The name of a profile: [`SettingValue::Str`]; empty means the first
     /// profile.
@@ -380,7 +384,10 @@ static ENTRIES: &[Entry] = &[
         category: Category::Appearance,
         label: "Font",
         hint: Some("Empty asks for the system's monospace font, else Noto Sans Mono"),
-        kind: Kind::Font { monospace: true },
+        kind: Kind::Font {
+            monospace: true,
+            empty: None,
+        },
         applies: Applies::Now,
         previews: true,
         read: |s| name_or_none(s.font.family.as_ref()),
@@ -423,10 +430,21 @@ static ENTRIES: &[Entry] = &[
         category: Category::Appearance,
         label: "Emoji font",
         hint: Some("Empty uses Noto Color Emoji"),
-        kind: Kind::Font { monospace: false },
+        kind: Kind::Font {
+            monospace: false,
+            empty: Some(DEFAULT_EMOJI_FONT),
+        },
         applies: Applies::Now,
         previews: true,
-        read: |s| SettingValue::Str(s.emoji_font.clone()),
+        // The default font reads as empty: choosing it is no change.
+        read: |s| {
+            let name = if s.emoji_font == DEFAULT_EMOJI_FONT {
+                ""
+            } else {
+                s.emoji_font.as_str()
+            };
+            SettingValue::Str(name.to_owned())
+        },
         write: |s, v| {
             if let SettingValue::Str(name) = v {
                 s.emoji_font = emoji_font_or_default(name.clone());

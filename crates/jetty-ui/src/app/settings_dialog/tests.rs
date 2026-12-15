@@ -7,7 +7,8 @@
 //! rows; `look` tests the dialog's fills, borders and accent in the
 //! chrome's style; `shortcuts` tests the Shortcuts page; `profiles` tests the
 //! Profiles page; `keys` tests Escape in a text field and beside a recording
-//! row, an open question and an open drop-down.
+//! row, an open question and an open drop-down; `search` tests the search,
+//! and rows as they show their values.
 
 use jetty_config::{Loaded, SettingValue, TabStyle, entry};
 use jetty_protocol::ClientMsg;
@@ -889,6 +890,7 @@ mod keys;
 mod look;
 mod profiles;
 mod save_after_close;
+mod search;
 mod shortcuts;
 
 /// An app with the dialog open over a real writer on `dir`'s config file,

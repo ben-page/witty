@@ -19,7 +19,6 @@ pub use parse::Loaded;
 pub(crate) use parse::{line_col, parse};
 pub(crate) use problem::Problem;
 pub use profile_check::{ProfileProblem, profile_problems};
-#[cfg(test)]
 pub(crate) use sections::DEFAULT_EMOJI_FONT;
 pub use sections::{
     ACTIVITY_PANEL_WIDTH_MAX, ACTIVITY_PANEL_WIDTH_MIN, ActivityPanelSettings, ChordModifier,
