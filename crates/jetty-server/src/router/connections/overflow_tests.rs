@@ -6,26 +6,31 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use crossbeam_channel::{Receiver, Sender, unbounded};
 use jetty_core::TabId;
-use jetty_protocol::{AttachTo, ClientMsg, ServerMsg};
+use jetty_protocol::{AttachTo, ClientMsg, ServerMsg, WireToken};
 
 use super::tests::{connected, ms, w, workspace_of};
 use crate::router::test_support::{self, LIVENESS, RouterHarness, memory_link};
 use crate::router::{RouterMsg, Wake};
 use crate::{HelperEnd, HelperExit, HelperLauncher, QueueBudget, ServerConfig};
 
-/// A tray helper launcher that hands each launch's exit reporter to the test.
-struct Launcher(Sender<HelperExit>);
+/// A tray helper launcher that hands each launch's exit reporter and token to the test.
+struct Launcher(Sender<(HelperExit, WireToken)>);
 
 impl Launcher {
-    fn new() -> (Arc<Self>, Receiver<HelperExit>) {
+    fn new() -> (Arc<Self>, Receiver<(HelperExit, WireToken)>) {
         let (tx, rx) = unbounded();
         (Arc::new(Self(tx)), rx)
     }
 }
 
 impl HelperLauncher for Launcher {
-    fn launch(&self, exit: HelperExit, _session_bus: Option<&str>) -> std::io::Result<()> {
-        let _ = self.0.send(exit);
+    fn launch(
+        &self,
+        exit: HelperExit,
+        _session_bus: Option<&str>,
+        token: &WireToken,
+    ) -> std::io::Result<()> {
+        let _ = self.0.send((exit, token.clone()));
         Ok(())
     }
 }
@@ -47,8 +52,11 @@ fn an_overflow_mid_turn_hides_the_window_at_once_and_detaches_it_once() {
     let claim = ms(cfg.intervals.drop_claim);
     let mut h = RouterHarness::new(cfg);
     h.attach(1, AttachTo::Default);
+    let (first, token) = exits.try_recv().expect("window 1 launches the helper");
     h.attach(2, AttachTo::Default);
-    h.attach(3, AttachTo::Tray { launch_token: None });
+    // The helper's own connection: it sends its launch's token.
+    let launch_token = Some(token);
+    h.attach(3, AttachTo::Tray { launch_token });
     let ws1 = workspace_of(&h, 1);
     h.from(
         1,
@@ -135,7 +143,6 @@ fn an_overflow_mid_turn_hides_the_window_at_once_and_detaches_it_once() {
 
     // The tray helper's process notices its dropped connection and exits:
     // the drop asked for it to be started again.
-    let first = exits.try_recv().expect("the helper was launched");
     first.ended(HelperEnd::Exited);
     h.tick(RouterHarness::at(1 + claim * 2));
     assert!(

@@ -8,6 +8,7 @@ use jetty_core::{TerminalId, WorkspaceId};
 use jetty_protocol::{ClientPrefs, WireName};
 
 use crate::client::ClientLink;
+use crate::helper::TrayKind;
 use crate::view::StatusParts;
 
 /// What the router knows about a connection.
@@ -36,8 +37,8 @@ pub(in crate::router) enum Role {
     Window(Shows),
     /// A window showing only the Overview until it picks a workspace.
     EmptyWindow,
-    /// The tray helper: no window at all.
-    Tray,
+    /// A tray helper (the server's own, or one started by hand, as `TrayKind` says): no window at all.
+    Tray(TrayKind),
 }
 
 /// Whether a window has focus.
@@ -119,13 +120,21 @@ impl Connection {
     pub(in crate::router) fn shows(&self) -> Option<&Shows> {
         match &self.role {
             Role::Window(s) => Some(s),
-            Role::EmptyWindow | Role::Tray => None,
+            Role::EmptyWindow | Role::Tray(_) => None,
         }
     }
 
     /// Whether it is a window, with a workspace or empty (not the tray).
     pub(in crate::router) fn is_window(&self) -> bool {
-        !matches!(self.role, Role::Tray)
+        self.tray_kind().is_none()
+    }
+
+    /// Which tray it is, when it is a tray helper.
+    pub(in crate::router) fn tray_kind(&self) -> Option<TrayKind> {
+        match self.role {
+            Role::Tray(kind) => Some(kind),
+            Role::Window(_) | Role::EmptyWindow => None,
+        }
     }
 
     /// Whether its queue refused a message (see `Connections`).

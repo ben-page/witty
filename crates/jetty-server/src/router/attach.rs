@@ -165,16 +165,16 @@ impl Router {
         self.consent_window_gone(w);
     }
 
-    /// Forgets connection `w`, marked overflowed or not, and tells the helper when it was a tray. Every removal of
-    /// a connection that may be a tray goes through here, so each attached tray is counted out once. It asks no
+    /// Forgets connection `w`, marked overflowed or not, and tells the helper when it was a tray, and which. Every
+    /// removal of a connection that may be a tray goes through here, so each hand-started tray is counted out once. It asks no
     /// window a consent request `w` left open: the server's end (after a panic too) and an upgrade's handoff remove
     /// every connection through here, each window about to be closed or handed over, and the panic path runs no
     /// bookkeeping before `WindowClosed`. A window lost while the server runs asks through
     /// [`let_go`](Self::let_go), one closed on purpose through [`close_window`](Self::close_window).
     pub(super) fn remove_connection(&mut self, w: WindowId) -> Option<Connection> {
         let c = self.connections.remove(w)?;
-        if matches!(c.role, Role::Tray) {
-            self.helper.tray_detached(self.now.at);
+        if let Some(kind) = c.tray_kind() {
+            self.helper.tray_detached(kind);
         }
         Some(c)
     }
@@ -232,12 +232,8 @@ impl Router {
                     window = w.get(),
                     "client's queue refused a message (over budget or session ended); dropping it"
                 );
-                if self
-                    .connections
-                    .any(w)
-                    .is_some_and(|c| matches!(c.role, Role::Tray))
-                {
-                    self.helper.connection_dropped();
+                if let Some(kind) = self.connections.any(w).and_then(Connection::tray_kind) {
+                    self.helper.connection_dropped(kind);
                 }
                 self.detach(w);
             }

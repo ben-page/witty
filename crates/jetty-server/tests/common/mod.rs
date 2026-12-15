@@ -25,7 +25,7 @@ use jetty_protocol::{
     ActivityEntryView, AttachTo, ClientEnv, ClientMsg, ClientPrefs, ConsentView, FrameReader,
     LaunchSpec, LayoutNode, LinkView, MAX_ARG, MAX_ARGS, MAX_ENV, MAX_INPUT, NotificationView,
     OverviewRequest, OverviewView, PROTO_VERSION, Pos, PosRange, SearchOutcome, ServerMsg,
-    SessionView, TabView, TermUpdate, TerminalId, WindowModeView, WireText, WireVec,
+    SessionView, TabView, TermUpdate, TerminalId, WindowModeView, WireText, WireToken, WireVec,
     WorkspaceSummary, WorkspaceView, write_client_msg, write_msg,
 };
 use jetty_pty::PtySpawner;
@@ -51,15 +51,23 @@ pub struct FakeLauncher {
     pub launches: Sender<HelperExit>,
     /// The session bus address each launch was given, sent before its `launches` entry.
     pub buses: Sender<Option<String>>,
+    /// The token each launch was given, sent before its `launches` entry: the server's own helper attaches with it.
+    pub tokens: Sender<WireToken>,
     pub fail: Arc<AtomicBool>,
 }
 
 impl HelperLauncher for FakeLauncher {
-    fn launch(&self, exit: HelperExit, session_bus: Option<&str>) -> io::Result<()> {
+    fn launch(
+        &self,
+        exit: HelperExit,
+        session_bus: Option<&str>,
+        token: &WireToken,
+    ) -> io::Result<()> {
         if self.fail.load(Ordering::SeqCst) {
             return Err(io::ErrorKind::NotFound.into());
         }
         let _ = self.buses.send(session_bus.map(str::to_owned));
+        let _ = self.tokens.send(token.clone());
         let _ = self.launches.send(exit);
         Ok(())
     }

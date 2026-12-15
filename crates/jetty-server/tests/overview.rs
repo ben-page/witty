@@ -25,8 +25,8 @@ use jetty_platform::set_read_timeout;
 use jetty_protocol::{
     AttachTo, AttentionView, ClientEnv, ClientMsg, FrameReader, KeyCode, KeyEvent, KeyKind,
     KeyName, NotifySourceView, OverviewRequest, OverviewTerminal, OverviewView, ServerMsg,
-    SplitDir, StatusView, TerminalId, WindowModeView, WireText, WorkspaceId, WorkspaceView,
-    write_msg,
+    SplitDir, StatusView, TerminalId, WindowModeView, WireText, WireToken, WorkspaceId,
+    WorkspaceView, write_msg,
 };
 use jetty_pty::testing::ScriptedSpawner;
 use jetty_server::{HelperEnd, HelperExit, LiveSettings, ServerConfig};
@@ -1389,6 +1389,8 @@ struct HelperServer {
     launches: crossbeam_channel::Receiver<HelperExit>,
     /// The session bus address of each launch, in order.
     buses: crossbeam_channel::Receiver<Option<String>>,
+    /// The token of each launch, in order.
+    tokens: crossbeam_channel::Receiver<WireToken>,
     fail: std::sync::Arc<std::sync::atomic::AtomicBool>,
 }
 
@@ -1396,10 +1398,12 @@ impl HelperServer {
     fn start() -> Self {
         let (tx, launches) = crossbeam_channel::unbounded();
         let (bus_tx, buses) = crossbeam_channel::unbounded();
+        let (token_tx, tokens) = crossbeam_channel::unbounded();
         let fail = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
         let fake = common::FakeLauncher {
             launches: tx,
             buses: bus_tx,
+            tokens: token_tx,
             fail: fail.clone(),
         };
         let (server, _) = TestServer::scripted_with(|c| {
@@ -1409,6 +1413,7 @@ impl HelperServer {
             server,
             launches,
             buses,
+            tokens,
             fail,
         }
     }
@@ -1422,10 +1427,12 @@ impl HelperServer {
     fn start_live_from(wanted: bool) -> (Self, crossbeam_channel::Sender<LiveSettings>) {
         let (tx, launches) = crossbeam_channel::unbounded();
         let (bus_tx, buses) = crossbeam_channel::unbounded();
+        let (token_tx, tokens) = crossbeam_channel::unbounded();
         let fail = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
         let fake = common::FakeLauncher {
             launches: tx,
             buses: bus_tx,
+            tokens: token_tx,
             fail: fail.clone(),
         };
         let (server, live) = scripted_live(|c| {
@@ -1437,6 +1444,7 @@ impl HelperServer {
                 server,
                 launches,
                 buses,
+                tokens,
                 fail,
             },
             live,
@@ -1455,6 +1463,21 @@ impl HelperServer {
         self.buses
             .recv_timeout(LIVENESS)
             .expect("a launch's address")
+    }
+
+    /// The server's own helper of the next launch whose token is not yet read, attached as the tray: it sends that
+    /// launch's token.
+    fn own_tray(&self) -> TestClient {
+        let token = self
+            .tokens
+            .recv_timeout(LIVENESS)
+            .expect("a launch's token");
+        attach_with(
+            &self.server,
+            AttachTo::Tray {
+                launch_token: Some(token),
+            },
+        )
     }
 
     /// No launch once each of `after` is synced: the router has handled everything they sent, and what reached
@@ -1496,7 +1519,7 @@ fn a_running_helper_is_started_once() {
     let (_w1, _) = attach(&h.server);
     let _running = h.launched("the first real window starts it");
     let mut empty = attach_with(&h.server, AttachTo::Overview);
-    let mut tray = attach_with(&h.server, AttachTo::Tray { launch_token: None });
+    let mut tray = h.own_tray();
     let (mut w2, _) = attach(&h.server);
     h.quiet(&mut [&mut empty, &mut tray, &mut w2], "one is running");
 }
@@ -1548,7 +1571,7 @@ fn a_connected_helper_that_crashes_is_restarted() {
     let h = HelperServer::start();
     let (_w, _) = attach(&h.server);
     let exit = h.launched("first");
-    let mut tray = attach_with(&h.server, AttachTo::Tray { launch_token: None });
+    let mut tray = h.own_tray();
     tray.wait_overview(|_| true);
     tray.disconnect();
     exit.ended(crashed());
@@ -1571,18 +1594,21 @@ fn overflow_server() -> (
     TestServer,
     std::sync::Arc<ScriptedSpawner>,
     crossbeam_channel::Receiver<HelperExit>,
+    crossbeam_channel::Receiver<WireToken>,
 ) {
     let (tx, launches) = crossbeam_channel::unbounded();
+    let (token_tx, tokens) = crossbeam_channel::unbounded();
     let fake = common::FakeLauncher {
         launches: tx,
         buses: crossbeam_channel::unbounded().0,
+        tokens: token_tx,
         fail: std::sync::Arc::default(),
     };
     let (server, spawner) = TestServer::scripted_with(|c| {
         c.helper = Some(std::sync::Arc::new(fake));
         c.queue_budget.bytes = 8192;
     });
-    (server, spawner, launches)
+    (server, spawner, launches, tokens)
 }
 
 /// A title big enough that a few views fill a socket buffer.
@@ -1621,17 +1647,23 @@ fn raw_attach(server: &TestServer, to: AttachTo) -> jetty_platform::Stream {
 
 #[test]
 fn an_overflowing_tray_reaches_the_helper() {
-    let (server, spawner, launches) = overflow_server();
+    let (server, spawner, launches, tokens) = overflow_server();
     let (mut a, ta) = attach(&server);
     let exit = launches.recv_timeout(LIVENESS).expect("first launch");
+    let token = tokens.recv_timeout(LIVENESS).expect("its token");
     for _ in 1..TABS {
         a.send(&ClientMsg::NewTab { cwd_from: None });
     }
     let ws = a.wait_workspace(|w| w.tabs.len() == TABS);
 
-    // A tray that reads its first Overview, then nothing: big Overviews
-    // leave its session stuck writing.
-    let stream = raw_attach(&server, AttachTo::Tray { launch_token: None });
+    // The helper's own tray, that reads its first Overview, then nothing: big
+    // Overviews leave its session stuck writing.
+    let stream = raw_attach(
+        &server,
+        AttachTo::Tray {
+            launch_token: Some(token),
+        },
+    );
     let mut reader = FrameReader::new(&stream);
     while !matches!(
         reader.read_msg::<ServerMsg>().expect("read").expect("eof"),
@@ -1671,7 +1703,7 @@ fn an_overflowing_tray_reaches_the_helper() {
 
 #[test]
 fn an_overflowing_window_starts_no_helper() {
-    let (server, spawner, launches) = overflow_server();
+    let (server, spawner, launches, _tokens) = overflow_server();
     // A window that reads up to a workspace of many tabs, then nothing:
     // big workspace views leave its session stuck writing.
     let stream = raw_attach(&server, AttachTo::Default);
@@ -1740,7 +1772,7 @@ fn helper_goodbye_is_not_restarted() {
     let h = HelperServer::start();
     let (mut w, _) = attach(&h.server);
     let exit = h.launched("first");
-    let mut tray = attach_with(&h.server, AttachTo::Tray { launch_token: None });
+    let mut tray = h.own_tray();
     tray.wait_overview(|_| true);
     tray.send(&ClientMsg::Detach);
     tray.wait_eof();
@@ -1764,7 +1796,7 @@ fn tray_off_then_on_restarts_the_helper_once() {
     let (h, settings) = HelperServer::start_live();
     let (mut w, _) = attach(&h.server);
     let exit = h.launched("first");
-    let mut tray = attach_with(&h.server, AttachTo::Tray { launch_token: None });
+    let mut tray = h.own_tray();
     tray.wait_overview(|_| true);
     tray.send(&ClientMsg::Detach);
     tray.wait_eof();
@@ -1793,7 +1825,7 @@ fn reloads_that_leave_it_on_do_not_restart_the_helper() {
     let (h, settings) = HelperServer::start_live_from(true);
     let (mut w, _) = attach(&h.server);
     let exit = h.launched("first");
-    let mut tray = attach_with(&h.server, AttachTo::Tray { launch_token: None });
+    let mut tray = h.own_tray();
     tray.wait_overview(|_| true);
     tray.send(&ClientMsg::Detach);
     tray.wait_eof();
@@ -1815,7 +1847,7 @@ fn a_toggle_with_no_window_open_waits_for_the_next_window() {
     let (h, settings) = HelperServer::start_live();
     let (mut w, _) = attach(&h.server);
     let exit = h.launched("first");
-    let mut tray = attach_with(&h.server, AttachTo::Tray { launch_token: None });
+    let mut tray = h.own_tray();
     tray.wait_overview(|_| true);
     tray.send(&ClientMsg::Detach);
     tray.wait_eof();

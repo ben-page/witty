@@ -38,18 +38,22 @@ impl Router {
     /// asks (`ClientLink::show_overview`), `OverviewRequest::Show`; it is
     /// subscribed from now on. It counts as a client for the server's start;
     /// an empty window, never the tray, keeps a server without terminals
-    /// alive while it is open (ADR-0035, `Router::keeping_alive`). A tray is
-    /// counted into the helper, which launches none while one is attached.
+    /// alive while it is open (ADR-0035, `Router::keeping_alive`). The helper
+    /// tells a tray (`Helper::tray_attached`) by the launch token it sent: the
+    /// server's own launch's, or hand-started; it launches none while a
+    /// hand-started one is attached. The connection's role keeps the answer.
     pub(super) fn attach_observer(&mut self, link: ClientLink) {
         let w = link.window;
-        let tray = matches!(link.attach, AttachTo::Tray { .. });
+        let kind = if let AttachTo::Tray { launch_token } = &link.attach {
+            Some(self.helper.tray_attached(launch_token.as_ref()))
+        } else {
+            None
+        };
+        let tray = kind.is_some();
         let show_overview = link.show_overview && !tray;
-        let role = if tray { Role::Tray } else { Role::EmptyWindow };
+        let role = kind.map_or(Role::EmptyWindow, Role::Tray);
         self.connections.insert(w, Connection::new(link, role));
-        if tray {
-            self.helper.tray_attached();
-        }
-        tracing::info!(window = w.get(), tray, "observer attached");
+        tracing::info!(window = w.get(), ?kind, "observer attached");
         let closed = session_views(self.model.recently_closed());
         self.connections.send(w, ServerMsg::ClosedSessions(closed));
         self.want_fresh_overview(w);
@@ -72,11 +76,7 @@ impl Router {
     /// it is dropped.
     #[allow(clippy::too_many_lines)] // one arm per message: the match names every variant
     pub(super) fn observer_command(&mut self, w: WindowId, msg: ClientMsg) {
-        let Some(tray) = self
-            .connections
-            .get(w)
-            .map(|c| matches!(c.role, Role::Tray))
-        else {
+        let Some(tray) = self.connections.get(w).map(Connection::tray_kind) else {
             return;
         };
         match msg {
@@ -84,8 +84,8 @@ impl Router {
             ClientMsg::SubscribeOverview { on: true } => self.want_fresh_overview(w),
             ClientMsg::WindowFocused { focused } => self.window_focused(w, focused),
             ClientMsg::Detach => {
-                if tray {
-                    self.helper.said_goodbye();
+                if let Some(kind) = tray {
+                    self.helper.said_goodbye(kind);
                 }
                 self.let_go(w, true);
             }
@@ -113,7 +113,7 @@ impl Router {
                 tray_host,
                 notification_service,
                 hint,
-            } if tray => self.desktop_services(tray_host, notification_service, hint),
+            } if tray.is_some() => self.desktop_services(tray_host, notification_service, hint),
             ClientMsg::Sync { id } => self.sync(w, id),
             // The rest are an empty window's; from the tray they are ignored. Queries (`Span`, `Search`, `LinkAt`,
             // …) name a workspace's terminal: neither this nor `empty_window_command` answers them.
@@ -170,7 +170,7 @@ impl Router {
             | ClientMsg::AnswerHeld { .. }
             | ClientMsg::MoveTerminalToNewWindow { .. }
             | ClientMsg::LinkAt { .. }) => {
-                if !tray {
+                if tray.is_none() {
                     self.empty_window_command(w, msg);
                 }
             }
@@ -381,7 +381,7 @@ impl Router {
         let takes = match &c.role {
             Role::Window(s) => s.subscribed() || term.is_none(),
             Role::EmptyWindow => old != term,
-            Role::Tray => false,
+            Role::Tray(_) => false,
         };
         if !takes {
             return;

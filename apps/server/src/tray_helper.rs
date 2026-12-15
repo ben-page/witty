@@ -4,6 +4,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::Arc;
 
+use jetty_protocol::{LAUNCH_TOKEN_VAR, WireToken};
 use jetty_server::{HelperExit, HelperLauncher};
 
 /// The tray helper's program name: found beside the server's executable, else on `PATH`.
@@ -32,13 +33,15 @@ const SESSION_BUS_VAR: &str = "DBUS_SESSION_BUS_ADDRESS";
 
 /// The command that starts the tray helper `program`, with no stdin or stdout and the server's stderr.
 /// `session_bus` (the latest window's) becomes its `DBUS_SESSION_BUS_ADDRESS`; with `None` it keeps the
-/// server's own environment.
-fn tray_command(program: PathBuf, session_bus: Option<&str>) -> Command {
+/// server's own environment. `token`, the launch's own, becomes its [`LAUNCH_TOKEN_VAR`]: the helper sends it
+/// when it attaches, so the server knows the connection is this launch's.
+fn tray_command(program: PathBuf, session_bus: Option<&str>, token: &WireToken) -> Command {
     let mut command = Command::new(program);
     command
         .stdin(Stdio::null())
         .stdout(Stdio::null())
-        .stderr(Stdio::inherit());
+        .stderr(Stdio::inherit())
+        .env(LAUNCH_TOKEN_VAR, token.as_str());
     if let Some(bus) = session_bus {
         command.env(SESSION_BUS_VAR, bus);
     }
@@ -52,9 +55,14 @@ fn tray_command(program: PathBuf, session_bus: Option<&str>) -> Command {
 struct TrayLauncher;
 
 impl HelperLauncher for TrayLauncher {
-    fn launch(&self, exit: HelperExit, session_bus: Option<&str>) -> std::io::Result<()> {
+    fn launch(
+        &self,
+        exit: HelperExit,
+        session_bus: Option<&str>,
+        token: &WireToken,
+    ) -> std::io::Result<()> {
         let exe = std::env::current_exe()?;
-        let mut child = tray_command(tray_program(&exe), session_bus).spawn()?;
+        let mut child = tray_command(tray_program(&exe), session_bus, token).spawn()?;
         // Reaped so an exited helper is not left a zombie, and its end
         // reported; never waited on by the caller. Without the thread the
         // end goes unreported and the server counts the helper as running.
@@ -77,26 +85,53 @@ pub(crate) fn tray_launcher(value: Option<&str>) -> Option<Arc<dyn HelperLaunche
 mod tests {
     use super::*;
 
+    /// A launch token.
+    fn token() -> WireToken {
+        WireToken::try_new("0123456789abcdef0123456789abcdef").expect("a valid token")
+    }
+
+    /// The variables `command` sets, by name.
+    fn envs(command: &Command) -> Vec<(String, Option<String>)> {
+        let mut envs: Vec<_> = command
+            .get_envs()
+            .map(|(k, v)| {
+                (
+                    k.to_string_lossy().into_owned(),
+                    v.map(|v| v.to_string_lossy().into_owned()),
+                )
+            })
+            .collect();
+        envs.sort();
+        envs
+    }
+
     #[test]
     fn the_tray_command_gets_the_session_bus_when_there_is_one() {
         let command = tray_command(
             PathBuf::from("jetty-tray"),
             Some("unix:path=/run/user/1000/bus"),
+            &token(),
         );
-        let envs: Vec<_> = command.get_envs().collect();
         assert_eq!(
-            envs,
-            [(
-                std::ffi::OsStr::new("DBUS_SESSION_BUS_ADDRESS"),
-                Some(std::ffi::OsStr::new("unix:path=/run/user/1000/bus"))
-            )]
+            envs(&command),
+            [
+                (
+                    "DBUS_SESSION_BUS_ADDRESS".to_owned(),
+                    Some("unix:path=/run/user/1000/bus".to_owned())
+                ),
+                (LAUNCH_TOKEN_VAR.to_owned(), Some(token().into_string())),
+            ]
         );
     }
 
     #[test]
-    fn the_tray_command_leaves_the_inherited_environment_alone_without_one() {
-        let command = tray_command(PathBuf::from("jetty-tray"), None);
-        assert_eq!(command.get_envs().count(), 0, "nothing set or removed");
+    fn the_tray_command_sets_only_the_launch_token_without_a_session_bus() {
+        let command = tray_command(PathBuf::from("jetty-tray"), None, &token());
+        assert_eq!(
+            envs(&command),
+            [(LAUNCH_TOKEN_VAR.to_owned(), Some(token().into_string()))],
+            "nothing else set or removed"
+        );
     }
 
     #[test]

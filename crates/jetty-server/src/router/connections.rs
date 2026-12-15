@@ -117,7 +117,7 @@ impl Connections {
     pub(super) fn shows_mut(&mut self, w: WindowId) -> Option<&mut Shows> {
         match &mut self.get_mut(w)?.role {
             Role::Window(s) => Some(s),
-            Role::EmptyWindow | Role::Tray => None,
+            Role::EmptyWindow | Role::Tray(_) => None,
         }
     }
 
@@ -173,7 +173,7 @@ impl Connections {
 
     /// Whether connection `w` is the tray helper.
     pub(super) fn is_tray(&self, w: WindowId) -> bool {
-        self.get(w).is_some_and(|c| matches!(c.role, Role::Tray))
+        self.get(w).is_some_and(|c| c.tray_kind().is_some())
     }
 
     /// The window whose workspace holds terminal `t`.
@@ -281,7 +281,7 @@ impl Connections {
                 WindowModeView::Single
             }
             Role::EmptyWindow => WindowModeView::Switcher,
-            Role::Tray => WindowModeView::Window,
+            Role::Tray(_) => WindowModeView::Window,
         })
     }
 
@@ -308,7 +308,7 @@ impl Connections {
     /// forgets it. Costs nothing against the budgets, so none overflows.
     pub(super) fn forget_terminal(&self, t: TerminalId) {
         // A tray helper never streams a terminal: nothing to forget.
-        for c in self.all.values().filter(|c| !matches!(c.role, Role::Tray)) {
+        for c in self.all.values().filter(|c| c.is_window()) {
             c.link.out.forget(t);
         }
     }
@@ -330,7 +330,7 @@ impl Connections {
 
     /// Sends `msg` to every tray helper.
     pub(super) fn tell_trays(&mut self, msg: &ServerMsg) {
-        self.send_where(msg, |c| matches!(c.role, Role::Tray));
+        self.send_where(msg, |c| c.tray_kind().is_some());
     }
 
     fn send_where(&mut self, msg: &ServerMsg, pick: impl Fn(&Connection) -> bool) {
