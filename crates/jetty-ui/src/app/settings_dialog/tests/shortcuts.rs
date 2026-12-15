@@ -7,6 +7,7 @@
 use jetty_config::{Action, ShortcutOwner};
 
 use super::*;
+use crate::app::activity_tests::{big_frame, selected_activity_output};
 use crate::settings_dialog::shortcuts::{action_groups, owner_name};
 
 /// The line above the rows while `[keys]` has an error.
@@ -839,52 +840,6 @@ fn a_reload_that_takes_an_edited_chord_undoes_it_on_its_row() {
     assert!(pane_has(&app, &out, note), "{note}");
     assert_eq!(row_chord(&app, &out, &find), "Ctrl+Shift+F");
     assert!(!the_dialog(&mut app).draft.is_dirty());
-}
-
-/// Frames in a `big()` window: `events` in one, a tenth of a second on.
-fn big_frame(app: &mut ClientApp, events: Vec<egui::Event>) -> egui::FullOutput {
-    app.frame(FrameIn::new(events).after(0.1).screen(big()))
-}
-
-/// An agent's activity panel open with a command's output expanded and
-/// part of it selected, in a `big()` window, no dialog open.
-fn selected_activity_output() -> ClientApp {
-    let agent = jetty_protocol::TerminalId::from(1);
-    let mut app = crate::app::activity_tests::agent_beside_a_shell(1);
-    app.open_panel(agent);
-    big_frame(&mut app, Vec::new());
-    let out = big_frame(&mut app, Vec::new());
-    let row = text(&out, "cargo test 1").1.center();
-    big_frame(
-        &mut app,
-        vec![
-            Event::PointerMoved(row),
-            crate::test_events::primary(row, true),
-        ],
-    );
-    big_frame(&mut app, vec![crate::test_events::primary(row, false)]);
-    app.deliver(jetty_protocol::ServerMsg::ActivityOutput {
-        term: agent,
-        entry: 1,
-        text: jetty_protocol::WireText::cut("ok: 3 passed"),
-        truncated: false,
-    });
-    big_frame(&mut app, Vec::new());
-    let out = big_frame(&mut app, Vec::new());
-    let shown = text(&out, "ok: 3 passed").1;
-    let (from, to) = (shown.left_center() + egui::vec2(1.0, 0.0), shown.center());
-    big_frame(
-        &mut app,
-        vec![
-            Event::PointerMoved(from),
-            crate::test_events::primary(from, true),
-        ],
-    );
-    big_frame(&mut app, vec![Event::PointerMoved(to)]);
-    big_frame(&mut app, vec![crate::test_events::primary(to, false)]);
-    big_frame(&mut app, Vec::new());
-    assert!(app.activity_outputs.has_selection(), "a selection to keep");
-    app
 }
 
 #[test]

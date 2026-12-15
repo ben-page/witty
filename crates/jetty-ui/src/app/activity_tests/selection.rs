@@ -18,7 +18,7 @@ pub(super) fn big() -> Rect {
 }
 
 /// Frames in a `big()` window: `events` in one, a tenth of a second on.
-pub(super) fn big_frame(app: &mut ClientApp, events: Vec<Event>) -> FullOutput {
+pub(in crate::app) fn big_frame(app: &mut ClientApp, events: Vec<Event>) -> FullOutput {
     app.frame(FrameIn::new(events).after(0.1).screen(big()))
 }
 
@@ -53,9 +53,8 @@ pub(super) fn drag_ends(shown: Rect) -> (Pos2, Pos2) {
 }
 
 /// [`shown_output`] with part of the output selected and the drag
-/// released (the settings dialog's tests hold a copy; the two fold into one
-/// in the plan's closing task).
-pub(super) fn selected_activity_output() -> ClientApp {
+/// released.
+pub(in crate::app) fn selected_activity_output() -> ClientApp {
     let (mut app, shown) = shown_output();
     let (from, to) = drag_ends(shown);
     big_frame(

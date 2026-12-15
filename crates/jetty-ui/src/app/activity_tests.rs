@@ -263,3 +263,5 @@ fn a_hovered_row_has_the_hover_fill() {
 
 mod copy;
 mod selection;
+
+pub(super) use selection::{big_frame, selected_activity_output};
