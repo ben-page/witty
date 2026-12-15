@@ -17,6 +17,7 @@
 //! (what a wheel movement does, and the fractional remainder) and `edge_scroll`
 //! (the rows a drag held past a view's edge scrolls, and when to repaint).
 
+use egui::Pos2;
 use jetty_protocol::{Pos, TabId, TerminalId};
 
 use crate::cell::Cell;
@@ -24,8 +25,7 @@ use crate::mirror::Mirror;
 use crate::panes::Separator;
 
 pub(crate) use clicks::{ClickCounter, MULTI_CLICK_SECS, cell_at, middle_paste_target, press_kind};
-#[expect(unused_imports, reason = "used by the selection drags (Tasks 3, 4)")]
-pub(crate) use edge_scroll::{EdgeScroll, EdgeStep, Room, past_edge};
+pub(crate) use edge_scroll::{EdgeScroll, Room, past_edge};
 pub(crate) use motion::motion_reported;
 pub(crate) use wheel::{WheelAccum, WheelAction, wheel_action};
 
@@ -77,6 +77,18 @@ pub(crate) struct ReportedPress {
     pub(crate) cell: Cell,
 }
 
+/// A terminal selection being dragged.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct SelectionDrag {
+    /// The terminal the selection is in.
+    pub(crate) term: TerminalId,
+    /// Its auto-scroll while held past the pane's top or bottom edge.
+    pub(crate) auto: EdgeScroll,
+    /// The pointer's last known position in the drag: egui forgets it the
+    /// pass after the pointer leaves the window, and the drag keeps going.
+    pub(crate) at: Option<Pos2>,
+}
+
 /// Drags that ended, for the window to finish: a separator that moved sends
 /// its last ratio, a panel edge or the scratch terminal's edge saves what it
 /// changed, and a selection drag's release offers the selection as PRIMARY.
@@ -99,8 +111,8 @@ struct Drags {
     scroll: Option<ScrollDrag>,
     /// The scratch terminal's height when the drag of its bottom edge began.
     edge: Option<f32>,
-    /// The terminal a selection drag is in.
-    selection: Option<TerminalId>,
+    /// The selection drag.
+    selection: Option<SelectionDrag>,
 }
 
 /// The pointer's state: see the module doc.
@@ -153,7 +165,11 @@ impl PointerState {
 
     /// Starts a selection drag in `term`.
     pub(crate) fn start_selection_drag(&mut self, term: TerminalId) {
-        self.drags.selection = Some(term);
+        self.drags.selection = Some(SelectionDrag {
+            term,
+            auto: EdgeScroll::default(),
+            at: None,
+        });
     }
 
     /// The separator being dragged.
@@ -179,7 +195,12 @@ impl PointerState {
 
     /// The terminal a selection drag is in.
     pub(crate) fn selection_drag(&self) -> Option<TerminalId> {
-        self.drags.selection
+        self.drags.selection.map(|d| d.term)
+    }
+
+    /// The selection drag, for its edge auto-scroll to tick.
+    pub(crate) fn selection_auto(&mut self) -> Option<&mut SelectionDrag> {
+        self.drags.selection.as_mut()
     }
 
     /// The separator drag reached `ratio`.
@@ -212,7 +233,7 @@ impl PointerState {
             sep,
             panel,
             edge,
-            selection,
+            selection: selection.map(|d| d.term),
         }
     }
 
@@ -224,7 +245,7 @@ impl PointerState {
     /// Ends the selection drag (the selection ended, or select mode took
     /// over); returns its terminal.
     pub(crate) fn end_selection_drag(&mut self) -> Option<TerminalId> {
-        std::mem::take(&mut self.drags.selection)
+        std::mem::take(&mut self.drags.selection).map(|d| d.term)
     }
 
     /// Ends each drag whose owner left the layout: a separator's tab is no

@@ -175,7 +175,8 @@ A selection larger than 63 MiB, made with the keyboard or the mouse, is not copi
 - **Click** a pane to give it the keyboard. With panes split, the others are dimmed slightly and show a hollow cursor
   ([`[panes] unfocused_dim`](settings.md#panes)).
 - **Drag** to select text. **Double-click** selects a word (a whole URL, path or `--flag=value`; the characters that
-  count are [`[selection] word_chars`](settings.md#selection)), **triple-click** a whole line.
+  count are [`[selection] word_chars`](settings.md#selection)), **triple-click** a whole line. Hold the pointer above
+  or below the pane while dragging to keep scrolling; the farther, the faster.
 - **Ctrl+Alt+drag** selects a block: the rectangle between where you press and where you let go. It copies one line
   per row, cut at the block's columns; a wide character cut by an edge is copied whole.
 - **A finished mouse selection** becomes the primary selection, and a **middle click** pastes the primary selection.

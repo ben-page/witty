@@ -4,11 +4,6 @@
 //! way and egui's clock, [`EdgeScroll::tick`] gives the whole rows to scroll
 //! this frame and when to repaint next. It is pure: time is an argument.
 
-#![cfg_attr(
-    not(test),
-    expect(dead_code, reason = "used by the selection drags (Tasks 3, 4)")
-)]
-
 use std::time::Duration;
 
 /// Rows a second at the edge itself.

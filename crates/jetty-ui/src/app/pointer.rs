@@ -19,12 +19,16 @@
 //! as PRIMARY, an empty click is cleared, and a word span still on its way is
 //! offered when it arrives. Only select mode taking over ends it unsettled.
 //!
+//! A selection drag held past its pane's top or bottom edge keeps scrolling
+//! its terminal, the pointer still or gone from the window (`select_drag`).
+//!
 //! `report` holds the mouse reports sent to programs and the release of held
 //! presses; `hit` the hit tests (the layer, pane, separator and cell under the
-//! pointer).
+//! pointer); `select_drag` the selection drag's head and edge auto-scroll.
 
 mod hit;
 mod report;
+mod select_drag;
 
 use egui::{Event, LayerId, Modifiers, MouseWheelUnit, PointerButton, Pos2, Vec2};
 use jetty_protocol::{MouseKind, TabId};
@@ -107,6 +111,7 @@ impl ClientApp {
             }
         }
         self.put_back_events(events);
+        self.auto_scroll_selection(time);
         self.resize_cursor(hover, layer);
         self.link_cursor();
     }
@@ -283,12 +288,7 @@ impl ClientApp {
             return;
         }
         if let Some(term) = self.pointer.selection_drag() {
-            if let Some(cell) = self.cell(term, pos) {
-                let head = self.pos_of(term, cell);
-                if let (Some(sel), Some(head)) = (self.selection.current_mut(), head) {
-                    sel.drag_to(head);
-                }
-            }
+            self.extend_selection(term, pos);
             return;
         }
         // With buttons held, motion goes to the lowest one's terminal.

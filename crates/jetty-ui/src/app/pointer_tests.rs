@@ -11,6 +11,7 @@
 //!   order with the presses.
 //! - `reports`: mouse reports and the row-and-column test.
 //! - `selection`: clicks, words, block selection.
+//! - `edge_scroll`: a selection drag held past a pane's top or bottom edge keeps scrolling.
 
 use egui::{Rect, pos2};
 use jetty_protocol::{
@@ -26,6 +27,7 @@ use crate::scrollbar::{Scrollback, target_offset, thumb};
 
 mod drags;
 mod drags_end;
+mod edge_scroll;
 mod lost;
 mod lost_held;
 mod lost_selection;
