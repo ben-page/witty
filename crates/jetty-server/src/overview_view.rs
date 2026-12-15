@@ -29,8 +29,9 @@ struct Room {
 }
 
 impl Room {
-    /// Room for one more workspace or tab: a terminal left for it to show. `false`, marking the view cut, when none is.
-    fn any_left(&mut self) -> bool {
+    /// Admits one more workspace or tab if a terminal is left for it to show, taking nothing from the budget. When
+    /// none is left, marks the view cut and returns `false`.
+    fn admit(&mut self) -> bool {
         if self.terminals == 0 {
             self.cut = true;
             return false;
@@ -40,7 +41,7 @@ impl Room {
 
     /// Takes one terminal from the budget; `false`, marking the view cut, when none is left.
     fn terminal(&mut self) -> bool {
-        if !self.any_left() {
+        if !self.admit() {
             return false;
         }
         self.terminals -= 1;
@@ -72,7 +73,7 @@ pub(crate) fn overview_view(
     };
     let mut workspaces = Vec::new();
     for wk in model.workspaces() {
-        if !room.any_left() {
+        if !room.admit() {
             break;
         }
         workspaces.push(workspace(wk, model, &facts, &mut room));
@@ -92,7 +93,7 @@ fn workspace(
 ) -> OverviewWorkspace {
     let mut tabs = Vec::new();
     for tab in &wk.tabs {
-        if !room.any_left() {
+        if !room.admit() {
             break;
         }
         tabs.push(tab_of(tab, model, facts, room));
