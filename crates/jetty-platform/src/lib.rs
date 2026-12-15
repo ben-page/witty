@@ -102,7 +102,7 @@ pub use keys::{
 };
 pub use mounts::{MountTable, NoMountTable};
 #[cfg(unix)]
-pub use open::{Desktop, DesktopApp, ShellEditor, XdgDesktop};
+pub use open::{Desktop, DesktopApp, OnOpenerFailure, ShellEditor, XdgDesktop};
 /// The window handle traits the `WindowSession`, `TokenSource` and `Activator` methods take, at the version this
 /// crate uses.
 #[cfg(feature = "window-session")]

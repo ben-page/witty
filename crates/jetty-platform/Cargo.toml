@@ -25,7 +25,8 @@ raw-window-handle = { workspace = true, optional = true }
 jetty-dbus = { workspace = true, optional = true }
 # The key tap's keymap and modifier state: libxkbcommon loaded at run time (`dlopen`), as winit does (ADR-0033).
 xkbcommon-dl = { workspace = true, optional = true }
-# The key tap's one warning (a keymap it cannot use), and `launch::spawn_reaped`'s (a child it cannot wait for).
+# The key tap's one warning (a keymap it cannot use), `launch::spawn_reaped`'s (a child it cannot wait for), and the
+# opener reaper's `debug` lines (a failure too late to report).
 tracing.workspace = true
 
 # The Unix implementation (`src/unix/`): system calls through `rustix`, peer credentials through `interprocess`

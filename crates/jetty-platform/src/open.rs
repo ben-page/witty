@@ -4,35 +4,52 @@
 //! Nothing here goes through a shell: every program is spawned with its arguments as separate argv elements.
 //!
 //! This file is the port and the checks every desktop shares. [`XdgDesktop`] (`xdg.rs`) is the freedesktop
-//! implementation; `reaper.rs` spawns a program and reaps it.
+//! implementation; `reaper.rs` spawns a program, reaps it and reports a failure soon after its start.
 
 use std::io;
 use std::path::Path;
+use std::time::Duration;
 
 mod reaper;
 mod xdg;
 
 pub use xdg::XdgDesktop;
 
+/// Told why an opener that started then failed: a program the desktop ran for [`Desktop::open_url`],
+/// [`Desktop::open_path`] or [`Desktop::spawn_detached`].
+///
+/// The contract every [`Desktop`] keeps: it calls the callback at most once, from any thread, and only when the
+/// program started and then reported a failure (a non-zero exit, a signal) within 10 s of its start. Otherwise it
+/// drops the callback uncalled. A failure known at once (the program cannot start, a refused argument, a platform
+/// call's error return such as `ShellExecute`'s) is the method's `Err`, and the callback is dropped.
+pub type OnOpenerFailure = Box<dyn FnOnce(String) + Send>;
+
+/// How long after its start an opener's failure is still reported ([`OnOpenerFailure`]). `xdg-open` in generic mode
+/// waits for the app it starts, so a viewer closed later with a non-zero code is no failed open (logged at `debug`).
+const OPENER_FAILURE_WINDOW: Duration = Duration::from_secs(10);
+
 /// What the UI asks of the desktop. A trait so the UI spawns no process itself and tests record calls.
 pub trait Desktop: Send + Sync {
-    /// Opens an `http://` or `https://` address in the desktop's browser.
+    /// Opens an `http://` or `https://` address in the desktop's browser; an opener that then fails is told to
+    /// `failed` ([`OnOpenerFailure`]).
     ///
     /// # Errors
     /// `InvalidInput` for any other scheme; the spawn error if the opener cannot start.
-    fn open_url(&self, url: &str) -> io::Result<()>;
+    fn open_url(&self, url: &str, failed: OnOpenerFailure) -> io::Result<()>;
 
-    /// Opens a file or folder with the desktop's handler for it (`xdg-open`, the path as one argument).
+    /// Opens a file or folder with the desktop's handler for it (`xdg-open`, the path as one argument); an opener
+    /// that then fails is told to `failed` ([`OnOpenerFailure`]).
     ///
     /// # Errors
     /// `InvalidInput` for a path that is not absolute; the spawn error if the opener cannot start.
-    fn open_path(&self, path: &Path) -> io::Result<()>;
+    fn open_path(&self, path: &Path, failed: OnOpenerFailure) -> io::Result<()>;
 
-    /// Spawns `argv` (program first) detached, with no shell, and reaps it on a thread.
+    /// Spawns `argv` (program first) detached, with no shell, and reaps it on a thread; a program that then fails is
+    /// told to `failed` ([`OnOpenerFailure`]).
     ///
     /// # Errors
-    /// `InvalidInput` for an empty `argv`; the spawn error if the program cannot start.
-    fn spawn_detached(&self, argv: &[String]) -> io::Result<()>;
+    /// `InvalidInput` for an empty `argv` or an empty program; the spawn error if the program cannot start.
+    fn spawn_detached(&self, argv: &[String], failed: OnOpenerFailure) -> io::Result<()>;
 
     /// The desktop's default app for `mime` (`xdg-mime query default`), with its desktop file's `Name`; `None`
     /// when there is none, the tools are missing or take over 2 s, or `mime` is not a plain `type/subtype`.

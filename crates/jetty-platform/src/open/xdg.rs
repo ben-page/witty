@@ -3,11 +3,14 @@
 use std::ffi::OsString;
 use std::io;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::{Command, ExitStatus, Stdio};
 use std::time::{Duration, Instant};
 
-use super::reaper::spawn_reaped;
-use super::{Desktop, DesktopApp, ShellEditor, check_web_url, is_plain_mime};
+use super::reaper::{program_failure, spawn_reaped};
+use super::{
+    Desktop, DesktopApp, OPENER_FAILURE_WINDOW, OnOpenerFailure, ShellEditor, check_web_url,
+    is_plain_mime,
+};
 use crate::home_dir;
 
 /// The freedesktop implementation of [`Desktop`].
@@ -15,12 +18,20 @@ use crate::home_dir;
 pub struct XdgDesktop;
 
 impl Desktop for XdgDesktop {
-    fn open_url(&self, url: &str) -> io::Result<()> {
+    fn open_url(&self, url: &str, failed: OnOpenerFailure) -> io::Result<()> {
         check_web_url(url)?;
-        spawn_reaped(Command::new("xdg-open").arg(url), "open-url-reaper")
+        let mut command = Command::new("xdg-open");
+        command.arg(url);
+        spawn_reaped(
+            command,
+            "open-url-reaper",
+            xdg_open_failure,
+            OPENER_FAILURE_WINDOW,
+            failed,
+        )
     }
 
-    fn open_path(&self, path: &Path) -> io::Result<()> {
+    fn open_path(&self, path: &Path, failed: OnOpenerFailure) -> io::Result<()> {
         // An absolute path cannot be read as an option by the opener.
         if !path.is_absolute() {
             return Err(io::Error::new(
@@ -28,17 +39,38 @@ impl Desktop for XdgDesktop {
                 "only an absolute path can be opened",
             ));
         }
-        spawn_reaped(Command::new("xdg-open").arg(path), "open-path-reaper")
+        let mut command = Command::new("xdg-open");
+        command.arg(path);
+        spawn_reaped(
+            command,
+            "open-path-reaper",
+            xdg_open_failure,
+            OPENER_FAILURE_WINDOW,
+            failed,
+        )
     }
 
-    fn spawn_detached(&self, argv: &[String]) -> io::Result<()> {
-        let Some((exe, rest)) = argv.split_first() else {
+    fn spawn_detached(&self, argv: &[String], failed: OnOpenerFailure) -> io::Result<()> {
+        // An empty program word is refused here, before any spawn, not left to the spawn's error.
+        let Some((exe, rest)) = argv.split_first().filter(|(exe, _)| !exe.is_empty()) else {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidInput,
                 "no program to run",
             ));
         };
-        spawn_reaped(Command::new(exe).args(rest), "spawn-reaper")
+        // The failure names the program by its file name, as the user knows it.
+        let program = Path::new(exe)
+            .file_name()
+            .map_or_else(|| exe.clone(), |name| name.to_string_lossy().into_owned());
+        let mut command = Command::new(exe);
+        command.args(rest);
+        spawn_reaped(
+            command,
+            "spawn-reaper",
+            move |status| program_failure(&program, status),
+            OPENER_FAILURE_WINDOW,
+            failed,
+        )
     }
 
     fn default_app(&self, mime: &str) -> Option<DesktopApp> {
@@ -88,6 +120,21 @@ impl Desktop for XdgDesktop {
         )?;
         filetype_answer(&out)
     }
+}
+
+/// Why `xdg-open` failed, by `status`, in its man page's terms; `None` for success.
+pub(super) fn xdg_open_failure(status: ExitStatus) -> Option<String> {
+    use std::os::unix::process::ExitStatusExt;
+    let text = match (status.code(), status.signal()) {
+        (Some(0), _) | (None, None) => return None,
+        (Some(1), _) => "xdg-open refused its arguments (exit status 1)".to_owned(),
+        (Some(2), _) => "xdg-open found nothing there (exit status 2)".to_owned(),
+        (Some(3), _) => "the desktop lacks a tool xdg-open needs (exit status 3)".to_owned(),
+        (Some(4), _) => "the desktop could not open it (exit status 4)".to_owned(),
+        (Some(n), _) => format!("xdg-open failed (exit status {n})"),
+        (None, Some(signal)) => format!("xdg-open was stopped by signal {signal}"),
+    };
+    Some(text)
 }
 
 /// How long the login shell may take to start and print its environment: an interactive shell's startup files

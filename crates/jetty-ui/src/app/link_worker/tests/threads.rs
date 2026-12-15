@@ -35,16 +35,16 @@ struct GatedDesktop {
 }
 
 impl Desktop for GatedDesktop {
-    fn open_url(&self, _url: &str) -> io::Result<()> {
+    fn open_url(&self, _url: &str, _failed: OnOpenerFailure) -> io::Result<()> {
         let _ = self.gate.recv_timeout(Duration::from_secs(30));
         Ok(())
     }
 
-    fn open_path(&self, _path: &std::path::Path) -> io::Result<()> {
+    fn open_path(&self, _path: &std::path::Path, _failed: OnOpenerFailure) -> io::Result<()> {
         Ok(())
     }
 
-    fn spawn_detached(&self, _argv: &[String]) -> io::Result<()> {
+    fn spawn_detached(&self, _argv: &[String], _failed: OnOpenerFailure) -> io::Result<()> {
         Ok(())
     }
 
@@ -287,16 +287,16 @@ struct StuckLoginShell {
 }
 
 impl Desktop for StuckLoginShell {
-    fn open_url(&self, url: &str) -> io::Result<()> {
-        self.inner.open_url(url)
+    fn open_url(&self, url: &str, failed: OnOpenerFailure) -> io::Result<()> {
+        self.inner.open_url(url, failed)
     }
 
-    fn open_path(&self, path: &std::path::Path) -> io::Result<()> {
-        self.inner.open_path(path)
+    fn open_path(&self, path: &std::path::Path, failed: OnOpenerFailure) -> io::Result<()> {
+        self.inner.open_path(path, failed)
     }
 
-    fn spawn_detached(&self, argv: &[String]) -> io::Result<()> {
-        self.inner.spawn_detached(argv)
+    fn spawn_detached(&self, argv: &[String], failed: OnOpenerFailure) -> io::Result<()> {
+        self.inner.spawn_detached(argv, failed)
     }
 
     fn default_app(&self, mime: &str) -> Option<DesktopApp> {

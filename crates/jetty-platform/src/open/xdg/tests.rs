@@ -1,10 +1,14 @@
 use std::time::{Duration, Instant};
 
+use super::super::reaper::program_failure;
+use super::super::tests::unwatched;
 use super::*;
 
 #[test]
 fn open_path_refuses_a_relative_path() {
-    let err = XdgDesktop.open_path(Path::new("-x")).unwrap_err();
+    let err = XdgDesktop
+        .open_path(Path::new("-x"), unwatched())
+        .unwrap_err();
     assert_eq!(err.kind(), io::ErrorKind::InvalidInput);
 }
 
@@ -67,8 +71,48 @@ fn a_quick_command_answers() {
 
 #[test]
 fn spawn_detached_refuses_no_program() {
-    let err = XdgDesktop.spawn_detached(&[]).unwrap_err();
+    let err = XdgDesktop.spawn_detached(&[], unwatched()).unwrap_err();
     assert_eq!(err.kind(), io::ErrorKind::InvalidInput);
+}
+
+#[test]
+fn failure_text_names_each_xdg_open_code() {
+    use std::os::unix::process::ExitStatusExt;
+    let code = |n: i32| ExitStatus::from_raw(n << 8);
+    assert_eq!(xdg_open_failure(code(0)), None);
+    for (n, text) in [
+        (1, "xdg-open refused its arguments (exit status 1)"),
+        (2, "xdg-open found nothing there (exit status 2)"),
+        (3, "the desktop lacks a tool xdg-open needs (exit status 3)"),
+        (4, "the desktop could not open it (exit status 4)"),
+        (7, "xdg-open failed (exit status 7)"),
+    ] {
+        assert_eq!(xdg_open_failure(code(n)).as_deref(), Some(text), "{n}");
+    }
+    assert_eq!(
+        xdg_open_failure(ExitStatus::from_raw(9)).as_deref(),
+        Some("xdg-open was stopped by signal 9")
+    );
+    assert_eq!(program_failure("code", code(0)), None);
+    assert_eq!(
+        program_failure("code", code(1)).as_deref(),
+        Some("code exited with status 1")
+    );
+    assert_eq!(
+        program_failure("code", ExitStatus::from_raw(15)).as_deref(),
+        Some("code was stopped by signal 15")
+    );
+}
+
+#[test]
+fn spawn_detached_refuses_an_empty_program() {
+    for argv in [
+        vec![String::new()],
+        vec![String::new(), "/a.txt".to_owned()],
+    ] {
+        let err = XdgDesktop.spawn_detached(&argv, unwatched()).unwrap_err();
+        assert_eq!(err.kind(), io::ErrorKind::InvalidInput, "{argv:?}");
+    }
 }
 
 #[test]

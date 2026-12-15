@@ -8,7 +8,7 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use jetty_platform::{Desktop, DesktopApp, ShellEditor};
+use jetty_platform::{Desktop, DesktopApp, OnOpenerFailure, ShellEditor};
 use jetty_preview::{FileFacts, FileKind, FileReader, desktop_refusal, media_desktop_refusal};
 
 use super::jobs::{Job, Open, OpenFailure, Reply, is_web_url};
@@ -119,7 +119,7 @@ impl WorkerCore {
     /// checked: the window launches it.
     fn open(&mut self, open: &Open, now: Instant) -> Result<(), OpenFailure> {
         match open {
-            Open::Url(url) if is_web_url(url) => Ok(self.desktop.open_url(url)?),
+            Open::Url(url) if is_web_url(url) => Ok(self.desktop.open_url(url, logged())?),
             Open::Url(_) => Err(OpenFailure::Failed(
                 "Jetty opens http and https addresses only".to_owned(),
             )),
@@ -132,11 +132,11 @@ impl WorkerCore {
                     }
                     FileKind::Folder | FileKind::Other => {}
                 }
-                Ok(self.desktop.open_path(Path::new(path))?)
+                Ok(self.desktop.open_path(Path::new(path), logged())?)
             }
             Open::Editor { argv, file } => {
                 self.check_again(file, FileKind::Text, now)?;
-                Ok(self.desktop.spawn_detached(argv)?)
+                Ok(self.desktop.spawn_detached(argv, logged())?)
             }
             Open::InTab { file, .. } => Ok(self.check_again(file, FileKind::Text, now)?),
         }
@@ -267,4 +267,9 @@ impl WorkerCore {
         self.apps.insert(mime.to_owned(), (now, app.clone()));
         app
     }
+}
+
+/// Where an opener's failure after its start goes: the log.
+fn logged() -> OnOpenerFailure {
+    Box::new(|error| tracing::debug!(error, "an opener failed after it started"))
 }

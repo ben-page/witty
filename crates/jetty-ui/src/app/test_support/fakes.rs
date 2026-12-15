@@ -7,7 +7,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use jetty_core::{ClientState, ClientStateStore, StoreError};
-use jetty_platform::{Desktop, DesktopApp, ShellEditor};
+use jetty_platform::{Desktop, DesktopApp, OnOpenerFailure, ShellEditor};
 use jetty_preview::{FileFacts, FileHead, FileReader, PreviewError};
 
 use crate::app::ClientApp;
@@ -65,15 +65,15 @@ impl FakeDesktop {
 }
 
 impl Desktop for FakeDesktop {
-    fn open_url(&self, url: &str) -> io::Result<()> {
+    fn open_url(&self, url: &str, _failed: OnOpenerFailure) -> io::Result<()> {
         self.record(DesktopCall::Url(url.to_owned()))
     }
 
-    fn open_path(&self, path: &Path) -> io::Result<()> {
+    fn open_path(&self, path: &Path, _failed: OnOpenerFailure) -> io::Result<()> {
         self.record(DesktopCall::Path(path.to_owned()))
     }
 
-    fn spawn_detached(&self, argv: &[String]) -> io::Result<()> {
+    fn spawn_detached(&self, argv: &[String], _failed: OnOpenerFailure) -> io::Result<()> {
         self.record(DesktopCall::Spawn(argv.to_vec()))
     }
 

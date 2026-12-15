@@ -23,7 +23,7 @@ pub(super) struct PanicsOnOpen {
 }
 
 impl Desktop for PanicsOnOpen {
-    fn open_url(&self, url: &str) -> io::Result<()> {
+    fn open_url(&self, url: &str, _failed: OnOpenerFailure) -> io::Result<()> {
         self.opened
             .lock()
             .expect("opened lock")
@@ -32,11 +32,11 @@ impl Desktop for PanicsOnOpen {
         panic!("cannot open {url}");
     }
 
-    fn open_path(&self, _path: &std::path::Path) -> io::Result<()> {
+    fn open_path(&self, _path: &std::path::Path, _failed: OnOpenerFailure) -> io::Result<()> {
         Ok(())
     }
 
-    fn spawn_detached(&self, _argv: &[String]) -> io::Result<()> {
+    fn spawn_detached(&self, _argv: &[String], _failed: OnOpenerFailure) -> io::Result<()> {
         Ok(())
     }
 
@@ -218,15 +218,15 @@ struct PanicsOnLoginShell {
 }
 
 impl Desktop for PanicsOnLoginShell {
-    fn open_url(&self, _url: &str) -> io::Result<()> {
+    fn open_url(&self, _url: &str, _failed: OnOpenerFailure) -> io::Result<()> {
         Ok(())
     }
 
-    fn open_path(&self, _path: &std::path::Path) -> io::Result<()> {
+    fn open_path(&self, _path: &std::path::Path, _failed: OnOpenerFailure) -> io::Result<()> {
         Ok(())
     }
 
-    fn spawn_detached(&self, _argv: &[String]) -> io::Result<()> {
+    fn spawn_detached(&self, _argv: &[String], _failed: OnOpenerFailure) -> io::Result<()> {
         Ok(())
     }
 

@@ -9,6 +9,7 @@ use super::*;
 use std::io;
 use std::time::Duration;
 
+use jetty_platform::OnOpenerFailure;
 use jetty_preview::{FileFacts, FileKind};
 use jetty_protocol::TerminalId;
 

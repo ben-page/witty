@@ -44,7 +44,7 @@ use criterion::{Bencher, BenchmarkGroup, Criterion, criterion_group, criterion_m
 use egui::{Event, FullOutput, Modifiers, PointerButton, Pos2, RawInput, Rect, Shape, pos2};
 use jetty_config::{ConfigError, FileRead, SettingEdit, Settings};
 use jetty_core::{ClientState, ClientStateStore, StoreError};
-use jetty_platform::{Desktop, DesktopApp};
+use jetty_platform::{Desktop, DesktopApp, OnOpenerFailure};
 use jetty_preview::{FileFacts, FileHead, FileReader, PreviewError};
 use jetty_protocol::{
     ActivityEntryView, ClientMsg, EntryStateView, LayoutNode, OverviewRequest, OverviewTab,
@@ -112,13 +112,13 @@ impl FileReader for NoFiles {
 struct NoDesktop;
 
 impl Desktop for NoDesktop {
-    fn open_url(&self, _url: &str) -> io::Result<()> {
+    fn open_url(&self, _url: &str, _failed: OnOpenerFailure) -> io::Result<()> {
         Ok(())
     }
-    fn open_path(&self, _path: &Path) -> io::Result<()> {
+    fn open_path(&self, _path: &Path, _failed: OnOpenerFailure) -> io::Result<()> {
         Ok(())
     }
-    fn spawn_detached(&self, _argv: &[String]) -> io::Result<()> {
+    fn spawn_detached(&self, _argv: &[String], _failed: OnOpenerFailure) -> io::Result<()> {
         Ok(())
     }
     fn default_app(&self, _mime: &str) -> Option<DesktopApp> {
