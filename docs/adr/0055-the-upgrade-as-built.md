@@ -182,16 +182,17 @@ A program the old server had already reaped is closed in the keeper, from its pi
   server has then not read the state part to its end and has not said `Ready`. An old server that aborted serves on
   with its terminals; one that stopped ends them, and the keeper lets go of any it had moved to the new server.
 - **The old server closing a terminal the new one has been given** (its program ended, it refused a late orphan, or it
-  is stopping, each before the keeper hears of the failure): the keeper notes the close and lets go of nothing yet. If the
-  upgrade works, the new server keeps the terminal and closes it itself. If it fails, in whichever way, the keeper lets
-  go of it instead of giving it back or leaving it with the new server, whether the old server still runs or not, and
-  starts no server for it (#674). A close by any other server of a terminal it does not own stays ignored.
+  is stopping, each before the keeper hears of the failure): the keeper notes the close and lets go of nothing yet. If
+  the upgrade works, the new server keeps the terminal and closes it itself. If it fails, in whichever way, the keeper
+  lets go of it instead of giving it back or leaving it with the new server, whether the old server still runs or not,
+  and starts no server for it (#674). A close by any other server of a terminal it does not own stays ignored.
 - **The new server failing after `Ready`** (no `Released` within its bound, a stop before `Released`, or a listener it
   cannot start):
   the old server cannot serve on, since it relaunches its windows and exits on `Ready`. The keeper, told
-  `TakeOverResult { ok: false }`, gives the moved terminals back to the old server while it still runs, then restarts
-  the old server's start command once it exits; if the old server had exited first, the terminals stay with the new
-  server, whose exit restarts its own command, which starts plain.
+  `TakeOverResult { ok: false }`, gives the moved terminals back to the old server while it still runs; if the old
+  server had exited first, they stay with the new one. Either way it restarts nothing while one of the two runs: the
+  exit of the last restarts that server's own start command, so the new build's when the old server exits first, and
+  the old build's when the new one does. It starts plain, with no server to take over from.
 - **A stop after `Released`** (`SIGTERM` while the new server binds): kept until listening starts, within binding's own
   bounds (`OLD_EXIT_WAIT`, then one `LOCK_WAIT`); the takeover completes (`TakeOverResult { ok: true }`), then the
   server stops as any server does (`end_for_restart`: layouts saved, every terminal ended). A second `SIGTERM` exits at
@@ -246,7 +247,8 @@ A program the old server had already reaped is closed in the keeper, from its pi
 A new build keeps reading what an older build writes; each item changes only by addition:
 - **The takeover protocol's frozen part:** `Hello { proto }`, `Welcome { proto, build }`, `Refused { proto }`,
   `Ready { kept_layout }`, `Abort { reason }` and `Released` keep their variant indices and fields, and the state
-  part's version is `TAKEOVER_PROTO`; a side that does not speak the other's state part answers `Refused`.
+  part's version is `TAKEOVER_PROTO`; a side that does not speak the other's state part answers `Refused`. Either side
+  may say `Abort`: a new server from before #671 takes the old one's as a message out of turn and fails the same way.
 - **The relaunch command line**, which an older server writes and a newer client parses: `--attach-workspace <id>`,
   `--overview`, `--new-workspace` with `--cwd-from <terminal>`, `--profile <name>` and `--name <name>`, or no target
   flag at all (a plain attach); every later client keeps parsing each; then `--relaunched` and,
@@ -260,11 +262,11 @@ A new build keeps reading what an older build writes; each item changes only by 
 - **The exit code of a server that handed itself over:** 4 (`SERVER_HANDED_OVER`,
   `crates/jetty-protocol/src/keeper.rs`), which the keeper, possibly another build's, reads. 0 says the server stopped,
   and the keeper lets go of what it still owns, and, if an upgrade in progress then fails, of what that had moved from
-  it; 4 says it handed over, and the keeper keeps what an upgrade that then failed gave back to it, and restarts it for
-  that. A keeper from before the code takes 4 as a crash, which comes to the same. A server from before it exits 0 once
-  it handed over, which reads as a stop: when an upgrade from such a server, under a newer keeper, fails after `Ready`,
-  the programs it handed over are ended, whether it exits before the failure or after it. Accepted: no code serves older
-  builds' servers.
+  it; 4 says it handed over, and the keeper keeps what an upgrade that then failed gave back to it, and a server is
+  started for that. A keeper from before the code takes 4 as a crash, which comes to the same. A server from before it
+  exits 0 once it handed over, which reads as a stop: when an upgrade from such a server, under a newer keeper, fails
+  after `Ready`, the programs it handed over are ended, whether it exits before the failure or after it. Accepted: no
+  code serves older builds' servers.
 - **The starter, `jetty-server --take-over`**, run from a newer window: exactly one line on stdout, and exit 0 (the
   new server took over; the keeper's line, such as "The new build took over 2 terminals."), 75 (`TAKE_OVER_BUSY`,
   `EX_TEMPFAIL`: "an upgrade is already in progress"; ask again after it), 1 (it did not happen, the line says why;
@@ -394,7 +396,14 @@ A new build keeps reading what an older build writes; each item changes only by 
   closing the channel after `Ready` counts as its `Released` if its process exits within `OLD_EXIT_WAIT`." Added there
   the item on the old server stopping or aborting, and in "The fallback steps as shipped", step 4, "the old server's
   `Abort`". Consequences, added: its tests. Why: a stop of the old server between the new one's `Ready` and its
-  handling looked like a crash to the new server, which took over, so a server ran on after the stop.
+  handling looked like a crash to the new server, which took over, so a server ran on after the stop. "A cross-build
+  contract", the frozen part, added: the sentence on `Abort`. Why: the old server says it too now, and an older new
+  server must fail on it. "A server failing mid-upgrade", the new server's item, replaced: "then restarts the old
+  server's start command once it exits; if the old server had exited first, the terminals stay with the new server,
+  whose exit restarts its own command, which starts plain." And in "A cross-build contract", the item on the exit code,
+  replaced: "and restarts it for that." Why: both said a server given its terminals back is itself restarted, but the
+  keeper restarts nothing while the new server runs, so when the old one exits first, it is the new one's command that
+  runs.
 - 2026-12-15 (#604). Decision, "How the servers meet", the item on what the old server holds, added: the sentence on an
   orphan. The item after it, replaced: "once is judged by when it ended, ADR-0052), then the held commands are
   replayed", "On `Ready` the held commands and exits are dropped: the windows relaunch, and the new server closes a
