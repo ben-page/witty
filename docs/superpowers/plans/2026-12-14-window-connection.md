@@ -413,4 +413,60 @@ One compile unit. A new variant breaks every exhaustive `ServerMsg` match, so co
 
 ## Ledger of rulings
 
-(Written by the executing session.)
+Base: `main` at eccbbb18; rebased once onto c773aa6c (clean). Executed subagent-driven; each task had a spec and
+quality review, then a whole-branch review and one fix wave.
+
+**Task 0.** wire-boundary landed (8f550e57, retired fd347ee2). `PROTO_VERSION` was 30, so this plan takes 31; the
+last `ServerMsg` was `JettyMode` at 31, so `Exiting` is 32. client.rs keeps one exhaustive `ServerMsg` match (the
+queue budget weighs by encoded size). The base gate ran over Task 1's in-progress moves and is void (R6); Task 1's
+gate is the first full count: Passed 6480, Failed 0.
+
+**Task 2's `shutdown` answer (Review Focus 1).** On Linux, `shutdown(2)` on a connected `AF_UNIX` stream returned 0
+in every case probed (peer closed, never connected); a reader whose peer closed sees end of stream at once. Closing
+always wakes the reader, so a reconnect leaks no thread. The socket test observes the reader thread's return.
+
+**Gates.** After the rebase: scripts Passed 299, Failed 0; cargo Passed 6611, Failed 0, Ignored 40; deny ok. After
+the fix wave (ea2145cf): cargo Passed 6613, Failed 0, Ignored 40; every script test Failed 0. The untouched check
+printed nothing at every task.
+
+**Rulings** (each: what, why, cost if wrong).
+- R1: `app/session.rs`'s ignore arm also lists `Exiting`, beyond "the `Synced` arm only": the match is exhaustive.
+  Cost: none.
+- R2: every `exit_within` caller takes the two-argument form, the moved Detach test too. Cost: none.
+- R3: no `app/keys.rs` outcome table exists; only the New Workspace test's empty-window case gained the trailing
+  `Sync`. Cost: none.
+- R6: the base gate is void (it ran over Task 1's edits); `main` eccbbb18's last code commit landed through the gate.
+  Cost: a pre-existing failure would have shown at Task 1's gate.
+- R7: the read loop checks `stop` as soon as `recv` returns, before handling, so nothing is delivered after a drop.
+  Cost: none (stricter than the plan).
+- R9: `close_wakes_a_blocked_reader` is bounded by `LIVENESS`, not #415's 1 s: `recvs() == 2` proves the close woke
+  it, and a 1 s wall clock flakes on a loaded machine. Cost: a slow wake (under 10 s) would pass.
+- R10: the socket wake test builds its connection with `Connection::new` over the real socket transport, not
+  `connect_or_start_at`, which has no hook to see the reader return. Cost: none; other socket tests cover connecting.
+- T3-R3: one before-`Welcome` flush test queues the marker itself behind `Detach`, the only deterministic catch of a
+  writer that acknowledges early. Cost: the test reads a private field.
+- T3-R4: `Connection` keeps `writer: bool`, so a pair's flush is `true` at once. Cost: one bool.
+- T3-R5 / R16: `exit_within` flushes whenever there is a connection, an ended one too (`false` at once, logged at
+  debug in words true on every path). Cost: one at-once `false`.
+- T5-R1: the Overview's AttachHere is tested through `attach_here`, as `push_effect` is private to the overview.
+  Cost: the overview-to-`attach_here` wiring has no new test.
+- R11: single window mode's `queue_launch` sends `SwitchWorkspace` unguarded; from an empty window only the server
+  reaches it (`queue_window`, a summons), never a user's press. Cost: a server summons during a pending attach could
+  attach a second workspace.
+- R12: Task 6's commits A and B ran workspace build, clippy and the touched crates' tests; the full gate ran after C.
+  Cost: none for a compile break.
+- R13: `Router` carries `#[expect(clippy::struct_excessive_bools)]` for `exit_announced`, which cannot reuse `ending`
+  (Quit All only). Cost: one lint expectation until an exit-phase type replaces the flags.
+- R14: a window welcomed before the stop whose `Attach` arrives after it, and a window held for relaunched windows,
+  are closed without `Exiting`. Neither has shown a workspace, so neither holds a user's queued launch (NOT
+  MEASURED); the exit module doc and the protocol rustdoc say so. Cost: a stray launch in a narrow race.
+- R17: `conn/mod.rs` (426 lines) stays whole: it is the `Connection` type and its API. Cost: 26 lines past the guide.
+- R18: on the panic exit an empty window is told `Exiting` and closed later by `close_observers`; the router test
+  stops before that and asserts only that `Exiting` comes first. Cost: none.
+
+**Follow-ups done here.** #45's repeated banner prefix (`failure_text`); #645 (the upgrade tests split by subject);
+the flush tests in their own file; the panic exit's `Exiting` test; doc corrections from the final review.
+
+**Left open.** Review Focus 5 (a real exiting server mid-handshake, end to end) is NOT MEASURED: filed as an issue.
+The Windows port (#21) must revisit `IfSocketGone`, which relies on a clean exit removing the socket file: commented
+there. The idle-CPU number for #415 is owner-run.
