@@ -129,6 +129,7 @@ pub(crate) fn child_env(
         ("TERM", TERM),
         ("COLORTERM", "truecolor"),
         ("TERM_PROGRAM", "jetty"),
+        // The workspace version: every crate and app inherits it, so this is the app's version.
         ("TERM_PROGRAM_VERSION", env!("CARGO_PKG_VERSION")),
     ] {
         set(&mut env, k.into(), v.into());
