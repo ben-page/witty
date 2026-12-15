@@ -353,8 +353,8 @@ A new build keeps reading what an older build writes; each item changes only by 
 
 ## Revisions
 - 2026-12-15 (#644). Decision, "A cross-build contract", the cost sentence of the relaunch-flags item, replaced: "comes
-  back as a second window (#644); a profile". Why: the cost was
-  stated but not decided; the owner accepted the second window and no relaunch flag is added.
+  back as a second window (#644); a profile". Why: the cost was stated but not decided; the owner accepted the second
+  window and no relaunch flag is added.
 - 2026-12-15 (#646). Decision, "A server failing mid-upgrade", "A stop after `Released`", replaced: "within binding's
   own bounds (`OLD_EXIT_WAIT`, `LOCK_WAIT`, `SOCKET_FREE_WAIT`)". "Every bound", the New server item, replaced:
   "`LOCK_WAIT` 10 s (`STORE_WAIT` + 5 s) for the server lock and `SOCKET_FREE_WAIT` 2 s for a stale socket that still

@@ -63,7 +63,7 @@ append-only and versioned (ADR-0012, ADR-0029).
 - `ServerMsg::HandedOff` is a link state (`ConnState::HandedOff`) the banner ignores.
 
 ## Revisions
-- 2026-12-15 (#644). Decision, "The launch handoff", added: the item on a launch handed off while an upgrade runs.
-  Consequences, the bullet on new paths that open a window, added: the accepted exception. Why: a launch that waited
-  for the upgrade is relaunched as a relaunched window, which never hands off, so the mode opened a second window; the
-  owner accepted that rather than add a relaunch flag.
+- 2026-12-15 (#644). Decision, "The launch handoff", added: the item on a launch handed off while an upgrade runs;
+  it replaced nothing. Consequences, the bullet on new paths that open a window, replaced: "or the mode leaks a second
+  window." Why: a launch that waited for the upgrade is relaunched as a relaunched window, which never hands off, so
+  the mode opened a second window; the owner accepted that rather than add a relaunch flag.
