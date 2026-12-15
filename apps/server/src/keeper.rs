@@ -529,6 +529,8 @@ impl TerminalKeeper for KeeperLink {
     fn register(&self, id: TerminalId, pid: u32, (master, pidfd): (OwnedFd, OwnedFd)) {
         let terminal = jetty_protocol::TerminalId(id.get());
         self.queue(ToKeeper::Register { terminal, pid }, vec![master, pidfd]);
+        #[cfg(feature = "test-hooks")]
+        jetty_server_app::test_hooks::kill_after_register();
     }
 
     fn close(&self, id: TerminalId) {

@@ -166,6 +166,8 @@ fn serve(run: &Foreground<'_>) -> anyhow::Result<()> {
     let state = state_dir()?;
     let latency_trace = latency_trace(std::env::var("JETTY_LATENCY_TRACE").ok().as_deref());
     init_tracing(latency_trace, &run.log);
+    #[cfg(feature = "test-hooks")]
+    jetty_server_app::test_hooks::hold_start();
     // Installed before the socket exists, so any client that can reach this
     // server can rely on SIGTERM being a graceful quit. The signals thread
     // only sends: the router ends everything on its own thread. A second

@@ -1,18 +1,85 @@
 //! Triggers for the end-to-end tests, built only with the `test-hooks` feature (`cargo test` turns it on; a
-//! shipped build never has it).
+//! shipped build never has it). A server the keeper restarts gets the environment of the one it replaces, so each
+//! trigger is a file the test makes when it wants it, not the variable alone.
 //!
-//! `JETTY_TEST_PANIC_FILE=<path>`: the next terminal started while a file exists at `<path>` panics the router
-//! instead, with no terminal to blame (a new tab's start blames none), once: the file is removed first. A server the
-//! keeper restarts gets the same environment, and no file, so it starts terminals as usual.
+//! - `JETTY_TEST_PANIC_FILE=<path>`: the next terminal started while a file exists at `<path>` panics the router
+//!   instead, with no terminal to blame (a new tab's start blames none), once: the file is removed first, so the
+//!   restarted server starts terminals as usual.
+//! - `JETTY_TEST_HOLD_START=<path>`: a starting server waits, before its locks and its keeper link, while a file
+//!   exists at `<path>`, for at most [`START_HOLD`] ([`hold_start`]). The keeper then runs with no server connected
+//!   for as long as a test needs.
+//! - `JETTY_TEST_KILL_AFTER_REGISTER=<path>` (Linux): once a terminal's `Register` was handed to the keeper link, and
+//!   a file exists at `<path>`, the server removes the file and kills itself with `SIGKILL`
+//!   ([`kill_after_register`]): the earliest crash that terminal can outlive.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::thread;
+use std::time::{Duration, Instant};
 
 use jetty_core::TerminalId;
 use jetty_term::ports::{PtyError, SpawnSpec, TerminalIo, TerminalSink, TerminalSpawner};
 
 /// The environment variable naming the trigger file.
 const PANIC_FILE: &str = "JETTY_TEST_PANIC_FILE";
+
+/// The environment variable naming the file a starting server waits for the end of.
+const HOLD_START: &str = "JETTY_TEST_HOLD_START";
+
+/// The environment variable naming the file that has the server kill itself after a `Register`.
+#[cfg(target_os = "linux")]
+const KILL_AFTER_REGISTER: &str = "JETTY_TEST_KILL_AFTER_REGISTER";
+
+/// The longest a start is held.
+pub const START_HOLD: Duration = Duration::from_secs(20);
+
+/// How often a held start looks for its file.
+const HOLD_POLL: Duration = Duration::from_millis(10);
+
+/// Holds this server's start while the file `JETTY_TEST_HOLD_START` names exists, for at most [`START_HOLD`]; past it
+/// the start goes on, logged at `warn`. Returns at once when the variable is not set or no file is there.
+pub fn hold_start() {
+    let Some(path) = std::env::var_os(HOLD_START).map(PathBuf::from) else {
+        return;
+    };
+    if !path.exists() {
+        return;
+    }
+    tracing::info!(path = %path.display(), "{HOLD_START}: the start holds");
+    if !gone_within(&path, START_HOLD) {
+        tracing::warn!(path = %path.display(), "{HOLD_START}: the file is still there; going on");
+    }
+}
+
+/// Whether no file is at `path` within `wait`.
+fn gone_within(path: &Path, wait: Duration) -> bool {
+    let deadline = Instant::now() + wait;
+    while path.exists() {
+        let left = deadline.saturating_duration_since(Instant::now());
+        if left.is_zero() {
+            return false;
+        }
+        thread::sleep(HOLD_POLL.min(left));
+    }
+    true
+}
+
+/// Kills this process with `SIGKILL` if the file `JETTY_TEST_KILL_AFTER_REGISTER` names exists, which it removes first,
+/// so the server started in its place lives. It does not return then.
+#[cfg(target_os = "linux")]
+pub fn kill_after_register() {
+    let Some(path) = std::env::var_os(KILL_AFTER_REGISTER) else {
+        return;
+    };
+    if std::fs::remove_file(path).is_err() {
+        return;
+    }
+    let killed = jetty_platform::ProcessHandle::open(std::process::id())
+        .and_then(|me| me.send_signal(jetty_platform::Signal::Kill));
+    if let Err(e) = killed {
+        tracing::error!(error = %e, "{KILL_AFTER_REGISTER}: this server could not kill itself");
+    }
+}
 
 /// `spawner`, panicking as `JETTY_TEST_PANIC_FILE` asks when it is set.
 #[must_use]
@@ -54,5 +121,27 @@ impl TerminalSpawner for PanicOnSpawn {
         sink: Arc<dyn TerminalSink>,
     ) -> Result<Box<dyn TerminalIo>, PtyError> {
         self.inner.adopt(id, spec, sink)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_start_is_held_while_its_file_exists_within_its_bound() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let file = dir.path().join("hold");
+        assert!(gone_within(&file, Duration::ZERO), "no file holds nothing");
+
+        std::fs::write(&file, b"").expect("the file");
+        assert!(!gone_within(&file, Duration::from_millis(30)));
+
+        let remover = {
+            let file = file.clone();
+            thread::spawn(move || std::fs::remove_file(file).expect("remove the file"))
+        };
+        assert!(gone_within(&file, Duration::from_secs(10)));
+        remover.join().expect("the remover");
     }
 }

@@ -1,5 +1,5 @@
-//! What the keeper tests (`keeper`, `crash`) share: a server started through the keeper, the protocol by hand as a
-//! window, and the `/proc` and polling helpers they check with.
+//! What the keeper tests (`keeper`, `crash`, `orphans`) share: a server started through the keeper, the protocol by
+//! hand as a window, and the `/proc` and polling helpers they check with.
 
 use std::collections::HashMap;
 use std::ffi::OsStr;
@@ -11,6 +11,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use crossbeam_channel::{Receiver, RecvTimeoutError, unbounded};
+use jetty_persist::decode_layout;
 use jetty_platform::{Stream, connect_at, peer_pid};
 use jetty_protocol::{
     AttachTo, ClientMsg, FrameReader, LayoutNode, PROTO_VERSION, ServerMsg, TermUpdate, TerminalId,
@@ -86,6 +87,30 @@ pub fn poll_within<T>(what: &str, within: Duration, mut find: impl FnMut() -> Op
 /// The server's log in the sandbox `tmp`. A server the keeper started writes it through its standard output.
 pub fn server_log(tmp: &Path) -> String {
     std::fs::read_to_string(tmp.join("state").join("jetty").join("server.log")).unwrap_or_default()
+}
+
+/// The exit code in the first line of the server log `log` that holds `event` and names `term`
+/// (`<event> terminal=<term> code=<code>`), as logged (`Some(7)`).
+pub fn logged_code(log: &str, event: &str, term: TerminalId) -> Option<String> {
+    let id = format!("terminal={}", term.0);
+    log.lines()
+        .filter(|l| l.contains(event))
+        .find(|l| l.split_whitespace().any(|w| w == id))?
+        .split_whitespace()
+        .find_map(|w| w.strip_prefix("code=").map(str::to_owned))
+}
+
+/// The terminals the saved layouts in the sandbox `tmp` name, in order; none before the first save.
+pub fn saved_terminals(tmp: &Path) -> Vec<TerminalId> {
+    let file = tmp.join("state").join("jetty").join("layouts.json");
+    let Ok(bytes) = std::fs::read(file) else {
+        return Vec::new();
+    };
+    let layout = decode_layout(&bytes).expect("the saved layouts");
+    let tabs = layout.workspaces.iter().flat_map(|w| &w.tabs);
+    tabs.flat_map(|t| t.tree.terminals())
+        .filter_map(|t| t.id.map(|id| TerminalId(id.get())))
+        .collect()
 }
 
 /// The pid a shell or program wrote to `file`, once the line is whole.
@@ -379,6 +404,38 @@ pub fn reattach(stream: Stream, term: TerminalId) -> Window {
     let mut window = Window::attach(stream);
     window.workspace(|w| (0..w.tabs.len()).any(|tab| leaves(w, tab).contains(&term)));
     window
+}
+
+/// The first terminal `wanted` holds for, and the workspace it is in, on a server that took terminals over: in the
+/// workspace `window` shows, or in the detached "Recovered" one, which the window then switches to.
+pub fn find_terminal(
+    window: &mut Window,
+    tmp: &Path,
+    wanted: impl Fn(TerminalId) -> bool,
+) -> (WorkspaceView, TerminalId) {
+    let deadline = Instant::now() + LIVENESS;
+    let mut switched = false;
+    loop {
+        match window.next(deadline) {
+            Ok(ServerMsg::Workspace(w)) => {
+                let mut terms = (0..w.tabs.len()).flat_map(|tab| leaves(&w, tab));
+                if let Some(term) = terms.find(|&t| wanted(t)) {
+                    return (w, term);
+                }
+            }
+            Ok(ServerMsg::Workspaces(list)) if !switched => {
+                if let Some(recovered) = list.iter().find(|w| &*w.name == "Recovered" && !w.shown) {
+                    switched = true;
+                    window.send(&ClientMsg::SwitchWorkspace {
+                        to: AttachTo::Workspace(recovered.id),
+                        launch: None,
+                    });
+                }
+            }
+            Ok(_) => {}
+            Err(e) => panic!("the terminal is in no workspace: {e}; {}", keeper_log(tmp)),
+        }
+    }
 }
 
 /// The shell of `term` writes its pid to `<tmp>/<name>`, and is held as a stray.

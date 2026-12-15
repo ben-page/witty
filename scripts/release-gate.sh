@@ -95,6 +95,7 @@ INTERNAL=(
 # in neither this list nor the next; the names read through a closure or inside a library are listed by hand.
 BINARY_ENV=(JETTY_LATENCY_TRACE JETTY_LOG JETTY_TAKEOVER_FAIL JETTY_TAKEOVER_HOLD JETTY_TAKEOVER_PROTO JETTY_TEST_PANIC_FILE
   WGPU_POWER_PREF)
+BINARY_ENV+=(JETTY_TEST_HOLD_START JETTY_TEST_KILL_AFTER_REGISTER)
 # Read inside libraries, so listed by hand: the variables that choose the GPU, its driver or wgpu's backend. WGPU_BACKEND
 # (egui-wgpu's default setup, which jetty-ui keeps); DRI_PRIME, MESA_LOADER_DRIVER_OVERRIDE and MESA_VK_DEVICE_SELECT
 # (Mesa); VK_ICD_FILENAMES and VK_DRIVER_FILES (the Vulkan loader); __NV_PRIME_RENDER_OFFLOAD (NVIDIA's driver).

@@ -11,7 +11,7 @@ use std::path::Path;
 use std::thread;
 use std::time::{Duration, Instant};
 
-use jetty_protocol::{AttachTo, ClientMsg, ServerMsg, TerminalId};
+use jetty_protocol::ClientMsg;
 use support::keeper::*;
 use support::{Stray, keeper_log, require_keeper, runtime_dir};
 
@@ -201,17 +201,6 @@ fn a_fast_writer_resumes_after_a_crash() {
     );
 }
 
-/// The exit code a terminal's process left in a line `terminal exited terminal=<term> code=<code>` of the server's
-/// debug log.
-fn logged_exit(log: &str, term: TerminalId) -> Option<String> {
-    let id = format!("terminal={}", term.0);
-    log.lines()
-        .filter(|l| l.contains("terminal exited"))
-        .find(|l| l.split_whitespace().any(|w| w == id))?
-        .split_whitespace()
-        .find_map(|w| w.strip_prefix("code=").map(str::to_owned))
-}
-
 /// #372's third condition: a taken-over terminal's process is no child of the new server (the keeper, its
 /// subreaper, reaps it), so its exit code reaches the server only from the keeper. The window protocol carries no
 /// exit code for a terminal that ended (its Recently closed entry has none): the server's own debug log line for the
@@ -231,7 +220,7 @@ fn exit_in_a_taken_over_terminal_reports_its_code() {
     window.type_text(term, "exit 7\r");
     assert!(shell.exits_within(LIVENESS), "the shell did not exit");
     let code = poll("the server logs the terminal's exit", || {
-        logged_exit(&server_log(tmp.path()), term)
+        logged_code(&server_log(tmp.path()), "terminal exited", term)
     });
     assert_eq!(
         code,
@@ -329,31 +318,7 @@ fn a_tab_killed_the_moment_it_shows_is_taken_over() {
     // The new server shows its default workspace; the terminal is in it (saved in time) or in the detached
     // "Recovered" workspace, which the window then switches to.
     let mut window = Window::attach(stream);
-    let deadline = Instant::now() + LIVENESS;
-    let mut switched = false;
-    let found = loop {
-        match window.next(deadline) {
-            Ok(ServerMsg::Workspace(w))
-                if (0..w.tabs.len()).any(|tab| leaves(&w, tab).contains(&term)) =>
-            {
-                break w;
-            }
-            Ok(ServerMsg::Workspaces(list)) if !switched => {
-                if let Some(recovered) = list.iter().find(|w| &*w.name == "Recovered" && !w.shown) {
-                    switched = true;
-                    window.send(&ClientMsg::SwitchWorkspace {
-                        to: AttachTo::Workspace(recovered.id),
-                        launch: None,
-                    });
-                }
-            }
-            Ok(_) => {}
-            Err(e) => panic!(
-                "the killed tab's terminal is in no workspace: {e}; {}",
-                keeper_log(tmp.path())
-            ),
-        }
-    };
+    let (found, _) = find_terminal(&mut window, tmp.path(), |t| t == term);
     if &*found.name == "Recovered" {
         assert!(
             found.id != before.id,
