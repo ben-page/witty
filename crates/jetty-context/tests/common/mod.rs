@@ -34,6 +34,8 @@ pub fn git(dir: &Path, args: &[&str]) -> String {
             "-c",
             "init.defaultBranch=main",
             "-c",
+            "init.defaultRefFormat=files",
+            "-c",
             "commit.gpgsign=false",
             "-c",
             "core.hooksPath=/dev/null",
