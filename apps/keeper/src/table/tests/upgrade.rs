@@ -74,6 +74,28 @@ fn take_terminals_moves_the_old_servers_terminals_to_the_new_one() {
     assert_eq!(t.take_terminals(s10, s11).len(), 2);
 }
 
+/// An orphan the old server was handed is one of its terminals, whether or not it has read it yet: the new server takes
+/// it with the rest, and a failure gives it back, no longer an orphan for anybody to ask for.
+#[test]
+fn an_orphan_handed_to_the_old_server_moves_like_its_other_terminals() {
+    let (mut t, s9) = started(9);
+    let s10 = t.server_started(10, exe(), args(), env(), log());
+    assert!(t.register(s9, T1, 100, "t1").is_ok());
+    let end = t.server_exited(s9, Instant::now(), live, ServerEnd::Crashed);
+    assert_eq!(end.decision, Decision::Wait, "server 10 runs");
+    assert_eq!(t.take_orphans(s10), vec![(T1, 100, &"t1")]);
+    let s11 = t.server_started(11, exe(), args(), env(), log());
+    t.server_info(s10, 1, "old".into());
+    t.server_info(s11, 1, "new".into());
+    assert_eq!(t.begin_takeover(s11), Ok(s10));
+
+    assert_eq!(t.take_terminals(s10, s11), vec![(T1, 100, &"t1")]);
+
+    assert_eq!(t.end_takeover(false), Some(ended(s10, s11)));
+    assert_eq!(t.held(), vec![held(T1, 10, 100)]);
+    assert!(t.take_orphans(s10).is_empty(), "handed over a second time");
+}
+
 #[test]
 fn a_failed_takeover_gives_the_terminals_back_and_retires_the_new_server() {
     let (mut t, s10, s11) = two_servers();
