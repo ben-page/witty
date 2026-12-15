@@ -26,7 +26,7 @@ use jetty_core::{
 };
 use tracing::{debug, error, warn};
 
-use crate::probe::{PROBE_TIMEOUT, ProbeError, Prober};
+use crate::probe::{PROBE_TIMEOUT, ProbeError, ProbeGuard, Prober};
 
 /// The nice value the context host thread (and so every `git` child it forks) runs at.
 pub(crate) const CONTEXT_NICE: i32 = 10;
@@ -100,13 +100,39 @@ impl Default for HostConfig {
 pub struct HostSpawner {
     providers: Vec<Box<dyn ContextProvider>>,
     cfg: HostConfig,
+    /// The refusal state of the host's poll prober.
+    guard: ProbeGuard,
 }
 
 impl HostSpawner {
-    /// A spawner whose host runs `providers`, in this order, for every folder.
+    /// A spawner whose host runs `providers`, in this order, for every folder. Its poll prober refuses through a
+    /// guard of its own, which reads no mount table.
     #[must_use]
     pub fn new(providers: Vec<Box<dyn ContextProvider>>, cfg: HostConfig) -> Self {
-        Self { providers, cfg }
+        Self {
+            providers,
+            cfg,
+            guard: ProbeGuard::without_mounts(Arc::new(Instant::now)),
+        }
+    }
+
+    /// This spawner, but its host's poll prober refuses through `guard`, which the git provider shares at the
+    /// composition root (`GitConfig::with_probe_guard`): a path stuck in either is refused by both, and one cap
+    /// counts the stuck calls of both.
+    #[must_use]
+    pub fn with_probe_guard(mut self, guard: ProbeGuard) -> Self {
+        self.guard = guard;
+        self
+    }
+
+    /// The host this spawner starts, sending its answers to `sink`.
+    fn into_host(self, sink: Arc<dyn ContextSink>) -> Host {
+        let Self {
+            providers,
+            cfg,
+            guard,
+        } = self;
+        Host::with_guard(providers, sink, cfg, guard)
     }
 }
 
@@ -114,16 +140,15 @@ impl ContextSpawner for HostSpawner {
     /// Spawns the `jetty-context` thread. If it cannot be spawned, logs a warning and returns a service that
     /// answers nothing.
     fn start(self: Box<Self>, sink: Arc<dyn ContextSink>) -> Box<dyn ContextService> {
-        let Self { providers, cfg } = *self;
         let (tx, rx) = unbounded();
         let (finished_tx, finished) = bounded::<()>(0);
-        let stop_wait = cfg.stop_wait;
+        let stop_wait = self.cfg.stop_wait;
         let spawned = thread::Builder::new()
             .name(THREAD_NAME.to_owned())
             .spawn(move || {
                 // Dropped after the host (and its providers) on return and on unwind.
                 let _finished = Finished(finished_tx);
-                run_guarded(Host::new(providers, sink, cfg), &rx);
+                run_guarded((*self).into_host(sink), &rx);
             });
         let thread = match spawned {
             Ok(handle) => Some((handle, finished)),
@@ -184,12 +209,13 @@ enum Msg {
 /// checks of watched files are bounded by [`HostConfig::probe_timeout`]: a stuck file is skipped and the other
 /// terminals keep their updates. The git provider's filesystem calls and its spawns of `git` (the `PATH` search and the
 /// exec) are bounded by `GitConfig::probe_timeout`; one that gives no answer makes the lookup `Err(retry)`, and the
-/// host asks again. The host's prober and each provider's refuse every call once 16 of their own calls are stuck: a
-/// full poll prober stops change detection, a full provider prober stops every resolve, until a stuck call returns.
-/// A path whose stuck call returns is still refused for a cool-down: 5 s, doubling while the path keeps timing out,
-/// up to 300 s; an answer in time ends it. With one git provider that is up to 32 abandoned threads and 16 reaper
-/// threads, plus the reap thread of each spawn that outlived its probe and then returned a child (one per such spawn,
-/// not counted).
+/// host asks again. At the composition root the host's prober and the git provider's share one `ProbeGuard`
+/// ([`HostSpawner::with_probe_guard`], `GitConfig::with_probe_guard`): a stuck call refuses its path, and its whole
+/// mount while it is stuck, in both probers, and both refuse every call once 16 calls are stuck between them: change
+/// detection and every resolve stop until a stuck call returns. A path whose stuck call returns is still refused for
+/// a cool-down: 5 s, doubling while the path keeps timing out, up to 300 s; an answer in time ends it. That is one
+/// shared cap: up to 16 abandoned probe threads and 16 reaper threads, plus the reap thread of each spawn that
+/// outlived its probe and then returned a child (one per such spawn, not counted).
 pub struct ContextHost {
     tx: Sender<Msg>,
     /// The thread and the channel that disconnects when its body ends.
@@ -273,10 +299,27 @@ struct Host {
 }
 
 impl Host {
+    /// A host whose poll prober refuses through a guard of its own, which reads no mount table.
+    #[cfg(test)]
     fn new(
         providers: Vec<Box<dyn ContextProvider>>,
         sink: Arc<dyn ContextSink>,
         cfg: HostConfig,
+    ) -> Self {
+        Self::with_guard(
+            providers,
+            sink,
+            cfg,
+            ProbeGuard::without_mounts(Arc::new(Instant::now)),
+        )
+    }
+
+    /// A host whose poll prober refuses through `guard`.
+    fn with_guard(
+        providers: Vec<Box<dyn ContextProvider>>,
+        sink: Arc<dyn ContextSink>,
+        cfg: HostConfig,
+        guard: ProbeGuard,
     ) -> Self {
         let cfg = HostConfig {
             watch_poll: cfg.watch_poll.clamp(MIN_REFRESH, MAX_INTERVAL),
@@ -286,7 +329,7 @@ impl Host {
         Self {
             providers,
             sink,
-            prober: Prober::new(cfg.probe_timeout),
+            prober: Prober::with_guard(cfg.probe_timeout, guard),
             cfg,
             terminals: HashMap::new(),
             mtimes: HashMap::new(),
@@ -599,5 +642,7 @@ fn probe_modified(prober: &mut Prober, file: &str) -> Result<Option<SystemTime>,
     prober.run(file, move || modified(&path))
 }
 
+#[cfg(test)]
+mod guard_tests;
 #[cfg(test)]
 mod tests;

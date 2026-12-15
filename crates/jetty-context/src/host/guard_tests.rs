@@ -1,0 +1,98 @@
+//! One [`ProbeGuard`] shared by the host's poll prober and the git provider's prober: a folder stuck in one is
+//! refused by the other.
+
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use jetty_core::{ContextKey, ContextProvider, ContextSink, TerminalContext};
+use jetty_platform::NoMountTable;
+
+use super::{Host, HostConfig, HostSpawner, probe_modified};
+use crate::git::{GitConfig, GitProvider};
+use crate::probe::test_support::test_clock;
+use crate::probe::{ProbeError, ProbeGuard};
+
+/// The probe deadline: a gated stall times out at any deadline, and a loaded machine must not make the mount table
+/// read on a fresh worker miss this one.
+const DEADLINE: Duration = Duration::from_millis(250);
+/// Long enough that a stuck worker that does not end is a bug, not a slow machine.
+const WAIT: Duration = Duration::from_secs(5);
+
+/// Drops every answer.
+struct Quiet;
+
+impl ContextSink for Quiet {
+    fn context(&self, _: ContextKey, _: TerminalContext) {}
+}
+
+/// A guard over no mounts, on a clock the test sets.
+fn shared_guard() -> ProbeGuard {
+    ProbeGuard::with_clock(Arc::new(NoMountTable), test_clock().0)
+}
+
+/// A git provider on `guard` whose probes give up after [`DEADLINE`], whose `git` is missing (a spawn would back off
+/// for `recheck`, 60 s) and whose clock stands still.
+fn stuck_provider(guard: ProbeGuard) -> GitProvider {
+    let mut cfg = GitConfig::from_env();
+    cfg.probe_timeout = DEADLINE;
+    cfg.program = PathBuf::from("/nonexistent/jetty-test/git");
+    let now = Instant::now();
+    cfg.now = Arc::new(move || now);
+    GitProvider::with_config(cfg.with_probe_guard(guard))
+}
+
+fn host_config() -> HostConfig {
+    HostConfig::new(Duration::from_millis(5), Duration::from_millis(1)).with_probe_timeout(DEADLINE)
+}
+
+/// Stalls `provider` in `d` and resolves it: the guard then holds one stuck call, on `d`.
+fn stall_in_provider(provider: &mut GitProvider, d: &str) -> crossbeam_channel::Sender<()> {
+    let gate = provider.stall_probes_under(d);
+    assert!(provider.resolve(d).is_err(), "a stuck folder is unknown");
+    assert_eq!(provider.stuck_probes(), 1);
+    gate
+}
+
+/// The host's poll of `<d>/.git/HEAD` is refused for `d`, without a stuck call of its own.
+fn assert_poll_refused(host: &mut Host, d: &str) {
+    let head = format!("{d}/.git/HEAD");
+    let r = probe_modified(&mut host.prober, &head);
+    assert!(
+        matches!(&r, Err(ProbeError::Blocked(p)) if p == d),
+        "the poll is refused for the folder stuck in the provider: {r:?}"
+    );
+    assert_eq!(host.prober.stuck(), 1, "the refusal made no stuck call");
+}
+
+#[test]
+fn a_folder_stuck_in_the_git_provider_is_refused_by_the_poll() {
+    let dir = tempfile::tempdir().unwrap();
+    let d = dir.path().to_str().unwrap().to_owned();
+    let guard = shared_guard();
+    let mut provider = stuck_provider(guard.clone());
+    let gate = stall_in_provider(&mut provider, &d);
+    let providers: Vec<Box<dyn ContextProvider>> = vec![Box::new(provider)];
+    let mut host = Host::with_guard(providers, Arc::new(Quiet), host_config(), guard);
+
+    assert_poll_refused(&mut host, &d);
+
+    drop(gate);
+    assert!(host.prober.settle(WAIT), "the stuck call ended");
+}
+
+#[test]
+fn the_spawner_gives_its_guard_to_its_host() {
+    let dir = tempfile::tempdir().unwrap();
+    let d = dir.path().to_str().unwrap().to_owned();
+    let guard = shared_guard();
+    let mut provider = stuck_provider(guard.clone());
+    let gate = stall_in_provider(&mut provider, &d);
+    let spawner = HostSpawner::new(vec![Box::new(provider)], host_config()).with_probe_guard(guard);
+    let mut host = spawner.into_host(Arc::new(Quiet));
+
+    assert_poll_refused(&mut host, &d);
+
+    drop(gate);
+    assert!(host.prober.settle(WAIT), "the stuck call ended");
+}

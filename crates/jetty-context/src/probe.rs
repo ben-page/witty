@@ -119,11 +119,13 @@ pub(crate) struct Prober {
 
 impl Prober {
     /// A prober that waits up to `timeout`, clamped to 1 ms ..= 1 day, on its own guard: it refuses by path only.
+    #[cfg(test)]
     pub(crate) fn new(timeout: Duration) -> Self {
         Self::with_clock(timeout, Arc::new(Instant::now))
     }
 
-    /// A prober like [`new`](Self::new) that takes cool-down times from `now`.
+    /// A prober that waits up to `timeout`, clamped to 1 ms ..= 1 day, on its own guard, which refuses by path only
+    /// and takes cool-down times from `now`.
     pub(crate) fn with_clock(
         timeout: Duration,
         now: Arc<dyn Fn() -> Instant + Send + Sync>,

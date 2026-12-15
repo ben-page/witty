@@ -58,13 +58,20 @@ on 2026-12-07.
     per prober (the provider's and the host's), and the caller waits at most 1 s. A call that has not returned is
     abandoned: the provider's answer is `Err(retry)`, and the poll skips that file. Its path, and every path under it,
     is then refused at once until the call returns, and for a cool-down after: 5 s, doubling each time the path times
-    out again and returns, up to 300 s; a call on it or under it that answers in time ends the cool-down. At most 16
-    calls may be stuck in each prober; then it refuses every probe. A full poll prober stops change detection; a full
-    provider prober stops every resolve, so context pauses for every terminal until a call returns. In the provider, a
-    timed-out or refused probe counts as a failure for the back-off, except a refusal for a full prober, which says
-    nothing about the folder: it answers `Err(retry)` at the folder's current back-off (at least the start value) and
-    does not grow it. The poll has no back-off. A dead mount costs each prober its own deadlines: a path stuck in one
-    prober is not refused by the other. A good answer resets the back-off.
+    out again and returns, up to 300 s; a call on it or under it that answers in time ends the cool-down. While a
+    call is stuck, every call on its mount is refused too: a path's mount is the longest mount point it lies under,
+    compared by equality, never by prefix, so a call stuck on `/` leaves a separately mounted `/home` alone. The mount
+    table is read right after the timeout, through the prober under the key `<mount table>` with the same deadline
+    (a hung `umount` stalls `/proc/self/mountinfo` too); a read that stalls costs one more deadline, once, and while
+    it is stuck or cooling, or when it gives no whole table, a stuck call refuses only its path. When the call returns
+    only its path cools down, not the mount. Both probers share one guard, built in `apps/server` over
+    `jetty_platform::mount_table()`: one stuck list, one cooling list and one cap, so a path or mount stuck in one
+    prober is refused by the other, and a dead mount costs one deadline, not one per path or per prober. At most 16
+    calls may be stuck between the two; then both refuse every probe, which stops change detection and every resolve,
+    so context pauses for every terminal until a call returns. In the provider, a timed-out or refused probe counts
+    as a failure for the back-off, except a refusal for a full guard, which says nothing about the folder: it answers
+    `Err(retry)` at the folder's current back-off (at least the start value) and does not grow it. The poll has no
+    back-off. A good answer resets the back-off.
   - **The spawn is a probe.** Starting `git` (the `PATH` search and the exec, which hang if a `PATH` entry or the binary
     is on a dead mount) runs as a probe on the program's name in the provider's prober. One that gives no answer (timed
     out, refused, or the probe failed) is unknown and holds spawning for 5 s for every folder, without growing any
@@ -166,6 +173,13 @@ on 2026-12-07.
 - **A shorter probe deadline, or no cap on stuck calls (#281).** A shorter deadline marks slow but healthy network
   folders as stuck; with no cap, the folders of one dead mount leak threads without bound. Right instead if real
   mounts show healthy calls well under 1 s, or if blocking by mount (#611) makes the cap unreachable.
+- **Cool down the whole mount (#611).** After a stuck call returns, refuse its mount, not only its path, for the
+  cool-down. A flaky (slow but answering) network mount would then cost one deadline per cool-down instead of one per
+  path, but one slow `HEAD` read on `/` would blank the context of every repo on the root disk for 5 to 300 s. Right
+  instead if slow-but-answering network mounts with many repos show up as a visible lag and local disks never stall.
+- **Read the mount table on the host thread (#611).** No extra worker call, but `/proc/self/mountinfo` stalls in
+  exactly the dead-mount case (a hung `umount` holds the mount namespace's lock), so the read would be unbounded and
+  hold every terminal's context. Never right while the table can stall.
 - **A stuck call means "not a repository" (#281).** It would clear a correct context because a mount is slow. Never
   right: unknown keeps the last context.
 - **Expire cached folders after a time, or always rediscover (#92).** A time limit is still stale inside its window and
@@ -264,3 +278,19 @@ on 2026-12-07.
 
   Why: a path that is slow but not dead was tried again at once after each return, so it cost one 1 s deadline on
   every lookup instead of one per cool-down.
+
+- 2026-12-15 (#611): in Decision, "Filesystem probes have a deadline", a stuck call refuses its mount while it is
+  stuck, and the two probers share one guard and one cap; Alternatives considered gains the two marked #611.
+  Replaced:
+
+  > At most 16
+  > calls may be stuck in each prober; then it refuses every probe. A full poll prober stops change detection; a full
+  > provider prober stops every resolve, so context pauses for every terminal until a call returns. In the provider, a
+  > timed-out or refused probe counts as a failure for the back-off, except a refusal for a full prober, which says
+  > nothing about the folder: it answers `Err(retry)` at the folder's current back-off (at least the start value) and
+  > does not grow it. The poll has no back-off. A dead mount costs each prober its own deadlines: a path stuck in one
+  > prober is not refused by the other.
+
+  Why: refusal by path only meant K paths on one dead mount cost K deadlines, each in both probers, and the two
+  probers' separate caps allowed 32 abandoned threads. The mount rule makes a dead mount cost one deadline; the
+  shared guard makes it cost one in both probers, under one cap of 16.

@@ -32,7 +32,7 @@ use std::time::{Duration, Instant, SystemTime};
 
 use jetty_core::{Branch, ContextFact, ContextProvider, ContextRetry, GitContext, RepoId};
 
-use crate::probe::{PROBE_TIMEOUT, ProbeError, Prober};
+use crate::probe::{PROBE_TIMEOUT, ProbeError, ProbeGuard, Prober};
 use parse::{Discovery, HeadRef, output_lines, parse_head, parse_rev_parse, repo_name};
 use runner::{GitRunner, RunOutcome};
 
@@ -53,7 +53,7 @@ pub(crate) const MAX_HEAD_BYTES: usize = 4096;
 /// exited and been reaped, or been killed, and the context host runs providers
 /// one after another on its single thread. A killed child that has not exited
 /// waits on a reaper thread, at most [`MAX_UNREAPED`](reap::MAX_UNREAPED) of
-/// them; a spawn that outlived its probe counts against the provider prober's
+/// them; a spawn that outlived its probe counts against its prober's guard's
 /// stuck cap, and its child is killed when it arrives.
 pub(crate) const MAX_GIT_CHILDREN: usize = 1;
 const _: () = assert!(MAX_GIT_CHILDREN == 1, "GitRunner runs one child at a time");
@@ -97,6 +97,10 @@ pub struct GitConfig {
     /// After this long a filesystem call is abandoned and its folder is
     /// unknown.
     pub probe_timeout: Duration,
+    /// The refusal state the provider's filesystem calls share with other
+    /// probers (the context host's poll); `None`: a guard of its own, which
+    /// reads no mount table.
+    pub probe_guard: Option<ProbeGuard>,
 }
 
 impl GitConfig {
@@ -113,7 +117,20 @@ impl GitConfig {
             recheck: GIT_RECHECK,
             now: Arc::new(Instant::now),
             probe_timeout: PROBE_TIMEOUT,
+            probe_guard: None,
         }
+    }
+
+    /// This configuration, but the provider's filesystem calls refuse through
+    /// `guard`, which the context host's poll shares at the composition root:
+    /// a folder stuck in either is refused by both, and one cap counts the
+    /// stuck calls of both. The probe cool-downs, and the time a stuck call
+    /// returned, then run on the guard's clock, not on [`now`](Self::now);
+    /// the `git` back-off and recheck keep `now`.
+    #[must_use]
+    pub fn with_probe_guard(mut self, guard: ProbeGuard) -> Self {
+        self.probe_guard = Some(guard);
+        self
     }
 }
 
@@ -127,6 +144,7 @@ impl fmt::Debug for GitConfig {
             .field("backoff_max", &self.backoff_max)
             .field("recheck", &self.recheck)
             .field("probe_timeout", &self.probe_timeout)
+            .field("probe_guard", &self.probe_guard)
             .finish_non_exhaustive()
     }
 }
@@ -194,8 +212,12 @@ impl GitProvider {
     /// A provider with `cfg`.
     #[must_use]
     pub fn with_config(cfg: GitConfig) -> Self {
+        let prober = match &cfg.probe_guard {
+            Some(guard) => Prober::with_guard(cfg.probe_timeout, guard.clone()),
+            None => Prober::with_clock(cfg.probe_timeout, Arc::clone(&cfg.now)),
+        };
         Self {
-            prober: Prober::with_clock(cfg.probe_timeout, Arc::clone(&cfg.now)),
+            prober,
             backoff_start: cfg.backoff_start,
             runner: GitRunner::new(cfg),
             discoveries: HashMap::new(),

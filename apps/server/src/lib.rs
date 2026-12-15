@@ -155,11 +155,17 @@ pub fn compose(c: &Composition) -> anyhow::Result<Services> {
     };
     let inbox = RouterInbox::new();
     let (agents, hook_socket) = start_agents(c, &inbox.agent_events())?;
+    // One guard for both probers: a dead mount stuck in one is refused by the other, under one cap.
+    let guard = jetty_context::ProbeGuard::new(jetty_platform::mount_table());
+    let git = jetty_context::GitConfig::from_env().with_probe_guard(guard.clone());
     Ok(Services {
-        context: Box::new(HostSpawner::new(
-            vec![Box::new(GitProvider::new())],
-            HostConfig::default(),
-        )),
+        context: Box::new(
+            HostSpawner::new(
+                vec![Box::new(GitProvider::with_config(git))],
+                HostConfig::default(),
+            )
+            .with_probe_guard(guard),
+        ),
         agents,
         inbox,
         hook_socket,
