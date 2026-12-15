@@ -195,7 +195,8 @@ impl RaiseUi {
     }
 
     /// Activates this window with `token` through the session's activator: `false` without a token, without an
-    /// activator (the X11 session drops its own after a failed activation), or when the activation fails.
+    /// activator (the X11 session has none while its connection is lost, until its backoff is due), or when the
+    /// activation fails.
     fn activate_with(
         &mut self,
         window: &dyn HasDisplayHandle,
