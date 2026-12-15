@@ -94,10 +94,10 @@ pub enum SearchOutcome {
     ///   had got to is on the screen it left;
     /// - the server refused the query (the terminal is not in the asking window's workspace, or
     ///   taking its state panicked);
-    /// - the terminal exited before the search was run;
+    /// - the terminal exited before the search was answered (a search partway through included);
     /// - a newer search of the same terminal superseded it before it was answered;
     /// - a step of the search, or an earlier query's step on the same terminal for this window,
-    ///   panicked on the server;
+    ///   panicked on the server, or reading that terminal for this window panicked earlier;
     /// - the window was closing, so its waiting queries were answered without a step.
     ///
     /// Where a search had got to that output has since pushed out of the scrollback is not
