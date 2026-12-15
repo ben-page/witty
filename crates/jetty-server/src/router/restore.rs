@@ -5,17 +5,19 @@
 //! panics too, or for an id the model refuses); saved as they change, kept through a restart, cleared by Quit and End
 //! Everything; and a restored terminal's held command, run or dismissed when its window answers the re-run prompt.
 //!
-//! A terminal the keeper hands over after the take at start (its list was not whole, so the restore kept every saved
-//! id free) is taken over by the running server into the "Recovered" workspace (`Model::recover_late`). It is let go
-//! instead while everything ends or once the server decided to exit (closed in the keeper; the exit closes those
-//! still in the inbox, see `exit`) or while an upgrade runs (only its copies here are dropped: the keeper keeps it,
-//! and the upgrade's take hands it on). If its id is one this server holds, it is the same terminal handed over twice
-//! when the program is the same (its copies are dropped), and otherwise a collision: the id was unsaved at the crash
-//! and this server issued it to a terminal of its own before the orphan came. The orphan is then closed in the
-//! keeper, as one the model refuses is: no program may run unseen (ADR-0037). The terminal of this server is not
-//! protected either: the keeper refused its `Register` (its table is keyed by id, and still held the unseen orphan),
-//! so it runs without the keeper until it ends. Rare: it needs an id unsaved at the crash and a keeper answer slower
-//! than the wait at start.
+//! A terminal the keeper hands over after the take at start (its list was not whole) is taken over by the running
+//! server into the "Recovered" workspace (`Model::recover_late`). It is let go instead while everything ends or once
+//! the server decided to exit (closed in the keeper; the exit closes those still in the inbox, see `exit`) or while an
+//! upgrade runs (only its copies here are dropped: the keeper keeps it, and the upgrade's take hands it on). If its id
+//! is one this server holds, with the same program, it is the same terminal handed over twice: its copies are dropped.
+//!
+//! The id is not one this server issued to a terminal of its own (#604). After a take that was not whole, no fresh
+//! shell keeps a saved id, and the `LATE_ID_ROOM` ids past every saved one are never issued, even when nothing was
+//! saved or the restore panics. An id unsaved at the crash is normally a few past the last saved, since starting a
+//! terminal saves the layouts in the same turn. The room is the bound: an id beyond it (the crashed server's saves had
+//! failed through that many ids, or it had itself started with such a take and crashed before its first save) can
+//! still meet a terminal of this server. The orphan is then closed in the keeper, as one the model refuses is: no
+//! program may run unseen (ADR-0037).
 
 use jetty_core::{
     CommandPhase, Effect, MAX_WORKSPACE_TERMINALS, Model, SavedLayout, SavedWorkspace, Taken,
@@ -65,7 +67,7 @@ impl Router {
         self.ended_at_start = ended;
         if !whole {
             tracing::warn!(
-                "the keeper's list of orphans was not whole; saved terminal ids stay free for late ones"
+                "the keeper's list of orphans was not whole; the ids of late ones stay free"
             );
         }
         if taken > 0 {
@@ -80,9 +82,10 @@ impl Router {
     /// place its id has in the layouts, the rest in a workspace named "Recovered" (`Model::restore_taken`). A saved
     /// terminal the keeper reported ended during the restart (#439) is recorded as closed, as a live exit is, and its
     /// command is not offered again; each such code is logged, even for an id no saved layout names (nothing to
-    /// record it against). If the restore panics, the saved layouts are cleared and every one taken over goes to
-    /// "Recovered" ([`recover_orphans`](Self::recover_orphans)), and those ended are not recorded. Any the model did
-    /// not take are closed in the keeper.
+    /// record it against). With nothing saved and nothing taken over it still runs when the keeper's list was not
+    /// whole, to leave the ids of late orphans free. If the restore panics, the saved layouts are cleared and every one
+    /// taken over goes to "Recovered" ([`recover_orphans`](Self::recover_orphans)), and those ended are not recorded.
+    /// Any the model did not take are closed in the keeper.
     pub(super) fn restore_layouts(&mut self) {
         let Some(saved) = self.to_restore.take() else {
             return;
@@ -99,7 +102,7 @@ impl Router {
             })
             .collect();
         let adopted = self.terminals.orphan_ids();
-        if saved.workspaces.is_empty() && adopted.is_empty() {
+        if self.orphans_whole && saved.workspaces.is_empty() && adopted.is_empty() {
             return;
         }
         let count = saved.workspaces.len();
@@ -111,7 +114,7 @@ impl Router {
             let taken = Taken {
                 adopted: &adopted,
                 ended: &ended,
-                // A list that is not whole leaves every saved id free: a late orphan may still come for it.
+                // A list that is not whole leaves every id a late orphan may have free.
                 reserving: !whole,
             };
             model.restore_taken(saved, &taken, &resume, now)
@@ -134,13 +137,16 @@ impl Router {
 
     /// After the restore of the saved layouts panicked: rebuilds the model, whose invariants the panic may have
     /// broken, from its Recently closed list (empty if reading it panics too), and takes over every orphan
-    /// `adopted` into "Recovered", one tab each. Only if that panics too are they closed in the keeper.
+    /// `adopted` into "Recovered", one tab each. Its ids go on past the old model's, so the room the restore left for
+    /// late orphans stays. Only if that panics too are they closed in the keeper.
     fn recover_orphans(&mut self, adopted: &[TerminalId]) {
         let recent = contained("reading Recently closed after a failed restore", || {
             self.model.recently_closed().to_vec()
         })
         .unwrap_or_default();
-        self.model = Model::new(recent).with_name_seed(super::name_seed());
+        let mut model = Model::new(recent).with_name_seed(super::name_seed());
+        model.issue_after(&self.model);
+        self.model = model;
         let (model, agents) = (&mut self.model, &self.agents);
         let resume = |a: &_, s: &_| agents.resume_command(a, s);
         if let Some(fx) = contained("recovering the terminals taken over", || {

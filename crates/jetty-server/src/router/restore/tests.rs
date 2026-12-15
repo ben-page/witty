@@ -13,6 +13,7 @@ use jetty_core::{
 };
 use jetty_protocol::{AttachTo, ClientMsg, ServerMsg, SplitDir};
 
+use crate::ServerConfig;
 use crate::layout_saver::SAVE_DELAY;
 use crate::router::test_support::{KeeperCalls, LIVENESS, RouterHarness, config, orphan_keeper};
 
@@ -309,9 +310,8 @@ fn agent_layout() -> SavedLayout {
     }
 }
 
-/// A harness whose restore panics (in the agent's resume command), whose keeper hands over `orphans`, and whose
-/// Recently closed holds one session; and what the keeper is asked.
-fn panicking_restore(orphans: &[u64]) -> (RouterHarness, KeeperCalls) {
+/// A config whose restore panics (in the agent's resume command) and whose Recently closed holds one session.
+pub(super) fn panicking_config() -> ServerConfig {
     let (tx, _saves) = unbounded();
     let mut cfg = config();
     cfg.agents = Arc::new(PanickingResume);
@@ -320,6 +320,12 @@ fn panicking_restore(orphans: &[u64]) -> (RouterHarness, KeeperCalls) {
         saved: tx,
     });
     cfg.store = Box::new(OneClosed);
+    cfg
+}
+
+/// A harness of [`panicking_config`] whose keeper hands over `orphans`; and what the keeper is asked.
+fn panicking_restore(orphans: &[u64]) -> (RouterHarness, KeeperCalls) {
+    let mut cfg = panicking_config();
     let calls = orphan_keeper(&mut cfg, orphans);
     (RouterHarness::new(cfg), calls)
 }

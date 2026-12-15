@@ -510,8 +510,21 @@ mod tests;
 /// (a scripted terminal opens no PTY) and whose exit codes never come: it holds their senders.
 struct OrphanKeeper {
     calls: KeeperCalls,
+    /// What its take says of its list ([`TakenOrphans::whole`]).
+    whole: bool,
     ids: parking_lot::Mutex<Vec<TerminalId>>,
     exits: parking_lot::Mutex<Vec<Sender<Option<i32>>>>,
+}
+
+impl OrphanKeeper {
+    fn new(ids: &[u64], whole: bool) -> Self {
+        Self {
+            calls: KeeperCalls::default(),
+            whole,
+            ids: parking_lot::Mutex::new(ids.iter().copied().map(TerminalId::from).collect()),
+            exits: parking_lot::Mutex::new(Vec::new()),
+        }
+    }
 }
 
 impl TerminalKeeper for OrphanKeeper {
@@ -551,7 +564,7 @@ impl TerminalKeeper for OrphanKeeper {
         TakenOrphans {
             orphans,
             ended: Vec::new(),
-            whole: true,
+            whole: self.whole,
         }
     }
 
@@ -563,12 +576,17 @@ impl TerminalKeeper for OrphanKeeper {
 /// Points `cfg` at a keeper that keeps the terminals and hands over, once, the orphans `ids` a crashed server left;
 /// returns what it records.
 pub(crate) fn orphan_keeper(cfg: &mut ServerConfig, ids: &[u64]) -> KeeperCalls {
-    let calls = KeeperCalls::default();
-    cfg.keeper = Arc::new(OrphanKeeper {
-        calls: calls.clone(),
-        ids: parking_lot::Mutex::new(ids.iter().copied().map(TerminalId::from).collect()),
-        exits: parking_lot::Mutex::new(Vec::new()),
-    });
+    let keeper = OrphanKeeper::new(ids, true);
+    let calls = keeper.calls.clone();
+    cfg.keeper = Arc::new(keeper);
+    calls
+}
+
+/// Like [`orphan_keeper`], the keeper's list not whole: more orphans may come after the take.
+pub(crate) fn orphan_keeper_not_whole(cfg: &mut ServerConfig, ids: &[u64]) -> KeeperCalls {
+    let keeper = OrphanKeeper::new(ids, false);
+    let calls = keeper.calls.clone();
+    cfg.keeper = Arc::new(keeper);
     calls
 }
 
@@ -631,13 +649,10 @@ pub(crate) fn orphan_keeper_ending(
     ids: &[u64],
     ended: &[(u64, Option<i32>)],
 ) -> KeeperCalls {
-    let calls = KeeperCalls::default();
+    let inner = OrphanKeeper::new(ids, true);
+    let calls = inner.calls.clone();
     cfg.keeper = Arc::new(EndingKeeper {
-        inner: OrphanKeeper {
-            calls: calls.clone(),
-            ids: parking_lot::Mutex::new(ids.iter().copied().map(TerminalId::from).collect()),
-            exits: parking_lot::Mutex::new(Vec::new()),
-        },
+        inner,
         ended: parking_lot::Mutex::new(
             ended
                 .iter()

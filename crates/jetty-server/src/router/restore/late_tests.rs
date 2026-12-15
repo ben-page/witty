@@ -4,10 +4,13 @@
 use std::sync::Arc;
 
 use crossbeam_channel::{Sender, unbounded};
-use jetty_core::{TerminalId, WindowId};
+use jetty_core::{LATE_ID_ROOM, TerminalId, WindowId};
 use jetty_protocol::{AttachTo, ClientMsg};
 
-use crate::router::test_support::{KeeperCalls, LIVENESS, RouterHarness, config, orphan_keeper};
+use super::tests::panicking_config;
+use crate::router::test_support::{
+    KeeperCalls, LIVENESS, RouterHarness, config, orphan_keeper, orphan_keeper_not_whole,
+};
 use crate::router::{RouterEnd, RouterMsg, Turn, Wake};
 
 /// Orphan `id` of program `pid`, as the keeper hands one over after the take: stand-in descriptors (a scripted
@@ -56,8 +59,8 @@ fn a_late_orphan_held_here_with_the_same_program_is_only_dropped() {
     assert!(h.r.model.terminal(t).is_some(), "gone from the model");
 }
 
-/// A late orphan whose id a terminal of this server has, another program (#438: an id this server issued before the
-/// orphan came) is closed in the keeper; the terminal held here is not killed.
+/// A late orphan whose id a terminal of this server has, another program, is closed in the keeper; the
+/// terminal held here is not killed.
 #[test]
 fn a_late_orphan_whose_id_another_program_holds_is_closed() {
     let (mut h, t, calls) = one_window();
@@ -147,6 +150,59 @@ fn a_late_orphan_is_taken_over_into_recovered() {
             .map(|tab| tab.layout.terminals())
             .collect();
     assert_eq!(recovered, vec![vec![nine]]);
+}
+
+/// Nothing was saved and no orphan came by the wait, but the keeper's list was not whole: the window's fresh terminal
+/// takes none of the first ids, so the orphan that then comes under one of them is taken over, not closed (#604).
+#[test]
+fn a_late_orphan_is_taken_though_nothing_was_saved() {
+    let mut cfg = config();
+    let calls = orphan_keeper_not_whole(&mut cfg, &[]);
+    let mut h = RouterHarness::new(cfg);
+    h.r.take_orphans();
+    h.r.restore_layouts();
+    h.attach(1, AttachTo::Default);
+    let fresh = h.r.connections.terms_of(WindowId::from(1))[0];
+    assert!(fresh.get() > LATE_ID_ROOM, "{fresh:?}");
+    let two = TerminalId::from(2);
+    let (orphan, _exit) = late(two, 4002);
+
+    let now = h.r.now;
+    h.msg(RouterMsg::LateOrphan(orphan), now);
+
+    assert_eq!(calls.closes(two), 0, "{:?}", calls.all());
+    assert!(h.r.terminals.get(two).is_some(), "not held");
+    assert!(h.r.model.terminal(two).is_some(), "not in the model");
+}
+
+/// A restore that panics after a take that was not whole: the model rebuilt leaves the ids of late orphans free as the
+/// one it replaces did.
+#[test]
+fn a_restore_that_panics_keeps_the_room() {
+    let mut cfg = panicking_config();
+    let calls = orphan_keeper_not_whole(&mut cfg, &[5, 9]);
+    let mut h = RouterHarness::new(cfg);
+    h.r.take_orphans();
+    h.r.restore_layouts();
+    h.attach(1, AttachTo::Default);
+    let mut before: Vec<TerminalId> = h.r.terminals.ids().collect();
+    before.sort();
+    assert_eq!(before, [5, 9].map(TerminalId::from), "taken over");
+
+    let now = h.r.now;
+    h.from(1, ClientMsg::NewTab { cwd_from: None }, now);
+
+    let fresh =
+        h.r.terminals
+            .ids()
+            .find(|t| !before.contains(t))
+            .expect("the new tab's terminal");
+    assert!(fresh.get() > 9 + LATE_ID_ROOM, "{fresh:?}");
+    let ten = TerminalId::from(10);
+    let (orphan, _exit) = late(ten, 4010);
+    h.msg(RouterMsg::LateOrphan(orphan), now);
+    assert_eq!(calls.closes(ten), 0, "{:?}", calls.all());
+    assert!(h.r.terminals.get(ten).is_some(), "not held");
 }
 
 /// A late orphan still in the inbox when the router decides to exit (here after Quit All) is closed in the keeper

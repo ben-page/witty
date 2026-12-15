@@ -83,7 +83,7 @@ pub struct TakenOrphans {
     /// again.
     pub ended: Vec<EndedOrphan>,
     /// `false` when the keeper's answer did not end in time or the keeper is gone: more orphans may come later, so
-    /// the restore keeps every saved terminal id free for them (`Model::restore_reserving`).
+    /// the restore keeps the ids they may have free, saved or not (`Model::restore_reserving`).
     pub whole: bool,
 }
 

@@ -170,8 +170,8 @@ pub(crate) struct Router {
     layouts: LayoutSaver,
     /// The layouts loaded at start, restored when the router starts.
     to_restore: Option<jetty_core::SavedLayout>,
-    /// Whether the keeper's list of orphans was whole (see `TakenOrphans`); false makes the restore reserve every
-    /// saved terminal id.
+    /// Whether the keeper's list of orphans was whole (see `TakenOrphans`); false makes the restore leave every
+    /// id a late orphan may have free.
     orphans_whole: bool,
     /// The terminals the keeper reported ended during the restart (see `TakenOrphans::ended`), for the restore to
     /// record as closed.
