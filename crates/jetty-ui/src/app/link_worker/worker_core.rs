@@ -10,7 +10,10 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use crossbeam_channel::Sender;
-use jetty_platform::{Desktop, DesktopApp, OnOpenerFailure, ShellEditor};
+use jetty_platform::{
+    Desktop, DesktopApp, EditorEnv, EditorSetting, OnOpenerFailure, OpenPlan, ShellEditor,
+    plan_open,
+};
 use jetty_preview::{
     DesktopRefusal, FileFacts, FileKind, FileReader, desktop_refusal, media_desktop_refusal,
 };
@@ -112,6 +115,9 @@ impl WorkerCore {
                 } else {
                     None
                 };
+                // The window knows no editor of its own; the login shell's and the text app's decide here.
+                let desktop_check =
+                    desktop_check && goes_to_desktop(&path, app.as_ref(), editor.as_ref());
                 let desktop = self.desktop_check(&path, facts.as_ref(), desktop_check, now);
                 Reply::Facts {
                     term,
@@ -206,7 +212,7 @@ impl WorkerCore {
     }
 
     /// Whether a hover's file `path`, found to have `facts`, may go to the desktop opener: checked for an
-    /// image, audio or video file always, and for a text file when the window `asked` (it has no editor). The
+    /// image, audio or video file always, and for a text file when `asked` (no editor would open it). The
     /// check is cached with the facts, so a facts job within [`FACTS_TTL`] makes none; one that asks after
     /// cached facts without a check makes it then. A check that cannot run (the file's head unreadable) is
     /// `NotAsked`: the click's own check then says why.
@@ -382,4 +388,18 @@ impl WorkerCore {
         self.apps.insert(mime.to_owned(), (now, app.clone()));
         app
     }
+}
+
+/// Whether a text file `path` would go to the desktop opener, not an editor, given the login shell's
+/// `editor` and the default text `app`. The window's own setting and variables have named no editor.
+fn goes_to_desktop(path: &str, app: Option<&DesktopApp>, editor: Option<&ShellEditor>) -> bool {
+    let env = EditorEnv {
+        visual: editor.and_then(|e| e.visual.as_deref()),
+        editor: editor.and_then(|e| e.editor.as_deref()),
+        desktop_text_app: app.map(|a| a.id.as_str()),
+    };
+    matches!(
+        plan_open(EditorSetting::Auto, &env, path, None, None),
+        OpenPlan::Desktop
+    )
 }

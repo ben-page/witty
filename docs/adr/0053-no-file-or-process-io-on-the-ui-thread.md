@@ -1,6 +1,6 @@
 # 0053. No file or process I/O on the UI thread
 
-- Status: Accepted; revised 2026-12-13 (#480, #538, #539, #495); revised 2026-12-15 (#257)
+- Status: Accepted; revised 2026-12-13 (#480, #538, #539, #495); revised 2026-12-15 (#257, #657)
 - Date: 2026-12-12
 - Deciders: owner, Claude session
 
@@ -29,7 +29,8 @@ ports.
   - `FileReader` (`jetty-preview`): checks and sniffs a link's file. Adapter: `jetty_preview::LocalFiles`. Called only
     on the window's link worker (`crates/jetty-ui/src/app/link_worker.rs`): a hover's check on its `jetty-links` thread,
     with the hover's `Desktop` queries (the type's `default_app`, its `file_type` for the pill's desktop verdict, and
-    the login shell's editor); an open, its re-check of the file and its `Desktop` calls (opening files, addresses and
+    the login shell's editor; `file_type` runs for a text file only when no editor, from the login shell or the text
+    app, would open it); an open, its re-check of the file and its `Desktop` calls (opening files, addresses and
     the user guides; adapter `jetty_platform::XdgDesktop`) on its `jetty-open` thread, so an open never waits behind a
     file check. Bound: a text file's desktop verdict takes the type's default app from a cache kept for `APPS_TTL`
     (30 s), so after the default app changes its pill can stay refused for up to 30 s; the click asks afresh for the
@@ -122,3 +123,7 @@ ports.
   check stuck on a hung mount; opens now run on a third thread, `jetty-open`, with a cache of their own, and the
   screenshot save runs there too, for the same reason. The `FileReader` item names the hover's `Desktop` queries and
   the limits of the two caches.
+- 2026-12-15 (#657). Decision, the `FileReader` item, replaced: "with the hover's `Desktop` queries (the type's
+  `default_app`, its `file_type` for the pill's desktop verdict, and the login shell's editor); an open,". Why: the
+  window asked for a text file's `file_type` without knowing the text app, so every hover of a file an editor would
+  open paid for an `xdg-mime` run. The worker names the text app and the login shell's editor first, so it decides.

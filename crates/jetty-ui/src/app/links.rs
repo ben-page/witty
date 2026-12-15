@@ -288,9 +288,9 @@ impl ClientApp {
     }
 
     /// Whether the worker should check a text file at `path` for the desktop opener with its facts:
-    /// `plan_open`, by the window's setting and `$VISUAL`/`$EDITOR` alone (no desktop text app, which
-    /// the worker names with those facts), would hand it to the desktop. A window with an editor makes
-    /// no check, so no `xdg-mime` runs on its hovers.
+    /// `plan_open`, by the window's setting and `$VISUAL`/`$EDITOR` alone, would hand it to the desktop. The
+    /// worker, which names the text app and the login shell's editor, then runs the check only if they
+    /// name no editor either. A window with an editor makes no check, so no `xdg-mime` runs on its hovers.
     pub(super) fn wants_desktop_check(&self, path: &str) -> bool {
         let env = EditorEnv {
             visual: self.editor_env.visual.as_deref(),

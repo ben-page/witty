@@ -165,7 +165,8 @@ impl Eq for ScreenshotSaver {}
 pub(in crate::app) enum Job {
     /// Check and sniff `path`, the file the server answered to request `request` in `term`, and name
     /// the app for its type. For an image, audio or video file, and for a text file when
-    /// `desktop_check` is set, check whether the desktop opener may get it, as a click would.
+    /// `desktop_check` is set and no editor from the login shell or the text app would open it, check whether
+    /// the desktop opener may get it, as a click would.
     Facts {
         /// The terminal the link is in.
         term: TerminalId,
@@ -173,7 +174,8 @@ pub(in crate::app) enum Job {
         request: u32,
         /// The file.
         path: String,
-        /// The window would hand a text file to the desktop opener (no editor is set): check it.
+        /// The window's own setting and variables name no editor for a text file. The worker then checks it
+        /// only if the login shell's editor and the default text app name none either.
         desktop_check: bool,
     },
     /// Open `open` on the desktop, for `origin`.
@@ -259,7 +261,7 @@ pub(in crate::app) enum Reply {
         /// told to ask ([`LinkWorker::spawn`](super::LinkWorker::spawn)) and the shell answered.
         editor: Option<ShellEditor>,
         /// Whether the desktop opener may get it: checked for media always, and for a text file when
-        /// the job's `desktop_check` was set.
+        /// the job's `desktop_check` was set and the desktop, not an editor, would open it.
         desktop: DesktopCheck,
     },
     /// The outcome of [`Job::Open`].

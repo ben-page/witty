@@ -2,6 +2,7 @@
 //! (`Job::Facts`'s `desktop_check`), cached with the facts.
 
 use super::*;
+use jetty_platform::ShellEditor;
 
 /// A facts job for `path`, asking for a text file's desktop check when `desktop_check` is set.
 fn checking(path: &str, desktop_check: bool) -> Job {
@@ -57,8 +58,14 @@ fn default_app(desktop: &FakeDesktop, mime: &str, app: DesktopApp) {
         .push((mime.into(), app));
 }
 
+/// A text app the editor table knows.
 fn kate() -> DesktopApp {
     app("org.kde.kate.desktop", "Kate")
+}
+
+/// A text app the editor table does not know: files go to the desktop.
+fn viewer() -> DesktopApp {
+    app("org.example.viewer.desktop", "Viewer")
 }
 
 #[test]
@@ -68,7 +75,7 @@ fn a_text_files_desktop_check_comes_with_its_facts() {
     let files = FakeFiles::with(&entries);
     files.set_head("/run.sh", 0o100_644, b"#!/bin/sh\n");
     let desktop = FakeDesktop::default();
-    default_app(&desktop, "text/plain", kate());
+    default_app(&desktop, "text/plain", viewer());
     default_app(
         &desktop,
         "text/x-python",
@@ -106,7 +113,7 @@ fn a_text_files_desktop_check_comes_with_its_facts() {
 fn no_desktop_check_is_made_unless_asked() {
     let files = FakeFiles::with(&[("/a.txt", Some(text()))]);
     let desktop = FakeDesktop::default();
-    default_app(&desktop, "text/plain", kate());
+    default_app(&desktop, "text/plain", viewer());
     typed(&desktop, "/a.txt", "text/plain");
     let mut core = WorkerCore::new(files, Arc::new(desktop.clone()), false);
     assert_eq!(
@@ -151,7 +158,7 @@ fn a_media_file_is_always_checked() {
 fn the_desktop_check_is_cached_with_the_facts() {
     let files = FakeFiles::with(&[("/a.txt", Some(text()))]);
     let desktop = FakeDesktop::default();
-    default_app(&desktop, "text/plain", kate());
+    default_app(&desktop, "text/plain", viewer());
     typed(&desktop, "/a.txt", "text/plain");
     let mut core = WorkerCore::new(files, Arc::new(desktop.clone()), false);
     let t0 = Instant::now();
@@ -177,7 +184,7 @@ fn the_desktop_check_is_cached_with_the_facts() {
 fn a_check_asked_after_its_facts_were_cached_is_made() {
     let files = FakeFiles::with(&[("/a.txt", Some(text()))]);
     let desktop = FakeDesktop::default();
-    default_app(&desktop, "text/plain", kate());
+    default_app(&desktop, "text/plain", viewer());
     typed(&desktop, "/a.txt", "text/plain");
     let mut core = WorkerCore::new(files.clone(), Arc::new(desktop.clone()), false);
     let now = Instant::now();
@@ -197,5 +204,100 @@ fn a_check_asked_after_its_facts_were_cached_is_made() {
         file_type_calls(&desktop),
         1,
         "the check is cached once made"
+    );
+}
+
+#[test]
+fn a_known_text_app_needs_no_desktop_check() {
+    let files = FakeFiles::with(&[("/a.txt", Some(text()))]);
+    let desktop = FakeDesktop::default();
+    default_app(&desktop, "text/plain", kate());
+    typed(&desktop, "/a.txt", "text/plain");
+    let mut core = WorkerCore::new(files, Arc::new(desktop.clone()), false);
+    assert_eq!(
+        verdict(&mut core, checking("/a.txt", true), Instant::now()),
+        DesktopCheck::NotAsked,
+        "the first hover"
+    );
+    assert_eq!(
+        file_type_calls(&desktop),
+        0,
+        "no xdg-mime for an editor's file"
+    );
+}
+
+#[test]
+fn a_login_shell_editor_needs_no_desktop_check() {
+    for (visual, editor, want, calls) in [
+        (None, Some("vim"), DesktopCheck::NotAsked, 0),
+        (Some("  "), None, DesktopCheck::Opens, 1),
+    ] {
+        let files = FakeFiles::with(&[("/a.txt", Some(text()))]);
+        let desktop = FakeDesktop::default();
+        default_app(&desktop, "text/plain", viewer());
+        typed(&desktop, "/a.txt", "text/plain");
+        *desktop.login_editor.lock().expect("login editor lock") = Some(ShellEditor {
+            visual: visual.map(Into::into),
+            editor: editor.map(Into::into),
+        });
+        let mut core = WorkerCore::new(files, Arc::new(desktop.clone()), true);
+        assert_eq!(
+            verdict(&mut core, checking("/a.txt", true), Instant::now()),
+            want,
+            "visual {visual:?}, editor {editor:?}"
+        );
+        assert_eq!(
+            file_type_calls(&desktop),
+            calls,
+            "visual {visual:?}, editor {editor:?}"
+        );
+    }
+}
+
+#[test]
+fn a_text_app_changed_to_an_unknown_one_is_checked() {
+    let files = FakeFiles::with(&[("/a.txt", Some(text()))]);
+    let desktop = FakeDesktop::default();
+    default_app(&desktop, "text/plain", kate());
+    typed(&desktop, "/a.txt", "text/plain");
+    let mut core = WorkerCore::new(files, Arc::new(desktop.clone()), false);
+    let t0 = Instant::now();
+    assert_eq!(
+        verdict(&mut core, checking("/a.txt", true), t0),
+        DesktopCheck::NotAsked
+    );
+    assert_eq!(file_type_calls(&desktop), 0);
+    desktop.apps.lock().expect("apps lock").clear();
+    default_app(&desktop, "text/plain", viewer());
+    assert_eq!(
+        verdict(&mut core, checking("/a.txt", true), t0 + APPS_TTL),
+        DesktopCheck::Opens,
+        "the new app is seen after APPS_TTL"
+    );
+    assert_eq!(file_type_calls(&desktop), 1);
+}
+
+#[test]
+fn a_cached_verdict_is_not_used_when_the_plan_is_an_editor() {
+    let files = FakeFiles::with(&[("/a.txt", Some(text())), ("/b.txt", Some(text()))]);
+    let desktop = FakeDesktop::default();
+    default_app(&desktop, "text/plain", viewer());
+    typed(&desktop, "/a.txt", "text/plain");
+    let mut core = WorkerCore::new(files, Arc::new(desktop.clone()), false);
+    let t0 = Instant::now();
+    // The text app is cached at `t0`; a's facts and `Opens` are cached later, a second before it expires.
+    verdict(&mut core, checking("/b.txt", true), t0);
+    let t1 = t0 + Duration::from_secs(29);
+    assert_eq!(
+        verdict(&mut core, checking("/a.txt", true), t1),
+        DesktopCheck::Opens
+    );
+    // The text app becomes a known editor and its cached answer expires; a's facts are still fresh.
+    desktop.apps.lock().expect("apps lock").clear();
+    default_app(&desktop, "text/plain", kate());
+    assert_eq!(
+        verdict(&mut core, checking("/a.txt", true), t0 + APPS_TTL),
+        DesktopCheck::NotAsked,
+        "a cached Opens is not shown for an editor's file"
     );
 }
