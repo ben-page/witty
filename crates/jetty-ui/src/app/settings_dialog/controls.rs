@@ -153,7 +153,10 @@ pub(super) fn control(ui: &mut Ui, e: &'static Entry, cx: &mut RowCtx<'_>) -> bo
                 e.key,
                 now,
                 empty.unwrap_or(SYSTEM_DEFAULT),
-                list.iter().map(String::as_str),
+                // The font the empty choice names is not offered again.
+                list.iter()
+                    .map(String::as_str)
+                    .filter(move |n| Some(*n) != empty),
                 chrome,
             )
         }

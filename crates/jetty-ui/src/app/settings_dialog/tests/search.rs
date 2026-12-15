@@ -1,7 +1,8 @@
 //! The settings dialog's search: the sidebar while it has text, clearing
 //! it, and its cached result. Rows as they show their values: a percentage,
-//! and the emoji font's empty choice, which names the font it stands for.
-//! The font list reaching an open dialog.
+//! and the emoji font's empty choice, which names the font it stands for
+//! (only a font drop-down leaves that name out of its list). The font list
+//! reaching an open dialog.
 
 use egui::{Color32, FullOutput, Key, Modifiers, Rect, Shape};
 use jetty_render::FontFamilies;
@@ -242,4 +243,35 @@ fn the_emoji_row_names_its_default_and_shows_no_dot() {
     assert!(closes(&mut app), "closes on the writer's reply");
     let written = std::fs::read_to_string(&path).expect("written");
     assert!(!written.contains("emoji_font"), "{written}");
+}
+
+#[test]
+fn a_profile_named_as_the_empty_choice_is_still_listed() {
+    let mut settings = Settings::default();
+    settings.profiles = ["Shell", "First profile"]
+        .into_iter()
+        .map(|n| {
+            let mut p = jetty_config::Profile::default();
+            p.name = n.to_owned();
+            p
+        })
+        .collect();
+    let mut app = ClientApp::for_test();
+    app.on_settings_loaded(settings.clone(), &[]);
+    assert!(app.open_dialog(dialog_with(settings, |d| d.category = Category::Terminal)));
+    let out = app.show_dialog(big(), 4, Vec::new());
+    let button = control(&out, "Default profile");
+    click(&mut app, big(), button.center());
+    let out = app.show_dialog(big(), 1, Vec::new());
+    let rows = drawn_below(&out, "First profile", button.bottom());
+    assert_eq!(rows.len(), 2, "the empty choice and the profile: {rows:?}");
+    let profile = rows
+        .into_iter()
+        .max_by(|a, b| a.top().total_cmp(&b.top()))
+        .expect("two rows");
+    click(&mut app, big(), profile.center());
+    let picked = the_dialog(&mut app)
+        .draft
+        .value(entry("default_profile").expect("entry"));
+    assert_eq!(picked, SettingValue::Str("First profile".into()));
 }

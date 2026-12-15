@@ -35,7 +35,7 @@ pub(super) fn drop_down<R>(
 
 /// A drop-down of names: `empty` (the empty value) first, then the current
 /// name when `list` lacks it (shown as it is, still selectable), then
-/// `list` without `empty`'s name, which the first row stands for.
+/// `list`.
 pub(super) fn names<'a>(
     ui: &mut Ui,
     key: &'static str,
@@ -44,7 +44,6 @@ pub(super) fn names<'a>(
     list: impl Iterator<Item = &'a str> + Clone,
     chrome: &ChromeColors,
 ) -> Option<SettingValue> {
-    let list = list.filter(move |n| *n != empty);
     let shown = if now.is_empty() { empty } else { now };
     let unknown = !now.is_empty() && !list.clone().any(|n| n == now);
     drop_down(ui, key, shown, chrome, |ui| {
