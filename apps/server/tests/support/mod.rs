@@ -11,6 +11,12 @@
 )]
 pub mod upgrade;
 
+#[allow(
+    dead_code,
+    reason = "only the keeper tests use it, and each uses a part of it"
+)]
+pub mod keeper;
+
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};

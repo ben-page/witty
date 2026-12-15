@@ -1,0 +1,403 @@
+//! What the keeper tests (`keeper`, `crash`) share: a server started through the keeper, the protocol by hand as a
+//! window, and the `/proc` and polling helpers they check with.
+
+use std::collections::HashMap;
+use std::ffi::OsStr;
+use std::io::Read;
+use std::path::Path;
+use std::process::Stdio;
+use std::sync::Arc;
+use std::thread;
+use std::time::{Duration, Instant};
+
+use crossbeam_channel::{Receiver, RecvTimeoutError, unbounded};
+use jetty_platform::{Stream, connect_at, peer_pid};
+use jetty_protocol::{
+    AttachTo, ClientMsg, FrameReader, LayoutNode, PROTO_VERSION, ServerMsg, TermUpdate, TerminalId,
+    WireText, WorkspaceView, write_client_msg,
+};
+
+use super::{Stray, keeper_log, keeper_pid, server_command};
+
+pub const LIVENESS: Duration = Duration::from_secs(12);
+
+/// How long a killed server's replacement may take to answer: the keeper restarts it at once.
+pub const REPLACED: Duration = Duration::from_secs(5);
+
+/// Process `pid`'s parent, from `/proc/<pid>/stat` (its fourth field, after the parenthesised name, which may
+/// itself hold spaces or parentheses).
+pub fn parent_of(pid: u32) -> u32 {
+    try_parent_of(pid).expect("read the parent from stat")
+}
+
+/// [`parent_of`], `None` once `pid` has gone.
+pub fn try_parent_of(pid: u32) -> Option<u32> {
+    let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
+    let (_, rest) = stat.rsplit_once(')')?;
+    rest.split_whitespace().nth(1)?.parse().ok()
+}
+
+/// Process `pid`'s command line, its arguments joined by spaces.
+pub fn cmdline(pid: u32) -> String {
+    std::fs::read(format!("/proc/{pid}/cmdline")).map_or_else(
+        |_| String::new(),
+        |b| String::from_utf8_lossy(&b).replace('\0', " "),
+    )
+}
+
+/// The children of `parent` and their names, from `/proc`.
+pub fn children_of(parent: u32) -> Vec<(u32, String)> {
+    let Ok(dir) = std::fs::read_dir("/proc") else {
+        return Vec::new();
+    };
+    dir.flatten()
+        .filter_map(|e| {
+            let pid: u32 = e.file_name().to_str()?.parse().ok()?;
+            let comm = std::fs::read_to_string(format!("/proc/{pid}/comm")).ok()?;
+            (try_parent_of(pid)? == parent).then(|| (pid, comm.trim_end().to_owned()))
+        })
+        .collect()
+}
+
+/// The first child of `parent` named `name`, from `/proc`.
+pub fn child_named(parent: u32, name: &str) -> Option<u32> {
+    children_of(parent)
+        .into_iter()
+        .find_map(|(pid, comm)| (comm == name).then_some(pid))
+}
+
+/// Polls `find` until it gives a value, failing with `what` after [`LIVENESS`].
+pub fn poll<T>(what: &str, find: impl FnMut() -> Option<T>) -> T {
+    poll_within(what, LIVENESS, find)
+}
+
+/// Polls `find` until it gives a value, failing with `what` after `within`.
+pub fn poll_within<T>(what: &str, within: Duration, mut find: impl FnMut() -> Option<T>) -> T {
+    let deadline = Instant::now() + within;
+    loop {
+        if let Some(v) = find() {
+            return v;
+        }
+        assert!(Instant::now() < deadline, "{what}: not within {within:?}");
+        thread::sleep(Duration::from_millis(20));
+    }
+}
+
+/// The server's log in the sandbox `tmp`. A server the keeper started writes it through its standard output.
+pub fn server_log(tmp: &Path) -> String {
+    std::fs::read_to_string(tmp.join("state").join("jetty").join("server.log")).unwrap_or_default()
+}
+
+/// The pid a shell or program wrote to `file`, once the line is whole.
+pub fn pid_in(file: &Path) -> u32 {
+    poll(&format!("a pid in {}", file.display()), || {
+        let text = std::fs::read_to_string(file).ok()?;
+        text.strip_suffix('\n')?.trim().parse().ok()
+    })
+}
+
+/// The keeper and the server it runs, from [`start`]. Dropped by a test that panicked, it kills the keeper first, so
+/// it restarts nothing, then every process the keeper still had as a child (a server it restarted that the test has
+/// not found yet, the shells a killed server left with it), then the server.
+pub struct Started {
+    pub keeper_pid: u32,
+    pub keeper: Stray,
+    pub server_pid: u32,
+    pub server: Stray,
+}
+
+/// Starts `jetty-server` in the sandbox `tmp`, its terminals running `/bin/sh`, with `JETTY_LOG` set to `log` if
+/// given (a server the keeper restarts gets the same environment), and connects to it.
+pub fn start(tmp: &Path, runtime: &Path, log: Option<&str>) -> (Started, Stream) {
+    start_with(tmp, runtime, log, &[])
+}
+
+/// [`start`], with `env` added to the server's environment.
+pub fn start_with(
+    tmp: &Path,
+    runtime: &Path,
+    log: Option<&str>,
+    env: &[(&str, &OsStr)],
+) -> (Started, Stream) {
+    // The user's login shell comes before `$SHELL`: the setting names the shell outright.
+    let config = tmp.join("config").join("jetty");
+    std::fs::create_dir_all(&config).expect("config dir");
+    std::fs::write(config.join("config.toml"), "shell = [\"/bin/sh\"]\n").expect("config.toml");
+    let mut cmd = server_command(tmp, runtime);
+    if let Some(level) = log {
+        cmd.env("JETTY_LOG", level);
+    }
+    cmd.envs(env.iter().copied());
+    let out = cmd
+        .stderr(Stdio::piped())
+        .output()
+        .expect("run jetty-server");
+    // The keeper first: a test that fails below still kills it.
+    let keeper = keeper_pid(tmp).and_then(|pid| Some((pid, Stray::open(pid, "jetty-keeper")?)));
+    assert!(
+        out.status.success(),
+        "exited with {}; stderr:\n{}{}",
+        out.status,
+        String::from_utf8_lossy(&out.stderr),
+        keeper_log(tmp)
+    );
+    let (keeper_pid, keeper) = keeper.expect("the keeper runs");
+    let stream =
+        connect_at(&runtime.join("jetty").join("server.sock")).expect("the server answers");
+    let server_pid = peer_pid(&stream).expect("the server's pid");
+    let server = Stray::open(server_pid, "jetty-server").expect("the server runs");
+    let started = Started {
+        keeper_pid,
+        keeper,
+        server_pid,
+        server,
+    };
+    (started, stream)
+}
+
+impl Started {
+    /// Kills the server with `SIGKILL` through its pidfd, as a crash would, and waits for the server the keeper
+    /// starts in its place to answer on `runtime`'s socket within [`REPLACED`]. Returns a connection to it.
+    pub fn crash_server(&mut self, tmp: &Path, runtime: &Path) -> Stream {
+        self.kill_server();
+        self.replacement(tmp, runtime)
+    }
+
+    /// Kills the server with `SIGKILL` through its pidfd and waits for it to exit.
+    pub fn kill_server(&self) {
+        assert!(self.server.kill(LIVENESS), "the server outlived SIGKILL");
+    }
+
+    /// Waits for the server the keeper starts in place of the killed one to answer on `runtime`'s socket within
+    /// [`REPLACED`]. Returns a connection to it.
+    pub fn replacement(&mut self, tmp: &Path, runtime: &Path) -> Stream {
+        let crashed = self.server_pid;
+        let sock = runtime.join("jetty").join("server.sock");
+        let (stream, pid) = poll_within("a new server answers", REPLACED, || {
+            let stream = connect_at(&sock).ok()?;
+            let pid = peer_pid(&stream).filter(|&pid| pid != crashed)?;
+            Some((stream, pid))
+        });
+        self.server = Stray::open(pid, "jetty-server").expect("the new server runs");
+        self.server_pid = pid;
+        assert_eq!(
+            try_parent_of(pid),
+            Some(self.keeper_pid),
+            "the new server is not the keeper's child; {}",
+            keeper_log(tmp)
+        );
+        stream
+    }
+
+    /// Stops the server, and checks that the keeper, left holding nothing, then exits by itself.
+    pub fn stop(&self, tmp: &Path) {
+        assert!(self.server.stop(LIVENESS), "the server kept running");
+        assert!(
+            self.keeper.exits_within(LIVENESS),
+            "the keeper kept running after its last server; {}",
+            keeper_log(tmp)
+        );
+    }
+}
+
+impl Drop for Started {
+    fn drop(&mut self) {
+        if self.keeper.has_exited() {
+            return;
+        }
+        // Opened while the keeper still runs, so none of these pids can name another process yet.
+        let children: Vec<Stray> = children_of(self.keeper_pid)
+            .into_iter()
+            .filter_map(|(pid, name)| Stray::open(pid, &name))
+            .collect();
+        self.keeper.kill(LIVENESS);
+        drop(children);
+    }
+}
+
+/// A window on the server: the protocol by hand, its messages read on their own thread so the server never finds
+/// it not reading. It mirrors each terminal's screen from the updates, and acknowledges each as drawn.
+pub struct Window {
+    stream: Arc<Stream>,
+    msgs: Receiver<ServerMsg>,
+    /// Each terminal's rows, as text.
+    screens: HashMap<TerminalId, Vec<String>>,
+}
+
+/// Reads an `Arc<Stream>`.
+pub struct Shared(Arc<Stream>);
+
+impl Read for Shared {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        (&*self.0).read(buf)
+    }
+}
+
+impl Window {
+    /// Says hello and attaches to the default workspace on `stream`.
+    pub fn attach(stream: Stream) -> Self {
+        let stream = Arc::new(stream);
+        let window = Self {
+            stream: Arc::clone(&stream),
+            msgs: {
+                let (tx, rx) = unbounded();
+                let mut reader = FrameReader::new(Shared(stream));
+                thread::spawn(move || {
+                    while let Ok(Some(msg)) = reader.read_msg::<ServerMsg>() {
+                        if tx.send(msg).is_err() {
+                            return;
+                        }
+                    }
+                });
+                rx
+            },
+            screens: HashMap::new(),
+        };
+        window.send(&ClientMsg::Hello {
+            proto: PROTO_VERSION,
+            client_version: "test".into(),
+        });
+        window.send(&ClientMsg::Attach {
+            to: AttachTo::Default,
+            launch: None,
+            env: Box::default(),
+        });
+        window.send(&ClientMsg::Pace { refresh_hz: 60.0 });
+        window
+    }
+
+    pub fn send(&self, msg: &ClientMsg) {
+        write_client_msg(&mut &*self.stream, msg).expect("send to the server");
+    }
+
+    /// Types `text` into `term`.
+    pub fn type_text(&self, term: TerminalId, text: &str) {
+        self.send(&ClientMsg::Text {
+            term,
+            text: WireText::cut(text),
+        });
+    }
+
+    /// The next message, by `deadline`; a screen update is mirrored and acknowledged first.
+    pub fn next(&mut self, deadline: Instant) -> Result<ServerMsg, RecvTimeoutError> {
+        let msg = self.msgs.recv_deadline(deadline)?;
+        if let ServerMsg::TermUpdate(u) = &msg {
+            self.mirror(u);
+            // A server that has gone is reported by the next wait, not here.
+            let _ = write_client_msg(
+                &mut &*self.stream,
+                &ClientMsg::FrameDone {
+                    seq: u.seq,
+                    draw_ms: 0.0,
+                },
+            );
+        }
+        Ok(msg)
+    }
+
+    fn mirror(&mut self, u: &TermUpdate) {
+        let rows = self.screens.entry(u.term).or_default();
+        if u.full || rows.len() != usize::from(u.rows) {
+            *rows = vec![String::new(); usize::from(u.rows)];
+        }
+        for row in &u.changed {
+            if let Some(slot) = rows.get_mut(usize::from(row.index)) {
+                *slot = row.runs.iter().map(|r| r.text.as_str()).collect();
+            }
+        }
+    }
+
+    /// The first workspace view that `cond` holds for.
+    pub fn workspace(&mut self, cond: impl Fn(&WorkspaceView) -> bool) -> WorkspaceView {
+        let deadline = Instant::now() + LIVENESS;
+        loop {
+            match self.next(deadline) {
+                Ok(ServerMsg::Workspace(w)) if cond(&w) => return w,
+                Ok(_) => {}
+                Err(e) => panic!("no such workspace view: {e}"),
+            }
+        }
+    }
+
+    /// `term`'s rows, as text.
+    pub fn rows(&self, term: TerminalId) -> &[String] {
+        self.screens.get(&term).map_or(&[], Vec::as_slice)
+    }
+
+    /// `term`'s rows once `cond` holds for them, failing with `what` and the screen after [`LIVENESS`].
+    pub fn screen(
+        &mut self,
+        term: TerminalId,
+        what: &str,
+        cond: impl Fn(&[String]) -> bool,
+    ) -> Vec<String> {
+        let deadline = Instant::now() + LIVENESS;
+        loop {
+            let rows = self.rows(term);
+            if cond(rows) {
+                return rows.to_vec();
+            }
+            if let Err(e) = self.next(deadline) {
+                let rows = self.rows(term);
+                panic!(
+                    "{what}: not within {LIVENESS:?} ({e}); the screen:\n{}",
+                    rows.join("\n")
+                );
+            }
+        }
+    }
+}
+
+/// Whether any row of `rows` holds `text`.
+pub fn shows(rows: &[String], text: &str) -> bool {
+    rows.iter().any(|r| r.contains(text))
+}
+
+/// The terminals of a tab.
+pub fn leaves(view: &WorkspaceView, tab: usize) -> Vec<TerminalId> {
+    view.tabs[tab]
+        .layout
+        .nodes
+        .iter()
+        .filter_map(|n| match n {
+            LayoutNode::Leaf(t) => Some(*t),
+            LayoutNode::Split { .. } => None,
+        })
+        .collect()
+}
+
+/// A window on a fresh server, and its first tab's terminal.
+pub fn first_terminal(stream: Stream) -> (Window, TerminalId) {
+    let mut window = Window::attach(stream);
+    let view = window.workspace(|w| !w.tabs.is_empty());
+    let term = leaves(&view, 0)[0];
+    (window, term)
+}
+
+/// A window on the server that took the terminals over, showing the workspace that holds `term`.
+pub fn reattach(stream: Stream, term: TerminalId) -> Window {
+    let mut window = Window::attach(stream);
+    window.workspace(|w| (0..w.tabs.len()).any(|tab| leaves(w, tab).contains(&term)));
+    window
+}
+
+/// The shell of `term` writes its pid to `<tmp>/<name>`, and is held as a stray.
+pub fn shell_of(window: &Window, term: TerminalId, tmp: &Path, name: &str) -> (u32, Stray) {
+    let file = tmp.join(name);
+    window.type_text(term, &format!("echo $$ > '{}'\r", file.display()));
+    let pid = pid_in(&file);
+    let shell = Stray::open(pid, "sh").expect("the shell runs");
+    (pid, shell)
+}
+
+/// Checks that `term` in `window` still runs the shell `pid`, not a fresh one under the same id: a server that took
+/// nothing over issues ids from the start again.
+pub fn same_shell(window: &mut Window, term: TerminalId, pid: u32) {
+    window.type_text(term, "echo shell-$$\r");
+    let expected = format!("shell-{pid}");
+    window.screen(
+        term,
+        &format!("{expected}, the shell from before the crash"),
+        |rows| rows.iter().any(|r| r.trim_end() == expected),
+    );
+}
