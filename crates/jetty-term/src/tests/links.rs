@@ -197,3 +197,37 @@ fn a_path_whose_start_was_evicted_is_not_a_link() {
         None
     );
 }
+
+#[test]
+fn a_link_never_extends_past_the_last_column() {
+    // Twenty columns: the URL fills row 0 exactly, so the next character starts past the last column.
+    let url = "https://example.com/";
+    assert_eq!(url.len(), 20);
+
+    // Autowrap off: the wide character has no room, is dropped, and the link ends in the last column.
+    let mut t = term();
+    feed(&mut t, &format!("\x1b[?7l{url}\u{65e5}"));
+    let hit = t
+        .link_at(pos(&t, 0, 2), &mut LineText::default())
+        .unwrap()
+        .unwrap();
+    assert_eq!(hit.raw, RawLink::Text(DetectedKind::Url(url.into())));
+    assert_eq!(
+        (hit.ranges[0].start, hit.ranges[0].end),
+        (pos(&t, 0, 0), pos(&t, 0, 19))
+    );
+
+    // Autowrap on: the wide character wraps to row 1 and the link ends on its spacer.
+    let mut t = term();
+    feed(&mut t, &format!("{url}\u{65e5}"));
+    let hit = t
+        .link_at(pos(&t, 0, 2), &mut LineText::default())
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        hit.raw,
+        RawLink::Text(DetectedKind::Url(format!("{url}\u{65e5}")))
+    );
+    let last = hit.ranges.last().unwrap();
+    assert_eq!(last.end, pos(&t, 1, 1));
+}
