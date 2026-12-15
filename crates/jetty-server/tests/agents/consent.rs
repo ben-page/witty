@@ -1,7 +1,7 @@
 //! The consent relay: held until the terminal is shown, and what an oversize request becomes.
 
 use super::common::{ClientOptions, attach};
-use super::support::{Harness, consent_needed, detach};
+use super::support::{Harness, consent_needed, detach, id};
 use jetty_agents::AgentCmd;
 use jetty_core::{AdapterId, AgentEvent, ConsentChoiceCore};
 use jetty_protocol::{AttachTo, ClientMsg, ConsentChoice};
@@ -137,4 +137,28 @@ fn a_question_a_lost_window_left_open_is_asked_again() {
     );
     watcher.sync();
     assert_eq!(watcher.consents, [], "the watcher never shows t");
+}
+
+/// #634: a question held for a terminal no window shows is dropped when the terminal exits, and the host is told
+/// after the terminal's end, so it asks again the next time it detects the agent.
+#[test]
+fn a_question_held_for_an_exited_terminal_is_reported_dropped() {
+    let h = Harness::start(None, None);
+    let (first, t) = attach(&h.server);
+    detach(first);
+    h.inject(consent_needed(t, "/home/me/.claude/settings.json"));
+    h.spawner
+        .terminal(id(t))
+        .expect("the attach's terminal")
+        .exit(Some(0));
+    h.wait_cmd("the terminal's end", |c| {
+        *c == AgentCmd::TerminalEnded { terminal: id(t) }
+    });
+    let cmd = h.wait_cmd("the drop", |c| matches!(c, AgentCmd::ConsentDropped { .. }));
+    assert_eq!(
+        cmd,
+        AgentCmd::ConsentDropped {
+            adapter: AdapterId::new("claude-code").expect("adapter id"),
+        }
+    );
 }

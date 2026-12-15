@@ -529,6 +529,7 @@ impl HostThread {
                 self.terminals.remove(&terminal);
             }
             AgentCmd::Consent { adapter, choice } => self.on_consent(&adapter, choice),
+            AgentCmd::ConsentDropped { adapter } => self.consent.dropped(&adapter),
         }
     }
 

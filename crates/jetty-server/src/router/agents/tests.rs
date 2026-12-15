@@ -1,5 +1,6 @@
 //! #103: a consent question a window left open is asked again when that window goes without answering (a lost
 //! connection, a `Detach`, a close, a drop mid-loop), of the next window that shows its terminal, once.
+//! #634: a question dropped with its terminal, unanswered, is reported to the host (`ConsentDropped`).
 
 use jetty_core::{AdapterId, AgentEvent, GlobalIntegration, TerminalId, WindowId, WorkspaceId};
 use jetty_protocol::{
@@ -8,6 +9,10 @@ use jetty_protocol::{
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
+
+use jetty_agents::{AgentCmd, AgentService};
+use jetty_core::{LaunchPlan, LaunchRequest};
+use parking_lot::Mutex;
 
 use super::consent_view;
 use crate::client::{Outgoing, QueueBudget};
@@ -351,4 +356,160 @@ fn a_question_taken_for_a_window_already_gone_is_held_again() {
 
     let sent = attach_and_take(&mut h, 2, ws);
     assert_eq!(sent.len(), 1, "{sent:?}");
+}
+
+/// Records the commands sent to the agent host.
+#[derive(Default)]
+struct Recorder(Mutex<Vec<AgentCmd>>);
+
+impl AgentService for Recorder {
+    fn send(&self, cmd: AgentCmd) {
+        self.0.lock().push(cmd);
+    }
+
+    fn launch_plan(&self, _: &AdapterId, _: &LaunchRequest) -> Option<LaunchPlan> {
+        None
+    }
+}
+
+impl Recorder {
+    /// The `ConsentDropped` commands sent so far, taken with every other command.
+    fn dropped(&self) -> Vec<AgentCmd> {
+        std::mem::take(&mut *self.0.lock())
+            .into_iter()
+            .filter(|c| matches!(c, AgentCmd::ConsentDropped { .. }))
+            .collect()
+    }
+}
+
+/// [`harness`] talking to a [`Recorder`] host.
+fn recorded() -> (RouterHarness, Arc<Recorder>) {
+    let host = Arc::new(Recorder::default());
+    let mut cfg = config();
+    cfg.agents = Arc::clone(&host) as Arc<dyn AgentService>;
+    let mut h = RouterHarness::new(cfg);
+    h.next_poll = at(3_600_000).at;
+    (h, host)
+}
+
+fn claude_dropped() -> AgentCmd {
+    AgentCmd::ConsentDropped {
+        adapter: AdapterId::new("claude-code").expect("adapter id"),
+    }
+}
+
+/// Window 1 makes a workspace with two tabs and detaches; the first tab's terminal and the second's.
+fn detached_pair(h: &mut RouterHarness) -> (TerminalId, TerminalId) {
+    h.attach(
+        1,
+        AttachTo::NewWorkspace {
+            cwd_from: None,
+            name: None,
+        },
+    );
+    h.from(1, ClientMsg::NewTab { cwd_from: None }, at(0));
+    let ts = h.r.connections.terms_of(w(1));
+    assert_eq!(ts.len(), 2, "{ts:?}");
+    h.from(1, ClientMsg::Detach, at(0));
+    (ts[0], ts[1])
+}
+
+/// Terminal `t` exits and the router sees it.
+fn exits(h: &mut RouterHarness, t: TerminalId) {
+    h.terminal(t).exit(Some(0));
+    h.tick(at(1));
+    assert!(h.r.model.terminal(t).is_none(), "{t:?} exited");
+}
+
+/// #634: a question held for a terminal no window shows is dropped when that terminal exits, and the host is told
+/// once, so the next detection asks again.
+#[test]
+fn a_held_question_dropped_with_its_terminal_is_reported_to_the_host() {
+    let (mut h, host) = recorded();
+    let (t, _) = detached_pair(&mut h);
+    h.msg(needed(t, PATH), at(0));
+    assert_eq!(host.dropped(), [], "held, not dropped");
+
+    exits(&mut h, t);
+    assert_eq!(host.dropped(), [claude_dropped()]);
+    assert_eq!(h.r.agents.take_held(t), []);
+    h.tick(at(2));
+    assert_eq!(host.dropped(), [], "once");
+}
+
+/// A question asked of a window stays open there when its terminal exits: the window may still answer it (the
+/// integration is global), so the host is not told. It is told when that window goes without answering.
+#[test]
+fn an_asked_question_whose_terminal_exits_is_reported_when_its_window_goes() {
+    let (mut h, host) = recorded();
+    h.attach(
+        1,
+        AttachTo::NewWorkspace {
+            cwd_from: None,
+            name: None,
+        },
+    );
+    let t = h.r.connections.terms_of(w(1))[0];
+    // A second tab keeps the workspace once `t` exits.
+    h.from(1, ClientMsg::NewTab { cwd_from: None }, at(0));
+    h.msg(needed(t, PATH), at(0));
+    assert_eq!(consents(&h.sent(1)).len(), 1, "window 1 is asked");
+
+    exits(&mut h, t);
+    assert_eq!(host.dropped(), [], "window 1 may still answer");
+    h.msg(RouterMsg::ClientGone(w(1)), at(1));
+    assert_eq!(host.dropped(), [claude_dropped()]);
+    assert_eq!(h.r.agents.take_held(t), [], "never held again");
+}
+
+/// A window answering after the question's terminal exited: the answer reaches the host, which is never told the
+/// question was dropped, so an Add still writes.
+#[test]
+fn an_answer_after_the_terminal_exits_reaches_the_host_undropped() {
+    let (mut h, host) = recorded();
+    h.attach(
+        1,
+        AttachTo::NewWorkspace {
+            cwd_from: None,
+            name: None,
+        },
+    );
+    let t = h.r.connections.terms_of(w(1))[0];
+    h.from(1, ClientMsg::NewTab { cwd_from: None }, at(0));
+    h.msg(needed(t, PATH), at(0));
+    exits(&mut h, t);
+    answer(&mut h, 1, "claude-code", ConsentChoice::Add);
+    h.msg(RouterMsg::ClientGone(w(1)), at(1));
+    let cmds: Vec<AgentCmd> = std::mem::take(&mut *host.0.lock())
+        .into_iter()
+        .filter(|c| {
+            matches!(
+                c,
+                AgentCmd::Consent { .. } | AgentCmd::ConsentDropped { .. }
+            )
+        })
+        .collect();
+    assert_eq!(
+        cmds,
+        [AgentCmd::Consent {
+            adapter: AdapterId::new("claude-code").expect("adapter id"),
+            choice: jetty_core::ConsentChoiceCore::Add,
+        }]
+    );
+}
+
+/// The router keeps one request per adapter, the latest: a newer one for another terminal replaces it, so the
+/// first terminal's exit drops nothing and tells the host nothing (the host's question is still open, now for the
+/// second terminal); the second terminal's exit does.
+#[test]
+fn a_question_moved_to_another_terminal_is_not_dropped_with_the_first() {
+    let (mut h, host) = recorded();
+    let (t, u) = detached_pair(&mut h);
+    h.msg(needed(t, PATH), at(0));
+    h.msg(needed(u, NEWER), at(0));
+
+    exits(&mut h, t);
+    assert_eq!(host.dropped(), [], "u still holds claude-code's question");
+    exits(&mut h, u);
+    assert_eq!(host.dropped(), [claude_dropped()]);
 }

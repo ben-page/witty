@@ -50,7 +50,8 @@ impl AgentService for NoAgents {
     }
 }
 
-/// A consent request for a terminal no window holds, kept until one does.
+/// A consent request for a terminal no window holds, kept until one does or
+/// the terminal ends.
 struct HeldConsent {
     terminal: TerminalId,
     adapter: AdapterId,
@@ -58,12 +59,16 @@ struct HeldConsent {
 }
 
 /// A consent request sent to a window and not yet answered: if that window
-/// goes without answering, the request is held again.
+/// goes without answering, the request is held again, or dropped (and the
+/// host told) if its terminal has ended.
 struct AskedConsent {
     window: WindowId,
     terminal: TerminalId,
     adapter: AdapterId,
     view: ConsentView,
+    /// The terminal ended: the window may still answer (the integration is
+    /// global), but nothing holds the request again.
+    ended: bool,
 }
 
 /// What the router keeps for the agent host and the activity feed.
@@ -160,8 +165,10 @@ impl Agents {
     }
 
     /// Terminal `t` ended or was closed: the host is told once (only if it
-    /// was told `t` started), and `t`'s activity log, consent requests (held
-    /// or asked) and samples go.
+    /// was told `t` started), and `t`'s activity log and samples go. A
+    /// consent request held for `t` is dropped and the host told
+    /// (`ConsentDropped`), so the next detection asks again; one asked of a
+    /// window stays open there until that window answers or goes.
     pub(crate) fn forget(&mut self, t: TerminalId) {
         if self.started.remove(&t) {
             self.service.send(AgentCmd::TerminalEnded { terminal: t });
@@ -169,8 +176,16 @@ impl Agents {
         self.logs.remove(&t);
         self.foreground.remove(&t);
         self.apps.remove(&t);
-        self.held.retain(|h| h.terminal != t);
-        self.asked.retain(|a| a.terminal != t);
+        let (dropped, kept): (Vec<_>, Vec<_>) = std::mem::take(&mut self.held)
+            .into_iter()
+            .partition(|h| h.terminal == t);
+        self.held = kept;
+        for a in self.asked.iter_mut().filter(|a| a.terminal == t) {
+            a.ended = true;
+        }
+        for h in dropped {
+            self.dropped(h.adapter);
+        }
     }
 
     /// One poll sample of terminal `t`'s foreground process group leader and
@@ -289,6 +304,7 @@ impl Agents {
             terminal: t,
             adapter,
             view,
+            ended: false,
         });
     }
 
@@ -298,7 +314,8 @@ impl Agents {
     }
 
     /// Window `w` went: the requests asked of it and not answered are held
-    /// again. The terminals they are for, each once.
+    /// again, except those whose terminal ended, which are dropped and the
+    /// host told. The terminals held for, each once.
     pub(crate) fn window_gone(&mut self, w: WindowId) -> Vec<TerminalId> {
         let mut terminals = Vec::new();
         let (gone, kept) = std::mem::take(&mut self.asked)
@@ -306,6 +323,10 @@ impl Agents {
             .partition(|a| a.window == w);
         self.asked = kept;
         for a in gone {
+            if a.ended {
+                self.dropped(a.adapter);
+                continue;
+            }
             if !terminals.contains(&a.terminal) {
                 terminals.push(a.terminal);
             }
@@ -326,6 +347,14 @@ impl Agents {
             out.push((h.adapter, h.view));
         }
         out
+    }
+
+    /// `adapter`'s request was dropped unanswered with its terminal: the host,
+    /// which counts the question pending, is told, so the next detection asks
+    /// again. No other request for `adapter` is kept (at most one per
+    /// adapter), so none is still open.
+    fn dropped(&self, adapter: AdapterId) {
+        self.service.send(AgentCmd::ConsentDropped { adapter });
     }
 
     /// Drops every request, held or asked, for `adapter`.

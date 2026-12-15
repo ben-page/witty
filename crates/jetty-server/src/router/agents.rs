@@ -10,6 +10,13 @@
 //! terminal's holder at once, if it has one. The host is not told: it still
 //! counts the question asked. At most one request per adapter is kept, the
 //! latest, and any answer for the adapter drops it.
+//!
+//! A terminal that ends drops a request held for it, and the host is told
+//! (`AgentCmd::ConsentDropped`): it counts the question not asked, so the next
+//! detection asks again. One asked of a window stays open there, since the
+//! window may still answer (the integration is global, not the terminal's);
+//! if that window goes without answering, the request is dropped and the host
+//! told then.
 
 mod state;
 #[cfg(test)]
@@ -104,8 +111,9 @@ impl Router {
             .started(t, cwd.map(str::to_owned), profile_adapter);
     }
 
-    /// Terminal `t` ended or was closed: the host is told once, and its
-    /// activity, consent requests and samples go.
+    /// Terminal `t` ended or was closed: the host is told once, its activity
+    /// and samples go, and a consent request held for it is dropped (the host
+    /// told).
     pub(super) fn agent_terminal_gone(&mut self, t: TerminalId) {
         self.agents.forget(t);
     }

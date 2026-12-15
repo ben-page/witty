@@ -257,6 +257,72 @@ fn a_panicking_apply_is_asked_again() {
     assert!(path.exists(), "the second Add wrote");
 }
 
+fn dropped() -> AgentCmd {
+    AgentCmd::ConsentDropped {
+        adapter: AdapterId::new(CLAUDE_CODE_ID).unwrap(),
+    }
+}
+
+/// #634: a question the server dropped unanswered (its terminal exited before any window
+/// answered) counts as not asked: the next detection by process asks again, once.
+#[test]
+fn a_dropped_question_is_asked_again() {
+    let fx = fixture();
+    let store = MemStore::default();
+    let mut h = fx.start(&store, None, procs("claude"));
+    h.ask_consent(1);
+    h.send(dropped());
+    h.claude_in(2);
+    let ev = h.expect("ConsentNeeded again", is_consent_needed);
+    assert!(
+        matches!(ev, AgentEvent::ConsentNeeded { terminal, .. } if terminal == t(2)),
+        "{ev:?}"
+    );
+    // Asked again, and pending again: one question per run until it is dropped again.
+    h.claude_in(3);
+    let seen = h.barrier();
+    assert!(!seen.iter().any(is_consent_needed), "{seen:?}");
+    h.send(add(AdapterId::new(CLAUDE_CODE_ID).unwrap()));
+    h.barrier();
+    let written = fs::read(fx.settings()).unwrap();
+    assert!(fx.adapter().integration_present(Some(&written)));
+}
+
+/// A drop never undoes an answer: after Not now, or after an Add whose hooks the user then
+/// removed (only "asked this run" stops that question), a drop asks nothing; nor does a drop for
+/// a question never asked.
+#[test]
+fn a_drop_after_an_answer_asks_nothing() {
+    let fx = fixture();
+    let store = MemStore::default();
+    let mut h = fx.start(&store, None, procs("claude"));
+    h.send(dropped());
+    h.claude_in(1);
+    h.expect("the first question", is_consent_needed);
+    h.send(AgentCmd::Consent {
+        adapter: AdapterId::new(CLAUDE_CODE_ID).unwrap(),
+        choice: ConsentChoiceCore::NotNow,
+    });
+    h.send(dropped());
+    h.claude_in(2);
+    let seen = h.barrier();
+    assert!(!seen.iter().any(is_consent_needed), "Not now: {seen:?}");
+    drop(h);
+
+    let store = MemStore::default();
+    let mut h = fx.start(&store, None, procs("claude"));
+    h.ask_consent(1);
+    h.send(add(AdapterId::new(CLAUDE_CODE_ID).unwrap()));
+    h.barrier();
+    let written = fs::read(fx.settings()).unwrap();
+    assert!(fx.adapter().integration_present(Some(&written)));
+    fs::write(fx.settings(), "{}\n").unwrap();
+    h.send(dropped());
+    h.claude_in(2);
+    let seen = h.barrier();
+    assert!(!seen.iter().any(is_consent_needed), "Add: {seen:?}");
+}
+
 #[test]
 fn the_memory_consent_store_meets_the_store_contract() {
     use jetty_core::conformance::{Retention, consent_store_conformance};

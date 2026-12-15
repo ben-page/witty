@@ -90,6 +90,16 @@ impl Consent {
         self.asked.remove(id);
     }
 
+    /// The server dropped the question about `id` unanswered (its terminal exited before a
+    /// window answered it): a question still pending counts as not asked, so the next detection
+    /// by process asks again. One already answered or never asked is untouched, so a drop never
+    /// undoes a Not now or a Never, nor asks again a question already answered.
+    pub(super) fn dropped(&mut self, id: &AdapterId) {
+        if self.pending.remove(id) {
+            self.asked.remove(id);
+        }
+    }
+
     /// The integration was written. A failed save of `Added` stays a log only: a stored `Added`
     /// stops no question, so losing it changes what Jetty asks in no run.
     pub(super) fn added(&mut self, id: &AdapterId) {

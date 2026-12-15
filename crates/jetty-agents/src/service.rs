@@ -47,6 +47,14 @@ pub enum AgentCmd {
         /// The answer.
         choice: ConsentChoiceCore,
     },
+    /// The server dropped the adapter's consent question unanswered: its terminal exited before
+    /// any window could answer it. A question still pending (asked in this run, not answered)
+    /// counts as not asked, so the next detection by process asks again; an answered one (Not
+    /// now, Never, Add) and one never asked are untouched.
+    ConsentDropped {
+        /// The adapter asked about.
+        adapter: AdapterId,
+    },
 }
 
 /// The agent host as the server sees it.

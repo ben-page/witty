@@ -49,7 +49,16 @@ fn forget_ends_once_and_purges_the_terminal() {
 
     a.forget(t);
     a.forget(t);
-    assert_eq!(host.take(), [AgentCmd::TerminalEnded { terminal: t }]);
+    // #634: its held consent request is dropped, and the host told once.
+    assert_eq!(
+        host.take(),
+        [
+            AgentCmd::TerminalEnded { terminal: t },
+            AgentCmd::ConsentDropped {
+                adapter: AdapterId::new("claude-code").expect("adapter id"),
+            },
+        ]
+    );
     assert_eq!(a.snapshot(t), [], "its activity log is gone");
     assert!(!a.reset_activity(t));
     assert_eq!(a.take_held(t), [], "its held consent is gone");
@@ -64,7 +73,7 @@ fn forget_ends_once_and_purges_the_terminal() {
 }
 
 /// A request asked of a window is kept until answered; when that window
-/// goes it is held again, once per adapter, and a terminal's end drops it.
+/// goes it is held again, once per adapter, unless its terminal ended.
 #[test]
 fn an_asked_request_is_held_again_when_its_window_goes() {
     let mut a = Agents::new(Arc::new(NoAgents), None);
@@ -100,9 +109,11 @@ fn an_asked_request_is_held_again_when_its_window_goes() {
     assert_eq!(a.window_gone(w1), []);
     assert_eq!(a.take_held(u), [(claude, view("held"))]);
 
-    // A terminal's end drops the requests asked for it.
+    // A terminal's end keeps the requests asked for it open in their window;
+    // that window going drops them instead of holding them again.
     a.forget(u);
     assert_eq!(a.window_gone(w2), []);
+    assert_eq!(a.take_held(u), []);
 }
 
 /// #386: an event the agent host sends once its sink exists, before the
