@@ -116,6 +116,14 @@ fn a_relaunch_never_writes_what_the_client_refuses() {
         overview
     );
     assert_eq!(
+        waiting_args(&handoff(HandoffRequest::Workspace(WorkspaceId(0))), None),
+        overview
+    );
+    assert_eq!(
+        waiting_args(&new_workspace(None, Some("  release prep  ")), None),
+        strs(&["--new-workspace", "--name", "  release prep  "])
+    );
+    assert_eq!(
         waiting_args(&new_workspace(None, Some("   ")), Some(&profile(""))),
         strs(&["--new-workspace"])
     );

@@ -12,19 +12,19 @@ use crate::client::Outgoing;
 use crate::router::Router;
 use crate::router::test_support::{self, link, memory_link};
 
-/// A router with one window, attached, and its first terminal.
-fn attached(spawner: Arc<dyn TerminalSpawner>) -> (Router, jetty_core::WorkspaceId, TerminalId) {
+/// A router with one window, attached, its first terminal, and the link guard that keeps the window's session open.
+fn attached(
+    spawner: Arc<dyn TerminalSpawner>,
+) -> (Router, jetty_core::WorkspaceId, TerminalId, impl Sized) {
     let mut cfg = test_support::config();
     cfg.spawner = spawner;
     let mut r = test_support::router_of(cfg);
     let w = WindowId::from(1);
     let (l, guard) = link(w, AttachTo::Default);
-    // The window's session stays open for the whole test.
-    std::mem::forget(guard);
     r.attach(l);
     let ws = r.connections.workspace_of(w).expect("a workspace");
     let first = first_of(&r, ws);
-    (r, ws, first)
+    (r, ws, first, guard)
 }
 
 fn first_of(r: &Router, ws: jetty_core::WorkspaceId) -> TerminalId {
@@ -36,7 +36,7 @@ fn first_of(r: &Router, ws: jetty_core::WorkspaceId) -> TerminalId {
 #[test]
 fn a_start_refused_during_an_upgrade_leaves_no_session() {
     let spawner = ScriptedSpawner::new();
-    let (mut r, ws, first) = attached(spawner.clone());
+    let (mut r, ws, first, _guard) = attached(spawner.clone());
     r.takeover.set_paused();
     let fx = r.model.new_tab(ws, None);
     r.apply(fx);
@@ -55,7 +55,7 @@ fn a_start_refused_during_an_upgrade_leaves_no_session() {
 #[test]
 fn a_split_refused_during_an_upgrade_leaves_the_tab_as_it_was() {
     let spawner = ScriptedSpawner::new();
-    let (mut r, ws, first) = attached(spawner.clone());
+    let (mut r, ws, first, _guard) = attached(spawner.clone());
     r.takeover.set_paused();
     let fx = r.model.split(ws, first, SplitDir::Right, None);
     r.apply(fx);
@@ -69,7 +69,7 @@ fn a_split_refused_during_an_upgrade_leaves_the_tab_as_it_was() {
 #[test]
 fn a_tab_starts_again_after_an_abort() {
     let spawner = ScriptedSpawner::new();
-    let (mut r, ws, _) = attached(spawner.clone());
+    let (mut r, ws, _, _guard) = attached(spawner.clone());
     r.takeover.set_paused();
     assert!(r.takeover.is_active());
     r.abort_takeover("a test");
@@ -137,7 +137,7 @@ fn a_failed_start_records_no_session_and_tells_the_windows() {
     assert_eq!(
         r.model.workspace(ws).map(|wk| wk.tabs.len()),
         Some(1),
-        "the failed tab is gone"
+        "the failed tab stays"
     );
     assert!(r.model.recently_closed().is_empty(), "a session was kept");
 }
