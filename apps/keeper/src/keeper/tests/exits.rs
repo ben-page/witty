@@ -178,3 +178,46 @@ fn a_reaped_servers_exit_waits_for_its_connection_only_so_long() {
     assert_eq!(rig.later(DECIDE_WAIT / 2), Flow::Go);
     assert_eq!(rig.procs.spawned().len(), 2, "never decided");
 }
+
+#[test]
+fn sigterm_with_nothing_held_exits() {
+    let mut rig = Rig::new();
+    assert_eq!(rig.keeper.on_term(), Flow::Exit);
+    drop(rig.term);
+}
+
+/// A table whose server 10 holds one terminal, and that terminal's program.
+fn crashed_with_a_terminal() -> (Table<FakeHeld>, Program) {
+    let mut table = Table::new();
+    table.server_started(10, "/bin/server".into(), vec![], vec![], "/log".into());
+    let (program, fds) = Program::new();
+    let [master, pidfd]: [OwnedFd; 2] = fds.try_into().expect("two");
+    let held = FakeHeld::from_fds(master, pidfd);
+    assert!(
+        table
+            .register(10, jetty_protocol::TerminalId(1), 100, held)
+            .is_ok()
+    );
+    (table, program)
+}
+
+#[test]
+fn a_pending_sigterm_is_applied_before_a_server_exit_is_decided() {
+    // `select!` picks a ready arm at random: at logout the server's exit may be handled before the keeper's
+    // own SIGTERM. The pending SIGTERM must still stop the restart: with no server left, the terminal is let go.
+    let (term_tx, term_rx) = bounded(1);
+    term_tx.try_send(()).unwrap();
+    let (mut table, _program) = crashed_with_a_terminal();
+    assert_eq!(
+        decide_server_exit(&mut table, &term_rx, 10, Instant::now()),
+        Decision::Exit
+    );
+    assert!(term_rx.try_recv().is_err(), "the SIGTERM was taken");
+
+    // No SIGTERM: the crash restarts the server.
+    let (mut table, _program) = crashed_with_a_terminal();
+    assert!(matches!(
+        decide_server_exit(&mut table, &term_rx, 10, Instant::now()),
+        Decision::Restart { .. }
+    ));
+}

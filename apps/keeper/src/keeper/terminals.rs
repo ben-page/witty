@@ -1,0 +1,106 @@
+//! What a server tells the keeper about its terminals: `Register`, `Close`, `TakeOrphans` and `List`.
+
+use std::os::fd::OwnedFd;
+
+use jetty_protocol::TerminalId;
+use jetty_protocol::keeper::FromKeeper;
+
+use super::{Hold, Keeper, Outbox, Processes};
+use crate::conn::Out;
+
+impl<H: Hold, P: Processes> Keeper<H, P> {
+    /// Holds `terminal` (program `pid`) for server `peer`, with the master and pidfd it sent.
+    pub(super) fn register(
+        &mut self,
+        conn: u64,
+        peer: u32,
+        terminal: TerminalId,
+        pid: u32,
+        fds: Vec<OwnedFd>,
+    ) {
+        let Ok([master, pidfd]) = <[OwnedFd; 2]>::try_from(fds) else {
+            // The reader checked the count.
+            tracing::error!(conn, "a register without its two descriptors");
+            return;
+        };
+        let held = H::from_fds(master, pidfd);
+        if self.table.register(peer, terminal, pid, held).is_ok() {
+            tracing::debug!(
+                server = peer,
+                terminal = terminal.0,
+                pid,
+                "holding a terminal"
+            );
+        } else {
+            // The copies it sent drop here; the copy held stays, so a live program is never hung up.
+            tracing::warn!(
+                server = peer,
+                terminal = terminal.0,
+                pid,
+                "refused a register of a terminal held already"
+            );
+        }
+    }
+
+    /// Lets go of `terminal`, held for server `peer`.
+    pub(super) fn close(&mut self, peer: u32, terminal: TerminalId) {
+        if self.table.close(peer, terminal).is_some() {
+            tracing::debug!(server = peer, terminal = terminal.0, "closed a terminal");
+        } else {
+            tracing::debug!(
+                server = peer,
+                terminal = terminal.0,
+                "close of a terminal not held for it"
+            );
+        }
+    }
+
+    /// Hands server `peer` (on `out`) the terminals no server holds, then ends the list.
+    pub(super) fn take_orphans(&mut self, peer: u32, out: &Outbox) {
+        let taken = self.table.take_orphans(peer);
+        // A terminal whose copies fail is let go: nothing would ever show one held for no server.
+        for terminal in send_copies(out, peer, taken) {
+            self.table.close(peer, terminal);
+            tracing::warn!(
+                server = peer,
+                terminal = terminal.0,
+                "a terminal that could not be handed over was let go"
+            );
+        }
+        out.send(Out::plain(FromKeeper::OrphansDone));
+    }
+
+    /// Answers a `List` on `out` with what is held.
+    pub(super) fn list(&self, out: &Outbox) {
+        out.send(Out::plain(FromKeeper::Held {
+            terminals: self.table.held(),
+        }));
+    }
+}
+
+/// Sends server `server` (on `out`) copies of each terminal it was given, as `Orphan` items, and no end of the list
+/// (`OrphansDone`): the caller decides that. The terminals whose copies could not be made (logged), which the list
+/// misses; empty when it is whole.
+pub(super) fn send_copies<H: Hold>(
+    out: &Outbox,
+    server: u32,
+    taken: Vec<(TerminalId, u32, &H)>,
+) -> Vec<TerminalId> {
+    let mut failed = Vec::new();
+    for (terminal, pid, held) in taken {
+        match held.copies() {
+            Ok(fds) => {
+                tracing::debug!(server, terminal = terminal.0, pid, "handed over a terminal");
+                out.send(Out {
+                    msg: FromKeeper::Orphan { terminal, pid },
+                    fds: fds.into(),
+                });
+            }
+            Err(e) => {
+                tracing::error!(terminal = terminal.0, error = %e, "a terminal's descriptors cannot be copied");
+                failed.push(terminal);
+            }
+        }
+    }
+    failed
+}

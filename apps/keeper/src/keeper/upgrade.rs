@@ -10,7 +10,8 @@ use std::time::{Duration, Instant};
 use jetty_protocol::handoff::TAKEOVER_TEXT;
 use jetty_protocol::keeper::FromKeeper;
 
-use super::{Hold, Keeper, Outbox, Processes, send_copies};
+use super::terminals::send_copies;
+use super::{Hold, Keeper, Outbox, Processes};
 use crate::TakeoverError;
 use crate::conn::Out;
 

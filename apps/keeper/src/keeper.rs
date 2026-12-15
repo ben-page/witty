@@ -3,8 +3,9 @@
 //! killing and reaping servers), [`Hold`] (what is held for a terminal), an upgrade's socketpair (`pair`), and the
 //! clock, given to each handler as `now`.
 //!
-//! The file stays whole: an upgrade (`upgrade`) and a process's exit (`exits`) are their own modules, and what is
-//! left is the seams' traits, the main loop and the dispatch of each message, which every handler shares.
+//! The file stays whole: an upgrade (`upgrade`), a process's exit (`exits`) and the terminals' messages (`terminals`)
+//! are their own modules, and what is left is the seams' traits, the main loop and the dispatch of each message,
+//! which every handler shares.
 
 use std::collections::{HashMap, HashSet};
 use std::ffi::OsString;
@@ -16,13 +17,13 @@ use std::time::{Duration, Instant};
 
 use crossbeam_channel::{Receiver, Sender, never, select};
 use jetty_platform::{ChildExit, SeqStream, seq_pair};
-use jetty_protocol::TerminalId;
 use jetty_protocol::keeper::{FromKeeper, Role, ToKeeper};
 
 use crate::Table;
 use crate::conn::{Event, HELLO_WAIT, Link, Out};
 
 mod exits;
+mod terminals;
 mod upgrade;
 
 pub use exits::{DECIDE_WAIT, UNCONNECTED_WAIT};
@@ -349,35 +350,9 @@ impl<H: Hold, P: Processes> Keeper<H, P> {
                 log,
             } => return self.start_server(conn, exe, args, env, log),
             ToKeeper::Register { terminal, pid } => self.register(conn, peer, terminal, pid, fds),
-            ToKeeper::Close { terminal } => {
-                if self.table.close(peer, terminal).is_some() {
-                    tracing::debug!(server = peer, terminal = terminal.0, "closed a terminal");
-                } else {
-                    tracing::debug!(
-                        server = peer,
-                        terminal = terminal.0,
-                        "close of a terminal not held for it"
-                    );
-                }
-            }
-            ToKeeper::TakeOrphans => {
-                let taken = self.table.take_orphans(peer);
-                // A terminal whose copies fail is let go: nothing would ever show one held for no server.
-                for terminal in send_copies(&out, peer, taken) {
-                    self.table.close(peer, terminal);
-                    tracing::warn!(
-                        server = peer,
-                        terminal = terminal.0,
-                        "a terminal that could not be handed over was let go"
-                    );
-                }
-                out.send(Out::plain(FromKeeper::OrphansDone));
-            }
-            ToKeeper::List => {
-                out.send(Out::plain(FromKeeper::Held {
-                    terminals: self.table.held(),
-                }));
-            }
+            ToKeeper::Close { terminal } => self.close(peer, terminal),
+            ToKeeper::TakeOrphans => self.take_orphans(peer, &out),
+            ToKeeper::List => self.list(&out),
             ToKeeper::ServerInfo {
                 takeover_proto,
                 build,
@@ -392,39 +367,6 @@ impl<H: Hold, P: Processes> Keeper<H, P> {
             ToKeeper::Hello { .. } => {}
         }
         Flow::Go
-    }
-
-    /// Holds `terminal` (program `pid`) for server `peer`, with the master and pidfd it sent.
-    fn register(
-        &mut self,
-        conn: u64,
-        peer: u32,
-        terminal: TerminalId,
-        pid: u32,
-        fds: Vec<OwnedFd>,
-    ) {
-        let Ok([master, pidfd]) = <[OwnedFd; 2]>::try_from(fds) else {
-            // The reader checked the count.
-            tracing::error!(conn, "a register without its two descriptors");
-            return;
-        };
-        let held = H::from_fds(master, pidfd);
-        if self.table.register(peer, terminal, pid, held).is_ok() {
-            tracing::debug!(
-                server = peer,
-                terminal = terminal.0,
-                pid,
-                "holding a terminal"
-            );
-        } else {
-            // The copies it sent drop here; the copy held stays, so a live program is never hung up.
-            tracing::warn!(
-                server = peer,
-                terminal = terminal.0,
-                pid,
-                "refused a register of a terminal held already"
-            );
-        }
     }
 
     /// Starts a server for starter `conn`, with the starter's environment `env`, and answers it.
@@ -472,33 +414,6 @@ impl<H: Hold, P: Processes> Keeper<H, P> {
             Flow::Go
         }
     }
-}
-
-/// Sends server `server` (on `out`) copies of each terminal it was given, as `Orphan` items, and no end of the list
-/// (`OrphansDone`): the caller decides that. The terminals whose copies could not be made (logged), which the list
-/// misses; empty when it is whole.
-fn send_copies<H: Hold>(
-    out: &Outbox,
-    server: u32,
-    taken: Vec<(TerminalId, u32, &H)>,
-) -> Vec<TerminalId> {
-    let mut failed = Vec::new();
-    for (terminal, pid, held) in taken {
-        match held.copies() {
-            Ok(fds) => {
-                tracing::debug!(server, terminal = terminal.0, pid, "handed over a terminal");
-                out.send(Out {
-                    msg: FromKeeper::Orphan { terminal, pid },
-                    fds: fds.into(),
-                });
-            }
-            Err(e) => {
-                tracing::error!(terminal = terminal.0, error = %e, "a terminal's descriptors cannot be copied");
-                failed.push(terminal);
-            }
-        }
-    }
-    failed
 }
 
 #[cfg(test)]
