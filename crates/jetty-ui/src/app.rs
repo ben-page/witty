@@ -82,7 +82,8 @@
 //! `ime_tests`, `ime_field_tests`, `ime_preview_tests`, `activity_tests`,
 //! `links_tests`, `tab_id_tests`, `paste_tests`, `end_workspace_tests`,
 //! `key_tag_tests`, `key_text_tests`, `keypad_tests`, `overview_tests`,
-//! `overview_look_tests`, `overview_toolbar_tests`, `preview_typing_tests`,
+//! `overview_look_tests`, `overview_toolbar_tests`, `overview_room_tests`
+//! (the Overview's texts stay in their room), `preview_typing_tests`,
 //! `hints_tests`, `grid_limit_tests` (what size a pane asks for),
 //! `cut_search_tests` (what a search cut at its cap says, in the search bar
 //! and the Overview),
@@ -152,6 +153,8 @@ mod options;
 mod overview;
 #[cfg(test)]
 mod overview_look_tests;
+#[cfg(test)]
+mod overview_room_tests;
 #[cfg(test)]
 mod overview_tests;
 #[cfg(test)]

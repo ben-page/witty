@@ -3,7 +3,7 @@
 //! with `…` where it is too long for its room.
 
 use egui::text::{LayoutJob, TextWrapping};
-use egui::{Color32, CornerRadius, FontId, Painter, Pos2, Rect, Shape, Stroke, Ui, pos2};
+use egui::{Color32, CornerRadius, FontId, Painter, Pos2, Rect, Shape, Stroke, Ui, Vec2, pos2};
 use jetty_protocol::StatusView;
 
 use super::{ICON_W, indent};
@@ -36,10 +36,34 @@ pub(in crate::overview) fn paint_marker(painter: &Painter, c: Pos2, m: Marker) {
     }
 }
 
+/// Paints `text` from `x`, centred on `y`, its end elided with `…` to stop at
+/// `end`; returns the rect it took. Where not even the `…` fits, nothing is
+/// painted and the rect is empty, at `x`.
+pub(in crate::overview) fn paint_elided(
+    painter: &Painter,
+    text: &str,
+    x: f32,
+    end: f32,
+    y: f32,
+    (font, color): (&FontId, Color32),
+) -> Rect {
+    let room = (end - x).max(0.0);
+    let mut job = LayoutJob::simple_singleline(text.to_owned(), font.clone(), color);
+    job.wrap = TextWrapping::truncate_at_width(room);
+    let galley = painter.layout_job(job);
+    // egui always lays out one glyph, however narrow the room.
+    if galley.size().x > room {
+        return Rect::from_min_size(pos2(x, y), Vec2::ZERO);
+    }
+    let rect = Rect::from_min_size(pos2(x, y - galley.size().y / 2.0), galley.size());
+    painter.galley(rect.min, galley, color);
+    rect
+}
+
 /// Painting one row's text: the painter (clipped to the row), the row's
 /// rect, where its text starts and ends, its first line's centre, the body
 /// font and the chrome's colours. Text too long for its room is elided
-/// with `…`, never cut mid-letter.
+/// with `…`, never cut mid-letter, and not drawn where the `…` does not fit.
 struct RowPaint<'a> {
     painter: Painter,
     rect: Rect,
@@ -63,20 +87,16 @@ enum Cut {
 }
 
 impl RowPaint<'_> {
-    /// `text` from `x` on line `y`, its end elided to stop at `end`;
+    /// `text` from `x` on line `y`, stopping at `end` (see [`paint_elided`]);
     /// returns the rect it took.
-    fn fit(&self, text: &str, x: f32, end: f32, y: f32, (font, color): (&FontId, Color32)) -> Rect {
-        let mut job = LayoutJob::simple_singleline(text.to_owned(), font.clone(), color);
-        job.wrap = TextWrapping::truncate_at_width((end - x).max(0.0));
-        let galley = self.painter.layout_job(job);
-        let rect = Rect::from_min_size(pos2(x, y - galley.size().y / 2.0), galley.size());
-        self.painter.galley(rect.min, galley, color);
-        rect
+    fn fit(&self, text: &str, x: f32, end: f32, y: f32, style: (&FontId, Color32)) -> Rect {
+        paint_elided(&self.painter, text, x, end, y, style)
     }
 
     /// `text` ending at `end`; wider than `end - start`, it gives way at its
     /// `cut` end (`…` and as much of its tail as fits, or its head elided
-    /// from `start`).
+    /// from `start`). Returns the rect it took: where not even the `…` fits,
+    /// nothing is drawn and the rect is empty, at `end`.
     fn fit_right(&self, text: &str, start: f32, end: f32, cut: Cut, color: Color32) -> Rect {
         let room = (end - start).max(0.0);
         let galley = self
@@ -89,13 +109,18 @@ impl RowPaint<'_> {
             self.painter.galley(rect.min, galley, color);
             return rect;
         }
+        let nothing = Rect::from_min_size(pos2(end, self.y), Vec2::ZERO);
         if cut == Cut::End {
-            return self.fit(text, start, end, self.y, (&self.font, color));
+            let rect = self.fit(text, start, end, self.y, (&self.font, color));
+            return if rect.is_positive() { rect } else { nothing };
         }
         let dots = self
             .painter
             .layout_no_wrap("\u{2026}".to_owned(), self.font.clone(), color);
         let keep = room - dots.size().x;
+        if keep < 0.0 {
+            return nothing;
+        }
         // The first glyph from which the rest fits after the `…`.
         let from = galley
             .rows

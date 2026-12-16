@@ -26,7 +26,7 @@ const FILTERS: [(StateFilter, &str); 7] = [
 ];
 
 /// `app` in a window's fonts and style: the widths are those of a window.
-fn dressed(app: ClientApp) -> ClientApp {
+pub(super) fn dressed(app: ClientApp) -> ClientApp {
     crate::chrome::install_fonts(&app.ctx);
     styled(app)
 }
@@ -50,7 +50,7 @@ const WINDOWS: [(bool, fn() -> ClientApp); 2] =
 
 /// Draws `app` in a window of `screen` until it is settled there, past the
 /// Overview's fade in.
-fn settled_in(app: &mut ClientApp, screen: Rect) -> FullOutput {
+pub(super) fn settled_in(app: &mut ClientApp, screen: Rect) -> FullOutput {
     for _ in 0..3 {
         app.frame(FrameIn::idle().screen(screen).after(0.1));
     }
@@ -58,7 +58,7 @@ fn settled_in(app: &mut ClientApp, screen: Rect) -> FullOutput {
 }
 
 /// The overlay's layout in `app`'s window of `screen`, after a frame there.
-fn layout(app: &ClientApp, screen: Rect) -> frame::OverlayRects {
+pub(super) fn layout(app: &ClientApp, screen: Rect) -> frame::OverlayRects {
     frame::layout(screen, app.mirror.area(), app.has_workspace())
 }
 
