@@ -470,3 +470,5 @@ fn saved_terminals(layout: &SavedLayout) -> Vec<TerminalId> {
 
 #[cfg(test)]
 mod cap_tests;
+#[cfg(test)]
+mod clock_tests;

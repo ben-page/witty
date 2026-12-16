@@ -389,7 +389,8 @@ impl Router {
         // The slot's lock is held only for the take: the reader merges into
         // a fresh slot while these are applied, and wakes the router again.
         // A panic below leaves `taken` empty, which only costs its capacity.
-        let mut events = self.terminals.take_events(t, self.now.at);
+        let now = self.now.at;
+        let mut events = self.terminals.take_events(t, now);
         // Whether the terminal's tab title may have changed.
         let mut retitled = false;
         // Whether its status or status message changed.
@@ -397,7 +398,6 @@ impl Router {
         // Whether a program status report arrived (its app or title may
         // have changed).
         let mut reported = false;
-        let now = self.now.at;
         for ev in events.drain(..) {
             match ev {
                 TermEvent::Title(title) => {

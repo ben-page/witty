@@ -74,7 +74,8 @@ impl Session {
     /// it can be tested.
     pub(super) fn push_with(&mut self, now: Duration, snap: &mut impl Snapshot) -> io::Result<()> {
         let seq = self.seq + 1;
-        // One reading for the push: the epoch plus the iteration's `now`, so every terminal's snapshot sees the same time.
+        // One reading for the push: the epoch plus the iteration's `now`, so
+        // every terminal's snapshot sees the same time.
         let at = self.epoch + now;
         let mut sent = false;
         let mut result = Ok(());
