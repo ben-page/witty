@@ -479,7 +479,9 @@ fn lock_responsive<'a>(
         if let Some(guard) = state.try_lock_for(LOCK_SLICE) {
             return Ok(Some(guard));
         }
-        while let Ok(m) = out.rx.try_recv() {
+        // At most what is queued now: messages that come as fast as they are
+        // written would otherwise keep this session from a lock that is free.
+        for m in out.rx.try_iter().take(out.rx.len()) {
             match m {
                 Outgoing::Msg(m) => {
                     out.latest.uncount(&m);

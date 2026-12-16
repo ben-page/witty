@@ -1,6 +1,7 @@
-use super::test_support::lock;
+use super::test_support::{Terminal, fixture, lock};
 use super::*;
 use crate::client::{QueueBudget, outbox};
+use crate::term_op::TermAct;
 use crossbeam_channel::{bounded, unbounded};
 use jetty_platform::{accept, connect_at, listen_at, set_read_timeout};
 use jetty_protocol::{FrameReader, TermUpdate};
@@ -237,4 +238,41 @@ fn pending_views_coalesce_to_the_latest() {
     assert!(matches!(&got[1], ServerMsg::ClosedSessions(l) if l[0].id.0 == 99));
     assert!(matches!(&got[2], ServerMsg::Notice { text } if text == "after"));
     assert!(matches!(got[3], ServerMsg::WindowClosed));
+}
+
+/// A window is sent messages as fast as it reads them while an op of it waits: once the terminal is free the op runs,
+/// before the flood ends.
+#[test]
+fn a_flood_of_messages_does_not_keep_a_session_from_a_free_lock() {
+    const FLOOD: usize = 8;
+    let (ran_tx, ran) = crossbeam_channel::unbounded();
+    let t = Terminal::with_hook(1, |_| {
+        Box::new(move || ran_tx.send(()).expect("the test listens"))
+    });
+    // More than the socket holds: the session is writing one until the test reads it, and by then the next is queued.
+    let long = ServerMsg::SelectedText {
+        text: WireText::cut("x".repeat(1024 * 1024)),
+    };
+    let mut w = fixture().start();
+    let guard = lock(&t.state);
+    assert!(w.out.op(t.op(TermAct::Resize { cols: 30, rows: 8 })));
+    w.reached();
+    assert!(w.out.msg(long.clone()));
+    assert!(w.out.msg(long.clone()));
+    let first = w.read();
+    // The session took the first in the op's wait, and the second follows it.
+    drop(guard);
+    let mut flood = Vec::new();
+    for _ in 0..FLOOD {
+        assert!(w.out.msg(long.clone()));
+        flood.push(w.read());
+    }
+    let ran_in_the_flood = ran.try_recv().is_ok();
+    flood.push(w.read());
+    w.sync();
+
+    assert!(ran_in_the_flood, "the op waited for the flood to end");
+    assert_eq!(first, long);
+    assert!(flood.iter().all(|m| *m == long));
+    w.end();
 }
