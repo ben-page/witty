@@ -5,6 +5,7 @@
 use jetty_protocol::{ClientMsg, Direction, Pos, PosRange, SearchFrom};
 
 use super::{SearchBar, SearchStatus};
+use crate::term_view::cell_pos;
 
 /// What a visible-matches request covered: the viewport and the query.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -43,11 +44,7 @@ impl SearchBar {
         if self.visible_sent == Some(key) || self.visible_in_flight.is_some() {
             return None;
         }
-        let end = Pos::new(
-            last.screen,
-            last.line,
-            last.offset.saturating_add(u32::from(cols - 1)),
-        );
+        let end = cell_pos(last, cols - 1);
         let id = self.next_request();
         self.visible_sent = Some(key);
         self.visible_in_flight = Some(VisibleInFlight {
