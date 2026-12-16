@@ -1,11 +1,11 @@
 //! What a settled frame of the window's chrome allocates, and what it lays out again: whole
 //! windows through their own frames, with the chrome's fonts ([`chrome_app`]). An allocation test
 //! compares two windows' frames, so it holds whatever egui itself allocates. `tab_bar` tests the
-//! tab bar, `menu_bar` the menu bar, `workspace_picker` the workspace picker; the test of all the
-//! bars together is here.
+//! tab bar, `menu_bar` the menu bar, `workspace_picker` the workspace picker, `panes` the panes;
+//! the test of all the bars together is here.
 
 use egui::epaint::FontsView;
-use egui::{Event, FullOutput, Modifiers, Shape};
+use egui::{Event, FullOutput, Modifiers, PointerButton, Pos2, Shape};
 use jetty_config::{MenuHints, TabStyle, WindowMode};
 use jetty_platform::conformance::allocations;
 use jetty_protocol::{
@@ -15,9 +15,11 @@ use jetty_protocol::{
 use super::ClientApp;
 use super::test_support::{FrameIn, shapes, tabs, term, term_view, text};
 use crate::menus::hints::HINT_LIGHT_DELAY;
+use crate::test_events::button;
 use crate::test_frame::{MARKER_GALLEYS, settled_costs};
 
 mod menu_bar;
+mod panes;
 mod tab_bar;
 mod workspace_picker;
 
@@ -80,6 +82,26 @@ fn chrome_app(n: u64, name: &str, setup: impl FnOnce(&mut ClientApp)) -> ClientA
 /// One frame, [`STEP`] after the last.
 fn step(app: &mut ClientApp, events: Vec<Event>) -> FullOutput {
     app.frame(FrameIn::new(events).after(STEP))
+}
+
+/// Presses and releases `with` at `at`, each in its own frame: the release's frame.
+fn click(app: &mut ClientApp, at: Pos2, with: PointerButton) -> FullOutput {
+    click_with(app, at, with, Modifiers::NONE)
+}
+
+/// [`click`] with `mods` on the press and the release.
+fn click_with(app: &mut ClientApp, at: Pos2, with: PointerButton, mods: Modifiers) -> FullOutput {
+    step(app, vec![Event::PointerMoved(at)]);
+    step(app, vec![button(at, with, true, mods)]);
+    step(app, vec![button(at, with, false, mods)])
+}
+
+/// Where `out` draws exactly the text `wanted`, if it does.
+fn text_at(out: &FullOutput, wanted: &str) -> Option<Pos2> {
+    shapes(out).into_iter().find_map(|s| match s {
+        Shape::Text(t) if t.galley.text() == wanted => Some(t.pos),
+        _ => None,
+    })
 }
 
 /// What an idle frame of `app` allocates.

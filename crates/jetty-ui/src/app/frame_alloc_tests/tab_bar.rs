@@ -3,15 +3,15 @@
 use std::sync::{Arc, Weak};
 
 use egui::epaint::TextShape;
-use egui::{Event, FullOutput, Galley, Key, Modifiers, PointerButton, Pos2, Rect, Shape, pos2};
+use egui::{Event, FullOutput, Galley, Key, PointerButton, Pos2, Rect, Shape, pos2};
 use jetty_config::TabStyle;
 use jetty_protocol::WireName;
 
-use super::{chrome_app, frame_cost, step, title};
+use super::{chrome_app, click, frame_cost, step, text_at, title};
 use crate::app::ClientApp;
 use crate::app::test_support::{shapes, text};
 use crate::system_fonts::SystemFonts;
-use crate::test_events::{button, press};
+use crate::test_events::press;
 use crate::test_frame::{FindsNothing, ink};
 
 /// Where tab `i` (counted from 0) was drawn in the last frame.
@@ -63,17 +63,7 @@ fn a_hovered_close_button_is_not_laid_out_again() {
 
 /// Where the tab menu's first row is, if the menu shows.
 fn menu_row(out: &FullOutput) -> Option<Pos2> {
-    shapes(out).into_iter().find_map(|s| match s {
-        Shape::Text(t) if t.galley.text() == "Close" => Some(t.pos),
-        _ => None,
-    })
-}
-
-/// Presses and releases `with` at `at`, each in its own frame: the release's frame.
-fn click(app: &mut ClientApp, at: Pos2, with: PointerButton) -> FullOutput {
-    step(app, vec![Event::PointerMoved(at)]);
-    step(app, vec![button(at, with, true, Modifiers::NONE)]);
-    step(app, vec![button(at, with, false, Modifiers::NONE)])
+    text_at(out, "Close")
 }
 
 #[test]

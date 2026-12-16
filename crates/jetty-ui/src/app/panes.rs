@@ -5,7 +5,7 @@
 //! whole window, chrome included, or all of the window but its menu bar when it has no workspace
 //! (see `overview`). The glue of `crate::panes`.
 
-use egui::{EventFilter, Frame, Id, Sense, Stroke, Ui, pos2, vec2};
+use egui::{EventFilter, Frame, Id, Popup, Sense, Stroke, Ui, pos2, vec2};
 use jetty_core::grid_dims;
 use jetty_protocol::{ClientMsg, MouseMode};
 use jetty_render::{PaneFocus, RenderResources, TermCallback, ViewKey};
@@ -13,7 +13,7 @@ use jetty_render::{PaneFocus, RenderResources, TermCallback, ViewKey};
 use super::ClientApp;
 use crate::chrome::EDGE_W;
 use crate::command::Command;
-use crate::menus::{pane_menu, scratch_menu};
+use crate::menus::{pane_menu, popup_wanted, scratch_menu};
 use crate::mirror::{LayoutInput, PaneRect};
 use crate::overview::frame::OverlayRects;
 use crate::panes::{GRAB, SCROLL_LANE};
@@ -299,9 +299,13 @@ impl ClientApp {
                 .mirror
                 .term(term)
                 .is_some_and(|v| v.modes.mouse != MouseMode::Off);
-            if !reporting || shift || resp.context_menu_opened() {
+            let menu_id = Popup::default_response_id(&resp);
+            // A program that reads the mouse gets the click, unless Shift is held; its pane's menu
+            // stays once open.
+            let offered = !reporting || shift || Popup::is_id_open(ui.ctx(), menu_id);
+            if offered && popup_wanted(&resp, menu_id) {
                 let styles = crate::chrome::menu_styles(ui.ctx(), &self.chrome);
-                let menu = egui::Popup::context_menu(&resp).style(styles.popup.clone());
+                let menu = Popup::context_menu(&resp).style(styles.popup.clone());
                 menu.show(|ui| {
                     let facts = self.window_facts_for_pane(term);
                     let c = if scratch == Some(term) {
