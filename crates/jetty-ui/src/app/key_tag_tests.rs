@@ -3,7 +3,7 @@
 
 use egui::{Event, Key, Modifiers};
 use jetty_config::{Action, parse_chord};
-use jetty_platform::{KeyAction, KeyMods, KeyRecord, KeypadKey};
+use jetty_platform::{KeyAction, KeyMods, KeyRecord, KeypadKey, RecordedKey};
 use jetty_protocol::OverviewRequest;
 
 use super::test_support::FrameIn;
@@ -17,7 +17,7 @@ fn tap_key(k: Key) -> Vec<Event> {
 }
 
 const KP4: KeyRecord = KeyRecord {
-    key: KeypadKey::Kp4,
+    key: RecordedKey::Keypad(KeypadKey::Kp4),
     action: KeyAction::Press,
     code: 83,
     mods: KeyMods::NUM_LOCK,

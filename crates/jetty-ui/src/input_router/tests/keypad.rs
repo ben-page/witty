@@ -192,7 +192,7 @@ fn tagger_with(
 
 fn multiply_record(action: jetty_platform::KeyAction) -> jetty_platform::KeyRecord {
     jetty_platform::KeyRecord {
-        key: KeypadKey::Multiply,
+        key: KeypadKey::Multiply.into(),
         action,
         code: 63,
         mods: KeyMods::NUM_LOCK,

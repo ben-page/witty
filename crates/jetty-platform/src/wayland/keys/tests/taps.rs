@@ -38,7 +38,7 @@ fn the_record_queue_keeps_the_newest() {
     assert_eq!(got, events[1..], "the oldest record is dropped");
 
     // A non-keypad key makes no record, so it never pushes a record out.
-    taps.key(SEAT_A, MAIN_4, KeyAction::Press);
+    taps.key(SEAT_A, A, KeyAction::Press);
     taps.drain(&mut out);
     assert_eq!(out.len(), MAX_KEY_RECORDS, "nothing new");
 }
@@ -75,7 +75,7 @@ fn the_mods_are_the_last_typing_keyboards() {
         Some(KeyMods::ALT),
         "B's modifiers came last"
     );
-    taps.key(SEAT_A, MAIN_4, KeyAction::Press);
+    taps.key(SEAT_A, A, KeyAction::Press);
     assert_eq!(
         taps.mods_now(),
         Some(KeyMods::SUPER),
@@ -129,12 +129,23 @@ fn key_taps_conform() {
     taps.modifiers(SEAT_A, MOD4, 0, MOD2, 0);
     taps.key(SEAT_A, KP_4, KeyAction::Press);
     taps.key(SEAT_A, KP_ENTER, KeyAction::Press);
+    taps.key(SEAT_A, MAIN_4, KeyAction::Press);
+    // A held key whose modifiers change before its release, and a repeat of a held key.
+    taps.key(SEAT_A, KP_5, KeyAction::Press);
+    taps.key(SEAT_A, KP_5, KeyAction::Press);
+    taps.modifiers(SEAT_A, SHIFT, 0, 0, 0);
+    taps.key(SEAT_A, KP_5, KeyAction::Release);
     let mods = KeyMods::SUPER.union(KeyMods::NUM_LOCK);
+    let mut main = rec(KeypadKey::Kp4, KeyAction::Press, MAIN_4, mods);
+    main.key = RecordedKey::MainTwin(KeypadKey::Kp4);
     key_tap_conformance(
         taps,
         &[
             rec(KeypadKey::Kp4, KeyAction::Press, KP_4, mods),
             rec(KeypadKey::Enter, KeyAction::Press, KP_ENTER, mods),
+            main,
+            rec(KeypadKey::Kp5, KeyAction::Press, KP_5, mods),
+            rec(KeypadKey::Kp5, KeyAction::Release, KP_5, KeyMods::SHIFT),
         ],
     );
 }

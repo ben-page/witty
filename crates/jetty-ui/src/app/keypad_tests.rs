@@ -26,7 +26,7 @@ fn typing(k: Key, t: &str) -> Vec<Event> {
 
 fn record(key: KeypadKey, code: u32) -> KeyRecord {
     KeyRecord {
-        key,
+        key: key.into(),
         action: KeyAction::Press,
         code,
         mods: KeyMods::NUM_LOCK,
@@ -603,7 +603,7 @@ const KP_MULTIPLY: u32 = 63;
 
 fn multiply(action: KeyAction) -> KeyRecord {
     KeyRecord {
-        key: KeypadKey::Multiply,
+        key: KeypadKey::Multiply.into(),
         action,
         code: KP_MULTIPLY,
         mods: KeyMods::NUM_LOCK,

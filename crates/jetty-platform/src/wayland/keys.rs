@@ -1,22 +1,22 @@
-//! The key tap: what the toolkit drops from the keyboard (keypad keys, and the Super, Hyper, Meta and lock
-//! modifiers), read from our own `wl_keyboard` per seat ([`super::seat`] forwards its events here).
+//! The key tap: what the toolkit drops from the keyboard (keypad keys, the main keys that are their twins, and the
+//! Super, Hyper, Meta and lock modifiers), read from our own `wl_keyboard` per seat ([`super::seat`] forwards its events here).
 //!
 //! A [`KeyTracker`] per keyboard compiles the keyboard's keymap into an xkb state ([`crate::xkb`]), follows its
-//! modifier events, and turns each key event on our surface whose keysym is a keypad keysym into a [`KeyRecord`].
+//! modifier events, and turns each key event on our surface into a [`KeyRecord`] when its keysym is a keypad keysym
+//! or its code is a keypad key's main twin; a repeat makes none.
 //! [`KeyTaps`] holds one tracker per seat and one record queue for all of them, and is the session's [`KeyTap`].
 //! Nothing here touches Wayland: the trackers take the events as plain calls, so they are tested without a
 //! compositor. Keysyms and records are terminal input: they are logged at `trace` only.
 
-use std::collections::VecDeque;
 use std::fs::File;
 use std::io;
 use std::os::unix::fs::FileExt;
 
 use xkbcommon_dl::keysyms as sym;
 
-use crate::keys::{
-    HeldKeypadKeys, KeyAction, KeyMods, KeyRecord, KeyTap, KeypadKey, MAX_KEY_RECORDS,
-};
+use crate::keys::main_twin::main_twin;
+use crate::keys::queue::RecordQueue;
+use crate::keys::{HeldKeys, KeyAction, KeyMods, KeyRecord, KeyTap, KeypadKey, RecordedKey};
 use crate::xkb::{Keymap, RealMods, State, XkbError};
 
 /// The largest keymap, in bytes, that the tap reads (the compositor's `size`, trailing NUL included).
@@ -166,9 +166,9 @@ pub(crate) struct KeyTracker {
     xkb: Option<Xkb>,
     /// Whether the keyboard focuses our surface (from its enter to its leave).
     focused: bool,
-    /// The keypad keys whose press was recorded and whose release has not come: a release is recorded under the
-    /// key its press was named. Cleared when focus leaves or the tap goes off.
-    held: HeldKeypadKeys,
+    /// The keys whose press was recorded and whose release has not come: a release is recorded under the key its
+    /// press was named, and a press of a held code is a repeat. Cleared when focus leaves or the tap goes off.
+    held: HeldKeys,
     /// The keyboard's seat (its `wl_seat` global's registry name), for the warning.
     seat: u32,
 }
@@ -222,23 +222,28 @@ impl KeyTracker {
     }
 
     /// `wl_keyboard.key`: a record when the keyboard focuses our surface and its tap is on. A press gets one when the
-    /// key's keysym at the current state is a keypad keysym, named by it. A release gets one only for a recorded
-    /// press, named by that press (the modifiers may have changed since, and with them the keysym), with the
-    /// modifiers of now.
+    /// key's keysym at the current state is a keypad keysym, named by it, or else when its code is a keypad key's
+    /// main twin, named by that; never when its code is already held (a repeat). A release gets one only for a
+    /// recorded press, named by that press (the modifiers may have changed since, and with them the keysym), with
+    /// the modifiers of now.
     pub(crate) fn key(&mut self, code: u32, action: KeyAction) -> Option<KeyRecord> {
         if !self.focused {
             return None;
         }
         let xkb = self.xkb.as_ref()?;
-        let (key, keysym) = match action {
+        let key = match action {
             KeyAction::Press => {
                 // Wayland sends evdev codes; xkb keycodes are evdev codes plus 8.
                 let keysym = xkb.state.key_sym(code.checked_add(8)?);
-                let key = keypad_key(keysym)?;
-                self.held.press(code, key);
-                (key, Some(keysym))
+                let key = keypad_key(keysym)
+                    .map(RecordedKey::Keypad)
+                    .or_else(|| main_twin(code).map(RecordedKey::MainTwin))?;
+                if !self.held.press(code, key) {
+                    return None;
+                }
+                key
             }
-            KeyAction::Release => (self.held.release(code)?, None),
+            KeyAction::Release => self.held.release(code)?,
         };
         let record = KeyRecord {
             key,
@@ -246,7 +251,10 @@ impl KeyTracker {
             code,
             mods: xkb.mods(),
         };
-        tracing::trace!(?record, keysym, "keypad key");
+        // A main twin's record can be a digit of a password: only a keypad record is logged.
+        if matches!(key, RecordedKey::Keypad(_)) {
+            tracing::trace!(?record, "keypad key");
+        }
         Some(record)
     }
 
@@ -265,24 +273,14 @@ struct Keyboard {
 }
 
 /// The session's key tap: one [`KeyTracker`] per keyboard, keyed by seat, and one record queue for all of them.
+#[derive(Default)]
 pub(crate) struct KeyTaps {
     /// One per seat with a keyboard (a handful at most).
     keyboards: Vec<Keyboard>,
-    /// The records not yet drained, oldest first; at most [`MAX_KEY_RECORDS`] (the oldest is dropped).
-    queue: VecDeque<KeyRecord>,
+    /// The records not yet drained.
+    queue: RecordQueue,
     /// Arrival order of key and modifiers events, for "last".
     clock: u64,
-}
-
-impl Default for KeyTaps {
-    fn default() -> Self {
-        Self {
-            keyboards: Vec::new(),
-            // Its whole capacity up front, so pushing and draining never allocate.
-            queue: VecDeque::with_capacity(MAX_KEY_RECORDS),
-            clock: 0,
-        }
-    }
 }
 
 impl KeyTaps {
@@ -335,10 +333,7 @@ impl KeyTaps {
             keyboard.typed_at = clock;
         }
         if let Some(record) = keyboard.tracker.key(code, action) {
-            if self.queue.len() == MAX_KEY_RECORDS {
-                self.queue.pop_front();
-            }
-            self.queue.push_back(record);
+            self.queue.push(record);
         }
     }
 
@@ -365,8 +360,7 @@ impl KeyTaps {
 
 impl KeyTap for KeyTaps {
     fn drain(&mut self, out: &mut Vec<KeyRecord>) {
-        // The queue keeps its buffer; `out` grows only if the caller's buffer is too small.
-        out.extend(self.queue.drain(..));
+        self.queue.drain_into(out);
     }
 
     /// The modifiers of the keyboard that last sent a key or modifiers event while focusing our surface (among

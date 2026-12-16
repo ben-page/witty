@@ -65,6 +65,6 @@ fn a_usable_new_keymap_keeps_a_held_press() {
     assert!(t.key(KP_4, KeyAction::Press).is_some());
     t.keymap(OWN);
     let release = t.key(KP_4, KeyAction::Release).expect("a release record");
-    assert_eq!(release.key, KeypadKey::Kp4);
+    assert_eq!(release.key, KeypadKey::Kp4.into());
     assert_eq!(release.action, KeyAction::Release);
 }

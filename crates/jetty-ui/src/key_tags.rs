@@ -12,7 +12,9 @@
 //! [`KeyTagger::take_releases`] hands out its release record (paired with its press by code).
 
 use egui::{Event, Key};
-use jetty_platform::{KeyAction, KeyMods, KeyRecord, KeyTap, KeypadKey, MAX_KEY_RECORDS};
+use jetty_platform::{
+    KeyAction, KeyMods, KeyRecord, KeyTap, KeypadKey, MAX_KEY_RECORDS, RecordedKey,
+};
 use jetty_protocol::KeyKind;
 
 /// The most records pending at once: a frame's drain and the one before it, each capped at [`MAX_KEY_RECORDS`] by
@@ -50,10 +52,18 @@ pub(crate) struct TextKeypad {
     pub release_first: bool,
 }
 
+/// A keypad record's key, key code and modifiers: the part of a [`KeyRecord`] the matching uses.
+#[derive(Debug, Clone, Copy)]
+struct KeypadRecord {
+    key: KeypadKey,
+    code: u32,
+    mods: KeyMods,
+}
+
 /// A press record waiting for the egui press (or, for a text-only key, the text) it predicts.
 #[derive(Debug, Clone, Copy)]
 struct Pending {
-    record: KeyRecord,
+    record: KeypadRecord,
     /// The frame it was drained in.
     frame: u64,
     /// A text-only key's release record came before its text: its release is due as soon as it matches.
@@ -111,8 +121,17 @@ impl KeyTagger {
         self.drained.clear();
         tap.drain(&mut self.drained);
         for i in 0..self.drained.len() {
-            let record = self.drained[i];
-            match record.action {
+            let full = self.drained[i];
+            // A main twin's record names no keypad key: it is not matched.
+            let RecordedKey::Keypad(key) = full.key else {
+                continue;
+            };
+            let record = KeypadRecord {
+                key,
+                code: full.code,
+                mods: full.mods,
+            };
+            match full.action {
                 KeyAction::Press => {
                     if self.pending.len() == PENDING_CAP {
                         self.pending.remove(0);
@@ -132,7 +151,7 @@ impl KeyTagger {
 
     /// Pairs a text-only key's release record with its press, by code: a held key's release is due now; a press
     /// still waiting for its text is marked released. A release whose press aged out pairs with nothing.
-    fn release(&mut self, record: KeyRecord) {
+    fn release(&mut self, record: KeypadRecord) {
         if let Some(i) = self.held_text.iter().position(|h| h.code == record.code) {
             let held = self.held_text.remove(i);
             self.releases.push(held.key);

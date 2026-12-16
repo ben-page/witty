@@ -110,8 +110,8 @@ pub use editors::{EditorEnv, EditorSetting, OpenPlan, plan_open};
 pub use error::PlatformError;
 pub use font::MonospaceFamilies;
 pub use keys::{
-    HeldKeypadKeys, KeyAction, KeyMods, KeyRecord, KeyTap, KeypadKey, MAX_HELD_KEYPAD_KEYS,
-    MAX_KEY_RECORDS, NoKeyTap,
+    HeldKeys, KeyAction, KeyMods, KeyRecord, KeyTap, KeypadKey, MAX_HELD_KEYS, MAX_KEY_RECORDS,
+    NoKeyTap, RecordedKey,
 };
 pub use mounts::{MountTable, NoMountTable};
 #[cfg(unix)]

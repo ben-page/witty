@@ -8,7 +8,7 @@ use crate::test_events::{key_event, press};
 
 fn record(key: KeypadKey, action: KeyAction, mods: KeyMods) -> KeyRecord {
     KeyRecord {
-        key,
+        key: key.into(),
         action,
         code: 79,
         mods,
@@ -354,7 +354,7 @@ const KP_MULTIPLY: u32 = 63;
 
 fn multiply(action: KeyAction, mods: KeyMods) -> KeyRecord {
     KeyRecord {
-        key: KeypadKey::Multiply,
+        key: KeypadKey::Multiply.into(),
         action,
         code: KP_MULTIPLY,
         mods,

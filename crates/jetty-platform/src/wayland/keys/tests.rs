@@ -2,7 +2,7 @@ use std::io::{Seek, SeekFrom, Write};
 
 use super::*;
 use crate::conformance::key_tap_conformance;
-use crate::keys::{KeyAction, KeyMods, KeyRecord, KeyTap, KeypadKey, MAX_KEY_RECORDS};
+use crate::keys::{KeyAction, KeyMods, KeyRecord, KeyTap, KeypadKey, MAX_KEY_RECORDS, RecordedKey};
 use crate::xkb::library;
 
 const SHARED: &[u8] = include_bytes!("../../../testdata/keymap-shared.xkb");
@@ -48,7 +48,7 @@ fn tracker(keymap: &[u8]) -> KeyTracker {
 
 fn rec(key: KeypadKey, action: KeyAction, code: u32, mods: KeyMods) -> KeyRecord {
     KeyRecord {
-        key,
+        key: key.into(),
         action,
         code,
         mods,
@@ -60,6 +60,7 @@ fn mods_with(t: &mut KeyTracker, depressed: u32, locked: u32) -> KeyMods {
     t.modifiers(depressed, 0, locked, 0);
     let record = t.key(KP_ENTER, KeyAction::Press).expect("a keypad record");
     assert_eq!(t.mods(), Some(record.mods), "mods() agrees with the record");
+    t.key(KP_ENTER, KeyAction::Release);
     record.mods
 }
 
@@ -113,11 +114,10 @@ fn shift_keypad_four_with_num_lock_is_kp_left() {
 }
 
 #[test]
-fn a_main_row_key_makes_no_record() {
+fn a_main_row_key_with_no_twin_makes_no_record() {
     let mut t = tracker(SHARED);
     for locked in [0, MOD2] {
         t.modifiers(0, 0, locked, 0);
-        assert_eq!(t.key(MAIN_4, KeyAction::Press), None, "main-row 4");
         assert_eq!(t.key(A, KeyAction::Press), None, "a");
         assert_eq!(t.key(A, KeyAction::Release), None, "a released");
     }
@@ -126,16 +126,21 @@ fn a_main_row_key_makes_no_record() {
 #[test]
 fn the_fixtures_keypad_keys_have_their_names() {
     let mut t = tracker(SHARED);
-    let name = |t: &mut KeyTracker, code| t.key(code, KeyAction::Press).map(|r| r.key);
+    // Each key is released, so the next press of its code is a new press and not a repeat.
+    let name = |t: &mut KeyTracker, code| {
+        let key = t.key(code, KeyAction::Press).map(|r| r.key);
+        t.key(code, KeyAction::Release);
+        key
+    };
     t.modifiers(0, 0, MOD2, 0);
-    assert_eq!(name(&mut t, KP_5), Some(KeypadKey::Kp5));
-    assert_eq!(name(&mut t, KP_DECIMAL), Some(KeypadKey::Decimal));
-    assert_eq!(name(&mut t, KP_ADD), Some(KeypadKey::Add));
-    assert_eq!(name(&mut t, KP_MULTIPLY), Some(KeypadKey::Multiply));
-    assert_eq!(name(&mut t, KP_ENTER), Some(KeypadKey::Enter));
+    assert_eq!(name(&mut t, KP_5), Some(KeypadKey::Kp5.into()));
+    assert_eq!(name(&mut t, KP_DECIMAL), Some(KeypadKey::Decimal.into()));
+    assert_eq!(name(&mut t, KP_ADD), Some(KeypadKey::Add.into()));
+    assert_eq!(name(&mut t, KP_MULTIPLY), Some(KeypadKey::Multiply.into()));
+    assert_eq!(name(&mut t, KP_ENTER), Some(KeypadKey::Enter.into()));
     t.modifiers(0, 0, 0, 0);
-    assert_eq!(name(&mut t, KP_5), Some(KeypadKey::Begin));
-    assert_eq!(name(&mut t, KP_DECIMAL), Some(KeypadKey::Delete));
+    assert_eq!(name(&mut t, KP_5), Some(KeypadKey::Begin.into()));
+    assert_eq!(name(&mut t, KP_DECIMAL), Some(KeypadKey::Delete.into()));
     assert_eq!(
         name(&mut t, u32::MAX),
         None,
@@ -379,3 +384,4 @@ fn the_keymap_is_read_without_moving_the_file_offset() {
 
 mod releases;
 mod taps;
+mod twins;

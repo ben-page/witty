@@ -4,8 +4,12 @@
 #[cfg(any(test, feature = "conformance"))]
 pub(crate) mod conformance;
 mod held;
+#[cfg(any(test, feature = "wayland"))]
+pub(crate) mod main_twin;
+#[cfg(any(test, feature = "wayland"))]
+pub(crate) mod queue;
 
-pub use held::{HeldKeypadKeys, MAX_HELD_KEYPAD_KEYS};
+pub use held::{HeldKeys, MAX_HELD_KEYS};
 
 /// The most records one `drain` may append; an adapter caps what the compositor sends before it queues.
 pub const MAX_KEY_RECORDS: usize = 64;
@@ -126,17 +130,33 @@ impl KeypadKey {
 /// Whether a key went down or came up.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum KeyAction {
-    /// The key went down (or repeated).
+    /// The key went down.
     Press,
     /// The key came up.
     Release,
 }
 
-/// One keypad key event.
+/// The key a [`KeyRecord`] names.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum RecordedKey {
+    /// A key whose keysym is a keypad keysym: a key on the numeric keypad, or a key remapped to one.
+    Keypad(KeypadKey),
+    /// The main key standing where this keypad key's twin is on a US keyboard, whatever the layout types there
+    /// (the `5` on the number row for `Kp5`, the Home key for `Home`).
+    MainTwin(KeypadKey),
+}
+
+impl From<KeypadKey> for RecordedKey {
+    fn from(key: KeypadKey) -> Self {
+        Self::Keypad(key)
+    }
+}
+
+/// One key event: a keypad key, or the main twin of one.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct KeyRecord {
     /// The key.
-    pub key: KeypadKey,
+    pub key: RecordedKey,
     /// Down or up.
     pub action: KeyAction,
     /// An opaque platform key code; it pairs a release with its press.
@@ -150,7 +170,8 @@ pub struct KeyRecord {
 /// Contract: `drain` appends records to `out` in arrival order (it never clears or reads `out`'s existing records),
 /// and never blocks or touches the OS; a second `drain` with nothing new appends nothing. `mods_now` is `None` while
 /// the platform cannot tell, and a `drain` does not change it. A release record names the key its press record named,
-/// and only a recorded press gets one. Neither method requires `Send`.
+/// and only a recorded press gets one. A press record is a new press: a code gets no second press record before its
+/// release record, so a tap whose platform sends autorepeats drops them. Neither method requires `Send`.
 pub trait KeyTap {
     /// Appends the records that arrived since the last call, oldest first. Never blocks and never touches the OS.
     fn drain(&mut self, out: &mut Vec<KeyRecord>);
@@ -209,7 +230,7 @@ mod tests {
 
     fn rec(key: KeypadKey, action: KeyAction, code: u32) -> KeyRecord {
         KeyRecord {
-            key,
+            key: key.into(),
             action,
             code,
             mods: KeyMods::SHIFT,
@@ -217,10 +238,16 @@ mod tests {
     }
 
     fn sample() -> Vec<KeyRecord> {
+        let mut twin = rec(KeypadKey::Kp4, KeyAction::Press, 5);
+        twin.key = RecordedKey::MainTwin(KeypadKey::Kp4);
+        let mut twin_up = twin;
+        twin_up.action = KeyAction::Release;
         vec![
             rec(KeypadKey::Kp1, KeyAction::Press, 87),
             rec(KeypadKey::Kp1, KeyAction::Release, 87),
             rec(KeypadKey::Enter, KeyAction::Press, 104),
+            twin,
+            twin_up,
         ]
     }
 
@@ -232,6 +259,12 @@ mod tests {
         Reverses,
         Repeats,
         MovesMods,
+        /// A release that names another key than its press.
+        RenamesRelease,
+        /// A release whose code has no open press.
+        OrphanRelease,
+        /// A second press record of a code before its release.
+        RepeatsPress,
     }
 
     struct Tap {
@@ -242,8 +275,15 @@ mod tests {
 
     impl Tap {
         fn new(flaw: Flaw) -> Self {
+            let mut pending = sample();
+            match flaw {
+                Flaw::RenamesRelease => pending[1].key = KeypadKey::Kp2.into(),
+                Flaw::OrphanRelease => pending[1].code = 88,
+                Flaw::RepeatsPress => pending.insert(1, pending[0]),
+                _ => {}
+            }
             Self {
-                pending: sample(),
+                pending,
                 flaw,
                 mods: Some(KeyMods::CTRL),
             }
@@ -271,8 +311,12 @@ mod tests {
         }
     }
 
+    /// Whether the suite rejects `flaw`, given the records the tap really holds as the expected ones (so only the
+    /// walk over the drained records can object to a flaw in them).
     fn rejects(flaw: Flaw) -> bool {
-        std::panic::catch_unwind(|| key_tap_conformance(Tap::new(flaw), &sample())).is_err()
+        let tap = Tap::new(flaw);
+        let expected = tap.pending.clone();
+        std::panic::catch_unwind(|| key_tap_conformance(tap, &expected)).is_err()
     }
 
     #[test]
@@ -299,5 +343,20 @@ mod tests {
     #[test]
     fn the_suite_rejects_a_drain_that_changes_mods_now() {
         assert!(rejects(Flaw::MovesMods));
+    }
+
+    #[test]
+    fn the_suite_rejects_a_release_that_renames_its_press() {
+        assert!(rejects(Flaw::RenamesRelease));
+    }
+
+    #[test]
+    fn the_suite_rejects_a_release_with_no_open_press() {
+        assert!(rejects(Flaw::OrphanRelease));
+    }
+
+    #[test]
+    fn the_suite_rejects_a_second_press_before_the_release() {
+        assert!(rejects(Flaw::RepeatsPress));
     }
 }
