@@ -6,7 +6,7 @@
 //! the rows on the left with the footer under them, the preview on the
 //! right. Space and fill separate the parts, never lines.
 
-use egui::{Color32, CornerRadius, Id, Order, Rect, Sense, Shadow, pos2};
+use egui::{Color32, CornerRadius, Id, Order, Rect, Sense, Shadow, Vec2, pos2, vec2};
 
 use super::feedback::{Backdrop, Feedback};
 use super::overlay::{KeyboardAt, OverviewState};
@@ -19,6 +19,9 @@ use crate::ime::Preedit;
 const FOOTER_H: f32 = 36.0;
 /// Height of the preview's heading, in points.
 const TITLE_H: f32 = 26.0;
+/// The least preview that is drawn, its padding included: about five columns
+/// and a row. A smaller one would run past the sheet and show nothing of use.
+const PREVIEW_MIN: Vec2 = vec2(60.0, 40.0);
 /// Space between the sheet's edge and its parts, in points.
 const PAD: f32 = 16.0;
 /// Space between the toolbar and what is under it, in points.
@@ -59,6 +62,14 @@ pub(crate) struct OverlayRects {
     pub(crate) preview: Rect,
 }
 
+impl OverlayRects {
+    /// Whether there is room for the preview; if not, neither it nor its heading
+    /// is drawn.
+    pub(crate) fn shows_preview(&self) -> bool {
+        self.preview.width() >= PREVIEW_MIN.x && self.preview.height() >= PREVIEW_MIN.y
+    }
+}
+
 /// The margin around the sheet along an axis `size` points long: a tenth
 /// of it, and at least [`MARGIN`]. Continuous, so a bigger window never
 /// gets a smaller sheet.
@@ -81,7 +92,7 @@ fn list_width(inner: f32) -> f32 {
 /// grid the rest, full height below the toolbar.
 pub(crate) fn layout(window: Rect, pane_area: Rect, has_workspace: bool) -> OverlayRects {
     let (scrim, sheet) = if has_workspace {
-        let sheet = window.shrink2(egui::vec2(
+        let sheet = window.shrink2(vec2(
             sheet_margin(window.width()),
             sheet_margin(window.height()),
         ));
@@ -131,8 +142,8 @@ pub(crate) struct Look {
 
 /// Draws the overlay: the scrim (taking every click the parts do not), the
 /// sheet, the toolbar (the search box with the input method's `preedit`
-/// after its text), the rows, the footer, the preview (its grid in
-/// `grid`, prepared by the window) and the row menu, which opens beside the
+/// after its text), the rows, the footer, the preview where it has room (its
+/// grid in `grid`, prepared by the window) and the row menu, which opens beside the
 /// selected row where this frame drew it. Writes nothing: returns what the
 /// pointer did, for `OverviewState::apply` after the frame.
 pub(crate) fn draw(
@@ -170,13 +181,16 @@ pub(crate) fn draw(
             {
                 if !r.sheet.contains(p) {
                     f.backdrop = Some(Backdrop::Outside);
-                } else if r.title.union(r.preview).contains(p) {
+                } else if r.shows_preview() && r.title.union(r.preview).contains(p) {
                     f.backdrop = Some(Backdrop::Preview);
                 }
             }
             f.toolbar = toolbar::toolbar(ui, r.toolbar, s, &look.chrome, preedit);
             f.list = rows::rows(ui, r.list, s, &look.chrome);
             f.clear_all = toolbar::footer(ui, r.footer, s);
+            if !r.shows_preview() {
+                return;
+            }
             let grid = grid.filter(|_| s.preview().term().is_some());
             let empty = s
                 .preview()
@@ -198,8 +212,6 @@ pub(crate) fn draw(
 
 #[cfg(test)]
 mod tests {
-    use egui::vec2;
-
     use super::*;
 
     fn window(w: f32, h: f32) -> Rect {

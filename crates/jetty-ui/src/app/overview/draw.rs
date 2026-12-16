@@ -86,6 +86,7 @@ impl ClientApp {
         let preedit = self.ime.preedit_in(ImeTarget::OverviewSearch);
         let Some(ov) = &mut self.overview else { return };
         ov.set_lines(rows, rects.list.width());
+        ov.set_preview_drawn(rects.shows_preview());
         let f = frame::draw(
             &self.ctx,
             ov,

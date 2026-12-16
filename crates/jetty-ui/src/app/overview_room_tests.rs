@@ -2,16 +2,17 @@
 //! row, the preview's heading or the search box has for it, elided with `…`,
 //! or is not drawn where not even the `…` fits.
 
-use egui::{FullOutput, Rect, Shape, vec2};
+use egui::{FullOutput, Key, Modifiers, Rect, Shape, vec2};
 use jetty_config::RowLayout;
 use jetty_protocol::{AttentionView, BranchView, ContextView, StatusView, WireChars, WirePath};
 
 use super::ClientApp;
 use super::overview_tests::{jetty_view, with_two_cards};
 use super::overview_toolbar_tests::{dressed, layout, settled_in};
-use super::test_support::{term, window};
+use super::test_support::{FrameIn, callback_rects, term, window};
 use crate::overview::toolbar_layout::parts;
-use crate::overview::{GroupBy, Row};
+use crate::overview::{GroupBy, KeyboardAt, Row};
+use crate::test_events::press_with;
 
 /// A text the Overview drew.
 #[derive(Debug)]
@@ -29,6 +30,15 @@ impl Drawn {
     }
 }
 
+/// Where the scrim over the window is among `out`'s shapes: the Overview's are
+/// the ones after it.
+fn scrim(app: &ClientApp, out: &FullOutput) -> usize {
+    out.shapes
+        .iter()
+        .position(|c| matches!(&c.shape, Shape::Rect(r) if r.fill == app.chrome.scrim))
+        .expect("the scrim")
+}
+
 /// Every text the Overview drew in `out`: what comes after the scrim over the
 /// window, less what is clipped away whole.
 fn overview_texts(app: &ClientApp, out: &FullOutput) -> Vec<Drawn> {
@@ -44,16 +54,29 @@ fn overview_texts(app: &ClientApp, out: &FullOutput) -> Vec<Drawn> {
             _ => {}
         }
     }
-    let scrim = out
-        .shapes
-        .iter()
-        .position(|c| matches!(&c.shape, Shape::Rect(r) if r.fill == app.chrome.scrim))
-        .expect("the scrim");
     let mut all = Vec::new();
-    for c in &out.shapes[scrim..] {
+    for c in &out.shapes[scrim(app, out)..] {
         walk(&c.shape, c.clip_rect, &mut all);
     }
     all.retain(|t| t.seen().is_positive());
+    all
+}
+
+/// Every rect drawn on the Overview's sheet in `out`, filled or outlined, as far
+/// as its clip rect shows it; the sheet's shadow is left out.
+fn overview_rects(app: &ClientApp, out: &FullOutput) -> Vec<Rect> {
+    fn walk(s: &Shape, clip: Rect, all: &mut Vec<Rect>) {
+        match s {
+            Shape::Vec(v) => v.iter().for_each(|s| walk(s, clip, all)),
+            Shape::Rect(r) if r.blur_width == 0.0 => all.push(r.rect.intersect(clip)),
+            _ => {}
+        }
+    }
+    let mut all = Vec::new();
+    for c in &out.shapes[scrim(app, out) + 1..] {
+        walk(&c.shape, c.clip_rect, &mut all);
+    }
+    all.retain(Rect::is_positive);
     all
 }
 
@@ -77,13 +100,8 @@ fn with_a_full_row(title: &str) -> ClientApp {
     full_row_in(title, None)
 }
 
-/// [`with_a_full_row`] with each terminal in a worktree of its own, so that the
-/// workspace grouping lists them under it, a step further in.
-fn with_a_full_row_in_a_worktree(title: &str) -> ClientApp {
-    full_row_in(title, Some(["/src/other", "/src/jetty"]))
-}
-
-/// [`with_a_full_row`], terminals 1 and 2 in `worktrees`.
+/// [`with_a_full_row`], terminals 1 and 2 in `worktrees`: in two, the workspace
+/// grouping lists each under its own, a step further in.
 fn full_row_in(title: &str, worktrees: Option<[&str; 2]>) -> ClientApp {
     let mut app = dressed(with_two_cards());
     let mut view = jetty_view(&app);
@@ -183,21 +201,17 @@ fn narrow_windows() -> impl Iterator<Item = (u16, Rect)> {
 
 #[test]
 fn a_narrow_row_keeps_room_for_its_title() {
-    let fixtures: [(&str, fn(&str) -> ClientApp); 2] = [
-        ("flat", with_a_full_row),
-        ("by worktree", with_a_full_row_in_a_worktree),
-    ];
-    for (how, open) in fixtures {
-        let mut short = open("zsh");
-        let mut long = open("cargo test --workspace");
+    for worktrees in [None, Some(["/src/other", "/src/jetty"])] {
+        let mut short = full_row_in("zsh", worktrees);
+        let mut long = full_row_in("cargo test --workspace", worktrees);
         for (w, screen) in narrow_windows() {
             let row = full_row(&mut short, screen);
-            let case = format!("{w} wide, {how}: {row:?}");
+            let case = format!("{w} wide, {worktrees:?}: {row:?}");
             assert_eq!(row[0], "zsh", "{case}");
             assert!(row[1].starts_with("New") || row.len() == 3, "{case}");
 
             let row = full_row(&mut long, screen);
-            let case = format!("{w} wide, {how}: {row:?}");
+            let case = format!("{w} wide, {worktrees:?}: {row:?}");
             // Beside the branch or without it, some of the title reads.
             let title = row[0].trim_end_matches('\u{2026}');
             assert!(
@@ -249,9 +263,19 @@ fn no_text_of_the_overview_leaves_the_sheet() {
                 (Row::Workspace { .. } | Row::QuietHeader { .. }, None) => true,
                 _ => false,
             });
-            for w in [1280.0, 800.0, 460.0, 300.0, 240.0] {
-                let case = format!("{w} wide, {group:?}, previewed: {previewed:?}");
-                let screen = window(w, 800.0);
+            for (w, h) in [
+                (1280.0, 800.0),
+                (800.0, 800.0),
+                (500.0, 800.0),
+                (460.0, 800.0),
+                (400.0, 800.0),
+                (300.0, 800.0),
+                (240.0, 800.0),
+                (1280.0, 160.0),
+                (800.0, 200.0),
+            ] {
+                let case = format!("{w}x{h}, {group:?}, previewed: {previewed:?}");
+                let screen = window(w, h);
                 let out = settled_in(&mut app, screen);
                 assert_eq!(app.previewed(), previewed, "{case}");
                 let r = layout(&app, screen);
@@ -259,13 +283,25 @@ fn no_text_of_the_overview_leaves_the_sheet() {
                 for t in &texts {
                     assert!(r.sheet.contains_rect(t.seen()), "{case}: {t:?}");
                 }
+                for rect in overview_rects(&app, &out) {
+                    assert!(r.sheet.contains_rect(rect), "{case}: {rect:?}");
+                }
+                let grids = callback_rects(&out)
+                    .into_iter()
+                    .filter(|g| r.preview.contains_rect(*g));
+                let previews = usize::from(previewed.is_some() && w >= 500.0 && h >= 800.0);
+                assert_eq!(grids.count(), previews, "{case}");
                 // The heading starts where the preview does, above it.
                 let heading = texts.iter().find(|t| {
                     (t.rect.left() - r.preview.left()).abs() < 0.1
                         && t.rect.center().y < r.preview.top()
                         && t.rect.top() > r.toolbar.bottom()
                 });
-                assert_eq!(heading.is_some(), w >= 460.0, "{case}: {heading:?}");
+                assert_eq!(
+                    heading.is_some(),
+                    w >= 500.0 && h >= 800.0,
+                    "{case}: {heading:?}"
+                );
                 if let Some(h) = heading {
                     assert!(h.rect.right() <= r.preview.right(), "{case}: {h:?}");
                 }
@@ -282,4 +318,49 @@ fn no_text_of_the_overview_leaves_the_sheet() {
             }
         }
     }
+}
+
+#[test]
+fn the_keys_never_go_to_a_preview_that_is_not_drawn() {
+    let mut app = with_a_full_row("zsh");
+    select(
+        &mut app,
+        |r| matches!(r, Row::Terminal { id, .. } if *id == term(2)),
+    );
+    let (wide, narrow) = (window(1280.0, 800.0), window(400.0, 800.0));
+    // Ctrl+Tab, then Ctrl+Shift+Tab, from the list.
+    let step = |app: &mut ClientApp, screen, mods| {
+        let tab = vec![press_with(Key::Tab, Modifiers::CTRL | mods)];
+        app.frame(FrameIn::new(tab).screen(screen).after(0.1));
+        app.overview.as_ref().expect("open").keyboard()
+    };
+    for (mods, in_wide, in_narrow) in [
+        (
+            Modifiers::NONE,
+            [KeyboardAt::Toolbar, KeyboardAt::Preview, KeyboardAt::List],
+            [KeyboardAt::Toolbar, KeyboardAt::List, KeyboardAt::Toolbar],
+        ),
+        (
+            Modifiers::SHIFT,
+            [KeyboardAt::Preview, KeyboardAt::Toolbar, KeyboardAt::List],
+            [KeyboardAt::Toolbar, KeyboardAt::List, KeyboardAt::Toolbar],
+        ),
+    ] {
+        settled_in(&mut app, wide);
+        let now = [(); 3].map(|()| step(&mut app, wide, mods));
+        assert_eq!(now, in_wide, "{mods:?}");
+        settled_in(&mut app, narrow);
+        let now = [(); 3].map(|()| step(&mut app, narrow, mods));
+        assert_eq!(now, in_narrow, "{mods:?}");
+        // Back to the list.
+        step(&mut app, narrow, mods);
+    }
+
+    // A window that gets too narrow takes the keys from its preview.
+    settled_in(&mut app, wide);
+    step(&mut app, wide, Modifiers::SHIFT);
+    let at = |app: &ClientApp| app.overview.as_ref().expect("open").keyboard();
+    assert_eq!(at(&app), KeyboardAt::Preview);
+    settled_in(&mut app, narrow);
+    assert_eq!(at(&app), KeyboardAt::List);
 }

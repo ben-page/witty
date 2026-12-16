@@ -46,6 +46,8 @@ pub(crate) struct OverviewState {
     list: ListState,
     /// Where the keys go.
     keyboard: KeyboardAt,
+    /// The window has room for the preview: the keys go there only then.
+    preview_drawn: bool,
     /// The toolbar's item the keys go to while the toolbar has them.
     toolbar: ToolbarItem,
     /// The previewed terminal, its screen, and the keys typed into it.
@@ -100,6 +102,7 @@ impl OverviewState {
             list: ListState::new(list, focus),
             field,
             keyboard: KeyboardAt::List,
+            preview_drawn: true,
             toolbar: ToolbarItem::Search,
             preview: PreviewState::new(focus),
             dialog: None,
@@ -157,6 +160,28 @@ impl OverviewState {
     /// follow the list's selection or close a menu.
     pub(super) fn move_keyboard(&mut self, to: KeyboardAt) {
         self.keyboard = to;
+    }
+
+    /// Moves the keys to the next part in Ctrl+Tab's order, or the previous one
+    /// with `back`, past a preview that is not drawn.
+    pub(super) fn cycle_keyboard(&mut self, back: bool) {
+        let step = |at: KeyboardAt| if back { at.prev() } else { at.next() };
+        let to = step(self.keyboard);
+        self.move_keyboard(if to == KeyboardAt::Preview && !self.preview_drawn {
+            step(to)
+        } else {
+            to
+        });
+    }
+
+    /// Whether the window has room for the preview, set before each draw. Keys
+    /// in a preview that is no longer drawn go to the list: they would be typed
+    /// into a terminal that does not show.
+    pub(crate) fn set_preview_drawn(&mut self, drawn: bool) {
+        self.preview_drawn = drawn;
+        if !drawn && self.keyboard == KeyboardAt::Preview {
+            self.move_keyboard(KeyboardAt::List);
+        }
     }
 
     /// The toolbar's item the keys go to while the toolbar has them.

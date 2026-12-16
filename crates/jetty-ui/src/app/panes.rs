@@ -129,7 +129,9 @@ impl ClientApp {
                 res.remove(key);
             }
             let current = res.prepare_until_current(|res| {
-                if let Some((_, grid)) = overview {
+                if let Some((rects, grid)) = overview
+                    && rects.shows_preview()
+                {
                     self.prepare_overview(res, rs, grid);
                 }
                 for i in 0..self.mirror.pane_count() {

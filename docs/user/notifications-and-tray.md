@@ -50,7 +50,8 @@ without one.
   only when there is one.
 - The **preview** shows the selected terminal live. Move the keyboard into it (Ctrl+Tab cycles the list, the toolbar and
   the preview) and what you type goes to that terminal. The preview draws the terminal at its own size, cropped to
-  the box if it is larger (with the keys in it, the view follows the cursor sideways), and never resizes it: looking at a terminal does not change what its program sees. Open the
+  the box if it is larger (with the keys in it, the view follows the cursor sideways), and never resizes it: looking at a terminal does not change what its program sees. A
+  window too narrow for a preview shows none, and Ctrl+Tab skips it. Open the
   terminal in its own window to see all of it. Ctrl+Shift+O and Paste keep their meaning inside it.
 - **Dwell to mark seen:** a terminal in the preview is marked seen (clearing Done, Failed or New output) after the
   window has shown it for about a second, or as soon as you type into it. Moving the selection past a row does not mark

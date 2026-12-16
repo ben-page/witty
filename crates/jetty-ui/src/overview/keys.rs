@@ -1,4 +1,5 @@
-//! The overlay's keys: Ctrl+Tab cycles the keyboard (list, toolbar, preview)
+//! The overlay's keys: Ctrl+Tab cycles the keyboard (list, toolbar, and the
+//! preview where the window has room for it)
 //! and Ctrl+F goes to the search box from the list or toolbar. In the list
 //! the arrows, page keys, Home and End select, Left and Right fold, Enter
 //! opens (Shift: in a new window), Delete closes the row's terminal and Ctrl+Enter or the Menu
@@ -78,12 +79,7 @@ impl OverviewState {
             && modifiers.ctrl
             && !modifiers.alt
         {
-            let at = self.keyboard();
-            self.move_keyboard(if modifiers.shift {
-                at.prev()
-            } else {
-                at.next()
-            });
+            self.cycle_keyboard(modifiers.shift);
             self.close_menu();
             return;
         }
