@@ -10,7 +10,7 @@ use crossbeam_channel::Receiver;
 use jetty_core::TerminalId;
 
 use super::SharedTerm;
-use crate::TermEvent;
+use crate::{TermEvent, TermState};
 
 /// How a terminal's emulator behaves, as opposed to how its process starts.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -166,13 +166,13 @@ pub trait TerminalIo: Send + Sync {
     /// writer thread performs the (possibly blocking) write. Dropped silently
     /// if the terminal has ended.
     fn write(&self, bytes: Vec<u8>);
-    /// Resizes the emulator state and the PTY, in that order and atomically
-    /// with respect to the reader: output the program writes in response
-    /// (its SIGWINCH redraw) is always parsed at the new size.
+    /// Resizes `state` and the PTY, in that order. `state` is this terminal's own, locked by the caller for
+    /// the whole call, so the program's redraw (its SIGWINCH reply) is parsed at the new size. An
+    /// implementation must not lock the terminal itself: the caller holds the lock.
     ///
     /// # Errors
     /// The PTY resize failed.
-    fn resize(&self, cols: u16, rows: u16) -> Result<(), PtyError>;
+    fn resize(&self, state: &mut TermState, cols: u16, rows: u16) -> Result<(), PtyError>;
     /// True when the shell itself (not a child it launched) owns the
     /// foreground process group of the terminal.
     fn foreground_is_shell(&self) -> bool;

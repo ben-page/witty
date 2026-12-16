@@ -181,7 +181,9 @@ fn exited_is_reported_once_after_the_last_event() {
 #[test]
 fn resize_changes_the_state_and_later_output_is_parsed_at_the_new_size() {
     let (_spawner, h, script) = scripted();
-    h.io.resize(10, 3).expect("resize");
+    h.io.shared()
+        .with(|s| h.io.resize(s, 10, 3))
+        .expect("resize");
     assert_eq!(script.shared().with(|s| s.size()), (10, 3));
     // Four lines on three rows: the first scrolls off.
     script.output(b"one\r\ntwo\r\nthree\r\nfour");

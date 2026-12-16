@@ -131,7 +131,7 @@ fn an_adopted_pty_reads_writes_and_resizes() {
         screen(&*io).matches("ping").count() == 2
     });
 
-    io.resize(100, 30).expect("resize");
+    io.shared().with(|s| io.resize(s, 100, 30)).expect("resize");
     assert_eq!(pty_size(master.as_fd()).expect("size"), (100, 30));
     assert_eq!(io.shared().with(|s| s.size()), (100, 30));
 

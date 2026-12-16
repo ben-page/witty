@@ -23,6 +23,7 @@ use jetty_protocol::{
 };
 use jetty_pty::testing::ScriptedSpawner;
 use jetty_server::{ExitWaits, ServerConfig, ServerError};
+use jetty_term::TermState;
 use jetty_term::ports::{
     PtyError, SharedTerm, SpawnSpec, TerminalIo, TerminalSink, TerminalSpawner,
 };
@@ -64,7 +65,7 @@ impl TerminalIo for PanickingIo {
     fn write(&self, bytes: Vec<u8>) {
         self.inner.write(bytes);
     }
-    fn resize(&self, _cols: u16, _rows: u16) -> Result<(), PtyError> {
+    fn resize(&self, _state: &mut TermState, _cols: u16, _rows: u16) -> Result<(), PtyError> {
         panic!("deliberate panic in resize");
     }
     fn foreground_is_shell(&self) -> bool {

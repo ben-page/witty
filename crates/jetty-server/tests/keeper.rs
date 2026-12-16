@@ -17,6 +17,7 @@ use jetty_core::TerminalId as CoreTerminalId;
 use jetty_protocol::{AttachTo, ClientMsg, CrashProtectionOffView, LaunchPlace, LaunchSpec};
 use jetty_pty::PtySpawner;
 use jetty_server::{ExitWaits, KeeperEvents, TakenOrphans, TerminalKeeper};
+use jetty_term::TermState;
 use jetty_term::ports::{
     PtyError, SharedTerm, SpawnSpec, TerminalIo, TerminalSink, TerminalSpawner,
 };
@@ -111,8 +112,8 @@ impl TerminalIo for KillLoggingIo {
     fn write(&self, bytes: Vec<u8>) {
         self.inner.write(bytes);
     }
-    fn resize(&self, cols: u16, rows: u16) -> Result<(), PtyError> {
-        self.inner.resize(cols, rows)
+    fn resize(&self, state: &mut TermState, cols: u16, rows: u16) -> Result<(), PtyError> {
+        self.inner.resize(state, cols, rows)
     }
     fn foreground_is_shell(&self) -> bool {
         self.inner.foreground_is_shell()

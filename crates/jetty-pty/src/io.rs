@@ -408,18 +408,15 @@ impl TerminalIo for TerminalHandle {
                 || self.pending_reply.load(Ordering::Acquire) > 0)
     }
 
-    fn resize(&self, cols: u16, rows: u16) -> Result<(), PtyError> {
-        // The emulator is resized first, and its lock is held until the PTY
-        // is resized too: the program redraws on SIGWINCH, and the reader
-        // cannot parse that redraw until the lock is released, by which time
-        // the emulator already has the new size. (Resizing the PTY first
-        // would let the redraw be parsed at the old size and garble the
-        // screen.)
-        self.state.with(|state| {
-            state.resize(cols, rows);
-            set_pty_size(self.master.as_fd(), cols, rows)
-                .map_err(|e| io_err(self.id, "resize pty", e))
-        })
+    fn resize(&self, state: &mut TermState, cols: u16, rows: u16) -> Result<(), PtyError> {
+        // The emulator is resized first, and the caller holds its lock until
+        // the PTY is resized too: the program redraws on SIGWINCH, and the
+        // reader cannot parse that redraw until the lock is released, by
+        // which time the emulator already has the new size. (Resizing the
+        // PTY first would let the redraw be parsed at the old size and
+        // garble the screen.)
+        state.resize(cols, rows);
+        set_pty_size(self.master.as_fd(), cols, rows).map_err(|e| io_err(self.id, "resize pty", e))
     }
 
     fn foreground_is_shell(&self) -> bool {

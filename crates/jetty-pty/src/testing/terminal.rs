@@ -408,8 +408,8 @@ impl TerminalIo for ScriptedTerminal {
         }
     }
 
-    fn resize(&self, cols: u16, rows: u16) -> Result<(), PtyError> {
-        self.0.0.feeder.state.with(|s| s.resize(cols, rows));
+    fn resize(&self, state: &mut TermState, cols: u16, rows: u16) -> Result<(), PtyError> {
+        state.resize(cols, rows);
         Ok(())
     }
 

@@ -258,7 +258,9 @@ fn damaged_is_coalesced() {
 fn resize_reaches_pty_and_state() {
     // The program reports the PTY size after the resize landed.
     let h = start_sized(&["sh", "-c", "read x; stty size"], 80, 24);
-    h.io.resize(100, 30).expect("resize");
+    h.io.shared()
+        .with(|s| h.io.resize(s, 100, 30))
+        .expect("resize");
     h.io.write(b"\n".to_vec());
     wait_until("PTY size reported", Duration::from_secs(2), || {
         screen(&*h.io).contains("30 100")

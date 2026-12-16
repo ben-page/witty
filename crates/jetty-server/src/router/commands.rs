@@ -466,7 +466,7 @@ impl Router {
     /// of any other terminal is dropped.
     fn resize(&mut self, w: WindowId, t: TerminalId, cols: u16, rows: u16) {
         let done = self.guarded(w, t, "resize", |h| {
-            if let Err(e) = h.resize(cols, rows) {
+            if let Err(e) = h.shared().with(|s| h.resize(s, cols, rows)) {
                 tracing::warn!(terminal = t.get(), error = %e, "resize failed");
             }
         });

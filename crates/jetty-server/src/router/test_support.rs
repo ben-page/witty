@@ -64,7 +64,7 @@ impl TerminalIo for KillCounting {
         &self.state
     }
     fn write(&self, _bytes: Vec<u8>) {}
-    fn resize(&self, _cols: u16, _rows: u16) -> Result<(), PtyError> {
+    fn resize(&self, _state: &mut TermState, _cols: u16, _rows: u16) -> Result<(), PtyError> {
         Ok(())
     }
     fn foreground_is_shell(&self) -> bool {

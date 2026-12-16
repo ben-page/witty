@@ -81,7 +81,8 @@ enum Keeping {
 
 /// Every terminal the router holds, and what it keeps per terminal.
 pub(super) struct Terminals {
-    terms: HashMap<TerminalId, Box<dyn TerminalIo>>,
+    /// Shared, so an op can hold a `Weak` one; `leave_to_keeper` says why that is safe.
+    terms: HashMap<TerminalId, Arc<dyn TerminalIo>>,
     spawner: Arc<dyn TerminalSpawner>,
     /// Holds a copy of every terminal's master, so its program outlives a crash.
     keeper: Arc<dyn TerminalKeeper>,
@@ -421,7 +422,7 @@ impl Terminals {
                 }
             }
         }
-        self.terms.insert(id, handle);
+        self.terms.insert(id, Arc::from(handle));
     }
 
     /// Starts `spec` for terminal `id`; if that fails in a folder that is not
@@ -495,7 +496,9 @@ impl Terminals {
     /// its exit closes this server's copies of each PTY, the keeper's copies
     /// keep the programs running, and the server it starts takes them over.
     /// The orphans not yet taken over are dropped: the keeper still holds
-    /// them. How many terminals were left.
+    /// them. A handle is an `Arc`, and forgetting the router's copy leaves its count at one or more for good:
+    /// a `Weak` upgraded elsewhere only adds a copy and drops back to that one, so no copy is ever the last
+    /// and no handle's drop kills its program. How many terminals were left.
     pub(super) fn leave_to_keeper(&mut self) -> usize {
         let left = self.terms.len();
         for (_, handle) in self.terms.drain() {
@@ -607,7 +610,7 @@ impl Terminals {
 impl Terminals {
     /// Holds `io` as terminal `t`, as a spawn would.
     pub(super) fn insert(&mut self, t: TerminalId, io: Box<dyn TerminalIo>) {
-        self.terms.insert(t, io);
+        self.terms.insert(t, Arc::from(io));
     }
 
     /// How many terminals the router holds.
