@@ -501,6 +501,8 @@ pub struct TestClient {
     pub closed: Option<Vec<SessionView>>,
     /// Notices received.
     pub notices: Vec<String>,
+    /// `Placed` messages, in order.
+    pub placed: Vec<ServerMsg>,
     /// The latest selected text.
     pub selected: Option<String>,
     /// `Span` answers as `(request, range)`, in order.
@@ -596,6 +598,7 @@ impl TestClient {
             workspace: None,
             closed: None,
             notices: Vec::new(),
+            placed: Vec::new(),
             selected: None,
             spans: Vec::new(),
             searches: Vec::new(),
@@ -699,6 +702,7 @@ impl TestClient {
             ServerMsg::Workspace(w) => self.workspace = Some(w.clone()),
             ServerMsg::ClosedSessions(s) => self.closed = Some(s.to_vec()),
             ServerMsg::Notice { text } => self.notices.push(text.to_string()),
+            ServerMsg::Placed { .. } => self.placed.push(msg.clone()),
             ServerMsg::SelectedText { text } => self.selected = Some(text.to_string()),
             ServerMsg::Span { request, range, .. } => self.spans.push((*request, *range)),
             ServerMsg::SearchResult {

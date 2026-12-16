@@ -362,6 +362,9 @@ impl ClientApp {
             Some(d.preview())
         });
         self.settings_shown(shown);
+        if !self.settings.get().workspaces.auto_per_repo {
+            self.toasts.withdraw_offer();
+        }
         tracing::info!("settings reloaded");
     }
 

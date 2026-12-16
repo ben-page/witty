@@ -437,7 +437,8 @@ impl Outbox {
             | ServerMsg::Relaunch { .. }
             | ServerMsg::UpgradeAborted { .. }
             | ServerMsg::Exiting
-            | ServerMsg::CloseAsks { .. }) => {
+            | ServerMsg::CloseAsks { .. }
+            | ServerMsg::Placed { .. }) => {
                 drop(slot);
                 return self.latest.count(|| queued_size(&other))
                     && self.tx.send(Outgoing::Msg(other)).is_ok();

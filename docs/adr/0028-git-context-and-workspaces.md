@@ -1,6 +1,6 @@
 # 0028. Git context from the git CLI on a context thread; free-form workspaces placed by repo
 
-- Status: Accepted; superseded in part by 0042 (live config); superseded in part by 0044 (workspace names and repo adoption); revised 2026-12-10 (#370); revised 2026-12-14 (#281, #92); revised 2026-12-14 (#606, #610, #608); revised 2026-12-15 (#656); revised 2026-12-16 (#651, #95, #96)
+- Status: Accepted; superseded in part by 0042 (live config); superseded in part by 0044 (workspace names and repo adoption); revised 2026-12-10 (#370); revised 2026-12-14 (#281, #92); revised 2026-12-14 (#606, #610, #608); revised 2026-12-15 (#656); revised 2026-12-16 (#651, #95, #96); revised 2026-12-16 (#183, #98)
 - Date: 2026-12-07
 - Deciders: owner, Claude session
 
@@ -153,8 +153,15 @@ on 2026-12-07.
   | Destination | Window mode `window` | Window mode `switcher` |
   |---|---|---|
   | shown in this window | stays here | stays here |
-  | shown in another window | goes there; this window shows "Moved to *name*, open in another window." | same |
-  | detached or new | the server sends `OpenWindow` | auto placement and the toast's move switch this window to it; a move picked from a menu leaves it detached |
+  | shown in another window | goes there, and this window is told | same |
+  | detached or new | the server sends `OpenWindow` | auto placement and the toast's move switch this window to it; a move picked from a menu leaves it detached, and this window is told |
+
+  "Told" is `ServerMsg::Placed`, sent when what a window moved or opened is not in it and no window opens for it. The
+  window shows it as an 8 s toast with a **Go to Workspace** button, which sends `RaiseWorkspace`: that switches this
+  window, raises the other one or opens one, as each case needs. A tab that auto placement put in another window's
+  workspace is said to have opened there, not to have moved. The offer (below) and this message each have a slot, so
+  one never hides the other; a newer one of its kind replaces an older one. While a dialog is open neither is drawn and
+  their time stands still.
 
 - **Auto placement waits for the repo (D7).** With auto workspace per repo on, a new tab or reopened session whose
   folder's repo is not known is created when the lookup answers, or after `Intervals::placement_wait` (250 ms) in the
@@ -423,3 +430,13 @@ on 2026-12-07.
   had already left (#95). The text on detached workspaces was no longer true: the router looks at the terminals no
   window shows every 2 s (#96). The cost: a known folder with no canonical path is now resolved before its `HEAD` is
   read, so on a dead mount it costs a deadline of its own, where the stuck `HEAD` read took the whole mount before.
+
+- 2026-12-16 (#183, #98): in Decision, "Where a moved or newly placed terminal goes (D6)", the last two rows of the
+  table, and the paragraph under it is new. Replaced:
+
+  > | shown in another window | goes there; this window shows "Moved to *name*, open in another window." | same |
+  > | detached or new | the server sends `OpenWindow` | auto placement and the toast's move switch this window to it; a move picked from a menu leaves it detached |
+
+  Why: a tab moved to a workspace no window shows vanished from its window without a word, and the notice for one
+  another window shows had no button to go there. A toast, not the notice line: the line takes no clicks by design, and
+  keeps only its newest text.

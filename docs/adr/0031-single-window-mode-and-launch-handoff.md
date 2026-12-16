@@ -1,6 +1,6 @@
 # 0031. Single window mode and the launch handoff
 
-- Status: Accepted (2026-12-09, the owner approved single window mode in the UI feedback round); revised 2026-12-15 (#644), 2026-12-16 (#185)
+- Status: Accepted (2026-12-09, the owner approved single window mode in the UI feedback round); revised 2026-12-15 (#644), 2026-12-16 (#185, #183)
 - Date: 2026-12-09
 - Deciders: owner, Claude session
 
@@ -21,11 +21,12 @@ append-only and versioned (ADR-0012, ADR-0029).
   `WindowMode::switches()` is true for it as for `Switcher`.
 - **Every open goes to the window instead.** New Window starts a new workspace in this window; opening a detached
   workspace shows it here; Move Tab to New Window, and a tab dropped outside every window, move the tab to a new
-  detached workspace and the window stays where it is; `new_terminal = "window"` opens tabs. New Window, Open in New
-  Window and Move Tab to New Window are left out of the menus, the row menus and the palette.
+  detached workspace, and the window stays where it is and says where the tab went, with a button that goes there
+  (ADR-0028, D6); `new_terminal = "window"` opens tabs. New Window, Open in New Window and Move Tab to New Window are
+  left out of the menus, the row menus and the palette.
 - **The server's `open_window` is the one place it sends `OpenWindow`**, so the rule holds for every path. A window in
-  single window mode is told nothing (the workspace stays detached). From the tray, when the window used most recently
-  is in single window mode, it shows the workspace in place and is raised; otherwise the tray opens one.
+  single window mode gets `Placed` instead (the workspace stays detached). From the tray, when the window used most
+  recently is in single window mode, it shows the workspace in place and is raised; otherwise the tray opens one.
 - **Only a window in single window mode is switched, by its own word.** The window used most recently decides, whatever
   another window's mode is (`Connections::single_window_target`). One that has not sent its `ClientPrefs` yet takes a
   launch's handoff, since the launch read `single` from the settings, but not the tray's open. A window that attached
@@ -90,3 +91,14 @@ append-only and versioned (ADR-0012, ADR-0029).
   Added: the item "Only a window in single window mode is switched, by its own word". Why: while the mode is changed
   live, the window used most recently could be back in window mode and still be switched, because another window had not
   said so yet.
+- 2026-12-16 (#183). Decision, "Every open goes to the window instead", replaced:
+
+  > Move Tab to New Window, and a tab dropped outside every window, move the tab to a new
+  > detached workspace and the window stays where it is;
+
+  and the item on `open_window`, replaced:
+
+  > A window in
+  > single window mode is told nothing (the workspace stays detached).
+
+  Why: the tab vanished from the window without a word.

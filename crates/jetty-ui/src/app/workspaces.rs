@@ -9,8 +9,6 @@ use jetty_protocol::{
     WorkspaceTarget, WorkspaceView,
 };
 
-use std::time::Instant;
-
 use jetty_config::{NewTerminal, Settings};
 
 use crate::WindowTarget;
@@ -59,7 +57,7 @@ fn new_terminal_target(
 #[derive(Default)]
 pub(super) struct WorkspacesUi {
     /// Every workspace, as the server last listed them.
-    list: Vec<WorkspaceSummary>,
+    pub(super) list: Vec<WorkspaceSummary>,
     /// `list` as the switcher, menus and palette show it; recomputed when
     /// the list or this window's workspace changes.
     pub(super) switcher: Vec<SwitcherEntry>,
@@ -113,6 +111,7 @@ impl ClientApp {
     /// Takes the server's workspace list.
     pub(super) fn set_workspaces(&mut self, list: Vec<WorkspaceSummary>) {
         self.workspaces.list = list;
+        self.toasts.workspaces_listed(&self.workspaces.list);
         if let Some(ov) = &mut self.overview {
             ov.set_homes(&self.workspaces.list);
         }
@@ -129,62 +128,6 @@ impl ClientApp {
     pub(super) fn refresh_switcher(&mut self) {
         let current = self.mirror.workspace().map(|w| w.id);
         self.workspaces.switcher = switcher_entries(&self.workspaces.list, current);
-    }
-
-    /// Shows the offer to move `term` to its new repo's workspace (ignored
-    /// when auto workspace per repo is off here).
-    pub(super) fn offer_repo_move(&mut self, term: TerminalId, repo_name: String) {
-        let auto_on = self.settings.get().workspaces.auto_per_repo;
-        self.toasts.offer(term, repo_name, Instant::now(), auto_on);
-    }
-
-    /// Draws the toast over the panes' bottom right corner (it never
-    /// reflows the panes, and never covers a bar at the window's bottom)
-    /// from the copy cached when the offer arrived (nothing is
-    /// allocated here per frame), and asks for a repaint when it runs out
-    /// or is dismissed. While a dialog is open its widgets are disabled (no
-    /// focus, no clicks); tested in `app::dialogs`.
-    pub(super) fn draw_toast(&mut self) {
-        let now = Instant::now();
-        let Some(toast) = self.toasts.visible(now) else {
-            return;
-        };
-        let term = toast.term;
-        let mut move_it = false;
-        let mut close = false;
-        // A modal dialog blocks the rest of the window: the toast, drawn
-        // above it, takes no focus and no click while one is open.
-        let enabled = !self.dialog.is_open();
-        let panes = self.mirror.overlay_area(self.ctx.content_rect());
-        egui::Area::new(egui::Id::unique("jetty-repo-toast"))
-            .pivot(egui::Align2::RIGHT_BOTTOM)
-            .fixed_pos(panes.right_bottom() + egui::vec2(-12.0, -12.0))
-            .order(egui::Order::Foreground)
-            .show(&self.ctx, |ui| {
-                ui.add_enabled_ui(enabled, |ui| {
-                    egui::Frame::popup(ui.style()).show(ui, |ui| {
-                        ui.horizontal(|ui| {
-                            ui.label(toast.text.as_str());
-                            move_it = ui.button(toast.button.as_str()).clicked();
-                            close = ui.small_button("\u{d7}").clicked();
-                        });
-                    });
-                });
-            });
-        if move_it {
-            self.send(ClientMsg::MoveTerminalToWorkspace {
-                term,
-                to: WorkspaceTarget::Repo,
-            });
-        }
-        if move_it || close {
-            self.toasts.dismiss();
-            // Without a repaint the dismissed toast stays drawn until the
-            // next event.
-            self.ctx.request_repaint();
-        } else if let Some(left) = self.toasts.remaining(now) {
-            self.ctx.request_repaint_after(left);
-        }
     }
 
     /// New Tab or New Tab with Profile under `new_terminal = "window"`: opens

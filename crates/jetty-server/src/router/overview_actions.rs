@@ -10,7 +10,7 @@
 use jetty_core::{Attention, Launch, SessionId, TerminalId, WindowId, WorkspaceId};
 use jetty_protocol::{
     AttentionView, ClientMsg, DesktopServicesView, MAX_DESKTOP_HINT, OverviewRequest, OverviewView,
-    ServerMsg, WireName, WireText, WireToken,
+    PlacedView, ServerMsg, WireName, WireText, WireToken,
 };
 
 use super::Router;
@@ -113,7 +113,8 @@ impl Router {
             Some(shown) => self
                 .connections
                 .send(shown, ServerMsg::raise(activation_token)),
-            None => self.deliver(w, ws, true, activation_token),
+            // Detached and followed: `deliver` never says what happened to it.
+            None => self.deliver(w, ws, true, PlacedView::Opened, activation_token),
         }
     }
 
@@ -136,7 +137,8 @@ impl Router {
             Some(shown) => self
                 .connections
                 .send(shown, ServerMsg::raise(activation_token)),
-            None => self.deliver(w, ws, true, activation_token),
+            // Detached and followed: `deliver` never says what happened to it.
+            None => self.deliver(w, ws, true, PlacedView::Opened, activation_token),
         }
     }
 
@@ -229,7 +231,8 @@ impl Router {
             return;
         };
         self.apply(fx);
-        self.deliver(w, ws, true, None);
+        // Detached and followed: `deliver` never says what happened to it.
+        self.deliver(w, ws, true, PlacedView::Opened, None);
     }
 
     /// The tray helper's report: stored for the Overview. A `hint` (already

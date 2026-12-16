@@ -12,13 +12,13 @@ use crate::router::Router;
 use crate::router::test_support::{RouterHarness, config};
 
 /// The tray helper's connection.
-const TRAY: u64 = 50;
+pub(super) const TRAY: u64 = 50;
 
 /// The launch whose handoff a test watches.
 const LAUNCH: u64 = 60;
 
 /// Asks for a new workspace.
-const NEW: AttachTo = AttachTo::NewWorkspace {
+pub(super) const NEW: AttachTo = AttachTo::NewWorkspace {
     cwd_from: None,
     name: None,
 };
@@ -32,12 +32,12 @@ fn handoff(request: HandoffRequest) -> AttachTo {
 }
 
 /// The workspace window `n` shows, if it shows one.
-fn shown(r: &Router, n: u64) -> Option<WorkspaceId> {
+pub(super) fn shown(r: &Router, n: u64) -> Option<WorkspaceId> {
     r.connections.workspace_of(n.into())
 }
 
 /// Window `n` says its mode, and auto workspace per repo off.
-fn says(h: &mut RouterHarness, n: u64, window_mode: WindowModeView) {
+pub(super) fn says(h: &mut RouterHarness, n: u64, window_mode: WindowModeView) {
     let prefs = ClientPrefs {
         window_mode,
         auto_workspace_per_repo: false,
@@ -46,13 +46,13 @@ fn says(h: &mut RouterHarness, n: u64, window_mode: WindowModeView) {
 }
 
 /// Window `n` gains focus `ms` after the start.
-fn focuses(h: &mut RouterHarness, n: u64, ms: u64) {
+pub(super) fn focuses(h: &mut RouterHarness, n: u64, ms: u64) {
     let focused = ClientMsg::WindowFocused { focused: true };
     h.from(n, focused, RouterHarness::at(ms));
 }
 
 /// A detached workspace, and its terminal.
-fn detached(h: &mut RouterHarness) -> (WorkspaceId, TerminalId) {
+pub(super) fn detached(h: &mut RouterHarness) -> (WorkspaceId, TerminalId) {
     const MAKER: u64 = 40;
     h.attach(MAKER, NEW);
     let ws = shown(&h.r, MAKER).expect("a workspace");
@@ -76,7 +76,7 @@ fn tray_reveals(h: &mut RouterHarness, t: TerminalId) -> Vec<ServerMsg> {
 }
 
 /// The workspaces `sent` asks a window to be opened for.
-fn opened(sent: &[ServerMsg]) -> Vec<WorkspaceId> {
+pub(super) fn opened(sent: &[ServerMsg]) -> Vec<WorkspaceId> {
     sent.iter()
         .filter_map(|m| match m {
             ServerMsg::OpenWindow { workspace } => Some((*workspace).into()),
@@ -85,7 +85,7 @@ fn opened(sent: &[ServerMsg]) -> Vec<WorkspaceId> {
         .collect()
 }
 
-fn raised(sent: &[ServerMsg]) -> bool {
+pub(super) fn raised(sent: &[ServerMsg]) -> bool {
     sent.iter().any(|m| matches!(m, ServerMsg::Raise { .. }))
 }
 

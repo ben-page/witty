@@ -285,8 +285,21 @@ Where a moved tab or pane ends up:
 | Destination | `window_mode = "window"` | `window_mode = "switcher"` |
 |---|---|---|
 | shown in this window | stays here | stays here |
-| shown in another window | goes there; this window says "Moved to *name*, open in another window." | same |
-| not shown, or new | a window opens for it | it waits in the switcher; for "Move to *repo* workspace" and auto placement, this window switches to it |
+| shown in another window | goes there, and this window says so | same |
+| not shown, or new | a window opens for it | it waits in the switcher, and this window says so; for "Move to *repo* workspace" and auto placement, this window switches to it |
+
+A window says where a tab or pane went in a message at the bottom right, for 8 seconds, with a **Go to Workspace**
+button and a close button:
+
+| What happened | Message |
+|---|---|
+| moved to a workspace no window shows | "Moved to *name*." |
+| moved to a workspace another window shows | "Moved to *name*, open in another window." |
+| a new or reopened tab went to its repository's workspace, which another window shows | "Opened in *name*, in another window." |
+
+Go to Workspace shows that workspace: in this window, in a new one in `"window"` mode, or by raising the window that
+has it. The message goes by itself once this window shows the workspace, or when the workspace ends. While a dialog is
+open it is hidden and its 8 seconds wait; a newer message replaces an older one.
 
 ## Ending a workspace
 
@@ -321,8 +334,8 @@ switcher, the menus and the Overview.
   New Window are not in the menus or the command palette. New Window's shortcut starts a new workspace in this window
   without asking for a name; Move
   Tab to New Window's does nothing. Opening a detached workspace shows it here, and a tab dragged out of the window
-  moves to a new workspace of its own. Where a moved tab or pane ends up follows the switcher column of the table above:
-  moved from a menu (Move Tab to Workspace, Move Pane to Workspace), it leaves the window where it is.
+  moves to a new workspace of its own, and the window says so. Where a moved tab or pane ends up follows the
+  switcher column of the table above: moved from a menu (Move Tab to Workspace, Move Pane to Workspace), it leaves the window where it is.
   `new_terminal = "window"` opens tabs. The tray's opens go to the window used most recently. Running `jetty` again
   (from the launcher, the taskbar or a shell) raises the window used most recently instead of opening another (a window
   showing only the Overview gets a workspace first); `jetty --new-workspace` also switches it to a new workspace, and

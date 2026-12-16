@@ -3,9 +3,10 @@
 use crate::{
     ActivityEntryView, CloseTarget, ConsentView, LinkView, MAX_ACTIVITY_ENTRIES,
     MAX_ACTIVITY_OUTPUT, MAX_ARG, MAX_ARGS, MAX_CLOSED_SESSIONS, MAX_NOTICE, MAX_SELECTED_TEXT,
-    MAX_VISIBLE_MATCHES, MAX_WORKSPACES, NotificationView, OverviewRequest, OverviewView, PosRange,
-    SearchOutcome, SessionView, TabId, TermUpdate, TerminalId, WireName, WirePath, WireText,
-    WireToken, WireVec, WireVersion, WorkspaceId, WorkspaceSummary, WorkspaceView,
+    MAX_VISIBLE_MATCHES, MAX_WORKSPACES, NotificationView, OverviewRequest, OverviewView,
+    PlacedView, PosRange, SearchOutcome, SessionView, TabId, TermUpdate, TerminalId, WireName,
+    WirePath, WireText, WireToken, WireVec, WireVersion, WorkspaceId, WorkspaceSummary,
+    WorkspaceView,
 };
 use serde::{Deserialize, Serialize};
 use std::borrow::Cow;
@@ -228,6 +229,19 @@ pub enum ServerMsg {
         own: bool,
         /// A program is running in the scratch terminal the close would end (it would leave the workspace no tab).
         scratch: bool,
+    },
+    /// What this window moved or opened is in a workspace it does not show, and no window opens for it. A move the
+    /// server refused sends only its notice. Added in `PROTO_VERSION` 34.
+    Placed {
+        /// The workspace it is in.
+        workspace: WorkspaceId,
+        /// That workspace's name (at most 256 chars). The window's list may lack the workspace: the list is cut at
+        /// [`MAX_WORKSPACES`].
+        name: WireName,
+        /// What happened to it.
+        what: PlacedView,
+        /// Another window shows the workspace; else no window does.
+        elsewhere: bool,
     },
 }
 

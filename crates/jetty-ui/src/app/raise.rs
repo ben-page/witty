@@ -47,7 +47,7 @@ pub(super) struct RaiseUi {
     /// Whether creating the session was tried (once per window).
     tried: bool,
     /// The toolkit's tokens, the token source when the session has none.
-    toolkit: ToolkitTokens,
+    pub(super) toolkit: ToolkitTokens,
     /// A `Raise` to carry out, the latest one winning.
     raise: Option<PendingRaise>,
     /// A `Reveal` or `RaiseWorkspace` waiting for its token.

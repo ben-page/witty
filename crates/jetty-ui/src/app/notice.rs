@@ -1,11 +1,13 @@
 //! The notice line and the resize-mode hint: a non-interactive overlay at the
-//! terminal area's bottom-left, so showing either never resizes the panes.
+//! terminal area's bottom-left, so showing either never resizes the panes. It
+//! goes above the toasts where the two would overlap: it takes no clicks, so it
+//! can move, and their buttons stay put.
 //! It draws from the `String` stored when the notice arrived and from the
 //! `&'static` hint, and allocates nothing per frame.
 
 use std::time::Instant;
 
-use egui::{Align2, Frame, Id, Rect, Ui, vec2};
+use egui::{Align2, Frame, Id, Rect, Ui, pos2};
 
 use jetty_protocol::CapError;
 
@@ -92,16 +94,30 @@ impl ClientApp {
             return None;
         };
         let area = self.mirror.overlay_area(self.ctx.content_rect());
-        let shown = egui::Area::new(Id::unique("jetty-notice"))
+        let id = Id::unique("jetty-notice");
+        let toasts = super::toasts::drawn_at(&self.ctx);
+        let over_toasts = |notice: Rect| toasts.filter(|t| notice.right() + MARGIN > t.left());
+        // By its width when last drawn; this frame's is checked below.
+        let lifted = self
+            .ctx
+            .memory(|m| m.area_rect(id))
+            .and_then(over_toasts)
+            .map(|t| t.top());
+        let bottom = lifted.unwrap_or(area.bottom()) - MARGIN;
+        let shown = egui::Area::new(id)
             .order(egui::Order::Foreground)
             .pivot(Align2::LEFT_BOTTOM)
-            .fixed_pos(area.left_bottom() + vec2(MARGIN, -MARGIN))
+            .fixed_pos(pos2(area.left() + MARGIN, bottom))
             .interactable(false)
             .show(ui.ctx(), |ui| {
                 ui.set_max_width(area.width() / 2.0);
                 Frame::popup(ui.style()).show(ui, |ui| ui.label(text));
             });
-        Some(shown.response.rect)
+        let rect = shown.response.rect;
+        if over_toasts(rect).is_some() != lifted.is_some() {
+            self.ctx.request_repaint();
+        }
+        Some(rect)
     }
 }
 

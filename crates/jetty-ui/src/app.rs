@@ -60,6 +60,7 @@
 //! it is next locked), `scratch` (the drop-down scratch terminal), `windows`
 //! (opening windows, dragging tabs between them), `workspaces` (the workspace
 //! list, workspace commands, renaming, and the preferences the server needs),
+//! `toasts` (the move offer and where a tab went, drawn at the panes' corner),
 //! `activity` (the activity panel beside agent terminals), `overview` (the
 //! Overview: a centred sheet over the whole dimmed window, or all of the
 //! window but its menu bar when it has no workspace), `empty_window` (a
@@ -200,6 +201,7 @@ mod tab_markers;
 mod test_gpu;
 #[cfg(test)]
 mod test_support;
+mod toasts;
 mod toolkit_tokens;
 mod upgrade;
 mod windows;
@@ -425,7 +427,7 @@ pub struct ClientApp {
     workspaces: workspaces::WorkspacesUi,
     /// The closes the server may still answer with a question.
     closes: close::Closes,
-    /// The "Move to repo workspace" toast.
+    /// The offer to move a terminal to its repo's workspace, and where a tab went.
     toasts: crate::toast::Toasts,
     /// The Overview overlay, while open.
     overview: Option<crate::overview::overlay::OverviewState>,

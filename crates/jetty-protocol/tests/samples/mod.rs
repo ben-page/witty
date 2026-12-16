@@ -16,7 +16,7 @@ use jetty_protocol::{
     KeyCode, KeyEvent, KeyKind, KeyName, LaunchCwd, LaunchPlace, LaunchSpec, LayoutNode,
     LayoutView, LinkTargetView, LinkView, Modes, MouseEvent, MouseKind, MouseMode,
     NotificationView, NotifySourceView, OccasionView, OverviewRequest, OverviewTab,
-    OverviewTerminal, OverviewView, OverviewWorkspace, PatternKind, Pos, PosRange, Run,
+    OverviewTerminal, OverviewView, OverviewWorkspace, PatternKind, PlacedView, Pos, PosRange, Run,
     ScratchView, ScreenView, SearchFrom, SearchOutcome, SearchQuery, ServerMsg, SessionId,
     SessionView, SpanKind, SplitDir, StatusView, Style, TabId, TabView, TermUpdate, TerminalId,
     TerminalView, UrgencyView, WindowId, WindowModeView, WireText, WorkspaceId, WorkspaceSummary,
@@ -1084,6 +1084,15 @@ pub fn server_msg() -> WireEnum<ServerMsg> {
                 scratch: true,
             },
         ),
+        m(
+            "Placed",
+            ServerMsg::Placed {
+                workspace: workspace_id(2),
+                name: jetty_protocol::WireName::cut("work"),
+                what: PlacedView::Opened,
+                elsewhere: true,
+            },
+        ),
     ];
     WireEnum {
         name: "ServerMsg",
@@ -1122,6 +1131,7 @@ pub fn server_msg() -> WireEnum<ServerMsg> {
             ("JettyMode", 31),
             ("Exiting", 32),
             ("CloseAsks", 33),
+            ("Placed", 34),
         ],
         samples,
         labels: labels!(
@@ -1161,6 +1171,7 @@ pub fn server_msg() -> WireEnum<ServerMsg> {
                 ServerMsg::JettyMode { .. } => "JettyMode",
                 ServerMsg::Exiting => "Exiting",
                 ServerMsg::CloseAsks { .. } => "CloseAsks",
+                ServerMsg::Placed { .. } => "Placed",
             ]
         ),
     }
@@ -1277,6 +1288,15 @@ wire_enum!(
     [
         ("Terminal", 0, CloseTarget::Terminal(..) => CloseTarget::Terminal(term(1))),
         ("Tabs", 1, CloseTarget::Tabs(..) => CloseTarget::Tabs([tab(4), tab(5)].into())),
+    ]
+);
+
+wire_enum!(
+    placed_view,
+    PlacedView,
+    [
+        ("Moved", 0, PlacedView::Moved => PlacedView::Moved),
+        ("Opened", 1, PlacedView::Opened => PlacedView::Opened),
     ]
 );
 

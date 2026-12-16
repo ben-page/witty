@@ -70,7 +70,7 @@ impl ClientApp {
     }
 
     /// One drawn pass, after [`Self::logic_frame`]: the keys, the chrome,
-    /// the panes, the dialogs, the terminal focus report, the toast, then
+    /// the panes, the dialogs, the terminal focus report, the toasts, then
     /// the frame's acknowledgements. The panes' renderer steps run only when
     /// `frame` has a render state.
     pub(super) fn ui_frame(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
@@ -97,7 +97,7 @@ impl ClientApp {
         self.dialogs();
         self.draw_upgrade_overlay();
         self.send_focus_reports();
-        self.draw_toast();
+        self.draw_toasts(frame_start);
         // A token for a reveal clicked or keyed in this frame is asked for now.
         self.reveal_tokens(frame);
         self.frame_done(frame_start);

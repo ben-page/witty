@@ -33,8 +33,8 @@ impl Router {
     /// or any from the Overview) into a new detached workspace and tells
     /// requester `w` to open a window for it ([`open_window`](Self::open_window));
     /// in single window mode nothing opens a second window, so the tab stays
-    /// there and `w` stays where it is (ADR-0031). Nothing happens when `tab`
-    /// is unknown or its workspace's only tab.
+    /// there, `w` stays where it is and is told so (ADR-0031). Nothing happens
+    /// when `tab` is unknown or its workspace's only tab.
     pub(super) fn move_tab_to_new_window(&mut self, w: WindowId, tab: TabId) {
         let Some(ws) = self.model.workspace_of_tab(tab) else {
             return;
@@ -53,8 +53,8 @@ impl Router {
     /// detached workspace (alone in its tab, the tab goes; from a split, it
     /// becomes the new workspace's only tab) and tells requester `w` to open
     /// a window for it ([`open_window`](Self::open_window)), in every window
-    /// mode but single, where it stays detached (ADR-0031). The scratch
-    /// terminal or its workspace's only terminal changes nothing.
+    /// mode but single, where it stays detached and `w` is told so (ADR-0031).
+    /// The scratch terminal or its workspace's only terminal changes nothing.
     pub(super) fn move_terminal_to_new_window(&mut self, w: WindowId, t: TerminalId) {
         if !self.terminals.contains(t) {
             return;

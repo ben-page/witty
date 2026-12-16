@@ -6,9 +6,10 @@
 //!
 //! Where a moved tab or terminal ends up for the user follows ADR-0028
 //! ([`Router::deliver`]): it stays in view when its destination is this
-//! window's, the window is told when another window shows it, and a detached
-//! destination opens in a new window (window mode) or, when asked to follow,
-//! replaces this window's workspace (switcher mode).
+//! window's, and a detached destination opens in a new window (window mode)
+//! or, when asked to follow, replaces this window's workspace (switcher
+//! mode). Otherwise it is out of the window's sight, and the window is told
+//! where it went (`ServerMsg::Placed`).
 //!
 //! Auto placement waits for the new tab's repo (ADR-0028): the tab is
 //! created when the context service answers a probe for its folder, or after
@@ -21,8 +22,8 @@ use jetty_core::{
     WorkspaceDest, WorkspaceId,
 };
 use jetty_protocol::{
-    AttachTo, ClientPrefs, LaunchSpec, MAX_WORKSPACES, ServerMsg, WindowModeView, WireName,
-    WirePath, WireToken, WireVec, WorkspaceSummary, WorkspaceTarget,
+    AttachTo, ClientPrefs, LaunchSpec, MAX_WORKSPACES, PlacedView, ServerMsg, WindowModeView,
+    WireName, WirePath, WireToken, WireVec, WorkspaceSummary, WorkspaceTarget,
 };
 
 use super::Router;
@@ -275,7 +276,7 @@ impl Router {
         // the workspace it was asked from stays there: if the window left
         // that workspace meanwhile, it is not pulled back (no jumps).
         if by_repo && !full && self.connections.shows(p.window).is_some() {
-            self.deliver(p.window, dest, true, None);
+            self.deliver(p.window, dest, true, PlacedView::Opened, None);
         }
     }
 
@@ -412,7 +413,7 @@ impl Router {
         // They may go out of view: note their folders now.
         self.observe_cwds(&terms);
         self.apply(fx);
-        self.deliver(w, to, follows(dest), None);
+        self.deliver(w, to, follows(dest), PlacedView::Moved, None);
     }
 
     /// Moves live terminal `t`, in whichever workspace holds it, to
@@ -439,24 +440,27 @@ impl Router {
         // It may go out of view: note its folder now.
         self.observe_cwds(&[t]);
         self.apply(fx);
-        self.deliver(w, to, follows(dest), None);
+        self.deliver(w, to, follows(dest), PlacedView::Moved, None);
     }
 
     /// Where something connection `w` moved, placed or revealed into
     /// workspace `dest` is seen (ADR-0028). Shown in `w`: nothing
-    /// more. Shown in another window: `w` gets a notice. Detached: in window
-    /// mode `w` is told to open a window for it ([`open_window`](Self::open_window),
+    /// more. Shown in another window: `w` is told that `what` happened to it
+    /// ([`tell_placed`](Self::tell_placed)). Detached: in window mode `w` is
+    /// told to open a window for it ([`open_window`](Self::open_window),
     /// raised with `activation_token`); in switcher and single window mode `w`
     /// switches to it when `follow` (auto placement, "Move to *repo*
     /// workspace", a reveal), else it stays detached in the switcher list (a
-    /// move picked from a menu). An empty window counts as in switcher
-    /// mode (it shows the workspace in place) or single, the tray as in window
-    /// mode ([`delivery_mode`](Self::delivery_mode)).
+    /// move picked from a menu) and `w` is told that. So for a detached `dest`
+    /// that is followed, `what` is never said. An empty window counts as in
+    /// switcher mode (it shows the workspace in place) or single, the tray as
+    /// in window mode ([`delivery_mode`](Self::delivery_mode)).
     pub(super) fn deliver(
         &mut self,
         w: WindowId,
         dest: WorkspaceId,
         follow: bool,
+        what: PlacedView,
         activation_token: Option<WireToken>,
     ) {
         let Some(wk) = self.model.workspace(dest) else {
@@ -464,16 +468,31 @@ impl Router {
         };
         match wk.shown_in {
             Some(shown) if shown == w => {}
-            Some(_) => {
-                let text = format!("Moved to {}, open in another window.", wk.name);
-                self.connections.send(w, ServerMsg::notice(text));
-            }
+            Some(_) => self.tell_placed(w, dest, what),
             None => match self.connections.delivery_mode(w) {
                 Some(WindowModeView::Window) => self.open_window(w, dest, activation_token),
                 Some(mode) if mode.switches() && follow => self.show_in_place(w, dest),
-                Some(WindowModeView::Switcher | WindowModeView::Single) | None => {}
+                Some(WindowModeView::Switcher | WindowModeView::Single) => {
+                    self.tell_placed(w, dest, what);
+                }
+                None => {}
             },
         }
+    }
+
+    /// Tells connection `w` that what it moved or opened (`what`) is in
+    /// workspace `dest`, which `w` does not show and opens no window for.
+    fn tell_placed(&mut self, w: WindowId, dest: WorkspaceId, what: PlacedView) {
+        let Some(wk) = self.model.workspace(dest) else {
+            return;
+        };
+        let msg = ServerMsg::Placed {
+            workspace: dest.into(),
+            name: WireName::cut(wk.name.as_str()),
+            what,
+            elsewhere: wk.shown_in.is_some(),
+        };
+        self.connections.send(w, msg);
     }
 
     /// Tells connection `w` to open a window on detached workspace `dest`:
@@ -482,8 +501,9 @@ impl Router {
     /// most recently is in single window mode
     /// (`Connections::single_window_target`), that window shows it in place
     /// instead and is then raised with `activation_token`; otherwise the tray
-    /// opens one. A window (or empty window) in single window mode is told
-    /// nothing: `dest` stays detached.
+    /// opens one. For a window (or empty window) in single window mode `dest`
+    /// stays detached, and it is told that what it moved out is there
+    /// ([`tell_placed`](Self::tell_placed)).
     pub(super) fn open_window(
         &mut self,
         w: WindowId,
@@ -500,6 +520,7 @@ impl Router {
             return;
         }
         if self.connections.delivery_mode(w) == Some(WindowModeView::Single) {
+            self.tell_placed(w, dest, PlacedView::Moved);
             return;
         }
         self.connections.send(

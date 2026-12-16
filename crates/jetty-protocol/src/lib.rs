@@ -42,9 +42,9 @@ pub use messages::{
     LaunchCwd, LaunchPlace, LaunchSpec, LayoutError, LayoutNode, LayoutView, LinkTargetView,
     LinkView, MAX_LAYOUT_DEPTH, Modes, MouseEvent, MouseKind, MouseMode, NotificationView,
     NotifySourceView, OccasionView, OverviewRequest, OverviewTab, OverviewTerminal, OverviewView,
-    OverviewWorkspace, ScratchView, ServerMsg, SessionId, SessionView, SplitDir, StatusView, TabId,
-    TabView, TermUpdate, TerminalId, TerminalView, UrgencyView, WindowId, WindowModeView,
-    WorkspaceId, WorkspaceSummary, WorkspaceTarget, WorkspaceView,
+    OverviewWorkspace, PlacedView, ScratchView, ServerMsg, SessionId, SessionView, SplitDir,
+    StatusView, TabId, TabView, TermUpdate, TerminalId, TerminalView, UrgencyView, WindowId,
+    WindowModeView, WorkspaceId, WorkspaceSummary, WorkspaceTarget, WorkspaceView,
 };
 pub use positions::{Pos, PosRange, ScreenView, SpanKind};
 pub use row::{Color, DecodedCell, EncodedRow, RowBuilder, Run, Style, decode_row, flags};
@@ -114,4 +114,5 @@ pub use version::{SUPPORTED_PROTOS, accepts, pick_proto};
 /// - 32: `AttachTo::Tray::launch_token`: the server's own tray helper says which launch it is (#624).
 /// - 33: `OverviewView::crash_protection_off` (`CrashProtectionOffView`): crash protection is off, and why (#442).
 /// - 34: `ClientMsg::CloseUnlessRunning` with `ServerMsg::CloseAsks`: the server decides whether a close asks (#173).
+///   `ServerMsg::Placed`: a tab that left the window says where it went (#183).
 pub const PROTO_VERSION: u32 = 34;

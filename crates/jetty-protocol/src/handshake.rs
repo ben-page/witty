@@ -162,7 +162,8 @@ where
         | ServerMsg::Relaunch { .. }
         | ServerMsg::UpgradeAborted { .. }
         | ServerMsg::Exiting
-        | ServerMsg::CloseAsks { .. } => Err(HandshakeError::NotWelcome),
+        | ServerMsg::CloseAsks { .. }
+        | ServerMsg::Placed { .. } => Err(HandshakeError::NotWelcome),
     }
 }
 

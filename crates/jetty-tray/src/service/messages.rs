@@ -69,6 +69,8 @@ impl<L: Launcher, W: ConfigWriter> Loop<'_, L, W> {
             | ServerMsg::Exiting
             // Nothing in the tray closes a terminal.
             | ServerMsg::CloseAsks { .. }
+            // Nothing in the tray moves a tab.
+            | ServerMsg::Placed { .. }
             // Nothing in the tray sends `Sync`.
             | ServerMsg::Synced { .. } => {}
         }

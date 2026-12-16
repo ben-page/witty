@@ -67,7 +67,7 @@
 //! token), what Reopen does
 //! (`reopen`), the scrollbar's geometry (`scrollbar`), the Settings dialog's
 //! draft (`settings_dialog`), tab status markers (`status`), the
-//! move-to-workspace toast (`toast`), and both window sides of an upgrade,
+//! move offer and where a tab went, as toasts (`toast`), and both window sides of an upgrade,
 //! with the port to the keeper, the starter and the `exec` and the text a
 //! relaunch carries (`upgrade`, ADR-0037).
 //!

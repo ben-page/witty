@@ -114,6 +114,7 @@ pub fn validate_server_msg(msg: &ServerMsg) -> Result<(), CapError> {
         | ServerMsg::Relaunch { .. }
         | ServerMsg::UpgradeAborted { .. }
         | ServerMsg::Exiting
-        | ServerMsg::CloseAsks { .. } => Ok(()),
+        | ServerMsg::CloseAsks { .. }
+        | ServerMsg::Placed { .. } => Ok(()),
     }
 }

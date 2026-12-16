@@ -587,6 +587,21 @@ fn over_cap_server_fields_are_refused_while_decoding() {
         decode(summaries(MAX_WORKSPACES + 1)),
         Err(postcard::Error::SerdeDeCustom)
     );
+    let placed = |name: crate::WireName| ServerMsg::Placed {
+        workspace: crate::WorkspaceId(1),
+        name,
+        what: crate::PlacedView::Moved,
+        elsewhere: false,
+    };
+    let moved = index(&placed(crate::WireName::cut("w")));
+    let named = |n: usize| {
+        postcard::to_allocvec(&(moved, 1u64, "w".repeat(n), 0u8, false)).expect("encodes")
+    };
+    assert_eq!(
+        decode(named(256)),
+        Ok(placed(crate::WireName::cut("w".repeat(256))))
+    );
+    assert_eq!(decode(named(257)), Err(postcard::Error::SerdeDeCustom));
 }
 
 /// `msg` framed by its sender and read back under `limit`, as the peer reads it; its body's length.

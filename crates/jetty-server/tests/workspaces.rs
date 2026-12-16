@@ -14,8 +14,8 @@ use common::{
     leaves, script, set_mode, type_reaches,
 };
 use jetty_protocol::{
-    AttachTo, ClientMsg, OverviewView, ServerMsg, SplitDir, TabId, TerminalId, WindowModeView,
-    WorkspaceId, WorkspaceSummary, WorkspaceTarget, WorkspaceView,
+    AttachTo, ClientMsg, OverviewView, PlacedView, ServerMsg, SplitDir, TabId, TerminalId,
+    WindowModeView, WireName, WorkspaceId, WorkspaceSummary, WorkspaceTarget, WorkspaceView,
 };
 
 /// The workspace client `c` shows.
@@ -35,6 +35,23 @@ fn wait_entry(c: &mut TestClient, id: WorkspaceId, cond: impl Fn(&WorkspaceSumma
     c.wait_until("workspace list entry", |c| {
         entry(c, id).as_ref().is_some_and(&cond)
     });
+}
+
+/// What a window is told of what it moved to workspace `id`, called `name`; `elsewhere`: another window shows it.
+fn moved_to(id: WorkspaceId, name: &str, elsewhere: bool) -> ServerMsg {
+    ServerMsg::Placed {
+        workspace: id,
+        name: WireName::cut(name),
+        what: PlacedView::Moved,
+        elsewhere,
+    }
+}
+
+/// [`moved_to`] the one workspace in `c`'s list that no window shows.
+fn moved_to_the_detached(c: &TestClient) -> ServerMsg {
+    let list = c.workspaces.as_ref().expect("a list");
+    let to = list.iter().find(|s| !s.shown).expect("a detached one");
+    moved_to(to.id, &to.name, false)
 }
 
 fn switch(c: &TestClient, to: AttachTo) {
@@ -238,11 +255,9 @@ fn move_tab_to_a_workspace_shown_in_another_window() {
     let b_after = b.wait_workspace(|w| w.tabs.len() == 2);
     assert_eq!(b_after.tabs[1].id, tab);
     a.wait_workspace(|w| w.tabs.len() == 1);
-    a.wait_until("notice", |c| !c.notices.is_empty());
-    assert_eq!(
-        a.notices,
-        vec![format!("Moved to {}, open in another window.", b_view.name)]
-    );
+    a.wait_until("Placed", |c| !c.placed.is_empty());
+    assert_eq!(a.placed, [moved_to(b_view.id, &b_view.name, true)]);
+    assert!(a.notices.is_empty(), "{:?}", a.notices);
     assert!(a.opened.is_empty(), "no OpenWindow: {:?}", a.opened);
 }
 
@@ -289,6 +304,7 @@ fn move_tab_in_switcher_mode_leaves_the_destination_detached() {
     assert!(a.opened.is_empty(), "no OpenWindow: {:?}", a.opened);
     assert_eq!(shown_id(&a), view.id, "no switch");
     assert!(a.notices.is_empty(), "{:?}", a.notices);
+    assert_eq!(a.placed, [moved_to_the_detached(&a)]);
 }
 
 #[test]
@@ -543,6 +559,7 @@ fn single_mode_menu_move_tab_to_new_workspace_stays_here() {
     assert!(a.opened.is_empty(), "no OpenWindow: {:?}", a.opened);
     assert_eq!(shown_id(&a), view.id, "no switch");
     assert!(a.notices.is_empty(), "{:?}", a.notices);
+    assert_eq!(a.placed, [moved_to_the_detached(&a)]);
 }
 
 #[test]

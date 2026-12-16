@@ -47,6 +47,8 @@ mod overview;
 mod overview_actions;
 mod paced_refresh;
 mod panics;
+#[cfg(test)]
+mod placed_tests;
 mod placement;
 mod queries;
 mod reattach;

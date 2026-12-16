@@ -1,8 +1,8 @@
 //! The server's messages (the connection itself is `connection`): workspace views, screen updates, copied
 //! text, Recently closed, busy flags, notices, windows to open, tabs other windows dropped,
 //! search answers (for the search bar), the link under the pointer (see
-//! `links`), activity and what a close asks (see `close`); the Overview's views, requests and preview updates;
-//! raises and Overview requests (see `raise`).
+//! `links`), activity, what a close asks (see `close`) and where a tab went (see `toasts`); the Overview's views,
+//! requests and preview updates; raises and Overview requests (see `raise`).
 // A match on a wire enum names every variant, so a new variant is a compile error here (#198).
 #![deny(clippy::wildcard_enum_match_arm)]
 
@@ -19,6 +19,7 @@ use crate::consent::OpenDialog;
 use crate::mirror::UpdateRoute;
 use crate::overview::overlay::OverviewState;
 use crate::selection::{CopyTarget, SelectionState};
+use crate::toast::{About, Toasts};
 
 impl ClientApp {
     /// Waits on `rx` for the next connection, forgetting the old session's
@@ -53,6 +54,8 @@ impl ClientApp {
         self.reset_windows();
         self.workspaces.reset();
         self.closes.reset();
+        // The new server's ids are its own.
+        self.toasts = Toasts::default();
         self.raise.reset();
         // Every restart attaches by default: the window gets a workspace.
         self.empty = super::empty_window::EmptyWindow::new(&AttachTo::Default);
@@ -182,7 +185,7 @@ impl ClientApp {
             ServerMsg::Workspaces(list) => self.set_workspaces(list.into_vec()),
             ServerMsg::RepoOffer {
                 term, repo_name, ..
-            } => self.offer_repo_move(term, repo_name.into_string()),
+            } => self.offer_repo_move(term, &repo_name),
             msg @ (ServerMsg::Activity { term, .. } | ServerMsg::ActivityOutput { term, .. }) => {
                 self.activity_message(term, &msg);
             }
@@ -201,6 +204,12 @@ impl ClientApp {
                 own,
                 scratch,
             } => self.close_asks(target, own, scratch),
+            ServerMsg::Placed {
+                workspace,
+                name,
+                what,
+                elsewhere,
+            } => self.tab_placed(workspace, &name, what, elsewhere),
             // The connection's reader takes these itself and never passes them on (`conn`: the handshake's answer,
             // the ends, which arrive as `Incoming::End`, and `Exiting`, its flag); and a program's notification is
             // the tray's to show.
@@ -288,8 +297,9 @@ impl ClientApp {
 
     /// Takes a new workspace view into the mirror ([`Mirror::set_workspace`]),
     /// then acts on what it changed: the renderer state of the terminals gone
-    /// is queued for removal, the link under the pointer and the toasts of a
-    /// terminal no longer in the workspace go, a selection (and its drag)
+    /// is queued for removal, the link under the pointer and the offer of a
+    /// terminal no longer in the workspace go, and so does the message that a
+    /// tab went to the workspace shown now, a selection (and its drag)
     /// that no tab and no shown scratch terminal holds ends (a hidden scratch
     /// terminal is kept, but not its selection), the scratch terminal takes
     /// the keyboard when it turns shown, the switcher and the Overview
@@ -315,6 +325,9 @@ impl ClientApp {
             self.links.drop_hover();
         }
         self.toasts.retain_terminals(|t| mirror.in_workspace(t));
+        if let Some(ws) = mirror.workspace() {
+            self.toasts.dismiss(About::Placed(ws.id));
+        }
         if let Some(ws) = mirror.workspace()
             && self
                 .selection

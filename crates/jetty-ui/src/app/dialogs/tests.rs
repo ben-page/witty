@@ -542,6 +542,12 @@ fn tab_then_space_inside_the_arming_time_answers_nothing() {
     }
 }
 
+/// Whether a toast has time left.
+fn toast_up(app: &ClientApp) -> bool {
+    let now = std::time::Instant::now();
+    app.toasts.visible(now).next().is_some()
+}
+
 /// One window frame (the dialogs, then the repo toast) at `time`.
 fn dialog_and_toast_at(
     app: &mut ClientApp,
@@ -556,8 +562,8 @@ fn the_repo_toast_takes_no_focus_while_a_dialog_is_open() {
     let mut app = ClientApp::for_test();
     app.settings.get_mut().workspaces.auto_per_repo = true;
     app.settle();
-    app.offer_repo_move(jetty_protocol::TerminalId::from(1), "jetty".into());
-    assert!(app.toasts.visible(std::time::Instant::now()).is_some());
+    app.offer_repo_move(jetty_protocol::TerminalId::from(1), "jetty");
+    assert!(toast_up(&app));
     app.deliver(consent_request("claude-code"));
     // Models chrome-less dialogs then toast; the toast stays up (8 s of
     // real time) while the test's clock is explicit.
@@ -569,7 +575,7 @@ fn the_repo_toast_takes_no_focus_while_a_dialog_is_open() {
     assert_eq!(focus(&app), None, "Tab focused nothing while unarmed");
     dialog_and_toast_at(&mut app, T0 + 0.4, vec![press(Key::Space)]);
     assert_eq!(app.take_sent(), Vec::new(), "nothing pressed while unarmed");
-    assert!(app.toasts.visible(std::time::Instant::now()).is_some());
+    assert!(toast_up(&app));
     assert_eq!(asking(&app), Some("claude-code"), "still open");
     // Armed: Tab reaches the dialog's buttons, not the toast's.
     for t in [0.5, 0.6] {
@@ -582,7 +588,7 @@ fn the_repo_toast_takes_no_focus_while_a_dialog_is_open() {
         vec![not_now("claude-code")],
         "Tab reached the dialog"
     );
-    assert!(app.toasts.visible(std::time::Instant::now()).is_some());
+    assert!(toast_up(&app));
     // Closed: the toast takes Tab focus again.
     assert!(!app.dialog.is_open());
     dialog_and_toast_at(&mut app, T0 + 0.9, Vec::new());
@@ -600,7 +606,7 @@ fn the_repo_toast_clears_a_bottom_menu_bar() {
     settings.tabs.position = jetty_config::TabPosition::Bottom;
     app.show(split(SplitDir::Right, term(1), term(2)));
     app.settle();
-    app.offer_repo_move(TerminalId::from(1), "jetty".into());
+    app.offer_repo_move(TerminalId::from(1), "jetty");
     let mut out = egui::FullOutput::default();
     for t in [0.0, 0.1, 0.2] {
         out = dialog_and_toast_at(&mut app, T0 + t, Vec::new());

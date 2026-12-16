@@ -16,10 +16,11 @@ use jetty_protocol::{
     CursorShape, EncodedRow, EntryStateView, HandoffRequest, KeyCode, KeyEvent, KeyKind, KeyName,
     LaunchCwd, LaunchPlace, LaunchSpec, LinkTargetView, LinkView, NotificationView,
     NotifySourceView, OccasionView, OverviewTab, OverviewTerminal, OverviewView, OverviewWorkspace,
-    PROTO_VERSION, Pos, PosRange, Run, ScratchView, ScreenView, SearchFrom, SearchOutcome,
-    SearchQuery, ServerMsg, SpanKind, StatusView, Style, TabId, TabView, TermUpdate, TerminalId,
-    TerminalView, UrgencyView, WindowModeView, WireChars, WireName, WirePath, WireText, WireToken,
-    WireVec, WorkspaceId, WorkspaceSummary, WorkspaceTarget, WorkspaceView, flags, write_msg,
+    PROTO_VERSION, PlacedView, Pos, PosRange, Run, ScratchView, ScreenView, SearchFrom,
+    SearchOutcome, SearchQuery, ServerMsg, SpanKind, StatusView, Style, TabId, TabView, TermUpdate,
+    TerminalId, TerminalView, UrgencyView, WindowModeView, WireChars, WireName, WirePath, WireText,
+    WireToken, WireVec, WorkspaceId, WorkspaceSummary, WorkspaceTarget, WorkspaceView, flags,
+    write_msg,
 };
 
 fn framed<T: serde::Serialize>(msg: &T) -> Vec<u8> {
@@ -1059,5 +1060,25 @@ fn close_unless_running_and_its_answer_are_pinned() {
             scratch: false,
         },
         "08 00 00 00 21 01 02 05 ac 02 01 00",
+    );
+}
+
+#[test]
+fn placed_is_pinned() {
+    // PROTO_VERSION 34, after CloseAsks: Placed is ServerMsg variant 34 (0x22): the workspace, its name, PlacedView
+    // (Moved is 0, Opened 1), `elsewhere`.
+    let placed = |what, elsewhere| ServerMsg::Placed {
+        workspace: WorkspaceId::from(300),
+        name: WireName::cut("ab"),
+        what,
+        elsewhere,
+    };
+    assert_bytes(
+        &placed(PlacedView::Moved, true),
+        "08 00 00 00 22 ac 02 02 61 62 00 01",
+    );
+    assert_bytes(
+        &placed(PlacedView::Opened, false),
+        "08 00 00 00 22 ac 02 02 61 62 01 00",
     );
 }

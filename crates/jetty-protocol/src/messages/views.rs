@@ -169,6 +169,15 @@ pub enum CloseTarget {
     Tabs(WireVec<TabId, MAX_WORKSPACE_TERMINALS>),
 }
 
+/// How a tab or terminal came to be in a workspace its window does not show ([`ServerMsg::Placed`](crate::ServerMsg::Placed)).
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PlacedView {
+    /// It was moved there.
+    Moved,
+    /// It is a new or reopened tab, placed there by its repository.
+    Opened,
+}
+
 /// A terminal's or tab's status, from quiet to loud (the server picks a
 /// tab's as its loudest terminal's).
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Default)]
