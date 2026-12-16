@@ -19,7 +19,9 @@ pub(super) fn lay_out(
     let mut job = LayoutJob::simple_singleline(text.to_owned(), font.clone(), color);
     job.wrap = TextWrapping::truncate_at_width(room);
     // egui always lays out one glyph, however narrow the room. It rounds the
-    // room to a whole point, so a text that fits may be half a point wider.
+    // room to a whole point and reports no more than that, so a text that fits
+    // may report half a point more than its room and be drawn up to a point
+    // past it.
     Some(painter.layout_job(job)).filter(|g| g.size().x <= room.round())
 }
 
@@ -63,25 +65,32 @@ mod tests {
         crate::chrome::install_fonts(&ctx);
         let mut out = ctx.run_ui(egui::RawInput::default(), |ui| {
             let font = egui::TextStyle::Body.resolve(ui.style());
-            let width = |room: f32| {
+            // The width it reports, and where its last glyph ends.
+            let widths = |room: f32| {
                 lay_out(
                     ui.painter(),
                     &"long ".repeat(40),
                     room,
                     (&font, Color32::WHITE),
                 )
-                .map(|g| g.size().x)
+                .map(|g| {
+                    let last = g.rows[0].glyphs.last().expect("a glyph");
+                    (g.size().x, last.pos.x + last.advance_width)
+                })
             };
             // In steps of a tenth of a point: a window is any width.
             for tenths in 0..2000_u16 {
                 let room = f32::from(tenths) / 10.0;
-                match width(room) {
-                    Some(w) => assert!(w <= room + 0.5, "{w} in {room}"),
+                match widths(room) {
+                    Some((reported, drawn)) => {
+                        assert!(reported <= room + 0.5, "{reported} in {room}");
+                        assert!(drawn <= room + 1.0, "{drawn} drawn in {room}");
+                    }
                     None => assert!(room < 12.0, "nothing in {room}"),
                 }
             }
-            assert_eq!(width(5.0), None);
-            assert_eq!(width(-5.0), None);
+            assert_eq!(widths(5.0), None);
+            assert_eq!(widths(-5.0), None);
         });
         out.textures_delta.clear();
     }
