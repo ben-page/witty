@@ -49,11 +49,18 @@ rio-vt remains only inside `tools/vt-reference` as a comparison engine.
 
 **Host input is encoded by the server.** The client sends portable key events (`ClientMsg::Key`), committed text with
 no key (`Text`), raw paste text (`Paste`), focus changes (`FocusReport`) and mouse events (`Mouse`). The server's
-`router/input.rs` encodes each under the terminal's lock, with the modes the program has set at that moment, into a
-fresh buffer, then drops the lock and writes to the PTY. The client cannot know the modes in force when a key is
-processed: its copy is a frame old, and a program that changes a mode and reads a key can race it. The engine is also
-the one place that knows kitty, legacy and application-mode encodings. A panic in an encoder kills one terminal, not
-the router (`guarded`).
+`router/input.rs` encodes each into a fresh buffer and writes it to the PTY, one message at a time, so a program reads
+its input whole and in the order the router got it. The client cannot know the modes in force when a key is processed:
+its copy is a frame old, and a program that changes a mode and reads a key can race it. The engine is also the one place
+that knows kitty, legacy and application-mode encodings. A panic in an encoder kills one terminal, not the router
+(`guarded`).
+
+**Input never waits for the terminal's lock.** The router encodes with `SharedTerm::input_modes()`, a copy of the
+engine's `InputModes` that every holder of the lock publishes just before letting it go. The re-run and a restored
+terminal's held command read bracketed paste from the same copy. Bound: input uses the modes of the last *finished*
+read, not of one still being parsed, so a program that turns focus reports on gets them from its next finished read.
+The copy is published before any window, event or reply can show what a read did, so a key pressed in answer to
+anything on screen is never encoded with older modes.
 
 **Positions on the wire.** `Pos { screen, line, offset }` mirrors `jetty_vt::Position`: the screen, a logical line
 number, and a cell offset within that line. `TermUpdate::row_starts` holds the position of every viewport row's first

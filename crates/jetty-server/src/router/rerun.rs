@@ -73,11 +73,11 @@ impl PendingInput {
         }
     }
 
-    /// What to do at `now` for terminal `h`, whose bracketed-paste mode is
-    /// read only while the re-run waits for its line editor; when it is
-    /// time, the text is typed, in that mode.
+    /// What to do at `now` for terminal `h`, whose published bracketed-paste
+    /// mode counts only once the prompt appeared; when it is time, the text is
+    /// typed, in that mode. Never waits for the terminal's lock.
     pub(super) fn service(&self, now: Instant, h: &dyn TerminalIo) -> RerunStep {
-        let bracketed = self.prompt_at.is_some() && h.shared().with(|s| s.modes().bracketed_paste);
+        let bracketed = self.prompt_at.is_some() && h.shared().input_modes().bracketed_paste();
         let step = self.step(now, bracketed);
         if step == RerunStep::Type {
             h.write(jetty_core::rerun_input(&self.text, bracketed));
@@ -127,7 +127,7 @@ impl Router {
 
     /// Types each re-run whose shell showed its prompt and whose line editor
     /// is reading (bracketed paste on, or `Intervals::editor_fallback` passed), in
-    /// the terminal's current paste mode; drops, with a notice, each whose
+    /// the terminal's published paste mode; drops, with a notice, each whose
     /// shell showed no prompt in time. Nothing while an upgrade runs: what is
     /// typed then could still wait in the writer when this server hands over
     /// and exits (see `takeover`); after an abort the re-runs go on.

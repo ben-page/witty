@@ -18,10 +18,10 @@ use crate::layout_saver::SAVE_DELAY;
 use crate::router::test_support::{KeeperCalls, LIVENESS, RouterHarness, config, orphan_keeper};
 
 /// The command the restored terminal holds.
-const HELD: &str = "echo held-42";
+pub(super) const HELD: &str = "echo held-42";
 
 /// A saved layout of one workspace with one terminal, whose shell was running [`HELD`].
-struct HeldLayout;
+pub(super) struct HeldLayout;
 
 impl LayoutStore for HeldLayout {
     fn load(&self) -> Result<SavedLayout, StoreError> {

@@ -318,7 +318,7 @@ impl Router {
         // without integration reports no prompt to wait for.
         if run {
             self.guarded(w, t, "run held command", |h| {
-                let bracketed = h.shared().with(|s| s.modes().bracketed_paste);
+                let bracketed = h.shared().input_modes().bracketed_paste();
                 h.write(jetty_core::rerun_input(&text, bracketed));
             });
         }
@@ -332,5 +332,7 @@ pub(in crate::router) mod cap_tests;
 mod ended_tests;
 #[cfg(test)]
 mod late_tests;
+#[cfg(test)]
+mod locked_tests;
 #[cfg(test)]
 mod tests;

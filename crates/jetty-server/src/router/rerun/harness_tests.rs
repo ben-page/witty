@@ -1,12 +1,14 @@
 //! A reopened session at a fake `now`: it starts in the record's folder, whatever folder a launch names, and
 //! without a re-run nothing is typed at the shell's first prompt, however long the re-run's waits would have
-//! run. The timer half of `tests/shell_integration.rs`'s test of the same
-//! name, which keeps the real shell.
+//! run (the timer half of `tests/shell_integration.rs`'s test of the same name, which keeps the real shell);
+//! and a re-run is typed while another thread holds the terminal's lock.
 
-use jetty_core::{SessionId, SessionRecord, SessionStore, StoreError, UnixSeconds, WindowId};
+use jetty_core::{
+    SessionId, SessionRecord, SessionStore, StoreError, TerminalId, UnixSeconds, WindowId,
+};
 use jetty_protocol::{AttachTo, ClientMsg, LaunchCwd, LaunchSpec, ServerMsg, WirePath};
 
-use crate::router::test_support::{RouterHarness, config};
+use crate::router::test_support::{RouterHarness, config, ends_while_locked};
 
 /// The command the closed session last ran.
 const LAST: &str = "echo RERUN-42";
@@ -34,11 +36,9 @@ impl SessionStore for Preloaded {
     }
 }
 
-/// Window 1 reopens the preloaded session, `rerun` or not; the new shell
-/// shows its first prompt and turns bracketed paste on, and the turns run to
-/// well past every re-run wait. Returns what the shell was typed and what
-/// window 1 was sent after the reopen.
-fn reopened(rerun: bool) -> (String, Vec<ServerMsg>) {
+/// A harness whose window 1 reopened the preloaded session at `at(0)`, `rerun`
+/// or not, and the reopened terminal.
+fn reopen(rerun: bool) -> (RouterHarness, TerminalId) {
     let mut cfg = config();
     cfg.store = Box::new(Preloaded { cwd: None });
     let mut h = RouterHarness::new(cfg);
@@ -61,6 +61,15 @@ fn reopened(rerun: bool) -> (String, Vec<ServerMsg>) {
             .iter()
             .find(|t| !before.contains(t))
             .expect("the reopened terminal");
+    (h, t)
+}
+
+/// Window 1 reopens the preloaded session, `rerun` or not; the new shell
+/// shows its first prompt and turns bracketed paste on, and the turns run to
+/// well past every re-run wait. Returns what the shell was typed and what
+/// window 1 was sent after the reopen.
+fn reopened(rerun: bool) -> (String, Vec<ServerMsg>) {
+    let (mut h, t) = reopen(rerun);
     let _ = h.sent(1);
 
     let shell = h.terminal(t);
@@ -88,6 +97,24 @@ fn reopen_without_rerun_runs_nothing() {
         .filter(|m| matches!(m, ServerMsg::Notice { .. }))
         .collect();
     assert!(notices.is_empty(), "{notices:?}");
+}
+
+#[test]
+fn a_rerun_does_not_wait_for_a_locked_terminal() {
+    let (mut h, t) = reopen(true);
+    let shell = h.terminal(t);
+    // The prompt comes, and its line editor never turns bracketed paste on.
+    shell.output(b"\x1b]133;A\x07$ ");
+    h.tick(RouterHarness::at(1));
+    assert_eq!(shell.take_written(), b"", "typed before the fallback");
+    let fallback = h.r.intervals.editor_fallback.as_millis();
+    let fallback = u64::try_from(fallback).expect("an interval in range");
+
+    let ended = ends_while_locked(&shell, || h.tick(RouterHarness::at(1 + fallback)));
+
+    assert!(ended, "the router waited for the terminal's lock");
+    let typed = String::from_utf8(shell.take_written()).expect("utf-8 input");
+    assert_eq!(typed, format!("{LAST}\r"));
 }
 
 /// The record is closed in `temp_dir`; the launch names a different, existing folder: the reopened

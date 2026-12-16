@@ -11,8 +11,9 @@
 //! - Hold the lock briefly: do what you need under it, then let it go.
 //! - Never hold it across a send, a write to the PTY, or any call that can
 //!   wait on another thread. Copy out what you need first.
-//! - The router (which must never block for long) takes the lock with
-//!   [`SharedTerm::with`] only. [`SharedTerm::try_lock_for`] is for a session's
+//! - The router (which must never block for long) reads what input needs with
+//!   [`SharedTerm::input_modes`], and takes the lock, with [`SharedTerm::with`]
+//!   only, to scroll or resize. [`SharedTerm::try_lock_for`] is for a session's
 //!   responsive wait, which has to give up and answer when the reader holds the
 //!   lock.
 //! - The lock does not poison: a panic inside [`SharedTerm::with`] leaves the

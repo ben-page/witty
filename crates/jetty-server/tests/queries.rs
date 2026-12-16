@@ -8,6 +8,7 @@ use std::fmt::Write as _;
 use std::sync::Arc;
 use std::time::Duration;
 
+use common::locking::Locking;
 use common::{
     ClientOptions, TestClient, TestServer, active_terms, attach, canonical_tempdir, flush, pos,
     script, select_range, type_reaches,
@@ -323,29 +324,6 @@ fn scroll_to_pushes_a_revealed_viewport() {
         c.row_starts[&t].contains(&found.start)
     });
     c.wait_screen(t, "needle");
-}
-
-/// A server on scripted terminals, whose states a test can lock as a PTY reader feeding a long
-/// batch does.
-struct Locking {
-    server: TestServer,
-    spawner: Arc<ScriptedSpawner>,
-}
-
-impl Locking {
-    fn start() -> Self {
-        Self::start_with(|_| {})
-    }
-
-    fn start_with(tweak: impl FnOnce(&mut ServerConfig)) -> Self {
-        let (server, spawner) = server_with(tweak);
-        Self { server, spawner }
-    }
-
-    /// Terminal `t`'s state.
-    fn state(&self, t: u64) -> jetty_term::ports::SharedTerm {
-        script(&self.spawner, t).shared()
-    }
 }
 
 /// Prints `needle` in terminal `t` and returns the range of the printed word.
