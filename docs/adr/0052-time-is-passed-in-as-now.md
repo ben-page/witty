@@ -18,12 +18,25 @@ Time is passed in as `now`; the server reads the clock once per loop iteration.
   argument: an `Instant`, a `Duration` from an epoch the caller holds, or `UnixSeconds` for wall-clock stamps.
 - **The router reads both clocks once per turn**, as its wait ends: `Moment::read`
   (`crates/jetty-server/src/router/moment.rs`) returns the monotonic `Instant` (deadlines, the status clock) and the
-  wall clock as `UnixSeconds` (Recently closed stamps). Everything the turn calls is to take its time from that `Moment`
-  and read no clock itself (breach: #479). A test chooses both clocks by building a `Moment`. Outside the turns the
-  router may read the clock itself only where no turn runs: the exit's bounded waits after the loop has ended
-  (`router/exit.rs`) and the workspace-name seed, read once before the first turn (`name_seed`, `router.rs`).
+  wall clock as `UnixSeconds` (Recently closed stamps). Everything the turn calls takes its time from that `Moment`
+  and reads no clock itself: the overflow warning's pacing in `PendingEvents::take`, and the time a terminal taken over
+  parses its screen at (`AdoptSpec::now`), are passed in. A test chooses both clocks by building a `Moment`. Outside
+  the turns the router may read the clock itself only where no turn runs: the workspace-name seed, read once before the
+  first turn (`name_seed`, `router.rs`).
 - **The rule covers every server loop, not only the router's:** a window's session thread reads its clock once per
-  iteration, and its pacer and every terminal it pushes in that iteration are to take that `now` (breach: #479).
+  iteration (`self.epoch.elapsed()`), and its pacer and every terminal it pushes in that iteration take that `now`
+  (the epoch plus it), so one push gives every terminal the same time.
+- **A reading that stays, by what it is for:**
+  - *A measurement.* The latency trace's stamps (`Router::key_clock`, the session's `queued` and `pushed` stamps) are
+    read only with `JETTY_LATENCY_TRACE=1` and are not times the server acts on. A turn's reading would add the wait
+    before the turn to a key's measured latency, which is what the stamp must exclude.
+  - *A blocking wait's own bound.* A wait that runs past the turn or the iteration that began it reads the clock for
+    its deadline, since a reading made before it would not advance while it waits: the exit's waits
+    (`router/exit.rs`), the old server's wait for its writers (`router/takeover/old.rs`) and the pause's bound
+    (`Gate::pause`, `jetty-pty`).
+  - *A read's deadline on a connection's own thread.* `SharedStream::read` (`client.rs`) compares a deadline with the
+    clock, and only while the handshake runs (`listener/handshake.rs` sets it, then clears it): that thread has no
+    loop iteration, and its deadline is armed from a reading made on it.
 - **An adapter thread that times its own work** (a PTY reader, the context host, the git runner, the config writer)
   reads the clock on that thread. Where a test must choose the time, the seam belongs to the adapter, not to core:
   the PTY reader's `Source::now` (`crates/jetty-pty/src/feed.rs`) and `GitConfig::now`
@@ -47,6 +60,17 @@ Time is passed in as `now`; the server reads the clock once per loop iteration.
 - A test sets the time by building a `Moment` or passing `now`; none sleeps to move a clock.
 - A new clock read inside a server loop's iteration is a bug: the value comes from the iteration's reading.
 - A new timed component takes `now` in its methods; it does not get a clock.
-- Open breaches, recorded when this was accepted: #479 (the router reads the clock per terminal in
-  `PendingEvents::take` and per key for the latency trace's stamp; the session thread reads it per terminal pushed).
-  Whether a trace-only stamp is exempt is the owner's question in that issue; until a later ADR says so, it is not.
+- A new clock read inside a server loop's iteration that is none of the kinds named above is a bug.
+
+## Revisions
+- 2026-12-16 (#479). Decision, "The router reads both clocks once per turn", replaced: "Everything the turn calls is to
+  take its time from that `Moment` and read no clock itself (breach: #479)." and "Outside the turns the router may read
+  the clock itself only where no turn runs: the exit's bounded waits after the loop has ended (`router/exit.rs`) and the
+  workspace-name seed, read once before the first turn". Decision, "The rule covers every server loop", replaced: "and
+  its pacer and every terminal it pushes in that iteration are to take that `now` (breach: #479)." Added: the item on
+  the readings that stay. Consequences, replaced: "Open breaches, recorded when this was accepted: #479 (the router
+  reads the clock per terminal in `PendingEvents::take` and per key for the latency trace's stamp; the session thread
+  reads it per terminal pushed). Whether a trace-only stamp is exempt is the owner's question in that issue; until a
+  later ADR says so, it is not." Why: the three breaches are fixed (`PendingEvents::take`, the session's push and the
+  adopt path take `now`), and the owner ruled that the latency trace's stamps and a blocking wait's own bound are
+  exempt.

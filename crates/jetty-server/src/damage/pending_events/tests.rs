@@ -52,7 +52,7 @@ fn cwd(s: &str) -> TermEvent {
 
 fn taken(p: &PendingEvents, t: TerminalId) -> (Vec<TermEvent>, Drops) {
     let mut out = Vec::new();
-    let dropped = p.take(t, &mut out);
+    let dropped = p.take(t, &mut out, Instant::now());
     (out, dropped)
 }
 
@@ -229,32 +229,35 @@ fn overflow_warns_once_per_interval_per_terminal() {
 
     // Coalescing alone never warns.
     p.merge(a, vec![TermEvent::Bell, TermEvent::Bell]);
-    assert_eq!(p.take_at(a, &mut out, at(0)), (drops(1, 0), None));
+    assert_eq!(p.take_slot(a, &mut out, at(0)), (drops(1, 0), None));
     // The first overflow warns at once, with its count.
     flood(&p, a, 5);
-    assert_eq!(p.take_at(a, &mut out, at(1)), (drops(0, 5), Some(5)));
+    assert_eq!(p.take_slot(a, &mut out, at(1)), (drops(0, 5), Some(5)));
     // Within the interval it stays quiet, but is not forgotten.
     flood(&p, a, 3);
-    assert_eq!(p.take_at(a, &mut out, at(2)), (drops(0, 3), None));
+    assert_eq!(p.take_slot(a, &mut out, at(2)), (drops(0, 3), None));
     flood(&p, a, 4);
-    assert_eq!(p.take_at(a, &mut out, at(10)), (drops(0, 4), None));
+    assert_eq!(p.take_slot(a, &mut out, at(10)), (drops(0, 4), None));
     // A take with no overflow after the interval has nothing to report
     // until some arrives; then the warning carries the quiet counts.
-    assert_eq!(p.take_at(a, &mut out, at(30)), (Drops::default(), Some(7)));
-    assert_eq!(p.take_at(a, &mut out, at(31)), (Drops::default(), None));
+    assert_eq!(
+        p.take_slot(a, &mut out, at(30)),
+        (Drops::default(), Some(7))
+    );
+    assert_eq!(p.take_slot(a, &mut out, at(31)), (Drops::default(), None));
     // The interval's exact end: 10 s after the last warning (at 30 s)
     // warns, 1 ns short of it does not.
     flood(&p, a, 1);
     let short = at(30) + Duration::from_nanos(9_999_999_999);
-    assert_eq!(p.take_at(a, &mut out, short), (drops(0, 1), None));
+    assert_eq!(p.take_slot(a, &mut out, short), (drops(0, 1), None));
     flood(&p, a, 1);
     assert_eq!(
-        p.take_at(a, &mut out, at(30) + WARN_EVERY),
+        p.take_slot(a, &mut out, at(30) + WARN_EVERY),
         (drops(0, 1), Some(2))
     );
     // Another terminal has its own limit.
     flood(&p, b, 2);
-    assert_eq!(p.take_at(b, &mut out, at(3)), (drops(0, 2), Some(2)));
+    assert_eq!(p.take_slot(b, &mut out, at(3)), (drops(0, 2), Some(2)));
 }
 
 /// The newest bell's place wins across batches, as within one.
@@ -393,7 +396,7 @@ fn events_merged_during_a_take_are_applied_once() {
         // leave events pending with nobody told.
         rx.recv_timeout(Duration::from_secs(10))
             .unwrap_or_else(|e| panic!("a wake for every empty-to-pending change: {e}"));
-        let d = p.take(t, &mut out);
+        let d = p.take(t, &mut out, Instant::now());
         dropped += d.coalesced + d.overflowed;
         assert!(!out.is_empty(), "every wake finds events");
         seen.extend(out.drain(..).map(exit));
@@ -430,9 +433,9 @@ fn a_removed_slot_reports_overflow_not_yet_taken_or_warned() {
     // Overflow taken but its warning withheld (inside the interval),
     // plus more merged since.
     flood(&p, b, 2);
-    assert_eq!(p.take_at(b, &mut out, now), (drops(0, 2), Some(2)));
+    assert_eq!(p.take_slot(b, &mut out, now), (drops(0, 2), Some(2)));
     flood(&p, b, 3);
-    assert_eq!(p.take_at(b, &mut out, now), (drops(0, 3), None));
+    assert_eq!(p.take_slot(b, &mut out, now), (drops(0, 3), None));
     flood(&p, b, 4);
     assert_eq!(p.remove_slot(b), Some(7));
     // Coalescing alone, and an unknown terminal, warn of nothing.

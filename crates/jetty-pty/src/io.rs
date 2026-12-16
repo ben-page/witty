@@ -117,8 +117,9 @@ pub(crate) struct Started {
     pub(crate) exit_code: ExitCode,
     /// The reader starts paused ([`TerminalIo::begin_pause`]).
     pub(crate) paused: bool,
-    /// The screen the emulator starts with, as VT ([`TermState::from_vt`]); `None` starts it blank.
-    pub(crate) screen: Option<Vec<u8>>,
+    /// The screen the emulator starts with, as VT, and the time it is parsed at (the caller's reading of the clock,
+    /// not read again here) ([`TermState::from_vt`]); `None` starts it blank.
+    pub(crate) screen: Option<(Vec<u8>, Instant)>,
 }
 
 /// A running PTY terminal, spawned or taken over. Dropping it kills the child
@@ -290,9 +291,7 @@ impl TerminalHandle {
 
         let (scrollback, kitty_keyboard) = (emulator.scrollback, emulator.kitty_keyboard);
         let state = SharedTerm::new(match screen {
-            Some(vt) => {
-                TermState::from_vt(cols, rows, scrollback, kitty_keyboard, &vt, Instant::now())
-            }
+            Some((vt, now)) => TermState::from_vt(cols, rows, scrollback, kitty_keyboard, &vt, now),
             None => TermState::with_kitty_keyboard(cols, rows, scrollback, kitty_keyboard),
         });
         let (writer_tx, writer_rx) = unbounded::<WriterMsg>();

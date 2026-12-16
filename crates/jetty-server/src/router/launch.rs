@@ -95,7 +95,7 @@ impl Router {
     /// be taken over it is closed in the keeper (see `Terminals::adopt`), and
     /// the caller ends it in the model.
     pub(super) fn adopt(&mut self, id: TerminalId) -> Result<(), PtyError> {
-        self.terminals.adopt(id)
+        self.terminals.adopt(id, self.now.at)
     }
 
     /// `ClientMsg::Launch` from client `w` (showing `ws`): a new tab (with

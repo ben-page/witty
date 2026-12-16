@@ -292,9 +292,10 @@ impl PendingEvents {
     /// Takes terminal `t`'s pending events into `out` (cleared first), in
     /// arrival order, leaving its slot empty with `out`'s old capacity.
     /// Returns what was dropped since the last take. Overflow is logged
-    /// here, outside the lock, at most once per terminal per [`WARN_EVERY`].
-    pub(crate) fn take(&self, t: TerminalId, out: &mut Vec<TermEvent>) -> Drops {
-        let (dropped, warn) = self.take_at(t, out, Instant::now());
+    /// here, outside the lock, at most once per terminal per [`WARN_EVERY`],
+    /// by `now`, the caller's reading of the clock.
+    pub(crate) fn take(&self, t: TerminalId, out: &mut Vec<TermEvent>, now: Instant) -> Drops {
+        let (dropped, warn) = self.take_slot(t, out, now);
         if let Some(overflowed) = warn {
             tracing::warn!(
                 terminal = t.get(),
@@ -313,9 +314,9 @@ impl PendingEvents {
         dropped
     }
 
-    /// [`take`](Self::take) at time `now`, returning the overflow a warning
-    /// is due for instead of logging it.
-    fn take_at(
+    /// The slot's part of [`take`](Self::take), returning the overflow a
+    /// warning is due for instead of logging it.
+    fn take_slot(
         &self,
         t: TerminalId,
         out: &mut Vec<TermEvent>,

@@ -206,7 +206,7 @@ impl Router {
             );
             return self.abort_incoming(&why);
         }
-        let taken = match self.terminals.build_taken(terminals, screens) {
+        let taken = match self.terminals.build_taken(terminals, screens, self.now.at) {
             Ok(taken) => taken,
             Err(why) => return self.abort_incoming(&why),
         };

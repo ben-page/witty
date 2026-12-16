@@ -152,6 +152,7 @@ impl TerminalScript {
         };
         let script = Self::start(id, &started, sink);
         if let Some(vt) = spec.screen {
+            let now = spec.now;
             let EmulatorSettings {
                 scrollback,
                 kitty_keyboard,
@@ -162,7 +163,7 @@ impl TerminalScript {
                 scrollback,
                 kitty_keyboard,
                 &vt,
-                Instant::now(),
+                now,
             );
             script.0.feeder.state.with(|s| *s = screen);
         }

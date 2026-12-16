@@ -20,7 +20,7 @@ fn merging_in_any_split_never_changes_what_the_status_engine_ends_with() {
         for split in 0..=sequence.len() {
             p.merge(t, sequence[..split].to_vec());
             p.merge(t, sequence[split..].to_vec());
-            p.take(t, &mut out);
+            p.take(t, &mut out, Instant::now());
             assert_eq!(
                 out, kept,
                 "{sequence:?} merged split at {split} keeps what the whole batch keeps"

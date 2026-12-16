@@ -276,7 +276,7 @@ impl Router {
     /// takes its terminal's slot and drops what it held.
     pub(super) fn discard(&mut self, msg: &RouterMsg) {
         if let RouterMsg::TermEvents(t) = msg {
-            self.terminals.discard_events(*t);
+            self.terminals.discard_events(*t, self.now.at);
         }
     }
 

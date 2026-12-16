@@ -3,6 +3,7 @@
 //! their output counters.
 
 use std::sync::Arc;
+use std::time::Instant;
 
 use jetty_core::TerminalId;
 use jetty_term::TermEvent;
@@ -17,10 +18,11 @@ impl Terminals {
     /// slot's lock is held only for the take: the reader merges into a fresh
     /// slot while these are applied, and wakes the router again. Hand the
     /// emptied buffer back ([`reuse`](Self::reuse)); a panic before that only
-    /// costs its capacity.
-    pub(in crate::router) fn take_events(&mut self, t: TerminalId) -> Vec<TermEvent> {
+    /// costs its capacity. `now` is the turn's reading, which paces the
+    /// overflow warning.
+    pub(in crate::router) fn take_events(&mut self, t: TerminalId, now: Instant) -> Vec<TermEvent> {
         let mut events = std::mem::take(&mut self.taken);
-        self.pending.take(t, &mut events);
+        self.pending.take(t, &mut events, now);
         events
     }
 
@@ -30,8 +32,8 @@ impl Terminals {
     }
 
     /// Takes terminal `t`'s slot and drops what it held.
-    pub(in crate::router) fn discard_events(&mut self, t: TerminalId) {
-        self.pending.take(t, &mut self.taken);
+    pub(in crate::router) fn discard_events(&mut self, t: TerminalId, now: Instant) {
+        self.pending.take(t, &mut self.taken, now);
         self.taken.clear();
     }
 

@@ -74,12 +74,14 @@ impl Session {
     /// it can be tested.
     pub(super) fn push_with(&mut self, now: Duration, snap: &mut impl Snapshot) -> io::Result<()> {
         let seq = self.seq + 1;
+        // One reading for the push: the epoch plus the iteration's `now`, so every terminal's snapshot sees the same time.
+        let at = self.epoch + now;
         let mut sent = false;
         let mut result = Ok(());
         let mut pending = std::mem::take(&mut self.pending);
         let mut retry = Vec::new();
         for id in pending.drain(..) {
-            match self.push_terminal(id, seq, snap, &mut sent) {
+            match self.push_terminal(id, seq, at, snap, &mut sent) {
                 Ok(Pushed::Done) => {}
                 Ok(Pushed::Retry) => retry.push(id),
                 Err(e) => {
@@ -105,6 +107,7 @@ impl Session {
         &mut self,
         id: TerminalId,
         seq: u64,
+        now: Instant,
         snap: &mut impl Snapshot,
         sent: &mut bool,
     ) -> io::Result<Pushed> {
@@ -140,7 +143,6 @@ impl Session {
         );
         // Under the terminal's lock, before its state is read.
         let queued = self.latency.on().then(jetty_platform::monotonic_ns);
-        let now = Instant::now();
         let id = v.id;
         // Contained so one terminal's bug does not end this window's
         // session. What a panic leaves is safe to touch: the terminal's
@@ -395,5 +397,7 @@ fn snapshot(
     })
 }
 
+#[cfg(test)]
+mod clock_tests;
 #[cfg(test)]
 mod tests;

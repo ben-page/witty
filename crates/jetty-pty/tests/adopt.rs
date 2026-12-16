@@ -64,6 +64,7 @@ fn orphan(argv: &[&str], cols: u16, rows: u16) -> Orphaned {
             exit: exit_rx,
             paused: false,
             screen: None,
+            now: std::time::Instant::now(),
         },
         master,
         child,
@@ -270,6 +271,24 @@ fn an_adopted_terminal_starts_with_its_screen() {
     wait_until("cat's echo after the prompt", PATIENCE, || {
         screen(&*io).contains("$ ping")
     });
+    io.kill();
+    reap(&mut o.child);
+}
+
+/// A screen that begins a synchronized update holds the frame from the `now` the caller handed over, not from a
+/// reading of the clock made on the way: an hour ahead of the real clock, the deadline is that `now` plus a second.
+#[test]
+fn an_adopted_terminal_parses_its_screen_at_the_now_handed_over() {
+    let now = Instant::now() + Duration::from_secs(3600);
+    let mut o = orphan(&["cat"], 80, 24);
+    o.spec.screen = Some(b"\x1b[?2026h".to_vec());
+    o.spec.paused = true;
+    o.spec.now = now;
+    let (io, _sink, _exited) = adopt(o.spec);
+    assert_eq!(
+        io.shared().with(|s| s.sync_deadline()),
+        Some(now + Duration::from_secs(1))
+    );
     io.kill();
     reap(&mut o.child);
 }

@@ -49,6 +49,7 @@ impl TerminalHandle {
             exit,
             paused,
             screen,
+            now,
         } = spec;
         let (cols, rows) = match pty_size(master.as_fd()) {
             Ok((cols, rows)) if cols > 0 && rows > 0 => (cols, rows),
@@ -73,7 +74,7 @@ impl TerminalHandle {
             },
             exit_code: Box::new(move || keeper_code(id, &exit)),
             paused,
-            screen,
+            screen: screen.map(|vt| (vt, now)),
         };
         let redraw = started.screen.is_none();
         let handle = Self::start(id, started, sink)?;

@@ -23,6 +23,8 @@ use jetty_protocol::{ClientMsg, CrashProtectionOffView, ServerMsg};
 
 mod agents;
 mod attach;
+#[cfg(test)]
+mod clock_tests;
 mod closing;
 mod commands;
 mod connections;

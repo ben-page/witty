@@ -300,6 +300,7 @@ fn adopt_spec(exit: crossbeam_channel::Receiver<Option<i32>>) -> jetty_term::por
         exit,
         paused: false,
         screen: None,
+        now: std::time::Instant::now(),
     }
 }
 
@@ -354,6 +355,27 @@ fn a_scripted_spawner_adopts_with_the_screen_handed_over() {
         .expect("adopt");
     assert_eq!(screen(&*io), old.viewport_text());
     assert_eq!(io.shared().with(|s| s.cursor()), old.cursor());
+}
+
+/// A scripted terminal parses the screen handed over at the `now` handed over, as a PTY one does.
+#[test]
+fn a_scripted_spawner_parses_the_screen_at_the_now_handed_over() {
+    let spawner = ScriptedSpawner::new();
+    let (sink, _exited, _events) = TestSink::new();
+    let (_exit, exit_rx) = unbounded();
+    let now = Instant::now() + Duration::from_secs(3600);
+    let spec = jetty_term::ports::AdoptSpec {
+        screen: Some(b"\x1b[?2026h".to_vec()),
+        now,
+        ..adopt_spec(exit_rx)
+    };
+    let io = spawner
+        .adopt(TerminalId::from(ID), spec, sink)
+        .expect("adopt");
+    assert_eq!(
+        io.shared().with(|s| s.sync_deadline()),
+        Some(now + Duration::from_secs(1))
+    );
 }
 
 /// A scripted terminal pauses as a PTY one does: what the program writes, and its exit, wait until it resumes,

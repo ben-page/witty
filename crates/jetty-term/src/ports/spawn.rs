@@ -83,6 +83,9 @@ pub struct AdoptSpec {
     /// spec's scrollback and kitty keyboard setting at the PTY's size. `None` starts it blank, and its program is
     /// asked to redraw (`SIGWINCH`); with a screen it is not.
     pub screen: Option<Vec<u8>>,
+    /// The time a screen handed over is parsed at: a synchronized update it begins holds the frame from here. The
+    /// caller's reading of the clock; unused without a screen.
+    pub now: Instant,
 }
 
 /// Errors from starting or controlling a terminal's PTY.

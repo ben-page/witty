@@ -291,7 +291,7 @@ impl Terminals {
     /// the current emulator settings. If an orphan cannot be taken over, it
     /// is closed in the keeper, so its program gets its hangup instead of
     /// running unseen.
-    pub(super) fn adopt(&mut self, id: TerminalId) -> Result<(), PtyError> {
+    pub(super) fn adopt(&mut self, id: TerminalId, now: Instant) -> Result<(), PtyError> {
         if let Some(handle) = self.built.remove(&id) {
             self.hold(id, handle, Keeping::TakenOver);
             return Ok(());
@@ -320,6 +320,7 @@ impl Terminals {
             exit,
             paused: false,
             screen: None,
+            now,
         };
         match self.spawner.adopt(id, spec, Arc::clone(&self.sink)) {
             Ok(handle) => {
@@ -344,6 +345,7 @@ impl Terminals {
         &mut self,
         terminals: Vec<Orphan>,
         mut screens: std::collections::BTreeMap<TerminalId, Vec<u8>>,
+        now: Instant,
     ) -> Result<Vec<TerminalId>, String> {
         let emulator = self.shells.emulator();
         for Orphan {
@@ -363,6 +365,7 @@ impl Terminals {
                 exit,
                 paused: true,
                 screen: screens.remove(&id),
+                now,
             };
             let handle = self
                 .spawner
