@@ -2,11 +2,12 @@
 
 use std::sync::Arc;
 
+use jetty_protocol::ClientMsg;
 use jetty_pty::testing::ScriptedSpawner;
 use jetty_server::ServerConfig;
 use jetty_term::ports::SharedTerm;
 
-use super::{TestServer, script};
+use super::{TestClient, TestServer, script};
 
 /// A server on scripted terminals, whose states a test can lock as a PTY reader feeding a long
 /// batch does.
@@ -29,4 +30,10 @@ impl Locking {
     pub fn state(&self, t: u64) -> SharedTerm {
         script(&self.spawner, t).shared()
     }
+}
+
+/// `c` opens a tab beside its first and has the view that shows it: the router handled all `c` sent before.
+pub fn open_tab(c: &mut TestClient) {
+    c.send(&ClientMsg::NewTab { cwd_from: None });
+    c.wait_workspace(|w| w.tabs.len() == 2);
 }
