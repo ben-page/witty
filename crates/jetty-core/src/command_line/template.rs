@@ -45,8 +45,11 @@ pub enum TemplateProblem {
 /// Checked in this order: it splits ([`split`]); its first word, the program, holds no `{file}`, `{line}` or
 /// `{col}` (a path from terminal output must never be run); it is not a shell running a command string (output text
 /// must never reach a shell command line); a later word holds `{file}`; and every later word that holds `{file}` is
-/// a file argument (`{file}`, `{file}:{line}:{col}`, `--option={file}` or `file://{file}`), so no program can read
-/// the file's name as code.
+/// a file argument (`{file}`, `{file}:{line}:{col}`, `--option={file}` or `file://{file}`), so the file's name is
+/// never part of a larger string a program may read as code.
+///
+/// Bound: a program that runs or evaluates a whole argument is not detected. `python -c {file}`, `env -S {file}`
+/// and `env --split-string={file}` load, and read the file's name as code.
 ///
 /// # Errors
 ///
@@ -125,53 +128,102 @@ const SHELLS: [&str; 20] = [
     "oksh", "loksh", "posh", "rbash", "pwsh", "nu", "xonsh", "elvish",
 ];
 
-/// How many times a word holding whitespace is split again while flattening. A word that still holds whitespace
-/// past this depth refuses the template.
+/// How many times a word is split again while flattening. A word that a split still changes past this depth refuses
+/// the template.
 const FLATTEN_DEPTH: usize = 4;
 
 /// How many bytes of words flattening may produce. A template that needs more is refused: each value attached to a
 /// short option repeats the rest of its word, and this bounds the work a hostile template can cause.
 const FLATTEN_BYTES: usize = 1 << 16;
 
-/// Pushes each of `words` onto `out`, followed by its candidates: the value after the first `=` of an option word,
-/// and each value [`attached`] to a short option. A word or candidate that holds whitespace, once `\_` reads as a
-/// space (`env -S`'s argument separator), is split again by [`split`] (by whitespace alone when its quotes don't
-/// balance) and flattened in turn, down to [`FLATTEN_DEPTH`] levels.
-///
-/// Returns `None`, and the caller refuses the template, when a word still holds whitespace past that depth or the
-/// words pushed would pass `budget` bytes.
-fn flatten(
-    words: &[String],
-    depth: usize,
-    out: &mut Vec<String>,
-    budget: &mut usize,
-) -> Option<()> {
-    for word in words {
-        let value = word
-            .starts_with('-')
-            .then(|| word.split_once('='))
-            .flatten()
-            .map(|(_, v)| v);
-        let candidates = || {
-            std::iter::once(word.as_str())
-                .chain(value)
-                .chain(attached(word))
-        };
-        for candidate in candidates() {
-            *budget = budget.checked_sub(candidate.len())?;
-            out.push(candidate.to_owned());
+/// The characters that quote others in a command line.
+const QUOTING: [char; 3] = ['\'', '"', '\\'];
+
+/// The words of a template, flattened by [`add`](Self::add).
+struct Flat {
+    /// Every word found, those inside a larger word after it.
+    words: Vec<String>,
+    /// Where the last word that [`may_give_a_command_string`] stands in `words`.
+    last_option: Option<usize>,
+    /// How many more bytes `words` may take.
+    budget: usize,
+}
+
+impl Flat {
+    /// Adds `words`, each followed by its candidates: the value after the first `=` of an option word, and each value
+    /// [`attached`] to a short option. A candidate that starts with `-` is an option itself and is flattened in turn.
+    /// A word or candidate that holds whitespace, a quote or a backslash is split again in each of its [`readings`],
+    /// and the parts are flattened in turn. A split that gives back that one word found a lone quote or backslash:
+    /// the word is added without its [`QUOTING`] instead, as `env -S` may pair them up (it lets `\'` stand inside
+    /// single quotes).
+    ///
+    /// `of_plus`: the words are the parts of a word that starts with `+`. The first of several is then no option: a
+    /// shell that gets such a word whole refuses it for its whitespace, and to `env -S` the first part is a program.
+    ///
+    /// Returns `None`, and the caller refuses the template, when there is more to flatten past `depth` levels or the
+    /// words would pass the budget.
+    fn add(&mut self, words: &[String], of_plus: bool, depth: usize) -> Option<()> {
+        for (i, word) in words.iter().enumerate() {
+            let plus_head = of_plus && i == 0 && words.len() > 1;
+            let value = word
+                .starts_with('-')
+                .then(|| word.split_once('='))
+                .flatten()
+                .map(|(_, v)| v);
+            let values = || value.into_iter().chain(attached(word));
+            self.push(word, !plus_head)?;
+            for value in values() {
+                self.push(value, true)?;
+            }
+            self.add_parts(word, depth)?;
+            for value in values() {
+                if value.starts_with('-') {
+                    self.add(&[value.to_owned()], false, depth.checked_sub(1)?)?;
+                } else {
+                    self.add_parts(value, depth)?;
+                }
+            }
         }
-        for candidate in candidates() {
-            let candidate = candidate.replace("\\_", " ");
-            if !candidate.contains(char::is_whitespace) {
+        Some(())
+    }
+
+    /// Adds the parts `word` splits into, if it holds any.
+    fn add_parts(&mut self, word: &str, depth: usize) -> Option<()> {
+        for reading in readings(word) {
+            if !reading.contains(|c: char| c.is_whitespace() || QUOTING.contains(&c)) {
                 continue;
             }
-            let inner = split(&candidate)
-                .unwrap_or_else(|| candidate.split_whitespace().map(str::to_owned).collect());
-            flatten(&inner, depth.checked_sub(1)?, out, budget)?;
+            let parts = split(&reading)
+                .unwrap_or_else(|| reading.split_whitespace().map(str::to_owned).collect());
+            if parts == [word] {
+                self.push(&word.replace(QUOTING, ""), true)?;
+            } else {
+                self.add(&parts, word.starts_with('+'), depth.checked_sub(1)?)?;
+            }
         }
+        Some(())
     }
-    Some(())
+
+    /// Adds `word` alone. `option`: it may be one.
+    fn push(&mut self, word: &str, option: bool) -> Option<()> {
+        self.budget = self.budget.checked_sub(word.len())?;
+        if option && may_give_a_command_string(word) {
+            self.last_option = Some(self.words.len());
+        }
+        self.words.push(word.to_owned());
+        Some(())
+    }
+}
+
+/// How `word` may read when a program splits it: with `\_`, `env -S`'s argument separator, as a space; and, when it
+/// holds `\c`, also with that as a space, since it ends the string of `env -S`. The first reading stays beside the
+/// second: to other programs `\c` is a `c`.
+fn readings(word: &str) -> impl Iterator<Item = String> {
+    let separated = word.replace("\\_", " ");
+    let ended = separated
+        .contains("\\c")
+        .then(|| separated.replace("\\c", " "));
+    std::iter::once(separated).chain(ended)
 }
 
 /// For a short-option word (`-iSsh`: one `-`), the rest of the word after each letter of its leading run of ASCII
@@ -199,43 +251,91 @@ fn file_name(word: &str) -> &str {
 /// text, as in `nvim -c 'cd $HOME'`.
 ///
 /// A default value may hold a `/` (`${X:/bin/sh}`), which cuts the `${` off the file name. So a file name that holds
-/// `}` counts too when the word holds `${`. A `${` earlier in the word, as in `${HOME}/bin/nvim`, does not.
+/// `}` counts too when the word holds `${`, and so does a word in which [`an_expansion_ends_a_path`]. A `${` earlier in
+/// the path, as in `${HOME}/bin/nvim`, does not.
 fn is_shell(word: &str, env_splits: bool) -> bool {
     let name = file_name(word);
     name.contains("${")
         || (name.contains('}') && word.contains("${"))
+        || (word.contains("${") && readings(word).any(|w| an_expansion_ends_a_path(&w)))
         || (env_splits && name.contains('$'))
         || SHELLS
             .contains(&name.trim_end_matches(|c: char| c.is_ascii_digit() || c == '.' || c == '-'))
 }
 
+/// Whether `text` holds a `${…}` with no `/` between its `}` and the next whitespace or the end, so the last part of a
+/// path comes from it. It is asked of the whole text, because a default value may hold whitespace: splitting
+/// `${X:/my dir/bash} -c` gives `dir/bash}`, which no longer shows that it is part of an expansion.
+fn an_expansion_ends_a_path(text: &str) -> bool {
+    // Read from the right, in one pass: a hostile word may hold thousands of `${`.
+    let mut in_last_part = true;
+    let mut brace_ends_path = false;
+    let mut right = None;
+    for c in text.chars().rev() {
+        match c {
+            '/' => in_last_part = false,
+            '}' => brace_ends_path = in_last_part,
+            '$' if right == Some('{') && brace_ends_path => return true,
+            c if c.is_whitespace() => in_last_part = true,
+            _ => {}
+        }
+        right = Some(c);
+    }
+    false
+}
+
+/// Whether `word` is an option that may give a shell its command string. It starts with `-` and holds `c` or `C`
+/// anywhere; or it starts with `+`, the letters and digits right after that hold one (`+c`, `+lc`, and `+1c` for zsh;
+/// `{line}` and `{col}` are digits), and it holds no whitespace, which a shell refuses (zsh trims the end, and
+/// [`Flat::add`] adds `+c` for `'+c '`). The `+` form is the narrower one, so `sh open.sh +{line}:{col} {file}` loads,
+/// and so does vim's `+call cursor({line},{col})` after a word that names a shell.
+fn may_give_a_command_string(word: &str) -> bool {
+    if word.starts_with('-') {
+        return word.contains(['c', 'C']);
+    }
+    let Some(flags) = word.strip_prefix('+') else {
+        return false;
+    };
+    !flags.contains(char::is_whitespace)
+        && flags
+            .replace("{line}", "1")
+            .replace("{col}", "1")
+            .chars()
+            .take_while(char::is_ascii_alphanumeric)
+            .any(|c| matches!(c, 'c' | 'C'))
+}
+
 /// Checks that the command line `words` runs no shell on a command string: a word whose file name is a known shell
-/// (`SHELLS`), or may expand to one (`${SHELL}`, or `$SHELL` beside `env`), is followed later by an option holding
-/// `c` or `C` (`-c`, `-lc`, `-Command`; any such option is refused, failing closed).
+/// (`SHELLS`), or may expand to one (`${SHELL}`, or `$SHELL` beside `env`; [`is_shell`]), is followed later by an
+/// option that may give the command string (`-c`, `-lc`, `-Command`, `+c`; [`may_give_a_command_string`]). Any such
+/// option is refused, failing closed.
 ///
 /// The shell may stand anywhere, so no wrapper list is kept. The words are flattened first, so a shell inside
-/// another word counts too: a word holding whitespace is split again, as are the value of an `--opt=value` word and
-/// a value attached to a short option (`-S'sh -c …'`, `-iS…`), with `\_` read as a space and a word whose quotes
-/// don't balance split at whitespace. This covers `env -S` and `--split-string=`. A template nested deeper than
-/// four splits, or one that flattens past 64 KiB, is refused: the limits fail closed. It was written against
-/// `env`, `busybox`, `nice`, `nohup`, `setsid`, `stdbuf`, `timeout`, `sudo` and `flatpak-spawn`. The false positive
-/// kept: `tool --lang sh --color {file}` is refused.
+/// another word counts too: a word holding whitespace, a quote or a backslash is split again, as are the value of an
+/// `--opt=value` word and a value attached to a short option (`-S'sh -c …'`, `-iS…`), with `\_` and `\c` read as a
+/// space and a word whose quotes don't balance split at whitespace. This covers `env -S` and `--split-string=`. A
+/// template nested deeper than four splits, or one that flattens past 64 KiB, is refused: the limits fail closed. It
+/// was written against `env`, `busybox`, `nice`, `nohup`, `setsid`, `stdbuf`, `timeout`, `sudo` and `flatpak-spawn`.
+/// The false positive kept: `tool --lang sh --color {file}` is refused.
 fn check_no_shell(words: &[String]) -> Result<(), TemplateProblem> {
-    let mut flat = Vec::new();
-    let mut budget = FLATTEN_BYTES;
-    if flatten(words, FLATTEN_DEPTH, &mut flat, &mut budget).is_none() {
+    let mut flat = Flat {
+        words: Vec::new(),
+        last_option: None,
+        budget: FLATTEN_BYTES,
+    };
+    if flat.add(words, false, FLATTEN_DEPTH).is_none() {
         return Err(TemplateProblem::TooNested);
     }
-    let env_splits = flat
-        .iter()
-        .any(|w| matches!(file_name(w), "env" | "uu-env"));
-    let last_option_with_c = flat
-        .iter()
-        .rposition(|o| o.starts_with('-') && o.contains(['c', 'C']));
-    let Some(last) = last_option_with_c else {
+    let Some(last) = flat.last_option else {
         return Ok(());
     };
-    let mut shells = flat[..last].iter().filter(|w| is_shell(w, env_splits));
+    let env_splits = flat
+        .words
+        .iter()
+        .any(|w| matches!(file_name(w), "env" | "uu-env"));
+    let mut shells = flat.words[..last]
+        .iter()
+        .filter(|w| is_shell(w, env_splits));
     // Name the first match that is a word of its own; a match holding whitespace is named only when no part is.
     let first = shells.clone().next();
     let named = shells.find(|w| !w.contains(char::is_whitespace)).or(first);

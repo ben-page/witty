@@ -1,5 +1,7 @@
 use super::*;
 
+mod hidden_shells;
+
 /// `sh -c 'x {file}'` wrapped in `env -S '…'` `levels` times, each level quoted for the one outside it.
 fn nested_env(levels: usize) -> String {
     let mut template = "sh -c 'x {file}'".to_owned();
