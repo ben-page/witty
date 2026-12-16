@@ -316,7 +316,8 @@ fn may_give_a_command_string(word: &str) -> bool {
 /// space and a word whose quotes don't balance split at whitespace. This covers `env -S` and `--split-string=`. A
 /// template nested deeper than four splits, or one that flattens past 64 KiB, is refused: the limits fail closed. It
 /// was written against `env`, `busybox`, `nice`, `nohup`, `setsid`, `stdbuf`, `timeout`, `sudo` and `flatpak-spawn`.
-/// The false positive kept: `tool --lang sh --color {file}` is refused.
+/// The false positive kept: `tool --lang sh --color {file}` is refused. The limit: an option that comes from an
+/// expansion is not seen, as in `env -S 'bash ${O}' {file}` with `O=-c`.
 fn check_no_shell(words: &[String]) -> Result<(), TemplateProblem> {
     let mut flat = Flat {
         words: Vec::new(),

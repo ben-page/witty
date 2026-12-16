@@ -402,7 +402,8 @@ well, since `env -S` expands a bare `$SHELL` in some versions (uutils coreutils 
 source); `nvim -c 'cd $HOME' -c e {file}` is fine.
 
 Jetty can't tell when a program runs or evaluates an argument of its own (`watch`, `ssh`, `python -c {file}`,
-`env --split-string={file}`), so don't give it `{file}`.
+`env --split-string={file}`), so don't give it `{file}`. Nor does it see a shell's option that comes from a
+variable (`env -S 'bash ${O}' {file}` with `O` set to `-c`).
 
 A terminal editor opens in a new tab, in the folder of the terminal you clicked. A GUI editor starts on its own. A
 template whose program Jetty doesn't know runs as a GUI editor, unless `editor_in_tab` is `true`: then every template
