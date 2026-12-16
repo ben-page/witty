@@ -19,7 +19,6 @@ use super::controls::RowCtx;
 use super::draw::RADIUS;
 use super::drop_down::pick_name;
 use super::page::SMALL_PT;
-use super::prompt::error_colour;
 use crate::chrome::{ChromeColors, EDGE_W, field_look};
 use crate::settings_dialog::field_text::FieldText;
 use crate::settings_dialog::list_op::ListOp;
@@ -84,7 +83,7 @@ pub(super) fn text_input(
     let width = ui.available_width();
     let changed = field_look(ui, chrome, |ui| {
         if problem {
-            let stroke = Stroke::new(1.0, error_colour(ui.visuals().dark_mode));
+            let stroke = Stroke::new(1.0, chrome.error_text);
             let v = ui.visuals_mut();
             v.widgets.inactive.bg_stroke = stroke;
             v.widgets.hovered.bg_stroke = stroke;
@@ -114,7 +113,7 @@ pub(super) fn field_message(ui: &mut Ui, problem: Option<&str>, chrome: &ChromeC
         return;
     };
     resp.widget_info(|| WidgetInfo::labeled(Role::Label, true, problem));
-    let colour = error_colour(chrome.dark);
+    let colour = chrome.error_text;
     let mut job = LayoutJob::simple(problem.to_owned(), font, colour, rect.width());
     job.wrap.max_rows = usize::from(MESSAGE_LINES);
     job.wrap.overflow_character = Some('…');

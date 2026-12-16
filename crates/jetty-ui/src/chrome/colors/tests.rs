@@ -236,7 +236,7 @@ fn quiet_edge_pairs(c: &ChromeColors) -> Vec<(&'static str, Color32, Color32)> {
 
 /// Each text colour with every fill it is drawn on: `(what, text, fills)`.
 fn text_matrix(c: &ChromeColors) -> Vec<(&'static str, Color32, Vec<Color32>)> {
-    vec![
+    let mut matrix = vec![
         (
             "strong",
             c.strong,
@@ -326,6 +326,37 @@ fn text_matrix(c: &ChromeColors) -> Vec<(&'static str, Color32, Vec<Color32>)> {
         ),
         ("accent_text", c.accent_text, vec![c.accent]),
         ("scope_text", c.scope_text, vec![c.scope_fill]),
+    ];
+    matrix.extend(ink_matrix(c));
+    matrix
+}
+
+/// The text with a hue of its own, as [`text_matrix`]'s rows.
+fn ink_matrix(c: &ChromeColors) -> Vec<(&'static str, Color32, Vec<Color32>)> {
+    // A row's or heading's fills, off a card and in one.
+    let rows = [
+        c.well,
+        c.hover,
+        c.selection,
+        c.card,
+        c.card_header,
+        c.card_hover,
+    ];
+    let s = &c.status_text;
+    vec![
+        ("needs you", s.needs_you, rows.to_vec()),
+        ("failed", s.failed, rows.to_vec()),
+        ("done", s.done, rows.to_vec()),
+        ("gone quiet", s.gone_quiet, rows.to_vec()),
+        ("working", s.working, rows.to_vec()),
+        ("new output", s.new_output, rows.to_vec()),
+        (
+            "warn_text",
+            c.warn_text,
+            vec![c.well, c.hover, c.selection, c.popup],
+        ),
+        ("error_text", c.error_text, vec![c.well, c.popup, c.field]),
+        ("link_text", c.link_text, vec![c.well, c.popup]),
     ]
 }
 
@@ -355,8 +386,13 @@ fn edge_misses(name: &str, c: &ChromeColors, bg: Color32) -> Vec<String> {
 
 /// The text of `c` that reads under [`MIN_CONTRAST`] on a fill it is drawn on.
 fn text_misses(name: &str, c: &ChromeColors) -> Vec<String> {
+    misses_of(name, text_matrix(c))
+}
+
+/// The text of `matrix` that reads under [`MIN_CONTRAST`] on one of its fills.
+fn misses_of(name: &str, matrix: Vec<(&'static str, Color32, Vec<Color32>)>) -> Vec<String> {
     let mut misses = Vec::new();
-    for (what, text, fills) in text_matrix(c) {
+    for (what, text, fills) in matrix {
         for fill in fills {
             let r = contrast32(text, fill);
             if r < MIN_CONTRAST {

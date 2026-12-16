@@ -1,8 +1,10 @@
 //! The chrome's colours: [`ChromeColors`] built from a colour scheme's
 //! perceptual roles (the sibling `roles`), the contrast guard (the sibling
 //! `contrast`) that keeps text readable on its fills, and the link colours.
-//! The child `inks` holds the scope pill's and the hint badges' colours. Pure
-//! functions of the scheme; the egui styles built from them are in the parent.
+//! The child `inks` holds the colours with a hue of their own: status words,
+//! warnings, errors, links, the scope pill and the hint
+//! badges. Pure functions of the scheme; the egui styles built from them are in
+//! the parent.
 
 use egui::Color32;
 use jetty_config::{ColorScheme, Rgb};
@@ -11,7 +13,7 @@ use self::inks::{egui_visuals, hint_fills, scope_colors};
 use super::contrast::{MIN_CONTRAST, color32, dim_text, ensure_contrast, mix, outread, rgb};
 use super::oklab::lightness;
 use super::roles::{self, MIN_SURFACE_GAP, Role};
-use crate::status::colours::NEEDS_YOU;
+use crate::status::{StatusInks, colours::NEEDS_YOU};
 
 mod inks;
 
@@ -190,6 +192,18 @@ pub struct ChromeColors {
     /// `text` sits at the contrast floor on `selection`, so this reads level
     /// with `text` there.
     pub card_dim: Color32,
+    /// Each status's word and heading in the Overview: the marker's hue,
+    /// readable on `well`, `hover`, `selection`, `card`, `card_header` and
+    /// `card_hover`. The markers keep their own colours.
+    pub status_text: StatusInks,
+    /// A warning's text (a notice in the Overview): egui's orange; readable on
+    /// `well`, `hover`, `selection` and `popup`.
+    pub warn_text: Color32,
+    /// An error's text, and the border of a field with a problem: red;
+    /// readable on `well`, `popup` and `field`.
+    pub error_text: Color32,
+    /// A link in a dialog: egui's blue; readable on `well` and `popup`.
+    pub link_text: Color32,
     /// The chrome is dark: white contrasts more with the terminal's
     /// background than black does. Text is guarded toward white on a dark
     /// chrome, toward black on a light one, edges step lighter on a dark
@@ -357,6 +371,7 @@ pub fn chrome_colors(scheme: &ColorScheme) -> ChromeColors {
         Rgb(0x9a, 0x67, 0x00)
     };
     let (scope_fill, scope_text) = scope_colors(well, amber, dark);
+    let rows = [well, hover, selection, card, card_header, card_hover];
     ChromeColors {
         menu_bar: color32(menu_bar),
         well: color32(well),
@@ -423,6 +438,10 @@ pub fn chrome_colors(scheme: &ColorScheme) -> ChromeColors {
             &[card, card_header, card_hover, selection],
             dark,
         )),
+        status_text: inks::status_text(&rows, dark),
+        warn_text: color32(inks::warn_text(&[well, hover, selection, popup], dark)),
+        error_text: color32(inks::error_text(&[well, popup, field], dark)),
+        link_text: color32(inks::link_text(&[well, popup], dark)),
         dark,
     }
 }

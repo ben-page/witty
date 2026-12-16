@@ -15,7 +15,6 @@ use super::draw::TITLE_PT;
 use super::editors::field_message;
 use super::menu_keys::{MenuKeys, shows_menu_keys};
 use super::profiles_page::profiles_page;
-use super::prompt::error_colour;
 use super::row_look::{DOT_GAP, DOT_W, ROW_GAP, changed_dot, label_column, under_label};
 use super::shortcuts_page::shortcuts_page;
 use crate::chrome::ChromeColors;
@@ -234,7 +233,7 @@ fn row(ui: &mut Ui, e: &'static Entry, cx: &mut RowCtx<'_>) -> bool {
                     ui.add(Label::new(RichText::new(hint).size(SMALL_PT).color(chrome.dim)).wrap());
                 }
                 if let Some(note) = cx.draft.note(NoteRow::Entry(e.key)) {
-                    let colour = error_colour(chrome.dark);
+                    let colour = chrome.error_text;
                     ui.add(Label::new(RichText::new(note).size(SMALL_PT).color(colour)).wrap());
                 }
             });

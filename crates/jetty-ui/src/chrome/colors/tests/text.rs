@@ -9,6 +9,12 @@ fn chrome_text_is_readable_on_every_fill() {
 }
 
 #[test]
+fn every_ink_reads_on_its_fills() {
+    let misses = |b: &Built| misses_of(&b.name, ink_matrix(&b.c));
+    assert_none(EVERY.iter().flat_map(misses));
+}
+
+#[test]
 fn tab_and_card_text_is_readable_on_every_scheme() {
     for name in SCHEME_NAMES {
         let c = chrome_colors(&scheme(name).unwrap());

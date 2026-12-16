@@ -408,7 +408,14 @@ fn egui_reads_no_colour_of_its_own_for_text() {
         let mut st = egui::Style::default();
         apply_style_to(&mut st, &c);
         let v = &st.visuals;
-        assert_eq!(v.weak_text_color(), c.dim, "{name}: weak text");
+        for (what, drawn, field) in [
+            ("weak text", v.weak_text_color(), c.dim),
+            ("warnings", v.warn_fg_color, c.warn_text),
+            ("errors", v.error_fg_color, c.error_text),
+            ("links", v.hyperlink_color, c.link_text),
+        ] {
+            assert_eq!(drawn, field, "{name}: {what}");
+        }
     }
 }
 

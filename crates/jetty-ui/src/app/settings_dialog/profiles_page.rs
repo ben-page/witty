@@ -29,7 +29,7 @@ use jetty_config::{Category, Profile, join_command};
 use super::draw::{RADIUS, TITLE_PT};
 use super::editors::{DOWN, UP, list_button};
 use super::page::{PaneOutcome, SCROLL_GUTTER, SMALL_PT, page_title};
-use super::prompt::{error_colour, read_only_notice};
+use super::prompt::read_only_notice;
 use super::row_look::{DOT_GAP, DOT_W, changed_dot};
 use super::{SettingsDialog, profile_page};
 use crate::chrome::{ChromeColors, EDGE_W};
@@ -154,7 +154,7 @@ fn notes<'a>(ui: &mut Ui, notes: impl Iterator<Item = &'a str>, chrome: &ChromeC
     if notes.peek().is_none() {
         return;
     }
-    let colour = error_colour(chrome.dark);
+    let colour = chrome.error_text;
     for note in notes {
         ui.horizontal_top(|ui| {
             ui.add_space(DOT_W + DOT_GAP);

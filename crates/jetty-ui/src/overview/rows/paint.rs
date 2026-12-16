@@ -156,9 +156,10 @@ impl RowPaint<'_> {
     /// word in the status's colour with the branch and marks before it.
     fn workspace_terminal(&self, text: &RowText, status: StatusView) {
         let mut end = self.right;
-        if let (Some(word), Some(m)) = (text.status_word, marker(status)) {
+        let ink = self.colors.status_text.of(status);
+        if let (Some(word), Some(ink)) = (text.status_word, ink) {
             end = self
-                .fit_right(word, self.left, self.right, Cut::End, m.color)
+                .fit_right(word, self.left, self.right, Cut::End, ink)
                 .left()
                 - COL_GAP;
         }
@@ -236,7 +237,6 @@ pub(super) fn paint_row(
         return;
     };
     let painter = ui.painter_at(rect);
-    let visuals = ui.visuals();
     let look = match (s.list().selected() == Some(i), hovered) {
         (true, _) => RowLook::Selected { has_keyboard },
         (false, true) => RowLook::Hovered,
@@ -285,7 +285,8 @@ pub(super) fn paint_row(
     };
     match row {
         Row::StatusHeader { status, .. } => {
-            p.heading(text, marker(*status).map_or(colors.strong, |m| m.color));
+            let ink = colors.status_text.of(*status);
+            p.heading(text, ink.unwrap_or(colors.strong));
         }
         Row::QuietHeader { collapsed, .. } => {
             fold_triangle(&p.painter, icon, *collapsed, colors.text);
@@ -315,7 +316,7 @@ pub(super) fn paint_row(
             fold_triangle(&p.painter, icon, *collapsed, colors.text);
             p.plain(text, colors.strong);
         }
-        Row::Notice { .. } => p.plain(text, visuals.warn_fg_color),
+        Row::Notice { .. } => p.plain(text, colors.warn_text),
         Row::Group { .. } => p.plain(text, p.dim),
         Row::Closed { .. } => p.plain(text, colors.text),
     }

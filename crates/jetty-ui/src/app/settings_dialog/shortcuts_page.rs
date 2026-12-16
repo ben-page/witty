@@ -17,7 +17,7 @@ use jetty_config::{Action, Category, Chord, Settings, ShortcutOwner, default_bin
 
 use super::SettingsDialog;
 use super::page::{PaneOutcome, SCROLL_GUTTER, SMALL_PT, page_title};
-use super::prompt::{error_colour, read_only_notice};
+use super::prompt::read_only_notice;
 use super::recorder::offer;
 use super::recorder::{REPLACE, chord_button, question_line};
 use super::row_look::{DOT_GAP, DOT_W, ROW_GAP, changed_dot, label_column, under_label};
@@ -186,7 +186,7 @@ fn rows(ui: &mut Ui, d: &mut SettingsDialog, editable: bool, chrome: &ChromeColo
             let has_line = refusal.is_some() || asked.is_some();
             let under = |ui: &mut Ui| {
                 if let Some(why) = &refusal {
-                    let colour = error_colour(chrome.dark);
+                    let colour = chrome.error_text;
                     ui.add(Label::new(RichText::new(why).size(SMALL_PT).color(colour)).wrap());
                 } else if let Some(q) = asked {
                     let text = question_text(q, base);
@@ -384,7 +384,7 @@ fn shortcut_row(
                 let colour = if row.greyed {
                     chrome.dim
                 } else {
-                    error_colour(chrome.dark)
+                    chrome.error_text
                 };
                 ui.add(Label::new(RichText::new(note).size(SMALL_PT).color(colour)).wrap());
             }

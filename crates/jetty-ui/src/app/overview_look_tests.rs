@@ -4,7 +4,8 @@
 //! a segmented control; its
 //! workspace cards and their headers are
 //! raised on it and bordered; the live preview is edged, and outlined in the
-//! keyboard's colour while it has the keys.
+//! keyboard's colour while it has the keys. `inks` tests its coloured
+//! text.
 
 use egui::epaint::RectShape;
 use egui::{Color32, FullOutput, Pos2, Rect, Shape};
@@ -347,3 +348,5 @@ fn group_by_takes_little_more_room_in_a_narrow_toolbar() {
     let over = button(&out, "Show: All ▾").right() - button(&out, "Close").left();
     assert!(over <= BEFORE + 4.0 + 0.1, "{over} points over");
 }
+
+mod inks;

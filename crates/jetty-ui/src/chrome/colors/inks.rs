@@ -1,10 +1,19 @@
-//! The colours that sit off the role table: the scope pill's fill and text,
-//! and the hint badges' and pill's fills.
+//! The colours with a hue of their own, which sit off the role table: the
+//! scope pill's fill and text, the hint badges' and pill's fills, status words,
+//! warnings, errors and links. Each
+//! starts from a fixed colour; as text it is guarded on every fill it is drawn
+//! on.
 
 use egui::Visuals;
 use jetty_config::Rgb;
 
-use super::super::contrast::{MIN_CONTRAST, contrast, ensure_contrast, mix, rgb};
+use super::super::contrast::{MIN_CONTRAST, color32, contrast, ensure_contrast, mix, rgb};
+use crate::status::StatusInks;
+
+/// Error text on a dark chrome.
+const ERROR_ON_DARK: Rgb = Rgb(0xf0, 0x6b, 0x6b);
+/// Error text on a light chrome: darker, so it reads.
+const ERROR_ON_LIGHT: Rgb = Rgb(0xb0, 0x1e, 0x1e);
 
 /// egui's own visuals for a chrome that is `dark` or light: where the colours
 /// egui gives a hue start from.
@@ -51,4 +60,28 @@ pub(super) fn hint_fills(bar: Rgb, fg: Rgb, dark: bool) -> (Rgb, Rgb, Rgb) {
         mix(bar, accent, 0.62),
         mix(mix(bar, fg, 0.08), tint, 0.10),
     )
+}
+
+/// The status words' colours: each marker's, guarded on `rows`, the fills an
+/// Overview row or heading is drawn on.
+pub(super) fn status_text(rows: &[Rgb], dark: bool) -> StatusInks {
+    StatusInks::from_markers(|c| color32(ensure_contrast(rgb(c), rows, MIN_CONTRAST, dark)))
+}
+
+/// A warning's text: egui's warning colour, guarded on `fills`.
+pub(super) fn warn_text(fills: &[Rgb], dark: bool) -> Rgb {
+    let warn = rgb(egui_visuals(dark).warn_fg_color);
+    ensure_contrast(warn, fills, MIN_CONTRAST, dark)
+}
+
+/// An error's text, guarded on `fills`.
+pub(super) fn error_text(fills: &[Rgb], dark: bool) -> Rgb {
+    let error = if dark { ERROR_ON_DARK } else { ERROR_ON_LIGHT };
+    ensure_contrast(error, fills, MIN_CONTRAST, dark)
+}
+
+/// A link's text: egui's link colour, guarded on `fills`.
+pub(super) fn link_text(fills: &[Rgb], dark: bool) -> Rgb {
+    let link = rgb(egui_visuals(dark).hyperlink_color);
+    ensure_contrast(link, fills, MIN_CONTRAST, dark)
 }

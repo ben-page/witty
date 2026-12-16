@@ -10,7 +10,8 @@ use egui::Color32;
 use jetty_protocol::{ClientMsg, StatusView, TerminalId, TerminalView};
 
 /// Each status's colour, defined once: the tab markers, the activity panel's
-/// row marks and the settings dialog's scope pill use these.
+/// row marks and the settings dialog's scope pill use these, and the status
+/// words start from them ([`StatusInks`](super::StatusInks)).
 pub mod colours {
     use egui::Color32;
 
@@ -60,6 +61,54 @@ pub fn marker(s: StatusView) -> Option<Marker> {
         small,
         label,
     })
+}
+
+/// Each status's colour as text: the marker's hue, moved in lightness where the
+/// marker's own colour would not read on a row (the chrome derives them, as
+/// `ChromeColors::status_text`). The markers keep their colours.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct StatusInks {
+    /// Needs you.
+    pub needs_you: Color32,
+    /// Failed.
+    pub failed: Color32,
+    /// Done.
+    pub done: Color32,
+    /// Gone quiet.
+    pub gone_quiet: Color32,
+    /// Working.
+    pub working: Color32,
+    /// New output.
+    pub new_output: Color32,
+}
+
+impl StatusInks {
+    /// `ink` of each status's marker colour.
+    pub(crate) fn from_markers(ink: impl Fn(Color32) -> Color32) -> Self {
+        Self {
+            needs_you: ink(colours::NEEDS_YOU),
+            failed: ink(colours::FAILED),
+            done: ink(colours::DONE),
+            gone_quiet: ink(colours::GONE_QUIET),
+            working: ink(colours::WORKING),
+            new_output: ink(colours::NEW_OUTPUT),
+        }
+    }
+
+    /// The text colour of the status `s`; `None` where [`marker`] draws
+    /// nothing.
+    #[must_use]
+    pub fn of(&self, s: StatusView) -> Option<Color32> {
+        match s {
+            StatusView::NeedsYou => Some(self.needs_you),
+            StatusView::Failed => Some(self.failed),
+            StatusView::Done => Some(self.done),
+            StatusView::GoneQuiet => Some(self.gone_quiet),
+            StatusView::Working => Some(self.working),
+            StatusView::NewOutput => Some(self.new_output),
+            StatusView::Idle => None,
+        }
+    }
 }
 
 /// Whether looking at a terminal in this status clears it.
@@ -184,6 +233,25 @@ mod tests {
             for (b, y) in &table[i + 1..] {
                 assert_ne!(x, y, "{a:?} and {b:?} share a colour");
             }
+        }
+    }
+
+    #[test]
+    fn a_status_has_a_text_colour_where_it_has_a_marker() {
+        // With the markers' own colours as the inks, each status's ink is its
+        // marker's colour.
+        let inks = StatusInks::from_markers(|c| c);
+        for s in [
+            StatusView::NeedsYou,
+            StatusView::Failed,
+            StatusView::Done,
+            StatusView::GoneQuiet,
+            StatusView::Working,
+            StatusView::NewOutput,
+            StatusView::Idle,
+        ] {
+            assert_eq!(inks.of(s).is_some(), marker(s).is_some(), "{s:?}");
+            assert_eq!(inks.of(s), marker(s).map(|m| m.color), "{s:?}");
         }
     }
 

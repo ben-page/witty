@@ -17,16 +17,12 @@ use crate::settings_state::SettingsFileError;
 pub(super) fn read_only_notice(ui: &mut Ui, line: &str, chrome: &ChromeColors) -> bool {
     ui.horizontal_top(|ui| {
         ui.add_space(DOT_W + DOT_GAP);
-        let text = RichText::new(line).color(error_colour(chrome.dark));
+        let text = RichText::new(line).color(chrome.error_text);
         line_with_buttons(ui, text, |ui| ui.button("Open config.toml").clicked())
     })
     .inner
 }
 
-/// Error text on a dark chrome.
-pub(super) const ERROR_ON_DARK: Color32 = Color32::from_rgb(0xf0, 0x6b, 0x6b);
-/// Error text on a light chrome: darker, so it reads.
-pub(super) const ERROR_ON_LIGHT: Color32 = Color32::from_rgb(0xb0, 0x1e, 0x1e);
 /// The space under the notices, in points.
 const GAP: f32 = 8.0;
 /// The space between a line's text and the buttons at its right, in points.
@@ -72,7 +68,7 @@ pub(super) fn notices(
     save_error: Option<&str>,
     chrome: &ChromeColors,
 ) {
-    let color = error_colour(chrome.dark);
+    let color = chrome.error_text;
     if !reload_errors.is_empty() {
         let frame = match reload_errors.len() {
             1 => "config.toml has an error; a change elsewhere in the file still saves, a change to a table or setting listed here is refused:".to_owned(),
@@ -94,11 +90,6 @@ pub(super) fn notices(
     if let Some(text) = save_error {
         notice(ui, "Not saved:", text, color);
     }
-}
-
-/// The colour errors are drawn in, on a dark chrome or a light one.
-pub(super) fn error_colour(dark: bool) -> Color32 {
-    if dark { ERROR_ON_DARK } else { ERROR_ON_LIGHT }
 }
 
 /// A line saying what the error is, over the error.
