@@ -6,7 +6,8 @@
 //! reads).
 
 use super::super::test_support::{DesktopCall, FakeDesktop, FakeFiles};
-use super::worker_core::{APPS_TTL, FACTS_CAP, FACTS_TTL};
+use super::facts_cache::{FACTS_CAP, FACTS_TTL};
+use super::worker_core::APPS_TTL;
 use super::*;
 use std::io;
 use std::time::Duration;

@@ -1,7 +1,7 @@
-//! The worker's state and its jobs' work, without the thread: [`WorkerCore`] runs one [`Job`] at a time,
-//! with the files' facts and their desktop checks cached for [`FACTS_TTL`]. A hover's desktop check and a
-//! click's run the same checks ([`WorkerCore::refusal`]). A child of [`link_worker`](super), which holds the
-//! thread that drives it.
+//! The worker's state and its jobs' work, without the thread: [`WorkerCore`] runs one [`Job`] at a time, with the
+//! files' facts and their desktop checks cached for a moment ([`FactsCache`]). A hover's desktop check and a click's
+//! run the same checks ([`WorkerCore::refusal`]). A child of [`link_worker`](super), which holds the thread that
+//! drives it.
 
 use std::collections::HashMap;
 use std::io;
@@ -18,31 +18,13 @@ use jetty_preview::{
     DesktopRefusal, FileFacts, FileKind, FileReader, desktop_refusal, media_desktop_refusal,
 };
 
+use super::facts_cache::FactsCache;
 use super::jobs::{Job, Open, OpenFailure, Origin, Reply, is_web_url};
 use super::{LateReplies, LoginEditor, WorkerCore};
 use crate::links::DesktopCheck;
 
-/// How long a file's facts are reused: a file written after a check becomes a link this soon.
-pub(super) const FACTS_TTL: Duration = Duration::from_secs(2);
-
 /// How long a type's default app is reused: a changed default app is seen this soon.
 pub(super) const APPS_TTL: Duration = Duration::from_secs(30);
-
-/// Past this many cached files, expired entries are pruned on the next insert.
-const FACTS_PRUNE_AT: usize = 64;
-
-/// The most files cached, fresh or not.
-pub(super) const FACTS_CAP: usize = 256;
-
-/// A file's facts as the worker cached them.
-pub(super) struct CachedFile {
-    /// When they were read.
-    at: Instant,
-    /// What was found.
-    facts: Option<FileFacts>,
-    /// The desktop check a hover asked for, once made.
-    desktop: DesktopCheck,
-}
 
 /// Where a file type's default app comes from for a desktop check.
 #[derive(Clone, Copy)]
@@ -62,7 +44,7 @@ impl WorkerCore {
         Self {
             files,
             desktop,
-            facts: HashMap::new(),
+            facts: FactsCache::default(),
             apps: HashMap::new(),
             login_editor: if ask_login_shell {
                 LoginEditor::Unasked
@@ -213,7 +195,7 @@ impl WorkerCore {
 
     /// Whether a hover's file `path`, found to have `facts`, may go to the desktop opener: checked for an
     /// image, audio or video file always, and for a text file when `asked` (no editor would open it). The
-    /// check is cached with the facts, so a facts job within [`FACTS_TTL`] makes none; one that asks after
+    /// check is cached with the facts, so a facts job answered from the cache makes none; one that asks after
     /// cached facts without a check makes it then. A check that cannot run (the file's head unreadable) is
     /// `NotAsked`: the click's own check then says why.
     fn desktop_check(
@@ -235,7 +217,7 @@ impl WorkerCore {
             return DesktopCheck::NotAsked;
         }
         // `facts_of` has just cached the entry, so it is fresh.
-        let cached = self.facts.get(path).map(|c| c.desktop);
+        let cached = self.facts.desktop(path);
         if let Some(known @ (DesktopCheck::Opens | DesktopCheck::Refused)) = cached {
             return known;
         }
@@ -250,9 +232,7 @@ impl WorkerCore {
                 DesktopCheck::NotAsked
             }
         };
-        if let Some(c) = self.facts.get_mut(path) {
-            c.desktop = check;
-        }
+        self.facts.set_desktop(path, check);
         check
     }
 
@@ -329,40 +309,16 @@ impl WorkerCore {
         }
     }
 
-    /// `path`'s facts, from the cache while they are younger than [`FACTS_TTL`].
+    /// `path`'s facts, from the cache while it keeps them ([`FactsCache::get`]).
     fn facts_of(&mut self, path: String, now: Instant) -> Option<FileFacts> {
-        if let Some(c) = self.facts.get(&path)
-            && now.saturating_duration_since(c.at) < FACTS_TTL
-        {
-            return c.facts.clone();
+        if let Some(facts) = self.facts.get(&path, now) {
+            return facts.clone();
         }
         let facts = self.files.facts(Path::new(&path)).unwrap_or_else(|e| {
             tracing::debug!(error = %e, "a linked file could not be checked");
             None
         });
-        if self.facts.len() >= FACTS_PRUNE_AT {
-            self.facts
-                .retain(|_, c| now.saturating_duration_since(c.at) < FACTS_TTL);
-        }
-        if self.facts.len() >= FACTS_CAP {
-            // All fresh (a pointer sweeping many files within 2 s): the oldest makes room.
-            let oldest = self
-                .facts
-                .iter()
-                .min_by_key(|(_, c)| c.at)
-                .map(|(path, _)| path.clone());
-            if let Some(oldest) = oldest {
-                self.facts.remove(&oldest);
-            }
-        }
-        self.facts.insert(
-            path,
-            CachedFile {
-                at: now,
-                facts: facts.clone(),
-                desktop: DesktopCheck::NotAsked,
-            },
-        );
+        self.facts.insert(path, facts.clone(), now);
         facts
     }
 

@@ -2,7 +2,7 @@
 //! the window's processes, so none of it runs on the UI thread. Each [`Job`] runs on one of them ([`Lane`]):
 //!
 //! - `jetty-links` checks and sniffs the files a hover asks about (through a [`FileReader`], cached by path for
-//!   [`FACTS_TTL`](worker_core::FACTS_TTL)), names the desktop's apps (through a [`Desktop`]: the default `text/plain`
+//!   [`FACTS_TTL`](facts_cache::FACTS_TTL)), names the desktop's apps (through a [`Desktop`]: the default `text/plain`
 //!   app and a media type's default app, each asked again after [`APPS_TTL`](worker_core::APPS_TTL)), and checks
 //!   whether the desktop opener may get a media file, or a text file when the window asks (cached with the facts).
 //!   Before any job it may ask the login shell for `$VISUAL` and `$EDITOR`, and a file check on a slow mount holds
@@ -41,8 +41,8 @@
 //! broken. The jobs already handed to that thread are answered as not run, and so is every later job of its lane, as
 //! for a lane that is off. Every executor runs its jobs through the one catch ([`run_caught`]).
 //!
-//! The module has two children: `jobs` (what the window sends and gets back) and `worker_core` (running one
-//! job, with the facts cache); `test_exec` holds the test executors and their constructors.
+//! The module has three children: `jobs` (what the window sends and gets back), `worker_core` (running one job) and
+//! `facts_cache` (the files' facts, kept for a moment); `test_exec` holds the test executors and their constructors.
 
 use std::collections::HashMap;
 use std::panic::{AssertUnwindSafe, catch_unwind};
@@ -53,25 +53,26 @@ use crossbeam_channel::{Receiver, Sender, unbounded};
 use jetty_platform::{Desktop, DesktopApp, ShellEditor};
 use jetty_preview::FileReader;
 
+mod facts_cache;
 mod jobs;
 #[cfg(test)]
 mod test_exec;
 mod worker_core;
 
+use facts_cache::FactsCache;
 use jobs::{Awaited, Lane, panic_error, prune_superseded};
 pub(super) use jobs::{
     Job, Open, OpenFailure, Origin, Reply, ScreenshotSaver, UpgradeHandle, WindowOpener,
 };
 #[cfg(test)]
 pub(super) use test_exec::HeldJobs;
-use worker_core::CachedFile;
 
 /// The worker's state and its jobs' work, without the thread.
 struct WorkerCore {
     files: Arc<dyn FileReader>,
     desktop: Arc<dyn Desktop>,
     /// Each file's facts, when they were read and their desktop check.
-    facts: HashMap<String, CachedFile>,
+    facts: FactsCache,
     /// Each type's default app and when it was asked (`text/plain` for every text file).
     apps: HashMap<String, (Instant, Option<DesktopApp>)>,
     /// The login shell's `$VISUAL` and `$EDITOR`.
