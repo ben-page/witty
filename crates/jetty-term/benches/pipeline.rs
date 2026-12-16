@@ -2,7 +2,8 @@
 //! update, writing its frame, and extracting selection text.
 //!
 //! The `bare` parse arm is the `jetty-vt` engine alone, fed into a discarding sink; `term_state`
-//! adds `jetty-term`'s policies on top.
+//! adds `jetty-term`'s policies on top. `shared_4k` parses through the [`SharedTerm`] the PTY reader
+//! uses, taking its lock once per 4 KiB read, so it also times what each release of the lock costs.
 //!
 //! The parse payloads follow the vtebench scripts after the tty's ONLCR (`\n` becomes `\r\n`).
 //! Setup stays outside the timed region; ids are compared across plans, so do not rename them.
@@ -19,6 +20,7 @@ use criterion::{Criterion, Throughput, criterion_group, criterion_main};
 use jetty_protocol::{
     Pos, PosRange, RowBuilder, SearchFrom, SearchQuery, ServerMsg, TermUpdate, write_msg,
 };
+use jetty_term::ports::SharedTerm;
 use jetty_term::{Chunk, DamageKind, EventBatch, RawRows, Search, TermState, encode_rows};
 use jetty_vt::{Config, Discard, Size, Terminal};
 
@@ -83,7 +85,28 @@ fn parse(c: &mut Criterion) {
             });
         });
     }
+    shared_parse(&mut group);
     group.finish();
+}
+
+/// The bytes one read of the PTY returns in the `shared_4k` arm.
+const READ: usize = 4096;
+
+/// The text payload parsed through a [`SharedTerm`], one [`SharedTerm::with`] per [`READ`] bytes.
+fn shared_parse(group: &mut criterion::BenchmarkGroup<'_, criterion::measurement::WallTime>) {
+    let bytes = payload(Case::Text, 103, 28);
+    group.throughput(Throughput::Bytes(bytes.len() as u64));
+    let shared = SharedTerm::new(TermState::new(103, 28, SCROLLBACK));
+    let mut events = EventBatch::new();
+    let now = Instant::now();
+    group.bench_function("text/shared_4k", |b| {
+        b.iter(|| {
+            events.clear();
+            for read in black_box(&bytes).chunks(READ) {
+                shared.with(|state| state.feed(read, now, &mut events));
+            }
+        });
+    });
 }
 
 /// A terminal of `cols` x `rows` with history and a screenful of mixed styles.
