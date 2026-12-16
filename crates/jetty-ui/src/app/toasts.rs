@@ -199,6 +199,8 @@ impl ClientApp {
                 term,
                 to: WorkspaceTarget::Repo,
             }),
+            // The window is already taking a workspace in (see `empty_window`).
+            About::Placed(_) if self.empty.attaching() => {}
             About::Placed(workspace) => {
                 self.reveal_with_token(Bring::Workspace(workspace));
                 if self.has_workspace() {

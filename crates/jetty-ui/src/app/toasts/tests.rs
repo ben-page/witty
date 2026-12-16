@@ -217,6 +217,20 @@ fn go_to_workspace_from_a_window_with_no_workspace() {
     }
 }
 
+/// A window with no workspace attaches one at a time: not a second while the server has not answered the first.
+#[test]
+fn go_to_workspace_waits_for_the_attach_before_it() {
+    let mut app = ClientApp::for_test();
+    app.empty = EmptyWindow::new(&AttachTo::Overview);
+    app.open_overview(OverviewRequest::Show);
+    app.settle();
+    app.deliver(list([entry(TO, false), entry(8, false)]));
+    app.deliver(moved_to("docs", false));
+    app.attach_here(AttachTo::Workspace(WorkspaceId::from(8)));
+    assert_eq!(raises(go(&mut app)), []);
+    assert!(!app.life.detached(), "the window stays for the attach");
+}
+
 #[test]
 fn the_offers_button_moves_the_terminal() {
     let mut app = app();

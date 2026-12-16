@@ -11,10 +11,12 @@
 //! One attach at a time: each `SwitchWorkspace` sent here is followed by a
 //! `Sync`, and until that `Sync`'s `Synced` (which follows every reply the
 //! attach caused, its view or the notice refusing it) another choice here
-//! (`AttachHere`, New Window, New Tab, New Workspace) does nothing, so a
-//! double press attaches one workspace. A reconnect ends the wait: the
-//! window's state from the old connection goes. A choice whose `Sync` could
-//! not be queued (the connection ended between the two sends) sets no wait.
+//! (`AttachHere`, New Window, New Tab, New Workspace, a toast's Go to
+//! Workspace) does nothing, so a double press attaches one workspace. Go to
+//! Workspace starts no wait: its message goes later, with its token. A
+//! reconnect ends the wait: the window's state from the old connection goes.
+//! A choice whose `Sync` could not be queued (the connection ended between the
+//! two sends) sets no wait.
 
 use jetty_protocol::{AttachTo, ClientMsg, LaunchSpec, OverviewRequest, WireName};
 

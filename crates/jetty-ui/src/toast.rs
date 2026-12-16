@@ -209,7 +209,9 @@ pub fn toast_text(repo_name: &str) -> String {
 /// `repo_name`, is labelled, on the offer's button and in the Overview's row
 /// menu: the workspace that has the repo in `list` (the window's workspace
 /// list), by its own name; else the new one the server makes, called a new
-/// one when another workspace has the repo's name.
+/// one when another workspace has the repo's name. The server cuts `list` at
+/// `MAX_WORKSPACES`: a workspace it leaves out counts as none, so the label then
+/// names the repo, though the terminal goes to the repo's own workspace.
 pub fn offer_label(repo: &str, repo_name: &str, list: &[WorkspaceSummary]) -> String {
     let (new, name) = destination(repo, repo_name, list);
     format!("Move to {new}{} workspace", short_name(name).text)
