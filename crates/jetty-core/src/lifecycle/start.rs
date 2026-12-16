@@ -24,6 +24,14 @@ impl Model {
     /// Recently closed ([`drop_unstarted`](Self::drop_unstarted)). Any other terminal, and an unknown one: false.
     #[must_use]
     pub fn must_start_in_its_folder(&self, t: TerminalId) -> bool {
+        self.goes_back_if_it_fails(t)
+    }
+
+    /// Whether terminal `t`, were its start to fail now, would put a session back in Recently closed
+    /// ([`failed_at_start`](Self::failed_at_start)): true while it carries the session it was reopened or restored
+    /// from. Any other terminal, and an unknown one: false.
+    #[must_use]
+    pub fn goes_back_if_it_fails(&self, t: TerminalId) -> bool {
         self.terminals.get(&t).is_some_and(|i| i.origin.is_some())
     }
 
@@ -57,7 +65,7 @@ impl Model {
     /// failed program; else this is [`terminal_exited`](Self::terminal_exited).
     pub fn failed_at_start(&mut self, t: TerminalId, now_unix: UnixSeconds) -> Vec<Effect> {
         checked!(self, {
-            if self.terminals.get(&t).is_some_and(|i| i.origin.is_some()) {
+            if self.goes_back_if_it_fails(t) {
                 self.drop_unstarted(t, now_unix)
             } else {
                 self.terminal_exited(t, now_unix)

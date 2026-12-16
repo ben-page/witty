@@ -1,7 +1,9 @@
 //! A reopened entry whose launched command fails right after starting: its start failed, so the entry goes back.
 
 use jetty_core::{SavedLayout, SessionRecord, TerminalId};
-use jetty_protocol::{AttachTo, ClientMsg, ServerMsg};
+use jetty_protocol::{
+    AttachTo, ClientMsg, LaunchCwd, LaunchPlace, LaunchSpec, ServerMsg, WirePath,
+};
 
 use super::restore::folders;
 use super::{Disk, Saves, config_on, launching, record};
@@ -118,6 +120,52 @@ fn the_layouts_saved_with_the_record_put_back_do_not_name_its_tab() {
         .last()
         .expect("no save in the turn");
     assert!(!folders(&last).contains(&tab), "{last:?}");
+}
+
+/// A profile's command that is no reopened session fails at once: nothing goes back, so the layouts are not saved
+/// early. An early save at logout, when shells have just ended on their own, would overwrite the good layouts without
+/// them.
+#[test]
+fn a_new_command_that_fails_at_once_does_not_save_the_layouts_in_that_turn() {
+    let (on_disk, saves) = config_on(Disk {
+        sessions: Vec::new(),
+        layout: SavedLayout::default(),
+    });
+    let mut h = RouterHarness::new(on_disk);
+    h.attach(1, AttachTo::Default);
+    let before: Vec<TerminalId> = h.r.terminals.ids().collect();
+    h.from(
+        1,
+        ClientMsg::Launch {
+            spec: LaunchSpec {
+                cwd: LaunchCwd::Path(WirePath::new("/w".to_owned()).expect("within the cap")),
+                ..launching(&["deploy"])
+            },
+            place: LaunchPlace::NewTab,
+        },
+        RouterHarness::at(0),
+    );
+    let t =
+        h.r.terminals
+            .ids()
+            .find(|t| !before.contains(t))
+            .expect("the new terminal");
+    let tab = Some("/w".to_owned());
+    while !folders(
+        &saves
+            .layouts
+            .recv_timeout(LIVENESS)
+            .expect("a save with the new tab"),
+    )
+    .contains(&tab)
+    {}
+
+    h.terminal(t).exit(Some(127));
+    h.tick(RouterHarness::at(100));
+    h.r.persist.finish();
+
+    let early: Vec<_> = saves.layouts.try_iter().collect();
+    assert!(early.is_empty(), "saved in the turn: {early:?}");
 }
 
 /// An exit held during an upgrade is judged by when it came, though the upgrade aborts past the quick-exit time.

@@ -251,6 +251,19 @@ fn a_reopened_terminal_must_start_in_its_folder_until_it_started() {
 }
 
 #[test]
+fn only_a_terminal_that_carries_its_session_goes_back_if_it_fails() {
+    let (mut m, ws) = with_closed(records());
+    let new = spawned(&m.new_tab(ws, Some("/a".into())));
+    assert!(!m.goes_back_if_it_fails(new), "a new tab");
+    let t = reopen(&mut m, ws, 5);
+    assert!(m.goes_back_if_it_fails(t));
+    m.start_known(t);
+    assert!(!m.goes_back_if_it_fails(t), "once started");
+    m.drop_unstarted(t, NOW);
+    assert!(!m.goes_back_if_it_fails(t), "unknown");
+}
+
+#[test]
 fn a_program_that_failed_at_start_puts_the_original_back_once() {
     let launch = || Launch {
         command: vec!["gone".into()],

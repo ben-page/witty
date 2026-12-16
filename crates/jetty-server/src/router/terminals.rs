@@ -190,7 +190,7 @@ impl Terminals {
                 self.hold(id, handle, Keeping::Register);
                 return Ok(None);
             }
-            // A required folder is missing: one that is not was given up, and the last try named none.
+            // Only a required folder gives this error here: otherwise the last try named no folder.
             Err(e @ PtyError::NotAFolder { .. }) => return Err(e),
             Err(e) => e,
         };
@@ -663,9 +663,14 @@ impl Router {
         self.connections.forget_terminal(t);
         self.forget_previews(t);
         self.context.forget(t);
+        // Asked before `failed_at_start` takes the origin.
+        let goes_back = self.model.goes_back_if_it_fails(t);
         let fx = if self.terminal_ended(t, code, at.at) {
-            // Saved in this turn, as for a start that failed (`Router::drop_unstarted`).
-            self.layouts.changed_now(self.now.at);
+            if goes_back {
+                // Saved in this turn, as for a start that failed (`Router::drop_unstarted`): a crash right after
+                // must not bring back both the session and its tab. Any other exit waits for the save delay.
+                self.layouts.changed_now(self.now.at);
+            }
             self.model.failed_at_start(t, at.unix)
         } else {
             self.model.terminal_exited(t, at.unix)
