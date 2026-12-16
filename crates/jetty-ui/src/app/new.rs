@@ -217,6 +217,7 @@ impl ClientApp {
             consent_queue: crate::consent::ConsentQueue::default(),
             held_asked: std::collections::HashSet::new(),
             notice: None,
+            notice_is_opening: false,
             life: crate::window_life::WindowLife::default(),
             shot: ShotState::new(opts.screenshot),
             device_loss,

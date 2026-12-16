@@ -398,7 +398,10 @@ pub struct ClientApp {
     /// Restored terminals whose held command this window already asked about: Cancel leaves the command held
     /// without asking again here.
     held_asked: std::collections::HashSet<TerminalId>,
+    /// The notice on the notice line, and when it came (see `notice`).
     notice: Option<(String, Instant)>,
+    /// `notice` is what the window opened with: the server's first goes under it.
+    notice_is_opening: bool,
     /// Quit sent, nothing to detach from, "Later" chosen on the banner.
     life: crate::window_life::WindowLife,
 

@@ -39,12 +39,26 @@ impl ClientApp {
     /// Shows `text` on the notice line, replacing the notice shown.
     pub(super) fn show_notice(&mut self, text: impl Into<String>) {
         self.notice = Some((text.into(), Instant::now()));
+        self.notice_is_opening = false;
+    }
+
+    /// Shows the server's notice `text`, replacing the notice shown. One the window opened with stays above it while
+    /// its time has not passed: the server's first usually comes as the window attaches, before that one was read.
+    pub(super) fn show_server_notice(&mut self, text: String) {
+        let opening = self
+            .notice
+            .take_if(|(_, at)| self.notice_is_opening && at.elapsed() < NOTICE_TIME);
+        self.show_notice(match opening {
+            Some((before, _)) => format!("{before}\n{text}"),
+            None => text,
+        });
     }
 
     /// The notice the window opens with: the settings file's errors at
     /// start ([`startup_notice`]), or none.
     pub(super) fn show_startup_notice(&mut self, errors: &[SettingsFileError]) {
         self.notice = startup_notice(errors);
+        self.notice_is_opening = true;
     }
 
     /// Shows that the window's first launch was refused at a wire cap (it
@@ -56,6 +70,7 @@ impl ClientApp {
             None => not_launched(e),
         };
         self.show_notice(text);
+        self.notice_is_opening = true;
     }
 
     /// Draws the resize hint (while resize mode is on) or the current notice
@@ -92,10 +107,10 @@ impl ClientApp {
 
 #[cfg(test)]
 mod tests {
-    use std::time::Instant;
+    use std::time::{Duration, Instant};
 
     use egui::Rect;
-    use jetty_protocol::SplitDir;
+    use jetty_protocol::{ServerMsg, SplitDir};
 
     use super::super::test_support::{AREA, FrameIn, split, term, term_view};
     use super::*;
@@ -178,12 +193,77 @@ mod tests {
     fn notice_expires() {
         let mut a = app();
         a.show_notice("x");
-        a.notice.as_mut().expect("a notice").1 = Instant::now()
-            .checked_sub(NOTICE_TIME)
-            .expect("an old instant");
+        set_age(&mut a, NOTICE_TIME);
         let mut drawn = Some(Rect::NOTHING);
         a.pass_in(AREA, 1.0, Vec::new(), |app, ui| drawn = app.draw_notice(ui));
         assert_eq!(drawn, None);
         assert!(a.notice.is_none());
+    }
+
+    const OPENING: &str = "The settings file has 1 error: bad key";
+
+    /// An app whose window opened with [`OPENING`].
+    fn opened_with_an_error() -> ClientApp {
+        let mut a = app();
+        a.take_startup_errors(vec!["bad key".into()]);
+        a
+    }
+
+    fn shown(a: &ClientApp) -> Option<&str> {
+        a.notice.as_ref().map(|(text, _)| text.as_str())
+    }
+
+    /// The notice shown came `ago`.
+    fn set_age(a: &mut ClientApp, ago: Duration) {
+        a.notice.as_mut().expect("a notice").1 =
+            Instant::now().checked_sub(ago).expect("an old instant");
+    }
+
+    #[test]
+    fn the_servers_first_notice_goes_under_the_one_the_window_opened_with() {
+        let mut a = opened_with_an_error();
+        set_age(&mut a, NOTICE_TIME / 2);
+
+        a.deliver(ServerMsg::notice("first"));
+        assert_eq!(shown(&a), Some(format!("{OPENING}\nfirst").as_str()));
+        let shown_for = a.notice.as_ref().expect("a notice").1.elapsed();
+        assert!(shown_for < NOTICE_TIME / 2, "both get the full time");
+
+        a.deliver(ServerMsg::notice("second"));
+        assert_eq!(shown(&a), Some("second"), "the second replaces both");
+    }
+
+    #[test]
+    fn a_refused_first_launch_stays_above_the_servers_first_notice() {
+        let mut a = opened_with_an_error();
+        let e = CapError::BadText { field: "path" };
+        a.note_refused_launch(Some(&e));
+
+        a.deliver(ServerMsg::notice("first"));
+
+        let expected = format!("{OPENING}\n{}\nfirst", not_launched(&e));
+        assert_eq!(shown(&a), Some(expected.as_str()));
+    }
+
+    #[test]
+    fn an_opening_notice_whose_time_has_passed_is_not_brought_back() {
+        let mut a = opened_with_an_error();
+        set_age(&mut a, NOTICE_TIME);
+
+        a.deliver(ServerMsg::notice("first"));
+
+        assert_eq!(shown(&a), Some("first"));
+    }
+
+    /// The notice the window shows itself is not one it opened with, so the server's next replaces it too.
+    #[test]
+    fn a_notice_the_window_shows_itself_replaces_the_one_it_opened_with() {
+        let mut a = opened_with_an_error();
+
+        a.show_notice("its own");
+        assert_eq!(shown(&a), Some("its own"));
+
+        a.deliver(ServerMsg::notice("first"));
+        assert_eq!(shown(&a), Some("first"));
     }
 }

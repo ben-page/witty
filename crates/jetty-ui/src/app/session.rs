@@ -174,7 +174,7 @@ impl ClientApp {
             ServerMsg::ForegroundBusy { term, busy } => {
                 self.mirror.set_busy(term, busy);
             }
-            ServerMsg::Notice { text } => self.show_notice(text),
+            ServerMsg::Notice { text } => self.show_server_notice(text.into()),
             ServerMsg::OpenWindow { workspace } => self.queue_window(workspace),
             ServerMsg::TabDropOffered { tab } => self.tab_drop_offered(tab),
             ServerMsg::Workspaces(list) => self.set_workspaces(list.into_vec()),
