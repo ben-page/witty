@@ -25,9 +25,10 @@
 //! and return what the pointer did (`feedback`), which the state applies
 //! after the draw; the window carries out its effects and shows its dialogs
 //! (`dialogs`). The tests: `tests` (the model, and the fixtures the others
-//! share), `overlay_tests` (the whole overlay), `list_state_tests`,
-//! `preview_state_tests`, `row_text_tests`, `cut_notice_tests` (the line that says the server cut the list)
-//! and `crash_notice_tests` (the row that says crash protection is off).
+//! share; its child `repo` holds the repo line's tests), `overlay_tests` (the
+//! whole overlay), `list_state_tests`, `preview_state_tests`, `row_text_tests`,
+//! `cut_notice_tests` (the line that says the server cut the list) and
+//! `crash_notice_tests` (the row that says crash protection is off).
 
 mod actions;
 mod card;
