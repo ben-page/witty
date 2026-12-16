@@ -62,6 +62,8 @@ messages" (now with the lower of two versions spoken). In ADR-0039 it supersedes
 - **Read "no `--keeper`" as "no keeper".** A server run by hand with `--foreground`, and every server on a platform with
   no keeper, would warn of something nobody can put right.
 - **A row that can be dismissed.** It needs a stored mark per window or per server, and the state is hidden again.
+- **The notice in every window that opens.** Someone without `jetty-keeper` would read it each time they open a window;
+  the row says it there.
 
 ## Consequences
 - Code: `start_in_background` (`apps/server/src/daemon.rs`), and `KeeperStartError` and `start_request`
