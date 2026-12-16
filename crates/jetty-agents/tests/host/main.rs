@@ -5,6 +5,7 @@
 //! `claude` (or `bash`).
 #![allow(clippy::unwrap_used, clippy::match_wild_err_arm)]
 
+mod background;
 mod claude;
 mod consent;
 mod cuts;

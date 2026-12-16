@@ -25,9 +25,12 @@ const MAX_IDENTITY_FILE: usize = 64 * 1024;
 /// The last poll (counted from the change) on which an unrecognised program is sampled again.
 const LAST_RECHECK_POLL: u8 = 16;
 
+/// Identity files as read: each one's path and contents.
+type IdentityFiles = Vec<(String, Vec<u8>)>;
+
 impl HostThread {
     /// Process `pid` with the environment variables the adapters name.
-    fn sample(&self, pid: u32) -> Option<ForegroundProcess> {
+    pub(super) fn sample(&self, pid: u32) -> Option<ForegroundProcess> {
         let mut p = self.processes.foreground(pid)?;
         p.env = self
             .adapters
@@ -43,7 +46,7 @@ impl HostThread {
 
     /// The identity files the adapters name for `p`, as read; unreadable ones, and ones outside
     /// their adapter's file roots (ADR-0019), are left out.
-    fn identity_files(&self, p: &ForegroundProcess) -> Vec<(String, Vec<u8>)> {
+    pub(super) fn identity_files(&self, p: &ForegroundProcess) -> IdentityFiles {
         self.adapters
             .iter()
             .filter_map(|a| {
@@ -58,7 +61,7 @@ impl HostThread {
     }
 
     /// Whether some adapter recognises `p` by process, given its identity files.
-    fn recognised(&self, p: &ForegroundProcess, files: &[(String, Vec<u8>)]) -> bool {
+    pub(super) fn recognised(&self, p: &ForegroundProcess, files: &[(String, Vec<u8>)]) -> bool {
         let cx = DetectContext {
             foreground: Some(p.clone()),
             identity_files: files.to_vec(),
@@ -67,6 +70,20 @@ impl HostThread {
         self.adapters
             .iter()
             .any(|a| guarded("detect", || a.adapter.detect(&cx)) == Some(Detection::ByProcess))
+    }
+
+    /// The first member of the process group `leader` leads, besides itself, that some adapter
+    /// recognises by process, with its identity files.
+    pub(super) fn recognised_member(
+        &self,
+        leader: u32,
+    ) -> Option<(ForegroundProcess, IdentityFiles)> {
+        let members = self.processes.group(leader).into_iter();
+        members.filter(|pid| *pid != leader).find_map(|pid| {
+            let p = self.sample(pid)?;
+            let files = self.identity_files(&p);
+            self.recognised(&p, &files).then_some((p, files))
+        })
     }
 
     /// Samples `terminal`'s foreground again and picks its agent process (see the module doc);
@@ -82,20 +99,10 @@ impl HostThread {
             .as_ref()
             .map_or_else(Vec::new, |p| self.identity_files(p));
         let mut matched = leader.as_ref().is_some_and(|p| self.recognised(p, &files));
-        if let (Some(pgid), false, false) = (pgid, shell, matched) {
-            for pid in self.processes.group(pgid) {
-                if pid == pgid {
-                    continue;
-                }
-                let Some(p) = self.sample(pid) else {
-                    continue;
-                };
-                let f = self.identity_files(&p);
-                if self.recognised(&p, &f) {
-                    (chosen, files, matched) = (Some(p), f, true);
-                    break;
-                }
-            }
+        if let (Some(pgid), false, false) = (pgid, shell, matched)
+            && let Some((p, f)) = self.recognised_member(pgid)
+        {
+            (chosen, files, matched) = (Some(p), f, true);
         }
         let Some(t) = self.terminals.get_mut(&terminal) else {
             return false;

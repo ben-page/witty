@@ -257,16 +257,7 @@ fn a_healthy_monitor_keeps_streaming_when_another_terminal_adapter_panics() {
     let fx = fixture();
     let scripted = Scripted::new("s1").panics_on(Call::Monitor, 1);
     let ps = procs("claude");
-    ps.0.lock().unwrap().insert(
-        424_242,
-        ForegroundProcess {
-            pid: 424_242,
-            name: "scripted".into(),
-            argv: vec!["scripted".into()],
-            start_ticks: 1,
-            ..ForegroundProcess::default()
-        },
-    );
+    ps.put(process(424_242, "scripted"));
     let mut h = start_adapters(
         vec![
             Arc::new(GenericAdapter::new()),

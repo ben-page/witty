@@ -153,6 +153,7 @@ impl Router {
                     self.status_changed(&[terminal], ViewCause::Immediate);
                 }
             }
+            AgentEvent::Background { .. } => {}
             AgentEvent::Title { terminal, title } => {
                 let title = capped(title);
                 if self

@@ -52,17 +52,40 @@ impl ConsentStore for MemStore {
     }
 }
 
-/// The foreground processes the host sees, and the members a group leader has besides itself;
-/// a test may rename one (an `exec`) or add a member.
+/// What a [`FakeProcs`] was asked.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Lookup {
+    /// [`ProcessLookup::foreground`] of a process.
+    Process(u32),
+    /// [`ProcessLookup::children`] of a process.
+    Children(u32),
+}
+
+/// The processes the host sees, the members a group leader has besides itself, and each process's
+/// children; a test may rename one (an `exec`), add a member or a child, or end one. Every lookup
+/// of a process or of children is counted, and reported for a test to wait on.
 #[derive(Clone)]
-pub(crate) struct FakeProcs(
-    pub(crate) Arc<Mutex<HashMap<u32, ForegroundProcess>>>,
-    pub(crate) Arc<Mutex<HashMap<u32, Vec<u32>>>>,
-);
+pub(crate) struct FakeProcs {
+    processes: Arc<Mutex<HashMap<u32, ForegroundProcess>>>,
+    members: Arc<Mutex<HashMap<u32, Vec<u32>>>>,
+    children: Arc<Mutex<HashMap<u32, Vec<u32>>>>,
+    /// The name a process gets at its given lookup, counted from 1.
+    renames: Arc<Mutex<HashMap<u32, (usize, String)>>>,
+    lookups: Arc<Mutex<Vec<Lookup>>>,
+    looked: (Sender<Lookup>, Receiver<Lookup>),
+}
 
 impl ProcessLookup for FakeProcs {
     fn foreground(&self, pid: u32) -> Option<ForegroundProcess> {
-        let mut p = self.0.lock().unwrap().get(&pid).cloned()?;
+        self.note(Lookup::Process(pid));
+        if let Some((at, name)) = self.renames.lock().unwrap().get(&pid)
+            && self.count(Lookup::Process(pid)) == *at
+            && let Some(p) = self.processes.lock().unwrap().get_mut(&pid)
+        {
+            p.name.clone_from(name);
+            p.argv = vec![name.clone()];
+        }
+        let mut p = self.processes.lock().unwrap().get(&pid).cloned()?;
         // The environment comes from `env_var` only.
         p.env.clear();
         Some(p)
@@ -70,12 +93,25 @@ impl ProcessLookup for FakeProcs {
 
     fn group(&self, pgid: u32) -> Vec<u32> {
         let mut members = vec![pgid];
-        members.extend(self.1.lock().unwrap().get(&pgid).into_iter().flatten());
+        members.extend(
+            self.members
+                .lock()
+                .unwrap()
+                .get(&pgid)
+                .into_iter()
+                .flatten(),
+        );
         members
     }
 
+    fn children(&self, pid: u32) -> Vec<u32> {
+        self.note(Lookup::Children(pid));
+        let children = self.children.lock().unwrap();
+        children.get(&pid).cloned().unwrap_or_default()
+    }
+
     fn env_var(&self, pid: u32, name: &str) -> Option<String> {
-        self.0
+        self.processes
             .lock()
             .unwrap()
             .get(&pid)?
@@ -88,7 +124,7 @@ impl FakeProcs {
     /// The test's own pid now runs `name`, as after an `exec` (same pid and start time).
     pub(crate) fn exec(&self, name: &str) {
         let pid = std::process::id();
-        let mut map = self.0.lock().unwrap();
+        let mut map = self.processes.lock().unwrap();
         let p = map.get_mut(&pid).unwrap();
         p.name = name.into();
         p.argv = vec![name.into()];
@@ -96,32 +132,92 @@ impl FakeProcs {
 
     /// Adds process `p` to the group the test's own pid leads.
     pub(crate) fn add(&self, p: ForegroundProcess) {
-        let leader = std::process::id();
-        self.1
-            .lock()
-            .unwrap()
-            .entry(leader)
-            .or_default()
-            .push(p.pid);
-        self.0.lock().unwrap().insert(p.pid, p);
+        self.add_to(std::process::id(), p);
+    }
+
+    /// Adds process `p` to the group `leader` leads.
+    pub(crate) fn add_to(&self, leader: u32, p: ForegroundProcess) {
+        let mut members = self.members.lock().unwrap();
+        members.entry(leader).or_default().push(p.pid);
+        self.put(p);
+    }
+
+    /// Process `p` runs, no process's child; it replaces one with its pid.
+    pub(crate) fn put(&self, p: ForegroundProcess) {
+        self.processes.lock().unwrap().insert(p.pid, p);
+    }
+
+    /// Process `p` runs, as a child of `parent`; it replaces one with its pid.
+    pub(crate) fn spawn(&self, parent: u32, p: ForegroundProcess) {
+        let mut children = self.children.lock().unwrap();
+        let of_parent = children.entry(parent).or_default();
+        if !of_parent.contains(&p.pid) {
+            of_parent.push(p.pid);
+        }
+        self.put(p);
+    }
+
+    /// Process `pid`, a child of `parent`, is gone.
+    pub(crate) fn end(&self, parent: u32, pid: u32) {
+        let mut children = self.children.lock().unwrap();
+        children.entry(parent).or_default().retain(|c| *c != pid);
+        self.processes.lock().unwrap().remove(&pid);
+    }
+
+    /// Process `pid` runs `name` from its `lookup`th lookup on, counted from 1 (an `exec` the
+    /// host meets between two looks).
+    pub(crate) fn exec_at(&self, pid: u32, lookup: usize, name: &str) {
+        let mut renames = self.renames.lock().unwrap();
+        renames.insert(pid, (lookup, name.into()));
+    }
+
+    fn note(&self, lookup: Lookup) {
+        self.lookups.lock().unwrap().push(lookup);
+        let _ = self.looked.0.send(lookup);
+    }
+
+    /// How often the host made `lookup`.
+    pub(crate) fn count(&self, lookup: Lookup) -> usize {
+        let lookups = self.lookups.lock().unwrap();
+        lookups.iter().filter(|l| **l == lookup).count()
+    }
+
+    /// Waits until the host makes `lookup` `times` more times; those before the call do not count.
+    pub(crate) fn wait_for(&self, lookup: Lookup, times: usize) {
+        let deadline = Instant::now() + WAIT;
+        while self.looked.1.try_recv().is_ok() {}
+        let mut seen = 0;
+        while seen < times {
+            let left = deadline.saturating_duration_since(Instant::now());
+            match self.looked.1.recv_timeout(left) {
+                Ok(l) => seen += usize::from(l == lookup),
+                Err(_) => panic!("{seen} of {times} {lookup:?} within {WAIT:?}"),
+            }
+        }
     }
 }
 
 pub(crate) fn procs(name: &str) -> FakeProcs {
     let pid = std::process::id();
-    FakeProcs(
-        Arc::new(Mutex::new(HashMap::from([(
-            pid,
-            ForegroundProcess {
-                pid,
-                name: name.into(),
-                argv: vec![name.into()],
-                start_ticks: 1,
-                ..ForegroundProcess::default()
-            },
-        )]))),
-        Arc::default(),
-    )
+    FakeProcs {
+        processes: Arc::new(Mutex::new(HashMap::from([(pid, process(pid, name))]))),
+        members: Arc::default(),
+        children: Arc::default(),
+        renames: Arc::default(),
+        lookups: Arc::default(),
+        looked: unbounded(),
+    }
+}
+
+/// Process `pid` running `name`, started at tick 1.
+pub(crate) fn process(pid: u32, name: &str) -> ForegroundProcess {
+    ForegroundProcess {
+        pid,
+        name: name.into(),
+        argv: vec![name.into()],
+        start_ticks: 1,
+        ..ForegroundProcess::default()
+    }
 }
 
 /// Short intervals for every host the tests start.

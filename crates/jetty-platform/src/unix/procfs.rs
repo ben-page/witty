@@ -174,7 +174,8 @@ pub(super) fn parse_stat_field<T: std::str::FromStr>(stat: &str, n: usize) -> Op
 
 /// Most bytes of `/proc/<pid>/environ` read.
 const ENVIRON_MAX_BYTES: u64 = 256 * 1024;
-/// Most members of a process group returned; a pipeline or a launcher chain has a handful.
+/// Most members of a process group, and most children of a process, returned; a pipeline, a launcher chain or a shell's
+/// jobs are a handful.
 pub const MAX_GROUP_MEMBERS: usize = 64;
 
 /// A `/proc` tree: the system's, or a fixture laid out the same way.
@@ -232,6 +233,33 @@ impl ProcFs {
         members.sort_unstable_by_key(|&pid| (pid != pgid, pid));
         members.truncate(MAX_GROUP_MEMBERS);
         members
+    }
+
+    /// The child processes of process `pid`, those of each of its threads (`task/<tid>/children`);
+    /// at most [`MAX_GROUP_MEMBERS`]. Empty once the process is gone, and on a kernel built without
+    /// `CONFIG_PROC_CHILDREN`. Reads one folder and one file per thread, so it is cheap enough to
+    /// poll.
+    #[must_use]
+    pub fn children(&self, pid: u32) -> Vec<u32> {
+        let tasks = self.root.join(pid.to_string()).join("task");
+        let (Some(dir), Ok(threads)) =
+            (open_proc_dir_in(&self.root, pid), std::fs::read_dir(tasks))
+        else {
+            return Vec::new();
+        };
+        threads
+            .filter_map(Result::ok)
+            .filter_map(|thread| {
+                let name = format!("task/{}/children", thread.file_name().to_str()?);
+                String::from_utf8(read_proc_file(&dir, &name, PROC_LINE_MAX_BYTES)?).ok()
+            })
+            .flat_map(|children| {
+                let pids = children.split_ascii_whitespace();
+                pids.filter_map(|p| p.parse().ok()).collect::<Vec<u32>>()
+            })
+            // Far fewer than one read of a file holds, so a pid cut short at its end is not taken.
+            .take(MAX_GROUP_MEMBERS)
+            .collect()
     }
 
     fn pgrp(&self, pid: u32) -> Option<u32> {
@@ -312,6 +340,8 @@ struct FixtureProcess<'a> {
     exe: Option<&'a str>,
 }
 
+#[cfg(test)]
+mod children_tests;
 #[cfg(test)]
 mod cwd_tests;
 

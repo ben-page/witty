@@ -286,13 +286,20 @@ pub trait AgentSink: Send + Sync {
     fn event(&self, ev: AgentEvent);
 }
 
-/// Looks up the processes of a terminal's foreground, for the agent host. Called on the host's thread only.
+/// Looks up the processes of a terminal, for the agent host: its foreground's, and its shell's children. Called on the
+/// host's thread only.
 pub trait ProcessLookup: Send {
     /// The identity of process `pid` (no environment), or `None` if it is gone.
     fn foreground(&self, pid: u32) -> Option<ForegroundProcess>;
     /// The processes of process group `pgid`, its leader first. Default: the leader alone.
     fn group(&self, pgid: u32) -> Vec<u32> {
         vec![pgid]
+    }
+    /// The child processes of process `pid`, a bounded number of them; empty once it is gone. Asked on every tick for
+    /// every terminal whose shell is in front, so it must be cheap. Default: none.
+    fn children(&self, pid: u32) -> Vec<u32> {
+        let _ = pid;
+        Vec::new()
     }
     /// Environment variable `name` of process `pid`, if set. Default: none.
     fn env_var(&self, pid: u32, name: &str) -> Option<String> {

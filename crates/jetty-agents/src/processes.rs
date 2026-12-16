@@ -33,6 +33,10 @@ impl ProcessLookup for SystemProcesses {
         self.proc.group(pgid)
     }
 
+    fn children(&self, pid: u32) -> Vec<u32> {
+        self.proc.children(pid)
+    }
+
     fn env_var(&self, pid: u32, name: &str) -> Option<String> {
         self.proc.env_var(pid, name)
     }

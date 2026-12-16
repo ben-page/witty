@@ -12,6 +12,7 @@ use jetty_core::{
 };
 use jetty_core::{truncate_bytes, truncate_chars};
 
+use super::background::Background;
 use super::budget::{Budget, Spent};
 use crate::files::{self, Watch};
 use crate::guard::guarded;
@@ -75,6 +76,8 @@ pub(super) struct Terminal {
     /// Whether a hook event arrived since the shell last had the foreground.
     pub(super) hook_seen: bool,
     pub(super) status_app: Option<String>,
+    /// What runs behind the shell, while that is in front.
+    pub(super) background: Background,
     pub(super) agent: Option<Agent>,
     /// What a drive left when it used its slice: its monitor's next inputs wait here, in order,
     /// behind the other terminals' work.

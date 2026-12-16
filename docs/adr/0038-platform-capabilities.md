@@ -1,6 +1,6 @@
 # 0038. Platform capabilities are cfg-selected modules, and the gate checks Windows and macOS builds
 
-- Status: Accepted (2026-12-11); revised 2026-12-13 (#448); revised 2026-12-13 (#477); revised 2026-12-13 (#475); revised 2026-12-14 (#525); revised 2026-12-15 (#611); revised 2026-12-15 (#656); revised 2026-12-16 (#651)
+- Status: Accepted (2026-12-11); revised 2026-12-13 (#448); revised 2026-12-13 (#477); revised 2026-12-13 (#475); revised 2026-12-14 (#525); revised 2026-12-15 (#611); revised 2026-12-15 (#656); revised 2026-12-16 (#651); revised 2026-12-16 (#173)
 - Date: 2026-12-11
 - Deciders: owner, Claude session
 - Related: ADR-0021
@@ -114,6 +114,8 @@ supplies the names `src/unix/` supplies, or the callers that use a missing one s
   `TerminalIo::cwd_is_canonical` at its default, `false`, and no context request carries a canonical path. Contexts stay
   the same, but a dead mount then costs the context host one deadline per folder, reached through a symlink or not
   (ADR-0028).
+  `ProcFs::children` lists a process's child processes; a port that cannot returns none, and an agent behind its
+  shell (`claude &`) is then not seen as running (ADR-0019).
 - The mount table (Linux only): `MAX_MOUNT_TABLE_BYTES`, `ProcMountTable`, `mount_table` (a port with none returns
   `NoMountTable`; the context host then refuses per path only).
 - Random and time: `random_nonce`, `monotonic_ns`, `next_local_midnight`.
@@ -214,3 +216,6 @@ library crates that depend on `jetty-config` stop compiling for Windows through 
 
   Why: the path in `/proc/<pid>/cwd` is written as that process's mounts have it, so it names the same folder here only
   when the two share a mount namespace.
+- 2026-12-16 (#173): in Decision, "What a port must supply", the `/proc` bullet gains `ProcFs::children` and what a port
+  without it loses. Why: the agent host looks for an agent among a shell's children, so that closing its terminal asks
+  first.

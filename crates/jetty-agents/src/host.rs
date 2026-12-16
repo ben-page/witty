@@ -5,6 +5,7 @@
 //! The server talks to it through [`AgentService`] and hears back through an [`AgentSink`];
 //! nothing here runs on the router, a PTY reader or the render loop.
 
+mod background;
 mod budget;
 mod consent;
 mod foreground;
@@ -400,14 +401,17 @@ impl HostThread {
         );
         loop {
             // Polls run for monitors and for programs in their recheck window, ticks for monitors
-            // and for unrecognised programs (an `exec` is looked for on ticks). With none of them
-            // the thread sleeps until a command.
+            // for unrecognised programs (an `exec` is looked for on ticks) and for shells in front
+            // (an agent behind one is). With none of them the thread sleeps until a command.
             let monitors = self.terminals.values().any(|t| t.agent.is_some());
             let rechecking = self
                 .terminals
                 .values()
                 .any(|t| t.unrecognised_program() && t.recheck_poll.is_some());
-            let watching = self.terminals.values().any(Terminal::unrecognised_program);
+            let watching = self
+                .terminals
+                .values()
+                .any(|t| t.unrecognised_program() || t.shell_in_front().is_some());
             let poll = if monitors || rechecking { &poll } else { &idle };
             let wake = if monitors || watching { &wake } else { &idle };
             // With inputs waiting the loop does not sleep: it takes one event if any is ready,
@@ -518,6 +522,11 @@ impl HostThread {
                 }
                 self.resolve_foreground(terminal);
                 self.detect(terminal, true);
+                if shell {
+                    self.look_behind_shell(terminal);
+                } else {
+                    self.clear_background(terminal);
+                }
             }
             AgentCmd::StatusApp { terminal, app } => {
                 if let Some(t) = self.terminals.get_mut(&terminal) {
@@ -762,6 +771,7 @@ impl HostThread {
 
     fn tick(&mut self) {
         self.watch_execs();
+        self.look_behind_shells();
         let pace = Pace {
             budget: self.budget,
             clock: &*self.clock,

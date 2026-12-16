@@ -84,6 +84,7 @@ fn agent_terminal(ev: &AgentEvent) -> Option<TerminalId> {
     match ev {
         AgentEvent::Detected { terminal, .. }
         | AgentEvent::Ended { terminal }
+        | AgentEvent::Background { terminal, .. }
         | AgentEvent::Title { terminal, .. }
         | AgentEvent::Session { terminal, .. }
         | AgentEvent::Activity { terminal, .. }

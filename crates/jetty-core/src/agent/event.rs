@@ -20,6 +20,14 @@ pub enum AgentEvent {
         /// The terminal.
         terminal: TerminalId,
     },
+    /// Whether an agent runs behind the terminal's shell: started with `&`, or stopped with Ctrl+Z. Sent on a change
+    /// only; none until the first.
+    Background {
+        /// The terminal.
+        terminal: TerminalId,
+        /// Whether one runs.
+        running: bool,
+    },
     /// The agent's name for the terminal.
     Title {
         /// The terminal.
