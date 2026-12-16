@@ -1,6 +1,6 @@
 # 0052. Time is passed in as `now`; the server reads the clock once per loop iteration
 
-- Status: Accepted
+- Status: Accepted; revised 2026-12-16 (#479)
 - Date: 2026-12-12
 - Deciders: owner, Claude session
 
@@ -68,9 +68,10 @@ Time is passed in as `now`; the server reads the clock once per loop iteration.
   the clock itself only where no turn runs: the exit's bounded waits after the loop has ended (`router/exit.rs`) and the
   workspace-name seed, read once before the first turn". Decision, "The rule covers every server loop", replaced: "and
   its pacer and every terminal it pushes in that iteration are to take that `now` (breach: #479)." Added: the item on
-  the readings that stay. Consequences, replaced: "A new clock read inside a server loop's iteration is a bug: the value comes from the iteration's reading." (the kinds named above are excepted) and "Open breaches, recorded when this was accepted: #479 (the router
-  reads the clock per terminal in `PendingEvents::take` and per key for the latency trace's stamp; the session thread
-  reads it per terminal pushed). Whether a trace-only stamp is exempt is the owner's question in that issue; until a
-  later ADR says so, it is not." Why: the three breaches are fixed (`PendingEvents::take`, the session's push and the
-  adopt path take `now`), and the owner ruled that the latency trace's stamps and a blocking wait's own bound are
-  exempt.
+  the readings that stay. Consequences, replaced: "A new clock read inside a server loop's iteration is a bug: the value
+  comes from the iteration's reading." (the kinds named above are excepted) and "Open breaches, recorded when this was
+  accepted: #479 (the router reads the clock per terminal in `PendingEvents::take` and per key for the latency trace's
+  stamp; the session thread reads it per terminal pushed). Whether a trace-only stamp is exempt is the owner's question
+  in that issue; until a later ADR says so, it is not." Why: the three breaches are fixed (`PendingEvents::take`, the
+  session's push and the adopt path take `now`), and the owner ruled that the latency trace's stamps and a blocking
+  wait's own bound are exempt.
