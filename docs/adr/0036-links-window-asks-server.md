@@ -63,27 +63,29 @@ The forces:
   timeout), so a file on a hung mount holds the hovers behind it once. The check resolves the path's symlinks one step
   at a time, so a hung one names its mount. Until it returns, the other files on that mount are no links, and they are
   refused at once; after it returns, its own path is refused for a while (the prober's cool-down, ADR-0028). A late
-  answer is cached, and shown if the pointer still waits for that file; while its path cools down, for up to five
-  minutes, a hover goes by the last answer, so a file on a slow disk stays a link. With all four threads stuck no file
-  is a link until one returns. An open runs on the worker's `jetty-open` thread, which checks the file again before
-  opening, so an open never waits behind a hover's check stuck on a hung mount; an open whose own file is on a hung
-  mount still holds the opens after it. The worker runs `xdg-mime` with a 2 s deadline and makes every spawn. A helper
-  past its deadline is killed with its process group and reaped on a thread of its own, as one stuck on a hung mount
-  outlives the kill; its output is read with the same deadline, so a child it left holding the pipe can't stall the
-  worker. The render loop only sends jobs and reads replies.
+  answer is cached, and shown if the pointer still waits for that file; a hover goes by its last answer while its path
+  cools down (up to five minutes), so a file on a slow disk stays a link. A desktop refusal kept with that answer is
+  left to the click's own check, since a slow disk can cause it. With all four threads stuck no file is a link until one
+  returns. An open runs on the worker's `jetty-open` thread, which checks the file again before opening, so an open
+  never waits behind a hover's check stuck on a hung mount; an open whose own file is on a hung mount still holds the
+  opens after it. The worker runs `xdg-mime` with a 2 s deadline and makes every spawn. A helper past its deadline is
+  killed with its process group and reaped on a thread of its own, as one stuck on a hung mount outlives the kill; its
+  output is read with the same deadline, so a child it left holding the pipe can't stall the worker. The render loop
+  only sends jobs and reads replies.
 - **What opens is decided by `plan_open` in `jetty-platform`:** `[links] editor` (`auto` or a template); `auto` tries
-  `$VISUAL`, `$EDITOR`, the desktop's text app when the editor table knows it, then the desktop opener. `$VISUAL`
-  and `$EDITOR` come from the window's environment; when it has neither (a window started from the desktop, which
-  never ran the shell's startup files), the worker asks the login shell once, interactive with no terminal and a
-  3 s deadline, and uses its answer. A template's program word is never filled from output, and the config refuses a
-  template whose program is a placeholder, that is a shell running a command string (`sh -c`, `bash -lc`, …), or that
-  holds `{file}` inside a larger word; `plan_open` plans the desktop opener for one. A shell running a command string
-  is refused wherever it stands in the template (`env sh -c …`). `{file}` may appear only as a word of its own: bare,
-  `{file}:{line}:{col}`, `--option={file}` or `file://{file}`; a word that holds it inside other text
-  (`nvim -c 'e {file}'`, `vim +e{file}`) is refused, since a program could read the file's name as code. The config
-  says which word and why. Jetty can't tell when a program runs or evaluates an argument of its own (`watch`, `ssh`,
-  `python -c {file}`), so a template for such a program is the user's to write safely. A template runs in a tab when
-  the table knows its program as a terminal editor, or when `editor_in_tab` is set.
+  `$VISUAL`, `$EDITOR`, the desktop's text app when the editor table knows it, then the desktop opener. `$VISUAL` and
+  `$EDITOR` come from the window's environment; when it has neither (a window started from the desktop, which never ran
+  the shell's startup files), the worker asks the login shell once, interactive with no terminal and a 3 s deadline, and
+  uses its answer. A template's program word is never filled from output, and the config refuses a template whose
+  program is a placeholder, that is a shell running a command string (`sh -c`, `bash -lc`, …), or that holds `{file}`
+  inside a larger word; `plan_open` plans the desktop opener for one. A shell running a command string is refused
+  wherever it stands in the template (`env sh -c …`), also behind the quoting of `env -S`, and whether its option starts
+  with `-` or `+`. `{file}` may appear only as a word of its own: bare, `{file}:{line}:{col}`, `--option={file}` or
+  `file://{file}`; a word that holds it inside other text (`nvim -c 'e {file}'`, `vim +e{file}`) is refused, since a
+  program could read the file's name as code. The config says which word and why. Jetty can't tell when a program runs
+  or evaluates an argument of its own (`watch`, `ssh`, `python -c {file}`), so a template for such a program is the
+  user's to write safely. A template runs in a tab when the table knows its program as a terminal editor, or when
+  `editor_in_tab` is set.
 - **The desktop opener is guarded in layers.** A text file goes to it only with no execute bit, no `#!` start, no
   `.desktop` name, no `[Desktop Entry]` line, and an `xdg-mime query filetype` answer whose default app
   (`xdg-mime query default`, asked afresh) is the default `text/plain` app, whatever its top type: the desktop
@@ -149,15 +151,20 @@ The forces:
   Replaced, in Decision, the "What opens is decided by `plan_open`" bullet's sentence about what the config refuses:
   > A template's program word is never filled from output, and the config refuses a template whose program is a placeholder or that is a shell running a command string (`sh -c`, `bash -lc`, …); `plan_open` plans the desktop opener for one.
 
-  Why: the owner ruled (2026-12-15) that a template holds `{file}` only as an argument of its own, since a path
-  from output put inside a word such as `e {file}` or `+e{file}` is read by the program as code (`|!cmd` in a
-  name runs a command in vim). The rule is a whitelist, so it needs no list of special characters. It narrows the
-  shell rule's `$`: a word with `$` counts as a shell only with `${`, or when a word names `env` or `uu-env`.
-  `env -S` in uutils coreutils expands a bare `$NAME` in releases 0.0.27 through 0.9.0 (read in its source,
-  `parse_unbraced_variable_name`; gone in 0.10.0, not run), so `env -S '$SHELL -c' {file}` stays refused, while
-  `nvim -c 'cd $HOME' -c e {file}` loads. A `${NAME:default}` whose default holds a `/` counts too: a file name
-  holding `}` is a shell word when its word holds `${`. Jetty builds no list of programs, so `watch nvim {file}`,
-  `ssh host nvim {file}` and `python -c {file}` still load.
+  Why: the owner ruled (2026-12-15) that a template holds `{file}` only as an argument of its own, since a path from
+  output put inside a word such as `e {file}` or `+e{file}` is read by the program as code (`|!cmd` in a name runs a
+  command in vim). The rule is a whitelist, so it needs no list of special characters. It narrows the shell rule's `$`:
+  a word with `$` counts as a shell only with `${`, or when a word names `env` or `uu-env`. `env -S` in uutils coreutils
+  expands a bare `$NAME` in releases 0.0.27 through 0.9.0 (read in its source, `parse_unbraced_variable_name`; gone in
+  0.10.0, not run), so `env -S '$SHELL -c' {file}` stays refused, while `nvim -c 'cd $HOME' -c e {file}` loads. A
+  `${NAME:default}` whose default holds a `/` counts too: what decides is whether the last part of the path comes from
+  the `${…}`, so `${X:/bin/sh}` and `${X:/my dir/bash}` are shell words and `${HOME}/bin/nvim` is not. A word is split
+  again for its quotes and backslashes too, and `\c` reads as a space, since `env -S` knows them
+  (`env -S "s''h" -c {file}` ran its command string with GNU env 9.12). `+c` counts as `-c` does: bash and zsh run its
+  command string (zsh also that of `+1c`). Only the letters and digits after the `+` count, and only in a word without a
+  space, which those shells refuse; so `sh open.sh +{line}:{col} {file}` and
+  `vim '+set nu' '+call cursor({line},{col})' {file}` load (`nu` is a shell's name). Jetty builds no list of programs,
+  so `watch nvim {file}`, `ssh host nvim {file}`, `python -c {file}` and `env --split-string={file}` still load.
 - 2026-12-15 (#656): a hover's file reads run on a pool with a deadline.
   Replaced, in Decision, the "File checks and opens" bullet's sentence on the hover's check:
   > A hover's check runs on the worker's `jetty-links` thread: it `stat`s and sniffs a file target before the underline shows (cached 2 s; only an existing regular file or folder is a link; a FIFO or device is never opened for reading).

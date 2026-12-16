@@ -37,8 +37,9 @@ ports.
     a hover's file check and only an open's own file can hold the opens after it. Bound: a text file's desktop verdict
     takes the type's default app from a cache kept for `APPS_TTL` (30 s), so after the default app changes its pill can
     stay refused for up to 30 s; the click asks afresh for the type's app. Bound: the click's re-check runs on
-    `jetty-open`'s own cache, so it does not refresh the hover's cached facts, which stand for up to `FACTS_TTL` (2 s),
-    or, for a file that answered late, as long as its path cools down (`COOL_DOWN_MAX`, 5 minutes, at most).
+    `jetty-open`'s own cache, so it does not refresh the hover's cached facts, which stand for up to `FACTS_TTL` (2 s);
+    for a file that answered late, a hover goes by its last answer while the path cools down (up to `COOL_DOWN_MAX`,
+    5 minutes).
   - `OpenWindow` (`crates/jetty-ui/src/app/options.rs`): starts a new client process for a window. Adapter:
     `open_window` (`apps/client/src/window_launch.rs`). It blocks (a stat and a fork/exec), so the window calls it on
     its link worker's `jetty-launch` thread (`Job::Launch`), and its outcome comes back as a reply on the worker's one

@@ -32,8 +32,8 @@ A file path is a link only if it names an existing file or folder when you point
 is not a link. Jetty checks again when you click; a file deleted in between shows a notice instead of opening.
 
 A file on a disk or network mount that takes over a second becomes a link when it answers, if you still point at it.
-Meanwhile other files on that mount are not links; everything else is. For a file that was this slow, Jetty may go by
-its last answer for up to five minutes, and checks again when you click.
+Meanwhile other files on that mount are not links; everything else is. For a file that was this slow, Jetty goes by
+its last answer while the file cools down (up to five minutes), and checks again when you click.
 
 Paths may carry a line and column: `src/main.rs:42`, `src/main.rs:42:7`, `src/main.rs(42)` and
 `src/main.rs(42,7)` all work, as do `~/…`, `./…`, `../…` and bare names such as `README.md`. Jetty reads at most

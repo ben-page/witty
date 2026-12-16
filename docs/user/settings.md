@@ -392,11 +392,17 @@ command in a script that takes the path as its argument, and give the script `{f
 
 A shell running a command string (`sh -c "nvim {file}"`, `bash -lc …`) is refused too, since the path would be read as
 shell code; so is one behind a wrapper (`env sh -c …`, `sudo bash -lc …`, `env -S "sh -c …"`): a shell word anywhere,
-followed later by an option holding `c` or `C`. That also refuses `tool --lang sh --color {file}`. A word with `${`
-counts as a shell word (even with a default value that holds a `/`, as `${X:/bin/sh}`), and so does a word with `$`
-beside `env`, whose `-S` expands a bare `$SHELL` in some versions (uutils coreutils 0.0.27 through 0.9.0, read in its
-source); `nvim -c 'cd $HOME' -c e {file}` is fine. Jetty can't tell when a program runs or evaluates an argument of
-its own (`watch`, `ssh`, `python -c {file}`), so don't give it `{file}`.
+followed later by an option holding `c` or `C`. Quotes and backslashes inside a word don't hide a shell
+(`env -S "'sh'" -c {file}`), and `+c`, `+lc` and the like count as such an option. That also refuses
+`tool --lang sh --color {file}`, and `nvim -c "set nu" -c e {file}`, since `nu` is a shell too; write `set number`.
+
+A word also counts as a shell word when the last part of its path comes from a `${…}`: `${SHELL}`, or `${X:/bin/sh}`
+with its default value. `${HOME}/bin/nvim` doesn't count. Beside `env`, a `$` in the last part of the path counts as
+well, since `env -S` expands a bare `$SHELL` in some versions (uutils coreutils 0.0.27 through 0.9.0, read in its
+source); `nvim -c 'cd $HOME' -c e {file}` is fine.
+
+Jetty can't tell when a program runs or evaluates an argument of its own (`watch`, `ssh`, `python -c {file}`,
+`env --split-string={file}`), so don't give it `{file}`.
 
 A terminal editor opens in a new tab, in the folder of the terminal you clicked. A GUI editor starts on its own. A
 template whose program Jetty doesn't know runs as a GUI editor, unless `editor_in_tab` is `true`: then every template
