@@ -97,7 +97,7 @@ scrollback.
   after that the next `jetty` starts one), and each program returns to its terminal's place in the saved layout with a
   blank screen, which a full-screen program redraws. A terminal the saved layout does not name appears in a detached
   workspace called "Recovered". Without the keeper, a crash ends every program.
-- **When there is no keeper on Linux, Jetty says so:** "Crash protection is off: running programs end if the Jetty
+- **When there is no keeper on Linux, Jetty says so:** "Crash protection is off: programs end if the Jetty
   server crashes." The windows open at that moment show it once, or the next one you open when there is none. It stays
   as the first row of the [Overview](notifications-and-tray.md#the-overview) for as long as it is true. The second line
   tells the two cases apart:

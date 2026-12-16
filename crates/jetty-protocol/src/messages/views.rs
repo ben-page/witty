@@ -418,7 +418,7 @@ impl CrashProtectionOffView {
     /// What the user is told, as two lines: what it means, then what to do or where to look.
     #[must_use]
     pub fn lines(self) -> [&'static str; 2] {
-        let means = "Crash protection is off: running programs end if the Jetty server crashes.";
+        let means = "Crash protection is off: programs end if the Jetty server crashes.";
         match self {
             Self::KeeperLost => [means, "Restarting Jetty turns it back on but ends them."],
             Self::NoKeeper => [
@@ -499,14 +499,14 @@ mod tests {
         assert_eq!(
             KeeperLost.lines(),
             [
-                "Crash protection is off: running programs end if the Jetty server crashes.",
+                "Crash protection is off: programs end if the Jetty server crashes.",
                 "Restarting Jetty turns it back on but ends them.",
             ]
         );
         assert_eq!(
             NoKeeper.lines(),
             [
-                "Crash protection is off: running programs end if the Jetty server crashes.",
+                "Crash protection is off: programs end if the Jetty server crashes.",
                 "Jetty started without jetty-keeper; server.log says why.",
             ]
         );
