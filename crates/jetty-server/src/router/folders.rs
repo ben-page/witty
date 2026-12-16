@@ -23,7 +23,7 @@
 //! A terminal in a row with no `C` asks nothing when `L` is the folder last asked about: that question stands, so a
 //! deleted folder is not asked about again. A prompt still refreshes it.
 
-use jetty_core::{ContextFolder, TerminalId, WorkspaceId};
+use jetty_core::{ContextFolder, TerminalId};
 use jetty_term::ports::TerminalIo;
 
 use super::Router;
@@ -79,25 +79,6 @@ impl Router {
             if self.model.terminal(t).is_some_and(|i| !i.cwd.is_reported()) {
                 self.follow_folder(t);
             }
-        }
-    }
-
-    /// Like [`observe_cwds`](Self::observe_cwds) for `ws`'s scratch terminal,
-    /// when every tab left passes `closing`: the close or move retires the
-    /// workspace, which ends its scratch terminal too.
-    pub(super) fn record_scratch_cwd_if_emptied(
-        &mut self,
-        ws: WorkspaceId,
-        closing: impl Fn(&jetty_core::Tab) -> bool,
-    ) {
-        let scratch = self
-            .model
-            .workspace(ws)
-            .filter(|wk| wk.tabs.iter().all(&closing))
-            .and_then(|wk| wk.scratch)
-            .map(|s| s.terminal);
-        if let Some(s) = scratch {
-            self.observe_cwds(&[s]);
         }
     }
 }

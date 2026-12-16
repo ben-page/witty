@@ -418,3 +418,21 @@ fn a_claim_is_refused_while_the_scratch_runs_a_program_with_the_shells_pid() {
         assert_eq!(told, refused, "{what}");
     }
 }
+
+/// A claim of a window's only tab ends its scratch terminal: Recently closed has the folder that is in now, not the
+/// one last looked at.
+#[test]
+fn a_claim_that_ends_the_scratch_notes_its_folder() {
+    let mut h = harness(2);
+    h.from(2, ClientMsg::ToggleScratch, RouterHarness::at(0));
+    let ws = h.r.connections.workspace_of(w(2)).expect("window 2's");
+    let scratch = h.r.model.workspace(ws).and_then(|wk| wk.scratch);
+    let scratch = scratch.expect("a scratch terminal").terminal;
+    h.terminal(scratch).set_cwd(Some("/moved".to_owned()));
+    let tab = tabs(&h, 2)[0];
+    drop_tab(&mut h, 2, tab);
+    claim(&mut h, 1, tab, None, RouterHarness::at(1));
+    let closed = h.r.model.recently_closed();
+    let folders: Vec<_> = closed.iter().map(|s| s.cwd.as_deref()).collect();
+    assert_eq!(folders, [Some("/moved")]);
+}

@@ -10,7 +10,7 @@
 
 use std::time::Instant;
 
-use jetty_core::{Effect, TabId, TerminalId, WindowId, WorkspaceDest, WorkspaceId};
+use jetty_core::{Effect, TabId, TerminalId, WindowId, WorkspaceDest};
 use jetty_protocol::ServerMsg;
 
 use super::Router;
@@ -120,28 +120,22 @@ impl Router {
         let Some(src) = self.connections.workspace_of(from) else {
             return;
         };
-        if self.retires_busy_scratch(src, tab) {
+        // With its only tab gone the source's workspace ends, as when that tab closes.
+        let scratch = self
+            .model
+            .workspace(src)
+            .and_then(|wk| wk.closing_tabs(&[tab]).scratch);
+        if scratch.is_some_and(|s| self.running_now(s)) {
             self.connections
                 .send(from, ServerMsg::notice(SCRATCH_BUSY_REFUSAL));
             return;
         }
-        self.record_scratch_cwd_if_emptied(src, |t| t.id == tab);
+        self.observe_cwds(scratch.as_slice());
         let index = index.map(index_of);
         let fx = self
             .model
             .move_tab_to_workspace(src, tab, dst, index, self.now.unix);
         self.apply(fx);
-    }
-
-    /// Whether moving `tab` out of `ws` retires the workspace (it is the only
-    /// tab) and so ends a scratch terminal that is running a program
-    /// ([`running_now`](Self::running_now)).
-    fn retires_busy_scratch(&self, ws: WorkspaceId, tab: TabId) -> bool {
-        self.model
-            .workspace(ws)
-            .filter(|wk| wk.tabs.iter().all(|t| t.id == tab))
-            .and_then(|wk| wk.scratch)
-            .is_some_and(|s| self.running_now(s.terminal))
     }
 
     /// When the router must next wake: at `next_poll`, or sooner when a
