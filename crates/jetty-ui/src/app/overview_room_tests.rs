@@ -61,7 +61,9 @@ fn overview_texts(app: &ClientApp, out: &FullOutput) -> Vec<Drawn> {
 fn rows_drawn(out: &FullOutput, list: Rect) -> Vec<Rect> {
     let mut rows: Vec<Rect> = Vec::new();
     for clip in out.shapes.iter().map(|c| c.clip_rect) {
-        if clip.x_range() == list.x_range() && clip != list && !rows.contains(&clip) {
+        let as_wide =
+            (clip.left() - list.left()).abs() < 1.0 && (clip.width() - list.width()).abs() < 1.0;
+        if as_wide && clip.height() < list.height() && !rows.contains(&clip) {
             rows.push(clip);
         }
     }
@@ -72,6 +74,17 @@ fn rows_drawn(out: &FullOutput, list: Rect) -> Vec<Rect> {
 /// everything a row can show: New output, a 24-character branch, a long folder,
 /// muted, titled `title`.
 fn with_a_full_row(title: &str) -> ClientApp {
+    full_row_in(title, None)
+}
+
+/// [`with_a_full_row`] with each terminal in a worktree of its own, so that the
+/// workspace grouping lists them under it, a step further in.
+fn with_a_full_row_in_a_worktree(title: &str) -> ClientApp {
+    full_row_in(title, Some(["/src/other", "/src/jetty"]))
+}
+
+/// [`with_a_full_row`], terminals 1 and 2 in `worktrees`.
+fn full_row_in(title: &str, worktrees: Option<[&str; 2]>) -> ClientApp {
     let mut app = dressed(with_two_cards());
     let mut view = jetty_view(&app);
     let t = &mut view.workspaces[0].tabs[0].terminals[1];
@@ -83,7 +96,13 @@ fn with_a_full_row(title: &str) -> ClientApp {
     c.repo = WirePath::new("/src/jetty/.git").expect("fits");
     c.repo_name = WireChars::cut("jetty");
     c.branch = BranchView::Named(WireChars::cut("feature/a-24-char-branch"));
-    t.view.context = Some(c);
+    t.view.context = Some(c.clone());
+    if let Some(roots) = worktrees {
+        for (t, root) in view.workspaces[0].tabs[0].terminals.iter_mut().zip(roots) {
+            c.worktree = WirePath::new(root);
+            t.view.context = Some(c.clone());
+        }
+    }
     app.overview_view(view);
     app
 }
@@ -139,27 +158,75 @@ fn row_texts_never_overlap_in_a_narrow_list() {
     }
 }
 
+/// What terminal 2's row draws in `app`'s window of `screen`, from left to
+/// right.
+fn full_row(app: &mut ClientApp, screen: Rect) -> Vec<String> {
+    let out = settled_in(app, screen);
+    let mut rows = rows_drawn(&out, layout(app, screen).list);
+    rows.sort_by(|a, b| a.top().total_cmp(&b.top()));
+    let ov = app.overview.as_ref().expect("open");
+    let i = ov
+        .rows()
+        .iter()
+        .position(|r| matches!(r, Row::Terminal { id, .. } if *id == term(2)))
+        .expect("the terminal's row");
+    let mut texts = overview_texts(app, &out);
+    texts.retain(|t| rows[i].contains_rect(t.clip));
+    texts.sort_by(|a, b| a.seen().left().total_cmp(&b.seen().left()));
+    texts.into_iter().map(|t| t.text).collect()
+}
+
+/// The windows from the smallest to 400 points wide.
+fn narrow_windows() -> impl Iterator<Item = (u16, Rect)> {
+    (240..=400).map(|w| (w, window(f32::from(w), 800.0)))
+}
+
 #[test]
-fn a_narrow_row_keeps_its_title_before_its_branch() {
-    let mut app = with_a_full_row("zsh");
-    // In the smallest window there is no room for both beside the status.
-    for (w, shown) in [
-        (400.0, &["New output", "zsh", "feature/a-…"][..]),
-        (240.0, &["New output", "zsh"]),
-    ] {
-        let screen = window(w, 800.0);
-        let out = settled_in(&mut app, screen);
-        let texts = overview_texts(&app, &out);
-        let status = texts
-            .iter()
-            .find(|t| t.text == "New output")
-            .expect("the terminal's status");
-        let row: Vec<&str> = texts
-            .iter()
-            .filter(|t| t.clip == status.clip)
-            .map(|t| t.text.as_str())
-            .collect();
-        assert_eq!(row, shown, "{w} wide");
+fn a_narrow_row_keeps_room_for_its_title() {
+    let fixtures: [(&str, fn(&str) -> ClientApp); 2] = [
+        ("flat", with_a_full_row),
+        ("by worktree", with_a_full_row_in_a_worktree),
+    ];
+    for (how, open) in fixtures {
+        let mut short = open("zsh");
+        let mut long = open("cargo test --workspace");
+        for (w, screen) in narrow_windows() {
+            let row = full_row(&mut short, screen);
+            let case = format!("{w} wide, {how}: {row:?}");
+            assert_eq!(row[0], "zsh", "{case}");
+            assert!(row[1].starts_with("New") || row.len() == 3, "{case}");
+
+            let row = full_row(&mut long, screen);
+            let case = format!("{w} wide, {how}: {row:?}");
+            // Beside the branch or without it, some of the title reads.
+            let title = row[0].trim_end_matches('\u{2026}');
+            assert!(
+                title.len() >= 3 && "cargo test --workspace".starts_with(title),
+                "{case}"
+            );
+            let status = row.last().expect("a status");
+            assert!(status.starts_with("New"), "{case}");
+        }
+    }
+}
+
+#[test]
+fn a_narrow_one_line_row_keeps_its_title() {
+    for title in ["zsh", "cargo test --workspace"] {
+        let mut app = with_a_full_row(title);
+        set_rows(&mut app, RowLayout::OneLine);
+        app.overview
+            .as_mut()
+            .expect("open")
+            .set_group(GroupBy::Status);
+        for (w, screen) in narrow_windows() {
+            let row = full_row(&mut app, screen);
+            let shown = row
+                .iter()
+                .map(|t| t.trim_end_matches('\u{2026}'))
+                .any(|t| t.len() >= 3 && title.starts_with(t));
+            assert!(shown, "{w} wide: {row:?}");
+        }
     }
 }
 

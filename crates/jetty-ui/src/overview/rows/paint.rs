@@ -2,7 +2,11 @@
 //! hover fill, a fold triangle or status marker, and the row's text, elided
 //! with `…` where it is too long for its room.
 
-use egui::{Color32, CornerRadius, FontId, Painter, Pos2, Rect, Shape, Stroke, Ui, Vec2, pos2};
+use std::sync::Arc;
+
+use egui::{
+    Color32, CornerRadius, FontId, Galley, Painter, Pos2, Rect, Shape, Stroke, Ui, Vec2, pos2,
+};
 use jetty_protocol::StatusView;
 
 use super::{ICON_W, indent};
@@ -22,6 +26,11 @@ const FOLDER_SHARE: f32 = 0.35;
 const BRANCH_SHARE: f32 = 0.20;
 /// Space between a row's text columns, in points.
 const COL_GAP: f32 = 12.0;
+/// Space between the dim `workspace ›` and the title after it, in points.
+const PREFIX_GAP: f32 = 6.0;
+/// The room a terminal's title keeps, in points: about five characters. What
+/// else its row shows gives way to it.
+const TITLE_MIN_W: f32 = 40.0;
 /// Space between a row's text and its right edge, in points.
 const EDGE: f32 = 8.0;
 
@@ -136,46 +145,91 @@ impl RowPaint<'_> {
         self.fit(&text.sub, self.left, self.right, y, (&sub, self.dim));
     }
 
+    /// The least room `title` keeps: [`TITLE_MIN_W`], or its own width when
+    /// that is less. Measured only for a row with less than that.
+    fn title_least(&self, title: &str) -> f32 {
+        let style = (&self.font, self.colors.text);
+        elided::lay_out(&self.painter, title, TITLE_MIN_W, style)
+            .map_or(TITLE_MIN_W, |g| g.size().x)
+    }
+
+    /// `text` laid out in `room`, which it shares with `title` and a `gap`
+    /// between them: elided where the title would have less than its least.
+    fn beside_title(
+        &self,
+        text: &str,
+        (room, gap): (f32, f32),
+        title: &str,
+        color: Color32,
+    ) -> Option<Arc<Galley>> {
+        let style = (&self.font, color);
+        let galley = elided::lay_out(&self.painter, text, room, style);
+        let left = room - gap - galley.as_ref().map_or(0.0, |g| g.size().x);
+        if left >= TITLE_MIN_W {
+            return galley;
+        }
+        let least = self.title_least(title);
+        if left >= least {
+            return galley;
+        }
+        elided::lay_out(&self.painter, text, room - gap - least, style)
+    }
+
     /// A status-view terminal on one line: the dim `workspace ›` and the
     /// title on the left, elided before two right-aligned columns, the
-    /// folder (a long one loses its start) and the branch (its end).
+    /// folder (a long one loses its start) and the branch (its end). The
+    /// folder is left out where it would leave the title less than its least
+    /// ([`Self::title_least`]); then the workspace gives way.
     fn one_line(&self, text: &RowText) {
         let w = self.rect.width();
+        let dim = self.dim;
         let branch_left = self.right - w * BRANCH_SHARE;
         let folder_right = branch_left - COL_GAP;
         let folder_left = folder_right - w * FOLDER_SHARE + COL_GAP;
-        let title_end = folder_left - COL_GAP;
-        let prefix = self.main(&text.prefix, title_end, self.dim);
-        let style = (&self.font, self.colors.text);
-        self.fit(&text.main, prefix.right() + 6.0, title_end, self.y, style);
-        let dim = self.dim;
-        self.fit_right(&text.folder, folder_left, folder_right, Cut::Start, dim);
+        let mut title_end = folder_left - COL_GAP;
+        let room = title_end - self.left;
+        if room >= TITLE_MIN_W || room >= self.title_least(&text.main) {
+            self.fit_right(&text.folder, folder_left, folder_right, Cut::Start, dim);
+        } else {
+            title_end = folder_right;
+        }
         self.fit_right(&text.branch, branch_left, self.right, Cut::End, dim);
+        let room = (title_end - self.left, PREFIX_GAP);
+        let title_left = self
+            .beside_title(&text.prefix, room, &text.main, dim)
+            .map_or(self.left, |prefix| {
+                elided::place(&self.painter, prefix, self.left, self.y, dim).right() + PREFIX_GAP
+            });
+        let style = (&self.font, self.colors.text);
+        self.fit(&text.main, title_left, title_end, self.y, style);
     }
 
     /// A workspace-view terminal: the title, then at the right its status
-    /// word in the status's colour with the branch and marks before it. These
-    /// are left out where they would leave the title no room.
+    /// word in the status's colour with the branch and marks before it. The
+    /// branch and marks are left out where they would leave the title less than
+    /// its least ([`Self::title_least`]); then the status word gives way.
     fn workspace_terminal(&self, text: &RowText, status: StatusView) {
         let mut end = self.right;
         let ink = self.colors.status_text.of(status);
         if let (Some(word), Some(ink)) = (text.status_word, ink) {
-            end = self
-                .fit_right(word, self.left, self.right, Cut::End, ink)
-                .left()
-                - COL_GAP;
+            let room = (self.right - self.left, COL_GAP);
+            if let Some(word) = self.beside_title(word, room, &text.main, ink) {
+                let left = self.right - word.size().x;
+                elided::place(&self.painter, word, left, self.y, ink);
+                end = left - COL_GAP;
+            }
         }
-        let detail_left = if text.detail.is_empty() {
-            end
-        } else {
-            (end - self.rect.width() * 0.3).max(self.left)
-        };
-        let title = self.main(&text.main, detail_left - COL_GAP, self.colors.text);
-        if title.is_positive() {
+        let detail_left = end - self.rect.width() * 0.3;
+        let room = detail_left - COL_GAP - self.left;
+        let title_end = if text.detail.is_empty() {
+            end - COL_GAP
+        } else if room >= TITLE_MIN_W || room >= self.title_least(&text.main) {
             self.fit_right(&text.detail, detail_left, end, Cut::End, self.dim);
+            detail_left - COL_GAP
         } else {
-            self.main(&text.main, end, self.colors.text);
-        }
+            end
+        };
+        self.main(&text.main, title_end, self.colors.text);
     }
 
     /// A workspace header on one line, all on the band: the name (strong),
