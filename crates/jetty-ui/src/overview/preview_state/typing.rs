@@ -2,7 +2,6 @@
 //! the previewed terminal, and what the key router made of each unit (sent to the terminal, a Paste pinned to it,
 //! or the Overview's own chord).
 
-use egui::Event;
 use jetty_config::{Action, Chord};
 use jetty_protocol::{ClientMsg, KeyKind, WireText};
 
@@ -29,16 +28,16 @@ impl PreviewState {
         }
     }
 
-    /// A release owed to the preview for `ev`, whatever the keyboard is at now.
+    /// A release owed to the preview for `unit`, whatever the keyboard is at now.
     pub(in crate::overview) fn owed_release(
         &mut self,
-        ev: &Event,
+        unit: &KeyUnit<'_>,
         tagger: &KeyTagger,
         pin: &mut PastePin,
         effects: &mut Vec<Effect>,
     ) {
         let mut routed = Vec::new();
-        self.keys.owed_release(ev, tagger, &mut routed);
+        self.keys.owed_release(unit, tagger, &mut routed);
         self.take_routed(routed, pin, effects);
     }
 

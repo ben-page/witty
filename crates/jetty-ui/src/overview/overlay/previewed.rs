@@ -4,7 +4,6 @@
 
 use std::time::{Duration, Instant};
 
-use egui::Event;
 use jetty_protocol::{ClientMsg, TermUpdate, TerminalId};
 use jetty_render::GridView;
 
@@ -24,11 +23,11 @@ impl OverviewState {
             .filter(|_| self.keyboard == KeyboardAt::Preview)
     }
 
-    /// Sends the release owed to the preview for `ev`, whatever the keyboard
+    /// Sends the release owed to the preview for `unit`, whatever the keyboard
     /// is at (see [`PreviewState::owed_release`]).
-    pub(in crate::overview) fn owed_release(&mut self, ev: &Event, tagger: &mut KeyTagger) {
+    pub(in crate::overview) fn owed_release(&mut self, unit: &KeyUnit<'_>, tagger: &mut KeyTagger) {
         self.preview
-            .owed_release(ev, tagger, &mut self.paste_for, &mut self.effects);
+            .owed_release(unit, tagger, &mut self.paste_for, &mut self.effects);
     }
 
     /// Types `unit` into the previewed terminal (see

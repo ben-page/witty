@@ -1,0 +1,208 @@
+//! A main key and its keypad twin, which egui reports alike: each event takes the record of its own key.
+
+use super::*;
+
+/// The main 5 and Keypad 5, by their evdev codes.
+const MAIN_5: (RecordedKey, u32) = (RecordedKey::MainTwin(KeypadKey::Kp5), 6);
+const KP_5: (RecordedKey, u32) = (RecordedKey::Keypad(KeypadKey::Kp5), 76);
+
+fn down((key, code): (RecordedKey, u32)) -> KeyRecord {
+    KeyRecord {
+        key,
+        action: KeyAction::Press,
+        code,
+        mods: KeyMods::NUM_LOCK,
+    }
+}
+
+fn up(key: (RecordedKey, u32)) -> KeyRecord {
+    KeyRecord {
+        action: KeyAction::Release,
+        ..down(key)
+    }
+}
+
+/// The tag an event of `key` should get: what `tag` returns.
+#[allow(clippy::unnecessary_wraps)]
+fn tagged((key, code): (RecordedKey, u32)) -> Option<KeyTag> {
+    Some(KeyTag {
+        key,
+        code,
+        mods: KeyMods::NUM_LOCK,
+    })
+}
+
+/// egui's event for either 5: a press it calls first, a press it calls a repeat, a release.
+fn first() -> Event {
+    press(Key::Num5)
+}
+
+fn repeat() -> Event {
+    key_event(Key::Num5, true, true, Modifiers::NONE)
+}
+
+fn release() -> Event {
+    key_event(Key::Num5, false, false, Modifiers::NONE)
+}
+
+#[test]
+fn a_repeat_flagged_press_takes_its_record() {
+    // egui knows one `Num5`, so the second twin's press comes as a repeat.
+    for (one, two) in [(MAIN_5, KP_5), (KP_5, MAIN_5)] {
+        let mut rig = Rig::new();
+        rig.frame(&[down(one)]);
+        assert_eq!(rig.tag(&first()), tagged(one));
+        rig.frame(&[down(two)]);
+        assert_eq!(rig.tag(&repeat()), tagged(two));
+        assert_eq!(rig.tag(&repeat()), None, "an autorepeat has no record");
+        assert!(rig.tagger.is_down(one.1) && rig.tagger.is_down(two.1));
+    }
+}
+
+#[test]
+fn an_autorepeat_takes_no_later_keys_record() {
+    let kp4 = (RecordedKey::Keypad(KeypadKey::Kp4), 75);
+    let mut rig = Rig::new();
+    rig.frame(&[down(KP_5)]);
+    assert_eq!(rig.tag(&first()), tagged(KP_5));
+    rig.frame(&[down(kp4)]);
+    assert_eq!(rig.tag(&repeat()), None);
+    assert_eq!(rig.tag(&press(Key::Num4)), tagged(kp4));
+}
+
+#[test]
+fn twins_pressed_in_one_frame_keep_their_order() {
+    for (one, two) in [(MAIN_5, KP_5), (KP_5, MAIN_5)] {
+        let mut rig = Rig::new();
+        rig.frame(&[down(one), down(two), up(one), up(two)]);
+        assert_eq!(rig.tag(&first()), tagged(one));
+        assert_eq!(rig.tag(&repeat()), tagged(two));
+        assert_eq!(rig.tag(&release()), tagged(one));
+        assert_eq!(rig.tag(&release()), tagged(two));
+        assert_eq!(rig.pending().len(), 0);
+    }
+}
+
+#[test]
+fn an_autorepeat_leaves_its_keys_next_press_its_record() {
+    // Held, up and down again in one frame: the autorepeat comes before both.
+    let mut rig = Rig::new();
+    rig.frame(&[down(KP_5)]);
+    assert_eq!(rig.tag(&first()), tagged(KP_5));
+    rig.frame(&[up(KP_5), down(KP_5)]);
+    assert_eq!(rig.tag(&repeat()), None);
+    assert_eq!(rig.tag(&release()), tagged(KP_5));
+    assert_eq!(rig.tag(&first()), tagged(KP_5));
+}
+
+#[test]
+fn a_released_key_is_down_to_the_end_of_its_frame() {
+    let mut rig = Rig::new();
+    rig.frame(&[down(KP_5)]);
+    assert_eq!(rig.tag(&first()), tagged(KP_5));
+    // Its second release record is of a press egui never reported: no second release of the first press.
+    rig.frame(&[up(KP_5)]);
+    assert_eq!(rig.tag(&release()), tagged(KP_5));
+    assert!(
+        rig.tagger.is_down(KP_5.1),
+        "events before its release are its"
+    );
+    assert_eq!(rig.tag(&release()), None);
+    rig.frame(&[]);
+    assert!(!rig.tagger.is_down(KP_5.1));
+}
+
+#[test]
+fn a_release_record_no_event_claims_takes_its_key_off_the_down_list() {
+    let mut rig = Rig::new();
+    rig.frame(&[down(KP_5)]);
+    assert_eq!(rig.tag(&first()), tagged(KP_5));
+    rig.frame(&[up(KP_5)]);
+    rig.frame(&[]);
+    assert!(rig.tagger.is_down(KP_5.1), "its release may still come");
+    rig.frame(&[]);
+    assert!(!rig.tagger.is_down(KP_5.1));
+}
+
+#[test]
+fn a_release_takes_the_record_of_the_key_that_went_down() {
+    // The main 5's events went to an input method, so its release record waits with no release to come.
+    let mut rig = Rig::new();
+    rig.frame(&[down(KP_5)]);
+    assert_eq!(rig.tag(&first()), tagged(KP_5));
+    rig.frame(&[up(MAIN_5)]);
+    rig.frame(&[up(KP_5)]);
+    assert_eq!(rig.tag(&release()), tagged(KP_5));
+}
+
+#[test]
+fn a_release_drops_its_keys_press_record() {
+    // Keypad 5 is held and the main 5's press took no record: its release ends the press record too, or the next
+    // Keypad 5 press would take it.
+    let mut rig = Rig::new();
+    rig.frame(&[down(KP_5)]);
+    assert_eq!(rig.tag(&first()), tagged(KP_5));
+    rig.frame(&[down(MAIN_5), up(MAIN_5), up(KP_5), down(KP_5)]);
+    assert_eq!(rig.tag(&release()), tagged(KP_5));
+    assert_eq!(rig.tag(&release()), tagged(MAIN_5));
+    assert_eq!(rig.tag(&first()), tagged(KP_5));
+}
+
+#[test]
+fn a_release_is_matched_by_its_presss_physical_key() {
+    // Num Lock goes off while Keypad 4 is held: its release comes as `ArrowLeft`.
+    let kp4 = (RecordedKey::Keypad(KeypadKey::Kp4), 75);
+    let mut rig = Rig::new();
+    rig.frame(&[down(kp4)]);
+    assert_eq!(rig.tag(&press(Key::Num4)), tagged(kp4));
+    rig.frame(&[up(kp4)]);
+    let up_as_left = Event::Key {
+        key: Key::ArrowLeft,
+        physical_key: Some(Key::Num4),
+        pressed: false,
+        repeat: false,
+        modifiers: Modifiers::NONE,
+    };
+    assert_eq!(rig.tag(&up_as_left), tagged(kp4));
+    // The keypad's decimal key has no physical key in egui; the main Delete has one.
+    let decimal = |key, pressed| Event::Key {
+        key,
+        physical_key: None,
+        pressed,
+        repeat: false,
+        modifiers: Modifiers::NONE,
+    };
+    let kp_decimal = (RecordedKey::Keypad(KeypadKey::Decimal), 83);
+    rig.frame(&[down(kp_decimal), up(kp_decimal)]);
+    assert_eq!(rig.tag(&decimal(Key::Period, true)), tagged(kp_decimal));
+    let main_delete = key_event(Key::Delete, false, false, Modifiers::NONE);
+    assert_eq!(rig.tag(&main_delete), None);
+    assert_eq!(rig.tag(&decimal(Key::Delete, false)), tagged(kp_decimal));
+}
+
+#[test]
+fn a_main_twin_is_matched_by_its_place() {
+    // A French layout types `'` on the 4's place, and egui names the key by what it types.
+    let main_4 = (RecordedKey::MainTwin(KeypadKey::Kp4), 5);
+    let mut rig = Rig::new();
+    rig.frame(&[down(main_4)]);
+    let quote = Event::Key {
+        key: Key::Quote,
+        physical_key: Some(Key::Num4),
+        pressed: true,
+        repeat: false,
+        modifiers: Modifiers::NONE,
+    };
+    assert_eq!(rig.tag(&press(Key::Quote)), None, "the quote key itself");
+    assert_eq!(rig.tag(&quote), tagged(main_4));
+}
+
+#[test]
+fn forget_drops_down_keys() {
+    let mut rig = Rig::new();
+    rig.frame(&[down(MAIN_5), down(KP_5)]);
+    assert_eq!(rig.tag(&first()), tagged(MAIN_5));
+    assert_eq!(rig.tag(&repeat()), tagged(KP_5));
+    rig.tagger.forget();
+    assert!(!rig.tagger.is_down(MAIN_5.1) && !rig.tagger.is_down(KP_5.1));
+}

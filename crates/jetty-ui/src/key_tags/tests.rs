@@ -1,4 +1,5 @@
-//! The tagger's tests: the shared helpers and the keys egui reports here; Keypad `*` in `text_only`.
+//! The tagger's tests: the shared helpers and the keys egui reports here; a main key and its keypad twin in `twins`;
+//! Keypad `*` in `text_only`.
 
 use egui::{Event, Key, Modifiers};
 use jetty_platform::conformance::key_tap_conformance;
@@ -11,9 +12,14 @@ fn record(key: KeypadKey, action: KeyAction, mods: KeyMods) -> KeyRecord {
     KeyRecord {
         key: key.into(),
         action,
-        code: 79,
+        code: code_of(key),
         mods,
     }
+}
+
+/// The code of keypad key `key`: each key has its own.
+fn code_of(key: KeypadKey) -> u32 {
+    100 + key as u32
 }
 
 /// A press record with Num Lock on.
@@ -21,8 +27,12 @@ fn pressed(key: KeypadKey) -> KeyRecord {
     record(key, KeyAction::Press, KeyMods::NUM_LOCK)
 }
 
-fn tag(key: KeypadKey, mods: KeyMods) -> KeypadTag {
-    KeypadTag { key, mods }
+fn tag(key: KeypadKey, mods: KeyMods) -> KeyTag {
+    KeyTag {
+        key: key.into(),
+        code: code_of(key),
+        mods,
+    }
 }
 
 /// A tagger and the fake tap it drains, which the test fills between frames.
@@ -47,12 +57,15 @@ impl Rig {
         self.tagger.begin_frame(&mut self.tap);
     }
 
-    fn tag(&mut self, ev: &Event) -> Option<KeypadTag> {
+    fn tag(&mut self, ev: &Event) -> Option<KeyTag> {
         self.tagger.tag(ev)
     }
 
     fn pending(&self) -> Vec<KeypadKey> {
-        self.tagger.pending_keys().collect()
+        self.tagger
+            .pending_keys()
+            .map(|k| keypad_of(k).expect("a keypad record"))
+            .collect()
     }
 }
 
@@ -115,8 +128,16 @@ fn num_lock_off_keypad_four_tags_the_arrow() {
     let mut rig = Rig::new();
     rig.frame(&[record(KeypadKey::Left, KeyAction::Press, KeyMods::EMPTY)]);
     assert_eq!(rig.tag(&press(Key::Num4)), None);
+    assert_eq!(rig.tag(&press(Key::ArrowLeft)), None, "the main Left arrow");
+    let from_the_keypad = Event::Key {
+        key: Key::ArrowLeft,
+        physical_key: Some(Key::Num4),
+        pressed: true,
+        repeat: false,
+        modifiers: Modifiers::NONE,
+    };
     assert_eq!(
-        rig.tag(&press(Key::ArrowLeft)),
+        rig.tag(&from_the_keypad),
         Some(tag(KeypadKey::Left, KeyMods::EMPTY))
     );
 }
@@ -170,19 +191,9 @@ fn a_record_two_frames_old_is_dropped() {
 }
 
 #[test]
-fn repeats_releases_and_text_consume_no_record() {
+fn text_and_focus_events_consume_no_record() {
     let mut rig = Rig::new();
     rig.frame(&[pressed(KeypadKey::Kp1)]);
-    assert_eq!(
-        rig.tag(&key_event(Key::Num1, true, true, Modifiers::NONE)),
-        None,
-        "a repeat"
-    );
-    assert_eq!(
-        rig.tag(&key_event(Key::Num1, false, false, Modifiers::NONE)),
-        None,
-        "a release"
-    );
     assert_eq!(rig.tag(&Event::Text("1".into())), None, "text");
     assert_eq!(rig.tag(&Event::WindowFocused(true)), None);
     assert_eq!(rig.pending(), [KeypadKey::Kp1]);
@@ -208,21 +219,6 @@ fn forget_drops_every_pending_record() {
 }
 
 #[test]
-fn a_main_row_twin_before_its_keypad_press_takes_the_tag() {
-    // ADR-0033: a main-row key and its keypad twin pressed within one frame can swap names; each still types once.
-    let mut rig = Rig::new();
-    rig.frame(&[pressed(KeypadKey::Kp1)]);
-    let main_row = press(Key::Num1);
-    let keypad = press(Key::Num1);
-    assert_eq!(
-        rig.tag(&main_row),
-        Some(tag(KeypadKey::Kp1, KeyMods::NUM_LOCK)),
-        "the first press egui reports takes the record"
-    );
-    assert_eq!(rig.tag(&keypad), None);
-}
-
-#[test]
 fn two_presses_of_one_keypad_key_in_a_frame_tag_in_order() {
     let mut rig = Rig::new();
     rig.frame(&[
@@ -238,6 +234,7 @@ fn two_presses_of_one_keypad_key_in_a_frame_tag_in_order() {
         rig.tag(&press(Key::Num7)),
         Some(tag(KeypadKey::Kp7, KeyMods::NUM_LOCK))
     );
+    rig.tag(&key_event(Key::Num7, false, false, Modifiers::NONE));
     assert_eq!(
         rig.tag(&press(Key::Num7)),
         Some(tag(KeypadKey::Kp7, KeyMods::NUM_LOCK.union(KeyMods::HYPER)))
@@ -246,7 +243,7 @@ fn two_presses_of_one_keypad_key_in_a_frame_tag_in_order() {
 }
 
 #[test]
-fn a_release_record_is_never_pending() {
+fn a_release_record_tags_no_press() {
     // A key held when the keyboard entered the window: its release comes with no press.
     let mut rig = Rig::new();
     rig.frame(&[record(
@@ -254,8 +251,11 @@ fn a_release_record_is_never_pending() {
         KeyAction::Release,
         KeyMods::NUM_LOCK,
     )]);
-    assert_eq!(rig.pending(), []);
     assert_eq!(rig.tag(&press(Key::Num1)), None);
+    assert_eq!(rig.pending(), [KeypadKey::Kp1], "it waits for a release");
+    rig.frame(&[]);
+    rig.frame(&[]);
+    assert_eq!(rig.pending(), [], "it ages out like a press record");
 }
 
 #[test]
@@ -307,10 +307,39 @@ fn begin_frame_keeps_the_taps_modifiers() {
 fn frames_allocate_nothing_once_warm() {
     let mut rig = Rig::new();
     let before = rig.tagger.capacities();
-    let records = vec![pressed(KeypadKey::Kp3); MAX_KEY_RECORDS];
+    // Every keypad key and main twin pressed, over and over: more keys down than the tagger remembers.
+    let twins = KeypadKey::ALL.iter().flat_map(|&k| {
+        let mut main = pressed(k);
+        main.key = RecordedKey::MainTwin(k);
+        main.code = k as u32;
+        [pressed(k), main]
+    });
+    let mut presses: Vec<_> = twins.collect();
+    presses.resize(MAX_KEY_RECORDS, pressed(KeypadKey::Kp3));
+    let releases: Vec<_> = presses
+        .iter()
+        .map(|r| KeyRecord {
+            action: KeyAction::Release,
+            ..*r
+        })
+        .collect();
     for _ in 0..10 {
-        rig.frame(&records);
-        rig.tag(&press(Key::Num3));
+        for (records, down) in [(&presses, true), (&releases, false)] {
+            rig.frame(records);
+            for r in records {
+                let (RecordedKey::Keypad(k) | RecordedKey::MainTwin(k)) = r.key;
+                if let Some(key) = predicted_key(k) {
+                    rig.tag(&key_event(key, down, false, Modifiers::NONE));
+                }
+            }
+        }
+        // Frames whose records no event claims, and events no record predicts.
+        rig.frame(&presses);
+        rig.frame(&releases);
+        for _ in 0..PENDING_CAP {
+            rig.tag(&press(Key::A));
+            rig.tag(&key_event(Key::A, false, false, Modifiers::NONE));
+        }
     }
     assert_eq!(rig.tagger.capacities(), before);
 }
@@ -331,3 +360,4 @@ fn the_fake_tap_conforms() {
 }
 
 mod text_only;
+mod twins;

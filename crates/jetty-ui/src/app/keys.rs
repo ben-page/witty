@@ -83,8 +83,7 @@ impl ClientApp {
             }
             // A release owed to the terminal is sent even when a mode takes
             // the event.
-            self.keys
-                .owed_release(unit.event, &self.key_tags, &mut routed);
+            self.keys.owed_release(&unit, &self.key_tags, &mut routed);
             self.dispatch(&mut routed);
             if self.mode_event(&unit) {
                 continue;
@@ -175,7 +174,7 @@ impl ClientApp {
     /// search bar, select mode, menu mode, the input method or resize mode
     /// sees it, so a keypad press any of them takes still consumes its
     /// record. `tags[i]` is `events[i]`'s tag; a unit carries its press's
-    /// tag, and a bare `Text`'s Keypad `*` record ([`tag_bare_texts`]).
+    /// or release's tag, and a bare `Text`'s Keypad `*` record ([`tag_bare_texts`]).
     ///
     /// What it drains while the window lacks the keyboard, and in the first
     /// frame after a pass that lacked it, is dropped: the tap keeps its queue

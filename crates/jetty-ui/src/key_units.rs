@@ -6,7 +6,7 @@
 use egui::Event;
 
 use crate::input::may_type_text;
-use crate::key_tags::{KeyTagger, KeypadTag, TextKeypad, keypad_types_text};
+use crate::key_tags::{KeyTag, KeyTagger, TextKeypad, keypad_types_text};
 
 /// One unit of a frame's keyboard input, as the mode chain sees it: a key press (or repeat) with the `Text` it
 /// typed, a `Text` with no press behind it (an input method's commit, a Compose result, Keypad `*`), or any other
@@ -19,8 +19,8 @@ pub(crate) struct KeyUnit<'a> {
     /// The press's text: the `Text` right after it in its frame. `None` for a press that got none (a dead key,
     /// a Ctrl chord), and for any other unit.
     pub text: Option<&'a str>,
-    /// The key tagger's tag for a first press (a keypad key, ADR-0033).
-    pub tag: Option<KeypadTag>,
+    /// The key tagger's tag for a press or release of a keypad key or its main twin (ADR-0033).
+    pub tag: Option<KeyTag>,
     /// What a bare `Text` is when a keypad key egui reports as text only typed it (Keypad `*`).
     pub text_keypad: Option<TextKeypad>,
 }
@@ -46,7 +46,7 @@ impl KeyUnit<'_> {
     }
 }
 
-/// Where a unit sits in its frame's events, and its keypad tags. Kept by index, so the buffer of units
+/// Where a unit sits in its frame's events, and its tags. Kept by index, so the buffer of units
 /// outlives the frame's events and is reused.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct UnitAt {
@@ -54,7 +54,7 @@ pub(crate) struct UnitAt {
     at: usize,
     /// The event after it is its press's text.
     typed: bool,
-    tag: Option<KeypadTag>,
+    tag: Option<KeyTag>,
     text_keypad: Option<TextKeypad>,
 }
 
@@ -87,8 +87,8 @@ impl UnitAt {
 /// frame, right after its press. Anything between them (a release, an input method event, another press) means
 /// the text is not the press's, so it is a unit of its own, as is a `Text` in a later frame than its press
 /// (it is typed). A key that types nothing (an arrow, Keypad Begin) takes no text: a `Text` after
-/// it is bare, as Keypad `*`'s is. `tags[i]` is `events[i]`'s keypad tag (missing: none). Pure.
-pub(crate) fn pair_keys(events: &[Event], tags: &[Option<KeypadTag>], units: &mut Vec<UnitAt>) {
+/// it is bare, as Keypad `*`'s is. `tags[i]` is `events[i]`'s tag (missing: none). Pure.
+pub(crate) fn pair_keys(events: &[Event], tags: &[Option<KeyTag>], units: &mut Vec<UnitAt>) {
     units.clear();
     let mut at = 0;
     while at < events.len() {
@@ -98,7 +98,9 @@ pub(crate) fn pair_keys(events: &[Event], tags: &[Option<KeypadTag>], units: &mu
                 key, pressed: true, ..
             } => {
                 matches!(events.get(at + 1), Some(Event::Text(_)))
-                    && tag.map_or_else(|| may_type_text(*key), |t| keypad_types_text(t.key))
+                    && tag
+                        .and_then(KeyTag::keypad)
+                        .map_or_else(|| may_type_text(*key), keypad_types_text)
             }
             _ => false,
         };

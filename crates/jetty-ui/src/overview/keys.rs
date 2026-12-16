@@ -41,7 +41,7 @@ use crate::shortcuts::match_action;
 pub(crate) const OVERVIEW_KEPT: &[(Key, Modifiers)] = &[(Key::F, Modifiers::CTRL)];
 
 impl OverviewState {
-    /// Handles one unit of input (a key press with its text, its keypad
+    /// Handles one unit of input (a key press with its text, its
     /// tags: a keypad press typed into the preview goes as its keypad key);
     /// `tagger` gives the platform's modifiers and Keypad `*`. Call
     /// [`finish_keys`](Self::finish_keys) after the frame's last unit.
@@ -57,7 +57,7 @@ impl OverviewState {
         }
         // The key router's order: a release owed to the preview, whatever
         // the keyboard is at.
-        self.owed_release(ev, tagger);
+        self.owed_release(unit, tagger);
         if self.toggle_key(ev) {
             return;
         }

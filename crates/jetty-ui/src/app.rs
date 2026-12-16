@@ -82,7 +82,8 @@
 //! `session_tests` (the connection's production path), `pointer_tests`,
 //! `ime_tests`, `ime_field_tests`, `ime_preview_tests`, `activity_tests`,
 //! `links_tests`, `tab_id_tests`, `paste_tests`, `end_workspace_tests`,
-//! `key_tag_tests`, `key_text_tests`, `keypad_tests`, `overview_tests`,
+//! `key_tag_tests`, `key_text_tests`, `keypad_tests`, `twin_tests` (a main
+//! key and its keypad twin held together), `overview_tests`,
 //! `overview_look_tests`, `overview_toolbar_tests`, `overview_room_tests`
 //! (the Overview's texts stay in their room), `preview_typing_tests`,
 //! `hints_tests`, `grid_limit_tests` (what size a pane asks for),
@@ -203,6 +204,8 @@ mod test_gpu;
 mod test_support;
 mod toasts;
 mod toolkit_tokens;
+#[cfg(test)]
+mod twin_tests;
 mod upgrade;
 mod windows;
 mod workspaces;
@@ -223,7 +226,7 @@ use crate::device_loss::DeviceLoss;
 use crate::focus_report::ReportedFocus;
 use crate::input_router::KeyRouter;
 use crate::key_mode::KeyMode;
-use crate::key_tags::{KeyTagger, KeypadTag};
+use crate::key_tags::{KeyTag, KeyTagger};
 use crate::latency::{FrameStamps, FrameTrace};
 use crate::menus::hints::HintLight;
 use crate::menus::mode::MenuKeys;
@@ -354,10 +357,10 @@ pub struct ClientApp {
 
     inbox: Vec<ServerMsg>,
     events: Vec<Event>,
-    /// Matches the key tap's keypad records to the frame's presses (ADR-0033).
+    /// Matches the key tap's records to the frame's key events (ADR-0033).
     key_tags: KeyTagger,
     /// The tag of each of `events`, by index, filled before any mode sees them.
-    tags: Vec<Option<KeypadTag>>,
+    tags: Vec<Option<KeyTag>>,
     /// `events` paired into units (a press with its text), with their tags: what the mode chain takes. Reused
     /// across frames.
     units: Vec<crate::key_units::UnitAt>,

@@ -37,7 +37,7 @@ const KP4: u32 = 83;
 const KP5: u32 = 84;
 
 /// The key events that reached terminal `to`: kind, key and text.
-fn keys_to(sent: &[ClientMsg], to: TerminalId) -> Vec<(KeyKind, KeyCode, String)> {
+pub(super) fn keys_to(sent: &[ClientMsg], to: TerminalId) -> Vec<(KeyKind, KeyCode, String)> {
     sent.iter()
         .filter_map(|m| match m {
             ClientMsg::Key { term, event } if *term == to => {
@@ -373,7 +373,7 @@ fn a_keypad_release_after_the_keyboard_moves_reaches_no_terminal() {
 }
 
 /// The Overview open with terminal 1 selected and the keyboard in its preview.
-fn in_the_overview_preview(app: &mut ClientApp) {
+pub(super) fn in_the_overview_preview(app: &mut ClientApp) {
     app.open_overview(OverviewRequest::Show);
     let view = super::overview_tests::jetty_view(app);
     app.overview_view(view);

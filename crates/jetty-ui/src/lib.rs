@@ -28,7 +28,7 @@
 //! `paste_check`), shortcut matching (`shortcuts`), tab branch labels and repo
 //! tints (`context`), input routing (`input_router`) over a frame's paired key
 //! units (`key_units`), the keyboard mode and who owns the input (`key_mode`),
-//! keypad records matched to egui's key presses (`key_tags`), the selection
+//! key tap records matched to egui's key events (`key_tags`), the selection
 //! model and the window's selection state (`selection`), the pointer's drags,
 //! reported presses, click count and wheel remainder (`pointer`), focus reports
 //! (`focus_report`), the client's copy of each terminal's screen (`term_view`),

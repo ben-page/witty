@@ -4,10 +4,10 @@
 //! while the key is held, and [`KeyTagger::take_releases`] hands out its release record (paired with its press by
 //! code).
 
-use jetty_platform::{KeyMods, KeypadKey};
+use jetty_platform::{KeyMods, KeyRecord, KeypadKey};
 use jetty_protocol::KeyKind;
 
-use super::{KeyTagger, KeypadRecord};
+use super::{KeyTagger, keypad_of, text_of};
 
 /// The most text-only keys held at once (one Keypad `*` on each of a few keyboards). A tap that sends more
 /// presses than releases loses its oldest, never memory.
@@ -38,12 +38,12 @@ pub(super) struct HeldText {
 impl KeyTagger {
     /// Pairs a text-only key's release record with its press, by code: a held key's release is due now; a press
     /// still waiting for its text is marked released. A release whose press aged out pairs with nothing.
-    pub(super) fn release(&mut self, record: KeypadRecord) {
+    pub(super) fn release_text(&mut self, record: KeyRecord) {
         if let Some(i) = self.held_text.iter().position(|h| h.code == record.code) {
             let held = self.held_text.remove(i);
             self.releases.push(held.key);
         } else if let Some(p) = self.pending.iter_mut().find(|p| {
-            p.record.code == record.code && !p.released && keypad_text(p.record.key).is_some()
+            p.record.code == record.code && !p.released && text_of(p.record.key).is_some()
         }) {
             p.released = true;
         }
@@ -61,9 +61,12 @@ impl KeyTagger {
     /// with its press.
     pub(crate) fn tag_text(&mut self, text: &str) -> Option<TextKeypad> {
         let types = |k: KeypadKey| keypad_text(k) == Some(text);
-        if let Some(i) = self.pending.iter().position(|p| types(p.record.key)) {
+        let matched = self.pending.iter().enumerate().find_map(|(i, p)| {
+            let key = keypad_of(p.record.key).filter(|&k| types(k))?;
+            Some((i, key))
+        });
+        if let Some((i, key)) = matched {
             let p = self.pending.remove(i);
-            let key = p.record.key;
             // A release due for the key now was drained before this press: the key went up before it went down.
             let release_first = match self.releases.iter().position(|&k| k == key) {
                 Some(r) => {

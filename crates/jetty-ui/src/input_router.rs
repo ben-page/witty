@@ -2,8 +2,6 @@
 //! versus key events for the terminal, and the resize-mode keys. The pointer's
 //! rules (wheel, clicks, cell mapping) are in `pointer`.
 
-use std::collections::HashMap;
-
 use egui::{Event, Key, Modifiers};
 use jetty_config::{Action, Chord};
 use jetty_core::FocusDir;
@@ -11,7 +9,7 @@ use jetty_platform::{KeyMods, KeypadKey};
 use jetty_protocol::{KeyCode, KeyEvent, KeyKind, MAX_KEY_TEXT, WireText};
 
 use crate::input::{egui_mod_bits, key_event, keypad_name, may_type_text, platform_mod_bits};
-use crate::key_tags::{KeyTagger, TextKeypad, keypad_types_text};
+use crate::key_tags::{KeyTag, KeyTagger, PressedKey, TextKeypad, keypad_types_text};
 use crate::key_units::KeyUnit;
 
 /// What one input event turned into.
@@ -41,14 +39,27 @@ struct Press {
     keypad: Option<KeypadKey>,
     /// The modifier bits only the key tap knows (Super, Hyper, Meta, the locks), added to egui's.
     platform: u8,
+    /// The platform's code of the key, when the press was tagged.
+    code: Option<u32>,
+    /// The press in [`KeyRouter::held`] this is a repeat of.
+    repeats: Option<usize>,
 }
 
 /// A press sent and not yet released.
 #[derive(Clone, Debug)]
 struct HeldPress {
     event: KeyEvent,
-    /// The keypad key it went as: its repeats go as that key too.
-    keypad: Option<KeypadKey>,
+    /// The press as egui reported it, and the keypad key it went as: its repeats go as that key too.
+    pressed: PressedKey,
+    /// The platform's code of the key: what tells it from its twin. `None` for a press without a tag.
+    code: Option<u32>,
+}
+
+impl HeldPress {
+    /// Whether it has a code, and the tagger says that key is down.
+    fn is_down(&self, tagger: &KeyTagger) -> bool {
+        self.code.is_some_and(|c| tagger.is_down(c))
+    }
 }
 
 /// Turns units of egui input ([`KeyUnit`]) into shortcuts and key events.
@@ -59,6 +70,19 @@ struct HeldPress {
 /// step) is dropped, since the engine would type the key's own character for it; and only the releases of
 /// presses it sent are sent.
 ///
+/// A main key and its keypad twin look the same in egui, so egui's repeat flag and a release alone do not say which
+/// of two held twins they are about. The key tagger's tags do:
+///
+/// - A press with a tag is a press, whatever egui's flag says.
+/// - A press without a tag that egui calls a first press is a repeat when a key at its place is down by the tagger's
+///   account: after one twin's release, egui calls the other's autorepeat a first press.
+/// - Any other press follows egui's flag. A repeat goes as the newest press held at its place.
+/// - A release with a tag releases the press with its code, else one at its place that had no tag, else nothing: it
+///   is then the release of a press the router did not send (a shortcut's). One without a tag releases the newest
+///   press at its place, one egui calls by the same key first (the 4 and Keypad 4's arrow have one place).
+/// - A press whose key the tagger says is no longer down, its release lost or taken for its twin's, is released with
+///   the next release at its place, so that no key stays down in the program.
+///
 /// A key event's modifiers are egui's Shift, Alt and Ctrl with the key tagger's Super, Hyper, Meta, Caps Lock
 /// and Num Lock: a tagged press's record's, else the frame's (ADR-0033). Keypad `*`, which egui reports as text
 /// only, goes as its keypad key when its unit was tagged ([`crate::key_units::tag_bare_texts`]).
@@ -67,9 +91,10 @@ struct HeldPress {
 /// last unit, [`finish_frame`](Self::finish_frame).
 #[derive(Debug, Default)]
 pub struct KeyRouter {
-    /// The presses sent and not yet released, by physical key (the logical
-    /// key when egui has no physical one).
-    held: HashMap<Key, HeldPress>,
+    /// The presses sent and not yet released, in press order: at most one
+    /// for each key code, and one without a code for each key egui can tell
+    /// from the others.
+    held: Vec<HeldPress>,
     /// The text-only keypad keys (Keypad `*`) pressed and not yet released.
     held_text: Vec<KeypadKey>,
     /// The frame's text-only releases from the tagger, reused.
@@ -80,29 +105,57 @@ impl KeyRouter {
     /// Sends the release of a press this router sent. A release of any other
     /// press (a shortcut's, or one from before [`forget`](Self::forget)) is
     /// not sent.
-    pub(crate) fn owed_release(&mut self, ev: &Event, tagger: &KeyTagger, out: &mut Vec<Routed>) {
+    pub(crate) fn owed_release(
+        &mut self,
+        unit: &KeyUnit<'_>,
+        tagger: &KeyTagger,
+        out: &mut Vec<Routed>,
+    ) {
         let Event::Key {
             key,
             physical_key,
             pressed: false,
             modifiers,
             ..
-        } = ev
+        } = unit.event
         else {
             return;
         };
-        if let Some(press) = self.held.remove(&physical_key.unwrap_or(*key)) {
-            let mut release = KeyEvent::new(press.event.key, KeyKind::Release);
-            release.mods = egui_mod_bits(*modifiers) | platform_mod_bits(tagger.mods_now());
-            release.base_layout = press.event.base_layout;
-            out.push(Routed::Key(release));
+        let platform = unit.tag.map_or(tagger.mods_now(), |t| Some(t.mods));
+        let mods = egui_mod_bits(*modifiers) | platform_mod_bits(platform);
+        let at_place = |h: &HeldPress| h.pressed.is_at(*key, *physical_key);
+        let same_key = |h: &HeldPress| h.pressed.key == *key && at_place(h);
+        let newest = |of: &dyn Fn(&HeldPress) -> bool| {
+            let find =
+                |at: &dyn Fn(&HeldPress) -> bool| self.held.iter().rposition(|h| at(h) && of(h));
+            find(&same_key).or_else(|| find(&at_place))
+        };
+        let found = match unit.tag {
+            Some(tag) => self
+                .held
+                .iter()
+                .position(|h| h.code == Some(tag.code) && h.is_down(tagger))
+                .or_else(|| newest(&|h| h.code.is_none())),
+            None => newest(&|_| true),
+        };
+        let released = found.map(|i| self.held.remove(i).event);
+        if let Some(press) = &released {
+            out.push(Routed::Key(release_of(press, mods)));
         }
+        self.held.retain(|h| {
+            let stale = h.code.is_some() && !h.is_down(tagger) && at_place(h);
+            // The same key's, pressed again since: one release is enough.
+            if stale && released.as_ref().is_none_or(|r| r.key != h.event.key) {
+                out.push(Routed::Key(release_of(&h.event, mods)));
+            }
+            !stale
+        });
     }
 
-    /// Routes one unit. A tagged press goes as its keypad key (shortcuts
-    /// still match egui's key); a tagged bare text as Keypad `*`. `tagger`
-    /// gives the platform's modifiers, and matches the text a press did not
-    /// type to Keypad `*`. `bindings` are the configured shortcuts;
+    /// Routes one unit. A press tagged as a keypad key goes as that key
+    /// (shortcuts still match egui's key); a tagged bare text as Keypad `*`.
+    /// `tagger` gives the platform's modifiers and the keys that are down, and
+    /// matches the text a press did not type to Keypad `*`. `bindings` are the configured shortcuts;
     /// `profile_bindings` are the profiles' shortcuts (chord, profile
     /// index), checked after `bindings`.
     pub(crate) fn route(
@@ -122,21 +175,21 @@ impl KeyRouter {
                 modifiers,
             } => {
                 let physical = *physical_key;
-                let (kind, keypad, platform) = if *repeat {
-                    // A repeat goes as the press it repeats went, with the frame's modifiers.
-                    let held = self.held.get(&physical.unwrap_or(*key));
-                    (
-                        KeyKind::Repeat,
-                        held.and_then(|h| h.keypad),
-                        tagger.mods_now(),
-                    )
-                } else {
-                    (
-                        KeyKind::Press,
-                        unit.tag.map(|t| t.key),
-                        unit.tag.map_or(tagger.mods_now(), |t| Some(t.mods)),
-                    )
+                let repeats = match unit.tag {
+                    Some(_) => None,
+                    None => self.repeated(*key, physical, *repeat, tagger),
                 };
+                let kind = if unit.tag.is_none() && (*repeat || repeats.is_some()) {
+                    KeyKind::Repeat
+                } else {
+                    KeyKind::Press
+                };
+                let keypad = match repeats {
+                    // A repeat goes as the press it repeats went, with the frame's modifiers.
+                    Some(i) => self.held[i].pressed.keypad,
+                    None => unit.tag.and_then(KeyTag::keypad),
+                };
+                let platform = unit.tag.map_or(tagger.mods_now(), |t| Some(t.mods));
                 let untyped = self.route_press(
                     Press {
                         key: *key,
@@ -145,6 +198,8 @@ impl KeyRouter {
                         kind,
                         keypad,
                         platform: platform_mod_bits(platform),
+                        code: unit.tag.map(|t| t.code),
+                        repeats,
                     },
                     unit.text,
                     bindings,
@@ -166,6 +221,21 @@ impl KeyRouter {
             // Ctrl+X reach the shell as keys.
             _ => {}
         }
+    }
+
+    /// The held press that a press event without a tag repeats, by its
+    /// index: the newest at its place; when egui does not call it a repeat,
+    /// the newest there whose key is down by the tagger's account.
+    fn repeated(
+        &self,
+        key: Key,
+        physical: Option<Key>,
+        repeat: bool,
+        tagger: &KeyTagger,
+    ) -> Option<usize> {
+        self.held
+            .iter()
+            .rposition(|h| h.pressed.repeats_as(key, physical) && (repeat || h.is_down(tagger)))
     }
 
     /// Ends the frame: sends the release of each Keypad `*` press it sent
@@ -208,7 +278,8 @@ impl KeyRouter {
     /// Alt is held (the engine's chord). Any other press goes without text:
     /// a Ctrl chord types nothing, even where the platform sends text; the
     /// text of a key that types none (by the press it repeats) is returned,
-    /// untyped.
+    /// untyped. A keypad navigation key that Num Lock turned into a digit
+    /// while held only types: the program gets no more of the navigation key.
     fn route_press<'t>(
         &mut self,
         press: Press,
@@ -230,7 +301,9 @@ impl KeyRouter {
                 None => {}
             }
         } else {
-            self.send_press(press, "", out);
+            if !renamed_by_num_lock(press) {
+                self.send_press(press, "", out);
+            }
             return text;
         }
         None
@@ -294,15 +367,54 @@ impl KeyRouter {
             event.shifted = None;
             event.base_layout = None;
         }
-        self.held.insert(
-            press.physical.unwrap_or(press.key),
-            HeldPress {
-                event: event.clone(),
-                keypad: press.keypad,
-            },
-        );
+        match press.repeats.map(|i| &self.held[i]) {
+            Some(held) if held.code.is_some() => {
+                // The same key whatever a modifier makes of it now: its release names its press.
+                event.key = held.event.key;
+                event.base_layout = held.event.base_layout;
+            }
+            _ => self.hold(press, &event),
+        }
         out.push(Routed::Key(event));
     }
+
+    /// Owes `press`, sent as `event`, its release. It replaces the press
+    /// with its code, or without one the same key's that has none.
+    fn hold(&mut self, press: Press, event: &KeyEvent) {
+        let pressed = PressedKey {
+            key: press.key,
+            physical: press.physical,
+            keypad: press.keypad,
+        };
+        self.held.retain(|h| {
+            let same_key = h.pressed.place() == pressed.place()
+                && h.pressed.repeats_as(press.key, press.physical);
+            h.code != press.code || (h.code.is_none() && !same_key)
+        });
+        self.held.push(HeldPress {
+            event: event.clone(),
+            pressed,
+            code: press.code,
+        });
+    }
+}
+
+/// The release of the sent `press`, with the modifier bits `mods`.
+fn release_of(press: &KeyEvent, mods: u8) -> KeyEvent {
+    let mut release = KeyEvent::new(press.key, KeyKind::Release);
+    release.mods = mods;
+    release.base_layout = press.base_layout;
+    release
+}
+
+/// Whether the press repeats a keypad navigation key that now types: Num Lock went on while it was held. (Keypad
+/// Begin is egui's `Num5` either way.)
+fn renamed_by_num_lock(press: Press) -> bool {
+    press.kind == KeyKind::Repeat
+        && press
+            .keypad
+            .is_some_and(|k| k != KeypadKey::Begin && !keypad_types_text(k))
+        && may_type_text(press.key)
 }
 
 /// Whether a `Text` event follows the press: a keypad key's says (Keypad Begin, egui's `Num5`, types none), else egui's

@@ -1,16 +1,24 @@
-//! Matching the key tap's keypad records to egui's key presses (ADR-0033).
+//! Matching the key tap's records to egui's key events (ADR-0033).
 //!
 //! egui reports a keypad key as its main-row twin (Keypad 4 is `Num4`, or `ArrowLeft` with Num Lock off) and drops
-//! the Super, Hyper, Meta and lock modifiers. The key tap records each keypad press with every modifier. Each frame
-//! [`KeyTagger::begin_frame`] files the tap's new press records as pending, and [`KeyTagger::tag`] gives a first
-//! press of the key a record predicts that record's keypad name and modifiers. Records are matched, never trusted: a
-//! record no press claims by the end of the frame after the one it was drained in is dropped, and a press no record
-//! predicts goes on untagged.
+//! the Super, Hyper, Meta and lock modifiers. The key tap records each press and release of a keypad key, and of the
+//! main key that is its twin, with every modifier and the key's code. Each frame [`KeyTagger::begin_frame`] files
+//! the tap's new records as pending, and [`KeyTagger::tag`] gives a press or a release of the key a record predicts
+//! that record's name, code and modifiers: so two twins held together are told apart by their codes. Records are
+//! matched, never trusted: a record no event claims by the end of the frame after the one it was drained in is
+//! dropped, and an event no record predicts goes on untagged.
+//!
+//! egui's own repeat flag cannot tell twins apart (it calls the second twin's press a repeat, and the first
+//! autorepeat after one twin's release a press), so a press takes its record whatever the flag says: a tap records
+//! no autorepeat. A limit: when a held key's autorepeat and its twin's press come in one frame, the autorepeat may
+//! take the twin's record. Each still types once, and every later repeat and release is right.
 //!
 //! Keypad `*` has no egui key: egui reports it as `Text("*")` only.
 //!
-//! Modules: `text_only` is Keypad `*`'s half of the tagger; `fake_tap` is the tests' key tap.
+//! Modules: `down` is the list of recorded keys that are down; `text_only` is Keypad `*`'s half of the tagger;
+//! `fake_tap` is the tests' key tap.
 
+mod down;
 #[cfg(test)]
 mod fake_tap;
 mod text_only;
@@ -20,6 +28,9 @@ use jetty_platform::{
     KeyAction, KeyMods, KeyRecord, KeyTap, KeypadKey, MAX_KEY_RECORDS, RecordedKey,
 };
 
+use crate::input::may_type_text;
+use down::DownKeys;
+pub(crate) use down::PressedKey;
 #[cfg(test)]
 pub(crate) use fake_tap::FakeTap;
 use text_only::{HELD_TEXT_CAP, HeldText};
@@ -32,41 +43,50 @@ const PENDING_CAP: usize = 2 * MAX_KEY_RECORDS;
 /// How many frames a record stays pending: the frame it was drained in and the next.
 const FRAMES_PENDING: u64 = 2;
 
-/// The keypad name and full modifiers a key press gets from its record.
+/// What a press or a release gets from its record.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct KeypadTag {
-    /// The keypad key the platform reported.
-    pub key: KeypadKey,
+pub(crate) struct KeyTag {
+    /// The key the platform reported.
+    pub key: RecordedKey,
+    /// The platform's code of the key, which pairs the release with its press.
+    pub code: u32,
     /// The modifiers the platform reported with it.
     pub mods: KeyMods,
 }
 
-/// A keypad record's key, key code and modifiers: the part of a [`KeyRecord`] the matching uses.
-#[derive(Debug, Clone, Copy)]
-struct KeypadRecord {
-    key: KeypadKey,
-    code: u32,
-    mods: KeyMods,
+impl KeyTag {
+    /// The keypad key; `None` for a main twin, whose name and text are egui's.
+    pub(crate) fn keypad(self) -> Option<KeypadKey> {
+        keypad_of(self.key)
+    }
 }
 
-/// A press record waiting for the egui press (or, for a text-only key, the text) it predicts.
+/// A record waiting for the egui event (or, for a text-only key, the text) it predicts.
 #[derive(Debug, Clone, Copy)]
 struct Pending {
-    record: KeypadRecord,
+    record: KeyRecord,
     /// The frame it was drained in.
     frame: u64,
     /// A text-only key's release record came before its text: its release is due as soon as it matches.
     released: bool,
 }
 
-/// Matches the key tap's keypad records to egui's key presses. Pure: it sees the tap only through [`KeyTap`], and
-/// egui only through the events it is handed. Its buffers are reserved once, so a frame allocates nothing.
+impl Pending {
+    fn is(&self, action: KeyAction) -> bool {
+        self.record.action == action
+    }
+}
+
+/// Matches the key tap's records to egui's key events. Pure: it sees the tap only through [`KeyTap`], and egui only
+/// through the events it is handed. Its buffers are reserved once, so a frame allocates nothing.
 #[derive(Debug)]
 pub(crate) struct KeyTagger {
-    /// Press records not yet matched, oldest first.
+    /// Records not yet matched, oldest first (a text-only key's release is never among them).
     pending: Vec<Pending>,
     /// The frame's drain, reused.
     drained: Vec<KeyRecord>,
+    /// The recorded keys that are down.
+    down: DownKeys,
     /// Text-only keys held, oldest first.
     held_text: Vec<HeldText>,
     /// Text-only keys released in this frame, for [`KeyTagger::take_releases`].
@@ -82,6 +102,7 @@ impl Default for KeyTagger {
         Self {
             pending: Vec::with_capacity(PENDING_CAP),
             drained: Vec::with_capacity(MAX_KEY_RECORDS),
+            down: DownKeys::default(),
             held_text: Vec::with_capacity(HELD_TEXT_CAP),
             releases: Vec::with_capacity(MAX_KEY_RECORDS),
             frame: 0,
@@ -91,77 +112,165 @@ impl Default for KeyTagger {
 }
 
 impl KeyTagger {
-    /// Starts a frame: drops the records drained two frames ago and the releases the last frame did not take,
-    /// files the tap's new press records as pending, pairs a text-only key's release record with its press, and
-    /// keeps the tap's modifiers. Any other release record is ignored: egui reports those releases itself, and the
-    /// key router names them after their press.
+    /// Starts a frame: drops the records drained two frames ago (a release among them still takes its key off the
+    /// down list) and the text-only releases the last frame did not take, files the tap's new records as pending,
+    /// pairs a text-only key's release record with its press, and keeps the tap's modifiers.
     pub(crate) fn begin_frame(&mut self, tap: &mut dyn KeyTap) {
         self.frame += 1;
-        let frame = self.frame;
-        self.pending.retain(|p| frame - p.frame < FRAMES_PENDING);
+        self.down.begin_frame();
+        while self
+            .pending
+            .first()
+            .is_some_and(|p| self.frame - p.frame >= FRAMES_PENDING)
+        {
+            self.drop_oldest();
+        }
         self.releases.clear();
         self.drained.clear();
         tap.drain(&mut self.drained);
         for i in 0..self.drained.len() {
-            let full = self.drained[i];
-            // A main twin's record names no keypad key: it is not matched.
-            let RecordedKey::Keypad(key) = full.key else {
-                continue;
-            };
-            let record = KeypadRecord {
-                key,
-                code: full.code,
-                mods: full.mods,
-            };
-            match full.action {
-                KeyAction::Press => {
-                    if self.pending.len() == PENDING_CAP {
-                        self.pending.remove(0);
-                    }
-                    self.pending.push(Pending {
-                        record,
-                        frame,
-                        released: false,
-                    });
-                }
-                KeyAction::Release if keypad_text(record.key).is_some() => self.release(record),
-                KeyAction::Release => {}
+            let record = self.drained[i];
+            if record.action == KeyAction::Release && text_of(record.key).is_some() {
+                self.release_text(record);
+            } else {
+                self.file(record);
             }
         }
         self.mods_now = tap.mods_now();
     }
 
-    /// The tag for `ev`: for a first press (not a repeat), the oldest pending record that predicts its key, which is
-    /// consumed with every record before it that predicts a key (egui never reported those). A text-only record
-    /// (Keypad `*`) is skipped, not dropped: it waits for its text ([`Self::tag_text`]) or ages out. Any other
-    /// event gets `None` and consumes nothing.
-    pub(crate) fn tag(&mut self, ev: &Event) -> Option<KeypadTag> {
+    /// Files `record` as pending.
+    fn file(&mut self, record: KeyRecord) {
+        if self.pending.len() == PENDING_CAP {
+            self.drop_oldest();
+        }
+        self.pending.push(Pending {
+            record,
+            frame: self.frame,
+            released: false,
+        });
+    }
+
+    /// Drops the oldest pending record, which no event claimed. A release says its key is up all the same.
+    fn drop_oldest(&mut self) {
+        let p = self.pending.remove(0);
+        if p.is(KeyAction::Release) {
+            self.down.lose(p.record.code);
+        }
+    }
+
+    /// The tag for `ev`, a key's press or release: the oldest pending record of that action that predicts it, which
+    /// is consumed. Any other event, and one no record predicts, gets `None` and consumes nothing.
+    ///
+    /// A press takes its record whatever its `repeat` flag, and drops every older press record that predicts a key
+    /// (egui never reported those). A text-only record (Keypad `*`) is skipped, not dropped: it waits for its text
+    /// ([`Self::tag_text`]) or ages out. A release takes the record of the key that went down with its physical key;
+    /// only when there is none, one whose press was never matched.
+    pub(crate) fn tag(&mut self, ev: &Event) -> Option<KeyTag> {
         let Event::Key {
             key,
-            pressed: true,
-            repeat: false,
+            physical_key,
+            pressed,
             ..
         } = ev
         else {
             return None;
         };
+        let record = if *pressed {
+            self.take_press(*key, *physical_key)?
+        } else {
+            self.take_release(*key, *physical_key)?
+        };
+        let tag = KeyTag {
+            key: record.key,
+            code: record.code,
+            mods: record.mods,
+        };
+        // A main twin can be a digit of a password: only a keypad key is logged.
+        if let Some(key) = tag.keypad() {
+            tracing::trace!(
+                ?key,
+                mods = tag.mods.bits(),
+                "a keypad record tags an event"
+            );
+        }
+        Some(tag)
+    }
+
+    /// Takes the record of a press of `key`, and remembers the key as down. The record of a held key's next press is
+    /// not yet its turn while that key's release is still to come: this press is an autorepeat before both.
+    fn take_press(&mut self, key: Key, physical: Option<Key>) -> Option<KeyRecord> {
+        let release_to_come = |i: usize| {
+            let code = self.pending[i].record.code;
+            self.down.unreleased(code).is_some()
+                && self.pending[..i]
+                    .iter()
+                    .any(|p| p.is(KeyAction::Release) && p.record.code == code)
+        };
+        let found = self.pending.iter().enumerate().position(|(i, p)| {
+            p.is(KeyAction::Press) && predicts(p.record.key, key, physical) && !release_to_come(i)
+        })?;
+        let record = self.take(found);
+        self.down.press(
+            record.code,
+            PressedKey {
+                key,
+                physical,
+                keypad: keypad_of(record.key),
+            },
+        );
+        Some(record)
+    }
+
+    /// Takes the record of a release of `key`. A record whose press was matched goes first: a record whose events
+    /// egui never reported must not take a held key's release.
+    fn take_release(&mut self, key: Key, physical: Option<Key>) -> Option<KeyRecord> {
+        let releases = |p: &Pending| p.is(KeyAction::Release);
         let found = self
             .pending
             .iter()
-            .position(|p| predicted_key(p.record.key) == Some(*key))?;
+            .position(|p| {
+                releases(p)
+                    && self
+                        .down
+                        .unreleased(p.record.code)
+                        .is_some_and(|d| d.releases_as(key, physical))
+            })
+            .or_else(|| {
+                self.pending.iter().position(|p| {
+                    releases(p)
+                        && self.down.unreleased(p.record.code).is_none()
+                        && predicts(p.record.key, key, physical)
+                })
+            })?;
+        let record = self.take(found);
+        self.down.release(record.code);
+        Some(record)
+    }
+
+    /// Takes the pending record at `found`, and drops the older ones it shows will never be claimed: those of its
+    /// own key, and for a press every other press but a text-only key's.
+    fn take(&mut self, found: usize) -> KeyRecord {
         let record = self.pending[found].record;
         let mut i = 0;
         self.pending.retain(|p| {
-            let keep = i > found || (i < found && predicted_key(p.record.key).is_none());
+            let older = i < found;
+            let passed = p.record.code == record.code
+                || (record.action == KeyAction::Press
+                    && p.is(KeyAction::Press)
+                    && text_of(p.record.key).is_none());
+            let keep = i > found || (older && !passed);
             i += 1;
             keep
         });
-        let tag = KeypadTag {
-            key: record.key,
-            mods: record.mods,
-        };
-        tracing::trace!(key = ?tag.key, mods = tag.mods.bits(), "a keypad record tags a press");
-        Some(tag)
+        record
+    }
+
+    /// Whether the recorded key with `code` is down: a press matched, and its release neither matched before this
+    /// frame nor given up on. It stays true to the end of the frame its release matched in, since a frame's events
+    /// are all tagged before any is routed, and those before the release are still the held key's.
+    pub(crate) fn is_down(&self, code: u32) -> bool {
+        self.down.is_down(code)
     }
 
     /// The tap's modifiers at the start of the frame, `None` while the platform cannot tell.
@@ -169,34 +278,68 @@ impl KeyTagger {
         self.mods_now
     }
 
-    /// Drops every pending record, held text-only key and release due (the window lost the keyboard).
+    /// Drops every pending record, every key that is down, held text-only key and release due (the window lost the
+    /// keyboard).
     pub(crate) fn forget(&mut self) {
         self.pending.clear();
+        self.down.clear();
         self.held_text.clear();
         self.releases.clear();
     }
 
     /// The pending records' keys, oldest first.
     #[cfg(test)]
-    fn pending_keys(&self) -> impl Iterator<Item = KeypadKey> + '_ {
+    fn pending_keys(&self) -> impl Iterator<Item = RecordedKey> + '_ {
         self.pending.iter().map(|p| p.record.key)
     }
 
     /// The buffers' capacities, to show a frame allocates nothing.
     #[cfg(test)]
-    fn capacities(&self) -> [usize; 4] {
+    fn capacities(&self) -> [usize; 5] {
         [
             self.pending.capacity(),
             self.drained.capacity(),
+            self.down.capacity(),
             self.held_text.capacity(),
             self.releases.capacity(),
         ]
     }
 }
 
+/// The keypad key `key` names; `None` for a main twin.
+fn keypad_of(key: RecordedKey) -> Option<KeypadKey> {
+    match key {
+        RecordedKey::Keypad(k) => Some(k),
+        RecordedKey::MainTwin(_) => None,
+    }
+}
+
+/// The text egui reports for `key` in place of a key event, if it does ([`keypad_text`]).
+fn text_of(key: RecordedKey) -> Option<&'static str> {
+    keypad_of(key).and_then(keypad_text)
+}
+
+/// Whether an event of egui's `key` and `physical` is what the recorded key `recorded` arrives as.
+///
+/// A keypad key is known by egui's key; but egui gives the arrows, Home, Delete and the rest of their cluster
+/// physical keys the keypad does not share, so an event from there is no keypad key's. A main twin is known by its
+/// place, since a layout may type anything there (a French one `(` on the 5); but an arrow from the 4's place is
+/// Keypad 4's, with Num Lock off.
+fn predicts(recorded: RecordedKey, key: Key, physical: Option<Key>) -> bool {
+    match recorded {
+        RecordedKey::Keypad(k) => {
+            let from_cluster = physical == Some(key) && key != Key::Enter && !may_type_text(key);
+            predicted_key(k) == Some(key) && !from_cluster
+        }
+        RecordedKey::MainTwin(k) => physical.is_some_and(|place| {
+            predicted_key(k) == Some(place) && may_type_text(place) == may_type_text(key)
+        }),
+    }
+}
+
 /// The egui key a press of `k` arrives as (egui-winit 0.38 over winit 0.30), or `None` for Keypad `*`, which egui
 /// reports as text only. Every eframe upgrade re-checks this table (ADR-0033); a wrong row costs that key its
-/// keypad name, never a wrong key.
+/// keypad name, never a wrong key. It is also the physical key of the main key that is `k`'s twin.
 pub(crate) fn predicted_key(k: KeypadKey) -> Option<Key> {
     use KeypadKey as K;
     Some(match k {

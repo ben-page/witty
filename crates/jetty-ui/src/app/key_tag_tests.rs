@@ -8,7 +8,7 @@ use jetty_protocol::OverviewRequest;
 
 use super::test_support::FrameIn;
 use super::{ClientApp, Dialog};
-use crate::key_tags::{FakeTap, KeypadTag};
+use crate::key_tags::{FakeTap, KeyTag};
 use crate::test_events::{key_event, press};
 
 /// A press and its release in one frame, so egui calls the next press a first press, not a repeat.
@@ -23,8 +23,9 @@ const KP4: KeyRecord = KeyRecord {
     mods: KeyMods::NUM_LOCK,
 };
 
-const KP4_TAG: Option<KeypadTag> = Some(KeypadTag {
-    key: KeypadKey::Kp4,
+const KP4_TAG: Option<KeyTag> = Some(KeyTag {
+    key: RecordedKey::Keypad(KeypadKey::Kp4),
+    code: 83,
     mods: KeyMods::NUM_LOCK,
 });
 

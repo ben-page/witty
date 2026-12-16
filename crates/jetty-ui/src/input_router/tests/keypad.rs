@@ -95,8 +95,9 @@ fn a_keypad_repeat_and_release_name_the_keypad_key() {
     let got = run_tagged(&[
         (
             left,
-            Some(KeypadTag {
-                key: KeypadKey::Left,
+            Some(KeyTag {
+                key: KeypadKey::Left.into(),
+                code: 84,
                 mods: KeyMods::EMPTY,
             }),
         ),
@@ -117,8 +118,9 @@ fn a_keypad_repeat_and_release_name_the_keypad_key() {
 fn keypad_begin_types_nothing_so_it_goes_at_once() {
     // Keypad 5 with Num Lock off (or Shift+Keypad 5 with it on) is KP_Begin: egui's Num5, with no `Text`.
     let none = Modifiers::NONE;
-    let begin = KeypadTag {
-        key: KeypadKey::Begin,
+    let begin = KeyTag {
+        key: KeypadKey::Begin.into(),
+        code: 84,
         mods: KeyMods::EMPTY,
     };
     let got = run_tagged(&[
@@ -140,8 +142,9 @@ fn keypad_begin_types_nothing_so_it_goes_at_once() {
 fn a_keypad_begin_press_fires_no_digit_shortcut() {
     // Keypad 5 with Num Lock off is Begin, egui's `Num5`: it is no 5, so Ctrl+Alt on it is no GoToTab5.
     let ctrl_alt = Modifiers::CTRL | Modifiers::ALT;
-    let begin = KeypadTag {
-        key: KeypadKey::Begin,
+    let begin = KeyTag {
+        key: KeypadKey::Begin.into(),
+        code: 84,
         mods: KeyMods::EMPTY,
     };
     let got = run_tagged(&[(press_with(Key::Num5, ctrl_alt), Some(begin))]);

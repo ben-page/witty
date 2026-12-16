@@ -115,8 +115,9 @@ fn a_press_is_paired_with_the_text_that_follows_it() {
     }
 
     // A keypad press that types nothing (KP_Begin, egui's Num5) takes no text either.
-    let begin = KeypadTag {
-        key: KeypadKey::Begin,
+    let begin = KeyTag {
+        key: KeypadKey::Begin.into(),
+        code: 84,
         mods: KeyMods::EMPTY,
     };
     let events = [press_with(Key::Num5, none), text("*")];
@@ -305,6 +306,8 @@ fn send_press_is_never_given_text_over_the_cap() {
         kind: KeyKind::Press,
         keypad: None,
         platform: 0,
+        code: None,
+        repeats: None,
     };
     KeyRouter::default().send_press(press, &"é".repeat(MAX_KEY_TEXT), &mut Vec::new());
 }
