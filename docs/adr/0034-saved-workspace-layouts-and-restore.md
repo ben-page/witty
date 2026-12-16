@@ -32,27 +32,32 @@ gone (Zellij holds commands behind "Press ENTER to run"; tmux-resurrect runs onl
   profile name the wire refuses) is dropped and logged, never the terminal; titles are cut to the wire's cap. A format
   change bumps `version` with its migration step, as for every store.
 - **When it is saved.** The router marks the layouts changed on every message it handles and on a folder it observes
-  changing. At most once per second after a change, or in the same router turn when a terminal is started or taken
-  over or could not start, or a held command is run or dismissed, it builds the layouts from the model and, if anything
-  besides terminal titles differs from the last save, sends them to the existing `jetty-persist` thread, which coalesces
-  to the newest and writes. Saved at once, a terminal made just before a crash is taken over in its place, not in
-  "Recovered", a command already answered is not offered again, and the session of a terminal that could not start is
-  not recorded a second time; all are rare next to the drags and resizes the delay exists for.
-  Bound: the persist thread writes that save after the turn, so a `SIGKILL` before the write still loses it; a panic
-  waits for it (bounded). A
-  program retitling itself many times a second never rewrites the file; its title rides along with the next real
-  change. Nothing is saved on a PTY read loop or the render path, and the router never touches the disk.
+  changing. At most once per second after a change, or in the same router turn when a terminal is started or taken over
+  or could not start (a launched command that fails right after starting counts), or a held command is run or dismissed,
+  it builds the layouts from the model and, if anything besides terminal titles differs from the last save, sends them
+  to the existing `jetty-persist` thread, which coalesces to the newest and writes. Saved at once, a terminal made just
+  before a crash is taken over in its place, not in "Recovered", a command already answered is not offered again, and
+  the session of a terminal that could not start is not recorded a second time; all are rare next to the drags and
+  resizes the delay exists for. Bound: the persist thread writes that save after the turn, so a `SIGKILL` before the
+  write still loses it; a panic waits for it (bounded). A program retitling itself many times a second never rewrites
+  the file; its title rides along with the next real change. Nothing is saved on a PTY read loop or the render path, and
+  the router never touches the disk.
 - **Restore.** On start, the server restores whatever the file holds. The file holds workspaces only when the last
   server ended without Quit and End Everything and with workspaces open: a crash, `SIGKILL`, a reboot, a logout or a
   restart for an upgrade. Each workspace comes back **detached**, the most recently used last, so a plain `jetty`
-  reattaches it first; every terminal starts as the shell in its saved folder, and never in
-  another, with its profile's name and saved title. The Overview lists them like any detached workspace. When the
+  reattaches it first; every terminal starts as the shell in its saved folder, and never in another,
+  with its profile's name and saved title. The Overview lists them like any detached workspace. When the
   folder is missing (a network drive not mounted yet), or neither the shell nor a fallback shell can be started, the
   terminal is left out of its workspace (a workspace with no tab left does not come back) and its session goes to
   Recently closed (#647): its folder, title, profile and agent session, and the command it would have held. An agent's
   resume command is not recorded, since the agent session is, nor a profile's launch command, since the profile starts
   it again. Cost: a login before a drive is mounted loses those terminals' places in the layout, though not their
   sessions (the newest 50).
+- **A reopen that cannot start** puts its record back in Recently closed as it was, in its old place (#647). Its start
+  fails when a restored terminal's would, and also when the profile's command it launches exits with a failure within
+  `Intervals::quick_exit` (2 s) of starting, the rule that tells the window the command failed right after starting: a
+  launched command runs through a login shell, so a missing program is known only from that exit. A shell that started
+  is known at once, whatever it does next.
 - **Nothing runs on its own.** A terminal that ran something other than a plain shell holds one command: a command
   still held from before; else the agent's resume command from its adapter (the optional `AgentAdapter::resume_command`,
   reached through `AgentService::resume_command`; Claude Code: `claude --resume=<id>`, only for a safe id); else the trusted command its shell was running; else the command it was launched
@@ -106,6 +111,9 @@ gone (Zellij holds commands behind "Press ENTER to run"; tmux-resurrect runs onl
 - Every `ServerConfig` names a `LayoutStore`; tests and tools that need none use `NoLayouts`.
 
 ## Revisions
+- 2026-12-15 (#647). Decision, added: the item "A reopen that cannot start", and in "When it is saved" the words on a
+  launched command. Nothing replaced. Why: the rule was only in the code, and an entry put back was saved up to a
+  second before the layouts stopped naming its tab, so a crash between the two brought back both.
 - 2026-12-15 (#647). Decision, "Restore", replaced: "every terminal starts as the shell in its saved folder (the
   server's folder if that is gone)," and "When neither the shell nor a fallback shell can be started, the terminal is
   left out". Why: the text named a folder the code never used (it was the home folder), and a command or an agent

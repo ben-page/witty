@@ -664,6 +664,8 @@ impl Router {
         self.forget_previews(t);
         self.context.forget(t);
         let fx = if self.terminal_ended(t, code, at.at) {
+            // Saved in this turn, as for a start that failed (`Router::drop_unstarted`).
+            self.layouts.changed_now(self.now.at);
             self.model.failed_at_start(t, at.unix)
         } else {
             self.model.terminal_exited(t, at.unix)

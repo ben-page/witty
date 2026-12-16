@@ -16,11 +16,12 @@ use jetty_pty::testing::ScriptedSpawner;
 use jetty_term::ports::{PtyError, SpawnSpec, TerminalIo, TerminalSink, TerminalSpawner};
 
 use crate::client::{Inbox, Outgoing};
-use crate::router::test_support::{LIVENESS, RouterHarness, config, memory_link, router_of};
+use crate::router::test_support::{LIVENESS, config, memory_link, router_of};
 use crate::router::{Router, RouterMsg, Wake};
 use crate::{QueueBudget, ServerConfig};
 
 mod missing_folder;
+mod quick_exit;
 mod restore;
 
 /// The folder whose terminals [`NeverStarts`] refuses.
@@ -294,76 +295,4 @@ fn a_reopen_refused_during_an_upgrade_keeps_the_record() {
     );
     assert_eq!(r.model.recently_closed(), closed);
     assert_every_list_saved_is(&saves, &mut r, &closed);
-}
-
-/// Window 1 reopens the one closed session at `at(0)`, with its profile's `command` (none: a shell), and its program
-/// exits with `code` at `at(ms)`. The record before the reopen, the list after the exit, and how many notices window 1
-/// was sent for the exit.
-fn reopened_then_exited(
-    command: &[&str],
-    code: i32,
-    ms: u64,
-) -> (SessionRecord, Vec<SessionRecord>, usize) {
-    let original = record(5, "/w");
-    let (cfg, _saves) = config_on(Disk {
-        sessions: vec![original.clone()],
-        layout: SavedLayout::default(),
-    });
-    let mut h = RouterHarness::new(cfg);
-    h.attach(1, AttachTo::Default);
-    let before: Vec<TerminalId> = h.r.terminals.ids().collect();
-    h.from(
-        1,
-        ClientMsg::ReopenClosed {
-            session: original.id.into(),
-            rerun: false,
-            launch: Some(launching(command)),
-        },
-        RouterHarness::at(0),
-    );
-    assert!(h.r.model.recently_closed().is_empty(), "still listed");
-    let t =
-        h.r.terminals
-            .ids()
-            .find(|t| !before.contains(t))
-            .expect("the reopened terminal");
-    let _ = h.sent(1);
-
-    h.terminal(t).exit(Some(code));
-    h.tick(RouterHarness::at(ms));
-
-    let notices = h
-        .sent(1)
-        .iter()
-        .filter(|m| matches!(m, ServerMsg::Notice { text } if text.as_str().contains("right after starting")))
-        .count();
-    (original, h.r.model.recently_closed().to_vec(), notices)
-}
-
-#[test]
-fn a_reopened_program_that_fails_at_once_keeps_its_record() {
-    let (original, closed, notices) = reopened_then_exited(&["deploy"], 127, 100);
-    assert_eq!(notices, 1, "the quick-exit notice");
-    assert_eq!(closed, [original]);
-}
-
-/// A program that ended well, one that failed only after the quick-exit time, and a shell whatever its exit: each
-/// started, so its end is recorded as any exit is, under a new id and with no notice.
-#[test]
-fn a_reopened_program_that_started_is_recorded_as_any_exit() {
-    let quick_exit = u64::try_from(config().intervals.quick_exit.as_millis()).expect("in range");
-    for (what, command, code, ms) in [
-        ("ended well", &["deploy"][..], 0, 100),
-        ("failed later", &["deploy"], 127, quick_exit),
-        ("a shell", &[], 1, 100),
-    ] {
-        let (original, closed, notices) = reopened_then_exited(command, code, ms);
-        assert_eq!(notices, 0, "{what}: a notice");
-        let [new] = closed.as_slice() else {
-            panic!("{what}: not one record: {closed:?}");
-        };
-        assert_ne!(new.id, original.id, "{what}: the old record came back");
-        assert_eq!(new.closed_at_unix, RouterHarness::at(ms).unix, "{what}");
-        assert_eq!(new.last_command, None, "{what}");
-    }
 }

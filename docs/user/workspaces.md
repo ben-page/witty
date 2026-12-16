@@ -82,7 +82,8 @@ A split (Split Right, Split Down, their shortcuts) opens a shell in the same pla
   Quit and End Everything**, or when the Jetty server stops (see [After a crash, a reboot or an
   upgrade](#after-a-crash-a-reboot-or-an-upgrade)). Closing it, ending its workspace and Quit and End Everything put
   its session in Recently Closed. A new terminal whose program could not start is never listed; an entry you reopen
-  that cannot start, because its folder is missing for example, stays in Recently Closed, unchanged.
+  that cannot start, because its folder is missing for example, stays in Recently Closed, unchanged. So does one whose
+  profile's command fails within 2 seconds of starting.
 
 ## After a crash, a reboot or an upgrade
 
@@ -100,12 +101,12 @@ scrollback.
   terminal keeps running, but Jetty refuses its marks, so its command questions and agent session are not tracked.
 - **When a newer Jetty takes over with Upgrade… on Linux,** running programs keep running and keep their screens,
   and every window reopens where it was: see [Upgrading to a new build](#upgrading-to-a-new-build).
-- **When the server stops any other way** (you logged out or rebooted, a newer Jetty restarted it with **Restart
-  Now…**, or it crashed with no keeper), the next server brings every workspace back **detached**, with a fresh shell
-  in each terminal's folder. They wait in the switcher and the [Overview](notifications-and-tray.md#the-overview) like any
-  detached workspace, and running `jetty` opens the one you used last. A terminal whose folder
-  is missing (a network drive not mounted yet), or whose shell cannot start, goes to Recently Closed instead, with its
-  command and agent session: reopen it there once the folder is back.
+- **When the server stops any other way** (you logged out or rebooted, a newer Jetty restarted it with **Restart Now…**,
+  or it crashed with no keeper), the next server brings every workspace back **detached**, with a fresh shell in each
+  terminal's folder. They wait in the switcher and the [Overview](notifications-and-tray.md#the-overview) like any
+  detached workspace, and running `jetty` opens the one you used last. A terminal whose folder is missing (a network
+  drive not mounted yet), or whose shell cannot start, goes to Recently Closed instead, with its command and agent
+  session: reopen it there once the folder is back.
 - **Nothing runs again on its own.** A terminal that was running a command, or an agent, comes back as a shell holding
   that command: for Claude Code with a known session, the command that resumes it (`claude --resume=…`); otherwise the
   command its shell was running, or the command it was started with. When a window shows the terminal and no program
