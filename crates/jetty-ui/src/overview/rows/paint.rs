@@ -2,13 +2,13 @@
 //! hover fill, a fold triangle or status marker, and the row's text, elided
 //! with `…` where it is too long for its room.
 
-use egui::text::{LayoutJob, TextWrapping};
 use egui::{Color32, CornerRadius, FontId, Painter, Pos2, Rect, Shape, Stroke, Ui, Vec2, pos2};
 use jetty_protocol::StatusView;
 
 use super::{ICON_W, indent};
 use crate::chrome::ChromeColors;
 use crate::overview::card::{self, CardPart, RowLook};
+use crate::overview::elided;
 use crate::overview::list_state::Entry;
 use crate::overview::overlay::OverviewState;
 use crate::overview::row_text::{ROW_H, RowText, two_lines};
@@ -34,30 +34,6 @@ pub(in crate::overview) fn paint_marker(painter: &Painter, c: Pos2, m: Marker) {
     } else {
         painter.circle_stroke(c, MARK_R - 0.75, (1.5, m.color));
     }
-}
-
-/// Paints `text` from `x`, centred on `y`, its end elided with `…` to stop at
-/// `end`; returns the rect it took. Where not even the `…` fits, nothing is
-/// painted and the rect is empty, at `x`.
-pub(in crate::overview) fn paint_elided(
-    painter: &Painter,
-    text: &str,
-    x: f32,
-    end: f32,
-    y: f32,
-    (font, color): (&FontId, Color32),
-) -> Rect {
-    let room = (end - x).max(0.0);
-    let mut job = LayoutJob::simple_singleline(text.to_owned(), font.clone(), color);
-    job.wrap = TextWrapping::truncate_at_width(room);
-    let galley = painter.layout_job(job);
-    // egui always lays out one glyph, however narrow the room.
-    if galley.size().x > room {
-        return Rect::from_min_size(pos2(x, y), Vec2::ZERO);
-    }
-    let rect = Rect::from_min_size(pos2(x, y - galley.size().y / 2.0), galley.size());
-    painter.galley(rect.min, galley, color);
-    rect
 }
 
 /// Painting one row's text: the painter (clipped to the row), the row's
@@ -87,10 +63,10 @@ enum Cut {
 }
 
 impl RowPaint<'_> {
-    /// `text` from `x` on line `y`, stopping at `end` (see [`paint_elided`]);
+    /// `text` from `x` on line `y`, stopping at `end` (see [`elided::paint`]);
     /// returns the rect it took.
     fn fit(&self, text: &str, x: f32, end: f32, y: f32, style: (&FontId, Color32)) -> Rect {
-        paint_elided(&self.painter, text, x, end, y, style)
+        elided::paint(&self.painter, text, x, end, y, style)
     }
 
     /// `text` ending at `end`; wider than `end - start`, it gives way at its

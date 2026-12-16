@@ -8,12 +8,13 @@ use egui::{
     pos2, vec2,
 };
 
+use super::elided;
 use super::feedback::ToolbarFeedback;
 use super::overlay::{KeyboardAt, OverviewState};
 use super::overlay_types::{SHOW_FILTERS, ToolbarItem};
 use super::row_text::ROW_H;
 use super::row_types::{GroupBy, StateFilter};
-use super::rows::{ICON_W, paint_elided, paint_marker};
+use super::rows::{ICON_W, paint_marker};
 use super::toolbar_layout::{self, SHOW_W};
 use crate::chrome::ChromeColors;
 use crate::chrome::segmented::segmented;
@@ -145,7 +146,7 @@ fn search_box(
     let query = &s.list().options().query;
     let caret = if query.is_empty() && preedit.is_none() {
         let style = (&font, c.dim);
-        paint_elided(&text, HINT, text_left, text_right, r.center().y, style);
+        elided::paint(&text, HINT, text_left, text_right, r.center().y, style);
         Rect::from_x_y_ranges(
             text_left..=text_left,
             r.center().y - half..=r.center().y + half,

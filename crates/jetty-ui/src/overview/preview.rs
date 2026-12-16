@@ -5,7 +5,7 @@
 use egui::{Color32, Rect, Ui};
 use jetty_render::{TermCallback, ViewKey};
 
-use super::rows::paint_elided;
+use super::elided;
 
 /// The renderer key the preview draws under: a key no terminal can have,
 /// so the preview's GPU state stays apart from a pane's when the window
@@ -34,7 +34,7 @@ pub(super) fn draw(
     let painter = ui.painter();
     let visuals = ui.visuals();
     let font = egui::TextStyle::Body.resolve(ui.style());
-    paint_elided(
+    elided::paint(
         painter,
         title,
         title_rect.left(),

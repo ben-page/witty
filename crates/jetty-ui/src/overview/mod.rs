@@ -22,7 +22,8 @@
 //! paste goes, while it may arrive). `toolbar_layout` places the toolbar's
 //! controls for the width it has. `frame`, `toolbar`, `rows` (with its
 //! child `paint`, one row's painting, and `card`, the workspace grouping's
-//! cards), `row_menu` and `preview` draw it, from the text `row_text` builds,
+//! cards), `row_menu` and `preview` draw it, from the text `row_text` builds
+//! (`elided` cuts each to its room),
 //! and return what the pointer did (`feedback`), which the state applies
 //! after the draw; the window carries out its effects and shows its dialogs
 //! (`dialogs`). The tests: `tests` (the model, and the fixtures the others
@@ -39,6 +40,7 @@ mod crash_notice_tests;
 #[cfg(test)]
 mod cut_notice_tests;
 pub(crate) mod dialogs;
+mod elided;
 mod feedback;
 pub(crate) mod frame;
 mod keys;
