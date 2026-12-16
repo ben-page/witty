@@ -299,6 +299,7 @@ fn encoders_match_the_engine() {
     const MODES: &str = "\x1b[?1h\x1b[?2004h\x1b[?1004h\x1b[?1000h\x1b[?1006h";
     let mut ours = TermState::new(20, 5, 0);
     feed(&mut ours, MODES);
+    let ours = ours.input_modes();
     let engine = engine_term(MODES);
 
     let key = KeyEvent::new(KeyCode::Named(KeyName::Up), KeyKind::Press);
@@ -364,14 +365,14 @@ fn encoders_match_the_engine() {
 
 #[test]
 fn a_key_the_engine_does_not_report_sends_nothing() {
-    let t = term(20, 5, 0, "");
+    let modes = term(20, 5, 0, "").input_modes();
     let mut out = Vec::new();
-    t.encode_key(
+    modes.encode_key(
         &KeyEvent::new(KeyCode::Named(KeyName::F(99)), KeyKind::Press),
         &mut out,
     );
-    t.encode_focus(true, &mut out);
-    t.encode_mouse(&MouseEvent::default(), &mut out);
+    modes.encode_focus(true, &mut out);
+    modes.encode_mouse(&MouseEvent::default(), &mut out);
     assert_eq!(out, Vec::<u8>::new());
 }
 

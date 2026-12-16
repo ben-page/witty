@@ -8,7 +8,7 @@ use crate::TermState;
 /// The bytes the engine reports for `ev`, or `None` when it reports nothing.
 fn report(t: &TermState, ev: MouseEvent) -> Option<Vec<u8>> {
     let mut out = Vec::new();
-    t.encode_mouse(&ev, &mut out);
+    t.input_modes().encode_mouse(&ev, &mut out);
     (!out.is_empty()).then_some(out)
 }
 

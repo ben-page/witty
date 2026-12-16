@@ -64,34 +64,4 @@ impl TermState {
             engine: self.term.input_modes(),
         }
     }
-
-    /// [`InputModes::encode_key`] with the modes the program has set now.
-    pub fn encode_key(&self, event: &KeyEvent, out: &mut Vec<u8>) {
-        self.input_modes().encode_key(event, out);
-    }
-
-    /// [`InputModes::encode_text`] with the modes the program has set now.
-    pub fn encode_text(&self, text: &str, out: &mut Vec<u8>) {
-        self.input_modes().encode_text(text, out);
-    }
-
-    /// [`InputModes::encode_paste`] with the modes the program has set now.
-    pub fn encode_paste(&self, text: &str, out: &mut Vec<u8>) {
-        self.input_modes().encode_paste(text, out);
-    }
-
-    /// [`InputModes::encode_paste_raw`] with the modes the program has set now.
-    pub fn encode_paste_raw(&self, text: &str, out: &mut Vec<u8>) {
-        self.input_modes().encode_paste_raw(text, out);
-    }
-
-    /// [`InputModes::encode_focus`] with the modes the program has set now.
-    pub fn encode_focus(&self, focused: bool, out: &mut Vec<u8>) {
-        self.input_modes().encode_focus(focused, out);
-    }
-
-    /// [`InputModes::encode_mouse`] with the modes the program has set now.
-    pub fn encode_mouse(&self, event: &MouseEvent, out: &mut Vec<u8>) {
-        self.input_modes().encode_mouse(event, out);
-    }
 }
