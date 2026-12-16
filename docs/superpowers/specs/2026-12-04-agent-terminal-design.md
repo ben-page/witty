@@ -269,6 +269,10 @@ how to run it: `docs/rules/process/releasing.md`.
     workspace with its own window (`MoveTerminalToNewWindow`, protocol 21), as Konsole, kitty, WezTerm and iTerm2 do;
     the whole tab moves with Tab → Move Tab to New Window. The preview draws the terminal at its own size, cropped to
     the box (following the cursor's column while it has the keys), and never resizes it (ADR-0021, protocol 26).
+  - The list opens scrolled to the selected row (owner, 2026-12-15, #684): from the top, only as far as that row needs.
+  - In a narrow window the toolbar takes two or three rows, so every control stays in the panel down to the smallest
+    window; only the window's width moves them. A window too small for a useful preview shows none.
+  - Two clones with one name are shown by the end of the path that tells them apart (`work/jetty`, `forks/jetty`).
   - The menu bar has an **Overview** button with a Needs-you badge. User guide: `docs/user/notifications-and-tray.md`.
 
 ### 7.7 Workspaces, windows and context
