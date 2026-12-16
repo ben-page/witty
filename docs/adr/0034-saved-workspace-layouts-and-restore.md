@@ -1,6 +1,6 @@
 # 0034. Saved workspace layouts, restored detached with fresh shells
 
-- Status: Accepted (2026-12-10); amended by 0037 (running programs survive the server on Linux); superseded in part by 0055 (layout version 4, kept ids and which workspaces a window showed); revised 2026-12-14 (#444); revised 2026-12-15 (#647)
+- Status: Accepted (2026-12-10); amended by 0037 (running programs survive the server on Linux); superseded in part by 0055 (layout version 4, kept ids and which workspaces a window showed); revised 2026-12-14 (#444); revised 2026-12-15 (#647, #658)
 - Date: 2026-12-10
 - Deciders: owner, Claude session
 
@@ -26,11 +26,22 @@ gone (Zellij holds commands behind "Press ENTER to run"; tmux-resurrect runs onl
 - **The format.** A versioned JSON store file like the others in `jetty-persist` (`{"version":1,"workspaces":[…]}`,
   with their shared rules). A split is `{"split": {dir, ratio, a, b}}` and a terminal is `{"leaf": {...}}`. The file is
   private (0600 in a 0700 folder) and written atomically: a private temp file beside it, `fsync`, rename; a failed
-  write leaves the previous file whole. An unreadable file is moved aside (`layouts.json.corrupt-<time>`) and nothing
-  is restored; a file from a newer version restores nothing, is warned about once, and is never overwritten. On load,
-  a field core or the wire would refuse (a command with control characters or over the cap, an invalid agent id, a
-  profile name the wire refuses) is dropped and logged, never the terminal; titles are cut to the wire's cap. A format
-  change bumps `version` with its migration step, as for every store.
+  write leaves the previous file whole. An unreadable file is moved aside (`layouts.json.corrupt-<time>`) and
+  nothing is restored from it; a newer build's file is never changed (next item). On load, a field core or the wire
+  would refuse (a command with control characters or over the cap, an invalid agent id, a profile name the wire
+  refuses) is dropped and logged, never the terminal; titles are cut to the wire's cap. A format change bumps `version`
+  with its migration step, as for every store.
+- **After a downgrade** (#658). `layouts.json` is the one name every build reads, and a build writes it unless it holds
+  a newer version. While it does, a build of version N keeps its layouts beside it in `layouts.v<N>.json`, and logs that
+  once per load. Each save writes a `generation` beside `version`, one past the highest in any of these files, and a
+  build restores the file with the highest generation among those it can read. So after an upgrade back, the layouts
+  saved last win, **whole**, whatever the clock did. Before the newer build first writes over its own earlier file, it
+  renames it to `layouts.superseded.json`: it may hold what the older build never saw. One is kept, the latest, and
+  nothing reads it; a person can copy it back. The older build's file goes once the newer build's own is durable.
+  `generation` is part of the file's envelope, the same in every version, so it needed no version bump, and an upgrade's
+  bytes (ADR-0055) do not carry it. Bound: a build from before this rule restores nothing from a newer file and saves
+  nothing while it is there; the newer build then restores `layouts.json` as it left it. Cost: a short visit to an older
+  build replaces the arrangement from before it. The exact rules are in `crates/jetty-persist/src/versioned/beside.rs`.
 - **When it is saved.** The router marks the layouts changed on every message it handles and on a folder it observes
   changing. At most once per second after a change, or in the same router turn when a terminal is started or taken over
   or could not start (a launched command that fails right after starting counts), or a held command is run or dismissed,
@@ -89,6 +100,11 @@ gone (Zellij holds commands behind "Press ENTER to run"; tmux-resurrect runs onl
 - **Save on every change** without the one-second delay. A burst (a split, a resize, a few `cd`s) would `fsync` the
   file for each; one second bounds both the writes and what a crash loses.
 - **A periodic save** (Zellij every 60 s). Loses up to a minute on a crash and writes while nothing changes.
+- **Restore both files' workspaces after an upgrade back.** After two upgrades that keep the programs, every terminal
+  would appear twice, live in "Recovered" and as a fresh shell in its old place, and terminal ids cannot tell: an older
+  build that starts cold issues the same ones again.
+- **Tell the later file by its modification time.** A clock set back makes the stale file win, and the next save makes
+  that permanent.
 - **Keep recording Recently closed on `SIGTERM`.** Every restart would push the restored terminals' sessions into
   Recently closed as well, evicting the user's real history (it holds 50) with duplicates of terminals that came back.
 - **Quit and End Everything puts whole workspaces into Recently closed** for reopening with their layout. Larger (a
@@ -111,6 +127,10 @@ gone (Zellij holds commands behind "Press ENTER to run"; tmux-resurrect runs onl
 - Every `ServerConfig` names a `LayoutStore`; tests and tools that need none use `NoLayouts`.
 
 ## Revisions
+- 2026-12-15 (#658). Decision, "The format", replaced: "and nothing is restored; a file from a newer version restores
+  nothing, is warned about once, and is never overwritten." Added after it the item "After a downgrade", and to
+  Alternatives considered the items on restoring both files and on modification times. Why: an older build refused to
+  save for as long as it ran, so every layout change after a downgrade was lost.
 - 2026-12-15 (#647). Decision, added: the item "A reopen that cannot start", and in "When it is saved" the words on a
   launched command. Nothing replaced. Why: the rule was only in the code, and an entry put back was saved up to a
   second before the layouts stopped naming its tab, so a crash between the two brought back both.

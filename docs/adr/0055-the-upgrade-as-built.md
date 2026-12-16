@@ -1,6 +1,6 @@
 # 0055. The upgrade as built
 
-- Status: Accepted; revised 2026-12-13 (#517, #515, #510, #516, #520, #523); revised 2026-12-15 (#577, #580, #661, #646, #644, #660, #669, #604, #671, #674, #647)
+- Status: Accepted; revised 2026-12-13 (#517, #515, #510, #516, #520, #523); revised 2026-12-15 (#577, #580, #661, #646, #644, #660, #669, #604, #671, #674, #647, #658)
 - Date: 2026-12-13
 - Deciders: owner, Claude session
 
@@ -299,12 +299,12 @@ A new build keeps reading what an older build writes; each item changes only by 
   `old_window` and `new_window` modules, `apps/client/src/relaunch.rs`, `apps/client/src/upgrade_port.rs`); the layout
   format, `encode_layout`, `decode_layout` and `JsonLayoutCodec` (`crates/jetty-persist/src/layouts.rs`); the
   `LayoutCodec` port (`crates/jetty-core/src/ports.rs`) and the kept ids (`crates/jetty-core/src/lifecycle/restore.rs`).
-- `layouts.json` is at version 4: version 2 added each terminal's `id`, version 3 each workspace's and tab's, and
-  version 4 each workspace's `shown` (a window showed it when the layout was saved); a version 1 or 2 file migrates
-  with no ids, and its restore issues new ones; a file before version 4 migrates with nothing shown. `jetty-core`'s
-  `LayoutCodec` port encodes and decodes a layout as bytes in that format, so an upgrade sends it without a file;
-  `jetty-persist` implements it over `encode_layout` and `decode_layout`. A `ServerConfig` without one refuses
-  upgrades.
+- `layouts.json` is at version 4 (an older build saves beside a newer one: ADR-0034): version 2 added each terminal's
+  `id`, version 3 each workspace's and tab's, and version 4 each workspace's `shown` (a window showed it when the
+  layout was saved); a version 1 or 2 file migrates with no ids, and its restore issues new ones; a file before version
+  4 migrates with nothing shown. `jetty-core`'s `LayoutCodec` port encodes and decodes a layout as bytes in that
+  format, so an upgrade sends it without a file; `jetty-persist` implements it over `encode_layout` and
+  `decode_layout`. A `ServerConfig` without one refuses upgrades.
 - Tests: `the_frozen_takeover_messages_keep_their_bytes` (`crates/jetty-protocol/tests/handoff.rs`);
   `step_1_restores_the_layout_with_screens_and_keeps_ids`,
   `step_2_a_rejected_layout_puts_every_terminal_in_recovered_with_screens`,
@@ -392,6 +392,8 @@ A new build keeps reading what an older build writes; each item changes only by 
 - As after a crash, a terminal taken over has no shell-integration nonce, so its marks are never trusted (#426).
 
 ## Revisions
+- 2026-12-15 (#658). Consequences, `layouts.json`, added: "(an older build saves beside a newer one: ADR-0034)".
+  Nothing replaced. Why: the version alone no longer says which file a build reads and writes.
 - 2026-12-15 (#647). Decision, "How the servers meet", the item on what the old server holds, added: the exception for
   a start reopened from Recently closed or restored. Consequences, added: its test. Nothing replaced. Why: the refused
   terminal's session had been taken from Recently closed, so dropping it lost the session.
