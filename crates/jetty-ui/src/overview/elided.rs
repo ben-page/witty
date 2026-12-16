@@ -18,8 +18,9 @@ pub(super) fn lay_out(
     let room = room.max(0.0);
     let mut job = LayoutJob::simple_singleline(text.to_owned(), font.clone(), color);
     job.wrap = TextWrapping::truncate_at_width(room);
-    // egui always lays out one glyph, however narrow the room.
-    Some(painter.layout_job(job)).filter(|g| g.size().x <= room)
+    // egui always lays out one glyph, however narrow the room. It rounds the
+    // room to a whole point, so a text that fits may be half a point wider.
+    Some(painter.layout_job(job)).filter(|g| g.size().x <= room.round())
 }
 
 /// Paints `text` from `x`, centred on `y`, elided to stop at `end` (see
@@ -50,4 +51,38 @@ pub(super) fn place(
     let rect = Rect::from_min_size(pos2(x, y - galley.size().y / 2.0), galley.size());
     painter.galley(rect.min, galley, color);
     rect
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_text_is_elided_at_every_width_with_room_for_its_dots() {
+        let ctx = egui::Context::default();
+        crate::chrome::install_fonts(&ctx);
+        let mut out = ctx.run_ui(egui::RawInput::default(), |ui| {
+            let font = egui::TextStyle::Body.resolve(ui.style());
+            let width = |room: f32| {
+                lay_out(
+                    ui.painter(),
+                    &"long ".repeat(40),
+                    room,
+                    (&font, Color32::WHITE),
+                )
+                .map(|g| g.size().x)
+            };
+            // In steps of a tenth of a point: a window is any width.
+            for tenths in 0..2000_u16 {
+                let room = f32::from(tenths) / 10.0;
+                match width(room) {
+                    Some(w) => assert!(w <= room + 0.5, "{w} in {room}"),
+                    None => assert!(room < 12.0, "nothing in {room}"),
+                }
+            }
+            assert_eq!(width(5.0), None);
+            assert_eq!(width(-5.0), None);
+        });
+        out.textures_delta.clear();
+    }
 }
