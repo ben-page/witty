@@ -370,7 +370,7 @@ impl Router {
         self.no_client_until = incoming.no_client.and_then(|d| self.now.at.checked_add(d));
         // The older server's windows relaunch to the workspaces they showed: a plain attach must not take one first.
         self.begin_reattach(std::mem::take(&mut incoming.reattach));
-        self.apply(std::mem::take(&mut incoming.deferred));
+        self.apply_restored(std::mem::take(&mut incoming.deferred));
         let text = format!(
             "The new build took over {} terminal{}.",
             incoming.taken.len(),

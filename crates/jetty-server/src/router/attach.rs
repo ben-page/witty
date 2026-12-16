@@ -89,10 +89,7 @@ impl Router {
             self.connections.refuse(w, link);
             return;
         };
-        self.register_client(w, link, ws, fx);
-        if let Some(text) = notice {
-            self.connections.send(w, ServerMsg::notice(text));
-        }
+        self.register_client(w, link, ws, fx, notice);
     }
 
     /// Registers window `w`, which the model shows `ws` in, and welcomes it
@@ -103,16 +100,24 @@ impl Router {
         link: ClientLink,
         ws: WorkspaceId,
         fx: Vec<Effect>,
+        notice: Option<String>,
     ) {
         let role = Role::Window(Shows::new(ws, false));
         self.connections.insert(w, Connection::new(link, role));
-        self.window_attached(w, ws, fx);
+        self.window_attached(w, ws, fx, notice);
     }
 
     /// Window `w` now shows `ws` (it attached, or an empty window chose it):
     /// applies `fx` and gives it what a window gets on attach: the workspace
-    /// list, Recently closed, busy flags and a held desktop hint.
-    pub(super) fn window_attached(&mut self, w: WindowId, ws: WorkspaceId, fx: Vec<Effect>) {
+    /// list, Recently closed, busy flags, and `notice` with what is held for it
+    /// (`Connections::give_attach_notice`).
+    pub(super) fn window_attached(
+        &mut self,
+        w: WindowId,
+        ws: WorkspaceId,
+        fx: Vec<Effect>,
+        notice: Option<String>,
+    ) {
         tracing::info!(window = w.get(), workspace = ws.get(), "client attached");
         self.helper.window_attached(self.now.at);
         self.apply(fx);
@@ -121,7 +126,7 @@ impl Router {
         let closed = session_views(self.model.recently_closed());
         self.connections.send(w, ServerMsg::ClosedSessions(closed));
         self.poll_busy(w);
-        self.connections.give_held_hint(w);
+        self.connections.give_attach_notice(w, notice);
         self.connections.give_jetty_mode(w);
     }
 

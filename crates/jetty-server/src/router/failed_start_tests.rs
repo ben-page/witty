@@ -21,6 +21,7 @@ use crate::router::{Router, RouterMsg, Wake};
 use crate::{QueueBudget, ServerConfig};
 
 mod missing_folder;
+mod notice;
 mod quick_exit;
 mod restore;
 mod take_over;

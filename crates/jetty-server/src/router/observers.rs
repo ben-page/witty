@@ -34,7 +34,7 @@ use jetty_protocol::convert::session_views;
 impl Router {
     /// A connection without a workspace attached: no model change. It gets
     /// the Recently closed list, a first Overview at the end of this router
-    /// iteration, and (an empty window) a held desktop hint, then, if its link
+    /// iteration, and (an empty window) the notice held for it, then, if its link
     /// asks (`ClientLink::show_overview`), `OverviewRequest::Show`; it is
     /// subscribed from now on. It counts as a client for the server's start;
     /// an empty window, never the tray, keeps a server without terminals
@@ -58,7 +58,7 @@ impl Router {
         self.connections.send(w, ServerMsg::ClosedSessions(closed));
         self.want_fresh_overview(w);
         if !tray {
-            self.connections.give_held_hint(w);
+            self.connections.give_attach_notice(w, None);
             self.connections.give_jetty_mode(w);
         }
         if show_overview {
@@ -341,10 +341,7 @@ impl Router {
         // which alone counts as shown while its Overview is open.
         let unchanged = self.connections.sync_visibility(w);
         debug_assert!(!unchanged.restreams() && unchanged.old.shown == unchanged.new.shown);
-        self.window_attached(w, ws, fx);
-        if let Some(text) = notice {
-            self.connections.send(w, ServerMsg::notice(text));
-        }
+        self.window_attached(w, ws, fx, notice);
     }
 
     /// Window `w` starts or stops receiving the Overview; starting sends a

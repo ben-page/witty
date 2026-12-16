@@ -800,6 +800,43 @@ fn the_scripts_are_installed_after_released_and_before_any_shell_starts() {
     assert!(ok, "{text}");
 }
 
+/// A fresh shell the upgrade asks for that cannot start is in Recently closed, and the first window is told, once.
+#[test]
+fn the_first_window_is_told_of_a_terminal_that_could_not_start_after_an_upgrade() {
+    let mut old = Old::start();
+    let mut new = start(&old, &[5], |cfg, _| {
+        cfg.settings.shell = vec!["no-such-shell".into()];
+        cfg.settings.fallback_shells = Vec::new();
+    });
+    new.spawner.refuse("no-such-shell");
+    new.peer.expect_hello();
+    // Terminal 6 ended before the upgrade: its leaf gets a fresh shell, once released.
+    new.peer.hand_over(
+        &JsonLayoutCodec.encode(&layout(7)),
+        &SCREENS[..1],
+        &old.handed_fds(),
+    );
+    assert!(new.peer.ready());
+    release(&mut old, &new.peer);
+
+    let mut first = window_on(&new.server, 7);
+    first.wait_workspace(|w| !w.tabs.is_empty());
+    first.sync();
+    // Empty: a new workspace's shell could not start either.
+    let mut later = new.server.connect_with(ClientOptions {
+        attach: AttachTo::Overview,
+        ..ClientOptions::default()
+    });
+    later.wait_overview(|_| true);
+    later.sync();
+
+    assert_eq!(
+        first.notices,
+        ["1 terminal could not start again and is in Recently Closed."]
+    );
+    assert_eq!(later.notices, Vec::<String>::new());
+}
+
 /// The new server accepts nothing before `Released`: a window that connects meanwhile waits in the socket's queue,
 /// unanswered, and is welcomed on the listener the older server handed over once it says `Released`.
 #[test]

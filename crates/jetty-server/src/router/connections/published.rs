@@ -1,7 +1,8 @@
 //! What was last sent to whom: the workspace list and the needs-you count
 //! every window was given, the Overview last published, the subscribers that
-//! asked for a fresh one, and what the tray helper reported (the desktop,
-//! and a hint held for the next window).
+//! asked for a fresh one, what the tray helper reported (the desktop, and a
+//! hint held for the next window), and what a restore at start has to tell
+//! the first window.
 
 use jetty_core::WindowId;
 use jetty_protocol::{
@@ -26,6 +27,8 @@ pub(super) struct Published {
     desktop: DesktopServicesView,
     /// The tray helper's hint, held until a window attaches.
     held_hint: Option<String>,
+    /// What a restore has to say of terminals that could not start, held until a window attaches.
+    held_unstarted: Option<String>,
     /// Jetty mode as a window last set it; `None` until one has since the server started.
     jetty_mode: Option<bool>,
 }
@@ -142,16 +145,26 @@ impl Connections {
         self.published.held_hint = Some(text);
     }
 
-    /// Window `w` (with a workspace or empty) attached: it gets the held
-    /// desktop hint, if any, which is then dropped. A window already marked
-    /// overflowed (its queue refused what it was sent on attach) leaves it
-    /// held.
-    pub(in crate::router) fn give_held_hint(&mut self, w: WindowId) {
+    /// Holds `text`, on the terminals a restore could not start, for the first window that attaches.
+    pub(in crate::router) fn hold_unstarted(&mut self, text: String) {
+        self.published.held_unstarted = Some(text);
+    }
+
+    /// Window `w` (with a workspace or empty) attached, with `own` to say about that: it gets `own` and what is held
+    /// for it (on terminals that could not start, then the desktop hint), which is then dropped. They are lines of one
+    /// notice, since a window shows only its newest. A window already marked overflowed (its queue refused what it was
+    /// sent on attach) leaves what is held.
+    pub(in crate::router) fn give_attach_notice(&mut self, w: WindowId, own: Option<String>) {
         if self.get(w).is_none() {
             return;
         }
-        if let Some(text) = self.published.held_hint.take() {
-            self.send(w, ServerMsg::notice(text));
+        let held = [
+            self.published.held_unstarted.take(),
+            self.published.held_hint.take(),
+        ];
+        let lines: Vec<String> = own.into_iter().chain(held.into_iter().flatten()).collect();
+        if !lines.is_empty() {
+            self.send(w, ServerMsg::notice(lines.join("\n")));
         }
     }
 }

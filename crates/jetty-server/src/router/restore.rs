@@ -24,8 +24,8 @@
 //! orphan is then closed in the keeper, as one the model refuses is: no program may run unseen (ADR-0037).
 
 use jetty_core::{
-    CommandPhase, Effect, MAX_WORKSPACE_TERMINALS, Model, SavedLayout, SavedWorkspace, Taken,
-    TerminalId, WindowId,
+    CommandPhase, Effect, MAX_WORKSPACE_TERMINALS, Model, SavedLayout, SavedWorkspace, SessionId,
+    Taken, TerminalId, WindowId,
 };
 use jetty_protocol::{ServerMsg, WireName};
 
@@ -139,8 +139,26 @@ impl Router {
                 "restored the saved workspace layouts"
             );
         }
-        self.apply(fx);
+        self.apply_restored(fx);
         self.terminals.close_orphans_left();
+    }
+
+    /// Applies `fx`, the starts and take-overs a restore asks for, and holds one notice for the first window when some
+    /// failed: no window is there yet to be told of each. It counts the sessions this puts in Recently closed and the
+    /// list keeps, so not the terminals that ended during the restart, which the model recorded before.
+    pub(super) fn apply_restored(&mut self, fx: Vec<Effect>) {
+        let before: Vec<SessionId> = self.model.recently_closed().iter().map(|r| r.id).collect();
+        self.apply(fx);
+        let closed = self.model.recently_closed();
+        match closed.iter().filter(|r| !before.contains(&r.id)).count() {
+            0 => {}
+            1 => self.connections.hold_unstarted(
+                "1 terminal could not start again and is in Recently Closed.".to_owned(),
+            ),
+            n => self.connections.hold_unstarted(format!(
+                "{n} terminals could not start again and are in Recently Closed."
+            )),
+        }
     }
 
     /// After the restore of the saved layouts panicked: rebuilds the model, whose invariants the panic may have
@@ -164,7 +182,7 @@ impl Router {
                 taken_over = adopted.len(),
                 "the saved layouts could not be restored; every terminal taken over is in \"Recovered\""
             );
-            self.apply(fx);
+            self.apply_restored(fx);
         }
         self.terminals.close_orphans_left();
     }
