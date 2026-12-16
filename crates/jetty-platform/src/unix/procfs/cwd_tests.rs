@@ -3,7 +3,9 @@
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 
-use super::proc_cwd;
+use rustix::fs::StatxFlags;
+
+use super::{has_links, proc_cwd};
 
 #[test]
 fn proc_cwd_of_self() {
@@ -93,4 +95,12 @@ fn proc_cwd_keeps_a_live_folder_named_deleted_that_its_path_cannot_reach() {
     std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o000)).expect("chmod");
     let _reopen = Reopen(&locked);
     assert_eq!(proc_cwd(child.pid()).as_deref(), live.to_str());
+}
+
+#[test]
+fn only_a_link_count_the_kernel_filled_in_shows_a_live_folder() {
+    let filled = (StatxFlags::NLINK | StatxFlags::TYPE).bits();
+    assert!(has_links(filled, 1));
+    assert!(!has_links(filled, 0));
+    assert!(!has_links(StatxFlags::TYPE.bits(), 1));
 }

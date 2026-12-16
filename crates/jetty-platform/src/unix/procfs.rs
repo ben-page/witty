@@ -8,7 +8,7 @@ use std::os::fd::OwnedFd;
 use std::path::Path;
 use std::path::PathBuf;
 
-use rustix::fs::{AtFlags, Mode, OFlags};
+use rustix::fs::{AtFlags, Mode, OFlags, StatxFlags};
 
 /// What the kernel appends to the `/proc/<pid>/cwd` text of a removed folder.
 const DELETED_SUFFIX: &str = " (deleted)";
@@ -41,12 +41,19 @@ pub(super) fn read_proc_file(dir: &OwnedFd, name: &str, max: u64) -> Option<Vec<
 }
 
 /// The working directory of process `pid`, from `/proc/<pid>/cwd`. `None` if the process is gone,
-/// the path is not UTF-8, or the folder was removed.
+/// the path is not UTF-8, or the folder was removed or cannot be shown to be live.
 ///
 /// The kernel reports a removed folder as its old path followed by ` (deleted)`, and a live folder
 /// may carry that name too. So for a text ending in ` (deleted)` the folder itself is asked, through
-/// `/proc/<pid>/cwd` rather than by walking the path: a removed folder has no links left
-/// (`st_nlink == 0`), a live one keeps its text.
+/// `/proc/<pid>/cwd` rather than by walking the path: a removed folder has no links left, a live one
+/// keeps its text. A folder whose link count cannot be had (`statx` fails, or does not fill it in)
+/// is not reported.
+///
+/// A mount whose server is gone does not hold this up: the kernel makes the text from what it has in
+/// memory, and the link count is asked for with `AT_STATX_DONT_SYNC`, which takes the count the kernel
+/// holds where a plain `stat` asks the server and waits. Two limits on a network mount:
+/// - A folder that another machine removed may still have its old count here, and then keeps its text.
+/// - NFS looks again at a folder removed from this machine on the way to it, which can ask the server.
 #[must_use]
 pub fn proc_cwd(pid: u32) -> Option<String> {
     let dir = open_proc_dir(pid)?;
@@ -57,8 +64,14 @@ pub fn proc_cwd(pid: u32) -> Option<String> {
     if !text.ends_with(DELETED_SUFFIX) {
         return Some(text);
     }
-    let cwd = rustix::fs::statat(&dir, "cwd", AtFlags::empty()).ok()?;
-    (cwd.st_nlink != 0).then_some(text)
+    let cwd = rustix::fs::statx(&dir, "cwd", AtFlags::STATX_DONT_SYNC, StatxFlags::NLINK).ok()?;
+    has_links(cwd.stx_mask, cwd.stx_nlink).then_some(text)
+}
+
+/// Whether a `statx` answer, `mask` the fields it filled in, shows a folder with links left. A count it did not fill
+/// in shows nothing.
+fn has_links(mask: u32, nlink: u32) -> bool {
+    StatxFlags::from_bits_retain(mask).contains(StatxFlags::NLINK) && nlink != 0
 }
 
 /// The name of process `pid` (`/proc/<pid>/comm`: the executable's file
