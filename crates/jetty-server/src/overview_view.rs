@@ -51,7 +51,7 @@ impl Room {
 }
 
 /// The Overview of `model` now, workspaces in id order. `looking` says whether someone is looking at a terminal
-/// (`Router::looking`), `busy` whether a program, not the shell, owns its foreground; `desktop` is what the tray helper
+/// (`Router::looking`), `busy` whether closing it would end a running program; `desktop` is what the tray helper
 /// last reported, `crash_protection_off` why crash protection is off, if it is. Titles are cut and over-long folders
 /// left out by the capped wire types. The view stops, in build order, at [`MAX_OVERVIEW_TERMINALS`] terminals (#123),
 /// and lists a workspace or tab only while a terminal is left for it, so it also stays within [`MAX_WORKSPACES`]

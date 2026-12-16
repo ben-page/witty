@@ -18,6 +18,8 @@
 //! if that window goes without answering, the request is dropped and the host
 //! told then.
 
+#[cfg(test)]
+mod background_tests;
 mod state;
 #[cfg(test)]
 mod tests;
@@ -153,7 +155,17 @@ impl Router {
                     self.status_changed(&[terminal], ViewCause::Immediate);
                 }
             }
-            AgentEvent::Background { .. } => {}
+            AgentEvent::Background { terminal, running } => {
+                if !self.terminals.contains(terminal)
+                    || !self.agents.set_background(terminal, running)
+                {
+                    return;
+                }
+                self.overview.mark_stale();
+                if let Some(w) = self.connections.holder_of(terminal) {
+                    self.poll_busy(w);
+                }
+            }
             AgentEvent::Title { terminal, title } => {
                 let title = capped(title);
                 if self

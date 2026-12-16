@@ -234,7 +234,7 @@ impl StatusBoard {
     }
 
     /// Whether the shell owns `t`'s foreground: the last poll's sample when there is one (one ioctl per terminal
-    /// per poll), else asked of `h` now. What a busy flag means by "no program runs"; a held command's answer
+    /// per poll), else asked of `h` now. What a busy flag goes by (`Router::running`); a held command's answer
     /// also needs [`shell_owns_now`](Self::shell_owns_now), so it is never typed into a program started since the
     /// last poll.
     pub(crate) fn shell_in_foreground(&self, t: TerminalId, h: &dyn TerminalIo) -> bool {

@@ -159,6 +159,13 @@ impl Router {
     /// changed or was never sent. A window whose queue refuses one is marked
     /// overflowed.
     pub(super) fn poll_busy(&mut self, w: WindowId) {
+        let flags: Vec<(TerminalId, bool)> = self
+            .connections
+            .terms_of(w)
+            .into_iter()
+            .filter(|t| self.terminals.contains(*t))
+            .map(|t| (t, self.running(t)))
+            .collect();
         let Some(Connection {
             link,
             role: Role::Window(s),
@@ -168,15 +175,10 @@ impl Router {
             return;
         };
         let mut overflowed = false;
-        for t in &s.terms {
-            let Some(h) = self.terminals.get(*t) else {
-                continue;
-            };
-            let shell = self.status.board().shell_in_foreground(*t, h);
-            let busy = !shell;
-            if s.busy.insert(*t, busy) != Some(busy) {
+        for (t, busy) in flags {
+            if s.busy.insert(t, busy) != Some(busy) {
                 let msg = ServerMsg::ForegroundBusy {
-                    term: (*t).into(),
+                    term: t.into(),
                     busy,
                 };
                 if !link.out.msg(msg) {

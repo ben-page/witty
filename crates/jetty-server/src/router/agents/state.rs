@@ -87,6 +87,8 @@ pub(crate) struct Agents {
     asked: Vec<AskedConsent>,
     /// The foreground pid last reported per terminal.
     foreground: HashMap<TerminalId, (Option<u32>, bool)>,
+    /// The terminals with an agent behind their shell.
+    background: HashSet<TerminalId>,
     /// The status app last reported per terminal.
     apps: HashMap<TerminalId, String>,
 }
@@ -102,6 +104,7 @@ impl Agents {
             held: Vec::new(),
             asked: Vec::new(),
             foreground: HashMap::new(),
+            background: HashSet::new(),
             apps: HashMap::new(),
         }
     }
@@ -175,6 +178,7 @@ impl Agents {
         }
         self.logs.remove(&t);
         self.foreground.remove(&t);
+        self.background.remove(&t);
         self.apps.remove(&t);
         let (dropped, kept): (Vec<_>, Vec<_>) = std::mem::take(&mut self.held)
             .into_iter()
@@ -190,14 +194,33 @@ impl Agents {
 
     /// One poll sample of terminal `t`'s foreground process group leader and
     /// whether that is its shell: reported to the host on the first sample
-    /// and on every change.
+    /// and on every change. A program in front clears the agent behind the
+    /// shell, as it does on the host.
     pub(crate) fn foreground(&mut self, t: TerminalId, pid: Option<u32>, shell: bool) {
+        if !shell {
+            self.background.remove(&t);
+        }
         if self.foreground.insert(t, (pid, shell)) != Some((pid, shell)) {
             self.service.send(AgentCmd::Foreground {
                 terminal: t,
                 pid,
                 shell,
             });
+        }
+    }
+
+    /// Whether an agent runs behind `t`'s shell (`claude &`, or stopped with Ctrl+Z), as the host last said; false
+    /// from a program taking the foreground until the host, looking again at the shell's return, finds one.
+    pub(crate) fn background(&self, t: TerminalId) -> bool {
+        self.background.contains(&t)
+    }
+
+    /// The host says whether an agent runs behind `t`'s shell: true when that is a change.
+    pub(crate) fn set_background(&mut self, t: TerminalId, running: bool) -> bool {
+        if running {
+            self.background.insert(t)
+        } else {
+            self.background.remove(&t)
         }
     }
 

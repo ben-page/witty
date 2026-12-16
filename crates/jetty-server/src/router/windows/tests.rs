@@ -5,11 +5,12 @@
 
 use std::time::Duration;
 
-use jetty_core::{TabId, TerminalId, WindowId, WorkspaceId};
+use jetty_core::{AgentEvent, TabId, TerminalId, WindowId, WorkspaceId};
 use jetty_protocol::{AttachTo, ClientMsg, ClientPrefs, ServerMsg, WindowModeView, WireText};
 
-use crate::router::Moment;
+use crate::router::status::running_tests::{START, prints};
 use crate::router::test_support::{RouterHarness, config};
+use crate::router::{Moment, RouterMsg};
 
 fn w(n: u64) -> WindowId {
     WindowId::from(n)
@@ -363,5 +364,57 @@ fn a_claimed_drop_of_a_switching_window_s_only_tab_closes_it_with_nothing_detach
             tabs(&h, 1).contains(&tab),
             "{mode:?}: window 1 lacks the tab"
         );
+    }
+}
+
+/// What runs in a scratch terminal and keeps its shell's pid in front, set up by the case's function.
+type Runs = fn(&mut RouterHarness, TerminalId);
+
+/// A claim of a window's only tab would end its scratch terminal: refused while that runs something closing it would
+/// end, though its shell's pid is in front.
+#[test]
+fn a_claim_is_refused_while_the_scratch_runs_a_program_with_the_shells_pid() {
+    let cases: [(&str, Runs, bool); 4] = [
+        ("a shell at its prompt", |_, _| {}, false),
+        (
+            "an execed program",
+            |h, t| {
+                prints(h, t, START);
+                h.terminal(t).set_replaced(true);
+            },
+            true,
+        ),
+        (
+            "a launched command",
+            |h, t| h.r.status.mark_command(t),
+            true,
+        ),
+        (
+            "an agent behind the shell",
+            |h, terminal| {
+                let running = true;
+                let ev = AgentEvent::Background { terminal, running };
+                h.msg(RouterMsg::Agent(ev), RouterHarness::at(0));
+            },
+            true,
+        ),
+    ];
+    for (what, runs, refused) in cases {
+        let mut h = harness(2);
+        h.from(2, ClientMsg::ToggleScratch, RouterHarness::at(0));
+        let ws = h.r.connections.workspace_of(w(2)).expect("window 2's");
+        let scratch = h.r.model.workspace(ws).and_then(|wk| wk.scratch);
+        // The last poll saw a shell at its prompt: the claim asks the terminal again.
+        h.r.poll_status();
+        runs(&mut h, scratch.expect("a scratch terminal").terminal);
+        let tab = tabs(&h, 2)[0];
+        drop_tab(&mut h, 2, tab);
+        let _ = h.sent(2);
+        claim(&mut h, 1, tab, None, RouterHarness::at(1));
+        assert_eq!(tabs(&h, 1).contains(&tab), !refused, "{what}");
+        let told = h
+            .sent(2)
+            .contains(&ServerMsg::notice(super::SCRATCH_BUSY_REFUSAL));
+        assert_eq!(told, refused, "{what}");
     }
 }

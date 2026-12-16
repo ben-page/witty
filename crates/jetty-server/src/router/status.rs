@@ -26,7 +26,7 @@ use jetty_protocol::convert::notification_view;
 
 mod board;
 #[cfg(test)]
-mod running_tests;
+pub(super) mod running_tests;
 #[cfg(test)]
 mod tests;
 mod tracker;
@@ -139,14 +139,24 @@ impl Router {
         self.status_changed(&changed, ViewCause::Immediate);
     }
 
-    /// Whether closing terminal `t` now would end a running program: asked of
+    /// Whether closing terminal `t` would end a running program, for the busy
+    /// flags: one in front at the last poll (asked of the terminal before the
+    /// first), or an agent behind the shell. False for a terminal the router
+    /// does not hold.
+    pub(super) fn running(&self, t: TerminalId) -> bool {
+        self.terminals.get(t).is_some_and(|h| {
+            self.agents.background(t) || !self.status.board().shell_in_foreground(t, h)
+        })
+    }
+
+    /// [`running`](Self::running) at this moment: what is in front is asked of
     /// the terminal, whatever the last poll saw. False for a shell that has its
-    /// own foreground, and once `t`'s process has ended.
-    #[cfg_attr(not(test), expect(dead_code, reason = "no close asks the server yet"))]
+    /// own foreground with no agent behind it, and once `t`'s process has ended.
     pub(super) fn running_now(&self, t: TerminalId) -> bool {
         self.terminals.get(t).is_some_and(|h| {
-            h.foreground_pid()
-                .is_some_and(|pid| !self.status.board().shell_owns(t, Some(pid), h))
+            h.foreground_pid().is_some_and(|pid| {
+                self.agents.background(t) || !self.status.board().shell_owns(t, Some(pid), h)
+            })
         })
     }
 

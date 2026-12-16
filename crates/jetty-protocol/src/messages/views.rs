@@ -354,7 +354,7 @@ pub struct OverviewTerminal {
     pub attention: AttentionView,
     /// Shown in a focused window's active tab, or previewed in a focused window's open Overview.
     pub looking: bool,
-    /// The foreground process is not the shell.
+    /// Closing it would end a running program, as in [`ForegroundBusy`](crate::ServerMsg::ForegroundBusy).
     pub busy: bool,
 }
 

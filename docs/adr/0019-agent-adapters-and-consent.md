@@ -18,6 +18,7 @@ Spec §7.4 wants a per-terminal status (working, needs you, done, failed, gone q
   - For the same reason the server reports no foreground change when the login shell becomes the agent. While a monitor started for its profile (`ByProfile`) has a foreground its adapter would not detect by process, the agent host looks the identity up again on every tick (2 s) and hands a changed one to the monitor (R22).
   - A program that replaced the shell with `exec` keeps its pid too, and counts as a program in the foreground when two facts hold together (`StatusBoard::shell_owns`): a command the shell marked has not ended, and the process's name is no shell's (`TerminalIo::shell_replaced`). A shell's name is that of the program the terminal was started with, or one of `sh bash dash zsh fish ksh mksh tcsh csh ash nu pwsh elvish xonsh`. The mark alone would count `exec zsh`, whose command never gets its end mark; the name alone, a shell Jetty does not know, at its prompt. What neither tells apart: a shell outside the list (yash, busybox's) started with `exec` from a shell with integration counts as running for the terminal's life, because the old command never gets its end mark.
   - The name is one read of `/proc/<pid>/comm`, made only while the shell's own pid is in front and a marked command runs, so a terminal at its prompt still costs one ioctl. `comm` is readable for setuid programs too.
+- **An agent behind the shell counts as running; any other background job does not.** One started with `&`, or stopped with Ctrl+Z, is not in the foreground. While the shell is in front the agent host reads its children, at once and then on every tick (2 s), samples a new child and the members of its process group on three looks at most, and sends `AgentEvent::Background` on a change. A program taking the foreground clears it on both sides, and the shell's return looks again. The busy flags, the Overview's and `Router::running_now` count it; the status, the detected agent and the answer to a held command do not. The host does this, not the router at the close: recognising an agent reads its session file, which can hang on a network home.
 - **Transcript first; hooks per process for profiles.** Launched agents get hook settings through `--settings`, so no global file changes. A hand-typed `claude` is read from its transcript, found through `~/.claude/sessions/<pid>.json` (undocumented, used tolerantly) or the project folder.
 - **Global writes only after Add, with a backup and an atomic write.** The dialog appears only for an agent detected by process. "Not now" lasts until the server restarts; "Add" and "Never" persist in `agent-consent.json`. A "Never" the store cannot save lasts for the run, and a notice says Jetty may ask again after a restart; a failed save of "Added" is only logged.
   - Add never writes a settings file another user owns or one without its owner's write bit: it refuses after opening the file and before reading or backing it up, and says which.
@@ -57,6 +58,8 @@ Spec §7.4 wants a per-terminal status (working, needs you, done, failed, gone q
 - A burst of more than 10 notifications per terminal per 10 s loses the excess.
 - A long loop of shell builtins never shows Working (D15).
 - An `exec`ed program is not seen without shell integration, nor when it replaced the shell before this server took the terminal over: no mark says a command began.
+- A terminal at its prompt costs the agent host one folder read per tick, plus one file per thread of its shell.
+- An agent behind the shell that no look recognises within about 4 s (`npx` still downloading it) is missed until another program has been in front. A kernel without `CONFIG_PROC_CHILDREN` shows none.
 - The server reads `[status]` once at start; changing it needs a restart.
 - A reinstall that moves the server binary costs one re-ask of the consent dialog.
 - A profile whose command is itself a shell (`bash`) reads as a program in the foreground: its bell raises Needs you and its busy flag is set (R22).
@@ -86,4 +89,6 @@ Spec §7.4 wants a per-terminal status (working, needs you, done, failed, gone q
   now also covers a terminal taken over, and a program that replaced the shell with `exec` (two new sub-bullets: the
   rule, and when the name is read). Consequences gains what `exec` still misses. Why: a program started with `exec`, and
   a profile's program after an upgrade or a crash, looked like the shell, so closing it did not ask, it never showed
-  Working, and an `exec`ed agent was not detected.
+  Working, and an `exec`ed agent was not detected. Decision also gains "An agent behind the shell counts as running",
+  and Consequences its cost and what it misses. Why: closing the terminal of an agent started with `&` or stopped with
+  Ctrl+Z ended it without asking.

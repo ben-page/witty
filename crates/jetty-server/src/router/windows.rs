@@ -134,15 +134,14 @@ impl Router {
     }
 
     /// Whether moving `tab` out of `ws` retires the workspace (it is the only
-    /// tab) and so ends a scratch terminal that is running a program (the
-    /// `ForegroundBusy` check: the shell is not in the foreground).
+    /// tab) and so ends a scratch terminal that is running a program
+    /// ([`running_now`](Self::running_now)).
     fn retires_busy_scratch(&self, ws: WorkspaceId, tab: TabId) -> bool {
         self.model
             .workspace(ws)
             .filter(|wk| wk.tabs.iter().all(|t| t.id == tab))
             .and_then(|wk| wk.scratch)
-            .and_then(|s| self.terminals.get(s.terminal))
-            .is_some_and(|io| !io.foreground_is_shell())
+            .is_some_and(|s| self.running_now(s.terminal))
     }
 
     /// When the router must next wake: at `next_poll`, or sooner when a

@@ -38,7 +38,8 @@ pub enum ServerMsg {
     },
     /// The recently closed list.
     ClosedSessions(WireVec<SessionView, MAX_CLOSED_SESSIONS>),
-    /// Whether a terminal's foreground process is something other than the shell.
+    /// Whether closing a terminal would end a running program: one in its foreground that is not its shell, or an
+    /// agent in the background of its shell.
     ForegroundBusy {
         /// The terminal.
         term: TerminalId,

@@ -10,12 +10,12 @@ use crate::router::restore::cap_tests::workspace;
 use crate::router::test_support::{RouterHarness, config, orphan_keeper};
 
 /// The shell marks (OSC 133) of a command's start, its end and the next prompt.
-const START: &str = "\x1b]133;C\x07";
-const END: &str = "\x1b]133;D;0\x07";
-const PROMPT: &str = "\x1b]133;A\x07";
+pub(in crate::router) const START: &str = "\x1b]133;C\x07";
+pub(in crate::router) const END: &str = "\x1b]133;D;0\x07";
+pub(in crate::router) const PROMPT: &str = "\x1b]133;A\x07";
 
 /// Window 1, and its terminal: a shell in front, with no mark yet.
-fn one_shell() -> (RouterHarness, TerminalId) {
+pub(in crate::router) fn one_shell() -> (RouterHarness, TerminalId) {
     let mut h = RouterHarness::new(config());
     h.attach(1, AttachTo::Default);
     let t = h.r.connections.terms_of(WindowId::from(1))[0];
@@ -23,21 +23,21 @@ fn one_shell() -> (RouterHarness, TerminalId) {
 }
 
 /// `t`'s shell prints `marks`, and the router handles them before the next poll.
-fn prints(h: &mut RouterHarness, t: TerminalId, marks: &str) {
+pub(in crate::router) fn prints(h: &mut RouterHarness, t: TerminalId, marks: &str) {
     h.terminal(t).output(marks.as_bytes());
     let now = h.r.now;
     h.tick(now);
 }
 
 /// The turn the next poll is due in.
-fn poll(h: &mut RouterHarness) {
+pub(in crate::router) fn poll(h: &mut RouterHarness) {
     let mut now = h.r.now;
     now.at = h.next_poll;
     h.tick(now);
 }
 
 /// The last busy flag for `t` in `sent`.
-fn busy(sent: &[ServerMsg], t: TerminalId) -> Option<bool> {
+pub(in crate::router) fn busy(sent: &[ServerMsg], t: TerminalId) -> Option<bool> {
     sent.iter().rev().find_map(|m| match m {
         ServerMsg::ForegroundBusy { term, busy } if *term == t.into() => Some(*busy),
         _ => None,
@@ -45,7 +45,7 @@ fn busy(sent: &[ServerMsg], t: TerminalId) -> Option<bool> {
 }
 
 /// `t`'s busy flag in the last Overview in `sent`.
-fn overview_busy(sent: &[ServerMsg], t: TerminalId) -> Option<bool> {
+pub(in crate::router) fn overview_busy(sent: &[ServerMsg], t: TerminalId) -> Option<bool> {
     let view = sent.iter().rev().find_map(|m| match m {
         ServerMsg::Overview(v) => Some(v),
         _ => None,

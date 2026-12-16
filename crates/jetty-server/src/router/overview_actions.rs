@@ -287,15 +287,18 @@ impl Router {
     /// The Overview as it stands.
     fn overview_now(&self) -> OverviewView {
         let terminals = &self.terminals;
+        let board = self.status.board();
         let inputs = ViewInputs {
             cwd_of: &|t| terminals.cwd(t),
-            status: self.status.board(),
+            status: board,
         };
+        // Not busy before the first poll, which makes the Overview stale once it has looked.
+        let busy = |t| board.sampled_shell_foreground(t).is_some() && self.running(t);
         overview_view(
             &self.model,
             &inputs,
             &|t| self.connections.looking(t),
-            &|t| self.status.board().sampled_shell_foreground(t) == Some(false),
+            &busy,
             self.connections.desktop(),
             self.crash_protection_off,
         )

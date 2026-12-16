@@ -288,9 +288,10 @@ impl Router {
         let Some(ws) = self.model.workspace_of(t) else {
             return;
         };
-        // Asked only for a run: busy unless both the busy flag's answer (`poll_busy`) and the terminal asked now say
-        // the shell owns the foreground, so the command is typed neither while the window is shown busy nor into a
-        // program started since the last poll. A terminal the router no longer holds is not running a program.
+        // Asked only for a run: busy unless both the last poll and the terminal asked now say the shell owns the
+        // foreground, so the command is typed neither while the window is shown a program in front nor into one
+        // started since that poll. An agent behind the shell does not count: its prompt takes the command. A
+        // terminal the router no longer holds is not running a program.
         let board = self.status.board();
         let busy = run
             && (self
