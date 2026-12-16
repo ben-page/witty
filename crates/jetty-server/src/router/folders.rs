@@ -21,7 +21,7 @@
 //! | A saved or reopened folder, a profile's path | that path | none | where `L` leads |
 //!
 //! A terminal in a row with no `C` asks nothing when `L` is the folder last asked about: that question stands, so a
-//! terminal whose folder was deleted keeps its context.
+//! deleted folder is not asked about again. A prompt still refreshes it.
 
 use jetty_core::{ContextFolder, TerminalId, WorkspaceId};
 use jetty_term::ports::TerminalIo;

@@ -58,7 +58,8 @@ on 2026-12-07.
   reported path leads to a healthy folder; and with no canonical path (a program is in front of a shell that reports, a
   shell in another mount namespace, a saved folder, a profile's path), a dead mount costs one deadline per folder,
   reached through a symlink or not, also for a folder already in the cache: resolving the reported path comes first, and
-  when it hangs it refuses only that path. Only a folder whose reported path lies on a mount already refused costs none.
+  when it hangs it refuses only that path and what lies under it. A folder costs no deadline only when its reported path
+  is, or lies under, a path already refused, or lies on a mount already refused.
 - **The defensive wrapper (binding; each rule has a test in `jetty-context`).** A broken or slow `git` never affects
   a terminal:
   - **Only `git rev-parse`.** Every call is `git --no-pager -c core.fsmonitor=false -c color.ui=false -C <cwd>
