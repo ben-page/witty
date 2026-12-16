@@ -19,11 +19,15 @@ workspace has that repo", and the `workspace-N` names new workspaces had.
 - **A new workspace gets a generated adjective-noun name** (`brave-otter`), unique among the workspaces: a random pair,
   else the first free pair in list order, else a pair with a numeric suffix. The model draws from a seed the server
   passes in, so `jetty-core` stays pure.
-- **A repo's workspace takes the repo's name** (`-2`, `-3`, … when taken), whether made for the repo or adopting it;
-  a workspace the user renamed keeps its name.
+- **A repo's workspace takes the repo's name** (`-2`, `-3`, … when taken, a workspace's own name never counting as
+  taken for itself), whether made for the repo or adopting it; a workspace the user renamed keeps its name. A
+  workspace that follows its terminal into a clone of the same name keeps `jetty`, or `jetty-2`.
 - **Adoption follows a lone terminal.** With auto workspace per repo on, whenever a lone terminal's repo changes, its
   workspace adopts the new repo, replacing any repo it had, unless a workspace (itself included) already has that
-  repo. A terminal outside every repo leaves the workspace's repo as it is.
+  repo. A terminal outside every repo leaves the workspace's repo as it is. A lone terminal is the only terminal of
+  the only tab; the scratch terminal never counts, as it belongs to the workspace and cannot be moved. Adoption and
+  the move offer use this one rule, so a lone terminal is adopted or, when its repo is taken, refused, and a terminal
+  with a neighbour is offered the move.
 
 ## Alternatives considered
 - **`workspace-N`.** Rejected by the owner in the UI feedback round.
@@ -39,8 +43,14 @@ workspace has that repo", and the `workspace-N` names new workspaces had.
   `names_stay_unique_when_the_lists_are_exhausted` (`names.rs`); `new_workspaces_get_generated_unique_names`
   (`crates/jetty-core/src/lifecycle.rs`); `adopt_repo_follows_a_lone_terminal_into_another_repo`,
   `adopt_repo_keeps_the_repo_when_the_lone_terminal_leaves_every_repo`,
-  `adopt_repo_does_not_follow_into_a_repo_with_a_workspace` and `adopt_repo_follows_but_keeps_a_renamed_name`
-  (`workspaces.rs`); `lone_terminal_entering_another_repo_takes_its_workspace_along`
-  (`crates/jetty-server/tests/auto_workspace.rs`).
+  `adopt_repo_does_not_follow_into_a_repo_with_a_workspace`, `adopt_repo_follows_but_keeps_a_renamed_name`,
+  `a_scratch_terminal_does_not_stop_adoption`, `a_lone_terminal_is_adopted_or_offered_never_neither` and
+  `following_into_a_clone_of_the_same_name_keeps_the_name` (`lifecycle/workspaces/adopt_tests.rs`); `a_window_with_a_scratch_terminal_adopts_its_repo` and
+  `lone_terminal_entering_another_repo_takes_its_workspace_along` (`crates/jetty-server/tests/auto_workspace.rs`).
 - Names differ from one server start to the next. A restored workspace keeps its saved name, unless another
   workspace has it, when it gets a generated one (ADR-0034, `Model::restore`).
+
+## Revisions
+- 2026-12-16 (#91): the scratch terminal does not count towards a lone terminal (it had blocked adoption for good once
+  opened), and a workspace's own name is free to itself when it adopts a clone of the same name. Added both to the
+  adoption and naming bullets of Decision.

@@ -385,8 +385,6 @@ hooks, takes locks or touches the network. Most refreshes read the branch from `
   - an agent running in the background of its shell (`claude &`).
 - **Window size and position are not remembered.** Every window opens at 1280×800, where the desktop places it. After
   a restart, restored workspaces open in windows only as you open them.
-- **The scratch terminal blocks adoption.** Once a window has opened its scratch terminal, its workspace counts two
-  terminals and no longer adopts a repository; and a terminal alone in such a workspace gets no offer either.
 - **A folder on an unresponsive network mount keeps its last context.** Jetty waits at most a second for each check
   of a folder; one that does not answer is tried again later, with growing pauses, and other folders on that mount are
   then mostly skipped without a wait. When many such folders hang at once, context pauses for every terminal until one

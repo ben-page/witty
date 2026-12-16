@@ -18,13 +18,23 @@ pub enum WorkspaceDest {
     Repo,
 }
 
-/// Whether `t` is `wk`'s only terminal (alone in its only tab; the scratch terminal does not count). Such a terminal
-/// cannot be moved out of `wk` ([`Model::move_terminal_to_workspace`]), so it is never offered a move.
-pub(super) fn alone_in(wk: &Workspace, t: TerminalId) -> bool {
+/// `wk`'s only terminal: alone in its only tab. The scratch terminal does not count: it belongs to the workspace and
+/// cannot be moved. The one rule for a workspace's lone terminal, which [`Model::adopt_repo`] follows into a repo and
+/// which is never offered a move.
+pub(super) fn lone_terminal(wk: &Workspace) -> Option<TerminalId> {
     match wk.tabs.as_slice() {
-        [only] => only.layout.terminals() == [t],
-        _ => false,
+        [only] => match only.layout.terminals().as_slice() {
+            [t] => Some(*t),
+            _ => None,
+        },
+        _ => None,
     }
+}
+
+/// Whether `t` is `wk`'s lone terminal ([`lone_terminal`]). Such a terminal cannot be moved out of `wk`
+/// ([`Model::move_terminal_to_workspace`]), so it is never offered a move.
+pub(super) fn alone_in(wk: &Workspace, t: TerminalId) -> bool {
+    lone_terminal(wk) == Some(t)
 }
 
 impl Model {
@@ -46,7 +56,7 @@ impl Model {
     /// The caller gives it its first tab before returning.
     fn create_repo_workspace(&mut self, git: &GitContext, now_unix: UnixSeconds) -> WorkspaceId {
         let id = self.create_workspace(None, Some(now_unix));
-        let name = self.repo_workspace_name(&git.repo_name);
+        let name = self.repo_workspace_name(&git.repo_name, None);
         if let Some(wk) = self.workspaces.get_mut(&id) {
             wk.name = name;
             wk.repo = Some(git.repo.clone());
@@ -55,9 +65,15 @@ impl Model {
     }
 
     /// `base`, or `base-2`, `base-3`, ... when a workspace already has the name. `base` is cut so the name stays
-    /// within [`MAX_WORKSPACE_NAME`] characters. Also names the "Recovered" workspaces (`restore.rs`).
-    pub(super) fn repo_workspace_name(&self, base: &str) -> String {
-        let taken = |name: &str| self.workspaces.values().any(|wk| wk.name == name);
+    /// within [`MAX_WORKSPACE_NAME`] characters. `of`'s own name does not count as taken, so a workspace that
+    /// follows its terminal into a clone of the same name keeps it. Also names the "Recovered" workspaces
+    /// (`restore.rs`).
+    pub(super) fn repo_workspace_name(&self, base: &str, of: Option<WorkspaceId>) -> String {
+        let taken = |name: &str| {
+            self.workspaces
+                .values()
+                .any(|wk| wk.name == name && Some(wk.id) != of)
+        };
         let whole = cut_chars(base, MAX_WORKSPACE_NAME);
         if !taken(whole) {
             return whole.to_owned();
@@ -99,18 +115,17 @@ impl Model {
             let Some(wk) = self.workspaces.get(&ws) else {
                 return Vec::new();
             };
-            let terminals = wk.terminals();
-            let [only] = terminals.as_slice() else {
+            let Some(only) = lone_terminal(wk) else {
                 return Vec::new();
             };
             let renamed = wk.renamed;
-            let Some(git) = self.git_of(*only).cloned() else {
+            let Some(git) = self.git_of(only).cloned() else {
                 return Vec::new();
             };
             if self.repo_workspace(&git.repo).is_some() {
                 return Vec::new();
             }
-            let name = (!renamed).then(|| self.repo_workspace_name(&git.repo_name));
+            let name = (!renamed).then(|| self.repo_workspace_name(&git.repo_name, Some(ws)));
             if let Some(wk) = self.workspaces.get_mut(&ws) {
                 wk.repo = Some(git.repo);
                 if let Some(name) = name {

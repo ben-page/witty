@@ -139,3 +139,143 @@ fn adopt_repo_avoids_taken_names() {
     m.adopt_repo(b);
     assert_eq!(m.workspace(b).unwrap().name, "jetty-2");
 }
+
+/// Starts `ws`'s scratch terminal; returns it.
+fn start_scratch(m: &mut Model, ws: WorkspaceId) -> TerminalId {
+    m.toggle_scratch(ws, None);
+    m.workspace(ws).unwrap().scratch.unwrap().terminal
+}
+
+#[test]
+fn a_scratch_terminal_does_not_stop_adoption() {
+    let (mut m, _a, b) = two_windows();
+    start_scratch(&mut m, b);
+    let t = first_terminal(&m, b);
+    m.set_context(t, ctx("/r/jetty"));
+    assert_eq!(m.adopt_repo(b), vec![Effect::WorkspaceChanged(b)]);
+    assert_eq!(m.workspace(b).unwrap().repo, Some(rid("/r/jetty")));
+    assert_eq!(m.workspace(b).unwrap().name, "jetty");
+}
+
+#[test]
+fn the_scratch_terminals_own_repo_changes_nothing() {
+    let (mut m, _a, b) = two_windows();
+    let s = start_scratch(&mut m, b);
+    let t = first_terminal(&m, b);
+    m.set_context(s, ctx("/r/scratch"));
+    m.set_context(t, ctx("/r/jetty"));
+    assert_ne!(m.adopt_repo(b), NONE);
+    assert_eq!(m.workspace(b).unwrap().repo, Some(rid("/r/jetty")));
+    // The scratch terminal moving to another repo does not move the workspace.
+    m.set_context(s, ctx("/r/elsewhere"));
+    assert_eq!(m.adopt_repo(b), NONE);
+    assert_eq!(m.workspace(b).unwrap().repo, Some(rid("/r/jetty")));
+}
+
+#[test]
+fn a_scratch_terminal_does_not_make_two_tabs_or_a_split_adopt() {
+    let (mut m, a, b) = two_windows();
+    // A split, with a scratch terminal besides.
+    start_scratch(&mut m, a);
+    let (t0, t1) = split_a(&mut m, a);
+    m.set_context(t0, ctx("/r/jetty"));
+    m.set_context(t1, ctx("/r/jetty"));
+    assert_eq!(m.adopt_repo(a), NONE);
+    // Two tabs.
+    start_scratch(&mut m, b);
+    m.new_tab(b, None);
+    let tb = first_terminal(&m, b);
+    m.set_context(tb, ctx("/r/other"));
+    assert_eq!(m.adopt_repo(b), NONE);
+    assert_eq!(m.workspace(b).unwrap().repo, None);
+}
+
+#[test]
+fn a_lone_terminal_is_adopted_or_offered_never_neither() {
+    for scratch in [false, true] {
+        for taken in [false, true] {
+            let (mut m, _a, b) = two_windows();
+            if scratch {
+                start_scratch(&mut m, b);
+            }
+            if taken {
+                let (c, _) = m.attach_window(w(3)).unwrap();
+                let tc = first_terminal(&m, c);
+                m.set_context(tc, ctx("/r/jetty"));
+                assert_ne!(m.adopt_repo(c), NONE);
+            }
+            let t = first_terminal(&m, b);
+            m.set_context(t, ctx("/r/start"));
+            let change = m.set_context(t, ctx("/r/jetty")).unwrap();
+            let label = format!("scratch {scratch}, repo taken {taken}");
+            // Alone, the terminal is never offered a move it cannot make.
+            assert_eq!(change.offer, None, "{label}");
+            let fx = m.adopt_repo(b);
+            if taken {
+                assert_eq!(fx, NONE, "{label}");
+                assert_eq!(m.workspace(b).unwrap().repo, None, "{label}");
+            } else {
+                assert_eq!(fx, vec![Effect::WorkspaceChanged(b)], "{label}");
+                assert_eq!(
+                    m.workspace(b).unwrap().repo,
+                    Some(rid("/r/jetty")),
+                    "{label}"
+                );
+            }
+            // With a neighbour, the same change is offered, and nothing adopts.
+            let (mut m, a, _b) = two_windows();
+            if scratch {
+                start_scratch(&mut m, a);
+            }
+            let (t0, _t1) = split_a(&mut m, a);
+            m.set_context(t0, ctx("/r/start"));
+            let change = m.set_context(t0, ctx("/r/jetty")).unwrap();
+            assert_eq!(change.offer, ctx("/r/jetty").git, "{label}");
+            assert_eq!(m.adopt_repo(a), NONE, "{label}");
+        }
+    }
+}
+
+#[test]
+fn following_into_a_clone_of_the_same_name_keeps_the_name() {
+    let (mut m, _a, b) = two_windows();
+    let t = first_terminal(&m, b);
+    m.set_context(t, ctx("/r/jetty"));
+    m.adopt_repo(b);
+    assert_eq!(m.workspace(b).unwrap().name, "jetty");
+    // A clone with the same name: the workspace's own name is free to itself.
+    m.set_context(t, ctx("/q/jetty"));
+    assert_eq!(m.adopt_repo(b), vec![Effect::WorkspaceChanged(b)]);
+    let wk = m.workspace(b).unwrap();
+    assert_eq!(wk.name, "jetty");
+    assert_eq!(wk.repo, Some(rid("/q/jetty")));
+}
+
+#[test]
+fn following_into_a_clone_keeps_a_numbered_name_while_another_has_the_plain_one() {
+    let (mut m, _a, b) = two_windows();
+    let (a, _) = m.attach_window(w(3)).unwrap();
+    let ta = first_terminal(&m, a);
+    m.set_context(ta, ctx("/r/jetty"));
+    assert_ne!(m.adopt_repo(a), NONE);
+    let t = first_terminal(&m, b);
+    m.set_context(t, ctx("/s/jetty"));
+    m.adopt_repo(b);
+    assert_eq!(m.workspace(b).unwrap().name, "jetty-2");
+    m.set_context(t, ctx("/q/jetty"));
+    assert_ne!(m.adopt_repo(b), NONE);
+    assert_eq!(m.workspace(b).unwrap().name, "jetty-2");
+    assert_eq!(m.workspace(a).unwrap().name, "jetty");
+}
+
+#[test]
+fn following_into_a_clone_leaves_a_renamed_workspace_alone() {
+    let (mut m, _a, b) = two_windows();
+    let t = first_terminal(&m, b);
+    m.set_context(t, ctx("/r/jetty"));
+    m.adopt_repo(b);
+    m.rename_workspace(b, "mine".into());
+    m.set_context(t, ctx("/q/jetty"));
+    assert_ne!(m.adopt_repo(b), NONE);
+    assert_eq!(m.workspace(b).unwrap().name, "mine");
+}

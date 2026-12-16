@@ -109,6 +109,31 @@ fn cd_from_outside_any_repo_adopts_the_repo() {
 }
 
 #[test]
+fn a_window_with_a_scratch_terminal_adopts_its_repo() {
+    // The scratch terminal belongs to the workspace and is not a second
+    // terminal: with one running, a `cd` into `a` still adopts the repo.
+    let rig = rig(true);
+    let (mut c, t) = connect_in(&rig.server, &rig.c);
+    set_prefs(&c, WindowModeView::Window, true);
+    c.send(&ClientMsg::ToggleScratch);
+    let before = c.wait_workspace(|w| w.scratch.is_some());
+    assert_eq!(before.repo, None);
+    settle(&mut c);
+
+    script(&rig.spawner, t).output(&osc7_report(&rig.a));
+    let a_repo = repo_id(&rig.a);
+    let view = c.wait_workspace(|w| w.repo.as_deref() == Some(a_repo.as_str()));
+    assert_eq!(view.id, before.id);
+    assert_eq!(view.name, "a");
+    assert!(
+        view.scratch.is_some(),
+        "the scratch terminal is still there"
+    );
+    settle(&mut c);
+    assert!(c.repo_offers.is_empty(), "{:?}", c.repo_offers);
+}
+
+#[test]
 fn lone_terminal_entering_a_repo_with_a_workspace_gets_nothing() {
     // `b` has a workspace in another window. A lone terminal that enters
     // `b` cannot move there (it is its workspace's only terminal), and its

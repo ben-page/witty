@@ -552,7 +552,7 @@ impl Model {
     fn create_recovered(&mut self, now_unix: UnixSeconds, front: usize) -> WorkspaceId {
         let ws = self.create_workspace(None, Some(now_unix));
         // The new workspace's generated name is never a recovered one, so it takes no name from this pick.
-        let name = self.repo_workspace_name(RECOVERED);
+        let name = self.repo_workspace_name(RECOVERED, None);
         if let Some(wk) = self.workspaces.get_mut(&ws)
             && !name.is_empty()
         {
