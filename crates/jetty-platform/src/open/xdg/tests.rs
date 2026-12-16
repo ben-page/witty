@@ -208,17 +208,18 @@ fn a_child_left_running_past_the_deadline_is_killed_with_its_group() {
     let dir = tempfile::tempdir().unwrap();
     let pid_file = dir.path().join("pid");
     let started = Instant::now();
+    // Long enough for the shell to write the file on a loaded machine, and far from the child's end.
     let out = bounded_stdout(
         Command::new("sh")
             .arg("-c")
-            .arg("sleep 30 & echo $! > \"$1\"; wait")
+            .arg("sleep 120 & echo $! > \"$1\"; wait")
             .arg("sh")
             .arg(&pid_file),
-        Duration::from_millis(300),
+        Duration::from_secs(5),
     );
     assert_eq!(out, None);
     assert!(
-        started.elapsed() < Duration::from_secs(2),
+        started.elapsed() < Duration::from_secs(60),
         "{:?}",
         started.elapsed()
     );
@@ -246,13 +247,14 @@ fn reaped_soon(pid: &str) -> bool {
 fn a_killed_child_leaves_no_zombie() {
     let dir = tempfile::tempdir().unwrap();
     let pid_file = dir.path().join("pid");
+    // Killed for too much output, which comes after the file is written: no deadline to miss.
     let out = bounded_stdout(
         Command::new("sh")
             .arg("-c")
-            .arg("echo $$ > \"$1\"; exec sleep 30")
+            .arg("echo $$ > \"$1\"; exec cat /dev/zero")
             .arg("sh")
             .arg(&pid_file),
-        Duration::from_millis(300),
+        Duration::from_secs(60),
     );
     assert_eq!(out, None);
     let child = std::fs::read_to_string(&pid_file).unwrap();

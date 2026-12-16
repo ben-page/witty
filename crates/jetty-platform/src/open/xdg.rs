@@ -211,8 +211,8 @@ fn bounded_stdout(command: &mut Command, deadline: Duration) -> Option<Vec<u8>> 
             Err(_) => stdout = None,
         }
     }
-    // Still running at the deadline, too much output, or it cannot be waited on: stop the group and reap it. On a thread
-    // of its own: a child in a filesystem call on a dead mount ignores the kill until the call returns.
+    // Still running at the deadline, too much output, or it cannot be waited on: stop the group and reap it. On a
+    // thread of its own: a child in a filesystem call on a dead mount ignores the kill until the call returns.
     if exited.is_none() {
         crate::unix::child::kill_group(&child);
         let _ = child.kill();

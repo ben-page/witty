@@ -71,6 +71,9 @@ pub(super) fn spawn_reaped(
 
 /// Runs `wait`, the wait for a killed child, on a short-lived thread, and returns at once. With no thread to be had the
 /// child is not waited for, and stays a zombie until this process ends (logged).
+///
+/// The threads need no cap: each stands for a process that is stuck anyway, and few get stuck, since a window refuses
+/// the files on a stuck mount before it runs `xdg-mime` on one.
 pub(super) fn reap_apart(wait: impl FnOnce() + Send + 'static) {
     let spawned = std::thread::Builder::new()
         .name("jetty-reap".to_owned())
