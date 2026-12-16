@@ -3,6 +3,8 @@
 //! `text` the text roles, `calibration` the mockup values and `pinned` the
 //! bundled schemes' colours.
 
+use std::sync::LazyLock;
+
 use super::super::contrast::{contrast, contrast32, outread};
 use super::super::oklab::lightness;
 use super::super::roles::{MIN_EDGE_GAP, MIN_SURFACE_GAP, QUIET_EDGE_GAP};
@@ -31,6 +33,40 @@ fn on(bg: Rgb) -> ColorScheme {
 fn greys() -> impl Iterator<Item = (String, ColorScheme)> {
     (0..=255_u8).map(|g| (format!("#{g:02x}{g:02x}{g:02x}"), on(Rgb(g, g, g))))
 }
+
+/// crisp-dark on each colour of a coarse RGB grid: every mix of nine values a
+/// channel, from 0 to 255 (729 colours).
+fn grid() -> impl Iterator<Item = (String, ColorScheme)> {
+    const STEPS: [u8; 9] = [0, 32, 64, 96, 128, 160, 192, 224, 255];
+    let channel = |r| STEPS.map(|g| STEPS.map(|b| Rgb(r, g, b)));
+    STEPS
+        .into_iter()
+        .flat_map(channel)
+        .flatten()
+        .map(|c| (format!("#{:02x}{:02x}{:02x}", c.0, c.1, c.2), on(c)))
+}
+
+/// A named scheme with the chrome colours built from it.
+struct Built {
+    name: String,
+    bg: Color32,
+    c: ChromeColors,
+}
+
+/// [`all_schemes`], [`greys`] and [`grid`] with their colours, built once for
+/// every test that runs over them all.
+static EVERY: LazyLock<Vec<Built>> = LazyLock::new(|| {
+    let schemes = all_schemes().into_iter().chain(greys()).chain(grid());
+    let every: Vec<Built> = schemes
+        .map(|(name, s)| Built {
+            name,
+            bg: color32(s.background),
+            c: chrome_colors(&s),
+        })
+        .collect();
+    assert_eq!(every.len(), all_schemes().len() + 256 + 729);
+    every
+});
 
 /// Every bundled scheme, then every synthetic extreme.
 fn all_schemes() -> Vec<(String, ColorScheme)> {
@@ -65,6 +101,7 @@ fn surface_pairs(c: &ChromeColors, bg: Color32) -> Vec<(&'static str, Color32, C
         // The workspace picker on the tab bar, beside a resting tab.
         ("picker/well", c.picker, c.well),
         ("picker/tab", c.picker, c.tab),
+        ("picker/tab_active", c.picker, c.tab_active),
         // The picker hovered or open, on the bar beside the tabs.
         ("picker_hover/well", c.picker_hover, c.well),
         ("picker_hover/tab", c.picker_hover, c.tab),
@@ -265,34 +302,49 @@ fn text_matrix(c: &ChromeColors) -> Vec<(&'static str, Color32, Vec<Color32>)> {
     ]
 }
 
-fn assert_surfaces_keep_their_gap(name: &str, c: &ChromeColors, bg: Color32) {
-    for (what, a, b) in surface_pairs(c, bg) {
+/// The pairs of `pairs` closer than `least`, each as a line.
+fn gap_misses(
+    name: &str,
+    pairs: Vec<(&'static str, Color32, Color32)>,
+    least: f32,
+) -> impl Iterator<Item = String> {
+    pairs.into_iter().filter_map(move |(what, a, b)| {
         let d = gap(a, b);
-        assert!(d >= MIN_SURFACE_GAP, "{name}: {what} ΔL {d:.4}");
-    }
+        (d < least).then(|| format!("{name}: {what} ΔL {d:.4}"))
+    })
 }
 
-fn assert_edges_stand_off(name: &str, c: &ChromeColors, bg: Color32) {
-    for (what, a, b) in edge_pairs(c, bg) {
-        let d = gap(a, b);
-        assert!(d >= MIN_EDGE_GAP, "{name}: {what} ΔL {d:.4}");
-    }
+/// The surfaces of `c` that miss their gap.
+fn surface_misses(name: &str, c: &ChromeColors, bg: Color32) -> Vec<String> {
+    gap_misses(name, surface_pairs(c, bg), MIN_SURFACE_GAP).collect()
 }
 
-fn assert_quiet_edges_stand_off(name: &str, c: &ChromeColors) {
-    for (what, a, b) in quiet_edge_pairs(c) {
-        let d = gap(a, b);
-        assert!(d >= QUIET_EDGE_GAP, "{name}: {what} ΔL {d:.4}");
-    }
+/// The edges of `c`, quiet ones included, that miss their gap.
+fn edge_misses(name: &str, c: &ChromeColors, bg: Color32) -> Vec<String> {
+    gap_misses(name, edge_pairs(c, bg), MIN_EDGE_GAP)
+        .chain(gap_misses(name, quiet_edge_pairs(c), QUIET_EDGE_GAP))
+        .collect()
 }
 
-fn assert_text_reads(name: &str, c: &ChromeColors) {
+/// The text of `c` that reads under [`MIN_CONTRAST`] on a fill it is drawn on.
+fn text_misses(name: &str, c: &ChromeColors) -> Vec<String> {
+    let mut misses = Vec::new();
     for (what, text, fills) in text_matrix(c) {
         for fill in fills {
             let r = contrast32(text, fill);
-            assert!(r >= MIN_CONTRAST, "{name}: {what} on {fill:?} is {r:.2}");
+            if r < MIN_CONTRAST {
+                misses.push(format!("{name}: {what} on {fill:?} is {r:.2}"));
+            }
         }
     }
+    misses
+}
+
+/// Fails with every line of `misses`, if there is one.
+#[track_caller]
+fn assert_none(misses: impl IntoIterator<Item = String>) {
+    let misses: Vec<String> = misses.into_iter().collect();
+    assert!(misses.is_empty(), "{} misses: {misses:#?}", misses.len());
 }
 
 mod calibration;

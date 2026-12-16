@@ -24,25 +24,44 @@ pub(super) const NUDGE: f32 = 0.002;
 /// The most nudges [`settle`] takes.
 const NUDGES: u8 = 80;
 
-/// The lightness of the colour `spec` renders as: from `l`, nudged the way
-/// `own` until that colour keeps its gaps to the roles in `ls` (for a step
-/// toward the text, on the `own` side of each). Colours are whole bytes,
-/// which are coarse in `OKLab` near black (#010101 is already L 0.067), so
-/// the gaps are measured on the colour, not the target.
+/// Where [`settle`] leaves a role.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Settled {
+    /// The lightness the role is painted at, which the steps from it read.
+    pub(super) l: f32,
+    /// The lightness of the colour the role is stored as (`l`, painted),
+    /// which the gaps are judged on.
+    pub(super) shown: f32,
+}
+
+/// Settles `spec` from `l`: nudged the way `own` until the colour it is
+/// stored as keeps its gaps to the roles before it, whose stored colours'
+/// lightness is in `shown` (for a step toward the text, on the `own` side of
+/// each).
+///
+/// The gaps are judged on the stored colour, not on the target or on the
+/// lightness it is painted at. Colours are whole bytes, which are coarse in
+/// `OKLab` near black (#010101 is already L 0.067), so a target can round
+/// into a gap; and the role is painted at the lightness the target rendered
+/// as, which can round again, to another byte.
 pub(super) fn settle(
     spec: &Spec,
     mut l: f32,
     own: f32,
-    ls: &[f32; COUNT],
+    shown: &[f32; COUNT],
     dark: bool,
     paint: &impl Fn(Role, f32) -> Rgb,
-) -> f32 {
-    let parent = ls[spec.parent as usize];
+) -> Settled {
+    let render = |l: f32| {
+        let l = lightness(paint(spec.role, l));
+        let shown = lightness(paint(spec.role, l));
+        Settled { l, shown }
+    };
     let mut way = own;
     for _ in 0..NUDGES {
-        let m = lightness(paint(spec.role, l));
-        if keeps_its_gaps(spec, m, parent, own, ls, dark) {
-            return m;
+        let settled = render(l);
+        if keeps_its_gaps(spec, settled.shown, own, shown, dark) {
+            return settled;
         }
         let next = (l + way * NUDGE).clamp(0.0, 1.0);
         if (next - l).abs() < NUDGE / 2.0 {
@@ -51,7 +70,7 @@ pub(super) fn settle(
         }
         l = next;
     }
-    lightness(paint(spec.role, l))
+    render(l)
 }
 
 /// The way `spec`, placed at `l` from `parent`, is pushed to keep a gap: the
@@ -71,26 +90,20 @@ pub(super) fn way(spec: &Spec, l: f32, parent: f32, dark: bool) -> f32 {
     if d < 0.0 { -1.0 } else { 1.0 }
 }
 
-/// Whether a role rendered at lightness `m` keeps [`MIN_SURFACE_GAP`] from
+/// Whether a role stored at lightness `m` keeps [`MIN_SURFACE_GAP`] from
 /// its parent (a raised or recessed surface) and its own gap from each role
 /// it keeps apart from (beyond it the role's `way`, for a step toward or
-/// away from the text), on the side each list says ([`Side`]).
-fn keeps_its_gaps(
-    spec: &Spec,
-    m: f32,
-    parent: f32,
-    way: f32,
-    ls: &[f32; COUNT],
-    dark: bool,
-) -> bool {
+/// away from the text), on the side each list says ([`Side`]). `shown` holds
+/// the other roles' stored lightness.
+fn keeps_its_gaps(spec: &Spec, m: f32, way: f32, shown: &[f32; COUNT], dark: bool) -> bool {
+    let parent = shown[spec.parent as usize];
     let elevation =
         matches!(spec.how, Move::Surface | Move::Stack) && spec.step_on(dark).abs() > 0.0;
     if elevation && (m - parent).abs() < MIN_SURFACE_GAP {
         return false;
     }
     spec.all_gaps().all(|(other, gap, side)| {
-        let o = ls[other as usize];
-        let off = m - o;
+        let off = m - shown[other as usize];
         match (spec.how, side) {
             (Move::Toward, Side::Own) => way * off >= gap,
             _ => off.abs() >= gap,

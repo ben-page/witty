@@ -336,9 +336,10 @@ pub(super) const TABLE: [Spec; COUNT - 1] = [
         beside: &[R::CardHeader],
         ..toward(R::CardHover, R::Card, 0.035).apart(&[R::Card])
     },
+    // A framed button sits on a dialog, the bar and the bar shade.
     stack(R::Button, R::Popup, 0.035)
         .light(0.048)
-        .apart(&[R::Popup, R::MenuBar]),
+        .apart(&[R::Popup, R::MenuBar, R::Well]),
     toward(R::ButtonHover, R::Button, 0.04).apart(&[R::Button]),
     // A faint hint badge's outline, on the bar and in menus.
     edge(R::HintEdge, 0.115, &[R::MenuBar, R::Menu, R::MenuHover]),

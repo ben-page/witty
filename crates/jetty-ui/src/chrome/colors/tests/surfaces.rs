@@ -4,19 +4,14 @@ use super::*;
 
 #[test]
 fn adjacent_surfaces_keep_their_gap() {
-    for (name, s) in all_schemes() {
-        let c = chrome_colors(&s);
-        assert_surfaces_keep_their_gap(&name, &c, color32(s.background));
-    }
+    let misses = |b: &Built| surface_misses(&b.name, &b.c, b.bg);
+    assert_none(EVERY.iter().flat_map(misses));
 }
 
 #[test]
 fn edges_stand_off_both_sides() {
-    for (name, s) in all_schemes() {
-        let c = chrome_colors(&s);
-        assert_edges_stand_off(&name, &c, color32(s.background));
-        assert_quiet_edges_stand_off(&name, &c);
-    }
+    let misses = |b: &Built| edge_misses(&b.name, &b.c, b.bg);
+    assert_none(EVERY.iter().flat_map(misses));
 }
 
 #[test]
@@ -132,10 +127,8 @@ fn the_card_header_steps_toward_the_text_from_the_card() {
 
 #[test]
 fn pointer_states_keep_their_gap_from_the_rest_fill() {
-    let (mut checked, mut misses) = (0, Vec::new());
-    for (name, s) in all_schemes().into_iter().chain(greys()) {
-        let c = chrome_colors(&s);
-        for (what, state, rest) in [
+    let misses = |Built { name, c, .. }: &Built| {
+        let states = vec![
             ("hover/menu_bar", c.hover, c.menu_bar),
             // A hovered Overview row off a card, on the sheet.
             ("hover/well", c.hover, c.well),
@@ -146,16 +139,10 @@ fn pointer_states_keep_their_gap_from_the_rest_fill() {
             ("picker_hover/picker", c.picker_hover, c.picker),
             ("pill_hover/pill", c.pill_hover, c.pill),
             ("card_hover/card", c.card_hover, c.card),
-        ] {
-            let d = gap(state, rest);
-            if d < MIN_SURFACE_GAP {
-                misses.push(format!("{name}: {what} ΔL {d:.4}"));
-            }
-        }
-        checked += 1;
-    }
-    assert!(checked >= 268, "checked {checked} schemes");
-    assert!(misses.is_empty(), "{} misses: {misses:#?}", misses.len());
+        ];
+        gap_misses(name, states, MIN_SURFACE_GAP).collect::<Vec<_>>()
+    };
+    assert_none(EVERY.iter().flat_map(misses));
 }
 
 #[test]
@@ -165,10 +152,9 @@ fn roles_hold_on_synthetic_extremes() {
         let c = chrome_colors(&s);
         assert_eq!(c, chrome_colors(&s), "{name}: not deterministic");
         let bg = color32(bg);
-        assert_surfaces_keep_their_gap(name, &c, bg);
-        assert_edges_stand_off(name, &c, bg);
-        assert_quiet_edges_stand_off(name, &c);
-        assert_text_reads(name, &c);
+        assert_none(surface_misses(name, &c, bg));
+        assert_none(edge_misses(name, &c, bg));
+        assert_none(text_misses(name, &c));
     }
 }
 

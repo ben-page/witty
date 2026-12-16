@@ -101,14 +101,17 @@ fn solve(bg: Rgb) -> (Roles, bool) {
         None => bg,
         Some(spec) => fitted(l, base, spec.chroma),
     };
-    let mut ls = [base.l; COUNT];
+    // Each role's lightness as painted, which the steps read, and that of
+    // the colour it is stored as, which the gaps are judged on.
+    let (mut ls, mut shown) = ([base.l; COUNT], [base.l; COUNT]);
     // Each role's way from its parent, as placed.
     let mut ways = [1.0; COUNT];
     for spec in &TABLE {
         let i = spec.role as usize;
         let start = cut(spec, place(spec, &ls, dark), &ls, dark, &paint);
         ways[i] = way(spec, start, ls[spec.parent as usize], dark);
-        ls[i] = settle(spec, start, ways[i], &ls, dark, &paint);
+        let settled = settle(spec, start, ways[i], &shown, dark, &paint);
+        (ls[i], shown[i]) = (settled.l, settled.shown);
     }
     let shifted = lift_fills(&mut ls, &paint, dark);
     if shifted {
@@ -127,7 +130,8 @@ fn solve(bg: Rgb) -> (Roles, bool) {
                     if d.abs() > NUDGE { d.signum() } else { away }
                 }
             };
-            ls[i] = settle(spec, ls[i], own, &ls, dark, &paint);
+            let settled = settle(spec, ls[i], own, &shown, dark, &paint);
+            (ls[i], shown[i]) = (settled.l, settled.shown);
         }
     }
     let mut colors = [bg; COUNT];

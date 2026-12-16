@@ -4,9 +4,8 @@ use super::*;
 
 #[test]
 fn chrome_text_is_readable_on_every_fill() {
-    for (name, s) in all_schemes() {
-        assert_text_reads(&name, &chrome_colors(&s));
-    }
+    let misses = |b: &Built| text_misses(&b.name, &b.c);
+    assert_none(EVERY.iter().flat_map(misses));
 }
 
 #[test]
@@ -78,7 +77,7 @@ fn chrome_text_is_readable_on_every_grey_background() {
         ] {
             assert!(same_way(steps), "{name}: states out of order {steps:?}");
         }
-        assert_text_reads(&name, &c);
+        assert_none(text_misses(&name, &c));
     }
 }
 
