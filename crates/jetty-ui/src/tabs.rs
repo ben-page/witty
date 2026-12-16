@@ -54,6 +54,7 @@ use jetty_protocol::{LayoutNode, TabId, TabView, TerminalId, TerminalView};
 use crate::chrome::ChromeColors;
 use crate::command::{Command, WindowFacts, tab_index};
 use crate::context::TabDeco;
+use crate::galley_cache::AtlasState;
 use crate::new_button::NewShortcuts;
 use crate::profiles::ProfileLabel;
 use crate::status::{Marker, marker};
@@ -114,7 +115,8 @@ pub struct TabBarResponse {
 /// labels and widths are recomputed only when the tabs' titles or branch
 /// labels, the font, the pixel density or the longest tab in effect change
 /// ([`TabBarCache::refresh`] compares a cheap key: tab ids, title lengths
-/// and hashes, the font's size, family and pixels per point, and the cap).
+/// and hashes, the font's size, family and pixels per point, and the cap),
+/// or egui starts its font atlas over, as it does when fonts are added.
 /// The rows are refilled every frame (they depend on the bar's width) into
 /// the same buffers.
 #[derive(Default)]
@@ -127,8 +129,13 @@ pub struct TabBarCache {
     order: Vec<usize>,
     /// Per tab: id, title length, hash of the title and branch label.
     key: Vec<(TabId, usize, u64)>,
-    /// Hash of everything besides the titles that a width depends on.
+    /// Hash of everything besides the titles that a width depends on, the
+    /// installed fonts left out (see `atlas`).
     font_key: u64,
+    /// The font atlas of the last frame: a new one may have come with new
+    /// fonts (the system's, for a character the chrome's lack), and then
+    /// every width is measured again.
+    atlas: Option<AtlasState>,
     /// The longest tab in effect (the setting, or the row's width when
     /// narrower; see `cache`'s `prepare`) the titles and labels were last
     /// cut for.

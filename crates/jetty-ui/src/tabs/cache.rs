@@ -12,6 +12,7 @@ use super::{
 };
 use crate::chrome;
 use crate::context::TabDeco;
+use crate::galley_cache::{AtlasState, atlas_was_reset};
 use crate::new_button::{PINNED_W, button_width};
 use crate::tab_drag::Bounds;
 
@@ -179,6 +180,12 @@ impl TabBarCache {
             let w = (full - lead - button_width(ui)).max(1.0);
             (w, w, 0.0)
         };
+        let atlas = AtlasState::of(ui.ctx());
+        if atlas_was_reset(self.atlas.as_ref(), &atlas) {
+            // Other fonts may have come with it: nothing measured holds.
+            self.key.clear();
+        }
+        self.atlas = Some(atlas);
         let measure = measure_font(ui.style());
         let font_key = font_hash(&measure, ui.ctx().pixels_per_point(), model.repo_marker);
         // No tab runs past the row's edge, whatever the setting. In Wrap
@@ -245,7 +252,9 @@ fn tab_key(tab: &TabView, branch: Option<&str>) -> (TabId, usize, u64) {
 }
 
 /// A hash of what every tab's width depends on besides its text: the
-/// font, the pixel density and the room the repo marker reserves.
+/// font, the pixel density and the room the repo marker reserves. What the
+/// installed fonts have is not in it: [`TabBarCache::prepare`] looks at the
+/// font atlas for that.
 fn font_hash(font: &FontId, pixels_per_point: f32, marker: RepoMarker) -> u64 {
     use std::hash::{Hash, Hasher};
     let mut h = std::collections::hash_map::DefaultHasher::new();

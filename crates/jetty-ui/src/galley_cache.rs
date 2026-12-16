@@ -60,7 +60,7 @@ impl AtlasState {
 
 /// Whether egui started its font atlas over since `before` (`None`: nothing
 /// seen yet).
-fn atlas_was_reset(before: Option<&AtlasState>, now: &AtlasState) -> bool {
+pub(crate) fn atlas_was_reset(before: Option<&AtlasState>, now: &AtlasState) -> bool {
     before.is_some_and(|b| !Arc::ptr_eq(&b.marker, &now.marker))
 }
 

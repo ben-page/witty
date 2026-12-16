@@ -1,9 +1,13 @@
-//! The tab bar: its tabs, their close buttons and their context menus.
+//! The tab bar: its tabs, their close buttons and their context menus, and what they do when the
+//! system's fonts arrive.
 
 use std::sync::{Arc, Weak};
 
 use egui::epaint::TextShape;
-use egui::{Event, FullOutput, Galley, Key, PointerButton, Pos2, Rect, Shape, pos2};
+use egui::{
+    Event, FallbackRequest, FontData, FontFamily, FontInsert, FontProvider, FullOutput, Galley,
+    Key, PointerButton, Pos2, Rect, Shape, pos2,
+};
 use jetty_config::TabStyle;
 use jetty_protocol::WireName;
 
@@ -142,4 +146,70 @@ fn a_font_provider_gives_its_first_frames_titles_new_glyphs() {
             is.text()
         );
     }
+}
+
+/// A character the chrome's fonts lack and [`HasIt`]'s has, of another width than the box drawn
+/// for a missing one.
+const FOREIGN: &str = "\u{500}";
+
+/// A font provider with one font, which has [`FOREIGN`].
+struct HasIt;
+
+impl FontProvider for HasIt {
+    fn fonts_for_family(&self, _family: &FontFamily) -> Vec<FontInsert> {
+        Vec::new()
+    }
+
+    fn font_for(&self, _request: &FallbackRequest<'_>) -> Option<FontInsert> {
+        let font =
+            include_bytes!("../../../../jetty-render/testdata/fonts/LiberationMono-Regular.ttf");
+        Some(FontInsert::new(
+            "foreign",
+            FontData::from_static(font),
+            Vec::new(),
+        ))
+    }
+}
+
+/// A title's width and cut are measured in the fonts: one measured before the system's arrived is
+/// measured again in the frame that draws it with them.
+#[test]
+fn a_font_provider_gives_its_first_frame_tabs_new_widths() {
+    let window = |fonts| chrome_app(3, "api", |app| app.system_fonts = fonts);
+    let show = |app: &mut ClientApp| {
+        let mut ws = app.mirror.workspace().cloned().expect("a workspace");
+        ws.tabs[0].title = WireName::cut(FOREIGN.repeat(5));
+        ws.tabs[1].title = WireName::cut(FOREIGN.repeat(80));
+        app.show(ws);
+    };
+    let drawn = |app: &mut ClientApp| {
+        let out = step(app, Vec::new());
+        let titles: Vec<String> = shapes(&out)
+            .into_iter()
+            .filter_map(|s| match s {
+                Shape::Text(t) if t.galley.text().starts_with(FOREIGN) => {
+                    Some(t.galley.text().to_owned())
+                }
+                _ => None,
+            })
+            .collect();
+        assert_eq!(titles.len(), 2, "{titles:?}");
+        assert!(titles[1].ends_with('\u{2026}'), "cut: {titles:?}");
+        (app.windows.tab_rects().to_vec(), titles)
+    };
+    let provider = || SystemFonts::ready_with(Arc::new(HasIt));
+
+    let mut app = window(SystemFonts::none());
+    show(&mut app);
+    let before = drawn(&mut app);
+    app.system_fonts = provider();
+    let arrived = drawn(&mut app);
+    let next = drawn(&mut app);
+
+    let mut started = window(provider());
+    show(&mut started);
+    let want = drawn(&mut started);
+    assert_ne!(before, want, "the font's widths differ from the box's");
+    assert_eq!(next, want, "the frame after the fonts arrived");
+    assert_eq!(arrived, want, "the frame the fonts arrived in");
 }
