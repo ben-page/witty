@@ -8,6 +8,7 @@ use jetty_platform::{ProcessHandle, Signal};
 
 use super::reap::MAX_UNREAPED;
 use super::*;
+use crate::test_support::given;
 use jetty_platform::probe::{COOL_DOWN_START, MAX_STUCK_PROBES, ProbeError};
 
 /// Long enough that a missing message is a bug, not a slow machine.
@@ -82,14 +83,17 @@ fn a_stuck_folder_probe_is_unknown_and_backs_off() {
     let mut p = stuck_provider();
     let gate = p.stall_probes_under(&d);
     assert_eq!(
-        p.resolve(&d),
+        p.resolve(&given(&d)),
         Err(ContextRetry {
             after: BACKOFF_START
         }),
         "a stuck folder is unknown for the back-off; 60 s would mean git was spawned"
     );
     assert_eq!(p.stuck_probes(), 1);
-    assert!(p.resolve(&d).is_err(), "a folder still stuck stays unknown");
+    assert!(
+        p.resolve(&given(&d)).is_err(),
+        "a folder still stuck stays unknown"
+    );
     assert_eq!(
         p.stuck_probes(),
         1,
@@ -134,7 +138,7 @@ fn a_stuck_head_read_keeps_a_cached_folder_unknown() {
     seed_cache(&mut p, &d, &git_dir);
     let gate = p.stall_probes_under(&git_dir);
     assert_eq!(
-        p.resolve(&d),
+        p.resolve(&given(&d)),
         Err(ContextRetry {
             after: BACKOFF_START
         }),
@@ -157,7 +161,7 @@ fn a_stuck_head_read_keeps_a_cached_folder_unknown() {
         "the stuck read ends once its gate opens"
     );
     p.prober.advance_clock(COOL_DOWN_START);
-    match p.resolve(&d) {
+    match p.resolve(&given(&d)) {
         Ok(Some(ContextFact::Git(g))) => assert_eq!(g.branch, Branch::Named("main".to_owned())),
         other => panic!("expected the cached folder's context, got {other:?}"),
     }
@@ -170,7 +174,7 @@ fn a_cache_hit_that_needs_no_git_resets_its_folders_back_off() {
     seed_cache(&mut p, &d, &git_dir);
     let stalled = |p: &mut GitProvider| {
         let gate = p.stall_probes_under(&git_dir);
-        let r = p.resolve(&d);
+        let r = p.resolve(&given(&d));
         drop(gate);
         assert!(
             p.settle_probes(WAIT),
@@ -184,7 +188,7 @@ fn a_cache_hit_that_needs_no_git_resets_its_folders_back_off() {
     });
     assert_eq!(stalled(&mut p), first);
     assert!(
-        matches!(p.resolve(&d), Ok(Some(_))),
+        matches!(p.resolve(&given(&d)), Ok(Some(_))),
         "the cache answers once the read returns"
     );
     assert_eq!(
@@ -224,9 +228,9 @@ fn a_full_prober_does_not_grow_a_healthy_folders_back_off() {
     let retry = Err(ContextRetry {
         after: BACKOFF_START,
     });
-    assert_eq!(p.resolve(&d), retry, "refused: the prober is full");
+    assert_eq!(p.resolve(&given(&d)), retry, "refused: the prober is full");
     assert_eq!(
-        p.resolve(&d),
+        p.resolve(&given(&d)),
         retry,
         "a second refusal asks at the start value, not at double"
     );
@@ -240,7 +244,7 @@ fn a_full_prober_does_not_grow_a_healthy_folders_back_off() {
     while p.stuck_probes() >= MAX_STUCK_PROBES && Instant::now() < deadline {
         p.settle_probes(Duration::from_millis(10));
     }
-    match p.resolve(&d) {
+    match p.resolve(&given(&d)) {
         Ok(Some(ContextFact::Git(g))) => assert_eq!(g.branch, Branch::Named("main".to_owned())),
         other => panic!("expected the folder's context below the cap, got {other:?}"),
     }
@@ -316,7 +320,7 @@ fn a_stuck_spawn_is_unknown_and_holds_spawning() {
     let (mut p, clock) = fake_provider(&git);
     let gate = p.stall_probes_under(&git.program);
     assert_eq!(
-        p.resolve(&git.folder),
+        p.resolve(&given(&git.folder)),
         Err(ContextRetry {
             after: BACKOFF_START
         }),
@@ -324,7 +328,7 @@ fn a_stuck_spawn_is_unknown_and_holds_spawning() {
     );
     assert_eq!(p.stuck_probes(), 1, "the spawn is the stuck probe");
     assert!(!git.marker.exists(), "git ran past the stalled spawn");
-    assert!(p.resolve(&git.folder).is_err(), "spawning is held");
+    assert!(p.resolve(&given(&git.folder)).is_err(), "spawning is held");
     assert_eq!(p.stuck_probes(), 1, "a held spawn is not tried again");
     drop(gate);
     assert!(
@@ -335,7 +339,7 @@ fn a_stuck_spawn_is_unknown_and_holds_spawning() {
         u64::try_from(BACKOFF_START.as_millis()).expect("ms") + 1,
         Ordering::SeqCst,
     );
-    match p.resolve(&git.folder) {
+    match p.resolve(&given(&git.folder)) {
         Ok(Some(ContextFact::Git(g))) => assert_eq!(g.branch, Branch::Named("main".to_owned())),
         other => panic!("expected the folder's context after the hold, got {other:?}"),
     }
@@ -356,7 +360,7 @@ fn at_the_reaper_cap_git_is_not_started() {
             pidfd
         })
         .collect();
-    let r = p.resolve(&git.folder);
+    let r = p.resolve(&given(&git.folder));
     for h in &handles {
         h.send_signal(Signal::Kill).expect("kill sleep");
     }
@@ -389,7 +393,7 @@ fn an_untrusted_walk_misses_without_reading_head() {
         },
     );
     let gate = p.stall_probes_under(&old_git_dir);
-    let r = p.resolve(&git.folder);
+    let r = p.resolve(&given(&git.folder));
     drop(gate);
     assert_eq!(
         p.stuck_probes(),

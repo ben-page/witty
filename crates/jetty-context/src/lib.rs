@@ -14,6 +14,8 @@
 
 mod git;
 mod host;
+#[cfg(test)]
+mod test_support;
 
 /// The name of the prober thread each context prober starts (15 bytes at most: Linux cuts a longer name).
 pub(crate) const PROBE_THREAD: &str = "jetty-ctx-probe";

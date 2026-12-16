@@ -3,6 +3,7 @@ use super::support::{
     touch,
 };
 use crate::host::{Host, HostConfig, Job, MAX_INTERVAL, MIN_REFRESH, Msg};
+use crate::test_support::given;
 use jetty_core::ContextKey;
 use std::time::{Duration, Instant};
 
@@ -15,7 +16,7 @@ fn refreshes_are_coalesced_to_one_per_interval() {
     }
     .start();
     rig.host
-        .locate(ContextKey::Terminal(term(1)), "/f/a".to_owned());
+        .locate(ContextKey::Terminal(term(1)), given("/f/a"));
     assert_eq!(rig.call(), "/f/a");
     rig.answer();
     rig.no_call(); // longer than refresh_min: the next refresh may run at once
@@ -57,7 +58,7 @@ fn a_locate_and_refresh_in_one_drain_resolve_once_then_trail() {
         fast_poll(),
     );
     let mut jobs = Vec::new();
-    let locate = Msg::Locate(ContextKey::Terminal(term(1)), "/f/a".to_owned());
+    let locate = Msg::Locate(ContextKey::Terminal(term(1)), given("/f/a"));
     host.apply(locate, now, &mut jobs);
     host.apply(Msg::Refresh(term(1)), now, &mut jobs);
     assert!(jobs == [Job::Terminal(term(1))]);

@@ -7,13 +7,14 @@ use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
 use jetty_core::{
-    ContextKey, ContextService, ContextSink, ContextSpawner, TerminalContext, TerminalId,
+    ContextAnswer, ContextFolder, ContextKey, ContextService, ContextSink, ContextSpawner,
+    TerminalContext, TerminalId,
 };
 
 /// One call the router made on the context service.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Call {
-    /// `locate(key, cwd)`.
+    /// `locate(key, folder)`, the folder by its logical path.
     Locate(ContextKey, String),
     /// `refresh(terminal)`.
     Refresh(TerminalId),
@@ -75,14 +76,11 @@ impl FakeMap {
         self.0.lock().expect("fake map").insert(cwd.to_owned(), ctx);
     }
 
-    /// The context mapped to `cwd` (the default when unmapped).
-    fn get(&self, cwd: &str) -> TerminalContext {
-        self.0
-            .lock()
-            .expect("fake map")
-            .get(cwd)
-            .cloned()
-            .unwrap_or_default()
+    /// The answer for `key` in `folder`: the context mapped to its logical path (the default when unmapped).
+    fn answer(&self, key: ContextKey, folder: ContextFolder) -> ContextAnswer {
+        let map = self.0.lock().expect("fake map");
+        let ctx = map.get(&folder.logical).cloned().unwrap_or_default();
+        ContextAnswer { key, folder, ctx }
     }
 }
 
@@ -94,7 +92,7 @@ pub struct FakeGate(Arc<Mutex<GateState>>);
 
 struct GateState {
     open: bool,
-    held: Vec<(ContextKey, TerminalContext)>,
+    held: Vec<ContextAnswer>,
     sink: Option<Arc<dyn ContextSink>>,
 }
 
@@ -120,24 +118,24 @@ impl FakeGate {
             (std::mem::take(&mut g.held), g.sink.clone())
         };
         if let Some(sink) = sink {
-            for (key, ctx) in held {
-                sink.context(key, ctx);
+            for answer in held {
+                sink.context(answer);
             }
         }
     }
 
     /// Sends a terminal's answer now, or holds it while closed.
-    fn answer(&self, key: ContextKey, ctx: TerminalContext) {
+    fn answer(&self, answer: ContextAnswer) {
         let sink = {
             let mut g = self.0.lock().expect("fake gate");
             if !g.open {
-                g.held.push((key, ctx));
+                g.held.push(answer);
                 return;
             }
             g.sink.clone()
         };
         if let Some(sink) = sink {
-            sink.context(key, ctx);
+            sink.context(answer);
         }
     }
 }
@@ -210,40 +208,40 @@ struct FakeService {
     gate_probes: bool,
     sink: Arc<dyn ContextSink>,
     /// Each terminal's last located folder.
-    located: Mutex<HashMap<TerminalId, String>>,
+    located: Mutex<HashMap<TerminalId, ContextFolder>>,
 }
 
 impl ContextService for FakeService {
-    fn locate(&self, key: ContextKey, cwd: String) {
-        self.log.push(Call::Locate(key, cwd.clone()));
+    fn locate(&self, key: ContextKey, folder: ContextFolder) {
+        self.log.push(Call::Locate(key, folder.logical.clone()));
         match key {
             ContextKey::Probe(_) if !self.answer_probes => return,
             ContextKey::Terminal(t) => {
                 self.located
                     .lock()
                     .expect("fake located")
-                    .insert(t, cwd.clone());
+                    .insert(t, folder.clone());
             }
             ContextKey::Probe(_) if !self.gate_probes => {
-                self.sink.context(key, self.map.get(&cwd));
+                self.sink.context(self.map.answer(key, folder));
                 return;
             }
             ContextKey::Probe(_) => {}
         }
-        self.gate.answer(key, self.map.get(&cwd));
+        self.gate.answer(self.map.answer(key, folder));
     }
 
     fn refresh(&self, terminal: TerminalId) {
         self.log.push(Call::Refresh(terminal));
-        let cwd = self
+        let folder = self
             .located
             .lock()
             .expect("fake located")
             .get(&terminal)
             .cloned();
-        if let Some(cwd) = cwd {
+        if let Some(folder) = folder {
             self.gate
-                .answer(ContextKey::Terminal(terminal), self.map.get(&cwd));
+                .answer(self.map.answer(ContextKey::Terminal(terminal), folder));
         }
     }
 

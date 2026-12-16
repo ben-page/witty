@@ -7,7 +7,8 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use jetty_core::{
-    ContextKey, ContextService, ContextSink, ContextSpawner, TerminalId, WindowId, WorkspaceId,
+    ContextFolder, ContextKey, ContextService, ContextSink, ContextSpawner, TerminalId, WindowId,
+    WorkspaceId,
 };
 use jetty_protocol::{
     AttachTo, ClientMsg, ClientPrefs, LaunchCwd, LaunchPlace, LaunchSpec, ServerMsg,
@@ -29,8 +30,9 @@ impl ContextSpawner for Lookups {
 }
 
 impl ContextService for Lookups {
-    fn locate(&self, key: ContextKey, cwd: String) {
-        self.0.lock().expect("lookups").push((key, cwd));
+    fn locate(&self, key: ContextKey, folder: ContextFolder) {
+        let asked = (key, folder.logical);
+        self.0.lock().expect("lookups").push(asked);
     }
     fn refresh(&self, _terminal: TerminalId) {}
     fn forget(&self, _terminal: TerminalId) {}

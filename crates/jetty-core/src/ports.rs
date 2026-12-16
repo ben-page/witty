@@ -5,7 +5,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use crate::agent::{AdapterId, AgentEvent, ForegroundProcess};
 use crate::client_state::ClientState;
-use crate::context::{ContextFact, ContextKey, TerminalContext};
+use crate::context::{ContextAnswer, ContextFact, ContextFolder, ContextKey};
 use crate::ids::TerminalId;
 use crate::saved::SavedLayout;
 use crate::session::SessionRecord;
@@ -203,12 +203,12 @@ pub trait ContextProvider: Send {
     /// Stable id of the provider, such as `"git"`.
     fn id(&self) -> &'static str;
 
-    /// The context of the absolute folder `cwd`. There are three outcomes:
+    /// The context of `folder`, whose paths are absolute. There are three outcomes:
     ///
     /// - `Ok(Some(fact))`: the folder has this context.
     /// - `Ok(None)`: the provider looked and the folder has none (not a repository, gone, not absolute).
-    /// - `Err(retry)`: the provider could not tell (its tool failed, timed out or is backing off). The host keeps
-    ///   what it last sent and asks again after `retry.after`.
+    /// - `Err(retry)`: the provider could not tell (its tool failed, timed out or is backing off). The host asks
+    ///   again after `retry.after`; until then what it last sent for this folder stands.
     ///
     /// Called only on the context host's thread. It never panics on any input. A provider blocks only within
     /// bounds: its child process has a timeout, and its spawn and every filesystem call it makes have a deadline,
@@ -218,7 +218,7 @@ pub trait ContextProvider: Send {
     ///
     /// # Errors
     /// Returns [`ContextRetry`] when the answer is unknown.
-    fn resolve(&mut self, cwd: &str) -> Result<Option<ContextFact>, ContextRetry>;
+    fn resolve(&mut self, folder: &ContextFolder) -> Result<Option<ContextFact>, ContextRetry>;
 
     /// Absolute files whose modification time changing means `fact` may be stale. Each lies in a canonical folder
     /// (every symlink on the way to it resolved): the host's check of a file that does not answer refuses every file
@@ -232,19 +232,27 @@ pub trait ContextProvider: Send {
 /// Receives resolved contexts.
 ///
 /// Called on the context host's thread; it must not block. An answer can arrive for a terminal already
-/// passed to [`ContextService::forget`]; the implementation must drop it.
+/// passed to [`ContextService::forget`]; the implementation must drop it. One can also arrive for a folder the
+/// terminal has left since: the answer names its folder.
 pub trait ContextSink: Send + Sync {
-    /// The context now known for `key`.
-    fn context(&self, key: ContextKey, ctx: TerminalContext);
+    /// Takes one answer: the context now known for `answer.key`, and the folder it is for.
+    fn context(&self, answer: ContextAnswer);
 }
 
 /// Resolves contexts off the caller's thread. Every method returns at once and answers arrive through the
 /// [`ContextSink`].
 pub trait ContextService: Send {
-    /// Looks up the context of absolute folder `cwd` for `key`.
-    fn locate(&self, key: ContextKey, cwd: String);
+    /// Looks up the context of `folder`, whose paths are absolute, for `key`.
+    ///
+    /// A probe gets one answer; an unknown lookup is answered with the empty context. A terminal gets an answer when
+    /// its context or its folder (either path) is not the one last answered, so a move to a folder with an equal
+    /// context is answered too. While the lookup is unknown, a terminal that moved gets the empty context once, and
+    /// one never answered gets nothing. A terminal's later requests replace its earlier ones: of several folders
+    /// asked for in a row, only the last is sure of an answer.
+    fn locate(&self, key: ContextKey, folder: ContextFolder);
 
-    /// Looks the terminal's folder up again, as its context may have changed.
+    /// Looks the terminal's last located folder up again, as its context may have changed. An equal context gets no
+    /// answer.
     fn refresh(&self, terminal: TerminalId);
 
     /// Drops everything held for a closed terminal: no later answer is computed for it.

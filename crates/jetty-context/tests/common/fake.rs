@@ -6,7 +6,7 @@ use std::time::Duration;
 use jetty_context::GitProvider;
 use jetty_core::{Branch, ContextFact, ContextProvider, ContextRetry};
 
-use super::canon;
+use super::{canon, given};
 
 /// A folder `root` holding a git dir `root/.git` whose `HEAD` is `head`.
 pub fn fake_repo(tmp: &Path, name: &str, head: &str) -> (String, String) {
@@ -24,7 +24,7 @@ pub fn discovery(root: &str, git_dir: &str) -> String {
 }
 
 pub fn branch(p: &mut GitProvider, cwd: &str) -> Branch {
-    match p.resolve(cwd) {
+    match p.resolve(&given(cwd)) {
         Ok(Some(ContextFact::Git(g))) => g.branch,
         other => panic!("no git context for {cwd}: {other:?}"),
     }

@@ -12,7 +12,7 @@
 use std::any::Any;
 use std::panic::{self, AssertUnwindSafe};
 
-use jetty_core::{AgentEvent, ContextKey, TerminalId, WindowId};
+use jetty_core::{AgentEvent, ContextAnswer, ContextKey, TerminalId, WindowId};
 use jetty_protocol::{ClientMsg, ServerMsg};
 
 use super::{Router, RouterMsg};
@@ -43,7 +43,10 @@ pub(super) struct Blame {
 pub(super) fn blamed(msg: &RouterMsg) -> Option<Blame> {
     let (term, what, event, window) = match msg {
         RouterMsg::TermEvents(t) => (*t, "terminal events", true, None),
-        RouterMsg::Context(ContextKey::Terminal(t), _) => (*t, "context answer", true, None),
+        RouterMsg::Context(ContextAnswer {
+            key: ContextKey::Terminal(t),
+            ..
+        }) => (*t, "context answer", true, None),
         RouterMsg::Agent(ev) => (agent_terminal(ev)?, "agent event", true, None),
         RouterMsg::FromClient(w, m) => (
             command_terminal(m)?,
@@ -57,7 +60,10 @@ pub(super) fn blamed(msg: &RouterMsg) -> Option<Blame> {
         // idempotent.
         RouterMsg::TermPanicked(t, _) => (*t, "panic report", true, None),
         RouterMsg::TermExited(..)
-        | RouterMsg::Context(ContextKey::Probe(_), _)
+        | RouterMsg::Context(ContextAnswer {
+            key: ContextKey::Probe(_),
+            ..
+        })
         | RouterMsg::Attach(_)
         | RouterMsg::ClientGone(_)
         | RouterMsg::HelperEnded(..)

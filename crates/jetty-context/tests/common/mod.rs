@@ -13,6 +13,12 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 use jetty_context::GitConfig;
+use jetty_core::ContextFolder;
+
+/// The folder at `path`, its canonical path not known.
+pub fn given(path: &str) -> ContextFolder {
+    ContextFolder::as_given(path.to_owned())
+}
 
 /// The test process's environment without any `GIT_*` variable.
 pub fn clean_env() -> Vec<(OsString, OsString)> {

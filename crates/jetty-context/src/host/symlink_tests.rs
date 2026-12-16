@@ -8,6 +8,7 @@ use jetty_core::ContextProvider;
 
 use super::guard_tests::{MISSING_GIT, Quiet, WAIT, host_config, stuck_provider};
 use super::{Host, probe_modified};
+use crate::test_support::given;
 use jetty_platform::probe::ProbeError;
 use jetty_platform::probe::test_support::guard_over;
 
@@ -39,7 +40,7 @@ fn a_stuck_folder_reached_through_a_symlink_leaves_the_other_mounts_alone() {
     let mut provider = stuck_provider(guard.clone());
     let gate = provider.stall_probes_under(&link);
     assert!(
-        provider.resolve(&cwd).is_err(),
+        provider.resolve(&given(&cwd)).is_err(),
         "the stuck folder is unknown"
     );
     assert_eq!(provider.stuck_probes(), 1);
@@ -65,7 +66,10 @@ fn a_stalled_spawn_of_an_absolute_program_takes_no_mount() {
     let guard = guard_over(&["/"]);
     let mut provider = stuck_provider(guard.clone());
     let gate = provider.stall_probes_under(MISSING_GIT);
-    assert!(provider.resolve(&d).is_err(), "a stalled spawn is unknown");
+    assert!(
+        provider.resolve(&given(&d)).is_err(),
+        "a stalled spawn is unknown"
+    );
     assert_eq!(provider.stuck_probes(), 1, "the spawn is stuck");
     let mut host = bare_host(guard);
 

@@ -5,11 +5,12 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use jetty_core::{ContextKey, ContextProvider, ContextSink, TerminalContext};
+use jetty_core::{ContextAnswer, ContextProvider, ContextSink};
 use jetty_platform::NoMountTable;
 
 use super::{Host, HostConfig, HostSpawner, probe_modified};
 use crate::git::{GitConfig, GitProvider};
+use crate::test_support::given;
 use jetty_platform::probe::test_support::test_clock;
 use jetty_platform::probe::{ProbeError, ProbeGuard};
 
@@ -23,7 +24,7 @@ pub(super) const WAIT: Duration = Duration::from_secs(5);
 pub(super) struct Quiet;
 
 impl ContextSink for Quiet {
-    fn context(&self, _: ContextKey, _: TerminalContext) {}
+    fn context(&self, _: ContextAnswer) {}
 }
 
 /// A guard over no mounts, on a clock the test sets.
@@ -53,7 +54,10 @@ pub(super) fn host_config() -> HostConfig {
 /// Stalls `provider` in `d` and resolves it: the guard then holds one stuck call, on `d`.
 fn stall_in_provider(provider: &mut GitProvider, d: &str) -> crossbeam_channel::Sender<()> {
     let gate = provider.stall_probes_under(d);
-    assert!(provider.resolve(d).is_err(), "a stuck folder is unknown");
+    assert!(
+        provider.resolve(&given(d)).is_err(),
+        "a stuck folder is unknown"
+    );
     assert_eq!(provider.stuck_probes(), 1);
     gate
 }

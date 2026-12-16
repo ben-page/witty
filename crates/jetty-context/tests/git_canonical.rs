@@ -7,13 +7,13 @@ mod common;
 
 use std::os::unix::fs::symlink;
 
-use common::{canon, git, repo_with_commit};
+use common::{canon, git, given, repo_with_commit};
 use jetty_context::GitProvider;
 use jetty_core::{ContextFact, ContextProvider};
 
 /// Resolves `cwd` and gives the repo id and the watched files.
 fn repo_and_watch(p: &mut GitProvider, cwd: &str) -> (String, Vec<String>) {
-    let fact = match p.resolve(cwd) {
+    let fact = match p.resolve(&given(cwd)) {
         Ok(Some(fact)) => fact,
         other => panic!("no context for {cwd}: {other:?}"),
     };

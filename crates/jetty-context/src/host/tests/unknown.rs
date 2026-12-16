@@ -1,10 +1,13 @@
 use super::support::{
-    ChannelSink, SOON, Setup, ctx, fact, fast_poll, provider, quiet_sink, retry, temp_file, term,
-    touch,
+    ChannelSink, SOON, Setup, answer_for, ctx, fact, fast_poll, provider, quiet_sink, retry,
+    temp_file, term, touch,
 };
 use crate::host::{Host, HostConfig, Resolved};
+use crate::test_support::given;
 use crossbeam_channel::{TryRecvError, unbounded};
-use jetty_core::{ContextFact, ContextKey, ContextProvider, ContextRetry, TerminalContext};
+use jetty_core::{
+    ContextFact, ContextFolder, ContextKey, ContextProvider, ContextRetry, TerminalContext,
+};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -18,7 +21,7 @@ fn unknown_on_first_lookup_sends_nothing_then_the_fact() {
     .start();
     rig.set_unknown("a", Some(SOON));
     let t = ContextKey::Terminal(term(1));
-    rig.host.locate(t, "/f/a".to_owned());
+    rig.host.locate(t, given("/f/a"));
     assert_eq!(rig.call(), "/f/a");
     let start = std::time::Instant::now();
     rig.set_unknown("a", None);
@@ -42,7 +45,7 @@ fn unknown_keeps_the_last_context_and_its_watches() {
     }
     .start();
     let t = ContextKey::Terminal(term(1));
-    rig.host.locate(t, "/f/a".to_owned());
+    rig.host.locate(t, given("/f/a"));
     assert_eq!(rig.call(), "/f/a");
     assert_eq!(rig.answer(), (t, ctx("a")));
 
@@ -76,14 +79,14 @@ fn an_unknown_after_a_cd_clears_the_old_context() {
     }
     .start();
     let t = ContextKey::Terminal(term(1));
-    rig.host.locate(t, "/f/a".to_owned());
+    rig.host.locate(t, given("/f/a"));
     assert_eq!(rig.call(), "/f/a");
     assert_eq!(rig.answer(), (t, ctx("a")));
 
     // The shell moves to `b`, whose lookup is unknown: `a`'s context no longer describes the
     // terminal, so the empty context is sent once.
     rig.set_unknown("b", Some(Duration::from_millis(1500)));
-    rig.host.locate(t, "/f/b".to_owned());
+    rig.host.locate(t, given("/f/b"));
     assert_eq!(rig.call(), "/f/b");
     assert_eq!(rig.answer(), (t, TerminalContext::default()));
 
@@ -101,6 +104,30 @@ fn an_unknown_after_a_cd_clears_the_old_context() {
 }
 
 #[test]
+fn an_unknown_folder_after_an_empty_context_is_still_answered() {
+    let rig = Setup {
+        cfg: Some(fast_poll()),
+        ..Setup::default()
+    }
+    .start();
+    let t = ContextKey::Terminal(term(1));
+    rig.host.locate(t, given("/f/a"));
+    assert_eq!(rig.call(), "/f/a");
+    let empty = TerminalContext::default();
+    assert_eq!(rig.whole_answer(), answer_for(t, "a", empty.clone()));
+
+    rig.set_unknown("b", Some(SOON));
+    rig.host.locate(t, given("/f/b"));
+    assert_eq!(rig.call(), "/f/b");
+    assert_eq!(rig.whole_answer(), answer_for(t, "b", empty));
+    // A third retry starts once the first two are handled: they sent nothing more.
+    for _ in 0..3 {
+        assert_eq!(rig.call(), "/f/b");
+    }
+    assert_eq!(rig.sent.try_recv(), Err(TryRecvError::Empty));
+}
+
+#[test]
 fn a_new_folder_or_forget_cancels_the_retry() {
     let rig = Setup {
         folders: vec!["a", "b"],
@@ -110,15 +137,15 @@ fn a_new_folder_or_forget_cancels_the_retry() {
     .start();
     rig.set_unknown("a", Some(SOON));
     let t = ContextKey::Terminal(term(1));
-    rig.host.locate(t, "/f/a".to_owned());
+    rig.host.locate(t, given("/f/a"));
     assert_eq!(rig.call(), "/f/a");
-    rig.host.locate(t, "/f/b".to_owned());
+    rig.host.locate(t, given("/f/b"));
     assert_eq!(rig.call(), "/f/b");
     assert_eq!(rig.answer(), (t, ctx("b")));
     rig.no_call(); // longer than the retry would have waited
 
     let u = ContextKey::Terminal(term(2));
-    rig.host.locate(u, "/f/a".to_owned());
+    rig.host.locate(u, given("/f/a"));
     assert_eq!(rig.call(), "/f/a");
     rig.host.forget(term(2));
     rig.barrier(1);
@@ -134,7 +161,7 @@ fn an_unknown_probe_is_answered_empty_once() {
     }
     .start();
     rig.set_unknown("a", Some(SOON));
-    rig.host.locate(ContextKey::Probe(3), "/f/a".to_owned());
+    rig.host.locate(ContextKey::Probe(3), given("/f/a"));
     assert_eq!(rig.call(), "/f/a");
     assert_eq!(
         rig.answer(),
@@ -154,7 +181,7 @@ fn unknown_forever_retries_no_faster_than_refresh_min() {
     .start();
     rig.set_unknown("a", Some(Duration::ZERO));
     rig.host
-        .locate(ContextKey::Terminal(term(1)), "/f/a".to_owned());
+        .locate(ContextKey::Terminal(term(1)), given("/f/a"));
     let end = std::time::Instant::now() + Duration::from_millis(700);
     let mut calls = 0;
     while let Some(left) = end.checked_duration_since(std::time::Instant::now()) {
@@ -177,7 +204,7 @@ fn a_refresh_while_a_retry_is_owed_gives_one_resolve() {
     .start();
     rig.set_unknown("a", Some(Duration::from_millis(400)));
     rig.host
-        .locate(ContextKey::Terminal(term(1)), "/f/a".to_owned());
+        .locate(ContextKey::Terminal(term(1)), given("/f/a"));
     assert_eq!(rig.call(), "/f/a");
     for _ in 0..5 {
         rig.host.refresh(term(1));
@@ -201,11 +228,11 @@ fn two_terminals_in_one_folder_share_each_retry() {
     .start();
     rig.set_unknown("a", Some(SOON));
     // A probe holds the host at the gate so both locates are one drain.
-    rig.host.locate(ContextKey::Probe(1), "/f/x".to_owned());
+    rig.host.locate(ContextKey::Probe(1), given("/f/x"));
     assert_eq!(rig.call(), "/f/x");
     for n in 1..=2 {
         rig.host
-            .locate(ContextKey::Terminal(term(n)), "/f/a".to_owned());
+            .locate(ContextKey::Terminal(term(n)), given("/f/a"));
     }
     drop(rig.gate.take());
     rig.answer(); // the probe
@@ -226,7 +253,7 @@ impl ContextProvider for Unsure {
         "unsure"
     }
 
-    fn resolve(&mut self, _: &str) -> Result<Option<ContextFact>, ContextRetry> {
+    fn resolve(&mut self, _: &ContextFolder) -> Result<Option<ContextFact>, ContextRetry> {
         Err(ContextRetry { after: SOON })
     }
 
@@ -245,7 +272,7 @@ fn terminals_resolved_together_get_one_retry_deadline() {
     );
     let mut jobs = Vec::new();
     for n in 1..=3 {
-        let msg = crate::host::Msg::Locate(ContextKey::Terminal(term(n)), "/f/a".to_owned());
+        let msg = crate::host::Msg::Locate(ContextKey::Terminal(term(n)), given("/f/a"));
         host.apply(msg, std::time::Instant::now(), &mut jobs);
     }
     host.resolve_all(jobs);
@@ -263,7 +290,7 @@ fn with_several_providers_one_unknown_makes_the_answer_unknown_and_the_earliest_
     ];
     let mut host = Host::new(providers, quiet_sink(), HostConfig::default());
     let before = Instant::now();
-    let Resolved::Unknown(Some(at)) = host.resolve("/f/a") else {
+    let Resolved::Unknown(Some(at)) = host.resolve(&given("/f/a")) else {
         panic!("one unknown provider must make the answer unknown");
     };
     assert!(

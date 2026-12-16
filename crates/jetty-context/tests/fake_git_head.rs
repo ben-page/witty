@@ -4,7 +4,7 @@
 mod common;
 
 use common::fake::{discovery, fake_repo};
-use common::{FakeClock, config, install_script};
+use common::{FakeClock, config, given, install_script};
 use jetty_context::GitProvider;
 use jetty_core::{Branch, ContextFact, ContextProvider, ContextRetry};
 use std::path::Path;
@@ -24,7 +24,7 @@ fn a_git_dir_with_a_newline_claims_no_other_repository() {
         &format!("printf '%s\\n' '{dir}' '{dir}' false true '{root}'"),
     );
     let mut p = GitProvider::with_config(config(&program, &FakeClock::new()));
-    let got = p.resolve(&root);
+    let got = p.resolve(&given(&root));
     assert!(got.is_err(), "a wrong repository was accepted: {got:?}");
 }
 
@@ -34,7 +34,7 @@ fn resolve_within(mut p: GitProvider, cwd: &str) -> Result<Option<ContextFact>, 
     let (tx, rx) = std::sync::mpsc::channel();
     let cwd = cwd.to_owned();
     std::thread::spawn(move || {
-        let _ = tx.send(p.resolve(&cwd));
+        let _ = tx.send(p.resolve(&given(&cwd)));
     });
     rx.recv_timeout(Duration::from_secs(10))
         .expect("resolve blocked")

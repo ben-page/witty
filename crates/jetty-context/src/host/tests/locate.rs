@@ -1,12 +1,14 @@
 use super::support::{
-    ChannelSink, PROBE_DEADLINE, QUIET, Setup, WAIT, ctx, fast_poll, temp_file, term, touch,
+    ChannelSink, PROBE_DEADLINE, QUIET, Setup, WAIT, answer_for, ctx, fact, fast_poll, provider,
+    temp_file, term, touch,
 };
-use crate::host::{HostConfig, HostSpawner};
+use crate::host::{Host, HostConfig, HostSpawner, Msg};
+use crate::test_support::given;
 use crossbeam_channel::{RecvTimeoutError, unbounded};
-use jetty_core::{ContextKey, ContextSpawner, TerminalContext};
+use jetty_core::{ContextFolder, ContextKey, ContextSpawner, TerminalContext};
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 #[test]
 fn host_config_defaults_to_the_plan_values() {
@@ -24,7 +26,7 @@ fn locate_reports_the_providers_fact() {
     }
     .start();
     rig.host
-        .locate(ContextKey::Terminal(term(1)), "/f/a".to_owned());
+        .locate(ContextKey::Terminal(term(1)), given("/f/a"));
     assert_eq!(rig.call(), "/f/a");
     assert_eq!(rig.answer(), (ContextKey::Terminal(term(1)), ctx("a")));
 }
@@ -41,12 +43,13 @@ fn locate_for_a_probe_is_answered_once_and_not_tracked() {
         ..Setup::default()
     }
     .start();
-    rig.host.locate(ContextKey::Probe(7), "/f/p".to_owned());
+    rig.host.locate(ContextKey::Probe(7), given("/f/p"));
     assert_eq!(rig.call(), "/f/p");
-    assert_eq!(rig.answer(), (ContextKey::Probe(7), ctx("p")));
+    let probe = ContextKey::Probe(7);
+    assert_eq!(rig.whole_answer(), answer_for(probe, "p", ctx("p")));
     // A tracked terminal elsewhere keeps the poll running.
     rig.host
-        .locate(ContextKey::Terminal(term(1)), "/f/t".to_owned());
+        .locate(ContextKey::Terminal(term(1)), given("/f/t"));
     assert_eq!(rig.call(), "/f/t");
     assert_eq!(rig.answer(), (ContextKey::Terminal(term(1)), ctx("t")));
 
@@ -59,6 +62,60 @@ fn locate_for_a_probe_is_answered_once_and_not_tracked() {
 }
 
 #[test]
+fn a_cd_inside_a_repo_is_answered_though_the_context_is_equal() {
+    let rig = Setup {
+        folders: vec!["a"],
+        ..Setup::default()
+    }
+    .start();
+    rig.share_fact("a", "b");
+    let t = ContextKey::Terminal(term(1));
+    rig.host.locate(t, given("/f/a"));
+    assert_eq!(rig.call(), "/f/a");
+    assert_eq!(rig.whole_answer(), answer_for(t, "a", ctx("a")));
+    rig.host.locate(t, given("/f/b"));
+    assert_eq!(rig.call(), "/f/b");
+    assert_eq!(rig.whole_answer(), answer_for(t, "b", ctx("a")));
+
+    rig.host.locate(t, given("/f/b"));
+    assert_eq!(rig.call(), "/f/b");
+    rig.barrier(1); // its answer is the next one: the same folder and context are not sent again
+}
+
+#[test]
+fn a_logical_folder_that_leads_elsewhere_is_answered() {
+    let rig = Setup {
+        folders: vec!["a"],
+        ..Setup::default()
+    }
+    .start();
+    let t = ContextKey::Terminal(term(1));
+    for canonical in [None, Some("/x"), Some("/y")] {
+        let folder = ContextFolder {
+            canonical: canonical.map(str::to_owned),
+            ..given("/f/a")
+        };
+        rig.host.locate(t, folder.clone());
+        assert_eq!(rig.whole_answer().folder, folder);
+    }
+}
+
+#[test]
+fn two_moves_in_one_drain_are_answered_for_the_last() {
+    let (tx, rx) = unbounded();
+    let providers = vec![provider(Ok(Some(fact("r"))))];
+    let mut host = Host::new(providers, Arc::new(ChannelSink(tx)), HostConfig::default());
+    let t = ContextKey::Terminal(term(1));
+    let mut jobs = Vec::new();
+    for folder in ["/f/a", "/f/b"] {
+        host.apply(Msg::Locate(t, given(folder)), Instant::now(), &mut jobs);
+    }
+    host.resolve_all(jobs);
+    let sent: Vec<_> = rx.try_iter().collect();
+    assert_eq!(sent, [answer_for(t, "b", ctx("r"))]);
+}
+
+#[test]
 fn same_folder_burst_resolves_once() {
     let mut rig = Setup {
         folders: vec!["w"],
@@ -67,11 +124,11 @@ fn same_folder_burst_resolves_once() {
     }
     .start();
     rig.host
-        .locate(ContextKey::Terminal(term(0)), "/f/w".to_owned());
+        .locate(ContextKey::Terminal(term(0)), given("/f/w"));
     assert_eq!(rig.call(), "/f/w"); // held at the gate
     for n in 1..=30 {
         rig.host
-            .locate(ContextKey::Terminal(term(n)), "/f/w".to_owned());
+            .locate(ContextKey::Terminal(term(n)), given("/f/w"));
     }
     drop(rig.gate.take()); // release every resolve
     let mut answered = Vec::new();
@@ -101,7 +158,7 @@ fn resolves_never_overlap() {
     .start();
     for (n, name) in (1..).zip(names) {
         rig.host
-            .locate(ContextKey::Terminal(term(n)), format!("/f/{name}"));
+            .locate(ContextKey::Terminal(term(n)), given(&format!("/f/{name}")));
     }
     rig.call(); // the first resolve, held at the gate
     rig.no_call(); // no second one starts meanwhile
@@ -127,11 +184,11 @@ fn a_stuck_folder_does_not_stop_other_terminals() {
     let (tx, rx) = unbounded();
     let host = Box::new(HostSpawner::new(vec![Box::new(git)], HostConfig::default()))
         .start(Arc::new(ChannelSink(tx)));
-    host.locate(ContextKey::Terminal(term(1)), d1);
-    host.locate(ContextKey::Terminal(term(2)), missing);
-    let (key, got) = rx.recv_timeout(WAIT).expect("the second terminal's answer");
-    assert_eq!(key, ContextKey::Terminal(term(2)));
-    assert_eq!(got, TerminalContext::default());
+    host.locate(ContextKey::Terminal(term(1)), given(&d1));
+    host.locate(ContextKey::Terminal(term(2)), given(&missing));
+    let got = rx.recv_timeout(WAIT).expect("the second terminal's answer");
+    assert_eq!(got.key, ContextKey::Terminal(term(2)));
+    assert_eq!(got.ctx, TerminalContext::default());
     assert!(
         matches!(rx.recv_timeout(QUIET), Err(RecvTimeoutError::Timeout)),
         "the stuck folder gets no answer"

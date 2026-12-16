@@ -4,7 +4,7 @@
 mod common;
 
 use common::fake::{branch, discovery, fake_repo, unknown};
-use common::{FakeClock, config, install_script};
+use common::{FakeClock, config, given, install_script};
 use jetty_context::GitProvider;
 use jetty_core::{Branch, ContextFact, ContextProvider};
 
@@ -60,7 +60,7 @@ fn a_failed_branch_lookup_is_unknown_and_a_clean_exit_is_an_unknown_branch() {
     let mut at = |ms: u64, mode_name: &str| {
         std::fs::write(&mode, mode_name).unwrap();
         clock.set_ms(ms);
-        p.resolve(&root)
+        p.resolve(&given(&root))
     };
 
     // A clean non-zero exit is an answer: the repository with an unknown branch.

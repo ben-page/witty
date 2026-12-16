@@ -11,7 +11,7 @@ use std::io::Write;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use common::{FakeClock, canon, config, install_script, line_count};
+use common::{FakeClock, canon, config, given, install_script, line_count};
 use jetty_context::GitProvider;
 use jetty_core::{ContextProvider, ContextRetry};
 
@@ -51,20 +51,20 @@ fn missing_git_gives_no_context_and_is_rechecked_later() {
                 after: Duration::from_millis(ms),
             })
         };
-        assert_eq!(p.resolve(&root), unknown(60_000));
+        assert_eq!(p.resolve(&given(&root)), unknown(60_000));
         // Still missing when rechecked: still unknown, and no second log line.
         clock.set_ms(60_000);
-        assert_eq!(p.resolve(&root), unknown(60_000));
+        assert_eq!(p.resolve(&given(&root)), unknown(60_000));
         // Installed now, but not tried again until the next recheck.
         install_script(
             &program,
             &format!("echo x >> '{}'\nexit 128", count.display()),
         );
         clock.set_ms(119_999);
-        assert_eq!(p.resolve(&root), unknown(1));
+        assert_eq!(p.resolve(&given(&root)), unknown(1));
         assert_eq!(line_count(&count), 0);
         clock.set_ms(120_000);
-        assert_eq!(p.resolve(&root), Ok(None));
+        assert_eq!(p.resolve(&given(&root)), Ok(None));
         assert_eq!(line_count(&count), 1);
     });
     let text = String::from_utf8(logs.0.lock().unwrap().clone()).unwrap();

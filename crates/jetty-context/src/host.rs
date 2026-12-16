@@ -5,12 +5,16 @@
 //! [`ContextSink`]. On its thread the host drains every queued request before
 //! resolving, resolves each distinct folder once per drain, holds a terminal's
 //! refreshes to one per [`HostConfig::refresh_min`], and polls the files its
-//! providers watch every [`HostConfig::watch_poll`]. A lookup a provider could
-//! not answer is retried by the host itself; it sends nothing unless the terminal
-//! has moved to another folder, which clears the old context once. Providers run one
-//! at a time, so at most one `git` child is ever alive (`MAX_GIT_CHILDREN`). Each
-//! check of a watched file has a deadline ([`HostConfig::probe_timeout`]); a file that
-//! does not answer in time is skipped for that poll.
+//! providers watch every [`HostConfig::watch_poll`]. An answer names the folder
+//! it is for, as the request gave it. A terminal gets one when its context or its
+//! folder is not the one last sent, so a move inside a repository is answered
+//! though the context is equal, and a refresh that finds nothing new is not. A
+//! lookup a provider could not answer is retried by the host itself; it sends
+//! nothing unless the terminal has moved since its last answer, which clears the
+//! old context once. Providers run one at a time, so at most one `git` child is
+//! ever alive (`MAX_GIT_CHILDREN`). Each check of a watched file has a deadline
+//! ([`HostConfig::probe_timeout`]); a file that does not answer in time is
+//! skipped for that poll.
 
 use std::collections::HashMap;
 use std::fs;
@@ -21,8 +25,8 @@ use std::time::{Duration, Instant, SystemTime};
 
 use crossbeam_channel::{Receiver, RecvTimeoutError, Sender, bounded, select, unbounded};
 use jetty_core::{
-    ContextKey, ContextProvider, ContextRetry, ContextService, ContextSink, ContextSpawner,
-    TerminalContext, TerminalId, panic_message,
+    ContextAnswer, ContextFolder, ContextKey, ContextProvider, ContextRetry, ContextService,
+    ContextSink, ContextSpawner, TerminalContext, TerminalId, panic_message,
 };
 use tracing::{debug, error, warn};
 
@@ -180,8 +184,9 @@ fn run_guarded(host: Host, rx: &Receiver<Msg>) {
 }
 
 /// Sends one answer to `sink`; `false` if the sink panicked. A sink that panics loses this send, not the host.
-fn send(sink: &dyn ContextSink, key: ContextKey, ctx: TerminalContext) -> bool {
-    match catch_unwind(AssertUnwindSafe(|| sink.context(key, ctx))) {
+fn send(sink: &dyn ContextSink, answer: ContextAnswer) -> bool {
+    let key = answer.key;
+    match catch_unwind(AssertUnwindSafe(|| sink.context(answer))) {
         Ok(()) => true,
         Err(payload) => {
             error!(
@@ -196,7 +201,7 @@ fn send(sink: &dyn ContextSink, key: ContextKey, ctx: TerminalContext) -> bool {
 
 /// A request to the host thread.
 enum Msg {
-    Locate(ContextKey, String),
+    Locate(ContextKey, ContextFolder),
     Refresh(TerminalId),
     Forget(TerminalId),
     Stop,
@@ -227,8 +232,8 @@ pub struct ContextHost {
 }
 
 impl ContextService for ContextHost {
-    fn locate(&self, key: ContextKey, cwd: String) {
-        let _ = self.tx.send(Msg::Locate(key, cwd));
+    fn locate(&self, key: ContextKey, folder: ContextFolder) {
+        let _ = self.tx.send(Msg::Locate(key, folder));
     }
 
     fn refresh(&self, terminal: TerminalId) {
@@ -265,11 +270,10 @@ impl Drop for ContextHost {
 
 /// A terminal the host keeps up to date.
 struct Tracked {
-    cwd: String,
-    /// The last context sent for it; `None` until the first.
-    sent: Option<TerminalContext>,
-    /// The folder `sent` and `watch` describe; `None` until the first answer for a folder.
-    sent_cwd: Option<String>,
+    /// The folder last asked for.
+    folder: ContextFolder,
+    /// The last answer the sink took for it; `None` until the first. A lost send does not change it.
+    sent: Option<ContextAnswer>,
     /// When its last resolve started.
     last_resolve: Option<Instant>,
     /// A coalesced refresh waiting for its interval to end.
@@ -284,7 +288,7 @@ struct Tracked {
 #[derive(PartialEq, Eq)]
 enum Job {
     Terminal(TerminalId),
-    Probe(u64, String),
+    Probe(u64, ContextFolder),
 }
 
 /// The state of the host thread.
@@ -388,22 +392,21 @@ impl Host {
     /// Applies one request; `false` means stop.
     fn apply(&mut self, msg: Msg, now: Instant, jobs: &mut Vec<Job>) -> bool {
         match msg {
-            Msg::Locate(ContextKey::Terminal(t), cwd) => {
+            Msg::Locate(ContextKey::Terminal(t), folder) => {
                 let tracked = self.terminals.entry(t).or_insert_with(|| Tracked {
-                    cwd: String::new(),
+                    folder: folder.clone(),
                     sent: None,
-                    sent_cwd: None,
                     last_resolve: None,
                     due: None,
                     retry_at: None,
                     watch: Vec::new(),
                 });
-                tracked.cwd = cwd;
+                tracked.folder = folder;
                 tracked.due = None;
                 tracked.retry_at = None;
                 push_once(jobs, Job::Terminal(t));
             }
-            Msg::Locate(ContextKey::Probe(id), cwd) => jobs.push(Job::Probe(id, cwd)),
+            Msg::Locate(ContextKey::Probe(id), folder) => jobs.push(Job::Probe(id, folder)),
             Msg::Refresh(t) => {
                 let Some(tracked) = self.terminals.get_mut(&t) else {
                     return true;
@@ -477,29 +480,33 @@ impl Host {
         self.next_poll = (!watchers.is_empty()).then(|| now + self.cfg.watch_poll);
     }
 
-    /// Resolves every owed job, each distinct folder once, and sends the answers. A terminal whose lookup is
-    /// unknown is resolved again after the retry time. In the folder its last context describes it gets
-    /// nothing: it keeps that context and its watches. In another folder (after a `cd`) that context is
-    /// wrong, so its watches are dropped and the empty context is sent, once. A probe's unknown is
-    /// answered with the empty context.
+    /// Resolves every owed job, each distinct folder once, and sends the answers, each naming its folder. A
+    /// terminal is sent its context unless its last answer holds the same one for the same folder.
+    ///
+    /// A terminal whose lookup is unknown is resolved again after the retry time. In the folder of its last answer
+    /// it gets nothing: it keeps that context and its watches. In another folder (after a `cd`) that answer is
+    /// stale, so its watches are dropped and the empty context is sent, once, even if the last one was empty too.
+    /// One never answered gets nothing: a first answer says where a terminal started, and an empty one would make
+    /// the real one look like a move. A probe's unknown is answered with the empty context.
     fn resolve_all(&mut self, jobs: Vec<Job>) {
-        let mut done: HashMap<String, (Instant, Resolved)> = HashMap::new();
+        let mut done: HashMap<ContextFolder, (Instant, Resolved)> = HashMap::new();
         for job in jobs {
             match job {
-                Job::Probe(id, cwd) => {
-                    let ctx = match self.resolve_once(&mut done, &cwd).1 {
+                Job::Probe(id, folder) => {
+                    let ctx = match self.resolve_once(&mut done, &folder).1 {
                         Resolved::Known(ctx, _) => ctx,
                         Resolved::Unknown(_) => TerminalContext::default(),
                     };
-                    send(&*self.sink, ContextKey::Probe(id), ctx);
+                    let key = ContextKey::Probe(id);
+                    send(&*self.sink, ContextAnswer { key, folder, ctx });
                 }
                 Job::Terminal(t) => {
                     let Some(tracked) = self.terminals.get_mut(&t) else {
                         continue;
                     };
                     tracked.retry_at = None;
-                    let cwd = tracked.cwd.clone();
-                    let (started, resolved) = self.resolve_once(&mut done, &cwd);
+                    let folder = tracked.folder.clone();
+                    let (started, resolved) = self.resolve_once(&mut done, &folder);
                     let Some(tracked) = self.terminals.get_mut(&t) else {
                         continue;
                     };
@@ -512,32 +519,17 @@ impl Host {
                         Resolved::Known(ctx, watch) => (ctx, watch),
                         Resolved::Unknown(at) => {
                             tracked.retry_at = at;
-                            if tracked.sent_cwd.as_deref() == Some(cwd.as_str()) {
-                                continue;
+                            match &tracked.sent {
+                                Some(sent) if sent.folder == folder => continue,
+                                Some(_) => (TerminalContext::default(), Vec::new()),
+                                None => {
+                                    tracked.watch.clear();
+                                    continue;
+                                }
                             }
-                            tracked.watch.clear();
-                            let prev_cwd = tracked.sent_cwd.replace(cwd);
-                            let empty = TerminalContext::default();
-                            if tracked.sent.as_ref().is_none_or(|sent| *sent == empty) {
-                                continue;
-                            }
-                            let prev = tracked.sent.replace(empty.clone());
-                            // A lost send leaves the record as it was, so the next resolve sends again.
-                            if !send(&*self.sink, ContextKey::Terminal(t), empty) {
-                                tracked.sent = prev;
-                                tracked.sent_cwd = prev_cwd;
-                            }
-                            continue;
                         }
                     };
                     tracked.watch.clone_from(&watch);
-                    let prev_cwd = tracked.sent_cwd.replace(cwd);
-                    let changed = tracked.sent.as_ref() != Some(&ctx);
-                    let prev = if changed {
-                        tracked.sent.replace(ctx.clone())
-                    } else {
-                        None
-                    };
                     // The baseline is read after the provider read the file, so a change in between is not seen
                     // as one: it is noticed at the file's next change, or at the next refresh.
                     for file in &watch {
@@ -550,41 +542,43 @@ impl Host {
                     if !watch.is_empty() && self.next_poll.is_none() {
                         self.next_poll = Some(Instant::now() + self.cfg.watch_poll);
                     }
-                    // A lost send leaves the record as it was, so the next resolve sends again.
-                    if changed && !send(&*self.sink, ContextKey::Terminal(t), ctx) {
-                        tracked.sent = prev;
-                        tracked.sent_cwd = prev_cwd;
+                    let key = ContextKey::Terminal(t);
+                    let answer = ContextAnswer { key, folder, ctx };
+                    // A lost send is not recorded, so the next resolve sends again.
+                    if tracked.sent.as_ref() != Some(&answer) && send(&*self.sink, answer.clone()) {
+                        tracked.sent = Some(answer);
                     }
                 }
             }
         }
     }
 
-    /// `cwd`'s result from this drain, resolving it if it has none yet.
+    /// `folder`'s result from this drain, resolving it if it has none yet.
     fn resolve_once(
         &mut self,
-        done: &mut HashMap<String, (Instant, Resolved)>,
-        cwd: &str,
+        done: &mut HashMap<ContextFolder, (Instant, Resolved)>,
+        folder: &ContextFolder,
     ) -> (Instant, Resolved) {
-        if let Some(found) = done.get(cwd) {
+        if let Some(found) = done.get(folder) {
             return found.clone();
         }
         let started = Instant::now();
-        let resolved = self.resolve(cwd);
-        done.insert(cwd.to_owned(), (started, resolved.clone()));
+        let resolved = self.resolve(folder);
+        done.insert(folder.clone(), (started, resolved.clone()));
         (started, resolved)
     }
 
-    /// Runs every provider for `cwd`, one after another. A provider that panics logs an error and counts as no
+    /// Runs every provider for `folder`, one after another. A provider that panics logs an error and counts as no
     /// fact. If any provider cannot tell, the answer is unknown, with the earliest retry time among them.
-    fn resolve(&mut self, cwd: &str) -> Resolved {
+    fn resolve(&mut self, folder: &ContextFolder) -> Resolved {
+        let cwd = folder.logical.as_str();
         let mut facts = Vec::new();
         let mut watch = Vec::new();
         let mut unknown: Option<Duration> = None;
         for provider in &mut self.providers {
             let id = provider.id();
             let found = catch_unwind(AssertUnwindSafe(|| {
-                let Some(fact) = provider.resolve(cwd)? else {
+                let Some(fact) = provider.resolve(folder)? else {
                     return Ok(None);
                 };
                 let files = provider.watch(&fact);

@@ -2,7 +2,10 @@
 //! OSC 7, a prompt), so a run of changed answers costs one view and one Overview now and one each at the interval's
 //! end, like the output's own views; an answer that changes nothing sends nothing.
 
-use jetty_core::{Branch, ContextKey, GitContext, RepoId, TerminalContext, TerminalId, WindowId};
+use jetty_core::{
+    Branch, ContextAnswer, ContextFolder, ContextKey, GitContext, RepoId, TerminalContext,
+    TerminalId, WindowId,
+};
 use jetty_protocol::{AttachTo, BranchView, ClientMsg, ServerMsg};
 
 use super::{PACE, W, at, two_tabs};
@@ -27,7 +30,12 @@ fn on_branch(branch: &str) -> TerminalContext {
 
 /// The context service answers terminal `t`'s lookup with `ctx`; the router's turn runs at `at(ms)`.
 fn answer(h: &mut RouterHarness, t: TerminalId, ctx: TerminalContext, ms: u64) {
-    h.msg(RouterMsg::Context(ContextKey::Terminal(t), ctx), at(ms));
+    let answer = ContextAnswer {
+        key: ContextKey::Terminal(t),
+        folder: ContextFolder::as_given("/src/repo".to_owned()),
+        ctx,
+    };
+    h.msg(RouterMsg::Context(answer), at(ms));
 }
 
 /// Terminal `t`'s branch on the wire, as a view shows it.

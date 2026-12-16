@@ -8,7 +8,7 @@ mod common;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use common::{FakeClock, canon, config, install_script, line_count};
+use common::{FakeClock, canon, config, given, install_script, line_count};
 use jetty_context::GitProvider;
 use jetty_core::{Branch, ContextFact, ContextProvider, ContextRetry};
 
@@ -118,7 +118,7 @@ fn at(
     cwd: &str,
 ) -> Result<Option<ContextFact>, ContextRetry> {
     clock.set_ms(ms);
-    p.resolve(cwd)
+    p.resolve(&given(cwd))
 }
 
 #[test]

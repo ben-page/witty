@@ -1,5 +1,6 @@
 use super::support::{Rig, Setup, WAIT, logged, term};
 use crate::host::{ContextHost, Finished, HostConfig};
+use crate::test_support::given;
 use crossbeam_channel::{RecvTimeoutError, TryRecvError, unbounded};
 use jetty_core::ContextKey;
 use std::thread;
@@ -13,7 +14,7 @@ fn drop_joins_the_thread() {
     }
     .start();
     rig.host
-        .locate(ContextKey::Terminal(term(1)), "/f/a".to_owned());
+        .locate(ContextKey::Terminal(term(1)), given("/f/a"));
     rig.answer();
     let Rig { host, alive, .. } = rig;
     assert_eq!(alive.try_recv(), Err(TryRecvError::Empty));
@@ -36,7 +37,7 @@ fn drop_returns_when_a_provider_never_returns() {
     }
     .start();
     rig.host
-        .locate(ContextKey::Terminal(term(1)), "/f/a".to_owned());
+        .locate(ContextKey::Terminal(term(1)), given("/f/a"));
     rig.call(); // the resolve, held at the gate
     let gate = rig.gate.take().unwrap();
     let Rig { host, alive, .. } = rig;
@@ -65,7 +66,7 @@ fn drop_joins_a_resolve_that_finishes_inside_the_wait() {
     }
     .start();
     rig.host
-        .locate(ContextKey::Terminal(term(1)), "/f/a".to_owned());
+        .locate(ContextKey::Terminal(term(1)), given("/f/a"));
     rig.call();
     let gate = rig.gate.take().unwrap();
     let Rig { host, alive, .. } = rig;

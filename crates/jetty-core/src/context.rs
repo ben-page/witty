@@ -77,6 +77,44 @@ impl TerminalContext {
     }
 }
 
+/// The folder a context request is for.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct ContextFolder {
+    /// The absolute folder as its source named it; symlinks on the way are kept.
+    pub logical: String,
+    /// The same folder with every symlink resolved, when known.
+    pub canonical: Option<String>,
+}
+
+impl ContextFolder {
+    /// `logical` as its source named it, its canonical path not known.
+    #[must_use]
+    pub fn as_given(logical: String) -> Self {
+        Self {
+            logical,
+            canonical: None,
+        }
+    }
+
+    /// `path`, already canonical: both paths are the same.
+    #[must_use]
+    pub fn canonical(path: String) -> Self {
+        Self {
+            logical: path.clone(),
+            canonical: Some(path),
+        }
+    }
+
+    /// Whether an answer for `asked` also holds for this folder: the logical paths are equal, and this folder's
+    /// canonical path is not known or is `asked`'s. A known canonical path is not covered by an `asked` without one:
+    /// the logical path may have led elsewhere then.
+    #[must_use]
+    pub fn is_covered_by(&self, asked: &Self) -> bool {
+        self.logical == asked.logical
+            && (self.canonical.is_none() || self.canonical == asked.canonical)
+    }
+}
+
 /// What a context request is about.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum ContextKey {
@@ -84,6 +122,17 @@ pub enum ContextKey {
     Terminal(TerminalId),
     /// A one-off lookup for a folder that has no terminal yet.
     Probe(u64),
+}
+
+/// The answer to a context request.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ContextAnswer {
+    /// What the request was about.
+    pub key: ContextKey,
+    /// The folder `ctx` is for, as the request gave it.
+    pub folder: ContextFolder,
+    /// The folder's context.
+    pub ctx: TerminalContext,
 }
 
 /// What a new context changed for a terminal.
@@ -124,5 +173,19 @@ mod tests {
         assert_eq!(ctx.git, Some(b));
         assert_eq!(RepoId::new("/x/.git".into()).as_str(), "/x/.git");
         assert_eq!(Branch::default(), Branch::Unknown);
+    }
+
+    #[test]
+    fn a_folder_is_covered_only_by_the_same_place() {
+        let given = |logical: &str| ContextFolder::as_given(logical.to_owned());
+        let at = |logical: &str, canonical: &str| ContextFolder {
+            canonical: Some(canonical.to_owned()),
+            ..given(logical)
+        };
+        assert!(given("/a").is_covered_by(&at("/a", "/x")));
+        assert!(!at("/a", "/y").is_covered_by(&at("/a", "/x")));
+        assert!(!at("/a", "/x").is_covered_by(&given("/a")));
+        assert!(!at("/b", "/x").is_covered_by(&at("/a", "/x")));
+        assert_eq!(ContextFolder::canonical("/x".to_owned()), at("/x", "/x"));
     }
 }

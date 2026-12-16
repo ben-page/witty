@@ -17,8 +17,7 @@ use std::time::{Duration, Instant};
 
 use crossbeam_channel::Receiver;
 use jetty_core::{
-    ContextKey, ContextService, Effect, Model, TerminalContext, TerminalId, UnixSeconds, WindowId,
-    WorkspaceId,
+    ContextAnswer, ContextService, Effect, Model, TerminalId, UnixSeconds, WindowId, WorkspaceId,
 };
 use jetty_protocol::{ClientMsg, CrashProtectionOffView, ServerMsg};
 
@@ -117,7 +116,7 @@ pub(crate) enum RouterMsg {
     /// and its output is drained.
     TermExited(TerminalId, Option<i32>),
     /// An answer from the context service.
-    Context(ContextKey, TerminalContext),
+    Context(ContextAnswer),
     /// An event from the agent host.
     Agent(jetty_core::AgentEvent),
     /// The tray helper process of a launch ended.
@@ -415,7 +414,7 @@ impl Router {
                 self.takeover.defer_exit(t, code, self.now);
             }
             RouterMsg::TermExited(t, code) => self.terminal_exited(t, code),
-            RouterMsg::Context(key, ctx) => self.on_context(key, ctx),
+            RouterMsg::Context(answer) => self.on_context(answer),
             RouterMsg::Agent(ev) => self.agent_event(ev),
             RouterMsg::HelperEnded(launch, end) => self.helper.ended(launch, end, self.now.at),
             RouterMsg::TermPanicked(t, what) => self.term_panicked(t, what),

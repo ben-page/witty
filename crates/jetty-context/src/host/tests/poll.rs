@@ -2,6 +2,7 @@ use super::support::{
     PROBE_DEADLINE, Setup, WAIT, ctx, fact, fast_poll, provider, quiet_sink, temp_file, term, touch,
 };
 use crate::host::{Host, Job, Msg};
+use crate::test_support::given;
 use crossbeam_channel::TryRecvError;
 use jetty_core::ContextKey;
 use jetty_platform::probe::COOL_DOWN_START;
@@ -20,7 +21,7 @@ fn changed_watch_file_triggers_a_resolve() {
     }
     .start();
     rig.host
-        .locate(ContextKey::Terminal(term(1)), "/f/a".to_owned());
+        .locate(ContextKey::Terminal(term(1)), given("/f/a"));
     assert_eq!(rig.call(), "/f/a");
     assert_eq!(rig.answer(), (ContextKey::Terminal(term(1)), ctx("a")));
 
@@ -47,7 +48,7 @@ fn a_vanishing_watch_file_triggers_a_resolve() {
     }
     .start();
     rig.host
-        .locate(ContextKey::Terminal(term(1)), "/f/a".to_owned());
+        .locate(ContextKey::Terminal(term(1)), given("/f/a"));
     assert_eq!(rig.call(), "/f/a");
     rig.answer();
     std::fs::remove_file(&head).unwrap();
@@ -64,15 +65,15 @@ fn unchanged_results_are_not_resent() {
     }
     .start();
     let t = ContextKey::Terminal(term(1));
-    rig.host.locate(t, "/f/a".to_owned());
+    rig.host.locate(t, given("/f/a"));
     assert_eq!(rig.call(), "/f/a");
     assert_eq!(rig.answer(), (t, ctx("a")));
 
-    rig.host.locate(t, "/f/a".to_owned());
+    rig.host.locate(t, given("/f/a"));
     assert_eq!(rig.call(), "/f/a");
     rig.barrier(1); // its answer is the next one: nothing was resent
 
-    rig.host.locate(t, "/f/b".to_owned());
+    rig.host.locate(t, given("/f/b"));
     assert_eq!(rig.call(), "/f/b");
     assert_eq!(rig.answer(), (t, ctx("b")));
 }
@@ -89,7 +90,7 @@ fn forget_stops_polling() {
     }
     .start();
     rig.host
-        .locate(ContextKey::Terminal(term(1)), "/f/a".to_owned());
+        .locate(ContextKey::Terminal(term(1)), given("/f/a"));
     assert_eq!(rig.call(), "/f/a");
     rig.answer();
 
@@ -112,7 +113,7 @@ fn a_stuck_watch_file_is_skipped_and_others_still_change() {
     let mut host = Host::new(vec![provider(Ok(Some(fact("a"))))], quiet_sink(), cfg);
     let mut jobs = Vec::new();
     for n in [1, 2] {
-        let locate = Msg::Locate(ContextKey::Terminal(term(n)), format!("/f/{n}"));
+        let locate = Msg::Locate(ContextKey::Terminal(term(n)), given(&format!("/f/{n}")));
         host.apply(locate, now, &mut jobs);
     }
     host.resolve_all(std::mem::take(&mut jobs));

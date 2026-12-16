@@ -38,7 +38,9 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime};
 
-use jetty_core::{Branch, ContextFact, ContextProvider, ContextRetry, GitContext, RepoId};
+use jetty_core::{
+    Branch, ContextFact, ContextFolder, ContextProvider, ContextRetry, GitContext, RepoId,
+};
 
 use jetty_platform::probe::{PROBE_TIMEOUT, PathKind, ProbeError, ProbeGuard, Prober};
 
@@ -474,7 +476,8 @@ impl ContextProvider for GitProvider {
         "git"
     }
 
-    fn resolve(&mut self, cwd: &str) -> Result<Option<ContextFact>, ContextRetry> {
+    fn resolve(&mut self, folder: &ContextFolder) -> Result<Option<ContextFact>, ContextRetry> {
+        let cwd = folder.logical.as_str();
         // No answer (none, or unknown) leaves nothing for `watch` to name.
         self.last = None;
         if !Path::new(cwd).is_absolute() {

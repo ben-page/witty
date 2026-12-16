@@ -14,7 +14,8 @@ use common::{
     type_reaches, welcomed, written,
 };
 use jetty_core::{
-    ContextKey, ContextService, ContextSink, ContextSpawner, TerminalId as CoreTerminalId,
+    ContextFolder, ContextKey, ContextService, ContextSink, ContextSpawner,
+    TerminalId as CoreTerminalId,
 };
 use jetty_protocol::{
     ClientMsg, KeyCode, KeyEvent, KeyKind, MouseEvent, Pos, PosRange, SearchOutcome, SearchQuery,
@@ -149,9 +150,9 @@ impl ContextSpawner for PanickingContext {
 }
 
 impl ContextService for PanickingContext {
-    fn locate(&self, _key: ContextKey, cwd: String) {
+    fn locate(&self, _key: ContextKey, folder: ContextFolder) {
         assert!(
-            self.marker.as_deref() != Some(cwd.as_str()),
+            self.marker.as_deref() != Some(folder.logical.as_str()),
             "deliberate panic in locate of the marker folder"
         );
         assert!(

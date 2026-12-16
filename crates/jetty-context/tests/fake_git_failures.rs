@@ -4,10 +4,10 @@
 mod common;
 
 use common::fake::{fake_repo, unknown};
-use common::{FakeClock, canon, config, install_script, line_count};
+use common::{FakeClock, canon, config, given, install_script, line_count};
 use jetty_context::{GitProvider, HostConfig, HostSpawner};
 use jetty_core::{
-    Branch, ContextFact, ContextKey, ContextProvider, ContextSink, ContextSpawner, TerminalContext,
+    Branch, ContextAnswer, ContextFact, ContextKey, ContextProvider, ContextSink, ContextSpawner,
     TerminalId,
 };
 use std::path::{Path, PathBuf};
@@ -31,7 +31,7 @@ fn hung_git_is_killed_and_reaped() {
     cfg.timeout = timeout;
     let mut p = GitProvider::with_config(cfg);
     let start = Instant::now();
-    assert_eq!(p.resolve(&root), unknown(5_000));
+    assert_eq!(p.resolve(&given(&root)), unknown(5_000));
     let took = start.elapsed();
     assert!(took >= timeout, "returned before the timeout: {took:?}");
     assert!(took < timeout + Duration::from_secs(1), "{took:?}");
@@ -84,7 +84,7 @@ fn crashing_git_gives_no_context_and_backs_off() {
     let mut p = GitProvider::with_config(config(&program, &clock));
     let at = |ms: u64, p: &mut GitProvider| {
         clock.set_ms(ms);
-        p.resolve(&folder)
+        p.resolve(&given(&folder))
     };
 
     assert_eq!(at(0, &mut p), unknown(5_000));
@@ -134,7 +134,7 @@ fn garbage_output_gives_no_context_and_backs_off() {
     let mut p = GitProvider::with_config(config(&program, &clock));
     let at = |ms: u64, p: &mut GitProvider| {
         clock.set_ms(ms);
-        p.resolve(&folder)
+        p.resolve(&given(&folder))
     };
 
     assert_eq!(at(0, &mut p), unknown(5_000));
@@ -164,16 +164,16 @@ fn unexecutable_git_is_treated_as_missing() {
     let count = tmp.path().join("count");
     let clock = FakeClock::new();
     let mut p = GitProvider::with_config(config(&program, &clock));
-    assert_eq!(p.resolve(&root), unknown(60_000));
+    assert_eq!(p.resolve(&given(&root)), unknown(60_000));
     install_script(
         &program,
         &format!("echo x >> '{}'\nexit 128", count.display()),
     );
     clock.set_ms(59_999);
-    assert_eq!(p.resolve(&root), unknown(1));
+    assert_eq!(p.resolve(&given(&root)), unknown(1));
     assert_eq!(line_count(&count), 0);
     clock.set_ms(60_000);
-    assert_eq!(p.resolve(&root), Ok(None));
+    assert_eq!(p.resolve(&given(&root)), Ok(None));
     assert_eq!(line_count(&count), 1);
 }
 
@@ -188,17 +188,17 @@ fn not_a_repo_is_not_a_failure() {
         &format!("echo x >> '{}'\nexit 128", count.display()),
     );
     let mut p = GitProvider::with_config(config(&program, &FakeClock::new()));
-    assert_eq!(p.resolve(&root), Ok(None));
-    assert_eq!(p.resolve(&root), Ok(None));
+    assert_eq!(p.resolve(&given(&root)), Ok(None));
+    assert_eq!(p.resolve(&given(&root)), Ok(None));
     assert_eq!(line_count(&count), 2);
 }
 
-/// Sends every context it is given to a channel.
-struct ChannelSink(crossbeam_channel::Sender<(ContextKey, TerminalContext)>);
+/// Sends every answer it is given to a channel.
+struct ChannelSink(crossbeam_channel::Sender<ContextAnswer>);
 
 impl ContextSink for ChannelSink {
-    fn context(&self, key: ContextKey, ctx: TerminalContext) {
-        let _ = self.0.send((key, ctx));
+    fn context(&self, answer: ContextAnswer) {
+        let _ = self.0.send(answer);
     }
 }
 
@@ -218,7 +218,7 @@ fn git_that_fails_once_sends_one_context() {
     let host = Box::new(spawner).start(std::sync::Arc::new(ChannelSink(tx)));
 
     let key = ContextKey::Terminal(TerminalId::from(1));
-    host.locate(key, folder.clone());
+    host.locate(key, given(&folder));
     // The first run fails; once it has, the git works.
     let deadline = Instant::now() + Duration::from_secs(5);
     while line_count(&count) == 0 {
@@ -227,11 +227,11 @@ fn git_that_fails_once_sends_one_context() {
     }
     std::fs::write(&mode, "ok").unwrap();
 
-    let (got, ctx) = rx
+    let got = rx
         .recv_timeout(Duration::from_secs(5))
         .expect("a context after the retry");
-    assert_eq!(got, key);
-    let g = ctx.git.as_ref().expect("the repository");
+    assert_eq!((got.key, got.folder), (key, given(&folder)));
+    let g = got.ctx.git.as_ref().expect("the repository");
     assert_eq!(g.repo.as_str(), folder);
     // Nothing else follows: the failed lookup sent no empty context first and the retry adds no second one.
     assert!(rx.recv_timeout(Duration::from_millis(400)).is_err());

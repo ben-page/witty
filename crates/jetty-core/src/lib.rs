@@ -46,7 +46,8 @@ pub use command_line::{
     TemplateProblem, check_editor_template, editor_template_is_valid, split as split_command_line,
 };
 pub use context::{
-    Branch, ContextChange, ContextFact, ContextKey, GitContext, RepoId, TerminalContext,
+    Branch, ContextAnswer, ContextChange, ContextFact, ContextFolder, ContextKey, GitContext,
+    RepoId, TerminalContext,
 };
 pub use ids::{ID_LIMIT, IdGen, SessionId, TabId, TerminalId, WindowId, WorkspaceId};
 pub use layout::{

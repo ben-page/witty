@@ -3,7 +3,7 @@
 use std::any::Any;
 use std::sync::Arc;
 
-use jetty_core::{TerminalContext, TerminalId, WindowId};
+use jetty_core::{ContextFolder, TerminalContext, TerminalId, WindowId};
 use jetty_protocol::{AttachTo, TerminalId as WireId};
 
 use super::*;
@@ -13,11 +13,19 @@ fn t(n: u64) -> TerminalId {
     TerminalId::from(n)
 }
 
+fn context_answer(key: ContextKey) -> RouterMsg {
+    RouterMsg::Context(ContextAnswer {
+        key,
+        folder: ContextFolder::as_given("/w".to_owned()),
+        ctx: TerminalContext::default(),
+    })
+}
+
 #[test]
 fn a_terminals_own_messages_blame_it_and_drop_once_it_stops() {
     for (i, msg) in [
         RouterMsg::TermEvents(t(3)),
-        RouterMsg::Context(ContextKey::Terminal(t(3)), TerminalContext::default()),
+        context_answer(ContextKey::Terminal(t(3))),
         RouterMsg::Agent(AgentEvent::Ended { terminal: t(3) }),
     ]
     .into_iter()
@@ -46,7 +54,7 @@ fn a_command_blames_its_term_but_is_never_dropped() {
 fn exits_new_tabs_and_probes_blame_nobody() {
     for (i, msg) in [
         RouterMsg::TermExited(t(3), Some(0)),
-        RouterMsg::Context(ContextKey::Probe(1), TerminalContext::default()),
+        context_answer(ContextKey::Probe(1)),
         RouterMsg::FromClient(
             WindowId::from(1),
             ClientMsg::NewTab {

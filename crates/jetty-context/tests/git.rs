@@ -6,13 +6,13 @@ mod common;
 use std::path::Path;
 use std::process::Command;
 
-use common::{FakeClock, canon, config, counting_git, git, line_count, repo_with_commit};
+use common::{FakeClock, canon, config, counting_git, git, given, line_count, repo_with_commit};
 use jetty_context::GitProvider;
 use jetty_core::{Branch, ContextFact, ContextProvider, GitContext};
 
 fn ctx(p: &mut GitProvider, dir: &Path) -> GitContext {
     let cwd = canon(dir);
-    match p.resolve(&cwd) {
+    match p.resolve(&given(&cwd)) {
         Ok(Some(ContextFact::Git(g))) => g,
         other => panic!("no git context for {cwd}: {other:?}"),
     }
@@ -193,7 +193,7 @@ fn not_a_repo_is_none() {
         .unwrap();
     assert!(!status.success(), "precondition: the temp dir is in a repo");
     let mut p = GitProvider::new();
-    assert_eq!(p.resolve(&canon(tmp.path())), Ok(None));
+    assert_eq!(p.resolve(&given(&canon(tmp.path()))), Ok(None));
 }
 
 #[test]
@@ -201,9 +201,9 @@ fn missing_folder_is_none() {
     let tmp = tempfile::tempdir().unwrap();
     let mut p = GitProvider::new();
     let missing = format!("{}/does-not-exist", canon(tmp.path()));
-    assert_eq!(p.resolve(&missing), Ok(None));
-    assert_eq!(p.resolve(""), Ok(None));
-    assert_eq!(p.resolve("relative/path"), Ok(None));
+    assert_eq!(p.resolve(&given(&missing)), Ok(None));
+    assert_eq!(p.resolve(&given("")), Ok(None));
+    assert_eq!(p.resolve(&given("relative/path")), Ok(None));
 }
 
 #[test]
@@ -213,14 +213,17 @@ fn watch_names_head() {
     repo_with_commit(&main);
     git(&main, &["worktree", "add", "-q", "../wt", "-b", "feat"]);
     let mut p = GitProvider::new();
-    let fact = p.resolve(&canon(&main)).unwrap().unwrap();
+    let fact = p.resolve(&given(&canon(&main))).unwrap().unwrap();
     let files = p.watch(&fact);
     let head = format!("{}/.git/HEAD", canon(&main));
     assert_eq!(files, vec![head.clone()]);
     assert!(Path::new(&head).is_file());
 
     // A linked worktree watches its own HEAD, not the main one.
-    let fact = p.resolve(&canon(&tmp.path().join("wt"))).unwrap().unwrap();
+    let fact = p
+        .resolve(&given(&canon(&tmp.path().join("wt"))))
+        .unwrap()
+        .unwrap();
     let files = p.watch(&fact);
     assert_eq!(
         files,
@@ -237,7 +240,7 @@ fn watch_names_the_reftable_list() {
     std::fs::create_dir_all(&root).unwrap();
     git(&root, &["init", "-q", "--ref-format=reftable"]);
     let mut p = GitProvider::new();
-    let fact = p.resolve(&canon(&root)).unwrap().unwrap();
+    let fact = p.resolve(&given(&canon(&root))).unwrap().unwrap();
     let git_dir = format!("{}/.git", canon(&root));
     assert_eq!(
         p.watch(&fact),
@@ -262,7 +265,7 @@ fn reftable_worktree_switch_is_watched() {
     let wt = tmp.path().join("wt");
     let mut p = GitProvider::new();
     assert_eq!(ctx(&mut p, &wt).branch, named("other"));
-    let fact = p.resolve(&canon(&wt)).unwrap().unwrap();
+    let fact = p.resolve(&given(&canon(&wt))).unwrap().unwrap();
     let files = p.watch(&fact);
     let git_dir = format!("{}/.git/worktrees/wt", canon(&main));
     let own_stack = format!("{git_dir}/reftable/tables.list");
@@ -341,12 +344,12 @@ fn a_new_repo_inside_a_known_folder_reached_through_a_symlink_is_seen() {
     // Not canonical: it goes through the link.
     let cwd = format!("{}/link/a/b", tmp.path().display());
     let mut p = GitProvider::new();
-    let Ok(Some(ContextFact::Git(g))) = p.resolve(&cwd) else {
+    let Ok(Some(ContextFact::Git(g))) = p.resolve(&given(&cwd)) else {
         panic!("no context for {cwd}");
     };
     assert_eq!(g.repo.as_str(), format!("{}/.git", canon(&root)));
     git(&root.join("a"), &["init", "-q"]);
-    let Ok(Some(ContextFact::Git(g))) = p.resolve(&cwd) else {
+    let Ok(Some(ContextFact::Git(g))) = p.resolve(&given(&cwd)) else {
         panic!("no context for {cwd}");
     };
     assert_eq!(g.repo.as_str(), format!("{}/a/.git", canon(&root)));
@@ -376,10 +379,10 @@ fn watch_names_only_the_git_dir_of_the_last_resolve() {
     git(&main, &["worktree", "add", "-q", "../wt", "-b", "feat"]);
     let mut p = GitProvider::new();
     let git_dir = format!("{}/.git", canon(&main));
-    let f1 = p.resolve(&git_dir).unwrap().unwrap();
+    let f1 = p.resolve(&given(&git_dir)).unwrap().unwrap();
     assert_eq!(p.watch(&f1), vec![format!("{git_dir}/HEAD")]);
     let linked = format!("{git_dir}/worktrees/wt");
-    let f2 = p.resolve(&linked).unwrap().unwrap();
+    let f2 = p.resolve(&given(&linked)).unwrap().unwrap();
     let ContextFact::Git(g2) = &f2 else {
         panic!("not git")
     };

@@ -10,8 +10,8 @@ use std::time::Duration;
 use crossbeam_channel::Receiver;
 use jetty_agents::AgentService;
 use jetty_core::{
-    ContextKey, ContextService, ContextSink, ContextSpawner, LayoutCodec, LayoutStore, SavedLayout,
-    SessionStore, StatusThresholds, StoreError, TerminalId,
+    ContextFolder, ContextKey, ContextService, ContextSink, ContextSpawner, LayoutCodec,
+    LayoutStore, SavedLayout, SessionStore, StatusThresholds, StoreError, TerminalId,
 };
 use jetty_protocol::CrashProtectionOffView;
 use jetty_pty::IntegrationDir;
@@ -258,7 +258,7 @@ impl ContextSpawner for NoContext {
 struct NoContextService;
 
 impl ContextService for NoContextService {
-    fn locate(&self, _key: ContextKey, _cwd: String) {}
+    fn locate(&self, _key: ContextKey, _folder: ContextFolder) {}
 
     fn refresh(&self, _terminal: TerminalId) {}
 

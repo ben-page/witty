@@ -1,10 +1,14 @@
 use super::support::{
-    ChannelSink, PanicOnNthSink, SOON, Setup, ctx, fast_poll, logged, quiet_sink, term,
+    ChannelSink, PanicOnNthSink, SOON, Setup, answer_for, ctx, fast_poll, logged, quiet_sink, term,
 };
 use crate::host::{Host, HostConfig, Msg};
+use crate::test_support::given;
 use crossbeam_channel::unbounded;
-use jetty_core::{ContextFact, ContextKey, ContextProvider, ContextRetry, TerminalContext};
+use jetty_core::{
+    ContextFact, ContextFolder, ContextKey, ContextProvider, ContextRetry, TerminalContext,
+};
 use std::sync::atomic::AtomicUsize;
+use std::time::Duration;
 
 #[test]
 fn a_panicking_provider_does_not_kill_the_host() {
@@ -15,7 +19,7 @@ fn a_panicking_provider_does_not_kill_the_host() {
     }
     .start();
     rig.host
-        .locate(ContextKey::Terminal(term(1)), "/f/boom".to_owned());
+        .locate(ContextKey::Terminal(term(1)), given("/f/boom"));
     assert_eq!(rig.call(), "/f/boom");
     assert_eq!(
         rig.answer(),
@@ -23,7 +27,7 @@ fn a_panicking_provider_does_not_kill_the_host() {
     );
 
     rig.host
-        .locate(ContextKey::Terminal(term(2)), "/f/ok".to_owned());
+        .locate(ContextKey::Terminal(term(2)), given("/f/ok"));
     assert_eq!(rig.call(), "/f/ok");
     assert_eq!(rig.answer(), (ContextKey::Terminal(term(2)), ctx("ok")));
 }
@@ -38,14 +42,14 @@ fn a_panicking_sink_loses_one_send_not_the_host() {
     }
     .start();
     rig.host
-        .locate(ContextKey::Terminal(term(1)), "/f/a".to_owned());
+        .locate(ContextKey::Terminal(term(1)), given("/f/a"));
     assert_eq!(rig.call(), "/f/a"); // resolved; its send panics and is lost
     // The lost send is not recorded as delivered: a refresh sends the same context again.
     rig.host.refresh(term(1));
     assert_eq!(rig.call(), "/f/a");
     assert_eq!(rig.answer(), (ContextKey::Terminal(term(1)), ctx("a")));
     // The host still serves: a probe in the same drain order answers through the sink.
-    rig.host.locate(ContextKey::Probe(7), "/f/a".to_owned());
+    rig.host.locate(ContextKey::Probe(7), given("/f/a"));
     assert_eq!(rig.call(), "/f/a");
     assert_eq!(rig.answer(), (ContextKey::Probe(7), ctx("a")));
 }
@@ -60,17 +64,45 @@ fn a_lost_empty_context_after_a_cd_is_sent_again_on_the_retry() {
     }
     .start();
     let t = ContextKey::Terminal(term(1));
-    rig.host.locate(t, "/f/a".to_owned());
+    rig.host.locate(t, given("/f/a"));
     assert_eq!(rig.call(), "/f/a");
     assert_eq!(rig.answer(), (t, ctx("a")));
 
     // The shell moves to `b`, whose lookup is unknown; the empty context's send panics and is lost.
     rig.set_unknown("b", Some(SOON));
-    rig.host.locate(t, "/f/b".to_owned());
+    rig.host.locate(t, given("/f/b"));
     assert_eq!(rig.call(), "/f/b");
     // The loss is not recorded as delivered: the retry sends the empty context again.
     assert_eq!(rig.call(), "/f/b");
     assert_eq!(rig.answer(), (t, TerminalContext::default()));
+}
+
+#[test]
+fn a_lost_answer_after_a_cd_keeps_the_record_of_the_last_one() {
+    let rig = Setup {
+        folders: vec!["a"],
+        sink_panics_on: Some(2),
+        cfg: Some(fast_poll()),
+        ..Setup::default()
+    }
+    .start();
+    rig.share_fact("a", "b");
+    let t = ContextKey::Terminal(term(1));
+    rig.host.locate(t, given("/f/a"));
+    assert_eq!(rig.call(), "/f/a");
+    assert_eq!(rig.whole_answer(), answer_for(t, "a", ctx("a")));
+
+    // `b` has an equal context; its answer is lost.
+    rig.host.locate(t, given("/f/b"));
+    assert_eq!(rig.call(), "/f/b");
+    // `b` is unknown now. The terminal still holds `a`'s context, so it is cleared.
+    rig.set_unknown("b", Some(Duration::from_secs(600)));
+    rig.host.locate(t, given("/f/b"));
+    assert_eq!(rig.call(), "/f/b");
+    assert_eq!(
+        rig.whole_answer(),
+        answer_for(t, "b", TerminalContext::default())
+    );
 }
 
 /// A provider that panics with `text` in `resolve`, or in `id` when `in_id` is set.
@@ -85,7 +117,7 @@ impl ContextProvider for Panics {
         "panics"
     }
 
-    fn resolve(&mut self, _cwd: &str) -> Result<Option<ContextFact>, ContextRetry> {
+    fn resolve(&mut self, _: &ContextFolder) -> Result<Option<ContextFact>, ContextRetry> {
         panic!("{}", self.text);
     }
 
@@ -102,7 +134,7 @@ fn a_panicking_provider_is_logged_with_its_message() {
             in_id: false,
         })];
         let mut host = Host::new(providers, quiet_sink(), HostConfig::default());
-        host.resolve("/f/a");
+        host.resolve(&given("/f/a"));
     });
     assert!(logs.contains("provider says no"), "the log: {logs}");
 }
@@ -116,7 +148,7 @@ fn a_panicking_sink_is_logged_with_its_message() {
             calls: AtomicUsize::new(0),
         };
         assert!(
-            !crate::host::send(&sink, ContextKey::Probe(1), ctx("a")),
+            !crate::host::send(&sink, answer_for(ContextKey::Probe(1), "a", ctx("a"))),
             "the panicking send reports false"
         );
     });
@@ -136,7 +168,7 @@ fn a_panicking_host_thread_is_logged_with_its_message() {
         })];
         let host = Host::new(providers, quiet_sink(), HostConfig::default());
         let (tx, rx) = unbounded();
-        tx.send(Msg::Locate(ContextKey::Probe(1), "/f/a".to_owned()))
+        tx.send(Msg::Locate(ContextKey::Probe(1), given("/f/a")))
             .unwrap();
         crate::host::run_guarded(host, &rx);
     });

@@ -361,7 +361,7 @@ fn a_placement_due_while_a_handoff_runs_waits_for_its_end() {
         }
     }
     impl ContextService for Unanswered {
-        fn locate(&self, _key: jetty_core::ContextKey, _cwd: String) {}
+        fn locate(&self, _key: jetty_core::ContextKey, _folder: jetty_core::ContextFolder) {}
         fn refresh(&self, _terminal: jetty_core::TerminalId) {}
         fn forget(&self, _terminal: jetty_core::TerminalId) {}
     }
@@ -427,7 +427,7 @@ fn a_due_placement_waits_until_the_held_commands_are_replayed() {
         }
     }
     impl ContextService for Unanswered {
-        fn locate(&self, _key: jetty_core::ContextKey, _cwd: String) {}
+        fn locate(&self, _key: jetty_core::ContextKey, _folder: jetty_core::ContextFolder) {}
         fn refresh(&self, _terminal: jetty_core::TerminalId) {}
         fn forget(&self, _terminal: jetty_core::TerminalId) {}
     }

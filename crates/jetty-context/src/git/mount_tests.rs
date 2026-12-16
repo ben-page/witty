@@ -4,6 +4,7 @@
 use std::time::Instant;
 
 use super::*;
+use crate::test_support::given;
 use jetty_platform::probe::test_support::{TIMEOUT, WAIT, guard_over};
 
 /// A git dir on its own mount, `/jt-git`; the folder lies on `/`.
@@ -44,7 +45,10 @@ fn a_stuck_head_read_refuses_the_git_dirs_mount() {
     let mut p = provider_on(guard.clone());
     seed(&mut p);
     let gate = p.stall_probes_under(GIT_DIR);
-    assert!(p.resolve(CWD).is_err(), "a stuck HEAD read is unknown");
+    assert!(
+        p.resolve(&given(CWD)).is_err(),
+        "a stuck HEAD read is unknown"
+    );
     assert_eq!(p.stuck_probes(), 1);
 
     let mut other = Prober::with_guard(TIMEOUT, guard);

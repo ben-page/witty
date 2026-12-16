@@ -1,8 +1,9 @@
 use crate::host::{Host, HostConfig, HostSpawner, Msg};
+use crate::test_support::given;
 use crossbeam_channel::{Receiver, RecvTimeoutError, Sender, unbounded};
 use jetty_core::{
-    Branch, ContextFact, ContextKey, ContextProvider, ContextRetry, ContextService, ContextSink,
-    ContextSpawner, GitContext, RepoId, TerminalContext, TerminalId,
+    Branch, ContextAnswer, ContextFact, ContextFolder, ContextKey, ContextProvider, ContextRetry,
+    ContextService, ContextSink, ContextSpawner, GitContext, RepoId, TerminalContext, TerminalId,
 };
 use std::collections::HashMap;
 use std::fs::File;
@@ -29,11 +30,17 @@ pub(super) fn ctx(name: &str) -> TerminalContext {
     TerminalContext::from_facts(vec![fact(name)])
 }
 
+/// `key`'s answer for the folder `/f/<folder>`, located as given.
+pub(super) fn answer_for(key: ContextKey, folder: &str, ctx: TerminalContext) -> ContextAnswer {
+    let folder = given(&format!("/f/{folder}"));
+    ContextAnswer { key, folder, ctx }
+}
+
 pub(super) fn term(n: u64) -> TerminalId {
     TerminalId::from(n)
 }
 
-/// Answers from a shared map, records each call, and can block, panic or count calls in flight.
+/// Answers by logical folder from a shared map, records each call, and can block, panic or count calls in flight.
 pub(super) struct Fake {
     pub(super) answers: Arc<Mutex<HashMap<String, ContextFact>>>,
     /// Folders whose lookup is unknown, with the retry time they give.
@@ -54,7 +61,8 @@ impl ContextProvider for Fake {
         "fake"
     }
 
-    fn resolve(&mut self, cwd: &str) -> Result<Option<ContextFact>, ContextRetry> {
+    fn resolve(&mut self, folder: &ContextFolder) -> Result<Option<ContextFact>, ContextRetry> {
+        let cwd = folder.logical.as_str();
         let now = self.in_flight.fetch_add(1, Ordering::SeqCst) + 1;
         self.most_in_flight.fetch_max(now, Ordering::SeqCst);
         // Read before the call is announced, so a test that switches the answer after seeing the call
@@ -87,11 +95,11 @@ impl ContextProvider for Fake {
     }
 }
 
-pub(super) struct ChannelSink(pub(super) Sender<(ContextKey, TerminalContext)>);
+pub(super) struct ChannelSink(pub(super) Sender<ContextAnswer>);
 
 impl ContextSink for ChannelSink {
-    fn context(&self, key: ContextKey, ctx: TerminalContext) {
-        let _ = self.0.send((key, ctx));
+    fn context(&self, answer: ContextAnswer) {
+        let _ = self.0.send(answer);
     }
 }
 
@@ -103,10 +111,10 @@ pub(super) struct PanicOnNthSink {
 }
 
 impl ContextSink for PanicOnNthSink {
-    fn context(&self, key: ContextKey, ctx: TerminalContext) {
+    fn context(&self, answer: ContextAnswer) {
         let nth = self.calls.fetch_add(1, Ordering::SeqCst) + 1;
         assert!(nth != self.panic_on, "the sink panics on answer {nth}");
-        self.inner.context(key, ctx);
+        self.inner.context(answer);
     }
 }
 
@@ -118,7 +126,7 @@ impl ContextProvider for Scripted {
         "scripted"
     }
 
-    fn resolve(&mut self, _cwd: &str) -> Result<Option<ContextFact>, ContextRetry> {
+    fn resolve(&mut self, _: &ContextFolder) -> Result<Option<ContextFact>, ContextRetry> {
         self.0.clone()
     }
 
@@ -133,7 +141,7 @@ pub(super) struct Rig {
     pub(super) answers: Arc<Mutex<HashMap<String, ContextFact>>>,
     pub(super) unknown: Arc<Mutex<HashMap<String, Duration>>>,
     pub(super) calls: Receiver<String>,
-    pub(super) sent: Receiver<(ContextKey, TerminalContext)>,
+    pub(super) sent: Receiver<ContextAnswer>,
     pub(super) gate: Option<Sender<()>>,
     pub(super) most_in_flight: Arc<AtomicUsize>,
     pub(super) alive: Receiver<()>,
@@ -215,8 +223,22 @@ impl Rig {
         self.calls.recv_timeout(WAIT).expect("a resolve")
     }
 
+    /// The next answer, without its folder.
     pub(super) fn answer(&self) -> (ContextKey, TerminalContext) {
+        let answer = self.whole_answer();
+        (answer.key, answer.ctx)
+    }
+
+    pub(super) fn whole_answer(&self) -> ContextAnswer {
         self.sent.recv_timeout(WAIT).expect("an answer")
+    }
+
+    /// Makes `/f/<to>` answer the fact of `/f/<from>`, as two folders of one repository do.
+    pub(super) fn share_fact(&self, from: &str, to: &str) {
+        self.answers
+            .lock()
+            .unwrap()
+            .insert(format!("/f/{to}"), fact(from));
     }
 
     /// Makes the lookup of `/f/<name>` unknown with `after` left, or known again with `None`.
@@ -237,8 +259,7 @@ impl Rig {
 
     /// Waits until every message sent before it has been handled: a probe in folder `/f/barrier`.
     pub(super) fn barrier(&self, id: u64) {
-        self.host
-            .locate(ContextKey::Probe(id), "/f/barrier".to_owned());
+        self.host.locate(ContextKey::Probe(id), given("/f/barrier"));
         assert_eq!(self.call(), "/f/barrier");
         assert_eq!(
             self.answer(),
@@ -289,7 +310,7 @@ pub(super) fn quiet_sink() -> Arc<dyn ContextSink> {
 pub(super) fn host_with_located_terminal(cfg: HostConfig, now: Instant) -> Host {
     let mut host = Host::new(vec![provider(Ok(Some(fact("a"))))], quiet_sink(), cfg);
     let mut jobs = Vec::new();
-    let locate = Msg::Locate(ContextKey::Terminal(term(1)), "/f/a".to_owned());
+    let locate = Msg::Locate(ContextKey::Terminal(term(1)), given("/f/a"));
     host.apply(locate, now, &mut jobs);
     host.apply(Msg::Refresh(term(1)), now, &mut jobs);
     host.resolve_all(jobs);

@@ -9,7 +9,7 @@
 //! come back as [`RouterMsg::Context`] through [`ContextToRouter`].
 
 use crossbeam_channel::Sender;
-use jetty_core::{ContextKey, ContextSink, GitContext, TerminalContext, TerminalId};
+use jetty_core::{ContextAnswer, ContextFolder, ContextKey, ContextSink, GitContext, TerminalId};
 use jetty_protocol::ServerMsg;
 
 use super::{Router, RouterMsg};
@@ -25,8 +25,8 @@ impl ContextSink for ContextToRouter {
     /// that waited on the router could deadlock against it. The inbox is
     /// unbounded, so `try_send` fails only once the router is gone, and the
     /// answer is then dropped.
-    fn context(&self, key: ContextKey, ctx: TerminalContext) {
-        let _ = self.tx.try_send(RouterMsg::Context(key, ctx));
+    fn context(&self, answer: ContextAnswer) {
+        let _ = self.tx.try_send(RouterMsg::Context(answer));
     }
 }
 
@@ -53,7 +53,8 @@ impl Router {
     /// [`RouterMsg::Context`].
     pub(super) fn locate_terminal(&self, t: TerminalId) {
         if let Some(cwd) = self.known_cwd(t) {
-            self.context.locate(ContextKey::Terminal(t), cwd);
+            self.context
+                .locate(ContextKey::Terminal(t), ContextFolder::as_given(cwd));
         }
     }
 
@@ -84,7 +85,8 @@ impl Router {
     /// [`offer_repo`](Self::offer_repo)).
     /// A probe's answer places the tab waiting for it. Answers for closed
     /// terminals and placed tabs change nothing.
-    pub(super) fn on_context(&mut self, key: ContextKey, ctx: TerminalContext) {
+    pub(super) fn on_context(&mut self, answer: ContextAnswer) {
+        let ContextAnswer { key, ctx, .. } = answer;
         match key {
             ContextKey::Terminal(t) => {
                 let Some(change) = self.model.set_context(t, ctx) else {
