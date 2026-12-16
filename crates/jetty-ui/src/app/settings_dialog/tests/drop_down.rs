@@ -5,6 +5,8 @@
 //! the same value: the same rows in view, the same popup size and scroll
 //! range, the same highlight, and the same choice by click or key.
 
+use std::sync::Arc;
+
 use egui::{
     Context, Event, FullOutput, Key, Modifiers, MouseWheelSource, MouseWheelUnit, Pos2, RawInput,
     TouchPhase, vec2,
@@ -14,6 +16,7 @@ use jetty_config::SettingValue;
 use super::*;
 use crate::app::test_support::{shapes, text, window};
 use crate::chrome::{ChromeColors, apply_style, chrome_colors, install_fonts};
+use crate::test_frame::{FOREIGN, HasForeign};
 
 /// The ids' salt, as a setting's key is.
 const KEY: &str = "font.emoji_family";
@@ -345,4 +348,31 @@ fn the_row_height_is_a_drawn_rows() {
             out.textures_delta.clear();
         }
     }
+}
+
+/// The system's fonts can make another row the widest, in view or not: the popup grows to it as
+/// the whole list's does.
+#[test]
+fn new_fonts_measure_the_rows_again() {
+    let mut t = Twins::new("");
+    // Out of view, and narrower than the widest row until a font has its characters.
+    t.list[200] = format!("Family {}", FOREIGN.repeat(30));
+    t.open();
+    // The widest shape is the popup's frame.
+    let width = |out: &FullOutput| {
+        let rects = shapes(out).into_iter().filter_map(|s| match s {
+            egui::Shape::Rect(r) => Some(r.rect.width()),
+            _ => None,
+        });
+        rects.fold(0.0, f32::max)
+    };
+    let before = width(&t.frame(&[]).0);
+    for ctx in &t.ctxs {
+        ctx.add_font_provider(Arc::new(HasForeign { scale: 2.0 }));
+    }
+    for _ in 0..3 {
+        t.frame(&[]);
+    }
+    let after = width(&t.frame(&[]).0);
+    assert!(after > before + 50.0, "{before} then {after}");
 }

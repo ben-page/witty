@@ -9,6 +9,7 @@ use egui::{Color32, ComboBox, FontSelection, Margin, TextStyle, Ui};
 use jetty_config::SettingValue;
 
 use crate::chrome::{ChromeColors, field_look, menu_styles};
+use crate::galley_cache::measured_once;
 
 /// A drop-down's width, in points.
 const DROP_W: f32 = 190.0;
@@ -172,7 +173,7 @@ fn name_rows<'a>(
 }
 
 /// The row of `list` with the widest name in the rows' font ([`row_font`]),
-/// remembered for the list, font and scale it was measured for.
+/// measured once for a list, font and scale ([`measured_once`]).
 fn widest_row<'a>(ui: &Ui, list: impl Iterator<Item = &'a str> + Clone) -> Option<usize> {
     use std::hash::{Hash, Hasher};
     let id = ui.scope_id().with("jetty-widest-row");
@@ -184,25 +185,21 @@ fn widest_row<'a>(ui: &Ui, list: impl Iterator<Item = &'a str> + Clone) -> Optio
         name.hash(&mut h);
     }
     let key = h.finish();
-    if let Some((k, row)) = ui.data(|d| d.get_temp::<(u64, Option<usize>)>(id))
-        && k == key
-    {
-        return row;
-    }
-    let row = ui.fonts_mut(|f| {
-        list.enumerate()
-            .map(|(i, name)| {
-                let w = f
-                    .layout_no_wrap(name.to_owned(), font.clone(), Color32::PLACEHOLDER)
-                    .size()
-                    .x;
-                (i, w)
-            })
-            .max_by(|a, b| a.1.total_cmp(&b.1))
-            .map(|(i, _)| i)
-    });
-    ui.data_mut(|d| d.insert_temp(id, (key, row)));
-    row
+    let measure = || {
+        ui.fonts_mut(|f| {
+            list.enumerate()
+                .map(|(i, name)| {
+                    let w = f
+                        .layout_no_wrap(name.to_owned(), font.clone(), Color32::PLACEHOLDER)
+                        .size()
+                        .x;
+                    (i, w)
+                })
+                .max_by(|a, b| a.1.total_cmp(&b.1))
+                .map(|(i, _)| i)
+        })
+    };
+    measured_once(ui.ctx(), id, key, measure)
 }
 
 /// The height of `rows` rows `pitch` apart (each row and the gap after it).

@@ -1,14 +1,14 @@
 //! One headless egui frame for tests: a context with the chrome's fonts and
 //! style, a screen size, input events, and what a frame drew and reported.
-//! [`Control`] shows one control in it; [`FindsNothing`] and
+//! [`Control`] shows one control in it; [`FindsNothing`], [`HasForeign`] and
 //! [`overfill_atlas`] make egui start its font atlas over. [`settled_costs`]
 //! is how a test counts what a frame allocates.
 
 use egui::epaint::{ClippedShape, FontsView, TextShape};
 use egui::output::OutputEvent;
 use egui::{
-    Align, Color32, Context, Event, FallbackRequest, FontFamily, FontId, FontInsert, FontProvider,
-    Key, Layout, Pos2, Rect, Shape, Ui, Vec2, vec2,
+    Align, Color32, Context, Event, FallbackRequest, FontData, FontFamily, FontId, FontInsert,
+    FontProvider, FontTweak, Key, Layout, Pos2, Rect, Shape, Ui, Vec2, vec2,
 };
 
 use crate::test_events::press;
@@ -231,6 +231,32 @@ impl FontProvider for FindsNothing {
 
     fn font_for(&self, _request: &FallbackRequest<'_>) -> Option<FontInsert> {
         None
+    }
+}
+
+/// A character the chrome's fonts lack and [`HasForeign`]'s has, of another
+/// width than the box drawn for a missing one.
+pub const FOREIGN: &str = "\u{500}";
+
+/// A font provider with one font, which has [`FOREIGN`], drawn `scale` times
+/// its size.
+pub struct HasForeign {
+    /// The font's size, of the text's.
+    pub scale: f32,
+}
+
+impl FontProvider for HasForeign {
+    fn fonts_for_family(&self, _family: &FontFamily) -> Vec<FontInsert> {
+        Vec::new()
+    }
+
+    fn font_for(&self, _request: &FallbackRequest<'_>) -> Option<FontInsert> {
+        let font = include_bytes!("../../jetty-render/testdata/fonts/LiberationMono-Regular.ttf");
+        let font = FontData::from_static(font).tweak(FontTweak {
+            scale: self.scale,
+            ..FontTweak::default()
+        });
+        Some(FontInsert::new("foreign", font, Vec::new()))
     }
 }
 

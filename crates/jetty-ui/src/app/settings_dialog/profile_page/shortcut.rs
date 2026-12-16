@@ -15,7 +15,7 @@
 //! by the same [`question_line`] in an unseen `Ui` at the row's width. The
 //! height is kept in egui's memory for the other profiles' names, the
 //! profile's place, the width and the font, so the questions are laid out
-//! again only when one of them changes.
+//! again only when one of them changes or new fonts arrive.
 
 use std::hash::{DefaultHasher, Hash, Hasher};
 
@@ -32,6 +32,7 @@ use super::did::Did;
 use super::rows::{line, row};
 use super::{Page, SHORTCUT_HINT};
 use crate::chrome::ChromeColors;
+use crate::galley_cache::measured_once;
 use crate::settings_dialog::recorder::RecordPress;
 use crate::settings_dialog::shortcuts::{ShortcutQuestion, question_text};
 use crate::settings_dialog::snapshot::DraftSnapshot;
@@ -140,8 +141,8 @@ type SpaceKey = (u64, usize, u32, u32, u32);
 /// The height the space under `sc`'s row keeps, `width` wide: the message
 /// area's, or the tallest question the row can ask ([`questions`]) as
 /// [`question_line`] lays it out (in a `Ui` that draws nothing and takes no
-/// space), whichever is taller. Kept in egui's memory while its
-/// [`SpaceKey`] holds.
+/// space), whichever is taller. Measured once for its [`SpaceKey`]
+/// ([`measured_once`]).
 fn reserved_h(ui: &mut Ui, width: f32, sc: &ShortcutRow<'_>, chrome: &ChromeColors) -> f32 {
     let ShortcutOwner::Profile(i) = sc.owner else {
         return message_h(ui);
@@ -160,26 +161,23 @@ fn reserved_h(ui: &mut Ui, width: f32, sc: &ShortcutRow<'_>, chrome: &ChromeColo
         ui.ctx().pixels_per_point().to_bits(),
     );
     let id = Id::unique("jetty-profile-shortcut-space");
-    if let Some((kept, h)) = ui.data(|m| m.get_temp::<(SpaceKey, f32)>(id))
-        && kept == key
-    {
-        return h;
-    }
-    let at = Rect::from_min_size(ui.cursor().min, vec2(width, f32::MAX / 4.0));
-    let mut h = message_h(ui);
-    for (n, q) in questions(sc.candidate, i).enumerate() {
-        let mut unseen = ui.new_child(
-            UiBuilder::new()
-                .id_salt(("jetty-profile-shortcut-space", n))
-                .max_rect(at)
-                .layout(Layout::top_down(Align::Min))
-                .invisible(),
-        );
-        question_line(&mut unseen, &q, REPLACE, chrome);
-        h = h.max(unseen.min_rect().height());
-    }
-    ui.data_mut(|m| m.insert_temp(id, (key, h)));
-    h
+    let ctx = ui.ctx().clone();
+    measured_once(&ctx, id, key, || {
+        let at = Rect::from_min_size(ui.cursor().min, vec2(width, f32::MAX / 4.0));
+        let mut h = message_h(ui);
+        for (n, q) in questions(sc.candidate, i).enumerate() {
+            let mut unseen = ui.new_child(
+                UiBuilder::new()
+                    .id_salt(("jetty-profile-shortcut-space", n))
+                    .max_rect(at)
+                    .layout(Layout::top_down(Align::Min))
+                    .invisible(),
+            );
+            question_line(&mut unseen, &q, REPLACE, chrome);
+            h = h.max(unseen.min_rect().height());
+        }
+        h
+    })
 }
 
 /// Every question the row of the profile at `i` can ask in `candidate`,

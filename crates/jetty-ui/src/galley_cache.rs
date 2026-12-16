@@ -1,7 +1,8 @@
 //! The galley cache the activity panel, the consent dialog and the chrome's
 //! texts (`kept_text`) share: a text laid out once, kept while a frame draws
 //! it, and laid out again when its width, scale, font or color change or egui
-//! rebuilds its font atlas.
+//! rebuilds its font atlas. [`measured_once`] keeps a measurement of texts by
+//! the same rule.
 
 use std::collections::HashMap;
 use std::collections::hash_map::Entry;
@@ -9,7 +10,7 @@ use std::hash::Hash;
 use std::sync::Arc;
 
 use egui::epaint::text::LayoutJob;
-use egui::{Color32, Context, FontId, Galley};
+use egui::{Color32, Context, FontId, Galley, Id};
 use jetty_protocol::TerminalId;
 
 /// What a cached text was laid out with: a change in any of it lays the
@@ -35,10 +36,12 @@ struct Cached<T> {
 /// egui's font atlas, as a cached galley depends on it: a galley's glyphs
 /// point into the atlas, which egui starts over when it is over 80% full, when
 /// its text options change and when fonts are installed. Two states are the
-/// same atlas when their `marker` is the same galley.
+/// same atlas when their `marker` is the same galley. Fonts come with a new
+/// atlas, so a width measured in this one holds while it does.
 ///
 /// The atlas's fill ratio is not enough to tell: it counts whole rows, so an
 /// atlas whose glyphs all fit the first row reads as full as an empty one.
+#[derive(Clone)]
 pub(crate) struct AtlasState {
     /// The galley egui's own cache holds for an empty job. egui empties that
     /// cache whenever it starts the atlas over, so it then lays out another.
@@ -62,6 +65,40 @@ impl AtlasState {
 /// seen yet).
 pub(crate) fn atlas_was_reset(before: Option<&AtlasState>, now: &AtlasState) -> bool {
     before.is_some_and(|b| !Arc::ptr_eq(&b.marker, &now.marker))
+}
+
+/// A measurement of texts, with what it was measured for.
+#[derive(Clone)]
+struct Measured<K, T> {
+    key: K,
+    atlas: AtlasState,
+    value: T,
+}
+
+/// What `measure` gives for `key`, kept in `ctx`'s memory under `id` and
+/// measured again when `key` changes or egui starts its font atlas over: new
+/// fonts come with a new atlas, and can have a character that was measured as
+/// the box drawn for a missing one.
+pub(crate) fn measured_once<K, T>(ctx: &Context, id: Id, key: K, measure: impl FnOnce() -> T) -> T
+where
+    K: PartialEq + Clone + Send + Sync + 'static,
+    T: Clone + Send + Sync + 'static,
+{
+    let atlas = AtlasState::of(ctx);
+    if let Some(kept) = ctx.data(|d| d.get_temp::<Measured<K, T>>(id))
+        && kept.key == key
+        && !atlas_was_reset(Some(&kept.atlas), &atlas)
+    {
+        return kept.value;
+    }
+    let value = measure();
+    let kept = Measured {
+        key,
+        atlas,
+        value: value.clone(),
+    };
+    ctx.data_mut(|d| d.insert_temp(id, kept));
+    value
 }
 
 /// Laid-out texts (the chunks of the activity panel's outputs, the consent
@@ -141,7 +178,9 @@ impl<T, K: Hash + Eq> LayoutCache<T, K> {
 
 #[cfg(test)]
 mod tests {
-    use std::cell::RefCell;
+    use std::cell::{Cell, RefCell};
+
+    use jetty_platform::conformance::allocations;
 
     use super::*;
     use crate::test_frame::{FindsNothing, overfill_atlas};
@@ -242,6 +281,38 @@ mod tests {
             assert!(pass(&a_few), "{what}");
             assert!(!pass(&a_few), "{what}: once");
         }
+    }
+
+    #[test]
+    fn a_measurement_is_kept_until_its_key_or_the_fonts_change() {
+        let ctx = Context::default();
+        // Made here: a debug build of egui keeps ids' names behind a lock that
+        // a wait for may allocate.
+        let id = Id::unique("measured");
+        let count = Cell::new(0);
+        // One pass measuring for `key`: the count it measured as, and what
+        // asking again allocated.
+        let pass = |key: u64| {
+            let mut got = (0, 0);
+            let mut out = ctx.run_ui(egui::RawInput::default(), |ui| {
+                let ask = || {
+                    measured_once(ui.ctx(), id, key, || {
+                        count.set(count.get() + 1);
+                        count.get()
+                    })
+                };
+                ask();
+                got = allocations(ask);
+            });
+            out.textures_delta.clear();
+            got
+        };
+        assert_eq!(pass(1), (1, 0));
+        assert_eq!(pass(1), (1, 0), "kept");
+        assert_eq!(pass(2), (2, 0), "a new key");
+        ctx.add_font_provider(Arc::new(FindsNothing));
+        assert_eq!(pass(2), (3, 0), "new fonts");
+        assert_eq!(pass(2), (3, 0), "once");
     }
 
     #[test]

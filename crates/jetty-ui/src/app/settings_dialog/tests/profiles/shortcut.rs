@@ -1,6 +1,10 @@
 //! Recording a profile's shortcut.
 
+use std::sync::Arc;
+
 use super::*;
+use crate::system_fonts::SystemFonts;
+use crate::test_frame::{FOREIGN, HasForeign};
 
 #[test]
 fn recording_a_free_chord_sets_the_shortcut() {
@@ -202,4 +206,31 @@ fn the_shortcut_is_read_only_while_keys_has_an_error() {
         assert_eq!(names(&mut app), ["Shell", "Notes", "Box"], "{key}");
         assert!(!the_dialog(&mut app).draft.is_dirty(), "{key}");
     }
+}
+
+/// The question that names another profile can wrap to more lines once the system's fonts draw
+/// its name: the space under the row is that tall from the frame they arrive in.
+#[test]
+fn new_fonts_measure_the_space_again() {
+    let provider = || SystemFonts::ready_with(Arc::new(HasForeign { scale: 2.0 }));
+    let window = |fonts| {
+        let mut settings = base();
+        settings.profiles.push(named(&[FOREIGN; 20].join(" ")));
+        let mut app = page_app(settings, "Notes");
+        app.system_fonts = fonts;
+        frame(&mut app);
+        app
+    };
+    // Where the next row, Agent, shows its value: under the space.
+    let below = |out: &egui::FullOutput| text(out, "None").1.top();
+    let drawn = |app: &mut ClientApp| below(&app.show_dialog(big(), 1, Vec::new()));
+    let mut app = window(SystemFonts::none());
+    let before = drawn(&mut app);
+    app.system_fonts = provider();
+    let arrived = drawn(&mut app);
+    let settled = below(&frame(&mut app));
+    let want = drawn(&mut window(provider()));
+    assert!(want > before + 10.0, "a line taller: {before} then {want}");
+    assert_eq!(settled, want, "settled");
+    assert_eq!(arrived, want, "the frame the fonts arrived in");
 }

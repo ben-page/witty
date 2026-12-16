@@ -4,10 +4,7 @@
 use std::sync::{Arc, Weak};
 
 use egui::epaint::TextShape;
-use egui::{
-    Event, FallbackRequest, FontData, FontFamily, FontInsert, FontProvider, FullOutput, Galley,
-    Key, PointerButton, Pos2, Rect, Shape, pos2,
-};
+use egui::{Event, FullOutput, Galley, Key, PointerButton, Pos2, Rect, Shape, pos2};
 use jetty_config::TabStyle;
 use jetty_protocol::WireName;
 
@@ -16,7 +13,7 @@ use crate::app::ClientApp;
 use crate::app::test_support::{shapes, text};
 use crate::system_fonts::SystemFonts;
 use crate::test_events::press;
-use crate::test_frame::{FindsNothing, ink};
+use crate::test_frame::{FOREIGN, FindsNothing, HasForeign, ink};
 
 /// Where tab `i` (counted from 0) was drawn in the last frame.
 fn tab_rect(app: &ClientApp, i: usize) -> Rect {
@@ -148,29 +145,6 @@ fn a_font_provider_gives_its_first_frames_titles_new_glyphs() {
     }
 }
 
-/// A character the chrome's fonts lack and [`HasIt`]'s has, of another width than the box drawn
-/// for a missing one.
-const FOREIGN: &str = "\u{500}";
-
-/// A font provider with one font, which has [`FOREIGN`].
-struct HasIt;
-
-impl FontProvider for HasIt {
-    fn fonts_for_family(&self, _family: &FontFamily) -> Vec<FontInsert> {
-        Vec::new()
-    }
-
-    fn font_for(&self, _request: &FallbackRequest<'_>) -> Option<FontInsert> {
-        let font =
-            include_bytes!("../../../../jetty-render/testdata/fonts/LiberationMono-Regular.ttf");
-        Some(FontInsert::new(
-            "foreign",
-            FontData::from_static(font),
-            Vec::new(),
-        ))
-    }
-}
-
 /// A title's width and cut are measured in the fonts: one measured before the system's arrived is
 /// measured again in the frame that draws it with them.
 #[test]
@@ -197,7 +171,7 @@ fn a_font_provider_gives_its_first_frame_tabs_new_widths() {
         assert!(titles[1].ends_with('\u{2026}'), "cut: {titles:?}");
         (app.windows.tab_rects().to_vec(), titles)
     };
-    let provider = || SystemFonts::ready_with(Arc::new(HasIt));
+    let provider = || SystemFonts::ready_with(Arc::new(HasForeign { scale: 1.0 }));
 
     let mut app = window(SystemFonts::none());
     show(&mut app);
