@@ -400,3 +400,42 @@ impl SettingsDialog { pub(super) fn snapshot(&mut self) -> Rc<DraftSnapshot>; }
       name the sha of its last version in the commit, and land that.
 - [ ] **Clean up:** remove the worktree and the `plan/frame-allocs` branch. Report the ledger, the counts before and
       after, and the issues filed.
+
+## Ledger of rulings
+
+Executed 2026-12-16 from 5d0dccb9, rebased onto 1f4ee2fa, landed by `scripts/land.sh`.
+
+| # | Ruling, and why | Cost if wrong |
+|---|---|---|
+| R1 | Task 1 marked `kept_text` `expect(dead_code)` outside tests until its last caller, because clippy denies warnings. Gone since Task 4. | None. |
+| R2 | `elide_into` returns whether it cut, from its own answer, instead of `kept_text::cut` comparing strings. | A signature. |
+| R3 | Two shared painters for each keycap, lit and faint. The faint ink is still chosen at paint time from the widget's text colour. | None seen. |
+| R4 | **The plan's "a rebuilt atlas always reads lower" is false.** The fill ratio counts whole rows, so at scale 1 a cleared atlas reads as full as the old one. `AtlasState` is now the galley egui's own cache holds for an empty job, compared by pointer; egui empties that cache at every rebuild. It fixed the consent dialog too. | `num_galleys_in_cache()` of an idle window is 1 (`MARKER_GALLEYS`), not 0. |
+| R5 | The break "`end_frame` before the large glyphs" was dropped: with R4 nothing depends on that order. | None. |
+| R6 | The drawing dump compares the colours of the glyphs' vertices, not of the layout's sections. egui fades a disabled row in the vertices and the fallback colour only, so ten faded letters differed in the old dump and not on screen. | A dump that misses a colour. |
+| R7 | `menus/tests/highlight.rs` undoes that fade when a row is faded. Its expectations are unchanged and it still fails on its own bug. | A weaker test. |
+| R8 | Allocation tests take the least of three settled frames: debug builds of egui share a lock between test threads, whose first wait may allocate (7 of 600 runs). | An allocation made in only some frames is not seen. |
+| R9 | The break "key without the scale" was dropped for the picker's test: a zoom also empties the store. `kept_text`'s own test fails on it. | None. |
+| R10 | Three follow-ups from the final review were done here: a pane's closed context menu, the commands pill, and tab widths measured before the system's fonts arrive (a bug, #696, shown by a test first). | Tabs with such characters change width once, when the fonts arrive. |
+| R11 | The rows of the open Overview, palette and activity panel (#697) and the Shortcuts page's rows (#698) were filed, not done. | A later session loads the context again. |
+| R12 | The same late-fonts gap in the Settings dialog, and the pill's tooltip text, were fixed here. | A row of an open dialog moves once, when the fonts arrive. |
+
+Other findings: the tab menu's first row reads `Close`, not `Close Tab`. A reload that renames the profile whose page is
+open closes that page.
+
+**Allocations / texts in one settled frame** (texts without the marker; "before" is the probe at 9d1090dc, of which the
+two Scroll rows were measured again at 5d0dccb9's code, and for Settings 6ed60fb3):
+
+| Window | Before | After |
+|---|---|---|
+| 20 tabs, Scroll style, each with a branch and a status | 301 / 41 | 93 / 0 |
+| 40 tabs, the same | 441 / 61 | 93 / 0 |
+| 40 tabs, Wrap style | 460 / 61 | 108 / 0 |
+| 2 tabs: letters shown, `never`, or 3 terminals need you | 172, 154, 174 / 23, 17, 24 | 90 / 0 |
+| 2 tabs, workspace picker, short / 120-character name | 178 / 179 (25) | 90 / 90 (0) |
+| Settings: the Profiles list / a profile's page | 497 / 632 | 395 / 532 |
+
+**`frame/chrome` bench**, 1f4ee2fa against fa612371, two rounds, load 17 to 27, so rough: 1 tab 23.9 and 22.0 µs to 21.7
+and 21.2; 50 tabs 67.7 and 66.4 µs to 56.7 and 53.7.
+
+**Gate** at 27420592: `scripts/check.sh` Passed: 7502, Failed: 0, Ignored: 41.
