@@ -1,8 +1,17 @@
 //! Where the menu bar's drop-downs and their submenus open: downward from a
 //! bar at the window's top, upward from one in its lower half. The context
-//! menus open as from a top bar ([`Opening::DOWN`]).
+//! menus open as from a top bar ([`Opening::DOWN`]). [`popup_wanted`] says
+//! whether a popup need be built this frame.
 
-use egui::{PopupAnchor, Rect, RectAlign, Response, Ui};
+use egui::{Popup, PopupAnchor, Rect, RectAlign, Response, Ui};
+
+/// Whether the popup `id` of `response` is open, or this frame's click or
+/// secondary click (a long touch too) may open it. A closed popup costs egui
+/// an allocation to describe, so its caller builds it only when this holds.
+/// An open one must be built every frame, or egui closes it.
+pub(crate) fn popup_wanted(response: &Response, id: egui::Id) -> bool {
+    Popup::is_id_open(&response.ctx, id) || response.clicked() || response.secondary_clicked()
+}
 
 /// Whether a bar at `bar` in `window` opens its menus upward: when its
 /// centre is below the window's. The menu bar's drop-downs and the tab

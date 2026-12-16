@@ -86,6 +86,14 @@ impl SystemFonts {
         Self { ready: None }
     }
 
+    /// `provider`, ready: the next [`Self::install_when_ready`] gives it to egui.
+    #[cfg(test)]
+    pub(crate) fn ready_with(provider: Arc<dyn FontProvider>) -> Self {
+        let (tx, rx) = crossbeam_channel::bounded(1);
+        tx.send(provider).expect("room for one");
+        Self { ready: Some(rx) }
+    }
+
     /// Makes the provider with `make` on a background thread and asks it once there, which
     /// waits for its scan, then hands it over. A provider that panics while it is made or
     /// asked is never handed over; nor is one whose thread cannot start.

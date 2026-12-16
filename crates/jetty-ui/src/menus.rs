@@ -14,7 +14,7 @@
 //! `mode_view` draws menu mode, `overview_button` is the button at the bar's
 //! right end, `pill` the Jetty mode pill left of it, `opening` decides where
 //! the bar's drop-downs and submenus open (downward, or upward from a bottom
-//! bar), `submenu` draws a bottom bar's submenus opened with the mouse, and
+//! bar) and whether a popup need be built at all, `submenu` draws a bottom bar's submenus opened with the mouse, and
 //! `list_scroll` is the scroll a tall list submenu gets.
 //! `scroll_tests` tests that scroll, and `placement_tests` where a bottom
 //! bar's drop-downs open.
@@ -43,7 +43,7 @@ pub use overview_button::badge_text;
 pub(crate) use bar::{closed_label, session_label};
 pub(crate) use layout::placed_commands;
 pub(crate) use mode_view::keycap_format;
-pub(crate) use opening::opens_upward;
+pub(crate) use opening::{opens_upward, popup_wanted};
 
 #[cfg(test)]
 mod placement_tests;

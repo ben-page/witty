@@ -10,12 +10,14 @@
 //! follows the last tab, waiting at the tab bar's right end while a tab is
 //! dragged or the bottom row is scrolled out of view (see `tabs::wrap_rows`).
 
-use egui::{Align2, CornerRadius, Id, Rect, Sense, Stroke, StrokeKind, TextStyle, Ui, pos2, vec2};
+use egui::{Align2, CornerRadius, Rect, Sense, Stroke, StrokeKind, TextStyle, Ui, pos2, vec2};
 use jetty_config::{Action, Chord};
 
 use crate::chords::chord_label;
 use crate::chrome::{ChromeColors, EDGE_W};
 use crate::command::{Command, CommandId, WindowFacts};
+use crate::kept_text;
+use crate::menus::popup_wanted;
 use crate::profiles::ProfileLabel;
 use crate::tabs::{RADIUS, TAB_H};
 
@@ -135,37 +137,22 @@ impl NewLabel {
 }
 
 /// Widths of the two halves.
-#[derive(Clone, Copy, PartialEq)]
+#[derive(Clone, Copy)]
 struct Halves {
     main: f32,
     list: f32,
 }
 
-/// The widths of the "+ New" control's halves. Measured once per font and
-/// pixel density and kept in the context, so a frame allocates nothing for
-/// it, and the same whatever the pointer does (the bar never reflows on
+/// The widths of the "+ New" control's halves: those of the kept labels it
+/// draws, the same whatever the pointer does (the bar never reflows on
 /// hover).
 fn text_halves(ui: &Ui) -> Halves {
     let font = TextStyle::Button.resolve(ui.style());
-    let key = (font.size.to_bits(), ui.ctx().pixels_per_point().to_bits());
-    let id = Id::unique("jetty-new-button-width");
-    if let Some((k, h)) = ui.data(|d| d.get_temp::<((u32, u32), Halves)>(id))
-        && k == key
-    {
-        return h;
-    }
-    let width = |text: &'static str| {
-        ui.painter()
-            .layout_no_wrap(text.to_owned(), font.clone(), egui::Color32::WHITE)
-            .size()
-            .x
-    };
-    let h = Halves {
+    let width = |text: &str| kept_text::text(ui.ctx(), text, &font).size().x;
+    Halves {
         main: width(LABEL) + 2.0 * LABEL_PAD,
         list: width(ARROW) + 2.0 * ARROW_PAD,
-    };
-    ui.data_mut(|d| d.insert_temp(id, (key, h)));
-    h
+    }
 }
 
 /// The halves' widths for `label`: the glyph's are fixed, the text's are
@@ -274,18 +261,20 @@ pub fn new_tab_control(
     // `tab_text` is the colour a resting tab's own title uses, guarded
     // against both `tab` and `tab_hover`.
     let font = TextStyle::Button.resolve(ui.style());
-    painter.text(
+    kept_text::paint(
+        painter,
         main_rect.center(),
         Align2::CENTER_CENTER,
         label.text(),
-        font.clone(),
+        &font,
         colors.tab_text,
     );
-    painter.text(
+    kept_text::paint(
+        painter,
         list_rect.center(),
         Align2::CENTER_CENTER,
         ARROW,
-        font,
+        &font,
         colors.tab_text,
     );
 
@@ -302,6 +291,9 @@ fn list_menu(
     facts: &WindowFacts<'_>,
     colors: &ChromeColors,
 ) -> Option<Command> {
+    if !popup_wanted(list, egui::Popup::default_response_id(list)) {
+        return None;
+    }
     let mut picked = None;
     let popup = crate::chrome::menu_styles(&list.ctx, colors).popup;
     egui::Popup::menu(list).style(popup).show(|ui| {
@@ -633,33 +625,21 @@ mod tests {
             });
             let mut fills = Vec::new();
             let mut lines = Vec::new();
-            let mut texts = Vec::new();
             for s in &out.shapes {
                 match &s.shape {
                     egui::Shape::Rect(r) if r.fill != egui::Color32::TRANSPARENT => {
                         fills.push((r.rect, r.fill, r.stroke));
                     }
                     egui::Shape::LineSegment { points, stroke } => lines.push((*points, *stroke)),
-                    egui::Shape::Text(t) => {
-                        if let Some(sec) = t.galley.job.sections.first() {
-                            texts.push((t.galley.text().to_owned(), sec.format.color));
-                        }
-                    }
                     _ => {}
                 }
             }
-            let ink = |what: &str| {
-                texts
-                    .iter()
-                    .find(|(t, _)| t == what)
-                    .map_or(egui::Color32::TRANSPARENT, |(_, c)| *c)
-            };
             Drawn {
                 width,
                 reserved,
                 fills,
                 lines,
-                inks: (ink(self.label.text()), ink(ARROW)),
+                inks: (out.text_color(self.label.text()), out.text_color(ARROW)),
             }
         }
 

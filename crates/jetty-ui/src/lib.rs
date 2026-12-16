@@ -124,7 +124,10 @@ mod input;
 mod input_router;
 #[cfg_attr(
     not(test),
-    expect(dead_code, reason = "the chrome does not draw with it yet")
+    expect(
+        dead_code,
+        reason = "the menu bar and the picker do not draw with it yet"
+    )
 )]
 mod kept_text;
 mod key_mode;

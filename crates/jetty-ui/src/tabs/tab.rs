@@ -17,7 +17,8 @@ use super::{
 };
 use crate::chrome::{self, ChromeColors, EDGE_W};
 use crate::command::{Command, WindowFacts};
-use crate::menus::tab_menu;
+use crate::kept_text;
+use crate::menus::{popup_wanted, tab_menu};
 use crate::status::Marker;
 use crate::uncut::own_tooltip;
 
@@ -203,19 +204,21 @@ fn paint_tab_face(
     if let Some(m) = &tab.marker {
         draw_marker(painter, status_slot(rect), m);
     }
-    let title_rect = painter.text(
+    let title_rect = kept_text::paint(
+        painter,
         pos2(title_left(rect), rect.center().y),
         Align2::LEFT_CENTER,
         tab.title,
-        title_font(tab.active, font),
+        &title_font(tab.active, font),
         title_color,
     );
     if let Some(branch) = tab.branch {
-        painter.text(
+        kept_text::paint(
+            painter,
             pos2(title_rect.right() + PAD / 2.0, rect.center().y),
             Align2::LEFT_CENTER,
             branch,
-            font.clone(),
+            font,
             second_color,
         );
     }
@@ -286,11 +289,12 @@ fn paint_close(
     } else {
         colors.text
     };
-    painter.text(
+    kept_text::paint(
+        painter,
         close.center(),
         Align2::CENTER_CENTER,
         "×",
-        title_font(active, font),
+        &title_font(active, font),
         color,
     );
 }
@@ -385,14 +389,16 @@ pub(super) fn place_tab<'a>(
     }
     resp.dnd_set_drag_payload(TabDrag { tab: tab.id });
     describe_tab(&resp, tab, pointed(&tab.face, rect, visible, hover));
-    let styles = chrome::menu_styles(ui.ctx(), colors);
-    egui::Popup::context_menu(&resp)
-        .style(styles.popup.clone())
-        .show(|ui| {
-            if let Some(c) = tab_menu(ui, &tab_facts(tab.id), &styles) {
-                picked = Some(c);
-            }
-        });
+    if popup_wanted(&resp, egui::Popup::default_response_id(&resp)) {
+        let styles = chrome::menu_styles(ui.ctx(), colors);
+        egui::Popup::context_menu(&resp)
+            .style(styles.popup.clone())
+            .show(|ui| {
+                if let Some(c) = tab_menu(ui, &tab_facts(tab.id), &styles) {
+                    picked = Some(c);
+                }
+            });
+    }
     let placed = Placed {
         rect,
         visible,

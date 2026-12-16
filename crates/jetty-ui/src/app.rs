@@ -87,7 +87,7 @@
 //! (the Overview's texts stay in their room), `preview_typing_tests`,
 //! `hints_tests`, `grid_limit_tests` (what size a pane asks for),
 //! `cut_search_tests` (what a search cut at its cap says, in the search bar
-//! and the Overview),
+//! and the Overview), `frame_alloc_tests` (what a frame of the chrome allocates and lays out again),
 //! `system_fonts_tests`, `tab_bar_tests`, `switcher_tests` (where the
 //! workspace switcher's list opens), and `test_gpu` (a headless render state for the
 //! window's frames) with `gpu_tests` (what the frame's end gives back),
@@ -116,6 +116,8 @@ mod empty_window;
 mod end_workspace_tests;
 mod focus_report;
 mod frame;
+#[cfg(test)]
+mod frame_alloc_tests;
 #[cfg(test)]
 mod gpu_tests;
 #[cfg(test)]
