@@ -8,7 +8,7 @@
 //! is full, it joins a backlog behind everything sent before, so a `SIGKILL` while a backlog exists still loses what it
 //! holds (the newest terminal's `Register`, say). The backlog holds at most an eighth of the descriptor limit in
 //! messages, up to [`QUEUE_CAP`] (`cap`); past it the link ends, as after a failed send (#431). Two threads own the
-//! socket (ADR-0011): `jetty-keeper-link-write` sends the backlog, and `jetty-keeper-link-read` takes what the keeper
+//! socket (ADR-0060): `jetty-keeper-link-write` sends the backlog, and `jetty-keeper-link-read` takes what the keeper
 //! says: orphans, the terminals that ended while no server owned them (`Ended`) and the end of their list for
 //! [`KeeperLink::take_orphans`], an orphan's exit code for that orphan's `exit` receiver, the answers to `List` (any
 //! `HeldMore` parts, then the final `Held` that counts it answered, the one [`KeeperLink::finish`] waits for), and the

@@ -1,6 +1,6 @@
 # 0011. Server threading: no async runtime, one I/O thread per terminal
 
-- Status: Accepted
+- Status: Superseded by [0060](0060-server-threads-and-who-takes-the-terminal-lock.md) (the server's threads, and who takes a terminal's lock)
 - Date: 2026-12-05
 - Deciders: owner, Claude session
 

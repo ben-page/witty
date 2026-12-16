@@ -1,4 +1,5 @@
-//! Client commands and terminal events, applied by the router.
+//! Client commands and terminal events, applied by the router. A scroll or a
+//! resize is only checked here: the window's session runs it (`crate::term_op`).
 // A match on a wire enum names every variant, so a new variant is a compile error here (#198).
 #![deny(clippy::wildcard_enum_match_arm)]
 

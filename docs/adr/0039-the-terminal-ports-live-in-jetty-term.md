@@ -1,6 +1,6 @@
 # 0039. The terminal ports live in jetty-term
 
-- Status: Accepted (2026-12-11); superseded in part by 0050 (the keeper's port methods); revised 2026-12-13 (#495, #523)
+- Status: Accepted (2026-12-11); superseded in part by 0050 (the keeper's port methods); revised 2026-12-13 (#495, #523); revised 2026-12-16 (#412)
 - Date: 2026-12-11
 - Deciders: owner, Claude session
 
@@ -45,7 +45,7 @@ The homes weighed:
 
 ## Consequences
 - `jetty-term` gains a lock type: `SharedTerm` wraps a `parking_lot::Mutex` (already a workspace dependency, so no new
-  external crate). The lock's rules (hold it briefly, never across a send or a PTY write; the router uses `with` only)
+  external crate). The lock's rules (hold it briefly, never across a send or a PTY write; the router takes none)
   now sit beside the engine they guard.
 - Plans in flight that name the old paths rebase onto `jetty_term::ports::…`: plan 17 reads the roadmap's shared
   names, which now says `jetty_term::ports::SharedTerm`. The imports change; no signature does.
@@ -64,3 +64,5 @@ The homes weighed:
   exception to it.
 - 2026-12-13 (#523). Consequences, replaced: "such as the upgrade handoff's `TerminalIo::pause` and `resume`". Why: the
   pause split into a request and a bounded wait, so a server pauses every terminal without a thread each.
+- 2026-12-16 (#412). Consequences, replaced: "the router uses `with` only". Why: the router takes no terminal's lock any
+  more; what needs one runs on the asking window's session.

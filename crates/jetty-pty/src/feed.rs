@@ -184,7 +184,7 @@ impl Feeder {
         }
     }
 
-    /// One batch (ADR-0011): read once (`src` is readable) and parse that read
+    /// One batch (ADR-0060): read once (`src` is readable) and parse that read
     /// under the state lock; read and parse again while more is immediately
     /// available, up to [`BATCH`] bytes. Then route the batch's events and
     /// replies and signal damage once.

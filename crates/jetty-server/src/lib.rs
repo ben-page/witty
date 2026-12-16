@@ -2,15 +2,15 @@
 //! (`jetty-pty`, `jetty-term`), the wire protocol and the platform socket
 //! into a running server.
 //!
-//! Threads (ADR "server threading: no async runtime"):
+//! The main threads (the ADR "The server's threads, and who takes a terminal's lock" lists them all):
 //! - **accept**: accepts connections; one short-lived **handshake** thread
 //!   per connection (peer check, 2 s `Hello` timeout). The router stops it
 //!   as soon as it decides to exit, before it closes any window.
 //! - per client, a **reader** (decode, validate, forward) and a **session**
-//!   thread (feedback-paced pushes, the client's queries of terminal text,
-//!   and every socket write for that client).
+//!   thread (feedback-paced pushes, the client's scrolls, resizes and queries
+//!   of terminal text, and every socket write for that client).
 //! - one **router** thread that owns the [`jetty_core::Model`] and the
-//!   terminal handles.
+//!   terminal handles. It never takes a terminal's lock.
 //! - during an upgrade (ADR-0037), one **takeover** thread that speaks the
 //!   takeover protocol to the other build's server (the newer one, or, in a
 //!   server started by [`take_over`], the older one); the router bounds it.

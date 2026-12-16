@@ -118,9 +118,9 @@ A new crate needs a reason that its neighbors can't absorb. Prefer a module insi
 - PTY input is written on its own thread, never on the thread that drains PTY output (deadlock found in the v0 spike).
 - Cross-thread communication uses channels (`crossbeam-channel`), not shared mutable state. Where shared state is unavoidable, keep it behind one owner type with a narrow API.
 - Agent, context and plugin work runs off the hot path. It reaches the server event loop as messages, and has time limits.
-- The router thread runs no long job under a terminal's lock, and a terminal's output cannot grow the router's inbox: a query of terminal text (a selection, span or search) runs in steps on the asking window's session thread, each step taking the lock once for a bounded number of rows (a line span reads its whole logical line, however long), and a terminal's events reach the router through one bounded pending slot per terminal. So a flooding terminal or a deep search delays no other window.
+- The router thread never takes a terminal's lock, and a terminal's output cannot grow the router's inbox. The router encodes input from the modes each release of the lock publishes (`SharedTerm::input_modes`), and hands scrolls, resizes and queries of terminal text (a selection, span or search) to the asking window's session thread. That takes the lock once for a scroll or resize, and once per step of a query, each step a bounded number of rows (a line span reads its whole logical line, however long). A terminal's events reach the router through one bounded pending slot per terminal. So a flooding terminal, a resize of a long history or a deep search delays no other window.
 - The PTY reader's only agent-related work is one relaxed atomic increment per batch (the output-activity counter).
-- No async runtime: the server uses threads and channels (ADR-0011).
+- No async runtime: the server uses threads and channels. ADR-0060 lists its threads, which of them may take a terminal's lock, and the orders a user can rely on.
 
 ### 1.5 Security of the local server
 - The server can type into every shell the user owns, so its IPC endpoint counts as a credential.

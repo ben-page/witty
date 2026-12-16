@@ -11,6 +11,9 @@
 //! - Hold the lock briefly: do what you need under it, then let it go.
 //! - Never hold it across a send, a write to the PTY, or any call that can
 //!   wait on another thread. Copy out what you need first.
+//! - [`SharedTerm::with`] waits for as long as another holds the lock. It is for
+//!   the reader, and for a thread that no window waits for, such as the one that
+//!   sends the screens in an upgrade.
 //! - The router, which must never wait for a terminal, takes no lock: it reads
 //!   what input needs with [`SharedTerm::input_modes`], and hands the rest to
 //!   the window's session. [`SharedTerm::try_lock_for`] is for a session's

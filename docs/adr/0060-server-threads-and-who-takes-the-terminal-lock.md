@@ -1,0 +1,167 @@
+# 0060. The server's threads, and who takes a terminal's lock
+
+- Status: Accepted
+- Date: 2026-12-16
+- Deciders: owner, Claude session
+
+## Context
+A terminal's state (its screen, history and modes) is shared: one thread parses the program's output into it, and the
+windows read, scroll and resize it. One lock guards it. ADR-0011 chose plain threads over an async runtime and said
+which thread does what. Under it the router, the one thread that serves every window, took that lock too: to encode a
+key, to scroll, to resize. A resize reflows the terminal's whole history under the lock, so one window's resize, or a
+long parse, held up typing in every other window (#411, #412).
+
+This ADR supersedes ADR-0011. It keeps its decision (no async runtime, one reader that also parses, no channel send per
+read), takes the router off the lock, and lists the threads as they are.
+
+## Decision
+- **No async runtime** (tokio or other) in the server: threads and `crossbeam-channel`. The keeper, the tray helper and
+  our D-Bus client do the same. Adding a runtime needs an ADR that supersedes this one.
+- **The router never takes a terminal's lock.** It owns the model and the terminals' handles, and decides what each
+  window may do. It encodes input from a published copy of the modes, and hands every scroll, resize and query to the
+  session thread of the window that asked. So a busy terminal holds up only the windows that use it.
+- **A terminal's output is read and parsed on one thread, in batches.** A batch is at most 1 MiB. Each read is parsed
+  under the lock before the next read, so the program can refill the PTY meanwhile and a window can read the screen in
+  between. A batch ends with one damage signal and at most one wake of the router, not one per read.
+
+### The threads
+Every thread is named; `<t>` is a terminal's id and `<n>` a connection's. A connection is one window (ADR-0014) or the
+tray helper.
+
+| Thread | What it owns | What ends it |
+|---|---|---|
+| **Per terminal** | | |
+| `jetty-pty-read-<t>` | Reading and parsing the output, its events, the report of the exit | The output ends, or the program has exited and its last output is read (at most 4 MiB), or a wait on the PTY fails |
+| `jetty-pty-write-<t>` | Every write to the PTY: input, and the terminal's own replies | Its queue closes, a write fails, or the terminal ends or is let go while a write waits |
+| `jetty-pty-kill-<t>` | `SIGKILL` for a program still running 2 s after its `SIGHUP` | The program ends, or the kill |
+| `jetty-pty-reap-<t>` | Ending a program whose terminal failed to start after it | The program is reaped |
+| **Per connection** | | |
+| `jetty-hello-<n>` | The handshake, 2 s at most | It has started the next two, or refused |
+| `jetty-client-read-<n>` | Decoding and checking what the window sends: pacing goes to the session, the rest to the router | The connection ends; it tells the router |
+| `jetty-session-<n>` | Every write to the socket after the handshake, the pace of updates (ADR-0012), and the window's scrolls, resizes and queries | The router or the reader lets go of it, or a write fails |
+| `jetty-close-<n>` | Cutting the connection of a window the server closed, 2 s later, in case it does not read its last message | The cut |
+| **One per server** | | |
+| main | Starting everything, then waiting for the router | The router's end |
+| `jetty-router` | The model, the handles, every decision | The exit, or a hand-over to a newer build |
+| `jetty-accept` | Accepting connections | The router stops it as the server exits, before any window is closed, or hands itself over |
+| `jetty-persist` | Writing Recently closed and the layouts | The router's last save, waited for 5 s |
+| `jetty-context` | Finding each terminal's git context (ADR-0028). It runs `git`, 2 s at most each | The router's end, waited for 3 s |
+| `jetty-ctx-probe`, `jetty-ctx-reap` | Calls that may hang on a dead disk: file checks, and the reaping of a killed `git`. The context thread stops waiting for them; with 16 stuck it starts no more | The context thread lets go of it, or, once given up, the call returns; the process is reaped |
+| `jetty-agents` | The agent adapters' work (ADR-0019) | The server lets go of it |
+| `jetty-agents-hooks`, `jetty-agents-hook` | The hook socket; one thread per hook line, 64 at most, 2 s each | As above; the line is read |
+| `jetty-config-watch` | Rereading a changed `config.toml`; the `notify` crate has a thread of its own beside it | The server's end |
+| `jetty-keeper-link-read`, `jetty-keeper-link-write` | The socket to the keeper | The connection's end |
+| `jetty-signals` | `SIGINT`, `SIGTERM`, `SIGHUP` | The process's end |
+| `jetty-tray-wait` | Starting the tray helper and waiting for its end | The helper's end |
+| **While an upgrade runs** (ADR-0055) | | |
+| `jetty-takeover` | The conversation with the other build's server, on both sides | The conversation's end; the router bounds each stage |
+| `jetty-relaunch` | Waiting for the old server's windows to have read their last message | Their sessions' end, waited for 2 s |
+
+Two more processes: the keeper, which holds the terminals' PTYs through a crash (ADR-0037, ADR-0050), and the tray
+helper (ADR-0021, ADR-0045). Neither shares memory with the server, so neither can take a terminal's lock.
+
+### Who takes a terminal's lock
+| Thread | For what | How it waits |
+|---|---|---|
+| The reader | One read's parse; the end of a synchronized update that timed out | As long as it takes |
+| A session | One snapshot for an update, one scroll or resize, one step of a query | In slices of 1 ms; between them it writes the router's messages and takes in what the router hands over |
+| The takeover thread of the old server | Reading one screen to send | As long as it takes; the readers are paused and no scroll or resize runs |
+
+- **The modes are published as the lock is let go.** `SharedTerm` keeps a small copy of what encoding input reads, and
+  writes it each time the lock is released, whoever held it and also after a panic. `SharedTerm::input_modes` reads the
+  copy without the terminal's lock.
+- **Lock order:** the terminal first, then the copy of the modes, or the list that says which session consumes the
+  terminal's damage (`damage.rs`). Never the other way, and nothing is locked under those two.
+- **A scroll or resize is an op** (`term_op.rs`). It holds the terminal's state but only a weak handle, so one that
+  waits keeps no closed terminal's program alive. Each terminal has one `OpTurn`, which says which window has it, or
+  had it last, and whether an upgrade holds the ops. The router marks every terminal it gives a window as that
+  window's. An op asks its `OpTurn` under the terminal's lock: that is what orders two windows' sessions.
+- **Each session keeps one numbered line** of its window's ops, queries and `Sync`s (`session/line.rs`).
+- **What the router may still wait for:** one `ioctl` for a terminal's foreground program, and small reads in `/proc`
+  (a shell's folder, name and mounts). It starts terminals and the tray helper itself, so it waits for their `exec`, and
+  first for the check of a terminal's folder: a folder on a dead disk would hold it up. As the server exits or hands
+  itself over the router waits too, each time with a bound.
+
+### The orders a user can see
+"Locked" means that another thread holds the terminal's lock. Each order below holds locked or not, unless it says
+otherwise.
+
+| What is sent | What is promised | Test |
+|---|---|---|
+| Keys, text, pastes, focus reports, clicks | They reach the program whole, in the order the router got them, from one window or two. A paste's closing bracket comes before the next key | `input_keeps_its_order_while_the_terminal_is_locked`, `two_windows_input_keeps_its_order_while_the_terminal_is_locked` |
+| The program changes a mode, then a key | The key uses the modes of the last *finished* read. They are published before any window, event or reply can show what that read did, so a key pressed in answer to the screen never uses older ones | `modes_are_published_before_anyone_hears_of_the_output`, `a_key_after_a_frame_uses_that_frames_modes` |
+| A resize, then output | The program's redraw is parsed at the new size: the state and the PTY change under one hold of the lock | `resize_changes_the_state_and_later_output_is_parsed_at_the_new_size` |
+| A resize, then a key | **Not promised.** The router writes the key at once; the resize runs when the session gets to it and has the lock. The key can reach the program first | `typing_does_not_wait_for_the_terminal_lock` (the key does not wait) |
+| Scrolls and resizes from one window | In the order sent, each at most once | `ops_run_in_the_order_sent` |
+| A scroll or resize, then a query | The query runs after it. A scroll does not wait for an earlier query, so it overtakes a long search. The answer is the same text either way, since a position names text, not a row on the screen | `a_selection_after_a_scroll_reads_its_text`, `a_query_waits_for_an_op_sent_before_it`, `a_scroll_overtakes_a_running_search` |
+| Any of these, then `Sync` | `Synced` comes after every op is done and every query answered that was sent before it | `synced_waits_for_ops` |
+| A scroll or resize, then its terminal ends or is closed | One still waiting does nothing to it, and the close does not wait | `command_after_terminal_exit_is_harmless` |
+| A scroll or resize, then its window closes or detaches | One still waiting is dropped, and the close waits for no lock. A window that gets a last message gets every `Synced` and answer still owed first; the drop is then logged at debug | `a_close_while_an_op_waits_ends_the_window`, `a_close_drops_the_ops_that_wait` |
+| Window A resizes, its tab moves to window B, B resizes | B's size stays, however late A's session is: an op whose turn comes while another window has the terminal, or had it last, is dropped | `a_late_resize_from_the_old_window_is_dropped`, `terminal_op_after_tab_moved_is_harmless` |
+| A tab leaves a window and comes back before its ops ran | They still run | `a_resize_survives_a_round_trip` |
+| A scroll or resize still waiting as an upgrade begins | It is held: no screen changes after it was sent. After an abort it runs, before the commands held meanwhile. On success it is gone: each new window sends its size and starts at the live screen | `an_op_waiting_at_an_upgrade_runs_after_an_abort`, `an_op_waiting_at_an_upgrade_goes_with_its_success`, `an_upgrade_does_not_wait_for_a_hung_window` |
+
+`random_orders_keep_the_promises` runs two sessions, the router's side and an upgrade against one terminal in random
+orders.
+
+### The bounds
+The owner kept these on 2026-12-13, as they are. A flooding terminal's events; over a bound the oldest go:
+
+| Kind | Per batch, in the reader (`jetty-term`, `batch.rs`) | Waiting for the router, per terminal (`pending_events.rs`) |
+|---|---|---|
+| Title; folder | 1 each | 1 each |
+| Bells | 1; up to 16 when status reports part them | 1; up to 64 when status reports part them |
+| Shell marks | 64 | 256 |
+| Status reports, after a newer one has replaced those of its id | 64 | 64 |
+| Notifications | 16 | 64 |
+| Any kind added later | Has none yet | 256 |
+
+A batch also keeps 16 KiB of replies to the program. A reply that does not fit is dropped whole, and so are the batch's
+later ones.
+
+The server's waits and log sizes:
+- The last save waits 5 s for the disk (`STORE_WAIT`, `persist.rs`).
+- A server that no client reaches exits after 30 s, if it holds no terminal (`NO_CLIENT_EXIT`, `config.rs`).
+- `server.log` is rotated as a server starts when it is over 1 MiB, and within a run before it would pass 8 MiB
+  (`LOG_MAX`, `LOG_RUN_MAX`, `apps/server/src/log.rs`).
+
+None of them is a setting, by the owner's decision: each bounds a failure, and no symptom would tell a user which to
+change.
+
+Not part of that ruling: a window is dropped once more than 64 MiB or 4,096 messages wait for it (`client.rs`). An op
+counts until it is done and a query until it is answered. Views do not count: a newer one replaces one that waits.
+
+## Alternatives considered
+ADR-0011's stand as written there: tokio, one core loop fed per read, one `epoll` thread for every PTY, the router
+writing to sockets. The others:
+- **A read thread apart from the parser.** Measured slightly faster, and rejected: it is the hand-off per read that
+  ADR-0011 exists to avoid. A performance fix that needs it is the owner's to decide.
+- **Input on the session thread, with the scrolls and resizes.** It would keep a resize before the next key, but a key
+  would wait for the lock again, and behind a window that does not read.
+- **The reader alone publishes the modes.** Each other place that changes the state (a screen taken over, a later op)
+  could forget to.
+- **An op that holds the terminal's handle.** A stuck window would keep a closed program from its hangup.
+- **A counter raised each time a terminal leaves a window, in place of who has it.** It would drop a resize the window
+  believes was applied. With no check at all, a stuck window's old size could stay for good.
+- **Finishing the waiting ops before an upgrade.** One more wait for the router, and one hung window would abort the
+  upgrade.
+- **Trying each terminal's last resize once, without waiting, as its window closes.** It would still miss a terminal
+  that is locked and a connection that just ends.
+- **Running only the newest of several waiting resizes.** Faster, but the program would see fewer sizes than the window
+  sent.
+- **`loom` for the orders between threads.** It needs its own locks in three crates, to check one read made under a
+  lock. Whether an op runs is decided under the lock, so the random test's steps, whole holds of it, cover the orders
+  there are.
+
+## Consequences
+- Typing in one window does not wait for another window's terminal. With a second window resizing a terminal of 10,000
+  history rows without pause, the slowest of 100 echoes took 3.6 to 6.0 ms before and 0.1 to 1.0 ms after, as with no
+  resize (`tests/flood_echo.rs`, three runs each).
+- A window still waits for its own terminals: while its session waits for one, its updates, scrolls and answers for the
+  others wait too. The router's messages go on.
+- A new command that needs a terminal's state is an op or a query on the session. The router calls neither
+  `SharedTerm::with` nor `try_lock_for`.
+- A terminal that lives on after its window closed can keep an old size. The next window to show it sends its own.
+- Bound: views replace each other while they wait, so a slow window can lose a terminal to another window and get it
+  back without knowing. It then does not send its size again, and the terminal can keep the other window's.
+- A terminal costs two threads and a connection two, with about a dozen for the server.

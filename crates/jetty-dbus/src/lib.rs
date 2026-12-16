@@ -14,7 +14,7 @@
 //! allocation is sized from the input before that size is checked against the bytes actually present and the caps
 //! ([`MAX_MESSAGE`], [`MAX_ARRAY`], [`MAX_VALUES`]).
 //!
-//! The connection layer (unix only) uses threads and channels, no async runtime (ADR-0011): per connection a
+//! The connection layer (unix only) uses threads and channels, no async runtime (ADR-0060): per connection a
 //! reader thread and a dispatch thread (see [`Connection`]). With the `testing` feature,
 //! `testing::FakeBus` is an in-process bus for tests. Off unix only the wire layer and the object types
 //! are built.
