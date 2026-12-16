@@ -3,40 +3,15 @@
 //! before. Moved from `tests/auto_workspace.rs`, where it timed a real
 //! fallback against a copy of the wait.
 
-use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use jetty_core::{
-    ContextFolder, ContextKey, ContextService, ContextSink, ContextSpawner, TerminalId, WindowId,
-    WorkspaceId,
-};
+use jetty_core::{ContextFolder, WindowId, WorkspaceId};
 use jetty_protocol::{
     AttachTo, ClientMsg, ClientPrefs, LaunchCwd, LaunchPlace, LaunchSpec, ServerMsg,
     WindowModeView, WirePath,
 };
 
-use crate::router::test_support::{RouterHarness, config};
-
-/// Every `locate` a [`Lookups`] service was asked, as `(key, folder)`.
-type Asked = Arc<Mutex<Vec<(ContextKey, String)>>>;
-
-/// A context service that records every lookup and answers none.
-struct Lookups(Asked);
-
-impl ContextSpawner for Lookups {
-    fn start(self: Box<Self>, _sink: Arc<dyn ContextSink>) -> Box<dyn ContextService> {
-        self
-    }
-}
-
-impl ContextService for Lookups {
-    fn locate(&self, key: ContextKey, folder: ContextFolder) {
-        let asked = (key, folder.logical);
-        self.0.lock().expect("lookups").push(asked);
-    }
-    fn refresh(&self, _terminal: TerminalId) {}
-    fn forget(&self, _terminal: TerminalId) {}
-}
+use crate::router::test_support::{RouterHarness, config, recording_context};
 
 /// `d` as the milliseconds [`RouterHarness::at`] takes.
 fn ms(d: Duration) -> u64 {
@@ -50,9 +25,8 @@ fn tab_count(h: &RouterHarness, ws: WorkspaceId) -> usize {
 
 #[test]
 fn placement_falls_back_after_the_wait() {
-    let asked = Asked::default();
     let mut cfg = config();
-    cfg.context = Box::new(Lookups(Arc::clone(&asked)));
+    let calls = recording_context(&mut cfg);
     let mut h = RouterHarness::new(cfg);
     // The status and busy polls stay out of these turns.
     h.next_poll = RouterHarness::at(3_600_000).at;
@@ -75,12 +49,11 @@ fn placement_falls_back_after_the_wait() {
         },
         RouterHarness::at(0),
     );
-    let probed = asked
-        .lock()
-        .expect("lookups")
-        .iter()
-        .any(|(key, cwd)| matches!(key, ContextKey::Probe(_)) && cwd == "/repo/b");
-    assert!(probed, "no probe for the folder: {:?}", asked.lock());
+    assert_eq!(
+        calls.probes(),
+        [ContextFolder::as_given("/repo/b".to_owned())],
+        "the folder is probed once"
+    );
 
     let wait = ms(h.r.intervals.placement_wait);
     h.tick(RouterHarness::at(wait - 1));

@@ -8,9 +8,14 @@
 //! The router never waits on the service: every call only sends, and answers
 //! come back as [`RouterMsg::Context`] through [`ContextToRouter`].
 
+mod lookups;
+
 use crossbeam_channel::Sender;
-use jetty_core::{ContextAnswer, ContextFolder, ContextKey, ContextSink, GitContext, TerminalId};
+use jetty_core::{ContextAnswer, ContextKey, ContextSink, GitContext, TerminalId};
 use jetty_protocol::ServerMsg;
+use jetty_term::ports::TerminalIo;
+
+pub(super) use lookups::ContextLookups;
 
 use super::{Router, RouterMsg};
 use jetty_protocol::{WireName, WirePath};
@@ -48,13 +53,16 @@ impl Router {
         self.observe_cwds(&unshown);
     }
 
-    /// Asks the context service for terminal `t`'s context, when its folder
-    /// is known. Called when the folder changes; the answer arrives later as
-    /// [`RouterMsg::Context`].
-    pub(super) fn locate_terminal(&self, t: TerminalId) {
-        if let Some(cwd) = self.known_cwd(t) {
-            self.context
-                .locate(ContextKey::Terminal(t), ContextFolder::as_given(cwd));
+    /// Terminal `t`'s shell is at a prompt: the command before it may have changed the folder, which is then asked
+    /// about, or the branch, which a refresh finds. With a program in front it is only refreshed: the shell behind it
+    /// cannot have moved.
+    pub(super) fn follow_prompt(&mut self, t: TerminalId) {
+        let shell = self
+            .terminals
+            .get(t)
+            .is_some_and(TerminalIo::foreground_is_shell);
+        if !(shell && self.follow_folder(t)) {
+            self.context.refresh(t);
         }
     }
 
@@ -67,7 +75,7 @@ impl Router {
             return false;
         }
         if self.model.set_cwd(t, path) {
-            self.locate_terminal(t);
+            self.follow_folder(t);
         }
         true
     }

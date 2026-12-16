@@ -17,8 +17,8 @@
 use std::time::Instant;
 
 use jetty_core::{
-    ContextFolder, ContextKey, Effect, Launch, Model, SessionId, TabId, TerminalContext,
-    TerminalId, WindowId, WorkspaceDest, WorkspaceId,
+    ContextFolder, Effect, Launch, Model, SessionId, TabId, TerminalContext, TerminalId, WindowId,
+    WorkspaceDest, WorkspaceId,
 };
 use jetty_protocol::{
     AttachTo, ClientPrefs, LaunchSpec, MAX_WORKSPACES, ServerMsg, WindowModeView, WireName,
@@ -202,8 +202,7 @@ impl Router {
             return;
         };
         let id = self.placement.wait(p, self.now.at);
-        self.context
-            .locate(ContextKey::Probe(id), ContextFolder::as_given(cwd));
+        self.context.probe(id, ContextFolder::as_given(cwd));
     }
 
     /// Creates pending tab `p` in the workspace of `ctx`'s repo (created

@@ -16,9 +16,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use crossbeam_channel::Receiver;
-use jetty_core::{
-    ContextAnswer, ContextService, Effect, Model, TerminalId, UnixSeconds, WindowId, WorkspaceId,
-};
+use jetty_core::{ContextAnswer, Effect, Model, TerminalId, UnixSeconds, WindowId, WorkspaceId};
 use jetty_protocol::{ClientMsg, CrashProtectionOffView, ServerMsg};
 
 mod agents;
@@ -87,7 +85,7 @@ use crate::listener::{ListenPlan, Listening};
 use crate::persist::PersistWriter;
 use crate::{Intervals, LiveSettings, ServerConfig, ServerError};
 use connections::{Connection, Connections};
-use context::ContextToRouter;
+use context::{ContextLookups, ContextToRouter};
 use jetty_protocol::convert::session_views;
 use overview::Overview;
 use placement::Placement;
@@ -212,9 +210,9 @@ pub(crate) struct Router {
     intervals: Intervals,
     /// Longest selection answered in full.
     selection_limit: usize,
-    /// Resolves terminals' contexts off this thread; answers come back as
-    /// [`RouterMsg::Context`].
-    context: Box<dyn ContextService>,
+    /// Resolves terminals' contexts off this thread, and knows what was asked
+    /// for each; answers come back as [`RouterMsg::Context`].
+    context: ContextLookups,
     /// New tabs waiting for their folder's repo.
     placement: Placement,
     /// The clock as the current loop turn read it. Only [`turn`](Self::turn)
@@ -305,7 +303,7 @@ impl Router {
             host_name: cfg.host_name,
             intervals: cfg.intervals,
             selection_limit: cfg.selection_limit,
-            context,
+            context: ContextLookups::new(context),
             placement: Placement::new(cfg.intervals.placement_wait),
             now,
             status: StatusTracker::new(now.at, cfg.intervals.busy_poll),
@@ -467,8 +465,8 @@ impl Router {
                             }
                             // Saved in this turn: a crash right after finds it in its place, not in "Recovered".
                             self.layouts.changed_now(self.now.at);
-                            self.locate_terminal(id);
-                            self.agent_terminal_started(id, cwd.as_deref());
+                            self.follow_folder(id);
+                            self.agent_terminal_started(id);
                         }
                         Err(e) => {
                             self.untrack_status(id);
@@ -490,9 +488,8 @@ impl Router {
                             self.model.start_known(id);
                             // As for a terminal started.
                             self.layouts.changed_now(self.now.at);
-                            self.locate_terminal(id);
-                            let cwd = self.known_cwd(id);
-                            self.agent_terminal_started(id, cwd.as_deref());
+                            self.follow_folder(id);
+                            self.agent_terminal_started(id);
                         }
                         Err(e) => {
                             self.untrack_status(id);

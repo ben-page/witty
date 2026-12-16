@@ -508,7 +508,10 @@ fn no_watchdog(_name: String, _f: Box<dyn FnOnce() + Send>) -> io::Result<()> {
     Ok(())
 }
 
+mod context;
 mod tests;
+
+pub(crate) use context::{ContextCalls, recording_context, recording_service};
 
 /// A keeper that records what it is asked, drops the copies it is given and keeps the terminals; its first
 /// [`take_orphans`](TerminalKeeper::take_orphans) hands over one orphan per id, whose descriptors are `/dev/null`

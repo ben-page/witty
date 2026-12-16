@@ -122,6 +122,41 @@ fn osc7_cd_updates_the_context() {
     c.wait_workspace(|w| branch_of(w, t) == Some(named("other")));
 }
 
+/// The folder read when a terminal starts and the one its shell then reports are one question.
+#[test]
+fn a_new_terminal_is_located_once() {
+    let (_d, dir) = canonical_tempdir();
+    let (_o, other) = canonical_tempdir();
+    let (server, log) = server(HashMap::new());
+    let (mut c, _) = attach(&server);
+    let mut spec = LaunchSpec::default();
+    spec.cwd = LaunchCwd::Path(jetty_protocol::WirePath::new(dir.clone()).expect("within the cap"));
+    c.send(&ClientMsg::Launch {
+        spec,
+        place: LaunchPlace::NewTab,
+    });
+    let ws = c.wait_workspace(|w| w.tabs.len() == 2);
+    let t = leaves(&ws.tabs[1])[0];
+    // With a prompt in the same output, so its refresh tells that the report is handled.
+    c.type_str(
+        t,
+        &format!("printf '\\033]7;file://localhost{dir}\\007\\033]133;A\\007'\n"),
+    );
+    let refresh = Call::Refresh(jetty_core::TerminalId::from(t));
+    assert!(
+        log.wait_for(|calls| calls.contains(&refresh), LIVENESS),
+        "no refresh: {:?}",
+        log.calls()
+    );
+    c.type_str(t, &osc7(&other));
+    assert!(
+        log.wait_for(|calls| calls.contains(&locate(t, &other)), LIVENESS),
+        "no locate for the next folder: {:?}",
+        log.calls()
+    );
+    assert_eq!(log.locates_of(&dir), 1, "{:?}", log.calls());
+}
+
 #[test]
 fn proc_observed_cd_is_located() {
     let (_d, dir) = canonical_tempdir();

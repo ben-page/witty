@@ -247,7 +247,7 @@ impl Router {
         let CommandEvent::Prompt = ev else {
             return changed;
         };
-        self.context.refresh(t);
+        self.follow_prompt(t);
         let Some(step) = self.terminals.rerun_prompt(t, self.now.at) else {
             return changed;
         };
