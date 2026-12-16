@@ -215,10 +215,10 @@ impl Connections {
 
     /// Window `w` (with a workspace or empty) attached, with `own` to say about that: it gets `own` and what is held
     /// for it (on a shell that fell back, a failed start, the terminals a restore could not start, the desktop hint,
-    /// then on crash protection). They are lines of one notice, since a window shows only its newest. Once the notice is queued,
-    /// what was held is dropped. A window that is gone (closed with the workspace whose terminal could not start) or
-    /// overflowed (its queue refused what it was sent on attach, or this notice) leaves what is held for the next,
-    /// but for what the other windows open were told at once; `own` is not held.
+    /// then on crash protection). They are lines of one notice, since a window shows only its newest. Once the notice
+    /// is queued, what was held is dropped. A window that is gone (closed with the workspace whose terminal could not
+    /// start) or overflowed (its queue refused what it was sent on attach, or this notice) leaves what is held for the
+    /// next, but for what the other windows open were told at once; `own` is not held.
     pub(in crate::router) fn give_attach_notice(&mut self, w: WindowId, own: Option<String>) {
         self.published.attaching = None;
         let p = &self.published;
