@@ -27,14 +27,14 @@ use crate::router::{Connection, Router};
 const WRITER_POLL: Duration = Duration::from_millis(10);
 
 impl Router {
-    /// The keeper asks this server to hand itself over on `channel`, its windows relaunching as `client`: checks it
-    /// can and that no re-run waits to be typed, tells every window `Upgrading` (so each shows the overlay while this
-    /// turn blocks), writes the mouse releases owed, waits for every writer to have written its input, pauses every
-    /// terminal, waits for the writers again (a reply queued while a reader parked), holds the layout saver after one
-    /// save and starts the takeover thread. Both writer waits share one `PAUSE_WAIT` deadline, the second taking one
-    /// last look a `WRITER_POLL` past it, and the pause ends by `PAUSE_WAIT` after it, so the turn blocks at most
-    /// twice `PAUSE_WAIT` and one `WRITER_POLL`. Anything that fails before the thread runs
-    /// is an abort.
+    /// The keeper asks this server to hand itself over on `channel`, its windows relaunching as `client`: checks it can
+    /// and that no re-run waits to be typed, tells every window `Upgrading` (so each shows the overlay while this turn
+    /// blocks), writes the mouse releases owed, waits for every writer to have written its input, pauses every terminal
+    /// and holds the scrolls and resizes still waiting for one, waits for the writers again (a reply queued while a
+    /// reader parked), holds the layout saver after one save and starts the takeover thread. Both writer waits share
+    /// one `PAUSE_WAIT` deadline, the second taking one last look a `WRITER_POLL` past it, and the pause ends by
+    /// `PAUSE_WAIT` after it, so the turn blocks at most twice `PAUSE_WAIT` and one `WRITER_POLL`. Anything that fails
+    /// before the thread runs is an abort.
     pub(super) fn begin_takeover(&mut self, client: Vec<u8>, channel: SeqStream) {
         if self.takeover.state != TakeoverState::Idle || self.ending {
             // The keeper runs one upgrade at a time; dropping the channel tells the new server.
@@ -75,6 +75,8 @@ impl Router {
             Ok(paused) => paused,
             Err(why) => return self.tell_aborted(&why),
         };
+        // Before the thread below reads a screen. Every way back is `resume`, with a message to every window after it.
+        self.terminals.pause_ops();
         // The first wait or the pause may have used the deadline up: a reply queued as a reader parked still gets one
         // look after its writer had a poll's time to write it.
         if let Err(why) = self.wait_for_writers(deadline, true) {
@@ -205,8 +207,11 @@ impl Router {
         }
     }
 
-    /// Resumes the readers of `paused`.
+    /// Undoes the pause: the ops of every terminal may run again, and the readers of `paused` resume. The caller sends
+    /// every window a message after it (`UpgradeAborted`, at the latest): that wakes a session asleep over an op that
+    /// waited (`crate::session`), which would otherwise run only at the next event of its window.
     pub(super) fn resume(&self, paused: &[TerminalId]) {
+        self.terminals.resume_ops();
         for t in paused {
             if let Some(io) = self.terminals.get(*t) {
                 io.resume();

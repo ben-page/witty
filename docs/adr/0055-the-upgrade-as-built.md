@@ -1,6 +1,6 @@
 # 0055. The upgrade as built
 
-- Status: Accepted; revised 2026-12-13 (#517, #515, #510, #516, #520, #523); revised 2026-12-15 (#577, #580, #661, #646, #644, #660, #669, #604, #671, #674, #647, #658); revised 2026-12-16 (#185)
+- Status: Accepted; revised 2026-12-13 (#517, #515, #510, #516, #520, #523); revised 2026-12-15 (#577, #580, #661, #646, #644, #660, #669, #604, #671, #674, #647, #658); revised 2026-12-16 (#185, #412)
 - Date: 2026-12-13
 - Deciders: owner, Claude session
 
@@ -53,6 +53,13 @@ what is saved each workspace's, tab's and terminal's id, which every restore kee
   reader parked; both waits share one deadline. Waiting before the pause lets a program that blocks on writing its
   echo, as a line editor does, read what it was sent while its output is still read. A terminal still holding input
   at the deadline aborts the upgrade, since what waits in a writer would be lost when the old server exits.
+- **A scroll or a resize still waiting for its terminal as the upgrade begins is held, not waited for (#412).** These
+  run on the session of the window that asked, under the terminal's lock. Once the readers are paused, and before any
+  screen is read, the old server has every one that has not run wait where it is, first in its window's session; one
+  that runs at that moment has the lock until it is done, so the screen is read after it. So no screen is sent that the
+  old server changes afterwards, and a window that reads nothing, whose session may never get to its scrolls and
+  resizes, does not hold up the upgrade. After an abort they run first, then the window's held commands. On success
+  they go with the window, which sends its size to the new server. Cost: a scroll that waited at a success is lost.
 - **While the upgrade runs, the old server holds what arrives and serves none of it (#510).** Every window command
   but `Detach` is held in arrival order: input, queries, sizes, focus reports, seen marks and layout commands alike,
   since what a window sent before its overlay appeared is what a served window would have done. A `Sync` waits behind
@@ -65,20 +72,21 @@ what is saved each workspace's, tab's and terminal's id, which every restore kee
   except that one reopened from Recently closed, or restored, puts its session back there (#647).
   An orphan the keeper hands over meanwhile (a crashed server's terminal that came after the start-up wait) is held
   with its descriptors, neither taken over nor closed (#604).
-- **After an abort the old server serves what it held, in order; on success it drops it (#510).** The readers resume and
-  the saver goes on, the held exits are applied, each as of the moment it came (a launched command that failed at once
-  is judged by when it ended, ADR-0052), the held orphans are taken over (the keeper counts them as this server's and
-  would not hand them over again), then the held commands are replayed in arrival order, each in a turn of its own (a
-  panic is blamed as for a command that just came) before the router reads its inbox again; then every window is told
-  `UpgradeAborted`, the windows that waited attach, the tabs that waited are placed (the placement and mouse-release
-  timers wait for the replay to end), and the commands those windows sent while waiting follow. Cost: a layout command
-  made in that instant (a new tab, a close) runs a few seconds late. On `Ready` the held commands, exits and orphans are
-  dropped: the windows relaunch, the new server closes a program the old one reaped, from its pidfd, and it took each
-  orphan from the keeper with the old server's other terminals (into "Recovered", since no layout names it). A stop
-  during the upgrade applies the held exits while no terminal may start (no shell is kept open in place of a launched
-  command that failed at once), closes the held orphans in the keeper, and drops the held commands, the waiting windows
-  and the waiting tabs, so it writes nothing and starts nothing on its way out; it records no session for a terminal it
-  refused, and the layouts saved stay those saved as the upgrade began, since an exit came since (ADR-0034).
+- **After an abort the old server serves what it held, in order; on success it drops it (#510).** The scrolls and
+  resizes that waited may run again (#412), the readers resume and the saver goes on, the held exits are applied, each
+  as of the moment it came (a launched command that failed at once is judged by when it ended, ADR-0052), the held
+  orphans are taken over (the keeper counts them as this server's and would not hand them over again), then the held
+  commands are replayed in arrival order, each in a turn of its own (a panic is blamed as for a command that just came)
+  before the router reads its inbox again; then every window is told `UpgradeAborted`, the windows that waited attach,
+  the tabs that waited are placed (the placement and mouse-release timers wait for the replay to end), and the commands
+  those windows sent while waiting follow. Cost: a layout command made in that instant (a new tab, a close) runs a few
+  seconds late. On `Ready` the held commands, exits and orphans are dropped: the windows relaunch, the new server closes
+  a program the old one reaped, from its pidfd, and it took each orphan from the keeper with the old server's other
+  terminals (into "Recovered", since no layout names it). A stop during the upgrade applies the held exits while no
+  terminal may start (no shell is kept open in place of a launched command that failed at once), closes the held orphans
+  in the keeper, and drops the held commands, the waiting windows and the waiting tabs, so it writes nothing and starts
+  nothing on its way out; it records no session for a terminal it refused, and the layouts saved stay those saved as the
+  upgrade began, since an exit came since (ADR-0034).
 - **A mouse release owed for a press lost during an upgrade is written after an abort, never after a success (#510).**
   Written after the writers' wait, it could still wait in a writer when the old server exits. Cost: a program may see
   a press without its release when a window closes mid-press during a successful upgrade, as when a window is
@@ -214,7 +222,8 @@ A program the old server had already reaped is closed in the keeper, from its pi
   router's thread until `PAUSE_WAIT` past that deadline (at least `PAUSE_WAIT` each), so the slowest bounds the wait
   and no thread is started; the wait after the pause takes one last look a `WRITER_POLL` (10 ms) past the writers'
   deadline: the turn that begins an upgrade blocks the router at most twice `PAUSE_WAIT` and one `WRITER_POLL`, every
-  window already showing the overlay (#510); at most `HELD_COMMANDS` 64 commands and `MAX_PASTE` 10 MiB of text held per
+  window already showing the overlay (#510); no wait for the scrolls and resizes that still wait for their terminal,
+  which are held (#412); at most `HELD_COMMANDS` 64 commands and `MAX_PASTE` 10 MiB of text held per
   window while it runs (#510);
   `TAKEOVER_STATE_WAIT` 10 s (`Intervals::takeover_wait`) from the request to the state sent, then again to `Ready`;
   `STORE_WAIT` 5 s for its save before it answers `Hello`; at `Ready`, 1 s each for the listener's and the hook
@@ -349,6 +358,10 @@ A new build keeps reading what an older build writes; each item changes only by 
   `a_program_that_exits_during_a_handoff_stays_listed_until_it_ends` and
   `a_stop_during_a_handoff_starts_no_shell_and_writes_no_held_input` (`crates/jetty-server/tests/upgrade/held.rs`);
   `a_stop_during_a_handoff_records_no_shell_it_never_started` (`crates/jetty-server/tests/upgrade/stop.rs`);
+  `an_op_waiting_at_an_upgrade_runs_after_an_abort`, `an_op_waiting_at_an_upgrade_goes_with_its_success` and
+  `an_upgrade_does_not_wait_for_a_hung_window` (`crates/jetty-server/tests/upgrade/ops.rs`);
+  `every_end_of_a_handoff_lets_the_ops_run_and_tells_the_window`
+  (`crates/jetty-server/src/router/takeover/tests/abort.rs`);
   `a_stop_says_abort_before_the_channel_closes` and `a_stop_does_not_wait_on_a_full_channel`
   (`crates/jetty-server/src/router/takeover/tests/abort.rs`); `an_abort_is_read_behind_a_reset`
   (`crates/jetty-server/src/router/takeover/incoming.rs`);
@@ -395,6 +408,11 @@ A new build keeps reading what an older build writes; each item changes only by 
 - As after a crash, a terminal taken over has no shell-integration nonce, so its marks are never trusted (#426).
 
 ## Revisions
+- 2026-12-16 (#412). Decision, "How the servers meet", added: the item on a scroll or a resize still waiting as the
+  upgrade begins; and the item on what is served after an abort, replaced: "The readers resume and the saver goes on".
+  Decision, "Every bound", the Old server item, added: no wait for them. Consequences, added: the tests. Why: they ran
+  on the router, so none could wait as an upgrade began; they now run on the window's session, where one could change a
+  terminal after its screen was sent, and to wait for them would let a window that reads nothing stop every upgrade.
 - 2026-12-16 (#185). Decision, "Windows return through the layout", the item on the window that chose Upgrade…, added:
   the parenthesis on a launch's handoff. Nothing replaced. Why: two launches that waited each opened a window in single
   window mode.

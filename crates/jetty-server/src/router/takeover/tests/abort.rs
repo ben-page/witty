@@ -3,6 +3,7 @@
 use std::time::Duration;
 
 use crossbeam_channel::bounded;
+use jetty_core::WindowId;
 use jetty_platform::{SeqStream, recv_with_fds, try_send_with_fds, wait_readable};
 use jetty_protocol::handoff::{TAKEOVER_CHUNK, TAKEOVER_MAX_PACKET, decode};
 use jetty_protocol::{AttachTo, ClientMsg, HandoffRequest, ServerMsg};
@@ -13,6 +14,7 @@ use super::{begin_handoff, reports};
 use crate::router::takeover::PeerEvent;
 use crate::router::test_support::{LIVENESS, RouterHarness, config};
 use crate::router::{Turn, Wake};
+use crate::term_op::Ready;
 
 /// Everything the new server's end `theirs` reads up to the channel's end, which must have come.
 pub(super) fn heard(theirs: &SeqStream) -> Vec<Said> {
@@ -106,4 +108,50 @@ fn of_two_launches_held_by_an_upgrade_that_aborts_one_opens_a_window() {
         Some(2.into()),
         "the tray does not switch the first launch's window"
     );
+}
+
+/// However a handoff ends short of `Ready`, a scroll or resize that waited may run again, and its window is sent a
+/// message by then: its session may be asleep over the op.
+#[test]
+fn every_end_of_a_handoff_lets_the_ops_run_and_tells_the_window() {
+    type End = fn(&mut RouterHarness);
+    let ends: [(&str, End); 3] = [
+        ("the new server gave up", |h| {
+            let now = h.r.now;
+            h.msg(reports(PeerEvent::Failed("no".to_owned())), now);
+        }),
+        ("its bound passed", |h| {
+            h.tick(RouterHarness::at(3_600_000));
+        }),
+        ("a stop", |h| {
+            let _ = stop(h);
+        }),
+    ];
+    for (what, end) in ends {
+        let mut h = RouterHarness::new(config());
+        h.attach(1, AttachTo::Default);
+        let t = h.r.connections.terms_of(WindowId::from(1))[0];
+        let resize = ClientMsg::Resize {
+            term: t.into(),
+            cols: 100,
+            rows: 40,
+        };
+        let now = h.r.now;
+        h.from(1, resize, now);
+        let op = h.ops(1).pop().expect("an op");
+        let _theirs = begin_handoff(&mut h, 3_600_000);
+        h.r.terminals.pause_ops();
+        assert_eq!(op.ready(), Ready::Wait);
+        let _ = h.sent(1);
+
+        end(&mut h);
+
+        assert_eq!(op.ready(), Ready::Run, "{what}");
+        let sent = h.sent(1);
+        assert!(
+            sent.iter()
+                .any(|m| matches!(m, ServerMsg::UpgradeAborted { .. })),
+            "{what}: {sent:?}"
+        );
+    }
 }

@@ -14,12 +14,13 @@
 //!   anything queued meanwhile. Both writer waits share one `PAUSE_WAIT`
 //!   deadline (input left in a writer would be lost when this server exits; a terminal still holding some at the
 //!   deadline aborts). The layouts were saved once and their saver is held. From here on no window input reaches a
-//!   terminal, nothing starts one and nothing is saved: every window command but `Detach` is held in arrival order
-//!   (`held`: at most `HELD_COMMANDS` commands and `MAX_PASTE` bytes of text per window, the rest dropped), a `Sync`
-//!   waits behind its window's held commands (with none, it is answered), a window that leaves takes its held
-//!   commands with it, a terminal's exit is held (it stays listed, so the terminals the new server takes stay whole,
-//!   and no Recently closed save is queued), a late orphan (see `restore`) is held with its descriptors and exit code,
-//!   neither taken over nor closed, no re-run is typed, no mouse release is written for a press lost meanwhile
+//!   terminal, a scroll or a resize still waiting for one on its window's session is held there, not waited for
+//!   (`crate::term_op::OpTurn`), nothing starts a terminal and nothing is saved: every window command but `Detach` is
+//!   held in arrival order (`held`: at most `HELD_COMMANDS` commands and `MAX_PASTE` bytes of text per window, the rest
+//!   dropped), a `Sync` waits behind its window's held commands (with none, it is answered), a window that leaves takes
+//!   its held commands with it, a terminal's exit is held (it stays listed, so the terminals the new server takes stay
+//!   whole, and no Recently closed save is queued), a late orphan (see `restore`) is held with its descriptors and exit
+//!   code, neither taken over nor closed, no re-run is typed, no mouse release is written for a press lost meanwhile
 //!   (after an abort it is), a window that attaches waits until the upgrade ends, a tab waiting for its placement waits
 //!   too (its deadline and its repo lookup's answer are held), and any other start is refused (`Router::apply`). The
 //!   thread answers the new server's `Hello` and sends the state part.
@@ -36,15 +37,15 @@
 //! Every stage before `Ready` is bounded by `Intervals::takeover_wait` (`TAKEOVER_STATE_WAIT`), from the request to the
 //! state part sent, then to `Ready`. An abort (a bound passing, the new server's `Abort`, the channel closing or
 //! anything it sends out of turn, a pause or a copy failing, a writer still holding input, a re-run waiting, a stop
-//! asked) shuts the channel down, so the new server exits, then resumes the readers, lets the saver go on, applies the
-//! held exits, each as of the turn it came in, and takes the held orphans over (the keeper, which counts them as this
-//! server's, would not hand them over again). The held commands are then replayed in arrival order, one per turn as if
-//! they had just come, before the router reads its inbox again (the placement and mouse-release timers wait meanwhile);
-//! then every window is told `UpgradeAborted`, the windows that waited attach, the tabs that waited are placed, and
-//! those windows' own held commands follow. A stop applies the held exits while no terminal may start yet, closes the
-//! held orphans in the keeper, and drops the held commands, the waiting windows and the waiting tabs, so it serves
-//! nothing and starts nothing on its way out. After `Ready`, a bound passing is a plain exit: the new server owns
-//! everything.
+//! asked) shuts the channel down, so the new server exits, then lets the scrolls and resizes held on the sessions run,
+//! resumes the readers, lets the saver go on, applies the held exits, each as of the turn it came in, and takes the
+//! held orphans over (the keeper, which counts them as this server's, would not hand them over again). The held
+//! commands are then replayed in arrival order, one per turn as if they had just come, before the router reads its
+//! inbox again (the placement and mouse-release timers wait meanwhile); then every window is told `UpgradeAborted`, the
+//! windows that waited attach, the tabs that waited are placed, and those windows' own held commands follow. A stop
+//! applies the held exits while no terminal may start yet, closes the held orphans in the keeper, and drops the held
+//! commands, the waiting windows and the waiting tabs, so it serves nothing and starts nothing on its way out. After
+//! `Ready`, a bound passing is a plain exit: the new server owns everything.
 //!
 //! Before it shuts the channel down, the router says `Abort` on it (an abort before the takeover thread runs only
 //! closes it: the new server still waits for an answer to `Hello`). The new server may have said `Ready` by then, and a

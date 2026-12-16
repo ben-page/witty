@@ -15,12 +15,12 @@
 //! that come after them (see `ops`), and answers the window's queries of its
 //! terminals' text, in that order too, a step at a time between looks at its
 //! other inputs (see `queries`). It writes each `Synced` once the queries and
-//! ops handed over before its `Sync` are done (see `line`). A close drops the
-//! ops still waiting and answers every query and `Sync` still waiting, in
-//! order (a query empty), before the last message. So a scroll or resize that
-//! still waits when its window closes is lost: a terminal that lives on
-//! detached keeps its old size and place until a window shows it again, which
-//! sends its own size.
+//! ops handed over before its `Sync` are done (see `line`). An upgrade holds
+//! the ops until it ends (see `ops`). A close drops the ops still waiting and
+//! answers every query and `Sync` still waiting, in order (a query empty),
+//! before the last message. So a scroll or resize that still waits when its
+//! window closes is lost: a terminal that lives on detached keeps its old size
+//! and place until a window shows it again, which sends its own size.
 //!
 //! A panic in one terminal's snapshot or encode is contained (standards §2):
 //! the push skips that terminal and sends the others, the session never
@@ -51,6 +51,7 @@ use crate::latency::KeyStamps;
 use crate::query::{Answer, Query};
 use crate::router::{RouterMsg, panic_text};
 use line::Line;
+use ops::Pass;
 use push::Scratch;
 
 mod line;
@@ -179,17 +180,23 @@ impl Session {
     }
 
     /// One round: a pass of the ops, then a push if one is due, else the next
-    /// event, or what is ready now while a query or an op waits. `Ok(false)`
-    /// once the reader or the router has let go of this client.
+    /// event, or what is ready now while a query or an op can be worked on.
+    /// `Ok(false)` once the reader or the router has let go of this client.
+    ///
+    /// It sleeps for the next event when nothing can be done before one: with
+    /// nothing in the line, or with the first op held and no query ahead of it.
+    /// The end of the hold is not missed: the router sends a message after it,
+    /// and nothing is taken from the queue between the pass's look at the hold
+    /// and the sleep.
     fn round(&mut self) -> io::Result<bool> {
-        self.run_ops()?;
+        let pass = self.run_ops()?;
         self.apply_deferred();
         self.collect_damage();
         let now = self.epoch.elapsed();
         let wait = self.wait_time(now);
         if wait == Some(Duration::ZERO) {
             self.push(now).map(|()| true)
-        } else if self.line.is_empty() {
+        } else if self.line.is_empty() || (pass == Pass::Held && self.line.next_query().is_none()) {
             let event = self.next_event(wait);
             self.handle(event)
         } else {
@@ -197,15 +204,16 @@ impl Session {
         }
     }
 
-    /// One turn while queries or ops wait, without sleeping: handles every
-    /// event ready now (in arrival order, what the router hands over joining
-    /// the line in order), then runs a pass of the ops and takes one query
-    /// step. The drain handles at most as many events as were queued at the
-    /// look, so a window flooding messages cannot starve its own query:
+    /// One turn while queries or ops can be worked on, without sleeping:
+    /// handles every event ready now (in arrival order, what the router hands
+    /// over joining the line in order), then runs a pass of the ops and takes
+    /// one query step. The drain handles at most as many events as were queued
+    /// at the look, so a window flooding messages cannot starve its own query:
     /// what arrives meanwhile waits for the next turn. It looks at least once
     /// even with nothing queued: a disconnected channel counts no events but is
-    /// ready, so a reader or router that let go is seen while queries or ops run.
-    /// `Ok(false)` once the reader or the router has let go of this client.
+    /// ready, so a reader or router that let go is seen while queries or ops
+    /// run. `Ok(false)` once the reader or the router has let go of this
+    /// client.
     fn turn_with(
         &mut self,
         step: &mut impl FnMut(&mut Query, &TermState) -> Option<Answer>,

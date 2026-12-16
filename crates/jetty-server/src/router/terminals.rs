@@ -570,6 +570,21 @@ impl Terminals {
         }
     }
 
+    /// Every terminal's ops wait from now on ([`OpTurn::pause`]).
+    pub(super) fn pause_ops(&self) {
+        for h in self.terms.values() {
+            h.turn.pause();
+        }
+    }
+
+    /// Every terminal's ops may run again ([`OpTurn::resume`]). Those of one let go meanwhile need no resume: they are
+    /// skipped, for want of its handle, before they ask.
+    pub(super) fn resume_ops(&self) {
+        for h in self.terms.values() {
+            h.turn.resume();
+        }
+    }
+
     /// Stops terminal `t` after a panic in `what`: logs it at `error`,
     /// closes it in the keeper (the first time), kills it (its reader then
     /// reports the exit as usual) and drops its later events until that exit.
