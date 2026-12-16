@@ -1,7 +1,8 @@
 //! The Overview sheet's pointer and dismissal through the real `ClientApp`
 //! and real egui passes (see `test_support`): a click on the scrim closes
 //! the sheet, a click inside it does not, Clear all sends `MarkAllSeen`, and
-//! a click or Escape that dismisses a menu leaves the sheet open.
+//! a click or Escape that dismisses a menu leaves the sheet open. `opening`
+//! tests where the list is when the Overview opens.
 
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -19,6 +20,8 @@ use super::test_support::{AREA, CELL_PX, FrameIn, callback_rects, split, term, t
 use crate::mirror::test_views::update;
 use crate::overview::{CARD_GAP, GroupBy, KeyboardAt, Row, SEEN_DWELL, frame};
 use crate::test_events::press_with;
+
+mod opening;
 
 /// The grid size a rect of points holds (one pixel per point in tests).
 fn dims(r: Rect) -> (u16, u16) {
@@ -1979,19 +1982,39 @@ fn scrolled_past_the_crash_notice(screen: Rect) -> ClientApp {
 /// second line, the lower one) are wholly in view in the list of a window of
 /// `screen`.
 fn in_list(out: &egui::FullOutput, screen: Rect) -> (bool, bool) {
-    let list = frame::layout(screen, screen, true).list;
-    let shown = |line: &str| {
-        super::test_support::shapes(out)
-            .into_iter()
-            .any(|s| match s {
-                egui::Shape::Text(t) if t.galley.text() == line => {
-                    list.contains_rect(t.galley.rect.translate(t.pos.to_vec2()))
-                }
-                _ => false,
-            })
-    };
     let notice = CrashProtectionOffView::KeeperLost.lines();
+    let shown = |line: &str| text_in_list(out, screen, line);
     (notice.into_iter().all(shown), shown("this window"))
+}
+
+/// Whether `text` is drawn wholly inside the list of a window of `screen`.
+fn text_in_list(out: &egui::FullOutput, screen: Rect, text: &str) -> bool {
+    let list = frame::layout(screen, screen, true).list;
+    super::test_support::shapes(out)
+        .into_iter()
+        .any(|s| match s {
+            egui::Shape::Text(t) if t.galley.text() == text => {
+                list.contains_rect(t.galley.rect.translate(t.pos.to_vec2()))
+            }
+            _ => false,
+        })
+}
+
+/// Six frames of the wheel turned down over the list.
+fn wheel_down(app: &mut ClientApp) {
+    let wheel = vec![
+        Event::PointerMoved(pos2(300.0, 300.0)),
+        Event::MouseWheel {
+            unit: egui::MouseWheelUnit::Point,
+            delta: egui::vec2(0.0, -400.0),
+            phase: egui::TouchPhase::Move,
+            modifiers: Modifiers::NONE,
+            source: egui::MouseWheelSource::Wheel,
+        },
+    ];
+    for _ in 0..6 {
+        app.frame(FrameIn::new(wheel.clone()).after(0.1));
+    }
 }
 
 #[test]
@@ -2031,19 +2054,7 @@ fn a_list_too_short_for_the_notice_too_shows_the_selected_row() {
 fn a_wheel_scroll_away_from_the_first_selectable_row_stays() {
     let mut app = scrolled_past_the_crash_notice(AREA);
     app.frame(key_frame(Key::Home));
-    let wheel = vec![
-        Event::PointerMoved(pos2(300.0, 300.0)),
-        Event::MouseWheel {
-            unit: egui::MouseWheelUnit::Point,
-            delta: egui::vec2(0.0, -400.0),
-            phase: egui::TouchPhase::Move,
-            modifiers: Modifiers::NONE,
-            source: egui::MouseWheelSource::Wheel,
-        },
-    ];
-    for _ in 0..6 {
-        app.frame(FrameIn::new(wheel.clone()).after(0.1));
-    }
+    wheel_down(&mut app);
     for _ in 0..3 {
         let out = app.frame(FrameIn::idle().after(0.1));
         assert_eq!(in_list(&out, AREA), (false, false));

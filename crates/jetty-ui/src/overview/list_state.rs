@@ -122,15 +122,18 @@ pub(crate) struct ListState {
     /// before the first draw (a zero height is a window too small to show
     /// the list: a page is then one row).
     viewport_height: Option<f32>,
-    /// The list's scroll offset when last drawn.
+    /// The list's scroll offset when last drawn; 0, the top, before the
+    /// first draw, which starts there (see [`scroll_to`](Self::scroll_to)).
     offset: f32,
-    /// The selection moved: the list scrolls it into view when next drawn.
+    /// The list opened or the selection moved: the selected row is scrolled
+    /// into view when next drawn. Kept while nothing is selected, so an
+    /// opening list waits for its rows.
     scroll_to_selected: bool,
 }
 
 impl ListState {
     /// The list as it opens with `options`, to select `initial` (the
-    /// window's focused terminal) once the rows arrive.
+    /// window's focused terminal) and scroll to it once the rows arrive.
     pub(super) fn new(options: ListOptions, initial: Option<TerminalId>) -> Self {
         Self {
             built: options.clone(),
@@ -156,7 +159,7 @@ impl ListState {
             click_hold: None,
             viewport_height: None,
             offset: 0.0,
-            scroll_to_selected: false,
+            scroll_to_selected: true,
         }
     }
 
@@ -284,7 +287,7 @@ impl ListState {
             (None, Some(i)) => select_next(self.rows(), Some(i.min(n)), 0),
             (None, None) => self.first_selection(),
         };
-        if n > 0 {
+        if self.selected.is_some() {
             self.initial = None;
         }
         self.selected_key = self.selected_row().and_then(key_of);

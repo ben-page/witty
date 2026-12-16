@@ -72,12 +72,24 @@ impl ListState {
         target
     }
 
-    /// Where the list scrolls to when next drawn, `viewport` points high, to
-    /// bring the selected row into view; `None` to stay. The first selectable
+    /// Where the list scrolls to when next drawn, `viewport` points high;
+    /// `None` to stay. The first draw always says where: egui still has the
+    /// offset the list was last closed at, and an opening list starts at the
+    /// top.
+    pub(in crate::overview) fn scroll_to(&self, viewport: f32) -> Option<f32> {
+        let to = self.scroll_to_selection(viewport);
+        if self.viewport_height.is_none() {
+            return Some(to.unwrap_or(self.offset));
+        }
+        to
+    }
+
+    /// Where the list scrolls to from its offset to bring the selected row
+    /// into view, when asked to; `None` to stay. The first selectable
     /// row brings the rows above it (notices, a heading) with it when all of
     /// them fit, since no key selects those. Not while a click sequence holds
     /// the rows: the row would move from under its next press.
-    pub(in crate::overview) fn scroll_to(&self, viewport: f32) -> Option<f32> {
+    fn scroll_to_selection(&self, viewport: f32) -> Option<f32> {
         let i = self.selected.filter(|_| self.scroll_to_selected)?;
         let (top, bottom) = self.span(i)?;
         let first = || !self.rows().take(i).any(selectable);
@@ -97,10 +109,16 @@ impl ListState {
     }
 
     /// Keeps the list's metrics as drawn, `l`, and ends the scroll request
-    /// the list was drawn with.
+    /// the list was drawn with, unless there was no selected row to show.
     pub(in crate::overview) fn keep_metrics(&mut self, l: &ListFeedback) {
         self.viewport_height = Some(l.viewport_height);
         self.offset = l.offset;
-        self.scroll_to_selected = false;
+        self.scroll_to_selected &= self.selected.is_none();
+    }
+
+    /// The list's scroll offset when last drawn.
+    #[cfg(test)]
+    pub(in crate::overview) fn offset(&self) -> f32 {
+        self.offset
     }
 }

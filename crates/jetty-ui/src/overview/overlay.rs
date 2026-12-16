@@ -334,6 +334,11 @@ impl OverviewState {
         tops.chain([self.list.height()]).collect()
     }
 
+    /// The list's scroll offset, as egui reported it at the last draw.
+    pub(crate) fn list_offset(&self) -> f32 {
+        self.list.offset()
+    }
+
     /// How many times the rows were rebuilt.
     pub(crate) fn rebuilds(&self) -> u64 {
         self.list.rebuilds()

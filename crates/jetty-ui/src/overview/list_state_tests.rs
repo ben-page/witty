@@ -354,3 +354,47 @@ fn a_click_on_the_first_selectable_row_does_not_scroll_it_from_under_the_next_pr
     assert!(s.select(1));
     assert_eq!(s.scroll_to(viewport_height), Some(0.0));
 }
+
+/// [`cards`] as it opens, its last terminal focused and no row drawn yet,
+/// with the crash notice above the rows.
+fn opening(options: ListOptions) -> ListState {
+    let mut v = cards().view().expect("a view").clone();
+    v.crash_protection_off = Some(CrashProtectionOffView::KeeperLost);
+    let mut s = ListState::new(options, Some(t(422)));
+    s.set_view(v);
+    s.refresh(&[], mine());
+    s
+}
+
+#[test]
+fn the_opening_places_the_row_where_the_line_mode_puts_it() {
+    let mut s = opening(by_workspace());
+    let one_line = s.span(row_of(&s, 422)).unwrap().1;
+    // The line mode is set after the rows are built, just before the draw.
+    s.set_lines(RowLayout::TwoLine, 100.0);
+    let bottom = s.span(row_of(&s, 422)).unwrap().1;
+    assert!(bottom > one_line);
+    assert_eq!(s.scroll_to(100.0), Some(bottom - 100.0));
+}
+
+#[test]
+fn a_search_that_matches_nothing_keeps_the_opening_for_the_focused_terminal() {
+    // The notice is listed whatever the search, so there is a row, but none
+    // to select.
+    let mut s = opening(ListOptions {
+        query: "nothing has this".into(),
+        ..by_workspace()
+    });
+    assert_eq!((s.entries().len(), s.selected()), (1, None));
+    assert_eq!(s.scroll_to(100.0), Some(0.0), "at the top");
+    drawn(&mut s, 100.0);
+    assert_eq!(s.scroll_to(100.0), None, "free to scroll");
+    s.set_query(String::new());
+    s.refresh(&[], mine());
+    let i = row_of(&s, 422);
+    assert_eq!(s.selected(), Some(i));
+    let bottom = s.span(i).unwrap().1;
+    assert_eq!(s.scroll_to(100.0), Some(bottom - 100.0));
+    drawn(&mut s, 100.0);
+    assert_eq!(s.scroll_to(100.0), None, "used once");
+}

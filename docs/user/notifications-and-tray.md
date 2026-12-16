@@ -10,8 +10,9 @@ Open it with the **Overview** button at the right end of the menu bar, from **Wo
 **Ctrl+Shift+O** (rebindable as `open_overview`, see [Keyboard](keyboard.md)), from the command palette, or from the
 tray menu. It opens as a sheet in the middle of the window you opened it from, over a dimmed window. Clicking outside
 the sheet, Escape, the Overview button or Ctrl+Shift+O closes it; with a menu open, that click or Escape closes only
-the menu. While it is open, the terminals behind it don't count as looked at: only the preview does. It needs no
-tray, so everything below is reachable without one.
+the menu. The list opens at the selected terminal, the one you were in, and Home goes to the top. While it is open, the
+terminals behind it don't count as looked at: only the preview does. It needs no tray, so everything below is reachable
+without one.
 
 - **The badge** on the Overview button counts the terminals that need you (status Needs you) in every workspace,
   including detached ones. Muted terminals are left out. The badge is hidden at 0 and shows 99+ above 99.
