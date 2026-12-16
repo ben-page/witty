@@ -226,12 +226,19 @@ fn a_window_marked_after_the_point_is_let_go_before_the_next_message() {
     }
 }
 
-/// Holds a text for the next window that attaches.
+/// Holds a text for the next window that attaches, or for window 1 as it attaches.
 type Hold = fn(&mut Connections, String);
 
 /// Everything held for the next window that attaches.
-const HELD: [(&str, Hold); 4] = [
-    ("a start", Connections::hold_start),
+const HELD: [(&str, Hold); 5] = [
+    ("a fallback shell", |c, text| {
+        c.begin_attach(w(1));
+        c.tell_of_fallback_shell(text);
+    }),
+    ("a failed start", |c, text| {
+        c.begin_attach(w(1));
+        c.tell_of_failed_start(text);
+    }),
     ("those not started", Connections::hold_unstarted),
     ("the desktop hint", Connections::hold_hint),
     ("crash protection", Connections::hold_crash_protection),
@@ -247,9 +254,10 @@ fn one_window() -> RouterHarness {
     h
 }
 
-/// The notices the next window is sent as it attaches.
+/// The notices the next window is sent as it attaches. It is an empty one: a terminal that starts makes a failed start
+/// no news.
 fn next_window_reads(h: &mut RouterHarness) -> Vec<String> {
-    h.attach(2, AttachTo::Default);
+    h.attach(2, AttachTo::Overview);
     let text = |m| match m {
         ServerMsg::Notice { text } => Some(text.to_string()),
         _ => None,

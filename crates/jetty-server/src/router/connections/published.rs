@@ -28,8 +28,11 @@ pub(super) struct Published {
     desktop: DesktopServicesView,
     /// The window attaching now, if one is: it reads what starting its terminal has to say in its attach notice.
     attaching: Option<WindowId>,
-    /// What starting terminals had to say, held for the window attaching now, or until one attaches.
-    held_starts: Vec<String>,
+    /// The newest notice that the shell fell back to another, held until a window attaches.
+    held_fallback_shell: Option<String>,
+    /// The newest notice that a terminal could not start, held for the window attaching then; if it did not take it
+    /// and no other was open, until one attaches or a terminal starts.
+    held_failed_start: Option<String>,
     /// The tray helper's hint, held until a window attaches.
     held_hint: Option<String>,
     /// What a restore has to say of terminals that could not start, held until a window attaches.
@@ -152,25 +155,47 @@ impl Connections {
         self.published.attaching = Some(w);
     }
 
-    /// Starting a terminal has `text` to say: every open window is told at once, except the one attaching, for which
-    /// it is held, since a notice of its own would be replaced by the attach notice. False when no window is open to
-    /// be told: then nothing is held.
-    pub(in crate::router) fn tell_of_start(&mut self, text: &str) -> bool {
+    /// The shell could not start and a fallback shell did, as `text` says: every open window is told (see
+    /// [`tell_all_but_attaching`](Self::tell_all_but_attaching)). It is held for the window attaching now or, with
+    /// none open, for the first that attaches: the fallback shell stays in use, so no later start says it again.
+    pub(in crate::router) fn tell_of_fallback_shell(&mut self, text: String) {
+        self.tell_all_but_attaching(&text);
+        // Asked after the sends: a window whose queue refused the notice no longer counts as open.
+        if self.published.attaching.is_some() || self.last_focused_window().is_none() {
+            self.published.held_fallback_shell = Some(text);
+        }
+    }
+
+    /// A terminal could not start, as `text` says: every open window is told (see
+    /// [`tell_all_but_attaching`](Self::tell_all_but_attaching)). It is held for the window attaching now only: with
+    /// none open, a restore counts those it could not start ([`hold_unstarted`](Self::hold_unstarted)).
+    pub(in crate::router) fn tell_of_failed_start(&mut self, text: String) {
+        self.tell_all_but_attaching(&text);
+        if self.published.attaching.is_some() {
+            self.published.held_failed_start = Some(text);
+        }
+    }
+
+    /// Tells every open window `text` at once, except the one attaching: its attach notice would replace it, so it
+    /// reads `text` there.
+    fn tell_all_but_attaching(&mut self, text: &str) {
         let attaching = self.published.attaching;
         self.send_where(&ServerMsg::notice(text), |c| {
             c.is_window() && Some(c.link.window) != attaching
         });
-        if attaching.is_some() {
-            self.hold_start(text.to_owned());
-            return true;
-        }
-        // Asked after the sends: a window whose queue refused the notice no longer counts as open.
-        self.last_focused_window().is_some()
     }
 
-    /// Holds `text`, what starting a terminal had to say with no window open, for the first window that attaches.
-    pub(in crate::router) fn hold_start(&mut self, text: String) {
-        self.published.held_starts.push(text);
+    /// A terminal started: a failed start still held is no longer news, and the window that reads it next would take
+    /// it for its own terminal's.
+    pub(in crate::router) fn forget_failed_start(&mut self) {
+        self.published.held_failed_start = None;
+    }
+
+    /// Drops what is held about starting terminals: the windows open were told, or the settings were reloaded, and
+    /// with them the shells (if the new one cannot start either, its first start says so).
+    pub(in crate::router) fn forget_starts(&mut self) {
+        self.published.held_fallback_shell = None;
+        self.published.held_failed_start = None;
     }
 
     /// Holds the tray helper's hint `text` for the next window that attaches.
@@ -189,8 +214,8 @@ impl Connections {
     }
 
     /// Window `w` (with a workspace or empty) attached, with `own` to say about that: it gets `own` and what is held
-    /// for it (on starting terminals, on those a restore could not start, the desktop hint, then on crash
-    /// protection). They are lines of one notice, since a window shows only its newest. Once the notice is queued,
+    /// for it (on a shell that fell back, a failed start, the terminals a restore could not start, the desktop hint,
+    /// then on crash protection). They are lines of one notice, since a window shows only its newest. Once the notice is queued,
     /// what was held is dropped. A window that is gone (closed with the workspace whose terminal could not start) or
     /// overflowed (its queue refused what it was sent on attach, or this notice) leaves what is held for the next,
     /// but for what the other windows open were told at once; `own` is not held.
@@ -198,8 +223,9 @@ impl Connections {
         self.published.attaching = None;
         let p = &self.published;
         let held = p
-            .held_starts
+            .held_fallback_shell
             .iter()
+            .chain(&p.held_failed_start)
             .chain(&p.held_unstarted)
             .chain(&p.held_hint)
             .chain(&p.held_crash_protection);
@@ -214,7 +240,7 @@ impl Connections {
             self.published.held_crash_protection = None;
         }
         if self.last_focused_window().is_some() {
-            self.published.held_starts.clear();
+            self.forget_starts();
         }
     }
 }

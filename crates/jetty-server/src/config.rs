@@ -161,8 +161,9 @@ pub struct LiveSettings {
     /// Program and arguments started in new terminals (see [`crate::shell_choice`]).
     pub shell: Vec<String>,
     /// Tried in order when `shell` cannot be started; the first that starts
-    /// replaces `shell` until the next reload of the settings, and every client is
-    /// told (a `Notice` naming the `shell` setting).
+    /// replaces `shell` until the next reload of the settings, and every window is
+    /// told (a `Notice` naming the `shell` setting), or the first to attach when none
+    /// is open.
     pub fallback_shells: Vec<Vec<String>>,
     /// The emulator settings of new terminals: scrollback lines and the kitty
     /// keyboard protocol (`[keyboard] kitty_protocol`).

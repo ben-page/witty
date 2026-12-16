@@ -36,6 +36,7 @@ impl Router {
         } = s;
         self.terminals
             .set_shells(shell, fallback_shells, emulator, shell_integration);
+        self.connections.forget_starts();
         self.status.set_thresholds(status);
         self.helper
             .file_wants_changed(helper_wanted, self.connections.has_windows(), self.now.at);

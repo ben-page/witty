@@ -461,6 +461,7 @@ impl Router {
                     self.track_status(id);
                     match self.spawn(id, cwd.as_deref(), &launch) {
                         Ok(()) => {
+                            self.connections.forget_failed_start();
                             // A launched command's start is known only at its exit (`terminal_ended`).
                             if launch.command.is_empty() {
                                 self.model.start_known(id);
@@ -473,11 +474,12 @@ impl Router {
                         Err(e) => {
                             self.untrack_status(id);
                             tracing::error!(terminal = id.get(), error = %e, "could not start terminal");
-                            // With no window open it is only logged: a restore counts those it could not start
-                            // (`apply_restored`), and any other start was asked for by a window that has left, or
-                            // by the tray.
+                            // Held for a window attaching now, though its workspace may end with this terminal and
+                            // close it: the next then reads why. Otherwise, with no window open, it is only logged:
+                            // a restore counts those it could not start (`apply_restored`), and any other start was
+                            // asked for by a window that has left, or by the tray.
                             self.connections
-                                .tell_of_start(&format!("Could not start a terminal: {e}"));
+                                .tell_of_failed_start(format!("Could not start a terminal: {e}"));
                             queue.extend(self.drop_unstarted(id));
                         }
                     }

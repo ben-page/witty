@@ -6,10 +6,12 @@ use std::sync::Arc;
 use jetty_core::{SavedLayout, WindowId};
 use jetty_protocol::CrashProtectionOffView::KeeperLost;
 use jetty_protocol::{AttachTo, ClientMsg, ClientPrefs, WindowModeView, WireText};
+use jetty_term::ports::EmulatorSettings;
 
 use super::notice::notices;
 use super::restore::{saved, workspace};
 use super::{Disk, GONE, NeverStarts, attach, config_on, turn};
+use crate::LiveSettings;
 use crate::client::Inbox;
 use crate::router::test_support::router_of;
 use crate::router::{Router, RouterMsg, Wake};
@@ -213,6 +215,66 @@ fn a_window_closed_by_its_failed_start_leaves_why_for_the_next() {
     assert_eq!(read(&closed), NOTHING, "the window that closed");
     assert_eq!(read(&next), ["no terminal\nNo tray here."], "the next");
     assert_eq!(read(&later), NOTHING, "a later window");
+}
+
+/// Each attempt names its own terminal, so the lines differ: only the newest is kept.
+#[test]
+fn several_failed_attaches_leave_one_line_for_the_next_window() {
+    let mut r = one_detached_and_no_shell();
+    let _ = attach(&mut r, 2, NEW);
+    let _ = attach(&mut r, 3, NEW);
+
+    let next = attach(&mut r, 4, AttachTo::Default);
+
+    assert_eq!(read(&next), ["no terminal"]);
+}
+
+/// Its shell starts, so it is not told that a terminal could not start.
+#[test]
+fn a_failed_start_is_forgotten_once_a_terminal_starts() {
+    let mut r = one_detached_and_no_shell();
+    let _ = attach(&mut r, 2, NEW);
+    r.terminals.set_shells(
+        vec!["fish".into()],
+        Vec::new(),
+        EmulatorSettings::default(),
+        false,
+    );
+
+    let next = attach(&mut r, 3, NEW);
+
+    assert_eq!(read(&next), NOTHING);
+}
+
+/// The `shell` setting fixed, and one still broken: that one falls back again, and is said once.
+#[test]
+fn a_settings_reload_forgets_that_the_shell_fell_back() {
+    for (shell, expected) in [("fish", &[][..]), ("sh", &["sh to zsh"])] {
+        let (mut r, spawner) = router_on(SavedLayout {
+            workspaces: vec![workspace("w", vec![saved("a", "/w")], None)],
+        });
+        spawner.inner.refuse("sh");
+        r.restore_layouts();
+        let mut settings = LiveSettings::new(vec![shell.into()]);
+        settings.fallback_shells = vec![vec!["zsh".into()]];
+        turn(&mut r, Wake::Live(settings));
+
+        let window = attach(&mut r, 1, NEW);
+
+        assert_eq!(read(&window), expected, "{shell}");
+    }
+}
+
+/// As the shell that fell back: the settings it was started with are gone.
+#[test]
+fn a_settings_reload_forgets_a_failed_start() {
+    let mut r = one_detached_and_no_shell();
+    let _ = attach(&mut r, 2, NEW);
+    turn(&mut r, Wake::Live(LiveSettings::new(vec!["fish".into()])));
+
+    let next = attach(&mut r, 3, AttachTo::Default);
+
+    assert_eq!(read(&next), NOTHING);
 }
 
 #[test]

@@ -51,8 +51,8 @@ impl Router {
     /// order; the first that starts becomes the shell until the next
     /// settings reload, and every window is told with a notice naming the
     /// `shell` setting (see `Terminals::spawn_shell`), one attaching now in
-    /// its attach notice (`Connections::tell_of_start`). With none open, the
-    /// first that attaches is told: no later start would say it again.
+    /// its attach notice, or with none open the first that attaches
+    /// (`Connections::tell_of_fallback_shell`).
     /// Whether it may start outside `cwd` is the model's answer
     /// ([`Model::must_start_in_its_folder`](jetty_core::Model::must_start_in_its_folder)).
     pub(super) fn spawn(
@@ -82,10 +82,8 @@ impl Router {
             launch.shell_integration,
             nonce.as_deref(),
         )?;
-        if let Some(text) = fell_back
-            && !self.connections.tell_of_start(&text)
-        {
-            self.connections.hold_start(text);
+        if let Some(text) = fell_back {
+            self.connections.tell_of_fallback_shell(text);
         }
         self.arm(id, nonce);
         Ok(())
