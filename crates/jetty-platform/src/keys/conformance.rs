@@ -10,8 +10,8 @@ use crate::keys::{KeyAction, KeyMods, KeyRecord, KeyTap, KeypadKey, MAX_KEY_RECO
 ///
 /// When the tap appends out of order, clears or reorders what `out` held, returns anything again on a second
 /// `drain`, or changes `mods_now` by draining; when a release record has no open press with its code, names a
-/// different key than its press, or a code gets a second press record before its release; also when `expected` is longer than [`MAX_KEY_RECORDS`] (no tap may
-/// append more).
+/// different key than its press, or a code gets a second press record before its release; also when `expected` is
+/// longer than [`MAX_KEY_RECORDS`] (no tap may append more).
 pub fn key_tap_conformance<T: KeyTap>(mut primed: T, expected: &[KeyRecord]) {
     assert!(
         expected.len() <= MAX_KEY_RECORDS,

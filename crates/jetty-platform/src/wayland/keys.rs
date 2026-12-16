@@ -1,12 +1,14 @@
 //! The key tap: what the toolkit drops from the keyboard (keypad keys, the main keys that are their twins, and the
-//! Super, Hyper, Meta and lock modifiers), read from our own `wl_keyboard` per seat ([`super::seat`] forwards its events here).
+//! Super, Hyper, Meta and lock modifiers), read from our own `wl_keyboard` per seat ([`super::seat`] forwards its
+//! events here).
 //!
 //! A [`KeyTracker`] per keyboard compiles the keyboard's keymap into an xkb state ([`crate::xkb`]), follows its
 //! modifier events, and turns each key event on our surface into a [`KeyRecord`] when its keysym is a keypad keysym
 //! or its code is a keypad key's main twin; a repeat makes none.
 //! [`KeyTaps`] holds one tracker per seat and one record queue for all of them, and is the session's [`KeyTap`].
 //! Nothing here touches Wayland: the trackers take the events as plain calls, so they are tested without a
-//! compositor. Keysyms and records are terminal input: they are logged at `trace` only.
+//! compositor. Keysyms and records are terminal input: a keypad record is logged at `trace` only, and a
+//! main twin's record never is (it can be a digit of a password).
 
 use std::fs::File;
 use std::io;

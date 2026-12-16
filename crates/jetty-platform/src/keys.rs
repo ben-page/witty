@@ -1,5 +1,10 @@
-//! The key tap port: what the platform knows about keys the toolkit drops (keypad keys, and the Super, Hyper, Meta
-//! and lock modifiers). The types name no toolkit, wire or engine; an adapter fills them in, the client maps them on.
+//! The key tap port: what the platform knows about keys the toolkit drops (keypad keys, the main keys that are their
+//! twins, and the Super, Hyper, Meta and lock modifiers). The types name no toolkit, wire or engine; an adapter fills
+//! them in, the client maps them on.
+//!
+//! Modules: `conformance` is the contract suite for a [`KeyTap`]; `held` is the tracker of pressed codes
+//! ([`HeldKeys`]); `main_twin` names the keypad key a main key stands for; `queue` is the record queue a tap keeps
+//! between drains.
 
 #[cfg(any(test, feature = "conformance"))]
 pub(crate) mod conformance;
@@ -171,7 +176,10 @@ pub struct KeyRecord {
 /// and never blocks or touches the OS; a second `drain` with nothing new appends nothing. `mods_now` is `None` while
 /// the platform cannot tell, and a `drain` does not change it. A release record names the key its press record named,
 /// and only a recorded press gets one. A press record is a new press: a code gets no second press record before its
-/// release record, so a tap whose platform sends autorepeats drops them. Neither method requires `Send`.
+/// release record, so a tap whose platform sends autorepeats drops them. The limit is the caps: past
+/// [`MAX_KEY_RECORDS`] queued records, or [`MAX_HELD_KEYS`] held codes, a tap drops the oldest, so a reader can then
+/// see a release record whose press record was dropped, or a second press record of a code. Neither method requires
+/// `Send`.
 pub trait KeyTap {
     /// Appends the records that arrived since the last call, oldest first. Never blocks and never touches the OS.
     fn drain(&mut self, out: &mut Vec<KeyRecord>);
