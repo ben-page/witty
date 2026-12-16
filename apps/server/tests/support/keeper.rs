@@ -137,6 +137,14 @@ pub fn start(tmp: &Path, runtime: &Path, log: Option<&str>) -> (Started, Stream)
     start_with(tmp, runtime, log, &[])
 }
 
+/// Makes `/bin/sh` the shell of every terminal in the sandbox `tmp`: the user's login shell comes before `$SHELL`, so
+/// the setting names the shell outright.
+pub fn use_sh(tmp: &Path) {
+    let config = tmp.join("config").join("jetty");
+    std::fs::create_dir_all(&config).expect("config dir");
+    std::fs::write(config.join("config.toml"), "shell = [\"/bin/sh\"]\n").expect("config.toml");
+}
+
 /// [`start`], with `env` added to the server's environment.
 pub fn start_with(
     tmp: &Path,
@@ -144,10 +152,7 @@ pub fn start_with(
     log: Option<&str>,
     env: &[(&str, &OsStr)],
 ) -> (Started, Stream) {
-    // The user's login shell comes before `$SHELL`: the setting names the shell outright.
-    let config = tmp.join("config").join("jetty");
-    std::fs::create_dir_all(&config).expect("config dir");
-    std::fs::write(config.join("config.toml"), "shell = [\"/bin/sh\"]\n").expect("config.toml");
+    use_sh(tmp);
     let mut cmd = server_command(tmp, runtime);
     if let Some(level) = log {
         cmd.env("JETTY_LOG", level);

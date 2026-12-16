@@ -246,7 +246,7 @@ fn the_keeper_argument_follows_foreground() {
         parse_foreground(&a(&["--foreground", "--keeper"])),
         Some(Foreground {
             log: ForegroundLog::Stderr,
-            keeper: true,
+            keeper: KeeperArg::Started,
             take_over: false,
         })
     );
@@ -254,13 +254,13 @@ fn the_keeper_argument_follows_foreground() {
         parse_foreground(&a(&["--foreground", "--keeper", "--log", "/s/server.log"])),
         Some(Foreground {
             log: ForegroundLog::File(Path::new("/s/server.log")),
-            keeper: true,
+            keeper: KeeperArg::Started,
             take_over: false,
         })
     );
     assert_eq!(
         parse_foreground(&a(&["--foreground", "--log", "/s/server.log"])).map(|f| f.keeper),
-        Some(false)
+        Some(KeeperArg::Unsaid)
     );
     // Only right after `--foreground`, and only once.
     assert_eq!(parse_foreground(&a(&["--keeper"])), None);
@@ -273,6 +273,62 @@ fn the_keeper_argument_follows_foreground() {
         None
     );
     assert!(!crate::USAGE.contains(KEEPER_ARG), "the argument is hidden");
+}
+
+#[test]
+fn the_no_keeper_argument_carries_its_cause() {
+    let a = |v: &[&str]| v.iter().map(|s| (*s).to_owned()).collect::<Vec<_>>();
+    let missing = |why, log| {
+        Some(Foreground {
+            log,
+            keeper: KeeperArg::Missing(why),
+            take_over: false,
+        })
+    };
+    let file = || ForegroundLog::File(Path::new("/s/server.log"));
+    // Any one argument is the cause, also one that looks like another argument.
+    for why in ["no keeper: none found", "", "--log", "--keeper"] {
+        assert_eq!(
+            parse_foreground(&a(&["--foreground", "--no-keeper", why])),
+            missing(why, ForegroundLog::Stderr)
+        );
+        assert_eq!(
+            parse_foreground(&a(&[
+                "--foreground",
+                "--no-keeper",
+                why,
+                "--log",
+                "/s/server.log"
+            ])),
+            missing(why, file())
+        );
+    }
+    for refused in [
+        &["--foreground", "--no-keeper"][..],
+        &["--foreground", "--keeper", "--no-keeper", "x"],
+        &["--foreground", "--no-keeper", "x", "--keeper"],
+        &["--foreground", "--no-keeper", "x", "--take-over"],
+        &["--foreground", "--log", "x", "--no-keeper", "y"],
+    ] {
+        assert_eq!(parse_foreground(&a(refused)), None, "{refused:?}");
+    }
+    assert!(
+        !crate::USAGE.contains(NO_KEEPER_ARG),
+        "the argument is hidden"
+    );
+}
+
+#[test]
+fn off_is_only_for_a_server_that_should_have_a_keeper() {
+    use CrashProtectionOffView::NoKeeper;
+    for (keeper, unlinked) in [
+        (KeeperArg::Unsaid, None),
+        (KeeperArg::Started, Some(NoKeeper)),
+        (KeeperArg::Missing("x"), Some(NoKeeper)),
+    ] {
+        assert_eq!(keeper.off(false), unlinked, "{keeper:?}");
+        assert_eq!(keeper.off(true), None, "{keeper:?}, linked");
+    }
 }
 
 #[test]
@@ -350,7 +406,7 @@ fn the_take_over_argument_follows_the_keeper_argument() {
         ])),
         Some(Foreground {
             log: ForegroundLog::File(Path::new("/s/server.log")),
-            keeper: true,
+            keeper: KeeperArg::Started,
             take_over: true,
         })
     );

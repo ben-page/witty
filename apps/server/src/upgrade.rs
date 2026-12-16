@@ -38,7 +38,7 @@ use crate::{Base, composition, handover_locks, run_server, serve_held, take_lock
 ///
 /// # Errors
 /// The services could not be composed, or, starting as a plain server, as `serve` does.
-pub(crate) fn serve(base: Base) -> anyhow::Result<()> {
+pub(crate) fn serve(base: Base<'_>) -> anyhow::Result<()> {
     // The hook socket and the shell integration scripts are the older server's until it lets go: the hook socket
     // is given to the agent host later, and the scripts are installed once this server holds the server.
     let services = compose(&composition(
@@ -90,7 +90,7 @@ pub(crate) fn new_client() -> Result<PathBuf, String> {
 
 /// Takes over from the older server `old` on `channel`.
 fn take_over(
-    base: Base,
+    base: Base<'_>,
     services: Services,
     link: &Arc<KeeperLink>,
     old: u32,
@@ -140,7 +140,7 @@ fn speaks() -> u32 {
 /// shell integration scripts and hook socket. The router takes the terminals a crashed server left from the keeper,
 /// as at any start.
 fn serve_plain(
-    base: Base,
+    base: Base<'_>,
     mut services: Services,
     link: Option<&Arc<KeeperLink>>,
 ) -> anyhow::Result<()> {

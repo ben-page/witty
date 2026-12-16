@@ -10,10 +10,10 @@
 //! the keeper too. When no working keeper takes the start (none found, none
 //! answering in time, another protocol), one line on stderr says why and the
 //! server starts without one, as on other platforms, waiting up to 2 s more:
-//! it works the same, but its terminals do not outlive a crash. A server
-//! that exits first is reported in one line on stderr and a failed exit, so
-//! whoever started it can say why (#344). With `--foreground` it serves until
-//! no terminals and no clients remain.
+//! it works the same, but its terminals do not outlive a crash, and it tells
+//! its windows so (below). A server that exits first is reported in one line
+//! on stderr and a failed exit, so whoever started it can say why (#344).
+//! With `--foreground` it serves until no terminals and no clients remain.
 //!
 //! A server the keeper started says which upgrades it can take part in, and
 //! when the keeper asks it to hand itself to a newer build's server
@@ -45,8 +45,20 @@
 //! (a plain start does not): it connects to the keeper as a server, registers
 //! each terminal it starts there, and closes the keeper's copy whenever a
 //! terminal ends, so a program gets its hangup. When that connection fails
-//! the server runs without a keeper, logging it at `warn`; when the keeper
-//! goes while the server runs, every window open then is told once.
+//! the server runs without a keeper, logging it at `warn`.
+//!
+//! A server started for want of a working keeper gets a hidden
+//! `--no-keeper <why>` there instead, and logs the cause at `warn`. The flag
+//! describes that one start: it is not stored, and neither an upgrade nor a
+//! restart carries it.
+//!
+//! A server that should have a keeper and has none (started with
+//! `--no-keeper`, or with `--keeper` and not connected) tells the first
+//! window that crash protection is off; when the keeper goes while the server
+//! runs, it tells every window open then, or the next to open when none is.
+//! The Overview says so for as long as it lasts (ADR-0050). A server run by
+//! hand with `--foreground` alone, or on a platform with no keeper, says
+//! nothing.
 //!
 //! The daemonized server's log is size-capped: over 1 MiB at a start, and
 //! over 8 MiB within a run (unless its path is not UTF-8), it becomes
@@ -110,7 +122,9 @@ use jetty_server_app::{Composition, HookSocket, OnFailure, Services, ShellIntegr
 
 use crate::daemon::{daemonize, serve_exit};
 use crate::hook::{agent_adapters, claude_config, hook_client};
-use crate::log::{Foreground, TAKE_OVER_ARG, init_tracing, latency_trace, parse_foreground};
+use crate::log::{
+    Foreground, KeeperArg, TAKE_OVER_ARG, init_tracing, latency_trace, parse_foreground,
+};
 use crate::settings::{forward_reloads, live_settings, warn_settings_errors};
 use crate::signals::spawn_signal_thread;
 use crate::state_lock::{LOCK_WAIT, pause_until, take_lock, take_state_lock};
@@ -144,7 +158,7 @@ fn main() -> anyhow::Result<ExitCode> {
 }
 
 /// What every start of the server shares, read before it takes its locks or listens.
-struct Base {
+struct Base<'a> {
     /// `config.toml`'s path, watched while the server runs.
     config: PathBuf,
     /// The state folder.
@@ -156,6 +170,8 @@ struct Base {
     /// The settings read at start.
     settings: jetty_config::Settings,
     latency_trace: bool,
+    /// What the command line says of the keeper.
+    keeper: KeeperArg<'a>,
     /// A message here (`SIGTERM`) ends everything.
     shutdown: Receiver<()>,
 }
@@ -166,6 +182,12 @@ fn serve(run: &Foreground<'_>) -> anyhow::Result<()> {
     let state = state_dir()?;
     let latency_trace = latency_trace(std::env::var("JETTY_LATENCY_TRACE").ok().as_deref());
     init_tracing(latency_trace, &run.log);
+    if let KeeperArg::Missing(why) = run.keeper {
+        tracing::warn!(
+            why,
+            "started without the keeper: terminals will not outlive a crash of this server"
+        );
+    }
     #[cfg(feature = "test-hooks")]
     jetty_server_app::test_hooks::hold_start();
     // Installed before the socket exists, so any client that can reach this
@@ -187,6 +209,7 @@ fn serve(run: &Foreground<'_>) -> anyhow::Result<()> {
         dir,
         settings: loaded.settings,
         latency_trace,
+        keeper: run.keeper,
         shutdown,
     };
     // An upgrade's new server (ADR-0037): it takes over from the running server, or starts as below when there is
@@ -206,7 +229,11 @@ fn serve(run: &Foreground<'_>) -> anyhow::Result<()> {
     // A server the keeper started registers its terminals with it (ADR-0037). After the lock: a second server
     // that steps aside never connects.
     #[cfg(target_os = "linux")]
-    let keeper = keeper::link(run.keeper, &base.dir, services.inbox.keeper_events());
+    let keeper = keeper::link(
+        base.keeper == KeeperArg::Started,
+        &base.dir,
+        services.inbox.keeper_events(),
+    );
     serve_held(
         base,
         held,
@@ -228,7 +255,7 @@ struct Held {
 ///
 /// # Errors
 /// A lock or the socket failed other than for another server.
-fn take_locks(base: &Base) -> anyhow::Result<Option<Held>> {
+fn take_locks(base: &Base<'_>) -> anyhow::Result<Option<Held>> {
     // The lock comes first: bind and listen are separate steps, so a second
     // server starting at the same moment could otherwise take the socket.
     let lock_deadline = Instant::now() + LOCK_WAIT;
@@ -262,7 +289,7 @@ fn take_locks(base: &Base) -> anyhow::Result<Option<Held>> {
 
 /// Serves on `held` with `services` until the server ends (see [`run_server`]).
 fn serve_held(
-    base: Base,
+    base: Base<'_>,
     held: Held,
     services: Services,
     #[cfg(target_os = "linux")] keeper: Option<&Arc<keeper::KeeperLink>>,
@@ -289,7 +316,7 @@ fn serve_held(
 /// The services' composition for `base`, the hook socket bound as `hook_socket` says and the shell integration
 /// installed as `shell_integration` says.
 fn composition(
-    base: &Base,
+    base: &Base<'_>,
     hook_socket: HookSocket,
     shell_integration: ShellIntegration,
 ) -> Composition {
@@ -308,7 +335,7 @@ fn composition(
 /// take over (an upgrade's new server) exits 1 at once, once the keeper has handled its report; neither drops anything
 /// more.
 fn run_server(
-    base: Base,
+    base: Base<'_>,
     services: Services,
     locks: Option<ServerLocks>,
     #[cfg(target_os = "linux")] keeper: Option<&Arc<keeper::KeeperLink>>,
@@ -354,6 +381,11 @@ fn run_server(
     if let Some(link) = keeper {
         cfg.keeper = Arc::clone(link) as Arc<dyn jetty_server::TerminalKeeper>;
     }
+    #[cfg(target_os = "linux")]
+    let linked = keeper.is_some();
+    #[cfg(not(target_os = "linux"))]
+    let linked = false;
+    cfg.crash_protection_off = base.keeper.off(linked);
     cfg.latency_trace = base.latency_trace;
     cfg.live = live;
     cfg.locks = locks;

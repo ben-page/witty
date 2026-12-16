@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Mutex, PoisonError};
 
 use anyhow::Context;
+use jetty_protocol::CrashProtectionOffView;
 use tracing_subscriber::filter::{LevelFilter, Targets};
 use tracing_subscriber::fmt::MakeWriter;
 use tracing_subscriber::layer::SubscriberExt as _;
@@ -62,6 +63,12 @@ pub(crate) const LOG_ARG: &str = "--log";
 /// it does too. It is not in [`USAGE`](crate::USAGE).
 pub(crate) const KEEPER_ARG: &str = "--keeper";
 
+/// The hidden argument of a server started without a keeper because no working one took the start, right after
+/// `--foreground` with the cause as the next argument: `--foreground --no-keeper <why> [--log <path>]`. That server
+/// logs the cause and tells its windows that crash protection is off (#441). A server run by hand has neither this
+/// nor [`KEEPER_ARG`] and says nothing. It is not in [`USAGE`](crate::USAGE).
+pub(crate) const NO_KEEPER_ARG: &str = "--no-keeper";
+
 /// The hidden argument of an upgrade (ADR-0037): right after [`KEEPER_ARG`] in the command line the keeper starts
 /// a newer build's server with, `--foreground --keeper --take-over [--log <path>]`, that server takes over from the
 /// running one. Alone (`jetty-server --take-over`) it is the starter a window runs to ask for that. It is not in
@@ -77,26 +84,54 @@ pub(crate) enum ForegroundLog<'a> {
     File(&'a Path),
 }
 
-/// A foreground run's command line: where it logs, and whether the keeper started it.
+/// What a foreground run's command line says of the keeper.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum KeeperArg<'a> {
+    /// Nothing: run by hand, or started on a platform with no keeper.
+    Unsaid,
+    /// [`KEEPER_ARG`]: the keeper started it, so it registers its terminals with the keeper.
+    Started,
+    /// [`NO_KEEPER_ARG`]: no working keeper took the start, and why.
+    Missing(&'a str),
+}
+
+impl KeeperArg<'_> {
+    /// Why crash protection is off in a server started so, `linked` to a keeper or not: off when the server should
+    /// have a keeper and is not linked to one.
+    pub(crate) fn off(self, linked: bool) -> Option<CrashProtectionOffView> {
+        match self {
+            Self::Started | Self::Missing(_) if !linked => Some(CrashProtectionOffView::NoKeeper),
+            Self::Unsaid | Self::Started | Self::Missing(_) => None,
+        }
+    }
+}
+
+/// A foreground run's command line: where it logs, and what it says of the keeper.
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) struct Foreground<'a> {
     /// Where it logs.
     pub(crate) log: ForegroundLog<'a>,
-    /// [`KEEPER_ARG`]: it registers its terminals with the keeper.
-    pub(crate) keeper: bool,
+    /// Whether the keeper started it, or why none did.
+    pub(crate) keeper: KeeperArg<'a>,
     /// [`TAKE_OVER_ARG`]: it takes over from the running server, an older build's.
     pub(crate) take_over: bool,
 }
 
-/// The foreground run `args` ask for (`--foreground [--keeper [--take-over]] [--log <path>]`), or none when
-/// they are not a valid `--foreground` command line.
+/// The foreground run `args` ask for (`--foreground [--keeper [--take-over] | --no-keeper <why>] [--log <path>]`),
+/// or none when they are not a valid `--foreground` command line. `<why>` may be any text, one that looks like an
+/// argument too.
 pub(crate) fn parse_foreground(args: &[String]) -> Option<Foreground<'_>> {
     let (keeper, take_over, rest) = match args {
         [f, k, t, rest @ ..] if f == "--foreground" && k == KEEPER_ARG && t == TAKE_OVER_ARG => {
-            (true, true, rest)
+            (KeeperArg::Started, true, rest)
         }
-        [f, k, rest @ ..] if f == "--foreground" && k == KEEPER_ARG => (true, false, rest),
-        [f, rest @ ..] if f == "--foreground" => (false, false, rest),
+        [f, k, rest @ ..] if f == "--foreground" && k == KEEPER_ARG => {
+            (KeeperArg::Started, false, rest)
+        }
+        [f, n, why, rest @ ..] if f == "--foreground" && n == NO_KEEPER_ARG => {
+            (KeeperArg::Missing(why), false, rest)
+        }
+        [f, rest @ ..] if f == "--foreground" => (KeeperArg::Unsaid, false, rest),
         _ => return None,
     };
     let log = match rest {

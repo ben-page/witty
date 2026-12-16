@@ -23,9 +23,9 @@
 //! that can; the keeper's `HandoffRequested` (an upgrade's channel to the new server) goes to the router.
 //!
 //! When the keeper goes while the server runs, a send to it fails or the backlog is full, the link logs it at `warn`,
-//! reports it once (the router tells every window open then) and shuts the connection down; from then on every call
-//! does nothing. The server runs on, its terminals no longer protected from a crash; a later keeper is not used,
-//! since it would not be the server's parent.
+//! reports it once (the router tells every window open then, or the next to attach when none is, and the Overview says
+//! it from then on) and shuts the connection down; from then on every call does nothing. The server runs on, its
+//! terminals no longer protected from a crash; a later keeper is not used, since it would not be the server's parent.
 //!
 //! The file stays whole: its reader (`read`), its takes (`take`) and its backlog's cap (`cap`) are their own modules,
 //! and what is left is the link itself (its connect, its queue, its loss and its writer) and the [`TerminalKeeper`] it
@@ -200,7 +200,8 @@ struct Loss {
     lost: AtomicBool,
     /// The server is stopping: the keeper going is no news.
     ending: AtomicBool,
-    /// Tells the router the keeper is gone, so it tells every window.
+    /// Tells the router the keeper is gone, so it tells the windows open now, or the next to attach, and the Overview
+    /// says it from then on.
     notify: Box<dyn Fn() + Send + Sync>,
 }
 

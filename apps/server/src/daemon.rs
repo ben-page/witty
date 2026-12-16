@@ -20,7 +20,7 @@ use jetty_platform::{
 };
 use jetty_protocol::keeper::SERVER_HANDED_OVER;
 
-use crate::log::{KEEPER_ARG, LOG_ARG, TAKE_OVER_ARG, open_log};
+use crate::log::{KEEPER_ARG, KeeperArg, LOG_ARG, NO_KEEPER_ARG, TAKE_OVER_ARG, open_log};
 use crate::state_lock::pause_until;
 
 /// How long the daemonizing `jetty-server` waits for the server it started to answer on the
@@ -68,12 +68,17 @@ fn server_stdio_with(
 /// The command line `daemonize` starts the server with: `--foreground --log <log>`, or plain
 /// `--foreground` when `log` is not UTF-8 (`main` reads its arguments as UTF-8). That server
 /// then logs to its stderr, which is the log all the same, only not size-capped within the run.
-/// With `keeper` (a start through the keeper), [`KEEPER_ARG`] follows `--foreground`: the server
-/// registers its terminals with the keeper.
-fn child_args(log: &Path, keeper: bool) -> Vec<OsString> {
+/// What `keeper` says follows `--foreground`: [`KEEPER_ARG`] for a start through the keeper, so the
+/// server registers its terminals with it, or [`NO_KEEPER_ARG`] and the cause for a start for want
+/// of one. The cause loses any NUL, which no argument can hold: a message never fails the start.
+fn child_args(log: &Path, keeper: KeeperArg<'_>) -> Vec<OsString> {
     let mut args = vec![OsString::from("--foreground")];
-    if keeper {
-        args.push(OsString::from(KEEPER_ARG));
+    match keeper {
+        KeeperArg::Unsaid => {}
+        KeeperArg::Started => args.push(OsString::from(KEEPER_ARG)),
+        KeeperArg::Missing(why) => {
+            args.extend([NO_KEEPER_ARG.into(), why.replace('\0', "").into()]);
+        }
     }
     with_log(args, log)
 }
@@ -144,11 +149,12 @@ fn state_folder(dir: Result<PathBuf, PlatformError>) -> Result<PathBuf, String> 
 
 /// Has the keeper start the server as its child ([`keeper::start_server`]), the whole start ending [`DAEMON_WAIT`] from
 /// now. When no working keeper takes the start, one line on stderr says why, and the server is started without one
-/// ([`start_plain`], with a wait of its own): it works the same, only its terminals do not outlive a crash. A start the
-/// keeper took but left unanswered may still have started a server, so a server answering by the same deadline
-/// ([`answered_by`]) is the start, and only none answering starts one without the keeper ([`after_keeper_start`]);
-/// two servers would race for the state folder. The log is rotated and opened first, so a log that cannot be opened
-/// is reported here either way; the keeper opens it again for the server it starts.
+/// ([`start_plain`], with a wait of its own) and given the cause, which it logs, and it tells its windows
+/// ([`NO_KEEPER_ARG`]): it works the same, only its terminals do not outlive a crash. A start the keeper took but left
+/// unanswered may still have started a server, so a server answering by the same deadline ([`answered_by`]) is the
+/// start, and only none answering starts one without the keeper ([`after_keeper_start`]); two servers would race for
+/// the state folder. The log is rotated and opened first, so a log that cannot be opened is reported here either way;
+/// the keeper opens it again for the server it starts.
 ///
 /// # Errors
 /// The start failed other than for want of a keeper (see [`keeper::KeeperStartError`]), or the
@@ -168,10 +174,11 @@ fn start_in_background(state: &Path, log: &Path) -> anyhow::Result<Started> {
         }
         Err(e) => e,
     };
+    let why = format!("{cause:#}");
     eprintln!(
-        "jetty-server: starting the server without the keeper, so its terminals will not outlive a crash: {cause:#}"
+        "jetty-server: starting the server without the keeper, so its terminals will not outlive a crash: {why}"
     );
-    start_plain(log, stdio)
+    start_plain(log, KeeperArg::Missing(&why), stdio)
 }
 
 /// What follows a start through the keeper.
@@ -213,19 +220,23 @@ fn after_keeper_start(
 /// The server could not be started.
 #[cfg(not(target_os = "linux"))]
 fn start_in_background(_state: &Path, log: &Path) -> anyhow::Result<Started> {
-    start_plain(log, server_stdio(log))
+    start_plain(log, KeeperArg::Unsaid, server_stdio(log))
 }
 
 /// Starts the server detached from this process and the caller's terminal job control (its
-/// own process group), with `stdio` (its stdout and stderr, the log [`server_stdio`] opened),
-/// and waits for it, for at most [`DAEMON_WAIT`].
+/// own process group), with what `keeper` says on its command line and `stdio` (its stdout and
+/// stderr, the log [`server_stdio`] opened), and waits for it, for at most [`DAEMON_WAIT`].
 ///
 /// # Errors
 /// The server could not be started.
-fn start_plain(log: &Path, (out, err): (Stdio, Stdio)) -> anyhow::Result<Started> {
+fn start_plain(
+    log: &Path,
+    keeper: KeeperArg<'_>,
+    (out, err): (Stdio, Stdio),
+) -> anyhow::Result<Started> {
     let exe = std::env::current_exe().context("locate own executable")?;
     let mut child = Command::new(exe)
-        .args(child_args(log, false))
+        .args(child_args(log, keeper))
         .process_group(0)
         .stdin(Stdio::null())
         .stdout(out)

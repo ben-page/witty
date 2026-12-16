@@ -21,7 +21,7 @@ use jetty_protocol::keeper::{
 };
 
 use super::{DAEMON_POLL, ServerExit, Started, child_args, wait_for_start};
-use crate::log::open_append;
+use crate::log::{KeeperArg, open_append};
 use crate::state_lock::pause_until;
 
 mod take_over;
@@ -67,7 +67,7 @@ pub(crate) fn start_server(
     let (start, fds) = start_request(
         proto,
         exe.into_os_string().into_vec(),
-        os_bytes(child_args(log, true)),
+        os_bytes(child_args(log, KeeperArg::Started)),
         own_env(),
         log.as_os_str().to_owned().into_vec(),
     )

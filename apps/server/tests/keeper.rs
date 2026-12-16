@@ -2,7 +2,8 @@
 //! asks the keeper to start it, starting the keeper first when none runs. That server registers each terminal with
 //! the keeper, and ending a terminal closes the keeper's copy, so its program gets its hangup. A server killed with
 //! `SIGKILL` is restarted by the keeper at once, and the new server takes the terminals over: their programs keep
-//! running, and are usable in a new window.
+//! running, and are usable in a new window. A server that should have a keeper and has none tells its windows so
+//! (ADR-0050, #441).
 //!
 //! Sandboxed (see `support`): the keeper and the server can never reach the user's own. Each test stops the server
 //! it caused and checks that the keeper then exits by itself; anything still running at a panic is killed.
@@ -10,12 +11,14 @@
 
 mod support;
 
+use std::io::ErrorKind;
 use std::path::Path;
-use std::process::Stdio;
-use std::time::Duration;
+use std::process::{Child, Stdio};
+use std::time::{Duration, Instant};
 
-use jetty_platform::{connect_at, peer_pid};
-use jetty_protocol::ClientMsg;
+use jetty_platform::{Stream, connect_at, peer_pid};
+use jetty_protocol::CrashProtectionOffView::{self, KeeperLost, NoKeeper};
+use jetty_protocol::{ClientMsg, ServerMsg};
 use support::keeper::*;
 use support::{
     Stray, held, keeper_log, keeper_pid, require_keeper, runtime_dir, server_command,
@@ -47,6 +50,11 @@ fn the_server_is_the_keepers_child() {
     assert!(
         cmdline(server_pid).contains("--foreground --keeper"),
         "a server the keeper started does not register with it: {}",
+        cmdline(server_pid)
+    );
+    assert!(
+        !cmdline(server_pid).contains("--no-keeper"),
+        "a server the keeper started is told it has none: {}",
         cmdline(server_pid)
     );
     let keeper_pid = keeper_pid(tmp.path());
@@ -84,41 +92,100 @@ fn the_server_is_the_keepers_child() {
     );
 }
 
-#[test]
-fn a_missing_keeper_falls_back_to_a_plain_start() {
-    // A copy of the server alone in a folder, with nothing else on `PATH`: no keeper to be found.
-    let tmp = tempfile::tempdir().expect("tempdir");
-    let bin = tmp.path().join("bin");
-    std::fs::create_dir(&bin).expect("bin dir");
-    let server_exe = bin.join("jetty-server");
-    std::fs::copy(env!("CARGO_BIN_EXE_jetty-server"), &server_exe).expect("copy jetty-server");
-    let runtime = runtime_dir(tmp.path(), "run");
-    let out = server_command_at(&server_exe, tmp.path(), &runtime)
-        .env("PATH", &bin)
-        .stderr(Stdio::piped())
-        .output()
-        .expect("run the copied jetty-server");
-    let said = String::from_utf8_lossy(&out.stderr);
+/// A server spawned by the test itself, killed and reaped on drop, so a test that panics leaves nothing running.
+struct ChildGuard(Child);
 
-    let sock = runtime.join("jetty").join("server.sock");
-    let server = connect_at(&sock)
+impl Drop for ChildGuard {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
+/// A server started by a `jetty-server` that found no keeper.
+struct Unkept {
+    server: Stray,
+    pid: u32,
+    /// What the starter wrote to its stderr.
+    said: String,
+}
+
+/// Runs a copy of `jetty-server` in the sandbox `tmp`, alone in its folder and with nothing else on `PATH`, so it finds
+/// no keeper to start, and connects to the server it started.
+fn start_without_a_keeper(tmp: &Path, runtime: &Path) -> (Unkept, Stream) {
+    let bin = tmp.join("bin");
+    std::fs::create_dir(&bin).expect("bin dir");
+    let exe = bin.join("jetty-server");
+    std::fs::copy(env!("CARGO_BIN_EXE_jetty-server"), &exe).expect("copy jetty-server");
+    use_sh(tmp);
+    // A child another test forked during the copy holds the copy open for writing until it execs.
+    let out = poll("the copied jetty-server runs", || {
+        let mut cmd = server_command_at(&exe, tmp, runtime);
+        match cmd.env("PATH", &bin).stderr(Stdio::piped()).output() {
+            Err(e) if e.kind() == ErrorKind::ExecutableFileBusy => None,
+            out => Some(out.expect("run the copied jetty-server")),
+        }
+    });
+    let said = String::from_utf8_lossy(&out.stderr).into_owned();
+
+    // Found before any assertion, so a failing test still ends it.
+    let server = connect_at(&runtime.join("jetty").join("server.sock"))
         .ok()
-        .and_then(|s| peer_pid(&s))
-        .and_then(|pid| Stray::open(pid, "jetty-server"));
+        .and_then(|stream| {
+            let pid = peer_pid(&stream)?;
+            Some((Stray::open(pid, "jetty-server")?, pid, stream))
+        });
     assert!(
         out.status.success(),
         "exited with {}; stderr:\n{said}",
         out.status
     );
-    let server = server.expect("the server answers");
-    let server_pid = connect_at(&sock)
-        .ok()
-        .and_then(|s| peer_pid(&s))
-        .expect("its pid");
+    let (server, pid, stream) = server.expect("the server answers");
+    (Unkept { server, pid, said }, stream)
+}
+
+/// What `window` has been told once it opened its Overview: its notices that say crash protection is off, and what the
+/// newest Overview says of it.
+fn told(window: &mut Window) -> (Vec<CrashProtectionOffView>, Option<CrashProtectionOffView>) {
+    let barrier = 1;
+    window.send(&ClientMsg::SubscribeOverview { on: true });
+    window.send(&ClientMsg::Sync { id: barrier });
+    let mut notices = Vec::new();
+    let mut overview = None;
+    let deadline = Instant::now() + LIVENESS;
+    loop {
+        match window.next(deadline).expect("the sync's answer") {
+            ServerMsg::Synced { id } if id == barrier => break,
+            ServerMsg::Notice { text } => notices.extend(reasons(&text)),
+            ServerMsg::Overview(view) => overview = Some(view.crash_protection_off),
+            _ => {}
+        }
+    }
+    (notices, overview.expect("an Overview"))
+}
+
+/// The reasons the notice `text` gives for crash protection being off. A window's attach has one notice, so it may hold
+/// other lines.
+fn reasons(text: &str) -> Vec<CrashProtectionOffView> {
+    text.lines()
+        .filter_map(|line| {
+            [KeeperLost, NoKeeper]
+                .into_iter()
+                .find(|why| why.lines().join(" ") == line)
+        })
+        .collect()
+}
+
+#[test]
+fn a_missing_keeper_falls_back_to_a_plain_start() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let runtime = runtime_dir(tmp.path(), "run");
+    let (Unkept { server, pid, said }, stream) = start_without_a_keeper(tmp.path(), &runtime);
+    drop(stream);
     assert!(
-        !cmdline(server_pid).contains("--keeper"),
+        !cmdline(pid).contains("--keeper"),
         "a plain start asks for a keeper: {}",
-        cmdline(server_pid)
+        cmdline(pid)
     );
     assert_eq!(said.lines().count(), 1, "one warning line; stderr:\n{said}");
     assert!(
@@ -127,6 +194,102 @@ fn a_missing_keeper_falls_back_to_a_plain_start() {
     );
     assert!(keeper_pid(tmp.path()).is_none(), "a keeper started");
     assert!(server.stop(LIVENESS), "the server kept running");
+}
+
+/// A server started for want of a keeper tells its first window, says so in every Overview, and logs why (#441).
+#[test]
+fn a_start_without_a_keeper_tells_its_first_window() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let runtime = runtime_dir(tmp.path(), "run");
+    let (started, stream) = start_without_a_keeper(tmp.path(), &runtime);
+
+    let mut first = Window::attach(stream);
+    assert_eq!(told(&mut first), (vec![NoKeeper], Some(NoKeeper)));
+    let sock = runtime.join("jetty").join("server.sock");
+    let mut second = Window::attach(connect_at(&sock).expect("the server answers"));
+    assert_eq!(told(&mut second), (vec![], Some(NoKeeper)));
+
+    let log = server_log(tmp.path());
+    let why = log.lines().find(|l| {
+        l.contains("WARN")
+            && l.contains(
+                "started without the keeper: terminals will not outlive a crash of this server",
+            )
+    });
+    assert!(
+        why.is_some_and(|l| l.contains("jetty-keeper")),
+        "server.log does not say why; server.log:\n{log}"
+    );
+    assert!(started.server.stop(LIVENESS), "the server kept running");
+}
+
+/// A server started by hand has no keeper on purpose and says nothing. One told to use a keeper that cannot reach it is
+/// as unprotected as one started for want of a keeper, so it says the same, also when an upgrade's starter started it.
+#[test]
+fn only_a_server_that_should_have_a_keeper_says_it_has_none() {
+    for (args, why) in [
+        (&["--foreground"][..], None),
+        (&["--foreground", "--keeper"], Some(NoKeeper)),
+        (&["--foreground", "--keeper", "--take-over"], Some(NoKeeper)),
+    ] {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let runtime = runtime_dir(tmp.path(), "run");
+        use_sh(tmp.path());
+        let child = server_command(tmp.path(), &runtime)
+            .args(args)
+            .stderr(Stdio::null())
+            .spawn()
+            .map(ChildGuard)
+            .expect("spawn jetty-server");
+        let sock = runtime.join("jetty").join("server.sock");
+        let stream = poll("the server answers", || connect_at(&sock).ok());
+        let server = Stray::open(child.0.id(), "jetty-server").expect("the server runs");
+
+        let mut window = Window::attach(stream);
+        assert_eq!(
+            told(&mut window),
+            (why.into_iter().collect(), why),
+            "{args:?}"
+        );
+        assert!(server.stop(LIVENESS), "{args:?}: the server kept running");
+    }
+}
+
+/// Restarting Jetty after its keeper died gives it a keeper again, as the notice says (#442).
+#[test]
+fn a_restart_after_the_keeper_died_turns_protection_back_on() {
+    require_keeper();
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let runtime = runtime_dir(tmp.path(), "run");
+    let (unprotected, stream) = start(tmp.path(), &runtime, None);
+    let mut window = Window::attach(stream);
+    assert_eq!(told(&mut window), (vec![], None), "before the loss");
+
+    assert!(
+        unprotected.keeper.kill(LIVENESS),
+        "the keeper outlived SIGKILL"
+    );
+    let (mut notices, mut overview) = (Vec::new(), None);
+    let deadline = Instant::now() + LIVENESS;
+    while notices.is_empty() || overview.is_none() {
+        match window.next(deadline) {
+            Ok(ServerMsg::Notice { text }) => notices.extend(reasons(&text)),
+            Ok(ServerMsg::Overview(view)) => overview = view.crash_protection_off,
+            Ok(_) => {}
+            Err(e) => panic!("not told of the loss ({e}): {notices:?}, {overview:?}"),
+        }
+    }
+    assert_eq!((notices, overview), (vec![KeeperLost], Some(KeeperLost)));
+    assert!(unprotected.server.stop(LIVENESS), "the server kept running");
+
+    let (started, stream) = start(tmp.path(), &runtime, None);
+    assert_ne!(started.keeper_pid, unprotected.keeper_pid, "no new keeper");
+    let (mut window, term) = first_terminal(stream);
+    assert_eq!(told(&mut window), (vec![], None), "after the restart");
+    poll("the new keeper holds the window's terminal", || {
+        held(&runtime).into_iter().find(|h| h.terminal == term)
+    });
+    started.stop(tmp.path());
 }
 
 /// An environment over the keeper's packet cap goes in a memory file beside the start (#440): the server still starts

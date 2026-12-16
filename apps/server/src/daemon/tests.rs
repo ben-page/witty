@@ -74,7 +74,11 @@ fn the_daemonized_command_line_parses_as_a_foreground_run() {
             .collect::<Vec<_>>()
     };
     let log = Path::new("/state/jetty/server.log");
-    for keeper in [false, true] {
+    for keeper in [
+        KeeperArg::Unsaid,
+        KeeperArg::Started,
+        KeeperArg::Missing("no keeper answered in time"),
+    ] {
         let args = strings(child_args(log, keeper));
         assert_eq!(
             parse_foreground(&args),
@@ -107,12 +111,22 @@ fn the_daemonized_command_line_parses_as_a_foreground_run() {
         parse_foreground(&args),
         Some(Foreground {
             log: ForegroundLog::File(log),
-            keeper: true,
+            keeper: KeeperArg::Started,
             take_over: true,
         })
     );
     // The argument is hidden.
     assert!(!USAGE.contains(LOG_ARG));
+}
+
+/// No argument can hold a NUL: one in the cause would fail the start the cause explains.
+#[test]
+fn a_cause_with_a_nul_still_starts_a_server() {
+    let args = child_args(Path::new("/s/server.log"), KeeperArg::Missing("a\0b\0"));
+    assert_eq!(args[1..3], [NO_KEEPER_ARG, "ab"]);
+    // `Command` refuses a NUL before it runs anything.
+    let mut started = Command::new("true").args(&args).spawn().unwrap();
+    assert!(started.wait().unwrap().success());
 }
 
 #[test]
