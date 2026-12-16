@@ -25,12 +25,12 @@ use crate::chords::chord_text;
 use crate::chrome::ChromeColors;
 use crate::settings_dialog::draft::NoteRow;
 use crate::settings_dialog::locked::LockedBy;
-use crate::settings_dialog::profiles::shortcuts_shown;
 use crate::settings_dialog::recorder::RecordPress;
 use crate::settings_dialog::shortcuts::{
     ShortcutQuestion, action_groups, default_chord, filter_matches, owner_name, position,
     question_text,
 };
+use crate::settings_dialog::snapshot::DraftSnapshot;
 use crate::settings_state::SettingsFileError;
 
 /// The space above and below each shortcut row, in points.
@@ -137,6 +137,7 @@ fn give_action(
 /// match.` when it shows none. `editable`: the chords record and ↺ shows.
 /// Whether the draft changed.
 fn rows(ui: &mut Ui, d: &mut SettingsDialog, editable: bool, chrome: &ChromeColors) -> bool {
+    let snapshot = d.snapshot();
     let SettingsDialog {
         draft,
         recorder,
@@ -196,7 +197,7 @@ fn rows(ui: &mut Ui, d: &mut SettingsDialog, editable: bool, chrome: &ChromeColo
             shortcut_row(ui, &row, chrome, chord_column, has_line.then_some(under));
         }
     }
-    any |= profile_rows(ui, &draft.candidate(), query, slot, chrome);
+    any |= profile_rows(ui, &snapshot, query, slot, chrome);
     if !any {
         ui.add_space(GROUP_GAP);
         ui.horizontal(|ui| {
@@ -290,32 +291,34 @@ fn reset_slot(ui: &mut Ui, width: f32, shown: bool) -> bool {
     clicked
 }
 
-/// The Profiles group: each profile of `candidate` the filter shows, with
-/// its shortcut ([`shortcuts_shown`]: its own, or the one its place gives
-/// it), greyed, its chord left of an empty ↺ slot `slot` wide. Whether it
-/// drew any.
+/// The Profiles group: each profile of `snapshot` the filter shows, with
+/// its shortcut ([`DraftSnapshot::shortcuts`]: its own, or the one its place
+/// gives it), greyed, its chord left of an empty ↺ slot `slot` wide. Whether
+/// it drew any.
 fn profile_rows(
     ui: &mut Ui,
-    candidate: &Settings,
+    snapshot: &DraftSnapshot,
     query: &str,
     slot: f32,
     chrome: &ChromeColors,
 ) -> bool {
     // Each profile's name and what its row shows. A profile list that does
     // not resolve has an error the page shows; its own shortcuts still read.
-    let shown: Vec<(&str, String)> = candidate
+    let shown: Vec<(&str, &str)> = snapshot
+        .candidate
         .profiles
         .iter()
-        .zip(shortcuts_shown(candidate))
+        .zip(&snapshot.shortcuts)
         .filter_map(|(p, (chord, text))| {
-            filter_matches(query, &p.name, chord.as_ref(), &text).then_some((p.name.as_str(), text))
+            filter_matches(query, &p.name, chord.as_ref(), text)
+                .then_some((p.name.as_str(), text.as_str()))
         })
         .collect();
     if shown.is_empty() {
         return false;
     }
     heading(ui, PROFILES, chrome);
-    for (name, text) in &shown {
+    for &(name, text) in &shown {
         let row = Row {
             name,
             changed: false,

@@ -19,6 +19,8 @@
 //! row, the problem that holds Save back, the re-check of the texts, the rebase onto a reload), and `row_look` the
 //! dot and label column the pages' rows share.
 
+use std::rc::Rc;
+
 use jetty_config::{Category, Entry, Settings, entry};
 use jetty_protocol::{ClientMsg, LaunchPlace};
 use jetty_render::FontFamilies;
@@ -33,6 +35,7 @@ use crate::settings_dialog::profile_fields::ProfileFields;
 use crate::settings_dialog::profiles::RowId;
 use crate::settings_dialog::search::search;
 use crate::settings_dialog::shortcuts::ShortcutQuestion;
+use crate::settings_dialog::snapshot::{DraftSnapshot, SnapshotCache};
 use crate::settings_state::{Preview, SettingsFileError, Shown, next_font_px};
 use recorder::ChordRecorder;
 
@@ -65,6 +68,8 @@ pub(super) const NOT_CONNECTED_FOR_CONFIG: &str =
 pub(super) struct SettingsDialog {
     /// The edits, over the settings last loaded from the file.
     pub(super) draft: Draft,
+    /// What the pages last read from `draft` ([`Self::snapshot`]).
+    snapshots: SnapshotCache,
     /// The window's font size when the dialog opened (it may be zoomed), which
     /// Cancel restores.
     pub(super) opened_font_px: f32,
@@ -124,6 +129,7 @@ impl SettingsDialog {
     pub(super) fn new(settings: Settings, font_px: f32) -> Self {
         Self {
             draft: Draft::new(settings),
+            snapshots: SnapshotCache::default(),
             opened_font_px: font_px,
             category: Category::Appearance,
             profile_page: None,
@@ -144,6 +150,13 @@ impl SettingsDialog {
             results_for: String::new(),
             text_focus: None,
         }
+    }
+
+    /// What the pages read from the draft as it is now, built again only
+    /// when the draft changed. A page takes it once, at its start, and what
+    /// the user did in the frame is checked against it: the draft as drawn.
+    pub(super) fn snapshot(&mut self) -> Rc<DraftSnapshot> {
+        self.snapshots.get(&self.draft)
     }
 
     /// Opens `q` under its row, asked of the draft as it is now.

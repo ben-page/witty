@@ -7,7 +7,7 @@
 //! [`list_rows`](super::editors::list_rows)' look, whose cell gets neither
 //! the row's index nor a click: the changed dot, then in a field's fill and
 //! border the icon, the name, the command (or `Your shell`) and the
-//! shortcut ([`shortcut_texts`]), each on one line cut with "…", then ↑ ↓
+//! shortcut ([`shortcuts_shown`]), each on one line cut with "…", then ↑ ↓
 //! `Duplicate` ×, the row buttons ([`list_button`]). ↑ is disabled on the
 //! first row, ↓ on the last and × while one profile is left, all still
 //! drawn. × asks nothing: Cancel's "Discard changes?" undoes it. A click
@@ -19,12 +19,14 @@
 //! profile's page show the read-only line with Open config.toml above them, and
 //! every control is disabled; a row still opens its page. Nothing here
 //! previews: the profiles apply at Save.
+//!
+//! [`shortcuts_shown`]: crate::settings_dialog::profiles::shortcuts_shown
 
 use egui::{
     Align, Button, CursorIcon, Frame, Label, Layout, Margin, Response, RichText, Role, ScrollArea,
     Sense, Stroke, TextStyle, TextWrapMode, Ui, WidgetInfo, vec2,
 };
-use jetty_config::{Category, Profile, join_command};
+use jetty_config::{Category, Profile};
 
 use super::draw::{RADIUS, TITLE_PT};
 use super::editors::{DOWN, UP, list_button};
@@ -35,7 +37,7 @@ use super::{SettingsDialog, profile_page};
 use crate::chrome::{ChromeColors, EDGE_W};
 use crate::settings_dialog::list_op::ListOp;
 use crate::settings_dialog::locked::LockedBy;
-use crate::settings_dialog::profiles::{RowId, shortcut_texts};
+use crate::settings_dialog::profiles::RowId;
 
 /// What a profile with no command shows.
 const YOUR_SHELL: &str = "Your shell";
@@ -101,6 +103,8 @@ fn list(
     chrome: &ChromeColors,
 ) -> PaneOutcome {
     let mut out = PaneOutcome::default();
+    // The shortcut each place gives depends on the shortcut edits too.
+    let snapshot = d.snapshot();
     page_title(ui, Category::Profiles, chrome);
     if let Some(l) = locked {
         out.open_config = read_only_notice(ui, l.read_only_line(), chrome);
@@ -117,8 +121,6 @@ fn list(
             ui.set_max_width((ui.available_width() - SCROLL_GUTTER).max(0.0));
             let all = d.draft.profiles().notes().iter().map(String::as_str);
             notes(ui, all, chrome);
-            // The shortcut each place gives depends on the shortcut edits too.
-            let shortcuts = shortcut_texts(&d.draft.candidate());
             let profiles = d.draft.profiles();
             let last = profiles.list().len().saturating_sub(1);
             ui.spacing_mut().item_spacing.y = ROW_GAP;
@@ -130,7 +132,8 @@ fn list(
                     i,
                     id,
                     profile: p,
-                    shortcut: shortcuts.get(i).map_or("", String::as_str),
+                    command: snapshot.commands.get(i).and_then(Option::as_deref),
+                    shortcut: snapshot.shortcuts.get(i).map_or("", |(_, t)| t.as_str()),
                     marked: profiles.is_marked(i),
                     last,
                     editable,
@@ -172,6 +175,8 @@ struct Row<'a> {
     id: RowId,
     /// The profile.
     profile: &'a Profile,
+    /// Its command's text; `None` for the user's shell.
+    command: Option<&'a str>,
     /// Its shortcut's text.
     shortcut: &'a str,
     /// Whether it shows the changed dot.
@@ -255,14 +260,10 @@ fn columns(ui: &mut Ui, row: &Row<'_>, chrome: &ChromeColors) -> bool {
         RichText::new(p.name.as_str()).color(chrome.strong),
         true,
     );
-    let command = p
-        .command
-        .as_deref()
-        .map_or_else(|| YOUR_SHELL.to_owned(), join_command);
     let command = cell(
         ui,
         flexible - name_w,
-        RichText::new(command).color(chrome.dim),
+        RichText::new(row.command.unwrap_or(YOUR_SHELL)).color(chrome.dim),
         true,
     );
     cell(

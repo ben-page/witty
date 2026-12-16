@@ -32,16 +32,16 @@ use super::did::Did;
 use super::rows::{line, row};
 use super::{Page, SHORTCUT_HINT};
 use crate::chrome::ChromeColors;
-use crate::settings_dialog::profiles::shortcut_texts;
 use crate::settings_dialog::recorder::RecordPress;
 use crate::settings_dialog::shortcuts::{ShortcutQuestion, question_text};
+use crate::settings_dialog::snapshot::DraftSnapshot;
 
 /// What the Shortcut row of one profile draws, read before the page is.
 pub(super) struct ShortcutRow<'a> {
     /// The profile's owner: its place in the list.
     owner: ShortcutOwner,
-    /// What the chord button shows ([`shortcut_texts`]).
-    text: String,
+    /// What the chord button shows ([`DraftSnapshot::shortcuts`]).
+    text: &'a str,
     /// The open question, when it is this row's.
     asked: Option<String>,
     /// Why the last press could not be the profile's, while it records.
@@ -51,15 +51,13 @@ pub(super) struct ShortcutRow<'a> {
 }
 
 impl<'a> ShortcutRow<'a> {
-    /// The row of the profile at `i` of `candidate`, the dialog's candidate
-    /// settings, as `d` has it now. An open question asked of an older
-    /// draft closes here.
-    pub(super) fn of(d: &mut SettingsDialog, i: usize, candidate: &'a Settings) -> Self {
+    /// The row of the profile at `i` of `snapshot`, the snapshot of `d`'s
+    /// draft as it is now. An open question asked of an older draft closes
+    /// here.
+    pub(super) fn of(d: &mut SettingsDialog, i: usize, snapshot: &'a DraftSnapshot) -> Self {
         let owner = ShortcutOwner::Profile(i);
-        let text = shortcut_texts(candidate)
-            .into_iter()
-            .nth(i)
-            .unwrap_or_default();
+        let candidate = &snapshot.candidate;
+        let text = snapshot.shortcuts.get(i).map_or("", |(_, t)| t.as_str());
         let asked = d
             .open_question()
             .filter(|q| matches!(q, ShortcutQuestion::Replace { owner: o, .. } if *o == owner))
@@ -100,7 +98,7 @@ impl Page<'_> {
             self.chrome,
             |ui| {
                 line(ui, |ui| {
-                    if chord_button(ui, recorder, sc.owner, &sc.text, true).clicked() {
+                    if chord_button(ui, recorder, sc.owner, sc.text, true).clicked() {
                         did.started = true;
                     }
                 });

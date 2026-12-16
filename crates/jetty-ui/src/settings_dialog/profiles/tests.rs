@@ -185,6 +185,11 @@ fn a_profile_s_notes_are_its_own() {
     assert_eq!(d.notes_on(shell).collect::<Vec<_>>(), ["locked Shell"]);
 }
 
+/// What each profile's row in `s` shows as its shortcut.
+fn shortcut_texts(s: &Settings) -> Vec<String> {
+    shortcuts_shown(s).into_iter().map(|(_, t)| t).collect()
+}
+
 #[test]
 fn shortcut_texts_follow_place_and_actions() {
     let mut s = Settings::default();

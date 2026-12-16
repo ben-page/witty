@@ -4,7 +4,7 @@
 //! every profile value, a profile's own shortcut included (a Replace on the
 //! Shortcuts page clears it here). Pure; its changes are `pub(super)`, so
 //! only [`Draft`](super::draft::Draft) makes them, keeping `default_profile`
-//! in step. Also [`shortcut_texts`], what each profile's shortcut shows.
+//! in step. Also [`shortcuts_shown`], what each profile's shortcut shows.
 //!
 //! The module: `reload`, what a new read of the file does to the rows.
 
@@ -278,20 +278,12 @@ impl ProfilesDraft {
     }
 }
 
-/// What each profile's shortcut in `s` shows, in list order: its own chord
-/// as [`chord_text`] shows it (as written if it does not read),
-/// `Automatic (<chord>)` for the chord its place gives it, or `Automatic
-/// (none free)`. A list that does not resolve places no chord; a `[keys]`
-/// that does not resolve reads as the defaults, as the clash query reads it.
-pub(crate) fn shortcut_texts(s: &Settings) -> Vec<String> {
-    shortcuts_shown(s)
-        .into_iter()
-        .map(|(_, text)| text)
-        .collect()
-}
-
-/// Each profile's shortcut in `s`, the chord when there is one, with what
-/// its row shows ([`shortcut_texts`]).
+/// Each profile's shortcut in `s`, in list order: the chord when there is
+/// one, with what its row shows. That is its own chord as [`chord_text`]
+/// shows it (as written if it does not read), `Automatic (<chord>)` for the
+/// chord its place gives it, or `Automatic (none free)`. A list that does not
+/// resolve places no chord; a `[keys]` that does not resolve reads as the
+/// defaults, as the clash query reads it.
 pub(crate) fn shortcuts_shown(s: &Settings) -> Vec<(Option<Chord>, String)> {
     let actions = bindings(&s.keys).unwrap_or_else(|_| default_bindings());
     let placed = profile_bindings(&s.profiles, &actions).unwrap_or_default();

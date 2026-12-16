@@ -106,11 +106,12 @@ pub(super) fn fields(
 ) -> bool {
     // The shortcut each place gives depends on the shortcut edits too; the
     // fields check against the same settings.
-    let candidate = d.draft.candidate();
+    let snapshot = d.snapshot();
+    let candidate = &snapshot.candidate;
     let Some(p) = candidate.profiles.get(i) else {
         return false;
     };
-    let shortcut = ShortcutRow::of(d, i, &candidate);
+    let shortcut = ShortcutRow::of(d, i, &snapshot);
     let was = d.draft.profiles().was(id);
     let mut did = Did::default();
     ScrollArea::vertical()
@@ -129,7 +130,7 @@ pub(super) fn fields(
                 page.draw(ui, profile_fields, (recorder, &shortcut), &mut did);
             });
         });
-    editable && carry_out(ui, d, (id, i), &candidate, did)
+    editable && carry_out(ui, d, (id, i), candidate, did)
 }
 
 /// What every row of one profile's page draws from.
