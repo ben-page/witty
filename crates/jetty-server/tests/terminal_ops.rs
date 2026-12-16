@@ -221,6 +221,44 @@ fn a_close_while_an_op_waits_ends_the_window() {
     assert_eq!(offset(&state), 7, "scrolled after the close");
 }
 
+/// A tab goes back and forth between two windows while its terminal is locked. Each time the window that gives it has a
+/// resize waiting by then, and the window that takes it sends one. Whichever session is first once the lock is let go,
+/// the size is the one the window that has the tab sent.
+#[test]
+fn terminal_op_after_tab_moved_is_harmless() {
+    /// Which of the two sessions gets the lock first is chance, so a wrong answer needs a few tries to show.
+    const MOVES: u16 = 10;
+    let f = Locking::start_with(|cfg| cfg.intervals.drop_claim = LIVENESS);
+    let (mut gives, t) = attach(&f.server);
+    let tab = gives.workspace.as_ref().expect("a workspace").tabs[0].id;
+    open_tab(&mut gives);
+    let (mut takes, _) = attach(&f.server);
+    let state = f.state(t);
+    let resize_to = |cols| ClientMsg::Resize {
+        term: TerminalId::from(t),
+        cols,
+        rows: 30,
+    };
+    for n in 0..MOVES {
+        let (late, current) = (100 + 2 * n, 101 + 2 * n);
+        let guard = state.try_lock_for(LIVENESS).expect("the terminal is free");
+        gives.send(&resize_to(late));
+        gives.send(&ClientMsg::DropTabOutside { tab });
+        takes.wait_until("the offer", |c| c.offers.contains(&tab.0));
+        takes.offers.clear();
+        takes.send(&ClientMsg::ClaimDroppedTab { tab, index: None });
+        takes.send(&resize_to(current));
+        // This view comes after the resize, so its session has that waiting.
+        gives.wait_workspace(|w| w.tabs.iter().all(|x| x.id != tab));
+        takes.wait_workspace(|w| w.tabs.iter().any(|x| x.id == tab));
+        drop(guard);
+        gives.sync();
+        takes.sync();
+        assert_eq!(size(&state), (current, 30), "move {n}");
+        std::mem::swap(&mut gives, &mut takes);
+    }
+}
+
 /// A window that floods scrolls of a locked terminal is dropped once they are over its budget, as one that floods
 /// queries is (`a_window_flooding_queries_without_reading_is_dropped`): each is counted until it is done.
 #[test]

@@ -45,6 +45,8 @@ mod layout;
 mod live_settings;
 mod moment;
 mod observers;
+#[cfg(test)]
+mod op_order_tests;
 mod overview;
 mod overview_actions;
 mod paced_refresh;

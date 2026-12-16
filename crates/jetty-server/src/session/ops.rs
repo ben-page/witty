@@ -10,15 +10,16 @@
 //! what it hands over joins the line, and a close ends the wait and drops the op. The wait does hold up this window's
 //! own pushes and queries, of its other terminals too, as a push's wait does; no other window's.
 //!
-//! An op is done when it ran, when it was skipped (its terminal has ended, or this session no longer reads it) or when
-//! it panicked. A panic is contained (standards §2): the session never reads the terminal again, and the router is told
-//! once, so it stops the terminal. Whichever it was, the op is uncounted and the `Sync`s that waited only for it are
-//! written.
+//! An op is done when it ran, when it was skipped (its terminal has ended, this session no longer reads it, or another
+//! window has it now: `OpTurn`) or when it panicked. A panic is contained (standards §2): the session never reads the
+//! terminal again, and the router is told once, so it stops the terminal. Whichever it was, the op is uncounted and the
+//! `Sync`s that waited only for it are written.
 
 use std::io;
 use std::panic::{self, AssertUnwindSafe};
 
 use super::{Session, lock_responsive};
+use crate::term_op::Ready;
 
 impl Session {
     /// One pass: runs the ops waiting now (see the module docs).
@@ -60,12 +61,18 @@ impl Session {
         } else {
             op.handle()
         };
+        let skip = match handle.as_ref().map(|_| op.ready()) {
+            Some(Ready::Run) => None,
+            Some(Ready::Gone) => Some("another window has the terminal"),
+            None => Some("the terminal ended or is no longer read"),
+        };
         // Contained so one terminal's bug does not end this window's session.
         // What a panic leaves is safe to touch: the terminal's lock is a
         // `parking_lot` mutex, which unlocks on unwind and does not poison; the
         // op is dropped; and this session never reads the terminal again.
         let ran = handle
             .as_deref()
+            .filter(|_| skip.is_none())
             .map(|io| panic::catch_unwind(AssertUnwindSafe(|| op.run(io, &mut guard))));
         drop(guard);
         match ran {
@@ -76,7 +83,8 @@ impl Session {
                 terminal = t.get(),
                 window = op.window().get(),
                 what,
-                "skipped on a terminal that ended or is no longer read"
+                why = skip,
+                "skipped a scroll or a resize"
             ),
         }
         // Last, with the lock let go: the router may have dropped its copy meanwhile, and the drop of the last one
@@ -88,3 +96,5 @@ impl Session {
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod turn_tests;

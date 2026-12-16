@@ -30,11 +30,12 @@ use crate::query::{Answer, Query};
 
 impl Session {
     /// Spends at most one step, `step`, on the next query (`Query::step`; a
-    /// test may pass another, so a panic in it can be tested).
-    /// The terminal's lock is awaited as for a push, writing the
-    /// router's messages meanwhile; a query superseded while it waits is not
-    /// stepped, and one whose terminal exits meanwhile is answered empty. Nothing while an op handed over before the query waits: it
-    /// runs first, in the next pass.
+    /// test may pass another, so a panic in it can be tested). Nothing while
+    /// an op handed over before the query waits: it runs first, in a later
+    /// pass.
+    /// The terminal's lock is awaited as for a push, writing the router's
+    /// messages meanwhile; a query superseded while it waits is not stepped,
+    /// and one whose terminal exits meanwhile is answered empty.
     pub(super) fn query_step_with(
         &mut self,
         step: &mut impl FnMut(&mut Query, &TermState) -> Option<Answer>,

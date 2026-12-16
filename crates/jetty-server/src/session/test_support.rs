@@ -22,7 +22,7 @@ use crate::damage::{ClientDamage, DamageMap};
 use crate::latency::KeyStamps;
 use crate::query::{Ask, Query};
 use crate::router::RouterMsg;
-use crate::term_op::{TermAct, TermOp};
+use crate::term_op::{OpTurn, TermAct, TermOp};
 
 fn read(peer: &mut FrameReader<Stream>) -> ServerMsg {
     match peer.read_msg::<ServerMsg>() {
@@ -300,6 +300,7 @@ pub(super) struct Terminal {
     pub(super) state: SharedTerm,
     pub(super) held: Held,
     pub(super) handle: Weak<dyn TerminalIo>,
+    pub(super) turn: Arc<OpTurn>,
     pub(super) damage: Arc<DamageMap>,
 }
 
@@ -343,23 +344,34 @@ impl Terminal {
             script,
             held,
             handle,
+            turn: Arc::default(),
             damage: Arc::default(),
         }
     }
 
     /// `act` on this terminal, asked by the fixture's window.
     pub(super) fn op(&self, act: TermAct) -> TermOp {
-        self.op_on(self.id, self.state.clone(), act)
+        self.op_from(WindowId::from(1), act)
+    }
+
+    /// `act` on this terminal, asked by window `w`.
+    pub(super) fn op_from(&self, w: WindowId, act: TermAct) -> TermOp {
+        self.op_for(w, self.id, self.state.clone(), act)
     }
 
     /// `act` on terminal `t` of state `state`, with this terminal's handle.
     pub(super) fn op_on(&self, t: TerminalId, state: SharedTerm, act: TermAct) -> TermOp {
+        self.op_for(WindowId::from(1), t, state, act)
+    }
+
+    fn op_for(&self, w: WindowId, t: TerminalId, state: SharedTerm, act: TermAct) -> TermOp {
         TermOp::new(
             t,
-            WindowId::from(1),
+            w,
             act,
             state,
             self.handle.clone(),
+            Arc::clone(&self.turn),
             Arc::clone(&self.damage),
         )
     }

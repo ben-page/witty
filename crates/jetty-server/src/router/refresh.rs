@@ -86,6 +86,13 @@ impl Router {
             .filter(|t| !s.terms.contains(t))
             .copied()
             .collect();
+        // With the list that lets the window's commands reach them. Every terminal of the view, not only those that
+        // entered: a move sends both its windows a view, so one that left and came back should have entered, but that
+        // rests on each way to move one saying so. Were a view missed, the window's ops would be dropped for as long as
+        // it has the terminal.
+        for t in &terms {
+            terminals.held_by(*t, w);
+        }
         s.terms = terms;
         self.view_sent(w);
         self.show_streamed(w, &change);

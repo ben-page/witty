@@ -37,7 +37,7 @@ use super::rerun::PendingInput;
 use super::{Moment, Router, RouterMsg};
 use crate::damage::{DamageMap, PendingEvents, ServerSink};
 use crate::output_activity::OutputActivity;
-use crate::term_op::{TermAct, TermOp};
+use crate::term_op::{OpTurn, TermAct, TermOp};
 use crate::{EndedOrphan, Orphan, TakenOrphans, TerminalKeeper};
 
 mod output;
@@ -80,10 +80,27 @@ enum Keeping {
     TakenOver,
 }
 
+/// A terminal the router holds.
+struct HeldTerm {
+    /// Shared, so an op can hold a `Weak` one; `leave_to_keeper` says why that is safe.
+    io: Arc<dyn TerminalIo>,
+    /// Which window's ops may run on it.
+    turn: Arc<OpTurn>,
+}
+
+impl HeldTerm {
+    /// A terminal no window has yet.
+    fn new(io: Box<dyn TerminalIo>) -> Self {
+        Self {
+            io: Arc::from(io),
+            turn: Arc::default(),
+        }
+    }
+}
+
 /// Every terminal the router holds, and what it keeps per terminal.
 pub(super) struct Terminals {
-    /// Shared, so an op can hold a `Weak` one; `leave_to_keeper` says why that is safe.
-    terms: HashMap<TerminalId, Arc<dyn TerminalIo>>,
+    terms: HashMap<TerminalId, HeldTerm>,
     spawner: Arc<dyn TerminalSpawner>,
     /// Holds a copy of every terminal's master, so its program outlives a crash.
     keeper: Arc<dyn TerminalKeeper>,
@@ -423,7 +440,7 @@ impl Terminals {
                 }
             }
         }
-        self.terms.insert(id, Arc::from(handle));
+        self.terms.insert(id, HeldTerm::new(handle));
     }
 
     /// Starts `spec` for terminal `id`; if that fails in a folder that is not
@@ -457,7 +474,7 @@ impl Terminals {
             if !self.stopped.contains(&t) {
                 self.keeper.close(t);
             }
-            h.kill();
+            h.io.kill();
         }
     }
 
@@ -474,7 +491,7 @@ impl Terminals {
                 if !self.stopped.contains(t) {
                     self.keeper.close(*t);
                 }
-                h.kill();
+                h.io.kill();
             })
             .is_some();
         }
@@ -502,9 +519,9 @@ impl Terminals {
     /// and no handle's drop kills its program. How many terminals were left.
     pub(super) fn leave_to_keeper(&mut self) -> usize {
         let left = self.terms.len();
-        for (_, handle) in self.terms.drain() {
+        for (_, held) in self.terms.drain() {
             // Invariant: the process exits next (see above); a handle's drop would kill its program.
-            std::mem::forget(handle);
+            std::mem::forget(held.io);
         }
         self.stopped.clear();
         self.orphans.clear();
@@ -521,7 +538,7 @@ impl Terminals {
         what: &'static str,
         call: impl FnOnce(&dyn TerminalIo) -> R,
     ) -> Called<R> {
-        let Some(handle) = self.terms.get(&t).map(AsRef::as_ref) else {
+        let Some(handle) = self.terms.get(&t).map(|h| h.io.as_ref()) else {
             return Called::Gone;
         };
         match panic::catch_unwind(AssertUnwindSafe(|| call(handle))) {
@@ -536,13 +553,21 @@ impl Terminals {
     /// session to run (`crate::term_op`). Building it takes no terminal's
     /// lock; a panic in it is contained as in [`guarded`](Self::guarded).
     pub(super) fn op(&mut self, t: TerminalId, w: WindowId, act: TermAct) -> Called<TermOp> {
-        let Some(handle) = self.terms.get(&t).map(Arc::downgrade) else {
+        let Some(HeldTerm { io, turn }) = self.terms.get(&t) else {
             return Called::Gone;
         };
+        let (handle, turn) = (Arc::downgrade(io), Arc::clone(turn));
         let damage = Arc::clone(&self.damage);
         self.guarded(t, act.what(), |h| {
-            TermOp::new(t, w, act, h.shared().clone(), handle, damage)
+            TermOp::new(t, w, act, h.shared().clone(), handle, turn, damage)
         })
+    }
+
+    /// Window `w` has terminal `t` from now on ([`OpTurn::held_by`]).
+    pub(super) fn held_by(&self, t: TerminalId, w: WindowId) {
+        if let Some(h) = self.terms.get(&t) {
+            h.turn.held_by(w);
+        }
     }
 
     /// Stops terminal `t` after a panic in `what`: logs it at `error`,
@@ -562,7 +587,7 @@ impl Terminals {
             if first {
                 self.keeper.close(t);
             }
-            h.kill();
+            h.io.kill();
         }
         first
     }
@@ -585,7 +610,7 @@ impl Terminals {
 
     /// Terminal `t`'s handle, while it runs.
     pub(super) fn get(&self, t: TerminalId) -> Option<&dyn TerminalIo> {
-        self.terms.get(&t).map(AsRef::as_ref)
+        self.terms.get(&t).map(|h| h.io.as_ref())
     }
 
     /// Whether the router holds terminal `t`.
@@ -605,7 +630,7 @@ impl Terminals {
 
     /// Every terminal the router holds, with its handle.
     pub(super) fn iter(&self) -> impl Iterator<Item = (TerminalId, &dyn TerminalIo)> {
-        self.terms.iter().map(|(t, h)| (*t, h.as_ref()))
+        self.terms.iter().map(|(t, h)| (*t, h.io.as_ref()))
     }
 
     /// The folder the OS reports for terminal `t`.
@@ -624,7 +649,7 @@ impl Terminals {
 impl Terminals {
     /// Holds `io` as terminal `t`, as a spawn would.
     pub(super) fn insert(&mut self, t: TerminalId, io: Box<dyn TerminalIo>) {
-        self.terms.insert(t, Arc::from(io));
+        self.terms.insert(t, HeldTerm::new(io));
     }
 
     /// How many terminals the router holds.

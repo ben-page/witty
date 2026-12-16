@@ -298,6 +298,7 @@ fn scroll() -> TermOp {
         state,
         handle,
         Arc::default(),
+        Arc::default(),
     )
 }
 
