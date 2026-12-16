@@ -60,6 +60,8 @@ crisp-dark status_text.new_output #a1a1a1
 crisp-dark warn_text #ff8f00
 crisp-dark error_text #f06b6b
 crisp-dark link_text #5aaaff
+crisp-dark highlight #005c80
+crisp-dark highlight_text #c0deff
 crisp-dark dark true
 crisp-light menu_bar #dfdfdd
 crisp-light well #cdcdcc
@@ -119,6 +121,8 @@ crisp-light status_text.new_output #575757
 crisp-light warn_text #963b00
 crisp-light error_text #ab1d1d
 crisp-light link_text #005b95
+crisp-light highlight #90d1ff
+crisp-light highlight_text #00537d
 crisp-light dark false
 jetty-dark menu_bar #282828
 jetty-dark well #222222
@@ -178,6 +182,8 @@ jetty-dark status_text.new_output #9c9c9c
 jetty-dark warn_text #ff8f00
 jetty-dark error_text #f06b6b
 jetty-dark link_text #5aaaff
+jetty-dark highlight #005c80
+jetty-dark highlight_text #c0deff
 jetty-dark dark true
 solarized-dark menu_bar #293a40
 solarized-dark well #233439
@@ -237,6 +243,8 @@ solarized-dark status_text.new_output #b1b1b1
 solarized-dark warn_text #ff9814
 solarized-dark error_text #f27d7d
 solarized-dark link_text #5aaaff
+solarized-dark highlight #005c80
+solarized-dark highlight_text #c0deff
 solarized-dark dark true
 solarized-light menu_bar #eae7de
 solarized-light well #d9d5cc
@@ -296,6 +304,8 @@ solarized-light status_text.new_output #5c5c5c
 solarized-light warn_text #9f3f00
 solarized-light error_text #b01e1e
 solarized-light link_text #00609e
+solarized-light highlight #90d1ff
+solarized-light highlight_text #00537d
 solarized-light dark false
 gruvbox-dark menu_bar #393939
 gruvbox-dark well #333333
@@ -355,4 +365,6 @@ gruvbox-dark status_text.new_output #b2b2b2
 gruvbox-dark warn_text #ff9a18
 gruvbox-dark error_text #f28181
 gruvbox-dark link_text #5aaaff
+gruvbox-dark highlight #005c80
+gruvbox-dark highlight_text #c0deff
 gruvbox-dark dark true

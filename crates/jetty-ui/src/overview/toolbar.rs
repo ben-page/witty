@@ -148,13 +148,7 @@ fn search_box(
             color: c.strong,
             ..TextFormat::default()
         };
-        let (job, at) = field_text::job(
-            query,
-            preedit,
-            None,
-            &format,
-            ui.visuals().selection.bg_fill,
-        );
+        let (job, at) = field_text::job(query, preedit, None, &format, c);
         let galley = painter.layout_job(job);
         // A query longer than the box shows its end, where the caret
         // usually is; a caret further left (in a long preedit) stays in
@@ -194,15 +188,15 @@ fn show_menu(
             for (f, label) in SHOW_FILTERS.iter().zip(s.list().show_labels()) {
                 let (r, resp) =
                     ui.allocate_exact_size(vec2(ui.available_width(), ROW_H), Sense::click());
-                let visuals = ui.visuals();
-                if s.list().options().filter == *f {
+                let chosen = s.list().options().filter == *f;
+                if chosen {
                     ui.painter()
-                        .rect_filled(r, CornerRadius::same(4), visuals.selection.bg_fill);
+                        .rect_filled(r, CornerRadius::same(4), c.highlight);
                 } else if resp.hovered() {
                     ui.painter().rect_filled(
                         r,
                         CornerRadius::same(4),
-                        visuals.widgets.hovered.weak_bg_fill,
+                        ui.visuals().widgets.hovered.weak_bg_fill,
                     );
                 }
                 let icon = pos2(r.left() + 6.0 + ICON_W / 2.0, r.center().y);
@@ -216,7 +210,7 @@ fn show_menu(
                     Align2::LEFT_CENTER,
                     label,
                     egui::TextStyle::Body.resolve(ui.style()),
-                    c.strong,
+                    if chosen { c.highlight_text } else { c.strong },
                 );
                 if resp.clicked() {
                     clicks.filter = Some(*f);

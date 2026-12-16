@@ -168,6 +168,22 @@ impl Drawn {
         })
     }
 
+    /// The fill under the text `text`: the last opaque rectangle drawn before
+    /// it that holds its centre.
+    #[must_use]
+    pub fn fill_under(&self, text: &str) -> Color32 {
+        let at = self.text_rect(text).center();
+        self.shapes
+            .iter()
+            .take_while(|cs| !matches!(&cs.shape, Shape::Text(t) if t.galley.text() == text))
+            .filter_map(|cs| match &cs.shape {
+                Shape::Rect(r) if r.fill.is_opaque() && r.rect.contains(at) => Some(r.fill),
+                _ => None,
+            })
+            .last()
+            .unwrap_or_else(|| panic!("no fill under {text:?}"))
+    }
+
     /// The vertical centre of the text `text` the frame drew.
     #[must_use]
     pub fn text_center_y(&self, text: &str) -> f32 {

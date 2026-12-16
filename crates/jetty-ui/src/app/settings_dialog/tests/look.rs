@@ -240,6 +240,31 @@ fn the_longest_tab_slider_s_number_is_a_field() {
 }
 
 #[test]
+fn a_slider_s_number_selects_its_text_in_strong() {
+    // Its selection is `active`, the rail's fill, on which `highlight_text`
+    // does not read on every scheme; `strong` is guarded there.
+    let (mut app, out) = styled(page(Category::TabsAndWindows, |_| {}));
+    let c = app.chrome;
+    let number = control(&out, "Longest tab");
+    // A click types into it, with all of it selected.
+    click(&mut app, big(), number.center());
+    let out = app.show_dialog(big(), 1, Vec::new());
+    let inks: Vec<Color32> = shapes(&out)
+        .into_iter()
+        .filter_map(|s| match s {
+            Shape::Text(t) if number.contains(t.visual_bounding_rect().center()) => Some(t),
+            _ => None,
+        })
+        .flat_map(|t| &t.galley.rows)
+        .flat_map(|r| r.visuals.mesh.vertices.iter().map(|v| v.color))
+        .collect();
+    assert!(inks.contains(&c.active), "the text is selected: {inks:?}");
+    let text: Vec<_> = inks.into_iter().filter(|i| *i != c.active).collect();
+    assert_ne!(text, []);
+    assert!(text.iter().all(|i| *i == c.strong), "{text:?}");
+}
+
+#[test]
 fn a_number_is_a_field_under_the_pointer_and_typed_into() {
     let (mut app, out) = styled(page(Category::Appearance, |_| {}));
     let c = app.chrome;

@@ -15,6 +15,32 @@ fn every_ink_reads_on_its_fills() {
 }
 
 #[test]
+fn the_highlight_stands_off_its_surfaces() {
+    // The palette and selected text in a dialog, menus, fields and the menu
+    // bar's titles.
+    let pairs = |c: &ChromeColors| {
+        vec![
+            ("highlight/popup", c.highlight, c.popup),
+            ("highlight/menu", c.highlight, c.menu),
+            ("highlight/field", c.highlight, c.field),
+            ("highlight/menu_bar", c.highlight, c.menu_bar),
+        ]
+    };
+    assert_none(
+        EVERY
+            .iter()
+            .flat_map(|b| gap_misses(&b.name, pairs(&b.c), MIN_SURFACE_GAP)),
+    );
+    // egui's own pair already stands off and reads on every bundled scheme.
+    for name in SCHEME_NAMES {
+        let c = chrome_colors(&scheme(name).unwrap());
+        let egui = egui_visuals(c.dark).selection;
+        let pair = (c.highlight, c.highlight_text);
+        assert_eq!(pair, (egui.bg_fill, egui.stroke.color), "{name}");
+    }
+}
+
+#[test]
 fn tab_and_card_text_is_readable_on_every_scheme() {
     for name in SCHEME_NAMES {
         let c = chrome_colors(&scheme(name).unwrap());

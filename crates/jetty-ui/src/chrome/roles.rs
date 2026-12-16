@@ -32,8 +32,7 @@ mod headroom;
 mod settle;
 mod table;
 
-pub(crate) use self::accent::accent;
-use self::accent::fitted;
+pub(crate) use self::accent::{accent, fitted, stands_off};
 use self::headroom::{cut, lift_fills};
 use self::settle::{place, settle, settle_nearest, way};
 pub(crate) use self::table::Role;

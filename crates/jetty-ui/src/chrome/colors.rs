@@ -2,7 +2,7 @@
 //! perceptual roles (the sibling `roles`), the contrast guard (the sibling
 //! `contrast`) that keeps text readable on its fills, and the link colours.
 //! The child `inks` holds the colours with a hue of their own: status words,
-//! warnings, errors, links, the scope pill and the hint
+//! warnings, errors, links, the highlighted row, the scope pill and the hint
 //! badges. Pure functions of the scheme; the egui styles built from them are in
 //! the parent.
 
@@ -204,6 +204,13 @@ pub struct ChromeColors {
     pub error_text: Color32,
     /// A link in a dialog: egui's blue; readable on `well` and `popup`.
     pub link_text: Color32,
+    /// The highlighted row's fill (the palette, menus, drop-downs) and
+    /// selected text's: egui's selection blue, a surface gap from `popup`,
+    /// `menu`, `field` and `menu_bar`. On `well` (selected text in the settings
+    /// pane) its hue alone may tell it apart.
+    pub highlight: Color32,
+    /// All text on `highlight`.
+    pub highlight_text: Color32,
     /// The chrome is dark: white contrasts more with the terminal's
     /// background than black does. Text is guarded toward white on a dark
     /// chrome, toward black on a light one, edges step lighter on a dark
@@ -371,6 +378,7 @@ pub fn chrome_colors(scheme: &ColorScheme) -> ChromeColors {
         Rgb(0x9a, 0x67, 0x00)
     };
     let (scope_fill, scope_text) = scope_colors(well, amber, dark);
+    let (highlight, highlight_text) = inks::highlight(&[popup, menu, field, menu_bar], dark);
     let rows = [well, hover, selection, card, card_header, card_hover];
     ChromeColors {
         menu_bar: color32(menu_bar),
@@ -442,6 +450,8 @@ pub fn chrome_colors(scheme: &ColorScheme) -> ChromeColors {
         warn_text: color32(inks::warn_text(&[well, hover, selection, popup], dark)),
         error_text: color32(inks::error_text(&[well, popup, field], dark)),
         link_text: color32(inks::link_text(&[well, popup], dark)),
+        highlight: color32(highlight),
+        highlight_text: color32(highlight_text),
         dark,
     }
 }

@@ -4,8 +4,8 @@
 //! a segmented control; its
 //! workspace cards and their headers are
 //! raised on it and bordered; the live preview is edged, and outlined in the
-//! keyboard's colour while it has the keys. `inks` tests its coloured
-//! text.
+//! keyboard's colour while it has the keys. `inks` tests its coloured and
+//! highlighted text.
 
 use egui::epaint::RectShape;
 use egui::{Color32, FullOutput, Pos2, Rect, Shape};

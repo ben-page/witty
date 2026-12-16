@@ -3,6 +3,8 @@
 //! letter's badge (see `hints`), drawn here as its own shapes in a slot
 //! before the text, so the text never moves when the badge changes.
 
+use std::borrow::Cow;
+
 use egui::containers::menu::MenuConfig;
 use egui::{
     Align2, Atom, AtomExt, Atoms, Button, Color32, CornerRadius, FontId, Id, Popup, Rect, Response,
@@ -240,7 +242,7 @@ fn draw_entries(
             | EntryKind::Radio { .. }
             | EntryKind::Check { .. }
             | EntryKind::Note => {
-                let r = ui.add_enabled(e.enabled(), entry_button(e, look, false));
+                let r = ui.add_enabled(e.enabled(), entry_button(e, look, false, false));
                 if r.clicked()
                     && let Some(command) = e.runs()
                 {
@@ -254,20 +256,34 @@ fn draw_entries(
 
 /// The button of an entry that is not a separator: its badge and label, and
 /// at the right its shortcut, after a check mark when it is the chosen
-/// radio or a check that is on, or `›` for a submenu.
-pub(super) fn entry_button<'a>(e: &'a Entry, look: &BadgeLook, by_keyboard: bool) -> Button<'a> {
+/// radio or a check that is on, or `›` for a submenu. What is at the right is
+/// weak; on the `highlighted` row (menu mode's, which the caller selects) it
+/// takes the row's own text colour, `highlight_text`, for weak text does not
+/// read there.
+pub(super) fn entry_button<'a>(
+    e: &'a Entry,
+    look: &BadgeLook,
+    by_keyboard: bool,
+    highlighted: bool,
+) -> Button<'a> {
     let shortcut = e.shortcut.as_deref().unwrap_or_default();
     let marked = match e.kind {
         EntryKind::Radio { selected: on, .. } | EntryKind::Check { checked: on, .. } => on,
         _ => false,
     };
+    let right = match (&e.kind, marked, shortcut.is_empty()) {
+        (EntryKind::Submenu(_), _, _) => Cow::Borrowed("›"),
+        (_, true, true) => Cow::Borrowed("✔"),
+        (_, true, false) => Cow::Owned(format!("✔ {shortcut}")),
+        (_, false, _) => Cow::Borrowed(shortcut),
+    };
     let button = Button::new(look.entry(e, by_keyboard));
-    match (&e.kind, marked, shortcut.is_empty()) {
-        (EntryKind::Submenu(_), _, _) => button.shortcut_text("›"),
-        (_, true, true) => button.shortcut_text("✔"),
-        (_, true, false) => button.shortcut_text(format!("✔ {shortcut}")),
-        (_, false, true) => button,
-        (_, false, false) => button.shortcut_text(shortcut),
+    if right.is_empty() {
+        button
+    } else if highlighted {
+        button.right_text(right)
+    } else {
+        button.shortcut_text(right)
     }
 }
 
@@ -367,11 +383,15 @@ impl BadgeLook {
     /// fill, a `hint_lit_edge` border and a `strong` letter. Faint: no fill,
     /// a `hint_edge` outline and a `dim` letter, `text` while its widget is
     /// hovered or open (its own text then turns from `text` to `strong`, and
-    /// `dim` is not guarded on those fills).
+    /// `dim` is not guarded on those fills), `highlight_text` on a highlighted
+    /// row, whose own text it is.
     fn paint(&self, ui: &Ui, rect: Rect, cap: char, lit: bool, widget_text: Color32) {
         let c = &self.colors;
         let (fill, edge, ink) = if lit {
             (c.hint_lit, c.hint_lit_edge, c.strong)
+        } else if widget_text == c.highlight_text {
+            // Where `text` or `strong` is the same colour it reads too.
+            (Color32::TRANSPARENT, c.hint_edge, c.highlight_text)
         } else if widget_text == c.text {
             // Relies on `strong` differing from `text` on every scheme
             // (`chrome` tests `strong_and_text_tell_the_widget_states_apart`).

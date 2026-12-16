@@ -1,4 +1,5 @@
-//! Tests for the menu bar's entries and the chord labels.
+//! Tests for the menu bar's entries and the chord labels; `highlight` tests a
+//! highlighted row's text.
 
 use super::context::panel_item_label;
 use super::layout;
@@ -2850,3 +2851,5 @@ fn a_window_that_fits_the_overview_button_but_not_the_pill_keeps_the_button() {
         "the widths that fit only the button: {button_only:?}"
     );
 }
+
+mod highlight;

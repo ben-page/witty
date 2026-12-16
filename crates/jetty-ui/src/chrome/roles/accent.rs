@@ -9,7 +9,7 @@ use super::{MIN_SURFACE_GAP, SLACK};
 
 /// The colour at lightness `l` with `chroma` of `base`'s hue and chroma, the
 /// chroma reduced until it is an sRGB colour, so the lightness is kept.
-pub(super) fn fitted(l: f32, base: Oklab, chroma: f32) -> Rgb {
+pub(crate) fn fitted(l: f32, base: Oklab, chroma: f32) -> Rgb {
     let at = |k: f32| Oklab {
         l,
         a: base.a * k,
@@ -30,6 +30,13 @@ pub(super) fn fitted(l: f32, base: Oklab, chroma: f32) -> Rgb {
     from_oklab(at(lo))
 }
 
+/// Whether `c` is at least `gap` in `OKLab` lightness from every one of
+/// `surfaces`.
+pub(crate) fn stands_off(c: Rgb, surfaces: &[Rgb], gap: f32) -> bool {
+    let l = lightness(c);
+    surfaces.iter().all(|&s| (l - lightness(s)).abs() >= gap)
+}
+
 /// The accent and the text on it: the scheme's blue (`blues[0]`, else
 /// `blues[1]` where only it carries white or black text at
 /// [`MIN_CONTRAST`]), moved in lightness, its chroma kept, until white or
@@ -44,12 +51,6 @@ pub(crate) fn accent(blues: [Rgb; 2], surfaces: &[Rgb]) -> (Rgb, Rgb) {
         blues[1]
     };
     let lab = to_oklab(blue);
-    let stands_off = |c: Rgb| {
-        let l = lightness(c);
-        surfaces
-            .iter()
-            .all(|&s| (l - lightness(s)).abs() >= MIN_SURFACE_GAP + SLACK)
-    };
     let mut texts = [white, black];
     if contrast(blue, black) > contrast(blue, white) {
         texts.reverse();
@@ -63,7 +64,8 @@ pub(crate) fn accent(blues: [Rgb; 2], surfaces: &[Rgb]) -> (Rgb, Rgb) {
                 break;
             }
             let c = fitted(l, lab, 1.0);
-            if contrast(text, c) >= MIN_CONTRAST && stands_off(c) {
+            if contrast(text, c) >= MIN_CONTRAST && stands_off(c, surfaces, MIN_SURFACE_GAP + SLACK)
+            {
                 return (c, text);
             }
         }

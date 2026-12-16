@@ -1,9 +1,10 @@
 use super::frame_tests::{can_run, crisp_dark, frame_in, label, rows_for, settled, two_tabs};
 use super::view::PAGE;
 use super::*;
+use crate::chrome::{MIN_CONTRAST, apply_style, chrome_colors, contrast32};
 use crate::test_frame::{Drawn, HeadlessUi};
 use egui::Key;
-use jetty_config::default_bindings;
+use jetty_config::{default_bindings, scheme};
 
 /// Frames after which the palette has faded in (egui's 0.2 s at 60 a second).
 const OPEN_FRAMES: usize = 15;
@@ -46,6 +47,37 @@ fn disabled_rows_are_drawn_faded_like_the_menus_and_enabled_rows_are_not() {
         fade(paint(&shortcut("Go to Tab 2")))
     );
     assert!(visuals.disabled_alpha() < 1.0);
+}
+
+#[test]
+fn a_highlighted_palette_row_reads() {
+    let b = default_bindings();
+    let tabs = [
+        jetty_protocol::TabView::default(),
+        jetty_protocol::TabView::default(),
+    ];
+    let facts = two_tabs(&b, &tabs, false);
+    for name in ["crisp-dark", "solarized-light"] {
+        let colors = chrome_colors(&scheme(name).expect("a built-in scheme"));
+        let mut h = HeadlessUi::new(egui::vec2(1440.0, 900.0));
+        apply_style(&h.ctx, &colors);
+        let mut p = rows_for(&facts);
+        p.set_query("gototab", can_run(&facts));
+        let mut drawn = Drawn::default();
+        for _ in 0..OPEN_FRAMES {
+            drawn = h.frame(Vec::new(), |ui| {
+                let _ = show(ui.ctx(), &mut p, &facts, None, &colors);
+            });
+        }
+        let row = p.chosen().expect("a highlighted row");
+        let shortcut = row.shortcut.as_deref().expect("a shortcut");
+        for text in [row.label.as_str(), shortcut] {
+            let fill = drawn.fill_under(text);
+            assert_eq!(fill, colors.highlight, "{name}: under {text:?}");
+            let r = contrast32(drawn.text_color(text), fill);
+            assert!(r >= MIN_CONTRAST, "{name}: {text:?} reads {r:.2}");
+        }
+    }
 }
 
 #[test]
@@ -117,8 +149,7 @@ fn a_row_that_becomes_runnable_while_the_palette_is_open_becomes_enabled() {
     // The user selects text; the same open palette now offers Copy.
     let some = two_tabs(&b, &tabs, true);
     let drawn = draw(&mut h, &mut p, &some);
-    let strong = h.ctx.global_style().visuals.strong_text_color();
-    assert_eq!(drawn.text_color("Copy"), strong);
+    assert_eq!(drawn.text_color("Copy"), crisp_dark().highlight_text);
     assert_eq!(label(&p), Some("Copy"), "the selection moved onto it");
     assert_eq!(
         frame_in(

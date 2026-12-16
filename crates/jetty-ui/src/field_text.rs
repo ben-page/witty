@@ -1,24 +1,26 @@
 //! A painted field's text with the input method's preedit after it: one
 //! egui `LayoutJob`, so the preedit is drawn in the field's own font, as the
 //! text it becomes on commit. The preedit is underlined and the range the
-//! input method is converting has a background (the grid draws it inverse,
-//! ADR-0025); the caret sits at the end of that range, else at the end.
+//! input method is converting is drawn as selected text is (the grid draws it
+//! inverse, ADR-0025); the caret sits at the end of that range, else at the end.
 
+use egui::Stroke;
 use egui::text::{LayoutJob, TextFormat};
-use egui::{Color32, Stroke};
 
+use crate::chrome::ChromeColors;
 use crate::ime::Preedit;
 
 /// `shown` (the field's text, or the part of it shown), then the preedit
-/// `p`, without its control characters, in `format`; `caret` (a caret
-/// glyph), when given, goes at the caret. Returns the job and the caret's
-/// char index in it (the glyph's own index when there is one).
+/// `p`, without its control characters, in `format`, its active range in
+/// `highlight_text` on `highlight`; `caret` (a caret glyph), when given, goes
+/// at the caret. Returns the job and the caret's char index in it (the glyph's
+/// own index when there is one).
 pub(crate) fn job(
     shown: &str,
     p: Option<&Preedit>,
     caret: Option<&str>,
     format: &TextFormat,
-    active_bg: Color32,
+    colors: &ChromeColors,
 ) -> (LayoutJob, usize) {
     let mut job = LayoutJob::default();
     if !shown.is_empty() {
@@ -36,8 +38,10 @@ pub(crate) fn job(
         ..format.clone()
     };
     let active_format = TextFormat {
-        background: active_bg,
-        ..underlined.clone()
+        color: colors.highlight_text,
+        background: colors.highlight,
+        underline: Stroke::new(1.0, colors.highlight_text),
+        ..format.clone()
     };
     let active = p.active.clone().filter(|r| r.start < r.end);
     // The char index the caret sits before: the end of the active range
@@ -88,8 +92,12 @@ fn flush(job: &mut LayoutJob, run: &mut String, active: bool, plain: &TextFormat
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::chrome::chrome_colors;
+    use egui::Color32;
 
-    const BG: Color32 = Color32::BLUE;
+    fn colors() -> ChromeColors {
+        chrome_colors(&jetty_config::ColorScheme::default())
+    }
 
     fn format() -> TextFormat {
         TextFormat {
@@ -105,8 +113,8 @@ mod tests {
         }
     }
 
-    /// Each section's text, and whether it is underlined and on the
-    /// active background.
+    /// Each section's text, and whether it is underlined and drawn as selected
+    /// text is.
     fn sections(job: &LayoutJob) -> Vec<(&str, bool, bool)> {
         job.sections
             .iter()
@@ -114,7 +122,8 @@ mod tests {
                 (
                     &job.text[s.byte_range.start.0..s.byte_range.end.0],
                     s.format.underline != Stroke::NONE,
-                    s.format.background == BG,
+                    (s.format.color, s.format.background)
+                        == (colors().highlight_text, colors().highlight),
                 )
             })
             .collect()
@@ -122,16 +131,16 @@ mod tests {
 
     #[test]
     fn without_a_preedit_the_caret_ends_the_text() {
-        let (j, caret) = job("ab", None, Some("|"), &format(), BG);
+        let (j, caret) = job("ab", None, Some("|"), &format(), &colors());
         assert_eq!(j.text, "ab|");
         assert_eq!(caret, 2, "the glyph's own index");
-        let (j, caret) = job("ab", None, None, &format(), BG);
+        let (j, caret) = job("ab", None, None, &format(), &colors());
         assert_eq!((j.text.as_str(), caret), ("ab", 2));
     }
 
     #[test]
     fn the_preedit_follows_the_text_underlined() {
-        let (j, caret) = job("a", Some(&preedit("ni", None)), None, &format(), BG);
+        let (j, caret) = job("a", Some(&preedit("ni", None)), None, &format(), &colors());
         assert_eq!(sections(&j), [("a", false, false), ("ni", true, false)]);
         assert_eq!(caret, 3, "after the preedit");
     }
@@ -141,7 +150,7 @@ mod tests {
         // "你好" being converted, then "ma" typed after it: the caret is
         // after the converted range.
         let p = preedit("你好ma", Some(0..2));
-        let (j, caret) = job("q", Some(&p), Some("|"), &format(), BG);
+        let (j, caret) = job("q", Some(&p), Some("|"), &format(), &colors());
         assert_eq!(j.text, "q你好|ma");
         assert_eq!(
             sections(&j),
@@ -155,14 +164,20 @@ mod tests {
         assert_eq!(caret, 3);
         // An empty range is only a caret.
         let p = preedit("abc", Some(1..1));
-        let (j, caret) = job("", Some(&p), None, &format(), BG);
+        let (j, caret) = job("", Some(&p), None, &format(), &colors());
         assert_eq!(sections(&j), [("abc", true, false)]);
         assert_eq!(caret, 1);
     }
 
     #[test]
     fn control_characters_in_a_preedit_are_not_drawn() {
-        let (j, caret) = job("", Some(&preedit("a\nb", None)), Some("|"), &format(), BG);
+        let (j, caret) = job(
+            "",
+            Some(&preedit("a\nb", None)),
+            Some("|"),
+            &format(),
+            &colors(),
+        );
         assert_eq!(j.text, "ab|");
         assert_eq!(caret, 2);
     }

@@ -9,7 +9,8 @@ use jetty_protocol::ClientMsg;
 
 use super::ClientApp;
 use super::overview_tests::{row_center, with_overview};
-use super::test_support::{FrameIn, term};
+use super::test_support::{FrameIn, shapes, term};
+use crate::chrome::{MIN_CONTRAST, chrome_colors, contrast32};
 use crate::term_view::TermView;
 use crate::test_events::{commit, preedit, press, press_with, text};
 
@@ -323,5 +324,39 @@ fn a_long_preedit_keeps_the_search_bar_in_its_pane() {
             out.cursor_rect,
             out.rect
         );
+    }
+}
+
+#[test]
+fn an_active_preedit_reads() {
+    // The range being converted is on a fill of its own: in the search bar and
+    // in the Overview's box its text reads on it.
+    for name in ["crisp-dark", "solarized-light"] {
+        for open in [bar_open, box_open] {
+            let mut app = open();
+            app.chrome = chrome_colors(&jetty_config::scheme(name).expect("a built-in scheme"));
+            crate::chrome::apply_style(&app.ctx, &app.chrome);
+            let converting = egui::Event::Ime(egui::ImeEvent::Preedit {
+                text: "nihao".to_owned(),
+                active_range_chars: Some(0..2),
+            });
+            let out = app.frame(FrameIn::new(vec![converting]).after(0.1));
+            let active: Vec<_> = shapes(&out)
+                .into_iter()
+                .filter_map(|s| match s {
+                    egui::Shape::Text(t) => Some(t.galley.job.sections.clone()),
+                    _ => None,
+                })
+                .flatten()
+                .map(|s| s.format)
+                .filter(|f| f.background == app.chrome.highlight)
+                .collect();
+            let [f] = &active[..] else {
+                panic!("{name}: one active range: {active:?}");
+            };
+            let r = contrast32(f.color, f.background);
+            assert!(r >= MIN_CONTRAST, "{name}: {:?} reads {r:.2}", f.color);
+            assert_eq!(f.underline.color, f.color, "{name}: its underline too");
+        }
     }
 }

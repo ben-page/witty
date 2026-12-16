@@ -413,6 +413,8 @@ fn egui_reads_no_colour_of_its_own_for_text() {
             ("warnings", v.warn_fg_color, c.warn_text),
             ("errors", v.error_fg_color, c.error_text),
             ("links", v.hyperlink_color, c.link_text),
+            ("the selection", v.selection.bg_fill, c.highlight),
+            ("text on it", v.selection.stroke.color, c.highlight_text),
         ] {
             assert_eq!(drawn, field, "{name}: {what}");
         }

@@ -1,7 +1,7 @@
 //! Drawing the palette: [`show`] draws it as a modal and takes its keys and
 //! mouse.
 
-use egui::{Align2, FontId, Id, Key, Modal, Modifiers, Sense, TextEdit, Vec2};
+use egui::{Align2, Color32, FontId, Id, Key, Modal, Modifiers, Sense, TextEdit, Vec2};
 use jetty_config::Chord;
 
 use super::{Palette, PaletteEntry, PaletteOutcome};
@@ -14,14 +14,13 @@ pub(super) const PAGE: isize = 12;
 const WIDTH: f32 = 560.0;
 const ROW_HEIGHT: f32 = 24.0;
 
-/// The shortcut text's colour: weak on a plain row, strong on the
-/// highlighted row (weak text on the selection fill has too little
-/// contrast).
-pub(super) fn shortcut_color(visuals: &egui::Visuals, highlighted: bool) -> egui::Color32 {
+/// The shortcut text's colour: weak on a plain row, `highlight_text` on the
+/// highlighted row (weak text has too little contrast there).
+pub(super) fn shortcut_color(colors: &ChromeColors, highlighted: bool) -> Color32 {
     if highlighted {
-        visuals.strong_text_color()
+        colors.highlight_text
     } else {
-        visuals.weak_text_color()
+        colors.dim
     }
 }
 
@@ -86,6 +85,7 @@ fn draw_rows(
     ui: &mut egui::Ui,
     p: &Palette,
     width: f32,
+    colors: &ChromeColors,
     enabled: impl Fn(&PaletteEntry) -> bool,
 ) -> RowMouse {
     let mut mouse = RowMouse::default();
@@ -95,8 +95,7 @@ fn draw_rows(
         let on = enabled(entry);
         let selected = p.selected == Some(pos);
         if selected {
-            ui.painter()
-                .rect_filled(rect, 3.0, ui.visuals().selection.bg_fill);
+            ui.painter().rect_filled(rect, 3.0, colors.highlight);
         }
         let font = FontId::proportional(14.0);
         // A row that cannot run is faded as the menus fade a disabled entry.
@@ -109,7 +108,11 @@ fn draw_rows(
             Align2::LEFT_CENTER,
             &entry.label,
             font.clone(),
-            ui.visuals().strong_text_color(),
+            if selected {
+                colors.highlight_text
+            } else {
+                colors.strong
+            },
         );
         if let Some(shortcut) = &entry.shortcut {
             painter.text(
@@ -117,7 +120,7 @@ fn draw_rows(
                 Align2::RIGHT_CENTER,
                 shortcut,
                 font,
-                shortcut_color(ui.visuals(), selected),
+                shortcut_color(colors, selected),
             );
         }
         if on && resp.hovered() && moved {
@@ -173,7 +176,7 @@ pub fn show(
         }
         changed = edit.changed();
         ui.add_space(4.0);
-        mouse = draw_rows(ui, p, width, enabled);
+        mouse = draw_rows(ui, p, width, colors, enabled);
     });
     if changed {
         p.set_query(&query, enabled);

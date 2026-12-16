@@ -357,6 +357,7 @@ fn ink_matrix(c: &ChromeColors) -> Vec<(&'static str, Color32, Vec<Color32>)> {
         ),
         ("error_text", c.error_text, vec![c.well, c.popup, c.field]),
         ("link_text", c.link_text, vec![c.well, c.popup]),
+        ("highlight_text", c.highlight_text, vec![c.highlight]),
     ]
 }
 

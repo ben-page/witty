@@ -127,11 +127,13 @@ pub fn apply_style_to(style: &mut Style, colors: &ChromeColors) {
     v.window_stroke = Stroke::NONE;
     v.menu_corner_radius = egui::CornerRadius::same(6);
     // Text egui would draw in a colour of its own: hints and shortcuts,
-    // warnings, errors and links.
+    // warnings, errors, links, and a highlighted row or selected text.
     v.weak_text_color = Some(colors.dim);
     v.warn_fg_color = colors.warn_text;
     v.error_fg_color = colors.error_text;
     v.hyperlink_color = colors.link_text;
+    v.selection.bg_fill = colors.highlight;
+    v.selection.stroke.color = colors.highlight_text;
     v.widgets.noninteractive.fg_stroke = Stroke::new(1.0, colors.text);
     // Separators, and a group's outline.
     v.widgets.noninteractive.bg_stroke = Stroke::new(EDGE_W, colors.divider);

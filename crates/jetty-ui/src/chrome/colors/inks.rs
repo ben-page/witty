@@ -1,6 +1,6 @@
 //! The colours with a hue of their own, which sit off the role table: the
 //! scope pill's fill and text, the hint badges' and pill's fills, status words,
-//! warnings, errors and links. Each
+//! warnings, errors and links, and the highlighted row's fill and text. Each
 //! starts from a fixed colour; as text it is guarded on every fill it is drawn
 //! on.
 
@@ -8,12 +8,16 @@ use egui::Visuals;
 use jetty_config::Rgb;
 
 use super::super::contrast::{MIN_CONTRAST, color32, contrast, ensure_contrast, mix, rgb};
+use super::super::oklab::to_oklab;
+use super::super::roles::{MIN_SURFACE_GAP, fitted, stands_off};
 use crate::status::StatusInks;
 
 /// Error text on a dark chrome.
 const ERROR_ON_DARK: Rgb = Rgb(0xf0, 0x6b, 0x6b);
 /// Error text on a light chrome: darker, so it reads.
 const ERROR_ON_LIGHT: Rgb = Rgb(0xb0, 0x1e, 0x1e);
+/// How far the highlight moves in `OKLab` lightness at each try.
+const HIGHLIGHT_STEP: f32 = 0.005;
 
 /// egui's own visuals for a chrome that is `dark` or light: where the colours
 /// egui gives a hue start from.
@@ -84,4 +88,32 @@ pub(super) fn error_text(fills: &[Rgb], dark: bool) -> Rgb {
 pub(super) fn link_text(fills: &[Rgb], dark: bool) -> Rgb {
     let link = rgb(egui_visuals(dark).hyperlink_color);
     ensure_contrast(link, fills, MIN_CONTRAST, dark)
+}
+
+/// The highlighted row's fill and the text on it, which selected text takes
+/// too: egui's selection blue and the colour egui draws on it. A fill within
+/// [`MIN_SURFACE_GAP`] of one of `surfaces` moves in lightness, its hue kept, to
+/// the nearest lightness clear of them all (on a tie, away from its text); the
+/// text is then guarded on it.
+pub(super) fn highlight(surfaces: &[Rgb], dark: bool) -> (Rgb, Rgb) {
+    let sel = egui_visuals(dark).selection;
+    let (blue, text) = (rgb(sel.bg_fill), rgb(sel.stroke.color));
+    let clear = |c: &Rgb| stands_off(*c, surfaces, MIN_SURFACE_GAP);
+    let fill = if clear(&blue) {
+        blue
+    } else {
+        let lab = to_oklab(blue);
+        let away = if dark {
+            -HIGHLIGHT_STEP
+        } else {
+            HIGHLIGHT_STEP
+        };
+        (1..=200_u8)
+            .flat_map(|k| [away, -away].map(|step| lab.l + step * f32::from(k)))
+            .filter(|l| (0.0..=1.0).contains(l))
+            .map(|l| fitted(l, lab, 1.0))
+            .find(clear)
+            .unwrap_or(blue)
+    };
+    (fill, ensure_contrast(text, &[fill], MIN_CONTRAST, dark))
 }

@@ -164,7 +164,7 @@ impl ClientApp {
                     preedit,
                     Some("\u{258f}"),
                     &format,
-                    ui.visuals().selection.bg_fill,
+                    &self.chrome,
                 );
                 let galley = ui.painter().layout_job(job);
                 let at = galley.pos_from_cursor(CCursor::new(caret));

@@ -185,7 +185,7 @@ fn draw_level(
         let r = if matches!(e.kind, EntryKind::Separator) {
             ui.separator()
         } else {
-            let button = entry_button(e, look, true).selected(selected);
+            let button = entry_button(e, look, true, selected).selected(selected);
             ui.add_enabled(e.enabled(), button)
         };
         if r.clicked() {

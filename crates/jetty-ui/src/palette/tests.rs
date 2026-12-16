@@ -244,11 +244,11 @@ fn palette_ties_keep_declaration_order() {
 }
 
 #[test]
-fn highlighted_row_shortcut_uses_strong_text() {
-    let v = egui::Visuals::dark();
-    assert_eq!(shortcut_color(&v, true), v.strong_text_color());
-    assert_eq!(shortcut_color(&v, false), v.weak_text_color());
-    assert_ne!(v.strong_text_color(), v.weak_text_color());
+fn a_highlighted_rows_shortcut_takes_the_highlights_text() {
+    let c = super::frame_tests::crisp_dark();
+    assert_eq!(shortcut_color(&c, true), c.highlight_text);
+    assert_eq!(shortcut_color(&c, false), c.dim);
+    assert_ne!(c.highlight_text, c.dim);
 }
 
 #[test]

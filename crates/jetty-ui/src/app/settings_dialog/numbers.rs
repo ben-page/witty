@@ -85,10 +85,11 @@ pub(super) fn slider_value(
             // egui paints the rail (and the handle at rest) in the inactive
             // fill and the trailing fill in the selection's, which the value
             // box's text selection uses too: `active` shows on the `field`
-            // rail in a dark and a light scheme, and `text` and `strong`
-            // read on it.
+            // rail in a dark and a light scheme, and `strong` reads on it
+            // (`highlight_text` does not on every scheme).
             v.widgets.inactive.bg_fill = chrome.field;
             v.selection.bg_fill = chrome.active;
+            v.selection.stroke.color = chrome.strong;
             let spacing = ui.spacing_mut();
             spacing.interact_size.x = SLIDER_VALUE_W;
             spacing.slider_width = (width - SLIDER_VALUE_W - spacing.item_spacing.x).max(0.0);
