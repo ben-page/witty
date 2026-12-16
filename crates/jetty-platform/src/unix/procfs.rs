@@ -284,9 +284,11 @@ struct FixtureProcess<'a> {
 }
 
 #[cfg(test)]
+mod cwd_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
-    use std::os::unix::fs::PermissionsExt;
 
     fn tree() -> (tempfile::TempDir, ProcFs) {
         let dir = tempfile::tempdir().expect("tempdir");
@@ -437,95 +439,5 @@ mod tests {
         let name = process_name(std::process::id()).unwrap();
         assert_eq!(name.as_bytes(), expected);
         assert_eq!(process_name(u32::MAX), None);
-    }
-
-    #[test]
-    fn proc_cwd_of_self() {
-        let cwd = std::env::current_dir().unwrap();
-        assert_eq!(proc_cwd(std::process::id()).as_deref(), cwd.to_str());
-        assert_eq!(proc_cwd(u32::MAX), None);
-    }
-
-    /// A `sleep` child, killed and reaped on drop so a failing assertion leaves none behind.
-    struct Sleeper(std::process::Child);
-    impl Sleeper {
-        fn in_dir(dir: &Path) -> Self {
-            // `spawn` returns after the exec, so the child's folder is already `dir`.
-            Self(
-                std::process::Command::new("sleep")
-                    .arg("30")
-                    .current_dir(dir)
-                    .spawn()
-                    .expect("spawn sleep"),
-            )
-        }
-        fn pid(&self) -> u32 {
-            self.0.id()
-        }
-    }
-    impl Drop for Sleeper {
-        fn drop(&mut self) {
-            let _ = self.0.kill();
-            let _ = self.0.wait();
-        }
-    }
-
-    #[test]
-    fn proc_cwd_of_a_removed_folder_is_none() {
-        let dir = tempfile::tempdir().expect("tempdir");
-        let gone = dir.path().join("gone");
-        std::fs::create_dir(&gone).expect("mkdir");
-        let child = Sleeper::in_dir(&gone);
-        assert_eq!(proc_cwd(child.pid()).as_deref(), gone.to_str());
-        std::fs::remove_dir(&gone).expect("rmdir");
-        assert_eq!(proc_cwd(child.pid()), None);
-    }
-
-    #[test]
-    fn proc_cwd_keeps_a_live_folder_named_deleted() {
-        let dir = tempfile::tempdir().expect("tempdir");
-        let live = dir.path().join("x (deleted)");
-        std::fs::create_dir(&live).expect("mkdir");
-        let child = Sleeper::in_dir(&live);
-        assert_eq!(proc_cwd(child.pid()).as_deref(), live.to_str());
-
-        // A removed `y` whose text names a live `y (deleted)` beside it is still removed.
-        let gone = dir.path().join("y");
-        std::fs::create_dir(&gone).expect("mkdir");
-        let removed = Sleeper::in_dir(&gone);
-        std::fs::remove_dir(&gone).expect("rmdir");
-        std::fs::create_dir(dir.path().join("y (deleted)")).expect("mkdir");
-        assert_eq!(proc_cwd(removed.pid()), None);
-
-        // A removed folder whose own name ends in ` (deleted)` reads `… (deleted) (deleted)`.
-        drop(child);
-        let again = Sleeper::in_dir(&live);
-        std::fs::remove_dir(&live).expect("rmdir");
-        assert_eq!(proc_cwd(again.pid()), None);
-    }
-
-    /// Restores mode 0700 on a folder on drop, so a failing test leaves a removable tempdir.
-    struct Reopen<'a>(&'a Path);
-    impl Drop for Reopen<'_> {
-        fn drop(&mut self) {
-            let _ = std::fs::set_permissions(self.0, std::fs::Permissions::from_mode(0o700));
-        }
-    }
-
-    #[test]
-    fn proc_cwd_keeps_a_live_folder_named_deleted_that_its_path_cannot_reach() {
-        if crate::own_euid() == 0 {
-            eprintln!("skipped: root walks a mode-0 folder, so the path stays reachable");
-            return;
-        }
-        let dir = tempfile::tempdir().expect("tempdir");
-        let locked = dir.path().join("locked");
-        let live = locked.join("x (deleted)");
-        std::fs::create_dir_all(&live).expect("mkdir");
-        let child = Sleeper::in_dir(&live);
-        // The path no longer resolves for anyone but root; the folder is still live.
-        std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o000)).expect("chmod");
-        let _reopen = Reopen(&locked);
-        assert_eq!(proc_cwd(child.pid()).as_deref(), live.to_str());
     }
 }
