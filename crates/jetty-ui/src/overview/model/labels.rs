@@ -1,8 +1,9 @@
 //! What the Overview calls a repository or a worktree, so that two with the same name are told apart.
 //!
 //! The rule, for a set of items that each have a name and a folder ([`distinct`]). Items of one name in one folder are
-//! the same place (a checkout and the inside of its own `.git`): they are not compared with each other and get the same
-//! label, so "another" below is one in another folder.
+//! the same place (a checkout and the inside of its own `.git`, or a submodule's git folder,
+//! `/a/jetty/.git/modules/sub`, and a checkout at `/a/jetty/sub`): they are not compared with each other and get the
+//! same label, so "another" below is one in another folder.
 //!
 //! 1. A name no other has is the label.
 //! 2. Otherwise the label is the end of the item's folder: its last components, as few as no other of that name
@@ -296,6 +297,24 @@ mod tests {
         for (ids, labels) in cases {
             assert_eq!(repos(ids), labels, "{ids:?}");
         }
+    }
+
+    #[test]
+    fn a_submodule_and_a_checkout_in_its_folder_are_one_place() {
+        let ids = [
+            ("sub", "/a/jetty/.git/modules/sub"),
+            ("sub", "/a/jetty/sub/.git"),
+        ];
+        assert_eq!(repos(&ids), ["sub", "sub"]);
+    }
+
+    #[test]
+    fn a_repository_that_was_not_compared_has_its_own_name() {
+        let (known, other) = (
+            context("jetty", "/a/jetty/.git"),
+            context("rio", "/b/rio/.git"),
+        );
+        assert_eq!(RepoLabels::of([&known].into_iter()).get(&other), "rio");
     }
 
     #[test]
