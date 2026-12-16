@@ -112,7 +112,8 @@ supplies the names `src/unix/` supplies, or the callers that use a missing one s
 - `/proc` (Linux only; another target answers the same questions its own way): `MAX_GROUP_MEMBERS`, `ProcFs`,
   `ProcIdentity`, `proc_cwd`, `proc_identity`, `process_name`, `shares_mounts`. A port without `shares_mounts` leaves
   `TerminalIo::cwd_is_canonical` at its default, `false`, and no context request carries a canonical path. Contexts stay
-  the same, but a dead mount behind a symlink then costs the context host one deadline per folder (ADR-0028).
+  the same, but a dead mount then costs the context host one deadline per folder, reached through a symlink or not
+  (ADR-0028).
 - The mount table (Linux only): `MAX_MOUNT_TABLE_BYTES`, `ProcMountTable`, `mount_table` (a port with none returns
   `NoMountTable`; the context host then refuses per path only).
 - Random and time: `random_nonce`, `monotonic_ns`, `next_local_midnight`.

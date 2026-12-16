@@ -166,7 +166,8 @@ fn a_changed_folder_is_read_once() {
     assert_eq!(calls.locates(t).len(), 2);
 }
 
-/// A program in front prints prompts in a loop: the shell behind it cannot have moved, so its folder is not read.
+/// A program in front prints prompts in a loop: the shell behind it has usually not moved, so its folder is not read. The
+/// poll finds it if it has.
 #[test]
 fn a_prompt_of_a_program_in_front_only_refreshes() {
     let (mut h, t, calls) = started_in("/p");

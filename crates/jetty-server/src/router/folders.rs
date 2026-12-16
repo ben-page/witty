@@ -19,6 +19,9 @@
 //! | A shell with other mounts (`unshare -m`) | reported, or the OS's text | none | where `L` leads here |
 //! | The OS gives no path: a deleted folder, no permission, not UTF-8 | last known | none | where `L` leads |
 //! | A saved or reopened folder, a profile's path | that path | none | where `L` leads |
+//!
+//! A terminal in a row with no `C` asks nothing when `L` is the folder last asked about: that question stands, so a
+//! terminal whose folder was deleted keeps its context.
 
 use jetty_core::{ContextFolder, TerminalId, WorkspaceId};
 use jetty_term::ports::TerminalIo;

@@ -338,8 +338,9 @@ With `auto_per_repo = true`:
   none. A folder outside any repository opens in the current workspace. Where the tab is then seen follows the table
   above. Splits and the scratch terminal always stay where they are.
 - **Placement waits up to 250 ms for the repository.** When New Tab starts in the focused terminal's folder and that
-  terminal's repository is known, the tab is placed at once. Otherwise Jetty waits for `git` to answer, at most
-  250 ms, then opens the tab in the current workspace. A tab never appears in one workspace and then jumps.
+  terminal's repository is known for the folder it is in now, the tab is placed at once. Otherwise Jetty waits for
+  `git` to answer, at most 250 ms, then opens the tab in the current workspace. A tab never appears in one workspace
+  and then jumps.
 - **A window's workspace adopts its repository.** A workspace with a single terminal and no repository of its own
   takes that terminal's repository when the terminal's repository becomes known or changes, if no other workspace
   belongs to that repository. It is renamed after the repository (`jetty`, or `jetty-2` when the name is taken),

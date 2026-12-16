@@ -56,8 +56,9 @@ on 2026-12-07.
   So a nested shell's tab shows the repo of the folder it reports, and a symlink pointed elsewhere under a shell that
   stays is followed. Two limits: while the canonical folder does not answer, the context is unknown even if the
   reported path leads to a healthy folder; and with no canonical path (a program is in front of a shell that reports, a
-  shell in another mount namespace, a saved folder, a profile's path), a dead mount behind a symlink costs one deadline
-  per folder.
+  shell in another mount namespace, a saved folder, a profile's path), a dead mount costs one deadline per folder,
+  reached through a symlink or not, also for a folder already in the cache: resolving the reported path comes first, and
+  when it hangs it refuses only that path. Only a folder whose reported path lies on a mount already refused costs none.
 - **The defensive wrapper (binding; each rule has a test in `jetty-context`).** A broken or slow `git` never affects
   a terminal:
   - **Only `git rev-parse`.** Every call is `git --no-pager -c core.fsmonitor=false -c color.ui=false -C <cwd>
@@ -155,10 +156,10 @@ on 2026-12-07.
   | detached or new | the server sends `OpenWindow` | auto placement and the toast's move switch this window to it; a move picked from a menu leaves it detached |
 
 - **Auto placement waits for the repo (D7).** With auto workspace per repo on, a new tab or reopened session whose
-  folder's repo is not known is created when the lookup answers, or after `PLACEMENT_WAIT` (250 ms) in the current
-  workspace. A folder taken from a terminal whose context answers the folder it is in now places at once. A fallback
-  placement never pulls a window back to a workspace it has switched away from. Splits and the scratch terminal are
-  never placed.
+  folder's repo is not known is created when the lookup answers, or after `Intervals::placement_wait` (250 ms) in the
+  current workspace. A folder taken from a terminal whose context answers the folder it is in now places at once. When
+  it does not, the terminal is asked about too, so a tab opened after that answer does not wait. A fallback placement
+  never pulls a window back to a workspace it has switched away from. Splits and the scratch terminal are never placed.
 - **Client prefs on the wire.** The client keeps `new_terminal` and `[workspaces]` (`window_mode`, `auto_per_repo`)
   and tells the server what it needs with `ClientMsg::SetPrefs(ClientPrefs)`, sent once the handshake completes and
   again when the settings change (ADR-0016 precedent). The server applies placement, adoption, offers and D6
@@ -402,6 +403,8 @@ on 2026-12-07.
 
   > A folder taken from a terminal whose context is known places at once.
 
+  where the wait is also named `Intervals::placement_wait`, as the code has it, not `PLACEMENT_WAIT`,
+
   and, in Consequences:
 
   > - **Terminals of detached workspaces without OSC 7 keep a stale context** until shown: the `/proc` observation runs
@@ -414,4 +417,5 @@ on 2026-12-07.
   names (#651). A terminal keeps its last context until its new folder is answered, so a tab opened right after a `cd`
   into another repo went to the old repo's workspace, and a late answer could make a workspace adopt a repo its terminal
   had already left (#95). The text on detached workspaces was no longer true: the router looks at the terminals no
-  window shows every 2 s (#96).
+  window shows every 2 s (#96). The cost: a known folder with no canonical path is now resolved before its `HEAD` is
+  read, so on a dead mount it costs a deadline of its own, where the stuck `HEAD` read took the whole mount before.
