@@ -387,3 +387,36 @@ it, so it must land **before** each format's first bump. The closing task files 
       `git grep -n 2026-12-15-saved-state`, de-link, delete the file, name the sha that holds it, and land.
 - [ ] **Clean up:** remove the worktree and the `plan/saved-state` branch. Report the ledger, the counts and the issues
       filed.
+
+## Ledger of rulings
+
+Base 2d902680 (handover-exit landed). Task 0's gate was red on one flaky test, unrelated (#675, fixed on its own branch,
+b2f75b37). Gates after that, as "Passed / Failed": 6949 / 0 (Task 1), 6981 / 0 (Tasks 1 to 3), 7025 / 0 (all, before the
+final review's fixes). `assert_newer_file_is_left_alone`'s tests of the other three stores stayed green.
+
+1. Task 1 had no move commit: `capture_logs` was already one function (5968c138). Cost if wrong: none.
+2. The full gates ran in a detached worktree at each task's commit; Tasks 2 and 3 shared one, since they may not land
+   apart. Cost: a red found one step later.
+3. A save sets aside only a file whose version it could read; a torn one is written over. Cost: a damaged file is not
+   kept, as before.
+4. #675 landed first, on its own branch. Cost: one more landing.
+5. A scratch terminal that its workspace's failed last tab ends before it started goes back as saved. Cost: a richer
+   record than a live exit gives.
+6. **Owner (2026-12-15): a reopened or restored terminal whose folder is missing does not start.** This plan said such a
+   start failed already; in fact the server retried it in the home folder (ADR-0030). New tabs, splits and profiles
+   still do. Cost, accepted: a login without a network drive takes those tabs out of their workspaces.
+7. A folder that exists but cannot be entered still uses up the fallback shells. Cost: a rare extra fallback.
+8. Only a session put back saves the layouts early after a quick exit. Cost: none known.
+9. A store file the start could not read is kept as `<name>.unread-<secs>` by the next save, never removed or written
+   over; the plan's "skipped" lost the latest layouts. Where permissions refuse a link and a copy, it is renamed. Cost:
+   one leftover file; if that save's write fails as well, only that name remains.
+10. A server that loaded no workspaces writes no empty layout, so an unused older build does not win. An *upgrade* from
+    one still hands on its empty layout. Cost: that arrangement is copied back by hand from `layouts.superseded.json`.
+11. After a read fault at the start of an upgrade's new server, no superseded copy is made. Cost: what only the newer
+    format held; it needs a version 5 first.
+12. A terminal that cannot be taken over after a crash keeps its session whole; one in "Recovered" has none to keep.
+13. The first window after a restore is told how many terminals could not start. Cost: one notice to remove.
+14. Task 4 had no red run before its code; 24 named breaks were shown failing instead.
+
+Filed: #676 (fixed here), #677 (the other three stores), #678 (Recently Closed cannot be saved but the layouts can),
+#679 (an attach notice can hide another).
