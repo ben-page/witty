@@ -437,3 +437,26 @@ it first.
       commit, and land that.
 - [ ] **Clean up:** remove the worktree and the `plan/chrome-colours` branch. Report the ledger, the counts, the issues
       filed, and the screenshots' paths.
+
+## Ledger of rulings
+
+Executed 2026-12-15 on base 3f428d8e. Full gate at the base: Passed: 7115, Failed: 0. At the last code commit: see the
+landing. The engine's counts came out as the probe said at each step (gap and order misses of 985: 32 and 29, then 1 and
+33, then 0 and 33, then 0 and 0). A scan of all 16,777,216 backgrounds found no missed gap, and the order broken on pure
+black alone (dialogs under the shade).
+
+| Ruling | Why | Cost if wrong |
+|---|---|---|
+| `Button` stays apart from `Well`, though the shorter way alone also gives no miss; a direct `settle` test holds it. | The table states the intent: a framed button sits on the bar shade. | One redundant table entry. |
+| **Visible:** a pressed menu row takes the hovered fill (`menu_hover`), not `active`. | Its shortcut is `dim`, which read 3.51 to 3.65 on `active` on dark schemes; the goal is no chrome text under 4.5. A menu's check box already did this. | No darker flash during a click; one line back, and the gap with it. |
+| **Visible:** in the settings drop-downs a keyboard-focused row takes `menu_hover` too. | egui draws it with the pressed fill. | A quieter focused row; scope the fill to rows with a shortcut. |
+| `highlight` is not held off the bar shade (`well`), where it fills selected text and the recording chord button. | egui's pair stays unchanged on the bundled schemes; crisp-light's is ΔL 0.0143 off it, the floor is 0.015. | A selection 0.0007 under the surface gap; its text reads. |
+| The slider's number box draws selected text in `strong`. | `highlight_text` misses on `active`, the stated fallback. | None known. |
+| An armed link in the terminal is guarded on the terminal's background too. | Found by the final review: egui's raw colour, 1.81 at worst on the test backgrounds. No bundled scheme's changes. | A lighter or darker blue on an odd custom background. |
+| Product spec §7.10's kept lines gained the scratch terminal's bottom edge. | It is a resize handle drawn before this work; the list had missed it. | One clause. |
+| The settings shot shows the settings file's error, not a field's. | The same colour on the same dialog, reachable without a fixture. | None. |
+| The docs task had no review of its own; the whole-branch review checked its claims. | Docs, one pure test move and one tighter assertion. | A finding one review later. |
+| Status dots, panel marks and the preview's outline go to one issue for the owner. | Shapes under 3:1 on light schemes; changing them recolours every tab. | – |
+
+Measured: the panel's first row is 40.0 points under the panel's top before and after. Group by is 4.0 points wider (156.3
+to 160.3 in Inter) and 6 taller (26 to 32); the toolbar at 800 points overflows by 31.7 where it was 27.7.
