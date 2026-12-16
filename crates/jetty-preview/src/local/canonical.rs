@@ -6,7 +6,8 @@
 //! a trailing `/` or `/.` included, is not there.
 //!
 //! A link under `/proc` is not read. Its text is not where it leads (`/proc/<pid>/root` reads `/` and may lead into
-//! another mount namespace), so it stays in the path as a name, with the rest as written.
+//! another mount namespace), so it stays in the path as a name, with the rest as written. Only `/proc` itself is known
+//! so: a proc filesystem mounted elsewhere (a chroot's) has its links read like any other.
 
 use std::fs;
 use std::io;
