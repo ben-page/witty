@@ -1,5 +1,21 @@
 //! Closing a tab or a terminal from a window, whichever workspace holds it: at once (`CloseTab`, `CloseTerminal`), or
 //! only when no program would end (`CloseUnlessRunning`).
+//!
+//! # What counts as running
+//!
+//! Asked of each terminal in the turn that closes it ([`Router::running_now`]; the reasons are in ADR-0019):
+//!
+//! - A program, a nested shell or `sudo -s` in front: yes.
+//! - A launched command (a profile's), also after an upgrade or a crash: yes.
+//! - A program that replaced a shell with integration (`exec vim`): yes, from its first moment.
+//! - An agent behind the shell (`claude &`, or stopped with Ctrl+Z): yes, within one agent tick.
+//! - A shell at its prompt, with or without integration, also one that replaced another (`exec fish`): no. One whose
+//!   name is no known shell's, started with `exec` from a shell with integration, counts as running.
+//! - A shell running its own loop or builtin: no, it cannot be told from `exec zsh` without integration.
+//! - `exec` without integration, or before this server took the terminal over: no, no mark says a command began.
+//! - Any other background job: no, it cannot be told from a prompt theme's helper.
+//! - A program whose process has ended, its exit not handled yet: no.
+//! - A command typed but not yet read by the shell: no, nothing can know.
 
 use jetty_core::{ClosedBy, TabId, TerminalId, WindowId, Workspace};
 use jetty_protocol::{CloseTarget, ServerMsg};
