@@ -114,8 +114,9 @@ An unknown key or value is an error, like every other setting. Both tables follo
   At most 10 per terminal per 10 seconds are forwarded.
 - Text from terminals is shown as plain text, cut to a safe length. Control characters, bidi controls and zero-width
   characters are removed from it, here and in the tray menu, because they are invisible and can make a title read as
-  something else; so an emoji sequence joined by zero-width joiners (a family, some flags) shows as its separate
-  emoji.
+  something else. Two are kept where they belong: the zero-width joiner and non-joiner stay between two characters that
+  are not ASCII, so a joined emoji (a family, some flags) and Persian and Indic words show as written. At either end of
+  the text, or beside an ASCII character or a space, they are removed too.
 
 ## The tray
 

@@ -2,13 +2,14 @@
 
 use super::{MAX_MESSAGE, MAX_SUMMARY, MAX_WORKSPACE};
 
-/// Bidi controls (U+061C, U+200E, U+200F, U+202A to U+202E, U+2066 to U+2069) and zero-width characters (U+200B to
-/// U+200D, U+2060, U+FEFF): invisible, and able to make text read as something else.
+/// Bidi controls (U+061C, U+200E, U+200F, U+202A to U+202E, U+2066 to U+2069) and zero-width characters (U+200B,
+/// U+2060, U+FEFF): invisible, and able to make text read as something else. The joiners are [`is_joiner`]'s.
 fn is_spoofing(c: char) -> bool {
     matches!(
         c,
         '\u{61c}'
-            | '\u{200b}'..='\u{200f}'
+            | '\u{200b}'
+            | '\u{200e}'..='\u{200f}'
             | '\u{202a}'..='\u{202e}'
             | '\u{2060}'
             | '\u{2066}'..='\u{2069}'
@@ -16,11 +17,26 @@ fn is_spoofing(c: char) -> bool {
     )
 }
 
+/// The zero-width non-joiner and joiner: invisible, but Persian and Indic words and emoji sequences need them.
+fn is_joiner(c: char) -> bool {
+    matches!(c, '\u{200c}' | '\u{200d}')
+}
+
+/// Whether a joiner may stand beside `c`: not beside ASCII, where it could only hide, nor beside a space, which
+/// joins nothing.
+fn joins(c: char) -> bool {
+    !c.is_ascii() && !c.is_whitespace()
+}
+
 /// Makes `s` safe to show: control and spoofing characters dropped (line breaks and tabs become spaces), whitespace
 /// trimmed from both ends, at most `max` characters with `…` marking a cut. Leading whitespace does not count toward
 /// `max`; a cut happens only when more than whitespace lies past `max`, and never leaves whitespace before the `…`.
+///
+/// A joiner ([`is_joiner`]) stays only between two shown characters that are neither ASCII nor whitespace, so it
+/// cannot hide in a plain-ASCII title; of several in a row the first stays. It counts toward `max`, and a cut never
+/// leaves one before the `…`.
 pub(crate) fn clean(s: &str, max: usize) -> String {
-    let mut rest = s
+    let chars = s
         .chars()
         .map(|c| {
             if matches!(c, '\n' | '\r' | '\t' | '\u{2028}' | '\u{2029}') {
@@ -29,10 +45,33 @@ pub(crate) fn clean(s: &str, max: usize) -> String {
                 c
             }
         })
-        .filter(|&c| !c.is_control() && !is_spoofing(c))
-        .skip_while(|c| c.is_whitespace());
-    let mut out: String = rest.by_ref().take(max).collect();
-    let cut = rest.any(|c| !c.is_whitespace());
+        .filter(|&c| !c.is_control() && !is_spoofing(c));
+    let mut out = String::new();
+    let mut shown = 0;
+    let mut cut = false;
+    // A joiner after a character it may stand beside, waiting for the next one.
+    let mut held = None;
+    for c in chars {
+        if is_joiner(c) {
+            if held.is_none() && out.chars().next_back().is_some_and(joins) {
+                held = Some(c);
+            }
+            continue;
+        }
+        let joiner = held.take().filter(|_| joins(c));
+        if c.is_whitespace() && (shown == 0 || shown >= max) {
+            continue;
+        }
+        let room = max - shown;
+        let needs = 1 + usize::from(joiner.is_some());
+        if needs > room {
+            cut = true;
+            break;
+        }
+        out.extend(joiner);
+        out.push(c);
+        shown += needs;
+    }
     out.truncate(out.trim_end().len());
     if cut {
         out.push('…');

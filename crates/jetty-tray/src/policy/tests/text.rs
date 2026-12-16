@@ -135,3 +135,78 @@ fn multibyte_text_is_capped_by_characters() {
         assert_eq!(out.chars().count(), 101);
     }
 }
+
+#[test]
+fn a_joiner_between_two_non_ascii_characters_is_kept() {
+    let kept = [
+        ("a family", "👩\u{200d}👩\u{200d}👧"),
+        ("a flag, after a variation selector", "🏳\u{fe0f}\u{200d}🌈"),
+        ("a Persian word", "می\u{200c}خواهم"),
+        ("a Devanagari conjunct", "क्\u{200d}ष"),
+    ];
+    for (what, text) in kept {
+        assert_eq!(clean(text, 60), text, "{what}");
+        let framed = format!("ok {text} ok");
+        assert_eq!(clean(&framed, 60), framed, "{what}, in ASCII text");
+    }
+    let (summary, body) = notification_text(kept[0].1, "Done", Some(kept[2].1), "w", false);
+    assert_eq!(summary, kept[0].1);
+    assert_eq!(body, format!("Done\n{}\nw", kept[2].1));
+}
+
+#[test]
+fn a_joiner_beside_ascii_or_at_an_end_is_dropped() {
+    for j in ['\u{200c}', '\u{200d}'] {
+        for (text, shown) in [
+            (format!("pass{j}word"), "password"),
+            (format!("é{j}a"), "éa"),
+            (format!("a{j}é"), "aé"),
+            (format!("{j}é"), "é"),
+            (format!("é{j}"), "é"),
+            (format!(" {j}é{j} "), "é"),
+            // Beside a space of any width, or a line break (shown as a space).
+            (format!("é{j}\u{3000}{j}é"), "é\u{3000}é"),
+            (format!("é{j}\u{3000}"), "é"),
+            (format!("\u{3000}{j}\u{3000}"), ""),
+            (format!("é{j}\u{2028}é"), "é é"),
+        ] {
+            assert_eq!(clean(&text, 60), shown, "{text:?}");
+        }
+    }
+}
+
+#[test]
+fn a_joiners_neighbours_are_the_characters_shown() {
+    // Every dropped character is itself not ASCII: it does not count as a neighbour.
+    for hidden in ['\u{202e}', '\u{200b}', '\u{feff}', '\u{85}'] {
+        let text = format!("a{hidden}\u{200d}{hidden}b");
+        assert_eq!(clean(&text, 60), "ab", "{text:?}");
+        let text = format!("é{hidden}\u{200d}{hidden}é");
+        assert_eq!(clean(&text, 60), "é\u{200d}é", "{text:?}");
+    }
+}
+
+#[test]
+fn of_joiners_in_a_row_the_first_is_kept() {
+    assert_eq!(
+        clean("é\u{200d}\u{200d}é", 60),
+        "é\u{200d}é",
+        "two of one kind"
+    );
+    assert_eq!(
+        clean("é\u{200c}\u{200d}\u{200d}é", 60),
+        "é\u{200c}é",
+        "a run"
+    );
+    assert_eq!(clean("a\u{200d}\u{200d}b", 60), "ab", "beside ASCII");
+    assert_eq!(clean("é\u{200d}\u{200d}", 60), "é", "at the end");
+}
+
+#[test]
+fn a_cut_never_ends_in_a_joiner() {
+    let pair = "👩\u{200d}";
+    let text = pair.repeat(10) + "👧";
+    assert_eq!(clean(&text, 4), format!("{pair}👩…"), "cut after a joiner");
+    assert_eq!(clean(&text, 5), format!("{pair}{pair}👩…"));
+    assert_eq!(clean(&text, 21), text, "joiners count toward the cap");
+}
