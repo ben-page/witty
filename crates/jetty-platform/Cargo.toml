@@ -39,7 +39,7 @@ nix.workspace = true
 rustix.workspace = true
 
 [features]
-# Exposes `jetty_platform::conformance`, the contract suites, to adapter crates' tests.
+# Exposes `jetty_platform::conformance`, the contract suites and the counting allocator, to other crates' tests.
 conformance = []
 ## The prober's test hooks and helpers (`probe::test_support`, and `Prober`'s and `ProbeGuard`'s stall, settle and clock
 ## methods): stalling a call, moving the clock, counting stuck workers. Only dev-dependencies enable it, so no release

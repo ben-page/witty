@@ -73,13 +73,16 @@
 //! [`next_local_midnight`] and, with feature `wayland`, the two
 //! foreign-pointer adoptions behind `WaylandSession::new` (eframe's
 //! `wl_display` and the window's `wl_surface`) and the libxkbcommon calls of
-//! the key tap's xkb wrapper, each documented at its definition.
+//! the key tap's xkb wrapper and, in tests only (feature `conformance`), the allocator that counts
+//! (`alloc_count`), each documented at its definition.
 //! `WaylandSession` is the window's Wayland connection, a `WindowSession`
 //! with both capabilities: activation (a `TokenSource` for tokens, an `Activator` for raising) and
 //! the key tap (keypad keys and the full modifier set, through libxkbcommon
 //! loaded at run time).
 #![deny(unsafe_code)]
 
+#[cfg(any(test, feature = "conformance"))]
+mod alloc_count;
 #[cfg(all(target_os = "linux", feature = "desktop-settings"))]
 mod desktop;
 mod editors;
@@ -191,9 +194,11 @@ pub use window::{Activator, Compositing, TokenSource, WindowSession, compositing
 #[cfg(feature = "x11")]
 pub use x11::{X11Session, click_token, server_time, token_time};
 
-/// The contract suites for this crate's ports, for adapter crates' own tests.
+/// The contract suites for this crate's ports, for adapter crates' own tests, and the allocator that counts a
+/// test's allocations.
 #[cfg(any(test, feature = "conformance"))]
 pub mod conformance {
+    pub use crate::alloc_count::{CountingAllocator, allocations};
     pub use crate::keys::conformance::key_tap_conformance;
     pub use crate::mounts::conformance::mount_table_conformance;
 }
