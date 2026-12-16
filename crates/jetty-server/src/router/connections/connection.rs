@@ -5,7 +5,7 @@ use std::collections::HashMap;
 use std::time::Instant;
 
 use jetty_core::{TerminalId, WorkspaceId};
-use jetty_protocol::{ClientPrefs, WireName};
+use jetty_protocol::{ClientPrefs, WindowModeView, WireName};
 
 use crate::client::ClientLink;
 use crate::helper::TrayKind;
@@ -19,9 +19,10 @@ pub(in crate::router) struct Connection {
     /// Overview is open, an empty window at any time, the tray never. Set
     /// through [`Connections::set_preview`](super::Connections::set_preview).
     preview: Option<TerminalId>,
-    /// The window's workspace preferences (`ClientMsg::SetPrefs`); an empty
-    /// window's are kept for when it shows a workspace.
-    pub(in crate::router) prefs: ClientPrefs,
+    /// What the window said of its workspace preferences (`ClientMsg::SetPrefs`), `None` until it did; an empty
+    /// window's are kept for when it shows a workspace. One that attached by a launch's handoff starts as having
+    /// said single window mode, which the launch read from the settings (ADR-0031).
+    prefs: Option<ClientPrefs>,
     pub(in crate::router) role: Role,
     /// What [`Visibility::of`] last gave for its inputs: written only by
     /// [`Connections::sync_visibility`](super::Connections::sync_visibility).
@@ -105,15 +106,34 @@ impl Shows {
 impl Connection {
     /// A connection that just attached as `role`.
     pub(in crate::router) fn new(link: ClientLink, role: Role) -> Self {
+        let prefs = link.handoff.then(|| ClientPrefs {
+            window_mode: WindowModeView::Single,
+            ..ClientPrefs::default()
+        });
         Self {
             link,
             focus: Focus::default(),
             preview: None,
-            prefs: ClientPrefs::default(),
+            prefs,
             role,
             derived: Visibility::default(),
             overflowed: false,
         }
+    }
+
+    /// Its workspace preferences: the default until it says them.
+    pub(in crate::router) fn prefs(&self) -> ClientPrefs {
+        self.prefs.clone().unwrap_or_default()
+    }
+
+    /// The window mode it said, `None` until it did.
+    pub(super) fn said_mode(&self) -> Option<WindowModeView> {
+        self.prefs.as_ref().map(|p| p.window_mode)
+    }
+
+    /// The window said its workspace preferences.
+    pub(in crate::router) fn set_prefs(&mut self, p: ClientPrefs) {
+        self.prefs = Some(p);
     }
 
     /// What it shows, when it is a window with a workspace.

@@ -54,6 +54,8 @@ mod refresh;
 mod rerun;
 mod restore;
 mod serve;
+#[cfg(test)]
+mod single_window_tests;
 mod status;
 mod tab_drop;
 mod takeover;

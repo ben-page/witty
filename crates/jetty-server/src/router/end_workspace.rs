@@ -40,7 +40,7 @@ impl Router {
         let switches = self
             .connections
             .get(window)
-            .is_some_and(|c| c.shows().is_some() && c.prefs.window_mode.switches());
+            .is_some_and(|c| c.shows().is_some() && c.prefs().window_mode.switches());
         let attached = switches
             .then(|| self.model.detached().last().copied())
             .flatten()

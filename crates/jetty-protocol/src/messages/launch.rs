@@ -40,9 +40,11 @@ pub enum AttachTo {
         /// launch this connection is. `None` from a tray started by hand.
         launch_token: Option<WireToken>,
     },
-    /// A launch in single window mode (ADR-0031): with a window connected, the server carries out `request` in the
-    /// window used most recently, raises it with `activation_token`, and answers [`ServerMsg::HandedOff`](crate::ServerMsg::HandedOff); with none,
-    /// this connection attaches as [`HandoffRequest::attach_to`] says. Only `Attach` takes it.
+    /// A launch in single window mode (ADR-0031): the server carries out `request` in the window used most recently,
+    /// unless that one said another mode, raises it with `activation_token`, and answers
+    /// [`ServerMsg::HandedOff`](crate::ServerMsg::HandedOff). A workspace a window shows has that window raised,
+    /// whatever its mode. With no such window, this connection attaches as [`HandoffRequest::attach_to`] says. Only
+    /// `Attach` takes it.
     Handoff {
         /// What the launch asks for.
         request: HandoffRequest,
@@ -68,7 +70,7 @@ pub enum HandoffRequest {
 }
 
 impl HandoffRequest {
-    /// The attach this request makes when no window is connected: `Default`, `NewWorkspace` or
+    /// The attach this request makes when no window carries it out: `Default`, `NewWorkspace` or
     /// `Workspace`, as the same launch outside single window mode.
     #[must_use]
     pub fn attach_to(self) -> AttachTo {

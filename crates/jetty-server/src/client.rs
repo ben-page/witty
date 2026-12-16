@@ -537,6 +537,9 @@ pub(crate) struct ClientLink {
     /// Asked to show the Overview once it attaches as an Overview window, wherever that attach runs: a plain attach
     /// whose wait for the relaunched windows ended without them (`router::reattach`).
     pub(crate) show_overview: bool,
+    /// A launch's handoff that no window took: its window starts as having said single window mode, which the launch
+    /// read from the settings, whenever the attach runs (`router::attach`).
+    pub(crate) handoff: bool,
     /// The session thread, so the router can wait for a closing client's last
     /// message to be written before the server exits.
     pub(crate) session: thread::JoinHandle<()>,
@@ -588,6 +591,7 @@ pub(crate) fn start(
         launch: launch.map(Box::new),
         session_bus,
         show_overview: false,
+        handoff: false,
         session,
     };
     if router.send(RouterMsg::Attach(link)).is_err() {

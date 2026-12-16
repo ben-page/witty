@@ -69,7 +69,7 @@ fn kept(
 ) {
     let c = h.r.connections.get(w(n)).expect("a connection");
     (
-        c.prefs.clone(),
+        c.prefs(),
         c.preview(),
         c.focus.focused,
         c.focus.at,

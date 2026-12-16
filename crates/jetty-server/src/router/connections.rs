@@ -262,11 +262,17 @@ impl Connections {
             .map(|(_, w)| w)
     }
 
-    /// Whether any window (with a workspace or empty) is in single window
-    /// mode, by the prefs it sent.
-    pub(super) fn any_single_window(&self) -> bool {
-        self.iter()
-            .any(|(_, c)| c.is_window() && c.prefs.window_mode == WindowModeView::Single)
+    /// The window a launch's handoff (`handoff`) or the tray may switch (ADR-0031): the one used most recently
+    /// ([`last_focused_window`](Self::last_focused_window)), if it said single window mode; whatever another window
+    /// said. One that has not said its mode yet takes a handoff, whose launch read the mode from the settings, but
+    /// not the tray's.
+    pub(super) fn single_window_target(&self, handoff: bool) -> Option<WindowId> {
+        let w = self.last_focused_window()?;
+        let single = self
+            .get(w)?
+            .said_mode()
+            .map_or(handoff, |mode| mode == WindowModeView::Single);
+        single.then_some(w)
     }
 
     /// How a workspace reaches connection `w` when it asked for one that is
@@ -276,8 +282,8 @@ impl Connections {
     pub(super) fn delivery_mode(&self, w: WindowId) -> Option<WindowModeView> {
         let c = self.get(w)?;
         Some(match c.role {
-            Role::Window(_) => c.prefs.window_mode,
-            Role::EmptyWindow if c.prefs.window_mode == WindowModeView::Single => {
+            Role::Window(_) => c.prefs().window_mode,
+            Role::EmptyWindow if c.prefs().window_mode == WindowModeView::Single => {
                 WindowModeView::Single
             }
             Role::EmptyWindow => WindowModeView::Switcher,

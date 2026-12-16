@@ -1,0 +1,258 @@
+//! Which window a launch's handoff or the tray switches (ADR-0031): only the one used most recently, and only in
+//! single window mode by its own word.
+
+use std::collections::BTreeSet;
+
+use jetty_core::{TerminalId, WorkspaceId};
+use jetty_protocol::{
+    AttachTo, ClientMsg, ClientPrefs, HandoffRequest, OverviewRequest, ServerMsg, WindowModeView,
+};
+
+use crate::router::Router;
+use crate::router::test_support::{RouterHarness, config};
+
+/// The tray helper's connection.
+const TRAY: u64 = 50;
+
+/// The launch whose handoff a test watches.
+const LAUNCH: u64 = 60;
+
+/// Asks for a new workspace.
+const NEW: AttachTo = AttachTo::NewWorkspace {
+    cwd_from: None,
+    name: None,
+};
+
+/// A launch's handoff asking for `request`.
+fn handoff(request: HandoffRequest) -> AttachTo {
+    AttachTo::Handoff {
+        request,
+        activation_token: None,
+    }
+}
+
+/// The workspace window `n` shows, if it shows one.
+fn shown(r: &Router, n: u64) -> Option<WorkspaceId> {
+    r.connections.workspace_of(n.into())
+}
+
+/// Window `n` says its mode, and auto workspace per repo off.
+fn says(h: &mut RouterHarness, n: u64, window_mode: WindowModeView) {
+    let prefs = ClientPrefs {
+        window_mode,
+        auto_workspace_per_repo: false,
+    };
+    h.from(n, ClientMsg::SetPrefs(prefs), RouterHarness::at(0));
+}
+
+/// Window `n` gains focus `ms` after the start.
+fn focuses(h: &mut RouterHarness, n: u64, ms: u64) {
+    let focused = ClientMsg::WindowFocused { focused: true };
+    h.from(n, focused, RouterHarness::at(ms));
+}
+
+/// A detached workspace, and its terminal.
+fn detached(h: &mut RouterHarness) -> (WorkspaceId, TerminalId) {
+    const MAKER: u64 = 40;
+    h.attach(MAKER, NEW);
+    let ws = shown(&h.r, MAKER).expect("a workspace");
+    let t = h.r.connections.terms_of(MAKER.into())[0];
+    let now = h.r.now;
+    h.from(MAKER, ClientMsg::Detach, now);
+    (ws, t)
+}
+
+/// The tray attaches and reveals terminal `t`: what it was sent for that.
+fn tray_reveals(h: &mut RouterHarness, t: TerminalId) -> Vec<ServerMsg> {
+    h.attach(TRAY, AttachTo::Tray { launch_token: None });
+    h.sent(TRAY);
+    let reveal = ClientMsg::Reveal {
+        term: t.into(),
+        activation_token: None,
+    };
+    let now = h.r.now;
+    h.from(TRAY, reveal, now);
+    h.sent(TRAY)
+}
+
+/// The workspaces `sent` asks a window to be opened for.
+fn opened(sent: &[ServerMsg]) -> Vec<WorkspaceId> {
+    sent.iter()
+        .filter_map(|m| match m {
+            ServerMsg::OpenWindow { workspace } => Some((*workspace).into()),
+            _ => None,
+        })
+        .collect()
+}
+
+fn raised(sent: &[ServerMsg]) -> bool {
+    sent.iter().any(|m| matches!(m, ServerMsg::Raise { .. }))
+}
+
+/// Windows 1 and 2 in single window mode, 2 used last; then each says the mode given. And a detached workspace, with
+/// its terminal. What the windows were sent so far is taken.
+fn two_windows(
+    first: WindowModeView,
+    second: WindowModeView,
+) -> (RouterHarness, WorkspaceId, TerminalId) {
+    let mut h = RouterHarness::new(config());
+    for n in [1, 2] {
+        h.attach(n, NEW);
+        says(&mut h, n, WindowModeView::Single);
+        focuses(&mut h, n, n);
+    }
+    let (ws, t) = detached(&mut h);
+    says(&mut h, 1, first);
+    says(&mut h, 2, second);
+    h.sent(1);
+    h.sent(2);
+    (h, ws, t)
+}
+
+/// What a launch may ask for, `ws` being a detached workspace.
+fn requests(ws: WorkspaceId) -> [HandoffRequest; 3] {
+    [
+        HandoffRequest::Raise,
+        HandoffRequest::NewWorkspace { cwd_from: None },
+        HandoffRequest::Workspace(ws.into()),
+    ]
+}
+
+/// The mode is changed live, and the window used last is back in window mode before the other has said so: the tray
+/// opens a window and a launch shows its own.
+#[test]
+fn a_window_back_in_window_mode_is_not_switched() {
+    let state = || two_windows(WindowModeView::Single, WindowModeView::Window);
+    let (mut h, ws, t) = state();
+    let own = shown(&h.r, 2);
+    let tray = tray_reveals(&mut h, t);
+    assert_eq!(opened(&tray), [ws], "{tray:?}");
+    assert_eq!(shown(&h.r, 2), own, "the tray switched window 2");
+
+    for request in requests(ws) {
+        let (mut h, ..) = state();
+        let own = [shown(&h.r, 1), shown(&h.r, 2)];
+        h.attach(LAUNCH, handoff(request));
+        let launch = h.sent(LAUNCH);
+        assert!(!launch.contains(&ServerMsg::HandedOff), "{request:?}");
+        let got = shown(&h.r, LAUNCH).expect("the launch shows a workspace");
+        // The most recently detached one for a plain launch, as outside single window mode.
+        let new = matches!(request, HandoffRequest::NewWorkspace { .. });
+        assert_eq!(got != ws, new, "{request:?}");
+        assert_eq!([shown(&h.r, 1), shown(&h.r, 2)], own, "{request:?}");
+        assert!(!raised(&h.sent(1)) && !raised(&h.sent(2)), "{request:?}");
+    }
+}
+
+/// The other way round: only the window used last matters, not that another is in window mode.
+#[test]
+fn a_window_in_single_window_mode_is_switched_though_another_is_not() {
+    let state = || two_windows(WindowModeView::Window, WindowModeView::Single);
+    let (mut h, ws, t) = state();
+    let tray = tray_reveals(&mut h, t);
+    assert_eq!(opened(&tray), [], "{tray:?}");
+    assert_eq!(shown(&h.r, 2), Some(ws));
+    assert!(raised(&h.sent(2)));
+
+    for request in requests(ws) {
+        let (mut h, ..) = state();
+        let own = shown(&h.r, 2);
+        h.attach(LAUNCH, handoff(request));
+        assert!(
+            h.sent(LAUNCH).contains(&ServerMsg::HandedOff),
+            "{request:?}"
+        );
+        assert!(raised(&h.sent(2)), "{request:?}");
+        let switched = !matches!(request, HandoffRequest::Raise);
+        assert_eq!(shown(&h.r, 2) != own, switched, "{request:?}");
+    }
+}
+
+/// Jetty's icon double-clicked: the first launch's window has not sent its settings yet when the second asks, and
+/// still there is one window. The tray goes to it too.
+#[test]
+fn a_second_launch_before_the_first_window_says_its_mode_is_handed_off() {
+    let mut h = RouterHarness::new(config());
+    h.attach(1, handoff(HandoffRequest::Raise));
+    assert!(shown(&h.r, 1).is_some(), "the first launch shows a window");
+    assert!(
+        !h.r.auto_on(1.into()),
+        "auto workspace per repo stays off until the window turns it on"
+    );
+    h.attach(LAUNCH, handoff(HandoffRequest::Raise));
+    assert!(h.sent(LAUNCH).contains(&ServerMsg::HandedOff));
+    assert!(raised(&h.sent(1)));
+
+    let (ws, t) = detached(&mut h);
+    let tray = tray_reveals(&mut h, t);
+    assert_eq!(opened(&tray), [], "{tray:?}");
+    assert_eq!(shown(&h.r, 1), Some(ws));
+
+    // Once it says window mode, that counts.
+    says(&mut h, 1, WindowModeView::Window);
+    let (other, t) = detached(&mut h);
+    let tray = tray_reveals(&mut h, t);
+    assert_eq!(opened(&tray), [other], "{tray:?}");
+    assert_eq!(shown(&h.r, 1), Some(ws));
+}
+
+/// A window that attached another way and has not said its mode: a launch, which read single window mode from the
+/// settings, is handed to it; the tray, which read nothing, opens a window.
+#[test]
+fn a_window_that_has_not_said_its_mode_takes_a_launch_but_not_the_tray() {
+    for attach in [NEW, AttachTo::Overview] {
+        let mut h = RouterHarness::new(config());
+        h.attach(1, attach.clone());
+        let (ws, t) = detached(&mut h);
+        let tray = tray_reveals(&mut h, t);
+        assert_eq!(opened(&tray), [ws], "{attach:?}: {tray:?}");
+        assert_ne!(shown(&h.r, 1), Some(ws), "{attach:?}");
+
+        h.attach(LAUNCH, handoff(HandoffRequest::Workspace(ws.into())));
+        assert!(h.sent(LAUNCH).contains(&ServerMsg::HandedOff), "{attach:?}");
+        assert_eq!(shown(&h.r, 1), Some(ws), "{attach:?}");
+    }
+}
+
+/// A launch for a workspace a window shows raises that window, whatever its mode: nothing is switched, and the launch
+/// could not show it itself.
+#[test]
+fn a_launch_for_a_workspace_shown_in_window_mode_raises_its_window() {
+    let (mut h, ..) = two_windows(WindowModeView::Window, WindowModeView::Window);
+    let own = [shown(&h.r, 1), shown(&h.r, 2)];
+    let ws = own[0].expect("a workspace");
+    h.attach(LAUNCH, handoff(HandoffRequest::Workspace(ws.into())));
+    assert!(h.sent(LAUNCH).contains(&ServerMsg::HandedOff));
+    assert!(raised(&h.sent(1)));
+    assert!(!raised(&h.sent(2)));
+    assert_eq!([shown(&h.r, 1), shown(&h.r, 2)], own);
+}
+
+/// A launch that waited for the relaunched windows still counts as in single window mode once it attaches: with a
+/// workspace when they came back, as an Overview window when they did not.
+#[test]
+fn a_launch_that_waited_for_the_relaunched_windows_starts_in_single_window_mode() {
+    for returned in [true, false] {
+        let mut h = RouterHarness::new(config());
+        let (awaited, _) = detached(&mut h);
+        h.r.begin_reattach(BTreeSet::from([awaited]));
+        h.attach(1, handoff(HandoffRequest::Raise));
+        if returned {
+            h.attach(2, AttachTo::Workspace(awaited.into()));
+            says(&mut h, 2, WindowModeView::Window);
+            assert!(shown(&h.r, 1).is_some(), "the launch attached");
+        } else {
+            let bound = h.r.intervals.reattach_wait.as_millis();
+            h.tick(RouterHarness::at(u64::try_from(bound).expect("ms")));
+            let show = ServerMsg::OverviewRequest(OverviewRequest::Show);
+            assert!(h.sent(1).contains(&show), "the launch shows the Overview");
+        }
+        let now = h.r.now;
+        h.from(1, ClientMsg::WindowFocused { focused: true }, now);
+
+        let (ws, t) = detached(&mut h);
+        let tray = tray_reveals(&mut h, t);
+        assert_eq!(opened(&tray), [], "returned: {returned}: {tray:?}");
+        assert_eq!(shown(&h.r, 1), Some(ws), "returned: {returned}");
+    }
+}

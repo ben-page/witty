@@ -4,12 +4,13 @@ use std::time::Duration;
 
 use crossbeam_channel::bounded;
 use jetty_platform::{SeqStream, recv_with_fds, try_send_with_fds, wait_readable};
-use jetty_protocol::AttachTo;
 use jetty_protocol::handoff::{TAKEOVER_CHUNK, TAKEOVER_MAX_PACKET, decode};
+use jetty_protocol::{AttachTo, ClientMsg, HandoffRequest, ServerMsg};
 
 pub(super) use jetty_protocol::handoff::Takeover as Said;
 
-use super::begin_handoff;
+use super::{begin_handoff, reports};
+use crate::router::takeover::PeerEvent;
 use crate::router::test_support::{LIVENESS, RouterHarness, config};
 use crate::router::{Turn, Wake};
 
@@ -78,4 +79,31 @@ fn a_stop_does_not_wait_on_a_full_channel() {
     });
     assert_eq!(stopped.recv_timeout(LIVENESS), Ok(true), "the stop waited");
     drop(theirs);
+}
+
+/// Jetty's icon double-clicked in single window mode while an upgrade runs, no window being open: both launches wait,
+/// and once it aborts the first shows its window and the second is handed off to it.
+#[test]
+fn of_two_launches_held_by_an_upgrade_that_aborts_one_opens_a_window() {
+    let (mut h, _theirs) = handing_over();
+    let now = h.r.now;
+    h.from(1, ClientMsg::Detach, now);
+    let launch = AttachTo::Handoff {
+        request: HandoffRequest::Raise,
+        activation_token: None,
+    };
+    for w in [2, 3] {
+        h.attach(w, launch.clone());
+        assert!(h.sent(w).is_empty(), "window {w} did not wait");
+    }
+
+    h.msg(reports(PeerEvent::Failed("no answer".into())), now);
+
+    assert!(h.r.connections.shows(2.into()).is_some());
+    assert!(h.sent(3).contains(&ServerMsg::HandedOff));
+    assert_eq!(
+        h.r.connections.single_window_target(false),
+        Some(2.into()),
+        "the tray does not switch the first launch's window"
+    );
 }

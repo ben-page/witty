@@ -190,7 +190,7 @@ impl Router {
             ClientMsg::SetJettyMode { on } => self.connections.publish_jetty_mode(on),
             ClientMsg::SetPrefs(p) => {
                 if let Some(c) = self.connections.get_mut(w) {
-                    c.prefs = p;
+                    c.set_prefs(p);
                 }
             }
             // "Close All…" from the tray confirms in an empty window when no

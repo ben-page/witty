@@ -116,9 +116,9 @@ impl Router {
         let Some(ws) = c.shows().map(|s| s.workspace) else {
             return;
         };
-        let was_on = c.prefs.auto_workspace_per_repo;
-        c.prefs = p;
-        if !was_on && c.prefs.auto_workspace_per_repo {
+        let turned_on = p.auto_workspace_per_repo && !c.prefs().auto_workspace_per_repo;
+        c.set_prefs(p);
+        if turned_on {
             self.maybe_adopt(ws);
         }
     }
@@ -127,7 +127,7 @@ impl Router {
     pub(super) fn auto_on(&self, w: WindowId) -> bool {
         self.connections
             .get(w)
-            .is_some_and(|c| c.shows().is_some() && c.prefs.auto_workspace_per_repo)
+            .is_some_and(|c| c.shows().is_some() && c.prefs().auto_workspace_per_repo)
     }
 
     /// Makes `ws` its only terminal's repo's workspace, when the window
@@ -478,12 +478,12 @@ impl Router {
 
     /// Tells connection `w` to open a window on detached workspace `dest`:
     /// the only place the server sends `OpenWindow`, so single window mode
-    /// (ADR-0031) holds for every path. From the tray while any window is in
-    /// single window mode, the window used most recently
-    /// ([`last_focused_window`](Self::last_focused_window)) shows it in place
-    /// instead and is then raised with `activation_token`; with no window
-    /// open, the tray still opens one. A window (or empty window) in single
-    /// window mode is told nothing: `dest` stays detached.
+    /// (ADR-0031) holds for every path. From the tray while the window used
+    /// most recently is in single window mode
+    /// (`Connections::single_window_target`), that window shows it in place
+    /// instead and is then raised with `activation_token`; otherwise the tray
+    /// opens one. A window (or empty window) in single window mode is told
+    /// nothing: `dest` stays detached.
     pub(super) fn open_window(
         &mut self,
         w: WindowId,
@@ -491,8 +491,7 @@ impl Router {
         activation_token: Option<WireToken>,
     ) {
         if self.connections.is_tray(w)
-            && self.connections.any_single_window()
-            && let Some(target) = self.connections.last_focused_window()
+            && let Some(target) = self.connections.single_window_target(false)
         {
             // The view goes out (coalesced) before the `Raise` queued below.
             self.show_in_place(target, dest);

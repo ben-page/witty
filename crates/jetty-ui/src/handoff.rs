@@ -1,9 +1,9 @@
 //! A launch's handoff in single window mode (ADR-0031): before it shows a
 //! window, `jetty` (and `jetty --new-workspace`, `--attach-workspace`)
-//! attaches with `AttachTo::Handoff`. With a window open, the server carries
-//! out the request in the window used most recently, raises it with the
-//! launch's activation token and answers `HandedOff`: the process exits
-//! without a window. With none, the same connection is attached as a normal
+//! attaches with `AttachTo::Handoff`. With a window open in that mode, the
+//! server carries out the request in the window used most recently, raises it
+//! with the launch's activation token and answers `HandedOff`: the process
+//! exits without a window. With none, the same connection is attached as a normal
 //! window and goes on to the app ([`crate::AppOptions::connection`]).
 //!
 //! It runs on the main thread before eframe starts, so it blocks, for at

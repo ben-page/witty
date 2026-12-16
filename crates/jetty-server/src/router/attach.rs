@@ -29,14 +29,15 @@ impl Router {
         } = &link.attach
         {
             let request = *request;
-            // A launch in single window mode: the window used most recently
-            // carries it out; with no window open it attaches as asked.
-            if let Some(target) = self.connections.last_focused_window() {
+            // A launch in single window mode: a window carries it out, or
+            // with none to do so it attaches as asked.
+            if let Some(target) = self.handoff_target(request) {
                 let token = activation_token.clone();
                 self.hand_off(target, request, token, link);
                 return;
             }
             link.attach = request.attach_to();
+            link.handoff = true;
         }
         // After an upgrade, a plain attach waits for the relaunched windows (see `reattach`).
         let Some(link) = self.hold_for_reattach(link) else {

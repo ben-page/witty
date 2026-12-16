@@ -1,6 +1,6 @@
 # 0031. Single window mode and the launch handoff
 
-- Status: Accepted (2026-12-09, the owner approved single window mode in the UI feedback round); revised 2026-12-15 (#644)
+- Status: Accepted (2026-12-09, the owner approved single window mode in the UI feedback round); revised 2026-12-15 (#644), 2026-12-16 (#185)
 - Date: 2026-12-09
 - Deciders: owner, Claude session
 
@@ -24,19 +24,24 @@ append-only and versioned (ADR-0012, ADR-0029).
   detached workspace and the window stays where it is; `new_terminal = "window"` opens tabs. New Window, Open in New
   Window and Move Tab to New Window are left out of the menus, the row menus and the palette.
 - **The server's `open_window` is the one place it sends `OpenWindow`**, so the rule holds for every path. A window in
-  single window mode is told nothing (the workspace stays detached). From the tray, while any window is in single
-  window mode, the window used most recently shows the workspace in place and is raised; with no window open, the
-  tray still opens one.
+  single window mode is told nothing (the workspace stays detached). From the tray, when the window used most recently
+  is in single window mode, it shows the workspace in place and is raised; otherwise the tray opens one.
+- **Only a window in single window mode is switched, by its own word.** The window used most recently decides, whatever
+  another window's mode is (`Connections::single_window_target`). One that has not sent its `ClientPrefs` yet takes a
+  launch's handoff, since the launch read `single` from the settings, but not the tray's open. A window that attached
+  by a handoff counts as in single window mode until it says otherwise, so a double click on Jetty's icon opens one
+  window.
 - **"The window used most recently" is `Router::last_focused_window()`**: the window, with or without a workspace, that
   last reported `WindowFocused { focused: true }`. No new message and no per-frame traffic.
 - **The launch handoff.** A client in single window mode reads the mode from its own `config.toml` before it shows
   anything, and attaches with `AttachTo::Handoff { request, activation_token }` (protocol 17). `HandoffRequest` is
   `Raise` (a plain `jetty`), `NewWorkspace` (`jetty --new-workspace`) or `Workspace(id)` (`jetty --attach-workspace`).
-  - With a window open, the server carries out the request in `last_focused_window()`, raises it with the launch's
-    activation token, and answers `ServerMsg::HandedOff`; the connection closes and the process exits with no window.
+  - When `last_focused_window()` may be switched (the rule above), the server carries out the request there, raises it
+    with the launch's activation token, and answers `ServerMsg::HandedOff`; the connection closes and the process exits
+    with no window.
     A `Raise` to a window showing only the Overview first gives it a workspace, as `AttachTo::Default` would; a
-    `Workspace` shown in another window raises that window instead.
-  - With no window open, the same connection attaches as the request maps (`Default`, `NewWorkspace`, `Workspace`),
+    `Workspace` shown in another window raises that window instead, whatever its mode.
+  - Otherwise, the same connection attaches as the request maps (`Default`, `NewWorkspace`, `Workspace`),
     and the process goes on to show its window.
   - The client waits at most `HANDOFF_WAIT` (2 s) for the answer before it shows its window; a late `HandedOff` then
     closes it.
@@ -67,3 +72,21 @@ append-only and versioned (ADR-0012, ADR-0029).
   it replaced nothing. Consequences, the bullet on new paths that open a window, replaced: "or the mode leaks a second
   window." Why: a launch that waited for the upgrade is relaunched as a relaunched window, which never hands off, so
   the mode opened a second window; the owner accepted that rather than add a relaunch flag.
+- 2026-12-16 (#185). Decision, the item on `open_window`, replaced:
+
+  > From the tray, while any window is in single
+  > window mode, the window used most recently shows the workspace in place and is raised; with no window open, the
+  > tray still opens one.
+
+  Decision, "The launch handoff", replaced:
+
+  > With a window open, the server carries out the request in `last_focused_window()`, raises it with the launch's
+  > activation token, and answers `ServerMsg::HandedOff`; the connection closes and the process exits with no window.
+
+  > a `Workspace` shown in another window raises that window instead.
+
+  > With no window open, the same connection attaches as the request maps
+
+  Added: the item "Only a window in single window mode is switched, by its own word". Why: while the mode is changed
+  live, the window used most recently could be back in window mode and still be switched, because another window had not
+  said so yet.
