@@ -268,7 +268,8 @@ mod tests {
     #[test]
     fn every_part_is_in_the_sheet_at_every_size() {
         for w in 240..=1400_u16 {
-            for h in (160..=900_u16).step_by(20) {
+            // Every height where the toolbar and the footer run out of room.
+            for h in (160..260_u16).chain((260..=900).step_by(20)) {
                 let (w, h) = (f32::from(w), f32::from(h));
                 for has_workspace in [true, false] {
                     let r = layout(window(w, h), panes(w, h), has_workspace);

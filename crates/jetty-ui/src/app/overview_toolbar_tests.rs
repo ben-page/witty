@@ -13,6 +13,7 @@ use super::empty_window::EmptyWindow;
 use super::overview_look_tests::styled;
 use super::overview_tests::{jetty_view, with_overview, with_two_cards};
 use super::test_support::{FrameIn, button_in, shapes, window};
+use crate::overview::toolbar::CLEAR_H;
 use crate::overview::toolbar_layout::{CLOSE_W, GROUP_W, LABEL_W, SHOW_W, parts};
 use crate::overview::{GroupBy, StateFilter, frame};
 use crate::test_events::{press, press_with, primary, text as typed};
@@ -190,6 +191,16 @@ fn each_toolbar_control_fits_the_width_kept_for_it() {
         longest = longest.max(show.width() - (arrow.left() - words.right() - gap));
     }
     fits("Show's longest label", longest, SHOW_W);
+}
+
+#[test]
+fn clear_all_is_as_high_as_the_room_it_asks_for() {
+    let mut app = dressed(with_two_cards());
+    let screen = window(1200.0, 800.0);
+    let out = settled_in(&mut app, screen);
+    let footer = layout(&app, screen).footer;
+    let drawn = button_in(&out, "Clear all", footer).height();
+    assert!((drawn - CLEAR_H).abs() < 0.01, "{drawn} high");
 }
 
 /// The id of the widget `app`'s last frame had at `at` that takes clicks: the

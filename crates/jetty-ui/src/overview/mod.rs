@@ -66,7 +66,7 @@ mod row_types;
 mod rows;
 #[cfg(test)]
 mod tests;
-mod toolbar;
+pub(crate) mod toolbar;
 pub(crate) mod toolbar_layout;
 
 #[cfg(test)]

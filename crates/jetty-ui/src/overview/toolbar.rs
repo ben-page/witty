@@ -25,7 +25,7 @@ use crate::status::marker;
 /// The search box's height, in points.
 const SEARCH_H: f32 = 28.0;
 /// The Clear all button's height in the chrome's style, in points.
-const CLEAR_H: f32 = 26.0;
+pub(crate) const CLEAR_H: f32 = 26.0;
 /// What the grouping's control is called.
 const GROUP_BY: &str = "Group by";
 /// What the empty search box says.
