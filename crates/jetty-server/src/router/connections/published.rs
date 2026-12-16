@@ -2,7 +2,8 @@
 //! every window was given, the Overview last published, the subscribers that
 //! asked for a fresh one, what the tray helper reported (the desktop, and a
 //! hint held for the next window), what a restore at start has to tell the
-//! first window, and a crash protection notice no window was open for.
+//! first window, a crash protection notice no window was open for, and what
+//! starting terminals had to say while a window attached or none was open.
 
 use jetty_core::WindowId;
 use jetty_protocol::{
@@ -25,6 +26,10 @@ pub(super) struct Published {
     fresh_overview: Vec<WindowId>,
     /// What the tray helper last reported about the desktop.
     desktop: DesktopServicesView,
+    /// The window attaching now, if one is: it reads what starting its terminal has to say in its attach notice.
+    attaching: Option<WindowId>,
+    /// What starting terminals had to say, held for the window attaching now, or until one attaches.
+    held_starts: Vec<String>,
     /// The tray helper's hint, held until a window attaches.
     held_hint: Option<String>,
     /// What a restore has to say of terminals that could not start, held until a window attaches.
@@ -142,6 +147,32 @@ impl Connections {
         }
     }
 
+    /// Window `w` attaches from now until [`give_attach_notice`](Self::give_attach_notice).
+    pub(in crate::router) fn begin_attach(&mut self, w: WindowId) {
+        self.published.attaching = Some(w);
+    }
+
+    /// Starting a terminal has `text` to say: every open window is told at once, except the one attaching, for which
+    /// it is held, since a notice of its own would be replaced by the attach notice. False when no window is open to
+    /// be told: then nothing is held.
+    pub(in crate::router) fn tell_of_start(&mut self, text: &str) -> bool {
+        let attaching = self.published.attaching;
+        self.send_where(&ServerMsg::notice(text), |c| {
+            c.is_window() && Some(c.link.window) != attaching
+        });
+        if attaching.is_some() {
+            self.hold_start(text.to_owned());
+            return true;
+        }
+        // Asked after the sends: a window whose queue refused the notice no longer counts as open.
+        self.last_focused_window().is_some()
+    }
+
+    /// Holds `text`, what starting a terminal had to say with no window open, for the first window that attaches.
+    pub(in crate::router) fn hold_start(&mut self, text: String) {
+        self.published.held_starts.push(text);
+    }
+
     /// Holds the tray helper's hint `text` for the next window that attaches.
     pub(in crate::router) fn hold_hint(&mut self, text: String) {
         self.published.held_hint = Some(text);
@@ -158,19 +189,30 @@ impl Connections {
     }
 
     /// Window `w` (with a workspace or empty) attached, with `own` to say about that: it gets `own` and what is held
-    /// for it (on terminals that could not start, the desktop hint, then on crash protection), which is then dropped.
-    /// They are lines of one notice, since a window shows only its newest. A window already marked overflowed (its
-    /// queue refused what it was sent on attach) leaves what is held.
+    /// for it (on starting terminals, on those a restore could not start, the desktop hint, then on crash
+    /// protection), which is then dropped. They are lines of one notice, since a window shows only its newest. A
+    /// window that is gone (closed with the workspace whose terminal could not start) or already marked overflowed
+    /// (its queue refused what it was sent on attach) leaves what is held, but for what the other windows open were
+    /// told at once.
     pub(in crate::router) fn give_attach_notice(&mut self, w: WindowId, own: Option<String>) {
+        self.published.attaching = None;
         if self.get(w).is_none() {
+            if self.last_focused_window().is_some() {
+                self.published.held_starts.clear();
+            }
             return;
         }
+        let starts = std::mem::take(&mut self.published.held_starts);
         let held = [
             self.published.held_unstarted.take(),
             self.published.held_hint.take(),
             self.published.held_crash_protection.take(),
         ];
-        let lines: Vec<String> = own.into_iter().chain(held.into_iter().flatten()).collect();
+        let lines: Vec<String> = own
+            .into_iter()
+            .chain(starts)
+            .chain(held.into_iter().flatten())
+            .collect();
         if !lines.is_empty() {
             self.send(w, ServerMsg::notice(lines.join("\n")));
         }

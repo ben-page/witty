@@ -109,8 +109,10 @@ impl Router {
 
     /// Window `w` now shows `ws` (it attached, or an empty window chose it):
     /// applies `fx` and gives it what a window gets on attach: the workspace
-    /// list, Recently closed, busy flags, and `notice` with what is held for it
-    /// (`Connections::give_attach_notice`).
+    /// list, Recently closed, busy flags, and `notice` with what is held for it,
+    /// what starting its terminal has to say included
+    /// (`Connections::give_attach_notice`). A start that fails may close it: see
+    /// [`workspace_ended`](Self::workspace_ended).
     pub(super) fn window_attached(
         &mut self,
         w: WindowId,
@@ -120,6 +122,7 @@ impl Router {
     ) {
         tracing::info!(window = w.get(), workspace = ws.get(), "client attached");
         self.helper.window_attached(self.now.at);
+        self.connections.begin_attach(w);
         self.apply(fx);
         self.give_workspaces(w);
         self.give_needs_you(w);

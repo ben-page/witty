@@ -20,6 +20,7 @@ use crate::router::test_support::{LIVENESS, config, memory_link, router_of};
 use crate::router::{Router, RouterMsg, Wake};
 use crate::{QueueBudget, ServerConfig};
 
+mod attaching;
 mod missing_folder;
 mod notice;
 mod quick_exit;

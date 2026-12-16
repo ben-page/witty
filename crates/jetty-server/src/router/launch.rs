@@ -49,9 +49,11 @@ impl Router {
     /// the terminal's own variables ([`terminal_env`](Self::terminal_env)).
     /// If the shell cannot be started, the fallback shells are tried in
     /// order; the first that starts becomes the shell until the next
-    /// settings reload, and every client gets a notice naming the `shell`
-    /// setting (see `Terminals::spawn_shell`). Whether it may start outside
-    /// `cwd` is the model's answer
+    /// settings reload, and every window is told with a notice naming the
+    /// `shell` setting (see `Terminals::spawn_shell`), one attaching now in
+    /// its attach notice (`Connections::tell_of_start`). With none open, the
+    /// first that attaches is told: no later start would say it again.
+    /// Whether it may start outside `cwd` is the model's answer
     /// ([`Model::must_start_in_its_folder`](jetty_core::Model::must_start_in_its_folder)).
     pub(super) fn spawn(
         &mut self,
@@ -80,8 +82,10 @@ impl Router {
             launch.shell_integration,
             nonce.as_deref(),
         )?;
-        if let Some(text) = fell_back {
-            self.connections.tell_windows(&ServerMsg::notice(text));
+        if let Some(text) = fell_back
+            && !self.connections.tell_of_start(&text)
+        {
+            self.connections.hold_start(text);
         }
         self.arm(id, nonce);
         Ok(())

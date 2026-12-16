@@ -169,8 +169,8 @@ impl Terminals {
     /// Starts terminal `id`'s shell in `cwd`, or elsewhere if `folder` allows
     /// it, with `env` (see [`Shells::shell_spec`]). If the shell cannot be
     /// started, the fallback shells are tried in order; the first that starts
-    /// becomes the shell until the next settings change, and the notice every
-    /// window gets, naming the `shell` setting, is returned. A missing folder
+    /// becomes the shell until the next settings change, and the notice for
+    /// the windows, naming the `shell` setting, is returned. A missing folder
     /// that is [required](StartFolder::Required) tries no fallback shell: no
     /// shell starts there, and each one tried is used up.
     pub(super) fn spawn_shell(

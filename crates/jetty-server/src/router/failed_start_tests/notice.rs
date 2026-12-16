@@ -29,7 +29,7 @@ fn restored(workspaces: Vec<SavedWorkspace>, orphan: bool) -> Router {
 }
 
 /// The notices a window was sent since the last call.
-fn notices(inbox: &Inbox) -> Vec<String> {
+pub(super) fn notices(inbox: &Inbox) -> Vec<String> {
     let text = |m| match m {
         ServerMsg::Notice { text } => Some(text.to_string()),
         _ => None,
