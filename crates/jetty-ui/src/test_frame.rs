@@ -1,7 +1,8 @@
 //! One headless egui frame for tests: a context with the chrome's fonts and
 //! style, a screen size, input events, and what a frame drew and reported.
 //! [`Control`] shows one control in it; [`FindsNothing`] and
-//! [`overfill_atlas`] make egui start its font atlas over.
+//! [`overfill_atlas`] make egui start its font atlas over. [`settled_costs`]
+//! is how a test counts what a frame allocates.
 
 use egui::epaint::{ClippedShape, FontsView};
 use egui::output::OutputEvent;
@@ -16,6 +17,23 @@ use crate::test_events::press;
 #[global_allocator]
 static ALLOCATOR: jetty_platform::conformance::CountingAllocator =
     jetty_platform::conformance::CountingAllocator;
+
+/// What settled frames allocate: `frame` runs one frame and returns its
+/// counts; the first two are left out, and each count is the least of the
+/// next three.
+///
+/// The least, because a frame now and then allocates twice more: a debug
+/// build of egui keeps the names of its ids in one map for the whole process,
+/// and the first time a thread waits for that map's lock, which another
+/// test's thread holds, `parking_lot` may grow its table of threads.
+/// So an allocation that not every frame makes is not seen.
+pub fn settled_costs<const N: usize>(mut frame: impl FnMut() -> [u64; N]) -> [u64; N] {
+    for _ in 0..2 {
+        frame();
+    }
+    let frames = [frame(), frame(), frame()];
+    std::array::from_fn(|i| frames.iter().map(|f| f[i]).min().unwrap_or_default())
+}
 
 /// A headless egui context that runs frames on a screen of one size.
 pub struct HeadlessUi {

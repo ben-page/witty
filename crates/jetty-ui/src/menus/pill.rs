@@ -2,13 +2,14 @@
 //! button: lit while Jetty mode is on, an outline while it is off. A click is
 //! the Command that the Jetty Mode entry runs.
 
-use egui::{Color32, Ui};
+use egui::Ui;
 
 use super::bar::MenuPick;
 use super::overview_button::{OverviewButton, OverviewSizes, overview_button, overview_height};
 use crate::chords::chord_label;
 use crate::chrome::ChromeColors;
 use crate::command::{Command, WindowFacts};
+use crate::kept_text;
 
 /// The pill's text.
 const LABEL: &str = "Jetty mode";
@@ -41,11 +42,7 @@ pub fn pill_tooltip(on: bool, chord: Option<&str>) -> String {
 /// The pill's width: its text and the padding.
 fn pill_width(ui: &Ui) -> f32 {
     let font = egui::TextStyle::Button.resolve(ui.style());
-    ui.painter()
-        .layout_no_wrap(LABEL.to_owned(), font, Color32::WHITE)
-        .size()
-        .x
-        + PAD_X * 2.0
+    kept_text::text(ui.ctx(), LABEL, &font).size().x + PAD_X * 2.0
 }
 
 /// Draws the pill; true when clicked. `tooltip` runs only while the tooltip
@@ -79,7 +76,8 @@ pub(super) fn jetty_pill(
         }
     };
     let font = egui::TextStyle::Button.resolve(ui.style());
-    painter.text(rect.center(), egui::Align2::CENTER_CENTER, LABEL, font, ink);
+    let centre = egui::Align2::CENTER_CENTER;
+    kept_text::paint(painter, rect.center(), centre, LABEL, &font, ink);
     response.clone().on_hover_ui(|ui| {
         ui.label(tooltip());
     });
@@ -95,8 +93,11 @@ pub(super) fn right_end(
     colors: &ChromeColors,
     overview: OverviewButton,
 ) -> Option<MenuPick> {
-    let sizes = OverviewSizes::of(ui, overview.count);
-    let button_w = if overview.shown { sizes.width(ui) } else { 0.0 };
+    // Nothing is measured for a button that is not drawn.
+    let sizes = overview
+        .shown
+        .then(|| OverviewSizes::of(ui, overview.count));
+    let button_w = sizes.map_or(0.0, |s| s.width(ui));
     let gap = if overview.shown { GAP } else { 0.0 };
     let pill_fits = ui.available_width() >= button_w + gap + pill_width(ui);
     if !(pill_fits || overview.shown && ui.available_width() >= button_w) {
@@ -108,7 +109,7 @@ pub(super) fn right_end(
     let size = egui::vec2(ui.available_width(), overview_height(ui));
     let layout = egui::Layout::right_to_left(egui::Align::Center);
     ui.allocate_ui_with_layout(size, layout, |ui| {
-        if overview.shown {
+        if let Some(sizes) = sizes {
             if overview_button(ui, colors, overview, sizes) {
                 picked = Some(MenuPick::Run(Command::OpenOverview));
             }

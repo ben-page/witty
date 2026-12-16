@@ -98,7 +98,8 @@ fn assert_row_reads(drawn: &Drawn, case: &Case, fill: Color32, scheme: &str) {
 }
 
 /// The fill of `label`'s row, and the texts drawn on it (its badge's letter,
-/// itself and what is at its right), each with its own colour.
+/// itself and what is at its right), each with its own colour: what it had
+/// before egui faded it, if its row is disabled.
 fn row(drawn: &Drawn, label: &str) -> (Color32, Vec<(String, Color32)>) {
     let at = drawn.text_rect(label).center();
     let (fill, row) = drawn
@@ -117,11 +118,14 @@ fn row(drawn: &Drawn, label: &str) -> (Color32, Vec<(String, Color32)>) {
         .filter_map(|cs| match &cs.shape {
             egui::Shape::Text(t) if row.contains(t.visual_bounding_rect().center()) => {
                 let own = t.galley.job.sections[0].format.color;
-                let color = if own == Color32::PLACEHOLDER {
+                let drawn = if own == Color32::PLACEHOLDER {
                     t.fallback_color
                 } else {
                     own
                 };
+                // A fade scales an opaque colour by its opacity, alpha too.
+                let [r, g, b, _] = drawn.to_srgba_unmultiplied();
+                let color = Color32::from_rgb(r, g, b);
                 Some((t.galley.text().to_owned(), color))
             }
             _ => None,
@@ -167,7 +171,7 @@ fn a_highlighted_menu_rows_faint_badge_reads() {
     for name in ["crisp-dark", "solarized-light"] {
         let colors = chrome_colors(&jetty_config::scheme(name).expect("a built-in scheme"));
         let drawn = drawn_in(&colors, &cx, &[TAB_MENU], Some(left), None);
-        // egui fades the whole disabled row; its text's own colour is not.
+        // egui fades the whole disabled row; `row` gives its texts' own colours.
         let (fill, texts) = row(&drawn, "Move Tab Left");
         assert!(!fill.is_opaque(), "{name}: a faded highlight: {fill:?}");
         let (_, color) = texts

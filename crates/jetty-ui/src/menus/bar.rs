@@ -8,16 +8,17 @@ use egui::containers::menu::MenuConfig;
 use egui::{Button, Id, Popup, Response, SetOpenCommand, Ui, UiKind, UiStackInfo};
 use jetty_protocol::SessionView;
 
-use super::badge::{BadgeLook, BadgeSlot};
+use super::badge::BadgeLook;
 use super::hints::{HintFacts, title_badge};
 use super::mode::MenuBarMode;
-use super::opening::Opening;
+use super::opening::{Opening, popup_wanted};
 use super::overview_button::OverviewButton;
 use super::tree::{Entry, EntryKind, TOP_MENUS, TopMenu};
 use super::{layout, list_scroll, mode_view, submenu};
 use crate::chrome::ChromeColors;
 use crate::command::{Command, WindowFacts};
 use crate::elide::{Short, cut_folder_left, short_name};
+use crate::kept_text;
 
 /// What a click in the menu bar picked.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -38,10 +39,9 @@ pub enum MenuPick {
 /// anything.
 ///
 /// With menu mode off and every menu closed it builds no entries: a menu's
-/// entries are built only inside its open closure. Its text (the titles,
-/// the Overview label and badge) is laid out through egui's galley cache
-/// like any egui widget's, and the Overview button's size and the badge
-/// slot are measured once and kept (see `OverviewSizes` and `BadgeSlot`).
+/// entries are built only inside its open closure, and a closed menu's popup
+/// is not built at all. Its text (the titles and their letters, the pill, the
+/// Overview label and count) is kept text (`kept_text`).
 /// One loop draws the titles in every mode, each after its badge
 /// ([`title_badge`]); in menu mode (`Bar` or `Open`) a breadcrumb follows
 /// them and the open path (with `highlight` in its deepest level) drops down
@@ -68,17 +68,15 @@ pub fn menu_bar(
         .style(styles.bar.clone())
         .config(config.clone());
     bar.ui(ui, |ui| {
-        let look = BadgeLook {
-            slot: BadgeSlot::of(ui),
-            colors: *colors,
-            facts: hints,
-        };
+        let look = BadgeLook::of(ui, colors, hints);
+        let font = egui::TextStyle::Button.resolve(ui.style());
         let mut anchor = None;
         for (i, top) in TOP_MENUS.iter().enumerate() {
             let badge = title_badge(hints, mode, i);
             // In `Bar` mode the arrows move a highlight over the titles.
             let marked = *mode == MenuBarMode::Bar && highlight == Some(i);
-            let button = Button::new(look.labelled(badge, Some(top.letter), top.title));
+            let title = kept_text::text(ui.ctx(), top.title, &font);
+            let button = Button::new(look.labelled(badge, Some(top.letter), title));
             let r = title_menu(ui, button.selected(marked), opening, &config, |ui| {
                 let entries = menu_entries(top, cx);
                 draw_menu(ui, cx, &entries, &look, opening, &mut picked);
@@ -106,7 +104,8 @@ pub fn menu_bar(
 
 /// A top menu's title and its drop-down, as egui's `MenuButton` draws them
 /// (once a menu is open, hovering another title opens that one instead),
-/// but placed by `opening`. Returns the title's response.
+/// but placed by `opening`, and not built while the menu is closed and stays
+/// so. Returns the title's response.
 fn title_menu<R>(
     ui: &mut Ui,
     button: Button<'_>,
@@ -115,16 +114,20 @@ fn title_menu<R>(
     content: impl FnOnce(&mut Ui) -> R,
 ) -> Response {
     let response = ui.add(button);
+    let id = Popup::default_response_id(&response);
+    let open_title = Id::unique("jetty-menu-bar-open");
+    let switching = response.hovered() && !response.clicked() && {
+        let open = ui.data(|d| d.get_temp::<Id>(open_title));
+        open.is_some_and(|o| o != id && Popup::is_id_open(ui.ctx(), o))
+    };
+    if !switching && !popup_wanted(&response, id) {
+        return response;
+    }
     let mut menu = Popup::menu(&response)
         .anchor(opening.anchor(&response))
         .align(opening.align());
-    let id = menu.get_id();
-    let open_title = Id::unique("jetty-menu-bar-open");
-    if response.hovered() && !response.clicked() {
-        let open = ui.data(|d| d.get_temp::<Id>(open_title));
-        if open.is_some_and(|o| o != id && Popup::is_id_open(ui.ctx(), o)) {
-            menu = menu.open_memory(Some(SetOpenCommand::Bool(true)));
-        }
+    if switching {
+        menu = menu.open_memory(Some(SetOpenCommand::Bool(true)));
     }
     let shown = menu
         .close_behavior(config.close_behavior)
@@ -323,5 +326,34 @@ fn titled_label(title: &str, folder: Option<&str>) -> String {
     match folder {
         Some(folder) if !folder.is_empty() => format!("{title} — {folder}"),
         _ => title.to_owned(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use egui::vec2;
+    use jetty_platform::conformance::allocations;
+
+    use super::*;
+    use crate::test_frame::{HeadlessUi, settled_costs};
+
+    #[test]
+    fn a_closed_menu_costs_no_allocation() {
+        let mut h = HeadlessUi::new(vec2(400.0, 300.0));
+        let config = MenuConfig::new();
+        let [menu, bare] = settled_costs(|| {
+            let mut costs = [0; 2];
+            h.frame(Vec::new(), |ui| {
+                let title = || Button::new("File");
+                let (_, menu) = allocations(|| {
+                    title_menu(ui, title(), Opening::DOWN, &config, |_| {
+                        panic!("a closed menu is drawn")
+                    })
+                });
+                costs = [menu, allocations(|| ui.add(title())).1];
+            });
+            costs
+        });
+        assert_eq!(menu, bare, "a closed menu, its title alone");
     }
 }
