@@ -122,10 +122,6 @@ mod icon;
 mod ime;
 mod input;
 mod input_router;
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "the picker does not draw with it yet")
-)]
 mod kept_text;
 mod key_mode;
 mod key_tags;

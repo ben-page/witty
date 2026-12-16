@@ -22,7 +22,8 @@ use jetty_protocol::{
 use crate::chrome::ChromeColors;
 use crate::command::{Command, SwitcherEntry, WindowFacts, WorkspaceChoice};
 use crate::elide::{Short, short_name};
-use crate::menus::opens_upward;
+use crate::kept_text::{self, CutText};
+use crate::menus::{opens_upward, popup_wanted};
 use crate::palette::{PaletteEntry, PaletteRow, PaletteSource, PaletteTarget};
 use crate::uncut::{Uncut, whole_tooltip};
 
@@ -203,22 +204,29 @@ fn picker_frame_w(ui: &Ui, font: &egui::FontId) -> f32 {
     2.0 * PICKER_PAD + PICKER_GAP + arrow
 }
 
+/// The picker's name `name`, cut with "…" to the room the widest picker
+/// has for it: measured, cut and laid out once, then kept.
+fn picker_text(ui: &Ui, name: &str) -> CutText {
+    let font = picker_font(ui);
+    // Half a point more, so a name that just fills the widest picker is not
+    // cut by its sum's rounding.
+    let room = PICKER_MAX_W - picker_frame_w(ui, &font) + 0.5;
+    kept_text::cut(ui.ctx(), name, &font, room, |c| {
+        crate::tabs::char_width(ui, c, &font)
+    })
+}
+
 /// The workspace picker's width for the shown name `name` (see
 /// [`picker_name`]): the name and the arrow with their padding,
 /// at most [`PICKER_MAX_W`]. It follows the name only, so hovering or
-/// opening the picker never changes it. Each character is measured as the
-/// cut measures it ([`crate::elide::elide_into`]); none is laid out.
+/// opening the picker never changes it.
 #[must_use]
 pub fn workspace_switcher_width(ui: &Ui, name: &str) -> f32 {
-    let font = picker_font(ui);
-    let mut width = picker_frame_w(ui, &font);
-    for c in name.chars() {
-        width += crate::tabs::char_width(ui, c, &font);
-        if width >= PICKER_MAX_W {
-            return PICKER_MAX_W;
-        }
+    let text = picker_text(ui, name);
+    if text.cut {
+        return PICKER_MAX_W;
     }
-    width
+    (picker_frame_w(ui, &picker_font(ui)) + text.width).min(PICKER_MAX_W)
 }
 
 /// The workspace picker, drawn into `rect` (as wide as
@@ -231,7 +239,7 @@ pub fn workspace_switcher_width(ui: &Ui, name: &str) -> f32 {
 /// A raised button: filled in `picker` and bordered in `picker_edge`, with
 /// squarer corners than a tab's ([`PICKER_RADIUS`]); `picker_hover` under
 /// the pointer and while its list is open, a change of colour only. The
-/// name in the chrome's semibold (cut with "…" to the room left) and the
+/// name in the chrome's semibold (cut with "…", see [`picker_text`]) and the
 /// arrow are drawn in `strong`, the text the colour roles keep readable on
 /// both fills.
 ///
@@ -247,8 +255,6 @@ pub fn workspace_switcher(
     colors: &ChromeColors,
 ) -> Option<Command> {
     let current = picker_name(entries, name);
-    let popup = crate::chrome::menu_styles(ui.ctx(), colors).popup;
-    let opening = ListOpening::of(rect, bar, ui.ctx().content_rect());
     // One picker per window: an id that does not follow where the bar puts
     // it (inside Wrap style's rows, beside Scroll style's), so a change of
     // tab style keeps its list.
@@ -263,6 +269,11 @@ pub fn workspace_switcher(
         info.current_text_value = Some(current.to_owned());
         info
     });
+    if !popup_wanted(&button, list_id) {
+        return None;
+    }
+    let popup = crate::chrome::menu_styles(ui.ctx(), colors).popup;
+    let opening = ListOpening::of(rect, bar, ui.ctx().content_rect());
     let max_height = ui.spacing().combo_height;
     let mut picked = None;
     let shown = Popup::menu(&button)
@@ -316,26 +327,16 @@ fn paint_picker(ui: &Ui, rect: Rect, name: &str, hot: bool, colors: &ChromeColor
         Stroke::new(crate::chrome::EDGE_W, colors.picker_edge),
         StrokeKind::Inside,
     );
-    let font = picker_font(ui);
-    // The name's room: what the width left it. Half a point more, so a
-    // name the width was measured for whole is not cut by a rounding
-    // difference between the two sums.
-    let room = rect.width() - picker_frame_w(ui, &font) + 0.5;
-    let mut shown = String::new();
-    crate::elide::elide_into(
-        name,
-        room,
-        |c| crate::tabs::char_width(ui, c, &font),
-        &mut shown,
-    );
     let (left, y) = (rect.left() + PICKER_PAD, rect.center().y);
     let ink = colors.strong;
-    painter.text(pos2(left, y), Align2::LEFT_CENTER, shown, font.clone(), ink);
-    painter.text(
+    let name = picker_text(ui, name).galley;
+    kept_text::paint_galley(&painter, pos2(left, y), Align2::LEFT_CENTER, name, ink);
+    kept_text::paint(
+        &painter,
         pos2(rect.right() - PICKER_PAD, y),
         Align2::RIGHT_CENTER,
-        PICKER_ARROW,
-        font,
+        PICKER_ARROW.encode_utf8(&mut [0; 4]),
+        &picker_font(ui),
         ink,
     );
 }

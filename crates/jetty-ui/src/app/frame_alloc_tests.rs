@@ -1,20 +1,25 @@
 //! What a settled frame of the window's chrome allocates, and what it lays out again: whole
 //! windows through their own frames, with the chrome's fonts ([`chrome_app`]). An allocation test
 //! compares two windows' frames, so it holds whatever egui itself allocates. `tab_bar` tests the
-//! tab bar, `menu_bar` the menu bar.
+//! tab bar, `menu_bar` the menu bar, `workspace_picker` the workspace picker; the test of all the
+//! bars together is here.
 
-use egui::{Event, FullOutput};
+use egui::epaint::FontsView;
+use egui::{Event, FullOutput, Modifiers, Shape};
+use jetty_config::{MenuHints, TabStyle, WindowMode};
 use jetty_platform::conformance::allocations;
 use jetty_protocol::{
     BranchView, ContextView, StatusView, TerminalView, WireName, WirePath, WireVec, WorkspaceView,
 };
 
 use super::ClientApp;
-use super::test_support::{FrameIn, tabs, term, term_view};
-use crate::test_frame::settled_costs;
+use super::test_support::{FrameIn, shapes, tabs, term, term_view, text};
+use crate::menus::hints::HINT_LIGHT_DELAY;
+use crate::test_frame::{MARKER_GALLEYS, settled_costs};
 
 mod menu_bar;
 mod tab_bar;
+mod workspace_picker;
 
 /// The time between two frames (a 60 Hz display).
 const STEP: f64 = 1.0 / 60.0;
@@ -25,6 +30,11 @@ const SETTLE: usize = 10;
 /// What tab `i` is titled: one width for every tab.
 fn title(i: u64) -> String {
     format!("tab {i:02}")
+}
+
+/// A workspace name of 120 characters, which the picker cuts.
+fn long_name() -> String {
+    "a long workspace name ".chars().cycle().take(120).collect()
 }
 
 /// A workspace named `name` of `n` one-terminal tabs, the first active, each terminal working on
@@ -76,4 +86,55 @@ fn step(app: &mut ClientApp, events: Vec<Event>) -> FullOutput {
 fn frame_cost(app: &mut ClientApp) -> u64 {
     let [cost] = settled_costs(|| [allocations(|| step(app, Vec::new())).1]);
     cost
+}
+
+/// How many galleys egui's own cache holds after `out`, a frame of `app` that shows every text of
+/// the bars: the Jetty mode pill, the Overview button and its count, the menu letters lit or not
+/// (`lit`) and, with `picker`, the workspace picker with its name cut.
+fn egui_galleys(app: &ClientApp, out: &FullOutput, picker: bool, lit: bool) -> usize {
+    for shown in ["Jetty mode", "Overview", "3"] {
+        text(out, shown);
+    }
+    let shapes = shapes(out);
+    let cut = |s: &&Shape| matches!(s, Shape::Text(t) if t.galley.text().ends_with('\u{2026}'));
+    assert_eq!(shapes.iter().any(cut), picker, "the picker's cut name");
+    let badge = |s: &&Shape| matches!(s, Shape::Rect(r) if r.fill == app.chrome.hint_lit);
+    assert_eq!(shapes.iter().any(badge), lit, "lit letters");
+    app.ctx.fonts(|f: &FontsView<'_>| f.num_galleys_in_cache())
+}
+
+/// The guard for the next text added to a bar: one drawn with `painter.text`, `ui.label` or
+/// anything else that lays out through egui is copied and hashed in every frame, and fails here.
+/// Draw it with `kept_text`.
+#[test]
+fn an_idle_window_lays_out_no_text_through_egui() {
+    let name = long_name();
+    for style in [TabStyle::Scroll, TabStyle::Wrap] {
+        for mode in [WindowMode::Window, WindowMode::Switcher, WindowMode::Single] {
+            for hints in [MenuHints::Always, MenuHints::Never] {
+                for jetty_mode in [true, false] {
+                    let what = format!("{style:?}, {mode:?}, {hints:?}, Jetty mode {jetty_mode}");
+                    let mut app = chrome_app(3, &name, |app| {
+                        app.settings.choose_tab_style(style);
+                        let settings = app.settings.get_mut();
+                        settings.workspaces.window_mode = mode;
+                        settings.menus.hints = hints;
+                        app.jetty_mode = jetty_mode;
+                        app.mirror.set_needs_you(3);
+                    });
+                    let picker = mode.switches();
+                    let out = step(&mut app, Vec::new());
+                    let idle = egui_galleys(&app, &out, picker, false);
+                    assert_eq!(idle, MARKER_GALLEYS, "{what}");
+
+                    step(&mut app, vec![Event::ModifiersChanged(Modifiers::CTRL)]);
+                    app.frame(FrameIn::idle().after(HINT_LIGHT_DELAY));
+                    let out = step(&mut app, Vec::new());
+                    let lit = jetty_mode && hints == MenuHints::Always;
+                    let held = egui_galleys(&app, &out, picker, lit);
+                    assert_eq!(held, MARKER_GALLEYS, "{what}, Ctrl held");
+                }
+            }
+        }
+    }
 }

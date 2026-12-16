@@ -130,3 +130,28 @@ pub(super) fn right_end(
     });
     picked
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::test_frame::HeadlessUi;
+
+    #[test]
+    fn a_hidden_overview_button_is_not_measured() {
+        let colors = crate::chrome::chrome_colors(&jetty_config::ColorScheme::default());
+        let kept = |shown| {
+            let overview = OverviewButton {
+                count: 3,
+                open: false,
+                shown,
+            };
+            let mut h = HeadlessUi::new(egui::vec2(800.0, 200.0));
+            h.frame(Vec::new(), |ui| {
+                right_end(ui, &WindowFacts::empty(), &colors, overview);
+            });
+            kept_text::len(&h.ctx)
+        };
+        assert_eq!(kept(true), 3, "the pill's label, Overview, the count");
+        assert_eq!(kept(false), 1, "the pill's label alone");
+    }
+}

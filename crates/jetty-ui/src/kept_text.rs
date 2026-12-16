@@ -196,6 +196,6 @@ pub(crate) fn paint_galley(
 
 /// How many texts are kept.
 #[cfg(test)]
-fn len(ctx: &Context) -> usize {
+pub(crate) fn len(ctx: &Context) -> usize {
     store(ctx).lock().len()
 }
