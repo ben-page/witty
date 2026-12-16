@@ -306,6 +306,26 @@ pub(super) fn quiet_sink() -> Arc<dyn ContextSink> {
     Arc::new(ChannelSink(unbounded().0))
 }
 
+/// A host around one [`Scripted`] provider, and the answers it sends.
+pub(super) fn scripted_host(
+    result: Result<Option<ContextFact>, ContextRetry>,
+) -> (Host, Receiver<ContextAnswer>) {
+    let (tx, rx) = unbounded();
+    let sink = Arc::new(ChannelSink(tx));
+    let host = Host::new(vec![provider(result)], sink, HostConfig::default());
+    (host, rx)
+}
+
+/// Locates terminal 1 in each of `folders`, in order, in one drain.
+pub(super) fn locate_in_one_drain(host: &mut Host, folders: &[&ContextFolder]) {
+    let mut jobs = Vec::new();
+    for &folder in folders {
+        let locate = Msg::Locate(ContextKey::Terminal(term(1)), folder.clone());
+        host.apply(locate, Instant::now(), &mut jobs);
+    }
+    host.resolve_all(jobs);
+}
+
 /// A host with one terminal located and resolved, its drain at `now`.
 pub(super) fn host_with_located_terminal(cfg: HostConfig, now: Instant) -> Host {
     let mut host = Host::new(vec![provider(Ok(Some(fact("a"))))], quiet_sink(), cfg);

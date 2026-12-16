@@ -1,14 +1,15 @@
 use super::support::{
-    ChannelSink, PROBE_DEADLINE, QUIET, Setup, WAIT, answer_for, ctx, fact, fast_poll, provider,
-    temp_file, term, touch,
+    ChannelSink, PROBE_DEADLINE, QUIET, Setup, WAIT, answer_for, ctx, fact, fast_poll,
+    locate_in_one_drain, scripted_host, temp_file, term, touch,
 };
-use crate::host::{Host, HostConfig, HostSpawner, Msg};
+use crate::host::{HostConfig, HostSpawner};
 use crate::test_support::given;
 use crossbeam_channel::{RecvTimeoutError, unbounded};
 use jetty_core::{ContextFolder, ContextKey, ContextSpawner, TerminalContext};
+use std::slice;
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 #[test]
 fn host_config_defaults_to_the_plan_values() {
@@ -102,17 +103,27 @@ fn a_logical_folder_that_leads_elsewhere_is_answered() {
 
 #[test]
 fn two_moves_in_one_drain_are_answered_for_the_last() {
-    let (tx, rx) = unbounded();
-    let providers = vec![provider(Ok(Some(fact("r"))))];
-    let mut host = Host::new(providers, Arc::new(ChannelSink(tx)), HostConfig::default());
+    let (mut host, sent) = scripted_host(Ok(Some(fact("r"))));
+    locate_in_one_drain(&mut host, &[&given("/f/a"), &given("/f/b")]);
     let t = ContextKey::Terminal(term(1));
-    let mut jobs = Vec::new();
-    for folder in ["/f/a", "/f/b"] {
-        host.apply(Msg::Locate(t, given(folder)), Instant::now(), &mut jobs);
-    }
-    host.resolve_all(jobs);
-    let sent: Vec<_> = rx.try_iter().collect();
+    let sent: Vec<_> = sent.try_iter().collect();
     assert_eq!(sent, [answer_for(t, "b", ctx("r"))]);
+}
+
+#[test]
+fn a_return_to_a_folder_in_one_drain_is_answered_again() {
+    let (mut host, sent) = scripted_host(Ok(Some(fact("r"))));
+    let (a, b) = (given("/f/a"), given("/f/b"));
+    let for_a = answer_for(ContextKey::Terminal(term(1)), "a", ctx("r"));
+    locate_in_one_drain(&mut host, &[&a]);
+    assert_eq!(sent.try_iter().collect::<Vec<_>>(), slice::from_ref(&for_a));
+
+    locate_in_one_drain(&mut host, &[&b, &a]);
+    assert_eq!(sent.try_iter().collect::<Vec<_>>(), [for_a]);
+
+    // Nothing is owed now: the same folder asked for again gets nothing.
+    locate_in_one_drain(&mut host, &[&a]);
+    assert_eq!(sent.try_iter().collect::<Vec<_>>(), []);
 }
 
 #[test]

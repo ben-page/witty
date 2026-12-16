@@ -208,7 +208,7 @@ pub trait ContextProvider: Send {
     /// - `Ok(Some(fact))`: the folder has this context.
     /// - `Ok(None)`: the provider looked and the folder has none (not a repository, gone, not absolute).
     /// - `Err(retry)`: the provider could not tell (its tool failed, timed out or is backing off). The host asks
-    ///   again after `retry.after`; until then what it last sent for this folder stands.
+    ///   again after `retry.after`; [`ContextService::locate`] says what a terminal is sent meanwhile.
     ///
     /// Called only on the context host's thread. It never panics on any input. A provider blocks only within
     /// bounds: its child process has a timeout, and its spawn and every filesystem call it makes have a deadline,
@@ -244,15 +244,24 @@ pub trait ContextSink: Send + Sync {
 pub trait ContextService: Send {
     /// Looks up the context of `folder`, whose paths are absolute, for `key`.
     ///
-    /// A probe gets one answer; an unknown lookup is answered with the empty context. A terminal gets an answer when
-    /// its context or its folder (either path) is not the one last answered, so a move to a folder with an equal
-    /// context is answered too. While the lookup is unknown, a terminal that moved gets the empty context once, and
-    /// one never answered gets nothing. A terminal's later requests replace its earlier ones: of several folders
-    /// asked for in a row, only the last is sure of an answer.
+    /// A probe gets one answer, the empty context if its lookup is unknown.
+    ///
+    /// For a terminal, a first request, or one whose folder (either path) is not the one last asked for, owes an
+    /// answer for that folder. It is sent even if it equals the last answer, so a move to a folder with an equal
+    /// context is answered, and so is a move away and back. A later request replaces an earlier one: of several
+    /// folders asked for in a row, only the last is sure of an answer. Once it is answered, a repeated request is like
+    /// a [`refresh`](Self::refresh): only a changed context is sent.
+    ///
+    /// While a terminal's lookup is unknown:
+    ///
+    /// - never answered: nothing is sent, and the answer stays owed until the lookup is known;
+    /// - last answered for the same place (equal logical paths, and canonical paths that are equal or not both known):
+    ///   that context stands, and an owed answer carries it;
+    /// - last answered for another place: the empty context is sent, once.
     fn locate(&self, key: ContextKey, folder: ContextFolder);
 
-    /// Looks the terminal's last located folder up again, as its context may have changed. An equal context gets no
-    /// answer.
+    /// Looks the terminal's last located folder up again, as its context may have changed. An equal context is
+    /// not sent again, unless an answer is still owed.
     fn refresh(&self, terminal: TerminalId);
 
     /// Drops everything held for a closed terminal: no later answer is computed for it.

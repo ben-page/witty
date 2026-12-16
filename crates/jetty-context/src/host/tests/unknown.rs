@@ -1,13 +1,15 @@
 use super::support::{
-    ChannelSink, SOON, Setup, answer_for, ctx, fact, fast_poll, provider, quiet_sink, retry,
-    temp_file, term, touch,
+    ChannelSink, SOON, Setup, answer_for, ctx, fact, fast_poll, locate_in_one_drain, provider,
+    quiet_sink, retry, scripted_host, temp_file, term, touch,
 };
-use crate::host::{Host, HostConfig, Resolved};
-use crate::test_support::given;
+use crate::host::{Host, HostConfig, Job, Resolved};
+use crate::test_support::{given, resolved};
 use crossbeam_channel::{TryRecvError, unbounded};
 use jetty_core::{
-    ContextFact, ContextFolder, ContextKey, ContextProvider, ContextRetry, TerminalContext,
+    ContextAnswer, ContextFact, ContextFolder, ContextKey, ContextProvider, ContextRetry,
+    TerminalContext,
 };
+use std::slice;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -125,6 +127,73 @@ fn an_unknown_folder_after_an_empty_context_is_still_answered() {
         assert_eq!(rig.call(), "/f/b");
     }
     assert_eq!(rig.sent.try_recv(), Err(TryRecvError::Empty));
+}
+
+#[test]
+fn an_unknown_return_in_one_drain_gets_the_last_context_again() {
+    let (mut host, sent) = scripted_host(Ok(Some(fact("r"))));
+    let (a, b) = (given("/f/a"), given("/f/b"));
+    let for_a = answer_for(ContextKey::Terminal(term(1)), "a", ctx("r"));
+    locate_in_one_drain(&mut host, &[&a]);
+    assert_eq!(sent.try_iter().collect::<Vec<_>>(), slice::from_ref(&for_a));
+
+    host.providers = vec![provider(Err(retry(1)))];
+    locate_in_one_drain(&mut host, &[&b, &a]);
+    assert_eq!(sent.try_iter().collect::<Vec<_>>(), [for_a]);
+
+    // The retry finds the same context: nothing more is sent.
+    host.providers = vec![provider(Ok(Some(fact("r"))))];
+    let at = host.terminals[&term(1)].retry_at.expect("a retry is owed");
+    let mut jobs = Vec::new();
+    host.take_due(at, &mut jobs);
+    assert!(jobs == [Job::Terminal(term(1))]);
+    host.resolve_all(jobs);
+    assert_eq!(sent.try_iter().collect::<Vec<_>>(), []);
+}
+
+#[test]
+fn an_unknown_folder_keeps_its_context_while_a_canonical_path_is_not_known() {
+    let (mut host, sent) = scripted_host(Ok(Some(fact("r"))));
+    locate_in_one_drain(&mut host, &[&given("/f/a")]);
+    assert_eq!(sent.try_iter().count(), 1);
+    let watch = vec!["/r/r/.git/HEAD".to_owned()];
+    host.terminals
+        .get_mut(&term(1))
+        .unwrap()
+        .watch
+        .clone_from(&watch);
+
+    // The canonical path is learnt, then not known again.
+    host.providers = vec![provider(Err(retry(1)))];
+    let key = ContextKey::Terminal(term(1));
+    for folder in [resolved("/f/a", "/x"), given("/f/a")] {
+        locate_in_one_drain(&mut host, &[&folder]);
+        let ctx = ctx("r");
+        assert_eq!(
+            sent.try_iter().collect::<Vec<_>>(),
+            [ContextAnswer { key, folder, ctx }]
+        );
+    }
+    assert_eq!(host.terminals[&term(1)].watch, watch);
+}
+
+#[test]
+fn an_unknown_folder_that_leads_elsewhere_is_cleared() {
+    let (mut host, sent) = scripted_host(Ok(Some(fact("r"))));
+    locate_in_one_drain(&mut host, &[&resolved("/f/a", "/x")]);
+    assert_eq!(sent.try_iter().count(), 1);
+    host.terminals.get_mut(&term(1)).unwrap().watch = vec!["/r/r/.git/HEAD".to_owned()];
+
+    host.providers = vec![provider(Err(retry(1)))];
+    let folder = resolved("/f/a", "/y");
+    locate_in_one_drain(&mut host, &[&folder]);
+    let key = ContextKey::Terminal(term(1));
+    let ctx = TerminalContext::default();
+    assert_eq!(
+        sent.try_iter().collect::<Vec<_>>(),
+        [ContextAnswer { key, folder, ctx }]
+    );
+    assert_eq!(host.terminals[&term(1)].watch, Vec::<String>::new());
 }
 
 #[test]

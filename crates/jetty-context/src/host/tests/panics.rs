@@ -1,5 +1,6 @@
 use super::support::{
-    ChannelSink, PanicOnNthSink, SOON, Setup, answer_for, ctx, fast_poll, logged, quiet_sink, term,
+    ChannelSink, PanicOnNthSink, SOON, Setup, answer_for, ctx, fact, fast_poll,
+    locate_in_one_drain, logged, panic_logs, provider, quiet_sink, term,
 };
 use crate::host::{Host, HostConfig, Msg};
 use crate::test_support::given;
@@ -7,6 +8,8 @@ use crossbeam_channel::unbounded;
 use jetty_core::{
     ContextFact, ContextFolder, ContextKey, ContextProvider, ContextRetry, TerminalContext,
 };
+use std::slice;
+use std::sync::Arc;
 use std::sync::atomic::AtomicUsize;
 use std::time::Duration;
 
@@ -103,6 +106,29 @@ fn a_lost_answer_after_a_cd_keeps_the_record_of_the_last_one() {
         rig.whole_answer(),
         answer_for(t, "b", TerminalContext::default())
     );
+}
+
+#[test]
+fn a_lost_answer_stays_owed() {
+    let _panics = panic_logs();
+    let (tx, sent) = unbounded();
+    let sink = PanicOnNthSink {
+        inner: ChannelSink(tx),
+        panic_on: 2,
+        calls: AtomicUsize::new(0),
+    };
+    let providers = vec![provider(Ok(Some(fact("r"))))];
+    let mut host = Host::new(providers, Arc::new(sink), HostConfig::default());
+    let (a, b) = (given("/f/a"), given("/f/b"));
+    let for_a = answer_for(ContextKey::Terminal(term(1)), "a", ctx("r"));
+    locate_in_one_drain(&mut host, &[&a]);
+    assert_eq!(sent.try_iter().collect::<Vec<_>>(), slice::from_ref(&for_a));
+
+    // Away and back: the answer owed is lost. The next lookup sends it, though it equals the last one taken.
+    locate_in_one_drain(&mut host, &[&b, &a]);
+    assert_eq!(sent.try_iter().collect::<Vec<_>>(), []);
+    locate_in_one_drain(&mut host, &[&a]);
+    assert_eq!(sent.try_iter().collect::<Vec<_>>(), [for_a]);
 }
 
 /// A provider that panics with `text` in `resolve`, or in `id` when `in_id` is set.

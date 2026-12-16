@@ -6,15 +6,16 @@
 //! resolving, resolves each distinct folder once per drain, holds a terminal's
 //! refreshes to one per [`HostConfig::refresh_min`], and polls the files its
 //! providers watch every [`HostConfig::watch_poll`]. An answer names the folder
-//! it is for, as the request gave it. A terminal gets one when its context or its
-//! folder is not the one last sent, so a move inside a repository is answered
-//! though the context is equal, and a refresh that finds nothing new is not. A
-//! lookup a provider could not answer is retried by the host itself; it sends
-//! nothing unless the terminal has moved since its last answer, which clears the
-//! old context once. Providers run one at a time, so at most one `git` child is
-//! ever alive (`MAX_GIT_CHILDREN`). Each check of a watched file has a deadline
-//! ([`HostConfig::probe_timeout`]); a file that does not answer in time is
-//! skipped for that poll.
+//! it is for, as the request gave it. A request for another folder than the one
+//! last asked for owes the terminal an answer, sent even if it equals the last one
+//! (a move inside a repository, or away and back); with none owed, only a changed
+//! context is sent. A lookup a provider could not answer is retried by the host
+//! itself. Until it is known, a terminal never answered still gets nothing, one
+//! last answered for the same place keeps that context, and any other has its old
+//! context cleared, once. Providers run one at a time, so at most one `git`
+//! child is ever alive (`MAX_GIT_CHILDREN`). Each check of a watched file has a
+//! deadline ([`HostConfig::probe_timeout`]); a file that does not answer in time
+//! is skipped for that poll.
 
 use std::collections::HashMap;
 use std::fs;
@@ -274,6 +275,9 @@ struct Tracked {
     folder: ContextFolder,
     /// The last answer the sink took for it; `None` until the first. A lost send does not change it.
     sent: Option<ContextAnswer>,
+    /// `folder` was asked for, in place of another or as the first, and the sink has taken no answer since. While
+    /// this is false, `sent` is an answer for `folder`.
+    owed: bool,
     /// When its last resolve started.
     last_resolve: Option<Instant>,
     /// A coalesced refresh waiting for its interval to end.
@@ -396,11 +400,13 @@ impl Host {
                 let tracked = self.terminals.entry(t).or_insert_with(|| Tracked {
                     folder: folder.clone(),
                     sent: None,
+                    owed: true,
                     last_resolve: None,
                     due: None,
                     retry_at: None,
                     watch: Vec::new(),
                 });
+                tracked.owed |= tracked.folder != folder;
                 tracked.folder = folder;
                 tracked.due = None;
                 tracked.retry_at = None;
@@ -481,13 +487,18 @@ impl Host {
     }
 
     /// Resolves every owed job, each distinct folder once, and sends the answers, each naming its folder. A
-    /// terminal is sent its context unless its last answer holds the same one for the same folder.
+    /// terminal is sent its context when an answer is owed or the context is not the last one sent.
     ///
-    /// A terminal whose lookup is unknown is resolved again after the retry time. In the folder of its last answer
-    /// it gets nothing: it keeps that context and its watches. In another folder (after a `cd`) that answer is
-    /// stale, so its watches are dropped and the empty context is sent, once, even if the last one was empty too.
-    /// One never answered gets nothing: a first answer says where a terminal started, and an empty one would make
-    /// the real one look like a move. A probe's unknown is answered with the empty context.
+    /// A terminal whose lookup is unknown is resolved again after the retry time. Until then:
+    ///
+    /// - Never answered, it gets nothing and is still owed: a first answer says where a terminal started, and an
+    ///   empty one would make the real one look like a move.
+    /// - Last answered for the same place ([`same_place`]), its context stands and it keeps its watches. That context
+    ///   is sent again, for the folder now asked for, only when an answer is owed.
+    /// - Last answered for another place (after a `cd`), its context is stale: its watches are dropped and the empty
+    ///   context is sent, once, even if the last one was empty too.
+    ///
+    /// A probe's unknown is answered with the empty context.
     fn resolve_all(&mut self, jobs: Vec<Job>) {
         let mut done: HashMap<ContextFolder, (Instant, Resolved)> = HashMap::new();
         for job in jobs {
@@ -520,7 +531,9 @@ impl Host {
                         Resolved::Unknown(at) => {
                             tracked.retry_at = at;
                             match &tracked.sent {
-                                Some(sent) if sent.folder == folder => continue,
+                                Some(sent) if same_place(&sent.folder, &folder) => {
+                                    (sent.ctx.clone(), tracked.watch.clone())
+                                }
                                 Some(_) => (TerminalContext::default(), Vec::new()),
                                 None => {
                                     tracked.watch.clear();
@@ -544,9 +557,11 @@ impl Host {
                     }
                     let key = ContextKey::Terminal(t);
                     let answer = ContextAnswer { key, folder, ctx };
+                    let news = tracked.owed || tracked.sent.as_ref() != Some(&answer);
                     // A lost send is not recorded, so the next resolve sends again.
-                    if tracked.sent.as_ref() != Some(&answer) && send(&*self.sink, answer.clone()) {
+                    if news && send(&*self.sink, answer.clone()) {
                         tracked.sent = Some(answer);
+                        tracked.owed = false;
                     }
                 }
             }
@@ -619,6 +634,12 @@ enum Resolved {
     Known(TerminalContext, Vec<String>),
     /// At least one provider could not tell; ask again then (never sooner than `refresh_min` after now).
     Unknown(Option<Instant>),
+}
+
+/// Whether `a` and `b` are one place as far as is known: equal logical paths, and canonical paths that are equal or
+/// not both known. Learning the canonical path of a folder is then not a move.
+fn same_place(a: &ContextFolder, b: &ContextFolder) -> bool {
+    a.is_covered_by(b) || b.is_covered_by(a)
 }
 
 /// Adds `job` unless it is already owed.
