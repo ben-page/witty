@@ -35,7 +35,9 @@ pub(super) fn rows(ui: &mut Ui, rect: Rect, s: &OverviewState, c: &ChromeColors)
     let height = list.height();
     let mut area = egui::ScrollArea::vertical()
         .id_salt("jetty-overview-rows")
-        .auto_shrink([false, false]);
+        .auto_shrink([false, false])
+        // Never higher than `rect`, however short the window leaves it.
+        .min_scrolled_height(0.0);
     if let Some(offset) = list.scroll_to(rect.height()) {
         area = area.vertical_scroll_offset(offset);
     }

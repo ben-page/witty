@@ -6,7 +6,7 @@ use egui::Event;
 use jetty_protocol::StatusView;
 
 use super::super::overview_tests::{jetty_view, overview_term};
-use super::super::test_support::{term, text};
+use super::super::test_support::{button, term, text};
 use super::*;
 use crate::chrome::chrome_colors;
 
@@ -175,7 +175,7 @@ fn the_show_menus_chosen_filter_reads() {
     for name in SCHEMES {
         let mut app = overview_in(name, GroupBy::Workspace);
         let out = app.frame(FrameIn::idle().after(0.1));
-        let at = button(&out, "Show: All ▾").center();
+        let at = button(&out, "Show: All").center();
         app.frame(FrameIn::new(vec![Event::PointerMoved(at), primary(at, true)]).after(0.1));
         app.frame(FrameIn::new(vec![primary(at, false)]).after(0.1));
         // Off the menu, and past its fade in.

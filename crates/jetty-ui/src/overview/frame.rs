@@ -11,12 +11,10 @@ use egui::{Color32, CornerRadius, Id, Order, Rect, Sense, Shadow, pos2};
 use super::feedback::{Backdrop, Feedback};
 use super::overlay::{KeyboardAt, OverviewState};
 use super::preview;
-use super::{row_menu, rows, toolbar};
+use super::{row_menu, rows, toolbar, toolbar_layout};
 use crate::chrome::ChromeColors;
 use crate::ime::Preedit;
 
-/// Height of the toolbar's row, in points.
-const TOOLBAR_H: f32 = 32.0;
 /// Height of the footer's row under the list, in points.
 const FOOTER_H: f32 = 36.0;
 /// Height of the preview's heading, in points.
@@ -77,9 +75,10 @@ fn list_width(inner: f32) -> f32 {
 /// The overlay's layout. With a workspace: a scrim over the whole `window`
 /// and the sheet centred in it, inset by [`sheet_margin`] on each axis (80%
 /// of the window, less in a tiny one). Without: no scrim, and the sheet is the
-/// `pane_area`. Inside the sheet the toolbar runs across the top; the list
-/// takes the left (see [`list_width`]) with the footer under it, and the
-/// preview's heading and grid the rest, full height below the toolbar.
+/// `pane_area`. Inside the sheet the toolbar runs across the top, as high as
+/// its width needs ([`toolbar_layout::height`]); the list takes the left (see
+/// [`list_width`]) with the footer under it, and the preview's heading and
+/// grid the rest, full height below the toolbar.
 pub(crate) fn layout(window: Rect, pane_area: Rect, has_workspace: bool) -> OverlayRects {
     let (scrim, sheet) = if has_workspace {
         let sheet = window.shrink2(egui::vec2(
@@ -95,7 +94,10 @@ pub(crate) fn layout(window: Rect, pane_area: Rect, has_workspace: bool) -> Over
     let below = |y: f32| y.min(inner.bottom()).max(inner.top());
     let toolbar = Rect::from_min_max(
         inner.min,
-        pos2(inner.right(), below(inner.top() + TOOLBAR_H)),
+        pos2(
+            inner.right(),
+            below(inner.top() + toolbar_layout::height(inner.width())),
+        ),
     );
     let top = below(toolbar.bottom() + GAP);
     let list_right = right_of(inner.left() + list_width(inner.width()));
@@ -249,6 +251,23 @@ mod tests {
         let at = |w: f32, h: f32| layout(window(w, h), panes(w, h), true).sheet.size();
         assert!(at(640.0, 500.0).x >= at(639.0, 500.0).x);
         assert!(at(800.0, 420.0).y >= at(800.0, 419.0).y);
+    }
+
+    #[test]
+    fn every_part_is_in_the_sheet_at_every_size() {
+        for w in 240..=1400_u16 {
+            for h in (160..=900_u16).step_by(20) {
+                let (w, h) = (f32::from(w), f32::from(h));
+                for has_workspace in [true, false] {
+                    let r = layout(window(w, h), panes(w, h), has_workspace);
+                    for part in [r.toolbar, r.list, r.footer, r.title, r.preview] {
+                        let (size, sheet) = (part.size(), r.sheet.expand(0.01));
+                        assert!(size.x >= 0.0 && size.y >= 0.0, "{w}x{h}: {part:?}");
+                        assert!(sheet.contains_rect(part), "{w}x{h}: {part:?}");
+                    }
+                }
+            }
+        }
     }
 
     #[test]

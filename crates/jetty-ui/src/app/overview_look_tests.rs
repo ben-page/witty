@@ -17,14 +17,14 @@ use super::empty_window::EmptyWindow;
 use super::overview_tests::{
     move_keyboard, row_center, with_overview, with_preview, with_two_cards,
 };
-use super::test_support::{AREA, FrameIn, button, callback_rects, shapes, window};
+use super::test_support::{AREA, FrameIn, callback_rects, shapes};
 use crate::chrome::{MIN_CONTRAST, contrast32};
 use crate::overview::preview::PREVIEW_PAD;
 use crate::overview::{GroupBy, KeyboardAt, Row, frame};
 use crate::test_events::{press, primary};
 
 /// `app` in the chrome's style, as a window is.
-fn styled(app: ClientApp) -> ClientApp {
+pub(super) fn styled(app: ClientApp) -> ClientApp {
     crate::chrome::apply_style(&app.ctx, &app.chrome);
     app
 }
@@ -336,23 +336,6 @@ fn group_by_leaves_the_keys_to_the_overview() {
         app.frame(FrameIn::new(vec![press(egui::Key::Tab)]).after(0.1));
         assert_eq!(focus(&app), held, "after Tab");
     }
-}
-
-#[test]
-fn group_by_takes_little_more_room_in_a_narrow_toolbar() {
-    // In a window 800 points wide the Show menu already reaches over the
-    // Close button (#182). The segmented control's trough may add 4 points.
-    const BEFORE: f32 = 6.8;
-    let mut app = styled(with_overview());
-    let screen = window(800.0, 800.0);
-    app.overview
-        .as_mut()
-        .expect("open")
-        .set_group(GroupBy::Workspace);
-    app.frame(FrameIn::idle().screen(screen));
-    let out = app.frame(FrameIn::idle().screen(screen));
-    let over = button(&out, "Show: All ▾").right() - button(&out, "Close").left();
-    assert!(over <= BEFORE + 4.0 + 0.1, "{over} points over");
 }
 
 mod crash_notice;

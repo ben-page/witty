@@ -19,7 +19,8 @@
 //! grouping and folds), `preview_state` (the preview, the screen it shows and
 //! the keys typed into it, with its child `grid`, the part of the screen that
 //! fits), `menu_state` (the row menu) and `paste_pin` (where a requested
-//! paste goes, while it may arrive). `frame`, `toolbar`, `rows` (with its
+//! paste goes, while it may arrive). `toolbar_layout` places the toolbar's
+//! controls for the width it has. `frame`, `toolbar`, `rows` (with its
 //! child `paint`, one row's painting, and `card`, the workspace grouping's
 //! cards), `row_menu` and `preview` draw it, from the text `row_text` builds,
 //! and return what the pointer did (`feedback`), which the state applies
@@ -63,6 +64,7 @@ mod rows;
 #[cfg(test)]
 mod tests;
 mod toolbar;
+pub(crate) mod toolbar_layout;
 
 #[cfg(test)]
 pub use actions::{Outcome, RowAction, outcome, quit_all_text, row_actions};

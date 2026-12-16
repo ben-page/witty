@@ -295,9 +295,9 @@ fn filter_name(f: StateFilter) -> &'static str {
     }
 }
 
-/// The Show menu button's label for `filter`.
+/// The Show menu button's words for `filter` (the button draws its arrow).
 pub(super) fn show_label(filter: StateFilter) -> String {
-    format!("Show: {} \u{25be}", filter_name(filter))
+    format!("Show: {}", filter_name(filter))
 }
 
 /// The Show menu's entries: each choice's name with how many terminals it

@@ -1,9 +1,11 @@
 //! The toolbar, its search box and Show menu, and the footer: drawn from the
 //! overlay state, returning what the pointer did.
 
+use egui::accesskit::Role;
 use egui::text::{CCursor, TextFormat};
 use egui::{
-    Align, Align2, CornerRadius, Layout, Rect, Sense, Stroke, StrokeKind, Ui, UiBuilder, pos2, vec2,
+    Align, Align2, Button, CornerRadius, Layout, Rect, Sense, Stroke, StrokeKind, Ui, UiBuilder,
+    pos2, vec2,
 };
 
 use super::feedback::ToolbarFeedback;
@@ -12,6 +14,7 @@ use super::overlay_types::{SHOW_FILTERS, ToolbarItem};
 use super::row_text::ROW_H;
 use super::row_types::{GroupBy, StateFilter};
 use super::rows::{ICON_W, paint_marker};
+use super::toolbar_layout::{self, SHOW_W};
 use crate::chrome::ChromeColors;
 use crate::chrome::segmented::segmented;
 use crate::field_text;
@@ -20,8 +23,10 @@ use crate::status::marker;
 
 /// The search box's height, in points.
 const SEARCH_H: f32 = 28.0;
-/// The search box's width range, in points.
-const SEARCH_W: (f32, f32) = (160.0, 300.0);
+/// The Clear all button's height in the chrome's style, in points.
+const CLEAR_H: f32 = 26.0;
+/// What the grouping's control is called.
+const GROUP_BY: &str = "Group by";
 
 /// The keyboard's outline around the toolbar item it is on.
 fn focus_outline(ui: &Ui, r: Rect, radius: u8) {
@@ -33,11 +38,18 @@ fn focus_outline(ui: &Ui, r: Rect, radius: u8) {
     );
 }
 
-/// The toolbar in `rect`: the search box, Group by, Show (the workspace
-/// view only) and a Close button at the right (the mouse's way out of a
-/// window that shows only the Overview). The input method's `preedit` shows
-/// in the search box. Returns what the pointer did, and where the box's
-/// caret is while the keys are in it.
+/// Draws `add` in `part` of the toolbar, centred on its row, from its left or
+/// its right end as `layout` goes.
+fn in_part<R>(ui: &mut Ui, part: Rect, layout: Layout, add: impl FnOnce(&mut Ui) -> R) -> R {
+    let builder = UiBuilder::new().max_rect(part).layout(layout);
+    ui.scope_builder(builder, add).inner
+}
+
+/// The toolbar in `rect`, each control where [`toolbar_layout`] puts it: the
+/// search box, Group by, Show (the workspace view only) and a Close button
+/// (the mouse's way out of a window that shows only the Overview). The input
+/// method's `preedit` shows in the search box. Returns what the pointer did,
+/// and where the box's caret is while the keys are in it.
 pub(super) fn toolbar(
     ui: &mut Ui,
     rect: Rect,
@@ -46,38 +58,37 @@ pub(super) fn toolbar(
     preedit: Option<&Preedit>,
 ) -> ToolbarFeedback {
     let mut clicks = ToolbarFeedback::default();
-    let keyboard_item = (s.keyboard() == KeyboardAt::Toolbar).then_some(s.toolbar_item());
-    let builder = UiBuilder::new()
-        .max_rect(rect)
-        .layout(Layout::right_to_left(Align::Center));
-    ui.scope_builder(builder, |ui| {
-        // The Close button first; the rest fills what is left of it, so it
-        // cannot push the button out of view.
-        clicks.close = ui
-            .button("Close")
+    let keyboard_is_on = |item| s.keyboard() == KeyboardAt::Toolbar && s.toolbar_item() == item;
+    let parts = toolbar_layout::parts(rect);
+    let from_left = Layout::left_to_right(Align::Center);
+    let from_right = Layout::right_to_left(Align::Center);
+    clicks.close = in_part(ui, parts.close, from_right, |ui| {
+        ui.button("Close")
             .on_hover_text("Close the Overview")
-            .clicked();
-        ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
-            ui.spacing_mut().item_spacing.x = 4.0;
-            let w = (ui.available_width() * 0.4).clamp(SEARCH_W.0, SEARCH_W.1);
-            let has_keyboard = keyboard_item == Some(ToolbarItem::Search);
-            (clicks.search, clicks.caret) = search_box(ui, s, w, has_keyboard, c, preedit);
-            ui.add_space(20.0);
-            ui.colored_label(c.dim, "Group by");
-            ui.add_space(4.0);
-            clicks.group = group_by(ui, s, keyboard_item == Some(ToolbarItem::GroupBy), c);
-            if s.list().options().group == GroupBy::Workspace {
-                ui.add_space(20.0);
-                show_menu(
-                    ui,
-                    s,
-                    keyboard_item == Some(ToolbarItem::Show),
-                    c,
-                    &mut clicks,
-                );
-            }
-        });
+            .clicked()
     });
+    (clicks.search, clicks.caret) = in_part(ui, parts.search, from_left, |ui| {
+        let has_keyboard = keyboard_is_on(ToolbarItem::Search);
+        search_box(ui, s, parts.search.width(), has_keyboard, c, preedit)
+    });
+    if let Some(label) = parts.label {
+        in_part(ui, label, from_left, |ui| ui.colored_label(c.dim, GROUP_BY));
+    }
+    clicks.group = in_part(ui, parts.group, from_left, |ui| {
+        if parts.label.is_none() {
+            // The words are not drawn: the control's node says them.
+            ui.ctx().accesskit_node_builder(ui.unique_id(), |node| {
+                node.set_role(Role::Group);
+                node.set_label(GROUP_BY);
+            });
+        }
+        group_by(ui, s, keyboard_is_on(ToolbarItem::GroupBy), c)
+    });
+    if s.list().options().group == GroupBy::Workspace {
+        in_part(ui, parts.show, from_left, |ui| {
+            show_menu(ui, s, keyboard_is_on(ToolbarItem::Show), c, &mut clicks);
+        });
+    }
     clicks
 }
 
@@ -181,7 +192,12 @@ fn show_menu(
     clicks: &mut ToolbarFeedback,
 ) {
     let styles = crate::chrome::menu_styles(ui.ctx(), c);
-    let (resp, _) = egui::containers::menu::MenuButton::new(s.list().show_label())
+    // As wide as its longest label, the arrow at its right end: its words
+    // stay put as the filter changes.
+    let button = Button::new(s.list().show_label())
+        .right_text("\u{25be}")
+        .min_size(vec2(SHOW_W, 0.0));
+    let (resp, _) = egui::containers::menu::MenuButton::from_button(button)
         .config(styles.config())
         .ui(ui, |ui| {
             ui.set_min_width(180.0);
@@ -228,9 +244,10 @@ fn show_menu(
 
 /// The footer in `rect`: Clear all at the left when some terminal is
 /// Done, Failed or New output. The row is there either way, so the list
-/// never moves when it comes or goes. Returns whether it was clicked.
+/// never moves when it comes or goes. In a window too short for the button it
+/// is not drawn. Returns whether it was clicked.
 pub(super) fn footer(ui: &mut Ui, rect: Rect, s: &OverviewState) -> bool {
-    if !s.clearable() {
+    if !s.clearable() || rect.height() < CLEAR_H {
         return false;
     }
     let mut clear = false;

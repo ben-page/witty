@@ -82,8 +82,8 @@
 //! `ime_tests`, `ime_field_tests`, `ime_preview_tests`, `activity_tests`,
 //! `links_tests`, `tab_id_tests`, `paste_tests`, `end_workspace_tests`,
 //! `key_tag_tests`, `key_text_tests`, `keypad_tests`, `overview_tests`,
-//! `overview_look_tests`, `preview_typing_tests`, `hints_tests`,
-//! `grid_limit_tests` (what size a pane asks for),
+//! `overview_look_tests`, `overview_toolbar_tests`, `preview_typing_tests`,
+//! `hints_tests`, `grid_limit_tests` (what size a pane asks for),
 //! `system_fonts_tests`, `tab_bar_tests`, `switcher_tests` (where the
 //! workspace switcher's list opens), and `test_gpu` (a headless render state for the
 //! window's frames) with `gpu_tests` (what the frame's end gives back),
@@ -150,6 +150,8 @@ mod overview;
 mod overview_look_tests;
 #[cfg(test)]
 mod overview_tests;
+#[cfg(test)]
+mod overview_toolbar_tests;
 mod pace;
 mod panes;
 mod paste_check;
