@@ -1,6 +1,6 @@
 # 0030. The terminal child's environment is defined in one function
 
-- Status: Accepted; superseded in part by 0045 (session variables on `Attach`); revised 2026-12-10 (#304)
+- Status: Accepted; superseded in part by 0045 (session variables on `Attach`); revised 2026-12-10 (#304); revised 2026-12-15 (#647)
 - Date: 2026-12-10
 - Deciders: owner, Claude session
 
@@ -51,7 +51,10 @@ user configuration the program documents (a config file or folder, not a descrip
 
 **Folder.** `cwd: None` starts in `jetty_platform::home_dir()`, passed explicitly; with no home, `portable-pty`'s own
 fallback applies. A `Some` folder that is missing or not a directory is `PtyError::NotAFolder`, returned before the
-PTY is opened, so the server's retry without a folder (`router/launch.rs`) runs.
+PTY is opened. The server (`router/terminals.rs`) then tries again without a folder, except for a terminal reopened
+from Recently closed or restored: its command or agent session belongs to that folder, so its start fails, with no
+fallback shell tried, and its session goes to Recently closed (ADR-0034). `Model::must_start_in_its_folder` is the one
+place that decides which terminals those are.
 
 ## Consequences
 - `portable-pty` always sets `SHELL` (the builder's `$SHELL` if executable, else the passwd shell) after the
@@ -63,6 +66,9 @@ PTY is opened, so the server's retry without a folder (`router/launch.rs`) runs.
 
 ## Revisions
 
+- 2026-12-15 (#647): Decision, "Folder", replaced: "returned before the PTY is opened, so the server's retry without a
+  folder (`router/launch.rs`) runs." Why: a session reopened or restored while its folder was missing started in the
+  home folder, which used up its record and put its command and agent session in the wrong folder.
 - 2026-12-10 (#304): added, in Decision, to the "Session variables pass through as the server has them" bullet, the
   sentences from "Amended 2026-12-10 (#304)" to its end. Why: the deferred wire change was made so that the tray
   helper takes the bus address of the window that starts it; shells still take the server's (#294).

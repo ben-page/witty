@@ -45,12 +45,14 @@ gone (Zellij holds commands behind "Press ENTER to run"; tmux-resurrect runs onl
 - **Restore.** On start, the server restores whatever the file holds. The file holds workspaces only when the last
   server ended without Quit and End Everything and with workspaces open: a crash, `SIGKILL`, a reboot, a logout or a
   restart for an upgrade. Each workspace comes back **detached**, the most recently used last, so a plain `jetty`
-  reattaches it first; every terminal starts as the shell in its saved folder (the server's folder if that is gone),
-  with its profile's name and saved title. The Overview lists them like any detached workspace. When
-  neither the shell nor a fallback shell can be started, the terminal is left out of its workspace (a workspace with no
-  tab left does not come back) and its session goes to Recently closed (#647): its folder, title, profile and agent
-  session, and the command it would have held. An agent's resume command is not recorded, since the agent session is,
-  nor a profile's launch command, since the profile starts it again.
+  reattaches it first; every terminal starts as the shell in its saved folder, and never in
+  another, with its profile's name and saved title. The Overview lists them like any detached workspace. When the
+  folder is missing (a network drive not mounted yet), or neither the shell nor a fallback shell can be started, the
+  terminal is left out of its workspace (a workspace with no tab left does not come back) and its session goes to
+  Recently closed (#647): its folder, title, profile and agent session, and the command it would have held. An agent's
+  resume command is not recorded, since the agent session is, nor a profile's launch command, since the profile starts
+  it again. Cost: a login before a drive is mounted loses those terminals' places in the layout, though not their
+  sessions (the newest 50).
 - **Nothing runs on its own.** A terminal that ran something other than a plain shell holds one command: a command
   still held from before; else the agent's resume command from its adapter (the optional `AgentAdapter::resume_command`,
   reached through `AgentService::resume_command`; Claude Code: `claude --resume=<id>`, only for a safe id); else the trusted command its shell was running; else the command it was launched
@@ -104,6 +106,10 @@ gone (Zellij holds commands behind "Press ENTER to run"; tmux-resurrect runs onl
 - Every `ServerConfig` names a `LayoutStore`; tests and tools that need none use `NoLayouts`.
 
 ## Revisions
+- 2026-12-15 (#647). Decision, "Restore", replaced: "every terminal starts as the shell in its saved folder (the
+  server's folder if that is gone)," and "When neither the shell nor a fallback shell can be started, the terminal is
+  left out". Why: the text named a folder the code never used (it was the home folder), and a command or an agent
+  session offered in another folder than its own does the wrong thing there.
 - 2026-12-15 (#647). Decision, "When it is saved", replaced: "or in the same router turn when a terminal is started or
   taken over or a held command is run or dismissed, it builds" and "is taken over in its place, not in "Recovered", and
   a command already answered is not offered again; both are rare next to". "Restore", added: the sentences on a terminal
