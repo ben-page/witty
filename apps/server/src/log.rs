@@ -1,4 +1,5 @@
-//! The server's log: where a foreground run logs, the size-capped log of a daemonized run and its rotation, and the
+//! The foreground run's command line ([`parse_foreground`]): where it logs, what it says of the keeper ([`KeeperArg`])
+//! and whether it takes over. And the server's log: the size-capped log of a daemonized run and its rotation, and the
 //! tracing setup (`JETTY_LOG`, the latency split trace's target).
 
 use std::fs::{File, OpenOptions};
