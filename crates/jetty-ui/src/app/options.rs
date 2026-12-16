@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use jetty_config::{Action, Settings};
 use jetty_core::{ClientState, ClientStateStore};
-use jetty_platform::{Compositing, Desktop};
+use jetty_platform::{Compositing, Desktop, MountTable};
 use jetty_preview::FileReader;
 use jetty_protocol::{AttachTo, CapError, ClientEnv, LaunchSpec, OverviewRequest};
 
@@ -124,6 +124,9 @@ pub struct AppOptions {
     pub editor_env: EditorVars,
     /// Checks and sniffs a link's file (on the window's link worker, never the UI thread).
     pub files: Arc<dyn FileReader>,
+    /// The mounts this process sees: when the check of a hovered file hangs, the files on its mount are refused until
+    /// it returns. Read on a thread of the link worker's, only after a check hung.
+    pub mounts: Arc<dyn MountTable>,
     /// The profile this window's first tab runs (a window opened by New Tab
     /// with `new_terminal = "window"`); `None`, or a name no profile has:
     /// the default profile.

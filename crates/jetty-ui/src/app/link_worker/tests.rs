@@ -1,9 +1,10 @@
 //! The link worker's jobs, through `WorkerCore` and `LinkWorker`.
 //!
 //! The facts and open tests are here, with the helpers. The children hold the rest: `desktop_check` (a hover's
-//! desktop check), `relaunch`, `launch` and `screenshot` (each job through its port), `threads` (the lanes apart),
-//! `open_lane` (the open lane's own tests), `panics` (a job that panics) and `panic_message` (how its message
-//! reads).
+//! desktop check), `hung` (a hover's file check that hangs, on the threads), `overdue` (the same in a core driven by
+//! hand), `gated_files` (the reader of both), `relaunch`, `launch` and `screenshot` (each job through its port),
+//! `threads` (the lanes apart), `open_lane` (the open lane's own tests), `panics` (a job that panics) and
+//! `panic_message` (how its message reads).
 
 use super::super::test_support::{DesktopCall, FakeDesktop, FakeFiles};
 use super::desktop_check::APPS_TTL;
@@ -375,9 +376,15 @@ type Calls<T> = Arc<std::sync::Mutex<Vec<(Option<String>, T)>>>;
 #[cfg(test)]
 mod desktop_check;
 #[cfg(test)]
+mod gated_files;
+#[cfg(test)]
+mod hung;
+#[cfg(test)]
 mod launch;
 #[cfg(test)]
 mod open_lane;
+#[cfg(test)]
+mod overdue;
 #[cfg(test)]
 mod panic_message;
 #[cfg(test)]

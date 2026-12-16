@@ -285,9 +285,9 @@ fn a_cached_verdict_is_not_used_when_the_plan_is_an_editor() {
     typed(&desktop, "/a.txt", "text/plain");
     let mut core = WorkerCore::new(files, Arc::new(desktop.clone()), false);
     let t0 = Instant::now();
-    // The text app is cached at `t0`; a's facts and `Opens` are cached later, a second before it expires.
+    // The text app is cached at `t0`; a's facts and `Opens` are cached later, and outlive it.
     verdict(&mut core, checking("/b.txt", true), t0);
-    let t1 = t0 + Duration::from_secs(29);
+    let t1 = t0 + APPS_TTL.saturating_sub(FACTS_TTL / 2);
     assert_eq!(
         verdict(&mut core, checking("/a.txt", true), t1),
         DesktopCheck::Opens

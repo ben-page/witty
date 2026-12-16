@@ -5,8 +5,8 @@
 //!   [`FACTS_TTL`](facts_cache::FACTS_TTL)), names the desktop's apps (through a [`Desktop`]: the default `text/plain`
 //!   app and a media type's default app, each asked again after [`APPS_TTL`](desktop_check::APPS_TTL)), and checks
 //!   whether the desktop opener may get a media file, or a text file when the window asks (cached with the facts).
-//!   Before any job it may ask the login shell for `$VISUAL` and `$EDITOR`, and a file check on a slow mount holds
-//!   the checks behind it.
+//!   Before any job it may ask the login shell for `$VISUAL` and `$EDITOR`. Its file reads run on a thread of their
+//!   own with a deadline; see "A file that does not answer" below.
 //! - `jetty-open` runs the opens ([`Job::Open`]: their file re-check and their `Desktop` calls) and saves the
 //!   `--screenshot` image ([`Job::SaveScreenshot`]). It has its own core and never asks the login shell, so neither
 //!   waits behind a hover's file check nor the shell. Its jobs wait behind each other, in the order sent; only an open
@@ -14,6 +14,22 @@
 //! - `jetty-launch` runs the jobs that start or become a process: a new window's process ([`Job::Launch`]) and an
 //!   upgrade's relaunch ([`Job::Relaunch`]). So neither waits behind the login shell or a file check, and one thread
 //!   keeps them in the order sent.
+//!
+//! # A file that does not answer
+//!
+//! A hover's file check and its read of a file's first bytes run through [`HoverChecks`], which waits [`PROBE_TIMEOUT`]
+//! for each, and as long again for the mount table after a timeout. A file on a hung mount then holds the hovers behind
+//! it once, by at most that. Its check keeps its thread, and the thread after it runs the next one; at most
+//! [`HOVER_THREADS`](checks::HOVER_THREADS) are left stuck.
+//!
+//! - *Refused*: a hover on the stuck path, on its mount, or on a path that was slow a moment ago (it cools down), and
+//!   any hover while every thread is stuck. It is answered at once with no facts, so nothing underlines, and nothing is
+//!   cached: the next hover asks again. A check that panics is answered the same way, and the lane runs on.
+//! - *Late*: a check past the deadline is not answered yet. Its hover is the wanted one until a newer hover comes, and
+//!   a hover of a file whose check still runs waits for that check instead of asking again. When the answer comes it is
+//!   cached, and if its hover is still wanted, the rest of the job runs and the reply goes out like any other.
+//!
+//! # Jobs, replies and failures
 //!
 //! Jobs on different threads are not ordered against each other: a relaunch can overtake an open or a screenshot
 //! save still waiting on `jetty-open`, and its `exec` then ends the window before they run.
@@ -42,8 +58,9 @@
 //! for a lane that is off. Every executor runs its jobs through the one catch ([`run_caught`]).
 //!
 //! The module's children: `jobs` (what the window sends and gets back), `thread` (a worker thread's loop),
-//! `worker_core` (running one job), `desktop_check` (whether the desktop opener may get a file) and `facts_cache` (the
-//! files' facts, kept for a moment); `test_exec` holds the test executors and their constructors.
+//! `worker_core` (running one job), `checks` (a hover's file reads, with a deadline), `desktop_check` (whether the
+//! desktop opener may get a file) and `facts_cache` (the files' facts, kept for a moment); `test_exec` holds the test executors and
+//! their constructors.
 
 use std::collections::HashMap;
 use std::panic::{AssertUnwindSafe, catch_unwind};
@@ -51,9 +68,11 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use crossbeam_channel::{Receiver, Sender, unbounded};
-use jetty_platform::{Desktop, DesktopApp, ShellEditor};
+use jetty_platform::probe::PROBE_TIMEOUT;
+use jetty_platform::{Desktop, DesktopApp, MountTable, ShellEditor};
 use jetty_preview::FileReader;
 
+mod checks;
 mod desktop_check;
 mod facts_cache;
 mod jobs;
@@ -62,6 +81,7 @@ mod test_exec;
 mod thread;
 mod worker_core;
 
+use checks::{HoverChecks, LateCheck};
 use facts_cache::FactsCache;
 use jobs::{Awaited, Lane, panic_error};
 pub(super) use jobs::{
@@ -70,10 +90,16 @@ pub(super) use jobs::{
 #[cfg(test)]
 pub(super) use test_exec::HeldJobs;
 use thread::spawn_thread;
+use worker_core::Hover;
 
 /// The worker's state and its jobs' work, without the thread.
 struct WorkerCore {
+    /// Reads files on the calling thread.
     files: Arc<dyn FileReader>,
+    /// Runs a hover's reads with a deadline instead; `None`: a hover reads directly too.
+    checks: Option<HoverChecks>,
+    /// The hover that waits for an overdue check, with the check's number. Only the newest hover ever does.
+    wanted: Option<(u64, Hover)>,
     desktop: Arc<dyn Desktop>,
     /// Each file's facts, when they were read and their desktop check.
     facts: FactsCache,
@@ -112,8 +138,8 @@ pub(super) trait Executor {
 
 /// What one job came to, run with its panic caught ([`run_caught`]).
 enum Ran {
-    /// It finished, with this answer.
-    Answered(Reply),
+    /// It finished, with this answer; `None`: a hover whose file check is overdue, or a late check no hover waits for.
+    Answered(Option<Reply>),
     /// It panicked (logged): its failure, when it needs an answer. Its runner stops, as its state may be broken.
     Panicked(Option<Reply>),
 }
@@ -122,10 +148,21 @@ enum Ran {
 /// [`Ran::Panicked`].
 fn run_caught(core: &mut WorkerCore, job: Job, now: Instant) -> Ran {
     let awaited = Awaited::of(&job);
-    // `AssertUnwindSafe` is sound: after a panic its runner never uses `core` again (the thread ends, a test executor
+    caught(awaited, || core.answer(job, now))
+}
+
+/// Takes the late check `late` through `core`, with the same catch as [`run_caught`]: the rest of the hover that waits
+/// for it runs here. A hover needs no failure.
+fn late_caught(core: &mut WorkerCore, late: LateCheck, now: Instant) -> Ran {
+    caught(None, || core.late_answer(late, now))
+}
+
+/// Runs `job`, some work of a core, catching a panic; `awaited` is answered with the failure.
+fn caught(awaited: Option<Awaited>, job: impl FnOnce() -> Option<Reply>) -> Ran {
+    // `AssertUnwindSafe` is sound: after a panic its runner never uses the core again (the thread ends, a test executor
     // stops), so no change the panic left half done is ever seen. The job's ports are the window's too, but a panic
     // leaves them the same whether it is caught here or ends the thread.
-    match catch_unwind(AssertUnwindSafe(|| core.run(job, now))) {
+    match catch_unwind(AssertUnwindSafe(job)) {
         Ok(reply) => Ran::Answered(reply),
         Err(payload) => {
             let error = log_panic(payload.as_ref(), "a job");
@@ -193,7 +230,23 @@ impl LinkWorker {
     /// With `ask_login_shell` (the window's own environment has neither `$VISUAL` nor `$EDITOR`),
     /// `jetty-links` first asks the login shell for them ([`Desktop::login_shell_editor`]), and text
     /// files' facts carry the answer.
+    ///
+    /// `mounts` tells a hover's file check that hangs which mount it hangs on ([`HoverChecks`]). Call this once per
+    /// process: each call starts checks that know nothing of another's stuck mounts.
     pub(super) fn spawn(
+        files: Arc<dyn FileReader>,
+        desktop: Arc<dyn Desktop>,
+        mounts: Arc<dyn MountTable>,
+        ask_login_shell: bool,
+        wake: impl Fn() + Send + Sync + 'static,
+    ) -> Self {
+        let checks = HoverChecks::new(Arc::clone(&files), mounts, PROBE_TIMEOUT);
+        Self::spawn_with(checks, files, desktop, ask_login_shell, wake)
+    }
+
+    /// [`spawn`](Self::spawn) with the hover's checks ready made, so a test can set their deadline.
+    fn spawn_with(
+        checks: HoverChecks,
         files: Arc<dyn FileReader>,
         desktop: Arc<dyn Desktop>,
         ask_login_shell: bool,
@@ -204,7 +257,7 @@ impl LinkWorker {
         // shell: only a hover's facts carry its answer.
         let launch_core = WorkerCore::new(Arc::clone(&files), Arc::clone(&desktop), false);
         let open_core = WorkerCore::new(Arc::clone(&files), Arc::clone(&desktop), false);
-        let links_core = WorkerCore::new(files, desktop, ask_login_shell);
+        let links_core = WorkerCore::new(files, desktop, ask_login_shell).with_checks(checks);
         let launch_wake = Arc::clone(&wake);
         let open_wake = Arc::clone(&wake);
         Self::new(

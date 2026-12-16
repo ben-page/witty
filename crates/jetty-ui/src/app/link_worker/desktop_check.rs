@@ -5,9 +5,12 @@ use std::path::Path;
 use std::time::{Duration, Instant};
 
 use jetty_platform::{DesktopApp, EditorEnv, EditorSetting, OpenPlan, ShellEditor, plan_open};
-use jetty_preview::{DesktopRefusal, FileFacts, FileKind, desktop_refusal, media_desktop_refusal};
+use jetty_preview::{
+    DesktopRefusal, FileFacts, FileHead, FileKind, desktop_refusal, media_desktop_refusal,
+};
 
 use super::WorkerCore;
+use super::checks::Found;
 use super::jobs::OpenFailure;
 use crate::links::DesktopCheck;
 
@@ -24,21 +27,22 @@ pub(super) enum TypeApp {
 }
 
 impl WorkerCore {
-    /// Whether a hover's file `path`, found to have `facts`, may go to the desktop opener: checked for an
+    /// Whether a hover's file `path`, checked to be `found`, may go to the desktop opener: checked for an
     /// image, audio or video file always, and for a text file when `asked` (no editor would open it). The
     /// check is cached with the facts, so a facts job answered from the cache makes none; one that asks after
-    /// cached facts without a check makes it then. A check that cannot run (the file's head unreadable) is
-    /// `NotAsked`: the click's own check then says why.
+    /// cached facts without a check makes it then. A check that cannot run (the file's head unreadable, or not read
+    /// in time) is `NotAsked`: the click's own check then says why.
     pub(super) fn desktop_check(
         &mut self,
         path: &str,
-        facts: Option<&FileFacts>,
+        found: Option<&Found>,
         asked: bool,
         now: Instant,
     ) -> DesktopCheck {
-        let Some(kind) = facts.map(|f| f.kind) else {
+        let Some(found) = found else {
             return DesktopCheck::NotAsked;
         };
+        let kind = found.facts.kind;
         let wanted = match kind {
             FileKind::Text => asked,
             FileKind::Image | FileKind::Audio | FileKind::Video => true,
@@ -52,7 +56,7 @@ impl WorkerCore {
         if let Some(known @ (DesktopCheck::Opens | DesktopCheck::Refused)) = cached {
             return known;
         }
-        let check = match self.refusal(path, kind, TypeApp::Cached, now) {
+        let check = match self.refusal(path, found, TypeApp::Cached, now) {
             Ok(None) => DesktopCheck::Opens,
             Ok(Some(why)) => {
                 tracing::debug!(?why, ?kind, "a hovered file is not for the desktop");
@@ -67,7 +71,7 @@ impl WorkerCore {
         check
     }
 
-    /// Why the file `path`, sniffed as `kind`, may not go to the desktop opener; `None` when it may. A hover
+    /// Why the file `path`, checked to be `found`, may not go to the desktop opener; `None` when it may. A hover
     /// and a click both ask here, so they run the same checks; only the type's default app comes from
     /// `type_app`.
     ///
@@ -82,19 +86,18 @@ impl WorkerCore {
     pub(super) fn refusal(
         &mut self,
         path: &str,
-        kind: FileKind,
+        found: &Found,
         type_app: TypeApp,
         now: Instant,
     ) -> Result<Option<DesktopRefusal>, OpenFailure> {
+        let kind = found.facts.kind;
         let name = Path::new(path)
             .file_name()
             .map_or_else(Default::default, |n| n.to_string_lossy());
         match kind {
             FileKind::Text => {
                 let head = self
-                    .files
-                    .head(Path::new(path))
-                    .map_err(|e| OpenFailure::Failed(e.to_string()))?
+                    .head(&found.canonical)?
                     .ok_or_else(|| OpenFailure::Failed("it is no longer there".to_owned()))?;
                 let file_type = self.desktop.file_type(Path::new(path));
                 let own_app = match (file_type.as_deref(), type_app) {
@@ -118,6 +121,15 @@ impl WorkerCore {
             }
             FileKind::Folder | FileKind::Other => Ok(None),
         }
+    }
+
+    /// The mode and first bytes of the file at `canonical`: with the checks' deadline in a core that has them.
+    fn head(&mut self, canonical: &Path) -> Result<Option<FileHead>, OpenFailure> {
+        match &mut self.checks {
+            Some(checks) => checks.head(canonical).map_err(|e| e.to_string()),
+            None => self.files.head(canonical).map_err(|e| e.to_string()),
+        }
+        .map_err(OpenFailure::Failed)
     }
 
     /// The desktop's app for a file with `facts`.
@@ -146,6 +158,10 @@ impl WorkerCore {
 
 /// Whether a text file `path` would go to the desktop opener, not an editor, given the login shell's
 /// `editor` and the default text `app`. The window's own setting and variables have named no editor.
+///
+/// The window plans the same with what it knows: it asks for this check only when its setting is `auto`, and the worker
+/// asks the login shell only when the window has neither `$VISUAL` nor `$EDITOR` (a blank one counts as set), so the
+/// worker never knows an editor the window won't use.
 pub(super) fn goes_to_desktop(
     path: &str,
     app: Option<&DesktopApp>,

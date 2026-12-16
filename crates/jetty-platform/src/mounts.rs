@@ -1,4 +1,4 @@
-//! The mount table port: where the calling process's filesystems are mounted. The context host's prober uses it to
+//! The mount table port: where the calling process's filesystems are mounted. A prober (`probe`) uses it to
 //! refuse every path on a mount whose call is stuck. The types name no OS; an adapter reads the table.
 
 use crate::PlatformError;

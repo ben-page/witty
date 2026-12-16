@@ -1,36 +1,11 @@
 //! The link worker's open lane, `jetty-open`: an open apart from a stuck file check and the login shell, and an
 //! opener's failure after its start.
 
+use super::gated_files::{GatedFiles, Hang};
 use super::panics::{open_url_failed, open_url_job};
 use super::*;
 
 // Opens run on their own thread, apart from a stuck file check (#257).
-
-/// A file reader whose `facts` for `/hung/x` waits for the test's word (at most 30 s), as a check on a hung mount
-/// does; every other path answers from `inner`.
-pub(super) struct GatedFiles {
-    pub(super) inner: Arc<FakeFiles>,
-    pub(super) gate: Receiver<()>,
-}
-
-impl FileReader for GatedFiles {
-    fn facts(
-        &self,
-        path: &std::path::Path,
-    ) -> Result<Option<FileFacts>, jetty_preview::PreviewError> {
-        if path == std::path::Path::new("/hung/x") {
-            let _ = self.gate.recv_timeout(Duration::from_secs(30));
-        }
-        self.inner.facts(path)
-    }
-
-    fn head(
-        &self,
-        path: &std::path::Path,
-    ) -> Result<Option<jetty_preview::FileHead>, jetty_preview::PreviewError> {
-        self.inner.head(path)
-    }
-}
 
 /// A desktop whose login shell query waits for the test's word (at most 30 s); the rest answers as a
 /// [`FakeDesktop`] does.
@@ -93,14 +68,12 @@ pub(super) fn opened_ok(open: Open) -> Reply {
 #[test]
 fn an_open_is_not_held_behind_a_stuck_file_check() {
     let wait = Duration::from_secs(10);
-    let (gate_tx, gate) = unbounded();
-    let files = GatedFiles {
-        inner: FakeFiles::with(&[("/hung/x", Some(text())), ("/a.txt", Some(text()))]),
-        gate,
-    };
+    let files = GatedFiles::with(&[("/hung/x", Some(text())), ("/a.txt", Some(text()))]);
+    let Hang { open: gate_tx, .. } = files.hang("/hung/x");
     let mut worker = LinkWorker::spawn(
-        Arc::new(files),
+        files,
         Arc::new(desktop_with_a_text_app()),
+        Arc::new(jetty_platform::NoMountTable),
         false,
         || {},
     );
@@ -149,7 +122,13 @@ fn an_open_is_not_held_behind_the_login_shell() {
         gate,
     };
     // The links thread asks the login shell first, and it is stuck.
-    let mut worker = LinkWorker::spawn(FakeFiles::with(&[]), Arc::new(desktop), true, || {});
+    let mut worker = LinkWorker::spawn(
+        FakeFiles::with(&[]),
+        Arc::new(desktop),
+        Arc::new(jetty_platform::NoMountTable),
+        true,
+        || {},
+    );
     worker.send(open_url_job("https://a.example/"));
     assert_eq!(
         worker.recv_timeout(Duration::from_secs(10)),
@@ -168,6 +147,7 @@ fn a_late_opener_failure_is_answered_and_wakes_the_window() {
     let mut worker = LinkWorker::spawn(
         FakeFiles::with(&[]),
         Arc::new(desktop.clone()),
+        Arc::new(jetty_platform::NoMountTable),
         false,
         move || {
             let _ = woke_tx.send(());
@@ -195,6 +175,7 @@ fn a_late_failure_after_the_worker_is_gone_is_dropped() {
     let mut worker = LinkWorker::spawn(
         FakeFiles::with(&[]),
         Arc::new(desktop.clone()),
+        Arc::new(jetty_platform::NoMountTable),
         false,
         move || {
             let _ = woke_tx.send(());

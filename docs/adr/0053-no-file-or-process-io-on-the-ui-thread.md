@@ -1,6 +1,6 @@
 # 0053. No file or process I/O on the UI thread
 
-- Status: Accepted; revised 2026-12-13 (#480, #538, #539, #495); revised 2026-12-15 (#257, #657)
+- Status: Accepted; revised 2026-12-13 (#480, #538, #539, #495); revised 2026-12-15 (#257, #656, #657)
 - Date: 2026-12-12
 - Deciders: owner, Claude session
 
@@ -27,15 +27,17 @@ ports.
     `JsonClientStateStore` (`jetty-persist`). `apps/client` loads the state before the window opens; the window
     saves it on a short-lived thread (`save_client_state`, `crates/jetty-ui/src/app/client_state.rs`).
   - `FileReader` (`jetty-preview`): checks and sniffs a link's file. Adapter: `jetty_preview::LocalFiles`. Called only
-    on the window's link worker (`crates/jetty-ui/src/app/link_worker.rs`): a hover's check on its `jetty-links` thread,
-    with the hover's `Desktop` queries (the type's `default_app`, its `file_type` for the pill's desktop verdict, and
-    the login shell's editor; `file_type` runs for a text file only when no editor, from the login shell or the text
-    app, would open it); an open, its re-check of the file and its `Desktop` calls (opening files, addresses and
-    the user guides; adapter `jetty_platform::XdgDesktop`) on its `jetty-open` thread, so an open never waits behind a
-    file check. Bound: a text file's desktop verdict takes the type's default app from a cache kept for `APPS_TTL`
-    (30 s), so after the default app changes its pill can stay refused for up to 30 s; the click asks afresh for the
-    type's app. Bound: the click's re-check runs on `jetty-open`'s own cache, so it does not refresh the hover's
-    cached facts, which stand for up to `FACTS_TTL` (2 s).
+    on the window's link worker (`crates/jetty-ui/src/app/link_worker.rs`): a hover's check and its read of a file's
+    first bytes through a prober (`jetty_platform::probe`, at most four threads named `jetty-link-chk`, with a deadline
+    and the mounts from `AppOptions::mounts`) for its `jetty-links` thread, which makes the hover's `Desktop` queries
+    (the type's `default_app`, its `file_type` for the pill's desktop verdict, and the login shell's editor; `file_type`
+    runs for a text file only when no editor, from the login shell or the text app, would open it); an open, its
+    re-check of the file and its `Desktop` calls (opening files, addresses and the user guides; adapter
+    `jetty_platform::XdgDesktop`) on its `jetty-open` thread, which reads files directly, so an open never waits behind
+    a hover's file check and only an open's own file can hold the opens after it. Bound: a text file's desktop verdict
+    takes the type's default app from a cache kept for `APPS_TTL` (30 s), so after the default app changes its pill can
+    stay refused for up to 30 s; the click asks afresh for the type's app. Bound: the click's re-check runs on
+    `jetty-open`'s own cache, so it does not refresh the hover's cached facts, which stand for up to `FACTS_TTL` (2 s).
   - `OpenWindow` (`crates/jetty-ui/src/app/options.rs`): starts a new client process for a window. Adapter:
     `open_window` (`apps/client/src/window_launch.rs`). It blocks (a stat and a fork/exec), so the window calls it on
     its link worker's `jetty-launch` thread (`Job::Launch`), and its outcome comes back as a reply on the worker's one
@@ -127,3 +129,7 @@ ports.
   `default_app`, its `file_type` for the pill's desktop verdict, and the login shell's editor); an open,". Why: the
   window asked for a text file's `file_type` without knowing the text app, so every hover of a file an editor would
   open paid for an `xdg-mime` run. The worker names the text app and the login shell's editor first, so it decides.
+- 2026-12-15 (#656). Decision, the `FileReader` item, replaced: "a hover's check on its `jetty-links` thread, with the
+  hover's `Desktop` queries (" and "on its `jetty-open` thread, so an open never waits behind a file check." Why: a file
+  on a hung mount held `jetty-links`, and with it every later hover of the window. Its reads now have a deadline, on
+  threads of their own.

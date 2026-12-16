@@ -44,7 +44,7 @@ use criterion::{Bencher, BenchmarkGroup, Criterion, criterion_group, criterion_m
 use egui::{Event, FullOutput, Modifiers, PointerButton, Pos2, RawInput, Rect, Shape, pos2};
 use jetty_config::{ConfigError, FileRead, SettingEdit, Settings};
 use jetty_core::{ClientState, ClientStateStore, StoreError};
-use jetty_platform::{Desktop, DesktopApp, OnOpenerFailure};
+use jetty_platform::{Desktop, DesktopApp, NoMountTable, OnOpenerFailure};
 use jetty_preview::{FileFacts, FileHead, FileReader, PreviewError};
 use jetty_protocol::{
     ActivityEntryView, ClientMsg, EntryStateView, LayoutNode, OverviewRequest, OverviewTab,
@@ -167,6 +167,7 @@ impl Window {
                 settings: Settings::default(),
                 settings_port: Box::new(NoFile),
                 files: Arc::new(NoFiles),
+                mounts: Arc::new(NoMountTable),
                 desktop: Arc::new(NoDesktop),
                 client_state_store: Arc::new(NoStore),
                 cell_px: CELL_PX,

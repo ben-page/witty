@@ -1,7 +1,7 @@
 //! The link worker's screenshot saves: through the saver, with no worker, and on the open thread, apart from a
 //! stuck file check.
 
-use super::open_lane::GatedFiles;
+use super::gated_files::{GatedFiles, Hang};
 use super::*;
 
 /// A screenshot saver that fails with `error` (or saves, with `None`), recording each image and the name of the
@@ -101,6 +101,7 @@ fn the_thread_runs_a_screenshot_save_off_the_callers_thread() {
     let mut worker = LinkWorker::spawn(
         FakeFiles::with(&[]),
         Arc::new(FakeDesktop::default()),
+        Arc::new(jetty_platform::NoMountTable),
         false,
         move || {
             let _ = woke_tx.send(());
@@ -124,14 +125,12 @@ fn the_thread_runs_a_screenshot_save_off_the_callers_thread() {
 
 #[test]
 fn a_screenshot_save_is_not_held_behind_a_stuck_file_check() {
-    let (gate_tx, gate) = unbounded();
-    let files = GatedFiles {
-        inner: FakeFiles::with(&[("/hung/x", Some(text()))]),
-        gate,
-    };
+    let files = GatedFiles::with(&[("/hung/x", Some(text()))]);
+    let Hang { open: gate_tx, .. } = files.hang("/hung/x");
     let mut worker = LinkWorker::spawn(
-        Arc::new(files),
+        files,
         Arc::new(FakeDesktop::default()),
+        Arc::new(jetty_platform::NoMountTable),
         false,
         || {},
     );

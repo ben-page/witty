@@ -1,11 +1,11 @@
 //! The link worker's threads: the answer and the wake, the launch lane apart from the others, and a lane that
 //! stops leaving the others running. The open lane's own tests are in `open_lane`.
 
+use super::hung::PanicsOnDefaultApp;
 use super::launch::{OpenRecorder, a_launch, launch_job};
 use super::open_lane::opened_ok;
 use super::panics::{
-    NOT_RUNNING, PanickingFiles, PanicsOnOpen, open_url_failed, open_url_job, panicked,
-    panicking_launch_job,
+    NOT_RUNNING, PanicsOnOpen, open_url_failed, open_url_job, panicked, panicking_launch_job,
 };
 use super::relaunch::{RelaunchRecorder, relaunch_failed, relaunch_job};
 use super::screenshot::{SaveRecorder, save_job};
@@ -15,9 +15,15 @@ use super::*;
 fn the_thread_answers_and_wakes_the_window() {
     let files = FakeFiles::with(&[("/a.txt", Some(text()))]);
     let (woke_tx, woke) = unbounded();
-    let mut worker = LinkWorker::spawn(files, Arc::new(FakeDesktop::default()), false, move || {
-        let _ = woke_tx.send(());
-    });
+    let mut worker = LinkWorker::spawn(
+        files,
+        Arc::new(FakeDesktop::default()),
+        Arc::new(jetty_platform::NoMountTable),
+        false,
+        move || {
+            let _ = woke_tx.send(());
+        },
+    );
     worker.send(facts_job("/a.txt"));
     woke.recv_timeout(Duration::from_secs(10))
         .expect("the worker woke the window");
@@ -70,9 +76,15 @@ pub(super) fn waking(
     ask_login_shell: bool,
 ) -> (LinkWorker, Receiver<()>) {
     let (woke_tx, woke) = unbounded();
-    let worker = LinkWorker::spawn(files, desktop, ask_login_shell, move || {
-        let _ = woke_tx.send(());
-    });
+    let worker = LinkWorker::spawn(
+        files,
+        desktop,
+        Arc::new(jetty_platform::NoMountTable),
+        ask_login_shell,
+        move || {
+            let _ = woke_tx.send(());
+        },
+    );
     (worker, woke)
 }
 
@@ -92,6 +104,7 @@ fn a_launch_is_not_held_behind_the_other_threads() {
         let mut worker = LinkWorker::spawn(
             FakeFiles::with(&[]),
             Arc::new(GatedDesktop { gate }),
+            Arc::new(jetty_platform::NoMountTable),
             ask_login_shell,
             || {},
         );
@@ -125,6 +138,7 @@ fn the_launch_thread_keeps_launches_and_relaunches_in_the_order_sent() {
     let mut worker = LinkWorker::spawn(
         FakeFiles::with(&[]),
         Arc::new(FakeDesktop::default()),
+        Arc::new(jetty_platform::NoMountTable),
         false,
         || {},
     );
@@ -165,6 +179,7 @@ fn a_thread_that_stops_leaves_the_others_running() {
     let mut worker = LinkWorker::spawn(
         FakeFiles::with(&[("/a.txt", Some(text()))]),
         Arc::new(FakeDesktop::default()),
+        Arc::new(jetty_platform::NoMountTable),
         false,
         || {},
     );
@@ -205,6 +220,7 @@ fn a_thread_that_stops_leaves_the_others_running() {
     let mut worker = LinkWorker::spawn(
         FakeFiles::with(&[("/a.txt", Some(text()))]),
         desktop,
+        Arc::new(jetty_platform::NoMountTable),
         false,
         || {},
     );
@@ -235,8 +251,8 @@ fn a_thread_that_stops_leaves_the_others_running() {
     );
     // The links thread stops alone: file checks are dropped, and screenshot saves and launches still run.
     let (mut worker, woke) = waking(
-        Arc::new(PanickingFiles),
-        Arc::new(FakeDesktop::default()),
+        FakeFiles::with(&[("/a.txt", Some(text()))]),
+        Arc::new(PanicsOnDefaultApp),
         false,
     );
     worker.send(facts_job("/a.txt"));

@@ -166,7 +166,8 @@ pub(in crate::app) enum Job {
     /// Check and sniff `path`, the file the server answered to request `request` in `term`, and name
     /// the app for its type. For an image, audio or video file, and for a text file when
     /// `desktop_check` is set and no editor from the login shell or the text app would open it, check whether
-    /// the desktop opener may get it, as a click would.
+    /// the desktop opener may get it, as a click would. Answered once, unless a newer one comes while its file does not
+    /// answer ([`HoverChecks`](super::checks::HoverChecks)).
     Facts {
         /// The terminal the link is in.
         term: TerminalId,
@@ -252,7 +253,8 @@ pub(in crate::app) enum Reply {
         term: TerminalId,
         /// The job's request.
         request: u32,
-        /// `None`: missing, unreadable, or neither a regular file nor a folder.
+        /// `None`: missing, unreadable, neither a regular file nor a folder, or not looked at because its path or mount
+        /// hangs.
         facts: Option<FileFacts>,
         /// The desktop's app for it: the default `text/plain` app for text, the type's default
         /// app for an image, audio or video; `None` otherwise or when unknown.

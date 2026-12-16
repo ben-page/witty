@@ -485,6 +485,7 @@ fn a_relaunch_runs_once_on_the_link_worker_while_the_overlay_waits() {
     app.link_worker = LinkWorker::spawn(
         FakeFiles::with(&[]),
         Arc::new(FakeDesktop::default()),
+        Arc::new(jetty_platform::NoMountTable),
         false,
         move || {
             let _ = woke_tx.send(());

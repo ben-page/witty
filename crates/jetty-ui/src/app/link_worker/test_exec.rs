@@ -39,7 +39,7 @@ impl Executor for InlineExecutor {
             return Err(job);
         };
         let reply = match run_caught(core, job, Instant::now()) {
-            Ran::Answered(reply) => Some(reply),
+            Ran::Answered(reply) => reply,
             Ran::Panicked(answer) => {
                 self.core = None;
                 answer
@@ -87,7 +87,9 @@ impl HeldJobs {
         };
         match run_caught(core, job, Instant::now()) {
             Ran::Answered(reply) => {
-                let _ = held.replies.send(reply);
+                if let Some(reply) = reply {
+                    let _ = held.replies.send(reply);
+                }
             }
             Ran::Panicked(answer) => {
                 held.core = None;

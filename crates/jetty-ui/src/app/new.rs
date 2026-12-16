@@ -158,6 +158,7 @@ impl ClientApp {
             link_worker: link_worker::LinkWorker::spawn(
                 opts.files,
                 opts.desktop,
+                opts.mounts,
                 ask_login_shell,
                 {
                     let ctx = ctx.clone();

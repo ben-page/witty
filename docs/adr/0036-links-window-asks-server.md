@@ -1,6 +1,6 @@
 # 0036. Links: the window asks the server; the engine keeps the folder per mark; file checks and opens run in the window's worker
 
-- Status: Accepted (2026-12-11); revised 2026-12-14 (#254, #410); revised 2026-12-15 (#257, #264, #629)
+- Status: Accepted (2026-12-11); revised 2026-12-14 (#254, #410); revised 2026-12-15 (#257, #264, #629, #656)
 - Date: 2026-12-09
 - Deciders: owner, Claude session
 
@@ -56,14 +56,20 @@ The forces:
   plain-text paths and `file://` URLs with an empty or local host are not links; URLs still are. The same programs
   on this machine's files (`docker build`, `kubectl apply`) keep their paths. A `file://` URL naming another host
   is a link that does not open.
-- **File checks and opens run on the window's link worker, each on a thread of its own.** A hover's check runs on the
-  worker's `jetty-links` thread: it `stat`s and sniffs a file target before the underline shows (cached 2 s; only an
-  existing regular file or folder is a link; a FIFO or device is never opened for reading). An open runs on the worker's
-  `jetty-open` thread, which checks the file again before opening, so an open never waits behind a hover's check stuck
-  on a hung mount; an open whose own file is on a hung mount still holds the opens after it. The worker runs `xdg-mime`
-  with a 2 s deadline and makes every spawn. A helper past its deadline is killed with its process group, and its output
-  is read with the same deadline, so a child it left holding the pipe can't stall the worker. The render loop only sends
-  jobs and reads replies.
+- **File checks and opens run on the window's link worker, each on a thread of its own.** A hover's check is the job of
+  the worker's `jetty-links` thread: it `stat`s and sniffs a file target before the underline shows (cached 2 s; only an
+  existing regular file or folder is a link; a FIFO or device is never opened for reading). The reads themselves run on
+  a pool of at most four threads beside it, each waited for up to 1 s (and as long again for the mount table after a
+  timeout), so a file on a hung mount holds the hovers behind it once. The check resolves the path's symlinks one step
+  at a time, so a hung one names its mount. Until it returns, the other files on that mount are no links, and they are
+  refused at once; after it returns, its own path is refused for a while (the prober's cool-down, ADR-0028). A late
+  answer is cached, and shown if the pointer still waits for that file. With all four threads stuck no file is a link
+  until one returns. An open runs on the worker's `jetty-open` thread, which checks the file again before opening, so an
+  open never waits behind a hover's check stuck on a hung mount; an open whose own file is on a hung mount still holds
+  the opens after it. The worker runs `xdg-mime` with a 2 s deadline and makes every spawn. A helper past its deadline
+  is killed with its process group and reaped on a thread of its own, as one stuck on a hung mount outlives the kill;
+  its output is read with the same deadline, so a child it left holding the pipe can't stall the worker. The render loop
+  only sends jobs and reads replies.
 - **What opens is decided by `plan_open` in `jetty-platform`:** `[links] editor` (`auto` or a template); `auto` tries
   `$VISUAL`, `$EDITOR`, the desktop's text app when the editor table knows it, then the desktop opener. `$VISUAL`
   and `$EDITOR` come from the window's environment; when it has neither (a window started from the desktop, which
@@ -151,3 +157,13 @@ The forces:
   `nvim -c 'cd $HOME' -c e {file}` loads. A `${NAME:default}` whose default holds a `/` counts too: a file name
   holding `}` is a shell word when its word holds `${`. Jetty builds no list of programs, so `watch nvim {file}`,
   `ssh host nvim {file}` and `python -c {file}` still load.
+- 2026-12-15 (#656): a hover's file reads run on a pool with a deadline.
+  Replaced, in Decision, the "File checks and opens" bullet's sentence on the hover's check:
+  > A hover's check runs on the worker's `jetty-links` thread: it `stat`s and sniffs a file target before the underline shows (cached 2 s; only an existing regular file or folder is a link; a FIFO or device is never opened for reading).
+
+  and its sentence on a helper's deadline:
+  > A helper past its deadline is killed with its process group, and its output is read with the same deadline, so a child it left holding the pipe can't stall the worker.
+
+  Why: one file on a hung mount stopped every later hover of its window until the mount answered. The owner ruled
+  (2026-12-15) for a pool with a cap and the mount rule the server's git probes follow, over one thread per hover, which
+  a pointer crossing a dead mount would pile up. A killed `xdg-mime` could hold the same thread.

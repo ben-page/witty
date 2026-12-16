@@ -42,7 +42,8 @@ tracing-subscriber.workspace = true
 # The GPU tests' font database (`app/test_gpu.rs`): the font bundled for tests, for `RenderShared::with_font_db`.
 cosmic-text.workspace = true
 jetty-core = { workspace = true, features = ["conformance"] }
-jetty-platform = { workspace = true, features = ["conformance"] }
+# `testing`: a fixed mount table, for the tests of a hover's file checks.
+jetty-platform = { workspace = true, features = ["conformance", "testing"] }
 criterion.workspace = true
 insta.workspace = true
 tempfile.workspace = true

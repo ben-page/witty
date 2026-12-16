@@ -20,7 +20,7 @@ use std::time::{Duration, Instant};
 use egui::{FullOutput, RawInput};
 use jetty_config::Settings;
 use jetty_core::{ClientState, ClientStateStore};
-use jetty_platform::Desktop;
+use jetty_platform::{Desktop, MountTable};
 use jetty_preview::FileReader;
 use jetty_protocol::AttachTo;
 use jetty_render::FontFamilies;
@@ -74,6 +74,8 @@ pub struct HeadlessPorts {
     pub settings_port: Box<dyn SettingsPort>,
     /// Checks and sniffs a link's file (on the link worker's thread).
     pub files: Arc<dyn FileReader>,
+    /// The mounts, for a file check that hangs.
+    pub mounts: Arc<dyn MountTable>,
     /// Opens addresses and files (on the link worker's thread).
     pub desktop: Arc<dyn Desktop>,
     /// Saves the client state.
@@ -200,9 +202,10 @@ impl ClientApp {
         let (conn, peer) = Connection::pair();
         peer.ready(jetty_protocol::PROTO_VERSION);
         let wake = ctx.clone();
-        let link_worker = LinkWorker::spawn(ports.files, ports.desktop, false, move || {
-            wake.request_repaint();
-        });
+        let link_worker =
+            LinkWorker::spawn(ports.files, ports.desktop, ports.mounts, false, move || {
+                wake.request_repaint();
+            });
         let app = Self::from_parts(Parts {
             ctx,
             settings: ports.settings,
@@ -325,6 +328,7 @@ mod tests {
                 settings_port: Box::new(TestPort::default()),
                 files: FakeFiles::with(&[]),
                 desktop: Arc::new(FakeDesktop::default()),
+                mounts: Arc::new(jetty_platform::NoMountTable),
                 client_state_store: Arc::new(NoStore),
                 cell_px: (8.0, 16.0),
             },

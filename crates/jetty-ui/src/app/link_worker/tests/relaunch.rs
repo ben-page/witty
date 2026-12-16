@@ -126,6 +126,7 @@ fn the_thread_runs_a_relaunch_off_the_callers_thread() {
     let mut worker = LinkWorker::spawn(
         FakeFiles::with(&[]),
         Arc::new(FakeDesktop::default()),
+        Arc::new(jetty_platform::NoMountTable),
         false,
         move || {
             let _ = woke_tx.send(());

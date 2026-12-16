@@ -1,14 +1,14 @@
-//! One of the link worker's threads: its loop ([`work`]), what a panic does to it ([`stop`]) and the executor that sends
-//! it jobs. A child of [`link_worker`](super).
+//! One of the link worker's threads: its loop ([`work`]), what a panic does to it ([`stop`]) and the executor that
+//! sends it jobs. A child of [`link_worker`](super).
 
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::{Arc, Mutex, PoisonError, Weak};
 use std::time::Instant;
 
-use crossbeam_channel::{Receiver, Sender, unbounded};
+use crossbeam_channel::{Receiver, Sender, select, unbounded};
 
 use super::jobs::{Job, Reply, prune_superseded};
-use super::{Executor, Ran, WorkerCore, log_panic, run_caught};
+use super::{Executor, Ran, WorkerCore, late_caught, log_panic, run_caught};
 
 /// The window's end of a worker thread's channel. The thread takes it away when a job panics ([`work`]), under the
 /// lock a send holds: a job sent before is in the channel, where the thread answers it as not run, and one sent after
@@ -34,9 +34,10 @@ impl Executor for ThreadExecutor {
     }
 }
 
-/// A worker thread's loop: asks the login shell first when `core` wants it, then runs the jobs from `jobs` through
-/// `core`, answers each on `replies` and wakes the window, until the window drops its sender (`sender`) or its
-/// replies. A panic, in the query or in a job, ends it ([`stop`]).
+/// A worker thread's loop: asks the login shell first when `core` wants it, then runs the jobs from `jobs` and takes
+/// the late answers of `core`'s file checks, sends each reply on `replies` and wakes the window, until the window drops
+/// its sender (`sender`) or its replies. It waits for no stuck check, then or before. A panic, in the query, in a job
+/// or in what a late answer leads to, ends it ([`stop`]).
 fn work(
     mut core: WorkerCore,
     jobs: &Receiver<Job>,
@@ -51,23 +52,44 @@ fn work(
         stop(sender, None, std::iter::empty(), jobs, replies, wake);
         return;
     }
+    // Sends `reply`, if there is one, and wakes the window; false once the window is gone.
+    let answered = |reply: Option<Reply>| {
+        let Some(reply) = reply else { return true };
+        let sent = replies.send(reply).is_ok();
+        if sent {
+            wake();
+        }
+        sent
+    };
+    let late_checks = core.late_checks();
     let mut batch = Vec::new();
-    while let Ok(first) = jobs.recv() {
-        batch.push(first);
-        batch.extend(jobs.try_iter());
-        prune_superseded(&mut batch);
-        let mut todo = batch.drain(..);
-        while let Some(job) = todo.next() {
-            match run_caught(&mut core, job, Instant::now()) {
-                Ran::Answered(reply) => {
-                    if replies.send(reply).is_err() {
+    loop {
+        select! {
+            recv(jobs) -> first => {
+                let Ok(first) = first else { return };
+                batch.push(first);
+                batch.extend(jobs.try_iter());
+                prune_superseded(&mut batch);
+                let mut todo = batch.drain(..);
+                while let Some(job) = todo.next() {
+                    match run_caught(&mut core, job, Instant::now()) {
+                        Ran::Answered(reply) => if !answered(reply) { return },
+                        Ran::Panicked(answer) => {
+                            stop(sender, answer, todo, jobs, replies, wake);
+                            return;
+                        }
+                    }
+                }
+            }
+            recv(late_checks) -> late => {
+                // Not expected: the core holds a sender, so this channel stays open.
+                let Ok(late) = late else { return };
+                match late_caught(&mut core, late, Instant::now()) {
+                    Ran::Answered(reply) => if !answered(reply) { return },
+                    Ran::Panicked(answer) => {
+                        stop(sender, answer, std::iter::empty(), jobs, replies, wake);
                         return;
                     }
-                    wake();
-                }
-                Ran::Panicked(answer) => {
-                    stop(sender, answer, todo, jobs, replies, wake);
-                    return;
                 }
             }
         }

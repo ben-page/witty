@@ -30,7 +30,7 @@
 //! - Filesystem calls with a deadline (`probe.rs`, portable): [`probe::Prober`] runs each call on a kept worker thread
 //!   and abandons one that outlives its timeout; its [`probe::ProbeGuard`] refuses a path or mount that is still
 //!   stuck, so a dead mount costs one deadline. Any caller that must not hang on a dead mount
-//!   may use it; the context host does.
+//!   may use it; the context host and a window's link worker do.
 //! - The server socket (`unix/ipc.rs`) and its paths (`unix/paths.rs`), the clock and local midnight
 //!   (`unix/time.rs`) and random nonces (`unix/random.rs`).
 //! - The PTY's descriptor (`unix/pty.rs`, feature `pty`, which only `jetty-pty` enables): `dup_master_fd`,

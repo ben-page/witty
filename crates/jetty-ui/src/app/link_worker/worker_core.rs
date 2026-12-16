@@ -8,16 +8,27 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::Instant;
 
-use crossbeam_channel::Sender;
+use crossbeam_channel::{Receiver, Sender, never};
 use jetty_platform::{Desktop, OnOpenerFailure, ShellEditor};
-use jetty_preview::{FileFacts, FileKind, FileReader};
+use jetty_preview::{FileKind, FileReader};
+use jetty_protocol::TerminalId;
 
+use super::checks::{Checked, Found, HoverChecks, LateCheck, NoAnswer};
 use super::desktop_check::{TypeApp, goes_to_desktop};
 use super::facts_cache::FactsCache;
 use super::jobs::{Job, Open, OpenFailure, Origin, Reply, is_web_url};
 use super::{LateReplies, LoginEditor, WorkerCore};
 
+/// A hover that asks about a file: a [`Job::Facts`], kept while its check is overdue.
+pub(super) struct Hover {
+    term: TerminalId,
+    request: u32,
+    path: String,
+    desktop_check: bool,
+}
+
 impl WorkerCore {
+    /// A core that reads files directly: a call that hangs holds it.
     pub(super) fn new(
         files: Arc<dyn FileReader>,
         desktop: Arc<dyn Desktop>,
@@ -25,6 +36,8 @@ impl WorkerCore {
     ) -> Self {
         Self {
             files,
+            checks: None,
+            wanted: None,
             desktop,
             facts: FactsCache::default(),
             apps: HashMap::new(),
@@ -35,6 +48,17 @@ impl WorkerCore {
             },
             late: None,
         }
+    }
+
+    /// This core, with its hovers' file checks run through `checks`.
+    pub(super) fn with_checks(mut self, checks: HoverChecks) -> Self {
+        self.checks = Some(checks);
+        self
+    }
+
+    /// Where the checks' answers arrive, each for [`late_answer`](Self::late_answer); never, in a core without checks.
+    pub(super) fn late_checks(&self) -> Receiver<LateCheck> {
+        self.checks.as_ref().map_or_else(never, HoverChecks::late)
     }
 
     /// Answers this core's opens' failures after their start on `replies`, each followed by `wake`.
@@ -63,34 +87,30 @@ impl WorkerCore {
         }
     }
 
-    /// Does `job` at `now`.
+    /// [`answer`](Self::answer) for a job that is answered at once.
+    #[cfg(test)]
     pub(super) fn run(&mut self, job: Job, now: Instant) -> Reply {
-        match job {
+        self.answer(job, now)
+            .expect("the job is answered, not left to an overdue check")
+    }
+
+    /// Does `job` at `now`. `None`: a hover whose file check is overdue, answered by
+    /// [`late_answer`](Self::late_answer) unless a newer hover comes first.
+    pub(super) fn answer(&mut self, job: Job, now: Instant) -> Option<Reply> {
+        Some(match job {
             Job::Facts {
                 term,
                 request,
                 path,
                 desktop_check,
             } => {
-                let facts = self.facts_of(path.clone(), now);
-                let app = facts.as_ref().and_then(|f| self.app_for(f, now));
-                let editor = if facts.as_ref().map(|f| f.kind) == Some(FileKind::Text) {
-                    self.login_editor()
-                } else {
-                    None
-                };
-                // The window knows no editor of its own; the login shell's and the text app's decide here.
-                let desktop_check =
-                    desktop_check && goes_to_desktop(&path, app.as_ref(), editor.as_ref());
-                let desktop = self.desktop_check(&path, facts.as_ref(), desktop_check, now);
-                Reply::Facts {
+                let hover = Hover {
                     term,
                     request,
-                    facts,
-                    app,
-                    editor,
-                    desktop,
-                }
+                    path,
+                    desktop_check,
+                };
+                return self.hover(hover, now);
             }
             Job::Open { open, origin } => {
                 let result = self.open(&open, origin, now);
@@ -122,6 +142,70 @@ impl WorkerCore {
             Job::SaveScreenshot { save, image } => Reply::ScreenshotSaved {
                 result: (save.0)(&image).map_err(|e| e.to_string()),
             },
+        })
+    }
+
+    /// Answers `hover`, the newest one: no older one is waited for any more. `None` while its file's check is overdue;
+    /// it is then the wanted one. A file whose check is refused is answered with no facts, and the next hover asks
+    /// again.
+    fn hover(&mut self, hover: Hover, now: Instant) -> Option<Reply> {
+        self.wanted = None;
+        // First what has arrived: this hover's file may be in it, and a check that has answered is not overdue.
+        for late in self.late_checks().try_iter() {
+            self.late_answer(late, now);
+        }
+        let found = match self.check(&hover.path, now) {
+            Checked::Now(found) => found,
+            Checked::Refused => None,
+            Checked::Late(number) => {
+                self.wanted = Some((number, hover));
+                return None;
+            }
+        };
+        Some(self.facts_reply(hover, found, now))
+    }
+
+    /// Takes the answer of a check that arrived at `now`. One that was used in time changes nothing. An overdue one is
+    /// cached, unless it found no answer, and answers the hover that waits for it, if one still does.
+    pub(super) fn late_answer(&mut self, late: LateCheck, now: Instant) -> Option<Reply> {
+        let LateCheck { number, found } = late;
+        let path = self.checks.as_mut()?.take_overdue(number)?;
+        let found = match found {
+            Ok(found) => {
+                self.facts.insert(path, found.clone(), now);
+                found
+            }
+            Err(NoAnswer) => None,
+        };
+        let (_, hover) = self.wanted.take_if(|(wanted, _)| *wanted == number)?;
+        Some(self.facts_reply(hover, found, now))
+    }
+
+    /// The answer to `hover`, whose file was checked to be `found`: names the file's app and the login shell's editor,
+    /// and makes the desktop check.
+    fn facts_reply(&mut self, hover: Hover, found: Option<Found>, now: Instant) -> Reply {
+        let Hover {
+            term,
+            request,
+            path,
+            desktop_check,
+        } = hover;
+        let app = found.as_ref().and_then(|f| self.app_for(&f.facts, now));
+        let editor = if found.as_ref().map(|f| f.facts.kind) == Some(FileKind::Text) {
+            self.login_editor()
+        } else {
+            None
+        };
+        // The window knows no editor of its own; the login shell's and the text app's decide here.
+        let desktop_check = desktop_check && goes_to_desktop(&path, app.as_ref(), editor.as_ref());
+        let desktop = self.desktop_check(&path, found.as_ref(), desktop_check, now);
+        Reply::Facts {
+            term,
+            request,
+            facts: found.map(|f| f.facts),
+            app,
+            editor,
+            desktop,
         }
     }
 
@@ -136,8 +220,8 @@ impl WorkerCore {
                 "Jetty opens http and https addresses only".to_owned(),
             )),
             Open::Path { path, kind } => {
-                self.check_again(path, *kind, now)?;
-                if let Some(why) = self.refusal(path, *kind, TypeApp::Fresh, now)? {
+                let found = self.check_again(path, *kind, now)?;
+                if let Some(why) = self.refusal(path, &found, TypeApp::Fresh, now)? {
                     tracing::debug!(?why, ?kind, "a file was not handed to the desktop");
                     return Err(OpenFailure::NotForDesktop {
                         text: *kind == FileKind::Text,
@@ -149,7 +233,10 @@ impl WorkerCore {
                 self.check_again(file, FileKind::Text, now)?;
                 Ok(self.desktop.spawn_detached(argv, failed)?)
             }
-            Open::InTab { file, .. } => Ok(self.check_again(file, FileKind::Text, now)?),
+            Open::InTab { file, .. } => {
+                self.check_again(file, FileKind::Text, now)?;
+                Ok(())
+            }
         }
     }
 
@@ -175,9 +262,9 @@ impl WorkerCore {
         })
     }
 
-    /// Reads `path`'s facts afresh (not from the cache) and requires it to still be there and still
-    /// be `kind`, which is never `Other`.
-    fn check_again(&mut self, path: &str, kind: FileKind, now: Instant) -> io::Result<()> {
+    /// Reads `path` afresh (not from the cache) and directly, and requires it to still be there and still be `kind`,
+    /// which is never `Other`.
+    fn check_again(&mut self, path: &str, kind: FileKind, now: Instant) -> io::Result<Found> {
         if kind == FileKind::Other {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidInput,
@@ -185,8 +272,8 @@ impl WorkerCore {
             ));
         }
         self.facts.remove(path);
-        match self.facts_of(path.to_owned(), now) {
-            Some(f) if f.kind == kind => Ok(()),
+        match self.read(path, now) {
+            Some(found) if found.facts.kind == kind => Ok(found),
             Some(_) => Err(io::Error::other("it changed since Jetty checked it")),
             None => Err(io::Error::new(
                 io::ErrorKind::NotFound,
@@ -195,16 +282,33 @@ impl WorkerCore {
         }
     }
 
-    /// `path`'s facts, from the cache while it keeps them ([`FactsCache::get`]).
-    fn facts_of(&mut self, path: String, now: Instant) -> Option<FileFacts> {
-        if let Some(facts) = self.facts.get(&path, now) {
-            return facts.clone();
+    /// What is at `path`, from the cache while it keeps it ([`FactsCache::get`]), else through the checks; a core
+    /// without them reads it directly.
+    fn check(&mut self, path: &str, now: Instant) -> Checked {
+        if let Some(found) = self.facts.get(path, now) {
+            return Checked::Now(found.clone());
         }
-        let facts = self.files.facts(Path::new(&path)).unwrap_or_else(|e| {
+        let Some(checks) = &mut self.checks else {
+            return Checked::Now(self.read(path, now));
+        };
+        let checked = checks.check(path);
+        if let Checked::Now(found) = &checked {
+            self.facts.insert(path.to_owned(), found.clone(), now);
+        }
+        checked
+    }
+
+    /// Reads `path` on this thread, and caches what is there.
+    fn read(&mut self, path: &str, now: Instant) -> Option<Found> {
+        let facts = self.files.facts(Path::new(path)).unwrap_or_else(|e| {
             tracing::debug!(error = %e, "a linked file could not be checked");
             None
         });
-        self.facts.insert(path, facts.clone(), now);
-        facts
+        let found = facts.map(|facts| Found {
+            facts,
+            canonical: path.into(),
+        });
+        self.facts.insert(path.to_owned(), found.clone(), now);
+        found
     }
 }

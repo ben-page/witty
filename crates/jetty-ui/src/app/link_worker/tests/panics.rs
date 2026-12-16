@@ -74,7 +74,13 @@ fn a_job_that_panics_on_the_thread_is_answered_and_the_worker_stops() {
         gate,
         opened: std::sync::Mutex::default(),
     });
-    let mut worker = LinkWorker::spawn(FakeFiles::with(&[]), desktop.clone(), false, || {});
+    let mut worker = LinkWorker::spawn(
+        FakeFiles::with(&[]),
+        desktop.clone(),
+        Arc::new(jetty_platform::NoMountTable),
+        false,
+        || {},
+    );
     // The first open holds the thread at the gate, so the second is queued behind it when it panics.
     worker.send(open_url_job("https://a.example/"));
     worker.send(open_url_job("https://b.example/"));
@@ -121,6 +127,7 @@ fn a_launch_that_panics_on_the_thread_is_answered_and_the_next_is_not_run() {
     let mut worker = LinkWorker::spawn(
         FakeFiles::with(&[]),
         Arc::new(FakeDesktop::default()),
+        Arc::new(jetty_platform::NoMountTable),
         false,
         || {},
     );
@@ -175,7 +182,7 @@ fn a_panic_with_no_text_is_still_answered_inline() {
 }
 
 /// A file reader that panics.
-pub(super) struct PanickingFiles;
+struct PanickingFiles;
 
 impl FileReader for PanickingFiles {
     fn facts(

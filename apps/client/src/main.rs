@@ -175,6 +175,7 @@ fn main() -> anyhow::Result<ExitCode> {
         open_window,
         desktop: Arc::new(xdg_desktop()),
         files: Arc::new(jetty_preview::LocalFiles),
+        mounts: mounts(),
         editor_env: jetty_ui::EditorVars {
             visual: std::env::var("VISUAL").ok(),
             editor: std::env::var("EDITOR").ok(),
@@ -204,6 +205,18 @@ fn main() -> anyhow::Result<ExitCode> {
         failure.failed(),
         screenshot_exit(screenshot_asked, &screenshot_taken),
     ))
+}
+
+/// The mounts this process sees; none where Jetty has no way to read them.
+#[cfg(target_os = "linux")]
+fn mounts() -> Arc<dyn jetty_platform::MountTable> {
+    jetty_platform::mount_table()
+}
+
+/// The mounts this process sees; none where Jetty has no way to read them.
+#[cfg(not(target_os = "linux"))]
+fn mounts() -> Arc<dyn jetty_platform::MountTable> {
+    Arc::new(jetty_platform::NoMountTable)
 }
 
 /// The freedesktop desktop, its data dirs from this process's `XDG_DATA_HOME`, `XDG_DATA_DIRS` and home.

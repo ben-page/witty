@@ -4,8 +4,7 @@
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
-use jetty_preview::FileFacts;
-
+use super::checks::Found;
 use crate::links::DesktopCheck;
 
 /// How long a file's facts are reused: a file written after a check becomes a link this soon.
@@ -22,7 +21,7 @@ struct CachedFile {
     /// When they were read.
     at: Instant,
     /// What was found.
-    facts: Option<FileFacts>,
+    found: Option<Found>,
     /// The desktop check a hover asked for, once made.
     desktop: DesktopCheck,
 }
@@ -33,15 +32,15 @@ pub(super) struct FactsCache(HashMap<String, CachedFile>);
 
 impl FactsCache {
     /// What was found at `path`, while that is younger than [`FACTS_TTL`] at `now`; `None` to look again.
-    pub(super) fn get(&self, path: &str, now: Instant) -> Option<&Option<FileFacts>> {
+    pub(super) fn get(&self, path: &str, now: Instant) -> Option<&Option<Found>> {
         self.0
             .get(path)
             .filter(|c| now.saturating_duration_since(c.at) < FACTS_TTL)
-            .map(|c| &c.facts)
+            .map(|c| &c.found)
     }
 
-    /// Keeps `facts` for `path` as read at `now`, with no desktop check made yet.
-    pub(super) fn insert(&mut self, path: String, facts: Option<FileFacts>, now: Instant) {
+    /// Keeps `found` for `path` as read at `now`, with no desktop check made yet.
+    pub(super) fn insert(&mut self, path: String, found: Option<Found>, now: Instant) {
         if self.0.len() >= FACTS_PRUNE_AT {
             self.0
                 .retain(|_, c| now.saturating_duration_since(c.at) < FACTS_TTL);
@@ -61,7 +60,7 @@ impl FactsCache {
             path,
             CachedFile {
                 at: now,
-                facts,
+                found,
                 desktop: DesktopCheck::NotAsked,
             },
         );
