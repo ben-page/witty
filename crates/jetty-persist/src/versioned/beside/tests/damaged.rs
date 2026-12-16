@@ -216,6 +216,56 @@ fn a_file_system_without_links_gets_a_private_copy() {
     assert_eq!(dir.names(), ["names.json"], "left as it was");
 }
 
+/// Another user's file (`sudo jetty` with the same home folder): it can be neither linked nor read, only renamed. As
+/// the main file, and as an older build's own file beside a newer main one.
+#[test]
+fn a_file_of_another_user_is_renamed_and_the_save_goes_on() {
+    fn saves<F: JsonFormat>(theirs: &str, next: &F::Body)
+    where
+        F::Body: PartialEq + std::fmt::Debug,
+    {
+        let dir = Folder::new();
+        let (main, own) = (three("main", 5), two("own", 6));
+        dir.write("names.json", &main);
+        dir.write("names.v2.json", &own);
+        chmod(&dir, theirs, 0);
+        let store = dir.store::<F>();
+        let _ = store.load();
+
+        let set_aside = || {
+            store.set_unread_aside(&mut store.memory(), |_, _| {
+                Err(io::ErrorKind::PermissionDenied.into())
+            })
+        };
+        // The folder allows no rename either: an error, and the file stays.
+        chmod(&dir, "", 0o500);
+        let failed = set_aside();
+        assert!(
+            matches!(&failed, Err(StoreError::Io { action: "set aside", path, .. }) if path.ends_with(theirs)),
+            "{failed:?}"
+        );
+        assert_eq!(dir.names(), ["names.json", "names.v2.json"]);
+        chmod(&dir, "", 0o700);
+
+        let ((), log) = test_logs::capture(|| set_aside().unwrap());
+        assert!(log.contains(&format!("{theirs}.unread-")), "{log}");
+        assert!(!dir.path(theirs).exists(), "{:?}", dir.names());
+        store.save(next).unwrap();
+        assert_eq!(dir.load::<F>().as_ref(), Some(next));
+
+        let names = dir.names();
+        let aside = names
+            .iter()
+            .find(|n| n.starts_with(&format!("{theirs}.unread-")));
+        let aside = aside.expect("the file kept");
+        chmod(&dir, aside, 0o600);
+        let kept = if theirs == "names.json" { main } else { own };
+        assert_eq!(dir.text(aside), kept, "kept whole");
+    }
+    saves::<Three>("names.json", &coloured(&[("next", "blue")]));
+    saves::<Two>("names.v2.json", &body(&["next"]));
+}
+
 #[test]
 fn a_file_unreadable_during_a_save_never_wins_over_it() {
     let dir = Folder::new();

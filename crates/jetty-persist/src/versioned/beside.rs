@@ -59,7 +59,9 @@
 //!
 //! Step 1 leaves `layouts.json` alone when it can be read by then and is newer. The pick of step 3 gets its name as a
 //! second one (a hard link, or a copy where there are none) and keeps its place until step 5 replaces it, so a write
-//! that fails loses nothing; step 4 does not apply to it. If it cannot get one, the save fails. The other files are
+//! that fails loses nothing; step 4 does not apply to it. When permissions refuse it one (another user's file, which can
+//! be neither linked nor read), it is renamed as the other files are, which needs only the folder's permission; if the
+//! write then fails too, it has only its `.unread-` name. If it can get neither, the save fails. The other files are
 //! renamed; one that cannot be is left out of the later steps and tried again by the next save.
 //!
 //! A crash between two steps leaves the later content, of what could be loaded, in the file with the highest
@@ -212,7 +214,7 @@ impl<F: JsonFormat> VersionedJsonFile<F> {
     /// [`save`](Self::save) for a format that saves beside.
     pub(super) fn save_latest(&self, body: &F::Body) -> Result<(), StoreError> {
         let mut memory = self.memory();
-        self.set_unread_aside(&mut memory)?;
+        self.set_unread_aside(&mut memory, |from, to| fs::hard_link(from, to))?;
         let replaceable = |path: &Path| memory.replaceable.as_deref() == Some(path);
         let main = match stamp_at(&self.path) {
             Err(_) if replaceable(&self.path) => None,
@@ -290,13 +292,19 @@ impl<F: JsonFormat> VersionedJsonFile<F> {
     }
 
     /// Gives each file `load` remembered its `.unread-` name, but a newer main file that can be read by now, and forgets
-    /// it. The file this build writes next keeps its place too, for the write to replace; the others lose theirs. One
-    /// that could not be renamed is still remembered.
+    /// it. The file this build writes next gets that name with `link` or as a copy, and keeps its place too, for the
+    /// write to replace; it is renamed only when permissions allow neither. The others lose their places. One that could
+    /// not be renamed is still remembered.
     ///
     /// # Errors
     ///
-    /// [`StoreError::Io`] when the file this build writes could not get a second name; nothing is changed then.
-    fn set_unread_aside(&self, memory: &mut Memory) -> Result<(), StoreError> {
+    /// [`StoreError::Io`] when the file this build writes could not be given its `.unread-` name; nothing is changed
+    /// then.
+    fn set_unread_aside(
+        &self,
+        memory: &mut Memory,
+        link: impl FnOnce(&Path, &Path) -> io::Result<()>,
+    ) -> Result<(), StoreError> {
         if memory.unread.is_empty() {
             return Ok(());
         }
@@ -307,12 +315,17 @@ impl<F: JsonFormat> VersionedJsonFile<F> {
         }
         if memory.unread.contains(&target) {
             let aside = unread_name(&target, unix_seconds());
-            match second_name(&target, &aside, |from, to| fs::hard_link(from, to)) {
+            match second_name(&target, &aside, link) {
                 Ok(()) => {
                     warn_unread(&target, &aside);
                     memory.replaceable = Some(target.clone());
                 }
                 Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+                // Another user's file: it can be neither linked nor read, but renaming it needs only the folder.
+                Err(e) if e.kind() == io::ErrorKind::PermissionDenied => {
+                    fs::rename(&target, &aside).map_err(|e| io_err("set aside", &target, e))?;
+                    warn_unread(&target, &aside);
+                }
                 Err(e) => return Err(io_err("set aside", &target, e)),
             }
             memory.unread.retain(|path| *path != target);

@@ -49,7 +49,11 @@ gone (Zellij holds commands behind "Press ENTER to run"; tmux-resurrect runs onl
   over. The start goes on without it, and leaves it in place, so fixing the cause and restarting before anything is
   saved restores it. The next save first keeps it as `<file name>.unread-<time>`, with a warning: the running server
   never loaded it, and left as it was it could later win over everything saved since. The file that save writes over
-  stays in place as well until the write replaces it, so a write that fails loses nothing.
+  stays in place as well until the write replaces it, so a write that fails loses nothing. One exception: a file of
+  another user (one `sudo jetty` with the same home folder) can be neither linked nor read, so it is renamed, which
+  needs only the folder's permission; otherwise it would block every save. Cost: if that write then fails as well, only
+  the `.unread-` name remains, and correcting its permissions no longer restores it. When it cannot be renamed either,
+  the save fails; it is never written over.
 - **When it is saved.** The router marks the layouts changed on every message it handles and on a folder it observes
   changing. At most once per second after a change, or in the same router turn when a terminal is started or taken over
   or could not be (a reopened terminal whose launched command fails right after starting counts), or a held command
