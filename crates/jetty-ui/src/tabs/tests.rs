@@ -1,3 +1,6 @@
+//! The tab bar's tests: layout, painting and clicks. `tooltips` holds the
+//! tab tooltips' tests.
+
 use super::cache::{
     Fit, TITLE_FLOOR, fixed_w, measure_font, short_title_into, split_room, tab_width,
 };
@@ -9,6 +12,8 @@ use crate::test_frame::HeadlessUi;
 use egui::{Color32, FontId, pos2};
 use jetty_config::{RepoMarker, Rgb, TAB_MAX_WIDTH_DEFAULT, TAB_MAX_WIDTH_MIN};
 use jetty_protocol::{BranchView, StatusView};
+
+mod tooltips;
 
 #[test]
 fn tab_width_counts_the_close_button_and_the_dot() {
@@ -2795,83 +2800,6 @@ fn a_dragged_tabs_floating_copy_paints_the_hovered_face() {
             .iter()
             .any(|x| close_rect(copy).contains(x.center())),
         "the copy has its close button"
-    );
-}
-
-/// The rows and width of the galley of the tooltip text that contains
-/// `needle` in the last frame.
-fn tooltip_galley(bar: &Bar, needle: &str) -> (usize, f32) {
-    bar.shapes
-        .iter()
-        .find_map(|cs| match &cs.shape {
-            egui::Shape::Text(t) if t.galley.text().contains(needle) => {
-                Some((t.galley.rows.len(), t.galley.size().x))
-            }
-            _ => None,
-        })
-        .unwrap_or_else(|| panic!("no text with {needle:?}: {:?}", texts(bar)))
-}
-
-#[test]
-fn moving_from_the_status_marker_to_the_title_keeps_the_tooltip_wide() {
-    let title = "a long title ".repeat(5);
-    let title = title.trim_end();
-    let mut list = tabs(&[title]);
-    list[0].status = StatusView::Done;
-    let mut fresh = marked_bar(&list, &[], RepoMarker::Dot);
-    fresh.max_width = TAB_MAX_WIDTH_MIN;
-    fresh.step(&list, Vec::new());
-    let tab = fresh.rects[0];
-    hover_at(&mut fresh, &list, pos2(tab.right() - 40.0, tab.center().y));
-    let wanted = tooltip_galley(&fresh, title);
-    assert_eq!(wanted.0, 1, "the title fits the tooltip's width");
-
-    let mut bar = marked_bar(&list, &[], RepoMarker::Dot);
-    bar.max_width = TAB_MAX_WIDTH_MIN;
-    bar.step(&list, Vec::new());
-    let tab = bar.rects[0];
-    let shown = hover_at(&mut bar, &list, status_slot(tab).center());
-    assert!(
-        shown.iter().all(|t| !t.contains(title)),
-        "the status tooltip is short: {shown:?}"
-    );
-    hover_at(&mut bar, &list, pos2(tab.right() - 40.0, tab.center().y));
-    assert_eq!(
-        tooltip_galley(&bar, title),
-        wanted,
-        "the title tooltip is as wide as when it shows first"
-    );
-}
-
-#[test]
-fn a_long_status_message_wraps_at_the_tooltip_width() {
-    let mut list = tabs(&["zsh"]);
-    list[0].status = StatusView::NeedsYou;
-    list[0].layout.nodes = [LayoutNode::Leaf(TerminalId::from(1))].into();
-    let mut view = TerminalView::default();
-    view.id = TerminalId::from(1);
-    view.status = StatusView::NeedsYou;
-    view.status_msg = Some(jetty_protocol::WireText::cut("i".repeat(300)));
-    let mut bar = marked_bar(&list, &[repo_deco()], RepoMarker::Dot);
-    bar.terminals.insert(view.id, view);
-    bar.step(&list, Vec::new());
-    let tab = bar.rects[0];
-    let label = marker(StatusView::NeedsYou).expect("a marker").label;
-    // The repo marker's tooltip is short, so the area remembers a narrow one.
-    hover_at(
-        &mut bar,
-        &list,
-        repo_marker_area(tab, RepoMarker::Dot).center(),
-    );
-    let (_, short) = tooltip_galley(&bar, "/src/jetty");
-    hover_at(&mut bar, &list, status_slot(tab).center());
-    let (rows, width) = tooltip_galley(&bar, label);
-    let style = bar.ui.ctx.global_style();
-    let inner = style.spacing.tooltip_width - egui::Frame::popup(&style).total_margin().sum().x;
-    assert!(rows > 1, "a long message wraps: {rows} rows");
-    assert!(
-        (width - inner).abs() <= 1.0 && width > short,
-        "wraps at the tooltip's width {inner}, not the earlier tooltip's {short}: {width}"
     );
 }
 

@@ -221,6 +221,7 @@ mod tests {
     #[test]
     fn shortcuts_draw_each_key_in_a_box() {
         let mut app = ClientApp::for_test();
+        crate::chrome::apply_style(&app.ctx, &app.chrome);
         app.show_shortcuts();
         let out = app.show_dialog(AREA, 8, Vec::new());
         let keys = all_shapes(&out)
@@ -231,10 +232,15 @@ mod tests {
             })
             .expect("New Tab's three keys are one galley, without a \"+\"");
         assert!(!keys.galley.text().contains('+'));
-        let fill = egui::Context::default()
-            .global_style()
-            .visuals
-            .text_edit_bg_color();
+        let fill = app.chrome.field;
+        assert_ne!(
+            fill,
+            egui::Context::default()
+                .global_style()
+                .visuals
+                .extreme_bg_color,
+            "the check tells the chrome's field from egui's default"
+        );
         let boxed: Vec<_> = keys
             .galley
             .job

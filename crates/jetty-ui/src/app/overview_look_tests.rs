@@ -5,7 +5,7 @@
 //! workspace cards and their headers are
 //! raised on it and bordered; the live preview is edged, and outlined in the
 //! keyboard's colour while it has the keys. `inks` tests its coloured and
-//! highlighted text.
+//! highlighted text; `rows` a row's fill and edges.
 
 use egui::epaint::RectShape;
 use egui::{Color32, FullOutput, Pos2, Rect, Shape};
@@ -350,3 +350,4 @@ fn group_by_takes_little_more_room_in_a_narrow_toolbar() {
 }
 
 mod inks;
+mod rows;

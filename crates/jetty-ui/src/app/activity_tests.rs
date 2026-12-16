@@ -322,6 +322,30 @@ fn an_expanded_row_has_the_active_fill() {
 }
 
 #[test]
+fn an_outputs_box_is_a_field() {
+    let mut app = timed_panel();
+    let at = text(&app.frame(FrameIn::idle()), "cargo test 1").1.center();
+    app.frame(vec![Event::PointerMoved(at), primary(at, true)]);
+    app.frame(FrameIn::new(vec![primary(at, false)]).after(0.1));
+    app.deliver(ServerMsg::ActivityOutput {
+        term: term(1),
+        entry: 1,
+        text: jetty_protocol::WireText::cut("ok: 3 passed"),
+        truncated: false,
+    });
+    app.frame(FrameIn::idle());
+    let out = app.frame(FrameIn::idle());
+    let shown = text(&out, "ok: 3 passed").1.center();
+    // The innermost fill under the output's text is its box.
+    let fills = row_fills(&app, &out, shown);
+    assert_eq!(fills.last(), Some(&app.chrome.field), "{fills:?}");
+    assert_ne!(
+        app.chrome.field,
+        app.ctx.global_style().visuals.extreme_bg_color
+    );
+}
+
+#[test]
 fn a_hovered_row_has_the_hover_fill() {
     let mut app = timed_panel();
     let at = text(&app.frame(FrameIn::idle()), "cargo test 2").1.center();

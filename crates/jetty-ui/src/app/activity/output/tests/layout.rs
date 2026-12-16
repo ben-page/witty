@@ -68,7 +68,7 @@ fn chunks_are_whole_lines_that_cover_the_text() {
 /// The output as it was drawn: one label of the whole text, laid out whole.
 fn label_output(ui: &mut egui::Ui, text: &str, mono: &FontId) {
     Frame::new()
-        .fill(ui.visuals().text_edit_bg_color())
+        .fill(colors().field)
         .inner_margin(Margin::same(4))
         .corner_radius(CornerRadius::same(2))
         .show(ui, |ui| {
