@@ -316,3 +316,40 @@ The notice is both lines joined by a space. The row shows them as its two lines.
       `git grep -n 2026-12-15-crash-notice`, de-link, delete the file, name the sha that holds it, and land.
 - [ ] **Clean up:** remove the worktree and the `plan/crash-notice` branch. Report the ledger, the counts and the issues
       filed.
+
+## Ledger of rulings
+
+Base: 3f428d8e. `PROTO_VERSION` 32 → 33. The owner approved both flags' defaults on 2026-12-15.
+
+**Owner's decision during the work.** The first line lost "running": "Crash protection is off: programs end if the
+Jetty server crashes." The approved line needed 466 points and the row has 420 at a 1200-point window, so it was cut in
+the default window, which this plan also ruled out. The tables above keep the older line.
+
+**Gates** (`scripts/check.sh`), by the shas before the rebase onto ff443616 (chrome-colours; one conflict, two sets of
+added tests in `overview_look_tests.rs`, both kept):
+
+| At | Result |
+|---|---|
+| 3f428d8e (Task 0) | Passed: 7115, Failed: 0, Ignored: 41; exit 1 at `cargo deny`, which could not reach github.com. Run again alone: ok. |
+| 3ea6d9f2 (Task 2) | exit 0. Passed: 7126, Failed: 0, Ignored: 41 |
+| 48b15c1b (Tasks 3, 4 and #679) | exit 0. Passed: 7153, Failed: 0, Ignored: 41 |
+
+`apps/server/tests/keeper.rs`: 20 of 20 runs green, 9 passed each.
+
+| Ruling | Why | Cost if wrong |
+|---|---|---|
+| The baseline counts as green. | Its one failing step was the network, and passed alone on the same tree. | None: `land.sh` runs it all again. |
+| Task 2 builds on `Connections::give_attach_notice`. The crash notice is one more held slot, not a list. | The saved-state plan had landed the joining. A newer desktop hint must replace the held one. | One line's order. |
+| The full gate ran after Tasks 2, 3–4 and at landing, not after each task. | Each task ran its crates' suites, clippy, docs and formatting. | A failure is found a task later. |
+| A notice the only open window's queue refused is held for the next. | That window is being dropped, so nobody read it. | – |
+| A server that regains a keeper (#443) sets the state to `None`, marks the Overview stale and drops a held notice. | "`None` is all" was not true of the code. | – |
+| Any NUL is removed from the cause. | `Command` refuses an argument with one, and the start would fail for the sake of a message. | – |
+| The guide gives only `pkill -x jetty-server`, not "or log out". | A server can outlive a login session. | – |
+| The process tests set `JETTY_TRAY=0`. | They started a real tray helper on the developer's session bus. | – |
+| #679 is done here for an opening window, by joining. | Both sides already joined notices this way; no design was needed. | One commit to revert. |
+| A fallback shell's line and a failed start's line are held newest-only; a settings reload drops both, and a start that works drops the second. | Held without a bound they repeated, and outlived what they described. | Of several failures with no window left open, only the last is told; the log has them all. |
+| With the first selectable row selected, the list scrolls to its top. | No key could bring the notices back into view. | A few lines in `ListState::scroll_to`. |
+| "server.log says why" stays, though `JETTY_LOG=error` leaves the cause out. | Whoever lowers the level asked for fewer lines. | That user restarts with the default level. |
+
+**Left to the owner:** the Restart button (flag 1), a notice's time or a queue of notices (#679), and where a reopened
+Overview starts. Each is an issue.
