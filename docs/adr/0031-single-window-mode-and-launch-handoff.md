@@ -1,6 +1,6 @@
 # 0031. Single window mode and the launch handoff
 
-- Status: Accepted (2026-12-09, the owner approved single window mode in the UI feedback round); revised 2026-12-15 (#644), 2026-12-16 (#185, #183)
+- Status: Accepted (2026-12-09, the owner approved single window mode in the UI feedback round); revised 2026-12-15 (#644); revised 2026-12-16 (#185, #183)
 - Date: 2026-12-09
 - Deciders: owner, Claude session
 
@@ -52,7 +52,7 @@ append-only and versioned (ADR-0012, ADR-0029).
   a launch made within the few seconds an upgrade takes; the owner accepted the second window instead.
 - **`jetty --overview` and the tray's attach are exempt:** they open as in the other modes.
 - **Windows already open stay open** when the mode is turned on live; nothing closes them. New opens go to the window
-  used most recently.
+  used most recently once it says it is in this mode.
 
 ## Alternatives considered
 - **A separate `single_window = true` flag beside `window_mode`.** Rejected: the modes are mutually exclusive, and a
@@ -87,6 +87,11 @@ append-only and versioned (ADR-0012, ADR-0029).
   > a `Workspace` shown in another window raises that window instead.
 
   > With no window open, the same connection attaches as the request maps
+
+  Decision, "Windows already open stay open", replaced:
+
+  > New opens go to the window
+  > used most recently.
 
   Added: the item "Only a window in single window mode is switched, by its own word". Why: while the mode is changed
   live, the window used most recently could be back in window mode and still be switched, because another window had not

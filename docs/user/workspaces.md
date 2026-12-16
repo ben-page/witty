@@ -271,11 +271,12 @@ Workspace: *name*" (listed only while the active tab can move (not the window's 
 
 In the [Overview](notifications-and-tray.md#the-overview), a terminal's row menu has **Move to New Window**, **Move
 to** each other workspace, **Move to New Workspace** and, when the terminal is in a repository whose workspace is not
-its own, **Move to *repo* workspace**, named as [the move offer](#the-move-offer)'s button is. They follow the same rule as Move Pane to Workspace: not for a workspace's only
-terminal. Move to New Window moves only that terminal, never the panes beside it (a terminal alone in its tab takes
-the tab), into a new workspace and opens a window on it; Shift+Enter on the row does the same. In `"window"` mode a
-new workspace opens a window anyway, so the row menu leaves out Move to New Workspace there; in `"single"` mode it
-leaves out Move to New Window. To move a whole tab, use **Tab → Move Tab to New Window** or drag the tab out.
+its own, **Move to *repo* workspace**, named as [the move offer](#the-move-offer)'s button is. They follow the same
+rule as Move Pane to Workspace: not for a workspace's only terminal. Move to New Window moves only that terminal,
+never the panes beside it (a terminal alone in its tab takes the tab), into a new workspace and opens a window on it;
+Shift+Enter on the row does the same. In `"window"` mode a new workspace opens a window anyway, so the row menu leaves
+out Move to New Workspace there; in `"single"` mode it leaves out Move to New Window. To move a whole tab, use **Tab →
+Move Tab to New Window** or drag the tab out.
 
 A window's only tab can't be moved out; Jetty says "This window has only one tab." A moved pane becomes a new last tab
 of its destination. Nothing is closed or restarted by a move.
@@ -287,6 +288,8 @@ Where a moved tab or pane ends up:
 | shown in this window | stays here | stays here |
 | shown in another window | goes there, and this window says so | same |
 | not shown, or new | a window opens for it | it waits in the switcher, and this window says so; for "Move to *repo* workspace" and auto placement, this window switches to it |
+
+A window that shows only the Overview follows the `"switcher"` column, whatever its mode.
 
 A window says where a tab or pane went in a message at the bottom right, for 8 seconds, with a **Go to Workspace**
 button and a close button:
@@ -330,17 +333,18 @@ switcher, the menus and the Overview.
   window; the one it showed stays in the list. Picking one that another window shows swaps them: that window now shows
   the workspace this one was showing. New Workspace replaces this window's workspace with a new one, in the focused
   terminal's folder.
-- **`"single"`: as `"switcher"`, and nothing opens a second window.** New Window, the Overview's Move to New Window and Move Tab to
-  New Window are not in the menus or the command palette. New Window's shortcut starts a new workspace in this window
-  without asking for a name; Move
-  Tab to New Window's does nothing. Opening a detached workspace shows it here, and a tab dragged out of the window
-  moves to a new workspace of its own, and the window says so. Where a moved tab or pane ends up follows the
-  switcher column of the table above: moved from a menu (Move Tab to Workspace, Move Pane to Workspace), it leaves the window where it is.
-  `new_terminal = "window"` opens tabs. The tray's opens go to the window used most recently. Running `jetty` again
-  (from the launcher, the taskbar or a shell) raises the window used most recently instead of opening another (a window
-  showing only the Overview gets a workspace first); `jetty --new-workspace` also switches it to a new workspace, and
-  `jetty --attach-workspace ID` to that workspace (if another window already shows it, that window is raised instead).
-  Windows already open when you turn the mode on stay open. `jetty --overview` still opens the Overview on its own.
+- **`"single"`: as `"switcher"`, and nothing opens a second window.** New Window, the Overview's Move to New Window and
+  Move Tab to New Window are not in the menus or the command palette. New Window's shortcut starts a new workspace in
+  this window without asking for a name; Move Tab to New Window's does nothing. Opening a detached workspace shows it
+  here, and a tab dragged out of the window moves to a new workspace of its own, and the window says so. Where a moved
+  tab or pane ends up follows the switcher column of the table above: moved from a menu (Move Tab to Workspace, Move
+  Pane to Workspace), it leaves the window where it is. `new_terminal = "window"` opens tabs. The tray's opens go to
+  the window used most recently, if that window is in this mode. Running `jetty` again (from the launcher, the taskbar
+  or a shell) raises that window instead of opening another (a window showing only the Overview gets a workspace
+  first); `jetty --new-workspace` also switches it to a new workspace, and `jetty --attach-workspace ID` to that
+  workspace (if another window already shows it, that window is raised instead). When the window used most recently is
+  in another mode, the tray and `jetty` open a window. Windows already open when you turn the mode on stay open.
+  `jetty --overview` still opens the Overview on its own.
 
 ## Auto workspace per repo
 
@@ -415,6 +419,7 @@ hooks, takes locks or touches the network. Most refreshes read the branch from `
   - a shell running a loop or a command of its own (`while :; do :; done`, `read`);
   - a program started with `exec` in a shell without shell integration, or before an upgrade or a crash after which
     Jetty took the terminal over;
+  - a command you typed that the shell has not read yet;
   - any other program in the background.
 
   Two cases it can get wrong: a shell Jetty does not know (`yash`, or busybox's), started with `exec` from a shell with

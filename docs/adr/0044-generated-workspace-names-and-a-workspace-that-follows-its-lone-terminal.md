@@ -1,6 +1,6 @@
 # 0044. Generated workspace names, and a workspace that follows its lone terminal between repos
 
-- Status: Accepted
+- Status: Accepted; revised 2026-12-16 (#91)
 - Date: 2026-12-12
 - Deciders: owner, Claude session
 
@@ -45,12 +45,18 @@ workspace has that repo", and the `workspace-N` names new workspaces had.
   `adopt_repo_keeps_the_repo_when_the_lone_terminal_leaves_every_repo`,
   `adopt_repo_does_not_follow_into_a_repo_with_a_workspace`, `adopt_repo_follows_but_keeps_a_renamed_name`,
   `a_scratch_terminal_does_not_stop_adoption`, `a_lone_terminal_is_adopted_or_offered_never_neither` and
-  `following_into_a_clone_of_the_same_name_keeps_the_name` (`lifecycle/workspaces/adopt_tests.rs`); `a_window_with_a_scratch_terminal_adopts_its_repo` and
+  `following_into_a_clone_of_the_same_name_keeps_the_name` (`lifecycle/workspaces/adopt_tests.rs`);
+  `a_window_with_a_scratch_terminal_adopts_its_repo` and
   `lone_terminal_entering_another_repo_takes_its_workspace_along` (`crates/jetty-server/tests/auto_workspace.rs`).
 - Names differ from one server start to the next. A restored workspace keeps its saved name, unless another
   workspace has it, when it gets a generated one (ADR-0034, `Model::restore`).
 
 ## Revisions
-- 2026-12-16 (#91): the scratch terminal does not count towards a lone terminal (it had blocked adoption for good once
-  opened), and a workspace's own name is free to itself when it adopts a clone of the same name. Added both to the
-  adoption and naming bullets of Decision.
+- 2026-12-16 (#91). Decision, "A repo's workspace takes the repo's name", replaced:
+
+  > (`-2`, `-3`, … when taken), whether made for the repo or adopting it;
+  > a workspace the user renamed keeps its name.
+
+  The item's last sentence is new, and so are the last two of "Adoption follows a lone terminal"; they replace no text.
+  Why: once opened, the scratch terminal blocked adoption for good, and a workspace that followed its terminal into a
+  clone of the same name was renamed `jetty-2` because its own name counted as taken.

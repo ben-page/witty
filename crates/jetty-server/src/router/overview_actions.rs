@@ -94,9 +94,9 @@ impl Router {
     /// `Raise` with `activation_token`. Detached: delivered to `w` as if it
     /// followed it: a window in window mode is told to open one, one
     /// in switcher or single window mode switches to it, an empty window
-    /// shows it in place, the tray is told to open a window (while a window
-    /// is in single window mode, the window used most recently shows it and
-    /// is raised with `activation_token`; see [`deliver`](Self::deliver)).
+    /// shows it in place, the tray is told to open a window (when the window
+    /// used most recently is in single window mode, that one shows it and is
+    /// raised with `activation_token`; see [`deliver`](Self::deliver)).
     pub(super) fn reveal(
         &mut self,
         w: WindowId,
@@ -215,8 +215,8 @@ impl Router {
     /// Reopens closed `session` as the only tab of a new detached workspace
     /// (from the Overview of an empty window or the tray), then delivers it
     /// to `w` as if it followed it: an empty window shows it in place, the
-    /// tray is told to open a window (or, while a window is in single window
-    /// mode, the window used most recently shows it).
+    /// tray is told to open a window (or, when the window used most recently is
+    /// in single window mode, that one shows it).
     pub(super) fn reopen_detached(
         &mut self,
         w: WindowId,
