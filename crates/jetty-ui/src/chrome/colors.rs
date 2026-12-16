@@ -132,6 +132,12 @@ pub struct ChromeColors {
     pub card_edge: Color32,
     /// The Overview's live preview's 1-point border.
     pub preview_edge: Color32,
+    /// A 1-point line between two areas: split panes, the activity panel's
+    /// edge on the terminal's side, the scratch terminal's bottom edge without
+    /// the keyboard, and every separator (egui's non-interactive stroke, so a
+    /// group's outline too). An edge on the terminal, `menu_bar`, `menu` and
+    /// `popup`.
+    pub divider: Color32,
     /// The Overview's scrim over the window behind its sheet: black, about
     /// half opaque, more where a surface it dims would come within
     /// `MIN_SURFACE_GAP` of the sheet (`well`); see [`scrim_alpha`].
@@ -387,6 +393,7 @@ pub fn chrome_colors(scheme: &ColorScheme) -> ChromeColors {
         card_hover: color32(card_hover),
         card_edge: edge(Role::CardEdge),
         preview_edge: edge(Role::PreviewEdge),
+        divider: edge(Role::Divider),
         scrim: Color32::from_black_alpha(scrim_alpha(well, &[bg, well, menu_bar])),
         scroll_track: edge(Role::ScrollTrack),
         scroll_thumb: edge(Role::ScrollThumb),

@@ -37,6 +37,7 @@ crisp-dark card_header #303132
 crisp-dark card_hover #353637
 crisp-dark card_edge #48494a
 crisp-dark preview_edge #444546
+crisp-dark divider #3c3c3d
 crisp-dark scrim #00000080
 crisp-dark scroll_track #303133
 crisp-dark scroll_thumb #595a5c
@@ -86,6 +87,7 @@ crisp-light card_header #e8e8e6
 crisp-light card_hover #e2e2e0
 crisp-light card_edge #b9b9b8
 crisp-light preview_edge #b1b1b0
+crisp-light divider #bdbdbc
 crisp-light scrim #00000080
 crisp-light scroll_track #c7c7c5
 crisp-light scroll_thumb #969695
@@ -135,6 +137,7 @@ jetty-dark card_header #2c2c2c
 jetty-dark card_hover #313131
 jetty-dark card_edge #454545
 jetty-dark preview_edge #404040
+jetty-dark divider #383838
 jetty-dark scrim #00000080
 jetty-dark scroll_track #2d2d2d
 jetty-dark scroll_thumb #555555
@@ -184,6 +187,7 @@ solarized-dark card_header #2d3e44
 solarized-dark card_hover #324349
 solarized-dark card_edge #4b575b
 solarized-dark preview_edge #465256
+solarized-dark divider #3e4a4e
 solarized-dark scrim #00000080
 solarized-dark scroll_track #2e3f45
 solarized-dark scroll_thumb #56696f
@@ -233,6 +237,7 @@ solarized-light card_header #f3f0e6
 solarized-light card_hover #edeae0
 solarized-light card_edge #c3c1bb
 solarized-light preview_edge #bbb9b3
+solarized-light divider #c7c5bf
 solarized-light scrim #00000080
 solarized-light scroll_track #d2cfc6
 solarized-light scroll_thumb #a09d95
@@ -282,6 +287,7 @@ gruvbox-dark card_header #3d3d3d
 gruvbox-dark card_hover #424242
 gruvbox-dark card_edge #565656
 gruvbox-dark preview_edge #525252
+gruvbox-dark divider #4a4a4a
 gruvbox-dark scrim #00000080
 gruvbox-dark scroll_track #3e3e3e
 gruvbox-dark scroll_thumb #686868

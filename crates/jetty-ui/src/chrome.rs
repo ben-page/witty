@@ -125,6 +125,8 @@ pub fn apply_style_to(style: &mut Style, colors: &ChromeColors) {
     v.window_stroke = Stroke::NONE;
     v.menu_corner_radius = egui::CornerRadius::same(6);
     v.widgets.noninteractive.fg_stroke = Stroke::new(1.0, colors.text);
+    // Separators, and a group's outline.
+    v.widgets.noninteractive.bg_stroke = Stroke::new(EDGE_W, colors.divider);
     v.widgets.inactive.fg_stroke = Stroke::new(1.0, colors.text);
     v.widgets.hovered.fg_stroke = Stroke::new(1.0, colors.strong);
     v.widgets.active.fg_stroke = Stroke::new(1.0, colors.strong);

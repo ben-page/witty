@@ -186,6 +186,13 @@ fn edge_pairs(c: &ChromeColors, bg: Color32) -> Vec<(&'static str, Color32, Colo
         ("card_edge/selection", c.card_edge, c.selection),
         ("preview_edge/terminal", c.preview_edge, bg),
         ("preview_edge/well", c.preview_edge, c.well),
+        // Split panes' separators and the scratch terminal's edge, the
+        // activity panel's edge on the terminal's side, and the separators in
+        // menus and dialogs.
+        ("divider/terminal", c.divider, bg),
+        ("divider/menu_bar", c.divider, c.menu_bar),
+        ("divider/menu", c.divider, c.menu),
+        ("divider/popup", c.divider, c.popup),
     ]
 }
 

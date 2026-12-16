@@ -1769,6 +1769,36 @@ fn a_hovered_menu_row_gets_the_pop_up_fill_and_padding() {
     );
 }
 
+#[test]
+fn a_menus_separators_are_the_divider() {
+    let f = fixture();
+    let mut h = HeadlessUi::new(egui::vec2(1440.0, 900.0));
+    let _ = bar_frame(&mut h, &f, NO_OVERVIEW, vec![]);
+    let _ = bar_frame(&mut h, &f, NO_OVERVIEW, vec![]);
+    let file = click_at(text_rect("File").center());
+    let _ = bar_frame(&mut h, &f, NO_OVERVIEW, file);
+    // Past the pop-up's fade-in, which draws its lines translucent.
+    for _ in 0..20 {
+        let _ = bar_frame(&mut h, &f, NO_OVERVIEW, vec![]);
+    }
+    let lines: Vec<egui::Stroke> = LAST.with(|c| {
+        let shapes = &c.borrow().shapes;
+        shapes
+            .iter()
+            .filter_map(|cs| match &cs.shape {
+                egui::Shape::LineSegment {
+                    points: [a, b],
+                    stroke,
+                } if (a.y - b.y).abs() < 0.1 => Some(*stroke),
+                _ => None,
+            })
+            .collect()
+    });
+    assert_ne!(lines, [], "the File menu has separators");
+    let want = egui::Stroke::new(1.0, crisp_dark().divider);
+    assert!(lines.iter().all(|s| *s == want), "{lines:?}");
+}
+
 const THREE: OverviewButton = OverviewButton {
     count: 3,
     open: false,

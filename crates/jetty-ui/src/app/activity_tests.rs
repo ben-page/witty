@@ -5,8 +5,8 @@
 //! panes; `presses` which presses end one; `copy` the Copy command's with an
 //! output's selection.
 
-use egui::{Color32, Event, FullOutput, Pos2, Shape};
-use jetty_config::{SettingEdit, SettingValue};
+use egui::{Color32, Event, FullOutput, Pos2, Shape, Stroke, pos2};
+use jetty_config::{PanelSide, SettingEdit, SettingValue};
 use jetty_protocol::{
     ActivityEntryView, AgentView, EntryStateView, ServerMsg, SplitDir, TerminalView,
 };
@@ -229,6 +229,74 @@ fn the_activity_panel_is_the_raised_shade() {
     app.open_panel(term(2));
     let out = app.frame(FrameIn::idle());
     assert_eq!(color_of(&out, "No commands yet."), app.chrome.dim);
+}
+
+/// The straight lines drawn inside terminal 1's panel: their ends and stroke.
+/// A row's mark is drawn with a thicker stroke and is left out.
+fn panel_lines(app: &ClientApp, out: &FullOutput) -> Vec<([Pos2; 2], Stroke)> {
+    let panel = app.panel_rect(term(1));
+    shapes(out)
+        .into_iter()
+        .filter_map(|s| match s {
+            Shape::LineSegment { points, stroke }
+                if stroke.width <= 1.0 && points.iter().all(|&p| panel.contains(p)) =>
+            {
+                Some((*points, *stroke))
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn the_panels_edge_is_the_divider() {
+    for side in [PanelSide::Right, PanelSide::Left] {
+        let mut app = timed_panel();
+        app.settings.get_mut().activity_panel.side = side;
+        app.relayout();
+        let out = app.frame(FrameIn::idle());
+        let panel = app.panel_rect(term(1));
+        // On the terminal's side, where the panel's width is dragged.
+        let x = if side == PanelSide::Left {
+            panel.right() - 0.5
+        } else {
+            panel.left() + 0.5
+        };
+        let upright: Vec<_> = panel_lines(&app, &out)
+            .into_iter()
+            .filter(|([a, b], _)| (a.x - b.x).abs() < 0.1)
+            .collect();
+        let edge = [pos2(x, panel.top()), pos2(x, panel.bottom())];
+        assert_eq!(
+            upright,
+            [(edge, Stroke::new(1.0, app.chrome.divider))],
+            "{side:?}"
+        );
+    }
+}
+
+#[test]
+fn the_panels_header_has_no_line() {
+    let mut app = timed_panel();
+    let at = text(&app.frame(FrameIn::idle()), "cargo test 1").1.center();
+    let out = app.frame(FrameIn::new(vec![Event::PointerMoved(at)]).after(0.1));
+    let level: Vec<_> = panel_lines(&app, &out)
+        .into_iter()
+        .filter(|([a, b], _)| (a.y - b.y).abs() < 0.1)
+        .collect();
+    assert_eq!(level, []);
+    // The room the line had is still there: the first row starts 40 points
+    // under the panel's top, as it did with the line.
+    let panel = app.panel_rect(term(1));
+    let row = shapes(&out)
+        .into_iter()
+        .find_map(|s| match s {
+            Shape::Rect(r) if r.fill == app.chrome.hover && r.rect.contains(at) => Some(r.rect),
+            _ => None,
+        })
+        .expect("the hovered first row is filled");
+    let below = row.top() - panel.top();
+    assert!((below - 40.0).abs() < 0.1, "the first row is {below} under");
 }
 
 #[test]

@@ -150,8 +150,8 @@ impl ClientApp {
     }
 
     /// Draws the shown scratch terminal over the panes: an opaque fill, its
-    /// grid, and a line on its bottom edge (in the accent colour while it has
-    /// the keyboard).
+    /// grid, and a line on its bottom edge (`divider`, or the accent colour while
+    /// it has the keyboard).
     pub(super) fn draw_scratch(&self, ui: &Ui) {
         let Some(&PaneRect {
             term,
@@ -178,7 +178,7 @@ impl ClientApp {
         let line = if self.scratch.has_keyboard {
             ui.visuals().selection.bg_fill
         } else {
-            ui.visuals().widgets.noninteractive.bg_stroke.color
+            self.chrome.divider
         };
         painter.hline(
             outer.x_range(),
@@ -263,6 +263,37 @@ mod tests {
             s
         });
         ws
+    }
+
+    #[test]
+    fn the_scratch_edge_is_the_divider_without_the_keyboard() {
+        use super::super::test_support::{FrameIn, shapes, split, term, with_scratch};
+        use jetty_protocol::SplitDir;
+        let mut app = ClientApp::for_test();
+        let ws = split(SplitDir::Right, term(1), term(2));
+        app.show(with_scratch(ws, term(9)));
+        for has_keyboard in [false, true] {
+            app.scratch.has_keyboard = has_keyboard;
+            let out = app.frame(FrameIn::idle());
+            let y = app.mirror.scratch_pane().expect("shown").outer.bottom() - 0.5;
+            let edge: Vec<Stroke> = shapes(&out)
+                .into_iter()
+                .filter_map(|s| match s {
+                    egui::Shape::LineSegment { points, stroke }
+                        if points.iter().all(|p| (p.y - y).abs() < 0.1) =>
+                    {
+                        Some(*stroke)
+                    }
+                    _ => None,
+                })
+                .collect();
+            let want = if has_keyboard {
+                app.ctx.global_style().visuals.selection.bg_fill
+            } else {
+                app.chrome.divider
+            };
+            assert_eq!(edge, [Stroke::new(1.0, want)], "keyboard: {has_keyboard}");
+        }
     }
 
     #[test]

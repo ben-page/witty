@@ -74,6 +74,7 @@ pub(crate) enum Role {
     FieldEdge,
     CardEdge,
     PreviewEdge,
+    Divider,
     CloseHover,
     ScrollTrack,
     ScrollThumb,
@@ -383,6 +384,9 @@ pub(super) const TABLE: [Spec; COUNT - 1] = [
         &[R::Card, R::CardHeader, R::Selection, R::Well],
     ),
     edge(R::PreviewEdge, 0.163, &[R::Bg, R::Well]),
+    // A line between two areas: split panes, the activity panel's edge on the
+    // terminal's side, a separator in a menu or a dialog.
+    edge(R::Divider, 0.13, &[R::Bg, R::MenuBar, R::Menu, R::Popup]),
     // The × button's hover fill, clear of every tab fill it shows on; its
     // glyph is text.
     toward(R::CloseHover, R::Bg, 0.215)

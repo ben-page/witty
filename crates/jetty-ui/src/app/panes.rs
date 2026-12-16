@@ -11,6 +11,7 @@ use jetty_protocol::{ClientMsg, MouseMode};
 use jetty_render::{PaneFocus, RenderResources, TermCallback, ViewKey};
 
 use super::ClientApp;
+use crate::chrome::EDGE_W;
 use crate::command::Command;
 use crate::menus::{pane_menu, scratch_menu};
 use crate::mirror::{LayoutInput, PaneRect};
@@ -349,7 +350,7 @@ impl ClientApp {
     /// The 1 px separators between split panes: the handles a resize drags.
     fn draw_lines(&self, ui: &Ui) {
         let painter = ui.painter();
-        let line = Stroke::new(1.0, ui.visuals().widgets.noninteractive.bg_stroke.color);
+        let line = Stroke::new(EDGE_W, self.chrome.divider);
         for s in self.mirror.separators() {
             let (a, b) = match s.dir {
                 jetty_core::SplitDir::Right => {
@@ -388,6 +389,35 @@ pub(super) fn pane_lane(inner: egui::Rect, outer: egui::Rect) -> Option<egui::Re
 mod tests {
     use super::*;
     use crate::panes::pane_grid_rect;
+
+    #[test]
+    fn a_splits_separator_is_the_divider() {
+        use super::super::test_support::{FrameIn, shapes, split, term};
+        use jetty_protocol::SplitDir;
+        for dir in [SplitDir::Right, SplitDir::Down] {
+            let mut app = ClientApp::for_test();
+            app.show(split(dir, term(1), term(2)));
+            let out = app.frame(FrameIn::idle());
+            let grab = app.mirror.separators()[0].grab;
+            let mid = pos2(grab.x + grab.w / 2.0, grab.y + grab.h / 2.0);
+            // The only line through the middle of the grab band.
+            let through: Vec<Stroke> = shapes(&out)
+                .into_iter()
+                .filter_map(|s| match s {
+                    egui::Shape::LineSegment { points, stroke }
+                        if egui::Rect::from_two_pos(points[0], points[1])
+                            .expand(0.5)
+                            .contains(mid) =>
+                    {
+                        Some(*stroke)
+                    }
+                    _ => None,
+                })
+                .collect();
+            let want = Stroke::new(1.0, app.chrome.divider);
+            assert_eq!(through, [want], "{dir:?}");
+        }
+    }
 
     #[test]
     fn panes_without_the_keyboard_are_unfocused_only_when_several_show() {

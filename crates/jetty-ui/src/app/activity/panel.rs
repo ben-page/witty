@@ -20,12 +20,15 @@ use jetty_protocol::EntryStateView;
 use super::PanelFrame;
 use super::output::output_ui;
 use crate::activity::{ActivityPanel, RowView, row_text, running_duration};
+use crate::chrome::EDGE_W;
 use crate::status::colours;
 
 /// The panel's header.
 const HEADER: &str = "Agent activity";
 /// Padding inside the panel, in points.
 const PAD: f32 = 6.0;
+/// The space kept under the header, in points, beside the items' own spacing.
+const HEADER_GAP: f32 = 6.0;
 /// Width of a row's mark column, in points.
 const MARK_W: f32 = 18.0;
 /// Space between a row's command and its duration, in points.
@@ -38,8 +41,8 @@ pub(super) fn unix_ms_now() -> u64 {
         .map_or(0, |d| u64::try_from(d.as_millis()).unwrap_or(u64::MAX))
 }
 
-/// One panel in `rect`: raised in the menu bar's shade, its border on the
-/// terminal's side.
+/// One panel in `rect`: raised in the menu bar's shade, with a line
+/// (`divider`) on the terminal's side, where its width is dragged.
 pub(super) fn panel_ui(
     ui: &mut Ui,
     rect: Rect,
@@ -54,8 +57,8 @@ pub(super) fn panel_ui(
     } else {
         rect.left() + 0.5
     };
-    let line = ui.visuals().widgets.noninteractive.bg_stroke.color;
-    painter.vline(edge, rect.y_range(), Stroke::new(1.0, line));
+    let line = Stroke::new(EDGE_W, f.colors.divider);
+    painter.vline(edge, rect.y_range(), line);
 
     let inner = rect.shrink(PAD);
     let mut ui = ui.new_child(
@@ -77,7 +80,7 @@ pub(super) fn panel_ui(
             }
         });
     });
-    ui.separator();
+    ui.allocate_space(vec2(0.0, HEADER_GAP));
     match panel {
         Some(p) if p.entries().len() > 0 => rows_ui(&mut ui, p, f),
         _ => {
