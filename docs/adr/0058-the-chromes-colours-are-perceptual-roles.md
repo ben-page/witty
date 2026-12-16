@@ -78,9 +78,9 @@ colours that look equally strong on dark and light schemes and across hues (prod
     links in dialogs and an armed link in the terminal (its text and underline), moved until they read (status and repo
     marks are shapes and keep their own colours). The armed link is held to the terminal's background, not to a colour a
     program gave the cells under it;
-  - the highlight (a highlighted row, selected text): egui's selection pair, unchanged on every bundled scheme, its fill
-    moved where it would come within the surface gap of a pop-up, a menu, a field or the menu bar (not of the bar shade,
-    from which crisp-light's is 0.0143).
+  - the highlight (a highlighted row, selected text, and the keyboard's outlines): egui's selection pair, unchanged on
+    every bundled scheme, its fill moved where it would come within the surface gap of a pop-up, a menu, a field or the
+    menu bar (not of the bar shade, from which crisp-light's is 0.0143).
 - The accent goes only on non-destructive primary actions (the settings dialog's Save, the name dialog's confirm); a
   destructive confirm stays neutral (owner).
 

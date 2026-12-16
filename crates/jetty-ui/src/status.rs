@@ -11,7 +11,7 @@ use jetty_protocol::{ClientMsg, StatusView, TerminalId, TerminalView};
 
 /// Each status's colour, defined once: the tab markers, the activity panel's
 /// row marks and the settings dialog's scope pill use these, and the status
-/// words start from them ([`StatusInks`](super::StatusInks)).
+/// words start from them ([`StatusInks`]).
 pub mod colours {
     use egui::Color32;
 

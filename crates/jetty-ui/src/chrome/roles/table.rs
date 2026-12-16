@@ -22,7 +22,7 @@ const LIGHT_CLOSE: f32 = 0.55;
 /// A pressed widget's step on from a hovered one.
 const ACTIVE_STEP: f32 = 0.025;
 
-/// The margin a pointer state's room keeps for [`settle`]'s nudges, so the
+/// The margin a pointer state's room keeps for `settle`'s nudges, so the
 /// state stepping on from it still has the room once both are placed.
 const SETTLE_ROOM: f32 = 0.01;
 
@@ -88,7 +88,7 @@ pub(super) const COUNT: usize = Role::ScrollThumb as usize + 1;
 pub(super) enum Move {
     /// Elevation from the terminal: a positive step raises (lighter), a
     /// negative one recesses (darker), on every scheme. Taken whole while it
-    /// stays within [`FOLD_CEILING`], else folded.
+    /// stays within `FOLD_CEILING`, else folded.
     Surface,
     /// Elevation from another surface, as [`Move::Surface`], but cut at white
     /// (or black) where the whole step has no room and [`MIN_SURFACE_GAP`]
@@ -133,9 +133,9 @@ pub(super) struct Spec {
     /// where white is nearer, the role is placed that far under it, darker
     /// than its step, and the ramp folds down instead of the picker meeting
     /// the selected tab at white. A dark scheme's ramp heads for the text,
-    /// whose room [`cut`] keeps.
+    /// whose room `cut` keeps.
     pub(super) under_white: f32,
-    /// Text is drawn on this fill, so [`lift_fills`] counts it.
+    /// Text is drawn on this fill, so `lift_fills` counts it.
     pub(super) text: bool,
 }
 

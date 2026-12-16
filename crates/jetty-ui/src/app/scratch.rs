@@ -150,8 +150,8 @@ impl ClientApp {
     }
 
     /// Draws the shown scratch terminal over the panes: an opaque fill, its
-    /// grid, and a line on its bottom edge (`divider`, or the accent colour while
-    /// it has the keyboard).
+    /// grid, and a line on its bottom edge (`divider`, or `highlight` while it
+    /// has the keyboard).
     pub(super) fn draw_scratch(&self, ui: &Ui) {
         let Some(&PaneRect {
             term,

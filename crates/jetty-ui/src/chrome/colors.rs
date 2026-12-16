@@ -212,6 +212,9 @@ pub struct ChromeColors {
     /// `menu`, `field` and `menu_bar`. Not held to that gap on `well`, where it
     /// fills the settings pane's selected text and the chord button that is
     /// recording: crisp-light's is 0.0143 from it, and its hue tells it apart.
+    /// Also a 1-point line while the keyboard is there: the outline of the
+    /// Overview's live preview (on `well`) and the scratch terminal's bottom
+    /// edge.
     pub highlight: Color32,
     /// Text on `highlight`; all but the selected text of a field with a
     /// problem, which is `error_text`.
