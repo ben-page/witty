@@ -10,7 +10,7 @@ fn active_tab_folds(s: &ColorScheme, c: &ChromeColors) -> bool {
         .map(l)
         .into_iter()
         .fold(f32::INFINITY, f32::min);
-    roles::roles(s.background).shifted && l(c.tab_active) < lowest
+    roles::shifts(s.background) && l(c.tab_active) < lowest
 }
 
 #[test]
@@ -63,7 +63,7 @@ fn the_active_tab_is_the_brightest_tab() {
         let others = [c.tab, c.tab_hover, c.well].map(l);
         let lowest = others.iter().copied().fold(f32::INFINITY, f32::min);
         let highest = others.iter().copied().fold(f32::NEG_INFINITY, f32::max);
-        if roles::roles(s.background).shifted && active < lowest {
+        if roles::shifts(s.background) && active < lowest {
             folds.push(name);
             continue;
         }

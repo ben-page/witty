@@ -68,10 +68,6 @@ pub(crate) struct Roles {
     /// White text contrasts more with the background than black does: the
     /// text side is lighter.
     pub dark: bool,
-    /// Every role was shifted away from the text for it ([`lift_fills`]): a
-    /// mid tone, where a step toward the text may have folded.
-    #[cfg(test)]
-    pub shifted: bool,
 }
 
 impl Index<Role> for Roles {
@@ -84,6 +80,18 @@ impl Index<Role> for Roles {
 
 /// The roles for a terminal background `bg`.
 pub(crate) fn roles(bg: Rgb) -> Roles {
+    solve(bg).0
+}
+
+/// Whether every role of `bg` was shifted away from the text for it
+/// ([`lift_fills`]): a mid tone, where a step toward the text may have folded.
+#[cfg(test)]
+pub(crate) fn shifts(bg: Rgb) -> bool {
+    solve(bg).1
+}
+
+/// The roles for `bg`, and whether [`lift_fills`] shifted them.
+fn solve(bg: Rgb) -> (Roles, bool) {
     let (white, black) = (Rgb(255, 255, 255), Rgb(0, 0, 0));
     // Dark or light by the black/white crossover, not luminance 0.5: on a
     // mid grey (#999999, luminance 0.32) black reads far better than white.
@@ -126,10 +134,5 @@ pub(crate) fn roles(bg: Rgb) -> Roles {
     for (i, c) in colors.iter_mut().enumerate().skip(1) {
         *c = paint(TABLE[i - 1].role, ls[i]);
     }
-    Roles {
-        colors,
-        dark,
-        #[cfg(test)]
-        shifted,
-    }
+    (Roles { colors, dark }, shifted)
 }
