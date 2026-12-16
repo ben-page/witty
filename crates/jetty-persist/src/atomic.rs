@@ -15,14 +15,23 @@ pub(crate) fn io_err(action: &'static str, path: &Path, e: io::Error) -> StoreEr
     }
 }
 
+/// The whole seconds since the Unix epoch: the number in the name of a file moved aside.
+pub(crate) fn unix_seconds() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs())
+}
+
+/// `path` with `suffix` after its whole name.
+pub(crate) fn with_suffix(path: &Path, suffix: &str) -> PathBuf {
+    let mut name = path.as_os_str().to_owned();
+    name.push(suffix);
+    PathBuf::from(name)
+}
+
 /// Moves an unreadable file aside so it is never silently lost.
 pub(crate) fn quarantine(path: &Path, why: &str) -> StoreError {
-    let ts = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |d| d.as_secs());
-    let mut name = path.as_os_str().to_owned();
-    name.push(format!(".corrupt-{ts}"));
-    let aside = PathBuf::from(name);
+    let aside = with_suffix(path, &format!(".corrupt-{}", unix_seconds()));
     match fs::rename(path, &aside) {
         Ok(()) => StoreError::Corrupt(format!("{why}; moved to {}", aside.display())),
         Err(e) => StoreError::Corrupt(format!(

@@ -119,8 +119,9 @@ scrollback.
   detaching keeps them.
 - **A stopped server records nothing in Recently Closed;** its terminals come back in their workspaces instead.
   Saving happens at most once a second, so a crash can lose the last second of changes.
-- The layouts live in `~/.local/state/jetty/layouts.json` (`$XDG_STATE_HOME/jetty`), readable only by you. A file
-  Jetty cannot read is moved aside as `layouts.json.corrupt-…` and nothing is restored from it. If you go back to an
+- The layouts live in `~/.local/state/jetty/layouts.json` (`$XDG_STATE_HOME/jetty`), readable only by you. A damaged
+  file is moved aside as `layouts.json.corrupt-…` and nothing is restored from it. One Jetty could not open (wrong
+  permissions, say) stays until Jetty next saves, which keeps it as `layouts.json.unread-…`. If you go back to an
   older Jetty, it leaves the newer one's file as it is, restores nothing from it and keeps its own layouts beside it, in
   `layouts.v4.json`. The newer Jetty then opens whichever was saved last, and keeps its own earlier file as
   `layouts.superseded.json`.

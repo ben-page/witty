@@ -50,6 +50,7 @@ use std::fs;
 use std::io;
 use std::marker::PhantomData;
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 use std::time::SystemTime;
 
 /// The format of one store file.
@@ -86,6 +87,8 @@ pub(crate) fn no_older_version(from: u32) -> serde_json::Error {
 /// One store file at `path`, in format `F`.
 pub(crate) struct VersionedJsonFile<F> {
     path: PathBuf,
+    /// What the last `load` found and could not read, of a format that saves beside (see [`beside`]).
+    unread: Mutex<Vec<PathBuf>>,
     format: PhantomData<fn() -> F>,
 }
 
@@ -154,6 +157,7 @@ impl<F: JsonFormat> VersionedJsonFile<F> {
     pub(crate) fn new(path: PathBuf) -> Self {
         Self {
             path,
+            unread: Mutex::default(),
             format: PhantomData,
         }
     }

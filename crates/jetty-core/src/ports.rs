@@ -107,7 +107,9 @@ pub trait SessionStore: Send {
 /// - **A newer file** is never changed by a build that cannot read it, nor moved aside. `load` gives the latest
 ///   layouts this build reads, or an empty [`SavedLayout`], and `save` writes beside the newer file.
 ///   [`StoreError::Newer`] is for a store that cannot keep them apart, and either call may return it.
-/// - **Order.** `load` comes before the first `save`: a save may remove older files whose content `load` gave.
+/// - **An unread file.** What `load` found but could not read (its permissions, a failing disk) is left as it is by
+///   `load`, and kept, set aside, by the next `save`: never removed or written over.
+/// - **Order.** `load` comes before the first `save`: a save may remove older files that `load` read.
 pub trait LayoutStore: Send {
     /// Loads the saved layouts, or an empty [`SavedLayout`] when nothing is stored.
     ///
