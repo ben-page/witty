@@ -57,6 +57,8 @@ struct Inner {
     foreground: Mutex<Option<u32>>,
     /// What [`TerminalIo::shell_replaced`] says until the end ([`TerminalScript::set_replaced`]).
     replaced: AtomicBool,
+    /// How many times [`TerminalIo::shell_replaced`] was called.
+    replaced_reads: AtomicUsize,
     /// The pause's calls, in order, each with the name of the thread it ran on ([`TerminalScript::pause_calls`]).
     pause_calls: Mutex<Vec<(&'static str, Option<String>)>>,
 }
@@ -126,6 +128,7 @@ impl TerminalScript {
             cwd_reads: AtomicUsize::new(0),
             foreground: Mutex::new(Some(shell_pid)),
             replaced: AtomicBool::new(false),
+            replaced_reads: AtomicUsize::new(0),
             pause_calls: Mutex::new(Vec::new()),
         }))
     }
@@ -323,6 +326,11 @@ impl TerminalScript {
         self.0.replaced.store(replaced, Ordering::Release);
     }
 
+    /// How many times [`TerminalIo::shell_replaced`] was called (a PTY terminal's call reads `/proc`).
+    pub fn replaced_reads(&self) -> usize {
+        self.0.replaced_reads.load(Ordering::SeqCst)
+    }
+
     /// The terminal's emulator state.
     pub fn shared(&self) -> SharedTerm {
         self.0.feeder.state.clone()
@@ -421,6 +429,7 @@ impl TerminalIo for ScriptedTerminal {
     }
 
     fn shell_replaced(&self) -> bool {
+        self.0.0.replaced_reads.fetch_add(1, Ordering::SeqCst);
         !self.0.0.ended.load(Ordering::Acquire) && self.0.0.replaced.load(Ordering::Acquire)
     }
 

@@ -106,6 +106,33 @@ fn a_shell_at_its_prompt_is_never_running() {
     }
 }
 
+/// The process's name is read from `/proc`, so only while a marked command runs and the shell's own pid is in front:
+/// a terminal at its prompt, or with a program in front, costs no read however many polls pass.
+#[test]
+fn the_name_is_read_only_while_a_marked_command_has_the_shells_pid() {
+    let (mut h, t) = one_shell();
+    let script = h.terminal(t);
+    let shell = h.r.terminals.get(t).expect("its terminal").shell_pid();
+    poll(&mut h);
+    poll(&mut h);
+    assert_eq!(script.replaced_reads(), 0, "no mark yet");
+
+    prints(&mut h, t, START);
+    script.set_foreground(Some(shell + 1));
+    poll(&mut h);
+    assert_eq!(script.replaced_reads(), 0, "a program in front");
+
+    script.set_foreground(Some(shell));
+    poll(&mut h);
+    let reads = script.replaced_reads();
+    assert!(reads > 0, "a marked command under the shell's pid");
+
+    prints(&mut h, t, &format!("{END}{PROMPT}"));
+    poll(&mut h);
+    poll(&mut h);
+    assert_eq!(script.replaced_reads(), reads, "back at the prompt");
+}
+
 /// Loads one workspace with two tabs: terminal 5, launched as `ssh box`, and terminal 6, a plain shell.
 struct SshAndShell;
 
