@@ -156,6 +156,28 @@ fn an_older_build_keeps_its_layouts_beside_a_newer_file() {
     assert_eq!(std::fs::read_to_string(&file).expect("read"), newer);
 }
 
+/// An older build that nobody used saves nothing: an empty layout saved later than the newer build's file would win
+/// over it.
+#[test]
+fn an_older_build_stopped_unused_leaves_only_the_newer_file() {
+    let state = tempfile::tempdir().expect("state dir");
+    let newer = r#"{"version":5,"generation":3,"workspaces":[],"windows":[]}"#;
+    let file = state.path().join("layouts.json");
+    std::fs::write(&file, newer).expect("write");
+
+    let (mut server, _spawner, shutdown) = TestServer::scripted_in_with_shutdown(state.path());
+    shutdown.send(()).expect("signal shutdown");
+    server.wait_exit();
+
+    assert_eq!(std::fs::read_to_string(&file).expect("read"), newer);
+    let layouts: Vec<_> = std::fs::read_dir(state.path())
+        .expect("read_dir")
+        .map(|e| e.expect("entry").file_name())
+        .filter(|n| n.to_string_lossy().starts_with("layouts."))
+        .collect();
+    assert_eq!(layouts, ["layouts.json"]);
+}
+
 /// What a crash leaves: the layouts file of a server that never ended. One terminal's shell was running a
 /// command; nothing ran it again.
 fn crashed_layout(dir: &str) -> String {

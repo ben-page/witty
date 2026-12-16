@@ -19,7 +19,7 @@ pub(crate) struct LayoutSaver {
     delay: Duration,
     /// When the pending change is saved.
     due: Option<Instant>,
-    /// The last layouts sent, titles blanked; `None` before the first.
+    /// The last layouts sent, titles blanked, or the empty ones loaded at the start; `None` before the first.
     last: Option<SavedLayout>,
     /// A terminal ended on its own since the last save.
     ended_since_save: bool,
@@ -35,6 +35,15 @@ impl LayoutSaver {
             last: None,
             ended_since_save: false,
             frozen: false,
+        }
+    }
+
+    /// The saver of a server that `loaded` these layouts at its start, or could not load any (`None`). When there was
+    /// nothing to restore, an empty layout is already what the next server would find, so it is not sent.
+    pub(crate) fn after_loading(delay: Duration, loaded: Option<&SavedLayout>) -> Self {
+        Self {
+            last: loaded.filter(|l| l.workspaces.is_empty()).cloned(),
+            ..Self::new(delay)
         }
     }
 
@@ -346,6 +355,28 @@ mod tests {
     fn a_restart_with_nothing_saved_yet_saves_now() {
         let mut s = LayoutSaver::new(D);
         assert_eq!(s.freeze(|| layout("/a", "x")), Some(layout("/a", "x")));
+    }
+
+    /// A server with nothing to restore, stopped unused, writes nothing: over a newer build's file, an empty layout
+    /// saved later would win. Its first real layout, and the clearing of Quit and End Everything, are still sent.
+    #[test]
+    fn after_a_load_of_nothing_an_empty_layout_is_not_sent_again() {
+        let t0 = Instant::now();
+        let empty = SavedLayout::default;
+        let started = || LayoutSaver::after_loading(D, Some(&empty()));
+        assert_eq!(started().freeze(empty), None);
+        assert_eq!(started().finish(empty), None);
+        assert_eq!(started().clear(), empty());
+        let mut s = started();
+        s.changed(t0);
+        assert_eq!(s.freeze(|| layout("/a", "x")), Some(layout("/a", "x")));
+
+        // Layouts to restore, or a load that failed: what is on disk is not known to be empty.
+        for loaded in [Some(layout("/a", "x")), None] {
+            let started = || LayoutSaver::after_loading(D, loaded.as_ref());
+            assert_eq!(started().freeze(empty), Some(empty()));
+            assert_eq!(started().finish(empty), Some(empty()));
+        }
     }
 
     #[test]

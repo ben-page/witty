@@ -258,10 +258,13 @@ impl Router {
             tracing::warn!(error = %e, "could not load Recently closed; starting empty");
             Vec::new()
         });
-        let to_restore = cfg.layouts.load().unwrap_or_else(|e| {
-            tracing::warn!(error = %e, "could not load the workspace layouts; restoring none");
-            jetty_core::SavedLayout::default()
-        });
+        let loaded = cfg
+            .layouts
+            .load()
+            .inspect_err(|e| {
+                tracing::warn!(error = %e, "could not load the workspace layouts; restoring none");
+            })
+            .ok();
         let context = cfg
             .context
             .start(Arc::new(ContextToRouter { tx: tx.clone() }));
@@ -282,8 +285,8 @@ impl Router {
             listening: None,
             model: Model::new(recent).with_name_seed(name_seed()),
             persist,
-            layouts: LayoutSaver::new(SAVE_DELAY),
-            to_restore: Some(to_restore),
+            layouts: LayoutSaver::after_loading(SAVE_DELAY, loaded.as_ref()),
+            to_restore: Some(loaded.unwrap_or_default()),
             orphans_whole: true,
             ended_at_start: Vec::new(),
             terminals: Terminals::new(cfg.spawner, cfg.keeper, shells, tx),
