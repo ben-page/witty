@@ -299,3 +299,25 @@ fn a_worktree_at_the_root_of_the_disk_has_a_heading() {
     assert_eq!(headings(&r), ["/", "jetty"]);
     assert_eq!(repo_lines(&r), ["/, jetty"]);
 }
+
+#[test]
+fn a_checkout_and_its_git_folder_share_a_heading_text() {
+    let checkout = in_clone(idle(1), "/src/jetty");
+    // A terminal inside `.git` is in the repository but in no worktree.
+    let git_folder = in_repo_at(idle(2), "/src/jetty/.git", "jetty", None, "main");
+    let v = view(vec![one_tab(
+        1,
+        "notes",
+        vec![checkout.clone(), git_folder.clone()],
+    )]);
+    let r = all_rows(&v, &[], Some(1));
+    assert_eq!(headings(&r), ["jetty", "jetty"]);
+    assert_eq!(repo_lines(&r), ["jetty"]);
+    // Another clone in the card is told from both.
+    let fork = in_clone(idle(3), "/forks/jetty");
+    let v = view(vec![one_tab(1, "notes", vec![checkout, git_folder, fork])]);
+    assert_eq!(
+        headings(&all_rows(&v, &[], Some(1))),
+        ["src/jetty", "src/jetty", "forks/jetty"]
+    );
+}

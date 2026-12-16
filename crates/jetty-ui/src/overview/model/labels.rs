@@ -1,17 +1,19 @@
 //! What the Overview calls a repository or a worktree, so that two with the same name are told apart.
 //!
-//! The rule, for a set of items that each have a name and a folder ([`distinct`]):
+//! The rule, for a set of items that each have a name and a folder ([`distinct`]). Items of one name in one folder are
+//! the same place (a checkout and the inside of its own `.git`): they are not compared with each other and get the same
+//! label, so "another" below is one in another folder.
 //!
-//! 1. A name no other item has is the label.
-//! 2. Otherwise the label is the end of the item's folder: its last components, as few as no other item of that name
+//! 1. A name no other has is the label.
+//! 2. Otherwise the label is the end of the item's folder: its last components, as few as no other of that name
 //!    ends in. Whole components are compared, so `/b/xjetty` does not end in `jetty`.
 //! 3. When even the whole folder is the end of another's (`/jetty` beside `/work/jetty`), the label is the folder with
 //!    its leading `/`.
 //! 4. A label made by 2 or 3 that is longer than [`MAX_CHARS`] characters is cut to that, its last one `…`. When that
-//!    would make any two labels equal, none is cut.
+//!    would make any two different labels equal, none is cut.
 //!
 //! Each item gets the shortest label that works for it, whatever the others need: `w/a/jetty`, `b/jetty`,
-//! `v/a/jetty`. Two items with the same folder cannot be told apart, and both get that folder.
+//! `v/a/jetty`.
 //!
 //! A repository's folder is the one its git folder is in, a worktree's is its root ([`Named::repo`],
 //! [`Named::worktree`]). What is compared with what:
@@ -90,23 +92,26 @@ fn components_from_end(path: &str) -> impl Iterator<Item = &str> {
 fn distinct(items: &[Named<'_>]) -> Vec<String> {
     // By name, then by folder read from its end: the folder that shares the longest end with an item's is then next to
     // it, so no item is compared with every other.
-    let mut sorted: Vec<usize> = (0..items.len()).collect();
-    sorted.sort_by(|&a, &b| {
-        let (a, b) = (&items[a], &items[b]);
+    let order = |&a: &usize, &b: &usize| {
+        let (a, b): (&Named<'_>, &Named<'_>) = (&items[a], &items[b]);
         a.name
             .cmp(b.name)
             .then_with(|| components_from_end(&a.folder).cmp(components_from_end(&b.folder)))
-    });
-    // How many components each item's folder shares with another's of its name; `None` for a name of its own.
+    };
+    let mut sorted: Vec<usize> = (0..items.len()).collect();
+    sorted.sort_by(order);
+    // Items of one name in one folder are one place.
+    let places: Vec<&[usize]> = sorted.chunk_by(|a, b| order(a, b).is_eq()).collect();
+    // How many components each item's folder shares with another place's of its name; `None` when there is none.
     let mut shared: Vec<Option<usize>> = vec![None; items.len()];
-    for pair in sorted.windows(2) {
-        let (a, b) = (&items[pair[0]], &items[pair[1]]);
+    for pair in places.windows(2) {
+        let (a, b) = (&items[pair[0][0]], &items[pair[1][0]]);
         if a.name == b.name {
             let same = components_from_end(&a.folder)
                 .zip(components_from_end(&b.folder))
                 .take_while(|(a, b)| a == b)
                 .count();
-            for &i in pair {
+            for &i in pair.iter().copied().flatten() {
                 shared[i] = shared[i].max(Some(same));
             }
         }
@@ -324,6 +329,27 @@ mod tests {
         assert_eq!(
             jettys(&[format!("/x/a{fits}/jetty"), format!("/x/b{fits}/jetty")]),
             [format!("a{fits}/jetty"), format!("b{fits}/jetty")]
+        );
+    }
+
+    #[test]
+    fn items_in_one_folder_are_not_compared_with_each_other() {
+        let pair = ["/src/jetty", "/src/jetty"].map(str::to_owned);
+        assert_eq!(jettys(&pair), ["jetty", "jetty"]);
+        // Another clone is told from both of them.
+        let three = ["/src/jetty", "/forks/jetty", "/src/jetty"].map(str::to_owned);
+        assert_eq!(jettys(&three), ["src/jetty", "forks/jetty", "src/jetty"]);
+        // They were equal before the cut, so they do not stop it.
+        let long = "p".repeat(199);
+        let (a, b) = (format!("/x/a{long}/jetty"), format!("/x/b{long}/jetty"));
+        let kept = "p".repeat(30);
+        assert_eq!(
+            jettys(&[a.clone(), a, b]),
+            [
+                format!("a{kept}…"),
+                format!("a{kept}…"),
+                format!("b{kept}…")
+            ]
         );
     }
 
