@@ -13,6 +13,7 @@ use jetty_core::{
     ContextKey, ContextService, ContextSink, ContextSpawner, LayoutCodec, LayoutStore, SavedLayout,
     SessionStore, StatusThresholds, StoreError, TerminalId,
 };
+use jetty_protocol::CrashProtectionOffView;
 use jetty_pty::IntegrationDir;
 use jetty_term::ports::{EmulatorSettings, TerminalSpawner};
 
@@ -73,6 +74,10 @@ pub struct ServerConfig {
     /// The keeper (ADR-0037): every terminal started is registered with it, and closed in it whenever it ends.
     /// [`NoKeeper`] for none.
     pub keeper: Arc<dyn TerminalKeeper>,
+    /// Why crash protection is off as the server starts, which the Overview then says and the first window is told
+    /// (#442). `None` with a keeper, and for a server that runs without one on purpose (a test, a `--foreground`
+    /// run): it says nothing.
+    pub crash_protection_off: Option<CrashProtectionOffView>,
     /// Log the latency split trace's server half: for each key, the update that answered it, at `info` on
     /// target `jetty_latency` (`JETTY_LATENCY_TRACE=1`; see `crate::latency`). Off, nothing is recorded.
     pub latency_trace: bool,
@@ -111,8 +116,8 @@ impl ServerConfig {
     /// `spawner` and applies `settings` at start. Every other field has its
     /// production default; the composition root, a tool or a test sets the
     /// fields it needs: no saved layouts, no shell integration scripts, no
-    /// host name, no context, no agents, no tray helper, no keeper, no reloads, no locks or layout codec to hand over,
-    /// and no takeover hold.
+    /// host name, no context, no agents, no tray helper, no keeper (and nothing said of it), no reloads, no locks or
+    /// layout codec to hand over, and no takeover hold.
     #[must_use]
     pub fn new(
         store: Box<dyn SessionStore>,
@@ -136,6 +141,7 @@ impl ServerConfig {
             hook_socket: None,
             helper: None,
             keeper: Arc::new(NoKeeper),
+            crash_protection_off: None,
             latency_trace: false,
             live: crossbeam_channel::never(),
             locks: None,

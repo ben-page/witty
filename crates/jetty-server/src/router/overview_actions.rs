@@ -297,6 +297,7 @@ impl Router {
             &|t| self.connections.looking(t),
             &|t| self.status.board().sampled_shell_foreground(t) == Some(false),
             self.connections.desktop(),
+            self.crash_protection_off,
         )
     }
 

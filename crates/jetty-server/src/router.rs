@@ -20,13 +20,14 @@ use jetty_core::{
     ContextKey, ContextService, Effect, Model, TerminalContext, TerminalId, UnixSeconds, WindowId,
     WorkspaceId,
 };
-use jetty_protocol::{ClientMsg, ServerMsg};
+use jetty_protocol::{ClientMsg, CrashProtectionOffView, ServerMsg};
 
 mod agents;
 mod attach;
 mod commands;
 mod connections;
 mod context;
+mod crash_protection;
 mod end_workspace;
 mod escape;
 mod exit;
@@ -243,6 +244,8 @@ pub(crate) struct Router {
     /// After an upgrade that kept the layout, the wait of a plain attach for the relaunched windows (see
     /// `reattach`).
     reattach: Option<reattach::Reattach>,
+    /// Why crash protection is off, once it is (see `crash_protection`).
+    crash_protection_off: Option<CrashProtectionOffView>,
 }
 
 impl Router {
@@ -318,8 +321,13 @@ impl Router {
             view_pace: ViewPace::new(cfg.intervals.view_pace),
             takeover: Takeover::new(tx_takeover, cfg.locks, cfg.layout_codec, cfg.takeover_hold),
             reattach: None,
+            crash_protection_off: None,
         };
         router.apply_settings(cfg.settings);
+        // No window is open yet: the first to attach is told.
+        if let Some(why) = cfg.crash_protection_off {
+            router.crash_protection_ends(why);
+        }
         Ok(router)
     }
 
@@ -411,18 +419,12 @@ impl Router {
             RouterMsg::Agent(ev) => self.agent_event(ev),
             RouterMsg::HelperEnded(launch, end) => self.helper.ended(launch, end, self.now.at),
             RouterMsg::TermPanicked(t, what) => self.term_panicked(t, what),
-            RouterMsg::KeeperLost => self.keeper_lost(),
+            RouterMsg::KeeperLost => {
+                self.crash_protection_ends(CrashProtectionOffView::KeeperLost);
+            }
             RouterMsg::LateOrphan(orphan) => self.late_orphan(orphan),
             RouterMsg::Takeover(m) => self.takeover_msg(m),
         }
-    }
-
-    /// The keeper is gone: terminals no longer outlive a crash. Every window open
-    /// now is told once; a window that opens later is not (no notice is kept for later windows). The adapter
-    /// logged it.
-    fn keeper_lost(&mut self) {
-        self.connections
-            .broadcast(&ServerMsg::notice(crate::KEEPER_LOST_NOTICE));
     }
 
     /// Executes effects in order; effects produced while doing so are appended. A terminal the model ended before its

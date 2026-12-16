@@ -1,8 +1,8 @@
 //! What was last sent to whom: the workspace list and the needs-you count
 //! every window was given, the Overview last published, the subscribers that
 //! asked for a fresh one, what the tray helper reported (the desktop, and a
-//! hint held for the next window), and what a restore at start has to tell
-//! the first window.
+//! hint held for the next window), what a restore at start has to tell the
+//! first window, and a crash protection notice no window was open for.
 
 use jetty_core::WindowId;
 use jetty_protocol::{
@@ -29,6 +29,8 @@ pub(super) struct Published {
     held_hint: Option<String>,
     /// What a restore has to say of terminals that could not start, held until a window attaches.
     held_unstarted: Option<String>,
+    /// The notice that crash protection is off, held until a window attaches.
+    held_crash_protection: Option<String>,
     /// Jetty mode as a window last set it; `None` until one has since the server started.
     jetty_mode: Option<bool>,
 }
@@ -150,10 +152,15 @@ impl Connections {
         self.published.held_unstarted = Some(text);
     }
 
+    /// Holds `text`, the notice that crash protection is off, for the next window that attaches.
+    pub(in crate::router) fn hold_crash_protection(&mut self, text: String) {
+        self.published.held_crash_protection = Some(text);
+    }
+
     /// Window `w` (with a workspace or empty) attached, with `own` to say about that: it gets `own` and what is held
-    /// for it (on terminals that could not start, then the desktop hint), which is then dropped. They are lines of one
-    /// notice, since a window shows only its newest. A window already marked overflowed (its queue refused what it was
-    /// sent on attach) leaves what is held.
+    /// for it (on terminals that could not start, the desktop hint, then on crash protection), which is then dropped.
+    /// They are lines of one notice, since a window shows only its newest. A window already marked overflowed (its
+    /// queue refused what it was sent on attach) leaves what is held.
     pub(in crate::router) fn give_attach_notice(&mut self, w: WindowId, own: Option<String>) {
         if self.get(w).is_none() {
             return;
@@ -161,6 +168,7 @@ impl Connections {
         let held = [
             self.published.held_unstarted.take(),
             self.published.held_hint.take(),
+            self.published.held_crash_protection.take(),
         ];
         let lines: Vec<String> = own.into_iter().chain(held.into_iter().flatten()).collect();
         if !lines.is_empty() {

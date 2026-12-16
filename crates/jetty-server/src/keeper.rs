@@ -10,10 +10,6 @@ use jetty_core::TerminalId;
 
 use crate::router::{RouterMsg, TakeoverMsg};
 
-/// What every window is told, once, when the keeper is gone while the server runs.
-pub const KEEPER_LOST_NOTICE: &str =
-    "Jetty can no longer keep your terminals through a crash; restart Jetty to restore it.";
-
 /// The keeper, as the server uses it.
 ///
 /// Contract: [`register`](Self::register) and [`close`](Self::close) never block the caller: each sends its message at
@@ -148,8 +144,9 @@ impl KeeperEvents {
         Self(tx)
     }
 
-    /// The keeper is gone while the server runs: every window open now is told once
-    /// ([`KEEPER_LOST_NOTICE`]). Call it once.
+    /// The keeper is gone while the server runs: crash protection is off until the server restarts. Every Overview
+    /// says so from now on ([`CrashProtectionOffView::KeeperLost`](jetty_protocol::CrashProtectionOffView)), and the
+    /// windows open now are told once, else the next one to attach. A second call changes nothing.
     pub fn lost(&self) {
         // A server that is gone no longer cares.
         let _ = self.0.send(RouterMsg::KeeperLost);

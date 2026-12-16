@@ -11,15 +11,15 @@
 
 use jetty_protocol::{
     ActivityEntryView, AttachTo, AttentionView, BranchView, CaseMode, ClientEnv, ClientMsg,
-    ClientPrefs, Color, ConsentChoice, ConsentView, ContextView, CursorShape, Direction,
-    EncodedRow, EntryStateView, HandoffRequest, KeyCode, KeyEvent, KeyKind, KeyName, LaunchCwd,
-    LaunchPlace, LaunchSpec, LayoutNode, LayoutView, LinkTargetView, LinkView, Modes, MouseEvent,
-    MouseKind, MouseMode, NotificationView, NotifySourceView, OccasionView, OverviewRequest,
-    OverviewTab, OverviewTerminal, OverviewView, OverviewWorkspace, PatternKind, Pos, PosRange,
-    Run, ScratchView, ScreenView, SearchFrom, SearchOutcome, SearchQuery, ServerMsg, SessionId,
-    SessionView, SpanKind, SplitDir, StatusView, Style, TabId, TabView, TermUpdate, TerminalId,
-    TerminalView, UrgencyView, WindowId, WindowModeView, WireText, WorkspaceId, WorkspaceSummary,
-    WorkspaceTarget, WorkspaceView,
+    ClientPrefs, Color, ConsentChoice, ConsentView, ContextView, CrashProtectionOffView,
+    CursorShape, Direction, EncodedRow, EntryStateView, HandoffRequest, KeyCode, KeyEvent, KeyKind,
+    KeyName, LaunchCwd, LaunchPlace, LaunchSpec, LayoutNode, LayoutView, LinkTargetView, LinkView,
+    Modes, MouseEvent, MouseKind, MouseMode, NotificationView, NotifySourceView, OccasionView,
+    OverviewRequest, OverviewTab, OverviewTerminal, OverviewView, OverviewWorkspace, PatternKind,
+    Pos, PosRange, Run, ScratchView, ScreenView, SearchFrom, SearchOutcome, SearchQuery, ServerMsg,
+    SessionId, SessionView, SpanKind, SplitDir, StatusView, Style, TabId, TabView, TermUpdate,
+    TerminalId, TerminalView, UrgencyView, WindowId, WindowModeView, WireText, WorkspaceId,
+    WorkspaceSummary, WorkspaceTarget, WorkspaceView,
 };
 
 /// An enum's index table and its samples.
@@ -231,6 +231,7 @@ fn overview_view() -> OverviewView {
     view.desktop.checked = true;
     view.desktop.tray_host = true;
     view.truncated = true;
+    view.crash_protection_off = Some(CrashProtectionOffView::KeeperLost);
     view
 }
 

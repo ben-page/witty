@@ -7,6 +7,7 @@ use super::*;
 use crate::router::test_support::RouterHarness;
 
 mod abort;
+mod keeper_lost;
 mod late_orphans;
 
 /// Puts `h` in handoff 1, begun at 0 and bounded at `deadline` ms, with no terminal paused and no takeover thread: the

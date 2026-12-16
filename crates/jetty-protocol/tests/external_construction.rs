@@ -4,14 +4,14 @@
 
 use jetty_protocol::{
     ActivityEntryView, AgentView, AttachTo, AttentionView, BranchView, CaseMode, ClientEnv,
-    ClientMsg, ClientPrefs, Color, ConsentView, ContextView, CursorShape, CursorView,
-    DesktopServicesView, Direction, EncodedRow, EntryStateView, KeyCode, KeyEvent, KeyKind,
-    KeyName, LaunchCwd, LaunchPlace, LaunchSpec, LayoutNode, LayoutView, LinkTargetView, LinkView,
-    Modes, MouseEvent, MouseKind, MouseMode, NotificationView, NotifySourceView, OccasionView,
-    OverviewTab, OverviewTerminal, OverviewView, OverviewWorkspace, PatternKind, Pos, PosRange,
-    Run, ScratchView, ScreenView, SearchFrom, SearchQuery, ServerMsg, SessionId, SessionView,
-    StatusView, Style, TabId, TabView, TermUpdate, TerminalId, TerminalView, UrgencyView, WindowId,
-    WindowModeView, WorkspaceId, WorkspaceSummary, WorkspaceView, flags,
+    ClientMsg, ClientPrefs, Color, ConsentView, ContextView, CrashProtectionOffView, CursorShape,
+    CursorView, DesktopServicesView, Direction, EncodedRow, EntryStateView, KeyCode, KeyEvent,
+    KeyKind, KeyName, LaunchCwd, LaunchPlace, LaunchSpec, LayoutNode, LayoutView, LinkTargetView,
+    LinkView, Modes, MouseEvent, MouseKind, MouseMode, NotificationView, NotifySourceView,
+    OccasionView, OverviewTab, OverviewTerminal, OverviewView, OverviewWorkspace, PatternKind, Pos,
+    PosRange, Run, ScratchView, ScreenView, SearchFrom, SearchQuery, ServerMsg, SessionId,
+    SessionView, StatusView, Style, TabId, TabView, TermUpdate, TerminalId, TerminalView,
+    UrgencyView, WindowId, WindowModeView, WorkspaceId, WorkspaceSummary, WorkspaceView, flags,
 };
 
 /// Encodes `msg`, decodes it again and checks it survives unchanged.
@@ -180,6 +180,7 @@ fn server_builds_the_overview() {
             notification_service: false,
         },
         truncated: false,
+        crash_protection_off: Some(CrashProtectionOffView::NoKeeper),
     };
     let msg = ServerMsg::Overview(view);
     assert!(jetty_protocol::validate_server_msg(&msg).is_ok());

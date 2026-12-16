@@ -12,12 +12,12 @@
 
 use jetty_protocol::{
     ActivityEntryView, AttachTo, AttentionView, BranchView, ClientEnv, ClientMsg, ClientPrefs,
-    Color, ConsentChoice, ConsentView, ContextView, CursorShape, EncodedRow, EntryStateView,
-    HandoffRequest, KeyCode, KeyEvent, KeyKind, KeyName, LaunchCwd, LaunchPlace, LaunchSpec,
-    LinkTargetView, LinkView, NotificationView, NotifySourceView, OccasionView, OverviewTab,
-    OverviewTerminal, OverviewView, OverviewWorkspace, PROTO_VERSION, Pos, PosRange, Run,
-    ScratchView, ScreenView, SearchFrom, SearchOutcome, SearchQuery, ServerMsg, SpanKind,
-    StatusView, Style, TabId, TabView, TermUpdate, TerminalId, TerminalView, UrgencyView,
+    Color, ConsentChoice, ConsentView, ContextView, CrashProtectionOffView, CursorShape,
+    EncodedRow, EntryStateView, HandoffRequest, KeyCode, KeyEvent, KeyKind, KeyName, LaunchCwd,
+    LaunchPlace, LaunchSpec, LinkTargetView, LinkView, NotificationView, NotifySourceView,
+    OccasionView, OverviewTab, OverviewTerminal, OverviewView, OverviewWorkspace, PROTO_VERSION,
+    Pos, PosRange, Run, ScratchView, ScreenView, SearchFrom, SearchOutcome, SearchQuery, ServerMsg,
+    SpanKind, StatusView, Style, TabId, TabView, TermUpdate, TerminalId, TerminalView, UrgencyView,
     WindowModeView, WireChars, WireName, WirePath, WireText, WireToken, WireVec, WorkspaceId,
     WorkspaceSummary, WorkspaceTarget, WorkspaceView, flags, write_msg,
 };
@@ -41,8 +41,8 @@ fn assert_bytes<T: serde::Serialize>(msg: &T, want: &str) {
 }
 
 #[test]
-fn proto_version_is_32() {
-    assert_eq!(PROTO_VERSION, 32);
+fn proto_version_is_33() {
+    assert_eq!(PROTO_VERSION, 33);
 }
 
 #[test]
@@ -70,11 +70,31 @@ fn attach_as_the_tray_is_pinned() {
 
 #[test]
 fn an_empty_overview_is_pinned() {
-    // Tag 0x11, no workspace (len 0), desktop three false bools, truncated false: a body of 6 bytes.
+    // Tag 0x11, no workspace (len 0), desktop three false bools, truncated false, crash_protection_off None (since
+    // PROTO_VERSION 33, last): a body of 7 bytes.
     assert_bytes(
         &ServerMsg::Overview(OverviewView::default()),
-        "06 00 00 00 11 00 00 00 00 00",
+        "07 00 00 00 11 00 00 00 00 00 00",
     );
+}
+
+#[test]
+fn an_overview_with_crash_protection_off_is_pinned() {
+    // PROTO_VERSION 33: Some (01), then the reason: KeeperLost is variant 0, NoKeeper 1.
+    for (why, want) in [
+        (
+            CrashProtectionOffView::KeeperLost,
+            "08 00 00 00 11 00 00 00 00 00 01 00",
+        ),
+        (
+            CrashProtectionOffView::NoKeeper,
+            "08 00 00 00 11 00 00 00 00 00 01 01",
+        ),
+    ] {
+        let mut view = OverviewView::default();
+        view.crash_protection_off = Some(why);
+        assert_bytes(&ServerMsg::Overview(view), want);
+    }
 }
 
 #[test]
@@ -169,7 +189,7 @@ fn client_messages_are_pinned() {
             proto: PROTO_VERSION,
             client_version: "jetty".into(),
         },
-        "08 00 00 00 00 20 05 6a 65 74 74 79",
+        "08 00 00 00 00 21 05 6a 65 74 74 79",
     );
     // Appended in PROTO_VERSION 3: Attach is ClientMsg variant 20 (0x14),
     // ClaimDroppedTab variant 23 (0x17).
@@ -560,15 +580,16 @@ fn overview_messages_are_pinned() {
     // Some(1000 = e8 07), active_tab 0, tabs len 1; tab: id 3, title "t",
     // status 6, terminals len 1; terminal: view (id 5, context None, status 6,
     // no message, no agent, no profile, no held command), title "sh", cwd None, attention 1 (Muted),
-    // looking false, busy true; scratch None; desktop: three false bools; truncated (since PROTO_VERSION 24, last).
+    // looking false, busy true; scratch None; desktop: three false bools; truncated (since PROTO_VERSION 24);
+    // crash_protection_off None (since PROTO_VERSION 33, last).
     assert_bytes(
         &ServerMsg::Overview(overview.clone()),
-        "23 00 00 00 11 01 07 01 77 00 01 e8 07 00 01 03 01 74 06 01 05 00 06 00 00 00 00 02 73 68 00 01 00 01 00 00 00 00 00",
+        "24 00 00 00 11 01 07 01 77 00 01 e8 07 00 01 03 01 74 06 01 05 00 06 00 00 00 00 02 73 68 00 01 00 01 00 00 00 00 00 00",
     );
     overview.truncated = true;
     assert_bytes(
         &ServerMsg::Overview(overview),
-        "23 00 00 00 11 01 07 01 77 00 01 e8 07 00 01 03 01 74 06 01 05 00 06 00 00 00 00 02 73 68 00 01 00 01 00 00 00 00 01",
+        "24 00 00 00 11 01 07 01 77 00 01 e8 07 00 01 03 01 74 06 01 05 00 06 00 00 00 00 02 73 68 00 01 00 01 00 00 00 00 01 00",
     );
 }
 

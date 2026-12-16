@@ -23,8 +23,9 @@ pub use server::ServerMsg;
 pub use term::{CursorShape, CursorView, Modes, MouseEvent, MouseKind, MouseMode, TermUpdate};
 pub use views::{
     ActivityEntryView, AgentView, AttentionView, BranchView, ClientPrefs, ConsentChoice,
-    ConsentView, ContextView, DesktopServicesView, EntryStateView, LinkTargetView, LinkView,
-    NotificationView, NotifySourceView, OccasionView, OverviewTab, OverviewTerminal, OverviewView,
-    OverviewWorkspace, ScratchView, SessionView, StatusView, TabView, TerminalView, UrgencyView,
-    WindowModeView, WorkspaceSummary, WorkspaceTarget, WorkspaceView,
+    ConsentView, ContextView, CrashProtectionOffView, DesktopServicesView, EntryStateView,
+    LinkTargetView, LinkView, NotificationView, NotifySourceView, OccasionView, OverviewTab,
+    OverviewTerminal, OverviewView, OverviewWorkspace, ScratchView, SessionView, StatusView,
+    TabView, TerminalView, UrgencyView, WindowModeView, WorkspaceSummary, WorkspaceTarget,
+    WorkspaceView,
 };

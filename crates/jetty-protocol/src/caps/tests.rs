@@ -526,6 +526,7 @@ fn the_largest_server_views_fit_the_frame() {
             .expect("within the workspace cap"),
         desktop: crate::DesktopServicesView::default(),
         truncated: true,
+        crash_protection_off: Some(crate::CrashProtectionOffView::NoKeeper),
     });
     let len = framed_len(&overview);
     assert!(len <= MAX_SERVER_FRAME, "the Overview is {len} bytes");

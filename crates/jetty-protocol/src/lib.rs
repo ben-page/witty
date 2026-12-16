@@ -37,14 +37,14 @@ pub use framing::{FrameReader, cap_refusal, encoded_len, write_client_msg, write
 pub use keys::{KeyCode, KeyEvent, KeyKind, KeyName};
 pub use messages::{
     ActivityEntryView, AgentView, AttachTo, AttentionView, BranchView, ClientEnv, ClientMsg,
-    ClientPrefs, ConsentChoice, ConsentView, ContextView, CursorShape, CursorView,
-    DesktopServicesView, EntryStateView, HandoffRequest, LAUNCH_TOKEN_VAR, LaunchCwd, LaunchPlace,
-    LaunchSpec, LayoutError, LayoutNode, LayoutView, LinkTargetView, LinkView, MAX_LAYOUT_DEPTH,
-    Modes, MouseEvent, MouseKind, MouseMode, NotificationView, NotifySourceView, OccasionView,
-    OverviewRequest, OverviewTab, OverviewTerminal, OverviewView, OverviewWorkspace, ScratchView,
-    ServerMsg, SessionId, SessionView, SplitDir, StatusView, TabId, TabView, TermUpdate,
-    TerminalId, TerminalView, UrgencyView, WindowId, WindowModeView, WorkspaceId, WorkspaceSummary,
-    WorkspaceTarget, WorkspaceView,
+    ClientPrefs, ConsentChoice, ConsentView, ContextView, CrashProtectionOffView, CursorShape,
+    CursorView, DesktopServicesView, EntryStateView, HandoffRequest, LAUNCH_TOKEN_VAR, LaunchCwd,
+    LaunchPlace, LaunchSpec, LayoutError, LayoutNode, LayoutView, LinkTargetView, LinkView,
+    MAX_LAYOUT_DEPTH, Modes, MouseEvent, MouseKind, MouseMode, NotificationView, NotifySourceView,
+    OccasionView, OverviewRequest, OverviewTab, OverviewTerminal, OverviewView, OverviewWorkspace,
+    ScratchView, ServerMsg, SessionId, SessionView, SplitDir, StatusView, TabId, TabView,
+    TermUpdate, TerminalId, TerminalView, UrgencyView, WindowId, WindowModeView, WorkspaceId,
+    WorkspaceSummary, WorkspaceTarget, WorkspaceView,
 };
 pub use positions::{Pos, PosRange, ScreenView, SpanKind};
 pub use row::{Color, DecodedCell, EncodedRow, RowBuilder, Run, Style, decode_row, flags};
@@ -112,4 +112,5 @@ pub use version::{SUPPORTED_PROTOS, accepts, pick_proto};
 /// - 30: `SearchQuery::from` is a `SearchFrom`: `Edge` searches from the end of the text the direction starts at.
 /// - 31: `ServerMsg::Exiting`: the server tells every window it exits before it closes any (#85).
 /// - 32: `AttachTo::Tray::launch_token`: the server's own tray helper says which launch it is (#624).
-pub const PROTO_VERSION: u32 = 32;
+/// - 33: `OverviewView::crash_protection_off` (`CrashProtectionOffView`): crash protection is off, and why (#442).
+pub const PROTO_VERSION: u32 = 33;

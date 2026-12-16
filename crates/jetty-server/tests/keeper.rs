@@ -1,7 +1,7 @@
 //! The server and the keeper (ADR-0037): every terminal started is registered with the keeper, and every way a
 //! terminal ends closes the keeper's copy, before the terminal is killed when it is. A recording keeper stands in
 //! for the real one, on real shells; it holds the copies it is given, as the keeper does, until they are closed.
-//! When the keeper is gone, every window open is told once.
+//! When the keeper is gone, every window open is told once, and the Overview says so from then on.
 #![allow(clippy::expect_used)]
 // Tests fill wire structs from `Default` and set the fields a case needs.
 #![allow(clippy::field_reassign_with_default)]
@@ -12,11 +12,11 @@ use std::collections::HashMap;
 use std::os::fd::OwnedFd;
 use std::sync::{Arc, Mutex};
 
-use common::{TestServer, args, attach, attach_with, leaves, poll_until};
+use common::{TestClient, TestServer, args, attach, attach_with, leaves, poll_until};
 use jetty_core::TerminalId as CoreTerminalId;
-use jetty_protocol::{AttachTo, ClientMsg, LaunchPlace, LaunchSpec};
+use jetty_protocol::{AttachTo, ClientMsg, CrashProtectionOffView, LaunchPlace, LaunchSpec};
 use jetty_pty::PtySpawner;
-use jetty_server::{ExitWaits, KEEPER_LOST_NOTICE, KeeperEvents, TakenOrphans, TerminalKeeper};
+use jetty_server::{ExitWaits, KeeperEvents, TakenOrphans, TerminalKeeper};
 use jetty_term::ports::{
     PtyError, SharedTerm, SpawnSpec, TerminalIo, TerminalSink, TerminalSpawner,
 };
@@ -274,6 +274,12 @@ fn stopping_the_server_closes_every_keeper_copy() {
     }
 }
 
+/// Opens `c`'s Overview: what its first view says of crash protection.
+fn subscribed(c: &mut TestClient) -> Option<CrashProtectionOffView> {
+    c.send(&ClientMsg::SubscribeOverview { on: true });
+    c.wait_overview(|_| true).crash_protection_off
+}
+
 #[test]
 fn a_lost_keeper_tells_each_window_open_once() {
     let mut events: Option<KeeperEvents> = None;
@@ -288,18 +294,25 @@ fn a_lost_keeper_tells_each_window_open_once() {
         },
     );
     b.wait_workspace(|w| !w.tabs.is_empty());
+    let before = subscribed(&mut a);
+    assert_eq!(before, None, "before the loss");
 
+    let lost = CrashProtectionOffView::KeeperLost;
+    let notice = lost.lines().join(" ");
     events.lost();
     for c in [&mut a, &mut b] {
-        c.wait_until("the keeper notice", |c| {
-            c.notices.iter().any(|n| n == KEEPER_LOST_NOTICE)
-        });
+        c.wait_until("the keeper notice", |c| c.notices.contains(&notice));
         c.sync();
-        let told = c.notices.iter().filter(|n| *n == KEEPER_LOST_NOTICE);
+        let told = c.notices.iter().filter(|n| **n == notice);
         assert_eq!(told.count(), 1, "{:?}", c.notices);
     }
+    // One subscribed before the loss: the turn that sent the notice sent the Overview too, so it came before the sync's
+    // answer. The other subscribes after it.
+    let seen = a.overview.as_ref().map(|v| v.crash_protection_off);
+    assert_eq!(seen, Some(Some(lost)), "the Overview open at the loss");
+    assert_eq!(subscribed(&mut b), Some(lost));
 
-    // No sticky form: a window that opens afterwards is not told.
+    // A window that opens afterwards gets no notice; its Overview says it.
     let mut later = attach_with(
         &server,
         AttachTo::NewWorkspace {
@@ -309,9 +322,6 @@ fn a_lost_keeper_tells_each_window_open_once() {
     );
     later.wait_workspace(|w| !w.tabs.is_empty());
     later.sync();
-    assert!(
-        !later.notices.iter().any(|n| n == KEEPER_LOST_NOTICE),
-        "{:?}",
-        later.notices
-    );
+    assert!(!later.notices.contains(&notice), "{:?}", later.notices);
+    assert_eq!(subscribed(&mut later), Some(lost));
 }

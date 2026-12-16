@@ -400,6 +400,33 @@ pub struct OverviewView {
     pub desktop: DesktopServicesView,
     /// The server stopped at a cap and left something out of `workspaces` (#123).
     pub truncated: bool,
+    /// Why crash protection is off; `None` while a keeper keeps the terminals, or when the server does not say
+    /// (#442).
+    pub crash_protection_off: Option<CrashProtectionOffView>,
+}
+
+/// Why crash protection is off: no keeper keeps the terminals, so running programs end if the server crashes.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CrashProtectionOffView {
+    /// The keeper went while the server ran.
+    KeeperLost,
+    /// The server started without a keeper.
+    NoKeeper,
+}
+
+impl CrashProtectionOffView {
+    /// What the user is told, as two lines: what it means, then what to do or where to look.
+    #[must_use]
+    pub fn lines(self) -> [&'static str; 2] {
+        let means = "Crash protection is off: running programs end if the Jetty server crashes.";
+        match self {
+            Self::KeeperLost => [means, "Restarting Jetty turns it back on but ends them."],
+            Self::NoKeeper => [
+                means,
+                "Jetty started without jetty-keeper; server.log says why.",
+            ],
+        }
+    }
 }
 
 /// A recently closed session.
@@ -461,4 +488,27 @@ pub enum LinkTargetView {
     RefusedScheme(WireText<MAX_LINK_BYTES>),
     /// A `file://` URL naming another machine; the host.
     RefusedHost(WireText<MAX_LINK_BYTES>),
+}
+
+#[cfg(test)]
+mod tests {
+    use super::CrashProtectionOffView::{KeeperLost, NoKeeper};
+
+    #[test]
+    fn the_crash_protection_lines_are_the_agreed_copy() {
+        assert_eq!(
+            KeeperLost.lines(),
+            [
+                "Crash protection is off: running programs end if the Jetty server crashes.",
+                "Restarting Jetty turns it back on but ends them.",
+            ]
+        );
+        assert_eq!(
+            NoKeeper.lines(),
+            [
+                "Crash protection is off: running programs end if the Jetty server crashes.",
+                "Jetty started without jetty-keeper; server.log says why.",
+            ]
+        );
+    }
 }
