@@ -242,6 +242,9 @@ on 2026-12-07.
   shell's pid and to know when the shell ends, and the router reads the folder for tab titles anyway. Right instead if
   the read is seen to wait: it did not on a FUSE mount whose server had stopped answering (checked by hand); NFS is NOT
   MEASURED.
+- **Clear a terminal's context when its folder changes (#95).** No stale context could place a tab. But the branch label
+  would blink at every `cd`, also inside one repo. Comparing the stored context's path with the folder's as text keeps
+  the label, but is wrong once a symlink is pointed elsewhere. Right instead if an answer could not name its folder.
 - **A stuck call means "not a repository" (#281).** It would clear a correct context because a mount is slow. Never
   right: unknown keeps the last context.
 - **Expire cached folders after a time, or always rediscover (#92).** A time limit is still stale inside its window and
@@ -385,8 +388,8 @@ on 2026-12-07.
 
 - 2026-12-16 (#651, #95, #96): in Decision, a lookup gets the shell's canonical folder beside the reported one, and an
   answer names its folder. Added, replacing no text: the bullets "A lookup gets two paths of the folder and answers for
-  the reported one" and "A request carries both paths of its folder, and its answer names that folder", and the four
-  alternatives marked #651. Replaced, in "Filesystem probes have a deadline":
+  the reported one" and "A request carries both paths of its folder, and its answer names that folder", and the
+  alternatives marked #651 and #95. Replaced, in "Filesystem probes have a deadline":
 
   > The canonical paths are the git dir and common dir, which `git rev-parse
   > --path-format=absolute` prints with every symlink resolved, and the files under them: the `HEAD` read, the
