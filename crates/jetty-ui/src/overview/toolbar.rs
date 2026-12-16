@@ -89,14 +89,17 @@ fn group_by(
     has_keyboard: bool,
     c: &ChromeColors,
 ) -> Option<GroupBy> {
-    const CHOICES: [GroupBy; 2] = [GroupBy::Status, GroupBy::Workspace];
-    const NAMES: [&str; 2] = ["Status", "Workspace"];
-    let now = CHOICES.iter().position(|g| *g == s.list().options().group);
-    let drawn = segmented(ui, &NAMES, now, None, c);
+    const CHOICES: [(GroupBy, &str); 2] = [
+        (GroupBy::Status, "Status"),
+        (GroupBy::Workspace, "Workspace"),
+    ];
+    let group = s.list().options().group;
+    let now = CHOICES.iter().position(|(g, _)| *g == group);
+    let drawn = segmented(ui, &CHOICES.map(|(_, name)| name), now, None, c);
     if let Some(current) = drawn.current.filter(|_| has_keyboard) {
         focus_outline(ui, current, 3);
     }
-    drawn.picked.map(|i| CHOICES[i])
+    drawn.picked.map(|i| CHOICES[i].0)
 }
 
 /// The painted search box, `width` wide, a field (`field`, bordered in

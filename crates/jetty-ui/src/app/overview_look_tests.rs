@@ -323,8 +323,8 @@ fn group_by_leaves_the_keys_to_the_overview() {
     app.frame(FrameIn::new(vec![press(egui::Key::Space)]).after(0.1));
     assert_eq!(grouping(&app), GroupBy::Status, "Space switched it back");
 
-    // Tab is the Overview's too: from the search box to Group by and back to
-    // the search box, never to a segment.
+    // Tab is the Overview's too: it moves the Overview's own keyboard, and
+    // egui's focus never goes to a segment.
     for _ in 0..3 {
         app.frame(FrameIn::new(vec![press(egui::Key::Tab)]).after(0.1));
         assert_eq!(focus(&app), held, "after Tab");

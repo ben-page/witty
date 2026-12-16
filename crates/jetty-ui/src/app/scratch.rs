@@ -10,7 +10,7 @@ use jetty_protocol::{ClientMsg, ScratchView, TerminalId, WorkspaceView};
 use jetty_render::{TermCallback, ViewKey};
 
 use super::ClientApp;
-use crate::chrome::color32;
+use crate::chrome::{EDGE_W, color32};
 use crate::command::alone_in_tab;
 use crate::mirror::{PaneRect, shows_in_tab};
 use crate::scratch::{fraction_at, key_target};
@@ -183,7 +183,7 @@ impl ClientApp {
         painter.hline(
             outer.x_range(),
             outer.bottom() - 0.5,
-            Stroke::new(1.0, line),
+            Stroke::new(EDGE_W, line),
         );
     }
 }
