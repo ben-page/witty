@@ -51,8 +51,9 @@ pub enum Handoff {
     /// The server carried out the request in another window: exit without
     /// showing one.
     HandedOff,
-    /// No window was open: this connection is attached as a normal window
-    /// (or the server refused or is gone, which the window shows as usual).
+    /// No window could carry the request out: this connection is attached as a
+    /// normal window (or the server refused or is gone, which the window shows
+    /// as usual).
     Attached(PreConnected),
     /// No server is running, so no window either: connect as usual,
     /// starting one.

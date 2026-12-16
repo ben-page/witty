@@ -324,7 +324,9 @@ A new build keeps reading what an older build writes; each item changes only by 
   `a_default_attach_waits_at_most_the_reattach_bound_then_gets_the_overview`, `a_new_workspace_attach_never_waits`,
   `without_the_layout_kept_nothing_waits` and `a_plain_start_holds_no_attach`
   (`crates/jetty-server/tests/upgrade_new.rs`); `a_waiting_window_is_relaunched_when_this_server_hands_over`,
-  `at_the_bound_a_waiting_launch_opens_a_new_workspace` and `a_handoff_turned_plain_waits_and_the_tray_does_not`
+  `at_the_bound_a_waiting_launch_opens_a_new_workspace`, `a_launchs_handoff_waits_and_the_tray_does_not`,
+  `launches_that_waited_are_handed_to_the_window_that_came_back` and
+  `launches_that_waited_for_no_window_open_one`
   (`crates/jetty-server/src/router/reattach/tests.rs`);
   `a_reattach_bound_passed_during_a_handoff_still_asks_for_the_overview`,
   `the_writer_wait_after_the_pause_looks_once_more_past_its_deadline` and

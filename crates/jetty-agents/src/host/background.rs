@@ -6,9 +6,9 @@
 //! starts (see `foreground`), and a prompt's helper never is. So a shell at its prompt costs one
 //! read of its children per tick. Once an agent is found it alone is looked up, until it is gone.
 //!
-//! The members of a group are found by reading every process of the system, about 3 ms with 700 of
-//! them. So the shells looked behind on one tick share one such read ([`Groups`]), made only for a
-//! child that still has looks and is no agent itself.
+//! The members of a group are found by reading every process of the system, the dearest
+//! read here (its cost: ADR-0019). So the shells looked behind on one tick share one such read
+//! ([`Groups`]), made only for a child that still has looks and is no agent itself.
 
 use std::collections::HashMap;
 
