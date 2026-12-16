@@ -40,6 +40,10 @@ const PILL_MARGIN: f32 = 8.0;
 /// Space inside the "N commands" pill, in points.
 const PILL_PAD: egui::Vec2 = vec2(9.0, 3.0);
 
+/// What a click on the "N commands" pill does: its tooltip, and its name for
+/// assistive technology.
+const PILL_TIP: &str = "Show the agent's activity panel";
+
 /// One frame's drawing of one panel: what its parts read, and what they
 /// report.
 struct PanelFrame<'a> {
@@ -249,8 +253,16 @@ fn commands_pill_ui(ui: &mut Ui, count: usize, colors: &ChromeColors) -> egui::R
     ui.painter().rect_filled(rect, size.y / 2.0, fill);
     ui.painter()
         .galley(rect.min + PILL_PAD, galley, colors.tab_text);
+    // What `on_hover_text` does, but for its copy of the text in every frame.
+    ui.ctx().accesskit_node_builder(resp.id, |node| {
+        node.set_label(PILL_TIP);
+        node.set_description(PILL_TIP);
+    });
     resp.on_hover_cursor(egui::CursorIcon::PointingHand)
-        .on_hover_text("Show the agent's activity panel")
+        .on_hover_ui(|ui| {
+            ui.set_max_width(ui.spacing().tooltip_width);
+            ui.label(PILL_TIP);
+        })
 }
 
 /// A panel's menu item: `open`, and too narrow when its pane is in the

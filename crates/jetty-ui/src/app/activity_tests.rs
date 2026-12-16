@@ -94,6 +94,36 @@ fn an_agent_with_no_commands_has_no_pill() {
     assert_eq!(pill_frame(&mut app, 1.1, Vec::new()), Vec::<String>::new());
 }
 
+/// The pill's words for its action: its tooltip after the pointer rests on it, and its name for
+/// assistive technology whether or not the tooltip shows.
+#[test]
+fn the_pill_says_what_a_click_does() {
+    const TIP: &str = "Show the agent's activity panel";
+    let mut app = agent_beside_a_shell(3);
+    app.ctx.enable_accesskit();
+    let named = |out: &FullOutput| {
+        let update = out.platform_output.accesskit_update.as_ref();
+        let nodes = update.expect("accesskit is on").nodes.iter();
+        nodes
+            .filter(|(_, n)| n.label() == Some(TIP) && n.description() == Some(TIP))
+            .count()
+    };
+    let tips = |out: &FullOutput| {
+        let is_tip = |s: &&Shape| matches!(s, Shape::Text(t) if t.galley.text() == TIP);
+        shapes(out).into_iter().filter(is_tip).count()
+    };
+    app.frame(FrameIn::idle());
+    let out = app.frame(FrameIn::idle());
+    assert_eq!((tips(&out), named(&out)), (0, 1), "at rest");
+    let pill = app.ctx.memory(|m| m.area_rect(pill_id(term(1))));
+    let at = pill.expect("drawn").center();
+    app.frame(vec![Event::PointerMoved(at)]);
+    // egui sizes the tooltip unseen first.
+    app.frame(FrameIn::idle());
+    let out = app.frame(FrameIn::idle());
+    assert_eq!((tips(&out), named(&out)), (1, 1), "hovered");
+}
+
 #[test]
 fn the_pill_opens_the_panel_and_saves_the_choice_for_every_window() {
     let mut app = agent_beside_a_shell(1);
