@@ -427,9 +427,9 @@ impl Router {
 
     /// Executes effects in order; effects produced while doing so are appended. A terminal the model ended before its
     /// turn to start is not started. A start that fails drops its terminal; one reopened from Recently closed or
-    /// restored puts its session back there ([`Model::drop_unstarted`]). A take-over that fails does the same for a
-    /// terminal the saved layouts name, and records any other as one that exited ([`Model::failed_at_start`]). Views
-    /// are sent once at the end.
+    /// restored puts its session back there ([`Model::drop_unstarted`]). A take-over that fails does the same, but
+    /// records one in "Recovered" as one that exited ([`Model::failed_at_start`]): it has no saved session, even when
+    /// the layouts name it in a tab the restore skipped. Views are sent once at the end.
     fn apply(&mut self, fx: Vec<Effect>) {
         self.overview.mark_stale();
         let mut queue: VecDeque<Effect> = fx.into();

@@ -105,11 +105,10 @@ scrollback.
 - **When the server stops any other way** (you logged out or rebooted, a newer Jetty restarted it with **Restart Now…**,
   or it crashed with no keeper), the next server brings every workspace back **detached**, with a fresh shell in each
   terminal's folder. They wait in the switcher and the [Overview](notifications-and-tray.md#the-overview) like any
-  detached workspace, and running `jetty` opens the one you used last. A terminal whose folder is missing (a network
-  drive not mounted yet), or whose shell cannot start, goes to Recently Closed instead, with its command and agent
-  session: reopen it there once the folder is back. With a network drive missing at login, those tabs leave their
-  workspaces and wait in Recently Closed, each with its folder, command and agent session (the newest 50 entries are
-  kept); reopen them once the drive is back.
+  detached workspace, and running `jetty` opens the one you used last. Terminals whose folder is missing (a network
+  drive not mounted yet at login, say), or whose shell cannot start, leave their workspaces and wait in Recently Closed
+  instead, each with its folder, command and agent session (the newest 50 entries are kept); reopen them once the drive
+  is back. The first window you open says how many went there.
 - **Nothing runs again on its own.** A terminal that was running a command, or an agent, comes back as a shell holding
   that command: for Claude Code with a known session, the command that resumes it (`claude --resume=…`); otherwise the
   command its shell was running, or the command it was started with. When a window shows the terminal and no program
