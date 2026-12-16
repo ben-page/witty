@@ -5,11 +5,15 @@ use std::sync::Arc;
 
 use jetty_agents::{AgentCmd, AgentService};
 use jetty_core::{
-    AdapterId, ContextFolder, LaunchPlan, LaunchRequest, LayoutStore, SavedLayout, SavedPane,
-    SavedTerminal, StoreError, TerminalId, WindowId,
+    AdapterId, Branch, ContextAnswer, ContextFolder, ContextKey, GitContext, LaunchPlan,
+    LaunchRequest, LayoutStore, RepoId, SavedLayout, SavedPane, SavedTerminal, StoreError,
+    TerminalContext, TerminalId, WindowId,
 };
-use jetty_protocol::{AttachTo, ClientMsg, LaunchCwd, LaunchSpec, ServerMsg, SplitDir, WirePath};
+use jetty_protocol::{
+    AttachTo, ClientMsg, ClientPrefs, LaunchCwd, LaunchSpec, ServerMsg, SplitDir, WirePath,
+};
 
+use crate::router::RouterMsg;
 use crate::router::restore::cap_tests::{chain, workspace};
 use crate::router::test_support::{
     ContextCalls, RouterHarness, config, orphan_keeper, recording_context,
@@ -162,6 +166,51 @@ fn a_prompt_of_a_program_in_front_only_refreshes() {
     prompts(&mut h, t);
     assert_eq!(calls.locates(t), [at("/p", "/p")]);
     assert_eq!(calls.refreshes(t), 1);
+}
+
+/// The context service's answer for terminal `t` in `/<repo>`: that repo.
+fn answers(h: &mut RouterHarness, t: TerminalId, folder: ContextFolder, repo: &str) {
+    let answer = ContextAnswer {
+        key: ContextKey::Terminal(t),
+        folder,
+        ctx: TerminalContext {
+            git: Some(GitContext {
+                repo: RepoId::new(format!("/{repo}/.git")),
+                repo_name: repo.to_owned(),
+                worktree: Some(format!("/{repo}")),
+                branch: Branch::Unknown,
+            }),
+        },
+    };
+    h.msg(RouterMsg::Context(answer), RouterHarness::at(0));
+}
+
+/// `cd /a; cd /b` with auto workspace per repo on: the answer for `/a` comes when the terminal is in `/b`, so its
+/// workspace does not take `a`'s name and repo on the way.
+#[test]
+fn an_answer_for_a_folder_already_left_changes_nothing() {
+    let (mut h, t, calls) = started_in("/start");
+    let mut prefs = ClientPrefs::default();
+    prefs.auto_workspace_per_repo = true;
+    h.from(W, ClientMsg::SetPrefs(prefs), RouterHarness::at(0));
+    for dir in ["/a", "/b"] {
+        h.terminal(t).set_cwd(Some(dir.to_owned()));
+        reports(&mut h, t, dir);
+    }
+    assert_eq!(calls.locates(t)[1..], [at("/a", "/a"), at("/b", "/b")]);
+    let workspace = |h: &RouterHarness| {
+        let wk = h.r.model.workspaces().next().expect("the workspace");
+        (wk.name.clone(), wk.repo.clone())
+    };
+    let before = workspace(&h);
+
+    answers(&mut h, t, at("/a", "/a"), "a");
+    assert_eq!(workspace(&h), before);
+    assert_eq!(h.r.model.terminal(t).expect("known").context, None);
+
+    answers(&mut h, t, at("/b", "/b"), "b");
+    let repo = RepoId::new("/b/.git".to_owned());
+    assert_eq!(workspace(&h), ("b".to_owned(), Some(repo)));
 }
 
 /// However a terminal ends, nothing asked about it is kept.

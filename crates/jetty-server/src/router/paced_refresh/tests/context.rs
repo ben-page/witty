@@ -28,11 +28,14 @@ fn on_branch(branch: &str) -> TerminalContext {
     }
 }
 
-/// The context service answers terminal `t`'s lookup with `ctx`; the router's turn runs at `at(ms)`.
+/// Terminal `t` is asked about in the repo, if it was not yet, and the context service answers with `ctx`; the router's
+/// turn runs at `at(ms)`.
 fn answer(h: &mut RouterHarness, t: TerminalId, ctx: TerminalContext, ms: u64) {
+    let folder = ContextFolder::as_given("/src/repo".to_owned());
+    h.r.context.locate(t, folder.clone());
     let answer = ContextAnswer {
         key: ContextKey::Terminal(t),
-        folder: ContextFolder::as_given("/src/repo".to_owned()),
+        folder,
         ctx,
     };
     h.msg(RouterMsg::Context(answer), at(ms));

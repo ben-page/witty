@@ -6,8 +6,8 @@
 use std::time::Instant;
 
 use jetty_core::{
-    CommandEvent, Effect, Launch, ShellMark, StatusInput, TerminalContext, TerminalId, WindowId,
-    WorkspaceId,
+    CommandEvent, ContextFolder, Effect, Launch, ShellMark, StatusInput, TerminalContext,
+    TerminalId, WindowId, WorkspaceId,
 };
 use jetty_protocol::{LaunchCwd, LaunchPlace, LaunchSpec, ServerMsg};
 use jetty_term::ports::PtyError;
@@ -108,14 +108,15 @@ impl Router {
         spec: &LaunchSpec,
         place: &LaunchPlace,
     ) -> Vec<Effect> {
-        let cwd = self.launch_cwd(&spec.cwd);
+        let folder = self.launch_cwd(&spec.cwd);
         let launch = model_launch(spec);
+        if matches!(place, LaunchPlace::NewTab) && self.auto_on(w) {
+            let known = self.known_context(&spec.cwd, folder.as_ref());
+            self.request_tab(w, ws, folder, PendingWhat::Launch(launch), known);
+            return Vec::new();
+        }
+        let cwd = folder.map(|f| f.logical);
         match place {
-            LaunchPlace::NewTab if self.auto_on(w) => {
-                let known = self.known_context(&spec.cwd, cwd.as_deref());
-                self.request_tab(w, ws, cwd, PendingWhat::Launch(launch), known);
-                Vec::new()
-            }
             LaunchPlace::NewTab => self.model.new_tab_with(ws, cwd, launch),
             LaunchPlace::Split { term, dir } => {
                 let t = (*term).into();
@@ -163,24 +164,29 @@ impl Router {
     }
 
     /// The context a launch's folder is known to have: that of the terminal
-    /// it takes its folder from (`cwd` is that terminal's known folder,
-    /// [`launch_cwd`](Self::launch_cwd)), when it has a folder and a context.
-    fn known_context(&self, from: &LaunchCwd, cwd: Option<&str>) -> Option<TerminalContext> {
+    /// it takes its folder from, when that context answers `folder`, the one
+    /// the terminal is in now ([`launch_cwd`](Self::launch_cwd)).
+    fn known_context(
+        &self,
+        from: &LaunchCwd,
+        folder: Option<&ContextFolder>,
+    ) -> Option<TerminalContext> {
         let LaunchCwd::FromTerminal(src) = from else {
             return None;
         };
-        cwd?;
-        self.model
-            .terminal((*src).into())
-            .and_then(|i| i.context.clone())
+        let src = (*src).into();
+        if !self.context.is_current(src, folder?) {
+            return None;
+        }
+        self.model.terminal(src).and_then(|i| i.context.clone())
     }
 
     /// The folder a launch starts in: another terminal's (any window's;
     /// only its folder is read), a path the client resolved, or the default.
-    fn launch_cwd(&self, cwd: &LaunchCwd) -> Option<String> {
+    fn launch_cwd(&self, cwd: &LaunchCwd) -> Option<ContextFolder> {
         match cwd {
-            LaunchCwd::FromTerminal(t) => self.known_cwd((*t).into()),
-            LaunchCwd::Path(p) => Some(p.as_str().to_owned()),
+            LaunchCwd::FromTerminal(t) => self.folder_of((*t).into()),
+            LaunchCwd::Path(p) => Some(ContextFolder::as_given(p.as_str().to_owned())),
             LaunchCwd::Default => None,
         }
     }

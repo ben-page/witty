@@ -1,6 +1,6 @@
 use std::time::Duration;
 
-use jetty_core::{Launch, TerminalId as CoreId};
+use jetty_core::{ContextFolder, Launch, TerminalId as CoreId};
 use jetty_protocol::{AttachTo, ClientMsg, MouseKind};
 
 use super::*;
@@ -435,7 +435,7 @@ fn a_turn_uses_its_own_now_for_every_timer() {
     f.h.r.request_tab(
         w(1),
         ws,
-        Some("/somewhere".into()),
+        Some(ContextFolder::as_given("/somewhere".into())),
         PendingWhat::Launch(Launch::default()),
         None,
     );
@@ -479,7 +479,7 @@ fn a_turn_uses_its_own_now_for_every_timer() {
     f.h.r.request_tab(
         w(1),
         ws,
-        Some("/elsewhere".into()),
+        Some(ContextFolder::as_given("/elsewhere".into())),
         PendingWhat::Launch(Launch::default()),
         None,
     );

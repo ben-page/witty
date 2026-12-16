@@ -149,6 +149,16 @@ fn launch_tab_in(c: &TestClient, dir: &str) {
     });
 }
 
+/// Asks for a new tab in terminal `t`'s folder.
+fn launch_tab_from(c: &TestClient, t: u64) {
+    let mut spec = LaunchSpec::default();
+    spec.cwd = LaunchCwd::FromTerminal(TerminalId::from(t));
+    c.send(&ClientMsg::Launch {
+        spec,
+        place: LaunchPlace::NewTab,
+    });
+}
+
 /// Client `c`'s latest list entry for workspace `id`.
 fn entry(c: &TestClient, id: WorkspaceId) -> Option<WorkspaceSummary> {
     c.workspaces
@@ -408,12 +418,7 @@ fn new_tab_in_a_terminals_folder_with_known_context_is_placed_at_once() {
     script(&rig.spawner, t).output(&osc7_report(&rig.b));
     c.wait_workspace(|w| repo_of(w, t).as_deref() == Some(b_repo.as_str()));
 
-    let mut spec = LaunchSpec::default();
-    spec.cwd = LaunchCwd::FromTerminal(TerminalId::from(t));
-    c.send(&ClientMsg::Launch {
-        spec,
-        place: LaunchPlace::NewTab,
-    });
+    launch_tab_from(&c, t);
     let b = c.wait_workspace(|w| w.name == "b");
     assert_ne!(b.id, view.id);
     assert_eq!(b.tabs.len(), 1);
@@ -423,6 +428,54 @@ fn new_tab_in_a_terminals_folder_with_known_context_is_placed_at_once() {
         .iter()
         .any(|call| matches!(call, Call::Locate(ContextKey::Probe(_), _)));
     assert!(!probed, "asked for a probe: {:?}", rig.log.calls());
+}
+
+/// The source terminal has left `a` for `b`, and no answer for `b` came yet: the context it still has is `a`'s, so the
+/// tab's folder is probed. The same whether the shell reports the move or only the OS knows it.
+#[test]
+fn a_new_tab_is_not_placed_by_the_folder_its_terminal_left() {
+    for reported in [true, false] {
+        let rig = rig(true);
+        let (mut c, t, view) = adopted_window(&rig, WindowModeView::Switcher);
+        split_in(&mut c, t, &rig.a);
+        rig.gate.close();
+        if reported {
+            script(&rig.spawner, t).output(&osc7_report(&rig.b));
+        } else {
+            script(&rig.spawner, t).set_cwd(Some(rig.b.clone()));
+        }
+        launch_tab_from(&c, t);
+        let b = c.wait_workspace(|w| w.id != view.id && !w.tabs.is_empty());
+        assert_eq!(b.name, "b", "reported: {reported}");
+        assert_eq!(b.tabs.len(), 1);
+    }
+}
+
+/// As above with the probe unanswered too: the tab waits, then goes to the window's workspace, and nothing moves.
+#[test]
+fn a_new_tab_from_a_terminal_that_moved_falls_back_after_the_wait() {
+    let rig = rig(false);
+    let (mut c, t, view) = adopted_window(&rig, WindowModeView::Switcher);
+    split_in(&mut c, t, &rig.a);
+    rig.gate.close();
+    script(&rig.spawner, t).output(&osc7_report(&rig.b));
+    launch_tab_from(&c, t);
+    let after = c.wait_workspace(|w| w.tabs.len() == 2);
+    assert_eq!(after.id, view.id);
+    let probed = rig
+        .log
+        .calls()
+        .iter()
+        .any(|call| matches!(call, Call::Locate(ContextKey::Probe(_), p) if *p == rig.b));
+    assert!(probed, "not probed: {:?}", rig.log.calls());
+    settle(&mut c);
+    assert_eq!(c.workspace.as_ref().map(|w| w.id), Some(view.id), "a jump");
+    assert_eq!(
+        c.workspaces.as_ref().map(Vec::len),
+        Some(1),
+        "no new workspace"
+    );
+    assert!(c.opened.is_empty() && c.notices.is_empty());
 }
 
 #[test]

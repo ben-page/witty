@@ -173,13 +173,13 @@ impl Router {
             rerun,
             launch,
         };
-        self.request_tab(w, ws, cwd, what, None);
+        self.request_tab(w, ws, cwd.map(ContextFolder::as_given), what, None);
         Vec::new()
     }
 
-    /// A new tab for window `w` (showing `ws`) in folder `cwd`, placed by its
-    /// repo. With `known` (the context of the terminal `cwd` was taken
-    /// from) or no folder it is placed at once; otherwise the context
+    /// A new tab for window `w` (showing `ws`) in `folder`, placed by its
+    /// repo. With `known` (the context of the terminal `folder` was taken
+    /// from, when it answers it) or no folder it is placed at once; otherwise the context
     /// service is asked, and the tab waits for the answer
     /// ([`place_tab`](Self::place_tab)) or `Intervals::placement_wait`
     /// ([`expire_placements`](Self::expire_placements)).
@@ -187,22 +187,22 @@ impl Router {
         &mut self,
         w: WindowId,
         ws: WorkspaceId,
-        cwd: Option<String>,
+        folder: Option<ContextFolder>,
         what: PendingWhat,
         known: Option<TerminalContext>,
     ) {
         let p = PendingTab {
             window: w,
             workspace: ws,
-            cwd,
+            cwd: folder.as_ref().map(|f| f.logical.clone()),
             what,
         };
-        let Some(cwd) = p.cwd.clone().filter(|_| known.is_none()) else {
+        let Some(folder) = folder.filter(|_| known.is_none()) else {
             self.place_tab(p, known);
             return;
         };
         let id = self.placement.wait(p, self.now.at);
-        self.context.probe(id, ContextFolder::as_given(cwd));
+        self.context.probe(id, folder);
     }
 
     /// Creates pending tab `p` in the workspace of `ctx`'s repo (created

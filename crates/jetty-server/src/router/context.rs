@@ -1,8 +1,7 @@
-//! Terminal context in the router: a lookup asked of the context service
-//! whenever a terminal's folder changes, and the service's answers stored in
-//! the model and sent to the window showing the terminal. With auto
-//! workspace per repo on, a first context or a change of repo may make its
-//! workspace adopt the repo, a move into another repo is offered to the
+//! Terminal context in the router: a lookup asked of the context service whenever a terminal's folder changes
+//! (`folders` says when), and the service's answers stored in the model and sent to the window showing the terminal. An
+//! answer for a folder the terminal has left since is dropped ([`ContextLookups`]). With auto workspace per repo on, a
+//! first context or a change of repo may make its workspace adopt the repo, a move into another repo is offered to the
 //! window, and a probe's answer places the tab that waited for it.
 //!
 //! The router never waits on the service: every call only sends, and answers
@@ -80,7 +79,8 @@ impl Router {
         true
     }
 
-    /// An answer from the context service. A terminal's changed context is
+    /// An answer from the context service. One for a folder its terminal has
+    /// left since is dropped ([`ContextLookups::answered`]). A terminal's changed context is
     /// stored, and the workspace holding it gets a new view (if a window
     /// shows it) and a new Overview, both paced as the terminal's output is:
     /// every terminal's context answer is treated as caused by output, since
@@ -94,9 +94,12 @@ impl Router {
     /// A probe's answer places the tab waiting for it. Answers for closed
     /// terminals and placed tabs change nothing.
     pub(super) fn on_context(&mut self, answer: ContextAnswer) {
-        let ContextAnswer { key, ctx, .. } = answer;
+        let ContextAnswer { key, folder, ctx } = answer;
         match key {
             ContextKey::Terminal(t) => {
+                if !self.context.answered(t, &folder) {
+                    return;
+                }
                 let Some(change) = self.model.set_context(t, ctx) else {
                     return;
                 };
