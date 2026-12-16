@@ -38,12 +38,21 @@ pub(super) fn rows(ui: &mut Ui, rect: Rect, s: &OverviewState, c: &ChromeColors)
         .auto_shrink([false, false])
         // Never higher than `rect`, however short the window leaves it.
         .min_scrolled_height(0.0);
-    if let Some(offset) = list.scroll_to(rect.height()) {
+    let scroll_to = list.scroll_to(rect.height());
+    if let Some(offset) = scroll_to {
         area = area.vertical_scroll_offset(offset);
     }
     let list_has_keyboard = s.keyboard() == KeyboardAt::List;
     let out = ui.scope_builder(UiBuilder::new().max_rect(rect), |ui| {
         ui.spacing_mut().item_spacing.y = 0.0;
+        if scroll_to.is_some() {
+            // egui checks the offset against the list as it last drew it: in
+            // a list that grew, it would bounce back from the old end. It
+            // also keeps a fling's speed, which would carry the list on.
+            let kinetic = &mut ui.spacing_mut().scroll.kinetic;
+            kinetic.rubber_band = false;
+            kinetic.decay_time = 0.0;
+        }
         area.show_viewport(ui, |ui, viewport| {
             ui.set_height(height);
             let range = rows_in_view(entries, height, viewport.min.y, viewport.max.y);

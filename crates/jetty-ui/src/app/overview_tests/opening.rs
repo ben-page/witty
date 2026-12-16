@@ -39,6 +39,18 @@ fn window(group: jetty_core::OverviewGrouping) -> ClientApp {
     app
 }
 
+/// [`long_view`] without its last `cut` terminals.
+fn shorter_view(app: &ClientApp, cut: usize) -> OverviewView {
+    let mut view = long_view(app);
+    let terms = &mut view.workspaces[0].tabs[0].terminals;
+    let kept: Vec<_> = terms.iter().take(terms.len() - cut).cloned().collect();
+    *terms = [].into();
+    for t in kept {
+        terms.try_push(t).expect("within the cap");
+    }
+    view
+}
+
 /// One frame, 0.1 s after the last.
 fn frame_of(app: &mut ClientApp) -> egui::FullOutput {
     app.frame(FrameIn::idle().after(0.1))
@@ -79,6 +91,17 @@ fn end(app: &ClientApp) -> f32 {
         .last()
         .expect("a height");
     height - list.height()
+}
+
+/// The bottom of terminal `id`'s row in the list.
+fn bottom_of(app: &ClientApp, id: u64) -> f32 {
+    let ov = app.overview.as_ref().expect("open");
+    let row = ov
+        .rows()
+        .iter()
+        .position(|r| matches!(r, Row::Terminal { id: x, .. } if *x == term(id)))
+        .expect("its row");
+    ov.row_tops()[row + 1]
 }
 
 /// Scrolls the list to its end by the wheel, then lets egui's smoothing of
@@ -167,13 +190,7 @@ fn a_row_in_the_middle_opens_as_the_last_whole_row_in_view() {
         app.overview_view(view);
         frame_of(&mut app);
         assert_eq!(selected_terminal(&app), Some(term(FAR)));
-        let ov = app.overview.as_ref().expect("open");
-        let row = ov
-            .rows()
-            .iter()
-            .position(|r| matches!(r, Row::Terminal { id, .. } if *id == term(FAR)))
-            .expect("its row");
-        let bottom = ov.row_tops()[row + 1];
+        let bottom = bottom_of(&app, FAR);
         let seen_to = offset(&app) + layout().list.height();
         assert!(
             (seen_to - bottom).abs() < 0.5,
@@ -271,5 +288,125 @@ fn an_overview_that_fills_its_window_opens_at_the_top_too() {
         assert_eq!(selected_terminal(&app), Some(term(NEAR)));
         let at = offset(&app);
         assert!(at.abs() < 0.01, "{group:?}, {blank} blank: {at}");
+    }
+}
+
+/// Checks that the list is at its end now and stays there for 50 frames
+/// `dt` seconds apart.
+fn stays_at_the_end(app: &mut ClientApp, dt: f64, case: &str) {
+    for n in 0..50 {
+        let (at, want) = (offset(app), end(app));
+        assert!(
+            (at - want).abs() < 0.5,
+            "{case}, frame {n}: {at}, not {want}"
+        );
+        app.frame(FrameIn::idle().after(dt));
+    }
+}
+
+#[test]
+fn a_list_that_grew_while_closed_opens_at_the_selected_row_and_stays_there() {
+    for group in GROUPS {
+        for (cut, dt) in [(1, 0.016), (1, 0.1), (20, 0.016), (20, 0.1)] {
+            let mut app = window(group);
+            app.give_keyboard(term(NEAR));
+            app.open_overview(OverviewRequest::Show);
+            let view = shorter_view(&app, cut);
+            app.overview_view(view);
+            for _ in 0..3 {
+                app.frame(FrameIn::idle().after(dt));
+            }
+            assert!(end(&app) > 1.0, "longer than its viewport");
+            app.close_overview();
+            app.frame(FrameIn::idle().after(dt));
+            // A hidden window opens it and takes the view without drawing.
+            app.give_keyboard(term(FAR));
+            app.open_overview(OverviewRequest::Show);
+            app.frame(FrameIn::idle().after(dt).hidden());
+            let view = long_view(&app);
+            app.overview_view(view);
+            app.frame(FrameIn::idle().after(dt));
+            stays_at_the_end(&mut app, dt, &format!("{group:?}, {cut} more, {dt} s"));
+        }
+    }
+}
+
+#[test]
+fn end_in_the_frame_the_list_grew_goes_to_the_new_end_and_stays_there() {
+    for dt in [0.016, 0.1] {
+        let mut app = window(GROUPS[1]);
+        app.open_overview(OverviewRequest::Show);
+        let view = shorter_view(&app, 20);
+        app.overview_view(view);
+        for _ in 0..3 {
+            app.frame(FrameIn::idle().after(dt));
+        }
+        let view = long_view(&app);
+        app.overview_view(view);
+        app.frame(FrameIn::new(vec![press_with(Key::End, Modifiers::NONE)]).after(dt));
+        assert_eq!(selected_terminal(&app), Some(term(FAR)));
+        stays_at_the_end(&mut app, dt, &format!("{dt} s"));
+    }
+}
+
+#[test]
+fn a_list_closed_while_it_bounced_off_its_end_opens_still() {
+    let mut app = window(GROUPS[1]);
+    open(&mut app, NEAR, 0);
+    scroll_to_the_end(&mut app);
+    // A trackpad's momentum runs into the end of the list.
+    let momentum = vec![
+        Event::PointerMoved(pos2(300.0, 300.0)),
+        Event::MouseWheel {
+            unit: egui::MouseWheelUnit::Point,
+            delta: egui::vec2(0.0, -60.0),
+            phase: egui::TouchPhase::Move,
+            modifiers: Modifiers::NONE,
+            source: egui::MouseWheelSource::Momentum,
+        },
+    ];
+    app.frame(FrameIn::new(momentum).after(0.016));
+    app.close_overview();
+    for _ in 0..10 {
+        frame_of(&mut app);
+    }
+    open(&mut app, NEAR, 0);
+    for n in 0..20 {
+        assert!(offset(&app).abs() < 0.01, "frame {n}: {}", offset(&app));
+        app.frame(FrameIn::idle().after(0.016));
+    }
+}
+
+#[test]
+fn a_list_with_no_room_at_first_opens_at_the_selected_row_once_it_has_some() {
+    let tiny = Rect::from_min_size(AREA.min, egui::vec2(AREA.width(), 100.0));
+    assert!(frame::layout(tiny, tiny, true).list.height() <= 0.0);
+    for group in GROUPS {
+        for focus in [NEAR, FAR] {
+            let mut app = window(group);
+            app.give_keyboard(term(focus));
+            app.open_overview(OverviewRequest::Show);
+            let mut view = long_view(&app);
+            let terms = &mut view.workspaces[0].tabs[0].terminals;
+            terms[25].view.id = term(FAR);
+            terms[41].view.id = term(124);
+            app.overview_view(view);
+            for _ in 0..2 {
+                app.frame(FrameIn::idle().after(0.1).screen(tiny));
+            }
+            for _ in 0..2 {
+                frame_of(&mut app);
+                let want = if focus == NEAR {
+                    0.0
+                } else {
+                    bottom_of(&app, FAR) - layout().list.height()
+                };
+                let at = offset(&app);
+                assert!(
+                    (at - want).abs() < 0.5,
+                    "{group:?} {focus}: {at}, not {want}"
+                );
+            }
+        }
     }
 }

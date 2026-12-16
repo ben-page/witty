@@ -11,8 +11,10 @@ use crate::overview::model::{select_next, selectable};
 /// Selectable rows a page key moves before the list has been drawn.
 const DEFAULT_PAGE: usize = 10;
 
-/// Float slack, in points, when comparing row tops with the list's height.
+/// Float slack, in points, when comparing row tops with the list's height,
+/// and scroll offsets.
 const TOP_SLACK: f32 = 0.01;
+
 impl ListState {
     /// The list's height, in points.
     pub(in crate::overview) fn height(&self) -> f32 {
@@ -73,15 +75,16 @@ impl ListState {
     }
 
     /// Where the list scrolls to when next drawn, `viewport` points high;
-    /// `None` to stay. The first draw always says where: egui still has the
-    /// offset the list was last closed at, and an opening list starts at the
-    /// top.
+    /// `None` to stay. A list not on screen at its last draw always says
+    /// where: an opening one starts at the top, though egui still has the
+    /// offset it was last closed at, and one that had no room goes back to
+    /// where it was.
     pub(in crate::overview) fn scroll_to(&self, viewport: f32) -> Option<f32> {
         let to = self.scroll_to_selection(viewport);
-        if self.viewport_height.is_none() {
-            return Some(to.unwrap_or(self.offset));
+        if self.viewport_height.is_some_and(|h| h > 0.0) {
+            return to;
         }
-        to
+        Some(to.unwrap_or(self.offset))
     }
 
     /// Where the list scrolls to from its offset to bring the selected row
@@ -109,11 +112,17 @@ impl ListState {
     }
 
     /// Keeps the list's metrics as drawn, `l`, and ends the scroll request
-    /// the list was drawn with, unless there was no selected row to show.
+    /// the list was drawn with. With no selected row to show the request
+    /// waits for one, unless the user scrolled: theirs wins. A list with no
+    /// room showed nothing: its offset and the request stay.
     pub(in crate::overview) fn keep_metrics(&mut self, l: &ListFeedback) {
         self.viewport_height = Some(l.viewport_height);
+        if l.viewport_height <= 0.0 {
+            return;
+        }
+        let scrolled = (l.offset - self.offset).abs() > TOP_SLACK;
         self.offset = l.offset;
-        self.scroll_to_selected &= self.selected.is_none();
+        self.scroll_to_selected &= self.selected.is_none() && !scrolled;
     }
 
     /// The list's scroll offset when last drawn.

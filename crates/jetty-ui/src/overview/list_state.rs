@@ -122,12 +122,14 @@ pub(crate) struct ListState {
     /// before the first draw (a zero height is a window too small to show
     /// the list: a page is then one row).
     viewport_height: Option<f32>,
-    /// The list's scroll offset when last drawn; 0, the top, before the
-    /// first draw, which starts there (see [`scroll_to`](Self::scroll_to)).
+    /// The list's scroll offset when last drawn with room for it; 0, the
+    /// top, before that, where the list opens (see
+    /// [`scroll_to`](Self::scroll_to)).
     offset: f32,
     /// The list opened or the selection moved: the selected row is scrolled
     /// into view when next drawn. Kept while nothing is selected, so an
-    /// opening list waits for its rows.
+    /// opening list waits for its rows (see
+    /// [`keep_metrics`](Self::keep_metrics)).
     scroll_to_selected: bool,
 }
 

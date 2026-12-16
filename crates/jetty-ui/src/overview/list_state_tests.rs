@@ -422,3 +422,55 @@ fn the_cut_search_row_does_not_scroll_the_list() {
         assert_eq!(s.scroll_to(100.0), None, "{focused}");
     }
 }
+
+#[test]
+fn a_scroll_with_nothing_to_select_ends_the_opening() {
+    let nothing = || {
+        opening(ListOptions {
+            query: "nothing has this".into(),
+            ..by_workspace()
+        })
+    };
+    // The notice alone is higher than the viewport: scrolled in the first
+    // draw, or in a later one.
+    for draws in [0, 1, 3] {
+        let mut s = nothing();
+        for _ in 0..draws {
+            drawn(&mut s, 20.0);
+        }
+        s.keep_metrics(&ListFeedback {
+            viewport_height: 20.0,
+            offset: 8.0,
+            ..ListFeedback::default()
+        });
+        s.set_query(String::new(), false);
+        s.refresh(&[], mine());
+        assert_eq!(s.selected(), Some(row_of(&s, 422)));
+        assert_eq!(s.scroll_to(20.0), None, "after {draws} draws");
+    }
+}
+
+#[test]
+fn a_list_with_no_room_keeps_its_place_and_its_scroll_request() {
+    let mut s = opening(by_workspace());
+    let bottom = s.span(row_of(&s, 422)).unwrap().1;
+    let no_room = |s: &mut ListState| {
+        // What egui makes of an offset in a list with no height.
+        s.keep_metrics(&ListFeedback {
+            viewport_height: 0.0,
+            offset: s.height(),
+            ..ListFeedback::default()
+        });
+    };
+    no_room(&mut s);
+    assert_eq!(s.scroll_to(100.0), Some(bottom - 100.0), "still opening");
+    // Scrolled by the user, then without room for a while.
+    s.keep_metrics(&ListFeedback {
+        viewport_height: 100.0,
+        offset: 30.0,
+        ..ListFeedback::default()
+    });
+    assert_eq!(s.scroll_to(100.0), None);
+    no_room(&mut s);
+    assert_eq!(s.scroll_to(100.0), Some(30.0), "back where it was");
+}
