@@ -58,7 +58,7 @@ impl ClientApp {
     /// start ([`startup_notice`]), or none.
     pub(super) fn show_startup_notice(&mut self, errors: &[SettingsFileError]) {
         self.notice = startup_notice(errors);
-        self.notice_is_opening = true;
+        self.notice_is_opening = self.notice.is_some();
     }
 
     /// Shows that the window's first launch was refused at a wire cap (it
@@ -231,6 +231,13 @@ mod tests {
 
         a.deliver(ServerMsg::notice("second"));
         assert_eq!(shown(&a), Some("second"), "the second replaces both");
+    }
+
+    #[test]
+    fn a_window_that_opened_with_no_notice_has_no_opening_one() {
+        let mut a = app();
+        a.take_startup_errors(Vec::new());
+        assert!(!a.notice_is_opening);
     }
 
     #[test]
