@@ -728,6 +728,30 @@ fn empty_window_attaches_a_chosen_workspace() {
 }
 
 #[test]
+fn an_empty_window_starts_the_program_it_asked_for() {
+    let (server, spawner) = TestServer::scripted();
+    let mut e = attach_with(&server, AttachTo::Overview);
+    let mut spec = jetty_protocol::LaunchSpec::default();
+    spec.command = common::args(&["htop", "--tree"]);
+    e.send(&ClientMsg::SwitchWorkspace {
+        to: AttachTo::NewWorkspace {
+            cwd_from: None,
+            name: None,
+        },
+        launch: Some(spec),
+    });
+    let ws = e.wait_workspace(|w| w.tabs.len() == 1);
+    let t = active_terms(&ws)[0];
+    // The user's shell runs the command, its words last.
+    let started = common::spec_of(&spawner, t).shell;
+    assert!(
+        started.ends_with(&["htop".to_owned(), "--tree".to_owned()]),
+        "{started:?}"
+    );
+    assert_eq!(spawner.specs().len(), 1, "nothing else started");
+}
+
+#[test]
 fn show_overview_goes_to_the_last_focused_window_or_back() {
     let (server, _) = TestServer::scripted();
     let _keep = detached_workspace(&server);
@@ -830,7 +854,7 @@ fn program_notification_without_a_tray_is_dropped_quietly() {
 #[test]
 fn program_notification_flood_is_capped_for_the_tray() {
     let (server, spawner) = TestServer::scripted();
-    let (_a, ta) = attach(&server);
+    let (mut a, ta) = attach(&server);
     let mut tray = attach_with(&server, AttachTo::Tray { launch_token: None });
     tray.wait_overview(|v| v.workspaces.len() == 1);
     let s = script(&spawner, ta);
@@ -840,6 +864,9 @@ fn program_notification_flood_is_capped_for_the_tray() {
     tray.wait_until("ten notifications", |c| c.notifications.len() >= 10);
     tray.sync();
     assert_eq!(tray.notifications.len(), 10);
+    // The window that holds the terminal is under the same cap.
+    a.sync();
+    assert_eq!(a.notifications.len(), 10);
 }
 
 #[test]
