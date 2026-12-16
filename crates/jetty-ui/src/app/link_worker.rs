@@ -3,7 +3,7 @@
 //!
 //! - `jetty-links` checks and sniffs the files a hover asks about (through a [`FileReader`], cached by path for
 //!   [`FACTS_TTL`](facts_cache::FACTS_TTL)), names the desktop's apps (through a [`Desktop`]: the default `text/plain`
-//!   app and a media type's default app, each asked again after [`APPS_TTL`](worker_core::APPS_TTL)), and checks
+//!   app and a media type's default app, each asked again after [`APPS_TTL`](desktop_check::APPS_TTL)), and checks
 //!   whether the desktop opener may get a media file, or a text file when the window asks (cached with the facts).
 //!   Before any job it may ask the login shell for `$VISUAL` and `$EDITOR`, and a file check on a slow mount holds
 //!   the checks behind it.
@@ -41,31 +41,35 @@
 //! broken. The jobs already handed to that thread are answered as not run, and so is every later job of its lane, as
 //! for a lane that is off. Every executor runs its jobs through the one catch ([`run_caught`]).
 //!
-//! The module has three children: `jobs` (what the window sends and gets back), `worker_core` (running one job) and
-//! `facts_cache` (the files' facts, kept for a moment); `test_exec` holds the test executors and their constructors.
+//! The module's children: `jobs` (what the window sends and gets back), `thread` (a worker thread's loop),
+//! `worker_core` (running one job), `desktop_check` (whether the desktop opener may get a file) and `facts_cache` (the
+//! files' facts, kept for a moment); `test_exec` holds the test executors and their constructors.
 
 use std::collections::HashMap;
 use std::panic::{AssertUnwindSafe, catch_unwind};
-use std::sync::{Arc, Mutex, PoisonError, Weak};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use crossbeam_channel::{Receiver, Sender, unbounded};
 use jetty_platform::{Desktop, DesktopApp, ShellEditor};
 use jetty_preview::FileReader;
 
+mod desktop_check;
 mod facts_cache;
 mod jobs;
 #[cfg(test)]
 mod test_exec;
+mod thread;
 mod worker_core;
 
 use facts_cache::FactsCache;
-use jobs::{Awaited, Lane, panic_error, prune_superseded};
+use jobs::{Awaited, Lane, panic_error};
 pub(super) use jobs::{
     Job, Open, OpenFailure, Origin, Reply, ScreenshotSaver, UpgradeHandle, WindowOpener,
 };
 #[cfg(test)]
 pub(super) use test_exec::HeldJobs;
+use thread::spawn_thread;
 
 /// The worker's state and its jobs' work, without the thread.
 struct WorkerCore {
@@ -141,121 +145,6 @@ fn log_panic(payload: &(dyn std::any::Any + Send), during: &str) -> String {
         "the link worker panicked; this thread of it stops"
     );
     panic_error(text)
-}
-
-/// The window's end of a worker thread's channel. The thread takes it away when a job panics ([`work`]), under the
-/// lock a send holds: a job sent before is in the channel, where the thread answers it as not run, and one sent after
-/// is given back.
-type JobSender = Mutex<Option<Sender<Job>>>;
-
-/// Sends jobs to the worker thread.
-struct ThreadExecutor(Arc<JobSender>);
-
-impl Executor for ThreadExecutor {
-    fn run(&mut self, job: Job) -> Result<(), Job> {
-        match self
-            .0
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .as_ref()
-        {
-            Some(jobs) => jobs
-                .send(job)
-                .map_err(crossbeam_channel::SendError::into_inner),
-            None => Err(job),
-        }
-    }
-}
-
-/// A worker thread's loop: asks the login shell first when `core` wants it, then runs the jobs from `jobs` through
-/// `core`, answers each on `replies` and wakes the window, until the window drops its sender (`sender`) or its
-/// replies. A panic, in the query or in a job, ends it ([`stop`]).
-fn work(
-    mut core: WorkerCore,
-    jobs: &Receiver<Job>,
-    sender: &Weak<JobSender>,
-    replies: &Sender<Reply>,
-    wake: &dyn Fn(),
-) {
-    // Before any job: the shell is slow to start, and no one points at a link this early. Under the same catch as a
-    // job, and as sound: after a panic the thread ends without using `core` again.
-    if let Err(payload) = catch_unwind(AssertUnwindSafe(|| core.login_editor())) {
-        log_panic(payload.as_ref(), "the login shell's query");
-        stop(sender, None, std::iter::empty(), jobs, replies, wake);
-        return;
-    }
-    let mut batch = Vec::new();
-    while let Ok(first) = jobs.recv() {
-        batch.push(first);
-        batch.extend(jobs.try_iter());
-        prune_superseded(&mut batch);
-        let mut todo = batch.drain(..);
-        while let Some(job) = todo.next() {
-            match run_caught(&mut core, job, Instant::now()) {
-                Ran::Answered(reply) => {
-                    if replies.send(reply).is_err() {
-                        return;
-                    }
-                    wake();
-                }
-                Ran::Panicked(answer) => {
-                    stop(sender, answer, todo, jobs, replies, wake);
-                    return;
-                }
-            }
-        }
-    }
-}
-
-/// Ends a worker thread after a panic, as its state may be broken: first it takes `sender` away, so nothing more is
-/// sent; then it answers `answer` (the failure of the job that panicked, when it needs one) and, as not run, `rest`
-/// (the rest of its batch) and every job still in the channel; then it wakes the window.
-fn stop(
-    sender: &Weak<JobSender>,
-    answer: Option<Reply>,
-    rest: impl Iterator<Item = Job>,
-    jobs: &Receiver<Job>,
-    replies: &Sender<Reply>,
-    wake: &dyn Fn(),
-) {
-    if let Some(sender) = sender.upgrade() {
-        sender.lock().unwrap_or_else(PoisonError::into_inner).take();
-    }
-    // With its sender gone, the channel ends after the jobs already in it.
-    let unrun = rest
-        .chain(jobs.try_iter())
-        .filter_map(|job| Reply::not_run(&job));
-    for reply in answer.into_iter().chain(unrun) {
-        if replies.send(reply).is_err() {
-            return;
-        }
-    }
-    wake();
-}
-
-/// Starts the worker thread `name`, which runs its jobs through `core` ([`work`]), answers on `replies` and calls
-/// `wake` after each answer, an opener's late failure included; its executor, or `None` when it cannot start
-/// (logged).
-fn spawn_thread(
-    name: &str,
-    mut core: WorkerCore,
-    replies: Sender<Reply>,
-    wake: Arc<dyn Fn() + Send + Sync>,
-) -> Option<Box<dyn Executor>> {
-    core.answer_late(&replies, Arc::clone(&wake));
-    let (jobs_tx, jobs_rx) = unbounded::<Job>();
-    let sender = Arc::new(Mutex::new(Some(jobs_tx)));
-    let weak = Arc::downgrade(&sender);
-    let spawned = std::thread::Builder::new()
-        .name(name.to_owned())
-        .spawn(move || work(core, &jobs_rx, &weak, &replies, &*wake));
-    match spawned {
-        Ok(_) => Some(Box::new(ThreadExecutor(sender))),
-        Err(e) => {
-            tracing::warn!(thread = name, error = %e, "a link worker thread did not start; its jobs will fail");
-            None
-        }
-    }
 }
 
 /// The window's handle on the worker; see the module docs.
