@@ -6,12 +6,14 @@
 use egui::{FullOutput, Key, Modifiers, Rect, Shape, vec2};
 use jetty_config::RowLayout;
 use jetty_protocol::{
-    AttentionView, BranchView, ClientMsg, ContextView, OverviewRequest, ServerMsg, SplitDir,
-    StatusView, TerminalId, WireChars, WirePath,
+    AttentionView, BranchView, ClientMsg, ContextView, KeyKind, OverviewRequest, ServerMsg,
+    SplitDir, StatusView, TerminalId, WireChars, WirePath,
 };
 
 use super::connection::{Server, connected};
-use super::overview_tests::{jetty_view, paste_into_the_preview, select_term, with_two_cards};
+use super::overview_tests::{
+    jetty_view, move_keyboard, paste_into_the_preview, select_term, with_two_cards,
+};
 use super::overview_toolbar_tests::{dressed, layout, settled_in};
 use super::paste_tests::{LARGE_LINES_UNBRACKETED, large_lines};
 use super::test_support::{FrameIn, button, callback_rects, split, term, term_view, window};
@@ -20,7 +22,7 @@ use crate::conn::Connection;
 use crate::mirror::test_views::update;
 use crate::overview::toolbar_layout::parts;
 use crate::overview::{GroupBy, KeyboardAt, Row, RowAction};
-use crate::test_events::press_with;
+use crate::test_events::{press, press_with, release};
 
 /// A text the Overview drew.
 #[derive(Debug)]
@@ -654,4 +656,77 @@ fn an_own_terminals_paste_mode_is_known_in_a_narrow_window() {
     select_term(&mut app, term(1));
     settled_in(&mut app, narrow);
     assert!(app.previewed_bracketed(term(1)));
+}
+
+#[test]
+fn a_window_that_gets_too_narrow_takes_the_focus_from_its_previews_terminal() {
+    let (_, narrow) = wide_and_narrow();
+    let focus = |term, focused| ClientMsg::FocusReport { term, focused };
+    let preview = |term| ClientMsg::Preview { term };
+    // The server takes it for this window's own terminals and its preview.
+    let own = vec![preview(None), focus(term(1), false)];
+    let streamed = vec![
+        preview(None),
+        preview(Some(term(3))),
+        focus(term(3), false),
+        preview(None),
+    ];
+    for (t, wanted) in [(term(1), own), (term(3), streamed)] {
+        let mut app = with_two_cards();
+        select_term(&mut app, t);
+        move_keyboard(&mut app, KeyboardAt::Preview);
+        let reports = |m: &ClientMsg| matches!(m, ClientMsg::FocusReport { .. });
+        assert_eq!(about(&app, reports).last(), Some(&focus(t, true)));
+        settled_in(&mut app, narrow);
+        assert_eq!(about(&app, reports), wanted, "{t:?}");
+    }
+}
+
+#[test]
+fn a_key_held_as_the_window_gets_too_narrow_is_released_in_its_terminal() {
+    let (wide, narrow) = wide_and_narrow();
+    let up = || vec![release(Key::ArrowUp, Modifiers::NONE)];
+    for t in [term(1), term(3)] {
+        let mut app = with_two_cards();
+        select_term(&mut app, t);
+        move_keyboard(&mut app, KeyboardAt::Preview);
+        app.take_sent();
+        // The keys of `t` sent since the last look, with the preview told.
+        let keys = |app: &ClientApp| -> Vec<(Option<KeyKind>, Option<TerminalId>)> {
+            let sent = about(app, |m| matches!(m, ClientMsg::Key { .. })).into_iter();
+            sent.map(|m| match m {
+                ClientMsg::Key { term, event } => (Some(event.kind), Some(term)),
+                ClientMsg::Preview { term } => (None, term),
+                m => panic!("{m:?}"),
+            })
+            .collect()
+        };
+        let (pressed, released) = (
+            (Some(KeyKind::Press), Some(t)),
+            (Some(KeyKind::Release), Some(t)),
+        );
+        // While it is drawn, only the keys.
+        app.frame(
+            FrameIn::new(vec![press(Key::ArrowUp)])
+                .screen(wide)
+                .after(0.1),
+        );
+        app.frame(FrameIn::new(up()).screen(wide).after(0.1));
+        assert_eq!(keys(&app), [pressed, released], "{t:?}");
+
+        app.frame(
+            FrameIn::new(vec![press(Key::ArrowUp)])
+                .screen(wide)
+                .after(0.1),
+        );
+        settled_in(&mut app, narrow);
+        app.take_sent();
+        app.frame(FrameIn::new(up()).screen(narrow).after(0.1));
+        let wanted = if t == term(3) {
+            vec![(None, Some(t)), released, (None, None)]
+        } else {
+            vec![released]
+        };
+        assert_eq!(keys(&app), wanted, "{t:?}");
+    }
 }

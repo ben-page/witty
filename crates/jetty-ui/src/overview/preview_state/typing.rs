@@ -97,7 +97,8 @@ impl PreviewState {
                             self.typed = Some(term);
                             effects.push(Effect::Typing(term));
                         }
-                        effects.push(Effect::Send(ClientMsg::Key { term, event }));
+                        // A release may come after the preview went undrawn.
+                        self.send_about(term, ClientMsg::Key { term, event }, effects);
                     }
                 }
                 Routed::Text(text) => self.type_text(text, effects),

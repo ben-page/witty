@@ -37,7 +37,8 @@ impl ClientApp {
         }
         self.keys.forget();
         for (term, focused) in changes {
-            self.send(ClientMsg::FocusReport { term, focused });
+            // The window may have got too narrow for the preview that had the keys.
+            self.send_about(term, ClientMsg::FocusReport { term, focused });
         }
     }
 
