@@ -111,7 +111,8 @@ fn of_two_launches_held_by_an_upgrade_that_aborts_one_opens_a_window() {
 }
 
 /// However a handoff ends short of `Ready`, a scroll or resize that waited may run again, and its window is sent a
-/// message by then: its session may be asleep over the op.
+/// message by then: its session may be asleep over the op. This checks the resume alone, on a handoff the test sets up and
+/// an op it pauses itself: that a real request pauses the ops is `tests/upgrade/ops.rs`'s.
 #[test]
 fn every_end_of_a_handoff_lets_the_ops_run_and_tells_the_window() {
     type End = fn(&mut RouterHarness);

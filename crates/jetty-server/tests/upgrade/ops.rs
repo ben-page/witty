@@ -2,8 +2,12 @@
 //! they would do, and they are done after an abort.
 
 use super::*;
+use crossbeam_channel::{Receiver, Sender, bounded, unbounded};
 use jetty_protocol::{Pos, PosRange, ScreenView, TerminalId};
-use jetty_term::ports::{SharedTerm, TermGuard};
+use jetty_term::TermState;
+use jetty_term::ports::{
+    PtyError, SharedTerm, SpawnSpec, TermGuard, TerminalIo, TerminalSink, TerminalSpawner,
+};
 
 fn resize(t: u64, (cols, rows): (u16, u16)) -> ClientMsg {
     ClientMsg::Resize {
@@ -37,7 +41,10 @@ struct Waiting {
 
 impl Waiting {
     fn new() -> Self {
-        let older = Older::start(LIVENESS);
+        Self::on(Older::start(LIVENESS))
+    }
+
+    fn on(older: Older) -> Self {
         let mut c = older.server.connect();
         let (t1, _) = first_terminal(&mut c);
         c.send(&ClientMsg::NewTab { cwd_from: None });
@@ -58,10 +65,8 @@ impl Waiting {
         }
     }
 
-    /// Has the ops wait, then the upgrade begin, and lets go of `t1` once everything is paused: the new server's end,
-    /// with the state part read.
-    fn upgrade(&mut self) -> (Peer, State) {
-        let guard = lock(&self.t1.1);
+    /// Has the ops and the `Sync` waiting in the session, `t1` being locked by the caller.
+    fn send_ops(&mut self) {
         self.c.send(&resize(self.t1.0, (101, 31)));
         self.c.send(&ClientMsg::ScrollToOffset {
             term: TerminalId::from(self.t2.0),
@@ -72,6 +77,14 @@ impl Waiting {
         self.c.send(&ClientMsg::SelectTab { tab: first });
         // The view comes after the ops, so its session has them.
         self.c.wait_workspace(|w| w.active_tab == 0);
+    }
+
+    /// Has the ops wait, then the upgrade begin, and lets go of `t1` once everything is paused: the new server's end,
+    /// with the state part read.
+    fn upgrade(&mut self) -> (Peer, State) {
+        let t1 = self.t1.1.clone();
+        let guard = lock(&t1);
+        self.send_ops();
         let mut peer = self.older.request();
         upgrading(&mut self.c);
         // Answered after the turn that paused.
@@ -132,6 +145,138 @@ fn an_op_waiting_at_an_upgrade_goes_with_its_success() {
     assert_eq!(served, Served::HandedOver);
     assert_eq!(w.c.synced.last(), Some(&1), "owed before the relaunch");
     assert_eq!((size(&w.t1.1), offset(&w.t2.1)), (OLD, 0));
+}
+
+/// What the terminals of [`RepliesAtThePause`] tell the test, and what they wait for.
+#[derive(Clone)]
+struct Signals {
+    /// The router looked at a writer that holds input: it does after it has paused everything.
+    looked: Sender<()>,
+    /// The router resumes a terminal.
+    resuming: Sender<()>,
+    /// A resume, and the router with it, waits until the other end is dropped.
+    go_on: Receiver<()>,
+}
+
+/// Terminals whose emulator queues a reply as its reader parks, which the program does not read while paused.
+struct RepliesAtThePause {
+    inner: Arc<dyn TerminalSpawner>,
+    signals: Signals,
+}
+
+impl TerminalSpawner for RepliesAtThePause {
+    fn spawn(
+        &self,
+        id: jetty_core::TerminalId,
+        spec: SpawnSpec,
+        sink: Arc<dyn TerminalSink>,
+    ) -> Result<Box<dyn TerminalIo>, PtyError> {
+        Ok(Box::new(RepliesIo {
+            inner: self.inner.spawn(id, spec, sink)?,
+            signals: self.signals.clone(),
+        }))
+    }
+}
+
+struct RepliesIo {
+    inner: Box<dyn TerminalIo>,
+    signals: Signals,
+}
+
+impl TerminalIo for RepliesIo {
+    fn shared(&self) -> &SharedTerm {
+        self.inner.shared()
+    }
+    fn write(&self, bytes: Vec<u8>) {
+        self.inner.write(bytes);
+    }
+    fn resize(&self, state: &mut TermState, cols: u16, rows: u16) -> Result<(), PtyError> {
+        self.inner.resize(state, cols, rows)
+    }
+    fn foreground_is_shell(&self) -> bool {
+        self.inner.foreground_is_shell()
+    }
+    fn foreground_pid(&self) -> Option<u32> {
+        self.inner.foreground_pid()
+    }
+    fn shell_pid(&self) -> u32 {
+        self.inner.shell_pid()
+    }
+    fn cwd(&self) -> Option<String> {
+        self.inner.cwd()
+    }
+    fn begin_pause(&self) {
+        self.inner.write(b"reply".to_vec());
+        self.inner.begin_pause();
+    }
+    fn await_pause(&self, deadline: Instant) -> Result<(), PtyError> {
+        self.inner.await_pause(deadline)
+    }
+    fn resume(&self) {
+        let _ = self.signals.resuming.send(());
+        let _ = self.signals.go_on.recv();
+        self.inner.resume();
+    }
+    fn input_waiting(&self) -> bool {
+        let waiting = self.inner.input_waiting();
+        if waiting {
+            let _ = self.signals.looked.send(());
+        }
+        waiting
+    }
+    fn kill(&self) {
+        self.inner.kill();
+    }
+}
+
+/// The upgrade fails between the pause and the takeover thread: a reply queued as a reader parked is still not written at
+/// the writers' deadline. No window is told before the terminals resume, so what tells one finds its ops free to run, and
+/// they are done.
+#[test]
+fn a_writer_still_waiting_after_the_pause_lets_the_ops_run() {
+    let (looked_tx, looked) = unbounded();
+    let (resuming_tx, resuming) = unbounded();
+    let (go_on, go_on_rx) = bounded(0);
+    let older = Older::start_with(LIVENESS, |cfg| {
+        cfg.spawner = Arc::new(RepliesAtThePause {
+            inner: Arc::clone(&cfg.spawner),
+            signals: Signals {
+                looked: looked_tx,
+                resuming: resuming_tx,
+                go_on: go_on_rx,
+            },
+        });
+    });
+    let mut w = Waiting::on(older);
+    // Dropped before the server if the test fails, so the router can end.
+    let go_on = go_on;
+    for t in [w.t1.0, w.t2.0] {
+        script(&w.older.spawner, t).read_input_only_while_unpaused();
+    }
+    let t1 = w.t1.1.clone();
+    let guard = lock(&t1);
+    w.send_ops();
+    let mut peer = w.older.request();
+    // The wait after the pause looks: nothing waited before it. From here on the ops are held.
+    let paused = looked.recv_timeout(LIVENESS);
+    drop(guard);
+    let resumes = resuming.recv_timeout(LIVENESS);
+    for c in [&mut w.c, &mut w.other] {
+        unanswered(c, "UpgradeAborted", |m| {
+            matches!(m, ServerMsg::UpgradeAborted { .. })
+        });
+    }
+    drop(go_on);
+    let told = [aborted(&mut w.c), aborted(&mut w.other)];
+    w.c.wait_until("Synced 1", |c| c.synced == [1]);
+
+    assert_eq!(paused, Ok(()), "no writer waited after the pause");
+    assert_eq!(resumes, Ok(()), "nothing was resumed");
+    for text in told {
+        assert!(text.contains("has input it has not read"), "{text}");
+    }
+    assert!(peer.closed(), "the channel stays open");
+    assert_eq!((size(&w.t1.1), offset(&w.t2.1)), ((101, 31), 5));
 }
 
 /// The body length of the next frame the server wrote to `window`; its body is not read.
