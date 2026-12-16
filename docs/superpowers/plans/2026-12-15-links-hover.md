@@ -422,3 +422,47 @@ and announced once.
       of its last version in the commit, and land that.
 - [ ] **Clean up:** remove the worktree and the `plan/links-hover` branch. Report the ledger, the counts and the issues
       filed.
+
+## Ledger of rulings
+
+Every deviation from the plan or decision it left open, in order, each with what it costs if wrong.
+
+1. **A hover check that panics or is refused after its deadline still reports on the late channel**, or its file would
+   never be asked about again. Cost: one guard in the closure.
+2. **`canonical` gives `None` for a regular file followed by `/`, `/.`, `/..` or a name**, as the kernel does. Cost:
+   small.
+3. **The docs say uutils `env` expands a bare `$NAME` through 0.9.0**, not 0.8.0: the function is in the 0.9.0 source and
+   gone in 0.10.0 (read, not run). Cost: one sentence.
+4. **A `${…}` also counts as a shell when its default value ends the path (`${X:/bin/sh}`)**; the whole `${…}` is read
+   before the word is split. `${HOME}/bin/nvim` still loads. Cost: one condition.
+5. **The worker and the window can't disagree about the desktop check** (a review asked): the login shell is asked only
+   when the window has neither variable, and a loaded template never plans the desktop. Cost: the pill warns only at the
+   click.
+6. **Task 3 was not landed early**: context-cwd waited for this session. Cost: a rebase of six moved files.
+7. **A walk stuck on the mount point itself refuses paths under it by the path rule (`Blocked`)**, not `MountBlocked`.
+   Cost: none, both refuse.
+8. **`canonical` also announces its result when that was not the last path announced** (`link/..`). Cost: one call.
+9. **A stuck walk takes a mount only from a table read after its own timeout**, against "its mount from the last table":
+   an older table could refuse a healthy `/` (reproduced). Cost: one deadline and one thread per path, within the cap.
+10. **The mount table read stays under the cap**, so the call that fills the guard learns no mount. Cost: one more stuck
+    thread on that mount after another returns.
+11. **A hover refused because its path is cooling is answered from the file's last facts**, kept up to five minutes after
+    a late answer. Without it a file on a mount slower than 1 s stopped being a link. Cost: a deleted file there looks
+    like a link until clicked.
+12. **A late text file gets no desktop verdict**; the click checks. Cost: its pill doesn't warn.
+13. **While a path cools, a kept "won't open" is answered as not asked**, so the click decides. Cost: as 12.
+14. **The shell rule also splits words that hold quotes or backslashes, reads `\c` as a separator and counts `+c`**: real
+    GNU `env`, bash and zsh ran those. Cost: an odd template is refused, with the word named.
+15. **`nvim -c 'set nu' +copen {file}` is refused** (`nu` is a shell): the kept false positive, documented with
+    `set number` as the way out. Cost: that template.
+16. **A shell option that comes from an expansion is not seen** (`env -S 'bash ${O}' {file}` with `O=-c`): documented, and
+    filed for an owner ruling, since closing it refuses `env -S '${EDITOR} ${ARGS}' {file}`. Cost: that hole, in the
+    user's own configuration.
+
+**Measured.** Baseline gate at 50792b2f: Passed: 6875, Failed: 0, Ignored: 41. Gate at 66a9fd5b: Passed: 7026, Failed: 0,
+Ignored: 41. Real check on a private X server, with a FUSE mount frozen by SIGSTOP: local files underline while it is
+stuck, other files on it don't, the client holds one more thread (79 to 80, the same after 12 more hovers), and the
+pointed-at file underlines within 0.7 s of the resume.
+
+**NOT MEASURED.** uutils `env` (not installed); how the longest refusal text draws in the settings dialog; jetty-ui and
+the client on Windows and macOS.
