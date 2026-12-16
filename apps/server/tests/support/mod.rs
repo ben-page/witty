@@ -34,7 +34,8 @@ pub fn runtime_dir(tmp: &Path, name: &str) -> PathBuf {
 }
 
 /// `jetty-server` with its own runtime directory and the state, config and
-/// home directories under `tmp`, stdin and stdout closed.
+/// home directories under `tmp`, stdin and stdout closed. It starts no tray
+/// helper: one built beside it would join the user's own session bus.
 pub fn server_command(tmp: &Path, runtime: &Path) -> Command {
     server_command_at(Path::new(env!("CARGO_BIN_EXE_jetty-server")), tmp, runtime)
 }
@@ -51,6 +52,7 @@ pub fn server_command_at(exe: &Path, tmp: &Path, runtime: &Path) -> Command {
         .env("XDG_CONFIG_HOME", tmp.join("config"))
         .env("HOME", tmp)
         .env("SHELL", "/bin/sh")
+        .env("JETTY_TRAY", "0")
         .env_remove("JETTY_LOG")
         .stdin(Stdio::null())
         .stdout(Stdio::null());
