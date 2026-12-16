@@ -113,6 +113,8 @@ pub(super) fn highlight(surfaces: &[Rgb], dark: bool) -> (Rgb, Rgb) {
             .filter(|l| (0.0..=1.0).contains(l))
             .map(|l| fitted(l, lab, 1.0))
             .find(clear)
+            // Unreachable: each surface rules out a band of lightness 0.03
+            // wide, and a few of those cannot cover the whole range.
             .unwrap_or(blue)
     };
     (fill, ensure_contrast(text, &[fill], MIN_CONTRAST, dark))

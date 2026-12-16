@@ -234,9 +234,10 @@ fn quiet_edge_pairs(c: &ChromeColors) -> Vec<(&'static str, Color32, Color32)> {
     ]
 }
 
-/// Each text colour with every fill it is drawn on: `(what, text, fills)`.
+/// Each text colour with every fill it is drawn on: `(what, text, fills)`. The
+/// text with a hue of its own is in [`ink_matrix`].
 fn text_matrix(c: &ChromeColors) -> Vec<(&'static str, Color32, Vec<Color32>)> {
-    let mut matrix = vec![
+    vec![
         (
             "strong",
             c.strong,
@@ -326,12 +327,10 @@ fn text_matrix(c: &ChromeColors) -> Vec<(&'static str, Color32, Vec<Color32>)> {
         ),
         ("accent_text", c.accent_text, vec![c.accent]),
         ("scope_text", c.scope_text, vec![c.scope_fill]),
-    ];
-    matrix.extend(ink_matrix(c));
-    matrix
+    ]
 }
 
-/// The text with a hue of its own, as [`text_matrix`]'s rows.
+/// The text with a hue of its own, in [`text_matrix`]'s form.
 fn ink_matrix(c: &ChromeColors) -> Vec<(&'static str, Color32, Vec<Color32>)> {
     // A row's or heading's fills, off a card and in one.
     let rows = [

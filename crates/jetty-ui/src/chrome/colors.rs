@@ -207,10 +207,12 @@ pub struct ChromeColors {
     pub link_text: Color32,
     /// The highlighted row's fill (the palette, menus, drop-downs) and
     /// selected text's: egui's selection blue, a surface gap from `popup`,
-    /// `menu`, `field` and `menu_bar`. On `well` (selected text in the settings
-    /// pane) its hue alone may tell it apart.
+    /// `menu`, `field` and `menu_bar`. Not held to that gap on `well`, where it
+    /// fills the settings pane's selected text and the chord button that is
+    /// recording: crisp-light's is 0.0143 from it, and its hue tells it apart.
     pub highlight: Color32,
-    /// All text on `highlight`.
+    /// Text on `highlight`; all but the selected text of a field with a
+    /// problem, which is `error_text`.
     pub highlight_text: Color32,
     /// The chrome is dark: white contrasts more with the terminal's
     /// background than black does. Text is guarded toward white on a dark
