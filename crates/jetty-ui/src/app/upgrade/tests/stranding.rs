@@ -117,6 +117,18 @@ fn a_reveal_that_would_switch_the_window_is_held_back_after_an_abort() {
     assert!(goes(&mut aborted(WindowMode::Window), &reveal(term(4))));
 }
 
+/// A reveal may be held back late in a frame, once its activation token arrives: nothing else would draw the notice.
+#[test]
+fn a_message_held_back_after_an_abort_asks_for_the_frame_that_says_so() {
+    let mut app = aborted(WindowMode::Single);
+    for _ in 0..10 {
+        app.frame(FrameIn::idle());
+    }
+    assert!(!app.ctx.has_requested_repaint(), "the window is idle");
+    app.send(raise(DETACHED));
+    assert!(app.ctx.has_requested_repaint());
+}
+
 #[test]
 fn a_terminal_does_not_move_to_a_new_window_after_an_abort() {
     for mode in [WindowMode::Window, WindowMode::Switcher, WindowMode::Single] {

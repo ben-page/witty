@@ -496,6 +496,8 @@ impl ClientApp {
             .upgrade
             .refuses(&msg, shows_workspace, |target| self.switches_to(target))
         {
+            // `say_refused` runs in `logic`, which may be past for this frame.
+            self.ctx.request_repaint();
             return false;
         }
         match &self.server {
