@@ -19,7 +19,7 @@ const FOLD: f32 = 0.8;
 const FOLD_CEILING: f32 = 0.97;
 
 /// The step a nudge in [`settle`] takes.
-pub(super) const NUDGE: f32 = 0.002;
+const NUDGE: f32 = 0.002;
 
 /// The most nudges [`settle`] takes.
 const NUDGES: u8 = 80;
@@ -71,6 +71,24 @@ pub(super) fn settle(
         l = next;
     }
     render(l)
+}
+
+/// [`settle`]s `spec` from `l` both ways and keeps the result nearer `l`; on
+/// a tie, the one settled the way `tie`.
+pub(super) fn settle_nearest(
+    spec: &Spec,
+    l: f32,
+    tie: f32,
+    shown: &[f32; COUNT],
+    dark: bool,
+    paint: &impl Fn(Role, f32) -> Rgb,
+) -> Settled {
+    let [first, other] = [tie, -tie].map(|way| settle(spec, l, way, shown, dark, paint));
+    if (other.shown - l).abs() < (first.shown - l).abs() {
+        other
+    } else {
+        first
+    }
 }
 
 /// The way `spec`, placed at `l` from `parent`, is pushed to keep a gap: the
@@ -183,6 +201,8 @@ fn elevate(parent: f32, want: f32, how: Move) -> f32 {
 
 #[cfg(test)]
 mod tests {
+    use super::super::super::oklab::{Oklab, from_oklab};
+    use super::super::table::TABLE;
     use super::*;
 
     #[test]
@@ -196,5 +216,19 @@ mod tests {
         assert!(folded < 0.995 - MIN_SURFACE_GAP, "{folded}");
         let up = elevate(0.0, -0.02, Move::Surface);
         assert!(up >= MIN_SURFACE_GAP, "{up}");
+    }
+
+    #[test]
+    fn a_framed_button_is_pushed_off_the_bar_shade() {
+        // The shade placed where the button would sit: the engine's own steps
+        // keep the two apart on every background tried, so no scheme shows it.
+        let button = &TABLE[Role::Button as usize - 1];
+        let grey = |_: Role, l: f32| from_oklab(Oklab { l, a: 0.0, b: 0.0 });
+        let mut shown = [0.3; COUNT];
+        shown[Role::Well as usize] = 0.4;
+        for way in [1.0, -1.0] {
+            let off = settle(button, 0.4, way, &shown, true, &grey).shown - 0.4;
+            assert!(way * off >= MIN_SURFACE_GAP, "{way}: {off:+.4}");
+        }
     }
 }

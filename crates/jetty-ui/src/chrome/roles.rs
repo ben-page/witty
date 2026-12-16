@@ -35,7 +35,7 @@ mod table;
 pub(crate) use self::accent::accent;
 use self::accent::fitted;
 use self::headroom::{cut, lift_fills};
-use self::settle::{NUDGE, place, settle, way};
+use self::settle::{place, settle, settle_nearest, way};
 pub(crate) use self::table::Role;
 use self::table::{COUNT, Move, TABLE};
 
@@ -117,20 +117,19 @@ fn solve(bg: Rgb) -> (Roles, bool) {
     if shifted {
         // The shift keeps the gaps between roles but not to the terminal, so
         // the roles settle again. A step toward the text keeps the way it was
-        // placed (its gaps are on that side); a surface is pushed on the side
-        // it is on, or, where the shift left it on its parent, the shift's way
-        // (away from the text), which keeps what the shift won for the text.
+        // placed (its gaps are on that side). A surface goes the shorter way
+        // (on a tie, the shift's: away from the text): pushed on past the
+        // terminal and the menu bar, the bar shade would end above the tabs
+        // and cards raised on it.
         let away = if dark { -1.0 } else { 1.0 };
         for spec in &TABLE {
             let i = spec.role as usize;
-            let own = match spec.how {
-                Move::Toward => ways[i],
+            let settled = match spec.how {
+                Move::Toward => settle(spec, ls[i], ways[i], &shown, dark, &paint),
                 Move::Surface | Move::Stack => {
-                    let d = ls[i] - ls[spec.parent as usize];
-                    if d.abs() > NUDGE { d.signum() } else { away }
+                    settle_nearest(spec, ls[i], away, &shown, dark, &paint)
                 }
             };
-            let settled = settle(spec, ls[i], own, &shown, dark, &paint);
             (ls[i], shown[i]) = (settled.l, settled.shown);
         }
     }

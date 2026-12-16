@@ -70,9 +70,7 @@ pub struct ChromeColors {
     pub button_hover: Color32,
     /// A framed button's 1-point border.
     pub button_edge: Color32,
-    /// An unselected tab at rest: a pill raised from `well` (on 17 dark
-    /// mid greys, #414141 to #4e4e4e and #575757 to #595959, it sits under
-    /// `well` instead, still the surface gap apart, #593); on a light
+    /// An unselected tab at rest: a pill raised from `well`; on a light
     /// scheme near white, lower, so the fills lighter than it keep their
     /// gaps under white. The Tab markers legend's sample tab follows it.
     pub tab: Color32,

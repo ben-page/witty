@@ -116,3 +116,31 @@ fn tab_fills_step_away_from_the_well_in_order() {
         );
     }
 }
+
+#[test]
+fn mid_tones_keep_their_order() {
+    // The tabs, the Overview cards and the dialogs are raised on the bar shade
+    // on every background, the mid tones whose roles are shifted for their
+    // text included. On black the first greys are too coarse for the bar shade
+    // to fit under the dialog (`the_settings_pane_and_the_overview_cards_keep_their_depth`).
+    let mut misses = Vec::new();
+    for Built { name, bg, c } in EVERY.iter() {
+        let [well, tab, tab_hover, card, popup] =
+            [c.well, c.tab, c.tab_hover, c.card, c.popup].map(l);
+        for (what, kept, by) in [
+            ("tab over well", tab > well, tab - well),
+            ("tab_hover over tab", tab_hover > tab, tab_hover - tab),
+            ("card over well", card > well, card - well),
+            (
+                "popup over well",
+                popup >= well || l(*bg) <= 0.05,
+                popup - well,
+            ),
+        ] {
+            if !kept {
+                misses.push(format!("{name}: {what} {by:+.4}"));
+            }
+        }
+    }
+    assert_none(misses);
+}
