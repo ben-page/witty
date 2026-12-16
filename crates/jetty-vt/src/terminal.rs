@@ -283,7 +283,8 @@ impl Terminal {
     }
 
     /// Looks for `search` from `from` in `direction`, one whole logical line after another until `budget` rows were
-    /// visited. A line is never split, so a long one takes the visit past `budget`.
+    /// visited, not counting a line it starts inside. A line is never split, so a long one takes the visit past
+    /// `budget`.
     ///
     /// # Errors
     ///

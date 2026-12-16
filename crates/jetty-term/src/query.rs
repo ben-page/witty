@@ -282,7 +282,8 @@ impl TermState {
     }
 
     /// Looks for the next match of `search` from `from` in its direction, one whole logical line after another until
-    /// `budget` rows were visited. A line is never split, so a long one takes the visit past `budget`.
+    /// `budget` rows were visited, not counting a line it starts inside. A line is never split, so a long one takes the
+    /// visit past `budget`.
     ///
     /// # Errors
     ///
@@ -311,8 +312,8 @@ impl TermState {
     ///
     /// Matches do not overlap: each logical line is tiled once, whole, from its start, so a match that starts before
     /// `from` and covers it is left out, a line with many matches costs one pass, and a long line takes the visit
-    /// past `budget`. Done when every match up to
-    /// `end` was collected or `out` is full; otherwise call again from the position in [`Chunk::More`].
+    /// past `budget`. Done when every match up to `end` was collected or `out` is full; otherwise call again from the
+    /// position in [`Chunk::More`].
     ///
     /// # Errors
     ///
