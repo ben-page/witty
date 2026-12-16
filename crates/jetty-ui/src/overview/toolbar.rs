@@ -53,7 +53,24 @@ fn in_part<R>(ui: &mut Ui, part: Rect, layout: Layout, add: impl FnOnce(&mut Ui)
 /// (the mouse's way out of a window that shows only the Overview). The input
 /// method's `preedit` shows in the search box. Returns what the pointer did,
 /// and where the box's caret is while the keys are in it.
+///
+/// Drawn in one scope, and a part that is left out leaves its id unused, so that
+/// no widget in or after the toolbar changes its id with the grouping or the
+/// window's width.
 pub(super) fn toolbar(
+    ui: &mut Ui,
+    rect: Rect,
+    s: &OverviewState,
+    c: &ChromeColors,
+    preedit: Option<&Preedit>,
+) -> ToolbarFeedback {
+    let scope = UiBuilder::new().max_rect(rect);
+    ui.scope_builder(scope, |ui| controls(ui, rect, s, c, preedit))
+        .inner
+}
+
+/// The toolbar's controls (see [`toolbar`]).
+fn controls(
     ui: &mut Ui,
     rect: Rect,
     s: &OverviewState,
@@ -76,6 +93,8 @@ pub(super) fn toolbar(
     });
     if let Some(label) = parts.label {
         in_part(ui, label, from_left, |ui| ui.colored_label(c.dim, GROUP_BY));
+    } else {
+        ui.skip_ahead_auto_ids(1);
     }
     clicks.group = in_part(ui, parts.group, from_left, |ui| {
         if parts.label.is_none() {

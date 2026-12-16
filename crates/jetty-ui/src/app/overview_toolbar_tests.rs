@@ -2,7 +2,10 @@
 //! the width kept for it and stays inside the sheet, only the window's width
 //! moves one, and Close and the Show menu take their clicks in a narrow window.
 
-use egui::{Event, FullOutput, Key, Modifiers, Pos2, Rect, Shape, ViewportCommand, ViewportId};
+use egui::{
+    Event, FullOutput, Id, Key, LayerId, Modifiers, Order, Pos2, Rect, Shape, ViewportCommand,
+    ViewportId,
+};
 use jetty_protocol::{AttachTo, ClientMsg, OverviewRequest, StatusView};
 
 use super::ClientApp;
@@ -187,6 +190,58 @@ fn each_toolbar_control_fits_the_width_kept_for_it() {
         longest = longest.max(show.width() - (arrow.left() - words.right() - gap));
     }
     fits("Show's longest label", longest, SHOW_W);
+}
+
+/// The id of the widget `app`'s last frame had at `at` that takes clicks: the
+/// last one added there.
+fn id_at(app: &ClientApp, at: Pos2) -> Id {
+    app.ctx.viewport(|v| {
+        let overview = LayerId::new(Order::Middle, Id::unique("jetty-overview"));
+        v.prev_pass
+            .widgets
+            .get_layer(overview)
+            .filter(|w| w.sense.senses_click() && w.rect.contains(at))
+            .last()
+            .expect("a widget")
+            .id
+    })
+}
+
+#[test]
+fn no_widget_changes_its_id_with_the_toolbar() {
+    let mut app = dressed(with_two_cards());
+    let mut ids = Vec::new();
+    // "Group by" is drawn at 1,200 points and not at 500.
+    for (w, named) in [(1200.0, true), (500.0, false)] {
+        let screen = window(w, 800.0);
+        for group in [GroupBy::Workspace, GroupBy::Status] {
+            app.overview.as_mut().expect("open").set_group(group);
+            let out = settled_in(&mut app, screen);
+            let r = layout(&app, screen);
+            let p = parts(r.toolbar);
+            assert_eq!(p.label.is_some(), named, "{w}");
+            let drawn = Drawn::of(&app, &out, r.toolbar);
+            let clear = button_in(&out, "Clear all", r.footer).center();
+            let same = [
+                drawn.close.center(),
+                drawn.search.center(),
+                drawn.segments[0].center(),
+                drawn.segments[1].center(),
+                r.list.center_top() + egui::vec2(0.0, 12.0),
+                clear,
+            ];
+            let show = drawn.show.map(|s| id_at(&app, s.center()));
+            ids.push((w, group, same.map(|at| id_at(&app, at)), show));
+        }
+    }
+    let (_, _, first, show) = &ids[0];
+    for (w, group, same, its_show) in &ids {
+        assert_eq!(same, first, "{w} wide, {group:?}");
+        if its_show.is_some() {
+            assert_eq!(its_show, show, "{w} wide, {group:?}");
+        }
+    }
+    assert_eq!(ids.iter().filter(|i| i.3.is_some()).count(), 2);
 }
 
 #[test]
