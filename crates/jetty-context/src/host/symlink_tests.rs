@@ -1,6 +1,6 @@
 //! Only a canonical path's stuck call takes its mount. The shell reports its folder logically (symlinks kept), so a
-//! stuck call on it, or on the `git` program, refuses only its path; a watched file, which a provider names
-//! canonical, refuses its whole mount.
+//! stuck call on it, when its canonical path is not known, or on the `git` program, refuses only its path; a watched
+//! file, which a provider names canonical, refuses its whole mount.
 
 use std::sync::Arc;
 

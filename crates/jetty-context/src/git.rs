@@ -11,21 +11,30 @@
 //! the branch.
 //!
 //! Every filesystem call runs as a probe through a [`Prober`], with a deadline
-//! of `GitConfig::probe_timeout` (ADR-0028). The probes are: the folder check
-//! and the folder's canonical path, at discovery; the `HEAD` read; the whole
-//! walk (one probe); and the reftable checks (one probe). A folder on a dead
-//! mount is unknown (and backs off) instead of stalling the context host. The
-//! `git` spawn is a probe too, on the program: a `PATH` entry or a `git` binary
-//! on a dead mount holds spawning instead of stalling the host.
+//! of `GitConfig::probe_timeout` (ADR-0028). The probes are: the check that the
+//! folder's canonical and reported paths name one folder (one per path, when
+//! they differ as text); the folder check, at discovery; the `HEAD` read; the
+//! whole walk (one probe); and the reftable checks (one probe). A folder on a
+//! dead mount is unknown (and backs off) instead of stalling the context host.
+//! The `git` spawn is a probe too, on the program: a `PATH` entry or a `git`
+//! binary on a dead mount holds spawning instead of stalling the host.
 //!
-//! Only the probes on the git dir (the `HEAD` read, the reftable checks) are
-//! canonical ([`PathKind::Canonical`]), so only their stuck calls refuse the
-//! whole mount: `git rev-parse --path-format=absolute` prints the git and
-//! common dirs with every symlink resolved. The folder is the shell's logical
-//! one (symlinks kept), the program is as configured, and the walk climbs from
-//! the canonical folder to the worktree through folders that may lie on other
-//! mounts: their stuck calls refuse only their paths.
+//! A lookup works under one path, which the cache, the back-off and `git -C`
+//! use too: the folder's canonical one once it is known to be the same folder,
+//! else the reported one (see `folder`).
+//!
+//! A stuck call refuses its whole mount only when its path is canonical
+//! ([`PathKind::Canonical`]), as only such a path names the mount the call
+//! hangs in. Canonical are: the git and common dirs, which `git rev-parse
+//! --path-format=absolute` prints with every symlink resolved (the `HEAD` read,
+//! the reftable checks); the folder's canonical path (its check against the
+//! reported one, then the folder check); and each folder the walk names before
+//! it looks in it. So a dead mount costs one deadline, however many folders on
+//! it are asked for with their canonical paths. The reported folder may go
+//! through a symlink and the program is as configured: their stuck calls refuse
+//! only their paths.
 
+mod folder;
 mod parse;
 mod reap;
 mod runner;
@@ -43,7 +52,7 @@ use jetty_core::{
     Branch, ContextFact, ContextFolder, ContextProvider, ContextRetry, GitContext, RepoId,
 };
 
-use jetty_platform::probe::{PROBE_TIMEOUT, PathKind, ProbeError, ProbeGuard, Prober};
+use jetty_platform::probe::{PROBE_TIMEOUT, PathKind, ProbeError, ProbeGuard, Prober, Walk};
 
 use crate::PROBE_THREAD;
 use parse::{Discovery, HeadRef, output_lines, parse_head, parse_rev_parse, repo_name};
@@ -187,7 +196,7 @@ pub struct GitProvider {
     prober: Prober,
     /// The first back-off, the least a full prober asks the host to wait.
     backoff_start: Duration,
-    /// Discoveries by folder.
+    /// Discoveries by folder, under the path it was looked up with.
     discoveries: HashMap<String, Cached>,
     /// The fact the last `resolve` returned and the files `watch` names for it.
     last: Option<(ContextFact, Vec<String>)>,
@@ -224,25 +233,23 @@ impl GitProvider {
         }
     }
 
-    /// `f`, which touches `path` as the caller got it ([`PathKind::AsGiven`]),
-    /// through the prober. A probe that gives no value is unknown. A timeout,
-    /// a refusal for a stuck or cooling path or mount, a spawn error or a
-    /// panic is a failure for `key`: it backs off. A refusal for a full prober
-    /// (`ProbeError::Full`) says nothing about this folder, so it is not a
-    /// failure: the answer is `Err(retry)` at the folder's current back-off,
-    /// and at least the configured start value, and the back-off does not
-    /// grow.
-    fn probe<T: Send + 'static>(
+    /// `f`, which touches `path`, a path of this `kind`, through the prober. A
+    /// probe that gives no value is unknown, as [`no_answer`](Self::no_answer)
+    /// says.
+    fn probe_as<T: Send + 'static>(
         &mut self,
         key: &str,
         path: &str,
+        kind: PathKind,
         f: impl FnOnce() -> T + Send + 'static,
     ) -> Result<T, ContextRetry> {
-        self.probe_as(key, path, PathKind::AsGiven, f)
+        self.prober
+            .run_as(path, kind, f)
+            .map_err(|e| self.no_answer(key, path, &e))
     }
 
-    /// [`probe`](Self::probe) on a canonical `path` (a git dir git printed):
-    /// a stuck call refuses its whole mount.
+    /// [`probe_as`](Self::probe_as) on a canonical `path` (a git dir git
+    /// printed): a stuck call refuses its whole mount.
     fn probe_canonical<T: Send + 'static>(
         &mut self,
         key: &str,
@@ -252,40 +259,55 @@ impl GitProvider {
         self.probe_as(key, path, PathKind::Canonical, f)
     }
 
-    /// [`probe`](Self::probe) or [`probe_canonical`](Self::probe_canonical),
-    /// as `kind` says.
-    fn probe_as<T: Send + 'static>(
+    /// [`probe_as`](Self::probe_as) for a walk from `path`: `f` names each
+    /// canonical folder to the [`Walk`] before it touches it, so a stuck walk
+    /// refuses the mount it stands on. A refused step is no value.
+    fn probe_walk<T: Send + 'static>(
         &mut self,
         key: &str,
         path: &str,
-        kind: PathKind,
-        f: impl FnOnce() -> T + Send + 'static,
+        f: impl FnOnce(&Walk) -> Result<T, ProbeError> + Send + 'static,
     ) -> Result<T, ContextRetry> {
-        self.prober.run_as(path, kind, f).map_err(|e: ProbeError| {
-            tracing::debug!(path, error = %e, "filesystem probe gave no answer");
-            if matches!(e, ProbeError::Full(_)) {
-                return ContextRetry {
-                    after: self.unknown(key).after.max(self.backoff_start),
-                };
-            }
-            self.runner.failed(key);
-            self.unknown(key)
-        })
+        self.prober
+            .run_walk(path, f)
+            .map_err(|e| self.no_answer(key, path, &e))
+    }
+
+    /// Unknown, as a probe on `path` gave `e` and no value. A timeout, a
+    /// refusal for a stuck or cooling path or mount, a spawn error or a panic
+    /// is a failure for `key`: it backs off. A refusal for a full prober
+    /// (`ProbeError::Full`) says nothing about this folder, so it is not a
+    /// failure: the answer is `Err(retry)` at the folder's current back-off,
+    /// and at least the configured start value, and the back-off does not
+    /// grow.
+    fn no_answer(&mut self, key: &str, path: &str, e: &ProbeError) -> ContextRetry {
+        tracing::debug!(path, error = %e, "filesystem probe gave no answer");
+        if matches!(e, ProbeError::Full(_)) {
+            return ContextRetry {
+                after: self.unknown(key).after.max(self.backoff_start),
+            };
+        }
+        self.runner.failed(key);
+        self.unknown(key)
     }
 
     /// The folder's discovery and `HEAD`: from the cache while its `HEAD` is
     /// readable and the `.git` walk finds what it found at discovery (the
     /// `HEAD` read and the whole walk are one probe each), otherwise from
     /// git. `Ok(None)`: not a repository. `Err`: git or the filesystem could
-    /// not tell (the discovery stays cached).
-    fn discover(&mut self, cwd: &str) -> Result<Option<(Discovery, HeadRef)>, ContextRetry> {
+    /// not tell (the discovery stays cached). `cwd` is a path of this `kind`.
+    fn discover(
+        &mut self,
+        cwd: &str,
+        kind: PathKind,
+    ) -> Result<Option<(Discovery, HeadRef)>, ContextRetry> {
         // The back-off is keyed by the folder: another folder's failure or
         // answer says nothing about this one, even in the same repo.
         if let Some(hit) = self.cache_hit(cwd)? {
             return Ok(Some(hit));
         }
         let dir = cwd.to_owned();
-        if !self.probe(cwd, cwd, move || Path::new(&dir).is_dir())? {
+        if !self.probe_as(cwd, cwd, kind, move || Path::new(&dir).is_dir())? {
             self.discoveries.remove(cwd);
             return Ok(None);
         }
@@ -310,8 +332,9 @@ impl GitProvider {
         };
         self.runner.succeeded(cwd);
         let (dir, top) = (cwd.to_owned(), d.worktree.clone());
-        let (walk_from, entries) = self.probe(cwd, cwd, move || {
-            walk_at_discovery(&dir, top.as_deref(), before_git)
+        let (walk_from, entries) = self.probe_walk(cwd, cwd, move |walk| {
+            let step = &mut |at: &str| walk.step(at);
+            walk_at_discovery(&dir, kind, top.as_deref(), before_git, step)
         })?;
         if self.discoveries.len() >= MAX_DISCOVERIES {
             self.discoveries.clear();
@@ -352,8 +375,8 @@ impl GitProvider {
         };
         if let Some((from, top)) = walk {
             let path = from.clone();
-            let now = self.probe(cwd, &path, move || {
-                git_entries_between(&from, &top, SystemTime::now())
+            let now = self.probe_walk(cwd, &path, move |walk| {
+                git_entries_between(&from, &top, SystemTime::now(), &mut |at| walk.step(at))
             })?;
             let known = self.discoveries.get(cwd).and_then(|c| c.entries.as_ref());
             if now.is_none() || now.as_ref() != known {
@@ -456,13 +479,14 @@ impl ContextProvider for GitProvider {
     }
 
     fn resolve(&mut self, folder: &ContextFolder) -> Result<Option<ContextFact>, ContextRetry> {
-        let cwd = folder.logical.as_str();
         // No answer (none, or unknown) leaves nothing for `watch` to name.
         self.last = None;
-        if !Path::new(cwd).is_absolute() {
+        if !Path::new(&folder.logical).is_absolute() {
             return Ok(None);
         }
-        let Some((d, head)) = self.discover(cwd)? else {
+        let (cwd, kind) = self.settle(folder)?;
+        let cwd = cwd.as_str();
+        let Some((d, head)) = self.discover(cwd, kind)? else {
             return Ok(None);
         };
         let branch = self.branch(cwd, head)?;

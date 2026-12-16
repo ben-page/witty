@@ -40,8 +40,8 @@ const FIXED_ENV: [(&str, &str); 4] = [
 ];
 
 /// Most keys with a back-off held at once; past it, expired ones are dropped.
-/// The keys are folders, so the count is bounded by the folders terminals sit
-/// in.
+/// The keys are folders, and the provider's checks of their paths, so the count
+/// is bounded by the folders terminals sit in.
 const MAX_BACKOFF_KEYS: usize = 256;
 
 /// What one `git rev-parse` run gave.

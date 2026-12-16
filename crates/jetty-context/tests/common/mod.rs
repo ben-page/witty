@@ -20,6 +20,14 @@ pub fn given(path: &str) -> ContextFolder {
     ContextFolder::as_given(path.to_owned())
 }
 
+/// The folder at `logical`, whose canonical path is `canonical`.
+pub fn resolved(logical: &str, canonical: &str) -> ContextFolder {
+    ContextFolder {
+        logical: logical.to_owned(),
+        canonical: Some(canonical.to_owned()),
+    }
+}
+
 /// The test process's environment without any `GIT_*` variable.
 pub fn clean_env() -> Vec<(OsString, OsString)> {
     std::env::vars_os()
