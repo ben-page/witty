@@ -26,7 +26,7 @@ gone (Zellij holds commands behind "Press ENTER to run"; tmux-resurrect runs onl
 - **The format.** A versioned JSON store file like the others in `jetty-persist` (`{"version":1,"workspaces":[…]}`,
   with their shared rules). A split is `{"split": {dir, ratio, a, b}}` and a terminal is `{"leaf": {...}}`. The file is
   private (0600 in a 0700 folder) and written atomically: a private temp file beside it, `fsync`, rename; a failed
-  write leaves the previous file whole. An unreadable file is moved aside (`layouts.json.corrupt-<time>`) and
+  write leaves the previous file whole. A damaged file is moved aside (`layouts.json.corrupt-<time>`) and
   nothing is restored from it; a newer build's file is never changed (next item). On load, a field core or the wire
   would refuse (a command with control characters or over the cap, an invalid agent id, a profile name the wire
   refuses) is dropped and logged, never the terminal; titles are cut to the wire's cap. A format change bumps `version`
@@ -37,11 +37,18 @@ gone (Zellij holds commands behind "Press ENTER to run"; tmux-resurrect runs onl
   build restores the file with the highest generation among those it can read. So after an upgrade back, the layouts
   saved last win, **whole**, whatever the clock did. Before the newer build first writes over its own earlier file, it
   renames it to `layouts.superseded.json`: it may hold what the older build never saw. One is kept, the latest, and
-  nothing reads it; a person can copy it back. The older build's file goes once the newer build's own is durable.
-  `generation` is part of the file's envelope, the same in every version, so it needed no version bump, and an upgrade's
-  bytes (ADR-0055) do not carry it. Bound: a build from before this rule restores nothing from a newer file and saves
-  nothing while it is there; the newer build then restores `layouts.json` as it left it. Cost: a short visit to an older
-  build replaces the arrangement from before it. The exact rules are in `crates/jetty-persist/src/versioned/beside.rs`.
+  nothing reads it; a person can copy it back. The older build's file goes once the newer build's own is durable. A
+  server that loaded no workspaces writes no empty layout until it has had one to save, so a build started and stopped
+  unused does not win. `generation` is part of the file's envelope, the same in every version, so it needed no version
+  bump, and an upgrade's bytes (ADR-0055) do not carry it. Bound: a build from before this rule restores nothing from a
+  newer file and saves nothing while it is there; the newer build then restores `layouts.json` as it left it. Cost: a
+  short visit to an older build replaces the arrangement from before it; and after a crash between the rename to
+  `layouts.superseded.json` and the write that follows it, a build from before this rule writes a `layouts.json` that
+  loses to the older build's file. The exact rules are in `crates/jetty-persist/src/versioned/beside.rs`.
+- **A layout file that cannot be read at start** (its permissions, a failing disk; #658) is neither removed nor written
+  over. The start goes on without it, and leaves it in place, so fixing the cause and restarting before anything is
+  saved restores it. The next save renames it to `<file name>.unread-<time>` first, with a warning: the running server
+  never loaded it, and left in place it could later win over everything saved since.
 - **When it is saved.** The router marks the layouts changed on every message it handles and on a folder it observes
   changing. At most once per second after a change, or in the same router turn when a terminal is started or taken over
   or could not start (a launched command that fails right after starting counts), or a held command is run or dismissed,
@@ -127,10 +134,11 @@ gone (Zellij holds commands behind "Press ENTER to run"; tmux-resurrect runs onl
 - Every `ServerConfig` names a `LayoutStore`; tests and tools that need none use `NoLayouts`.
 
 ## Revisions
-- 2026-12-15 (#658). Decision, "The format", replaced: "and nothing is restored; a file from a newer version restores
-  nothing, is warned about once, and is never overwritten." Added after it the item "After a downgrade", and to
-  Alternatives considered the items on restoring both files and on modification times. Why: an older build refused to
-  save for as long as it ran, so every layout change after a downgrade was lost.
+- 2026-12-15 (#658). Decision, "The format", replaced: "An unreadable file" and "and nothing is restored; a file from a newer version restores
+  nothing, is warned about once, and is never overwritten." Added after it the items "After a
+  downgrade" and "A layout file that cannot be read at start", and to Alternatives considered the items on restoring
+  both files and on modification times. Why: an older build refused to save for as long as it ran, so every layout
+  change after a downgrade was lost; and with more than one file, a save could remove one the start could not read.
 - 2026-12-15 (#647). Decision, added: the item "A reopen that cannot start", and in "When it is saved" the words on a
   launched command. Nothing replaced. Why: the rule was only in the code, and an entry put back was saved up to a
   second before the layouts stopped naming its tab, so a crash between the two brought back both.
