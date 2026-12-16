@@ -3,7 +3,8 @@
 //! tests share: a view's parts (`term`, `tab`, `ws`, `view`), the overlay's
 //! sample view and the overlay opened on it (`open`), and its keys
 //! (`press`, `frame`) and messages (`sent`). The child `repo` holds the repo line's
-//! tests.
+//! tests; `offers`, what a row offers by status and attention, steps from a row
+//! that cannot be selected and a fold under a filter.
 
 use jetty_protocol::{
     AttachTo, AttentionView, BranchView, ClientMsg, ContextView, CrashProtectionOffView,
@@ -20,6 +21,7 @@ use crate::window_target::WindowTarget;
 use jetty_config::{RowLayout, WindowMode, default_bindings};
 use jetty_protocol::OverviewRequest;
 
+mod offers;
 mod repo;
 
 pub(super) fn term(id: u64, title: &str, status: StatusView) -> OverviewTerminal {
