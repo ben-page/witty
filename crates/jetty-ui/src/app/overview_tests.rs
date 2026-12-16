@@ -1145,7 +1145,7 @@ fn a_grouping_or_fold_change_is_remembered_but_not_the_filter_or_search() {
 
 /// `with_two_cards` with terminal 3 (another window's) previewed, the keyboard in the preview, its streamed screen
 /// having bracketed paste `bracketed`, and a paste of `text` asked for and answered.
-fn paste_into_the_preview(bracketed: bool, text: &str) -> ClientApp {
+pub(super) fn paste_into_the_preview(bracketed: bool, text: &str) -> ClientApp {
     let mut app = with_two_cards();
     let ov = app.overview.as_mut().expect("open");
     let row = ov

@@ -4,6 +4,7 @@
 //! private fields without widening them.
 
 use egui::{Key, Pos2};
+use jetty_protocol::ClientMsg;
 
 use super::OverviewState;
 use crate::overview::actions::{Outcome, RowAction, outcome};
@@ -85,6 +86,10 @@ impl OverviewState {
         }
         for o in outcome(action, row, view, facts.has_workspace, facts.window_mode) {
             let effect = match o {
+                Outcome::Send(m @ ClientMsg::MarkSeen { term }) => {
+                    self.preview.send_about(term, m, &mut self.effects);
+                    continue;
+                }
                 Outcome::Send(m) => Effect::Send(m),
                 Outcome::RevealWithToken(t) => Effect::Reveal(t),
                 Outcome::RaiseWithToken(ws) => Effect::RaiseWorkspace(ws),

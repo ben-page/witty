@@ -60,6 +60,10 @@ struct Stream {
 pub(crate) struct PreviewState {
     /// The terminal the preview shows (the selected terminal row's).
     term: Option<TerminalId>,
+    /// The window has room for the preview. While it has none the terminal,
+    /// its stream and its last screen are kept, but nobody looks at it: the
+    /// server is told of no preview, and sends no stream.
+    drawn: bool,
     /// The stream the server sends as the preview: the previewed terminal
     /// unless it is this window's own (whose screen the window has).
     stream: Option<Stream>,
@@ -89,6 +93,7 @@ impl PreviewState {
     pub(super) fn new(term: Option<TerminalId>) -> Self {
         Self {
             term,
+            drawn: true,
             stream: None,
             own: Vec::new(),
             shown: PreviewGrid::default(),
@@ -106,7 +111,49 @@ impl PreviewState {
         self.term
     }
 
-    /// The terminal the server streams as the preview.
+    /// Whether the window has room for the preview.
+    pub(super) fn drawn(&self) -> bool {
+        self.drawn
+    }
+
+    /// The terminal the server is told the preview shows: none while the
+    /// preview is not drawn.
+    pub(super) fn looked_at(&self) -> Option<TerminalId> {
+        self.term.filter(|_| self.drawn)
+    }
+
+    /// Takes whether the window has room for the preview, and tells the server
+    /// when that changes what is looked at.
+    pub(super) fn set_drawn(&mut self, drawn: bool, effects: &mut Vec<Effect>) {
+        if drawn != self.drawn {
+            self.drawn = drawn;
+            if self.term.is_some() {
+                self.tell(effects);
+            }
+        }
+    }
+
+    /// Tells the server which terminal the preview shows.
+    fn tell(&self, effects: &mut Vec<Effect>) {
+        let term = self.looked_at();
+        effects.push(Effect::Send(ClientMsg::Preview { term }));
+    }
+
+    /// Sends `msg`, which is about `term` and which the server takes only for
+    /// a terminal of this window's workspace or its preview. A preview that is
+    /// not drawn is named for just that message.
+    pub(super) fn send_about(&self, term: TerminalId, msg: ClientMsg, effects: &mut Vec<Effect>) {
+        let unnamed = !self.drawn && self.streamed() == Some(term);
+        if unnamed {
+            effects.push(Effect::Send(ClientMsg::Preview { term: Some(term) }));
+        }
+        effects.push(Effect::Send(msg));
+        if unnamed {
+            self.tell(effects);
+        }
+    }
+
+    /// The terminal the server streams as the preview (while it is drawn).
     #[must_use]
     pub(crate) fn streamed(&self) -> Option<TerminalId> {
         self.stream.as_ref().map(|s| s.term)
@@ -189,7 +236,9 @@ impl PreviewState {
     /// visible panes shows it. Updates of an own terminal (see
     /// [`set_own`](Self::set_own)) go to the window's copy, which is the
     /// screen the preview reads for it (so an own terminal in a background
-    /// tab shows live); the stream is only other terminals.
+    /// tab shows live); the stream is only other terminals. While the preview is
+    /// not drawn the server is told nothing: [`set_drawn`](Self::set_drawn)
+    /// tells it once there is room.
     pub(super) fn follow(
         &mut self,
         term: Option<TerminalId>,
@@ -209,8 +258,8 @@ impl PreviewState {
             self.title.push_str(heading);
         }
         let restream = self.restream(effects);
-        if changed || restream {
-            effects.push(Effect::Send(ClientMsg::Preview { term }));
+        if self.drawn && (changed || restream) {
+            self.tell(effects);
         }
     }
 
@@ -224,8 +273,8 @@ impl PreviewState {
     ) {
         self.own.clear();
         self.own.extend(terms);
-        if self.restream(effects) {
-            effects.push(Effect::Send(ClientMsg::Preview { term: self.term }));
+        if self.restream(effects) && self.drawn {
+            self.tell(effects);
         }
     }
 
@@ -249,14 +298,15 @@ impl PreviewState {
     /// [`SEEN_DWELL`] while the window has focus, or at once after a key or
     /// paste was typed into it. Selecting a row alone never clears its
     /// status, so walking the list (or a filter that the clearing would
-    /// drain) marks nothing. `now` is injected.
+    /// drain) marks nothing, nor does a preview that is not drawn. `now` is
+    /// injected.
     pub(super) fn seen(
         &mut self,
         window_focused: bool,
         now: Instant,
         terminals: &HashMap<TerminalId, TerminalView>,
     ) -> Vec<ClientMsg> {
-        let looked_at = self.term.filter(|_| window_focused);
+        let looked_at = self.looked_at().filter(|_| window_focused);
         match looked_at {
             None => self.dwell = None,
             Some(t) if self.dwell.is_none_or(|(d, _)| d != t) => self.dwell = Some((t, now)),

@@ -114,6 +114,22 @@ impl OverviewState {
         self.preview.apply_update(u);
     }
 
+    /// Whether the window has room for the preview, set before each draw (see
+    /// [`PreviewState::set_drawn`]). Keys in a preview that is no longer drawn
+    /// go to the list: they would be typed into a terminal that does not show.
+    pub(crate) fn set_preview_drawn(&mut self, drawn: bool) {
+        self.preview.set_drawn(drawn, &mut self.effects);
+        if !drawn && self.keyboard == KeyboardAt::Preview {
+            self.move_keyboard(KeyboardAt::List);
+        }
+    }
+
+    /// Sends `msg` about `term`, drawn in the preview or not (see
+    /// [`PreviewState::send_about`]).
+    pub(crate) fn send_about(&mut self, term: TerminalId, msg: ClientMsg) {
+        self.preview.send_about(term, msg, &mut self.effects);
+    }
+
     /// Takes this window's own terminals (see [`PreviewState::set_own`]).
     pub(crate) fn set_own(&mut self, terms: impl IntoIterator<Item = TerminalId>) {
         self.preview.set_own(terms, &mut self.effects);
@@ -131,11 +147,10 @@ impl OverviewState {
     }
 
     /// `MarkSeen` for the previewed terminal once it has been looked at
-    /// (see [`PreviewState::seen`]): never while the window has no room for the
-    /// preview. `now` is injected.
+    /// (see [`PreviewState::seen`]). `now` is injected.
     pub(crate) fn seen(&mut self, window_focused: bool, now: Instant) -> Vec<ClientMsg> {
-        let looked_at = window_focused && self.preview_drawn;
-        self.preview.seen(looked_at, now, self.list.terminals())
+        self.preview
+            .seen(window_focused, now, self.list.terminals())
     }
 
     /// How long until the preview's dwell is over, while one runs (the

@@ -73,9 +73,11 @@ impl ClientApp {
         text: WireText<MAX_PASTE>,
     ) {
         self.scroll_to_live(term);
-        self.send(match kind {
+        let msg = match kind {
             PasteKind::Plain => ClientMsg::Paste { term, text },
             PasteKind::Raw => ClientMsg::PasteRaw { term, text },
-        });
+        };
+        // The window may have got too narrow for the preview since it was asked.
+        self.send_about(term, msg);
     }
 }

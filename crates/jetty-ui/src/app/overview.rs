@@ -9,7 +9,7 @@
 
 use std::time::Instant;
 
-use jetty_protocol::{OverviewRequest, OverviewView, TermUpdate, TerminalId};
+use jetty_protocol::{ClientMsg, OverviewRequest, OverviewView, TermUpdate, TerminalId};
 
 use super::ClientApp;
 use super::empty_window::{CloseStep, Toggle};
@@ -172,6 +172,17 @@ impl ClientApp {
             .as_ref()
             .and_then(|ov| ov.screen(own))
             .is_some_and(|v| v.modes.bracketed_paste)
+    }
+
+    /// Sends `msg` about `term`, a pane's or the one the open Overview previews
+    /// (see [`OverviewState::send_about`]).
+    pub(super) fn send_about(&mut self, term: TerminalId, msg: ClientMsg) {
+        let Some(ov) = &mut self.overview else {
+            self.send(msg);
+            return;
+        };
+        ov.send_about(term, msg);
+        self.overview_effects();
     }
 
     /// The terminal the open Overview previews.
