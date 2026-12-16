@@ -3,9 +3,11 @@ use super::support::{
     locate_in_one_drain, scripted_host, temp_file, term, touch,
 };
 use crate::host::{HostConfig, HostSpawner};
-use crate::test_support::given;
+use crate::test_support::{given, resolved};
 use crossbeam_channel::{RecvTimeoutError, unbounded};
 use jetty_core::{ContextFolder, ContextKey, ContextSpawner, TerminalContext};
+use jetty_platform::probe::Prober;
+use jetty_platform::probe::test_support::guard_over;
 use std::slice;
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
@@ -205,4 +207,55 @@ fn a_stuck_folder_does_not_stop_other_terminals() {
         "the stuck folder gets no answer"
     );
     drop(gate);
+}
+
+/// Shells that reached two folders on one dead mount through a symlink, and a third in a healthy repo: the mount is
+/// waited for once, and the healthy terminal has its answer.
+#[test]
+fn a_dead_mount_behind_a_symlink_is_waited_for_once() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = std::fs::canonicalize(dir.path()).unwrap();
+    let at = |name: &str| root.join(name).to_str().unwrap().to_owned();
+    for name in ["dead/p1", "dead/p2"] {
+        std::fs::create_dir_all(at(name)).unwrap();
+    }
+    std::os::unix::fs::symlink(at("dead"), at("link")).unwrap();
+    let init = std::process::Command::new("git")
+        .args(["init", "-q", &at("repo")])
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .status()
+        .unwrap();
+    assert!(init.success());
+
+    let guard = guard_over(&["/", &at("dead")]);
+    let cfg = crate::GitConfig::from_env().with_probe_guard(guard.clone());
+    let mut git = crate::GitProvider::with_config(cfg);
+    // On a dead mount a call hangs by either name.
+    let gates = [at("dead"), at("link")].map(|path| git.stall_probes_under(&path));
+    let (tx, rx) = unbounded();
+    let spawner = HostSpawner::new(vec![Box::new(git)], HostConfig::default());
+    let host = Box::new(spawner.with_probe_guard(guard.clone())).start(Arc::new(ChannelSink(tx)));
+    let folders = [
+        resolved(&at("link/p1"), &at("dead/p1")),
+        resolved(&at("link/p2"), &at("dead/p2")),
+        ContextFolder::canonical(at("repo")),
+    ];
+    for (n, folder) in (1..).zip(folders) {
+        host.locate(ContextKey::Terminal(term(n)), folder);
+    }
+
+    // The host looks folders up in the order asked, so both dead ones are done when the third is answered.
+    let got = rx
+        .recv_timeout(WAIT)
+        .expect("the healthy terminal's answer");
+    assert_eq!(got.key, ContextKey::Terminal(term(3)));
+    let repo = got.ctx.git.expect("its repo").repo;
+    assert_eq!(repo.as_str(), at("repo/.git"));
+    let mut prober = Prober::with_guard(PROBE_DEADLINE, guard);
+    assert_eq!(prober.stuck(), 1, "one stuck call for both folders");
+    assert!(rx.try_recv().is_err(), "a stuck folder gets no answer");
+
+    drop(gates);
+    assert!(prober.settle(WAIT), "the stuck call ended");
 }
