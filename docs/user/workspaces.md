@@ -102,12 +102,13 @@ scrollback.
   as the first row of the [Overview](notifications-and-tray.md#the-overview) for as long as it is true. The second line
   tells the two cases apart:
   - "Restarting Jetty turns it back on but ends them." `jetty-keeper` stopped while Jetty ran. To restart when it suits
-    you, stop the server with `pkill -x jetty-server` (or log out), then open Jetty. This ends every running program;
-    the workspaces come back detached, with a fresh shell in each terminal's folder. Don't use **Quit and End
-    Everything** for this: it clears the workspaces.
+    you, stop the server with `pkill -x jetty-server`, then open Jetty. This ends every running program; the
+    workspaces come back detached, with a fresh shell in each terminal's folder. Don't use **Quit and End Everything**
+    for this: it clears the workspaces.
   - "Jetty started without jetty-keeper; server.log says why." Look in `~/.local/state/jetty/server.log` for the line
-    "started without the keeper" or "running without the keeper". Put right what it names (install `jetty-keeper`, for
-    example), then restart Jetty the same way.
+    "started without the keeper" or "running without the keeper". It is written once, as the server starts: if
+    the log has grown large since, look in `server.log.1` beside it. Put right what the line names (install
+    `jetty-keeper`, for example), then restart Jetty the same way.
 - **Shell integration marks stop working in a terminal taken over after a crash,** until its shell restarts: the
   terminal keeps running, but Jetty refuses its marks, so its command questions and agent session are not tracked.
 - **When a newer Jetty takes over with Upgrade… on Linux,** running programs keep running and keep their screens,

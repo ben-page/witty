@@ -25,9 +25,9 @@ messages" (now with the lower of two versions spoken). In ADR-0039 it supersedes
   works the same; its terminals do not outlive a crash.
 - **The starter gives that server the cause: `--foreground --no-keeper <why>`**, where `--keeper` goes, never both, and
   hidden like it. The server logs the cause at `warn`, so `server.log` holds what the starter only printed. The flag
-  describes one start: it is not stored, and no upgrade or relaunch carries it. Only a server linked to a keeper can
-  hand over, and the keeper starts the new one with `--keeper`; every other start runs the starter again, which decides
-  afresh.
+  describes one start: it is not stored, and no upgrade or restart carries it. Only a server linked to a keeper can hand
+  over, and the keeper starts the new one with `--keeper`. The keeper reruns only command lines with `--keeper`; a
+  server without one is next started by the starter, which decides afresh.
 - **A crashed server is restarted at most 3 times in 600 s**; past that the terminals stay held for the next server
   started.
 - **`SIGTERM` (logout) stops restarts**, and once no server runs, the keeper lets every terminal it holds go (its
