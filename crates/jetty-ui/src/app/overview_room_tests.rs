@@ -9,8 +9,9 @@ use jetty_protocol::{AttentionView, BranchView, ContextView, StatusView, WireCha
 use super::ClientApp;
 use super::overview_tests::{jetty_view, with_two_cards};
 use super::overview_toolbar_tests::{dressed, layout, settled_in};
-use super::test_support::window;
-use crate::overview::GroupBy;
+use super::test_support::{term, window};
+use crate::overview::toolbar_layout::parts;
+use crate::overview::{GroupBy, Row};
 
 /// A text the Overview drew.
 #[derive(Debug)]
@@ -159,5 +160,59 @@ fn a_narrow_row_keeps_its_title_before_its_branch() {
             .map(|t| t.text.as_str())
             .collect();
         assert_eq!(row, shown, "{w} wide");
+    }
+}
+
+/// Selects the first row `wanted` takes, so the preview follows it.
+fn select(app: &mut ClientApp, wanted: impl Fn(&Row) -> bool) {
+    app.refresh_overview();
+    let ov = app.overview.as_mut().expect("open");
+    let i = ov.rows().iter().position(wanted).expect("the row");
+    ov.select(i);
+}
+
+#[test]
+fn no_text_of_the_overview_leaves_the_sheet() {
+    let mut app = with_a_full_row(&"long ".repeat(40));
+    for group in [GroupBy::Workspace, GroupBy::Status] {
+        app.overview.as_mut().expect("open").set_group(group);
+        for previewed in [None, Some(term(2))] {
+            select(&mut app, |r| match (r, previewed) {
+                (Row::Terminal { id, .. }, Some(t)) => *id == t,
+                (Row::Workspace { .. } | Row::QuietHeader { .. }, None) => true,
+                _ => false,
+            });
+            for w in [1280.0, 800.0, 460.0, 300.0, 240.0] {
+                let case = format!("{w} wide, {group:?}, previewed: {previewed:?}");
+                let screen = window(w, 800.0);
+                let out = settled_in(&mut app, screen);
+                assert_eq!(app.previewed(), previewed, "{case}");
+                let r = layout(&app, screen);
+                let texts = overview_texts(&app, &out);
+                for t in &texts {
+                    assert!(r.sheet.contains_rect(t.seen()), "{case}: {t:?}");
+                }
+                // The heading starts where the preview does, above it.
+                let heading = texts.iter().find(|t| {
+                    (t.rect.left() - r.preview.left()).abs() < 0.1
+                        && t.rect.center().y < r.preview.top()
+                        && t.rect.top() > r.toolbar.bottom()
+                });
+                assert_eq!(heading.is_some(), w >= 460.0, "{case}: {heading:?}");
+                if let Some(h) = heading {
+                    assert!(h.rect.right() <= r.preview.right(), "{case}: {h:?}");
+                }
+                let search = parts(r.toolbar).search;
+                let hint = texts
+                    .iter()
+                    .find(|t| search.contains(t.rect.left_center()))
+                    .expect("the hint");
+                assert!(hint.text.starts_with("Sea"), "{case}: {hint:?}");
+                assert!(
+                    hint.clip.right() <= search.right() && hint.rect.right() <= hint.clip.right(),
+                    "{case}: {hint:?}"
+                );
+            }
+        }
     }
 }

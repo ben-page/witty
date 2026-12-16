@@ -5,6 +5,8 @@
 use egui::{Color32, Rect, Ui};
 use jetty_render::{TermCallback, ViewKey};
 
+use super::rows::paint_elided;
+
 /// The renderer key the preview draws under: a key no terminal can have,
 /// so the preview's GPU state stays apart from a pane's when the window
 /// previews one of its own terminals at another size.
@@ -15,7 +17,8 @@ pub(crate) fn preview_key() -> ViewKey {
 /// Space between the preview's grid and the edge of its fill, in points.
 pub(crate) const PREVIEW_PAD: f32 = 10.0;
 
-/// Draws the preview pane: the terminal's title on top, then its grid
+/// Draws the preview pane: the terminal's title on top, elided with `…` to
+/// `title_rect` (and not drawn where the `…` does not fit), then its grid
 /// (prepared under [`preview_key`] into `grid`, the snapped grid rect) on a
 /// rounded fill in the terminal's background `bg` or, with nothing
 /// previewed, a hint. The fill is outlined in 1 point: the keyboard's
@@ -31,12 +34,13 @@ pub(super) fn draw(
     let painter = ui.painter();
     let visuals = ui.visuals();
     let font = egui::TextStyle::Body.resolve(ui.style());
-    painter.text(
-        title_rect.left_center(),
-        egui::Align2::LEFT_CENTER,
+    paint_elided(
+        painter,
         title,
-        font,
-        visuals.strong_text_color(),
+        title_rect.left(),
+        title_rect.right(),
+        title_rect.center().y,
+        (&font, visuals.strong_text_color()),
     );
     let Some(rect) = grid else {
         return;

@@ -262,8 +262,9 @@ fn the_group_by_control_is_named_where_its_words_are_not_drawn() {
 }
 
 /// Where what is under the toolbar starts, as `out` drew it: the middle of the
-/// preview's heading, and the top of the first row when the list has one.
-fn under_the_toolbar(out: &FullOutput, r: &frame::OverlayRects) -> (f32, Option<f32>) {
+/// preview's heading where the window has room for one, and the top of the
+/// first row when the list has one.
+fn under_the_toolbar(out: &FullOutput, r: &frame::OverlayRects) -> (Option<f32>, Option<f32>) {
     let heading = shapes(out)
         .into_iter()
         .filter_map(|s| match s {
@@ -274,8 +275,7 @@ fn under_the_toolbar(out: &FullOutput, r: &frame::OverlayRects) -> (f32, Option<
             (t.left() - r.preview.left()).abs() < 0.1 && r.sheet.y_range().contains(t.top())
         })
         .map(|t| t.center().y)
-        .min_by(f32::total_cmp)
-        .expect("the preview's heading");
+        .min_by(f32::total_cmp);
     // Each row is clipped to its own rect.
     let first_row = out
         .shapes
@@ -297,6 +297,7 @@ fn nothing_in_the_toolbar_moves_on_a_key() {
         let before = Drawn::of(&app, &first, r.toolbar);
         let (heading, first_row) = under_the_toolbar(&first, &r);
         assert!(first_row.is_some(), "{w}: rows are listed");
+        assert_eq!(heading.is_some(), w > 400.0, "{w}: the preview's heading");
         // `events` in one frame, then a frame without any: nothing has moved
         // after either.
         let mut step = |what: &str, events: Vec<Event>| {

@@ -12,8 +12,8 @@ use crate::chrome::ChromeColors;
 
 mod paint;
 
-pub(super) use paint::paint_marker;
 use paint::paint_row;
+pub(super) use paint::{paint_elided, paint_marker};
 
 /// Indentation per depth level, in points.
 pub(super) const INDENT: f32 = 16.0;

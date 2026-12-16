@@ -13,7 +13,7 @@ use super::overlay::{KeyboardAt, OverviewState};
 use super::overlay_types::{SHOW_FILTERS, ToolbarItem};
 use super::row_text::ROW_H;
 use super::row_types::{GroupBy, StateFilter};
-use super::rows::{ICON_W, paint_marker};
+use super::rows::{ICON_W, paint_elided, paint_marker};
 use super::toolbar_layout::{self, SHOW_W};
 use crate::chrome::ChromeColors;
 use crate::chrome::segmented::segmented;
@@ -27,6 +27,8 @@ const SEARCH_H: f32 = 28.0;
 const CLEAR_H: f32 = 26.0;
 /// What the grouping's control is called.
 const GROUP_BY: &str = "Group by";
+/// What the empty search box says.
+const HINT: &str = "Search terminals";
 
 /// The keyboard's outline around the toolbar item it is on.
 fn focus_outline(ui: &Ui, r: Rect, radius: u8) {
@@ -114,8 +116,8 @@ fn group_by(
 }
 
 /// The painted search box, `width` wide, a field (`field`, bordered in
-/// `field_edge`): a magnifier, the query (or the `dim` placeholder) with the
-/// input method's `preedit` after it
+/// `field_edge`): a magnifier, the query (or the `dim` placeholder, elided
+/// to the box) with the input method's `preedit` after it
 /// ([`field_text::job`]) and, with the keyboard in it, a caret. Returns
 /// whether it was clicked, and with the keyboard in it, the box's rect and
 /// the caret's.
@@ -142,13 +144,8 @@ fn search_box(
     let text = painter.with_clip_rect(Rect::from_x_y_ranges(text_left..=text_right, r.y_range()));
     let query = &s.list().options().query;
     let caret = if query.is_empty() && preedit.is_none() {
-        text.text(
-            pos2(text_left, r.center().y),
-            Align2::LEFT_CENTER,
-            "Search terminals",
-            font.clone(),
-            c.dim,
-        );
+        let style = (&font, c.dim);
+        paint_elided(&text, HINT, text_left, text_right, r.center().y, style);
         Rect::from_x_y_ranges(
             text_left..=text_left,
             r.center().y - half..=r.center().y + half,
