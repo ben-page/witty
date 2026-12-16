@@ -164,14 +164,16 @@ impl ClientApp {
         ov.set_own(self.mirror.workspace_terms());
     }
 
-    /// Whether the previewed `term` has bracketed paste on: its screen as
-    /// the overlay shows it (see [`OverviewState::screen`]); off with none.
+    /// Whether the previewed `term` has bracketed paste on: as the window's own
+    /// copy has it, else the streamed screen (see
+    /// [`OverviewState::streamed_bracketed`]); off with neither.
     pub(super) fn previewed_bracketed(&self, term: TerminalId) -> bool {
-        let own = Self::own_screen(&self.mirror, term);
+        if let Some(own) = Self::own_screen(&self.mirror, term) {
+            return own.modes.bracketed_paste;
+        }
         self.overview
             .as_ref()
-            .and_then(|ov| ov.screen(own))
-            .is_some_and(|v| v.modes.bracketed_paste)
+            .is_some_and(|ov| ov.streamed_bracketed(term))
     }
 
     /// Sends `msg` about `term`, a pane's or the one the open Overview previews

@@ -103,6 +103,12 @@ impl OverviewState {
         self.preview.sync_shown(own, fit, has_keyboard)
     }
 
+    /// Whether the streamed `term` has bracketed paste on (see
+    /// [`PreviewState::streamed_bracketed`]).
+    pub(crate) fn streamed_bracketed(&self, term: TerminalId) -> bool {
+        self.preview.streamed_bracketed(term)
+    }
+
     /// The terminal the server streams as the preview.
     pub(crate) fn streamed(&self) -> Option<TerminalId> {
         self.preview.streamed()

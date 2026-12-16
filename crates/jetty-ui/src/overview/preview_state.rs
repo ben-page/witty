@@ -53,6 +53,9 @@ pub(crate) const SEEN_DWELL: Duration = Duration::from_secs(1);
 struct Stream {
     term: TerminalId,
     screen: Option<TermView>,
+    /// An update arrived since the server was last asked for the stream: the
+    /// screen is the terminal's, not one from before the preview went undrawn.
+    current: bool,
 }
 
 /// The Overview's preview of one window.
@@ -127,6 +130,9 @@ impl PreviewState {
     pub(super) fn set_drawn(&mut self, drawn: bool, effects: &mut Vec<Effect>) {
         if drawn != self.drawn {
             self.drawn = drawn;
+            if let Some(stream) = &mut self.stream {
+                stream.current = false;
+            }
             if self.term.is_some() {
                 self.tell(effects);
             }
@@ -203,7 +209,19 @@ impl PreviewState {
             return;
         };
         stream.screen.get_or_insert_with(TermView::default).apply(u);
+        stream.current = self.drawn;
         self.shown.mark_stale();
+    }
+
+    /// Whether the streamed `term` has bracketed paste on. Off while that is
+    /// not known: the preview is not drawn, so no update says it, or none came
+    /// since it was drawn again.
+    pub(super) fn streamed_bracketed(&self, term: TerminalId) -> bool {
+        self.stream
+            .as_ref()
+            .filter(|s| s.term == term && s.current)
+            .and_then(|s| s.screen.as_ref())
+            .is_some_and(|v| v.modes.bracketed_paste)
     }
 
     /// The streamed screen of `term`, to draw the input method's preedit
@@ -289,7 +307,11 @@ impl PreviewState {
         if let Some(old) = self.streamed() {
             effects.push(Effect::StreamStopped(old));
         }
-        self.stream = stream.map(|term| Stream { term, screen: None });
+        self.stream = stream.map(|term| Stream {
+            term,
+            screen: None,
+            current: false,
+        });
         true
     }
 

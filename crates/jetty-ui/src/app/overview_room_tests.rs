@@ -13,9 +13,9 @@ use jetty_protocol::{
 use super::connection::{Server, connected};
 use super::overview_tests::{jetty_view, paste_into_the_preview, select_term, with_two_cards};
 use super::overview_toolbar_tests::{dressed, layout, settled_in};
-use super::paste_tests::large_lines;
+use super::paste_tests::{LARGE_LINES_UNBRACKETED, large_lines};
 use super::test_support::{FrameIn, button, callback_rects, split, term, term_view, window};
-use super::ClientApp;
+use super::{ClientApp, Dialog};
 use crate::conn::Connection;
 use crate::mirror::test_views::update;
 use crate::overview::toolbar_layout::parts;
@@ -581,17 +581,37 @@ fn mark_seen_in_a_narrow_window_reaches_another_windows_terminal() {
     );
 }
 
-#[test]
-fn a_paste_confirmed_after_the_window_got_too_narrow_is_pasted() {
-    let (_, narrow) = wide_and_narrow();
-    // Into another window's terminal, asking first for its size alone.
-    let mut app = paste_into_the_preview(true, &large_lines());
-    assert!(app.dialog.is_open());
-    let out = app.show_dialog(narrow, 8, Vec::new());
+/// The open paste dialog's question.
+fn question(app: &ClientApp) -> Option<&str> {
+    match app.dialog.as_ref() {
+        Some(Dialog::Paste { question, .. }) => Some(question),
+        _ => None,
+    }
+}
+
+/// Clicks Paste in the paste dialog in a window of `screen`; returns the pastes
+/// sent, with what the server was told of the preview around them.
+fn confirm_paste(app: &mut ClientApp, screen: Rect) -> Vec<ClientMsg> {
+    let out = app.show_dialog(screen, 8, Vec::new());
     app.take_sent();
-    app.click_dialog_in(narrow, button(&out, "Paste").center());
-    assert!(!app.dialog.is_open(), "asked again");
-    let sent = about(&app, |m| matches!(m, ClientMsg::Paste { .. }));
+    app.click_dialog_in(screen, button(&out, "Paste").center());
+    about(app, |m| matches!(m, ClientMsg::Paste { .. }))
+}
+
+const ASKED_FOR_ITS_SIZE: &str = "Paste this text?\n80 KiB.";
+
+#[test]
+fn a_paste_confirmed_after_the_window_got_too_narrow_asks_again_then_is_pasted() {
+    let (_, narrow) = wide_and_narrow();
+    // Into another window's terminal, with bracketed paste on as it was asked.
+    let mut app = paste_into_the_preview(true, &large_lines());
+    assert_eq!(question(&app), Some(ASKED_FOR_ITS_SIZE));
+    // Its updates have stopped: its program may have turned that off since.
+    let sent = confirm_paste(&mut app, narrow);
+    assert!(sent.is_empty(), "{} sent before asking again", sent.len());
+    assert_eq!(question(&app), Some(LARGE_LINES_UNBRACKETED));
+    let sent = confirm_paste(&mut app, narrow);
+    assert!(!app.dialog.is_open());
     let preview = |term| ClientMsg::Preview { term };
     assert!(
         matches!(&sent[..], [on, ClientMsg::Paste { term: t, .. }, off]
@@ -599,4 +619,39 @@ fn a_paste_confirmed_after_the_window_got_too_narrow_is_pasted() {
         "{} messages",
         sent.len()
     );
+}
+
+#[test]
+fn a_streamed_paste_mode_is_known_again_with_the_next_update() {
+    let (wide, narrow) = wide_and_narrow();
+    let mut app = paste_into_the_preview(true, &large_lines());
+    let on = |seq| {
+        let mut u = update(3, seq);
+        u.modes.bracketed_paste = true;
+        ServerMsg::TermUpdate(u)
+    };
+    assert!(app.previewed_bracketed(term(3)));
+    settled_in(&mut app, narrow);
+    assert!(!app.previewed_bracketed(term(3)));
+    // One on its way as the preview ended says nothing of later.
+    app.deliver(on(2));
+    assert!(!app.previewed_bracketed(term(3)));
+    // Drawn again, its screen is still the old one until an update comes.
+    settled_in(&mut app, wide);
+    assert!(!app.previewed_bracketed(term(3)));
+    app.deliver(on(3));
+    assert!(app.previewed_bracketed(term(3)));
+    assert_eq!(confirm_paste(&mut app, wide).len(), 1);
+}
+
+#[test]
+fn an_own_terminals_paste_mode_is_known_in_a_narrow_window() {
+    let (_, narrow) = wide_and_narrow();
+    let mut app = with_two_cards();
+    let mut v = term_view(80, 24, 0, 0);
+    v.modes.bracketed_paste = true;
+    app.add_term(term(1), v);
+    select_term(&mut app, term(1));
+    settled_in(&mut app, narrow);
+    assert!(app.previewed_bracketed(term(1)));
 }
