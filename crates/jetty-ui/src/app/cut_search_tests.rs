@@ -69,7 +69,7 @@ fn a_cut_paste_shows_a_notice_in_the_search_bar() {
         SEARCH_CUT_NOTICE,
         "Search text cut at 4,096 bytes; the rest is not searched."
     );
-    // What fits is not cut, the newline of a copied line apart.
+    // What fits is not cut; a copied line's newline does not count.
     for fits in [full(), full() + "\n"] {
         assert_eq!(after(&mut bar_open(), vec![paste(fits)]), 0);
     }

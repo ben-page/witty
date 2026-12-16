@@ -59,7 +59,7 @@ impl From<GroupBy> for OverviewGrouping {
     }
 }
 
-/// How the list is cut: its grouping, status filter and search query.
+/// How the list is grouped, filtered and searched.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct ListOptions {
     /// How the terminals are grouped.
