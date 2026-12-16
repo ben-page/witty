@@ -579,6 +579,10 @@ impl TerminalKeeper for OrphanKeeper {
 }
 
 /// Everything `f` logs on this thread, one line per event.
+///
+/// `tracing` decides once per log site whether anyone listens. While at most one subscriber is registered it asks the
+/// current thread's only, so a site first reached by a test that captures nothing would be off for every later
+/// capture. Two kept registered for good make it ask them all.
 pub(crate) fn capture_logs(f: impl FnOnce()) -> String {
     #[derive(Clone, Default)]
     struct Buf(Arc<parking_lot::Mutex<Vec<u8>>>);
@@ -591,6 +595,18 @@ pub(crate) fn capture_logs(f: impl FnOnce()) -> String {
             Ok(())
         }
     }
+    static KEPT: std::sync::OnceLock<[tracing::Dispatch; 2]> = std::sync::OnceLock::new();
+    KEPT.get_or_init(|| {
+        let sink = || {
+            tracing::Dispatch::new(
+                tracing_subscriber::fmt()
+                    .with_max_level(tracing::Level::DEBUG)
+                    .with_writer(io::sink)
+                    .finish(),
+            )
+        };
+        [sink(), sink()]
+    });
     let buf = Buf::default();
     let sink = buf.clone();
     let subscriber = tracing_subscriber::fmt()

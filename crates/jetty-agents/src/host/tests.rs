@@ -299,6 +299,26 @@ fn drain(h: &mut HostThread, n: usize) {
     assert!(h.deferred.is_empty(), "work still waiting after {n} slices");
 }
 
+/// Makes every log site keep asking which subscriber is current. Call it before a capture.
+///
+/// `tracing` decides once per log site whether anyone listens. While at most one subscriber is registered it asks the
+/// current thread's only, so a site first reached by a test that captures nothing would be off for every later
+/// capture. Two kept registered for good make it ask them all.
+pub(super) fn keep_log_sites_asking() {
+    static KEPT: std::sync::OnceLock<[tracing::Dispatch; 2]> = std::sync::OnceLock::new();
+    KEPT.get_or_init(|| {
+        let sink = || {
+            tracing::Dispatch::new(
+                tracing_subscriber::fmt()
+                    .with_max_level(tracing::Level::DEBUG)
+                    .with_writer(io::sink)
+                    .finish(),
+            )
+        };
+        [sink(), sink()]
+    });
+}
+
 /// What was logged at `warn` or above while `f` ran on this thread.
 fn warnings(f: impl FnOnce()) -> String {
     #[derive(Clone, Default)]
@@ -312,6 +332,7 @@ fn warnings(f: impl FnOnce()) -> String {
             Ok(())
         }
     }
+    keep_log_sites_asking();
     let buf = Buf::default();
     let sink = buf.clone();
     let subscriber = tracing_subscriber::fmt()

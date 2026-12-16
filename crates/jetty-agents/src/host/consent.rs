@@ -189,6 +189,7 @@ mod tests {
                 Ok(())
             }
         }
+        crate::host::tests::keep_log_sites_asking();
         let buf = Buf::default();
         let sink = buf.clone();
         let subscriber = tracing_subscriber::fmt()
