@@ -3,6 +3,7 @@
 //! against hangs; no test relies on it for timing.
 #![allow(dead_code, clippy::expect_used, clippy::match_wild_err_arm)]
 
+pub mod auto_workspace;
 mod context;
 mod helpers;
 
