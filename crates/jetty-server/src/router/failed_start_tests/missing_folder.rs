@@ -154,6 +154,29 @@ fn a_restore_into_a_missing_folder_records_each_session_once() {
     assert_eq!(again.model.recently_closed(), disk.sessions);
 }
 
+/// The tab's failed start ends the workspace, and its scratch terminal with it, before the scratch terminal's own start:
+/// no shell starts for it at home, to be killed at once.
+#[test]
+fn a_tab_and_a_scratch_in_a_missing_folder_start_no_shell() {
+    let disk = Disk {
+        sessions: Vec::new(),
+        layout: SavedLayout {
+            workspaces: vec![workspace(
+                "lost",
+                vec![saved("a", GONE)],
+                Some(saved("scratch", GONE)),
+            )],
+        },
+    };
+    let (mut r, spawner, _saves) = router_on(disk);
+
+    r.restore_layouts();
+
+    assert_eq!(spawner.take_asked(), [start("sh", Some(GONE))]);
+    assert!(r.terminals.is_empty(), "a terminal is held");
+    assert_whole(r.model.recently_closed(), &["a", "scratch"], r.now.unix);
+}
+
 /// The one fallback shell is still there for a tab whose shell really cannot start.
 #[test]
 fn a_missing_folder_uses_up_no_fallback_shell() {

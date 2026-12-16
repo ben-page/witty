@@ -425,10 +425,11 @@ impl Router {
             .broadcast(&ServerMsg::notice(crate::KEEPER_LOST_NOTICE));
     }
 
-    /// Executes effects in order; effects produced while doing so are appended. A start that fails drops its
-    /// terminal; one reopened from Recently closed or restored puts its session back there
-    /// ([`Model::drop_unstarted`]). A take-over that fails does the same for a terminal the saved layouts name, and
-    /// records any other as one that exited ([`Model::failed_at_start`]). Views are sent once at the end.
+    /// Executes effects in order; effects produced while doing so are appended. A terminal the model ended before its
+    /// turn to start is not started. A start that fails drops its terminal; one reopened from Recently closed or
+    /// restored puts its session back there ([`Model::drop_unstarted`]). A take-over that fails does the same for a
+    /// terminal the saved layouts name, and records any other as one that exited ([`Model::failed_at_start`]). Views
+    /// are sent once at the end.
     fn apply(&mut self, fx: Vec<Effect>) {
         self.overview.mark_stale();
         let mut queue: VecDeque<Effect> = fx.into();
@@ -436,6 +437,14 @@ impl Router {
         let mut persisted = false;
         while let Some(effect) = queue.pop_front() {
             match effect {
+                // It ended before its turn to start (a scratch terminal, with its workspace): no shell starts only to
+                // be killed. An `AdoptTerminal` goes on: its program runs, and is closed once taken over.
+                Effect::SpawnTerminal { id, .. } if self.model.terminal(id).is_none() => {
+                    tracing::debug!(
+                        terminal = id.get(),
+                        "a terminal ended before it started; not started"
+                    );
+                }
                 // While an upgrade runs nothing starts a terminal, whatever asks (a tab placed late, a workspace
                 // kept open): one started now would be missing from what the new server takes over, and read by
                 // both servers after the handover. It is refused, as a spawn that failed.
