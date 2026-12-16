@@ -43,7 +43,7 @@ pub(crate) fn terminal_title(t: &OverviewTerminal, tab_title: &str) -> String {
     }
 }
 
-/// The rows of the list: the desktop notices, then the terminals grouped as `opts.group`
+/// The rows of the list: the notices, then the terminals grouped as `opts.group`
 /// says. `here` is the window drawing the list (`None` for a window with no
 /// workspace).
 ///
@@ -94,11 +94,22 @@ pub fn rows(
 pub(super) const CUT_NOTICE: &str = "Showing the first 1,024 terminals.";
 const _: () = assert!(MAX_OVERVIEW_TERMINALS == 1024);
 
+/// What the user should know before the list: that crash protection is off
+/// first (running programs are at risk), then that the list is cut, then the
+/// desktop services that are missing.
 fn notices(view: &OverviewView) -> Vec<Row> {
     let mut out = Vec::new();
+    if let Some(off) = view.crash_protection_off {
+        let [text, detail] = off.lines().map(str::to_owned);
+        out.push(Row::Notice {
+            text,
+            detail: Some(detail),
+        });
+    }
     if view.truncated {
         out.push(Row::Notice {
             text: CUT_NOTICE.to_owned(),
+            detail: None,
         });
     }
     if view.desktop.checked {
@@ -107,6 +118,7 @@ fn notices(view: &OverviewView) -> Vec<Row> {
                 text: "No system tray found: the tray icon needs a StatusNotifier host \
                        (GNOME needs the AppIndicator extension)."
                     .to_owned(),
+                detail: None,
             });
         }
         if !view.desktop.notification_service {
@@ -114,6 +126,7 @@ fn notices(view: &OverviewView) -> Vec<Row> {
                 text: "No notification service found: install one, such as mako or dunst, \
                        for desktop notifications."
                     .to_owned(),
+                detail: None,
             });
         }
     }

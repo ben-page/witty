@@ -84,8 +84,8 @@ pub(crate) struct ListState {
     show_label: String,
     /// The user's home folder (rows show `~` for it).
     home: Option<String>,
-    /// Which rows take two lines (status-view terminals, workspace
-    /// headers), set before each draw.
+    /// Which status-view terminals and workspace headers take two lines,
+    /// set before each draw.
     lines: row_text::Lines,
     /// The rows, in order: rebuilt when their inputs change; their tops
     /// also when the line mode changes.

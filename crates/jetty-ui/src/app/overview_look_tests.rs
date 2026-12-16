@@ -5,7 +5,8 @@
 //! workspace cards and their headers are
 //! raised on it and bordered; the live preview is edged, and outlined in the
 //! keyboard's colour while it has the keys. `inks` tests its coloured and
-//! highlighted text; `rows` a row's fill and edges.
+//! highlighted text; `rows` a row's fill and edges; `crash_notice` the row that
+//! says crash protection is off.
 
 use egui::epaint::RectShape;
 use egui::{Color32, FullOutput, Pos2, Rect, Shape};
@@ -148,8 +149,13 @@ fn the_preview_has_an_edge() {
 
 /// Row `i`'s rect in the list (the sheet of [`with_overview`]'s layout).
 fn row_rect(app: &ClientApp, i: usize) -> Rect {
+    row_rect_in(app, AREA, i)
+}
+
+/// [`row_rect`] in a window of `screen`.
+fn row_rect_in(app: &ClientApp, screen: Rect, i: usize) -> Rect {
     let tops = app.overview.as_ref().expect("open").row_tops();
-    let list = frame::layout(AREA, AREA, true).list;
+    let list = frame::layout(screen, screen, true).list;
     Rect::from_x_y_ranges(
         list.x_range(),
         list.top() + tops[i]..=list.top() + tops[i + 1],
@@ -349,5 +355,6 @@ fn group_by_takes_little_more_room_in_a_narrow_toolbar() {
     assert!(over <= BEFORE + 4.0 + 0.1, "{over} points over");
 }
 
+mod crash_notice;
 mod inks;
 mod rows;

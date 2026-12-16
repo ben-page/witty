@@ -334,6 +334,7 @@ fn at(tops: &[f32]) -> Vec<Entry> {
         .map(|&top| Entry {
             row: Row::Notice {
                 text: String::new(),
+                detail: None,
             },
             text: RowText::default(),
             top,

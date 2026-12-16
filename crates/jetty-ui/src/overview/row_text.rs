@@ -16,11 +16,9 @@ use super::overlay_types::SHOW_FILTERS;
 use super::row_types::{GroupBy, Place, Row, StateFilter};
 use crate::status::marker;
 
-/// A row's height, in points: every row but a status-view terminal's or a
-/// workspace header's in two-line mode.
+/// A one-line row's height, in points.
 pub(super) const ROW_H: f32 = 24.0;
-/// A status-view terminal row's or a workspace header's height in two-line
-/// mode, in points.
+/// A two-line row's height, in points (see [`two_lines`]).
 pub(super) const ROW2_H: f32 = 38.0;
 /// The list width from which `auto` rows take one line, in points.
 const ONE_LINE_MIN: f32 = 520.0;
@@ -50,7 +48,8 @@ pub(super) struct RowText {
     pub(super) branch: String,
     /// The second line in two-line mode: a status-view terminal's
     /// workspace · folder · branch, a workspace header's repo line · place;
-    /// the missing parts left out.
+    /// the missing parts left out. A notice's second line, if it has one,
+    /// is shown in every mode.
     pub(super) sub: String,
     /// A workspace header's repo line (see `model::repo_line`).
     pub(super) repo: String,
@@ -77,7 +76,7 @@ pub(super) fn one_line(layout: RowLayout, list_w: f32) -> bool {
     }
 }
 
-/// Which rows take two lines.
+/// Which rows take two lines; a notice with a second line always does.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(super) struct Lines {
     /// Status-view terminals: as the `[overview] rows` setting says.
@@ -150,7 +149,10 @@ pub(super) fn texts(rows: &[Row], group: GroupBy, home: Option<&str>) -> Vec<Row
         .map(|(r, (card, gap))| {
             let mut t = RowText::default();
             match r {
-                Row::Notice { text } => t.main.clone_from(text),
+                Row::Notice { text, detail } => {
+                    t.main.clone_from(text);
+                    t.sub = detail.clone().unwrap_or_default();
+                }
                 Row::Workspace {
                     name,
                     repo_line,
@@ -234,12 +236,19 @@ pub(super) fn texts(rows: &[Row], group: GroupBy, home: Option<&str>) -> Vec<Row
         .collect()
 }
 
-/// Whether a row takes two lines under `lines`.
+/// Whether a row takes two lines: a status-view terminal or a workspace
+/// header as `lines` says, any other row when it has a second line.
 pub(super) fn two_lines(t: &RowText, lines: Lines) -> bool {
-    (t.by_status && lines.status) || (t.card.is_header() && lines.header)
+    if t.by_status {
+        lines.status
+    } else if t.card.is_header() {
+        lines.header
+    } else {
+        !t.sub.is_empty()
+    }
 }
 
-/// A row's height: [`ROW2_H`] when it takes two lines (see [`Lines`]),
+/// A row's height: [`ROW2_H`] when it takes two lines (see [`two_lines`]),
 /// else [`ROW_H`]; plus a [`CARD_GAP`] above the row when it has one, and
 /// [`CARD_PAD`] under a card's last row.
 fn row_height(t: &RowText, lines: Lines) -> f32 {

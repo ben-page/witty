@@ -37,7 +37,7 @@ fn cut_rows(v: &OverviewView, group: GroupBy, query: &str) -> Vec<Row> {
 }
 
 fn is_cut_notice(r: &Row) -> bool {
-    matches!(r, Row::Notice { text } if text == CUT_NOTICE)
+    matches!(r, Row::Notice { text, .. } if text == CUT_NOTICE)
 }
 
 #[test]

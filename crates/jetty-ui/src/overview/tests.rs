@@ -5,9 +5,10 @@
 //! (`press`, `frame`) and messages (`sent`).
 
 use jetty_protocol::{
-    AttachTo, AttentionView, BranchView, ClientMsg, ContextView, DesktopServicesView, OverviewTab,
-    OverviewTerminal, OverviewView, OverviewWorkspace, SessionId, SessionView, StatusView, TabId,
-    TerminalId, WindowId, WorkspaceId, WorkspaceSummary, WorkspaceTarget,
+    AttachTo, AttentionView, BranchView, ClientMsg, ContextView, CrashProtectionOffView,
+    DesktopServicesView, OverviewTab, OverviewTerminal, OverviewView, OverviewWorkspace, SessionId,
+    SessionView, StatusView, TabId, TerminalId, WindowId, WorkspaceId, WorkspaceSummary,
+    WorkspaceTarget,
 };
 
 use super::overlay::{Effect, OverviewState};
@@ -209,7 +210,11 @@ pub(super) fn frame_with(
     s.finish_keys(&mut KeyTagger::default());
 }
 
-fn services(checked: bool, tray_host: bool, notification_service: bool) -> DesktopServicesView {
+pub(super) fn services(
+    checked: bool,
+    tray_host: bool,
+    notification_service: bool,
+) -> DesktopServicesView {
     let mut d = DesktopServicesView::default();
     d.checked = checked;
     d.tray_host = tray_host;
@@ -276,7 +281,10 @@ fn render_as(rows: &[Row], by_status: bool) -> String {
     let mut out = String::new();
     for r in rows {
         let (depth, text) = match r {
-            Row::Notice { text } => (0, format!("! {text}")),
+            Row::Notice { text, detail } => {
+                let second = detail.as_ref().map(|d| format!("\n  {d}"));
+                (0, format!("! {text}{}", second.unwrap_or_default()))
+            }
             Row::Workspace {
                 name,
                 repo_line,
@@ -491,6 +499,13 @@ fn snapshot_missing_services_notice() {
             .iter()
             .all(|r| !matches!(r, Row::Notice { .. }))
     );
+}
+
+#[test]
+fn snapshot_crash_protection_off_notice() {
+    let mut v = sample();
+    v.crash_protection_off = Some(CrashProtectionOffView::KeeperLost);
+    insta::assert_snapshot!(render(&all_rows(&v, &[], Some(1))));
 }
 
 #[test]

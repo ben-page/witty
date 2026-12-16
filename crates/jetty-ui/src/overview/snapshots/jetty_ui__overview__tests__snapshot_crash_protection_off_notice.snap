@@ -1,0 +1,16 @@
+---
+source: crates/jetty-ui/src/overview/tests.rs
+assertion_line: 508
+expression: "render(&all_rows(&v, &[], Some(1)))"
+---
+! Crash protection is off: programs end if the Jetty server crashes.
+  Restarting Jetty turns it back on but ends them.
+▾ terminal-emulator  window 1 (here)
+  claude: plan  [NeedsYou]
+  cargo watch  [Working]  busy
+▾ docs  window 2
+  vim notes  [Done]
+▾ ops  detached
+  psql staging  [Idle]  muted
+▾ old  detached
+  ssh box  [Idle]

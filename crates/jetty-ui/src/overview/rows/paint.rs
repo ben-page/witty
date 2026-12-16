@@ -209,7 +209,8 @@ impl RowPaint<'_> {
     }
 
     /// Any other row: its text on the left in `color` and its detail at the
-    /// right, dim.
+    /// right, dim; then `sub`, if it has one, on a second line, dim and a
+    /// point smaller.
     fn plain(&self, text: &RowText, color: Color32) {
         let detail_left = if text.detail.is_empty() {
             self.right
@@ -218,6 +219,11 @@ impl RowPaint<'_> {
         };
         self.main(&text.main, detail_left - COL_GAP, color);
         self.fit_right(&text.detail, detail_left, self.right, Cut::Start, self.dim);
+        if !text.sub.is_empty() {
+            let sub = FontId::proportional(self.font.size - 1.0);
+            let y = self.rect.bottom() - ROW_H / 2.0 + 1.0;
+            self.fit(&text.sub, self.left, self.right, y, (&sub, self.dim));
+        }
     }
 }
 

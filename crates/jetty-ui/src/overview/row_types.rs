@@ -102,11 +102,13 @@ pub enum Place {
 /// One line of the list.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Row {
-    /// A desktop service the tray helper did not find (what is missing and
-    /// what to install).
+    /// Something the user should know before the list: crash protection is
+    /// off, the server cut the list, or a desktop service is missing.
     Notice {
         /// The line to show.
         text: String,
+        /// A second line under it; the row is then two lines high.
+        detail: Option<String>,
     },
     /// A workspace section.
     Workspace {
