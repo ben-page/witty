@@ -7,6 +7,14 @@
 //!
 //! `cargo test --release -p jetty-server --test flood_echo -- --ignored --nocapture`
 //!
+//! The phase `reflow` shows whether one window waits for another's terminal (#412). A second window resizes its own
+//! terminal between 80 and 160 columns without pause while the first times its echoes. That terminal holds a full
+//! default history, of lines that wrap at 80 columns, and each resize reflows all of it under the terminal's lock. Run
+//! by the second window's session, as it is, a resize does not hold up the first window: its echoes take what they take
+//! with no flood. Run by the router, it would hold up what the first window types until it was done. A `Sync` follows
+//! each resize, and the next resize waits for its `Synced`: one is in flight at a time, so none pile up, wherever the
+//! server runs them. The phase prints how many ran and what one took, from its write to its `Synced`.
+//!
 //! On real shells (`/bin/sh` on real PTYs). The echo is `cat`'s: the tty echoes the byte as soon as the writer thread
 //! writes it, so an echo's time is the server's path (write, PTY read, parse, push) plus the client's decode, as in
 //! `pacing.rs`'s `idle_echo_is_pushed_without_waiting`.
@@ -14,10 +22,13 @@
 #![allow(clippy::expect_used)]
 mod common;
 
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
-use common::{TestServer, attach, leaves, subscribe_and_sync};
-use jetty_protocol::{ClientMsg, ServerMsg, SplitDir, TerminalId};
+use common::{TestServer, active_terms, attach, attach_with, leaves, subscribe_and_sync};
+use jetty_protocol::{AttachTo, ClientMsg, ServerMsg, SplitDir, TerminalId};
 
 /// Echoes timed per phase.
 const ECHOES: usize = 100;
@@ -25,6 +36,12 @@ const ECHOES: usize = 100;
 const GAP: Duration = Duration::from_millis(20);
 /// The longest one echo may take before the run gives up (a liveness bound, not a measurement).
 const STUCK: Duration = Duration::from_secs(20);
+
+/// The rows of history a terminal keeps by default (`jetty-server`'s `DEFAULT_SCROLLBACK`); the other tests keep fewer.
+const HISTORY: usize = 10_000;
+/// The widths the second window resizes its terminal between, and its height.
+const WIDTHS: [u16; 2] = [160, 80];
+const ROWS: u16 = 24;
 
 /// The CPU time this process (the server's threads and the client's) has used, from `/proc/self/stat` (`utime` and
 /// `stime`, in the kernel's fixed 100 ticks a second).
@@ -159,13 +176,78 @@ impl Bench {
     }
 }
 
+/// A second window, on its own thread, which resizes its terminal without pause until told to stop.
+struct Resizer {
+    stop: Arc<AtomicBool>,
+    thread: JoinHandle<Vec<Duration>>,
+}
+
+impl Resizer {
+    /// Opens the window and fills its terminal's history, then starts the resizes.
+    fn start(server: &TestServer) -> Self {
+        let new = AttachTo::NewWorkspace {
+            cwd_from: None,
+            name: None,
+        };
+        let mut c = attach_with(server, new);
+        let ws = c.wait_workspace(|w| !w.tabs.is_empty());
+        let t = active_terms(&ws)[0];
+        let resize = move |c: &mut common::TestClient, cols: u16| {
+            c.send(&ClientMsg::Resize {
+                term: TerminalId::from(t),
+                cols,
+                rows: ROWS,
+            });
+            c.sync();
+        };
+        resize(&mut c, WIDTHS[1]);
+        // Lines of 120 columns: two rows each at 80 columns, one at 160. Typed as `fil''led`, shown as `filled`.
+        c.type_str(
+            t,
+            "yes \"$(printf '%0120d' 7)\" | head -n 12000; echo fil''led\n",
+        );
+        let mut history = 0;
+        c.wait_for("a full history", |c, m| {
+            if let ServerMsg::TermUpdate(u) = m
+                && u.term.0 == t
+            {
+                history = u.history as usize;
+            }
+            history == HISTORY && c.screen_text(t).contains("filled")
+        });
+        let stop = Arc::new(AtomicBool::new(false));
+        let stopped = Arc::clone(&stop);
+        let thread = thread::spawn(move || {
+            let mut took = Vec::new();
+            for cols in WIDTHS.into_iter().cycle() {
+                if stopped.load(Ordering::Relaxed) {
+                    break;
+                }
+                let sent = Instant::now();
+                resize(&mut c, cols);
+                took.push(sent.elapsed());
+            }
+            took
+        });
+        Self { stop, thread }
+    }
+
+    /// Stops the resizes and says what each took.
+    fn stop(self) -> Vec<Duration> {
+        self.stop.store(true, Ordering::Relaxed);
+        let mut took = self.thread.join().expect("the resizing window");
+        took.sort_unstable();
+        took
+    }
+}
+
 #[test]
 #[ignore = "a timing to read by hand, not a gate assertion (#237): run with --release --ignored --nocapture"]
 fn echo_beside_an_event_flood() {
     if let Ok(load) = std::fs::read_to_string("/proc/loadavg") {
         println!("flood_echo: load average at start: {}", load.trim());
     }
-    let server = TestServer::start();
+    let server = TestServer::start_with_config(|cfg| cfg.settings.emulator.scrollback = HISTORY);
     let (mut c, echo) = attach(&server);
     c.send(&ClientMsg::Split {
         term: TerminalId::from(echo),
@@ -204,11 +286,28 @@ fn echo_beside_an_event_flood() {
         "the title flood reached no view: it did not run"
     );
     b.stop_flood();
+    let second = Resizer::start(&server);
+    let mut reflow = b.phase("reflow");
+    let resizes = second.stop();
+    // Not a time: with no resize beside them, the echoes were a quiet machine's.
+    assert!(!resizes.is_empty(), "the second window resized nothing");
     let mut quiet_after = b.phase("no flood");
 
-    for p in [&mut quiet, &mut bells, &mut titles, &mut quiet_after] {
+    for p in [
+        &mut quiet,
+        &mut bells,
+        &mut titles,
+        &mut reflow,
+        &mut quiet_after,
+    ] {
         p.report();
     }
+    println!(
+        "flood_echo: reflow: {} resizes beside the echoes, each from its write to its Synced: median={:?} max={:?}",
+        resizes.len(),
+        resizes[resizes.len() / 2],
+        resizes[resizes.len() - 1],
+    );
     if let Ok(load) = std::fs::read_to_string("/proc/loadavg") {
         println!("flood_echo: load average at end: {}", load.trim());
     }
