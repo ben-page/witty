@@ -2,16 +2,16 @@ use super::*;
 use serde_json::json;
 
 /// A test-only format with two versions: version 1 kept bare names, version 2 keeps items.
-struct Names;
+pub(super) struct Names;
 
 #[derive(Debug, PartialEq, Serialize, Deserialize)]
-struct Body {
-    items: Vec<Item>,
+pub(super) struct Body {
+    pub(super) items: Vec<Item>,
 }
 
 #[derive(Debug, PartialEq, Serialize, Deserialize)]
-struct Item {
-    name: String,
+pub(super) struct Item {
+    pub(super) name: String,
 }
 
 #[derive(Deserialize)]
@@ -36,7 +36,7 @@ fn file_in(dir: &Path) -> VersionedJsonFile<Names> {
     VersionedJsonFile::new(dir.join("names.json"))
 }
 
-fn body(names: &[&str]) -> Body {
+pub(super) fn body(names: &[&str]) -> Body {
     Body {
         items: names
             .iter()
@@ -47,7 +47,7 @@ fn body(names: &[&str]) -> Body {
     }
 }
 
-fn listing(dir: &Path) -> Vec<String> {
+pub(super) fn listing(dir: &Path) -> Vec<String> {
     let mut names: Vec<_> = fs::read_dir(dir)
         .unwrap()
         .map(|e| e.unwrap().file_name().into_string().unwrap())

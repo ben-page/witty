@@ -8,6 +8,8 @@ mod client_state;
 mod consent;
 mod layouts;
 mod store;
+#[cfg(test)]
+mod test_logs;
 mod versioned;
 
 pub use client_state::JsonClientStateStore;

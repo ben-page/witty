@@ -18,6 +18,9 @@
 //!
 //! `load` also removes the stale temp files of crashed saves.
 //!
+//! A format with [`JsonFormat::SAVES_BESIDE`] does not refuse a newer file: it keeps its own content in a second
+//! file beside it. [`beside`] holds its rules.
+//!
 //! # Leniency
 //!
 //! One policy for every store: a body that does not parse as its version's format is corrupt, and the
@@ -30,6 +33,12 @@
 //! Every change to a store's format bumps its `VERSION` and adds the migrate step from the previous
 //! version, a new `#[serde(default)]` field included: without the bump, an older build would load the
 //! file and save it back without the field it does not know.
+//!
+//! A build that meets a newer file can only do what it was built to do. A format whose changes must survive a
+//! downgrade therefore sets `SAVES_BESIDE` in a release **before** its first bump: a build without it saves nothing
+//! while the file is newer.
+
+mod beside;
 
 use crate::atomic::{io_err, quarantine};
 use jetty_core::StoreError;
@@ -51,6 +60,9 @@ pub(crate) trait JsonFormat {
     /// The body of the current version: every field but `version`. It must not deny unknown
     /// fields, since the `version` key sits beside them.
     type Body: Serialize + DeserializeOwned;
+
+    /// Whether a build that finds a newer file saves beside it, instead of refusing to save (see [`beside`]).
+    const SAVES_BESIDE: bool = false;
 
     /// Turns the body of version `from` (`1 <= from < VERSION`) into the body of version `from + 1`.
     /// The `version` key may still be present and is ignored. Every format states it, so a version
@@ -77,18 +89,30 @@ pub(crate) struct VersionedJsonFile<F> {
     format: PhantomData<fn() -> F>,
 }
 
-/// The file written: the version, then the body's fields.
+/// The file written: the version, the generation of a format that saves beside, then the body's fields.
 #[derive(Serialize)]
 struct Envelope<'a, B> {
     version: u32,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    generation: Option<u64>,
     #[serde(flatten)]
     body: &'a B,
 }
 
-/// The version key of a JSON object. Every other key is checked as JSON and skipped, never built.
+/// The envelope's keys of a JSON object. Every other key is checked as JSON and skipped, never built.
 /// Anything but an object (an array such as `[3]` included) has no version.
 struct Probe {
     version: Option<Value>,
+    generation: Option<Value>,
+}
+
+/// What a file says of itself, read before its body and from a file of any version.
+#[derive(Clone, Copy)]
+struct Stamp {
+    /// A whole number of 1 or more.
+    version: u64,
+    /// 0 when the file has none, or one that is not a whole number.
+    generation: u64,
 }
 
 impl<'de> Deserialize<'de> for Probe {
@@ -102,9 +126,11 @@ impl<'de> Deserialize<'de> for Probe {
             }
 
             fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Probe, A::Error> {
-                let mut version = None;
+                let (mut version, mut generation) = (None, None);
                 while let Some(key) = map.next_key::<String>()? {
-                    if key != "version" {
+                    if key == "generation" {
+                        generation = Some(map.next_value::<Value>()?);
+                    } else if key != "version" {
                         map.next_value::<IgnoredAny>()?;
                     } else if version.is_some() {
                         return Err(de::Error::duplicate_field("version"));
@@ -115,6 +141,7 @@ impl<'de> Deserialize<'de> for Probe {
                 // `"version": null` counts as no version.
                 Ok(Probe {
                     version: version.filter(|v| !v.is_null()),
+                    generation,
                 })
             }
         }
@@ -141,19 +168,22 @@ impl<F: JsonFormat> VersionedJsonFile<F> {
     ///
     /// # Errors
     ///
-    /// [`StoreError::Newer`] for a newer file (left untouched), [`StoreError::Corrupt`] for one that
-    /// was moved aside, and [`StoreError::Io`] when it cannot be read.
+    /// [`StoreError::Newer`] for a newer file (left untouched; never from a format that saves beside),
+    /// [`StoreError::Corrupt`] for one that was moved aside, and [`StoreError::Io`] when it cannot be read.
     pub(crate) fn load(&self) -> Result<Option<F::Body>, StoreError> {
+        if F::SAVES_BESIDE {
+            return self.load_latest();
+        }
         jetty_platform::remove_stale_temps(&self.path, SystemTime::now());
-        let Some(bytes) = self.read()? else {
+        let Some(bytes) = read(&self.path)? else {
             return Ok(None);
         };
-        let version = match version_of(&bytes) {
-            Ok(v) => v,
+        let version = match stamp_of(&bytes) {
+            Ok(stamp) => stamp.version,
             Err(why) => return Err(quarantine(&self.path, &why)),
         };
         if version > u64::from(F::VERSION) {
-            return Err(self.newer(version));
+            return Err(newer::<F>(&self.path, version));
         }
         parse::<F>(&bytes, version)
             .map(Some)
@@ -164,57 +194,80 @@ impl<F: JsonFormat> VersionedJsonFile<F> {
     ///
     /// # Errors
     ///
-    /// [`StoreError::Newer`] if the file on disk is newer (nothing is written), and
-    /// [`StoreError::Io`] if it cannot be read, or the new file cannot be written.
+    /// [`StoreError::Newer`] if the file on disk is newer (nothing is written; a format that saves beside writes
+    /// its own file instead), and [`StoreError::Io`] if it cannot be read, or the new file cannot be written.
     pub(crate) fn save(&self, body: &F::Body) -> Result<(), StoreError> {
-        if let Some(bytes) = self.read()?
-            && let Ok(version) = version_of(&bytes)
-            && version > u64::from(F::VERSION)
+        if F::SAVES_BESIDE {
+            return self.save_latest(body);
+        }
+        if let Some(bytes) = read(&self.path)?
+            && let Ok(stamp) = stamp_of(&bytes)
+            && stamp.version > u64::from(F::VERSION)
         {
-            return Err(self.newer(version));
+            return Err(newer::<F>(&self.path, stamp.version));
         }
-        let dir = self.path.parent().unwrap_or(Path::new("."));
-        jetty_platform::create_private_dir_all(dir).map_err(|e| io_err("create", dir, e))?;
-        let json = encode::<F>(body).map_err(|e| StoreError::Io {
-            action: "encode",
-            path: self.path.display().to_string(),
-            source: Box::new(e),
-        })?;
-        // Private: only Jetty reads these stores. ReplaceLink: the store's own file is replaced, never
-        // a link's target. No folder sync and no stamp: state Jetty rewrites often, and the sibling
-        // windows' last save wins.
-        let options = jetty_platform::ReplaceOptions {
-            mode: jetty_platform::FileMode::Private,
-            symlink: jetty_platform::OnSymlink::ReplaceLink,
-            sync_dir: false,
-            unless_changed: None,
-        };
-        jetty_platform::replace_file(&self.path, &json, &options)
-            .map_err(|e| io_err("write", &self.path, io::Error::from(e)))
-    }
-
-    /// The file's bytes, or `None` when it does not exist.
-    fn read(&self) -> Result<Option<Vec<u8>>, StoreError> {
-        match fs::read(&self.path) {
-            Ok(bytes) => Ok(Some(bytes)),
-            Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
-            Err(e) => Err(io_err("read", &self.path, e)),
-        }
-    }
-
-    fn newer(&self, found: u64) -> StoreError {
-        StoreError::Newer {
-            path: self.path.display().to_string(),
-            found,
-            supported: F::VERSION,
-        }
+        write::<F>(&self.path, body, None, false)
     }
 }
 
-/// The bytes of `body` at the current version: what [`VersionedJsonFile::save`] writes.
+/// Replaces the file at `path` with `body`, atomically, and creates its folder when it is missing. `sync_dir` syncs
+/// the folder too, so the file's new name survives a crash.
+fn write<F: JsonFormat>(
+    path: &Path,
+    body: &F::Body,
+    generation: Option<u64>,
+    sync_dir: bool,
+) -> Result<(), StoreError> {
+    let dir = path.parent().unwrap_or(Path::new("."));
+    jetty_platform::create_private_dir_all(dir).map_err(|e| io_err("create", dir, e))?;
+    let json = envelope::<F>(body, generation).map_err(|e| StoreError::Io {
+        action: "encode",
+        path: path.display().to_string(),
+        source: Box::new(e),
+    })?;
+    // Private: only Jetty reads these stores. ReplaceLink: the store's own file is replaced, never a link's target.
+    // No stamp: state Jetty rewrites often, and the sibling windows' last save wins.
+    let options = jetty_platform::ReplaceOptions {
+        mode: jetty_platform::FileMode::Private,
+        symlink: jetty_platform::OnSymlink::ReplaceLink,
+        sync_dir,
+        unless_changed: None,
+    };
+    jetty_platform::replace_file(path, &json, &options)
+        .map_err(|e| io_err("write", path, io::Error::from(e)))
+}
+
+/// The bytes of the file at `path`, or `None` when it does not exist.
+fn read(path: &Path) -> Result<Option<Vec<u8>>, StoreError> {
+    match fs::read(path) {
+        Ok(bytes) => Ok(Some(bytes)),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(io_err("read", path, e)),
+    }
+}
+
+/// The refusal of the file at `path`, of version `found`.
+fn newer<F: JsonFormat>(path: &Path, found: u64) -> StoreError {
+    StoreError::Newer {
+        path: path.display().to_string(),
+        found,
+        supported: F::VERSION,
+    }
+}
+
+/// The bytes of `body` at the current version: what [`VersionedJsonFile::save`] writes, without the generation of a
+/// format that saves beside (it tells files on one disk apart, and these bytes are in none).
 pub(crate) fn encode<F: JsonFormat>(body: &F::Body) -> Result<Vec<u8>, serde_json::Error> {
+    envelope::<F>(body, None)
+}
+
+fn envelope<F: JsonFormat>(
+    body: &F::Body,
+    generation: Option<u64>,
+) -> Result<Vec<u8>, serde_json::Error> {
     serde_json::to_vec_pretty(&Envelope {
         version: F::VERSION,
+        generation,
         body,
     })
 }
@@ -227,7 +280,7 @@ pub(crate) fn encode<F: JsonFormat>(body: &F::Body) -> Result<Vec<u8>, serde_jso
 /// [`StoreError::Newer`] (its `path` is `source`) for a newer version, [`StoreError::Corrupt`] for bytes that are not
 /// a body of their own version.
 pub(crate) fn decode<F: JsonFormat>(bytes: &[u8], source: &str) -> Result<F::Body, StoreError> {
-    let version = version_of(bytes).map_err(StoreError::Corrupt)?;
+    let version = stamp_of(bytes).map_err(StoreError::Corrupt)?.version;
     if version > u64::from(F::VERSION) {
         return Err(StoreError::Newer {
             path: source.to_owned(),
@@ -251,13 +304,21 @@ fn parse<F: JsonFormat>(bytes: &[u8], version: u64) -> Result<F::Body, String> {
     F::Body::deserialize(body).map_err(|e| format!("parse error: {e}"))
 }
 
-/// The file's version: a whole number of 1 or more. The error says why there is none.
-fn version_of(bytes: &[u8]) -> Result<u64, String> {
+/// The file's version and generation. The error says why it has no usable version.
+fn stamp_of(bytes: &[u8]) -> Result<Stamp, String> {
     let probe: Probe = serde_json::from_slice(bytes).map_err(|e| format!("parse error: {e}"))?;
     let value = probe.version.ok_or("no version")?;
-    whole_number(&value)
+    let version = whole_number(&value)
         .filter(|&v| v >= 1)
-        .ok_or_else(|| format!("version {value} is not a whole number of 1 or more"))
+        .ok_or_else(|| format!("version {value} is not a whole number of 1 or more"))?;
+    Ok(Stamp {
+        version,
+        generation: probe
+            .generation
+            .as_ref()
+            .and_then(whole_number)
+            .unwrap_or(0),
+    })
 }
 
 /// `value` as a whole number that is not negative. One too large for `u64` (JSON reads it as a float)
