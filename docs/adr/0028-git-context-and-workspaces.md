@@ -175,7 +175,11 @@ on 2026-12-07.
   into a new window itself.
 - **Offers and adoption.** The server offers a move (`ServerMsg::RepoOffer`, shown as an 8 s toast) when a terminal's
   repo changes to a repo `R` that is not its workspace's own, and only to a client whose prefs have auto on. No offer
-  for a branch change, a move between worktrees of one repo, leaving a repo, or the scratch terminal. A workspace
+  for a branch change, a move between worktrees of one repo, leaving a repo, or the scratch terminal. The offer's
+  button, and the Overview row menu's entry for the same move, name the workspace the terminal goes to: the one that
+  has the repo, by its own name ("Move to *name* workspace"); when none has it, the new one, named after the repo
+  ("Move to *repo* workspace"), or "Move to a new *repo* workspace" when another workspace has that name. Turning auto
+  off in the window's settings takes the offer away. A workspace
   *adopts* its only terminal's repo (takes it as its own, replacing any repo it had, and, unless the user renamed it,
   the repo's name, `-2`, `-3`, … when taken) when no other workspace has that repo. A terminal outside every repo
   leaves the workspace's repo as it is.
@@ -440,3 +444,8 @@ on 2026-12-07.
   Why: a tab moved to a workspace no window shows vanished from its window without a word, and the notice for one
   another window shows had no button to go there. A toast, not the notice line: the line takes no clicks by design, and
   keeps only its newest text.
+
+  In "Offers and adoption", the two sentences on what the button names and on turning auto off are new. They replace no
+  text: the button said "Move to *repo* workspace" for every move. Why: a workspace that has the repo may have another
+  name (`jetty-2`, or the user's own), and one with the repo's name may belong to a clone, so the button named a
+  workspace the terminal did not go to (#98).

@@ -271,7 +271,7 @@ Workspace: *name*" (listed only while the active tab can move (not the window's 
 
 In the [Overview](notifications-and-tray.md#the-overview), a terminal's row menu has **Move to New Window**, **Move
 to** each other workspace, **Move to New Workspace** and, when the terminal is in a repository whose workspace is not
-its own, **Move to *repo* workspace**. They follow the same rule as Move Pane to Workspace: not for a workspace's only
+its own, **Move to *repo* workspace**, named as [the move offer](#the-move-offer)'s button is. They follow the same rule as Move Pane to Workspace: not for a workspace's only
 terminal. Move to New Window moves only that terminal, never the panes beside it (a terminal alone in its tab takes
 the tab), into a new workspace and opens a window on it; Shift+Enter on the row does the same. In `"window"` mode a
 new workspace opens a window anyway, so the row menu leaves out Move to New Workspace there; in `"single"` mode it
@@ -364,7 +364,14 @@ With `auto_per_repo = true`:
 
 When a terminal `cd`s into a different repository, a toast appears at the bottom right for 8 seconds: "This terminal
 is now in *repo*", with a **Move to *repo* workspace** button and a close button. The button moves the terminal (its
-tab, if it is alone in the tab) to that repository's workspace, creating it if needed.
+tab, if it is alone in the tab) to that repository's workspace, creating it if needed. It names the workspace the
+terminal goes to:
+
+| The repository's workspace | Button |
+|---|---|
+| there is one | **Move to *that workspace's name* workspace** |
+| there is none yet | **Move to *repo* workspace** |
+| there is none yet, and another workspace has the repository's name | **Move to a new *repo* workspace** |
 
 The toast appears only with `auto_per_repo = true`, and not:
 
@@ -375,7 +382,8 @@ The toast appears only with `auto_per_repo = true`, and not:
 - for the scratch terminal;
 - again for the same terminal until its repository changes again.
 
-A newer offer replaces an older one.
+A newer offer replaces an older one, and turning `auto_per_repo` off takes it away. While a dialog is open the toast is
+hidden and its 8 seconds wait. A "Moved to" message shows above or below it, never over it.
 
 ## `git` must be installed
 

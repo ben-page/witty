@@ -1,8 +1,9 @@
 //! The whole of a name a list shows cut, in a tooltip while the mouse rests
-//! on its row: the menus' lists, the palette's rows and the workspace
-//! picker's list. A row says what it names ([`Uncut`]) only when the cutting
-//! function cut its label ([`Short`](crate::elide::Short)); the whole text is
-//! looked up only while the tooltip shows.
+//! on its row: the menus' lists, the palette's rows, the workspace picker's
+//! list and the Overview's row menu (which keeps the whole text itself). A row
+//! says what it names ([`Uncut`]) only when the cutting function cut its label
+//! ([`Short`](crate::elide::Short)); the whole text is looked up only while the
+//! tooltip shows.
 //!
 //! The tooltip answers the mouse alone. These lists are driven by keys too,
 //! under a pointer left where it was, so a row's tooltip waits until the
@@ -63,7 +64,7 @@ impl Uncut {
 /// runs only while the tooltip shows; with no text there is none.
 pub(crate) fn whole_tooltip<'a>(
     row: &Response,
-    names: Uncut,
+    names: impl AsIdSalt,
     text: impl FnOnce() -> Option<Cow<'a, str>>,
 ) {
     if !mouse_moved_since(&row.ctx) {

@@ -62,8 +62,11 @@ without one.
 - Enter opens the row; a terminal shown in another window raises that window. Shift+Enter moves the terminal alone to
   a new window (a workspace's only terminal just opens). Ctrl+Enter or the Menu key opens the row menu: Open, Move to
   New Window, Move to a workspace, Move to New Workspace, Move to *repo* workspace, Rename, Mark Seen, Mute, Watch,
-  Close Terminal (see [moving](workspaces.md#workspaces) and [what counts as running](workspaces.md#known-limits)). A workspace row's menu has Open, unless it is this window's,
-  and End Workspace ([ending a workspace](workspaces.md#ending-a-workspace)).
+  Close Terminal (see [moving](workspaces.md#workspaces) and [what counts as running](workspaces.md#known-limits)).
+  Move to *repo* workspace names the workspace the terminal goes to, as [the move offer](workspaces.md#the-move-offer)
+  does. A terminal that goes where this window does not show it leaves a message with a **Go to Workspace** button. A
+  workspace row's menu has Open, unless it is this window's, and End Workspace
+  ([ending a workspace](workspaces.md#ending-a-workspace)).
 
 A window opened from the tray while no Jetty window is open shows only the Overview, filling the window (its toolbar
 has a **Close** button). Pick a detached workspace, or New Window, and it attaches in place. Closing the Overview

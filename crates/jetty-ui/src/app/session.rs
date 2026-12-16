@@ -184,8 +184,10 @@ impl ClientApp {
             ServerMsg::TabDropOffered { tab } => self.tab_drop_offered(tab),
             ServerMsg::Workspaces(list) => self.set_workspaces(list.into_vec()),
             ServerMsg::RepoOffer {
-                term, repo_name, ..
-            } => self.offer_repo_move(term, &repo_name),
+                term,
+                repo,
+                repo_name,
+            } => self.offer_repo_move(term, repo.as_str(), &repo_name),
             msg @ (ServerMsg::Activity { term, .. } | ServerMsg::ActivityOutput { term, .. }) => {
                 self.activity_message(term, &msg);
             }

@@ -125,9 +125,11 @@ fn contents(ui: &mut Ui, toast: &Toast, room: f32) -> Option<Click> {
 impl ClientApp {
     /// Shows the offer to move `term` to its new repo's workspace (ignored
     /// when auto workspace per repo is off here).
-    pub(super) fn offer_repo_move(&mut self, term: TerminalId, repo_name: &str) {
+    pub(super) fn offer_repo_move(&mut self, term: TerminalId, repo: &str, repo_name: &str) {
         let auto_on = self.settings.get().workspaces.auto_per_repo;
-        self.toasts.offer(term, repo_name, Instant::now(), auto_on);
+        let list = &self.workspaces.list;
+        self.toasts
+            .offer(term, repo, repo_name, list, Instant::now(), auto_on);
     }
 
     /// `Placed`: says that a tab is in `workspace`, called `name`, with a

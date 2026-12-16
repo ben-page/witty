@@ -6,6 +6,7 @@ use egui::{Id, Order, Pos2, Rect, Stroke, vec2};
 use super::feedback::MenuFeedback;
 use super::overlay::OverviewState;
 use super::rows::INDENT;
+use crate::uncut::whole_tooltip;
 
 /// Where the menu opens beside its row, drawn at `row`.
 fn beside(row: Rect) -> Pos2 {
@@ -59,6 +60,9 @@ pub(super) fn menu(ctx: &egui::Context, s: &OverviewState, selected: Option<Rect
                             if resp.clicked() {
                                 picked = Some(i);
                             }
+                            if let Some(whole) = m.whole_label(i) {
+                                whole_tooltip(&resp, whole, || Some(whole.into()));
+                            }
                             if m.follow() && i == m.highlight() {
                                 resp.scroll_to_me(None);
                             }
@@ -71,3 +75,6 @@ pub(super) fn menu(ctx: &egui::Context, s: &OverviewState, selected: Option<Rect
         clicked_elsewhere: !m.fresh() && resp.response.clicked_elsewhere(),
     }
 }
+
+#[cfg(test)]
+mod tests;

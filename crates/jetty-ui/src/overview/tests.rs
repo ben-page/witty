@@ -1748,7 +1748,7 @@ fn workspace_rows_offer_end_workspace() {
         assert!(text.contains('"') && text.contains("End"), "{text}");
     }
     assert_eq!(
-        super::row_text::action_label(RowAction::EndWorkspace, &v),
+        super::row_text::action_label(RowAction::EndWorkspace, &v, &[]),
         "End Workspace"
     );
     // A terminal row does not offer it.
@@ -1891,11 +1891,20 @@ fn new_and_repo_workspace_send_their_moves() {
 fn new_and_repo_workspace_labels() {
     let v = repo_view();
     assert_eq!(
-        super::row_text::action_label(RowAction::MoveToNewWorkspace, &v),
+        super::row_text::action_label(RowAction::MoveToNewWorkspace, &v, &[]),
         "Move to New Workspace"
     );
-    assert_eq!(
-        super::row_text::action_label(RowAction::MoveToRepoWorkspace(TerminalId::from(1)), &v),
-        "Move to jetty workspace"
-    );
+    // The workspace it goes to: the repo's, under its own name, else a new one.
+    let mut own = home(2, Some("/src/jetty/.git"));
+    own.name = jetty_protocol::WireName::cut("release prep");
+    let mut taken = home(1, None);
+    taken.name = jetty_protocol::WireName::cut("jetty");
+    for (homes, label) in [
+        (vec![home(1, None)], "Move to jetty workspace"),
+        (vec![taken.clone(), own], "Move to release prep workspace"),
+        (vec![taken], "Move to a new jetty workspace"),
+    ] {
+        let to_repo = RowAction::MoveToRepoWorkspace(TerminalId::from(1));
+        assert_eq!(super::row_text::action_label(to_repo, &v, &homes), label);
+    }
 }

@@ -6,7 +6,7 @@
 use std::ops::Range;
 
 use jetty_config::RowLayout;
-use jetty_protocol::{AttentionView, OverviewView, StatusView};
+use jetty_protocol::{AttentionView, OverviewView, StatusView, TerminalId, WorkspaceSummary};
 
 use super::actions::RowAction;
 use super::card;
@@ -15,6 +15,7 @@ use super::list_state::Entry;
 use super::overlay_types::SHOW_FILTERS;
 use super::row_types::{GroupBy, Place, Row, StateFilter};
 use crate::status::marker;
+use crate::toast::{offer_label, whole_offer_label};
 
 /// A one-line row's height, in points.
 pub(super) const ROW_H: f32 = 24.0;
@@ -326,8 +327,12 @@ pub(super) fn show_labels(view: Option<&OverviewView>) -> Vec<String> {
         .collect()
 }
 
-/// A row menu entry's label.
-pub(super) fn action_label(a: RowAction, view: &OverviewView) -> String {
+/// A row menu entry's label; `homes` is the window's workspace list.
+pub(super) fn action_label(
+    a: RowAction,
+    view: &OverviewView,
+    homes: &[WorkspaceSummary],
+) -> String {
     match a {
         RowAction::Open | RowAction::OpenWorkspace => "Open".to_owned(),
         RowAction::MoveToNewWindow => "Move to New Window".to_owned(),
@@ -341,8 +346,8 @@ pub(super) fn action_label(a: RowAction, view: &OverviewView) -> String {
         }
         RowAction::MoveToNewWorkspace => "Move to New Workspace".to_owned(),
         RowAction::MoveToRepoWorkspace(term) => {
-            let name = super::actions::repo_of(view, term).map_or("repo", |c| c.repo_name.as_str());
-            crate::toast::toast_text(name).1
+            let (repo, name) = repo_and_name(view, term);
+            offer_label(repo, name, homes)
         }
         RowAction::EndWorkspace => "End Workspace".to_owned(),
         RowAction::Rename => "Rename\u{2026}".to_owned(),
@@ -354,4 +359,23 @@ pub(super) fn action_label(a: RowAction, view: &OverviewView) -> String {
         RowAction::End => "Close Terminal".to_owned(),
         RowAction::Restore => "Restore".to_owned(),
     }
+}
+
+/// [`action_label`] with the whole name, for an entry whose label cuts it.
+pub(super) fn whole_action_label(
+    a: RowAction,
+    view: &OverviewView,
+    homes: &[WorkspaceSummary],
+) -> Option<String> {
+    let RowAction::MoveToRepoWorkspace(term) = a else {
+        return None;
+    };
+    let (repo, name) = repo_and_name(view, term);
+    whole_offer_label(repo, name, homes)
+}
+
+/// The id and name of the repo terminal `term` is in.
+fn repo_and_name(view: &OverviewView, term: TerminalId) -> (&str, &str) {
+    super::actions::repo_of(view, term)
+        .map_or(("", "repo"), |c| (c.repo.as_str(), c.repo_name.as_str()))
 }

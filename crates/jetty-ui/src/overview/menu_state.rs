@@ -23,6 +23,8 @@ pub(crate) struct RowMenu {
     /// Its entries, in order, never none, with their labels.
     actions: Vec<RowAction>,
     labels: Vec<String>,
+    /// The whole labels of those whose name `labels` cuts.
+    whole: Vec<Option<String>>,
     /// The entry the keyboard is on.
     highlight: usize,
     /// Where it was asked for with the mouse; `None`: beside the row.
@@ -66,12 +68,17 @@ impl RowMenu {
         }
         let labels = actions
             .iter()
-            .map(|a| row_text::action_label(*a, view))
+            .map(|a| row_text::action_label(*a, view, homes))
+            .collect();
+        let whole = actions
+            .iter()
+            .map(|a| row_text::whole_action_label(*a, view, homes))
             .collect();
         Some(Self {
             key,
             actions,
             labels,
+            whole,
             highlight: 0,
             at,
             row_rect: None,
@@ -88,6 +95,11 @@ impl RowMenu {
     /// Its entries' labels, in order.
     pub(crate) fn labels(&self) -> &[String] {
         &self.labels
+    }
+
+    /// Entry `i`'s label with its whole name, if its label cuts it.
+    pub(super) fn whole_label(&self, i: usize) -> Option<&str> {
+        self.whole.get(i)?.as_deref()
     }
 
     /// The entry the keyboard is on.

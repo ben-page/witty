@@ -232,6 +232,39 @@ fn the_offers_button_moves_the_terminal() {
     assert!(says(&out, "Moved to docs."), "the other one stays");
 }
 
+/// The offer's button says where its terminal goes as the list is now.
+#[test]
+fn the_offer_names_the_workspace_it_goes_to() {
+    let mut app = app();
+    app.deliver(offer("jetty"));
+    assert!(says(&frames(&mut app, AREA), "Move to jetty workspace"));
+    let taken = WorkspaceSummary {
+        name: WireName::cut("jetty"),
+        ..entry(2, true)
+    };
+    app.deliver(list([taken.clone()]));
+    assert!(says(
+        &frames(&mut app, AREA),
+        "Move to a new jetty workspace"
+    ));
+    let own = |name: &str| WorkspaceSummary {
+        name: WireName::cut(name),
+        repo: WirePath::new("/src/repo/.git"),
+        ..entry(3, false)
+    };
+    for name in ["jetty-2", "release prep"] {
+        app.deliver(list([taken.clone(), own(name)]));
+        let label = format!("Move to {name} workspace");
+        assert!(says(&frames(&mut app, AREA), &label), "{label}");
+    }
+    // Offered with the list at hand.
+    app.deliver(offer("jetty"));
+    assert!(says(
+        &frames(&mut app, AREA),
+        "Move to release prep workspace"
+    ));
+}
+
 /// The texts of the toasts drawn at `now`, after the passes egui needs.
 fn drawn(app: &mut ClientApp, now: Instant) -> Vec<&'static str> {
     let mut out = FullOutput::default();
@@ -247,7 +280,8 @@ fn drawn(app: &mut ClientApp, now: Instant) -> Vec<&'static str> {
 
 /// The offer and the message, both shown at `t0`.
 fn both(app: &mut ClientApp, t0: Instant) {
-    app.toasts.offer(term(1), "jetty", t0, true);
+    app.toasts
+        .offer(term(1), "/src/repo/.git", "jetty", &[], t0, true);
     let to = WorkspaceId::from(TO);
     app.toasts
         .placed(to, "docs", PlacedView::Moved, false, &[], t0);

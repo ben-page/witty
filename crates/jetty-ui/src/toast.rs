@@ -41,11 +41,18 @@ pub struct Toast {
     shown_at: Instant,
 }
 
+/// The offer, and the repo it moves the terminal to.
+struct Offer {
+    toast: Toast,
+    repo: String,
+    repo_name: String,
+}
+
 /// The window's toasts: at most one of each kind; a newer one replaces an
 /// older one of its kind.
 #[derive(Default)]
 pub struct Toasts {
-    offer: Option<Toast>,
+    offer: Option<Offer>,
     placed: Option<Toast>,
     /// The window's list has had `placed`'s workspace. One that was never in
     /// it is not gone: the list is cut at `MAX_WORKSPACES`.
@@ -55,16 +62,28 @@ pub struct Toasts {
 }
 
 impl Toasts {
-    /// Shows an offer for `term`, now in `repo_name`, at `now`. Ignored when
-    /// auto workspace per repo is off.
-    pub fn offer(&mut self, term: TerminalId, repo_name: &str, now: Instant, auto_on: bool) {
+    /// Shows an offer for `term`, now in `repo`, called `repo_name`, at `now`.
+    /// `list` is the window's workspace list. Ignored when auto workspace per
+    /// repo is off.
+    pub fn offer(
+        &mut self,
+        term: TerminalId,
+        repo: &str,
+        repo_name: &str,
+        list: &[WorkspaceSummary],
+        now: Instant,
+        auto_on: bool,
+    ) {
         if auto_on {
-            let (text, button) = toast_text(repo_name);
-            self.offer = Some(Toast {
-                about: About::Offer(term),
-                text,
-                button,
-                shown_at: now,
+            self.offer = Some(Offer {
+                toast: Toast {
+                    about: About::Offer(term),
+                    text: toast_text(repo_name),
+                    button: offer_label(repo, repo_name, list),
+                    shown_at: now,
+                },
+                repo: repo.to_owned(),
+                repo_name: repo_name.to_owned(),
             });
         }
     }
@@ -94,14 +113,15 @@ impl Toasts {
     /// The toasts to draw at `now`, those that have not run out, oldest
     /// first.
     pub fn visible(&self, now: Instant) -> impl Iterator<Item = &Toast> {
-        let placed_first = match (&self.offer, &self.placed) {
+        let (offer, placed) = (self.offer.as_ref().map(|o| &o.toast), self.placed.as_ref());
+        let placed_first = match (offer, placed) {
             (Some(offer), Some(placed)) => placed.shown_at < offer.shown_at,
             _ => false,
         };
         let pair = if placed_first {
-            [&self.placed, &self.offer]
+            [placed, offer]
         } else {
-            [&self.offer, &self.placed]
+            [offer, placed]
         };
         pair.into_iter()
             .flatten()
@@ -130,7 +150,8 @@ impl Toasts {
         let Some(since) = self.covered.take() else {
             return;
         };
-        for t in self.offer.iter_mut().chain(&mut self.placed) {
+        let offer = self.offer.as_mut().map(|o| &mut o.toast);
+        for t in offer.into_iter().chain(&mut self.placed) {
             // One that came while they were covered has all its time.
             t.shown_at += now.saturating_duration_since(since.max(t.shown_at));
         }
@@ -138,11 +159,8 @@ impl Toasts {
 
     /// Removes the toast about `about`.
     pub fn dismiss(&mut self, about: About) {
-        for slot in [&mut self.offer, &mut self.placed] {
-            if slot.as_ref().is_some_and(|t| t.about == about) {
-                *slot = None;
-            }
-        }
+        self.offer.take_if(|o| o.toast.about == about);
+        self.placed.take_if(|t| t.about == about);
     }
 
     /// Removes the offer: auto workspace per repo is off.
@@ -152,15 +170,19 @@ impl Toasts {
 
     /// Removes the offer if its terminal is no longer `live`.
     pub fn retain_terminals(&mut self, live: impl Fn(TerminalId) -> bool) {
-        self.offer.take_if(|t| match t.about {
+        self.offer.take_if(|o| match o.toast.about {
             About::Offer(term) => !live(term),
             About::Placed(_) => false,
         });
     }
 
-    /// Takes the window's new workspace list: the message about a workspace
-    /// that was in it and is gone goes.
+    /// Takes the window's new workspace list: the offer names the workspace
+    /// its terminal goes to now, and the message about a workspace that was in
+    /// the list and is gone goes.
     pub fn workspaces_listed(&mut self, list: &[WorkspaceSummary]) {
+        if let Some(o) = &mut self.offer {
+            o.toast.button = offer_label(&o.repo, &o.repo_name, list);
+        }
         let Some(About::Placed(id)) = self.placed.as_ref().map(|t| t.about) else {
             return;
         };
@@ -172,12 +194,44 @@ impl Toasts {
     }
 }
 
-/// The offer's message and its button label for `repo_name`.
-pub fn toast_text(repo_name: &str) -> (String, String) {
-    (
-        format!("This terminal is now in {repo_name}"),
-        format!("Move to {repo_name} workspace"),
-    )
+/// The offer's message for a terminal now in repo `repo_name`.
+pub fn toast_text(repo_name: &str) -> String {
+    format!("This terminal is now in {}", short_name(repo_name).text)
+}
+
+/// What moving a terminal to the workspace of its repo `repo`, called
+/// `repo_name`, is labelled, on the offer's button and in the Overview's row
+/// menu: the workspace that has the repo in `list` (the window's workspace
+/// list), by its own name; else the new one the server makes, called a new
+/// one when another workspace has the repo's name.
+pub fn offer_label(repo: &str, repo_name: &str, list: &[WorkspaceSummary]) -> String {
+    let (new, name) = destination(repo, repo_name, list);
+    format!("Move to {new}{} workspace", short_name(name).text)
+}
+
+/// [`offer_label`] with the whole name; `None` when that one shows it whole.
+pub fn whole_offer_label(repo: &str, repo_name: &str, list: &[WorkspaceSummary]) -> Option<String> {
+    let (new, name) = destination(repo, repo_name, list);
+    short_name(name)
+        .cut
+        .then(|| format!("Move to {new}{name} workspace"))
+}
+
+/// The workspace [`offer_label`] names: what goes before its name, and the
+/// name.
+fn destination<'a>(
+    repo: &str,
+    repo_name: &'a str,
+    list: &'a [WorkspaceSummary],
+) -> (&'static str, &'a str) {
+    let has_repo = |w: &&WorkspaceSummary| w.repo.as_ref().is_some_and(|r| r.as_str() == repo);
+    if let Some(w) = list.iter().find(has_repo) {
+        ("", w.name.as_str())
+    } else if list.iter().any(|w| w.name.as_str() == repo_name) {
+        ("a new ", repo_name)
+    } else {
+        ("", repo_name)
+    }
 }
 
 /// Where a tab went: `what` happened to it, in a workspace called `name`;
@@ -194,6 +248,8 @@ fn placed_text(name: &str, what: PlacedView, elsewhere: bool) -> String {
 
 #[cfg(test)]
 mod tests {
+    use jetty_protocol::{WireName, WirePath};
+
     use super::*;
 
     fn t(n: u64) -> TerminalId {
@@ -207,7 +263,7 @@ mod tests {
 
     fn offered(term: u64, now: Instant) -> Toasts {
         let mut toasts = Toasts::default();
-        toasts.offer(t(term), "a", now, true);
+        toasts.offer(t(term), "/a", "a", &[], now, true);
         toasts
     }
 
@@ -234,7 +290,7 @@ mod tests {
         let mut toasts = offered(1, t0);
         move_to(&mut toasts, 5, t0);
         let later = t0 + Duration::from_secs(5);
-        toasts.offer(t(2), "b", later, true);
+        toasts.offer(t(2), "/b", "b", &[], later, true);
         // The other kind stays, and is the older one now.
         let five = About::Placed(WorkspaceId::from(5));
         assert_eq!(up(&toasts, later), [five, About::Offer(t(2))]);
@@ -250,7 +306,7 @@ mod tests {
     fn offer_ignored_when_auto_is_off() {
         let t0 = Instant::now();
         let mut toasts = Toasts::default();
-        toasts.offer(t(1), "a", t0, false);
+        toasts.offer(t(1), "/a", "a", &[], t0, false);
         assert_eq!(up(&toasts, t0), []);
     }
 
@@ -298,13 +354,63 @@ mod tests {
 
     #[test]
     fn toast_copy() {
+        assert_eq!(toast_text("jetty"), "This terminal is now in jetty");
+        let cut = format!("{}\u{2026}", "n".repeat(47));
         assert_eq!(
-            toast_text("jetty"),
-            (
-                "This terminal is now in jetty".to_string(),
-                "Move to jetty workspace".to_string()
-            )
+            toast_text(&"n".repeat(256)),
+            format!("This terminal is now in {cut}")
         );
+    }
+
+    /// Workspace `id`, called `name`, of repo `repo`.
+    fn ws(id: u64, name: &str, repo: Option<&str>) -> WorkspaceSummary {
+        WorkspaceSummary {
+            id: WorkspaceId::from(id),
+            name: WireName::cut(name),
+            repo: repo.and_then(WirePath::new),
+            ..WorkspaceSummary::default()
+        }
+    }
+
+    #[test]
+    fn the_offer_names_the_workspace_it_goes_to() {
+        let label = |list: &[WorkspaceSummary]| offer_label("/src/jetty/.git", "jetty", list);
+        // None has the repo, and its name is free.
+        let notes = ws(1, "notes", Some("/src/notes/.git"));
+        assert_eq!(
+            label(std::slice::from_ref(&notes)),
+            "Move to jetty workspace"
+        );
+        // One has it, under whatever name; a clone of that name is another repo.
+        let clone = ws(2, "jetty", Some("/fork/jetty/.git"));
+        let its_own = |name| ws(3, name, Some("/src/jetty/.git"));
+        for name in ["jetty-2", "release prep"] {
+            assert_eq!(
+                label(&[notes.clone(), clone.clone(), its_own(name)]),
+                format!("Move to {name} workspace")
+            );
+        }
+        // None has it, and another workspace has its name.
+        for taken in [clone, ws(2, "jetty", None)] {
+            assert_eq!(
+                label(&[notes.clone(), taken]),
+                "Move to a new jetty workspace"
+            );
+        }
+        // A long name is cut, the repo's and the workspace's.
+        let long = "n".repeat(256);
+        let cut = format!("Move to {}\u{2026} workspace", "n".repeat(47));
+        let whole = format!("Move to {long} workspace");
+        let list = [its_own(&long)];
+        for (repo_name, list) in [("jetty", list.as_slice()), (long.as_str(), &[])] {
+            let repo = "/src/jetty/.git";
+            assert_eq!(offer_label(repo, repo_name, list), cut);
+            assert_eq!(
+                whole_offer_label(repo, repo_name, list),
+                Some(whole.clone())
+            );
+        }
+        assert_eq!(whole_offer_label("/src/jetty/.git", "jetty", &[]), None);
     }
 
     #[test]

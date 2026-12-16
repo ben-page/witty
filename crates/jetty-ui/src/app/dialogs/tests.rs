@@ -562,7 +562,11 @@ fn the_repo_toast_takes_no_focus_while_a_dialog_is_open() {
     let mut app = ClientApp::for_test();
     app.settings.get_mut().workspaces.auto_per_repo = true;
     app.settle();
-    app.offer_repo_move(jetty_protocol::TerminalId::from(1), "jetty");
+    app.offer_repo_move(
+        jetty_protocol::TerminalId::from(1),
+        "/src/jetty/.git",
+        "jetty",
+    );
     assert!(toast_up(&app));
     app.deliver(consent_request("claude-code"));
     // Models chrome-less dialogs then toast; the toast stays up (8 s of
@@ -606,7 +610,7 @@ fn the_repo_toast_clears_a_bottom_menu_bar() {
     settings.tabs.position = jetty_config::TabPosition::Bottom;
     app.show(split(SplitDir::Right, term(1), term(2)));
     app.settle();
-    app.offer_repo_move(TerminalId::from(1), "jetty");
+    app.offer_repo_move(TerminalId::from(1), "/src/jetty/.git", "jetty");
     let mut out = egui::FullOutput::default();
     for t in [0.0, 0.1, 0.2] {
         out = dialog_and_toast_at(&mut app, T0 + t, Vec::new());
