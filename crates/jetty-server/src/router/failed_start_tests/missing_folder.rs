@@ -4,15 +4,15 @@
 use std::sync::Arc;
 
 use jetty_core::{Effect, Launch, SavedLayout, SplitDir, TerminalId, WindowId, WorkspaceId};
-use jetty_protocol::ServerMsg;
 use jetty_protocol::convert::session_views;
+use jetty_protocol::{AttachTo, ServerMsg};
 use jetty_pty::testing::ScriptedSpawner;
 use jetty_term::ports::{PtyError, SpawnSpec, TerminalIo, TerminalSink, TerminalSpawner};
 
 use super::restore::{assert_whole, folders, saved, workspace};
 use super::{
-    Disk, GONE, Saves, assert_every_list_saved_is, config_on, launching, open_window, reopen,
-    three_closed, told, turn,
+    Disk, GONE, Saves, assert_every_list_saved_is, attach, config_on, launching, open_window,
+    reopen, three_closed, told, turn,
 };
 use crate::router::test_support::router_of;
 use crate::router::{Router, Wake};
@@ -109,6 +109,25 @@ fn a_reopen_into_a_missing_folder_keeps_the_record() {
         assert_eq!(r.model.recently_closed(), closed);
         assert_every_list_saved_is(&saves, &mut r, &closed);
     }
+}
+
+/// A window with no workspace (the Overview) is told why as well.
+#[test]
+fn an_empty_window_is_told_why_its_reopen_failed() {
+    let closed = three_closed();
+    let (mut r, _spawner, _saves) = router_on(closed_only());
+    let inbox = attach(&mut r, 1, AttachTo::Overview);
+    let _ = told(&inbox);
+
+    reopen(&mut r, 5, None);
+
+    let told = told(&inbox);
+    let [ServerMsg::Notice { text }, list] = told.as_slice() else {
+        panic!("not a notice, then one list: {told:?}");
+    };
+    assert!(text.as_str().contains("/gone is not a folder"), "{text:?}");
+    assert_eq!(*list, ServerMsg::ClosedSessions(session_views(&closed)));
+    assert_eq!(r.model.recently_closed(), closed);
 }
 
 #[test]

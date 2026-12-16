@@ -462,7 +462,7 @@ impl Router {
                         Err(e) => {
                             self.untrack_status(id);
                             tracing::error!(terminal = id.get(), error = %e, "could not start terminal");
-                            self.connections.broadcast(&ServerMsg::notice(format!(
+                            self.connections.tell_windows(&ServerMsg::notice(format!(
                                 "Could not start a terminal: {e}"
                             )));
                             queue.extend(self.drop_unstarted(id));

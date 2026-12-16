@@ -182,14 +182,20 @@ fn record(id: u64, cwd: &str) -> SessionRecord {
 
 /// Window 1 opens on `r`; what it was sent meanwhile is dropped.
 fn open_window(r: &mut Router) -> Inbox {
+    let inbox = attach(r, 1, AttachTo::Default);
+    let _ = told(&inbox);
+    inbox
+}
+
+/// Window `w` attaches to `r` as `to` says.
+fn attach(r: &mut Router, w: u64, to: AttachTo) -> Inbox {
     let (link, inbox) = memory_link(
-        WindowId::from(1),
-        AttachTo::Default,
+        WindowId::from(w),
+        to,
         QueueBudget::default(),
         Arc::default(),
     );
     r.attach(link);
-    let _ = told(&inbox);
     inbox
 }
 
