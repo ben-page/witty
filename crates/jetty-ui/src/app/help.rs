@@ -235,11 +235,8 @@ mod tests {
         let fill = app.chrome.field;
         assert_ne!(
             fill,
-            egui::Context::default()
-                .global_style()
-                .visuals
-                .extreme_bg_color,
-            "the check tells the chrome's field from egui's default"
+            app.ctx.global_style().visuals.extreme_bg_color,
+            "the check tells the field from what egui fills a text field with"
         );
         let boxed: Vec<_> = keys
             .galley
