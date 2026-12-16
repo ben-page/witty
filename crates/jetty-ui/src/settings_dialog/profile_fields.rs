@@ -270,6 +270,11 @@ impl ProfileFields {
     /// The field for `which` of the row `id`, to draw: made from `p` on first
     /// use, and following `p` afterwards (a text with a problem is kept). Typed
     /// text goes through [`Self::edit`], never into this field directly.
+    ///
+    /// Called every frame, with the profile's text made anew each time: the
+    /// comparison with the profile is what makes a field follow a reload or a
+    /// reset. Keyed by the draft's revision instead, a field could show an old
+    /// text, to save under 1% of the page's frame.
     pub(crate) fn text(&mut self, id: RowId, which: ProfileText, p: &Profile) -> &FieldText {
         self.field(id, which, p)
     }

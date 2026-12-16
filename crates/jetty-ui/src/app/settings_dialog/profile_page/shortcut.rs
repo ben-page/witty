@@ -143,6 +143,12 @@ type SpaceKey = (u64, usize, u32, u32, u32);
 /// [`question_line`] lays it out (in a `Ui` that draws nothing and takes no
 /// space), whichever is taller. Measured once for its [`SpaceKey`]
 /// ([`measured_once`]).
+///
+/// The width is in the key as it is, so a dialog that narrows as its window
+/// is resized measures again each frame (about 1 ms, in a release build). A
+/// rounded width would not help, for a drag changes it by about a point a
+/// frame, and rounded up it could keep too little: the row would then move on
+/// a key press.
 fn reserved_h(ui: &mut Ui, width: f32, sc: &ShortcutRow<'_>, chrome: &ChromeColors) -> f32 {
     let ShortcutOwner::Profile(i) = sc.owner else {
         return message_h(ui);
