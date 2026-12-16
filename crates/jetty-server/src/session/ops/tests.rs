@@ -1,152 +1,19 @@
+use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Arc, Weak};
+use std::time::Duration;
 
-use jetty_core::{TerminalId, WindowId};
+use crossbeam_channel::unbounded;
+use jetty_core::TerminalId;
 use jetty_protocol::{Pos, ServerMsg};
-use jetty_pty::testing::{ScriptedSpawner, TerminalScript};
-use jetty_term::ports::{
-    EmulatorSettings, PtyError, SharedTerm, SpawnSpec, TerminalIo, TerminalSink, TerminalSpawner,
-};
-use jetty_term::{TermEvent, TermState};
-use parking_lot::Mutex;
 
 use super::super::test_support::*;
 use crate::client::Shown;
-use crate::damage::DamageMap;
 use crate::query::Query;
 use crate::router::RouterMsg;
-use crate::term_op::{TermAct, TermOp};
-
-/// The size every terminal here starts at.
-const SIZE: (u16, u16) = (20, 5);
+use crate::router::test_support::capture_logs;
+use crate::term_op::TermAct;
 
 const RESIZE: TermAct = TermAct::Resize { cols: 30, rows: 8 };
-
-/// Hears nothing.
-struct NoSink;
-
-impl TerminalSink for NoSink {
-    fn damaged(&self, _t: TerminalId) {}
-    fn events(&self, _t: TerminalId, _ev: Vec<TermEvent>) {}
-    fn exited(&self, _t: TerminalId, _code: Option<i32>) {}
-}
-
-/// A terminal whose `resize` first calls `on_resize`, under the terminal's lock as its caller holds it.
-struct Hooked {
-    inner: Box<dyn TerminalIo>,
-    on_resize: Box<dyn Fn() + Send + Sync>,
-}
-
-impl TerminalIo for Hooked {
-    fn shared(&self) -> &SharedTerm {
-        self.inner.shared()
-    }
-    fn write(&self, bytes: Vec<u8>) {
-        self.inner.write(bytes);
-    }
-    fn resize(&self, state: &mut TermState, cols: u16, rows: u16) -> Result<(), PtyError> {
-        (self.on_resize)();
-        self.inner.resize(state, cols, rows)
-    }
-    fn foreground_is_shell(&self) -> bool {
-        self.inner.foreground_is_shell()
-    }
-    fn foreground_pid(&self) -> Option<u32> {
-        self.inner.foreground_pid()
-    }
-    fn shell_pid(&self) -> u32 {
-        self.inner.shell_pid()
-    }
-    fn cwd(&self) -> Option<String> {
-        self.inner.cwd()
-    }
-    fn begin_pause(&self) {
-        self.inner.begin_pause();
-    }
-    fn kill(&self) {
-        self.inner.kill();
-    }
-}
-
-/// The router's copy of a terminal's handle, which a test can drop.
-type Held = Arc<Mutex<Option<Arc<dyn TerminalIo>>>>;
-
-/// A scripted terminal with 50 lines printed, as the router holds it.
-struct Terminal {
-    id: TerminalId,
-    script: TerminalScript,
-    state: SharedTerm,
-    held: Held,
-    handle: Weak<dyn TerminalIo>,
-    damage: Arc<DamageMap>,
-}
-
-impl Terminal {
-    fn new(id: u64) -> Self {
-        Self::with_hook(id, |_| Box::new(|| {}))
-    }
-
-    /// Like [`new`](Self::new), its `resize` first calling what `hook` makes of the router's copy of the handle.
-    fn with_hook(id: u64, hook: impl FnOnce(Held) -> Box<dyn Fn() + Send + Sync>) -> Self {
-        let id = TerminalId::from(id);
-        let spawner = ScriptedSpawner::new();
-        let spec = SpawnSpec {
-            shell: vec!["sh".into()],
-            cols: SIZE.0,
-            rows: SIZE.1,
-            emulator: EmulatorSettings {
-                scrollback: 100,
-                kitty_keyboard: false,
-            },
-            ..SpawnSpec::default()
-        };
-        let inner = spawner.spawn(id, spec, Arc::new(NoSink)).expect("spawned");
-        let script = spawner.terminal(id).expect("just spawned");
-        for n in 0..50 {
-            script.output(format!("line {n}\r\n").as_bytes());
-        }
-        let held = Held::default();
-        let io: Arc<dyn TerminalIo> = Arc::new(Hooked {
-            inner,
-            on_resize: hook(Arc::clone(&held)),
-        });
-        let handle = Arc::downgrade(&io);
-        *held.lock() = Some(io);
-        Self {
-            id,
-            state: script.shared(),
-            script,
-            held,
-            handle,
-            damage: Arc::default(),
-        }
-    }
-
-    /// `act` on this terminal, asked by the fixture's window.
-    fn op(&self, act: TermAct) -> TermOp {
-        self.op_on(self.id, self.state.clone(), act)
-    }
-
-    /// `act` on terminal `t` of state `state`, with this terminal's handle.
-    fn op_on(&self, t: TerminalId, state: SharedTerm, act: TermAct) -> TermOp {
-        TermOp::new(
-            t,
-            WindowId::from(1),
-            act,
-            state,
-            self.handle.clone(),
-            Arc::clone(&self.damage),
-        )
-    }
-
-    fn offset(&self) -> u32 {
-        lock(&self.state).viewport_offset()
-    }
-
-    fn size(&self) -> (u16, u16) {
-        lock(&self.state).size()
-    }
-}
 
 /// How many times a hook ran.
 fn counter() -> (Arc<AtomicUsize>, impl Fn() -> usize) {
@@ -265,33 +132,53 @@ fn a_query_waits_for_an_op_sent_before_it() {
     assert_eq!(f.queued(), 0);
 }
 
-/// Every op comes while the one before it waits for a lock, so the line is never empty. An update of another terminal
-/// is written all the same, with an op still waiting.
+/// An op is added in every op's lock wait, so no op ends with the line empty for as long as the flood lasts: two
+/// terminals in turn, the next one locked before the last is let go. An update of another terminal is written within it.
 #[test]
 fn a_flood_of_ops_leaves_room_for_a_push() {
+    /// Bounds the flood, so a session that only runs ops fails instead of going on for good.
+    const OPS: usize = 50;
+    let (ran_tx, ran) = unbounded();
+    let flooded = [1, 2].map(|id| {
+        let ran_tx = ran_tx.clone();
+        Terminal::with_hook(id, |_| {
+            Box::new(move || ran_tx.send(id).expect("the test listens"))
+        })
+    });
+    let shown = Terminal::new(3);
     let mut fixture = fixture();
-    let (first, second, shown) = (Terminal::new(1), Terminal::new(2), Terminal::new(3));
     fixture.session.show(vec![Shown {
         id: shown.id,
         state: shown.state.clone(),
     }]);
-    let (first_locked, second_locked) = (lock(&first.state), lock(&second.state));
-    fixture.hand_over_op(first.op(RESIZE));
+    let mut locked = lock(&flooded[0].state);
+    fixture.hand_over_op(flooded[0].op(RESIZE));
     let mut window = fixture.start();
-    assert!(window.out.op(second.op(RESIZE)));
-    // The first op's wait took in the second.
-    window.reached();
-    drop(first_locked);
-    let update = window.read();
-    let second_size = second_locked.size();
-    drop(second_locked);
+    let mut updates = Vec::new();
+    let mut order = Vec::new();
+    for n in 1..OPS {
+        let next = &flooded[n % 2];
+        assert!(window.out.op(next.op(RESIZE)));
+        // The session took it in, and the op before it has not run: its terminal is locked.
+        updates.extend(window.reached_past());
+        let next = lock(&next.state);
+        drop(std::mem::replace(&mut locked, next));
+        // Not locked again before that op ran, so each op waits for one lock only.
+        order.push(ran.recv_timeout(Duration::from_secs(5)));
+    }
+    drop(locked);
     assert!(
-        matches!(&update, ServerMsg::TermUpdate(u) if u.term == shown.id.into()),
-        "{update:?}"
+        matches!(&updates[..], [ServerMsg::TermUpdate(u)] if u.term == shown.id.into()),
+        "the updates written while {OPS} ops came one by one: {updates:?}"
     );
-    assert_eq!(second_size, SIZE, "the second op still waited");
+    assert!(
+        order
+            .iter()
+            .zip([1, 2].iter().cycle())
+            .all(|(got, id)| *got == Ok(*id)),
+        "{order:?}"
+    );
     window.sync();
-    assert_eq!((first.size(), second.size()), ((30, 8), (30, 8)));
     window.end();
 }
 
@@ -387,6 +274,31 @@ fn an_op_on_an_ended_terminal_is_skipped() {
     w.end();
 }
 
+/// The session hears of the exit while the op waits, and another session still holds a copy of the handle for an op of
+/// its own: the op is skipped all the same.
+#[test]
+fn an_op_whose_terminal_exits_while_it_waits_is_skipped() {
+    let (n, calls) = counter();
+    let t = Terminal::with_hook(1, |_| {
+        Box::new(move || {
+            n.fetch_add(1, Ordering::SeqCst);
+        })
+    });
+    let mut w = fixture().start();
+    let guard = lock(&t.state);
+    assert!(w.out.op(t.op(RESIZE)));
+    assert!(w.out.op(t.op(TermAct::Scroll(3))));
+    // Taken in, so the exit comes in the first op's wait.
+    w.reached();
+    w.out.forget(t.id);
+    w.reached();
+    drop(guard);
+    w.sync();
+    assert!(t.handle.upgrade().is_some(), "a copy is held");
+    assert_eq!((calls(), t.size(), t.offset()), (0, SIZE, 0));
+    w.end();
+}
+
 /// The router lets go of the terminal in the middle of the op, so the op's copy of the handle is the last. The terminal
 /// is paused with output waiting: the drop of that copy parses it, which takes the terminal's lock.
 #[test]
@@ -428,11 +340,11 @@ fn a_close_drops_the_ops_that_wait() {
     let guard = lock(&t.state);
     let latest = Arc::clone(&f.session.out.latest);
     let session = f.session;
-    let ended = std::thread::spawn(move || session.run());
+    let ended = std::thread::spawn(move || capture_logs(|| session.run()));
     let got: Vec<ServerMsg> = std::iter::from_fn(|| f.peer.read_msg().ok().flatten()).collect();
     let offset = guard.viewport_offset();
     drop(guard);
-    ended.join().expect("the session");
+    let log = ended.join().expect("the session");
     assert!(
         matches!(
             &got[..],
@@ -446,6 +358,7 @@ fn a_close_drops_the_ops_that_wait() {
         "{got:?}"
     );
     assert_eq!((offset, t.offset()), (0, 0), "no op ran");
+    assert!(log.contains("still waiting at the close ops=2"), "{log}");
     assert_eq!((latest.queued_msgs(), latest.queued_bytes()), (0, 0));
 }
 

@@ -17,7 +17,10 @@
 //! other inputs (see `queries`). It writes each `Synced` once the queries and
 //! ops handed over before its `Sync` are done (see `line`). A close drops the
 //! ops still waiting and answers every query and `Sync` still waiting, in
-//! order (a query empty), before the last message.
+//! order (a query empty), before the last message. So a scroll or resize that
+//! still waits when its window closes is lost: a terminal that lives on
+//! detached keeps its old size and place until a window shows it again, which
+//! sends its own size.
 //!
 //! A panic in one terminal's snapshot or encode is contained (standards §2):
 //! the push skips that terminal and sends the others, the session never
@@ -459,7 +462,9 @@ enum Deferred {
 /// feeding a large batch must not delay workspace views or replies.
 /// Visibility changes and terminal exits are queued in `deferred` for after
 /// the current push, op or query step, and queries (answering any they
-/// supersede), ops and `Sync`s join `line`.
+/// supersede), ops and `Sync`s join `line`. The line hears of an exit at once
+/// too: the op or query this wait is for may be the exited terminal's, and
+/// neither runs on it.
 /// With `for_query`, the wait is for that query's step: `None` once a newer
 /// search superseded it.
 fn lock_responsive<'a>(
@@ -485,7 +490,10 @@ fn lock_responsive<'a>(
                     out.latest.uncount_show(list.len());
                     deferred.push(Deferred::Show(list));
                 }
-                Outgoing::Forget(t) => deferred.push(Deferred::Forget(t)),
+                Outgoing::Forget(t) => {
+                    line.forget(t);
+                    deferred.push(Deferred::Forget(t));
+                }
                 Outgoing::Close(m) => return Err(closing(stream, line, &out.latest, &m)),
                 Outgoing::Query(q) => line.add_query(q, stream, &out.latest)?,
                 Outgoing::Op(op) => line.add_op(op),

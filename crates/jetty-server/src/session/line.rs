@@ -162,6 +162,12 @@ impl Line {
     /// window's queue budget, which goes away with the connection, so the
     /// count can affect nothing.
     pub(super) fn close(&mut self, stream: &mut SharedStream, latest: &Latest) -> io::Result<()> {
+        if !self.ops.is_empty() {
+            tracing::debug!(
+                ops = self.ops.len(),
+                "dropped the scrolls and resizes still waiting at the close"
+            );
+        }
         for _ in self.ops.drain(..) {
             latest.uncount_op();
         }

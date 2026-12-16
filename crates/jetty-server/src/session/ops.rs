@@ -53,7 +53,8 @@ impl Session {
             return Ok(());
         };
         let (t, what) = (op.term(), op.what());
-        // Taken under the lock, so an op whose terminal ended while it waited is skipped.
+        // Taken under the lock, so an op whose terminal ended while it waited is skipped. The session may hear of the
+        // exit in that wait, too: the op has no handle then, though another session may hold a copy.
         let handle = if self.panicked.contains(&t) {
             None
         } else {

@@ -33,7 +33,7 @@ impl Session {
     /// test may pass another, so a panic in it can be tested).
     /// The terminal's lock is awaited as for a push, writing the
     /// router's messages meanwhile; a query superseded while it waits is not
-    /// stepped. Nothing while an op handed over before the query waits: it
+    /// stepped, and one whose terminal exits meanwhile is answered empty. Nothing while an op handed over before the query waits: it
     /// runs first, in the next pass.
     pub(super) fn query_step_with(
         &mut self,
@@ -73,6 +73,11 @@ impl Session {
         let Some((_, q)) = self.line.next_query() else {
             return Ok(());
         };
+        if q.state().is_none() {
+            // Its terminal exited while it waited.
+            drop(guard);
+            return self.answer_next(None);
+        }
         // Contained so one terminal's bug does not end this window's session.
         // What a panic leaves is safe to touch: the terminal's lock is a
         // `parking_lot` mutex, which unlocks on unwind and does not poison; a

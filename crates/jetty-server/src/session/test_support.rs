@@ -1,6 +1,6 @@
 //! What the session's unit tests share: a session on one end of a socket, and terminals to ask it about.
 
-use std::sync::Arc;
+use std::sync::{Arc, Weak};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
@@ -8,16 +8,21 @@ use crossbeam_channel::{Receiver, Sender, bounded, unbounded};
 use jetty_core::{TerminalId, WindowId};
 use jetty_platform::{Stream, accept, connect_at, listen_at, set_read_timeout};
 use jetty_protocol::{FrameReader, Pos, SearchFrom, SearchQuery, ServerMsg};
-use jetty_term::ports::{SharedTerm, TermGuard};
-use jetty_term::{EventBatch, TermState};
+use jetty_pty::testing::{ScriptedSpawner, TerminalScript};
+use jetty_term::ports::{
+    EmulatorSettings, PtyError, SharedTerm, SpawnSpec, TermGuard, TerminalIo, TerminalSink,
+    TerminalSpawner,
+};
+use jetty_term::{EventBatch, TermEvent, TermState};
+use parking_lot::Mutex;
 
 use super::Session;
 use crate::client::{Control, Latest, Outbox, Outgoing, QueueBudget, SharedStream, outbox};
-use crate::damage::ClientDamage;
+use crate::damage::{ClientDamage, DamageMap};
 use crate::latency::KeyStamps;
 use crate::query::{Ask, Query};
 use crate::router::RouterMsg;
-use crate::term_op::TermOp;
+use crate::term_op::{TermAct, TermOp};
 
 fn read(peer: &mut FrameReader<Stream>) -> ServerMsg {
     match peer.read_msg::<ServerMsg>() {
@@ -208,9 +213,15 @@ impl Running {
     /// not an op waits for its terminal: a notice sent now is the next
     /// message. Fails if another message comes before it.
     pub(super) fn reached(&mut self) {
+        assert_eq!(self.reached_past(), []);
+    }
+
+    /// Like [`reached`](Self::reached), returning the messages that came
+    /// before the notice.
+    pub(super) fn reached_past(&mut self) -> Vec<ServerMsg> {
         let mark = ServerMsg::notice("reached");
         assert!(self.out.msg(mark.clone()));
-        assert_eq!(self.read(), mark);
+        std::iter::from_fn(|| Some(self.read()).filter(|m| *m != mark)).collect()
     }
 
     /// Waits until everything handed over before is done. Fails if another
@@ -227,5 +238,137 @@ impl Running {
         assert_eq!(self.latest.queued_bytes(), 0, "bytes drift");
         drop(self.out);
         self.thread.join().expect("the session");
+    }
+}
+
+/// The size a [`Terminal`] starts at.
+pub(super) const SIZE: (u16, u16) = (20, 5);
+
+/// Hears nothing.
+struct NoSink;
+
+impl TerminalSink for NoSink {
+    fn damaged(&self, _t: TerminalId) {}
+    fn events(&self, _t: TerminalId, _ev: Vec<TermEvent>) {}
+    fn exited(&self, _t: TerminalId, _code: Option<i32>) {}
+}
+
+/// A terminal whose `resize` first calls `on_resize`, under the terminal's lock as its caller holds it.
+struct Hooked {
+    inner: Box<dyn TerminalIo>,
+    on_resize: Box<dyn Fn() + Send + Sync>,
+}
+
+impl TerminalIo for Hooked {
+    fn shared(&self) -> &SharedTerm {
+        self.inner.shared()
+    }
+    fn write(&self, bytes: Vec<u8>) {
+        self.inner.write(bytes);
+    }
+    fn resize(&self, state: &mut TermState, cols: u16, rows: u16) -> Result<(), PtyError> {
+        (self.on_resize)();
+        self.inner.resize(state, cols, rows)
+    }
+    fn foreground_is_shell(&self) -> bool {
+        self.inner.foreground_is_shell()
+    }
+    fn foreground_pid(&self) -> Option<u32> {
+        self.inner.foreground_pid()
+    }
+    fn shell_pid(&self) -> u32 {
+        self.inner.shell_pid()
+    }
+    fn cwd(&self) -> Option<String> {
+        self.inner.cwd()
+    }
+    fn begin_pause(&self) {
+        self.inner.begin_pause();
+    }
+    fn kill(&self) {
+        self.inner.kill();
+    }
+}
+
+/// The router's copy of a terminal's handle, which a test can drop.
+pub(super) type Held = Arc<Mutex<Option<Arc<dyn TerminalIo>>>>;
+
+/// A scripted terminal with 50 lines printed, as the router holds it.
+pub(super) struct Terminal {
+    pub(super) id: TerminalId,
+    pub(super) script: TerminalScript,
+    pub(super) state: SharedTerm,
+    pub(super) held: Held,
+    pub(super) handle: Weak<dyn TerminalIo>,
+    pub(super) damage: Arc<DamageMap>,
+}
+
+impl Terminal {
+    pub(super) fn new(id: u64) -> Self {
+        Self::with_hook(id, |_| Box::new(|| {}))
+    }
+
+    /// Like [`new`](Self::new), its `resize` first calling what `hook` makes of the router's copy of the handle.
+    pub(super) fn with_hook(
+        id: u64,
+        hook: impl FnOnce(Held) -> Box<dyn Fn() + Send + Sync>,
+    ) -> Self {
+        let id = TerminalId::from(id);
+        let spawner = ScriptedSpawner::new();
+        let spec = SpawnSpec {
+            shell: vec!["sh".into()],
+            cols: SIZE.0,
+            rows: SIZE.1,
+            emulator: EmulatorSettings {
+                scrollback: 100,
+                kitty_keyboard: false,
+            },
+            ..SpawnSpec::default()
+        };
+        let inner = spawner.spawn(id, spec, Arc::new(NoSink)).expect("spawned");
+        let script = spawner.terminal(id).expect("just spawned");
+        for n in 0..50 {
+            script.output(format!("line {n}\r\n").as_bytes());
+        }
+        let held = Held::default();
+        let io: Arc<dyn TerminalIo> = Arc::new(Hooked {
+            inner,
+            on_resize: hook(Arc::clone(&held)),
+        });
+        let handle = Arc::downgrade(&io);
+        *held.lock() = Some(io);
+        Self {
+            id,
+            state: script.shared(),
+            script,
+            held,
+            handle,
+            damage: Arc::default(),
+        }
+    }
+
+    /// `act` on this terminal, asked by the fixture's window.
+    pub(super) fn op(&self, act: TermAct) -> TermOp {
+        self.op_on(self.id, self.state.clone(), act)
+    }
+
+    /// `act` on terminal `t` of state `state`, with this terminal's handle.
+    pub(super) fn op_on(&self, t: TerminalId, state: SharedTerm, act: TermAct) -> TermOp {
+        TermOp::new(
+            t,
+            WindowId::from(1),
+            act,
+            state,
+            self.handle.clone(),
+            Arc::clone(&self.damage),
+        )
+    }
+
+    pub(super) fn offset(&self) -> u32 {
+        lock(&self.state).viewport_offset()
+    }
+
+    pub(super) fn size(&self) -> (u16, u16) {
+        lock(&self.state).size()
     }
 }
