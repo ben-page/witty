@@ -557,6 +557,17 @@ fn cwd_follows_the_shell_without_osc7() {
     assert_eq!(h.io.cwd(), None, "no folder once the shell is gone");
 }
 
+#[test]
+fn cwd_is_canonical_is_false_once_the_program_ended() {
+    let h = start(&["sh"]);
+    assert!(h.io.cwd_is_canonical());
+    h.io.kill();
+    h.exited
+        .recv_timeout(Duration::from_secs(5))
+        .expect("exited");
+    assert!(!h.io.cwd_is_canonical());
+}
+
 fn spec_in(shell: &[&str], cwd: Option<String>) -> SpawnSpec {
     SpawnSpec {
         shell: shell.iter().map(|s| (*s).to_string()).collect(),

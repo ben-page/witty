@@ -232,9 +232,14 @@ fn the_working_folder_and_foreground_are_what_the_script_says() {
     assert!(!h.io.foreground_is_shell());
     script.set_cwd(Some("/somewhere".into()));
     assert_eq!(h.io.cwd().as_deref(), Some("/somewhere"));
+    assert!(h.io.cwd_is_canonical());
+    script.set_cwd_canonical(false);
+    assert!(!h.io.cwd_is_canonical());
+    script.set_cwd_canonical(true);
     // Once the terminal has ended the OS says nothing, as for a PTY terminal.
     script.exit(Some(0));
     assert_eq!((h.io.cwd(), h.io.foreground_pid()), (None, None));
+    assert!(!h.io.cwd_is_canonical());
 }
 
 /// A scripted terminal has no PTY or process of its own: the keeper holds nothing for it.

@@ -79,6 +79,9 @@ impl TerminalIo for PanickingIo {
     fn cwd(&self) -> Option<String> {
         self.inner.cwd()
     }
+    fn cwd_is_canonical(&self) -> bool {
+        self.inner.cwd_is_canonical()
+    }
     fn kill(&self) {
         self.inner.kill();
     }

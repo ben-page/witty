@@ -50,6 +50,8 @@ struct Inner {
     kills: AtomicUsize,
     shell_pid: u32,
     cwd: Mutex<Option<String>>,
+    /// What [`TerminalIo::cwd_is_canonical`] says until the end ([`TerminalScript::set_cwd_canonical`]).
+    cwd_canonical: AtomicBool,
     /// How many times [`TerminalIo::cwd`] was called.
     cwd_reads: AtomicUsize,
     foreground: Mutex<Option<u32>>,
@@ -118,6 +120,7 @@ impl TerminalScript {
             kills: AtomicUsize::new(0),
             shell_pid,
             cwd: Mutex::new(spec.cwd.clone()),
+            cwd_canonical: AtomicBool::new(true),
             cwd_reads: AtomicUsize::new(0),
             foreground: Mutex::new(Some(shell_pid)),
             pause_calls: Mutex::new(Vec::new()),
@@ -294,6 +297,11 @@ impl TerminalScript {
         *self.0.cwd.lock() = cwd;
     }
 
+    /// Whether [`TerminalIo::cwd_is_canonical`] says so from now on (at first, it does), until the terminal ends.
+    pub fn set_cwd_canonical(&self, canonical: bool) {
+        self.0.cwd_canonical.store(canonical, Ordering::Release);
+    }
+
     /// How many times [`TerminalIo::cwd`] was called (a PTY terminal's call reads `/proc`).
     pub fn cwd_reads(&self) -> usize {
         self.0.cwd_reads.load(Ordering::SeqCst)
@@ -409,6 +417,10 @@ impl TerminalIo for ScriptedTerminal {
             return None;
         }
         self.0.0.cwd.lock().clone()
+    }
+
+    fn cwd_is_canonical(&self) -> bool {
+        !self.0.0.ended.load(Ordering::Acquire) && self.0.0.cwd_canonical.load(Ordering::Acquire)
     }
 
     /// While the script [stalls](TerminalScript::stall_input) the input, whether anything waits in the writer's

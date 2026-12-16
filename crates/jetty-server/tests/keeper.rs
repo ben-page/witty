@@ -126,6 +126,9 @@ impl TerminalIo for KillLoggingIo {
     fn cwd(&self) -> Option<String> {
         self.inner.cwd()
     }
+    fn cwd_is_canonical(&self) -> bool {
+        self.inner.cwd_is_canonical()
+    }
     fn kill(&self) {
         self.log.push(Call::Kill(self.id));
         self.inner.kill();

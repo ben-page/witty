@@ -190,6 +190,12 @@ pub trait TerminalIo: Send + Sync {
     /// process has exited, the OS does not say, or the path is not UTF-8.
     /// Cheap (one system call); does not block on the terminal.
     fn cwd(&self) -> Option<String>;
+    /// Whether the path [`cwd`](Self::cwd) gives, read in this process, names that same folder with no symlink on the
+    /// way. False when that is not known, as once the process has exited. Cheap; does not block. The default is
+    /// `false`.
+    fn cwd_is_canonical(&self) -> bool {
+        false
+    }
     /// Asks the terminal's reader to stop once it has parsed the batch in flight, and returns at once: from the
     /// park on, nothing reads the PTY, and what the program writes waits in the kernel's PTY buffer until
     /// [`resume`](Self::resume). Input is still written. [`await_pause`](Self::await_pause) waits for the park, so a

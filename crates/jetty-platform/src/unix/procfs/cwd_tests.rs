@@ -5,7 +5,7 @@ use std::path::Path;
 
 use rustix::fs::StatxFlags;
 
-use super::{has_links, proc_cwd};
+use super::{has_links, proc_cwd, shares_mounts};
 
 #[test]
 fn proc_cwd_of_self() {
@@ -103,4 +103,12 @@ fn only_a_link_count_the_kernel_filled_in_shows_a_live_folder() {
     assert!(has_links(filled, 1));
     assert!(!has_links(filled, 0));
     assert!(!has_links(StatxFlags::TYPE.bits(), 1));
+}
+
+#[test]
+fn shares_mounts_is_true_for_a_child_and_false_for_no_process() {
+    let child = Sleeper::in_dir(Path::new("/"));
+    assert!(shares_mounts(std::process::id()));
+    assert!(shares_mounts(child.pid()));
+    assert!(!shares_mounts(u32::MAX));
 }

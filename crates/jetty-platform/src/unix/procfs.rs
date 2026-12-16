@@ -74,6 +74,16 @@ fn has_links(mask: u32, nlink: u32) -> bool {
     StatxFlags::from_bits_retain(mask).contains(StatxFlags::NLINK) && nlink != 0
 }
 
+/// Whether process `pid` is in this process's mount namespace, so that a path names the same file in both. False when
+/// either namespace cannot be read: the process is gone or has ended, or belongs to another user. Reads two links of
+/// `/proc`; touches no mount.
+#[must_use]
+pub fn shares_mounts(pid: u32) -> bool {
+    let namespace =
+        |process: &str| rustix::fs::readlink(format!("/proc/{process}/ns/mnt"), Vec::new()).ok();
+    namespace(&pid.to_string()).is_some_and(|theirs| namespace("self") == Some(theirs))
+}
+
 /// The name of process `pid` (`/proc/<pid>/comm`: the executable's file
 /// name, cut to 15 bytes by the kernel, unless the process renamed itself).
 /// `None` if the process is gone or the name is unreadable.

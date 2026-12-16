@@ -167,7 +167,7 @@ pub use unix::process::{
 };
 #[cfg(all(unix, target_os = "linux"))]
 pub use unix::procfs::{
-    MAX_GROUP_MEMBERS, ProcFs, ProcIdentity, proc_cwd, proc_identity, process_name,
+    MAX_GROUP_MEMBERS, ProcFs, ProcIdentity, proc_cwd, proc_identity, process_name, shares_mounts,
 };
 #[cfg(all(unix, target_os = "linux", feature = "pty"))]
 pub use unix::pty::{Waker, Writable, poll_writable_or_woken};

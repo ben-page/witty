@@ -47,7 +47,8 @@ use crossbeam_channel::{Receiver, Sender, unbounded};
 use jetty_core::TerminalId;
 use jetty_platform::{
     ProcessHandle, Signal, Waker, Writable, dup_master_fd, poll_writable_or_woken, proc_cwd,
-    pty_foreground_group, set_nonblocking, set_pty_size, wait_readable, wait_readable_or_exit,
+    pty_foreground_group, set_nonblocking, set_pty_size, shares_mounts, wait_readable,
+    wait_readable_or_exit,
 };
 use jetty_term::TermState;
 use jetty_term::ports::{
@@ -435,6 +436,12 @@ impl TerminalIo for TerminalHandle {
             return None;
         }
         proc_cwd(self.child_pid)
+    }
+
+    fn cwd_is_canonical(&self) -> bool {
+        // The kernel writes the path with every symlink followed, as the child's mounts have it. Once the child has
+        // exited its pid may name another process.
+        !self.pidfd.has_exited() && shares_mounts(self.child_pid)
     }
 
     fn begin_pause(&self) {
