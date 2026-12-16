@@ -243,9 +243,10 @@ impl Router {
 
     /// The single place command events land. Every event feeds `t`'s status
     /// (trusted or not: a status only labels, it never runs anything), which
-    /// the caller publishes (true when it changed); a prompt asks for the
-    /// terminal's context again (a command may have switched branches) and
-    /// readies a pending re-run, at once.
+    /// the caller publishes (true when it changed); a prompt follows the
+    /// terminal's folder or asks for its context again
+    /// ([`follow_prompt`](Self::follow_prompt): a command may have changed
+    /// folder or switched branches) and readies a pending re-run, at once.
     pub(super) fn on_command_event(&mut self, t: TerminalId, ev: &CommandEvent) -> bool {
         let changed = self
             .status

@@ -198,7 +198,7 @@ impl Router {
     pub(super) fn poll_busy_all(&mut self) {
         for w in self.connections.window_ids() {
             self.poll_busy(w);
-            // One `/proc` read per terminal not reporting OSC 7, per poll.
+            // One look (see `observe_unshown_cwds`) per terminal not reporting OSC 7, per poll.
             let terms = self.connections.terms_of(w);
             self.observe_cwds(&terms);
             if self.titles_changed(w)

@@ -35,11 +35,10 @@ impl ContextSink for ContextToRouter {
 }
 
 impl Router {
-    /// Called every busy poll; every fourth call
-    /// (`StatusTracker::unshown_due`) observes the `/proc` folder of each
-    /// live terminal that no window shows and whose shell reports none (one
-    /// readlink each), so a detached terminal keeps its context. Shown
-    /// terminals are observed by the busy poll itself.
+    /// Called every busy poll; every fourth call (`StatusTracker::unshown_due`) looks at the folder of each live
+    /// terminal that no window shows and whose shell reports none, so a detached terminal keeps its context. A look is
+    /// at most three link reads in `/proc`: the folder, and the two mount namespaces compared. Shown terminals are
+    /// looked at by the busy poll itself.
     pub(super) fn observe_unshown_cwds(&mut self) {
         if !self.status.unshown_due() {
             return;
@@ -53,8 +52,9 @@ impl Router {
     }
 
     /// Terminal `t`'s shell is at a prompt: the command before it may have changed the folder, which is then asked
-    /// about, or the branch, which a refresh finds. With a program in front it is only refreshed: the shell behind it
-    /// cannot have moved.
+    /// about, or the branch, which a refresh finds. With a program in front it is only refreshed. The shell behind that
+    /// program has usually not moved. With type-ahead it can have: the prompt after a `cd` is handled when the next
+    /// program is already in front. The poll then finds the folder of a shell that reports none.
     pub(super) fn follow_prompt(&mut self, t: TerminalId) {
         let shell = self
             .terminals
@@ -79,20 +79,16 @@ impl Router {
         true
     }
 
-    /// An answer from the context service. One for a folder its terminal has
-    /// left since is dropped ([`ContextLookups::answered`]). A terminal's changed context is
-    /// stored, and the workspace holding it gets a new view (if a window
-    /// shows it) and a new Overview, both paced as the terminal's output is:
-    /// every terminal's context answer is treated as caused by output, since
-    /// most lookups are asked for by its output (a folder change, OSC 7, a
-    /// prompt), though some come from a terminal's start, the poll or a
-    /// detach. A first context or a change of repo may make that workspace
-    /// adopt the repo (when the terminal is its only one), and a move into
-    /// another repo is offered to the window showing the terminal (when it
-    /// can move out) ([`maybe_adopt`](Self::maybe_adopt),
+    /// An answer from the context service. One for a folder its terminal has left since is dropped
+    /// ([`ContextLookups::answered`]). A terminal's changed context is stored, and the workspace holding it gets a new
+    /// view (if a window shows it) and a new Overview, both paced as the terminal's output is: every terminal's context
+    /// answer is treated as caused by output, since most lookups are asked for by its output (a folder change, OSC 7, a
+    /// prompt), though some come from a terminal's start, the poll or a detach. A first context or a change of repo may
+    /// make that workspace adopt the repo (when the terminal is its only one), and a move into another repo is offered
+    /// to the window showing the terminal (when it can move out) ([`maybe_adopt`](Self::maybe_adopt),
     /// [`offer_repo`](Self::offer_repo)).
-    /// A probe's answer places the tab waiting for it. Answers for closed
-    /// terminals and placed tabs change nothing.
+    ///
+    /// A probe's answer places the tab waiting for it. Answers for closed terminals and placed tabs change nothing.
     pub(super) fn on_context(&mut self, answer: ContextAnswer) {
         let ContextAnswer { key, folder, ctx } = answer;
         match key {

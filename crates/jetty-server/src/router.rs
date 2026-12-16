@@ -466,7 +466,7 @@ impl Router {
                             // Saved in this turn: a crash right after finds it in its place, not in "Recovered".
                             self.layouts.changed_now(self.now.at);
                             self.follow_folder(id);
-                            self.agent_terminal_started(id);
+                            self.agent_terminal_started(id, cwd);
                         }
                         Err(e) => {
                             self.untrack_status(id);
@@ -489,7 +489,9 @@ impl Router {
                             // As for a terminal started.
                             self.layouts.changed_now(self.now.at);
                             self.follow_folder(id);
-                            self.agent_terminal_started(id);
+                            let info = self.model.terminal(id);
+                            let cwd = info.and_then(|i| i.cwd.path()).map(str::to_owned);
+                            self.agent_terminal_started(id, cwd);
                         }
                         Err(e) => {
                             self.untrack_status(id);

@@ -5,18 +5,20 @@ use std::sync::Arc;
 
 use jetty_agents::{AgentCmd, AgentService};
 use jetty_core::{
-    AdapterId, Branch, ContextAnswer, ContextFolder, ContextKey, GitContext, LaunchPlan,
+    AdapterId, Branch, ContextAnswer, ContextFolder, ContextKey, GitContext, Launch, LaunchPlan,
     LaunchRequest, LayoutStore, RepoId, SavedLayout, SavedPane, SavedTerminal, StoreError,
     TerminalContext, TerminalId, WindowId,
 };
 use jetty_protocol::{
     AttachTo, ClientMsg, ClientPrefs, LaunchCwd, LaunchSpec, ServerMsg, SplitDir, WirePath,
 };
+use jetty_pty::testing::ScriptedSpawner;
+use jetty_term::ports::{PtyError, SpawnSpec, TerminalIo, TerminalSink, TerminalSpawner};
 
 use crate::router::RouterMsg;
 use crate::router::restore::cap_tests::{chain, workspace};
 use crate::router::test_support::{
-    ContextCalls, RouterHarness, config, orphan_keeper, recording_context,
+    ContextCalls, RouterHarness, config, orphan_keeper, recording_context, router_of,
 };
 
 /// The window every test drives.
@@ -274,8 +276,8 @@ impl AgentService for Told {
     }
 }
 
-/// A terminal taken over from the keeper: one read and one question, and the agent host is told the folder it found
-/// (here the saved one: the OS gives none).
+/// A terminal taken over from the keeper: one read and one question, and the agent host is told the folder the model
+/// has (here the saved one: the OS gives none).
 #[test]
 fn a_terminal_taken_over_is_asked_about_once() {
     let mut cfg = config();
@@ -293,4 +295,40 @@ fn a_terminal_taken_over_is_asked_about_once() {
     assert_eq!(calls.locates(t), [given("/p")]);
     assert_eq!(h.terminal(t).cwd_reads(), 1);
     assert_eq!(*told.0.lock(), [Some("/p".to_owned())]);
+}
+
+/// Starts scripted terminals whose shell the OS finds in `/os`, wherever they were asked to start.
+struct StartsInOs(Arc<ScriptedSpawner>);
+
+impl TerminalSpawner for StartsInOs {
+    fn spawn(
+        &self,
+        id: TerminalId,
+        spec: SpawnSpec,
+        sink: Arc<dyn TerminalSink>,
+    ) -> Result<Box<dyn TerminalIo>, PtyError> {
+        let io = self.0.spawn(id, spec, sink)?;
+        let script = self.0.terminal(id).expect("just started");
+        script.set_cwd(Some("/os".to_owned()));
+        Ok(io)
+    }
+}
+
+/// The agent host is told the folder a terminal was asked to start in, not the one the OS gives: none for a default
+/// start, so an agent's monitor does not take the home folder for the agent's.
+#[test]
+fn the_agent_host_is_told_the_folder_asked_for() {
+    for asked in [None, Some("/p".to_owned())] {
+        let told = Arc::new(Told::default());
+        let mut cfg = config();
+        cfg.agents = Arc::clone(&told) as Arc<dyn AgentService>;
+        cfg.spawner = Arc::new(StartsInOs(ScriptedSpawner::new()));
+        let mut r = router_of(cfg);
+        let (_, fx) = r
+            .model
+            .attach_window_with(WindowId::from(W), asked.clone(), Launch::default())
+            .expect("a new workspace");
+        r.apply(fx);
+        assert_eq!(*told.0.lock(), [asked]);
+    }
 }

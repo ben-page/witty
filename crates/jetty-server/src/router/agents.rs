@@ -103,13 +103,13 @@ impl Router {
         }
     }
 
-    /// Terminal `t` started or was taken over: the host is told, with its
-    /// folder as the model has it and the adapter its launch named
-    /// (`TerminalInfo.agent`, if any).
-    pub(super) fn agent_terminal_started(&mut self, t: TerminalId) {
-        let info = self.model.terminal(t);
-        let cwd = info.and_then(|i| i.cwd.path()).map(str::to_owned);
-        let profile_adapter = info.and_then(|i| i.agent.clone());
+    /// Terminal `t` started or was taken over: the host is told, with the
+    /// adapter its launch named (`TerminalInfo.agent`, if any). `cwd` is the
+    /// folder it was asked to start in (`None` for a default start, never the
+    /// home folder it then starts in: a monitor would take that for the
+    /// agent's), or the one the model has for a terminal taken over.
+    pub(super) fn agent_terminal_started(&mut self, t: TerminalId, cwd: Option<String>) {
+        let profile_adapter = self.model.terminal(t).and_then(|i| i.agent.clone());
         self.agents.started(t, cwd, profile_adapter);
     }
 
