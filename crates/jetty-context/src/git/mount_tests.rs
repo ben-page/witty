@@ -104,6 +104,8 @@ fn a_dead_mount_behind_symlinks_costs_one_deadline() {
     let guard = dirs.guard();
     let mut p = provider_on(guard.clone());
     let gate = p.stall_probes_under(&dirs.at("target"));
+    // A path through the link hangs too, as it would on the dead mount: it must not be tried.
+    let link = p.stall_probes_under(&dirs.at("link"));
 
     let first = resolved(&dirs.at("link/p1"), &dirs.at("target/p1"));
     assert!(p.resolve(&first).is_err(), "a stuck folder is unknown");
@@ -120,7 +122,7 @@ fn a_dead_mount_behind_symlinks_costs_one_deadline() {
         .run(&dirs.at("here/r"), || ())
         .expect("a path on `/` answers");
 
-    drop(gate);
+    drop((gate, link));
     assert!(p.settle_probes(WAIT), "the stuck call ended");
 }
 
