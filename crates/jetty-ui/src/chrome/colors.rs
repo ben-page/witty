@@ -9,7 +9,7 @@
 use egui::Color32;
 use jetty_config::{ColorScheme, Rgb};
 
-use self::inks::{egui_visuals, hint_fills, scope_colors};
+use self::inks::{hint_fills, scope_colors};
 use super::contrast::{MIN_CONTRAST, color32, dim_text, ensure_contrast, mix, outread, rgb};
 use super::oklab::lightness;
 use super::roles::{self, MIN_SURFACE_GAP, Role};
@@ -463,11 +463,12 @@ pub fn chrome_colors(scheme: &ColorScheme) -> ChromeColors {
 
 /// The link colours the grid draws: `(hover, armed)`. A hovered link's underline takes the quiet
 /// `dim` text colour; an armed link's text and underline take the accent egui's visuals give selected
-/// text (light blue on a dark chrome, dark blue on a light one).
+/// text (light blue on a dark chrome, dark blue on a light one), moved where it would not read on
+/// `terminal`, the scheme's background. That is not always `field`, which moves off it on a mid
+/// tone. Worked out once per scheme change, when the window gives them to the renderer.
 #[must_use]
-pub fn link_colors(colors: &ChromeColors) -> (Rgb, Rgb) {
-    let accent = egui_visuals(colors.dark).selection.stroke.color;
-    (rgb(colors.dim), rgb(accent))
+pub fn link_colors(colors: &ChromeColors, terminal: Rgb) -> (Rgb, Rgb) {
+    (rgb(colors.dim), inks::armed_link(terminal, colors.dark))
 }
 
 #[cfg(test)]

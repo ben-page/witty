@@ -86,7 +86,7 @@ impl ClientApp {
             move || monospace.answer(),
         );
         shared.set_cursor_style(s.cursor.style);
-        let (link_hover, link_armed) = chrome::link_colors(&chrome);
+        let (link_hover, link_armed) = chrome::link_colors(&chrome, s.colors.background);
         shared.set_link_colors(link_hover, link_armed);
         // Asked once, as the window opens: a display with no compositor would show an alpha
         // surface as black, so the window then draws opaque.

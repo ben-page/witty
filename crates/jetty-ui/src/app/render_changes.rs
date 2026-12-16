@@ -77,8 +77,9 @@ impl ClientApp {
             return;
         };
         if changes.colors {
-            res.shared.set_colors(&self.settings.get().colors);
-            let (hover, armed) = crate::chrome::link_colors(&self.chrome);
+            let colors = &self.settings.get().colors;
+            res.shared.set_colors(colors);
+            let (hover, armed) = crate::chrome::link_colors(&self.chrome, colors.background);
             res.shared.set_link_colors(hover, armed);
         }
         if changes.emoji {

@@ -8,6 +8,7 @@ use std::sync::LazyLock;
 use super::super::contrast::{contrast, contrast32, outread};
 use super::super::oklab::lightness;
 use super::super::roles::{MIN_EDGE_GAP, MIN_SURFACE_GAP, QUIET_EDGE_GAP};
+use super::inks::egui_visuals;
 use super::*;
 use crate::scrollbar::TRACK_ALPHA;
 use jetty_config::{SCHEME_NAMES, scheme};

@@ -74,8 +74,10 @@ colours that look equally strong on dark and light schemes and across hues (prod
   - the accent (primary buttons, a switch that is on, the selected segment in the settings dialog and the Overview's
     Group by): the scheme's blue, moved until its text reads and it stands off its surface;
   - fixed colours, worked out in `chrome/colors/inks.rs`: the settings scope pill's amber fill and the hint badges' and
-    pill's blue tints, mixed into their surface in sRGB; the amber on the scope pill, status words, warnings, errors and
-    links, moved until they read (status and repo marks are shapes and keep their own colours);
+    pill's blue tints, mixed into their surface in sRGB; the amber on the scope pill, status words, warnings, errors,
+    links in dialogs and an armed link in the terminal (its text and underline), moved until they read (status and repo
+    marks are shapes and keep their own colours). The armed link is held to the terminal's background, not to a colour a
+    program gave the cells under it;
   - the highlight (a highlighted row, selected text): egui's selection pair, unchanged on every bundled scheme, its fill
     moved where it would come within the surface gap of a pop-up, a menu, a field or the menu bar (not of the bar shade,
     from which crisp-light's is 0.0143).

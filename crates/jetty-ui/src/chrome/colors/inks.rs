@@ -53,8 +53,8 @@ pub(super) fn scope_colors(well: Rgb, amber: Rgb, dark: bool) -> (Rgb, Rgb) {
 }
 
 /// The hint badges' and pill's fills on `bar`: `(hint_lit, hint_lit_edge, pill_on)`.
-/// The lit border steps from `bar` toward the accent egui's visuals give selected text, as
-/// [`link_colors`] does; the lit and pill fills toward the saturated blue egui fills a selection
+/// The lit border steps from `bar` toward the accent egui's visuals give selected text, the one
+/// [`armed_link`] starts from; the lit and pill fills toward the saturated blue egui fills a selection
 /// with, after a step toward the text so the fill reads lit, not dark: the pale accent would mostly lighten.
 pub(super) fn hint_fills(bar: Rgb, fg: Rgb, dark: bool) -> (Rgb, Rgb, Rgb) {
     let sel = egui_visuals(dark).selection;
@@ -88,6 +88,13 @@ pub(super) fn error_text(fills: &[Rgb], dark: bool) -> Rgb {
 pub(super) fn link_text(fills: &[Rgb], dark: bool) -> Rgb {
     let link = rgb(egui_visuals(dark).hyperlink_color);
     ensure_contrast(link, fills, MIN_CONTRAST, dark)
+}
+
+/// An armed link's text and underline in the terminal: the accent egui's
+/// visuals give selected text, guarded on the `terminal`'s background.
+pub(super) fn armed_link(terminal: Rgb, dark: bool) -> Rgb {
+    let accent = rgb(egui_visuals(dark).selection.stroke.color);
+    ensure_contrast(accent, &[terminal], MIN_CONTRAST, dark)
 }
 
 /// The highlighted row's fill and the text on it, which selected text takes

@@ -41,6 +41,23 @@ fn the_highlight_stands_off_its_surfaces() {
 }
 
 #[test]
+fn an_armed_link_reads_on_the_terminal() {
+    let armed = |c: &ChromeColors, bg: Color32| color32(link_colors(c, rgb(bg)).1);
+    let misses = |b: &Built| {
+        let link = ("armed link", armed(&b.c, b.bg), vec![b.bg]);
+        misses_of(&b.name, vec![link])
+    };
+    assert_none(EVERY.iter().flat_map(misses));
+    // egui's colour already reads on every bundled scheme.
+    for name in SCHEME_NAMES {
+        let s = scheme(name).unwrap();
+        let c = chrome_colors(&s);
+        let egui = egui_visuals(c.dark).selection.stroke.color;
+        assert_eq!(armed(&c, color32(s.background)), egui, "{name}");
+    }
+}
+
+#[test]
 fn tab_and_card_text_is_readable_on_every_scheme() {
     for name in SCHEME_NAMES {
         let c = chrome_colors(&scheme(name).unwrap());
