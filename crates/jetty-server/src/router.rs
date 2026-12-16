@@ -9,7 +9,7 @@
 //!
 //! Each concern of the router is a child module (its loop is `serve`, windows coming and going `attach`, a view
 //! sent at once `refresh`). This file keeps what they all share, so it stays whole: the router's state, its start,
-//! the dispatch of each message, the applying of the model's effects, and the folders observed for terminals.
+//! the dispatch of each message and the applying of the model's effects.
 
 use std::collections::VecDeque;
 use std::sync::Arc;
@@ -32,6 +32,7 @@ mod escape;
 mod exit;
 #[cfg(test)]
 mod failed_start_tests;
+mod folders;
 mod handoff;
 mod held_presses;
 #[cfg(test)]
@@ -84,7 +85,6 @@ use crate::latency::KeyStamps;
 use crate::layout_saver::{LayoutSaver, SAVE_DELAY};
 use crate::listener::{ListenPlan, Listening};
 use crate::persist::PersistWriter;
-use crate::view::terminal_cwd;
 use crate::{Intervals, LiveSettings, ServerConfig, ServerError};
 use connections::{Connection, Connections};
 use context::ContextToRouter;
@@ -549,52 +549,6 @@ impl Router {
         let fx = self.model.drop_unstarted(id, self.now.unix);
         self.layouts.changed_now(self.now.at);
         fx
-    }
-
-    /// The folder the OS reports for terminal `t`.
-    fn io_cwd(&self, t: TerminalId) -> Option<String> {
-        self.terminals.cwd(t)
-    }
-
-    /// The folder known for terminal `t`: reported by its shell (OSC 7),
-    /// else as the OS reports it now, else as last observed.
-    fn known_cwd(&self, t: TerminalId) -> Option<String> {
-        terminal_cwd(t, &self.model, &|t| self.io_cwd(t))
-    }
-
-    /// Records the folders the OS reports for `ts` (one `/proc` read each),
-    /// so titles, Recently closed records and reopening have a folder even
-    /// when the shell reports none. A reported folder is never replaced. A
-    /// changed folder is located again.
-    fn observe_cwds(&mut self, ts: &[TerminalId]) {
-        for &t in ts {
-            if self.model.terminal(t).is_some_and(|i| !i.cwd.is_reported())
-                && let Some(cwd) = self.io_cwd(t)
-                && self.model.observe_cwd(t, cwd)
-            {
-                self.layouts.changed(self.now.at);
-                self.locate_terminal(t);
-            }
-        }
-    }
-
-    /// Like [`observe_cwds`](Self::observe_cwds) for `ws`'s scratch terminal,
-    /// when every tab left passes `closing`: the close or move retires the
-    /// workspace, which ends its scratch terminal too.
-    fn record_scratch_cwd_if_emptied(
-        &mut self,
-        ws: WorkspaceId,
-        closing: impl Fn(&jetty_core::Tab) -> bool,
-    ) {
-        let scratch = self
-            .model
-            .workspace(ws)
-            .filter(|wk| wk.tabs.iter().all(&closing))
-            .and_then(|wk| wk.scratch)
-            .map(|s| s.terminal);
-        if let Some(s) = scratch {
-            self.observe_cwds(&[s]);
-        }
     }
 }
 
