@@ -65,6 +65,11 @@ fn drawn_as(app: &mut ClientApp, i: usize, look: Look) -> FullOutput {
     } else {
         (i + 1) % rows
     });
+    assert_eq!(
+        ov.selected_row() == ov.rows().get(i),
+        matches!(look, Look::Selected(_)),
+        "row {i} is selected only for a Selected look: {look:?}"
+    );
     let at = match look {
         Look::Selected(false) => KeyboardAt::Toolbar,
         _ => KeyboardAt::List,
@@ -105,12 +110,16 @@ fn assert_reads(app: &mut ClientApp, i: usize, look: Look, word: &str) {
     );
 }
 
+/// The looks of a row that can be selected.
 const LOOKS: [Look; 4] = [
     Look::Rest,
     Look::Hovered,
     Look::Selected(true),
     Look::Selected(false),
 ];
+
+/// The looks of a row that cannot: a notice, a status heading.
+const UNSELECTED: [Look; 2] = [Look::Rest, Look::Hovered];
 
 #[test]
 fn a_status_heading_and_word_read() {
@@ -135,7 +144,11 @@ fn a_status_heading_and_word_read() {
                     })
                     .unwrap_or_else(|| panic!("{status:?} has a row by {group:?}"));
                 let word = crate::status::marker(status).expect("a marker").label;
-                for look in LOOKS {
+                let looks = match group {
+                    GroupBy::Status => &UNSELECTED[..],
+                    GroupBy::Workspace => &LOOKS,
+                };
+                for &look in looks {
                     assert_reads(&mut app, i, look, word);
                 }
             }
@@ -148,10 +161,10 @@ fn a_notice_row_reads() {
     for name in SCHEMES {
         let mut app = overview_in(name, GroupBy::Status);
         let rows = app.overview.as_ref().expect("open").rows();
-        let Some(Row::Notice { text }) = rows.first().cloned() else {
+        let Some(Row::Notice { text, .. }) = rows.first().cloned() else {
             panic!("the first row is the notice: {rows:?}");
         };
-        for look in LOOKS {
+        for look in UNSELECTED {
             assert_reads(&mut app, 0, look, &text);
         }
     }
