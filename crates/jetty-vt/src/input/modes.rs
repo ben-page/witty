@@ -5,7 +5,7 @@ use super::{
     encode_text,
 };
 use crate::grid::ScreenKind;
-use crate::state::{KittyFlags, Modes};
+use crate::state::{DecMode, KittyFlags, Modes};
 
 /// The state that decides what host input sends to the program, copied out of a
 /// [`Terminal`](crate::Terminal) by [`Terminal::input_modes`](crate::Terminal::input_modes).
@@ -28,6 +28,12 @@ impl InputModes {
             kitty,
             screen,
         }
+    }
+
+    /// Whether the program asked for pastes to be bracketed.
+    #[must_use]
+    pub fn bracketed_paste(&self) -> bool {
+        self.modes.dec(DecMode::BracketedPaste)
     }
 
     /// Appends the bytes `event` sends to the program.

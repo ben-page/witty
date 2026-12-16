@@ -2,7 +2,6 @@
 //! event.
 
 use jetty_protocol::{KeyEvent, MouseEvent};
-use jetty_vt::DecMode;
 
 use crate::term::TermState;
 use crate::wire;
@@ -11,14 +10,13 @@ use crate::wire;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct InputModes {
     engine: jetty_vt::InputModes,
-    bracketed_paste: bool,
 }
 
 impl InputModes {
     /// Whether the program asked for pastes to be bracketed.
     #[must_use]
     pub fn bracketed_paste(&self) -> bool {
-        self.bracketed_paste
+        self.engine.bracketed_paste()
     }
 
     /// Appends the bytes `event` sends to the program: nothing when the engine reports nothing for it, or when
@@ -64,7 +62,6 @@ impl TermState {
     pub fn input_modes(&self) -> InputModes {
         InputModes {
             engine: self.term.input_modes(),
-            bracketed_paste: self.term.modes().dec(DecMode::BracketedPaste),
         }
     }
 

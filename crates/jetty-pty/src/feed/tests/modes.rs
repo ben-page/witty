@@ -92,7 +92,7 @@ fn modes_are_published_before_anyone_hears_of_the_output() {
 }
 
 #[test]
-fn a_released_update_publishes_too() {
+fn a_held_update_does_not_hold_back_its_modes() {
     let mut f = fixture();
     let sink = Looking::install(&mut f);
     let mut src = f.waits(vec![
@@ -108,7 +108,7 @@ fn a_released_update_publishes_too() {
         .iter()
         .map(|(call, modes)| (*call, modes.bracketed_paste()))
         .collect();
-    // The batch's signal, then the timeout's, which shows the held frame. An update holds the frame, not the modes, so
-    // the first finds them too.
+    // The batch's signal, sent while the update holds the frame, then the timeout's, which shows it. An update holds
+    // back the frame, not the modes, so the first signal already finds them.
     assert_eq!(seen, [("damaged", true), ("damaged", true)]);
 }
