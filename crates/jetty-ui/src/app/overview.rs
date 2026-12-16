@@ -166,14 +166,19 @@ impl ClientApp {
 
     /// Whether the previewed `term` has bracketed paste on: as the window's own
     /// copy has it, else the streamed screen (see
-    /// [`OverviewState::streamed_bracketed`]); off with neither.
+    /// [`OverviewState::streamed_bracketed`]); off with neither, and while it is
+    /// not known. The server always sends the updates of a terminal in a visible
+    /// pane, but those of one in a background tab only while it is previewed: that
+    /// one's copy counts only while the preview is
+    /// [current](OverviewState::is_current).
     pub(super) fn previewed_bracketed(&self, term: TerminalId) -> bool {
+        let ov = self.overview.as_ref();
         if let Some(own) = Self::own_screen(&self.mirror, term) {
-            return own.modes.bracketed_paste;
+            let known =
+                self.mirror.pane(term).is_some() || ov.is_some_and(|ov| ov.is_current(term));
+            return known && own.modes.bracketed_paste;
         }
-        self.overview
-            .as_ref()
-            .is_some_and(|ov| ov.streamed_bracketed(term))
+        ov.is_some_and(|ov| ov.streamed_bracketed(term))
     }
 
     /// Sends `msg` about `term`, a pane's or the one the open Overview previews

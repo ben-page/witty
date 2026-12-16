@@ -31,7 +31,7 @@ impl ClientApp {
     }
 
     /// `term`'s paste mode as a paste `from` there sees it: the window's view of it, or the Overview's previewed
-    /// screen; off with none.
+    /// screen; off with none, and while the previewed one's is not known (see [`Self::previewed_bracketed`]).
     pub(super) fn paste_mode(&self, term: TerminalId, from: PasteFrom) -> bool {
         match from {
             PasteFrom::Window => self

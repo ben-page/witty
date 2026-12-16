@@ -53,9 +53,6 @@ pub(crate) const SEEN_DWELL: Duration = Duration::from_secs(1);
 struct Stream {
     term: TerminalId,
     screen: Option<TermView>,
-    /// An update arrived since the server was last asked for the stream: the
-    /// screen is the terminal's, not one from before the preview went undrawn.
-    current: bool,
 }
 
 /// The Overview's preview of one window.
@@ -70,6 +67,10 @@ pub(crate) struct PreviewState {
     /// The stream the server sends as the preview: the previewed terminal
     /// unless it is this window's own (whose screen the window has).
     stream: Option<Stream>,
+    /// An update of the previewed terminal arrived since the preview last
+    /// began to show it: its screen, streamed or the window's own copy, is the
+    /// terminal's now, not one from before the server sent its updates.
+    current: bool,
     /// This window's own terminals: those of its workspace, as the window's
     /// layout has them (`Mirror::in_workspace`), whose updates go to the
     /// window's copy. The one rule for what the preview streams.
@@ -98,6 +99,7 @@ impl PreviewState {
             term,
             drawn: true,
             stream: None,
+            current: false,
             own: Vec::new(),
             shown: PreviewGrid::default(),
             title: String::new(),
@@ -130,9 +132,7 @@ impl PreviewState {
     pub(super) fn set_drawn(&mut self, drawn: bool, effects: &mut Vec<Effect>) {
         if drawn != self.drawn {
             self.drawn = drawn;
-            if let Some(stream) = &mut self.stream {
-                stream.current = false;
-            }
+            self.current = false;
             if self.term.is_some() {
                 self.tell(effects);
             }
@@ -209,17 +209,23 @@ impl PreviewState {
             return;
         };
         stream.screen.get_or_insert_with(TermView::default).apply(u);
-        stream.current = self.drawn;
+        self.current = self.drawn;
         self.shown.mark_stale();
     }
 
-    /// Whether the streamed `term` has bracketed paste on. Off while that is
-    /// not known: the preview is not drawn, so no update says it, or none came
-    /// since it was drawn again.
+    /// Whether the screen of `term` is the previewed terminal's as it is now.
+    /// Not while the preview is not drawn, when the server may send no update
+    /// of it, nor until the first update once it shows `term`.
+    pub(super) fn is_current(&self, term: TerminalId) -> bool {
+        self.current && self.term == Some(term)
+    }
+
+    /// Whether the streamed `term` has bracketed paste on; off while its
+    /// screen is not [current](Self::is_current).
     pub(super) fn streamed_bracketed(&self, term: TerminalId) -> bool {
         self.stream
             .as_ref()
-            .filter(|s| s.term == term && s.current)
+            .filter(|s| s.term == term && self.is_current(term))
             .and_then(|s| s.screen.as_ref())
             .is_some_and(|v| v.modes.bracketed_paste)
     }
@@ -240,7 +246,17 @@ impl PreviewState {
         self.stream.as_mut()?.screen.take()
     }
 
-    /// `term`'s screen changed in the window: copy it again if previewed.
+    /// An update of `term` was applied to the window's own copy: the preview
+    /// of an own terminal reads that one.
+    pub(super) fn own_updated(&mut self, term: TerminalId) {
+        if self.term == Some(term) {
+            self.current = self.drawn;
+        }
+        self.screen_changed(term);
+    }
+
+    /// `term`'s screen changed in the window (an update, or a preedit drawn
+    /// into it): copy it again if previewed.
     pub(super) fn screen_changed(&mut self, term: TerminalId) {
         if self.term == Some(term) {
             self.shown.mark_stale();
@@ -266,6 +282,7 @@ impl PreviewState {
         let changed = term != self.term;
         if changed {
             self.term = term;
+            self.current = false;
             self.typed = None;
             // A release owed to the old preview must not reach the new one.
             self.keys.forget();
@@ -307,11 +324,8 @@ impl PreviewState {
         if let Some(old) = self.streamed() {
             effects.push(Effect::StreamStopped(old));
         }
-        self.stream = stream.map(|term| Stream {
-            term,
-            screen: None,
-            current: false,
-        });
+        self.stream = stream.map(|term| Stream { term, screen: None });
+        self.current = false;
         true
     }
 

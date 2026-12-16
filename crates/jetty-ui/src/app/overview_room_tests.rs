@@ -3,7 +3,7 @@
 //! or is not drawn where not even the `…` fits. A preview with no room is not
 //! drawn, takes no keys, and the server is not told of it.
 
-use egui::{FullOutput, Key, Modifiers, Rect, Shape, vec2};
+use egui::{Event, FullOutput, Key, Modifiers, Rect, Shape, vec2};
 use jetty_config::RowLayout;
 use jetty_protocol::{
     AttentionView, BranchView, ClientMsg, ContextView, KeyKind, OverviewRequest, ServerMsg,
@@ -19,7 +19,7 @@ use super::paste_tests::{LARGE_LINES_UNBRACKETED, large_lines};
 use super::test_support::{FrameIn, button, callback_rects, split, term, term_view, window};
 use super::{ClientApp, Dialog};
 use crate::conn::Connection;
-use crate::mirror::test_views::update;
+use crate::mirror::test_views::{tabs, update};
 use crate::overview::toolbar_layout::parts;
 use crate::overview::{GroupBy, KeyboardAt, Row, RowAction};
 use crate::test_events::{press, press_with, release};
@@ -623,15 +623,18 @@ fn a_paste_confirmed_after_the_window_got_too_narrow_asks_again_then_is_pasted()
     );
 }
 
+/// An update of terminal `n` whose program has bracketed paste on.
+fn bracketed(n: u64, seq: u64) -> ServerMsg {
+    let mut u = update(n, seq);
+    u.modes.bracketed_paste = true;
+    ServerMsg::TermUpdate(u)
+}
+
 #[test]
 fn a_streamed_paste_mode_is_known_again_with_the_next_update() {
     let (wide, narrow) = wide_and_narrow();
     let mut app = paste_into_the_preview(true, &large_lines());
-    let on = |seq| {
-        let mut u = update(3, seq);
-        u.modes.bracketed_paste = true;
-        ServerMsg::TermUpdate(u)
-    };
+    let on = |seq| bracketed(3, seq);
     assert!(app.previewed_bracketed(term(3)));
     settled_in(&mut app, narrow);
     assert!(!app.previewed_bracketed(term(3)));
@@ -656,6 +659,77 @@ fn an_own_terminals_paste_mode_is_known_in_a_narrow_window() {
     select_term(&mut app, term(1));
     settled_in(&mut app, narrow);
     assert!(app.previewed_bracketed(term(1)));
+}
+
+/// [`with_two_cards`] with this window's terminal 2 in a background tab, its
+/// copy from when that tab was last shown: bracketed paste on.
+fn with_a_background_tab() -> ClientApp {
+    let mut app = with_two_cards();
+    app.show(tabs(&[(1, 1), (2, 2)], 0));
+    let mut v = term_view(80, 24, 0, 0);
+    v.modes.bracketed_paste = true;
+    app.add_term(term(2), v);
+    app
+}
+
+#[test]
+fn a_background_tabs_paste_mode_is_known_with_the_first_update() {
+    let (wide, narrow) = wide_and_narrow();
+    let mut app = with_a_background_tab();
+    select_term(&mut app, term(2));
+    settled_in(&mut app, wide);
+    assert!(!app.previewed_bracketed(term(2)), "selected");
+    app.deliver(bracketed(2, 1));
+    assert!(app.previewed_bracketed(term(2)), "its first update");
+    settled_in(&mut app, narrow);
+    assert!(!app.previewed_bracketed(term(2)), "not drawn");
+    // One on its way as the preview ended says nothing of later.
+    app.deliver(bracketed(2, 2));
+    assert!(!app.previewed_bracketed(term(2)), "a late update");
+    settled_in(&mut app, wide);
+    assert!(!app.previewed_bracketed(term(2)), "drawn again");
+    app.deliver(bracketed(2, 3));
+    assert!(app.previewed_bracketed(term(2)), "the next update");
+    // Another row's preview, and back.
+    select_term(&mut app, term(1));
+    select_term(&mut app, term(2));
+    assert!(!app.previewed_bracketed(term(2)), "selected again");
+}
+
+#[test]
+fn a_paste_into_a_background_tabs_preview_asks_nothing_once_it_is_updated() {
+    let mut app = with_a_background_tab();
+    select_term(&mut app, term(2));
+    move_keyboard(&mut app, KeyboardAt::Preview);
+    app.deliver(bracketed(2, 1));
+    app.take_sent();
+    let paste = press_with(Key::V, Modifiers::CTRL | Modifiers::SHIFT);
+    app.frame(FrameIn::new(vec![paste]).after(0.1));
+    app.frame(FrameIn::new(vec![Event::Paste("a\nb".to_owned())]).after(0.1));
+    assert!(!app.dialog.is_open());
+    let sent = about(&app, |m| matches!(m, ClientMsg::Paste { .. }));
+    assert!(
+        matches!(&sent[..], [ClientMsg::Paste { term: t, .. }] if *t == term(2)),
+        "{sent:?}"
+    );
+}
+
+#[test]
+fn a_terminal_that_joins_a_background_tab_undrawn_brings_no_paste_mode() {
+    let (wide, narrow) = wide_and_narrow();
+    let mut app = with_two_cards();
+    select_term(&mut app, term(3));
+    settled_in(&mut app, wide);
+    app.deliver(bracketed(3, 1));
+    assert!(app.previewed_bracketed(term(3)));
+    settled_in(&mut app, narrow);
+    app.show(tabs(&[(1, 1), (2, 3)], 0));
+    assert!(app.mirror.term(term(3)).is_some(), "its last screen");
+    assert!(!app.previewed_bracketed(term(3)), "not drawn");
+    settled_in(&mut app, wide);
+    assert!(!app.previewed_bracketed(term(3)), "drawn again");
+    app.deliver(bracketed(3, 2));
+    assert!(app.previewed_bracketed(term(3)), "the next update");
 }
 
 #[test]

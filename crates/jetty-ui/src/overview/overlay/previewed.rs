@@ -109,6 +109,12 @@ impl OverviewState {
         self.preview.streamed_bracketed(term)
     }
 
+    /// Whether `term` is previewed and its screen is up to date (see
+    /// [`PreviewState::is_current`]).
+    pub(crate) fn is_current(&self, term: TerminalId) -> bool {
+        self.preview.is_current(term)
+    }
+
     /// The terminal the server streams as the preview.
     pub(crate) fn streamed(&self) -> Option<TerminalId> {
         self.preview.streamed()
@@ -145,6 +151,12 @@ impl OverviewState {
     /// workspace, whose copy it becomes.
     pub(crate) fn take_streamed_screen(&mut self) -> Option<TermView> {
         self.preview.take_screen()
+    }
+
+    /// An update of `term` was applied to the window's own copy (see
+    /// [`PreviewState::own_updated`]).
+    pub(crate) fn own_updated(&mut self, term: TerminalId) {
+        self.preview.own_updated(term);
     }
 
     /// `term`'s screen changed in the window: copy it again if previewed.

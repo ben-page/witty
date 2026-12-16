@@ -137,7 +137,7 @@ impl ClientApp {
                 self.select_mode_updated(u.term);
                 self.seqs.push(u.seq);
                 if let Some(ov) = &mut self.overview {
-                    ov.screen_changed(u.term);
+                    ov.own_updated(u.term);
                 }
             }
             ServerMsg::SelectedText { text } => {
