@@ -7,15 +7,23 @@
 //! record no press claims by the end of the frame after the one it was drained in is dropped, and a press no record
 //! predicts goes on untagged.
 //!
-//! Keypad `*` has no egui key: egui reports it as `Text("*")` only. [`KeyTagger::tag_text`] matches its record to a
-//! bare `Text` (one no key press took), makes the same text a repeat while the key is held, and
-//! [`KeyTagger::take_releases`] hands out its release record (paired with its press by code).
+//! Keypad `*` has no egui key: egui reports it as `Text("*")` only.
+//!
+//! Modules: `text_only` is Keypad `*`'s half of the tagger; `fake_tap` is the tests' key tap.
+
+#[cfg(test)]
+mod fake_tap;
+mod text_only;
 
 use egui::{Event, Key};
 use jetty_platform::{
     KeyAction, KeyMods, KeyRecord, KeyTap, KeypadKey, MAX_KEY_RECORDS, RecordedKey,
 };
-use jetty_protocol::KeyKind;
+
+#[cfg(test)]
+pub(crate) use fake_tap::FakeTap;
+use text_only::{HELD_TEXT_CAP, HeldText};
+pub(crate) use text_only::{TextKeypad, keypad_text};
 
 /// The most records pending at once: a frame's drain and the one before it, each capped at [`MAX_KEY_RECORDS`] by
 /// the tap's contract. A tap that breaks it loses its oldest records, never memory.
@@ -24,10 +32,6 @@ const PENDING_CAP: usize = 2 * MAX_KEY_RECORDS;
 /// How many frames a record stays pending: the frame it was drained in and the next.
 const FRAMES_PENDING: u64 = 2;
 
-/// The most text-only keys held at once (one Keypad `*` on each of a few keyboards). A tap that sends more
-/// presses than releases loses its oldest, never memory.
-const HELD_TEXT_CAP: usize = 4;
-
 /// The keypad name and full modifiers a key press gets from its record.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct KeypadTag {
@@ -35,21 +39,6 @@ pub(crate) struct KeypadTag {
     pub key: KeypadKey,
     /// The modifiers the platform reported with it.
     pub mods: KeyMods,
-}
-
-/// What a `Text` the key router would send as bare text is, when a keypad key egui reports as text only (Keypad
-/// `*`) typed it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct TextKeypad {
-    /// The keypad key.
-    pub key: KeypadKey,
-    /// A press, or a repeat while the key is held.
-    pub kind: KeyKind,
-    /// Every modifier, from the tap: egui reports none with a `Text`.
-    pub mods: KeyMods,
-    /// A press whose key's earlier release is due: that release goes before this press (a fast second tap, its
-    /// release and press drained together), not at the end of the frame.
-    pub release_first: bool,
 }
 
 /// A keypad record's key, key code and modifiers: the part of a [`KeyRecord`] the matching uses.
@@ -68,13 +57,6 @@ struct Pending {
     frame: u64,
     /// A text-only key's release record came before its text: its release is due as soon as it matches.
     released: bool,
-}
-
-/// A text-only key whose press matched its text and whose release record has not been drained.
-#[derive(Debug, Clone, Copy)]
-struct HeldText {
-    key: KeypadKey,
-    code: u32,
 }
 
 /// Matches the key tap's keypad records to egui's key presses. Pure: it sees the tap only through [`KeyTap`], and
@@ -149,19 +131,6 @@ impl KeyTagger {
         self.mods_now = tap.mods_now();
     }
 
-    /// Pairs a text-only key's release record with its press, by code: a held key's release is due now; a press
-    /// still waiting for its text is marked released. A release whose press aged out pairs with nothing.
-    fn release(&mut self, record: KeypadRecord) {
-        if let Some(i) = self.held_text.iter().position(|h| h.code == record.code) {
-            let held = self.held_text.remove(i);
-            self.releases.push(held.key);
-        } else if let Some(p) = self.pending.iter_mut().find(|p| {
-            p.record.code == record.code && !p.released && keypad_text(p.record.key).is_some()
-        }) {
-            p.released = true;
-        }
-    }
-
     /// The tag for `ev`: for a first press (not a repeat), the oldest pending record that predicts its key, which is
     /// consumed with every record before it that predicts a key (egui never reported those). A text-only record
     /// (Keypad `*`) is skipped, not dropped: it waits for its text ([`Self::tag_text`]) or ages out. Any other
@@ -193,73 +162,6 @@ impl KeyTagger {
         };
         tracing::trace!(key = ?tag.key, mods = tag.mods.bits(), "a keypad record tags a press");
         Some(tag)
-    }
-
-    /// What `text` is when it is a bare text unit (no key press behind it, see
-    /// [`crate::key_units::pair_keys`]): a press of the oldest pending text-only record that types it, which is
-    /// consumed; else, while such a key is held (its press matched, its release record not drained before this
-    /// frame), a repeat; else `None`, and it stays text. A press takes the key's release still due in this frame,
-    /// drained before it, as `release_first`.
-    ///
-    /// The app asks once for each bare text unit, before any mode sees it, so a `*` a mode takes (the search bar, a
-    /// preedit, menu mode, the Overview's list search) still uses up its record. Only Keypad `*` itself, a Compose
-    /// result or synthetic input make a bare text; a main-row press is never tagged, since Shift+8's text pairs
-    /// with its press.
-    pub(crate) fn tag_text(&mut self, text: &str) -> Option<TextKeypad> {
-        let types = |k: KeypadKey| keypad_text(k) == Some(text);
-        if let Some(i) = self.pending.iter().position(|p| types(p.record.key)) {
-            let p = self.pending.remove(i);
-            let key = p.record.key;
-            // A release due for the key now was drained before this press: the key went up before it went down.
-            let release_first = match self.releases.iter().position(|&k| k == key) {
-                Some(r) => {
-                    self.releases.remove(r);
-                    true
-                }
-                None => false,
-            };
-            if p.released {
-                self.releases.push(key);
-            } else {
-                if self.held_text.len() == HELD_TEXT_CAP {
-                    self.held_text.remove(0);
-                }
-                self.held_text.push(HeldText {
-                    key,
-                    code: p.record.code,
-                });
-            }
-            tracing::trace!(
-                ?key,
-                mods = p.record.mods.bits(),
-                "a keypad record tags a text"
-            );
-            return Some(TextKeypad {
-                key,
-                kind: KeyKind::Press,
-                mods: p.record.mods,
-                release_first,
-            });
-        }
-        // A key released in this frame was still down for the frame's events: they came before its record.
-        let key = self
-            .held_text
-            .iter()
-            .map(|h| h.key)
-            .chain(self.releases.iter().copied())
-            .find(|&k| types(k))?;
-        Some(TextKeypad {
-            key,
-            kind: KeyKind::Repeat,
-            mods: self.mods_now.unwrap_or_default(),
-            release_first: false,
-        })
-    }
-
-    /// Appends the text-only keys released in this frame to `out`, each once. The key router calls it at the end
-    /// of the frame and sends a release only for a press it sent. A frame that does not call it drops them.
-    pub(crate) fn take_releases(&mut self, out: &mut Vec<KeypadKey>) {
-        out.append(&mut self.releases);
     }
 
     /// The tap's modifiers at the start of the frame, `None` while the platform cannot tell.
@@ -367,50 +269,6 @@ pub(crate) fn keypad_types_text(k: KeypadKey) -> bool {
         | K::End
         | K::Insert
         | K::Delete => false,
-    }
-}
-
-/// The text egui reports for a keypad key it has no `Key` for (Keypad `*`), or `None` for a key [`predicted_key`]
-/// names. Re-checked with that table on every eframe upgrade (ADR-0033).
-pub(crate) fn keypad_text(k: KeypadKey) -> Option<&'static str> {
-    (k == KeypadKey::Multiply).then_some("*")
-}
-
-/// A key tap the test fills: clones share one queue, so a test keeps a clone to add records and set the modifiers
-/// between frames while the tagger (or the app) owns another.
-#[cfg(test)]
-#[derive(Debug, Clone, Default)]
-pub(crate) struct FakeTap(std::rc::Rc<std::cell::RefCell<FakeKeys>>);
-
-/// What a [`FakeTap`] and its clones share.
-#[cfg(test)]
-#[derive(Debug, Default)]
-struct FakeKeys {
-    records: Vec<KeyRecord>,
-    mods: Option<KeyMods>,
-}
-
-#[cfg(test)]
-impl FakeTap {
-    /// Queues `record` for the next drain.
-    pub(crate) fn push(&self, record: KeyRecord) {
-        self.0.borrow_mut().records.push(record);
-    }
-
-    /// Sets what `mods_now` answers.
-    pub(crate) fn set_mods(&self, mods: Option<KeyMods>) {
-        self.0.borrow_mut().mods = mods;
-    }
-}
-
-#[cfg(test)]
-impl KeyTap for FakeTap {
-    fn drain(&mut self, out: &mut Vec<KeyRecord>) {
-        out.append(&mut self.0.borrow_mut().records);
-    }
-
-    fn mods_now(&self) -> Option<KeyMods> {
-        self.0.borrow().mods
     }
 }
 
