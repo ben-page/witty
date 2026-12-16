@@ -361,7 +361,7 @@ mod tests {
     use crate::context::{Branch, GitContext, RepoId, TerminalContext};
     use crate::ids::{TabId, TerminalId};
     use crate::layout::SplitDir;
-    use crate::lifecycle::test_support::{ctx, first_terminal, spawned, two_windows, w};
+    use crate::lifecycle::test_support::{ctx, first_terminal, spawned, split_a, two_windows, w};
     use crate::lifecycle::{Effect, Model};
     use crate::model::Launch;
 
@@ -392,13 +392,6 @@ mod tests {
             .move_terminal_to_workspace(t, WorkspaceDest::Repo, now_unix)
             .unwrap();
         to
-    }
-
-    /// Splits workspace `a`'s first terminal; returns (original, new).
-    fn split_a(m: &mut Model, a: WorkspaceId) -> (TerminalId, TerminalId) {
-        let t0 = first_terminal(m, a);
-        let fx = m.split(a, t0, SplitDir::Right, None);
-        (t0, spawned(&fx)[0])
     }
 
     #[test]

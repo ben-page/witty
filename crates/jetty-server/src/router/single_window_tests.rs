@@ -256,3 +256,24 @@ fn a_launch_that_waited_for_the_relaunched_windows_starts_in_single_window_mode(
         assert_eq!(shown(&h.r, 1), Some(ws), "returned: {returned}");
     }
 }
+
+/// A launch's window whose workspace ends before it said its mode shows the workspace detached last, as a window in
+/// single window mode does, rather than close; a window that attached another way closes.
+#[test]
+fn a_launchs_window_whose_workspace_ends_at_once_shows_another() {
+    for (attach, stays) in [(handoff(HandoffRequest::Raise), true), (NEW, false)] {
+        let mut h = RouterHarness::new(config());
+        h.attach(1, attach);
+        let own = shown(&h.r, 1).expect("a workspace");
+        let (other, _) = detached(&mut h);
+        let end = ClientMsg::EndWorkspace {
+            workspace: own.into(),
+        };
+        let now = h.r.now;
+        h.from(1, end, now);
+        assert!(h.r.model.workspace(own).is_none(), "it ended");
+        assert_eq!(shown(&h.r, 1), stays.then_some(other));
+        let closed = h.sent(1).contains(&ServerMsg::WindowClosed);
+        assert_eq!(closed, !stays);
+    }
+}

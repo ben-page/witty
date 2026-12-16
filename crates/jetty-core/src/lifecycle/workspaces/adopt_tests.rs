@@ -2,8 +2,7 @@
 
 use super::*;
 use crate::context::TerminalContext;
-use crate::layout::SplitDir;
-use crate::lifecycle::test_support::{ctx, first_terminal, two_windows, w};
+use crate::lifecycle::test_support::{ctx, first_terminal, split_a, two_windows, w};
 use crate::lifecycle::{Effect, Model};
 
 fn rid(repo: &str) -> RepoId {
@@ -11,13 +10,6 @@ fn rid(repo: &str) -> RepoId {
 }
 
 const NONE: [Effect; 0] = [];
-
-/// Splits workspace `a`'s first terminal; returns (original, new).
-fn split_a(m: &mut Model, a: WorkspaceId) -> (TerminalId, TerminalId) {
-    let t0 = first_terminal(m, a);
-    let fx = m.split(a, t0, SplitDir::Right, None);
-    (t0, crate::lifecycle::test_support::spawned(&fx)[0])
-}
 
 #[test]
 fn adopt_repo_names_a_fresh_workspace_after_its_repo() {

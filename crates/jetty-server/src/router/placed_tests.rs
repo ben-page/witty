@@ -32,6 +32,7 @@ fn told(h: &mut RouterHarness, n: u64) -> Vec<ServerMsg> {
                 | ServerMsg::ClosedSessions(_)
                 | ServerMsg::ForegroundBusy { .. }
                 | ServerMsg::Activity { .. }
+                | ServerMsg::Overview(_)
         )
     });
     sent
@@ -404,5 +405,25 @@ fn go_to_workspace_brings_it() {
             assert_eq!(told.len(), usize::from(opens), "{what}: {told:?}");
             assert_eq!(raised(&h.sent(2)), elsewhere, "{what}");
         }
+    }
+}
+
+/// A window that shows only the Overview opens none for a move, in window mode either.
+#[test]
+fn a_move_out_of_sight_from_an_overview_window_is_told() {
+    for mode in MODES {
+        let (mut h, home) = home(WindowModeView::Window);
+        h.attach(3, AttachTo::Overview);
+        says(&mut h, 3, mode);
+        h.sent(3);
+        let (tab, to) = (home.tab.into(), WorkspaceTarget::New);
+        let now = h.r.now;
+        h.from(3, ClientMsg::MoveTabToWorkspace { tab, to }, now);
+        assert_eq!(
+            told(&mut h, 3),
+            placed(&h, home.in_tab, PlacedView::Moved, false),
+            "{mode:?}"
+        );
+        assert_eq!(shown(&h.r, 3), None, "{mode:?}: the window shows it");
     }
 }

@@ -949,6 +949,13 @@ pub(super) mod test_support {
         m.workspace(ws).unwrap().tabs[0].layout.terminals()[0]
     }
 
+    /// Splits workspace `a`'s first terminal; returns (original, new).
+    pub fn split_a(m: &mut Model, a: WorkspaceId) -> (TerminalId, TerminalId) {
+        let t0 = first_terminal(m, a);
+        let fx = m.split(a, t0, SplitDir::Right, None);
+        (t0, spawned(&fx)[0])
+    }
+
     /// Arms `t` with nonce `n` and starts `text` running (trusted).
     pub fn run_command(m: &mut Model, t: TerminalId, text: &str) {
         m.arm_shell_integration(t, "n".into());
