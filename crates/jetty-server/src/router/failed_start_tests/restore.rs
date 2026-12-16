@@ -10,7 +10,7 @@ use crate::router::Wake;
 use crate::router::test_support::RouterHarness;
 
 /// A saved terminal titled `title` in `cwd` with a profile, an agent session and a running command.
-fn saved(title: &str, cwd: &str) -> SavedTerminal {
+pub(super) fn saved(title: &str, cwd: &str) -> SavedTerminal {
     SavedTerminal {
         cwd: Some(cwd.to_owned()),
         title: title.to_owned(),
@@ -25,7 +25,7 @@ fn saved(title: &str, cwd: &str) -> SavedTerminal {
 }
 
 /// A saved workspace of one tab for each of `tabs`, and `scratch`.
-fn workspace(
+pub(super) fn workspace(
     name: &str,
     tabs: Vec<SavedTerminal>,
     scratch: Option<SavedTerminal>,
@@ -51,7 +51,7 @@ fn workspace(
 }
 
 /// `records` without their ids, by title: each must be a [`saved`] terminal in [`GONE`], whole, closed at `at`.
-fn assert_whole(records: &[SessionRecord], titles: &[&str], at: UnixSeconds) {
+pub(super) fn assert_whole(records: &[SessionRecord], titles: &[&str], at: UnixSeconds) {
     let mut got = records.to_vec();
     got.sort_by(|a, b| a.title.cmp(&b.title));
     let expected: Vec<SessionRecord> = got
@@ -70,7 +70,7 @@ fn assert_whole(records: &[SessionRecord], titles: &[&str], at: UnixSeconds) {
 }
 
 /// The folders of every tab's terminals in `layout`.
-fn folders(layout: &SavedLayout) -> Vec<Option<String>> {
+pub(super) fn folders(layout: &SavedLayout) -> Vec<Option<String>> {
     layout
         .workspaces
         .iter()

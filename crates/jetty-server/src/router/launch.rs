@@ -14,6 +14,7 @@ use jetty_term::ports::PtyError;
 
 use super::Router;
 use super::rerun::RerunStep;
+use super::terminals::StartFolder;
 use super::workspaces::PendingWhat;
 
 /// The model's launch for a client's resolved profile ([`Launch::from`]). The folder is chosen separately
@@ -49,15 +50,22 @@ impl Router {
     /// If the shell cannot be started, the fallback shells are tried in
     /// order; the first that starts becomes the shell until the next
     /// settings reload, and every client gets a notice naming the `shell`
-    /// setting (see `Terminals::spawn_shell`).
+    /// setting (see `Terminals::spawn_shell`). Whether it may start outside
+    /// `cwd` is the model's answer
+    /// ([`Model::must_start_in_its_folder`](jetty_core::Model::must_start_in_its_folder)).
     pub(super) fn spawn(
         &mut self,
         id: TerminalId,
         cwd: Option<&str>,
         launch: &Launch,
     ) -> Result<(), PtyError> {
+        let folder = if self.model.must_start_in_its_folder(id) {
+            StartFolder::Required
+        } else {
+            StartFolder::OrHome
+        };
         if !launch.command.is_empty() {
-            return self.spawn_command(id, cwd, launch);
+            return self.spawn_command(id, cwd, folder, launch);
         }
         let nonce = jetty_platform::random_nonce()
             .inspect_err(|e| tracing::warn!(error = %e, "no integration nonce"))
@@ -67,6 +75,7 @@ impl Router {
         let fell_back = self.terminals.spawn_shell(
             id,
             cwd,
+            folder,
             &env,
             launch.shell_integration,
             nonce.as_deref(),
@@ -184,6 +193,7 @@ impl Router {
         &mut self,
         id: TerminalId,
         cwd: Option<&str>,
+        folder: StartFolder,
         launch: &Launch,
     ) -> Result<(), PtyError> {
         let mut argv = launch.command.clone();
@@ -196,7 +206,7 @@ impl Router {
             None => format!("`{command}`"),
         };
         self.terminals
-            .spawn_command(id, cwd, &argv, env, (self.now.at, label))?;
+            .spawn_command(id, cwd, folder, &argv, env, (self.now.at, label))?;
         self.status.mark_command(id);
         Ok(())
     }

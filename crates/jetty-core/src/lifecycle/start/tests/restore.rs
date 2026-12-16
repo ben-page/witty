@@ -257,6 +257,8 @@ fn only_a_restored_terminal_that_is_started_again_has_a_session_to_put_back() {
     let fx = m.restore_reserving(saved, &[adopted], &|_, _| None, UnixSeconds(50));
     let fresh = spawned(&fx);
     assert_ne!(fresh, TerminalId::from(71));
+    assert!(m.must_start_in_its_folder(fresh));
+    assert!(!m.must_start_in_its_folder(adopted), "it runs already");
     m.drop_unstarted(adopted, NOW);
     assert_eq!(m.recently_closed(), []);
     m.drop_unstarted(fresh, NOW);

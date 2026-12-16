@@ -20,6 +20,7 @@ use crate::router::test_support::{LIVENESS, RouterHarness, config, memory_link, 
 use crate::router::{Router, RouterMsg, Wake};
 use crate::{QueueBudget, ServerConfig};
 
+mod missing_folder;
 mod restore;
 
 /// The folder whose terminals [`NeverStarts`] refuses.
@@ -209,6 +210,28 @@ fn three_closed() -> Vec<SessionRecord> {
     vec![record(9, "/a"), record(5, GONE), record(2, "/b")]
 }
 
+/// Window 1 reopens closed session `id` with `launch`, in one turn.
+fn reopen(r: &mut Router, id: u64, launch: Option<LaunchSpec>) {
+    let reopen = ClientMsg::ReopenClosed {
+        session: SessionId::from(id).into(),
+        rerun: false,
+        launch,
+    };
+    turn(
+        r,
+        Wake::Msg(RouterMsg::FromClient(WindowId::from(1), reopen)),
+    );
+}
+
+/// The launch of profile "Ops" running `command` (none: a shell).
+fn launching(command: &[&str]) -> LaunchSpec {
+    LaunchSpec {
+        profile: WireName::cut("Ops"),
+        command: WireVec::cut(command.iter().map(|a| WireText::cut(*a)).collect()),
+        ..LaunchSpec::default()
+    }
+}
+
 /// Every list in `saves` is `expected`, and there is at least one.
 fn assert_every_list_saved_is(saves: &Saves, r: &mut Router, expected: &[SessionRecord]) {
     let first = saves
@@ -230,17 +253,7 @@ fn a_reopen_that_cannot_start_keeps_the_record() {
     });
     let inbox = open_window(&mut r);
 
-    turn(
-        &mut r,
-        Wake::Msg(RouterMsg::FromClient(
-            WindowId::from(1),
-            ClientMsg::ReopenClosed {
-                session: SessionId::from(5).into(),
-                rerun: false,
-                launch: None,
-            },
-        )),
-    );
+    reopen(&mut r, 5, None);
 
     let told = told(&inbox);
     let [ServerMsg::Notice { text }, list] = told.as_slice() else {
@@ -299,17 +312,12 @@ fn reopened_then_exited(
     let mut h = RouterHarness::new(cfg);
     h.attach(1, AttachTo::Default);
     let before: Vec<TerminalId> = h.r.terminals.ids().collect();
-    let launch = LaunchSpec {
-        profile: WireName::cut("Ops"),
-        command: WireVec::cut(command.iter().map(|a| WireText::cut(*a)).collect()),
-        ..LaunchSpec::default()
-    };
     h.from(
         1,
         ClientMsg::ReopenClosed {
             session: original.id.into(),
             rerun: false,
-            launch: Some(launch),
+            launch: Some(launching(command)),
         },
         RouterHarness::at(0),
     );

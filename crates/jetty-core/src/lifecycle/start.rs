@@ -18,6 +18,15 @@ impl Model {
         });
     }
 
+    /// Whether terminal `t` may start only in its folder: true while it carries the session it was reopened or restored
+    /// from. A command or an agent's session belongs to the folder it ran in; started elsewhere, the terminal would run
+    /// it there and use up the session. When the folder is missing the start fails instead, and the session goes to
+    /// Recently closed ([`drop_unstarted`](Self::drop_unstarted)). Any other terminal, and an unknown one: false.
+    #[must_use]
+    pub fn must_start_in_its_folder(&self, t: TerminalId) -> bool {
+        self.terminals.get(&t).is_some_and(|i| i.origin.is_some())
+    }
+
     /// Ends terminal `t`, which never started (its spawn failed or was refused): removed from its layout, and its
     /// workspace retired if that was its last terminal, but never killed (there is no process). If it was reopened or
     /// restored and its start is not known ([`start_known`](Self::start_known)), the session it came from goes to

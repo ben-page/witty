@@ -59,6 +59,15 @@ pub(super) enum Called<R> {
     Stopped { first: bool },
 }
 
+/// What a start does when it fails in the folder it names.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum StartFolder {
+    /// It fails: the terminal starts in that folder or not at all.
+    Required,
+    /// It is tried once more in the home folder.
+    OrHome,
+}
+
 /// How a terminal the router starts holding stands with the keeper.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Keeping {
@@ -157,15 +166,18 @@ impl Terminals {
         self.shells.set_integration_dir(dir);
     }
 
-    /// Starts terminal `id`'s shell in `cwd` with `env` (see
-    /// [`Shells::shell_spec`]). If the shell cannot be started, the fallback
-    /// shells are tried in order; the first that starts becomes the shell
-    /// until the next settings change, and the notice every window gets,
-    /// naming the `shell` setting, is returned.
+    /// Starts terminal `id`'s shell in `cwd`, or elsewhere if `folder` allows
+    /// it, with `env` (see [`Shells::shell_spec`]). If the shell cannot be
+    /// started, the fallback shells are tried in order; the first that starts
+    /// becomes the shell until the next settings change, and the notice every
+    /// window gets, naming the `shell` setting, is returned. A missing folder
+    /// that is [required](StartFolder::Required) tries no fallback shell: no
+    /// shell starts there, and each one tried is used up.
     pub(super) fn spawn_shell(
         &mut self,
         id: TerminalId,
         cwd: Option<&str>,
+        folder: StartFolder,
         env: &[(String, String)],
         integration: Option<bool>,
         nonce: Option<&str>,
@@ -173,16 +185,18 @@ impl Terminals {
         let spec = self
             .shells
             .shell_spec(self.shells.shell(), cwd, env, integration, nonce);
-        let first = match self.spawn_with(id, spec) {
+        let first = match self.spawn_with(id, spec, folder) {
             Ok(handle) => {
                 self.hold(id, handle, Keeping::Register);
                 return Ok(None);
             }
+            // A required folder is missing: one that is not was given up, and the last try named none.
+            Err(e @ PtyError::NotAFolder { .. }) => return Err(e),
             Err(e) => e,
         };
         while let Some(shell) = self.shells.next_fallback() {
             let spec = self.shells.shell_spec(&shell, cwd, env, integration, nonce);
-            match self.spawn_with(id, spec) {
+            match self.spawn_with(id, spec, folder) {
                 Ok(handle) => {
                     let bad = self.shells.shell();
                     tracing::warn!(bad = ?bad, using = ?shell, error = %first, "shell fell back");
@@ -202,19 +216,20 @@ impl Terminals {
         Err(first)
     }
 
-    /// Starts `argv` for terminal `id` in `cwd` with `env`, through the
-    /// shell as a login shell, remembering that it started at `now` and that
-    /// a notice names it `label`.
+    /// Starts `argv` for terminal `id` in `cwd`, or elsewhere if `folder`
+    /// allows it, with `env`, through the shell as a login shell, remembering
+    /// that it started at `now` and that a notice names it `label`.
     pub(super) fn spawn_command(
         &mut self,
         id: TerminalId,
         cwd: Option<&str>,
+        folder: StartFolder,
         argv: &[String],
         env: Vec<(String, String)>,
         (now, label): (Instant, String),
     ) -> Result<(), PtyError> {
         let spec = self.shells.command_spec(argv, cwd, env);
-        let handle = self.spawn_with(id, spec)?;
+        let handle = self.spawn_with(id, spec, folder)?;
         self.hold(id, handle, Keeping::Register);
         self.started.insert(id, (now, label));
         Ok(())
@@ -409,10 +424,17 @@ impl Terminals {
         self.terms.insert(id, handle);
     }
 
-    /// Starts `spec` for terminal `id`; if a remembered folder is gone,
-    /// starts it with no folder instead, which is the home folder.
-    fn spawn_with(&self, id: TerminalId, spec: SpawnSpec) -> Result<Box<dyn TerminalIo>, PtyError> {
-        let retry = spec.cwd.is_some().then(|| SpawnSpec {
+    /// Starts `spec` for terminal `id`; if that fails in a folder that is not
+    /// [required](StartFolder::Required) (it is gone, say), starts it with no
+    /// folder instead, which is the home folder.
+    fn spawn_with(
+        &self,
+        id: TerminalId,
+        spec: SpawnSpec,
+        folder: StartFolder,
+    ) -> Result<Box<dyn TerminalIo>, PtyError> {
+        let may_retry = folder == StartFolder::OrHome && spec.cwd.is_some();
+        let retry = may_retry.then(|| SpawnSpec {
             cwd: None,
             ..spec.clone()
         });

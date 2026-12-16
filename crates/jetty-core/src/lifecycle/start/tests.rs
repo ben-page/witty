@@ -238,6 +238,19 @@ fn once_the_start_is_known_nothing_is_put_back() {
 }
 
 #[test]
+fn a_reopened_terminal_must_start_in_its_folder_until_it_started() {
+    let (mut m, ws) = with_closed(records());
+    let new = spawned(&m.new_tab(ws, Some("/a".into())));
+    assert!(!m.must_start_in_its_folder(new), "a new tab");
+    let t = reopen(&mut m, ws, 5);
+    assert!(m.must_start_in_its_folder(t));
+    m.start_known(t);
+    assert!(!m.must_start_in_its_folder(t), "once started");
+    m.drop_unstarted(t, NOW);
+    assert!(!m.must_start_in_its_folder(t), "unknown");
+}
+
+#[test]
 fn a_program_that_failed_at_start_puts_the_original_back_once() {
     let launch = || Launch {
         command: vec!["gone".into()],
