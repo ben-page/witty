@@ -58,9 +58,9 @@ that knows kitty, legacy and application-mode encodings. A panic in an encoder k
 **Input never waits for the terminal's lock.** The router encodes with `SharedTerm::input_modes()`, a copy of the
 engine's `InputModes` that every holder of the lock publishes just before letting it go. The re-run and a restored
 terminal's held command read bracketed paste from the same copy. Bound: input uses the modes of the last *finished*
-read, not of one still being parsed, so a program that turns focus reports on gets them from its next finished read.
-The copy is published before any window, event or reply can show what a read did, so a key pressed in answer to
-anything on screen is never encoded with older modes.
+read, not of one still being parsed, so a program that turns focus reports on gets them once the read that turned them
+on has finished. The copy is published before any window, event or reply can show what a read did, so a key pressed in
+answer to anything on screen is never encoded with older modes.
 
 **Positions on the wire.** `Pos { screen, line, offset }` mirrors `jetty_vt::Position`: the screen, a logical line
 number, and a cell offset within that line. `TermUpdate::row_starts` holds the position of every viewport row's first
