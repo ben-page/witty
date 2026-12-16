@@ -63,13 +63,14 @@ The forces:
   timeout), so a file on a hung mount holds the hovers behind it once. The check resolves the path's symlinks one step
   at a time, so a hung one names its mount. Until it returns, the other files on that mount are no links, and they are
   refused at once; after it returns, its own path is refused for a while (the prober's cool-down, ADR-0028). A late
-  answer is cached, and shown if the pointer still waits for that file. With all four threads stuck no file is a link
-  until one returns. An open runs on the worker's `jetty-open` thread, which checks the file again before opening, so an
-  open never waits behind a hover's check stuck on a hung mount; an open whose own file is on a hung mount still holds
-  the opens after it. The worker runs `xdg-mime` with a 2 s deadline and makes every spawn. A helper past its deadline
-  is killed with its process group and reaped on a thread of its own, as one stuck on a hung mount outlives the kill;
-  its output is read with the same deadline, so a child it left holding the pipe can't stall the worker. The render loop
-  only sends jobs and reads replies.
+  answer is cached, and shown if the pointer still waits for that file; while its path cools down, for up to five
+  minutes, a hover goes by the last answer, so a file on a slow disk stays a link. With all four threads stuck no file
+  is a link until one returns. An open runs on the worker's `jetty-open` thread, which checks the file again before
+  opening, so an open never waits behind a hover's check stuck on a hung mount; an open whose own file is on a hung
+  mount still holds the opens after it. The worker runs `xdg-mime` with a 2 s deadline and makes every spawn. A helper
+  past its deadline is killed with its process group and reaped on a thread of its own, as one stuck on a hung mount
+  outlives the kill; its output is read with the same deadline, so a child it left holding the pipe can't stall the
+  worker. The render loop only sends jobs and reads replies.
 - **What opens is decided by `plan_open` in `jetty-platform`:** `[links] editor` (`auto` or a template); `auto` tries
   `$VISUAL`, `$EDITOR`, the desktop's text app when the editor table knows it, then the desktop opener. `$VISUAL`
   and `$EDITOR` come from the window's environment; when it has neither (a window started from the desktop, which

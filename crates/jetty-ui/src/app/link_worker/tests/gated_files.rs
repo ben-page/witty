@@ -91,9 +91,10 @@ impl GatedFiles {
         locked(&self.asked).iter().filter(|p| *p == path).count()
     }
 
-    /// Whether anything at `path` was touched.
-    pub(super) fn touched(&self, path: &str) -> bool {
-        locked(&self.touched).iter().any(|p| p == Path::new(path))
+    /// How many times `path` was touched, by any call.
+    pub(super) fn touches(&self, path: &str) -> usize {
+        let path = Path::new(path);
+        locked(&self.touched).iter().filter(|p| *p == path).count()
     }
 
     /// Touches `path`, after its gate.

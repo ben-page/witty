@@ -1,9 +1,15 @@
 //! An overdue file check in a core driven by hand, where each step is known: what it leaves behind, what its late
-//! answer does, and what is cached. The same on the worker's threads is in `hung`.
+//! answer does, and what is cached. The same on the worker's threads is in `hung`; a file whose path cools down after
+//! its late answer is in `cooling`.
 
-use super::super::checks::{HOVER_THREADS, LateCheck};
+use std::sync::atomic::AtomicU64;
+
+use jetty_platform::probe::ProbeGuard;
+use jetty_platform::probe::test_support::{TIMEOUT, advance, test_clock};
+
+use super::super::checks::{HOVER_THREADS, HoverChecks, LateCheck};
 use super::gated_files::{GatedFiles, Hang};
-use super::hung::{MOUNTS, WAIT, answer, checks, files, hover, no_desktop};
+use super::hung::{MOUNTS, WAIT, answer, files, fixed, hover, no_desktop};
 use super::*;
 
 /// A core with checks, driven by hand: each late answer is taken when the test says.
@@ -12,17 +18,28 @@ struct Pooled {
     late: Receiver<LateCheck>,
     /// What every call is given as the time.
     now: Instant,
+    /// The guard's clock, which moves with `now`.
+    clock: Arc<AtomicU64>,
 }
 
 impl Pooled {
     fn new(files: &Arc<GatedFiles>, desktop: Arc<dyn Desktop>, mounts: &[&str]) -> Self {
-        let core =
-            WorkerCore::new(files.clone(), desktop, false).with_checks(checks(files, mounts));
+        let (now, clock) = test_clock();
+        let guard = ProbeGuard::with_clock(fixed(mounts), Arc::clone(&now));
+        let checks = HoverChecks::new(files.clone(), guard, TIMEOUT);
+        let core = WorkerCore::new(files.clone(), desktop, false).with_checks(checks);
         Self {
             late: core.late_checks(),
             core,
-            now: Instant::now(),
+            now: now(),
+            clock,
         }
+    }
+
+    /// Moves the time on by `by`.
+    fn pass(&mut self, by: Duration) {
+        advance(&self.clock, by);
+        self.now += by;
     }
 
     /// How many checks are overdue.
@@ -182,7 +199,7 @@ fn a_check_refused_late_answers_the_hover_and_is_not_cached() {
     // The walk moves on, onto a mount another check is stuck on by now.
     drop(at_link.open);
     assert_eq!(p.next_late(), Some(answer(3, None)));
-    assert!(!files.touched("/m2/y"), "refused before the touch");
+    assert_eq!(files.touches("/m2/y"), 0, "refused before the touch");
     assert!(!p.cached("/m1/a"));
     assert_eq!(p.overdue(), 1, "only the other check is");
 }
@@ -261,3 +278,5 @@ fn a_head_that_hangs_leaves_the_desktop_check_unmade() {
     stuck.await_entered();
     assert_eq!(p.overdue(), 0, "no hover waits for a head");
 }
+
+mod cooling;

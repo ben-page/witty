@@ -22,12 +22,16 @@
 //! it once, by at most that. Its check keeps its thread, and the thread after it runs the next one; at most
 //! [`HOVER_THREADS`](checks::HOVER_THREADS) are left stuck.
 //!
-//! - *Refused*: a hover on the stuck path, on its mount, or on a path that was slow a moment ago (it cools down), and
-//!   any hover while every thread is stuck. It is answered at once with no facts, so nothing underlines, and nothing is
-//!   cached: the next hover asks again. A check that panics is answered the same way, and the lane runs on.
+//! - *Refused*: a hover on the stuck path or on its mount, and any hover while every thread is stuck. It is answered
+//!   at once with no facts, so nothing underlines, and nothing is cached: the next hover asks again. A check that
+//!   panics is answered the same way, and the lane runs on.
 //! - *Late*: a check past the deadline is not answered yet. Its hover is the wanted one until a newer hover comes, and
 //!   a hover of a file whose check still runs waits for that check instead of asking again. When the answer comes it is
 //!   cached, and if its hover is still wanted, the rest of the job runs and the reply goes out like any other.
+//! - *Cooling*: after a late answer the prober refuses the path for 5 s, and for longer each time it is late again,
+//!   up to [`COOL_DOWN_MAX`](jetty_platform::probe::COOL_DOWN_MAX). Such a hover is answered at once from the last
+//!   facts the cache has for its file, however old, with the desktop check kept with them if there is one; with none,
+//!   with no facts. So a file on a slow disk stays a link. The cache keeps a late answer that long.
 //!
 //! # Jobs, replies and failures
 //!
@@ -59,8 +63,8 @@
 //!
 //! The module's children: `jobs` (what the window sends and gets back), `thread` (a worker thread's loop),
 //! `worker_core` (running one job), `checks` (a hover's file reads, with a deadline), `desktop_check` (whether the
-//! desktop opener may get a file) and `facts_cache` (the files' facts, kept for a moment); `test_exec` holds the test executors and
-//! their constructors.
+//! desktop opener may get a file) and `facts_cache` (the files' facts, kept for a moment); `test_exec` holds the test
+//! executors and their constructors.
 
 use std::collections::HashMap;
 use std::panic::{AssertUnwindSafe, catch_unwind};
@@ -68,7 +72,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use crossbeam_channel::{Receiver, Sender, unbounded};
-use jetty_platform::probe::PROBE_TIMEOUT;
+use jetty_platform::probe::{PROBE_TIMEOUT, ProbeGuard};
 use jetty_platform::{Desktop, DesktopApp, MountTable, ShellEditor};
 use jetty_preview::FileReader;
 
@@ -240,7 +244,7 @@ impl LinkWorker {
         ask_login_shell: bool,
         wake: impl Fn() + Send + Sync + 'static,
     ) -> Self {
-        let checks = HoverChecks::new(Arc::clone(&files), mounts, PROBE_TIMEOUT);
+        let checks = HoverChecks::new(Arc::clone(&files), ProbeGuard::new(mounts), PROBE_TIMEOUT);
         Self::spawn_with(checks, files, desktop, ask_login_shell, wake)
     }
 

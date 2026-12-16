@@ -37,7 +37,8 @@ ports.
     a hover's file check and only an open's own file can hold the opens after it. Bound: a text file's desktop verdict
     takes the type's default app from a cache kept for `APPS_TTL` (30 s), so after the default app changes its pill can
     stay refused for up to 30 s; the click asks afresh for the type's app. Bound: the click's re-check runs on
-    `jetty-open`'s own cache, so it does not refresh the hover's cached facts, which stand for up to `FACTS_TTL` (2 s).
+    `jetty-open`'s own cache, so it does not refresh the hover's cached facts, which stand for up to `FACTS_TTL` (2 s),
+    or, for a file that answered late, as long as its path cools down (`COOL_DOWN_MAX`, 5 minutes, at most).
   - `OpenWindow` (`crates/jetty-ui/src/app/options.rs`): starts a new client process for a window. Adapter:
     `open_window` (`apps/client/src/window_launch.rs`). It blocks (a stat and a fork/exec), so the window calls it on
     its link worker's `jetty-launch` thread (`Job::Launch`), and its outcome comes back as a reply on the worker's one
@@ -130,6 +131,7 @@ ports.
   window asked for a text file's `file_type` without knowing the text app, so every hover of a file an editor would
   open paid for an `xdg-mime` run. The worker names the text app and the login shell's editor first, so it decides.
 - 2026-12-15 (#656). Decision, the `FileReader` item, replaced: "a hover's check on its `jetty-links` thread, with the
-  hover's `Desktop` queries (" and "on its `jetty-open` thread, so an open never waits behind a file check." Why: a file
-  on a hung mount held `jetty-links`, and with it every later hover of the window. Its reads now have a deadline, on
-  threads of their own.
+  hover's `Desktop` queries (" and "on its `jetty-open` thread, so an open never waits behind a file check."; and its last
+  bound: "which stand for up to `FACTS_TTL` (2 s)." Why: a file on a hung mount held `jetty-links`, and with it every
+  later hover of the window. Its reads now have a deadline, on threads of their own, and a slow file stays a link while
+  the prober refuses its path.

@@ -14,7 +14,7 @@ use jetty_preview::{FileKind, FileReader};
 use jetty_protocol::TerminalId;
 
 use super::checks::{Checked, Found, HoverChecks, LateCheck, NoAnswer};
-use super::desktop_check::{TypeApp, goes_to_desktop};
+use super::desktop_check::{TypeApp, Unmade, goes_to_desktop};
 use super::facts_cache::FactsCache;
 use super::jobs::{Job, Open, OpenFailure, Origin, Reply, is_web_url};
 use super::{LateReplies, LoginEditor, WorkerCore};
@@ -146,23 +146,22 @@ impl WorkerCore {
     }
 
     /// Answers `hover`, the newest one: no older one is waited for any more. `None` while its file's check is overdue;
-    /// it is then the wanted one. A file whose check is refused is answered with no facts, and the next hover asks
-    /// again.
+    /// it is then the wanted one. A file whose check gives no answer is answered from what is known of it
+    /// ([`unchecked_reply`](Self::unchecked_reply)), and the next hover asks again.
     fn hover(&mut self, hover: Hover, now: Instant) -> Option<Reply> {
         self.wanted = None;
         // First what has arrived: this hover's file may be in it, and a check that has answered is not overdue.
         for late in self.late_checks().try_iter() {
             self.late_answer(late, now);
         }
-        let found = match self.check(&hover.path, now) {
-            Checked::Now(found) => found,
-            Checked::Refused => None,
+        match self.check(&hover.path, now) {
+            Checked::Now(found) => Some(self.facts_reply(hover, found, Unmade::Make, now)),
+            Checked::Not(why) => Some(self.unchecked_reply(hover, why, now)),
             Checked::Late(number) => {
                 self.wanted = Some((number, hover));
-                return None;
+                None
             }
-        };
-        Some(self.facts_reply(hover, found, now))
+        }
     }
 
     /// Takes the answer of a check that arrived at `now`. One that was used in time changes nothing. An overdue one is
@@ -170,20 +169,37 @@ impl WorkerCore {
     pub(super) fn late_answer(&mut self, late: LateCheck, now: Instant) -> Option<Reply> {
         let LateCheck { number, found } = late;
         let path = self.checks.as_mut()?.take_overdue(number)?;
-        let found = match found {
-            Ok(found) => {
-                self.facts.insert(path, found.clone(), now);
-                found
-            }
-            Err(NoAnswer) => None,
-        };
+        if let Ok(found) = &found {
+            self.facts.insert_late(path, found.clone(), now);
+        }
         let (_, hover) = self.wanted.take_if(|(wanted, _)| *wanted == number)?;
-        Some(self.facts_reply(hover, found, now))
+        Some(match found {
+            Ok(found) => self.facts_reply(hover, found, Unmade::Make, now),
+            Err(why) => self.unchecked_reply(hover, why, now),
+        })
     }
 
-    /// The answer to `hover`, whose file was checked to be `found`: names the file's app and the login shell's editor,
-    /// and makes the desktop check.
-    fn facts_reply(&mut self, hover: Hover, found: Option<Found>, now: Instant) -> Reply {
+    /// The answer to `hover`, whose check gave none because of `why`. A path that cools down is slow, not dead: without
+    /// its last facts a file on a slow disk would be no link for longer and longer. So those answer, however old, and
+    /// the desktop check made with them, but none is made now: it would read the slow file. Any other file has no
+    /// facts.
+    fn unchecked_reply(&mut self, hover: Hover, why: NoAnswer, now: Instant) -> Reply {
+        let found = match why {
+            NoAnswer::Cooling => self.facts.last(&hover.path),
+            NoAnswer::Refused => None,
+        };
+        self.facts_reply(hover, found, Unmade::Leave, now)
+    }
+
+    /// The answer to `hover`, with `found` at its file: names the file's app and the login shell's editor, and gives
+    /// the desktop check; `unmade` says whether to make one when none is kept.
+    fn facts_reply(
+        &mut self,
+        hover: Hover,
+        found: Option<Found>,
+        unmade: Unmade,
+        now: Instant,
+    ) -> Reply {
         let Hover {
             term,
             request,
@@ -198,7 +214,7 @@ impl WorkerCore {
         };
         // The window knows no editor of its own; the login shell's and the text app's decide here.
         let desktop_check = desktop_check && goes_to_desktop(&path, app.as_ref(), editor.as_ref());
-        let desktop = self.desktop_check(&path, found.as_ref(), desktop_check, now);
+        let desktop = self.desktop_check(&path, found.as_ref(), desktop_check, unmade, now);
         Reply::Facts {
             term,
             request,

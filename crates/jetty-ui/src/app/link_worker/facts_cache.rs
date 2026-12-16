@@ -1,8 +1,12 @@
-//! The files' facts and their desktop checks, kept by path for [`FACTS_TTL`], so a pointer that moves along a link asks
-//! about its file once. A child of [`link_worker`](super).
+//! The files' facts and their desktop checks, kept by path. They are fresh for [`FACTS_TTL`], so a pointer that moves
+//! along a link asks about its file once. Older ones stay until a prune, as the last known facts of a file whose path
+//! cools down ([`FactsCache::last`]); a prune spares a late answer for as long as a cool-down can last. A child of
+//! [`link_worker`](super).
 
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
+
+use jetty_platform::probe::COOL_DOWN_MAX;
 
 use super::checks::Found;
 use crate::links::DesktopCheck;
@@ -10,7 +14,7 @@ use crate::links::DesktopCheck;
 /// How long a file's facts are reused: a file written after a check becomes a link this soon.
 pub(super) const FACTS_TTL: Duration = Duration::from_secs(2);
 
-/// Past this many cached files, expired entries are pruned on the next insert.
+/// Past this many cached files, entries past their keep are pruned on the next insert.
 const FACTS_PRUNE_AT: usize = 64;
 
 /// The most files cached, fresh or not.
@@ -18,8 +22,10 @@ pub(super) const FACTS_CAP: usize = 256;
 
 /// A file's facts as the worker cached them.
 struct CachedFile {
-    /// When they were read.
+    /// When they were read, or arrived late.
     at: Instant,
+    /// How long after that a prune spares them.
+    keep: Duration,
     /// What was found.
     found: Option<Found>,
     /// The desktop check a hover asked for, once made.
@@ -41,12 +47,23 @@ impl FactsCache {
 
     /// Keeps `found` for `path` as read at `now`, with no desktop check made yet.
     pub(super) fn insert(&mut self, path: String, found: Option<Found>, now: Instant) {
+        self.put(path, found, now, FACTS_TTL);
+    }
+
+    /// [`insert`](Self::insert) for an answer that came late, at `now`. Its path cools down from now on, so a prune
+    /// spares it for the longest cool-down.
+    pub(super) fn insert_late(&mut self, path: String, found: Option<Found>, now: Instant) {
+        self.put(path, found, now, COOL_DOWN_MAX);
+    }
+
+    /// Keeps `found` for `path` as of `now`, spared by a prune for `keep`.
+    fn put(&mut self, path: String, found: Option<Found>, now: Instant, keep: Duration) {
         if self.0.len() >= FACTS_PRUNE_AT {
             self.0
-                .retain(|_, c| now.saturating_duration_since(c.at) < FACTS_TTL);
+                .retain(|_, c| now.saturating_duration_since(c.at) < c.keep);
         }
         if self.0.len() >= FACTS_CAP {
-            // All fresh (a pointer sweeping many files within 2 s): the oldest makes room.
+            // None is past its keep (a pointer sweeping many files within 2 s): the oldest makes room.
             let oldest = self
                 .0
                 .iter()
@@ -60,10 +77,22 @@ impl FactsCache {
             path,
             CachedFile {
                 at: now,
+                keep,
                 found,
                 desktop: DesktopCheck::NotAsked,
             },
         );
+    }
+
+    /// What was last found at `path`, however old; `None` for no file or folder, or when nothing is kept.
+    pub(super) fn last(&self, path: &str) -> Option<Found> {
+        self.0.get(path).and_then(|c| c.found.clone())
+    }
+
+    /// Whether anything is kept for `path`.
+    #[cfg(test)]
+    pub(super) fn holds(&self, path: &str) -> bool {
+        self.0.contains_key(path)
     }
 
     /// Forgets `path`.

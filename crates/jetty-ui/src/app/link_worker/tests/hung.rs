@@ -5,6 +5,7 @@
 
 use std::path::Path;
 
+use jetty_platform::probe::ProbeGuard;
 use jetty_platform::probe::test_support::{FixedMounts, TIMEOUT};
 
 use super::super::checks::{HOVER_THREADS, HoverChecks};
@@ -41,10 +42,14 @@ pub(super) fn answer(request: u32, facts: Option<FileFacts>) -> Reply {
     }
 }
 
+/// A mount table of the points `mounts`.
+pub(super) fn fixed(mounts: &[&str]) -> Arc<FixedMounts> {
+    Arc::new(FixedMounts(mounts.iter().map(|&m| m.to_owned()).collect()))
+}
+
 /// Checks through `files` over the mount points `mounts`, with a short deadline.
-pub(super) fn checks(files: &Arc<GatedFiles>, mounts: &[&str]) -> HoverChecks {
-    let mounts = FixedMounts(mounts.iter().map(|&m| m.to_owned()).collect());
-    HoverChecks::new(files.clone(), Arc::new(mounts), TIMEOUT)
+fn checks(files: &Arc<GatedFiles>, mounts: &[&str]) -> HoverChecks {
+    HoverChecks::new(files.clone(), ProbeGuard::new(fixed(mounts)), TIMEOUT)
 }
 
 /// A worker on threads whose checks have a short deadline, and what tells of each wake, until its threads end.
@@ -111,8 +116,8 @@ fn a_second_file_on_the_stuck_mount_is_refused_at_once() {
     // Through a link from a healthy mount: the walk stops before it touches the stuck one.
     worker.send(hover("/home/nfs/y", 3));
     assert_eq!(worker.recv_timeout(WAIT), Some(answer(3, None)));
-    assert!(files.touched("/home/nfs"), "the link itself was read");
-    assert!(!files.touched("/hung/y"), "nothing behind it was");
+    assert_eq!(files.touches("/home/nfs"), 1, "the link itself was read");
+    assert_eq!(files.touches("/hung/y"), 0, "nothing behind it was");
 }
 
 #[test]

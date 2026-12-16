@@ -18,7 +18,6 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use crossbeam_channel::{Receiver, Sender, unbounded};
-use jetty_platform::MountTable;
 use jetty_platform::probe::{ProbeError, ProbeGuard, Prober, Walk};
 use jetty_preview::{FileFacts, FileHead, FileReader, PreviewError};
 
@@ -44,16 +43,35 @@ pub(super) struct Found {
 pub(super) enum Checked {
     /// It answered in time: what is there, or `None` for no file or folder.
     Now(Option<Found>),
-    /// Nothing is known of the file: the path, its mount or the whole pool is stuck, the path is cooling down, the
-    /// check panicked or its thread could not start. Not for the cache.
-    Refused,
+    /// It gave no answer, so nothing new is known of the file. Not for the cache.
+    Not(NoAnswer),
     /// The check of this number is overdue; its answer comes on the late channel ([`HoverChecks::late`]).
     Late(u64),
 }
 
-/// A check that gave no answer: it was refused a step, or it panicked (logged).
-#[derive(Debug, PartialEq, Eq)]
-pub(super) struct NoAnswer;
+/// Why a check gave no answer.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum NoAnswer {
+    /// The path, or one its walk came to, was slow a moment ago and is refused for a while. Its mount is alive, so what
+    /// was last found there still stands.
+    Cooling,
+    /// The path, its mount or the whole pool is stuck, the check panicked, or its thread could not start.
+    Refused,
+}
+
+impl From<&ProbeError> for NoAnswer {
+    fn from(e: &ProbeError) -> Self {
+        match e {
+            ProbeError::Cooling(_) => Self::Cooling,
+            ProbeError::TimedOut(_)
+            | ProbeError::Blocked(_)
+            | ProbeError::MountBlocked(_)
+            | ProbeError::Full(_)
+            | ProbeError::Spawn(_)
+            | ProbeError::Panicked(_) => Self::Refused,
+        }
+    }
+}
 
 /// A check's answer on the late channel.
 #[derive(Debug)]
@@ -97,14 +115,10 @@ pub(super) struct HoverChecks {
 }
 
 impl HoverChecks {
-    /// Checks through `files`, each waited for up to `deadline` (and once more when a timeout reads `mounts`). It
-    /// builds the guard that keeps the stuck paths, so a window has one of these.
-    pub(super) fn new(
-        files: Arc<dyn FileReader>,
-        mounts: Arc<dyn MountTable>,
-        deadline: Duration,
-    ) -> Self {
-        let guard = ProbeGuard::new(mounts).with_max_stuck(HOVER_THREADS);
+    /// Checks through `files`, each waited for up to `deadline` (and once more when a timeout reads the mount table).
+    /// `guard` keeps the stuck paths of these checks alone, at most [`HOVER_THREADS`], so a window has one of these.
+    pub(super) fn new(files: Arc<dyn FileReader>, guard: ProbeGuard, deadline: Duration) -> Self {
+        let guard = guard.with_max_stuck(HOVER_THREADS);
         let (late_tx, late) = unbounded();
         Self {
             prober: Prober::with_guard(deadline, guard).named(THREAD),
@@ -141,7 +155,7 @@ impl HoverChecks {
                 });
             let answer = match &found {
                 Ok(found) => Ok(found.clone()),
-                Err(_) => Err(NoAnswer),
+                Err(e) => Err(NoAnswer::from(e)),
             };
             // Before the call returns, so an answer the deadline just missed is there already.
             let _ = late.send(LateCheck {
@@ -161,7 +175,7 @@ impl HoverChecks {
             }
             Err(e) => {
                 tracing::debug!(error = %e, "a hovered file was not checked");
-                Checked::Refused
+                Checked::Not(NoAnswer::from(&e))
             }
         }
     }
@@ -189,6 +203,13 @@ impl HoverChecks {
     #[cfg(test)]
     pub(super) fn send_late(&self, late: LateCheck) {
         let _ = self.late_tx.send(late);
+    }
+
+    /// Waits until all but `left` of the stuck threads have ended: a path cools down from then on, not from its late
+    /// answer, which is a moment earlier.
+    #[cfg(test)]
+    pub(super) fn settle_to(&mut self, left: usize) {
+        jetty_platform::probe::test_support::settle_to(&mut self.prober, left);
     }
 
     /// How many checks are overdue.
