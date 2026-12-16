@@ -181,8 +181,9 @@ impl WorkerCore {
 
     /// The answer to `hover`, whose check gave none because of `why`. A path that cools down is slow, not dead: without
     /// its last facts a file on a slow disk would be no link for longer and longer. So those answer, however old, and
-    /// the desktop check made with them, but none is made now: it would read the slow file. Any other file has no
-    /// facts.
+    /// the desktop check made with them if it said the file opens. A kept refusal is `NotAsked` instead, so the
+    /// click's own check decides: the slow disk may have caused it. No check is made now, as it would read the slow
+    /// file. Any other file has no facts.
     fn unchecked_reply(&mut self, hover: Hover, why: NoAnswer, now: Instant) -> Reply {
         let found = match why {
             NoAnswer::Cooling => self.facts.last(&hover.path),
@@ -192,7 +193,7 @@ impl WorkerCore {
     }
 
     /// The answer to `hover`, with `found` at its file: names the file's app and the login shell's editor, and gives
-    /// the desktop check; `unmade` says whether to make one when none is kept.
+    /// the desktop check; `unmade` says whether to make one when none it can use is kept.
     fn facts_reply(
         &mut self,
         hover: Hover,

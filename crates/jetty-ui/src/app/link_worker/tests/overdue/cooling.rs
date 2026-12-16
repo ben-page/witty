@@ -181,3 +181,25 @@ fn a_cooling_files_desktop_check_is_the_one_kept() {
     assert_eq!(desktop_of(p.answers("/hung/x", 3)), DesktopCheck::NotAsked);
     assert_eq!(asked(), 1);
 }
+
+#[test]
+fn a_refusal_kept_for_a_cooling_file_leaves_the_decision_to_the_click() {
+    let files = files();
+    files.inner.set("/hung/x", Some(png()));
+    // `xdg-mime` gives no type, as when the slow disk holds it past its deadline, so the check refuses.
+    let desktop = FakeDesktop::default();
+    let mut p = Pooled::new(&files, Arc::new(desktop.clone()), MOUNTS);
+    let desktop_of = |reply: Reply| match reply {
+        Reply::Facts { facts, desktop, .. } => {
+            assert_eq!(facts, Some(png()));
+            desktop
+        }
+        other => panic!("a facts reply, not {other:?}"),
+    };
+    let late = p.answers_late(&files, "/hung/x", "/hung/x", 0);
+    assert_eq!(late.map(desktop_of), Some(DesktopCheck::Refused));
+    let asked = desktop.calls().len();
+    p.pass(FACTS_TTL);
+    assert_eq!(desktop_of(p.answers("/hung/x", 2)), DesktopCheck::NotAsked);
+    assert_eq!(desktop.calls().len(), asked, "and no check was made");
+}

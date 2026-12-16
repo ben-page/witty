@@ -76,7 +76,8 @@ impl Hover {
 /// checks again all the same.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) enum DesktopCheck {
-    /// Not checked: not a file, a text file an editor opens, or the check could not run.
+    /// No answer: not a file, a text file an editor opens, a check that could not run, or a refusal kept for a file
+    /// that is slow now. The click's own check decides.
     #[default]
     NotAsked,
     /// The desktop opener may get it.

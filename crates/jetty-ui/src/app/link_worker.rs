@@ -30,8 +30,9 @@
 //!   cached, and if its hover is still wanted, the rest of the job runs and the reply goes out like any other.
 //! - *Cooling*: after a late answer the prober refuses the path for 5 s, and for longer each time it is late again,
 //!   up to [`COOL_DOWN_MAX`](jetty_platform::probe::COOL_DOWN_MAX). Such a hover is answered at once from the last
-//!   facts the cache has for its file, however old, with the desktop check kept with them if there is one; with none,
-//!   with no facts. So a file on a slow disk stays a link. The cache keeps a late answer that long.
+//!   facts the cache has for its file, however old; with none, with no facts. So a file on a slow disk stays a link.
+//!   A desktop check kept with the facts is given only if it lets the file open. A kept refusal may come from the slow
+//!   disk, so the click's own check decides. The cache keeps a late answer that long.
 //!
 //! # Jobs, replies and failures
 //!

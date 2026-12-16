@@ -26,12 +26,13 @@ pub(super) enum TypeApp {
     Fresh,
 }
 
-/// What a hover does when no desktop check is kept with its file's facts.
+/// What a hover does when no desktop check it can use is kept with its file's facts.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Unmade {
     /// It makes one.
     Make,
-    /// It goes without: the check would read a file that is slow to answer.
+    /// It goes without: the check would read a file that is slow to answer. A kept `Refused` is no use to it: the
+    /// slow file may have caused it (`xdg-mime` gave no answer in time), and with it the click would do nothing.
     Leave,
 }
 
@@ -39,8 +40,9 @@ impl WorkerCore {
     /// Whether a hover's file `path`, checked to be `found`, may go to the desktop opener: checked for an
     /// image, audio or video file always, and for a text file when `asked` (no editor would open it). The
     /// check is cached with the facts, so a facts job answered from the cache makes none; one that asks after
-    /// cached facts without a check makes it then, if `unmade` says so. A check that cannot run (the file's head
-    /// unreadable, or not read in time) is `NotAsked`: the click's own check then says why.
+    /// cached facts without a check makes it then, if `unmade` says so. [`Unmade::Leave`] gives a kept `Opens` alone.
+    /// A check that cannot run (the file's head unreadable, or not read in time) is `NotAsked`: the click's own check
+    /// then says why.
     pub(super) fn desktop_check(
         &mut self,
         path: &str,
@@ -62,12 +64,11 @@ impl WorkerCore {
             return DesktopCheck::NotAsked;
         }
         // The entry `found` came from, or was just put in.
-        let cached = self.facts.desktop(path);
-        if let Some(known @ (DesktopCheck::Opens | DesktopCheck::Refused)) = cached {
-            return known;
-        }
-        if unmade == Unmade::Leave {
-            return DesktopCheck::NotAsked;
+        match (self.facts.desktop(path), unmade) {
+            (Some(DesktopCheck::Opens), _) => return DesktopCheck::Opens,
+            (_, Unmade::Leave) => return DesktopCheck::NotAsked,
+            (Some(DesktopCheck::Refused), Unmade::Make) => return DesktopCheck::Refused,
+            (Some(DesktopCheck::NotAsked) | None, Unmade::Make) => {}
         }
         let check = match self.refusal(path, found, TypeApp::Cached, now) {
             Ok(None) => DesktopCheck::Opens,
