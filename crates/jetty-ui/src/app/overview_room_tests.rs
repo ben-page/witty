@@ -10,12 +10,12 @@ use jetty_protocol::{
     StatusView, TerminalId, WireChars, WirePath,
 };
 
-use super::ClientApp;
 use super::connection::{Server, connected};
 use super::overview_tests::{jetty_view, paste_into_the_preview, select_term, with_two_cards};
 use super::overview_toolbar_tests::{dressed, layout, settled_in};
 use super::paste_tests::large_lines;
 use super::test_support::{FrameIn, button, callback_rects, split, term, term_view, window};
+use super::ClientApp;
 use crate::conn::Connection;
 use crate::mirror::test_views::update;
 use crate::overview::toolbar_layout::parts;
@@ -111,11 +111,16 @@ fn with_a_full_row(title: &str) -> ClientApp {
 /// [`with_a_full_row`], terminals 1 and 2 in `worktrees`: in two, the workspace
 /// grouping lists each under its own, a step further in.
 fn full_row_in(title: &str, worktrees: Option<[&str; 2]>) -> ClientApp {
+    with_row_2(title, StatusView::NewOutput, worktrees)
+}
+
+/// [`full_row_in`] with terminal 2's status `status`.
+fn with_row_2(title: &str, status: StatusView, worktrees: Option<[&str; 2]>) -> ClientApp {
     let mut app = dressed(with_two_cards());
     let mut view = jetty_view(&app);
     let t = &mut view.workspaces[0].tabs[0].terminals[1];
     t.title = WireChars::cut(title);
-    t.view.status = StatusView::NewOutput;
+    t.view.status = status;
     t.attention = AttentionView::Muted;
     t.cwd = WirePath::new("/home/someone/projects/a-long-folder/of-a-repository");
     let mut c = ContextView::default();
@@ -129,6 +134,17 @@ fn full_row_in(title: &str, worktrees: Option<[&str; 2]>) -> ClientApp {
             t.view.context = Some(c.clone());
         }
     }
+    app.overview_view(view);
+    app
+}
+
+/// [`with_a_full_row`] with no repository, so no branch, and no mark.
+fn with_a_bare_row(title: &str) -> ClientApp {
+    let mut app = with_a_full_row(title);
+    let mut view = jetty_view(&app);
+    let t = &mut view.workspaces[0].tabs[0].terminals[1];
+    t.title = WireChars::cut(title);
+    t.view.status = StatusView::NewOutput;
     app.overview_view(view);
     app
 }
@@ -228,6 +244,44 @@ fn a_narrow_row_keeps_room_for_its_title() {
             );
             let status = row.last().expect("a status");
             assert!(status.starts_with("New"), "{case}");
+        }
+    }
+    // Outside a repository, and with no mark: the title and the status alone.
+    for title in ["zsh", "htop"] {
+        let mut app = with_a_bare_row(title);
+        for (w, screen) in narrow_windows() {
+            let row = full_row(&mut app, screen);
+            let case = format!("{w} wide, no context: {row:?}");
+            assert_eq!(row.len(), 2, "{case}");
+            assert_eq!(row[0], title, "{case}");
+            assert!(row[1].starts_with("New"), "{case}");
+        }
+    }
+}
+
+#[test]
+fn a_list_at_its_least_width_keeps_every_rows_branch() {
+    // Between these the list is as wide as it is at its least.
+    let screens = [window(500.0, 800.0), window(700.0, 800.0)];
+    let worktrees = Some(["/src/other", "/src/jetty"]);
+    for title in ["cargo test --workspace", "nvim src/main.rs"] {
+        // The longest status words leave the least.
+        for status in [
+            StatusView::NewOutput,
+            StatusView::GoneQuiet,
+            StatusView::NeedsYou,
+            StatusView::Working,
+        ] {
+            let mut app = with_row_2(title, status, worktrees);
+            for screen in screens {
+                let row = full_row(&mut app, screen);
+                let case = format!("{} wide, {status:?}: {row:?}", screen.width());
+                assert!((layout(&app, screen).list.width() - 280.0).abs() < 0.1);
+                assert_eq!(row.len(), 3, "{case}");
+                let shown = row[0].trim_end_matches('\u{2026}');
+                assert!(shown.len() >= 3 && title.starts_with(shown), "{case}");
+                assert!(row[1].starts_with("feature/"), "{case}");
+            }
         }
     }
 }

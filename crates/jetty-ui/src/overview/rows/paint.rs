@@ -28,9 +28,11 @@ const BRANCH_SHARE: f32 = 0.20;
 const COL_GAP: f32 = 12.0;
 /// Space between the dim `workspace ›` and the title after it, in points.
 const PREFIX_GAP: f32 = 6.0;
-/// The room a terminal's title keeps, in points: about five characters. What
-/// else its row shows gives way to it.
-const TITLE_MIN_W: f32 = 40.0;
+/// The room a terminal's title keeps, in points: about three letters and the
+/// `…`. What else its row shows gives way to it. Under the 32.5 points that a
+/// list 280 points wide leaves a title by worktree beside a branch and the
+/// longest status word, so that list keeps every row's branch.
+const TITLE_MIN_W: f32 = 32.0;
 /// Space between a row's text and its right edge, in points.
 const EDGE: f32 = 8.0;
 
@@ -145,12 +147,20 @@ impl RowPaint<'_> {
         self.fit(&text.sub, self.left, self.right, y, (&sub, self.dim));
     }
 
-    /// The least room `title` keeps: [`TITLE_MIN_W`], or its own width when
-    /// that is less. Measured only for a row with less than that.
+    /// The least room `title` keeps: [`TITLE_MIN_W`], or its own width when it
+    /// fits in that, in whole points as egui rounds a text's room. An elided
+    /// title keeps all of it: in just the width it took there, egui would cut
+    /// one letter more. Measured only for a row with less than that.
     fn title_least(&self, title: &str) -> f32 {
         let style = (&self.font, self.colors.text);
         elided::lay_out(&self.painter, title, TITLE_MIN_W, style)
-            .map_or(TITLE_MIN_W, |g| g.size().x)
+            .filter(|g| !g.elided)
+            .map_or(TITLE_MIN_W, |g| g.size().x.ceil())
+    }
+
+    /// Whether `room` is at least what `title` keeps ([`Self::title_least`]).
+    fn has_title_room(&self, title: &str, room: f32) -> bool {
+        room >= TITLE_MIN_W || room >= self.title_least(title)
     }
 
     /// `text` laid out in `room`, which it shares with `title` and a `gap`
@@ -187,8 +197,7 @@ impl RowPaint<'_> {
         let folder_right = branch_left - COL_GAP;
         let folder_left = folder_right - w * FOLDER_SHARE + COL_GAP;
         let mut title_end = folder_left - COL_GAP;
-        let room = title_end - self.left;
-        if room >= TITLE_MIN_W || room >= self.title_least(&text.main) {
+        if self.has_title_room(&text.main, title_end - self.left) {
             self.fit_right(&text.folder, folder_left, folder_right, Cut::Start, dim);
         } else {
             title_end = folder_right;
@@ -220,10 +229,16 @@ impl RowPaint<'_> {
             }
         }
         let detail_left = end - self.rect.width() * 0.3;
-        let room = detail_left - COL_GAP - self.left;
         let title_end = if text.detail.is_empty() {
-            end - COL_GAP
-        } else if room >= TITLE_MIN_W || room >= self.title_least(&text.main) {
+            // After a status word `end` has its gap already: a title short of
+            // room ends there.
+            let near = end - COL_GAP;
+            if end < self.right && !self.has_title_room(&text.main, near - self.left) {
+                end
+            } else {
+                near
+            }
+        } else if self.has_title_room(&text.main, detail_left - COL_GAP - self.left) {
             self.fit_right(&text.detail, detail_left, end, Cut::End, self.dim);
             detail_left - COL_GAP
         } else {
