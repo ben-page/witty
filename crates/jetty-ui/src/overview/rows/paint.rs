@@ -178,7 +178,8 @@ impl RowPaint<'_> {
     }
 
     /// A workspace-view terminal: the title, then at the right its status
-    /// word in the status's colour with the branch and marks before it.
+    /// word in the status's colour with the branch and marks before it. These
+    /// are left out where they would leave the title no room.
     fn workspace_terminal(&self, text: &RowText, status: StatusView) {
         let mut end = self.right;
         let ink = self.colors.status_text.of(status);
@@ -193,8 +194,12 @@ impl RowPaint<'_> {
         } else {
             (end - self.rect.width() * 0.3).max(self.left)
         };
-        self.main(&text.main, detail_left - COL_GAP, self.colors.text);
-        self.fit_right(&text.detail, detail_left, end, Cut::End, self.dim);
+        let title = self.main(&text.main, detail_left - COL_GAP, self.colors.text);
+        if title.is_positive() {
+            self.fit_right(&text.detail, detail_left, end, Cut::End, self.dim);
+        } else {
+            self.main(&text.main, end, self.colors.text);
+        }
     }
 
     /// A workspace header on one line, all on the band: the name (strong),

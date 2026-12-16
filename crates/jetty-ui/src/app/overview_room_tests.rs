@@ -137,3 +137,27 @@ fn row_texts_never_overlap_in_a_narrow_list() {
         }
     }
 }
+
+#[test]
+fn a_narrow_row_keeps_its_title_before_its_branch() {
+    let mut app = with_a_full_row("zsh");
+    // In the smallest window there is no room for both beside the status.
+    for (w, shown) in [
+        (400.0, &["New output", "zsh", "feature/a-…"][..]),
+        (240.0, &["New output", "zsh"]),
+    ] {
+        let screen = window(w, 800.0);
+        let out = settled_in(&mut app, screen);
+        let texts = overview_texts(&app, &out);
+        let status = texts
+            .iter()
+            .find(|t| t.text == "New output")
+            .expect("the terminal's status");
+        let row: Vec<&str> = texts
+            .iter()
+            .filter(|t| t.clip == status.clip)
+            .map(|t| t.text.as_str())
+            .collect();
+        assert_eq!(row, shown, "{w} wide");
+    }
+}
