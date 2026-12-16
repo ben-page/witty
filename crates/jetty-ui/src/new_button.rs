@@ -494,13 +494,16 @@ mod tests {
         assert_eq!(reloaded.of(right), shortcuts.of(right));
     }
 
-    /// Opens the "▾" list of a button in the window `facts` describes and
-    /// clicks its row `label`: the command the click picked.
-    fn pick_from_list(facts: &WindowFacts<'_>, label: &str) -> Option<Command> {
+    /// Opens the "▾" list of a button in the window `facts` describes: the headless window's next frame, with
+    /// `events`, draws it and returns the command that frame picked.
+    fn open_list<'a>(
+        facts: &'a WindowFacts<'a>,
+    ) -> impl FnMut(Vec<egui::Event>) -> (Option<Command>, crate::test_frame::Drawn) + 'a {
         let mut h = HeadlessUi::new(vec2(1440.0, 900.0));
         let colors = crate::chrome::chrome_colors(&jetty_config::ColorScheme::default());
-        let area = std::cell::Cell::new(Rect::NOTHING);
-        let mut frame = |events: Vec<egui::Event>| {
+        let area = std::rc::Rc::new(std::cell::Cell::new(Rect::NOTHING));
+        let seen = std::rc::Rc::clone(&area);
+        let mut frame = move |events: Vec<egui::Event>| {
             let mut picked = None;
             let drawn = h.frame(events, |ui| {
                 ui.horizontal(|ui| {
@@ -513,7 +516,7 @@ mod tests {
                         &colors,
                         NewLabel::Text,
                     );
-                    area.set(Rect::from_min_size(start, vec2(button_width(ui), TAB_H)));
+                    seen.set(Rect::from_min_size(start, vec2(button_width(ui), TAB_H)));
                 });
             });
             (picked, drawn)
@@ -523,9 +526,34 @@ mod tests {
         let list = pos2(area.get().right() - 4.0, area.get().center().y);
         let _ = frame(vec![egui::Event::PointerMoved(list)]);
         let _ = frame(crate::test_events::click_at(list));
+        frame
+    }
+
+    /// Opens the "▾" list of a button in the window `facts` describes and
+    /// clicks its row `label`: the command the click picked.
+    fn pick_from_list(facts: &WindowFacts<'_>, label: &str) -> Option<Command> {
+        let mut frame = open_list(facts);
         let at = frame(vec![]).1.text_rect(label).center();
         let _ = frame(vec![egui::Event::PointerMoved(at)]);
         frame(crate::test_events::click_at(at)).0
+    }
+
+    /// New Window is in the drawn list in switcher mode and window mode, and not in single window mode.
+    #[test]
+    fn the_drawn_list_has_new_window_except_in_single_window_mode() {
+        for (window_mode, offered) in [
+            (WindowMode::Window, true),
+            (WindowMode::Switcher, true),
+            (WindowMode::Single, false),
+        ] {
+            let facts = WindowFacts {
+                window_mode,
+                ..showing(None)
+            };
+            let drawn = open_list(&facts)(vec![]).1;
+            assert!(drawn.has_text("Split Right"), "{window_mode:?}: no list");
+            assert_eq!(drawn.has_text("New Window"), offered, "{window_mode:?}");
+        }
     }
 
     #[test]

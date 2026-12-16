@@ -254,6 +254,24 @@ mod tests {
         );
     }
 
+    /// A server that never answers the attach is no reason to wait for ever: the launch shows its window.
+    #[test]
+    fn a_silent_server_means_a_window_after_the_wait() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join("s.sock");
+        let server = serve_once(&path, Vec::new());
+        let wait = Duration::from_millis(50);
+        let started = Instant::now();
+        let r =
+            hand_off_at(&path, raise(), None, ClientEnv::default(), false, wait).expect("handoff");
+        let Handoff::Attached(pre) = r else {
+            panic!("expected Attached");
+        };
+        assert!(started.elapsed() >= wait, "it did not wait");
+        let (_, _open) = server.join().expect("server");
+        assert_eq!(pre.conn.state(), ConnState::Ready);
+    }
+
     #[test]
     fn a_window_reply_keeps_the_connection_for_the_app() {
         let dir = tempfile::tempdir().expect("tempdir");

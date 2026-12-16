@@ -2,8 +2,9 @@
 
 use jetty_protocol::{LaunchSpec, ServerMsg, SplitDir, TerminalId, WorkspaceId};
 
-use super::super::test_support::{split, term};
+use super::super::test_support::{connects_to, split, term};
 use super::*;
+use crate::conn::{Connection, ServerStart};
 
 #[test]
 fn a_workspace_the_server_attaches_closes_the_overlay() {
@@ -59,6 +60,25 @@ fn overview_window_has_no_workspace_until_it_attaches() {
     let mut w = EmptyWindow::new(&AttachTo::Overview);
     w.connected(&AttachTo::Overview);
     assert!(w.is_empty());
+}
+
+/// A window that asked for the Overview is empty only if the connection attached as asked: the connect says which.
+#[test]
+fn a_window_learns_at_connect_whether_it_is_empty() {
+    for (attached, empty) in [(AttachTo::Overview, true), (AttachTo::Default, false)] {
+        let mut app = ClientApp::for_test_offline();
+        let attach = attached.clone();
+        let asked = connects_to(&mut app, move || {
+            let (mut conn, _peer) = Connection::pair();
+            conn.set_attach(attach.clone());
+            conn
+        });
+        app.reconnect_to(&AttachTo::Overview, ServerStart::IfNoneAnswers);
+        assert!(app.empty.is_empty(), "{attached:?}: empty while connecting");
+        app.await_connect();
+        assert_eq!(asked.lock().unwrap().len(), 1, "{attached:?}");
+        assert_eq!(app.empty.is_empty(), empty, "{attached:?}");
+    }
 }
 
 #[test]

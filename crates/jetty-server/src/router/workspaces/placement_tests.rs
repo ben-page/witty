@@ -11,7 +11,7 @@ use jetty_protocol::{
     WindowModeView, WirePath,
 };
 
-use crate::router::test_support::{RouterHarness, config, recording_context};
+use crate::router::test_support::{ContextCalls, RouterHarness, config, recording_context};
 
 /// `d` as the milliseconds [`RouterHarness::at`] takes.
 fn ms(d: Duration) -> u64 {
@@ -23,16 +23,16 @@ fn tab_count(h: &RouterHarness, ws: WorkspaceId) -> usize {
     h.r.model.workspace(ws).map_or(0, |wk| wk.tabs.len())
 }
 
-#[test]
-fn placement_falls_back_after_the_wait() {
+/// Window 1, in window mode with auto workspace per repo on, asked for a new tab in `/repo/b` and the lookup is
+/// unanswered: the harness, what the context service recorded, and window 1's workspace. The status and busy polls
+/// are an hour away, and what window 1 was sent so far is taken.
+fn waiting() -> (RouterHarness, ContextCalls, WorkspaceId) {
     let mut cfg = config();
     let calls = recording_context(&mut cfg);
     let mut h = RouterHarness::new(cfg);
-    // The status and busy polls stay out of these turns.
     h.next_poll = RouterHarness::at(3_600_000).at;
     h.attach(1, AttachTo::Default);
-    let w = WindowId::from(1);
-    let ws = h.r.connections.workspace_of(w).expect("a window");
+    let ws = h.r.connections.workspace_of(1.into()).expect("a window");
     let mut prefs = ClientPrefs::default();
     prefs.window_mode = WindowModeView::Window;
     prefs.auto_workspace_per_repo = true;
@@ -49,6 +49,13 @@ fn placement_falls_back_after_the_wait() {
         },
         RouterHarness::at(0),
     );
+    (h, calls, ws)
+}
+
+#[test]
+fn placement_falls_back_after_the_wait() {
+    let (mut h, calls, ws) = waiting();
+    let w = WindowId::from(1);
     assert_eq!(
         calls.probes(),
         [ContextFolder::as_given("/repo/b".to_owned())],
@@ -72,4 +79,13 @@ fn placement_falls_back_after_the_wait() {
             .any(|m| matches!(m, ServerMsg::OpenWindow { .. })),
         "{sent:?}"
     );
+}
+
+/// The router sleeps until the wait ends, not until the next poll.
+#[test]
+fn the_router_wakes_for_a_waiting_placement() {
+    let (h, _, _) = waiting();
+    let wait = RouterHarness::at(ms(h.r.intervals.placement_wait));
+    assert!(h.next_poll > wait.at, "the poll is not an hour away");
+    assert_eq!(h.r.next_wake(h.next_poll), wait.at);
 }

@@ -395,6 +395,12 @@ impl Connection {
         conn
     }
 
+    /// Makes a test connection one that attached `attach`, as a connect that was asked for it returns.
+    #[cfg(test)]
+    pub(crate) fn set_attach(&mut self, attach: AttachTo) {
+        self.attach = attach;
+    }
+
     /// Gives a test connection a server pid, with no process behind it.
     #[cfg(test)]
     pub(crate) fn set_server_pid(&mut self, pid: u32) {

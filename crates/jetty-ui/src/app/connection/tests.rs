@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 
 use jetty_protocol::{AttachTo, ClientMsg, PROTO_VERSION};
 
-use super::super::test_support::connects_to;
+use super::super::test_support::{connects_to, frame_instant};
 use super::*;
 use crate::banner::BannerAction;
 use crate::conn::{ConnState, Connection, StopError};
@@ -129,6 +129,25 @@ fn a_connection_that_ends_after_welcome_is_not_tried_again() {
             BannerAction::Reconnect
         ))
     );
+}
+
+// A launch's handoff that came after its wait.
+
+/// The server answers a launch's handoff after the launch gave up waiting and showed its window: the window closes
+/// with nothing to detach from.
+#[test]
+fn a_late_handed_off_closes_the_window() {
+    let mut app = ClientApp::for_test();
+    app.take_sent();
+    app.peer().end(ConnState::HandedOff);
+    let out = app.run_frame(egui::RawInput::default(), frame_instant(0.0), |_| {});
+    let commands = &out.viewport_output[&egui::ViewportId::ROOT].commands;
+    assert!(
+        commands.contains(&egui::ViewportCommand::Close),
+        "{commands:?}"
+    );
+    let sent = app.take_sent();
+    assert!(!sent.contains(&ClientMsg::Detach), "{sent:?}");
 }
 
 // The exit's wait for the last messages (#127).
