@@ -73,10 +73,13 @@ struct Walking {
 struct Stuck {
     /// The path the stuck call touches; a walk that moves on changes it.
     path: String,
-    /// The longest mount point `path` lies under, from the table read after the call timed out, or from the last
-    /// table when a walk moved here later; `None` for a path not known to be canonical (only a canonical path names
-    /// its mount; see the `probe` module), a relative one, or when there was no table.
+    /// The longest mount point `path` lies under, while `table_read`; `None` for a path not known to be canonical
+    /// (only a canonical path names its mount; see the `probe` module), a relative one, or before that read.
     mount: Option<String>,
+    /// The table read after this call timed out has answered, so the last table is no older than that. Without it the
+    /// call takes no mount, also when it moves on: an older table lacks the mounts made since, and by it a path on one
+    /// of them is on the healthy mount above.
+    table_read: bool,
     /// Gets the time the stuck call returned, then disconnects, when the worker's thread ends.
     ended: Receiver<Instant>,
     /// The time taken from `ended`, once it came.
@@ -175,9 +178,10 @@ impl ProbeGuard {
         Ok(Arc::clone(&state.now))
     }
 
-    /// Records that the call whose worker signals on `call` is about to touch `canonical`: in its stuck entry, with the
-    /// mount the last table gives, when it was abandoned; else as where the running walk stands. Refuses as
-    /// [`admit`](Self::admit) does, recording nothing, but never for the cap nor for the call's own entry.
+    /// Records that the call whose worker signals on `call` is about to touch `canonical`: in its stuck entry when it
+    /// was abandoned, with the mount the last table gives if the read after its own timeout answered, else with none;
+    /// or as where the running walk stands. Refuses as [`admit`](Self::admit) does, recording nothing, but never for the cap
+    /// nor for the call's own entry.
     pub(crate) fn step(&self, call: &Receiver<Instant>, canonical: &str) -> Result<(), ProbeError> {
         let mut state = self.lock();
         let now = (state.now)();
@@ -191,7 +195,11 @@ impl ProbeGuard {
         } = &mut *state;
         if let Some(s) = stuck.iter_mut().find(|s| s.ended.same_channel(call)) {
             canonical.clone_into(&mut s.path);
-            s.mount = mount_of(canonical, mounts).map(str::to_owned);
+            s.mount = s
+                .table_read
+                .then(|| mount_of(canonical, mounts))
+                .flatten()
+                .map(str::to_owned);
         } else if let Some(w) = walking.iter_mut().find(|w| w.ended.same_channel(call)) {
             canonical.clone_into(&mut w.at);
         } else {
@@ -216,7 +224,7 @@ impl ProbeGuard {
     /// Records that a call on `path`, of this `kind`, outlived its deadline: its worker is abandoned, and `ended` gets
     /// the time the call returned, then disconnects, when the worker's thread ends. The call stands at the last path it
     /// named, which is canonical, else at `path`; gives where, and the kind of that path. It has no mount until
-    /// [`mounts_read`](Self::mounts_read) or a later step gives it one.
+    /// [`mounts_read`](Self::mounts_read) gives it one; a step after that gives it the new path's.
     pub(crate) fn abandoned(
         &self,
         path: &str,
@@ -231,10 +239,16 @@ impl ProbeGuard {
         state.stuck.push(Stuck {
             path: at.clone(),
             mount: None,
+            table_read: false,
             ended,
             returned: None,
         });
         (at, kind)
+    }
+
+    /// Records that the worker that signals on `call` ended without an answer: the walk it ran, if any, is over.
+    pub(crate) fn lost(&self, call: &Receiver<Instant>) {
+        self.lock().stop_walking(call);
     }
 
     /// The mount table to read after a call on a canonical path times out; `None` for a guard that never reads one.
@@ -256,6 +270,7 @@ impl ProbeGuard {
         let State { stuck, mounts, .. } = &mut *state;
         *mounts = points;
         let s = stuck.iter_mut().find(|s| s.ended.same_channel(ended))?;
+        s.table_read = true;
         s.mount = mount_of(&s.path, mounts).map(str::to_owned);
         s.mount.clone()
     }
@@ -277,6 +292,7 @@ impl fmt::Debug for ProbeGuard {
         };
         out.field("stuck", &state.stuck.len())
             .field("max_stuck", &state.max_stuck)
+            .field("walking", &state.walking.len())
             .field("cooling", &state.cooling.len())
             .field("told_full", &state.told_full)
             .field("mounts", &state.mounts.len())

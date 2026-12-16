@@ -29,8 +29,9 @@
 //! it was asked for. A step is refused like a call, so a second walk through the link ends at its step onto the dead
 //! mount and takes no thread; it is never refused for the cap (its thread runs already), nor for what the walk itself
 //! is stuck on. A walk that was abandoned and gets moving again takes its refusals along: each step moves its entry to
-//! the new path, with the mount the last table read gives it, and the mount it left is free. When it returns, the last
-//! path it named cools down.
+//! the new path, and the mount it left is free. The entry takes the new path's mount only if the table read after the
+//! walk's own timeout answered; a walk with no such read (it failed, or the walk had named nothing yet) refuses only
+//! its path. When it returns, the last path it named cools down.
 //!
 //! The mount table is read right after a canonical path's timeout (the last path a walk named included), through the
 //! prober itself, under the key `MOUNT_TABLE_KEY` with the same deadline: the read of `/proc/self/mountinfo` stalls in
@@ -38,7 +39,7 @@
 //! thread. A table read that stalls costs one more deadline, once; while it is stuck or cooling, the read is refused
 //! at once and stuck calls refuse only their paths. A read that gives no table (an error, a refusal, a timeout)
 //! leaves the stuck call with no mount, though an older table is there: a mount made since would look like a part of
-//! the healthy one above it.
+//! the healthy one above it. The read counts against the cap, so the call that fills the guard never learns its mount.
 //!
 //! The prober runs the call (the worker, the deadline, the test gates); its [`ProbeGuard`] keeps the stuck list,
 //! the cool-downs, the cap and the last mount table, and decides the refusals. Probers built on one guard share
@@ -336,6 +337,7 @@ impl Prober {
                 Err(ProbeError::TimedOut(timeout))
             }
             Err(RecvTimeoutError::Disconnected) => {
+                self.guard.lost(&ended);
                 self.worker = None;
                 Err(worker_ended())
             }

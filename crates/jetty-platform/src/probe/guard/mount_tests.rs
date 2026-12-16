@@ -7,7 +7,8 @@ use std::sync::{Mutex, PoisonError};
 
 use super::*;
 use crate::probe::test_support::{
-    TIMEOUT, WAIT, cooling_on, nothing_ran, reporting, stuck_canonical, stuck_on, test_clock,
+    TIMEOUT, WAIT, cooling_on, nothing_ran, reporting, settle_to, stuck_canonical, stuck_on,
+    test_clock,
 };
 use crate::probe::{MOUNT_TABLE_KEY, Prober};
 use crate::{MountTable, PlatformError};
@@ -245,4 +246,36 @@ fn a_stuck_walk_takes_no_mount_from_an_older_table() {
     answers(&mut p, "/mx/b");
     answers(&mut p, "/r");
     drop((on_m, gate));
+}
+
+#[test]
+fn a_walk_that_moves_on_after_a_refused_table_read_takes_no_mount() {
+    let table = FakeTable::new(Some(&["/", "/m"]));
+    let (clock, _) = test_clock();
+    let guard = ProbeGuard::with_clock(Arc::clone(&table) as Arc<dyn MountTable>, clock);
+    let mut p = Prober::with_guard(TIMEOUT, guard.with_max_stuck(2));
+    let on_m = stuck_canonical(&mut p, "/m/a/HEAD");
+    // `/mx` is mounted after that read. This timeout fills the guard, so its own read is refused.
+    let (go, gate) = crossbeam_channel::bounded::<()>(0);
+    let (end, held) = crossbeam_channel::bounded::<()>(0);
+    let (told, stepped) = unbounded();
+    let r: Result<(), _> = p.run_walk("/l", move |walk| {
+        walk.step("/mx/a")?;
+        let _ = gate.recv();
+        let _ = told.send(walk.step("/mx/a/b"));
+        let _ = held.recv();
+        Ok(())
+    });
+    assert!(matches!(r, Err(ProbeError::TimedOut(_))), "{r:?}");
+    assert_eq!(table.reads(), 1, "the second read was refused");
+    drop(go);
+    let step = stepped.recv_timeout(WAIT).expect("the walk steps");
+    assert!(step.is_ok(), "{step:?}");
+    drop(on_m);
+    settle_to(&mut p, 1);
+    // By the old table `/mx` is on `/`.
+    answers(&mut p, "/r");
+    answers(&mut p, "/mx/b");
+    blocked_on(&p.run("/mx/a/b", || ()), "/mx/a/b");
+    drop(end);
 }

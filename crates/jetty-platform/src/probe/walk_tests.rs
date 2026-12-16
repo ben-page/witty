@@ -1,6 +1,8 @@
 //! A walking call names each canonical path before it touches it, so a stuck one refuses the mount it really hangs on,
 //! and an abandoned one that moves on takes its refusal with it.
 
+use std::sync::atomic::{AtomicBool, Ordering};
+
 use crossbeam_channel::{Receiver, Sender, bounded, unbounded};
 
 use super::test_support::{
@@ -200,15 +202,17 @@ fn a_walk_with_no_step_refuses_only_its_path() {
 }
 
 #[test]
-fn an_abandoned_walks_first_step_takes_a_mount_from_the_last_table() {
+fn an_abandoned_walks_first_step_takes_no_mount() {
     let mut p = on_mounts(&["/", "/mnt/a", "/mnt/b"]);
     drop(stuck_canonical(&mut p, "/mnt/a/1"));
     assert!(p.settle(WAIT), "the released call returned");
+    // It named no path by its timeout, so no table was read for it: the last one may be older than its mount.
     let mut stuck = stuck_walk(&mut p, "/l", &[], &["/mnt/b/1"]);
     blocked_on(&p.run("/l", || ()), "/l");
     assert!(matches!(stuck.move_on(1)[..], [Ok(())]));
     answers(&mut p, "/l");
-    refused_for_mount(&mut p, "/mnt/b/x", "/mnt/b");
+    answers(&mut p, "/mnt/b/x");
+    blocked_on(&p.run("/mnt/b/1", || ()), "/mnt/b/1");
     drop(stuck);
 }
 
@@ -306,4 +310,25 @@ fn a_guard_capped_at_two_refuses_the_third() {
     assert!(told(false), "a later cap is told again");
     walk(&mut p, "/l/c", &["/c/1"]).0.expect("below the cap");
     drop(b);
+}
+
+#[test]
+fn a_walk_whose_worker_dies_leaves_no_step_behind() {
+    let dying = Arc::new(AtomicBool::new(false));
+    let on_clock = Arc::clone(&dying);
+    // The worker reads the clock after the call, outside what catches the call's panics.
+    let guard = ProbeGuard::without_mounts(Arc::new(move || {
+        assert!(!on_clock.swap(false, Ordering::SeqCst), "the worker dies");
+        Instant::now()
+    }));
+    let mut p = Prober::with_guard(TIMEOUT, guard.clone());
+    let r = p.run_walk("/a", move |walk| {
+        walk.step("/a")?;
+        dying.store(true, Ordering::SeqCst);
+        Ok(())
+    });
+    assert!(matches!(r, Err(ProbeError::Panicked(_))), "{r:?}");
+    let state = format!("{guard:?}");
+    assert!(state.contains("walking: 0"), "{state}");
+    answers(&mut p, "/a");
 }
