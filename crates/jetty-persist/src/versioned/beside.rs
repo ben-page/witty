@@ -20,9 +20,9 @@
 //!
 //! Every build reads the generation of every file, a newer one's too, so its key and meaning are the same in every
 //! version, as `version`'s are. A format that starts to write it needs no version bump, and a bump would stop every
-//! build without this module from saving. A build that drops it writes `layouts.json` only when it can read it, and no
-//! file is beside it then. The exception: a crash between steps 4 and 5 of a save leaves no `layouts.json`, so such a
-//! build writes one without a generation, and the file beside it wins over that later save.
+//! build without this module from saving. A build that drops it writes `layouts.json` only when it can read it, and then
+//! usually no file is beside it. But a save that is interrupted, or that cannot remove a file, can leave a stale one
+//! beside it, which then wins over what such a build saves.
 //!
 //! # What `load` gives
 //!
@@ -44,23 +44,26 @@
 //! that ends before its first save loses nothing.
 //!
 //! `load` remembers, until the next `load`, each file beside `layouts.json` that it could not read; when that was
-//! `layouts.json` itself, it and every file beside it.
+//! `layouts.json` itself, it and every file beside it. It also remembers the highest generation it saw.
 //!
 //! # What `save` does, in order
 //!
 //! | Step | What | Why in this order |
 //! |---|---|---|
-//! | 1 | Renames each file `load` remembered to its `.unread-` name, with a `warn`, and forgets it | What was never loaded is not in what is saved: later steps must neither remove it, nor write over it, nor leave it to win over this save |
-//! | 2 | Reads the version and generation of every file of the store | The new generation is past them all |
+//! | 1 | Gives each file `load` remembered its `.unread-` name, with a `warn`, and forgets it | What was never loaded is not in what is saved: later steps must not lose it, nor leave it to win over this save |
+//! | 2 | Reads the version and generation of every file of the store | The new generation is past them all, and past those loaded or saved before, for a file that cannot be read now |
 //! | 3 | Picks `layouts.json`, or this build's own file beside it when that is newer | A newer file is never written over: a pick that is newer itself is refused |
 //! | 4 | Renames the pick to `layouts.superseded.json` when a file beside it is later | It may hold what only this build reads, and the later file never had it |
 //! | 5 | Writes the pick, and syncs the folder when step 6 removes something | The new name is durable before an older one goes |
 //! | 6 | Removes the files beside it up to this build's version | `load` read each of them, and what is saved goes on from the latest |
 //!
-//! Step 1 leaves `layouts.json` alone when it can be read by then and is newer. A file it cannot rename fails the save
-//! when it is the pick; another is left out of the later steps and tried again by the next save.
+//! Step 1 leaves `layouts.json` alone when it can be read by then and is newer. The pick of step 3 gets its name as a
+//! second one (a hard link, or a copy where there are none) and keeps its place until step 5 replaces it, so a write
+//! that fails loses nothing; step 4 does not apply to it. If it cannot get one, the save fails. The other files are
+//! renamed; one that cannot be is left out of the later steps and tried again by the next save.
 //!
-//! A crash between two steps leaves the later content in the file with the highest generation. Step 4 sets aside only
+//! A crash between two steps leaves the later content, of what could be loaded, in the file with the highest
+//! generation; a file that `load` could not read may by then have only its `.unread-` name. Step 4 sets aside only
 //! a file whose version it could read: a torn one would replace the good copy there. Step 6 leaves alone what step 2
 //! could not read, and every file of a newer build. `load` comes before the first `save`.
 
@@ -74,6 +77,18 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::{MutexGuard, PoisonError};
 use std::time::SystemTime;
+
+/// What a store knows of its files from one call to the next.
+#[derive(Default)]
+pub(super) struct Memory {
+    /// What the last `load` found and could not read.
+    unread: Vec<PathBuf>,
+    /// The file a save was to write over, unread but with its `.unread-` name: it may be written over without reading
+    /// it. Kept until a write replaces it, so that one that fails each time makes no second copy.
+    replaceable: Option<PathBuf>,
+    /// The highest generation that `load` saw or `save` wrote, for a file that cannot be read at some save.
+    generation: u64,
+}
 
 /// A file `load` can choose.
 struct Candidate {
@@ -94,6 +109,13 @@ struct Beside {
     stamp: Stamp,
 }
 
+impl Memory {
+    /// Counts the generation of a file `load` read, and gives its stamp back.
+    fn saw(&mut self, stamp: Result<Stamp, String>) -> Result<Stamp, String> {
+        stamp.inspect(|s| self.generation = self.generation.max(s.generation))
+    }
+}
+
 impl<F: JsonFormat> VersionedJsonFile<F> {
     /// [`load`](Self::load) for a format that saves beside.
     pub(super) fn load_latest(&self) -> Result<Option<F::Body>, StoreError> {
@@ -102,17 +124,20 @@ impl<F: JsonFormat> VersionedJsonFile<F> {
         for (_, path) in self.up_to_this_version() {
             remove_stale_temps(&path, now);
         }
-        let mut unread = self.unread();
-        unread.clear();
+        let mut memory = self.memory();
+        memory.unread.clear();
+        memory.replaceable = None;
 
         let mut main_corrupt = None;
         let mut candidates = Vec::new();
         let main = read(&self.path).inspect_err(|_| {
-            unread.push(self.path.clone());
-            unread.extend(self.up_to_this_version().map(|(_, path)| path));
+            memory.unread.push(self.path.clone());
+            memory
+                .unread
+                .extend(self.up_to_this_version().map(|(_, path)| path));
         })?;
         if let Some(bytes) = main {
-            match stamp_of(&bytes) {
+            match memory.saw(stamp_of(&bytes)) {
                 Ok(stamp) if reads::<F>(stamp) => candidates.push(Candidate {
                     path: self.path.clone(),
                     bytes,
@@ -128,7 +153,7 @@ impl<F: JsonFormat> VersionedJsonFile<F> {
                 Err(why) => main_corrupt = Some(quarantine(&self.path, &why)),
             }
         }
-        candidates.extend(self.candidates_beside(&mut unread));
+        candidates.extend(self.candidates_beside(&mut memory));
         candidates.sort_by_key(|c| Reverse((c.stamp.generation, c.rank)));
 
         let mut latest = None;
@@ -154,8 +179,8 @@ impl<F: JsonFormat> VersionedJsonFile<F> {
     }
 
     /// The files beside the store's own whose version this build reads; the others are moved aside or skipped, and
-    /// those that could not be read added to `unread`.
-    fn candidates_beside(&self, unread: &mut Vec<PathBuf>) -> Vec<Candidate> {
+    /// those that could not be read are remembered.
+    fn candidates_beside(&self, memory: &mut Memory) -> Vec<Candidate> {
         let mut found = Vec::new();
         for (n, path) in self.up_to_this_version() {
             let bytes = match read(&path) {
@@ -163,11 +188,11 @@ impl<F: JsonFormat> VersionedJsonFile<F> {
                 Ok(None) => continue,
                 Err(e) => {
                     tracing::warn!(error = %e, "skipped a store file beside the main one");
-                    unread.push(path);
+                    memory.unread.push(path);
                     continue;
                 }
             };
-            match stamp_of(&bytes) {
+            match memory.saw(stamp_of(&bytes)) {
                 Ok(stamp) if reads::<F>(stamp) => found.push(Candidate {
                     path,
                     bytes,
@@ -186,19 +211,24 @@ impl<F: JsonFormat> VersionedJsonFile<F> {
 
     /// [`save`](Self::save) for a format that saves beside.
     pub(super) fn save_latest(&self, body: &F::Body) -> Result<(), StoreError> {
-        let unread = self.set_unread_aside()?;
-        let main = stamp_at(&self.path)?;
+        let mut memory = self.memory();
+        self.set_unread_aside(&mut memory)?;
+        let replaceable = |path: &Path| memory.replaceable.as_deref() == Some(path);
+        let main = match stamp_at(&self.path) {
+            Err(_) if replaceable(&self.path) => None,
+            main => main?,
+        };
         let target = self.target(main);
         let mut beside = Vec::new();
         for (n, path) in self.names_beside()? {
-            if unread.contains(&path) {
+            if memory.unread.contains(&path) {
                 continue;
             }
             match stamp_at(&path) {
                 Ok(Some(stamp)) => beside.push(Beside { n, path, stamp }),
                 Ok(None) => {}
                 // Unread, the target could be newer, so it is not written over.
-                Err(e) if path == target => return Err(e),
+                Err(e) if path == target && !replaceable(&path) => return Err(e),
                 Err(e) => {
                     tracing::debug!(error = %e, "skipped a store file beside the main one");
                 }
@@ -209,11 +239,13 @@ impl<F: JsonFormat> VersionedJsonFile<F> {
             .map(|b| b.stamp)
             .chain(main)
             .map(|stamp| stamp.generation)
-            .max()
-            .unwrap_or(0)
+            .fold(memory.generation, u64::max)
             .saturating_add(1);
 
-        let replaced = if target == self.path {
+        let replaced = if replaceable(&target) {
+            // All of it is kept under its other name, whatever it is.
+            None
+        } else if target == self.path {
             main
         } else {
             beside.iter().find(|b| b.path == target).map(|b| b.stamp)
@@ -238,6 +270,8 @@ impl<F: JsonFormat> VersionedJsonFile<F> {
         }
 
         write::<F>(&target, body, Some(generation), !beside.is_empty())?;
+        memory.generation = generation;
+        memory.replaceable = None;
         for b in beside {
             if let Err(e) = fs::remove_file(&b.path) {
                 tracing::debug!(file = %b.path.display(), error = %e, "could not remove a stale store file");
@@ -255,51 +289,54 @@ impl<F: JsonFormat> VersionedJsonFile<F> {
         }
     }
 
-    /// Sets aside each file `load` remembered, but a newer main file that can be read by now, and forgets it. Gives
-    /// those that could not be renamed, still remembered.
+    /// Gives each file `load` remembered its `.unread-` name, but a newer main file that can be read by now, and forgets
+    /// it. The file this build writes next keeps its place too, for the write to replace; the others lose theirs. One
+    /// that could not be renamed is still remembered.
     ///
     /// # Errors
     ///
-    /// [`StoreError::Io`] when one of those is the file this build writes.
-    fn set_unread_aside(&self) -> Result<Vec<PathBuf>, StoreError> {
-        let mut unread = self.unread();
-        if unread.is_empty() {
-            return Ok(Vec::new());
+    /// [`StoreError::Io`] when the file this build writes could not get a second name; nothing is changed then.
+    fn set_unread_aside(&self, memory: &mut Memory) -> Result<(), StoreError> {
+        if memory.unread.is_empty() {
+            return Ok(());
         }
         // A main file that still cannot be read is the target: whether it is newer is not known.
         let target = self.target(stamp_at(&self.path).unwrap_or_default());
-        let mut failed = None;
-        unread.retain(|path| {
-            if *path == self.path && target != self.path {
-                return false;
+        if target != self.path {
+            memory.unread.retain(|path| *path != self.path);
+        }
+        if memory.unread.contains(&target) {
+            let aside = unread_name(&target, unix_seconds());
+            match second_name(&target, &aside, |from, to| fs::hard_link(from, to)) {
+                Ok(()) => {
+                    warn_unread(&target, &aside);
+                    memory.replaceable = Some(target.clone());
+                }
+                Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+                Err(e) => return Err(io_err("set aside", &target, e)),
             }
+            memory.unread.retain(|path| *path != target);
+        }
+        memory.unread.retain(|path| {
             let aside = unread_name(path, unix_seconds());
             match fs::rename(path, &aside) {
                 Ok(()) => {
-                    tracing::warn!(
-                        file = %path.display(),
-                        kept_as = %aside.display(),
-                        "set aside a store file that could not be read at start"
-                    );
+                    warn_unread(path, &aside);
                     false
                 }
                 Err(e) if e.kind() == io::ErrorKind::NotFound => false,
-                Err(e) if *path == target => {
-                    failed = Some(io_err("set aside", path, e));
-                    true
-                }
                 Err(e) => {
                     tracing::debug!(file = %path.display(), error = %e, "could not set an unread store file aside");
                     true
                 }
             }
         });
-        failed.map_or_else(|| Ok(unread.clone()), Err)
+        Ok(())
     }
 
-    fn unread(&self) -> MutexGuard<'_, Vec<PathBuf>> {
-        // A list of paths is whole whatever panicked while it was held.
-        self.unread.lock().unwrap_or_else(PoisonError::into_inner)
+    fn memory(&self) -> MutexGuard<'_, Memory> {
+        // Each field is whole whatever panicked while it was held.
+        self.memory.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     /// The names a build up to this version writes beside the store's own file, with their `n`, whether or not there is
@@ -362,12 +399,42 @@ fn unread_name(path: &Path, secs: u64) -> PathBuf {
     let mut secs = secs;
     loop {
         let aside = with_suffix(path, &format!(".unread-{secs}"));
-        // A name that cannot be looked up counts as free: the rename then says why it fails.
+        // A name that cannot be looked up counts as free: its use then says why it fails.
         if fs::symlink_metadata(&aside).is_err() {
             return aside;
         }
         secs = secs.wrapping_add(1);
     }
+}
+
+/// Gives the file at `path` the name `aside` too, with `link`, or as a private copy where there are no links.
+fn second_name(
+    path: &Path,
+    aside: &Path,
+    link: impl FnOnce(&Path, &Path) -> io::Result<()>,
+) -> io::Result<()> {
+    if link(path, aside).is_ok() {
+        return Ok(());
+    }
+    let options = jetty_platform::ReplaceOptions {
+        mode: jetty_platform::FileMode::Private,
+        symlink: jetty_platform::OnSymlink::ReplaceLink,
+        sync_dir: false,
+        unless_changed: None,
+    };
+    Ok(jetty_platform::replace_file(
+        aside,
+        &fs::read(path)?,
+        &options,
+    )?)
+}
+
+fn warn_unread(path: &Path, aside: &Path) {
+    tracing::warn!(
+        file = %path.display(),
+        kept_as = %aside.display(),
+        "kept a store file that could not be read at start"
+    );
 }
 
 fn warn_corrupt(e: &StoreError) {

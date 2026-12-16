@@ -42,13 +42,14 @@ gone (Zellij holds commands behind "Press ENTER to run"; tmux-resurrect runs onl
   unused does not win. `generation` is part of the file's envelope, the same in every version, so it needed no version
   bump, and an upgrade's bytes (ADR-0055) do not carry it. Bound: a build from before this rule restores nothing from a
   newer file and saves nothing while it is there; the newer build then restores `layouts.json` as it left it. Cost: a
-  short visit to an older build replaces the arrangement from before it; and after a crash between the rename to
-  `layouts.superseded.json` and the write that follows it, a build from before this rule writes a `layouts.json` that
-  loses to the older build's file. The exact rules are in `crates/jetty-persist/src/versioned/beside.rs`.
+  short visit to an older build replaces the arrangement from before it; and a save that is interrupted, or that cannot
+  remove a file, can leave a stale one beside `layouts.json`, which then wins over what a build from before this rule
+  saves. The exact rules are in `crates/jetty-persist/src/versioned/beside.rs`.
 - **A layout file that cannot be read at start** (its permissions, a failing disk; #658) is neither removed nor written
   over. The start goes on without it, and leaves it in place, so fixing the cause and restarting before anything is
-  saved restores it. The next save renames it to `<file name>.unread-<time>` first, with a warning: the running server
-  never loaded it, and left in place it could later win over everything saved since.
+  saved restores it. The next save first keeps it as `<file name>.unread-<time>`, with a warning: the running server
+  never loaded it, and left as it was it could later win over everything saved since. The file that save writes over
+  stays in place as well until the write replaces it, so a write that fails loses nothing.
 - **When it is saved.** The router marks the layouts changed on every message it handles and on a folder it observes
   changing. At most once per second after a change, or in the same router turn when a terminal is started or taken over
   or could not start (a launched command that fails right after starting counts), or a held command is run or dismissed,

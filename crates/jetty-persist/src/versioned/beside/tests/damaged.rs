@@ -161,6 +161,84 @@ fn a_main_file_load_could_not_read_costs_no_file() {
     assert_eq!(dir.load::<Three>(), Some(coloured(&[("next", "blue")])));
 }
 
+/// The file a save replaces keeps its place until the write does it, and gets one second name however often that fails.
+#[test]
+fn a_failed_write_leaves_an_unread_file_where_load_finds_it() {
+    for readable_again in [true, false] {
+        let dir = Folder::new();
+        let main = three("main", 5);
+        dir.write("names.json", &main);
+        chmod(&dir, "names.json", 0);
+        let store = dir.store::<Three>();
+        assert!(store.load().is_err());
+        if readable_again {
+            chmod(&dir, "names.json", 0o600);
+        }
+
+        let save = || store.save(&coloured(&[("next", "blue")]));
+        for _ in 0..3 {
+            // Names can be made in a folder that cannot be listed, but the store writes nothing there.
+            chmod(&dir, "", 0o300);
+            let failed = save();
+            chmod(&dir, "", 0o700);
+            assert!(matches!(failed, Err(StoreError::Io { .. })), "{failed:?}");
+            assert_eq!(dir.names().len(), 2, "{:?}", dir.names());
+        }
+        if readable_again {
+            assert_eq!(dir.load::<Three>(), Some(coloured(&[("main", "red")])));
+        }
+
+        let ((), log) = test_logs::capture(|| save().unwrap());
+        assert_eq!(log, "", "it has its second name already");
+        let names = dir.names();
+        assert_eq!(names.len(), 2, "{names:?}");
+        let aside = names.iter().find(|n| n.contains(".unread-")).unwrap();
+        chmod(&dir, aside, 0o600);
+        assert_eq!(unread(&dir), [main]);
+        assert_eq!(dir.load::<Three>(), Some(coloured(&[("next", "blue")])));
+    }
+}
+
+#[test]
+fn a_file_system_without_links_gets_a_private_copy() {
+    let dir = Folder::new();
+    let (file, aside) = (dir.path("names.json"), dir.path("names.json.unread-7"));
+    let no_links = |_: &Path, _: &Path| Err(io::ErrorKind::Unsupported.into());
+    dir.write("names.json", "kept");
+    chmod(&dir, "names.json", 0o644);
+    second_name(&file, &aside, no_links).unwrap();
+    assert_eq!(dir.names(), ["names.json", "names.json.unread-7"]);
+    assert_eq!(unread(&dir), ["kept"]);
+    let mode = fs::metadata(&aside).unwrap().permissions().mode();
+    assert_eq!(mode & 0o777, 0o600);
+
+    fs::remove_file(&aside).unwrap();
+    chmod(&dir, "names.json", 0);
+    assert!(second_name(&file, &aside, no_links).is_err());
+    assert_eq!(dir.names(), ["names.json"], "left as it was");
+}
+
+#[test]
+fn a_file_unreadable_during_a_save_never_wins_over_it() {
+    let dir = Folder::new();
+    dir.write("names.json", &three("main", 5));
+    dir.write("names.v2.json", &two("late", 9));
+    let store = dir.store::<Three>();
+    assert_eq!(store.load().unwrap(), Some(coloured(&[("late", "none")])));
+    chmod(&dir, "names.v2.json", 0);
+    for name in ["next", "last"] {
+        store.save(&coloured(&[(name, "blue")])).unwrap();
+    }
+    chmod(&dir, "names.v2.json", 0o600);
+    assert_eq!(dir.json("names.json")["generation"], 11);
+    assert_eq!(dir.load::<Three>(), Some(coloured(&[("last", "blue")])));
+
+    // What was saved counts as well, even once its file is gone.
+    fs::remove_file(dir.path("names.json")).unwrap();
+    store.save(&coloured(&[("again", "blue")])).unwrap();
+    assert_eq!(dir.json("names.json")["generation"], 12);
+}
+
 #[test]
 fn a_newer_main_file_that_can_be_read_again_is_left_alone() {
     let dir = Folder::new();
