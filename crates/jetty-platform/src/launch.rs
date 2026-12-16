@@ -1,8 +1,8 @@
 //! Starting Jetty's own programs: the client's command line (each [`LaunchTarget`] as arguments, and the activation
-//! token in the environment), the binary lookup, and the spawn whose child is reaped. `apps/client` (New Window,
-//! a tab moved out, starting the server) and `apps/tray` (Open Overview, a notification's click) both start
-//! windows through it, so the flags and the token variables exist once (#225). One client process per window
-//! (ADR-0014); the token lets the new window take focus (ADR-0021).
+//! token in the environment), the binary lookup, and the spawn whose child is reaped, its end reported if asked.
+//! `apps/client` (New Window, a tab moved out, starting the server) and `apps/tray` (Open Overview, a notification's
+//! click) both start windows through it, so the flags and the token variables exist once (#225). One client process
+//! per window (ADR-0014); the token lets the new window take focus (ADR-0021).
 //!
 //! Each app maps its own target type onto [`LaunchTarget`]; `apps/client`'s parser matches on the flag constants
 //! below, and its test round-trips every target through that parser. It uses only std and `tracing`, so it builds on
@@ -10,7 +10,7 @@
 
 use std::io;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::{Command, ExitStatus, Stdio};
 use std::sync::mpsc;
 use std::thread;
 
@@ -213,18 +213,40 @@ fn own_in(exe: io::Result<PathBuf>, name: &str, exists: impl Fn(&Path) -> bool) 
 /// The process could not be started; the thread could not be started (then no process was); or the thread ended
 /// without answering ("the reaper thread stopped").
 pub fn spawn_reaped(cmd: Command, thread_name: &str) -> io::Result<()> {
-    spawn_reaped_on(cmd, |reap| {
-        thread::Builder::new()
-            .name(thread_name.to_owned())
-            .spawn(reap)
-            .map(drop)
+    spawn_watched(cmd, thread_name, |waited| {
+        if let Err(e) = waited {
+            tracing::warn!(error = %e, "could not wait for a window process");
+        }
     })
 }
 
-/// [`spawn_reaped`], its thread started by `start`, which runs the job it is given on a new thread or fails.
+/// [`spawn_reaped`], and `ended` is called once, on the thread, with what waiting for the child gave. When the
+/// function returns an error `ended` is dropped, never called.
+///
+/// # Errors
+/// As [`spawn_reaped`].
+pub fn spawn_watched(
+    cmd: Command,
+    thread_name: &str,
+    ended: impl FnOnce(io::Result<ExitStatus>) + Send + 'static,
+) -> io::Result<()> {
+    spawn_reaped_on(
+        cmd,
+        |reap| {
+            thread::Builder::new()
+                .name(thread_name.to_owned())
+                .spawn(reap)
+                .map(drop)
+        },
+        ended,
+    )
+}
+
+/// [`spawn_watched`], its thread started by `start`, which runs the job it is given on a new thread or fails.
 fn spawn_reaped_on(
     mut cmd: Command,
     start: impl FnOnce(Box<dyn FnOnce() + Send>) -> io::Result<()>,
+    ended: impl FnOnce(io::Result<ExitStatus>) + Send + 'static,
 ) -> io::Result<()> {
     let (spawned_tx, spawned) = mpsc::sync_channel(1);
     start(Box::new(move || {
@@ -238,9 +260,7 @@ fn spawn_reaped_on(
                 return;
             }
         };
-        if let Err(e) = child.wait() {
-            tracing::warn!(error = %e, "could not wait for a window process");
-        }
+        ended(child.wait());
     }))?;
     spawned
         .recv()
@@ -484,21 +504,99 @@ mod tests {
     #[test]
     fn a_reaper_thread_that_cannot_start_is_an_error() {
         // The thread spawns the child, so a thread that never starts leaves no child to become a zombie.
-        let no_thread = spawn_reaped_on(lists_its_tests(), |_reap| {
-            Err(io::Error::other("no threads left"))
-        });
+        let no_thread = spawn_reaped_on(
+            lists_its_tests(),
+            |_reap| Err(io::Error::other("no threads left")),
+            |_| {},
+        );
         assert_eq!(
             no_thread.map_err(|e| e.to_string()),
             Err("no threads left".to_owned())
         );
     }
 
+    /// This test binary given an option it does not know: it starts and exits with a failure.
+    fn fails_at_once() -> Command {
+        let mut cmd = Command::new(std::env::current_exe().expect("the test binary"));
+        cmd.arg("--no-such-option")
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null());
+        cmd
+    }
+
+    const WAIT: std::time::Duration = std::time::Duration::from_secs(30);
+
+    #[test]
+    fn a_watched_spawn_reports_how_the_child_ended() {
+        let (tx, rx) = mpsc::channel();
+        let sender = tx.clone();
+        spawn_watched(lists_its_tests(), "jetty-test-watch", move |waited| {
+            let _ = sender.send(waited);
+        })
+        .expect("the spawn");
+        let waited = rx.recv_timeout(WAIT).expect("the callback ran");
+        assert!(waited.expect("a wait").success());
+
+        spawn_watched(fails_at_once(), "jetty-test-watch", move |waited| {
+            let _ = tx.send(waited);
+        })
+        .expect("the spawn");
+        let waited = rx.recv_timeout(WAIT).expect("the callback ran");
+        assert!(
+            !waited.expect("a wait").success(),
+            "a failed exit is Ok, not a success"
+        );
+    }
+
+    #[test]
+    fn a_watch_that_cannot_start_reports_no_end() {
+        let (tx, rx) = mpsc::channel::<io::Result<ExitStatus>>();
+        let no_thread = spawn_reaped_on(
+            lists_its_tests(),
+            |_reap| Err(io::Error::other("no threads left")),
+            move |waited| {
+                let _ = tx.send(waited);
+            },
+        );
+        assert!(no_thread.is_err());
+        assert!(
+            matches!(
+                rx.recv_timeout(WAIT),
+                Err(mpsc::RecvTimeoutError::Disconnected)
+            ),
+            "the callback was dropped without a call"
+        );
+
+        // A program that cannot start: its thread ran, and still no end is reported.
+        let (tx, rx) = mpsc::channel::<io::Result<ExitStatus>>();
+        let missing = spawn_watched(
+            Command::new("/nonexistent/jetty-launch-test"),
+            "jetty-test-watch",
+            move |waited| {
+                let _ = tx.send(waited);
+            },
+        );
+        assert!(missing.is_err());
+        assert!(
+            matches!(
+                rx.recv_timeout(WAIT),
+                Err(mpsc::RecvTimeoutError::Disconnected)
+            ),
+            "the callback was dropped without a call"
+        );
+    }
+
     #[test]
     fn a_reaper_thread_that_ends_before_answering_is_an_error() {
-        let dropped = spawn_reaped_on(lists_its_tests(), |reap| {
-            drop(reap);
-            Ok(())
-        });
+        let dropped = spawn_reaped_on(
+            lists_its_tests(),
+            |reap| {
+                drop(reap);
+                Ok(())
+            },
+            |_| {},
+        );
         assert_eq!(
             dropped.map_err(|e| e.to_string()),
             Err("the reaper thread stopped".to_owned())
@@ -509,15 +607,19 @@ mod tests {
     fn the_reaper_thread_spawns_the_child() {
         // The spawn's answer comes from the thread: a program that cannot start fails only once the thread runs.
         let (ran_tx, ran) = std::sync::mpsc::channel();
-        let missing = spawn_reaped_on(Command::new("/nonexistent/jetty-launch-test"), |reap| {
-            thread::Builder::new()
-                .name("jetty-test-reap".to_owned())
-                .spawn(move || {
-                    reap();
-                    let _ = ran_tx.send(thread::current().name().map(str::to_owned));
-                })
-                .map(drop)
-        });
+        let missing = spawn_reaped_on(
+            Command::new("/nonexistent/jetty-launch-test"),
+            |reap| {
+                thread::Builder::new()
+                    .name("jetty-test-reap".to_owned())
+                    .spawn(move || {
+                        reap();
+                        let _ = ran_tx.send(thread::current().name().map(str::to_owned));
+                    })
+                    .map(drop)
+            },
+            |_| {},
+        );
         assert!(missing.is_err());
         assert_eq!(
             ran.recv_timeout(std::time::Duration::from_secs(10)),
