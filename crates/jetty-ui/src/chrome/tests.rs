@@ -73,11 +73,16 @@ fn menu_styles_have_the_chrome_padding_and_hover_fills() {
     let mut popup = bar.clone();
     menu_bar_style_to(&mut bar, &c);
     popup_menu_style_to(&mut popup, &c);
-    for (what, st, hover) in [("bar", &bar, c.hover), ("popup", &popup, c.menu_hover)] {
+    for (what, st, hover, pressed) in [
+        ("bar", &bar, c.hover, c.active),
+        ("popup", &popup, c.menu_hover, c.menu_hover),
+    ] {
         assert_eq!(st.spacing.button_padding, egui::vec2(10.0, 5.0), "{what}");
         let w = &st.visuals.widgets;
         assert_eq!(w.inactive.weak_bg_fill, Color32::TRANSPARENT, "{what}");
         assert_eq!(w.hovered.weak_bg_fill, hover, "{what}");
+        assert_eq!(w.active.weak_bg_fill, pressed, "{what}");
+        assert_eq!(w.open.weak_bg_fill, c.active, "{what}");
     }
 }
 

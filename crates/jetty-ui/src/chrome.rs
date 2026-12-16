@@ -266,14 +266,17 @@ pub fn menu_bar_style_to(style: &mut Style, colors: &ChromeColors) {
     w.open.weak_bg_fill = colors.active;
 }
 
-/// A drop-down menu's style: the menu bar's, with rows hovered in
-/// `menu_hover` (they sit on the darker `menu` fill, not on the bar), a deep
-/// shadow and a faint 1 px edge.
+/// A drop-down menu's style: the menu bar's, with rows hovered, pressed or
+/// with egui's focus in `menu_hover` (they sit on the darker `menu` fill, not
+/// on the bar, and a row's weak shortcut does not read on `active`), a deep
+/// shadow and a faint 1 px edge. A row whose submenu is open keeps `active`:
+/// its arrow is in the row's own text colour.
 pub fn popup_menu_style_to(style: &mut Style, colors: &ChromeColors) {
     menu_bar_style_to(style, colors);
     let v = &mut style.visuals;
     v.window_fill = colors.menu;
     v.widgets.hovered.weak_bg_fill = colors.menu_hover;
+    v.widgets.active.weak_bg_fill = colors.menu_hover;
     v.popup_shadow = egui::Shadow {
         offset: [0, 8],
         blur: 22,

@@ -43,7 +43,8 @@ pub struct ChromeColors {
     /// A hovered widget's fill: a step from `menu_bar` toward the text, kept
     /// apart from `well` too (a hovered Overview row off a card).
     pub hover: Color32,
-    /// A pressed or active widget's fill: past `hover`.
+    /// A pressed or active widget's fill: past `hover`. In a menu, only a row
+    /// whose submenu is open; a pressed one takes `menu_hover`.
     pub active: Color32,
     /// Pop-ups and windows: raised from the terminal, clear of `well` (the
     /// settings pane reads as a recess in its dialog).
@@ -54,7 +55,7 @@ pub struct ChromeColors {
     /// Drop-downs and context menus: a shade from the terminal away from the
     /// text, darker than the bar on a dark chrome.
     pub menu: Color32,
-    /// A hovered row in a menu: a step from `menu` toward the text.
+    /// A hovered or pressed row in a menu: a step from `menu` toward the text.
     pub menu_hover: Color32,
     /// A faint badge's 1 px outline (no text): an edge on the bar and in menus.
     pub hint_edge: Color32,

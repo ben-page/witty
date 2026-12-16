@@ -799,4 +799,44 @@ mod tests {
             assert_eq!(open.inks, (c.tab_text, c.tab_text), "{label:?}: text stays");
         }
     }
+
+    #[test]
+    fn a_pressed_row_of_the_list_reads() {
+        use crate::chrome::{MIN_CONTRAST, apply_style, chrome_colors, contrast32};
+        let shortcuts = NewShortcuts::new(&jetty_config::default_bindings());
+        let shortcut = shortcuts
+            .of(CommandId::SplitRight)
+            .expect("Split Right has a default shortcut");
+        let facts = WindowFacts {
+            has_workspace: true,
+            focused: Some(TerminalId::from(1)),
+            ..WindowFacts::empty()
+        };
+        for name in ["crisp-dark", "gruvbox-dark"] {
+            let colors = chrome_colors(&jetty_config::scheme(name).expect("a built-in scheme"));
+            let mut h = HeadlessUi::new(vec2(1440.0, 900.0));
+            apply_style(&h.ctx, &colors);
+            let mut frame = |events| {
+                h.frame(events, |ui| {
+                    let label = NewLabel::Text;
+                    let _ = new_tab_control(ui, &[], &shortcuts, &facts, &colors, label);
+                })
+            };
+            let _ = frame(vec![]);
+            let arrow = frame(vec![]).text_rect(ARROW).center();
+            let _ = frame(vec![egui::Event::PointerMoved(arrow)]);
+            let mut drawn = frame(crate::test_events::click_at(arrow));
+            // Until the list has faded in.
+            for _ in 0..12 {
+                drawn = frame(vec![]);
+            }
+            let row = drawn.text_rect(shortcut).center();
+            let _ = frame(vec![egui::Event::PointerMoved(row)]);
+            let drawn = frame(vec![crate::test_events::primary(row, true)]);
+            let fill = drawn.fill_under(shortcut);
+            assert_eq!(fill, colors.menu_hover, "{name}");
+            let r = contrast32(drawn.text_color(shortcut), fill);
+            assert!(r >= MIN_CONTRAST, "{name}: {shortcut:?} reads {r:.2}");
+        }
+    }
 }

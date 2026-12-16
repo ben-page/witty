@@ -1,5 +1,5 @@
 //! Tests for the menu bar's entries and the chord labels; `highlight` tests a
-//! highlighted row's text.
+//! highlighted or pressed row's text.
 
 use super::context::panel_item_label;
 use super::layout;
