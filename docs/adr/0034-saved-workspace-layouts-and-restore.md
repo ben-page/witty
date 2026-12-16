@@ -134,8 +134,8 @@ gone (Zellij holds commands behind "Press ENTER to run"; tmux-resurrect runs onl
 - Every `ServerConfig` names a `LayoutStore`; tests and tools that need none use `NoLayouts`.
 
 ## Revisions
-- 2026-12-15 (#658). Decision, "The format", replaced: "An unreadable file" and "and nothing is restored; a file from a newer version restores
-  nothing, is warned about once, and is never overwritten." Added after it the items "After a
+- 2026-12-15 (#658). Decision, "The format", replaced: "An unreadable file" and "and nothing is restored; a file from
+  a newer version restores nothing, is warned about once, and is never overwritten." Added after it the items "After a
   downgrade" and "A layout file that cannot be read at start", and to Alternatives considered the items on restoring
   both files and on modification times. Why: an older build refused to save for as long as it ran, so every layout
   change after a downgrade was lost; and with more than one file, a save could remove one the start could not read.
