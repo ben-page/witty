@@ -93,13 +93,11 @@ fn chmod(dir: &Folder, name: &str, mode: u32) {
     }
 }
 
-/// The contents of every file set aside as unread, sorted.
+/// The contents of every file kept as unread, in the order of their names.
 fn unread(dir: &Folder) -> Vec<String> {
     let names = dir.names();
     let unread = names.iter().filter(|n| n.contains(".json.unread-"));
-    let mut contents: Vec<String> = unread.map(|n| dir.text(n)).collect();
-    contents.sort();
-    contents
+    unread.map(|n| dir.text(n)).collect()
 }
 
 #[test]
