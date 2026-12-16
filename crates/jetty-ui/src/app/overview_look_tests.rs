@@ -1,6 +1,7 @@
 //! The Overview's look through the real `ClientApp` (see `test_support`): the
 //! sheet is the recessed well, with a scrim over a window with a workspace and
-//! none in a window without one; its search box is a bordered field; its
+//! none in a window without one; its search box is a bordered field and Group by
+//! a segmented control; its
 //! workspace cards and their headers are
 //! raised on it and bordered; the live preview is edged, and outlined in the
 //! keyboard's colour while it has the keys.
@@ -14,10 +15,11 @@ use super::empty_window::EmptyWindow;
 use super::overview_tests::{
     move_keyboard, row_center, with_overview, with_preview, with_two_cards,
 };
-use super::test_support::{AREA, FrameIn, callback_rects, shapes};
+use super::test_support::{AREA, FrameIn, button, callback_rects, shapes, window};
 use crate::chrome::{MIN_CONTRAST, contrast32};
 use crate::overview::preview::PREVIEW_PAD;
-use crate::overview::{KeyboardAt, Row, frame};
+use crate::overview::{GroupBy, KeyboardAt, Row, frame};
+use crate::test_events::{press, primary};
 
 /// `app` in the chrome's style, as a window is.
 fn styled(app: ClientApp) -> ClientApp {
@@ -224,8 +226,8 @@ fn the_search_box_is_a_bordered_field() {
         .into_iter()
         .filter(|r| toolbar.contains_rect(r.rect) && r.fill == c.field)
         .collect();
-    let [field] = boxes[..] else {
-        panic!("one field in the toolbar: {boxes:?}");
+    let [field, _group_by] = boxes[..] else {
+        panic!("the search box, then Group by's trough: {boxes:?}");
     };
     assert_eq!(
         field.stroke,
@@ -235,4 +237,113 @@ fn the_search_box_is_a_bordered_field() {
         text_colors(&out, field.rect).contains(&c.dim),
         "the placeholder is dim"
     );
+}
+
+/// The rect of `name`, a Group by segment's text, in the toolbar of a window of
+/// `screen` (the menu bar has a Workspace too).
+fn group_name(out: &FullOutput, screen: Rect, name: &str) -> Rect {
+    let toolbar = frame::layout(screen, screen, true).toolbar;
+    shapes(out)
+        .into_iter()
+        .filter_map(|s| match s {
+            Shape::Text(t) if t.galley.text() == name => {
+                Some(t.galley.rect.translate(t.pos.to_vec2()))
+            }
+            _ => None,
+        })
+        .find(|r| toolbar.contains_rect(*r))
+        .unwrap_or_else(|| panic!("{name:?} is in the toolbar"))
+}
+
+/// The Overview's grouping.
+fn grouping(app: &ClientApp) -> GroupBy {
+    app.overview.as_ref().expect("open").list_options().group
+}
+
+#[test]
+fn group_by_is_a_segmented_control() {
+    let mut app = styled(with_overview());
+    let c = app.chrome;
+    let sheet = frame::layout(AREA, AREA, true).sheet;
+    for (group, on, off) in [
+        (GroupBy::Status, "Status", "Workspace"),
+        (GroupBy::Workspace, "Workspace", "Status"),
+    ] {
+        app.overview.as_mut().expect("open").set_group(group);
+        let out = app.frame(FrameIn::new(vec![egui::Event::PointerGone]).after(0.1));
+        let (on, off) = (group_name(&out, AREA, on), group_name(&out, AREA, off));
+        // One trough holds both, a field with a field's border.
+        let troughs: Vec<&RectShape> = rects(&out)
+            .into_iter()
+            .filter(|r| r.fill == c.field && r.rect.contains_rect(on.union(off)))
+            .filter(|r| sheet.contains_rect(r.rect))
+            .collect();
+        let [trough] = troughs[..] else {
+            panic!("one trough: {troughs:?}");
+        };
+        assert_eq!(
+            trough.stroke,
+            egui::Stroke::new(crate::chrome::EDGE_W, c.field_edge)
+        );
+        assert_eq!(fills_under(&out, sheet, on.center()), [c.field, c.accent]);
+        assert_eq!(text_colors(&out, on.expand(1.0)), [c.accent_text]);
+        assert_eq!(fills_under(&out, sheet, off.center()), [c.field]);
+    }
+}
+
+#[test]
+fn group_by_leaves_the_keys_to_the_overview() {
+    let mut app = styled(with_overview());
+    let focus = |app: &ClientApp| app.ctx.memory(egui::Memory::focused);
+    let held = focus(&app);
+    assert!(held.is_some(), "the terminal area holds egui's focus");
+    let out = app.frame(FrameIn::idle().after(0.1));
+    let at = group_name(&out, AREA, "Workspace").center();
+    app.frame(FrameIn::new(vec![egui::Event::PointerMoved(at), primary(at, true)]).after(0.1));
+    app.frame(FrameIn::new(vec![primary(at, false)]).after(0.1));
+    assert_eq!(grouping(&app), GroupBy::Workspace, "the click switched it");
+    assert_eq!(focus(&app), held, "after a click");
+
+    // The click put the Overview's keyboard there: the outline goes around
+    // the selected segment, and Space switches the grouping.
+    let out = app.frame(FrameIn::new(vec![egui::Event::PointerGone]).after(0.1));
+    let on = group_name(&out, AREA, "Workspace").center();
+    let segment = rects(&out)
+        .into_iter()
+        .find(|r| r.fill == app.chrome.accent && r.rect.contains(on))
+        .expect("the selected segment")
+        .rect;
+    let keys = app.ctx.global_style().visuals.selection.stroke.color;
+    let outlined: Vec<Rect> = rects(&out)
+        .into_iter()
+        .filter(|r| r.stroke.color == keys && one_point(r))
+        .map(|r| r.rect)
+        .collect();
+    assert_eq!(outlined, [segment.expand(1.0)]);
+    app.frame(FrameIn::new(vec![press(egui::Key::Space)]).after(0.1));
+    assert_eq!(grouping(&app), GroupBy::Status, "Space switched it back");
+
+    // Tab is the Overview's too: from the search box to Group by and back to
+    // the search box, never to a segment.
+    for _ in 0..3 {
+        app.frame(FrameIn::new(vec![press(egui::Key::Tab)]).after(0.1));
+        assert_eq!(focus(&app), held, "after Tab");
+    }
+}
+
+#[test]
+fn group_by_takes_little_more_room_in_a_narrow_toolbar() {
+    // In a window 800 points wide the Show menu already reaches over the
+    // Close button (#182). The segmented control's trough may add 4 points.
+    const BEFORE: f32 = 6.8;
+    let mut app = styled(with_overview());
+    let screen = window(800.0, 800.0);
+    app.overview
+        .as_mut()
+        .expect("open")
+        .set_group(GroupBy::Workspace);
+    app.frame(FrameIn::idle().screen(screen));
+    let out = app.frame(FrameIn::idle().screen(screen));
+    let over = button(&out, "Show: All ▾").right() - button(&out, "Close").left();
+    assert!(over <= BEFORE + 4.0 + 0.1, "{over} points over");
 }

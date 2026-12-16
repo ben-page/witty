@@ -11,7 +11,8 @@
 //! `roles` steps each fill and edge from the terminal's background in the
 //! perceptual `OKLab` space, which the child `oklab` converts to and from. The
 //! child `contrast` holds the colour helpers the others share: mixing, WCAG
-//! contrast and the text guards.
+//! contrast and the text guards. The child `segmented` draws the segmented
+//! control.
 //! Painters read their colours from `ChromeColors` and never mix colours
 //! themselves; a new surface is a new role (ADR-0058).
 
@@ -28,6 +29,7 @@ mod colors;
 mod contrast;
 mod oklab;
 mod roles;
+pub(crate) mod segmented;
 
 pub use self::colors::{ChromeColors, chrome_colors, link_colors};
 pub(crate) use self::contrast::{MIN_CONTRAST, color32, contrast32};

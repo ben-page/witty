@@ -13,6 +13,7 @@ use super::row_text::ROW_H;
 use super::row_types::{GroupBy, StateFilter};
 use super::rows::{ICON_W, paint_marker};
 use crate::chrome::ChromeColors;
+use crate::chrome::segmented::segmented;
 use crate::field_text;
 use crate::ime::Preedit;
 use crate::status::marker;
@@ -64,19 +65,7 @@ pub(super) fn toolbar(
             ui.add_space(20.0);
             ui.colored_label(c.dim, "Group by");
             ui.add_space(4.0);
-            for (g, name) in [
-                (GroupBy::Status, "Status"),
-                (GroupBy::Workspace, "Workspace"),
-            ] {
-                let on = s.list().options().group == g;
-                let resp = ui.selectable_label(on, name);
-                if on && keyboard_item == Some(ToolbarItem::GroupBy) {
-                    focus_outline(ui, resp.rect, 3);
-                }
-                if resp.clicked() {
-                    clicks.group = Some(g);
-                }
-            }
+            clicks.group = group_by(ui, s, keyboard_item == Some(ToolbarItem::GroupBy), c);
             if s.list().options().group == GroupBy::Workspace {
                 ui.add_space(20.0);
                 show_menu(
@@ -90,6 +79,24 @@ pub(super) fn toolbar(
         });
     });
     clicks
+}
+
+/// Group by's choices as a segmented control, the keyboard's outline around the
+/// selected one while the keys are on it. Returns the choice clicked.
+fn group_by(
+    ui: &mut Ui,
+    s: &OverviewState,
+    has_keyboard: bool,
+    c: &ChromeColors,
+) -> Option<GroupBy> {
+    const CHOICES: [GroupBy; 2] = [GroupBy::Status, GroupBy::Workspace];
+    const NAMES: [&str; 2] = ["Status", "Workspace"];
+    let now = CHOICES.iter().position(|g| *g == s.list().options().group);
+    let drawn = segmented(ui, &NAMES, now, None, c);
+    if let Some(current) = drawn.current.filter(|_| has_keyboard) {
+        focus_outline(ui, current, 3);
+    }
+    drawn.picked.map(|i| CHOICES[i])
 }
 
 /// The painted search box, `width` wide, a field (`field`, bordered in

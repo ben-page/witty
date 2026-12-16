@@ -47,7 +47,7 @@ pub(super) const SIDEBAR_W: f32 = 190.0;
 pub(super) const SIDEBAR_GAP: f32 = 16.0;
 /// A category pill's height, in points.
 const PILL_H: f32 = 28.0;
-/// The corner radius of pills, segmented controls and the well, in points.
+/// The corner radius of pills and the well, in points.
 pub(super) const RADIUS: u8 = 6;
 /// The well's padding around the page, in points: the rows keep it from the
 /// well's edge, and the scroll bar sits inside it.

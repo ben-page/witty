@@ -1,9 +1,12 @@
 //! One headless egui frame for tests: a context with the chrome's fonts and
 //! style, a screen size, input events, and what a frame drew and reported.
+//! [`Control`] shows one control in it.
 
 use egui::epaint::ClippedShape;
 use egui::output::OutputEvent;
-use egui::{Color32, Context, Event, Pos2, Rect, Shape, Ui, Vec2};
+use egui::{Align, Color32, Context, Event, Key, Layout, Pos2, Rect, Shape, Ui, Vec2, vec2};
+
+use crate::test_events::press;
 
 /// A headless egui context that runs frames on a screen of one size.
 pub struct HeadlessUi {
@@ -169,5 +172,58 @@ impl Drawn {
     #[must_use]
     pub fn text_center_y(&self, text: &str) -> f32 {
         self.text(text).visual_bounding_rect().center().y
+    }
+}
+
+/// Draws `add` in a right-to-left control column, as the settings dialog's
+/// rows do.
+fn column(ui: &mut Ui, add: impl FnOnce(&mut Ui)) {
+    let size = vec2(ui.available_width(), 40.0);
+    ui.allocate_ui_with_layout(size, Layout::right_to_left(Align::Center), add);
+}
+
+/// Draws a control in a frame; what it picked.
+type Draw<T> = Box<dyn FnMut(&mut Ui) -> Option<T>>;
+
+/// A context showing one control for a few frames; `frame` runs one more
+/// with `events` and returns what it drew and what the control picked.
+pub struct Control<T> {
+    ui: HeadlessUi,
+    draw: Draw<T>,
+    /// The control column's right edge in the last frame.
+    pub right: f32,
+}
+
+impl<T> Control<T> {
+    /// `draw` shown for three frames, so egui knows its widgets.
+    pub fn new(draw: impl FnMut(&mut Ui) -> Option<T> + 'static) -> Self {
+        let mut c = Self {
+            ui: HeadlessUi::new(vec2(600.0, 200.0)),
+            draw: Box::new(draw),
+            right: 0.0,
+        };
+        for _ in 0..3 {
+            c.frame(Vec::new());
+        }
+        c
+    }
+
+    /// Runs a frame with `events`: what it drew, what the control picked.
+    pub fn frame(&mut self, events: Vec<Event>) -> (Drawn, Option<T>) {
+        let mut picked = None;
+        let draw = &mut self.draw;
+        let mut right = 0.0;
+        let drawn = self.ui.frame(events, |ui| {
+            right = ui.max_rect().right();
+            column(ui, |ui| picked = draw(ui));
+        });
+        self.right = right;
+        (drawn, picked)
+    }
+
+    /// Tab, then Space: what the focused item picks.
+    pub fn tab_and_space(&mut self) -> Option<T> {
+        self.frame(vec![press(Key::Tab)]);
+        self.frame(vec![press(Key::Space)]).1
     }
 }

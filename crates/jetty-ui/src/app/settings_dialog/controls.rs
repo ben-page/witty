@@ -11,19 +11,16 @@
 
 use std::borrow::Cow;
 
-use egui::{
-    Align, Button, Frame, Layout, Margin, Response, Role, Sense, Stroke, StrokeKind, TextEdit, Ui,
-    UiBuilder, WidgetInfo, pos2, vec2,
-};
+use egui::{Response, Role, Sense, TextEdit, Ui, WidgetInfo, pos2, vec2};
 use jetty_config::{Entry, Kind, SettingValue};
 use jetty_render::FontFamilies;
 
 use self::kinds::{choice_value, field_value, font_value, number_value};
-use super::draw::RADIUS;
 use super::drop_down::names;
 use super::editors::font_list;
 use super::menu_keys::MenuKeys;
-use crate::chrome::{ChromeColors, EDGE_W};
+use crate::chrome::ChromeColors;
+use crate::chrome::segmented::{self, left_to_right};
 use crate::settings_dialog::draft::Draft;
 use crate::settings_dialog::field_text::{FieldTexts, has_field_text};
 use crate::settings_dialog::shortcuts::MENU_CHORD_MODIFIERS;
@@ -245,13 +242,10 @@ fn toggle(ui: &mut Ui, on: &mut bool, chrome: &ChromeColors) -> Response {
     resp
 }
 
-/// A segmented control: each choice's display name in a field's trough and
-/// border, the current one (`now`) filled in the accent with
-/// `accent_text`; a hovered choice is filled in `hover`. The choices have no
-/// border of their own; the focused one has an edge ([`focus_edge`]).
-/// `disabled`: a choice's value, drawn disabled, and what it says on hover.
-/// The choices read and take the focus left to right ([`left_to_right`]).
-/// The value of the choice clicked.
+/// A segmented control ([`segmented::segmented`]) over `choices`, each a value
+/// and its display name, with the choice of value `now` selected. `disabled`: a
+/// choice's value, drawn disabled, and what it says on hover. The value of the
+/// choice clicked.
 pub(super) fn segmented(
     ui: &mut Ui,
     choices: &[(&'static str, &'static str)],
@@ -259,74 +253,10 @@ pub(super) fn segmented(
     disabled: Option<(&str, &str)>,
     chrome: &ChromeColors,
 ) -> Option<&'static str> {
-    Frame::new()
-        .fill(chrome.field)
-        .stroke(Stroke::new(EDGE_W, chrome.field_edge))
-        .corner_radius(RADIUS)
-        .inner_margin(Margin::same(2))
-        .show(ui, |ui| {
-            ui.spacing_mut().item_spacing.x = 2.0;
-            let v = ui.visuals_mut();
-            v.selection.bg_fill = chrome.accent;
-            v.selection.stroke.color = chrome.accent_text;
-            v.widgets.hovered.weak_bg_fill = chrome.hover;
-            for w in [
-                &mut v.widgets.inactive,
-                &mut v.widgets.hovered,
-                &mut v.widgets.active,
-            ] {
-                w.bg_stroke = Stroke::NONE;
-            }
-            left_to_right(ui, |ui| {
-                let mut picked = None;
-                for &(value, name) in choices {
-                    let selected = value == now;
-                    let off = disabled.filter(|(v, _)| *v == value);
-                    let choice = Button::selectable(selected, name);
-                    let resp = ui.add_enabled(off.is_none(), choice);
-                    if resp.has_focus() {
-                        focus_edge(ui, &resp, selected, chrome);
-                    }
-                    let resp = match off {
-                        Some((_, why)) => resp.on_disabled_hover_text(why),
-                        None => resp,
-                    };
-                    if resp.clicked() {
-                        picked = Some(value);
-                    }
-                }
-                picked
-            })
-        })
-        .inner
-}
-
-/// The keyboard focus's mark on a segment: an edge inside it, as the
-/// primary button's, `accent_text` on the selected segment's accent fill
-/// and the accent on the others.
-fn focus_edge(ui: &Ui, resp: &Response, selected: bool, chrome: &ChromeColors) {
-    let color = if selected {
-        chrome.accent_text
-    } else {
-        chrome.accent
-    };
-    let radius = ui.style().interact_selectable(resp, selected).corner_radius;
-    ui.painter().rect_stroke(
-        resp.rect,
-        radius,
-        Stroke::new(EDGE_W, color),
-        StrokeKind::Inside,
-    );
-}
-
-/// Shows `add` left to right at the right end of `ui`'s right-to-left
-/// control column, so the keyboard visits it in reading order and it sits
-/// where the column puts a control. It is measured first in an invisible
-/// child, which takes no input or focus and gives no accessibility node.
-fn left_to_right<R>(ui: &mut Ui, mut add: impl FnMut(&mut Ui) -> R) -> R {
-    let layout = Layout::left_to_right(Align::Center);
-    let mut measure = ui.new_child(UiBuilder::new().layout(layout).sizing_pass().invisible());
-    add(&mut measure);
-    let size = measure.min_rect().size();
-    ui.allocate_ui_with_layout(size, layout, add).inner
+    let names: Vec<&'static str> = choices.iter().map(|(_, name)| *name).collect();
+    let index = |value: &str| choices.iter().position(|(v, _)| *v == value);
+    let disabled = disabled.and_then(|(value, why)| Some((index(value)?, why)));
+    segmented::segmented(ui, &names, index(now), disabled, chrome)
+        .picked
+        .map(|i| choices[i].0)
 }
