@@ -20,6 +20,7 @@ use super::tree::{Entry, EntryKind, TOP_MENUS, TopMenu};
 use super::{layout, list_scroll, mode_view, submenu};
 use crate::chrome::ChromeColors;
 use crate::command::{Command, WindowFacts};
+use crate::elide::{Short, cut_folder_left, short_name};
 
 /// What a click in the menu bar picked.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -83,7 +84,7 @@ pub fn menu_bar(
             let button = Button::new(look.labelled(badge, Some(top.letter), top.title));
             let r = title_menu(ui, button.selected(marked), opening, &config, |ui| {
                 let entries = menu_entries(top, cx);
-                draw_menu(ui, &entries, &look, opening, &mut picked);
+                draw_menu(ui, cx, &entries, &look, opening, &mut picked);
             });
             if path.first() == Some(&i) {
                 anchor = Some(opening.anchor(&r));
@@ -190,13 +191,14 @@ pub fn menu_entries(menu: &TopMenu, cx: &WindowFacts<'_>) -> Vec<Entry> {
 /// command picked as a [`MenuPick::Run`].
 pub(super) fn draw_menu(
     ui: &mut Ui,
+    cx: &WindowFacts<'_>,
     entries: &[Entry],
     look: &BadgeLook,
     opening: Opening,
     picked: &mut Option<MenuPick>,
 ) {
     let mut run = None;
-    draw_entries(ui, entries, look, opening, &mut run);
+    draw_entries(ui, cx, entries, look, opening, &mut run);
     if let Some(command) = run {
         *picked = Some(MenuPick::Run(command));
     }
@@ -210,9 +212,11 @@ pub(super) fn draw_menu(
 /// opens upward it is [`submenu::upward_submenu`], beside its entry (over
 /// its parent when the window has no room on either side) and upward,
 /// ending level with its entry's row, so it stays above the bar unless it
-/// is taller than the room above that entry.
+/// is taller than the room above that entry. A hovered entry whose name was
+/// cut shows it whole, from `cx`.
 fn draw_entries(
     ui: &mut Ui,
+    cx: &WindowFacts<'_>,
     entries: &[Entry],
     look: &BadgeLook,
     opening: Opening,
@@ -227,13 +231,13 @@ fn draw_entries(
                 if opening.is_upward() {
                     submenu::upward_submenu(ui, look.entry(e, false), opening, |ui, inner| {
                         list_scroll::list_rows(ui, e.list, inner, |ui| {
-                            draw_entries(ui, children, look, inner, picked);
+                            draw_entries(ui, cx, children, look, inner, picked);
                         });
                     });
                 } else {
                     ui.menu_button(look.entry(e, false), |ui| {
                         list_scroll::list_rows(ui, e.list, opening, |ui| {
-                            draw_entries(ui, children, look, opening, picked);
+                            draw_entries(ui, cx, children, look, opening, picked);
                         });
                     });
                 }
@@ -243,6 +247,9 @@ fn draw_entries(
             | EntryKind::Check { .. }
             | EntryKind::Note => {
                 let r = ui.add_enabled(e.enabled(), entry_button(e, look, false, false));
+                if let Some(uncut) = e.uncut {
+                    uncut.tooltip(&r, cx);
+                }
                 if r.clicked()
                     && let Some(command) = e.runs()
                 {
@@ -428,10 +435,13 @@ pub(crate) fn session_label(s: &SessionView) -> String {
 /// [`NAME_COLUMNS`](crate::elide::NAME_COLUMNS) and the folder cut from the
 /// left to [`FOLDER_COLUMNS`](crate::elide::FOLDER_COLUMNS): a Recently
 /// Closed entry.
-pub(crate) fn closed_label(s: &SessionView) -> String {
-    let title = crate::elide::short_name(session_title(s));
-    let folder = s.cwd.as_deref().map(crate::elide::cut_folder_left);
-    titled_label(&title, folder.as_deref())
+pub(crate) fn closed_label(s: &SessionView) -> Short<'static> {
+    let title = short_name(session_title(s));
+    let folder = s.cwd.as_deref().map(cut_folder_left);
+    Short {
+        text: Cow::Owned(titled_label(&title.text, folder.as_ref().map(|f| &*f.text))),
+        cut: title.cut || folder.is_some_and(|f| f.cut),
+    }
 }
 
 /// A closed session's title; an untitled one reads "(untitled)".

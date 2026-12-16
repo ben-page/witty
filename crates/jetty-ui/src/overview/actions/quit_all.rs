@@ -20,7 +20,7 @@ pub fn quit_all_text(view: &OverviewView) -> String {
             .flat_map(|tab| {
                 tab.terminals
                     .iter()
-                    .map(|t| line(t, &short_name(&terminal_title(t, &tab.title))))
+                    .map(|t| line(t, &short_name(&terminal_title(t, &tab.title)).text))
             })
             .chain(ws.scratch_terminal.iter().map(|t| line(t, SCRATCH_TITLE)))
             .collect();
@@ -29,7 +29,7 @@ pub fn quit_all_text(view: &OverviewView) -> String {
         }
         any = true;
         out.push('\n');
-        out.push_str(&short_name(&ws.name));
+        out.push_str(&short_name(&ws.name).text);
         if ws.window.is_none() {
             out.push_str(" (detached)");
         }

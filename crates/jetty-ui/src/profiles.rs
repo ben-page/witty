@@ -13,6 +13,7 @@ use crate::chords::profile_chord_label;
 use crate::command::{Command, CommandKind, LaunchCommand, WindowFacts};
 use crate::elide::short_name;
 use crate::palette::{PaletteEntry, PaletteRow, PaletteSource, PaletteTarget};
+use crate::uncut::Uncut;
 
 /// The launch for `profile`: its command (empty for the user's shell), its
 /// environment as pairs sorted by name, its agent id and name, and where it
@@ -223,31 +224,27 @@ impl PaletteSource for ProfileSource {
     fn entries(&self, facts: &WindowFacts<'_>, out: &mut Vec<PaletteEntry>) {
         // The settings loader rejects bad shortcuts; a mismatch shows none.
         let bindings = profile_bindings(facts.profiles, facts.bindings).unwrap_or_default();
-        out.extend(
-            facts
-                .profiles
-                .iter()
-                .enumerate()
-                .map(|(i, p)| PaletteEntry {
-                    label: format!("New Tab: {}", short_name(&p.name)),
-                    keywords: format!("profile {}", p.name),
-                    shortcut: profile_chord_label(&bindings, i),
-                    target: PaletteTarget::Command(Command::NewTabWith(i)),
-                }),
-        );
+        out.extend(facts.profiles.iter().enumerate().map(|(i, p)| {
+            let name = short_name(&p.name);
+            PaletteEntry {
+                label: format!("New Tab: {}", name.text),
+                keywords: format!("profile {}", p.name),
+                shortcut: profile_chord_label(&bindings, i),
+                target: PaletteTarget::Command(Command::NewTabWith(i)),
+                uncut: name.cut.then_some(Uncut::Profile(i)),
+            }
+        }));
         if facts.split_target().is_some() {
-            out.extend(
-                facts
-                    .profiles
-                    .iter()
-                    .enumerate()
-                    .map(|(i, p)| PaletteEntry {
-                        label: format!("Split with Profile: {}", short_name(&p.name)),
-                        keywords: format!("split pane profile {}", p.name),
-                        shortcut: None,
-                        target: PaletteTarget::Deferred(PaletteRow::SplitWithProfile(i)),
-                    }),
-            );
+            out.extend(facts.profiles.iter().enumerate().map(|(i, p)| {
+                let name = short_name(&p.name);
+                PaletteEntry {
+                    label: format!("Split with Profile: {}", name.text),
+                    keywords: format!("split pane profile {}", p.name),
+                    shortcut: None,
+                    target: PaletteTarget::Deferred(PaletteRow::SplitWithProfile(i)),
+                    uncut: name.cut.then_some(Uncut::Profile(i)),
+                }
+            }));
         }
     }
 }

@@ -8,6 +8,7 @@
 
 use crate::chords::chord_label;
 use crate::command::{Command, CommandId, Offer, WindowFacts, WorkspaceChoice};
+use crate::uncut::Uncut;
 
 /// Rows shown at once.
 pub const MAX_ROWS: usize = 12;
@@ -77,6 +78,9 @@ pub struct PaletteEntry {
     pub shortcut: Option<String>,
     /// What choosing the row does.
     pub target: PaletteTarget,
+    /// What the label names, when it shows that name cut: hovering the row
+    /// shows it whole.
+    pub uncut: Option<Uncut>,
 }
 
 /// Contributes palette entries.
@@ -103,6 +107,7 @@ impl PaletteSource for BuiltinSource {
                     keywords: spec.action.name().replace('_', " "),
                     shortcut: chord_label(facts.bindings, spec.action),
                     target: PaletteTarget::Builtin(spec.id),
+                    uncut: None,
                 }),
         );
     }

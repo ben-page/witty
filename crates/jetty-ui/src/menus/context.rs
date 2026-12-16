@@ -1,6 +1,8 @@
 //! The right-click menus of tabs, panes and the scratch terminal, built from
 //! rows of the command table.
 
+use std::borrow::Cow;
+
 use egui::{Button, Checkbox, Ui};
 
 use super::list_scroll;
@@ -9,6 +11,7 @@ use crate::chrome::MenuStyles;
 use crate::command::{
     Command, CommandId, Offer, PanelItem, SwitcherEntry, WindowFacts, WorkspaceChoice,
 };
+use crate::uncut::{Uncut, whole_tooltip};
 use crate::workspaces::entry_label;
 
 /// A submenu of a context menu that lists what the window has (profiles,
@@ -25,13 +28,21 @@ fn list_submenu(ui: &mut Ui, label: &str, styles: &MenuStyles, add_contents: imp
 }
 
 /// The destinations of a move: every workspace but this window's, then New
-/// Workspace. Returns the one picked, if any.
+/// Workspace. Returns the one picked, if any. A hovered workspace whose name
+/// was cut shows it whole.
 fn workspace_choices(ui: &mut Ui, workspaces: &[SwitcherEntry]) -> Option<WorkspaceChoice> {
     let mut picked = None;
     let mut others = workspaces.iter().filter(|e| !e.here).peekable();
     let any = others.peek().is_some();
     for e in others {
-        if ui.button(entry_label(e)).clicked() {
+        let label = entry_label(e);
+        let row = ui.button(label.text);
+        if label.cut {
+            whole_tooltip(&row, Uncut::Workspace(e.id), || {
+                Some(Cow::Borrowed(&e.name))
+            });
+        }
+        if row.clicked() {
             picked = Some(WorkspaceChoice::Existing(e.id));
         }
     }

@@ -80,10 +80,12 @@ struct RowMouse {
 }
 
 /// Draws the visible rows. A row `enabled` refuses is drawn weak and takes
-/// neither hover nor click.
+/// neither hover nor click. Any row whose name was cut shows it whole, from
+/// `facts`, while the mouse rests on it.
 fn draw_rows(
     ui: &mut egui::Ui,
     p: &Palette,
+    facts: &WindowFacts<'_>,
     width: f32,
     colors: &ChromeColors,
     enabled: impl Fn(&PaletteEntry) -> bool,
@@ -122,6 +124,9 @@ fn draw_rows(
                 font,
                 shortcut_color(colors, selected),
             );
+        }
+        if let Some(uncut) = entry.uncut {
+            uncut.tooltip(&resp, facts);
         }
         if on && resp.hovered() && moved {
             mouse.hover = Some(pos);
@@ -176,7 +181,7 @@ pub fn show(
         }
         changed = edit.changed();
         ui.add_space(4.0);
-        mouse = draw_rows(ui, p, width, colors, enabled);
+        mouse = draw_rows(ui, p, facts, width, colors, enabled);
     });
     if changed {
         p.set_query(&query, enabled);

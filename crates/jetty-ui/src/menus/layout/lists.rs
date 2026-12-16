@@ -1,16 +1,16 @@
 //! The rows of the lists the window has: each list item's submenu, its rows
 //! built from the window's facts (profiles, tabs, workspaces, closed tabs).
 
-use std::borrow::Cow;
-
 use jetty_config::Action;
 use jetty_protocol::TabView;
 
 use super::List;
 use crate::chords::{chord_label, profile_chord_label};
 use crate::command::{Command, SwitcherEntry, WindowFacts, WorkspaceChoice};
+use crate::elide::{Short, short_name};
 use crate::menus::closed_label;
 use crate::menus::tree::{Entry, list_key, list_key_without};
+use crate::uncut::Uncut;
 use crate::workspaces::entry_label;
 
 /// The submenu of a list, its rows from the window's facts.
@@ -64,11 +64,11 @@ fn move_pane_rows(cx: &WindowFacts<'_>) -> Vec<Entry> {
 /// A tab's title for Go to Tab, cut to
 /// [`NAME_COLUMNS`](crate::elide::NAME_COLUMNS); an untitled tab reads
 /// "(untitled)".
-fn tab_label(t: &TabView) -> Cow<'_, str> {
+fn tab_label(t: &TabView) -> Short<'_> {
     if t.title.is_empty() {
-        Cow::Borrowed("(untitled)")
+        Short::whole("(untitled)")
     } else {
-        crate::elide::short_name(&t.title)
+        short_name(&t.title)
     }
 }
 
@@ -99,17 +99,19 @@ fn go_to_rows(cx: &WindowFacts<'_>) -> Vec<Entry> {
         .map(|(i, t)| {
             // The active tab carries the mark Switch to Workspace gives this
             // workspace; with no workspace every row is disabled and unmarked.
+            let label = tab_label(t);
             let row = if cx.has_workspace {
                 Entry::radio(
-                    tab_label(t),
+                    label.text,
                     Command::SelectTab(t.id),
                     cx.active_tab == Some(t.id),
                 )
             } else {
-                Entry::command(tab_label(t), None)
+                Entry::command(label.text, None)
             };
             row.letter(list_key(i))
                 .shortcut(go_to_action(i).and_then(|a| chord_label(cx.bindings, a)))
+                .uncut(label.cut.then_some(Uncut::Tab(t.id)))
         })
         .collect()
 }
@@ -124,7 +126,10 @@ fn closed_rows(cx: &WindowFacts<'_>) -> Vec<Entry> {
         .iter()
         .enumerate()
         .map(|(i, s)| {
-            Entry::command(closed_label(s), Command::ReopenClosed(s.id)).letter(list_key(i))
+            let label = closed_label(s);
+            Entry::command(label.text, Command::ReopenClosed(s.id))
+                .letter(list_key(i))
+                .uncut(label.cut.then_some(Uncut::Closed(s.id)))
         })
         .collect()
 }
@@ -138,7 +143,10 @@ fn switch_rows(cx: &WindowFacts<'_>) -> Vec<Entry> {
         .iter()
         .enumerate()
         .map(|(i, e)| {
-            Entry::radio(entry_label(e), Command::OpenWorkspace(e.id), e.here).letter(list_key(i))
+            let label = entry_label(e);
+            Entry::radio(label.text, Command::OpenWorkspace(e.id), e.here)
+                .letter(list_key(i))
+                .uncut(label.cut.then_some(Uncut::Workspace(e.id)))
         })
         .collect()
 }
@@ -162,12 +170,11 @@ fn move_choices(
         .filter(|e| !e.here)
         .enumerate()
         .map(|(i, e)| {
-            Entry::command(
-                entry_label(e).into_owned(),
-                make(WorkspaceChoice::Existing(e.id)),
-            )
-            // New Workspace below holds `n`.
-            .letter(list_key_without(i, Some('n')))
+            let label = entry_label(e);
+            Entry::command(label.text, make(WorkspaceChoice::Existing(e.id)))
+                // New Workspace below holds `n`.
+                .letter(list_key_without(i, Some('n')))
+                .uncut(label.cut.then_some(Uncut::Workspace(e.id)))
         })
         .collect();
     if !v.is_empty() {

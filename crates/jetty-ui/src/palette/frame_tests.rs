@@ -14,6 +14,7 @@ impl PaletteSource for Profiles {
             keywords: "shell".to_owned(),
             shortcut: None,
             target: PaletteTarget::Command(Command::NewTab),
+            uncut: None,
         });
     }
 }

@@ -34,7 +34,7 @@ pub(super) fn keyboard_path(
         .map(|top| menu_entries(top, cx));
     ui.weak(breadcrumb(open.path, root.as_deref()));
     if let (Some(anchor), Some(root)) = (anchor, &root) {
-        draw_open_path(ui, root, open, anchor, picked);
+        draw_open_path(ui, cx, root, open, anchor, picked);
     }
 }
 
@@ -95,6 +95,7 @@ fn breadcrumb(path: &[usize], root: Option<&[Entry]>) -> String {
 /// view.
 fn draw_open_path(
     ui: &Ui,
+    cx: &WindowFacts<'_>,
     root: &[Entry],
     open: &OpenPath<'_>,
     anchor: PopupAnchor,
@@ -140,7 +141,7 @@ fn draw_open_path(
             .show(|ui| {
                 ui.set_min_width(MIN_MENU_WIDTH);
                 list_rows(ui, list, opening, |ui| {
-                    draw_level(ui, level, look, at, picked)
+                    draw_level(ui, cx, level, look, at, picked)
                 })
             });
         let (Some(child), Some(Some((child_anchor, child_bottom)))) =
@@ -164,10 +165,12 @@ fn draw_open_path(
 /// The entries of the open level `at`, its marked entry highlighted (kept
 /// in view when the level is a scrolling list). A click runs an entry or
 /// opens a submenu, as its letter does; a disabled entry or a note takes no
-/// click. Returns where the entry whose submenu is open is, to anchor it,
-/// and its bottom.
+/// click. An entry whose name was cut shows it whole, from `cx`, while the
+/// mouse rests on it. Returns where the entry whose submenu is open is, to
+/// anchor it, and its bottom.
 fn draw_level(
     ui: &mut Ui,
+    cx: &WindowFacts<'_>,
     entries: &[Entry],
     look: &BadgeLook,
     at: Level,
@@ -188,6 +191,9 @@ fn draw_level(
             let button = entry_button(e, look, true, selected).selected(selected);
             ui.add_enabled(e.enabled(), button)
         };
+        if let Some(uncut) = e.uncut {
+            uncut.tooltip(&r, cx);
+        }
         if r.clicked() {
             match (&e.kind, e.runs()) {
                 (EntryKind::Submenu(_), _) => {

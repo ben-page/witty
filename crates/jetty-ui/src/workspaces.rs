@@ -21,9 +21,10 @@ use jetty_protocol::{
 
 use crate::chrome::ChromeColors;
 use crate::command::{Command, SwitcherEntry, WindowFacts, WorkspaceChoice};
-use crate::elide::short_name;
+use crate::elide::{Short, short_name};
 use crate::menus::opens_upward;
 use crate::palette::{PaletteEntry, PaletteRow, PaletteSource, PaletteTarget};
+use crate::uncut::{Uncut, whole_tooltip};
 
 /// Shown when window mode is "one workspace per window" and the chosen
 /// workspace is already shown by another window.
@@ -51,15 +52,14 @@ pub fn switcher_entries(
 
 /// An entry's text: its name cut to
 /// `NAME_COLUMNS`, marked when another window
-/// shows it.
+/// shows it (the mark is no cut).
 #[must_use]
-pub fn entry_label(e: &SwitcherEntry) -> Cow<'_, str> {
-    let name = short_name(&e.name);
+pub(crate) fn entry_label(e: &SwitcherEntry) -> Short<'_> {
+    let mut label = short_name(&e.name);
     if e.elsewhere {
-        Cow::Owned(format!("{name} (in another window)"))
-    } else {
-        name
+        label.text = Cow::Owned(format!("{} (in another window)", label.text));
     }
+    label
 }
 
 /// The preferences the server needs from this window's settings.
@@ -342,10 +342,18 @@ fn paint_picker(ui: &Ui, rect: Rect, name: &str, hot: bool, colors: &ChromeColor
 
 /// The switcher list's rows: every workspace (this window's selected),
 /// then New Workspace… and, when this window's workspace is listed, End
-/// Workspace…; the one clicked sets `picked`.
+/// Workspace…; the one clicked sets `picked`. A hovered workspace whose name
+/// was cut shows it whole.
 fn switcher_rows(ui: &mut Ui, entries: &[SwitcherEntry], picked: &mut Option<Command>) {
     for e in entries {
-        if ui.selectable_label(e.here, entry_label(e)).clicked() {
+        let label = entry_label(e);
+        let row = ui.selectable_label(e.here, label.text);
+        if label.cut {
+            whole_tooltip(&row, Uncut::Workspace(e.id), || {
+                Some(Cow::Borrowed(&e.name))
+            });
+        }
+        if row.clicked() {
             *picked = Some(Command::OpenWorkspace(e.id));
         }
     }
@@ -425,40 +433,41 @@ pub struct WorkspaceSource;
 impl PaletteSource for WorkspaceSource {
     fn entries(&self, facts: &WindowFacts<'_>, out: &mut Vec<PaletteEntry>) {
         let others = || facts.workspaces.iter().filter(|e| !e.here);
-        out.extend(others().map(|e| PaletteEntry {
-            label: format!("Switch to Workspace: {}", short_name(&e.name)),
-            keywords: keywords("workspace", &e.name),
-            shortcut: None,
-            target: PaletteTarget::Command(Command::OpenWorkspace(e.id)),
+        out.extend(others().map(|e| {
+            let target = PaletteTarget::Command(Command::OpenWorkspace(e.id));
+            palette_row("Switch to Workspace", "workspace", e, target)
         }));
         if facts.movable_tab().is_some() {
-            out.extend(others().map(|e| PaletteEntry {
-                label: format!("Move Tab to Workspace: {}", short_name(&e.name)),
-                keywords: keywords("workspace", &e.name),
-                shortcut: None,
-                target: PaletteTarget::Deferred(PaletteRow::MoveTab(WorkspaceChoice::Existing(
-                    e.id,
-                ))),
+            out.extend(others().map(|e| {
+                let row = PaletteRow::MoveTab(WorkspaceChoice::Existing(e.id));
+                let target = PaletteTarget::Deferred(row);
+                palette_row("Move Tab to Workspace", "workspace", e, target)
             }));
         }
         if facts.movable_pane().is_some() {
-            out.extend(others().map(|e| PaletteEntry {
-                label: format!("Move Pane to Workspace: {}", short_name(&e.name)),
-                keywords: keywords("workspace terminal", &e.name),
-                shortcut: None,
-                target: PaletteTarget::Deferred(PaletteRow::MovePane(WorkspaceChoice::Existing(
-                    e.id,
-                ))),
+            out.extend(others().map(|e| {
+                let row = PaletteRow::MovePane(WorkspaceChoice::Existing(e.id));
+                let target = PaletteTarget::Deferred(row);
+                palette_row("Move Pane to Workspace", "workspace terminal", e, target)
             }));
         }
     }
 }
 
-/// A palette row's `words`, then `name` when its label shows it cut.
-fn keywords(words: &str, name: &str) -> String {
-    match short_name(name) {
-        Cow::Borrowed(_) => words.to_owned(),
-        Cow::Owned(_) => format!("{words} {name}"),
+/// The palette row "`what`: *name*" for the workspace `e`, found by `words`
+/// too, and by the whole name when its label shows it cut.
+fn palette_row(what: &str, words: &str, e: &SwitcherEntry, target: PaletteTarget) -> PaletteEntry {
+    let name = short_name(&e.name);
+    PaletteEntry {
+        label: format!("{what}: {}", name.text),
+        keywords: if name.cut {
+            format!("{words} {}", e.name)
+        } else {
+            words.to_owned()
+        },
+        shortcut: None,
+        target,
+        uncut: name.cut.then_some(Uncut::Workspace(e.id)),
     }
 }
 
@@ -525,8 +534,9 @@ mod tests {
         let none = switcher_entries(&list, None);
         assert!(none.iter().all(|e| !e.here));
         assert_eq!(none.iter().filter(|e| e.elsewhere).count(), 2);
-        assert_eq!(entry_label(&three()[1]), "notes (in another window)");
-        assert_eq!(entry_label(&three()[2]), "scratch");
+        let label = |i: usize| entry_label(&three()[i]).text.into_owned();
+        assert_eq!(label(1), "notes (in another window)");
+        assert_eq!(label(2), "scratch");
     }
 
     #[test]
@@ -535,7 +545,7 @@ mod tests {
         let cut = format!("{}…", "w".repeat(47));
         let entries = vec![entry(1, "jetty", true, false), entry(2, &long, false, true)];
         assert_eq!(
-            entry_label(&entries[1]),
+            entry_label(&entries[1]).text,
             format!("{cut} (in another window)")
         );
         let b = default_bindings();

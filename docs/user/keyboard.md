@@ -9,8 +9,9 @@ command that cannot act now is greyed; it still matches your search, but the arr
 
 A name from the server (a tab, a workspace, a closed session) is cut to 48 terminal columns with "…" in the menus, the
 palette, the workspace picker's list and the Quit All text; a closed session's folder is cut to 32 columns, keeping
-the end of the path. A tab's title on the tab bar and the workspace's name on the picker button are cut by width. No
-cut splits a character from its accents or a joined emoji.
+the end of the path. Rest the mouse on a cut row in a menu, the palette or the picker's list to see the whole text. A
+key press hides it until the mouse moves again. A tab's title on the tab bar and the workspace's name on the picker
+button are cut by width. No cut splits a character from its accents or a joined emoji.
 
 ## Jetty mode
 

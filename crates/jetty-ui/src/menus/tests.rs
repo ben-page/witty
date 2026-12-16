@@ -1223,7 +1223,7 @@ fn tab_keyboard_entries_follow_the_active_tab_and_show_shortcuts() {
 fn recently_closed_cuts_a_deep_folder_from_the_left() {
     let deep = format!("/home/{}/project", "d".repeat(40));
     let s = closed_session(7, "notes", Some(&deep));
-    let label = closed_label(&s);
+    let label = closed_label(&s).text;
     let folder = label.strip_prefix("notes — ").unwrap();
     assert!(
         folder.starts_with('…') && folder.ends_with("/project"),
@@ -1243,7 +1243,7 @@ fn go_to_tab_and_recently_closed_cut_long_titles() {
     let sub = tab_sub(&full(&f), "Go to Tab");
     assert_eq!(sub[1].label, cut);
     // A short folder is kept whole.
-    assert_eq!(closed_label(&f.closed[0]), format!("{cut} — /tmp"));
+    assert_eq!(closed_label(&f.closed[0]).text, format!("{cut} — /tmp"));
     assert_eq!(
         session_label(&f.closed[0]),
         format!("{long} — /tmp"),

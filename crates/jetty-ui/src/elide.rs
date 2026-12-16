@@ -112,16 +112,40 @@ fn push_cut(text: &str, cut: Cut, out: &mut String) {
     }
 }
 
+/// A text as a list shows it, and whether that is all of it. `cut` is the
+/// cutting function's own answer: a text may be owned without being cut (a
+/// label made of it), so never tell a cut from `text`.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Short<'a> {
+    /// The text to show.
+    pub text: Cow<'a, str>,
+    /// Whether some of the whole text is left out of `text`.
+    pub cut: bool,
+}
+
+impl<'a> Short<'a> {
+    /// `text`, all of it.
+    pub(crate) fn whole(text: &'a str) -> Self {
+        Self {
+            text: Cow::Borrowed(text),
+            cut: false,
+        }
+    }
+}
+
 /// `name` cut to [`NAME_COLUMNS`] terminal columns (see [`elide_into`]);
 /// borrowed when it fits, as nearly every name does.
 #[must_use]
-pub(crate) fn short_name(name: &str) -> Cow<'_, str> {
+pub(crate) fn short_name(name: &str) -> Short<'_> {
     match cut(name, NAME_COLUMNS, columns) {
-        Cut::Fits => Cow::Borrowed(name),
+        Cut::Fits => Short::whole(name),
         cut => {
             let mut out = String::new();
             push_cut(name, cut, &mut out);
-            Cow::Owned(out)
+            Short {
+                text: Cow::Owned(out),
+                cut: true,
+            }
         }
     }
 }
@@ -130,10 +154,10 @@ pub(crate) fn short_name(name: &str) -> Cow<'_, str> {
 /// is kept, after a leading "…" counted within the columns. Whole clusters
 /// only (see the module doc); borrowed when it fits.
 #[must_use]
-pub(crate) fn cut_folder_left(path: &str) -> Cow<'_, str> {
+pub(crate) fn cut_folder_left(path: &str) -> Short<'_> {
     let total: f32 = path.chars().map(columns).sum();
     if total <= FOLDER_COLUMNS {
-        return Cow::Borrowed(path);
+        return Short::whole(path);
     }
     let budget = FOLDER_COLUMNS - columns(ELLIPSIS);
     // Where each cluster starts, and how wide it is.
@@ -155,7 +179,10 @@ pub(crate) fn cut_folder_left(path: &str) -> Cow<'_, str> {
         }
         start = i;
     }
-    Cow::Owned(format!("{ELLIPSIS}{}", &path[start..]))
+    Short {
+        text: Cow::Owned(format!("{ELLIPSIS}{}", &path[start..])),
+        cut: true,
+    }
 }
 
 #[cfg(test)]
@@ -262,14 +289,11 @@ mod tests {
 
     #[test]
     fn a_name_that_fits_is_borrowed_and_a_long_one_cut_to_its_columns() {
-        assert!(matches!(
-            short_name("notes"),
-            std::borrow::Cow::Borrowed("notes")
-        ));
+        assert!(matches!(short_name("notes").text, Cow::Borrowed("notes")));
         let exact = "n".repeat(48);
-        assert!(matches!(short_name(&exact), std::borrow::Cow::Borrowed(_)));
+        assert!(matches!(short_name(&exact).text, Cow::Borrowed(_)));
         let wide = "中".repeat(40);
-        let cut = short_name(&wide);
+        let cut = short_name(&wide).text;
         assert_eq!(cut, format!("{}…", "中".repeat(23)));
         let w: f32 = cut.chars().map(columns).sum();
         assert!(w <= NAME_COLUMNS, "{w}");
@@ -282,27 +306,52 @@ mod tests {
     #[test]
     fn a_folder_that_fits_is_borrowed_and_a_long_one_keeps_its_end() {
         assert!(matches!(
-            cut_folder_left("/tmp"),
-            std::borrow::Cow::Borrowed("/tmp")
+            cut_folder_left("/tmp").text,
+            Cow::Borrowed("/tmp")
         ));
         let exact = "f".repeat(32);
-        assert!(matches!(
-            cut_folder_left(&exact),
-            std::borrow::Cow::Borrowed(_)
-        ));
+        assert!(matches!(cut_folder_left(&exact).text, Cow::Borrowed(_)));
         let over = format!("x{}", "f".repeat(32));
-        assert_eq!(cut_folder_left(&over), format!("…{}", "f".repeat(31)));
+        assert_eq!(cut_folder_left(&over).text, format!("…{}", "f".repeat(31)));
         let deep = format!("/home/{}/project", "d".repeat(40));
-        let cut = cut_folder_left(&deep);
+        let cut = cut_folder_left(&deep).text;
         assert!(cut.starts_with('…') && cut.ends_with("/project"), "{cut}");
         assert_eq!(folder_width(&cut), FOLDER_COLUMNS);
+    }
+
+    #[test]
+    fn a_cut_says_so_from_one_column_past_the_limit() {
+        for (text, columns_of, cut) in [
+            ("n".repeat(48), 48, false),
+            ("n".repeat(49), 49, true),
+            ("中".repeat(24), 48, false),
+            (format!("{}n", "中".repeat(24)), 49, true),
+            (format!("{}\u{301}", "n".repeat(48)), 48, false),
+            ("…".repeat(48), 48, false),
+        ] {
+            assert_eq!(short_name(&text).cut, cut, "a name {columns_of} wide");
+        }
+        for (text, columns_of, cut) in [
+            (String::new(), 0, false),
+            ("f".repeat(32), 32, false),
+            ("f".repeat(33), 33, true),
+            ("中".repeat(16), 32, false),
+            (format!("{}f", "中".repeat(16)), 33, true),
+            (format!("…{}", "f".repeat(31)), 32, false),
+        ] {
+            assert_eq!(
+                cut_folder_left(&text).cut,
+                cut,
+                "a folder {columns_of} wide"
+            );
+        }
     }
 
     #[test]
     fn a_folder_cut_from_the_left_does_not_halve_a_wide_character() {
         let wide = "中".repeat(20);
         // 31 columns left for text: 15 wide characters (30 columns).
-        assert_eq!(cut_folder_left(&wide), format!("…{}", "中".repeat(15)));
+        assert_eq!(cut_folder_left(&wide).text, format!("…{}", "中".repeat(15)));
     }
 
     #[test]
@@ -310,10 +359,10 @@ mod tests {
         let family = "👩\u{200D}👩\u{200D}👧";
         // 6 columns of family; the cut falls inside it for 26 + 6 + 1.
         let text = format!("{}{family}{}", "a".repeat(10), "b".repeat(25));
-        let got = cut_folder_left(&text);
+        let got = cut_folder_left(&text).text;
         assert_eq!(got, format!("…{family}{}", "b".repeat(25)));
         let text = format!("{}{family}{}", "a".repeat(10), "b".repeat(26));
-        let got = cut_folder_left(&text);
+        let got = cut_folder_left(&text).text;
         assert_eq!(got, format!("…{}", "b".repeat(26)));
         assert!(!got.contains('\u{200D}'));
     }
@@ -321,10 +370,10 @@ mod tests {
     #[test]
     fn a_folder_cut_from_the_left_keeps_a_mark_with_its_letter() {
         let text = format!("{}e\u{301}{}", "a".repeat(10), "b".repeat(31));
-        assert_eq!(cut_folder_left(&text), format!("…{}", "b".repeat(31)));
+        assert_eq!(cut_folder_left(&text).text, format!("…{}", "b".repeat(31)));
         let text = format!("{}e\u{301}{}", "a".repeat(10), "b".repeat(30));
         assert_eq!(
-            cut_folder_left(&text),
+            cut_folder_left(&text).text,
             format!("…e\u{301}{}", "b".repeat(30))
         );
     }

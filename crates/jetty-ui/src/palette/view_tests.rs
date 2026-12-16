@@ -186,6 +186,7 @@ fn two_and_two() -> Palette {
         keywords: String::new(),
         shortcut: None,
         target: PaletteTarget::Command(Command::NewTab),
+        uncut: None,
     };
     Palette::new(["e0", "e1", "d2", "d3"].map(row).into())
 }

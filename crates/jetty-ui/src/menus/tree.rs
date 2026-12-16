@@ -17,6 +17,7 @@
 //! reach the program.
 
 use crate::command::Command;
+use crate::uncut::Uncut;
 
 /// Which menu of the bar a [`TopMenu`] is, so building its entries is an
 /// exhaustive match.
@@ -99,6 +100,9 @@ pub struct Entry {
     /// closed sessions, profiles), so its rows have no fixed count: drawn,
     /// it scrolls when taller than the window. Fixed submenus never do.
     pub list: bool,
+    /// What the label names, when it shows that name cut: hovering the entry
+    /// shows it whole.
+    pub uncut: Option<Uncut>,
 }
 
 /// What a menu entry is.
@@ -141,6 +145,7 @@ impl Entry {
             shortcut: None,
             kind,
             list: false,
+            uncut: None,
         }
     }
 
@@ -233,6 +238,13 @@ impl Entry {
     #[must_use]
     pub fn shortcut(mut self, shortcut: Option<String>) -> Self {
         self.shortcut = shortcut;
+        self
+    }
+
+    /// Sets what the label names, if it shows that name cut.
+    #[must_use]
+    pub fn uncut(mut self, uncut: Option<Uncut>) -> Self {
+        self.uncut = uncut;
         self
     }
 }

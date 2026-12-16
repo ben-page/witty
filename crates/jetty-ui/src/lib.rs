@@ -59,7 +59,8 @@
 //! activation token (`token_wait`, shared by launches and reveals), a viewport
 //! cell (`cell`), chord display text (`chords`), the command table with what
 //! the window tells it (`command`), the consent dialog's copy and queue
-//! (`consent`), text cut to a width (`elide`), End Workspace's question
+//! (`consent`), text cut to a width (`elide`) and shown whole under the mouse
+//! (`uncut`), End Workspace's question
 //! (`end_workspace`), the Help menu's content (`help`), the tab bar's New
 //! button (`new_button`), the command palette (`palette`), what raising a
 //! window does (`raise`: summons, the raise plan, a reveal waiting for its
@@ -158,6 +159,7 @@ mod test_events;
 mod test_frame;
 mod toast;
 mod token_wait;
+mod uncut;
 mod upgrade;
 mod window_life;
 mod window_target;
@@ -194,6 +196,7 @@ pub use profiles::ProfileSource;
 pub use selection::{SelKind, Selection};
 pub use settings_port::SettingsPort;
 pub use settings_state::SettingsFileError;
+pub use uncut::Uncut;
 pub use upgrade::{CarriedText, NoUpgrade, Relaunch, ServerSeen, TakeOver, UpgradePort};
 pub use workspaces::WorkspaceSource;
 
