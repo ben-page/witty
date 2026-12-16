@@ -128,13 +128,19 @@ fn start_without_a_keeper(tmp: &Path, runtime: &Path) -> (Unkept, Stream) {
     });
     let said = String::from_utf8_lossy(&out.stderr).into_owned();
 
-    // Found before any assertion, so a failing test still ends it.
-    let server = connect_at(&runtime.join("jetty").join("server.sock"))
-        .ok()
-        .and_then(|stream| {
-            let pid = peer_pid(&stream)?;
-            Some((Stray::open(pid, "jetty-server")?, pid, stream))
-        });
+    // Found before any assertion, so a failing test still ends it. The starter also succeeds with the server still
+    // starting, so that one is waited for.
+    let sock = runtime.join("jetty").join("server.sock");
+    let answering = || {
+        let stream = connect_at(&sock).ok()?;
+        let pid = peer_pid(&stream)?;
+        Some((Stray::open(pid, "jetty-server")?, pid, stream))
+    };
+    let server = if out.status.success() {
+        Some(poll("the server answers", answering))
+    } else {
+        answering()
+    };
     assert!(
         out.status.success(),
         "exited with {}; stderr:\n{said}",

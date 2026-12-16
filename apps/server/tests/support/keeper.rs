@@ -172,8 +172,9 @@ pub fn start_with(
         keeper_log(tmp)
     );
     let (keeper_pid, keeper) = keeper.expect("the keeper runs");
-    let stream =
-        connect_at(&runtime.join("jetty").join("server.sock")).expect("the server answers");
+    // The starter also succeeds with the server still starting.
+    let sock = runtime.join("jetty").join("server.sock");
+    let stream = poll("the server answers", || connect_at(&sock).ok());
     let server_pid = peer_pid(&stream).expect("the server's pid");
     let server = Stray::open(server_pid, "jetty-server").expect("the server runs");
     let started = Started {
