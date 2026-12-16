@@ -1,5 +1,6 @@
 use super::support::{Rig, Setup, WAIT, logged, term};
-use crate::host::{ContextHost, Finished, HostConfig};
+use crate::host::handle::Finished;
+use crate::host::{ContextHost, HostConfig};
 use crate::test_support::given;
 use crossbeam_channel::{RecvTimeoutError, TryRecvError, unbounded};
 use jetty_core::ContextKey;

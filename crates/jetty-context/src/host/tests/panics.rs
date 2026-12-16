@@ -196,7 +196,7 @@ fn a_panicking_host_thread_is_logged_with_its_message() {
         let (tx, rx) = unbounded();
         tx.send(Msg::Locate(ContextKey::Probe(1), given("/f/a")))
             .unwrap();
-        crate::host::run_guarded(host, &rx);
+        crate::host::handle::run_guarded(host, &rx);
     });
     assert!(logs.contains("id panics"), "the log: {logs}");
 }
