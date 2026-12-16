@@ -72,6 +72,19 @@ fn a_reload_keeps_a_zoomed_windows_size() {
 }
 
 #[test]
+fn a_reload_that_turns_ligatures_on_or_off_marks_only_them() {
+    let mut app = ClientApp::for_test();
+    for _ in 0..2 {
+        app.render_changes = crate::app::RenderChanges::default();
+        let mut new = app.settings.get().clone();
+        new.font.ligatures = !new.font.ligatures;
+        app.on_settings_loaded(new, &[]);
+        assert!(app.render_changes.ligatures);
+        assert!(!app.render_changes.font, "the font is not set again");
+    }
+}
+
+#[test]
 fn preview_changes_colours_and_cancel_restores() {
     let mut app = ClientApp::for_test();
     assert_eq!(app.settings.get().colors.name(), "crisp-dark");

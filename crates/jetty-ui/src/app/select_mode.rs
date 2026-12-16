@@ -250,7 +250,10 @@ fn mode_cursor(pos: Pos, row_starts: &[Pos], cols: u16) -> CursorView {
 
 #[cfg(test)]
 mod tests {
+    use super::super::test_support::FrameIn;
     use super::*;
+    use crate::select_mode::SETTLE_SECS;
+    use crate::test_events::{press, release, text};
     use jetty_protocol::{Pos, ScreenView};
 
     fn t(n: u64) -> TerminalId {
@@ -302,6 +305,81 @@ mod tests {
         app.mirror.remove_term(t(1));
         app.frame(Vec::new());
         assert!(app.mode.select().is_none(), "no view");
+    }
+
+    #[test]
+    fn no_input_reaches_the_terminal_while_select_mode_is_on() {
+        let key = egui::Key::X;
+        let units = [
+            vec![press(key), text("x")],
+            vec![release(key, egui::Modifiers::NONE)],
+            // An input method's commit or a Compose result: no press.
+            vec![text("é")],
+            vec![egui::Event::Paste("p".into())],
+            vec![egui::Event::Cut],
+        ];
+        let mut app = in_select_mode();
+        app.take_sent();
+        for unit in units {
+            app.frame(unit.clone());
+            assert!(app.mode.select().is_some(), "{unit:?}");
+            assert_eq!(app.take_sent(), [], "{unit:?}");
+        }
+    }
+
+    /// [`in_select_mode`] with history above and its cursor on the top row,
+    /// after an Up press at `now` that waits for the scroll it asked for.
+    fn waiting_for_a_scroll(now: f64) -> ClientApp {
+        let mut app = in_select_mode();
+        app.mirror.term_mut(t(1)).expect("a screen").history = 100;
+        app.mode.select_mut().expect("select mode is on").cursor = p(0, 2);
+        app.frame(FrameIn::idle().at(now - 1.0));
+        app.take_sent();
+        app.frame(FrameIn::new(vec![press(egui::Key::ArrowUp)]).at(now));
+        assert_eq!(scrolls(&app), 1, "the move asks for a scroll");
+        app
+    }
+
+    /// The `Scroll`s sent since the last call.
+    fn scrolls(app: &ClientApp) -> usize {
+        let is_scroll = |m: &&ClientMsg| matches!(m, ClientMsg::Scroll { .. });
+        app.take_sent().iter().filter(is_scroll).count()
+    }
+
+    #[test]
+    fn a_waiting_move_asks_for_a_frame_at_its_deadline() {
+        let now = 10.0;
+        let mut app = waiting_for_a_scroll(now);
+        // The press and the frame after it repaint anyway (egui repaints a
+        // pass after any input).
+        app.frame(FrameIn::idle().at(now + 0.02));
+        let out = app.frame(FrameIn::idle().at(now + 0.05));
+        let delay = out.viewport_output[&egui::ViewportId::ROOT].repaint_delay;
+        assert!(
+            delay.as_secs_f64() > 0.0 && delay.as_secs_f64() <= SETTLE_SECS,
+            "a frame in {delay:?}"
+        );
+        // At the deadline the move is given up: no frame is owed any more.
+        app.frame(FrameIn::idle().at(now + SETTLE_SECS + 0.01));
+        assert_eq!(app.mode.select().and_then(SelectMode::deadline), None);
+    }
+
+    #[test]
+    fn the_wheel_settles_a_waiting_move() {
+        let mut app = waiting_for_a_scroll(10.0);
+        assert!(app.mode.select().and_then(SelectMode::deadline).is_some());
+        let over = app.pane_rects(t(1)).0.center();
+        app.frame(FrameIn::new(vec![egui::Event::PointerMoved(over)]).at(10.02));
+        let wheel = egui::Event::MouseWheel {
+            unit: egui::MouseWheelUnit::Line,
+            delta: egui::vec2(0.0, 1.0),
+            phase: egui::TouchPhase::Move,
+            modifiers: egui::Modifiers::NONE,
+            source: egui::MouseWheelSource::Wheel,
+        };
+        app.frame(FrameIn::new(vec![wheel]).at(10.04));
+        assert_eq!(scrolls(&app), 1, "the user's scroll");
+        assert_eq!(app.mode.select().and_then(SelectMode::deadline), None);
     }
 
     #[test]

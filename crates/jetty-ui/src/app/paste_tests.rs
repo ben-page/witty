@@ -288,6 +288,25 @@ fn paste_raw_command_with_the_search_bar_open_fills_the_query() {
 }
 
 #[test]
+fn paste_raw_command_with_select_mode_on_pastes_nothing() {
+    let mut app = app();
+    app.mirror.focus(term(1));
+    app.frame(Vec::new());
+    app.enter_select_mode(term(1));
+    assert!(app.mode.select().is_some());
+    app.run(Command::PasteRaw(term(1)));
+    app.frame(vec![Event::Paste("abc".into())]);
+    assert!(app.mode.select().is_some(), "the mode took the paste");
+    assert_eq!(
+        app.selection.queued_paste(),
+        None,
+        "the next paste is not raw"
+    );
+    assert!(!app.dialog.is_open());
+    assert_eq!(app.take_sent(), []);
+}
+
+#[test]
 fn raw_paste_sends_paste_raw_after_confirm() {
     let mut app = app();
     app.paste_to(term(1), "\x1b", PasteKind::Raw);
