@@ -17,8 +17,8 @@ use jetty_protocol::{ActivityEntryView, ServerMsg, TerminalId, WireText, WireVec
 
 use super::super::{OutputCache, OutputInput, PanelOutcome};
 use super::*;
-use crate::app::galley_cache::AtlasState;
 use crate::app::test_support::{shapes, text, window};
+use crate::galley_cache::AtlasState;
 
 /// The rows' wall clock: running rows show their time from it.
 const NOW: u64 = 1_000_000_000;
@@ -160,7 +160,7 @@ impl Twins {
                 let input = OutputInput::Open {
                     pressed_panes: false,
                 };
-                outputs.begin_frame(|| AtlasState::of(ui), input);
+                outputs.begin_frame(|| AtlasState::of(ui.ctx()), input);
                 let mut f = PanelFrame {
                     term: term(),
                     colors: &colors(),
@@ -184,7 +184,7 @@ impl Twins {
                     },
                 );
                 report = (f.out.toggle, f.out.running_visible);
-                outputs.end_frame(|| AtlasState::of(ui));
+                outputs.end_frame(|| AtlasState::of(ui.ctx()));
             });
             // No renderer takes the font atlas: its updates are dropped.
             out.textures_delta.clear();

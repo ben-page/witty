@@ -46,8 +46,7 @@
 //! (the frame they share), `help` (the Help menu's dialogs), `tab_markers`
 //! (the Tab markers legend), `consent`, `held_dialog`, `name_dialog`,
 //! `paste_dialog` and `reopen` (those dialogs' views and builders),
-//! `galley_cache` (long text laid out once for the activity panel and the
-//! consent dialog), `client_state` (saving the scratch height and the
+//! `client_state` (saving the scratch height and the
 //! Overview layout), `menu_settings` (zoom, tab style, tab position, saving
 //! the font size, through `crate::settings_state`), `settings_dialog` (the
 //! settings dialog's state and the one way settings reach the window),
@@ -117,7 +116,6 @@ mod empty_window;
 mod end_workspace_tests;
 mod focus_report;
 mod frame;
-mod galley_cache;
 #[cfg(test)]
 mod gpu_tests;
 #[cfg(test)]

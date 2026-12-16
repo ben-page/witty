@@ -58,7 +58,7 @@ use jetty_protocol::TerminalId;
 
 use super::PanelFrame;
 use crate::activity::{ActivityPanel, OutputView, RowView};
-use crate::app::galley_cache::{AtlasState, LayoutCache, LayoutKey};
+use crate::galley_cache::{AtlasState, LayoutCache, LayoutKey};
 
 /// Most height of an expanded entry's output, in points.
 const OUTPUT_MAX_H: f32 = 300.0;

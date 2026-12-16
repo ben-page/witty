@@ -7,19 +7,19 @@ use std::collections::hash_map::Entry;
 use std::hash::Hash;
 
 use egui::epaint::text::TextOptions;
-use egui::{Color32, FontId, Ui};
+use egui::{Color32, Context, FontId};
 use jetty_protocol::TerminalId;
 
 /// What a cached text was laid out with: a change in any of it lays the
 /// text out again.
 #[derive(Clone, Debug, PartialEq)]
-pub(super) struct LayoutKey {
+pub(crate) struct LayoutKey {
     /// The answer laid out (an activity output's `fetch`; 0 for a text that never changes).
-    pub(super) fetch: u64,
-    pub(super) wrap_width: f32,
-    pub(super) ppp: f32,
-    pub(super) font: FontId,
-    pub(super) color: Color32,
+    pub(crate) fetch: u64,
+    pub(crate) wrap_width: f32,
+    pub(crate) ppp: f32,
+    pub(crate) font: FontId,
+    pub(crate) color: Color32,
 }
 
 /// What a laid-out text is cached as.
@@ -35,7 +35,7 @@ struct Cached<T> {
 /// it is over 80% full or when its [`TextOptions`] change (epaint
 /// `Fonts::begin_pass`).
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub(super) struct AtlasState {
+pub(crate) struct AtlasState {
     /// `font_atlas_fill_ratio`: it only grows until the atlas is cleared.
     fill_ratio: f32,
     /// The options egui builds the atlas with (the context's global style's,
@@ -44,15 +44,13 @@ pub(super) struct AtlasState {
 }
 
 impl AtlasState {
-    /// The atlas `ui`'s context draws with now (read from the context's
-    /// global style, which egui builds the atlas from, whatever `ui`'s scope).
-    pub(super) fn of(ui: &Ui) -> Self {
-        let mut text_options = ui.ctx().global_style().visuals.text_options;
-        text_options.max_texture_side = ui.input(|i| i.max_texture_side);
+    /// The atlas `ctx` draws with now (read from its global style, which egui
+    /// builds the atlas from, never a `Ui`'s own).
+    pub(crate) fn of(ctx: &Context) -> Self {
+        let mut text_options = ctx.global_style().visuals.text_options;
+        text_options.max_texture_side = ctx.input(|i| i.max_texture_side);
         Self {
-            fill_ratio: ui
-                .ctx()
-                .fonts(|f: &egui::epaint::FontsView<'_>| f.font_atlas_fill_ratio()),
+            fill_ratio: ctx.fonts(|f: &egui::epaint::FontsView<'_>| f.font_atlas_fill_ratio()),
             text_options,
         }
     }
@@ -65,7 +63,7 @@ impl AtlasState {
 /// first frame, when nothing is cached yet, and `add_font_provider` once,
 /// when the system fonts are ready (`system_fonts`); a rebuilt atlas starts
 /// empty, so its ratio falls too.)
-pub(super) fn atlas_was_reset(before: Option<AtlasState>, now: AtlasState) -> bool {
+pub(crate) fn atlas_was_reset(before: Option<AtlasState>, now: AtlasState) -> bool {
     before.is_some_and(|b| now.fill_ratio < b.fill_ratio || now.text_options != b.text_options)
 }
 
@@ -73,7 +71,7 @@ pub(super) fn atlas_was_reset(before: Option<AtlasState>, now: AtlasState) -> bo
 /// dialog's addition), laid out once (an `Arc<Galley>`) and kept while a
 /// frame draws them: a big text is not copied, hashed or laid out again
 /// every frame.
-pub(super) struct LayoutCache<T, K = (TerminalId, u64)> {
+pub(crate) struct LayoutCache<T, K = (TerminalId, u64)> {
     map: HashMap<K, Cached<T>>,
     frame: u64,
     /// The atlas at the end of the last frame that kept something.
@@ -93,7 +91,7 @@ impl<T, K> Default for LayoutCache<T, K> {
 impl<T, K: Hash + Eq> LayoutCache<T, K> {
     /// Starts a frame; `atlas` is read (only while something is cached) to
     /// drop everything if egui rebuilt its font atlas since the last frame.
-    pub(super) fn begin_frame(&mut self, atlas: impl FnOnce() -> AtlasState) {
+    pub(crate) fn begin_frame(&mut self, atlas: impl FnOnce() -> AtlasState) {
         self.frame += 1;
         if !self.map.is_empty() && atlas_was_reset(self.atlas, atlas()) {
             self.map.clear();
@@ -103,7 +101,7 @@ impl<T, K: Hash + Eq> LayoutCache<T, K> {
     /// Ends a frame: drops what it did not draw (collapsed, gone, or in a
     /// panel no longer shown), and notes the atlas (after this frame's
     /// layouts, so a later fall means a rebuild) while something is cached.
-    pub(super) fn end_frame(&mut self, atlas: impl FnOnce() -> AtlasState) {
+    pub(crate) fn end_frame(&mut self, atlas: impl FnOnce() -> AtlasState) {
         let frame = self.frame;
         self.map.retain(|_, c| c.frame == frame);
         self.atlas = (!self.map.is_empty()).then(atlas);
@@ -111,7 +109,7 @@ impl<T, K: Hash + Eq> LayoutCache<T, K> {
 
     /// Entry `id`'s laid-out output: the cached one if `key` is unchanged,
     /// else `layout()`'s.
-    pub(super) fn get_or_layout(
+    pub(crate) fn get_or_layout(
         &mut self,
         id: K,
         key: LayoutKey,
@@ -139,7 +137,7 @@ impl<T, K: Hash + Eq> LayoutCache<T, K> {
 
     /// How many texts are cached.
     #[cfg(test)]
-    pub(super) fn len(&self) -> usize {
+    pub(crate) fn len(&self) -> usize {
         self.map.len()
     }
 }
@@ -223,12 +221,12 @@ mod tests {
         let ctx = egui::Context::default();
         let mut states = None;
         let mut out = ctx.run_ui(egui::RawInput::default(), |ui| {
-            let outer = AtlasState::of(ui);
+            let outer = AtlasState::of(ui.ctx());
             let inner = ui
                 .scope(|ui| {
                     let hinting = &mut ui.style_mut().visuals.text_options.font_hinting;
                     *hinting = !*hinting;
-                    AtlasState::of(ui)
+                    AtlasState::of(ui.ctx())
                 })
                 .inner;
             states = Some((outer, inner));

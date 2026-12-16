@@ -60,7 +60,8 @@
 //! cell (`cell`), chord display text (`chords`), the command table with what
 //! the window tells it (`command`), the consent dialog's copy and queue
 //! (`consent`), text cut to a width (`elide`) and shown whole under the mouse
-//! (`uncut`), End Workspace's question
+//! (`uncut`), long text laid out once and kept while it is drawn
+//! (`galley_cache`), End Workspace's question
 //! (`end_workspace`), the Help menu's content (`help`), the tab bar's New
 //! button (`new_button`), the command palette (`palette`), what raising a
 //! window does (`raise`: summons, the raise plan, a reveal waiting for its
@@ -113,6 +114,7 @@ mod elide;
 mod end_workspace;
 mod field_text;
 mod focus_report;
+mod galley_cache;
 mod gpu;
 mod handoff;
 mod help;

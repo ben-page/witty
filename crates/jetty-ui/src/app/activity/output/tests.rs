@@ -19,8 +19,8 @@ use super::super::{PanelFrame, PanelOutcome};
 use super::chunks::{CHUNK_BYTES, CUT_LOOK_BACK, LINE_CUT_BYTES, split};
 use super::*;
 use crate::activity::RowView;
-use crate::app::galley_cache::AtlasState;
 use crate::app::test_support::{shapes, text, window};
+use crate::galley_cache::AtlasState;
 use crate::test_events::{button, primary};
 
 /// The entry whose output is drawn.
@@ -113,7 +113,7 @@ impl Out {
             } else {
                 OutputInput::Open { pressed_panes }
             };
-            outputs.begin_frame(|| AtlasState::of(ui), input);
+            outputs.begin_frame(|| AtlasState::of(ui.ctx()), input);
             let rect = area(*width);
             ui.scope_builder(
                 UiBuilder::new()
@@ -144,7 +144,7 @@ impl Out {
                     output_ui(ui, row, &mono, &mut f);
                 },
             );
-            outputs.end_frame(|| AtlasState::of(ui));
+            outputs.end_frame(|| AtlasState::of(ui.ctx()));
         });
         out.textures_delta.clear();
         out

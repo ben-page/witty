@@ -12,7 +12,7 @@ use jetty_protocol::TerminalId;
 use super::chunks::{Chunk, split};
 use super::selection::Selection;
 use super::{OutputId, OutputView};
-use crate::app::galley_cache::{LayoutCache, LayoutKey};
+use crate::galley_cache::{LayoutCache, LayoutKey};
 use crate::pointer::EdgeScroll;
 
 /// What the chunks' heights are for: a change in any of it estimates them

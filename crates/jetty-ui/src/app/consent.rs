@@ -6,8 +6,8 @@ use std::sync::Arc;
 use egui::{Context, Galley, Ui};
 
 use super::dialog_frame::{self, TEXT_HEIGHT, WIDE};
-use super::galley_cache::{AtlasState, LayoutCache, LayoutKey};
 use crate::consent::{self, ConsentPick};
+use crate::galley_cache::{AtlasState, LayoutCache, LayoutKey};
 
 /// The consent dialog: a request, its fixed text, and its addition laid out
 /// once (so the up to 16 KiB text is not copied or laid out every frame).
@@ -43,13 +43,13 @@ impl ConsentDialog {
         };
         let (width, color) = (key.wrap_width, key.color);
         let addition = self.view.addition.as_str();
-        self.galleys.begin_frame(|| AtlasState::of(ui));
+        self.galleys.begin_frame(|| AtlasState::of(ui.ctx()));
         let galley = self.galleys.get_or_layout((), key.clone(), || {
             ui.painter()
                 .layout(addition.to_owned(), key.font.clone(), color, width)
         });
         let galley = Arc::clone(galley);
-        self.galleys.end_frame(|| AtlasState::of(ui));
+        self.galleys.end_frame(|| AtlasState::of(ui.ctx()));
         galley
     }
 }

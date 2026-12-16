@@ -19,11 +19,11 @@ use jetty_config::PanelSide;
 use jetty_protocol::{ServerMsg, TerminalId};
 
 use self::panel::{panel_ui, unix_ms_now};
-use super::galley_cache::AtlasState;
 use super::{ClientApp, Server};
 use crate::activity::{commands, commands_pill};
 use crate::chrome::ChromeColors;
 use crate::command::{Command, PanelItem};
+use crate::galley_cache::AtlasState;
 use crate::mirror::{Mirror, PaneRect};
 
 mod output;
@@ -167,7 +167,7 @@ impl ClientApp {
     /// Draws the active tab's open panels. Returns a command (a panel's
     /// close button); sends output requests for rows expanded this frame.
     pub(super) fn draw_activity_panels(&mut self, ui: &mut Ui) -> Option<Command> {
-        let atlas = || AtlasState::of(ui);
+        let atlas = || AtlasState::of(ui.ctx());
         // A dialog's, the Overview's or menu mode's press and Escape (a
         // recording shortcut's, say) are not a selection's: the
         // panels draw before what covers them takes its input (#579). Nor is
@@ -219,7 +219,7 @@ impl ClientApp {
                 self.send(msg);
             }
         }
-        self.activity_outputs.end_frame(|| AtlasState::of(ui));
+        self.activity_outputs.end_frame(|| AtlasState::of(ui.ctx()));
         if ticking {
             self.ctx.request_repaint_after(RUNNING_TICK);
         }
