@@ -1,12 +1,12 @@
 //! Which of the provider's stuck calls refuse their mount: those on the git dir, which git prints canonical, on the
-//! folder's canonical path, and on a folder the `.git` walk names; never those on the reported folder, which may go
-//! through a symlink.
+//! folder's canonical path, and on a folder the `.git` walk names; never the one that resolves the reported path, which
+//! may go through a symlink.
 
 use std::os::unix::fs::symlink;
 use std::time::Instant;
 
 use super::*;
-use crate::test_support::{given, resolved};
+use crate::test_support::resolved;
 use jetty_platform::probe::test_support::{TIMEOUT, WAIT, guard_over};
 
 /// A git dir on its own mount, `/jt-git`; the folder lies on `/`.
@@ -47,8 +47,10 @@ fn a_stuck_head_read_refuses_the_git_dirs_mount() {
     let mut p = provider_on(guard.clone());
     seed(&mut p);
     let gate = p.stall_probes_under(GIT_DIR);
+    // The folder is not on this disk; a path known to be canonical is not resolved first.
     assert!(
-        p.resolve(&given(CWD)).is_err(),
+        p.resolve(&ContextFolder::canonical(CWD.to_owned()))
+            .is_err(),
         "a stuck HEAD read is unknown"
     );
     assert_eq!(p.stuck_probes(), 1);
@@ -201,28 +203,4 @@ fn the_walk_names_each_folder_before_it_looks() {
         "{refused:?}"
     );
     assert_eq!(named, [c, b], "nothing is named past the refusal");
-}
-
-#[test]
-fn only_a_folder_as_given_is_resolved_before_the_walk() {
-    let dirs = Folders::new();
-    let top = dirs.at("target");
-    let walk = |cwd: &str, kind| {
-        let mut named = Vec::new();
-        let mut step = |dir: &str| {
-            named.push(dir.to_owned());
-            Ok(())
-        };
-        let (from, _) =
-            walk_at_discovery(cwd, kind, Some(&top), SystemTime::now(), &mut step).unwrap();
-        (from, named)
-    };
-    let p1 = dirs.at("target/p1");
-    let resolved = (Some(p1.clone()), vec![p1]);
-    assert_eq!(walk(&dirs.at("link/p1"), PathKind::AsGiven), resolved);
-    // Taken at its word, this one is not under the worktree, so there is nothing to walk.
-    assert_eq!(
-        walk(&dirs.at("link/p1"), PathKind::Canonical),
-        (None, Vec::new())
-    );
 }

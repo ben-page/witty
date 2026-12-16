@@ -1,4 +1,4 @@
-//! The back-off of the check that two paths name one folder: its own, for each path.
+//! The checks of a folder's paths: their back-off, which is their own, and what they leave alone.
 
 use std::os::unix::fs::symlink;
 
@@ -88,4 +88,28 @@ fn a_path_that_answers_the_check_keeps_the_back_off_of_its_lookups() {
     let retry = p.resolve(&at.folder).expect_err("git is backing off");
     assert_eq!(retry.after, BACKOFF_START);
     assert!(p.runner.retry_after(&check_key(&at.canonical)).is_zero());
+}
+
+#[test]
+fn a_path_that_answers_a_lookup_ends_its_checks_back_off() {
+    let at = linked();
+    let mut p = provider_on(guard_over(&["/"]));
+    let key = check_key(&at.canonical);
+    p.runner.failed(&key);
+    // Both paths are equal, so no check is made; the folder check answers, and git is not started.
+    p.runner.failed(&at.canonical);
+    let folder = ContextFolder::canonical(at.canonical.clone());
+    assert!(p.resolve(&folder).is_err(), "git is backing off");
+    assert!(p.runner.retry_after(&key).is_zero());
+}
+
+#[test]
+fn a_relative_canonical_path_is_not_touched() {
+    let at = linked();
+    let mut p = provider_on(guard_over(&["/"]));
+    seed(&mut p, &at);
+    let gate = p.stall_probes_under("real");
+    let fact = p.resolve(&resolved(&at.folder.logical, "real"));
+    assert!(matches!(fact, Ok(Some(_))), "{fact:?}");
+    drop(gate);
 }

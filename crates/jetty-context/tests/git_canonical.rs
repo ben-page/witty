@@ -1,5 +1,5 @@
-//! Which folder the provider looks up with the real `git`: the canonical one when it is the folder the shell reports,
-//! else the reported one. The git dir and common dir it gets are canonical either way: the provider's probes on them,
+//! Which folder the provider looks up with the real `git`: the one the reported path leads to now, whatever the shell's
+//! canonical folder is. The git dir and common dir it gets are canonical either way: the provider's probes on them,
 //! and the host's checks of the files it watches, may then refuse their whole mount.
 #![allow(clippy::unwrap_used, clippy::expect_used, missing_docs)]
 
@@ -106,9 +106,14 @@ fn a_folder_and_its_symlink_share_one_discovery() {
     let program = counting_git(tmp.path(), &count);
     let mut p = GitProvider::with_config(config(&program, &FakeClock::new()));
 
-    assert_eq!(repo_of(&mut p, &resolved(&logical, &canonical)), repo);
-    assert_eq!(repo_of(&mut p, &ContextFolder::canonical(canonical)), repo);
-    assert_eq!(line_count(&count), 1, "the second lookup starts no git");
+    for folder in [
+        given(&logical),
+        resolved(&logical, &canonical),
+        ContextFolder::canonical(canonical),
+    ] {
+        assert_eq!(repo_of(&mut p, &folder), repo, "{folder:?}");
+    }
+    assert_eq!(line_count(&count), 1, "only the first lookup starts git");
 }
 
 #[test]
@@ -133,21 +138,57 @@ fn a_shell_in_another_folder_does_not_lend_its_repo() {
     assert_eq!(p.resolve(&resolved(&canon(&plain), &shell)), Ok(None));
 }
 
+/// Points the symlink `link` at `target`, also when it exists.
+fn point(link: &Path, target: &Path) {
+    let _ = std::fs::remove_file(link);
+    symlink(target, link).unwrap();
+}
+
 #[test]
 fn a_re_pointed_link_is_followed() {
+    let tmp = tempfile::tempdir().unwrap();
+    let repos = ["r1", "r2", "r3"].map(|name| tmp.path().join(name));
+    for repo in &repos {
+        repo_with_commit(repo);
+    }
+    let current = tmp.path().join("current");
+    let logical = text(&current);
+    // The shell stays in the first one.
+    let known = resolved(&logical, &canon(&repos[0]));
+
+    for asked in [
+        [&known, &known, &known],
+        [&given(&logical), &known, &given(&logical)],
+        [&given(&logical); 3],
+    ] {
+        let mut p = GitProvider::new();
+        for (folder, repo) in asked.into_iter().zip(&repos) {
+            point(&current, repo);
+            assert_eq!(
+                repo_of(&mut p, folder),
+                canon(&repo.join(".git")),
+                "{folder:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_re_pointed_link_is_followed_once_its_canonical_folder_is_known() {
     let tmp = tempfile::tempdir().unwrap();
     let (r1, r2) = (tmp.path().join("r1"), tmp.path().join("r2"));
     repo_with_commit(&r1);
     repo_with_commit(&r2);
     let current = tmp.path().join("current");
-    symlink(&r1, &current).unwrap();
-    let folder = resolved(&text(&current), &canon(&r1));
+    let logical = text(&current);
+    let known = resolved(&logical, &canon(&r1));
     let mut p = GitProvider::new();
-    assert_eq!(repo_of(&mut p, &folder), canon(&r1.join(".git")));
 
-    std::fs::remove_file(&current).unwrap();
-    symlink(&r2, &current).unwrap();
-    assert_eq!(repo_of(&mut p, &folder), canon(&r2.join(".git")));
+    point(&current, &r1);
+    assert_eq!(repo_of(&mut p, &given(&logical)), canon(&r1.join(".git")));
+    assert_eq!(repo_of(&mut p, &known), canon(&r1.join(".git")));
+    point(&current, &r2);
+    assert_eq!(repo_of(&mut p, &known), canon(&r2.join(".git")));
 }
 
 #[test]
@@ -167,24 +208,18 @@ fn a_canonical_folder_that_is_gone_falls_back() {
 }
 
 #[test]
-fn a_relative_canonical_folder_is_not_used() {
+fn a_known_folder_that_is_removed_has_no_context() {
     let tmp = tempfile::tempdir().unwrap();
     let repo = tmp.path().join("repo");
     repo_with_commit(&repo);
-    let logical = canon(&repo);
-    // The repo's path from this process's folder.
-    let up = "../".repeat(std::env::current_dir().unwrap().components().count() - 1);
-    let relative = format!("{up}{}", logical.trim_start_matches('/'));
-    assert_eq!(canon(Path::new(&relative)), logical, "precondition");
-    let count = tmp.path().join("count");
-    let program = counting_git(tmp.path(), &count);
-    let mut p = GitProvider::with_config(config(&program, &FakeClock::new()));
+    let sub = repo.join("sub");
+    std::fs::create_dir(&sub).unwrap();
+    let folder = given(&canon(&sub));
+    let mut p = GitProvider::new();
+    assert_eq!(repo_of(&mut p, &folder), canon(&repo.join(".git")));
 
-    let want = canon(&repo.join(".git"));
-    assert_eq!(repo_of(&mut p, &resolved(&logical, &relative)), want);
-    assert_eq!(repo_of(&mut p, &given(&logical)), want);
-    assert_eq!(line_count(&count), 1, "both lookups are for the given path");
-    assert_eq!(p.resolve(&resolved(&relative, &logical)), Ok(None));
+    std::fs::remove_dir(&sub).unwrap();
+    assert_eq!(p.resolve(&folder), Ok(None));
 }
 
 #[test]

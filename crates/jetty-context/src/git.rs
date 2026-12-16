@@ -6,33 +6,37 @@
 //! the cache, so a folder already known costs one small file read and no
 //! process, plus the `.git` walk: one `lstat` per level (and one more for the
 //! `HEAD` of a `.git` folder found) from the canonical folder up to, not
-//! including, the worktree root. `resolve` also checks for the reftable stack
-//! lists that `watch` names. Only reftable's placeholder `HEAD` asks git for
-//! the branch.
+//! including, the worktree root. Unless its reported path is known to be
+//! canonical, it also costs resolving that path, and one `stat` of the shell's
+//! canonical folder when that is known. `resolve` also checks for the reftable
+//! stack lists that `watch` names. Only reftable's placeholder `HEAD` asks git
+//! for the branch.
 //!
 //! Every filesystem call runs as a probe through a [`Prober`], with a deadline
-//! of `GitConfig::probe_timeout` (ADR-0028). The probes are: the check that the
-//! folder's canonical and reported paths name one folder (one per path, when
-//! they differ as text); the folder check, at discovery; the `HEAD` read; the
-//! whole walk (one probe); and the reftable checks (one probe). A folder on a
-//! dead mount is unknown (and backs off) instead of stalling the context host.
-//! The `git` spawn is a probe too, on the program: a `PATH` entry or a `git`
-//! binary on a dead mount holds spawning instead of stalling the host.
+//! of `GitConfig::probe_timeout` (ADR-0028). The probes are: the checks of the
+//! folder's paths (a look at the shell's canonical folder, then resolving the
+//! reported path; none when they are equal as text); the folder check, at
+//! discovery; the `HEAD` read; the whole walk (one probe); and the reftable
+//! checks (one probe). A folder on a dead mount is unknown (and backs off)
+//! instead of stalling the context host. The `git` spawn is a probe too, on the
+//! program: a `PATH` entry or a `git` binary on a dead mount holds spawning
+//! instead of stalling the host.
 //!
 //! A lookup works under one path, which the cache, the back-off and `git -C`
-//! use too: the folder's canonical one once it is known to be the same folder,
-//! else the reported one (see `folder`).
+//! use too: the one the reported path leads to now, with every symlink resolved
+//! (see `folder`). A reported path that cannot be resolved is looked up as it
+//! is, and nothing is cached for it.
 //!
 //! A stuck call refuses its whole mount only when its path is canonical
 //! ([`PathKind::Canonical`]), as only such a path names the mount the call
 //! hangs in. Canonical are: the git and common dirs, which `git rev-parse
 //! --path-format=absolute` prints with every symlink resolved (the `HEAD` read,
-//! the reftable checks); the folder's canonical path (its check against the
-//! reported one, then the folder check); and each folder the walk names before
-//! it looks in it. So a dead mount costs one deadline, however many folders on
-//! it are asked for with their canonical paths. The reported folder may go
-//! through a symlink and the program is as configured: their stuck calls refuse
-//! only their paths.
+//! the reftable checks); the shell's canonical folder (the look at it); the
+//! resolved path (the folder check); and each folder the walk names before it
+//! looks in it. So a dead mount costs one deadline, however many folders on it
+//! are asked for with their canonical paths. The reported path may go through a
+//! symlink and the program is as configured: their stuck calls refuse only
+//! their paths.
 
 mod folder;
 mod parse;
@@ -55,6 +59,7 @@ use jetty_core::{
 use jetty_platform::probe::{PROBE_TIMEOUT, PathKind, ProbeError, ProbeGuard, Prober, Walk};
 
 use crate::PROBE_THREAD;
+use folder::check_key;
 use parse::{Discovery, HeadRef, output_lines, parse_head, parse_rev_parse, repo_name};
 use runner::{GitRunner, RunOutcome};
 use walk::{GitEntry, git_entries_between, walk_at_discovery};
@@ -196,7 +201,7 @@ pub struct GitProvider {
     prober: Prober,
     /// The first back-off, the least a full prober asks the host to wait.
     backoff_start: Duration,
-    /// Discoveries by folder, under the path it was looked up with.
+    /// Discoveries by canonical folder.
     discoveries: HashMap<String, Cached>,
     /// The fact the last `resolve` returned and the files `watch` names for it.
     last: Option<(ContextFact, Vec<String>)>,
@@ -234,7 +239,7 @@ impl GitProvider {
     }
 
     /// `f`, which touches `path`, a path of this `kind`, through the prober. A
-    /// probe that gives no value is unknown, as [`no_answer`](Self::no_answer)
+    /// probe that gives no value is unknown, as [`outcome`](Self::outcome)
     /// says.
     fn probe_as<T: Send + 'static>(
         &mut self,
@@ -243,13 +248,12 @@ impl GitProvider {
         kind: PathKind,
         f: impl FnOnce() -> T + Send + 'static,
     ) -> Result<T, ContextRetry> {
-        self.prober
-            .run_as(path, kind, f)
-            .map_err(|e| self.no_answer(key, path, &e))
+        let result = self.prober.run_as(path, kind, f);
+        self.outcome(key, path, result)
     }
 
-    /// [`probe_as`](Self::probe_as) on a canonical `path` (a git dir git
-    /// printed): a stuck call refuses its whole mount.
+    /// [`probe_as`](Self::probe_as) on a canonical `path` (the shell's folder,
+    /// a git dir git printed): a stuck call refuses its whole mount.
     fn probe_canonical<T: Send + 'static>(
         &mut self,
         key: &str,
@@ -268,34 +272,48 @@ impl GitProvider {
         path: &str,
         f: impl FnOnce(&Walk) -> Result<T, ProbeError> + Send + 'static,
     ) -> Result<T, ContextRetry> {
-        self.prober
-            .run_walk(path, f)
-            .map_err(|e| self.no_answer(key, path, &e))
+        let result = self.prober.run_walk(path, f);
+        self.outcome(key, path, result)
     }
 
-    /// Unknown, as a probe on `path` gave `e` and no value. A timeout, a
+    /// What a probe on `path` gave. A value ends the run of failures of the
+    /// checks on `path` ([`check_key`]). No value is unknown: a timeout, a
     /// refusal for a stuck or cooling path or mount, a spawn error or a panic
     /// is a failure for `key`: it backs off. A refusal for a full prober
     /// (`ProbeError::Full`) says nothing about this folder, so it is not a
     /// failure: the answer is `Err(retry)` at the folder's current back-off,
     /// and at least the configured start value, and the back-off does not
     /// grow.
-    fn no_answer(&mut self, key: &str, path: &str, e: &ProbeError) -> ContextRetry {
+    fn outcome<T>(
+        &mut self,
+        key: &str,
+        path: &str,
+        result: Result<T, ProbeError>,
+    ) -> Result<T, ContextRetry> {
+        let e = match result {
+            Ok(value) => {
+                self.runner.succeeded(&check_key(path));
+                return Ok(value);
+            }
+            Err(e) => e,
+        };
         tracing::debug!(path, error = %e, "filesystem probe gave no answer");
         if matches!(e, ProbeError::Full(_)) {
-            return ContextRetry {
+            return Err(ContextRetry {
                 after: self.unknown(key).after.max(self.backoff_start),
-            };
+            });
         }
         self.runner.failed(key);
-        self.unknown(key)
+        Err(self.unknown(key))
     }
 
     /// The folder's discovery and `HEAD`: from the cache while its `HEAD` is
     /// readable and the `.git` walk finds what it found at discovery (the
     /// `HEAD` read and the whole walk are one probe each), otherwise from
     /// git. `Ok(None)`: not a repository. `Err`: git or the filesystem could
-    /// not tell (the discovery stays cached). `cwd` is a path of this `kind`.
+    /// not tell (the discovery stays cached). `cwd` is a path of this `kind`;
+    /// one as given could not be resolved, so the cache does not answer for it,
+    /// and what git finds there is not cached: where it leads can change unseen.
     fn discover(
         &mut self,
         cwd: &str,
@@ -303,7 +321,9 @@ impl GitProvider {
     ) -> Result<Option<(Discovery, HeadRef)>, ContextRetry> {
         // The back-off is keyed by the folder: another folder's failure or
         // answer says nothing about this one, even in the same repo.
-        if let Some(hit) = self.cache_hit(cwd)? {
+        if kind == PathKind::Canonical
+            && let Some(hit) = self.cache_hit(cwd)?
+        {
             return Ok(Some(hit));
         }
         let dir = cwd.to_owned();
@@ -331,10 +351,26 @@ impl GitProvider {
             return Err(self.unknown(cwd));
         };
         self.runner.succeeded(cwd);
+        if kind == PathKind::Canonical {
+            self.remember(cwd, &d, before_git)?;
+        }
+        let git_dir = d.git_dir.clone();
+        let head = self.probe_canonical(cwd, &d.git_dir, move || read_head(&git_dir))?;
+        let head = head.map_or(HeadRef::Unknown, |h| parse_head(&h));
+        Ok(Some((d, head)))
+    }
+
+    /// Caches `d`, what git found for the canonical `cwd` when it ran just after
+    /// `before_git`, with the `.git` entries that the walk finds now.
+    fn remember(
+        &mut self,
+        cwd: &str,
+        d: &Discovery,
+        before_git: SystemTime,
+    ) -> Result<(), ContextRetry> {
         let (dir, top) = (cwd.to_owned(), d.worktree.clone());
         let (walk_from, entries) = self.probe_walk(cwd, cwd, move |walk| {
-            let step = &mut |at: &str| walk.step(at);
-            walk_at_discovery(&dir, kind, top.as_deref(), before_git, step)
+            walk_at_discovery(&dir, top.as_deref(), before_git, &mut |at| walk.step(at))
         })?;
         if self.discoveries.len() >= MAX_DISCOVERIES {
             self.discoveries.clear();
@@ -345,10 +381,7 @@ impl GitProvider {
             entries,
         };
         self.discoveries.insert(cwd.to_owned(), cached);
-        let git_dir = d.git_dir.clone();
-        let head = self.probe_canonical(cwd, &d.git_dir, move || read_head(&git_dir))?;
-        let head = head.map_or(HeadRef::Unknown, |h| parse_head(&h));
-        Ok(Some((d, head)))
+        Ok(())
     }
 
     /// The cached folder's discovery and `HEAD` when the cache still answers:

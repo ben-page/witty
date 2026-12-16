@@ -1,65 +1,69 @@
-//! Which path a lookup uses for a terminal's folder: the canonical one, whose stuck calls refuse their whole mount, or
-//! the one the folder was reported under.
+//! Which path a lookup uses for a terminal's folder: where the reported path leads now, with every symlink resolved, so
+//! a stuck call on it refuses its whole mount.
 //!
-//! The canonical path is the folder of the shell, and the reported one may be another folder: a nested shell reports
-//! its own, and a symlink can be pointed elsewhere under a shell that stays. So the canonical path is used only after
-//! both were seen to name one folder. It can save time, never change the answer.
+//! The shell's canonical folder never decides this. It may be another folder than the reported one: a nested shell
+//! reports its own, and a symlink can be pointed elsewhere under a shell that stays. Nor would one device and inode
+//! for both make them one place: a bind mount shares them with the folder it shows, but has other parents, and git
+//! finds a repo through the parents. (No test pins that: a bind mount needs a user namespace.) The canonical folder is
+//! only looked at first, so that a dead mount is met under the path that names it. It can save time, never change the
+//! answer.
 
 use std::path::Path;
 
 use jetty_core::{ContextFolder, ContextRetry};
-use jetty_platform::file_identity;
 use jetty_platform::probe::PathKind;
 
 use super::GitProvider;
 
 impl GitProvider {
-    /// The path to look `folder` up under, and its kind: the canonical one when it equals the logical one as text (no
-    /// call is made) or has its device and inode; else the logical one, also when either is not there. A relative
-    /// canonical path counts as none.
+    /// The path to look `folder` up under, and its kind: the path the logical one leads to now, which is canonical; or
+    /// the logical one as given when it leads nowhere or to a path that is not UTF-8.
     ///
-    /// The canonical path is looked at first, in a call of its own: when it hangs, its mount is refused, and the
-    /// logical path, which may lead to the same mount, is not tried. A logical path that hangs refuses only itself.
+    /// A canonical path equal to the logical one as text is taken without a call. Another one is looked at before the
+    /// logical path, in a call of its own: when it hangs, its mount is refused, and the logical path, which may lead to
+    /// the same mount, is not tried. A logical path that hangs refuses only itself. A relative canonical path counts as
+    /// none.
     ///
     /// # Errors
-    /// Unknown: one of the paths did not answer, so whether they name one folder is not known.
+    /// Unknown: one of the paths did not answer.
     pub(super) fn settle(
         &mut self,
         folder: &ContextFolder,
     ) -> Result<(String, PathKind), ContextRetry> {
         let logical = &folder.logical;
-        let canonical = match &folder.canonical {
-            Some(path) if Path::new(path).is_absolute() => path,
-            _ => return Ok((logical.clone(), PathKind::AsGiven)),
-        };
-        let same = canonical == logical
-            || match self.identity(canonical, PathKind::Canonical)? {
-                Some(id) => self.identity(logical, PathKind::AsGiven)? == Some(id),
-                None => false,
-            };
-        Ok(if same {
-            (canonical.clone(), PathKind::Canonical)
-        } else {
-            (logical.clone(), PathKind::AsGiven)
+        match &folder.canonical {
+            Some(canonical) if canonical == logical => {
+                return Ok((canonical.clone(), PathKind::Canonical));
+            }
+            Some(canonical) if Path::new(canonical).is_absolute() => {
+                let at = canonical.clone();
+                // Only whether it answers matters.
+                self.probe_canonical(&check_key(canonical), canonical, move || {
+                    let _ = std::fs::metadata(at);
+                })?;
+            }
+            _ => {}
+        }
+        let at = logical.clone();
+        let resolved =
+            self.probe_as(&check_key(logical), logical, PathKind::AsGiven, move || {
+                std::fs::canonicalize(at)
+                    .ok()?
+                    .into_os_string()
+                    .into_string()
+                    .ok()
+            })?;
+        Ok(match resolved {
+            Some(path) => (path, PathKind::Canonical),
+            None => (logical.clone(), PathKind::AsGiven),
         })
-    }
-
-    /// The device and inode `path` leads to; `None` when nothing is there. An answer ends the run of failures of this
-    /// check, and no other: it does not show that `git`, or a later call of the lookup, answers there.
-    fn identity(&mut self, path: &str, kind: PathKind) -> Result<Option<(u64, u64)>, ContextRetry> {
-        let key = check_key(path);
-        let at = path.to_owned();
-        let found = self.probe_as(&key, path, kind, move || {
-            std::fs::metadata(at).ok().map(|meta| file_identity(&meta))
-        })?;
-        self.runner.succeeded(&key);
-        Ok(found)
     }
 }
 
-/// The back-off key of the check on `path`, apart from the key of a lookup under `path`, which is the path itself:
-/// this one is relative, and a lookup's path never is.
-fn check_key(path: &str) -> String {
+/// The back-off key of the checks on `path`, apart from the key of a lookup under `path`, which is the path itself:
+/// this one is relative, and a lookup's path never is. So any answer on `path` can end this run of failures, and none
+/// of those ends a back-off that `git` is owed.
+pub(super) fn check_key(path: &str) -> String {
     format!("check:{path}")
 }
 

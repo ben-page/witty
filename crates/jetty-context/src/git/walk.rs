@@ -8,7 +8,7 @@
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
-use jetty_platform::probe::{PathKind, ProbeError};
+use jetty_platform::probe::ProbeError;
 
 /// A `.git` entry (or its `HEAD`) whose modification time is this close to now
 /// is not trusted: a change in the same timestamp tick as the snapshot, or
@@ -33,45 +33,26 @@ pub(super) struct GitEntry {
     head: Option<Stamp>,
 }
 
-/// The walk at discovery: the canonical path of `cwd`, a path of this `kind`,
-/// when it lies strictly under `top` (the worktree as git printed it), and the
-/// `.git` entries between them, judged against `before_git`, the time just
-/// before git ran. Both are `None` otherwise (nothing to walk). `step` is as in
+/// The walk at discovery: the canonical `cwd` when it lies strictly under
+/// `top` (the worktree as git printed it), and the `.git` entries between
+/// them, judged against `before_git`, the time just before git ran. Both are
+/// `None` otherwise (nothing to walk). `step` is as in
 /// [`git_entries_between`].
 pub(super) fn walk_at_discovery(
     cwd: &str,
-    kind: PathKind,
     top: Option<&str>,
     before_git: SystemTime,
     step: &mut dyn FnMut(&str) -> Result<(), ProbeError>,
 ) -> Result<(Option<String>, Option<Vec<GitEntry>>), ProbeError> {
-    let Some(top) = top else {
+    let under = |top: &&str| {
+        cwd.strip_prefix(*top)
+            .is_some_and(|rest| rest.starts_with('/'))
+    };
+    let Some(top) = top.filter(under) else {
         return Ok((None, None));
     };
-    let Some(canonical) = walk_start(cwd, kind, top) else {
-        return Ok((None, None));
-    };
-    let entries = git_entries_between(&canonical, top, before_git, step)?;
-    Ok((Some(canonical), entries))
-}
-
-/// The canonical path of `cwd`, when it lies strictly under `top` (the worktree
-/// as git printed it, which is canonical); else `None`. Only a path as given is
-/// resolved, which touches it under no step: what it leads through is not known
-/// before.
-fn walk_start(cwd: &str, kind: PathKind, top: &str) -> Option<String> {
-    let canonical = match kind {
-        PathKind::Canonical => cwd.to_owned(),
-        PathKind::AsGiven => std::fs::canonicalize(cwd)
-            .ok()?
-            .into_os_string()
-            .into_string()
-            .ok()?,
-    };
-    let under = canonical
-        .strip_prefix(top)
-        .is_some_and(|rest| rest.starts_with('/'));
-    under.then_some(canonical)
+    let entries = git_entries_between(cwd, top, before_git, step)?;
+    Ok((Some(cwd.to_owned()), entries))
 }
 
 /// The stamp of `meta`; `None` when its modification time cannot be read,
