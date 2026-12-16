@@ -73,7 +73,12 @@ pub(crate) fn whole_tooltip<'a>(
     if Tooltip::should_show_tooltip(&own, true)
         && let Some(text) = text()
     {
-        Tooltip::for_widget(&own).show(|ui| ui.label(&*text));
+        Tooltip::for_widget(&own).show(|ui| {
+            // The area keeps the width of the text it opened with: a name
+            // that changes while it shows would wrap there.
+            ui.set_max_width(ui.spacing().tooltip_width);
+            ui.label(&*text);
+        });
     }
 }
 

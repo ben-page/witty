@@ -470,6 +470,28 @@ fn a_second_name_at_the_same_place_has_the_width_it_has_alone() {
     assert_eq!(width(&rows.hover(&row('w')), &long('w')), alone);
 }
 
+/// A row whose whole name is `name` as it is each frame.
+fn renamed<'a>(name: &'a RefCell<String>) -> Surface<'a> {
+    Surface::new(move |ui| {
+        let row = ui.button("row");
+        whole_tooltip(&row, Uncut::Tab(TabId::from(1)), || {
+            Some(Cow::Owned(name.borrow().clone()))
+        });
+    })
+}
+
+#[test]
+fn a_name_that_grows_while_its_tooltip_shows_has_the_width_it_has_alone() {
+    let longer = "make check ".repeat(8);
+    let name = RefCell::new(longer.clone());
+    let alone = width(&renamed(&name).hover("row"), &longer);
+    let name = RefCell::new("make".to_owned());
+    let mut row = renamed(&name);
+    assert!(width(&row.hover("row"), "make") < alone);
+    name.borrow_mut().clone_from(&longer);
+    assert_eq!(width(&row.rest(Vec::new()), &longer), alone);
+}
+
 #[test]
 fn the_whole_text_is_built_only_while_the_tooltip_shows() {
     let built = RefCell::new(0);
