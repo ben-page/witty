@@ -18,7 +18,7 @@
 //! text drawn outside a [`begin_frame`] and [`end_frame`] pair (a component's
 //! test) is laid out and kept the same way; nothing is dropped then.
 //!
-//! # Why a kept galley never points into an old atlas
+//! # Why a kept galley never outlives its atlas
 //! A galley holds its glyphs' places in egui's font atlas, so it must go when
 //! egui rebuilds the atlas. egui does that as a pass begins, or when fonts
 //! are added in a pass that has laid out no text yet, and empties its own
@@ -33,6 +33,10 @@
 //!
 //! The window's frame runs once in each pass, so a frame of two passes is two
 //! such pairs.
+//!
+//! An atlas that fills up within a pass is not rebuilt until the next one
+//! begins. Until then it writes new glyphs over old ones, so a text laid out
+//! before may show another's glyphs: a kept one, and egui's own as well.
 //!
 //! # Locks
 //! The store has its own lock, held while a text is laid out, which locks the
@@ -62,7 +66,10 @@ pub(crate) struct CutText {
     pub cut: bool,
 }
 
-/// The kept texts, by a hash of everything that makes one (see [`id`]).
+/// The kept texts, by a 64-bit hash of everything that makes one. The text
+/// itself is not compared: of two with one hash, in one font, room and scale,
+/// both would show the first one's text while both are drawn. egui's own
+/// galley cache makes the same trade.
 type Store = Arc<Mutex<LayoutCache<CutText, u64>>>;
 
 /// The context's store. The context is locked only to clone the `Arc`.
@@ -82,8 +89,8 @@ pub(crate) fn end_frame(ctx: &Context) {
     store(ctx).lock().end_frame(|| AtlasState::of(ctx));
 }
 
-/// What a kept text is made from; a part of its [`id`], so two kinds never
-/// share an entry.
+/// What a kept text is made from; a part of its hash, so two kinds do
+/// not share an entry.
 #[derive(Hash)]
 enum Kind {
     /// The text itself, whole.

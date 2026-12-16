@@ -11,10 +11,11 @@
 //! The modules: `bar` draws the menu bar and its drop-downs, `context` the
 //! right-click menus, `hints` decides each letter's badge and when holding a
 //! chord modifier lights them, `badge` draws the badges, `layout` lists each
-//! bar menu's entries, `mode_view` draws menu mode, `overview_button` is the button at the bar's
-//! right end, `pill` the Jetty mode pill left of it, `opening` decides where
-//! the bar's drop-downs and submenus open (downward, or upward from a bottom
-//! bar) and whether a popup need be built at all, `submenu` draws a bottom bar's submenus opened with the mouse, and
+//! bar menu's entries, `mode_view` draws menu mode, `overview_button` is the
+//! button at the bar's right end, `pill` the Jetty mode pill left of it,
+//! `opening` decides where the bar's drop-downs and submenus open (downward,
+//! or upward from a bottom bar) and whether a popup need be built at all,
+//! `submenu` draws a bottom bar's submenus opened with the mouse, and
 //! `list_scroll` is the scroll a tall list submenu gets.
 //! `scroll_tests` tests that scroll, and `placement_tests` where a bottom
 //! bar's drop-downs open.

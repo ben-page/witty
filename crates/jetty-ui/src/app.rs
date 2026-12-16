@@ -46,8 +46,8 @@
 //! (the frame they share), `help` (the Help menu's dialogs), `tab_markers`
 //! (the Tab markers legend), `consent`, `held_dialog`, `name_dialog`,
 //! `paste_dialog` and `reopen` (those dialogs' views and builders),
-//! `client_state` (saving the scratch height and the
-//! Overview layout), `menu_settings` (zoom, tab style, tab position, saving
+//! `client_state` (saving the scratch height and the Overview layout),
+//! `menu_settings` (zoom, tab style, tab position, saving
 //! the font size, through `crate::settings_state`), `settings_dialog` (the
 //! settings dialog's state and the one way settings reach the window),
 //! `pointer` (mouse and wheel), `drags` (separator and activity panel edge
@@ -87,8 +87,8 @@
 //! (the Overview's texts stay in their room), `preview_typing_tests`,
 //! `hints_tests`, `grid_limit_tests` (what size a pane asks for),
 //! `cut_search_tests` (what a search cut at its cap says, in the search bar
-//! and the Overview), `frame_alloc_tests` (what a frame of the chrome allocates and lays out again),
-//! `system_fonts_tests`, `tab_bar_tests`, `switcher_tests` (where the
+//! and the Overview), `frame_alloc_tests` (what a frame of the chrome
+//! allocates and lays out again), `system_fonts_tests`, `tab_bar_tests`, `switcher_tests` (where the
 //! workspace switcher's list opens), and `test_gpu` (a headless render state for the
 //! window's frames) with `gpu_tests` (what the frame's end gives back),
 //! which need a GPU.

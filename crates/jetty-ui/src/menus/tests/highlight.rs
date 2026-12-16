@@ -5,6 +5,7 @@
 use super::*;
 use crate::chrome::{MIN_CONTRAST, apply_style, chrome_colors, contrast32};
 use crate::test_events::primary;
+use crate::test_frame::ink;
 
 /// The menu bar in menu mode with `path` open and `highlight` in its deepest
 /// level, in `colors`, drawn until its drop-downs have faded in; then with the
@@ -98,8 +99,8 @@ fn assert_row_reads(drawn: &Drawn, case: &Case, fill: Color32, scheme: &str) {
 }
 
 /// The fill of `label`'s row, and the texts drawn on it (its badge's letter,
-/// itself and what is at its right), each with its own colour: what it had
-/// before egui faded it, if its row is disabled.
+/// itself and what is at its right), each with the colour it is drawn in, or,
+/// on a disabled row (its fill is not opaque), had before egui faded the row.
 fn row(drawn: &Drawn, label: &str) -> (Color32, Vec<(String, Color32)>) {
     let at = drawn.text_rect(label).center();
     let (fill, row) = drawn
@@ -117,15 +118,12 @@ fn row(drawn: &Drawn, label: &str) -> (Color32, Vec<(String, Color32)>) {
         .iter()
         .filter_map(|cs| match &cs.shape {
             egui::Shape::Text(t) if row.contains(t.visual_bounding_rect().center()) => {
-                let own = t.galley.job.sections[0].format.color;
-                let drawn = if own == Color32::PLACEHOLDER {
-                    t.fallback_color
-                } else {
-                    own
-                };
-                // A fade scales an opaque colour by its opacity, alpha too.
-                let [r, g, b, _] = drawn.to_srgba_unmultiplied();
-                let color = Color32::from_rgb(r, g, b);
+                let mut color = ink(t);
+                if !fill.is_opaque() {
+                    // The fade scaled an opaque colour by its opacity, alpha too.
+                    let [r, g, b, _] = color.to_srgba_unmultiplied();
+                    color = Color32::from_rgb(r, g, b);
+                }
                 Some((t.galley.text().to_owned(), color))
             }
             _ => None,

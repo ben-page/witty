@@ -4,7 +4,7 @@
 //! [`overfill_atlas`] make egui start its font atlas over. [`settled_costs`]
 //! is how a test counts what a frame allocates.
 
-use egui::epaint::{ClippedShape, FontsView};
+use egui::epaint::{ClippedShape, FontsView, TextShape};
 use egui::output::OutputEvent;
 use egui::{
     Align, Color32, Context, Event, FallbackRequest, FontFamily, FontId, FontInsert, FontProvider,
@@ -127,7 +127,7 @@ impl HeadlessUi {
 
 impl Drawn {
     /// The first text shape drawn with exactly the text `text`.
-    fn text(&self, text: &str) -> &egui::epaint::TextShape {
+    fn text(&self, text: &str) -> &TextShape {
         self.shapes
             .iter()
             .find_map(|cs| match &cs.shape {
@@ -155,15 +155,7 @@ impl Drawn {
     /// The colour the frame drew the text `text` in.
     #[must_use]
     pub fn text_color(&self, text: &str) -> Color32 {
-        let t = self.text(text);
-        t.override_text_color.unwrap_or_else(|| {
-            let own = t.galley.job.sections[0].format.color;
-            if own == Color32::PLACEHOLDER {
-                t.fallback_color
-            } else {
-                own
-            }
-        })
+        ink(self.text(text))
     }
 
     /// The colour the frame's painter left on the text `text` once its
@@ -216,6 +208,17 @@ impl Drawn {
     pub fn text_center_y(&self, text: &str) -> f32 {
         self.text(text).visual_bounding_rect().center().y
     }
+}
+
+/// The colour `t` is drawn in: its painter's override, else its text's own,
+/// else (laid out in [`Color32::PLACEHOLDER`]) the one it was painted with.
+#[must_use]
+pub fn ink(t: &TextShape) -> Color32 {
+    t.override_text_color
+        .unwrap_or_else(|| match t.galley.job.sections[0].format.color {
+            Color32::PLACEHOLDER => t.fallback_color,
+            own => own,
+        })
 }
 
 /// A font provider that finds nothing, as the system's is for Latin text.

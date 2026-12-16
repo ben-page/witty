@@ -3,9 +3,7 @@
 use std::sync::{Arc, Weak};
 
 use egui::epaint::TextShape;
-use egui::{
-    Color32, Event, FullOutput, Galley, Key, Modifiers, PointerButton, Pos2, Rect, Shape, pos2,
-};
+use egui::{Event, FullOutput, Galley, Key, Modifiers, PointerButton, Pos2, Rect, Shape, pos2};
 use jetty_config::TabStyle;
 use jetty_protocol::WireName;
 
@@ -14,7 +12,7 @@ use crate::app::ClientApp;
 use crate::app::test_support::{shapes, text};
 use crate::system_fonts::SystemFonts;
 use crate::test_events::{button, press};
-use crate::test_frame::FindsNothing;
+use crate::test_frame::{FindsNothing, ink};
 
 /// Where tab `i` (counted from 0) was drawn in the last frame.
 fn tab_rect(app: &ClientApp, i: usize) -> Rect {
@@ -41,14 +39,6 @@ fn close_mark(out: &FullOutput, tab: Rect) -> &TextShape {
         _ => None,
     });
     mark.expect("every tab has a ×")
-}
-
-/// The colour `t` is painted in.
-fn ink(t: &TextShape) -> Color32 {
-    match t.galley.job.sections[0].format.color {
-        Color32::PLACEHOLDER => t.fallback_color,
-        own => own,
-    }
 }
 
 #[test]

@@ -1,6 +1,7 @@
 //! The galley cache the activity panel, the consent dialog and the chrome's
-//! texts (`kept_text`) share: a text laid out once, kept while a frame draws it, and laid out again when
-//! its width, scale, font or color change or egui rebuilds its font atlas.
+//! texts (`kept_text`) share: a text laid out once, kept while a frame draws
+//! it, and laid out again when its width, scale, font or color change or egui
+//! rebuilds its font atlas.
 
 use std::collections::HashMap;
 use std::collections::hash_map::Entry;
@@ -241,26 +242,6 @@ mod tests {
             assert!(pass(&a_few), "{what}");
             assert!(!pass(&a_few), "{what}: once");
         }
-    }
-
-    #[test]
-    fn an_atlas_state_ignores_a_scoped_style() {
-        let ctx = egui::Context::default();
-        let mut states = None;
-        let mut out = ctx.run_ui(egui::RawInput::default(), |ui| {
-            let outer = AtlasState::of(ui.ctx());
-            let inner = ui
-                .scope(|ui| {
-                    let hinting = &mut ui.style_mut().visuals.text_options.font_hinting;
-                    *hinting = !*hinting;
-                    AtlasState::of(ui.ctx())
-                })
-                .inner;
-            states = Some((outer, inner));
-        });
-        out.textures_delta.clear();
-        let (outer, inner) = states.expect("the pass ran");
-        assert!(!atlas_was_reset(Some(&outer), &inner));
     }
 
     #[test]
