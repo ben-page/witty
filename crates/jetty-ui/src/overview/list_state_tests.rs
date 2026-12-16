@@ -389,7 +389,7 @@ fn a_search_that_matches_nothing_keeps_the_opening_for_the_focused_terminal() {
     assert_eq!(s.scroll_to(100.0), Some(0.0), "at the top");
     drawn(&mut s, 100.0);
     assert_eq!(s.scroll_to(100.0), None, "free to scroll");
-    s.set_query(String::new());
+    s.set_query(String::new(), false);
     s.refresh(&[], mine());
     let i = row_of(&s, 422);
     assert_eq!(s.selected(), Some(i));
@@ -397,4 +397,28 @@ fn a_search_that_matches_nothing_keeps_the_opening_for_the_focused_terminal() {
     assert_eq!(s.scroll_to(100.0), Some(bottom - 100.0));
     drawn(&mut s, 100.0);
     assert_eq!(s.scroll_to(100.0), None, "used once");
+}
+
+#[test]
+fn the_cut_search_row_does_not_scroll_the_list() {
+    // The selected row is out of view, below and above what the list shows:
+    // a row added over it moves it, and the list stays where the user left
+    // it.
+    for (focused, offset) in [(422, 0.0), (1, 300.0)] {
+        let mut s = ListState::new(by_workspace(), Some(t(focused)));
+        s.set_view(cards().view().expect("a view").clone());
+        // Blank, so every terminal is still listed.
+        s.set_query("  ".into(), false);
+        s.refresh(&[], mine());
+        s.keep_metrics(&ListFeedback {
+            viewport_height: 100.0,
+            offset,
+            ..ListFeedback::default()
+        });
+        let before = s.selected().expect("the focused terminal");
+        s.set_query("  ".into(), true);
+        assert!(s.refresh(&[], mine()));
+        assert_eq!(s.selected(), Some(before + 1), "one row over it");
+        assert_eq!(s.scroll_to(100.0), None, "{focused}");
+    }
 }

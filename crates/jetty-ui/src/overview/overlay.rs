@@ -93,7 +93,8 @@ impl OverviewState {
         jetty_mode: bool,
         list: ListOptions,
     ) -> Self {
-        // A remembered query shows in the box and Backspace edits it.
+        // A remembered query shows in the box and Backspace edits it. It
+        // fits, so a search that was cut opens as not cut (`sync_query`).
         let field = LineField::with_text(MAX_SEARCH_PATTERN, &list.query);
         let mut s = Self {
             list: ListState::new(list, focus),
@@ -289,11 +290,13 @@ impl OverviewState {
         self.sync_query();
     }
 
-    /// Edits the search box with `edit`, which returns whether the text changed; when it did, the list's query
-    /// becomes the box's text. The only way to change the box, so the two never differ. Returns what `edit` did.
+    /// Edits the search box with `edit`, which returns whether the text changed; when it did, or when only whether
+    /// the box was cut changed (a full box drops a character), the list takes both. The only way to change the box,
+    /// so the two never differ. Returns what `edit` did.
     pub(super) fn edit_query(&mut self, edit: impl FnOnce(&mut LineField) -> bool) -> bool {
+        let was_cut = self.field.was_cut();
         let changed = edit(&mut self.field);
-        if changed {
+        if changed || self.field.was_cut() != was_cut {
             self.sync_query();
         }
         changed
@@ -309,9 +312,10 @@ impl OverviewState {
         self.paste_for.to() == Some(PasteFor::Search)
     }
 
-    /// Makes the list's query the box's text.
+    /// Makes the list's query the box's text, and gives it whether that was cut.
     fn sync_query(&mut self) {
-        self.list.set_query(self.field.text().to_owned());
+        let query = self.field.text().to_owned();
+        self.list.set_query(query, self.field.was_cut());
     }
 
     /// The effects waiting for the window.

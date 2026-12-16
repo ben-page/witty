@@ -143,6 +143,7 @@ searches the screen and the scrollback of that terminal.
   letter matches case.
 - **Ctrl+Shift+V** (the `paste` chord) puts the clipboard into the query, **Ctrl+Shift+C** (the `copy` chord) copies
   the window's selection.
+- A search holds at most 4,096 bytes; a notice under the query says when text was cut, until you delete some.
 - **Esc**, or the Find chord again, closes the bar. It also closes when you click another pane, switch tab, open a
   dialog or the Overview, or the window loses focus.
 

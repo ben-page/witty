@@ -5,7 +5,7 @@
 //! it never resizes the panes). The model is [`crate::search`].
 
 use egui::text::{CCursor, TextFormat};
-use egui::{Event, RichText, Sense, TextStyle, Ui, pos2, vec2};
+use egui::{Event, Label, RichText, Sense, TextStyle, Ui, pos2, vec2};
 use jetty_protocol::{Pos, PosRange, SearchOutcome, TermUpdate, TerminalId};
 use jetty_render::SelRange;
 
@@ -15,7 +15,7 @@ use crate::ime::ImeTarget;
 use crate::key_mode::KeyMode;
 use crate::key_units::KeyUnit;
 use crate::paste_check::PasteKind;
-use crate::search::{BarInput, BarKey, SearchBar, SearchEdges};
+use crate::search::{BarInput, BarKey, SEARCH_CUT_NOTICE, SearchBar, SearchEdges};
 use crate::term_view::{TermView, range_cells};
 
 /// The most characters of the query the bar shows (its end, where typing
@@ -138,7 +138,9 @@ impl ClientApp {
 
     /// Draws the search bar at its pane's top-right corner: its query, the
     /// input method's preedit after it ([`field_text::job`]) and the caret,
-    /// whose place the platform is told.
+    /// whose place the platform is told. A query that was cut says so on a
+    /// second line no wider than the first, so the first does not move (the
+    /// bar is placed by its top-right corner).
     pub(super) fn draw_search_bar(&self, ui: &Ui) {
         let Some(bar) = self.mode.search() else {
             return;
@@ -147,7 +149,7 @@ impl ClientApp {
         let preedit = self.ime.preedit_in(target);
         let mut placed = None;
         self.pane_overlay(ui, bar.term, "jetty-search-bar", |ui| {
-            ui.horizontal(|ui| {
+            let row = ui.horizontal(|ui| {
                 ui.label("Find");
                 // The preedit shows whole; the query's end fills the rest.
                 let composing = preedit.map_or(0, |p| p.text.chars().count());
@@ -189,6 +191,11 @@ impl ClientApp {
                     ui.weak(status);
                 }
             });
+            if bar.was_cut() {
+                ui.set_max_width(row.response.rect.width());
+                let text = RichText::new(SEARCH_CUT_NOTICE).color(ui.visuals().warn_fg_color);
+                ui.add(Label::new(text).truncate());
+            }
         });
         if let Some((rect, caret)) = placed {
             self.ime_field_drawn(ui.ctx(), target, rect, caret);

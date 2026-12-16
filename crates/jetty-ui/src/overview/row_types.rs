@@ -69,6 +69,9 @@ pub(crate) struct ListOptions {
     pub filter: StateFilter,
     /// The search text; blank matches everything.
     pub query: String,
+    /// The search box dropped text at its cap, so the list says the search was cut. It is an option like the others:
+    /// when it changes, the pin of a selected row goes, though the query may be the same.
+    pub query_cut: bool,
 }
 
 /// The selected terminal, pinned to its row while its status changes.
@@ -103,7 +106,8 @@ pub enum Place {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Row {
     /// Something the user should know before the list: crash protection is
-    /// off, the server cut the list, or a desktop service is missing.
+    /// off, the search text was cut, the server cut the list, or a desktop
+    /// service is missing.
     Notice {
         /// The line to show.
         text: String,

@@ -29,10 +29,12 @@ impl ListState {
         }
     }
 
-    /// Searches for `q` (blank: everything).
-    pub(in crate::overview) fn set_query(&mut self, q: String) {
-        if q != self.options.query {
+    /// Searches for `q` (blank: everything); `cut` when the search box
+    /// dropped text at its cap, which the list then says.
+    pub(in crate::overview) fn set_query(&mut self, q: String, cut: bool) {
+        if q != self.options.query || cut != self.options.query_cut {
             self.options.query = q;
+            self.options.query_cut = cut;
             self.stale = true;
         }
     }

@@ -84,6 +84,8 @@
 //! `key_tag_tests`, `key_text_tests`, `keypad_tests`, `overview_tests`,
 //! `overview_look_tests`, `overview_toolbar_tests`, `preview_typing_tests`,
 //! `hints_tests`, `grid_limit_tests` (what size a pane asks for),
+//! `cut_search_tests` (what a search cut at its cap says, in the search bar
+//! and the Overview),
 //! `system_fonts_tests`, `tab_bar_tests`, `switcher_tests` (where the
 //! workspace switcher's list opens), and `test_gpu` (a headless render state for the
 //! window's frames) with `gpu_tests` (what the frame's end gives back),
@@ -99,6 +101,8 @@ mod client_state;
 mod command;
 mod connection;
 mod consent;
+#[cfg(test)]
+mod cut_search_tests;
 mod dialog;
 mod dialog_frame;
 mod dialog_slot;

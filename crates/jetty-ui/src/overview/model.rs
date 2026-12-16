@@ -25,6 +25,7 @@ use jetty_protocol::{
 
 use super::row_types::{Collapsed, GroupBy, Keep, ListOptions, Row};
 use crate::context::branch_label;
+use crate::search::SEARCH_CUT_NOTICE;
 
 /// The title the scratch terminal's row carries.
 pub(super) const SCRATCH_TITLE: &str = "scratch";
@@ -78,7 +79,7 @@ pub fn rows(
     here: Option<WindowId>,
     keep: Option<Keep>,
 ) -> Vec<Row> {
-    let mut out = notices(view);
+    let mut out = notices(view, opts.query_cut);
     let mut order = ordered_workspaces(view);
     if here.is_some() {
         // Stable: the rest keep their order.
@@ -99,15 +100,22 @@ pub(super) const CUT_NOTICE: &str = "Showing the first 1,024 terminals.";
 const _: () = assert!(MAX_OVERVIEW_TERMINALS == 1024);
 
 /// What the user should know before the list: that crash protection is off
-/// first (running programs are at risk), then that the list is cut, then the
-/// desktop services that are missing.
-fn notices(view: &OverviewView) -> Vec<Row> {
+/// first (running programs are at risk), then that the search text was cut
+/// (`query_cut`), then that the list is cut, then the desktop services that
+/// are missing.
+fn notices(view: &OverviewView, query_cut: bool) -> Vec<Row> {
     let mut out = Vec::new();
     if let Some(off) = view.crash_protection_off {
         let [text, detail] = off.lines().map(str::to_owned);
         out.push(Row::Notice {
             text,
             detail: Some(detail),
+        });
+    }
+    if query_cut {
+        out.push(Row::Notice {
+            text: SEARCH_CUT_NOTICE.to_owned(),
+            detail: None,
         });
     }
     if view.truncated {

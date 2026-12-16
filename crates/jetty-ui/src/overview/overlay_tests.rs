@@ -1475,6 +1475,7 @@ fn list_options_survive_close_and_reopen() {
             group: GroupBy::Workspace,
             filter: StateFilter::Only(StatusView::Done),
             query: "lo".into(),
+            query_cut: false,
         }
     );
 }

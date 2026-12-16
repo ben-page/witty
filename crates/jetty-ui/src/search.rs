@@ -30,6 +30,12 @@ pub use matches::{SearchEdges, SearchStatus};
 mod visible;
 use visible::{VisibleInFlight, VisibleKey};
 
+/// What the search bar and the Overview say when their search text was cut. It names [`MAX_SEARCH_PATTERN`], the most
+/// either holds.
+pub(crate) const SEARCH_CUT_NOTICE: &str =
+    "Search text cut at 4,096 bytes; the rest is not searched.";
+const _: () = assert!(MAX_SEARCH_PATTERN == 4096);
+
 /// What a key, `Text` or `Paste` event did in the bar.
 #[derive(Clone, Debug, PartialEq)]
 pub enum BarKey {
@@ -140,6 +146,11 @@ impl SearchBar {
         self.field.text()
     }
 
+    /// Whether the pattern is less than was entered: text was dropped at the cap, and nothing was deleted since.
+    pub(crate) fn was_cut(&self) -> bool {
+        self.field.was_cut()
+    }
+
     /// Reads one unit of input (a key press with its text). Text, a key's
     /// text and pasted text append to the query and search toward older
     /// text from the viewport's last cell; Backspace deletes; Enter searches
@@ -148,7 +159,7 @@ impl SearchBar {
     /// clipboard; the copy chord copies the window's selection; Esc or the
     /// find chord closes. A key the bar uses, or a chord, types nothing.
     /// Every other unit is consumed. Text that would take the query past
-    /// `MAX_SEARCH_PATTERN` bytes is not added.
+    /// `MAX_SEARCH_PATTERN` bytes is not added ([`Self::was_cut`]).
     pub(crate) fn key(&mut self, unit: &KeyUnit<'_>, input: &BarInput<'_>) -> BarKey {
         match unit.event {
             Event::Text(_) | Event::Paste(_) => self.edit(unit, &input.edges),

@@ -30,7 +30,7 @@ fn typed(sent: &[ClientMsg]) -> bool {
 }
 
 /// The keyboard on terminal 1, its search bar open, one frame drawn.
-fn bar_open() -> ClientApp {
+pub(super) fn bar_open() -> ClientApp {
     let mut app = ClientApp::keyboard_on_1();
     app.open_search(term(1));
     app.frame(Vec::new());
@@ -43,7 +43,7 @@ fn query(app: &ClientApp) -> Option<String> {
 }
 
 /// The Overview open over terminals 1 and 2, the keys in its search box.
-fn box_open() -> ClientApp {
+pub(super) fn box_open() -> ClientApp {
     let mut app = with_overview();
     app.frame(FrameIn::new(vec![press_with(Key::F, Modifiers::CTRL)]).after(0.1));
     app.take_sent();

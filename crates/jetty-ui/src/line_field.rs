@@ -11,6 +11,8 @@ use crate::key_units::KeyUnit;
 pub(crate) struct LineField {
     text: String,
     cap: usize,
+    /// See [`LineField::was_cut`].
+    cut: bool,
 }
 
 impl LineField {
@@ -19,6 +21,7 @@ impl LineField {
         Self {
             text: String::new(),
             cap,
+            cut: false,
         }
     }
 
@@ -32,6 +35,12 @@ impl LineField {
     /// The text.
     pub(crate) fn text(&self) -> &str {
         &self.text
+    }
+
+    /// Whether text was dropped because it did not fit, and nothing was deleted since: the field then holds less than
+    /// was entered. Control characters are never part of the text, so dropping them is no cut.
+    pub(crate) fn was_cut(&self) -> bool {
+        self.cut
     }
 
     /// Reads one unit of input. A bare `Text` or `Paste` inserts; a key press's text inserts unless the press is
@@ -49,6 +58,7 @@ impl LineField {
                     return false;
                 }
                 if *key == Key::Backspace {
+                    self.cut = false;
                     return self.text.pop().is_some();
                 }
                 unit.text.is_some_and(|text| self.insert(text))
@@ -58,11 +68,12 @@ impl LineField {
     }
 
     /// Appends `text` without its control characters, stopping before the first character that would not fit
-    /// whole. True when the text changed.
+    /// whole (the field was then cut). True when the text changed.
     pub(crate) fn insert(&mut self, text: &str) -> bool {
         let before = self.text.len();
         for c in text.chars().filter(|c| !c.is_control()) {
             if self.text.len() + c.len_utf8() > self.cap {
+                self.cut = true;
                 break;
             }
             self.text.push(c);
@@ -74,6 +85,7 @@ impl LineField {
     pub(crate) fn clear(&mut self) -> bool {
         let had = !self.text.is_empty();
         self.text.clear();
+        self.cut = false;
         had
     }
 }
@@ -84,6 +96,61 @@ mod tests {
 
     use super::*;
     use crate::test_events::{press_with, text};
+
+    /// Whether `f` was cut after `edit`.
+    fn cut_by(f: &mut LineField, edit: &str) -> bool {
+        f.insert(edit);
+        f.was_cut()
+    }
+
+    #[test]
+    fn only_dropped_text_marks_the_field_cut() {
+        let backspace = press_with(Key::Backspace, Modifiers::NONE);
+        // Control characters are no text: dropping them is no cut, in a full field too.
+        let mut f = LineField::new(8);
+        assert!(!cut_by(&mut f, "abcdefgh"), "it fits");
+        assert!(!cut_by(&mut f, "\n"), "a newline into a full field");
+        let mut f = LineField::new(8);
+        assert!(!cut_by(&mut f, "abcdefgh\r\n"), "a copied line");
+        let mut f = LineField::new(8);
+        assert!(cut_by(&mut f, "abcdefghi"), "one byte over");
+        assert_eq!(f.text(), "abcdefgh");
+
+        // A character that does not fit whole is dropped; text that fits after it does not bring it back.
+        let mut f = LineField::new(8);
+        assert!(cut_by(&mut f, "abcdef😀"));
+        assert_eq!(f.text(), "abcdef");
+        assert!(cut_by(&mut f, "g"), "still cut");
+        assert_eq!(f.text(), "abcdefg");
+        assert!(f.key(&KeyUnit::lone(&backspace)));
+        assert!(!f.was_cut(), "Backspace");
+
+        // Typed full, then one more: the text stays, the field is cut.
+        let mut f = LineField::new(8);
+        for c in ["a", "b", "c", "d", "e", "f", "g", "h"] {
+            assert!(f.key(&KeyUnit::lone(&text(c))));
+            assert!(!f.was_cut(), "{c}");
+        }
+        assert!(!f.key(&KeyUnit::lone(&text("i"))), "unchanged");
+        assert!(f.was_cut());
+        // A chord deletes nothing.
+        assert!(!f.key(&KeyUnit::lone(&press_with(Key::Backspace, Modifiers::CTRL))));
+        assert!(f.was_cut());
+        assert!(f.clear());
+        assert!(!f.was_cut(), "cleared");
+
+        assert!(LineField::with_text(8, "abcdefghi").was_cut());
+        assert!(!LineField::with_text(8, "abcdefgh").was_cut());
+
+        // Deleting in an empty field, which a first character over the cap leaves.
+        let mut f = LineField::new(3);
+        assert!(cut_by(&mut f, "😀"));
+        assert!(!f.key(&KeyUnit::lone(&backspace)));
+        assert!(!f.was_cut(), "Backspace in an empty field");
+        assert!(cut_by(&mut f, "😀"));
+        assert!(!f.clear());
+        assert!(!f.was_cut(), "an empty field cleared");
+    }
 
     fn typed(f: &mut LineField, ev: &Event, t: &str) -> bool {
         f.key(&KeyUnit {

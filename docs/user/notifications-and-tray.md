@@ -26,9 +26,10 @@ without one.
   open, so a filter left on never hides a terminal that needs you the next time.
 - **Search** (Ctrl+F, or click the box) matches a terminal's title, workspace, folder and branch, case ignored, and a
   Recently closed session's title (Recently closed is in the status view). It also finds sessions in folded
-  sections. The box takes a paste (your Paste shortcut) and types nothing for a shortcut such as Alt+letter. Outside
-  the preview, Escape clears a search; with none, it closes the Overview. With the keyboard in the
-  preview, Escape goes to the terminal.
+  sections. The box takes a paste (your Paste shortcut) and types nothing for a shortcut such as Alt+letter. A search
+  holds at most 4,096 bytes; a notice above the list says when text was cut, until you delete some. Outside the
+  preview, Escape clears a search; with none, it closes the Overview. With the keyboard in the preview, Escape goes to
+  the terminal.
 - **Group by Status** (the default) lists every terminal under its status: Needs you, Failed, Done, Working, Gone
   quiet, New output, in that order, each heading with its count. Empty headings are hidden. Idle sessions are under
   **Quiet**, folded until you open it. Within a heading, sessions keep their workspace, tab and pane order, so a row
