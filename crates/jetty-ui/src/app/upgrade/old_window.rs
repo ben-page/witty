@@ -87,6 +87,7 @@ impl ClientApp {
         self.upgrade.hold_server_start(now);
         if !ended {
             self.show_notice(UPGRADE_SILENT);
+            self.ask_held_closes();
         }
         self.ctx.request_repaint();
     }
@@ -121,10 +122,12 @@ impl ClientApp {
     }
 
     /// `UpgradeAborted`: the overlay goes, and the warning stays for the window's life. Frame acks, the refresh
-    /// rate and pane sizes held under the overlay go out in the next frame.
+    /// rate and pane sizes held under the overlay go out in the next frame. A close the server held and could not
+    /// carry out asks now.
     pub(in crate::app) fn upgrade_aborted(&mut self, text: String) {
         tracing::warn!(%text, "the upgrade aborted");
         self.upgrade.abort(text);
+        self.ask_held_closes();
         self.ctx.request_repaint();
     }
 

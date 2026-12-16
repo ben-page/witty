@@ -132,6 +132,7 @@ impl Router {
             | ClientMsg::Split { .. }
             | ClientMsg::CloseTerminal { .. }
             | ClientMsg::CloseTab { .. }
+            | ClientMsg::CloseUnlessRunning(_)
             | ClientMsg::Focus { .. }
             | ClientMsg::SelectTab { .. }
             | ClientMsg::MoveTab { .. }
@@ -222,6 +223,7 @@ impl Router {
             | ClientMsg::Split { .. }
             | ClientMsg::CloseTerminal { .. }
             | ClientMsg::CloseTab { .. }
+            | ClientMsg::CloseUnlessRunning(_)
             | ClientMsg::Focus { .. }
             | ClientMsg::SelectTab { .. }
             | ClientMsg::MoveTab { .. }

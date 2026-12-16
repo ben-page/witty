@@ -1,26 +1,12 @@
 //! End Workspace's question: the pure text the confirmation shows, and the
 //! button that confirms it.
 
-use jetty_protocol::{
-    ClientMsg, LayoutNode, OverviewTerminal, OverviewWorkspace, TerminalId, WorkspaceView,
-};
+use jetty_protocol::{LayoutNode, OverviewTerminal, OverviewWorkspace, TerminalId, WorkspaceView};
 
 use crate::overview::terminal_title;
 
 /// The confirming button's label.
 pub const OK: &str = "End Workspace";
-
-/// The label of the button that confirms `then`: [`OK`] for End Workspace,
-/// "Close" for closing a terminal, "End" for the Overview's other
-/// confirmations.
-#[must_use]
-pub fn ok_label(then: &ClientMsg) -> &'static str {
-    match then {
-        ClientMsg::EndWorkspace { .. } => OK,
-        ClientMsg::CloseTerminal { .. } => "Close",
-        _ => "End",
-    }
-}
 
 /// The question End Workspace asks: the workspace's name, then one line per
 /// tab (or terminal) that ends, "(running)" after busy ones, and the Scratch

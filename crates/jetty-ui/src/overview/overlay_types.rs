@@ -95,6 +95,8 @@ pub(super) const SHOW_FILTERS: [StateFilter; 7] = [
 pub(crate) enum Effect {
     /// Send this message.
     Send(ClientMsg),
+    /// Close this terminal unless a program is running in it; `question` is asked if one is.
+    CloseTerminal { term: TerminalId, question: String },
     /// Close the overlay.
     Close,
     /// Run this shortcut action (the Overview's own binding: one owner).

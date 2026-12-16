@@ -4,7 +4,7 @@ use std::any::Any;
 use std::sync::Arc;
 
 use jetty_core::{ContextFolder, TerminalContext, TerminalId, WindowId};
-use jetty_protocol::{AttachTo, TerminalId as WireId};
+use jetty_protocol::{AttachTo, TabId, TerminalId as WireId};
 
 use super::*;
 use crate::router::test_support;
@@ -60,6 +60,10 @@ fn exits_new_tabs_and_probes_blame_nobody() {
             ClientMsg::NewTab {
                 cwd_from: Some(WireId::from(3)),
             },
+        ),
+        RouterMsg::FromClient(
+            WindowId::from(1),
+            ClientMsg::CloseUnlessRunning(CloseTarget::Tabs([TabId::from(3)].into())),
         ),
         RouterMsg::Agent(AgentEvent::Notice("x".to_owned())),
         RouterMsg::ClientGone(WindowId::from(1)),
@@ -231,11 +235,17 @@ fn cross_window_commands_and_previews_keep_their_blame() {
     let panicked: Box<dyn Any + Send> = Box::new("handler");
     let from_1 = |m| RouterMsg::FromClient(WindowId::from(1), m);
 
-    let blame = blamed(&from_1(ClientMsg::CloseTerminal {
-        term: WireId::from(term.get()),
-    }));
-    assert!(r.contain(blame, &*panicked), "a row close names it by id");
-    assert!(r.terminals.is_stopped(term));
+    let id = WireId::from(term.get());
+    let target = CloseTarget::Terminal(id);
+    for close in [
+        ClientMsg::CloseTerminal { term: id },
+        ClientMsg::CloseUnlessRunning(target),
+    ] {
+        r.terminals.stopped_mut().clear();
+        let blame = blamed(&from_1(close));
+        assert!(r.contain(blame, &*panicked), "a row close names it by id");
+        assert!(r.terminals.is_stopped(term));
+    }
 
     let paste = || {
         from_1(ClientMsg::Paste {

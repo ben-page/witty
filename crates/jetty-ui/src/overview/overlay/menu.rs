@@ -91,6 +91,9 @@ impl OverviewState {
                     continue;
                 }
                 Outcome::Send(m) => Effect::Send(m),
+                Outcome::CloseTerminal { term, question } => {
+                    Effect::CloseTerminal { term, question }
+                }
                 Outcome::RevealWithToken(t) => Effect::Reveal(t),
                 Outcome::RaiseWithToken(ws) => Effect::RaiseWorkspace(ws),
                 Outcome::AttachHere(to) => Effect::AttachHere(to),

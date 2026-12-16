@@ -5,7 +5,7 @@
 //!
 //! The table's parts are modules: `specs` holds the table of built-in
 //! commands, `kind` the one exhaustive match over [`Command`] that sorts them
-//! into groups, `close` what a close ends and asks, `rules` the rules its
+//! into groups, `close` what a close asks, `rules` the rules its
 //! rows share, and `fixed_keys` the keys no action binds.
 
 use jetty_config::{Action, Chord, Profile, TabPosition, TabStyle, WindowMode};
@@ -22,9 +22,7 @@ mod kind;
 mod rules;
 mod specs;
 
-#[cfg(test)]
-pub(crate) use close::{BOTH_BUSY, SCRATCH_BUSY};
-pub(crate) use close::{Ended, close_question, pane_close_ends, tabs_close_ends};
+pub(crate) use close::{OTHER_TABS_RUN, PANE_RUNS, TAB_RUNS, close_question};
 #[cfg(test)]
 pub use fixed_keys::OVERVIEW_KEYS;
 pub use fixed_keys::{FIXED_KEYS, FixedKeys};

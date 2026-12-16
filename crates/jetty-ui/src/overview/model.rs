@@ -219,7 +219,6 @@ fn terminal_row(
             .as_ref()
             .and_then(|c| branch_label(&c.branch)),
         attention: t.attention,
-        busy: t.busy,
         here,
         grouped,
     }

@@ -1,5 +1,5 @@
 use super::*;
-use jetty_protocol::{KeyCode, KeyEvent, KeyKind, KeyName, SearchQuery, TerminalId};
+use jetty_protocol::{CloseTarget, KeyCode, KeyEvent, KeyKind, KeyName, SearchQuery, TerminalId};
 
 fn enter(t: u64) -> ClientMsg {
     ClientMsg::Key {
@@ -292,6 +292,44 @@ fn a_quick_exit_during_a_handoff_is_timed_from_the_exit_not_the_abort() {
     abort(&peer);
     let _ = kept_open(&mut c, t);
     assert_eq!(older.spawner.specs().len(), 2, "the kept shell");
+}
+
+/// A close held during the upgrade looks at what runs as the abort replays it: a busy terminal's is answered, before
+/// the window hears of the abort, and an idle one's closes. (State: `abort_resumes_terminals_and_tells_windows`.)
+#[test]
+fn a_close_held_during_a_handoff_asks_after_an_abort() {
+    let older = Older::start(LIVENESS);
+    let mut c = older.server.connect();
+    let (t1, _) = first_terminal(&mut c);
+    c.send(&ClientMsg::NewTab { cwd_from: None });
+    let view = c.wait_workspace(|w| w.tabs.len() == 2);
+    let (tab1, tab2) = (view.tabs[0].id, view.tabs[1].id);
+    let mut peer = older.request();
+    upgrading(&mut c);
+    let busy = CloseTarget::Tabs([tab1].into());
+    c.send(&ClientMsg::CloseUnlessRunning(busy.clone()));
+    let idle = CloseTarget::Tabs([tab2].into());
+    c.send(&ClientMsg::CloseUnlessRunning(idle));
+    let _state = peer.take_state();
+    unanswered(&mut c, "CloseAsks", |m| {
+        matches!(m, ServerMsg::CloseAsks { .. })
+    });
+    // Started while the close waited.
+    script(&older.spawner, t1).set_foreground(Some(u32::MAX));
+
+    abort(&peer);
+    let asks = ServerMsg::CloseAsks {
+        target: busy,
+        own: true,
+        scratch: false,
+    };
+    c.wait_for("the answer, before `UpgradeAborted`", |_, m| {
+        assert!(!matches!(m, ServerMsg::UpgradeAborted { .. }));
+        *m == asks
+    });
+    let left = c.wait_workspace(|w| w.tabs.len() == 1);
+    assert_eq!(left.tabs[0].id, tab1);
+    let _ = aborted(&mut c);
 }
 
 /// Nothing is saved while the upgrade runs: an exit and a held `CloseTab` queue no save of Recently closed until

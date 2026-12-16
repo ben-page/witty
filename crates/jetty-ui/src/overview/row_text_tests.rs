@@ -57,7 +57,6 @@ fn terminal(id: u64, ws: &str, folder: Option<&str>, branch: Option<&str>) -> Ro
         status: StatusView::Done,
         branch: branch.map(str::to_owned),
         attention: AttentionView::default(),
-        busy: false,
         here: false,
         grouped: false,
     }

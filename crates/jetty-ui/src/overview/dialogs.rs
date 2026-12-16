@@ -8,7 +8,7 @@ use jetty_protocol::{ClientMsg, SessionId, TabId};
 /// dialog is open.
 #[derive(Clone, Debug, PartialEq)]
 pub enum OverviewDialog {
-    /// Ask before ending a terminal that is still running something.
+    /// Ask before ending a workspace.
     ConfirmEnd {
         /// The question.
         text: String,

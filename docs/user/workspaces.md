@@ -376,13 +376,29 @@ hooks, takes locks or touches the network. Most refreshes read the branch from `
 
 ## Known limits
 
-- **What counts as running.** Closing a tab or a pane, and the Overview's Close Terminal, ask first only for a running
-  terminal, and End Workspace marks only a running terminal "(running)". A terminal counts as running when a program
-  other than its shell is in its foreground. That misses:
-  - a program that replaced the shell with `exec` (for example `exec claude`), since the terminal still looks like
-    its shell;
-  - a program started less than half a second ago: Jetty checks every 500 ms;
-  - an agent running in the background of its shell (`claude &`).
+- **What counts as running.** Closing a tab or a pane, and the Overview's Close Terminal, ask first only if the close
+  would end a running program, in what you close or in the scratch terminal that ends with the last tab. Jetty looks at
+  the moment you close: a program you just started counts, and one that just ended does not. If another dialog is open
+  by then, nothing closes and a notice says so. End Workspace lists every terminal and marks the running ones
+  "(running)", as of at most half a second before. Closing a window ends nothing, so it never asks. These count as
+  running:
+  - a program in front of the shell, also a nested shell or `sudo -s`;
+  - the command a terminal was started with (a profile's), also after an upgrade or a crash;
+  - a program that replaced its shell with `exec` (`exec vim`, `exec claude`), when the shell has
+    [shell integration](shell-integration.md);
+  - an agent in the background of its shell, started with `&` (`claude &`) or stopped with Ctrl+Z, within 2 seconds.
+
+  These do not:
+  - a shell at its prompt, with or without shell integration, also one that replaced another (`exec fish`,
+    `exec $SHELL`, or a shell started from another's startup files);
+  - a shell running a loop or a command of its own (`while :; do :; done`, `read`);
+  - a program started with `exec` in a shell without shell integration, or before an upgrade or a crash after which
+    Jetty took the terminal over;
+  - any other program in the background.
+
+  Two cases it can get wrong: a shell Jetty does not know (`yash`, or busybox's), started with `exec` from a shell with
+  shell integration, counts as running from then on; and an agent started in the background through a slow launcher
+  (`npx claude &`) may be missed.
 - **Window size and position are not remembered.** Every window opens at 1280×800, where the desktop places it. After
   a restart, restored workspaces open in windows only as you open them.
 - **A folder on an unresponsive network mount keeps its last context.** Jetty waits at most a second for each check

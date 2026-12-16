@@ -1,7 +1,7 @@
 //! The server's messages (the connection itself is `connection`): workspace views, screen updates, copied
 //! text, Recently closed, busy flags, notices, windows to open, tabs other windows dropped,
 //! search answers (for the search bar), the link under the pointer (see
-//! `links`) and activity; the Overview's views, requests and preview updates;
+//! `links`), activity and what a close asks (see `close`); the Overview's views, requests and preview updates;
 //! raises and Overview requests (see `raise`).
 // A match on a wire enum names every variant, so a new variant is a compile error here (#198).
 #![deny(clippy::wildcard_enum_match_arm)]
@@ -52,6 +52,7 @@ impl ClientApp {
         self.links = crate::links::LinkState::default();
         self.reset_windows();
         self.workspaces.reset();
+        self.closes.reset();
         self.raise.reset();
         // Every restart attaches by default: the window gets a workspace.
         self.empty = super::empty_window::EmptyWindow::new(&AttachTo::Default);
@@ -97,6 +98,7 @@ impl ClientApp {
         }
     }
 
+    #[allow(clippy::too_many_lines)] // one arm per message: the match names every variant
     pub(super) fn handle(&mut self, msg: ServerMsg) {
         match msg {
             ServerMsg::Workspace(ws) => self.set_workspace(ws),
@@ -194,6 +196,11 @@ impl ClientApp {
             ServerMsg::Upgrading => self.upgrading(),
             ServerMsg::Relaunch { exe, args } => self.relaunch_asked(&exe, args),
             ServerMsg::UpgradeAborted { text } => self.upgrade_aborted(text.into_string()),
+            ServerMsg::CloseAsks {
+                target,
+                own,
+                scratch,
+            } => self.close_asks(target, own, scratch),
             // The connection's reader takes these itself and never passes them on (`conn`: the handshake's answer,
             // the ends, which arrive as `Incoming::End`, and `Exiting`, its flag); and a program's notification is
             // the tray's to show.

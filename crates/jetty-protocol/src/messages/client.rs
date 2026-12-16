@@ -4,10 +4,10 @@
 //! paste, a command, a pattern, a token), and a cut one would run or find something the user did not ask for.
 
 use crate::{
-    AttachTo, AttentionView, ClientEnv, ClientPrefs, ConsentChoice, KeyEvent, LaunchPlace,
-    LaunchSpec, MAX_AGENT_ID, MAX_DESKTOP_HINT, MAX_INPUT, MAX_PASTE, MAX_WORD_CHARS, MouseEvent,
-    OverviewRequest, Pos, PosRange, SearchQuery, SessionId, SpanKind, SplitDir, TabId, TerminalId,
-    WireName, WireText, WireToken, WireVersion, WorkspaceId, WorkspaceTarget,
+    AttachTo, AttentionView, ClientEnv, ClientPrefs, CloseTarget, ConsentChoice, KeyEvent,
+    LaunchPlace, LaunchSpec, MAX_AGENT_ID, MAX_DESKTOP_HINT, MAX_INPUT, MAX_PASTE, MAX_WORD_CHARS,
+    MouseEvent, OverviewRequest, Pos, PosRange, SearchQuery, SessionId, SpanKind, SplitDir, TabId,
+    TerminalId, WireName, WireText, WireToken, WireVersion, WorkspaceId, WorkspaceTarget,
 };
 use serde::{Deserialize, Serialize};
 
@@ -82,12 +82,12 @@ pub enum ClientMsg {
         /// Split direction.
         dir: SplitDir,
     },
-    /// Close a terminal.
+    /// Close a terminal, whatever runs in it: what a confirmed question sends.
     CloseTerminal {
         /// Terminal to close.
         term: TerminalId,
     },
-    /// Close a tab and its terminals.
+    /// Close a tab and its terminals, whatever runs in them: what a confirmed question sends.
     CloseTab {
         /// Tab to close.
         tab: TabId,
@@ -454,6 +454,12 @@ pub enum ClientMsg {
         /// Jetty mode is on.
         on: bool,
     },
+    /// Close the target, in whichever workspace holds it, unless a program is running in a terminal the close would
+    /// end. The server looks and closes in one turn, so nothing starts in between: it closes everything as
+    /// [`CloseTerminal`](Self::CloseTerminal) and [`CloseTab`](Self::CloseTab) do, or closes nothing and answers
+    /// [`ServerMsg::CloseAsks`](crate::ServerMsg::CloseAsks). Ids the server does not know are skipped. Added in
+    /// `PROTO_VERSION` 34.
+    CloseUnlessRunning(CloseTarget),
 }
 
 #[cfg(test)]

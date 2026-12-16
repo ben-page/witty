@@ -13,7 +13,7 @@ use std::any::Any;
 use std::panic::{self, AssertUnwindSafe};
 
 use jetty_core::{AgentEvent, ContextAnswer, ContextKey, TerminalId, WindowId};
-use jetty_protocol::{ClientMsg, ServerMsg};
+use jetty_protocol::{ClientMsg, CloseTarget, ServerMsg};
 
 use super::{Router, RouterMsg};
 
@@ -105,6 +105,7 @@ fn command_terminal(msg: &ClientMsg) -> Option<TerminalId> {
         | ClientMsg::ScrollToBottom { term }
         | ClientMsg::Mouse { term, .. }
         | ClientMsg::CloseTerminal { term }
+        | ClientMsg::CloseUnlessRunning(CloseTarget::Terminal(term))
         | ClientMsg::Focus { term }
         | ClientMsg::MarkSeen { term }
         | ClientMsg::ActivityOutput { term, .. }
@@ -139,6 +140,7 @@ fn command_terminal(msg: &ClientMsg) -> Option<TerminalId> {
         | ClientMsg::FrameDone { .. }
         | ClientMsg::NewTab { .. }
         | ClientMsg::CloseTab { .. }
+        | ClientMsg::CloseUnlessRunning(CloseTarget::Tabs(_))
         | ClientMsg::SelectTab { .. }
         | ClientMsg::MoveTab { .. }
         | ClientMsg::RenameTab { .. }
@@ -174,7 +176,7 @@ fn command_terminal(msg: &ClientMsg) -> Option<TerminalId> {
 /// `w`, for a command whose handler checks that window `w` can reach the
 /// terminal it names (`owned`, `shown_to` or `Reach::*`). `None` for the
 /// commands that name a terminal in any workspace by design (a row's
-/// `CloseTerminal`, `SetAttention`, `Reveal`, `Preview`)
+/// `CloseTerminal` or `CloseUnlessRunning`, `SetAttention`, `Reveal`, `Preview`)
 /// or act on the window's workspace through the model (`Focus`,
 /// `PromotePane`): their panics keep
 /// the blame on the named terminal.
@@ -206,6 +208,7 @@ fn command_window(msg: &ClientMsg, w: WindowId) -> Option<WindowId> {
         | ClientMsg::Split { .. }
         | ClientMsg::CloseTerminal { .. }
         | ClientMsg::CloseTab { .. }
+        | ClientMsg::CloseUnlessRunning(_)
         | ClientMsg::Focus { .. }
         | ClientMsg::SelectTab { .. }
         | ClientMsg::MoveTab { .. }

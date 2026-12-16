@@ -5,7 +5,7 @@
 //! `wheel`.
 
 use egui::{Event, PointerButton, Pos2, Rect, pos2, vec2};
-use jetty_protocol::{ClientMsg, TabId};
+use jetty_protocol::{ClientMsg, CloseTarget, TabId};
 
 use super::ClientApp;
 use super::test_support::{FrameIn, tabs, term, term_view};
@@ -72,7 +72,7 @@ fn tab_msgs(sent: Vec<ClientMsg>) -> Vec<ClientMsg> {
                 m,
                 ClientMsg::MoveTab { .. }
                     | ClientMsg::DropTabOutside { .. }
-                    | ClientMsg::CloseTab { .. }
+                    | ClientMsg::CloseUnlessRunning(_)
             )
         })
         .collect()
@@ -139,23 +139,23 @@ fn a_middle_click_closes_the_tab() {
     middle_click(&mut app, 1);
     assert_eq!(
         tab_msgs(app.take_sent()),
-        [ClientMsg::CloseTab {
-            tab: TabId::from(2)
-        }]
+        [ClientMsg::CloseUnlessRunning(CloseTarget::Tabs(
+            [TabId::from(2)].into()
+        ))]
     );
 }
 
 #[test]
 fn a_middle_click_on_the_only_tab_closes_it() {
-    // Its terminal is idle: no question first, and the server ends the
-    // workspace with its last tab.
+    // No question here: the server asks if a program is running, else it
+    // ends the workspace with its last tab.
     let mut app = with_tabs(&[(1, 1)]);
     middle_click(&mut app, 0);
     assert_eq!(
         tab_msgs(app.take_sent()),
-        [ClientMsg::CloseTab {
-            tab: TabId::from(1)
-        }]
+        [ClientMsg::CloseUnlessRunning(CloseTarget::Tabs(
+            [TabId::from(1)].into()
+        ))]
     );
     assert!(!app.dialog.is_open());
 }

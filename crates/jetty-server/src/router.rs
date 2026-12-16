@@ -21,6 +21,7 @@ use jetty_protocol::{ClientMsg, CrashProtectionOffView, ServerMsg};
 
 mod agents;
 mod attach;
+mod closing;
 mod commands;
 mod connections;
 mod context;

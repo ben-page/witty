@@ -204,9 +204,9 @@ impl Router {
             ClientMsg::Sync { id } => return self.sync(w, id),
             // Commands aimed at one terminal, and those no window's workspace
             // acts on (`terminal_command` says who handles them). The row
-            // actions (`CloseTerminal`, `CloseTab`, `RenameTab`, `MoveTab*`,
-            // `MoveTerminal*`) never get here: `is_row_action` diverts them to
-            // `row_action` first.
+            // actions (`Close*`, `RenameTab`, `MoveTab*`, `MoveTerminal*`)
+            // never get here: `is_row_action` diverts them to `row_action`
+            // first.
             other @ (ClientMsg::Hello { .. }
             | ClientMsg::Pace { .. }
             | ClientMsg::FrameDone { .. }
@@ -218,6 +218,7 @@ impl Router {
             | ClientMsg::Mouse { .. }
             | ClientMsg::CloseTerminal { .. }
             | ClientMsg::CloseTab { .. }
+            | ClientMsg::CloseUnlessRunning(_)
             | ClientMsg::RenameTab { .. }
             | ClientMsg::Attach { .. }
             | ClientMsg::MoveTabToNewWindow { .. }
@@ -338,9 +339,8 @@ impl Router {
             // Hello, Pace and FrameDone are handled by the client's threads,
             // Attach by the listener, and DesktopServices only from the tray
             // (`observer_command`); `command` handles the rest (`Sync`
-            // included) before it gets here. The row actions (`CloseTerminal`, `CloseTab`, `RenameTab`,
-            // `MoveTab*`, `MoveTerminal*`) are diverted to `row_action` by
-            // `is_row_action` before reaching this arm.
+            // included) before it gets here. The row actions (`Close*`, `RenameTab`, `MoveTab*`, `MoveTerminal*`) are
+            // diverted to `row_action` by `is_row_action` before reaching this arm.
             ClientMsg::Sync { .. }
             | ClientMsg::Hello { .. }
             | ClientMsg::Pace { .. }
@@ -349,6 +349,7 @@ impl Router {
             | ClientMsg::Split { .. }
             | ClientMsg::CloseTerminal { .. }
             | ClientMsg::CloseTab { .. }
+            | ClientMsg::CloseUnlessRunning(_)
             | ClientMsg::Focus { .. }
             | ClientMsg::SelectTab { .. }
             | ClientMsg::MoveTab { .. }

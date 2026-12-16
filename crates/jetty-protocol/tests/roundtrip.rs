@@ -144,6 +144,7 @@ macro_rules! every_enum {
         $check(&samples::branch_view());
         $check(&samples::window_mode_view());
         $check(&samples::workspace_target());
+        $check(&samples::close_target());
         $check(&samples::status_view());
         $check(&samples::entry_state_view());
         $check(&samples::consent_choice());

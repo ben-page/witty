@@ -1,6 +1,8 @@
 //! The Overview overlay's effects carried out: what it asks the window for, its layout kept
 //! for the next window, and its dialog shown as one of the window's own.
 
+use jetty_protocol::CloseTarget;
+
 use super::super::{ClientApp, Confirmed, Dialog, PasteFrom, WindowTarget};
 use crate::command::Command;
 use crate::overview::dialogs::OverviewDialog;
@@ -32,6 +34,9 @@ impl ClientApp {
         for e in effects {
             match e {
                 Effect::Send(m) => self.send(m),
+                Effect::CloseTerminal { term, question } => {
+                    self.close_unless_running(CloseTarget::Terminal(term), question);
+                }
                 Effect::Close => self.close_overlay(attached),
                 Effect::RunAction(a) => self.run_action(a),
                 Effect::RequestPaste => self
@@ -75,7 +80,7 @@ impl ClientApp {
         let d = match d {
             OverviewDialog::ConfirmEnd { text, then } => Dialog::Confirm {
                 text,
-                ok: crate::end_workspace::ok_label(&then),
+                ok: crate::end_workspace::OK,
                 then: Confirmed::Send(vec![then]),
             },
             OverviewDialog::Rename { tab, title } => Dialog::Rename { tab, text: title },

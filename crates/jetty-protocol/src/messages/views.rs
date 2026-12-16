@@ -159,6 +159,16 @@ pub enum WorkspaceTarget {
     Repo,
 }
 
+/// What a close that may ask closes ([`ClientMsg::CloseUnlessRunning`](crate::ClientMsg::CloseUnlessRunning)), by id:
+/// wherever each is now.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub enum CloseTarget {
+    /// This terminal.
+    Terminal(TerminalId),
+    /// These tabs, all or none.
+    Tabs(WireVec<TabId, MAX_WORKSPACE_TERMINALS>),
+}
+
 /// A terminal's or tab's status, from quiet to loud (the server picks a
 /// tab's as its loudest terminal's).
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Default)]

@@ -21,7 +21,7 @@ use crate::selection::SelectionState;
 use crate::settings_state::SettingsState;
 
 use super::{
-    AppError, AppOptions, ClientApp, GridFit, ProfileState, ScratchUi, ShotState, activity,
+    AppError, AppOptions, ClientApp, GridFit, ProfileState, ScratchUi, ShotState, activity, close,
     connection, dialog_slot, empty_window, help, link_worker, load_bindings, raise,
     render_changes::RenderChanges, see_through, toggle_only, windows, workspaces,
 };
@@ -229,6 +229,7 @@ impl ClientApp {
                 attempts: 0,
             }),
             workspaces: workspaces::WorkspacesUi::default(),
+            closes: close::Closes::default(),
             toasts: crate::toast::Toasts::default(),
             overview: None,
             overview_list: crate::overview::ListOptions::default(),

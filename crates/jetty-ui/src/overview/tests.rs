@@ -342,7 +342,6 @@ fn render_as(rows: &[Row], by_status: bool) -> String {
                 status,
                 branch,
                 attention,
-                busy,
                 tab,
                 grouped,
                 ..
@@ -357,9 +356,6 @@ fn render_as(rows: &[Row], by_status: bool) -> String {
                     AttentionView::Muted => s.push_str("  muted"),
                     AttentionView::Watched => s.push_str("  watched"),
                     AttentionView::Normal => {}
-                }
-                if *busy {
-                    s.push_str("  busy");
                 }
                 if tab.is_none() {
                     s.push_str("  (scratch terminal)");
@@ -1173,23 +1169,19 @@ fn move_to_new_window_moves_only_the_terminal() {
 }
 
 #[test]
-fn end_busy_asks_first() {
+fn end_carries_the_question_the_server_may_need() {
     let v = sample();
     let r = all_rows(&v, &[], Some(1));
-    let close = |t: u64| ClientMsg::CloseTerminal {
-        term: TerminalId::from(t),
-    };
-    assert_eq!(
-        outcome(RowAction::End, &row_of(&r, 1), &v, true, WindowMode::Window),
-        vec![Outcome::Send(close(1))]
-    );
-    assert_eq!(
-        outcome(RowAction::End, &row_of(&r, 2), &v, true, WindowMode::Window),
-        vec![Outcome::Confirm {
-            text: "\"cargo watch\" is still running. Close it?".to_owned(),
-            then: close(2)
-        }]
-    );
+    // Terminal 1 is idle and 2 busy by the Overview's flag: the server decides.
+    for (t, title) in [(1, "claude: plan"), (2, "cargo watch")] {
+        assert_eq!(
+            outcome(RowAction::End, &row_of(&r, t), &v, true, WindowMode::Window),
+            vec![Outcome::CloseTerminal {
+                term: TerminalId::from(t),
+                question: format!("\"{title}\" is still running. Close it?"),
+            }]
+        );
+    }
 }
 
 #[test]
@@ -1730,13 +1722,6 @@ fn the_row_menu_names_the_terminal_it_closes() {
     let labels = menu(&ws_row(&r, 1)).labels().to_vec();
     assert!(labels.contains(&"End Workspace".to_owned()), "{labels:?}");
     assert!(!labels.contains(&"Close Terminal".to_owned()), "{labels:?}");
-    // A busy terminal asks "Close it?" and confirms with "Close".
-    let out = outcome(RowAction::End, &row_of(&r, 2), &v, true, WindowMode::Window);
-    let [Outcome::Confirm { text, then }] = out.as_slice() else {
-        panic!("{out:?}");
-    };
-    assert_eq!(text, "\"cargo watch\" is still running. Close it?");
-    assert_eq!(crate::end_workspace::ok_label(then), "Close");
 }
 
 #[test]

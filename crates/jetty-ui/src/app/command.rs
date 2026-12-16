@@ -1,16 +1,13 @@
-//! Menu, tab-bar and palette commands: the dispatcher ([`ClientApp::run`]), closing panes and
-//! tabs (asking first when a program is running), Reopen, opening the command palette, and the
-//! window's facts for them ([`WindowFacts`]). Launching is in `profiles`, copying in `requests`.
+//! Menu, tab-bar and palette commands: the dispatcher ([`ClientApp::run`]), Reopen, opening the
+//! command palette, and the window's facts for them ([`WindowFacts`]). Closing panes and tabs is in `close`,
+//! launching in `profiles`, copying in `requests`.
 
 use jetty_protocol::{ClientMsg, SessionId, TabId, TerminalId};
 
 use super::dialog::quit_all_dialog;
 use super::empty_window::attach_new_profile;
-use super::{ClientApp, Confirmed, Dialog};
-use crate::command::{
-    Command, Ended, PanelItem, WindowFacts, alone_in_tab, close_question, only_terminal,
-    pane_close_ends, tabs_close_ends,
-};
+use super::{ClientApp, Dialog};
+use crate::command::{Command, PanelItem, WindowFacts, alone_in_tab, only_terminal};
 use crate::menus::mode::ChordKeys;
 use crate::palette::{BuiltinSource, Palette, PaletteSource};
 use crate::paste_check::PasteKind;
@@ -103,16 +100,8 @@ impl ClientApp {
                     });
                 }
             }
-            Command::CloseTab(tab) => self.close_tabs(
-                tab,
-                |t| t == tab,
-                "A program is still running in this tab. Close it?",
-            ),
-            Command::CloseOtherTabs(tab) => self.close_tabs(
-                tab,
-                |t| t != tab,
-                "A program is still running in another tab. Close the other tabs?",
-            ),
+            Command::CloseTab(tab) => self.close_tab(tab),
+            Command::CloseOtherTabs(tab) => self.close_other_tabs(tab),
             Command::NewWorkspace
             | Command::RenameWorkspace
             | Command::EndWorkspace(_)
@@ -204,66 +193,9 @@ impl ClientApp {
         }
     }
 
-    /// Closes the pane showing `term`, asking first if a terminal the close
-    /// ends is busy.
-    fn close_terminal(&mut self, term: TerminalId) {
-        let ended = self.mirror.workspace().map_or_else(
-            || Ended {
-                terms: vec![term],
-                scratch: None,
-            },
-            |ws| pane_close_ends(ws, term),
-        );
-        let msg = ClientMsg::CloseTerminal { term };
-        match close_question(
-            &ended,
-            |t| self.is_busy(t),
-            "A program is still running in this pane. Close it?",
-        ) {
-            Some(q) => self.confirm(q, vec![msg]),
-            None => self.send(msg),
-        }
-    }
-
-    /// Closes the tabs whose id passes `which`, asking first if a terminal
-    /// the close ends is busy (the server reports every terminal of the
-    /// workspace, the scratch terminal included). Nothing when the
-    /// workspace no longer has `tab`, the tab the command named.
-    fn close_tabs(&mut self, tab: TabId, which: impl Fn(TabId) -> bool, question: &str) {
-        if !self.has_tab(tab) {
-            return;
-        }
-        let Some(ws) = self.mirror.workspace() else {
-            return;
-        };
-        let ended = tabs_close_ends(ws, &which);
-        let msgs: Vec<_> = ws
-            .tabs
-            .iter()
-            .filter(|tab| which(tab.id))
-            .map(|tab| ClientMsg::CloseTab { tab: tab.id })
-            .collect();
-        match close_question(&ended, |t| self.is_busy(t), question) {
-            Some(q) => self.confirm(q, msgs),
-            None => {
-                for m in msgs {
-                    self.send(m);
-                }
-            }
-        }
-    }
-
     /// Whether the server last reported a program running in `term`.
     pub(super) fn is_busy(&self, term: TerminalId) -> bool {
         self.mirror.is_busy(term)
-    }
-
-    fn confirm(&mut self, text: &str, then: Vec<ClientMsg>) {
-        self.open_dialog(Dialog::Confirm {
-            text: text.to_owned(),
-            ok: "Close",
-            then: Confirmed::Send(then),
-        });
     }
 
     /// Opens the command palette, listing the built-in commands then each
@@ -384,7 +316,6 @@ impl ClientApp {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::command::{BOTH_BUSY, SCRATCH_BUSY};
     use crate::profiles::{Launch, profile_of};
     use jetty_config::Action;
     use jetty_protocol::{
@@ -495,58 +426,6 @@ mod tests {
         app.run(Command::SelectAll(t(1)));
         let r = ranges(app.take_sent());
         assert_eq!(r[0].start, Pos::new(ScreenView::Alternate, 0, 40));
-    }
-
-    #[test]
-    fn closing_the_last_tab_ends_the_scratch_terminal() {
-        let w = ws(&[&[1, 2]]);
-        assert_eq!(
-            tabs_close_ends(&w, &|id| id == tab(1)),
-            Ended {
-                terms: vec![t(1), t(2)],
-                scratch: Some(t(99)),
-            }
-        );
-        let w = ws(&[&[1], &[2]]);
-        assert_eq!(tabs_close_ends(&w, &|id| id == tab(1)).scratch, None);
-        assert_eq!(tabs_close_ends(&w, &|id| id != tab(2)).scratch, None);
-    }
-
-    #[test]
-    fn closing_the_last_pane_ends_the_scratch_terminal() {
-        assert_eq!(
-            pane_close_ends(&ws(&[&[1]]), t(1)),
-            Ended {
-                terms: vec![t(1)],
-                scratch: Some(t(99)),
-            }
-        );
-        assert_eq!(pane_close_ends(&ws(&[&[1, 2]]), t(1)).scratch, None);
-        assert_eq!(pane_close_ends(&ws(&[&[1], &[2]]), t(1)).scratch, None);
-        // Closing the scratch terminal itself ends only it.
-        assert_eq!(
-            pane_close_ends(&ws(&[&[1]]), t(99)),
-            Ended {
-                terms: vec![t(99)],
-                scratch: None,
-            }
-        );
-    }
-
-    #[test]
-    fn a_busy_scratch_terminal_the_close_ends_is_asked_about() {
-        let own = "A program is still running in this tab. Close it?";
-        let ended = tabs_close_ends(&ws(&[&[1]]), &|_| true);
-        assert_eq!(close_question(&ended, |_| false, own), None);
-        assert_eq!(close_question(&ended, |x| x == t(1), own), Some(own));
-        assert_eq!(
-            close_question(&ended, |x| x == t(99), own),
-            Some(SCRATCH_BUSY)
-        );
-        assert_eq!(close_question(&ended, |_| true, own), Some(BOTH_BUSY));
-        // A busy scratch terminal the close leaves running asks nothing.
-        let ended = tabs_close_ends(&ws(&[&[1], &[2]]), &|id| id == tab(1));
-        assert_eq!(close_question(&ended, |x| x == t(99), own), None);
     }
 
     #[test]

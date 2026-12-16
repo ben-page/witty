@@ -190,6 +190,7 @@ pub fn validate_client_msg(msg: &ClientMsg) -> Result<(), CapError> {
         | ClientMsg::EndWorkspace { .. }
         | ClientMsg::AnswerHeld { .. }
         | ClientMsg::MoveTerminalToNewWindow { .. }
-        | ClientMsg::LinkAt { .. } => Ok(()),
+        | ClientMsg::LinkAt { .. }
+        | ClientMsg::CloseUnlessRunning(_) => Ok(()),
     }
 }

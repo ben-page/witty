@@ -12,14 +12,14 @@
 
 use jetty_protocol::{
     ActivityEntryView, AttachTo, AttentionView, BranchView, ClientEnv, ClientMsg, ClientPrefs,
-    Color, ConsentChoice, ConsentView, ContextView, CrashProtectionOffView, CursorShape,
-    EncodedRow, EntryStateView, HandoffRequest, KeyCode, KeyEvent, KeyKind, KeyName, LaunchCwd,
-    LaunchPlace, LaunchSpec, LinkTargetView, LinkView, NotificationView, NotifySourceView,
-    OccasionView, OverviewTab, OverviewTerminal, OverviewView, OverviewWorkspace, PROTO_VERSION,
-    Pos, PosRange, Run, ScratchView, ScreenView, SearchFrom, SearchOutcome, SearchQuery, ServerMsg,
-    SpanKind, StatusView, Style, TabId, TabView, TermUpdate, TerminalId, TerminalView, UrgencyView,
-    WindowModeView, WireChars, WireName, WirePath, WireText, WireToken, WireVec, WorkspaceId,
-    WorkspaceSummary, WorkspaceTarget, WorkspaceView, flags, write_msg,
+    CloseTarget, Color, ConsentChoice, ConsentView, ContextView, CrashProtectionOffView,
+    CursorShape, EncodedRow, EntryStateView, HandoffRequest, KeyCode, KeyEvent, KeyKind, KeyName,
+    LaunchCwd, LaunchPlace, LaunchSpec, LinkTargetView, LinkView, NotificationView,
+    NotifySourceView, OccasionView, OverviewTab, OverviewTerminal, OverviewView, OverviewWorkspace,
+    PROTO_VERSION, Pos, PosRange, Run, ScratchView, ScreenView, SearchFrom, SearchOutcome,
+    SearchQuery, ServerMsg, SpanKind, StatusView, Style, TabId, TabView, TermUpdate, TerminalId,
+    TerminalView, UrgencyView, WindowModeView, WireChars, WireName, WirePath, WireText, WireToken,
+    WireVec, WorkspaceId, WorkspaceSummary, WorkspaceTarget, WorkspaceView, flags, write_msg,
 };
 
 fn framed<T: serde::Serialize>(msg: &T) -> Vec<u8> {
@@ -41,8 +41,8 @@ fn assert_bytes<T: serde::Serialize>(msg: &T, want: &str) {
 }
 
 #[test]
-fn proto_version_is_33() {
-    assert_eq!(PROTO_VERSION, 33);
+fn proto_version_is_34() {
+    assert_eq!(PROTO_VERSION, 34);
 }
 
 #[test]
@@ -189,7 +189,7 @@ fn client_messages_are_pinned() {
             proto: PROTO_VERSION,
             client_version: "jetty".into(),
         },
-        "08 00 00 00 00 21 05 6a 65 74 74 79",
+        "08 00 00 00 00 22 05 6a 65 74 74 79",
     );
     // Appended in PROTO_VERSION 3: Attach is ClientMsg variant 20 (0x14),
     // ClaimDroppedTab variant 23 (0x17).
@@ -1035,5 +1035,29 @@ fn exiting_is_pinned() {
     assert_eq!(
         jetty_protocol::validate_server_msg(&ServerMsg::Exiting),
         Ok(())
+    );
+}
+
+#[test]
+fn close_unless_running_and_its_answer_are_pinned() {
+    // PROTO_VERSION 34. After SetJettyMode: CloseUnlessRunning is ClientMsg variant 61 (0x3d), then its CloseTarget:
+    // Terminal is 0 with an id, Tabs 1 with a list of ids.
+    assert_bytes(
+        &ClientMsg::CloseUnlessRunning(CloseTarget::Terminal(TerminalId::from(7))),
+        "03 00 00 00 3d 00 07",
+    );
+    let tabs = CloseTarget::Tabs([TabId::from(5), TabId::from(300)].into());
+    assert_bytes(
+        &ClientMsg::CloseUnlessRunning(tabs.clone()),
+        "06 00 00 00 3d 01 02 05 ac 02",
+    );
+    // After Exiting: CloseAsks is ServerMsg variant 33 (0x21): the target, `own`, `scratch`.
+    assert_bytes(
+        &ServerMsg::CloseAsks {
+            target: tabs,
+            own: true,
+            scratch: false,
+        },
+        "08 00 00 00 21 01 02 05 ac 02 01 00",
     );
 }

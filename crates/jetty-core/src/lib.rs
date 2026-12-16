@@ -5,6 +5,7 @@ mod activation_token;
 mod activity;
 mod agent;
 mod client_state;
+mod closing;
 mod command;
 mod command_line;
 mod context;
@@ -38,6 +39,7 @@ pub use client_state::{
     ClientState, DEFAULT_SCRATCH_HEIGHT, MAX_SCRATCH_HEIGHT, MIN_SCRATCH_HEIGHT, OverviewGrouping,
     OverviewLayout,
 };
+pub use closing::ClosedBy;
 pub use command::{
     CommandEvent, CommandPhase, CommandRun, CommandState, FinishedCommand, MAX_COMMAND_LEN,
     MarkKind, ShellMark, is_valid_command_text, rerun_input,

@@ -25,6 +25,7 @@ pub(super) fn is_row_action(msg: &ClientMsg) -> bool {
         ClientMsg::RenameTab { .. }
         | ClientMsg::CloseTab { .. }
         | ClientMsg::CloseTerminal { .. }
+        | ClientMsg::CloseUnlessRunning(_)
         | ClientMsg::MoveTabToNewWindow { .. }
         | ClientMsg::MoveTabToWorkspace { .. }
         | ClientMsg::MoveTerminalToWorkspace { .. }
@@ -176,7 +177,6 @@ impl Router {
     // variant.
     #[allow(clippy::wildcard_enum_match_arm)]
     pub(super) fn row_action(&mut self, w: WindowId, msg: ClientMsg) {
-        let now = self.now.unix;
         let fx = match msg {
             ClientMsg::RenameTab { tab, title } => {
                 let tab = tab.into();
@@ -186,30 +186,9 @@ impl Router {
                 self.model
                     .rename_tab(ws, tab, title.map(WireName::into_string))
             }
-            ClientMsg::CloseTab { tab } => {
-                let tab = tab.into();
-                let Some(ws) = self.model.workspace_of_tab(tab) else {
-                    return;
-                };
-                let ts = self
-                    .model
-                    .workspace(ws)
-                    .and_then(|wk| wk.tabs.iter().find(|t| t.id == tab))
-                    .map_or_default(|t| t.layout.terminals());
-                self.observe_cwds(&ts);
-                self.record_scratch_cwd_if_emptied(ws, |t| t.id == tab);
-                self.model.close_tab(ws, tab, now)
-            }
-            ClientMsg::CloseTerminal { term } => {
-                let t = term.into();
-                let ws = self.model.workspace_of(t);
-                let Some(ws) = ws.filter(|_| self.terminals.contains(t)) else {
-                    return;
-                };
-                self.observe_cwds(&[t]);
-                self.record_scratch_cwd_if_emptied(ws, |tab| tab.layout.terminals() == [t]);
-                self.model.close_terminal(t, now)
-            }
+            ClientMsg::CloseTab { tab } => return self.close_tab(tab.into()),
+            ClientMsg::CloseTerminal { term } => return self.close_terminal(term.into()),
+            ClientMsg::CloseUnlessRunning(target) => return self.close_unless_running(w, target),
             ClientMsg::MoveTabToNewWindow { tab } => {
                 self.move_tab_to_new_window(w, tab.into());
                 return;

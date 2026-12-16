@@ -38,7 +38,8 @@
 //! `paste_check` (a paste's route to a terminal), `modes` (entering and
 //! ending the keyboard mode), `ime` (input-method composition), `menus` (the
 //! menu bar from the keyboard), `command` (menu and palette commands, and the
-//! window's facts for them), `profiles` (starting a launch), `requests`
+//! window's facts for them), `close` (closing tabs, panes and an Overview row's
+//! terminal, and the question the server's answer asks), `profiles` (starting a launch), `requests`
 //! (asking the server for the selected text and the word at a click),
 //! `dialog` (the modal dialogs' type), `dialogs` (their dispatcher),
 //! `dialog_slot` (the one owner of opening and closing them), `dialog_frame`
@@ -99,6 +100,7 @@ mod banner;
 mod bindings;
 mod chrome;
 mod client_state;
+mod close;
 mod command;
 mod connection;
 mod consent;
@@ -421,6 +423,8 @@ pub struct ClientApp {
     palette_sources: Vec<Box<dyn PaletteSource>>,
     grid_fit: Option<GridFit>,
     workspaces: workspaces::WorkspacesUi,
+    /// The closes the server may still answer with a question.
+    closes: close::Closes,
     /// The "Move to repo workspace" toast.
     toasts: crate::toast::Toasts,
     /// The Overview overlay, while open.

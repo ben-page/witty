@@ -835,6 +835,18 @@ fn over_cap_client_fields_are_refused_while_decoding() {
         refusal(body).1,
         too_large("text", MAX_VERSION, MAX_VERSION + 1)
     );
+    // A close's tabs: more than a workspace holds (CloseTarget::Tabs is variant 1).
+    let close = index(&ClientMsg::CloseUnlessRunning(
+        crate::CloseTarget::Terminal(term()),
+    ));
+    let ids = vec![1u64; MAX_WORKSPACE_TERMINALS + 1];
+    let body = postcard::to_allocvec(&(close, 1u8, ids)).expect("encodes");
+    let (said, cap) = refusal(body);
+    assert_eq!(
+        cap,
+        too_large("list", MAX_WORKSPACE_TERMINALS, MAX_WORKSPACE_TERMINALS + 1)
+    );
+    assert!(said.starts_with("CloseUnlessRunning: list"), "{said}");
     // A launch's arguments: one too many (refused by the claim, before an argument is read), and one too long.
     let launch_index = index(&launch(LaunchSpec::default()));
     let body = postcard::to_allocvec(&(launch_index, "", vec![""; MAX_ARGS + 1])).expect("encodes");

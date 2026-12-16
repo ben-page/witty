@@ -22,10 +22,10 @@ pub use layout::{LayoutError, LayoutNode, LayoutView, MAX_LAYOUT_DEPTH, SplitDir
 pub use server::ServerMsg;
 pub use term::{CursorShape, CursorView, Modes, MouseEvent, MouseKind, MouseMode, TermUpdate};
 pub use views::{
-    ActivityEntryView, AgentView, AttentionView, BranchView, ClientPrefs, ConsentChoice,
-    ConsentView, ContextView, CrashProtectionOffView, DesktopServicesView, EntryStateView,
-    LinkTargetView, LinkView, NotificationView, NotifySourceView, OccasionView, OverviewTab,
-    OverviewTerminal, OverviewView, OverviewWorkspace, ScratchView, SessionView, StatusView,
-    TabView, TerminalView, UrgencyView, WindowModeView, WorkspaceSummary, WorkspaceTarget,
-    WorkspaceView,
+    ActivityEntryView, AgentView, AttentionView, BranchView, ClientPrefs, CloseTarget,
+    ConsentChoice, ConsentView, ContextView, CrashProtectionOffView, DesktopServicesView,
+    EntryStateView, LinkTargetView, LinkView, NotificationView, NotifySourceView, OccasionView,
+    OverviewTab, OverviewTerminal, OverviewView, OverviewWorkspace, ScratchView, SessionView,
+    StatusView, TabView, TerminalView, UrgencyView, WindowModeView, WorkspaceSummary,
+    WorkspaceTarget, WorkspaceView,
 };

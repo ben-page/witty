@@ -7,7 +7,9 @@ use crate::reopen::{Reopen, reopen_request, rerun_choice};
 use crate::test_events::{key_event, press, press_with, tap};
 use crate::workspaces::rename_message;
 use egui::Key;
-use jetty_protocol::{ClientMsg, LaunchSpec, SessionId, SessionView, TerminalId, WorkspaceView};
+use jetty_protocol::{
+    ClientMsg, CloseTarget, LaunchSpec, SessionId, SessionView, TerminalId, WorkspaceView,
+};
 use jetty_protocol::{LayoutNode, SplitDir, TerminalView, WireName};
 use std::collections::HashSet;
 use std::sync::Arc;
@@ -1220,7 +1222,7 @@ fn asking(app: &ClientApp) -> Option<&str> {
 /// An app showing workspace 5 (one tab: terminals 1 and 2, terminal 2
 /// busy) with session 4 (last command `make`) recently closed: every
 /// opener has something to open.
-fn with_workspace() -> ClientApp {
+pub(in crate::app) fn with_workspace() -> ClientApp {
     use super::super::test_support::{split, term};
     let mut app = ClientApp::for_test();
     app.settle();
@@ -1289,10 +1291,15 @@ fn openers() -> impl Iterator<Item = (&'static str, Opener, Opened)> {
             |a| a.run(Command::ShowAbout),
             |d| matches!(d, Dialog::About),
         ),
-        // Terminal 2 is busy: the close asks first.
         (
-            "the confirm helper",
-            |a| a.run(Command::CloseTab(jetty_protocol::TabId::default())),
+            "the server's answer to a close",
+            |a| {
+                a.deliver(jetty_protocol::ServerMsg::CloseAsks {
+                    target: CloseTarget::Tabs([jetty_protocol::TabId::default()].into()),
+                    own: true,
+                    scratch: false,
+                });
+            },
             |d| {
                 matches!(
                     d,
@@ -1587,13 +1594,14 @@ fn a_row_resolves_when_it_is_picked() {
     let sent: Vec<ClientMsg> = app
         .take_sent()
         .into_iter()
-        .filter(|m| matches!(m, ClientMsg::CloseTerminal { .. }))
+        .filter(|m| matches!(m, ClientMsg::CloseUnlessRunning(_)))
         .collect();
+    let close = |t| ClientMsg::CloseUnlessRunning(CloseTarget::Terminal(t));
     assert!(
-        !sent.contains(&ClientMsg::CloseTerminal { term: term(1) }),
+        !sent.contains(&close(term(1))),
         "nothing for the dead terminal: {sent:?}"
     );
-    assert_eq!(sent, [ClientMsg::CloseTerminal { term: term(2) }]);
+    assert_eq!(sent, [close(term(2))]);
 }
 
 #[test]
@@ -1658,9 +1666,9 @@ fn commands_without_a_shortcut_are_listed() {
     assert_eq!(pick(&mut app, "Close Other Tabs"), None);
     assert_eq!(
         app.take_sent(),
-        [ClientMsg::CloseTab {
-            tab: TabId::from(11)
-        }]
+        [ClientMsg::CloseUnlessRunning(CloseTarget::Tabs(
+            [TabId::from(11)].into()
+        ))]
     );
     assert_eq!(pick(&mut app, "Move Pane to Workspace: notes"), None);
     let sent = app.take_sent();

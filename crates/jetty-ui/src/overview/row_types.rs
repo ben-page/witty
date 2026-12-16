@@ -174,8 +174,6 @@ pub enum Row {
         branch: Option<String>,
         /// Its attention setting.
         attention: AttentionView,
-        /// The foreground process is not the shell.
-        busy: bool,
         /// In the window this list is drawn in.
         here: bool,
         /// Listed under a [`Row::Group`] (drawn one level deeper).

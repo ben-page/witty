@@ -7,7 +7,7 @@ expression: "render(&all_rows(&v, &[], Some(1)))"
   Restarting Jetty turns it back on but ends them.
 ▾ terminal-emulator  window 1 (here)
   claude: plan  [NeedsYou]
-  cargo watch  [Working]  busy
+  cargo watch  [Working]
 ▾ docs  window 2
   vim notes  [Done]
 ▾ ops  detached

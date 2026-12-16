@@ -11,15 +11,16 @@
 
 use jetty_protocol::{
     ActivityEntryView, AttachTo, AttentionView, BranchView, CaseMode, ClientEnv, ClientMsg,
-    ClientPrefs, Color, ConsentChoice, ConsentView, ContextView, CrashProtectionOffView,
-    CursorShape, Direction, EncodedRow, EntryStateView, HandoffRequest, KeyCode, KeyEvent, KeyKind,
-    KeyName, LaunchCwd, LaunchPlace, LaunchSpec, LayoutNode, LayoutView, LinkTargetView, LinkView,
-    Modes, MouseEvent, MouseKind, MouseMode, NotificationView, NotifySourceView, OccasionView,
-    OverviewRequest, OverviewTab, OverviewTerminal, OverviewView, OverviewWorkspace, PatternKind,
-    Pos, PosRange, Run, ScratchView, ScreenView, SearchFrom, SearchOutcome, SearchQuery, ServerMsg,
-    SessionId, SessionView, SpanKind, SplitDir, StatusView, Style, TabId, TabView, TermUpdate,
-    TerminalId, TerminalView, UrgencyView, WindowId, WindowModeView, WireText, WorkspaceId,
-    WorkspaceSummary, WorkspaceTarget, WorkspaceView,
+    ClientPrefs, CloseTarget, Color, ConsentChoice, ConsentView, ContextView,
+    CrashProtectionOffView, CursorShape, Direction, EncodedRow, EntryStateView, HandoffRequest,
+    KeyCode, KeyEvent, KeyKind, KeyName, LaunchCwd, LaunchPlace, LaunchSpec, LayoutNode,
+    LayoutView, LinkTargetView, LinkView, Modes, MouseEvent, MouseKind, MouseMode,
+    NotificationView, NotifySourceView, OccasionView, OverviewRequest, OverviewTab,
+    OverviewTerminal, OverviewView, OverviewWorkspace, PatternKind, Pos, PosRange, Run,
+    ScratchView, ScreenView, SearchFrom, SearchOutcome, SearchQuery, ServerMsg, SessionId,
+    SessionView, SpanKind, SplitDir, StatusView, Style, TabId, TabView, TermUpdate, TerminalId,
+    TerminalView, UrgencyView, WindowId, WindowModeView, WireText, WorkspaceId, WorkspaceSummary,
+    WorkspaceTarget, WorkspaceView,
 };
 
 /// An enum's index table and its samples.
@@ -717,6 +718,10 @@ pub fn client_msg() -> WireEnum<ClientMsg> {
             },
         ),
         m("SetJettyMode", ClientMsg::SetJettyMode { on: false }),
+        m(
+            "CloseUnlessRunning",
+            ClientMsg::CloseUnlessRunning(CloseTarget::Terminal(term(1))),
+        ),
     ];
     WireEnum {
         name: "ClientMsg",
@@ -782,6 +787,7 @@ pub fn client_msg() -> WireEnum<ClientMsg> {
             ("Sync", 58),
             ("PasteRaw", 59),
             ("SetJettyMode", 60),
+            ("CloseUnlessRunning", 61),
         ],
         samples,
         labels: labels!(
@@ -848,6 +854,7 @@ pub fn client_msg() -> WireEnum<ClientMsg> {
                 ClientMsg::Sync { .. } => "Sync",
                 ClientMsg::PasteRaw { .. } => "PasteRaw",
                 ClientMsg::SetJettyMode { .. } => "SetJettyMode",
+                ClientMsg::CloseUnlessRunning(_) => "CloseUnlessRunning",
             ]
         ),
     }
@@ -1069,6 +1076,14 @@ pub fn server_msg() -> WireEnum<ServerMsg> {
         ),
         m("JettyMode", ServerMsg::JettyMode { on: true }),
         m("Exiting", ServerMsg::Exiting),
+        m(
+            "CloseAsks",
+            ServerMsg::CloseAsks {
+                target: CloseTarget::Tabs([tab(4), tab(5)].into()),
+                own: true,
+                scratch: true,
+            },
+        ),
     ];
     WireEnum {
         name: "ServerMsg",
@@ -1106,6 +1121,7 @@ pub fn server_msg() -> WireEnum<ServerMsg> {
             ("UpgradeAborted", 30),
             ("JettyMode", 31),
             ("Exiting", 32),
+            ("CloseAsks", 33),
         ],
         samples,
         labels: labels!(
@@ -1144,6 +1160,7 @@ pub fn server_msg() -> WireEnum<ServerMsg> {
                 ServerMsg::UpgradeAborted { .. } => "UpgradeAborted",
                 ServerMsg::JettyMode { .. } => "JettyMode",
                 ServerMsg::Exiting => "Exiting",
+                ServerMsg::CloseAsks { .. } => "CloseAsks",
             ]
         ),
     }
@@ -1251,6 +1268,15 @@ wire_enum!(
         ("Existing", 0, WorkspaceTarget::Existing(..) => WorkspaceTarget::Existing(workspace_id(2))),
         ("New", 1, WorkspaceTarget::New => WorkspaceTarget::New),
         ("Repo", 2, WorkspaceTarget::Repo => WorkspaceTarget::Repo),
+    ]
+);
+
+wire_enum!(
+    close_target,
+    CloseTarget,
+    [
+        ("Terminal", 0, CloseTarget::Terminal(..) => CloseTarget::Terminal(term(1))),
+        ("Tabs", 1, CloseTarget::Tabs(..) => CloseTarget::Tabs([tab(4), tab(5)].into())),
     ]
 );
 

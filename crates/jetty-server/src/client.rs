@@ -436,7 +436,8 @@ impl Outbox {
             | ServerMsg::Upgrading
             | ServerMsg::Relaunch { .. }
             | ServerMsg::UpgradeAborted { .. }
-            | ServerMsg::Exiting) => {
+            | ServerMsg::Exiting
+            | ServerMsg::CloseAsks { .. }) => {
                 drop(slot);
                 return self.latest.count(|| queued_size(&other))
                     && self.tx.send(Outgoing::Msg(other)).is_ok();
@@ -685,6 +686,7 @@ fn read_loop(
             | ClientMsg::Split { .. }
             | ClientMsg::CloseTerminal { .. }
             | ClientMsg::CloseTab { .. }
+            | ClientMsg::CloseUnlessRunning(_)
             | ClientMsg::Focus { .. }
             | ClientMsg::SelectTab { .. }
             | ClientMsg::MoveTab { .. }

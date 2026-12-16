@@ -241,7 +241,8 @@ pub(super) fn handle(msg: ServerMsg, shared: &Shared, incoming: &Sender<Incoming
         | ServerMsg::Link { .. }
         | ServerMsg::Upgrading
         | ServerMsg::Relaunch { .. }
-        | ServerMsg::UpgradeAborted { .. }) => {
+        | ServerMsg::UpgradeAborted { .. }
+        | ServerMsg::CloseAsks { .. }) => {
             if incoming.send(Incoming::Msg(other)).is_err() {
                 return Next::Stop;
             }

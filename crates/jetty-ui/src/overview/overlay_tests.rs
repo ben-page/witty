@@ -578,26 +578,18 @@ fn list_keys_open_end_and_rename() {
             Effect::Close,
         ]
     );
-    // Delete on a busy terminal asks first.
+    // Delete closes the terminal, with the question to ask if a program is running in it.
     s.select(row_of(&s, 2));
-    s.take_effects();
-    press(&mut s, &press_with(Key::Delete, Modifiers::NONE));
-    assert_eq!(s.take_effects(), vec![]);
-    assert_eq!(
-        s.take_dialog(),
-        Some(OverviewDialog::ConfirmEnd {
-            text: "\"cargo watch\" is still running. Close it?".into(),
-            then: ClientMsg::CloseTerminal { term: t(2) },
-        })
-    );
-    // Delete on an idle one ends it at once.
-    s.select(row_of(&s, 1));
     s.take_effects();
     press(&mut s, &press_with(Key::Delete, Modifiers::NONE));
     assert_eq!(
         s.take_effects(),
-        vec![Effect::Send(ClientMsg::CloseTerminal { term: t(1) })]
+        vec![Effect::CloseTerminal {
+            term: t(2),
+            question: "\"cargo watch\" is still running. Close it?".into(),
+        }]
     );
+    assert_eq!(s.take_dialog(), None);
 }
 
 #[test]

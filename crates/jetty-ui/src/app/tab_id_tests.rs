@@ -2,7 +2,9 @@
 //! tabs reorder acts on the same tab after, and one naming a tab no longer
 //! in the workspace does nothing.
 
-use jetty_protocol::{ClientMsg, LayoutNode, TabId, TabView, WorkspaceTarget, WorkspaceView};
+use jetty_protocol::{
+    ClientMsg, CloseTarget, LayoutNode, TabId, TabView, WireVec, WorkspaceTarget, WorkspaceView,
+};
 
 use super::test_support::term;
 use super::{ClientApp, Dialog};
@@ -78,6 +80,9 @@ fn a_tab_command_built_before_the_tabs_reorder_acts_on_the_same_tab_after() {
     let to_workspace = PaletteRow::MoveTab(WorkspaceChoice::New)
         .resolve(&facts)
         .expect("it acts");
+    let close = |tabs: &[TabId]| {
+        ClientMsg::CloseUnlessRunning(CloseTarget::Tabs(WireVec::cut(tabs.to_vec())))
+    };
     let to_new_window = resolve(CommandId::MoveTabToNewWindow);
     let rename = resolve(CommandId::RenameTab);
     let cases = [
@@ -94,16 +99,10 @@ fn a_tab_command_built_before_the_tabs_reorder_acts_on_the_same_tab_after() {
             resolve(CommandId::MoveTabRight),
             vec![ClientMsg::MoveTab { tab: id(1), to: 1 }],
         ),
-        (
-            resolve(CommandId::CloseTab),
-            vec![ClientMsg::CloseTab { tab: id(1) }],
-        ),
+        (resolve(CommandId::CloseTab), vec![close(&[id(1)])]),
         (
             resolve(CommandId::CloseOtherTabs),
-            vec![
-                ClientMsg::CloseTab { tab: id(2) },
-                ClientMsg::CloseTab { tab: id(3) },
-            ],
+            vec![close(&[id(2), id(3)])],
         ),
         (
             to_new_window,

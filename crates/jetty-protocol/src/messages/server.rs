@@ -1,11 +1,11 @@
 //! Messages from server to client.
 
 use crate::{
-    ActivityEntryView, ConsentView, LinkView, MAX_ACTIVITY_ENTRIES, MAX_ACTIVITY_OUTPUT, MAX_ARG,
-    MAX_ARGS, MAX_CLOSED_SESSIONS, MAX_NOTICE, MAX_SELECTED_TEXT, MAX_VISIBLE_MATCHES,
-    MAX_WORKSPACES, NotificationView, OverviewRequest, OverviewView, PosRange, SearchOutcome,
-    SessionView, TabId, TermUpdate, TerminalId, WireName, WirePath, WireText, WireToken, WireVec,
-    WireVersion, WorkspaceId, WorkspaceSummary, WorkspaceView,
+    ActivityEntryView, CloseTarget, ConsentView, LinkView, MAX_ACTIVITY_ENTRIES,
+    MAX_ACTIVITY_OUTPUT, MAX_ARG, MAX_ARGS, MAX_CLOSED_SESSIONS, MAX_NOTICE, MAX_SELECTED_TEXT,
+    MAX_VISIBLE_MATCHES, MAX_WORKSPACES, NotificationView, OverviewRequest, OverviewView, PosRange,
+    SearchOutcome, SessionView, TabId, TermUpdate, TerminalId, WireName, WirePath, WireText,
+    WireToken, WireVec, WireVersion, WorkspaceId, WorkspaceSummary, WorkspaceView,
 };
 use serde::{Deserialize, Serialize};
 use std::borrow::Cow;
@@ -218,6 +218,17 @@ pub enum ServerMsg {
     /// none of its queued windows, so a launch queued before another window's Quit All starts no client and no
     /// server (#85). Added in `PROTO_VERSION` 31.
     Exiting,
+    /// The answer to a [`ClientMsg::CloseUnlessRunning`](crate::ClientMsg::CloseUnlessRunning) that closed nothing: a
+    /// program is running in a terminal it would end. At least one of `own` and `scratch` is true. Confirmed, the
+    /// window sends `CloseTerminal`, or `CloseTab` for each tab. Added in `PROTO_VERSION` 34.
+    CloseAsks {
+        /// What was to close, as the request named it.
+        target: CloseTarget,
+        /// A program is running in a terminal of `target`.
+        own: bool,
+        /// A program is running in the scratch terminal the close would end (it would leave the workspace no tab).
+        scratch: bool,
+    },
 }
 
 impl ServerMsg {

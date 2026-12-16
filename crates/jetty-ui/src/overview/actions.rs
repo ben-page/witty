@@ -40,7 +40,7 @@ pub enum RowAction {
     Watch,
     /// Stop notifying on every change.
     Unwatch,
-    /// Close the terminal.
+    /// Close the terminal, after asking while a program is running in it.
     End,
     /// Show a detached workspace.
     OpenWorkspace,
@@ -69,6 +69,13 @@ pub enum Outcome {
     AttachHere(AttachTo),
     /// Open a window for this target.
     Launch(WindowTarget),
+    /// Close this terminal unless a program is running in it; then ask first.
+    CloseTerminal {
+        /// The terminal.
+        term: TerminalId,
+        /// The question.
+        question: String,
+    },
     /// Ask first; send `then` on confirmation.
     Confirm {
         /// The question.
@@ -297,10 +304,12 @@ pub fn outcome(
                 id,
                 tab: Some(_),
                 title,
-                busy,
                 ..
             },
-        ) => end_terminal(*id, title, *busy),
+        ) => vec![Outcome::CloseTerminal {
+            term: *id,
+            question: format!("\"{title}\" is still running. Close it?"),
+        }],
         (
             RowAction::Restore | RowAction::Open,
             Row::Closed {
@@ -338,19 +347,6 @@ fn open_workspace(id: WorkspaceId, place: Place, here: bool, has_workspace: bool
             Outcome::AttachHere(AttachTo::Workspace(id)),
             Outcome::CloseOverlay,
         ],
-    }
-}
-
-/// Closing a terminal: at once, or after asking while it is running.
-fn end_terminal(id: TerminalId, title: &str, busy: bool) -> Vec<Outcome> {
-    let close = ClientMsg::CloseTerminal { term: id };
-    if busy {
-        vec![Outcome::Confirm {
-            text: format!("\"{title}\" is still running. Close it?"),
-            then: close,
-        }]
-    } else {
-        vec![Outcome::Send(close)]
     }
 }
 

@@ -6,7 +6,7 @@ expression: "render(&all_rows(&v, &closed, Some(2)))"
   vim notes  [Done]
 ▾ terminal-emulator  jetty · main  window 1
   claude: plan  [NeedsYou]  main
-  cargo watch  [Working]  main  busy
+  cargo watch  [Working]  main
 ▾ ops  detached
   psql staging  [Idle]  muted
 ▾ old  detached
