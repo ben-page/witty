@@ -115,12 +115,13 @@ pub(super) fn run_guarded(host: Host, rx: &Receiver<Msg>) {
 /// exec) are bounded by `GitConfig::probe_timeout`; one that gives no answer makes the lookup `Err(retry)`, and the
 /// host asks again. At the composition root the host's prober and the git provider's share one `ProbeGuard`
 /// ([`HostSpawner::with_probe_guard`], `GitConfig::with_probe_guard`): a stuck call refuses its path in both
-/// probers, and a stuck call on a canonical path (a watched file, a git dir) its whole mount while it is stuck; a
-/// call on the shell's folder, which may go through a symlink, refuses only that folder. Both refuse every call once
-/// 16 calls are stuck between them: change detection and every resolve stop until a stuck call returns. A path whose
-/// stuck call returns is still refused for a cool-down: 5 s, doubling while the path keeps timing out, up to 300 s;
-/// an answer in time ends it. That is one shared cap: up to 16 abandoned probe threads and 16 reaper threads, plus the
-/// reap thread of each spawn that outlived its probe and then returned a child (one per such spawn, not counted).
+/// probers, and a stuck call on a canonical path (such as a watched file, a git dir or the shell's canonical folder)
+/// its whole mount while it is stuck; a call on the folder as the shell reports it, which may go through a symlink, or
+/// on the `git` program refuses only that path. Both refuse every call once 16 calls are stuck between them: change
+/// detection and every resolve stop until a stuck call returns. A path whose stuck call returns is still refused for a
+/// cool-down: 5 s, doubling while the path keeps timing out, up to 300 s; an answer in time ends it. That is one shared
+/// cap: up to 16 abandoned probe threads and 16 reaper threads, plus the reap thread of each spawn that outlived its
+/// probe and then returned a child (one per such spawn, not counted).
 pub struct ContextHost {
     pub(super) tx: Sender<Msg>,
     /// The thread and the channel that disconnects when its body ends.

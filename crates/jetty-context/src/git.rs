@@ -252,8 +252,9 @@ impl GitProvider {
         self.outcome(key, path, result)
     }
 
-    /// [`probe_as`](Self::probe_as) on a canonical `path` (the shell's folder,
-    /// a git dir git printed): a stuck call refuses its whole mount.
+    /// [`probe_as`](Self::probe_as) on a canonical `path` (the shell's
+    /// canonical folder, a git dir git printed): a stuck call refuses its whole
+    /// mount.
     fn probe_canonical<T: Send + 'static>(
         &mut self,
         key: &str,

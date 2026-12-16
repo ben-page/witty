@@ -361,7 +361,7 @@ impl Router {
         if let Some(w2) = other {
             self.cancel_drop_from(w2);
         }
-        // Without a swap `w`'s former terminals go unobserved: note their
+        // Without a swap `w`'s former terminals go out of view: note their
         // folders now, as `detach` does.
         if other.is_none() {
             let terms = self.connections.terms_of(w);

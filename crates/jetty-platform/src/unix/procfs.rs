@@ -49,11 +49,14 @@ pub(super) fn read_proc_file(dir: &OwnedFd, name: &str, max: u64) -> Option<Vec<
 /// keeps its text. A folder whose link count cannot be had (`statx` fails, or does not fill it in)
 /// is not reported.
 ///
-/// A mount whose server is gone does not hold this up: the kernel makes the text from what it has in
-/// memory, and the link count is asked for with `AT_STATX_DONT_SYNC`, which takes the count the kernel
-/// holds where a plain `stat` asks the server and waits. Two limits on a network mount:
+/// A mount whose server no longer answers does not hold this up: the kernel makes the text from what it
+/// has in memory, and the link count is asked for with `AT_STATX_DONT_SYNC`, which takes the count the
+/// kernel holds where a plain `stat` asks the server and waits. This was measured on a FUSE mount whose
+/// server had stopped answering, and on no other kind. NFS has two limits, known from reading the kernel
+/// source, not measured:
 /// - A folder that another machine removed may still have its old count here, and then keeps its text.
-/// - NFS looks again at a folder removed from this machine on the way to it, which can ask the server.
+/// - A folder removed from this machine is looked up again on the way to it, which can ask the server and
+///   wait.
 #[must_use]
 pub fn proc_cwd(pid: u32) -> Option<String> {
     let dir = open_proc_dir(pid)?;
@@ -77,6 +80,9 @@ fn has_links(mask: u32, nlink: u32) -> bool {
 /// Whether process `pid` is in this process's mount namespace, so that a path names the same file in both. False when
 /// either namespace cannot be read: the process is gone or has ended, or belongs to another user. Reads two links of
 /// `/proc`; touches no mount.
+///
+/// It says nothing about one folder: where the folder's mount was lazily unmounted or mounted over, the text of
+/// [`proc_cwd`] may name another folder or none, in the same namespace too.
 #[must_use]
 pub fn shares_mounts(pid: u32) -> bool {
     let namespace =

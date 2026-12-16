@@ -14,12 +14,14 @@
 //! time ends the cool-down. At the guard's cap of stuck workers ([`MAX_STUCK_PROBES`], or the caller's own,
 //! [`ProbeGuard::with_max_stuck`]) every call is refused, so a dead mount costs a bounded number of threads.
 //!
-//! Only a canonical path (absolute, symlinks resolved) takes a mount: a mount is found by comparing strings, and a
-//! path through a symlink names the mount of the link, not of the folder its call hangs in. The shell reports its
-//! folder logically (`$PWD`, symlinks kept), so with `~/nfs` linked to `/mnt/nfs`, a call stuck on `~/nfs/proj`
-//! would refuse `/home` (or `/`) and every healthy terminal on it, for as long as the call stays stuck. A path as
-//! the caller got it ([`PathKind::AsGiven`], the default of [`Prober::run`]) refuses only itself and what lies under
-//! it. The refusal side compares strings for every call: any path under a dead mount's point is refused.
+//! Only a canonical path (absolute, symlinks resolved) takes a mount: a mount is found by comparing strings, and a path
+//! through a symlink names the mount of the link, not of the folder its call hangs in. A shell reports its folder
+//! logically (`$PWD`, symlinks kept), so with `~/nfs` linked to `/mnt/nfs`, a call stuck on `~/nfs/proj` would refuse
+//! `/home` (or `/`) and every healthy terminal on it, for as long as the call stays stuck. A caller that also knows the
+//! canonical path (the OS gives it for a process's folder) can make a call on that one first, which then meets the
+//! stall and takes the mount. A path as the caller got it ([`PathKind::AsGiven`], the default of [`Prober::run`])
+//! refuses only itself and what lies under it. The refusal side compares strings for every call: any path under a dead
+//! mount's point is refused.
 //!
 //! A caller that has only a path as given, but wants the mount rule, resolves it inside the call, one name at a time
 //! ([`Prober::run_walk`]). Before it touches anything it names the canonical path it is about to touch (the folder
@@ -87,11 +89,12 @@ const DEFAULT_NAME: &str = "jetty-probe";
 /// What a probed path says about its mount: whether its stuck call may refuse the whole mount (see the module).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PathKind {
-    /// As the caller got it, perhaps through a symlink (the shell's folder, the `git` program): a stuck call
+    /// As the caller got it, perhaps through a symlink (the folder a shell reports, the `git` program): a stuck call
     /// refuses only this path and what lies under it, and reads no mount table.
     AsGiven,
-    /// Canonical: absolute with every symlink resolved, so its string names the mount its call runs in (a git dir
-    /// `git rev-parse --path-format=absolute` printed, a file under one). A stuck call also refuses that mount.
+    /// Canonical: absolute with every symlink resolved, so its string names the mount its call runs in (a process's
+    /// folder as the OS gives it, a git dir `git rev-parse --path-format=absolute` printed, a file under one). A stuck
+    /// call also refuses that mount.
     Canonical,
 }
 

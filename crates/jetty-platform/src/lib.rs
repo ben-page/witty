@@ -24,7 +24,8 @@
 //!   `SIGKILL` when the thread that started it ends.
 //! - The process (`unix/process.rs`): its priority, standard streams, user database entry, host name and a new
 //!   session ([`new_session`]).
-//! - `/proc` (`unix/procfs.rs`, Linux): [`ProcFs`], a process's identity, working directory and group.
+//! - `/proc` (`unix/procfs.rs`, Linux): [`ProcFs`], a process's identity, working directory and group, and whether it
+//!   shares this process's mounts.
 //! - The mount table (`mounts.rs`, the trait; `unix/mounts.rs`, Linux): [`MountTable`], the mount points the process
 //!   sees, read from `/proc/self/mountinfo` by [`ProcMountTable`] (`mount_table`); [`NoMountTable`] knows none.
 //! - Filesystem calls with a deadline (`probe.rs`, portable): [`probe::Prober`] runs each call on a kept worker thread

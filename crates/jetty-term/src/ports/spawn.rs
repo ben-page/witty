@@ -188,11 +188,14 @@ pub trait TerminalIo: Send + Sync {
     /// The shell's current working folder as the OS reports it, for when the
     /// shell does not report it itself (OSC 7). `None` if unknown: the
     /// process has exited, the OS does not say, or the path is not UTF-8.
-    /// Cheap (one system call); does not block on the terminal.
+    /// Cheap (a few system calls); does not block on the terminal.
     fn cwd(&self) -> Option<String>;
     /// Whether the path [`cwd`](Self::cwd) gives, read in this process, names that same folder with no symlink on the
     /// way. False when that is not known, as once the process has exited. Cheap; does not block. The default is
     /// `false`.
+    ///
+    /// One limit: for a folder whose mount was lazily unmounted or mounted over, the path may name another folder or
+    /// none, and this may still say true.
     fn cwd_is_canonical(&self) -> bool {
         false
     }

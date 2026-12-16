@@ -162,7 +162,7 @@ impl Router {
             return;
         };
         self.cancel_drop_from(w);
-        // The terminals stay unobserved while detached: note their folders now.
+        // The terminals go out of view, where their folders are looked at less often: note them now.
         self.observe_cwds(&terms);
         if self.remove_client(w) {
             self.model.detach_window(w, self.now.unix);
