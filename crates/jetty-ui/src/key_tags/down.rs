@@ -106,6 +106,11 @@ impl DownKeys {
             .map(|d| d.press)
     }
 
+    /// The presses no release matched, oldest first.
+    pub(super) fn presses(&self) -> impl Iterator<Item = PressedKey> + '_ {
+        self.0.iter().filter(|d| !d.released).map(|d| d.press)
+    }
+
     /// Whether `code` was down at some time in this frame.
     pub(super) fn is_down(&self, code: u32) -> bool {
         self.0.iter().any(|d| d.code == code)

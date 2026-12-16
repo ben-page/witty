@@ -6,7 +6,7 @@
 //! the tap's new records as pending, and [`KeyTagger::tag`] gives a press or a release of the key a record predicts
 //! that record's name, code and modifiers: so two twins held together are told apart by their codes. Records are
 //! matched, never trusted: a record no event claims by the end of the frame after the one it was drained in is
-//! dropped, and an event no record predicts goes on untagged.
+//! dropped, and an event no record predicts goes on untagged (its record may come a frame late: see `late`).
 //!
 //! egui's own repeat flag cannot tell twins apart (it calls the second twin's press a repeat, and the first
 //! autorepeat after one twin's release a press), so a press takes its record whatever the flag says: a tap records
@@ -15,12 +15,13 @@
 //!
 //! Keypad `*` has no egui key: egui reports it as `Text("*")` only.
 //!
-//! Modules: `down` is the list of recorded keys that are down; `text_only` is Keypad `*`'s half of the tagger;
-//! `fake_tap` is the tests' key tap.
+//! Modules: `down` is the list of recorded keys that are down; `late` spends a record that comes a frame late on its
+//! own event; `text_only` is Keypad `*`'s half of the tagger; `fake_tap` is the tests' key tap.
 
 mod down;
 #[cfg(test)]
 mod fake_tap;
+mod late;
 mod text_only;
 
 use egui::{Event, Key};
@@ -33,6 +34,7 @@ use down::DownKeys;
 pub(crate) use down::PressedKey;
 #[cfg(test)]
 pub(crate) use fake_tap::FakeTap;
+use late::Untagged;
 use text_only::{HELD_TEXT_CAP, HeldText};
 pub(crate) use text_only::{TextKeypad, keypad_text};
 
@@ -69,9 +71,21 @@ struct Pending {
     frame: u64,
     /// A text-only key's release record came before its text: its release is due as soon as it matches.
     released: bool,
+    /// A press record spent on an event of the frame before ([`KeyTagger::spend`]): only a press no other record
+    /// predicts takes it.
+    spent: bool,
 }
 
 impl Pending {
+    fn new(record: KeyRecord, frame: u64) -> Self {
+        Self {
+            record,
+            frame,
+            released: false,
+            spent: false,
+        }
+    }
+
     fn is(&self, action: KeyAction) -> bool {
         self.record.action == action
     }
@@ -87,6 +101,8 @@ pub(crate) struct KeyTagger {
     drained: Vec<KeyRecord>,
     /// The recorded keys that are down.
     down: DownKeys,
+    /// The last frame's events that found no record, until this frame's records are drained; then this frame's.
+    untagged: Untagged,
     /// Text-only keys held, oldest first.
     held_text: Vec<HeldText>,
     /// Text-only keys released in this frame, for [`KeyTagger::take_releases`].
@@ -103,6 +119,7 @@ impl Default for KeyTagger {
             pending: Vec::with_capacity(PENDING_CAP),
             drained: Vec::with_capacity(MAX_KEY_RECORDS),
             down: DownKeys::default(),
+            untagged: Untagged::default(),
             held_text: Vec::with_capacity(HELD_TEXT_CAP),
             releases: Vec::with_capacity(MAX_KEY_RECORDS),
             frame: 0,
@@ -113,8 +130,8 @@ impl Default for KeyTagger {
 
 impl KeyTagger {
     /// Starts a frame: drops the records drained two frames ago (a release among them still takes its key off the
-    /// down list) and the text-only releases the last frame did not take, files the tap's new records as pending,
-    /// pairs a text-only key's release record with its press, and keeps the tap's modifiers.
+    /// down list) and the text-only releases the last frame did not take, files the tap's new records as pending
+    /// but those of the last frame's events ([`Self::spend`]), pairs a text-only key's release record with its press, and keeps the tap's modifiers.
     pub(crate) fn begin_frame(&mut self, tap: &mut dyn KeyTap) {
         self.frame += 1;
         self.down.begin_frame();
@@ -132,23 +149,20 @@ impl KeyTagger {
             let record = self.drained[i];
             if record.action == KeyAction::Release && text_of(record.key).is_some() {
                 self.release_text(record);
-            } else {
-                self.file(record);
+            } else if !self.spend(record) {
+                self.file(Pending::new(record, self.frame));
             }
         }
+        self.untagged.clear();
         self.mods_now = tap.mods_now();
     }
 
-    /// Files `record` as pending.
-    fn file(&mut self, record: KeyRecord) {
+    /// Files `record` as the newest pending one.
+    fn file(&mut self, record: Pending) {
         if self.pending.len() == PENDING_CAP {
             self.drop_oldest();
         }
-        self.pending.push(Pending {
-            record,
-            frame: self.frame,
-            released: false,
-        });
+        self.pending.push(record);
     }
 
     /// Drops the oldest pending record, which no event claimed. A release says its key is up all the same.
@@ -171,15 +185,24 @@ impl KeyTagger {
             key,
             physical_key,
             pressed,
+            repeat,
             ..
         } = ev
         else {
             return None;
         };
-        let record = if *pressed {
-            self.take_press(*key, *physical_key)?
+        let taken = if *pressed {
+            self.take_press(*key, *physical_key)
         } else {
-            self.take_release(*key, *physical_key)?
+            self.take_release(*key, *physical_key)
+        };
+        let Some(record) = taken else {
+            if *pressed {
+                self.missed_press(*key, *physical_key, *repeat);
+            } else {
+                self.missed_release(*key, *physical_key);
+            }
+            return None;
         };
         let tag = KeyTag {
             key: record.key,
@@ -207,9 +230,15 @@ impl KeyTagger {
                     .iter()
                     .any(|p| p.is(KeyAction::Release) && p.record.code == code)
         };
-        let found = self.pending.iter().enumerate().position(|(i, p)| {
-            p.is(KeyAction::Press) && predicts(p.record.key, key, physical) && !release_to_come(i)
-        })?;
+        let find = |spent: bool| {
+            self.pending.iter().enumerate().position(|(i, p)| {
+                p.spent == spent
+                    && p.is(KeyAction::Press)
+                    && predicts(p.record.key, key, physical)
+                    && !release_to_come(i)
+            })
+        };
+        let found = find(false).or_else(|| find(true))?;
         let record = self.take(found);
         self.down.press(
             record.code,
@@ -278,11 +307,12 @@ impl KeyTagger {
         self.mods_now
     }
 
-    /// Drops every pending record, every key that is down, held text-only key and release due (the window lost the
-    /// keyboard).
+    /// Drops every pending record, every key that is down, event without a record, held text-only key and release due
+    /// (the window lost the keyboard).
     pub(crate) fn forget(&mut self) {
         self.pending.clear();
         self.down.clear();
+        self.untagged.clear();
         self.held_text.clear();
         self.releases.clear();
     }
@@ -295,11 +325,12 @@ impl KeyTagger {
 
     /// The buffers' capacities, to show a frame allocates nothing.
     #[cfg(test)]
-    fn capacities(&self) -> [usize; 5] {
+    fn capacities(&self) -> [usize; 6] {
         [
             self.pending.capacity(),
             self.drained.capacity(),
             self.down.capacity(),
+            self.untagged.capacity(),
             self.held_text.capacity(),
             self.releases.capacity(),
         ]

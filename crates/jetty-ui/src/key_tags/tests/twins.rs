@@ -197,12 +197,92 @@ fn a_main_twin_is_matched_by_its_place() {
     assert_eq!(rig.tag(&quote), tagged(main_4));
 }
 
+/// A rig whose tap answers, so a record can be late.
+fn answering() -> Rig {
+    let rig = Rig::new();
+    rig.tap.set_mods(Some(KeyMods::NUM_LOCK));
+    rig
+}
+
 #[test]
-fn forget_drops_down_keys() {
+fn a_late_record_does_not_tag_the_next_press() {
+    let mut rig = answering();
+    rig.frame(&[]);
+    assert_eq!(
+        rig.tag(&first()),
+        None,
+        "Keypad 5, its record still to come"
+    );
+    rig.frame(&[down(KP_5), down(MAIN_5)]);
+    assert!(rig.tagger.is_down(KP_5.1));
+    assert_eq!(rig.tag(&repeat()), tagged(MAIN_5));
+}
+
+#[test]
+fn a_late_record_tags_no_autorepeat_of_its_own_press() {
+    let mut rig = answering();
+    rig.frame(&[]);
+    assert_eq!(rig.tag(&first()), None);
+    rig.frame(&[down(KP_5)]);
+    assert_eq!(rig.tag(&repeat()), None, "the press it is late for went on");
+    rig.frame(&[up(KP_5)]);
+    assert_eq!(rig.tag(&release()), tagged(KP_5));
+}
+
+#[test]
+fn a_late_release_record_does_not_tag_the_next_release() {
+    // The main 5's tap, its records late, then Keypad 5's: each release is its own key's.
+    let mut rig = answering();
+    rig.frame(&[]);
+    assert_eq!(rig.tag(&first()), None);
+    assert_eq!(rig.tag(&release()), None);
+    rig.frame(&[down(MAIN_5), up(MAIN_5), down(KP_5)]);
+    assert!(!rig.tagger.is_down(MAIN_5.1));
+    assert_eq!(rig.tag(&first()), tagged(KP_5));
+    rig.frame(&[up(KP_5)]);
+    assert_eq!(rig.tag(&release()), tagged(KP_5));
+}
+
+#[test]
+fn a_press_that_never_had_a_record_does_not_rob_the_next() {
+    let mut rig = answering();
+    rig.frame(&[]);
+    assert_eq!(rig.tag(&first()), None);
+    assert_eq!(rig.tag(&release()), None);
+    rig.frame(&[down(KP_5)]);
+    assert_eq!(rig.tag(&first()), tagged(KP_5));
+}
+
+#[test]
+fn a_debt_lasts_one_frame() {
+    let mut rig = answering();
+    rig.frame(&[]);
+    assert_eq!(rig.tag(&first()), None);
+    rig.frame(&[]);
+    rig.frame(&[down(MAIN_5)]);
+    assert_eq!(rig.tag(&repeat()), tagged(MAIN_5));
+}
+
+#[test]
+fn with_no_answer_from_the_tap_no_record_is_late() {
+    // Before the tap is ready no record is on its way for the keys pressed then.
     let mut rig = Rig::new();
+    rig.frame(&[]);
+    assert_eq!(rig.tag(&first()), None);
+    rig.frame(&[down(MAIN_5)]);
+    assert_eq!(rig.tag(&repeat()), tagged(MAIN_5));
+}
+
+#[test]
+fn forget_drops_down_keys_and_debts() {
+    let mut rig = answering();
     rig.frame(&[down(MAIN_5), down(KP_5)]);
     assert_eq!(rig.tag(&first()), tagged(MAIN_5));
     assert_eq!(rig.tag(&repeat()), tagged(KP_5));
     rig.tagger.forget();
     assert!(!rig.tagger.is_down(MAIN_5.1) && !rig.tagger.is_down(KP_5.1));
+    assert_eq!(rig.tag(&first()), None);
+    rig.tagger.forget();
+    rig.frame(&[down(MAIN_5)]);
+    assert_eq!(rig.tag(&repeat()), tagged(MAIN_5));
 }

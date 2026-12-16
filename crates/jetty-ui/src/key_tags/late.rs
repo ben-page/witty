@@ -1,0 +1,135 @@
+//! Records that come a frame after their event. The event went on untagged; left pending, its record would tag a
+//! later event, of the key's twin perhaps. So while the tap answers, an event with no record is remembered for one
+//! frame, and a record that predicts it in that frame is spent on it.
+//!
+//! An event that never had a record (its key went down as the window got the keyboard) would so take the next press's
+//! record, whose own event would take the next one's, and so on. Hence the limit of one frame, and one exception: the
+//! record of a press that came up in its own frame may still tag a later press ([`KeyTagger::spend`]).
+
+use egui::Key;
+use jetty_platform::{KeyAction, KeyRecord, MAX_KEY_RECORDS};
+
+use super::{KeyTagger, Pending, PressedKey, keypad_of, predicts};
+
+/// The most events remembered; past it the oldest is forgotten, since the late records are the last ones' of a frame.
+const UNTAGGED_CAP: usize = MAX_KEY_RECORDS;
+
+/// The frame's presses and releases that found no record, in order.
+#[derive(Debug)]
+pub(super) struct Untagged(Vec<(KeyAction, PressedKey)>);
+
+impl Default for Untagged {
+    fn default() -> Self {
+        Self(Vec::with_capacity(UNTAGGED_CAP))
+    }
+}
+
+impl Untagged {
+    fn push(&mut self, action: KeyAction, event: PressedKey) {
+        if self.0.len() == UNTAGGED_CAP {
+            self.0.remove(0);
+        }
+        self.0.push((action, event));
+    }
+
+    /// Forgets every event.
+    pub(super) fn clear(&mut self) {
+        self.0.clear();
+    }
+
+    /// The releases that can be of `press`, with their index.
+    fn releases_of(&self, press: PressedKey) -> impl Iterator<Item = (usize, &PressedKey)> {
+        self.0
+            .iter()
+            .enumerate()
+            .filter(move |(_, (action, e))| {
+                *action == KeyAction::Release && press.releases_as(e.key, e.physical)
+            })
+            .map(|(i, (_, e))| (i, e))
+    }
+
+    /// The buffer's capacity, to show a frame allocates nothing.
+    #[cfg(test)]
+    pub(super) fn capacity(&self) -> usize {
+        self.0.capacity()
+    }
+}
+
+impl KeyTagger {
+    /// Remembers a press that found no record, unless it is an autorepeat: egui calls it one, or a recorded key at its
+    /// place is down (after one twin's release, egui calls the other's autorepeat a first press). A key whose own
+    /// release found no record in this frame is up.
+    pub(super) fn missed_press(&mut self, key: Key, physical: Option<Key>, repeat: bool) {
+        let down = self
+            .down
+            .presses()
+            .filter(|d| d.repeats_as(key, physical))
+            .count();
+        let event = PressedKey {
+            key,
+            physical,
+            keypad: None,
+        };
+        if self.mods_now.is_some() && !repeat && down <= self.untagged.releases_of(event).count() {
+            self.untagged.push(KeyAction::Press, event);
+        }
+    }
+
+    /// Remembers a release that found no record.
+    pub(super) fn missed_release(&mut self, key: Key, physical: Option<Key>) {
+        if self.mods_now.is_some() {
+            let event = PressedKey {
+                key,
+                physical,
+                keypad: None,
+            };
+            self.untagged.push(KeyAction::Release, event);
+        }
+    }
+
+    /// Spends `record`, new in this frame, on the event of the last frame it predicts; `false` when there is none.
+    ///
+    /// A press's key is down from now on. When its event's release came in that frame too, the record may as well be
+    /// of a press still to come, so it stays pending: a press that no unspent record predicts takes it. A key still
+    /// held is no such case, since its next press event is an autorepeat. A release's key is up.
+    pub(super) fn spend(&mut self, record: KeyRecord) -> bool {
+        let pressed = self.down.unreleased(record.code);
+        let found = self.untagged.0.iter().position(|(action, e)| {
+            *action == record.action
+                && match pressed {
+                    Some(press) if record.action == KeyAction::Release => {
+                        press.releases_as(e.key, e.physical)
+                    }
+                    _ => predicts(record.key, e.key, e.physical),
+                }
+        });
+        let Some(found) = found else {
+            return false;
+        };
+        let (_, event) = self.untagged.0.remove(found);
+        match record.action {
+            KeyAction::Press => {
+                let press = PressedKey {
+                    keypad: keypad_of(record.key),
+                    ..event
+                };
+                self.down.press(record.code, press);
+                let released = self
+                    .untagged
+                    .releases_of(press)
+                    .any(|(i, e)| i >= found && e.key == press.key);
+                if released {
+                    self.file(Pending {
+                        spent: true,
+                        ..Pending::new(record, self.frame)
+                    });
+                }
+            }
+            KeyAction::Release => {
+                self.down.lose(record.code);
+                self.pending.retain(|p| p.record.code != record.code);
+            }
+        }
+        true
+    }
+}

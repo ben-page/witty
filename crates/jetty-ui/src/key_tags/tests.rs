@@ -306,6 +306,7 @@ fn begin_frame_keeps_the_taps_modifiers() {
 #[test]
 fn frames_allocate_nothing_once_warm() {
     let mut rig = Rig::new();
+    rig.tap.set_mods(Some(KeyMods::NUM_LOCK));
     let before = rig.tagger.capacities();
     // Every keypad key and main twin pressed, over and over: more keys down than the tagger remembers.
     let twins = KeypadKey::ALL.iter().flat_map(|&k| {

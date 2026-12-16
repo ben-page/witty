@@ -147,6 +147,15 @@ impl Keyboard {
         }
     }
 
+    /// The record of `d`, which came unseen in the frame before.
+    fn late(&self, d: Does) {
+        match d {
+            Down(k) | DownUnseen(k) => self.record(k, KeyAction::Press),
+            Up(k) | UpUnseen(k) => self.record(k, KeyAction::Release),
+            Again(_) => {}
+        }
+    }
+
     /// One frame in which the keys do `does`, with `modifiers` held.
     fn frame_with(&mut self, does: &[Does], modifiers: Modifiers) -> Vec<Routed> {
         let mut events = Vec::new();

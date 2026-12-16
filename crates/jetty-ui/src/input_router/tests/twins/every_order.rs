@@ -153,3 +153,58 @@ fn every_order_of_keypad_four_and_both_its_main_twins_keeps_them_apart() {
     // Num Lock off: Keypad 4 shares its egui key with the Left arrow and its physical key with the 4.
     assert_kept_apart(&[MAIN_4, KP_LEFT, MAIN_LEFT], 4);
 }
+
+/// `d` with no record in its frame.
+fn unseen(d: Does) -> Does {
+    match d {
+        Down(k) => DownUnseen(k),
+        Up(k) => UpUnseen(k),
+        other => other,
+    }
+}
+
+/// Runs `frames` with the records of each frame's last `late(frame)` events a frame late, which is how a tap that is
+/// behind gives them, and checks that nothing is typed twice, lost or left down.
+fn assert_late_records_hold(frames: &[&[Does]], late: impl Fn(usize) -> usize) {
+    let mut k = Keyboard::new();
+    let mut sent = Vec::new();
+    let mut owed: Vec<Does> = Vec::new();
+    let mut what = Vec::new();
+    for (i, f) in frames.iter().enumerate() {
+        for d in owed.drain(..) {
+            k.late(d);
+        }
+        let on_time = f.len() - late(i).min(f.len());
+        let (seen, behind) = f.split_at(on_time);
+        let does: Vec<_> = seen
+            .iter()
+            .copied()
+            .chain(behind.iter().map(|&d| unseen(d)))
+            .collect();
+        owed.extend(behind);
+        let got = k.frame_with(&does, Modifiers::NONE);
+        what.push(format!(
+            "{:?} + late {:?} -> {got:?}",
+            ideal(seen),
+            ideal(behind)
+        ));
+        sent.extend(got);
+    }
+    let does: Vec<_> = frames.iter().flat_map(|f| f.iter().copied()).collect();
+    assert_typed_and_up(&does, &sent, &what.join("\n"));
+}
+
+#[test]
+fn no_twin_stays_down_whatever_records_come_a_frame_late() {
+    for twins in [[MAIN_5, KP_5], [MAIN_4, KP_LEFT], [MAIN_LEFT, KP_LEFT]] {
+        for does in orders(&twins, 4) {
+            for frames in cuts(&does) {
+                // Each frame's last record late or not, in every combination; then whole frames late.
+                for which in 0..1_usize << frames.len() {
+                    assert_late_records_hold(&frames, |i| which >> i & 1);
+                    assert_late_records_hold(&frames, |i| (which >> i & 1) * usize::MAX);
+                }
+            }
+        }
+    }
+}
