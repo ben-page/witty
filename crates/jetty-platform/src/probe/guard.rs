@@ -78,7 +78,8 @@ struct Stuck {
     mount: Option<String>,
     /// The table read after this call timed out has answered, so the last table is no older than that. Without it the
     /// call takes no mount, also when it moves on: an older table lacks the mounts made since, and by it a path on one
-    /// of them is on the healthy mount above.
+    /// of them is on the healthy mount above. Bound: with probers on two threads, an older read that finishes last can
+    /// replace a newer table; no guard is shared across threads today.
     table_read: bool,
     /// Gets the time the stuck call returned, then disconnects, when the worker's thread ends.
     ended: Receiver<Instant>,
@@ -180,8 +181,8 @@ impl ProbeGuard {
 
     /// Records that the call whose worker signals on `call` is about to touch `canonical`: in its stuck entry when it
     /// was abandoned, with the mount the last table gives if the read after its own timeout answered, else with none;
-    /// or as where the running walk stands. Refuses as [`admit`](Self::admit) does, recording nothing, but never for the cap
-    /// nor for the call's own entry.
+    /// or as where the running walk stands. Refuses as [`admit`](Self::admit) does, recording nothing, but never for
+    /// the cap nor for the call's own entry.
     pub(crate) fn step(&self, call: &Receiver<Instant>, canonical: &str) -> Result<(), ProbeError> {
         let mut state = self.lock();
         let now = (state.now)();
@@ -260,7 +261,8 @@ impl ProbeGuard {
     /// becomes `points`, and that call, while it is still stuck, takes as its mount the longest point its path lies
     /// under, by string (the path it stands at now: a walk may have moved on since). Call it only for a call that
     /// stands at a canonical path: through a symlink the string names the link's mount, not the mount the call
-    /// hangs in. Gives the mount it took, if any.
+    /// hangs in. Gives the mount it took, if any. Bound: with probers on two threads, an older read that finishes last
+    /// can replace a newer table; no guard is shared across threads today.
     pub(crate) fn mounts_read(
         &self,
         ended: &Receiver<Instant>,
