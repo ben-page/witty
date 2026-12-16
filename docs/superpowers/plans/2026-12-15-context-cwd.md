@@ -371,3 +371,28 @@ sends today.
       doc and `git/folder.rs`, the decisions to ADR-0028. `git grep -n 2026-12-15-context-cwd`, de-link, delete the file,
       name the sha of its last version in the commit, and land that.
 - [ ] **Clean up:** remove the worktree and the `plan/context-cwd` branch. Report the ledger, the counts and the issues filed.
+
+## Ledger of rulings
+
+Where a ruling differs from the text above, the ruling is what was built.
+
+| Ruling | Reason | Cost if wrong |
+|---|---|---|
+| The provider does not compare device and inode. It looks at `C` first, then resolves `L` and looks up where it leads now, also with no `C`. Nothing is cached under a link's name. | A bind mount shares device and inode but has other parents: it gave a wrong repo (measured). A re-pointed link kept its old repo once its name was cached (Review Focus 3). | One more probe per lookup of a folder with no `C`. On a dead mount such a folder costs a deadline of its own, also when cached, where the cached `HEAD` read took the mount before. |
+| The host owes an answer whenever a request names another folder than the last one, and sends it even if it equals the last answer. | The router drops late answers and skips repeated requests; `b`, then `a` again in one drain, was never answered. | One ignored message per such return. |
+| An unknown lookup for the same place keeps the last context, and sends it again only if an answer is owed. "The same place": equal logical paths, canonical ones equal or not both known. | "`C` stuck: the last context stays." Clearing would blink the label and could offer a move into the repo the terminal never left. | A link re-pointed in that window shows the old repo until the mount answers. |
+| A prompt with a program in front only refreshes, also when the terminal reports no folder. | An existing test pins that such prompts read nothing; the polls and New Tab look at the folder anyway. | A label up to one poll late, as before. |
+| A start tells the agent host the folder asked for, as before; only an adoption tells the model's. | For a default start, the home folder in place of none could end the Claude monitor's search. | None new. |
+| A new tab whose source terminal's context is not current asks about that terminal too. | A shell with OSC 7 but no prompt marks could stay "not current". | One more request. |
+| A shell in a deleted folder is not asked about again. | `{L, none}` is covered by `{L, L}`. | A label for a folder that is gone, as before. |
+| Resolving `L` one name at a time when there is no `C` is filed, not done. | It moves `jetty-preview`'s resolver to a shared crate and revises a recorded alternative: the owner's call. | The deadline per folder in the first row, until then. |
+
+**Counts.** Full gate: 7202 passed, 0 failed at the start (5d682c86); 7249 passed, 0 failed at 61770285. Locates per new
+terminal in a plain folder whose shell reports it: 2 before, 1 after.
+
+**Checked by hand.** Dead FUSE mount: the old `stat` hung until the server was killed, `statx` returned in about 130 µs and
+sent nothing. `unshare -rm sleep`: another mount namespace, `shares_mounts` false. NFS: NOT MEASURED.
+
+**Idle cost** (30 terminals, 30 s, three runs each, alternating, load 6 to 18): router 33.7, 26.0, 28.5 ms before and 31.4,
+32.7, 31.0 ms after; context thread 1.7, 1.4, 1.2 and 1.4, 1.5, 0.9 ms; the process 0.10 to 0.13% and 0.11 to 0.12% of one
+core. A look now also reads two namespace links.
