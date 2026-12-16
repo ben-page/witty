@@ -29,6 +29,21 @@ fn set_thresholds_applies_to_a_running_command() {
     assert_eq!(run(Some(short)), (true, Status::Working));
 }
 
+#[test]
+fn a_command_runs_from_its_start_mark_to_its_end_mark_or_the_next_prompt() {
+    let mut e = engine();
+    assert!(!e.command_running());
+    e.apply(started(), secs(0));
+    assert!(e.command_running());
+    e.apply(StatusInput::ForegroundShell(true), secs(1));
+    assert!(e.command_running(), "the shell in front ends no command");
+    e.apply(finished(Some(0)), secs(2));
+    assert!(!e.command_running());
+    e.apply(started(), secs(3));
+    e.apply(StatusInput::Command(CommandEvent::Prompt), secs(4));
+    assert!(!e.command_running());
+}
+
 fn report(state: ReportState, id: Option<&str>) -> StatusReport {
     StatusReport {
         state,

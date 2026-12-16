@@ -55,6 +55,8 @@ struct Inner {
     /// How many times [`TerminalIo::cwd`] was called.
     cwd_reads: AtomicUsize,
     foreground: Mutex<Option<u32>>,
+    /// What [`TerminalIo::shell_replaced`] says until the end ([`TerminalScript::set_replaced`]).
+    replaced: AtomicBool,
     /// The pause's calls, in order, each with the name of the thread it ran on ([`TerminalScript::pause_calls`]).
     pause_calls: Mutex<Vec<(&'static str, Option<String>)>>,
 }
@@ -123,6 +125,7 @@ impl TerminalScript {
             cwd_canonical: AtomicBool::new(true),
             cwd_reads: AtomicUsize::new(0),
             foreground: Mutex::new(Some(shell_pid)),
+            replaced: AtomicBool::new(false),
             pause_calls: Mutex::new(Vec::new()),
         }))
     }
@@ -314,6 +317,12 @@ impl TerminalScript {
         *self.0.foreground.lock() = pid;
     }
 
+    /// Whether a program replaced the shell (`exec`), as [`TerminalIo::shell_replaced`] says from now on (at first,
+    /// none did), until the terminal ends. The foreground process stays the one the script set.
+    pub fn set_replaced(&self, replaced: bool) {
+        self.0.replaced.store(replaced, Ordering::Release);
+    }
+
     /// The terminal's emulator state.
     pub fn shared(&self) -> SharedTerm {
         self.0.feeder.state.clone()
@@ -409,6 +418,10 @@ impl TerminalIo for ScriptedTerminal {
 
     fn shell_pid(&self) -> u32 {
         self.0.0.shell_pid
+    }
+
+    fn shell_replaced(&self) -> bool {
+        !self.0.0.ended.load(Ordering::Acquire) && self.0.0.replaced.load(Ordering::Acquire)
     }
 
     fn cwd(&self) -> Option<String> {

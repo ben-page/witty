@@ -123,11 +123,13 @@ fn a_command_terminal_never_has_the_shell_in_front() {
     board.register(shell, Duration::ZERO);
     board.register(command, Duration::ZERO);
     board.mark_command(command);
-    assert!(board.shell_owns(shell, Some(10), 10));
-    assert!(!board.shell_owns(shell, Some(11), 10));
-    assert!(!board.shell_owns(shell, None, 10));
+    let (h, _) = crate::router::test_support::kill_counting();
+    let pid = h.shell_pid();
+    assert!(board.shell_owns(shell, Some(pid), &*h));
+    assert!(!board.shell_owns(shell, Some(pid + 1), &*h));
+    assert!(!board.shell_owns(shell, None, &*h));
     assert!(
-        !board.shell_owns(command, Some(10), 10),
+        !board.shell_owns(command, Some(pid), &*h),
         "exec kept the pid"
     );
     assert!(board.runs_command(command));

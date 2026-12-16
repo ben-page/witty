@@ -623,3 +623,42 @@ fn zsh_reopen_with_rerun_types_the_command_after_the_first_prompt() {
 fn fish_reopen_with_rerun_types_the_command_after_the_first_prompt() {
     rerun_after_reopen(&FISH);
 }
+
+/// Prints `UP-1` as a terminal's shell starts and `UP-2` as a shell it started does, from an rc file of bash or zsh.
+const COUNT_UP: &str = "echo UP-${UP:-1}; export UP=2\n";
+
+/// `exec cat` in a terminal's shell is a running program. A shell `exec`ed there is not, though the first shell's
+/// command never got its end mark; what that shell runs is, until it ends.
+fn exec_is_seen(shell: &str, rc: &[(&str, &str)]) {
+    require_shell(shell);
+    let (_scripts, _home, server) = shell_server(shell, rc, |_| {});
+    let (mut c, t) = attach(&server);
+    c.type_str(t, "exec cat\n");
+    c.wait_until("the execed cat busy", |c| c.busy.get(&t) == Some(&true));
+
+    let t = new_tab(&mut c);
+    c.type_str(t, &format!("exec {shell}\n"));
+    c.wait_screen(t, "UP-2");
+    c.type_str(t, "head -n 1\n");
+    c.wait_until("head busy", |c| c.busy.get(&t) == Some(&true));
+    c.type_str(t, "a line\n");
+    c.wait_until("the new shell at its prompt", |c| {
+        c.busy.get(&t) == Some(&false)
+    });
+}
+
+#[test]
+fn exec_is_seen_and_a_new_shell_is_not() {
+    exec_is_seen("bash", &[(".bashrc", COUNT_UP)]);
+}
+
+#[test]
+fn zsh_exec_is_seen_and_a_new_shell_is_not() {
+    exec_is_seen("zsh", &[(".zshrc", COUNT_UP)]);
+}
+
+#[test]
+fn fish_exec_is_seen_and_a_new_shell_is_not() {
+    let config = "set -q UP; or set -gx UP 1\necho UP-$UP\nset UP 2\n";
+    exec_is_seen("fish", &[(".config/fish/config.fish", config)]);
+}

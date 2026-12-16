@@ -388,6 +388,13 @@ fn foreground_change_is_reported_to_agents() {
     });
     script(&h.spawner, t).set_foreground(Some(shell));
     h.wait_cmd("the shell back", |c| is_fg(c, &|p, sh| p == shell && sh));
+    // A program that replaced the shell (`exec`) keeps its pid: the host is told it is no shell.
+    let program = script(&h.spawner, t);
+    program.set_replaced(true);
+    program.output(b"\x1b]133;C\x07");
+    h.wait_cmd("a program in the shell's place", |c| {
+        is_fg(c, &|p, sh| p == shell && !sh)
+    });
 }
 
 #[test]

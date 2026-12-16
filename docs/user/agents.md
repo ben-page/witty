@@ -45,8 +45,8 @@ notification.
 When several apply, the loudest shows. The three times are settings: `[status]` in [settings](settings.md#status). A
 change applies at once, to every terminal.
 
-Some cases these rules miss: a program started with `exec` looks like your shell, and a long loop of shell builtins
-never shows Working.
+Some cases these rules miss: a program started with `exec` looks like your shell when
+[shell integration](shell-integration.md) is off, and a long loop of shell builtins never shows Working.
 
 ## The tab title
 

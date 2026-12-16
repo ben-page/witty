@@ -230,6 +230,9 @@ fn the_working_folder_and_foreground_are_what_the_script_says() {
     assert!(h.io.foreground_is_shell());
     script.set_foreground(Some(h.io.shell_pid() + 1));
     assert!(!h.io.foreground_is_shell());
+    assert!(!h.io.shell_replaced());
+    script.set_replaced(true);
+    assert!(h.io.shell_replaced());
     script.set_cwd(Some("/somewhere".into()));
     assert_eq!(h.io.cwd().as_deref(), Some("/somewhere"));
     assert!(h.io.cwd_is_canonical());
@@ -240,6 +243,7 @@ fn the_working_folder_and_foreground_are_what_the_script_says() {
     script.exit(Some(0));
     assert_eq!((h.io.cwd(), h.io.foreground_pid()), (None, None));
     assert!(!h.io.cwd_is_canonical());
+    assert!(!h.io.shell_replaced());
 }
 
 /// A scripted terminal has no PTY or process of its own: the keeper holds nothing for it.

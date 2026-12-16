@@ -491,6 +491,10 @@ impl Router {
                             self.follow_folder(id);
                             let info = self.model.terminal(id);
                             let cwd = info.and_then(|i| i.cwd.path()).map(str::to_owned);
+                            // As for a command started here (`spawn_command`): its pid does not tell it from a shell.
+                            if info.is_some_and(|i| !i.launched.is_empty()) {
+                                self.status.mark_command(id);
+                            }
                             self.agent_terminal_started(id, cwd);
                         }
                         Err(e) => {

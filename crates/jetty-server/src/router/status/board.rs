@@ -95,10 +95,26 @@ impl StatusBoard {
     }
 
     /// Whether the shell owns `t`'s foreground when its foreground process
-    /// group is `pid` and its shell is `shell_pid`: never for a terminal that
-    /// runs a launch's command, else when the two are the same.
-    pub(crate) fn shell_owns(&self, t: TerminalId, pid: Option<u32>, shell_pid: u32) -> bool {
-        !self.runs_command(t) && pid == Some(shell_pid)
+    /// group is `pid`: never for a terminal that runs a launch's command, else
+    /// when `pid` is the shell's own, and no program replaced the shell.
+    ///
+    /// A program started with `exec` keeps the shell's pid. It takes two facts
+    /// to see one: a command the shell marked has not ended, and the process
+    /// is no shell by name (`h.shell_replaced()`). The mark alone would count
+    /// `exec zsh`, whose command never ends; the name alone, a shell Jetty
+    /// does not know. The name is read only while such a command runs, so a
+    /// terminal at its prompt costs no read.
+    pub(crate) fn shell_owns(&self, t: TerminalId, pid: Option<u32>, h: &dyn TerminalIo) -> bool {
+        !self.runs_command(t)
+            && pid == Some(h.shell_pid())
+            && !(self.command_running(t) && h.shell_replaced())
+    }
+
+    /// Whether a command `t`'s shell marked has not ended ([`StatusEngine::command_running`]).
+    fn command_running(&self, t: TerminalId) -> bool {
+        self.slots
+            .get(&t)
+            .is_some_and(|s| s.engine.command_running())
     }
 
     /// Forgets terminal `t`.
@@ -226,9 +242,10 @@ impl StatusBoard {
             .unwrap_or_else(|| self.shell_owns_now(t, h))
     }
 
-    /// Whether the shell owns `t`'s foreground, asked of `h` now (one ioctl), whatever the last poll sampled.
+    /// Whether the shell owns `t`'s foreground, asked of `h` now (one ioctl, and the name when
+    /// [`shell_owns`](Self::shell_owns) needs it), whatever the last poll sampled.
     pub(crate) fn shell_owns_now(&self, t: TerminalId, h: &dyn TerminalIo) -> bool {
-        self.shell_owns(t, h.foreground_pid(), h.shell_pid())
+        self.shell_owns(t, h.foreground_pid(), h)
     }
 
     /// Whether a notification from `t` at `now` may go to its window: at

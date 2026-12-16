@@ -76,6 +76,9 @@ impl TerminalIo for PanickingIo {
     fn shell_pid(&self) -> u32 {
         self.inner.shell_pid()
     }
+    fn shell_replaced(&self) -> bool {
+        self.inner.shell_replaced()
+    }
     fn cwd(&self) -> Option<String> {
         self.inner.cwd()
     }

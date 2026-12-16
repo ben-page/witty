@@ -64,6 +64,7 @@ impl TerminalHandle {
             master,
             pidfd: ProcessHandle::from_owned(pidfd),
             pid,
+            program: None,
             cols,
             rows,
             emulator: EmulatorSettings {

@@ -287,6 +287,11 @@ impl StatusEngine {
             .or(self.attention.as_ref().and_then(|a| a.text.as_deref()))
     }
 
+    /// Whether a command the shell marked as started has not ended: no end mark and no prompt since.
+    pub fn command_running(&self) -> bool {
+        self.command.is_some()
+    }
+
     /// The root record's app name, or the nearest record's.
     pub fn app(&self) -> Option<&str> {
         self.records

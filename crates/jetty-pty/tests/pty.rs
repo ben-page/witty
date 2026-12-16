@@ -166,6 +166,29 @@ fn foreground_is_shell_false_while_sleep_runs() {
     h.io.kill();
 }
 
+/// A program that replaced the shell keeps its pid, and another shell that did is still a shell; once the process has
+/// ended nothing replaced it.
+#[test]
+fn shell_replaced_sees_a_program_the_shell_execed() {
+    let h = start(&["sh", "-i"]);
+    h.io.write(b"exec bash --norc\n".to_vec());
+    h.io.write(b"echo SHELL-$BASH\n".to_vec());
+    wait_until("bash to run", Duration::from_secs(5), || {
+        screen(&*h.io).lines().any(|l| l.starts_with("SHELL-/"))
+    });
+    assert!(!h.io.shell_replaced(), "bash is a shell");
+    h.io.write(b"exec cat\n".to_vec());
+    wait_until("cat to replace it", Duration::from_secs(5), || {
+        h.io.shell_replaced()
+    });
+    assert_eq!(h.io.foreground_pid(), Some(h.io.shell_pid()));
+    h.io.kill();
+    h.exited
+        .recv_timeout(Duration::from_secs(5))
+        .expect("exited");
+    assert!(!h.io.shell_replaced(), "the process has ended");
+}
+
 #[test]
 fn foreground_pid_follows_child() {
     // `exec` keeps the pid, so the printed `$$` is the shell's real pid.

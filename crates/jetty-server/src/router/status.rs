@@ -26,6 +26,8 @@ use jetty_protocol::convert::notification_view;
 
 mod board;
 #[cfg(test)]
+mod running_tests;
+#[cfg(test)]
 mod tests;
 mod tracker;
 
@@ -109,15 +111,15 @@ impl Router {
     /// every live terminal, attached or not (one `foreground_pid` ioctl
     /// each, shared with the busy flags of `poll_busy` and the agent host's
     /// foreground reports; the shell owns the foreground when that pid is
-    /// its own, except in a terminal running a launch's command),
-    /// reports status app changes to the agent host, and lets due timers
-    /// fire.
+    /// its own, except in a terminal running a launch's command or a program
+    /// that replaced the shell: `StatusBoard::shell_owns`), reports status app
+    /// changes to the agent host, and lets due timers fire.
     pub(super) fn poll_status(&mut self) {
         let now = self.now.at;
         let mut changed: Vec<TerminalId> = Vec::new();
         for (t, h) in self.terminals.iter() {
             let pid = h.foreground_pid();
-            let shell = self.status.board().shell_owns(t, pid, h.shell_pid());
+            let shell = self.status.board().shell_owns(t, pid, h);
             // The Overview shows each terminal's busy flag.
             if self.status.board().sampled_shell_foreground(t) != Some(shell) {
                 self.overview.mark_stale();
@@ -135,6 +137,17 @@ impl Router {
             }
         }
         self.status_changed(&changed, ViewCause::Immediate);
+    }
+
+    /// Whether closing terminal `t` now would end a running program: asked of
+    /// the terminal, whatever the last poll saw. False for a shell that has its
+    /// own foreground, and once `t`'s process has ended.
+    #[cfg_attr(not(test), expect(dead_code, reason = "no close asks the server yet"))]
+    pub(super) fn running_now(&self, t: TerminalId) -> bool {
+        self.terminals.get(t).is_some_and(|h| {
+            h.foreground_pid()
+                .is_some_and(|pid| !self.status.board().shell_owns(t, Some(pid), h))
+        })
     }
 
     /// Between polls: lets status timers fire once one is due.

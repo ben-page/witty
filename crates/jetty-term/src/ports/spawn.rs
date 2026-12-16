@@ -185,6 +185,12 @@ pub trait TerminalIo: Send + Sync {
     /// launched program). Stored at spawn: no system call. The shell owns the
     /// foreground when [`foreground_pid`](Self::foreground_pid) equals it.
     fn shell_pid(&self) -> u32;
+    /// Whether the process this terminal started is now a program that is not a shell: one that replaced it
+    /// (`exec`), which keeps its pid. False once the process has exited, or when the OS does not say. One small
+    /// `/proc` read; does not block. The default is `false`.
+    fn shell_replaced(&self) -> bool {
+        false
+    }
     /// The shell's current working folder as the OS reports it, for when the
     /// shell does not report it itself (OSC 7). `None` if unknown: the
     /// process has exited, the OS does not say, or the path is not UTF-8.

@@ -1,6 +1,6 @@
 # 0019. Agent adapters, status and consent
 
-- Status: Accepted (2026-12-07); superseded in part by 0042 (live config); revised 2026-12-13 (#490); revised 2026-12-14 (#283); revised 2026-12-15 (#107)
+- Status: Accepted (2026-12-07); superseded in part by 0042 (live config); revised 2026-12-13 (#490); revised 2026-12-14 (#283); revised 2026-12-15 (#107); revised 2026-12-16 (#173)
 - Date: 2026-12-07
 - Deciders: owner, Claude session
 
@@ -13,9 +13,11 @@ Spec §7.4 wants a per-terminal status (working, needs you, done, failed, gone q
 - **OSC 7501 is answered in band, in query byte order.** A `7501;?` query is answered before a later `CSI c` in the same feed, so a program's probe sees the capability first. The parser segments the feed at queries.
 - **OSC 9/99/777 are parsed only in `jetty-term`** and carried as one `TerminalNotification` per event to the window holding the terminal; the Overview plan forwards them. The router forwards at most 10 per terminal per 10 s and drops the rest (D17), because an overflowing client queue drops the whole window.
 - **Status reads the shell's command cycle from the ADR-0016 command tracker.** A command that ends with no exit status reads as Done (D14). A running command counts toward Working only once a non-shell foreground process was seen after its start (D15), a guard for shells the scripts don't control.
-- **Foreground state costs one ioctl per terminal per poll (R17).** `TerminalIo::shell_pid` is syscall-free; the poll calls `foreground_pid` once and derives "shell in the foreground" as `pid == shell_pid`. `ForegroundShell(true)` is fed only on a program-to-shell transition, so a 7501 record printed at the prompt by a builtin survives until the next prompt mark.
-  - A terminal started with a launch's command (`Router::spawn_command`) counts as a program in the foreground whatever its pid (R22). The login shell `exec`s the command and keeps the shell's pid, so `pid == shell_pid` would hold for the program's whole life: its bell and OSC 9/99/777 would never raise Needs you (D11), Gone quiet would never fire, and its busy flag would stay false.
+- **Foreground state costs one ioctl per terminal per poll (R17).** `TerminalIo::shell_pid` is syscall-free; the poll calls `foreground_pid` once and derives "shell in the foreground" as `pid == shell_pid`, with the two exceptions below. `ForegroundShell(true)` is fed only on a program-to-shell transition, so a 7501 record printed at the prompt by a builtin survives until the next prompt mark.
+  - A terminal started with a launch's command (`Router::spawn_command`) counts as a program in the foreground whatever its pid (R22). The login shell `exec`s the command and keeps the shell's pid, so `pid == shell_pid` would hold for the program's whole life: its bell and OSC 9/99/777 would never raise Needs you (D11), Gone quiet would never fire, and its busy flag would stay false. A server that takes a terminal over (ADR-0037) marks it the same way when the layout saved with it names a launch command.
   - For the same reason the server reports no foreground change when the login shell becomes the agent. While a monitor started for its profile (`ByProfile`) has a foreground its adapter would not detect by process, the agent host looks the identity up again on every tick (2 s) and hands a changed one to the monitor (R22).
+  - A program that replaced the shell with `exec` keeps its pid too, and counts as a program in the foreground when two facts hold together (`StatusBoard::shell_owns`): a command the shell marked has not ended, and the process's name is no shell's (`TerminalIo::shell_replaced`). A shell's name is that of the program the terminal was started with, or one of `sh bash dash zsh fish ksh mksh tcsh csh ash nu pwsh elvish xonsh`. The mark alone would count `exec zsh`, whose command never gets its end mark; the name alone, a shell Jetty does not know, at its prompt.
+  - The name is one read of `/proc/<pid>/comm`, made only while the shell's own pid is in front and a marked command runs, so a terminal at its prompt still costs one ioctl. `comm` is readable for setuid programs too.
 - **Transcript first; hooks per process for profiles.** Launched agents get hook settings through `--settings`, so no global file changes. A hand-typed `claude` is read from its transcript, found through `~/.claude/sessions/<pid>.json` (undocumented, used tolerantly) or the project folder.
 - **Global writes only after Add, with a backup and an atomic write.** The dialog appears only for an agent detected by process. "Not now" lasts until the server restarts; "Add" and "Never" persist in `agent-consent.json`. A "Never" the store cannot save lasts for the run, and a notice says Jetty may ask again after a restart; a failed save of "Added" is only logged.
   - Add never writes a settings file another user owns or one without its owner's write bit: it refuses after opening the file and before reading or backing it up, and says which.
@@ -54,6 +56,7 @@ Spec §7.4 wants a per-terminal status (working, needs you, done, failed, gone q
 - The router wakes every 500 ms while terminals live; the status poll and the output-activity bump are unmeasured (performance wave).
 - A burst of more than 10 notifications per terminal per 10 s loses the excess.
 - A long loop of shell builtins never shows Working (D15).
+- An `exec`ed program is not seen without shell integration, nor when it replaced the shell before this server took the terminal over: no mark says a command began.
 - The server reads `[status]` once at start; changing it needs a restart.
 - A reinstall that moves the server binary costs one re-ask of the consent dialog.
 - A profile whose command is itself a shell (`bash`) reads as a program in the foreground: its bell raises Needs you and its busy flag is set (R22).
@@ -78,3 +81,9 @@ Spec §7.4 wants a per-terminal status (working, needs you, done, failed, gone q
   "Never" does, and a new sub-bullet says Add refuses a settings file another user owns or one without its owner's
   write bit. Why: a "Never" that failed to save asked again after a restart with no word why, and a read-only file or
   another user's is not Jetty's to change.
+- 2026-12-16 (#173). Decision, "Foreground state costs one ioctl per terminal per poll": the first sentence used to
+  end "derives "shell in the foreground" as `pid == shell_pid`." It now names two exceptions: a launch's command, which
+  now also covers a terminal taken over, and a program that replaced the shell with `exec` (two new sub-bullets: the
+  rule, and when the name is read). Consequences gains what `exec` still misses. Why: a program started with `exec`, and
+  a profile's program after an upgrade or a crash, looked like the shell, so closing it did not ask, it never showed
+  Working, and an `exec`ed agent was not detected.

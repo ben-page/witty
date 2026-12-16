@@ -47,8 +47,8 @@ use crossbeam_channel::{Receiver, Sender, unbounded};
 use jetty_core::TerminalId;
 use jetty_platform::{
     ProcessHandle, Signal, Waker, Writable, dup_master_fd, poll_writable_or_woken, proc_cwd,
-    pty_foreground_group, set_nonblocking, set_pty_size, shares_mounts, wait_readable,
-    wait_readable_or_exit,
+    process_name, pty_foreground_group, set_nonblocking, set_pty_size, shares_mounts,
+    wait_readable, wait_readable_or_exit,
 };
 use jetty_term::TermState;
 use jetty_term::ports::{
@@ -61,6 +61,8 @@ use portable_pty::{Child, CommandBuilder, PtySize, native_pty_system};
 use crate::env::child_env;
 use crate::feed::{End, Feeder, Source, Wait, WriterMsg};
 use crate::gate::Gate;
+
+mod shell_name;
 
 /// How long to wait for late output once the child has exited and the PTY
 /// reads empty: the kernel moves PTY data to the master asynchronously.
@@ -106,6 +108,8 @@ pub(crate) struct Started {
     pub(crate) pidfd: ProcessHandle,
     /// The program's pid.
     pub(crate) pid: u32,
+    /// The program started: a path or a name. `None` for a terminal taken over, which does not say.
+    pub(crate) program: Option<String>,
     /// The emulator's size: the PTY's.
     pub(crate) cols: u16,
     pub(crate) rows: u16,
@@ -135,6 +139,8 @@ pub struct TerminalHandle {
     /// The input the writer has not written yet.
     unwritten: Arc<Unwritten>,
     child_pid: u32,
+    /// The process name of the program started; `None` when not known.
+    started_as: Option<String>,
     /// Wakes the writer out of a write waiting on a full tty input queue.
     writer_waker: Arc<Waker>,
     /// The reader's pause gate, and the wake that brings an idle reader back to it.
@@ -226,6 +232,7 @@ impl TerminalHandle {
             master,
             pidfd,
             pid: child_pid,
+            program: Some(program.clone()),
             cols: spec.cols,
             rows: spec.rows,
             emulator: spec.emulator,
@@ -254,6 +261,7 @@ impl TerminalHandle {
             master,
             pidfd,
             pid,
+            program,
             cols,
             rows,
             emulator,
@@ -349,6 +357,7 @@ impl TerminalHandle {
             pending_reply,
             unwritten,
             child_pid: pid,
+            started_as: program.as_deref().and_then(shell_name::process_name_of),
             writer_waker,
             gate,
             reader_waker,
@@ -428,6 +437,13 @@ impl TerminalIo for TerminalHandle {
 
     fn shell_pid(&self) -> u32 {
         self.child_pid
+    }
+
+    fn shell_replaced(&self) -> bool {
+        // Once the child has exited its pid may name another process.
+        !self.pidfd.has_exited()
+            && process_name(self.child_pid)
+                .is_some_and(|name| !shell_name::is_shell(&name, self.started_as.as_deref()))
     }
 
     fn cwd(&self) -> Option<String> {
