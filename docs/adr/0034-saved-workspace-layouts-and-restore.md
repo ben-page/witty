@@ -85,6 +85,10 @@ gone (Zellij holds commands behind "Press ENTER to run"; tmux-resurrect runs onl
   profile's command it launches exits with a failure within `Intervals::quick_exit` (2 s) of starting, the rule that
   tells the window the command failed right after starting: a launched command runs through a login shell, so a missing
   program is known only from that exit. A shell that started is known at once, whatever it does next.
+  Its old place is by id, which only grows, so a session closed meanwhile does not move it; at the list's cap the oldest
+  goes, be it this one. The record is taken from the list in memory only, and each batch of saves writes Recently closed
+  before the layouts, both after the start's outcome: a crash in between can show a session twice, or leave a program
+  just started to be taken over into "Recovered", and loses one only where no keeper runs.
 - **Nothing runs on its own.** A terminal that ran something other than a plain shell holds one command: a command
   still held from before; else the agent's resume command from its adapter (the optional `AgentAdapter::resume_command`,
   reached through `AgentService::resume_command`; Claude Code: `claude --resume=<id>`, only for a safe id); else the trusted command its shell was running; else the command it was launched
