@@ -229,6 +229,36 @@ fn a_child_left_running_past_the_deadline_is_killed_with_its_group() {
     );
 }
 
+/// Whether process `pid` is gone, and no zombie either, within ten seconds.
+fn reaped_soon(pid: &str) -> bool {
+    let stat = format!("/proc/{pid}/stat");
+    let started = Instant::now();
+    while started.elapsed() < Duration::from_secs(10) {
+        if !std::path::Path::new(&stat).exists() {
+            return true;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    false
+}
+
+#[test]
+fn a_killed_child_leaves_no_zombie() {
+    let dir = tempfile::tempdir().unwrap();
+    let pid_file = dir.path().join("pid");
+    let out = bounded_stdout(
+        Command::new("sh")
+            .arg("-c")
+            .arg("echo $$ > \"$1\"; exec sleep 30")
+            .arg("sh")
+            .arg(&pid_file),
+        Duration::from_millis(300),
+    );
+    assert_eq!(out, None);
+    let child = std::fs::read_to_string(&pid_file).unwrap();
+    assert!(reaped_soon(child.trim()), "the killed child was not reaped");
+}
+
 #[test]
 fn a_background_child_holding_the_output_open_does_not_hold_the_answer() {
     // The command exits at once, but a background child keeps its standard output open: the answer is what

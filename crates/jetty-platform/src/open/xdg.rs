@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, ExitStatus, Stdio};
 use std::time::{Duration, Instant};
 
-use super::reaper::{program_failure, spawn_reaped};
+use super::reaper::{program_failure, reap_apart, spawn_reaped};
 use super::{
     Desktop, DesktopApp, OPENER_FAILURE_WINDOW, OnOpenerFailure, ShellEditor, check_web_url,
     is_plain_mime,
@@ -161,7 +161,8 @@ const XDG_MIME_TIMEOUT: Duration = Duration::from_secs(2);
 /// fails, writes more than [`BOUNDED_OUTPUT_MAX`], or is still running at the deadline.
 ///
 /// The child runs in a process group of its own. At the deadline the whole group is killed (a helper's own
-/// children with it) and the child is reaped. The output is read while the child runs and, once it has exited,
+/// children with it) and the child is reaped apart, so the caller is not held by a child the kill does not end
+/// ([`reap_apart`]). The output is read while the child runs and, once it has exited,
 /// until the pipe closes or the deadline: a background process the child left behind that holds the pipe open
 /// can't hold up the answer.
 fn bounded_stdout(command: &mut Command, deadline: Duration) -> Option<Vec<u8>> {
@@ -210,11 +211,14 @@ fn bounded_stdout(command: &mut Command, deadline: Duration) -> Option<Vec<u8>> 
             Err(_) => stdout = None,
         }
     }
-    // Still running at the deadline, too much output, or it cannot be waited on: stop the group and reap it.
+    // Still running at the deadline, too much output, or it cannot be waited on: stop the group and reap it. On a thread
+    // of its own: a child in a filesystem call on a dead mount ignores the kill until the call returns.
     if exited.is_none() {
         crate::unix::child::kill_group(&child);
         let _ = child.kill();
-        let _ = child.wait();
+        reap_apart(move || {
+            let _ = child.wait();
+        });
     }
     None
 }

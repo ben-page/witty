@@ -1,5 +1,5 @@
 //! Spawning a program with its stdio closed, reaping it on a thread of its own, and reporting a failure soon after
-//! its start ([`OnOpenerFailure`]).
+//! its start ([`OnOpenerFailure`]); and reaping a killed child without waiting for it ([`reap_apart`]).
 
 use std::io;
 use std::process::{Command, ExitStatus, Stdio};
@@ -67,6 +67,17 @@ pub(super) fn spawn_reaped(
     spawned
         .recv()
         .unwrap_or_else(|_| Err(io::Error::other("the opener's thread stopped")))
+}
+
+/// Runs `wait`, the wait for a killed child, on a short-lived thread, and returns at once. With no thread to be had the
+/// child is not waited for, and stays a zombie until this process ends (logged).
+pub(super) fn reap_apart(wait: impl FnOnce() + Send + 'static) {
+    let spawned = std::thread::Builder::new()
+        .name("jetty-reap".to_owned())
+        .spawn(wait);
+    if let Err(e) = spawned {
+        tracing::warn!(error = %e, "a killed helper could not be reaped");
+    }
 }
 
 /// Why the program `program` (its file name) failed, by `status`; `None` for success.
