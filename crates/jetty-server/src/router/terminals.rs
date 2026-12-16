@@ -25,7 +25,7 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use crossbeam_channel::Sender;
-use jetty_core::TerminalId;
+use jetty_core::{TerminalId, WindowId};
 use jetty_pty::IntegrationDir;
 use jetty_term::TermEvent;
 use jetty_term::ports::{
@@ -37,6 +37,7 @@ use super::rerun::PendingInput;
 use super::{Moment, Router, RouterMsg};
 use crate::damage::{DamageMap, PendingEvents, ServerSink};
 use crate::output_activity::OutputActivity;
+use crate::term_op::{TermAct, TermOp};
 use crate::{EndedOrphan, Orphan, TakenOrphans, TerminalKeeper};
 
 mod output;
@@ -529,6 +530,19 @@ impl Terminals {
                 first: self.stop(t, what, panic_text(&*p)),
             },
         }
+    }
+
+    /// The op that does `act` to terminal `t` for window `w`, for `w`'s
+    /// session to run (`crate::term_op`). Building it takes no terminal's
+    /// lock; a panic in it is contained as in [`guarded`](Self::guarded).
+    pub(super) fn op(&mut self, t: TerminalId, w: WindowId, act: TermAct) -> Called<TermOp> {
+        let Some(handle) = self.terms.get(&t).map(Arc::downgrade) else {
+            return Called::Gone;
+        };
+        let damage = Arc::clone(&self.damage);
+        self.guarded(t, act.what(), |h| {
+            TermOp::new(t, w, act, h.shared().clone(), handle, damage)
+        })
     }
 
     /// Stops terminal `t` after a panic in `what`: logs it at `error`,

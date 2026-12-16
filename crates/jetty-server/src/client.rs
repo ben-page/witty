@@ -6,21 +6,22 @@
 //!   to the pacer without a router hop. The channel is bounded so a client
 //!   that floods acks while not reading its socket only blocks its own reader.
 //! - reader → router (`RouterMsg`, unbounded): every other command.
-//! - router → session ([`Outbox`]): views, replies, visibility, queries and
-//!   `Sync`s.
+//! - router → session ([`Outbox`]): views, replies, visibility, queries, ops
+//!   (scrolls and resizes) and `Sync`s.
 //!   The router never blocks on a slow client. Workspace views, the workspace list, the
 //!   Recently closed list, the Overview and busy flags are coalesced: a newer one replaces one
 //!   not yet written, so a client that reads slowly (or not at all) gets the latest of each.
 //!   Program notifications wait beside them and are written just before the
 //!   Overview, so no Overview queued after a notification overtakes it.
-//!   Every other message is counted, and so are a query, a `Sync` and a `Show`,
-//!   each from its hand-over until the session takes it from its queue (a
-//!   query until its answer is written, a `Sync` until its `Synced` is). Each
-//!   weighs what it holds: a message its encoded size, a query its own size
-//!   and text, a `Show` its list, each plus a queue slot. A `Forget` (one per
-//!   terminal exit), a `Close` (the last message) and a `Latest` (at most one
-//!   queued, its contents counted or coalesced) are not counted. A client
-//!   whose backlog is over [`MAX_QUEUED_BYTES`] or [`MAX_QUEUED_MSGS`] is
+//!   Every other message is counted, and so are a query, an op, a `Sync` and a
+//!   `Show`, each from its hand-over until the session takes it from its queue
+//!   (a query until its answer is written, an op until it is done, a `Sync`
+//!   until its `Synced` is written). Each weighs what it holds: a message its
+//!   encoded size, a query its own size and text, a `Show` its list, each plus
+//!   a queue slot; an op the slot alone, which holds all of it. A `Forget`
+//!   (one per terminal exit), a `Close` (the last message) and a `Latest` (at
+//!   most one queued, its contents counted or coalesced) are not counted. A
+//!   client whose backlog is over [`MAX_QUEUED_BYTES`] or [`MAX_QUEUED_MSGS`] is
 //!   refused and dropped by the router, so a client that stops reading cannot
 //!   grow the server without bound.
 // A match on a wire enum names every variant, so a new variant is a compile error here (#198).
@@ -49,6 +50,7 @@ use crate::latency::KeyStamps;
 use crate::query::Query;
 use crate::router::RouterMsg;
 use crate::session::Session;
+use crate::term_op::TermOp;
 
 /// Most `Pace`/`FrameDone` messages queued between reader and session.
 const CONTROL_QUEUE: usize = 256;
@@ -80,7 +82,7 @@ impl Default for QueueBudget {
     }
 }
 
-/// What every counted message, query or `Show` weighs against the bytes
+/// What every counted message, query, op or `Show` weighs against the bytes
 /// budget on top of what it holds: the queue slot it takes.
 const QUEUED_OVERHEAD: usize = size_of::<Outgoing>();
 
@@ -203,6 +205,9 @@ fn query_size(q: &Query) -> usize {
     QUEUED_OVERHEAD + size_of::<Query>() + q.held()
 }
 
+/// What an op weighs against the budgets until it is done: its queue slot, which holds the whole [`TermOp`].
+const OP_SIZE: usize = QUEUED_OVERHEAD;
+
 /// What the router sends a session thread.
 pub(crate) enum Outgoing {
     /// Write this message now (not paced).
@@ -220,8 +225,10 @@ pub(crate) enum Outgoing {
     /// Answer this query in its turn (see `crate::session`). Boxed: a query
     /// is larger than the other variants.
     Query(Box<Query>),
+    /// Scroll or resize a terminal in its turn (see `crate::session`).
+    Op(TermOp),
     /// Write `Synced { id }` once every query handed over before it is
-    /// answered (see `crate::session`).
+    /// answered and every op done (see `crate::session`).
     Sync(u64),
     /// This terminal exited and the router dropped its handle: forget it
     /// (see `crate::session`). Not counted against the budgets.
@@ -298,6 +305,11 @@ impl Latest {
         self.discount(query_size(q));
     }
 
+    /// Stops counting an op, which the session is done with.
+    pub(crate) fn uncount_op(&self) {
+        self.discount(OP_SIZE);
+    }
+
     /// Stops counting a `Show` of `len` terminals, which the session has taken
     /// from its queue.
     pub(crate) fn uncount_show(&self, len: usize) {
@@ -311,7 +323,7 @@ impl Latest {
         self.slot.lock()
     }
 
-    /// How many counted messages, queries, `Sync`s and `Show`s are queued.
+    /// How many counted messages, queries, ops, `Sync`s and `Show`s are queued.
     #[cfg(test)]
     pub(crate) fn queued_msgs(&self) -> usize {
         self.queued_msgs.load(Ordering::Relaxed)
@@ -459,9 +471,18 @@ impl Outbox {
         self.latest.count(|| query_size(&q)) && self.tx.send(Outgoing::Query(Box::new(q))).is_ok()
     }
 
+    /// Hands `op` to the session, which runs it in its turn. It is counted
+    /// like a message until it is done. Returns false once the session has
+    /// ended, or once the client's backlog is already over a budget: the
+    /// caller drops it.
+    pub(crate) fn op(&self, op: TermOp) -> bool {
+        self.latest.count(|| OP_SIZE) && self.tx.send(Outgoing::Op(op)).is_ok()
+    }
+
     /// Hands a `Sync { id }` to the session, which writes `Synced { id }` once
-    /// every query handed over before it is answered: after everything queued
-    /// before it, unlike a message, which overtakes a running query. Counted
+    /// every query handed over before it is answered and every op done: after
+    /// everything queued before it, unlike a message, which overtakes a
+    /// running query and an op that waits for its terminal. Counted
     /// like a query until the `Synced` is written. Returns false once the
     /// session has ended, or once the client's backlog is already over a
     /// budget: the caller drops it.

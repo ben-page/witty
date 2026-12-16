@@ -1,7 +1,7 @@
 //! The owner of one terminal's emulator state.
 //!
 //! The reader thread feeds PTY output into a [`TermState`] while the server's
-//! router and sessions read it, so the state is shared. [`SharedTerm`] is the
+//! sessions read, scroll and resize it, so the state is shared. [`SharedTerm`] is the
 //! only type that names the lock; every port and every caller goes through its
 //! three doors. Two take the lock: [`SharedTerm::with`] and
 //! [`SharedTerm::try_lock_for`]. The third, [`SharedTerm::input_modes`], never
@@ -11,11 +11,11 @@
 //! - Hold the lock briefly: do what you need under it, then let it go.
 //! - Never hold it across a send, a write to the PTY, or any call that can
 //!   wait on another thread. Copy out what you need first.
-//! - The router (which must never block for long) reads what input needs with
-//!   [`SharedTerm::input_modes`], and takes the lock, with [`SharedTerm::with`]
-//!   only, to scroll or resize. [`SharedTerm::try_lock_for`] is for a session's
-//!   responsive wait, which has to give up and answer when the reader holds the
-//!   lock.
+//! - The router, which must never wait for a terminal, takes no lock: it reads
+//!   what input needs with [`SharedTerm::input_modes`], and hands the rest to
+//!   the window's session. [`SharedTerm::try_lock_for`] is for a session's
+//!   responsive wait, to scroll, resize, query or snapshot: it has to give up
+//!   and answer when the reader holds the lock.
 //! - The lock does not poison: a panic inside [`SharedTerm::with`] leaves the
 //!   state as it was when the panic began, usable by the next caller.
 //! - Every release of the lock publishes the input modes first, whatever the
@@ -59,7 +59,7 @@ impl SharedTerm {
     }
 
     /// The lock, or `None` if another thread still holds it after `wait`.
-    /// For a session's responsive wait only; the router uses [`Self::with`].
+    /// For a session's responsive wait, which answers its window in between.
     #[must_use]
     pub fn try_lock_for(&self, wait: Duration) -> Option<TermGuard<'_>> {
         let state = self.0.state.try_lock_for(wait)?;

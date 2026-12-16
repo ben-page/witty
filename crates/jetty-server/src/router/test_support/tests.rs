@@ -2,10 +2,11 @@
 //! terminals.
 
 use jetty_core::{Status, TerminalId, WindowId};
-use jetty_protocol::{AttachTo, ClientMsg, ServerMsg, StatusView, TerminalView};
+use jetty_protocol::{AttachTo, ClientMsg, Pos, ServerMsg, StatusView, TerminalView};
 
-use super::{RouterHarness, memory_link, router_of};
+use super::{RouterHarness, ends_while_locked, memory_link, router_of};
 use crate::ServerConfig;
+use crate::term_op::TermAct;
 
 /// Window 1 with two tabs, the second active: returns the harness and the
 /// first tab's terminal, which no window shows. What the window was sent so
@@ -191,4 +192,53 @@ fn the_harness_counts_each_cut_of_a_connection() {
     );
 
     assert_eq!((h.cuts(1), h.cuts(2)), (1, 0), "cuts of windows 1 and 2");
+}
+
+/// The router hands a scroll or a resize to the session of the window whose terminal it is, unrun, and waits for no
+/// terminal. `sent` keeps it for `ops`.
+#[test]
+fn the_harness_hands_over_the_ops_of_a_window_unrun() {
+    let mut h = RouterHarness::new(ServerConfig::for_tests());
+    h.attach(1, AttachTo::Default);
+    h.attach(2, AttachTo::Default);
+    let t = h.r.connections.terms_of(WindowId::from(1))[0];
+    let _ = h.sent(1);
+    let (term, at) = (t.into(), Pos::default());
+    let (cols, rows, offset) = (100, 30, 7);
+    let commands = [
+        ClientMsg::Resize { term, cols, rows },
+        ClientMsg::Scroll { term, delta: 3 },
+        ClientMsg::ScrollToBottom { term },
+        ClientMsg::ScrollTo { term, at },
+        ClientMsg::ScrollToOffset { term, offset },
+    ];
+    let acts = [
+        TermAct::Resize { cols, rows },
+        TermAct::Scroll(3),
+        TermAct::ScrollToBottom,
+        TermAct::ScrollTo(at),
+        TermAct::ScrollToOffset(offset),
+    ];
+    let script = h.terminal(t);
+
+    let waited_for_none = ends_while_locked(&script, || {
+        for c in commands {
+            // Not window 2's terminal: dropped.
+            h.from(2, c.clone(), RouterHarness::at(1));
+            h.from(1, c, RouterHarness::at(1));
+        }
+        h.from(1, ClientMsg::Sync { id: 4 }, RouterHarness::at(1));
+    });
+
+    assert!(waited_for_none, "the router waited for the terminal");
+    assert_eq!(h.sent(1), [ServerMsg::Synced { id: 4 }]);
+    let ops = h.ops(1);
+    let got: Vec<(TerminalId, WindowId, TermAct)> = ops
+        .iter()
+        .map(|op| (op.term(), op.window(), op.act()))
+        .collect();
+    assert_eq!(got, acts.map(|act| (t, WindowId::from(1), act)));
+    assert!(h.ops(1).is_empty(), "handed over once");
+    assert!(h.ops(2).is_empty(), "window 2 does not hold the terminal");
+    assert_eq!(h.latest(1).expect("attached").queued_msgs(), 0);
 }

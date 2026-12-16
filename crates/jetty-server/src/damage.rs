@@ -5,7 +5,8 @@
 //! reader thread's [`TerminalSink::damaged`] takes the read lock, marks the
 //! terminal dirty in the showing client's set and `try_send`s that client's
 //! `bounded(1)` wake channel, which coalesces any number of marks into one
-//! wake-up.
+//! wake-up. A session that scrolled or resized a terminal marks it the same way
+//! ([`DamageMap::mark`]).
 //!
 //! A terminal may be streamed to several clients (its window, and any
 //! connection previewing it), but its damage (`TermState::take_damage`) has

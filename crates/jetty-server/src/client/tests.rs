@@ -3,9 +3,12 @@ use jetty_protocol::{
     MAX_CONSENT_TEXT, Pos, PosRange, WireText, encoded_len,
 };
 use jetty_term::TermState;
+use jetty_term::ports::TerminalIo;
 
 use super::*;
 use crate::query::Ask;
+use crate::router::test_support::kill_counting;
+use crate::term_op::TermAct;
 
 #[test]
 fn a_configured_budget_limits_the_backlog() {
@@ -131,6 +134,7 @@ fn written(inbox: &Inbox) -> Vec<ServerMsg> {
             Outgoing::Latest => inbox.latest.take_into(&mut got),
             Outgoing::Show(list) => inbox.latest.uncount_show(list.len()),
             Outgoing::Query(q) => inbox.latest.uncount_query(&q),
+            Outgoing::Op(_) => inbox.latest.uncount_op(),
             Outgoing::Sync(id) => {
                 let m = ServerMsg::Synced { id };
                 inbox.latest.uncount(&m);
@@ -282,6 +286,21 @@ fn a_show_is_counted_until_taken() {
     assert!(!out.show(Vec::new()), "the session has ended");
 }
 
+/// A scroll of a terminal that has ended.
+fn scroll() -> TermOp {
+    let Shown { id, state } = shown(1);
+    let io: Arc<dyn TerminalIo> = Arc::from(kill_counting().0);
+    let handle = Arc::downgrade(&io);
+    TermOp::new(
+        id,
+        WindowId::from(1),
+        TermAct::Scroll(1),
+        state,
+        handle,
+        Arc::default(),
+    )
+}
+
 #[test]
 fn the_count_returns_to_zero_when_all_is_taken() {
     let (out, inbox) = outbox(QueueBudget::default());
@@ -306,8 +325,9 @@ fn the_count_returns_to_zero_when_all_is_taken() {
     );
     assert!(out.query(q));
     assert!(out.sync(7));
+    assert!(out.op(scroll()));
     assert!(out.show(vec![shown(1), shown(2), shown(3)]));
-    assert_eq!(inbox.latest.queued_msgs(), 7, "each is counted");
+    assert_eq!(inbox.latest.queued_msgs(), 8, "each is counted");
     let got = written(&inbox);
     assert_eq!(got.len(), 5, "{got:?}");
     assert_eq!(inbox.latest.queued_bytes(), 0, "bytes drift");

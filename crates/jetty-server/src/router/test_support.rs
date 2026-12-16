@@ -22,6 +22,7 @@ use jetty_term::ports::{
 use super::{Moment, Router, RouterMsg, Wake};
 use crate::client::{ClientLink, Hangup, Inbox, Latest, Outgoing, outbox};
 use crate::damage::ClientDamage;
+use crate::term_op::TermOp;
 use crate::{LiveSettings, Orphan, QueueBudget, ServerConfig, TakenOrphans, TerminalKeeper};
 
 /// Bounds a unit test's own wait, so a hang fails instead of stalling.
@@ -38,7 +39,7 @@ struct KillCounting {
 }
 
 /// A [`KillCounting`] handle, and the count of its kills.
-pub(super) fn kill_counting() -> (Box<dyn TerminalIo>, Arc<AtomicUsize>) {
+pub(crate) fn kill_counting() -> (Box<dyn TerminalIo>, Arc<AtomicUsize>) {
     kill_counting_with(false)
 }
 
@@ -334,6 +335,9 @@ pub(crate) struct RouterHarness {
     scripts: Arc<ScriptedSpawner>,
     budget: QueueBudget,
     inboxes: HashMap<WindowId, Inbox>,
+    /// What [`sent`](Self::sent) and [`ops`](Self::ops) took for the other and it has not returned.
+    kept_msgs: HashMap<WindowId, Vec<ServerMsg>>,
+    kept_ops: HashMap<WindowId, Vec<TermOp>>,
     /// The terminals each window's session was told exited, in order.
     pub(crate) forgotten: Vec<(WindowId, TerminalId)>,
     cuts: HashMap<WindowId, Arc<AtomicUsize>>,
@@ -358,6 +362,8 @@ impl RouterHarness {
             scripts: spawner,
             budget,
             inboxes: HashMap::new(),
+            kept_msgs: HashMap::new(),
+            kept_ops: HashMap::new(),
             forgotten: Vec::new(),
             cuts: HashMap::new(),
         }
@@ -429,19 +435,38 @@ impl RouterHarness {
     /// lists and flags where their slot was queued, the last message of a
     /// close, and the `Synced` of a `Sync`. Changes to the shown terminals
     /// and query answers are not messages the router wrote; they are left
-    /// out. Empty for a window the harness did not attach.
+    /// out, and ops are kept for [`ops`](Self::ops). Empty for a window the
+    /// harness did not attach.
     pub(crate) fn sent(&mut self, w: u64) -> Vec<ServerMsg> {
-        let mut got = Vec::new();
+        self.take_inbox(w);
+        self.kept_msgs
+            .remove(&WindowId::from(w))
+            .unwrap_or_default()
+    }
+
+    /// The ops (scrolls and resizes) the router handed window `w`'s session
+    /// since the last call, in order, none run: the test runs them as the
+    /// session would, or not. The messages met are kept for
+    /// [`sent`](Self::sent).
+    pub(crate) fn ops(&mut self, w: u64) -> Vec<TermOp> {
+        self.take_inbox(w);
+        self.kept_ops.remove(&WindowId::from(w)).unwrap_or_default()
+    }
+
+    /// Takes all the router queued for window `w`, uncounted as its session
+    /// uncounts it.
+    fn take_inbox(&mut self, w: u64) {
         let Some(inbox) = self.inboxes.get(&WindowId::from(w)) else {
-            return got;
+            return;
         };
+        let got = self.kept_msgs.entry(WindowId::from(w)).or_default();
         while let Ok(o) = inbox.rx.try_recv() {
             match o {
                 Outgoing::Msg(m) => {
                     inbox.latest.uncount(&m);
                     got.push(m);
                 }
-                Outgoing::Latest => inbox.latest.take_into(&mut got),
+                Outgoing::Latest => inbox.latest.take_into(got),
                 Outgoing::Close(m) => got.push(m),
                 Outgoing::Sync(id) => {
                     let m = ServerMsg::Synced { id };
@@ -449,11 +474,14 @@ impl RouterHarness {
                     got.push(m);
                 }
                 Outgoing::Query(q) => inbox.latest.uncount_query(&q),
+                Outgoing::Op(op) => {
+                    inbox.latest.uncount_op();
+                    self.kept_ops.entry(WindowId::from(w)).or_default().push(op);
+                }
                 Outgoing::Show(list) => inbox.latest.uncount_show(list.len()),
                 Outgoing::Forget(t) => self.forgotten.push((WindowId::from(w), t)),
             }
         }
-        got
     }
 
     /// What window `w`'s session writes as [`Outgoing::Latest`] (its views,

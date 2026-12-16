@@ -10,21 +10,26 @@
 //! With the latency trace on, the push also logs which update answered a
 //! key (see `crate::latency`).
 //!
-//! It also answers the window's queries of its terminals' text, in the order
-//! the router handed them over, a step at a time between looks at its other
-//! inputs, and writes each `Synced` after the answers of the queries handed
-//! over before its `Sync` (see `queries`). A close answers every query and
-//! `Sync` still waiting, in order (a query empty), before the last message.
+//! It also runs the window's ops, the scrolls and resizes of its terminals, in
+//! the order the router handed them over and before the pushes and the queries
+//! that come after them (see `ops`), and answers the window's queries of its
+//! terminals' text, in that order too, a step at a time between looks at its
+//! other inputs (see `queries`). It writes each `Synced` once the queries and
+//! ops handed over before its `Sync` are done (see `line`). A close drops the
+//! ops still waiting and answers every query and `Sync` still waiting, in
+//! order (a query empty), before the last message.
 //!
 //! A panic in one terminal's snapshot or encode is contained (standards §2):
 //! the push skips that terminal and sends the others, the session never
 //! reads it again, and the router is told once, so it stops the terminal. A
-//! panic in a query step is contained the same way.
+//! panic in an op or a query step is contained the same way.
 //!
 //! A stuck client stalls only this thread: the router and the PTY readers
-//! never wait for it. Conversely, a terminal whose PTY reader holds its lock
-//! for a long batch does not hold up this client's other messages: the lock
-//! is awaited in short slices, writing queued router messages in between.
+//! never wait for it. Nor does the router ever wait for a terminal's lock:
+//! what a window asks that needs one waits for it here. Meanwhile a terminal
+//! whose PTY reader holds its lock for a long batch does not hold up this
+//! client's other messages: the lock is awaited in short slices, writing
+//! queued router messages in between.
 
 use std::any::Any;
 use std::io;
@@ -42,9 +47,11 @@ use crate::damage::ClientDamage;
 use crate::latency::KeyStamps;
 use crate::query::{Answer, Query};
 use crate::router::{RouterMsg, panic_text};
+use line::Line;
 use push::Scratch;
-use queries::Queries;
 
+mod line;
+mod ops;
 mod push;
 mod queries;
 
@@ -96,21 +103,21 @@ pub(crate) struct Session {
     visible: Vec<Visible>,
     /// Visible terminals with damage not yet pushed.
     pending: Vec<TerminalId>,
-    /// Visibility changes and exits received in the middle of a push or a
-    /// query step, applied after it.
+    /// Visibility changes and exits received in the middle of a push, an op
+    /// or a query step, applied after it.
     deferred: Vec<Deferred>,
     scratch: Scratch,
     /// The latency trace's key stamps, shared with the router.
     latency: Arc<KeyStamps>,
-    /// The router's inbox, for reporting a terminal whose snapshot or query
-    /// step panicked.
+    /// The router's inbox, for reporting a terminal whose snapshot, op or
+    /// query step panicked.
     router: Sender<RouterMsg>,
-    /// Terminals whose snapshot or query step panicked: never shown or read
+    /// Terminals whose snapshot, op or query step panicked: never shown or read
     /// again (the router stops them). Pruned when the router reports the
     /// terminal's exit (`forget`).
     panicked: Vec<TerminalId>,
-    /// The window's queries not yet answered.
-    queries: Queries,
+    /// The window's queries and ops not yet done, and the `Sync`s behind them.
+    line: Line,
 }
 
 impl Session {
@@ -146,7 +153,7 @@ impl Session {
             latency,
             router,
             panicked: Vec::new(),
-            queries: Queries::new(),
+            line: Line::new(),
         }
     }
 
@@ -156,26 +163,7 @@ impl Session {
     pub(crate) fn run(mut self) {
         let _span = tracing::info_span!("client", window = self.window.get()).entered();
         loop {
-            for change in std::mem::take(&mut self.deferred) {
-                match change {
-                    Deferred::Show(list) => self.show(list),
-                    Deferred::Forget(t) => self.forget(t),
-                }
-            }
-            self.collect_damage();
-            let now = self.epoch.elapsed();
-            let wait = self.wait_time(now);
-            let result = if wait == Some(Duration::ZERO) {
-                self.push(now).map(|()| true)
-            } else if self.queries.is_empty() {
-                let event = self.next_event(wait);
-                self.handle(event)
-            } else {
-                // Queries wait: the events ready now (at least one look,
-                // without sleeping), then one query step.
-                self.turn_with(&mut Query::step)
-            };
-            match result {
+            match self.round() {
                 Ok(true) => {}
                 Ok(false) => break,
                 Err(e) => {
@@ -187,13 +175,33 @@ impl Session {
         tracing::debug!("session ended");
     }
 
-    /// One turn while queries wait: handles every event ready now (in arrival
-    /// order, query hand-overs joining the queue in order), then takes one
-    /// query step. The drain handles at most as many events as were queued at
-    /// the look, so a window flooding messages cannot starve its own query:
+    /// One round: a pass of the ops, then a push if one is due, else the next
+    /// event, or what is ready now while a query or an op waits. `Ok(false)`
+    /// once the reader or the router has let go of this client.
+    fn round(&mut self) -> io::Result<bool> {
+        self.run_ops()?;
+        self.apply_deferred();
+        self.collect_damage();
+        let now = self.epoch.elapsed();
+        let wait = self.wait_time(now);
+        if wait == Some(Duration::ZERO) {
+            self.push(now).map(|()| true)
+        } else if self.line.is_empty() {
+            let event = self.next_event(wait);
+            self.handle(event)
+        } else {
+            self.turn_with(&mut Query::step)
+        }
+    }
+
+    /// One turn while queries or ops wait, without sleeping: handles every
+    /// event ready now (in arrival order, what the router hands over joining
+    /// the line in order), then runs a pass of the ops and takes one query
+    /// step. The drain handles at most as many events as were queued at the
+    /// look, so a window flooding messages cannot starve its own query:
     /// what arrives meanwhile waits for the next turn. It looks at least once
     /// even with nothing queued: a disconnected channel counts no events but is
-    /// ready, so a reader or router that let go is seen while queries run.
+    /// ready, so a reader or router that let go is seen while queries or ops run.
     /// `Ok(false)` once the reader or the router has let go of this client.
     fn turn_with(
         &mut self,
@@ -213,6 +221,9 @@ impl Session {
                 }
             }
         }
+        // The drain may have taken in ops, which run before a later query.
+        self.run_ops()?;
+        self.apply_deferred();
         self.query_step_with(step).map(|()| true)
     }
 
@@ -227,7 +238,7 @@ impl Session {
             Event::Out(Ok(Outgoing::Close(m))) => {
                 return Err(closing(
                     &mut self.stream,
-                    &mut self.queries,
+                    &mut self.line,
                     &self.out.latest,
                     &m,
                 ));
@@ -239,10 +250,11 @@ impl Session {
             }
             Event::Out(Ok(Outgoing::Forget(t))) => self.forget(t),
             Event::Out(Ok(Outgoing::Query(q))) => {
-                self.queries.arrive(q, &mut self.stream, &self.out.latest)?;
+                self.line.add_query(q, &mut self.stream, &self.out.latest)?;
             }
+            Event::Out(Ok(Outgoing::Op(op))) => self.line.add_op(op),
             Event::Out(Ok(Outgoing::Sync(id))) => {
-                self.queries.sync(id, &mut self.stream, &self.out.latest)?;
+                self.line.add_sync(id, &mut self.stream, &self.out.latest)?;
             }
             Event::Ctl(Ok(Control::Pace(hz))) => self.pacer.set_refresh_hz(hz),
             Event::Ctl(Ok(Control::FrameDone { seq, draw_ms })) => {
@@ -252,6 +264,19 @@ impl Session {
             Event::Wake | Event::Timeout => {}
         }
         Ok(true)
+    }
+
+    /// Applies the changes that came in the middle of other work. After every
+    /// pass of the ops, whose lock waits may have added some, and so also
+    /// after the push or query step before it: none is left when the session
+    /// sleeps or handles the next change.
+    fn apply_deferred(&mut self) {
+        for change in std::mem::take(&mut self.deferred) {
+            match change {
+                Deferred::Show(list) => self.show(list),
+                Deferred::Forget(t) => self.forget(t),
+            }
+        }
     }
 
     /// Moves new damage into `pending`, keeping only visible terminals.
@@ -329,11 +354,11 @@ impl Session {
     /// Terminal `t` exited and the router dropped its handle: forgets it, so
     /// `panicked` does not grow. It is no longer visible or pending either,
     /// so a report of a panic cannot follow the exit. A query handed over
-    /// before the exit, panicked or not, is answered empty: it is never
-    /// stepped on the exited terminal's state, so a panic in a step cannot
+    /// before the exit, panicked or not, is answered empty, and an op skipped:
+    /// neither is run on the exited terminal's state, so a panic in one cannot
     /// put `t` back in `panicked` for good (#341).
     fn forget(&mut self, t: TerminalId) {
-        self.queries.drop_states_of(t);
+        self.line.forget(t);
         self.panicked.retain(|p| *p != t);
         self.visible.retain(|v| v.id != t);
         self.pending.retain(|p| *p != t);
@@ -402,19 +427,19 @@ fn write_latest(stream: &mut SharedStream, latest: &Latest) -> io::Result<()> {
     Ok(())
 }
 
-/// Writes the last message of a closing client, `last`, after answering
-/// every query and `Sync` still waiting in `queries` (a query empty, without
-/// a step or a terminal lock), and returns the error that ends the session
-/// (and with it the connection): `ConnectionAborted` when every write
-/// succeeded, else the first failed write's.
+/// Writes the last message of a closing client, `last`, after emptying `line`:
+/// its ops are dropped, and every query and `Sync` still waiting is answered
+/// (a query empty, without a step or a terminal lock). Returns the error that
+/// ends the session (and with it the connection): `ConnectionAborted` when
+/// every write succeeded, else the first failed write's.
 fn closing(
     stream: &mut SharedStream,
-    queries: &mut Queries,
+    line: &mut Line,
     latest: &Latest,
     last: &ServerMsg,
 ) -> io::Error {
-    let written = queries
-        .answer_all_empty(stream, latest)
+    let written = line
+        .close(stream, latest)
         .and_then(|()| write_or_drop(stream, last));
     match written {
         Err(e) => e,
@@ -422,7 +447,7 @@ fn closing(
     }
 }
 
-/// A change from the router, applied after the current push or query step.
+/// A change from the router, applied after the current push, op or query step.
 enum Deferred {
     /// The terminals now visible.
     Show(Vec<Shown>),
@@ -433,7 +458,8 @@ enum Deferred {
 /// Locks `state`, writing queued router messages while waiting: a PTY reader
 /// feeding a large batch must not delay workspace views or replies.
 /// Visibility changes and terminal exits are queued in `deferred` for after
-/// the current push or query step, and queries join `queries` (answering any they supersede).
+/// the current push, op or query step, and queries (answering any they
+/// supersede), ops and `Sync`s join `line`.
 /// With `for_query`, the wait is for that query's step: `None` once a newer
 /// search superseded it.
 fn lock_responsive<'a>(
@@ -441,7 +467,7 @@ fn lock_responsive<'a>(
     stream: &mut SharedStream,
     out: &Inbox,
     deferred: &mut Vec<Deferred>,
-    queries: &mut Queries,
+    line: &mut Line,
     for_query: Option<u64>,
 ) -> io::Result<Option<TermGuard<'a>>> {
     loop {
@@ -460,16 +486,19 @@ fn lock_responsive<'a>(
                     deferred.push(Deferred::Show(list));
                 }
                 Outgoing::Forget(t) => deferred.push(Deferred::Forget(t)),
-                Outgoing::Close(m) => return Err(closing(stream, queries, &out.latest, &m)),
-                Outgoing::Query(q) => queries.arrive(q, stream, &out.latest)?,
-                Outgoing::Sync(id) => queries.sync(id, stream, &out.latest)?,
+                Outgoing::Close(m) => return Err(closing(stream, line, &out.latest, &m)),
+                Outgoing::Query(q) => line.add_query(q, stream, &out.latest)?,
+                Outgoing::Op(op) => line.add_op(op),
+                Outgoing::Sync(id) => line.add_sync(id, stream, &out.latest)?,
             }
         }
-        if for_query.is_some_and(|id| queries.next_id() != Some(id)) {
+        if for_query.is_some_and(|id| line.first_query() != Some(id)) {
             return Ok(None);
         }
     }
 }
 
+#[cfg(test)]
+mod test_support;
 #[cfg(test)]
 mod tests;

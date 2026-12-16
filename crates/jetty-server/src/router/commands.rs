@@ -4,8 +4,8 @@
 
 use jetty_core::{DEFAULT_TITLE, StatusInput, TerminalId, WindowId, WorkspaceId};
 use jetty_protocol::ClientMsg;
+use jetty_term::TermEvent;
 use jetty_term::ports::TerminalIo;
-use jetty_term::{TermEvent, TermState};
 
 use super::Router;
 use super::launch::model_launch;
@@ -13,6 +13,7 @@ use super::overview_actions::is_row_action;
 use super::terminals::Called;
 use super::view_pace::ViewCause;
 use crate::query::Ask;
+use crate::term_op::TermAct;
 
 /// Which terminals a command from a connection may reach.
 #[derive(Clone, Copy)]
@@ -90,7 +91,14 @@ impl Router {
         what: &'static str,
         call: impl FnOnce(&dyn TerminalIo) -> R,
     ) -> Option<R> {
-        match self.terminals.guarded(term, what, call) {
+        let called = self.terminals.guarded(term, what, call);
+        self.told(called)
+    }
+
+    /// What a contained call on a terminal returned; `None` when it was gone
+    /// or the call panicked, and then every window is told, once per terminal.
+    fn told<R>(&mut self, called: Called<R>) -> Option<R> {
+        match called {
             Called::Returned(r) => Some(r),
             Called::Gone => None,
             Called::Stopped { first } => {
@@ -269,22 +277,14 @@ impl Router {
                 }
             }
             ClientMsg::MarkAllSeen => self.mark_all_seen(),
-            ClientMsg::Resize { term, cols, rows } => self.resize(w, term.into(), cols, rows),
+            ClientMsg::Resize { term, cols, rows } => {
+                self.term_op(w, term.into(), TermAct::Resize { cols, rows });
+            }
             ClientMsg::Scroll { term, delta } => {
-                let t = term.into();
-                let done = self.guarded(w, t, "scroll", |h| h.shared().with(|s| s.scroll(delta)));
-                if done.is_some() {
-                    self.terminals.mark_damaged(t);
-                }
+                self.term_op(w, term.into(), TermAct::Scroll(delta));
             }
             ClientMsg::ScrollToBottom { term } => {
-                let t = term.into();
-                let done = self.guarded(w, t, "scroll to bottom", |h| {
-                    h.shared().with(TermState::scroll_to_bottom);
-                });
-                if done.is_some() {
-                    self.terminals.mark_damaged(t);
-                }
+                self.term_op(w, term.into(), TermAct::ScrollToBottom);
             }
             ClientMsg::Mouse { term, event } => self.mouse(w, term, event),
             // Every query is answered once, in its turn, even for a
@@ -328,13 +328,10 @@ impl Router {
             }
             ClientMsg::LinkAt { term, request, at } => self.link_at(w, term, request, at),
             ClientMsg::ScrollTo { term, at } => {
-                self.move_viewport(w, term.into(), "scroll to", |s| s.scroll_to(at));
+                self.term_op(w, term.into(), TermAct::ScrollTo(at));
             }
             ClientMsg::ScrollToOffset { term, offset } => {
-                self.move_viewport(w, term.into(), "scroll to offset", |s| {
-                    s.scroll_to_offset(offset);
-                    true
-                });
+                self.term_op(w, term.into(), TermAct::ScrollToOffset(offset));
             }
             // Hello, Pace and FrameDone are handled by the client's threads,
             // Attach by the listener, and DesktopServices only from the tray
@@ -461,37 +458,19 @@ impl Router {
         }
     }
 
-    /// Resizes terminal `t` for connection `w`: one of its window's
-    /// workspace. A preview never resizes the terminal it shows, so a resize
-    /// of any other terminal is dropped.
-    fn resize(&mut self, w: WindowId, t: TerminalId, cols: u16, rows: u16) {
-        let done = self.guarded(w, t, "resize", |h| {
-            if let Err(e) = h.shared().with(|s| h.resize(s, cols, rows)) {
-                tracing::warn!(terminal = t.get(), error = %e, "resize failed");
-            }
-        });
-        if done.is_some() {
-            self.terminals.mark_damaged(t);
+    /// Hands `act` on terminal `t` to window `w`'s session, which runs it
+    /// under the terminal's lock (`crate::session`): the router waits for no
+    /// terminal. Only for a terminal of `w`'s workspace: a preview never
+    /// resizes or scrolls the terminal it shows, so one asked of any other
+    /// terminal is dropped. A window over its backlog budget is marked
+    /// overflowed (see `connections`).
+    fn term_op(&mut self, w: WindowId, t: TerminalId, act: TermAct) {
+        if self.owned(w, t).is_none() {
+            return;
         }
-    }
-
-    /// Runs `op` on terminal `t`'s state for client `w` and marks `t` damaged when `op` acted (returned `true`)
-    /// and the viewport moved.
-    fn move_viewport(
-        &mut self,
-        w: WindowId,
-        t: TerminalId,
-        what: &'static str,
-        op: impl FnOnce(&mut TermState) -> bool,
-    ) {
-        let moved = self.guarded(w, t, what, |h| {
-            h.shared().with(|state| {
-                let before = state.viewport_offset();
-                op(state) && state.viewport_offset() != before
-            })
-        });
-        if moved == Some(true) {
-            self.terminals.mark_damaged(t);
+        let built = self.terminals.op(t, w, act);
+        if let Some(op) = self.told(built) {
+            self.connections.send_with(w, |out| out.op(op));
         }
     }
 

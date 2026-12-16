@@ -1,113 +1,15 @@
-use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use crossbeam_channel::{Receiver, Sender, bounded, unbounded};
-use jetty_core::WindowId;
-use jetty_platform::{Stream, accept, connect_at, listen_at, set_read_timeout};
-use jetty_protocol::{FrameReader, Pos, SearchFrom, SearchOutcome, SearchQuery, ServerMsg};
+use crossbeam_channel::bounded;
+use jetty_protocol::{SearchOutcome, ServerMsg};
 use jetty_term::EventBatch;
 use jetty_term::ports::SharedTerm;
 
+use super::super::test_support::*;
 use super::*;
-use crate::client::{Control, Outbox, Outgoing, QueueBudget, outbox};
-use crate::damage::ClientDamage;
-use crate::latency::KeyStamps;
-use crate::query::Ask;
 use crate::router::RouterMsg;
 
 mod exit;
-
-/// A session on one end of a socket: its outbox, the other end, and the
-/// router's inbox it reports to.
-struct Fixture {
-    session: Session,
-    out: Outbox,
-    peer: FrameReader<Stream>,
-    router: Receiver<RouterMsg>,
-    _ctl: Sender<Control>,
-    _dir: tempfile::TempDir,
-}
-
-fn fixture() -> Fixture {
-    let dir = tempfile::tempdir().expect("tempdir");
-    let path = dir.path().join("s.sock");
-    let listener = listen_at(&path).expect("listen");
-    let peer = connect_at(&path).expect("connect");
-    set_read_timeout(&peer, Some(Duration::from_secs(5))).expect("timeout");
-    let stream = SharedStream::new(accept(&listener).expect("accept"));
-    let (out, inbox) = outbox(QueueBudget::default());
-    let (ctl_tx, ctl_rx) = bounded(1);
-    let (wake_tx, wake_rx) = bounded(1);
-    let (router_tx, router) = unbounded();
-    let session = Session::new(
-        WindowId::from(1),
-        stream,
-        inbox,
-        ctl_rx,
-        wake_rx,
-        Arc::new(ClientDamage::new(wake_tx)),
-        Instant::now(),
-        Arc::new(KeyStamps::new(false)),
-        router_tx,
-    );
-    Fixture {
-        session,
-        out,
-        peer: FrameReader::new(peer),
-        router,
-        _ctl: ctl_tx,
-        _dir: dir,
-    }
-}
-
-impl Fixture {
-    /// Hands `q` over as the router does, and has the session take it in.
-    fn hand_over(&mut self, q: Query) {
-        assert!(self.out.query(q));
-        let Ok(Outgoing::Query(q)) = self.session.out.rx.try_recv() else {
-            panic!("a query queued");
-        };
-        let s = &mut self.session;
-        s.queries
-            .arrive(q, &mut s.stream, &s.out.latest)
-            .expect("taken in");
-    }
-
-    fn read(&mut self) -> ServerMsg {
-        match self.peer.read_msg::<ServerMsg>() {
-            Ok(Some(m)) => m,
-            other => panic!("expected a message, got {other:?}"),
-        }
-    }
-
-    fn queued(&self) -> usize {
-        self.session.out.latest.queued_msgs()
-    }
-}
-
-fn terminal(text: &[u8]) -> SharedTerm {
-    let state = SharedTerm::new(TermState::new(10, 3, 0));
-    state.with(|s| s.feed(text, Instant::now(), &mut EventBatch::new()));
-    state
-}
-
-fn whole(state: &SharedTerm) -> Ask {
-    Ask::Text {
-        range: state.with(|s| crate::query::tests::whole_range(s)),
-        block: false,
-    }
-}
-
-/// A search for `x`, back from the bottom of a terminal made by [`terminal`].
-fn search(request: u32) -> Ask {
-    Ask::Search {
-        request,
-        query: SearchQuery::new(
-            jetty_protocol::WireText::try_new("x".to_owned()).expect("within the cap"),
-            Pos::new(jetty_protocol::ScreenView::Primary, 2, 9),
-        ),
-    }
-}
 
 /// Standards §2: a panic in a query step answers that query empty and
 /// stops the session reading the terminal, not the session.
@@ -169,7 +71,7 @@ fn a_panicking_query_step_answers_empty_and_reports_it() {
         panic!("a selection");
     };
     assert!(text.starts_with("fine"), "{text:?}");
-    assert!(f.session.queries.is_empty());
+    assert!(f.session.line.is_empty());
     assert_eq!(f.queued(), 0, "uncounted once answered");
 }
 
@@ -315,10 +217,10 @@ fn every_ready_message_is_written_before_the_next_chunk() {
     // messages behind it are all written, then one chunk.
     assert!(f.session.turn_with(&mut step).expect("turn"));
     assert_eq!(steps.get(), 1, "one chunk in the turn");
-    assert!(!f.session.queries.is_empty(), "the query needs more chunks");
+    assert!(!f.session.line.is_empty(), "the query needs more chunks");
     assert_eq!(f.queued(), 1, "only the unanswered query is still counted");
     let mut turns = 1;
-    while !f.session.queries.is_empty() {
+    while !f.session.line.is_empty() {
         assert!(f.session.turn_with(&mut step).expect("turn"));
         turns += 1;
         assert!(turns < 100, "the query never finished");
@@ -360,32 +262,9 @@ fn a_window_that_lets_go_while_a_query_runs_ends_the_session() {
     ));
     // The query's first chunk leaves it unfinished, so the session keeps turning.
     assert!(f.session.turn_with(&mut Query::step).expect("turn"));
-    assert!(!f.session.queries.is_empty(), "the query needs more chunks");
+    assert!(!f.session.line.is_empty(), "the query needs more chunks");
     drop(f.out);
     assert!(!f.session.turn_with(&mut Query::step).expect("turn"));
-}
-
-/// A 5000-line terminal and `search(1)` on it from its last line back: no
-/// line holds an `x`, so the search reads every line, a chunk a turn, and
-/// finds nothing.
-fn long_search(t: TerminalId) -> (SharedTerm, Query) {
-    let state = SharedTerm::new(TermState::new(20, 5, 5000));
-    for n in 0..5000 {
-        state.with(|s| {
-            s.feed(
-                format!("line {n}\r\n").as_bytes(),
-                Instant::now(),
-                &mut EventBatch::new(),
-            );
-        });
-    }
-    let Ask::Search { request, mut query } = search(1) else {
-        unreachable!("`search` asks a search");
-    };
-    query.from = SearchFrom::At(state.with(|s| crate::query::tests::whole_range(s)).end);
-    let ask = Ask::Search { request, query };
-    let q = Query::new(t, Some(state.clone()), ask, 100);
-    (state, q)
 }
 
 /// A `Sync` handed over behind a query still running: its `Synced` is written
@@ -409,7 +288,7 @@ fn synced_waits_for_a_running_query() {
         assert!(f.session.turn_with(&mut step).expect("turn"));
         turns += 1;
         assert!(turns < 100, "the search never finished");
-        if f.session.queries.is_empty() {
+        if f.session.line.is_empty() {
             break;
         }
     }
@@ -443,10 +322,7 @@ fn a_close_answers_every_waiting_query_and_sync_before_the_last_message() {
         q.step(s)
     };
     assert!(f.session.turn_with(&mut step).expect("turn"));
-    assert!(
-        !f.session.queries.is_empty(),
-        "the search needs more chunks"
-    );
+    assert!(!f.session.line.is_empty(), "the search needs more chunks");
     // Refused by the router: no state.
     assert!(f.out.query(Query::new(t2, None, whole(&state), 100)));
     assert!(f.out.sync(8));
@@ -552,7 +428,7 @@ fn a_close_during_a_push_lock_wait_answers_what_waits_first() {
                 &mut session.stream,
                 &session.out,
                 &mut session.deferred,
-                &mut session.queries,
+                &mut session.line,
                 None,
             )
             .map(|g| g.is_some())

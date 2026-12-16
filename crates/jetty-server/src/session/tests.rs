@@ -1,4 +1,4 @@
-use super::push::tests::lock;
+use super::test_support::lock;
 use super::*;
 use crate::client::{QueueBudget, outbox};
 use crossbeam_channel::{bounded, unbounded};
@@ -41,7 +41,7 @@ fn queued_messages_are_written_while_waiting_for_a_terminal_lock() {
     let (locked_tx, locked_rx) = bounded(0);
     let (release_tx, release_rx) = bounded::<()>(0);
     let mut deferred = Vec::new();
-    let mut queries = Queries::new();
+    let mut line = Line::new();
 
     std::thread::scope(|s| {
         // Stands in for a PTY reader holding the lock through a long batch.
@@ -52,15 +52,8 @@ fn queued_messages_are_written_while_waiting_for_a_terminal_lock() {
         });
         locked_rx.recv().expect("lock taken");
         let waiter = s.spawn(|| {
-            lock_responsive(
-                &state,
-                &mut stream,
-                &inbox,
-                &mut deferred,
-                &mut queries,
-                None,
-            )
-            .is_ok_and(|g| g.is_some())
+            lock_responsive(&state, &mut stream, &inbox, &mut deferred, &mut line, None)
+                .is_ok_and(|g| g.is_some())
         });
         // The Notice must arrive while the lock is still held elsewhere.
         // Release before asserting so a regression fails, not hangs.

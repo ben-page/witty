@@ -5,7 +5,9 @@
 //!
 //! It never writes to a socket: everything for a client goes through that
 //! client's `Outbox` (views and busy flags coalesced, the rest budgeted), so a
-//! stuck client cannot stall it and one that stops reading is dropped.
+//! stuck client cannot stall it and one that stops reading is dropped. Nor does
+//! it wait for a terminal's lock: what needs one runs on the asking window's
+//! session (`crate::session`), and input is encoded without it.
 //!
 //! Each concern of the router is a child module (its loop is `serve`, windows coming and going `attach`, a view
 //! sent at once `refresh`). This file keeps what they all share, so it stays whole: the router's state, its start,
@@ -125,7 +127,7 @@ pub(crate) enum RouterMsg {
     /// The tray helper process of a launch ended.
     HelperEnded(u64, HelperEnd),
     /// Work on a terminal off the router thread panicked (a session's
-    /// snapshot or query; the `&'static str` says which): the terminal is
+    /// snapshot, op or query; the `&'static str` says which): the terminal is
     /// stopped as after a router-side panic (see `panics`).
     TermPanicked(TerminalId, &'static str),
     /// The keeper is gone while the server runs (see `crate::keeper`).

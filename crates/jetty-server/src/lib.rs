@@ -50,6 +50,7 @@ mod router;
 mod run;
 mod session;
 mod shell;
+mod term_op;
 #[cfg(feature = "testing")]
 mod testing;
 mod upgrade;

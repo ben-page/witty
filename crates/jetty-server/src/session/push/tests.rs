@@ -1,3 +1,4 @@
+use super::super::test_support::lock;
 use super::*;
 use crate::client::{QueueBudget, SharedStream, Shown, outbox};
 use crate::damage::ClientDamage;
@@ -10,12 +11,6 @@ use jetty_term::EventBatch;
 use jetty_term::TermState;
 use jetty_term::ports::SharedTerm;
 use std::sync::Arc;
-
-pub(in crate::session) fn lock(state: &SharedTerm) -> TermGuard<'_> {
-    state
-        .try_lock_for(Duration::from_secs(5))
-        .expect("the terminal is free")
-}
 
 fn scratch() -> Scratch {
     Scratch::new()

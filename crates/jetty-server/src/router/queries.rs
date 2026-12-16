@@ -9,7 +9,7 @@
 //! the call panicked) is handed over all the same and answered empty in its turn.
 //!
 //! A `Sync` takes the same road: handed to the session, which writes its `Synced` once every query
-//! handed over before it is answered.
+//! handed over before it is answered and every scroll and resize done (`Router::term_op`).
 
 use jetty_core::WindowId;
 use jetty_protocol::{Pos, TerminalId};
@@ -62,7 +62,7 @@ impl Router {
     /// Answers connection `w`'s `Sync { id }`, from any kind of window: everything the messages `w`
     /// sent before it caused is queued by now (one message a turn), and every view and the Overview
     /// waiting for its pacing interval are sent first (`paced_refresh`), so its session writes
-    /// `Synced { id }` after those, once the queries handed over before it are answered
+    /// `Synced { id }` after those, once the queries and ops handed over before it are done
     /// (`Outbox::sync`). A connection over its backlog budget is marked overflowed (see `connections`).
     pub(super) fn sync(&mut self, w: WindowId, id: u64) {
         self.flush_all_views();

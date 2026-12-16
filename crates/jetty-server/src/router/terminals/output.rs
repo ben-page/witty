@@ -40,11 +40,6 @@ impl Terminals {
         self.pending.remove(t);
     }
 
-    /// Marks `t` dirty for every connection streaming it.
-    pub(in crate::router) fn mark_damaged(&self, t: TerminalId) {
-        self.damage.mark(t);
-    }
-
     /// Tells connection `link`'s damage routing that it streams `new` instead
     /// of `old`, consuming the damage of each except `preview_only` (see
     /// `crate::damage`). Before its session is told ([`show`](Self::show)),

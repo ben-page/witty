@@ -120,7 +120,7 @@ impl Session {
             &mut self.stream,
             &self.out,
             &mut self.deferred,
-            &mut self.queries,
+            &mut self.line,
             None,
         )?
         else {
@@ -396,4 +396,4 @@ fn snapshot(
 }
 
 #[cfg(test)]
-pub(super) mod tests;
+mod tests;
