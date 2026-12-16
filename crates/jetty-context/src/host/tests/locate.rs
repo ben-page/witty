@@ -220,7 +220,11 @@ fn a_dead_mount_behind_a_symlink_is_waited_for_once() {
         std::fs::create_dir_all(at(name)).unwrap();
     }
     std::os::unix::fs::symlink(at("dead"), at("link")).unwrap();
+    // No `GIT_*` variable of the caller: with a hook's `GIT_DIR`, `git init` works on that repo.
+    let env = std::env::vars_os().filter(|(k, _)| !k.to_string_lossy().starts_with("GIT_"));
     let init = std::process::Command::new("git")
+        .env_clear()
+        .envs(env)
         .args(["init", "-q", &at("repo")])
         .env("GIT_CONFIG_NOSYSTEM", "1")
         .env("GIT_CONFIG_GLOBAL", "/dev/null")
