@@ -471,7 +471,7 @@ fn a_second_name_at_the_same_place_has_the_width_it_has_alone() {
 }
 
 /// A row whose whole name is `name` as it is each frame.
-fn renamed<'a>(name: &'a RefCell<String>) -> Surface<'a> {
+fn renamed(name: &RefCell<String>) -> Surface<'_> {
     Surface::new(move |ui| {
         let row = ui.button("row");
         whole_tooltip(&row, Uncut::Tab(TabId::from(1)), || {
