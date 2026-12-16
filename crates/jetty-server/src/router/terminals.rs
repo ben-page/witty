@@ -655,14 +655,18 @@ impl Router {
         // Its reader sent every events wake before its exit, so nothing is
         // left pending here.
         self.terminals.forget_events(t);
-        if self.model.terminal(t).is_some() {
+        let live = self.model.terminal(t).is_some();
+        if live {
             self.layouts.ended_on_its_own();
         }
         self.terminals.ended(t);
         // After the handle is dropped: no later `Show` can carry `t`.
         self.connections.forget_terminal(t);
         self.forget_previews(t);
-        self.context.forget(t);
+        // A terminal closed on purpose was forgotten at its close.
+        if live {
+            self.context.forget(t);
+        }
         // Asked before `failed_at_start` takes the origin.
         let goes_back = self.model.goes_back_if_it_fails(t);
         let fx = if self.terminal_ended(t, code, at.at) {

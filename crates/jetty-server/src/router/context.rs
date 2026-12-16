@@ -155,9 +155,10 @@ impl Router {
 #[cfg(test)]
 mod tests {
     use jetty_core::{Cwd, WindowId};
+    use jetty_protocol::{AttachTo, ClientMsg};
     use jetty_term::TermEvent;
 
-    use crate::router::test_support::router;
+    use crate::router::test_support::{RouterHarness, config, recording_context, router};
 
     /// Delivers `ev` to the router as the PTY reader does.
     fn feed(r: &mut super::Router, t: jetty_core::TerminalId, ev: TermEvent) {
@@ -191,5 +192,27 @@ mod tests {
         assert_eq!(cwd(&r), Some(Cwd::Reported("/b".into())));
         feed(&mut r, t, report("BOX", "/c"));
         assert_eq!(cwd(&r), Some(Cwd::Reported("/c".into())));
+    }
+
+    /// A terminal closed on purpose is forgotten at the close, once, not when its process is seen to end: this
+    /// script never reports an exit, and one that comes late adds nothing.
+    #[test]
+    fn closing_a_terminal_forgets_its_context_before_it_exits() {
+        let mut cfg = config();
+        let calls = recording_context(&mut cfg);
+        let mut h = RouterHarness::new(cfg);
+        h.attach(1, AttachTo::Default);
+        let now = h.r.now;
+        h.from(1, ClientMsg::NewTab { cwd_from: None }, now);
+        let tabs = h.r.connections.terms_of(WindowId::from(1));
+        let t = tabs[1];
+        assert_eq!(calls.forgets(t), 0, "forgotten before it closed");
+
+        h.terminal(t).hold_kill();
+        h.from(1, ClientMsg::CloseTerminal { term: t.into() }, now);
+        assert_eq!(calls.forgets(t), 1, "not forgotten at the close");
+        h.terminal(t).exit(Some(0));
+        h.tick(now);
+        assert_eq!(calls.forgets(t), 1, "forgotten again at its exit");
     }
 }
