@@ -215,6 +215,31 @@ fn a_reopen_falls_back_to_another_shell_in_its_folder() {
     assert_eq!(r.model.recently_closed(), &three_closed()[1..]);
 }
 
+/// A window with no workspace (the Overview) is told that its shell fell back; the tray is not.
+#[test]
+fn an_empty_window_is_told_that_its_shell_fell_back() {
+    let (mut r, spawner, _saves) = router_on(closed_only());
+    let inbox = attach(&mut r, 1, AttachTo::Overview);
+    let tray = attach(&mut r, 2, AttachTo::Tray { launch_token: None });
+    spawner.inner.refuse("sh");
+    let _ = (told(&inbox), told(&tray));
+
+    reopen(&mut r, 9, None);
+
+    assert_eq!(r.terminals.len(), 1, "the session did not start");
+    let notices = |inbox| {
+        let mut told = told(inbox);
+        told.retain(|m| matches!(m, ServerMsg::Notice { .. }));
+        told
+    };
+    let sent = notices(&inbox);
+    let [ServerMsg::Notice { text }] = sent.as_slice() else {
+        panic!("not one notice: {sent:?}");
+    };
+    assert!(text.as_str().contains("using zsh instead"), "{text:?}");
+    assert_eq!(notices(&tray), [], "the tray");
+}
+
 #[test]
 fn a_new_tab_a_split_and_a_launch_in_a_missing_folder_open_at_home() {
     type Open = fn(&mut Router, WorkspaceId, TerminalId) -> Vec<Effect>;

@@ -81,7 +81,7 @@ impl Router {
             nonce.as_deref(),
         )?;
         if let Some(text) = fell_back {
-            self.connections.broadcast(&ServerMsg::notice(text));
+            self.connections.tell_windows(&ServerMsg::notice(text));
         }
         self.arm(id, nonce);
         Ok(())
