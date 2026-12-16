@@ -4,6 +4,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::Arc;
 
+use jetty_platform::launch;
 use jetty_protocol::{LAUNCH_TOKEN_VAR, WireToken};
 use jetty_server::{HelperExit, HelperLauncher};
 
@@ -62,17 +63,14 @@ impl HelperLauncher for TrayLauncher {
         token: &WireToken,
     ) -> std::io::Result<()> {
         let exe = std::env::current_exe()?;
-        let mut child = tray_command(tray_program(&exe), session_bus, token).spawn()?;
-        // Reaped so an exited helper is not left a zombie, and its end
-        // reported; never waited on by the caller. Without the thread the
-        // end goes unreported and the server counts the helper as running.
-        let waiter = std::thread::Builder::new()
-            .name("jetty-tray-wait".into())
-            .spawn(move || exit.ended(child.wait()));
-        if let Err(e) = waiter {
-            tracing::warn!(error = %e, "could not start the tray reaper thread");
-        }
-        Ok(())
+        // The thread that waits for the helper starts it, so a helper whose end could not be
+        // reported is never started: the server would count it as running for good. A launch
+        // error leaves no helper, and the next window's launch tries again.
+        launch::spawn_watched(
+            tray_command(tray_program(&exe), session_bus, token),
+            "jetty-tray-wait",
+            move |waited| exit.ended(waited),
+        )
     }
 }
 
