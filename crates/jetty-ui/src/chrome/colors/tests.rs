@@ -299,13 +299,16 @@ fn text_matrix(c: &ChromeColors) -> Vec<(&'static str, Color32, Vec<Color32>)> {
                 c.menu,
                 c.menu_hover,
                 c.pill_on,
+                // Every other row of the Keyboard Shortcuts dialog.
+                c.popup.blend(egui_visuals(c.dark).faint_bg_color),
             ],
         ),
-        // A field's placeholder: the Overview's search box.
+        // A field's placeholder, and all of egui's weak text: hints, notes
+        // and a menu row's shortcut, at rest and hovered.
         (
             "dim",
             c.dim,
-            vec![c.menu_bar, c.well, c.popup, c.menu, c.field],
+            vec![c.menu_bar, c.well, c.popup, c.menu, c.menu_hover, c.field],
         ),
         // A tab's title, and the activity panel's "N commands" pill.
         (

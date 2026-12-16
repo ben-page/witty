@@ -1,10 +1,20 @@
 //! The colours that sit off the role table: the scope pill's fill and text,
 //! and the hint badges' and pill's fills.
 
-use egui::{Color32, Visuals};
+use egui::Visuals;
 use jetty_config::Rgb;
 
-use super::super::contrast::{MIN_CONTRAST, contrast, ensure_contrast, mix};
+use super::super::contrast::{MIN_CONTRAST, contrast, ensure_contrast, mix, rgb};
+
+/// egui's own visuals for a chrome that is `dark` or light: where the colours
+/// egui gives a hue start from.
+pub(super) fn egui_visuals(dark: bool) -> Visuals {
+    if dark {
+        Visuals::dark()
+    } else {
+        Visuals::light()
+    }
+}
 
 /// How far the scope pill's fill moves from the well toward its amber, in
 /// percent, at most.
@@ -34,13 +44,7 @@ pub(super) fn scope_colors(well: Rgb, amber: Rgb, dark: bool) -> (Rgb, Rgb) {
 /// [`link_colors`] does; the lit and pill fills toward the saturated blue egui fills a selection
 /// with, after a step toward the text so the fill reads lit, not dark: the pale accent would mostly lighten.
 pub(super) fn hint_fills(bar: Rgb, fg: Rgb, dark: bool) -> (Rgb, Rgb, Rgb) {
-    let sel = if dark {
-        Visuals::dark()
-    } else {
-        Visuals::light()
-    }
-    .selection;
-    let rgb = |c: Color32| Rgb(c.r(), c.g(), c.b());
+    let sel = egui_visuals(dark).selection;
     let (accent, tint) = (rgb(sel.stroke.color), rgb(sel.bg_fill));
     (
         mix(mix(bar, fg, 0.10), tint, 0.14),

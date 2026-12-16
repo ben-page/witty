@@ -400,3 +400,46 @@ fn a_text_field_takes_the_field_fill_and_edge() {
         "the field's frame at rest"
     );
 }
+
+#[test]
+fn egui_reads_no_colour_of_its_own_for_text() {
+    for name in SCHEME_NAMES {
+        let c = chrome_colors(&scheme(name).unwrap());
+        let mut st = egui::Style::default();
+        apply_style_to(&mut st, &c);
+        let v = &st.visuals;
+        assert_eq!(v.weak_text_color(), c.dim, "{name}: weak text");
+    }
+}
+
+#[test]
+fn restyling_replaces_every_visual() {
+    let [dark, light] =
+        ["crisp-dark", "crisp-light"].map(|name| chrome_colors(&scheme(name).unwrap()));
+    // One style to start from: two of egui's defaults are never equal (each
+    // has a number formatter of its own).
+    let mut fresh = egui::Style::default();
+    let mut restyled = fresh.clone();
+    apply_style_to(&mut restyled, &dark);
+    apply_style_to(&mut restyled, &light);
+    apply_style_to(&mut fresh, &light);
+    assert!(restyled == fresh, "a visual of crisp-dark stayed");
+
+    // The menus' styles, which the context keeps, follow the scheme too.
+    let ctx = Context::default();
+    let _ = menu_styles(&ctx, &dark);
+    let kept = menu_styles(&ctx, &light);
+    let built = menu_styles(&Context::default(), &light);
+    for (what, kept, built) in [
+        ("bar", kept.bar, built.bar),
+        ("popup", kept.popup, built.popup),
+        ("check", kept.check, built.check),
+    ] {
+        let styled = |m: StyleModifier| {
+            let mut st = fresh.clone();
+            m.apply(&mut st);
+            st
+        };
+        assert!(styled(kept) == styled(built), "{what}");
+    }
+}

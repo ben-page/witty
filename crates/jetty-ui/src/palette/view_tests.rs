@@ -1,11 +1,14 @@
 use super::frame_tests::{can_run, crisp_dark, frame_in, label, rows_for, settled, two_tabs};
 use super::view::PAGE;
 use super::*;
-use crate::test_frame::HeadlessUi;
+use crate::test_frame::{Drawn, HeadlessUi};
 use egui::Key;
 use jetty_config::default_bindings;
 
-fn draw(h: &mut HeadlessUi, p: &mut Palette, facts: &WindowFacts<'_>) -> crate::test_frame::Drawn {
+/// Frames after which the palette has faded in (egui's 0.2 s at 60 a second).
+const OPEN_FRAMES: usize = 15;
+
+fn draw(h: &mut HeadlessUi, p: &mut Palette, facts: &WindowFacts<'_>) -> Drawn {
     h.frame(Vec::new(), |ui| {
         let _ = show(ui.ctx(), p, facts, None, &crisp_dark());
     })
@@ -24,10 +27,13 @@ fn disabled_rows_are_drawn_faded_like_the_menus_and_enabled_rows_are_not() {
     let visuals = h.ctx.global_style().visuals.clone();
     // As the menus draw a disabled entry: an enabled row's look, faded by
     // the disabled alpha, label and shortcut both. egui fades by changing
-    // the colours; the modal fades as it opens, so compare two rows of the
-    // same frame, neither of them selected (Go to Tab 1 is).
+    // the colours, the modal's own fade as it opens included, so compare two
+    // rows once it is open, neither of them selected (Go to Tab 1 is).
     p.set_query("gototab", can_run(&facts));
-    let drawn = draw(&mut h, &mut p, &facts);
+    let mut drawn = Drawn::default();
+    for _ in 0..OPEN_FRAMES {
+        drawn = draw(&mut h, &mut p, &facts);
+    }
     let shortcut = |label: &str| {
         let e = p.entries.iter().find(|e| e.label == label).unwrap();
         e.shortcut.clone().expect("a Go to Tab row has a shortcut")

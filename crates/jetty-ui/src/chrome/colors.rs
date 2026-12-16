@@ -4,11 +4,11 @@
 //! The child `inks` holds the scope pill's and the hint badges' colours. Pure
 //! functions of the scheme; the egui styles built from them are in the parent.
 
-use egui::{Color32, Visuals};
+use egui::Color32;
 use jetty_config::{ColorScheme, Rgb};
 
-use self::inks::{hint_fills, scope_colors};
-use super::contrast::{MIN_CONTRAST, color32, dim_text, ensure_contrast, mix, outread};
+use self::inks::{egui_visuals, hint_fills, scope_colors};
+use super::contrast::{MIN_CONTRAST, color32, dim_text, ensure_contrast, mix, outread, rgb};
 use super::oklab::lightness;
 use super::roles::{self, MIN_SURFACE_GAP, Role};
 use crate::status::colours::NEEDS_YOU;
@@ -179,9 +179,10 @@ pub struct ChromeColors {
     /// De-emphasised text: the scheme's bright black, or `text` toward the
     /// background where bright black reads stronger than `text`; never reads
     /// stronger than `text`. Guarded only against `menu_bar`, `well`, `popup`,
-    /// `menu` and `field`: draw it on unfilled chrome, in pop-ups, in menus
-    /// and as a field's placeholder, never on a `hover` or `active` fill (use
-    /// `text` there, or `card_dim` in an Overview card).
+    /// `menu` and `field`, and it reads on `menu_hover` too: draw it on unfilled
+    /// chrome, in pop-ups, in menus and as a field's placeholder, never on a
+    /// `hover` or `active` fill (use `text` there, or `card_dim` in an Overview
+    /// card). egui draws its weak text in it.
     pub dim: Color32,
     /// De-emphasised text inside an Overview card, from the same source as
     /// `dim`; readable on `card`, `card_header`, `card_hover` and `selection`
@@ -351,8 +352,7 @@ pub fn chrome_colors(scheme: &ColorScheme) -> ChromeColors {
     let unfilled = [menu_bar, well, popup, menu];
     // Needs you's amber on a dark chrome; a darker one on a light chrome.
     let amber = if dark {
-        let a = NEEDS_YOU;
-        Rgb(a.r(), a.g(), a.b())
+        rgb(NEEDS_YOU)
     } else {
         Rgb(0x9a, 0x67, 0x00)
     };
@@ -432,15 +432,7 @@ pub fn chrome_colors(scheme: &ColorScheme) -> ChromeColors {
 /// text (light blue on a dark chrome, dark blue on a light one).
 #[must_use]
 pub fn link_colors(colors: &ChromeColors) -> (Rgb, Rgb) {
-    let accent = if colors.dark {
-        Visuals::dark()
-    } else {
-        Visuals::light()
-    }
-    .selection
-    .stroke
-    .color;
-    let rgb = |c: Color32| Rgb(c.r(), c.g(), c.b());
+    let accent = egui_visuals(colors.dark).selection.stroke.color;
     (rgb(colors.dim), rgb(accent))
 }
 

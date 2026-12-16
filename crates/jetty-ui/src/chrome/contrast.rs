@@ -112,7 +112,12 @@ pub(crate) fn color32(c: Rgb) -> Color32 {
     Color32::from_rgb(c.0, c.1, c.2)
 }
 
+/// An egui colour as a scheme's (alpha ignored).
+pub(super) fn rgb(c: Color32) -> Rgb {
+    Rgb(c.r(), c.g(), c.b())
+}
+
 /// [`contrast`] of two egui colours (alpha ignored).
 pub(crate) fn contrast32(a: Color32, b: Color32) -> f32 {
-    contrast(Rgb(a.r(), a.g(), a.b()), Rgb(b.r(), b.g(), b.b()))
+    contrast(rgb(a), rgb(b))
 }
