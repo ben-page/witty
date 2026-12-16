@@ -37,14 +37,26 @@ fn in_repo(t: OverviewTerminal, worktree: Option<&str>, branch: &str) -> Overvie
 /// `t` in repository `repo` (at `/src/<repo>/.git`), in `worktree`, on
 /// `branch`.
 fn in_named_repo(
-    mut t: OverviewTerminal,
+    t: OverviewTerminal,
     repo: &str,
     worktree: Option<&str>,
     branch: &str,
 ) -> OverviewTerminal {
+    in_repo_at(t, &format!("/src/{repo}/.git"), repo, worktree, branch)
+}
+
+/// `t` in the repository with id `id`, named `name`, in `worktree`, on
+/// `branch`.
+fn in_repo_at(
+    mut t: OverviewTerminal,
+    id: &str,
+    name: &str,
+    worktree: Option<&str>,
+    branch: &str,
+) -> OverviewTerminal {
     let mut c = ContextView::default();
-    c.repo = jetty_protocol::WirePath::new(format!("/src/{repo}/.git")).expect("fits");
-    c.repo_name = jetty_protocol::WireChars::cut(repo);
+    c.repo = jetty_protocol::WirePath::new(id).expect("fits");
+    c.repo_name = jetty_protocol::WireChars::cut(name);
     c.worktree = worktree.and_then(jetty_protocol::WirePath::new);
     c.branch = BranchView::Named(jetty_protocol::WireChars::cut(branch));
     t.view.context = Some(c);

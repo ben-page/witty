@@ -4,11 +4,15 @@
 //! `row_types` holds the row and option types. Here are the list's entry
 //! point and the row builders its children share: `status` (the list by
 //! status) and `workspace` (the list by workspace, with its worktree groups
-//! and repo line).
+//! and repo line), which takes its repository and worktree names from
+//! `labels`.
 
+mod labels;
 mod status;
 mod workspace;
 
+#[cfg(test)]
+pub(super) use labels::RepoLabels;
 use status::status_view;
 #[cfg(test)]
 pub(super) use workspace::repo_line;
@@ -133,16 +137,16 @@ fn notices(view: &OverviewView) -> Vec<Row> {
     out
 }
 
-/// Whether a terminal matches the lowercased `query`: a substring of its
-/// title, workspace name, folder or branch label.
+/// Whether a terminal matches `query` (lowercased and trimmed, as [`rows`]
+/// makes it): a substring of its title, workspace name, folder or branch
+/// label.
 pub(super) fn matches(
-    query_lower: &str,
+    query: &str,
     title: &str,
     ws_name: &str,
     folder: Option<&str>,
     branch: Option<&str>,
 ) -> bool {
-    let query = query_lower.trim();
     query.is_empty()
         || [Some(title), Some(ws_name), folder, branch]
             .into_iter()

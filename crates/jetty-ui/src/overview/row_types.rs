@@ -118,7 +118,8 @@ pub enum Row {
         name: String,
         /// What its header shows of its terminals' repos and branch
         /// (`repo · branch`, `· branch`, the repo, or the repos); empty
-        /// without git context.
+        /// without git context. A repo is its name, or the end of its
+        /// folder when another in the Overview has that name.
         repo_line: String,
         /// Its window, or detached.
         place: Place,
@@ -130,7 +131,9 @@ pub enum Row {
     /// A sub-group of a workspace's terminals: one worktree, when the
     /// workspace's terminals are in more than one.
     Group {
-        /// The worktree's folder name (the repository's name for a bare one).
+        /// The worktree's folder name (the repository's name for a bare one),
+        /// or the end of its path when another in the workspace has that
+        /// name.
         label: String,
     },
     /// A status heading of the status grouping (not selectable).
