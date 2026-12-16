@@ -103,6 +103,8 @@ footer
   fixed to a temporary folder).
 - The window in the mockup's captures has a lot of empty space. The final ones use a smaller window so the text is
   larger on the page.
+- The Done picture is taken with the window unfocused, as it looks when you come back from another app: a focused window
+  clears Done. **(call)**
 - The same scripts make the social preview picture (1200 by 630).
 
 ### 4.4 What the copy may claim
@@ -162,8 +164,9 @@ repeats them. The link names the release's tag, because GitHub's "latest release
 - **A GitHub Actions workflow builds and publishes** when `main` is pushed with a change to the site, the guides or the
   icons, and when started by hand. It has only the permissions Pages needs, and every action is pinned to a commit.
   Astro's telemetry is turned off.
-- **The workflow refuses to publish if the download link does not answer.** Until preview 1 exists, the site therefore
-  cannot go live with a dead button; after that, a failed build leaves the last good site up. **(call)**
+- **The site is not published before there is something to download.** While `release.json` is the placeholder, the
+  workflow builds and checks but does not publish. After that, it refuses to publish if the download link does not
+  answer, and a failed build leaves the last good site up. **(call)**
 - `scripts/check.sh` does not need Node. A site change runs `site/`'s own check (types, build, links) by hand before
   landing. `scripts/land.sh` is unchanged, so a change under `site/` still runs the Rust gate. **(call)**
 - Records: an ADR for the site (static Astro build outside the workspace, `docs/user/` as its source), a row in the
@@ -198,8 +201,11 @@ One top folder holds the binaries, the icons, `install.sh`, both licence files, 
 
 - installs for the current user, no root: binaries in `~/.local/bin`, the desktop entry and icons under
   `~/.local/share`, reusing `scripts/install-desktop.sh`; **(call)**
-- is run again to upgrade, safely while Jetty is running. If a server is running it says so, and that opening a new
-  window offers **Upgrade…**;
+- is run again to upgrade, safely while Jetty is running. If a server is running it says so, and what to do next: open
+  a new window and choose **Upgrade…** if it is offered; if it is not, the old server keeps running until File ›
+  Quit and End Everything, which ends every terminal. Jetty offers **Upgrade…** only when the new build's protocol
+  version is higher (`crates/jetty-ui/src/banner.rs`), not for every new build. The guides say the same. Offering it for
+  every new build is app work outside this design: an issue, to be closed before preview 2; **(call)**
 - warns when `~/.local/bin` is not on `PATH`, or when another `jetty`, such as one from `cargo install`, comes first;
 - checks the architecture and glibc before copying anything, and names what is missing;
 - `--uninstall` removes exactly what it installed and keeps settings and sessions.
@@ -207,15 +213,18 @@ One top folder holds the binaries, the icons, `install.sh`, both licence files, 
 ### 8.3 Third-party notices (#77)
 
 The licence texts of every crate linked into the four binaries, and of the bundled fonts, go in one generated file
-(cargo-about or similar, a build-time tool only). Packaging fails if a dependency has no licence text. This closes #77.
+(cargo-about or similar, a build-time tool only). About a dozen linked crates, `egui` among them, publish no licence
+file. For those, the text and copyright line come from the crate's own repository at that version, kept in this repo.
+Packaging fails if a crate has neither, so a new dependency cannot ship without its notice. This closes #77. **(call)**
 
 ### 8.4 Proof that it works
 
 - The installer has script tests beside the existing ones: install, run again, uninstall, `PATH` warnings, unsupported
   system. They use a sandboxed home.
-- Before release, the archive is installed in clean containers of Ubuntu 22.04, Ubuntu 24.04, Debian 12 and current
-  Fedora. In each, Jetty opens on a virtual display and takes a screenshot with a shell prompt in it. The download page
-  names only distributions that passed.
+- Before release, the archive is installed in clean containers. In each, Jetty opens on a virtual display and takes a
+  screenshot with a shell prompt in it. Ubuntu 24.04 and 26.04, Debian 13 and current Fedora must pass, or the release
+  waits. Ubuntu 22.04 and Debian 12 are tried too; one that fails gets an issue and is left off the download page, which
+  names only distributions that passed. **(call)**
 - Containers do not cover real GPUs or Wayland desktops. The release notes say what was tried.
 
 ## 9. Order of work
@@ -225,14 +234,18 @@ Two plans, which can run at the same time:
 1. **Packaging:** §8, and the steps in `releasing.md`.
 2. **Site:** §4 to §7, with a placeholder `release.json` marked as such.
 
-They meet at the archive name, the `release.json` fields (`version`, `label`, `tag`, `archive`, `size`, `sha256`), and
-the installer's commands, all fixed here. The final screenshots are taken last, from the preview 1 commit.
+The rewritten `install.md` and `README.md` (§6) are the site plan's last step and land with the real `release.json`, not
+before. `main` is pushed for other reasons, and GitHub and Help › User Guides would otherwise point at a download that
+does not exist. **(call)**
+
+The plans meet at the archive name, the `release.json` fields (`version`, `label`, `tag`, `archive`, `size`, `sha256`),
+and the installer's commands, all fixed here. The final screenshots are taken last, from the preview 1 commit.
 
 **The owner's steps at release**, written into `releasing.md`:
 1. Set the version and tag. Suggested: version `0.1.0-preview.1`, tag `v0.1.0-preview.1`, shown as "preview 1".
    **(call)**
 2. Run `scripts/package.sh`, tag, and publish a GitHub pre-release with the archive and its sum.
-3. Land the real `release.json` and the final screenshots.
+3. Land the real `release.json`, the final screenshots, and the rewritten `install.md` and `README.md`.
 4. Once only: set Pages to publish from GitHub Actions, and fill in the repo's description and website.
 5. Push `main`, and check the live download.
 
