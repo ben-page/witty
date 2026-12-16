@@ -24,6 +24,7 @@ use crate::activity::{commands, commands_pill};
 use crate::chrome::ChromeColors;
 use crate::command::{Command, PanelItem};
 use crate::galley_cache::AtlasState;
+use crate::kept_text;
 use crate::mirror::{Mirror, PaneRect};
 
 mod output;
@@ -148,13 +149,12 @@ impl ClientApp {
             if self.mirror.scratch_rect().is_some_and(|r| r.contains(at)) {
                 continue;
             }
-            let text = commands_pill(n);
             let clicked = egui::Area::new(pill_id(term))
                 .order(egui::Order::Middle)
                 .pivot(pivot)
                 .fixed_pos(at)
                 .show(ui.ctx(), |ui| {
-                    commands_pill_ui(ui, &text, &self.chrome).clicked()
+                    commands_pill_ui(ui, n, &self.chrome).clicked()
                 })
                 .inner;
             if clicked {
@@ -232,13 +232,13 @@ pub(super) fn pill_id(term: TerminalId) -> egui::Id {
     egui::Id::unique(("jetty-activity-pill", term.0))
 }
 
-/// The "N commands" pill: a quiet `pill` fill, one step brighter
-/// (`pill_hover`) under the pointer. Returns its response.
-fn commands_pill_ui(ui: &mut Ui, text: &str, colors: &ChromeColors) -> egui::Response {
+/// The "N commands" pill for `count` commands: a quiet `pill` fill, one step
+/// brighter (`pill_hover`) under the pointer. Its text is a kept text, built
+/// only when the count changes. Returns its response.
+fn commands_pill_ui(ui: &mut Ui, count: usize, colors: &ChromeColors) -> egui::Response {
     let font = TextStyle::Button.resolve(ui.style());
-    let galley = ui
-        .painter()
-        .layout_no_wrap(text.to_owned(), font, colors.tab_text);
+    let key = ("commands pill", count);
+    let galley = kept_text::keyed(ui.ctx(), key, &font, || commands_pill(count));
     let size = galley.size() + PILL_PAD * 2.0;
     let (rect, resp) = ui.allocate_exact_size(size, Sense::click());
     let fill = if resp.hovered() {

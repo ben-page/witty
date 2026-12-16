@@ -1,18 +1,20 @@
 //! What a settled frame of the window's chrome allocates, and what it lays out again: whole
 //! windows through their own frames, with the chrome's fonts ([`chrome_app`]). An allocation test
 //! compares two windows' frames, so it holds whatever egui itself allocates. `tab_bar` tests the
-//! tab bar, `menu_bar` the menu bar, `workspace_picker` the workspace picker, `panes` the panes;
-//! the test of all the bars together is here.
+//! tab bar, `menu_bar` the menu bar, `workspace_picker` the workspace picker, `panes` the panes
+//! and the pill over an agent's; the test of all the texts together is here.
 
 use egui::epaint::FontsView;
 use egui::{Event, FullOutput, Modifiers, PointerButton, Pos2, Shape};
 use jetty_config::{MenuHints, TabStyle, WindowMode};
 use jetty_platform::conformance::allocations;
 use jetty_protocol::{
-    BranchView, ContextView, StatusView, TerminalView, WireName, WirePath, WireVec, WorkspaceView,
+    AgentView, BranchView, ContextView, StatusView, TerminalView, WireName, WirePath, WireVec,
+    WorkspaceView,
 };
 
 use super::ClientApp;
+use super::activity_tests::ran_commands;
 use super::test_support::{FrameIn, shapes, tabs, term, term_view, text};
 use crate::menus::hints::HINT_LIGHT_DELAY;
 use crate::test_events::button;
@@ -73,10 +75,25 @@ fn chrome_app(n: u64, name: &str, setup: impl FnOnce(&mut ClientApp)) -> ClientA
     for i in 1..=n {
         app.add_term(term(i), term_view(80, 24, 0, 0));
     }
-    for _ in 0..SETTLE {
-        step(&mut app, Vec::new());
-    }
+    settle(&mut app);
     app
+}
+
+/// Makes terminal 1 of `app` an agent that ran `commands` commands: its pane shows the pill that
+/// counts them. Settled.
+fn run_agent(app: &mut ClientApp, commands: u64) {
+    let mut view = app.mirror.statuses()[&term(1)].clone();
+    view.agent = Some(AgentView::default());
+    app.mirror.insert_status(view);
+    ran_commands(app, commands);
+    settle(app);
+}
+
+/// Runs [`SETTLE`] frames.
+fn settle(app: &mut ClientApp) {
+    for _ in 0..SETTLE {
+        step(app, Vec::new());
+    }
 }
 
 /// One frame, [`STEP`] after the last.
@@ -111,10 +128,10 @@ fn frame_cost(app: &mut ClientApp) -> u64 {
 }
 
 /// How many galleys egui's own cache holds after `out`, a frame of `app` that shows every text of
-/// the bars: the Jetty mode pill, the Overview button and its count, the menu letters lit or not
-/// (`lit`) and, with `picker`, the workspace picker with its name cut.
+/// the bars (the Jetty mode pill, the Overview button and its count, the menu letters lit or not
+/// (`lit`) and, with `picker`, the workspace picker with its name cut) and an agent's pill.
 fn egui_galleys(app: &ClientApp, out: &FullOutput, picker: bool, lit: bool) -> usize {
-    for shown in ["Jetty mode", "Overview", "3"] {
+    for shown in ["Jetty mode", "Overview", "3", "2 commands"] {
         text(out, shown);
     }
     let shapes = shapes(out);
@@ -125,9 +142,9 @@ fn egui_galleys(app: &ClientApp, out: &FullOutput, picker: bool, lit: bool) -> u
     app.ctx.fonts(|f: &FontsView<'_>| f.num_galleys_in_cache())
 }
 
-/// The guard for the next text added to a bar: one drawn with `painter.text`, `ui.label` or
-/// anything else that lays out through egui is copied and hashed in every frame, and fails here.
-/// Draw it with `kept_text`.
+/// The guard for the next text added to a bar or a pill: one drawn with `painter.text`,
+/// `ui.label` or anything else that lays out through egui is copied and hashed in every frame, and
+/// fails here. Draw it with `kept_text`.
 #[test]
 fn an_idle_window_lays_out_no_text_through_egui() {
     let name = long_name();
@@ -144,6 +161,7 @@ fn an_idle_window_lays_out_no_text_through_egui() {
                         app.jetty_mode = jetty_mode;
                         app.mirror.set_needs_you(3);
                     });
+                    run_agent(&mut app, 2);
                     let picker = mode.switches();
                     let out = step(&mut app, Vec::new());
                     let idle = egui_galleys(&app, &out, picker, false);

@@ -16,17 +16,8 @@ use super::activity::pill_id;
 use super::test_support::{FrameIn, shapes, split, term, term_view, text};
 use crate::test_events::primary;
 
-/// Terminal 1 (an agent that ran `commands` commands) above terminal 2 (a
-/// shell), with the settings' defaults.
-pub(super) fn agent_beside_a_shell(commands: u64) -> ClientApp {
-    let mut app = ClientApp::for_test();
-    app.show(split(SplitDir::Down, term(1), term(2)));
-    app.add_term(term(1), term_view(80, 24, 0, 0));
-    app.add_term(term(2), term_view(80, 24, 0, 0));
-    let mut agent = TerminalView::default();
-    agent.id = term(1);
-    agent.agent = Some(AgentView::default());
-    app.mirror.insert_status(agent);
+/// The server's list of terminal 1's commands: `commands` of them, all passed.
+pub(super) fn ran_commands(app: &mut ClientApp, commands: u64) {
     let entries = jetty_protocol::WireVec::cut(
         (1..=commands)
             .map(|id| {
@@ -44,6 +35,20 @@ pub(super) fn agent_beside_a_shell(commands: u64) -> ClientApp {
         entries,
     };
     app.activity_message(term(1), &msg);
+}
+
+/// Terminal 1 (an agent that ran `commands` commands) above terminal 2 (a
+/// shell), with the settings' defaults.
+pub(super) fn agent_beside_a_shell(commands: u64) -> ClientApp {
+    let mut app = ClientApp::for_test();
+    app.show(split(SplitDir::Down, term(1), term(2)));
+    app.add_term(term(1), term_view(80, 24, 0, 0));
+    app.add_term(term(2), term_view(80, 24, 0, 0));
+    let mut agent = TerminalView::default();
+    agent.id = term(1);
+    agent.agent = Some(AgentView::default());
+    app.mirror.insert_status(agent);
+    ran_commands(&mut app, commands);
     app.relayout();
     app
 }

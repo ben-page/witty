@@ -1,10 +1,11 @@
-//! The panes: their context menus.
+//! The panes: their context menus, and the pill that counts an agent's commands.
 
 use egui::{Event, Key, Modifiers, PointerButton, Pos2};
 use jetty_protocol::{MouseMode, SplitDir};
 
-use super::{chrome_app, click, click_with, frame_cost, step, text_at};
+use super::{chrome_app, click, click_with, frame_cost, run_agent, settle, step, text_at};
 use crate::app::ClientApp;
+use crate::app::activity_tests::ran_commands;
 use crate::app::test_support::{split, term, term_view};
 use crate::test_events::press;
 
@@ -23,12 +24,6 @@ fn panes(two: bool) -> ClientApp {
     app.show(ws);
     settle(&mut app);
     app
-}
-
-fn settle(app: &mut ClientApp) {
-    for _ in 0..super::SETTLE {
-        step(app, Vec::new());
-    }
 }
 
 /// Has terminal `n`'s program read the mouse, so its pane has no menu without Shift.
@@ -102,4 +97,28 @@ fn a_pane_whose_program_reads_the_mouse_opens_its_menu_only_with_shift() {
     assert!(shows(&mut app, FIRST_ROW), "it stays once Shift is let go");
     step(&mut app, vec![press(Key::Escape)]);
     assert!(!shows(&mut app, FIRST_ROW), "Escape");
+}
+
+/// A settled window whose one pane is an agent's that ran `commands` commands.
+fn agent(commands: u64) -> ClientApp {
+    let mut app = panes(false);
+    run_agent(&mut app, commands);
+    app
+}
+
+#[test]
+fn a_count_of_commands_costs_no_allocation() {
+    let costs = [1, 2, 99, 100].map(|count| (count, frame_cost(&mut agent(count))));
+    for (count, cost) in costs {
+        assert_eq!(cost, costs[0].1, "{count} commands: {costs:?}");
+    }
+}
+
+#[test]
+fn a_changed_count_of_commands_shows_in_its_first_frame() {
+    let mut app = agent(1);
+    for (count, label) in [(1, "1 command"), (2, "2 commands"), (12, "12 commands")] {
+        ran_commands(&mut app, count);
+        assert!(shows(&mut app, label), "{label}");
+    }
 }
