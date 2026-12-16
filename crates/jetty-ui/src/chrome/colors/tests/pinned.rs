@@ -8,7 +8,8 @@ use super::*;
 /// A value's `Debug` output as lines `field #rrggbb`, with `aa` after
 /// the six digits where the colour is not opaque. A nested struct's fields are
 /// named `outer.inner`. A field is read from the `Debug` output, so a new one
-/// appears by itself.
+/// appears by itself. Panics on a line it cannot read (an array's or an
+/// `Option`'s), so no field drops out of the snapshot unseen.
 fn lines(c: &impl std::fmt::Debug) -> Vec<String> {
     let mut path: Vec<String> = Vec::new();
     let mut out = Vec::new();
@@ -19,9 +20,13 @@ fn lines(c: &impl std::fmt::Debug) -> Vec<String> {
             continue;
         }
         let Some((name, value)) = line.split_once(": ") else {
-            continue;
+            panic!("cannot read {line:?} in the Debug output");
         };
         let value = value.trim_end_matches(',');
+        assert!(
+            !value.ends_with(['[', '(']),
+            "cannot read {line:?} in the Debug output: its value spans lines"
+        );
         if value.ends_with('{') {
             path.push(name.to_owned());
         } else {
@@ -95,4 +100,39 @@ fn the_pinned_lines_name_a_nested_colour_by_its_path() {
             "last #010203"
         ]
     );
+}
+
+#[test]
+#[should_panic(expected = "cannot read \"edges: [\"")]
+fn the_pinned_lines_refuse_an_array() {
+    #[derive(Debug)]
+    #[allow(dead_code)] // read through `Debug` only
+    struct Edges {
+        edges: [Color32; 2],
+    }
+    let _ = lines(&Edges {
+        edges: [Color32::BLACK; 2],
+    });
+}
+
+#[test]
+#[should_panic(expected = "cannot read \"fill: Some(\"")]
+fn the_pinned_lines_refuse_an_option() {
+    #[derive(Debug)]
+    #[allow(dead_code)]
+    struct Maybe {
+        fill: Option<Color32>,
+    }
+    let _ = lines(&Maybe {
+        fill: Some(Color32::BLACK),
+    });
+}
+
+#[test]
+#[should_panic(expected = "cannot read \"#00_00_00_FF,\"")]
+fn the_pinned_lines_refuse_a_value_without_a_name() {
+    #[derive(Debug)]
+    #[allow(dead_code)]
+    struct Unnamed(Color32);
+    let _ = lines(&Unnamed(Color32::BLACK));
 }
