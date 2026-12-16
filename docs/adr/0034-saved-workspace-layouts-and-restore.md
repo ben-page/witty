@@ -41,10 +41,12 @@ gone (Zellij holds commands behind "Press ENTER to run"; tmux-resurrect runs onl
   server that loaded no workspaces writes no empty layout until it has had one to save, so a build started and stopped
   unused does not win. `generation` is part of the file's envelope, the same in every version, so it needed no version
   bump, and an upgrade's bytes (ADR-0055) do not carry it. Bound: a build from before this rule restores nothing from a
-  newer file and saves nothing while it is there; the newer build then restores `layouts.json` as it left it. Cost: a
-  short visit to an older build replaces the arrangement from before it; and a save that is interrupted, or that cannot
-  remove a file, can leave a stale one beside `layouts.json`, which then wins over what a build from before this rule
-  saves. The exact rules are in `crates/jetty-persist/src/versioned/beside.rs`.
+  newer file and saves nothing while it is there; the newer build then restores `layouts.json` as it left it. An upgrade
+  from an older build that nobody used still hands on its empty layout, which wins; the arrangement from before is then
+  in `layouts.superseded.json`, unless the new server could not read the older build's file as it started, in which case
+  no such copy is made. Cost: a short visit to an older build replaces the arrangement from before it; and a save that
+  is interrupted, or that cannot remove a file, can leave a stale one beside `layouts.json`, which then wins over what a
+  build from before this rule saves. The exact rules are in `crates/jetty-persist/src/versioned/beside.rs`.
 - **A layout file that cannot be read at start** (its permissions, a failing disk; #658) is neither removed nor written
   over. The start goes on without it, and leaves it in place, so fixing the cause and restarting before anything is
   saved restores it. The next save first keeps it as `<file name>.unread-<time>`, with a warning: the running server
