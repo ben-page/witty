@@ -118,8 +118,8 @@ impl SystemFonts {
         }
     }
 
-    /// Once a frame: gives egui the provider once it is ready (true then; it applies from the
-    /// next pass, which egui asks for). Never blocks.
+    /// Once a frame: gives egui the provider once it is ready (true then; it applies at once if
+    /// this pass has laid out no text, else from the next, which egui asks for). Never blocks.
     pub(crate) fn install_when_ready(&mut self, ctx: &egui::Context) -> bool {
         let Some(rx) = &self.ready else {
             return false;

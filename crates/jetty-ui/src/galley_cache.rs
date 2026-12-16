@@ -5,9 +5,10 @@
 use std::collections::HashMap;
 use std::collections::hash_map::Entry;
 use std::hash::Hash;
+use std::sync::Arc;
 
-use egui::epaint::text::TextOptions;
-use egui::{Color32, Context, FontId};
+use egui::epaint::text::LayoutJob;
+use egui::{Color32, Context, FontId, Galley};
 use jetty_protocol::TerminalId;
 
 /// What a cached text was laid out with: a change in any of it lays the
@@ -30,41 +31,36 @@ struct Cached<T> {
     frame: u64,
 }
 
-/// egui's font atlas as a cached galley depends on it: a galley's glyphs
-/// point into the atlas, which egui clears (with its own galley cache) when
-/// it is over 80% full or when its [`TextOptions`] change (epaint
-/// `Fonts::begin_pass`).
-#[derive(Clone, Copy, Debug, PartialEq)]
+/// egui's font atlas, as a cached galley depends on it: a galley's glyphs
+/// point into the atlas, which egui starts over when it is over 80% full, when
+/// its text options change and when fonts are installed. Two states are the
+/// same atlas when their `marker` is the same galley.
+///
+/// The atlas's fill ratio is not enough to tell: it counts whole rows, so an
+/// atlas whose glyphs all fit the first row reads as full as an empty one.
 pub(crate) struct AtlasState {
-    /// `font_atlas_fill_ratio`: it only grows until the atlas is cleared.
-    fill_ratio: f32,
-    /// The options egui builds the atlas with (the context's global style's,
-    /// not a scoped `Ui`'s, with the window's `max_texture_side`).
-    text_options: TextOptions,
+    /// The galley egui's own cache holds for an empty job. egui empties that
+    /// cache whenever it starts the atlas over, so it then lays out another.
+    /// Comparing the pointers is exact: this `Arc` keeps the old galley alive,
+    /// so no new one gets its address. egui also drops a galley that a pass
+    /// did not ask for; that only costs one new layout of what was cached.
+    marker: Arc<Galley>,
 }
 
 impl AtlasState {
-    /// The atlas `ctx` draws with now (read from its global style, which egui
-    /// builds the atlas from, never a `Ui`'s own).
+    /// The atlas `ctx` draws with now. Allocates nothing while egui holds the
+    /// marker: an empty job has no text and no sections.
     pub(crate) fn of(ctx: &Context) -> Self {
-        let mut text_options = ctx.global_style().visuals.text_options;
-        text_options.max_texture_side = ctx.input(|i| i.max_texture_side);
         Self {
-            fill_ratio: ctx.fonts(|f: &egui::epaint::FontsView<'_>| f.font_atlas_fill_ratio()),
-            text_options,
+            marker: ctx.fonts_mut(|f| f.layout_job(LayoutJob::default())),
         }
     }
 }
 
-/// Whether egui rebuilt its font atlas since `before` (`None`: nothing
-/// seen yet): the fill ratio fell, or the text options changed. (Fonts are
-/// also rebuilt by `set_fonts`, `add_font`, `add_font_provider` or a new
-/// rasterizer: Jetty calls `set_fonts` once, in `ClientApp::new` before the
-/// first frame, when nothing is cached yet, and `add_font_provider` once,
-/// when the system fonts are ready (`system_fonts`); a rebuilt atlas starts
-/// empty, so its ratio falls too.)
-pub(crate) fn atlas_was_reset(before: Option<AtlasState>, now: AtlasState) -> bool {
-    before.is_some_and(|b| now.fill_ratio < b.fill_ratio || now.text_options != b.text_options)
+/// Whether egui started its font atlas over since `before` (`None`: nothing
+/// seen yet).
+fn atlas_was_reset(before: Option<&AtlasState>, now: &AtlasState) -> bool {
+    before.is_some_and(|b| !Arc::ptr_eq(&b.marker, &now.marker))
 }
 
 /// Laid-out texts (the chunks of the activity panel's outputs, the consent
@@ -93,14 +89,14 @@ impl<T, K: Hash + Eq> LayoutCache<T, K> {
     /// drop everything if egui rebuilt its font atlas since the last frame.
     pub(crate) fn begin_frame(&mut self, atlas: impl FnOnce() -> AtlasState) {
         self.frame += 1;
-        if !self.map.is_empty() && atlas_was_reset(self.atlas, atlas()) {
+        if !self.map.is_empty() && atlas_was_reset(self.atlas.as_ref(), &atlas()) {
             self.map.clear();
         }
     }
 
     /// Ends a frame: drops what it did not draw (collapsed, gone, or in a
-    /// panel no longer shown), and notes the atlas (after this frame's
-    /// layouts, so a later fall means a rebuild) while something is cached.
+    /// panel no longer shown), and notes the atlas what is left points into,
+    /// while something is cached.
     pub(crate) fn end_frame(&mut self, atlas: impl FnOnce() -> AtlasState) {
         let frame = self.frame;
         self.map.retain(|_, c| c.frame == frame);
@@ -144,7 +140,10 @@ impl<T, K: Hash + Eq> LayoutCache<T, K> {
 
 #[cfg(test)]
 mod tests {
+    use std::cell::RefCell;
+
     use super::*;
+    use crate::test_frame::{FindsNothing, overfill_atlas};
 
     fn key(fetch: u64, width: f32) -> LayoutKey {
         LayoutKey {
@@ -158,6 +157,8 @@ mod tests {
 
     #[test]
     fn output_layout_is_cached_until_its_inputs_change() {
+        let ctx = Context::default();
+        let atlas = || AtlasState::of(&ctx);
         let mut cache: LayoutCache<u32> = LayoutCache::default();
         let mut layouts = 0;
         let mut get = |cache: &mut LayoutCache<u32>, id: u64, k: LayoutKey| {
@@ -166,7 +167,7 @@ mod tests {
                 layouts
             })
         };
-        cache.begin_frame(|| atlas(0.1));
+        cache.begin_frame(atlas);
         assert_eq!(get(&mut cache, 7, key(1, 300.0)), 1);
         assert_eq!(get(&mut cache, 7, key(1, 300.0)), 1, "same inputs: reused");
         assert_eq!(get(&mut cache, 7, key(2, 300.0)), 2, "a new fetch");
@@ -179,41 +180,67 @@ mod tests {
         k.color = Color32::BLACK;
         assert_eq!(get(&mut cache, 7, k.clone()), 6, "a new text color");
         assert_eq!(get(&mut cache, 8, key(1, 300.0)), 7, "another entry");
-        cache.end_frame(|| atlas(0.1));
+        cache.end_frame(atlas);
         assert_eq!(cache.len(), 2);
 
         // Only what a frame drew survives it.
-        cache.begin_frame(|| atlas(0.1));
+        cache.begin_frame(atlas);
         assert_eq!(get(&mut cache, 7, k), 6);
-        cache.end_frame(|| atlas(0.1));
+        cache.end_frame(atlas);
         assert_eq!(cache.len(), 1);
-        cache.begin_frame(|| atlas(0.1));
-        cache.end_frame(|| atlas(0.1));
+        cache.begin_frame(atlas);
+        cache.end_frame(atlas);
         assert_eq!(cache.len(), 0);
-    }
-
-    fn atlas(fill_ratio: f32) -> AtlasState {
-        AtlasState {
-            fill_ratio,
-            text_options: TextOptions::default(),
-        }
     }
 
     #[test]
     fn a_reset_font_atlas_is_noticed() {
-        let at = |r| Some(atlas(r));
-        assert!(!atlas_was_reset(None, atlas(0.0)), "nothing seen yet");
-        assert!(!atlas_was_reset(at(0.4), atlas(0.4)), "unchanged");
-        assert!(!atlas_was_reset(at(0.4), atlas(0.5)), "glyphs added");
-        assert!(atlas_was_reset(at(0.85), atlas(0.1)), "cleared when full");
-        assert!(atlas_was_reset(at(0.4), atlas(0.39)), "any fall");
-        // New text options rebuild the atlas whatever its fill.
-        let mut other = atlas(0.4);
-        other.text_options.font_hinting = !other.text_options.font_hinting;
-        assert!(atlas_was_reset(at(0.4), other));
-        let mut bigger = atlas(0.4);
-        bigger.text_options.max_texture_side += 1;
-        assert!(atlas_was_reset(at(0.4), bigger));
+        let ctx = Context::default();
+        let last: RefCell<Option<AtlasState>> = RefCell::default();
+        // One pass drawing `draw`: whether the atlas was reset since the last.
+        let pass = |draw: &dyn Fn(&Context)| {
+            let mut reset = false;
+            let input = egui::RawInput {
+                max_texture_side: Some(1024),
+                ..Default::default()
+            };
+            let mut out = ctx.run_ui(input, |ui| {
+                reset = atlas_was_reset(last.borrow().as_ref(), &AtlasState::of(ui.ctx()));
+                draw(ui.ctx());
+                last.replace(Some(AtlasState::of(ui.ctx())));
+            });
+            out.textures_delta.clear();
+            reset
+        };
+        let a_few = |ctx: &Context| {
+            let text = "zebra".to_owned();
+            ctx.fonts_mut(|f| f.layout_no_wrap(text, FontId::default(), Color32::WHITE));
+        };
+        assert!(!pass(&|_| {}), "nothing seen yet");
+        assert!(!pass(&|_| {}), "unchanged");
+        assert!(!pass(&a_few), "unchanged");
+        assert!(!pass(&a_few), "glyphs added");
+        let options = || {
+            ctx.global_style_mut(|s| {
+                let hinting = &mut s.visuals.text_options.font_hinting;
+                *hinting = !*hinting;
+            });
+        };
+        let changes: [(&str, &dyn Fn()); 4] = [
+            ("new text options", &options),
+            ("new fonts", &|| ctx.set_fonts(crate::chrome::fonts())),
+            ("a font provider", &|| {
+                ctx.add_font_provider(Arc::new(FindsNothing));
+            }),
+            ("overfilled", &|| {
+                assert!(!pass(&overfill_atlas), "not before the next pass");
+            }),
+        ];
+        for (what, change) in changes {
+            change();
+            assert!(pass(&a_few), "{what}");
+            assert!(!pass(&a_few), "{what}: once");
+        }
     }
 
     #[test]
@@ -233,11 +260,15 @@ mod tests {
         });
         out.textures_delta.clear();
         let (outer, inner) = states.expect("the pass ran");
-        assert_eq!(inner.text_options, outer.text_options);
+        assert!(!atlas_was_reset(Some(&outer), &inner));
     }
 
     #[test]
     fn a_reset_font_atlas_empties_the_layout_cache() {
+        // Each context has an atlas of its own.
+        let (before, after) = (Context::default(), Context::default());
+        let old = || AtlasState::of(&before);
+        let new = || AtlasState::of(&after);
         let mut cache: LayoutCache<u32> = LayoutCache::default();
         let mut layouts = 0;
         let mut get = |cache: &mut LayoutCache<u32>| {
@@ -246,25 +277,22 @@ mod tests {
                 layouts
             })
         };
-        cache.begin_frame(|| atlas(0.1));
+        cache.begin_frame(old);
         assert_eq!(get(&mut cache), 1);
-        cache.end_frame(|| atlas(0.5));
-        // Equal or rising: kept.
-        cache.begin_frame(|| atlas(0.5));
+        cache.end_frame(old);
+        // The same atlas: kept.
+        cache.begin_frame(old);
         assert_eq!(cache.len(), 1);
         assert_eq!(get(&mut cache), 1);
-        cache.end_frame(|| atlas(0.7));
-        cache.begin_frame(|| atlas(0.75));
-        assert_eq!(get(&mut cache), 1);
-        cache.end_frame(|| atlas(0.82));
+        cache.end_frame(old);
         // egui cleared its atlas: the old galley points into it.
-        cache.begin_frame(|| atlas(0.05));
+        cache.begin_frame(new);
         assert_eq!(cache.len(), 0);
         assert_eq!(get(&mut cache), 2, "laid out again");
-        cache.end_frame(|| atlas(0.06));
+        cache.end_frame(new);
         // With nothing cached, the atlas is not even read.
-        cache.begin_frame(|| atlas(0.06));
-        cache.end_frame(|| atlas(0.06));
+        cache.begin_frame(new);
+        cache.end_frame(new);
         cache.begin_frame(|| panic!("read with nothing cached"));
         cache.end_frame(|| panic!("read with nothing cached"));
     }

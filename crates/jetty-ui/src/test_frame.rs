@@ -1,10 +1,14 @@
 //! One headless egui frame for tests: a context with the chrome's fonts and
 //! style, a screen size, input events, and what a frame drew and reported.
-//! [`Control`] shows one control in it.
+//! [`Control`] shows one control in it; [`FindsNothing`] and
+//! [`overfill_atlas`] make egui start its font atlas over.
 
-use egui::epaint::ClippedShape;
+use egui::epaint::{ClippedShape, FontsView};
 use egui::output::OutputEvent;
-use egui::{Align, Color32, Context, Event, Key, Layout, Pos2, Rect, Shape, Ui, Vec2, vec2};
+use egui::{
+    Align, Color32, Context, Event, FallbackRequest, FontFamily, FontId, FontInsert, FontProvider,
+    Key, Layout, Pos2, Rect, Shape, Ui, Vec2, vec2,
+};
 
 use crate::test_events::press;
 
@@ -188,6 +192,31 @@ impl Drawn {
     #[must_use]
     pub fn text_center_y(&self, text: &str) -> f32 {
         self.text(text).visual_bounding_rect().center().y
+    }
+}
+
+/// A font provider that finds nothing, as the system's is for Latin text.
+pub struct FindsNothing;
+
+impl FontProvider for FindsNothing {
+    fn fonts_for_family(&self, _family: &FontFamily) -> Vec<FontInsert> {
+        Vec::new()
+    }
+
+    fn font_for(&self, _request: &FallbackRequest<'_>) -> Option<FontInsert> {
+        None
+    }
+}
+
+/// Lays out large glyphs until egui will start its font atlas over in the
+/// next pass. Quick only in a small atlas (`RawInput::max_texture_side` 1024).
+pub fn overfill_atlas(ctx: &Context) {
+    let mut size = 60.0;
+    while ctx.fonts(|f: &FontsView<'_>| f.font_atlas_fill_ratio()) <= 0.8 {
+        assert!(size < 400.0, "the atlas does not fill");
+        let font = FontId::proportional(size);
+        ctx.fonts_mut(|f| f.layout_no_wrap("MWQ@".to_owned(), font, Color32::WHITE));
+        size += 5.0;
     }
 }
 
