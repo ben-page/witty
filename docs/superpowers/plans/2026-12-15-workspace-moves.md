@@ -443,3 +443,46 @@ here, as its own `fix` commit.
       2026-12-15-workspace-moves`, de-link, delete the file, name the sha of its last version, and land that.
 - [ ] **Clean up:** remove the worktree and the `plan/workspace-moves` branch. Report the ledger, the counts and the
       issues filed.
+
+## Ledger of rulings
+
+Base 7eb1dc1e; rebased onto 905edee4 (overview-polish) and 5d0dccb9 (names-text) between tasks, because Tasks 4 to 6 edit
+files those rewrote. Gate at the base: Passed: 7249, Failed: 0, Ignored: 41. After each task: 7257, 7269, 7284, 7380, 7387,
+7431, 7442; after the final fix wave: Passed: 7454, Failed: 0, Ignored: 41.
+
+**#173 verified first, on the unchanged code.** (1) An `exec`ed program: the window's last busy flag is false; wanted true.
+(2) A program started after a poll is unseen until the next. (3) claude in front, then the shell: the host sends `Ended` and
+nothing else. (4) Closing a window with a busy terminal sends only `Detach`, with no dialog. All as the plan expected.
+
+**Idle cost** (`jetty-drainbench --idle 30 --services --terminals 30`, release, three runs each, load 5 to 13): 35.2, 34.0 and
+36.3 ms at 5d0dccb9; 37.0, 37.4 and 37.6 ms with this work. 0.12 % of a core against 0.12 to 0.13 %.
+
+**Rulings** (each: what, why, cost if wrong):
+1. The agent host also sends `Background { running: false }` when a program takes the foreground: an event in flight could leave
+   the router at true for good. Cost: a redundant event.
+2. The Overview shows a terminal as running only after its first poll, as before: an existing test relies on it. Cost: no flag
+   for the first 500 ms.
+3. An agent that ended but that its shell has not reaped (dash at an idle prompt) counts as running until the next prompt.
+   bash, zsh and fish reap at once. Cost: one needless question in dash.
+4. `exec` of a shell outside the list (yash, busybox's) counts as running for the terminal's life; documented. Cost: a
+   question at that shell's prompt.
+5. The protocol and the close decision are one commit: the first does not build alone.
+6. An answer that a program is running, arriving under the upgrade's overlay, is kept and asked when the overlay goes: an
+   abort replays a held close before the window hears of it. Cost: one list in the window.
+7. The same close sent twice asks once, with no notice. The general question for several tabs is Close Other Tabs' text.
+8. A launch that names a workspace a window already shows raises that window whatever its mode: nothing is switched, and
+   attaching as asked would be refused. Cost: remove `handoff_target`'s first half.
+9. The notice line moves above the toasts where they would overlap. Cost: one offset.
+10. The upgrade's overlay covers the toasts too; a reconnect forgets both; `Placed` for a workspace already shown here is
+    ignored, because a view can overtake the message.
+11. Go to Workspace in a window that shows only the Overview does what that window's Open does: takes a detached workspace in,
+    or raises the other window and closes.
+12. The row menu shows a cut offer label whole on hover; the toast does not.
+13. A closed terminal's exit no longer forgets its context a second time: a test of Task 7 found it.
+14. After an aborted upgrade, a raise, a reveal or a move to a new window that would leave this window's terminals unseen is
+    held back, and the "Moved to" toast goes. Older than this plan in part; same function, same failure.
+15. Launches that waited for the relaunched windows are handed to a window at release, one included (a test pinned that one as
+    a second window). At the wait's bound each still opens its own (ADR-0055). Cost: revert one commit.
+16. Not done: telling of a tab whose repo was not found and whose window left the workspace meanwhile. It lands where it was
+    asked for, and the message needs copy the owner has not seen.
+17. Not done: reusing the toasts' laid-out text between frames. They are up for 8 s, and frame-allocs owns per-frame costs.
