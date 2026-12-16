@@ -1,6 +1,7 @@
 //! Placing a role: its target lightness from its parent ([`place`]), the way
 //! it is pushed to keep its gaps ([`way`]), and the nudges that make the
-//! rendered colour keep them ([`settle`]).
+//! colour it is stored as keep them: one way ([`settle`]), or the shorter of
+//! both ([`settle_nearest`], for a surface after the mid-tone shift).
 
 use jetty_config::Rgb;
 
@@ -75,6 +76,10 @@ pub(super) fn settle(
 
 /// [`settle`]s `spec` from `l` both ways and keeps the result nearer `l`; on
 /// a tie, the one settled the way `tie`.
+///
+/// It compares the distance alone, not whether a result kept its gaps, so it
+/// relies on [`settle`] never running out of [`NUDGES`]. A scan of every
+/// background found no surface short of its gaps.
 pub(super) fn settle_nearest(
     spec: &Spec,
     l: f32,

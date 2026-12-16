@@ -114,7 +114,8 @@ pub(super) struct Spec {
     /// The share of the background's chroma the role keeps.
     pub(super) chroma: f32,
     /// Roles this one keeps at least `gap` from: pushed further its own way
-    /// (toward the text, or the way its step went) past each.
+    /// (toward the text, or the way its step went) past each. A surface settled
+    /// again after the mid-tone shift takes the nearer side instead.
     pub(super) apart: &'static [Role],
     pub(super) gap: f32,
     /// Roles this one keeps only [`QUIET_EDGE_GAP`] from, the same way: a
@@ -247,7 +248,7 @@ pub(super) const TABLE: [Spec; COUNT - 1] = [
     surface(R::Popup, 0.068).light(0.046),
     // The bar shade: the tab bar, the settings pane, the Overview sheet.
     // Lighter than the terminal on a dark scheme, clearly darker on a light
-    // one.
+    // one (before the mid-tone shift, which can take it to the other side).
     surface(R::Well, 0.045)
         .light(-0.10)
         .apart(&[R::MenuBar, R::Popup]),

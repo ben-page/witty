@@ -3,8 +3,8 @@
 //! `contrast`) that keeps text readable on its fills, and the link colours.
 //! The child `inks` holds the colours with a hue of their own: status words,
 //! warnings, errors, links, the highlighted row, the scope pill and the hint
-//! badges. Pure functions of the scheme; the egui styles built from them are in
-//! the parent.
+//! badges; the accent is in `roles`. Pure functions of the scheme; the egui
+//! styles built from them are in the parent.
 
 use egui::Color32;
 use jetty_config::{ColorScheme, Rgb};
@@ -24,7 +24,7 @@ const SCRIM_ALPHA: u8 = 128;
 /// Fills and edges are steps in perceived lightness from the surface they sit
 /// on: raised surfaces lighter, recessed ones darker, edges toward the text;
 /// the bar shade is lighter than the terminal on a dark scheme and darker on
-/// a light one.
+/// a light one, except on some mid tones (see `well`).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ChromeColors {
     /// The menu bar, raised from the terminal: the activity panel's fill
@@ -32,7 +32,8 @@ pub struct ChromeColors {
     pub menu_bar: Color32,
     /// The bar shade, one for all: the tab bar, the settings pane and the
     /// Overview sheet. Lighter than the terminal on a dark scheme, clearly
-    /// darker on a light one.
+    /// darker on a light one; on a mid tone whose fills are shifted for their
+    /// text, it may lie on the other side.
     pub well: Color32,
     /// Text fields, drop-downs and the segmented control's trough: the
     /// terminal's background, kept apart from `well` (inset in the settings
@@ -43,8 +44,9 @@ pub struct ChromeColors {
     /// A hovered widget's fill: a step from `menu_bar` toward the text, kept
     /// apart from `well` too (a hovered Overview row off a card).
     pub hover: Color32,
-    /// A pressed or active widget's fill: past `hover`. In a menu, only a row
-    /// whose submenu is open; a pressed one takes `menu_hover`.
+    /// A pressed or active widget's fill: past `hover`. The menu bar's titles
+    /// take it too; in a menu, only a row whose submenu is open does, and a
+    /// pressed one takes `menu_hover`.
     pub active: Color32,
     /// Pop-ups and windows: raised from the terminal, clear of `well` (the
     /// settings pane reads as a recess in its dialog).

@@ -8,8 +8,10 @@ use super::*;
 /// A value's `Debug` output as lines `field #rrggbb`, with `aa` after
 /// the six digits where the colour is not opaque. A nested struct's fields are
 /// named `outer.inner`. A field is read from the `Debug` output, so a new one
-/// appears by itself. Panics on a line it cannot read (an array's or an
-/// `Option`'s), so no field drops out of the snapshot unseen.
+/// appears by itself. Panics on a value that spans lines and is no struct (an
+/// array with elements, a `Some`) and on one without a name, so no field drops
+/// out of the snapshot unseen. `None` and an empty array are on one line and
+/// print as they are.
 fn lines(c: &impl std::fmt::Debug) -> Vec<String> {
     let mut path: Vec<String> = Vec::new();
     let mut out = Vec::new();

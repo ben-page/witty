@@ -2,9 +2,11 @@
 //!
 //! Every chrome colour is derived from the active colour scheme, so the menu
 //! bar and tab bar follow the terminal's background (dark or light) and the
-//! rest of the scheme. Controls have borders; the chrome draws no lines to
-//! separate the menu bar, tab bar and panes: surfaces differ by a perceptual
-//! lightness step.
+//! rest of the scheme; a few keep a fixed hue (status words, errors), adjusted
+//! to read on it. Controls have borders; areas such as the menu bar and
+//! the tab bar differ by a perceptual lightness step, not a line. The lines
+//! that are drawn (split panes' separators, the activity panel's edge, menu
+//! separators) share one colour, `divider`.
 //!
 //! This file holds the fonts and the egui styles; the colours derived from a
 //! scheme are the child `colors`, whose names the parent re-exports. The child
@@ -13,6 +15,7 @@
 //! child `contrast` holds the colour helpers the others share: mixing, WCAG
 //! contrast and the text guards. The child `segmented` draws the segmented
 //! control.
+//!
 //! Painters read their colours from `ChromeColors` and never mix colours
 //! themselves; a new surface is a new role (ADR-0058).
 

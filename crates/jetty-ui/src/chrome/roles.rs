@@ -4,14 +4,16 @@
 //!
 //! Surfaces follow elevation: a raised surface is lighter than its parent and
 //! a recessed one darker, on dark and light schemes alike; a role whose look
-//! differs by polarity (the tab bar's shade, lighter than the terminal on a
-//! dark scheme and darker on a light one) takes its own step on a light
-//! scheme. Where a step has no room (raised on white, recessed on black) it
-//! folds: it goes the other way, smaller. Edges and pointer states step
-//! toward the text side instead (lighter on a dark scheme, darker on a light
-//! one): they exist for contrast, not elevation. Every role keeps the
-//! background's hue at a reduced chroma; the accent is the one role with a
-//! hue of its own.
+//! differs by polarity (the bar shade, lighter than the terminal on a dark
+//! scheme and darker on a light one) takes its own step on a light scheme.
+//! Where a step has no room (raised on white, recessed on black) it folds: it
+//! goes the other way, smaller. On a mid tone where text would not read on
+//! every fill, all roles shift away from the text, and a surface may end on
+//! the other side of the terminal. Edges and pointer states step toward the
+//! text side instead (lighter on a dark scheme, darker on a light one): they
+//! exist for contrast, not elevation. Every role keeps the background's hue
+//! at a reduced chroma. The accent, which is not in the table, has a hue of
+//! its own, as the colours in `colors/inks.rs` do.
 //!
 //! Pure arithmetic on scheme colours: the parent makes egui colours of the
 //! result and guards the text drawn on it. The child `table` holds the role
