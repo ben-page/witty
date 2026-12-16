@@ -10,7 +10,8 @@ use jetty_core::{
     TerminalContext, TerminalId, WindowId,
 };
 use jetty_protocol::{
-    AttachTo, ClientMsg, ClientPrefs, LaunchCwd, LaunchSpec, ServerMsg, SplitDir, WirePath,
+    AttachTo, ClientMsg, ClientPrefs, LaunchCwd, LaunchPlace, LaunchSpec, ServerMsg, SplitDir,
+    WirePath,
 };
 use jetty_pty::testing::ScriptedSpawner;
 use jetty_term::ports::{PtyError, SpawnSpec, TerminalIo, TerminalSink, TerminalSpawner};
@@ -57,6 +58,12 @@ fn prompts(h: &mut RouterHarness, t: TerminalId) {
 fn runs_a_program(h: &RouterHarness, t: TerminalId) {
     let shell = h.r.terminals.get(t).expect("its terminal").shell_pid();
     h.terminal(t).set_foreground(Some(shell + 1));
+}
+
+/// The program [`runs_a_program`] started ended: the shell is in front again.
+fn program_ended(h: &RouterHarness, t: TerminalId) {
+    let shell = h.r.terminals.get(t).expect("its terminal").shell_pid();
+    h.terminal(t).set_foreground(Some(shell));
 }
 
 /// A folder reported as `logical`, where the shell is in `canonical`.
@@ -213,6 +220,41 @@ fn an_answer_for_a_folder_already_left_changes_nothing() {
     answers(&mut h, t, at("/b", "/b"), "b");
     let repo = RepoId::new("/b/.git".to_owned());
     assert_eq!(workspace(&h), ("b".to_owned(), Some(repo)));
+}
+
+/// A shell with no prompt marks reported `/q` while a program was in front, so its canonical folder was not asked about.
+/// The first new tab from it, once the shell is in front again, waits for a probe. It asks about the terminal too, so the
+/// next one does not wait.
+#[test]
+fn only_the_first_new_tab_from_a_folder_waits_for_a_probe() {
+    let (mut h, t, calls) = started_in("/p");
+    let mut prefs = ClientPrefs::default();
+    prefs.auto_workspace_per_repo = true;
+    h.from(W, ClientMsg::SetPrefs(prefs), RouterHarness::at(0));
+    runs_a_program(&h, t);
+    reports(&mut h, t, "/q");
+    answers(&mut h, t, given("/q"), "q");
+    let shell = h.terminal(t);
+    shell.set_cwd(Some("/q".to_owned()));
+    program_ended(&h, t);
+    let new_tab = |h: &mut RouterHarness| {
+        let mut spec = LaunchSpec::default();
+        spec.cwd = LaunchCwd::FromTerminal(t.into());
+        let place = LaunchPlace::NewTab;
+        h.from(W, ClientMsg::Launch { spec, place }, RouterHarness::at(0));
+    };
+
+    let reads = shell.cwd_reads();
+    new_tab(&mut h);
+    assert_eq!(shell.cwd_reads(), reads + 1, "one read for both questions");
+    assert_eq!(calls.probes(), [at("/q", "/q")]);
+    assert_eq!(calls.locates(t).last(), Some(&at("/q", "/q")));
+    assert_eq!(h.specs().len(), 1, "the tab waits");
+    answers(&mut h, t, at("/q", "/q"), "q");
+
+    new_tab(&mut h);
+    assert_eq!(calls.probes().len(), 1, "no second probe");
+    assert_eq!(h.specs().len(), 2, "placed at once");
 }
 
 /// However a terminal ends, nothing asked about it is kept.

@@ -165,9 +165,11 @@ impl Router {
 
     /// The context a launch's folder is known to have: that of the terminal
     /// it takes its folder from, when that context answers `folder`, the one
-    /// the terminal is in now ([`launch_cwd`](Self::launch_cwd)).
+    /// the terminal is in now ([`launch_cwd`](Self::launch_cwd)). When it
+    /// does not, the terminal is asked about too, so the next launch from it
+    /// need not wait.
     fn known_context(
-        &self,
+        &mut self,
         from: &LaunchCwd,
         folder: Option<&ContextFolder>,
     ) -> Option<TerminalContext> {
@@ -175,7 +177,10 @@ impl Router {
             return None;
         };
         let src = (*src).into();
-        if !self.context.is_current(src, folder?) {
+        let folder = folder?;
+        if !self.context.is_current(src, folder) {
+            // Asks nothing when its answer is on its way.
+            self.context.locate(src, folder.clone());
             return None;
         }
         self.model.terminal(src).and_then(|i| i.context.clone())
