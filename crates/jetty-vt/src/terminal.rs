@@ -282,7 +282,8 @@ impl Terminal {
         query::text(&self.state.screens, from, to, shape, budget, out)
     }
 
-    /// Looks for `search` from `from` in `direction`, visiting at most `budget` rows.
+    /// Looks for `search` from `from` in `direction`, one whole logical line after another until `budget` rows were
+    /// visited. A line is never split, so a long one takes the visit past `budget`.
     ///
     /// # Errors
     ///
@@ -299,8 +300,9 @@ impl Terminal {
     }
 
     /// Appends to `out` every match of `search` that starts from `from` to `to`, both included, in text order,
-    /// visiting at most `budget` rows, and stops once `out` holds `cap` matches. Each logical line is tiled once, so
-    /// a line with many matches costs one pass, not one per match.
+    /// and stops once `out` holds `cap` matches or `budget` rows were visited. Each logical line is tiled once and
+    /// whole: a line with many matches costs one pass, not one per match, and a long one takes the visit past
+    /// `budget`.
     ///
     /// # Errors
     ///

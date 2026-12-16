@@ -1,7 +1,7 @@
 //! Questions about the text a terminal holds, in the wire's positions and in chunks.
 //!
-//! A query visits a bounded number of rows per call and returns [`Chunk::More`] when the budget ran out, so the
-//! caller can drop the terminal's lock between chunks.
+//! A query stops once it has visited its budget of rows and returns [`Chunk::More`], so the caller can drop the
+//! terminal's lock between chunks. A search reads whole logical lines, so a long one takes it past the budget.
 
 use jetty_core::{RawLink, detect_link};
 use jetty_protocol::{Pos, PosRange, SearchFrom, SearchQuery, SpanKind};
@@ -281,7 +281,8 @@ impl TermState {
         })
     }
 
-    /// Looks for the next match of `search` from `from` in its direction, visiting at most `budget` rows.
+    /// Looks for the next match of `search` from `from` in its direction, one whole logical line after another until
+    /// `budget` rows were visited. A line is never split, so a long one takes the visit past `budget`.
     ///
     /// # Errors
     ///
@@ -306,10 +307,11 @@ impl TermState {
     }
 
     /// Appends to `out` the matches of `search` that start from `from` to `end`, both included, in text order,
-    /// visiting at most `budget` rows, and stops once `out` holds `cap` matches. The search's direction is ignored.
+    /// and stops once `out` holds `cap` matches or `budget` rows were visited. The search's direction is ignored.
     ///
-    /// Matches do not overlap: each logical line is tiled once from its start, so a match that starts before
-    /// `from` and covers it is left out, and a line with many matches costs one pass. Done when every match up to
+    /// Matches do not overlap: each logical line is tiled once, whole, from its start, so a match that starts before
+    /// `from` and covers it is left out, a line with many matches costs one pass, and a long line takes the visit
+    /// past `budget`. Done when every match up to
     /// `end` was collected or `out` is full; otherwise call again from the position in [`Chunk::More`].
     ///
     /// # Errors

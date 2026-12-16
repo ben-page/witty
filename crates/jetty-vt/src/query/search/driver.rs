@@ -1,4 +1,4 @@
-//! Walking logical lines in one direction to find the next match, a bounded number of rows at a time.
+//! Walking logical lines in one direction to find the next match, a budget of rows at a time.
 
 use std::ops::{ControlFlow, RangeInclusive};
 
@@ -9,7 +9,8 @@ use crate::query::lines::{Lines, head};
 use crate::query::{Direction, QueryError, TextRange, active_point_past, to_position};
 use crate::state::Screens;
 
-/// Looks for `search` from `from`, visiting at most `budget` rows (0 behaves as 1).
+/// Looks for `search` from `from`, a whole logical line at a time, until `budget` rows (0 behaves as 1) were
+/// visited; a line longer than what is left of the budget goes past it.
 ///
 /// The match must start after `from` going forward and before it going backward; an `At` past its row's last cell
 /// is after that cell, and an `Edge` is outside the text, so neither excludes a cell. The logical line holding
