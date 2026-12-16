@@ -104,19 +104,21 @@ pub trait SessionStore: Send {
 /// - **`load`** returns what was stored, or an empty [`SavedLayout`] when nothing was. It may clean up: remove
 ///   leftover temp files of crashed saves, or move an unreadable file aside and report [`StoreError::Corrupt`];
 ///   the next `load` is then empty.
-/// - **A newer file** is reported as [`StoreError::Newer`] by `load`, refused by `save`, and never changed or
-///   moved aside.
+/// - **A newer file** is never changed by a build that cannot read it, nor moved aside. `load` gives the latest
+///   layouts this build reads, or an empty [`SavedLayout`], and `save` writes beside the newer file.
+///   [`StoreError::Newer`] is for a store that cannot keep them apart, and either call may return it.
+/// - **Order.** `load` comes before the first `save`: a save may remove older files whose content `load` gave.
 pub trait LayoutStore: Send {
     /// Loads the saved layouts, or an empty [`SavedLayout`] when nothing is stored.
     ///
     /// # Errors
-    /// Returns [`StoreError`] if the store cannot be read, is corrupt, or is newer than this build.
+    /// Returns [`StoreError`] if the store cannot be read, or is corrupt with nothing else to load.
     fn load(&self) -> Result<SavedLayout, StoreError>;
 
     /// Replaces the stored layouts with `layout`.
     ///
     /// # Errors
-    /// Returns [`StoreError`] if the store cannot be written, or holds a newer file.
+    /// Returns [`StoreError`] if the store cannot be written, or only over a newer file.
     fn save(&self, layout: &SavedLayout) -> Result<(), StoreError>;
 }
 

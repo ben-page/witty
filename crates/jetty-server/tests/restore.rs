@@ -132,6 +132,30 @@ fn closing_a_window_keeps_its_layout_saved() {
     assert_eq!(l.workspaces.len(), 1);
 }
 
+/// After a downgrade, `layouts.json` is a newer build's: this one keeps its own layouts through a restart, and leaves
+/// that file as it is.
+#[test]
+fn an_older_build_keeps_its_layouts_beside_a_newer_file() {
+    let state = tempfile::tempdir().expect("state dir");
+    let newer = r#"{"version":5,"generation":3,"workspaces":[],"windows":[]}"#;
+    let file = state.path().join("layouts.json");
+    std::fs::write(&file, newer).expect("write");
+
+    let (mut server, _spawner, shutdown) = TestServer::scripted_in_with_shutdown(state.path());
+    let (mut c, _t) = attach(&server);
+    c.send(&ClientMsg::NewTab { cwd_from: None });
+    c.wait_workspace(|w| w.tabs.len() == 2);
+    shutdown.send(()).expect("signal shutdown");
+    c.wait_eof();
+    server.wait_exit();
+
+    let (restarted, _spawner) = TestServer::scripted_in(state.path(), |_| {});
+    let mut c = restarted.connect();
+    let ws = c.wait_workspace(|w| !w.tabs.is_empty());
+    assert_eq!(ws.tabs.len(), 2, "both tabs came back");
+    assert_eq!(std::fs::read_to_string(&file).expect("read"), newer);
+}
+
 /// What a crash leaves: the layouts file of a server that never ended. One terminal's shell was running a
 /// command; nothing ran it again.
 fn crashed_layout(dir: &str) -> String {

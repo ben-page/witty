@@ -13,8 +13,8 @@ use crate::store::{MAX_PROFILE_NAME, is_valid_profile_name, keep, text_if};
 use crate::versioned::{JsonFormat, VersionedJsonFile, decode, encode, no_older_version};
 
 /// Stores the saved workspace layouts in `<dir>/layouts.json`
-/// (`{"version":4,"workspaces":[…]}`; the shared rules of `versioned` apply: a newer file is left alone, an
-/// unreadable one is moved aside).
+/// (`{"version":4,"generation":7,"workspaces":[…]}`; the shared rules of `versioned` apply: an unreadable file is moved
+/// aside, and while the file is a newer build's, this one keeps its layouts in `layouts.v4.json` beside it).
 pub struct JsonLayoutStore {
     file: VersionedJsonFile<LayoutFormat>,
 }
@@ -37,6 +37,7 @@ struct LayoutFormat;
 
 impl JsonFormat for LayoutFormat {
     const VERSION: u32 = 4;
+    const SAVES_BESIDE: bool = true;
     type Body = BodyDto;
 
     fn migrate(from: u32, body: Value) -> Result<Value, serde_json::Error> {
@@ -320,7 +321,8 @@ fn body_of(layout: &SavedLayout) -> BodyDto {
     }
 }
 
-/// `layout` as the bytes `layouts.json` holds (the file's current version), so a layout can travel without a file.
+/// `layout` as the bytes `layouts.json` holds (the file's current version) but for the file's generation, so a layout
+/// can travel without a file.
 #[must_use]
 pub fn encode_layout(layout: &SavedLayout) -> Vec<u8> {
     // Cannot fail: the body is plain strings, numbers and lists, and a ratio JSON cannot hold is saved as 0.5. Were it
@@ -375,5 +377,7 @@ impl LayoutStore for JsonLayoutStore {
     }
 }
 
+#[cfg(test)]
+mod beside_tests;
 #[cfg(test)]
 mod tests;

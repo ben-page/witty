@@ -26,7 +26,7 @@ fn term(cwd: &str) -> SavedTerminal {
     }
 }
 
-fn sample() -> SavedLayout {
+pub(super) fn sample() -> SavedLayout {
     let agent = SavedTerminal {
         profile: Some("Claude Code here".into()),
         command: vec!["claude".into()],
@@ -190,24 +190,6 @@ fn a_corrupt_file_is_moved_aside() {
         assert_eq!(kept, 1);
         assert_eq!(store.load().unwrap(), SavedLayout::default());
     }
-}
-
-#[test]
-fn a_newer_file_restores_nothing_and_is_never_overwritten() {
-    let dir = tempfile::tempdir().unwrap();
-    let file = dir.path().join("layouts.json");
-    let newer = r#"{"version": 5, "workspaces": [], "windows": []}"#;
-    fs::write(&file, newer).unwrap();
-    let store = JsonLayoutStore::new(dir.path());
-    assert!(matches!(
-        store.load(),
-        Err(StoreError::Newer { found: 5, .. })
-    ));
-    assert!(matches!(
-        store.save(&sample()),
-        Err(StoreError::Newer { found: 5, .. })
-    ));
-    assert_eq!(fs::read_to_string(&file).unwrap(), newer);
 }
 
 #[test]

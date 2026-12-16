@@ -592,20 +592,27 @@ fn step_3_a_version_mismatch_restores_from_disk_with_blank_screens() {
     c.wait_screen(5, "redrawn");
 }
 
-/// Fallback step 3 with no layout on disk to read: every terminal in "Recovered", and `Ready` says so.
+/// Fallback step 3 with no layout on disk this build reads (a broken file, or a newer build's): every terminal in
+/// "Recovered", and `Ready` says so.
 #[test]
 fn step_3_without_a_layout_on_disk_recovers_every_terminal() {
-    let mut old = Old::start();
-    std::fs::write(old.state.path().join("layouts.json"), b"{ broken").expect("write");
-    let mut new = start(&old, &[5, 6], |_, _| {});
-    new.peer.expect_hello();
-    new.peer.send(&Takeover::Refused { proto: 0 }, &[]);
-    assert!(!new.peer.ready(), "nothing was kept");
-    release(&mut old, &new.peer);
-    let (ok, text) = new.keeper.result();
-    assert!(ok, "{text}");
-    let mut c = new.server.connect();
-    assert_eq!(recovered_tabs(&mut c, false), [vec![5], vec![6]]);
+    for content in ["{ broken", r#"{"version":5,"workspaces":[]}"#] {
+        let mut old = Old::start();
+        std::fs::write(old.state.path().join("layouts.json"), content).expect("write");
+        let mut new = start(&old, &[5, 6], |_, _| {});
+        new.peer.expect_hello();
+        new.peer.send(&Takeover::Refused { proto: 0 }, &[]);
+        assert!(!new.peer.ready(), "nothing was kept: {content}");
+        release(&mut old, &new.peer);
+        let (ok, text) = new.keeper.result();
+        assert!(ok, "{text}");
+        let mut c = new.server.connect();
+        assert_eq!(
+            recovered_tabs(&mut c, false),
+            [vec![5], vec![6]],
+            "{content}"
+        );
+    }
 }
 
 /// Fallback step 4: a terminal the older server sent a screen for that the keeper does not hand over aborts the
