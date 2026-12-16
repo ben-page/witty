@@ -51,7 +51,7 @@ impl WorkerCore {
         if !wanted {
             return DesktopCheck::NotAsked;
         }
-        // `facts_of` has just cached the entry, so it is fresh.
+        // The entry `found` came from, or was just put in.
         let cached = self.facts.desktop(path);
         if let Some(known @ (DesktopCheck::Opens | DesktopCheck::Refused)) = cached {
             return known;
