@@ -15,7 +15,7 @@ use crate::client::ClientLink;
 impl Router {
     pub(super) fn attach(&mut self, link: ClientLink) {
         // A window that comes while an upgrade runs is answered once it ends (see `takeover`).
-        let Some(mut link) = self.takeover.hold_attach(link) else {
+        let Some(link) = self.takeover.hold_attach(link) else {
             return;
         };
         // Every window says which session bus it lives on, whether or not a window carries its request out.
@@ -23,35 +23,37 @@ impl Router {
             self.helper
                 .session_bus_seen(self.now.at, link.session_bus.as_deref());
         }
+        self.hand_off_or_attach(link);
+    }
+
+    /// A window that waited for the relaunched windows attaches, unless an upgrade under way holds it again.
+    pub(super) fn attach_released(&mut self, link: ClientLink) {
+        if let Some(link) = self.takeover.hold_attach(link) {
+            self.hand_off_or_attach(link);
+        }
+    }
+
+    /// A launch in single window mode: a window carries its request out ([`handoff_target`](Self::handoff_target)), or
+    /// with none to do so it attaches as asked, as every other attach does. After an upgrade, a plain attach waits for
+    /// the relaunched windows first (see `reattach`).
+    fn hand_off_or_attach(&mut self, link: ClientLink) {
         if let AttachTo::Handoff {
             request,
             activation_token,
         } = &link.attach
+            && let Some(target) = self.handoff_target(*request)
         {
-            let request = *request;
-            // A launch in single window mode: a window carries it out, or
-            // with none to do so it attaches as asked.
-            if let Some(target) = self.handoff_target(request) {
-                let token = activation_token.clone();
-                self.hand_off(target, request, token, link);
-                return;
-            }
-            link.attach = request.attach_to();
-            link.handoff = true;
+            let (request, token) = (*request, activation_token.clone());
+            self.hand_off(target, request, token, link);
+            return;
         }
-        // After an upgrade, a plain attach waits for the relaunched windows (see `reattach`).
-        let Some(link) = self.hold_for_reattach(link) else {
+        let Some(mut link) = self.hold_for_reattach(link) else {
             return;
         };
-        self.attach_as_asked(link);
-    }
-
-    /// A window that waited for an upgrade or for the relaunched windows attaches: as asked, unless an upgrade under
-    /// way holds it again.
-    pub(super) fn attach_released(&mut self, link: ClientLink) {
-        if let Some(link) = self.takeover.hold_attach(link) {
-            self.attach_as_asked(link);
+        if let AttachTo::Handoff { request, .. } = link.attach {
+            link.attach_instead(request.attach_to());
         }
+        self.attach_as_asked(link);
     }
 
     /// Attaches `link` as its `attach` asks, a handoff already resolved: to a workspace, a new one, the Overview or

@@ -5,9 +5,10 @@ use std::collections::BTreeSet;
 use jetty_core::WorkspaceId;
 use jetty_protocol::{
     AttachTo, ClientMsg, HandoffRequest, LaunchSpec, OverviewRequest, ServerMsg, WirePath,
-    WireText, WireVec,
+    WireText, WireToken, WireVec,
 };
 
+use crate::router::RouterMsg;
 use crate::router::test_support::{RouterHarness, config};
 
 /// A router whose window 1 showed a workspace and left it detached, waiting for a window to come back to it as a
@@ -19,6 +20,14 @@ fn awaiting_one() -> (RouterHarness, WorkspaceId) {
     h.from(1, ClientMsg::Detach, RouterHarness::at(0));
     h.r.begin_reattach(BTreeSet::from([ws]));
     (h, ws)
+}
+
+/// A plain launch in single window mode.
+fn handoff() -> AttachTo {
+    AttachTo::Handoff {
+        request: HandoffRequest::Raise,
+        activation_token: WireToken::try_new("tok").ok(),
+    }
 }
 
 fn views(sent: &[ServerMsg]) -> Vec<WorkspaceId> {
@@ -106,19 +115,13 @@ fn at_the_bound_a_waiting_launch_opens_a_new_workspace() {
     );
 }
 
-/// A launch in single window mode with no window open is a plain attach: it waits. The tray never does.
+/// A launch in single window mode with no window open waits as a plain attach does. The tray never does.
 #[test]
-fn a_handoff_turned_plain_waits_and_the_tray_does_not() {
-    let (mut h, awaited) = awaiting_one();
-    h.attach(
-        2,
-        AttachTo::Handoff {
-            request: HandoffRequest::Raise,
-            activation_token: None,
-        },
-    );
+fn a_launchs_handoff_waits_and_the_tray_does_not() {
+    let (mut h, _) = awaiting_one();
+    h.attach(2, handoff());
     h.attach(3, AttachTo::Tray { launch_token: None });
-    assert!(views(&h.sent(2)).is_empty(), "the handoff waits");
+    assert_eq!(h.sent(2), [], "the handoff waits");
     assert!(
         h.r.connections.any(3.into()).is_some(),
         "the tray attached at once"
@@ -129,8 +132,46 @@ fn a_handoff_turned_plain_waits_and_the_tray_does_not() {
             .any(|m| matches!(m, ServerMsg::ClosedSessions(_))),
         "the tray was answered"
     );
+}
+
+/// Jetty's icon double-clicked just after an upgrade: both launches waited, and the window that came back carries them
+/// out, so no second window opens.
+#[test]
+fn launches_that_waited_are_handed_to_the_window_that_came_back() {
+    let (mut h, awaited) = awaiting_one();
+    for launch in [2, 3] {
+        h.attach(launch, handoff());
+        h.from(
+            launch,
+            ClientMsg::WindowFocused { focused: true },
+            RouterHarness::at(1),
+        );
+    }
     h.attach(4, AttachTo::Workspace(awaited.into()));
-    let shown = views(&h.sent(2));
-    assert_eq!(shown.len(), 1, "it ran once the window came back");
-    assert_ne!(shown[0], awaited);
+    for launch in [2, 3] {
+        assert_eq!(h.sent(launch), [ServerMsg::HandedOff], "launch {launch}");
+        assert!(h.r.connections.any(launch.into()).is_none());
+    }
+    let token = WireToken::try_new("tok").ok();
+    let raises = h.sent(4).into_iter().filter(|m| {
+        *m == ServerMsg::Raise {
+            activation_token: token.clone(),
+        }
+    });
+    assert_eq!(raises.count(), 2, "each with its launch's token");
+    assert_eq!(h.r.connections.workspace_of(4.into()), Some(awaited));
+}
+
+/// The shell in the awaited workspace exits and no window is open: the first launch that waited opens the window, the
+/// second is handed to it.
+#[test]
+fn launches_that_waited_for_no_window_open_one() {
+    let (mut h, awaited) = awaiting_one();
+    for launch in [2, 3] {
+        h.attach(launch, handoff());
+    }
+    let shell = h.r.model.workspace(awaited).expect("live").terminals()[0];
+    h.msg(RouterMsg::TermExited(shell, Some(0)), RouterHarness::at(1));
+    assert_eq!(views(&h.sent(2)).len(), 1, "the first launch's window");
+    assert_eq!(h.sent(3), [ServerMsg::HandedOff]);
 }

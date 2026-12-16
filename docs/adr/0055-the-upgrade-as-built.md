@@ -1,6 +1,6 @@
 # 0055. The upgrade as built
 
-- Status: Accepted; revised 2026-12-13 (#517, #515, #510, #516, #520, #523); revised 2026-12-15 (#577, #580, #661, #646, #644, #660, #669, #604, #671, #674, #647, #658)
+- Status: Accepted; revised 2026-12-13 (#517, #515, #510, #516, #520, #523); revised 2026-12-15 (#577, #580, #661, #646, #644, #660, #669, #604, #671, #674, #647, #658); revised 2026-12-16 (#185)
 - Date: 2026-12-13
 - Deciders: owner, Claude session
 
@@ -97,10 +97,11 @@ what is saved each workspace's, tab's and terminal's id, which every restore kee
   one that showed only the Overview. The active tab and focused terminal come from the layout.
 - **The window that chose Upgrade… re-runs its launch request (#516).** The layout records which workspaces were
   shown (`shown`). After an upgrade that kept the layout, the new server holds a `Default` attach (`REATTACH_WAIT`
-  30 s) until every shown workspace is re-attached by its relaunched window, then runs it; `NewWorkspace`, `Overview`
-  and `Tray` attaches never wait, and nothing waits after a plain start, a crash restore or an upgrade that lost the
-  layout. At the bound a waiting attach that carries a launch opens as a new workspace with that launch, and one
-  without attaches as an Overview observer and is sent `OverviewRequest(Show)`. The window keeps what it was
+  30 s) until every shown workspace is re-attached by its relaunched window, then runs it (a launch's handoff that only
+  raises waits too, and then looks again for a window to raise, ADR-0031); `NewWorkspace`, `Overview` and `Tray`
+  attaches never wait, and nothing waits after a plain start, a crash restore or an upgrade that lost the layout. At
+  the bound a waiting attach that carries a launch opens as a new workspace with that launch, and one without attaches
+  as an Overview observer and is sent `OverviewRequest(Show)`. The window keeps what it was
   launched to attach (`LaunchRequest`: the attach, the launch and the Overview request) and connects with it once
   after `TakeOver::Done` (never starting a server) or after Restart Now… or End Old Terminals… (starting one if none
   answers); later reconnects attach `Default`, as every one does once a connection was welcomed (the window then
@@ -392,6 +393,9 @@ A new build keeps reading what an older build writes; each item changes only by 
 - As after a crash, a terminal taken over has no shell-integration nonce, so its marks are never trusted (#426).
 
 ## Revisions
+- 2026-12-16 (#185). Decision, "Windows return through the layout", the item on the window that chose Upgrade…, added:
+  the parenthesis on a launch's handoff. Nothing replaced. Why: two launches that waited each opened a window in single
+  window mode.
 - 2026-12-15 (#658). Consequences, `layouts.json`, added: "(an older build saves beside a newer one: ADR-0034)".
   Nothing replaced. Why: the version alone no longer says which file a build reads and writes.
 - 2026-12-15 (#647). Decision, "How the servers meet", the item on what the old server holds, added: the exception for

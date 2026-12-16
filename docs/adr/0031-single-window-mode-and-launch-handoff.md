@@ -44,6 +44,9 @@ append-only and versioned (ADR-0012, ADR-0029).
     `Workspace` shown in another window raises that window instead, whatever its mode.
   - Otherwise, the same connection attaches as the request maps (`Default`, `NewWorkspace`, `Workspace`),
     and the process goes on to show its window.
+  - A `Raise` that finds no such window after an upgrade waits for the relaunched windows, as a plain attach does
+    (ADR-0055). Once they are back it looks for a window again, so it is handed to one of them, or to the window of a
+    launch that waited before it. When they do not come back in time, it opens a window of its own.
   - The client waits at most `HANDOFF_WAIT` (2 s) for the answer before it shows its window; a late `HandedOff` then
     closes it.
 - **A launch handed off while an upgrade runs comes back as a window of its own** (#644), with the launch it asked
@@ -95,7 +98,8 @@ append-only and versioned (ADR-0012, ADR-0029).
 
   Added: the item "Only a window in single window mode is switched, by its own word". Why: while the mode is changed
   live, the window used most recently could be back in window mode and still be switched, because another window had not
-  said so yet.
+  said so yet. Added too, in "The launch handoff": the sub-item on a `Raise` that waits for the relaunched windows.
+  Why: two launches that waited (a double click just after an upgrade) each opened a window.
 - 2026-12-16 (#183). Decision, "Every open goes to the window instead", replaced:
 
   > Move Tab to New Window, and a tab dropped outside every window, move the tab to a new

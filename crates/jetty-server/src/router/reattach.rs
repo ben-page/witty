@@ -10,6 +10,7 @@
 //!   bounds). An attach naming a workspace, a new workspace, the Overview or the tray runs at once: none can take a
 //!   returning window's workspace. A workspace awaits until a window shows it, or until it is gone.
 //! - **Released**: once no workspace awaits, the waiting attaches run in arrival order, then what their windows sent.
+//!   A launch's handoff looks for a window to carry it out again: one came back, or came for the launch before it.
 //! - **Expired**: at the bound, each waiting attach that carries a launch opens a new workspace with it (it cannot
 //!   take an awaited workspace); each other opens as an Overview window and is asked to show the Overview
 //!   (`OverviewRequest::Show`). The workspaces still awaiting stay detached for a window that comes later.
@@ -80,7 +81,11 @@ impl Router {
     /// `link` to attach now, or `None` when it waits for the relaunched windows: a plain attach while a workspace
     /// awaits and the bound has not passed.
     pub(super) fn hold_for_reattach(&mut self, link: ClientLink) -> Option<ClientLink> {
-        if link.attach != AttachTo::Default {
+        let plain = match &link.attach {
+            AttachTo::Handoff { request, .. } => request.attach_to() == AttachTo::Default,
+            to => *to == AttachTo::Default,
+        };
+        if !plain {
             return Some(link);
         }
         // A bound that passed this turn serves those that waited first.
@@ -160,14 +165,14 @@ impl Router {
                 self.attach_released(link);
             } else if link.launch.is_some() {
                 // What it was launched for still runs, in a workspace of its own.
-                link.attach = AttachTo::NewWorkspace {
+                link.attach_instead(AttachTo::NewWorkspace {
                     cwd_from: None,
                     name: None,
-                };
+                });
                 self.attach_released(link);
             } else {
                 // Asked when it attaches: now, or once a handoff under way that holds it again ends.
-                link.attach = AttachTo::Overview;
+                link.attach_instead(AttachTo::Overview);
                 link.show_overview = true;
                 self.attach_released(link);
             }

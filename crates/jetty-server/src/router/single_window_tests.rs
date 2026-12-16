@@ -229,26 +229,29 @@ fn a_launch_for_a_workspace_shown_in_window_mode_raises_its_window() {
 }
 
 /// A launch that waited for the relaunched windows still counts as in single window mode once it attaches: with a
-/// workspace when they came back, as an Overview window when they did not.
+/// workspace when they came back and the window used last is in window mode, as an Overview window when they did not.
 #[test]
 fn a_launch_that_waited_for_the_relaunched_windows_starts_in_single_window_mode() {
     for returned in [true, false] {
         let mut h = RouterHarness::new(config());
+        let bound = u64::try_from(h.r.intervals.reattach_wait.as_millis()).expect("ms");
         let (awaited, _) = detached(&mut h);
+        if returned {
+            h.attach(3, NEW);
+            says(&mut h, 3, WindowModeView::Window);
+            focuses(&mut h, 3, 0);
+        }
         h.r.begin_reattach(BTreeSet::from([awaited]));
         h.attach(1, handoff(HandoffRequest::Raise));
         if returned {
             h.attach(2, AttachTo::Workspace(awaited.into()));
-            says(&mut h, 2, WindowModeView::Window);
             assert!(shown(&h.r, 1).is_some(), "the launch attached");
         } else {
-            let bound = h.r.intervals.reattach_wait.as_millis();
-            h.tick(RouterHarness::at(u64::try_from(bound).expect("ms")));
+            h.tick(RouterHarness::at(bound));
             let show = ServerMsg::OverviewRequest(OverviewRequest::Show);
             assert!(h.sent(1).contains(&show), "the launch shows the Overview");
         }
-        let now = h.r.now;
-        h.from(1, ClientMsg::WindowFocused { focused: true }, now);
+        focuses(&mut h, 1, bound);
 
         let (ws, t) = detached(&mut h);
         let tray = tray_reveals(&mut h, t);
