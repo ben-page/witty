@@ -104,6 +104,24 @@ fn a_path_that_answers_a_lookup_ends_its_checks_back_off() {
 }
 
 #[test]
+fn a_cached_answer_ends_the_checks_back_off() {
+    let at = linked();
+    let mut p = provider_on(guard_over(&["/"]));
+    seed(&mut p, &at);
+    for round in ["first", "second"] {
+        let gate = p.stall_probes_under(&at.canonical);
+        let retry = p.resolve(&at.folder).expect_err("a stuck check is unknown");
+        assert_eq!(retry.after, BACKOFF_START, "{round} stall");
+        drop(gate);
+        assert!(p.settle_probes(WAIT), "the stuck call ended");
+        p.prober.advance_clock(COOL_DOWN_START);
+        // Both paths are equal, and the folder is its worktree's root: only the git dir is probed.
+        let folder = ContextFolder::canonical(at.canonical.clone());
+        assert!(matches!(p.resolve(&folder), Ok(Some(_))));
+    }
+}
+
+#[test]
 fn a_relative_canonical_path_is_not_touched() {
     let at = linked();
     let mut p = provider_on(guard_over(&["/"]));

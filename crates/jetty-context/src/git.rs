@@ -530,8 +530,10 @@ impl ContextProvider for GitProvider {
         // backs off from the start, not doubled. It comes after any git run
         // (reftable's placeholder), so a git back-off is never undone before
         // git has answered: every failure above returns early. Only this
-        // folder's: another folder of the repo keeps its own.
+        // folder's: another folder of the repo keeps its own. The run of its
+        // checks ends too: a cached answer may have probed only the git dir.
         self.runner.succeeded(cwd);
+        self.runner.succeeded(&check_key(cwd));
         let fact = ContextFact::Git(GitContext {
             repo: RepoId::new(d.common_dir.clone()),
             repo_name: repo_name(&d.common_dir),

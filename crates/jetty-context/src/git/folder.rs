@@ -5,8 +5,9 @@
 //! reports its own, and a symlink can be pointed elsewhere under a shell that stays. Nor would one device and inode
 //! for both make them one place: a bind mount shares them with the folder it shows, but has other parents, and git
 //! finds a repo through the parents. (No test pins that: a bind mount needs a user namespace.) The canonical folder is
-//! only looked at first, so that a dead mount is met under the path that names it. It can save time, never change the
-//! answer.
+//! only looked at first, so that a dead mount is met under the path that names it. A known context is therefore always
+//! that of the reported path. But while the canonical folder does not answer, the context is unknown, also when the
+//! reported path leads to a healthy folder elsewhere.
 
 use std::path::Path;
 
