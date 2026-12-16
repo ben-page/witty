@@ -596,3 +596,55 @@ fn the_slice_is_the_poll_interval() {
     );
     assert_eq!(h.budget.slice, MS);
 }
+
+/// Prompts with helpers behind them, each child the leader of its own job, on a system whose groups are counted when
+/// read.
+#[derive(Clone, Default)]
+struct Prompts(Arc<AtomicUsize>);
+
+impl ProcessLookup for Prompts {
+    fn foreground(&self, pid: u32) -> Option<ForegroundProcess> {
+        Scripted.foreground(pid).map(|p| ForegroundProcess {
+            name: "helper".into(),
+            argv: vec!["helper".into()],
+            ..p
+        })
+    }
+    fn groups(&self) -> HashMap<u32, Vec<u32>> {
+        self.0.fetch_add(1, Ordering::Relaxed);
+        HashMap::new()
+    }
+    fn children(&self, pid: u32) -> Vec<u32> {
+        vec![pid + 1, pid + 2, pid + 3]
+    }
+}
+
+/// Reading every process group takes milliseconds: one tick reads them once, however many shells have children not
+/// looked at enough, and not at all when none has.
+#[test]
+fn a_tick_reads_the_process_groups_once() {
+    let (mut h, _rx, _) = host(&[]);
+    let prompts = Prompts::default();
+    h.processes = Box::new(prompts.clone());
+    for n in 1..=3 {
+        h.on_cmd(AgentCmd::TerminalStarted {
+            terminal: t(n),
+            cwd: None,
+            profile_adapter: None,
+        });
+        h.on_cmd(AgentCmd::Foreground {
+            terminal: t(n),
+            pid: u32::try_from(n * 100).ok(),
+            shell: true,
+        });
+    }
+    let reads: Vec<usize> = std::iter::repeat_with(|| {
+        prompts.0.store(0, Ordering::Relaxed);
+        h.tick();
+        prompts.0.load(Ordering::Relaxed)
+    })
+    .take(3)
+    .collect();
+    // A child's first look is when its shell comes to the front, and it has three.
+    assert_eq!(reads, [1, 1, 0]);
+}

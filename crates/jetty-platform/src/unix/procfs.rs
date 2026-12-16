@@ -2,6 +2,7 @@
 //! of a process group and one environment variable. Every read goes through a [`ProcFs`] rooted at `/proc`, or
 //! at a fixture tree in tests.
 
+use std::collections::HashMap;
 use std::fs::File;
 use std::io::Read;
 use std::os::fd::OwnedFd;
@@ -217,22 +218,29 @@ impl ProcFs {
         })
     }
 
-    /// The processes in process group `pgid` (`stat` field 5), the leader (`pgid` itself)
-    /// first, then the others by pid; at most [`MAX_GROUP_MEMBERS`]. Lists the whole tree, so
-    /// call it when the foreground changes, not on every poll.
+    /// The processes of every process group (`stat` field 5), by the group's id: the leader (the
+    /// process with that id) first, then the others by pid; at most [`MAX_GROUP_MEMBERS`] of each.
+    /// Opens a folder and reads a file for every process of the tree, so call it when something
+    /// changed, not on every poll.
     #[must_use]
-    pub fn group(&self, pgid: u32) -> Vec<u32> {
+    pub fn groups(&self) -> HashMap<u32, Vec<u32>> {
         let Ok(dir) = std::fs::read_dir(&self.root) else {
-            return Vec::new();
+            return HashMap::new();
         };
-        let mut members: Vec<u32> = dir
+        let mut groups: HashMap<u32, Vec<u32>> = HashMap::new();
+        let pids = dir
             .filter_map(Result::ok)
-            .filter_map(|e| e.file_name().to_str()?.parse::<u32>().ok())
-            .filter(|&pid| self.pgrp(pid) == Some(pgid))
-            .collect();
-        members.sort_unstable_by_key(|&pid| (pid != pgid, pid));
-        members.truncate(MAX_GROUP_MEMBERS);
-        members
+            .filter_map(|e| e.file_name().to_str()?.parse::<u32>().ok());
+        for pid in pids {
+            if let Some(pgid) = self.pgrp(pid) {
+                groups.entry(pgid).or_default().push(pid);
+            }
+        }
+        for (pgid, members) in &mut groups {
+            members.sort_unstable_by_key(|pid| (pid != pgid, *pid));
+            members.truncate(MAX_GROUP_MEMBERS);
+        }
+        groups
     }
 
     /// The child processes of process `pid`, those of each of its threads (`task/<tid>/children`);
@@ -404,10 +412,9 @@ mod tests {
     #[test]
     fn a_group_lists_its_leader_first_then_the_rest() {
         let (_d, fs) = tree();
-        assert_eq!(fs.group(40), [40, 41, 52]);
-        assert_eq!(fs.group(30), [30]);
-        assert_eq!(fs.group(99), Vec::<u32>::new());
-        assert_eq!(ProcFs::at("/no/such/proc").group(1), Vec::<u32>::new());
+        let groups = HashMap::from([(40, vec![40, 41, 52]), (30, vec![30])]);
+        assert_eq!(fs.groups(), groups);
+        assert_eq!(ProcFs::at("/no/such/proc").groups(), HashMap::new());
     }
 
     #[test]
@@ -448,7 +455,7 @@ mod tests {
         assert!(id.exe.is_some());
         let stat = std::fs::read_to_string(format!("/proc/{me}/stat")).expect("stat");
         let pgrp = parse_stat_field(&stat, 5).expect("pgrp");
-        assert!(fs.group(pgrp).contains(&me));
+        assert!(fs.groups()[&pgrp].contains(&me));
     }
 
     #[test]

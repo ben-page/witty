@@ -58,8 +58,10 @@ Spec §7.4 wants a per-terminal status (working, needs you, done, failed, gone q
 - A burst of more than 10 notifications per terminal per 10 s loses the excess.
 - A long loop of shell builtins never shows Working (D15).
 - An `exec`ed program is not seen without shell integration, nor when it replaced the shell before this server took the terminal over: no mark says a command began.
-- A terminal at its prompt costs the agent host one folder read per tick, plus one file per thread of its shell.
+- A terminal at its prompt costs the agent host one folder read per tick, plus one file per thread of its shell. Measured with 30 terminals, each a shell in front with one `sleep` child and nothing else behind it, over 30 s in three runs of a release build: the host's thread used 4.8 to 5.8 ms of CPU, and the whole process 37.0 to 37.6 ms against 34.0 to 36.3 ms before the look was added.
+- A child of a shell costs more while it is new, and again after each program that was in front. The members of process groups are found by reading every process of the system, about 3 ms with 720 processes (release build). All shells looked behind on one tick share one such read, and after three looks at a child there is none for it.
 - An agent behind the shell that no look recognises within about 4 s (`npx` still downloading it) is missed until another program has been in front. A kernel without `CONFIG_PROC_CHILDREN` shows none.
+- If the agent host stops after an internal error, a terminal whose flag says that an agent runs behind its shell keeps it until a program has been in front.
 - The server reads `[status]` once at start; changing it needs a restart.
 - A reinstall that moves the server binary costs one re-ask of the consent dialog.
 - A profile whose command is itself a shell (`bash`) reads as a program in the foreground: its bell raises Needs you and its busy flag is set (R22).
@@ -84,11 +86,11 @@ Spec §7.4 wants a per-terminal status (working, needs you, done, failed, gone q
   "Never" does, and a new sub-bullet says Add refuses a settings file another user owns or one without its owner's
   write bit. Why: a "Never" that failed to save asked again after a restart with no word why, and a read-only file or
   another user's is not Jetty's to change.
-- 2026-12-16 (#173). Decision, "Foreground state costs one ioctl per terminal per poll": the first sentence used to
-  end "derives "shell in the foreground" as `pid == shell_pid`." It now names two exceptions: a launch's command, which
-  now also covers a terminal taken over, and a program that replaced the shell with `exec` (two new sub-bullets: the
-  rule, and when the name is read). Consequences gains what `exec` still misses. Why: a program started with `exec`, and
-  a profile's program after an upgrade or a crash, looked like the shell, so closing it did not ask, it never showed
-  Working, and an `exec`ed agent was not detected. Decision also gains "An agent behind the shell counts as running",
-  and Consequences its cost and what it misses. Why: closing the terminal of an agent started with `&` or stopped with
-  Ctrl+Z ended it without asking.
+- 2026-12-16 (#173). Decision, "Foreground state costs one ioctl per terminal per poll", replaced: "the poll calls
+  `foreground_pid` once and derives "shell in the foreground" as `pid == shell_pid`." It now names two exceptions: a
+  launch's command, which now also covers a terminal taken over, and a program that replaced the shell with `exec` (two
+  new sub-bullets: the rule, and when the name is read). Consequences gains what `exec` still misses. Why: a program
+  started with `exec`, and a profile's program after an upgrade or a crash, looked like the shell, so closing it did not
+  ask, it never showed Working, and an `exec`ed agent was not detected. Decision also gains "An agent behind the shell
+  counts as running", and Consequences its cost, what it misses and what an agent host that stops leaves. Why: closing
+  the terminal of an agent started with `&` or stopped with Ctrl+Z ended it without asking.

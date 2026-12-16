@@ -91,17 +91,12 @@ impl ProcessLookup for FakeProcs {
         Some(p)
     }
 
-    fn group(&self, pgid: u32) -> Vec<u32> {
-        let mut members = vec![pgid];
-        members.extend(
-            self.members
-                .lock()
-                .unwrap()
-                .get(&pgid)
-                .into_iter()
-                .flatten(),
-        );
-        members
+    fn groups(&self) -> HashMap<u32, Vec<u32>> {
+        let mut groups = self.members.lock().unwrap().clone();
+        for (leader, members) in &mut groups {
+            members.insert(0, *leader);
+        }
+        groups
     }
 
     fn children(&self, pid: u32) -> Vec<u32> {

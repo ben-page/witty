@@ -1,5 +1,7 @@
 //! The agent host's foreground processes, read from the OS.
 
+use std::collections::HashMap;
+
 use jetty_core::{ForegroundProcess, ProcessLookup};
 
 /// [`ProcessLookup`] from the OS: `/proc`, through `jetty_platform::ProcFs`. The composition root builds it and
@@ -29,8 +31,8 @@ impl ProcessLookup for SystemProcesses {
         })
     }
 
-    fn group(&self, pgid: u32) -> Vec<u32> {
-        self.proc.group(pgid)
+    fn groups(&self) -> HashMap<u32, Vec<u32>> {
+        self.proc.groups()
     }
 
     fn children(&self, pid: u32) -> Vec<u32> {

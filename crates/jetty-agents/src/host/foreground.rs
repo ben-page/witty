@@ -12,6 +12,9 @@
 //! 1, 2, 4, 8 and 16 after the change (about 4 s), and after that its leader's identity is looked
 //! up on every tick: a change (an `exec`) samples the group again.
 
+use std::cell::OnceCell;
+use std::collections::HashMap;
+
 use jetty_core::{AgentInput, DetectContext, Detection, ForegroundProcess, TerminalId};
 
 use super::HostThread;
@@ -27,6 +30,10 @@ const LAST_RECHECK_POLL: u8 = 16;
 
 /// Identity files as read: each one's path and contents.
 type IdentityFiles = Vec<(String, Vec<u8>)>;
+
+/// Every process group's members, read when first needed: one read takes milliseconds, so what
+/// looks at several groups shares it.
+pub(super) type Groups = OnceCell<HashMap<u32, Vec<u32>>>;
 
 impl HostThread {
     /// Process `pid` with the environment variables the adapters name.
@@ -73,12 +80,15 @@ impl HostThread {
     }
 
     /// The first member of the process group `leader` leads, besides itself, that some adapter
-    /// recognises by process, with its identity files.
+    /// recognises by process, with its identity files; `groups` is read from the system if it was
+    /// not yet.
     pub(super) fn recognised_member(
         &self,
         leader: u32,
+        groups: &Groups,
     ) -> Option<(ForegroundProcess, IdentityFiles)> {
-        let members = self.processes.group(leader).into_iter();
+        let groups = groups.get_or_init(|| self.processes.groups());
+        let members = groups.get(&leader).into_iter().flatten().copied();
         members.filter(|pid| *pid != leader).find_map(|pid| {
             let p = self.sample(pid)?;
             let files = self.identity_files(&p);
@@ -100,7 +110,7 @@ impl HostThread {
             .map_or_else(Vec::new, |p| self.identity_files(p));
         let mut matched = leader.as_ref().is_some_and(|p| self.recognised(p, &files));
         if let (Some(pgid), false, false) = (pgid, shell, matched)
-            && let Some((p, f)) = self.recognised_member(pgid)
+            && let Some((p, f)) = self.recognised_member(pgid, &Groups::new())
         {
             (chosen, files, matched) = (Some(p), f, true);
         }

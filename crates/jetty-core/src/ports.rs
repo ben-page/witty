@@ -1,5 +1,6 @@
 //! Ports implemented by adapter crates.
 
+use std::collections::HashMap;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -291,9 +292,10 @@ pub trait AgentSink: Send + Sync {
 pub trait ProcessLookup: Send {
     /// The identity of process `pid` (no environment), or `None` if it is gone.
     fn foreground(&self, pid: u32) -> Option<ForegroundProcess>;
-    /// The processes of process group `pgid`, its leader first. Default: the leader alone.
-    fn group(&self, pgid: u32) -> Vec<u32> {
-        vec![pgid]
+    /// The processes of every process group, by the group's id; a bounded number of each. One look at all the system's
+    /// processes, which takes milliseconds, so ask once for many groups. Default: none.
+    fn groups(&self) -> HashMap<u32, Vec<u32>> {
+        HashMap::new()
     }
     /// The child processes of process `pid`, a bounded number of them; empty once it is gone. Asked on every tick for
     /// every terminal whose shell is in front, so it must be cheap. Default: none.

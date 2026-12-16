@@ -33,6 +33,7 @@ use jetty_platform::{Listener, PlatformError};
 
 use self::budget::Budget;
 use self::consent::Consent;
+use self::foreground::Groups;
 use self::terminal::{Agent, Driven, Pace, Terminal, drive, resume, start};
 use crate::files::Watch;
 use crate::guard::guarded;
@@ -400,9 +401,9 @@ impl HostThread {
             never(),
         );
         loop {
-            // Polls run for monitors and for programs in their recheck window, ticks for monitors
-            // for unrecognised programs (an `exec` is looked for on ticks) and for shells in front
-            // (an agent behind one is). With none of them the thread sleeps until a command.
+            // Polls run for monitors and for programs in their recheck window; ticks for monitors,
+            // for unrecognised programs (looking for an `exec`) and for shells in front (looking
+            // for an agent behind them). With none of them the thread sleeps until a command.
             let monitors = self.terminals.values().any(|t| t.agent.is_some());
             let rechecking = self
                 .terminals
@@ -523,7 +524,7 @@ impl HostThread {
                 self.resolve_foreground(terminal);
                 self.detect(terminal, true);
                 if shell {
-                    self.look_behind_shell(terminal);
+                    self.look_behind_shell(terminal, &Groups::new());
                 } else {
                     self.clear_background(terminal);
                 }

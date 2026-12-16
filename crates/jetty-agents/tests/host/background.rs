@@ -136,7 +136,8 @@ fn an_agent_started_behind_the_prompt_is_found() {
     assert!(p.count(Lookup::Process(CHILD)) >= 2);
 }
 
-/// What a prompt leaves behind its shell costs three looks each, then one read of the shell's children per tick.
+/// What a prompt leaves behind its shell costs three looks each, then one read of the shell's
+/// children per tick.
 #[test]
 fn a_prompt_helper_is_not_an_agent() {
     let fx = fixture();
