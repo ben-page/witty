@@ -2146,19 +2146,6 @@ fn the_tab_menu_in_single_window_mode_has_no_new_window_row() {
 }
 
 #[test]
-fn the_tab_menu_in_switcher_mode_has_a_new_window_row() {
-    let f = fixture();
-    let mut menu = tab_menu_of(&f, 2, WindowMode::Switcher);
-    let drawn = MenuRig::new().settle(&mut menu);
-    assert!(drew(&drawn, "Move to New Window"));
-    let mut menu = tab_menu_of(&f, 2, WindowMode::Switcher);
-    assert_eq!(
-        MenuRig::new().click("Move to New Window", &mut menu),
-        Some(Command::MoveTabToNewWindow(TabId::from(2)))
-    );
-}
-
-#[test]
 fn the_tab_menu_moves_a_tab_to_a_workspace() {
     let f = fixture();
     let mut menu = tab_menu_of(&f, 2, WindowMode::Window);

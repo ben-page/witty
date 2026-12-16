@@ -215,4 +215,20 @@ mod tests {
         h.tick(now);
         assert_eq!(calls.forgets(t), 1, "forgotten again at its exit");
     }
+
+    /// A terminal whose process ends by itself is forgotten once, at its exit.
+    #[test]
+    fn a_terminal_that_exits_by_itself_is_forgotten_once() {
+        let mut cfg = config();
+        let calls = recording_context(&mut cfg);
+        let mut h = RouterHarness::new(cfg);
+        h.attach(1, AttachTo::Default);
+        let now = h.r.now;
+        h.from(1, ClientMsg::NewTab { cwd_from: None }, now);
+        let t = h.r.connections.terms_of(WindowId::from(1))[1];
+        assert_eq!(calls.forgets(t), 0, "forgotten before it exited");
+        h.terminal(t).exit(Some(0));
+        h.tick(now);
+        assert_eq!(calls.forgets(t), 1);
+    }
 }

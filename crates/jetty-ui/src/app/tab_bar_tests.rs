@@ -250,3 +250,60 @@ fn the_tab_bars_drop_downs_stay_inside_the_window_at_the_bottom() {
         assert!(drop_downs(&app).is_empty(), "{name} closed");
     }
 }
+
+/// Whether `out` drew `label` as a text.
+fn drew(out: &egui::FullOutput, label: &str) -> bool {
+    super::test_support::shapes(out)
+        .into_iter()
+        .any(|s| matches!(s, egui::Shape::Text(t) if t.galley.text() == label))
+}
+
+/// The window's own mode reaches the tab menu and the New ▾ list it draws: a second window is offered in switcher
+/// mode and not in single window mode.
+#[test]
+fn the_tab_menu_and_the_new_list_follow_the_windows_mode() {
+    use jetty_config::WindowMode;
+    for (mode, offered) in [(WindowMode::Single, false), (WindowMode::Switcher, true)] {
+        let open = |opener: &dyn Fn(&ClientApp, &egui::FullOutput) -> (Pos2, PointerButton)| {
+            let mut app = two_tabs();
+            app.settings.get_mut().workspaces.window_mode = mode;
+            let out = settle(&mut app);
+            let (at, which) = opener(&app, &out);
+            app.frame(FrameIn::new(vec![Event::PointerMoved(at)]));
+            app.frame(FrameIn::new(vec![
+                button(at, which, true, egui::Modifiers::NONE),
+                button(at, which, false, egui::Modifiers::NONE),
+            ]));
+            settle(&mut app)
+        };
+        let tab_menu = open(&|app, _| (tab_rect(app, 1).center(), PointerButton::Secondary));
+        assert!(drew(&tab_menu, "Close Others"), "{mode:?}: no tab menu");
+        assert_eq!(drew(&tab_menu, "Move to New Window"), offered, "{mode:?}");
+        let list = open(&|_, out| (last_arrow(out).center(), PointerButton::Primary));
+        assert!(drew(&list, "Split Right"), "{mode:?}: no list");
+        assert_eq!(drew(&list, "New Window"), offered, "{mode:?}");
+    }
+}
+
+/// The rect of the last "▾" drawn: the tab bar's (the menu bar's come first).
+fn last_arrow(out: &egui::FullOutput) -> Rect {
+    super::test_support::shapes(out)
+        .into_iter()
+        .filter_map(|s| match s {
+            egui::Shape::Text(t) if t.galley.text() == "▾" => {
+                Some(t.galley.rect.translate(t.pos.to_vec2()))
+            }
+            _ => None,
+        })
+        .next_back()
+        .expect("the tab bar's ▾ is drawn")
+}
+
+/// Frames until the layout and any menu settle: the last one's output.
+fn settle(app: &mut ClientApp) -> egui::FullOutput {
+    let mut out = app.frame(FrameIn::idle());
+    for _ in 0..4 {
+        out = app.frame(FrameIn::idle());
+    }
+    out
+}

@@ -138,15 +138,19 @@ fn a_connection_that_ends_after_welcome_is_not_tried_again() {
 #[test]
 fn a_late_handed_off_closes_the_window() {
     let mut app = ClientApp::for_test();
-    app.take_sent();
-    app.peer().end(ConnState::HandedOff);
+    let peer = app.peer();
+    peer.sent();
+    peer.end(ConnState::HandedOff);
     let out = app.run_frame(egui::RawInput::default(), frame_instant(0.0), |_| {});
     let commands = &out.viewport_output[&egui::ViewportId::ROOT].commands;
     assert!(
         commands.contains(&egui::ViewportCommand::Close),
         "{commands:?}"
     );
-    let sent = app.take_sent();
+    assert!(app.life.detached(), "the window still owes a Detach");
+    // The close that follows sends nothing to a server that has no window to detach.
+    app.exit_within(LIVENESS, Duration::ZERO);
+    let sent = peer.sent();
     assert!(!sent.contains(&ClientMsg::Detach), "{sent:?}");
 }
 

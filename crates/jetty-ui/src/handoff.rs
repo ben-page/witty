@@ -262,8 +262,17 @@ mod tests {
         let server = serve_once(&path, Vec::new());
         let wait = Duration::from_millis(50);
         let started = Instant::now();
-        let r =
-            hand_off_at(&path, raise(), None, ClientEnv::default(), false, wait).expect("handoff");
+        // On its own thread: a handoff that waits for ever fails the test instead of hanging it.
+        let (done, result) = crossbeam_channel::bounded(1);
+        let at = path.clone();
+        thread::spawn(move || {
+            let r = hand_off_at(&at, raise(), None, ClientEnv::default(), false, wait);
+            let _ = done.send(r);
+        });
+        let r = result
+            .recv_timeout(Duration::from_secs(20))
+            .expect("the handoff gave up waiting for the silent server")
+            .expect("handoff");
         let Handoff::Attached(pre) = r else {
             panic!("expected Attached");
         };
