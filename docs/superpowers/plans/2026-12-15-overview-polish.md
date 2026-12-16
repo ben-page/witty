@@ -371,3 +371,61 @@ real gaps left in #122 are closed and the rest of that list is settled.
       2026-12-15-overview-polish`, delete the file, name the sha of its last version in the commit, and land that.
 - [ ] **Clean up:** remove the worktree and the `plan/overview-polish` branch. Report the ledger, the counts, the issues
       filed and the screenshots' paths.
+
+## Ledger of rulings
+
+Each: what was decided, why, and what it costs if wrong.
+
+**Added to the plan**
+- **#684 (the owner, 2026-12-15):** the Overview opens scrolled to the selected row. Built as "from the top, only as far
+  as that row needs", so the notices show whenever the selection is in the first screenful. If wrong: centring the row
+  is one line.
+- **A window too small for a useful preview (under about 490 points wide) draws none.** What was drawn there was a
+  20-point strip that ran 4 points past the sheet. The keys skip it, it marks nothing seen, and the server is not told
+  of it, so it holds back no notification. If wrong: `PREVIEW_MIN` is one constant.
+
+**Clones with one name (#181)**
+- Two items in the same folder (a checkout and the inside of its own `.git`) are one place and keep the same label: two
+  equal full paths would tell nothing apart. If wrong: two headings read the same, as before.
+- A card's headings are named from all its tabs' terminals, hidden ones included, so a filter never renames one. If
+  wrong: a heading is longer than the visible rows need.
+- The 32-character cut stays all or nothing. If wrong: one odd pair leaves other labels long.
+
+**The toolbar (#182)**
+- The gaps stay as drawn before (24 points, and 8 after "Group by"), not 20, so a 1,280-point window does not change. One
+  row needs a window 879 points wide and two rows 464, not about 855 and 455. If wrong: constants in one file.
+- On one row the search box takes the width left beside the other controls, with no 40% rule: within 3 points of it at
+  every width. If wrong: one line.
+- At 240×160 points with no workspace, Show ends 3 points below the window. If wrong: a lower row height there.
+
+**The cut search (#536)**
+- A long paste into a short query still draws the search bar out of place for one frame, as before. If wrong: size the
+  bar before it is placed.
+
+**Opening (#684)**
+- The focused terminal is remembered until something is selected, not until any row exists. If wrong: a cleared search
+  selects another row.
+- A list a few points high uses the opening up, and a wheel turn still being smoothed when the Overview is reopened
+  moves the new list. If wrong: wait for a row's height; clear the smoothing on opening.
+
+**Narrow rows (#122)**
+- A row keeps room for its title (32 points) before its branch and marks: without it a narrow row showed no title. If
+  wrong: one constant.
+- When the window narrows while the keys are in the preview, they go to the list. If wrong: they could go nowhere.
+- Mark Seen, a paste, a focus-out and a key release about another window's terminal name the undrawn preview around that
+  one message, because the server takes them only for what the window shows (#691). If wrong: the server-side fix
+  replaces it.
+- A paste asks about its lines again while the preview's paste mode is not known. If wrong: one question too many.
+
+**How the work was run**
+- The small review findings of every task went into one fix round before the whole-branch review. If wrong: only order.
+- Six repo-line tests moved, not five: the plan miscounted.
+
+- The paste mode is also cleared when a previewed terminal joins a background tab of the window, though that can ask once
+  without need: it errs toward asking. If wrong: remove one line.
+
+**Counts.** Gate at the start (5d682c86): Passed: 7202, Failed: 0, ignored 41. At the end, rebased onto 7eb1dc1e: Passed:
+7326, Failed: 0, ignored 41 (124 more; the context folder plan's tests are among them).
+
+**Filed:** #689 (a tab's accessible label names two clones the same), #690 (the Find chord and the Overview's search box),
+#691 (the server drops messages about a terminal no longer previewed).
