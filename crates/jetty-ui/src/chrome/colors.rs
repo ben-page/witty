@@ -1,21 +1,19 @@
 //! The chrome's colours: [`ChromeColors`] built from a colour scheme's
-//! perceptual roles (the sibling `roles`), the contrast guard that keeps text
-//! readable on its fills, and the link colours. Pure functions of the scheme;
-//! the egui styles built from them are in the parent.
+//! perceptual roles (the sibling `roles`), the contrast guard (the sibling
+//! `contrast`) that keeps text readable on its fills, and the link colours.
+//! The child `inks` holds the scope pill's and the hint badges' colours. Pure
+//! functions of the scheme; the egui styles built from them are in the parent.
 
 use egui::{Color32, Visuals};
 use jetty_config::{ColorScheme, Rgb};
 
+use self::inks::{hint_fills, scope_colors};
+use super::contrast::{MIN_CONTRAST, color32, dim_text, ensure_contrast, mix, outread};
 use super::oklab::lightness;
 use super::roles::{self, MIN_SURFACE_GAP, Role};
 use crate::status::colours::NEEDS_YOU;
 
-/// Minimum WCAG contrast ratio of chrome text against the chrome fills.
-pub(crate) const MIN_CONTRAST: f32 = 4.5;
-
-/// How far the scope pill's fill moves from the well toward its amber, in
-/// percent, at most.
-const SCOPE_TINT: u8 = 16;
+mod inks;
 
 /// The Overview scrim's least opacity (black, out of 255): about 50%.
 const SCRIM_ALPHA: u8 = 128;
@@ -195,118 +193,6 @@ pub struct ChromeColors {
     pub dark: bool,
 }
 
-/// Per channel `round(a + (b - a) * t)`: `a` moved the fraction `t` toward `b`.
-#[must_use]
-pub fn mix(a: Rgb, b: Rgb, t: f32) -> Rgb {
-    let ch = |x: u8, y: u8| {
-        let v = f32::from(x) + (f32::from(y) - f32::from(x)) * t;
-        // Clamped to a byte, so the cast cannot truncate.
-        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-        let b = v.round().clamp(0.0, 255.0) as u8;
-        b
-    };
-    Rgb(ch(a.0, b.0), ch(a.1, b.1), ch(a.2, b.2))
-}
-
-pub(super) fn linear(v: u8) -> f32 {
-    let s = f32::from(v) / 255.0;
-    if s <= 0.03928 {
-        s / 12.92
-    } else {
-        ((s + 0.055) / 1.055).powf(2.4)
-    }
-}
-
-/// WCAG relative luminance.
-fn luminance(c: Rgb) -> f32 {
-    0.2126 * linear(c.0) + 0.7152 * linear(c.1) + 0.0722 * linear(c.2)
-}
-
-/// WCAG contrast ratio, 1.0 to 21.0.
-pub(crate) fn contrast(a: Rgb, b: Rgb) -> f32 {
-    let (x, y) = (luminance(a), luminance(b));
-    (x.max(y) + 0.05) / (x.min(y) + 0.05)
-}
-
-/// `color`, moved toward white (`dark` chrome) or black (light chrome) in
-/// half-percent steps until its contrast against every fill is at least
-/// `min`; unchanged when it already is.
-///
-/// A scheme's own colours do not always read on its chrome: solarized-dark's
-/// bright black is its background, so the dim text would vanish. The guard
-/// keeps the scheme's hue and moves as little as it can.
-fn ensure_contrast(color: Rgb, fills: &[Rgb], min: f32, dark: bool) -> Rgb {
-    toward_extreme(color, dark, |c| {
-        fills.iter().all(|&f| contrast(c, f) >= min)
-    })
-}
-
-/// `color`, moved toward white (`dark` chrome) or black (light chrome) in
-/// half-percent steps until it reads at least as strongly as `than` on every
-/// fill; unchanged when it already does.
-pub(super) fn outread(color: Rgb, than: Rgb, fills: &[Rgb], dark: bool) -> Rgb {
-    toward_extreme(color, dark, |c| {
-        fills.iter().all(|&f| contrast(c, f) >= contrast(than, f))
-    })
-}
-
-/// `color` if `ok` holds for it, else the first half-percent step from it
-/// toward white (`dark` chrome) or black (light chrome) for which `ok` holds;
-/// the extreme itself when none does. Half-percent steps land close to the
-/// floor: two colours guarded on the same fill (`text`, `card_dim`) then read
-/// level instead of one a whole step stronger.
-fn toward_extreme(color: Rgb, dark: bool, ok: impl Fn(Rgb) -> bool) -> Rgb {
-    if ok(color) {
-        return color;
-    }
-    let target = if dark {
-        Rgb(255, 255, 255)
-    } else {
-        Rgb(0, 0, 0)
-    };
-    (1u8..=200)
-        .map(|k| mix(color, target, f32::from(k) / 200.0))
-        .find(|&c| ok(c))
-        .unwrap_or(target)
-}
-
-/// De-emphasised text on `fills`: the scheme's bright black, guarded to
-/// [`MIN_CONTRAST`], when it reads weaker than `text` on `bar`. Where it reads
-/// stronger (solarized-light's bright black is its darkest colour), `text`
-/// moved toward `bg` in 1% steps as far as [`MIN_CONTRAST`] on every fill
-/// allows: the faintest readable colour on that line, so the step down from
-/// `text` is as large as the floor permits.
-fn dim_text(bright_black: Rgb, text: Rgb, (bar, bg): (Rgb, Rgb), fills: &[Rgb], dark: bool) -> Rgb {
-    if contrast(bright_black, bar) <= contrast(text, bar) {
-        return ensure_contrast(bright_black, fills, MIN_CONTRAST, dark);
-    }
-    let ok = |c: Rgb| fills.iter().all(|&f| contrast(c, f) >= MIN_CONTRAST);
-    (1u8..=100)
-        .map(|k| mix(text, bg, f32::from(k) / 100.0))
-        .take_while(|&c| ok(c))
-        .last()
-        .unwrap_or(text)
-}
-
-/// The scope pill's fill and text on `well`: the fill moved from `well`
-/// toward `amber` by [`SCOPE_TINT`] percent, or less where white (`dark`
-/// chrome) or black text would not read on it (on a mid grey well, a step
-/// toward a bright amber would leave no room); the text `amber` guarded on
-/// the fill by [`ensure_contrast`].
-fn scope_colors(well: Rgb, amber: Rgb, dark: bool) -> (Rgb, Rgb) {
-    let extreme = if dark {
-        Rgb(255, 255, 255)
-    } else {
-        Rgb(0, 0, 0)
-    };
-    let fill = (0..=SCOPE_TINT)
-        .rev()
-        .map(|k| mix(well, amber, f32::from(k) / 100.0))
-        .find(|&f| contrast(extreme, f) >= MIN_CONTRAST)
-        .unwrap_or(well);
-    (fill, ensure_contrast(amber, &[fill], MIN_CONTRAST, dark))
-}
-
 /// `c` under black at opacity `alpha` (out of 255), as egui blends on its
 /// non-sRGB framebuffer: each gamma-encoded channel scaled by what the black
 /// leaves.
@@ -333,36 +219,6 @@ fn scrim_alpha(sheet: Rgb, dimmed: &[Rgb]) -> u8 {
                 .all(|&d| (l - lightness(scrimmed(d, a))).abs() >= MIN_SURFACE_GAP)
         })
         .unwrap_or(255)
-}
-
-/// A scheme colour as egui's.
-pub(crate) fn color32(c: Rgb) -> Color32 {
-    Color32::from_rgb(c.0, c.1, c.2)
-}
-
-/// [`contrast`] of two egui colours (alpha ignored).
-pub(crate) fn contrast32(a: Color32, b: Color32) -> f32 {
-    contrast(Rgb(a.r(), a.g(), a.b()), Rgb(b.r(), b.g(), b.b()))
-}
-
-/// The hint badges' and pill's fills on `bar`: `(hint_lit, hint_lit_edge, pill_on)`.
-/// The lit border steps from `bar` toward the accent egui's visuals give selected text, as
-/// [`link_colors`] does; the lit and pill fills toward the saturated blue egui fills a selection
-/// with, after a step toward the text so the fill reads lit, not dark: the pale accent would mostly lighten.
-fn hint_fills(bar: Rgb, fg: Rgb, dark: bool) -> (Rgb, Rgb, Rgb) {
-    let sel = if dark {
-        Visuals::dark()
-    } else {
-        Visuals::light()
-    }
-    .selection;
-    let rgb = |c: Color32| Rgb(c.r(), c.g(), c.b());
-    let (accent, tint) = (rgb(sel.stroke.color), rgb(sel.bg_fill));
-    (
-        mix(mix(bar, fg, 0.10), tint, 0.14),
-        mix(bar, accent, 0.62),
-        mix(mix(bar, fg, 0.08), tint, 0.10),
-    )
 }
 
 /// The chrome's colours for `scheme`: the fills and edges from its

@@ -3,6 +3,7 @@
 //! `text` the text roles, `calibration` the mockup values and `pinned` the
 //! bundled schemes' colours.
 
+use super::super::contrast::{contrast, contrast32, outread};
 use super::super::oklab::lightness;
 use super::super::roles::{MIN_EDGE_GAP, MIN_SURFACE_GAP, QUIET_EDGE_GAP};
 use super::*;

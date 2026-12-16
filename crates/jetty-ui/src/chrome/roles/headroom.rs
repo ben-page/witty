@@ -5,8 +5,9 @@
 
 use jetty_config::Rgb;
 
-use super::super::colors::{MIN_CONTRAST, contrast};
-use super::{COUNT, Move, Role, SLACK, Spec, TABLE, way};
+use super::super::contrast::{MIN_CONTRAST, contrast};
+use super::table::{COUNT, Move, Role, Spec, TABLE};
+use super::{SLACK, way};
 
 /// The contrast the text extreme reaches on every text fill once [`lift_fills`] has
 /// moved them, a little above [`MIN_CONTRAST`] so the text guard has room.

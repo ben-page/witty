@@ -5,7 +5,7 @@
 
 use jetty_config::Rgb;
 
-use super::colors::linear;
+use super::contrast::linear;
 
 /// A colour in `OKLab`: perceptual lightness `l` (0 black, 1 white) and the
 /// green-red `a` and blue-yellow `b` axes.

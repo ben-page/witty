@@ -3,7 +3,7 @@
 
 use jetty_config::Rgb;
 
-use super::super::colors::{MIN_CONTRAST, contrast};
+use super::super::contrast::{MIN_CONTRAST, contrast};
 use super::super::oklab::{Oklab, from_oklab, in_gamut, lightness, to_oklab};
 use super::{MIN_SURFACE_GAP, SLACK};
 

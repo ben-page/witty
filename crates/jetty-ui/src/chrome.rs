@@ -9,7 +9,9 @@
 //! This file holds the fonts and the egui styles; the colours derived from a
 //! scheme are the child `colors`, whose names the parent re-exports. The child
 //! `roles` steps each fill and edge from the terminal's background in the
-//! perceptual `OKLab` space, which the child `oklab` converts to and from.
+//! perceptual `OKLab` space, which the child `oklab` converts to and from. The
+//! child `contrast` holds the colour helpers the others share: mixing, WCAG
+//! contrast and the text guards.
 //! Painters read their colours from `ChromeColors` and never mix colours
 //! themselves; a new surface is a new role (ADR-0058).
 
@@ -23,11 +25,12 @@ use egui::{
 use std::sync::{Arc, LazyLock};
 
 mod colors;
+mod contrast;
 mod oklab;
 mod roles;
 
 pub use self::colors::{ChromeColors, chrome_colors, link_colors};
-pub(crate) use self::colors::{MIN_CONTRAST, color32, contrast32};
+pub(crate) use self::contrast::{MIN_CONTRAST, color32, contrast32};
 
 /// The named font family holding Inter Medium (selected tab and similar).
 pub const MEDIUM: &str = "inter-medium";
