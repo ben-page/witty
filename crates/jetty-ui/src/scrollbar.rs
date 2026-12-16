@@ -7,6 +7,9 @@ use egui::{Pos2, Rect, pos2, vec2};
 
 /// Thumb width in points.
 pub const THUMB_W: f32 = 6.0;
+/// The track's opacity relative to the thumb's: it lies over the terminal's
+/// padding and shows only under the pointer.
+pub const TRACK_ALPHA: f32 = 0.5;
 /// The thumb never shrinks below this height.
 pub const MIN_THUMB_H: f32 = 20.0;
 /// Seconds the bar stays fully visible after the last activity.

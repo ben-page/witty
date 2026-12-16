@@ -13,12 +13,9 @@ use super::panes::pane_lane;
 use crate::mirror::PaneRect;
 use crate::pointer::ScrollDrag;
 use crate::scrollbar::{
-    Scrollback, THUMB_W, lane_hit, near_edge, page_delta, shows, target_offset, thumb,
+    Scrollback, THUMB_W, TRACK_ALPHA, lane_hit, near_edge, page_delta, shows, target_offset, thumb,
 };
 use crate::term_view::TermView;
-
-/// The track's opacity relative to the thumb's.
-const TRACK_ALPHA: f32 = 0.5;
 
 /// What `v`'s bar shows.
 fn scrollback(v: &TermView) -> Scrollback {
@@ -143,14 +140,14 @@ impl ClientApp {
     /// Draws the scrollbars of the tab's panes, or of the scratch terminal. A
     /// bar is active while scrolled back, while its offset changes, while the
     /// pointer is near the grid's right edge or its thumb is dragged; it fades
-    /// after. The track shows only while the lane is hovered.
+    /// after. The thumb is drawn in `scroll_thumb`, and the track, only while the
+    /// lane is hovered, in `scroll_track` at [`TRACK_ALPHA`].
     fn draw_bars(&mut self, ui: &Ui, scratch: bool) {
         let (now, hover) = ui.input(|i| (i.time, i.pointer.hover_pos()));
         let layer = ui.layer_id();
         let hover = hover.filter(|p| self.layer_at(*p) == Some(layer));
         let hover_term = hover.and_then(|p| self.top_pane(p)).map(|p| p.term);
-        let visuals = ui.visuals();
-        let (thumb_color, track_color) = (visuals.weak_text_color(), visuals.extreme_bg_color);
+        let (thumb_color, track_color) = (self.chrome.scroll_thumb, self.chrome.scroll_track);
         let painter = ui.painter();
         let dragged = self.pointer.scroll_drag().map(|d| d.term);
         let ppp = self.ppp;
@@ -232,10 +229,11 @@ mod draw_order_tests;
 
 #[cfg(test)]
 mod tests {
-    use super::super::test_support::{split, term, term_view};
+    use super::super::pointer_tests::{lane, thumb_of};
+    use super::super::test_support::{FrameIn, shapes, split, term, term_view};
     use super::*;
     use crate::scrollbar::{FADE_SECS, HOLD_SECS};
-    use egui::pos2;
+    use egui::{Color32, Shape, pos2};
     use jetty_protocol::SplitDir;
 
     /// Terminal 1 beside terminal 2; terminal 1 has 100 lines of scrollback,
@@ -364,6 +362,43 @@ mod tests {
             (hold.as_secs_f64() - (HOLD_SECS - 0.25)).abs() < 1e-6,
             "{hold:?}"
         );
+    }
+
+    /// The fill of every rect drawn exactly at `at` (within a pixel), in order.
+    fn fills_at(out: &egui::FullOutput, at: Rect) -> Vec<Color32> {
+        shapes(out)
+            .into_iter()
+            .filter_map(|s| match s {
+                Shape::Rect(r)
+                    if (r.rect.min - at.min).length() < 1.0
+                        && (r.rect.max - at.max).length() < 1.0 =>
+                {
+                    Some(r.fill)
+                }
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn the_bar_takes_the_chromes_scroll_colours() {
+        let mut app = side_by_side(0);
+        crate::chrome::apply_style(&app.ctx, &app.chrome);
+        app.settle();
+        let (lane, thumb) = (lane(&app, term(1)), thumb_of(&app, term(1)));
+        let hover = |p| FrameIn::new(vec![egui::Event::PointerMoved(p)]);
+        let out = app.frame(hover(lane.center()));
+        let c = app.chrome;
+        assert_eq!(
+            fills_at(&out, lane),
+            [c.scroll_track.gamma_multiply(TRACK_ALPHA)],
+            "the track"
+        );
+        assert_eq!(fills_at(&out, thumb), [c.scroll_thumb], "the thumb");
+        // Near the edge but off the lane: the thumb alone.
+        let out = app.frame(hover(lane.left_center() - egui::vec2(4.0, 0.0)));
+        assert_eq!(fills_at(&out, lane), [], "no track");
+        assert_eq!(fills_at(&out, thumb), [c.scroll_thumb], "the thumb");
     }
 
     #[test]

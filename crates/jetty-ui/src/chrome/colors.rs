@@ -142,9 +142,9 @@ pub struct ChromeColors {
     /// half opaque, more where a surface it dims would come within
     /// `MIN_SURFACE_GAP` of the sheet (`well`); see [`scrim_alpha`].
     pub scrim: Color32,
-    /// A chrome scroll bar's track.
+    /// A scroll bar's track; half opaque over the terminal.
     pub scroll_track: Color32,
-    /// A chrome scroll bar's thumb.
+    /// A scroll bar's thumb, the chrome's and the terminal's.
     pub scroll_thumb: Color32,
     /// The primary button's fill, a switch that is on, the selected segment:
     /// the scheme's blue, moved in lightness until `accent_text` reads on it.

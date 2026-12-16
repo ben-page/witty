@@ -9,6 +9,7 @@ use super::super::contrast::{contrast, contrast32, outread};
 use super::super::oklab::lightness;
 use super::super::roles::{MIN_EDGE_GAP, MIN_SURFACE_GAP, QUIET_EDGE_GAP};
 use super::*;
+use crate::scrollbar::TRACK_ALPHA;
 use jetty_config::{SCHEME_NAMES, scheme};
 
 /// The synthetic backgrounds every role property also holds on: the ends of
@@ -160,7 +161,15 @@ fn scrimmed(c: &ChromeColors, under: Color32) -> Color32 {
     Color32::from_rgb(ch(under.r()), ch(under.g()), ch(under.b()))
 }
 
-/// Each edge with the fill inside it and the surface outside it.
+/// The terminal's scroll bar track as it shows: `scroll_track` at
+/// [`TRACK_ALPHA`] over the terminal's background `bg`, blended as egui
+/// blends on its (non-sRGB) framebuffer, the gamma-encoded premultiplied bytes.
+fn terminal_track(c: &ChromeColors, bg: Color32) -> Color32 {
+    bg.blend(c.scroll_track.gamma_multiply(TRACK_ALPHA))
+}
+
+/// Each edge with the fill inside it and the surface outside it, and the
+/// terminal's scroll bar with what is under it.
 fn edge_pairs(c: &ChromeColors, bg: Color32) -> Vec<(&'static str, Color32, Color32)> {
     vec![
         ("tab_edge/well", c.tab_edge, c.well),
@@ -193,6 +202,14 @@ fn edge_pairs(c: &ChromeColors, bg: Color32) -> Vec<(&'static str, Color32, Colo
         ("divider/menu_bar", c.divider, c.menu_bar),
         ("divider/menu", c.divider, c.menu),
         ("divider/popup", c.divider, c.popup),
+        // The terminal's scroll bar: the thumb over the terminal, and over
+        // its track while the pointer is on the bar.
+        ("scroll_thumb/terminal", c.scroll_thumb, bg),
+        (
+            "scroll_thumb/terminal's track",
+            c.scroll_thumb,
+            terminal_track(c, bg),
+        ),
     ]
 }
 
