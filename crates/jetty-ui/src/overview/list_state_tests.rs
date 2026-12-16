@@ -1,7 +1,7 @@
 //! The list's tests: when the rows are rebuilt, and how a selected row
 //! keeps its place across rebuilds. Logic level only.
 
-use jetty_protocol::{StatusView, WorkspaceId};
+use jetty_protocol::{CrashProtectionOffView, StatusView, WorkspaceId};
 
 use jetty_config::RowLayout;
 
@@ -330,4 +330,27 @@ fn before_the_list_is_drawn_a_page_is_ten_selectable_rows() {
     drawn(&mut s, 0.0);
     assert_eq!(paged(&mut s, sel[0], true), sel[1]);
     assert_eq!(paged(&mut s, sel[5], false), sel[4]);
+}
+
+#[test]
+fn a_click_on_the_first_selectable_row_does_not_scroll_it_from_under_the_next_press() {
+    // Scrolled past the notice, the workspace header under it in view.
+    let mut v = overlay_sample();
+    v.crash_protection_off = Some(CrashProtectionOffView::KeeperLost);
+    let mut s = open();
+    s.set_view(v);
+    s.refresh(&[], mine());
+    let (viewport_height, offset) = (100.0, ROW2_H);
+    s.keep_metrics(&ListFeedback {
+        viewport_height,
+        offset,
+        ..ListFeedback::default()
+    });
+    s.press(1, 1.0);
+    assert!(s.select(1));
+    assert_eq!(s.scroll_to(viewport_height), None, "a press may follow");
+    // A key ends the click sequence: the notice comes into view.
+    s.release_rows();
+    assert!(s.select(1));
+    assert_eq!(s.scroll_to(viewport_height), Some(0.0));
 }

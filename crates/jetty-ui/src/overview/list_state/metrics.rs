@@ -72,14 +72,22 @@ impl ListState {
         target
     }
 
-    /// The list's scroll offset when last drawn.
-    pub(in crate::overview) fn offset(&self) -> f32 {
-        self.offset
-    }
-
-    /// Whether the list scrolls the selection into view when next drawn.
-    pub(in crate::overview) fn scroll_to_selected(&self) -> bool {
-        self.scroll_to_selected
+    /// Where the list scrolls to when next drawn, `viewport` points high, to
+    /// bring the selected row into view; `None` to stay. The first selectable
+    /// row brings the rows above it (notices, a heading) with it when all of
+    /// them fit, since no key selects those. Not while a click sequence holds
+    /// the rows: the row would move from under its next press.
+    pub(in crate::overview) fn scroll_to(&self, viewport: f32) -> Option<f32> {
+        let i = self.selected.filter(|_| self.scroll_to_selected)?;
+        let (top, bottom) = self.span(i)?;
+        let first = || !self.rows().take(i).any(selectable);
+        if self.click_hold.is_none() && bottom <= viewport && first() {
+            Some(0.0)
+        } else if top < self.offset {
+            Some(top)
+        } else {
+            (bottom > self.offset + viewport).then_some(bottom - viewport)
+        }
     }
 
     /// Asks for the selected row to be scrolled into view when the list is

@@ -9,8 +9,9 @@ use std::time::Duration;
 use egui::{Event, Id, Key, LayerId, Modifiers, Order, PointerButton, Popup, Pos2, Rect, pos2};
 use jetty_core::grid_dims;
 use jetty_protocol::{
-    ClientMsg, LayoutNode, OverviewRequest, OverviewTab, OverviewTerminal, OverviewView,
-    OverviewWorkspace, SplitDir, StatusView, TabId, TerminalId, WindowId, WorkspaceId,
+    ClientMsg, CrashProtectionOffView, LayoutNode, OverviewRequest, OverviewTab, OverviewTerminal,
+    OverviewView, OverviewWorkspace, SplitDir, StatusView, TabId, TerminalId, WindowId,
+    WorkspaceId,
 };
 
 use super::ClientApp;
@@ -1673,13 +1674,9 @@ fn a_window_mode_change_reaches_an_open_overview() {
     );
 }
 
-/// [`with_overview`] grouped by workspace with forty workspaces (`jetty`
-/// and 39 detached, one terminal each), so the first terminal's row menu
-/// has an entry for each of the others and the list is far longer than
-/// the window.
-fn with_forty_workspaces() -> ClientApp {
-    let mut app = with_overview();
-    let mut view = jetty_view(&app);
+/// The view of [`with_forty_workspaces`].
+fn forty_workspaces(app: &ClientApp) -> OverviewView {
+    let mut view = jetty_view(app);
     for ws in &mut view.workspaces {
         for tab in &mut ws.tabs {
             for t in &mut tab.terminals {
@@ -1699,6 +1696,16 @@ fn with_forty_workspaces() -> ClientApp {
         ws.tabs = [tab].into();
         view.workspaces.try_push(ws).expect("within the cap");
     }
+    view
+}
+
+/// [`with_overview`] grouped by workspace with forty workspaces (`jetty`
+/// and 39 detached, one terminal each), so the first terminal's row menu
+/// has an entry for each of the others and the list is far longer than
+/// the window.
+fn with_forty_workspaces() -> ClientApp {
+    let mut app = with_overview();
+    let view = forty_workspaces(&app);
     app.overview_view(view);
     if let Some(ov) = app.overview.as_mut() {
         ov.set_group(GroupBy::Workspace);
@@ -1952,6 +1959,95 @@ fn an_open_row_menu_stays_at_its_place_while_its_row_is_scrolled_away() {
     app.take_sent();
     app.frame(key_frame(Key::Enter));
     assert!(!app.take_sent().is_empty(), "its entry still runs");
+}
+
+/// [`with_forty_workspaces`] with crash protection off: the notice, then the
+/// header of `jetty`, the first row that can be selected. Drawn in a window of
+/// `screen`, scrolled to its end.
+fn scrolled_past_the_crash_notice(screen: Rect) -> ClientApp {
+    let mut app = with_forty_workspaces();
+    let mut view = forty_workspaces(&app);
+    view.crash_protection_off = Some(CrashProtectionOffView::KeeperLost);
+    app.overview_view(view);
+    app.frame(FrameIn::idle().screen(screen).after(0.1));
+    let out = app.frame(key_frame(Key::End).screen(screen));
+    assert_eq!(in_list(&out, screen), (false, false), "scrolled to the end");
+    app
+}
+
+/// Whether the crash notice (both its lines) and the header of `jetty` (its
+/// second line, the lower one) are wholly in view in the list of a window of
+/// `screen`.
+fn in_list(out: &egui::FullOutput, screen: Rect) -> (bool, bool) {
+    let list = frame::layout(screen, screen, true).list;
+    let shown = |line: &str| {
+        super::test_support::shapes(out)
+            .into_iter()
+            .any(|s| match s {
+                egui::Shape::Text(t) if t.galley.text() == line => {
+                    list.contains_rect(t.galley.rect.translate(t.pos.to_vec2()))
+                }
+                _ => false,
+            })
+    };
+    let notice = CrashProtectionOffView::KeeperLost.lines();
+    (notice.into_iter().all(shown), shown("this window"))
+}
+
+#[test]
+fn home_shows_the_rows_above_the_first_selectable_one() {
+    let mut app = scrolled_past_the_crash_notice(AREA);
+    let out = app.frame(key_frame(Key::Home));
+    assert_eq!(in_list(&out, AREA), (true, true));
+}
+
+#[test]
+fn arrow_up_to_the_first_selectable_row_shows_the_rows_above_it() {
+    let mut app = scrolled_past_the_crash_notice(AREA);
+    // The row after `jetty`'s header, at the top of the list.
+    app.overview.as_mut().expect("open").select(2);
+    let out = app.frame(FrameIn::idle().after(0.1));
+    assert_eq!(in_list(&out, AREA), (false, false));
+    let out = app.frame(key_frame(Key::ArrowUp));
+    assert_eq!(in_list(&out, AREA), (true, true));
+}
+
+#[test]
+fn a_list_too_short_for_the_notice_too_shows_the_selected_row() {
+    let short = Rect::from_min_size(AREA.min, egui::vec2(AREA.width(), 200.0));
+    let mut app = scrolled_past_the_crash_notice(short);
+    let tops = app.overview.as_ref().expect("open").row_tops();
+    let h = frame::layout(short, short, true).list.height();
+    assert!(
+        tops[2] - tops[1] <= h && h < tops[2],
+        "{h} {:?}",
+        &tops[..3]
+    );
+    let out = app.frame(key_frame(Key::Home).screen(short));
+    assert_eq!(in_list(&out, short), (false, true));
+}
+
+#[test]
+fn a_wheel_scroll_away_from_the_first_selectable_row_stays() {
+    let mut app = scrolled_past_the_crash_notice(AREA);
+    app.frame(key_frame(Key::Home));
+    let wheel = vec![
+        Event::PointerMoved(pos2(300.0, 300.0)),
+        Event::MouseWheel {
+            unit: egui::MouseWheelUnit::Point,
+            delta: egui::vec2(0.0, -400.0),
+            phase: egui::TouchPhase::Move,
+            modifiers: Modifiers::NONE,
+            source: egui::MouseWheelSource::Wheel,
+        },
+    ];
+    for _ in 0..6 {
+        app.frame(FrameIn::new(wheel.clone()).after(0.1));
+    }
+    for _ in 0..3 {
+        let out = app.frame(FrameIn::idle().after(0.1));
+        assert_eq!(in_list(&out, AREA), (false, false));
+    }
 }
 
 #[test]

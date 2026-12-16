@@ -36,15 +36,8 @@ pub(super) fn rows(ui: &mut Ui, rect: Rect, s: &OverviewState, c: &ChromeColors)
     let mut area = egui::ScrollArea::vertical()
         .id_salt("jetty-overview-rows")
         .auto_shrink([false, false]);
-    if list.scroll_to_selected()
-        && let Some((top, bottom)) = list.selected().and_then(|i| list.span(i))
-    {
-        let offset = list.offset();
-        if top < offset {
-            area = area.vertical_scroll_offset(top);
-        } else if bottom > offset + rect.height() {
-            area = area.vertical_scroll_offset(bottom - rect.height());
-        }
+    if let Some(offset) = list.scroll_to(rect.height()) {
+        area = area.vertical_scroll_offset(offset);
     }
     let list_has_keyboard = s.keyboard() == KeyboardAt::List;
     let out = ui.scope_builder(UiBuilder::new().max_rect(rect), |ui| {
