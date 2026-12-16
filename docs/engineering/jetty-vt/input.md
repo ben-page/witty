@@ -5,7 +5,9 @@ Part of the engine doc; index: [jetty-vt.md](../jetty-vt.md).
 ## Input encoding
 
 `input/` turns host events into the bytes a program receives. Every encoder is a stateless function that reads the
-live `Modes`, `KittyFlags` (and for the mouse the active `ScreenKind`) and appends to `out`.
+live `Modes`, `KittyFlags` (and for the mouse the active `ScreenKind`) and appends to `out`. `InputModes`
+(`Terminal::input_modes()`) is a copy of those three that encodes without the terminal, and `Terminal`'s own encoders
+go through it.
 
 - `mod.rs`: the five entry points, focus, and the newline-mode pass. `seq.rs`: `CSI`/`SS3`/decimal writers.
 - `paste.rs`: bracketing and sanitizing. `mouse_report.rs`: tracking filter, button codes, the three encodings,

@@ -7,7 +7,7 @@ use crate::config::{Config, Size};
 use crate::dispatch::{Dispatcher, Hooked};
 use crate::event::Sink;
 use crate::grid::{DamageReport, Grid, Point, Position, Row, ScreenKind, Styles};
-use crate::input::{self, KeyEvent, MouseEvent};
+use crate::input::{InputModes, KeyEvent, MouseEvent};
 use crate::ops::{self, Ctx};
 use crate::parser::Parser;
 use crate::query::{
@@ -235,35 +235,42 @@ impl Terminal {
         self.state.screens.locate(position)
     }
 
+    /// A copy of the state the input encoders read. It encodes as this terminal does now, whatever the terminal is
+    /// fed later.
+    #[must_use]
+    pub fn input_modes(&self) -> InputModes {
+        InputModes::new(self.state.modes, self.kitty_flags(), self.screen_kind())
+    }
+
     /// Appends the bytes `event` sends to the program.
     pub fn encode_key(&self, event: &KeyEvent, out: &mut Vec<u8>) {
-        input::encode_key(&self.state.modes, self.kitty_flags(), event, out);
+        self.input_modes().encode_key(event, out);
     }
 
     /// Appends the bytes pasting `text` sends, bracketed when the program asked.
     pub fn encode_paste(&self, text: &str, out: &mut Vec<u8>) {
-        input::encode_paste(&self.state.modes, text, out);
+        self.input_modes().encode_paste(text, out);
     }
 
     /// Appends the bytes Paste Raw sends: every byte of `text` kept, controls included, bracketed when the program
     /// asked, with any paste marker removed.
     pub fn encode_paste_raw(&self, text: &str, out: &mut Vec<u8>) {
-        input::encode_paste_raw(&self.state.modes, text, out);
+        self.input_modes().encode_paste_raw(text, out);
     }
 
     /// Appends the bytes a focus change sends, when the program asked to hear of it.
     pub fn encode_focus(&self, focused: bool, out: &mut Vec<u8>) {
-        input::encode_focus(&self.state.modes, focused, out);
+        self.input_modes().encode_focus(focused, out);
     }
 
     /// Appends the bytes a mouse event sends, when the program asked to hear of it.
     pub fn encode_mouse(&self, event: &MouseEvent, out: &mut Vec<u8>) {
-        input::encode_mouse(&self.state.modes, self.screen_kind(), event, out);
+        self.input_modes().encode_mouse(event, out);
     }
 
     /// Appends the bytes committing `text` with no key sends (an IME commit).
     pub fn encode_text(&self, text: &str, out: &mut Vec<u8>) {
-        input::encode_text(self.kitty_flags(), text, out);
+        self.input_modes().encode_text(text, out);
     }
 
     /// Appends the text from `from` to `to` to `out`, visiting at most `budget` rows.

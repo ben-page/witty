@@ -1,8 +1,8 @@
 //! Input encoding through the public `Terminal` API: the encoders follow the modes the program sets.
 
 use jetty_vt::{
-    Config, Key, KeyEvent, KeyKind, Modifiers, MouseButton, MouseEvent, MouseKind, NamedKey, Size,
-    Terminal,
+    Config, InputModes, Key, KeyEvent, KeyKind, Modifiers, MouseButton, MouseEvent, MouseKind,
+    NamedKey, Size, Terminal,
 };
 
 #[path = "support/common.rs"]
@@ -136,4 +136,174 @@ fn every_encoder_appends() {
     t.encode_mouse(&left_press(), &mut out);
     assert!(out.starts_with(b"x\x1b[I\x1b[200~p\x1b[201~"));
     assert!(out.ends_with(b"\x1b[M !!"));
+}
+
+/// What each host input below sends, by the input's name.
+type Sent = Vec<(&'static str, Vec<u8>)>;
+
+/// One input's name and the bytes it sends.
+type Expect = (&'static str, &'static [u8]);
+
+/// Every encoder of `$from`, a [`Terminal`] or an [`InputModes`]: one input for each mode the encoders read.
+macro_rules! sent {
+    ($from:expr) => {{
+        let from = $from;
+        let wheel_up = MouseEvent {
+            button: MouseButton::WheelUp,
+            ..left_press()
+        };
+        let mut ctrl_one = press(Key::Char('1'));
+        ctrl_one.mods = Modifiers::CTRL;
+        let encode = |name, encode: &dyn Fn(&mut Vec<u8>)| {
+            let mut out = Vec::new();
+            encode(&mut out);
+            (name, out)
+        };
+        let sent: Sent = vec![
+            encode("up", &|o| {
+                from.encode_key(&press(Key::Named(NamedKey::Up)), o)
+            }),
+            encode("escape", &|o| {
+                from.encode_key(&press(Key::Named(NamedKey::Escape)), o);
+            }),
+            encode("enter", &|o| {
+                from.encode_key(&press(Key::Named(NamedKey::Enter)), o);
+            }),
+            encode("keypad 5", &|o| {
+                from.encode_key(&press(Key::Named(NamedKey::Kp5)), o);
+            }),
+            encode("ctrl+1", &|o| from.encode_key(&ctrl_one, o)),
+            encode("text", &|o| from.encode_text("é", o)),
+            encode("paste", &|o| from.encode_paste("a\n", o)),
+            encode("paste raw", &|o| from.encode_paste_raw("a\n", o)),
+            encode("focus", &|o| from.encode_focus(true, o)),
+            encode("click", &|o| from.encode_mouse(&left_press(), o)),
+            encode("wheel", &|o| from.encode_mouse(&wheel_up, o)),
+        ];
+        sent
+    }};
+}
+
+/// What a fresh terminal sends, with `changes` in place of the entries they name.
+fn fresh_but(changes: &[Expect]) -> Sent {
+    let mut sent: Sent = [
+        ("up", &b"\x1b[A"[..]),
+        ("escape", b"\x1b"),
+        ("enter", b"\r"),
+        ("keypad 5", b"5"),
+        ("ctrl+1", b"1"),
+        ("text", "é".as_bytes()),
+        ("paste", b"a\r"),
+        ("paste raw", b"a\n"),
+        ("focus", b""),
+        ("click", b""),
+        ("wheel", b""),
+    ]
+    .map(|(name, bytes)| (name, bytes.to_vec()))
+    .to_vec();
+    for (name, bytes) in changes {
+        let Some(entry) = sent.iter_mut().find(|(n, _)| n == name) else {
+            panic!("no input is named {name:?}");
+        };
+        entry.1 = bytes.to_vec();
+    }
+    sent
+}
+
+/// Feeds `program` to `t`, then checks what `t` and a copy of its modes send against `fresh_but(changes)`. The bytes
+/// are written out because `Terminal` encodes through the copy: comparing the two alone would prove nothing.
+#[track_caller]
+fn assert_sends(mut t: Terminal, program: &str, changes: &[Expect]) {
+    let before = t.input_modes();
+    feed(&mut t, program.as_bytes());
+    let want = fresh_but(changes);
+    assert_eq!(sent!(&t), want, "the terminal after {program:?}");
+    assert_eq!(sent!(&t.input_modes()), want, "the copy after {program:?}");
+    assert_eq!(
+        sent!(&before),
+        fresh_but(&[]),
+        "a copy from before {program:?} stays as it was"
+    );
+}
+
+const BRACKETED_PASTE: Expect = ("paste", b"\x1b[200~a\r\x1b[201~");
+const BRACKETED_PASTE_RAW: Expect = ("paste raw", b"\x1b[200~a\n\x1b[201~");
+
+#[test]
+fn input_modes_encode_like_the_terminal() {
+    assert_eq!(InputModes::default(), terminal(10, 2).input_modes());
+    assert_eq!(sent!(&InputModes::default()), fresh_but(&[]));
+
+    let alone: [(&str, &[Expect]); 11] = [
+        ("\x1b[?1h", &[("up", b"\x1bOA")]),
+        ("\x1b=", &[("keypad 5", b"\x1bOu")]),
+        (
+            "\x1b[>1u",
+            &[("escape", b"\x1b[27u"), ("ctrl+1", b"\x1b[49;5u")],
+        ),
+        // Every key escape-coded, with its text: the only flags that change text with no key.
+        (
+            "\x1b[>24u",
+            &[
+                ("escape", b"\x1b[27u"),
+                ("enter", b"\x1b[13u"),
+                ("keypad 5", b"\x1b[57404u"),
+                ("ctrl+1", b"\x1b[49;5u"),
+                ("text", b"\x1b[0;;233u"),
+            ],
+        ),
+        // Alternate scroll is on in a fresh terminal, and only the alternate screen shows it.
+        ("\x1b[?1049h", &[("wheel", b"\x1b[A")]),
+        ("\x1b[?1049h\x1b[?1007l", &[]),
+        (
+            "\x1b[?1000h\x1b[?1006h",
+            &[("click", b"\x1b[<0;1;1M"), ("wheel", b"\x1b[<64;1;1M")],
+        ),
+        ("\x1b[?1004h", &[("focus", b"\x1b[I")]),
+        ("\x1b[?2004h", &[BRACKETED_PASTE, BRACKETED_PASTE_RAW]),
+        ("\x1b[20h", &[("enter", b"\r\n")]),
+        ("\x1b[>4;2m", &[("ctrl+1", b"\x1b[27;5;49~")]),
+    ];
+    for (program, changes) in alone {
+        assert_sends(terminal(10, 2), program, changes);
+    }
+
+    let together = "\x1b[?1h\x1b=\x1b[?1049h\x1b[?1007h\x1b[?1000h\x1b[?1006h\x1b[?1004h\x1b[?2004h\x1b[20h\x1b[>4;2m";
+    let reports: [Expect; 6] = [
+        ("enter", b"\r\n"),
+        BRACKETED_PASTE,
+        BRACKETED_PASTE_RAW,
+        ("focus", b"\x1b[I"),
+        ("click", b"\x1b[<0;1;1M"),
+        ("wheel", b"\x1b[<64;1;1M"),
+    ];
+    let mut changes = reports.to_vec();
+    changes.extend([
+        ("up", &b"\x1bOA"[..]),
+        ("keypad 5", b"\x1bOu"),
+        ("ctrl+1", b"\x1b[27;5;49~"),
+    ]);
+    assert_sends(terminal(10, 2), together, &changes);
+    // A kitty flag takes the keys from DECCKM, the keypad mode and modifyOtherKeys.
+    let mut changes = reports.to_vec();
+    changes.extend([("escape", &b"\x1b[27u"[..]), ("ctrl+1", b"\x1b[49;5u")]);
+    assert_sends(terminal(10, 2), &format!("{together}\x1b[>1u"), &changes);
+}
+
+#[test]
+fn input_modes_carry_the_kitty_flags_in_force() {
+    // Flags pushed on the alternate screen are that screen's own.
+    let pushed = "\x1b[?1049h\x1b[>1u";
+    let alternate: [Expect; 3] = [
+        ("escape", b"\x1b[27u"),
+        ("ctrl+1", b"\x1b[49;5u"),
+        ("wheel", b"\x1b[A"),
+    ];
+    assert_sends(terminal(10, 2), pushed, &alternate);
+    assert_sends(terminal(10, 2), &format!("{pushed}\x1b[?1049l"), &[]);
+
+    // With the feature off a push changes nothing.
+    let mut config = Config::new(Size::new(10, 2));
+    config.features.kitty_keyboard = false;
+    assert_sends(Terminal::new(config), "\x1b[>1u", &[]);
 }

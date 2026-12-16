@@ -6,6 +6,7 @@ mod key;
 mod keymap;
 mod kitty;
 mod legacy;
+mod modes;
 mod modify_other_keys;
 mod mouse;
 mod mouse_report;
@@ -13,6 +14,7 @@ mod paste;
 mod seq;
 
 pub use key::{Key, KeyEvent, KeyKind, Modifiers, NamedKey};
+pub use modes::InputModes;
 pub use mouse::{MouseButton, MouseEvent, MouseKind};
 
 use crate::grid::ScreenKind;

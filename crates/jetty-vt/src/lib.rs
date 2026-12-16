@@ -34,7 +34,9 @@ pub use grid::{
     Attrs, Blink, Cell, CellKind, Color, DamageReport, Grid, History, LinkId, MarkKinds, Point,
     Position, Row, ScreenKind, Style, StyleId, Styles, Underline,
 };
-pub use input::{Key, KeyEvent, KeyKind, Modifiers, MouseButton, MouseEvent, MouseKind, NamedKey};
+pub use input::{
+    InputModes, Key, KeyEvent, KeyKind, Modifiers, MouseButton, MouseEvent, MouseKind, NamedKey,
+};
 pub use query::{
     CaseMode, Direction, LineText, LinkAt, PatternKind, QueryError, RangeStep, Search, SearchError,
     SearchFrom, SearchStep, Span, SpanKind, TextProgress, TextRange, TextShape,
