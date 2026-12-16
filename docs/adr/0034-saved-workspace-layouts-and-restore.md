@@ -52,15 +52,15 @@ gone (Zellij holds commands behind "Press ENTER to run"; tmux-resurrect runs onl
   stays in place as well until the write replaces it, so a write that fails loses nothing.
 - **When it is saved.** The router marks the layouts changed on every message it handles and on a folder it observes
   changing. At most once per second after a change, or in the same router turn when a terminal is started or taken over
-  or could not start (a launched command that fails right after starting counts), or a held command is run or dismissed,
-  it builds the layouts from the model and, if anything besides terminal titles differs from the last save, sends them
-  to the existing `jetty-persist` thread, which coalesces to the newest and writes. Saved at once, a terminal made just
-  before a crash is taken over in its place, not in "Recovered", a command already answered is not offered again, and
-  the session of a terminal that could not start is not recorded a second time; all are rare next to the drags and
-  resizes the delay exists for. Bound: the persist thread writes that save after the turn, so a `SIGKILL` before the
-  write still loses it; a panic waits for it (bounded). A program retitling itself many times a second never rewrites
-  the file; its title rides along with the next real change. Nothing is saved on a PTY read loop or the render path, and
-  the router never touches the disk.
+  or could not start (a reopened terminal whose launched command fails right after starting counts), or a held command
+  is run or dismissed, it builds the layouts from the model and, if anything besides terminal titles differs from the
+  last save, sends them to the existing `jetty-persist` thread, which coalesces to the newest and writes. Saved at once,
+  a terminal made just before a crash is taken over in its place, not in "Recovered", a command already answered is not
+  offered again, and the session of a terminal that could not start is not recorded a second time; all are rare next to
+  the drags and resizes the delay exists for. Bound: the persist thread writes that save after the turn, so a `SIGKILL`
+  before the write still loses it; a panic waits for it (bounded). A program retitling itself many times a second never
+  rewrites the file; its title rides along with the next real change. Nothing is saved on a PTY read loop or the render
+  path, and the router never touches the disk.
 - **Restore.** On start, the server restores whatever the file holds. The file holds workspaces only when the last
   server ended without Quit and End Everything and with workspaces open: a crash, `SIGKILL`, a reboot, a logout or a
   restart for an upgrade. Each workspace comes back **detached**, the most recently used last, so a plain `jetty`
@@ -73,10 +73,10 @@ gone (Zellij holds commands behind "Press ENTER to run"; tmux-resurrect runs onl
   it again. Cost: a login before a drive is mounted loses those terminals' places in the layout, though not their
   sessions (the newest 50).
 - **A reopen that cannot start** puts its record back in Recently closed as it was, in its old place (#647). Its start
-  fails when a restored terminal's would, and also when the profile's command it launches exits with a failure within
-  `Intervals::quick_exit` (2 s) of starting, the rule that tells the window the command failed right after starting: a
-  launched command runs through a login shell, so a missing program is known only from that exit. A shell that started
-  is known at once, whatever it does next.
+  fails when a restored terminal's would, except that a launched command tries no fallback shell, and also when the
+  profile's command it launches exits with a failure within `Intervals::quick_exit` (2 s) of starting, the rule that
+  tells the window the command failed right after starting: a launched command runs through a login shell, so a missing
+  program is known only from that exit. A shell that started is known at once, whatever it does next.
 - **Nothing runs on its own.** A terminal that ran something other than a plain shell holds one command: a command
   still held from before; else the agent's resume command from its adapter (the optional `AgentAdapter::resume_command`,
   reached through `AgentService::resume_command`; Claude Code: `claude --resume=<id>`, only for a safe id); else the trusted command its shell was running; else the command it was launched

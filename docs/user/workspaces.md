@@ -81,8 +81,9 @@ A split (Split Right, Split Down, their shortcuts) opens a shell in the same pla
 - **A terminal ends only** when its program exits, when you close it, when you end its workspace, with **File →
   Quit and End Everything**, or when the Jetty server stops (see [After a crash, a reboot or an
   upgrade](#after-a-crash-a-reboot-or-an-upgrade)). Closing it, ending its workspace and Quit and End Everything put
-  its session in Recently Closed. A new terminal whose program could not start is never listed; an entry you reopen
-  that cannot start, because its folder is missing for example, stays in Recently Closed, unchanged. So does one whose
+  its session in Recently Closed. A new tab whose shell cannot start is never listed, but one whose
+  profile's command is missing is: the command runs through a shell, so its failure is an exit. An entry you reopen that
+  cannot start, because its folder is missing for example, stays in Recently Closed, unchanged. So does one whose
   profile's command fails within 2 seconds of starting.
 
 ## After a crash, a reboot or an upgrade
@@ -106,7 +107,9 @@ scrollback.
   terminal's folder. They wait in the switcher and the [Overview](notifications-and-tray.md#the-overview) like any
   detached workspace, and running `jetty` opens the one you used last. A terminal whose folder is missing (a network
   drive not mounted yet), or whose shell cannot start, goes to Recently Closed instead, with its command and agent
-  session: reopen it there once the folder is back.
+  session: reopen it there once the folder is back. With a network drive missing at login, those tabs leave their
+  workspaces and wait in Recently Closed, each with its folder, command and agent session (the newest 50 entries are
+  kept); reopen them once the drive is back.
 - **Nothing runs again on its own.** A terminal that was running a command, or an agent, comes back as a shell holding
   that command: for Claude Code with a known session, the command that resumes it (`claude --resume=…`); otherwise the
   command its shell was running, or the command it was started with. When a window shows the terminal and no program
