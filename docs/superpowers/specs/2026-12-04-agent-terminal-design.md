@@ -306,8 +306,8 @@ how to run it: `docs/rules/process/releasing.md`.
 - **Borders on controls, no lines between areas.** Controls have a 1-point border: tabs, framed buttons, the workspace
   picker, the `+`/`▾` control, text fields, segmented controls, drop-downs and the selected settings category. Areas (the menu
   bar, tab bar, panes and dialog regions) are separated by fills and space, not rules, accent bars or stripes. The lines
-  kept between areas are the ones that carry meaning: the drop outline of a dragged tab, split separators (the resize
-  handles) and the activity panel's edge. With more than one pane shown, the panes without the keyboard are dimmed slightly toward the
+  kept between areas are the ones that carry meaning: the drop outline of a dragged tab, and the handles that resize:
+  split separators, the scratch terminal's bottom edge and the activity panel's edge. With more than one pane shown, the panes without the keyboard are dimmed slightly toward the
   background (`[panes] unfocused_dim`, default 0.2) and their cursor is a hollow box; there is no focus border.
 - **Tabs are bordered pills.** Every tab has a border at rest, hovered and selected, quiet at rest and stronger at each
   state, strongest on the selected tab. The status marker is on the left, the × is always shown, and a repo shows as a
@@ -319,7 +319,8 @@ how to run it: `docs/rules/process/releasing.md`.
 - **One bar shade.** The tab bar, the settings pane and the Overview sheet share one fill, which follows the
   scheme's polarity: lighter than the terminal on a dark scheme, clearly darker on a light one. The menu bar and
   dialogs are raised from the terminal (lighter) on dark and mid-light schemes, and fold slightly darker than it on
-  near-white ones; cards stay raised from the shade.
+  near-white ones; cards stay raised from the shade. On mid tones (no bundled scheme) the shade, the menu bar and
+  dialogs may land on the other side of the terminal, so that text reads (ADR-0058).
 - **The workspace picker** (switcher and single window mode) is a raised, bordered button as tall as a tab: the
   strongest fill on the bar, lighter than the selected tab and lighter again hovered or open, on dark and light schemes
   alike (it folds with the selected tab on those few mid tones); squarer corners, the workspace's name in semibold, and
@@ -332,7 +333,9 @@ how to run it: `docs/rules/process/releasing.md`.
   lists the profiles. Only the half under the pointer takes the hovered fill.
 - **Colours come from the colour scheme** (`ChromeColors`, derived from the terminal's palette). Each fill and edge is a
   signed step in perceived lightness (OKLCH) from the surface it sits on, so steps look alike on dark and light schemes,
-  and chrome text keeps a WCAG contrast of at least 4.5 against its fills.
+  and chrome text keeps a WCAG contrast of at least 4.5 against its fills, except text faded because it is inactive.
+  A few colours keep a fixed hue, such as status words, warnings, errors, links and highlighted rows; ADR-0058 lists
+  them.
 - **Nothing shifts on a state change.** Every tab reserves its status marker's slot and shows its ×, so hover changes colour and not layout, and an
   Overview row does not move while its status stays the same. Nor does anything move on a key press: a settings field
   keeps the space for its error message, and a shortcut row the space for its question, whether one shows or not, and a
