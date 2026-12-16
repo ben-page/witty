@@ -179,10 +179,10 @@ impl SavedTerminal {
             .filter(|c| usable(c))
     }
 
-    /// The Recently closed record, under `id` and closed at `now`, of this terminal when a restore could not start it.
-    /// Its command is the one [`held_command`](Self::held_command) picks, with two exceptions: never an agent's resume
-    /// command (the record keeps the agent's session itself), and no launch command with a profile (the profile starts
-    /// it again).
+    /// The Recently closed record, under `id` and closed at `now`, of this terminal when a restore could not start it
+    /// or take it over. Its command is the one [`held_command`](Self::held_command) picks, with two exceptions: never
+    /// an agent's resume command (the record keeps the agent's session itself), and no launch command with a profile
+    /// (the profile starts it again).
     pub(crate) fn closed_record(self, id: SessionId, now: UnixSeconds) -> SessionRecord {
         let last_command = self
             .still_held()

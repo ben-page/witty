@@ -52,11 +52,11 @@ gone (Zellij holds commands behind "Press ENTER to run"; tmux-resurrect runs onl
   stays in place as well until the write replaces it, so a write that fails loses nothing.
 - **When it is saved.** The router marks the layouts changed on every message it handles and on a folder it observes
   changing. At most once per second after a change, or in the same router turn when a terminal is started or taken over
-  or could not start (a reopened terminal whose launched command fails right after starting counts), or a held command
+  or could not be (a reopened terminal whose launched command fails right after starting counts), or a held command
   is run or dismissed, it builds the layouts from the model and, if anything besides terminal titles differs from the
   last save, sends them to the existing `jetty-persist` thread, which coalesces to the newest and writes. Saved at once,
   a terminal made just before a crash is taken over in its place, not in "Recovered", a command already answered is not
-  offered again, and the session of a terminal that could not start is not recorded a second time; all are rare next to
+  offered again, and the session of a terminal that did not come back is not recorded a second time; all are rare next to
   the drags and resizes the delay exists for. Bound: the persist thread writes that save after the turn, so a `SIGKILL`
   before the write still loses it; a panic waits for it (bounded). A program retitling itself many times a second never
   rewrites the file; its title rides along with the next real change. Nothing is saved on a PTY read loop or the render
@@ -71,7 +71,9 @@ gone (Zellij holds commands behind "Press ENTER to run"; tmux-resurrect runs onl
   Recently closed (#647): its folder, title, profile and agent session, and the command it would have held. An agent's
   resume command is not recorded, since the agent session is, nor a profile's launch command, since the profile starts
   it again. Cost: a login before a drive is mounted loses those terminals' places in the layout, though not their
-  sessions (the newest 50).
+  sessions (the newest 50). A program a crashed server left running that cannot be taken over (ADR-0037) is closed in the
+  keeper, and its terminal's session goes to Recently closed in the same way. One the saved layouts do not name has no
+  saved session: it is recorded as one that exited.
 - **A reopen that cannot start** puts its record back in Recently closed as it was, in its old place (#647). Its start
   fails when a restored terminal's would, except that a launched command tries no fallback shell, and also when the
   profile's command it launches exits with a failure within `Intervals::quick_exit` (2 s) of starting, the rule that
@@ -150,8 +152,9 @@ gone (Zellij holds commands behind "Press ENTER to run"; tmux-resurrect runs onl
 - 2026-12-15 (#647). Decision, "When it is saved", replaced: "or in the same router turn when a terminal is started or
   taken over or a held command is run or dismissed, it builds" and "is taken over in its place, not in "Recovered", and
   a command already answered is not offered again; both are rare next to". "Restore", added: the sentences on a terminal
-  for which no shell can be started. Why: such a terminal's session was lost, and the layouts named it until some later
-  change, so a server that crashed soon after each start would have recorded it again every time.
+  for which no shell can be started, and on one that cannot be taken over. Why: the first one's session was lost and the
+  second's kept without its command and agent session; and the layouts named either until some later change, so a server
+  that crashed soon after each start would have recorded it again every time.
 - 2026-12-14 (#444). Decision, "When it is saved", replaced: "At most once per second after a change it builds the
   layouts from the model and, if anything besides terminal titles differs from the last save, sends them to the
   existing `jetty-persist` thread, which coalesces to the newest and writes." Why: a tab made, or a held command

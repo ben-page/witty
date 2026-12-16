@@ -55,8 +55,8 @@ impl LayoutSaver {
         }
     }
 
-    /// A terminal was started or taken over, or could not start, or a held command was taken, at `now`: the save is due
-    /// at once, even if a later deadline was pending, so the turn's save writes it. Nothing while frozen.
+    /// A terminal was started or taken over, or could not be, or a held command was taken, at `now`: the save is due at
+    /// once, even if a later deadline was pending, so the turn's save writes it. Nothing while frozen.
     pub(crate) fn changed_now(&mut self, now: Instant) {
         if !self.frozen {
             self.due = Some(self.due.map_or(now, |d| d.min(now)));

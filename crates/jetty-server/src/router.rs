@@ -427,7 +427,8 @@ impl Router {
 
     /// Executes effects in order; effects produced while doing so are appended. A start that fails drops its
     /// terminal; one reopened from Recently closed or restored puts its session back there
-    /// ([`Model::drop_unstarted`]). Views are sent once at the end.
+    /// ([`Model::drop_unstarted`]). A take-over that fails does the same for a terminal the saved layouts name, and
+    /// records any other as one that exited ([`Model::failed_at_start`]). Views are sent once at the end.
     fn apply(&mut self, fx: Vec<Effect>) {
         self.overview.mark_stale();
         let mut queue: VecDeque<Effect> = fx.into();
@@ -472,6 +473,7 @@ impl Router {
                     self.track_status(id);
                     match self.adopt(id) {
                         Ok(()) => {
+                            self.model.start_known(id);
                             // As for a terminal started.
                             self.layouts.changed_now(self.now.at);
                             self.locate_terminal(id);
@@ -485,7 +487,9 @@ impl Router {
                                 error = %e,
                                 "could not take over a terminal; closed it in the keeper"
                             );
-                            queue.extend(self.model.terminal_exited(id, self.now.unix));
+                            // Saved in this turn, as for a start that failed (`Router::drop_unstarted`).
+                            self.layouts.changed_now(self.now.at);
+                            queue.extend(self.model.failed_at_start(id, self.now.unix));
                         }
                     }
                 }

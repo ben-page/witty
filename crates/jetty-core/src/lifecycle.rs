@@ -64,7 +64,8 @@ pub enum Effect {
         launch: Launch,
     },
     /// Take over terminal `id`, whose program a server that crashed left running (ADR-0037): its screen starts
-    /// blank and nothing is typed into it.
+    /// blank and nothing is typed into it. The adapter answers [`Model::start_known`], or closes the program and
+    /// answers [`Model::failed_at_start`].
     AdoptTerminal {
         /// The terminal, under the id it had.
         id: TerminalId,
@@ -115,12 +116,12 @@ pub enum Effect {
 /// 6. A repo has at most one workspace.
 /// 7. A workspace holds at most [`MAX_WORKSPACE_TERMINALS`](crate::MAX_WORKSPACE_TERMINALS) terminals.
 ///
-/// A terminal reopened from Recently closed, or started again by a restore, keeps the session it came from until the
-/// adapter says how its start went. [`start_known`](Self::start_known) forgets that session;
-/// [`drop_unstarted`](Self::drop_unstarted) and [`failed_at_start`](Self::failed_at_start) put it in Recently closed.
-/// So does the end of a workspace that ran out of tabs, for its scratch terminal. A terminal that is closed, exits or is
-/// ended by [`quit_all`](Self::quit_all) before its start is known is recorded as it is then, and the session it came
-/// from is forgotten.
+/// A terminal reopened from Recently closed, or brought back by a restore from what was saved about it (started again,
+/// or taken over), keeps the session it came from until the adapter says how its start or take-over went.
+/// [`start_known`](Self::start_known) forgets that session; [`drop_unstarted`](Self::drop_unstarted) and
+/// [`failed_at_start`](Self::failed_at_start) put it in Recently closed. So does the end of a workspace that ran out of
+/// tabs, for its scratch terminal. A terminal that is closed, exits or is ended by [`quit_all`](Self::quit_all) before
+/// its start is known is recorded as it is then, and the session it came from is forgotten.
 #[derive(Debug)]
 pub struct Model {
     ids: IdGen,

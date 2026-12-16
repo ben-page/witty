@@ -77,12 +77,12 @@ pub struct TerminalInfo {
     pub detected: Option<AgentInfo>,
     /// How much the terminal's activity should draw attention.
     pub attention: Attention,
-    /// The closed or saved session it was started from, until its start is known (`Model::start_known`): a failed
-    /// start puts it back. `None` for any other terminal.
+    /// The closed or saved session it was started from, or is taken over with, until its start is known
+    /// (`Model::start_known`): a failed start or take-over puts it back. `None` for any other terminal.
     pub(crate) origin: Option<Box<Origin>>,
 }
 
-/// The session a terminal was started from, which goes back to Recently closed if the start fails.
+/// The session a terminal was started from, or is taken over with, which goes back to Recently closed if that fails.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Origin {
     /// A record taken from Recently closed.

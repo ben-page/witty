@@ -90,7 +90,8 @@ impl Router {
     /// Takes over terminal `id`, whose program a crashed server left with the
     /// keeper (ADR-0037, fallback step 3): its screen starts blank, its
     /// program is asked to redraw, and nothing is typed into it. If it cannot
-    /// be taken over it is closed in the keeper (see `Terminals::adopt`).
+    /// be taken over it is closed in the keeper (see `Terminals::adopt`), and
+    /// the caller ends it in the model.
     pub(super) fn adopt(&mut self, id: TerminalId) -> Result<(), PtyError> {
         self.terminals.adopt(id)
     }

@@ -1,6 +1,7 @@
-//! What becomes of a terminal's start. A terminal reopened from Recently closed, or started again by a restore, carries
-//! the session it came from ([`Origin`]) until its start is known; a start that failed puts that session in Recently
-//! closed.
+//! What becomes of a terminal's start. A terminal reopened from Recently closed, or brought back by a restore from what
+//! was saved about it (started again, or its program taken over), carries the session it came from ([`Origin`]) until
+//! its start is known; a start that failed puts that session in Recently closed. For a terminal taken over, the
+//! take-over is its start.
 
 use super::{Effect, Model, push_unique};
 use crate::ids::TerminalId;
@@ -8,8 +9,8 @@ use crate::model::Origin;
 use crate::time::UnixSeconds;
 
 impl Model {
-    /// Terminal `t` started: the session it was reopened or restored from is forgotten, so nothing puts it back any
-    /// more. Unknown `t`: nothing.
+    /// Terminal `t` started, or was taken over: the session it was reopened or restored from is forgotten, so nothing
+    /// puts it back any more. Unknown `t`: nothing.
     pub fn start_known(&mut self, t: TerminalId) {
         checked!(self, {
             if let Some(info) = self.terminals.get_mut(&t) {
@@ -21,7 +22,8 @@ impl Model {
     /// Whether terminal `t` may start only in its folder: true while it carries the session it was reopened or restored
     /// from. A command or an agent's session belongs to the folder it ran in; started elsewhere, the terminal would run
     /// it there and use up the session. When the folder is missing the start fails instead, and the session goes to
-    /// Recently closed ([`drop_unstarted`](Self::drop_unstarted)). Any other terminal, and an unknown one: false.
+    /// Recently closed ([`drop_unstarted`](Self::drop_unstarted)). Any other terminal, and an unknown one: false. Asked
+    /// only for a program about to start: one to take over runs already.
     #[must_use]
     pub fn must_start_in_its_folder(&self, t: TerminalId) -> bool {
         self.goes_back_if_it_fails(t)
@@ -60,9 +62,10 @@ impl Model {
         })
     }
 
-    /// The program of terminal `t` started and failed at once. If `t` was reopened or restored and its start is not
-    /// known, its session goes back as in [`drop_unstarted`](Self::drop_unstarted), in place of a record of the
-    /// failed program; else this is [`terminal_exited`](Self::terminal_exited).
+    /// The program of terminal `t` started and failed at once, or could not be taken over and was let go. If `t` was
+    /// reopened or restored and its start is not known, its session goes back as in
+    /// [`drop_unstarted`](Self::drop_unstarted), in place of a record of the failed program; else (one taken over that
+    /// no saved terminal names, say) this is [`terminal_exited`](Self::terminal_exited).
     pub fn failed_at_start(&mut self, t: TerminalId, now_unix: UnixSeconds) -> Vec<Effect> {
         checked!(self, {
             if self.goes_back_if_it_fails(t) {

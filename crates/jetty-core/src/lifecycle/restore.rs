@@ -392,11 +392,11 @@ impl Model {
     }
 
     /// Saved terminal `t`: the terminal taken over under its id, if it is adopted and no leaf took it yet; else a
-    /// fresh shell, its command held, which goes to Recently closed as saved if its start fails
-    /// ([`Model::drop_unstarted`]).
+    /// fresh shell, its command held. Either goes to Recently closed as saved if its take-over or start fails
+    /// ([`Model::failed_at_start`], [`Model::drop_unstarted`]).
     fn restore_terminal(&mut self, t: SavedTerminal, r: &mut Restoring<'_>) -> TerminalId {
         if let Some(id) = t.id.filter(|id| r.adopting.remove(id)) {
-            self.adopt_terminal(id, t, &mut r.fx);
+            self.adopt_terminal(id, Some(t), &mut r.fx);
             return id;
         }
         // An ended terminal keeps its saved id if issuable and not live (else it is a fresh shell as below: ending
@@ -478,12 +478,20 @@ impl Model {
         }
     }
 
-    /// Terminal `id`, taken over: what `t` saved about it. Its program still runs, so it holds only a command
-    /// still held from before ([`SavedTerminal::still_held`]): never a resume, running or launch command.
-    fn adopt_terminal(&mut self, id: TerminalId, t: SavedTerminal, fx: &mut Vec<Effect>) {
-        let (_, held) = self.insert_saved(id, t);
+    /// Terminal `id`, to take over: what `saved` says about it, if a leaf names it. Its program still runs, so it holds
+    /// only a command still held from before ([`SavedTerminal::still_held`]): never a resume, running or launch
+    /// command. It keeps `saved` whole until the take-over is known, as a fresh shell does until its start is.
+    fn adopt_terminal(
+        &mut self,
+        id: TerminalId,
+        saved: Option<SavedTerminal>,
+        fx: &mut Vec<Effect>,
+    ) {
+        let origin = saved.clone().map(|t| Box::new(Origin::Saved(t)));
+        let (_, held) = self.insert_saved(id, saved.unwrap_or_default());
         if let Some(info) = self.terminals.get_mut(&id) {
             info.held = held;
+            info.origin = origin;
         }
         fx.push(Effect::AdoptTerminal { id });
     }
@@ -557,7 +565,7 @@ impl Model {
 
     /// Terminal `id`, taken over with nothing saved about it, in a new last tab of `ws`.
     fn recover_into(&mut self, ws: WorkspaceId, id: TerminalId, fx: &mut Vec<Effect>) {
-        self.adopt_terminal(id, SavedTerminal::default(), fx);
+        self.adopt_terminal(id, None, fx);
         let tab = Tab {
             id: self.ids.next(),
             layout: Layout::Leaf(id),

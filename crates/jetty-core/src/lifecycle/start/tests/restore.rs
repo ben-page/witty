@@ -1,4 +1,4 @@
-//! Restored terminals whose start fails.
+//! Restored terminals whose start, or take-over, fails.
 
 use super::*;
 use crate::lifecycle::Taken;
@@ -239,8 +239,89 @@ fn failed_terminals_of_a_restore_are_listed_most_recently_used_first() {
     assert_eq!(count(&last, &Effect::ServerMayExit), 1);
 }
 
+/// A model that restored `workspaces`, taking over terminal 70.
+fn taking_over(workspaces: Vec<SavedWorkspace>) -> (Model, TerminalId, Vec<Effect>) {
+    let t = TerminalId::from(70);
+    let mut m = Model::new(Vec::new());
+    let saved = SavedLayout { workspaces };
+    let fx = m.restore(saved, &[t], &|_, _| None, UnixSeconds(50));
+    assert_eq!(count(&fx, &Effect::AdoptTerminal { id: t }), 1);
+    (m, t, fx)
+}
+
+/// [`whole`], saved as terminal 70.
+fn whole_70(title: &str) -> SavedTerminal {
+    SavedTerminal {
+        id: Some(TerminalId::from(70)),
+        ..whole(title)
+    }
+}
+
 #[test]
-fn only_a_restored_terminal_that_is_started_again_has_a_session_to_put_back() {
+fn a_saved_terminal_that_cannot_be_taken_over_is_recorded_whole_and_once() {
+    let (mut m, t, _) = taking_over(vec![saved_workspace("api", vec![whole_70("build")])]);
+    let fx = m.failed_at_start(t, NOW);
+    let [rec] = m.recently_closed() else {
+        panic!("one record: {:?}", m.recently_closed());
+    };
+    assert_eq!(*rec, whole_record(rec, "build", NOW));
+    assert_eq!(count(&fx, &Effect::PersistRecentlyClosed), 1);
+    assert_eq!(count(&fx, &Effect::KillTerminal(t)), 0);
+    assert_eq!(count(&fx, &Effect::ServerMayExit), 1);
+    assert_eq!(m.workspaces().count(), 0);
+    assert_eq!(m.failed_at_start(t, NOW), []);
+    assert_eq!(m.recently_closed().len(), 1);
+}
+
+#[test]
+fn a_recovered_terminal_that_cannot_be_taken_over_is_recorded_as_one_that_exited() {
+    let ((mut failed, t, _), (mut exited, ..)) = (taking_over(vec![]), taking_over(vec![]));
+    assert!(!failed.goes_back_if_it_fails(t), "no leaf named it");
+    assert_eq!(
+        failed.failed_at_start(t, NOW),
+        exited.terminal_exited(t, NOW)
+    );
+    assert_eq!(failed.recently_closed(), exited.recently_closed());
+    assert_eq!(failed.recently_closed().len(), 1);
+}
+
+#[test]
+fn a_terminal_taken_over_is_recorded_as_it_is_when_it_closes() {
+    let (mut m, t, _) = taking_over(vec![saved_workspace("api", vec![whole_70("build")])]);
+    m.start_known(t);
+    assert!(!m.goes_back_if_it_fails(t));
+    m.set_title(t, "as it is now".into());
+    m.close_terminal(t, NOW);
+    let [rec] = m.recently_closed() else {
+        panic!("one record: {:?}", m.recently_closed());
+    };
+    assert_eq!(rec.title, "as it is now");
+    assert_eq!(rec.last_command, None, "the saved command is not put back");
+}
+
+#[test]
+fn a_scratch_to_take_over_is_recorded_whole_when_its_last_tab_cannot_start() {
+    let ws = SavedWorkspace {
+        scratch: Some(whole_70("scratch")),
+        ..saved_workspace("api", vec![titled("tab")])
+    };
+    let (mut m, scratch, fx) = taking_over(vec![ws]);
+    let fx = m.drop_unstarted(spawned(&fx), NOW);
+    assert_eq!(
+        count(&fx, &Effect::KillTerminal(scratch)),
+        1,
+        "its program runs"
+    );
+    assert_eq!(m.failed_at_start(scratch, NOW), []);
+    let [rec, tab] = m.recently_closed() else {
+        panic!("two records: {:?}", m.recently_closed());
+    };
+    assert_eq!(*rec, whole_record(rec, "scratch", NOW));
+    assert_eq!(tab.title, "tab");
+}
+
+#[test]
+fn a_restored_terminal_has_a_session_to_put_back_until_it_started() {
     let leaf = |id: u64, title: &str| SavedTerminal {
         id: Some(TerminalId::from(id)),
         ..titled(title)
@@ -252,16 +333,20 @@ fn only_a_restored_terminal_that_is_started_again_has_a_session_to_put_back() {
         )],
     };
     let mut m = Model::new(Vec::new());
-    let adopted = TerminalId::from(70);
+    let (adopted, unsaved) = (TerminalId::from(70), TerminalId::from(90));
     // Reserving: the fresh shells get new ids, and their sessions go back all the same.
-    let fx = m.restore_reserving(saved, &[adopted], &|_, _| None, UnixSeconds(50));
+    let fx = m.restore_reserving(saved, &[adopted, unsaved], &|_, _| None, UnixSeconds(50));
     let fresh = spawned(&fx);
     assert_ne!(fresh, TerminalId::from(71));
-    assert!(m.must_start_in_its_folder(fresh));
-    assert!(!m.must_start_in_its_folder(adopted), "it runs already");
-    m.drop_unstarted(adopted, NOW);
-    assert_eq!(m.recently_closed(), []);
+    assert!(m.goes_back_if_it_fails(adopted));
+    assert!(m.goes_back_if_it_fails(fresh));
+    assert!(!m.goes_back_if_it_fails(unsaved), "no leaf named it");
+    m.failed_at_start(adopted, NOW);
     m.drop_unstarted(fresh, NOW);
-    assert_eq!(m.recently_closed().len(), 1);
-    assert_eq!(m.recently_closed()[0].title, "fresh");
+    let titles: Vec<&str> = m
+        .recently_closed()
+        .iter()
+        .map(|r| r.title.as_str())
+        .collect();
+    assert_eq!(titles, ["fresh", "taken over"]);
 }

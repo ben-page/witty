@@ -82,14 +82,15 @@ impl Router {
         }
     }
 
-    /// Restores the layouts loaded at start, once, taking over the terminals the keeper handed over: each in the
-    /// place its id has in the layouts, the rest in a workspace named "Recovered" (`Model::restore_taken`). A saved
-    /// terminal the keeper reported ended during the restart (#439) is recorded as closed, as a live exit is, and its
-    /// command is not offered again; each such code is logged, even for an id no saved layout names (nothing to
-    /// record it against). With nothing saved and nothing taken over it still runs when the keeper's list was not
-    /// whole, to leave the ids of late orphans free. If the restore panics, the saved layouts are cleared and every one
-    /// taken over goes to "Recovered" ([`recover_orphans`](Self::recover_orphans)), and those ended are not recorded.
-    /// Any the model did not take are closed in the keeper.
+    /// Restores the layouts loaded at start, once, taking over the terminals the keeper handed over: each in the place
+    /// its id has in the layouts, the rest in a workspace named "Recovered" (`Model::restore_taken`). A saved terminal
+    /// the keeper reported ended during the restart (#439) is recorded as closed, as a live exit is, and its command is
+    /// not offered again; each such code is logged, even for an id no saved layout names (nothing to record it
+    /// against). One that cannot be taken over is closed in the keeper, and its saved session goes to Recently closed
+    /// whole (`Model::failed_at_start`). With nothing saved and nothing taken over it still runs when the keeper's list
+    /// was not whole, to leave the ids of late orphans free. If the restore panics, the saved layouts are cleared and
+    /// every one taken over goes to "Recovered" ([`recover_orphans`](Self::recover_orphans)), and those ended are not
+    /// recorded. Any the model did not take are closed in the keeper.
     pub(super) fn restore_layouts(&mut self) {
         let Some(saved) = self.to_restore.take() else {
             return;

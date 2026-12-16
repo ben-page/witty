@@ -23,6 +23,7 @@ use crate::{QueueBudget, ServerConfig};
 mod missing_folder;
 mod quick_exit;
 mod restore;
+mod take_over;
 
 /// The folder whose terminals [`NeverStarts`] refuses.
 const GONE: &str = "/gone";
