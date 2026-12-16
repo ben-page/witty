@@ -1,6 +1,6 @@
 # 0038. Platform capabilities are cfg-selected modules, and the gate checks Windows and macOS builds
 
-- Status: Accepted (2026-12-11); revised 2026-12-13 (#448); revised 2026-12-13 (#477); revised 2026-12-13 (#475); revised 2026-12-14 (#525); revised 2026-12-15 (#611); revised 2026-12-15 (#656)
+- Status: Accepted (2026-12-11); revised 2026-12-13 (#448); revised 2026-12-13 (#477); revised 2026-12-13 (#475); revised 2026-12-14 (#525); revised 2026-12-15 (#611); revised 2026-12-15 (#656); revised 2026-12-16 (#651)
 - Date: 2026-12-11
 - Deciders: owner, Claude session
 - Related: ADR-0021
@@ -110,7 +110,9 @@ supplies the names `src/unix/` supplies, or the callers that use a missing one s
   `socket_path`, `socket_path_in`, `state_dir`, `state_dir_from`.
 - The process: `host_name`, `login_shell`, `lower_thread_priority`, `passwd_home`, `redirect_stdout_stderr`.
 - `/proc` (Linux only; another target answers the same questions its own way): `MAX_GROUP_MEMBERS`, `ProcFs`,
-  `ProcIdentity`, `proc_cwd`, `proc_identity`, `process_name`.
+  `ProcIdentity`, `proc_cwd`, `proc_identity`, `process_name`, `shares_mounts`. A port without `shares_mounts` leaves
+  `TerminalIo::cwd_is_canonical` at its default, `false`, and no context request carries a canonical path. Contexts stay
+  the same, but a dead mount behind a symlink then costs the context host one deadline per folder (ADR-0028).
 - The mount table (Linux only): `MAX_MOUNT_TABLE_BYTES`, `ProcMountTable`, `mount_table` (a port with none returns
   `NoMountTable`; the context host then refuses per path only).
 - Random and time: `random_nonce`, `monotonic_ns`, `next_local_midnight`.
@@ -204,3 +206,10 @@ library crates that depend on `jetty-config` stop compiling for Windows through 
   Why: the windows' file checks need the prober that the context host uses, and `jetty-ui` cannot depend on
   `jetty-context`. The module needs no port: it makes no OS call, and the Windows and macOS clippy lines already build
   it.
+- 2026-12-16 (#651): in Decision, "What a port must supply", the `/proc` names gain `shares_mounts` and what a port
+  without it loses. Replaced:
+
+  > `ProcIdentity`, `proc_cwd`, `proc_identity`, `process_name`.
+
+  Why: the path in `/proc/<pid>/cwd` is written as that process's mounts have it, so it names the same folder here only
+  when the two share a mount namespace.

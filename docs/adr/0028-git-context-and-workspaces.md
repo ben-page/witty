@@ -1,6 +1,6 @@
 # 0028. Git context from the git CLI on a context thread; free-form workspaces placed by repo
 
-- Status: Accepted; superseded in part by 0042 (live config); superseded in part by 0044 (workspace names and repo adoption); revised 2026-12-10 (#370); revised 2026-12-14 (#281, #92); revised 2026-12-14 (#606, #610, #608); revised 2026-12-15 (#656)
+- Status: Accepted; superseded in part by 0042 (live config); superseded in part by 0044 (workspace names and repo adoption); revised 2026-12-10 (#370); revised 2026-12-14 (#281, #92); revised 2026-12-14 (#606, #610, #608); revised 2026-12-15 (#656); revised 2026-12-16 (#651, #95, #96)
 - Date: 2026-12-07
 - Deciders: owner, Claude session
 
@@ -38,6 +38,26 @@ on 2026-12-07.
     128 at `--show-toplevel`, so one call covers every case. A `git init --ref-format=reftable` repo has the
     placeholder `HEAD`, and `--abbrev-ref HEAD` printed the branch on a branch, `HEAD` when detached, and exited 128
     on an unborn branch.
+- **A lookup gets two paths of the folder and answers for the reported one.** The logical path is the folder the shell
+  reports (OSC 7, symlinks kept), else the one the OS gives, else the last one known. The canonical path is the OS's:
+  on Linux the text of `/proc/<pid>/cwd`, which the kernel writes with every symlink followed. The router sends it only
+  when it is this shell's folder as the server would find it: the shell is in the server's mount namespace
+  (`TerminalIo::cwd_is_canonical`) and, when the logical path was reported, the shell itself is in the foreground. The
+  provider uses the two like this:
+  - **The canonical folder is looked at first,** in a call of its own whose result is ignored. If the call hangs, the
+    folder's whole mount is refused ("Filesystem probes have a deadline", below), the logical path, which may lead to
+    the same mount, is not tried, and the context is unknown. So a dead mount behind a symlink is met under its own
+    name and costs one deadline, not one per folder.
+  - **Then the logical path is resolved, and the lookup runs where it leads now.** The cache, the back-off and `git -C`
+    use that resolved path. A path that does not resolve is looked up as given, and nothing is cached for it.
+  - **Two paths equal as text need neither call.** Paths that differ cost two calls per lookup, and a folder with no
+    canonical path costs one.
+
+  So a nested shell's tab shows the repo of the folder it reports, and a symlink pointed elsewhere under a shell that
+  stays is followed. Two limits: while the canonical folder does not answer, the context is unknown even if the
+  reported path leads to a healthy folder; and with no canonical path (a program is in front of a shell that reports, a
+  shell in another mount namespace, a saved folder, a profile's path), a dead mount behind a symlink costs one deadline
+  per folder.
 - **The defensive wrapper (binding; each rule has a test in `jetty-context`).** A broken or slow `git` never affects
   a terminal:
   - **Only `git rev-parse`.** Every call is `git --no-pager -c core.fsmonitor=false -c color.ui=false -C <cwd>
@@ -64,11 +84,13 @@ on 2026-12-07.
     prefix, so a call stuck on `/` leaves a separately mounted `/home` alone. Only a canonical path (absolute, every
     symlink resolved) takes a mount, because the mount is found by comparing strings and the shell reports its folder
     logically (`$PWD`, symlinks kept): with `~/nfs` linked to `/mnt/nfs`, a call stuck on `~/nfs/proj` would refuse
-    `/home` and every healthy repo on it. The canonical paths are the git dir and common dir, which `git rev-parse
-    --path-format=absolute` prints with every symlink resolved, and the files under them: the `HEAD` read, the
-    reftable checks and the poll of watched files (`ContextProvider::watch` names canonical files). The folder checks,
-    the `.git` walk (it climbs folders that may lie on other mounts) and the spawn (on the program as configured)
-    refuse only their paths. Every call, canonical or not, is refused when it lies on a stuck call's mount. The mount
+    `/home` and every healthy repo on it. The canonical paths are the shell's canonical folder (the look at it); the
+    path the reported one resolves to (the folder check); each folder of the `.git` walk, which names it before it looks
+    in it, as the folders may lie on several mounts; and the git dir and common dir, which `git rev-parse
+    --path-format=absolute` prints with every symlink resolved, with the files under them: the `HEAD` read, the reftable
+    checks and the poll of watched files (`ContextProvider::watch` names canonical files). Three calls refuse only their
+    paths: the one that resolves the reported path, the folder check on a path that did not resolve, and the spawn (on
+    the program as configured). Every call, canonical or not, is refused when it lies on a stuck call's mount. The mount
     table is read right after a canonical path's timeout, through the prober under the key `<mount table>` with the
     same deadline (a hung `umount` stalls `/proc/self/mountinfo` too); a read that stalls costs one more deadline,
     once, and while it is stuck or cooling, or when it gives no whole table, a stuck call refuses only its path. When
@@ -104,14 +126,24 @@ on 2026-12-07.
   channel and never waits; answers return as `RouterMsg::Context`. The host drains its queue before resolving and
   resolves each distinct folder once per drain. A provider panic is caught on the thread and the terminal gets no
   context.
-- **Refresh triggers (D3).** (1) A terminal's folder changes: OSC 7, or the `/proc` observation the router already
-  makes every 500 ms for terminals shown in a window. (2) Each prompt (`CommandEvent::Prompt`), coalesced to one
-  resolve per terminal per second, with a trailing resolve for a request inside the second. (3) Every 2 s, while
-  some terminal is in a repo, a `stat` of each distinct watched file: `<git-dir>/HEAD`, plus
-  `<git-dir>/reftable/tables.list` and `<common-dir>/reftable/tables.list` when they exist. A changed mtime, or a file
-  appearing or vanishing, re-resolves every terminal that watches it. A linked reftable worktree keeps its own `HEAD`
-  in its git dir's reftable stack and its `HEAD` file never changes, so watching only the common dir's stack would
-  miss a branch switch there.
+- **A request carries both paths of its folder, and its answer names that folder.** The router does not ask again about
+  the folder it last asked about, and it drops an answer for any other, as the terminal has left that one. So the host
+  owes an answer for the folder last asked about: it sends it even if it equals the last one (a move inside a repo, or
+  away and back). With none owed, it sends only a changed context. While a lookup is unknown, a terminal never answered
+  gets nothing, and its answer stays owed; one last answered for the same place keeps that context, which an owed answer
+  carries; any other is sent the empty context, once. `ContextService::locate` states the rule.
+- **Refresh triggers (D3).** (1) A terminal's folder changes. The router thread looks at it (`follow_folder`) when the
+  terminal starts or is taken over, when its shell reports a new folder (OSC 7), and at each prompt with the shell in
+  front. Only the OS knows that a shell which reports no folder has moved, so the router also looks at such a terminal
+  every 500 ms while a window shows it, every 2 s while none does, and before it is closed, moved or detached. A look
+  reads `/proc/<pid>/cwd` once, then two links more to compare the mount namespaces. For a reported folder with a
+  program in front it reads nothing. It asks only when the folder is not the one last asked about. (2) Each prompt
+  (`CommandEvent::Prompt`) that asks about no new folder: a refresh, coalesced to one resolve per terminal per second,
+  with a trailing resolve for a request inside the second. (3) Every 2 s, while some terminal is in a repo, a `stat` of
+  each distinct watched file: `<git-dir>/HEAD`, plus `<git-dir>/reftable/tables.list` and
+  `<common-dir>/reftable/tables.list` when they exist. A changed mtime, or a file appearing or vanishing, re-resolves
+  every terminal that watches it. A linked reftable worktree keeps its own `HEAD` in its git dir's reftable stack and
+  its `HEAD` file never changes, so watching only the common dir's stack would miss a branch switch there.
 - **A swap when switching to a workspace another window shows (D5).** In switcher mode this window shows the chosen
   workspace and the other window shows the one this window was showing. Nothing is created or closed.
 - **Where a moved or newly placed terminal goes (D6).**
@@ -124,8 +156,9 @@ on 2026-12-07.
 
 - **Auto placement waits for the repo (D7).** With auto workspace per repo on, a new tab or reopened session whose
   folder's repo is not known is created when the lookup answers, or after `PLACEMENT_WAIT` (250 ms) in the current
-  workspace. A folder taken from a terminal whose context is known places at once. A fallback placement never pulls
-  a window back to a workspace it has switched away from. Splits and the scratch terminal are never placed.
+  workspace. A folder taken from a terminal whose context answers the folder it is in now places at once. A fallback
+  placement never pulls a window back to a workspace it has switched away from. Splits and the scratch terminal are
+  never placed.
 - **Client prefs on the wire.** The client keeps `new_terminal` and `[workspaces]` (`window_mode`, `auto_per_repo`)
   and tells the server what it needs with `ClientMsg::SetPrefs(ClientPrefs)`, sent once the handshake completes and
   again when the settings change (ADR-0016 precedent). The server applies placement, adoption, offers and D6
@@ -191,6 +224,22 @@ on 2026-12-07.
 - **Read the mount table on the host thread (#611).** No extra worker call, but `/proc/self/mountinfo` stalls in
   exactly the dead-mount case (a hung `umount` holds the mount namespace's lock), so the read would be unbounded and
   hold every terminal's context. Never right while the table can stall.
+- **Look up the shell's canonical folder, unchecked (#651).** It saves resolving the reported path. But the two can be
+  different folders: a symlink pointed elsewhere under a shell that stays, or a nested shell whose report races with the
+  foreground check. The tab would then show a repo that the reported folder is not in. Right instead if a tab were to
+  show the folder the OS gives, not the one the shell reports.
+- **Use the canonical folder when both paths have one device and inode (#651).** Two `stat`s, and no path to resolve. But
+  a bind mount shares the device and inode of the folder it shows and has other parents, and git finds a repo through
+  the parents: for a bind mount of a repo's subfolder it gave that repo, where `git` run in the mount finds none. Never
+  right while git looks in the parents.
+- **Resolve the reported path one name at a time with `Prober::run_walk` (#651).** It finds the mount with no canonical
+  path from the OS, as a window's link check does (ADR-0036). But it reads every symlink on the way on every lookup, and
+  the owner chose `/proc`. Right instead if the cases with no canonical path turn out to cost visible deadlines, or on a
+  platform whose OS does not give one.
+- **Read `/proc` on the context thread (#651).** It takes a read off the router. But the context thread would need the
+  shell's pid and to know when the shell ends, and the router reads the folder for tab titles anyway. Right instead if
+  the read is seen to wait: it did not on a FUSE mount whose server had stopped answering (checked by hand); NFS is NOT
+  MEASURED.
 - **A stuck call means "not a repository" (#281).** It would clear a correct context because a mount is slow. Never
   right: unknown keeps the last context.
 - **Expire cached folders after a time, or always rediscover (#92).** A time limit is still stale inside its window and
@@ -213,15 +262,13 @@ on 2026-12-07.
 - **No new crate dependency;** `cargo deny` is unaffected by this change.
 - **A folder that is not a repo spawns `git` on every lookup.** A negative-result cache waits for profiles to show the
   need.
-- **Terminals of detached workspaces without OSC 7 keep a stale context** until shown: the `/proc` observation runs
-  only for shown terminals.
 - **New context sources are `ContextProvider` impls** registered at the composition root (`apps/server`); the router
   and UI read only `TerminalContext` and `ContextView`.
 - **The UI never touches git or the filesystem;** it reads context only from `WorkspaceView.terminals` and computes tab
   decorations when a view or the colour scheme arrives, never per frame.
-- **The router locates a terminal after its `SpawnTerminal` effect succeeds and forgets it on `KillTerminal` and
-  `TermExited`.** A new path that starts or ends a terminal outside those effects must do the same, or its context
-  stays empty or its host entry leaks.
+- **The router follows a terminal's folder (`follow_folder`) once its `SpawnTerminal` or `AdoptTerminal` effect
+  succeeds, and forgets it on `KillTerminal` and `TermExited`.** A new path that starts or ends a terminal outside those
+  effects must do the same, or its context stays empty or its host entry leaks.
 
 ## Revisions
 
@@ -333,3 +380,38 @@ on 2026-12-07.
   Why: the windows check files on hover, and a dead mount must not stall them either. `jetty-ui` cannot depend on
   `jetty-context`; both depend on `jetty-platform`, which already owns the mount table. Nothing else changed: the
   rules above are the moved code's.
+
+- 2026-12-16 (#651, #95, #96): in Decision, a lookup gets the shell's canonical folder beside the reported one, and an
+  answer names its folder. Added, replacing no text: the bullets "A lookup gets two paths of the folder and answers for
+  the reported one" and "A request carries both paths of its folder, and its answer names that folder", and the four
+  alternatives marked #651. Replaced, in "Filesystem probes have a deadline":
+
+  > The canonical paths are the git dir and common dir, which `git rev-parse
+  > --path-format=absolute` prints with every symlink resolved, and the files under them: the `HEAD` read, the
+  > reftable checks and the poll of watched files (`ContextProvider::watch` names canonical files). The folder checks,
+  > the `.git` walk (it climbs folders that may lie on other mounts) and the spawn (on the program as configured)
+  > refuse only their paths.
+
+  in "Refresh triggers (D3)":
+
+  > (1) A terminal's folder changes: OSC 7, or the `/proc` observation the router already
+  > makes every 500 ms for terminals shown in a window. (2) Each prompt (`CommandEvent::Prompt`), coalesced to one
+  > resolve per terminal per second, with a trailing resolve for a request inside the second.
+
+  in "Auto placement waits for the repo (D7)":
+
+  > A folder taken from a terminal whose context is known places at once.
+
+  and, in Consequences:
+
+  > - **Terminals of detached workspaces without OSC 7 keep a stale context** until shown: the `/proc` observation runs
+  >   only for shown terminals.
+
+  > - **The router locates a terminal after its `SpawnTerminal` effect succeeds and forgets it on `KillTerminal` and
+  >   `TermExited`.**
+
+  Why: a dead mount that shells reached through a symlink cost one deadline per folder, the cost the #611 entry above
+  names (#651). A terminal keeps its last context until its new folder is answered, so a tab opened right after a `cd`
+  into another repo went to the old repo's workspace, and a late answer could make a workspace adopt a repo its terminal
+  had already left (#95). The text on detached workspaces was no longer true: the router looks at the terminals no
+  window shows every 2 s (#96).

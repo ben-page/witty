@@ -387,8 +387,9 @@ hooks, takes locks or touches the network. Most refreshes read the branch from `
 - **The scratch terminal blocks adoption.** Once a window has opened its scratch terminal, its workspace counts two
   terminals and no longer adopts a repository; and a terminal alone in such a workspace gets no offer either.
 - **A folder on an unresponsive network mount keeps its last context.** Jetty waits at most a second for each check
-  of a folder; one that does not answer is tried again later, with growing pauses. When many such folders hang at
-  once, context pauses for every terminal until one answers.
+  of a folder; one that does not answer is tried again later, with growing pauses, and other folders on that mount are
+  then mostly skipped without a wait. When many such folders hang at once, context pauses for every terminal until one
+  answers.
 - **Folders outside any repository** start `git` on every lookup, and so do folders under an empty or broken `.git`
   folder inside a repository.
 - **A workspace holds at most 1,024 terminals.** A new tab, split, scratch terminal, reopened session or moved tab past
