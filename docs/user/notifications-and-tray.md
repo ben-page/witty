@@ -23,7 +23,8 @@ without one.
 - **The toolbar** at the top holds the search box, **Group by** (Status or Workspace) and, in the workspace view,
   **Show**. The grouping and whether Quiet and Recently closed are folded are remembered for every window, also after
   a restart (in `client-state.json` under `~/.local/state/jetty`). Show and the search last only while the window is
-  open, so a filter left on never hides a terminal that needs you the next time.
+  open, so a filter left on never hides a terminal that needs you the next time. In a narrow window the toolbar takes
+  two or three rows, so every control stays in reach; only the window's width moves them.
 - **Search** (Ctrl+F, or click the box) matches a terminal's title, workspace, folder and branch, case ignored, and a
   Recently closed session's title (Recently closed is in the status view). It also finds sessions in folded
   sections. The box takes a paste (your Paste shortcut) and types nothing for a shortcut such as Alt+letter. A search
@@ -42,8 +43,9 @@ without one.
   header shows the workspace's name, its repository and branch (`jetty · main`), and its window, or "detached". The
   repository is left out when the workspace is named after it. Terminals in several worktrees are grouped under a
   heading per worktree, and the header names only the repository; all in one worktree, they get no heading. Terminals
-  of several repositories list the repositories' names. **Show** narrows the list to one status (All, Needs you,
-  Failed, Done, Working, Gone quiet, New output).
+  of several repositories list the repositories' names. Two clones with one name show the folder that tells them apart
+  (`work/jetty · main` and `forks/jetty · main`), and so do two worktrees. **Show** narrows
+  the list to one status (All, Needs you, Failed, Done, Working, Gone quiet, New output).
 - **Clear all**, under the list, marks every Done, Failed and New output session seen, in every workspace. It shows
   only when there is one.
 - The **preview** shows the selected terminal live. Move the keyboard into it (Ctrl+Tab cycles the list, the toolbar and
