@@ -96,8 +96,18 @@ scrollback.
   starts the server is installed and still alive. Jetty restarts the server at once (at most 3 times in 10 minutes;
   after that the next `jetty` starts one), and each program returns to its terminal's place in the saved layout with a
   blank screen, which a full-screen program redraws. A terminal the saved layout does not name appears in a detached
-  workspace called "Recovered". Without the keeper (not installed, or after the notice "Jetty can no longer keep your
-  terminals through a crash; restart Jetty to restore it."), a crash ends every program as it did before.
+  workspace called "Recovered". Without the keeper, a crash ends every program.
+- **When there is no keeper on Linux, Jetty says so:** "Crash protection is off: running programs end if the Jetty
+  server crashes." The windows open at that moment show it once, or the next one you open when there is none. It stays
+  as the first row of the [Overview](notifications-and-tray.md#the-overview) for as long as it is true. The second line
+  tells the two cases apart:
+  - "Restarting Jetty turns it back on but ends them." `jetty-keeper` stopped while Jetty ran. To restart when it suits
+    you, stop the server with `pkill -x jetty-server` (or log out), then open Jetty. This ends every running program;
+    the workspaces come back detached, with a fresh shell in each terminal's folder. Don't use **Quit and End
+    Everything** for this: it clears the workspaces.
+  - "Jetty started without jetty-keeper; server.log says why." Look in `~/.local/state/jetty/server.log` for the line
+    "started without the keeper" or "running without the keeper". Put right what it names (install `jetty-keeper`, for
+    example), then restart Jetty the same way.
 - **Shell integration marks stop working in a terminal taken over after a crash,** until its shell restarts: the
   terminal keeps running, but Jetty refuses its marks, so its command questions and agent session are not tracked.
 - **When a newer Jetty takes over with Upgrade… on Linux,** running programs keep running and keep their screens,

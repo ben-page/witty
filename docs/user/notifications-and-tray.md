@@ -17,6 +17,8 @@ tray, so everything below is reachable without one.
   including detached ones. Muted terminals are left out. The badge is hidden at 0 and shows 99+ above 99.
 - The button is drawn pressed while the Overview is open. A window that shows only the Overview has no button, and a
   window too narrow to fit it beside the menus hides it.
+- **The first row** says when crash protection is off, and why, for as long as it is
+  ([what to do](workspaces.md#after-a-crash-a-reboot-or-an-upgrade)).
 - **The toolbar** at the top holds the search box, **Group by** (Status or Workspace) and, in the workspace view,
   **Show**. The grouping and whether Quiet and Recently closed are folded are remembered for every window, also after
   a restart (in `client-state.json` under `~/.local/state/jetty`). Show and the search last only while the window is
