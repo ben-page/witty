@@ -131,10 +131,11 @@ impl OverviewState {
     }
 
     /// `MarkSeen` for the previewed terminal once it has been looked at
-    /// (see [`PreviewState::seen`]). `now` is injected.
+    /// (see [`PreviewState::seen`]): never while the window has no room for the
+    /// preview. `now` is injected.
     pub(crate) fn seen(&mut self, window_focused: bool, now: Instant) -> Vec<ClientMsg> {
-        self.preview
-            .seen(window_focused, now, self.list.terminals())
+        let looked_at = window_focused && self.preview_drawn;
+        self.preview.seen(looked_at, now, self.list.terminals())
     }
 
     /// How long until the preview's dwell is over, while one runs (the

@@ -697,6 +697,22 @@ fn the_preview_is_marked_seen_after_a_focused_dwell() {
     assert_eq!(s.seen(true, due + SEEN_DWELL * 2), vec![]);
 }
 
+#[test]
+fn a_preview_that_is_not_drawn_marks_nothing_seen() {
+    let t0 = Instant::now();
+    let mut s = open();
+    s.select(row_of(&s, 4));
+    s.set_preview_drawn(false);
+    assert_eq!(s.seen(true, t0), vec![]);
+    let later = t0 + SEEN_DWELL * 2;
+    assert_eq!(s.seen(true, later), vec![]);
+    // The dwell starts once the window has room for it.
+    s.set_preview_drawn(true);
+    assert_eq!(s.seen(true, later), vec![]);
+    let seen = s.seen(true, later + SEEN_DWELL);
+    assert_eq!(seen, vec![ClientMsg::MarkSeen { term: t(4) }]);
+}
+
 /// The sample with a second Done terminal (5) in the detached workspace,
 /// and terminal 4 as `four`.
 fn two_done(four: StatusView) -> OverviewView {
