@@ -8,7 +8,8 @@ use egui::style::StyleModifier;
 use egui::text::TextFormat;
 use egui::{Align, Color32, CornerRadius, Layout, Margin, Popup, PopupAnchor, Stroke, Ui};
 
-use super::bar::{BadgeLook, MenuPick, entry_button, menu_entries, menu_popup_id};
+use super::badge::BadgeLook;
+use super::bar::{MenuPick, entry_button, menu_entries, menu_popup_id};
 use super::list_scroll::{keep_in_view, list_rows};
 use super::opening::Opening;
 use crate::command::WindowFacts;
@@ -216,7 +217,7 @@ fn draw_level(
 /// The box around a key: the keycap fill (a text field's, which chrome text
 /// reads on), a rounded 1 pt outline, and the text color of the widget it
 /// sits in. The shortcuts dialog's keycaps (the menus draw their badges as
-/// shapes, `bar`'s `BadgeLook`).
+/// shapes, `badge`'s `BadgeLook`).
 pub(crate) fn keycap_format(ui: &Ui) -> TextFormat {
     let visuals = ui.visuals();
     TextFormat {
