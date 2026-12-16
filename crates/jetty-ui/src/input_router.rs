@@ -81,7 +81,10 @@ impl HeldPress {
 ///   is then the release of a press the router did not send (a shortcut's). One without a tag releases the newest
 ///   press at its place, one egui calls by the same key first (the 4 and Keypad 4's arrow have one place).
 /// - A press whose key the tagger says is no longer down, its release lost or taken for its twin's, is released with
-///   the next release at its place, so that no key stays down in the program.
+///   the next release at its place. So no key stays down in the program, as long as each key's release record comes, at
+///   most a frame late: without it the tagger counts the key as down. When one twin's release record is lost, its
+///   release ends the other's press, and its own press stays down until a later release at its place that has no tag
+///   (or the key's next press and release).
 ///
 /// A key event's modifiers are egui's Shift, Alt and Ctrl with the key tagger's Super, Hyper, Meta, Caps Lock
 /// and Num Lock: a tagged press's record's, else the frame's (ADR-0033). Keypad `*`, which egui reports as text
@@ -371,7 +374,6 @@ impl KeyRouter {
             Some(held) if held.code.is_some() => {
                 // The same key whatever a modifier makes of it now: its release names its press.
                 event.key = held.event.key;
-                event.base_layout = held.event.base_layout;
             }
             _ => self.hold(press, &event),
         }

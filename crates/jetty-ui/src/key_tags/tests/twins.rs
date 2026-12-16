@@ -45,6 +45,17 @@ fn release() -> Event {
     key_event(Key::Num5, false, false, Modifiers::NONE)
 }
 
+/// An event of `key` at the place `physical`.
+fn event(key: Key, physical: Option<Key>, pressed: bool) -> Event {
+    Event::Key {
+        key,
+        physical_key: physical,
+        pressed,
+        repeat: false,
+        modifiers: Modifiers::NONE,
+    }
+}
+
 #[test]
 fn a_repeat_flagged_press_takes_its_record() {
     // egui knows one `Num5`, so the second twin's press comes as a repeat.
@@ -156,28 +167,21 @@ fn a_release_is_matched_by_its_presss_physical_key() {
     rig.frame(&[down(kp4)]);
     assert_eq!(rig.tag(&press(Key::Num4)), tagged(kp4));
     rig.frame(&[up(kp4)]);
-    let up_as_left = Event::Key {
-        key: Key::ArrowLeft,
-        physical_key: Some(Key::Num4),
-        pressed: false,
-        repeat: false,
-        modifiers: Modifiers::NONE,
-    };
+    let up_as_left = event(Key::ArrowLeft, Some(Key::Num4), false);
     assert_eq!(rig.tag(&up_as_left), tagged(kp4));
     // The keypad's decimal key has no physical key in egui; the main Delete has one.
-    let decimal = |key, pressed| Event::Key {
-        key,
-        physical_key: None,
-        pressed,
-        repeat: false,
-        modifiers: Modifiers::NONE,
-    };
+    let decimal = |key, pressed| event(key, None, pressed);
     let kp_decimal = (RecordedKey::Keypad(KeypadKey::Decimal), 83);
     rig.frame(&[down(kp_decimal), up(kp_decimal)]);
     assert_eq!(rig.tag(&decimal(Key::Period, true)), tagged(kp_decimal));
     let main_delete = key_event(Key::Delete, false, false, Modifiers::NONE);
     assert_eq!(rig.tag(&main_delete), None);
     assert_eq!(rig.tag(&decimal(Key::Delete, false)), tagged(kp_decimal));
+    // On a layout whose decimal key types a comma.
+    let kp_separator = (RecordedKey::Keypad(KeypadKey::Separator), 83);
+    rig.frame(&[down(kp_separator), up(kp_separator)]);
+    assert_eq!(rig.tag(&decimal(Key::Comma, true)), tagged(kp_separator));
+    assert_eq!(rig.tag(&decimal(Key::Delete, false)), tagged(kp_separator));
 }
 
 #[test]
@@ -241,6 +245,36 @@ fn a_late_release_record_does_not_tag_the_next_release() {
     assert_eq!(rig.tag(&first()), tagged(KP_5));
     rig.frame(&[up(KP_5)]);
     assert_eq!(rig.tag(&release()), tagged(KP_5));
+}
+
+#[test]
+fn a_release_before_a_late_press_is_not_its_release() {
+    // Keypad 5's release record is lost, and the main 5's press in that frame is late: the main 5 is held, so its
+    // record is no later press's.
+    let mut rig = answering();
+    rig.frame(&[down(KP_5)]);
+    assert_eq!(rig.tag(&first()), tagged(KP_5));
+    rig.frame(&[]);
+    assert_eq!(rig.tag(&release()), None);
+    assert_eq!(rig.tag(&first()), None);
+    rig.frame(&[down(MAIN_5)]);
+    assert_eq!(rig.tag(&repeat()), None);
+}
+
+#[test]
+fn a_late_release_record_goes_by_its_presss_physical_key() {
+    // Num Lock went off while Keypad 4 was held, so its release came as `ArrowLeft`.
+    let kp4 = (RecordedKey::Keypad(KeypadKey::Kp4), 75);
+    let mut rig = answering();
+    rig.frame(&[down(kp4)]);
+    assert_eq!(rig.tag(&press(Key::Num4)), tagged(kp4));
+    rig.frame(&[]);
+    assert_eq!(
+        rig.tag(&event(Key::ArrowLeft, Some(Key::Num4), false)),
+        None
+    );
+    rig.frame(&[up(kp4)]);
+    assert!(!rig.tagger.is_down(kp4.1));
 }
 
 #[test]

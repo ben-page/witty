@@ -1,5 +1,7 @@
 //! Every short order in which two twins go down, repeat and come up, in every cut into frames.
 
+use std::collections::HashSet;
+
 use super::*;
 
 /// Every order in which `keys` can go down, repeat and come up in `steps` events, then all come up. Only the last key
@@ -204,6 +206,24 @@ fn no_twin_stays_down_whatever_records_come_a_frame_late() {
                     assert_late_records_hold(&frames, |i| which >> i & 1);
                     assert_late_records_hold(&frames, |i| (which >> i & 1) * usize::MAX);
                 }
+            }
+        }
+    }
+}
+
+#[test]
+fn no_twin_stays_down_when_the_first_frames_records_are_dropped() {
+    for twins in [[MAIN_5, KP_5], [MAIN_4, KP_LEFT], [MAIN_LEFT, KP_LEFT]] {
+        for does in orders(&twins, 5) {
+            for frames in cuts(&does) {
+                let mut k = Keyboard::new();
+                k.drops_records = true;
+                let sent: Vec<_> = frames
+                    .iter()
+                    .flat_map(|f| k.frame_with(f, Modifiers::NONE))
+                    .collect();
+                let what = format!("{:?}", frames.iter().map(|f| ideal(f)).collect::<Vec<_>>());
+                assert_typed_and_up(&does, &sent, &what);
             }
         }
     }

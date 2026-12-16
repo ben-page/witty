@@ -1,226 +1,11 @@
 //! A main key and its keypad twin held together: each gets its own press, repeats and release. The tagger matches a
 //! fake tap's records, and egui's repeat flags are the ones egui gives. Single cases here; `every_order` runs every
-//! short order of two twins' events, in every cut into frames.
+//! short order of two twins' events, in every cut into frames; `keyboard` is what both type on.
 
-use std::collections::HashSet;
-
-use jetty_platform::{KeyAction, KeyRecord, NoKeyTap, RecordedKey};
+use jetty_platform::{KeyAction, RecordedKey};
 
 use super::*;
-
-/// A key as egui reports it, the text it types, and what the tap records for it.
-#[derive(Clone, Copy)]
-struct OnKeyboard {
-    key: Key,
-    physical: Option<Key>,
-    text: &'static str,
-    recorded: RecordedKey,
-    code: u32,
-}
-
-const MAIN_5: OnKeyboard = OnKeyboard {
-    key: Key::Num5,
-    physical: Some(Key::Num5),
-    text: "5",
-    recorded: RecordedKey::MainTwin(KeypadKey::Kp5),
-    code: 6,
-};
-const KP_5: OnKeyboard = OnKeyboard {
-    recorded: RecordedKey::Keypad(KeypadKey::Kp5),
-    code: 76,
-    ..MAIN_5
-};
-const MAIN_4: OnKeyboard = OnKeyboard {
-    key: Key::Num4,
-    physical: Some(Key::Num4),
-    text: "4",
-    recorded: RecordedKey::MainTwin(KeypadKey::Kp4),
-    code: 5,
-};
-const MAIN_LEFT: OnKeyboard = OnKeyboard {
-    key: Key::ArrowLeft,
-    physical: Some(Key::ArrowLeft),
-    text: "",
-    recorded: RecordedKey::MainTwin(KeypadKey::Left),
-    code: 105,
-};
-/// Keypad 4 with Num Lock on, and off.
-const KP_4: OnKeyboard = OnKeyboard {
-    recorded: RecordedKey::Keypad(KeypadKey::Kp4),
-    code: 75,
-    ..MAIN_4
-};
-const KP_LEFT: OnKeyboard = OnKeyboard {
-    key: Key::ArrowLeft,
-    text: "",
-    recorded: RecordedKey::Keypad(KeypadKey::Left),
-    ..KP_4
-};
-
-/// One thing a key does in a frame.
-#[derive(Clone, Copy)]
-enum Does {
-    /// It goes down, and the tap records it.
-    Down(OnKeyboard),
-    /// It goes down, and no record comes.
-    DownUnseen(OnKeyboard),
-    /// It repeats: the tap records nothing.
-    Again(OnKeyboard),
-    /// It comes up, and the tap records it.
-    Up(OnKeyboard),
-    /// It comes up, and no record comes.
-    UpUnseen(OnKeyboard),
-}
-use Does::{Again, Down, DownUnseen, Up, UpUnseen};
-
-/// What the router sent: the kind, the key and the text.
-type Sent = (KeyKind, KeyCode, String);
-
-fn press(key: KeyCode, text: &str) -> Sent {
-    (KeyKind::Press, key, text.to_owned())
-}
-
-fn again(key: KeyCode, text: &str) -> Sent {
-    (KeyKind::Repeat, key, text.to_owned())
-}
-
-fn up(key: KeyCode) -> Sent {
-    (KeyKind::Release, key, String::new())
-}
-
-/// What the router sent, all of it keys.
-fn as_keys(routed: Vec<Routed>) -> Vec<Sent> {
-    routed
-        .into_iter()
-        .map(|r| match r {
-            Routed::Key(e) => (e.kind, e.key, e.text.to_string()),
-            other => panic!("not a key: {other:?}"),
-        })
-        .collect()
-}
-
-const C5: KeyCode = KeyCode::Char('5');
-const C4: KeyCode = KeyCode::Char('4');
-const KP5: KeyCode = KeyCode::Named(KeyName::Kp5);
-const KP4: KeyCode = KeyCode::Named(KeyName::Kp4);
-const LEFT: KeyCode = KeyCode::Named(KeyName::Left);
-const KP_LEFT_KEY: KeyCode = KeyCode::Named(KeyName::KpLeft);
-
-/// A window's keyboard: the router and tagger under test, and egui's set of the keys that are down, which is where
-/// its repeat flag comes from.
-struct Keyboard {
-    router: KeyRouter,
-    tagger: KeyTagger,
-    /// `None`: the platform has no tap.
-    tap: Option<FakeTap>,
-    egui_down: HashSet<Key>,
-}
-
-impl Keyboard {
-    fn new() -> Self {
-        let tap = FakeTap::default();
-        tap.set_mods(Some(KeyMods::NUM_LOCK));
-        Self {
-            tap: Some(tap),
-            ..Self::without_a_tap()
-        }
-    }
-
-    fn without_a_tap() -> Self {
-        Self {
-            router: KeyRouter::default(),
-            tagger: KeyTagger::default(),
-            tap: None,
-            egui_down: HashSet::new(),
-        }
-    }
-
-    /// A record that comes with no event in its frame.
-    fn record(&self, key: OnKeyboard, action: KeyAction) {
-        if let Some(tap) = &self.tap {
-            tap.push(KeyRecord {
-                key: key.recorded,
-                action,
-                code: key.code,
-                mods: KeyMods::NUM_LOCK,
-            });
-        }
-    }
-
-    /// The record of `d`, which came unseen in the frame before.
-    fn late(&self, d: Does) {
-        match d {
-            Down(k) | DownUnseen(k) => self.record(k, KeyAction::Press),
-            Up(k) | UpUnseen(k) => self.record(k, KeyAction::Release),
-            Again(_) => {}
-        }
-    }
-
-    /// One frame in which the keys do `does`, with `modifiers` held.
-    fn frame_with(&mut self, does: &[Does], modifiers: Modifiers) -> Vec<Routed> {
-        let mut events = Vec::new();
-        for d in does {
-            match *d {
-                Down(k) => self.record(k, KeyAction::Press),
-                Up(k) => self.record(k, KeyAction::Release),
-                DownUnseen(_) | Again(_) | UpUnseen(_) => {}
-            }
-            let (k, pressed) = match *d {
-                Down(k) | DownUnseen(k) | Again(k) => (k, true),
-                Up(k) | UpUnseen(k) => (k, false),
-            };
-            // As egui's `InputState::begin_pass` does.
-            let repeat = if pressed {
-                !self.egui_down.insert(k.key)
-            } else {
-                self.egui_down.remove(&k.key);
-                false
-            };
-            events.push(Event::Key {
-                key: k.key,
-                physical_key: k.physical,
-                pressed,
-                repeat,
-                modifiers,
-            });
-            if pressed && !k.text.is_empty() && !modifiers.any() {
-                events.push(text(k.text));
-            }
-        }
-        match &self.tap {
-            Some(tap) => self.tagger.begin_frame(&mut tap.clone()),
-            None => self.tagger.begin_frame(&mut NoKeyTap),
-        }
-        let tagged: Vec<_> = events
-            .into_iter()
-            .map(|ev| {
-                let tag = self.tagger.tag(&ev);
-                (ev, tag)
-            })
-            .collect();
-        run_frame(
-            &mut self.router,
-            &mut self.tagger,
-            &tagged,
-            &default_bindings(),
-        )
-    }
-
-    /// One frame in which the keys do `does`.
-    fn frame(&mut self, does: &[Does]) -> Vec<Sent> {
-        as_keys(self.frame_with(does, Modifiers::NONE))
-    }
-
-    /// Each of `does` in a frame of its own.
-    fn frames(&mut self, does: &[Does]) -> Vec<Sent> {
-        does.iter().flat_map(|&d| self.frame(&[d])).collect()
-    }
-
-    /// Nothing is held in the router.
-    fn all_up(&self) -> bool {
-        self.router.held.is_empty()
-    }
-}
+use keyboard::*;
 
 /// `one` down, then its twin `two`; `one` up while `two` repeats; `two` up.
 const fn one_then_two(one: OnKeyboard, two: OnKeyboard) -> [Does; 6] {
@@ -502,6 +287,26 @@ fn with_no_tap_two_keys_of_one_place_each_come_up() {
 }
 
 #[test]
+fn a_release_is_the_key_of_its_place_that_egui_names() {
+    // Num Lock off, and the first key goes down in the frame whose records the app drops: its release record has no
+    // press to go by, but egui's key tells it from the other key at that place, or of that name.
+    for (one, two, first) in [
+        (MAIN_4, KP_LEFT, press(C4, "4")),
+        (KP_LEFT, MAIN_4, press(LEFT, "")),
+    ] {
+        let mut k = Keyboard::new();
+        k.drops_records = true;
+        assert_eq!(k.frame(&[Down(one)]), std::slice::from_ref(&first));
+        let second = k.frame(&[Down(two)]).remove(0);
+        assert_eq!(
+            k.frame(&[Up(one), Again(two), Up(two)]),
+            [up(first.1), again(second.1, &second.2), up(second.1)]
+        );
+        assert!(k.all_up());
+    }
+}
+
+#[test]
 fn a_twin_with_no_record_still_comes_up() {
     // Keypad 5's press had no record, so it went as a main 5; its release has one.
     let mut k = Keyboard::new();
@@ -560,3 +365,4 @@ fn a_press_after_both_twins_were_lost_is_one_press() {
 }
 
 mod every_order;
+mod keyboard;

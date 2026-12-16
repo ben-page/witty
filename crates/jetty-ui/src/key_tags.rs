@@ -13,6 +13,16 @@
 //! no autorepeat. A limit: when a held key's autorepeat and its twin's press come in one frame, the autorepeat may
 //! take the twin's record. Each still types once, and every later repeat and release is right.
 //!
+//! The rules, in order:
+//!
+//! 1. A record that predicts an event of the last frame that found none is late: it is spent on that event (`late`).
+//! 2. A press takes the oldest press record that predicts it, an unspent one first, but not a held key's next press
+//!    record while that key's release is still to come. The older press records are dropped, and its key is down.
+//! 3. A release takes the oldest release record of a key that is down with its physical key and its key; else of a
+//!    press that was never matched and predicts it; else of a key that is down with its physical key. Its key is up from
+//!    the next frame on.
+//! 4. A record no event took by the end of the next frame is dropped. A release's key is then up.
+//!
 //! Keypad `*` has no egui key: egui reports it as `Text("*")` only.
 //!
 //! Modules: `down` is the list of recorded keys that are down; `late` spends a record that comes a frame late on its
@@ -130,8 +140,9 @@ impl Default for KeyTagger {
 
 impl KeyTagger {
     /// Starts a frame: drops the records drained two frames ago (a release among them still takes its key off the
-    /// down list) and the text-only releases the last frame did not take, files the tap's new records as pending
-    /// but those of the last frame's events ([`Self::spend`]), pairs a text-only key's release record with its press, and keeps the tap's modifiers.
+    /// down list) and the text-only releases the last frame did not take, files the tap's new records as pending but
+    /// those of the last frame's events ([`Self::spend`]), pairs a text-only key's release record with its press, and
+    /// keeps the tap's modifiers.
     pub(crate) fn begin_frame(&mut self, tap: &mut dyn KeyTap) {
         self.frame += 1;
         self.down.begin_frame();
@@ -178,8 +189,8 @@ impl KeyTagger {
     ///
     /// A press takes its record whatever its `repeat` flag, and drops every older press record that predicts a key
     /// (egui never reported those). A text-only record (Keypad `*`) is skipped, not dropped: it waits for its text
-    /// ([`Self::tag_text`]) or ages out. A release takes the record of the key that went down with its physical key;
-    /// only when there is none, one whose press was never matched.
+    /// ([`Self::tag_text`]) or ages out. Which record a release takes is at
+    /// [`Self::take_release`].
     pub(crate) fn tag(&mut self, ev: &Event) -> Option<KeyTag> {
         let Event::Key {
             key,
@@ -251,27 +262,20 @@ impl KeyTagger {
         Some(record)
     }
 
-    /// Takes the record of a release of `key`. A record whose press was matched goes first: a record whose events
-    /// egui never reported must not take a held key's release.
+    /// Takes the record of a release of `key`: that of a key that is down, went down at its place and has egui's key
+    /// (the 4 and Keypad 4's arrow have one place); else that of a press that was never matched; else that of a key
+    /// down at its place under another of egui's keys (Num Lock or Shift changed since). A key that is down goes before
+    /// a press never matched, whose events egui may never have reported.
     fn take_release(&mut self, key: Key, physical: Option<Key>) -> Option<KeyRecord> {
-        let releases = |p: &Pending| p.is(KeyAction::Release);
-        let found = self
-            .pending
-            .iter()
-            .position(|p| {
-                releases(p)
-                    && self
-                        .down
-                        .unreleased(p.record.code)
-                        .is_some_and(|d| d.releases_as(key, physical))
+        let find = |of: &dyn Fn(RecordedKey, Option<PressedKey>) -> bool| {
+            self.pending.iter().position(|p| {
+                p.is(KeyAction::Release) && of(p.record.key, self.down.unreleased(p.record.code))
             })
-            .or_else(|| {
-                self.pending.iter().position(|p| {
-                    releases(p)
-                        && self.down.unreleased(p.record.code).is_none()
-                        && predicts(p.record.key, key, physical)
-                })
-            })?;
+        };
+        let at_place = |d: PressedKey| d.releases_as(key, physical);
+        let found = find(&|_, down| down.is_some_and(|d| d.key == key && at_place(d)))
+            .or_else(|| find(&|recorded, down| down.is_none() && predicts(recorded, key, physical)))
+            .or_else(|| find(&|_, down| down.is_some_and(at_place)))?;
         let record = self.take(found);
         self.down.release(record.code);
         Some(record)

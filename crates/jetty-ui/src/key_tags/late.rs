@@ -5,6 +5,13 @@
 //! An event that never had a record (its key went down as the window got the keyboard) would so take the next press's
 //! record, whose own event would take the next one's, and so on. Hence the limit of one frame, and one exception: the
 //! record of a press that came up in its own frame may still tag a later press ([`KeyTagger::spend`]).
+//!
+//! A limit: while one twin is held, egui calls the other's press a repeat, and late, such a press looks like an
+//! autorepeat, so it is not remembered. Its record may then be spent on another late press of that frame. With Keypad 5
+//! held: the main 5 down, Keypad 5 up, the main 5 up and Keypad 5 down in one frame, all four records late. The main
+//! 5's record is spent on Keypad 5's second press, and Keypad 5's own tags its next autorepeat as one more press. Its
+//! release ends that one, and the `5` its second press went as stays down in the program until the main 5 is pressed and
+//! released again.
 
 use egui::Key;
 use jetty_platform::{KeyAction, KeyRecord, MAX_KEY_RECORDS};
