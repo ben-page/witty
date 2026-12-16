@@ -8,6 +8,8 @@ use parking_lot::Mutex;
 use super::*;
 use crate::gate::PAUSE_WAIT;
 
+mod modes;
+
 #[derive(Default)]
 struct CountingSink {
     damaged: AtomicUsize,
