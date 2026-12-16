@@ -190,31 +190,31 @@ impl Connections {
 
     /// Window `w` (with a workspace or empty) attached, with `own` to say about that: it gets `own` and what is held
     /// for it (on starting terminals, on those a restore could not start, the desktop hint, then on crash
-    /// protection), which is then dropped. They are lines of one notice, since a window shows only its newest. A
-    /// window that is gone (closed with the workspace whose terminal could not start) or already marked overflowed
-    /// (its queue refused what it was sent on attach) leaves what is held, but for what the other windows open were
-    /// told at once.
+    /// protection). They are lines of one notice, since a window shows only its newest. Once the notice is queued,
+    /// what was held is dropped. A window that is gone (closed with the workspace whose terminal could not start) or
+    /// overflowed (its queue refused what it was sent on attach, or this notice) leaves what is held for the next,
+    /// but for what the other windows open were told at once; `own` is not held.
     pub(in crate::router) fn give_attach_notice(&mut self, w: WindowId, own: Option<String>) {
         self.published.attaching = None;
-        if self.get(w).is_none() {
-            if self.last_focused_window().is_some() {
-                self.published.held_starts.clear();
-            }
-            return;
-        }
-        let starts = std::mem::take(&mut self.published.held_starts);
-        let held = [
-            self.published.held_unstarted.take(),
-            self.published.held_hint.take(),
-            self.published.held_crash_protection.take(),
-        ];
-        let lines: Vec<String> = own
-            .into_iter()
-            .chain(starts)
-            .chain(held.into_iter().flatten())
-            .collect();
+        let p = &self.published;
+        let held = p
+            .held_starts
+            .iter()
+            .chain(&p.held_unstarted)
+            .chain(&p.held_hint)
+            .chain(&p.held_crash_protection);
+        let lines: Vec<String> = own.into_iter().chain(held.cloned()).collect();
         if !lines.is_empty() {
             self.send(w, ServerMsg::notice(lines.join("\n")));
+        }
+        // Asked after the send: a window whose queue refused the notice no longer counts as open.
+        if self.get(w).is_some() {
+            self.published.held_unstarted = None;
+            self.published.held_hint = None;
+            self.published.held_crash_protection = None;
+        }
+        if self.last_focused_window().is_some() {
+            self.published.held_starts.clear();
         }
     }
 }

@@ -92,14 +92,17 @@ fn a_window_that_refuses_the_notice_leaves_it_for_the_next() {
     let mut h = RouterHarness::new(cfg);
     h.attach(1, AttachTo::Default);
     let _ = h.sent(1);
+    let open = |h: &RouterHarness| h.r.connections.get(WindowId::from(1)).is_some();
     while h
         .r
         .connections
         .get(WindowId::from(1))
         .is_some_and(|c| c.link.out.msg(ServerMsg::notice("filler")))
     {}
+    assert!(open(&h), "the window is open before the keeper is lost");
 
     lose_keeper(&mut h);
+    assert!(!open(&h), "the window took the notice");
     h.attach(2, AttachTo::Default);
 
     assert_eq!(notices(h.sent(2)), [notice(KeeperLost)]);

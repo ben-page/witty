@@ -8,6 +8,7 @@ use crossbeam_channel::{Receiver, Sender, unbounded};
 use jetty_core::TabId;
 use jetty_protocol::{AttachTo, ClientMsg, ServerMsg, WireToken};
 
+use super::Connections;
 use super::tests::{connected, ms, w, workspace_of};
 use crate::router::test_support::{self, LIVENESS, RouterHarness, memory_link};
 use crate::router::{RouterMsg, Wake};
@@ -222,5 +223,70 @@ fn a_window_marked_after_the_point_is_let_go_before_the_next_message() {
             1,
             "round {round}: cuts of window 1"
         );
+    }
+}
+
+/// Holds a text for the next window that attaches.
+type Hold = fn(&mut Connections, String);
+
+/// Everything held for the next window that attaches.
+const HELD: [(&str, Hold); 4] = [
+    ("a start", Connections::hold_start),
+    ("those not started", Connections::hold_unstarted),
+    ("the desktop hint", Connections::hold_hint),
+    ("crash protection", Connections::hold_crash_protection),
+];
+
+/// Window 1, open on a router with a small queue budget.
+fn one_window() -> RouterHarness {
+    let mut cfg = ServerConfig::for_tests();
+    cfg.queue_budget.msgs = 32;
+    let mut h = RouterHarness::new(cfg);
+    h.attach(1, AttachTo::Default);
+    let _ = h.sent(1);
+    h
+}
+
+/// The notices the next window is sent as it attaches.
+fn next_window_reads(h: &mut RouterHarness) -> Vec<String> {
+    h.attach(2, AttachTo::Default);
+    let text = |m| match m {
+        ServerMsg::Notice { text } => Some(text.to_string()),
+        _ => None,
+    };
+    h.sent(2).into_iter().filter_map(text).collect()
+}
+
+#[test]
+fn a_window_that_overflowed_as_it_attached_leaves_what_is_held_for_the_next() {
+    for (what, hold) in HELD {
+        let mut h = one_window();
+        hold(&mut h.r.connections, "held".to_owned());
+        h.r.connections.mark_overflowed(w(1));
+
+        h.r.connections
+            .give_attach_notice(w(1), Some("its own".to_owned()));
+
+        assert_eq!(next_window_reads(&mut h), ["held"], "{what}");
+    }
+}
+
+/// Its queue refuses the attach notice itself. Only what is held goes to the next window, not what the attach said.
+#[test]
+fn a_window_that_refuses_its_attach_notice_leaves_what_is_held_for_the_next() {
+    for (what, hold) in HELD {
+        let mut h = one_window();
+        hold(&mut h.r.connections, "held".to_owned());
+        let full = |h: &RouterHarness| {
+            let c = h.r.connections.get(w(1)).expect("window 1 is open");
+            !c.link.out.msg(ServerMsg::notice("filler"))
+        };
+        while !full(&h) {}
+
+        h.r.connections
+            .give_attach_notice(w(1), Some("its own".to_owned()));
+
+        assert!(h.r.connections.get(w(1)).is_none(), "{what}: not refused");
+        assert_eq!(next_window_reads(&mut h), ["held"], "{what}");
     }
 }
