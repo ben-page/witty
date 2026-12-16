@@ -95,9 +95,18 @@ fn cut(text: &str, max: f32, width_of: impl Fn(char) -> f32) -> Cut {
 /// wide: whole clusters (see the module doc) up to `max`, or, when they do
 /// not all fit, as many as fit followed by "…", the "…" counted within
 /// `max`. When not even "…" fits, nothing is appended. `out` is not
-/// cleared: the caller clears it to reuse its capacity.
-pub(crate) fn elide_into(text: &str, max: f32, width_of: impl Fn(char) -> f32, out: &mut String) {
-    push_cut(text, cut(text, max, width_of), out);
+/// cleared: the caller clears it to reuse its capacity. Returns whether some
+/// of `text` was left out, for a caller that needs to know (see
+/// [`Short::cut`]).
+pub(crate) fn elide_into(
+    text: &str,
+    max: f32,
+    width_of: impl Fn(char) -> f32,
+    out: &mut String,
+) -> bool {
+    let cut = cut(text, max, width_of);
+    push_cut(text, cut, out);
+    cut != Cut::Fits
 }
 
 /// Appends `text` to `out` cut as `cut` says.

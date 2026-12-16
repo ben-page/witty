@@ -12,6 +12,11 @@ use egui::{
 
 use crate::test_events::press;
 
+/// Counts what a test allocates (`jetty_platform::conformance::allocations`).
+#[global_allocator]
+static ALLOCATOR: jetty_platform::conformance::CountingAllocator =
+    jetty_platform::conformance::CountingAllocator;
+
 /// A headless egui context that runs frames on a screen of one size.
 pub struct HeadlessUi {
     /// The context the frames run in (its style, memory and fonts persist
@@ -207,6 +212,11 @@ impl FontProvider for FindsNothing {
         None
     }
 }
+
+/// How many galleys egui's own cache holds after a frame that laid out no
+/// text through egui: the marker that tells one font atlas from the next
+/// (`galley_cache::AtlasState`).
+pub const MARKER_GALLEYS: usize = 1;
 
 /// Lays out large glyphs until egui will start its font atlas over in the
 /// next pass. Quick only in a small atlas (`RawInput::max_texture_side` 1024).

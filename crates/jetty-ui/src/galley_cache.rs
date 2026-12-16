@@ -1,5 +1,5 @@
-//! The galley cache the activity panel and the consent dialog share: a long
-//! text laid out once, kept while a frame draws it, and laid out again when
+//! The galley cache the activity panel, the consent dialog and the chrome's
+//! texts (`kept_text`) share: a text laid out once, kept while a frame draws it, and laid out again when
 //! its width, scale, font or color change or egui rebuilds its font atlas.
 
 use std::collections::HashMap;

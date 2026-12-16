@@ -61,7 +61,7 @@
 //! the window tells it (`command`), the consent dialog's copy and queue
 //! (`consent`), text cut to a width (`elide`) and shown whole under the mouse
 //! (`uncut`), long text laid out once and kept while it is drawn
-//! (`galley_cache`), End Workspace's question
+//! (`galley_cache`, and for the chrome's own texts `kept_text`), End Workspace's question
 //! (`end_workspace`), the Help menu's content (`help`), the tab bar's New
 //! button (`new_button`), the command palette (`palette`), what raising a
 //! window does (`raise`: summons, the raise plan, a reveal waiting for its
@@ -122,6 +122,11 @@ mod icon;
 mod ime;
 mod input;
 mod input_router;
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "the chrome does not draw with it yet")
+)]
+mod kept_text;
 mod key_mode;
 mod key_tags;
 mod key_units;

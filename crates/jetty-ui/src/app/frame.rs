@@ -92,6 +92,8 @@ impl ClientApp {
         } else {
             self.handle_keys();
         }
+        // After the fonts are installed, which can clear egui's atlas in this very pass.
+        crate::kept_text::begin_frame(&self.ctx);
         self.chrome(ui);
         self.central(ui, frame.wgpu_render_state());
         self.dialogs();
@@ -100,6 +102,8 @@ impl ClientApp {
         self.draw_toasts(frame_start);
         // A token for a reveal clicked or keyed in this frame is asked for now.
         self.reveal_tokens(frame);
+        // After everything is drawn: a kept text not drawn by now is dropped.
+        crate::kept_text::end_frame(&self.ctx);
         self.frame_done(frame_start);
         self.maybe_screenshot();
         if self.frame_trace.on() {
