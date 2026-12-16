@@ -1,3 +1,5 @@
+//! Tests for the chrome colours. `pinned` pins the bundled schemes' colours.
+
 use super::super::oklab::lightness;
 use super::super::roles::{MIN_EDGE_GAP, MIN_SURFACE_GAP, QUIET_EDGE_GAP};
 use super::*;
@@ -897,3 +899,5 @@ fn the_guard_leaves_a_readable_dim_colour_alone() {
     let s = on(Rgb(0, 0, 0));
     assert_eq!(chrome_colors(&s).dim, color32(s.palette[8]));
 }
+
+mod pinned;
