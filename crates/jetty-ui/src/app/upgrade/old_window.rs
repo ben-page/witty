@@ -16,6 +16,7 @@ use super::super::link_worker::{Job, UpgradeHandle};
 use super::super::raise::TokenClaim;
 use super::super::{ClientApp, Confirmed, Dialog};
 use crate::command::Command;
+use crate::raise::Bring;
 use crate::token_wait::TOKEN_POLL;
 use crate::upgrade::{
     ABORTED_CLOSE, NO_DETACH, NO_NEW_WINDOW, OVERLAY_TEXT, OVERLAY_TITLE, RelaunchTicket,
@@ -123,10 +124,11 @@ impl ClientApp {
 
     /// `UpgradeAborted`: the overlay goes, and the warning stays for the window's life. Frame acks, the refresh
     /// rate and pane sizes held under the overlay go out in the next frame. A close the server held and could not
-    /// carry out asks now.
+    /// carry out asks now. The message where a tab went goes: its button could switch this window away.
     pub(in crate::app) fn upgrade_aborted(&mut self, text: String) {
         tracing::warn!(%text, "the upgrade aborted");
         self.upgrade.abort(text);
+        self.toasts.withdraw_placed();
         self.ask_held_closes();
         self.ctx.request_repaint();
     }
@@ -245,6 +247,23 @@ impl ClientApp {
             "Could not reopen this window as the new version: {e}. Its terminals run on in the new \
              version; launching Jetty shows them."
         ));
+    }
+
+    /// Whether bringing `target` to the front switches this window to it: no window is known to show it (the lists are
+    /// cut at their caps, and the Overview's view goes with it), and this one switches between workspaces. In window
+    /// mode the server asks for a new window instead.
+    pub(in crate::app) fn switches_to(&self, target: Bring) -> bool {
+        let shown = match target {
+            Bring::Terminal(term) => {
+                self.mirror.in_workspace(term)
+                    || self.overview.as_ref().is_some_and(|ov| ov.shown(term))
+            }
+            Bring::Workspace(id) => {
+                self.mirror.workspace().is_some_and(|ws| ws.id == id)
+                    || self.workspace_list().iter().any(|w| w.id == id && w.shown)
+            }
+        };
+        !shown && self.settings.get().workspaces.window_mode.switches()
     }
 
     /// From `logic`: says once that a message was held back after an aborted upgrade.

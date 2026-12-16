@@ -262,6 +262,15 @@ impl OverviewState {
         self.offer_quit_all();
     }
 
+    /// Whether the view says that a window shows `term`'s workspace.
+    pub(crate) fn shown(&self, term: TerminalId) -> bool {
+        let workspaces = self.list.view().map(|v| v.workspaces.as_slice());
+        workspaces.unwrap_or_default().iter().any(|ws| {
+            let tabs = ws.tabs.iter().flat_map(|t| t.terminals.iter());
+            ws.window.is_some() && tabs.chain(&ws.scratch_terminal).any(|t| t.view.id == term)
+        })
+    }
+
     fn offer_quit_all(&mut self) {
         if self.quit_all
             && let Some(v) = self.list.view()

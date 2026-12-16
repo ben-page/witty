@@ -491,9 +491,10 @@ impl ClientApp {
         if self.upgrade.holds_input() && !matches!(msg, ClientMsg::Detach) {
             return false;
         }
+        let shows_workspace = self.mirror.workspace().is_some();
         if self
             .upgrade
-            .refuses(&msg, self.mirror.workspace().is_some())
+            .refuses(&msg, shows_workspace, |target| self.switches_to(target))
         {
             return false;
         }

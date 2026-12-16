@@ -1,8 +1,8 @@
 //! Both window sides of an upgrade through the real `ClientApp` (see `test_support`), over a fake
 //! [`UpgradePort`]: the fake and the helpers the subject files share. The subjects are in their own files:
 //! what the banner offers for an older server, the run and its outcomes (`banner_run`); the older server's
-//! window under `Upgrading`, `Relaunch` and `UpgradeAborted` (`older_server`); and the text carried across a
-//! relaunch (`carried_text`).
+//! window under `Upgrading`, `Relaunch` and `UpgradeAborted` (`older_server`), and what would leave its terminals
+//! unseen after an abort (`stranding`); and the text carried across a relaunch (`carried_text`).
 
 use std::io;
 use std::sync::{Arc, Mutex};
@@ -207,3 +207,4 @@ fn relaunching(app: &mut ClientApp, fake: &FakeUpgrade, text: &str) {
 mod banner_run;
 mod carried_text;
 mod older_server;
+mod stranding;

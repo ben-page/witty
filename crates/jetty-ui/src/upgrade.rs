@@ -48,6 +48,7 @@ use jetty_protocol::ClientMsg;
 
 use crate::banner::{BannerAction, UpgradeOffer};
 use crate::conn::ServerStart;
+use crate::raise::Bring;
 pub(crate) use new_window::offer_for;
 pub use port::{CarriedText, NoUpgrade, Relaunch, ServerSeen, TakeOver, UpgradePort};
 #[cfg(test)]
@@ -182,18 +183,30 @@ impl UpgradeUi {
 
     /// Whether `msg` is held back after an aborted upgrade, from a window showing a workspace: it would leave this
     /// window's terminals in a workspace no window shows, which no window of the new build can open (a workspace
-    /// switch, a tab dropped outside the window, a move to another workspace or a new window). Remembered, for
-    /// [`Self::take_refused`].
-    pub(crate) fn refuses(&self, msg: &ClientMsg, shows_workspace: bool) -> bool {
-        let detaches = matches!(
-            msg,
+    /// switch, a tab dropped outside the window, a move to another workspace or a new window, or bringing to the front
+    /// what `switches_to` says this window would switch to). Remembered, for [`Self::take_refused`].
+    pub(crate) fn refuses(
+        &self,
+        msg: &ClientMsg,
+        shows_workspace: bool,
+        switches_to: impl FnOnce(Bring) -> bool,
+    ) -> bool {
+        if !self.aborted() || !shows_workspace {
+            return false;
+        }
+        let refused = match msg {
             ClientMsg::SwitchWorkspace { .. }
-                | ClientMsg::DropTabOutside { .. }
-                | ClientMsg::MoveTabToWorkspace { .. }
-                | ClientMsg::MoveTerminalToWorkspace { .. }
-                | ClientMsg::MoveTabToNewWindow { .. }
-        );
-        let refused = self.aborted() && shows_workspace && detaches;
+            | ClientMsg::DropTabOutside { .. }
+            | ClientMsg::MoveTabToWorkspace { .. }
+            | ClientMsg::MoveTerminalToWorkspace { .. }
+            | ClientMsg::MoveTabToNewWindow { .. }
+            | ClientMsg::MoveTerminalToNewWindow { .. } => true,
+            ClientMsg::Reveal { term, .. } => switches_to(Bring::Terminal(*term)),
+            ClientMsg::RaiseWorkspace { workspace, .. } => {
+                switches_to(Bring::Workspace(*workspace))
+            }
+            _ => false,
+        };
         if refused {
             self.refused.set(true);
         }

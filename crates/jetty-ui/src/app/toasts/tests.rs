@@ -15,6 +15,7 @@ use crate::app::overview_tests::with_overview;
 use crate::app::test_support::{AREA, FrameIn, button, shapes, split, term, term_view, window};
 use crate::app::{ClientApp, Dialog};
 use crate::toast::GO_TO_WORKSPACE;
+use crate::upgrade::UPGRADING_WAIT;
 
 /// The workspace a tab went to.
 const TO: u64 = 7;
@@ -310,11 +311,7 @@ fn a_dialog_hides_the_toasts_and_stops_their_time() {
         (
             "an upgrade's overlay",
             |app| app.deliver(ServerMsg::Upgrading),
-            |app| {
-                app.deliver(ServerMsg::UpgradeAborted {
-                    text: jetty_protocol::WireText::cut("no"),
-                });
-            },
+            |app| app.leave_silent_upgrade(Instant::now() + UPGRADING_WAIT),
         ),
     ];
     for (what, cover, uncover) in covers {

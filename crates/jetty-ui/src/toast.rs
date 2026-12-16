@@ -168,6 +168,12 @@ impl Toasts {
         self.offer = None;
     }
 
+    /// Removes the message where a tab went: an upgrade aborted, and its
+    /// button could leave the window's terminals unseen.
+    pub fn withdraw_placed(&mut self) {
+        self.placed = None;
+    }
+
     /// Removes the offer if its terminal is no longer `live`.
     pub fn retain_terminals(&mut self, live: impl Fn(TerminalId) -> bool) {
         self.offer.take_if(|o| match o.toast.about {
