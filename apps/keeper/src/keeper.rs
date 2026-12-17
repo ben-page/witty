@@ -7,7 +7,7 @@
 //! are their own modules, and what is left is the seams' traits, the main loop and the dispatch of each message,
 //! which every handler shares.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::ffi::OsString;
 use std::io;
 use std::os::fd::OwnedFd;
@@ -100,18 +100,18 @@ impl Outbox {
         msg.since() <= self.proto
     }
 
-    /// Queues `out`, unless the connection's version does not have its message (it is dropped, with its
-    /// descriptors), or the writer has stopped.
-    fn send(&self, out: Out) {
+    /// True if the writer accepted this packet. A stopped writer or a message from a
+    /// later protocol drops the packet and its descriptors.
+    fn send(&self, out: Out) -> bool {
         if !self.speaks(&out.msg) {
             tracing::debug!(
                 proto = self.proto,
                 since = out.msg.since(),
                 "not sent: the peer's version does not have it"
             );
-            return;
+            return false;
         }
-        let _ = self.out.send(out);
+        self.out.send(out).is_ok()
     }
 }
 
@@ -145,6 +145,10 @@ pub struct Keeper<H, P> {
     /// The servers reaped whose exit is not decided yet, waiting for their connections' last messages
     /// (see `exits`).
     reaped: HashMap<ServerId, exits::Reaped>,
+    /// Number of servers reaped so far. Reaps and takes can have identical timestamps.
+    reap_count: u64,
+    /// Requests in arrival order, at most one pending for each connection.
+    takes: VecDeque<exits::Take>,
     /// The starter connection waiting for the upgrade in progress to end (`TakeOverDone`).
     takeover_starter: Option<u64>,
     /// When the upgrade in progress fails if it has not ended: its `TakeOver` plus [`TAKEOVER_BOUND`].
@@ -170,6 +174,8 @@ impl<H: Hold, P: Processes> Keeper<H, P> {
             open: HashMap::new(),
             connected: HashSet::new(),
             reaped: HashMap::new(),
+            reap_count: 0,
+            takes: VecDeque::new(),
             takeover_starter: None,
             takeover_deadline: None,
             pair: seq_pair,
@@ -305,6 +311,7 @@ impl<H: Hold, P: Processes> Keeper<H, P> {
             Event::Msg { conn, msg, fds } => self.on_msg(conn, msg, fds, now),
             Event::Gone { conn } => {
                 self.open.remove(&conn);
+                self.takes.retain(|take| take.conn != conn);
                 let Some(c) = self.conns.remove(&conn) else {
                     // Never welcomed: only a reaped server's last connection may have been waited for.
                     return self.decide_due(now);
@@ -322,6 +329,11 @@ impl<H: Hold, P: Processes> Keeper<H, P> {
     }
 
     fn on_msg(&mut self, conn: u64, msg: ToKeeper, fds: Vec<OwnedFd>, now: Instant) -> Flow {
+        // The request can win select! against a ready SIGCHLD. Collect exits without
+        // waiting before looking up the requester, which may itself have died.
+        if matches!(msg, ToKeeper::TakeOrphans) && self.reap(now) == Flow::Exit {
+            return Flow::Exit;
+        }
         let Some(c) = self.conns.get(&conn) else {
             return Flow::Go;
         };
@@ -358,7 +370,7 @@ impl<H: Hold, P: Processes> Keeper<H, P> {
                 self.register(conn, server, terminal, pid, fds);
             }
             (ToKeeper::Close { terminal }, Some(server)) => self.close(server, &out, terminal),
-            (ToKeeper::TakeOrphans, Some(server)) => self.take_orphans(server, &out),
+            (ToKeeper::TakeOrphans, Some(server)) => self.request_orphans(server, conn, &out),
             (
                 ToKeeper::ServerInfo {
                     takeover_proto,

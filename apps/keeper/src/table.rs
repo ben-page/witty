@@ -512,18 +512,38 @@ impl<H> Table<H> {
     /// Hands every orphan (a terminal whose owner has exited) to `server`, which now owns them, in terminal
     /// order: each terminal, its program and what is held, for the keeper to send copies of.
     pub fn take_orphans(&mut self, server: ServerId) -> Vec<(TerminalId, u32, &H)> {
-        let servers = &self.servers;
-        let mut taken: Vec<(TerminalId, u32, &H)> = self
+        let mut taken = Vec::new();
+        self.offer_orphans(server, |terminal, pid, held| {
+            taken.push((terminal, pid, held));
+            true
+        });
+        taken
+    }
+
+    /// Transfer only programs whose descriptors the writer accepted. The rest remain
+    /// available to the next requester if the connection failed before its Gone event.
+    pub(crate) fn offer_orphans<'a>(
+        &'a mut self,
+        server: ServerId,
+        mut accept: impl FnMut(TerminalId, u32, &'a H) -> bool,
+    ) {
+        let mut orphans: Vec<_> = self
             .terminals
             .iter_mut()
-            .filter(|(_, e)| !servers.contains_key(&e.server))
-            .map(|(&terminal, e)| {
-                e.server = server;
-                (terminal, e.pid, &e.held)
-            })
+            .filter(|(_, entry)| !self.servers.contains_key(&entry.server))
             .collect();
-        taken.sort_unstable_by_key(|(terminal, ..)| terminal.0);
-        taken
+        orphans.sort_unstable_by_key(|(terminal, _)| terminal.0);
+        for (&terminal, entry) in orphans {
+            if accept(terminal, entry.pid, &entry.held) {
+                entry.server = server;
+            }
+        }
+    }
+
+    /// Leave any exits a stopped writer could not take for the next server.
+    pub(crate) fn offer_ended(&mut self, mut accept: impl FnMut(TerminalId, Option<i32>) -> bool) {
+        self.ended
+            .retain(|&(terminal, code)| !accept(terminal, code));
     }
 
     /// Every held terminal, its owner's pid and its program, in terminal order.

@@ -48,6 +48,11 @@
 //! terminals (they are orphans, for it to take as any server may), and is untouched when that one's exit is decided. A
 //! connection belongs to the server its process was when it was accepted.
 //!
+//! On a request for orphans the keeper first reaps any children that have already exited. The answer waits
+//! for the exit decisions pending then, within each exit's original deadline. The first live, connected
+//! requester takes each program once. A reply near the server's
+//! own two-second wait may arrive late, putting that program in "Recovered" outside its saved layout.
+//!
 //! After a crash, the restarted server takes the terminals held (`TakeOrphans`: an `Orphan` item for each, then an
 //! `Ended` item for each exit kept for it, then `OrphansDone`). A terminal whose descriptors cannot be copied (the
 //! keeper is at its descriptor limit) is let go, not moved: nothing would ever show a terminal held for no server,

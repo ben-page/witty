@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 use witty_platform::ChildExit;
 use witty_protocol::keeper::{FromKeeper, SERVER_HANDED_OVER};
 
-use super::{Flow, Hold, Keeper, Processes};
+use super::{Flow, Hold, Keeper, Outbox, Processes};
 use crate::{Decision, OrphanExit, ServerEnd, ServerId, Table};
 
 /// How long a reaped server that never had a connection accepted is given for one it made before dying (still in
@@ -22,13 +22,58 @@ pub const DECIDE_WAIT: Duration = Duration::from_secs(2);
 /// A server reaped whose exit is not decided yet.
 #[derive(Debug, Clone, Copy)]
 pub(super) struct Reaped {
+    /// Its place in reap order.
+    sequence: u64,
     /// When it was reaped.
     at: Instant,
     /// How it ended, by its exit code.
     end: ServerEnd,
 }
 
+/// A take waits for exactly the exits already pending when the request arrived. The
+/// sequence number captures that set in constant space without extending any deadline.
+pub(super) struct Take {
+    pub(super) conn: u64,
+    server: ServerId,
+    through: u64,
+}
+
 impl<H: Hold, P: Processes> Keeper<H, P> {
+    pub(super) fn request_orphans(&mut self, server: ServerId, conn: u64, out: &Outbox) {
+        if self.server_conns.get(&server) != Some(&conn) || self.reaped.contains_key(&server) {
+            return;
+        }
+        if self.reaped.is_empty() {
+            self.take_orphans(server, out);
+        } else if !self.takes.iter().any(|t| t.conn == conn) {
+            self.takes.push_back(Take {
+                conn,
+                server,
+                through: self.reap_count,
+            });
+        }
+    }
+
+    /// The oldest pending exit blocks all takes at or after its sequence. Earlier
+    /// requests can now receive a complete answer, in order, if their server still runs.
+    fn answer_takes(&mut self) {
+        let oldest = self.reaped.values().map(|r| r.sequence).min();
+        while let Some(take) = self.takes.front() {
+            if oldest.is_some_and(|seq| seq <= take.through) {
+                break;
+            }
+            let Take { conn, server, .. } = *take;
+            self.takes.pop_front();
+            if let Some(c) = self.conns.get(&conn)
+                && self.server_conns.get(&server) == Some(&conn)
+                && !self.reaped.contains_key(&server)
+                && self.table.runs(server)
+            {
+                self.take_orphans(server, &c.out.clone());
+            }
+        }
+    }
+
     /// Reaps every child that has exited (never waiting) and acts on each, at `now`.
     pub fn reap(&mut self, now: Instant) -> Flow {
         loop {
@@ -88,7 +133,16 @@ impl<H: Hold, P: Processes> Keeper<H, P> {
             ChildExit::Code(SERVER_HANDED_OVER) => ServerEnd::HandedOver,
             ChildExit::Code(_) | ChildExit::Signal(_) => ServerEnd::Crashed,
         };
-        self.reaped.insert(server, Reaped { at: now, end });
+        // A keeper cannot reap 2^64 servers in its lifetime.
+        self.reap_count += 1;
+        self.reaped.insert(
+            server,
+            Reaped {
+                sequence: self.reap_count,
+                at: now,
+                end,
+            },
+        );
         self.decide_due(now)
     }
 
@@ -135,6 +189,7 @@ impl<H: Hold, P: Processes> Keeper<H, P> {
                 return Flow::Exit;
             }
         }
+        self.answer_takes();
         Flow::Go
     }
 

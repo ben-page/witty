@@ -94,12 +94,21 @@ impl<H: Hold, P: Processes> Keeper<H, P> {
     }
 
     /// Hands server `peer` (on `out`) the terminals no server holds, then the exits kept for the next server
-    /// (`Ended`), then ends the list. The kept exits are no longer kept, told or not: a peer whose version cannot
-    /// hear them is not told (logged).
+    /// (`Ended`), then ends the list. A peer too old to hear exits consumes them anyway (logged).
     pub(super) fn take_orphans(&mut self, peer: ServerId, out: &Outbox) {
-        let taken = self.table.take_orphans(peer);
-        // A terminal whose copies fail is let go: nothing would ever show one held for no server.
-        for terminal in send_copies(out, peer, taken) {
+        let mut failed = Vec::new();
+        self.table.offer_orphans(peer, |terminal, pid, held| {
+            match send_copy(out, peer, terminal, pid, held) {
+                Transfer::Queued => true,
+                Transfer::WriterGone => false,
+                Transfer::CopyFailed => {
+                    // A descriptor limit affects all askers. Take the terminal to close it below.
+                    failed.push(terminal);
+                    true
+                }
+            }
+        });
+        for terminal in failed {
             self.table.close(peer, terminal);
             tracing::warn!(
                 server = peer.pid(),
@@ -108,7 +117,7 @@ impl<H: Hold, P: Processes> Keeper<H, P> {
             );
         }
         let mut untold = 0usize;
-        for (terminal, code) in self.table.take_ended() {
+        self.table.offer_ended(|terminal, code| {
             let ended = FromKeeper::Ended { terminal, code };
             if out.speaks(&ended) {
                 tracing::debug!(
@@ -117,11 +126,12 @@ impl<H: Hold, P: Processes> Keeper<H, P> {
                     ?code,
                     "told a terminal's exit"
                 );
-                out.send(Out::plain(ended));
+                out.send(Out::plain(ended))
             } else {
                 untold += 1;
+                true
             }
-        }
+        });
         if untold > 0 {
             tracing::info!(
                 server = peer.pid(),
@@ -176,26 +186,51 @@ pub(super) fn send_copies<H: Hold>(
     server: ServerId,
     taken: Vec<(TerminalId, u32, &H)>,
 ) -> Vec<TerminalId> {
-    let mut failed = Vec::new();
-    for (terminal, pid, held) in taken {
-        match held.copies() {
-            Ok(fds) => {
-                tracing::debug!(
-                    server = server.pid(),
-                    terminal = terminal.0,
-                    pid,
-                    "handed over a terminal"
-                );
-                out.send(Out {
-                    msg: FromKeeper::Orphan { terminal, pid },
-                    fds: fds.into(),
-                });
-            }
-            Err(e) => {
-                tracing::error!(terminal = terminal.0, error = %e, "a terminal's descriptors cannot be copied");
-                failed.push(terminal);
-            }
+    taken
+        .into_iter()
+        .filter_map(|(terminal, pid, held)| {
+            (matches!(
+                send_copy(out, server, terminal, pid, held),
+                Transfer::CopyFailed
+            ))
+            .then_some(terminal)
+        })
+        .collect()
+}
+
+enum Transfer {
+    Queued,
+    WriterGone,
+    CopyFailed,
+}
+
+/// A copy failure affects all connections. A stopped writer leaves the original
+/// descriptors available for the next connection.
+fn send_copy<H: Hold>(
+    out: &Outbox,
+    server: ServerId,
+    terminal: TerminalId,
+    pid: u32,
+    held: &H,
+) -> Transfer {
+    let fds = match held.copies() {
+        Ok(fds) => fds,
+        Err(e) => {
+            tracing::error!(terminal = terminal.0, error = %e, "a terminal's descriptors cannot be copied");
+            return Transfer::CopyFailed;
         }
+    };
+    if !out.send(Out {
+        msg: FromKeeper::Orphan { terminal, pid },
+        fds: fds.into(),
+    }) {
+        return Transfer::WriterGone;
     }
-    failed
+    tracing::debug!(
+        server = server.pid(),
+        terminal = terminal.0,
+        pid,
+        "handed over a terminal"
+    );
+    Transfer::Queued
 }
