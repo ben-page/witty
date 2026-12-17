@@ -6,10 +6,11 @@
 //! which comes without sleeping, so a window flooding ops still gets its updates and its answers between passes. An op
 //! taken in during a push's or a query step's lock wait runs once that push (the whole paced batch) or step is done.
 //!
-//! While this server hands itself to a newer build's, every op is held (`OpTurn`). The first one held ends the pass: it
-//! stays first in the line, and those behind it wait for it, as the queries and `Sync`s behind it do. The session sleeps
-//! meanwhile, unless a query handed over before that op is still to be stepped; the pushes go on. The router sends the
-//! window a message after it lets the ops run again, which wakes the session, and each round starts with a pass.
+//! While this server hands itself to a newer build's, every op is held (`OpTurn`). The first one held ends the pass:
+//! it stays first in the line, and those behind it wait for it, as the queries and `Sync`s behind it do. The session
+//! sleeps meanwhile, unless a query handed over before that op is still to be stepped; the pushes go on. The router
+//! sends the window a message after it lets the ops run again, which wakes the session, and each round starts with a
+//! pass.
 //!
 //! An op waits for its terminal's lock as a push does (`lock_responsive`): the router's messages are written meanwhile,
 //! what it hands over joins the line, and a close ends the wait and drops the op. The wait does hold up this window's

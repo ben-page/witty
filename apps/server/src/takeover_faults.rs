@@ -15,7 +15,8 @@
 //! - `JETTY_TAKEOVER_HOLD_BIND=<path>`: at step 3 the new server waits before binding its listeners until the
 //!   file exists, bounded by `TAKEOVER_STATE_WAIT`. This lets a relaunched window try before the server listens.
 //!
-//! The starter passes its whole environment to the server the keeper starts, so a test sets `FAIL`, `PROTO` and `HOLD_BIND` on the starter.
+//! The starter passes its whole environment to the server the keeper starts, so a test sets `FAIL`, `PROTO` and
+//! `HOLD_BIND` on the starter.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
