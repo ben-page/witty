@@ -86,6 +86,8 @@ criterion.workspace = true
 # The X11 key tap's tests on a private Xvfb: XTEST injects the keys, and a client that plays the toolkit selects
 # XInput 2 focus events as winit does.
 x11rb = { workspace = true, features = ["xkb", "xtest", "xinput"] }
+# The key records' tests capture what is logged: a main twin's record never is.
+tracing-subscriber.workspace = true
 
 [[bench]]
 name = "proc_cwd"

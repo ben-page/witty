@@ -46,6 +46,9 @@ pub(crate) fn record(
 
 #[cfg(test)]
 mod tests {
+    use std::io;
+    use std::sync::{Arc, Mutex, OnceLock};
+
     use super::*;
     use crate::keys::KeypadKey;
 
@@ -123,6 +126,71 @@ mod tests {
             ),
             None,
             "a release with no recorded press"
+        );
+    }
+
+    /// What `f` logged on this thread, at every level.
+    fn logged(f: impl FnOnce()) -> String {
+        #[derive(Clone, Default)]
+        struct Buf(Arc<Mutex<Vec<u8>>>);
+        impl io::Write for Buf {
+            fn write(&mut self, b: &[u8]) -> io::Result<usize> {
+                self.0.lock().unwrap().extend_from_slice(b);
+                Ok(b.len())
+            }
+            fn flush(&mut self) -> io::Result<()> {
+                Ok(())
+            }
+        }
+        // `tracing` decides once per log site whether anyone listens; with one subscriber registered it asks the
+        // thread that reaches the site first. Two kept registered make it ask every one.
+        static KEPT: OnceLock<[tracing::Dispatch; 2]> = OnceLock::new();
+        KEPT.get_or_init(|| {
+            let sink = || {
+                tracing::Dispatch::new(
+                    tracing_subscriber::fmt()
+                        .with_max_level(tracing::Level::DEBUG)
+                        .with_writer(io::sink)
+                        .finish(),
+                )
+            };
+            [sink(), sink()]
+        });
+        let buf = Buf::default();
+        let sink = buf.clone();
+        let subscriber = tracing_subscriber::fmt()
+            .with_max_level(tracing::Level::TRACE)
+            .with_ansi(false)
+            .with_writer(move || sink.clone())
+            .finish();
+        tracing::subscriber::with_default(subscriber, f);
+        String::from_utf8(buf.0.lock().unwrap().clone()).unwrap()
+    }
+
+    #[test]
+    fn a_main_twins_record_is_never_logged_and_a_keypad_keys_is_at_trace() {
+        let mut held = HeldKeys::default();
+        let log = logged(|| {
+            let five = |held: &mut HeldKeys, action| {
+                record(held, MAIN_5, action, Some(u32::from(b'5')), KeyMods::EMPTY)
+            };
+            assert!(five(&mut held, KeyAction::Press).is_some());
+            assert!(five(&mut held, KeyAction::Release).is_some());
+        });
+        assert_eq!(log, "", "a main twin's records");
+        let log = logged(|| {
+            let left = record(
+                &mut held,
+                KEYPAD_4,
+                KeyAction::Press,
+                Some(KP_LEFT),
+                KeyMods::EMPTY,
+            );
+            assert!(left.is_some());
+        });
+        assert!(
+            log.contains("TRACE") && log.contains("Left"),
+            "the capture works: {log}"
         );
     }
 }
