@@ -1,0 +1,124 @@
+#!/usr/bin/env bash
+set -euo pipefail
+here=$(cd "$(dirname "$0")" && pwd)
+repo=$(git -C "$here" rev-parse --show-toplevel)
+source "$here/lib.sh"
+
+declare -A crops=(
+  [needs-you]=1000x1302+0+0
+  [working]=1000x1302+0+0
+  [done]=1000x1302+0+0
+  [overview]=1000x1302+0+0
+)
+
+fail() { echo "$*" >&2; exit 1; }
+bin=$repo/target/release
+if (($#)); then
+  [[ $# == 2 && $1 == --bin-dir ]] || fail "Usage: $0 [--bin-dir DIR]"
+  bin=$(realpath "$2")
+fi
+for app in witty witty-server witty-keeper; do
+  [[ -x $bin/$app ]] || fail "Missing $bin/$app"
+done
+for tool in Xvfb magick python3 fc-match; do
+  command -v "$tool" >/dev/null || fail "Missing $tool"
+done
+python3 -I -c 'import Xlib' || fail "Missing python3 Xlib"
+[[ $(fc-match -f '%{family}' 'JetBrains Mono') == 'JetBrains Mono'* ]] || fail "Missing JetBrains Mono"
+
+run=
+tmp=$(mktemp -d)
+cleanup() {
+  if [[ -n ${run:-} ]]; then stop_run "$run"; fi
+  rm -rf -- "$tmp"
+}
+trap cleanup EXIT
+trap 'exit 130' INT TERM HUP
+mkdir "$tmp/shots"
+names=(needs-you working done overview light)
+for name in "${names[@]}"; do
+  echo "Capturing $name"
+  run=$tmp/$name
+  mkdir -p "$run/home" "$run/config/witty" "$run/state"
+  cd "$run/home"
+  # Start with no DISPLAY at all. Only the new server supplies the number.
+  capture_env "$run" 1 >"$run/env"
+  mapfile -t base < <(grep -v '^DISPLAY=' "$run/env")
+  n=
+  : >"$run/display"
+  env -i "${base[@]}" Xvfb -displayfd 3 -nolisten tcp -screen 0 2560x1600x24 3>"$run/display" 2>"$run/xlog" &
+  xvfb=$!
+  echo "$xvfb" >"$run/xvfb"
+  for _ in {1..100}; do
+    if read -r n <"$run/display"; then break; fi
+    sleep .05
+  done
+  kill -0 "$xvfb" && capture_env "$run" "$n" >"$run/env" || {
+    cat "$run/xlog"; fail "Unsafe or unavailable Xvfb display"
+  }
+  mapfile -t values <"$run/env"
+  isolated=(env -i "${values[@]}")
+  "${isolated[@]}" "$here/project.sh" "$run/home"
+  config=$run/config/witty/config.toml
+  python3 -I -c 'import json, sys; print("shell =", json.dumps(sys.argv[1:]))' "$here/scenes.sh" >"$config"
+  cat "$here/config.toml" >>"$config"
+  args=(--grid 100x30 --debug-action new_tab --debug-action new_tab --debug-action new_tab)
+  case $name in
+    done) args+=(--debug-action go_to_tab_1) ;;
+    overview) args+=(--debug-action open_overview) ;;
+    light) printf '\n[colors]\nscheme = "crisp-light"\n' >>"$config" ;;
+  esac
+  realpath "$bin/witty" >"$run/client"
+  png=$run/window.png
+  kill -0 "$xvfb"
+  "${isolated[@]}" timeout 30 "$bin/witty" "${args[@]}" --screenshot "$png" 9000 >"$run/log" 2>&1 &
+  client=$!
+  sleep 4
+  for i in {1..4}; do
+    [[ -f $run/ready-$i ]] || { cat "$run/log"; fail "Missing scene $i"; }
+  done
+  if [[ $name != done ]]; then
+    kill -0 "$xvfb"
+    # The debug actions run in one frame, when only tab one exists in
+    # the client's mirror. Select tab two after the new tabs arrive.
+    focus=("$run" ":$n")
+    if [[ $name == needs-you ]]; then focus+=(--tab-two); fi
+    "${isolated[@]}" python3 -I "$here/focus.py" "${focus[@]}" || { cat "$run/log"; exit 1; }
+  fi
+  wait "$client" || { cat "$run/log"; exit 1; }
+  stop_run "$run"
+  wait "$xvfb" || true
+  run=
+  magick identify "$png"
+  # The tab bar can add an extra row while the window fits the grid.
+  # Trim surplus blank lines at the bottom without scaling the text.
+  magick "$png" -crop 1741x1302+0+0 +repage -resize '1920x>' -quality 90 "$tmp/shots/$name-wide.webp"
+  if [[ $name != light ]]; then
+    magick "$png" -crop "${crops[$name]}" +repage -quality 90 "$tmp/shots/$name-narrow.webp"
+  fi
+  if [[ $name == needs-you ]]; then
+    magick "$png" -crop 1200x630+0+0 +repage "$tmp/social.png"
+  fi
+done
+
+cd "$tmp"
+python3 -I - "${names[@]}" >shots.json <<'PY'
+import json, subprocess, sys
+
+def image(name, size):
+    path = f"shots/{name}-{size}.webp"
+    dimensions = subprocess.check_output(["magick", "identify", "-format", "%w %h", path])
+    width, height = map(int, dimensions.split())
+    return dict(file=path, width=width, height=height)
+
+shots = [dict(name=name, wide=image(name, "wide"),
+              narrow=None if name == "light" else image(name, "narrow")) for name in sys.argv[1:]]
+for size in ("wide", "narrow"):
+    if len({(s[size]["width"], s[size]["height"]) for s in shots if s[size]}) != 1:
+        sys.exit(f"Inconsistent {size} dimensions")
+print(json.dumps(shots, indent=2))
+PY
+mkdir -p "$repo/site/public/shots" "$repo/site/src/data"
+cp shots/*.webp "$repo/site/public/shots/"
+cp social.png "$repo/site/public/"
+cp shots.json "$repo/site/src/data/"

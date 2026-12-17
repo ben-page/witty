@@ -1,0 +1,9 @@
+[font]
+family = "JetBrains Mono"
+size_px = 14.0
+
+[tray]
+enabled = false
+
+[notifications]
+enabled = false

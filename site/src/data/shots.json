@@ -1,0 +1,63 @@
+[
+  {
+    "name": "needs-you",
+    "wide": {
+      "file": "shots/needs-you-wide.webp",
+      "width": 1741,
+      "height": 1302
+    },
+    "narrow": {
+      "file": "shots/needs-you-narrow.webp",
+      "width": 1000,
+      "height": 1302
+    }
+  },
+  {
+    "name": "working",
+    "wide": {
+      "file": "shots/working-wide.webp",
+      "width": 1741,
+      "height": 1302
+    },
+    "narrow": {
+      "file": "shots/working-narrow.webp",
+      "width": 1000,
+      "height": 1302
+    }
+  },
+  {
+    "name": "done",
+    "wide": {
+      "file": "shots/done-wide.webp",
+      "width": 1741,
+      "height": 1302
+    },
+    "narrow": {
+      "file": "shots/done-narrow.webp",
+      "width": 1000,
+      "height": 1302
+    }
+  },
+  {
+    "name": "overview",
+    "wide": {
+      "file": "shots/overview-wide.webp",
+      "width": 1741,
+      "height": 1302
+    },
+    "narrow": {
+      "file": "shots/overview-narrow.webp",
+      "width": 1000,
+      "height": 1302
+    }
+  },
+  {
+    "name": "light",
+    "wide": {
+      "file": "shots/light-wide.webp",
+      "width": 1741,
+      "height": 1302
+    },
+    "narrow": null
+  }
+]
