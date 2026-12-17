@@ -1,3 +1,4 @@
+use jetty_core::WindowId;
 use jetty_protocol::{
     ActivityEntryView, ConsentView, MAX_ACTIVITY_ENTRIES, MAX_ACTIVITY_OUTPUT, MAX_COMMAND,
     MAX_CONSENT_TEXT, Pos, PosRange, WireText, encoded_len,

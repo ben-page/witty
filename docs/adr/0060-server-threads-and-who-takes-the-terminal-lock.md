@@ -128,7 +128,7 @@ The server's waits and log sizes:
 None of them is a setting, by the owner's decision: each bounds a failure, and no symptom would tell a user which to
 change.
 
-Not part of that ruling: a window is dropped once more than 64 MiB or 4,096 messages wait for it (`client.rs`). An op
+Not part of that ruling: a window is dropped once more than 64 MiB or 4,096 messages wait for it (`client/queue.rs`). An op
 counts until it is done and a query until it is answered. Views do not count: a newer one replaces one that waits.
 
 ## Alternatives considered
