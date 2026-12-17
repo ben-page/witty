@@ -180,3 +180,69 @@ fn a_restored_scratch_that_started_is_recorded_as_it_is_now() {
     assert_eq!(titles.len(), 2, "{titles:?}");
     assert!(titles.contains(&"as it is now"), "{titles:?}");
 }
+
+/// A transient failure of the first Recently closed write must not remove the only copy of a
+/// session that failed to start. A second restart must not add the same record again.
+#[test]
+fn a_failed_recent_write_keeps_a_restored_session_recoverable() {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use witty_core::{SessionStore, StoreError};
+
+    struct FailOnce {
+        store: Box<dyn SessionStore>,
+        failed: AtomicBool,
+    }
+
+    impl SessionStore for FailOnce {
+        fn load(&self) -> Result<Vec<SessionRecord>, StoreError> {
+            self.store.load()
+        }
+
+        fn save(&self, records: &[SessionRecord]) -> Result<(), StoreError> {
+            if !self.failed.swap(true, Ordering::Relaxed) {
+                return Err(StoreError::Io {
+                    action: "write",
+                    path: "recently-closed.json".into(),
+                    source: Box::new(std::io::Error::other("injected failure")),
+                });
+            }
+            self.store.save(records)
+        }
+    }
+
+    let disk = Disk {
+        sessions: Vec::new(),
+        layout: SavedLayout {
+            workspaces: vec![workspace("lost", vec![saved("a", GONE)], None)],
+        },
+    };
+    let (mut cfg, saves) = config_on(disk.clone());
+    cfg.store = Box::new(FailOnce {
+        store: cfg.store,
+        failed: AtomicBool::new(false),
+    });
+    cfg.spawner = super::NeverStarts::new();
+    let mut r = super::router_of(cfg);
+    r.restore_layouts();
+    turn(&mut r, Wake::Timeout);
+    assert_whole(r.model.recently_closed(), &["a"], r.now.unix);
+    let disk = saves.applied_to(disk, &mut r);
+    assert!(
+        !disk.sessions.is_empty() || !disk.layout.workspaces.is_empty(),
+        "session missing from both stores"
+    );
+
+    let (mut again, saves) = router_on(disk.clone());
+    again.restore_layouts();
+    turn(&mut again, Wake::Timeout);
+    let disk = saves.applied_to(disk, &mut again);
+    assert_eq!(disk.sessions, r.model.recently_closed());
+    assert!(
+        disk.layout.workspaces.is_empty(),
+        "removed from the layouts after recovery"
+    );
+    let (mut twice, _) = router_on(disk.clone());
+    twice.restore_layouts();
+    turn(&mut twice, Wake::Timeout);
+    assert_eq!(twice.model.recently_closed(), disk.sessions);
+}

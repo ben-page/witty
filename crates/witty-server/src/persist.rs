@@ -168,11 +168,19 @@ impl LayoutLoader {
     }
 }
 
-/// Saves `items`; a refusal is logged, the first one to a newer file at `warn`, later ones at `debug`.
+/// Retry an I/O failure once before the following layout can drop the only copy of a
+/// session that failed to start. A persistent failure must still let other saves through.
 fn save_logged(store: &dyn SessionStore, newer: &NewerOnce, items: &[SessionRecord]) {
-    if let Err(e) = store.save(items) {
+    let saved = match store.save(items) {
+        Err(e @ StoreError::Io { .. }) => {
+            tracing::debug!(error = %e, "retrying the Recently closed save");
+            store.save(items)
+        }
+        result => result,
+    };
+    if let Err(e) = saved {
         if newer.is_first(&e) {
-            tracing::warn!(error = %e, "could not save Recently closed");
+            tracing::warn!(error = %e, "could not save Recently closed, sessions may be lost");
         } else {
             tracing::debug!(error = %e, "could not save Recently closed");
         }
@@ -450,6 +458,68 @@ mod tests {
         assert!(finish_twice_returns(w), "finish returned");
         release.join().expect("release thread");
         assert_eq!(*seen.lock().expect("seen"), vec![rec(1), rec(2)]);
+    }
+
+    /// Record the order of both stores' writes while only Recently closed fails.
+    #[derive(Clone)]
+    struct Fault {
+        writes: Sender<&'static str>,
+        failure: fn() -> StoreError,
+    }
+
+    impl SessionStore for Fault {
+        fn load(&self) -> Result<Vec<SessionRecord>, StoreError> {
+            Ok(Vec::new())
+        }
+        fn save(&self, _: &[SessionRecord]) -> Result<(), StoreError> {
+            self.writes.send("recent").expect("record recent");
+            Err((self.failure)())
+        }
+    }
+
+    impl LayoutStore for Fault {
+        fn load(&self) -> Result<SavedLayout, StoreError> {
+            Ok(SavedLayout::default())
+        }
+        fn save(&self, _: &SavedLayout) -> Result<(), StoreError> {
+            self.writes.send("layout").expect("record layout");
+            Ok(())
+        }
+    }
+
+    /// The first layout follows the attempts at Recently closed. A later layout still
+    /// reaches disk and neither a flush nor shutdown waits for a permanent fault to clear.
+    fn writes_despite(failure: fn() -> StoreError) -> Vec<&'static str> {
+        let (writes, seen) = unbounded();
+        let fault = Fault { writes, failure };
+        let w = PersistWriter::spawn(Box::new(fault.clone()), Box::new(fault), LIVENESS)
+            .expect("spawn");
+        w.save(rec(1));
+        w.save_layout(layout("first"));
+        assert_eq!(w.flushed().recv_timeout(LIVENESS), Ok(()));
+        w.save_layout(layout("later"));
+        assert!(finish_twice_returns(w), "the writer did not finish");
+        seen.try_iter().collect()
+    }
+
+    #[test]
+    fn a_persistent_recent_write_error_gets_one_retry_before_layouts_continue() {
+        let writes = writes_despite(|| StoreError::Io {
+            action: "write",
+            path: "recently-closed.json".into(),
+            source: Box::new(io::Error::other("always fails")),
+        });
+        assert_eq!(writes, ["recent", "recent", "layout", "layout"]);
+    }
+
+    #[test]
+    fn a_recent_write_refusal_is_not_retried() {
+        let writes = writes_despite(|| StoreError::Newer {
+            path: "recently-closed.json".into(),
+            found: 2,
+            supported: 1,
+        });
+        assert_eq!(writes, ["recent", "layout", "layout"]);
     }
 
     /// Refuses every save as a newer file refuses it.

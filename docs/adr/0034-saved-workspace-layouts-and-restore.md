@@ -1,6 +1,6 @@
 # 0034. Saved workspace layouts, restored detached with fresh shells
 
-- Status: Accepted (2026-12-10); amended by 0037 (running programs survive the server on Linux); superseded in part by 0055 (layout version 4, kept ids and which workspaces a window showed); revised 2026-12-14 (#444); revised 2026-12-15 (#647, #658)
+- Status: Accepted (2026-12-10); amended by 0037 (running programs survive the server on Linux); superseded in part by 0055 (layout version 4, kept ids and which workspaces a window showed); revised 2026-12-14 (#444); revised 2026-12-15 (#647, #658). Revised 2026-12-17 (#678)
 - Date: 2026-12-10
 - Deciders: owner, Claude session
 
@@ -91,6 +91,10 @@ gone (Zellij holds commands behind "Press ENTER to run"; tmux-resurrect runs onl
   goes, be it this one. The record is taken from the list in memory only, and each batch of saves writes Recently closed
   before the layouts, both after the start's outcome: a crash in between can show a session twice, or leave a program
   just started to be taken over into "Recovered", and loses one only where no keeper runs.
+- **If a Recently closed save fails** with an I/O error, the writer retries it immediately once before writing
+  layouts. If both attempts fail, the writer logs the risk and continues saving layouts. A failed start can
+  then lose its session on restart. Holding layouts back indefinitely could discard later work or restore
+  terminals the user deliberately ended.
 - **Nothing runs on its own.** A terminal that ran something other than a plain shell holds one command: a command
   still held from before; else the agent's resume command from its adapter (the optional `AgentAdapter::resume_command`,
   reached through `AgentService::resume_command`; Claude Code: `claude --resume=<id>`, only for a safe id); else the trusted command its shell was running; else the command it was launched
@@ -172,3 +176,6 @@ gone (Zellij holds commands behind "Press ENTER to run"; tmux-resurrect runs onl
   existing `witty-persist` thread, which coalesces to the newest and writes." Why: a tab made, or a held command
   answered, within a second before a crash was lost from the saved layouts, so its terminal was taken over into
   "Recovered" and an answered command was offered again (#444, #576).
+- 2026-12-17 (#678). Added "If a Recently closed save fails" to Decision. A single failed write could lose a
+  restored session when the following layout save removed its tab. A retry covers that failure while keeping
+  later layout saves independent of an ongoing storage problem.
