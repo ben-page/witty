@@ -1,4 +1,4 @@
-# The Jetty site and the preview download: design
+# Preview 1: the rename to Witty, the site and the download: design
 
 Date: 2026-12-15
 Status: Draft, waiting for the owner's approval
@@ -8,24 +8,24 @@ or is a fact about the repo.
 
 ## 1. Intent
 
-The owner is about to publish Jetty's first public build, "preview 1". Today a visitor finds a GitHub repo with no
-description, no release and an install that needs a Rust toolchain. This work gives them a site that shows what Jetty
-does and a file they can download and run.
+The owner is about to publish the product's first public build, "preview 1". Today a visitor finds a GitHub repo with no
+description, no release and an install that needs a Rust toolchain. This work renames the product
+Witty, then gives them a site that shows what Witty does and a file they can download and run.
 
 The owner's words: "make an initial site to promote and demonstrate jetty. keep it clean and professional. will need
 additional docs and guides for content"; "hosted on github pages"; "let's just get it ready for downloads. i'll release
 preview1 shortly". References: tabby.sh, nimbra.me, flectar.com/mail.
 
 The visitor is someone on Linux who runs coding agents in terminals, probably several at once. In a few seconds they
-should see that Jetty tells them which agent needs them. Then they download it, install it without root or Rust, and
+should see that Witty tells them which agent needs them. Then they download it, install it without root or Rust, and
 have a first agent running from one short guide.
 
 ## 2. Goals, non-goals, anti-goals
 
 **Goals**
-- A landing page that demonstrates Jetty: the visitor clicks a status and sees the app in that state.
+- A landing page that demonstrates Witty: the visitor clicks a status and sees the app in that state.
 - A download that runs on common Linux distributions from the last few years, with an installer and an uninstaller.
-- The existing user guides readable and searchable on the site, plus three new ones (§6).
+- The existing user guides readable and searchable on the site, plus three new ones (§7).
 - Releasing again later means running one script and changing one file.
 
 **Non-goals**
@@ -36,7 +36,7 @@ have a first agent running from one short guide.
 - Pointing Help › User Guides at the site. Installed clients keep the GitHub address, so `docs/user/README.md` stays.
 
 **Anti-goals: it fails if**
-- the page claims more than Jetty does (§4.4);
+- the page claims more than Witty does (§5.4);
 - the download fails to start on a distribution the page says it supports;
 - a second copy of the guides appears and drifts from `docs/user/`;
 - it reads as a template: capital-letter labels over headings, rows of identical cards, gradients for decoration.
@@ -46,29 +46,95 @@ have a first agent running from one short guide.
 - The repo is public: nothing from an employer or a private project, in pictures and example text too. The example
   project is made up.
 - Only the owner pushes, changes repository settings, tags and publishes a release.
-- An agent never runs an installer against the owner's home folder, and never connects to the owner's running Jetty.
+- An agent never runs an installer against the owner's home folder, and never connects to the owner's running Witty.
   Installer tests run in a sandboxed `HOME` or a container; screenshots use temporary XDG folders and a private X
   server.
-- **The name stays Jetty (owner, 2026-12-16).** ADR-0010 deferred a trademark check to release. The check found JETTY
-  registered in the US to the Eclipse Foundation for development software (registration 3654634, active), and the
-  Eclipse trademark policy forbids using a project's name in another product's name. The owner chose to ship as Jetty
-  knowing this. The site plan records it in ADR-0010 as a revision.
+- **The product is renamed Witty before anything is published (§4).**
 - **A preview may be tagged when the release gate fails (owner, 2026-12-16).** The gate is still run before tagging,
   and each failed gate becomes an issue. Previews make no speed or memory claims. Every other release still needs a
   passing gate. The gate measures its own host build, not the container build people download; for previews that
   difference is accepted. `releasing.md` gains this rule.
-- Copy uses Jetty's vocabulary: window, workspace, tab, terminal, session, context, Overview.
+- Copy uses Witty's vocabulary: window, workspace, tab, terminal, session, context, Overview.
 
-## 4. The landing page
+## 4. The rename to Witty
 
-### 4.1 Look (owner's pick: "live tabs, amber download button")
+### 4.1 The decision (owner, 2026-12-16)
+
+- **Jetty is renamed Witty before preview 1.** ADR-0010 deferred a trademark check to release. The check found JETTY
+  registered in the US to the Eclipse Foundation for development software (registration 3654634, active), and the
+  Eclipse trademark policy forbids using a project's name in another product's name.
+- **Written "Witty" in text and `witty` in code.** Never "WiTTY": that styling is another project's.
+- What the check found for Witty: no live US trademark for software in third-party trackers (the US register itself was
+  not searched; the owner searches it before tagging). Two small terminal projects share the name, a browser terminal
+  for teaching (syssecfsu/witty) and a two-star AI terminal (milesxu/witty); the owner accepted that. `witty` on
+  crates.io is an unrelated 2017 crate; Witty publishes no crates.
+- **No continuity with Jetty (owner: "continuity isn't important").** Witty reads none of Jetty's folders or settings
+  and has no code for moving them.
+
+### 4.2 What changes
+
+Everything in the tree, by one re-runnable script, `scripts/rename-to-witty.sh`, then hand fixes:
+
+- crate, package and tool names (`jetty-core` becomes `witty-core`), Rust identifiers (`jetty_core`, `JettyMode`), and
+  file and folder names;
+- the programs: `witty`, `witty-server`, `witty-tray`, `witty-keeper`; the hook command `witty-server hook`;
+- the app id `witty`, and with it the config, state and runtime folders, the desktop entry, the icon names and the
+  window class;
+- every `JETTY_*` environment variable, file suffixes such as `.jetty-backup-…`, and names in UI text ("Jetty mode"
+  becomes "Witty mode");
+- the user guides, rules, standards, ADRs, specs, plans, scripts and tests; `scripts/new-worktree.sh` makes
+  `witty-<name>` worktrees;
+- the app's GitHub links, to `github.com/ben-page/witty`.
+
+What stays:
+- git history, and the text of GitHub issues;
+- ADR-0010, revised in place under the repo's rules: its body names Witty, and its Revisions section keeps the Jetty
+  text and the trademark finding;
+- protocol numbers such as OSC 7501, and every behaviour.
+
+Also: "witty" leaves the word list that names new workspaces (`crates/jetty-core/src/lifecycle/names.rs`).
+
+**The icon stays for preview 1.** It is a pier, unrelated to Eclipse's logo, and a new icon is not needed to ship.
+A new one gets an issue. **(call)**
+
+### 4.3 When it lands
+
+The rename touches nearly every file, so any branch started before it conflicts everywhere. **It lands when no other
+plan session is running:** after the sessions in flight finish, and before the next start. A branch that predates it
+runs the same script on itself, commits, then rebases; the script is deleted by an issue once no such branch is left.
+**(call)**
+
+### 4.4 Proof
+
+- `scripts/check.sh` passes, with its counts.
+- `git grep -i jetty` finds only ADR-0010's history, the rename script, and this spec; the plan lists each kept hit.
+- The sandboxed install test installs and removes Witty's files under the new names.
+- A Witty window opens in the sandbox and takes a screenshot.
+
+### 4.5 The owner's steps
+
+Before pulling the rename (`scripts/install.sh` uninstalls Witty after it lands, not Jetty):
+1. Quit Jetty with File › Quit and End Everything. Its terminals end.
+2. From the current checkout, `scripts/install.sh --uninstall`.
+3. Remove the hooks whose command contains `jetty-server hook` from `~/.claude/settings.json`. Witty asks to add its
+   own.
+4. Optionally copy `~/.config/jetty/config.toml` to `~/.config/witty/`. Nothing else is worth keeping.
+
+After it lands: rename the GitHub repo to `witty` (GitHub redirects the old address, so links in earlier builds keep
+working; never create a new `jetty` repo under the account, which would end the redirect), point the local remote at
+it, install Witty, and decide whether to rename the local folders (Claude Code's memory for this project is keyed on
+the primary checkout's path, so a session moves it).
+
+## 5. The landing page
+
+### 5.1 Look (owner's pick: "live tabs, amber download button")
 
 The picked mockup is direction C in `.superpowers/site-design/mockup/landing.html` in the primary checkout (untracked,
 so the plan carries over the markup and values it needs). Its parts:
 
 ```
-[icon] Jetty                                        Docs   GitHub
-Know which agent              Jetty is a terminal for Linux that shows what each of
+[icon] Witty                                        Docs   GitHub
+Know which agent              Witty is a terminal for Linux that shows what each of
 needs you                     your coding agents is doing, and keeps them running
                               when you close the window.
                               [Download preview 1]  [View on GitHub]
@@ -90,7 +156,7 @@ footer
 - The top bar has Docs and GitHub. The mockup's "Features" and "Guides" are dropped: the features are on the page
   itself, and the guides are in the docs sidebar. **(call)**
 
-### 4.2 The live tabs
+### 5.2 The live tabs
 
 - Four buttons: Needs you (selected at load), Working, Done, Overview. Pressing one changes the picture at once and
   nothing else moves.
@@ -100,10 +166,10 @@ footer
 - On a phone, a full window shrinks until its text is unreadable. Narrow screens get their own crops, showing the tab
   bar and the part that matters in each state. **(call)**
 
-### 4.3 Pictures
+### 5.3 Pictures
 
 - Real captures of the preview 1 build with a made-up project. The agent conversations are scripted, and a short caption
-  says so: "Screens from Jetty itself. The project and conversations are examples." **(call)**
+  says so: "Screens from Witty itself. The project and conversations are examples." **(call)**
 - The capture scripts are committed under `site/`, so one command retakes the pictures for a later release. Rough
   working versions are in `.superpowers/site-design/captures/` in the primary checkout (untracked; their paths are
   fixed to a temporary folder).
@@ -113,7 +179,7 @@ footer
   clears Done. **(call)**
 - The same scripts make the social preview picture (1200 by 630).
 
-### 4.4 What the copy may claim
+### 5.4 What the copy may claim
 
 - Say plainly that Claude Code is the agent with full support today: status, session titles and the list of commands.
   Other programs get a status when they report one (OSC 7501), ring the bell, send a notification, or run for a while.
@@ -122,15 +188,15 @@ footer
   mean through a reboot or logging out: layouts come back with fresh shells. The page must not blur this.
 - No speed or memory claims until the release gate has measured them.
 - The footer has the licence (MIT or Apache-2.0), links to issues and the security policy, "Windows and macOS are
-  planned", and a line that Claude Code is Anthropic's product and Jetty is not affiliated with Anthropic.
+  planned", and a line that Claude Code is Anthropic's product and Witty is not affiliated with Anthropic.
 
-## 5. The download page
+## 6. The download page
 
-"Download preview 1" opens `/jetty/download/`, not the file itself, because the file needs three more steps to be of
+"Download preview 1" opens `/witty/download/`, not the file itself, because the file needs three more steps to be of
 use. **(call)** The page has:
 
 - an amber button that downloads the archive, with its size, architecture (x86-64) and SHA-256;
-- the commands: check the sum, unpack, `./install.sh`, start Jetty from the app menu;
+- the commands: check the sum, unpack, `./install.sh`, start Witty from the app menu;
 - what it needs: the oldest supported distributions, a Wayland or X11 session, a Vulkan or OpenGL driver; and for the
   tray icon on GNOME, the extension;
 - what a preview means: the author uses it daily, things may change, where to report a problem;
@@ -139,16 +205,16 @@ use. **(call)** The page has:
 The version, tag, archive name, size and sum come from one file, `site/src/data/release.json`. Nothing else on the site
 repeats them. The link names the release's tag, because GitHub's "latest release" address skips pre-releases.
 
-## 6. Docs and guides
+## 7. Docs and guides
 
 - **`docs/user/` stays the only copy.** The site build reads those files. They must keep reading well on GitHub, so they
   gain no site-only syntax. The build takes the title from the first heading and turns links between guides, with their
   anchors, into site links. A link to another file in the repo becomes a GitHub link.
 - **A broken link or anchor between guides fails the site build.**
-- Addresses: `/jetty/docs/` and `/jetty/docs/<file name>/`. The sidebar has two groups: Guides (the new ones and
+- Addresses: `/witty/docs/` and `/witty/docs/<file name>/`. The sidebar has two groups: Guides (the new ones and
   Installing) and Reference (the rest). Search is Starlight's built-in one. Each page has an "Edit on GitHub" link.
 - Three new guides, each short, task-first, and listed in `docs/user/README.md`:
-  1. **`getting-started.md`**: install, open Jetty, start Claude Code, see its status change, answer it, close the
+  1. **`getting-started.md`**: install, open Witty, start Claude Code, see its status change, answer it, close the
      window and come back.
   2. **`agents-in-worktrees.md`**: run several agents at once, one per git worktree: making the worktrees, a tab for
      each, branch labels and repository colours, the Overview, notifications, workspaces per repo.
@@ -158,14 +224,14 @@ repeats them. The link names the release's tag, because GitHub's "latest release
   guides that name `scripts/install.sh`, are corrected to match.
 - The long guides are not split or rewritten here.
 
-## 7. How the site is built
+## 8. How the site is built
 
 - **Astro with Starlight, in `site/`** (owner's pick). The landing and download pages are plain Astro pages; Starlight
   renders the docs. Starlight's colours and font are set to match the landing page.
 - It is static and outside the Cargo workspace. Node's version and every package are pinned by a lockfile.
 - **No requests to other sites, no analytics, no cookies.** Inter is served from the site. **(call)**
-- It also has a page-not-found page, a favicon from Jetty's icon, page descriptions and a sitemap.
-- **Address: `https://ben-page.github.io/jetty/`.** The address and base path are set in one place, so a domain can be
+- It also has a page-not-found page, a favicon from Witty's icon, page descriptions and a sitemap.
+- **Address: `https://ben-page.github.io/witty/`.** The address and base path are set in one place, so a domain can be
   added later.
 - **A GitHub Actions workflow builds and publishes** when `main` is pushed with a change to the site, the guides or the
   icons, and when started by hand. It has only the permissions Pages needs, and every action is pinned to a commit.
@@ -178,19 +244,19 @@ repeats them. The link names the release's tag, because GitHub's "latest release
 - Records: an ADR for the site (static Astro build outside the workspace, `docs/user/` as its source), a row in the
   rules index, and a line in `docs-and-rules.md` that the guides are published on the site.
 
-## 8. The download
+## 9. The download
 
-### 8.1 The packaging script
+### 9.1 The packaging script
 
 `scripts/package.sh` builds the four binaries and writes to `target/dist/`:
 
-- `jetty-<version>-x86_64-linux.tar.xz`
+- `witty-<version>-x86_64-linux.tar.xz`
 - the same name with `.sha256`
 - a `release.json` to copy into `site/src/data/`
 - the debug symbols in a separate archive, kept by the owner, so a crash report from the stripped binaries can be read.
 
 Requirements:
-- **It builds in a container with an older glibc.** The owner's installed `jetty` needs glibc 2.44, which Ubuntu 24.04
+- **It builds in a container with an older glibc.** The owner's installed `witty` needs glibc 2.44, which Ubuntu 24.04
   (2.39) does not have. Target: glibc 2.35 or older, which covers Ubuntu 22.04 and Debian 12. The base image is pinned.
   **(call)**
 - It uses podman or docker, the toolchain pinned in `rust-toolchain.toml`, the lockfile, and one build per app, as the
@@ -200,47 +266,48 @@ Requirements:
   the build machine's home folder.
 - It never tags, uploads or installs, so an agent may run it.
 
-### 8.2 The archive and its installer
+### 9.2 The archive and its installer
 
 One top folder holds the binaries, the icons, `install.sh`, both licence files, the third-party notices and a short
 `README`. `install.sh`:
 
 - installs for the current user, no root: binaries in `~/.local/bin`, the desktop entry and icons under
   `~/.local/share`, reusing `scripts/install-desktop.sh`; **(call)**
-- is run again to upgrade, safely while Jetty is running. If a server is running it says so, and what to do next: open
+- is run again to upgrade, safely while Witty is running. If a server is running it says so, and what to do next: open
   a new window and choose **Upgrade…** if it is offered; if it is not, the old server keeps running until File ›
-  Quit and End Everything, which ends every terminal. Jetty offers **Upgrade…** only when the new build's protocol
-  version is higher (`crates/jetty-ui/src/banner.rs`), not for every new build. The guides say the same. Offering it for
+  Quit and End Everything, which ends every terminal. Witty offers **Upgrade…** only when the new build's protocol
+  version is higher (`crates/witty-ui/src/banner.rs`), not for every new build. The guides say the same. Offering it for
   every new build is app work outside this design: an issue, to be closed before preview 2; **(call)**
-- warns when `~/.local/bin` is not on `PATH`, or when another `jetty`, such as one from `cargo install`, comes first;
+- warns when `~/.local/bin` is not on `PATH`, or when another `witty`, such as one from `cargo install`, comes first;
 - checks the architecture and glibc before copying anything, and names what is missing;
 - `--uninstall` removes exactly what it installed and keeps settings and sessions.
 
-### 8.3 Third-party notices (#77)
+### 9.3 Third-party notices (#77)
 
 The licence texts of every crate linked into the four binaries, and of the bundled fonts, go in one generated file
 (cargo-about or similar, a build-time tool only). About a dozen linked crates, `egui` among them, publish no licence
 file. For those, the text and copyright line come from the crate's own repository at that version, kept in this repo.
 Packaging fails if a crate has neither, so a new dependency cannot ship without its notice. This closes #77. **(call)**
 
-### 8.4 Proof that it works
+### 9.4 Proof that it works
 
 - The installer has script tests beside the existing ones: install, run again, uninstall, `PATH` warnings, unsupported
   system. They use a sandboxed home.
-- Before release, the archive is installed in clean containers. In each, Jetty opens on a virtual display and takes a
+- Before release, the archive is installed in clean containers. In each, Witty opens on a virtual display and takes a
   screenshot with a shell prompt in it. Ubuntu 24.04 and 26.04, Debian 13 and current Fedora must pass, or the release
   waits. Ubuntu 22.04 and Debian 12 are tried too; one that fails gets an issue and is left off the download page, which
   names only distributions that passed. **(call)**
 - Containers do not cover real GPUs or Wayland desktops. The release notes say what was tried.
 
-## 9. Order of work
+## 10. Order of work
 
-Two plans, which can run at the same time:
+Three plans. The rename runs first, alone (§4.3); then the other two can run at the same time:
 
-1. **Packaging:** §8, and the steps in `releasing.md`.
-2. **Site:** §4 to §7, with a placeholder `release.json` marked as such.
+0. **Rename:** §4.
+1. **Packaging:** §9, and the steps in `releasing.md`.
+2. **Site:** §5 to §8, with a placeholder `release.json` marked as such.
 
-The rewritten `install.md` and `README.md` (§6) are the site plan's last step and land with the real `release.json`, not
+The rewritten `install.md` and `README.md` (§7) are the site plan's last step and land with the real `release.json`, not
 before. `main` is pushed for other reasons, and GitHub and Help › User Guides would otherwise point at a download that
 does not exist. **(call)**
 
@@ -257,7 +324,7 @@ and the installer's commands, all fixed here. The final screenshots are taken la
 5. Once only: set Pages to publish from GitHub Actions, and fill in the repo's description and website.
 6. Push `main`, and check the live download.
 
-## 10. Approaches considered
+## 11. Approaches considered
 
 - **Astro with Starlight (picked).** A custom landing page and full docs (sidebar, search, light and dark) in one
   design. It costs Node and npm in a Rust repo, kept inside `site/`. Recommended because the docs are half of the site.
@@ -265,10 +332,10 @@ and the installer's commands, all fixed here. The final screenshots are taken la
 - **A hand-written page plus mdBook.** The least tooling, and it reads the guides almost as they are. The docs would
   look like a Rust manual, separate from the landing page.
 
-The owner picked the first. For the look, "The pier" (an illustrated page with the app standing on the icon's jetty) and
+The owner picked the first. For the look, "The pier" (an illustrated page with the app standing on the icon's witty) and
 "Dusk" (dark, navy, with the picture running off the edge) were mocked up and not picked.
 
-## 11. Left to the builder
+## 12. Left to the builder
 
 File layout inside `site/`, how the guides are loaded (a loader or a copy step), image formats and sizes, the final
-wording within §4.4, the container image, the notices tool, and how the tests are arranged.
+wording within §5.4, the container image, the notices tool, and how the tests are arranged.
