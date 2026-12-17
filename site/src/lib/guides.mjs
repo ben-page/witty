@@ -20,7 +20,7 @@ export function guidePage(markdown, name) {
   let description = (summary || title).replace(/\s+/g, ' ').trim();
   if (description.length > 160) {
     const boundary = description.lastIndexOf(' ', 159);
-    description = description.slice(0, boundary > 0 ? boundary : 159) + '…';
+    description = boundary < 0 ? '…' : description.slice(0, boundary) + '…';
   }
   const editUrl = `${REPO_URL}/edit/main/docs/user/${name}.md`;
   const body = markdown.slice(first.position.end.offset).replace(/^\r?\n/, '');
@@ -38,15 +38,15 @@ export function checkGuides(names, sidebar, readmeLinks) {
   const problems = [];
   const slugs = sidebar.flatMap(group => group.items.map(item => item.slug));
   const links = readmeLinks.map(url => url.split('#')[0].replace(/^\.\//, ''));
-  for (const name of names) {
-    if (name === 'README') continue;
+  const guides = names.filter(name => name !== 'README');
+  for (const name of guides) {
     if (slugs.filter(slug => slug === 'docs/' + name).length !== 1) {
       problems.push(`${name}.md must appear exactly once in the sidebar`);
     }
     if (!links.includes(name + '.md')) problems.push(`${name}.md is missing from README.md`);
   }
   for (const slug of slugs) {
-    if (!names.some(name => slug === 'docs/' + name)) problems.push(`${slug} has no guide`);
+    if (!guides.some(name => slug === 'docs/' + name)) problems.push(`${slug} has no guide`);
   }
   return problems;
 }

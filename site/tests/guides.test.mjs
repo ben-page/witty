@@ -41,3 +41,16 @@ test('a_guide_missing_from_the_sidebar_or_readme_is_reported', () => {
     assert.match(errors.join('\n'), message);
   }
 });
+
+test('a_description_with_no_complete_word_that_fits_is_an_ellipsis', () => {
+  const word = '😀'.repeat(161);
+  assert.equal(guidePage('# Heading\n\n' + word, 'long').frontmatter.description, '…');
+});
+
+test('the_readme_is_published_at_the_docs_index_only', () => {
+  const names = ['README', 'install'];
+  const items = [{ slug: 'docs/install' }, { slug: 'docs/README' }];
+  const errors = checkGuides(names, [{ label: 'Guides', items }], ['install.md']);
+  assert.equal(errors.length, 1);
+  assert.match(errors[0], /docs\/README/);
+});
