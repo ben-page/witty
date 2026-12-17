@@ -87,6 +87,65 @@ home_leaks() {
   esac
 }
 
+# Both host helpers run from the checkout root.
+rust_channel() {
+  python3 -I -c 'import tomllib
+with open("rust-toolchain.toml", "rb") as f:
+    print(tomllib.load(f)["toolchain"]["channel"])'
+}
+
+build_image() {
+  local engine=$1 channel digest tag probe=exists
+  channel="$(rust_channel)" || return 1
+  digest="$(sha256sum packaging/Containerfile)" || return 1
+  tag="witty-package:$channel-${digest:0:12}"
+  [[ $engine != docker ]] || probe=inspect
+  if ! "$engine" image "$probe" "$tag" >/dev/null 2>&1; then
+    "$engine" build --build-arg "RUST_CHANNEL=$channel" -t "$tag" -f packaging/Containerfile packaging >&2 || return 1
+  fi
+  echo "$tag"
+}
+
+run_build() {
+  local engine=$1 image=$2 out=$3 cache="$PWD/target/package" channel
+  local user=(--userns=keep-id)
+  [[ $out == /* ]] || out="$PWD/$out"
+  if [[ $engine == docker ]]; then
+    user=(--user "$(id -u):$(id -g)")
+  fi
+  channel="$(rust_channel)" || return 1
+  mkdir -p "$cache/cargo" "$cache/target" || return 1
+  "$engine" run --rm "${user[@]}" -v "$PWD:/src:ro" -v "$cache/cargo:/cargo" \
+    -v "$cache/target:/target" -v "$out:/out" -e CARGO_HOME=/cargo -e CARGO_TARGET_DIR=/target \
+    -e "RUSTUP_TOOLCHAIN=$channel" -e HOME=/tmp/build-home "$image" /src/scripts/package.sh --in-container
+}
+
+build_apps() {
+  cd /src
+  source scripts/install.sh # apps()
+  mkdir -p "$HOME" /out/bin /out/debug
+  local folder pkg program binary debug
+  while read -r folder pkg; do
+    program="$(bin_of "apps/$folder")"
+    cargo build --release --locked -p "$pkg"
+    binary="/target/release/$program"
+    debug="/out/debug/$program.debug"
+    objcopy --only-keep-debug "$binary" "$debug"
+    objcopy --strip-all --add-gnu-debuglink="$debug" "$binary" "/out/bin/$program"
+    chmod 0755 "/out/bin/$program"
+  done < <(apps)
+  max_glibc /out/bin/* >/out/glibc.txt
+}
+
 [[ "${BASH_SOURCE[0]}" != "$0" ]] && return 0
+set -euo pipefail
+if [[ $# == 1 && $1 == --in-container ]]; then
+  if [[ ! -f /.dockerenv && ! -f /run/.containerenv ]]; then
+    echo 'package: --in-container requires a container' >&2
+    exit 2
+  fi
+  build_apps
+  exit 0
+fi
 echo 'package: archive assembly is not available yet' >&2
 exit 2

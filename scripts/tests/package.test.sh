@@ -115,6 +115,63 @@ t_no_engine_is_refused() {
   [[ $(PATH="$PWD/engines" container_engine) == podman ]]
 }
 
+fake_engine() {
+  export HOME="$PWD/test home" PATH="$PWD/tools:$PATH"
+  mkdir "$HOME" tools packaging
+  printf '[toolchain]\nchannel = "1.99"\n' >rust-toolchain.toml
+  echo 'FROM scratch' >packaging/Containerfile
+  cat >tools/podman <<'STUB'
+#!/bin/bash
+printf '%s\n' "${0##*/}" "$@" >>args
+case "$1" in
+  image) [[ $2 == exists && -f built && $(<built) == "$3" ]] ;;
+  build)
+    while [[ $# -gt 0 && $1 != -t ]]; do shift; done
+    echo "$2" >built
+    echo progress ;;
+  run) ;;
+  *) exit 2 ;;
+esac
+STUB
+  chmod +x tools/podman
+  cp tools/podman tools/docker
+}
+
+t_the_image_is_built_once() {
+  fake_engine
+  local digest tag
+  digest="$(sha256sum packaging/Containerfile)"
+  tag="witty-package:1.99-${digest:0:12}"
+  [[ $(build_image podman) == "$tag" ]]
+  [[ $(grep -cx build args) == 1 ]]
+  grep -Fxq -- 'RUST_CHANNEL=1.99' args
+  [[ $(build_image podman) == "$tag" ]]
+  [[ $(grep -cx build args) == 1 ]]
+}
+
+t_the_build_mounts_the_repo_read_only() {
+  fake_engine
+  run_build podman image "$PWD/out dir"
+  local arg
+  for arg in run --userns=keep-id "$PWD:/src:ro" "$PWD/target/package/cargo:/cargo" \
+    "$PWD/target/package/target:/target" "$PWD/out dir:/out" CARGO_HOME=/cargo \
+    CARGO_TARGET_DIR=/target RUSTUP_TOOLCHAIN=1.99 HOME=/tmp/build-home; do
+    grep -Fxq -- "$arg" args
+  done
+  [[ $(tail -n 3 args) == $'image\n/src/scripts/package.sh\n--in-container' ]]
+  if grep -Fq -- "$HOME" args; then return 1; fi
+}
+
+t_docker_runs_as_the_user() {
+  fake_engine
+  run_build docker image target/package/out
+  grep -Fxq docker args
+  grep -Fxq -- "$PWD/target/package/out:/out" args
+  grep -Fxq -- --user args
+  grep -Fxq -- "$(id -u):$(id -g)" args
+  if grep -q -- --userns args; then return 1; fi
+}
+
 pass=0; fail=0
 for test in $(compgen -A function t_); do
   mkdir "$TMP/$test"
