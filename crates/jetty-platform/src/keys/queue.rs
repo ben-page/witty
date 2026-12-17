@@ -33,12 +33,6 @@ impl RecordQueue {
     pub(crate) fn drain_into(&mut self, out: &mut Vec<KeyRecord>) {
         out.extend(self.queue.drain(..));
     }
-
-    /// Drops every queued record.
-    #[cfg(any(test, feature = "x11"))]
-    pub(crate) fn clear(&mut self) {
-        self.queue.clear();
-    }
 }
 
 #[cfg(test)]
@@ -69,7 +63,7 @@ mod tests {
     }
 
     #[test]
-    fn drain_appends_and_empties_and_clear_drops() {
+    fn drain_appends_and_empties() {
         let mut queue = RecordQueue::default();
         queue.push(record(1));
         queue.push(record(2));
@@ -78,10 +72,6 @@ mod tests {
         assert_eq!(out.len(), 3, "appended after what `out` held");
         queue.drain_into(&mut out);
         assert_eq!(out.len(), 3, "emptied");
-        queue.push(record(3));
-        queue.clear();
-        queue.drain_into(&mut out);
-        assert_eq!(out.len(), 3, "cleared");
     }
 
     #[test]

@@ -57,7 +57,7 @@ fn a_failed_read_turns_the_tap_off_until_a_read_succeeds() {
 }
 
 #[test]
-fn a_lost_connection_drops_held_keys_and_queue_and_backs_off() {
+fn a_lost_connection_drops_held_keys_keeps_the_queue_and_backs_off() {
     let mut tap = on();
     let t0 = Instant::now();
     tap.take_event(&press(KEYPAD_4, MOD2));
@@ -69,7 +69,22 @@ fn a_lost_connection_drops_held_keys_and_queue_and_backs_off() {
     assert_eq!(tap.mods_now(), None);
     let mut out = Vec::new();
     tap.drain(&mut out);
-    assert_eq!(out, [], "the queue went with the connection");
+    assert_eq!(
+        out,
+        [rec(
+            kp(KeypadKey::Kp4),
+            KeyAction::Press,
+            KEYPAD_4,
+            KeyMods::NUM_LOCK
+        )],
+        "the records of events that happened stay"
+    );
+    tap.map = Some(map());
+    assert_eq!(
+        feed(&mut tap, &[release(KEYPAD_4, MOD2)]),
+        [],
+        "the held keys went with the connection"
+    );
     assert_eq!(tap.plan.next(just_before(t0 + RETRY_FIRST)), None);
     assert_eq!(tap.plan.next(t0 + RETRY_FIRST), Some(Job::Connect));
 }

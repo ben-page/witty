@@ -278,10 +278,10 @@ impl X11KeyTap {
         }
     }
 
-    /// The connection failed at `now`: it goes, the held keys and the queue with it, and the backoff starts.
+    /// The connection failed at `now`: it goes, the held keys with it, and the backoff starts. The queue stays: its
+    /// records are of events that happened (the releases among them end presses already drained), as on Wayland.
     fn lose(&mut self, now: Instant, why: &PlatformError) {
         self.conn = None;
-        self.queue.clear();
         self.plan.lost(now);
         self.off("its connection to the X server was lost", why);
     }
