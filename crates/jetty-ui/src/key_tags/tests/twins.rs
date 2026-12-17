@@ -1,5 +1,8 @@
 //! A main key and its keypad twin, which egui reports alike: each event takes the record of its own key.
 
+use std::io;
+use std::sync::{Arc, Mutex, OnceLock};
+
 use super::*;
 
 /// The main 5 and Keypad 5, by their evdev codes.
@@ -319,4 +322,59 @@ fn forget_drops_down_keys_and_debts() {
     rig.tagger.forget();
     rig.frame(&[down(MAIN_5)]);
     assert_eq!(rig.tag(&repeat()), tagged(MAIN_5));
+}
+
+/// What `f` logged on this thread, at every level.
+fn logged(f: impl FnOnce()) -> String {
+    #[derive(Clone, Default)]
+    struct Buf(Arc<Mutex<Vec<u8>>>);
+    impl io::Write for Buf {
+        fn write(&mut self, b: &[u8]) -> io::Result<usize> {
+            self.0.lock().unwrap().extend_from_slice(b);
+            Ok(b.len())
+        }
+        fn flush(&mut self) -> io::Result<()> {
+            Ok(())
+        }
+    }
+    // `tracing` decides once per log site whether anyone listens; with one subscriber registered it asks the thread
+    // that reaches the site first. Two kept registered make it ask every one.
+    static KEPT: OnceLock<[tracing::Dispatch; 2]> = OnceLock::new();
+    KEPT.get_or_init(|| {
+        let sink = || {
+            tracing::Dispatch::new(
+                tracing_subscriber::fmt()
+                    .with_max_level(tracing::Level::DEBUG)
+                    .with_writer(io::sink)
+                    .finish(),
+            )
+        };
+        [sink(), sink()]
+    });
+    let buf = Buf::default();
+    let sink = buf.clone();
+    let subscriber = tracing_subscriber::fmt()
+        .with_max_level(tracing::Level::TRACE)
+        .with_ansi(false)
+        .with_writer(move || sink.clone())
+        .finish();
+    tracing::subscriber::with_default(subscriber, f);
+    String::from_utf8(buf.0.lock().unwrap().clone()).unwrap()
+}
+
+#[test]
+fn a_main_twins_tag_is_never_logged_and_a_keypad_keys_is_at_trace() {
+    let mut rig = Rig::new();
+    rig.frame(&[down(MAIN_5), up(MAIN_5)]);
+    let log = logged(|| {
+        assert_eq!(rig.tag(&first()), tagged(MAIN_5));
+        assert_eq!(rig.tag(&release()), tagged(MAIN_5));
+    });
+    assert_eq!(log, "", "a main twin's tags");
+    rig.frame(&[down(KP_5)]);
+    let log = logged(|| assert_eq!(rig.tag(&first()), tagged(KP_5)));
+    assert!(
+        log.contains("TRACE") && log.contains("Kp5"),
+        "the capture works: {log}"
+    );
 }
