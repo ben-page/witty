@@ -309,6 +309,7 @@ impl TerminalHandle {
             .map_err(|e| io_err(id, "spawn writer thread", e))?;
         let reader = Reader {
             fd: read_fd,
+            pid,
             pidfd: Arc::clone(&pidfd),
             gate: Arc::clone(&gate),
             waker: Arc::clone(&reader_waker),
@@ -678,6 +679,7 @@ fn abandon_queue(rx: &Receiver<WriterMsg>, pending: &AtomicUsize, unwritten: &Un
 }
 
 struct Reader {
+    pid: u32,
     fd: File,
     pidfd: Arc<ProcessHandle>,
     gate: Arc<Gate>,
@@ -690,6 +692,7 @@ impl Reader {
     fn run(&self) -> End {
         let mut src = PtySource {
             pty: &self.fd,
+            pid: self.pid,
             child: &self.pidfd,
             waker: &self.waker,
         };

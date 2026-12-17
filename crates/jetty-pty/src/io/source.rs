@@ -1,10 +1,11 @@
 use std::fs::File;
 use std::io;
+use std::os::fd::AsFd;
 use std::time::{Duration, Instant};
 
 use jetty_platform::{ProcessHandle, Waker, wait_readable, wait_readable_or_exit};
 
-use crate::feed::{Source, Wait};
+use crate::feed::{Front, Source, Wait};
 
 /// How long to wait for late output once the child has exited and the PTY
 /// reads empty: the kernel moves PTY data to the master asynchronously.
@@ -14,12 +15,27 @@ const EXIT_RECHECK: Duration = Duration::from_millis(50);
 /// Readiness comes from `poll`; a read after a raced readiness reports
 /// `WouldBlock`, which ends the batch, not the stream (`Feeder::batch`).
 pub(super) struct PtySource<'a> {
+    pub(super) pid: u32,
     pub(super) pty: &'a File,
     pub(super) child: &'a ProcessHandle,
     pub(super) waker: &'a Waker,
 }
 
 impl Source for PtySource<'_> {
+    fn front(&mut self) -> Option<Front> {
+        let pid = jetty_platform::pty_foreground_group(self.pty.as_fd())
+            .ok()
+            .filter(|&pid| pid > 0)?;
+        Some(Front {
+            pid,
+            shell: pid == self.pid,
+        })
+    }
+
+    fn is_elsewhere(&mut self, pid: u32) -> bool {
+        jetty_platform::process_is_elsewhere(pid)
+    }
+
     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
         io::Read::read(&mut &*self.pty, buf)
     }

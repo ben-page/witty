@@ -14,7 +14,7 @@ use jetty_term::ports::{
 use jetty_term::{EventBatch, TermState};
 use parking_lot::Mutex;
 
-use crate::feed::{BATCH, Feeder, Source, Wait, WriterMsg};
+use crate::feed::{BATCH, Elsewhere, Feeder, Front, Source, Wait, WriterMsg};
 
 /// The first scripted shell pid. Above Linux's largest pid (2^22), so no
 /// `/proc` entry names it.
@@ -63,10 +63,18 @@ struct Inner {
     pause_calls: Mutex<Vec<(&'static str, Option<String>)>>,
 }
 
+#[derive(Clone, Copy)]
+enum Job {
+    Shell,
+    Remote,
+}
+
 struct Life {
     /// A kill only counts (the program ignores the hangup).
     held: bool,
     events: EventBatch,
+    elsewhere: Elsewhere,
+    job: Job,
     /// Paused ([`TerminalIo::begin_pause`]): output waits in `waiting`, and an exit in `exit_waiting`, as a PTY's wait
     /// in the kernel's buffer while its reader is parked, until [`TerminalIo::resume`].
     paused: bool,
@@ -111,6 +119,8 @@ impl TerminalScript {
             life: Mutex::new(Life {
                 held: false,
                 events: EventBatch::new(),
+                elsewhere: Elsewhere::default(),
+                job: Job::Shell,
                 paused: false,
                 waiting: Vec::new(),
                 exit_waiting: None,
@@ -206,10 +216,12 @@ impl TerminalScript {
 
     /// Parses `bytes` as [`output`](Self::output) does, under the held script lock `life`.
     fn feed(&self, life: &mut Life, bytes: &[u8]) {
-        let mut src = Bytes(bytes);
+        let mut src = Bytes(bytes, life.job);
         let mut buf = vec![0; bytes.len().min(BATCH)];
         while !src.0.is_empty() {
-            self.0.feeder.batch(&mut src, &mut buf, &mut life.events);
+            self.0
+                .feeder
+                .batch(&mut src, &mut life.elsewhere, &mut buf, &mut life.events);
         }
     }
 
@@ -312,6 +324,12 @@ impl TerminalScript {
     /// How many times [`TerminalIo::cwd`] was called (a PTY terminal's call reads `/proc`).
     pub fn cwd_reads(&self) -> usize {
         self.0.cwd_reads.load(Ordering::SeqCst)
+    }
+
+    /// Whether the reader sees a program that reaches elsewhere. A change
+    /// represents a new job, independent of the pid reported to the router.
+    pub fn set_elsewhere(&self, on: bool) {
+        self.0.life.lock().job = if on { Job::Remote } else { Job::Shell };
     }
 
     /// The foreground process [`TerminalIo::foreground_pid`] reports from now
@@ -529,12 +547,26 @@ impl Drop for ScriptedTerminal {
     }
 }
 
-/// Scripted output as a [`Source`] for [`Feeder::batch`], which only reads,
-/// asks [`ready`](Source::ready) and takes the time; the waits are never
-/// asked.
-struct Bytes<'a>(&'a [u8]);
+/// Scripted output and the job in front for [`Feeder::batch`]. The caller never waits.
+struct Bytes<'a>(&'a [u8], Job);
 
 impl Source for Bytes<'_> {
+    fn front(&mut self) -> Option<Front> {
+        Some(match self.1 {
+            Job::Shell => Front {
+                pid: 1,
+                shell: true,
+            },
+            Job::Remote => Front {
+                pid: 2,
+                shell: false,
+            },
+        })
+    }
+    fn is_elsewhere(&mut self, _: u32) -> bool {
+        matches!(self.1, Job::Remote)
+    }
+
     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
         let n = buf.len().min(self.0.len());
         let (now, rest) = self.0.split_at(n);

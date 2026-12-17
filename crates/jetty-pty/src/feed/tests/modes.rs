@@ -43,6 +43,12 @@ struct LookingScript {
 }
 
 impl Source for LookingScript {
+    fn front(&mut self) -> Option<Front> {
+        self.script.front()
+    }
+    fn is_elsewhere(&mut self, pid: u32) -> bool {
+        self.script.is_elsewhere(pid)
+    }
     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
         self.before_reads.push(self.script.state.input_modes());
         self.script.read(buf)
@@ -83,7 +89,8 @@ fn modes_are_published_before_anyone_hears_of_the_output() {
         script: f.script(&[first, second], false),
         before_reads: Vec::new(),
     };
-    f.feeder.batch(&mut src, &mut f.buf, &mut f.events);
+    f.feeder
+        .batch(&mut src, &mut f.elsewhere, &mut f.buf, &mut f.events);
     assert_eq!(src.before_reads, [fresh, after_first]);
     assert_eq!(
         *sink.seen.lock(),

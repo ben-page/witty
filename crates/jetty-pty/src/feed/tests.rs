@@ -8,6 +8,7 @@ use parking_lot::Mutex;
 use super::*;
 use crate::gate::PAUSE_WAIT;
 
+mod elsewhere;
 mod modes;
 
 #[derive(Default)]
@@ -30,6 +31,7 @@ impl TerminalSink for CountingSink {
 enum Answer {
     /// Output is readable.
     Output(&'static [u8]),
+    Chunks(Vec<Vec<u8>>),
     /// The child exited; this output (if any) is still readable.
     Exited(&'static [u8]),
     /// The child exited and the PTY looks readable, but nothing is
@@ -54,6 +56,7 @@ struct Step {
     /// Before answering, a session takes the damage at the new time, as
     /// the server's snapshot does between the reader's waits.
     session_takes: bool,
+    program: Option<(Front, bool)>,
 }
 
 fn step(at_ms: u64, answer: Answer) -> Step {
@@ -61,6 +64,7 @@ fn step(at_ms: u64, answer: Answer) -> Step {
         at: Duration::from_millis(at_ms),
         answer,
         session_takes: false,
+        program: None,
     }
 }
 
@@ -87,9 +91,24 @@ struct Script {
     now: Instant,
     timeouts: Vec<Option<Duration>>,
     rechecks: usize,
+    program: Option<(Front, bool)>,
+    names: usize,
+    sink: Arc<CountingSink>,
+    signals: Vec<usize>,
 }
 
 impl Source for Script {
+    fn front(&mut self) -> Option<Front> {
+        assert!(self.state.try_lock_for(Duration::ZERO).is_some());
+        self.program.map(|(front, _)| front)
+    }
+    fn is_elsewhere(&mut self, pid: u32) -> bool {
+        assert!(self.state.try_lock_for(Duration::ZERO).is_some());
+        self.names += 1;
+        let (front, remote) = self.program.expect("foreground");
+        assert_eq!(front.pid, pid);
+        remote
+    }
     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
         let s = self
             .state
@@ -134,6 +153,7 @@ impl Source for Script {
             self.state.try_lock_for(Duration::ZERO).is_some(),
             "state unlocked while waiting"
         );
+        self.signals.push(self.sink.damaged.load(Ordering::SeqCst));
         self.timeouts.push(timeout);
         let step = self
             .steps
@@ -144,7 +164,15 @@ impl Source for Script {
             let now = self.now;
             let _ = self.state.with(|s| s.take_damage(now, &mut Vec::new()));
         }
+        self.program = step.program;
         match step.answer {
+            Answer::Chunks(chunks) => {
+                self.chunks.extend(chunks);
+                Wait::Ready {
+                    pty: true,
+                    child: false,
+                }
+            }
             Answer::Output(b) => {
                 self.chunks.push_back(b.to_vec());
                 Wait::Ready {
@@ -204,6 +232,7 @@ struct Fixture {
     replies: Receiver<WriterMsg>,
     buf: Vec<u8>,
     events: EventBatch,
+    elsewhere: Elsewhere,
 }
 
 fn fixture() -> Fixture {
@@ -221,6 +250,7 @@ fn fixture() -> Fixture {
         replies,
         buf: vec![0; BATCH],
         events: EventBatch::new(),
+        elsewhere: Elsewhere::default(),
     }
 }
 
@@ -245,6 +275,10 @@ impl Fixture {
             now: start,
             timeouts: Vec::new(),
             rechecks: 0,
+            program: None,
+            names: 0,
+            sink: self.sink.clone(),
+            signals: Vec::new(),
         }
     }
 
@@ -258,7 +292,8 @@ impl Fixture {
     }
 
     fn batch(&mut self, src: &mut Script) -> Batch {
-        self.feeder.batch(src, &mut self.buf, &mut self.events)
+        self.feeder
+            .batch(src, &mut self.elsewhere, &mut self.buf, &mut self.events)
     }
 
     fn run(&self, src: &mut Script) -> End {
@@ -738,6 +773,12 @@ struct Held {
 }
 
 impl Source for Held {
+    fn front(&mut self) -> Option<Front> {
+        None
+    }
+    fn is_elsewhere(&mut self, _: u32) -> bool {
+        unreachable!()
+    }
     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
         self.entered.send(()).expect("the test listens");
         let chunk = self

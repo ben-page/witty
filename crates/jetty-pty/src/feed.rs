@@ -1,5 +1,5 @@
 //! The reader's loop: wait for output, the child's exit or the pending
-//! synchronized-update deadline; read, parse, route events, signal damage.
+//! synchronized-update or foreground check deadline; read, parse, route events, signal damage.
 //!
 //! It runs against a [`Source`], so the loop and the batch contract are
 //! tested with a scripted source and a time the test controls instead of a
@@ -18,6 +18,9 @@ use jetty_term::ports::{SharedTerm, TerminalSink};
 use jetty_term::{EventBatch, TermEvent};
 
 use crate::gate::Gate;
+
+mod elsewhere;
+pub(crate) use elsewhere::Elsewhere;
 
 /// Most bytes read (and parsed) per batch, that is per damage signal.
 pub(crate) const BATCH: usize = 1024 * 1024;
@@ -63,8 +66,19 @@ pub(crate) enum End {
     WaitFailed(io::Error),
 }
 
+/// The foreground process group and whether it is the terminal’s own job.
+#[derive(Clone, Copy)]
+pub(crate) struct Front {
+    pub(crate) pid: u32,
+    pub(crate) shell: bool,
+}
+
 /// Where the reader gets PTY output, the child's exit and the time.
 pub(crate) trait Source {
+    /// The foreground group if known. Asked on the reader thread without the state lock.
+    fn front(&mut self) -> Option<Front>;
+    /// Whether the group leader reaches another machine or container. False if unknown.
+    fn is_elsewhere(&mut self, pid: u32) -> bool;
     /// One read. Called only when output is readable: the first read of a
     /// batch follows a [`wait`](Self::wait) that saw output, later ones a
     /// [`ready`](Self::ready) that returned true. It never blocks: the PTY is
@@ -137,30 +151,39 @@ impl Feeder {
     /// terminal is paused it parks there, and reads nothing until resumed
     /// (see `gate`). A woken wait goes back to the gate.
     ///
-    /// The wait lasts no longer than the pending synchronized-update deadline,
-    /// and without a timeout when none is pending. The terminal ends an
-    /// overdue update itself when output is parsed, so steady output needs no
-    /// timeout; when the wait times out the reader ends the update and
-    /// signals damage once, so an idle program's held frame is shown.
+    /// Wait for the earlier of the foreground check and the synchronized
+    /// update deadline. Only an expired update flushes and signals damage.
+    /// Steady output ends an overdue update in the parser itself.
     pub(crate) fn run(&self, src: &mut impl Source, gate: &Gate) -> End {
         let mut buf = vec![0u8; BATCH];
         let mut events = EventBatch::new();
+        let mut elsewhere = Elsewhere::default();
         // Pending synchronized-update deadline, read under the same lock that fed.
         let mut deadline: Option<Instant> = self.state.with(|s| s.sync_deadline());
         // Output still drained after the child has been seen to exit.
         let mut drained = 0usize;
         loop {
             gate.pass();
-            let timeout = deadline.map(|d| d.saturating_duration_since(src.now()));
+            let timeout = deadline
+                .into_iter()
+                .chain(elsewhere.next_look())
+                .min()
+                .map(|d| d.saturating_duration_since(src.now()));
             let (pty, child) = match src.wait(timeout) {
                 Wait::Ready { pty, child } => (pty, child),
                 Wait::Woken => continue,
                 Wait::TimedOut => {
-                    deadline = self.state.with(|s| {
-                        s.flush_sync();
-                        s.sync_deadline()
-                    });
-                    self.sink.damaged(self.id);
+                    let now = src.now();
+                    if deadline.is_some_and(|d| d <= now) {
+                        deadline = self.state.with(|s| {
+                            s.flush_sync();
+                            s.sync_deadline()
+                        });
+                        self.sink.damaged(self.id);
+                    }
+                    if elsewhere.next_look().is_some_and(|d| d <= now) {
+                        elsewhere.look(src);
+                    }
                     continue;
                 }
                 Wait::Failed(e) => return End::WaitFailed(e),
@@ -171,7 +194,7 @@ impl Feeder {
                     return End::ChildExited;
                 }
             }
-            let batch = self.batch(src, &mut buf, &mut events);
+            let batch = self.batch(src, &mut elsewhere, &mut buf, &mut events);
             if child {
                 drained += batch.bytes;
             }
@@ -199,10 +222,12 @@ impl Feeder {
     pub(crate) fn batch(
         &self,
         src: &mut impl Source,
+        elsewhere: &mut Elsewhere,
         buf: &mut [u8],
         events: &mut EventBatch,
     ) -> Batch {
         events.clear();
+        let remote = elsewhere.batch(src);
         let mut out = Batch {
             bytes: 0,
             eof: false,
@@ -232,6 +257,9 @@ impl Feeder {
             out.bytes += n;
             let now = src.now();
             out.deadline = self.state.with(|s| {
+                if out.bytes == n {
+                    s.set_elsewhere(remote);
+                }
                 s.feed(&buf[..n], now, events);
                 s.sync_deadline()
             });
@@ -239,6 +267,7 @@ impl Feeder {
         if out.bytes > 0 {
             self.route(events);
             self.sink.damaged(self.id);
+            elsewhere.finished(src.now());
         }
         out
     }
