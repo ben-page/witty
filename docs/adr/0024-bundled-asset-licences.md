@@ -1,6 +1,6 @@
 # 0024. Licences of bundled assets such as fonts
 
-- Status: Accepted
+- Status: Accepted; revised 2026-12-17 (#77)
 - Date: 2026-12-08
 - Deciders: owner, Claude session
 
@@ -22,4 +22,14 @@ This adds a case ADR-0008 does not cover. It does not supersede it.
 
 ## Consequences
 - Adding a font or other asset means adding its licence file beside it and a line to this list.
-- Nothing checks this mechanically; review does.
+- The download's `THIRD-PARTY-NOTICES.txt` includes the licence of each listed asset it ships (ADR-0062).
+  `scripts/tests/notices.test.sh` fails if a font in `assets/fonts/` has no matching entry in
+  `packaging/licenses/assets.txt`.
+
+## Revisions
+
+2026-12-17 (#77) replaced this line in **Consequences**.
+
+> - Nothing checks this mechanically; review does.
+
+The download now carries generated notices, so the test checks the font list used to build them.
