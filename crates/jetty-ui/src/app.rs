@@ -367,7 +367,7 @@ pub struct ClientApp {
     /// The window lacked the keyboard in this pass, or in one since the tagger last drained the tap while the
     /// window had it: what the tagger drains next may be from before the window focus change.
     window_focus_lost: bool,
-    /// The key tap while there is no Wayland session: `NoKeyTap`, or a test's.
+    /// The key tap while the window has no session: `NoKeyTap`, or a test's.
     other_key_tap: Box<dyn KeyTap>,
     keys: KeyRouter,
     /// Input-method composition: the preedit and the terminal it belongs to.
