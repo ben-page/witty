@@ -22,7 +22,7 @@ impl BusInner {
         state.clients.get(unique).map(|c| Arc::clone(&c.writer))
     }
 
-    /// Logs `msg` and writes it to `to`, or to every client but its sender when `to` is `None`. Returns whether
+    /// Logs `msg` and writes it to `to`, or broadcasts it when `to` is `None`. Returns whether
     /// a recipient was found. A call that wants a reply is recorded as pending until its reply is routed.
     pub(super) fn route(&self, msg: &Message, to: Option<&str>) -> bool {
         let writers: Vec<_> = {
@@ -47,7 +47,9 @@ impl BusInner {
                 None => state
                     .clients
                     .iter()
-                    .filter(|(name, _)| msg.sender.as_deref() != Some(name.as_str()))
+                    .filter(|(name, c)| {
+                        c.accepts_broadcasts && msg.sender.as_deref() != Some(name.as_str())
+                    })
                     .map(|(_, c)| Arc::clone(&c.writer))
                     .collect(),
             }
@@ -114,9 +116,14 @@ impl BusInner {
         let mut state = lock(&self.state);
         state.next_client += 1;
         let name = format!(":1.{}", state.next_client);
-        state
-            .clients
-            .insert(name.clone(), Client { writer, control });
+        state.clients.insert(
+            name.clone(),
+            Client {
+                accepts_broadcasts: false,
+                writer,
+                control,
+            },
+        );
         name
     }
 

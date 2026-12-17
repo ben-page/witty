@@ -31,13 +31,22 @@ pub(super) fn serve(inner: &BusInner, stream: UnixStream) {
     lock(&inner.state).log.push(logged);
     // dbus-daemon's order: the owner change, the reply, then NameAcquired.
     inner.owner_changed(&name, "", &name);
-    inner.reply(&hello, &name, vec![Value::Str(name.clone())], "s");
+    reply_to_hello(inner, &hello, &name);
     inner.name_signal("NameAcquired", &name, &name);
 
     while let Some(msg) = read_message(&mut reader) {
         inner.handle(&name, msg);
     }
     inner.disconnect(&name);
+}
+
+fn reply_to_hello(inner: &BusInner, hello: &Message, name: &str) {
+    inner.reply(hello, name, vec![Value::Str(name.to_owned())], "s");
+    lock(&inner.state)
+        .clients
+        .get_mut(name)
+        .expect("this thread owns the registered client")
+        .accepts_broadcasts = true;
 }
 
 /// The server side of SASL EXTERNAL: accepts any uid.
@@ -76,4 +85,27 @@ pub(crate) fn read_message(reader: &mut impl Read) -> Option<Message> {
     bytes.get_mut(..16)?.copy_from_slice(&prefix);
     reader.read_exact(bytes.get_mut(16..)?).ok()?;
     Message::decode(&bytes).ok().map(|(m, _)| m)
+}
+
+#[test]
+fn a_client_receives_broadcasts_only_after_its_hello_reply() {
+    let bus = super::FakeBus::new();
+    let inner = &bus.inner;
+    let (mut client, server) = UnixStream::pair().unwrap();
+    client
+        .set_read_timeout(Some(std::time::Duration::from_secs(2)))
+        .unwrap();
+    let name = inner.register(Arc::new(Mutex::new(server.try_clone().unwrap())), server);
+    // A broadcast arrives while the bus has assigned a name but has yet to reply.
+    inner.owner_changed("org.example.Busy", "", ":1.20");
+    let mut hello = Message::method_call("/org/freedesktop/DBus", "Hello");
+    hello.serial = 1;
+    reply_to_hello(inner, &hello, &name);
+    inner.owner_changed("org.example.Later", "", ":1.21");
+
+    assert_eq!(read_message(&mut client).unwrap().reply_serial, Some(1));
+    assert_eq!(
+        read_message(&mut client).unwrap().body[0],
+        Value::Str("org.example.Later".into())
+    );
 }

@@ -5,8 +5,9 @@
 //! clients, answers the bus methods tests need, and logs every message it handles.
 //!
 //! Differences from a real bus, on purpose:
-//! - Every broadcast signal goes to every client except its sender: match rules are recorded (`AddMatch` and
-//!   `RemoveMatch` are logged and answered) but not applied, so a client's local filter is what tests exercise.
+//! - Every broadcast signal goes to every client past `Hello` except its sender. Match rules are
+//!   recorded (`AddMatch` and `RemoveMatch` are logged and answered) but not applied, so a client's local
+//!   filter is what tests exercise.
 //! - `RequestName` never queues: a name owned by another client is `Exists`.
 //!
 //! As a real bus does, it answers a call whose recipient disconnects without replying with
@@ -45,6 +46,8 @@ const GUID: &str = "0123456789abcdef0123456789abcdef";
 
 #[derive(Debug)]
 struct Client {
+    /// A name is assigned before the `Hello` reply. No broadcast may overtake that reply.
+    accepts_broadcasts: bool,
     writer: Arc<Mutex<UnixStream>>,
     /// A clone used to shut the client's socket down when the bus is dropped.
     control: UnixStream,
