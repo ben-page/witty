@@ -1,6 +1,6 @@
 # 0036. Links: the window asks the server; the engine keeps the folder per mark; file checks and opens run in the window's worker
 
-- Status: Accepted (2026-12-11); revised 2026-12-14 (#254, #410); revised 2026-12-15 (#257, #264, #629, #656)
+- Status: Accepted (2026-12-11); revised 2026-12-14 (#254, #410); revised 2026-12-15 (#257, #264, #629, #656); revised 2026-12-17 (#263)
 - Date: 2026-12-09
 - Deciders: owner, Claude session
 
@@ -49,13 +49,20 @@ The forces:
   10 000 rows up and only for a plain-text path or a `file:` URL (a web URL needs no folder); if that mark stored no
   folder, or there is no mark, the server uses the terminal's current folder (OSC 7, else `/proc`). An OSC 7 over
   4096 bytes makes the folder unknown.
-- **Paths from another machine or a container are not links.** When the terminal's OSC 7 names another host, or
-  its foreground program is `ssh`, `mosh`, `mosh-client` or `et`, or a container or machine entry (`docker`,
-  `podman` or `nerdctl` `exec`/`run`/`attach`, `kubectl` or `oc` `exec`/`attach`/`run`/`debug`, `toolbox`,
-  `distrobox`, `lxc` or `incus` `exec`/`shell`, `machinectl shell`, `vagrant ssh`; the list is in `query/link.rs`),
-  plain-text paths and `file://` URLs with an empty or local host are not links; URLs still are. The same programs
-  on this machine's files (`docker build`, `kubectl apply`) keep their paths. A `file://` URL naming another host
-  is a link that does not open.
+- **Paths from another machine or a container are not links.** The PTY reader checks the foreground process
+  group before each batch of output. The reader and the link query share the program and subcommand list in
+  `jetty-core/src/elsewhere.rs`. It includes `ssh`, `sftp`, `mosh` and commands such as `docker exec` or
+  `kubectl exec`. Commands on local files such as `docker build` and `kubectl apply` keep their paths.
+  The reader checks again during a pause to catch short jobs. It keeps a remote verdict through the first batch
+  after a change of job, since the PTY may still hold the last writes. That can include the next local prompt.
+  Each row printed on during those batches keeps the flag through scrolling, reflow and a server upgrade.
+  Erasing the whole row clears the flag. Jetty flags `ssh`'s own messages too because they share the same stream.
+  The query refuses plain-text paths and local or empty-host `file://` URLs if any row of the run under the pointer
+  is flagged, a remote program is in front, or the nearest mark or latest OSC 7 names another host. The window reuses a
+  hover target across all returned runs. Within the 64-run limit, omit other runs of the same file link
+  that touch a flagged row. Web URLs stay links. A `file://` URL naming another host is a link that does not open.
+  The reader can miss jobs that finish between checks, background jobs and programs hidden behind another
+  group leader, including `ssh` inside `tmux`, under a script or later in a pipeline.
 - **File checks and opens run on the window's link worker, each on a thread of its own.** A hover's check is the job of
   the worker's `jetty-links` thread: it `stat`s and sniffs a file target before the underline shows (cached 2 s; only an
   existing regular file or folder is a link; a FIFO or device is never opened for reading). The reads themselves run on
@@ -107,6 +114,14 @@ The forces:
   their own collection.
 - **Resolving relative paths against the current folder only.** Lost: after a `cd`, every path printed earlier would
   resolve to the wrong file, silently.
+- **A remote flag on the shell mark.** Some shells send no marks. A long session can evict its first mark
+  while its output remains in scrollback.
+- **Ranges of remote line numbers.** Live rows can change numbers and numbers do not survive an upgrade.
+  A cleared row can keep its number when a shell redraws it locally.
+- **A remote flag in the cell style.** This would distinguish parts of a row, but remote blanks would cease
+  to be plain blanks and reflow would keep trailing spaces.
+- **The router's foreground poll.** It sees output after parsing and can miss a whole `ssh box ls` between
+  half-second polls.
 - **`stat` and sniff on the server.** Lost: the router must not touch the filesystem for this, and a remote window
   must check its own machine's files.
 - **A deny-list for the desktop opener** (refuse script and executable types). Lost: a file whose name gives it
@@ -175,3 +190,13 @@ The forces:
   Why: one file on a hung mount stopped every later hover of its window until the mount answered. The owner ruled
   (2026-12-15) for a pool with a cap and the mount rule the server's git probes follow, over one thread per hover, which
   a pointer crossing a dead mount would pile up. A killed `xdg-mime` could hold the same thread.
+- 2026-12-17 (#263). In Decision, the previous rule for paths from another machine or a container read
+  > - **Paths from another machine or a container are not links.** When the terminal's OSC 7 names another host, or
+  >   its foreground program is `ssh`, `mosh`, `mosh-client` or `et`, or a container or machine entry (`docker`,
+  >   `podman` or `nerdctl` `exec`/`run`/`attach`, `kubectl` or `oc` `exec`/`attach`/`run`/`debug`, `toolbox`,
+  >   `distrobox`, `lxc` or `incus` `exec`/`shell`, `machinectl shell`, `vagrant ssh`; the list is in `query/link.rs`),
+  >   plain-text paths and `file://` URLs with an empty or local host are not links; URLs still are. The same programs
+  >   on this machine's files (`docker build`, `kubectl apply`) keep their paths. A `file://` URL naming another host
+  >   is a link that does not open.
+
+  Once a remote job exited, its paths could open unrelated local files. Each row now records where its text came from.

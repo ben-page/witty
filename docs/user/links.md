@@ -50,13 +50,21 @@ integration, or for lines printed before the first prompt, it uses the terminal'
 
 ## Remote sessions
 
-Jetty can't see another machine's files, so when a terminal is on another machine, file paths in its output are not
-links. URLs still are. A terminal counts as remote when its foreground program is `ssh`, `mosh`, `mosh-client` or
-`et`, or enters a container or another machine (`docker exec`, `docker run`, `podman exec`, `kubectl exec`,
-`toolbox enter`, `distrobox enter`, `incus shell`, `machinectl shell`, `vagrant ssh` and the like), or when its shell
-reports a folder on another host (OSC 7). The same programs working on this machine's files (`docker build`,
-`kubectl apply`) don't make it remote. A `file://` link from a remote terminal is not a
-link either, even with an empty host, since there the empty host means the other machine.
+While a remote program is in front, Jetty stops linking file paths and local `file://` URLs throughout the terminal.
+Web links still work. Jetty recognises `ssh`, `sftp`, `mosh`, `mosh-client`, `et` and commands that enter a container
+or another machine, including `docker exec`, `docker run`, `podman exec`, `kubectl exec`, `toolbox enter`,
+`distrobox enter`, `incus shell`, `machinectl shell` and `vagrant ssh`. Commands that work on local files, such as
+`docker build` and `kubectl apply`, keep their links.
+
+After you disconnect, paths printed during the session stay plain text, including paths in `ssh`'s own messages.
+The first local prompt can share a line or arrive with the last remote output, so its paths can stay plain text
+too. New local output links again without clearing the screen. If the shell reported a folder on another host
+(OSC 7), path links stay off until the shell reports a local folder.
+
+Jetty can miss `ssh` running in the background, inside `tmux`, under a script or behind another command in a
+pipeline. A command that exits before Jetty sees it can also be missed. An upgrade preserves the rows
+already displayed, but can miss unread output from a program that exits during the upgrade. Check the
+full path shown when you hold Ctrl before opening a file.
 
 ## What the desktop opener never gets
 
