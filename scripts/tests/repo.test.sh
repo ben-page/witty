@@ -37,7 +37,7 @@ ALLOW=(
 
 t_no_early_exit_reader_on_a_pipe_under_pipefail() {
   local f hits="" line entry file text reason allowed
-  for f in "$HERE"/scripts/*.sh "$HERE"/scripts/hooks/*; do
+  for f in "$HERE"/scripts/*.sh "$HERE"/packaging/*.sh "$HERE"/scripts/hooks/*; do
     [ -f "$f" ] || continue
     while IFS= read -r line; do
       allowed=0
