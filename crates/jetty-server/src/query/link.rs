@@ -40,33 +40,57 @@ pub(crate) struct Found {
     hit: RawHit,
     /// The folder (host, empty for none; path) current at the nearest shell mark at or above the link.
     cwd: Option<(String, String)>,
+    elsewhere: bool,
 }
 
-/// The link at `at` in `state` (one read, reusing `scratch`), with the folder at the nearest mark above it only for a
-/// hit that needs it ([`needs_mark_folder`]).
+/// The link at `at` in `state` (one read, reusing `scratch`), with the row flag and nearest mark
+/// folder only for a hit that needs them ([`needs_mark_folder`]).
 pub(super) fn find(state: &TermState, at: Pos, scratch: &mut LineText) -> Option<Found> {
-    let hit = state.link_at(at, scratch).ok().flatten()?;
-    let cwd = if needs_mark_folder(&hit.raw) {
-        state.cwd_at(at).ok().flatten()
+    let mut hit = state.link_at(at, scratch).ok().flatten()?;
+    let (cwd, elsewhere) = if needs_mark_folder(&hit.raw) {
+        // The window reuses the target over every returned range. Bound the work
+        // before checking the other runs of the same OSC 8 id. A single wrapped
+        // path can also have a remote row between two local endpoints.
+        cap_ranges(&mut hit.ranges, at);
+        let mut elsewhere = true;
+        hit.ranges.retain(|range| {
+            let remote = state.elsewhere_in(*range).unwrap_or(true);
+            if range.start <= at && at <= range.end {
+                elsewhere = remote;
+                true
+            } else {
+                !remote
+            }
+        });
+        (state.cwd_at(at).ok().flatten(), elsewhere)
     } else {
-        None
+        (None, false)
     };
-    Some(Found { hit, cwd })
+    Some(Found {
+        hit,
+        cwd,
+        elsewhere,
+    })
 }
 
 /// `found` resolved against the folder current where it was printed, else the terminal's known folder. Paths are
-/// off when the mark's host or the terminal's latest OSC 7 host is another machine, or when a program that
-/// reaches another machine is in the foreground. `None` when nothing opens or a string in the target is over
+/// off for a flagged row, a remote host at the mark or in the latest OSC 7, or a foreground program that
+/// reaches another machine. `None` when nothing opens or a string in the target is over
 /// [`MAX_LINK_BYTES`](jetty_protocol::MAX_LINK_BYTES) ([`link_target_view`]); ranges past [`MAX_LINK_RANGES`] are
 /// cut, keeping the one under `at`.
 pub(super) fn resolve(found: Found, at: Pos, context: &LinkContext) -> Option<LinkView> {
-    let Found { hit, cwd } = found;
+    let Found {
+        hit,
+        cwd,
+        elsewhere,
+    } = found;
     let (host, dir) = match &cwd {
         Some((host, path)) => (host.as_str(), Some(path.as_str())),
         None if needs_folder(&hit.raw) => ("", context.known_cwd.as_deref()),
         None => ("", None),
     };
-    let remote = host_is_remote(host, &context.local_host)
+    let remote = elsewhere
+        || host_is_remote(host, &context.local_host)
         || context.remote_cwd
         || context
             .foreground

@@ -7,6 +7,7 @@ pub mod auto_workspace;
 mod context;
 mod helpers;
 pub mod locking;
+pub mod queries;
 
 use std::collections::HashMap;
 use std::io::{self, Read, Write};

@@ -45,7 +45,8 @@ cut at the size cap. The fields are counted before any is copied.
 
 **Text from elsewhere.** The host calls `set_elsewhere` before feeding output from another machine or a container.
 Printing then flags each row written. `elsewhere_at` reads the physical row holding a position, so the host can
-suppress local file links there even after the program exits. A local write or partial erase keeps the flag. Erasing
+suppress local file links there even after the program exits. `elsewhere_in` checks every row of a bounded link
+range, including the middle of a wrapped path. A local write or partial erase keeps the flag. Erasing
 the entire row or resetting it for reuse clears it. RIS clears the rows and keeps the host's answer for new text.
 
 **Rulings.** Each is a corpus case in `tools/vt-diff/corpus/06-*.toml`. Both search directions use one match set

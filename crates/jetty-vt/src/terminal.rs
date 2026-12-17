@@ -401,7 +401,17 @@ impl Terminal {
     ///
     /// [`QueryError`] when `at` is stale or on the other screen.
     pub fn elsewhere_at(&self, at: Position) -> Result<bool, QueryError> {
-        query::elsewhere_at(&self.state.screens, at)
+        self.elsewhere_in(TextRange { start: at, end: at })
+    }
+
+    /// Whether any row in the inclusive range has text from elsewhere. Visits
+    /// each physical row at most once. Callers should bound the range.
+    ///
+    /// # Errors
+    ///
+    /// [`QueryError`] when either endpoint is stale or on the other screen.
+    pub fn elsewhere_in(&self, range: TextRange) -> Result<bool, QueryError> {
+        query::elsewhere_in(&self.state.screens, range)
     }
 
     /// The working folder, as the raw OSC 7 payload (for example `file://host/path`), that was current at the
