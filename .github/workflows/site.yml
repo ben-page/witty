@@ -1,0 +1,60 @@
+name: Site
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'site/**'
+      - 'docs/user/**'
+      - 'assets/icons/**'
+      - '.github/workflows/site.yml'
+  workflow_dispatch:
+
+concurrency: { group: pages, cancel-in-progress: false }
+permissions: { contents: read }
+env:
+  ASTRO_TELEMETRY_DISABLED: '1'
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    outputs:
+      publish: ${{ steps.release.outputs.publish }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: site/.node-version
+          cache: npm
+          cache-dependency-path: site/package-lock.json
+      - run: bash site/check.sh
+      - name: Check release downloads
+        id: release
+        shell: bash
+        run: |
+          set -euo pipefail
+          state=$(node site/scripts/release-state.mjs)
+          if [[ "$state" == placeholder || "$GITHUB_REF" != refs/heads/main ]]; then
+            echo "publish=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          [[ "$state" == "real "* ]] || exit 1
+          url=${state#real }
+          curl -fsSL --retry 3 -r 0-0 -o /dev/null "$url"
+          curl -fsSL --retry 3 -r 0-0 -o /dev/null "$url.sha256"
+          echo "publish=true" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
+        if: steps.release.outputs.publish == 'true'
+        with:
+          path: site/dist
+
+  deploy:
+    needs: build
+    if: needs.build.outputs.publish == 'true'
+    permissions: { pages: write, id-token: write }
+    runs-on: ubuntu-latest
+    environment: github-pages
+    steps:
+      - uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
