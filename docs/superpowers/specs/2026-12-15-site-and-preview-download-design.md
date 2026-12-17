@@ -248,10 +248,10 @@ The plans meet at the archive name, the `release.json` fields (`version`, `label
 and the installer's commands, all fixed here. The final screenshots are taken last, from the preview 1 commit.
 
 **The owner's steps at release**, written into `releasing.md`:
-1. Run the release gate (`releasing.md` steps 3 to 6) and record it in `docs/releases/<version>.md`. File an issue for
-   each failed gate; for a preview, go on.
-2. Set the version and tag. Suggested: version `0.1.0-preview.1`, tag `v0.1.0-preview.1`, shown as "preview 1".
+1. Set the version and land it. Suggested: version `0.1.0-preview.1`, tag `v0.1.0-preview.1`, shown as "preview 1".
    **(call)**
+2. On that commit, run the release gate (`releasing.md` steps 3 to 6) and record it in `docs/releases/<version>.md`.
+   File an issue for each failed gate; for a preview, go on.
 3. Run `scripts/package.sh`, tag, and publish a GitHub pre-release with the archive and its sum.
 4. Land the real `release.json`, the final screenshots, and the rewritten `install.md` and `README.md`.
 5. Once only: set Pages to publish from GitHub Actions, and fill in the repo's description and website.
