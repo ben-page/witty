@@ -1,0 +1,37 @@
+# Keep terminals running
+
+Close the window to leave a job running. Run `witty` to return to the most recently detached workspace
+with the default window settings.
+
+| What happens | Running programs | What comes back |
+|---|---|---|
+| Close a window | Keep running | The same terminals when you reattach the workspace |
+| Server crashes on Linux while its `witty-keeper` is still running | Keep running | The saved layout with live terminals on blank screens |
+| **Upgrade…** on Linux | Keep running | Windows reopen, normally with screens and scrollback intact |
+| **Restart Now…** | End | Detached workspaces with fresh shells in the saved folders |
+| Log out or restart the computer | End | Detached workspaces with fresh shells in the saved folders |
+| **File › Quit and End Everything** | End | One new tab. Witty clears the saved layouts |
+
+Witty never saves the screen or scrollback in the layout. **Upgrade…** can pass them directly to the new
+server. Crash protection requires `witty-keeper` to be installed, to have started the server and to still be
+running. Without it, a crash ends programs and you get fresh shells on restart.
+
+## Run this again?
+
+When a fresh shell replaces a command or agent, Witty holds the command for you. For a known Claude Code
+session it holds the command to resume that session. Nothing runs automatically.
+
+When Witty asks “Run this again in *tab*?”, check the command. **Run** types it at the prompt,
+**Don't Run** forgets it and **Cancel** keeps it for later. See
+[After a crash, a reboot or an upgrade](workspaces.md#after-a-crash-a-reboot-or-an-upgrade).
+
+## When will I see Upgrade…?
+
+After installing a new build, open a new window. Witty offers **Upgrade…** only when the new build's
+protocol version is higher than the running server's. Otherwise the old server runs until you choose
+**File › Quit and End Everything**, which ends every terminal.
+
+On Linux the keeper must also confirm that the old server can hand over its terminals. It must have
+started that server, and the server must support **Upgrade…** and hold its hook socket and state lock.
+If the protocol version is higher but the handover isn't possible, Witty offers **Restart Now…**.
+Choose **Later** to leave the old server running. See [Upgrading to a new build](workspaces.md#upgrading-to-a-new-build).

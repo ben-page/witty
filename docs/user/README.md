@@ -1,5 +1,8 @@
 # Witty user guides
 
+- [Getting started](getting-started.md) walks you through your first Claude Code session.
+- [Agents in worktrees](agents-in-worktrees.md) shows how to run two agents on separate branches.
+- [Keep terminals running](keep-terminals-running.md) explains what survives a closed window, crash, upgrade or reboot.
 - [Installing Witty](install.md): `scripts/install.sh`, upgrading and uninstalling.
 - [Workspaces and git context](workspaces.md): windows, the scratch terminal, workspaces, window modes and the branch
   label.

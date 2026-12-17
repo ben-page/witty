@@ -1,6 +1,14 @@
 // @ts-check
 export const sidebar = [
-  { label: 'Guides', items: [{ slug: 'docs/install' }] },
+  {
+    label: 'Guides',
+    items: [
+      { slug: 'docs/getting-started' },
+      { slug: 'docs/agents-in-worktrees' },
+      { slug: 'docs/keep-terminals-running' },
+      { slug: 'docs/install' },
+    ],
+  },
   {
     label: 'Reference',
     items: [
