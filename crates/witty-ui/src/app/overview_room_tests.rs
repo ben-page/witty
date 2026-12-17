@@ -12,7 +12,7 @@ use witty_protocol::{
 
 use super::connection::{Server, connected};
 use super::overview_tests::{
-    witty_view, move_keyboard, paste_into_the_preview, select_term, with_two_cards,
+    move_keyboard, paste_into_the_preview, select_term, with_two_cards, witty_view,
 };
 use super::overview_toolbar_tests::{dressed, layout, settled_in};
 use super::paste_tests::{LARGE_LINES_UNBRACKETED, large_lines};

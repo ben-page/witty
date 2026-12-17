@@ -11,9 +11,9 @@ use std::path::Path;
 use std::thread;
 use std::time::{Duration, Instant};
 
-use witty_protocol::ClientMsg;
 use support::keeper::*;
 use support::{Stray, keeper_log, require_keeper, runtime_dir};
+use witty_protocol::ClientMsg;
 
 /// #372's first condition: a shell is still running, and usable in a new window, after its server was killed.
 #[test]

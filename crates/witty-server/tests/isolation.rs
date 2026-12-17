@@ -13,6 +13,7 @@ use common::{
     GatedStore, TestServer, active_terms, attach, canonical_tempdir, leaves, osc7_report, script,
     type_reaches, welcomed, written,
 };
+use tempfile::TempDir;
 use witty_core::{
     ContextFolder, ContextKey, ContextService, ContextSink, ContextSpawner,
     TerminalId as CoreTerminalId,
@@ -27,7 +28,6 @@ use witty_term::TermState;
 use witty_term::ports::{
     PtyError, SharedTerm, SpawnSpec, TerminalIo, TerminalSink, TerminalSpawner,
 };
-use tempfile::TempDir;
 
 /// Starts scripted terminals whose `resize` panics, and whose `state` panics
 /// once for the terminal whose id `panic_on_state` holds (0: none).

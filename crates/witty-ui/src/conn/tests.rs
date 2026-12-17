@@ -19,14 +19,14 @@ use super::server_process::{SERVER_NAME, ServerProcess, stop_process};
 use super::threads::handshake;
 use super::transport::{RecvHalf, SendHalf, SharedStream};
 use super::*;
-use witty_platform::Stream;
-use witty_protocol::{FrameReader, MAX_HANDSHAKE_FRAME, PROTO_VERSION, write_msg};
 use std::cell::{Cell, RefCell};
 use std::io;
 use std::os::unix::process::ExitStatusExt;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicUsize};
 use std::time::Instant;
+use witty_platform::Stream;
+use witty_protocol::{FrameReader, MAX_HANDSHAKE_FRAME, PROTO_VERSION, write_msg};
 
 /// The upper bound of every wait: generous, so a loaded machine does not
 /// fail a test; no test relies on it for timing.

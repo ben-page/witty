@@ -14,8 +14,8 @@
 //! [`KeyStamps`] is pure: callers pass the stamps in. Off, it records nothing, allocates nothing, and
 //! callers check [`KeyStamps::on`] (one `bool` load) before they read the clock.
 
-use witty_core::TerminalId;
 use parking_lot::Mutex;
+use witty_core::TerminalId;
 
 /// Terminals with a key awaiting its update that fit before the list grows.
 const PENDING_CAPACITY: usize = 64;

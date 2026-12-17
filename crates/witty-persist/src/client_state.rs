@@ -1,10 +1,10 @@
 //! The JSON-backed [`ClientStateStore`].
 
 use crate::versioned::{JsonFormat, VersionedJsonFile, no_older_version};
-use witty_core::{ClientState, ClientStateStore, OverviewGrouping, OverviewLayout, StoreError};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::path::Path;
+use witty_core::{ClientState, ClientStateStore, OverviewGrouping, OverviewLayout, StoreError};
 
 const FILE_NAME: &str = "client-state.json";
 

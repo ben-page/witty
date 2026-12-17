@@ -2,8 +2,8 @@ use std::collections::VecDeque;
 use std::path::PathBuf;
 use std::sync::Mutex;
 
-use witty_config::{ConfigError, Settings};
 use tempfile::TempDir;
+use witty_config::{ConfigError, Settings};
 
 use super::super::fake::{FilePort, TestPort};
 use super::*;

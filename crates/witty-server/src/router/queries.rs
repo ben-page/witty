@@ -11,9 +11,9 @@
 //! A `Sync` takes the same road: handed to the session, which writes its `Synced` once every query
 //! handed over before it is answered and every scroll and resize done (`Router::term_op`).
 
+use std::collections::HashSet;
 use witty_core::WindowId;
 use witty_protocol::{Pos, TerminalId};
-use std::collections::HashSet;
 
 use super::Router;
 use crate::query::{Ask, LinkContext, Query, host_is_remote};

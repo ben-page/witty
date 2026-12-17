@@ -49,10 +49,10 @@ use renderer::GridRenderer;
 use crate::grid::{GridView, Instance};
 use egui_wgpu::wgpu;
 use frame::FrameMemory;
-use witty_protocol::TerminalId;
 use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Duration;
+use witty_protocol::TerminalId;
 
 const INSTANCE_SIZE: u64 = std::mem::size_of::<Instance>() as u64;
 
@@ -257,8 +257,8 @@ mod eviction_tests;
 #[cfg(test)]
 mod view_key_tests {
     use super::ViewKey;
-    use witty_protocol::TerminalId;
     use std::collections::HashMap;
+    use witty_protocol::TerminalId;
 
     #[test]
     fn the_preview_key_equals_no_terminal_key() {

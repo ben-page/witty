@@ -7,9 +7,9 @@ use common::fake::{branch, discovery, fake_repo};
 use common::{
     FakeClock, canon, clean_env, config, counting_git, git, install_script, repo_with_commit,
 };
+use std::ffi::OsString;
 use witty_context::GitProvider;
 use witty_core::Branch;
-use std::ffi::OsString;
 
 /// The subcommand of a logged argv: the first word after the global options.
 fn subcommand(argv: &str) -> Option<String> {

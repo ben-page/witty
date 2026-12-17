@@ -5,7 +5,7 @@ use witty_vt::{
     TextProgress, TextRange, TextShape,
 };
 
-use super::{WittyVt, QUERY_BUDGET};
+use super::{QUERY_BUDGET, WittyVt};
 use crate::spec::{At, Query, QueryResult, SearchStart};
 
 /// The answer to `query`, or `None` when a position cannot be resolved or the engine reports an error.

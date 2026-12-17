@@ -44,6 +44,8 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use crossbeam_channel::{Receiver, Sender, unbounded};
+use parking_lot::Mutex;
+use portable_pty::{Child, CommandBuilder, PtySize, native_pty_system};
 use witty_core::TerminalId;
 use witty_platform::{
     ProcessHandle, Signal, Waker, Writable, dup_master_fd, poll_writable_or_woken, proc_cwd,
@@ -54,8 +56,6 @@ use witty_term::ports::{
     AdoptSpec, EmulatorSettings, PtyError, SharedTerm, SpawnSpec, TerminalIo, TerminalSink,
     TerminalSpawner,
 };
-use parking_lot::Mutex;
-use portable_pty::{Child, CommandBuilder, PtySize, native_pty_system};
 
 use crate::env::child_env;
 use crate::feed::{End, Feeder, WriterMsg};

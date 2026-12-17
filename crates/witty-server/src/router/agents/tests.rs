@@ -10,9 +10,9 @@ use witty_protocol::{
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
+use parking_lot::Mutex;
 use witty_agents::{AgentCmd, AgentService};
 use witty_core::{LaunchPlan, LaunchRequest};
-use parking_lot::Mutex;
 
 use super::consent_view;
 use crate::client::{Outgoing, QueueBudget};

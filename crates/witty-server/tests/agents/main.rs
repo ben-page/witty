@@ -18,12 +18,12 @@ use std::time::Instant;
 use common::{
     ClientOptions, LIVENESS, PROGRAM, active_terms, attach, flush, leaves, script, spec_of,
 };
+use support::{Harness, activity_for, detach, env_value, finished, id, key, started};
 use witty_agents::AgentCmd;
 use witty_core::{
     ActivityEvent, AdapterId, AgentEvent, AgentSessionId, CommandOutcome, LaunchPlan,
 };
 use witty_protocol::{AttachTo, ClientMsg, EntryStateView, LaunchPlace, LaunchSpec, TerminalId};
-use support::{Harness, activity_for, detach, env_value, finished, id, key, started};
 
 #[test]
 fn terminal_env_has_id_and_hook_socket() {

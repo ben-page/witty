@@ -398,11 +398,11 @@ mod tests {
 
     #[test]
     fn agent_session_name_beats_program_title_but_not_custom() {
+        use std::time::Duration;
         use witty_core::{
             AdapterId, AgentInfo, AgentSessionId, ReportState, StatusInput, StatusReport,
         };
         use witty_protocol::AgentView;
-        use std::time::Duration;
 
         let mut board = board();
         let mut m = Model::new(Vec::new());
@@ -465,9 +465,9 @@ mod tests {
 
     #[test]
     fn view_carries_tab_and_terminal_status() {
+        use std::time::Duration;
         use witty_core::{ReportState, StatusInput, StatusReport, StatusThresholds};
         use witty_protocol::{MAX_STATUS_MSG, StatusView};
-        use std::time::Duration;
 
         let mut m = Model::new(Vec::new());
         let (ws, _) = m.attach_window(WindowId::from(100)).unwrap();

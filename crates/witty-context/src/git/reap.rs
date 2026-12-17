@@ -11,8 +11,8 @@ use std::thread;
 use std::time::Duration;
 
 use crossbeam_channel::{Receiver, TryRecvError, bounded};
-use witty_platform::ProcessHandle;
 use tracing::warn;
+use witty_platform::ProcessHandle;
 
 /// How long a killed child may take to exit before its reap moves to a reaper
 /// thread.

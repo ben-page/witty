@@ -2,8 +2,8 @@ use std::collections::VecDeque;
 
 use crossbeam_channel::{Receiver, Sender, unbounded};
 
-use witty_term::{DamageKind, TermState};
 use parking_lot::Mutex;
+use witty_term::{DamageKind, TermState};
 
 use super::*;
 use crate::gate::PAUSE_WAIT;

@@ -9,11 +9,11 @@ use std::path::{Path, PathBuf};
 use std::sync::{Mutex, PoisonError};
 
 use anyhow::Context;
-use witty_protocol::CrashProtectionOffView;
 use tracing_subscriber::filter::{LevelFilter, Targets};
 use tracing_subscriber::fmt::MakeWriter;
 use tracing_subscriber::layer::SubscriberExt as _;
 use tracing_subscriber::util::SubscriberInitExt as _;
+use witty_protocol::CrashProtectionOffView;
 
 /// A log longer than this many bytes is rotated at the next daemonized start.
 const LOG_MAX: u64 = 1024 * 1024;

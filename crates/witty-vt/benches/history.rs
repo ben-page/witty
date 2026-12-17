@@ -16,11 +16,11 @@ use std::time::{Duration, Instant};
 
 use criterion::measurement::WallTime;
 use criterion::{BenchmarkGroup, Criterion, SamplingMode, criterion_group, criterion_main};
+use scrollback::{SCROLLBACK, full_scrollback};
 use witty_vt::{
     Config, Discard, Point, Position, ScreenKind, Size, SpanKind, SpanStep, Terminal, TextProgress,
     TextRange, TextShape,
 };
-use scrollback::{SCROLLBACK, full_scrollback};
 
 /// The size of every terminal but the style benches' (theirs is `full_scrollback`'s).
 const COLS: u16 = 200;

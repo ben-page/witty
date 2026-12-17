@@ -4,7 +4,7 @@
 use egui::Rect;
 use witty_protocol::CrashProtectionOffView;
 
-use super::super::overview_tests::{witty_view, with_overview};
+use super::super::overview_tests::{with_overview, witty_view};
 use super::super::test_support::{AREA, FrameIn, text, window};
 use super::{row_rect_in, styled};
 

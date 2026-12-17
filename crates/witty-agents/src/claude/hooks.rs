@@ -1,8 +1,8 @@
 //! Claude Code hooks: the settings block Witty registers, merging it into a settings file, and
 //! reducing a hook's payload to the fields the monitor reads.
 
-use witty_core::IntegrationError;
 use serde_json::{Map, Value, json};
+use witty_core::IntegrationError;
 
 /// Every Witty hook command contains this text; it marks Witty's entries in a settings file.
 pub(crate) const HOOK_MARKER: &str = "witty-server hook";
@@ -339,8 +339,8 @@ pub(crate) fn parse_hook(json: &[u8]) -> Option<HookPayload> {
 mod tests {
     use super::*;
     use crate::claude::{ClaudeCodeAdapter, ClaudeConfig};
-    use witty_core::AgentIntegration;
     use serde_json::Value;
+    use witty_core::AgentIntegration;
 
     fn cmd() -> Vec<String> {
         vec!["/opt/witty/bin/witty-server".into(), "hook".into()]

@@ -12,11 +12,11 @@
 
 mod samples;
 
-use witty_protocol::{FrameReader, write_msg};
 use samples::WireEnum;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use std::fmt::Debug;
+use witty_protocol::{FrameReader, write_msg};
 
 /// The variant index postcard wrote at the front of `value`'s encoding (a varint).
 fn variant_index<T: Serialize>(value: &T) -> u32 {

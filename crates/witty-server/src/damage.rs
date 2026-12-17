@@ -27,10 +27,10 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use crossbeam_channel::Sender;
+use parking_lot::{Mutex, RwLock};
 use witty_core::TerminalId;
 use witty_term::TermEvent;
 use witty_term::ports::TerminalSink;
-use parking_lot::{Mutex, RwLock};
 
 use crate::output_activity::OutputActivity;
 use crate::router::RouterMsg;

@@ -3,9 +3,9 @@ use crate::host::handle::Finished;
 use crate::host::{ContextHost, HostConfig};
 use crate::test_support::given;
 use crossbeam_channel::{RecvTimeoutError, TryRecvError, unbounded};
-use witty_core::ContextKey;
 use std::thread;
 use std::time::{Duration, Instant};
+use witty_core::ContextKey;
 
 #[test]
 fn drop_joins_the_thread() {

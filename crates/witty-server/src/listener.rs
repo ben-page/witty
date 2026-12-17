@@ -14,9 +14,9 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use crossbeam_channel::{Receiver, Sender, bounded};
+use parking_lot::{Mutex, RwLock};
 use witty_core::WindowId;
 use witty_platform::{Listener, accept, listener_fd, listener_into_fd, wake_accept};
-use parking_lot::{Mutex, RwLock};
 
 use crate::client::QueueBudget;
 use crate::join::{Joined, join_within};

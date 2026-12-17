@@ -1,10 +1,10 @@
 use super::*;
-use witty_agents::HOOK_LINE_MAX;
-use witty_core::AgentIntegration;
-use witty_platform::listen_at;
 use std::io::{BufRead, BufReader, Cursor};
 use std::path::PathBuf;
 use std::time::Instant;
+use witty_agents::HOOK_LINE_MAX;
+use witty_core::AgentIntegration;
+use witty_platform::listen_at;
 
 const PAYLOAD: &str =
     r#"{"hook_event_name":"SessionStart","session_id":"s-1","tool_response":"dropped"}"#;

@@ -9,10 +9,10 @@ use crate::ports::{
     ConfigWriter, HintStore, NotificationClient, Notifier, ShownStore, Starter, TrayIcon,
 };
 use crate::shown::ShownRecord;
-use witty_protocol::{NotificationView, StatusView, WorkspaceId};
 use std::sync::atomic::{AtomicU32, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, Weak};
 use std::thread;
+use witty_protocol::{NotificationView, StatusView, WorkspaceId};
 
 use crossbeam_channel::{bounded, unbounded};
 

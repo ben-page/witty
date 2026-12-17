@@ -1,13 +1,13 @@
 //! The JSON-backed [`LayoutStore`]: the saved workspace layouts (ADR-0034).
 
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use std::path::Path;
 use witty_core::{
     AdapterId, AgentSessionId, ID_LIMIT, LayoutCodec, LayoutDecodeError, LayoutStore, RepoId,
     SavedAgent, SavedLayout, SavedPane, SavedTab, SavedTerminal, SavedWorkspace, SplitDir,
     StoreError, TabId, TerminalId, WorkspaceId,
 };
-use serde::{Deserialize, Serialize};
-use serde_json::Value;
-use std::path::Path;
 
 use crate::store::{MAX_PROFILE_NAME, is_valid_profile_name, keep, text_if};
 use crate::versioned::{JsonFormat, VersionedJsonFile, decode, encode, no_older_version};

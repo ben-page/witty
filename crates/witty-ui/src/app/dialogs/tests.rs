@@ -7,12 +7,12 @@ use crate::reopen::{Reopen, reopen_request, rerun_choice};
 use crate::test_events::{key_event, press, press_with, tap};
 use crate::workspaces::rename_message;
 use egui::Key;
+use std::collections::HashSet;
+use std::sync::Arc;
 use witty_protocol::{
     ClientMsg, CloseTarget, LaunchSpec, SessionId, SessionView, TerminalId, WorkspaceView,
 };
 use witty_protocol::{LayoutNode, SplitDir, TerminalView, WireName};
-use std::collections::HashSet;
-use std::sync::Arc;
 
 /// The Reopen dialog for `s`, as the app opens it.
 fn rerun_dialog(

@@ -1,6 +1,7 @@
 //! Every view the server builds decodes in a client: text at, and one over, each cap, built from a real model, framed
 //! and read back as a client reads it (#199).
 
+use std::time::Duration;
 use witty_core::{
     AdapterId, AgentInfo, Branch, GitContext, Launch, MAX_WORKSPACE_TERMINALS, Model, RepoId,
     ReportState, SessionId, SessionRecord, SplitDir, StatusInput, StatusReport, StatusThresholds,
@@ -10,7 +11,6 @@ use witty_protocol::{
     BranchView, DesktopServicesView, FrameReader, LayoutNode, MAX_ARG, MAX_COMMAND, MAX_STATUS_MSG,
     MAX_TITLE, ServerMsg, convert, validate_server_msg, write_msg,
 };
-use std::time::Duration;
 
 use super::{ViewInputs, workspace_view};
 use crate::overview_view::overview_view;

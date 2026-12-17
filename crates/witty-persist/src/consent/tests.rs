@@ -1,7 +1,7 @@
 use super::*;
+use std::fs;
 use witty_core::AdapterId;
 use witty_core::{ConsentState, ConsentStore, StoreError};
-use std::fs;
 
 #[test]
 fn the_json_consent_store_meets_the_store_contract() {

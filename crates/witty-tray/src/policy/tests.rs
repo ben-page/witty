@@ -6,10 +6,10 @@
 )]
 use super::*;
 use crate::fixtures::{muted, one, term, tid, with};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use witty_protocol::{
     AttentionView, NotificationView, OccasionView, OverviewTerminal, StatusView, UrgencyView,
 };
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 fn settings() -> NotificationSettings {
     NotificationSettings::default()

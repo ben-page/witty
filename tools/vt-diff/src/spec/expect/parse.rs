@@ -2,9 +2,9 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use witty_vt::{Color, CursorShape, KittyFlags, ModifyOtherKeys};
 use serde::Deserialize;
 use toml::Value;
+use witty_vt::{Color, CursorShape, KittyFlags, ModifyOtherKeys};
 
 use super::{
     CellExpect, DamageExpect, Expect, KindExpect, ModeName, ModesExpect, OutputExpect,

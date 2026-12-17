@@ -11,7 +11,7 @@ use witty_protocol::{AttachTo, ClientMsg, OverviewRequest, StatusView};
 use super::ClientApp;
 use super::empty_window::EmptyWindow;
 use super::overview_look_tests::styled;
-use super::overview_tests::{witty_view, with_overview, with_two_cards};
+use super::overview_tests::{with_overview, with_two_cards, witty_view};
 use super::test_support::{FrameIn, button_in, shapes, window};
 use crate::overview::toolbar::CLEAR_H;
 use crate::overview::toolbar_layout::{CLOSE_W, GROUP_W, LABEL_W, SHOW_W, parts};

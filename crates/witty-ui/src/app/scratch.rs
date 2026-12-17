@@ -191,9 +191,9 @@ impl ClientApp {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::{Arc, Mutex};
     use witty_core::StoreError;
     use witty_protocol::{LayoutNode, TabView};
-    use std::sync::{Arc, Mutex};
 
     /// Refuses every save as a newer file refuses it.
     struct NewerStore;

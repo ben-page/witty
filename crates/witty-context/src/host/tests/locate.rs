@@ -5,13 +5,13 @@ use super::support::{
 use crate::host::{HostConfig, HostSpawner};
 use crate::test_support::{given, resolved};
 use crossbeam_channel::{RecvTimeoutError, unbounded};
-use witty_core::{ContextFolder, ContextKey, ContextSpawner, TerminalContext};
-use witty_platform::probe::Prober;
-use witty_platform::probe::test_support::guard_over;
 use std::slice;
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
+use witty_core::{ContextFolder, ContextKey, ContextSpawner, TerminalContext};
+use witty_platform::probe::Prober;
+use witty_platform::probe::test_support::guard_over;
 
 #[test]
 fn host_config_defaults_to_the_plan_values() {

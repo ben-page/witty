@@ -9,7 +9,7 @@ use witty_protocol::{ClientMsg, OverviewRequest, SplitDir, TerminalId};
 use witty_render::GridView;
 
 use super::ClientApp;
-use super::overview_tests::{witty_view, move_keyboard, previewing_nine, row_center, select_term};
+use super::overview_tests::{move_keyboard, previewing_nine, row_center, select_term, witty_view};
 use super::test_support::{AREA, FrameIn, callback_rects, split, term, term_view};
 use crate::mirror::test_views::update;
 use crate::overview::KeyboardAt;

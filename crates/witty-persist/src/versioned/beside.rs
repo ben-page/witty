@@ -71,14 +71,14 @@
 
 use super::{JsonFormat, Stamp, VersionedJsonFile, newer, parse, read, stamp_of, write};
 use crate::atomic::{io_err, quarantine, unix_seconds, with_suffix};
-use witty_core::StoreError;
-use witty_platform::remove_stale_temps;
 use std::cmp::Reverse;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::{MutexGuard, PoisonError};
 use std::time::SystemTime;
+use witty_core::StoreError;
+use witty_platform::remove_stale_temps;
 
 /// What a store knows of its files from one call to the next.
 #[derive(Default)]

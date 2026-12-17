@@ -12,10 +12,10 @@ use std::process::{Child, Command, Stdio};
 use std::sync::mpsc;
 use std::time::Duration;
 
-use witty_platform::die_with_parent;
 use rustix::process::{
     Pid, WaitId, WaitIdOptions, WaitIdStatus, getppid, ioctl_tiocsctty, setsid, waitid,
 };
+use witty_platform::die_with_parent;
 
 use super::tests::{local_modes, pty};
 use super::*;

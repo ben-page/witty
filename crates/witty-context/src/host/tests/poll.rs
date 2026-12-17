@@ -4,10 +4,10 @@ use super::support::{
 use crate::host::{Host, Job, Msg};
 use crate::test_support::given;
 use crossbeam_channel::TryRecvError;
-use witty_core::ContextKey;
-use witty_platform::probe::COOL_DOWN_START;
 use std::fs::File;
 use std::time::Instant;
+use witty_core::ContextKey;
+use witty_platform::probe::COOL_DOWN_START;
 
 #[test]
 fn changed_watch_file_triggers_a_resolve() {

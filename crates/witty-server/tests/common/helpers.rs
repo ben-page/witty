@@ -9,8 +9,8 @@ use witty_pty::PtySpawner;
 use witty_pty::testing::{ScriptedSpawner, TerminalScript};
 use witty_term::ports::{PtyError, SpawnSpec, TerminalIo, TerminalSink, TerminalSpawner};
 
-use witty_server::ServerConfig;
 use tempfile::TempDir;
+use witty_server::ServerConfig;
 
 use super::{HomeSpawner, TestClient, TestServer};
 

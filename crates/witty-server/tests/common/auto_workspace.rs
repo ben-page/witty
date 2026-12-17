@@ -10,13 +10,13 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
+use tempfile::TempDir;
 use witty_core::{Branch, GitContext, RepoId, TerminalContext};
 use witty_protocol::{
     ClientMsg, ClientPrefs, LaunchCwd, LaunchPlace, LaunchSpec, SplitDir, TerminalId,
     WindowModeView, WorkspaceId, WorkspaceSummary, WorkspaceView,
 };
 use witty_pty::testing::ScriptedSpawner;
-use tempfile::TempDir;
 
 use super::{
     ClientOptions, FakeContext, FakeGate, FakeLog, FakeMap, TestClient, TestServer, active_terms,

@@ -106,9 +106,9 @@ mod tests {
 
     /// No family: no answer.
     const NONE: [&str; 0] = [];
+    use std::sync::mpsc::channel;
     use witty_dbus::testing::FakeBus;
     use witty_dbus::{Message, Reply, Signature};
-    use std::sync::mpsc::channel;
 
     const WAIT: Duration = Duration::from_secs(5);
     const PORTAL: &str = "org.freedesktop.portal.Desktop";

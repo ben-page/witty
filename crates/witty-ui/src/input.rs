@@ -1,9 +1,9 @@
 //! Turning egui key events into the portable key events the server's engine encodes, and checking pastes.
 
 use egui::{Key, Modifiers};
+use std::borrow::Cow;
 use witty_platform::{KeyMods, KeypadKey};
 use witty_protocol::{KeyCode, KeyEvent, KeyKind, KeyName, MAX_PASTE, WireText};
-use std::borrow::Cow;
 
 /// The kitty modifier bits egui knows: 1 Shift, 2 Alt, 4 Ctrl. A mouse report carries only these; a key event
 /// adds the key tap's Super, Hyper, Meta and lock bits to them (ADR-0033).

@@ -5,11 +5,11 @@ use std::path::Path;
 use std::time::{Duration, Instant};
 
 use super::{Harness, screen, start_spec};
+use tempfile::TempDir;
 use witty_core::{MarkKind, ShellMark};
 use witty_pty::{install_shell_integration, prepare_shell};
 use witty_term::TermEvent;
 use witty_term::ports::{EmulatorSettings, SpawnSpec};
-use tempfile::TempDir;
 
 /// Shell start-up can be slow on a loaded machine; this only bounds a hang.
 pub const STARTUP: Duration = Duration::from_secs(20);

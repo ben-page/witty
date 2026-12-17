@@ -36,8 +36,8 @@ use std::io::Write as _;
 use std::time::Instant;
 
 use anyhow::{Context as _, Result, bail, ensure};
-use witty_config::{Action, Chord, default_bindings, parse_chord};
 use mutter::{APPEAR, MutterDesk, TYPED};
+use witty_config::{Action, Chord, default_bindings, parse_chord};
 
 /// The chord Move Tab to New Window gets in the sandbox's config (it ships unbound); no default binding may hold
 /// it, or the config is refused ([`setup`] checks).

@@ -52,9 +52,9 @@ use std::collections::HashMap;
 use std::mem;
 use std::time::{Duration, Instant};
 
+use parking_lot::Mutex;
 use witty_core::{MAX_RECORDS, StatusReport, TerminalId};
 use witty_term::{TermEvent, separates_bells, separates_reports};
-use parking_lot::Mutex;
 
 mod batch_cut;
 use batch_cut::{Cut, cut, cut_batch};

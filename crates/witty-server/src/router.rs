@@ -97,7 +97,6 @@ use crate::persist::PersistWriter;
 use crate::{Intervals, LiveSettings, ServerConfig, ServerError};
 use connections::{Connection, Connections};
 use context::{ContextLookups, ContextToRouter};
-use witty_protocol::convert::session_views;
 use overview::Overview;
 use placement::Placement;
 use queries::LinkLookup;
@@ -106,6 +105,7 @@ use takeover::Takeover;
 pub(crate) use takeover::TakeoverMsg;
 use terminals::{Shells, Terminals};
 use view_pace::ViewPace;
+use witty_protocol::convert::session_views;
 
 /// Size of a new terminal until its client sends `Resize`.
 const INITIAL_SIZE: (u16, u16) = (80, 24);

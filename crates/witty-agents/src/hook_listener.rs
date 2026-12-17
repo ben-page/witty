@@ -13,13 +13,13 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use crossbeam_channel::{Receiver, RecvTimeoutError, Sender};
+use serde_json::Value;
 use witty_core::AdapterId;
 use witty_core::TerminalId;
 use witty_platform::{
     Listener, Stream, accept, listen_at, listener_fd, listener_into_fd, peer_is_us,
     set_read_timeout, shutdown_listener, wake_accept,
 };
-use serde_json::Value;
 
 use crate::host::{AgentHostError, HostMsg};
 

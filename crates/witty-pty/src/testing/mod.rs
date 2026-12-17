@@ -39,11 +39,11 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
+use parking_lot::Mutex;
 use witty_core::TerminalId;
 use witty_term::ports::{
     AdoptSpec, PtyError, SpawnSpec, TerminalIo, TerminalSink, TerminalSpawner,
 };
-use parking_lot::Mutex;
 
 mod terminal;
 

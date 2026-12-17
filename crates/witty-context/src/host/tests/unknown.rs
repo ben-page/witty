@@ -5,13 +5,13 @@ use super::support::{
 use crate::host::{Host, HostConfig, Job, Resolved};
 use crate::test_support::{given, resolved};
 use crossbeam_channel::{TryRecvError, unbounded};
+use std::slice;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
 use witty_core::{
     ContextAnswer, ContextFact, ContextFolder, ContextKey, ContextProvider, ContextRetry,
     TerminalContext,
 };
-use std::slice;
-use std::sync::Arc;
-use std::time::{Duration, Instant};
 
 #[test]
 fn unknown_on_first_lookup_sends_nothing_then_the_fact() {

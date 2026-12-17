@@ -3,8 +3,8 @@ use std::os::fd::{AsFd, OwnedFd};
 use std::os::unix::fs::PermissionsExt;
 use std::os::unix::net::{UnixListener, UnixStream};
 
-use witty_platform::{PlatformError, connect_at};
 use tempfile::TempDir;
+use witty_platform::{PlatformError, connect_at};
 
 use super::*;
 

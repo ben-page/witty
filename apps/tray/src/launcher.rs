@@ -58,8 +58,8 @@ fn window_command(exe: &Path, target: &LaunchTarget, token: Option<&ActivationTo
 #[cfg(test)]
 mod tests {
     use super::*;
-    use witty_protocol::WorkspaceId;
     use std::ffi::OsStr;
+    use witty_protocol::WorkspaceId;
 
     #[test]
     fn a_window_does_not_inherit_the_launch_token() {

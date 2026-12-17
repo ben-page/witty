@@ -7,12 +7,12 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
 use crossbeam_channel::{Receiver, RecvTimeoutError, unbounded};
+use parking_lot::Mutex;
 use witty_core::TerminalId;
 use witty_term::ports::{
     AdoptSpec, EmulatorSettings, PtyError, SharedTerm, SpawnSpec, TerminalIo, TerminalSink,
 };
 use witty_term::{EventBatch, TermState};
-use parking_lot::Mutex;
 
 use crate::feed::{BATCH, Elsewhere, Feeder, Front, Source, Wait, WriterMsg};
 

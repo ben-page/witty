@@ -14,11 +14,11 @@ use common::{
     ClientOptions, RecordingSpawner, TestClient, TestServer, active_terms, attach,
     canonical_tempdir, leaves, run_and_sync, server_with_home, shell_server, wait_marks_routed,
 };
+use tempfile::TempDir;
 use witty_core::{SessionId, SessionRecord, SessionStore, StoreError, UnixSeconds};
 use witty_protocol::{
     AttachTo, ClientMsg, LaunchCwd, LaunchPlace, LaunchSpec, SessionView, SplitDir, TerminalId,
 };
-use tempfile::TempDir;
 
 /// Shell text that prints an authentic `OSC 133;A` (prompt) mark.
 const MARK_A: &str = r#"printf '\033]133;A;witty=%s\033\\' "$WITTY_SHELL_INTEGRATION_NONCE""#;

@@ -41,7 +41,6 @@
 mod beside;
 
 use crate::atomic::{io_err, quarantine};
-use witty_core::StoreError;
 use serde::de::{self, DeserializeOwned, IgnoredAny, MapAccess, Visitor};
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
@@ -52,6 +51,7 @@ use std::marker::PhantomData;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::SystemTime;
+use witty_core::StoreError;
 
 /// The format of one store file.
 pub(crate) trait JsonFormat {

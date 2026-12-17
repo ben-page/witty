@@ -1,7 +1,7 @@
 //! Claude Code's undocumented `sessions/<pid>.json`, read tolerantly.
 
-use witty_core::AgentSessionId;
 use serde_json::Value;
+use witty_core::AgentSessionId;
 
 /// What a pidfile says about one running claude.
 #[derive(Debug, Default, PartialEq, Eq)]

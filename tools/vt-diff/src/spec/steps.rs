@@ -2,9 +2,9 @@
 
 use std::collections::BTreeSet;
 
-use witty_vt::{Key, KeyEvent, KeyKind, Modifiers, MouseButton, MouseEvent, MouseKind, NamedKey};
 use serde::Deserialize;
 use toml::Value;
+use witty_vt::{Key, KeyEvent, KeyKind, Modifiers, MouseButton, MouseEvent, MouseKind, NamedKey};
 
 use super::query::{
     self, Query, QueryResult, RawCommandOutput, RawPrompt, RawQuery, RawSearch, RawSpan, RawText,

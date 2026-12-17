@@ -7,11 +7,11 @@ use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
 use crossbeam_channel::{Receiver, RecvTimeoutError, Sender, bounded, unbounded};
+use tracing::{error, warn};
 use witty_core::{
     ContextFolder, ContextKey, ContextProvider, ContextService, ContextSink, ContextSpawner,
     TerminalId, panic_message,
 };
-use tracing::{error, warn};
 
 use witty_platform::probe::ProbeGuard;
 

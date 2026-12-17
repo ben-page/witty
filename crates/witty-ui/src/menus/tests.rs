@@ -13,6 +13,7 @@ use crate::command::{Command, CommandId, PanelItem, SwitcherEntry, WindowFacts, 
 use crate::test_events::click_at;
 use crate::test_frame::{Drawn, HeadlessUi};
 use egui::{Color32, Ui};
+use std::fmt::Write as _;
 use witty_config::{
     Action, Chord, Profile, TabPosition, WindowMode, default_bindings, default_profiles,
     parse_chord,
@@ -20,7 +21,6 @@ use witty_config::{
 use witty_protocol::{
     SessionId, SessionView, SplitDir, StatusView, TabId, TabView, TerminalId, WorkspaceId,
 };
-use std::fmt::Write as _;
 
 /// The window state the menu tests share: default bindings, two
 /// profiles (the second with a shortcut), two closed sessions, a

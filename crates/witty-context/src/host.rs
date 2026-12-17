@@ -24,11 +24,11 @@ use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime};
 
 use crossbeam_channel::{Receiver, select};
+use tracing::{debug, error};
 use witty_core::{
     ContextAnswer, ContextFolder, ContextKey, ContextProvider, ContextRetry, ContextSink,
     TerminalContext, TerminalId, panic_message,
 };
-use tracing::{debug, error};
 
 use witty_platform::probe::{PROBE_TIMEOUT, ProbeError, ProbeGuard, Prober};
 

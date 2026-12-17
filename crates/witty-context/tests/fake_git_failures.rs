@@ -5,13 +5,13 @@ mod common;
 
 use common::fake::{fake_repo, unknown};
 use common::{FakeClock, canon, config, given, install_script, line_count};
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
 use witty_context::{GitProvider, HostConfig, HostSpawner};
 use witty_core::{
     Branch, ContextAnswer, ContextFact, ContextKey, ContextProvider, ContextSink, ContextSpawner,
     TerminalId,
 };
-use std::path::{Path, PathBuf};
-use std::time::{Duration, Instant};
 
 #[test]
 fn hung_git_is_killed_and_reaped() {

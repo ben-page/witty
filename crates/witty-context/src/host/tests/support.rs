@@ -1,16 +1,16 @@
 use crate::host::{Host, HostConfig, HostSpawner, Msg};
 use crate::test_support::given;
 use crossbeam_channel::{Receiver, RecvTimeoutError, Sender, unbounded};
-use witty_core::{
-    Branch, ContextAnswer, ContextFact, ContextFolder, ContextKey, ContextProvider, ContextRetry,
-    ContextService, ContextSink, ContextSpawner, GitContext, RepoId, TerminalContext, TerminalId,
-};
 use std::collections::HashMap;
 use std::fs::File;
 use std::io::Write;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant, SystemTime};
+use witty_core::{
+    Branch, ContextAnswer, ContextFact, ContextFolder, ContextKey, ContextProvider, ContextRetry,
+    ContextService, ContextSink, ContextSpawner, GitContext, RepoId, TerminalContext, TerminalId,
+};
 
 /// Long enough that a missing message is a bug, not a slow machine.
 pub(super) const WAIT: Duration = Duration::from_secs(5);

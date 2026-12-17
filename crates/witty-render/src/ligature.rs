@@ -13,9 +13,9 @@
 
 use crate::boxdraw::box_segments;
 use crate::color::Palette;
+use std::collections::HashMap;
 use witty_config::Rgb;
 use witty_protocol::{DecodedCell, flags};
-use std::collections::HashMap;
 
 /// Longest run of cells shaped as one (longer punctuation runs are split).
 pub(crate) const MAX_LIGATURE_RUN: usize = 16;

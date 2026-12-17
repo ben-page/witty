@@ -3,8 +3,8 @@
 //! or lock fd could outlive its owner's drop and fake a live server (#40).
 //! Keep every test that spawns a process out of this binary.
 
-use witty_platform::{PlatformError, connect_at, listen_at, lock_server, lock_state};
 use rustix::net::{AddressFamily, SocketAddrUnix, SocketType, bind, socket};
+use witty_platform::{PlatformError, connect_at, listen_at, lock_server, lock_state};
 
 #[test]
 fn stale_socket_is_replaced() -> anyhow::Result<()> {

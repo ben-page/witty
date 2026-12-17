@@ -5,6 +5,7 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use crossbeam_channel::{Receiver, Sender, bounded, unbounded};
+use parking_lot::Mutex;
 use witty_core::{TerminalId, WindowId};
 use witty_platform::{Stream, accept, connect_at, listen_at, set_read_timeout};
 use witty_protocol::{FrameReader, Pos, SearchFrom, SearchQuery, ServerMsg};
@@ -14,7 +15,6 @@ use witty_term::ports::{
     TerminalSpawner,
 };
 use witty_term::{EventBatch, TermEvent, TermState};
-use parking_lot::Mutex;
 
 use super::Session;
 use crate::client::{Control, Latest, Outbox, Outgoing, QueueBudget, SharedStream, outbox};

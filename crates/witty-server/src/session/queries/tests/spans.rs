@@ -1,10 +1,10 @@
 //! Ordering a word that needs more than one turn with the next click and with a sync.
 
+use std::time::Instant;
 use witty_core::TerminalId;
 use witty_protocol::{PosRange, ServerMsg, SpanKind};
 use witty_term::ports::SharedTerm;
 use witty_term::{EventBatch, TermState};
-use std::time::Instant;
 
 use crate::query::{Ask, Query};
 use crate::session::test_support::{Fixture, fixture};

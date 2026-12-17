@@ -108,13 +108,13 @@ use std::time::{Duration, Instant};
 
 use anyhow::Context;
 use crossbeam_channel::{Sender, bounded, unbounded};
+use signal_hook::consts::{SIGCHLD, SIGTERM};
 use witty_keeper_app::{Held, Keeper, OsProcesses, accept_loop, open_append};
 use witty_platform::{
     LockError, become_subreaper, close_inherited_fds, create_private_dir_all, keeper_log_in,
     keeper_socket_in, lock_file, new_session, redirect_stdout_stderr, runtime_dir, seq_listen_at,
     state_dir,
 };
-use signal_hook::consts::{SIGCHLD, SIGTERM};
 
 const USAGE: &str = "usage: witty-keeper";
 /// The single-instance lock, in the runtime folder.

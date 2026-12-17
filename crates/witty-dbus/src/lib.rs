@@ -63,7 +63,6 @@ pub use bus::{
 #[cfg(unix)]
 pub use conn::{Connection, SIGNAL_QUEUE};
 pub use dbusmenu::{MAX_MENU_ID, MenuItem};
-pub use witty_core::MAX_ACTIVATION_TOKEN;
 pub use message::{MAX_ARRAY, MAX_MESSAGE, MAX_VALUES, Message, MessageType};
 #[cfg(unix)]
 pub use notifications::{
@@ -77,6 +76,7 @@ pub use settings::read_setting;
 pub use sni::{MAX_PIXMAP_SIZE, StatusNotifier, TrayEvent, TrayModel, tray_host_present};
 pub use value::{Signature, Value};
 pub use wire::{decode_body, encode_body};
+pub use witty_core::MAX_ACTIVATION_TOKEN;
 
 /// Who the application is, as the desktop sees it: its notifications and its tray item carry these strings.
 ///

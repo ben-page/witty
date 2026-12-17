@@ -10,9 +10,9 @@
 
 mod support;
 
-use witty_protocol::ClientMsg;
 use support::keeper::*;
 use support::{Stray, keeper_log, require_keeper, runtime_dir};
+use witty_protocol::ClientMsg;
 
 /// A terminal whose program exits after its server crashed and before the next one takes it: the keeper keeps the
 /// exit, and the next server leaves its tab closed, logging its code, and takes the other terminal over.

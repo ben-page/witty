@@ -8,9 +8,9 @@ use super::{MAX_REBUILD_PASSES, ViewKey, any_behind, held_bytes, retire, until_c
 use crate::atlas::{MAX_CACHE_ENTRIES, TEST_FAMILY, test_atlas};
 use crate::color::Palette;
 use crate::grid::GridView;
+use std::collections::HashMap;
 use witty_config::ColorScheme;
 use witty_protocol::TerminalId;
-use std::collections::HashMap;
 
 const VP: [f32; 2] = [80.0, 48.0];
 

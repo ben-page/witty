@@ -10,8 +10,8 @@ use crate::grid::{
 };
 use bytemuck::{Pod, Zeroable};
 use egui_wgpu::wgpu;
-use witty_config::Rgb;
 use std::time::Instant;
+use witty_config::Rgb;
 
 /// One grid's uniforms; the layout matches `Uniforms` in `shader.wgsl`.
 #[repr(C)]

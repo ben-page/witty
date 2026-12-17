@@ -13,13 +13,13 @@
 #![deny(clippy::wildcard_enum_match_arm)]
 
 use crate::model::Expiry;
+use std::collections::HashMap;
+use std::time::{Duration, Instant, SystemTime};
 use witty_config::{NotificationSettings, NotifyWhen};
 use witty_protocol::{
     AttentionView, NotificationView, OccasionView, OverviewTerminal, OverviewView, StatusView,
     TerminalId, UrgencyView,
 };
-use std::collections::HashMap;
-use std::time::{Duration, Instant, SystemTime};
 
 mod on_screen;
 mod text;

@@ -4,8 +4,8 @@
 //! terminals over, else "Restart Now…", and "Later" (the window's glue is in
 //! `app/banner.rs`, where an upgrade's own banners come first).
 
-use witty_protocol::PROTO_VERSION;
 use std::cmp::Ordering;
+use witty_protocol::PROTO_VERSION;
 
 use crate::conn::ConnState;
 

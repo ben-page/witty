@@ -9,8 +9,8 @@ use super::{
 use crate::fallback;
 use crate::families::FontFamilies;
 use cosmic_text::{Attrs, Buffer, Family, FontSystem, Metrics, Shaping, SwashCache, Wrap, fontdb};
-use witty_config::FontSettings;
 use std::collections::HashMap;
+use witty_config::FontSettings;
 
 impl Atlas {
     /// Creates an atlas on the system's fonts for `font` at `scale` (pixels per point) using

@@ -15,7 +15,7 @@ use witty_protocol::{DecodedCell, OverviewRequest, Style, TerminalId};
 use witty_render::ViewKey;
 
 use super::ClientApp;
-use super::overview_tests::{witty_view, select_term};
+use super::overview_tests::{select_term, witty_view};
 use super::tab_bar_tests::two_tabs;
 use super::test_gpu::TestGpu;
 use super::test_support::{AREA, tabs, term, term_view, with_scratch};

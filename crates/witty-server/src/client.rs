@@ -38,12 +38,12 @@ use std::thread;
 use std::time::Instant;
 
 use crossbeam_channel::{Sender, bounded};
+use parking_lot::Mutex;
 use witty_core::WindowId;
 use witty_platform::{Stream, set_read_timeout, shutdown_stream, shutdown_stream_write};
 use witty_protocol::{
     AttachTo, ClientMsg, FrameReader, LaunchSpec, ServerMsg, cap_refusal, validate_client_msg,
 };
-use parking_lot::Mutex;
 
 use crate::damage::ClientDamage;
 use crate::latency::KeyStamps;

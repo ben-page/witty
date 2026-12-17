@@ -9,7 +9,7 @@ use witty_protocol::{
 
 use super::NOT_CLOSED;
 use crate::app::dialogs::tests::with_workspace;
-use crate::app::overview_tests::{witty_view, other_workspace, select_term, with_overview};
+use crate::app::overview_tests::{other_workspace, select_term, with_overview, witty_view};
 use crate::app::test_support::{AREA, FrameIn, split, term};
 use crate::app::{ClientApp, Dialog};
 use crate::command::Command;

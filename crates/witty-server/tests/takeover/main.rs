@@ -11,15 +11,15 @@ mod support;
 use std::sync::Arc;
 
 use common::{attach_with, leaves, poll_until, script};
+use support::{
+    Call, PanicOnSpawn, calls, held_of, layout, orphans, saved_held, saved_ids, start,
+    start_ending, start_on, start_partial, start_partial_with_events,
+};
 use witty_core::{LayoutStore, SavedPane, TerminalId as CoreTerminalId};
 use witty_persist::JsonLayoutStore;
 use witty_protocol::{AttachTo, ClientMsg, TerminalId};
 use witty_pty::testing::ScriptedSpawner;
 use witty_server::ServerError;
-use support::{
-    Call, PanicOnSpawn, calls, held_of, layout, orphans, saved_held, saved_ids, start,
-    start_ending, start_on, start_partial, start_partial_with_events,
-};
 
 #[test]
 fn orphans_are_taken_over_in_their_saved_places_and_the_rest_recovered() {

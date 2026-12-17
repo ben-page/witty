@@ -5,7 +5,7 @@
 use egui::Event;
 use witty_protocol::StatusView;
 
-use super::super::overview_tests::{witty_view, overview_term};
+use super::super::overview_tests::{overview_term, witty_view};
 use super::super::test_support::{button, term, text};
 use super::*;
 use crate::chrome::chrome_colors;

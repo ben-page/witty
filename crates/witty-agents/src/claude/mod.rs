@@ -287,8 +287,8 @@ impl AgentIntegration for ClaudeCodeAdapter {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use witty_core::TerminalId;
     use serde_json::Value;
+    use witty_core::TerminalId;
 
     #[test]
     fn the_file_roots_are_the_projects_and_sessions_folders() {

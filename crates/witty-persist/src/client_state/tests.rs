@@ -1,6 +1,6 @@
 use super::*;
-use witty_core::{ClientState, ClientStateStore, StoreError};
 use std::fs;
+use witty_core::{ClientState, ClientStateStore, StoreError};
 
 #[test]
 fn the_json_client_state_store_meets_the_store_contract() {

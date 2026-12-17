@@ -1,10 +1,10 @@
 //! File helpers shared by the JSON stores.
 
-use witty_core::StoreError;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
+use witty_core::StoreError;
 
 /// Maps an I/O failure on `path` to a [`StoreError`], keeping the [`io::Error`] itself as the source.
 pub(crate) fn io_err(action: &'static str, path: &Path, e: io::Error) -> StoreError {

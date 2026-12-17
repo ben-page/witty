@@ -10,12 +10,12 @@
 
 mod support;
 
-use witty_protocol::ServerMsg;
 use support::upgrade::window::Window;
 use support::upgrade::{
     Cleanup, LIVENESS, cmdline, logs, old_server, server_at, server_log, starter, stdout,
 };
 use support::{Stray, keeper_log, require_client, require_keeper, runtime_dir};
+use witty_protocol::ServerMsg;
 
 /// A `--take-over` server with nothing to take over from (no server runs, as when the keeper restarts a crashed
 /// server that was started with `--take-over`) starts as a plain server: the starter is told the upgrade did not

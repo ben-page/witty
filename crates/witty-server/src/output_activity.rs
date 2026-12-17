@@ -10,8 +10,8 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use witty_core::TerminalId;
 use parking_lot::RwLock;
+use witty_core::TerminalId;
 
 /// Output counters of the live terminals.
 #[derive(Default)]

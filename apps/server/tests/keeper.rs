@@ -16,14 +16,14 @@ use std::path::Path;
 use std::process::{Child, Stdio};
 use std::time::{Duration, Instant};
 
-use witty_platform::{Stream, connect_at, peer_pid};
-use witty_protocol::CrashProtectionOffView::{self, KeeperLost, NoKeeper};
-use witty_protocol::{ClientMsg, ServerMsg};
 use support::keeper::*;
 use support::{
     Stray, held, keeper_log, keeper_pid, require_keeper, runtime_dir, server_command,
     server_command_at,
 };
+use witty_platform::{Stream, connect_at, peer_pid};
+use witty_protocol::CrashProtectionOffView::{self, KeeperLost, NoKeeper};
+use witty_protocol::{ClientMsg, ServerMsg};
 
 #[test]
 fn the_server_is_the_keepers_child() {

@@ -5,10 +5,10 @@ mod common;
 
 use common::fake::{discovery, fake_repo};
 use common::{FakeClock, config, given, install_script};
-use witty_context::GitProvider;
-use witty_core::{Branch, ContextFact, ContextProvider, ContextRetry};
 use std::path::Path;
 use std::time::{Duration, Instant};
+use witty_context::GitProvider;
+use witty_core::{Branch, ContextFact, ContextProvider, ContextRetry};
 
 #[test]
 fn a_git_dir_with_a_newline_claims_no_other_repository() {

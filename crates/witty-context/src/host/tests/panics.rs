@@ -5,13 +5,13 @@ use super::support::{
 use crate::host::{Host, HostConfig, Msg};
 use crate::test_support::given;
 use crossbeam_channel::unbounded;
-use witty_core::{
-    ContextFact, ContextFolder, ContextKey, ContextProvider, ContextRetry, TerminalContext,
-};
 use std::slice;
 use std::sync::Arc;
 use std::sync::atomic::AtomicUsize;
 use std::time::Duration;
+use witty_core::{
+    ContextFact, ContextFolder, ContextKey, ContextProvider, ContextRetry, TerminalContext,
+};
 
 #[test]
 fn a_panicking_provider_does_not_kill_the_host() {

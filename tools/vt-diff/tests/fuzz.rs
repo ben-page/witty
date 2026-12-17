@@ -4,7 +4,7 @@
 use vt_diff::Case;
 use vt_diff::conformance::EngineUnderTest;
 use vt_diff::corpus;
-use vt_diff::engine::{Engine, WittyVt, WittyVtUnderTest, Output, Snap};
+use vt_diff::engine::{Engine, Output, Snap, WittyVt, WittyVtUnderTest};
 use vt_diff::fuzz::{
     self, Generator, Property, Violation, check_chunking, check_stream, fuzz as run_fuzz,
 };

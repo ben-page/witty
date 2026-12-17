@@ -10,8 +10,8 @@ mod value;
 use std::collections::BTreeSet;
 use std::path::Path;
 
-use witty_vt::ReplyKind;
 use serde::Deserialize;
+use witty_vt::ReplyKind;
 
 use crate::Error;
 use crate::engine::attr;

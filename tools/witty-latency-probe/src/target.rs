@@ -16,9 +16,9 @@ use crate::measure::{Alive, Launch, SampleTimes};
 mod alacritty;
 mod command;
 mod error;
-mod witty;
 mod process;
 mod spike;
+mod witty;
 
 pub use alacritty::BUNDLED_ALACRITTY;
 pub use error::TargetError;

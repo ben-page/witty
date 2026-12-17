@@ -19,10 +19,10 @@ mod clicks;
 mod metrics;
 mod options;
 
+use std::collections::HashMap;
 use witty_protocol::{
     OverviewView, SessionId, SessionView, StatusView, TerminalId, TerminalView, WorkspaceId,
 };
-use std::collections::HashMap;
 
 use super::model::{rows, select_next};
 use super::row_text::{self, RowText};

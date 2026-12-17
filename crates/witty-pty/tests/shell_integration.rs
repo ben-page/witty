@@ -6,9 +6,9 @@ mod common;
 
 use common::screen;
 use common::shell::{STEP, command_lines, launch, launch_args, launch_with, str_of};
+use std::path::PathBuf;
 use witty_core::{MarkKind, ShellMark};
 use witty_term::TermEvent;
-use std::path::PathBuf;
 
 #[test]
 fn bash_reports_commands_exit_codes_and_cwd() {

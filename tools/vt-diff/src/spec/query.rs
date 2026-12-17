@@ -2,9 +2,9 @@
 
 use std::collections::BTreeSet;
 
-use witty_vt::{CaseMode, SpanKind};
 use serde::Deserialize;
 use toml::Value;
+use witty_vt::{CaseMode, SpanKind};
 
 use super::steps::SpecStep;
 use super::value::{lookup, point, range, utf8};

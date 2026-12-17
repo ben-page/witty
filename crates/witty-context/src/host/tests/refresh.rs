@@ -4,8 +4,8 @@ use super::support::{
 };
 use crate::host::{Host, HostConfig, Job, MAX_INTERVAL, MIN_REFRESH, Msg};
 use crate::test_support::given;
-use witty_core::ContextKey;
 use std::time::{Duration, Instant};
+use witty_core::ContextKey;
 
 #[test]
 fn refreshes_are_coalesced_to_one_per_interval() {

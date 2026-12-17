@@ -17,12 +17,6 @@ use std::os::unix::fs::DirBuilderExt;
 
 use std::time::{Duration, Instant};
 
-use witty_protocol::handoff::TAKEOVER_PROTO;
-use witty_protocol::keeper::SERVER_HANDED_OVER;
-use witty_protocol::{
-    AttachTo, ClientMsg, LayoutNode, MouseMode, ServerMsg, WireText, WorkspaceId,
-};
-use witty_server_app::takeover_faults::{HOLD_BIND_VAR, HOLD_VAR, PROTO_VAR};
 use support::upgrade::window::{Screen, Window};
 use support::upgrade::{
     LIVENESS, Listed, listed_servers, listed_takeover_proto, logs, old_server, old_server_with,
@@ -31,6 +25,12 @@ use support::upgrade::{
 use support::{
     Stray, held, keeper_log, require_client, require_keeper, runtime_dir, server_command_at,
 };
+use witty_protocol::handoff::TAKEOVER_PROTO;
+use witty_protocol::keeper::SERVER_HANDED_OVER;
+use witty_protocol::{
+    AttachTo, ClientMsg, LayoutNode, MouseMode, ServerMsg, WireText, WorkspaceId,
+};
+use witty_server_app::takeover_faults::{HOLD_BIND_VAR, HOLD_VAR, PROTO_VAR};
 
 /// The height the busy shell's terminal is given: room for what it prints (some hundreds of counts a second, five
 /// or six characters each, wrapping from row to row) for many seconds past the upgrade, so nothing it printed scrolls

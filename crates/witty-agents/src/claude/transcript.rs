@@ -5,8 +5,8 @@
 
 use std::collections::HashSet;
 
-use witty_core::{ActivityEvent, ActivityKey, CommandOutcome};
 use serde_json::Value;
+use witty_core::{ActivityEvent, ActivityKey, CommandOutcome};
 
 /// Longest line kept; a longer one is skipped up to its newline.
 const MAX_LINE: usize = 16 * 1024 * 1024;

@@ -1,7 +1,7 @@
 use super::*;
-use witty_core::{TabId, TerminalId, WorkspaceId};
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
+use witty_core::{TabId, TerminalId, WorkspaceId};
 
 #[test]
 fn the_json_layout_store_meets_the_store_contract() {

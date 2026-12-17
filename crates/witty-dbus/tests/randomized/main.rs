@@ -4,13 +4,13 @@
 
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
+use rand::rngs::StdRng;
+use rand::{Rng, SeedableRng};
 use witty_dbus::testing::encode_body_big_endian;
 use witty_dbus::{
     DbusError, MAX_ARRAY, MAX_MESSAGE, MAX_VALUES, Message, Signature, Value, decode_body,
     encode_body,
 };
-use rand::rngs::StdRng;
-use rand::{Rng, SeedableRng};
 
 const CASES: usize = 2000;
 /// Deepest signature the round trip generates.

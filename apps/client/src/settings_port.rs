@@ -95,11 +95,11 @@ impl SettingsPort for SettingsFilePort {
 mod tests {
     use std::sync::mpsc;
 
+    use tempfile::TempDir;
     use witty_config::{SettingEdit, SettingValue, entry};
     use witty_ui::conformance::{
         PortHarness, settings_port_conformance, stop_with_a_panicking_wake,
     };
-    use tempfile::TempDir;
 
     use super::*;
 

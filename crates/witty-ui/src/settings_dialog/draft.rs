@@ -338,8 +338,8 @@ mod tests {
     use super::*;
     use crate::settings_dialog::list_op::ListOp;
     use crate::settings_dialog::profiles::test_support::{base_list, named};
-    use witty_config::{ChordCheck, check_chord, entry};
     use rebase::PROFILES_CHANGED_NOTE;
+    use witty_config::{ChordCheck, check_chord, entry};
 
     fn e(key: &str) -> &'static Entry {
         entry(key).unwrap()

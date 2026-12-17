@@ -20,12 +20,12 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use crossbeam_channel::{Receiver, RecvTimeoutError, Sender, bounded};
+use tempfile::TempDir;
 use witty_protocol::{AttachTo, ClientEnv, ServerMsg};
 use witty_pty::testing::ScriptedSpawner;
 use witty_server::{Served, ServerConfig, ServerError, run_with_shutdown};
 use witty_ui::latency::FrameStamps;
 use witty_ui::{ConnState, ConnectRequest, Connection, Incoming, ServerStart, over_socket};
-use tempfile::TempDir;
 
 /// The upper bound of every wait. Generous, so a loaded machine does not fail
 /// a test.

@@ -4,13 +4,13 @@ use crate::client::{QueueBudget, SharedStream, Shown, outbox};
 use crate::damage::ClientDamage;
 use crate::router::RouterMsg;
 use crossbeam_channel::{bounded, unbounded};
+use std::sync::Arc;
 use witty_core::WindowId;
 use witty_platform::{accept, connect_at, listen_at, set_read_timeout};
 use witty_protocol::FrameReader;
 use witty_term::EventBatch;
 use witty_term::TermState;
 use witty_term::ports::SharedTerm;
-use std::sync::Arc;
 
 fn scratch() -> Scratch {
     Scratch::new()

@@ -5,9 +5,9 @@
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
-use witty_platform::{ChildExit, become_subreaper, new_session, reap_any};
 use rustix::io::Errno;
 use rustix::process::{getpgrp, getpid, getsid};
+use witty_platform::{ChildExit, become_subreaper, new_session, reap_any};
 
 #[test]
 fn an_orphaned_grandchild_is_reaped_by_us() -> anyhow::Result<()> {

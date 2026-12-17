@@ -10,7 +10,7 @@ use egui::{Key, Modifiers};
 use witty_protocol::{ClientMsg, KeyKind, OverviewRequest, Pos, SplitDir, TerminalId, WireText};
 
 use super::ClientApp;
-use super::overview_tests::{witty_view, move_keyboard, previewing_nine, select_term};
+use super::overview_tests::{move_keyboard, previewing_nine, select_term, witty_view};
 use super::test_support::{FrameIn, split, term, term_view};
 use crate::overview::KeyboardAt;
 use crate::selection::Selection;

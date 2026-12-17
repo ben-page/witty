@@ -5,13 +5,13 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use crossbeam_channel::{Receiver, Sender, unbounded};
+use parking_lot::Mutex;
 use witty_core::TerminalId;
 use witty_protocol::{
     MAX_CLOSED_SESSIONS, MAX_WORKSPACES, NotificationView, OverviewView, ServerMsg, SessionView,
     WireVec, WorkspaceSummary, WorkspaceView, encoded_len,
 };
 use witty_term::ports::SharedTerm;
-use parking_lot::Mutex;
 
 use crate::query::Query;
 use crate::term_op::TermOp;

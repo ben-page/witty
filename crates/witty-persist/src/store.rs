@@ -1,11 +1,11 @@
 //! The JSON-backed [`SessionStore`] for Recently closed.
 
+use serde::{Deserialize, Serialize};
+use std::path::Path;
 use witty_core::{
     AdapterId, AgentSessionId, AgentSessionRef, SessionId, SessionRecord, SessionStore, StoreError,
     UnixSeconds,
 };
-use serde::{Deserialize, Serialize};
-use std::path::Path;
 
 use crate::versioned::{JsonFormat, VersionedJsonFile, no_older_version};
 use serde_json::Value;
@@ -175,9 +175,9 @@ impl SessionStore for JsonSessionStore {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use witty_core::SessionId;
     use std::fs;
     use std::os::unix::fs::PermissionsExt;
+    use witty_core::SessionId;
 
     fn rec(n: u64) -> SessionRecord {
         SessionRecord {

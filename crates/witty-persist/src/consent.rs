@@ -1,11 +1,11 @@
 //! The JSON-backed [`ConsentStore`].
 
 use crate::versioned::{JsonFormat, VersionedJsonFile, no_older_version};
-use witty_core::AdapterId;
-use witty_core::{ConsentState, ConsentStore, StoreError};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::path::Path;
+use witty_core::AdapterId;
+use witty_core::{ConsentState, ConsentStore, StoreError};
 
 const FILE_NAME: &str = "agent-consent.json";
 

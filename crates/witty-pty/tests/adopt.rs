@@ -11,12 +11,12 @@ use std::time::{Duration, Instant};
 
 use common::{Call, ID, TestSink, screen, wait_until};
 use crossbeam_channel::{Receiver, Sender, unbounded};
+use portable_pty::{Child, CommandBuilder, PtySize, native_pty_system};
 use witty_core::TerminalId;
 use witty_platform::{ProcessHandle, dup_master_fd, pty_size};
 use witty_pty::{EXIT_CODE_WAIT, PtySpawner};
 use witty_term::ports::{AdoptSpec, TerminalIo, TerminalSpawner};
 use witty_term::{EventBatch, TermState};
-use portable_pty::{Child, CommandBuilder, PtySize, native_pty_system};
 
 /// How long a test waits for something another thread does before failing.
 const PATIENCE: Duration = Duration::from_secs(10);

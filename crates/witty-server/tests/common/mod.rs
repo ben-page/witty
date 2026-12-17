@@ -18,6 +18,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use crossbeam_channel::{Receiver, RecvTimeoutError, Sender, bounded, unbounded};
+use tempfile::TempDir;
 use witty_core::{LayoutStore, SavedLayout, SessionRecord, SessionStore, StoreError};
 use witty_persist::{JsonLayoutStore, JsonSessionStore};
 use witty_platform::{
@@ -38,7 +39,6 @@ use witty_server::{
     Upgrade, run_with_shutdown, take_over,
 };
 use witty_term::ports::{PtyError, SpawnSpec, TerminalIo, TerminalSink, TerminalSpawner};
-use tempfile::TempDir;
 
 #[allow(unused_imports)] // only some test binaries use the fake
 pub use context::{Call, FakeContext, FakeGate, FakeLog, FakeMap};
