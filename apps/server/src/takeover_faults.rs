@@ -8,16 +8,14 @@
 //! - `JETTY_TAKEOVER_PROTO=<n>`: an upgrade's new server speaks takeover version `n` (`Upgrade::speaks`) instead of
 //!   `TAKEOVER_PROTO`, as a newer build's would: with another one, the older server refuses it the state part
 //!   (fallback step 3).
-//!
-//! - `JETTY_TAKEOVER_HOLD_BIND=<path>`: at step 3 the new server waits before binding its listeners until the
-//!   file exists, bounded by `TAKEOVER_STATE_WAIT`. This lets a relaunched window try before the server listens.
-//!
-//! The starter passes its whole environment to the server the keeper starts, so a test sets those on the starter.
-//!
 //! - `JETTY_TAKEOVER_HOLD=<path>`: a server handing itself over holds after the new server's `Hello`, before the
 //!   state part or `Refused`, until a file exists at `path` (`ServerConfig::takeover_hold`), for at most
 //!   `TAKEOVER_STATE_WAIT`. Its readers are paused by then, so a test writes to a terminal while no server reads it,
 //!   or attaches a window that waits. A test sets it on the older server's start.
+//! - `JETTY_TAKEOVER_HOLD_BIND=<path>`: at step 3 the new server waits before binding its listeners until the
+//!   file exists, bounded by `TAKEOVER_STATE_WAIT`. This lets a relaunched window try before the server listens.
+//!
+//! The starter passes its whole environment to the server the keeper starts, so a test sets `FAIL`, `PROTO` and `HOLD_BIND` on the starter.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -36,10 +34,11 @@ pub const PROTO_VAR: &str = "JETTY_TAKEOVER_PROTO";
 /// The environment variable naming the file a server handing itself over waits for.
 pub const HOLD_VAR: &str = "JETTY_TAKEOVER_HOLD";
 
-/// The file that lets the new server bind at step 3.
+/// The environment variable naming the file that lets the new server bind at step 3.
 pub const HOLD_BIND_VAR: &str = "JETTY_TAKEOVER_HOLD_BIND";
 
-/// Waits for the test window's first missed connection, if requested.
+/// Waits until the file `HOLD_BIND_VAR` names exists, at most `TAKEOVER_STATE_WAIT` (the test makes the file on its
+/// first missed connection), if the variable is set.
 pub fn hold_bind() {
     let Some(path) = std::env::var_os(HOLD_BIND_VAR) else {
         return;
