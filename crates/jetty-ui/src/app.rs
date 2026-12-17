@@ -532,7 +532,7 @@ impl ClientApp {
         self.sync_settings_and_focus();
     }
 
-    /// Replaces the key tap used while there is no Wayland session.
+    /// Replaces the key tap used while the window has no session.
     #[cfg(test)]
     fn set_key_tap(&mut self, tap: Box<dyn KeyTap>) {
         self.other_key_tap = tap;
