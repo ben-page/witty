@@ -25,7 +25,7 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use crossbeam_channel::Sender;
-use jetty_core::{TerminalId, WindowId};
+use jetty_core::TerminalId;
 use jetty_pty::IntegrationDir;
 use jetty_term::TermEvent;
 use jetty_term::ports::{
@@ -37,7 +37,6 @@ use super::rerun::PendingInput;
 use super::{Moment, Router, RouterMsg};
 use crate::damage::{DamageMap, PendingEvents, ServerSink};
 use crate::output_activity::OutputActivity;
-use crate::term_op::{OpTurn, TermAct, TermOp};
 use crate::{EndedOrphan, Orphan, TakenOrphans, TerminalKeeper};
 
 mod output;
@@ -45,8 +44,10 @@ mod reruns;
 mod shells;
 #[cfg(test)]
 mod tests;
+mod turn;
 
 pub(super) use shells::Shells;
+use turn::HeldTerm;
 
 /// What a [guarded](Terminals::guarded) call came to.
 #[must_use = "a stopped terminal's notice is the router's job"]
@@ -78,24 +79,6 @@ enum Keeping {
     /// `take_orphans` made it this server's, so it is not registered again.
     /// It is closed in the keeper when it ends, as every terminal held is.
     TakenOver,
-}
-
-/// A terminal the router holds.
-struct HeldTerm {
-    /// Shared, so an op can hold a `Weak` one; `leave_to_keeper` says why that is safe.
-    io: Arc<dyn TerminalIo>,
-    /// Which window's ops may run on it.
-    turn: Arc<OpTurn>,
-}
-
-impl HeldTerm {
-    /// A terminal no window has yet.
-    fn new(io: Box<dyn TerminalIo>) -> Self {
-        Self {
-            io: Arc::from(io),
-            turn: Arc::default(),
-        }
-    }
 }
 
 /// Every terminal the router holds, and what it keeps per terminal.
@@ -549,42 +532,6 @@ impl Terminals {
             Err(p) => Called::Stopped {
                 first: self.stop(t, what, panic_text(&*p)),
             },
-        }
-    }
-
-    /// The op that does `act` to terminal `t` for window `w`, for `w`'s
-    /// session to run (`crate::term_op`). Building it takes no terminal's
-    /// lock; a panic in it is contained as in [`guarded`](Self::guarded).
-    pub(super) fn op(&mut self, t: TerminalId, w: WindowId, act: TermAct) -> Called<TermOp> {
-        let Some(HeldTerm { io, turn }) = self.terms.get(&t) else {
-            return Called::Gone;
-        };
-        let (handle, turn) = (Arc::downgrade(io), Arc::clone(turn));
-        let damage = Arc::clone(&self.damage);
-        self.guarded(t, act.what(), |h| {
-            TermOp::new(t, w, act, h.shared().clone(), handle, turn, damage)
-        })
-    }
-
-    /// Window `w` has terminal `t` from now on ([`OpTurn::held_by`]).
-    pub(super) fn held_by(&self, t: TerminalId, w: WindowId) {
-        if let Some(h) = self.terms.get(&t) {
-            h.turn.held_by(w);
-        }
-    }
-
-    /// Every terminal's ops wait from now on ([`OpTurn::pause`]).
-    pub(super) fn pause_ops(&self) {
-        for h in self.terms.values() {
-            h.turn.pause();
-        }
-    }
-
-    /// Every terminal's ops may run again ([`OpTurn::resume`]). Those of one let go meanwhile need no resume: they are
-    /// skipped, for want of its handle, before they ask.
-    pub(super) fn resume_ops(&self) {
-        for h in self.terms.values() {
-            h.turn.resume();
         }
     }
 
