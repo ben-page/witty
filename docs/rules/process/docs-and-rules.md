@@ -16,9 +16,9 @@ Read when: changing a rule file, `CLAUDE.md`, the standards, an ADR, a user guid
   `Deprecated (<date>): <why, in one line>` when nothing does. `<what>` names the topic in a few words. Why: the ADR
   stays the one place a decision is read, and its record of what changed stays beside it.
   Deliberate: older status lines that say `superseded in part by` or `amended by` stay as written; new ones don't.
-- **Records (accepted ADR bodies, specs, results) name Witty, also where they were written about Jetty; git keeps the
-  old text.** Why: a record naming crates that no longer exist misleads every later session. Deliberate: the one
-  exception to `specs-and-plans.md`'s "records stay as written".
+- **Records (accepted ADR bodies, specs, results) name the product Witty, also those written before the rename; git
+  keeps the old text.** Why: a record naming crates that no longer exist misleads every later session. Deliberate:
+  the one exception to `specs-and-plans.md`'s "records stay as written".
 
 ## The write rule
 
