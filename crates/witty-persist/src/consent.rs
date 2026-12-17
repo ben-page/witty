@@ -32,6 +32,8 @@ struct ConsentFormat;
 
 impl JsonFormat for ConsentFormat {
     const VERSION: u32 = 1;
+    const SAVES_BESIDE: bool = true;
+    const MERGE: Option<crate::versioned::Merge<BodyDto>> = Some(merge_answers);
     type Body = BodyDto;
 
     fn migrate(from: u32, _body: Value) -> Result<Value, serde_json::Error> {
@@ -56,6 +58,16 @@ struct ItemDto {
 enum StateDto {
     Added,
     Never,
+}
+
+/// Keep each answer unless the user answered the same question during the downgrade.
+fn merge_answers(earlier: BodyDto, mut later: BodyDto) -> BodyDto {
+    let mut answered = std::collections::HashSet::new();
+    later.items.extend(earlier.items);
+    later
+        .items
+        .retain(|item| answered.insert(item.adapter.clone()));
+    later
 }
 
 impl From<ConsentState> for StateDto {

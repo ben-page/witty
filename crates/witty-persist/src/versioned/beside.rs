@@ -46,6 +46,14 @@
 //! `load` remembers, until the next `load`, each file beside `layouts.json` that it could not read; when that was
 //! `layouts.json` itself, it and every file beside it. It also remembers the highest generation it saw.
 //!
+//! # Stores that merge
+//!
+//! Recently closed and agent consent retain independent histories. Start at the highest version and work down.
+//! Every successful save already includes the older versions it could read. Only a strictly later generation
+//! from a lower version can add anything. A newer file this build cannot read also counts for this comparison,
+//! so a second downgrade cannot revive a leftover file after interrupted cleanup. Checking intermediate
+//! versions above this build needs a readable folder listing.
+//!
 //! # What `save` does, in order
 //!
 //! | Step | What | Why in this order |
@@ -56,6 +64,9 @@
 //! | 4 | Renames the pick to `layouts.superseded.json` when a file beside it is later | It may hold what only this build reads, and the later file never had it |
 //! | 5 | Writes the pick, and syncs the folder when step 6 removes something | The new name is durable before an older one goes |
 //! | 6 | Removes the files beside it up to this build's version | `load` read each of them, and what is saved goes on from the latest |
+//!
+//! In step 4 a merging store and client state copy the target atomically instead of moving it. Both sources
+//! must still load together if the subsequent write fails, and other windows can read during replacement.
 //!
 //! Step 1 leaves `layouts.json` alone when it can be read by then and is newer. The pick of step 3 gets its name as a
 //! second one (a hard link, or a copy where there are none) and keeps its place until step 5 replaces it, so a write
@@ -131,6 +142,7 @@ impl<F: JsonFormat> VersionedJsonFile<F> {
         memory.replaceable = None;
 
         let mut main_corrupt = None;
+        let mut consumed = None;
         let mut candidates = Vec::new();
         let main = read(&self.path).inspect_err(|_| {
             memory.unread.push(self.path.clone());
@@ -146,24 +158,55 @@ impl<F: JsonFormat> VersionedJsonFile<F> {
                     stamp,
                     rank: MAIN,
                 }),
-                Ok(stamp) => tracing::warn!(
-                    file = %self.path.display(),
-                    version = stamp.version,
-                    saves_to = %self.numbered(F::VERSION.into()).display(),
-                    "the store file is from a newer version; this build keeps its own beside it"
-                ),
+                Ok(stamp) => {
+                    consumed = Some(stamp.generation);
+                    tracing::warn!(
+                        file = %self.path.display(),
+                        version = stamp.version,
+                        saves_to = %self.numbered(F::VERSION.into()).display(),
+                        "the store file is from a newer version; this build keeps its own beside it"
+                    );
+                }
                 Err(why) => main_corrupt = Some(quarantine(&self.path, &why)),
             }
         }
         candidates.extend(self.candidates_beside(&mut memory));
-        candidates.sort_by_key(|c| Reverse((c.stamp.generation, c.rank)));
+        self.resolve_candidates(candidates, main_corrupt, consumed)
+    }
+
+    /// Read the latest body, adding independent histories for the formats that keep them.
+    fn resolve_candidates(
+        &self,
+        mut candidates: Vec<Candidate>,
+        mut main_corrupt: Option<StoreError>,
+        mut consumed: Option<u64>,
+    ) -> Result<Option<F::Body>, StoreError> {
+        if F::MERGE.is_some() {
+            if let Some(generation) = consumed {
+                consumed = Some(self.consumed_by_newer(generation));
+            }
+            candidates.sort_by_key(|c| Reverse(c.rank));
+        } else {
+            consumed = None;
+            candidates.sort_by_key(|c| Reverse((c.stamp.generation, c.rank)));
+        }
 
         let mut latest = None;
         for c in candidates {
+            if consumed.is_some_and(|generation| c.stamp.generation <= generation) {
+                continue;
+            }
             match parse::<F>(&c.bytes, c.stamp.version) {
                 Ok(body) => {
-                    latest = Some(body);
-                    break;
+                    let Some(merge) = F::MERGE else {
+                        latest = Some(body);
+                        break;
+                    };
+                    consumed = Some(c.stamp.generation);
+                    latest = Some(match latest {
+                        Some(earlier) => merge(earlier, body),
+                        None => body,
+                    });
                 }
                 Err(why) if c.rank == MAIN => main_corrupt = Some(quarantine(&c.path, &why)),
                 Err(why) => warn_corrupt(&quarantine(&c.path, &why)),
@@ -178,6 +221,20 @@ impl<F: JsonFormat> VersionedJsonFile<F> {
                 Ok(latest)
             }
         }
+    }
+
+    /// With three or more versions an intermediate build might have consumed our file while
+    /// keeping its own beside the main one. Only its envelope is needed.
+    fn consumed_by_newer(&self, generation: u64) -> u64 {
+        let Ok(beside) = self.names_beside() else {
+            return generation;
+        };
+        beside
+            .into_iter()
+            .filter(|(n, _)| *n > u64::from(F::VERSION))
+            .filter_map(|(_, path)| stamp_at(&path).ok().flatten())
+            .map(|stamp| stamp.generation)
+            .fold(generation, u64::max)
     }
 
     /// The files beside the store's own whose version this build reads; the others are moved aside or skipped, and
@@ -263,7 +320,11 @@ impl<F: JsonFormat> VersionedJsonFile<F> {
             && beside.iter().any(|b| b.stamp.generation > stamp.generation)
         {
             let aside = self.path.with_extension("superseded.json");
-            fs::rename(&target, &aside).map_err(|e| io_err("set aside", &target, e))?;
+            if F::COPY_SUPERSEDED {
+                private_copy(&target, &aside).map_err(|e| io_err("set aside", &target, e))?;
+            } else {
+                fs::rename(&target, &aside).map_err(|e| io_err("set aside", &target, e))?;
+            }
             tracing::info!(
                 file = %target.display(),
                 kept_as = %aside.display(),
@@ -429,6 +490,11 @@ fn second_name(
     if link(path, aside).is_ok() {
         return Ok(());
     }
+    private_copy(path, aside)
+}
+
+/// Atomically keep a private copy while the source stays readable at its original name.
+fn private_copy(path: &Path, aside: &Path) -> io::Result<()> {
     let options = witty_platform::ReplaceOptions {
         mode: witty_platform::FileMode::Private,
         symlink: witty_platform::OnSymlink::ReplaceLink,

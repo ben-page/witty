@@ -37,21 +37,11 @@ fn consent_store_round_trips_and_quarantines_corrupt() {
     let v: serde_json::Value = serde_json::from_slice(&fs::read(&file).unwrap()).unwrap();
     assert_eq!(
         v,
-        serde_json::json!({"version": 1, "items": [
+        serde_json::json!({"version": 1, "generation": 1, "items": [
             {"adapter": "claude-code", "state": "never"},
             {"adapter": "codex", "state": "added"},
         ]})
     );
-
-    // A newer file is not corrupt: reported, and neither moved nor rewritten.
-    crate::versioned::assert_newer_file_is_left_alone(
-        dir.path(),
-        "agent-consent.json",
-        r#"{"version": 2, "items": []}"#,
-        || store.load(),
-        || store.save(&items),
-    );
-    let file = dir.path().join("agent-consent.json");
 
     // An adapter id core rejects drops that answer; the file is kept.
     let bad_id = r#"{"version": 1, "items": [{"adapter": "Bad Id", "state": "never"}]}"#;
@@ -132,4 +122,42 @@ fn consent_load_removes_stale_temp_files() {
     drop(file);
     store.load().unwrap();
     assert!(!stale.exists());
+}
+
+#[test]
+fn downgrade_keeps_each_adapters_latest_answer() {
+    use crate::versioned::Future;
+
+    let dir = tempfile::tempdir().unwrap();
+    let main = dir.path().join(FILE_NAME);
+    let newer = || VersionedJsonFile::<Future<ConsentFormat, 2>>::new(main.clone());
+    let older = JsonConsentStore::new(dir.path());
+    let first = r#"{"version":2,"generation":5,"items":[
+        {"adapter":"keep","state":"never"},{"adapter":"change","state":"added"}]}"#;
+    fs::write(&main, first).unwrap();
+    assert_eq!(older.load().unwrap(), Vec::new());
+    let answers = vec![
+        (AdapterId::new("change").unwrap(), ConsentState::Never),
+        (AdapterId::new("new").unwrap(), ConsentState::Added),
+    ];
+    older.save(&answers).unwrap();
+    assert_eq!(JsonConsentStore::new(dir.path()).load().unwrap(), answers);
+    assert_eq!(fs::read_to_string(&main).unwrap(), first);
+    let merged = newer().load().unwrap().unwrap();
+    newer().save(&merged).unwrap();
+    let loaded = newer().load().unwrap().unwrap();
+    let mut got = loaded
+        .items
+        .into_iter()
+        .map(|i| i.into_core().unwrap())
+        .collect::<Vec<_>>();
+    got.sort_by_key(|(id, _)| id.as_str().to_owned());
+    assert_eq!(
+        got,
+        [
+            answers[0].clone(),
+            (AdapterId::new("keep").unwrap(), ConsentState::Never),
+            answers[1].clone()
+        ]
+    );
 }

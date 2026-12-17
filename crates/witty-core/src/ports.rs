@@ -78,19 +78,20 @@ impl NewerOnce {
 /// - **`load`** returns what was stored, or nothing when nothing was. It may clean up: remove leftover
 ///   temp files of crashed saves, or move an unreadable file aside and report [`StoreError::Corrupt`]; the
 ///   next `load` is then empty.
-/// - **A newer file** (written by a later version) is reported as [`StoreError::Newer`] by `load`, refused
-///   by `save`, and never changed or moved aside.
+/// - **A newer file** stays untouched. A store can keep a separate history beside it and merge
+///   histories on upgrade, newest first, giving sessions from the downgrade fresh ids.
+///   A store unable to keep them apart returns [`StoreError::Newer`].
 pub trait SessionStore: Send {
     /// Loads the records, newest first.
     ///
     /// # Errors
-    /// Returns [`StoreError`] if the store cannot be read, is corrupt, or is newer than this build.
+    /// Returns [`StoreError`] if the store cannot be read, is corrupt, or cannot be kept apart from a newer file.
     fn load(&self) -> Result<Vec<SessionRecord>, StoreError>;
 
     /// Replaces the stored records with `items` (newest first).
     ///
     /// # Errors
-    /// Returns [`StoreError`] if the store cannot be written, or holds a newer file.
+    /// Returns [`StoreError`] if the store cannot be written, or only over a newer file.
     fn save(&self, items: &[SessionRecord]) -> Result<(), StoreError>;
 }
 
@@ -176,19 +177,19 @@ pub trait LayoutCodec: Send + Sync {
 ///   overlapping saves leave one whole file.
 /// - **`load`** may clean up: remove leftover temp files of crashed saves, or move an unreadable file aside and
 ///   report [`StoreError::Corrupt`]; the next `load` is then the default.
-/// - **A newer file** is reported as [`StoreError::Newer`] by `load`, refused by `save`, and never changed or
-///   moved aside.
+/// - **A newer file** stays untouched. A store can save beside it and use the latest complete state
+///   on upgrade. A store unable to keep the files apart returns [`StoreError::Newer`].
 pub trait ClientStateStore: Send + Sync {
     /// Loads the state, or the default when nothing is stored.
     ///
     /// # Errors
-    /// Returns [`StoreError`] if the store cannot be read, is corrupt, or is newer than this build.
+    /// Returns [`StoreError`] if the store cannot be read, is corrupt, or cannot be kept apart from a newer file.
     fn load(&self) -> Result<ClientState, StoreError>;
 
     /// Replaces the stored state.
     ///
     /// # Errors
-    /// Returns [`StoreError`] if the store cannot be written, or holds a newer file.
+    /// Returns [`StoreError`] if the store cannot be written, or only over a newer file.
     fn save(&self, state: &ClientState) -> Result<(), StoreError>;
 }
 
@@ -328,19 +329,19 @@ pub enum ConsentState {
 /// - **`save`** replaces the whole content. A reader sees the old content or the new, never a mix.
 /// - **`load`** may clean up: remove leftover temp files of crashed saves, or move an unreadable file aside and
 ///   report [`StoreError::Corrupt`]; the next `load` is then empty.
-/// - **A newer file** is reported as [`StoreError::Newer`] by `load`, refused by `save`, and never changed or
-///   moved aside.
+/// - **A newer file** stays untouched. A store can save beside it and keep the latest answer per adapter
+///   on upgrade. A store unable to keep the files apart returns [`StoreError::Newer`].
 pub trait ConsentStore: Send {
     /// Loads the stored answers.
     ///
     /// # Errors
-    /// Returns [`StoreError`] if the store cannot be read, is corrupt, or is newer than this build.
+    /// Returns [`StoreError`] if the store cannot be read, is corrupt, or cannot be kept apart from a newer file.
     fn load(&self) -> Result<Vec<(AdapterId, ConsentState)>, StoreError>;
 
     /// Replaces the stored answers with `items`.
     ///
     /// # Errors
-    /// Returns [`StoreError`] if the store cannot be written, or holds a newer file.
+    /// Returns [`StoreError`] if the store cannot be written, or only over a newer file.
     fn save(&self, items: &[(AdapterId, ConsentState)]) -> Result<(), StoreError>;
 }
 

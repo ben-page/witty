@@ -20,9 +20,7 @@ use witty_protocol::ClientMsg;
 use super::ClientApp;
 use super::scratch::save_logged;
 
-/// `change` applied to the `stored` state (the default when it could not be
-/// read: the store has moved a corrupt file aside, or the file is a newer
-/// version's, which then refuses the save).
+/// Applies `change` to the `stored` state, using the default when it could not be read.
 pub(super) fn merged(
     stored: Result<ClientState, StoreError>,
     change: impl FnOnce(&mut ClientState),
@@ -79,7 +77,6 @@ impl ClientApp {
         let spawned = thread::Builder::new()
             .name("witty-save-state".into())
             .spawn(move || {
-                // A newer file refuses the save too (logged once).
                 let state = merged(store.load(), change);
                 save_logged(&*store, &newer, state);
             });

@@ -53,6 +53,9 @@ use std::sync::Mutex;
 use std::time::SystemTime;
 use witty_core::StoreError;
 
+/// Combines earlier content with a later save from a build that could not read it.
+pub(crate) type Merge<B> = fn(B, B) -> B;
+
 /// The format of one store file.
 pub(crate) trait JsonFormat {
     /// The version this build reads and writes. Versions start at 1.
@@ -64,6 +67,12 @@ pub(crate) trait JsonFormat {
 
     /// Whether a build that finds a newer file saves beside it, instead of refusing to save (see [`beside`]).
     const SAVES_BESIDE: bool = false;
+
+    /// How this format combines independent saves beside the main file. By default the latest wins whole.
+    const MERGE: Option<Merge<Self::Body>> = None;
+
+    /// Keep the target in place through the replacement, for merges and concurrent readers.
+    const COPY_SUPERSEDED: bool = Self::MERGE.is_some();
 
     /// Turns the body of version `from` (`1 <= from < VERSION`) into the body of version `from + 1`.
     /// The `version` key may still be present and is ignored. Every format states it, so a version
@@ -163,7 +172,6 @@ impl<F: JsonFormat> VersionedJsonFile<F> {
     }
 
     /// The file's path.
-    #[cfg(test)]
     pub(crate) fn path(&self) -> &Path {
         &self.path
     }
@@ -344,41 +352,46 @@ fn whole_number(value: &Value) -> Option<u64> {
     (f.is_finite() && f >= 0.0 && f.fract() == 0.0).then_some(f as u64)
 }
 
-/// The shared check that a file newer than this build is reported, refused and left as it was: writes `newer`
-/// (version 2) to `dir/file_name`, then expects `load` and `save` to answer [`StoreError::Newer`] and the
-/// file to be unchanged, with nothing moved aside.
+/// A later release of an existing format, with the same fields and a new version number.
 #[cfg(test)]
-pub(crate) fn assert_newer_file_is_left_alone<T: std::fmt::Debug>(
-    dir: &std::path::Path,
-    file_name: &str,
-    newer: &str,
-    load: impl Fn() -> Result<T, StoreError>,
-    save: impl Fn() -> Result<(), StoreError>,
-) {
-    let file = dir.join(file_name);
-    std::fs::write(&file, newer).unwrap();
-    let loaded = load();
-    assert!(
-        matches!(
-            loaded,
-            Err(StoreError::Newer {
-                found: 2,
-                supported: 1,
-                ..
-            })
-        ),
-        "load reports it: {loaded:?}"
-    );
-    assert!(
-        matches!(save(), Err(StoreError::Newer { .. })),
-        "save refuses it"
-    );
-    assert_eq!(std::fs::read_to_string(&file).unwrap(), newer);
-    assert_eq!(
-        std::fs::read_dir(dir).unwrap().count(),
-        1,
-        "no .corrupt- file"
-    );
+pub(crate) struct Future<F, const VERSION: u32>(PhantomData<F>);
+
+#[cfg(test)]
+impl<F: JsonFormat, const VERSION: u32> JsonFormat for Future<F, VERSION> {
+    const VERSION: u32 = VERSION;
+    const SAVES_BESIDE: bool = F::SAVES_BESIDE;
+    const MERGE: Option<Merge<Self::Body>> = F::MERGE;
+    const COPY_SUPERSEDED: bool = F::COPY_SUPERSEDED;
+    type Body = F::Body;
+
+    fn migrate(_: u32, body: Value) -> Result<Value, serde_json::Error> {
+        Ok(body)
+    }
+}
+
+/// Simulate failure to encode the new body after the backup in a future version of this store.
+#[cfg(test)]
+pub(crate) fn fail_after_backup<F: JsonFormat>(main: &Path) {
+    // A broken encoder fails after the superseded copy was made, before replacing the main file.
+    struct Fails<F>(PhantomData<F>);
+    impl<F: JsonFormat> JsonFormat for Fails<F> {
+        const VERSION: u32 = 2;
+        const SAVES_BESIDE: bool = true;
+        const COPY_SUPERSEDED: bool = F::COPY_SUPERSEDED;
+        type Body = std::collections::BTreeMap<(u8, u8), u8>;
+        fn migrate(_: u32, body: Value) -> Result<Value, serde_json::Error> {
+            Ok(body)
+        }
+    }
+    let bad = VersionedJsonFile::<Fails<F>>::new(main.to_path_buf());
+    let refused = bad.save(&[((1, 2), 0)].into());
+    assert!(matches!(
+        refused,
+        Err(StoreError::Io {
+            action: "encode",
+            ..
+        })
+    ));
 }
 
 #[cfg(test)]

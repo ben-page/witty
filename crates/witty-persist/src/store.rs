@@ -32,6 +32,8 @@ struct SessionFormat;
 
 impl JsonFormat for SessionFormat {
     const VERSION: u32 = 1;
+    const SAVES_BESIDE: bool = true;
+    const MERGE: Option<crate::versioned::Merge<BodyDto>> = Some(merge_histories);
     type Body = BodyDto;
 
     fn migrate(from: u32, _body: Value) -> Result<Value, serde_json::Error> {
@@ -63,6 +65,35 @@ struct RecordDto {
 struct AgentSessionDto {
     adapter: String,
     session: String,
+}
+
+/// A downgrade started a separate history. Its records are all later, regardless of the clock.
+/// Give those records increasing ids in close order so a failed reopen can put one back by id.
+fn merge_histories(mut earlier: BodyDto, mut later: BodyDto) -> BodyDto {
+    use witty_core::{ID_LIMIT, RECENTLY_CLOSED_CAP};
+
+    // Check each source separately before renumbering or truncation, as RecentlyClosed does on load.
+    for list in [&mut earlier.items, &mut later.items] {
+        let mut seen = std::collections::HashSet::new();
+        list.retain(|r| r.id < ID_LIMIT && seen.insert(r.id));
+        list.truncate(RECENTLY_CLOSED_CAP);
+    }
+    let mut last = earlier.items.iter().map(|r| r.id).max().unwrap_or_default();
+    if last + later.items.len() as u64 >= ID_LIMIT {
+        // Only damaged inputs run out of ids. Compact them without losing a session.
+        last = 0;
+        for record in earlier.items.iter_mut().rev() {
+            last += 1;
+            record.id = last;
+        }
+    }
+    for record in later.items.iter_mut().rev() {
+        last += 1;
+        record.id = last;
+    }
+    later.items.extend(earlier.items);
+    later.items.truncate(RECENTLY_CLOSED_CAP);
+    later
 }
 
 impl From<&AgentSessionRef> for AgentSessionDto {
@@ -374,17 +405,6 @@ mod tests {
         corrupt_case("{ not json");
         corrupt_case(r#"{"version": 0, "items": []}"#);
         corrupt_case(r#"{"items": []}"#);
-
-        // A newer file is not corrupt: reported, and neither moved nor rewritten.
-        let dir = tempfile::tempdir().unwrap();
-        let store = JsonSessionStore::new(dir.path());
-        crate::versioned::assert_newer_file_is_left_alone(
-            dir.path(),
-            "recently-closed.json",
-            r#"{"version": 2, "items": []}"#,
-            || store.load(),
-            || store.save(&[rec(1)]),
-        );
     }
 
     #[test]
@@ -419,3 +439,6 @@ mod tests {
         assert!(!stale.exists());
     }
 }
+
+#[cfg(test)]
+mod downgrade;

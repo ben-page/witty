@@ -8,7 +8,8 @@ use witty_core::{ClientState, ClientStateStore, OverviewGrouping, OverviewLayout
 
 const FILE_NAME: &str = "client-state.json";
 
-/// Stores [`ClientState`] in `<dir>/client-state.json`.
+/// Stores [`ClientState`] in `<dir>/client-state.json`. After a downgrade the latest
+/// whole state wins. Writers share `client-state.lock` and wait up to two seconds for it.
 pub struct JsonClientStateStore {
     file: VersionedJsonFile<ClientStateFormat>,
 }
@@ -30,6 +31,8 @@ struct ClientStateFormat;
 
 impl JsonFormat for ClientStateFormat {
     const VERSION: u32 = 1;
+    const SAVES_BESIDE: bool = true;
+    const COPY_SUPERSEDED: bool = true;
     type Body = BodyDto;
 
     fn migrate(from: u32, _body: Value) -> Result<Value, serde_json::Error> {
@@ -111,6 +114,20 @@ impl ClientStateStore for JsonClientStateStore {
     }
 
     fn save(&self, state: &ClientState) -> Result<(), StoreError> {
+        // Each window owns its own store. Keep the generation scan, replacement and
+        // cleanup together across processes, including when the windows run different builds.
+        let dir = self.file.path().parent().unwrap_or(Path::new("."));
+        witty_platform::create_private_dir_all(dir)
+            .map_err(|e| crate::atomic::io_err("create", dir, e))?;
+        let lock = dir.join("client-state.lock");
+        let _held =
+            witty_platform::lock_file(&lock, std::time::Duration::from_secs(2)).map_err(|e| {
+                StoreError::Io {
+                    action: "lock",
+                    path: lock.display().to_string(),
+                    source: Box::new(e),
+                }
+            })?;
         self.file.save(&BodyDto {
             scratch_height: state.scratch_height(),
             overview: state.overview.into(),
