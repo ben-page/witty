@@ -354,7 +354,7 @@ releases.
 - A main key and its keypad twin (the `5` on the number row and keypad 5) held together each keep their own press,
   repeats and release, in either order; only a press in the same instant as the other's repeat can swap names with
   that repeat, and each still types once. If Jetty falls behind while you hold one, press the other, let both go and
-  press the first again, all in one instant, the program can see a `5` stay held until you press and release one of
+  press either again, all in one instant, the program can see a `5` stay held until you press and release one of
   the two again. On X11 a window's keypad keys arrive as the main keys for a moment after it opens, until Jetty's
   connection for them is ready.
 - Mouse reports carry only Shift, Alt and Ctrl.

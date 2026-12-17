@@ -83,7 +83,7 @@ impl HeldPress {
 /// - A press whose key the tagger says is no longer down, its release lost or taken for its twin's, is released with
 ///   the next release at its place. So no key stays down in the program as long as each key's records come in their
 ///   event's frame or the next, but in one order (`key_tags::late`): one twin held while the other goes down, both
-///   come up and the first goes down again, in one frame, all four records a frame late. Without its release record
+///   come up and either goes down again, in one frame, all four records a frame late. Without its release record
 ///   the tagger counts the key as down. When one twin's release record is lost, its release ends the other's press,
 ///   and its own press stays down until a later release at its place that has no tag (or the key's next press and
 ///   release).

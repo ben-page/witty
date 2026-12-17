@@ -13,8 +13,8 @@
 //!    53), press and release (`:3`), and Num Lock's bit.
 //! 3. The same terminal: Super+a carries Super's bit.
 //! 4. The same terminal, Num Lock off: Ctrl+Alt+the main 5 is taken by its shortcut (Go to tab 5), so nothing of it
-//!    reaches the program but the modifier keys' own events; Ctrl+Alt+Keypad 5 is Begin, fires no shortcut, and reaches the program as Begin
-//!    with Ctrl and Alt.
+//!    reaches the program but the modifier keys' own events; Ctrl+Alt+Keypad 5 is Begin, fires no shortcut, and
+//!    reaches the program as Begin with Ctrl and Alt.
 //!
 //! In the kitty protocol's mode the modifier keys are keys too: each press carries its own bit, each release has
 //! lost it.

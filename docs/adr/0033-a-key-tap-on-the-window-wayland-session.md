@@ -78,10 +78,10 @@ egui's events alone cannot tell two held twins apart (#363).
   also come a frame after its event (on X11 records and events come on two connections); it is then spent on that
   event. A frame's late records are the last of its records, so they are spent on that frame's last events, in
   order; an event that never had a record (in the first frame after the window gets the keyboard back) is passed
-  over. Only the record of a press that came up in its own frame may still tag a later press. An unmatched press
-  goes exactly as before this ADR. Repeats have no record and take
-  the name of their press. Keypad `*` is matched to its `Text`, repeats while held, and is released by its release
-  record. The full rules are in the docs of `key_tags.rs` (`KeyTagger`) and `input_router.rs` (`KeyRouter`).
+  over, unless the next frame's own records may be of the same key. Only the record of a press that came up in its
+  own frame may still tag a later press. An unmatched press goes exactly as before this ADR. Repeats have no record
+  and take the name of their press. Keypad `*` is matched to its `Text`, repeats while held, and is released by its
+  release record. The full rules are in the docs of `key_tags.rs` (`KeyTagger`) and `input_router.rs` (`KeyRouter`).
 - **Modifier sources.** Shift, Alt and Ctrl come from egui's event. Super, Hyper, Meta, Caps Lock and Num Lock come
   from the press's record (a keypad key's or a main twin's), else from the tap's state at the frame, which a modifier
   pressed or released later in the same frame has already changed. Hyper is reported only when it
@@ -135,7 +135,7 @@ egui's events alone cannot tell two held twins apart (#363).
     each still types once, and every later repeat and release is right.
   - A record lost or more than a frame late can leave a twin down in the program until the next press and release
     at its place that has no record. So can records a frame late in one order, the shortest that does it: one twin
-    held while the other goes down, both come up and the first goes down again, in one frame, all four records late.
+    held while the other goes down, both come up and either goes down again, in one frame, all four records late.
   - Keypad `+` has no main twin by place. A main key that types `+` is told apart from it only where it stands on a
     twin's place (Shift+`=` on a US keyboard, Keypad `=`'s twin); a layout's own `+` key makes no record, and pressed
     while Keypad `+` is held, egui calls it a repeat.

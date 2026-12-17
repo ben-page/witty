@@ -6,6 +6,8 @@
 //! it may be of, or one before that for each later record of the drain that may be of it too
 //! ([`KeyTagger::event_of`]): an event that never had a record (in the first frame after the window gets the keyboard
 //! back, whose drain the app drops, or before the tap turned on) is passed over for the one whose record came late.
+//! Not always: the count of later records takes in the next frame's own records too, so when those may be of the same
+//! key, a late record can still fall on an event that never had one.
 //!
 //! Such an event can still take a record that is not its own, whose own event would then take the next one's, and
 //! so on. Hence the limit of one frame, and one exception: the record of a press that came up in its own frame may
@@ -13,11 +15,11 @@
 //!
 //! A limit: while one twin is held, egui calls the other's press a repeat, and late, such a press looks like an
 //! autorepeat, so it is not remembered. Its record may then be spent on another late press of that frame. The shortest
-//! orders that leave a key down so are one twin held while the other goes down, both come up and the first goes down
-//! again, in one frame, all four records late. With Keypad 5 held: the main 5 down, Keypad 5 up, the main 5 up and
-//! Keypad 5 down. The main 5's record is spent on Keypad 5's second press, and Keypad 5's own tags its next
-//! autorepeat as one more press. Its release ends that one, and the `5` its second press went as stays down in the
-//! program until a 5 is pressed and released again.
+//! orders that leave a key down so are one twin held while the other goes down, both come up (in either order) and
+//! either goes down again, in one frame, all four records late. One of them, with Keypad 5 held: the main 5 down,
+//! Keypad 5 up, the main 5 up and Keypad 5 down. The main 5's record is spent on Keypad 5's second press, and Keypad
+//! 5's own tags its next autorepeat as one more press. Its release ends that one, and the `5` its second press went as
+//! stays down in the program until a 5 is pressed and released again.
 
 use egui::Key;
 use jetty_platform::{KeyAction, KeyRecord, MAX_KEY_RECORDS};
