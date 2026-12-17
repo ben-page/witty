@@ -24,8 +24,8 @@ fn start(path: &Path) -> (Watcher, mpsc::Receiver<Loaded>) {
 }
 
 /// The next reload's settings, which must have no error.
-fn next_good(rx: &mpsc::Receiver<Loaded>) -> Settings {
-    let l = rx.recv_timeout(WAIT).unwrap();
+fn next_good(rx: &mpsc::Receiver<Loaded>, wait: Duration) -> Settings {
+    let l = rx.recv_timeout(wait).unwrap();
     assert!(l.errors.is_empty(), "{:?}", l.errors);
     l.settings
 }
@@ -148,7 +148,7 @@ fn watch_reports_atomic_rename_save() {
     std::fs::write(&path, "scrollback_lines = 1\n").unwrap();
     let (_w, rx) = start(&path);
     save(&path, "scrollback_lines = 42\n");
-    assert_eq!(next_good(&rx).scrollback_lines, 42);
+    assert_eq!(next_good(&rx, WAIT).scrollback_lines, 42);
 }
 
 #[test]
@@ -159,7 +159,7 @@ fn watch_creates_missing_dir_and_reports_new_file() {
     let (_w, rx) = start(&path);
     assert!(path.parent().unwrap().is_dir());
     save(&path, "scrollback_lines = 9\n");
-    assert_eq!(next_good(&rx).scrollback_lines, 9);
+    assert_eq!(next_good(&rx, WAIT).scrollback_lines, 9);
 }
 
 #[cfg(unix)]
@@ -181,13 +181,26 @@ fn watch_follows_a_retargeted_symlink() {
     std::os::unix::fs::symlink(&real, &link).unwrap();
     let (_w, rx) = start(&link);
 
+    // A split burst can report the previous save again.
+    let wait_for = |wanted| {
+        let deadline = std::time::Instant::now() + WAIT;
+        loop {
+            let left = deadline
+                .checked_duration_since(std::time::Instant::now())
+                .expect("timed out waiting for the new scrollback size");
+            if next_good(&rx, left).scrollback_lines == wanted {
+                break;
+            }
+        }
+    };
+
     let tmp = a.join("config.toml.new");
     std::os::unix::fs::symlink(&other, &tmp).unwrap();
     std::fs::rename(&tmp, &link).unwrap();
-    assert_eq!(next_good(&rx).scrollback_lines, 2);
+    wait_for(2);
 
     save(&other, "scrollback_lines = 12\n");
-    assert_eq!(next_good(&rx).scrollback_lines, 12);
+    wait_for(12);
 }
 
 /// Runs the thread body's loop over `script`, its burst end on `weak`; the

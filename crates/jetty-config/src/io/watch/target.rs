@@ -20,7 +20,11 @@ pub(super) trait DirWatch {
 /// The system's file watch.
 impl DirWatch for RecommendedWatcher {
     fn watch_dir(&mut self, dir: &Path) -> bool {
-        self.watch(dir, RecursiveMode::NonRecursive).is_ok()
+        self.watch(dir, RecursiveMode::NonRecursive)
+            .inspect_err(|e| {
+                tracing::warn!(dir = %dir.display(), error = %e, "cannot watch the settings link target directory");
+            })
+            .is_ok()
     }
 
     fn unwatch_dir(&mut self, dir: &Path) {
