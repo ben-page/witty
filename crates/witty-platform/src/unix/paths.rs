@@ -312,12 +312,18 @@ mod tests {
 
     #[test]
     fn a_runtime_base_owned_by_another_user_is_refused() {
-        // `/` is owned by root; as root there is no other user's folder to test with.
-        if crate::own_euid() == 0 {
-            eprintln!("skipped: running as root, so `/` is this user's own folder");
-            return;
-        }
-        assert!(refused_as_base(Path::new("/")));
+        let base = Path::new("/");
+        assert_ne!(
+            fs::metadata(base).unwrap().uid(),
+            crate::own_euid(),
+            "needs a user who does not own /"
+        );
+        // The mode of / could also cause a refusal. Check why it failed.
+        assert!(matches!(
+            runtime_dir_in(base),
+            Err(PlatformError::UnsafeRuntimeDir { path, reason })
+                if path == base && reason == "it is owned by another user"
+        ));
     }
 
     /// A passwd source with no entry.

@@ -82,18 +82,20 @@ impl Drop for Reopen<'_> {
 
 #[test]
 fn proc_cwd_keeps_a_live_folder_named_deleted_that_its_path_cannot_reach() {
-    if crate::own_euid() == 0 {
-        eprintln!("skipped: root walks a mode-0 folder, so the path stays reachable");
-        return;
-    }
     let dir = tempfile::tempdir().expect("tempdir");
     let locked = dir.path().join("locked");
     let live = locked.join("x (deleted)");
     std::fs::create_dir_all(&live).expect("mkdir");
     let child = Sleeper::in_dir(&live);
-    // The path no longer resolves for anyone but root; the folder is still live.
+    // Check the permission assumption even for a non-root user with extra capabilities.
     std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o000)).expect("chmod");
     let _reopen = Reopen(&locked);
+    assert_eq!(
+        std::fs::metadata(&live)
+            .expect_err("needs a user who cannot walk a mode-0 folder")
+            .kind(),
+        std::io::ErrorKind::PermissionDenied
+    );
     assert_eq!(proc_cwd(child.pid()).as_deref(), live.to_str());
 }
 

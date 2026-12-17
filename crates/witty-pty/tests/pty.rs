@@ -674,10 +674,9 @@ fn a_folder_is_where_the_shell_starts() {
 
 #[test]
 fn no_folder_starts_in_the_home_folder() {
-    let Some(home) = witty_platform::home_dir().and_then(|h| std::fs::canonicalize(h).ok()) else {
-        eprintln!("skipped: no usable home folder in this environment");
-        return;
-    };
+    let home =
+        witty_platform::home_dir().expect("needs HOME or a home folder in the user database");
+    let home = std::fs::canonicalize(home).expect("needs an accessible home folder");
     let h = common::start_spec(spec_in(
         &["sh", "-c", "printf 'at=%s;' \"$(pwd -P)\""],
         None,
