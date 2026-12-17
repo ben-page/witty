@@ -1,5 +1,55 @@
-<!doctype html>
-<html lang="en">
-  <head><meta charset="utf-8" /><title>Witty</title></head>
-  <body><h1>Witty</h1></body>
-</html>
+---
+import Base from '../layouts/Base.astro';
+import LiveTabs from '../components/LiveTabs.astro';
+import release from '../data/release.json';
+import shots from '../data/shots.json';
+import { BASE, REPO_URL } from '../../site.config.mjs';
+
+const description = 'Witty is a terminal for Linux that shows what each of your coding agents is doing, and keeps them running when you close the window.';
+const light = shots.find(s => s.name === 'light')!.wide;
+---
+<Base title="Witty — Know which agent needs you" description={description}>
+  <div class="hero">
+    <h1>Know which agent needs you</h1>
+    <div>
+      <p>{description}</p>
+      <div class="actions">
+        <a class="button amber" href={BASE + 'download/'}>Download {release.label}</a>
+        <a class="button" href={REPO_URL}>View on GitHub</a>
+      </div>
+      <p class="note">Free and open source. For Linux on Wayland or X11.</p>
+    </div>
+  </div>
+  <LiveTabs />
+  <p class="support">
+    Claude Code has full support today: its status, its session's title and the commands it ran.
+    Other programs get a status when they report one, ring the bell, send a notification or run for a while.
+  </p>
+  <section class="below">
+    <div class="persistence">
+      <img src={BASE + light.file} width={light.width} height={light.height} loading="lazy"
+        alt="Witty with the harbor project open in a light colour scheme." />
+      <div>
+        <h2>Close the window, keep the work</h2>
+        <p>A background server owns your terminals. Close the window and your agents keep running;
+          open Witty again and they are where you left them. On Linux, as long as <code>witty-keeper</code> is running,
+          they also come through a crash of the server and an <strong>Upgrade…</strong> to a new build.
+          Logging out or restarting the computer ends them: your tabs come back in their folders, with fresh shells.</p>
+      </div>
+    </div>
+    <div class="features">
+      <div>
+        <h3>Keep worktrees straight</h3>
+        <p>Each tab shows its branch, with a colour for its repository.</p>
+      </div>
+      <div>
+        <h3>See what the agent ran</h3>
+        <p>A side panel lists the shell commands Claude Code runs, with their output.</p>
+      </div>
+      <div>
+        <h3>Use it for everything else</h3>
+        <p>Splits, search, links, colour schemes, menus, and shortcuts you can change.</p>
+      </div>
+    </div>
+  </section>
+</Base>

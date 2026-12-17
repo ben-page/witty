@@ -1,0 +1,57 @@
+---
+import { BASE } from '../../site.config.mjs';
+import shots from '../data/shots.json';
+
+const states = [
+  {
+    name: 'needs-you', title: 'Needs you', line: 'An agent is asking permission',
+    alt: 'The Add rate limits tab has an amber dot. Claude Code asks for permission to run a database migration.',
+  },
+  {
+    name: 'working', title: 'Working', line: 'Another is fixing a bug',
+    alt: 'In Fix token refresh race, Claude Code has changed the session lock and is running the full test suite.',
+  },
+  {
+    name: 'done', title: 'Done', line: 'A third has finished its guide',
+    alt: 'Write the API guide is marked done. All nine examples in the guide passed their tests.',
+  },
+  {
+    name: 'overview', title: 'Overview', line: 'All of them in one list',
+    alt: 'Overview lists the three agent sessions and the development server with their current statuses.',
+  },
+].map(state => {
+  const shot = shots.find(s => s.name === state.name);
+  if (!shot?.narrow) throw new Error('Missing wide or narrow shot for ' + state.name);
+  return { ...state, wide: shot.wide, narrow: shot.narrow };
+});
+const { wide, narrow } = states[0];
+---
+<div class="live-tabs">
+  <div class="states" role="group" aria-label="Show Witty in one state">
+    {states.map(({ name, title, line }, i) => (
+      <button type="button" aria-controls="stage" aria-pressed={i === 0 ? 'true' : 'false'}>
+        <span class={name}>{title}</span>
+        <span class="note">{line}</span>
+      </button>
+    ))}
+  </div>
+  <figure id="stage" style={{
+    '--wide': wide.width + ' / ' + wide.height,
+    '--narrow': narrow.width + ' / ' + narrow.height,
+  }}>
+    {states.map(({ wide, narrow, alt }, i) => (
+      <picture hidden={i !== 0}>
+        <source media="(max-width: 640px)" width={narrow.width} height={narrow.height}
+          srcset={i ? undefined : BASE + narrow.file} data-srcset={i ? BASE + narrow.file : undefined} />
+        <img width={wide.width} height={wide.height} alt={alt}
+          src={i ? undefined : BASE + wide.file} data-src={i ? BASE + wide.file : undefined} />
+      </picture>
+    ))}
+    <figcaption class="note">Screens from Witty itself. The project and conversations are examples.</figcaption>
+  </figure>
+</div>
+
+<script>
+  import { wire } from '../scripts/live-tabs.mjs';
+  document.querySelectorAll('.live-tabs').forEach(wire);
+</script>
