@@ -60,6 +60,26 @@ deploy_waits_for_a_real_release() {
 EXPECTED
 }
 
+either_failed_download_blocks_publication() (
+  local dir failed status
+  dir=$(mktemp -d) || return 1
+  trap 'rm -rf -- "$dir"' EXIT
+  export GITHUB_OUTPUT="$dir/output" GITHUB_REF=refs/heads/main
+  # Exercise the actual release step with both downloads stubbed.
+  sed -n '/^        id: release$/,/^      - uses:/s/^          //p' "$workflow" >"$dir/step" || return 1
+  for failed in archive archive.sha256; do
+    : >"$GITHUB_OUTPUT"
+    status=0
+    bash -eo pipefail -s "$failed" "$dir/step" <<'SCRIPT' || status=$?
+failed=$1
+node() { echo "real archive"; }
+curl() { if [[ ${!#} == "$failed" ]]; then return 22; fi; }
+source "$2"
+SCRIPT
+    [[ $status == 22 && ! -s $GITHUB_OUTPUT ]] || return 1
+  done
+)
+
 no_pull_request_target() {
   grep -q pull_request_target "$workflow"
   [[ $? == 1 ]]
@@ -71,7 +91,7 @@ telemetry_is_off() {
 
 for test in every_action_is_pinned_to_a_sha only_deploy_can_write_pages \
   the_triggers_cover_site_guides_and_icons deploy_waits_for_a_real_release \
-  no_pull_request_target telemetry_is_off; do
+  either_failed_download_blocks_publication no_pull_request_target telemetry_is_off; do
   if "$test"; then echo "PASS $test"; ((PASS+=1))
   else echo "FAIL $test"; ((FAIL+=1)); fi
 done
