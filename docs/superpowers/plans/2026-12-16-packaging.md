@@ -13,7 +13,7 @@
    `LICENSE*`/`COPYING*`/`NOTICE*` files by name (how the facts below were measured). Its cost: a file's name is
    trusted for its content, and the matching rules are ours. Without an answer, Task 3 uses `cargo-about`.
 
-**Names.** This plan runs after the rename plan (`2026-12-16-rename.md`, spec §4) has landed, and every name in it is
+**Names.** This plan runs after the rename (spec §4), which landed in faa10093, and every name in it is
 the renamed one: programs `witty`, `witty-server`, `witty-tray`, `witty-keeper`; packages `witty-<app>-app`; crates
 `witty-*` in `crates/witty-*`; app id, icons and folders `witty`; variables `WITTY_*`. The facts were checked before the
 rename, under the old names.
