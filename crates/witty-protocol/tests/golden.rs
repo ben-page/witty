@@ -190,7 +190,7 @@ fn client_messages_are_pinned() {
             proto: PROTO_VERSION,
             client_version: "witty".into(),
         },
-        "08 00 00 00 00 22 05 6a 65 74 74 79",
+        "08 00 00 00 00 22 05 77 69 74 74 79",
     );
     // Appended in PROTO_VERSION 3: Attach is ClientMsg variant 20 (0x14),
     // ClaimDroppedTab variant 23 (0x17).
@@ -432,7 +432,7 @@ fn server_messages_are_pinned() {
     sum.tabs = 2;
     assert_bytes(
         &ServerMsg::Workspaces([sum].into()),
-        "14 00 00 00 0b 01 07 05 6a 65 74 74 79 01 01 07 2f 72 2f 2e 67 69 74 02",
+        "14 00 00 00 0b 01 07 05 77 69 74 74 79 01 01 07 2f 72 2f 2e 67 69 74 02",
     );
     // The workspace gains `terminals` and `repo` after `scratch`; a terminal is
     // `id`, then `context: Option<ContextView { repo, repo_name, worktree, branch }>`,
