@@ -76,7 +76,10 @@ egui's events alone cannot tell two held twins apart (#363).
   under its record's code, so two held twins keep their own presses, repeats and releases; a release ends the press
   with its code. A record unmatched by the end of the frame after the one it was drained in is dropped. A record may
   also come a frame after its event (on X11 records and events come on two connections); it is then spent on that
-  event, never on a later one. An unmatched press goes exactly as before this ADR. Repeats have no record and take
+  event. A frame's late records are the last of its records, so they are spent on that frame's last events, in
+  order; an event that never had a record (in the first frame after the window gets the keyboard back) is passed
+  over. Only the record of a press that came up in its own frame may still tag a later press. An unmatched press
+  goes exactly as before this ADR. Repeats have no record and take
   the name of their press. Keypad `*` is matched to its `Text`, repeats while held, and is released by its release
   record. The full rules are in the docs of `key_tags.rs` (`KeyTagger`) and `input_router.rs` (`KeyRouter`).
 - **Modifier sources.** Shift, Alt and Ctrl come from egui's event. Super, Hyper, Meta, Caps Lock and Num Lock come
@@ -130,9 +133,9 @@ egui's events alone cannot tell two held twins apart (#363).
   limits, each from the tagger's rules:
   - When a held key's autorepeat and its twin's press come in one frame, the autorepeat may take the twin's record;
     each still types once, and every later repeat and release is right.
-  - A record lost, or more than a frame late, can leave a twin down in the program until the next press and release
-    at its place that has no record; four events of both twins in one frame, all with late records, is the shortest
-    order that does it.
+  - A record lost or more than a frame late can leave a twin down in the program until the next press and release
+    at its place that has no record. So can records a frame late in one order, the shortest that does it: one twin
+    held while the other goes down, both come up and the first goes down again, in one frame, all four records late.
   - Keypad `+` has no main twin by place. A main key that types `+` is told apart from it only where it stands on a
     twin's place (Shift+`=` on a US keyboard, Keypad `=`'s twin); a layout's own `+` key makes no record, and pressed
     while Keypad `+` is held, egui calls it a repeat.
@@ -150,7 +153,11 @@ egui's events alone cannot tell two held twins apart (#363).
 - On X11 the tap's events wait for a frame. `StateNotify` is server-wide (a modifier typed in any program sends one),
   so while the window gets no frames they queue on the tap's socket and then in the X server's memory. Measured on
   Xvfb: 400,000 Shift toggles, 12.8 MB, held by the server and read back in 31 ms; typing in other programs makes
-  about 230 KB an hour. Keys typed before the tap's connection is ready go as without a tap. Over `ssh -Y` the tap is
+  about 230 KB an hour. The tap reads at most 8192 events a frame, so the first frames after a long stretch with none
+  read a backlog: its modifiers are not the keyboard's now, and a key typed meanwhile has its record frames after
+  its event. While a frame's read stops at that cap, `mods_now` says it cannot tell, the client remembers no event
+  for a late record, and the key goes as without a tap; its record, when it comes, can still tag a later press of
+  that key or its twin. Keys typed before the tap's connection is ready go as without a tap. Over `ssh -Y` the tap is
   NOT MEASURED.
 - `WaylandSession` is the one place that touches the window's Wayland objects, and `X11Session` the one that holds
   the window's X11 connections; the trait seam for both their capabilities is #126's.
