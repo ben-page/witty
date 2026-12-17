@@ -1,0 +1,17 @@
+:root {
+  --sl-font: 'Inter Variable', system-ui, sans-serif;
+  --sl-color-bg: #1b1c1f;
+  --sl-color-text: #f6f7f8;
+  --sl-color-accent: #fdaf46;
+  --sl-color-accent-low: #3d2e12;
+  --sl-color-accent-high: #fbe2b2;
+}
+
+:root[data-theme='light'] {
+  --sl-color-bg: #f6f7f8;
+  --sl-color-text: #1b1c1f;
+  --sl-color-gray-3: #4e5157;
+  --sl-color-accent: #7a4f00;
+  --sl-color-accent-low: #f8e3bd;
+  --sl-color-accent-high: #3d2800;
+}

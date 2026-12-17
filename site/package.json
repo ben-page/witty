@@ -3,8 +3,10 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "export ASTRO_TELEMETRY_DISABLED=1 && astro check && astro build && node scripts/check-links.mjs dist",
-    "test": "ASTRO_TELEMETRY_DISABLED=1 node --test --test-isolation=none --test-reporter=tap tests/"
+    "build": "export ASTRO_TELEMETRY_DISABLED=1 && node scripts/prepare.mjs && astro check && astro build && node scripts/check-links.mjs dist",
+    "test": "ASTRO_TELEMETRY_DISABLED=1 node --test --test-isolation=none --test-reporter=tap tests/",
+    "dev": "export ASTRO_TELEMETRY_DISABLED=1 && node scripts/prepare.mjs && astro dev",
+    "preview": "ASTRO_TELEMETRY_DISABLED=1 astro preview"
   },
   "dependencies": {
     "@astrojs/markdown-remark": "7.4.0",
@@ -15,7 +17,10 @@
   "devDependencies": {
     "@astrojs/check": "0.9.12",
     "@types/css-tree": "3.2.0",
+    "@types/mdast": "4.0.4",
     "css-tree": "3.2.1",
+    "mdast-util-from-markdown": "2.1.0",
+    "mdast-util-to-string": "4.0.0",
     "parse5": "8.1.1",
     "typescript": "6.0.3"
   }
