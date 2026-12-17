@@ -45,18 +45,49 @@ fn frame_cost(settings: Settings, page: Category, open: Option<&str>) -> u64 {
     cost
 }
 
+/// In debug builds egui shares its map of widget names across all contexts. Another
+/// test's frames can evict entries between samples, making our frame allocate again.
+/// Run just this comparison in a fresh process, with the same allocation counter.
+fn isolated(check: impl FnOnce()) {
+    const CHILD: &str = "WITTY_SETTINGS_FRAME_CHILD";
+    if std::env::var_os(CHILD).is_some() {
+        check();
+        return;
+    }
+    let thread = std::thread::current();
+    let test = thread
+        .name()
+        .expect("the test harness names each test thread");
+    let out = std::process::Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", test])
+        .env(CHILD, "1")
+        .output()
+        .unwrap();
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        out.status.success() && stdout.contains("1 passed"),
+        "expected one successful run of {test}, got {}\n{stdout}\n{}",
+        out.status,
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
 #[test]
 fn a_frame_does_not_copy_the_settings() {
-    // The list's frame, then a profile's page's.
-    let costs =
-        |n| [None, Some("Notes")].map(|open| frame_cost(rebound(n), Category::Profiles, open));
-    assert_eq!(costs(20), costs(0));
+    isolated(|| {
+        // The list's frame, then a profile's page's.
+        let costs =
+            |n| [None, Some("Notes")].map(|open| frame_cost(rebound(n), Category::Profiles, open));
+        assert_eq!(costs(20), costs(0));
+    });
 }
 
 #[test]
 fn a_frame_of_the_shortcuts_page_does_not_copy_the_settings() {
-    let cost = |n| frame_cost(shell_of(n), Category::Shortcuts, None);
-    assert_eq!(cost(20), cost(1));
+    isolated(|| {
+        let cost = |n| frame_cost(shell_of(n), Category::Shortcuts, None);
+        assert_eq!(cost(20), cost(1));
+    });
 }
 
 #[test]
