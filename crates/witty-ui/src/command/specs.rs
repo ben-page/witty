@@ -304,7 +304,7 @@ commands! {
     /// Turn Witty mode on or off.
     ToggleWittyMode: "Witty Mode", Action::ToggleWittyMode,
         |_| Some(Command::ToggleWittyMode) =>
-        named("Toggle Witty Mode"), letter('j');
+        named("Toggle Witty Mode"), letter('w');
     /// Close the active tab.
     CloseTab: "Close Tab", Action::CloseTab, |f| tab(f).map(Command::CloseTab) =>
         short("Close"), letter('c');

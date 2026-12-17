@@ -87,7 +87,7 @@ order:
 - **File**: New Window **n**, Command Palette **p**, Settings **s**, Close Window **c**, Quit and End Everything
   **q**.
 - **Edit**: Copy **c**, Paste **p**, Paste Raw **r**, Select All **a**, Find **f**, Select Mode **m**, Font Bigger
-  **b**, Font Smaller **s**, Font Reset **0**, Save Font Size as Default **d**, Witty Mode **j**.
+  **b**, Font Smaller **s**, Font Reset **0**, Save Font Size as Default **d**, Witty Mode **w**.
 - **Pane**: Split Right **s**, Split Down **d**, Split with Profile **w**, Resize Panes **r**, Promote Pane to Tab
   **p**, Move Pane to Workspace **m**, Activity panel **a**, Close Pane **c**.
 - **Tab**: New Tab **n**, New Tab with Profile **w**, Rename Tab **r**, Close Tab **c**, Close Other Tabs **o**, Move

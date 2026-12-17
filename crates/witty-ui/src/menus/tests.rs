@@ -612,7 +612,7 @@ fn the_edit_menu_checks_witty_mode() {
         let edit = menu_entries(top("Edit"), &cx);
         let last = edit.last().expect("Edit has entries");
         assert_eq!(last.label, "Witty Mode");
-        assert_eq!(last.letter, Some('j'));
+        assert_eq!(last.letter, Some('w'));
         assert_eq!(last.shortcut.as_deref(), Some("Ctrl+Shift+L"));
         assert!(
             matches!(last.kind, EntryKind::Check { checked, command: Some(Command::ToggleWittyMode) } if checked == on),
