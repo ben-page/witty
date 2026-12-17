@@ -8,9 +8,9 @@ import { downloadUrl, folderName, isPlaceholder, sizeLabel, sumUrl, validateRele
 const release = validateRelease(data);
 const title = 'Download Witty ' + release.label;
 const distributions = new Intl.ListFormat('en', { type: 'disjunction' }).format(systems.passed);
-const commands = `sha256sum -c ${release.archive}.sha256
-tar xf ${release.archive}
-cd ${folderName(release)}
+const commands = `sha256sum -c ${release.archive}.sha256 &&
+tar xf ${release.archive} &&
+cd ${folderName(release)} &&
 ./install.sh`;
 ---
 <Base title={title} description="Download, verify and install Witty for x86-64 Linux.">

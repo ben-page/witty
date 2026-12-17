@@ -30,8 +30,8 @@ test('the_sum_and_size_come_from_release_json', () => {
 
 test('the_commands_name_the_archive_and_folder', () => {
   assert.deepEqual(elements(main, 'pre').map(text), [
-    [`sha256sum -c ${release.archive}.sha256`, `tar xf ${release.archive}`,
-      `cd ${folderName(release)}`, './install.sh'].join('\n'),
+    [`sha256sum -c ${release.archive}.sha256 &&`, `tar xf ${release.archive} &&`,
+      `cd ${folderName(release)} &&`, './install.sh'].join('\n'),
     './install.sh --uninstall',
   ]);
 });
