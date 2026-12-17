@@ -27,7 +27,12 @@ def read_text(path):
     return text
 
 
-def crate(package):
+def external_crate(package):
+    source = package.get("source")
+    if source is None:
+        return None
+    if not isinstance(source, str) or not source.strip():
+        raise ValueError("invalid crate source")
     name, version = package["name"], package["version"]
     if not all(isinstance(s, str) and s.strip() for s in (name, version)):
         raise ValueError("invalid crate name or version")
@@ -42,9 +47,8 @@ def collect_reports(paths):
             raise ValueError(f"{path}: expected cargo-about crates and licenses")
         # A crate missing from every used_by list must still require a notice.
         for entry in report["crates"]:
-            package = entry["package"]
-            if package.get("source"):
-                texts.setdefault(crate(package), set())
+            if key := external_crate(entry["package"]):
+                texts.setdefault(key, set())
         for licence in report["licenses"]:
             # A null path means cargo-about substituted a generic SPDX template.
             source = licence["source_path"]
@@ -56,9 +60,8 @@ def collect_reports(paths):
             if not isinstance(text, str) or not text.strip():
                 raise ValueError(f"{path}: empty licence text")
             for use in licence["used_by"]:
-                package = use["crate"]
-                if package.get("source"):
-                    notices = texts[crate(package)]
+                if key := external_crate(use["crate"]):
+                    notices = texts[key]
                     if source is not None:
                         notices.add(text)
     return texts

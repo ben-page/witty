@@ -90,6 +90,13 @@ t_bad_inputs_are_refused() {
   refuses 2 client.json
 }
 
+t_invalid_crate_sources_are_refused() {
+  sed '/"package"/s/"registry+example"/false/' client.json >bad.json
+  refuses 2 bad.json
+  sed '/"crate"/s/"registry+example"/42/' client.json >bad.json
+  refuses 2 bad.json
+}
+
 t_accepted_licences_match_deny() {
   cd "$HERE"
   python3 -I - <<'PY'

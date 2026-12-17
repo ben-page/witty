@@ -68,7 +68,7 @@ container_engine() {
 
 max_glibc() (
   set -o pipefail
-  LC_ALL=C readelf -V -W "$@" | grep -oE 'GLIBC_[0-9]+\.[0-9]+(\.[0-9]+)?' |
+  LC_ALL=C readelf -V -W "$@" | sed '/^File:/d' | grep -oE 'GLIBC_[0-9]+\.[0-9]+(\.[0-9]+)?' |
     cut -d_ -f2 | sort -V | tail -n 1
 )
 
@@ -100,12 +100,18 @@ with open("rust-toolchain.toml", "rb") as f:
 }
 
 build_image() {
-  local engine=$1 channel digest tag probe=exists
+  local engine=$1 channel digest tag rc=0
   channel="$(rust_channel)" || return 1
   digest="$(sha256sum packaging/Containerfile)" || return 1
   tag="witty-package:$channel-${digest:0:12}"
-  [[ $engine != docker ]] || probe=inspect
-  if ! "$engine" image "$probe" "$tag" >/dev/null 2>&1; then
+  if [[ $engine == docker ]]; then
+    "$engine" image inspect "$tag" >/dev/null 2>&1 || rc=$?
+  else
+    "$engine" image exists "$tag" >/dev/null || rc=$?
+    # Podman returns 1 for a missing image and 125 on a storage error.
+    (( rc <= 1 )) || return 1
+  fi
+  if (( rc )); then
     "$engine" build --build-arg "RUST_CHANNEL=$channel" -t "$tag" -f packaging/Containerfile packaging >&2 || return 1
   fi
   echo "$tag"

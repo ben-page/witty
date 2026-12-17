@@ -23,11 +23,16 @@ fi
 
 dist="$PWD/target/dist"
 out="$dist/smoke"
-archive="$(python3 -I -c 'import json, sys
-with open(sys.argv[1]) as f:
-    print(json.load(f)["archive"])' "$dist/release.json")" || exit 2
-if [[ ! $archive =~ ^witty-[0-9A-Za-z.-]+-x86_64-linux\.tar\.xz$ ||
-      ! -s $dist/$archive || ! -s $dist/$archive.sha256 ]]; then
+archive="$(python3 -I -c 'import json, re, sys
+try:
+    with open(sys.argv[1]) as f:
+        archive = json.load(f)["archive"]
+except (OSError, KeyError, TypeError, ValueError):
+    sys.exit("package-smoke: cannot read archive from release.json")
+if not isinstance(archive, str) or not re.fullmatch(r"witty-[0-9A-Za-z.-]+-x86_64-linux\.tar\.xz", archive):
+    sys.exit("package-smoke: invalid archive in release.json")
+print(archive)' "$dist/release.json")" || exit 2
+if [[ ! -s $dist/$archive || ! -s $dist/$archive.sha256 ]]; then
   echo 'package-smoke: missing release archive or checksum' >&2
   exit 2
 fi

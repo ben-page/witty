@@ -82,7 +82,7 @@ shift 2
 cat -- "$@"
 STUB
   chmod +x bin/readelf
-  printf 'Name: GLIBC_2.2.5\nName: GLIBC_2.4\n' >first
+  printf 'File: /tmp/GLIBC_9.9/witty\nName: GLIBC_2.2.5\nName: GLIBC_2.4\n' >first
   printf 'Name: GLIBC_2.34\nName: GLIBC_2.35\nName: GLIBC_PRIVATE\n' >second
   [[ $(PATH="$PWD/bin:$PATH" max_glibc first second) == 2.35 ]]
 }
@@ -124,7 +124,9 @@ fake_engine() {
 #!/bin/bash
 printf '%s\n' "${0##*/}" "$@" >>args
 case "$1" in
-  image) [[ $2 == exists && -f built && $(<built) == "$3" ]] ;;
+  image)
+    if [[ -f broken ]]; then echo 'storage error' >&2; exit 125; fi
+    [[ $2 == exists && -f built && $(<built) == "$3" ]] ;;
   build)
     while [[ $# -gt 0 && $1 != -t ]]; do shift; done
     echo "$2" >built
@@ -147,6 +149,14 @@ t_the_image_is_built_once() {
   grep -Fxq -- 'RUST_CHANNEL=1.99' args
   [[ $(build_image podman) == "$tag" ]]
   [[ $(grep -cx build args) == 1 ]]
+}
+
+t_a_podman_probe_error_stops_the_build() {
+  fake_engine
+  touch broken
+  refuses build_image podman
+  grep -Fq 'storage error' "$TMP/out"
+  [[ ! -e built ]]
 }
 
 t_the_build_mounts_the_repo_read_only() {
@@ -361,10 +371,11 @@ t_a_dirty_tree_writes_nothing() {
 pass=0; fail=0
 for test in $(compgen -A function t_); do
   mkdir "$TMP/$test"
-  (set -e; cd "$TMP/$test"; "$test")
+  (set -e; cd "$TMP/$test"; "$test") >"$TMP/log" 2>&1
   if [[ $? == 0 ]]; then
     echo "PASS $test"; ((pass+=1))
   else
+    cat "$TMP/log"
     echo "FAIL $test"; ((fail+=1))
   fi
 done

@@ -13,15 +13,18 @@ fixture() {
   touch packaging/smoke-in-container.sh
   echo fixture | tee "target/dist/$archive" "target/dist/$archive.sha256" >/dev/null
   printf '{"archive":"%s"}\n' "$archive" >target/dist/release.json
-  export PATH="$PWD/tools:$PATH" STUB_FAIL='' STUB_NO_PNG=''
+  export PATH="$PWD/tools:$PATH" STUB_FAIL='' STUB_NO_PNG='' STUB_FAIL_STEP=''
   cat >tools/podman <<'STUB'
 #!/bin/bash
 set -eu
 echo "$*" >>calls
 case $1 in
-  pull) echo "${2##*/}" >image ;;
+  pull)
+    [[ $STUB_FAIL_STEP != pull ]] || exit 1
+    echo "${2##*/}" >image ;;
   image)
     [[ $2 == inspect ]]
+    [[ $STUB_FAIL_STEP != inspect ]] || exit 1
     printf '%s@sha256:%064d\n' "${!#%:*}" 1 ;;
   run)
     image="$(<image)"
@@ -74,10 +77,23 @@ t_a_tried_failure_is_reported_not_fatal() {
   grep -Eq '^ubuntu:22.04@[^ ]+ tried FAIL screenshot$' "$summary"
 }
 
-t_no_release_json_is_refused() {
+t_image_failures_name_the_step_and_skip_the_run() {
+  local step
+  for step in pull inspect; do
+    STUB_FAIL_STEP=$step run_smoke 1 --only debian:13
+    grep -Fxq "debian:13@unknown must FAIL $step" "$summary"
+    if grep -q '^run ' calls; then return 1; fi
+  done
+}
+
+t_missing_or_invalid_release_json_is_refused() {
+  local data
   rm target/dist/release.json
-  run_smoke 2
-  [[ ! -e calls ]]
+  for data in '' '{' '{}' '{"archive":false}' '{"archive":"bad"}'; do
+    if [[ -n $data ]]; then echo "$data" >target/dist/release.json; fi
+    run_smoke 2
+    [[ $(<log) == 'package-smoke: '*release.json* && $(wc -l <log) == 1 && ! -e calls ]]
+  done
 }
 
 t_bad_arguments_and_missing_archive_are_refused() {

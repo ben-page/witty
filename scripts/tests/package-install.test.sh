@@ -171,7 +171,8 @@ t_names_the_other_witty_when_local_bin_is_not_on_path() {
 
 t_no_warning_when_local_bin_comes_first() {
   cp "$archive/bin/witty" "$tools/witty"
-  for dir in "$bin" "$bin/"; do
+  ln -s "$bin" "$HOME/linked"
+  for dir in "$bin" "$bin/" "$HOME/linked"; do
     PATH="$dir:$tools:/usr/bin:/bin" run_installer 0
     [[ $out != *'install: '* ]]
   done

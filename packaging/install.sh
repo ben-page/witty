@@ -70,10 +70,10 @@ done
 trap - EXIT
 bash "$root/scripts/install-desktop.sh" --bin "$bin/witty"
 
-if other="$(command -v witty)" && [[ $other != "$bin/witty" && $other != "$bin//witty" ]]; then
-  echo "install: the witty a shell runs is $other, not ~/.local/bin/witty. Remove the other copy (from a checkout: scripts/install.sh --uninstall there), or put ~/.local/bin first on PATH." >&2
-elif [[ :$PATH: != *":$bin:"* && :$PATH: != *":$bin/:"* ]]; then
+if ! other="$(command -v witty)"; then
   echo "install: ~/.local/bin is not on your PATH, so a shell will not find witty (the app menu entry works without it). Add it to PATH in your shell's startup file." >&2
+elif [[ ! $other -ef "$bin/witty" ]]; then
+  echo "install: the witty a shell runs is $other, not ~/.local/bin/witty. Remove the other copy (from a checkout: scripts/install.sh --uninstall there), or put ~/.local/bin first on PATH." >&2
 fi
 if pids="$(server_pids)"; then
   echo "install: Witty's server is running (pid ${pids//$'\n'/ }) on the build it started with.
