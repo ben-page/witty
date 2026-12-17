@@ -24,6 +24,10 @@
 //! pump of 8192 events; typing in other programs makes about 230 KB an hour. One `poll_for_event` with x11rb's queue
 //! empty reads everything readable on the socket into that queue at once (it reads until the socket would block,
 //! never waiting); the pump then takes at most [`MAX_EVENTS_PER_PUMP`] from it and leaves the rest for the next.
+//! So after a long stretch with no frames, the first frames read a backlog: the modifiers it has read are not the
+//! keyboard's now, and a key typed meanwhile has its record frames after its event. While a pump stops at its cap,
+//! `mods_now` says it cannot tell; the client then remembers no event for a late record, and the key goes as without
+//! a tap. Its record, when it comes, can still tag a later press of that key or its twin.
 //!
 //! Modules: `helper` is the helper thread's I/O; `plan` the pure schedule of its jobs; `tests` the tap on events and
 //! keymaps built by hand, and against fake servers; `xvfb_tests` (ignored: it needs Xvfb, `setxkbmap` and XTEST) the
@@ -43,6 +47,7 @@ use std::time::{Duration, Instant};
 
 use crossbeam_channel::{Receiver, TryRecvError};
 use x11rb::connection::Connection as _;
+use x11rb::errors::ConnectionError;
 use x11rb::protocol::Event;
 use x11rb::protocol::xproto::{KeyButMask, Window};
 use x11rb::rust_connection::RustConnection;
@@ -64,7 +69,8 @@ use crate::keys::{HeldKeys, KeyAction, KeyMods, KeyRecord, KeyTap};
 /// one keymap read. A local server answers in a millisecond; over `ssh -Y` each round trip is the link's.
 pub(super) const KEYS_DEADLINE: Duration = Duration::from_secs(5);
 
-/// The most events one [`X11KeyTap::pump`] reads (about 1 ms of them); the rest wait for the next.
+/// The most events one [`X11KeyTap::pump`] reads (about 1 ms of them); the rest wait for the next, and `mods_now`
+/// cannot tell until a pump reads fewer.
 const MAX_EVENTS_PER_PUMP: usize = 8192;
 
 /// What an event asks of the tap beyond its own state.
@@ -102,6 +108,9 @@ pub(super) struct X11KeyTap {
     queue: RecordQueue,
     /// Whether the tap warned that it is off, since it was last on: it warns once.
     warned: bool,
+    /// Whether the last pump stopped at [`MAX_EVENTS_PER_PUMP`] with more events to read, perhaps: the modifiers it
+    /// has are then a backlog's, not the keyboard's now.
+    behind: bool,
     /// The keymap reads that replaced the map, for the tests that count them.
     #[cfg(test)]
     reads: usize,
@@ -130,6 +139,7 @@ impl X11KeyTap {
             held: HeldKeys::default(),
             queue: RecordQueue::default(),
             warned: false,
+            behind: false,
             #[cfg(test)]
             reads: 0,
         }
@@ -140,20 +150,30 @@ impl X11KeyTap {
     /// backoff allows it. Never waits and never sends a request.
     pub(super) fn pump(&mut self, now: Instant) {
         self.take_outcome(now);
-        for _ in 0..MAX_EVENTS_PER_PUMP {
-            let Some(conn) = self.conn.as_ref() else {
-                break;
-            };
-            match conn.poll_for_event() {
-                Ok(Some(event)) => self.take_event(&event),
-                Ok(None) => break,
-                Err(e) => {
-                    self.lose(now, &x11_error("key events", &e));
-                    break;
-                }
+        if let Some(conn) = self.conn.take() {
+            match self.read_events(|| conn.poll_for_event()) {
+                Ok(()) => self.conn = Some(conn),
+                Err(e) => self.lose(now, &x11_error("key events", &e)),
             }
         }
         self.start(now);
+    }
+
+    /// Takes events from `poll` until it has none, or [`MAX_EVENTS_PER_PUMP`] of them; the tap is then behind, since
+    /// more may wait. Stops at `poll`'s first error.
+    fn read_events(
+        &mut self,
+        mut poll: impl FnMut() -> Result<Option<Event>, ConnectionError>,
+    ) -> Result<(), ConnectionError> {
+        self.behind = false;
+        for _ in 0..MAX_EVENTS_PER_PUMP {
+            match poll()? {
+                Some(event) => self.take_event(&event),
+                None => return Ok(()),
+            }
+        }
+        self.behind = true;
+        Ok(())
     }
 
     /// One event on the tap's connection: [`event`](Self::event), then a keymap read planned if it needs one.
@@ -304,9 +324,13 @@ impl KeyTap for X11KeyTap {
         self.queue.drain_into(out);
     }
 
-    /// The modifiers of the core keyboard's state, while the connection and its keymap are there. Unlike the
-    /// Wayland tap's, they do not depend on focus: the client asks only while the window has the keyboard.
+    /// The modifiers of the core keyboard's state, while the connection and its keymap are there and the last pump
+    /// read every event that had arrived; `None` while it is behind, as its modifiers are then a backlog's. Unlike
+    /// the Wayland tap's, they do not depend on focus: the client asks only while the window has the keyboard.
     fn mods_now(&self) -> Option<KeyMods> {
+        if self.behind {
+            return None;
+        }
         self.map.as_ref().map(|map| map.mods(self.real))
     }
 }

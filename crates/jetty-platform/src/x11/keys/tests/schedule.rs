@@ -75,6 +75,26 @@ fn a_lost_connection_drops_held_keys_and_queue_and_backs_off() {
 }
 
 #[test]
+fn a_pump_behind_its_backlog_cannot_tell_the_modifiers() {
+    let mut tap = on();
+    let mut left = MAX_EVENTS_PER_PUMP + 1;
+    let mut poll = || {
+        Ok((left > 0).then(|| {
+            left -= 1;
+            state_notify(MOD4)
+        }))
+    };
+    assert!(tap.read_events(&mut poll).is_ok());
+    assert_eq!(
+        tap.mods_now(),
+        None,
+        "stopped at the cap: a backlog's modifiers"
+    );
+    assert!(tap.read_events(&mut poll).is_ok());
+    assert_eq!(tap.mods_now(), Some(KeyMods::SUPER), "read to the end");
+}
+
+#[test]
 fn a_helper_that_ends_without_an_outcome_counts_as_failed() {
     let mut tap = offline();
     let t0 = Instant::now();
