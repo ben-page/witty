@@ -1,0 +1,7 @@
+node_modules/
+dist/
+.astro/
+src/content/docs/
+public/favicon.svg
+public/inter-OFL.txt
+src/assets/witty.svg
