@@ -1,5 +1,5 @@
-//! The X11 desk the raising and keypad tests run on: Xvfb on a free display, a window manager (Openbox or xfwm4) under a
-//! private session bus (`dbus-run-session`), lavapipe as the only Vulkan driver, and a sandbox (fresh
+//! The X11 desk the raising and keypad tests run on: Xvfb on a free display, a window manager (Openbox or xfwm4)
+//! under a private session bus (`dbus-run-session`), lavapipe as the only Vulkan driver, and a sandbox (fresh
 //! `XDG_RUNTIME_DIR`, `XDG_STATE_HOME`, `XDG_CONFIG_HOME` and `HOME`, no `WAYLAND_DISPLAY`) so nothing reaches the
 //! user's desktop or a live Jetty. Every process the desk starts gets an environment built from nothing
 //! (`env_clear`), so no `DISPLAY`, bus or `XDG_*` variable of the shell that ran the test leaks in.
@@ -20,6 +20,10 @@
 //! `XDG_RUNTIME_DIR` (the windows, the server and keeper they started, the window manager, its bus and whatever
 //! the bus activated, terminals), each opened by pidfd and checked again before it is signalled, and then Xvfb,
 //! the desk's own child.
+//!
+//! Modules: `keys` is the desk's keyboard, XTEST key events by keysym; `tests` the desk's own pure parts.
+
+mod keys;
 
 use std::collections::HashSet;
 use std::ffi::OsString;
@@ -42,17 +46,15 @@ use jetty_ui::{ConnectRequest, Connection, Incoming, ServerStart, over_socket};
 use x11rb::connection::Connection as _;
 use x11rb::protocol::Event;
 use x11rb::protocol::xproto::{
-    AtomEnum, AutoRepeatMode, ChangeKeyboardControlAux, ChangeWindowAttributesAux,
-    ClientMessageEvent, ConfigureWindowAux, ConnectionExt as _, CreateWindowAux, EventMask,
-    PropMode, Window, WindowClass,
+    AtomEnum, ChangeWindowAttributesAux, ClientMessageEvent, ConfigureWindowAux,
+    ConnectionExt as _, CreateWindowAux, EventMask, PropMode, Window, WindowClass,
 };
-use x11rb::protocol::xtest::ConnectionExt as _;
 use x11rb::rust_connection::RustConnection;
 use x11rb::wrapper::ConnectionExt as _;
 
 use crate::sandbox::{
-    KEYSYM_ALT_L, KEYSYM_CONTROL_L, KEYSYM_SHIFT_L, LAVAPIPE_ICD, POLL, Reaped, SYSTEM_PATH,
-    SandboxSweep, find_tool, keysym, sandbox_marker, sibling, sweep,
+    LAVAPIPE_ICD, POLL, Reaped, SYSTEM_PATH, SandboxSweep, find_tool, sandbox_marker, sibling,
+    sweep,
 };
 
 /// How long a window may take to appear: a debug `jetty` on lavapipe, which may first start the server.
@@ -621,65 +623,6 @@ impl X11Desk {
         )
     }
 
-    /// Presses and releases `chord` (jetty-config's: modifiers and a key name) with XTEST.
-    pub fn press(&self, chord: &jetty_config::Chord) -> Result<()> {
-        let mut mods = Vec::new();
-        if chord.ctrl {
-            mods.push(self.keycode(KEYSYM_CONTROL_L)?);
-        }
-        if chord.shift {
-            mods.push(self.keycode(KEYSYM_SHIFT_L)?);
-        }
-        if chord.alt {
-            mods.push(self.keycode(KEYSYM_ALT_L)?);
-        }
-        let key = self.keycode(keysym(&chord.key)?)?;
-        for &m in &mods {
-            self.fake(x11rb::protocol::xproto::KEY_PRESS_EVENT, m, 0, 0)?;
-        }
-        self.fake(x11rb::protocol::xproto::KEY_PRESS_EVENT, key, 0, 0)?;
-        self.fake(x11rb::protocol::xproto::KEY_RELEASE_EVENT, key, 0, 0)?;
-        for &m in mods.iter().rev() {
-            self.fake(x11rb::protocol::xproto::KEY_RELEASE_EVENT, m, 0, 0)?;
-        }
-        Ok(())
-    }
-
-    /// Types `text` (lowercase letters and digits) with XTEST.
-    pub fn type_text(&self, text: &str) -> Result<()> {
-        for c in text.chars() {
-            self.press(&jetty_config::parse_chord(&c.to_string())?)?;
-        }
-        Ok(())
-    }
-
-    /// One XTEST event, then a round trip so the server has handled it.
-    fn fake(&self, kind: u8, detail: u8, x: i16, y: i16) -> Result<()> {
-        self.conn
-            .xtest_fake_input(kind, detail, 0, self.root, x, y, 0)?
-            .check()?;
-        self.conn.get_input_focus()?.reply()?;
-        Ok(())
-    }
-
-    /// The keycode that types `sym` with no modifier, else any keycode bound to it.
-    fn keycode(&self, sym: u32) -> Result<u8> {
-        let setup = self.conn.setup();
-        let (min, max) = (setup.min_keycode, setup.max_keycode);
-        let map = self
-            .conn
-            .get_keyboard_mapping(min, max - min + 1)?
-            .reply()?;
-        let per = usize::from(map.keysyms_per_keycode);
-        let rows: Vec<&[u32]> = map.keysyms.chunks(per).collect();
-        let found = rows
-            .iter()
-            .position(|r| r.first() == Some(&sym))
-            .or_else(|| rows.iter().position(|r| r.contains(&sym)))
-            .ok_or_else(|| anyhow!("no keycode types keysym {sym:#x}"))?;
-        Ok(min + u8::try_from(found)?)
-    }
-
     /// A plain window of the harness's own (another program's window): mapped, active after a click, taking keys.
     pub fn plain_window(&mut self) -> Result<Window> {
         if let Some(w) = self.plain {
@@ -968,48 +911,6 @@ impl X11Desk {
             .value32()
             .and_then(|mut v| v.next())
             .filter(|&w| w != 0))
-    }
-}
-
-/// What the keypad test drives the desk with: keys held down and let go one by one, by keysym.
-#[allow(
-    dead_code,
-    reason = "the keypad test's; the raising test types whole chords"
-)]
-impl X11Desk {
-    /// Presses the key that types keysym `sym` with XTEST and leaves it down.
-    pub fn key_down(&self, sym: u32) -> Result<()> {
-        self.fake(
-            x11rb::protocol::xproto::KEY_PRESS_EVENT,
-            self.keycode(sym)?,
-            0,
-            0,
-        )
-    }
-
-    /// Releases the key that types keysym `sym` with XTEST.
-    pub fn key_up(&self, sym: u32) -> Result<()> {
-        self.fake(
-            x11rb::protocol::xproto::KEY_RELEASE_EVENT,
-            self.keycode(sym)?,
-            0,
-            0,
-        )
-    }
-
-    /// Turns the X server's autorepeat off, so a key held across a slow frame sends no repeats.
-    pub fn no_autorepeat(&self) -> Result<()> {
-        self.conn
-            .change_keyboard_control(
-                &ChangeKeyboardControlAux::new().auto_repeat_mode(AutoRepeatMode::OFF),
-            )?
-            .check()?;
-        Ok(())
-    }
-
-    /// The sandbox's folder, which the desk's windows can read and write.
-    pub fn dir(&self) -> &Path {
-        self.sandbox.path()
     }
 }
 
