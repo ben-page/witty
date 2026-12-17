@@ -16,11 +16,20 @@
 //! terminals' text, in that order too, a step at a time between looks at its
 //! other inputs (see `queries`). It writes each `Synced` once the queries and
 //! ops handed over before its `Sync` are done (see `line`). An upgrade holds
-//! the ops until it ends (see `ops`). A close drops the ops still waiting and
-//! answers every query and `Sync` still waiting, in order (a query empty),
-//! before the last message. So a scroll or resize that still waits when its
-//! window closes is lost: a terminal that lives on detached keeps its old size
-//! and place until a window shows it again, which sends its own size.
+//! the ops until it ends (see `ops`).
+//!
+//! The server closes a window with a last message (`Outgoing::Close`): the
+//! session drops the ops still waiting and answers every query and `Sync`
+//! still waiting, in order (a query empty), before that message. So a scroll
+//! or resize that still waits then is lost: a terminal that lives on detached
+//! keeps its old size and place until a window shows it again, which sends
+//! its own size. A window that detaches, or whose connection is cut, gets no
+//! last message: the router shuts its socket and lets go of its queue. The
+//! session goes on until a write fails, or until it next looks at its queue
+//! once the window's reader has ended too; then what is left goes with it,
+//! unlogged. Until then each op in its line runs once it has its terminal's
+//! lock (`lock_responsive` does not see the end), so a scroll or resize may
+//! still apply after the detach; one still in the queue may run or be lost.
 //!
 //! A panic in one terminal's snapshot or encode is contained (standards §2):
 //! the push skips that terminal and sends the others, the session never

@@ -65,7 +65,7 @@ helper (ADR-0021, ADR-0045). Neither shares memory with the server, so neither c
 |---|---|---|
 | The reader | One read's parse; the end of a synchronized update that timed out | As long as it takes |
 | A session | One snapshot for an update, one scroll or resize, one step of a query | In slices of 1 ms; between them it writes the router's messages and takes in what the router hands over |
-| The takeover thread of the old server | Reading one screen to send | As long as it takes; the readers are paused and no scroll or resize runs |
+| The takeover thread of the old server | Reading one screen to send | As long as it takes. The readers are paused and no scroll or resize starts; one told to run just before the pause may still hold the lock as the thread starts |
 
 - **The modes are published as the lock is let go.** `SharedTerm` keeps a small copy of what encoding input reads, and
   writes it each time the lock is released, whoever held it and also after a panic. `SharedTerm::input_modes` reads the
@@ -80,7 +80,11 @@ helper (ADR-0021, ADR-0045). Neither shares memory with the server, so neither c
 - **What the router may still wait for:** one `ioctl` for a terminal's foreground program, and small reads in `/proc`
   (a shell's folder, name and mounts). It starts terminals and the tray helper itself, so it waits for their `exec`, and
   first for the check of a terminal's folder: a folder on a dead disk would hold it up. As the server exits or hands
-  itself over the router waits too, each time with a bound.
+  itself over the router waits too, each time with a bound. One of those waits is where a busy terminal holds up every
+  window: as an upgrade begins, the router waits for every writer to have written what it holds and for every reader to
+  finish its batch (`wait_for_writers`, `pause_all`), at most twice `PAUSE_WAIT` (2 s) and a `WRITER_POLL` (10 ms).
+  A reader whose batch waits for the lock waits for whoever holds it. Every window shows the overlay meanwhile, and the
+  wait is spent also when the upgrade then aborts.
 
 ### The orders a user can see
 "Locked" means that another thread holds the terminal's lock. Each order below holds locked or not, unless it says
@@ -88,15 +92,16 @@ otherwise.
 
 | What is sent | What is promised | Test |
 |---|---|---|
-| Keys, text, pastes, focus reports, clicks | They reach the program whole, in the order the router got them, from one window or two. A paste's closing bracket comes before the next key | `input_keeps_its_order_while_the_terminal_is_locked`, `two_windows_input_keeps_its_order_while_the_terminal_is_locked` |
+| Keys, text, pastes, focus reports, clicks | They reach the program whole, in the order the router got them, from one window or two. A paste's closing bracket comes before the next key. While an upgrade runs they are held, then written after an abort and dropped on success (ADR-0055) | `input_keeps_its_order_while_the_terminal_is_locked`, `two_windows_input_keeps_its_order_while_the_terminal_is_locked` |
 | The program changes a mode, then a key | The key uses the modes of the last *finished* read. They are published before any window, event or reply can show what that read did, so a key pressed in answer to the screen never uses older ones | `modes_are_published_before_anyone_hears_of_the_output`, `a_key_after_a_frame_uses_that_frames_modes` |
-| A resize, then output | The program's redraw is parsed at the new size: the state and the PTY change under one hold of the lock | `resize_changes_the_state_and_later_output_is_parsed_at_the_new_size` |
-| A resize, then a key | **Not promised.** The router writes the key at once; the resize runs when the session gets to it and has the lock. The key can reach the program first | `typing_does_not_wait_for_the_terminal_lock` (the key does not wait) |
+| A resize, then output | The program's redraw is parsed at the new size: the state and the PTY change under one hold of the lock, since `TerminalIo::resize` takes the state its caller has locked. The first test runs on the scripted terminal, whose resize sets no PTY; the second sets a real PTY's size | `resize_changes_the_state_and_later_output_is_parsed_at_the_new_size`, `resize_reaches_pty_and_state` |
+| A resize, then a key or a click | **Not promised**, on a free terminal too. The router writes the key at once; the resize runs on another thread, the session's, when it has the lock, and it reflows the history before it sets the PTY's size. With a long history a key sent right behind a resize usually reaches the program first | `typing_does_not_wait_for_the_terminal_lock` (the key does not wait) |
 | Scrolls and resizes from one window | In the order sent, each at most once | `ops_run_in_the_order_sent` |
 | A scroll or resize, then a query | The query runs after it. A scroll does not wait for an earlier query, so it overtakes a long search. The answer is the same text either way, since a position names text, not a row on the screen | `a_selection_after_a_scroll_reads_its_text`, `a_query_waits_for_an_op_sent_before_it`, `a_scroll_overtakes_a_running_search` |
 | Any of these, then `Sync` | `Synced` comes after every op is done and every query answered that was sent before it | `synced_waits_for_ops` |
 | A scroll or resize, then its terminal ends or is closed | One still waiting does nothing to it, and the close does not wait | `command_after_terminal_exit_is_harmless` |
-| A scroll or resize, then its window closes or detaches | One still waiting is dropped, and the close waits for no lock. A window that gets a last message gets every `Synced` and answer still owed first; the drop is then logged at debug | `a_close_while_an_op_waits_ends_the_window`, `a_close_drops_the_ops_that_wait` |
+| A scroll or resize, then the server closes its window (`WindowClosed`, `HandedOff`, a relaunch) | One still waiting when its session reaches the last message is dropped, logged at debug, and the close waits for no lock. Every `Synced` and answer still owed comes before the last message | `a_close_while_an_op_waits_ends_the_window`, `a_close_drops_the_ops_that_wait` |
+| A scroll or resize, then its window detaches or its connection is cut (the usual way a window closes) | **Not promised.** The router cuts the socket and sends no last message. The session goes on until a write fails or, once the window's reader has ended, its next look at its queue; then whatever is left goes with it, unlogged. Until then an op in its line runs when it gets the lock, waiting as long as that takes, and applies, since the turn stays with the window that detached until another window takes the terminal. One still in the queue may join the line and run, or may be lost | None drives a session through a detach; `a_detached_terminals_last_resize_applies` runs the op by hand |
 | Window A resizes, its tab moves to window B, B resizes | B's size stays, however late A's session is: an op whose turn comes while another window has the terminal, or had it last, is dropped | `a_late_resize_from_the_old_window_is_dropped`, `terminal_op_after_tab_moved_is_harmless` |
 | A tab leaves a window and comes back before its ops ran | They still run | `a_resize_survives_a_round_trip` |
 | A scroll or resize still waiting as an upgrade begins | It is held: no screen changes after it was sent. After an abort it runs, before the commands held meanwhile. On success it is gone: each new window sends its size and starts at the live screen | `an_op_waiting_at_an_upgrade_runs_after_an_abort`, `an_op_waiting_at_an_upgrade_goes_with_its_success`, `an_upgrade_does_not_wait_for_a_hung_window` |
@@ -161,7 +166,8 @@ writing to sockets. The others:
   others wait too. The router's messages go on.
 - A new command that needs a terminal's state is an op or a query on the session. The router calls neither
   `SharedTerm::with` nor `try_lock_for`.
-- A terminal that lives on after its window closed can keep an old size. The next window to show it sends its own.
+- A terminal that lives on after its window closed can keep an old size: the server's close drops the ops still
+  waiting, and a detach may lose some or run them late. The next window to show it sends its own.
 - Bound: views replace each other while they wait, so a slow window can lose a terminal to another window and get it
   back without knowing. It then does not send its size again, and the terminal can keep the other window's.
 - A terminal costs two threads and a connection two, with about a dozen for the server.
