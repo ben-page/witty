@@ -340,3 +340,73 @@ Three unrelated fixes, one commit each. None changes behaviour a user sees.
       `git grep -n 2026-12-15-server-leftovers`, de-link, delete the file, name the sha of its last version, and land that.
 - [ ] **Clean up:** remove the worktree and the `plan/server-leftovers` branch. Report the ledger, the counts and the issues
       filed.
+
+## Ledger of rulings
+
+### Starting point
+
+- Base `1fb9075a`. The pre-flight gate ran 301 script tests and 7,561 Rust tests in 144 suites with zero
+  failures and 41 ignored. Both overflow tests passed in 20 runs each, four copies at a time (40 passed, 0 failed).
+  Commit `a1566146` already waits for each new tab's view. No budget change or retry was needed for #654.
+- The server queue had already moved to `client/queue.rs` and the session now writes answers in `session/line.rs`.
+  The folder poll still calls `observe_cwds`, which delegates to `follow_folder`. The push tests had split by
+  topic. These changes moved the relevant checks without changing their requirements.
+- The independent pieces shared one worktree. Each had focused checks and a deliberately broken case.
+  The full gate ran on the combined changes before the local commits. A failure could therefore surface later
+  than with a full run after each task.
+
+### What changed and why
+
+- #396. A word step scans at most 512 new rows. It also checks the glyphs at the unfinished ends and looks
+  one row beyond each side. Rechecking the newer end while the older side uses the entire budget matters
+  when a program overwrites the cut and restores it before the next step. Without the check, the selection
+  can join unrelated runs. A changing line is bounded by the clicked offset plus the cells held at the first step.
+  Only a newer span on that terminal replaces the previous span. The previous request still gets one answer.
+- The server test selected and copied a 241,920-character word. The old answer began at offset 100,560.
+  Tests also covered wide and combining characters, growing text, eviction, reflow, clearing history, the
+  other screen, changes at both cuts, another click, dragging, and the order of a sync.
+- #81. The slow reader pauses after 64 KiB, partway through the first of two 600,000-byte answers.
+  Sending the tab commands immediately missed the deliberate fault because all three could arrive before
+  the first write. Pausing mid-answer caught the fault. A system with an unusually large socket buffer
+  can still buffer more than this test sends. Larger copies need a separate design (#705).
+- #124 and #45. Folder precedence is shared. Views use the model and a change recorded by `follow_folder`
+  marks the Overview stale, including a poll of a detached workspace. A missing terminal still permits a live
+  lookup. The scratch terminal's first view has an id but no title, so the test checks its title in the Overview.
+  The two paced tests let the poll observe a folder before checking the title. Their assertions stayed the same.
+- #45. The oversized update test uses the real frame limit and checks both the empty and mixed push cases.
+  The symlink test gives each expected setting one deadline across all reloads. Refusing the second watch
+  now logs the folder and the error. An OS refusal was not forced.
+- Split the word walk, span adapter and folder view tests into child modules as their files grew past 400 lines.
+
+### Render test timing
+
+Built first, then alternated `cargo test --locked -p jetty-render` with and without optimization level 3 for
+`zeno`, `vello_cpu`, `vello_common` and `font-types`. Each run passed 120 tests, failed 0 and ignored 18.
+
+| Series | Current (s) | Additional optimizations (s) |
+|---|---|---|
+| First | 1.663, 0.789, 0.942 | 1.347, 0.762, 0.851 |
+| Repeat | 0.532, 0.619, 0.573, 0.580, 0.617 | 0.571, 0.558, 0.564, 0.615, 0.918 |
+
+The median fell by 9.7% in the first series and 1.6% in the repeat. Neither met 10%, so the profile stays as it is.
+
+### Word selection and verification
+
+An initial comparison of `span/word_unbroken_10k_rows` found a regression from 456 to 1,205 µs for the first
+step. Inlining the neighbouring glyph lookups did not recover it. Carrying only the cell position through
+the loop and comparing each glyph with the original class did.
+
+Five alternating rounds per side, medians in µs, on the release build of `jetty-vt/history`:
+
+| First step | A | B | B/A | One-minute load, start to end |
+|---|---:|---:|---:|---|
+| Control, `8932ed72` against itself | 448.790 | 445.251 | 0.99 | 7.47 to 5.16 |
+| Base `c711c4a4` against `8932ed72` | 447.071 | 444.048 | 0.99 | 5.16 to 6.84 |
+
+Neither comparison showed a measurable change. The complete `span/word_walk_10k_rows` took 8.79 ms
+across steps. These are engine timings, excluding socket and window work.
+
+The rebase onto `c711c4a4` brought only icons. The gate on the final code passed 301 script tests and
+7,578 Rust tests across 146 suites, with 0 failures and 41 ignored. The separate VT reference check passed
+42 tests with 0 failures. The review found stale descriptions of supersession and the rows touched at a
+cut. The query and session docs now describe both.
