@@ -110,8 +110,9 @@ The traps a blind replace hits, each handled by the plan:
 Also: "witty" leaves the word list that names new workspaces (`crates/jetty-core/src/lifecycle/names.rs`), replaced
 by another adjective so the list keeps its length and seeded tests keep their shape.
 
-**The icon stays for preview 1.** It is a pier, unrelated to Eclipse's logo, and a new icon is not needed to ship.
-A new one gets an issue. **(call)**
+**A new icon, made in another session (owner, 2026-12-16), lands before the rename,** under today's file names
+(`assets/icons/jetty.svg`, `jetty-symbolic.svg`, and the PNGs `scripts/export-icons.sh` makes), so the rename renames
+it with everything else.
 
 ### 4.3 When it lands
 
