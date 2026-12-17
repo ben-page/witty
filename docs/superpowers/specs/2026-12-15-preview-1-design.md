@@ -82,8 +82,11 @@ Everything in the tree, by one re-runnable script, `scripts/rename-to-witty.sh`,
   window class;
 - every `JETTY_*` environment variable, file suffixes such as `.jetty-backup-…`, and names in UI text ("Jetty mode"
   becomes "Witty mode");
-- the user guides, rules, standards, ADRs, specs, plans, scripts and tests; `scripts/new-worktree.sh` makes
-  `witty-<name>` worktrees;
+- the user guides, rules, standards, ADRs, specs, plans, results, scripts and tests; `scripts/new-worktree.sh` makes
+  `witty-<name>` worktrees; `scripts/land.sh`'s lock file;
+- **records too: accepted ADR bodies, specs and results are renamed in place**, as an exception to the rules that keep
+  records as written (`specs-and-plans.md`, `docs-and-rules.md`), stated once in `docs-and-rules.md`. Git keeps the old
+  text. Why: a record naming crates that no longer exist misleads every later session. **(call)**
 - the app's GitHub links, to `github.com/ben-page/witty`.
 
 What stays:
@@ -92,17 +95,31 @@ What stays:
   text and the trademark finding;
 - protocol numbers such as OSC 7501, and every behaviour.
 
-Also: "witty" leaves the word list that names new workspaces (`crates/jetty-core/src/lifecycle/names.rs`).
+Words that mean the pier, not the product, are reworded by hand, not replaced: ADR-0010's history, the icon's
+descriptions, alt text. The plan lists each one.
+
+The traps a blind replace hits, each handled by the plan:
+- `Cargo.lock` and `tools/vt-reference/Cargo.lock` are sorted by package name: regenerate both, don't edit them.
+- The insta snapshot files are named after their crate (`jetty_ui__…snap`) and are renamed with it.
+- The icon PNGs and SVGs change by file name only; no checked-in binary holds the bytes "jetty".
+- The open GitHub issues keep their text. `docs/rules/process/tracker.md` gains one line: issues filed before the rename
+  name Jetty's crates and programs; read them as Witty's. **(call)**
+- The agent memory files that name `jetty` paths, and the capture scripts in `.superpowers/site-design`, are updated
+  by the session that lands the rename.
+
+Also: "witty" leaves the word list that names new workspaces (`crates/jetty-core/src/lifecycle/names.rs`), replaced
+by another adjective so the list keeps its length and seeded tests keep their shape.
 
 **The icon stays for preview 1.** It is a pier, unrelated to Eclipse's logo, and a new icon is not needed to ship.
 A new one gets an issue. **(call)**
 
 ### 4.3 When it lands
 
-The rename touches nearly every file, so any branch started before it conflicts everywhere. **It lands when no other
-plan session is running:** after the sessions in flight finish, and before the next start. A branch that predates it
-runs the same script on itself, commits, then rebases; the script is deleted by an issue once no such branch is left.
-**(call)**
+The rename touches nearly every file, and a branch started before it cannot be rebased across it without rewriting its
+history. **So every other branch lands first, this spec's included, and no plan session runs while the rename does.**
+Sessions in flight finish and land; the rename starts from a `main` with no other unlanded branch, and the next sessions
+start after it lands. `scripts/rename-to-witty.sh` does the mechanical part of the rename and is deleted in the same
+plan, once the hand fixes are done. **(call)**
 
 ### 4.4 Proof
 
@@ -113,17 +130,22 @@ runs the same script on itself, commits, then rebases; the script is deleted by 
 
 ### 4.5 The owner's steps
 
-Before pulling the rename (`scripts/install.sh` uninstalls Witty after it lands, not Jetty):
-1. Quit Jetty with File › Quit and End Everything. Its terminals end.
-2. From the current checkout, `scripts/install.sh --uninstall`.
-3. Remove the hooks whose command contains `jetty-server hook` from `~/.claude/settings.json`. Witty asks to add its
-   own.
-4. Optionally copy `~/.config/jetty/config.toml` to `~/.config/witty/`. Nothing else is worth keeping.
+Nothing is needed before the rename lands: Jetty and Witty share no program, folder, socket, desktop entry or hook, so
+the installed Jetty keeps running beside the renamed repo. Jetty's hooks in `~/.claude/settings.json` do nothing
+outside a Jetty terminal.
 
-After it lands: rename the GitHub repo to `witty` (GitHub redirects the old address, so links in earlier builds keep
-working; never create a new `jetty` repo under the account, which would end the redirect), point the local remote at
-it, install Witty, and decide whether to rename the local folders (Claude Code's memory for this project is keyed on
-the primary checkout's path, so a session moves it).
+After it lands, at a convenient moment:
+1. Rename the GitHub repo to `witty`, and point the local remote at it. GitHub redirects the old address, so links in
+   earlier builds keep working; never create a new `jetty` repo under the account, which would end that redirect.
+2. Install Witty (`scripts/install.sh`). Optionally copy `~/.config/jetty/config.toml` to `~/.config/witty/`; it holds
+   nothing named after Jetty.
+3. Move your work to Witty windows, then quit Jetty with File › Quit and End Everything. Its terminals end.
+4. Uninstall Jetty: `cargo uninstall` the four `jetty-*-app` packages, then delete
+   `~/.local/share/applications/jetty.desktop` and the `jetty` icons under `~/.local/share/icons/hicolor`. (The
+   checkout's `install.sh --uninstall` now removes Witty, not Jetty.)
+5. Optionally delete the hooks whose command contains `jetty-server hook` from `~/.claude/settings.json`.
+6. Decide whether to rename the local folders. Claude Code's memory for this project is keyed on the primary checkout's
+   path, so a session moves it.
 
 ## 5. The landing page
 
@@ -256,7 +278,7 @@ repeats them. The link names the release's tag, because GitHub's "latest release
 - the debug symbols in a separate archive, kept by the owner, so a crash report from the stripped binaries can be read.
 
 Requirements:
-- **It builds in a container with an older glibc.** The owner's installed `witty` needs glibc 2.44, which Ubuntu 24.04
+- **It builds in a container with an older glibc.** The owner's installed `jetty` needs glibc 2.44, which Ubuntu 24.04
   (2.39) does not have. Target: glibc 2.35 or older, which covers Ubuntu 22.04 and Debian 12. The base image is pinned.
   **(call)**
 - It uses podman or docker, the toolchain pinned in `rust-toolchain.toml`, the lockfile, and one build per app, as the
@@ -332,7 +354,7 @@ and the installer's commands, all fixed here. The final screenshots are taken la
 - **A hand-written page plus mdBook.** The least tooling, and it reads the guides almost as they are. The docs would
   look like a Rust manual, separate from the landing page.
 
-The owner picked the first. For the look, "The pier" (an illustrated page with the app standing on the icon's witty) and
+The owner picked the first. For the look, "The pier" (an illustrated page with the app standing on the icon's jetty) and
 "Dusk" (dark, navy, with the picture running off the edge) were mocked up and not picked.
 
 ## 12. Left to the builder
