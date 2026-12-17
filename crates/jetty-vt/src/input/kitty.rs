@@ -542,6 +542,14 @@ mod tests {
         );
         check(2, vec![(KeyEvent::named(K::Kp5, "N").text("5"), "5")]);
         check_in(&kpam(), 2, vec![(KeyEvent::named(K::Kp5, ""), "\x1bOu")]);
+        // Ctrl+Alt+Begin under flags 11 keeps its legacy letter form, with the event type on its release.
+        check(
+            11,
+            vec![
+                (KeyEvent::named(K::KpBegin, "AC"), "\x1b[1;7E"),
+                (rel(KeyEvent::named(K::KpBegin, "AC")), "\x1b[1;7:3E"),
+            ],
+        );
     }
 
     #[test]
