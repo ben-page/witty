@@ -1,6 +1,6 @@
 # Agents
 
-Jetty shows what each terminal is doing with a status marker on its tab and in the
+Witty shows what each terminal is doing with a status marker on its tab and in the
 [Overview](notifications-and-tray.md#the-overview). For a coding agent such as Claude Code it also names the tab after
 the agent's session and lists the shell commands the agent runs in an activity panel beside the terminal.
 
@@ -25,7 +25,7 @@ Looking at a terminal clears Done, Failed and New output: it must be on screen i
 Overview's preview for about a second. Typing into a terminal clears a Needs you that came from a bell or a
 notification.
 
-## How Jetty decides a status
+## How Witty decides a status
 
 - **The program says so.** Programs that support OSC 7501 report their own status: working, done, blocked (Needs
   you), failed or idle. Claude Code does. A program's Working and Needs you reports are dropped when your shell is
@@ -36,7 +36,7 @@ notification.
   your shell is back in the foreground, even for a moment between two programs of one command line (`a && b`):
   Working then returns once the next program has run for 10 seconds.
 - **Done** and **Failed** also come from the end of such a Working command: Failed when it exits with an error, Done
-  otherwise. Jetty sees commands start and end through [shell integration](shell-integration.md).
+  otherwise. Witty sees commands start and end through [shell integration](shell-integration.md).
 - **Gone quiet** comes from a program, not your shell, that printed for at least 2 seconds and then printed nothing for
   30 seconds. A pause of more than 2 seconds ends the stretch of printing, so a program that prints
   only now and then never goes quiet.
@@ -66,7 +66,7 @@ the panes, ends the selection; a press on the menu bar or the tab bar keeps it.
   Once a detected agent has run a command, a quiet **"N commands"** pill shows at the top of its pane, on the panel's
   side; click it to open the panel.
 - **Show or hide it** with the pill, Pane › Activity panel, **Ctrl+Shift+Y** (`toggle_activity_panel`), or the
-  right-click menu of a tab or a pane. For an agent, Jetty remembers your choice for every agent terminal, in every
+  right-click menu of a tab or a pane. For an agent, Witty remembers your choice for every agent terminal, in every
   window and after you reattach or restart: it saves `[activity_panel] open_for_agents` in `config.toml`. For a
   terminal without an agent, it changes that terminal's panel in this window only.
 - **Side and width:** `[activity_panel] side` and `width_px`, or drag the panel's edge.
@@ -76,25 +76,25 @@ the panes, ends the selection; a press on the menu bar or the tab bar keeps it.
 
 ## Claude Code
 
-Jetty detects Claude Code in a terminal four ways:
+Witty detects Claude Code in a terminal four ways:
 
 - **Started from a profile** with `agent = "claude-code"`, such as the built-in `Claude Code here`.
-- **Typed by hand:** a Claude Code process in the foreground, however it was installed or started. Jetty looks at
+- **Typed by hand:** a Claude Code process in the foreground, however it was installed or started. Witty looks at
   every process of the foreground program, not only the first: `npx` or `bunx`, a launcher script, a renamed link
   (`cc`), and the npm package's wrapper all count. It knows Claude Code by its name or executable
   (`.../claude/versions/...`, `node_modules/@anthropic-ai/claude-code...`), or by the session file Claude Code writes
-  for itself, `sessions/<pid>.json` in its config folder (that process's own `CLAUDE_CONFIG_DIR`, else Jetty's),
-  whose process id and start time must match the process. Jetty reads only inside its own Claude Code folder
-  (`$CLAUDE_CONFIG_DIR` as the Jetty server saw it, else `~/.claude`), so a process pointed at another folder is known
+  for itself, `sessions/<pid>.json` in its config folder (that process's own `CLAUDE_CONFIG_DIR`, else Witty's),
+  whose process id and start time must match the process. Witty reads only inside its own Claude Code folder
+  (`$CLAUDE_CONFIG_DIR` as the Witty server saw it, else `~/.claude`), so a process pointed at another folder is known
   by its name or executable only. A program it does not know is looked at again over its first few seconds, and
   whenever it starts another program in its place.
 - **By its hooks:** a hook event from the terminal (see below), when no process could be named.
 - **By its status reports alone**, for example `claude` running over `ssh`. Such a terminal gets a status and a title,
-  but no activity panel, since Jetty cannot read its files. If Jetty then finds the process, it switches to the full
+  but no activity panel, since Witty cannot read its files. If Witty then finds the process, it switches to the full
   detection.
 
-Claude Code inside tmux, zellij or screen running in a Jetty terminal is not detected by process: it runs under that
-multiplexer's own terminal, not in Jetty's. Its status reports still reach Jetty if the multiplexer passes them
+Claude Code inside tmux, zellij or screen running in a Witty terminal is not detected by process: it runs under that
+multiplexer's own terminal, not in Witty's. Its status reports still reach Witty if the multiplexer passes them
 through.
 
 The activity panel reads Claude Code's session transcript, under `~/.claude/projects/` (or under `$CLAUDE_CONFIG_DIR`),
@@ -103,18 +103,18 @@ and never writes to it. It works with no setup.
 **Hooks make the panel instant.** With Claude Code's hooks, the panel updates as soon as a command starts or ends.
 
 - **Claude Code started from a profile** gets the hooks for that process only, on its command line (`--settings`).
-  Jetty writes no file. They are the same hooks the dialog below adds, so with both, each hook still runs once.
-- **Claude Code typed by hand** can only get them from your own Claude Code settings. The first time Jetty sees it, a
+  Witty writes no file. They are the same hooks the dialog below adds, so with both, each hook still runs once.
+- **Claude Code typed by hand** can only get them from your own Claude Code settings. The first time Witty sees it, a
   dialog asks: "Turn on instant activity updates for Claude Code?" It shows the exact file
   (`~/.claude/settings.json`) and the exact text it would add.
   - **Add** writes the hooks. A backup of the current file is saved next to it first, as
-    `settings.json.jetty-backup-<time>`; Jetty keeps the newest three backups and deletes older ones. Your own hooks
+    `settings.json.witty-backup-<time>`; Witty keeps the newest three backups and deletes older ones. Your own hooks
     are kept. A symlinked settings file stays a symlink. If Add fails (the file is not valid JSON, is read-only or
-    belongs to another user, or changed while Jetty was writing it), Jetty says why, leaves the file as it was, and
+    belongs to another user, or changed while Witty was writing it), Witty says why, leaves the file as it was, and
     asks again the next time it sees Claude Code; in the rare case that it cannot put the original back, it says so,
     and the backup is beside the file.
-  - **Not now** asks again after the Jetty server restarts.
-  - **Never** never asks again. If Jetty cannot save that answer, it says so, and may ask again after the server
+  - **Not now** asks again after the Witty server restarts.
+  - **Never** never asks again. If Witty cannot save that answer, it says so, and may ask again after the server
     restarts.
   - Closing the dialog or pressing Esc counts as Not now. Nothing is written without Add.
   - If the window is lost with the dialog open (a crash or a lost connection), the next window that shows that
@@ -123,14 +123,14 @@ and never writes to it. It works with no setup.
     already holding is let go (at most 2 seconds), so a key you were typing for the terminal cannot answer it. Its
     buttons look disabled until then.
 
-The hooks Jetty adds do nothing outside Jetty: each one runs only when the terminal was started by Jetty and the
-Jetty server program still exists. So `claude` in another terminal, or after you uninstall Jetty, is unaffected.
+The hooks Witty adds do nothing outside Witty: each one runs only when the terminal was started by Witty and the
+Witty server program still exists. So `claude` in another terminal, or after you uninstall Witty, is unaffected.
 
 ### Removing the hooks
 
 Open `~/.claude/settings.json` (or `$CLAUDE_CONFIG_DIR/settings.json`) and delete the hook entries whose command
-contains `jetty-server hook`, or put back the backup Jetty saved beside it. The activity panel keeps working from the transcript.
+contains `witty-server hook`, or put back the backup Witty saved beside it. The activity panel keeps working from the transcript.
 
-Jetty notices that its hooks are gone and asks again, at most once each time the server starts. Choose **Never** to
-stop that. Your answers are kept in `~/.local/state/jetty/agent-consent.json` (or under `$XDG_STATE_HOME/jetty`);
+Witty notices that its hooks are gone and asks again, at most once each time the server starts. Choose **Never** to
+stop that. Your answers are kept in `~/.local/state/witty/agent-consent.json` (or under `$XDG_STATE_HOME/witty`);
 delete that file to be asked again.

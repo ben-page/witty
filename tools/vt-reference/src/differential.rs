@@ -1,19 +1,19 @@
-//! The differential commands: the same bytes into jetty-vt and each reference engine, and a report that sorts every
+//! The differential commands: the same bytes into witty-vt and each reference engine, and a report that sorts every
 //! case by who agrees with whom. A difference is a lead to judge, never a verdict (ADR-0018).
 //!
 //! Five classes:
 //! - all agree: no line in the report;
-//! - a lead: the references agree and jetty-vt differs from them;
-//! - the references differ: whether or not jetty-vt matches one of them;
-//! - a reference gap: the references agree and jetty-vt differs only by a mode they ignore. A lead that uses such a
+//! - a lead: the references agree and witty-vt differs from them;
+//! - the references differ: whether or not witty-vt matches one of them;
+//! - a reference gap: the references agree and witty-vt differs only by a mode they ignore. A lead that uses such a
 //!   mode runs again without it: if the difference goes, or only an intended one remains, the mode explains it; if any
 //!   other remains, it is a lead with a note;
-//! - intended: the references agree, their history is full, the case narrows the grid, and jetty-vt differs only by
+//! - intended: the references agree, their history is full, the case narrows the grid, and witty-vt differs only by
 //!   holding more history: rows a reflow kept over the cap.
 //!
 //! With only one reference selected, "the references agree" holds trivially, so any difference from it that is neither
-//! a reference gap nor intended is a lead. With no jetty-vt selected there are no leads: the report only shows where the
-//! references differ. A panic is a finding: it agrees with nothing, itself included, and one in jetty-vt is never a
+//! a reference gap nor intended is a lead. With no witty-vt selected there are no leads: the report only shows where the
+//! references differ. A panic is a finding: it agrees with nothing, itself included, and one in witty-vt is never a
 //! reference gap.
 //!
 //! This module returns data and prints nothing; `main.rs` prints.
@@ -49,14 +49,14 @@ pub struct Observation {
 /// Who agrees with whom on one case. Declared in the order a report lists them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Class {
-    /// The references agree and jetty-vt differs from them.
+    /// The references agree and witty-vt differs from them.
     Lead,
     /// The references differ from each other.
     ReferencesDiffer,
-    /// The references agree and jetty-vt differs from them by a mode they ignore: without it, they agree or the
+    /// The references agree and witty-vt differs from them by a mode they ignore: without it, they agree or the
     /// difference is intended.
     ReferenceGap,
-    /// The references agree, their history is at its cap, the case narrows the grid, and jetty-vt differs only by
+    /// The references agree, their history is at its cap, the case narrows the grid, and witty-vt differs only by
     /// holding more history: rows a reflow kept over the cap.
     Intended,
     /// Every engine agrees.
@@ -74,9 +74,9 @@ pub struct CaseReport {
     pub lines: Vec<String>,
 }
 
-/// The engines run when a command names none: jetty-vt against each reference.
+/// The engines run when a command names none: witty-vt against each reference.
 pub const DEFAULT_ENGINES: [EngineKind; 3] =
-    [EngineKind::JettyVt, EngineKind::Rio, EngineKind::Alacritty];
+    [EngineKind::WittyVt, EngineKind::Rio, EngineKind::Alacritty];
 
 /// What [`classify`] needs from a case beyond the engines' observations.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -126,9 +126,9 @@ pub fn classify(name: &str, shape: Shape, observed: &[Observation]) -> CaseRepor
             lines,
         }
     };
-    let is_jetty = |o: &&Observation| o.engine == EngineKind::JettyVt.name();
-    let jetty = observed.iter().find(is_jetty);
-    let refs: Vec<&Observation> = observed.iter().filter(|o| !is_jetty(o)).collect();
+    let is_witty = |o: &&Observation| o.engine == EngineKind::WittyVt.name();
+    let witty = observed.iter().find(is_witty);
+    let refs: Vec<&Observation> = observed.iter().filter(|o| !is_witty(o)).collect();
     let Some(first) = refs.first() else {
         return report(Class::Agree, Vec::new());
     };
@@ -137,22 +137,22 @@ pub fn classify(name: &str, shape: Shape, observed: &[Observation]) -> CaseRepor
         (!d.is_empty()).then_some(d)
     });
     if let Some(mut lines) = split {
-        let note = jetty.map(|j| {
+        let note = witty.map(|j| {
             let same: Vec<&str> = refs
                 .iter()
                 .filter(|r| differences(j, r).is_empty())
                 .map(|r| r.engine.as_str())
                 .collect();
             if same.is_empty() {
-                "jetty-vt matches neither".to_owned()
+                "witty-vt matches neither".to_owned()
             } else {
-                format!("jetty-vt matches {}", same.join(", "))
+                format!("witty-vt matches {}", same.join(", "))
             }
         });
         lines.splice(0..0, note);
         return report(Class::ReferencesDiffer, lines);
     }
-    match jetty.map(|j| differences(j, first)) {
+    match witty.map(|j| differences(j, first)) {
         Some(lines)
             if shape.narrows
                 && !lines.is_empty()
@@ -167,7 +167,7 @@ pub fn classify(name: &str, shape: Shape, observed: &[Observation]) -> CaseRepor
     }
 }
 
-/// Whether `line` is a `history: <jetty-vt> <n> <reference> <m>` difference with `n > m` and the reference's history
+/// Whether `line` is a `history: <witty-vt> <n> <reference> <m>` difference with `n > m` and the reference's history
 /// `m` at its cap. Engine names hold no whitespace, so the line splits on it.
 fn keeps_more_of_a_full_history(line: &str, cap: usize) -> bool {
     let mut words = line.split_whitespace();
@@ -182,7 +182,7 @@ fn keeps_more_of_a_full_history(line: &str, cap: usize) -> bool {
         return false;
     };
     match (n.parse::<usize>(), m.parse::<usize>()) {
-        (Ok(n), Ok(m)) => a == EngineKind::JettyVt.name() && n > m && m == cap,
+        (Ok(n), Ok(m)) => a == EngineKind::WittyVt.name() && n > m && m == cap,
         _ => false,
     }
 }
@@ -194,26 +194,26 @@ pub fn render(reports: &[CaseReport], engines: &[&str]) -> String {
     use std::fmt::Write as _;
     let references = engines
         .iter()
-        .filter(|e| **e != EngineKind::JettyVt.name())
+        .filter(|e| **e != EngineKind::WittyVt.name())
         .count();
     let mut out = String::new();
     for (class, heading) in [
         (
             Class::Lead,
             if references == 1 {
-                "jetty-vt differs from the one reference"
+                "witty-vt differs from the one reference"
             } else {
-                "jetty-vt differs from two references that agree"
+                "witty-vt differs from two references that agree"
             },
         ),
         (Class::ReferencesDiffer, "the references differ"),
         (
             Class::ReferenceGap,
-            "jetty-vt differs only by a mode the references ignore (reference gap)",
+            "witty-vt differs only by a mode the references ignore (reference gap)",
         ),
         (
             Class::Intended,
-            "jetty-vt keeps rows a reflow kept (intended)",
+            "witty-vt keeps rows a reflow kept (intended)",
         ),
     ] {
         let mut members = reports.iter().filter(|r| r.class == class).peekable();
@@ -231,7 +231,7 @@ pub fn render(reports: &[CaseReport], engines: &[&str]) -> String {
     let count = |class| reports.iter().filter(|r| r.class == class).count();
     let _ = writeln!(
         out,
-        "cases: {}, all agree: {}, jetty-vt differs from agreeing references: {}, references differ: {}, reference gaps: {}, intended: {} (engines: {})",
+        "cases: {}, all agree: {}, witty-vt differs from agreeing references: {}, references differ: {}, reference gaps: {}, intended: {} (engines: {})",
         reports.len(),
         count(Class::Agree),
         count(Class::Lead),

@@ -1,4 +1,4 @@
-//! Raising windows on X11 (#448), end to end: Jetty's real windows on Xvfb under Openbox and under xfwm4, driven by
+//! Raising windows on X11 (#448), end to end: Witty's real windows on Xvfb under Openbox and under xfwm4, driven by
 //! XTEST input and the tray's way in (a socket connection attached as the tray), judged by the window manager's
 //! `_NET_ACTIVE_WINDOW` and each window's `WM_HINTS` urgency. See the `x11` module for the desk.
 //!
@@ -28,18 +28,18 @@
 //!     another program asks to activate its own window with the time read before the typing: the window manager
 //!     refuses it (the other window demands attention within 2 s) and A keeps focus. Only where the window manager
 //!     refuses older activations (xfwm4, as case 5).
-//! 7. Across the run, no Jetty window sent `_NET_ACTIVE_WINDOW` with time 0 (`CurrentTime`), every one it sent
-//!    says source 1 (an application), and at least one was sent. A request counts as a Jetty window's by the
+//! 7. Across the run, no Witty window sent `_NET_ACTIVE_WINDOW` with time 0 (`CurrentTime`), every one it sent
+//!    says source 1 (an application), and at least one was sent. A request counts as a Witty window's by the
 //!    window's `WM_CLASS` when the request arrived, or, for a window gone by then, by whether it was ever seen as a
-//!    Jetty window; so a window closed since still counts. The root listener is synced first, so no request
+//!    Witty window; so a window closed since still counts. The root listener is synced first, so no request
 //!    delivered before the case is missed.
 //!
 //! A tab dropped outside its window is not driven here (a pointer drag across windows); the hand check covers it.
 //! The tests are `#[ignore]`d: they need Xvfb, openbox, xfwm4, dbus-run-session and lavapipe, which the gate cannot
 //! be expected to have; run with `--ignored`, a missing one fails the test, naming it. `scripts/check-ignored.sh x11`
-//! runs them (and first builds `jetty-server` and `jetty-keeper`, which the desk needs beside `jetty`).
+//! runs them (and first builds `witty-server` and `witty-keeper`, which the desk needs beside `witty`).
 //!
-//! Run them with `cargo test -p jetty-client-app --test x11_raise -- --ignored --nocapture`; each test prints every
+//! Run them with `cargo test -p witty-client-app --test x11_raise -- --ignored --nocapture`; each test prints every
 //! case's result and its window manager's counts. A filter picks a window manager (`raising_under_openbox`,
 //! `raising_under_xfwm4`), never a case: the cases share one desk.
 #![allow(clippy::expect_used)]
@@ -54,8 +54,8 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use anyhow::{Context as _, Result, bail, ensure};
-use jetty_config::{Action, Chord, default_bindings, parse_chord};
-use jetty_protocol::{OverviewView, WorkspaceId};
+use witty_config::{Action, Chord, default_bindings, parse_chord};
+use witty_protocol::{OverviewView, WorkspaceId};
 use x11::{ACTIVATE, URGENT, Win, Wm, X11Desk};
 use x11rb::protocol::xproto::Window;
 
@@ -73,7 +73,7 @@ const ALPHA: &str = "alpha";
 /// How long a window's user time must stay the same to count as settled: past the click's own update (winit writes
 /// it as it reads the press) and a frame.
 const SETTLE: Duration = Duration::from_millis(400);
-/// How long case 10 gives Jetty to record the typing before the other program's request; the case's verdict is the
+/// How long case 10 gives Witty to record the typing before the other program's request; the case's verdict is the
 /// window manager's.
 const RECORD: Duration = Duration::from_secs(1);
 /// How long case 10 waits between reading the X server's time and typing: X time counts milliseconds, so the typing
@@ -204,7 +204,7 @@ fn cases(desk: &mut X11Desk, wm: Wm) -> Vec<CaseResult> {
     out
 }
 
-/// The default chord of `action`, from jetty-config's defaults.
+/// The default chord of `action`, from witty-config's defaults.
 fn default_chord(action: Action) -> Result<Chord> {
     default_bindings()
         .into_iter()
@@ -239,7 +239,7 @@ fn setup(desk: &mut X11Desk, w: &mut Windows) -> Result<()> {
 fn workspace_named<'a>(
     ov: &'a OverviewView,
     name: &str,
-) -> Option<&'a jetty_protocol::OverviewWorkspace> {
+) -> Option<&'a witty_protocol::OverviewWorkspace> {
     ov.workspaces.iter().find(|ws| ws.name.as_str() == name)
 }
 
@@ -272,7 +272,7 @@ fn need<T: Copy>(win: Option<T>, what: &str) -> Result<T> {
 /// Case 1: a click in A, then New Window's default chord: the new window is active within 5 s.
 fn new_window_opens_active(desk: &mut X11Desk, w: &mut Windows) -> Result<()> {
     let a = need(w.a, "window A")?;
-    let before = desk.jetty_windows()?;
+    let before = desk.witty_windows()?;
     let shown = shown_workspaces(desk)?;
     desk.click(a.xid)?;
     desk.press(&default_chord(Action::NewWindow)?)?;
@@ -291,7 +291,7 @@ fn move_tab_to_new_window_opens_active(desk: &mut X11Desk, w: &mut Windows) -> R
             .filter(|ws| ws.tabs.len() == 2)
             .map(|_| ())
     })?;
-    let before = desk.jetty_windows()?;
+    let before = desk.witty_windows()?;
     let shown = shown_workspaces(desk)?;
     desk.press(&parse_chord(MOVE_TAB_CHORD)?)?;
     let moved = desk.wait_new_window("Move Tab to New Window's window", &before)?;
@@ -444,12 +444,12 @@ fn no_token_asks_for_attention(desk: &mut X11Desk, w: &Windows) -> Result<()> {
     Ok(())
 }
 
-/// Case 7: every `_NET_ACTIVE_WINDOW` a Jetty window sent this run carries a time and source 1, and some were sent.
+/// Case 7: every `_NET_ACTIVE_WINDOW` a Witty window sent this run carries a time and source 1, and some were sent.
 fn no_current_time_request(desk: &mut X11Desk) -> Result<()> {
-    let requests = desk.all_active_requests()?.jettys();
+    let requests = desk.all_active_requests()?.wittys();
     ensure!(
         !requests.is_empty(),
-        "no Jetty window sent _NET_ACTIVE_WINDOW this run"
+        "no Witty window sent _NET_ACTIVE_WINDOW this run"
     );
     let bad: Vec<String> = requests
         .iter()
@@ -458,7 +458,7 @@ fn no_current_time_request(desk: &mut X11Desk) -> Result<()> {
         .collect();
     if !bad.is_empty() {
         bail!(
-            "{} of {} _NET_ACTIVE_WINDOW requests from Jetty windows carry time 0 or a source other than 1: {bad:?}",
+            "{} of {} _NET_ACTIVE_WINDOW requests from Witty windows carry time 0 or a source other than 1: {bad:?}",
             bad.len(),
             requests.len()
         );

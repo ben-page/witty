@@ -1,5 +1,5 @@
 [package]
-name = "jetty-keeper-app"
+name = "witty-keeper-app"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -10,14 +10,14 @@ publish.workspace = true
 path = "src/lib.rs"
 
 [[bin]]
-name = "jetty-keeper"
+name = "witty-keeper"
 path = "src/main.rs"
 
-# No `jetty-platform` feature `pty`: the keeper holds PTY masters but never reads, writes or sizes one, and the gate
+# No `witty-platform` feature `pty`: the keeper holds PTY masters but never reads, writes or sizes one, and the gate
 # refuses a shipped app other than the server that links `portable-pty`.
 [dependencies]
-jetty-platform.workspace = true
-jetty-protocol.workspace = true
+witty-platform.workspace = true
+witty-protocol.workspace = true
 anyhow.workspace = true
 crossbeam-channel.workspace = true
 signal-hook.workspace = true

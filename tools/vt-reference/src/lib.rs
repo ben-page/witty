@@ -1,5 +1,5 @@
-//! `vt-reference`: jetty-vt beside two reference engines, `rio-vt` and `alacritty_terminal`. It holds the
-//! differential commands (the same bytes into jetty-vt, rio-vt and alacritty, sorting each case by who agrees with whom; every
+//! `vt-reference`: witty-vt beside two reference engines, `rio-vt` and `alacritty_terminal`. It holds the
+//! differential commands (the same bytes into witty-vt, rio-vt and alacritty, sorting each case by who agrees with whom; every
 //! difference between the references in the built-in corpus carries a judged verdict in `verdicts.toml`), the speed and memory gate against rio-vt
 //! (design section 7), and the reference engines' known failures on the conformance corpus.
 //!
@@ -65,8 +65,8 @@ pub enum Error {
 }
 
 /// The command line synopsis.
-pub const USAGE: &str = "usage: vt-reference diff [--engines LIST] [FILE..] | fuzz [--engines LIST] [SEED [N]] | dump [--engines LIST] CASE | conformance | bench | mem <alacritty|rio|jetty-vt> | gate [ROUNDS]
-LIST is a comma-separated choice of at least two of jetty-vt, rio and alacritty (default jetty-vt,rio,alacritty).";
+pub const USAGE: &str = "usage: vt-reference diff [--engines LIST] [FILE..] | fuzz [--engines LIST] [SEED [N]] | dump [--engines LIST] CASE | conformance | bench | mem <alacritty|rio|witty-vt> | gate [ROUNDS]
+LIST is a comma-separated choice of at least two of witty-vt, rio and alacritty (default witty-vt,rio,alacritty).";
 
 /// A parsed command line.
 #[derive(Debug, PartialEq, Eq)]
@@ -167,7 +167,7 @@ fn take_engines(args: &[String]) -> Result<(Vec<EngineKind>, Vec<String>), Error
     let bad = |value: &str| Error::BadArgument {
         name: "--engines",
         value: value.to_owned(),
-        expected: "two or three different names from jetty-vt, rio, alacritty, comma-separated",
+        expected: "two or three different names from witty-vt, rio, alacritty, comma-separated",
     };
     let mut list = None;
     let mut rest = Vec::new();
@@ -208,7 +208,7 @@ fn engine_kind(name: &str) -> Result<EngineKind, Error> {
         .ok_or_else(|| Error::BadArgument {
             name: "engine",
             value: name.to_string(),
-            expected: "alacritty, rio or jetty-vt",
+            expected: "alacritty, rio or witty-vt",
         })
 }
 
@@ -271,9 +271,9 @@ mod tests {
             }
         );
         assert_eq!(
-            parse("fuzz --engines rio,jetty-vt 7").unwrap(),
+            parse("fuzz --engines rio,witty-vt 7").unwrap(),
             Command::Fuzz {
-                engines: vec![EngineKind::Rio, EngineKind::JettyVt],
+                engines: vec![EngineKind::Rio, EngineKind::WittyVt],
                 seed: 7,
                 n: 1000
             }
@@ -291,8 +291,8 @@ mod tests {
             Command::Mem(EngineKind::Alacritty)
         );
         assert_eq!(
-            parse("mem jetty-vt").unwrap(),
-            Command::Mem(EngineKind::JettyVt)
+            parse("mem witty-vt").unwrap(),
+            Command::Mem(EngineKind::WittyVt)
         );
         assert_eq!(parse("bench").unwrap(), Command::Bench);
         assert_eq!(
@@ -335,8 +335,8 @@ mod tests {
             "mem",
             "mem rio2",
             "mem alacrity",
-            "mem jetty",
-            "mem jetty-vt x",
+            "mem witty",
+            "mem witty-vt x",
             "dump",
             "gate 2",
             "gate x",
@@ -349,7 +349,7 @@ mod tests {
             "diff --engines rio",
             "diff --engines rio,rio",
             "diff --engines rio,nope",
-            "diff --engines rio,jetty-vt --engines rio,alacritty",
+            "diff --engines rio,witty-vt --engines rio,alacritty",
             "conformance --engines rio,alacritty",
         ] {
             assert!(parse(line).is_err(), "{line:?} was accepted");

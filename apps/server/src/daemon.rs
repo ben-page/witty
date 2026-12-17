@@ -15,24 +15,24 @@ use std::process::{Command, ExitCode, ExitStatus, Stdio};
 use std::time::{Duration, Instant};
 
 use anyhow::Context;
-use jetty_platform::{
+use witty_platform::{
     PlatformError, connect_at, create_private_dir_all, runtime_dir, socket_path_in, state_dir,
 };
-use jetty_protocol::keeper::SERVER_HANDED_OVER;
+use witty_protocol::keeper::SERVER_HANDED_OVER;
 
 use crate::log::{KEEPER_ARG, KeeperArg, LOG_ARG, NO_KEEPER_ARG, TAKE_OVER_ARG, open_log};
 use crate::state_lock::pause_until;
 
-/// How long the daemonizing `jetty-server` waits for the server it started to answer on the
+/// How long the daemonizing `witty-server` waits for the server it started to answer on the
 /// socket or exit, so a server that refuses to start can say why to whoever started it (#344).
 /// A server still starting after this (waiting for a finishing server's lock, up to
 /// [`LOCK_WAIT`](crate::state_lock::LOCK_WAIT)) is left running and reported as started; the
 /// client's own retry covers it.
 pub(crate) const DAEMON_WAIT: Duration = Duration::from_secs(2);
-/// The pause between the daemonizing `jetty-server`'s checks on the server it started.
+/// The pause between the daemonizing `witty-server`'s checks on the server it started.
 const DAEMON_POLL: Duration = Duration::from_millis(20);
 /// The foreground server's exit code when it refuses to start because another server uses its
-/// state folder (#299). The daemonizing `jetty-server` reads it to report the refusal (#344).
+/// state folder (#299). The daemonizing `witty-server` reads it to report the refusal (#344).
 const EXIT_STATE_IN_USE: u8 = 3;
 
 /// The server's stdout and stderr: the log at `path`, or `/dev/null` (with a warning on this
@@ -53,13 +53,13 @@ fn server_stdio_with(
             Ok(copy) => (copy.into(), log.into()),
             Err(e) => {
                 warn(format!(
-                    "jetty-server: no log, output discarded: duplicate log handle: {e}"
+                    "witty-server: no log, output discarded: duplicate log handle: {e}"
                 ));
                 (Stdio::null(), Stdio::null())
             }
         },
         Err(e) => {
-            warn(format!("jetty-server: no log, output discarded: {e:#}"));
+            warn(format!("witty-server: no log, output discarded: {e:#}"));
             (Stdio::null(), Stdio::null())
         }
     }
@@ -98,7 +98,7 @@ fn with_log(mut args: Vec<OsString>, log: &Path) -> Vec<OsString> {
     args
 }
 
-/// Starts `jetty-server --foreground` in the background ([`start_in_background`]), with its
+/// Starts `witty-server --foreground` in the background ([`start_in_background`]), with its
 /// output going to the log file, then waits for it as [`wait_for_start`] does. A server that
 /// exited first is reported in one line on stderr ([`start_failure`]) and a failed exit; the
 /// server is never killed.
@@ -116,7 +116,7 @@ pub(crate) fn daemonize() -> anyhow::Result<ExitCode> {
     })
 }
 
-/// `jetty-server --take-over`, which a newer build's window runs to upgrade (ADR-0037): has the keeper start this
+/// `witty-server --take-over`, which a newer build's window runs to upgrade (ADR-0037): has the keeper start this
 /// executable as the server that takes over from the running one, and waits for the upgrade to end
 /// ([`keeper::take_over`]). Prints exactly one line on stdout on every path, and exits 0 when the new server took
 /// over, 75 (`EXIT_BUSY`) when another upgrade is in progress, 1 when it did not happen (the line says why;
@@ -176,7 +176,7 @@ fn start_in_background(state: &Path, log: &Path) -> anyhow::Result<Started> {
     };
     let why = format!("{cause:#}");
     eprintln!(
-        "jetty-server: starting the server without the keeper, so its terminals will not outlive a crash: {why}"
+        "witty-server: starting the server without the keeper, so its terminals will not outlive a crash: {why}"
     );
     start_plain(log, KeeperArg::Missing(&why), stdio)
 }

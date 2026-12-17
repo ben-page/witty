@@ -9,8 +9,8 @@ SIZES=(16 22 24 32 48 64 128 256 512)
 
 ok()  { PASS=$((PASS+1)); echo "PASS $1"; }
 bad() { FAIL=$((FAIL+1)); FAILED+=("$1"); echo "FAIL $1: $2"; }
-# A stand-in `jetty` binary, and a PATH holding it plus the system tools (never the user's real ~/.cargo/bin).
-mkdir -p "$TMP/bin"; printf '#!/bin/sh\n' > "$TMP/bin/jetty"; chmod +x "$TMP/bin/jetty"
+# A stand-in `witty` binary, and a PATH holding it plus the system tools (never the user's real ~/.cargo/bin).
+mkdir -p "$TMP/bin"; printf '#!/bin/sh\n' > "$TMP/bin/witty"; chmod +x "$TMP/bin/witty"
 SYS_PATH="/usr/local/bin:/usr/bin:/bin"
 # Points D at a fresh data home under $TMP. Set it in the test's own shell: `$(install)` runs in a subshell.
 home() { D="$TMP/$1"; mkdir -p "$D"; }
@@ -18,16 +18,16 @@ home() { D="$TMP/$1"; mkdir -p "$D"; }
 install() { PATH="${RUN_PATH:-$TMP/bin:$SYS_PATH}" XDG_DATA_HOME="$D" bash "$HERE/scripts/install-desktop.sh" "$@" 2>&1; }
 # Every file the installer is expected to write, relative to the data home.
 expected() {
-  echo applications/jetty.desktop
-  echo icons/hicolor/scalable/apps/jetty.svg
-  echo icons/hicolor/symbolic/apps/jetty-symbolic.svg
-  for s in "${SIZES[@]}"; do echo "icons/hicolor/${s}x${s}/apps/jetty.png"; done
+  echo applications/witty.desktop
+  echo icons/hicolor/scalable/apps/witty.svg
+  echo icons/hicolor/symbolic/apps/witty-symbolic.svg
+  for s in "${SIZES[@]}"; do echo "icons/hicolor/${s}x${s}/apps/witty.png"; done
 }
 
 t_exports_exist_at_their_size() {
   local missing=""
   for s in "${SIZES[@]}"; do
-    f="$HERE/assets/icons/hicolor/${s}x${s}/apps/jetty.png"
+    f="$HERE/assets/icons/hicolor/${s}x${s}/apps/witty.png"
     file "$f" 2>/dev/null | grep -q "PNG image data, $s x $s," || missing+=" $s"
   done
   [ -z "$missing" ] && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "wrong or missing:$missing"
@@ -37,7 +37,7 @@ t_exports_exist_at_their_size() {
 # (0..1) over the panel background $2, ColorScheme-Text being $1.
 plasma_render() {
   sed -E "s|(<style[^>]*id=\"current-color-scheme\"[^>]*>)[^<]*|\1.ColorScheme-Text { color:$1; }|" \
-    "$HERE/assets/icons/jetty-symbolic.svg" > "$TMP/sym.svg"
+    "$HERE/assets/icons/witty-symbolic.svg" > "$TMP/sym.svg"
   rsvg-convert --width 22 --height 22 --background-color="$2" "$TMP/sym.svg" --output "$TMP/sym.png"
   magick "$TMP/sym.png" -colorspace Gray -format '%[fx:minima] %[fx:maxima]' info:
 }
@@ -57,25 +57,25 @@ t_install_writes_entry_and_icons() {
   [ $rc -eq 0 ] && [ -z "$missing" ] && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "rc=$rc missing:$missing out=$out"
 }
 t_entry_names_icon_and_window_class() {
-  home b; install >/dev/null; e="$D/applications/jetty.desktop"
-  grep -qx "Icon=jetty" "$e" && grep -qx "StartupWMClass=jetty" "$e" \
+  home b; install >/dev/null; e="$D/applications/witty.desktop"
+  grep -qx "Icon=witty" "$e" && grep -qx "StartupWMClass=witty" "$e" \
     && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "$(cat "$e" 2>&1)"
 }
-t_entry_runs_jetty_by_absolute_path() {
-  home h; install >/dev/null; e="$D/applications/jetty.desktop"
-  grep -qx "Exec=\"$TMP/bin/jetty\"" "$e" && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "$(grep Exec "$e" 2>&1)"
+t_entry_runs_witty_by_absolute_path() {
+  home h; install >/dev/null; e="$D/applications/witty.desktop"
+  grep -qx "Exec=\"$TMP/bin/witty\"" "$e" && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "$(grep Exec "$e" 2>&1)"
 }
 t_explicit_binary_path_wins() {
-  home j; mkdir -p "$TMP/other dir"; printf '#!/bin/sh\n' >"$TMP/other dir/jetty"; chmod +x "$TMP/other dir/jetty"
-  out="$(install --bin "$TMP/other dir/jetty")"; rc=$?; e="$D/applications/jetty.desktop"
-  [ $rc -eq 0 ] && grep -qxF "Exec=\"$TMP/other dir/jetty\"" "$e" \
+  home j; mkdir -p "$TMP/other dir"; printf '#!/bin/sh\n' >"$TMP/other dir/witty"; chmod +x "$TMP/other dir/witty"
+  out="$(install --bin "$TMP/other dir/witty")"; rc=$?; e="$D/applications/witty.desktop"
+  [ $rc -eq 0 ] && grep -qxF "Exec=\"$TMP/other dir/witty\"" "$e" \
     && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "rc=$rc out=$out $(grep Exec "$e" 2>&1)"
 }
 t_explicit_path_must_be_absolute_and_executable() {
   home k; : >"$TMP/plain"; local arg msg=""
-  for arg in "bin/jetty" "$TMP/plain" "$TMP/nonexistent-jetty" "$TMP/bin"; do
+  for arg in "bin/witty" "$TMP/plain" "$TMP/nonexistent-witty" "$TMP/bin"; do
     out="$(install --bin "$arg")"; rc=$?
-    { [ $rc -ne 0 ] && grep -qF "$arg" <<<"$out" && [ ! -e "$D/applications/jetty.desktop" ]; } || msg+=" [$arg rc=$rc]"
+    { [ $rc -ne 0 ] && grep -qF "$arg" <<<"$out" && [ ! -e "$D/applications/witty.desktop" ]; } || msg+=" [$arg rc=$rc]"
   done
   out="$(install --bin)"; rc=$?; [ $rc -eq 2 ] || msg+=" [no value rc=$rc]"
   [ -z "$msg" ] && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "$msg"
@@ -83,26 +83,26 @@ t_explicit_path_must_be_absolute_and_executable() {
 t_percent_in_the_path_is_doubled() {
   # `%` is a field code in Exec, so a literal percent sign is written `%%`. `%f` in a path must not become a field code.
   mkdir -p "$TMP/50% dir" "$TMP/%f"
-  printf '#!/bin/sh\n' >"$TMP/50% dir/jetty"; chmod +x "$TMP/50% dir/jetty"
-  printf '#!/bin/sh\n' >"$TMP/%f/jetty"; chmod +x "$TMP/%f/jetty"
-  home n1; install --bin "$TMP/50% dir/jetty" >/dev/null; e1="$D/applications/jetty.desktop"
-  home n2; install --bin "$TMP/%f/jetty" >/dev/null; e2="$D/applications/jetty.desktop"
-  grep -qxF "Exec=\"$TMP/50%% dir/jetty\"" "$e1" && grep -qxF "Exec=\"$TMP/%%f/jetty\"" "$e2" \
+  printf '#!/bin/sh\n' >"$TMP/50% dir/witty"; chmod +x "$TMP/50% dir/witty"
+  printf '#!/bin/sh\n' >"$TMP/%f/witty"; chmod +x "$TMP/%f/witty"
+  home n1; install --bin "$TMP/50% dir/witty" >/dev/null; e1="$D/applications/witty.desktop"
+  home n2; install --bin "$TMP/%f/witty" >/dev/null; e2="$D/applications/witty.desktop"
+  grep -qxF "Exec=\"$TMP/50%% dir/witty\"" "$e1" && grep -qxF "Exec=\"$TMP/%%f/witty\"" "$e2" \
     && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "$(grep Exec "$e1" "$e2" 2>&1)"
 }
-t_install_without_jetty_on_path_is_refused() {
+t_install_without_witty_on_path_is_refused() {
   home i; out="$(RUN_PATH="$SYS_PATH" install)"; rc=$?
-  [ $rc -eq 1 ] && [ ! -e "$D/applications/jetty.desktop" ] && grep -q "scripts/install.sh" <<<"$out" \
+  [ $rc -eq 1 ] && [ ! -e "$D/applications/witty.desktop" ] && grep -q "scripts/install.sh" <<<"$out" \
     && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "rc=$rc out=$out"
 }
 t_install_is_idempotent() {
-  home c; install >/dev/null; first="$(cd "$D" && find . -type f -name 'jetty*' | sort | xargs sha256sum)"
-  out="$(install)"; rc=$?; second="$(cd "$D" && find . -type f -name 'jetty*' | sort | xargs sha256sum)"
+  home c; install >/dev/null; first="$(cd "$D" && find . -type f -name 'witty*' | sort | xargs sha256sum)"
+  out="$(install)"; rc=$?; second="$(cd "$D" && find . -type f -name 'witty*' | sort | xargs sha256sum)"
   [ $rc -eq 0 ] && [ "$first" = "$second" ] && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "rc=$rc out=$out"
 }
 t_uninstall_removes_everything_it_wrote() {
   home d; install >/dev/null; out="$(install --uninstall)"; rc=$?
-  left="$(find "$D" -name 'jetty*')"
+  left="$(find "$D" -name 'witty*')"
   [ $rc -eq 0 ] && [ -z "$left" ] && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "rc=$rc left=$left out=$out"
 }
 t_uninstall_keeps_other_apps_files() {
@@ -118,7 +118,7 @@ t_uninstall_when_not_installed_succeeds() {
 }
 t_unknown_argument_is_refused() {
   home g; out="$(install --bogus)"; rc=$?
-  [ $rc -eq 2 ] && [ ! -e "$D/applications/jetty.desktop" ] && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "rc=$rc out=$out"
+  [ $rc -eq 2 ] && [ ! -e "$D/applications/witty.desktop" ] && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "rc=$rc out=$out"
 }
 
 for t in $(declare -F | awk '{print $3}' | grep '^t_'); do "$t"; done

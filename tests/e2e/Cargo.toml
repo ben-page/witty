@@ -1,5 +1,5 @@
 [package]
-name = "jetty-e2e"
+name = "witty-e2e"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -7,19 +7,19 @@ rust-version.workspace = true
 publish = false
 
 [dependencies]
-jetty-platform.workspace = true
-jetty-protocol.workspace = true
+witty-platform.workspace = true
+witty-protocol.workspace = true
 # `ServerConfig::for_tests` and the scripted terminals it runs.
-jetty-server = { workspace = true, features = ["testing"] }
-jetty-pty = { workspace = true, features = ["testing"] }
+witty-server = { workspace = true, features = ["testing"] }
+witty-pty = { workspace = true, features = ["testing"] }
 # The client side: the production connection and socket transport, no window.
-jetty-ui.workspace = true
+witty-ui.workspace = true
 crossbeam-channel.workspace = true
 tempfile.workspace = true
 
 [dev-dependencies]
 # The scripted spawner names terminals by the core id.
-jetty-core.workspace = true
+witty-core.workspace = true
 
 [lints]
 workspace = true

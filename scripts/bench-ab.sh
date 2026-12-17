@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Headless A/B: builds `jetty-drainbench` at BASE and at HEAD, then runs scripts/bench-headless.sh with A=base and
+# Headless A/B: builds `witty-drainbench` at BASE and at HEAD, then runs scripts/bench-headless.sh with A=base and
 # B=head. For agents: no window, so it is safe to run unattended. The windowed gates are the owner's (release-gate.sh).
 # Usage: scripts/bench-ab.sh [BASE]     (from a worktree root; BASE defaults to `git merge-base main HEAD`)
 #   Prints `bench-ab: A=<base sha> B=<head sha>` first, then `bench-ab: A and B executables are identical` (or
@@ -23,9 +23,9 @@
 #   in ns-µs).
 # Env:   ROUNDS=5 (default) CASES MAX_SECS OUT   passed through to bench-headless.sh (bench mode: ROUNDS and CASES)
 #        BENCH              <package>/<bench target>: bench mode (unset or empty: the drain workloads)
-#        BENCH_AB_BUILD     replace the build command (default: cargo build --release -p jetty-drainbench); runs
+#        BENCH_AB_BUILD     replace the build command (default: cargo build --release -p witty-drainbench); runs
 #                           in the build worktree with CARGO_TARGET_DIR set and must leave
-#                           $CARGO_TARGET_DIR/release/jetty-drainbench. In bench mode it replaces the target check and
+#                           $CARGO_TARGET_DIR/release/witty-drainbench. In bench mode it replaces the target check and
 #                           `cargo bench --no-run --message-format=json-render-diagnostics -p <package> --bench
 #                           <target>`, runs with CARGO_TARGET_DIR set, and must print cargo's JSON messages on stdout,
 #                           a compiler-artifact for the target with kind "bench" naming its executable among them
@@ -47,7 +47,7 @@
 set -euo pipefail
 
 ROOT="$(git rev-parse --show-toplevel)"
-BUILD="${BENCH_AB_BUILD:-cargo build --release -p jetty-drainbench}"
+BUILD="${BENCH_AB_BUILD:-cargo build --release -p witty-drainbench}"
 HEADLESS="${BENCH_AB_HEADLESS:-bash \"$ROOT/scripts/bench-headless.sh\"}"
 BENCH="${BENCH:-}"
 if [ -n "$BENCH" ] && ! [[ "$BENCH" =~ ^[^/[:space:]]+/[^/[:space:]]+$ ]]; then
@@ -242,10 +242,10 @@ PY
 if [ -n "$BENCH" ]; then bench_mode; exit; fi
 
 (cd "$SRC" && CARGO_TARGET_DIR="$TARGET" bash -c "$BUILD") >&2 9>&-
-cp "$TARGET/release/jetty-drainbench" "$AB/drain-a"
+cp "$TARGET/release/witty-drainbench" "$AB/drain-a"
 checkout_head
 (cd "$SRC" && CARGO_TARGET_DIR="$TARGET" bash -c "$BUILD") >&2 9>&-
-cp "$TARGET/release/jetty-drainbench" "$AB/drain-b"
+cp "$TARGET/release/witty-drainbench" "$AB/drain-b"
 report_identity "$AB/drain-a" "$AB/drain-b"
 
 A="$AB/drain-a" B="$AB/drain-b" ROUNDS="${ROUNDS:-5}" bash -c "$HEADLESS" 9>&-

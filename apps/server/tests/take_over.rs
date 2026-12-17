@@ -1,4 +1,4 @@
-//! An upgrade between two servers of this build, through the keeper (ADR-0037): `jetty-server --take-over` (the
+//! An upgrade between two servers of this build, through the keeper (ADR-0037): `witty-server --take-over` (the
 //! starter a newer window runs) has the keeper start a server that takes over from the running one, and says how
 //! it went in its exit code and one line on stdout: 0 took over, 75 another upgrade is in progress, 1 it did not
 //! happen. A `--take-over` server with nothing to take over from starts as a plain server.
@@ -10,7 +10,7 @@
 
 mod support;
 
-use jetty_protocol::ServerMsg;
+use witty_protocol::ServerMsg;
 use support::upgrade::window::Window;
 use support::upgrade::{
     Cleanup, LIVENESS, cmdline, logs, old_server, server_at, server_log, starter, stdout,
@@ -131,7 +131,7 @@ fn a_starter_without_a_state_folder_prints_one_line() {
     assert!(printed.ends_with('\n'), "{printed:?}");
     assert!(printed.starts_with("no state folder: "), "{printed:?}");
     assert!(
-        !runtime.join("jetty").join("keeper.sock").exists(),
+        !runtime.join("witty").join("keeper.sock").exists(),
         "a keeper was started"
     );
 }

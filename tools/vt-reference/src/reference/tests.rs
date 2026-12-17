@@ -100,7 +100,7 @@ fn what_rio_and_alacritty_cannot_express_is_not_supported() {
         ..Expect::default()
     };
     let mut replies_off = case(b"x", plain(&["x", "", ""]));
-    replies_off.config.replies_off = vec![jetty_vt::ReplyKind::Status];
+    replies_off.config.replies_off = vec![witty_vt::ReplyKind::Status];
     let mut kitty_config = case(b"x", plain(&["x", "", ""]));
     kitty_config.config.kitty_keyboard = Some(true);
     let cases = [

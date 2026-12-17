@@ -80,9 +80,9 @@ t_screen_lock_checked_before_build() {
   PATH="$T/lockbin:$PATH" gate
   refused && grep -q 'locked' <<<"$ERR_TXT" && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "rc=$rc err=$ERR_TXT built=$(ls "$BUILD_MARKER" 2>&1)"
 }
-t_latency_gets_jetty_and_refresh_hz() {
+t_latency_gets_witty_and_refresh_hz() {
   setup m; gate
-  grep -qx 'LATENCY_TARGET=jetty' "$STUB_ENV_DIR/latency.env" && grep -qx 'REFRESH_HZ=120' "$STUB_ENV_DIR/latency.env" \
+  grep -qx 'LATENCY_TARGET=witty' "$STUB_ENV_DIR/latency.env" && grep -qx 'REFRESH_HZ=120' "$STUB_ENV_DIR/latency.env" \
     && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "$(grep -E 'LATENCY|REFRESH' "$STUB_ENV_DIR/latency.env")"
 }
 t_slice_out_is_in_run_folder() {
@@ -166,8 +166,8 @@ t_knobs_are_recorded_and_named_in_the_summary() {
   [ -z "$msg" ] && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "$msg"
 }
 # Every BINARY_ENV name set (the empty string too) is written to env.txt as `binary env: NAME=value` (quoted as a knob
-# is) and named on the summary's first line; with none set both say so. The session's and Jetty's handoff
-# variables are not recorded: a run started from a Jetty terminal carries JETTY_TERMINAL_ID. Nor is JETTY_TRAY: the
+# is) and named on the summary's first line; with none set both say so. The session's and Witty's handoff
+# variables are not recorded: a run started from a Witty terminal carries WITTY_TERMINAL_ID. Nor is WITTY_TRAY: the
 # gate scripts set it for every binary they start, so a caller's never reaches one. DRI_PRIME and
 # WGPU_VALIDATION stand for the names listed by hand (read inside a library).
 t_binary_env_is_recorded_and_named_in_the_summary() {
@@ -176,15 +176,15 @@ t_binary_env_is_recorded_and_named_in_the_summary() {
   lines="$(grep '^binary env' "$RUN/env.txt")"; first="$(head -1 "$RUN/summary.txt")"
   { [ $rc -eq 0 ] && [ "$lines" = 'binary env: none set' ] && [[ "$first" == *'; binary env: none' ]]; } \
     || msg+=" [none: rc=$rc lines=$lines first=$first]"
-  setup be2; DRI_PRIME=1 JETTY_LOG='debug,jetty=trace' WGPU_POWER_PREF=high WGPU_VALIDATION=1 gate
+  setup be2; DRI_PRIME=1 WITTY_LOG='debug,witty=trace' WGPU_POWER_PREF=high WGPU_VALIDATION=1 gate
   lines="$(grep '^binary env' "$RUN/env.txt")"; first="$(head -1 "$RUN/summary.txt")"
-  { [ $rc -eq 0 ] && [ "$lines" = $'binary env: DRI_PRIME=1\nbinary env: JETTY_LOG=debug,jetty=trace\nbinary env: WGPU_POWER_PREF=high\nbinary env: WGPU_VALIDATION=1' ] \
-    && [[ "$first" == *'; binary env: DRI_PRIME=1 JETTY_LOG=debug,jetty=trace WGPU_POWER_PREF=high WGPU_VALIDATION=1' ]]; } \
+  { [ $rc -eq 0 ] && [ "$lines" = $'binary env: DRI_PRIME=1\nbinary env: WITTY_LOG=debug,witty=trace\nbinary env: WGPU_POWER_PREF=high\nbinary env: WGPU_VALIDATION=1' ] \
+    && [[ "$first" == *'; binary env: DRI_PRIME=1 WITTY_LOG=debug,witty=trace WGPU_POWER_PREF=high WGPU_VALIDATION=1' ]]; } \
     || msg+=" [set: rc=$rc lines=$lines first=$first]"
-  setup be3; JETTY_TERMINAL_ID=7 HOME=/x JETTY_TRAY=1 gate
+  setup be3; WITTY_TERMINAL_ID=7 HOME=/x WITTY_TRAY=1 gate
   lines="$(grep '^binary env' "$RUN/env.txt")"; first="$(head -1 "$RUN/summary.txt")"
   { [ $rc -eq 0 ] && [ "$lines" = 'binary env: none set' ] && [[ "$first" == *'; binary env: none' ]] \
-    && ! grep -qE 'JETTY_TERMINAL_ID|\bHOME=|JETTY_TRAY' "$RUN/env.txt" "$RUN/summary.txt"; } \
+    && ! grep -qE 'WITTY_TERMINAL_ID|\bHOME=|WITTY_TRAY' "$RUN/env.txt" "$RUN/summary.txt"; } \
     || msg+=" [handoff: rc=$rc lines=$lines first=$first err=$ERR_TXT]"
   [ -z "$msg" ] && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "$msg"
 }
@@ -221,7 +221,7 @@ latency() {
   ( cd "$R" && env "$@" PATH="$bin:$PATH" timeout 60 bash scripts/perf-latency.sh >"$T/lat.out" 2>"$T/lat.err" ); rc=$?
 }
 # The default build builds each app alone (one command in bench-common.sh, with --locked) and so does the latency
-# script's jetty target: building them together unifies features and changes the binaries.
+# script's witty target: building them together unifies features and changes the binaries.
 t_gate_and_latency_use_one_build_command() {
   local want pkg dir n msg="" bin="$TMP/cargo-bin"
   mkdir -p "$bin"; printf '#!/bin/sh\necho "$*" >> "$CARGO_LOG"\n' > "$bin/cargo"; chmod +x "$bin/cargo"
@@ -230,8 +230,8 @@ t_gate_and_latency_use_one_build_command() {
   export CARGO_LOG="$TMP/cargo.log"
   setup bc; unset RELEASE_GATE_BUILD; : > "$CARGO_LOG"; PATH="$bin:$PATH" gate
   { [ $rc -eq 0 ] && [ "$(cat "$CARGO_LOG")" = "$want" ]; } || msg+=" [gate rc=$rc log=$(cat "$CARGO_LOG")]"
-  latency LATENCY_TARGET=jetty
-  { [ "$(head -n "$n" "$CARGO_LOG")" = "$want" ] && [ "$(sed -n "$((n+1))p" "$CARGO_LOG")" = "build --release --locked -p jetty-latency-probe" ]; } \
+  latency LATENCY_TARGET=witty
+  { [ "$(head -n "$n" "$CARGO_LOG")" = "$want" ] && [ "$(sed -n "$((n+1))p" "$CARGO_LOG")" = "build --release --locked -p witty-latency-probe" ]; } \
     || msg+=" [latency log=$(cat "$CARGO_LOG")]"
   [ -z "$msg" ] && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "$msg"
 }

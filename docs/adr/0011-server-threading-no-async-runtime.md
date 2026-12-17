@@ -11,10 +11,10 @@ PTY I/O runs on dedicated threads that block on every platform we target. An asy
 
 ## Decision
 - **No async runtime (tokio or other) in the server core.** Plain threads and `crossbeam-channel`.
-- **Per terminal, two threads** (`jetty-pty`):
+- **Per terminal, two threads** (`witty-pty`):
   - a **reader/parser** thread reads the PTY in batches of up to 1 MiB and feeds the emulator under a short lock hold per read (see the amendment below; originally one per batch). It signals damage through the sink once per batch, and the sink coalesces (below). There is no channel send per read.
   - a **writer** thread owns PTY input, so a blocking write can never stop the reader from draining output (the v0 deadlock rule).
-- **Per client, two threads** (`jetty-server`):
+- **Per client, two threads** (`witty-server`):
   - a **reader** decodes and validates messages. It sends `Pace`/`FrameDone` to the session over a small bounded channel and every other command to the router.
   - a **session** thread owns the client's pacer (ADR-0012) and **all writes to its socket**. It snapshots damaged rows under the terminal lock and encodes them outside it.
 - **One router thread** owns the domain `Model` and the terminal handles. It applies commands, executes the model's effects, and sends views to sessions over unbounded channels. It never writes to a socket, so a stuck client stalls only its own session thread.
@@ -33,7 +33,7 @@ The reader still works in batches of up to 1 MiB with one damage signal per batc
 
 ## Consequences
 - Standards §8 "async runtime" is settled: no tokio in the server core. A later ADR must supersede this one to add a runtime.
-- About 2 threads per terminal plus 2 per client plus 2 fixed (router, accept). That's fine at the expected scale and is visible in `ps -L`, with every thread named (`jetty-pty-read-<id>`, `jetty-session-<window>`, …).
+- About 2 threads per terminal plus 2 per client plus 2 fixed (router, accept). That's fine at the expected scale and is visible in `ps -L`, with every thread named (`witty-pty-read-<id>`, `witty-session-<window>`, …).
 - Cross-thread rules are explicit: only the writer thread writes a PTY, only the session thread writes its socket, and only the router touches the model. Emulator state is shared behind one mutex per terminal, held briefly. Row encoding happens outside it.
 - The router→session channels are unbounded. A client that stops reading while the router keeps producing views (title changes) grows its queue until it disconnects. That's acceptable for local same-user clients, and could be capped later.
 - Tests can run a real server in-process (`run(listener, cfg)`) with fake or real spawners, because everything concrete is injected through `ServerConfig`.

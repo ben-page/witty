@@ -1710,370 +1710,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3bd1574e617a9a6c1f8f8181bd7e841e1f20e4277607ef28945765188d6284d4"
 
 [[package]]
-name = "jetty-agents"
-version = "0.1.0"
-dependencies = [
- "criterion",
- "crossbeam-channel",
- "jetty-core",
- "jetty-platform",
- "serde_json",
- "tempfile",
- "thiserror 2.0.21",
- "tracing",
- "tracing-subscriber",
-]
-
-[[package]]
-name = "jetty-client-app"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "eframe",
- "egui",
- "jetty-config",
- "jetty-core",
- "jetty-dbus",
- "jetty-persist",
- "jetty-platform",
- "jetty-preview",
- "jetty-protocol",
- "jetty-ui",
- "png",
- "tempfile",
- "tracing",
- "tracing-subscriber",
- "x11rb",
-]
-
-[[package]]
-name = "jetty-config"
-version = "0.1.0"
-dependencies = [
- "jetty-core",
- "jetty-platform",
- "notify",
- "serde",
- "tempfile",
- "thiserror 2.0.21",
- "toml 0.9.12+spec-1.1.0",
- "toml_edit",
- "tracing",
-]
-
-[[package]]
-name = "jetty-context"
-version = "0.1.0"
-dependencies = [
- "crossbeam-channel",
- "jetty-core",
- "jetty-platform",
- "tempfile",
- "thiserror 2.0.21",
- "tracing",
- "tracing-subscriber",
-]
-
-[[package]]
-name = "jetty-core"
-version = "0.1.0"
-dependencies = [
- "thiserror 2.0.21",
-]
-
-[[package]]
-name = "jetty-dbus"
-version = "0.1.0"
-dependencies = [
- "crossbeam-channel",
- "jetty-core",
- "jetty-dbus",
- "rand",
- "thiserror 2.0.21",
- "tracing",
-]
-
-[[package]]
-name = "jetty-drainbench"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "crossbeam-channel",
- "jetty-core",
- "jetty-persist",
- "jetty-platform",
- "jetty-protocol",
- "jetty-pty",
- "jetty-server",
- "jetty-server-app",
- "tempfile",
- "thiserror 2.0.21",
-]
-
-[[package]]
-name = "jetty-e2e"
-version = "0.1.0"
-dependencies = [
- "crossbeam-channel",
- "jetty-core",
- "jetty-platform",
- "jetty-protocol",
- "jetty-pty",
- "jetty-server",
- "jetty-ui",
- "tempfile",
-]
-
-[[package]]
-name = "jetty-keeper-app"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "crossbeam-channel",
- "jetty-platform",
- "jetty-protocol",
- "signal-hook",
- "tempfile",
- "tracing",
- "tracing-subscriber",
-]
-
-[[package]]
-name = "jetty-latency-probe"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "ashpd",
- "clap",
- "crossbeam-channel",
- "ctrlc",
- "evdev",
- "futures-lite",
- "jetty-config",
- "jetty-platform",
- "pipewire",
- "rand",
- "rustix 1.1.6",
- "tempfile",
- "thiserror 2.0.21",
-]
-
-[[package]]
-name = "jetty-persist"
-version = "0.1.0"
-dependencies = [
- "jetty-core",
- "jetty-platform",
- "serde",
- "serde_json",
- "tempfile",
- "tracing",
- "tracing-subscriber",
-]
-
-[[package]]
-name = "jetty-platform"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "criterion",
- "crossbeam-channel",
- "interprocess",
- "jetty-core",
- "jetty-dbus",
- "nix 0.32.0",
- "portable-pty",
- "raw-window-handle",
- "rustix 1.1.6",
- "tempfile",
- "thiserror 2.0.21",
- "tracing",
- "tracing-subscriber",
- "wayland-backend",
- "wayland-client",
- "wayland-protocols",
- "x11rb",
- "xkbcommon-dl",
-]
-
-[[package]]
-name = "jetty-preview"
-version = "0.1.0"
-dependencies = [
- "infer",
- "jetty-platform",
- "rustix 1.1.6",
- "tempfile",
- "thiserror 2.0.21",
-]
-
-[[package]]
-name = "jetty-protocol"
-version = "0.1.0"
-dependencies = [
- "jetty-core",
- "postcard",
- "serde",
- "thiserror 2.0.21",
-]
-
-[[package]]
-name = "jetty-pty"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "crossbeam-channel",
- "jetty-core",
- "jetty-platform",
- "jetty-pty",
- "jetty-term",
- "parking_lot",
- "portable-pty",
- "tempfile",
- "thiserror 2.0.21",
- "tracing",
-]
-
-[[package]]
-name = "jetty-render"
-version = "0.1.0"
-dependencies = [
- "bytemuck",
- "cosmic-text",
- "criterion",
- "egui",
- "egui-wgpu",
- "jetty-config",
- "jetty-protocol",
- "tracing",
-]
-
-[[package]]
-name = "jetty-server"
-version = "0.1.0"
-dependencies = [
- "crossbeam-channel",
- "jetty-agents",
- "jetty-core",
- "jetty-persist",
- "jetty-platform",
- "jetty-protocol",
- "jetty-pty",
- "jetty-server",
- "jetty-term",
- "parking_lot",
- "tempfile",
- "thiserror 2.0.21",
- "tracing",
- "tracing-subscriber",
-]
-
-[[package]]
-name = "jetty-server-app"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "crossbeam-channel",
- "jetty-agents",
- "jetty-config",
- "jetty-context",
- "jetty-core",
- "jetty-persist",
- "jetty-platform",
- "jetty-protocol",
- "jetty-pty",
- "jetty-server",
- "jetty-server-app",
- "jetty-term",
- "signal-hook",
- "tempfile",
- "tracing",
- "tracing-subscriber",
-]
-
-[[package]]
-name = "jetty-term"
-version = "0.1.0"
-dependencies = [
- "base64",
- "criterion",
- "crossbeam-channel",
- "insta",
- "jetty-core",
- "jetty-protocol",
- "jetty-vt",
- "parking_lot",
- "thiserror 2.0.21",
-]
-
-[[package]]
-name = "jetty-tray"
-version = "0.1.0"
-dependencies = [
- "criterion",
- "crossbeam-channel",
- "jetty-config",
- "jetty-dbus",
- "jetty-platform",
- "jetty-protocol",
- "tempfile",
- "thiserror 2.0.21",
- "tracing",
-]
-
-[[package]]
-name = "jetty-tray-app"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "crossbeam-channel",
- "jetty-config",
- "jetty-dbus",
- "jetty-platform",
- "jetty-protocol",
- "jetty-tray",
- "png",
- "tempfile",
- "tracing",
- "tracing-subscriber",
-]
-
-[[package]]
-name = "jetty-ui"
-version = "0.1.0"
-dependencies = [
- "cosmic-text",
- "criterion",
- "crossbeam-channel",
- "eframe",
- "egui",
- "egui-wgpu",
- "egui_system_font_provider",
- "insta",
- "jetty-config",
- "jetty-core",
- "jetty-platform",
- "jetty-preview",
- "jetty-protocol",
- "jetty-render",
- "tempfile",
- "thiserror 2.0.21",
- "tracing",
- "tracing-subscriber",
- "unicode-width",
-]
-
-[[package]]
-name = "jetty-vt"
-version = "0.1.0"
-dependencies = [
- "criterion",
- "regex-automata",
- "thiserror 2.0.21",
- "unicode-width",
-]
-
-[[package]]
 name = "jni"
 version = "0.22.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4385,10 +4021,10 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "criterion",
- "jetty-vt",
  "serde",
  "thiserror 2.0.21",
  "toml 0.9.12+spec-1.1.0",
+ "witty-vt",
 ]
 
 [[package]]
@@ -5147,6 +4783,370 @@ name = "wit-bindgen"
 version = "0.57.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "1ebf944e87a7c253233ad6766e082e3cd714b5d03812acc24c318f549614536e"
+
+[[package]]
+name = "witty-agents"
+version = "0.1.0"
+dependencies = [
+ "criterion",
+ "crossbeam-channel",
+ "serde_json",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tracing",
+ "tracing-subscriber",
+ "witty-core",
+ "witty-platform",
+]
+
+[[package]]
+name = "witty-client-app"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "eframe",
+ "egui",
+ "png",
+ "tempfile",
+ "tracing",
+ "tracing-subscriber",
+ "witty-config",
+ "witty-core",
+ "witty-dbus",
+ "witty-persist",
+ "witty-platform",
+ "witty-preview",
+ "witty-protocol",
+ "witty-ui",
+ "x11rb",
+]
+
+[[package]]
+name = "witty-config"
+version = "0.1.0"
+dependencies = [
+ "notify",
+ "serde",
+ "tempfile",
+ "thiserror 2.0.21",
+ "toml 0.9.12+spec-1.1.0",
+ "toml_edit",
+ "tracing",
+ "witty-core",
+ "witty-platform",
+]
+
+[[package]]
+name = "witty-context"
+version = "0.1.0"
+dependencies = [
+ "crossbeam-channel",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tracing",
+ "tracing-subscriber",
+ "witty-core",
+ "witty-platform",
+]
+
+[[package]]
+name = "witty-core"
+version = "0.1.0"
+dependencies = [
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "witty-dbus"
+version = "0.1.0"
+dependencies = [
+ "crossbeam-channel",
+ "rand",
+ "thiserror 2.0.21",
+ "tracing",
+ "witty-core",
+ "witty-dbus",
+]
+
+[[package]]
+name = "witty-drainbench"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "crossbeam-channel",
+ "tempfile",
+ "thiserror 2.0.21",
+ "witty-core",
+ "witty-persist",
+ "witty-platform",
+ "witty-protocol",
+ "witty-pty",
+ "witty-server",
+ "witty-server-app",
+]
+
+[[package]]
+name = "witty-e2e"
+version = "0.1.0"
+dependencies = [
+ "crossbeam-channel",
+ "tempfile",
+ "witty-core",
+ "witty-platform",
+ "witty-protocol",
+ "witty-pty",
+ "witty-server",
+ "witty-ui",
+]
+
+[[package]]
+name = "witty-keeper-app"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "crossbeam-channel",
+ "signal-hook",
+ "tempfile",
+ "tracing",
+ "tracing-subscriber",
+ "witty-platform",
+ "witty-protocol",
+]
+
+[[package]]
+name = "witty-latency-probe"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "ashpd",
+ "clap",
+ "crossbeam-channel",
+ "ctrlc",
+ "evdev",
+ "futures-lite",
+ "pipewire",
+ "rand",
+ "rustix 1.1.6",
+ "tempfile",
+ "thiserror 2.0.21",
+ "witty-config",
+ "witty-platform",
+]
+
+[[package]]
+name = "witty-persist"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tracing",
+ "tracing-subscriber",
+ "witty-core",
+ "witty-platform",
+]
+
+[[package]]
+name = "witty-platform"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "criterion",
+ "crossbeam-channel",
+ "interprocess",
+ "nix 0.32.0",
+ "portable-pty",
+ "raw-window-handle",
+ "rustix 1.1.6",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tracing",
+ "tracing-subscriber",
+ "wayland-backend",
+ "wayland-client",
+ "wayland-protocols",
+ "witty-core",
+ "witty-dbus",
+ "x11rb",
+ "xkbcommon-dl",
+]
+
+[[package]]
+name = "witty-preview"
+version = "0.1.0"
+dependencies = [
+ "infer",
+ "rustix 1.1.6",
+ "tempfile",
+ "thiserror 2.0.21",
+ "witty-platform",
+]
+
+[[package]]
+name = "witty-protocol"
+version = "0.1.0"
+dependencies = [
+ "postcard",
+ "serde",
+ "thiserror 2.0.21",
+ "witty-core",
+]
+
+[[package]]
+name = "witty-pty"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "crossbeam-channel",
+ "parking_lot",
+ "portable-pty",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tracing",
+ "witty-core",
+ "witty-platform",
+ "witty-pty",
+ "witty-term",
+]
+
+[[package]]
+name = "witty-render"
+version = "0.1.0"
+dependencies = [
+ "bytemuck",
+ "cosmic-text",
+ "criterion",
+ "egui",
+ "egui-wgpu",
+ "tracing",
+ "witty-config",
+ "witty-protocol",
+]
+
+[[package]]
+name = "witty-server"
+version = "0.1.0"
+dependencies = [
+ "crossbeam-channel",
+ "parking_lot",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tracing",
+ "tracing-subscriber",
+ "witty-agents",
+ "witty-core",
+ "witty-persist",
+ "witty-platform",
+ "witty-protocol",
+ "witty-pty",
+ "witty-server",
+ "witty-term",
+]
+
+[[package]]
+name = "witty-server-app"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "crossbeam-channel",
+ "signal-hook",
+ "tempfile",
+ "tracing",
+ "tracing-subscriber",
+ "witty-agents",
+ "witty-config",
+ "witty-context",
+ "witty-core",
+ "witty-persist",
+ "witty-platform",
+ "witty-protocol",
+ "witty-pty",
+ "witty-server",
+ "witty-server-app",
+ "witty-term",
+]
+
+[[package]]
+name = "witty-term"
+version = "0.1.0"
+dependencies = [
+ "base64",
+ "criterion",
+ "crossbeam-channel",
+ "insta",
+ "parking_lot",
+ "thiserror 2.0.21",
+ "witty-core",
+ "witty-protocol",
+ "witty-vt",
+]
+
+[[package]]
+name = "witty-tray"
+version = "0.1.0"
+dependencies = [
+ "criterion",
+ "crossbeam-channel",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tracing",
+ "witty-config",
+ "witty-dbus",
+ "witty-platform",
+ "witty-protocol",
+]
+
+[[package]]
+name = "witty-tray-app"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "crossbeam-channel",
+ "png",
+ "tempfile",
+ "tracing",
+ "tracing-subscriber",
+ "witty-config",
+ "witty-dbus",
+ "witty-platform",
+ "witty-protocol",
+ "witty-tray",
+]
+
+[[package]]
+name = "witty-ui"
+version = "0.1.0"
+dependencies = [
+ "cosmic-text",
+ "criterion",
+ "crossbeam-channel",
+ "eframe",
+ "egui",
+ "egui-wgpu",
+ "egui_system_font_provider",
+ "insta",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tracing",
+ "tracing-subscriber",
+ "unicode-width",
+ "witty-config",
+ "witty-core",
+ "witty-platform",
+ "witty-preview",
+ "witty-protocol",
+ "witty-render",
+]
+
+[[package]]
+name = "witty-vt"
+version = "0.1.0"
+dependencies = [
+ "criterion",
+ "regex-automata",
+ "thiserror 2.0.21",
+ "unicode-width",
+]
 
 [[package]]
 name = "wl-clipboard-rs"

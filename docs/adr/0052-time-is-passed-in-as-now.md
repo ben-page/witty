@@ -5,7 +5,7 @@
 - Deciders: owner, Claude session
 
 ## Context
-The standards named a `Clock` port in `jetty-core` (§1.1's port list and §3's determinism bullet), and none existed:
+The standards named a `Clock` port in `witty-core` (§1.1's port list and §3's determinism bullet), and none existed:
 `git grep -nE "trait Clock" crates` finds nothing (#192). Core's state machines already took the moment as an
 argument. The router, though, read `Instant::now()` wherever it needed the time, so its tests waited on real time and
 flaked under load (#249). Two ways out: add the port and thread it through the server and every state machine, or
@@ -14,10 +14,10 @@ write down what the code does and make the router read the clock once per turn.
 ## Decision
 Time is passed in as `now`; the server reads the clock once per loop iteration.
 
-- **No `Clock` port.** `jetty-core` reads no clock. A function or state machine that needs the time takes it as an
+- **No `Clock` port.** `witty-core` reads no clock. A function or state machine that needs the time takes it as an
   argument: an `Instant`, a `Duration` from an epoch the caller holds, or `UnixSeconds` for wall-clock stamps.
 - **The router reads both clocks once per turn**, as its wait ends: `Moment::read`
-  (`crates/jetty-server/src/router/moment.rs`) returns the monotonic `Instant` (deadlines, the status clock) and the
+  (`crates/witty-server/src/router/moment.rs`) returns the monotonic `Instant` (deadlines, the status clock) and the
   wall clock as `UnixSeconds` (Recently closed stamps). Everything the turn calls takes its time from that `Moment`
   and reads no clock itself: the overflow warning's pacing in `PendingEvents::take`, and the time a terminal taken over
   parses its screen at (`AdoptSpec::now`), are passed in. A test chooses both clocks by building a `Moment`. Outside
@@ -28,28 +28,28 @@ Time is passed in as `now`; the server reads the clock once per loop iteration.
   (the epoch plus it), so one push gives every terminal the same time.
 - **A reading that stays, by what it is for:**
   - *A measurement.* The latency trace's stamps (`Router::key_clock`, the session's `queued` and `pushed` stamps) are
-    read only with `JETTY_LATENCY_TRACE=1` and are not times the server acts on. A turn's reading would add the wait
+    read only with `WITTY_LATENCY_TRACE=1` and are not times the server acts on. A turn's reading would add the wait
     before the turn to a key's measured latency, which is what the stamp must exclude.
   - *A blocking wait's own bound.* A wait that runs past the turn or the iteration that began it reads the clock for
     its deadline, since a reading made before it would not advance while it waits: the exit's waits
     (`router/exit.rs`), the old server's wait for its writers (`router/takeover/old.rs`) and the pause's bound
-    (`Gate::pause`, `jetty-pty`).
+    (`Gate::pause`, `witty-pty`).
   - *A read's deadline on a connection's own thread.* `SharedStream::read` (`client.rs`) compares a deadline with the
     clock, and only while the handshake runs (`listener/handshake.rs` sets it, then clears it): that thread has no
     loop iteration, and its deadline is armed from a reading made on it.
 - **An adapter thread that times its own work** (a PTY reader, the context host, the git runner, the config writer)
   reads the clock on that thread. Where a test must choose the time, the seam belongs to the adapter, not to core:
-  the PTY reader's `Source::now` (`crates/jetty-pty/src/feed.rs`) and `GitConfig::now`
-  (`crates/jetty-context/src/git.rs`).
-- **`jetty-platform`'s clock** (`crates/jetty-platform/src/unix/time.rs`, until 10499e23 `clock.rs`) is not a
+  the PTY reader's `Source::now` (`crates/witty-pty/src/feed.rs`) and `GitConfig::now`
+  (`crates/witty-context/src/git.rs`).
+- **`witty-platform`'s clock** (`crates/witty-platform/src/unix/time.rs`, until 10499e23 `clock.rs`) is not a
   `Clock` port. `monotonic_ns` reads `CLOCK_MONOTONIC` as plain nanoseconds, a value that `std::time::Instant` reads
   too but does not expose, so a stamp taken in the server and one taken in a client compare directly: it exists for
-  the latency trace's stamps (`crates/jetty-server/src/latency.rs`, `crates/jetty-ui/src/latency.rs`,
-  `tools/jetty-latency-probe`). `next_local_midnight` takes `now` as an argument and returns the next local midnight
+  the latency trace's stamps (`crates/witty-server/src/latency.rs`, `crates/witty-ui/src/latency.rs`,
+  `tools/witty-latency-probe`). `next_local_midnight` takes `now` as an argument and returns the next local midnight
   through the C library's time zone rules (the tray's daily timer).
 
 ## Alternatives considered
-- **A `Clock` trait in `jetty-core`, injected into the server.** Every state machine and the router would carry a
+- **A `Clock` trait in `witty-core`, injected into the server.** Every state machine and the router would carry a
   clock object to read when it chose, so a turn could still see several different times. Passing `now` gives tests
   the same control with no object to thread through, and one reading per turn means every timer and stamp in a turn
   agrees.

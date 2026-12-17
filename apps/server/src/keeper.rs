@@ -8,7 +8,7 @@
 //! is full, it joins a backlog behind everything sent before, so a `SIGKILL` while a backlog exists still loses what it
 //! holds (the newest terminal's `Register`, say). The backlog holds at most an eighth of the descriptor limit in
 //! messages, up to [`QUEUE_CAP`] (`cap`); past it the link ends, as after a failed send (#431). Two threads own the
-//! socket (ADR-0060): `jetty-keeper-link-write` sends the backlog, and `jetty-keeper-link-read` takes what the keeper
+//! socket (ADR-0060): `witty-keeper-link-write` sends the backlog, and `witty-keeper-link-read` takes what the keeper
 //! says: orphans, the terminals that ended while no server owned them (`Ended`) and the end of their list for
 //! [`KeeperLink::take_orphans`], an orphan's exit code for that orphan's `exit` receiver, the answers to `List` (any
 //! `HeldMore` parts, then the final `Held` that counts it answered, the one [`KeeperLink::finish`] waits for), and the
@@ -41,14 +41,14 @@ use std::time::{Duration, Instant};
 
 use anyhow::{Context, bail};
 use crossbeam_channel::{Receiver, RecvTimeoutError, Sender, bounded, unbounded};
-use jetty_core::TerminalId;
-use jetty_platform::{
+use witty_core::TerminalId;
+use witty_platform::{
     SeqStream, keeper_socket_in, open_file_limit, own_euid, send_with_fds, seq_connect_at,
     try_send_with_fds, wait_readable,
 };
-use jetty_protocol::handoff::TAKEOVER_PROTO;
-use jetty_protocol::keeper::{FromKeeper, KEEPER_MAX_PACKET, KEEPER_PROTO, Role, ToKeeper, encode};
-use jetty_server::{BUILD, KeeperEvents, Orphan, TakeIncomplete, TakenOrphans, TerminalKeeper};
+use witty_protocol::handoff::TAKEOVER_PROTO;
+use witty_protocol::keeper::{FromKeeper, KEEPER_MAX_PACKET, KEEPER_PROTO, Role, ToKeeper, encode};
+use witty_server::{BUILD, KeeperEvents, Orphan, TakeIncomplete, TakenOrphans, TerminalKeeper};
 
 /// How long the server waits for the keeper's `Welcome`.
 pub(crate) const HELLO_WAIT: Duration = Duration::from_secs(2);
@@ -390,7 +390,7 @@ impl KeeperLink {
         };
         let writer_loss = Arc::clone(&loss);
         thread::Builder::new()
-            .name("jetty-keeper-link-write".into())
+            .name("witty-keeper-link-write".into())
             .spawn(move || write_loop(&backlog, &queued, &writer_loss))?;
         let reader = Reader {
             stream,
@@ -405,7 +405,7 @@ impl KeeperLink {
             lists,
         };
         thread::Builder::new()
-            .name("jetty-keeper-link-read".into())
+            .name("witty-keeper-link-read".into())
             .spawn(move || reader.run())?;
         Ok(link)
     }
@@ -528,14 +528,14 @@ impl KeeperLink {
 
 impl TerminalKeeper for KeeperLink {
     fn register(&self, id: TerminalId, pid: u32, (master, pidfd): (OwnedFd, OwnedFd)) {
-        let terminal = jetty_protocol::TerminalId(id.get());
+        let terminal = witty_protocol::TerminalId(id.get());
         self.queue(ToKeeper::Register { terminal, pid }, vec![master, pidfd]);
         #[cfg(feature = "test-hooks")]
-        jetty_server_app::test_hooks::kill_after_register();
+        witty_server_app::test_hooks::kill_after_register();
     }
 
     fn close(&self, id: TerminalId) {
-        let terminal = jetty_protocol::TerminalId(id.get());
+        let terminal = witty_protocol::TerminalId(id.get());
         self.queue(ToKeeper::Close { terminal }, Vec::new());
     }
 
@@ -578,7 +578,7 @@ impl TerminalKeeper for KeeperLink {
 fn write_loop(backlog: &Backlog, queued: &Receiver<Out>, loss: &Loss) {
     for Out { msg, fds } in queued {
         #[cfg(feature = "test-hooks")]
-        jetty_server_app::test_hooks::park_if_killing();
+        witty_server_app::test_hooks::park_if_killing();
         let borrowed: Vec<BorrowedFd<'_>> = fds.iter().map(AsFd::as_fd).collect();
         if let Err(e) = send(&backlog.stream, &msg, &borrowed) {
             fail(&backlog.stream, loss, &msg, &e);

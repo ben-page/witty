@@ -2,7 +2,7 @@
 
 use std::collections::BTreeSet;
 
-use jetty_vt::{Key, KeyEvent, KeyKind, Modifiers, MouseButton, MouseEvent, MouseKind, NamedKey};
+use witty_vt::{Key, KeyEvent, KeyKind, Modifiers, MouseButton, MouseEvent, MouseKind, NamedKey};
 use serde::Deserialize;
 use toml::Value;
 

@@ -1,0 +1,31 @@
+[package]
+name = "witty-pty"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[features]
+# `testing::ScriptedSpawner`, scripted terminals for tests; dev-dependents enable it.
+testing = []
+
+[dependencies]
+witty-core.workspace = true
+witty-term.workspace = true
+witty-platform = { workspace = true, features = ["pty"] }
+portable-pty.workspace = true
+crossbeam-channel.workspace = true
+parking_lot.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+# This crate's own tests use the scripted terminals.
+witty-pty = { path = ".", features = ["testing"] }
+anyhow.workspace = true
+crossbeam-channel.workspace = true
+tempfile.workspace = true
+
+[lints]
+workspace = true

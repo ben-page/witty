@@ -11,9 +11,9 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use crossbeam_channel::{Receiver, RecvTimeoutError, unbounded};
-use jetty_persist::decode_layout;
-use jetty_platform::{Stream, connect_at, peer_pid};
-use jetty_protocol::{
+use witty_persist::decode_layout;
+use witty_platform::{Stream, connect_at, peer_pid};
+use witty_protocol::{
     AttachTo, ClientMsg, FrameReader, LayoutNode, PROTO_VERSION, ServerMsg, TermUpdate, TerminalId,
     WireText, WorkspaceView, write_client_msg,
 };
@@ -86,7 +86,7 @@ pub fn poll_within<T>(what: &str, within: Duration, mut find: impl FnMut() -> Op
 
 /// The server's log in the sandbox `tmp`. A server the keeper started writes it through its standard output.
 pub fn server_log(tmp: &Path) -> String {
-    std::fs::read_to_string(tmp.join("state").join("jetty").join("server.log")).unwrap_or_default()
+    std::fs::read_to_string(tmp.join("state").join("witty").join("server.log")).unwrap_or_default()
 }
 
 /// The exit code in the first line of the server log `log` that holds `event` and names `term`
@@ -102,7 +102,7 @@ pub fn logged_code(log: &str, event: &str, term: TerminalId) -> Option<String> {
 
 /// The terminals the saved layouts in the sandbox `tmp` name, in order; none before the first save.
 pub fn saved_terminals(tmp: &Path) -> Vec<TerminalId> {
-    let file = tmp.join("state").join("jetty").join("layouts.json");
+    let file = tmp.join("state").join("witty").join("layouts.json");
     let Ok(bytes) = std::fs::read(file) else {
         return Vec::new();
     };
@@ -131,7 +131,7 @@ pub struct Started {
     pub server: Stray,
 }
 
-/// Starts `jetty-server` in the sandbox `tmp`, its terminals running `/bin/sh`, with `JETTY_LOG` set to `log` if
+/// Starts `witty-server` in the sandbox `tmp`, its terminals running `/bin/sh`, with `WITTY_LOG` set to `log` if
 /// given (a server the keeper restarts gets the same environment), and connects to it.
 pub fn start(tmp: &Path, runtime: &Path, log: Option<&str>) -> (Started, Stream) {
     start_with(tmp, runtime, log, &[])
@@ -140,7 +140,7 @@ pub fn start(tmp: &Path, runtime: &Path, log: Option<&str>) -> (Started, Stream)
 /// Makes `/bin/sh` the shell of every terminal in the sandbox `tmp`: the user's login shell comes before `$SHELL`, so
 /// the setting names the shell outright.
 pub fn use_sh(tmp: &Path) {
-    let config = tmp.join("config").join("jetty");
+    let config = tmp.join("config").join("witty");
     std::fs::create_dir_all(&config).expect("config dir");
     std::fs::write(config.join("config.toml"), "shell = [\"/bin/sh\"]\n").expect("config.toml");
 }
@@ -155,15 +155,15 @@ pub fn start_with(
     use_sh(tmp);
     let mut cmd = server_command(tmp, runtime);
     if let Some(level) = log {
-        cmd.env("JETTY_LOG", level);
+        cmd.env("WITTY_LOG", level);
     }
     cmd.envs(env.iter().copied());
     let out = cmd
         .stderr(Stdio::piped())
         .output()
-        .expect("run jetty-server");
+        .expect("run witty-server");
     // The keeper first: a test that fails below still kills it.
-    let keeper = keeper_pid(tmp).and_then(|pid| Some((pid, Stray::open(pid, "jetty-keeper")?)));
+    let keeper = keeper_pid(tmp).and_then(|pid| Some((pid, Stray::open(pid, "witty-keeper")?)));
     assert!(
         out.status.success(),
         "exited with {}; stderr:\n{}{}",
@@ -173,10 +173,10 @@ pub fn start_with(
     );
     let (keeper_pid, keeper) = keeper.expect("the keeper runs");
     // The starter also succeeds with the server still starting.
-    let sock = runtime.join("jetty").join("server.sock");
+    let sock = runtime.join("witty").join("server.sock");
     let stream = poll("the server answers", || connect_at(&sock).ok());
     let server_pid = peer_pid(&stream).expect("the server's pid");
-    let server = Stray::open(server_pid, "jetty-server").expect("the server runs");
+    let server = Stray::open(server_pid, "witty-server").expect("the server runs");
     let started = Started {
         keeper_pid,
         keeper,
@@ -203,13 +203,13 @@ impl Started {
     /// [`REPLACED`]. Returns a connection to it.
     pub fn replacement(&mut self, tmp: &Path, runtime: &Path) -> Stream {
         let crashed = self.server_pid;
-        let sock = runtime.join("jetty").join("server.sock");
+        let sock = runtime.join("witty").join("server.sock");
         let (stream, pid) = poll_within("a new server answers", REPLACED, || {
             let stream = connect_at(&sock).ok()?;
             let pid = peer_pid(&stream).filter(|&pid| pid != crashed)?;
             Some((stream, pid))
         });
-        self.server = Stray::open(pid, "jetty-server").expect("the new server runs");
+        self.server = Stray::open(pid, "witty-server").expect("the new server runs");
         self.server_pid = pid;
         assert_eq!(
             try_parent_of(pid),

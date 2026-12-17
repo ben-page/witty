@@ -41,15 +41,15 @@ switching notifications back on is not news.
   launch.
 
 ## Consequences
-- The reload path: `jetty_config::watch` in `serve` (`apps/server/src/main.rs`); `forward_reloads` and `live_settings`
+- The reload path: `witty_config::watch` in `serve` (`apps/server/src/main.rs`); `forward_reloads` and `live_settings`
   (`apps/server/src/settings.rs`); `Router::apply_live` and `Router::apply_settings`
-  (`crates/jetty-server/src/router/live_settings.rs`), which `Router::new` also calls with the settings at start. A
+  (`crates/witty-server/src/router/live_settings.rs`), which `Router::new` also calls with the settings at start. A
   new `LiveSettings` field does not compile until `apply_settings` names it.
 - Tests: `live_settings_maps_every_field` and `a_bad_key_keeps_the_running_value` (`apps/server/src/settings.rs`);
-  `the_settings_given_at_start_are_applied_as_a_reload_is` (`crates/jetty-server/src/router/live_settings.rs`);
+  `the_settings_given_at_start_are_applied_as_a_reload_is` (`crates/witty-server/src/router/live_settings.rs`);
   `status_thresholds_follow_the_file`, `kitty_off_applies_to_new_terminals_only` and
-  `scrollback_and_shell_apply_to_new_terminals` (`crates/jetty-server/tests/live_settings.rs`); `tray_off_drops_the_icon`,
+  `scrollback_and_shell_apply_to_new_terminals` (`crates/witty-server/tests/live_settings.rs`); `tray_off_drops_the_icon`,
   `tray_on_starts_one_and_pushes_the_current_model`, `switching_notifications_on_shows_nothing_for_changes_made_while_off`
-  and `a_show_in_flight_at_switch_off_is_closed_and_the_next_one_stays` (`crates/jetty-tray/src/service/tests/switching.rs`).
+  and `a_show_in_flight_at_switch_off_is_closed_and_the_next_one_stays` (`crates/witty-tray/src/service/tests/switching.rs`).
 - A server whose watcher cannot start logs a warning and runs on the settings it started with.
 - Profiles stay resolved by the client (ADR-0016): the server never reads them.

@@ -1,4 +1,4 @@
-//! The reference engines fail exactly the conformance cases `known-failures.toml` lists. jetty-vt's
+//! The reference engines fail exactly the conformance cases `known-failures.toml` lists. witty-vt's
 //! known failures are `vt-diff`'s, which the gate keeps exact.
 
 use std::path::Path;

@@ -22,9 +22,9 @@ fonts found and mapped), later ones 60 µs; about 2 MB of private memory for the
 shared through the page cache.
 
 ## Decision
-- **egui's system font provider** finds the fonts for what the chrome's fonts lack. `jetty-ui` depends on
+- **egui's system font provider** finds the fonts for what the chrome's fonts lack. `witty-ui` depends on
   `egui_system_font_provider` directly; eframe's `system_font_fallback` is off, so eframe installs no unguarded one.
-- **It reaches egui only once its scan is done.** `SystemFonts` (`crates/jetty-ui/src/system_fonts.rs`) makes it on
+- **It reaches egui only once its scan is done.** `SystemFonts` (`crates/witty-ui/src/system_fonts.rs`) makes it on
   a background thread, asks it once there (which waits for the scan), and the window gives it to egui
   (`add_font_provider`) at the first frame after; the window checks without blocking. Until then a missing character
   draws as a box, and the frame after the provider arrives draws it again (egui rebuilds its fonts, and the layout
@@ -36,7 +36,7 @@ shared through the page cache.
 ## Alternatives considered
 - **eframe's `system_fonts` feature as is.** The same provider, unguarded: a CJK character in the first frames waits
   for the scan on the UI thread (about 190 ms), and a panicked scan thread closes the window.
-- **Jetty's own provider asking `fc-match` per missing script.** No new crates, but Linux only (Windows and macOS each
+- **Witty's own provider asking `fc-match` per missing script.** No new crates, but Linux only (Windows and macOS each
   need their own), a subprocess on the UI thread at the first lookup (about 50 ms), and either a copy of the font in
   every window's memory (17 MB for the font fontconfig picks on the owner's machine; one process per window,
   ADR-0014) or new `unsafe` mapping code and a direct `memmap2` dependency.

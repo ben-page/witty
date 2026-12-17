@@ -1,0 +1,24 @@
+[package]
+name = "witty-drainbench"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "Headless PTY drain benchmark: an in-process witty server plus a non-GUI client"
+
+[dependencies]
+witty-server.workspace = true
+witty-core.workspace = true
+witty-pty.workspace = true
+witty-persist.workspace = true
+witty-platform.workspace = true
+witty-protocol.workspace = true
+witty-server-app.workspace = true
+anyhow.workspace = true
+crossbeam-channel.workspace = true
+tempfile.workspace = true
+thiserror.workspace = true
+
+[lints]
+workspace = true

@@ -47,7 +47,7 @@ Read when: writing, executing, amending or retiring a spec or plan.
      a "not now" or a "not in v1" list is one issue per item that still has merit.
   5. **Deferred work proper:** unbuilt features, follow-ups, owner checks still pending, gates not run.
 - **Before the retiring commit lands, bring the owner every boundary the author set without a ruling, once, each with
-  what Jetty does, what xterm and modern terminals do, where each choice fails, and the recommended solution and its
+  what Witty does, what xterm and modern terminals do, where each choice fails, and the recommended solution and its
   cost.** Why: an unbuilt design is not an argument, and xterm is a reference, not a ruling.
 - **Put a claim's limit in the same sentence as the claim, never only in an issue.** Why: the sentence survives and
   the caveat doesn't, and an open question becomes false assurance.

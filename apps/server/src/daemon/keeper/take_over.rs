@@ -1,4 +1,4 @@
-//! The upgrade's starter (`jetty-server --take-over`): asks the keeper to start this build as an upgrade's newer
+//! The upgrade's starter (`witty-server --take-over`): asks the keeper to start this build as an upgrade's newer
 //! server and waits, bounded, for the keeper to say how the upgrade ended ([`TookOver`]).
 
 use std::os::unix::ffi::OsStringExt;
@@ -6,8 +6,8 @@ use std::path::Path;
 use std::time::{Duration, Instant};
 
 use anyhow::Context;
-use jetty_platform::launch;
-use jetty_protocol::keeper::{FromKeeper, KEEPER_MAX_PACKET};
+use witty_platform::launch;
+use witty_protocol::keeper::{FromKeeper, KEEPER_MAX_PACKET};
 
 use super::{Waited, ensure_keeper, os_bytes, own_env, recv_by, send, start_request};
 use crate::daemon::{ServerExit, take_over_args};
@@ -20,7 +20,7 @@ pub(crate) const EXIT_BUSY: u8 = launch::TAKE_OVER_BUSY;
 /// that never answers.
 const TAKE_OVER_WAIT: Duration = Duration::from_secs(60);
 
-/// How an upgrade a starter asked for ended (`jetty-server --take-over`).
+/// How an upgrade a starter asked for ended (`witty-server --take-over`).
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum TookOver {
     /// The newer build's server took over; the keeper's line saying so.

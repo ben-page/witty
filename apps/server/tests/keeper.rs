@@ -1,4 +1,4 @@
-//! A server started the usual way (no `--foreground`) runs as the keeper's child (ADR-0037, #372): `jetty-server`
+//! A server started the usual way (no `--foreground`) runs as the keeper's child (ADR-0037, #372): `witty-server`
 //! asks the keeper to start it, starting the keeper first when none runs. That server registers each terminal with
 //! the keeper, and ending a terminal closes the keeper's copy, so its program gets its hangup. A server killed with
 //! `SIGKILL` is restarted by the keeper at once, and the new server takes the terminals over: their programs keep
@@ -16,9 +16,9 @@ use std::path::Path;
 use std::process::{Child, Stdio};
 use std::time::{Duration, Instant};
 
-use jetty_platform::{Stream, connect_at, peer_pid};
-use jetty_protocol::CrashProtectionOffView::{self, KeeperLost, NoKeeper};
-use jetty_protocol::{ClientMsg, ServerMsg};
+use witty_platform::{Stream, connect_at, peer_pid};
+use witty_protocol::CrashProtectionOffView::{self, KeeperLost, NoKeeper};
+use witty_protocol::{ClientMsg, ServerMsg};
 use support::keeper::*;
 use support::{
     Stray, held, keeper_log, keeper_pid, require_keeper, runtime_dir, server_command,
@@ -33,7 +33,7 @@ fn the_server_is_the_keepers_child() {
     let out = server_command(tmp.path(), &runtime)
         .stderr(Stdio::piped())
         .output()
-        .expect("run jetty-server");
+        .expect("run witty-server");
     let said = String::from_utf8_lossy(&out.stderr);
     assert!(
         out.status.success(),
@@ -42,11 +42,11 @@ fn the_server_is_the_keepers_child() {
         keeper_log(tmp.path())
     );
 
-    let sock = runtime.join("jetty").join("server.sock");
+    let sock = runtime.join("witty").join("server.sock");
     let stream = connect_at(&sock).expect("the server answers");
     let server_pid = peer_pid(&stream).expect("the server's pid");
     drop(stream);
-    let server = Stray::open(server_pid, "jetty-server").expect("the server runs");
+    let server = Stray::open(server_pid, "witty-server").expect("the server runs");
     assert!(
         cmdline(server_pid).contains("--foreground --keeper"),
         "a server the keeper started does not register with it: {}",
@@ -58,7 +58,7 @@ fn the_server_is_the_keepers_child() {
         cmdline(server_pid)
     );
     let keeper_pid = keeper_pid(tmp.path());
-    let keeper = keeper_pid.and_then(|pid| Stray::open(pid, "jetty-keeper"));
+    let keeper = keeper_pid.and_then(|pid| Stray::open(pid, "witty-keeper"));
     assert_eq!(
         Some(parent_of(server_pid)),
         keeper_pid,
@@ -66,7 +66,7 @@ fn the_server_is_the_keepers_child() {
         keeper_log(tmp.path())
     );
 
-    // Neither pins the folder `jetty-server` was started in (this test's) for its whole life.
+    // Neither pins the folder `witty-server` was started in (this test's) for its whole life.
     for (pid, what) in [(server_pid, "server")]
         .into_iter()
         .chain(keeper_pid.map(|p| (p, "keeper")))
@@ -87,7 +87,7 @@ fn the_server_is_the_keepers_child() {
         keeper_log(tmp.path())
     );
     assert!(
-        !runtime.join("jetty").join("keeper.sock").exists(),
+        !runtime.join("witty").join("keeper.sock").exists(),
         "keeper.sock is left"
     );
 }
@@ -102,7 +102,7 @@ impl Drop for ChildGuard {
     }
 }
 
-/// A server started by a `jetty-server` that found no keeper.
+/// A server started by a `witty-server` that found no keeper.
 struct Unkept {
     server: Stray,
     pid: u32,
@@ -110,31 +110,31 @@ struct Unkept {
     said: String,
 }
 
-/// Runs a copy of `jetty-server` in the sandbox `tmp`, alone in its folder and with nothing else on `PATH`, so it finds
+/// Runs a copy of `witty-server` in the sandbox `tmp`, alone in its folder and with nothing else on `PATH`, so it finds
 /// no keeper to start, and connects to the server it started.
 fn start_without_a_keeper(tmp: &Path, runtime: &Path) -> (Unkept, Stream) {
     let bin = tmp.join("bin");
     std::fs::create_dir(&bin).expect("bin dir");
-    let exe = bin.join("jetty-server");
-    std::fs::copy(env!("CARGO_BIN_EXE_jetty-server"), &exe).expect("copy jetty-server");
+    let exe = bin.join("witty-server");
+    std::fs::copy(env!("CARGO_BIN_EXE_witty-server"), &exe).expect("copy witty-server");
     use_sh(tmp);
     // A child another test forked during the copy holds the copy open for writing until it execs.
-    let out = poll("the copied jetty-server runs", || {
+    let out = poll("the copied witty-server runs", || {
         let mut cmd = server_command_at(&exe, tmp, runtime);
         match cmd.env("PATH", &bin).stderr(Stdio::piped()).output() {
             Err(e) if e.kind() == ErrorKind::ExecutableFileBusy => None,
-            out => Some(out.expect("run the copied jetty-server")),
+            out => Some(out.expect("run the copied witty-server")),
         }
     });
     let said = String::from_utf8_lossy(&out.stderr).into_owned();
 
     // Found before any assertion, so a failing test still ends it. The starter also succeeds with the server still
     // starting, so that one is waited for.
-    let sock = runtime.join("jetty").join("server.sock");
+    let sock = runtime.join("witty").join("server.sock");
     let answering = || {
         let stream = connect_at(&sock).ok()?;
         let pid = peer_pid(&stream)?;
-        Some((Stray::open(pid, "jetty-server")?, pid, stream))
+        Some((Stray::open(pid, "witty-server")?, pid, stream))
     };
     let server = if out.status.success() {
         Some(poll("the server answers", answering))
@@ -195,7 +195,7 @@ fn a_missing_keeper_falls_back_to_a_plain_start() {
     );
     assert_eq!(said.lines().count(), 1, "one warning line; stderr:\n{said}");
     assert!(
-        said.contains("jetty-keeper") && said.contains("without the keeper"),
+        said.contains("witty-keeper") && said.contains("without the keeper"),
         "the warning names the cause; stderr:\n{said}"
     );
     assert!(keeper_pid(tmp.path()).is_none(), "a keeper started");
@@ -211,7 +211,7 @@ fn a_start_without_a_keeper_tells_its_first_window() {
 
     let mut first = Window::attach(stream);
     assert_eq!(told(&mut first), (vec![NoKeeper], Some(NoKeeper)));
-    let sock = runtime.join("jetty").join("server.sock");
+    let sock = runtime.join("witty").join("server.sock");
     let mut second = Window::attach(connect_at(&sock).expect("the server answers"));
     assert_eq!(told(&mut second), (vec![], Some(NoKeeper)));
 
@@ -223,7 +223,7 @@ fn a_start_without_a_keeper_tells_its_first_window() {
             )
     });
     assert!(
-        why.is_some_and(|l| l.contains("jetty-keeper")),
+        why.is_some_and(|l| l.contains("witty-keeper")),
         "server.log does not say why; server.log:\n{log}"
     );
     assert!(started.server.stop(LIVENESS), "the server kept running");
@@ -246,10 +246,10 @@ fn only_a_server_that_should_have_a_keeper_says_it_has_none() {
             .stderr(Stdio::null())
             .spawn()
             .map(ChildGuard)
-            .expect("spawn jetty-server");
-        let sock = runtime.join("jetty").join("server.sock");
+            .expect("spawn witty-server");
+        let sock = runtime.join("witty").join("server.sock");
         let stream = poll("the server answers", || connect_at(&sock).ok());
-        let server = Stray::open(child.0.id(), "jetty-server").expect("the server runs");
+        let server = Stray::open(child.0.id(), "witty-server").expect("the server runs");
 
         let mut window = Window::attach(stream);
         assert_eq!(
@@ -261,7 +261,7 @@ fn only_a_server_that_should_have_a_keeper_says_it_has_none() {
     }
 }
 
-/// Restarting Jetty after its keeper died gives it a keeper again, as the notice says (#442).
+/// Restarting Witty after its keeper died gives it a keeper again, as the notice says (#442).
 #[test]
 fn a_restart_after_the_keeper_died_turns_protection_back_on() {
     require_keeper();
@@ -307,20 +307,20 @@ fn a_large_environment_still_starts_through_the_keeper() {
     let runtime = runtime_dir(tmp.path(), "run");
     let big = "x".repeat(70 * 1024);
     let out = server_command(tmp.path(), &runtime)
-        .env("JETTY_TEST_BIG", &big)
+        .env("WITTY_TEST_BIG", &big)
         .stderr(Stdio::piped())
         .output()
-        .expect("run jetty-server");
+        .expect("run witty-server");
     let said = String::from_utf8_lossy(&out.stderr);
 
     // Both found before any assertion, so a failing test still ends them.
     let keeper =
-        keeper_pid(tmp.path()).and_then(|pid| Some((pid, Stray::open(pid, "jetty-keeper")?)));
-    let sock = runtime.join("jetty").join("server.sock");
+        keeper_pid(tmp.path()).and_then(|pid| Some((pid, Stray::open(pid, "witty-keeper")?)));
+    let sock = runtime.join("witty").join("server.sock");
     let server = connect_at(&sock)
         .ok()
         .and_then(|s| peer_pid(&s))
-        .and_then(|pid| Some((pid, Stray::open(pid, "jetty-server")?)));
+        .and_then(|pid| Some((pid, Stray::open(pid, "witty-server")?)));
     assert!(
         out.status.success(),
         "exited with {}; stderr:\n{said}",
@@ -341,7 +341,7 @@ fn a_large_environment_still_starts_through_the_keeper() {
         cmdline(server_pid)
     );
     let environ = std::fs::read(format!("/proc/{server_pid}/environ")).expect("read environ");
-    let want = format!("JETTY_TEST_BIG={big}");
+    let want = format!("WITTY_TEST_BIG={big}");
     assert!(
         environ.split(|&b| b == 0).any(|var| var == want.as_bytes()),
         "the server's environment lacks the large variable"

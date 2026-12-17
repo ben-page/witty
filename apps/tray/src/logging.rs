@@ -1,7 +1,7 @@
-//! Logging: the `JETTY_LOG` level, to stderr.
+//! Logging: the `WITTY_LOG` level, to stderr.
 
 pub(crate) fn init_tracing() {
-    let level = std::env::var("JETTY_LOG")
+    let level = std::env::var("WITTY_LOG")
         .ok()
         .and_then(|v| v.parse::<tracing::Level>().ok())
         .unwrap_or(tracing::Level::WARN);

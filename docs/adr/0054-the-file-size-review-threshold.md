@@ -36,15 +36,15 @@ git ls-files -- crates apps tools | grep -E '\.rs$' | grep -vE '(^|/)(tests|benc
   | awk '{n++} $1>400{a++} $1>800{b++} $1>1000{c++} END{print "files", n, "over 400", a, "over 800", b, "over 1000", c}'
 ```
 
-The 17 files over 1,000 lines at df77ddfb: `crates/jetty-render/src/grid.rs` (1778),
-`crates/jetty-core/src/lifecycle.rs` (1647), `crates/jetty-ui/src/input_router.rs` (1543),
-`crates/jetty-context/src/host.rs` (1493), `crates/jetty-ui/src/layering.rs` (1471, a test-only module),
-`crates/jetty-ui/src/app/raise.rs` (1450), `crates/jetty-ui/src/select_mode.rs` (1441),
-`crates/jetty-server/src/session.rs` (1355), `crates/jetty-ui/src/app.rs` (1306),
-`tools/jetty-latency-probe/src/measure.rs` (1202), `crates/jetty-ui/src/app/keys.rs` (1181),
-`crates/jetty-tray/src/policy.rs` (1126), `crates/jetty-render/src/atlas.rs` (1058), `crates/jetty-ui/src/search.rs`
-(1032), `crates/jetty-server/src/router/panics.rs` (1027), `crates/jetty-ui/src/app/test_support.rs` (1008, a
-test-only module) and `crates/jetty-agents/src/claude/monitor.rs` (1002).
+The 17 files over 1,000 lines at df77ddfb: `crates/witty-render/src/grid.rs` (1778),
+`crates/witty-core/src/lifecycle.rs` (1647), `crates/witty-ui/src/input_router.rs` (1543),
+`crates/witty-context/src/host.rs` (1493), `crates/witty-ui/src/layering.rs` (1471, a test-only module),
+`crates/witty-ui/src/app/raise.rs` (1450), `crates/witty-ui/src/select_mode.rs` (1441),
+`crates/witty-server/src/session.rs` (1355), `crates/witty-ui/src/app.rs` (1306),
+`tools/witty-latency-probe/src/measure.rs` (1202), `crates/witty-ui/src/app/keys.rs` (1181),
+`crates/witty-tray/src/policy.rs` (1126), `crates/witty-render/src/atlas.rs` (1058), `crates/witty-ui/src/search.rs`
+(1032), `crates/witty-server/src/router/panics.rs` (1027), `crates/witty-ui/src/app/test_support.rs` (1008, a
+test-only module) and `crates/witty-agents/src/claude/monitor.rs` (1002).
 
 ## Decision
 Proposed; §1.3 is unchanged until the owner accepts one of these.
@@ -55,7 +55,7 @@ Proposed; §1.3 is unchanged until the owner accepts one of these.
 2. **Raise it**, for example to ~800 lines.
 3. **Add a ceiling** (for example 1,000 lines, by the whole-file command above) above which a file needs an open issue
    naming its split. One issue may name the splits of several files. The ceiling counts every file that command
-   lists, test-only modules included (`crates/jetty-ui/src/layering.rs`, `crates/jetty-ui/src/app/test_support.rs`):
+   lists, test-only modules included (`crates/witty-ui/src/layering.rs`, `crates/witty-ui/src/app/test_support.rs`):
    a test module that large is split like code (§3). Exempting test-only modules would need a third filter, by
    reading each file's `#[cfg(test)]` declaration, and leaves 15 files over today.
 

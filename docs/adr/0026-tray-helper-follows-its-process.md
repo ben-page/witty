@@ -5,9 +5,9 @@
 - Deciders: owner, Claude session
 
 ## Context
-ADR-0021 had the server start `jetty-tray` once, when the first window with a workspace attaches, and start it
+ADR-0021 had the server start `witty-tray` once, when the first window with a workspace attaches, and start it
 again only when a connected helper disconnected without saying goodbye. Two ends were never noticed: a helper that
-failed before it connected (a crash at start, a failed attach), and a launch that failed (no `jetty-tray` beside the
+failed before it connected (a crash at start, a failed attach), and a launch that failed (no `witty-tray` beside the
 server, as after installing only the client and the server). Either left the server with no tray and no
 notifications until it restarted, and the helper's stderr went nowhere, so the log said nothing about why.
 

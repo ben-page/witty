@@ -2,9 +2,9 @@
 
 use std::io;
 
-use jetty_platform::launch::{self, LaunchTarget};
-use jetty_protocol::OverviewRequest;
-use jetty_ui::{WindowLaunch, WindowTarget};
+use witty_platform::launch::{self, LaunchTarget};
+use witty_protocol::OverviewRequest;
+use witty_ui::{WindowLaunch, WindowTarget};
 
 /// `target` as the client's command line says it; `None` for an id 0, which no server issues and the parser
 /// refuses.
@@ -31,7 +31,7 @@ fn launch_target(target: &WindowTarget) -> Option<LaunchTarget> {
 }
 
 /// Opens a window on `launch`'s target as a new client process: this executable (or, once an upgrade replaced its
-/// file, the `jetty` beside it; [`launch::own_binary`]) with the target's arguments and the activation token, if
+/// file, the `witty` beside it; [`launch::own_binary`]) with the target's arguments and the activation token, if
 /// one arrived. A detached thread waits for the child, so it never lingers as a zombie. It blocks (a stat and a
 /// fork/exec): the window calls it on its link worker, or on the exiting thread on exit (ADR-0053).
 pub(crate) fn open_window(launch: &WindowLaunch) -> io::Result<()> {
@@ -40,7 +40,7 @@ pub(crate) fn open_window(launch: &WindowLaunch) -> io::Result<()> {
     let exe = launch::own_binary(launch::CLIENT_PROGRAM);
     launch::spawn_reaped(
         launch::command(&exe, &target, launch.activation_token.as_ref()),
-        "jetty-window-wait",
+        "witty-window-wait",
     )
 }
 

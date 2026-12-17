@@ -1,6 +1,6 @@
-//! `vt-diff conformance | uncovered | bench | mem | fingerprint | fuzz [SEED [N]]`, all on jetty-vt
+//! `vt-diff conformance | uncovered | bench | mem | fingerprint | fuzz [SEED [N]]`, all on witty-vt
 //!
-//! - `conformance`        runs the conformance corpus on jetty-vt
+//! - `conformance`        runs the conformance corpus on witty-vt
 //! - `uncovered`          v1 inventory rows no case covers, one per line
 //! - `bench`              parse throughput on the bench payloads
 //! - `mem`                RSS after 200,000 lines into 10,000 lines of scrollback at 103x28
@@ -16,7 +16,7 @@ use std::path::Path;
 use anyhow::Result;
 use vt_diff::Command;
 use vt_diff::conformance::EngineUnderTest;
-use vt_diff::engine::JettyVtUnderTest;
+use vt_diff::engine::WittyVtUnderTest;
 use vt_diff::measure;
 
 fn main() -> Result<()> {
@@ -31,11 +31,11 @@ fn main() -> Result<()> {
         Command::Bench => bench(),
         Command::Fuzz { seed, n } => return fuzz(seed, n),
         Command::Mem => {
-            let report = measure::mem(&JettyVtUnderTest)?;
-            println!("{}", measure::format_mem_line("jetty-vt", &report));
+            let report = measure::mem(&WittyVtUnderTest)?;
+            println!("{}", measure::format_mem_line("witty-vt", &report));
         }
         Command::Fingerprint => {
-            for (name, hash) in measure::fingerprints(&JettyVtUnderTest) {
+            for (name, hash) in measure::fingerprints(&WittyVtUnderTest) {
                 println!("{name} {hash:016x}");
             }
         }
@@ -44,16 +44,16 @@ fn main() -> Result<()> {
 }
 
 fn bench() {
-    println!("case                  jetty-vt MiB/s");
-    for row in measure::bench(&[Box::new(JettyVtUnderTest)]) {
-        println!("{:<22}{:>14.1}", row.name, row.rate("jetty-vt"));
+    println!("case                  witty-vt MiB/s");
+    for row in measure::bench(&[Box::new(WittyVtUnderTest)]) {
+        println!("{:<22}{:>14.1}", row.name, row.rate("witty-vt"));
     }
 }
 
 fn conformance() -> Result<()> {
     let corpus = Path::new(vt_diff::CORPUS_DIR);
     let cases = vt_diff::spec::load_dir(corpus)?;
-    let engines: [Box<dyn EngineUnderTest>; 1] = [Box::new(JettyVtUnderTest)];
+    let engines: [Box<dyn EngineUnderTest>; 1] = [Box::new(WittyVtUnderTest)];
     let results = vt_diff::conformance::run(&cases, &engines);
     for r in &results {
         if r.failures.is_empty() {
@@ -67,8 +67,8 @@ fn conformance() -> Result<()> {
             }
         }
     }
-    let passing = results.iter().filter(|r| r.passes("jetty-vt")).count();
-    println!("cases: {}, passing on jetty-vt: {passing}", results.len());
+    let passing = results.iter().filter(|r| r.passes("witty-vt")).count();
+    println!("cases: {}, passing on witty-vt: {passing}", results.len());
     let names: Vec<&str> = engines.iter().map(|e| e.name()).collect();
     let problems = vt_diff::conformance::problems_in(corpus, &results, &names)?;
     for p in &problems {
@@ -85,7 +85,7 @@ fn fuzz(seed: u64, n: usize) -> Result<()> {
     // The shrink runs the engine many times on streams that panic: the default hook would print each one. This is the
     // whole process, so no other thread loses its message.
     std::panic::set_hook(Box::new(|_| {}));
-    let report = vt_diff::fuzz::fuzz(&JettyVtUnderTest, seed, n);
+    let report = vt_diff::fuzz::fuzz(&WittyVtUnderTest, seed, n);
     for f in &report.findings {
         println!(
             "FINDING  {} seed {}  {}: {}",

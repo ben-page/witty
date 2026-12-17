@@ -215,7 +215,7 @@ t_ctrl_c_during_the_load_wait_stops_with_130() {
 t_summary_headlines() {
   local idle_rss='client RSS < 100,000,000 B; server RSS < 10,000,000 B, plus scrollback)$'
   setup q; gate
-  row slice | grep -q 'lowest alacritty/jetty 0.81 (unicode)' && row slice | grep -q '(every case >= 0.80)$' \
+  row slice | grep -q 'lowest alacritty/witty 0.81 (unicode)' && row slice | grep -q '(every case >= 0.80)$' \
     && row latency | grep -q 'A 7.9 ms, B 11.1 ms, Δp50 +3.2 ms (Δp50 <= one frame at 120 Hz)$' \
     && row idle | grep -qF '(idle CPU <= 0.20 % (server + client + tray); ' && row idle | grep -q "$idle_rss" \
     && [ "$(grep -c '^  PASS ' <<<"$OUT_TXT")" = 4 ] && grep -q '^  PASS client RSS: ' <<<"$OUT_TXT" \
@@ -234,7 +234,7 @@ t_slice_failures_listed_under_row() {
   setup s; SLICE_FAILING=1 gate
   [ $rc -eq 1 ] && row slice | grep -q '^slice FAIL ' \
     && grep -q '^  unicode .* 0.70 (medians) FAIL$' <<<"$OUT_TXT" \
-    && grep -q '^  dense_cells  *FAIL (no samples: alacritty=0 jetty=3)$' <<<"$OUT_TXT" \
+    && grep -q '^  dense_cells  *FAIL (no samples: alacritty=0 witty=3)$' <<<"$OUT_TXT" \
     && grep -q '^  FAIL: 2 case(s) below 0.80: unicode, dense_cells$' <<<"$OUT_TXT" \
     && ! grep -q '^  scrolling ' <<<"$OUT_TXT" \
     && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "rc=$rc out=$OUT_TXT"

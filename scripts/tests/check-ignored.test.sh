@@ -11,10 +11,10 @@ SYS_PATH="/usr/local/bin:/usr/bin:/bin"
 ok()  { PASS=$((PASS+1)); echo "PASS $1"; }
 bad() { FAIL=$((FAIL+1)); FAILED+=("$1"); echo "FAIL $1: $2"; }
 # Points D at a fresh sandbox: $D/bin holds the stand-ins, $D/cargo.log one line per cargo call. The stand-in cargo
-# prints $D/render.out for a call naming jetty-render, $D/ui.out for one naming jetty-ui (5 passed unless a test
-# writes it), $D/dbus.out for one naming jetty-dbus, $D/platform.out for one naming jetty-platform (3 passed unless a
+# prints $D/render.out for a call naming witty-render, $D/ui.out for one naming witty-ui (5 passed unless a test
+# writes it), $D/dbus.out for one naming witty-dbus, $D/platform.out for one naming witty-platform (3 passed unless a
 # test writes it), $D/keys.out for one naming x11_keys (1 passed unless a test writes it) and $D/x11.out for any other
-# naming jetty-client-app (the x11 and wayland sets; 2 passed unless a test writes it), then exits with $CARGO_RC
+# naming witty-client-app (the x11 and wayland sets; 2 passed unless a test writes it), then exits with $CARGO_RC
 # (default 0), or with $BUILD_RC (default 0) for a `cargo build`.
 # $D/bin/dbus-daemon is a stand-in too; $D/nodbus is a PATH with every tool but dbus-daemon.
 sandbox() {
@@ -23,12 +23,12 @@ sandbox() {
 #!/bin/sh
 echo "\$*" >>"$D/cargo.log"
 case "\$*" in
-  *jetty-render*) cat "$D/render.out" ;;
-  *jetty-ui*) cat "$D/ui.out" ;;
-  *jetty-dbus*) cat "$D/dbus.out" ;;
-  *jetty-platform*) cat "$D/platform.out" ;;
+  *witty-render*) cat "$D/render.out" ;;
+  *witty-ui*) cat "$D/ui.out" ;;
+  *witty-dbus*) cat "$D/dbus.out" ;;
+  *witty-platform*) cat "$D/platform.out" ;;
   *x11_keys*) cat "$D/keys.out" ;;
-  *jetty-client-app*) cat "$D/x11.out" ;;
+  *witty-client-app*) cat "$D/x11.out" ;;
   build\ *) exit \${BUILD_RC:-0} ;;
 esac
 exit \${CARGO_RC:-0}
@@ -76,21 +76,21 @@ t_cargo_exit_code_fails_a_set_that_counts_green() {
 t_one_command_of_a_set_running_no_tests_fails_it() {
   sandbox j; result ok 5 0 0 >"$D/render.out"; result ok 0 0 0 >"$D/ui.out"
   out="$(run gpu)"; rc=$?
-  [ $rc -ne 0 ] && grep -q '^gpu: Passed: 5, Failed: 0' <<<"$out" && grep -q 'jetty-ui.*ran no tests' <<<"$out" \
+  [ $rc -ne 0 ] && grep -q '^gpu: Passed: 5, Failed: 0' <<<"$out" && grep -q 'witty-ui.*ran no tests' <<<"$out" \
     && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "rc=$rc out=$out"
 }
 t_the_sets_run_locked_with_the_headers_flags() {
   sandbox f; result ok 5 0 0 >"$D/render.out"; result ok 7 0 0 >"$D/dbus.out"
   out="$(run)"; rc=$?
-  want="test --locked -p jetty-render --test gpu_smoke -- --ignored
-test --locked -p jetty-ui --lib -- --ignored gpu_tests
-test --locked -p jetty-dbus --test real_daemon -- --ignored --test-threads=1
-build --locked -p jetty-server-app -p jetty-keeper-app
-test --locked -p jetty-platform --features wayland,x11 --lib -- --ignored x11
-test --locked -p jetty-client-app --test x11_raise -- --ignored
-test --locked -p jetty-client-app --test x11_keys -- --ignored
-build --locked -p jetty-server-app -p jetty-keeper-app
-test --locked -p jetty-client-app --test wayland_raise -- --ignored"
+  want="test --locked -p witty-render --test gpu_smoke -- --ignored
+test --locked -p witty-ui --lib -- --ignored gpu_tests
+test --locked -p witty-dbus --test real_daemon -- --ignored --test-threads=1
+build --locked -p witty-server-app -p witty-keeper-app
+test --locked -p witty-platform --features wayland,x11 --lib -- --ignored x11
+test --locked -p witty-client-app --test x11_raise -- --ignored
+test --locked -p witty-client-app --test x11_keys -- --ignored
+build --locked -p witty-server-app -p witty-keeper-app
+test --locked -p witty-client-app --test wayland_raise -- --ignored"
   [ $rc -eq 0 ] && [ "$(cat "$D/cargo.log")" = "$want" ] && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "rc=$rc log=$(cat "$D/cargo.log") out=$out"
 }
 t_missing_dbus_daemon_is_refused() {
@@ -107,10 +107,10 @@ t_gpu_alone_does_not_need_dbus_daemon() {
 t_x11_alone_builds_the_desks_binaries_then_runs_its_tests() {
   sandbox k
   out="$(run x11)"; rc=$?
-  want="build --locked -p jetty-server-app -p jetty-keeper-app
-test --locked -p jetty-platform --features wayland,x11 --lib -- --ignored x11
-test --locked -p jetty-client-app --test x11_raise -- --ignored
-test --locked -p jetty-client-app --test x11_keys -- --ignored"
+  want="build --locked -p witty-server-app -p witty-keeper-app
+test --locked -p witty-platform --features wayland,x11 --lib -- --ignored x11
+test --locked -p witty-client-app --test x11_raise -- --ignored
+test --locked -p witty-client-app --test x11_keys -- --ignored"
   [ $rc -eq 0 ] && grep -q '^x11: Passed: 6, Failed: 0' <<<"$out" && ! grep -q '^gpu:\|^dbus:' <<<"$out" \
     && [ "$(cat "$D/cargo.log")" = "$want" ] && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "rc=$rc out=$out"
 }
@@ -123,7 +123,7 @@ t_a_failed_build_fails_the_x11_set() {
 t_the_x11_set_fails_when_the_platform_set_runs_no_tests() {
   sandbox o; result ok 0 0 0 >"$D/platform.out"
   out="$(run x11)"; rc=$?
-  [ $rc -eq 1 ] && grep -q 'x11: `cargo test .*jetty-platform.*` ran no tests' <<<"$out" \
+  [ $rc -eq 1 ] && grep -q 'x11: `cargo test .*witty-platform.*` ran no tests' <<<"$out" \
     && grep -q '^x11: Passed: 3, Failed: 0' <<<"$out" && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "rc=$rc out=$out"
 }
 t_the_x11_set_fails_when_the_keypad_test_runs_no_tests() {
@@ -135,8 +135,8 @@ t_the_x11_set_fails_when_the_keypad_test_runs_no_tests() {
 t_wayland_alone_builds_the_desks_binaries_then_runs_its_test() {
   sandbox m
   out="$(run wayland)"; rc=$?
-  want="build --locked -p jetty-server-app -p jetty-keeper-app
-test --locked -p jetty-client-app --test wayland_raise -- --ignored"
+  want="build --locked -p witty-server-app -p witty-keeper-app
+test --locked -p witty-client-app --test wayland_raise -- --ignored"
   [ $rc -eq 0 ] && grep -q '^wayland: Passed: 2, Failed: 0' <<<"$out" && ! grep -q '^gpu:\|^dbus:\|^x11:' <<<"$out" \
     && [ "$(cat "$D/cargo.log")" = "$want" ] && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "rc=$rc out=$out"
 }

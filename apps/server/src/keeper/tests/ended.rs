@@ -6,8 +6,8 @@ use std::sync::Arc;
 use std::thread;
 use std::time::Instant;
 
-use jetty_protocol::keeper::FromKeeper;
-use jetty_server::EndedOrphan;
+use witty_protocol::keeper::FromKeeper;
+use witty_server::EndedOrphan;
 
 use super::*;
 

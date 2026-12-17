@@ -1,0 +1,231 @@
+//! The scrollbar in the window: which pane's lane is under the pointer, a
+//! press on it (drag the thumb or page the track), following a thumb drag,
+//! and drawing each pane's bar with its fade. The model is `crate::scrollbar`.
+//! `draw_order_tests` pins the bars' order against the scratch terminal.
+
+use std::time::Duration;
+
+use egui::{CornerRadius, Pos2, Rect, Ui, pos2};
+use witty_protocol::{ClientMsg, TerminalId};
+
+use super::ClientApp;
+use super::panes::pane_lane;
+use crate::mirror::PaneRect;
+use crate::pointer::ScrollDrag;
+use crate::scrollbar::{
+    Scrollback, THUMB_W, TRACK_ALPHA, lane_hit, near_edge, page_delta, shows, target_offset, thumb,
+};
+use crate::term_view::TermView;
+
+/// What `v`'s bar shows.
+fn scrollback(v: &TermView) -> Scrollback {
+    Scrollback {
+        rows: v.grid.rows(),
+        history: v.history,
+        offset: v.viewport_offset,
+    }
+}
+
+/// `r` with every edge snapped to physical pixels, so a thumb in a lane whose
+/// edge is not on a pixel does not shimmer.
+fn snap_rect(r: Rect, ppp: f32) -> Rect {
+    let snap = |v: f32| (v * ppp).round() / ppp;
+    Rect::from_min_max(
+        pos2(snap(r.min.x), snap(r.min.y)),
+        pos2(snap(r.max.x), snap(r.max.y)),
+    )
+}
+
+impl ClientApp {
+    /// The pane whose scrollbar lane is under `pos`, and that lane: only the
+    /// topmost pane there, and only while its bar shows. Anywhere else a press
+    /// goes to the pane (selection or a mouse report) as before.
+    pub(super) fn lane_target(&self, pos: Pos2) -> Option<(TerminalId, Rect)> {
+        let &PaneRect {
+            term,
+            grid: inner,
+            outer,
+        } = self.top_pane(pos)?;
+        let v = self.mirror.term(term)?;
+        let lane = pane_lane(inner, outer)?;
+        lane_hit(lane, pos, &scrollback(v), v.modes.alt_screen).then_some((term, lane))
+    }
+
+    /// A primary press on a scrollbar lane focuses its pane; on the thumb it
+    /// starts a drag, above or below it pages. Returns whether the lane took
+    /// the press (then nothing selects and nothing is reported).
+    ///
+    /// Only the primary button: the lane is part of the pane, so the other
+    /// buttons take the pane's path (a middle press pastes there, as a middle
+    /// click does anywhere in the pane, and the press agrees with the paste).
+    pub(super) fn press_lane(&mut self, pos: Pos2) -> bool {
+        let Some((term, lane)) = self.lane_target(pos) else {
+            return false;
+        };
+        self.give_keyboard(term);
+        let Some(sb) = self.mirror.term(term).map(scrollback) else {
+            return true;
+        };
+        let Some(t) = thumb(lane, &sb) else {
+            return true;
+        };
+        match page_delta(t, pos.y, sb.rows) {
+            0 => {
+                self.pointer.start_scroll_drag(ScrollDrag {
+                    term,
+                    grab_dy: pos.y - t.top(),
+                    last_sent: sb.offset,
+                });
+            }
+            rows => self.scroll(term, Some(rows)),
+        }
+        true
+    }
+
+    /// Follows a thumb drag: asks the server for the absolute offset under the
+    /// pointer, only when it differs from the one last sent, so each move
+    /// lands the view exactly on the thumb's offset (a still pointer leaves
+    /// the view anchored to its text). Returns whether a drag is in progress.
+    /// This is the one place a thumb drag ends before its release: when its
+    /// terminal left the layout (no pane, no screen), has no lane, or its bar
+    /// no longer shows (the alternate screen, cleared history).
+    pub(super) fn drag_scroll(&mut self, pos: Pos2) -> bool {
+        let Some(drag) = self.pointer.scroll_drag() else {
+            return false;
+        };
+        let lane = self
+            .mirror
+            .pane(drag.term)
+            .and_then(|p| pane_lane(p.grid, p.outer));
+        let (Some(lane), Some(v)) = (lane, self.mirror.term(drag.term)) else {
+            // The terminal left the layout, or has no lane: the drag is over.
+            self.pointer.end_scroll_drag();
+            return false;
+        };
+        if !shows(&scrollback(v), v.modes.alt_screen) {
+            // The bar is gone (alternate screen, history cleared): so is the drag.
+            self.pointer.end_scroll_drag();
+            return false;
+        }
+        // The server's offset may lag the messages sent: where the thumb
+        // cannot move (degenerate geometry), keep the last offset asked for.
+        let sb = Scrollback {
+            offset: drag.last_sent,
+            ..scrollback(v)
+        };
+        let target = target_offset(lane, &sb, drag.grab_dy, pos.y);
+        if target != drag.last_sent {
+            self.send(ClientMsg::ScrollToOffset {
+                term: drag.term,
+                offset: target,
+            });
+            self.pointer.scroll_sent(target);
+        }
+        true
+    }
+
+    /// Draws the tab's panes' scrollbars; call it before the scratch terminal
+    /// is drawn, which then covers any bar under it.
+    pub(super) fn draw_tab_scrollbars(&mut self, ui: &Ui) {
+        self.draw_bars(ui, false);
+    }
+
+    /// Draws the scratch terminal's scrollbar; call it after the scratch
+    /// terminal is drawn, so the bar is over its fill. Also brings the
+    /// last-seen offsets up to date, so call it last.
+    pub(super) fn draw_scratch_scrollbars(&mut self, ui: &Ui) {
+        self.draw_bars(ui, true);
+    }
+
+    /// Draws the scrollbars of the tab's panes, or of the scratch terminal. A
+    /// bar is active while scrolled back, while its offset changes, while the
+    /// pointer is near the grid's right edge or its thumb is dragged; it fades
+    /// after. The thumb is drawn in `scroll_thumb`, and the track, only while the
+    /// lane is hovered, in `scroll_track` at [`TRACK_ALPHA`].
+    fn draw_bars(&mut self, ui: &Ui, scratch: bool) {
+        let (now, hover) = ui.input(|i| (i.time, i.pointer.hover_pos()));
+        let layer = ui.layer_id();
+        let hover = hover.filter(|p| self.layer_at(*p) == Some(layer));
+        let hover_term = hover.and_then(|p| self.top_pane(p)).map(|p| p.term);
+        let (thumb_color, track_color) = (self.chrome.scroll_thumb, self.chrome.scroll_track);
+        let painter = ui.painter();
+        let dragged = self.pointer.scroll_drag().map(|d| d.term);
+        let ppp = self.ppp;
+        let mut next: Option<f64> = None;
+        let count = if scratch {
+            usize::from(self.mirror.scratch_pane().is_some())
+        } else {
+            self.mirror.tab_panes().len()
+        };
+        for i in 0..count {
+            let pane = if scratch {
+                self.mirror.scratch_pane()
+            } else {
+                self.mirror.tab_panes().get(i)
+            };
+            let Some(&PaneRect {
+                term,
+                grid: inner,
+                outer,
+            }) = pane
+            else {
+                continue;
+            };
+            let Some(v) = self.mirror.term(term) else {
+                continue;
+            };
+            let sb = scrollback(v);
+            if !shows(&sb, v.modes.alt_screen) {
+                continue;
+            }
+            let Some(lane) = pane_lane(inner, outer) else {
+                continue;
+            };
+            let here = hover.filter(|_| hover_term == Some(term));
+            let (fade, seen) = self.mirror.scroll_fade(term, sb.offset);
+            // Scrolled back, near the edge or dragged: each way out of these
+            // brings its own frame, so they ask for no repaint.
+            let steady = sb.offset > 0
+                || here.is_some_and(|p| near_edge(inner, lane, outer, p))
+                || dragged == Some(term);
+            let active = steady || sb.offset != *seen;
+            *seen = sb.offset;
+            let alpha = fade.alpha(now, active);
+            if let Some(s) = fade.repaint_after(now, steady) {
+                next = Some(next.map_or(s, |n| n.min(s)));
+            }
+            if alpha <= 0.0 {
+                continue;
+            }
+            if here.is_some_and(|p| lane.contains(p)) {
+                painter.rect_filled(
+                    snap_rect(lane, ppp),
+                    CornerRadius::ZERO,
+                    track_color.gamma_multiply(alpha * TRACK_ALPHA),
+                );
+            }
+            if let Some(t) = thumb(lane, &sb) {
+                painter.rect_filled(
+                    snap_rect(t, ppp),
+                    CornerRadius::from(THUMB_W / 2.0),
+                    thumb_color.gamma_multiply(alpha),
+                );
+            }
+        }
+        // Panes skipped (hidden, alternate screen, no history) keep up with
+        // their offset, so one coming back is not taken for a change. After
+        // the scratch terminal's bar, the last to read them.
+        if scratch {
+            self.mirror.sync_fade_offsets();
+        }
+        if let Some(after) = next.and_then(|s| Duration::try_from_secs_f64(s).ok()) {
+            self.ctx.request_repaint_after(after);
+        }
+    }
+}
+
+#[cfg(test)]
+mod draw_order_tests;
+
+#[cfg(test)]
+mod tests;

@@ -2,8 +2,8 @@
 # Latency gate: keystroke-to-composited-frame latency, a terminal under test
 # (B) vs Alacritty (A). See docs/adr/0013-wayland-latency-probe.md.
 #
-# Builds the probe (and the spike, if B is the spike; the Jetty server and client, if B is
-# jetty) in release mode, then
+# Builds the probe (and the spike, if B is the spike; the Witty server and client, if B is
+# witty) in release mode, then
 # runs
 #   latency-probe compare alacritty "$LATENCY_TARGET" --gate --alacritty "$ALACRITTY" [--refresh-hz "$REFRESH_HZ"]
 # where ALACRITTY is the pinned reference build (scripts/bench-common.sh; scripts/bench-setup.sh installs it)
@@ -30,11 +30,11 @@
 #                   threshold, and the probe warns if this differs from the negotiated rate by more than 5%.
 #                   Set the rate here, not with --refresh-hz: the script passes that flag when this is
 #                   set, and clap rejects it given twice.
-#   LATENCY_TARGET  terminal B: a preset (spike, jetty) or a shell command as `cmd:<command>` (see
+#   LATENCY_TARGET  terminal B: a preset (spike, witty) or a shell command as `cmd:<command>` (see
 #                   `latency-probe run --help`); default spike. scripts/release-gate.sh
-#                   gates the `jetty` preset (standards.md §3): it runs the
+#                   gates the `witty` preset (standards.md §3): it runs the
 #                   release server and client in a private XDG environment, so
-#                   it never touches a running Jetty.
+#                   it never touches a running Witty.
 # Extra arguments are passed to `latency-probe compare`.
 # Exit codes: the probe's (0 pass, 1 gate failed, 2 error, 130 cancelled);
 # if a build fails, cargo's exit code (usually 101).
@@ -51,10 +51,10 @@ ALACRITTY="$(BENCH_HEADLESS=1 BENCH_NO_OUT=1; source "$ROOT/scripts/bench-common
 if [[ "$TARGET_B" == spike ]]; then
   (cd spike && cargo build --release --workspace)
 fi
-if [[ "$TARGET_B" == jetty ]]; then
+if [[ "$TARGET_B" == witty ]]; then
   (BENCH_HEADLESS=1 BENCH_NO_OUT=1; source "$ROOT/scripts/bench-common.sh"; build_release_apps)
 fi
-cargo build --release --locked -p jetty-latency-probe
+cargo build --release --locked -p witty-latency-probe
 
 # --refresh-hz only when REFRESH_HZ is set: the probe reads the negotiated rate otherwise.
 hz=()
@@ -63,26 +63,26 @@ status=0
 target/release/latency-probe compare alacritty "$TARGET_B" --gate \
   --alacritty "$ALACRITTY" ${hz[@]+"${hz[@]}"} "$@" || status=$?
 
-# The jetty preset's launches leave their server and client logs, with the latency trace, here as jetty-<n>.log, and
+# The witty preset's launches leave their server and client logs, with the latency trace, here as witty-<n>.log, and
 # the probe's samples of each launch as probe-<n>.log: print where the key's time went, so the split lands in this
-# run's output. Each probe log goes with its launch's jetty log (the per-key waterfall); a launch without one (it
-# never sampled) is left out, and with no probe log at all the jetty logs get the three-stage split. Not fatal: a
+# run's output. Each probe log goes with its launch's witty log (the per-key waterfall); a launch without one (it
+# never sampled) is left out, and with no probe log at all the witty logs get the three-stage split. Not fatal: a
 # failed split only warns.
-if [[ "$TARGET_B" == jetty ]]; then
+if [[ "$TARGET_B" == witty ]]; then
   trace_dir="$ROOT/target/gate/latency-trace"
-  jetty_logs=() pairs=()
-  for log in "$trace_dir"/jetty-*.log; do
+  witty_logs=() pairs=()
+  for log in "$trace_dir"/witty-*.log; do
     [ -e "$log" ] || continue
-    jetty_logs+=("$log")
-    probe_log="$trace_dir/probe-${log##*/jetty-}"
+    witty_logs+=("$log")
+    probe_log="$trace_dir/probe-${log##*/witty-}"
     if [ -e "$probe_log" ]; then pairs+=(--probe "$probe_log" "$log"); fi
   done
   if [ ${#pairs[@]} -gt 0 ]; then
-    echo "== latency split (scripts/latency-split.sh --probe, each jetty launch's probe samples and trace)"
+    echo "== latency split (scripts/latency-split.sh --probe, each witty launch's probe samples and trace)"
     bash "$ROOT/scripts/latency-split.sh" "${pairs[@]}" || echo "warning: latency-split.sh failed (exit $?); the probe's result is unchanged" >&2
-  elif [ ${#jetty_logs[@]} -gt 0 ]; then
-    echo "== latency split (scripts/latency-split.sh, the jetty launches' traces)"
-    bash "$ROOT/scripts/latency-split.sh" "${jetty_logs[@]}" || echo "warning: latency-split.sh failed (exit $?); the probe's result is unchanged" >&2
+  elif [ ${#witty_logs[@]} -gt 0 ]; then
+    echo "== latency split (scripts/latency-split.sh, the witty launches' traces)"
+    bash "$ROOT/scripts/latency-split.sh" "${witty_logs[@]}" || echo "warning: latency-split.sh failed (exit $?); the probe's result is unchanged" >&2
   fi
 fi
 exit "$status"

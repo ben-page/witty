@@ -1,0 +1,8 @@
+---
+source: crates/witty-ui/src/end_workspace.rs
+expression: q
+---
+End workspace "witty"? This ends:
+  build (running)
+  notes
+  Scratch Terminal (running)

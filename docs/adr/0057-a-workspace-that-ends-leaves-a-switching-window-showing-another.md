@@ -14,13 +14,13 @@ switching window stays open and shows the most recently detached workspace, and 
 window in window mode closes. The owner ruled on 2026-12-13 that the rule covers a dropped only tab too.
 
 ## Decision
-- **Every way a single workspace ends goes through `Model::retire_if_empty`** (`crates/jetty-core/src/lifecycle.rs`): a
+- **Every way a single workspace ends goes through `Model::retire_if_empty`** (`crates/witty-core/src/lifecycle.rs`): a
   terminal exits or is closed, a tab or pane closes, End Workspace, a tab moved out of the workspace.
 - **The core reports, the router decides.** `retire_if_empty` emits `Effect::WorkspaceEnded { workspace, window }` for
-  the window that showed the workspace. `jetty-core` stays ignorant of window modes. Quit and End Everything and a
+  the window that showed the workspace. `witty-core` stays ignorant of window modes. Quit and End Everything and a
   restart's end keep `Effect::CloseWindow`.
 - **The router's handler is an attach, not a swap** (`Router::workspace_ended`,
-  `crates/jetty-server/src/router/end_workspace.rs`). When the effect arrives the model already shows nothing in the
+  `crates/witty-server/src/router/end_workspace.rs`). When the effect arrives the model already shows nothing in the
   window, so `Model::switch_window` (which needs a current workspace) cannot run, and `Router::attach_empty_window`
   accepts only an empty window's connection. When the window's mode switches and a workspace is detached, the handler
   takes the model step an empty window takes (`Model::attach_window_to` with the most recently detached workspace) and
@@ -60,7 +60,7 @@ window in window mode closes. The owner ruled on 2026-12-13 that the rule covers
 - `Effect::CloseWindow` now means "everything ends". `ServerMsg::WindowClosed` reaches a window whose workspace ended
   only in window mode, or with nothing detached.
 - ADR-0014's drop rule is revised to point here: the source window of a dropped only tab does what this ADR says.
-- Tests: `crates/jetty-server/src/router/end_workspace/tests.rs`, the claimed-drop tests in
-  `crates/jetty-server/src/router/windows/tests.rs`, and
-  `exit_in_the_last_tab_in_single_mode_shows_the_detached_workspace` (`crates/jetty-server/tests/workspaces.rs`); the
-  core's in `crates/jetty-core/src/lifecycle/end.rs`.
+- Tests: `crates/witty-server/src/router/end_workspace/tests.rs`, the claimed-drop tests in
+  `crates/witty-server/src/router/windows/tests.rs`, and
+  `exit_in_the_last_tab_in_single_mode_shows_the_detached_workspace` (`crates/witty-server/tests/workspaces.rs`); the
+  core's in `crates/witty-core/src/lifecycle/end.rs`.

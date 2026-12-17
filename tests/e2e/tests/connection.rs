@@ -1,4 +1,4 @@
-//! `jetty-ui`'s connection against a real server: the handshake, messages
+//! `witty-ui`'s connection against a real server: the handshake, messages
 //! both ways, the `Sync` barrier, the end of a connection, and the connect
 //! that follows a handshake an exiting server cut.
 
@@ -10,16 +10,16 @@ use std::sync::Arc;
 use std::thread;
 use std::time::Duration;
 
-use jetty_e2e::{
+use witty_e2e::{
     LIVENESS, Server, connect, connect_to, runtime_folder, wait_end, wait_for, wait_until,
 };
-use jetty_protocol::{
+use witty_protocol::{
     AttachTo, ClientEnv, ClientMsg, FrameReader, PROTO_VERSION, Pos, ScreenView, ServerMsg,
     SpanKind, TerminalId, WireText, WorkspaceView, write_msg,
 };
-use jetty_pty::testing::TerminalScript;
-use jetty_ui::latency::FrameStamps;
-use jetty_ui::{ConnState, ConnectRequest, Connection, Incoming, ServerStart, connect_or_start_at};
+use witty_pty::testing::TerminalScript;
+use witty_ui::latency::FrameStamps;
+use witty_ui::{ConnState, ConnectRequest, Connection, Incoming, ServerStart, connect_or_start_at};
 
 /// The focused terminal of `w`'s active tab, once it has one.
 fn focused(w: &WorkspaceView) -> Option<TerminalId> {
@@ -50,7 +50,7 @@ fn attached(server: &Server) -> (Connection, TerminalId) {
 fn script(server: &Server, term: TerminalId) -> TerminalScript {
     server
         .terminals()
-        .terminal(jetty_core::TerminalId::from(term.0))
+        .terminal(witty_core::TerminalId::from(term.0))
         .expect("the window's terminal is a scripted one")
 }
 
@@ -63,7 +63,7 @@ fn a_window_attaches_and_is_ready() {
     assert!(
         server
             .terminals()
-            .terminal(jetty_core::TerminalId::from(term.0))
+            .terminal(witty_core::TerminalId::from(term.0))
             .is_some(),
         "the workspace's terminal was started on the scripted spawner"
     );

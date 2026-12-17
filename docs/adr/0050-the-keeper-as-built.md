@@ -11,11 +11,11 @@ what ADR-0037 left open: a start with no keeper, a server that keeps crashing, l
 keeper of another version. These were recorded as amendments on the status lines of ADR-0037 and ADR-0039 (2026-12-11).
 
 ## Decision
-This supersedes, in ADR-0037: "`jetty-server`'s background start asks the keeper to start the server … instead of
+This supersedes, in ADR-0037: "`witty-server`'s background start asks the keeper to start the server … instead of
 putting itself in the background" (it may now start without one); "the keeper starts a new server straight away" (now
 bounded); "It exits when it holds no terminal and runs no server" (logout adds a way); and "changes only by new
 messages" (now with the lower of two versions spoken). In ADR-0039 it supersedes "A method that carries an OS handle
-… does not go in `jetty-term`: the keeper plan decides its shape".
+… does not go in `witty-term`: the keeper plan decides its shape".
 
 - **A background start that no working keeper takes starts the server without one**, with one warning line on the
   starter's stderr: no keeper found or answering within the start's 2 s, a keeper of another protocol or user, or a
@@ -40,7 +40,7 @@ messages" (now with the lower of two versions spoken). In ADR-0039 it supersedes
   row for as long as it lasts. A server with neither flag (`--foreground` run by hand, a platform with no keeper) says
   nothing.
 - **What it says depends on the reason.** After a lost keeper, a restart turns protection back on, and the text says
-  what that costs. After a start without one a restart may not help (`jetty-keeper` is not installed, or an older keeper
+  what that costs. After a start without one a restart may not help (`witty-keeper` is not installed, or an older keeper
   still runs), so the text names the log instead.
 - **The Overview row cannot be dismissed and has no restart button.** It is one row, it is true while it shows, and it
   is the only sign a window opened later gets. A button would put "end every program" beside a warning about losing
@@ -49,20 +49,20 @@ messages" (now with the lower of two versions spoken). In ADR-0039 it supersedes
   decode.
 - **A terminal taken over after a crash has no shell-integration nonce**, which lived only in the dead server: its marks
   are tracked but never trusted for the rest of its life, so its commands are not offered to re-run (#426).
-- **The keeper's port methods live in `jetty_term::ports` as `#[cfg(unix)]` items**: `TerminalSpawner::adopt`,
-  `AdoptSpec` and `TerminalIo::keeper_fds`. Their default methods answer `Unsupported`; `jetty-pty` overrides them for
+- **The keeper's port methods live in `witty_term::ports` as `#[cfg(unix)]` items**: `TerminalSpawner::adopt`,
+  `AdoptSpec` and `TerminalIo::keeper_fds`. Their default methods answer `Unsupported`; `witty-pty` overrides them for
   its PTYs, so a ConPTY terminal still needs nothing from its Unix code.
 
 ## Alternatives considered
-- **Refuse to start without a keeper.** A missing or broken keeper would stop Jetty starting at all.
+- **Refuse to start without a keeper.** A missing or broken keeper would stop Witty starting at all.
 - **Restart a crashing server without a bound.** A server that crashes at start would loop; the bound mirrors the tray
   helper's (ADR-0021).
-- **An extension trait in `jetty-pty`, or an opaque handle type (ADR-0039's options).** The server would name an
+- **An extension trait in `witty-pty`, or an opaque handle type (ADR-0039's options).** The server would name an
   adapter crate, or every implementation would convert handles; `#[cfg(unix)]` defaults cost a ConPTY port nothing.
 - **Read "no `--keeper`" as "no keeper".** A server run by hand with `--foreground`, and every server on a platform with
   no keeper, would warn of something nobody can put right.
 - **A row that can be dismissed.** It needs a stored mark per window or per server, and the state is hidden again.
-- **The notice in every window that opens.** Someone without `jetty-keeper` would read it each time they open a window;
+- **The notice in every window that opens.** Someone without `witty-keeper` would read it each time they open a window;
   the row says it there.
 
 ## Consequences
@@ -70,11 +70,11 @@ messages" (now with the lower of two versions spoken). In ADR-0039 it supersedes
   (`apps/server/src/daemon/keeper.rs`); `DAEMON_WAIT`; `MAX_RESTARTS` and `RESTART_WINDOW` (`apps/keeper/src/table.rs`);
   the keeper's rules (`apps/keeper/src/main.rs`); `KeeperLink` (`apps/server/src/keeper.rs`); `KeeperArg` and
   `NO_KEEPER_ARG` (`apps/server/src/log.rs`); `ServerConfig::crash_protection_off` and `crash_protection_ends`
-  (`crates/jetty-server/src/config.rs`, `crates/jetty-server/src/router/crash_protection.rs`); the text,
-  `CrashProtectionOffView::lines` (`crates/jetty-protocol/src/messages/views.rs`); `KEEPER_PROTO`,
-  `KEEPER_MAX_PACKET` and `KEEPER_MAX_ENV` (`crates/jetty-protocol/src/keeper.rs`); the port defaults
-  (`crates/jetty-term/src/ports/spawn.rs`);
-  `CommandState::apply` (`crates/jetty-core/src/command.rs`).
+  (`crates/witty-server/src/config.rs`, `crates/witty-server/src/router/crash_protection.rs`); the text,
+  `CrashProtectionOffView::lines` (`crates/witty-protocol/src/messages/views.rs`); `KEEPER_PROTO`,
+  `KEEPER_MAX_PACKET` and `KEEPER_MAX_ENV` (`crates/witty-protocol/src/keeper.rs`); the port defaults
+  (`crates/witty-term/src/ports/spawn.rs`);
+  `CommandState::apply` (`crates/witty-core/src/command.rs`).
 - Tests: `a_missing_keeper_falls_back_to_a_plain_start`, `a_large_environment_still_starts_through_the_keeper`,
   `a_start_without_a_keeper_tells_its_first_window`, `only_a_server_that_should_have_a_keeper_says_it_has_none` and
   `a_restart_after_the_keeper_died_turns_protection_back_on` (`apps/server/tests/keeper.rs`);
@@ -85,11 +85,11 @@ messages" (now with the lower of two versions spoken). In ADR-0039 it supersedes
   `the_fourth_crash_in_600_s_waits` and `stopping_restarts_with_no_server_lets_every_terminal_go`
   (`apps/keeper/src/table/tests.rs`); `sigterm_with_terminals_held_and_no_server_lets_them_go_and_exits`
   (`apps/keeper/src/keeper/tests/exits.rs`); `a_lost_keeper_tells_each_window_open_once`
-  (`crates/jetty-server/tests/keeper.rs`) and `with_no_window_open_the_first_to_attach_is_told`
-  (`crates/jetty-server/src/router/crash_protection/tests.rs`); `a_connection_speaks_the_lower_version`
-  (`crates/jetty-protocol/tests/keeper.rs`); `a_server_connection_skips_a_packet_it_cannot_read`
+  (`crates/witty-server/tests/keeper.rs`) and `with_no_window_open_the_first_to_attach_is_told`
+  (`crates/witty-server/src/router/crash_protection/tests.rs`); `a_connection_speaks_the_lower_version`
+  (`crates/witty-protocol/tests/keeper.rs`); `a_server_connection_skips_a_packet_it_cannot_read`
   (`apps/keeper/src/conn/tests.rs`) and `a_packet_the_link_cannot_read_is_skipped` (`apps/server/src/keeper/tests.rs`);
-  `unarmed_terminal_tracks_but_never_trusts` (`crates/jetty-core/src/command.rs`).
+  `unarmed_terminal_tracks_but_never_trusts` (`crates/witty-core/src/command.rs`).
 - #426 asks the keeper to carry the nonce and the agent's session id, so a taken-over terminal keeps both.
 
 ## Revisions
@@ -105,5 +105,5 @@ messages" (now with the lower of two versions spoken). In ADR-0039 it supersedes
   replaced: "with one warning line: no keeper found". Decision, replaced: "**A server whose keeper goes runs on without
   one**: it tells each window open then, once, and never uses a later keeper, which would not be its parent." And in
   Consequences, the code replaced: "`KeeperLink` and `KEEPER_LOST_NOTICE` (`apps/server/src/keeper.rs`,
-  `crates/jetty-server/src/keeper.rs`)". Why: the warning line reached nobody when a window started the server, and the
+  `crates/witty-server/src/keeper.rs`)". Why: the warning line reached nobody when a window started the server, and the
   one notice for a lost keeper reached only the windows open then, so programs ran unprotected with nothing saying so.

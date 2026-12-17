@@ -2,8 +2,8 @@
 
 use std::os::fd::OwnedFd;
 
-use jetty_protocol::TerminalId;
-use jetty_protocol::keeper::{FromKeeper, HELD_PER_PACKET, HeldTerminal};
+use witty_protocol::TerminalId;
+use witty_protocol::keeper::{FromKeeper, HELD_PER_PACKET, HeldTerminal};
 
 use super::{Hold, Keeper, Outbox, Processes};
 use crate::conn::Out;

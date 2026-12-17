@@ -5,7 +5,7 @@ const T1: TerminalId = TerminalId(1);
 const T2: TerminalId = TerminalId(2);
 
 fn exe() -> PathBuf {
-    PathBuf::from("/usr/bin/jetty-server")
+    PathBuf::from("/usr/bin/witty-server")
 }
 
 fn args() -> Vec<OsString> {
@@ -20,7 +20,7 @@ fn env() -> Vec<(OsString, OsString)> {
 }
 
 fn log() -> PathBuf {
-    PathBuf::from("/state/jetty/server.log")
+    PathBuf::from("/state/witty/server.log")
 }
 
 fn restart() -> Decision {

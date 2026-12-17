@@ -1,5 +1,5 @@
-//! What an upgrade keeps, end to end (ADR-0037): two `jetty-server` processes of this build, the old one started
-//! through the keeper as usual and the new one by the starter a newer window runs (`jetty-server --take-over`), with
+//! What an upgrade keeps, end to end (ADR-0037): two `witty-server` processes of this build, the old one started
+//! through the keeper as usual and the new one by the starter a newer window runs (`witty-server --take-over`), with
 //! protocol clients as the windows. A busy shell keeps running and keeps its screen; a full-screen program keeps its
 //! modes and its input; each window is told to relaunch on the workspace it showed; an upgrade that aborts at any
 //! stage before `Ready` leaves the old server working; and one that fails after it leaves every program running.
@@ -17,12 +17,12 @@ use std::os::unix::fs::DirBuilderExt;
 
 use std::time::{Duration, Instant};
 
-use jetty_protocol::handoff::TAKEOVER_PROTO;
-use jetty_protocol::keeper::SERVER_HANDED_OVER;
-use jetty_protocol::{
+use witty_protocol::handoff::TAKEOVER_PROTO;
+use witty_protocol::keeper::SERVER_HANDED_OVER;
+use witty_protocol::{
     AttachTo, ClientMsg, LayoutNode, MouseMode, ServerMsg, WireText, WorkspaceId,
 };
-use jetty_server_app::takeover_faults::{HOLD_BIND_VAR, HOLD_VAR, PROTO_VAR};
+use witty_server_app::takeover_faults::{HOLD_BIND_VAR, HOLD_VAR, PROTO_VAR};
 use support::upgrade::window::{Screen, Window};
 use support::upgrade::{
     LIVENESS, Listed, listed_servers, listed_takeover_proto, logs, old_server, old_server_with,
@@ -85,7 +85,7 @@ fn write_as_output_of(pid: u32, text: &str) {
     use std::io::Write;
     // `O_NOCTTY`: the terminal does not become this process's own.
     let path = format!("/proc/{pid}/fd/1");
-    jetty_platform::open_write_no_ctty(std::path::Path::new(&path))
+    witty_platform::open_write_no_ctty(std::path::Path::new(&path))
         .and_then(|mut tty| tty.write_all(text.as_bytes()))
         .expect("write to the shell's terminal");
 }
@@ -239,7 +239,7 @@ fn an_upgrade_keeps_a_full_screen_programs_modes() {
     assert!(keeper.exits_within(LIVENESS), "{}", keeper_log(tmp.path()));
 }
 
-/// With `JETTY_TAKEOVER_FAIL` the new server gives up at each stage in turn. Each time the starter says so, the old
+/// With `WITTY_TAKEOVER_FAIL` the new server gives up at each stage in turn. Each time the starter says so, the old
 /// server's window is told the upgrade did not happen, and the old server goes on working, not only answering: a line
 /// typed reaches its shell, the shell's output reaches the window again, and a new tab opens.
 #[test]
@@ -256,7 +256,7 @@ fn an_aborted_upgrade_leaves_the_old_server_working() {
         .into_iter()
         .enumerate()
     {
-        let out = starter(tmp.path(), &runtime, &[("JETTY_TAKEOVER_FAIL", stage)]);
+        let out = starter(tmp.path(), &runtime, &[("WITTY_TAKEOVER_FAIL", stage)]);
         assert_eq!(
             out.status.code(),
             Some(1),
@@ -273,9 +273,9 @@ fn an_aborted_upgrade_leaves_the_old_server_working() {
             matches!(m, ServerMsg::UpgradeAborted { .. })
         });
         assert!(!old.has_exited(), "{stage}: the old server exited");
-        let answering = jetty_platform::connect_at(&support::upgrade::socket(&runtime))
+        let answering = witty_platform::connect_at(&support::upgrade::socket(&runtime))
             .ok()
-            .and_then(|s| jetty_platform::peer_pid(&s));
+            .and_then(|s| witty_platform::peer_pid(&s));
         assert_eq!(answering, Some(old_pid), "{stage}: another server answers");
 
         // The shell runs it (the file) and the server reads its output again (the screen).
@@ -324,15 +324,15 @@ fn an_aborted_upgrade_leaves_the_old_builds_shell_scripts() {
     let (mut sandbox, old_pid, old, _window) = old_server(tmp.path(), &runtime);
     let keeper = sandbox.keeper();
     let script = runtime
-        .join("jetty")
+        .join("witty")
         .join("shell-integration")
         .join("bash")
-        .join("jetty.bash");
+        .join("witty.bash");
     let installed = std::fs::read_to_string(&script).expect("the old server installed its scripts");
     let marked = format!("{installed}# the old build's\n");
     std::fs::write(&script, &marked).expect("mark the old build's script");
 
-    let out = starter(tmp.path(), &runtime, &[("JETTY_TAKEOVER_FAIL", "restore")]);
+    let out = starter(tmp.path(), &runtime, &[("WITTY_TAKEOVER_FAIL", "restore")]);
     assert_eq!(
         out.status.code(),
         Some(1),
@@ -365,7 +365,7 @@ fn an_aborted_upgrade_leaves_the_old_builds_shell_scripts() {
     assert!(keeper.exits_within(LIVENESS), "{}", keeper_log(tmp.path()));
 }
 
-/// A new server failing after `Ready` (#512): with `JETTY_TAKEOVER_FAIL=released` it gives up once the old server
+/// A new server failing after `Ready` (#512): with `WITTY_TAKEOVER_FAIL=released` it gives up once the old server
 /// said `Released`, when the old server has relaunched its windows and exits, so neither serves on. No program is
 /// lost: the shell runs on, and within `AWAIT_SERVER` a server answers on the socket (the one the keeper restarts,
 /// whichever it saw first, the old server's exit or the failure) and lists the shell's terminal.
@@ -379,9 +379,9 @@ fn a_new_server_failing_after_ready_leaves_every_program_running() {
     let keeper = sandbox.keeper();
     let term = window.first;
     let shell = window.shell_pid("shell");
-    let running = jetty_platform::ProcessHandle::open(shell).expect("the shell's process");
+    let running = witty_platform::ProcessHandle::open(shell).expect("the shell's process");
 
-    let out = starter(tmp.path(), &runtime, &[("JETTY_TAKEOVER_FAIL", "released")]);
+    let out = starter(tmp.path(), &runtime, &[("WITTY_TAKEOVER_FAIL", "released")]);
     assert_eq!(
         out.status.code(),
         Some(1),
@@ -412,7 +412,7 @@ fn a_new_server_failing_after_ready_leaves_every_program_running() {
     };
     restarted.wait("the shell's terminal on the restarted server", shows_shell);
     assert!(!running.has_exited(), "the shell exited");
-    let server = Stray::open(pid, "jetty-server").expect("the restarted server runs");
+    let server = Stray::open(pid, "witty-server").expect("the restarted server runs");
     assert!(server.stop(LIVENESS), "the restarted server kept running");
     assert!(keeper.exits_within(LIVENESS), "{}", keeper_log(tmp.path()));
 }
@@ -502,17 +502,17 @@ fn input_a_program_has_not_read_holds_an_upgrade_back() {
 fn a_server_that_cannot_hand_over_is_listed_as_such() {
     require_keeper();
     require_client();
-    for (blocked, want) in [(true, 0), (false, jetty_protocol::handoff::TAKEOVER_PROTO)] {
+    for (blocked, want) in [(true, 0), (false, witty_protocol::handoff::TAKEOVER_PROTO)] {
         let tmp = tempfile::tempdir().expect("tempdir");
         let runtime = runtime_dir(tmp.path(), "run");
         if blocked {
             // A folder where the hook socket goes: it cannot be bound, and the server runs without it.
-            let jetty = runtime.join("jetty");
+            let witty = runtime.join("witty");
             std::fs::DirBuilder::new()
                 .mode(0o700)
-                .create(&jetty)
+                .create(&witty)
                 .expect("the runtime folder");
-            std::fs::create_dir(jetty.join("hooks.sock")).expect("a folder in the way");
+            std::fs::create_dir(witty.join("hooks.sock")).expect("a folder in the way");
         }
         let (mut sandbox, old_pid, old, _window) = old_server(tmp.path(), &runtime);
         let keeper = sandbox.keeper();
@@ -534,7 +534,7 @@ fn a_server_that_cannot_hand_over_is_listed_as_such() {
     }
 }
 
-/// A newer build whose server has no client beside it would relaunch the windows as a bare `jetty` from `PATH`,
+/// A newer build whose server has no client beside it would relaunch the windows as a bare `witty` from `PATH`,
 /// which can be the old build. Its starter refuses before the keeper is asked: it exits 1 with a line saying why,
 /// and the old server serves on, its windows told nothing.
 #[test]
@@ -546,16 +546,16 @@ fn a_new_build_without_its_client_does_not_take_over() {
     let (mut sandbox, old_pid, old, window) = old_server(tmp.path(), &runtime);
     let keeper = sandbox.keeper();
     // This build's server and keeper alone in a folder, linked (the target folder's file system), or copied where
-    // it has no hard links: no `jetty` beside.
+    // it has no hard links: no `witty` beside.
     let bin = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR")).expect("a folder for the binaries");
-    let built = std::path::Path::new(env!("CARGO_BIN_EXE_jetty-server"));
-    for name in ["jetty-server", "jetty-keeper"] {
+    let built = std::path::Path::new(env!("CARGO_BIN_EXE_witty-server"));
+    for name in ["witty-server", "witty-keeper"] {
         let (from, to) = (built.with_file_name(name), bin.path().join(name));
         if std::fs::hard_link(&from, &to).is_err() {
             std::fs::copy(&from, &to).expect("copy");
         }
     }
-    let out = server_command_at(&bin.path().join("jetty-server"), tmp.path(), &runtime)
+    let out = server_command_at(&bin.path().join("witty-server"), tmp.path(), &runtime)
         .arg("--take-over")
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::piped())
@@ -569,7 +569,7 @@ fn a_new_build_without_its_client_does_not_take_over() {
         logs(tmp.path())
     );
     assert!(
-        stdout(&out).contains("no `jetty` beside"),
+        stdout(&out).contains("no `witty` beside"),
         "{}",
         stdout(&out)
     );
@@ -586,9 +586,9 @@ fn a_new_build_without_its_client_does_not_take_over() {
         })
         .collect();
     assert!(told.is_empty(), "the window was told {told:?}");
-    let answering = jetty_platform::connect_at(&support::upgrade::socket(&runtime))
+    let answering = witty_platform::connect_at(&support::upgrade::socket(&runtime))
         .ok()
-        .and_then(|s| jetty_platform::peer_pid(&s));
+        .and_then(|s| witty_platform::peer_pid(&s));
     assert_eq!(answering, Some(old_pid), "another server answers");
     assert!(old.stop(LIVENESS), "the old server kept running");
     assert!(keeper.exits_within(LIVENESS), "{}", keeper_log(tmp.path()));
@@ -628,7 +628,7 @@ fn a_relaunch_names_the_workspace_the_window_showed() {
         };
     let attach = |ws: WorkspaceId| vec!["--attach-workspace".to_owned(), ws.0.to_string()];
     let (exe, args) = relaunch(&first, "the first window's Relaunch");
-    assert!(exe.ends_with("/jetty"), "{exe}");
+    assert!(exe.ends_with("/witty"), "{exe}");
     assert_eq!(args, attach(shown(&first)));
     assert_eq!(
         relaunch(&second, "the second window's Relaunch").1,
@@ -728,12 +728,12 @@ fn assert_counting_on_from_blank(window: &Window, last_old: u64) {
 }
 
 /// A step-3 upgrade (ADR-0055, "processes only"): the new server speaks another takeover version
-/// (`JETTY_TAKEOVER_PROTO`), so the old server refuses it the state part. A window that attaches while the old server
-/// holds after `Hello` (`JETTY_TAKEOVER_HOLD`) waits, and is relaunched with the other, plain as it attached (#580):
+/// (`WITTY_TAKEOVER_PROTO`), so the old server refuses it the state part. A window that attaches while the old server
+/// holds after `Hello` (`WITTY_TAKEOVER_HOLD`) waits, and is relaunched with the other, plain as it attached (#580):
 /// on the new server it waits for the other window's return (the reattach hold), then opens a workspace of its own.
 /// The new server waits to bind until the relaunched window has tried once. The old server may still have the
 /// connection queued when it exits, cutting it before `Welcome`, or the window may find nothing listening.
-/// The window retries without starting a server, as jetty-ui does. The keeper then lists the new server
+/// The window retries without starting a server, as witty-ui does. The keeper then lists the new server
 /// alone, and the busy shell runs on in it: the same process, counting on, its screen blank before what it printed
 /// since.
 #[test]
@@ -821,10 +821,10 @@ fn a_step_3_upgrade_keeps_every_program_and_a_window_attaching_meanwhile_starts_
         "the old server kept running; {}",
         logs(tmp.path())
     );
-    let new = Stray::open(new_pid, "jetty-server").expect("the new server runs");
+    let new = Stray::open(new_pid, "witty-server").expect("the new server runs");
 
     assert_listed_alone(&runtime, new_pid);
-    let running = jetty_platform::ProcessHandle::open(shell).expect("the shell's process");
+    let running = witty_platform::ProcessHandle::open(shell).expect("the shell's process");
     assert!(!running.has_exited(), "the shell exited");
 
     let window = Window::return_to(&runtime, &a);
@@ -840,7 +840,7 @@ fn a_step_3_upgrade_keeps_every_program_and_a_window_attaching_meanwhile_starts_
 }
 
 /// Output a program's terminal gets while the old server's readers are paused (#512): the old server holds the
-/// upgrade after `Hello` (`JETTY_TAKEOVER_HOLD`) until the test has written it, so it lands while no server reads the
+/// upgrade after `Hello` (`WITTY_TAKEOVER_HOLD`) until the test has written it, so it lands while no server reads the
 /// terminal. It waits in the kernel's buffer, and the new server shows it once.
 #[test]
 fn output_written_while_the_readers_are_paused_arrives_once() {

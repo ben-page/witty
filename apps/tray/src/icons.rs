@@ -8,15 +8,15 @@ use anyhow::Context;
 const ICONS: [(u32, &[u8]); 3] = [
     (
         22,
-        include_bytes!("../../../assets/icons/hicolor/22x22/apps/jetty.png"),
+        include_bytes!("../../../assets/icons/hicolor/22x22/apps/witty.png"),
     ),
     (
         24,
-        include_bytes!("../../../assets/icons/hicolor/24x24/apps/jetty.png"),
+        include_bytes!("../../../assets/icons/hicolor/24x24/apps/witty.png"),
     ),
     (
         32,
-        include_bytes!("../../../assets/icons/hicolor/32x32/apps/jetty.png"),
+        include_bytes!("../../../assets/icons/hicolor/32x32/apps/witty.png"),
     ),
 ];
 

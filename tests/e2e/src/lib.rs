@@ -1,4 +1,4 @@
-//! End-to-end tests, headless: `jetty-ui`'s production connection
+//! End-to-end tests, headless: `witty-ui`'s production connection
 //! ([`Connection`] over the socket, [`over_socket`], with its own reader and
 //! writer threads) against the real server ([`run_with_shutdown`]) on a socket in a
 //! temporary runtime folder. The server runs [`ServerConfig::for_tests`]:
@@ -20,11 +20,11 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use crossbeam_channel::{Receiver, RecvTimeoutError, Sender, bounded};
-use jetty_protocol::{AttachTo, ClientEnv, ServerMsg};
-use jetty_pty::testing::ScriptedSpawner;
-use jetty_server::{Served, ServerConfig, ServerError, run_with_shutdown};
-use jetty_ui::latency::FrameStamps;
-use jetty_ui::{ConnState, ConnectRequest, Connection, Incoming, ServerStart, over_socket};
+use witty_protocol::{AttachTo, ClientEnv, ServerMsg};
+use witty_pty::testing::ScriptedSpawner;
+use witty_server::{Served, ServerConfig, ServerError, run_with_shutdown};
+use witty_ui::latency::FrameStamps;
+use witty_ui::{ConnState, ConnectRequest, Connection, Incoming, ServerStart, over_socket};
 use tempfile::TempDir;
 
 /// The upper bound of every wait. Generous, so a loaded machine does not fail
@@ -74,9 +74,9 @@ impl Server {
     /// The socket (another server listens at it) or the server's thread cannot be set up.
     #[must_use]
     pub fn start_in(runtime: Arc<TempDir>) -> Self {
-        let dir = jetty_platform::runtime_dir_in(runtime.path()).expect("the runtime folder");
-        let socket = jetty_platform::socket_path_in(&dir);
-        let listener = jetty_platform::listen_at(&socket).expect("listen on the socket");
+        let dir = witty_platform::runtime_dir_in(runtime.path()).expect("the runtime folder");
+        let socket = witty_platform::socket_path_in(&dir);
+        let listener = witty_platform::listen_at(&socket).expect("listen on the socket");
         let terminals = ScriptedSpawner::new();
         let mut cfg = ServerConfig::for_tests();
         cfg.spawner = terminals.clone();
@@ -154,7 +154,7 @@ pub fn runtime_folder() -> Arc<TempDir> {
     Arc::new(dir)
 }
 
-/// Connects a window to `server` through `jetty-ui`'s production
+/// Connects a window to `server` through `witty-ui`'s production
 /// connection: `Hello`, then `Attach { to: attach }`, on the connection's own
 /// threads.
 ///
@@ -172,7 +172,7 @@ pub fn connect(server: &Server, attach: AttachTo) -> Connection {
 /// Nothing listens at `socket`, or the connection's threads cannot start.
 #[must_use]
 pub fn connect_to(socket: &Path, attach: AttachTo) -> Connection {
-    let stream = jetty_platform::connect_at(socket).expect("connect to the socket");
+    let stream = witty_platform::connect_at(socket).expect("connect to the socket");
     over_socket(
         stream,
         ConnectRequest {

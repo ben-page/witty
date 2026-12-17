@@ -1,12 +1,12 @@
 # Settings
 
-Jetty reads `~/.config/jetty/config.toml` (or `$XDG_CONFIG_HOME/jetty/config.toml`) and reloads it when it changes.
-Every setting follows the file while Jetty runs, with no restart. A few apply only to terminals started (or windows
+Witty reads `~/.config/witty/config.toml` (or `$XDG_CONFIG_HOME/witty/config.toml`) and reloads it when it changes.
+Every setting follows the file while Witty runs, with no restart. A few apply only to terminals started (or windows
 opened) after the change, and opacity has a limit; each says so below.
 
 Every setting is optional: a missing one takes its default. A missing file means all defaults. A wrong type or an
 out-of-range value is an error that costs only its top-level key: a top-level setting, or a whole table such as
-`[font]` or `[[profiles]]`. That key keeps the value in use (its default when Jetty starts), and every other key
+`[font]` or `[[profiles]]`. That key keeps the value in use (its default when Witty starts), and every other key
 loads. An unknown key inside a table is an error that costs that table; an unknown top-level key is an error and
 changes nothing. A file that is not TOML changes nothing at all: at start that means all defaults, and on a reload the
 values in use stay.
@@ -21,11 +21,11 @@ Each window shows a notice with the number of errors and the first one, and the 
 server and the tray log each error; with no window showing a workspace the tray also notifies
 ([notifications](notifications-and-tray.md#when-configtoml-has-an-error)).
 
-`config.toml` may be a symlink, for example into a dotfiles repository: Jetty follows it and reloads when the file it
-points to changes. When Jetty writes the file itself (the Settings dialog's Save, Save Font Size as Default, Tab
+`config.toml` may be a symlink, for example into a dotfiles repository: Witty follows it and reloads when the file it
+points to changes. When Witty writes the file itself (the Settings dialog's Save, Save Font Size as Default, Tab
 Position and the other menu entries that save), it changes only those values and keeps the rest of the file as you wrote
 it, comments included. A symlink stays a symlink, and the file it points to is written. A hard link does not survive:
-the file is replaced by a new one. Jetty refuses to write a file that is not TOML, or a change after which a top-level
+the file is replaced by a new one. Witty refuses to write a file that is not TOML, or a change after which a top-level
 table it touches has an error, or another table gets an error it did not have (a profile whose shortcut a `[keys]` edit
 takes); text it does not touch, an error included, stays as you wrote it.
 
@@ -38,7 +38,7 @@ at Save. Save writes the file and every window follows. The GPU applies at Save 
 it. Cancel or Escape puts this window back; with edits made, it asks "Discard changes?" first. In a text field, the
 first Escape leaves the field (the search box also clears, and a number being typed is abandoned); the next one closes.
 
-While it saves, Jetty holds a hidden `.config.toml.jetty-lock` beside the file so that two windows (or a window and the
+While it saves, Witty holds a hidden `.config.toml.witty-lock` beside the file so that two windows (or a window and the
 tray) saving at once both land; the file stays afterwards and is safe to leave in place.
 
 A dot marks a row you changed. A pill on a row says when it applies: "new terminals", "new windows" or "after
@@ -111,7 +111,7 @@ modifiers, is the profile's; Backspace sets Automatic; Escape stops with no chan
 the file's reason under the field and keeps recording. A chord an action or another profile has asks first, under the
 field: "Ctrl+Shift+T already does New Tab. Use it here instead?" Replace gives it to this profile and leaves the action
 with None, or the other profile Automatic; Cancel changes nothing. The question and the reason take a space kept under
-the field, so the fields below never move. Agent is None, an agent Jetty knows (Claude Code), or an id Jetty doesn't
+the field, so the fields below never move. Agent is None, an agent Witty knows (Claude Code), or an id Witty doesn't
 list, shown as is and kept. A split starts is Automatic (the same profile when it runs your shell, else the default
 profile), The same profile or The default profile; The same profile is not offered with an agent, nor an agent while a
 split starts the same profile. Each field is checked as the file is: a text the file would refuse (a duplicate name, a
@@ -181,7 +181,7 @@ With no `family`, a window uses the system's monospace font. On Linux it tries, 
 2. The font `fc-match monospace` names (fontconfig).
 3. "Noto Sans Mono".
 
-A name that is not installed, or that Jetty cannot read, falls through to the next. Each window asks once, when it
+A name that is not installed, or that Witty cannot read, falls through to the next. Each window asks once, when it
 opens, whether or not `family` is set, so clearing `family` while it is open gives the same font. Both questions are
 asked at once and take at most 2 seconds together: the portal gets 1 second (no session bus, no portal or no answer in
 time is no answer) and `fc-match` 2 seconds.
@@ -204,7 +204,7 @@ Font Bigger, Font Smaller and Font Reset change one window only. Edit > Save Fon
 
 | Setting | Default | Range |
 |---|---|---|
-| `scheme` | `"crisp-dark"` | `crisp-dark`, `crisp-light`, `jetty-dark`, `solarized-dark`, `solarized-light`, `gruvbox-dark` |
+| `scheme` | `"crisp-dark"` | `crisp-dark`, `crisp-light`, `witty-dark`, `solarized-dark`, `solarized-light`, `gruvbox-dark` |
 
 Colour overrides were removed: a file that still sets `foreground`, `background`, `cursor`, `selection` or `palette` is rejected with a message naming the key.
 
@@ -241,7 +241,7 @@ alone). In both, the New button stays outside the scrolling part.
 | `style` | `"block"` | `block`, `beam` or `underline` |
 
 This is the shape until the program in the terminal chooses its own (vim's beam in insert mode wins). There is no
-blinking cursor: blinking would wake every window twice a second, and Jetty keeps an idle window from using the CPU.
+blinking cursor: blinking would wake every window twice a second, and Witty keeps an idle window from using the CPU.
 
 ## `[window]`
 
@@ -266,10 +266,10 @@ card, as on many desktops, where drawing on the integrated GPU costs a copy betw
 which can be a software renderer (such as lavapipe) and much slower.
 
 Each window also reads the environment variable `WGPU_POWER_PREF` (`low`, `high` or `none`) from its own environment,
-and when it is set it overrides the setting, for example `WGPU_POWER_PREF=high jetty`. Windows the tray opens (the
+and when it is set it overrides the setting, for example `WGPU_POWER_PREF=high witty`. Windows the tray opens (the
 Overview, or a workspace opened from the tray) inherit the environment of the launch that started the server, so a
 `WGPU_POWER_PREF` on that launch reaches them too, for as long as that server runs. Any other value is ignored, with a
-warning in the log, and the setting applies. With `JETTY_LOG=info`, each window logs the GPU it got, the preference
+warning in the log, and the setting applies. With `WITTY_LOG=info`, each window logs the GPU it got, the preference
 and where the preference came from.
 
 ## `[panes]`
@@ -368,11 +368,11 @@ without an agent they show or hide that terminal's panel in this window only.
 | Setting | Default | Range |
 |---|---|---|
 | `editor` | `"auto"` | `auto`, or a command template; how a Ctrl+clicked text file opens; applies at once |
-| `editor_in_tab` | `false` | `true` or `false`; with a template, `true` runs it in a new tab even when Jetty doesn't know its program as a terminal editor; no effect with `auto`; applies at once |
+| `editor_in_tab` | `false` | `true` or `false`; with a template, `true` runs it in a new tab even when Witty doesn't know its program as a terminal editor; no effect with `auto`; applies at once |
 
-With `auto`, Jetty tries these in order: `$VISUAL`, then `$EDITOR`, then the desktop's default text editor (found
-with `xdg-mime`, and used only if Jetty knows how to open that editor at a line), then the desktop opener with the
-file only, which loses the line. It never falls back to vi. Jetty reads `$VISUAL` and `$EDITOR` from its own
+With `auto`, Witty tries these in order: `$VISUAL`, then `$EDITOR`, then the desktop's default text editor (found
+with `xdg-mime`, and used only if Witty knows how to open that editor at a line), then the desktop opener with the
+file only, which loses the line. It never falls back to vi. Witty reads `$VISUAL` and `$EDITOR` from its own
 environment; when it has neither (a window started from the desktop often hasn't run your shell's startup files), it
 asks your login shell once, in the background, and uses what its startup files set (zsh reads `~/.zshrc`, fish
 `config.fish`, and bash its profile, which usually reads `~/.bashrc`). A shell that takes more than 3 seconds to
@@ -401,15 +401,15 @@ with its default value. `${HOME}/bin/nvim` doesn't count. Beside `env`, a `$` in
 well, since `env -S` expands a bare `$SHELL` in some versions (uutils coreutils 0.0.27 through 0.9.0, read in its
 source); `nvim -c 'cd $HOME' -c e {file}` is fine.
 
-Jetty can't tell when a program runs or evaluates an argument of its own (`watch`, `ssh`, `python -c {file}`,
+Witty can't tell when a program runs or evaluates an argument of its own (`watch`, `ssh`, `python -c {file}`,
 `env --split-string={file}`), so don't give it `{file}`. Nor does it see a shell's option that comes from a
 variable (`env -S 'bash ${O}' {file}` with `O` set to `-c`).
 
 A terminal editor opens in a new tab, in the folder of the terminal you clicked. A GUI editor starts on its own. A
-template whose program Jetty doesn't know runs as a GUI editor, unless `editor_in_tab` is `true`: then every template
+template whose program Witty doesn't know runs as a GUI editor, unless `editor_in_tab` is `true`: then every template
 runs in a tab. In the settings dialog that is **Editor runs in a tab**, on the Terminal page.
 
-With `auto`, a `$VISUAL` or `$EDITOR` whose program Jetty doesn't know opens in a tab with the file only (no line),
+With `auto`, a `$VISUAL` or `$EDITOR` whose program Witty doesn't know opens in a tab with the file only (no line),
 since those variables usually name terminal editors. emacs starts as a GUI editor, but with `-nw`, `-t`,
 `--no-window-system` or `--tty` among its arguments it opens in a tab. In the settings dialog, `editor` is **Open files
 in** on the Terminal page: blank or `auto` is automatic. See [Links](links.md) for what opens where.
@@ -419,7 +419,7 @@ in** on the Terminal page: blank or `auto` is automatic. See [Links](links.md) f
 | Setting | Default | Range |
 |---|---|---|
 | `notifications.enabled` | `true` | master switch |
-| `notifications.when` | `"unfocused"` | `unfocused` (no Jetty window has focus) or `always` |
+| `notifications.when` | `"unfocused"` | `unfocused` (no Witty window has focus) or `always` |
 | `notifications.needs_you`, `failed`, `done`, `program` | `true` | `true` or `false` |
 | `notifications.gone_quiet`, `working`, `new_output` | `false` | `true` or `false` |
 | `tray.enabled` | `true` | `true` or `false`; applies at once |
@@ -430,7 +430,7 @@ See [The Overview, notifications and the tray](notifications-and-tray.md).
 
 Maps an action name to a chord, such as `new_tab = "ctrl+shift+t"`. Settings > Shortcuts edits it: click a chord and
 press the new one. Defaults, actions and chord syntax are in [keyboard](keyboard.md). Empty by default.
-`toggle_jetty_mode` is `ctrl+shift+l` unless you rebind it; `menu_mode` has no chord until you bind one.
+`toggle_witty_mode` is `ctrl+shift+l` unless you rebind it; `menu_mode` has no chord until you bind one.
 
 ## `[[profiles]]`
 

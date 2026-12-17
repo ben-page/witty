@@ -10,8 +10,8 @@ use std::sync::PoisonError;
 use std::time::Instant;
 
 use crossbeam_channel::RecvTimeoutError;
-use jetty_protocol::keeper::ToKeeper;
-use jetty_server::{EndedOrphan, Orphan, TakeIncomplete, TakenOrphans};
+use witty_protocol::keeper::ToKeeper;
+use witty_server::{EndedOrphan, Orphan, TakeIncomplete, TakenOrphans};
 
 use super::{KeeperLink, Queue};
 
@@ -100,7 +100,7 @@ impl Queue {
             pid = orphan.pid,
             "an orphan came after the takeover; closed it"
         );
-        let terminal = jetty_protocol::TerminalId(orphan.id.get());
+        let terminal = witty_protocol::TerminalId(orphan.id.get());
         self.send(ToKeeper::Close { terminal }, Vec::new());
     }
 }

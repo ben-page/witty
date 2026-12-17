@@ -411,15 +411,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3bd1574e617a9a6c1f8f8181bd7e841e1f20e4277607ef28945765188d6284d4"
 
 [[package]]
-name = "jetty-vt"
-version = "0.1.0"
-dependencies = [
- "regex-automata",
- "thiserror",
- "unicode-width",
-]
-
-[[package]]
 name = "js-sys"
 version = "0.3.107"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1048,10 +1039,10 @@ name = "vt-diff"
 version = "0.1.0"
 dependencies = [
  "anyhow",
- "jetty-vt",
  "serde",
  "thiserror",
  "toml",
+ "witty-vt",
 ]
 
 [[package]]
@@ -1061,12 +1052,12 @@ dependencies = [
  "alacritty_terminal",
  "anyhow",
  "criterion",
- "jetty-vt",
  "rio-vt",
  "serde",
  "thiserror",
  "toml",
  "vt-diff",
+ "witty-vt",
 ]
 
 [[package]]
@@ -1302,6 +1293,15 @@ name = "winnow"
 version = "1.0.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "8c3b93199df0ab874cdf0c6a94f0a0dc3423fe41f1cafb62b8bd7b1deb277aef"
+
+[[package]]
+name = "witty-vt"
+version = "0.1.0"
+dependencies = [
+ "regex-automata",
+ "thiserror",
+ "unicode-width",
+]
 
 [[package]]
 name = "zerocopy"

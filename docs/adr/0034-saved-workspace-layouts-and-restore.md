@@ -17,13 +17,13 @@ Running a saved command again on its own is unsafe: it may be destructive, inter
 gone (Zellij holds commands behind "Press ENTER to run"; tmux-resurrect runs only a safe list).
 
 ## Decision
-- **What is saved.** The server keeps every workspace's layout in `$XDG_STATE_HOME/jetty/layouts.json`: its name,
+- **What is saved.** The server keeps every workspace's layout in `$XDG_STATE_HOME/witty/layouts.json`: its name,
   whether the user named it, its repo, its tabs in order with the active tab, each tab's split tree with ratios, its
   focused terminal and custom title, its scratch terminal, and whether a window showed it. Per terminal: its folder,
   title, profile name, the command it was launched with, the agent detected or launched in it (adapter and session id),
   the trusted command its shell was running (shell integration), and a command still held from an earlier restore. Never
   the screen, scrollback or the launch's environment.
-- **The format.** A versioned JSON store file like the others in `jetty-persist` (`{"version":1,"workspaces":[…]}`,
+- **The format.** A versioned JSON store file like the others in `witty-persist` (`{"version":1,"workspaces":[…]}`,
   with their shared rules). A split is `{"split": {dir, ratio, a, b}}` and a terminal is `{"leaf": {...}}`. The file is
   private (0600 in a 0700 folder) and written atomically: a private temp file beside it, `fsync`, rename; a failed
   write leaves the previous file whole. A damaged file is moved aside (`layouts.json.corrupt-<time>`) and
@@ -46,13 +46,13 @@ gone (Zellij holds commands behind "Press ENTER to run"; tmux-resurrect runs onl
   in `layouts.superseded.json`, unless the new server could not read the older build's file as it started, in which case
   no such copy is made. Cost: a short visit to an older build replaces the arrangement from before it; and a save that
   is interrupted, or that cannot remove a file, can leave a stale one beside `layouts.json`, which then wins over what a
-  build from before this rule saves. The exact rules are in `crates/jetty-persist/src/versioned/beside.rs`.
+  build from before this rule saves. The exact rules are in `crates/witty-persist/src/versioned/beside.rs`.
 - **A layout file that cannot be read at start** (its permissions, a failing disk; #658) is neither removed nor written
   over. The start goes on without it, and leaves it in place, so fixing the cause and restarting before anything is
   saved restores it. The next save first keeps it as `<file name>.unread-<time>`, with a warning: the running server
   never loaded it, and left as it was it could later win over everything saved since. The file that save writes over
   stays in place as well until the write replaces it, so a write that fails loses nothing. One exception: a file of
-  another user (one `sudo jetty` with the same home folder) can be neither linked nor read, so it is renamed, which
+  another user (one `sudo witty` with the same home folder) can be neither linked nor read, so it is renamed, which
   needs only the folder's permission; otherwise it would block every save. Cost: if that write then fails as well, only
   the `.unread-` name remains, and correcting its permissions no longer restores it. When it cannot be renamed either,
   the save fails; it is never written over.
@@ -60,7 +60,7 @@ gone (Zellij holds commands behind "Press ENTER to run"; tmux-resurrect runs onl
   changing. At most once per second after a change, or in the same router turn when a terminal is started or taken over
   or could not be (a reopened terminal whose launched command fails right after starting counts), or a held command
   is run or dismissed, it builds the layouts from the model and, if anything besides terminal titles differs from the
-  last save, sends them to the existing `jetty-persist` thread, which coalesces to the newest and writes. Saved at once,
+  last save, sends them to the existing `witty-persist` thread, which coalesces to the newest and writes. Saved at once,
   a terminal made just before a crash is taken over in its place, not in "Recovered", a command already answered is not
   offered again, and the session of a terminal that did not come back is not recorded a second time; all are rare next to
   the drags and resizes the delay exists for. Bound: the persist thread writes that save after the turn, so a `SIGKILL`
@@ -69,7 +69,7 @@ gone (Zellij holds commands behind "Press ENTER to run"; tmux-resurrect runs onl
   path, and the router never touches the disk.
 - **Restore.** On start, the server restores whatever the file holds. The file holds workspaces only when the last
   server ended without Quit and End Everything and with workspaces open: a crash, `SIGKILL`, a reboot, a logout or a
-  restart for an upgrade. Each workspace comes back **detached**, the most recently used last, so a plain `jetty`
+  restart for an upgrade. Each workspace comes back **detached**, the most recently used last, so a plain `witty`
   reattaches it first; every terminal starts as the shell in its saved folder (the home folder when none was saved), and
   never in another, with its profile's name and saved title. The Overview lists them like any detached workspace. When
   the folder is missing (a network drive not mounted yet), or neither the shell nor a fallback shell can be started, the
@@ -118,7 +118,7 @@ gone (Zellij holds commands behind "Press ENTER to run"; tmux-resurrect runs onl
   context, which a list cannot know; holding every command behind the re-run dialog costs one click.
 - **Restore attached, reopening the windows.** Windows open where the desktop places them (no size or position is
   remembered, spec §7) and several windows at once after a login is a surprise; detached workspaces wait in the
-  Overview and the switcher, and a plain `jetty` reattaches the most recent one.
+  Overview and the switcher, and a plain `witty` reattaches the most recent one.
 - **Save on every change** without the one-second delay. A burst (a split, a resize, a few `cd`s) would `fsync` the
   file for each; one second bounds both the writes and what a crash loses.
 - **A periodic save** (Zellij every 60 s). Loses up to a minute on a crash and writes while nothing changes.
@@ -137,8 +137,8 @@ gone (Zellij holds commands behind "Press ENTER to run"; tmux-resurrect runs onl
 ## Consequences
 - A crash or a reboot costs the processes and their screens, not the arrangement; an upgrade restart through
   "Restart Now…" brings the workspaces back once both the old and the new server save layouts.
-- `jetty-core` holds the saved types and the restore rule (`Model::saved_layout`, `Model::restore`,
-  `Model::end_for_restart`, `SavedTerminal::held_command`) and the `LayoutStore` port; `jetty-persist` holds the JSON
+- `witty-core` holds the saved types and the restore rule (`Model::saved_layout`, `Model::restore`,
+  `Model::end_for_restart`, `SavedTerminal::held_command`) and the `LayoutStore` port; `witty-persist` holds the JSON
   format; the server holds the save timing (`LayoutSaver`) and the restore at start. File I/O stays on the persist
   thread.
 - The wire carries a terminal's held command (`TerminalView::held_command`) and its answer (`ClientMsg::AnswerHeld`),
@@ -169,6 +169,6 @@ gone (Zellij holds commands behind "Press ENTER to run"; tmux-resurrect runs onl
   some later change, so a server that crashed soon after each start would have recorded it again every time.
 - 2026-12-14 (#444). Decision, "When it is saved", replaced: "At most once per second after a change it builds the
   layouts from the model and, if anything besides terminal titles differs from the last save, sends them to the
-  existing `jetty-persist` thread, which coalesces to the newest and writes." Why: a tab made, or a held command
+  existing `witty-persist` thread, which coalesces to the newest and writes." Why: a tab made, or a held command
   answered, within a second before a crash was lost from the saved layouts, so its terminal was taken over into
   "Recovered" and an answered command was offered again (#444, #576).

@@ -1,0 +1,381 @@
+//! The Overview's preview: the previewed terminal, which follows the
+//! selection; the stream the server sends for it when it is not this
+//! window's own, with its screen; the copy of the rows that fit
+//! ([`PreviewGrid`], which `visible_rows` and `visible_cols` pick; all in the
+//! child `grid`);
+//! its heading; the keys typed into it (the child `typing`); and when it
+//! counts as seen.
+//!
+//! [`PreviewState::source`] is the one rule for the preview's screen: what
+//! the window paints and what it prepares both read it.
+//!
+//! Logic only. The overlay (`OverviewState`) owns one, points it at the
+//! selected row ([`follow`](PreviewState::follow)) and hands it the keys
+//! while the preview has them, with the chords it must not type and the
+//! overlay's paste pin.
+//!
+//! The previewed terminal keeps the size its own window gave it: a preview
+//! never resizes it, with the keyboard or not. Its grid is usually larger than the
+//! preview. [`PreviewGrid`] holds
+//! the part that fits, at the window's font size: the columns from the left
+//! and the rows `visible_rows` picks. It is copied only when the
+//! terminal's screen, the terminal or the fit changed, and only changed
+//! rows are marked for the renderer. An input method's preedit drawn into
+//! the source is copied with its cells, and the copy's cursor (the caret
+//! while a preedit shows) is the source's less the crop's first row and
+//! column: the window places the platform's caret from it.
+
+use std::collections::HashMap;
+use std::time::{Duration, Instant};
+
+use witty_protocol::{ClientMsg, StatusView, TermUpdate, TerminalId, TerminalView};
+use witty_render::GridView;
+
+use super::overlay::Effect;
+use crate::input_router::KeyRouter;
+use crate::status::seen_to_send;
+use crate::term_view::TermView;
+
+mod grid;
+mod typing;
+
+pub(super) use grid::PreviewGrid;
+#[cfg(test)]
+pub use grid::{visible_cols, visible_rows};
+
+/// How long a preview is on screen in a focused window before it counts as
+/// seen.
+pub(crate) const SEEN_DWELL: Duration = Duration::from_secs(1);
+
+/// The terminal the server streams as the preview, and its screen once an
+/// update for it arrived.
+#[derive(Debug)]
+struct Stream {
+    term: TerminalId,
+    screen: Option<TermView>,
+}
+
+/// The Overview's preview of one window.
+#[derive(Debug)]
+pub(crate) struct PreviewState {
+    /// The terminal the preview shows (the selected terminal row's).
+    term: Option<TerminalId>,
+    /// The window has room for the preview. While it has none the terminal,
+    /// its stream and its last screen are kept, but nobody looks at it: the
+    /// server is told of no preview, and sends no stream.
+    drawn: bool,
+    /// The stream the server sends as the preview: the previewed terminal
+    /// unless it is this window's own (whose screen the window has).
+    stream: Option<Stream>,
+    /// An update of the previewed terminal arrived since the preview last
+    /// began to show it: its screen, streamed or the window's own copy, is the
+    /// terminal's now, not one from before the server sent its updates.
+    current: bool,
+    /// This window's own terminals: those of its workspace, as the window's
+    /// layout has them (`Mirror::in_workspace`), whose updates go to the
+    /// window's copy. The one rule for what the preview streams.
+    own: Vec<TerminalId>,
+    /// The part of the previewed grid the window draws.
+    shown: PreviewGrid,
+    /// The preview's heading, set when the preview or rows change.
+    title: String,
+    /// The keys typed into the preview: it owes the releases of the presses
+    /// it sent.
+    keys: KeyRouter,
+    /// The previewed terminal was typed or pasted into: it is seen at once.
+    typed: Option<TerminalId>,
+    /// The previewed terminal and since when it has been on screen in the
+    /// focused window (see [`SEEN_DWELL`]).
+    dwell: Option<(TerminalId, Instant)>,
+    /// The statuses `MarkSeen` was sent for (see [`seen_to_send`]).
+    seen_sent: HashMap<TerminalId, StatusView>,
+}
+
+impl PreviewState {
+    /// A preview of `term` (the window's focused terminal as the Overview
+    /// opens), streaming nothing yet.
+    pub(super) fn new(term: Option<TerminalId>) -> Self {
+        Self {
+            term,
+            drawn: true,
+            stream: None,
+            current: false,
+            own: Vec::new(),
+            shown: PreviewGrid::default(),
+            title: String::new(),
+            keys: KeyRouter::default(),
+            typed: None,
+            dwell: None,
+            seen_sent: HashMap::new(),
+        }
+    }
+
+    /// The previewed terminal.
+    #[must_use]
+    pub(crate) fn term(&self) -> Option<TerminalId> {
+        self.term
+    }
+
+    /// Whether the window has room for the preview.
+    pub(super) fn drawn(&self) -> bool {
+        self.drawn
+    }
+
+    /// The terminal the server is told the preview shows: none while the
+    /// preview is not drawn.
+    pub(super) fn looked_at(&self) -> Option<TerminalId> {
+        self.term.filter(|_| self.drawn)
+    }
+
+    /// Takes whether the window has room for the preview, and tells the server
+    /// when that changes what is looked at.
+    pub(super) fn set_drawn(&mut self, drawn: bool, effects: &mut Vec<Effect>) {
+        if drawn != self.drawn {
+            self.drawn = drawn;
+            self.current = false;
+            if self.term.is_some() {
+                self.tell(effects);
+            }
+        }
+    }
+
+    /// Tells the server which terminal the preview shows.
+    fn tell(&self, effects: &mut Vec<Effect>) {
+        let term = self.looked_at();
+        effects.push(Effect::Send(ClientMsg::Preview { term }));
+    }
+
+    /// Sends `msg`, which is about `term` and which the server takes only for
+    /// a terminal of this window's workspace or its preview. A preview that is
+    /// not drawn is named for just that message.
+    pub(super) fn send_about(&self, term: TerminalId, msg: ClientMsg, effects: &mut Vec<Effect>) {
+        let unnamed = !self.drawn && self.streamed() == Some(term);
+        if unnamed {
+            effects.push(Effect::Send(ClientMsg::Preview { term: Some(term) }));
+        }
+        effects.push(Effect::Send(msg));
+        if unnamed {
+            self.tell(effects);
+        }
+    }
+
+    /// The terminal the server streams as the preview (while it is drawn).
+    #[must_use]
+    pub(crate) fn streamed(&self) -> Option<TerminalId> {
+        self.stream.as_ref().map(|s| s.term)
+    }
+
+    /// The preview's heading (empty with nothing previewed).
+    pub(super) fn title(&self) -> &str {
+        &self.title
+    }
+
+    /// The one rule for the preview's screen, for paint and prepare
+    /// ([`sync_shown`](Self::sync_shown)): `own`, the window's copy when the
+    /// terminal is in its workspace, else the streamed screen. A window copy
+    /// of a terminal outside the workspace is never passed (it would be
+    /// stale).
+    pub(crate) fn source<'a>(&'a self, own: Option<&'a TermView>) -> Option<&'a TermView> {
+        own.or_else(|| self.stream.as_ref()?.screen.as_ref())
+    }
+
+    /// Copies the part of [`source`](Self::source)`(own)` that fits `fit`
+    /// `(cols, rows)` into the preview's grid, and returns it to prepare
+    /// (`has_keyboard`: the preview has the keys, so it follows the cursor's
+    /// column); `None` with nothing previewed or no screen for it.
+    pub(crate) fn sync_shown(
+        &mut self,
+        own: Option<&TermView>,
+        fit: (u16, u16),
+        has_keyboard: bool,
+    ) -> Option<&mut GridView> {
+        let term = self.term?;
+        // `source` borrows the whole preview: the grid steps out while it is
+        // copied into (a move, no allocation).
+        let mut shown = std::mem::take(&mut self.shown);
+        let src = self.source(own);
+        if let Some(src) = src {
+            shown.sync(term, &src.grid, fit, has_keyboard, src.preedit_drawn());
+        }
+        let copied = src.is_some();
+        self.shown = shown;
+        copied.then_some(self.shown.grid_mut())
+    }
+
+    /// Applies an update of the streamed terminal to its screen; an update
+    /// of any other terminal is not the preview's.
+    pub(crate) fn apply_update(&mut self, u: &TermUpdate) {
+        let Some(stream) = self.stream.as_mut().filter(|s| s.term == u.term) else {
+            return;
+        };
+        stream.screen.get_or_insert_with(TermView::default).apply(u);
+        self.current = self.drawn;
+        self.shown.mark_stale();
+    }
+
+    /// Whether the screen of `term` is the previewed terminal's as it is now.
+    /// Not while the preview is not drawn, when the server may send no update
+    /// of it, nor until the first update once it shows `term`.
+    pub(super) fn is_current(&self, term: TerminalId) -> bool {
+        self.current && self.term == Some(term)
+    }
+
+    /// Whether the streamed `term` has bracketed paste on; off while its
+    /// screen is not [current](Self::is_current).
+    pub(super) fn streamed_bracketed(&self, term: TerminalId) -> bool {
+        self.stream
+            .as_ref()
+            .filter(|s| s.term == term && self.is_current(term))
+            .and_then(|s| s.screen.as_ref())
+            .is_some_and(|v| v.modes.bracketed_paste)
+    }
+
+    /// The streamed screen of `term`, to draw the input method's preedit
+    /// into (the screen [`source`](Self::source) reads when the window has
+    /// no copy of `term`); `None` when `term` is not streamed or no update
+    /// arrived yet. The copy follows at the next sync.
+    pub(crate) fn streamed_screen_mut(&mut self, term: TerminalId) -> Option<&mut TermView> {
+        let stream = self.stream.as_mut().filter(|s| s.term == term)?;
+        self.shown.mark_stale();
+        stream.screen.as_mut()
+    }
+
+    /// Takes the streamed screen (a streamed terminal that joined the
+    /// window's workspace: its updates go to the window's copy now).
+    pub(super) fn take_screen(&mut self) -> Option<TermView> {
+        self.stream.as_mut()?.screen.take()
+    }
+
+    /// An update of `term` was applied to the window's own copy: the preview
+    /// of an own terminal reads that one.
+    pub(super) fn own_updated(&mut self, term: TerminalId) {
+        if self.term == Some(term) {
+            self.current = self.drawn;
+        }
+        self.screen_changed(term);
+    }
+
+    /// `term`'s screen changed in the window (an update, or a preedit drawn
+    /// into it): copy it again if previewed.
+    pub(super) fn screen_changed(&mut self, term: TerminalId) {
+        if self.term == Some(term) {
+            self.shown.mark_stale();
+        }
+    }
+
+    /// Points the preview at `term`, the selected terminal row's, with
+    /// heading `heading`, and tells the server which terminal it is, own or
+    /// not: the server counts only the preview as looked at while the
+    /// Overview covers the panes, and streams it unless one of this window's
+    /// visible panes shows it. Updates of an own terminal (see
+    /// [`set_own`](Self::set_own)) go to the window's copy, which is the
+    /// screen the preview reads for it (so an own terminal in a background
+    /// tab shows live); the stream is only other terminals. While the preview is
+    /// not drawn the server is told nothing: [`set_drawn`](Self::set_drawn)
+    /// tells it once there is room.
+    pub(super) fn follow(
+        &mut self,
+        term: Option<TerminalId>,
+        heading: &str,
+        effects: &mut Vec<Effect>,
+    ) {
+        let changed = term != self.term;
+        if changed {
+            self.term = term;
+            self.current = false;
+            self.typed = None;
+            // A release owed to the old preview must not reach the new one.
+            self.keys.forget();
+            self.shown.mark_stale();
+        }
+        self.title.clear();
+        if term.is_some() {
+            self.title.push_str(heading);
+        }
+        let restream = self.restream(effects);
+        if self.drawn && (changed || restream) {
+            self.tell(effects);
+        }
+    }
+
+    /// Takes this window's own terminals, `terms`, as its layout changed: a
+    /// previewed terminal that joined them stops streaming (the window
+    /// adopts its screen first), and one that left them streams.
+    pub(super) fn set_own(
+        &mut self,
+        terms: impl IntoIterator<Item = TerminalId>,
+        effects: &mut Vec<Effect>,
+    ) {
+        self.own.clear();
+        self.own.extend(terms);
+        if self.restream(effects) && self.drawn {
+            self.tell(effects);
+        }
+    }
+
+    /// Streams the previewed terminal unless it is own. A stream that ends
+    /// is stopped once, and its screen goes. Returns whether the stream
+    /// changed.
+    fn restream(&mut self, effects: &mut Vec<Effect>) -> bool {
+        let stream = self.term.filter(|t| !self.own.contains(t));
+        if stream == self.streamed() {
+            return false;
+        }
+        if let Some(old) = self.streamed() {
+            effects.push(Effect::StreamStopped(old));
+        }
+        self.stream = stream.map(|term| Stream { term, screen: None });
+        self.current = false;
+        true
+    }
+
+    /// `MarkSeen` for the previewed terminal (see [`seen_to_send`], with
+    /// each terminal's status in `terminals`) once it has been on screen for
+    /// [`SEEN_DWELL`] while the window has focus, or at once after a key or
+    /// paste was typed into it. Selecting a row alone never clears its
+    /// status, so walking the list (or a filter that the clearing would
+    /// drain) marks nothing, nor does a preview that is not drawn. `now` is
+    /// injected.
+    pub(super) fn seen(
+        &mut self,
+        window_focused: bool,
+        now: Instant,
+        terminals: &HashMap<TerminalId, TerminalView>,
+    ) -> Vec<ClientMsg> {
+        let looked_at = self.looked_at().filter(|_| window_focused);
+        match looked_at {
+            None => self.dwell = None,
+            Some(t) if self.dwell.is_none_or(|(d, _)| d != t) => self.dwell = Some((t, now)),
+            Some(_) => {}
+        }
+        let ready = looked_at.filter(|t| {
+            self.typed == Some(*t)
+                || self
+                    .dwell
+                    .is_some_and(|(_, since)| now.saturating_duration_since(since) >= SEEN_DWELL)
+        });
+        seen_to_send(
+            window_focused,
+            ready.as_slice(),
+            terminals,
+            &mut self.seen_sent,
+        )
+    }
+
+    /// How long until the preview's dwell is over, while one runs.
+    pub(super) fn dwell_left(&self, now: Instant) -> Option<Duration> {
+        let (_, since) = self.dwell?;
+        SEEN_DWELL
+            .checked_sub(now.saturating_duration_since(since))
+            .filter(|d| !d.is_zero())
+    }
+}
+
+/// Test-only readers.
+#[cfg(test)]
+impl PreviewState {
+    /// The previewed terminal was typed or pasted into.
+    pub(crate) fn typed(&self) -> Option<TerminalId> {
+        self.typed
+    }
+}

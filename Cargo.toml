@@ -11,7 +11,7 @@ rust-version = "1.100"
 publish = false
 
 [workspace.dependencies]
-jetty-core = { version = "0.1.0", path = "crates/jetty-core" }
+witty-core = { version = "0.1.0", path = "crates/witty-core" }
 portable-pty = "0.9"
 interprocess = "2.4"
 crossbeam-channel = "0.5"
@@ -22,7 +22,7 @@ postcard = { version = "1", default-features = false, features = ["use-std"] }
 egui = "0.38"
 eframe = { version = "0.38", default-features = false, features = ["wgpu", "wayland", "x11", "default_fonts", "clipboard"] }
 egui-wgpu = "0.38"
-# Fonts for the characters the chrome's fonts lack, found by the system's font fallback (jetty-ui, ADR-0041).
+# Fonts for the characters the chrome's fonts lack, found by the system's font fallback (witty-ui, ADR-0041).
 egui_system_font_provider = "0.38"
 cosmic-text = "0.19"
 bytemuck = { version = "1", features = ["derive"] }
@@ -31,24 +31,24 @@ toml_edit = "0.25"
 notify = "8"
 thiserror = "2"
 unicode-width = { version = "=0.2.3", default-features = false }
-jetty-protocol = { version = "0.1.0", path = "crates/jetty-protocol" }
-jetty-platform = { version = "0.1.0", path = "crates/jetty-platform" }
-jetty-persist = { version = "0.1.0", path = "crates/jetty-persist" }
-jetty-term = { version = "0.1.0", path = "crates/jetty-term" }
-jetty-pty = { version = "0.1.0", path = "crates/jetty-pty" }
-jetty-config = { version = "0.1.0", path = "crates/jetty-config" }
-jetty-server = { version = "0.1.0", path = "crates/jetty-server" }
-jetty-server-app = { version = "0.1.0", path = "apps/server" }
-jetty-render = { version = "0.1.0", path = "crates/jetty-render" }
-jetty-ui = { version = "0.1.0", path = "crates/jetty-ui" }
-jetty-vt = { version = "0.1.0", path = "crates/jetty-vt" }
-jetty-agents = { version = "0.1.0", path = "crates/jetty-agents" }
-jetty-context = { version = "0.1.0", path = "crates/jetty-context" }
-jetty-dbus = { version = "0.1.0", path = "crates/jetty-dbus" }
-jetty-preview = { version = "0.1.0", path = "crates/jetty-preview" }
-jetty-tray = { version = "0.1.0", path = "crates/jetty-tray" }
+witty-protocol = { version = "0.1.0", path = "crates/witty-protocol" }
+witty-platform = { version = "0.1.0", path = "crates/witty-platform" }
+witty-persist = { version = "0.1.0", path = "crates/witty-persist" }
+witty-term = { version = "0.1.0", path = "crates/witty-term" }
+witty-pty = { version = "0.1.0", path = "crates/witty-pty" }
+witty-config = { version = "0.1.0", path = "crates/witty-config" }
+witty-server = { version = "0.1.0", path = "crates/witty-server" }
+witty-server-app = { version = "0.1.0", path = "apps/server" }
+witty-render = { version = "0.1.0", path = "crates/witty-render" }
+witty-ui = { version = "0.1.0", path = "crates/witty-ui" }
+witty-vt = { version = "0.1.0", path = "crates/witty-vt" }
+witty-agents = { version = "0.1.0", path = "crates/witty-agents" }
+witty-context = { version = "0.1.0", path = "crates/witty-context" }
+witty-dbus = { version = "0.1.0", path = "crates/witty-dbus" }
+witty-preview = { version = "0.1.0", path = "crates/witty-preview" }
+witty-tray = { version = "0.1.0", path = "crates/witty-tray" }
 anyhow = "1"
-# File-type sniffing by magic number (jetty-preview); no default features: `cfb` (OLE) is not needed.
+# File-type sniffing by magic number (witty-preview); no default features: `cfb` (OLE) is not needed.
 infer = { version = "0.22", default-features = false }
 nix = { version = "0.32", default-features = false, features = ["user"] }
 rustix = { version = "1", default-features = false, features = ["std", "event", "process", "pipe", "fs", "net", "rand", "stdio", "system", "termios", "time"] }
@@ -68,14 +68,14 @@ pipewire = "0.10"
 clap = { version = "4", features = ["derive"] }
 signal-hook = "0.4"
 ctrlc = { version = "3", features = ["termination"] }
-# The Wayland session in jetty-platform (feature `wayland`); the versions eframe/winit already lock.
+# The Wayland session in witty-platform (feature `wayland`); the versions eframe/winit already lock.
 wayland-client = "0.31"
 wayland-backend = "0.3"
 wayland-protocols = "0.32"
 raw-window-handle = "0.6"
-# The key tap in jetty-platform's Wayland session loads libxkbcommon at run time; the version winit already locks.
+# The key tap in witty-platform's Wayland session loads libxkbcommon at run time; the version winit already locks.
 xkbcommon-dl = "0.4.2"
-# The X11 session in jetty-platform (feature `x11`): its own pure-Rust connection; the version winit already locks.
+# The X11 session in witty-platform (feature `x11`): its own pure-Rust connection; the version winit already locks.
 x11rb = { version = "0.13", default-features = false }
 
 [workspace.lints.rust]

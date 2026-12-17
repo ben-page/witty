@@ -1,5 +1,5 @@
 # Escape sequences: save and restore cursor, index, tab set, character sets, keypad. Case format: see src/spec/. Every expected value is a ruling under
-# the ruling principles in docs/engineering/jetty-vt/principles.md, with its sources (one quote per entry) and principle.
+# the ruling principles in docs/engineering/witty-vt/principles.md, with its sources (one quote per entry) and principle.
 # xterm source quotes: ThomasDickey/xterm-snapshots fe8ad11 (master, read 2026-12-08).
 
 [[case]]
@@ -134,7 +134,7 @@ sources = [
   "xterm charproc.c, case CASE_IND (line 5484): 'TRACE((\"CASE_IND - index\\n\")); xtermIndex(xw, 1);'",
   "xterm cursor.c, xtermIndex() (line 297): 'indexing when below scrolling region is cursor down. ... if (screen->cur_row > screen->bot_marg || screen->cur_row + amount <= screen->bot_marg ... CursorDown(screen, j = screen->bot_marg - screen->cur_row); xtermScroll(xw, amount - j);'",
   "xterm util.c, xtermScroll() (line 968): 'limit = screen->bot_marg - screen->top_marg + 1; if (amount > limit) amount = limit; if (amount <= 0) return; ... Boolean scroll_all_lines = (Boolean) (screen->scrollWidget && !screen->whichBuf && screen->top_marg == 0);'",
-  "jetty-vt inventory (docs/engineering/vt-inventory.md), decision 9: \"9. **A scroll region pushes lines into scrollback only when it covers the whole screen.** Both engines push whenever the top margin is row 0, which leaves the rows below a bottom margin with the wrong line numbers (#41).\"",
+  "witty-vt inventory (docs/engineering/vt-inventory.md), decision 9: \"9. **A scroll region pushes lines into scrollback only when it covers the whole screen.** Both engines push whenever the top margin is row 0, which leaves the rows below a bottom margin with the wrong line numbers (#41).\"",
 ]
 [case.expect]
 screen = ["", " b", ""]
@@ -363,8 +363,8 @@ steps = [ { bytes = 'x\r\nabcdefg\e[H\eM\e[3;1H\nZZ' } ]
 principle = 3
 sources = [
   "VT100 User Guide, chapter 3, RI (https://vt100.net/docs/vt100-ug/chapter3.html): \"RI – Reverse Index ESC M Move the active position to the same horizontal position on the preceding line. If the active position is at the top margin, a scroll down is performed.\"",
-  "Jetty issue #252 (github.com/ben-page/jetty/issues/252), scenario: \"on 5×3, feed `x\\r\\nabcdefg`, `ESC[H`, `ESC M`, `ESC[3;1H`, LF, `ZZ`, then extract the text and resize to 10 columns.\"",
-  "jetty-vt engineering notes (docs/engineering/jetty-vt/storage.md § Storage), Wrap flags and row moves: \"A grid row move (RI, SD, IL, DL, SU, or a linefeed inside a region) clears the soft-wrap flag of a row whose continuation moved away: on a live row, and on the newest history row when a region at the top scrolls without reaching history\"",
+  "Witty issue #252 (github.com/ben-page/witty/issues/252), scenario: \"on 5×3, feed `x\\r\\nabcdefg`, `ESC[H`, `ESC M`, `ESC[3;1H`, LF, `ZZ`, then extract the text and resize to 10 columns.\"",
+  "witty-vt engineering notes (docs/engineering/witty-vt/storage.md § Storage), Wrap flags and row moves: \"A grid row move (RI, SD, IL, DL, SU, or a linefeed inside a region) clears the soft-wrap flag of a row whose continuation moved away: on a live row, and on the newest history row when a region at the top scrolls without reaching history\"",
 ]
 [case.expect]
 screen = ["x", "abcde", "ZZ"]

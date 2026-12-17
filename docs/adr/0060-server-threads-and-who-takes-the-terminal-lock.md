@@ -31,31 +31,31 @@ tray helper.
 | Thread | What it owns | What ends it |
 |---|---|---|
 | **Per terminal** | | |
-| `jetty-pty-read-<t>` | Reading and parsing the output, its events, the report of the exit | The output ends, or the program has exited and its last output is read (at most 4 MiB), or a wait on the PTY fails |
-| `jetty-pty-write-<t>` | Every write to the PTY: input, and the terminal's own replies | Its queue closes, a write fails, or the terminal ends or is let go while a write waits |
-| `jetty-pty-kill-<t>` | `SIGKILL` for a program still running 2 s after its `SIGHUP` | The program ends, or the kill |
-| `jetty-pty-reap-<t>` | Ending a program whose terminal failed to start after it | The program is reaped |
+| `witty-pty-read-<t>` | Reading and parsing the output, its events, the report of the exit | The output ends, or the program has exited and its last output is read (at most 4 MiB), or a wait on the PTY fails |
+| `witty-pty-write-<t>` | Every write to the PTY: input, and the terminal's own replies | Its queue closes, a write fails, or the terminal ends or is let go while a write waits |
+| `witty-pty-kill-<t>` | `SIGKILL` for a program still running 2 s after its `SIGHUP` | The program ends, or the kill |
+| `witty-pty-reap-<t>` | Ending a program whose terminal failed to start after it | The program is reaped |
 | **Per connection** | | |
-| `jetty-hello-<n>` | The handshake, 2 s at most | It has started the next two, or refused |
-| `jetty-client-read-<n>` | Decoding and checking what the window sends: pacing goes to the session, the rest to the router | The connection ends; it tells the router |
-| `jetty-session-<n>` | Every write to the socket after the handshake, the pace of updates (ADR-0012), and the window's scrolls, resizes and queries | The router or the reader lets go of it, or a write fails |
-| `jetty-close-<n>` | Cutting the connection of a window the server closed, 2 s later, in case it does not read its last message | The cut |
+| `witty-hello-<n>` | The handshake, 2 s at most | It has started the next two, or refused |
+| `witty-client-read-<n>` | Decoding and checking what the window sends: pacing goes to the session, the rest to the router | The connection ends; it tells the router |
+| `witty-session-<n>` | Every write to the socket after the handshake, the pace of updates (ADR-0012), and the window's scrolls, resizes and queries | The router or the reader lets go of it, or a write fails |
+| `witty-close-<n>` | Cutting the connection of a window the server closed, 2 s later, in case it does not read its last message | The cut |
 | **One per server** | | |
 | main | Starting everything, then waiting for the router | The router's end |
-| `jetty-router` | The model, the handles, every decision | The exit, or a hand-over to a newer build |
-| `jetty-accept` | Accepting connections | The router stops it as the server exits, before any window is closed, or hands itself over |
-| `jetty-persist` | Writing Recently closed and the layouts | The router's last save, waited for 5 s |
-| `jetty-context` | Finding each terminal's git context (ADR-0028). It runs `git`, 2 s at most each | The router's end, waited for 3 s |
-| `jetty-ctx-probe`, `jetty-ctx-reap` | Calls that may hang on a dead disk: file checks, and the reaping of a killed `git`. The context thread stops waiting for them; with 16 stuck it starts no more | The context thread lets go of it, or, once given up, the call returns; the process is reaped |
-| `jetty-agents` | The agent adapters' work (ADR-0019) | The server lets go of it |
-| `jetty-agents-hooks`, `jetty-agents-hook` | The hook socket; one thread per hook line, 64 at most, 2 s each | As above; the line is read |
-| `jetty-config-watch` | Rereading a changed `config.toml`; the `notify` crate has a thread of its own beside it | The server's end |
-| `jetty-keeper-link-read`, `jetty-keeper-link-write` | The socket to the keeper | The connection's end |
-| `jetty-signals` | `SIGINT`, `SIGTERM`, `SIGHUP` | The process's end |
-| `jetty-tray-wait` | Starting the tray helper and waiting for its end | The helper's end |
+| `witty-router` | The model, the handles, every decision | The exit, or a hand-over to a newer build |
+| `witty-accept` | Accepting connections | The router stops it as the server exits, before any window is closed, or hands itself over |
+| `witty-persist` | Writing Recently closed and the layouts | The router's last save, waited for 5 s |
+| `witty-context` | Finding each terminal's git context (ADR-0028). It runs `git`, 2 s at most each | The router's end, waited for 3 s |
+| `witty-ctx-probe`, `witty-ctx-reap` | Calls that may hang on a dead disk: file checks, and the reaping of a killed `git`. The context thread stops waiting for them; with 16 stuck it starts no more | The context thread lets go of it, or, once given up, the call returns; the process is reaped |
+| `witty-agents` | The agent adapters' work (ADR-0019) | The server lets go of it |
+| `witty-agents-hooks`, `witty-agents-hook` | The hook socket; one thread per hook line, 64 at most, 2 s each | As above; the line is read |
+| `witty-config-watch` | Rereading a changed `config.toml`; the `notify` crate has a thread of its own beside it | The server's end |
+| `witty-keeper-link-read`, `witty-keeper-link-write` | The socket to the keeper | The connection's end |
+| `witty-signals` | `SIGINT`, `SIGTERM`, `SIGHUP` | The process's end |
+| `witty-tray-wait` | Starting the tray helper and waiting for its end | The helper's end |
 | **While an upgrade runs** (ADR-0055) | | |
-| `jetty-takeover` | The conversation with the other build's server, on both sides | The conversation's end; the router bounds each stage |
-| `jetty-relaunch` | Waiting for the old server's windows to have read their last message | Their sessions' end, waited for 2 s |
+| `witty-takeover` | The conversation with the other build's server, on both sides | The conversation's end; the router bounds each stage |
+| `witty-relaunch` | Waiting for the old server's windows to have read their last message | Their sessions' end, waited for 2 s |
 
 Two more processes: the keeper, which holds the terminals' PTYs through a crash (ADR-0037, ADR-0050), and the tray
 helper (ADR-0021, ADR-0045). Neither shares memory with the server, so neither can take a terminal's lock.
@@ -112,7 +112,7 @@ orders.
 ### The bounds
 The owner kept these on 2026-12-13, as they are. A flooding terminal's events; over a bound the oldest go:
 
-| Kind | Per batch, in the reader (`jetty-term`, `batch.rs`) | Waiting for the router, per terminal (`pending_events.rs`) |
+| Kind | Per batch, in the reader (`witty-term`, `batch.rs`) | Waiting for the router, per terminal (`pending_events.rs`) |
 |---|---|---|
 | Title; folder | 1 each | 1 each |
 | Bells | 1; up to 16 when status reports part them | 1; up to 64 when status reports part them |

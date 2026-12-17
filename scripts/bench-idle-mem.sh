@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Windowed idle gates for jetty (server, its tray helper and one client window, one idle shell), as PASS/FAIL lines:
+# Windowed idle gates for witty (server, its tray helper and one client window, one idle shell), as PASS/FAIL lines:
 #   idle CPU over 30 s (server + client + tray; TRAY_RUNS=0: server + client) <= 0.20 %
 #   client RSS                                    <  100,000,000 bytes
 #   server RSS, idle                              <  10,000,000 bytes
@@ -17,7 +17,7 @@
 set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/bench-common.sh"
 require_tools "$ALACRITTY"
-require "$JETTY" "$JETTY_SERVER"
+require "$WITTY" "$WITTY_SERVER"
 
 cpu_secs() { awk -v hz="$(getconf CLK_TCK)" '{ print ($14 + $15) / hz }' "/proc/$1/stat"; }
 rss_bytes() { awk '/VmRSS/ { print $2 * 1024 }' "/proc/$1/status" 2>/dev/null || true; }
@@ -28,11 +28,11 @@ FAILS=0
 # What runs where. With TRAY_RUNS=1 (the default) every server this script starts runs its tray helper, and every
 # binary (server, clients, tray) is on a private session bus: private_bus_start (bench-common.sh) runs a dbus-daemon
 # on $JROOT/run/bench-bus and puts its address in JENV, and the server gives the tray the client's address. The tray
-# registers there, never on the owner's bus, so no second Jetty icon appears in the desktop's tray. No dbus-daemon is
+# registers there, never on the owner's bus, so no second Witty icon appears in the desktop's tray. No dbus-daemon is
 # unfit (exit 2). The idle gate counts server + client + tray; a tray that never starts leaves it with no valid
 # measurement. The scrollback, agent and two-window runs also run a tray but measure the server and clients only.
 # TRAY_RUNS=0 starts no bus and no tray: the binaries keep the caller's bus, and the tray's cost is NOT MEASURED.
-# Any other value is refused: the server would read it as on (JETTY_TRAY) while no private bus is started.
+# Any other value is refused: the server would read it as on (WITTY_TRAY) while no private bus is started.
 TRAY_RUNS="${TRAY_RUNS:-1}"
 case $TRAY_RUNS in 0 | 1) ;; *) echo "TRAY_RUNS must be 0 or 1, not '$TRAY_RUNS'" >&2; exit 2 ;; esac
 export BENCH_TRAY=$TRAY_RUNS
@@ -40,17 +40,17 @@ export BENCH_TRAY=$TRAY_RUNS
 # seed_tray_hints: records in the private state dir that the tray has already told the user what the private bus
 # lacks. On that bus the tray finds neither a tray host nor a notification service, and the first time in a state dir
 # it sends the server a hint the client shows as a notice for 6 s, which expires (and repaints) inside the measured
-# idle window. The record is what jetty-tray's FileHints writes after that hint: XDG_STATE_HOME/jetty/tray-hints,
+# idle window. The record is what witty-tray's FileHints writes after that hint: XDG_STATE_HOME/witty/tray-hints,
 # `tray` then `notifications`, one per line, mode 600 in a 700 folder (pinned by its round_trip and
 # the_hints_file_is_private tests).
 seed_tray_hints() {
-  mkdir -p "$JROOT/state/jetty"
-  chmod 700 "$JROOT/state/jetty"
-  (umask 077; printf 'tray\nnotifications\n' >"$JROOT/state/jetty/tray-hints")
+  mkdir -p "$JROOT/state/witty"
+  chmod 700 "$JROOT/state/witty"
+  (umask 077; printf 'tray\nnotifications\n' >"$JROOT/state/witty/tray-hints")
 }
 
 if [ "$TRAY_RUNS" = 1 ]; then
-  require "$ROOT/target/release/jetty-tray"
+  require "$ROOT/target/release/witty-tray"
   private_bus_start || exit 2
   seed_tray_hints
 fi
@@ -185,9 +185,9 @@ wait_count() {
   return 1
 }
 
-jetty_client() { # args...: start a jetty client window in the background; its pid in $client_pid
-  # shellcheck disable=SC2086 # JETTY_GRID is two words
-  "${JENV[@]}" "$JETTY" $JETTY_GRID "$@" >/dev/null 2>&1 &
+witty_client() { # args...: start a witty client window in the background; its pid in $client_pid
+  # shellcheck disable=SC2086 # WITTY_GRID is two words
+  "${JENV[@]}" "$WITTY" $WITTY_GRID "$@" >/dev/null 2>&1 &
   client_pid=$!
 }
 
@@ -195,15 +195,15 @@ preflight
 echo "== environment"; env_report
 
 echo "== idle: one window"
-jetty_config "${IN_ROOT}sleep 60"
-jetty_server_start
-server_pid=$(first_own_pid jetty-server)
-jetty_client
+witty_config "${IN_ROOT}sleep 60"
+witty_server_start
+server_pid=$(first_own_pid witty-server)
+witty_client
 sleep 1
 tray_pid=""
 if [ "$TRAY_RUNS" = 1 ]; then
-  wait_count jetty-tray 1 10 || echo "INFO the tray helper did not start; the idle CPU gate has no valid measurement"
-  tray_pid=$(first_own_pid jetty-tray)
+  wait_count witty-tray 1 10 || echo "INFO the tray helper did not start; the idle CPU gate has no valid measurement"
+  tray_pid=$(first_own_pid witty-tray)
 fi
 if [ "$TRAY_RUNS" = 1 ] && [ -z "$tray_pid" ]; then
   cpu="" # no tray to count: the gate fails rather than pass over server + client alone
@@ -231,14 +231,14 @@ fi
 for p in "$server_pid" "$client_pid" $tray_pid; do thread_report "$p"; done
 kill "$client_pid" 2>/dev/null || true
 kill "$server_pid" 2>/dev/null || true
-wait_own_gone jetty-server 10
+wait_own_gone witty-server 10
 wait_own_gone sleep 10
 
 echo "== scrollback: 200000 lines"
-jetty_config "${IN_ROOT}seq 1 200000; exec sleep 60"
-jetty_server_start
-server_pid=$(first_own_pid jetty-server)
-jetty_client
+witty_config "${IN_ROOT}seq 1 200000; exec sleep 60"
+witty_server_start
+server_pid=$(first_own_pid witty-server)
+witty_client
 budget=$((10000000 + 10000 * COLS * 24))
 # The server starts the terminal only when the client attaches, and `exec sleep 60` runs only
 # after `seq` has written everything: a running sleep proves the scrollback is full.
@@ -256,23 +256,23 @@ else
 fi
 kill "$client_pid" 2>/dev/null || true
 kill "$server_pid" 2>/dev/null || true
-wait_own_gone jetty-server 10
+wait_own_gone witty-server 10
 wait_own_gone sleep 10
 
 if [ "${IDLE_AGENT:-0}" = 1 ]; then
   # Owner present: `claude` runs in the terminal (it may ask to sign in or trust the folder; leave it idle).
   echo "== information only: claude idle in the terminal (IDLE_AGENT=1)"
-  jetty_config "${IN_ROOT}claude"
+  witty_config "${IN_ROOT}claude"
   # The bench server keeps HOME, so it would offer the Claude Code hook consent dialog, and "Add" would write
-  # the owner's real ~/.claude/settings.json. Answer "never" first in the private state dir (XDG_STATE_HOME/jetty/
-  # agent-consent.json, the file jetty-persist's JsonConsentStore loads; the format is pinned by its
+  # the owner's real ~/.claude/settings.json. Answer "never" first in the private state dir (XDG_STATE_HOME/witty/
+  # agent-consent.json, the file witty-persist's JsonConsentStore loads; the format is pinned by its
   # consent_store_round_trips_and_quarantines_corrupt test): no dialog is offered.
-  mkdir -p "$JROOT/state/jetty"
-  chmod 700 "$JROOT/state/jetty"
-  printf '%s\n' '{"version":1,"items":[{"adapter":"claude-code","state":"never"}]}' >"$JROOT/state/jetty/agent-consent.json"
-  jetty_server_start
-  server_pid=$(first_own_pid jetty-server)
-  jetty_client
+  mkdir -p "$JROOT/state/witty"
+  chmod 700 "$JROOT/state/witty"
+  printf '%s\n' '{"version":1,"items":[{"adapter":"claude-code","state":"never"}]}' >"$JROOT/state/witty/agent-consent.json"
+  witty_server_start
+  server_pid=$(first_own_pid witty-server)
+  witty_client
   sleep 15
   cpu=$(idle_cpu "$server_pid" "$client_pid")
   echo "INFO agent idle CPU over 30 s, server + client: $(pct2 "$cpu")%"
@@ -280,20 +280,20 @@ if [ "${IDLE_AGENT:-0}" = 1 ]; then
   for p in "$server_pid" "$client_pid"; do thread_report "$p"; done
   kill "$client_pid" 2>/dev/null || true
   kill "$server_pid" 2>/dev/null || true
-  wait_own_gone jetty-server 10
+  wait_own_gone witty-server 10
   wait_own_gone claude 10
 fi
 
 echo "== information only: two windows, scratch terminals shown then hidden"
-jetty_config "${IN_ROOT}sleep 60"
-jetty_server_start
-server_pid=$(first_own_pid jetty-server)
+witty_config "${IN_ROOT}sleep 60"
+witty_server_start
+server_pid=$(first_own_pid witty-server)
 # Each window runs toggle_scratch twice: shown, then hidden. The scratch terminal's shell
 # staying alive in the server proves the first toggle ran; the second follows in the same batch.
-jetty_client --debug-action toggle_scratch --debug-action toggle_scratch
+witty_client --debug-action toggle_scratch --debug-action toggle_scratch
 client1=$client_pid
 wait_count sleep 2 30 || echo "INFO the scratch terminal did not start; two-window numbers are not valid"
-jetty_client --new-workspace --debug-action toggle_scratch --debug-action toggle_scratch
+witty_client --new-workspace --debug-action toggle_scratch --debug-action toggle_scratch
 client2=$client_pid
 wait_count sleep 4 30 || echo "INFO the scratch terminal did not start; two-window numbers are not valid"
 sleep 2
@@ -302,7 +302,7 @@ echo "INFO two windows idle CPU over 30 s, server + both clients: $(pct2 "$cpu")
 echo "INFO two windows RSS (bytes):$(rss_report "$server_pid" "$client1" "$client2")"
 kill "$client1" "$client2" 2>/dev/null || true
 kill "$server_pid" 2>/dev/null || true
-wait_own_gone jetty-server 10
+wait_own_gone witty-server 10
 wait_own_gone sleep 10
 
 echo "== information only: alacritty idle, for reference"

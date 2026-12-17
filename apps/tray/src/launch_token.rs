@@ -2,7 +2,7 @@
 
 use std::ffi::OsStr;
 
-use jetty_protocol::{LAUNCH_TOKEN_VAR, WireToken};
+use witty_protocol::{LAUNCH_TOKEN_VAR, WireToken};
 
 /// The token in `value` (the variable [`LAUNCH_TOKEN_VAR`]): `None` when it is unset, or set to something that is no
 /// valid token (not UTF-8, empty, too long, or with whitespace or a control character), which is logged and dropped.

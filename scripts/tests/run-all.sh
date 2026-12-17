@@ -5,18 +5,18 @@
 # print in name order once all have ended. A suite counts only through its last line of the exact form
 # `Passed: N, Failed: M`. The run fails when a suite exits non-zero, prints no such line, or the run executes zero tests.
 # A failing suite's output is printed in full.
-# Each suite runs under `timeout -k 10 $JETTY_SUITE_TIMEOUT` (a positive integer of seconds, default 300; read here and
+# Each suite runs under `timeout -k 10 $WITTY_SUITE_TIMEOUT` (a positive integer of seconds, default 300; read here and
 # never passed to a suite). A suite that exceeds it prints `<name>: timed out after <limit>s` and counts as one failure.
 # INT, TERM or HUP stops every running suite (TERM to its `timeout`, which passes it to the suite's process group) and
 # exits 130.
 # Suites run at the same time, so a suite shares no state with another: no fixed path, port or the live socket; each
 # works in a temp dir of its own. A process a suite leaves behind is ended with its process group once it is reaped.
 set -uo pipefail
-limit="${JETTY_SUITE_TIMEOUT-300}"
-[[ "$limit" =~ ^[1-9][0-9]*$ ]] || { echo "run-all: JETTY_SUITE_TIMEOUT must be a positive integer of seconds, got '$limit'" >&2; exit 2; }
+limit="${WITTY_SUITE_TIMEOUT-300}"
+[[ "$limit" =~ ^[1-9][0-9]*$ ]] || { echo "run-all: WITTY_SUITE_TIMEOUT must be a positive integer of seconds, got '$limit'" >&2; exit 2; }
 dir="${1:-$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)}"
 
-# Each suite starts from an allow list, so no GIT_* variable (a hook's GIT_DIR) and no knob (JETTY_GATE,
+# Each suite starts from an allow list, so no GIT_* variable (a hook's GIT_DIR) and no knob (WITTY_GATE,
 # RELEASE_GATE_BUILD, CASES, ALLOW_NOISY, ...) reaches it, including knobs added later. A suite that needs more adds
 # the name here.
 allowed=(PATH HOME TMPDIR USER LOGNAME TERM LANG LANGUAGE)

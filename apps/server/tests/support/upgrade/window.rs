@@ -10,8 +10,8 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use crossbeam_channel::{Receiver, RecvTimeoutError, unbounded};
-use jetty_platform::{PlatformError, Stream, connect_at, peer_pid};
-use jetty_protocol::{
+use witty_platform::{PlatformError, Stream, connect_at, peer_pid};
+use witty_protocol::{
     AttachTo, ClientMsg, FrameReader, LayoutNode, Modes, PROTO_VERSION, ServerMsg, TermUpdate,
     TerminalId, WireText, WorkspaceId, write_client_msg,
 };
@@ -121,11 +121,11 @@ impl Window {
         Self::on(connect_at(&socket(runtime)).expect("connect"), runtime, to)
     }
 
-    /// A relaunched window's first connect, as jetty-ui makes it after an upgrade: it connects to the server at
+    /// A relaunched window's first connect, as witty-ui makes it after an upgrade: it connects to the server at
     /// `runtime` at once, attaching to `to`, and starts no server (`ServerStart::Never`). A connect that finds
     /// nothing listening (refused, or no socket file) is tried again, for at most [`AWAIT_SERVER`]. A connection cut
     /// before `Welcome` (one that waited in the queue of a server that handed over, cut when it exited) is tried
-    /// again once, as jetty-ui's `take_end` does; a second such cut fails the test. Returns the window, the pid of
+    /// again once, as witty-ui's `take_end` does; a second such cut fails the test. Returns the window, the pid of
     /// the server that welcomed it, and the tries that missed.
     /// Calls `on_miss` once if the first try misses, before trying again.
     pub fn reconnect(runtime: &Path, to: &AttachTo, on_miss: impl FnOnce()) -> (Self, u32, Missed) {
@@ -151,7 +151,7 @@ impl Window {
                             missed.cut += 1;
                             assert!(
                                 missed.cut <= 1,
-                                "cut before Welcome twice: jetty-ui tries such a cut again once only; {}",
+                                "cut before Welcome twice: witty-ui tries such a cut again once only; {}",
                                 logs(runtime.parent().expect("the sandbox"))
                             );
                         }

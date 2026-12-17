@@ -9,7 +9,7 @@ Spec §5.3: a newer client that finds an older server says so and offers to rest
 protocol is versioned so that a newer client can still list and attach to an older server for at least one release".
 Until now, ADR-0012's wire evolution was all-or-nothing: every wire change bumped `PROTO_VERSION`, and a client and
 server of different versions refused each other at the handshake (`Incompatible`). That was right while every build
-was a development build. From 1.0, a user who upgrades Jetty keeps the old server running until they choose to end its
+was a development build. From 1.0, a user who upgrades Witty keeps the old server running until they choose to end its
 terminals, so a new client must work with the previous release's server.
 
 Two facts constrain the design:
@@ -26,7 +26,7 @@ not know.
 
 ## Decision
 This amends ADR-0012's "Wire evolution" from 1.0 on. ADR-0012 still holds for what it does not cover here: bump
-`PROTO_VERSION` on every wire change, and pin bytes in `jetty-protocol/tests/golden.rs`.
+`PROTO_VERSION` on every wire change, and pin bytes in `witty-protocol/tests/golden.rs`.
 
 - **The handshake is frozen.** `Hello { proto, client_version }`, `Welcome { proto, server_version }` and
   `Incompatible { server_proto, server_version }` keep their variant indices and fields forever.
@@ -36,7 +36,7 @@ This amends ADR-0012's "Wire evolution" from 1.0 on. ADR-0012 still holds for wh
   `Welcome { proto: pick_proto(SUPPORTED_PROTOS, hello.proto) }`: the newest version it speaks that is not above the
   client's. With no such version it answers `Incompatible`. The client accepts a `Welcome` whose version is in its own
   `SUPPORTED_PROTOS` (`accepts`), and treats any other as incompatible. Both functions are pure, in
-  `jetty-protocol/src/version.rs`.
+  `witty-protocol/src/version.rs`.
   - Each side speaks a contiguous run of releases, so "the newest server version not above the client's newest" is
     the newest version both speak whenever one exists.
   - `Hello` carries no list of versions. A new field, or a new `Hello` variant, would be refused by every installed
@@ -53,7 +53,7 @@ This amends ADR-0012's "Wire evolution" from 1.0 on. ADR-0012 still holds for wh
   a peer whose negotiated version has it. An older peer fails the whole frame on an unknown variant: the client
   treats it as the server gone, and the server drops the connection.
 - **Who speaks what.** From v1.1, each client also speaks the previous release's version. A server speaks one
-  version. An older client that meets a newer server is told to close the window and start Jetty again, as before.
+  version. An older client that meets a newer server is told to close the window and start Witty again, as before.
 - **Restart now or later.**
   - A client refused by an older server shows "Restart Now…" (the confirmation and stop of ADR-0015) and "Later".
     Later closes this window without detaching; the old server and its other windows keep running, and the next
@@ -71,7 +71,7 @@ This amends ADR-0012's "Wire evolution" from 1.0 on. ADR-0012 still holds for wh
 - **"Later" only hides the banner on a refused window:** it leaves a window that can show nothing.
 
 ## Consequences
-- A release records its `PROTO_VERSION` in `crates/jetty-protocol/src/lib.rs`'s version list
+- A release records its `PROTO_VERSION` in `crates/witty-protocol/src/lib.rs`'s version list
   ([releasing](../rules/process/releasing.md)), so the next release knows which version its clients keep.
 - A v1.1 change to a message is a new variant and a gate, never a field. v1.1 also adds the client's write gate
   (nothing after `Hello` until `Welcome`) and gating for every variant it adds.

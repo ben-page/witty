@@ -1,0 +1,1146 @@
+//! Select mode's model (pure, tested): a keyboard cursor over a terminal's
+//! text that moves, extends a selection and copies it (Windows Terminal's
+//! mark mode keys).
+//!
+//! The cursor and the selection's anchor are [`Pos`]itions, so they stay on
+//! their text while output streams and across a resize. Left, Right, Home,
+//! End and the word moves work on the cursor's viewport row (word moves go on
+//! to the neighbouring visible rows of the same logical line). Up, Down, Page
+//! Up and Page Down move by viewport rows.
+//!
+//! # Moves past the viewport
+//! Rows the viewport does not show are owed: counted from the cursor's text,
+//! so output and scrolling never change what they mean. The model asks for
+//! the scroll still needed, computed from the latest view
+//! ([`SelectOutcome::Scroll`]), with at most one scroll in flight. A scroll has
+//! landed (or was lost) once a view shows the viewport moved off the place
+//! it was asked from; [`SelectMode::on_view`] then applies the owed rows, or
+//! asks for what is still needed. Moving up stops at the oldest text; moving
+//! down stops at the live bottom. A key pressed while the cursor is off screen
+//! (output pushed it away) first brings its text back
+//! ([`SelectOutcome::Reveal`]) and is applied once a view shows it. Keys
+//! pressed while a scroll or reveal is in flight wait and apply in the order
+//! pressed, up to [`MAX_QUEUED_MOVES`] (the newest past it are dropped). A
+//! copy asked for while moves are owed waits for them (later moves are
+//! ignored).
+//!
+//! A scroll or reveal that no view shows within [`SETTLE_SECS`] (it was lost,
+//! or the wheel undid it) expires: the waiting moves apply in order, each
+//! move of rows going as far as the current view allows (the rest are
+//! dropped), and a waiting copy goes ahead with the selection as it stands.
+//! A wheel scroll by the user settles a pending one the same way at once.
+//! The app supplies the time (`now`, in seconds) and asks for a frame at
+//! [`SelectMode::deadline`].
+//!
+//! Every key, `Text`, `Paste` and IME event goes to the mode while it is on:
+//! none reaches a terminal.
+//!
+//! # Modules
+//! - `queue`: the queued motions, their bounded queue and the scroll in flight.
+//! - `motion`: row and word geometry, and the scroll a move needs.
+//!
+//! This file stays above 400 lines: the mode's one `impl` (key handling and view settling) is a single state machine.
+
+mod motion;
+mod queue;
+
+use egui::{Event, Key};
+use witty_config::{Action, Chord};
+use witty_protocol::{DecodedCell, Pos, TerminalId};
+
+use crate::cell::Cell;
+use crate::selection::{SelKind, Selection};
+use crate::shortcuts::match_action;
+use crate::term_view::{cell_of, cell_pos, pos_at};
+use motion::{along_row, motion, row_bounds, scroll_needed, step_off_spacer};
+use queue::{Flight, Motion, Move, MoveQueue};
+
+/// How long a scroll or reveal may go unseen before it expires, in seconds.
+pub const SETTLE_SECS: f64 = 0.25;
+
+/// The most moves held while a scroll or reveal is in flight (rows pressed
+/// back to back, with Shift held alike, count as one). A move pressed past
+/// it is dropped, and so is every move after it until the held moves are
+/// done: the newest go, so what applies is always the first moves pressed,
+/// in order.
+pub const MAX_QUEUED_MOVES: usize = 8;
+
+/// What the model needs from a terminal's view: its viewport geometry and
+/// its cells (borrowed, so building one allocates nothing).
+#[derive(Clone, Copy, Debug)]
+pub struct SelectView<'a> {
+    /// The position of every viewport row's first cell, top to bottom.
+    pub row_starts: &'a [Pos],
+    /// Columns.
+    pub cols: u16,
+    /// The viewport's cells, row-major (`row_starts.len() * cols` of them).
+    pub cells: &'a [DecodedCell],
+    /// Rows scrolled back from the live bottom (0 = live).
+    pub viewport_offset: u32,
+    /// Rows of scrollback above the live screen.
+    pub history: u32,
+    /// The oldest position the terminal still holds.
+    pub oldest: Pos,
+    /// The characters besides letters and digits that belong to a word
+    /// (`[selection] word_chars`, the set the server's word spans use).
+    pub word_chars: &'a str,
+}
+
+impl SelectView<'_> {
+    /// Viewport rows (the row starts the view has cells for).
+    fn rows(&self) -> u16 {
+        let with_cells = if self.cols == 0 {
+            0
+        } else {
+            self.cells.len() / usize::from(self.cols)
+        };
+        u16::try_from(self.row_starts.len().min(with_cells)).unwrap_or(u16::MAX)
+    }
+
+    /// The cell at (`row`, `col`).
+    fn cell(&self, row: u16, col: u16) -> Option<&DecodedCell> {
+        self.cells
+            .get(usize::from(row) * usize::from(self.cols) + usize::from(col))
+    }
+
+    /// Rows of history above the viewport.
+    fn up_room(&self) -> u32 {
+        self.history.saturating_sub(self.viewport_offset)
+    }
+}
+
+/// What a key needs besides the view: the shortcuts (the copy and select
+/// mode chords act in the mode too) and the time.
+#[derive(Clone, Copy, Debug)]
+pub struct SelectInput<'a> {
+    /// The configured shortcuts.
+    pub bindings: &'a [(Chord, Action)],
+    /// The terminal's view.
+    pub view: SelectView<'a>,
+    /// The time now, in seconds (egui's input time).
+    pub now: f64,
+}
+
+/// What an input event or a new view did in select mode.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum SelectOutcome {
+    /// The cursor or the selection may have moved (show the selection).
+    Moved,
+    /// The viewport must scroll by this many rows (positive is back into
+    /// history) for an owed move: send `ClientMsg::Scroll`.
+    Scroll(i32),
+    /// The cursor's text is off screen and a move waits for it: send
+    /// `ClientMsg::ScrollTo` for this position.
+    Reveal(Pos),
+    /// Copy this selection to the clipboard and leave the mode.
+    Copy(Selection),
+    /// Leave the mode.
+    Exit,
+    /// The mode took the event; nothing changed.
+    Consumed,
+}
+
+/// Select mode on one terminal.
+#[derive(Clone, Debug, PartialEq)]
+pub struct SelectMode {
+    /// The terminal.
+    pub term: TerminalId,
+    /// The keyboard cursor.
+    pub cursor: Pos,
+    /// Where the selection started, while Shift extends one. Private: the
+    /// selection the window shows ([`Self::selection`]) follows it.
+    anchor: Option<Pos>,
+    /// The moves waiting for the viewport, applied in the order pressed.
+    /// A first move of rows counts them from the cursor's text (negative:
+    /// up).
+    queued: MoveQueue,
+    /// Copy once the owed moves are done.
+    copy_queued: bool,
+    /// The scroll asked for and not yet seen.
+    flight: Option<Flight>,
+    /// A reveal of the cursor was asked for and the cursor is not yet seen:
+    /// when it expires.
+    revealing: Option<f64>,
+}
+
+/// Where select mode starts in a view: the terminal cursor's cell when it is
+/// shown in the viewport, else the last viewport row's start. `None` for a
+/// view with no rows.
+#[must_use]
+pub fn start_pos(row_starts: &[Pos], cols: u16, cursor: Option<Cell>) -> Option<Pos> {
+    cursor
+        .and_then(|cell| pos_at(row_starts, cols, cell))
+        .or_else(|| row_starts.last().copied())
+}
+
+impl SelectMode {
+    /// Select mode on `term` with its cursor at `at` and no selection.
+    #[must_use]
+    pub fn new(term: TerminalId, at: Pos) -> Self {
+        Self {
+            term,
+            cursor: at,
+            anchor: None,
+            queued: MoveQueue::EMPTY,
+            copy_queued: false,
+            flight: None,
+            revealing: None,
+        }
+    }
+
+    /// The selection: anchor to cursor while Shift extended one.
+    #[must_use]
+    pub fn selection(&self) -> Option<Selection> {
+        self.anchor.map(|anchor| Selection {
+            term: self.term,
+            anchor,
+            head: self.cursor,
+            kind: SelKind::Cell,
+            word: None,
+        })
+    }
+
+    /// The window dropped the mode's selection (a program rewrote its text,
+    /// the screen switched, or its text was evicted): the anchor goes too,
+    /// so a queued Shift move takes a new one where the cursor is when it
+    /// runs.
+    pub fn selection_dropped(&mut self) {
+        self.anchor = None;
+    }
+
+    /// What Enter copies: the selection, or the cursor's cell.
+    #[must_use]
+    pub fn copy_selection(&self) -> Selection {
+        self.selection()
+            .unwrap_or_else(|| Selection::new(self.term, self.cursor))
+    }
+
+    /// Whether the cursor's text is gone from `view`: the screen switched,
+    /// or the text was evicted (older than `oldest`).
+    #[must_use]
+    pub fn text_gone(&self, view: &SelectView<'_>) -> bool {
+        view.row_starts
+            .first()
+            .is_some_and(|s| s.screen != self.cursor.screen)
+            || self.cursor < view.oldest
+    }
+
+    /// Reads one input event. Arrows move; Ctrl+Left/Right move by
+    /// word; Page Up/Down move a page; Home/End go to the row's ends; Shift
+    /// with any of these extends the selection, and a move without Shift
+    /// drops it. Enter or the copy chord copies (once owed moves are done);
+    /// Esc or the select mode chord leaves. Every other event is consumed.
+    pub fn key(&mut self, ev: &Event, input: &SelectInput<'_>) -> SelectOutcome {
+        let Event::Key {
+            key,
+            physical_key,
+            pressed: true,
+            modifiers,
+            ..
+        } = ev
+        else {
+            return SelectOutcome::Consumed;
+        };
+        let (key, mods) = (*key, *modifiers);
+        let v = &input.view;
+        if let Some(copy @ SelectOutcome::Copy(_)) = self.settle(v, input.now) {
+            return copy;
+        }
+        let action = match_action(input.bindings, key, *physical_key, mods);
+        let plain = !mods.ctrl && !mods.alt && !mods.mac_cmd;
+        if action == Some(Action::Copy) || (key == Key::Enter && plain) {
+            if self.pending() {
+                self.copy_queued = true;
+                return SelectOutcome::Consumed;
+            }
+            return SelectOutcome::Copy(self.copy_selection());
+        }
+        if action == Some(Action::SelectMode) || (key == Key::Escape && plain) {
+            return SelectOutcome::Exit;
+        }
+        let Some(m) = motion(key, mods, v.rows()) else {
+            return SelectOutcome::Consumed;
+        };
+        // A copy is waiting: it copies what was asked for, not later moves.
+        if self.copy_queued {
+            return SelectOutcome::Consumed;
+        }
+        // Past the bound the newest are dropped (see `MAX_QUEUED_MOVES`).
+        if !self.queued.push(Move {
+            motion: m,
+            extend: mods.shift,
+        }) {
+            return SelectOutcome::Consumed;
+        }
+        // A move that waits may still have changed the selection's anchor.
+        match self.advance(v, input.now) {
+            SelectOutcome::Consumed => SelectOutcome::Moved,
+            outcome => outcome,
+        }
+    }
+
+    /// Takes a new view of the terminal at time `now`: settles a scroll it
+    /// shows landed (or one that expired), then applies what is owed, or
+    /// asks for the scroll or reveal still needed.
+    pub fn on_view(&mut self, view: &SelectView<'_>, now: f64) -> SelectOutcome {
+        if let Some(outcome) = self.settle(view, now) {
+            return outcome;
+        }
+        if !self.pending() && !self.copy_queued {
+            return SelectOutcome::Consumed;
+        }
+        self.advance(view, now)
+    }
+
+    /// Checks the time with no input or update: a scroll or reveal past its
+    /// deadline expires (see the module docs). `Consumed` when nothing
+    /// changed.
+    pub fn tick(&mut self, view: &SelectView<'_>, now: f64) -> SelectOutcome {
+        self.settle(view, now).unwrap_or(SelectOutcome::Consumed)
+    }
+
+    /// The user scrolled the viewport (the wheel): a scroll or reveal still
+    /// pending settles now, as if it expired, so the mode never scrolls
+    /// against the user. `Consumed` when none was pending.
+    pub fn viewport_moved(&mut self, view: &SelectView<'_>) -> SelectOutcome {
+        if self.flight.take().is_none() && self.revealing.take().is_none() {
+            return SelectOutcome::Consumed;
+        }
+        self.give_up(view)
+    }
+
+    /// When a pending scroll or reveal expires, if one is pending: the app
+    /// asks for a frame then.
+    #[must_use]
+    pub fn deadline(&self) -> Option<f64> {
+        let flight = self.flight.map(|f| f.deadline());
+        match (flight, self.revealing) {
+            (Some(a), Some(b)) => Some(a.min(b)),
+            (a, b) => a.or(b),
+        }
+    }
+
+    /// Clears a scroll `v` shows landed; gives up on a scroll or reveal
+    /// past its deadline at `now`. `Some` (what giving up did) only when
+    /// something expired.
+    fn settle(&mut self, v: &SelectView<'_>, now: f64) -> Option<SelectOutcome> {
+        let mut expired = false;
+        if let Some(f) = self.flight {
+            if f.settled(v) {
+                self.flight = None;
+            } else if now >= f.deadline() {
+                self.flight = None;
+                expired = true;
+            }
+        }
+        if self.revealing.is_some_and(|d| now >= d) {
+            self.revealing = None;
+            expired = true;
+        }
+        expired.then(|| self.give_up(v))
+    }
+
+    /// Gives up on what the viewport did not show: applies the queued
+    /// moves in order, each move of rows going only as far as `v` shows
+    /// (dropping the rest), or drops them all when the cursor is off screen;
+    /// then a waiting copy goes ahead with the selection as it stands.
+    fn give_up(&mut self, v: &SelectView<'_>) -> SelectOutcome {
+        let rows = v.rows();
+        while rows > 0
+            && let Some(at) = cell_of(self.cursor, v.row_starts, v.cols)
+            && let Some(m) = self.queued.pop_front()
+        {
+            self.extend(m.extend);
+            let to = match m.motion {
+                Motion::Rows(n) => {
+                    let target = (i64::from(at.row) + i64::from(n)).clamp(0, i64::from(rows - 1));
+                    Cell {
+                        row: u16::try_from(target).unwrap_or(at.row),
+                        col: at.col,
+                    }
+                }
+                other => along_row(other, at, v),
+            };
+            self.set_cell(to, v);
+        }
+        self.queued.clear();
+        if std::mem::take(&mut self.copy_queued) {
+            return SelectOutcome::Copy(self.copy_selection());
+        }
+        SelectOutcome::Moved
+    }
+
+    /// Whether moves are waiting for the viewport.
+    fn pending(&self) -> bool {
+        !self.queued.is_empty()
+    }
+
+    /// Applies the queued moves in order as far as `v` allows, and asks for
+    /// what the next needs: a reveal while the cursor is off screen, else
+    /// the scroll to the row a move of rows owes (one at a time); then a
+    /// queued copy. `Consumed` while it waits for the viewport.
+    fn advance(&mut self, v: &SelectView<'_>, now: f64) -> SelectOutcome {
+        if v.rows() == 0 || v.cols == 0 {
+            return SelectOutcome::Consumed;
+        }
+        let Some(mut at) = cell_of(self.cursor, v.row_starts, v.cols) else {
+            if self.flight.is_some() || self.revealing.is_some() {
+                return SelectOutcome::Consumed;
+            }
+            self.revealing = Some(now + SETTLE_SECS);
+            return SelectOutcome::Reveal(self.cursor);
+        };
+        self.revealing = None;
+        while let Some(m) = self.queued.front() {
+            // The anchor is taken where the cursor is when its move starts.
+            self.extend(m.extend);
+            let to = match m.motion {
+                Motion::Rows(n) => {
+                    let (lo, hi) = row_bounds(at.row, v);
+                    let n = n.clamp(lo, hi);
+                    self.queued.set_front_rows(n);
+                    let target = i64::from(at.row) + i64::from(n);
+                    match u16::try_from(target) {
+                        Ok(row) if row < v.rows() => Cell { row, col: at.col },
+                        _ => {
+                            if self.flight.is_some() {
+                                return SelectOutcome::Consumed;
+                            }
+                            let rows = scroll_needed(target, v);
+                            self.flight = Some(Flight::new(rows, v, now + SETTLE_SECS));
+                            return SelectOutcome::Scroll(rows);
+                        }
+                    }
+                }
+                other => along_row(other, at, v),
+            };
+            self.queued.pop_front();
+            self.set_cell(to, v);
+            at = cell_of(self.cursor, v.row_starts, v.cols).unwrap_or(to);
+        }
+        if std::mem::take(&mut self.copy_queued) {
+            return SelectOutcome::Copy(self.copy_selection());
+        }
+        SelectOutcome::Moved
+    }
+
+    /// Starts or extends the selection from the cursor for a move with
+    /// Shift (`extend`); drops it for one without.
+    fn extend(&mut self, extend: bool) {
+        if extend {
+            self.anchor.get_or_insert(self.cursor);
+        } else {
+            self.anchor = None;
+        }
+    }
+
+    /// Puts the cursor on viewport cell `cell`, off a wide character's
+    /// spacer, never before the oldest text.
+    fn set_cell(&mut self, cell: Cell, v: &SelectView<'_>) {
+        let col = step_off_spacer(v, cell.row, cell.col.min(v.cols.saturating_sub(1)), false);
+        if let Some(start) = v.row_starts.get(usize::from(cell.row)) {
+            self.cursor = cell_pos(*start, col).max(v.oldest);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::test_events::press_with;
+    use egui::Modifiers;
+    use witty_protocol::ScreenView;
+
+    pub(super) const COLS: u16 = 10;
+
+    fn t() -> TerminalId {
+        TerminalId::from(1)
+    }
+
+    pub(super) fn p(line: u64, offset: u32) -> Pos {
+        Pos::new(ScreenView::Primary, line, offset)
+    }
+
+    /// One unwrapped line per row, starting at `first`.
+    fn starts(first: u64, rows: u64) -> Vec<Pos> {
+        (first..first + rows).map(|l| p(l, 0)).collect()
+    }
+
+    /// The cells of rows holding `texts` (one char per cell, padded).
+    pub(super) fn cells(texts: &[&str]) -> Vec<DecodedCell> {
+        let mut out = Vec::new();
+        for text in texts {
+            let mut row: Vec<DecodedCell> = text
+                .chars()
+                .map(|c| DecodedCell {
+                    text: c.to_string(),
+                    ..DecodedCell::default()
+                })
+                .collect();
+            row.resize(usize::from(COLS), DecodedCell::default());
+            out.extend(row);
+        }
+        out
+    }
+
+    pub(super) struct Fixture {
+        starts: Vec<Pos>,
+        pub(super) cells: Vec<DecodedCell>,
+        viewport_offset: u32,
+        history: u32,
+        oldest: Pos,
+        word_chars: String,
+    }
+
+    impl Fixture {
+        /// `rows` blank unwrapped rows starting at line `first`, live.
+        pub(super) fn new(first: u64, rows: u64) -> Self {
+            let blank: Vec<&str> = (0..rows).map(|_| "").collect();
+            Self {
+                starts: starts(first, rows),
+                cells: cells(&blank),
+                viewport_offset: 0,
+                history: 0,
+                oldest: p(0, 0),
+                word_chars: witty_config::DEFAULT_WORD_CHARS.to_owned(),
+            }
+        }
+
+        pub(super) fn view(&self) -> SelectView<'_> {
+            SelectView {
+                row_starts: &self.starts,
+                cols: COLS,
+                cells: &self.cells,
+                viewport_offset: self.viewport_offset,
+                history: self.history,
+                oldest: self.oldest,
+                word_chars: &self.word_chars,
+            }
+        }
+    }
+
+    fn send(m: &mut SelectMode, f: &Fixture, key: Key, mods: Modifiers) -> SelectOutcome {
+        send_at(m, f, key, mods, 0.0)
+    }
+
+    /// `send` at time `now`.
+    fn send_at(
+        m: &mut SelectMode,
+        f: &Fixture,
+        key: Key,
+        mods: Modifiers,
+        now: f64,
+    ) -> SelectOutcome {
+        let bindings = witty_config::default_bindings();
+        let input = SelectInput {
+            bindings: &bindings,
+            view: f.view(),
+            now,
+        };
+        m.key(&press_with(key, mods), &input)
+    }
+
+    const NONE: Modifiers = Modifiers::NONE;
+    const SHIFT: Modifiers = Modifiers::SHIFT;
+    const CTRL: Modifiers = Modifiers::CTRL;
+
+    fn ctrl_shift() -> Modifiers {
+        Modifiers::CTRL | Modifiers::SHIFT
+    }
+
+    /// The mode takes the fixture's view as a new update.
+    fn seen(m: &mut SelectMode, f: &Fixture) -> SelectOutcome {
+        m.on_view(&f.view(), 0.0)
+    }
+
+    #[test]
+    fn starts_at_the_terminal_cursor_or_the_last_row() {
+        let rows = vec![p(7, 0), p(7, 10), p(8, 0)];
+        assert_eq!(
+            start_pos(&rows, COLS, Some(Cell { row: 1, col: 3 })),
+            Some(p(7, 13))
+        );
+        // Hidden (None) or off screen: the last row's start.
+        assert_eq!(start_pos(&rows, COLS, None), Some(p(8, 0)));
+        assert_eq!(
+            start_pos(&rows, COLS, Some(Cell { row: 5, col: 0 })),
+            Some(p(8, 0))
+        );
+        assert_eq!(
+            start_pos(&rows, COLS, Some(Cell { row: 0, col: COLS })),
+            Some(p(8, 0))
+        );
+        assert_eq!(start_pos(&[], COLS, Some(Cell { row: 0, col: 0 })), None);
+    }
+
+    #[test]
+    fn arrows_move_and_shift_extends() {
+        let f = Fixture::new(10, 5);
+        let mut m = SelectMode::new(t(), p(12, 2));
+        assert_eq!(
+            send(&mut m, &f, Key::ArrowRight, NONE),
+            SelectOutcome::Moved
+        );
+        assert_eq!((m.cursor, m.selection()), (p(12, 3), None));
+        assert_eq!(send(&mut m, &f, Key::ArrowUp, NONE), SelectOutcome::Moved);
+        assert_eq!(m.cursor, p(11, 3));
+        assert_eq!(send(&mut m, &f, Key::ArrowDown, NONE), SelectOutcome::Moved);
+        assert_eq!(m.cursor, p(12, 3));
+
+        // Shift extends from where the cursor was.
+        send(&mut m, &f, Key::ArrowLeft, SHIFT);
+        send(&mut m, &f, Key::ArrowLeft, SHIFT);
+        let sel = m.selection().expect("a selection");
+        assert_eq!((sel.term, sel.anchor, sel.head), (t(), p(12, 3), p(12, 1)));
+        assert_eq!(sel.kind, crate::selection::SelKind::Cell);
+        send(&mut m, &f, Key::ArrowDown, SHIFT);
+        let sel = m.selection().expect("a selection");
+        assert_eq!((sel.anchor, sel.head), (p(12, 3), p(13, 1)));
+
+        // Home and End go to the row's ends (End: its last text).
+        send(&mut m, &f, Key::Home, SHIFT);
+        assert_eq!(m.cursor, p(13, 0));
+        let mut g = Fixture::new(10, 5);
+        g.cells = cells(&["", "", "", "abc", ""]);
+        send(&mut m, &g, Key::End, NONE);
+        assert_eq!(m.cursor, p(13, 2));
+        assert_eq!(m.selection(), None, "a move without Shift drops it");
+
+        // Left and Right stop at the row's edges.
+        send(&mut m, &f, Key::Home, NONE);
+        send(&mut m, &f, Key::ArrowLeft, NONE);
+        assert_eq!(m.cursor, p(13, 0));
+        for _ in 0..COLS + 2 {
+            send(&mut m, &f, Key::ArrowRight, NONE);
+        }
+        assert_eq!(m.cursor, p(13, u32::from(COLS) - 1));
+    }
+
+    #[test]
+    fn moving_above_the_top_scrolls_and_clamps_at_the_oldest_line() {
+        // Lines 10 to 14 on screen, 3 rows of history (lines 7 to 9) above.
+        let mut f = Fixture::new(10, 5);
+        f.history = 3;
+        f.oldest = p(7, 0);
+        let mut m = SelectMode::new(t(), p(11, 4));
+        assert_eq!(send(&mut m, &f, Key::ArrowUp, NONE), SelectOutcome::Moved);
+        assert_eq!(m.cursor, p(10, 4));
+        // Past the top: scroll (one scroll in flight at a time), and move
+        // once the view has scrolled.
+        assert_eq!(
+            send(&mut m, &f, Key::ArrowUp, NONE),
+            SelectOutcome::Scroll(1)
+        );
+        assert_eq!(send(&mut m, &f, Key::ArrowUp, NONE), SelectOutcome::Moved);
+        assert_eq!(m.cursor, p(10, 4), "the rows are owed until the view moves");
+        // A view that has not scrolled yet moves nothing.
+        assert_eq!(seen(&mut m, &f), SelectOutcome::Consumed);
+        assert_eq!(m.cursor, p(10, 4));
+        // The scroll landed: the row still needed is asked for from this view.
+        f.viewport_offset = 1;
+        f.starts = starts(9, 5);
+        assert_eq!(seen(&mut m, &f), SelectOutcome::Scroll(1));
+        f.viewport_offset = 2;
+        f.starts = starts(8, 5);
+        assert_eq!(seen(&mut m, &f), SelectOutcome::Moved);
+        assert_eq!(m.cursor, p(8, 4));
+        // Owed rows are applied once.
+        assert_eq!(seen(&mut m, &f), SelectOutcome::Consumed);
+
+        // A page up asks only for the history left (1 row) and stops at the
+        // oldest line.
+        assert_eq!(
+            send(&mut m, &f, Key::PageUp, NONE),
+            SelectOutcome::Scroll(1)
+        );
+        f.viewport_offset = 3;
+        f.starts = starts(7, 5);
+        assert_eq!(seen(&mut m, &f), SelectOutcome::Moved);
+        assert_eq!(m.cursor, p(7, 4));
+        // At the top: no scroll, the cursor stays.
+        assert_eq!(send(&mut m, &f, Key::ArrowUp, NONE), SelectOutcome::Moved);
+        assert_eq!(m.cursor, p(7, 4));
+        assert_eq!(send(&mut m, &f, Key::PageUp, SHIFT), SelectOutcome::Moved);
+        assert_eq!(m.cursor, p(7, 4));
+    }
+
+    #[test]
+    fn moving_below_the_live_bottom_stops() {
+        let f = Fixture::new(10, 5);
+        let mut m = SelectMode::new(t(), p(14, 1));
+        assert_eq!(send(&mut m, &f, Key::ArrowDown, NONE), SelectOutcome::Moved);
+        assert_eq!(m.cursor, p(14, 1));
+        let mut m = SelectMode::new(t(), p(11, 1));
+        assert_eq!(send(&mut m, &f, Key::PageDown, NONE), SelectOutcome::Moved);
+        assert_eq!(m.cursor, p(14, 1), "a page down stops at the last row");
+
+        // Scrolled back 2 rows: down past the bottom scrolls toward the live
+        // screen, no further.
+        let mut f = Fixture::new(8, 5);
+        f.viewport_offset = 2;
+        f.history = 5;
+        let mut m = SelectMode::new(t(), p(12, 0));
+        assert_eq!(
+            send(&mut m, &f, Key::PageDown, NONE),
+            SelectOutcome::Scroll(-2)
+        );
+        f.viewport_offset = 0;
+        f.starts = starts(10, 5);
+        assert_eq!(seen(&mut m, &f), SelectOutcome::Moved);
+        assert_eq!(m.cursor, p(14, 0));
+    }
+
+    #[test]
+    fn owed_rows_follow_a_late_scroll_and_reach_the_oldest_row() {
+        // History 3 above lines 10 to 14, live, the cursor on the top row.
+        let mut f = Fixture::new(10, 5);
+        f.history = 3;
+        f.oldest = p(7, 0);
+        let mut m = SelectMode::new(t(), p(10, 4));
+        assert_eq!(
+            send(&mut m, &f, Key::ArrowUp, NONE),
+            SelectOutcome::Scroll(1)
+        );
+        // An update arrives without the scroll: wait, ask for nothing more.
+        assert_eq!(seen(&mut m, &f), SelectOutcome::Consumed);
+        assert_eq!(send(&mut m, &f, Key::ArrowUp, NONE), SelectOutcome::Moved);
+        assert_eq!(m.cursor, p(10, 4));
+        // It lands: the second row is asked for from the view it shows.
+        f.viewport_offset = 1;
+        f.starts = starts(9, 5);
+        assert_eq!(seen(&mut m, &f), SelectOutcome::Scroll(1));
+        f.viewport_offset = 2;
+        f.starts = starts(8, 5);
+        assert_eq!(seen(&mut m, &f), SelectOutcome::Moved);
+        assert_eq!(m.cursor, p(8, 4));
+        // The last row of history is still reachable.
+        assert_eq!(
+            send(&mut m, &f, Key::ArrowUp, NONE),
+            SelectOutcome::Scroll(1)
+        );
+        f.viewport_offset = 3;
+        f.starts = starts(7, 5);
+        assert_eq!(seen(&mut m, &f), SelectOutcome::Moved);
+        assert_eq!(m.cursor, p(7, 4));
+        assert_eq!(send(&mut m, &f, Key::ArrowUp, NONE), SelectOutcome::Moved);
+        assert_eq!(m.cursor, p(7, 4), "the oldest row");
+        // Down moves down one row, with no scroll.
+        assert_eq!(send(&mut m, &f, Key::ArrowDown, NONE), SelectOutcome::Moved);
+        assert_eq!(m.cursor, p(8, 4));
+    }
+
+    #[test]
+    fn moves_pressed_during_a_scroll_apply_in_order() {
+        // History 3 above lines 10 to 14, live, the cursor on the top row.
+        let mut f = Fixture::new(10, 5);
+        f.history = 3;
+        f.oldest = p(7, 0);
+        let mut m = SelectMode::new(t(), p(10, 4));
+        assert_eq!(
+            send(&mut m, &f, Key::ArrowUp, NONE),
+            SelectOutcome::Scroll(1)
+        );
+        // Home then Left while the scroll is in flight.
+        assert_eq!(send(&mut m, &f, Key::Home, NONE), SelectOutcome::Moved);
+        assert_eq!(send(&mut m, &f, Key::ArrowLeft, NONE), SelectOutcome::Moved);
+        f.viewport_offset = 1;
+        f.starts = starts(9, 5);
+        assert_eq!(seen(&mut m, &f), SelectOutcome::Moved);
+        assert_eq!(m.cursor, p(9, 0), "up, then Home, then Left");
+        // Across kinds, Shift included: up, right, up (a second scroll),
+        // then two Shift+Rights extending from where that leaves the cursor.
+        assert_eq!(
+            send(&mut m, &f, Key::ArrowUp, NONE),
+            SelectOutcome::Scroll(1)
+        );
+        send(&mut m, &f, Key::ArrowRight, NONE);
+        send(&mut m, &f, Key::ArrowUp, NONE);
+        send(&mut m, &f, Key::ArrowRight, SHIFT);
+        send(&mut m, &f, Key::ArrowRight, SHIFT);
+        f.viewport_offset = 2;
+        f.starts = starts(8, 5);
+        assert_eq!(seen(&mut m, &f), SelectOutcome::Scroll(1));
+        assert_eq!((m.cursor, m.selection()), (p(8, 1), None));
+        f.viewport_offset = 3;
+        f.starts = starts(7, 5);
+        assert_eq!(seen(&mut m, &f), SelectOutcome::Moved);
+        let sel = m.selection().expect("a selection");
+        assert_eq!((sel.anchor, sel.head), (p(7, 1), p(7, 3)));
+    }
+
+    #[test]
+    fn moves_past_the_bound_are_dropped_and_a_copy_waits_behind_the_rest() {
+        let mut f = Fixture::new(10, 5);
+        f.history = 3;
+        f.oldest = p(7, 0);
+        let mut m = SelectMode::new(t(), p(10, 0));
+        assert_eq!(
+            send(&mut m, &f, Key::ArrowUp, NONE),
+            SelectOutcome::Scroll(1)
+        );
+        // The Up holds one place, the Rights all but one, a Shift+Up the
+        // last; the newest past the bound are dropped.
+        let rights = MAX_QUEUED_MOVES - 2;
+        for _ in 0..rights {
+            assert_eq!(
+                send(&mut m, &f, Key::ArrowRight, SHIFT),
+                SelectOutcome::Moved
+            );
+        }
+        assert_eq!(send(&mut m, &f, Key::ArrowUp, SHIFT), SelectOutcome::Moved);
+        for _ in 0..3 {
+            assert_eq!(
+                send(&mut m, &f, Key::ArrowRight, SHIFT),
+                SelectOutcome::Consumed,
+                "past the bound"
+            );
+        }
+        // An Up after the dropped Rights would join the last Up: it is
+        // dropped too, so what applies stays the first moves pressed.
+        assert_eq!(
+            send(&mut m, &f, Key::ArrowUp, SHIFT),
+            SelectOutcome::Consumed,
+            "after a dropped press"
+        );
+        assert_eq!(send(&mut m, &f, Key::Enter, NONE), SelectOutcome::Consumed);
+        f.viewport_offset = 1;
+        f.starts = starts(9, 5);
+        // The Up and the Rights apply; the Shift+Up asks for its scroll.
+        assert_eq!(seen(&mut m, &f), SelectOutcome::Scroll(1));
+        f.viewport_offset = 2;
+        f.starts = starts(8, 5);
+        let want = Selection {
+            term: t(),
+            anchor: p(9, 0),
+            head: p(8, u32::try_from(rights).unwrap()),
+            kind: crate::selection::SelKind::Cell,
+            word: None,
+        };
+        assert_eq!(seen(&mut m, &f), SelectOutcome::Copy(want), "one row up");
+        // The queue emptied: presses are taken again.
+        assert_eq!(send(&mut m, &f, Key::ArrowLeft, NONE), SelectOutcome::Moved);
+    }
+
+    #[test]
+    fn output_before_the_scroll_lands_reveals_the_cursor() {
+        let mut f = Fixture::new(10, 5);
+        f.history = 10;
+        let mut m = SelectMode::new(t(), p(10, 4));
+        assert_eq!(
+            send(&mut m, &f, Key::ArrowUp, NONE),
+            SelectOutcome::Scroll(1)
+        );
+        // Three lines of output first: the cursor's text goes off the top.
+        f.starts = starts(13, 5);
+        f.history = 13;
+        assert_eq!(seen(&mut m, &f), SelectOutcome::Consumed);
+        // The scroll lands one row back: still off screen, so reveal it.
+        f.viewport_offset = 1;
+        f.starts = starts(12, 5);
+        assert_eq!(seen(&mut m, &f), SelectOutcome::Reveal(p(10, 4)));
+        assert_eq!(seen(&mut m, &f), SelectOutcome::Consumed, "one reveal");
+        // The reveal put its row in the middle: the owed row is applied.
+        f.viewport_offset = 5;
+        f.starts = starts(8, 5);
+        assert_eq!(seen(&mut m, &f), SelectOutcome::Moved);
+        assert_eq!(m.cursor, p(9, 4));
+    }
+
+    #[test]
+    fn a_key_with_the_cursor_off_screen_reveals_it_first() {
+        let mut f = Fixture::new(10, 5);
+        f.history = 20;
+        let mut m = SelectMode::new(t(), p(10, 4));
+        // Output pushed the cursor's text off the top.
+        f.starts = starts(15, 5);
+        assert_eq!(
+            send(&mut m, &f, Key::ArrowUp, SHIFT),
+            SelectOutcome::Reveal(p(10, 4))
+        );
+        assert_eq!(m.cursor, p(10, 4), "the cursor stays on its text");
+        assert_eq!(send(&mut m, &f, Key::ArrowUp, SHIFT), SelectOutcome::Moved);
+        assert_eq!(send(&mut m, &f, Key::ArrowUp, SHIFT), SelectOutcome::Moved);
+        // Enter waits for the moves.
+        assert_eq!(send(&mut m, &f, Key::Enter, NONE), SelectOutcome::Consumed);
+        // Revealed (its row is the 4th): three rows up, then the copy.
+        f.viewport_offset = 8;
+        f.starts = starts(7, 5);
+        let want = Selection {
+            term: t(),
+            anchor: p(10, 4),
+            head: p(7, 4),
+            kind: crate::selection::SelKind::Cell,
+            word: None,
+        };
+        assert_eq!(seen(&mut m, &f), SelectOutcome::Copy(want));
+    }
+
+    /// History 3 above lines 10 to 14, live, the cursor on the top row.
+    fn top_row_with_history() -> (Fixture, SelectMode) {
+        let mut f = Fixture::new(10, 5);
+        f.history = 3;
+        f.oldest = p(7, 0);
+        (f, SelectMode::new(t(), p(10, 4)))
+    }
+
+    #[test]
+    fn a_lost_scroll_expires_and_up_works_again() {
+        let (f, mut m) = top_row_with_history();
+        assert_eq!(
+            send_at(&mut m, &f, Key::ArrowUp, NONE, 0.0),
+            SelectOutcome::Scroll(1)
+        );
+        assert_eq!(m.tick(&f.view(), 0.1), SelectOutcome::Consumed);
+        assert_eq!(
+            send_at(&mut m, &f, Key::ArrowUp, NONE, 0.2),
+            SelectOutcome::Moved
+        );
+        assert_eq!(m.deadline(), Some(SETTLE_SECS));
+        // No view ever showed it: it expires, the rows are dropped.
+        assert_eq!(m.tick(&f.view(), 0.3), SelectOutcome::Moved);
+        assert_eq!((m.cursor, m.deadline()), (p(10, 4), None));
+        assert_eq!(
+            send_at(&mut m, &f, Key::ArrowUp, NONE, 0.4),
+            SelectOutcome::Scroll(1)
+        );
+    }
+
+    #[test]
+    fn a_cancelled_reveal_expires_and_the_next_key_reveals_again() {
+        let mut f = Fixture::new(10, 5);
+        f.history = 20;
+        let mut m = SelectMode::new(t(), p(10, 4));
+        f.starts = starts(15, 5);
+        let reveal = SelectOutcome::Reveal(p(10, 4));
+        assert_eq!(send_at(&mut m, &f, Key::ArrowUp, NONE, 0.0), reveal);
+        assert_eq!(
+            send_at(&mut m, &f, Key::ArrowUp, NONE, 0.1),
+            SelectOutcome::Moved
+        );
+        // The wheel undid it before any view showed the cursor: it expires.
+        assert_eq!(m.tick(&f.view(), 0.3), SelectOutcome::Moved);
+        assert_eq!(m.cursor, p(10, 4));
+        assert_eq!(send_at(&mut m, &f, Key::ArrowUp, NONE, 0.4), reveal);
+    }
+
+    #[test]
+    fn enter_during_a_lost_scroll_copies_at_expiry() {
+        let (f, mut m) = top_row_with_history();
+        assert_eq!(
+            send_at(&mut m, &f, Key::ArrowUp, NONE, 0.0),
+            SelectOutcome::Scroll(1)
+        );
+        // A wheel-down undid it: the update shows offset 0, history above.
+        assert_eq!(m.on_view(&f.view(), 0.05), SelectOutcome::Consumed);
+        assert_eq!(
+            send_at(&mut m, &f, Key::ArrowUp, NONE, 0.1),
+            SelectOutcome::Moved
+        );
+        // Enter waits for the moves; a later Down is not a move of its own.
+        assert_eq!(
+            send_at(&mut m, &f, Key::Enter, NONE, 0.15),
+            SelectOutcome::Consumed
+        );
+        assert_eq!(
+            send_at(&mut m, &f, Key::ArrowDown, NONE, 0.2),
+            SelectOutcome::Consumed
+        );
+        assert_eq!(m.on_view(&f.view(), 0.22), SelectOutcome::Consumed);
+        assert_eq!(m.cursor, p(10, 4));
+        // At the deadline the copy goes ahead with the selection as it stands.
+        assert_eq!(
+            m.tick(&f.view(), 0.3),
+            SelectOutcome::Copy(Selection::new(t(), p(10, 4)))
+        );
+        assert_eq!(m.deadline(), None);
+    }
+
+    #[test]
+    fn a_wheel_scroll_settles_a_pending_scroll() {
+        let (f, mut m) = top_row_with_history();
+        assert_eq!(
+            send(&mut m, &f, Key::ArrowUp, NONE),
+            SelectOutcome::Scroll(1)
+        );
+        assert_eq!(m.viewport_moved(&f.view()), SelectOutcome::Moved);
+        assert_eq!(m.deadline(), None);
+        assert_eq!(
+            m.viewport_moved(&f.view()),
+            SelectOutcome::Consumed,
+            "nothing pending"
+        );
+        assert_eq!(
+            send(&mut m, &f, Key::ArrowUp, NONE),
+            SelectOutcome::Scroll(1)
+        );
+    }
+
+    #[test]
+    fn words_stop_at_a_hard_line_break() {
+        // A word in the last column, another at column 0 of the next row.
+        let mut f = Fixture::new(10, 2);
+        f.cells = cells(&["xy       z", "w rest"]);
+        let mut m = SelectMode::new(t(), p(10, 0));
+        send(&mut m, &f, Key::ArrowRight, CTRL);
+        assert_eq!(m.cursor, p(10, 9), "to z");
+        send(&mut m, &f, Key::ArrowRight, CTRL);
+        assert_eq!(m.cursor, p(11, 0), "unwrapped: w is another word");
+        send(&mut m, &f, Key::ArrowLeft, CTRL);
+        assert_eq!(m.cursor, p(10, 9));
+        // Wrapped (the second row continues line 10): zw is one word.
+        f.starts = vec![p(10, 0), p(10, 10)];
+        let mut m = SelectMode::new(t(), p(10, 0));
+        send(&mut m, &f, Key::ArrowRight, CTRL);
+        assert_eq!(m.cursor, p(10, 9), "to zw");
+        send(&mut m, &f, Key::ArrowRight, CTRL);
+        assert_eq!(m.cursor, p(10, 12), "to rest");
+        send(&mut m, &f, Key::ArrowLeft, CTRL);
+        assert_eq!(m.cursor, p(10, 9), "back to the start of zw");
+    }
+
+    #[test]
+    fn word_moves_follow_word_chars() {
+        let mut f = Fixture::new(10, 3);
+        // `-`, `~`, `/`, `.` and `_` are word characters (the default set).
+        f.cells = cells(&["ls -la ~/a", "", "b_c.d  e"]);
+        let mut m = SelectMode::new(t(), p(10, 0));
+        send(&mut m, &f, Key::ArrowRight, CTRL);
+        assert_eq!(m.cursor, p(10, 3), "to -la");
+        send(&mut m, &f, Key::ArrowRight, CTRL);
+        assert_eq!(m.cursor, p(10, 7), "to ~/a");
+        // At the row's edge the move goes on to the next visible row with a word.
+        send(&mut m, &f, Key::ArrowRight, CTRL);
+        assert_eq!(m.cursor, p(12, 0), "to b_c.d, past the blank row");
+        send(&mut m, &f, Key::ArrowRight, CTRL);
+        assert_eq!(m.cursor, p(12, 7), "to e");
+        // Back again.
+        send(&mut m, &f, Key::ArrowLeft, CTRL);
+        assert_eq!(m.cursor, p(12, 0));
+        send(&mut m, &f, Key::ArrowLeft, CTRL);
+        assert_eq!(m.cursor, p(10, 7));
+        send(&mut m, &f, Key::ArrowLeft, ctrl_shift());
+        assert_eq!(m.cursor, p(10, 3));
+        let sel = m.selection().expect("Ctrl+Shift extends by word");
+        assert_eq!((sel.anchor, sel.head), (p(10, 7), p(10, 3)));
+        send(&mut m, &f, Key::ArrowLeft, CTRL);
+        assert_eq!(m.cursor, p(10, 0));
+        send(&mut m, &f, Key::ArrowLeft, CTRL);
+        assert_eq!(m.cursor, p(10, 0), "stops at the first cell");
+    }
+
+    #[test]
+    fn word_moves_use_the_configured_word_chars() {
+        let mut f = Fixture::new(10, 1);
+        f.cells = cells(&["x=1 a?b"]);
+        // The default joins `=` and `?`.
+        let mut m = SelectMode::new(t(), p(10, 0));
+        send(&mut m, &f, Key::ArrowRight, CTRL);
+        assert_eq!(m.cursor, p(10, 4), "x=1 is one word");
+        // With no word characters, `=` breaks the word.
+        f.word_chars = String::new();
+        let mut m = SelectMode::new(t(), p(10, 0));
+        send(&mut m, &f, Key::ArrowRight, CTRL);
+        assert_eq!(m.cursor, p(10, 2), "x, then 1");
+    }
+
+    #[test]
+    fn enter_copies_and_exits() {
+        let f = Fixture::new(10, 5);
+        let mut m = SelectMode::new(t(), p(12, 4));
+        // No selection: the cursor's cell.
+        assert_eq!(
+            send(&mut m, &f, Key::Enter, NONE),
+            SelectOutcome::Copy(Selection::new(t(), p(12, 4)))
+        );
+        send(&mut m, &f, Key::ArrowRight, SHIFT);
+        let want = Selection {
+            term: t(),
+            anchor: p(12, 4),
+            head: p(12, 5),
+            kind: crate::selection::SelKind::Cell,
+            word: None,
+        };
+        assert_eq!(
+            send(&mut m, &f, Key::Enter, NONE),
+            SelectOutcome::Copy(want.clone())
+        );
+        // The copy chord copies too.
+        assert_eq!(
+            send(&mut m, &f, Key::C, ctrl_shift()),
+            SelectOutcome::Copy(want)
+        );
+        // Esc and the select mode chord leave.
+        assert_eq!(send(&mut m, &f, Key::Escape, NONE), SelectOutcome::Exit);
+        assert_eq!(send(&mut m, &f, Key::M, ctrl_shift()), SelectOutcome::Exit);
+    }
+
+    #[test]
+    fn cursor_stays_on_its_text_while_output_streams() {
+        let mut f = Fixture::new(10, 5);
+        f.history = 10;
+        let mut m = SelectMode::new(t(), p(13, 2));
+        assert_eq!(
+            cell_of(m.cursor, &f.starts, COLS),
+            Some(Cell { row: 3, col: 2 })
+        );
+        // Three lines of output: the rows start three lines later.
+        f.starts = starts(13, 5);
+        assert_eq!(seen(&mut m, &f), SelectOutcome::Consumed);
+        assert_eq!(m.cursor, p(13, 2), "the cursor's position is unchanged");
+        assert_eq!(
+            cell_of(m.cursor, &f.starts, COLS),
+            Some(Cell { row: 0, col: 2 })
+        );
+        // Up from there is the row above its text, which needs a scroll.
+        assert_eq!(
+            send(&mut m, &f, Key::ArrowUp, NONE),
+            SelectOutcome::Scroll(1)
+        );
+        // Off screen entirely: nothing to draw.
+        f.starts = starts(20, 5);
+        assert_eq!(cell_of(m.cursor, &f.starts, COLS), None);
+        assert!(m.text_gone(&SelectView {
+            oldest: p(14, 0),
+            ..f.view()
+        }));
+        let alt: Vec<Pos> = (0..5)
+            .map(|l| Pos::new(ScreenView::Alternate, l, 0))
+            .collect();
+        assert!(m.text_gone(&SelectView {
+            row_starts: &alt,
+            ..f.view()
+        }));
+        assert!(!m.text_gone(&f.view()));
+    }
+
+    #[test]
+    fn every_key_is_consumed() {
+        let f = Fixture::new(10, 5);
+        let mut m = SelectMode::new(t(), p(12, 4));
+        let before = m.clone();
+        let release = crate::test_events::release(Key::ArrowUp, NONE);
+        let events = [
+            Event::Text("a".into()),
+            Event::Paste("pasted".into()),
+            press_with(Key::A, NONE),
+            press_with(Key::C, CTRL),
+            press_with(Key::Tab, NONE),
+            press_with(Key::F12, NONE),
+            press_with(Key::T, ctrl_shift()),
+            press_with(Key::ArrowLeft, Modifiers::ALT),
+            press_with(Key::Backspace, NONE),
+            release,
+            Event::Ime(egui::ImeEvent::Commit("字".into())),
+        ];
+        let bindings = witty_config::default_bindings();
+        let input = SelectInput {
+            bindings: &bindings,
+            view: f.view(),
+            now: 0.0,
+        };
+        for ev in &events {
+            assert_eq!(m.key(ev, &input), SelectOutcome::Consumed, "{ev:?}");
+        }
+        assert_eq!(m, before, "nothing moved");
+    }
+}

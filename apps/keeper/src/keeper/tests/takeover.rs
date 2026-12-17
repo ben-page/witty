@@ -5,8 +5,8 @@
 //! tests that do not (`End`, `ListServers`) are too few to stand apart.
 
 use super::*;
-use jetty_platform::{SeqStream, recv_with_fds, send_with_fds};
-use jetty_protocol::keeper::SERVER_HANDED_OVER;
+use witty_platform::{SeqStream, recv_with_fds, send_with_fds};
+use witty_protocol::keeper::SERVER_HANDED_OVER;
 
 /// A server started by its own starter and connected, which said `ServerInfo` with `build`.
 pub(super) struct Started {
@@ -47,7 +47,7 @@ impl Rig {
 
     pub(super) fn take_over(&mut self, peer: &Peer) -> Flow {
         let msg = ToKeeper::TakeOver {
-            client: b"/new/jetty".to_vec(),
+            client: b"/new/witty".to_vec(),
         };
         self.msg(peer, msg, vec![])
     }
@@ -76,7 +76,7 @@ pub(super) fn paired(rig: &mut Rig) -> (Started, Started, [Program; 2]) {
     assert_eq!(
         to_old.msg,
         FromKeeper::HandoffRequested {
-            client: b"/new/jetty".to_vec()
+            client: b"/new/witty".to_vec()
         }
     );
     assert_eq!(
@@ -304,7 +304,7 @@ fn no_channel_for_the_upgrade_cancels_it_and_retires_nobody() {
         );
     }
     assert!(old.server.msgs().is_empty(), "the old server was asked");
-    rig.keeper.pair = jetty_platform::seq_pair;
+    rig.keeper.pair = witty_platform::seq_pair;
     retired_nobody(&mut rig, &old, &new, Some(old.server.conn));
 }
 
@@ -549,7 +549,7 @@ fn a_retired_end_changes_nothing() {
     assert_eq!(
         old.starter.msgs(),
         [FromKeeper::Held {
-            terminals: vec![jetty_protocol::keeper::HeldTerminal {
+            terminals: vec![witty_protocol::keeper::HeldTerminal {
                 terminal: TerminalId(1),
                 server: old.pid,
                 pid: 500

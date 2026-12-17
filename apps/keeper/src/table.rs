@@ -9,15 +9,15 @@ use std::ffi::OsString;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
-use jetty_protocol::TerminalId;
-use jetty_protocol::keeper::HeldTerminal;
+use witty_protocol::TerminalId;
+use witty_protocol::keeper::HeldTerminal;
 
 mod upgrade;
 
 use upgrade::Takeover;
 pub use upgrade::{TakeoverEnd, TakeoverError};
 
-/// Most restarts within [`RESTART_WINDOW`], of a server that crashed or handed over alike. Mirrors `jetty-server`'s
+/// Most restarts within [`RESTART_WINDOW`], of a server that crashed or handed over alike. Mirrors `witty-server`'s
 /// `RespawnBudget` for the tray helper (`HELPER_RESPAWNS` launches in `Intervals::helper_window`), which the keeper
 /// may not depend on.
 pub const MAX_RESTARTS: usize = 3;
@@ -51,7 +51,7 @@ impl ServerId {
 ///
 /// Its exit code says it (the list is in `apps/server`'s `main.rs`): only a server that stopped, or stepped aside for
 /// one already running, exits with 0, and only one that handed itself over in an upgrade with
-/// [`SERVER_HANDED_OVER`](jetty_protocol::keeper::SERVER_HANDED_OVER). Every other code, and a signal, is a crash.
+/// [`SERVER_HANDED_OVER`](witty_protocol::keeper::SERVER_HANDED_OVER). Every other code, and a signal, is a crash.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ServerEnd {
     /// It exited with code 0: it meant to. It is never restarted, and what it still owned is let go. So is what an

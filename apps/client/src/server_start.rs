@@ -1,19 +1,19 @@
-//! Starting `jetty-server` when no server is running, and the error text a failed start reports.
+//! Starting `witty-server` when no server is running, and the error text a failed start reports.
 
 use std::io;
 use std::process::{Command, Stdio};
 
-use jetty_platform::launch;
+use witty_platform::launch;
 
-/// Most bytes of `jetty-server`'s stderr that a failed start reports.
+/// Most bytes of `witty-server`'s stderr that a failed start reports.
 const START_ERROR_MAX: usize = 512;
 
-/// Starts the server. Normally `jetty-server` puts itself in the background
+/// Starts the server. Normally `witty-server` puts itself in the background
 /// and returns once it answers; with `foreground` it runs as our child instead.
-/// A server that did not start fails with what `jetty-server` said on stderr
+/// A server that did not start fails with what `witty-server` said on stderr
 /// ([`start_error_text`]), so the window can say why (#344).
 pub(crate) fn start_server(foreground: bool) -> io::Result<()> {
-    // `jetty-server` next to this executable if it is there, else from `PATH`.
+    // `witty-server` next to this executable if it is there, else from `PATH`.
     let exe = launch::sibling_binary(launch::SERVER_PROGRAM);
     if foreground {
         // Debug only: the child is not waited for while the window is open.
@@ -28,7 +28,7 @@ pub(crate) fn start_server(foreground: bool) -> io::Result<()> {
     if out.status.success() {
         // A warning (no log file, say): it reached our stderr before it was captured.
         if let Some(said) = start_error_text(&said) {
-            tracing::warn!(stderr = %said, "jetty-server warned at start");
+            tracing::warn!(stderr = %said, "witty-server warned at start");
         }
         Ok(())
     } else {
@@ -63,8 +63,8 @@ mod tests {
         assert_eq!(start_error_text(""), None);
         assert_eq!(start_error_text(" \n\t\n"), None);
         assert_eq!(
-            start_error_text("another server uses the state folder (/s/jetty)\n").as_deref(),
-            Some("another server uses the state folder (/s/jetty)")
+            start_error_text("another server uses the state folder (/s/witty)\n").as_deref(),
+            Some("another server uses the state folder (/s/witty)")
         );
         let fits = "x".repeat(START_ERROR_MAX);
         assert_eq!(start_error_text(&fits).as_deref(), Some(fits.as_str()));

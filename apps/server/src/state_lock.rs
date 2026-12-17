@@ -5,8 +5,8 @@ use std::path::Path;
 use std::time::{Duration, Instant};
 
 use anyhow::Context;
-use jetty_platform::{PlatformError, StateLock, lock_state};
-use jetty_server::STORE_WAIT;
+use witty_platform::{PlatformError, StateLock, lock_state};
+use witty_server::STORE_WAIT;
 
 /// How long a server started while another finishes waits for the server
 /// lock: the finishing server's store wait, plus a margin for its closing

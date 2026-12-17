@@ -16,24 +16,24 @@ use std::os::fd::{AsFd, OwnedFd};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use jetty_platform::{
+use witty_platform::{
     ProcessHandle, SCM_MAX_FD, SeqStream, Signal, recv_with_fds, send_with_fds, seq_connect_at,
     wait_readable,
 };
-use jetty_protocol::keeper::{FromKeeper, KEEPER_MAX_PACKET, KEEPER_PROTO, Role, ToKeeper};
+use witty_protocol::keeper::{FromKeeper, KEEPER_MAX_PACKET, KEEPER_PROTO, Role, ToKeeper};
 
 /// A stand-in server, run only by a keeper ([`Sandbox::stand_in`]): it relays every packet, with its descriptors,
-/// between the keeper's socket and the test's at `JETTY_TEST_RELAY`, and exits once either side closes. In a test
+/// between the keeper's socket and the test's at `WITTY_TEST_RELAY`, and exits once either side closes. In a test
 /// run without that variable it does nothing.
 #[test]
 #[ignore = "run by the keeper as a stand-in server"]
 fn stand_in_server() {
-    let Some(relay) = std::env::var_os("JETTY_TEST_RELAY") else {
+    let Some(relay) = std::env::var_os("WITTY_TEST_RELAY") else {
         return;
     };
     let runtime = PathBuf::from(std::env::var_os("XDG_RUNTIME_DIR").expect("XDG_RUNTIME_DIR"));
     let keeper = std::sync::Arc::new(
-        seq_connect_at(&runtime.join("jetty").join("keeper.sock")).expect("connect the keeper"),
+        seq_connect_at(&runtime.join("witty").join("keeper.sock")).expect("connect the keeper"),
     );
     let test = std::sync::Arc::new(seq_connect_at(Path::new(&relay)).expect("connect the test"));
     let (from_keeper, to_test) = (std::sync::Arc::clone(&keeper), std::sync::Arc::clone(&test));
@@ -72,7 +72,7 @@ fn start_server_runs_it_as_our_child_and_reports_its_exit() {
     let ppid = sandbox.path().join("ppid");
     let log = sandbox.path().join("server.log");
     let script = format!(
-        "echo $PPID > '{}'; echo \"started var=$JETTY_STARTER_VAR home=${{HOME-unset}} cwd=$(pwd)\"; exit 4",
+        "echo $PPID > '{}'; echo \"started var=$WITTY_STARTER_VAR home=${{HOME-unset}} cwd=$(pwd)\"; exit 4",
         ppid.display()
     );
     send(
@@ -80,7 +80,7 @@ fn start_server_runs_it_as_our_child_and_reports_its_exit() {
         &ToKeeper::StartServer {
             exe: b"/bin/sh".to_vec(),
             args: vec![b"-c".to_vec(), script.into_bytes()],
-            env: vec![(b"JETTY_STARTER_VAR".to_vec(), b"from-starter".to_vec())],
+            env: vec![(b"WITTY_STARTER_VAR".to_vec(), b"from-starter".to_vec())],
             log: log.as_os_str().as_encoded_bytes().to_vec(),
         },
     );
@@ -320,14 +320,14 @@ fn takeover_pairs_the_new_server_with_the_current_one() {
     send(
         &new,
         &ToKeeper::TakeOver {
-            client: b"/opt/new/jetty".to_vec(),
+            client: b"/opt/new/witty".to_vec(),
         },
     );
     let (requested, old_end) = recv_with(&old).expect("the old server is asked");
     assert_eq!(
         requested,
         FromKeeper::HandoffRequested {
-            client: b"/opt/new/jetty".to_vec()
+            client: b"/opt/new/witty".to_vec()
         },
         "{}",
         sandbox.log()

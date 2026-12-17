@@ -1,10 +1,10 @@
 //! An upgrade's new server (ADR-0037), Linux only: the keeper started this build's server with `--take-over` to take
 //! over from the running server, an older build's. It asks the keeper to pair it with that server (`TakeOver`), then
-//! runs [`jetty_server::take_over`] on the channel it is given: the listeners and locks come from the older server, or
+//! runs [`witty_server::take_over`] on the channel it is given: the listeners and locks come from the older server, or
 //! are bound and taken here once it has let go of them ([`bind_own`]).
 //!
 //! It takes over only with this build's client beside it ([`new_client`]), which the windows relaunch as: a bare
-//! `jetty` from `PATH` could be the older build. Without one it does not ask the keeper, and starts as below.
+//! `witty` from `PATH` could be the older build. Without one it does not ask the keeper, and starts as below.
 //!
 //! When there is nothing to take over from (no server runs, as when the keeper restarts a crashed server that was
 //! started with `--take-over`, or the keeper did not answer), it starts as a plain server does: its own locks and
@@ -24,9 +24,9 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use anyhow::Context;
-use jetty_platform::{SeqStream, launch, listen_at, lock_server, lock_state};
-use jetty_server::{BindOwn, Listeners, Upgrade};
-use jetty_server_app::{
+use witty_platform::{SeqStream, launch, listen_at, lock_server, lock_state};
+use witty_server::{BindOwn, Listeners, Upgrade};
+use witty_server_app::{
     HOOK_SOCKET, HookSocket, Services, ShellIntegration, compose, install_integration,
 };
 
@@ -74,7 +74,7 @@ pub(crate) fn serve(base: Base<'_>) -> anyhow::Result<()> {
 }
 
 /// The client the windows relaunch as after an upgrade: the one beside this server, of its build. `Err`, a line for
-/// the user, when there is none: a bare `jetty` from `PATH` could be the older build, which would meet the new server
+/// the user, when there is none: a bare `witty` from `PATH` could be the older build, which would meet the new server
 /// and offer the upgrade again.
 pub(crate) fn new_client() -> Result<PathBuf, String> {
     launch::sibling_present(launch::CLIENT_PROGRAM).ok_or_else(|| {
@@ -108,32 +108,32 @@ fn take_over(
         speaks: speaks(),
     };
     run_server(base, services, None, Some(link), |cfg, shutdown| {
-        jetty_server::take_over(cfg, upgrade, shutdown)
+        witty_server::take_over(cfg, upgrade, shutdown)
     })
 }
 
-/// Where the abort tests give up on purpose (`JETTY_TAKEOVER_FAIL`).
+/// Where the abort tests give up on purpose (`WITTY_TAKEOVER_FAIL`).
 #[cfg(feature = "takeover-faults")]
-fn fail_at() -> Option<jetty_server::TakeoverStage> {
-    jetty_server_app::takeover_faults::fail_at()
+fn fail_at() -> Option<witty_server::TakeoverStage> {
+    witty_server_app::takeover_faults::fail_at()
 }
 
 /// Nowhere: a shipped build never gives up on purpose.
 #[cfg(not(feature = "takeover-faults"))]
-fn fail_at() -> Option<jetty_server::TakeoverStage> {
+fn fail_at() -> Option<witty_server::TakeoverStage> {
     None
 }
 
-/// The takeover version the step-3 tests have this server speak (`JETTY_TAKEOVER_PROTO`).
+/// The takeover version the step-3 tests have this server speak (`WITTY_TAKEOVER_PROTO`).
 #[cfg(feature = "takeover-faults")]
 fn speaks() -> u32 {
-    jetty_server_app::takeover_faults::speaks()
+    witty_server_app::takeover_faults::speaks()
 }
 
 /// This build's: a shipped server always speaks `TAKEOVER_PROTO`.
 #[cfg(not(feature = "takeover-faults"))]
 fn speaks() -> u32 {
-    jetty_protocol::handoff::TAKEOVER_PROTO
+    witty_protocol::handoff::TAKEOVER_PROTO
 }
 
 /// Starts as a plain server, with `services` composed for an upgrade: its own locks and listeners, then its own
@@ -168,7 +168,7 @@ fn bind_own(dir: PathBuf, socket: PathBuf, state: PathBuf) -> BindOwn {
 
 fn bind(dir: &Path, socket: &Path, state: &Path) -> anyhow::Result<Listeners> {
     #[cfg(feature = "takeover-faults")]
-    jetty_server_app::takeover_faults::hold_bind();
+    witty_server_app::takeover_faults::hold_bind();
     let deadline = Instant::now() + LOCK_WAIT;
     bind_within(dir, socket, state, &mut |d| pause_until(deadline, d))
 }

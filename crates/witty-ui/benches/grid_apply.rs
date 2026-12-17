@@ -1,0 +1,162 @@
+//! Client-side grid apply benches: applying a `TermUpdate` to a `TermView`, with and without
+//! a held selection (the session loop runs `selection_survives` first in that case).
+//!
+//! The 200x50 update is built with mixed styles; setup stays outside the timed region.
+
+#![allow(missing_docs, clippy::unwrap_used, clippy::expect_used)]
+// Benchmarks fill wire structs from `Default` and set the fields a case needs.
+#![allow(clippy::field_reassign_with_default)]
+
+use std::hint::black_box;
+
+use criterion::{Criterion, criterion_group, criterion_main};
+use witty_protocol::{
+    Color, DecodedCell, Pos, RowBuilder, ScreenView, Style, TermUpdate, TerminalId, flags,
+};
+use witty_ui::Selection;
+use witty_ui::term_view::TermView;
+
+const COLS: u16 = 200;
+const ROWS: u16 = 50;
+
+/// The position of the first cell of logical line `line`.
+fn line_start(line: u64) -> Pos {
+    Pos::new(ScreenView::Primary, line, 0)
+}
+
+/// A full 200x50 update with mixed colours and attributes.
+fn full_update() -> TermUpdate {
+    let mut builder = RowBuilder::new();
+    let mut changed = Vec::new();
+    for row in 0..ROWS {
+        for col in 0..COLS {
+            let mut style = Style::default();
+            match (usize::from(row) + usize::from(col) / 8) % 4 {
+                0 => {}
+                1 => style.fg = Color::Indexed(u8::try_from(col % 256).unwrap()),
+                2 => {
+                    style.fg = Color::Rgb(200, 120, 20);
+                    style.bg = Color::Indexed(4);
+                    style.flags = flags::BOLD;
+                }
+                _ => {
+                    style.bg = Color::Rgb(10, 10, 60);
+                    style.flags = flags::UNDERLINE;
+                }
+            }
+            let letter = u8::try_from((usize::from(row) + usize::from(col)) % 26).unwrap();
+            builder.push_cell(char::from(b'a' + letter), &[], style);
+        }
+        changed.push(builder.finish(row));
+    }
+    let mut u = TermUpdate::default();
+    u.cols = COLS;
+    u.rows = ROWS;
+    u.full = true;
+    u.changed = changed;
+    u.row_starts = Some((0..ROWS).map(|row| line_start(u64::from(row))).collect());
+    u
+}
+
+/// A render-owned colour: what a conversion from the wire's `Color` would produce.
+// Written, never read: the bench measures the conversion's cost, nothing consumes its output.
+#[allow(dead_code)]
+#[derive(Clone, Copy, Default)]
+enum RenderColor {
+    #[default]
+    Default,
+    Indexed(u8),
+    Rgb(u8, u8, u8),
+}
+
+/// A render-owned cell with the wire cell's fields: what `apply/full_200x50_converted` converts to.
+#[allow(dead_code)]
+#[derive(Default)]
+struct RenderCell {
+    text: String,
+    fg: RenderColor,
+    bg: RenderColor,
+    attrs: u16,
+    wide_spacer: bool,
+}
+
+fn render_color(c: Color) -> RenderColor {
+    match c {
+        Color::Default => RenderColor::Default,
+        Color::Indexed(i) => RenderColor::Indexed(i),
+        Color::Rgb(r, g, b) => RenderColor::Rgb(r, g, b),
+    }
+}
+
+/// Converts `cells` into `out`, reusing each slot's `String`: no allocation once `out` is sized.
+fn convert(cells: &[DecodedCell], out: &mut Vec<RenderCell>) {
+    out.resize_with(cells.len(), RenderCell::default);
+    for (src, dst) in cells.iter().zip(out.iter_mut()) {
+        dst.text.clear();
+        dst.text.push_str(&src.text);
+        dst.fg = render_color(src.style.fg);
+        dst.bg = render_color(src.style.bg);
+        dst.attrs = src.style.flags;
+        dst.wide_spacer = src.wide_spacer;
+    }
+}
+
+fn apply(c: &mut Criterion) {
+    let full = full_update();
+    let mut one = full.clone();
+    one.full = false;
+    one.changed = vec![full.changed[25].clone()];
+
+    let mut group = c.benchmark_group("apply");
+    let mut view = TermView::default();
+    view.apply(&full);
+    group.bench_function("full_200x50", |b| {
+        b.iter(|| {
+            view.grid.mark_clean();
+            view.apply(black_box(&full));
+        });
+    });
+    // The same loop plus converting every applied cell into a reused render-owned buffer.
+    let mut view = TermView::default();
+    view.apply(&full);
+    let mut converted = Vec::new();
+    convert(view.grid.cells(), &mut converted); // sized outside the timed region
+    group.bench_function("full_200x50_converted", |b| {
+        b.iter(|| {
+            view.grid.mark_clean();
+            view.apply(black_box(&full));
+            convert(view.grid.cells(), &mut converted);
+            black_box(converted.as_slice());
+        });
+    });
+    let mut view = TermView::default();
+    view.apply(&full);
+    group.bench_function("one_row_200x50", |b| {
+        b.iter(|| {
+            view.grid.mark_clean();
+            view.apply(black_box(&one));
+        });
+    });
+
+    // Ten lines on the live screen: every row is its own logical line here.
+    let mut sel = Selection::new(TerminalId::from(1), line_start(20));
+    sel.head = Pos::new(ScreenView::Primary, 29, u32::from(COLS - 1));
+    let mut view = TermView::default();
+    view.apply(&full);
+    assert!(
+        view.selection_survives(&sel, &full),
+        "selection must survive an identical update"
+    );
+    group.bench_function("full_200x50_with_selection", |b| {
+        b.iter(|| {
+            let kept = view.selection_survives(black_box(&sel), black_box(&full));
+            view.grid.mark_clean();
+            view.apply(black_box(&full));
+            kept
+        });
+    });
+    group.finish();
+}
+
+criterion_group!(benches, apply);
+criterion_main!(benches);

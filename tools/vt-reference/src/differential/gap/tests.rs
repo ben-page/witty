@@ -83,15 +83,15 @@ fn a_replay_decides_what_a_lead_is() {
         .collect();
     let full: Vec<&str> = full.iter().map(String::as_str).collect();
     let full_and_note: Vec<&str> = full.iter().copied().chain([NOTE]).collect();
-    let lead = || report(Class::Lead, &["history: jetty-vt 1 rio 0"]);
+    let lead = || report(Class::Lead, &["history: witty-vt 1 rio 0"]);
     for (replay, expected) in [
         (
             report(Class::Agree, &[]),
-            report(Class::ReferenceGap, &["history: jetty-vt 1 rio 0"]),
+            report(Class::ReferenceGap, &["history: witty-vt 1 rio 0"]),
         ),
         (
-            report(Class::Intended, &["history: jetty-vt 9 rio 8"]),
-            report(Class::ReferenceGap, &["history: jetty-vt 1 rio 0"]),
+            report(Class::Intended, &["history: witty-vt 9 rio 8"]),
+            report(Class::ReferenceGap, &["history: witty-vt 1 rio 0"]),
         ),
         (
             report(Class::Lead, &["attrs: y"]),
@@ -104,7 +104,7 @@ fn a_replay_decides_what_a_lead_is() {
         (
             report(
                 Class::ReferencesDiffer,
-                &["jetty-vt matches rio", "cursor: z"],
+                &["witty-vt matches rio", "cursor: z"],
             ),
             lead(),
         ),
@@ -130,8 +130,8 @@ fn the_references_ignore_every_gap_mode() {
             let diff = Snap::diff(&seen(kind, &used), &seen(kind, &plain), "used", "plain");
             assert!(diff.is_empty(), "{} acts on ?{n}: {diff:?}", kind.name());
         }
-        let jetty = EngineKind::JettyVt;
-        let diff = Snap::diff(&seen(jetty, &used), &seen(jetty, &plain), "used", "plain");
+        let witty = EngineKind::WittyVt;
+        let diff = Snap::diff(&seen(witty, &used), &seen(witty, &plain), "used", "plain");
         assert!(!diff.is_empty(), "the stream does not show ?{n}");
         let agreed = compare(&plain, &DEFAULT_ENGINES);
         assert_eq!(agreed.class, Class::Agree, "?{n}: {agreed:?}");
@@ -160,16 +160,16 @@ fn a_real_difference_beside_a_gap_mode_is_still_a_lead() {
 }
 
 #[test]
-fn a_jetty_vt_panic_in_a_stream_with_a_gap_mode_is_a_lead() {
+fn a_witty_vt_panic_in_a_stream_with_a_gap_mode_is_a_lead() {
     let blank = || Snap {
         history: 0,
         lines: Vec::new(),
         cursor: (0, 0),
         pending_wrap: false,
     };
-    let seen = |jetty: Result<Snap, String>| -> Vec<Observation> {
+    let seen = |witty: Result<Snap, String>| -> Vec<Observation> {
         [
-            (EngineKind::JettyVt, jetty),
+            (EngineKind::WittyVt, witty),
             (EngineKind::Rio, Ok(blank())),
             (EngineKind::Alacritty, Ok(blank())),
         ]
@@ -184,7 +184,7 @@ fn a_jetty_vt_panic_in_a_stream_with_a_gap_mode_is_a_lead() {
     // Without the mode every engine agrees, so a replay would call the panic a gap.
     let found = judge(&stream, &seen(Err("boom".into())), |_| seen(Ok(blank())));
     assert_eq!(found.class, Class::Lead, "{found:?}");
-    assert_eq!(found.lines, ["panic: jetty-vt panicked: boom"]);
+    assert_eq!(found.lines, ["panic: witty-vt panicked: boom"]);
     // The same replay does settle a lead that is no panic.
     let moved = Snap {
         cursor: (0, 1),

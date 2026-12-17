@@ -16,8 +16,8 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use crossbeam_channel::{Receiver, Sender, never, select};
-use jetty_platform::{ChildExit, SeqStream, seq_pair};
-use jetty_protocol::keeper::{Environment, FromKeeper, Role, ToKeeper};
+use witty_platform::{ChildExit, SeqStream, seq_pair};
+use witty_protocol::keeper::{Environment, FromKeeper, Role, ToKeeper};
 
 use crate::conn::{Event, HELLO_WAIT, Link, Out};
 use crate::os::read_env;

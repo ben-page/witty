@@ -1,16 +1,16 @@
-//! What the upgrade tests share (ADR-0037): the starter a newer window runs (`jetty-server --take-over`), the
+//! What the upgrade tests share (ADR-0037): the starter a newer window runs (`witty-server --take-over`), the
 //! server answering on the sandbox's socket, a guard that kills what the sandbox's keeper started, and [`Window`], a
 //! protocol client that attaches, types, and keeps each terminal's screen and modes from the updates it reads.
 //!
 //! Everything runs in the sandbox `support` makes: the keeper and the servers can never reach the user's own. The
-//! tests' build has `takeover-faults`, so `JETTY_TAKEOVER_FAIL` makes a new server give up at a stage.
+//! tests' build has `takeover-faults`, so `WITTY_TAKEOVER_FAIL` makes a new server give up at a stage.
 
 use std::path::{Path, PathBuf};
 use std::process::{Output, Stdio};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use jetty_platform::{ProcessHandle, Signal, connect_at, peer_pid};
+use witty_platform::{ProcessHandle, Signal, connect_at, peer_pid};
 
 use super::{Stray, keeper_log, keeper_pid, server_command};
 
@@ -21,17 +21,17 @@ use window::Window;
 /// How long each step waits.
 pub const LIVENESS: Duration = Duration::from_secs(20);
 
-/// How long a window that may start no server waits for one to answer: jetty-ui's `AWAIT_SERVER`.
+/// How long a window that may start no server waits for one to answer: witty-ui's `AWAIT_SERVER`.
 pub const AWAIT_SERVER: Duration = Duration::from_secs(20);
 
 /// The server socket in the sandbox's runtime folder.
 pub fn socket(runtime: &Path) -> PathBuf {
-    runtime.join("jetty").join("server.sock")
+    runtime.join("witty").join("server.sock")
 }
 
 /// The server's log in the sandbox `tmp`.
 pub fn server_log(tmp: &Path) -> String {
-    std::fs::read_to_string(tmp.join("state").join("jetty").join("server.log")).unwrap_or_default()
+    std::fs::read_to_string(tmp.join("state").join("witty").join("server.log")).unwrap_or_default()
 }
 
 /// Every log, for a failure message.
@@ -39,7 +39,7 @@ pub fn logs(tmp: &Path) -> String {
     format!("server.log:\n{}\n{}", server_log(tmp), keeper_log(tmp))
 }
 
-/// Runs `jetty-server --take-over` in the sandbox, `env` added, and waits for it.
+/// Runs `witty-server --take-over` in the sandbox, `env` added, and waits for it.
 pub fn starter(tmp: &Path, runtime: &Path, env: &[(&str, &str)]) -> Output {
     server_command(tmp, runtime)
         .arg("--take-over")
@@ -78,14 +78,14 @@ pub struct Listed {
 /// Every server the keeper in `runtime` lists, asked as a window asks (`ListServers`). Each answer within
 /// [`LIVENESS`].
 pub fn listed_servers(runtime: &Path) -> Vec<Listed> {
-    use jetty_platform::{
+    use witty_platform::{
         keeper_socket_in, recv_with_fds, send_with_fds, seq_connect_at, wait_readable,
     };
-    use jetty_protocol::keeper::{
+    use witty_protocol::keeper::{
         FromKeeper, KEEPER_MAX_PACKET, KEEPER_PROTO, Role, ToKeeper, decode, encode,
     };
     let stream =
-        seq_connect_at(&keeper_socket_in(&runtime.join("jetty"))).expect("connect to the keeper");
+        seq_connect_at(&keeper_socket_in(&runtime.join("witty"))).expect("connect to the keeper");
     let mut buf = vec![0u8; KEEPER_MAX_PACKET];
     let mut recv = || -> FromKeeper {
         assert!(
@@ -142,7 +142,7 @@ pub fn server_at(runtime: &Path, except: Option<u32>) -> (u32, Stray) {
             .and_then(|s| peer_pid(&s))
             .filter(|pid| Some(*pid) != except);
         if let Some(pid) = pid
-            && let Some(server) = Stray::open(pid, "jetty-server")
+            && let Some(server) = Stray::open(pid, "witty-server")
         {
             return (pid, server);
         }
@@ -186,7 +186,7 @@ impl Cleanup {
     /// The keeper the sandbox started (from its log), held by the guard.
     pub fn keeper(&mut self) -> &Stray {
         if self.keeper.is_none() {
-            self.keeper = keeper_pid(&self.tmp).and_then(|pid| Stray::open(pid, "jetty-keeper"));
+            self.keeper = keeper_pid(&self.tmp).and_then(|pid| Stray::open(pid, "witty-keeper"));
         }
         self.keeper.as_ref().expect("the keeper runs")
     }
@@ -197,7 +197,7 @@ impl Drop for Cleanup {
         let keeper = self
             .keeper
             .take()
-            .or_else(|| keeper_pid(&self.tmp).and_then(|pid| Stray::open(pid, "jetty-keeper")));
+            .or_else(|| keeper_pid(&self.tmp).and_then(|pid| Stray::open(pid, "witty-keeper")));
         if let Some(keeper) = keeper {
             keeper.kill(LIVENESS);
         }
@@ -244,7 +244,7 @@ fn sandboxed(marker: &str) -> Vec<ProcessHandle> {
 
 /// Writes the sandbox's config: terminals run `/bin/sh`.
 pub fn config(tmp: &Path) {
-    let config = tmp.join("config").join("jetty");
+    let config = tmp.join("config").join("witty");
     std::fs::create_dir_all(&config).expect("config dir");
     std::fs::write(config.join("config.toml"), "shell = [\"/bin/sh\"]\n").expect("config.toml");
 }
@@ -267,7 +267,7 @@ pub fn old_server_with(
         .envs(env.iter().copied())
         .stderr(Stdio::piped())
         .output()
-        .expect("run jetty-server");
+        .expect("run witty-server");
     assert!(
         out.status.success(),
         "the old server did not start; {}",

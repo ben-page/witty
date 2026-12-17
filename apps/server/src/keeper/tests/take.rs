@@ -5,7 +5,7 @@ use std::sync::Arc;
 use std::thread;
 use std::time::Instant;
 
-use jetty_protocol::keeper::FromKeeper;
+use witty_protocol::keeper::FromKeeper;
 
 use super::*;
 
@@ -196,15 +196,15 @@ fn take_over_returns_the_keepers_answer() {
     let link = Arc::new(link);
     let asking = {
         let link = Arc::clone(&link);
-        thread::spawn(move || link.take_over(b"/opt/new/jetty".to_vec(), LIVENESS))
+        thread::spawn(move || link.take_over(b"/opt/new/witty".to_vec(), LIVENESS))
     };
     assert_eq!(
         fake.recv_plain(),
         ToKeeper::TakeOver {
-            client: b"/opt/new/jetty".to_vec()
+            client: b"/opt/new/witty".to_vec()
         }
     );
-    let (ours, theirs) = jetty_platform::seq_pair().expect("pair");
+    let (ours, theirs) = witty_platform::seq_pair().expect("pair");
     let ours = OwnedFd::from(ours);
     fake.send(&FromKeeper::HandoffChannel { old: 4321 }, &[ours.as_fd()]);
     let TakeOverAnswer::Channel { old, channel } = asking.join().expect("take_over") else {

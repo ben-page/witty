@@ -1,0 +1,333 @@
+//! Tests for one measured block: calibration, sampling, the safety order and
+//! the probe log.
+
+use std::rc::Rc;
+use std::sync::Arc;
+use std::sync::atomic::AtomicBool;
+use std::time::Duration;
+
+use rand::SeedableRng;
+use rand::rngs::StdRng;
+
+use crate::frame::Region;
+use crate::measure::test_support::{Rig, SPOT, ms, options, parse_sample_line};
+use crate::measure::{CompareOptions, MeasureError, Progress, SampleTimes, compare, run};
+use crate::probe::fakes::{EvictingSource, FakeClock};
+use crate::probe::{Key, ProbeError};
+
+#[test]
+fn only_evictions_while_a_key_is_awaited_are_reported() {
+    let mut rig = Rig::new();
+    let (a, b) = (rig.target("a", ms(10)), rig.target("b", ms(20)));
+    let mut source = EvictingSource::new(rig.source);
+    let evicted = Rc::clone(&source.evicted);
+    let sampling = Rc::clone(&source.sampling);
+    let while_awaited = Rc::clone(&source.while_awaited);
+    let report = compare(
+        &mut source,
+        &mut rig.keyboard,
+        &FakeClock::default(),
+        (&a, &b),
+        &options(4),
+        &CompareOptions {
+            blocks: 1,
+            refresh_hz: 60.0,
+        },
+        &mut StdRng::seed_from_u64(1),
+        &mut |p| match p {
+            // Drops while launching and settling, and right before sampling.
+            Progress::Launching { .. } => evicted.set(evicted.get() + 100),
+            Progress::Calibrated { .. } => {
+                evicted.set(evicted.get() + 1000);
+                sampling.set(true);
+            }
+            // Drops at teardown.
+            Progress::Sampled { .. } => {
+                sampling.set(false);
+                evicted.set(evicted.get() + 10_000);
+            }
+            Progress::Recalibrating { .. } | Progress::NotSaved { .. } => {}
+        },
+    )
+    .unwrap();
+    // Four keys a side, each awaited for one frame. Left out: the bumps above
+    // and the source's own drops before each key.
+    assert_eq!((report.evicted_a, report.evicted_b), (4, 4));
+    assert_eq!(while_awaited.get(), 8);
+}
+
+#[test]
+fn samples_are_logged_in_the_monotonic_clock() {
+    // A and B, one block each, on the fake screen and keyboard.
+    let mut rig = Rig::new();
+    let (a, b) = (rig.target("a", ms(10)), rig.target("b", ms(20)));
+    let start = witty_platform::monotonic_ns();
+    let report = compare(
+        &mut rig.source,
+        &mut rig.keyboard,
+        &FakeClock::default(),
+        (&a, &b),
+        &options(4),
+        &CompareOptions {
+            blocks: 1,
+            refresh_hz: 60.0,
+        },
+        &mut StdRng::seed_from_u64(1),
+        &mut |_| {},
+    )
+    .unwrap();
+    let end = witty_platform::monotonic_ns();
+    let recorded = rig.recorded.borrow();
+    assert_eq!(recorded.len(), 2, "one record per block: {recorded:?}");
+    for (lines, samples) in recorded.iter().zip([&report.samples_a, &report.samples_b]) {
+        assert_eq!(lines.len(), samples.len(), "one line per sample");
+        for (line, sample) in lines.iter().zip(samples) {
+            let (injected, seen) = parse_sample_line(&line.to_string());
+            // The key was written during the run, on the trace's clock.
+            assert!(
+                start <= injected && injected <= end,
+                "{start} {injected} {end}"
+            );
+            let logged = Duration::from_nanos(seen - injected);
+            let latency = sample.unwrap();
+            assert!(
+                logged.abs_diff(latency) <= Duration::from_micros(100),
+                "{logged:?} vs {latency:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_timed_out_sample_is_logged_without_a_seen_time() {
+    let line = SampleTimes {
+        injected: 7,
+        seen: None,
+    };
+    assert_eq!(line.to_string(), "injected=7 seen=none");
+}
+
+#[test]
+fn run_calibrates_samples_and_drops_target() {
+    let mut rig = Rig::new();
+    let target = rig.target("a", ms(12));
+    let result = run(
+        &mut rig.source,
+        &mut rig.keyboard,
+        &FakeClock::default(),
+        &target,
+        &options(5),
+        &mut StdRng::seed_from_u64(1),
+        &mut |_| {},
+    )
+    .unwrap();
+    assert_eq!(result.region, SPOT);
+    // Rounded up to even, so sampling ends on Backspace.
+    assert_eq!(result.samples, vec![ms(12); 6]);
+    let keys = rig.keys();
+    assert_eq!(keys.len(), 6 + 6);
+    assert_eq!(keys.last(), Some(&Key::Backspace));
+    assert_eq!(*rig.log.borrow(), ["launch a", "drop a"]);
+}
+
+#[test]
+fn failed_calibration_types_nothing_more() {
+    let mut rig = Rig::new();
+    let target = rig.target("a", None);
+    let err = run(
+        &mut rig.source,
+        &mut rig.keyboard,
+        &FakeClock::default(),
+        &target,
+        &options(4),
+        &mut StdRng::seed_from_u64(1),
+        &mut |_| {},
+    )
+    .unwrap_err();
+    assert!(matches!(
+        err,
+        MeasureError::Probe {
+            source: ProbeError::NothingChanged,
+            ..
+        }
+    ));
+    assert_eq!(rig.keys(), [Key::Dot]);
+    assert_eq!(*rig.log.borrow(), ["launch a", "drop a"]);
+}
+
+#[test]
+fn dead_target_is_never_typed_into() {
+    let mut rig = Rig::new();
+    let mut target = rig.target("a", ms(12));
+    target.alive_checks = Some(0);
+    let err = run(
+        &mut rig.source,
+        &mut rig.keyboard,
+        &FakeClock::default(),
+        &target,
+        &options(4),
+        &mut StdRng::seed_from_u64(1),
+        &mut |_| {},
+    )
+    .unwrap_err();
+    assert!(matches!(err, MeasureError::TargetExited { .. }), "{err:?}");
+    assert_eq!(rig.keys(), []);
+    assert_eq!(*rig.log.borrow(), ["launch a", "drop a"]);
+}
+
+#[test]
+fn target_exiting_mid_sampling_stops_typing() {
+    // Alive for the checks before calibrating and before sampling, then
+    // for 3 samples; the 4th check finds it gone (say Ctrl-C in its
+    // window), so no 4th sample key is typed.
+    let mut rig = Rig::new();
+    let mut target = rig.target("a", ms(12));
+    target.alive_checks = Some(2 + 3);
+    let err = run(
+        &mut rig.source,
+        &mut rig.keyboard,
+        &FakeClock::default(),
+        &target,
+        &options(10),
+        &mut StdRng::seed_from_u64(1),
+        &mut |_| {},
+    )
+    .unwrap_err();
+    match err {
+        MeasureError::TargetExited { label, source } => {
+            assert_eq!(label, "a");
+            assert_eq!(source.to_string(), "gone exited early (exit status: 0)");
+        }
+        other => panic!("expected TargetExited, got {other:?}"),
+    }
+    assert_eq!(rig.keys().len(), 6 + 3);
+    assert_eq!(*rig.log.borrow(), ["launch a", "drop a"]);
+}
+
+const FAR: Region = Region {
+    x: 80,
+    y: 40,
+    w: 2,
+    h: 3,
+};
+
+#[test]
+fn calibration_is_retried_after_an_unstable_region() {
+    // Pair 0 changes FAR, every later pair SPOT: attempt 1 (pairs 0-2)
+    // disagrees, attempt 2 (pairs 3-5) finds SPOT.
+    let mut rig = Rig::new();
+    let mut spots = vec![SPOT; 50];
+    spots[0] = FAR;
+    rig.screen.borrow_mut().spots = spots;
+    let target = rig.target("a", ms(12));
+    let mut retries = Vec::new();
+    let result = run(
+        &mut rig.source,
+        &mut rig.keyboard,
+        &FakeClock::default(),
+        &target,
+        &options(4),
+        &mut StdRng::seed_from_u64(1),
+        &mut |p| {
+            if let Progress::Recalibrating {
+                label,
+                attempt,
+                of,
+                cause,
+            } = p
+            {
+                retries.push(format!("{label} {attempt}/{of}: {cause}"));
+            }
+        },
+    )
+    .unwrap();
+    assert_eq!(result.region, SPOT);
+    assert_eq!(result.samples, vec![ms(12); 4]);
+    assert_eq!(retries.len(), 1, "{retries:?}");
+    assert!(retries[0].starts_with("a 2/3: "), "{retries:?}");
+    assert!(retries[0].contains("don't overlap"), "{retries:?}");
+    assert_eq!(rig.keys().len(), 6 + 6 + 4);
+    assert_eq!(*rig.log.borrow(), ["launch a", "drop a"]);
+}
+
+#[test]
+fn calibration_gives_up_after_three_attempts() {
+    let mut rig = Rig::new();
+    rig.screen.borrow_mut().spots = vec![SPOT, FAR];
+    let target = rig.target("a", ms(12));
+    let mut retries = 0;
+    let err = run(
+        &mut rig.source,
+        &mut rig.keyboard,
+        &FakeClock::default(),
+        &target,
+        &options(4),
+        &mut StdRng::seed_from_u64(1),
+        &mut |p| {
+            if matches!(p, Progress::Recalibrating { .. }) {
+                retries += 1;
+            }
+        },
+    )
+    .unwrap_err();
+    assert!(
+        matches!(
+            err,
+            MeasureError::Probe {
+                source: ProbeError::RoundsDisagree(_),
+                ..
+            }
+        ),
+        "{err:?}"
+    );
+    assert_eq!(retries, 2);
+    // Three attempts of three `.`/Backspace rounds, and no sampling.
+    assert_eq!(rig.keys().len(), 3 * 6);
+    assert_eq!(*rig.log.borrow(), ["launch a", "drop a"]);
+}
+
+#[test]
+fn calibration_is_not_retried_after_the_target_exits() {
+    // Alive for attempt 1 only: attempt 2 must not start.
+    let mut rig = Rig::new();
+    rig.screen.borrow_mut().spots = vec![SPOT, FAR];
+    let mut target = rig.target("a", ms(12));
+    target.alive_checks = Some(1);
+    let err = run(
+        &mut rig.source,
+        &mut rig.keyboard,
+        &FakeClock::default(),
+        &target,
+        &options(4),
+        &mut StdRng::seed_from_u64(1),
+        &mut |_| {},
+    )
+    .unwrap_err();
+    assert!(matches!(err, MeasureError::TargetExited { .. }), "{err:?}");
+    assert_eq!(rig.keys().len(), 6);
+}
+
+#[test]
+fn cancel_before_launch_starts_nothing() {
+    let mut rig = Rig::new();
+    let target = rig.target("a", ms(12));
+    let mut opts = options(4);
+    opts.probe.cancel = Some(Arc::new(AtomicBool::new(true)));
+    let err = compare(
+        &mut rig.source,
+        &mut rig.keyboard,
+        &FakeClock::default(),
+        (&target, &target),
+        &opts,
+        &CompareOptions {
+            blocks: 2,
+            refresh_hz: 60.0,
+        },
+        &mut StdRng::seed_from_u64(1),
+        &mut |_| {},
+    )
+    .unwrap_err();
+    assert!(err.is_cancelled());
+    assert_eq!(*rig.log.borrow(), [] as [&str; 0]);
+    assert_eq!(rig.keys(), []);
+}

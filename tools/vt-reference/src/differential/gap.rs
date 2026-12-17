@@ -1,4 +1,4 @@
-//! The modes jetty-vt implements and the references ignore, and whether they explain a lead. rio-vt and alacritty
+//! The modes witty-vt implements and the references ignore, and whether they explain a lead. rio-vt and alacritty
 //! know `?1049` only. A lead that uses one of the others runs again with that mode's number replaced by one no engine
 //! knows, so a difference that remains is not the mode's.
 
@@ -19,7 +19,7 @@ const DEC_PRIVATE: &[u8] = b"\x1b[?";
 pub(super) const NOTE: &str = "also uses modes the references ignore; differs without them";
 
 /// Sorts `case` by its observations. `run` observes the neutralized case on the same engines; it is called only for a
-/// lead that a gap mode could explain. A panic in jetty-vt is never a reference gap.
+/// lead that a gap mode could explain. A panic in witty-vt is never a reference gap.
 pub(super) fn judge(
     case: &Case,
     observed: &[Observation],
@@ -28,7 +28,7 @@ pub(super) fn judge(
     let report = classify(&case.name, Shape::of(case), observed);
     let panicked = observed
         .iter()
-        .any(|o| o.engine == EngineKind::JettyVt.name() && o.result.is_err());
+        .any(|o| o.engine == EngineKind::WittyVt.name() && o.result.is_err());
     if report.class != Class::Lead || panicked {
         return report;
     }

@@ -53,14 +53,14 @@ case "$name" in
     folder="$RG_ROOT/target/gate/rg-stub"; mkdir -p "$folder"
     echo "release-gate: $folder"
     if [ "${RG_FAILING:-0}" = 1 ]; then
-      printf '%s\n' 'scrolling   alacritty/jetty= 0.95 (medians) PASS' 'unicode     alacritty/jetty= 0.70 (medians) FAIL' \
-        'dense_cells FAIL (no samples: alacritty=0 jetty=3)' > "$folder/slice.txt"
+      printf '%s\n' 'scrolling   alacritty/witty= 0.95 (medians) PASS' 'unicode     alacritty/witty= 0.70 (medians) FAIL' \
+        'dense_cells FAIL (no samples: alacritty=0 witty=3)' > "$folder/slice.txt"
     else
-      echo 'scrolling   alacritty/jetty= 0.95 (medians) PASS' > "$folder/slice.txt"
+      echo 'scrolling   alacritty/witty= 0.95 (medians) PASS' > "$folder/slice.txt"
     fi
     ;;
   bench-slice)
-    [ "${SLICE_FAILING:-0}" != 1 ] || echo 'unicode     alacritty/jetty= 0.70 (medians) FAIL'
+    [ "${SLICE_FAILING:-0}" != 1 ] || echo 'unicode     alacritty/witty= 0.70 (medians) FAIL'
     ;;
 esac
 exit "${!var:-0}"
@@ -68,7 +68,7 @@ STUB
 for s in release-gate bench-idle-mem bench-slice perf-latency profile-windowed bench-headless profile-headless bench-ab; do
   cp "$STUBS/stub.sh" "$STUBS/scripts/$s.sh"
 done
-for b in jetty-drainbench cargo; do cp "$STUBS/stub.sh" "$STUBS/bin/$b"; chmod +x "$STUBS/bin/$b"; done
+for b in witty-drainbench cargo; do cp "$STUBS/stub.sh" "$STUBS/bin/$b"; chmod +x "$STUBS/bin/$b"; done
 printf '#!/usr/bin/env bash\ntouch "$BUILD_MARKER"\nexit "${BUILD_RC:-0}"\n' > "$STUBS/build.sh"
 # A stub inhibitor: records its pid, runs the command it is given (as kde-inhibit and systemd-inhibit do) as a child
 # and records that child's pid, then waits for it. On TERM (trapped before the child starts) it reaps the child before
@@ -92,7 +92,7 @@ printf '#!/usr/bin/env bash\necho "${LOCKED_HINT:-no}"\n' > "$STUBS/path/loginct
 export PATH="$STUBS/path:$PATH"
 
 setup() {
-  T="$TMP/$1"; R="$T/jetty"; inside "$R"; mkdir -p "$R"
+  T="$TMP/$1"; R="$T/witty"; inside "$R"; mkdir -p "$R"
   git -C "$R" init -q -b main
   git -C "$R" config user.email t@example.invalid; git -C "$R" config user.name Test
   cp -r "$HERE/scripts" "$R/"; rm -rf "$R/scripts/tests"
@@ -109,7 +109,7 @@ setup() {
   export REFRESH_HZ=120 WAYLAND_DISPLAY=wayland-test SWITCH_BASE="$SHA"
   export LOADAVG_FILE="$T/load.ok" GOVERNOR_FILE="$T/governor" PARANOID_FILE="$T/paranoid"
   unset ALLOW_NOISY MAX_LOAD LOCKED_HINT BUILD_RC RG_FAILING SLICE_FAILING PERF_OVERNIGHT_SKIP_WINDOWED PERF_OVERNIGHT_SKIP_HEADLESS
-  unset BENCH ROUNDS PREVIEW RELEASE_GATE_RC VT_DIFF_RC JETTY_DRAINBENCH_RC BENCH_AB_RC PROFILE_HEADLESS_RC PERF_OVERNIGHT_BASELINE HOLD_STEP HOLD_READY HOLD_GO
+  unset BENCH ROUNDS PREVIEW RELEASE_GATE_RC VT_DIFF_RC WITTY_DRAINBENCH_RC BENCH_AB_RC PROFILE_HEADLESS_RC PERF_OVERNIGHT_BASELINE HOLD_STEP HOLD_READY HOLD_GO
 }
 # Run the script in R. Sets OUT_TXT, ERR_TXT, rc and RUN (the overnight folder, if any).
 run() {
@@ -195,7 +195,7 @@ t_dry_run_lists_every_step_and_does_nothing() {
 }
 t_full_run_in_order_exits_0() {
   setup b; run
-  local want="release-gate profile-windowed bench-headless jetty-drainbench profile-headless cargo bench-ab"
+  local want="release-gate profile-windowed bench-headless witty-drainbench profile-headless cargo bench-ab"
   [ $rc -eq 0 ] && [ "$(calls)" = "$want" ] && [ -e "$BUILD_MARKER" ] \
     && [ "$(head -1 <<<"$OUT_TXT")" = "perf-overnight: $RUN" ] && grep -q "sha: $SHA" "$RUN/env.txt" \
     && row release-gate | grep -q '^release-gate PASS ' && [ "$(grep -cE '^[a-z0-9-]+ (PASS|DONE) ' <<<"$OUT_TXT")" = 18 ] \
@@ -209,10 +209,10 @@ t_full_run_in_order_exits_0() {
 t_criterion_runs_the_hot_path_benches_with_the_baseline() {
   setup c; PERF_OVERNIGHT_BASELINE=night1 run
   [ "$(grep -c -- '--save-baseline night1' "$ORDER_LOG")" = 10 ] \
-    && grep -q '^cargo bench -p jetty-vt --bench state_vt ' "$ORDER_LOG" && grep -q '^cargo bench -p jetty-render --bench atlas ' "$ORDER_LOG" \
-    && grep -q '^cargo bench -p jetty-term --bench pipeline ' "$ORDER_LOG" && grep -q '^cargo bench -p jetty-ui --bench grid_apply ' "$ORDER_LOG" \
-    && grep -q '^cargo bench -p jetty-ui --bench frame ' "$ORDER_LOG" \
-    && grep -q '^cargo bench -p jetty-render --bench prepare ' "$ORDER_LOG" && grep -q '^cargo bench -p vt-diff --bench feed ' "$ORDER_LOG" \
+    && grep -q '^cargo bench -p witty-vt --bench state_vt ' "$ORDER_LOG" && grep -q '^cargo bench -p witty-render --bench atlas ' "$ORDER_LOG" \
+    && grep -q '^cargo bench -p witty-term --bench pipeline ' "$ORDER_LOG" && grep -q '^cargo bench -p witty-ui --bench grid_apply ' "$ORDER_LOG" \
+    && grep -q '^cargo bench -p witty-ui --bench frame ' "$ORDER_LOG" \
+    && grep -q '^cargo bench -p witty-render --bench prepare ' "$ORDER_LOG" && grep -q '^cargo bench -p vt-diff --bench feed ' "$ORDER_LOG" \
     && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "log=$(cat "$ORDER_LOG")"
 }
 t_failing_slice_cases_are_profiled_and_the_run_exits_1() {
@@ -242,12 +242,12 @@ t_a_failing_step_is_an_error_and_the_run_continues() {
 }
 t_new_baselines_run_as_the_review_asked() {
   setup g3; run
-  local f="cargo test --release -p jetty-server --test flood_echo -- --ignored --nocapture" b ok=1
-  for b in jetty-agents/replay jetty-platform/proc_cwd jetty-tray/update; do
+  local f="cargo test --release -p witty-server --test flood_echo -- --ignored --nocapture" b ok=1
+  for b in witty-agents/replay witty-platform/proc_cwd witty-tray/update; do
     [ "$(grep -c "^bench-ab HEAD BENCH=$b ROUNDS=5 " "$ORDER_LOG")" = 1 ] || ok=0
   done
   [ $rc -eq 0 ] && [ "$ok" = 1 ] && [ "$(grep -c '^bench-headless .* PREVIEW=1 ' "$ORDER_LOG")" = 1 ] \
-    && [ "$(grep -c -- "^jetty-drainbench --runs 5 --thread-stats --preview $T/data " "$ORDER_LOG")" = 1 ] \
+    && [ "$(grep -c -- "^witty-drainbench --runs 5 --thread-stats --preview $T/data " "$ORDER_LOG")" = 1 ] \
     && [ "$(grep -c "^$f " "$ORDER_LOG")" = 3 ] && [ "$(grep -c '^cargo test ' "$ORDER_LOG")" = 3 ] \
     && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "rc=$rc ok=$ok log=$(cat "$ORDER_LOG")"
 }

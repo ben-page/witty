@@ -6,9 +6,9 @@
 - Related: ADR-0021
 
 ## Context
-`jetty-platform` is the one crate that makes system calls and holds `unsafe` (standards §1.1). Linux comes first
+`witty-platform` is the one crate that makes system calls and holds `unsafe` (standards §1.1). Linux comes first
 (ADR-0005); Windows support (#21) is not started. Until now the crate's OS code sat in flat files beside its portable
-code, called unconditionally, so `cargo check --target x86_64-pc-windows-gnu` stopped in `jetty-platform` with 30
+code, called unconditionally, so `cargo check --target x86_64-pc-windows-gnu` stopped in `witty-platform` with 30
 errors (#239). Standards §1.1 said each OS capability sits "behind a trait", but none did: callers used free
 functions. The capabilities now live in `src/unix/`, one file each, and the root re-exports them.
 
@@ -17,7 +17,7 @@ functions. The capabilities now live in `src/unix/`, one file each, and the root
 ### Capabilities: a module per target, a trait only where a caller chooses
 - **A capability with one implementation per target is a `cfg`-selected module**, chosen at compile time: child
   processes, process facts, the IPC endpoint, private files and locks, replacing a file, paths, time and random
-  nonces (`src/unix/*.rs`). The ports that need fakes already sit above them (`jetty-pty`'s `Source`, `jetty-core`'s
+  nonces (`src/unix/*.rs`). The ports that need fakes already sit above them (`witty-pty`'s `Source`, `witty-core`'s
   ports), so a trait here would have no second implementation to check it against. For IPC and private files a trait
   would also let a caller supply an implementation that skips the peer check or the file mode.
 - **A capability chosen at run time, or that a caller fakes, is a trait**: `WindowSession`, `TokenSource` and
@@ -38,7 +38,7 @@ functions. The capabilities now live in `src/unix/`, one file each, and the root
   Wayland's reads the keyboard on the session's connection, X11's on a connection of its own that a helper thread
   sets up; the raise's connection is not the tap's.
 - **On X11 the toolkit makes the tokens.** eframe and winit already make X11 startup IDs
-  whose `_TIME<t>` carries the window's last input time, so `jetty-ui`'s `ToolkitTokens` serves as the token source
+  whose `_TIME<t>` carries the window's last input time, so `witty-ui`'s `ToolkitTokens` serves as the token source
   where the session has none, and the platform only activates. A token travels between windows as that startup ID
   (`DESKTOP_STARTUP_ID` on a new window's launch). The tray (feature `x11`: `server_time`, `click_token`) makes one
   only for a click it received and only when its display is X11 (`WAYLAND_DISPLAY` unset or empty, `DISPLAY` set),
@@ -49,19 +49,19 @@ functions. The capabilities now live in `src/unix/`, one file each, and the root
   it asks its own token source for the token (the pointer entering it is its latest input) and activates with it,
   never with `ViewportCommand::Focus`, which winit sends with `CurrentTime`. A raise the window manager refuses is
   not silent: a window that is not focused 500 ms after its activation asks for attention.
-- **Jetty's X11 windows write `_NET_WM_USER_TIME` on every key and button press, from a patched winit.** winit
+- **Witty's X11 windows write `_NET_WM_USER_TIME` on every key and button press, from a patched winit.** winit
   0.30.13 never wrote it, so xfwm4's focus-stealing prevention let an older activation take the focus while the user
-  typed. Jetty builds winit from the `ben-page/winit` fork at a pinned rev through the workspace `[patch.crates-io]`,
+  typed. Witty builds winit from the `ben-page/winit` fork at a pinned rev through the workspace `[patch.crates-io]`,
   and `deny.toml` allows that one git source (`allow-git`). The fix is proposed upstream as rust-windowing/winit#4913
-  (issue rust-windowing/winit#4914). #564 removes the patch once a winit release Jetty can use carries it. Jetty does
+  (issue rust-windowing/winit#4914). #564 removes the patch once a winit release Witty can use carries it. Witty does
   not set `_NET_WM_USER_TIME_WINDOW`: EWMH makes it optional, and GTK and Qt use it only to spare the window manager
   the work of watching every window.
 - **Deliberate (owner, 2026-12-13, #448):** the focus wait is 500 ms; no platform sends `ViewportCommand::Focus`
   after an activation; the tray's X11 token is read from the X server at the click; the X11 session connects to
-  `DISPLAY`, not the window handle's display, since Jetty opens no window on another; and the toolkit's one token slot
+  `DISPLAY`, not the window handle's display, since Witty opens no window on another; and the toolkit's one token slot
   stays as it is: an answer seen while more than one request is outstanding is dropped (a 300 ms wait, then attention),
   never handed to the wrong window.
-- **PTY plumbing is a feature module** (`src/unix/pty.rs`, feature `pty`, which only `jetty-pty` enables). It is Unix
+- **PTY plumbing is a feature module** (`src/unix/pty.rs`, feature `pty`, which only `witty-pty` enables). It is Unix
   by nature; the gate's `cargo tree` check keeps `portable-pty` out of the client and the tray.
 - **Desktop modules** name the desktop's interfaces and may use `std::os::unix` for what they speak: `open.rs`
   (`Desktop`, `XdgDesktop`: `xdg-open` and `xdg-mime`), `desktop.rs` (the settings portal, Linux, feature
@@ -72,19 +72,19 @@ functions. The capabilities now live in `src/unix/`, one file each, and the root
   at run time.
 
 ### The gate checks Windows and macOS builds, narrowly
-- `scripts/check.sh` runs `cargo clippy --locked --target x86_64-pc-windows-gnu -- -D warnings` for `jetty-platform`
-  and the crates that build there: `jetty-core`, `jetty-protocol`, `jetty-vt`, `jetty-term`, `jetty-dbus` and
-  `jetty-latency-probe`, with `jetty-platform`'s feature `window-session`.
+- `scripts/check.sh` runs `cargo clippy --locked --target x86_64-pc-windows-gnu -- -D warnings` for `witty-platform`
+  and the crates that build there: `witty-core`, `witty-protocol`, `witty-vt`, `witty-term`, `witty-dbus` and
+  `witty-latency-probe`, with `witty-platform`'s feature `window-session`.
 - It runs the same for `aarch64-apple-darwin` on those crates plus the ones whose Unix calls macOS has:
-  `jetty-config`, `jetty-persist`, `jetty-preview`, `jetty-render` and `jetty-tray`. The others need Linux-only
+  `witty-config`, `witty-persist`, `witty-preview`, `witty-render` and `witty-tray`. The others need Linux-only
   names (`ProcFs`, `ProcessHandle`, the pty waker's eventfd) and join when #22 supplies them. The dev tool `vt-diff`
-  builds there but is not checked: nothing ships it. `jetty-latency-probe` is checked on both targets: off Linux it
+  builds there but is not checked: nothing ships it. `witty-latency-probe` is checked on both targets: off Linux it
   builds only its stub, and this keeps the stub and its `cfg`-gated dependency table compiling. Random bytes come from
   `getrandom(2)` on Linux and `/dev/urandom` on other Unix systems.
 - `rust-toolchain.toml` lists both targets. Clippy denies warnings for the checked crates only, so their
   dependencies stay cached.
 - It proves one thing: no OS code outside `src/unix/` and the desktop modules, in those crates' libraries (for
-  `jetty-latency-probe`, its stub binary: its library is empty off Linux) with default features and `window-session`,
+  `witty-latency-probe`, its stub binary: its library is empty off Linux) with default features and `window-session`,
   and no warning there on either target. It does not check their tests, features `conformance`, `pty`, `wayland`,
   `x11` or `desktop-settings`, or any other crate, and it proves nothing about running on Windows or macOS.
 - On Windows the root holds the portable names only: `PlatformError`, `ActivationToken`, `MAX_ACTIVATION_TOKEN`,
@@ -129,11 +129,11 @@ supplies the names `src/unix/` supplies, or the callers that use a missing one s
 
 The security guarantees (standards §1.5: private folders and files with the owner checked through the open handle,
 `peer_is_us`) are part of each name's contract, not of the Unix file. Until files and replacing a file are ported,
-`jetty-config` (its settings writer uses `lock_file` and `replace_file`) does not compile for Windows, nor do the
-other `replace_file` callers: `jetty-agents` (`settings_write.rs`), `jetty-persist` (`versioned.rs`), `jetty-pty`
-(`integration.rs`) and `jetty-tray` (`hints.rs`, `shown.rs`). Because `jetty-config` depends on `jetty-platform`, the
-library crates that depend on `jetty-config` stop compiling for Windows through it too: `jetty-render`, `jetty-ui` and
-`jetty-tray` (`cargo tree -i jetty-config -e normal`).
+`witty-config` (its settings writer uses `lock_file` and `replace_file`) does not compile for Windows, nor do the
+other `replace_file` callers: `witty-agents` (`settings_write.rs`), `witty-persist` (`versioned.rs`), `witty-pty`
+(`integration.rs`) and `witty-tray` (`hints.rs`, `shown.rs`). Because `witty-config` depends on `witty-platform`, the
+library crates that depend on `witty-config` stop compiling for Windows through it too: `witty-render`, `witty-ui` and
+`witty-tray` (`cargo tree -i witty-config -e normal`).
 
 ## Alternatives considered
 - **A trait per capability.** It would thread a `dyn` or a generic through `PtySpawner`, the git runner and every
@@ -148,10 +148,10 @@ library crates that depend on `jetty-config` stop compiling for Windows through 
   fewer.
 - **`cargo check` with `RUSTFLAGS=-D warnings`.** Changed flags rebuild every dependency for the target; clippy's
   `-D warnings` reaches only the checked crates.
-- **An X11 raise stamped with the X server's current time** (or `CurrentTime`), all in `jetty-platform`. Rejected
+- **An X11 raise stamped with the X server's current time** (or `CurrentTime`), all in `witty-platform`. Rejected
   (owner, #448): a made-up time wins the window manager's comparison, so a raise could take focus while the user types
   in another program. The tray's server time is not such a time: the tray reads it for a click it received.
-- **X11 input times read by Jetty from the X server** (XInput2 raw events on a second connection). Rejected (owner,
+- **X11 input times read by Witty from the X server** (XInput2 raw events on a second connection). Rejected (owner,
   #448): a second copy of the input stream that winit already reads, and raw events are server-wide, not this
   window's.
 
@@ -161,7 +161,7 @@ library crates that depend on `jetty-config` stop compiling for Windows through 
   fails offline on a fresh machine until then. Each cross check takes about 2 s on a warm cache.
 - A cross check does not link and runs no test: Windows and macOS behaviour stays untested until #21 and #22.
 - A crate that is not checked can regress for Windows unseen; it joins the check when its port lands.
-- Until #564, the fork's in-tree `dpi` 0.1.1 replaces crates.io `dpi` 0.1.2, and Jetty builds a core GUI dependency
+- Until #564, the fork's in-tree `dpi` 0.1.1 replaces crates.io `dpi` 0.1.2, and Witty builds a core GUI dependency
   from a personal git repository. `Cargo.lock` may move other crates when the patch goes.
 
 ## Revisions
@@ -192,14 +192,14 @@ library crates that depend on `jetty-config` stop compiling for Windows through 
 - 2026-12-14 (#525): in Decision, "The gate checks Windows and macOS builds, narrowly", the latency probe is checked.
   Replaced:
   > The dev tools
-  >   (`jetty-latency-probe`, `vt-diff`) build there but are not checked: nothing ships them.
+  >   (`witty-latency-probe`, `vt-diff`) build there but are not checked: nothing ships them.
 
-  and the Windows bullet's list, "and the pure crates that build there: `jetty-core`, `jetty-protocol`, `jetty-vt`,
-  `jetty-term` and `jetty-dbus`,".
+  and the Windows bullet's list, "and the pure crates that build there: `witty-core`, `witty-protocol`, `witty-vt`,
+  `witty-term` and `witty-dbus`,".
 
   Why: the probe's non-Linux stub could rot unseen; the check costs under 0.2 s and catches a Linux-only dependency
   that leaks out of the `cfg` table. "Pure" left the Windows bullet because the crates it lists are not all pure:
-  `jetty-platform` makes system calls, `jetty-dbus` holds a socket and threads, and the probe is a tool binary.
+  `witty-platform` makes system calls, `witty-dbus` holds a socket and threads, and the probe is a tool binary.
 - 2026-12-15 (#611): Added, replacing no text: `MountTable` and `NoMountTable` in the trait bullet and the portable
   names, and the mount table in "What a port must supply" (`mount_table` is Linux only, absent elsewhere). Why: the
   context host's prober refuses every path on a mount whose call is stuck, and needs the mount table through a port.
@@ -209,8 +209,8 @@ library crates that depend on `jetty-config` stop compiling for Windows through 
   > table's (`MountTable`, `NoMountTable`) and, with
   >   feature `window-session` (checked),
 
-  Why: the windows' file checks need the prober that the context host uses, and `jetty-ui` cannot depend on
-  `jetty-context`. The module needs no port: it makes no OS call, and the Windows and macOS clippy lines already build
+  Why: the windows' file checks need the prober that the context host uses, and `witty-ui` cannot depend on
+  `witty-context`. The module needs no port: it makes no OS call, and the Windows and macOS clippy lines already build
   it.
 - 2026-12-16 (#651): in Decision, "What a port must supply", the `/proc` names gain `shares_mounts` and what a port
   without it loses. Replaced:

@@ -4,7 +4,7 @@ mod parse;
 
 use std::collections::BTreeMap;
 
-use jetty_vt::{AnsiMode, Color, CursorShape, DecMode, KittyFlags, ModifyOtherKeys};
+use witty_vt::{AnsiMode, Color, CursorShape, DecMode, KittyFlags, ModifyOtherKeys};
 
 pub(in crate::spec) use parse::{Context, RawExpect, parse};
 

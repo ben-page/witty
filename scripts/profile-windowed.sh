@@ -1,15 +1,15 @@
 #!/usr/bin/env bash
-# Profile jetty's windowed path with perf: a private jetty server and one client window run
+# Profile witty's windowed path with perf: a private witty server and one client window run
 # CASE for about 10 s, with `perf record` attached to the server and the client together.
 # CASE is `cat` (three passes of the 100 MB file) or a vtebench case (MAX_SECS=10).
-# Opens a window; keep it visible and the screen unlocked. Never touches a running Jetty (the
+# Opens a window; keep it visible and the screen unlocked. Never touches a running Witty (the
 # server and client run in a private XDG environment).
 # Writes target/profile/windowed-<case>.{data,txt}: the recording and `perf report --stdio
 # --sort comm,dso,sym` (so the server's and the client's threads are told apart by comm).
 # At kernel.perf_event_paranoid 2 only flat user-space profiles work (kernel time is
 # invisible); CALLGRAPH=1 adds `--call-graph dwarf` and is refused unless paranoid <= 1.
 # Exit 2 if BENCH_TRAY is on (anything but empty or 0): this script starts no private bus, so bench-common.sh's
-# jetty_server_start refuses the server (tray_bus_ready). Exit 130 on INT and 143 on TERM (bench-common.sh cleans up
+# witty_server_start refuses the server (tray_bus_ready). Exit 130 on INT and 143 on TERM (bench-common.sh cleans up
 # on every exit).
 # Usage: [CALLGRAPH=1] [ALLOW_NOISY=1] scripts/profile-windowed.sh CASE
 set -euo pipefail
@@ -27,7 +27,7 @@ if [ "${CALLGRAPH:-}" = 1 ]; then
   fi
   record_args+=(--call-graph dwarf)
 fi
-require "$JETTY" "$JETTY_SERVER"
+require "$WITTY" "$WITTY_SERVER"
 require_tools "$DATA"
 if [ "$CASE" = cat ]; then
   work="cat $(sh_words "$DATA" "$DATA" "$DATA")"
@@ -42,20 +42,20 @@ echo "== environment"; env_report
 echo "perf_event_paranoid: $paranoid"
 
 # The client window waits for its grid (--grid), so the workload starts after a second.
-jetty_config "sleep 1; $work"
-jetty_server_start
-server_pid=$(first_own_pid jetty-server)
-# shellcheck disable=SC2086 # JETTY_GRID is two words
-timeout 120 "${JENV[@]}" "$JETTY" $JETTY_GRID >/dev/null 2>&1 &
+witty_config "sleep 1; $work"
+witty_server_start
+server_pid=$(first_own_pid witty-server)
+# shellcheck disable=SC2086 # WITTY_GRID is two words
+timeout 120 "${JENV[@]}" "$WITTY" $WITTY_GRID >/dev/null 2>&1 &
 timeout_pid=$!
 # perf must attach to the client itself, not to `timeout`.
 client_pid=""
 for _ in $(seq 1 100); do
-  client_pid=$(first_own_pid jetty)
+  client_pid=$(first_own_pid witty)
   [ -n "$client_pid" ] && break
   sleep 0.05
 done
-[ -n "$client_pid" ] || { echo "the jetty client did not start" >&2; exit 1; }
+[ -n "$client_pid" ] || { echo "the witty client did not start" >&2; exit 1; }
 # One recording of both processes: -p takes a comma-separated list of pids.
 perf record "${record_args[@]}" -o "$data" -p "$server_pid,$client_pid" >/dev/null 2>"$PROFILE/windowed-$CASE.record.log" &
 rec=$!
@@ -65,7 +65,7 @@ wait "$timeout_pid" || client_status=$?
 kill -INT "$rec" 2>/dev/null || true
 wait "$rec" 2>/dev/null || true
 if [ "$client_status" = 124 ]; then
-  echo "the jetty client did not finish $CASE within 120 s; aborting (no profile written)" >&2
+  echo "the witty client did not finish $CASE within 120 s; aborting (no profile written)" >&2
   exit 1
 fi
 postflight

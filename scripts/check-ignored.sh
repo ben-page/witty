@@ -1,17 +1,17 @@
 #!/usr/bin/env bash
 # Owner-run: the `#[ignore]`d tests the gate skips, because they need a GPU, a real D-Bus daemon, an X11 desk or mutter.
 # Usage: scripts/check-ignored.sh [gpu] [dbus] [x11] [wayland]   (no argument runs all four)
-#   gpu   jetty-render's tests/gpu_smoke.rs (renders offscreen and sends a real validation error through the window's
-#         uncaptured-error handler) and jetty-ui's app/gpu_tests.rs (the window's frames on a headless render state:
+#   gpu   witty-render's tests/gpu_smoke.rs (renders offscreen and sends a real validation error through the window's
+#         uncaptured-error handler) and witty-ui's app/gpu_tests.rs (the window's frames on a headless render state:
 #         what the end of a frame gives back); both need a GPU adapter
-#   dbus  jetty-dbus's tests/real_daemon.rs (starts a private dbus-daemon, one test thread)
-#   x11   jetty-platform's Xvfb tests (the X11 key tap and its keymap, filter `x11`; need Xvfb, setxkbmap and xkbcomp)
-#         and jetty-client-app's tests/x11_raise.rs (raising Jetty's windows on Xvfb under Openbox and xfwm4) and
-#         tests/x11_keys.rs (keypad keys on Jetty's window under Openbox); the client's need Xvfb, openbox, xfwm4,
-#         dbus-run-session and lavapipe, and fail naming one that is missing; builds jetty-server and jetty-keeper
-#         first, which they need beside jetty
-#   wayland jetty-client-app's tests/wayland_raise.rs (raising Jetty's windows under headless mutter; needs mutter,
-#         dbus-run-session and lavapipe, and fails naming one that is missing); builds jetty-server and jetty-keeper
+#   dbus  witty-dbus's tests/real_daemon.rs (starts a private dbus-daemon, one test thread)
+#   x11   witty-platform's Xvfb tests (the X11 key tap and its keymap, filter `x11`; need Xvfb, setxkbmap and xkbcomp)
+#         and witty-client-app's tests/x11_raise.rs (raising Witty's windows on Xvfb under Openbox and xfwm4) and
+#         tests/x11_keys.rs (keypad keys on Witty's window under Openbox); the client's need Xvfb, openbox, xfwm4,
+#         dbus-run-session and lavapipe, and fail naming one that is missing; builds witty-server and witty-keeper
+#         first, which they need beside witty
+#   wayland witty-client-app's tests/wayland_raise.rs (raising Witty's windows under headless mutter; needs mutter,
+#         dbus-run-session and lavapipe, and fails naming one that is missing); builds witty-server and witty-keeper
 #         first, as x11 does
 # Prints `<set>: Passed: N, Failed: M` per set, summed over its commands. Exit 0 when every command of every requested
 # set ran tests and none failed; 1 when a set failed, one of its commands ran zero tests (a filter that matches
@@ -68,19 +68,19 @@ for set in "${sets[@]}"; do
   passed=0; failed=0
   case "$set" in
     gpu)
-      run_command cargo test --locked -p jetty-render --test gpu_smoke -- --ignored
-      run_command cargo test --locked -p jetty-ui --lib -- --ignored gpu_tests
+      run_command cargo test --locked -p witty-render --test gpu_smoke -- --ignored
+      run_command cargo test --locked -p witty-ui --lib -- --ignored gpu_tests
       ;;
-    dbus) run_command cargo test --locked -p jetty-dbus --test real_daemon -- --ignored --test-threads=1 ;;
+    dbus) run_command cargo test --locked -p witty-dbus --test real_daemon -- --ignored --test-threads=1 ;;
     x11)
-      run_build cargo build --locked -p jetty-server-app -p jetty-keeper-app
-      run_command cargo test --locked -p jetty-platform --features wayland,x11 --lib -- --ignored x11
-      run_command cargo test --locked -p jetty-client-app --test x11_raise -- --ignored
-      run_command cargo test --locked -p jetty-client-app --test x11_keys -- --ignored
+      run_build cargo build --locked -p witty-server-app -p witty-keeper-app
+      run_command cargo test --locked -p witty-platform --features wayland,x11 --lib -- --ignored x11
+      run_command cargo test --locked -p witty-client-app --test x11_raise -- --ignored
+      run_command cargo test --locked -p witty-client-app --test x11_keys -- --ignored
       ;;
     wayland)
-      run_build cargo build --locked -p jetty-server-app -p jetty-keeper-app
-      run_command cargo test --locked -p jetty-client-app --test wayland_raise -- --ignored
+      run_build cargo build --locked -p witty-server-app -p witty-keeper-app
+      run_command cargo test --locked -p witty-client-app --test wayland_raise -- --ignored
       ;;
   esac
   echo "$set: Passed: $passed, Failed: $failed"

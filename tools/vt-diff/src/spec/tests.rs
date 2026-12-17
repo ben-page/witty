@@ -5,7 +5,7 @@ mod steps;
 
 use std::collections::BTreeMap;
 
-use jetty_vt::{
+use witty_vt::{
     AnsiMode, CaseMode, Color, CursorShape, DecMode, Key, KeyEvent, KeyKind, KittyFlags, Modifiers,
     ModifyOtherKeys, MouseButton, MouseEvent, MouseKind, NamedKey, ReplyKind, SpanKind,
 };

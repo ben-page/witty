@@ -5,10 +5,10 @@ Read when: starting work, committing, rebasing, or removing a worktree. Landing:
 ## Worktrees
 
 - **Give every change its own worktree before the first edit, whatever its size, docs included:
-  `scripts/new-worktree.sh <name>`.** It creates `<parent of the primary clone>/jetty-<name>` on branch `plan/<name>`
+  `scripts/new-worktree.sh <name>`.** It creates `<parent of the primary clone>/witty-<name>` on branch `plan/<name>`
   from local `main` and prints the path. Why: several sessions work in this repo at once; a shared checkout makes them
   overwrite each other. Enforced by: the `pre-commit` hook refuses commits on `main`.
-- **Keep worktrees as siblings of the primary clone (`~/Solutions/jetty-<name>`), never inside it.** Why: tools run in
+- **Keep worktrees as siblings of the primary clone (`~/Solutions/witty-<name>`), never inside it.** Why: tools run in
   the primary clone (`cargo`, editors, file watchers) would otherwise see every worktree's files.
 - **Never use the harness's built-in worktree tool or a subagent's `isolation: "worktree"`.** Rejected: both nest the
   worktree inside the repo.

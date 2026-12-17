@@ -7,8 +7,8 @@
 
 use std::time::{Duration, Instant};
 
-use jetty_protocol::handoff::TAKEOVER_TEXT;
-use jetty_protocol::keeper::FromKeeper;
+use witty_protocol::handoff::TAKEOVER_TEXT;
+use witty_protocol::keeper::FromKeeper;
 
 use super::terminals::send_copies;
 use super::{Hold, Keeper, Outbox, Processes};

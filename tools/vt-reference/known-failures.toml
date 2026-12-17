@@ -5,7 +5,7 @@
 # case   = "<case name>"
 # reason = "<one line: what the engine does instead>"
 #
-# jetty-vt entries do not go here (the audit reports them as an unknown engine): they live in
+# witty-vt entries do not go here (the audit reports them as an unknown engine): they live in
 # tools/vt-diff/corpus/known-failures.toml, where each entry lists its `mismatches`.
 
 [[failure]]
@@ -66,7 +66,7 @@ reason = "CNL passes the bottom margin: the cursor ends on row 4 instead of stop
 [[failure]]
 engine = "alacritty"
 case = "cols_grow_keeps_the_screen_top"
-reason = "pulls scrollback onto the screen when widening: screen [a, bcdefgh], no scrollback, cursor (1, 7), where jetty-vt keeps the screen top (kitty does not pull by default)"
+reason = "pulls scrollback onto the screen when widening: screen [a, bcdefgh], no scrollback, cursor (1, 7), where witty-vt keeps the screen top (kitty does not pull by default)"
 
 [[failure]]
 engine = "alacritty"
@@ -86,7 +86,7 @@ reason = "does not rewrap this way: the screen is [fgh, \"\", \"\"] with no wrap
 [[failure]]
 engine = "alacritty"
 case = "columns_narrow_blanks_the_leading_spacer_of_the_last_row"
-reason = "keeps all three rows of the reflow, so x scrolls into history and the screen shows abcd (still wrapping) over the wide character, where Jetty cuts the reflow to the screen and blanks the spacer"
+reason = "keeps all three rows of the reflow, so x scrolls into history and the screen shows abcd (still wrapping) over the wide character, where Witty cuts the reflow to the screen and blanks the spacer"
 
 [[failure]]
 engine = "alacritty"
@@ -365,7 +365,7 @@ reason = "cuts the title after the 16th parameter: it ends at \"o\""
 
 [[failure]]
 engine = "alacritty"
-case = "port_da1_answers_with_jettys_identity"
+case = "port_da1_answers_with_wittys_identity"
 reason = "answers `CSI ? 6 c` (VT102), not `CSI ? 62 ; 22 c`"
 
 [[failure]]
@@ -601,7 +601,7 @@ reason = "CNL passes the bottom margin: the cursor ends on row 4 instead of stop
 [[failure]]
 engine = "rio"
 case = "cols_grow_keeps_the_screen_top"
-reason = "pulls scrollback onto the screen when widening: screen [a, bcdefgh], no scrollback, cursor (1, 7), where jetty-vt keeps the screen top (kitty does not pull by default)"
+reason = "pulls scrollback onto the screen when widening: screen [a, bcdefgh], no scrollback, cursor (1, 7), where witty-vt keeps the screen top (kitty does not pull by default)"
 
 [[failure]]
 engine = "rio"
@@ -621,7 +621,7 @@ reason = "does not rewrap this way: the screen is [fgh, \"\", \"\"] with no wrap
 [[failure]]
 engine = "rio"
 case = "columns_narrow_blanks_the_leading_spacer_of_the_last_row"
-reason = "keeps all three rows of the reflow, so x scrolls into history and the screen shows abcd (still wrapping) over the wide character, where Jetty cuts the reflow to the screen and blanks the spacer"
+reason = "keeps all three rows of the reflow, so x scrolls into history and the screen shows abcd (still wrapping) over the wide character, where Witty cuts the reflow to the screen and blanks the spacer"
 
 [[failure]]
 engine = "rio"
@@ -830,7 +830,7 @@ reason = "ignores the bytes of U+0101 inside the CSI and the ESC ( sequence, so 
 
 [[failure]]
 engine = "rio"
-case = "port_da1_answers_with_jettys_identity"
+case = "port_da1_answers_with_wittys_identity"
 reason = "answers `CSI ? 62 ; 4 ; 6 ; 22 ; 52 c`: it claims sixel, selective erase and clipboard"
 
 [[failure]]

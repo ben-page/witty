@@ -1,7 +1,7 @@
 #![allow(clippy::expect_used)]
 
-use jetty_platform::{seq_connect_at, seq_listen_at};
-use jetty_protocol::TerminalId;
+use witty_platform::{seq_connect_at, seq_listen_at};
+use witty_protocol::TerminalId;
 
 use super::*;
 

@@ -1,4 +1,4 @@
-//! `jetty`: the composition root of the Jetty client window.
+//! `witty`: the composition root of the Witty client window.
 //!
 //! It loads the settings and the remembered client state (the scratch
 //! terminal's height), decides how to start the server when none is running,
@@ -13,7 +13,7 @@
 //! options exclude each other. A single window mode handoff carries no name.
 //!
 //! In single window mode (`[workspaces] window_mode = "single"`) a launch
-//! first hands its request to a running server (`jetty_ui::hand_off`): the
+//! first hands its request to a running server (`witty_ui::hand_off`): the
 //! window used most recently, unless it said another mode, carries it out and
 //! is raised with this process's activation token (`XDG_ACTIVATION_TOKEN`, else
 //! X11's `DESKTOP_STARTUP_ID`), and this process exits 0 without showing
@@ -25,7 +25,7 @@
 //! `--overview` opens a window with no workspace that shows only the
 //! Overview (the tray's Open Overview, and the server's `OpenOverview` when
 //! no window is open, start it so); with `--confirm-quit-all` the Overview
-//! opens asking to quit Jetty (the tray's Close All…). It excludes the two
+//! opens asking to quit Witty (the tray's Close All…). It excludes the two
 //! options above. If no server is running, the window starts one and still
 //! shows only the Overview (Recently closed, and any restored workspaces),
 //! with no new workspace: the empty window keeps the server (ADR-0035).
@@ -41,13 +41,13 @@
 //!
 //! Debugging and GUI-check options:
 //! - `--foreground-server`: if no server is running, start
-//!   `jetty-server --foreground` as a child of this process, so its log goes
+//!   `witty-server --foreground` as a child of this process, so its log goes
 //!   to this terminal.
 //! - `--screenshot FILE MS`: save a PNG of the window `MS` milliseconds after
 //!   start, then close the window (the workspace stays, as with Close Window).
 //! - `--debug-action NAME` (repeatable): run a shortcut action, by its config
 //!   name (`split_right`, `select_all`, ...), once the first screen arrives.
-//! - `--maximized`: open the window maximized (the latency probe's `jetty`
+//! - `--maximized`: open the window maximized (the latency probe's `witty`
 //!   preset uses it).
 //! - `--grid COLSxROWS` (not in the usage line; for benchmarks): size the
 //!   window at start so its first pane holds exactly that grid (for example
@@ -59,12 +59,12 @@
 //! terminals stay on the server; a new window shows them), or when a `--screenshot` run saved no
 //! screenshot.
 //!
-//! Log level: `JETTY_LOG` (`error`, `warn`, `info`, `debug`, `trace`; default
+//! Log level: `WITTY_LOG` (`error`, `warn`, `info`, `debug`, `trace`; default
 //! `warn`). Terminal content is never logged.
 //!
-//! `JETTY_LATENCY_TRACE=1` turns on the latency split trace's client half:
-//! one `info` line on target `jetty_latency` per drawn update (see
-//! `scripts/latency-split.sh`), logged whatever `JETTY_LOG` says. That target
+//! `WITTY_LATENCY_TRACE=1` turns on the latency split trace's client half:
+//! one `info` line on target `witty_latency` per drawn update (see
+//! `scripts/latency-split.sh`), logged whatever `WITTY_LOG` says. That target
 //! reaches the log only then. A server this window starts inherits the
 //! variable.
 
@@ -84,9 +84,9 @@ use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 
 use anyhow::anyhow;
-use jetty_core::{ClientState, ClientStateStore};
-use jetty_persist::JsonClientStateStore;
-use jetty_ui::{
+use witty_core::{ClientState, ClientStateStore};
+use witty_persist::JsonClientStateStore;
+use witty_ui::{
     AppOptions, ClientApp, Connect, OpenWindow, ProfileSource, Screenshot, SettingsFileError,
     WindowFailure, WorkspaceSource, connect_or_start_server, native_options,
 };
@@ -100,7 +100,7 @@ use crate::server_start::start_server;
 use crate::window_launch::open_window;
 
 fn main() -> anyhow::Result<ExitCode> {
-    let latency_trace = latency_trace(std::env::var("JETTY_LATENCY_TRACE").ok().as_deref());
+    let latency_trace = latency_trace(std::env::var("WITTY_LATENCY_TRACE").ok().as_deref());
     init_tracing(latency_trace);
     let args = parse_args(std::env::args().skip(1))?;
     if args.help {
@@ -108,20 +108,20 @@ fn main() -> anyhow::Result<ExitCode> {
         return Ok(ExitCode::SUCCESS);
     }
     let handed = relaunch::handed_text(args.relaunched.as_ref().and_then(|r| r.clipboard_fd));
-    let settings_path = jetty_platform::config_path()?;
-    let state_dir = jetty_platform::state_dir()?;
+    let settings_path = witty_platform::config_path()?;
+    let state_dir = witty_platform::state_dir()?;
     // Where the keeper listens; without it no server can hand over, and the window offers Restart Now.
-    let runtime_dir = jetty_platform::runtime_dir()
+    let runtime_dir = witty_platform::runtime_dir()
         .inspect_err(|e| tracing::warn!(error = %e, "no runtime folder: upgrades are off"))
         .ok();
-    let loaded = jetty_config::load(&settings_path, &jetty_config::Settings::default());
+    let loaded = witty_config::load(&settings_path, &witty_config::Settings::default());
     for e in &loaded.errors {
         tracing::warn!(key = e.key().unwrap_or("(whole file)"), error = %e, "settings file error");
     }
     let settings_errors = loaded.errors.iter().map(SettingsFileError::from).collect();
     let settings = loaded.settings;
     // The one read of the home folder: where a profile's `~` goes and what the Overview shows as `~`.
-    let home = jetty_platform::home_dir().and_then(|p| p.into_os_string().into_string().ok());
+    let home = witty_platform::home_dir().and_then(|p| p.into_os_string().into_string().ok());
     let env = client_env(|name| std::env::var(name).ok());
     if nothing_to_quit(args.overview, server_running) {
         tracing::info!("no server is running: nothing to quit");
@@ -161,7 +161,7 @@ fn main() -> anyhow::Result<ExitCode> {
         settings,
         settings_port,
         home,
-        login_shell: jetty_platform::login_shell(),
+        login_shell: witty_platform::login_shell(),
         settings_errors,
         connect,
         screenshot,
@@ -174,9 +174,9 @@ fn main() -> anyhow::Result<ExitCode> {
         client_state_store,
         open_window,
         desktop: Arc::new(xdg_desktop()),
-        files: Arc::new(jetty_preview::LocalFiles),
+        files: Arc::new(witty_preview::LocalFiles),
         mounts: mounts(),
-        editor_env: jetty_ui::EditorVars {
+        editor_env: witty_ui::EditorVars {
             visual: std::env::var("VISUAL").ok(),
             editor: std::env::var("EDITOR").ok(),
         },
@@ -196,7 +196,7 @@ fn main() -> anyhow::Result<ExitCode> {
         native.viewport = native.viewport.with_maximized(true);
     }
     eframe::run_native(
-        "jetty",
+        "witty",
         native,
         Box::new(move |cc| Ok(Box::new(ClientApp::new(cc, options)?))),
     )
@@ -207,23 +207,23 @@ fn main() -> anyhow::Result<ExitCode> {
     ))
 }
 
-/// The mounts this process sees; none where Jetty has no way to read them.
+/// The mounts this process sees; none where Witty has no way to read them.
 #[cfg(target_os = "linux")]
-fn mounts() -> Arc<dyn jetty_platform::MountTable> {
-    jetty_platform::mount_table()
+fn mounts() -> Arc<dyn witty_platform::MountTable> {
+    witty_platform::mount_table()
 }
 
-/// The mounts this process sees; none where Jetty has no way to read them.
+/// The mounts this process sees; none where Witty has no way to read them.
 #[cfg(not(target_os = "linux"))]
-fn mounts() -> Arc<dyn jetty_platform::MountTable> {
-    Arc::new(jetty_platform::NoMountTable)
+fn mounts() -> Arc<dyn witty_platform::MountTable> {
+    Arc::new(witty_platform::NoMountTable)
 }
 
 /// The freedesktop desktop, its data dirs from this process's `XDG_DATA_HOME`, `XDG_DATA_DIRS` and home.
-fn xdg_desktop() -> jetty_platform::XdgDesktop {
-    jetty_platform::XdgDesktop::new(
+fn xdg_desktop() -> witty_platform::XdgDesktop {
+    witty_platform::XdgDesktop::new(
         std::env::var_os("XDG_DATA_HOME"),
         std::env::var_os("XDG_DATA_DIRS"),
-        jetty_platform::home_dir(),
+        witty_platform::home_dir(),
     )
 }

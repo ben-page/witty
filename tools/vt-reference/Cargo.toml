@@ -1,4 +1,4 @@
-# The reference engines (rio-vt and alacritty_terminal) beside jetty-vt: the differential commands, the speed and
+# The reference engines (rio-vt and alacritty_terminal) beside witty-vt: the differential commands, the speed and
 # memory gate against rio, `verdicts.toml` and the reference engines' known failures (ADR-0059). Outside the root
 # workspace (its `exclude`), with its own Cargo.lock, so the gate and a fresh clone never resolve these engines or the
 # fork. Run by hand: `scripts/check-vt-reference.sh`, or `cargo run --manifest-path tools/vt-reference/Cargo.toml`.
@@ -12,7 +12,7 @@ edition = "2024"
 license = "MIT OR Apache-2.0"
 rust-version = "1.100"
 publish = false
-description = "jetty-vt beside two reference engines, rio-vt and alacritty_terminal: differential runs, the speed and memory gate against rio, and the reference engines' known failures"
+description = "witty-vt beside two reference engines, rio-vt and alacritty_terminal: differential runs, the speed and memory gate against rio, and the reference engines' known failures"
 
 [dependencies]
 vt-diff = { path = "../vt-diff" }
@@ -22,7 +22,7 @@ thiserror = "2"
 anyhow = "1"
 
 [dev-dependencies]
-jetty-vt = { path = "../../crates/jetty-vt" }
+witty-vt = { path = "../../crates/witty-vt" }
 criterion = "0.8"
 serde = { version = "1", features = ["derive"] }
 toml = "0.9"

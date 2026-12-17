@@ -10,7 +10,7 @@ use std::os::unix::fs::PermissionsExt;
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
-use jetty_platform::{ProcessHandle, Signal};
+use witty_platform::{ProcessHandle, Signal};
 
 const LIVENESS: Duration = Duration::from_secs(20);
 
@@ -32,7 +32,7 @@ fn sigterm_ends_the_server_gracefully() {
     std::fs::create_dir(&runtime).expect("runtime dir");
     std::fs::set_permissions(&runtime, std::fs::Permissions::from_mode(0o700))
         .expect("chmod runtime dir");
-    let mut child = Command::new(env!("CARGO_BIN_EXE_jetty-server"))
+    let mut child = Command::new(env!("CARGO_BIN_EXE_witty-server"))
         .arg("--foreground")
         .env("XDG_RUNTIME_DIR", &runtime)
         .env("XDG_STATE_HOME", tmp.path().join("state"))
@@ -44,11 +44,11 @@ fn sigterm_ends_the_server_gracefully() {
         .stderr(Stdio::null())
         .spawn()
         .map(ChildGuard)
-        .expect("spawn jetty-server");
+        .expect("spawn witty-server");
     let pidfd = ProcessHandle::open(child.0.id()).expect("pidfd");
 
     // Listening means the handler is installed (it is set first).
-    let sock = runtime.join("jetty").join("server.sock");
+    let sock = runtime.join("witty").join("server.sock");
     let deadline = Instant::now() + LIVENESS;
     while !sock.exists() {
         if Instant::now() >= deadline || pidfd.has_exited() {

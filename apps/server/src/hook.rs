@@ -1,4 +1,4 @@
-//! `jetty-server hook [<adapter-id>]`, the agent hook client (ADR-0019), and the agent adapters it and the server
+//! `witty-server hook [<adapter-id>]`, the agent hook client (ADR-0019), and the agent adapters it and the server
 //! run.
 
 use std::ffi::OsString;
@@ -9,23 +9,23 @@ use std::process::ExitCode;
 use std::sync::Arc;
 use std::time::Duration;
 
-use jetty_agents::{CLAUDE_CODE_ID, ClaudeConfig, hook_line};
-use jetty_core::{AdapterId, AgentAdapter, AgentError, MAX_HOOK_PAYLOAD};
-use jetty_platform::{connect_at, peer_is_us};
-use jetty_server_app::{hook_command, registered_adapters};
+use witty_agents::{CLAUDE_CODE_ID, ClaudeConfig, hook_line};
+use witty_core::{AdapterId, AgentAdapter, AgentError, MAX_HOOK_PAYLOAD};
+use witty_platform::{connect_at, peer_is_us};
+use witty_server_app::{hook_command, registered_adapters};
 
 /// Most bytes of a hook payload read from stdin.
 const HOOK_STDIN_MAX: u64 = MAX_HOOK_PAYLOAD as u64;
 /// The hook client gives up after this long in total.
 const HOOK_TIMEOUT: Duration = Duration::from_secs(1);
 
-/// The adapter a bare `jetty-server hook` is for: the global hooks Jetty wrote
+/// The adapter a bare `witty-server hook` is for: the global hooks Witty wrote
 /// before hook commands named their adapter were Claude Code's.
 fn bare_hook_adapter() -> Result<AdapterId, AgentError> {
     AdapterId::new(CLAUDE_CODE_ID)
 }
 
-/// `jetty-server hook [<adapter-id>]`: reads a hook payload from `stdin` (at
+/// `witty-server hook [<adapter-id>]`: reads a hook payload from `stdin` (at
 /// most 16 MiB), has the adapter named `adapter` among those `adapters`
 /// builds reduce it,
 /// and sends `{"terminal":<id>,"adapter":"<adapter-id>","event":{…}}` as one

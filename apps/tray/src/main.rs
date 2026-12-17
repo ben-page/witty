@@ -1,7 +1,7 @@
-//! `jetty-tray`: the tray helper. The server starts it (a sibling of `jetty-server`) when a window opens, and again
+//! `witty-tray`: the tray helper. The server starts it (a sibling of `witty-server`) when a window opens, and again
 //! if it ends unsuccessfully (ADR-0026); its stderr is the server's. It attaches as the tray, shows desktop
-//! notifications and the tray icon through Jetty's own D-Bus client, and opens windows by starting the sibling
-//! `jetty`. It never starts a server: with none running it exits successfully.
+//! notifications and the tray icon through Witty's own D-Bus client, and opens windows by starting the sibling
+//! `witty`. It never starts a server: with none running it exits successfully.
 //!
 //! Settings: `[tray] enabled` and `[notifications]` follow the settings file live (the icon and the notification
 //! client are dropped or started). With neither a notification client nor a tray icon (both disabled, or no
@@ -11,7 +11,7 @@
 //! It exits unsuccessfully (so the server restarts it) when the session bus connection ends or when the server
 //! sends a message it refuses; a server that hangs up, `WindowClosed` and a goodbye exit successfully.
 //!
-//! Log level: `JETTY_LOG` (`error`, `warn`, `info`, `debug`, `trace`; default `warn`), to stderr.
+//! Log level: `WITTY_LOG` (`error`, `warn`, `info`, `debug`, `trace`; default `warn`), to stderr.
 
 mod click_token;
 mod config_writer;
@@ -28,10 +28,10 @@ use std::time::{Instant, SystemTime};
 
 use anyhow::Context;
 use crossbeam_channel::{bounded, never, unbounded};
-use jetty_config::{NotificationSettings, Settings};
-use jetty_dbus::Connection;
-use jetty_platform::launch;
-use jetty_tray::{FileHints, Hints, Inputs, SettingsError, TrayService, connect_tray};
+use witty_config::{NotificationSettings, Settings};
+use witty_dbus::Connection;
+use witty_platform::launch;
+use witty_tray::{FileHints, Hints, Inputs, SettingsError, TrayService, connect_tray};
 
 use crate::config_writer::FileConfigWriter;
 use crate::exit::{EXIT_BUDGET, exit_code};
@@ -45,12 +45,12 @@ use crate::settings::{settings_errors, warn_settings_errors};
 
 fn main() -> anyhow::Result<ExitCode> {
     init_tracing();
-    let config_path = jetty_platform::config_path()?;
-    let state_dir = jetty_platform::state_dir()?;
-    let loaded = jetty_config::load(&config_path, &Settings::default());
+    let config_path = witty_platform::config_path()?;
+    let state_dir = witty_platform::state_dir()?;
+    let loaded = witty_config::load(&config_path, &Settings::default());
     warn_settings_errors(&loaded.errors);
     let settings = loaded.settings;
-    let stream = match jetty_platform::connect() {
+    let stream = match witty_platform::connect() {
         Ok(s) => s,
         Err(e) => {
             tracing::info!(error = %e, "no server is running; nothing to do");
@@ -59,7 +59,7 @@ fn main() -> anyhow::Result<ExitCode> {
     };
     let conn = connect_tray(stream, launch_token::from_env()).context("attach to the server")?;
 
-    let bus = Connection::session(jetty_platform::own_euid())
+    let bus = Connection::session(witty_platform::own_euid())
         .inspect_err(
             |e| tracing::warn!(error = %e, "no session bus: no notifications or tray icon"),
         )
@@ -96,7 +96,7 @@ fn main() -> anyhow::Result<ExitCode> {
     let (enabled_tx, enabled_rx) = unbounded::<(bool, bool)>();
     let (errors_tx, errors_rx) = unbounded::<Vec<SettingsError>>();
     // Every reload applies: a key that failed holds its running value.
-    let _watcher = jetty_config::watch(&config_path, settings.clone(), move |loaded| {
+    let _watcher = witty_config::watch(&config_path, settings.clone(), move |loaded| {
         warn_settings_errors(&loaded.errors);
         // Every reload, clean ones included: a clean one withdraws the notice.
         let _ = errors_tx.send(settings_errors(&loaded.errors));
@@ -143,7 +143,7 @@ fn main() -> anyhow::Result<ExitCode> {
         },
         &Instant::now,
         &SystemTime::now,
-        &jetty_platform::next_local_midnight,
+        &witty_platform::next_local_midnight,
     );
     // The writer ends once the service's sender is gone; give a last `Detach` the time to go out, within what is
     // left of the exit budget.

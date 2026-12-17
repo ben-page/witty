@@ -4,7 +4,7 @@
 
 use super::takeover::{Started, paired};
 use super::*;
-use jetty_protocol::keeper::SERVER_HANDED_OVER;
+use witty_protocol::keeper::SERVER_HANDED_OVER;
 
 /// An upgrade whose new server took the terminals, reported a failure and exited: the old server, which still runs, and
 /// the programs of its two terminals.

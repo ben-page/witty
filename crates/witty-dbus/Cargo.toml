@@ -1,0 +1,28 @@
+[package]
+name = "witty-dbus"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[features]
+# `testing::FakeBus`, an in-process bus for tests; dev-dependents enable it.
+testing = []
+
+[dependencies]
+witty-core.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+
+# The connection layer (unix only) uses channels.
+[target.'cfg(unix)'.dependencies]
+crossbeam-channel.workspace = true
+
+[dev-dependencies]
+# This crate's own tests use the fake bus.
+witty-dbus = { path = ".", features = ["testing"] }
+rand.workspace = true
+
+[lints]
+workspace = true

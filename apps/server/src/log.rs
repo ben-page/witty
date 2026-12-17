@@ -1,6 +1,6 @@
 //! The foreground run's command line ([`parse_foreground`]): where it logs, what it says of the keeper ([`KeeperArg`])
 //! and whether it takes over. And the server's log: the size-capped log of a daemonized run and its rotation, and the
-//! tracing setup (`JETTY_LOG`, the latency split trace's target).
+//! tracing setup (`WITTY_LOG`, the latency split trace's target).
 
 use std::fs::{File, OpenOptions};
 use std::io::Write;
@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Mutex, PoisonError};
 
 use anyhow::Context;
-use jetty_protocol::CrashProtectionOffView;
+use witty_protocol::CrashProtectionOffView;
 use tracing_subscriber::filter::{LevelFilter, Targets};
 use tracing_subscriber::fmt::MakeWriter;
 use tracing_subscriber::layer::SubscriberExt as _;
@@ -36,7 +36,7 @@ fn rotate_log(path: &Path) -> std::io::Result<()> {
 /// becomes `<path>.1` first; if that fails `warn` is told and the log is appended to as it is.
 pub(crate) fn open_log(path: &Path, warn: &mut impl FnMut(String)) -> anyhow::Result<File> {
     if let Err(e) = rotate_log(path) {
-        warn(format!("jetty-server: {} not rotated: {e}", path.display()));
+        warn(format!("witty-server: {} not rotated: {e}", path.display()));
     }
     open_append(path).with_context(|| format!("open log {}", path.display()))
 }
@@ -72,9 +72,9 @@ pub(crate) const NO_KEEPER_ARG: &str = "--no-keeper";
 
 /// The hidden argument of an upgrade (ADR-0037): right after [`KEEPER_ARG`] in the command line the keeper starts
 /// a newer build's server with, `--foreground --keeper --take-over [--log <path>]`, that server takes over from the
-/// running one. Alone (`jetty-server --take-over`) it is the starter a window runs to ask for that. It is not in
+/// running one. Alone (`witty-server --take-over`) it is the starter a window runs to ask for that. It is not in
 /// [`USAGE`](crate::USAGE).
-pub(crate) const TAKE_OVER_ARG: &str = jetty_platform::launch::SERVER_TAKE_OVER;
+pub(crate) const TAKE_OVER_ARG: &str = witty_platform::launch::SERVER_TAKE_OVER;
 
 /// Where a foreground run logs.
 #[derive(Debug, PartialEq, Eq)]
@@ -155,7 +155,7 @@ fn run_log(log: &ForegroundLog<'_>) -> Option<RotatingLog> {
         ForegroundLog::File(path) => RotatingLog::open(
             path.to_path_buf(),
             LOG_RUN_MAX,
-            Box::new(jetty_platform::redirect_stdout_stderr),
+            Box::new(witty_platform::redirect_stdout_stderr),
         )
         .ok(),
     }
@@ -227,7 +227,7 @@ impl RotatingLog {
             // Inside the tracing writer: a failure is reported in the new log directly, as a
             // line of its own.
             if let Err(e) = (self.follow)(&state.file) {
-                let line = format!("jetty-server: stderr still goes to the old log: {e}\n");
+                let line = format!("witty-server: stderr still goes to the old log: {e}\n");
                 if state.file.write_all(line.as_bytes()).is_ok() {
                     state.written = u64::try_from(line.len()).unwrap_or(u64::MAX);
                 }
@@ -276,7 +276,7 @@ impl<'a> MakeWriter<'a> for RotatingLog {
     }
 }
 
-/// Whether `JETTY_LATENCY_TRACE` turns the latency split trace on: only `1`.
+/// Whether `WITTY_LATENCY_TRACE` turns the latency split trace on: only `1`.
 pub(crate) fn latency_trace(value: Option<&str>) -> bool {
     value == Some("1")
 }
@@ -291,11 +291,11 @@ fn log_filter(level: tracing::Level, latency_trace: bool) -> Targets {
     };
     Targets::new()
         .with_default(level)
-        .with_target("jetty_latency", trace)
+        .with_target("witty_latency", trace)
 }
 
 pub(crate) fn init_tracing(latency_trace: bool, log: &ForegroundLog<'_>) {
-    let level = std::env::var("JETTY_LOG")
+    let level = std::env::var("WITTY_LOG")
         .ok()
         .and_then(|v| v.parse::<tracing::Level>().ok())
         .unwrap_or(tracing::Level::INFO);

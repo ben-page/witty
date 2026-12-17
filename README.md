@@ -1,7 +1,7 @@
-# Jetty
+# Witty
 
-Jetty is an agent-aware terminal emulator written in Rust. A background server owns the terminals, so they keep
-running when a window closes. Client windows attach to it, and Jetty knows which agents (Claude Code, for example)
+Witty is an agent-aware terminal emulator written in Rust. A background server owns the terminals, so they keep
+running when a window closes. Client windows attach to it, and Witty knows which agents (Claude Code, for example)
 run in which terminal and what each one needs from you. Tabs are grouped into workspaces, and each window shows one;
 an Overview and a tray icon show every terminal's status.
 
@@ -10,7 +10,7 @@ release and no package: install from a checkout. Windows and macOS are planned, 
 
 ## Install
 
-From a checkout, run `scripts/install.sh`, then start `jetty`. [Installing Jetty](docs/user/install.md) covers
+From a checkout, run `scripts/install.sh`, then start `witty`. [Installing Witty](docs/user/install.md) covers
 upgrading, uninstalling and what a running server does with a new build.
 
 To install you need a Linux desktop session (Wayland or X11, with a working Vulkan or OpenGL driver) and
@@ -22,7 +22,7 @@ The tray icon needs a D-Bus session bus.
 
 `scripts/check.sh` is the gate every change passes. It needs, besides the above, `cargo-deny`, `pkg-config`, `python3`
 (the script tests run it), libclang and the PipeWire and SPA development files (`libpipewire-0.3`, `libspa-0.2`;
-`tools/jetty-latency-probe` links them).
+`tools/witty-latency-probe` links them).
 
 ## Where to look
 
@@ -31,7 +31,7 @@ The tray icon needs a D-Bus session bus.
 - [Rules index](docs/rules/README.md): how work, branches and landing are done here.
   [`CLAUDE.md`](CLAUDE.md) is for agent sessions.
 
-Report bugs as [GitHub issues](https://github.com/ben-page/jetty/issues), and vulnerabilities privately
+Report bugs as [GitHub issues](https://github.com/ben-page/witty/issues), and vulnerabilities privately
 ([security](SECURITY.md)).
 
 Licensed under either of [Apache-2.0](LICENSE-APACHE) or [MIT](LICENSE-MIT), at your option.

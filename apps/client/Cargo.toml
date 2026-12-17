@@ -1,5 +1,5 @@
 [package]
-name = "jetty-client-app"
+name = "witty-client-app"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -7,17 +7,17 @@ rust-version.workspace = true
 publish.workspace = true
 
 [[bin]]
-name = "jetty"
+name = "witty"
 path = "src/main.rs"
 
 [dependencies]
-jetty-ui.workspace = true
-jetty-config.workspace = true
-jetty-platform.workspace = true
-jetty-protocol.workspace = true
-jetty-core.workspace = true
-jetty-persist.workspace = true
-jetty-preview.workspace = true
+witty-ui.workspace = true
+witty-config.workspace = true
+witty-platform.workspace = true
+witty-protocol.workspace = true
+witty-core.workspace = true
+witty-persist.workspace = true
+witty-preview.workspace = true
 eframe.workspace = true
 egui.workspace = true
 anyhow.workspace = true
@@ -27,13 +27,13 @@ png.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true
-# `jetty_ui::conformance`: the settings port's contract suite, which the adapter's tests run.
-jetty-ui = { workspace = true, features = ["conformance"] }
+# `witty_ui::conformance`: the settings port's contract suite, which the adapter's tests run.
+witty-ui = { workspace = true, features = ["conformance"] }
 # The X11 raising test (tests/x11_raise.rs): the tray's click tokens, and XTEST input on a connection of its own.
-jetty-platform = { workspace = true, features = ["x11"] }
+witty-platform = { workspace = true, features = ["x11"] }
 x11rb = { workspace = true, features = ["xtest"] }
 # The Wayland raising test (tests/wayland_raise.rs): key presses through headless mutter's RemoteDesktop D-Bus API.
-jetty-dbus.workspace = true
+witty-dbus.workspace = true
 
 [lints]
 workspace = true

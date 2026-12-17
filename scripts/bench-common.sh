@@ -1,6 +1,6 @@
 # Shared setup for the slice benchmarks (sourced, not executed).
-# Locates the pinned reference tools (installed by scripts/bench-setup.sh into BENCH_TOOLS) and the jetty release
-# binaries, and provides helpers to run jetty with a private XDG environment. BENCH_HEADLESS=1 skips the private
+# Locates the pinned reference tools (installed by scripts/bench-setup.sh into BENCH_TOOLS) and the witty release
+# binaries, and provides helpers to run witty with a private XDG environment. BENCH_HEADLESS=1 skips the private
 # environment; BENCH_NO_OUT=1 also skips creating OUT (for a caller that writes nowhere but BENCH_TOOLS).
 set -euo pipefail
 
@@ -15,7 +15,7 @@ ALACRITTY="$BENCH_TOOLS/tools/bin/alacritty"
 # The reference Alacritty runs on its own defaults, not the owner's font or opacity, so runs repeat; live reload is off
 # because the watcher on /dev/null's parent /dev wakes on every open and close of /dev/null. Every start of
 # "$ALACRITTY" passes these first (the probe's ALACRITTY_CONFIG_FILE and ALACRITTY_NO_LIVE_RELOAD constants in
-# tools/jetty-latency-probe/src/target/alacritty.rs).
+# tools/witty-latency-probe/src/target/alacritty.rs).
 ALACRITTY_ARGS=(--config-file /dev/null -o general.live_config_reload=false)
 HYPERFINE="$BENCH_TOOLS/tools/bin/hyperfine"
 DATA="$BENCH_TOOLS/spike-100mb.txt"
@@ -40,17 +40,17 @@ build_release_apps() {
   local dir pkg
   while read -r dir pkg; do cargo build --release --locked -p "$pkg" || return; done < <(apps)
 }
-JETTY="$ROOT/target/release/jetty"
-JETTY_SERVER="$ROOT/target/release/jetty-server"
+WITTY="$ROOT/target/release/witty"
+WITTY_SERVER="$ROOT/target/release/witty-server"
 OUT="${OUT:-$ROOT/target/bench-slice}"
 # One grid for all three terminals: the spike client's fixed 900x560 window is 103x28, so
-# Alacritty gets these dimensions and jetty gets `--grid` (JETTY_GRID). Changing them changes
-# only Alacritty and jetty, never the spike.
+# Alacritty gets these dimensions and witty gets `--grid` (WITTY_GRID). Changing them changes
+# only Alacritty and witty, never the spike.
 COLS="${COLS:-103}"
 ROWS="${ROWS:-28}"
-JETTY_GRID="--grid ${COLS}x${ROWS}"
+WITTY_GRID="--grid ${COLS}x${ROWS}"
 
-# require FILE...: stop unless every file exists (a Jetty binary or another build product). Each script names the files
+# require FILE...: stop unless every file exists (a Witty binary or another build product). Each script names the files
 # it needs.
 require() {
   local f
@@ -75,7 +75,7 @@ fi
 # Every process this benchmark starts inherits BENCH_TAG, so we can find (and only ever kill)
 # our own processes, including ones started inside hyperfine --prepare or via setsid.
 # Helper scripts invoked by the benchmark inherit JROOT/BENCH_TAG and reuse them.
-export BENCH_TAG="${BENCH_TAG:-jetty-bench-$$-$RANDOM}"
+export BENCH_TAG="${BENCH_TAG:-witty-bench-$$-$RANDOM}"
 OWNER_PID="${OWNER_PID:-$$}"
 export OWNER_PID
 # bench_traps: the owner script's cleanup, in one place. EXIT runs cleanup_common (kills what we started, removes
@@ -88,7 +88,7 @@ bench_traps() {
   trap 'exit 130' INT
   trap 'exit 143' TERM
 }
-# The private XDG environment is for scripts that start jetty; a headless script sets
+# The private XDG environment is for scripts that start witty; a headless script sets
 # BENCH_HEADLESS=1 before sourcing this file and gets none of it.
 # sh_quote STR: STR as one POSIX sh word: in single quotes, with each ' written as '\''.
 sh_quote() {
@@ -111,14 +111,14 @@ if [ -z "${BENCH_HEADLESS:-}" ]; then
   if [ -z "${JROOT:-}" ]; then
     JROOT="$(mktemp -d)"
     bench_traps # the owner only: a helper script inherits JROOT and must not kill the owner's processes at its exit
-    mkdir -p "$JROOT/run" "$JROOT/state" "$JROOT/cfg/jetty"
+    mkdir -p "$JROOT/run" "$JROOT/state" "$JROOT/cfg/witty"
     chmod 700 "$JROOT/run"
   fi
   export JROOT
   JENV=(env "XDG_RUNTIME_DIR=$JROOT/run" "XDG_STATE_HOME=$JROOT/state" "XDG_CONFIG_HOME=$JROOT/cfg")
   # The words of JENV_STR are for `env` ("env $JENV_STR cmd"), not a shell assignment prefix.
   JENV_STR="$(sh_words "${JENV[@]:1}")"
-  SOCK="$JROOT/run/jetty/server.sock"
+  SOCK="$JROOT/run/witty/server.sock"
 fi
 
 # own_pids [COMM]: PIDs of processes carrying our BENCH_TAG (optionally only those named COMM),
@@ -185,19 +185,19 @@ wait_own_gone() {
   sleep 0.5
 }
 
-# jetty_config CMD: make new jetty servers run `sh -c CMD` instead of the login shell. CMD is written as a TOML
+# witty_config CMD: make new witty servers run `sh -c CMD` instead of the login shell. CMD is written as a TOML
 # basic string: `\` and then `"` are escaped, and a control character is refused (status 2).
-jetty_config() {
+witty_config() {
   # TOML rejects a raw control character (all but tab) in a basic string; the server would then keep its defaults and
   # run the login shell, a different workload.
   local c=${1//$'\t'/}
   if [[ $(LC_ALL=C; [[ $c == *[[:cntrl:]]* ]] && echo bad) == bad ]]; then
-    echo "jetty_config: the command holds a control character (a newline in a path?): $(printf %q "$1")" >&2
+    echo "witty_config: the command holds a control character (a newline in a path?): $(printf %q "$1")" >&2
     return 2
   fi
   c=${1//\\/\\\\}
   c=${c//\"/\\\"}
-  printf 'shell = ["sh", "-c", "%s"]\n' "$c" >"$JROOT/cfg/jetty/config.toml"
+  printf 'shell = ["sh", "-c", "%s"]\n' "$c" >"$JROOT/cfg/witty/config.toml"
 }
 
 # listening_unix PATTERN: true when /proc/net/unix lists a listening socket whose name ends with
@@ -266,21 +266,21 @@ tray_bus_ready() {
   return 2
 }
 
-# Start a background jetty server in the private environment: wait for the previous one to be
+# Start a background witty server in the private environment: wait for the previous one to be
 # gone, remove the stale socket file, start, then wait until the socket is really listening.
 # The tray helper is off unless BENCH_TRAY=1; with it on, the server is refused (status 2) until private_bus_start
 # has run (tray_bus_ready).
-jetty_server_start() {
+witty_server_start() {
   tray_bus_ready || return
-  wait_own_gone jetty-server 10
+  wait_own_gone witty-server 10
   rm -f "$SOCK"
-  (setsid "${JENV[@]}" "JETTY_TRAY=${BENCH_TRAY:-0}" "$JETTY_SERVER" --foreground >/dev/null 2>&1 &)
+  (setsid "${JENV[@]}" "WITTY_TRAY=${BENCH_TRAY:-0}" "$WITTY_SERVER" --foreground >/dev/null 2>&1 &)
   local i
   for i in $(seq 1 100); do
     listening_unix "$SOCK" && return 0
     sleep 0.05
   done
-  echo "jetty-server did not start listening on $SOCK" >&2
+  echo "witty-server did not start listening on $SOCK" >&2
   return 1
 }
 

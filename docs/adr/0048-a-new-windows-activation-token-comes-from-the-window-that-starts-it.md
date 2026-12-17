@@ -35,14 +35,14 @@ This supersedes ADR-0021's "(X11 asks for attention only)" and its Consequence "
 - **Attention only on X11 for the first release.** Rejected by the owner.
 
 ## Consequences
-- Code: the `TokenSource` and `Activator` contracts (`crates/jetty-platform/src/window.rs`); the token wait both share
-  (`crates/jetty-ui/src/token_wait.rs`); the toolkit's tokens (`crates/jetty-ui/src/app/toolkit_tokens.rs`);
-  `RaiseUi::token_step` and the reveal slot (`crates/jetty-ui/src/app/raise.rs`); the launch queue
-  (`crates/jetty-ui/src/app/windows.rs`).
+- Code: the `TokenSource` and `Activator` contracts (`crates/witty-platform/src/window.rs`); the token wait both share
+  (`crates/witty-ui/src/token_wait.rs`); the toolkit's tokens (`crates/witty-ui/src/app/toolkit_tokens.rs`);
+  `RaiseUi::token_step` and the reveal slot (`crates/witty-ui/src/app/raise.rs`); the launch queue
+  (`crates/witty-ui/src/app/windows.rs`).
 - Tests: `a_launch_and_a_reveal_never_share_a_token`, `a_launch_and_a_reveal_never_share_a_late_token`,
   `a_replacing_reveal_asks_again_and_a_queued_launch_does_not` and `a_scripted_activator_serves_a_reveal`
   (`raise.rs`); `a_launch_waits_for_its_token_then_goes_without` and `second_launch_waits_for_the_first_token`
-  (`crates/jetty-ui/src/app/windows/tests.rs`);
+  (`crates/witty-ui/src/app/windows/tests.rs`);
   `an_invalid_answer_is_dropped_and_still_answers_its_request` (`toolkit_tokens.rs`).
 - A window that claims a dropped tab asks its own token source, not the dropping window's: on X11 its toolkit token
   carries its connection's last input time (the pointer entering it as the drag's grab ends), on Wayland the session's
@@ -69,12 +69,12 @@ This supersedes ADR-0021's "(X11 asks for attention only)" and its Consequence "
   >   asks for attention.
 
   in Consequences, first bullet's opening:
-  > - Code: the `Activator` contract (`crates/jetty-platform/src/window.rs`); the token wait both share
-  >   (`crates/jetty-ui/src/app/token_wait.rs`);
+  > - Code: the `Activator` contract (`crates/witty-platform/src/window.rs`); the token wait both share
+  >   (`crates/witty-ui/src/app/token_wait.rs`);
 
   in Consequences, the tests bullet's end:
   > `an_answer_breaking_the_token_rule_runs_the_launch_at_once_without_one` and
-  >   `second_launch_waits_for_the_first_token` (`crates/jetty-ui/src/app/windows/tests.rs`).
+  >   `second_launch_waits_for_the_first_token` (`crates/witty-ui/src/app/windows/tests.rs`).
 
   in Consequences, last two bullets:
   > - Only New Window on KWin with focus stealing prevention at High has been checked by hand; Move Tab, a tab dragged

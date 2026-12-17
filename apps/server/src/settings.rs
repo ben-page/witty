@@ -3,10 +3,10 @@
 
 use std::time::Duration;
 
-use jetty_config::StatusSettings;
-use jetty_core::StatusThresholds;
-use jetty_server::{LiveSettings, shell_choice};
-use jetty_term::ports::EmulatorSettings;
+use witty_config::StatusSettings;
+use witty_core::StatusThresholds;
+use witty_server::{LiveSettings, shell_choice};
+use witty_term::ports::EmulatorSettings;
 
 /// The status engine's time limits from the `[status]` settings.
 fn status_thresholds(s: &StatusSettings) -> StatusThresholds {
@@ -19,10 +19,10 @@ fn status_thresholds(s: &StatusSettings) -> StatusThresholds {
 }
 
 /// What the router applies of `s`, at start and on each reload.
-pub(crate) fn live_settings(s: &jetty_config::Settings) -> LiveSettings {
+pub(crate) fn live_settings(s: &witty_config::Settings) -> LiveSettings {
     let (shell, fallback_shells) = shell_choice(
         s.shell.clone(),
-        jetty_platform::login_shell(),
+        witty_platform::login_shell(),
         std::env::var("SHELL").ok(),
     );
     LiveSettings {
@@ -40,7 +40,7 @@ pub(crate) fn live_settings(s: &jetty_config::Settings) -> LiveSettings {
 
 /// Logs each error in the settings file at `warn`, with the key it cost
 /// (the error's text carries its line and column).
-pub(crate) fn warn_settings_errors(errors: &[jetty_config::ConfigError]) {
+pub(crate) fn warn_settings_errors(errors: &[witty_config::ConfigError]) {
     for e in errors {
         tracing::warn!(key = e.key().unwrap_or("(whole file)"), error = %e, "settings file error");
     }
@@ -51,7 +51,7 @@ pub(crate) fn warn_settings_errors(errors: &[jetty_config::ConfigError]) {
 /// running settings whole.
 pub(crate) fn forward_reloads(
     tx: crossbeam_channel::Sender<LiveSettings>,
-) -> impl Fn(jetty_config::Loaded) + Send + 'static {
+) -> impl Fn(witty_config::Loaded) + Send + 'static {
     move |loaded| {
         warn_settings_errors(&loaded.errors);
         let _ = tx.send(live_settings(&loaded.settings));
@@ -64,7 +64,7 @@ mod tests {
 
     #[test]
     fn live_settings_maps_every_field() {
-        let mut s = jetty_config::Settings::default();
+        let mut s = witty_config::Settings::default();
         s.shell = Some(vec!["/bin/zsh".into(), "-l".into()]);
         s.scrollback_lines = 321;
         s.keyboard.kitty_protocol = false;
@@ -96,13 +96,13 @@ mod tests {
     fn a_bad_key_keeps_the_running_value() {
         let dir = tempfile::tempdir().expect("tempdir");
         let path = dir.path().join("config.toml");
-        let mut running = jetty_config::Settings::default();
+        let mut running = witty_config::Settings::default();
         running.shell = Some(vec!["/bin/zsh".into()]);
         let (tx, rx) = crossbeam_channel::unbounded();
         let on_change = forward_reloads(tx);
         // A bad `shell` costs only itself: the rest applies.
         std::fs::write(&path, "shell = []\nscrollback_lines = 99\n").expect("write");
-        on_change(jetty_config::load(&path, &running));
+        on_change(witty_config::load(&path, &running));
         let live = rx.try_recv().expect("a reload with an error still applies");
         assert_eq!(live.emulator.scrollback, 99, "the good key applies");
         assert_eq!(
@@ -112,7 +112,7 @@ mod tests {
         );
         // A file that is not TOML changes nothing.
         std::fs::write(&path, "scrollback_lines = \n").expect("write");
-        on_change(jetty_config::load(&path, &running));
+        on_change(witty_config::load(&path, &running));
         let live = rx.try_recv().expect("a reload");
         assert_eq!(live.emulator.scrollback, running.scrollback_lines);
         assert_eq!(live.shell, vec!["/bin/zsh".to_owned()]);

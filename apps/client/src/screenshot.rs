@@ -9,7 +9,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use anyhow::Context;
-use jetty_ui::SaveScreenshot;
+use witty_ui::SaveScreenshot;
 
 /// Encodes `img` as an RGBA PNG into `out`, its end chunk written and `out` flushed: a failed last write is an
 /// error, not lost in a drop.
@@ -89,7 +89,7 @@ mod tests {
 
     #[test]
     fn a_failed_screenshot_is_a_failure() {
-        let dir = std::env::temp_dir().join(format!("jetty-shot-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("witty-shot-{}", std::process::id()));
         let missing = dir.join("no-such-dir").join("shot.png");
         let taken = Arc::new(AtomicBool::new(false));
         let err = screenshot_saver(missing.clone(), taken.clone())(&image())
@@ -107,7 +107,7 @@ mod tests {
 
     #[test]
     fn a_saved_screenshot_succeeds_and_none_asked_is_not_a_failure() {
-        let dir = std::env::temp_dir().join(format!("jetty-shot-ok-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("witty-shot-ok-{}", std::process::id()));
         std::fs::create_dir_all(&dir).expect("dir");
         let path = dir.join("shot.png");
         let taken = Arc::new(AtomicBool::new(false));
@@ -124,7 +124,7 @@ mod tests {
 
     /// A fresh, empty folder for one test.
     fn fresh_dir(name: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("jetty-shot-{name}-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("witty-shot-{name}-{}", std::process::id()));
         std::fs::remove_dir_all(&dir).ok();
         std::fs::create_dir_all(&dir).expect("dir");
         dir

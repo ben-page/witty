@@ -46,23 +46,23 @@ predicate (`ime_allowed`)".
   the previewed one.
 
 ## Consequences
-- Code: `target_of`, `allowed` and `ImeTarget` (`crates/jetty-ui/src/app/ime.rs`); the fields' text and preedit
-  (`crates/jetty-ui/src/field_text.rs`); the preview's copy and its column follow (`PreviewGrid`,
-  `crates/jetty-ui/src/overview/preview_state.rs`).
+- Code: `target_of`, `allowed` and `ImeTarget` (`crates/witty-ui/src/app/ime.rs`); the fields' text and preedit
+  (`crates/witty-ui/src/field_text.rs`); the preview's copy and its column follow (`PreviewGrid`,
+  `crates/witty-ui/src/overview/preview_state.rs`).
 - Tests: `the_input_method_runs_only_when_a_terminal_or_a_field_owns_the_keys` and
-  `the_input_method_is_off_with_no_terminal` (`crates/jetty-ui/src/app/ime_tests.rs`);
+  `the_input_method_is_off_with_no_terminal` (`crates/witty-ui/src/app/ime_tests.rs`);
   `ime_is_allowed_only_with_a_target` and `the_overview_serves_its_preview_while_the_preview_has_the_keys`
   (`ime.rs`);
   `a_commit_in_the_search_bar_goes_into_its_query`, `a_commit_in_the_overviews_search_box_goes_into_its_query`,
   `keys_during_a_preedit_edit_nothing_in_the_search_bar`, `the_platform_is_told_where_the_search_bars_caret_is`,
   `the_search_bar_closing_ends_its_composition`, `a_terminal_composition_ends_when_the_search_bar_opens` and
-  `the_overview_runs_the_input_method_only_in_its_search_box` (`crates/jetty-ui/src/app/ime_field_tests.rs`);
+  `the_overview_runs_the_input_method_only_in_its_search_box` (`crates/witty-ui/src/app/ime_field_tests.rs`);
   `a_commit_in_a_focused_preview_goes_to_its_terminal_as_text`, `a_preedit_shows_in_the_preview_at_the_cursor`,
   `a_preedit_past_the_box_edge_keeps_the_caret_in_the_preview`, `selecting_another_row_ends_the_previews_composition`,
   `the_keys_leaving_the_preview_end_its_composition`, `the_overview_closing_ends_the_previews_composition`,
   `the_preedit_follows_the_preview_from_the_streamed_screen_to_the_windows`,
   `the_preedit_follows_the_preview_from_the_windows_screen_to_the_streamed_one` and
-  `keys_during_a_preedit_do_not_reach_the_previewed_terminal` (`crates/jetty-ui/src/app/ime_preview_tests.rs`);
+  `keys_during_a_preedit_do_not_reach_the_previewed_terminal` (`crates/witty-ui/src/app/ime_preview_tests.rs`);
   `a_focused_preview_follows_a_preedits_caret_under_a_hidden_cursor`
-  (`crates/jetty-ui/src/overview/preview_state_tests.rs`).
+  (`crates/witty-ui/src/overview/preview_state_tests.rs`).
 - Nothing here has been run against a real input method by a test.

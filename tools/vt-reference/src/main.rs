@@ -1,20 +1,20 @@
-//! `vt-reference diff [--engines LIST] [FILE..] | fuzz [--engines LIST] [SEED [N]] | dump [--engines LIST] CASE | conformance | bench | mem <alacritty|rio|jetty-vt> | gate [ROUNDS]`
+//! `vt-reference diff [--engines LIST] [FILE..] | fuzz [--engines LIST] [SEED [N]] | dump [--engines LIST] CASE | conformance | bench | mem <alacritty|rio|witty-vt> | gate [ROUNDS]`
 //!
 //! - `diff [--engines LIST] [FILE..]`  differential test over the built-in corpus and the given byte files
 //!   (`VT_SIZE=COLSxROWS` sets the file grid, default 120x40)
 //! - `fuzz [--engines LIST] [SEED [N]]`  differential test over N random escape-sequence streams (defaults 1, 1000)
 //! - `dump [--engines LIST] CASE`  the engines' snapshots for one built-in case (a name from the corpus, not a file)
 //!
-//! LIST names the engines to run: two or three of `jetty-vt`, `rio`, `alacritty`, comma-separated (default all three).
-//! A case is sorted as all agree (no line), jetty-vt differing from references that agree (a lead, listed first), the
+//! LIST names the engines to run: two or three of `witty-vt`, `rio`, `alacritty`, comma-separated (default all three).
+//! A case is sorted as all agree (no line), witty-vt differing from references that agree (a lead, listed first), the
 //! references differing, a reference gap (without modes 47, 1047 and 1048, which the references ignore, no difference
-//! or only an intended one remains), or intended (after a narrowing, jetty-vt keeps rows over the references' full
+//! or only an intended one remains), or intended (after a narrowing, witty-vt keeps rows over the references' full
 //! history). With one reference there is no "references agree" to test, so any difference a gap or a narrowing does not
-//! explain is a lead; with no jetty-vt there are no leads. A panic in an engine is a finding. A difference is a lead to
+//! explain is a lead; with no witty-vt there are no leads. A panic in an engine is a finding. A difference is a lead to
 //! judge, not a verdict.
 //! - `conformance`        runs the conformance corpus on all three engines
 //! - `bench`              parse throughput on the bench payloads, every engine
-//! - `mem <alacritty|rio|jetty-vt>` RSS after 200,000 lines into 10,000 lines of scrollback at 103x28
+//! - `mem <alacritty|rio|witty-vt>` RSS after 200,000 lines into 10,000 lines of scrollback at 103x28
 //! - `gate [ROUNDS]`      design section 7's speed and memory gate: PASS (exit 0), NOT MEASURED (2) or FAIL (3)
 //!
 //! Run from the repo root with `cargo run --release --manifest-path tools/vt-reference/Cargo.toml -- <command>`.
@@ -63,15 +63,15 @@ fn fuzz(engines: &[EngineKind], seed: u64, n: usize) {
 }
 
 fn bench() {
-    println!("case                  alacritty MiB/s   rio MiB/s   jetty-vt MiB/s   jetty-vt/rio");
+    println!("case                  alacritty MiB/s   rio MiB/s   witty-vt MiB/s   witty-vt/rio");
     for row in measure::bench(&reference::boxed(&EngineKind::ALL)) {
         println!(
             "{:<22}{:>15.1}{:>12.1}{:>17.1}{:>15.2}",
             row.name,
             row.rate("alacritty"),
             row.rate("rio"),
-            row.rate("jetty-vt"),
-            row.rate("jetty-vt") / row.rate("rio")
+            row.rate("witty-vt"),
+            row.rate("witty-vt") / row.rate("rio")
         );
     }
 }
@@ -85,22 +85,22 @@ fn mem(kind: EngineKind) -> Result<()> {
 fn gate(rounds: NonZeroUsize) -> Result<ExitCode> {
     let build = Build::current();
     let before = Machine::read()?;
-    let (mut aa, mut ab, mut rio_kib, mut jetty_kib) =
+    let (mut aa, mut ab, mut rio_kib, mut witty_kib) =
         (Vec::new(), Vec::new(), Vec::new(), Vec::new());
     if build == Build::Release {
         aa = measure::bench_ab(&EngineKind::Rio, &EngineKind::Rio, rounds);
-        ab = measure::bench_ab(&EngineKind::Rio, &EngineKind::JettyVt, rounds);
+        ab = measure::bench_ab(&EngineKind::Rio, &EngineKind::WittyVt, rounds);
         for run in 0..gate::MEM_RUNS {
             let order = if run % 2 == 0 {
-                [EngineKind::Rio, EngineKind::JettyVt]
+                [EngineKind::Rio, EngineKind::WittyVt]
             } else {
-                [EngineKind::JettyVt, EngineKind::Rio]
+                [EngineKind::WittyVt, EngineKind::Rio]
             };
             for kind in order {
                 let kib = mem_in_child(kind)?;
                 match kind {
                     EngineKind::Rio => rio_kib.push(kib),
-                    _ => jetty_kib.push(kib),
+                    _ => witty_kib.push(kib),
                 }
             }
         }
@@ -113,7 +113,7 @@ fn gate(rounds: NonZeroUsize) -> Result<ExitCode> {
         aa,
         ab,
         rio_kib,
-        jetty_kib,
+        witty_kib,
     };
     let verdict = gate::decide(&input);
     println!("{}", gate::report(&input, &verdict));
@@ -162,9 +162,9 @@ fn conformance() -> Result<()> {
             .count()
     };
     println!(
-        "cases: {}, passing on jetty-vt: {}, rio: {} ({} not supported), alacritty: {} ({} not supported)",
+        "cases: {}, passing on witty-vt: {}, rio: {} ({} not supported), alacritty: {} ({} not supported)",
         results.len(),
-        passing(EngineKind::JettyVt),
+        passing(EngineKind::WittyVt),
         passing(EngineKind::Rio),
         unsupported(EngineKind::Rio),
         passing(EngineKind::Alacritty),

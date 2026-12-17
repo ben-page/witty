@@ -1,5 +1,5 @@
-//! What the raising tests' desks share: the sandbox's processes and how they stop, where the tools and Jetty's
-//! binaries are, and the keysyms of jetty-config's key names.
+//! What the raising tests' desks share: the sandbox's processes and how they stop, where the tools and Witty's
+//! binaries are, and the keysyms of witty-config's key names.
 //!
 //! A desk's processes run with a sandbox's `XDG_RUNTIME_DIR` (`<sandbox>/run`), which marks them: teardown stops
 //! every process whose environment holds it, each opened by pidfd and checked again before it is signalled, and
@@ -11,7 +11,7 @@ use std::process::Child;
 use std::time::Duration;
 
 use anyhow::{Result, bail};
-use jetty_platform::{ProcessHandle, Signal};
+use witty_platform::{ProcessHandle, Signal};
 
 /// Between two looks at a desk's state: a polling interval, never a synchronisation point.
 pub const POLL: Duration = Duration::from_millis(20);
@@ -19,7 +19,7 @@ pub const POLL: Duration = Duration::from_millis(20);
 pub const STOP_WAIT: Duration = Duration::from_secs(3);
 /// The lavapipe Vulkan driver's manifest: the only driver the windows may use, so they never touch a GPU.
 pub const LAVAPIPE_ICD: &str = "/usr/share/vulkan/icd.d/lvp_icd.json";
-/// `PATH` for every process a desk starts: the system's, never the user's (`~/.cargo/bin` holds a released Jetty).
+/// `PATH` for every process a desk starts: the system's, never the user's (`~/.cargo/bin` holds a released Witty).
 pub const SYSTEM_PATH: &str = "/usr/local/bin:/usr/bin:/bin";
 
 /// Stops every process in the sandbox when dropped ([`sweep`]): from the desk's first spawn on, so a setup step that
@@ -71,9 +71,9 @@ pub fn find_tool(program: &str) -> Option<PathBuf> {
         .find(|p| p.is_file())
 }
 
-/// The program beside `jetty`, where `jetty` looks for it first.
+/// The program beside `witty`, where `witty` looks for it first.
 pub fn sibling(name: &str) -> PathBuf {
-    Path::new(env!("CARGO_BIN_EXE_jetty")).with_file_name(name)
+    Path::new(env!("CARGO_BIN_EXE_witty")).with_file_name(name)
 }
 
 /// Stops every process whose environment holds `marker` (`SIGTERM`, then `SIGKILL` after [`STOP_WAIT`]); `true`
@@ -138,7 +138,7 @@ pub const KEYSYM_CONTROL_L: u32 = 0xffe3;
 pub const KEYSYM_SHIFT_L: u32 = 0xffe1;
 pub const KEYSYM_ALT_L: u32 = 0xffe9;
 
-/// The X keysym of a jetty-config key name.
+/// The X keysym of a witty-config key name.
 pub fn keysym(key: &str) -> Result<u32> {
     let named = match key {
         "enter" => 0xff0d,

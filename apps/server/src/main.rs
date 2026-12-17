@@ -1,10 +1,10 @@
-//! `jetty-server`: the composition root of the Jetty server.
+//! `witty-server`: the composition root of the Witty server.
 //!
 //! Without arguments it starts itself again in the background
 //! (`--foreground`, in its own process group, output appended to
-//! `$XDG_STATE_HOME/jetty/server.log`) and returns once that server answers
+//! `$XDG_STATE_HOME/witty/server.log`) and returns once that server answers
 //! on the socket, or after 2 s with it still starting. On Linux the server
-//! is started by the per-user `jetty-keeper`, as its child, in `/` and with
+//! is started by the per-user `witty-keeper`, as its child, in `/` and with
 //! this process's environment (ADR-0037): the keeper is started first when
 //! none runs, found beside this executable or on `PATH`, and the 2 s cover
 //! the keeper too. When no working keeper takes the start (none found, none
@@ -20,7 +20,7 @@
 //! (ADR-0037), it does; once handed over it exits at once, before any lock,
 //! listener or terminal of its own drops.
 //!
-//! `jetty-server --take-over` is how a newer build's window upgrades: it has
+//! `witty-server --take-over` is how a newer build's window upgrades: it has
 //! the keeper start this executable as `--foreground --keeper --take-over`,
 //! which takes over from the running server (its terminals, screens,
 //! workspaces, listeners and locks; see `upgrade`), and waits for the
@@ -36,7 +36,7 @@
 //! - 2: usage;
 //! - 3: it refused to start, as another server uses the state folder;
 //! - 4: it handed itself over to a newer build's server
-//!   (`jetty_protocol::keeper::SERVER_HANDED_OVER`); the keeper keeps what
+//!   (`witty_protocol::keeper::SERVER_HANDED_OVER`); the keeper keeps what
 //!   an upgrade that fails afterwards gives back to it, where after a 0 it
 //!   lets go;
 //! - 130 and 143: a second `SIGINT` or `SIGTERM`.
@@ -73,20 +73,20 @@
 //! this to restart an older server (ADR-0015). A later `SIGINT` or `SIGTERM`
 //! exits at once (130 or 143); a later `SIGHUP` is ignored.
 //!
-//! The workspace layouts and Recently closed live in `$XDG_STATE_HOME/jetty`.
+//! The workspace layouts and Recently closed live in `$XDG_STATE_HOME/witty`.
 //!
-//! Log level: `JETTY_LOG` (`error`, `warn`, `info`, `debug`, `trace`;
+//! Log level: `WITTY_LOG` (`error`, `warn`, `info`, `debug`, `trace`;
 //! default `info`). Terminal content is only ever logged at `trace`.
 //!
-//! `JETTY_LATENCY_TRACE=1` turns on the latency split trace's server half:
-//! one `info` line on target `jetty_latency` per key (see
+//! `WITTY_LATENCY_TRACE=1` turns on the latency split trace's server half:
+//! one `info` line on target `witty_latency` per key (see
 //! `scripts/latency-split.sh`). That target reaches the log only then.
 //!
-//! `jetty-server hook <adapter-id>` is the agent hook client (ADR-0019): an
+//! `witty-server hook <adapter-id>` is the agent hook client (ADR-0019): an
 //! agent runs it for each hook event with the event's JSON on stdin. The named
 //! adapter reduces the event, and the client sends it as one line to the hook
-//! socket named by `JETTY_HOOK_SOCKET` for the terminal named by
-//! `JETTY_TERMINAL_ID`. A bare `hook` (global hooks written before hook
+//! socket named by `WITTY_HOOK_SOCKET` for the terminal named by
+//! `WITTY_TERMINAL_ID`. A bare `hook` (global hooks written before hook
 //! commands named their adapter) means Claude Code. It never starts a server,
 //! prints nothing and always exits 0.
 
@@ -110,15 +110,15 @@ use std::time::Instant;
 
 use anyhow::Context;
 use crossbeam_channel::Receiver;
-use jetty_persist::{JsonLayoutCodec, JsonLayoutStore, JsonSessionStore};
-use jetty_platform::{
+use witty_persist::{JsonLayoutCodec, JsonLayoutStore, JsonSessionStore};
+use witty_platform::{
     Listener, PlatformError, ServerLock, StateLock, config_path, connect_at, listen_at,
     lock_server, runtime_dir, socket_path_in, state_dir,
 };
-use jetty_protocol::keeper::SERVER_HANDED_OVER;
-use jetty_pty::PtySpawner;
-use jetty_server::{Served, ServerConfig, ServerError, ServerLocks, run_with_shutdown};
-use jetty_server_app::{Composition, HookSocket, OnFailure, Services, ShellIntegration, compose};
+use witty_protocol::keeper::SERVER_HANDED_OVER;
+use witty_pty::PtySpawner;
+use witty_server::{Served, ServerConfig, ServerError, ServerLocks, run_with_shutdown};
+use witty_server_app::{Composition, HookSocket, OnFailure, Services, ShellIntegration, compose};
 
 use crate::daemon::{daemonize, serve_exit};
 use crate::hook::{agent_adapters, claude_config, hook_client};
@@ -130,7 +130,7 @@ use crate::signals::spawn_signal_thread;
 use crate::state_lock::{LOCK_WAIT, pause_until, take_lock, take_state_lock};
 use crate::tray_helper::tray_launcher;
 
-const USAGE: &str = "usage: jetty-server [--foreground | hook [<adapter-id>]]";
+const USAGE: &str = "usage: witty-server [--foreground | hook [<adapter-id>]]";
 
 fn main() -> anyhow::Result<ExitCode> {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -146,8 +146,8 @@ fn main() -> anyhow::Result<ExitCode> {
                 std::io::stdin(),
                 adapter.first().map(String::as_str),
                 agent_adapters,
-                std::env::var_os("JETTY_TERMINAL_ID"),
-                std::env::var_os("JETTY_HOOK_SOCKET"),
+                std::env::var_os("WITTY_TERMINAL_ID"),
+                std::env::var_os("WITTY_HOOK_SOCKET"),
             ))
         }
         _ => {
@@ -168,7 +168,7 @@ struct Base<'a> {
     /// The server socket's path.
     socket: PathBuf,
     /// The settings read at start.
-    settings: jetty_config::Settings,
+    settings: witty_config::Settings,
     latency_trace: bool,
     /// What the command line says of the keeper.
     keeper: KeeperArg<'a>,
@@ -180,7 +180,7 @@ fn serve(run: &Foreground<'_>) -> anyhow::Result<()> {
     // Before the log or anything else opens: with no home folder the server exits here.
     let config = config_path()?;
     let state = state_dir()?;
-    let latency_trace = latency_trace(std::env::var("JETTY_LATENCY_TRACE").ok().as_deref());
+    let latency_trace = latency_trace(std::env::var("WITTY_LATENCY_TRACE").ok().as_deref());
     init_tracing(latency_trace, &run.log);
     if let KeeperArg::Missing(why) = run.keeper {
         tracing::warn!(
@@ -189,7 +189,7 @@ fn serve(run: &Foreground<'_>) -> anyhow::Result<()> {
         );
     }
     #[cfg(feature = "test-hooks")]
-    jetty_server_app::test_hooks::hold_start();
+    witty_server_app::test_hooks::hold_start();
     // Installed before the socket exists, so any client that can reach this
     // server can rely on SIGTERM being a graceful quit. The signals thread
     // only sends: the router ends everything on its own thread. A second
@@ -199,7 +199,7 @@ fn serve(run: &Foreground<'_>) -> anyhow::Result<()> {
     if let Err(e) = spawn_signal_thread(shutdown_tx) {
         tracing::warn!(error = %e, "SIGTERM will kill the server at once; the last saved layouts still restore");
     }
-    let loaded = jetty_config::load(&config, &jetty_config::Settings::default());
+    let loaded = witty_config::load(&config, &witty_config::Settings::default());
     warn_settings_errors(&loaded.errors);
     let dir = runtime_dir().context("runtime directory")?;
     let base = Base {
@@ -352,7 +352,7 @@ fn run_server(
     // A second server has exited before it watches. Kept until the server returns; without it the server runs on
     // the settings it started with.
     let (live_tx, live) = crossbeam_channel::unbounded();
-    let _watcher = jetty_config::watch(
+    let _watcher = witty_config::watch(
         &base.config,
         base.settings.clone(),
         forward_reloads(live_tx),
@@ -360,9 +360,9 @@ fn run_server(
     .inspect_err(|e| tracing::warn!(error = %e, "settings will not follow the file"))
     .ok();
     tracing::info!(shell = ?at_start.shell, pid = std::process::id(), "server starting");
-    let spawner: Arc<dyn jetty_term::ports::TerminalSpawner> = Arc::new(PtySpawner);
+    let spawner: Arc<dyn witty_term::ports::TerminalSpawner> = Arc::new(PtySpawner);
     #[cfg(feature = "test-hooks")]
-    let spawner = jetty_server_app::test_hooks::spawner(spawner);
+    let spawner = witty_server_app::test_hooks::spawner(spawner);
     let mut cfg = ServerConfig::new(
         Box::new(JsonSessionStore::new(&base.state)),
         spawner,
@@ -371,15 +371,15 @@ fn run_server(
     cfg.layouts = Box::new(JsonLayoutStore::new(&base.state));
     cfg.layout_codec = Some(Arc::new(JsonLayoutCodec));
     cfg.integration_dir = integration_dir;
-    cfg.host_name = jetty_platform::host_name();
+    cfg.host_name = witty_platform::host_name();
     cfg.context = context;
     cfg.agents = agents;
     cfg.inbox = inbox;
     cfg.hook_socket = hook_socket;
-    cfg.helper = tray_launcher(std::env::var("JETTY_TRAY").ok().as_deref());
+    cfg.helper = tray_launcher(std::env::var("WITTY_TRAY").ok().as_deref());
     #[cfg(target_os = "linux")]
     if let Some(link) = keeper {
-        cfg.keeper = Arc::clone(link) as Arc<dyn jetty_server::TerminalKeeper>;
+        cfg.keeper = Arc::clone(link) as Arc<dyn witty_server::TerminalKeeper>;
     }
     #[cfg(target_os = "linux")]
     let linked = keeper.is_some();
@@ -391,7 +391,7 @@ fn run_server(
     cfg.locks = locks;
     #[cfg(feature = "takeover-faults")]
     {
-        cfg.takeover_hold = jetty_server_app::takeover_faults::hold();
+        cfg.takeover_hold = witty_server_app::takeover_faults::hold();
     }
     let served = serve(cfg, base.shutdown);
     match served {

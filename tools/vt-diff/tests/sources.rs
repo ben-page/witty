@@ -19,24 +19,24 @@ const DOCS: &[(&str, &str)] = &[
         vt_diff::inventory::INVENTORY,
     ),
     (
-        "docs/engineering/jetty-vt/principles.md",
+        "docs/engineering/witty-vt/principles.md",
         include_str!(concat!(
             env!("CARGO_MANIFEST_DIR"),
-            "/../../docs/engineering/jetty-vt/principles.md"
+            "/../../docs/engineering/witty-vt/principles.md"
         )),
     ),
     (
-        "docs/engineering/jetty-vt/queries.md",
+        "docs/engineering/witty-vt/queries.md",
         include_str!(concat!(
             env!("CARGO_MANIFEST_DIR"),
-            "/../../docs/engineering/jetty-vt/queries.md"
+            "/../../docs/engineering/witty-vt/queries.md"
         )),
     ),
     (
-        "docs/engineering/jetty-vt/storage.md",
+        "docs/engineering/witty-vt/storage.md",
         include_str!(concat!(
             env!("CARGO_MANIFEST_DIR"),
-            "/../../docs/engineering/jetty-vt/storage.md"
+            "/../../docs/engineering/witty-vt/storage.md"
         )),
     ),
 ];
@@ -248,7 +248,7 @@ fn every_repo_path_the_corpus_names_exists() -> anyhow::Result<()> {
 
 #[test]
 fn a_citation_takes_its_path_section_and_quotes() {
-    let source = "jetty-vt ruling principles (docs/a.md § Scope and rules), principle 3: \"One.\"; \
+    let source = "witty-vt ruling principles (docs/a.md § Scope and rules), principle 3: \"One.\"; \
                   code crates/b/src/c.rs, Size: \"Two.\" and \"Three.\"";
     assert_eq!(
         citations(source),
@@ -289,8 +289,8 @@ fn a_section_runs_to_the_next_heading_at_its_level() {
 #[test]
 fn an_empty_quote_is_a_problem() {
     for source in [
-        "crates/jetty-vt/src/lib.rs: \"",
-        "crates/jetty-vt/src/lib.rs: \"\"",
+        "crates/witty-vt/src/lib.rs: \"",
+        "crates/witty-vt/src/lib.rs: \"\"",
     ] {
         assert_eq!(problems_in_source(source).len(), 1, "{source}");
     }

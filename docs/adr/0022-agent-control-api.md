@@ -5,18 +5,18 @@
 - Deciders: owner, Claude session
 
 ## Context
-An agent in a Jetty terminal should start other agents in new tabs with a prompt, wait for them, read their results
+An agent in a Witty terminal should start other agents in new tabs with a prompt, wait for them, read their results
 and stop them, across vendors (#136). Design: `docs/superpowers/specs/2026-12-08-agent-control-design.md`. The server
 already owns every terminal, launches profiles, reads agent status (OSC 7501 and adapters) and gives each terminal
-`JETTY_TERMINAL_ID` (ADR-0019), so it is the natural owner of this.
+`WITTY_TERMINAL_ID` (ADR-0019), so it is the natural owner of this.
 
 ## Decision
 - **One control API on the server socket** (spawn, list, status, wait, result, stop). Every way in is a thin client
   of it.
-- **MCP is the first way in.** `jetty-server mcp` is a stdio MCP server over the control API, given per process to
-  agents Jetty launches and offered globally through the consent dialog. A `jetty agent …` CLI follows with v2 CLI
+- **MCP is the first way in.** `witty-server mcp` is a stdio MCP server over the control API, given per process to
+  agents Witty launches and offered globally through the consent dialog. A `witty agent …` CLI follows with v2 CLI
   control.
-- **Jetty implements MCP itself,** on `serde_json` with threads and blocking I/O, and checks it against Claude Code
+- **Witty implements MCP itself,** on `serde_json` with threads and blocking I/O, and checks it against Claude Code
   and Codex each release.
 - **The prompt goes through the adapter's launch plan,** placed on the command line in the agent's syntax, never read
   as a flag, and never typed into the terminal.
@@ -36,7 +36,7 @@ already owns every terminal, launches profiles, reads agent status (OSC 7501 and
 - **Leaving it to each agent's own subagents and teams.** Lost: they are invisible to the user, single-vendor, and
   end with their parent.
 - **The official Rust MCP SDK (`rmcp`).** Lost: it runs on tokio, which ADR-0011 keeps out of the server, so it would
-  need its own binary and dependency tree for a surface of six tools over stdio. Revisit if Jetty's MCP surface grows
+  need its own binary and dependency tree for a surface of six tools over stdio. Revisit if Witty's MCP surface grows
   well past that (resources, prompts, more servers).
 - **Letting the caller pass flags or a permission mode.** Lost: a restricted parent could start an unrestricted
   child without any reviewer seeing it.

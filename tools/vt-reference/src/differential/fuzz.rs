@@ -39,7 +39,7 @@ impl FuzzReport {
         let count = |class| self.counts.get(&class).copied().unwrap_or(0);
         let _ = writeln!(
             out,
-            "streams: {}, all agree: {}, jetty-vt differs from agreeing references: {}, references differ: {}, reference gaps: {}, intended: {} (engines: {})",
+            "streams: {}, all agree: {}, witty-vt differs from agreeing references: {}, references differ: {}, reference gaps: {}, intended: {} (engines: {})",
             self.streams,
             count(Class::Agree),
             count(Class::Lead),
@@ -75,7 +75,7 @@ fn kind_of(report: &CaseReport) -> String {
     let first = report
         .lines
         .iter()
-        .find(|l| !l.starts_with("jetty-vt matches"));
+        .find(|l| !l.starts_with("witty-vt matches"));
     first
         .and_then(|l| l.split(':').next())
         .unwrap_or_default()

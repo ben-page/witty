@@ -1,5 +1,5 @@
 //! The window's [`UpgradePort`] (ADR-0037): the keeper's answers about servers and their terminals, the starter
-//! (`jetty-server --take-over`), and the relaunch (`relaunch`). The keeper is only asked, never started: with none
+//! (`witty-server --take-over`), and the relaunch (`relaunch`). The keeper is only asked, never started: with none
 //! running, no server can hand over and the window offers Restart Now.
 
 use std::io;
@@ -8,14 +8,14 @@ use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, bail};
-use jetty_platform::{
+use witty_platform::{
     ProcFs, ProcessHandle, SeqStream, keeper_socket_in, launch, own_euid, recv_with_fds,
     send_with_fds, seq_connect_at, wait_readable,
 };
-use jetty_protocol::keeper::{
+use witty_protocol::keeper::{
     FromKeeper, KEEPER_MAX_FDS, KEEPER_MAX_PACKET, KEEPER_PROTO, Role, ToKeeper, decode, encode,
 };
-use jetty_ui::{Relaunch, ServerSeen, TakeOver, UpgradePort};
+use witty_ui::{Relaunch, ServerSeen, TakeOver, UpgradePort};
 
 /// How long the window waits for the starter: past its own bounds (2 s to reach or start the keeper and have it start
 /// the new server, then 60 s for the upgrade to end), with room to spare. When it passes, the starter is killed and
@@ -129,8 +129,8 @@ fn took_over(code: Option<i32>, stdout: &str) -> TakeOver {
         Some(0) => TakeOver::Done(line),
         Some(c) if c == i32::from(launch::TAKE_OVER_BUSY) => TakeOver::Busy(line),
         _ if !line.is_empty() => TakeOver::Failed(line),
-        Some(c) => TakeOver::Failed(format!("jetty-server --take-over exited with {c}")),
-        None => TakeOver::Failed("jetty-server --take-over was killed".to_owned()),
+        Some(c) => TakeOver::Failed(format!("witty-server --take-over exited with {c}")),
+        None => TakeOver::Failed("witty-server --take-over was killed".to_owned()),
     }
 }
 

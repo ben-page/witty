@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Headless server-path workloads: `jetty-drainbench` (an in-process server and a non-GUI client, no
+# Headless server-path workloads: `witty-drainbench` (an in-process server and a non-GUI client, no
 # window) runs `cat` of the 100 MB file and each vtebench case, A and B interleaved per round: odd rounds run A then B,
 # even rounds B then A (when B is set), so a warm-cache or clock effect does not always favour the same side.
 # Prints per case the median, min, max and sample count for A (and B, B/A, < 1.00 meaning B is faster, and the verdict:
@@ -9,7 +9,7 @@
 # Usage: A=<drainbench> [B=<drainbench>] scripts/bench-headless.sh
 #   env: ROUNDS=5 MAX_SECS=3 CASES="cat scrolling ..." (default: cat and every vtebench case) OUT=dir
 #        SERVICES=1 passes --services to every drainbench run (the server's context host, agent host and shell
-#        integration, as jetty-server composes them); 0 or unset: drainbench's lean default. A drainbench built before
+#        integration, as witty-server composes them); 0 or unset: drainbench's lean default. A drainbench built before
 #        drain mode took --services (#243) rejects it, so SERVICES=1 needs a base at or after that change. A drain
 #        verdict runs lean: on one binary SERVICES=1 read no different from lean on any case (#243), so only a verdict
 #        that lands near 1.10 on `cat` is rerun with SERVICES=1.
@@ -20,7 +20,7 @@ set -euo pipefail
 export BENCH_HEADLESS=1
 source "$(dirname "${BASH_SOURCE[0]}")/bench-common.sh"
 
-A="${A:?set A=<path to a jetty-drainbench binary>}"
+A="${A:?set A=<path to a witty-drainbench binary>}"
 B="${B:-}"
 ROUNDS="${ROUNDS:-5}"
 MAX_SECS="${MAX_SECS:-3}"

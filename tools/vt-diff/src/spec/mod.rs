@@ -10,7 +10,7 @@ mod value;
 use std::collections::BTreeSet;
 use std::path::Path;
 
-use jetty_vt::ReplyKind;
+use witty_vt::ReplyKind;
 use serde::Deserialize;
 
 use crate::Error;

@@ -1,9 +1,9 @@
-# Jetty — Agent-Aware Terminal Emulator — Design
+# Witty — Agent-Aware Terminal Emulator — Design
 
 Date: 2026-12-04
 Status: Approved 2026-12-05
-Name: **Jetty** (ADR-0010)
-Roadmap: GitHub milestones `v1`, `v2`, `v3`, `Windows`, `macOS` on `ben-page/jetty`, with one issue per plan and its dependencies. See what's next with `gh issue list --milestone v1`. This spec says *what*; the milestones say *in what order*.
+Name: **Witty** (ADR-0010)
+Roadmap: GitHub milestones `v1`, `v2`, `v3`, `Windows`, `macOS` on `ben-page/witty`, with one issue per plan and its dependencies. See what's next with `gh issue list --milestone v1`. This spec says *what*; the milestones say *in what order*.
 
 ## 1. Intent
 
@@ -71,7 +71,7 @@ Zed + delta was considered as an alternative and rejected. As far as we could te
 - **Hard rule:** plugins are event-driven and never sit on the input or render path. Every call has a time limit. A slow plugin can delay a label update, never a keystroke.
 
 ### 4.4 Terminal emulation
-- `jetty-vt`, Jetty's own engine, for VT parsing and grid state (CHOSEN; ADR-0020, which replaced `rio-vt`, ADR-0018, itself replacing `alacritty_terminal`, ADR-0003).
+- `witty-vt`, Witty's own engine, for VT parsing and grid state (CHOSEN; ADR-0020, which replaced `rio-vt`, ADR-0018, itself replacing `alacritty_terminal`, ADR-0003).
 
 ### 4.5 Restore after reboot
 - **Browser-style (CHOSEN):** remember where each pane was and what it was, not its process state (§9). The alternative, snapshotting scrollback and auto-relaunching commands, was rejected as heavier and riskier.
@@ -89,7 +89,7 @@ Zed + delta was considered as an alternative and rejected. As far as we could te
 ┌───────────────┴──────────────────────────────▼───────────────────┐
 │ Server (background, one per user)                                 │
 │ PTYs (portable-pty; ConPTY on Windows)                            │
-│ jetty-vt grid per pane, typed OSC events (7501, 7,                │
+│ witty-vt grid per pane, typed OSC events (7501, 7,                │
 │   9/99/777, 133/633, title)                                       │
 │ Model: workspaces/tabs/terminals/sessions, profiles               │
 │ Agent subsystem: status engine + adapters (Claude Code first)     │
@@ -124,7 +124,7 @@ The list of every workspace and terminal across windows is the **Overview** in c
 - *Note (2026-12-09, v1 completion plan):* ending a workspace is implemented: Workspace → End Workspace…, the action `end_workspace`, the switcher's dropdown and every workspace row of the Overview, always behind a confirmation that lists what ends (`ClientMsg::EndWorkspace`, protocol 16). A window showing it closes, or in switcher mode switches to the most recently detached workspace. The confirmation marks running terminals from the busy flag, which misses a program run with `exec`, one started within the last poll and a background agent. See `docs/user/workspaces.md`.
 - **A terminal is shown in at most one place at a time.** "Open here" or "Open in new window" *moves* it. Mirroring one terminal in two windows is out of scope.
 - The server keeps running while it has any live terminal or any connected client, and exits when it has neither. **Opening the app always starts the server if it isn't running**, so from the user's point of view it's always there when the terminal opens. Session records live on disk, not only in the server. Opening the app always starts it if it isn't running, so from the user's point of view it is always there when the terminal opens.
-- *Note (2026-12-10, ADR-0035, proposed):* a window showing only the Overview counts as a client here, so `jetty --overview` on a fresh server (after a reboot) shows Recently closed and restored workspaces without a stray shell; the tray helper never counts, and once Quit and End Everything or a shutdown has begun nothing keeps the server. `jetty --overview --confirm-quit-all` with no server exits without starting one.
+- *Note (2026-12-10, ADR-0035, proposed):* a window showing only the Overview counts as a client here, so `witty --overview` on a fresh server (after a reboot) shows Recently closed and restored workspaces without a stray shell; the tray helper never counts, and once Quit and End Everything or a shutdown has begun nothing keeps the server. `witty --overview --confirm-quit-all` with no server exits without starting one.
 
 ### 5.3 Upgrades (my call)
 - Running terminals survive **GUI** upgrades and crashes. A **server** upgrade doesn't hand live PTYs over to the new server: that's large on Unix, likely infeasible with ConPTY, and not worth it.
@@ -145,10 +145,10 @@ The list of every workspace and terminal across windows is the **Overview** in c
 These are the release bars. `scripts/release-gate.sh` runs the three windowed gates on a quiet machine (the
 `performance` governor, the same grid as Alacritty, interleaved runs) and its summary thresholds match this section;
 how to run it: `docs/rules/process/releasing.md`.
-- **Input latency** (`scripts/perf-latency.sh`, `LATENCY_TARGET=jetty`): the median keystroke-to-composited-frame
+- **Input latency** (`scripts/perf-latency.sh`, `LATENCY_TARGET=witty`): the median keystroke-to-composited-frame
   latency is at most one frame above Alacritty's on the same machine.
 - **Throughput** (`scripts/bench-slice.sh`): `cat` of 100 MB and every vtebench case each reach at least 0.80 of
-  Alacritty's speed (Alacritty's time divided by Jetty's).
+  Alacritty's speed (Alacritty's time divided by Witty's).
 - **Idle** (`scripts/bench-idle-mem.sh`): at most 0.20% CPU over 30 s for the server, its tray helper and one client
   window with an idle shell. egui runs in reactive repaint mode, with no continuous redraw.
 - **Memory** (`scripts/bench-idle-mem.sh`): client RSS under 100,000,000 bytes for one window with an idle shell;
@@ -171,7 +171,7 @@ how to run it: `docs/rules/process/releasing.md`.
 - Right-click menus on tabs, terminals, and Overview rows.
 - **Command palette** listing every action with its shortcut.
 - Everything is reachable by both mouse and keyboard.
-- *Note (2026-12-07, owner decision, v1 polish plan A):* the menus are Terminal, Tab, Workspace, Window, View, Help, arranged by noun; this replaces "File, Edit, View, Workspace, Window, Help" above. Menu mode: Ctrl+Shift+Space (action `menu_mode`) or a lone Alt tap, then a letter picks a menu and a letter picks an entry; Esc backs out one level. Letters are assigned from the labels, shown as badges on the titles and entries, with a breadcrumb after the titles. Help has Keyboard Shortcuts, User Guides and About Jetty. User guides: `docs/user/keyboard.md`.
+- *Note (2026-12-07, owner decision, v1 polish plan A):* the menus are Terminal, Tab, Workspace, Window, View, Help, arranged by noun; this replaces "File, Edit, View, Workspace, Window, Help" above. Menu mode: Ctrl+Shift+Space (action `menu_mode`) or a lone Alt tap, then a letter picks a menu and a letter picks an entry; Esc backs out one level. Letters are assigned from the labels, shown as badges on the titles and entries, with a breadcrumb after the titles. Help has Keyboard Shortcuts, User Guides and About Witty. User guides: `docs/user/keyboard.md`.
 - *Note (2026-12-09, menus and dialogs plans 1 and 2):* the menus are File, Edit, Pane, Tab, Workspace, Window, Help; this replaces the Terminal and View menus in the note above. Every built-in entry is always present, greyed when it cannot run, so menu-mode letters never move; only single window mode (§7.7) leaves out the entries that open a window. A pane can leave its split and become a new tab after its own, still running (Promote Pane to Tab, `ClientMsg::PromotePane`, protocol 15). Every modal dialog shares one padded, content-sized frame. A dialog whose buttons end processes, type commands or write global settings (the confirmations, Re-run, Consent) has no default button: Enter presses only a button the user has moved the keyboard to, and the first Tab moves it to the safe button (Cancel, Not now, Just Reopen; Cancel for a held command). A dialog that opens without the user's action (Consent, a held command) takes no answer for its first half second. A rename dialog's field takes Enter as Rename. Entries and menu-mode letters: `docs/user/keyboard.md`.
 - *Note (as built, ADR-0014):* the cross-window drop was timed on KWin Wayland: release to claim took 6 to 9 ms, well inside `ENTER_SLACK` (500 ms) and `OFFER_TTL` (250 ms), so the constants stand. GNOME and Sway are not measured.
 - Chrome uses a proportional UI font (§7.10); only terminal content is monospace.
@@ -191,15 +191,15 @@ how to run it: `docs/rules/process/releasing.md`.
 - *Note (2026-12-09, v1 input plan):* input methods compose in the grid at the cursor (in the Overview's preview too, while it has the keys) and only committed text is typed; the kitty keyboard protocol is on by default and `[keyboard] kitty_protocol` turns it off. See `docs/user/keyboard.md`.
 
 ### 7.3 Profiles
-- The client resolves a profile into full launch details (command, args, folder, environment) and sends them to the server; the server doesn't read or watch the settings file (owner decision). Profile commands start through the user's login shell so `claude` resolves when Jetty is launched from the desktop.
-  - *Note (as built, 2026-12-09):* profiles are still resolved by the client, but `apps/server` now reads and watches `config.toml` for the server's own settings (`[status]`, `[keyboard] kitty_protocol`, `scrollback_lines`, `shell`, `[shell_integration] enabled`, and `[tray]`/`[notifications] enabled` for the helper) and hands them to `jetty-server` as `ServerConfig` and `LiveSettings`. The `jetty-server` crate itself has no `jetty-config` dependency.
+- The client resolves a profile into full launch details (command, args, folder, environment) and sends them to the server; the server doesn't read or watch the settings file (owner decision). Profile commands start through the user's login shell so `claude` resolves when Witty is launched from the desktop.
+  - *Note (as built, 2026-12-09):* profiles are still resolved by the client, but `apps/server` now reads and watches `config.toml` for the server's own settings (`[status]`, `[keyboard] kitty_protocol`, `scrollback_lines`, `shell`, `[shell_integration] enabled`, and `[tray]`/`[notifications] enabled` for the helper) and hands them to `witty-server` as `ServerConfig` and `LiveSettings`. The `witty-server` crate itself has no `witty-config` dependency.
 - Defined in the settings file. Each has a name, command and arguments, a starting folder (fixed, or "the current pane's folder"), environment, icon, optional shortcut, and optional agent adapter.
 - They appear in the new-tab dropdown, the command palette, and on their shortcuts. Without a shortcut of its own, the Nth of the first nine profiles opens with Ctrl+Shift+N (Windows Terminal's convention). Digit chords match the key's place (the physical key), then the typed key, so they work on any layout (Ghostty does the same).
 - Ships with defaults for the user's shell and "Claude Code here."
 
 ### 7.4 Agent subsystem
 - **Status engine.** The primary source is **OSC 7501** ("program status": `state`, `kind`, `progress`, `title`, `msg`, `app`, `id`; spec at https://www.superlogical.com/rex/docs/build/program-status). Claude Code, Codex, OpenCode, Copilot CLI, goose, Amp and others emit it. Fallbacks are OSC 9/99/777 notifications, BEL, OSC 133/633 exit codes, a long-running-command threshold, and "busy output went quiet" (thresholds configurable).
-  - *Bound (as built):* only Claude Code's OSC 7501 output has been checked against Jetty; the other agents above are listed from their own claims. How Jetty decides each status: `docs/user/agents.md`.
+  - *Bound (as built):* only Claude Code's OSC 7501 output has been checked against Witty; the other agents above are listed from their own claims. How Witty decides each status: `docs/user/agents.md`.
 - **Status states** (shown in tabs and the Overview), matching Zellij's inbox: Needs you, Failed, Done, Working, Gone quiet, New output.
 - **Adapter interface:** one adapter per agent. It provides detection (from the profile, or from any process of the terminal's foreground group by its name, executable or an identity file the adapter names, such as Claude Code's `sessions/<pid>.json` matched by pid and start time), title/session name, session ID, an activity feed source, and a resume command (used in v2). v1 ships the **Claude Code adapter** plus a **generic OSC 7501 / heuristic adapter**.
 - **Claude Code adapter:**
@@ -251,7 +251,7 @@ how to run it: `docs/rules/process/releasing.md`.
 - Desktop notifications, configurable per state, with "only when the terminal isn't visible and focused" as the default.
 - **As built (ADR-0021; user guide `docs/user/notifications-and-tray.md`):**
   - The Overview is an overlay inside the window it is opened from (Ctrl+Shift+O, Workspace → Open Overview, the palette), not a separate window. Opened from the tray with no window open, a new window shows only the Overview and attaches whatever you pick in place. There is no pop-out window.
-  - A small helper, `jetty-tray`, owns the tray icon and the desktop notifications, so both work with no window open. The server starts it and restarts it a bounded number of times.
+  - A small helper, `witty-tray`, owns the tray icon and the desktop notifications, so both work with no window open. The server starts it and restarts it a bounded number of times.
   - **Mute** silences a terminal and drops it from the tray count; **Watch** notifies on every change into a state other than Idle.
   - Notifications stack (one per event) and are withdrawn when someone looks at the terminal or it ends. A Needs you
     notification never expires on its own (`expire_timeout` 0) and keeps normal urgency: critical would break through
@@ -272,7 +272,7 @@ how to run it: `docs/rules/process/releasing.md`.
   - The list opens scrolled to the selected row (owner, 2026-12-15, #684): from the top, only as far as that row needs.
   - In a narrow window the toolbar takes two or three rows, so every control stays in the panel down to the smallest
     window; only the window's width moves them. A window too small for a useful preview shows none.
-  - Two clones with one name are shown by the end of the path that tells them apart (`work/jetty`, `forks/jetty`).
+  - Two clones with one name are shown by the end of the path that tells them apart (`work/witty`, `forks/witty`).
   - The menu bar has an **Overview** button with a Needs-you badge. User guide: `docs/user/notifications-and-tray.md`.
 
 ### 7.7 Workspaces, windows and context
@@ -283,7 +283,7 @@ how to run it: `docs/rules/process/releasing.md`.
   - **One workspace per window:** opening a workspace opens its own window.
   - **Workspace switcher:** a workspace picker at the start of the tab bar's first row switches the window between workspaces, Zellij-style. Workspaces shown elsewhere are marked, and choosing one moves it here.
 - A new window with no workspace gets a new auto-named workspace, which can be renamed.
-- *Note (2026-12-09, UI feedback round):* new workspaces are named with two words, adjective-noun (`brave-otter`), not `workspace-N`; repo-adopted and per-repo workspaces still take the repo's name, and a renamed workspace keeps its name. A third window mode, `single` (`[workspaces] window_mode`; default stays `window`), is the switcher with no second window: what would open a window uses the window used most recently instead, a tab dragged outside the window moves to a new detached workspace, and launching `jetty` again hands its request to that window and exits. Details: `docs/user/workspaces.md`.
+- *Note (2026-12-09, UI feedback round):* new workspaces are named with two words, adjective-noun (`brave-otter`), not `workspace-N`; repo-adopted and per-repo workspaces still take the repo's name, and a renamed workspace keeps its name. A third window mode, `single` (`[workspaces] window_mode`; default stays `window`), is the switcher with no second window: what would open a window uses the window used most recently instead, a tab dragged outside the window moves to a new detached workspace, and launching `witty` again hands its request to that window and exits. Details: `docs/user/workspaces.md`.
 - **Working-folder tracking:** OSC 7 from shell integration first, with platform process-cwd polling as the fallback (Linux `/proc`, macOS libproc; on Windows shell integration is effectively required). An OSC 7 folder counts only when its host is empty, `localhost` or this machine's host name; one from another host (a shell over ssh) is ignored, so the terminal keeps its last local folder.
 
 ### 7.8 Shell integration
@@ -294,13 +294,13 @@ how to run it: `docs/rules/process/releasing.md`.
 ### 7.9 Settings
 - A settings file (format: **TOML**, my call), reloaded live when it changes.
 - v1 settings include: font family/size/fallbacks, ligatures on/off, color scheme (ships a few), tab bar style (wrap/scroll), tab position, activity panel side, keybindings, profiles, notification rules, status thresholds, scrollback size, cursor style, opacity, and default new-terminal target (tab vs. window), window mode (one workspace per window vs. switcher), and auto workspace per repo.
-- **The Settings dialog** (File › Settings…, Ctrl+,, the palette) edits every setting, so `config.toml` is optional. It renders from one catalogue (`jetty_config::entries`), string lists and flag sets included; the two tables have hand-drawn pages, Shortcuts for `[keys]` and Profiles for `[[profiles]]`. It is modal, with Cancel and Save and no Apply. Look settings preview in the window as they change; keyboard settings, profiles and those that act outside the window apply at Save. Save writes only the changed keys, in one write; Cancel puts the window back. A row says when its change waits (new terminals, after restart), and a setting that does nothing yet gets no row. User guide: `docs/user/settings.md`.
+- **The Settings dialog** (File › Settings…, Ctrl+,, the palette) edits every setting, so `config.toml` is optional. It renders from one catalogue (`witty_config::entries`), string lists and flag sets included; the two tables have hand-drawn pages, Shortcuts for `[keys]` and Profiles for `[[profiles]]`. It is modal, with Cancel and Save and no Apply. Look settings preview in the window as they change; keyboard settings, profiles and those that act outside the window apply at Save. Save writes only the changed keys, in one write; Cancel puts the window back. A row says when its change waits (new terminals, after restart), and a setting that does nothing yet gets no row. User guide: `docs/user/settings.md`.
 - *Note (2026-12-09, UI feedback round):* `[workspaces] window_mode` also accepts `single` (§7.7).
 - *Note (2026-12-10):* `[selection] word_chars` (default Konsole's and kitty's `:@-./_~?&=%+#`) sets what a
   double-click word and select mode's word moves take in; a double-click word drops one trailing `.`, `:` or `,`.
 - *Note (2026-12-09, v1 completion plan):* every setting follows the file live, except opacity below 1.0 in a window opened opaque (it applies when the window is reopened). The server's settings (`[status]` at once; `kitty_protocol`, `scrollback_lines`, `shell` and `shell_integration.enabled` for terminals started after) and `[tray] enabled` follow it too. See `docs/user/settings.md`.
-- *Note (2026-12-07, v1 polish plan A):* implemented so far: `font.family`, `font.size_px`, `font.fallbacks`, `[colors] scheme` (jetty-dark, solarized-dark, solarized-light, gruvbox-dark; per-field colour overrides were later removed, and editing a scheme is rejected, below), `tabs.style`, `tabs.position` (top or bottom only; vertical tabs are deferred), `cursor.style` (block, beam, underline; no blinking), `window.opacity`, `scrollback_lines`, `emoji_font`, `[keys]`, `[[profiles]]`, `default_profile`, `shell`, `shell_integration.enabled`, `[menus] alt_tap` and `alt_letters`. Ligatures belong to plan B. Every setting with its default and range: `docs/user/settings.md`.
-- Rejected (owner, 2026-12-14): editing colour schemes beyond picking one, in the dialog or in a theme editor. Jetty
+- *Note (2026-12-07, v1 polish plan A):* implemented so far: `font.family`, `font.size_px`, `font.fallbacks`, `[colors] scheme` (witty-dark, solarized-dark, solarized-light, gruvbox-dark; per-field colour overrides were later removed, and editing a scheme is rejected, below), `tabs.style`, `tabs.position` (top or bottom only; vertical tabs are deferred), `cursor.style` (block, beam, underline; no blinking), `window.opacity`, `scrollback_lines`, `emoji_font`, `[keys]`, `[[profiles]]`, `default_profile`, `shell`, `shell_integration.enabled`, `[menus] alt_tap` and `alt_letters`. Ligatures belong to plan B. Every setting with its default and range: `docs/user/settings.md`.
+- Rejected (owner, 2026-12-14): editing colour schemes beyond picking one, in the dialog or in a theme editor. Witty
   ships its schemes and `colors.scheme` picks one; the per-colour override keys were removed.
 
 ### 7.10 Look (owner's taste; binds new UI)
@@ -355,7 +355,7 @@ how to run it: `docs/rules/process/releasing.md`.
   - As of 2026-12-09, links have shipped: Ctrl+click opens paths and URLs, and OSC 8 links are stored and clickable
     ([ADR-0036](../../adr/0036-links-window-asks-server.md), [user guide](../../user/links.md)). Media previews are
     next ([previews spec](2026-12-09-previews-design.md)).
-  - Hovering a path to an image, audio or video file previews it: metadata, and a thumbnail for images and cover art. Ctrl+click opens media in the desktop's default application; nothing plays inside Jetty (#155).
+  - Hovering a path to an image, audio or video file previews it: metadata, and a thumbnail for images and cover art. Ctrl+click opens media in the desktop's default application; nothing plays inside Witty (#155).
 - Saved layouts (e.g. agent pane + activity panel + shell below) usable as profiles. Swap layouts are optional.
 - Stacked panes, pinned floating panes, break a pane out to a new tab, and broadcast input to every terminal in a tab or workspace.
 - CLI control: run, act, and stream events as JSON.
@@ -402,9 +402,9 @@ Built ([ADR-0034](../../adr/0034-saved-workspace-layouts-and-restore.md); user g
   - Shell integration over ssh (#71).
   - Appearance settings: minimum contrast, font features, visual bell, background blur (#72).
   - Cursor trail animation, off by default (#73).
-  - tmux control mode (`tmux -CC`): remote tmux windows as Jetty tabs (#74). This is a client feature; §4.1 rejects tmux only as Jetty's own server.
+  - tmux control mode (`tmux -CC`): remote tmux windows as Witty tabs (#74). This is a client feature; §4.1 rejects tmux only as Witty's own server.
   - Command blocks: each command and its output as one unit, as in Warp (#115).
-  - Inline images: the kitty graphics protocol, sixel and iTerm2's OSC 1337 (#56). The engine inventory puts them in v3; jetty-vt parses them, places them on absolute lines, and the protocol and renderer carry them.
+  - Inline images: the kitty graphics protocol, sixel and iTerm2's OSC 1337 (#56). The engine inventory puts them in v3; witty-vt parses them, places them on absolute lines, and the protocol and renderer carry them.
 
 ## 11a. Later — Windows (after Linux is in good shape)
 - ConPTY via portable-pty, named-pipe IPC, PowerShell shell integration (required for folder tracking), Windows notifications and tray, and an installer.

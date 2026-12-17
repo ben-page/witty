@@ -32,7 +32,7 @@ Read when: changing a rule file, `CLAUDE.md`, the standards, an ADR, a user guid
 ## User guides
 
 - **Keep `docs/user/README.md` at that path, and list every guide in it.** Why: Help › User Guides opens it on
-  GitHub's `main` (`USER_GUIDES_URL` in `crates/jetty-ui/src/help.rs`), and installed clients keep that address. A
+  GitHub's `main` (`USER_GUIDES_URL` in `crates/witty-ui/src/help.rs`), and installed clients keep that address. A
   guide missing from it is unreachable from the app.
 
 ## Size limits

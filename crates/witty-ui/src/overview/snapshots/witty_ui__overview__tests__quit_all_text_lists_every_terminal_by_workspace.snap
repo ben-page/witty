@@ -1,0 +1,20 @@
+---
+source: crates/witty-ui/src/overview/tests.rs
+assertion_line: 664
+expression: quit_all_text(&v)
+---
+This ends every terminal in every workspace, including detached ones.
+
+terminal-emulator
+  claude: plan
+  cargo watch (running)
+
+docs
+  vim notes
+  scratch
+
+ops (detached)
+  psql staging
+
+old (detached)
+  ssh box

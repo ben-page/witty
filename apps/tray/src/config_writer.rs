@@ -2,8 +2,8 @@
 
 use std::path::PathBuf;
 
-use jetty_config::{ConfigError, SettingValue, entry};
-use jetty_tray::{ConfigWriter, TrayError};
+use witty_config::{ConfigError, SettingValue, entry};
+use witty_tray::{ConfigWriter, TrayError};
 
 /// The key `hide_permanently` turns off.
 const TRAY_ENABLED: &str = "tray.enabled";
@@ -20,12 +20,12 @@ impl ConfigWriter for FileConfigWriter {
             message: format!("the catalogue has no entry for {TRAY_ENABLED}"),
         })?;
         let edit = entry.edit(&SettingValue::Bool(false));
-        let saved = jetty_config::write_settings(&self.path, &[edit])?;
-        if let jetty_config::Saved::Unlocked(reason) = saved {
+        let saved = witty_config::write_settings(&self.path, &[edit])?;
+        if let witty_config::Saved::Unlocked(reason) = saved {
             tracing::warn!(
                 path = %self.path.display(),
                 reason = %reason,
-                "settings saved without the lock; a concurrent Jetty save may be lost"
+                "settings saved without the lock; a concurrent Witty save may be lost"
             );
         }
         Ok(())
@@ -46,7 +46,7 @@ mod tests {
 
     fn tray_enabled(w: &FileConfigWriter) -> bool {
         let text = std::fs::read_to_string(&w.path).expect("the file");
-        let loaded = jetty_config::load(&w.path, &jetty_config::Settings::default());
+        let loaded = witty_config::load(&w.path, &witty_config::Settings::default());
         assert!(loaded.errors.is_empty(), "{:?}\n{text}", loaded.errors);
         loaded.settings.tray.enabled
     }

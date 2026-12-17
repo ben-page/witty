@@ -1,6 +1,6 @@
 # Links
 
-Jetty makes links of the URLs and file paths in terminal output, and of the links programs send (OSC 8, as
+Witty makes links of the URLs and file paths in terminal output, and of the links programs send (OSC 8, as
 `ls --hyperlink=auto`, `rg --hyperlink-format=default` and many other tools write). Ctrl+click opens one.
 
 ## Pointing, arming and opening
@@ -11,7 +11,7 @@ Jetty makes links of the URLs and file paths in terminal output, and of the link
   "Open **https://example.org**". The pill always shows the full target, so link text can't hide where it goes.
 - **Ctrl+click** an armed link to open it.
 
-Ctrl+click belongs to Jetty only over an armed link. Anywhere else a Ctrl+click goes to the program, as before, when
+Ctrl+click belongs to Witty only over an armed link. Anywhere else a Ctrl+click goes to the program, as before, when
 the program has mouse reporting on (vim, htop, a full-screen agent). Shift+click is unchanged: it selects, even over
 a link, and so does Ctrl+Shift+click. Links work in the scrollback too, but not while you drag a selection or while a
 program holds a mouse button.
@@ -24,19 +24,19 @@ program holds a mouse button.
 | text file | your editor, at the link's line and column when it has them ([`[links] editor`](settings.md#links)) |
 | image, audio or video file | the desktop's default app for its type |
 | folder | the file manager, through the desktop opener |
-| any other file (a binary, an archive) | nothing; the pill says Jetty opens text and media files only |
+| any other file (a binary, an archive) | nothing; the pill says Witty opens text and media files only |
 | another scheme (`ssh:`, `mailto:`, ...) | nothing; the pill names the scheme |
 | a `file://` URL naming another machine | nothing; the pill names the machine |
 
 A file path is a link only if it names an existing file or folder when you point at it. A FIFO, a socket or a device
-is not a link. Jetty checks again when you click; a file deleted in between shows a notice instead of opening.
+is not a link. Witty checks again when you click; a file deleted in between shows a notice instead of opening.
 
 A file on a disk or network mount that takes over a second becomes a link when it answers, if you still point at it.
-Meanwhile other files on that mount are not links; everything else is. For a file that was this slow, Jetty goes by
+Meanwhile other files on that mount are not links; everything else is. For a file that was this slow, Witty goes by
 its last answer while the file cools down (up to five minutes), and checks again when you click.
 
 Paths may carry a line and column: `src/main.rs:42`, `src/main.rs:42:7`, `src/main.rs(42)` and
-`src/main.rs(42,7)` all work, as do `~/…`, `./…`, `../…` and bare names such as `README.md`. Jetty reads at most
+`src/main.rs(42,7)` all work, as do `~/…`, `./…`, `../…` and bare names such as `README.md`. Witty reads at most
 16 rows or 4 KiB of a line around the pointer, so a plain-text URL or path longer than that is not a link (an OSC 8
 link is, however long its text).
 
@@ -45,13 +45,13 @@ If the opener fails to start, or reports a failure within 10 seconds, a notice s
 ## Which folder a relative path means
 
 A relative path resolves against the folder that was current when its line was printed, not the folder you are in
-now. Jetty learns that folder at each prompt from [shell integration](shell-integration.md). Without shell
+now. Witty learns that folder at each prompt from [shell integration](shell-integration.md). Without shell
 integration, or for lines printed before the first prompt, it uses the terminal's current folder.
 
 ## Remote sessions
 
-While a remote program is in front, Jetty stops linking file paths and local `file://` URLs throughout the terminal.
-Web links still work. Jetty recognises `ssh`, `sftp`, `mosh`, `mosh-client`, `et` and commands that enter a container
+While a remote program is in front, Witty stops linking file paths and local `file://` URLs throughout the terminal.
+Web links still work. Witty recognises `ssh`, `sftp`, `mosh`, `mosh-client`, `et` and commands that enter a container
 or another machine, including `docker exec`, `docker run`, `podman exec`, `kubectl exec`, `toolbox enter`,
 `distrobox enter`, `incus shell`, `machinectl shell` and `vagrant ssh`. Commands that work on local files, such as
 `docker build` and `kubectl apply`, keep their links.
@@ -61,14 +61,14 @@ The first local prompt can share a line or arrive with the last remote output, s
 too. New local output links again without clearing the screen. If the shell reported a folder on another host
 (OSC 7), path links stay off until the shell reports a local folder.
 
-Jetty can miss `ssh` running in the background, inside `tmux`, under a script or behind another command in a
-pipeline. A command that exits before Jetty sees it can also be missed. An upgrade preserves the rows
+Witty can miss `ssh` running in the background, inside `tmux`, under a script or behind another command in a
+pipeline. A command that exits before Witty sees it can also be missed. An upgrade preserves the rows
 already displayed, but can miss unread output from a program that exits during the upgrade. Check the
 full path shown when you hold Ctrl before opening a file.
 
 ## What the desktop opener never gets
 
-The desktop opener (`xdg-open`) may run what it's given, so Jetty hands it a file only when the file is plainly a
+The desktop opener (`xdg-open`) may run what it's given, so Witty hands it a file only when the file is plainly a
 document:
 
 - a text file goes to it only when it has no execute bit (user, group or other), doesn't start with `#!`, isn't named
@@ -81,16 +81,16 @@ document:
 - when `xdg-mime` is missing, fails or takes over 2 seconds, or a type has no default app, nothing goes to the
   desktop opener.
 
-The pill says so before you click: "Jetty won't hand … to the desktop; set [links] editor to open it" for a text
-file, or "Jetty won't hand … to the desktop" for an image, audio or video file (an editor won't open those), and
+The pill says so before you click: "Witty won't hand … to the desktop; set [links] editor to open it" for a text
+file, or "Witty won't hand … to the desktop" for an image, audio or video file (an editor won't open those), and
 Ctrl+click on that pill does nothing. A pill that doesn't say so is no promise: Ctrl+click checks the file again, so a
-file that changed since you pointed at it, or that Jetty could not read then, may still be refused, with a notice that
+file that changed since you pointed at it, or that Witty could not read then, may still be refused, with a notice that
 says so. An editor still opens scripts and other text files. Text files on FAT or NTFS mounts have every execute
 bit set, so they open only through an editor. Set `[links] editor` (or `$VISUAL`) if your desktop has no text editor
-Jetty knows.
+Witty knows.
 
-## Programs see Jetty
+## Programs see Witty
 
-Every program Jetty starts gets `TERM_PROGRAM=jetty` and `TERM_PROGRAM_VERSION`, so tools that check can send links.
-Jetty doesn't set `FORCE_HYPERLINK`: children inherit it, and tools would then write link escapes into pipes and
+Every program Witty starts gets `TERM_PROGRAM=witty` and `TERM_PROGRAM_VERSION`, so tools that check can send links.
+Witty doesn't set `FORCE_HYPERLINK`: children inherit it, and tools would then write link escapes into pipes and
 files.

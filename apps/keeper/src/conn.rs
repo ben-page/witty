@@ -9,10 +9,10 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use crossbeam_channel::{Receiver, Sender, bounded, unbounded};
-use jetty_platform::{
+use witty_platform::{
     SeqListener, SeqStream, own_euid, recv_with_fds, send_with_fds, wait_readable,
 };
-use jetty_protocol::keeper::{
+use witty_protocol::keeper::{
     FromKeeper, KEEPER_MAX_FDS, KEEPER_MAX_PACKET, KEEPER_PROTO, Role, ToKeeper, decode, encode,
     negotiate,
 };
@@ -151,14 +151,14 @@ fn start_connection(
     let (flushed_tx, flushed_rx) = bounded(0);
     let writes = Arc::clone(&stream);
     thread::Builder::new()
-        .name(format!("jetty-keeper-write-{conn}"))
+        .name(format!("witty-keeper-write-{conn}"))
         .spawn(move || write_loop(&writes, &out_rx, flushed_tx))?;
     let link = Link {
         out: out_tx,
         flushed: flushed_rx,
     };
     thread::Builder::new()
-        .name(format!("jetty-keeper-read-{conn}"))
+        .name(format!("witty-keeper-read-{conn}"))
         .spawn(move || read_loop(conn, &stream, pid, link, &events))?;
     Ok(())
 }

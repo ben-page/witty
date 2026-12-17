@@ -32,14 +32,14 @@ fn on_signal(seen_before: bool, sig: Sig) -> SigAction {
     }
 }
 
-/// Starts the `jetty-signals` thread: the first SIGINT, SIGTERM or SIGHUP
+/// Starts the `witty-signals` thread: the first SIGINT, SIGTERM or SIGHUP
 /// does a non-blocking send on `shutdown`; later ones follow [`on_signal`].
 pub(crate) fn spawn_signal_thread(shutdown: crossbeam_channel::Sender<()>) -> anyhow::Result<()> {
     use signal_hook::consts::{SIGHUP, SIGINT, SIGTERM};
     let mut signals = signal_hook::iterator::Signals::new([SIGINT, SIGTERM, SIGHUP])
         .context("register signal handlers")?;
     std::thread::Builder::new()
-        .name("jetty-signals".into())
+        .name("witty-signals".into())
         .spawn(move || {
             let mut seen = false;
             for raw in signals.forever() {

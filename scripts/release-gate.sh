@@ -2,8 +2,8 @@
 # Release gate: runs the three windowed gates in one sitting, then prints and saves a pass/fail summary.
 #   1. scripts/bench-idle-mem.sh   idle CPU and memory
 #   2. scripts/bench-slice.sh      scroll/cat throughput against Alacritty (its defaults)
-#   3. scripts/perf-latency.sh     keystroke latency against Alacritty, LATENCY_TARGET=jetty
-# After them (they are not disturbed, and it is no measurement) it runs jetty-dbus's real-daemon test suite, the
+#   3. scripts/perf-latency.sh     keystroke latency against Alacritty, LATENCY_TARGET=witty
+# After them (they are not disturbed, and it is no measurement) it runs witty-dbus's real-daemon test suite, the
 #   `#[ignore]`d tests against a private dbus-daemon, through scripts/check-ignored.sh dbus (the one definition of that
 #   command); it is skipped, with a line saying so, when dbus-daemon is not on PATH.
 # Usage: REFRESH_HZ=<your monitor's Hz> scripts/release-gate.sh     (from a clean checkout; takes about 25 minutes)
@@ -51,13 +51,13 @@
 #                           the whole run, from before the first gate to every exit, to stop the screen locking
 #                           (default: `kde-inhibit --power --screenSaver`, else `systemd-inhibit --what=idle:sleep
 #                           ...`, else none with a warning; scripts/inhibitor.sh); `none` disables it
-#   The variables the binaries read that change a run (BINARY_ENV in the block: JETTY_LOG, WGPU_POWER_PREF, ...) are
+#   The variables the binaries read that change a run (BINARY_ENV in the block: WITTY_LOG, WGPU_POWER_PREF, ...) are
 #   recorded the same way, as `binary env: NAME=value` lines and `binary env: <names>` (or `none`) on the first line.
-#   The session's and the handoff variables (BINARY_ENV_UNRECORDED: HOME, JETTY_TERMINAL_ID, ...) are not.
+#   The session's and the handoff variables (BINARY_ENV_UNRECORDED: HOME, WITTY_TERMINAL_ID, ...) are not.
 # Needs a graphical Wayland session and /dev/uinput access. While it runs it opens terminal windows and types
 # into them, so do not touch the keyboard or mouse until it finishes. It holds a screen-lock inhibitor (above); with
 # none available, turn off automatic screen locking first. The first latency run opens a screen-share dialog: approve
-# it beforehand with a separate `LATENCY_TARGET=jetty REFRESH_HZ=<Hz> scripts/perf-latency.sh` run (the choice is
+# it beforehand with a separate `LATENCY_TARGET=witty REFRESH_HZ=<Hz> scripts/perf-latency.sh` run (the choice is
 # saved), so it does not appear mid-run.
 # To abort: press Ctrl-C in the terminal running this script (exit 130); the folder and the summary are kept. HUP (129)
 # and TERM (143) stop it the same way. A signal to the process group (Ctrl-C, a closed terminal, `kill -- -PGID`)
@@ -83,7 +83,7 @@ INTERNAL=(
   'BENCH_NO_OUT|set by the gate for its own sourcing of bench-common.sh; the gate unsets a caller'"'"'s'
   'BENCH_BUS|set by bench-common.sh'"'"'s private_bus_start in the idle gate'"'"'s own shell; sourcing bench-common.sh clears a caller'"'"'s'
   'OUT|set by the gate for the slice gate (the run folder); a caller'"'"'s value is overridden'
-  'LATENCY_TARGET|set by the gate to jetty for the latency gate; a caller'"'"'s value is overridden'
+  'LATENCY_TARGET|set by the gate to witty for the latency gate; a caller'"'"'s value is overridden'
   'WAYLAND_DISPLAY|the graphical session: the compositor the windows reach; not chosen per run'
   'XDG_RUNTIME_DIR|the session'"'"'s: where the compositor'"'"'s socket is; the gate scripts give the binaries their own (bench-common.sh'"'"'s JENV)'
   'XDG_SESSION_ID|the graphical session: whose screen lock is checked; not chosen per run'
@@ -93,11 +93,11 @@ INTERNAL=(
 # Every variable the binaries under apps/ read that changes what they do in a run: each one set (the empty string
 # too) is written to env.txt and named on the summary's first line. scripts/tests/repo.test.sh fails on a read it sees
 # in neither this list nor the next; the names read through a closure or inside a library are listed by hand.
-BINARY_ENV=(JETTY_LATENCY_TRACE JETTY_LOG JETTY_TAKEOVER_FAIL JETTY_TAKEOVER_HOLD JETTY_TAKEOVER_HOLD_BIND
-  JETTY_TAKEOVER_PROTO JETTY_TEST_PANIC_FILE WGPU_POWER_PREF)
-BINARY_ENV+=(JETTY_TEST_HOLD_START JETTY_TEST_KILL_AFTER_REGISTER)
+BINARY_ENV=(WITTY_LATENCY_TRACE WITTY_LOG WITTY_TAKEOVER_FAIL WITTY_TAKEOVER_HOLD WITTY_TAKEOVER_HOLD_BIND
+  WITTY_TAKEOVER_PROTO WITTY_TEST_PANIC_FILE WGPU_POWER_PREF)
+BINARY_ENV+=(WITTY_TEST_HOLD_START WITTY_TEST_KILL_AFTER_REGISTER)
 # Read inside libraries, so listed by hand: the variables that choose the GPU, its driver or wgpu's backend. WGPU_BACKEND
-# (egui-wgpu's default setup, which jetty-ui keeps); DRI_PRIME, MESA_LOADER_DRIVER_OVERRIDE and MESA_VK_DEVICE_SELECT
+# (egui-wgpu's default setup, which witty-ui keeps); DRI_PRIME, MESA_LOADER_DRIVER_OVERRIDE and MESA_VK_DEVICE_SELECT
 # (Mesa); VK_ICD_FILENAMES and VK_DRIVER_FILES (the Vulkan loader); __NV_PRIME_RENDER_OFFLOAD (NVIDIA's driver).
 BINARY_ENV+=(DRI_PRIME MESA_LOADER_DRIVER_OVERRIDE MESA_VK_DEVICE_SELECT VK_DRIVER_FILES VK_ICD_FILENAMES WGPU_BACKEND
   __NV_PRIME_RENDER_OFFLOAD)
@@ -106,7 +106,7 @@ BINARY_ENV+=(DRI_PRIME MESA_LOADER_DRIVER_OVERRIDE MESA_VK_DEVICE_SELECT VK_DRIV
 BINARY_ENV+=(WGPU_ALLOW_UNDERLYING_NONCOMPLIANT_ADAPTER WGPU_DEBUG WGPU_DISCARD_HAL_LABELS WGPU_GLES_MINOR_VERSION
   WGPU_GL_DEBUG_FNS WGPU_GPU_BASED_VALIDATION WGPU_STRICT_WEBGPU_COMPLIANCE WGPU_VALIDATION)
 # What the binaries read that is not recorded: the session's, the user's own setup, and the handoffs between
-# processes (a run started from a Jetty terminal carries Jetty's own; recording them would name them on every such run).
+# processes (a run started from a Witty terminal carries Witty's own; recording them would name them on every such run).
 # A name the gate scripts read too is also in INTERNAL, with the same reason (scripts/tests/repo.test.sh checks it).
 BINARY_ENV_UNRECORDED=(
   'HOME|the session'"'"'s; the gate scripts set the XDG folders derived from it (bench-common.sh'"'"'s JENV)'
@@ -121,17 +121,17 @@ BINARY_ENV_UNRECORDED=(
   'SSH_AUTH_SOCK|the session'"'"'s agent, passed on to the terminals (apps/client client_env)'
   'XDG_ACTIVATION_TOKEN|handoff from the launcher: the token that raises the new window, one per launch'
   'DESKTOP_STARTUP_ID|handoff from the launcher: the X11 startup id, one per launch'
-  'JETTY_TERMINAL_ID|handoff to the hook client: set in every shell Jetty starts, read only by `jetty-server hook`'
-  'JETTY_HOOK_SOCKET|handoff to the hook client: set in every shell Jetty starts, read only by `jetty-server hook`'
-  'JETTY_TRAY_LAUNCH_TOKEN|handoff to the tray helper: says which launch of the server it is, one per launch'
+  'WITTY_TERMINAL_ID|handoff to the hook client: set in every shell Witty starts, read only by `witty-server hook`'
+  'WITTY_HOOK_SOCKET|handoff to the hook client: set in every shell Witty starts, read only by `witty-server hook`'
+  'WITTY_TRAY_LAUNCH_TOKEN|handoff to the tray helper: says which launch of the server it is, one per launch'
   'SHELL|the user'"'"'s: the terminals'"'"' last fallback shell, after the setting and the passwd entry'
-  'ZDOTDIR|the user'"'"'s zsh setup, passed on to a zsh terminal (jetty-pty integration, through shells.rs)'
+  'ZDOTDIR|the user'"'"'s zsh setup, passed on to a zsh terminal (witty-pty integration, through shells.rs)'
   'VISUAL|the user'"'"'s editor, run only when a file is opened in it from a terminal'
   'EDITOR|the user'"'"'s editor, run only when a file is opened in it from a terminal'
-  'CLAUDE_CONFIG_DIR|the user'"'"'s Claude Code folder (else $HOME/.claude), where the agent hooks go (jetty-agents from_vars)'
-  'JETTY_PLATFORM_REDIRECT_CHILD|read only by jetty-platform'"'"'s own unit test (an inline test module, in unix/process.rs)'
-  'JETTY_PLATFORM_PARENT_DEATH_CHILD|read only by jetty-platform'"'"'s own unit test (an inline test module, in unix/parent_death.rs)'
-  'JETTY_TRAY|the gate scripts set it (jetty_server_start from BENCH_TRAY; the latency probe sets 0), so a caller'"'"'s value never reaches a measured binary'
+  'CLAUDE_CONFIG_DIR|the user'"'"'s Claude Code folder (else $HOME/.claude), where the agent hooks go (witty-agents from_vars)'
+  'WITTY_PLATFORM_REDIRECT_CHILD|read only by witty-platform'"'"'s own unit test (an inline test module, in unix/process.rs)'
+  'WITTY_PLATFORM_PARENT_DEATH_CHILD|read only by witty-platform'"'"'s own unit test (an inline test module, in unix/parent_death.rs)'
+  'WITTY_TRAY|the gate scripts set it (witty_server_start from BENCH_TRAY; the latency probe sets 0), so a caller'"'"'s value never reaches a measured binary'
 )
 # classification:end
 
@@ -291,7 +291,7 @@ passed() {
 have_result() {
   case "$1" in
     idle)    grep -Eq '^(PASS|FAIL) ' "$2" ;;
-    slice)   grep -Eq 'alacritty/jetty= *[0-9]' "$2" ;;
+    slice)   grep -Eq 'alacritty/witty= *[0-9]' "$2" ;;
     latency) grep -Eq '^gate: (PASS|FAIL)' "$2" ;;
   esac
 }
@@ -313,7 +313,7 @@ run_gate() {
   case "$gate" in
     idle)    bash "$script" 2>&1 | ( trap '' INT TERM HUP; exec tee "$out" >&2 ) ;;
     slice)   OUT="$RUN/slice" bash "$script" 2>&1 | ( trap '' INT TERM HUP; exec tee "$out" >&2 ) ;;
-    latency) LATENCY_TARGET=jetty bash "$script" 2>&1 | ( trap '' INT TERM HUP; exec tee "$out" >&2 ) ;;
+    latency) LATENCY_TARGET=witty bash "$script" 2>&1 | ( trap '' INT TERM HUP; exec tee "$out" >&2 ) ;;
   esac
   rc="${PIPESTATUS[0]}"; RC[$gate]=$rc
   case "$rc" in
@@ -354,8 +354,8 @@ headline() {
       lines="$(grep -Ec '^(PASS|FAIL) ' "$out")"
       echo "$(grep -Ec '^PASS ' "$out") of $lines checks pass" ;;
     slice)
-      grep 'alacritty/jetty=' "$out" | sed -E 's/^(.*[^ ]) +alacritty=.*alacritty\/jetty= *([0-9.]+).*/\2 \1/' \
-        | sort -g | head -1 | sed -E 's/^([0-9.]+) (.*)$/lowest alacritty\/jetty \1 (\2)/' ;;
+      grep 'alacritty/witty=' "$out" | sed -E 's/^(.*[^ ]) +alacritty=.*alacritty\/witty= *([0-9.]+).*/\2 \1/' \
+        | sort -g | head -1 | sed -E 's/^([0-9.]+) (.*)$/lowest alacritty\/witty \1 (\2)/' ;;
     latency)
       sed -nE 's/^gate medians[^:]*: A ([0-9.]+) ms, B ([0-9.]+) ms; Δp50 = ([+-]?[0-9.]+) ms.*/A \1 ms, B \2 ms, Δp50 \3 ms/p' "$out" \
         | head -1 | grep . || echo "gate line only; see latency.txt" ;;

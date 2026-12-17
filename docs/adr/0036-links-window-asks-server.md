@@ -5,7 +5,7 @@
 - Deciders: owner, Claude session
 
 ## Context
-Terminal output is full of URLs, file paths with `:line` suffixes, and OSC 8 links that programs send. Jetty should
+Terminal output is full of URLs, file paths with `:line` suffixes, and OSC 8 links that programs send. Witty should
 underline a link under a resting pointer, arm it with Ctrl, and open it on Ctrl+click: URLs in the browser, text files
 in the editor at the line, media in the desktop's app, folders in the file manager. Design:
 `docs/superpowers/specs/2026-12-09-links-and-previews-design.md` (§1 to §6; retired, its last version at 7da71101,
@@ -25,11 +25,11 @@ The forces:
 - **The owner's rules for links** (the design's anti-goals, binding on every later change):
   - nothing from output is ever executed: no text from output goes into a shell command line, and scripts,
     executables and `.desktop` files never reach the desktop opener; only `http`, `https` and `file` links open;
-  - no wrong file opens silently: where Jetty can't know which machine or folder a path belongs to, the path is not
+  - no wrong file opens silently: where Witty can't know which machine or folder a path belongs to, the path is not
     a link, and the pill always shows the full resolved path;
   - no link text may disguise its target: what opens is shown first, in the pill;
   - no cost when nobody points at text: nothing is added to the frame stream, and no request is sent while the
-    pointer is still or off the terminal; Jetty looks for a link only under the pointer, never across the screen
+    pointer is still or off the terminal; Witty looks for a link only under the pointer, never across the screen
     (quick-select hints, #65, is the keyboard way to see every match);
   - nothing blocks the render loop, the router or a PTY read loop;
   - no pop-up on plain hover: it only underlines; the pill and the hand need Ctrl.
@@ -37,7 +37,7 @@ The forces:
   link, the window sends one `LinkAt` (terminal, request id, position); the server answers with exactly one `Link`
   carrying the same id: nothing, or the link's cell ranges and its target. One request is in flight per window; a
   newer one supersedes it; a stale answer is dropped. Nothing is sent while the pointer is still, off the grid, or
-  dragging. The server answers from the cell's OSC 8 link first, else runs the pure detector (`jetty-core`) on at
+  dragging. The server answers from the cell's OSC 8 link first, else runs the pure detector (`witty-core`) on at
   most 16 rows or 4 KiB of the logical line around the pointer; a detected token that runs to an end where that
   window cut the line, or one whose line's first rows have left the scrollback, is not a link, since its cut part
   could name another target. `PROTO_VERSION` is 22; the pair is appended.
@@ -51,12 +51,12 @@ The forces:
   4096 bytes makes the folder unknown.
 - **Paths from another machine or a container are not links.** The PTY reader checks the foreground process
   group before each batch of output. The reader and the link query share the program and subcommand list in
-  `jetty-core/src/elsewhere.rs`. It includes `ssh`, `sftp`, `mosh` and commands such as `docker exec` or
+  `witty-core/src/elsewhere.rs`. It includes `ssh`, `sftp`, `mosh` and commands such as `docker exec` or
   `kubectl exec`. Commands on local files such as `docker build` and `kubectl apply` keep their paths.
   The reader checks again during a pause to catch short jobs. It keeps a remote verdict through the first batch
   after a change of job, since the PTY may still hold the last writes. That can include the next local prompt.
   Each row printed on during those batches keeps the flag through scrolling, reflow and a server upgrade.
-  Erasing the whole row clears the flag. Jetty flags `ssh`'s own messages too because they share the same stream.
+  Erasing the whole row clears the flag. Witty flags `ssh`'s own messages too because they share the same stream.
   The query refuses plain-text paths and local or empty-host `file://` URLs if any row of the run under the pointer
   is flagged, a remote program is in front, or the nearest mark or latest OSC 7 names another host. The window reuses a
   hover target across all returned runs. Within the 64-run limit, omit other runs of the same file link
@@ -64,7 +64,7 @@ The forces:
   The reader can miss jobs that finish between checks, background jobs and programs hidden behind another
   group leader, including `ssh` inside `tmux`, under a script or later in a pipeline.
 - **File checks and opens run on the window's link worker, each on a thread of its own.** A hover's check is the job of
-  the worker's `jetty-links` thread: it `stat`s and sniffs a file target before the underline shows (cached 2 s; only an
+  the worker's `witty-links` thread: it `stat`s and sniffs a file target before the underline shows (cached 2 s; only an
   existing regular file or folder is a link; a FIFO or device is never opened for reading). The reads themselves run on
   a pool of at most four threads beside it, each waited for up to 1 s (and as long again for the mount table after a
   timeout), so a file on a hung mount holds the hovers behind it once. The check resolves the path's symlinks one step
@@ -73,13 +73,13 @@ The forces:
   answer is cached, and shown if the pointer still waits for that file; a hover goes by its last answer while its path
   cools down (up to five minutes), so a file on a slow disk stays a link. A desktop refusal kept with that answer is
   left to the click's own check, since a slow disk can cause it. With all four threads stuck no file is a link until one
-  returns. An open runs on the worker's `jetty-open` thread, which checks the file again before opening, so an open
+  returns. An open runs on the worker's `witty-open` thread, which checks the file again before opening, so an open
   never waits behind a hover's check stuck on a hung mount; an open whose own file is on a hung mount still holds the
   opens after it. The worker runs `xdg-mime` with a 2 s deadline and makes every spawn. A helper past its deadline is
   killed with its process group and reaped on a thread of its own, as one stuck on a hung mount outlives the kill; its
   output is read with the same deadline, so a child it left holding the pipe can't stall the worker. The render loop
   only sends jobs and reads replies.
-- **What opens is decided by `plan_open` in `jetty-platform`:** `[links] editor` (`auto` or a template); `auto` tries
+- **What opens is decided by `plan_open` in `witty-platform`:** `[links] editor` (`auto` or a template); `auto` tries
   `$VISUAL`, `$EDITOR`, the desktop's text app when the editor table knows it, then the desktop opener. `$VISUAL` and
   `$EDITOR` come from the window's environment; when it has neither (a window started from the desktop, which never ran
   the shell's startup files), the worker asks the login shell once, interactive with no terminal and a 3 s deadline, and
@@ -89,7 +89,7 @@ The forces:
   wherever it stands in the template (`env sh -c …`), also behind the quoting of `env -S`, and whether its option starts
   with `-` or `+`. `{file}` may appear only as a word of its own: bare, `{file}:{line}:{col}`, `--option={file}` or
   `file://{file}`; a word that holds it inside other text (`nvim -c 'e {file}'`, `vim +e{file}`) is refused, since a
-  program could read the file's name as code. The config says which word and why. Jetty can't tell when a program runs
+  program could read the file's name as code. The config says which word and why. Witty can't tell when a program runs
   or evaluates an argument of its own (`watch`, `ssh`, `python -c {file}`), so a template for such a program is the
   user's to write safely. A template runs in a tab when the table knows its program as a terminal editor, or when
   `editor_in_tab` is set.
@@ -100,7 +100,7 @@ The forces:
   `xdg-mime`'s type has the sniffed kind's top type (`image/`, `audio/`, `video/`), isn't `image/svg+xml`, and the
   name isn't `.desktop`. An unknown type or default app (no `xdg-mime`, a failure, a timeout) refuses. Only `http`,
   `https` and `file` links open; editors still open scripts, as text.
-- **Ctrl+click is Jetty's only over an armed link.** Over one, neither the press nor the release reaches a program
+- **Ctrl+click is Witty's only over an armed link.** Over one, neither the press nor the release reaches a program
   with mouse reporting on; elsewhere the click is reported as before. Shift wins over Ctrl.
 
 ## Alternatives considered
@@ -129,7 +129,7 @@ The forces:
   `text/x-python` and `text/tcl` through to an interpreter on some desktops, and refused TOML and JSON files the
   desktop opens as text; comparing the type's default app with the text app's does neither.
 - **Setting `FORCE_HYPERLINK=1` for children.** Lost: children inherit it and write link escapes into pipes and
-  files. Programs get `TERM_PROGRAM=jetty` instead (ADR-0030).
+  files. Programs get `TERM_PROGRAM=witty` instead (ADR-0030).
 
 ## Consequences
 - Easier: quick-select hints (#65) can reuse the detector; previews (#155) reuse the worker, the file check and the
@@ -142,7 +142,7 @@ The forces:
 - Harder: without `xdg-mime`, media never opens from a link, and text opens only through an editor. Text files on
   FAT or NTFS mounts (every execute bit set) need an editor.
 - Must do: the follow-ups filed from the plans (#253 to #264, #410, #656, #657), Windows and macOS openers (#435), the
-  owner's hand check in a real window (#409), and the upstream request for tools to recognise `TERM_PROGRAM=jetty`
+  owner's hand check in a real window (#409), and the upstream request for tools to recognise `TERM_PROGRAM=witty`
   (#277).
 
 ## Revisions
@@ -157,7 +157,7 @@ The forces:
   Replaced, in Decision, the "File checks and opens" bullet's first two sentences:
   > File checks and opens run on one worker thread per window. The worker `stat`s and sniffs a file target before the underline shows (cached 2 s; only an existing regular file or folder is a link; a FIFO or device is never opened for reading), checks the file again before opening, runs `xdg-mime` with a 2 s deadline, and makes every spawn.
 
-  Why: an open waited behind a hover's file check stuck on a hung mount (#257); opens now run on `jetty-open`.
+  Why: an open waited behind a hover's file check stuck on a hung mount (#257); opens now run on `witty-open`.
   Replaced, in Consequences, the "Harder: one local round trip" item's last clause:
   > the window's link state must drop a hover when its rows are redrawn or scrolled.
 
@@ -178,11 +178,11 @@ The forces:
   (`env -S "s''h" -c {file}` ran its command string with GNU env 9.12). `+c` counts as `-c` does: bash and zsh run its
   command string (zsh also that of `+1c`). Only the letters and digits after the `+` count, and only in a word without a
   space, which those shells refuse; so `sh open.sh +{line}:{col} {file}` and
-  `vim '+set nu' '+call cursor({line},{col})' {file}` load (`nu` is a shell's name). Jetty builds no list of programs,
+  `vim '+set nu' '+call cursor({line},{col})' {file}` load (`nu` is a shell's name). Witty builds no list of programs,
   so `watch nvim {file}`, `ssh host nvim {file}`, `python -c {file}` and `env --split-string={file}` still load.
 - 2026-12-15 (#656): a hover's file reads run on a pool with a deadline.
   Replaced, in Decision, the "File checks and opens" bullet's sentence on the hover's check:
-  > A hover's check runs on the worker's `jetty-links` thread: it `stat`s and sniffs a file target before the underline shows (cached 2 s; only an existing regular file or folder is a link; a FIFO or device is never opened for reading).
+  > A hover's check runs on the worker's `witty-links` thread: it `stat`s and sniffs a file target before the underline shows (cached 2 s; only an existing regular file or folder is a link; a FIFO or device is never opened for reading).
 
   and its sentence on a helper's deadline:
   > A helper past its deadline is killed with its process group, and its output is read with the same deadline, so a child it left holding the pipe can't stall the worker.

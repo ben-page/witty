@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Tests for scripts/bench-common.sh's inputs: the pins, vte_edits, jetty_config and its quoting, and the scans of the windowed scripts (the Alacritty defaults and the command strings).
+# Tests for scripts/bench-common.sh's inputs: the pins, vte_edits, witty_config and its quoting, and the scans of the windowed scripts (the Alacritty defaults and the command strings).
 # Run: bash scripts/tests/bench-common-inputs.test.sh   (prints PASS/FAIL per test and `Passed: N, Failed: M`; exits non-zero on any failure)
 # Safety: see bench-common.fixture.sh.
 # shellcheck source=bench-common.fixture.sh
@@ -54,27 +54,27 @@ t_vte_edits_reports_what_it_cannot_read() {
   [ -z "$msg" ] && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "$msg"
 }
 
-# jetty_config writes the shell list the server runs. For a checkout path holding a quote, a backslash or a command
+# witty_config writes the shell list the server runs. For a checkout path holding a quote, a backslash or a command
 # substitution, the TOML must parse and its third item, run by sh, must enter that folder and run nothing else.
-t_jetty_config_runs_in_an_awkward_folder() {
+t_witty_config_runs_in_an_awkward_folder() {
   local d="$TMP/jc" f got ran msg="" cmd err rc
   local folders=("it's" 'a"b' 'a\b' 'a b' '$(touch pwned)' '50%')
-  mkdir -p "$d/jroot/cfg/jetty" "$TMP/out"; inside "$d/jroot/cfg/jetty"
+  mkdir -p "$d/jroot/cfg/witty" "$TMP/out"; inside "$d/jroot/cfg/witty"
   for f in "${folders[@]}"; do
     mkdir -p "$d/run/$f"; inside "$d/run/$f"
-    cmd="$(cd "$d/run" && BENCH_HEADLESS=1 OUT="$TMP/out" bash -c 'source "$1"; JROOT=$2; jetty_config "cd $(sh_quote "$3") && pwd"' _ \
-      "$HERE/scripts/bench-common.sh" "$d/jroot" "$d/run/$f" 2>&1)" || { msg+=" [$f: jetty_config: $(head -c 150 <<<"$cmd")]"; continue; }
+    cmd="$(cd "$d/run" && BENCH_HEADLESS=1 OUT="$TMP/out" bash -c 'source "$1"; JROOT=$2; witty_config "cd $(sh_quote "$3") && pwd"' _ \
+      "$HERE/scripts/bench-common.sh" "$d/jroot" "$d/run/$f" 2>&1)" || { msg+=" [$f: witty_config: $(head -c 150 <<<"$cmd")]"; continue; }
     got="$(python3 -I -c '
 import sys, tomllib
 with open(sys.argv[1], "rb") as fh:
     v = tomllib.load(fh)["shell"]
 assert v[:2] == ["sh", "-c"] and len(v) == 3, v
-sys.stdout.write(v[2])' "$d/jroot/cfg/jetty/config.toml" 2>&1)" || { msg+=" [$f: toml: $(head -c 150 <<<"$got")]"; continue; }
+sys.stdout.write(v[2])' "$d/jroot/cfg/witty/config.toml" 2>&1)" || { msg+=" [$f: toml: $(head -c 150 <<<"$got")]"; continue; }
     ran="$(cd "$d" && sh -c "$got" 2>&1)"
     [ "$ran" = "$d/run/$f" ] || msg+=" [$f: ran: $(head -c 150 <<<"$ran")]"
   done
   mkdir -p "$d/run/a"$'\n'"b"
-  err="$(BENCH_HEADLESS=1 OUT="$TMP/out" bash -c 'source "$1"; JROOT=$2; jetty_config "cd $(sh_quote "$3") && pwd"' _ \
+  err="$(BENCH_HEADLESS=1 OUT="$TMP/out" bash -c 'source "$1"; JROOT=$2; witty_config "cd $(sh_quote "$3") && pwd"' _ \
     "$HERE/scripts/bench-common.sh" "$d/jroot" "$d/run/a"$'\n'"b" 2>&1 >/dev/null)"; rc=$?
   [ $rc -eq 2 ] && [ -n "$err" ] || msg+=" [newline folder: rc=$rc err=$err]"
   if [ -e "$d/pwned" ] || [ -e "$d/run/pwned" ]; then msg+=" [pwned exists]"; fi
@@ -82,17 +82,17 @@ sys.stdout.write(v[2])' "$d/jroot/cfg/jetty/config.toml" 2>&1)" || { msg+=" [$f:
 }
 
 # TOML rejects a raw control character in a basic string, and the server would then keep its defaults and run the login
-# shell: jetty_config refuses such a command (stderr, status 2) and leaves the config as it was.
-t_jetty_config_refuses_a_control_character() {
+# shell: witty_config refuses such a command (stderr, status 2) and leaves the config as it was.
+t_witty_config_refuses_a_control_character() {
   local d="$TMP/jcc" msg="" rc err c
-  mkdir -p "$d/jroot/cfg/jetty" "$TMP/out"; inside "$d/jroot/cfg/jetty"
-  printf 'old\n' >"$d/jroot/cfg/jetty/config.toml"
+  mkdir -p "$d/jroot/cfg/witty" "$TMP/out"; inside "$d/jroot/cfg/witty"
+  printf 'old\n' >"$d/jroot/cfg/witty/config.toml"
   for c in $'a\nb' $'a\rb' $'a\001b' $'a\177b'; do
-    err="$(BENCH_HEADLESS=1 OUT="$TMP/out" bash -c 'source "$1"; JROOT=$2; jetty_config "$3"' _ "$HERE/scripts/bench-common.sh" "$d/jroot" "$c" 2>&1 >/dev/null)"; rc=$?
+    err="$(BENCH_HEADLESS=1 OUT="$TMP/out" bash -c 'source "$1"; JROOT=$2; witty_config "$3"' _ "$HERE/scripts/bench-common.sh" "$d/jroot" "$c" 2>&1 >/dev/null)"; rc=$?
     [ $rc -eq 2 ] && [ -n "$err" ] || msg+=" [$(printf %q "$c"): rc=$rc err=$err]"
   done
-  [ "$(cat "$d/jroot/cfg/jetty/config.toml")" = old ] || msg+=" [config was overwritten]"
-  err="$(BENCH_HEADLESS=1 OUT="$TMP/out" bash -c 'source "$1"; JROOT=$2; jetty_config "$3"' _ "$HERE/scripts/bench-common.sh" "$d/jroot" $'a\tb' 2>&1)" \
+  [ "$(cat "$d/jroot/cfg/witty/config.toml")" = old ] || msg+=" [config was overwritten]"
+  err="$(BENCH_HEADLESS=1 OUT="$TMP/out" bash -c 'source "$1"; JROOT=$2; witty_config "$3"' _ "$HERE/scripts/bench-common.sh" "$d/jroot" $'a\tb' 2>&1)" \
     || msg+=" [a tab was refused: $err]"
   [ -z "$msg" ] && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "$msg"
 }
@@ -136,22 +136,22 @@ t_the_reference_alacritty_runs_on_its_defaults() {
 }
 
 # A path that goes into a shell string goes through sh_quote or sh_words. The windowed scripts open windows and cannot
-# run here, so this reads them. It scans every line that builds or hands over a command string (a jetty_config,
+# run here, so this reads them. It scans every line that builds or hands over a command string (a witty_config,
 # hyperfine or `sh -c` line, and the assignments to work, a, IN_ROOT and JENV_STR), continuations joined. It removes
 # each `$(sh_quote "…")` / `$(sh_words …)` segment whose arguments are quoted or literal, and fails closed: every
-# `$VAR` left must be on the allowlist below. Limit: `$(sh_quote "$JETTY $JETTY_GRID")` (two words as one) passes.
+# `$VAR` left must be on the allowlist below. Limit: `$(sh_quote "$WITTY $WITTY_GRID")` (two words as one) passes.
 t_command_strings_quote_every_path() {
   local f lines msg="" n=0 line rest prev v seen
   # Names that are not paths, each with its reason.
-  local allow=' $ a work IN_ROOT JENV_STR JETTY_GRID MAX_SECS round '
+  local allow=' $ a work IN_ROOT JENV_STR WITTY_GRID MAX_SECS round '
   # $: a pid. a, work, IN_ROOT, JENV_STR: strings built from sh_quote/sh_words earlier (their own lines are scanned).
-  # JETTY_GRID: two fixed words (--grid COLSxROWS). MAX_SECS: a number. round: a loop counter.
+  # WITTY_GRID: two fixed words (--grid COLSxROWS). MAX_SECS: a number. round: a loop counter.
   lines="$(for f in bench-slice profile-windowed bench-idle-mem bench-common; do
     awk -v f="$f.sh" '
       { if (buf == "") start = NR; buf = buf $0
         if ($0 ~ /\\$/) { sub(/\\$/, " ", buf); next }
         print f ":" start ":" buf; buf = "" }' "$HERE/scripts/$f.sh"
-  done | grep -E 'jetty_config "|^[^:]*:[0-9]+:[[:space:]]*hf |sh -c "|sh -c \$\(sh_quote|spike_server_start|^[^:]*:[0-9]+:[[:space:]]*(work|a|IN_ROOT|JENV_STR)=' \
+  done | grep -E 'witty_config "|^[^:]*:[0-9]+:[[:space:]]*hf |sh -c "|sh -c \$\(sh_quote|spike_server_start|^[^:]*:[0-9]+:[[:space:]]*(work|a|IN_ROOT|JENV_STR)=' \
     | grep -vE '^[^:]*:[0-9]+:[[:space:]]*#' || true)"
   while IFS= read -r line; do
     [ -n "$line" ] || continue

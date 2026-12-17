@@ -14,28 +14,28 @@ cargo clippy --locked --workspace --all-targets -- -D warnings
 while read -r _ pkg; do
   cargo clippy --locked -p "$pkg" -- -D warnings
 done < <(apps)
-# Only the server links the PTY library (`jetty-platform` feature `pty`); a workspace build cannot show it.
+# Only the server links the PTY library (`witty-platform` feature `pty`); a workspace build cannot show it.
 linked=0
 while read -r name pkg; do
   [ "$name" = server ] && continue
   tree="$(cargo tree --locked -p "$pkg" -e normal)"
   if grep -q 'portable-pty' <<<"$tree"; then
-    echo "check: $pkg links portable-pty; only the server may (jetty-platform feature pty)" >&2
+    echo "check: $pkg links portable-pty; only the server may (witty-platform feature pty)" >&2
     linked=1
   fi
 done < <(apps)
 [ "$linked" -eq 0 ] || exit 1
 # Windows and macOS builds of the crates that build there (ADR-0038), linted with warnings denied: OS code stays in
-# `jetty-platform`'s `src/unix/` and its desktop modules, so an OS-only call in a shared file fails here, not at the
+# `witty-platform`'s `src/unix/` and its desktop modules, so an OS-only call in a shared file fails here, not at the
 # start of a port. macOS adds the crates whose Unix calls it has; the rest need Linux-only names (`ProcFs`,
 # `ProcessHandle`, the pty waker's eventfd). Off Linux the latency probe builds only its stub; listing it keeps the stub
 # and its `cfg`-gated dependency table compiling.
-portable=(-p jetty-platform -p jetty-core -p jetty-protocol -p jetty-vt -p jetty-term -p jetty-dbus
-  -p jetty-latency-probe)
-cargo clippy --locked --target x86_64-pc-windows-gnu "${portable[@]}" --features jetty-platform/window-session \
+portable=(-p witty-platform -p witty-core -p witty-protocol -p witty-vt -p witty-term -p witty-dbus
+  -p witty-latency-probe)
+cargo clippy --locked --target x86_64-pc-windows-gnu "${portable[@]}" --features witty-platform/window-session \
   -- -D warnings
-cargo clippy --locked --target aarch64-apple-darwin "${portable[@]}" -p jetty-config -p jetty-persist -p jetty-preview \
-  -p jetty-render -p jetty-tray --features jetty-platform/window-session -- -D warnings
+cargo clippy --locked --target aarch64-apple-darwin "${portable[@]}" -p witty-config -p witty-persist -p witty-preview \
+  -p witty-render -p witty-tray --features witty-platform/window-session -- -D warnings
 # The public docs, as a reader sees them (no `--document-private-items`: only that build lacks the private-link lint).
 RUSTDOCFLAGS="-D warnings" cargo doc --locked --workspace --no-deps
 # Each library crate alone, with only the features it and its dependencies turn on: features unify across the

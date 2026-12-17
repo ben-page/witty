@@ -1,12 +1,12 @@
-# Jetty VT engine: inventory and tiers
+# Witty VT engine: inventory and tiers
 
-Status: tiers approved by the owner; as of 2026-12-07, written while Jetty ran on rio-vt. "Design" below is the retired jetty-vt design (`git show 68540ac:docs/superpowers/specs/2026-12-07-jetty-vt-engine-design.md`); its live rules are in `jetty-vt.md`.
+Status: tiers approved by the owner; as of 2026-12-07, written while Witty ran on rio-vt. "Design" below is the retired witty-vt design (`git show 68540ac:docs/superpowers/specs/2026-12-07-witty-vt-engine-design.md`); its live rules are in `witty-vt.md`.
 
-This is the checklist for Jetty's own VT engine: every control, sequence, mode, reply and engine behavior a terminal
-may be asked for, with the version of Jetty that needs it.
+This is the checklist for Witty's own VT engine: every control, sequence, mode, reply and engine behavior a terminal
+may be asked for, with the version of Witty that needs it.
 
 Three sources were read so that nothing is forgotten:
-- **rio-vt 0.5.32**, the engine Jetty runs on today (ADR-0018), read from source.
+- **rio-vt 0.5.32**, the engine Witty runs on today (ADR-0018), read from source.
 - **alacritty_terminal 0.26** with its parser **vte 0.15**, the engine before it, read from source and partly probed.
 - **xterm's control-sequence reference** (ctlseqs, patch #413), plus the primary pages of the kitty, contour, iTerm2,
   VS Code, ConEmu and OSC 8 extensions, for what neither engine has.
@@ -24,12 +24,12 @@ one other independent terminal (tmux, kitty or Ghostty), as ADR-0018 requires.
   - **N:** absent.
 - **xterm common?:** whether real programs emit it, as judged in the xterm catalog: yes, rare, obsolete, or `—` for
   an engine behavior that is not one sequence.
-- **Tier:** when Jetty needs it.
-  - **v1:** real programs rely on it, or either engine does it to the grid, the modes or the replies (Jetty passes all
+- **Tier:** when Witty needs it.
+  - **v1:** real programs rely on it, or either engine does it to the grid, the modes or the replies (Witty passes all
     of that through today, so dropping it is a regression), or a v1 feature needs it. Every shared bug is fixed in v1.
   - **v2:** needed by a v2 feature (clickable links and paths), or clearly useful soon after v1.
   - **v3:** images (#56), rare but real items, and other v3 needs. The owner wants all of them, in this order.
-  - **won't:** obsolete hardware features, Rio-app-only features, and features Jetty does in the client instead.
+  - **won't:** obsolete hardware features, Rio-app-only features, and features Witty does in the client instead.
   "Consume" means the parser must swallow the sequence to its end with no effect.
 
 ## Counts
@@ -56,49 +56,49 @@ These tiers were judgment calls. The owner approved all of them on 2026-12-07; "
 
 1. **DECSTR (`CSI ! p`): v1.** xterm's terminfo sends it from `rs2`, so `reset` and `tput reset` use it. The plan
    had it in v2.
-2. **XTVERSION and XTGETTCAP: v2, as planned.** neovim, tmux and notcurses probe both. Until v2 Jetty sends no reply,
+2. **XTVERSION and XTGETTCAP: v2, as planned.** neovim, tmux and notcurses probe both. Until v2 Witty sends no reply,
    as it does today.
 3. **Styled underlines (`SGR 4:x`) and underline color (`SGR 58`/`59`): the engine stores them in v1.** Both engines
    store them, and neovim emits them. The wire format and renderer carry them in v2.
 4. **Grapheme clustering (mode 2027): v2.** rio-vt honors it today when a program sets it, so the switch drops it.
-   Jetty starts with it off (ADR-0018), so few programs see a difference.
+   Witty starts with it off (ADR-0018), so few programs see a difference.
 5. **Legacy alternate screens (modes 47, 1047, 1048): v1.** They're cheap, older terminfo entries use them, and neither
    engine has them.
 6. **OSC 9;4 progress: v1.** Agent CLIs emit it, and the status engine can use it.
 7. **The DA1 answer: `CSI ? 62 ; 22 c` (VT220 with ANSI color).** Codes are added as features land (4 for sixel, with
-   images). Jetty sends `CSI ? 6 c` today. rio-vt claims sixel and selective erase, which Jetty lacks.
+   images). Witty sends `CSI ? 6 c` today. rio-vt claims sixel and selective erase, which Witty lacks.
 8. **ED 2 keeps pushing the screen into scrollback**, as both engines do; xterm discards it. Users expect `clear` not
    to lose history.
 9. **A scroll region pushes lines into scrollback only when it covers the whole screen.** Both engines push whenever
    the top margin is row 0, which leaves the rows below a bottom margin with the wrong line numbers (#41).
 10. **Window operations (`CSI 1`-`10 t`, `CSI 24+ t`, `CSI 8 ; h ; w t`): won't; parse and ignore** (owner,
-    2026-12-07). Programs don't move or resize Jetty's windows. Title reports (`CSI 20 t`, `CSI 21 t`): won't, because they enable title echo-back attacks.
+    2026-12-07). Programs don't move or resize Witty's windows. Title reports (`CSI 20 t`, `CSI 21 t`): won't, because they enable title echo-back attacks.
 11. **Screen reverse video (mode 5): v2.** The terminfo `flash` capability (a visual bell) uses it.
 12. **Protected cells (DECSCA, SPA/EPA, DECSED/DECSEL): v3.** Rare. A cell needs one flag bit for it, so the cell
     format should reserve one.
 13. **OSC 1 (icon name): v1.** The engine stores it apart from the window title and honors `CSI 22 ; 1 t` /
     `CSI 23 ; 1 t`. The UI shows only the window title.
 14. **Pixel-size reports (`CSI 14 t`, `CSI 16 t`): v3, with images.** Some TUIs ask for them. They need the cell
-    size from the client, and today rio-vt answers 0x0 and Jetty drops the reply.
+    size from the client, and today rio-vt answers 0x0 and Witty drops the reply.
 15. **The width table: Unicode's East Asian Width with emoji presentation as wide, the same as the `unicode-width`
     crate.** Readline and most TUIs assume it (ADR-0018 decision 2). The table's Unicode version gets pinned and is
     changed only on purpose.
 
-## Jetty workarounds that move into the engine
+## Witty workarounds that move into the engine
 
-Each is code in `crates/jetty-term` today that patches over the engine. With Jetty's own engine, the engine provides
+Each is code in `crates/witty-term` today that patches over the engine. With Witty's own engine, the engine provides
 the API instead and the workaround is deleted.
 
 1. **A second byte scan for OSC** (`osc.rs`, `notify.rs`, `program_status.rs`). The engine parses every OSC once and
-   returns typed events: cwd (OSC 7), shell marks (OSC 133/633 with every option, including `jetty=` and
-   `cmdline_url`), program status (OSC 7501), notifications (OSC 9, 99, 777) and progress (OSC 9;4). Jetty keeps only
+   returns typed events: cwd (OSC 7), shell marks (OSC 133/633 with every option, including `witty=` and
+   `cmdline_url`), program status (OSC 7501), notifications (OSC 9, 99, 777) and progress (OSC 9;4). Witty keeps only
    its own policy: checking the nonce, and the limits on status reports.
 2. **Replies out of order.** `TermState::feed` splits a feed at each OSC 7501 query so that its reply goes out before a
    later DA reply. The engine emits every reply in the byte order of the queries.
 3. **Absolute line numbers rebuilt from an eviction count** (`lines.rs`), with the gap in #41. The engine gives every
    line a stable number, and reports when numbering restarts (alternate screen, column reflow, discarded rows).
 4. **Filtering and rewriting replies** (`term.rs`: `reply_alacritty_sent`, `DA1_REPLY`). The engine is configured with
-   Jetty's identity (DA1 codes, DA2 and XTVERSION text) and with which reply kinds are on.
+   Witty's identity (DA1 codes, DA2 and XTVERSION text) and with which reply kinds are on.
 5. **Damage gaps** (`term.rs`). `take_damage` adds the cursor row by hand, because a change to the cursor or a mode
    damages no cell. `resize` re-arms a pending synchronized update that rio-vt ends. The engine reports cursor and
    mode changes, and keeps a pending synchronized update across a resize.
@@ -225,7 +225,7 @@ intermediates, and drop a sequence that overflows (engine behaviors table).
 | `CSI Ps X` | ECH erase characters | Y | P | yes | v1 | ala leaves an orphan half of a wide pair. |
 | `CSI Ps b` | REP repeat | Y | Y | yes | v1 | Both remember the last printed char across controls and sequences; xterm forgets it. Check xterm and cap the count. |
 | `CSI c` · `CSI 0 c` | DA1 | Y | Y | yes | v1 | The answer is decision 7. |
-| `CSI > c` · `CSI > 0 c` | DA2 | Y | Y | yes | v1 | Reply carries Jetty's version. |
+| `CSI > c` · `CSI > 0 c` | DA2 | Y | Y | yes | v1 | Reply carries Witty's version. |
 | `CSI = c` | DA3 | N | N | rare | v3 | |
 | `CSI 0 g` · `CSI 3 g` | TBC clear tab stops | Y | Y | yes | v1 | |
 | `CSI Pm h` · `CSI Pm l` | SM / RM | Y | Y | yes | v1 | Modes table. |
@@ -244,7 +244,7 @@ intermediates, and drop a sequence that overflows (engine behaviors table).
 | `CSI Ps $ p` · `CSI ? Ps $ p` | DECRQM | P | P | yes | v1 | rio reports 0 for modes 80, 1070, 8452 that it sets. ala reports 2026 as always reset. Neither reports 3/4 (permanent). |
 | `CSI ! p` | DECSTR soft reset | N | N | yes | v1 | Decision 1. |
 | `CSI Pl ; Pc " p` | DECSCL conformance level | N | N | rare | v3 | |
-| `CSI > q` · `CSI > 0 q` | XTVERSION | Y | N | yes | v2 | Decision 2. rio names Rio; Jetty drops it today. |
+| `CSI > q` · `CSI > 0 q` | XTVERSION | Y | N | yes | v2 | Decision 2. rio names Rio; Witty drops it today. |
 | `CSI 0`-`6 SP q` | DECSCUSR cursor style | Y | Y | yes | v1 | 0 restores the user's configured cursor (iTerm2's reading; xterm: blinking block). |
 | `CSI 7 SP q` | DECSCUSR xterm restore | N | N | rare | v3 | |
 | `CSI Ps " q` | DECSCA protection | N | N | rare | v3 | Decision 12. |
@@ -267,7 +267,7 @@ intermediates, and drop a sequence that overflows (engine behaviors table).
 | `CSI … $ x` · `$ z` · `$ {` · `$ r` · `$ t` · `$ v` · `* x` | DECFRA, DECERA, DECSERA, DECCARA, DECRARA, DECCRA, DECSACE | N | N | rare | v3 | Rectangle editing. kitty extends DECCARA to every SGR. |
 | `CSI Pi ; Pg ; Pt ; Pl ; Pb ; Pr * y` · `CSI Ps # y` | DECRQCRA / XTCHECKSUM | N | N | rare | v3 | Rectangle checksums. esctest uses them, so they help conformance testing. |
 | `CSI 1 $ w` · `CSI 2 $ w` | DECRQPSR: cursor and tab reports | N | N | rare | v3 | |
-| `CSI Ps $ \|` · `CSI Ps * \|` | DECSCPP / DECSNLS | N | N | rare | won't | Programs don't set Jetty's size. |
+| `CSI Ps $ \|` · `CSI Ps * \|` | DECSCPP / DECSNLS | N | N | rare | won't | Programs don't set Witty's size. |
 | `CSI Ps i` · `CSI ? Ps i` | MC media copy | N | N | obsolete | won't | |
 | `CSI Ps x` | DECREQTPARM | N | N | obsolete | won't | |
 | `CSI > Pm t` · `CSI > Pm T` | XTSMTITLE / XTRMTITLE | N | N | rare | v3 | Hex and UTF-8 title modes. |
@@ -335,10 +335,10 @@ intermediates, and drop a sequence that overflows (engine behaviors table).
 | `DECSET 3` | DECCOLM 132 columns | P | P | rare | v1 | Both reset margins, home and clear on set and reset, without changing width or requiring mode 40. Keep that, as both do. |
 | `DECSET 4` | DECSCLM smooth scroll | N | N | rare | won't | Accept, no effect. |
 | `DECSET 5` | DECSCNM reverse video | N | N | rare | v2 | Decision 11. |
-| `DECSET 6` | DECOM origin mode | P | P | rare | v1 | rio 0.5.32 never homes (rio#2151); the fork build Jetty uses homes on set and reset; ala homes on set only. VT100 User Guide: home on set and reset. |
+| `DECSET 6` | DECOM origin mode | P | P | rare | v1 | rio 0.5.32 never homes (rio#2151); the fork build Witty uses homes on set and reset; ala homes on set only. VT100 User Guide: home on set and reset. |
 | `DECSET 7` | DECAWM autowrap | Y | Y | yes | v1 | |
 | `DECSET 8` | DECARM autorepeat | N | N | obsolete | won't | |
-| `DECSET 9` | X10 mouse | Y | N | rare | v1 | Jetty leaves it unmapped today. |
+| `DECSET 9` | X10 mouse | Y | N | rare | v1 | Witty leaves it unmapped today. |
 | `DECSET 10` · `30` · `35` | rxvt toolbar, scrollbar, font shifting | N | N | obsolete | won't | |
 | `DECSET 12` | Cursor blink | Y | Y | yes | v1 | |
 | `DECSET 13` · `14` | Blink resources (read-only) | N | N | rare | v3 | |
@@ -360,7 +360,7 @@ intermediates, and drop a sequence that overflows (engine behaviors table).
 | `DECSET 1002` | Mouse: button motion | Y | Y | yes | v1 | |
 | `DECSET 1003` | Mouse: any motion | Y | Y | yes | v1 | |
 | `DECSET 1004` | Focus events | Y | Y | yes | v1 | |
-| `DECSET 1005` | Mouse: UTF-8 encoding | Y | Y | rare | v1 | Jetty's encoder ignores it today (workaround 6). |
+| `DECSET 1005` | Mouse: UTF-8 encoding | Y | Y | rare | v1 | Witty's encoder ignores it today (workaround 6). |
 | `DECSET 1006` | Mouse: SGR encoding | Y | Y | yes | v1 | |
 | `DECSET 1007` | Alternate scroll | Y | Y | rare | v1 | On by default in both. |
 | `DECSET 1010` · `1011` | Scroll to bottom on output / key | N | N | rare | won't | Client settings. |
@@ -381,7 +381,7 @@ intermediates, and drop a sequence that overflows (engine behaviors table).
 | `DECSET 2001`-`2003` · `2005` · `2006` | Readline mouse and paste modes | N | N | rare | won't | |
 | `DECSET 2004` | Bracketed paste | Y | Y | yes | v1 | |
 | `DECSET 2026` | Synchronized output | Y | P | yes | v1 | ala buffers bytes unparsed, and only the exact 8-byte reset ends it. rio keeps parsing and holds presentation. Engine behavior "Synchronized updates". |
-| `DECSET 2027` | Grapheme clustering | Y | N | rare | v2 | Decision 4. rio defaults it on; Jetty turns it off. |
+| `DECSET 2027` | Grapheme clustering | Y | N | rare | v2 | Decision 4. rio defaults it on; Witty turns it off. |
 | `DECSET 2028` | Line reflow | N | N | rare | v3 | |
 | `DECSET 2029` · `2030` | Passive mouse, selection reports | N | N | rare | v3 | |
 | `DECSET 2031` | Theme change notifications | N | N | yes | v2 | |
@@ -400,13 +400,13 @@ intermediates, and drop a sequence that overflows (engine behaviors table).
 | `OSC 0` · `OSC 2` | Set title | P | Y | yes | v1 | rio drops titles over 255 bytes or with invalid UTF-8 (#109). Engine: truncate, replace invalid bytes. Empty: reset to the default title. |
 | `OSC 1` | Set icon name | N | N | yes | v1 | Decision 13. |
 | `OSC 3` | Set X property | N | N | obsolete | won't | |
-| `OSC 4 ; c ; spec` | Set palette entry | Y | Y | yes | v2 | Jetty ignores palette changes today. Specs: `#rgb`…, `rgb:h/h/h`; X11 names: v3. |
+| `OSC 4 ; c ; spec` | Set palette entry | Y | Y | yes | v2 | Witty ignores palette changes today. Specs: `#rgb`…, `rgb:h/h/h`; X11 names: v3. |
 | `OSC 4 ; c ; ?` | Query palette entry | Y | Y | yes | v2 | Reply uses the query's terminator. |
 | `OSC 4 ; -1` · `-2` | iTerm2 fg/bg through OSC 4 | N | N | rare | v3 | |
 | `OSC 5` · `OSC 6` · `OSC 105` · `OSC 106` | Special colors | N | N | rare | v3 | iTerm2's tab-color OSC 6: won't. |
-| `OSC 7` | Working directory | P | N | yes | v1 | rio refuses remote hosts; Jetty passes the host on and the server takes only a local one. Typed event (workaround 1). |
-| `OSC 8` | Hyperlink | Y | Y | yes | v2 | #61. rio drops a payload over 2047 bytes. Constraint: no 16-bit cap. Implemented in jetty-vt (a URI or `id` over 4096 bytes is dropped); vt-diff can't compare links yet (#255). |
-| `OSC 9 ; text` | Notification | Y | N | yes | v1 | Jetty's scanner parses it today. |
+| `OSC 7` | Working directory | P | N | yes | v1 | rio refuses remote hosts; Witty passes the host on and the server takes only a local one. Typed event (workaround 1). |
+| `OSC 8` | Hyperlink | Y | Y | yes | v2 | #61. rio drops a payload over 2047 bytes. Constraint: no 16-bit cap. Implemented in witty-vt (a URI or `id` over 4096 bytes is dropped); vt-diff can't compare links yet (#255). |
+| `OSC 9 ; text` | Notification | Y | N | yes | v1 | Witty's scanner parses it today. |
 | `OSC 9 ; 4 ; st ; pr` | Progress | Y | N | yes | v1 | Decision 6. |
 | `OSC 9 ; 9 ; path` | ConEmu working directory | Y | N | rare | v3 | With the Windows port. |
 | `OSC 9 ; 3` · `OSC 9 ; 12` | ConEmu tab title, prompt start | N | N | rare | v3 | |
@@ -426,15 +426,15 @@ intermediates, and drop a sequence that overflows (engine behaviors table).
 | `OSC 60` · `61` · `62` | xterm allowed-feature queries (60 is also contour fonts) | N | N | rare | v3 | |
 | `OSC 66` | kitty text sizing | N | N | rare | v3 | |
 | `OSC 72` | kitty drag and drop | N | N | rare | v3 | |
-| `OSC 99` | kitty notifications | N | N | rare | v1 | Jetty's scanner parses it today. The `p=?` capability query: v2. |
+| `OSC 99` | kitty notifications | N | N | rare | v1 | Witty's scanner parses it today. The `p=?` capability query: v2. |
 | `OSC 104` · `110` · `111` · `112` | Reset palette entries, fg, bg, cursor color | Y | Y | yes | v2 | |
 | `OSC 113` · `114` · `117` · `119` | Reset pointer and highlight colors | N | N | rare | v3 | |
 | `OSC 115` · `116` · `118` | Reset Tektronix colors | N | N | obsolete | won't | |
-| `OSC 133 ; A` · `B` · `C` · `D` | Shell marks: prompt, input, output, done | P | N | yes | v1 | rio: row marks and a command timer, options ignored. Jetty needs every option (workaround 1). |
+| `OSC 133 ; A` · `B` · `C` · `D` | Shell marks: prompt, input, output, done | P | N | yes | v1 | rio: row marks and a command timer, options ignored. Witty needs every option (workaround 1). |
 | `OSC 133 ; N` · `P` | New command, prompt without a fresh line | Y | N | rare | v1 | |
 | `OSC 133 ; L` · `I` | Fresh line, (kitty) | I | N | rare | v3 | |
-| `OSC 133` options: `aid=`, `cl=`, `k=`, `special_key=`, `cmdline=`, `cmdline_url=`, `jetty=` | | I | N | yes | v1 | Jetty's scanner reads `jetty=` and `cmdline_url` today. |
-| `OSC 633 ; A` · `B` · `C` · `D` · `E` · `P` | VS Code shell marks, command line, properties | N | N | yes | v1 | Every mark is emitted as an event. The engine reads `JettyElsewhere=1` as the first field of `P` to flag the cursor's row during handoff. |
+| `OSC 133` options: `aid=`, `cl=`, `k=`, `special_key=`, `cmdline=`, `cmdline_url=`, `witty=` | | I | N | yes | v1 | Witty's scanner reads `witty=` and `cmdline_url` today. |
+| `OSC 633 ; A` · `B` · `C` · `D` · `E` · `P` | VS Code shell marks, command line, properties | N | N | yes | v1 | Every mark is emitted as an event. The engine reads `WittyElsewhere=1` as the first field of `P` to flag the cursor's row during handoff. |
 | `OSC 777 ; notify ; title ; body` | Notification | Y | N | yes | v1 | Other verbs: ignore. |
 | `OSC 1337 ; File=` · `MultipartFile=` · `FilePart=` · `FileEnd` | iTerm2 images and files | P | N | yes | v3 | Images. rio: inline images behind its `graphics` feature. |
 | `OSC 1337 ; SetMark` · `CurrentDir=` · `RemoteHost=` · `SetUserVar=` · `ShellIntegrationVersion=` · `ClearScrollback` · `CursorShape=` | iTerm2 shell integration | N | N | rare | v3 | |
@@ -442,8 +442,8 @@ intermediates, and drop a sequence that overflows (engine behaviors table).
 | `OSC 3008 ; start=` · `end=` | systemd context marks | N | N | rare | v3 | Structured "what is running" data. |
 | `OSC 5113` | kitty file transfer | N | N | rare | v3 | |
 | `OSC 5522` | kitty clipboard | N | N | rare | v3 | |
-| `OSC 7501 ; k=v:…` | Program status report | Y | N | rare | v1 | rio: off unless enabled. Jetty's scanner parses it today. Agent CLIs emit it. |
-| `OSC 7501 ; ?` | Program status query | Y | N | rare | v1 | Jetty answers it today; the reply goes out in byte order (workaround 2). |
+| `OSC 7501 ; k=v:…` | Program status report | Y | N | rare | v1 | rio: off unless enabled. Witty's scanner parses it today. Agent CLIs emit it. |
+| `OSC 7501 ; ?` | Program status query | Y | N | rare | v1 | Witty answers it today; the reply goes out in byte order (workaround 2). |
 | `OSC 21337` | iTerm2 session status | N | N | rare | v3 | |
 | `OSC 30001` · `OSC 30101` | kitty color push / pop | N | N | rare | v3 | |
 | `OSC 20` · `39` · `49` · `701`-`721` · `888` | rxvt-unicode and contour extensions | N | N | obsolete | won't | |
@@ -455,7 +455,7 @@ intermediates, and drop a sequence that overflows (engine behaviors table).
 
 | Key | Name | rio | ala | xterm common? | Tier | Notes |
 |---|---|---|---|---|---|---|
-| `DCS $ q` for `m`, `SP q`, `r`, `s`, `" q`, `" p`, `t`, `$ \|`, `* x`, `* \|`, `> Pm m`, `> Pm f`, `> Pm t` | DECRQSS | N | N | rare | v2 | Answer for settings Jetty has. Reply codes: xterm follows the hardware (`1` valid, `0` invalid). |
+| `DCS $ q` for `m`, `SP q`, `r`, `s`, `" q`, `" p`, `t`, `$ \|`, `* x`, `* \|`, `> Pm m`, `> Pm f`, `> Pm t` | DECRQSS | N | N | rare | v2 | Answer for settings Witty has. Reply codes: xterm follows the hardware (`1` valid, `0` invalid). |
 | `DCS $ q` for `$ }`, `$ ~`, `) {`, `, \|`, `, }` | DECRQSS of status-line and VT525 color settings | N | N | obsolete | won't | Reply "invalid". |
 | `DCS + q` | XTGETTCAP | Y | N | yes | v2 | Decision 2. rio answers 353 static names as Rio, size and colors not live. |
 | `DCS + p` | XTSETTCAP | N | N | rare | v3 | |
@@ -466,7 +466,7 @@ intermediates, and drop a sequence that overflows (engine behaviors table).
 | `DCS Pm p` | ReGIS | N | N | obsolete | won't | |
 | `DCS … {` | DECDLD soft fonts | N | N | rare | v3 | |
 | `DCS … \|` · `DCS … ! u` · `DCS … ! z` · `DCS … $ p` | DECUDK, DECAUPSS, DECDMAC, DECRSTS | N | N | obsolete | won't | |
-| `DCS tmux; …` · screen passthrough | Multiplexer passthrough | N | N | yes | won't | tmux unwraps it before Jetty sees it. Consume. |
+| `DCS tmux; …` · screen passthrough | Multiplexer passthrough | N | N | yes | won't | tmux unwraps it before Witty sees it. Consume. |
 | `DCS 1000 p` | tmux control mode | N | N | rare | v3 | |
 | `DCS @kitty-…` · `DCS ! g` | kitty remote control, contour image protocol | N | N | rare | won't | |
 | Unknown DCS | | I | I | yes | v1 | Consume to ST. |
@@ -482,7 +482,7 @@ intermediates, and drop a sequence that overflows (engine behaviors table).
 | Key | Name | rio | ala | xterm common? | Tier | Notes |
 |---|---|---|---|---|---|---|
 | DA1 reply `CSI ? 6x ; … c` | Primary device attributes | Y | Y | yes | v1 | rio: `?62;4;6;22;52c`; ala: `?6c`. Decision 7. |
-| DA2 reply `CSI > Pp ; Pv ; 0 c` | Secondary device attributes | Y | Y | yes | v1 | Version is Jetty's. |
+| DA2 reply `CSI > Pp ; Pv ; 0 c` | Secondary device attributes | Y | Y | yes | v1 | Version is Witty's. |
 | DA3 reply `DCS ! \| … ST` | Unit ID | N | N | rare | v3 | |
 | XTVERSION reply `DCS > \| text ST` | Name and version | Y | N | yes | v2 | Decision 2. |
 | `CSI 0 n` | Status OK | Y | Y | rare | v1 | |
@@ -491,7 +491,7 @@ intermediates, and drop a sequence that overflows (engine behaviors table).
 | `CSI ? 997 ; 1\|2 n` | Theme: dark / light | N | N | yes | v2 | Reply and unsolicited under 2031. |
 | `CSI ? Ps ; Pm $ y` · `CSI Ps ; Pm $ y` | DECRPM | P | P | yes | v1 | Report 3/4 for permanently set or reset modes, and the true state of every mode set. |
 | `CSI ? flags u` | kitty keyboard flags | Y | P | yes | v1 | #108. |
-| `ESC ] 7501 ; ? … ST` | Program status capabilities | Y | N | rare | v1 | Jetty's minimal reply today. |
+| `ESC ] 7501 ; ? … ST` | Program status capabilities | Y | N | rare | v1 | Witty's minimal reply today. |
 | `DCS 1 $ r … ST` · `DCS 0 $ r ST` | DECRQSS replies | N | N | rare | v2 | |
 | `DCS 1 + r … ST` · `DCS 0 + r … ST` | XTGETTCAP replies | Y | N | yes | v2 | |
 | `CSI > Pp ; Pv m` | XTQMODKEYS reply | N | N | rare | v2 | |
@@ -520,7 +520,7 @@ intermediates, and drop a sequence that overflows (engine behaviors table).
 |---|---|---|---|---|---|---|
 | `CSI 18 t` → `CSI 8 ; rows ; cols t` | Text area in cells | Y | Y | yes | v1 | |
 | `CSI 14 t` → `CSI 4 ; h ; w t` | Text area in pixels | Y | Y | yes | v3 | Decision 14. Both hand it to the host. |
-| `CSI 16 t` → `CSI 6 ; h ; w t` | Cell size in pixels | P | N | yes | v3 | Decision 14. rio prints `f32` values (`17.5`) and answers 0x0 in Jetty. |
+| `CSI 16 t` → `CSI 6 ; h ; w t` | Cell size in pixels | P | N | yes | v3 | Decision 14. rio prints `f32` values (`17.5`) and answers 0x0 in Witty. |
 | `CSI 14 ; 2 t` · `CSI 15 t` · `CSI 19 t` | Window pixels, screen pixels, screen cells | N | N | rare | v3 | |
 | `CSI 11 t` · `CSI 13 t` · `CSI 13 ; 2 t` | Window state and position reports | N | N | rare | won't | |
 | `CSI 20 t` · `CSI 21 t` | Icon label, title reports | N | N | rare | won't | Decision 10. |
@@ -538,7 +538,7 @@ paste text, focus changes and mouse events.
 | `CSI 200 ~ … CSI 201 ~` | Bracketed paste | I | I | yes | v1 | Neither engine wraps; the embedder does. Engine wraps. |
 | Paste sanitizing | Remove a pasted paste-end marker and unsafe controls | N | N | — | v1 | Stops pasted text from ending bracketed paste early and running as typed input. |
 | `CSI I` · `CSI O` | Focus in / out | I | I | yes | v1 | |
-| `CSI M Cb Cx Cy` | X10/normal mouse report (and 1005 UTF-8 coordinates) | I | I | yes | v1 | Jetty encodes X10 and SGR today; 1005 missing. |
+| `CSI M Cb Cx Cy` | X10/normal mouse report (and 1005 UTF-8 coordinates) | I | I | yes | v1 | Witty encodes X10 and SGR today; 1005 missing. |
 | `CSI < Pb ; Px ; Py M\|m` | SGR mouse report (1016: pixels) | I | I | yes | v1 | Pixel form v3. |
 | `CSI Pb ; Px ; Py M` | urxvt mouse report | N | N | rare | v3 | |
 | Cursor, function, editing and keypad keys; xterm modifier parameters | | I | I | yes | v1 | Engine, from DECCKM and DECKPAM. |
@@ -587,7 +587,7 @@ paste text, focus changes and mouse events.
 | Word and line boundaries | For double-click and keyboard selection | Y | Y | — | v1 | Design spec §7.2. Word characters are a setting. |
 | Regex search over scrollback | Both directions; matches across soft wraps | Y | Y | — | v1 | Design spec §7.2. Engine, with `regex-automata`; smart case is a parameter. |
 | Occupied line length | Last non-blank cell, full width if soft-wrapped | Y | Y | — | v1 | For copy and search. |
-| Selection model (kinds, rotation with scrolling) | | Y | Y | — | won't | Jetty selects in the client by absolute position. |
+| Selection model (kinds, rotation with scrolling) | | Y | Y | — | won't | Witty selects in the client by absolute position. |
 | Vi mode, bracket and inline-char searches | | Y | Y | — | won't | Client. |
 | Synchronized updates | Mode 2026 holds presentation, not parsing | Y | P | — | v1 | Deadline from a caller-supplied time; rio: 1 s, re-armed by each start. ala buffers raw bytes (2 MiB cap, 150 ms). |
 | kitty keyboard stack | Per screen; overflow | P | P | — | v1 | Pick a depth and drop the oldest; no panic. |
@@ -599,12 +599,12 @@ paste text, focus changes and mouse events.
 | RIS contents | What a full reset resets | P | P | — | v1 | Both keep palette overrides; xterm resets them. rio also keeps the cwd and the OSC 133 timer. |
 | DECSTR contents | Soft reset per VT510: modes, SGR, margins, charsets, saved cursor; screen kept | N | N | — | v1 | Decision 1. |
 | DECSC contents | Position, SGR, hyperlink, charsets, pending wrap, origin mode | P | P | — | v1 | Origin mode missing in both. |
-| Hyperlink storage | Id and URI per cell span | Y | Y | — | v2 | No 16-bit cap (constraint). Implemented in jetty-vt: in the interned style, collected as rows leave, capped in bytes (#255 for vt-diff). |
+| Hyperlink storage | Id and URI per cell span | Y | Y | — | v2 | No 16-bit cap (constraint). Implemented in witty-vt: in the interned style, collected as rows leave, capped in bytes (#255 for vt-diff). |
 | Prompt row marks | OSC 133 marks kept with rows in scrollback | Y | N | — | v1 | For jumping between prompts and the command feed (design spec §7.5). They move with their rows through reflow. |
 | Typed events | Title, bell, cwd, shell marks, status, notifications, progress, clipboard, colors | P | P | — | v1 | rio mixes in Rio-app events. Workaround 1. |
 | Reply order | Replies in query byte order | P | P | — | v1 | Workaround 2. |
 | Reply policy | Identity and which replies are on | N | N | — | v1 | Workaround 4. |
 | Image placements | Anchored to absolute lines; cleared by text writes | Y | N | — | v3 | Images. Constraint: the cell model must allow them. |
 | Screen dump | Visible screen or scrollback as text, or as VT | Y | N | — | v3 | Text for "open scrollback in `$EDITOR`" (v3). |
-| PTY read loop, render wakeups | | Y | Y | — | won't | Jetty's server owns threads; the engine is pure. |
+| PTY read loop, render wakeups | | Y | Y | — | won't | Witty's server owns threads; the engine is pure. |
 | Clipboard helper | System clipboard access | Y | N | — | won't | Client. |

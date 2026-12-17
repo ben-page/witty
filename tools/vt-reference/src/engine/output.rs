@@ -23,7 +23,7 @@ impl SharedOutput {
         self.queue().push(Output::Event("bell".into()));
     }
 
-    /// An empty title is a reset, as `jetty-term` treats it.
+    /// An empty title is a reset, as `witty-term` treats it.
     pub(super) fn title(&self, title: &str) {
         let text = if title.is_empty() {
             "title-reset".to_owned()

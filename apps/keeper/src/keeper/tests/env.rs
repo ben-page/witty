@@ -3,7 +3,7 @@
 use std::cell::RefCell;
 
 use super::*;
-use jetty_protocol::keeper::Environment;
+use witty_protocol::keeper::Environment;
 
 thread_local! {
     /// What this test thread's fake `read_env` answers once.
@@ -35,7 +35,7 @@ fn a_file() -> Vec<OwnedFd> {
 
 fn start_env() -> ToKeeper {
     ToKeeper::StartServerEnv {
-        exe: b"/bin/jetty-server".to_vec(),
+        exe: b"/bin/witty-server".to_vec(),
         args: vec![b"--serve".to_vec()],
         log: b"/log".to_vec(),
     }

@@ -1,13 +1,13 @@
-//! The window's settings port, over [`jetty_config::SettingsFile`]: the
-//! file's thread and its watch, started here so `jetty-ui` starts neither
+//! The window's settings port, over [`witty_config::SettingsFile`]: the
+//! file's thread and its watch, started here so `witty-ui` starts neither
 //! (standards §1.1).
 
 use std::path::Path;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
-use jetty_config::{ConfigError, FileRead, SettingEdit, Settings, SettingsFile};
-use jetty_ui::SettingsPort;
+use witty_config::{ConfigError, FileRead, SettingEdit, Settings, SettingsFile};
+use witty_ui::SettingsPort;
 
 /// What the file's thread calls when there is something to read.
 type Wake = Box<dyn Fn() + Send + Sync>;
@@ -50,7 +50,7 @@ impl SettingsFilePort {
                 wake();
             }
         });
-        let file = start(path, base, jetty_config::SAVE_DELAY, call)
+        let file = start(path, base, witty_config::SAVE_DELAY, call)
             .inspect_err(|e| tracing::warn!(error = %e, "settings changes will not be saved"))
             .ok();
         Self { file, wake }
@@ -95,8 +95,8 @@ impl SettingsPort for SettingsFilePort {
 mod tests {
     use std::sync::mpsc;
 
-    use jetty_config::{SettingEdit, SettingValue, entry};
-    use jetty_ui::conformance::{
+    use witty_config::{SettingEdit, SettingValue, entry};
+    use witty_ui::conformance::{
         PortHarness, settings_port_conformance, stop_with_a_panicking_wake,
     };
     use tempfile::TempDir;

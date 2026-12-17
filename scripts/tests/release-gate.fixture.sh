@@ -13,7 +13,7 @@ cd "$TMP" || exit 99
 export GIT_CEILING_DIRECTORIES="$TMP"
 PASS=0; FAIL=0; FAILED=()
 # The variables the binaries read (release-gate.sh's BINARY_ENV, read from its classification block): `stage` unsets
-# each, so a caller's JETTY_LOG cannot reach a run.
+# each, so a caller's WITTY_LOG cannot reach a run.
 read -ra BINARY_ENV_NAMES <<<"$(eval "$(sed -n '/^# classification:begin/,/^# classification:end/p' "$HERE/scripts/release-gate.sh")"; echo "${BINARY_ENV[*]:-}")"
 [ "${#BINARY_ENV_NAMES[@]}" -gt 0 ] || { echo "ABORT: no BINARY_ENV in release-gate.sh's classification block" >&2; exit 99; }
 
@@ -52,18 +52,18 @@ OUT
   slice)
     if [ "${SLICE_FAILING:-0}" = 1 ]; then
       cat <<'OUT'
-scrolling                      alacritty=    100.0ms jetty=    105.3ms  alacritty/jetty= 0.95 (medians) PASS
-unicode                        alacritty=    100.0ms jetty=    142.9ms  alacritty/jetty= 0.70 (medians) FAIL
-dense_cells                    FAIL (no samples: alacritty=0 jetty=3)
+scrolling                      alacritty=    100.0ms witty=    105.3ms  alacritty/witty= 0.95 (medians) PASS
+unicode                        alacritty=    100.0ms witty=    142.9ms  alacritty/witty= 0.70 (medians) FAIL
+dense_cells                    FAIL (no samples: alacritty=0 witty=3)
 
 FAIL: 2 case(s) below 0.80: unicode, dense_cells
 OUT
       exit "${SLICE_RC:-1}"
     fi
     cat <<'OUT'
-scrolling                      alacritty=    100.0ms jetty=    105.3ms  alacritty/jetty= 0.95 (medians) PASS
-unicode                        alacritty=    100.0ms jetty=    123.5ms  alacritty/jetty= 0.81 (medians) PASS
-cat                            alacritty=    100.0ms jetty=     90.9ms  alacritty/jetty= 1.10 (medians) PASS
+scrolling                      alacritty=    100.0ms witty=    105.3ms  alacritty/witty= 0.95 (medians) PASS
+unicode                        alacritty=    100.0ms witty=    123.5ms  alacritty/witty= 0.81 (medians) PASS
+cat                            alacritty=    100.0ms witty=     90.9ms  alacritty/witty= 1.10 (medians) PASS
 
 PASS: every case at or above 0.80
 OUT
@@ -189,12 +189,12 @@ stage() {
   unset "${BINARY_ENV_NAMES[@]}"
 }
 # setup NAME: a fresh repo of its own, clean tree.
-setup() { new_repo "$TMP/$1/jetty"; stage "$1"; }
+setup() { new_repo "$TMP/$1/witty"; stage "$1"; }
 # setup_refusal NAME: for a case that asserts `refused`. The suite's first call builds one repo; later calls reuse it,
 # each deleting R/target (so a run's leftovers cannot satisfy or defeat `refused`). A case that uses it writes nothing
 # into R outside target/: the next case runs on the same tree and needs it clean.
 setup_refusal() {
-  if [ -z "${REFUSAL_R:-}" ]; then new_repo "$TMP/refusal-repo/jetty"; REFUSAL_R="$R"
+  if [ -z "${REFUSAL_R:-}" ]; then new_repo "$TMP/refusal-repo/witty"; REFUSAL_R="$R"
   else R="$REFUSAL_R"; inside "$R/target"; rm -rf "$R/target"; fi
   stage "$1"
 }

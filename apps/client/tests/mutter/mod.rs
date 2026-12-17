@@ -1,7 +1,7 @@
 //! The Wayland desk the raising test runs on: headless mutter (`mutter --headless --wayland --no-x11
 //! --virtual-monitor 1280x800`) under a private session bus (`dbus-run-session`), lavapipe as the windows' only Vulkan
 //! driver, and a sandbox (fresh `XDG_RUNTIME_DIR`, `XDG_STATE_HOME`, `XDG_CONFIG_HOME` and `HOME`) so nothing reaches
-//! the user's desktop, session bus or a live Jetty. Every process the desk starts gets an environment built from
+//! the user's desktop, session bus or a live Witty. Every process the desk starts gets an environment built from
 //! nothing (`env_clear`), so no `WAYLAND_DISPLAY`, `DISPLAY`, bus or `XDG_*` variable of the shell that ran the test
 //! leaks in. mutter reads its settings from `GSettings`' memory backend: its defaults (`focus-new-windows` is `smart`),
 //! whatever the user's.
@@ -15,10 +15,10 @@
 //!
 //! Focus, two ways: mutter's own focus log (`MUTTER_DEBUG=focus` writes `FOCUS: * Focus --> W<n> (<title>)` each
 //! time the focus moves), and where typing goes: a command typed into the focused terminal writes that terminal's
-//! id (`JETTY_TERMINAL_ID`) into the sandbox.
+//! id (`WITTY_TERMINAL_ID`) into the sandbox.
 //!
-//! The binaries: `jetty` is cargo's (`CARGO_BIN_EXE_jetty`); `jetty-server` and `jetty-keeper` are found where
-//! `jetty` finds them at run time, beside it (`scripts/check-ignored.sh wayland` builds them first). A missing tool
+//! The binaries: `witty` is cargo's (`CARGO_BIN_EXE_witty`); `witty-server` and `witty-keeper` are found where
+//! `witty` finds them at run time, beside it (`scripts/check-ignored.sh wayland` builds them first). A missing tool
 //! or binary fails the desk's start, naming it.
 //!
 //! Teardown stops only what the desk started: every process whose environment holds the sandbox's
@@ -37,14 +37,14 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use anyhow::{Context as _, Result, bail, ensure};
-use jetty_dbus::{Message, Signature, Value, parse_addresses};
+use witty_dbus::{Message, Signature, Value, parse_addresses};
 
 use crate::sandbox::{
     KEYSYM_ALT_L, KEYSYM_CONTROL_L, KEYSYM_SHIFT_L, LAVAPIPE_ICD, POLL, Reaped, SYSTEM_PATH,
     SandboxSweep, find_tool, keysym, sandbox_marker, sibling, sweep,
 };
 
-/// How long a window may take to appear and take the focus: a debug `jetty` on lavapipe, which may first start the
+/// How long a window may take to appear and take the focus: a debug `witty` on lavapipe, which may first start the
 /// server.
 pub const APPEAR: Duration = Duration::from_secs(30);
 /// How long typing may take to reach a window that has the focus: a generous bound.
@@ -61,7 +61,7 @@ const DISPLAY: &str = "jw";
 const MONITOR: &str = "1280x800";
 /// What mutter's focus log (`MUTTER_DEBUG=focus`) writes before the window that gets the focus.
 const FOCUS_MARK: &str = "FOCUS: * Focus --> ";
-/// What a window's debug log writes when it opens another window (`jetty_ui::app::windows`).
+/// What a window's debug log writes when it opens another window (`witty_ui::app::windows`).
 const OPENING_MARK: &str = "opening a window";
 
 const REMOTE_DESKTOP: &str = "org.gnome.Mutter.RemoteDesktop";
@@ -77,7 +77,7 @@ pub struct MutterDesk {
     sweep: SandboxSweep,
     /// `dbus-run-session` running mutter.
     mutter: Reaped,
-    /// Our `jetty` children (windows started by other windows are reached by the sandbox sweep).
+    /// Our `witty` children (windows started by other windows are reached by the sandbox sweep).
     windows: Vec<Child>,
     keyboard: Keyboard,
     /// How many typed commands ran, so each writes a file of its own.
@@ -87,7 +87,7 @@ pub struct MutterDesk {
 /// mutter and `dbus-run-session` from the test's `PATH`.
 ///
 /// # Errors
-/// One of them is not in `PATH`, or lavapipe, `jetty-server` or `jetty-keeper` is missing: named.
+/// One of them is not in `PATH`, or lavapipe, `witty-server` or `witty-keeper` is missing: named.
 fn tools() -> Result<[PathBuf; 2]> {
     let find = |program: &str| {
         find_tool(program).with_context(|| format!("the desk needs {program}: not in PATH"))
@@ -97,7 +97,7 @@ fn tools() -> Result<[PathBuf; 2]> {
         Path::new(LAVAPIPE_ICD).is_file(),
         "the desk needs lavapipe (vulkan-swrast): no {LAVAPIPE_ICD}"
     );
-    for name in ["jetty-server", "jetty-keeper"] {
+    for name in ["witty-server", "witty-keeper"] {
         let p = sibling(name);
         ensure!(
             p.is_file(),
@@ -120,7 +120,7 @@ impl MutterDesk {
             .prefix("jw")
             .tempdir_in("/tmp")
             .context("the sandbox folder")?;
-        for dir in ["run", "state", "config/jetty", "home"] {
+        for dir in ["run", "state", "config/witty", "home"] {
             fs::create_dir_all(sandbox.path().join(dir)).context("a sandbox folder")?;
         }
         fs::set_permissions(
@@ -205,15 +205,15 @@ impl MutterDesk {
 
     /// Writes `text` as the sandbox's `config.toml`, before the first window starts.
     pub fn write_config(&self, text: &str) -> Result<()> {
-        fs::write(self.sandbox.path().join("config/jetty/config.toml"), text)
+        fs::write(self.sandbox.path().join("config/witty/config.toml"), text)
             .context("write config.toml")
     }
 
-    /// Starts `jetty args…` on mutter's display (debug log to `<sandbox>/<log>.log`, which the windows it opens
+    /// Starts `witty args…` on mutter's display (debug log to `<sandbox>/<log>.log`, which the windows it opens
     /// share).
     pub fn open(&mut self, log: &str, args: &[&str]) -> Result<()> {
         let bus = fs::read_to_string(self.sandbox.path().join("bus")).context("the bus address")?;
-        let mut cmd = Command::new(env!("CARGO_BIN_EXE_jetty"));
+        let mut cmd = Command::new(env!("CARGO_BIN_EXE_witty"));
         cmd.args(args);
         sandbox_env(&mut cmd, self.sandbox.path(), Some(&bus));
         let file = fs::File::create(self.log_path(log)).context("a window log")?;
@@ -222,7 +222,7 @@ impl MutterDesk {
             .stdout(file.try_clone()?)
             .stderr(file)
             .spawn()
-            .context("start jetty")?;
+            .context("start witty")?;
         self.windows.push(child);
         Ok(())
     }
@@ -248,7 +248,7 @@ impl MutterDesk {
     }
 
     /// Every window mutter gave the focus to, in order, by its focus log: each as mutter names it (`W3 (alpha |
-    /// Jetty)`, or `NULL` for none).
+    /// Witty)`, or `NULL` for none).
     pub fn focus_history(&self) -> Vec<String> {
         focus_targets(
             &fs::read_to_string(self.sandbox.path().join("mutter.log")).unwrap_or_default(),
@@ -282,9 +282,9 @@ impl MutterDesk {
         })
     }
 
-    /// The `jetty` processes of the sandbox now (by `/proc/<pid>/comm` and the sandbox's `XDG_RUNTIME_DIR`), each
+    /// The `witty` processes of the sandbox now (by `/proc/<pid>/comm` and the sandbox's `XDG_RUNTIME_DIR`), each
     /// with its `XDG_ACTIVATION_TOKEN` (`None` when unset or empty): what each window was started with.
-    pub fn jetty_processes(&self) -> Vec<(u32, Option<String>)> {
+    pub fn witty_processes(&self) -> Vec<(u32, Option<String>)> {
         let Ok(entries) = fs::read_dir("/proc") else {
             return Vec::new();
         };
@@ -298,7 +298,7 @@ impl MutterDesk {
                 continue;
             };
             let mut vars = env.split(|b| *b == 0);
-            if comm.trim_end() != "jetty" || !vars.clone().any(|v| v == self.sweep.0.as_slice()) {
+            if comm.trim_end() != "witty" || !vars.clone().any(|v| v == self.sweep.0.as_slice()) {
                 continue;
             }
             let token = vars
@@ -311,23 +311,23 @@ impl MutterDesk {
     }
 
     /// Presses `chord` (each modifier down, the key down and up, the modifiers up).
-    pub fn press(&self, chord: &jetty_config::Chord) -> Result<()> {
+    pub fn press(&self, chord: &witty_config::Chord) -> Result<()> {
         self.keyboard.press(chord)
     }
 
-    /// Types a command that writes its terminal's id (`JETTY_TERMINAL_ID`) into a file of the sandbox, and returns
+    /// Types a command that writes its terminal's id (`WITTY_TERMINAL_ID`) into a file of the sandbox, and returns
     /// that id: the terminal the keyboard focus is in. The command goes again (after Ctrl+U clears the line), each
     /// round given a second, until an id arrives within `within`; returns the id and the rounds it took. Each call
     /// writes a file of its own, so a command of an earlier call that runs late cannot answer this one.
     pub fn typed_terminal(&mut self, within: Duration) -> Result<(u64, u32)> {
         self.typed += 1;
         let file = self.sandbox.path().join(format!("typed-{}", self.typed));
-        let line = format!("echo T$JETTY_TERMINAL_ID > {}", file.display());
+        let line = format!("echo T$WITTY_TERMINAL_ID > {}", file.display());
         let deadline = Instant::now() + within;
         let mut rounds = 0;
         loop {
             rounds += 1;
-            self.keyboard.press(&jetty_config::parse_chord("ctrl+u")?)?;
+            self.keyboard.press(&witty_config::parse_chord("ctrl+u")?)?;
             self.keyboard.type_line(&line)?;
             let round_end = Instant::now() + ROUND;
             while Instant::now() < round_end.min(deadline) {
@@ -377,7 +377,7 @@ impl MutterDesk {
             .map_or_default(|d| d.filter_map(|e| e.ok().map(|e| e.path())).collect());
         paths.retain(|p| p.extension().is_some_and(|e| e == "log"));
         paths.sort();
-        paths.push(self.sandbox.path().join("state/jetty/server.log"));
+        paths.push(self.sandbox.path().join("state/witty/server.log"));
         for p in paths {
             let text = fs::read_to_string(&p).unwrap_or_default();
             let all: Vec<&str> = text
@@ -422,7 +422,7 @@ fn focus_targets(log: &str) -> Vec<String> {
         .collect()
 }
 
-/// mutter's id of the window a focus target names (`W3` of `W3 (alpha | Jetty)`); `None` for `NULL`.
+/// mutter's id of the window a focus target names (`W3` of `W3 (alpha | Witty)`); `None` for `NULL`.
 fn window_id(target: &str) -> Option<String> {
     let id = target.split_whitespace().next()?;
     (id.starts_with('W') && id.len() > 1 && id[1..].bytes().all(|b| b.is_ascii_digit()))
@@ -431,7 +431,7 @@ fn window_id(target: &str) -> Option<String> {
 
 /// A `RemoteDesktop` session of mutter's that presses keys: open as long as its connection is.
 struct Keyboard {
-    conn: jetty_dbus::Connection,
+    conn: witty_dbus::Connection,
     session: String,
 }
 
@@ -439,7 +439,7 @@ impl Keyboard {
     /// Connects to the bus at `bus` (as `uid`), and creates and starts a session (mutter owns its bus names a moment
     /// after its Wayland socket, so `CreateSession` goes again until the setup bound).
     fn start(bus: &str, uid: u32) -> Result<Self> {
-        let conn = jetty_dbus::Connection::open(&parse_addresses(bus.trim())?, uid)
+        let conn = witty_dbus::Connection::open(&parse_addresses(bus.trim())?, uid)
             .context("connect to the private bus")?;
         let deadline = Instant::now() + SETUP;
         let reply = loop {
@@ -487,7 +487,7 @@ impl Keyboard {
         self.key(sym, false)
     }
 
-    fn press(&self, chord: &jetty_config::Chord) -> Result<()> {
+    fn press(&self, chord: &witty_config::Chord) -> Result<()> {
         let mut mods = Vec::new();
         if chord.ctrl {
             mods.push(KEYSYM_CONTROL_L);
@@ -548,8 +548,8 @@ fn sandbox_env(cmd: &mut Command, sandbox: &Path, bus: Option<&str>) {
         ("XDG_STATE_HOME", sandbox.join("state").into()),
         ("XDG_CONFIG_HOME", sandbox.join("config").into()),
         ("VK_DRIVER_FILES", LAVAPIPE_ICD.into()),
-        ("JETTY_TRAY", "0".into()),
-        ("JETTY_LOG", "debug".into()),
+        ("WITTY_TRAY", "0".into()),
+        ("WITTY_LOG", "debug".into()),
         ("LANG", "C.UTF-8".into()),
     ];
     cmd.env_clear().envs(vars);
@@ -564,14 +564,14 @@ mod tests {
 
     #[test]
     fn the_focus_log_gives_each_target_and_its_window_id() {
-        let log = "libmutter-Message: 17:05:11.757: FOCUS: Setting input focus to window W0 (Jetty)\n\
-                   libmutter-Message: 17:05:11.757: FOCUS: * Focus --> W0 (Jetty)\n\
-                   libmutter-Message: 17:05:25.276: FOCUS: * Focus --> W12 (great-harbor | Jetty)\n\
+        let log = "libmutter-Message: 17:05:11.757: FOCUS: Setting input focus to window W0 (Witty)\n\
+                   libmutter-Message: 17:05:11.757: FOCUS: * Focus --> W0 (Witty)\n\
+                   libmutter-Message: 17:05:25.276: FOCUS: * Focus --> W12 (great-harbor | Witty)\n\
                    libmutter-Message: 17:05:38.093: FOCUS: * Focus --> NULL\n";
         let targets = focus_targets(log);
         assert_eq!(
             targets,
-            ["W0 (Jetty)", "W12 (great-harbor | Jetty)", "NULL"]
+            ["W0 (Witty)", "W12 (great-harbor | Witty)", "NULL"]
         );
         let ids: Vec<Option<String>> = targets.iter().map(|t| window_id(t)).collect();
         assert_eq!(ids, [Some("W0".into()), Some("W12".into()), None]);

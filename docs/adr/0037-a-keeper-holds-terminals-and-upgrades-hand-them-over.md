@@ -7,7 +7,7 @@
 ## Context
 Spec §5.3 and ADR-0001 chose not to hand live PTYs to a new server, and ADR-0034 made a restart cheap by restoring the
 layouts with fresh shells. A restart still ends every running program: an agent mid-turn, a build, an editor with
-unsaved work. Jetty is developed in Jetty, with new builds installed many times a day, so every install either waits or
+unsaved work. Witty is developed in Witty, with new builds installed many times a day, so every install either waits or
 ends the work in flight; a server crash ends it too.
 
 Three facts bound what can survive a server:
@@ -15,14 +15,14 @@ Three facts bound what can survive a server:
   orphan goes to its nearest subreaper ancestor, else to init.
 - The wire changes almost daily (ADR-0012, ADR-0029): a build cannot be expected to speak an older build's client
   protocol, and v1 builds no compatibility machinery for it.
-- jetty-vt's terminal state is large and grows with the engine; a data snapshot of it would need a migration for every
+- witty-vt's terminal state is large and grows with the engine; a data snapshot of it would need a migration for every
   change.
 
 ## Decision
 
 ### The keeper
-- **A new per-user process, `jetty-keeper`, is the parent of every server and a subreaper**
-  (`PR_SET_CHILD_SUBREAPER`). `jetty-server`'s background start asks the keeper to start the server (starting the
+- **A new per-user process, `witty-keeper`, is the parent of every server and a subreaper**
+  (`PR_SET_CHILD_SUBREAPER`). `witty-server`'s background start asks the keeper to start the server (starting the
   keeper first if none runs) instead of putting itself in the background.
 - **It holds a copy of every terminal's PTY master.** When a server starts a terminal it sends the keeper, over
   `SCM_RIGHTS`, a copy of the master fd and a pidfd for the child, with the terminal's id and the owning server. The
@@ -57,7 +57,7 @@ Three facts bound what can survive a server:
    windows show "Upgrading…" and block input; their open dialogs are cancelled (the new server asks again where it
    needs an answer).
 3. **State.** The old server sends its saved layout, in ADR-0034's versioned layout format with its migrations, and
-   each terminal's screen as **VT bytes**: jetty-vt writes the sequences that recreate its scrollback, both screens,
+   each terminal's screen as **VT bytes**: witty-vt writes the sequences that recreate its scrollback, both screens,
    modes, cursor, scroll region, tab stops, character sets, hyperlinks, title and shell-integration marks, followed raw
    by the bytes of any sequence it had not finished.
 4. **Take over.** The new server takes the PTY fds and pidfds from the keeper, and the listening sockets and the server
@@ -122,14 +122,14 @@ with them shrinks:
 - New cross-version contracts, each small: the keeper's protocol (frozen), the handoff messages (a version, the layout,
   the screens, commit and abort), the layout format (already versioned) and VT. The client protocol stays one version
   per build.
-- jetty-vt writes all of its state as VT; new state needs its sequence, and the round-trip test holds it.
-- jetty-pty takes over PTYs it did not create; a terminal taken over gets its exit code from the keeper.
+- witty-vt writes all of its state as VT; new state needs its sequence, and the round-trip test holds it.
+- witty-pty takes over PTYs it did not create; a terminal taken over gets its exit code from the keeper.
 - A program hangs up only when both the server and the keeper close their copies, so every way of ending a terminal
   goes through the keeper.
 - Window positions are not kept across the relaunch (spec §7 keeps none).
 - On acceptance this amends spec §5.3, ADR-0001 ("a server upgrade doesn't hand over live PTYs"), ADR-0015 (its stop
   becomes the last fallback), ADR-0029's "Restart now or later" and ADR-0034's "processes cannot survive the server".
-- The work: #371 (jetty-vt writes its state as VT), #372 (the keeper and crash recovery), #373
+- The work: #371 (witty-vt writes its state as VT), #372 (the keeper and crash recovery), #373
   (the handoff, its fallback steps and the old windows).
 
 ## Revisions

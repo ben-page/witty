@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# Windowed throughput gate: jetty vs Alacritty (and the v0 spike with SPIKE=1), interleaved
+# Windowed throughput gate: witty vs Alacritty (and the v0 spike with SPIKE=1), interleaved
 # rounds. Cases: `cat` of 100 MB (wall time, hyperfine) and the vtebench cases (median ms per
 # sample). Opens short-lived windows; keep them visible and the screen unlocked.
-# The summary gives alacritty/jetty per case: >= 0.80 passes ("80% of Alacritty"). A case whose
+# The summary gives alacritty/witty per case: >= 0.80 passes ("80% of Alacritty"). A case whose
 # Alacritty median is under 20 ms uses the means of all samples, otherwise medians. The script
-# exits 1 if any case fails, 2 if the environment is unfit (see preflight in bench-common.sh), if jetty_config
+# exits 1 if any case fails, 2 if the environment is unfit (see preflight in bench-common.sh), if witty_config
 # refuses a command (a control character in a path) or if BENCH_TRAY is on (anything but empty or 0: this script
 # starts no private bus, so bench-common.sh's tray_bus_ready refuses it before any window),
 # 130 on INT and 143 on TERM (bench-common.sh cleans up on every exit).
@@ -46,7 +46,7 @@ run_bounded() {
 run_all() {
   local cases t term a
   require_tools "$ALACRITTY" "$HYPERFINE" "$DATA" "$VTE_BIN" "$VTE_BENCHMARKS"
-  require "$JETTY" "$JETTY_SERVER"
+  require "$WITTY" "$WITTY_SERVER"
   if [ "$SPIKE" = 1 ]; then require "$SPIKE_CLIENT" "$SPIKE_SERVER"; fi
   if [ -n "${CASES:-}" ]; then
     read -ra cases <<<"$CASES"
@@ -62,15 +62,15 @@ run_all() {
   rm -rf "${OUT:?}/tp" "$OUT"/vte-*.dat
   mkdir -p "$OUT/tp"
   echo "== environment"; env_report
-  echo "grid: ${COLS}x${ROWS} (alacritty dimensions, jetty $JETTY_GRID); spike=$SPIKE rounds=$ROUNDS runs/round=$RUNS max-secs=$MAX_SECS"
+  echo "grid: ${COLS}x${ROWS} (alacritty dimensions, witty $WITTY_GRID); spike=$SPIKE rounds=$ROUNDS runs/round=$RUNS max-secs=$MAX_SECS"
   echo "cases: cat ${cases[*]}"
 
   for round in $(seq 1 "$ROUNDS"); do
     echo "== round $round: throughput"
     # Every path in a command string goes through sh_quote / sh_words: hyperfine runs the string with `sh -c`.
     hf alacritty "$round" "timeout 120 $(sh_words "$ALACRITTY" "${ALACRITTY_ARGS[@]}" -o "window.dimensions.columns=$COLS" -o "window.dimensions.lines=$ROWS") -e sh -c $(sh_quote "cat $(sh_quote "$DATA")")"
-    jetty_config "cat $(sh_quote "$DATA")"
-    hf jetty "$round" "timeout 120 env $JENV_STR $(sh_quote "$JETTY") $JETTY_GRID" "$(sh_quote "$HERE/bench-server-start.sh")"
+    witty_config "cat $(sh_quote "$DATA")"
+    hf witty "$round" "timeout 120 env $JENV_STR $(sh_quote "$WITTY") $WITTY_GRID" "$(sh_quote "$HERE/bench-server-start.sh")"
     if [ "$SPIKE" = 1 ]; then
       hf spike-socket "$round" "timeout 120 $(sh_quote "$SPIKE_CLIENT") --connect bench-tp-$$ --send '\\n'" \
         "$(sh_quote "$HERE/bench-spike-start.sh") bench-tp-$$ sh -c $(sh_quote "read x; cat $(sh_quote "$DATA")")"
@@ -81,16 +81,16 @@ run_all() {
       a="--max-secs $MAX_SECS -b $(sh_quote "$VTE_BENCHMARKS/$t")"
       run_bounded 120 alacritty "$ALACRITTY" "${ALACRITTY_ARGS[@]}" -o "window.dimensions.columns=$COLS" -o "window.dimensions.lines=$ROWS" \
         -e sh -c "$(sh_quote "$VTE_BIN") $a --dat $(sh_quote "$OUT/vte-alacritty-$t-$round.dat")"
-      # jetty: wait for the window to size the grid (--grid) before the benchmark starts.
-      jetty_config "sleep 1; $(sh_quote "$VTE_BIN") $a --dat $(sh_quote "$OUT/vte-jetty-$t-$round.dat")"
-      jetty_server_start
-      # shellcheck disable=SC2086 # JETTY_GRID is two words
-      run_bounded 120 jetty "${JENV[@]}" "$JETTY" $JETTY_GRID
+      # witty: wait for the window to size the grid (--grid) before the benchmark starts.
+      witty_config "sleep 1; $(sh_quote "$VTE_BIN") $a --dat $(sh_quote "$OUT/vte-witty-$t-$round.dat")"
+      witty_server_start
+      # shellcheck disable=SC2086 # WITTY_GRID is two words
+      run_bounded 120 witty "${JENV[@]}" "$WITTY" $WITTY_GRID
       if [ "$SPIKE" = 1 ]; then
         spike_server_start "bench-vte-$$" sh -c "read x; $(sh_quote "$VTE_BIN") $a --dat $(sh_quote "$OUT/vte-spike-$t-$round.dat")"
         run_bounded 120 spike-socket "$SPIKE_CLIENT" --connect "bench-vte-$$" --send '\n'
       fi
-      for term in alacritty jetty; do
+      for term in alacritty witty; do
         [ -s "$OUT/vte-$term-$t-$round.dat" ] || { echo "missing result $OUT/vte-$term-$t-$round.dat" >&2; exit 1; }
       done
     done
@@ -102,7 +102,7 @@ summarize() {
   python3 - "$OUT" <<'PY'
 import glob, json, statistics as st, sys, collections
 out = sys.argv[1]
-GATE = 0.80      # alacritty time / jetty time must reach this ("80% of Alacritty")
+GATE = 0.80      # alacritty time / witty time must reach this ("80% of Alacritty")
 FAST_MS = 20.0   # an Alacritty median under this: compare means of all samples, not medians
 tp = collections.defaultdict(list)
 for f in glob.glob(f"{out}/tp/*.json"):
@@ -119,22 +119,22 @@ failed = []
 def verdict(label, a, s, j):
     """a, s, j: sample lists in ms (s may be empty: no spike run). Prints one line."""
     if not a or not j:
-        print(f"{label:30} FAIL (no samples: alacritty={len(a)} jetty={len(j)})"); failed.append(label); return
+        print(f"{label:30} FAIL (no samples: alacritty={len(a)} witty={len(j)})"); failed.append(label); return
     stat, name = (st.mean, "mean") if st.median(a) < FAST_MS else (st.median, "median")
     ma, mj = stat(a), stat(j)
     ratio = ma / mj if mj > 0 else float("inf")
     ok = ratio >= GATE
     spike = f" spike={stat(s):9.1f}ms" if s else ""
-    print(f"{label:30} alacritty={ma:9.1f}ms jetty={mj:9.1f}ms{spike}  alacritty/jetty={ratio:5.2f} ({name}) {'PASS' if ok else 'FAIL'}")
+    print(f"{label:30} alacritty={ma:9.1f}ms witty={mj:9.1f}ms{spike}  alacritty/witty={ratio:5.2f} ({name}) {'PASS' if ok else 'FAIL'}")
     if not ok: failed.append(label)
 
-print(f"\n== results (ratio = time(alacritty) / time(jetty); gate >= {GATE:.2f})")
+print(f"\n== results (ratio = time(alacritty) / time(witty); gate >= {GATE:.2f})")
 ms = lambda key: [t * 1000 for t in tp.get(key, [])]
-verdict("cat 100MB", ms("alacritty"), ms("spike-socket"), ms("jetty"))
+verdict("cat 100MB", ms("alacritty"), ms("spike-socket"), ms("witty"))
 print("   throughput samples: " + ", ".join(f"{k}={len(v)}" for k, v in sorted(tp.items())))
 for b in sorted({k[1] for k in vte}):
-    verdict("vtebench " + b, vte[("alacritty", b)], vte[("spike", b)], vte[("jetty", b)])
-    print("   samples: " + ", ".join(f"{t}={len(vte[(t, b)])}" for t in ("alacritty", "spike", "jetty") if vte[(t, b)]))
+    verdict("vtebench " + b, vte[("alacritty", b)], vte[("spike", b)], vte[("witty", b)])
+    print("   samples: " + ", ".join(f"{t}={len(vte[(t, b)])}" for t in ("alacritty", "spike", "witty") if vte[(t, b)]))
 if failed:
     print(f"\nFAIL: {len(failed)} case(s) below {GATE:.2f}: " + ", ".join(failed))
     sys.exit(1)

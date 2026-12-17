@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Profile the headless server path with perf: one longer `jetty-drainbench` run of CASE, with
+# Profile the headless server path with perf: one longer `witty-drainbench` run of CASE, with
 # `perf record` and `perf stat --per-thread` attached to its pid.
 # CASE is `cat` (three passes of the 100 MB file) or a vtebench case (MAX_SECS=10).
 # Writes target/profile/headless-<case>.{data,txt,stat.txt}: the recording, `perf report
@@ -12,7 +12,7 @@ export BENCH_HEADLESS=1
 source "$(dirname "${BASH_SOURCE[0]}")/bench-common.sh"
 
 CASE="${1:?usage: scripts/profile-headless.sh CASE (cat or a vtebench case)}"
-DRAINBENCH="${DRAINBENCH:-$ROOT/target/release/jetty-drainbench}"
+DRAINBENCH="${DRAINBENCH:-$ROOT/target/release/witty-drainbench}"
 MAX_SECS="${MAX_SECS:-10}"
 PROFILE="$ROOT/target/profile"
 paranoid=$(cat /proc/sys/kernel/perf_event_paranoid)
@@ -42,7 +42,7 @@ pid=$!
 trap 'kill "$pid" 2>/dev/null || true' EXIT
 # Attach once the terminal's reader thread exists, so perf sees the whole workload.
 for _ in $(seq 1 200); do
-  grep -qs '^jetty-pty-read' /proc/"$pid"/task/*/comm && break
+  grep -qs '^witty-pty-read' /proc/"$pid"/task/*/comm && break
   kill -0 "$pid" 2>/dev/null || { cat "$PROFILE/headless-$CASE.run.txt" >&2; exit 1; }
   sleep 0.05
 done

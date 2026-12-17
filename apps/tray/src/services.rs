@@ -6,9 +6,9 @@ use std::thread;
 use std::time::Duration;
 
 use crossbeam_channel::{Sender, bounded};
-use jetty_dbus::{AppIdentity, Connection, Notifications};
-use jetty_protocol::OverviewView;
-use jetty_tray::{
+use witty_dbus::{AppIdentity, Connection, Notifications};
+use witty_protocol::OverviewView;
+use witty_tray::{
     FileShown, MaybeRecording, MenuState, NotificationClient, ProcessKey, ServiceCheck,
     ShownRecord, SniTray, Starter, TrayEvent, check_services, tray_model,
 };
@@ -21,15 +21,15 @@ const CHECK_DELAY: Duration = Duration::from_secs(3);
 /// The most desktop events (a notification client's, the tray item's) waiting for the service loop.
 pub(crate) const EVENT_QUEUE: usize = 256;
 
-/// Who the helper is on the desktop: the installed icon notifications carry, the desktop entry (`jetty.desktop`),
+/// Who the helper is on the desktop: the installed icon notifications carry, the desktop entry (`witty.desktop`),
 /// and the label of a notification's click.
 fn identity() -> AppIdentity {
     AppIdentity {
-        name: "Jetty".into(),
-        notification_icon: "jetty".into(),
-        desktop_entry: "jetty".into(),
-        item_id: "jetty".into(),
-        item_title: "Jetty".into(),
+        name: "Witty".into(),
+        notification_icon: "witty".into(),
+        desktop_entry: "witty".into(),
+        item_id: "witty".into(),
+        item_title: "Witty".into(),
         click_label: "Show".into(),
     }
 }
@@ -67,7 +67,7 @@ pub(crate) fn notification_client(
 /// named by its pid and start time. `None` (logged once) when the folder or this process's identity is
 /// unavailable: the helper then runs without a record.
 pub(crate) fn shown_record() -> Option<ShownRecord> {
-    let dir = jetty_platform::runtime_dir()
+    let dir = witty_platform::runtime_dir()
         .inspect_err(|e| {
             tracing::warn!(error = %e, "no runtime folder: notifications left on screen by a crash will not be closed");
         })
@@ -88,7 +88,7 @@ pub(crate) fn shown_record() -> Option<ShownRecord> {
 
 /// The running process `pid`, with when it started; `None` when it is gone.
 fn process_key(pid: u32) -> Option<ProcessKey> {
-    jetty_platform::proc_identity(pid).map(|p| ProcessKey {
+    witty_platform::proc_identity(pid).map(|p| ProcessKey {
         pid,
         started: p.start_ticks,
     })
@@ -121,7 +121,7 @@ impl Starter<SniTray> for TrayStarter {
 /// Sends the desktop-services check once, [`CHECK_DELAY`] after start, from its own thread.
 pub(crate) fn schedule_check(bus: Connection, check: Sender<ServiceCheck>) {
     let spawned = thread::Builder::new()
-        .name("jetty-tray-check".into())
+        .name("witty-tray-check".into())
         .spawn(move || {
             thread::sleep(CHECK_DELAY);
             let _ = check.send(check_services(&bus));
@@ -153,15 +153,15 @@ mod tests {
     }
 
     #[test]
-    fn the_identity_is_jettys() {
+    fn the_identity_is_wittys() {
         assert_eq!(
             identity(),
             AppIdentity {
-                name: "Jetty".into(),
-                notification_icon: "jetty".into(),
-                desktop_entry: "jetty".into(),
-                item_id: "jetty".into(),
-                item_title: "Jetty".into(),
+                name: "Witty".into(),
+                notification_icon: "witty".into(),
+                desktop_entry: "witty".into(),
+                item_id: "witty".into(),
+                item_title: "Witty".into(),
                 click_label: "Show".into(),
             },
             "the names the installed icons, desktop entry and earlier releases use"

@@ -31,14 +31,14 @@
 # Usage: scripts/latency-split.sh [--probe-p50 MS] LOG...
 #        scripts/latency-split.sh [--samples] --probe PROBELOG LOG [--probe PROBELOG LOG]...
 #   --probe-p50 MS  (three stages) also prints the remainder: the probe's p50 (ms) minus the sum of the stage medians.
-#   Each LOG is one launch's server and client log together: the `jetty` latency-probe preset copies them to
-#   target/gate/latency-trace/jetty-<n>.log and writes that launch's samples to probe-<n>.log beside it, so after a
-#   probe run: scripts/latency-split.sh --probe target/gate/latency-trace/probe-1.log target/gate/latency-trace/jetty-1.log ...
-#   The trace is written with JETTY_LATENCY_TRACE=1 (crates/jetty-server/src/latency.rs, crates/jetty-ui/src/latency.rs):
-#     server: ... jetty_latency: key answered t=<terminal> seq=<seq> key=<ns> queued=<ns> pushed=<ns>
-#     client: ... jetty_latency: key in key_in=<ns>
-#     client: ... jetty_latency: update drawn seq=<seq> received=<ns> drawn=<ns>
-#     client: ... jetty_latency: update painted seq=<seq> painted=<ns>
+#   Each LOG is one launch's server and client log together: the `witty` latency-probe preset copies them to
+#   target/gate/latency-trace/witty-<n>.log and writes that launch's samples to probe-<n>.log beside it, so after a
+#   probe run: scripts/latency-split.sh --probe target/gate/latency-trace/probe-1.log target/gate/latency-trace/witty-1.log ...
+#   The trace is written with WITTY_LATENCY_TRACE=1 (crates/witty-server/src/latency.rs, crates/witty-ui/src/latency.rs):
+#     server: ... witty_latency: key answered t=<terminal> seq=<seq> key=<ns> queued=<ns> pushed=<ns>
+#     client: ... witty_latency: key in key_in=<ns>
+#     client: ... witty_latency: update drawn seq=<seq> received=<ns> drawn=<ns>
+#     client: ... witty_latency: update painted seq=<seq> painted=<ns>
 #   Stamps are CLOCK_MONOTONIC nanoseconds, comparable across the processes. `seq` counts from 1 in every launch,
 #   so lines join only within one LOG; the first client line of a `seq` counts. In the three stages every stage is taken
 #   over the joined keys; a key without a client line (its frame never drawn, or the log cut short) is counted but not split.
@@ -97,7 +97,7 @@ waterfall() {
       return best
     }
     { gsub(/\033\[[0-9;]*m/, "") }
-    !/jetty_latency/ { next }
+    !/witty_latency/ { next }
     {
       ki = field("key_in"); if (ki != "") { keyins[++nk] = ki + 0; next }
       seq = field("seq"); if (seq == "") next
@@ -183,7 +183,7 @@ samples() {
     }
     BEGIN { logs = ARGC - 1 }
     { gsub(/\033\[[0-9;]*m/, "") }
-    !/jetty_latency/ { next }
+    !/witty_latency/ { next }
     {
       seq = field("seq"); if (seq == "") next
       key = field("key"); pushed = field("pushed"); received = field("received"); drawn = field("drawn")

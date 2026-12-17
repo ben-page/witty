@@ -416,12 +416,12 @@ reason = "does something else"
     fn an_exact_list_rejects_an_entry_without_mismatches() {
         let listed = KnownFailure {
             mismatches: Some(vec!["m1".to_owned()]),
-            ..known("jetty-vt", "a", "r")
+            ..known("witty-vt", "a", "r")
         };
-        let bare = known("jetty-vt", "b", "r");
+        let bare = known("witty-vt", "b", "r");
         assert_eq!(
             require_exact(&[listed.clone(), bare]),
-            ["jetty-vt b: no mismatches listed"]
+            ["witty-vt b: no mismatches listed"]
         );
         let none: Vec<String> = Vec::new();
         assert_eq!(require_exact(&[listed]), none);

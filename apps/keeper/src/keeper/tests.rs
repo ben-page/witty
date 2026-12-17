@@ -5,8 +5,8 @@ use std::collections::VecDeque;
 use std::rc::Rc;
 
 use crossbeam_channel::{Sender, bounded, unbounded};
-use jetty_protocol::TerminalId;
-use jetty_protocol::keeper::KEEPER_PROTO;
+use witty_protocol::TerminalId;
+use witty_protocol::keeper::KEEPER_PROTO;
 
 use super::exits::decide_server_exit;
 use super::*;
@@ -48,7 +48,7 @@ impl Hold for FakeHeld {
     }
 
     fn has_exited(&self) -> bool {
-        jetty_platform::wait_readable(&self.pidfd, Some(std::time::Duration::ZERO)).unwrap_or(false)
+        witty_platform::wait_readable(&self.pidfd, Some(std::time::Duration::ZERO)).unwrap_or(false)
     }
 }
 
@@ -218,7 +218,7 @@ impl Rig {
         let (accepted, starter) = self.hello(conn, Role::Starter, 1);
         assert!(accepted);
         let start = ToKeeper::StartServer {
-            exe: b"/bin/jetty-server".to_vec(),
+            exe: b"/bin/witty-server".to_vec(),
             args: vec![],
             env: vec![],
             log: b"/log".to_vec(),
@@ -293,13 +293,13 @@ impl Program {
     /// returns as soon as it arrives: a sibling test's fork (the log test re-runs the test binary) briefly holds a
     /// copy of every open descriptor until its exec closes them.
     fn hung_up(&self) -> bool {
-        jetty_platform::wait_readable(&self.slave, Some(HANGUP_WAIT)).unwrap_or(false)
+        witty_platform::wait_readable(&self.slave, Some(HANGUP_WAIT)).unwrap_or(false)
     }
 
     /// Whether a copy of its master is still open: no hangup yet. It checks at once, never waiting: a sibling's
     /// fork can only make a terminal look more held, so an instant "not hung up" stays sound.
     fn held(&self) -> bool {
-        !jetty_platform::wait_readable(&self.slave, Some(std::time::Duration::ZERO))
+        !witty_platform::wait_readable(&self.slave, Some(std::time::Duration::ZERO))
             .unwrap_or(false)
     }
 

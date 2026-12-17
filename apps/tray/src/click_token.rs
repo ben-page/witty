@@ -2,7 +2,7 @@
 
 use std::ffi::OsStr;
 
-use jetty_tray::{ClickToken, NoClickToken};
+use witty_tray::{ClickToken, NoClickToken};
 
 /// Whether the session's display is X11: `wayland` (`WAYLAND_DISPLAY`) unset or empty, and `display` (`DISPLAY`)
 /// set and not empty. (A Wayland session with `XWayland` sets both; its clicks are Wayland's.)
@@ -31,14 +31,14 @@ fn on_x11() -> Box<dyn ClickToken> {
     Box::new(NoClickToken)
 }
 
-/// Makes a startup-notification token from the X server's time ([`jetty_platform::click_token`], on `DISPLAY`).
+/// Makes a startup-notification token from the X server's time ([`witty_platform::click_token`], on `DISPLAY`).
 #[cfg(all(unix, not(target_os = "macos")))]
 struct X11ClickToken;
 
 #[cfg(all(unix, not(target_os = "macos")))]
 impl ClickToken for X11ClickToken {
     fn mint(&self) -> Option<String> {
-        jetty_platform::click_token(None, "Jetty")
+        witty_platform::click_token(None, "Witty")
             .inspect_err(|e| tracing::warn!(error = %e, "could not make a token for a click"))
             .ok()
             .map(|t| t.as_str().to_owned())
@@ -46,7 +46,7 @@ impl ClickToken for X11ClickToken {
 
     /// Only a token with an X server time (`_TIME<t>`, not 0) raises an X11 window.
     fn serves(&self, host: &str) -> bool {
-        jetty_platform::token_time(host).is_some()
+        witty_platform::token_time(host).is_some()
     }
 }
 

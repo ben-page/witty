@@ -1,4 +1,4 @@
-//! Keypad keys on a real X11 window, end to end: Jetty's window on Xvfb under Openbox, keys typed with XTEST, and
+//! Keypad keys on a real X11 window, end to end: Witty's window on Xvfb under Openbox, keys typed with XTEST, and
 //! the bytes the program in the terminal reads. The desk is the raising test's: `x11` holds it, `sandbox` what it
 //! shares with the Wayland desk.
 //!
@@ -19,12 +19,12 @@
 //! In the kitty protocol's mode the modifier keys are keys too: each press carries its own bit, each release has
 //! lost it.
 //!
-//! The expected bytes are `jetty-vt`'s encoder's (its `keypad_keys`, `report_all_keys` and `event_types` tests).
+//! The expected bytes are `witty-vt`'s encoder's (its `keypad_keys`, `report_all_keys` and `event_types` tests).
 //! Autorepeat is off on the desk, so a key held across a slow frame adds no repeat.
 //!
 //! The test is `#[ignore]`d: it needs Xvfb, openbox, dbus-run-session and lavapipe. `scripts/check-ignored.sh x11`
-//! runs it (and first builds `jetty-server` and `jetty-keeper`, which the desk needs beside `jetty`). Run it with
-//! `cargo test -p jetty-client-app --test x11_keys -- --ignored --nocapture`; it prints each case's result.
+//! runs it (and first builds `witty-server` and `witty-keeper`, which the desk needs beside `witty`). Run it with
+//! `cargo test -p witty-client-app --test x11_keys -- --ignored --nocapture`; it prints each case's result.
 #![allow(clippy::expect_used)]
 
 #[allow(

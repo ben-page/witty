@@ -40,7 +40,7 @@ opens. The tray, which keeps running after the last window closes, tells the use
 ## Design
 
 - **Where.** The tray's watcher callback (`apps/tray`) passes each reload's errors (as user-facing text) to the
-  `TrayService` through a new input. The decision is pure, in `jetty-tray`, beside the notification policy: inputs
+  `TrayService` through a new input. The decision is pure, in `witty-tray`, beside the notification policy: inputs
   are the reload's error texts, whether a window shows a workspace (any `OverviewWorkspace.window` is `Some` in the
   last Overview), and what was last announced; outputs are show, close or nothing.
 - **"Seen".** The tray remembers the last set of errors the user has been shown, by a window or by the tray. An error

@@ -2,7 +2,7 @@ use super::*;
 use std::sync::Arc;
 
 #[test]
-fn only_jetty_latency_trace_1_turns_the_trace_on() {
+fn only_witty_latency_trace_1_turns_the_trace_on() {
     assert!(latency_trace(Some("1")));
     for off in [None, Some(""), Some("0"), Some("true"), Some(" 1")] {
         assert!(!latency_trace(off), "{off:?}");
@@ -10,17 +10,17 @@ fn only_jetty_latency_trace_1_turns_the_trace_on() {
 }
 
 /// The trace's target reaches the log only when the trace is on, whatever
-/// `JETTY_LOG` says.
+/// `WITTY_LOG` says.
 #[test]
 fn the_trace_reaches_the_log_only_when_asked() {
     use tracing::Level;
     for level in [Level::ERROR, Level::WARN, Level::INFO, Level::TRACE] {
-        assert!(log_filter(level, true).would_enable("jetty_latency", &Level::INFO));
-        assert!(!log_filter(level, false).would_enable("jetty_latency", &Level::INFO));
+        assert!(log_filter(level, true).would_enable("witty_latency", &Level::INFO));
+        assert!(!log_filter(level, false).would_enable("witty_latency", &Level::INFO));
     }
     let filter = log_filter(Level::WARN, true);
-    assert!(filter.would_enable("jetty_server", &Level::WARN));
-    assert!(!filter.would_enable("jetty_server", &Level::INFO));
+    assert!(filter.would_enable("witty_server", &Level::WARN));
+    assert!(!filter.would_enable("witty_server", &Level::INFO));
 }
 
 fn mode_of(p: &Path) -> u32 {
@@ -181,13 +181,13 @@ fn stdout_and_stderr_that_cannot_follow_are_reported_in_the_new_log() {
     let new = std::fs::read_to_string(&path).unwrap();
     assert_eq!(
         new,
-        "jetty-server: stderr still goes to the old log: no dup2\nbbbbbbbbbbbbbbbbbbbb"
+        "witty-server: stderr still goes to the old log: no dup2\nbbbbbbbbbbbbbbbbbbbb"
     );
 }
 
 #[test]
 fn a_log_another_start_rotated_is_not_replaced_by_the_new_one() {
-    // Another `jetty-server` start moved this run's log to `.1` and created a new one.
+    // Another `witty-server` start moved this run's log to `.1` and created a new one.
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("server.log");
     let old = dir.path().join("server.log.1");
@@ -375,7 +375,7 @@ fn a_failed_rotation_is_an_error_and_the_log_is_still_appended_to() {
     assert_eq!(std::fs::metadata(&log).unwrap().len(), LOG_MAX + 1);
     assert_eq!(warnings.len(), 1, "{warnings:?}");
     assert!(
-        warnings[0].starts_with("jetty-server: ") && warnings[0].contains("not rotated"),
+        warnings[0].starts_with("witty-server: ") && warnings[0].contains("not rotated"),
         "{warnings:?}"
     );
     assert!(

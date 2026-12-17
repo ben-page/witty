@@ -6,10 +6,10 @@
 
 ## Context
 Programs that switch the keypad to application mode (DECKPAM), and programs that use the kitty keyboard protocol's
-keypad codes, Super, Hyper and Meta bits and lock bits, get none of them from Jetty (issue #331, split from #229).
-The engine and the wire already carry everything: `jetty-vt` encodes every `Kp*` key under DECKPAM and the kitty
-flags, and every kitty modifier and lock bit; `jetty_protocol::KeyEvent` names every `Kp*` key and carries all eight
-bits; `jetty-term` converts them unchanged. The loss is in the client:
+keypad codes, Super, Hyper and Meta bits and lock bits, get none of them from Witty (issue #331, split from #229).
+The engine and the wire already carry everything: `witty-vt` encodes every `Kp*` key under DECKPAM and the kitty
+flags, and every kitty modifier and lock bit; `witty_protocol::KeyEvent` names every `Kp*` key and carries all eight
+bits; `witty-term` converts them unchanged. The loss is in the client:
 
 - egui-winit 0.38 drops winit's key location and maps the keypad digits to the main-row `Key::Num0`..`Num9`; it
   has no `Key` for `*`, so Keypad `*` arrives as text only.
@@ -28,10 +28,10 @@ the other's press arrives as a repeat, and after one twin's release the other's 
 egui's events alone cannot tell two held twins apart (#363).
 
 ## Decision
-- **A platform port.** `jetty-platform` defines `KeyTap` (`drain` records in arrival order, `mods_now`) and neutral
+- **A platform port.** `witty-platform` defines `KeyTap` (`drain` records in arrival order, `mods_now`) and neutral
   types: `KeypadKey` (the 29 keys the wire names `Kp*`), `RecordedKey` (a keypad key, or the main twin of one),
   `KeyMods` (kitty's eight bit values), `KeyRecord` (the recorded key, press or release, an opaque code, the
-  modifiers at the event). `NoKeyTap` is the impl for Windows and macOS until each gets its own. `jetty-ui` sees only
+  modifiers at the event). `NoKeyTap` is the impl for Windows and macOS until each gets its own. `witty-ui` sees only
   the trait; no `cfg` in its logic.
 - **What a tap records, on every platform.** A press whose keysym is a keypad keysym, named by it; else a press of a
   main key that stands where a keypad key's twin is on a US keyboard, by its place (its evdev code), named as that
@@ -48,7 +48,7 @@ egui's events alone cannot tell two held twins apart (#363).
   `HeldKeys` per seat, kept across a usable new keymap. Feature `wayland-activation` becomes `wayland`.
 - **xkbcommon is loaded at run time through `xkbcommon-dl`.** It is MIT licensed, already in `Cargo.lock` as winit's
   own dependency, and loads libxkbcommon with `dlopen` as winit does, so the build gains no crate and no link-time
-  library. The FFI wrapper lives in `jetty-platform`, the one crate allowed `unsafe`. A missing library, an
+  library. The FFI wrapper lives in `witty-platform`, the one crate allowed `unsafe`. A missing library, an
   oversized keymap (over 1 MiB) or a keymap that does not compile turns the tap off.
 - **The keymap is read with positioned reads**, never `read`: the file description can be shared with the
   compositor and other clients.
@@ -64,7 +64,7 @@ egui's events alone cannot tell two held twins apart (#363).
     library, no compile, no `unsafe`. A core event's state carries the keyboard group, so a layout switch needs no
     read; `NewKeyboardNotify` or `MapNotify` asks for one, and the old map serves until it arrives. `mods_now`
     follows XKB's `StateNotify`. The keycode less 8 is the evdev code the main twins are found by.
-  - **A helper thread does every wait.** `jetty-x11-keys` connects, sets the tap up and reads each new keymap, at most
+  - **A helper thread does every wait.** `witty-x11-keys` connects, sets the tap up and reads each new keymap, at most
     one job at a time, every wait ended by `KEYS_DEADLINE` (5 s: over `ssh -Y` the setup is five round trips). The
     window thread only takes the job's outcome and the events that have arrived (`poll_for_event`, at most 8192 a
     frame); it never connects, sends a request or waits. A failed job, or a lost connection, is tried again on the
@@ -99,15 +99,15 @@ egui's events alone cannot tell two held twins apart (#363).
   release, and it still lacks Hyper, Meta and the locks (winit has none).
 - **Records for every key, aligned with egui's presses by scancode.** Exact per-press bits for every key, but the
   match needs a mirror of egui-winit's physical key table (about 120 rows, private in egui-winit, drifting with each
-  release) and a direct winit dependency in `jetty-ui`. Rejected for now: the per-frame bits differ only when a
+  release) and a direct winit dependency in `witty-ui`. Rejected for now: the per-frame bits differ only when a
   modifier or lock changes between two presses inside one frame.
 - **No xkb: the evdev keypad block for location, real modifiers Mod2 and Mod4 for Num Lock and Super.** Cheaper, but
   wrong on keymaps that move modifiers or keypad keysyms, and it can never report Hyper or Meta.
 - **The `xkbcommon` crate.** A safe API, but a new crate in the lock and a link-time dependency on libxkbcommon.
 - **A second, independent Wayland session for keys.** Decoupled from activation, at the cost of another registry
   roundtrip at window start and a copy of the adoption code; the owner chose to extend the existing listener.
-- **The port in `jetty-core`.** Ports usually live there, but this one is client input plumbing, not domain; it would
-  add a `jetty-platform` to `jetty-core` edge and keyboard types to the domain crate.
+- **The port in `witty-core`.** Ports usually live there, but this one is client input plumbing, not domain; it would
+  add a `witty-platform` to `witty-core` edge and keyboard types to the domain crate.
 - **Keypad records only, with the client guessing held twins from egui's repeat flag** (#363's first option).
   Fixes the main key pressed first, then the keypad key; the other order stays wrong, since the main key's press
   cannot be told from the keypad key's autorepeat.
@@ -203,7 +203,7 @@ egui's events alone cannot tell two held twins apart (#363).
   - in Decision (the Wayland impl):
     > an xkb state, and records each press whose keysym is a keypad keysym, and the release of each recorded press under
     >   its press's key, while the keyboard focuses the window's surface. The tracker remembers the recorded presses per
-    >   keyboard (`jetty_platform::HeldKeypadKeys`, a pure type in the platform port that an X11 tap can reuse); it forgets
+    >   keyboard (`witty_platform::HeldKeypadKeys`, a pure type in the platform port that an X11 tap can reuse); it forgets
     >   them when the keyboard leaves the window and when the tap turns off, and keeps them across a usable new keymap.
   - in Decision (modifier sources): "from the keypad record for a keypad press, else from the tap's state at the
     frame.";

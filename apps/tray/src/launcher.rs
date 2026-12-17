@@ -1,12 +1,12 @@
-//! Opening windows: a tray launch as the client's command line, started as a `jetty` process.
+//! Opening windows: a tray launch as the client's command line, started as a `witty` process.
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use jetty_platform::ActivationToken;
-use jetty_platform::launch::{self, LaunchTarget};
-use jetty_protocol::{LAUNCH_TOKEN_VAR, OverviewRequest};
-use jetty_tray::{Launch, Launcher};
+use witty_platform::ActivationToken;
+use witty_platform::launch::{self, LaunchTarget};
+use witty_protocol::{LAUNCH_TOKEN_VAR, OverviewRequest};
+use witty_tray::{Launch, Launcher};
 
 /// `what` as the client's command line says it; `None` for a workspace id 0, which no server issues and the client
 /// refuses.
@@ -24,7 +24,7 @@ fn launch_target(what: &Launch) -> Option<LaunchTarget> {
     })
 }
 
-/// Starts windows as `jetty` processes (the sibling of this executable, else from `PATH`) with the activation token,
+/// Starts windows as `witty` processes (the sibling of this executable, else from `PATH`) with the activation token,
 /// if it is a valid one; a detached thread reaps each, so none lingers as a zombie.
 pub(crate) struct ProcessLauncher {
     pub(crate) exe: PathBuf,
@@ -42,7 +42,7 @@ impl Launcher for ProcessLauncher {
         let token = token.as_deref().and_then(ActivationToken::new);
         launch::spawn_reaped(
             window_command(&self.exe, &target, token.as_ref()),
-            "jetty-tray-reap",
+            "witty-tray-reap",
         )
     }
 }
@@ -58,12 +58,12 @@ fn window_command(exe: &Path, target: &LaunchTarget, token: Option<&ActivationTo
 #[cfg(test)]
 mod tests {
     use super::*;
-    use jetty_protocol::WorkspaceId;
+    use witty_protocol::WorkspaceId;
     use std::ffi::OsStr;
 
     #[test]
     fn a_window_does_not_inherit_the_launch_token() {
-        let cmd = window_command(Path::new("jetty"), &LaunchTarget::Workspace(1), None);
+        let cmd = window_command(Path::new("witty"), &LaunchTarget::Workspace(1), None);
         let removed = cmd
             .get_envs()
             .any(|(k, v)| k == OsStr::new(LAUNCH_TOKEN_VAR) && v.is_none());

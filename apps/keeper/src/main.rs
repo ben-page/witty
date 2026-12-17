@@ -1,4 +1,4 @@
-//! `jetty-keeper`: the per-user keeper (ADR-0037). It starts every server as its child, is a subreaper, and holds
+//! `witty-keeper`: the per-user keeper (ADR-0037). It starts every server as its child, is a subreaper, and holds
 //! a copy of each terminal's PTY master and a handle on its program, so a server that crashes is replaced at once
 //! and the new server takes the terminals over. It never reads or writes a PTY.
 //!
@@ -6,12 +6,12 @@
 //! `/proc/self/fd`): a pipe or socket its starter left open across `exec` would otherwise stay open for the
 //! keeper's whole life, and reach every server it starts. How many it closed is logged once its log is up.
 //!
-//! One keeper runs per user: it takes `<runtime>/keeper.lock` (`<runtime>` is `$XDG_RUNTIME_DIR/jetty`, where
+//! One keeper runs per user: it takes `<runtime>/keeper.lock` (`<runtime>` is `$XDG_RUNTIME_DIR/witty`, where
 //! `server.sock` lives). A keeper that finds the lock held waits up to 2 s for it, since a keeper on its way out
 //! holds it through its last 1 s of sending; if the lock is still held then, the other keeper is the one, and this
 //! one exits 0. It then leaves its starter's session (`setsid`), becomes a child subreaper, and listens on
-//! `<runtime>/keeper.sock` (`SOCK_SEQPACKET`; the keeper protocol, `jetty_protocol::keeper`). Its stdout and
-//! stderr go to `$XDG_STATE_HOME/jetty/keeper.log` (over 1 MiB at a start, it becomes `keeper.log.1`); a starter
+//! `<runtime>/keeper.sock` (`SOCK_SEQPACKET`; the keeper protocol, `witty_protocol::keeper`). Its stdout and
+//! stderr go to `$XDG_STATE_HOME/witty/keeper.log` (over 1 MiB at a start, it becomes `keeper.log.1`); a starter
 //! gives it that log as its stdout and stderr already, so an error before then is kept too.
 //!
 //! Every connection must come from our own user. It says `Hello` first, within 2 s, and is welcomed in the lower
@@ -93,10 +93,10 @@
 //! send what is queued, and only then lets go of the lock, so a keeper started meanwhile finds it held, never a
 //! socket about to be removed.
 //!
-//! Log level: `JETTY_LOG` (`error`, `warn`, `info`, `debug`, `trace`; default `info`).
+//! Log level: `WITTY_LOG` (`error`, `warn`, `info`, `debug`, `trace`; default `info`).
 //!
-//! Threads: `jetty-keeper-accept`; per connection `jetty-keeper-read-<n>` (decodes, checks the role) and
-//! `jetty-keeper-write-<n>` (all writes to the socket); `jetty-keeper-signals` (`SIGCHLD` and `SIGTERM`); and the
+//! Threads: `witty-keeper-accept`; per connection `witty-keeper-read-<n>` (decodes, checks the role) and
+//! `witty-keeper-write-<n>` (all writes to the socket); `witty-keeper-signals` (`SIGCHLD` and `SIGTERM`); and the
 //! main thread, which owns the table and every decision. The main thread also reaps (`waitid` on any child,
 //! never blocking) and starts the servers, so `Command::spawn`'s own wait for a child whose `exec` failed never
 //! races a reap.
@@ -108,15 +108,15 @@ use std::time::{Duration, Instant};
 
 use anyhow::Context;
 use crossbeam_channel::{Sender, bounded, unbounded};
-use jetty_keeper_app::{Held, Keeper, OsProcesses, accept_loop, open_append};
-use jetty_platform::{
+use witty_keeper_app::{Held, Keeper, OsProcesses, accept_loop, open_append};
+use witty_platform::{
     LockError, become_subreaper, close_inherited_fds, create_private_dir_all, keeper_log_in,
     keeper_socket_in, lock_file, new_session, redirect_stdout_stderr, runtime_dir, seq_listen_at,
     state_dir,
 };
 use signal_hook::consts::{SIGCHLD, SIGTERM};
 
-const USAGE: &str = "usage: jetty-keeper";
+const USAGE: &str = "usage: witty-keeper";
 /// The single-instance lock, in the runtime folder.
 const LOCK_NAME: &str = "keeper.lock";
 /// A log over this many bytes at a start becomes `keeper.log.1`.
@@ -162,7 +162,7 @@ fn main() -> anyhow::Result<ExitCode> {
 
     let (events_tx, events_rx) = unbounded();
     thread::Builder::new()
-        .name("jetty-keeper-accept".into())
+        .name("witty-keeper-accept".into())
         .spawn(move || accept_loop(&listener, &events_tx))
         .context("spawn the accept thread")?;
     tracing::info!(pid = std::process::id(), "keeper started");
@@ -188,7 +188,7 @@ fn init_log(state: &Path) -> anyhow::Result<()> {
     let rotated = rotate_log(&path);
     let file = open_append(&path).with_context(|| format!("open log {}", path.display()))?;
     redirect_stdout_stderr(&file).context("point stdout and stderr at the log")?;
-    let level = std::env::var("JETTY_LOG")
+    let level = std::env::var("WITTY_LOG")
         .ok()
         .and_then(|v| v.parse::<tracing::Level>().ok())
         .unwrap_or(tracing::Level::INFO);
@@ -218,13 +218,13 @@ fn rotate_log(path: &Path) -> std::io::Result<()> {
     std::fs::rename(path, old)
 }
 
-/// Starts `jetty-keeper-signals`: each `SIGCHLD` and `SIGTERM` becomes a wake-up on its channel (`bounded(1)`, so
+/// Starts `witty-keeper-signals`: each `SIGCHLD` and `SIGTERM` becomes a wake-up on its channel (`bounded(1)`, so
 /// any number of signals before the main thread looks cost one).
 fn spawn_signals(child: Sender<()>, term: Sender<()>) -> anyhow::Result<()> {
     let mut signals = signal_hook::iterator::Signals::new([SIGCHLD, SIGTERM])
         .context("register signal handlers")?;
     thread::Builder::new()
-        .name("jetty-keeper-signals".into())
+        .name("witty-keeper-signals".into())
         .spawn(move || {
             for sig in signals.forever() {
                 let wake = if sig == SIGCHLD { &child } else { &term };

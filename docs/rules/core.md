@@ -4,11 +4,11 @@ Every session loads this file. For anything else, read the one file [the index](
 
 ## The repo
 
-- Jetty is an agent-aware terminal emulator in Rust: a background server that owns the terminals, and egui client
+- Witty is an agent-aware terminal emulator in Rust: a background server that owns the terminals, and egui client
   windows. What we're building: `docs/superpowers/specs/2026-12-04-agent-terminal-design.md`.
 - Code rules (architecture, Rust, testing, performance, security): `docs/engineering/standards.md`. Decisions and their
   reasons: `docs/adr/`. The current plan: `docs/superpowers/plans/`.
-- **This repo is public** (`github.com/ben-page/jetty`): commit as `Ben Page <744035+ben-page@users.noreply.github.com>` (the GitHub noreply address; it keeps a real address out of public history), and put nothing from any
+- **This repo is public** (`github.com/ben-page/witty`): commit as `Ben Page <744035+ben-page@users.noreply.github.com>` (the GitHub noreply address; it keeps a real address out of public history), and put nothing from any
   employer or private project in it ([public repo](process/public-repo.md)).
 
 ## Where text goes
@@ -20,7 +20,7 @@ Every session loads this file. For anything else, read the one file [the index](
 
 ## Code non-negotiables (long form: the standards)
 
-- Dependencies point inward: `jetty-core` is pure (no I/O, threads, OS, GUI or serde); `apps/*` (and `tools/*`
+- Dependencies point inward: `witty-core` is pure (no I/O, threads, OS, GUI or serde); `apps/*` (and `tools/*`
   mains, standards §1.2) are the only composition roots.
 - New agents, context providers and platforms are trait impls, never scattered `match` arms or `#[cfg]` in core logic.
 - `thiserror` in libraries, `anyhow` only in `apps/*`, `tools/*` and tests; no `unwrap`/`expect` outside tests except documented
@@ -31,12 +31,12 @@ Every session loads this file. For anything else, read the one file [the index](
   `cargo clippy --workspace --all-targets -- -D warnings`, `cargo doc --workspace --no-deps` with
   `RUSTDOCFLAGS="-D warnings"`, `cargo test --workspace` and `cargo deny check`.
 - Use the domain vocabulary (window, workspace, tab, terminal, session, context) in code, UI and docs (ADR-0006).
-- Conventional Commits, scoped by crate (`feat(jetty-core): …`).
+- Conventional Commits, scoped by crate (`feat(witty-core): …`).
 
 ## Worktrees and landing
 
 - Every change, however small and docs included, gets its own worktree before the first edit:
-  `scripts/new-worktree.sh <name>` creates `~/Solutions/jetty-<name>` on branch `plan/<name>` from `main`.
+  `scripts/new-worktree.sh <name>` creates `~/Solutions/witty-<name>` on branch `plan/<name>` from `main`.
 - **`main` takes no commits.** When your work is done and verified, land it yourself, without asking, with
   `scripts/land.sh` from its worktree: it lands one branch at a time,
   rebases onto `main`, runs the gate (not for docs-only changes), fast-forwards `main` and prints

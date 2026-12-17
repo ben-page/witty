@@ -194,12 +194,12 @@ fn the_four_session_variables_are_read_by_name() {
 
 #[test]
 fn empty_and_invalid_session_variables_are_dropped() {
-    let long = "a".repeat(jetty_protocol::MAX_ARG + 1);
+    let long = "a".repeat(witty_protocol::MAX_ARG + 1);
     for bad in ["", "a\0b", long.as_str()] {
         let env = client_env(|name| (name == "DISPLAY").then(|| bad.to_owned()));
         assert_eq!(env, ClientEnv::default(), "{bad:?}");
     }
-    let at_cap = "a".repeat(jetty_protocol::MAX_ARG);
+    let at_cap = "a".repeat(witty_protocol::MAX_ARG);
     let env = client_env(|name| (name == "DBUS_SESSION_BUS_ADDRESS").then(|| at_cap.clone()));
     assert_eq!(
         env.session_bus.as_deref(),
@@ -219,8 +219,8 @@ fn empty_and_invalid_session_variables_are_dropped() {
 #[test]
 fn only_a_valid_activation_token_is_handed_on() {
     assert_eq!(
-        launch_token(Some("jetty-1_2:x".into()), None).as_deref(),
-        Some("jetty-1_2:x")
+        launch_token(Some("witty-1_2:x".into()), None).as_deref(),
+        Some("witty-1_2:x")
     );
     for bad in [
         None,

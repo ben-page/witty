@@ -26,10 +26,10 @@ upstream = ""
 case = "styles_over_65536"
 verdict = "policy"
 evidence = [
-  "docs/adr/0018-rio-vt-for-emulation.md, Consequences, known limits of rio-vt 0.5.32 that Jetty accepts: 'Styles are interned per grid with a u16 id. Past 65,536 live styles, new cells fall back to the default style, so long truecolor gradients can lose their colors.'",
+  "docs/adr/0018-rio-vt-for-emulation.md, Consequences, known limits of rio-vt 0.5.32 that Witty accepts: 'Styles are interned per grid with a u16 id. Past 65,536 live styles, new cells fall back to the default style, so long truecolor gradients can lose their colors.'",
   "rio-vt 0.5.32 src/crosswords/style.rs: 'pub type StyleId = u16' (line 19), DEFAULT_STYLE_ID = 0 (line 22); StyleSet::intern (line 286) -> intern_slow returns DEFAULT_STYLE_ID once styles.len() >= u16::MAX (lines 312-317), after reclaim_styles has swept unreferenced ids",
   "alacritty_terminal keeps every color: the case's color differences are each an Rgb foreground in alacritty_terminal against the default foreground in rio-vt 0.5.32",
-  "Jetty keeps the text: crates/jetty-term/src/tests/rows.rs styles_past_65536_keep_text_and_color feeds 70,000 cells with distinct truecolor foregrounds and asserts every character and the last cell's color survive the snapshot",
+  "Witty keeps the text: crates/witty-term/src/tests/rows.rs styles_past_65536_keep_text_and_color feeds 70,000 cells with distinct truecolor foregrounds and asserts every character and the last cell's color survive the snapshot",
 ]
 upstream = ""
 
@@ -41,7 +41,7 @@ evidence = [
   "Fuzz reproducer '0123456789<space><space> \\r\\n' then a narrow resize shows the same difference (rio-vt spike, issue #75; results in commit a382d7c: policy difference, harmless)",
   "kitty kitty/resize.c, init_src_line() (lines 89-90, kitty 5db21cf): '// Trim trailing blanks' then 'while (r->src_x_limit && r->src.line.cpu_cells[r->src_x_limit - 1].ch_and_idx == BLANK_CHAR) r->src_x_limit--;', and kitty/data-types.h line 179 '#define BLANK_CHAR 0': only never-written or erased cells (codepoint 0) are trimmed, so a typed space (U+0020), the spilled cell in this case, is kept, as rio-vt keeps it (corrected 2026-12-07, issue #110: an earlier reading took this as agreeing with alacritty_terminal)",
   "Ghostty src/terminal/PageList.zig, ReflowCursor.reflowRow() (line 1746, ghostty c459db3): 'First up we trim non-semantic rightmost blanks', walking back while cells[cols_len - 1].isEmpty(); src/terminal/page.zig Cell.isEmpty (line 2689) is isBlank() for codepoint cells, and Cell.hasText (line 2652) is 'self.content.codepoint.data != 0', so a typed space is text and is kept, as in rio-vt",
-  "alacritty_terminal 0.26 src/term/cell.rs, GridCell::is_empty (line 226): '(self.c == ' ' || self.c == '\\t')' with default colors and flags counts as empty; alacritty_terminal stores an erased cell as a space, so it cannot tell a typed space from an erased cell and drops both. alacritty_terminal is the outlier; the verdict stays policy because no DEC or xterm text covers reflow and the extra row is harmless to Jetty",
+  "alacritty_terminal 0.26 src/term/cell.rs, GridCell::is_empty (line 226): '(self.c == ' ' || self.c == '\\t')' with default colors and flags counts as empty; alacritty_terminal stores an erased cell as a space, so it cannot tell a typed space from an erased cell and drops both. alacritty_terminal is the outlier; the verdict stays policy because no DEC or xterm text covers reflow and the extra row is harmless to Witty",
 ]
 upstream = ""
 
@@ -50,7 +50,7 @@ case = "zwj_family_mode2027"
 verdict = "expected"
 evidence = [
   "rio-vt honours mode 2027 (grapheme clustering): a ZWJ family is one two-cell cluster; alacritty_terminal has no mode 2027 and gives the wcwidth sum (rio-vt spike, issue #75; results in commit a382d7c)",
-  "The harness runs rio with grapheme clustering off by default (Jetty would use set_grapheme_clustering(false)); this case turns it on explicitly, so the difference is the point of the case",
+  "The harness runs rio with grapheme clustering off by default (Witty would use set_grapheme_clustering(false)); this case turns it on explicitly, so the difference is the point of the case",
   "Mode 2027 spec, contour-terminal/terminal-unicode-core spec/terminal-unicode-core.tex (read 2026-12-07, commit 64f5385), section Semantics, Grapheme Cluster: 'With this mode enabled, the terminal MUST support grapheme clusters'; section Emoji: 'ZWJ emoji are required to be displayed as a single image with a width of 2 grid cells.'; section Mode Switching: set the mode with SM for conformance, reset with RM for 'undefined behavior'",
   "Ghostty implements it: src/terminal/modes.zig lists '.{ .name = \"grapheme_cluster\", .value = 2027 }' (read 2026-12-07, ghostty c459db3), and src/terminal/Terminal.zig, print path (line 670) reads 'const grapheme_cluster = self.modes.get(.grapheme_cluster)' and branches on it ('if (grapheme_cluster and screen.cursor.x != 0)', line 809), so clustering is gated by mode 2027",
 ]

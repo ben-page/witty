@@ -1,7 +1,7 @@
 //! Single window mode's launch handoff (the crate docs describe it), and the launch that has nothing to do.
 
-use jetty_protocol::{ClientEnv, OverviewRequest};
-use jetty_ui::{Handoff, PreConnected};
+use witty_protocol::{ClientEnv, OverviewRequest};
+use witty_ui::{Handoff, PreConnected};
 
 use crate::args::{Args, launch_token};
 
@@ -30,7 +30,7 @@ pub(crate) fn may_hand_off(args: &Args) -> bool {
 /// opens as before.
 pub(crate) fn hand_off(
     args: &Args,
-    settings: &jetty_config::Settings,
+    settings: &witty_config::Settings,
     home: Option<&str>,
     env: &ClientEnv,
     latency_trace: bool,
@@ -38,7 +38,7 @@ pub(crate) fn hand_off(
     if !may_hand_off(args) {
         return Start::Window(None);
     }
-    let Some(request) = jetty_ui::handoff_request(settings.workspaces.window_mode, &args.attach)
+    let Some(request) = witty_ui::handoff_request(settings.workspaces.window_mode, &args.attach)
     else {
         return Start::Window(None);
     };
@@ -49,12 +49,12 @@ pub(crate) fn hand_off(
     // A launch refused at a wire cap is left out (the open window starts the shell). Said on stderr, as the window
     // that carries the handoff out is another process; a window this launch opens says it too.
     let launch =
-        jetty_ui::first_launch(settings, args.profile.as_deref(), home).unwrap_or_else(|e| {
+        witty_ui::first_launch(settings, args.profile.as_deref(), home).unwrap_or_else(|e| {
             tracing::warn!(error = %e, "the profile's launch is refused");
-            eprintln!("jetty: not launched: {e}");
+            eprintln!("witty: not launched: {e}");
             None
         });
-    match jetty_ui::hand_off(request, token, launch, env.clone(), latency_trace) {
+    match witty_ui::hand_off(request, token, launch, env.clone(), latency_trace) {
         Ok(Handoff::HandedOff) => {
             tracing::info!(?request, "handed off to the open window");
             Start::HandedOff
@@ -81,7 +81,7 @@ pub(crate) fn nothing_to_quit(
 /// Whether a server answers on this user's socket (a connection only; it is
 /// dropped before any handshake).
 pub(crate) fn server_running() -> bool {
-    jetty_platform::socket_path().is_ok_and(|p| jetty_platform::connect_at(&p).is_ok())
+    witty_platform::socket_path().is_ok_and(|p| witty_platform::connect_at(&p).is_ok())
 }
 
 #[cfg(test)]

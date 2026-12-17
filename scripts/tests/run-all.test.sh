@@ -48,9 +48,9 @@ t_empty_directory_is_a_failure() {
 t_suites_get_a_scrubbed_environment() {
   stubs f; local repo="$TMP/f-repo"; git init -q "$repo"
   stub one.test.sh 'env >"$(dirname "$0")/env.out"; echo "Passed: 1, Failed: 0"'
-  OUT="$(JETTY_GATE=x RELEASE_GATE_BUILD=x CASES=x ALLOW_NOISY=x GIT_DIR="$repo/.git" GIT_WORK_TREE="$repo" FUTURE_KNOB=x \
+  OUT="$(WITTY_GATE=x RELEASE_GATE_BUILD=x CASES=x ALLOW_NOISY=x GIT_DIR="$repo/.git" GIT_WORK_TREE="$repo" FUTURE_KNOB=x \
     bash "$HERE/scripts/tests/run-all.sh" "$D" 2>&1)"; rc=$?
-  local leaked; leaked="$(grep -E '^(JETTY_GATE|RELEASE_GATE_BUILD|CASES|ALLOW_NOISY|GIT_[A-Z_]*|FUTURE_KNOB)=' "$D/env.out" 2>&1)"
+  local leaked; leaked="$(grep -E '^(WITTY_GATE|RELEASE_GATE_BUILD|CASES|ALLOW_NOISY|GIT_[A-Z_]*|FUTURE_KNOB)=' "$D/env.out" 2>&1)"
   [ $rc -eq 0 ] && [ -s "$D/env.out" ] && [ -z "$leaked" ] && grep -q '^PATH=' "$D/env.out" && ok "${FUNCNAME[0]}" \
     || bad "${FUNCNAME[0]}" "rc=$rc leaked=$leaked out=$OUT"
 }
@@ -95,7 +95,7 @@ t_final_total_counts_a_broken_suite_as_failed() {
 t_a_hung_suite_times_out_and_fails() {
   stubs l; stub one.test.sh 'echo "Passed: 2, Failed: 0"'; stub two.test.sh 'echo started; exec sleep 300'
   local start=$SECONDS
-  OUT="$(JETTY_SUITE_TIMEOUT=1 timeout 30 bash "$HERE/scripts/tests/run-all.sh" "$D" 2>&1)"; rc=$?
+  OUT="$(WITTY_SUITE_TIMEOUT=1 timeout 30 bash "$HERE/scripts/tests/run-all.sh" "$D" 2>&1)"; rc=$?
   local took=$((SECONDS - start))
   [ $rc -ne 0 ] && [ $took -lt 15 ] && grep -q 'two.test.sh: timed out after 1s' <<<"$OUT" && grep -q 'started' <<<"$OUT" \
     && [ "$(tail -n 1 <<<"$OUT")" = 'Passed: 2, Failed: 1' ] && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "rc=$rc took=$took out=$OUT"
@@ -104,7 +104,7 @@ t_a_hung_suite_times_out_and_fails() {
 t_a_suite_that_ignores_term_is_killed() {
   stubs m; stub one.test.sh "trap '' TERM; sleep 300 & wait"
   local start=$SECONDS
-  OUT="$(JETTY_SUITE_TIMEOUT=1 timeout 40 bash "$HERE/scripts/tests/run-all.sh" "$D" 2>&1)"; rc=$?
+  OUT="$(WITTY_SUITE_TIMEOUT=1 timeout 40 bash "$HERE/scripts/tests/run-all.sh" "$D" 2>&1)"; rc=$?
   local took=$((SECONDS - start))
   [ $rc -ne 0 ] && [ $took -lt 25 ] && grep -q 'one.test.sh: timed out after 1s' <<<"$OUT" && ok "${FUNCNAME[0]}" \
     || bad "${FUNCNAME[0]}" "rc=$rc took=$took out=$OUT"
@@ -114,8 +114,8 @@ t_the_suite_timeout_must_be_a_positive_integer() {
   local v why=""
   stubs n; stub one.test.sh 'touch "$(dirname "$0")/ran"; echo "Passed: 1, Failed: 0"'
   for v in abc 0 -1 ''; do
-    OUT="$(JETTY_SUITE_TIMEOUT="$v" bash "$HERE/scripts/tests/run-all.sh" "$D" 2>&1)"; rc=$?
-    { [ $rc -eq 2 ] && grep -q JETTY_SUITE_TIMEOUT <<<"$OUT" && [ ! -e "$D/ran" ]; } || why+="[value='$v' rc=$rc ran=$([ -e "$D/ran" ] && echo yes || echo no) out=$OUT] "
+    OUT="$(WITTY_SUITE_TIMEOUT="$v" bash "$HERE/scripts/tests/run-all.sh" "$D" 2>&1)"; rc=$?
+    { [ $rc -eq 2 ] && grep -q WITTY_SUITE_TIMEOUT <<<"$OUT" && [ ! -e "$D/ran" ]; } || why+="[value='$v' rc=$rc ran=$([ -e "$D/ran" ] && echo yes || echo no) out=$OUT] "
   done
   [ -z "$why" ] && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "$why"
 }

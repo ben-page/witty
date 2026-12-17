@@ -1,10 +1,10 @@
-//! Fuzzing jetty-vt on streams that need no second engine: each property takes the engine as an argument, and a
-//! faulty test engine shows each one failing before it is trusted on jetty-vt.
+//! Fuzzing witty-vt on streams that need no second engine: each property takes the engine as an argument, and a
+//! faulty test engine shows each one failing before it is trusted on witty-vt.
 
 use vt_diff::Case;
 use vt_diff::conformance::EngineUnderTest;
 use vt_diff::corpus;
-use vt_diff::engine::{Engine, JettyVt, JettyVtUnderTest, Output, Snap};
+use vt_diff::engine::{Engine, WittyVt, WittyVtUnderTest, Output, Snap};
 use vt_diff::fuzz::{
     self, Generator, Property, Violation, check_chunking, check_stream, fuzz as run_fuzz,
 };
@@ -13,7 +13,7 @@ use vt_diff::spec::SpecCase;
 /// Streams of each kind the fixed set feeds (see the report for the time this costs).
 const STREAMS: u64 = 200;
 
-/// Seeds skipped by name because jetty-vt fails a property on them; each has a bug issue.
+/// Seeds skipped by name because witty-vt fails a property on them; each has a bug issue.
 const SKIPPED: &Skip = &[];
 
 /// What the faulty engine gets wrong.
@@ -27,7 +27,7 @@ enum Fault {
     CursorOutside,
     /// Keeps more history than the case allows.
     KeepsTooMuchHistory,
-    /// Keeps twice the scrollback: under jetty-vt's limit, but a push grows history past the scrollback.
+    /// Keeps twice the scrollback: under witty-vt's limit, but a push grows history past the scrollback.
     GrowsPastItsScrollback,
     /// Drops a chunk of one byte, so chunking changes the screen.
     DropsSingleBytes,
@@ -43,7 +43,7 @@ struct Faulty(Fault);
 
 struct FaultyEngine {
     fault: Fault,
-    inner: JettyVt,
+    inner: WittyVt,
     cols: usize,
     /// A chunk was fed since the output was last taken.
     fed: bool,
@@ -60,18 +60,18 @@ impl EngineUnderTest for Faulty {
         Ok(())
     }
 
-    /// jetty-vt's, which the faulty engine wraps: only `KeepsTooMuchHistory` keeps more.
+    /// witty-vt's, which the faulty engine wraps: only `KeepsTooMuchHistory` keeps more.
     fn history_limit(&self, scrollback: usize) -> usize {
-        JettyVtUnderTest.history_limit(scrollback)
+        WittyVtUnderTest.history_limit(scrollback)
     }
 
     fn build(&self, case: &SpecCase) -> Box<dyn Engine> {
         let inner = match self.0 {
-            Fault::KeepsTooMuchHistory => JettyVt::new(case.cols, case.rows, 10_000),
+            Fault::KeepsTooMuchHistory => WittyVt::new(case.cols, case.rows, 10_000),
             Fault::GrowsPastItsScrollback => {
-                JettyVt::new(case.cols, case.rows, 2 * fuzz::SCROLLBACK)
+                WittyVt::new(case.cols, case.rows, 2 * fuzz::SCROLLBACK)
             }
-            _ => JettyVt::for_case(case),
+            _ => WittyVt::for_case(case),
         };
         Box::new(FaultyEngine {
             fault: self.0,
@@ -199,24 +199,24 @@ fn assert_clean(what: &str, failures: &[String]) {
 }
 
 #[test]
-fn jetty_vt_survives_random_streams() {
+fn witty_vt_survives_random_streams() {
     assert_clean(
         "random streams",
-        &survive(&JettyVtUnderTest, Generator::Random, SKIPPED),
+        &survive(&WittyVtUnderTest, Generator::Random, SKIPPED),
     );
 }
 
 #[test]
-fn jetty_vt_survives_malformed_streams() {
+fn witty_vt_survives_malformed_streams() {
     assert_clean(
         "malformed streams",
-        &survive(&JettyVtUnderTest, Generator::Malformed, SKIPPED),
+        &survive(&WittyVtUnderTest, Generator::Malformed, SKIPPED),
     );
 }
 
 #[test]
 fn chunking_does_not_change_the_snapshot() {
-    assert_clean("chunking", &chunking(&JettyVtUnderTest, SKIPPED));
+    assert_clean("chunking", &chunking(&WittyVtUnderTest, SKIPPED));
 }
 
 #[test]

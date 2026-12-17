@@ -137,7 +137,7 @@ PY
   [ -z "$out" ] && ok "$name" || bad "$name" "not inheriting: $out"
 }
 
-# jetty-platform's lint tables equal the workspace's, except `unsafe_code` (`deny` there, `forbid` in the workspace).
+# witty-platform's lint tables equal the workspace's, except `unsafe_code` (`deny` there, `forbid` in the workspace).
 # Parsed, so comments, spacing and key order do not matter.
 t_platform_lints_match_the_workspace() {
   local name=${FUNCNAME[0]} out
@@ -145,7 +145,7 @@ t_platform_lints_match_the_workspace() {
 import sys, os, tomllib
 root = sys.argv[1]
 ws = tomllib.load(open(os.path.join(root, "Cargo.toml"), "rb"))["workspace"]["lints"]
-pl = tomllib.load(open(os.path.join(root, "crates/jetty-platform/Cargo.toml"), "rb"))["lints"]
+pl = tomllib.load(open(os.path.join(root, "crates/witty-platform/Cargo.toml"), "rb"))["lints"]
 problems = []
 if ws.get("rust", {}).get("unsafe_code") != "forbid":
     problems.append("workspace unsafe_code is not forbid")
@@ -219,8 +219,8 @@ t_every_variable_the_gates_read_is_classified() {
 # lower-case bare argument (a closure's parameter) and an escaped `\"` (the call is inside a string). It fails, naming the site, on an upper-case constant it cannot resolve, on any other argument (a path
 # such as `super::X` or `Self::X`, a reference `&X`, a raw string, an expression), and on a `use std::env::var` (or
 # `var_os`, or a glob) import, whose bare `var(...)` calls it would not see. Not seen, so listed by hand: names read
-# through a closure (apps/client's `client_env`, jetty-agents' `from_vars`, jetty-server's shells.rs through
-# jetty-pty's integration), the whole environment passed on (`vars_os`), and reads inside libraries.
+# through a closure (apps/client's `client_env`, witty-agents' `from_vars`, witty-server's shells.rs through
+# witty-pty's integration), the whole environment passed on (`vars_os`), and reads inside libraries.
 t_every_variable_the_binaries_read_is_listed() {
   local name=${FUNCNAME[0]} lists finds listed kind v where missing="" noreason="" dup="" differ="" e
   lists="$(sed -n '/^# classification:begin/,/^# classification:end/p' "$HERE/scripts/release-gate.sh")"

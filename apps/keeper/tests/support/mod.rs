@@ -6,10 +6,10 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitStatus, Stdio};
 use std::time::{Duration, Instant};
 
-use jetty_platform::{
+use witty_platform::{
     SeqStream, own_euid, recv_with_fds, send_with_fds, seq_connect_at, seq_listen_at, wait_readable,
 };
-use jetty_protocol::keeper::{
+use witty_protocol::keeper::{
     FromKeeper, KEEPER_MAX_PACKET, KEEPER_PROTO, Role, ToKeeper, decode, encode,
 };
 
@@ -47,22 +47,22 @@ impl Sandbox {
     }
 
     pub fn socket(&self) -> PathBuf {
-        self.runtime.join("jetty").join("keeper.sock")
+        self.runtime.join("witty").join("keeper.sock")
     }
 
-    /// Starts `jetty-keeper` in the sandbox.
+    /// Starts `witty-keeper` in the sandbox.
     pub fn keeper(&self) -> ChildGuard {
-        Command::new(env!("CARGO_BIN_EXE_jetty-keeper"))
+        Command::new(env!("CARGO_BIN_EXE_witty-keeper"))
             .env("XDG_RUNTIME_DIR", &self.runtime)
             .env("XDG_STATE_HOME", self.path().join("state"))
             .env("HOME", self.path())
-            .env_remove("JETTY_LOG")
+            .env_remove("WITTY_LOG")
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null())
             .spawn()
             .map(ChildGuard)
-            .expect("spawn jetty-keeper")
+            .expect("spawn witty-keeper")
     }
 
     /// Starts a keeper and waits for its socket.
@@ -89,7 +89,7 @@ impl Sandbox {
 
     /// The keeper's log, for failure messages.
     pub fn log(&self) -> String {
-        let path = self.path().join("state").join("jetty").join("keeper.log");
+        let path = self.path().join("state").join("witty").join("keeper.log");
         format!(
             "keeper.log:\n{}",
             std::fs::read_to_string(path).unwrap_or_default()
@@ -112,7 +112,7 @@ impl Sandbox {
                     .to_vec(),
                 env: vec![
                     (b"XDG_RUNTIME_DIR".to_vec(), bytes(self.runtime.as_os_str())),
-                    (b"JETTY_TEST_RELAY".to_vec(), bytes(relay.as_os_str())),
+                    (b"WITTY_TEST_RELAY".to_vec(), bytes(relay.as_os_str())),
                 ],
                 log: bytes(self.path().join(format!("{build}.log")).as_os_str()),
             },

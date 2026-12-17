@@ -10,12 +10,12 @@ SYS_PATH="/usr/local/bin:/usr/bin:/bin"
 ok()  { PASS=$((PASS+1)); echo "PASS $1"; }
 bad() { FAIL=$((FAIL+1)); FAILED+=("$1"); echo "FAIL $1: $2"; }
 # Points D at a throwaway tree holding copies of check.sh and install.sh, a stub scripts/tests/run-all.sh (the real
-# one would recurse into this suite), two library crate directories (crates/jetty-a, crates/jetty-b) and a stand-in
+# one would recurse into this suite), two library crate directories (crates/witty-a, crates/witty-b) and a stand-in
 # cargo in $D/bin. $D/cargo.log has one line per cargo call.
 # CARGO_FAILS=<word> makes the stand-in cargo fail on a call whose arguments contain <word>. CARGO_TREE_OUT=<text> is
 # what a `cargo tree` call prints (nothing by default).
 sandbox() {
-  D="$TMP/$1"; mkdir -p "$D/bin" "$D/tree/scripts/tests" "$D/tree/crates/jetty-a" "$D/tree/crates/jetty-b"
+  D="$TMP/$1"; mkdir -p "$D/bin" "$D/tree/scripts/tests" "$D/tree/crates/witty-a" "$D/tree/crates/witty-b"
   cp "$HERE/scripts/check.sh" "$HERE/scripts/install.sh" "$D/tree/scripts/"
   printf '#!/bin/sh\necho "run-all" >>"%s/cargo.log"\n' "$D" >"$D/tree/scripts/tests/run-all.sh"
   cat >"$D/bin/cargo" <<STUB
@@ -39,10 +39,10 @@ t_every_cargo_call_is_locked() {
 t_each_app_is_checked_alone() {
   sandbox b; out="$(run)"; rc=$?
   host="$(grep -v -e '--target' "$D/cargo.log")"
-  per_app="$(grep -c -e '^clippy .*-p jetty-' <<<"$host")"
+  per_app="$(grep -c -e '^clippy .*-p witty-' <<<"$host")"
   multi="$(grep -c -e '^clippy .*-p .* -p ' <<<"$host")"
   one_each=1
-  for pkg in jetty-client-app jetty-server-app jetty-tray-app jetty-keeper-app; do
+  for pkg in witty-client-app witty-server-app witty-tray-app witty-keeper-app; do
     [ "$(grep -c -e "^clippy --locked -p $pkg -- -D warnings$" "$D/cargo.log")" -eq 1 ] || one_each=0
   done
   [ $rc -eq 0 ] && [ "$per_app" -eq 4 ] && [ "$multi" -eq 0 ] && [ $one_each -eq 1 ] \
@@ -50,16 +50,16 @@ t_each_app_is_checked_alone() {
 }
 t_another_app_is_checked_without_editing_check_sh() {
   sandbox c
-  sed -i 's|^  echo "keeper jetty-keeper-app"$|&\n  echo "extra jetty-extra-app"|' "$D/tree/scripts/install.sh"
+  sed -i 's|^  echo "keeper witty-keeper-app"$|&\n  echo "extra witty-extra-app"|' "$D/tree/scripts/install.sh"
   out="$(run)"; rc=$?
-  [ $rc -eq 0 ] && grep -q -e '^clippy --locked -p jetty-extra-app -- -D warnings$' "$D/cargo.log" \
+  [ $rc -eq 0 ] && grep -q -e '^clippy --locked -p witty-extra-app -- -D warnings$' "$D/cargo.log" \
     && cmp -s "$HERE/scripts/check.sh" "$D/tree/scripts/check.sh" \
     && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "rc=$rc log=$(cat "$D/cargo.log") out=$out"
 }
 t_a_failing_step_stops_the_gate() {
-  sandbox d; out="$(CARGO_FAILS="-p jetty-server-app" run)"; rc=$?
-  [ $rc -ne 0 ] && grep -q -e '-p jetty-server-app' "$D/cargo.log" \
-    && ! grep -q -e '-p jetty-tray-app' "$D/cargo.log" && ! grep -q -e '^test' "$D/cargo.log" \
+  sandbox d; out="$(CARGO_FAILS="-p witty-server-app" run)"; rc=$?
+  [ $rc -ne 0 ] && grep -q -e '-p witty-server-app' "$D/cargo.log" \
+    && ! grep -q -e '-p witty-tray-app' "$D/cargo.log" && ! grep -q -e '^test' "$D/cargo.log" \
     && ! grep -q -e 'deny' "$D/cargo.log" && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "rc=$rc log=$(cat "$D/cargo.log") out=$out"
 }
 t_a_failing_first_step_runs_nothing_after() {
@@ -68,33 +68,33 @@ t_a_failing_first_step_runs_nothing_after() {
     && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "rc=$rc log=$(cat "$D/cargo.log") out=$out"
 }
 t_an_app_that_links_a_pty_library_fails() {
-  sandbox f; out="$(CARGO_TREE_OUT=$'jetty-client-app v0.1.0\n└── portable-pty v0.9.0' run)"; rc=$?
-  [ $rc -ne 0 ] && grep -q -e '^tree --locked -p jetty-client-app' "$D/cargo.log" && ! grep -q -e '^test' "$D/cargo.log" \
+  sandbox f; out="$(CARGO_TREE_OUT=$'witty-client-app v0.1.0\n└── portable-pty v0.9.0' run)"; rc=$?
+  [ $rc -ne 0 ] && grep -q -e '^tree --locked -p witty-client-app' "$D/cargo.log" && ! grep -q -e '^test' "$D/cargo.log" \
     && ! grep -q -e 'deny' "$D/cargo.log" && grep -q 'portable-pty' <<<"$out" \
     && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "rc=$rc log=$(cat "$D/cargo.log") out=$out"
 }
 t_the_tray_app_may_not_link_a_pty_library_either() {
   sandbox g; out="$(CARGO_TREE_OUT=portable-pty run)"; rc=$?
-  [ $rc -ne 0 ] && grep -q -e '^tree --locked -p jetty-tray-app' "$D/cargo.log" \
+  [ $rc -ne 0 ] && grep -q -e '^tree --locked -p witty-tray-app' "$D/cargo.log" \
     && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "rc=$rc log=$(cat "$D/cargo.log") out=$out"
 }
 t_the_keeper_app_may_not_link_a_pty_library_either() {
   sandbox k; out="$(CARGO_TREE_OUT=portable-pty run)"; rc=$?
-  [ $rc -ne 0 ] && grep -q -e '^tree --locked -p jetty-keeper-app' "$D/cargo.log" \
-    && ! grep -q -e '^tree --locked -p jetty-server-app' "$D/cargo.log" \
+  [ $rc -ne 0 ] && grep -q -e '^tree --locked -p witty-keeper-app' "$D/cargo.log" \
+    && ! grep -q -e '^tree --locked -p witty-server-app' "$D/cargo.log" \
     && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "rc=$rc log=$(cat "$D/cargo.log") out=$out"
 }
 t_apps_whose_tree_names_other_crates_pass() {
-  sandbox h; out="$(CARGO_TREE_OUT=$'jetty-client-app v0.1.0\n└── rustix v1.0.0' run)"; rc=$?
-  [ $rc -eq 0 ] && grep -q -e '^tree --locked -p jetty-client-app' "$D/cargo.log" \
+  sandbox h; out="$(CARGO_TREE_OUT=$'witty-client-app v0.1.0\n└── rustix v1.0.0' run)"; rc=$?
+  [ $rc -eq 0 ] && grep -q -e '^tree --locked -p witty-client-app' "$D/cargo.log" \
     && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "rc=$rc log=$(cat "$D/cargo.log") out=$out"
 }
 
 t_a_windows_build_break_fails_the_gate() {
   sandbox i; out="$(CARGO_FAILS=windows-gnu run)"; rc=$?
   line="$(grep -e '^clippy --locked --target x86_64-pc-windows-gnu ' "$D/cargo.log")"
-  [ $rc -ne 0 ] && grep -q -e '-p jetty-platform ' <<<"$line" && grep -q -e '-p jetty-dbus' <<<"$line" \
-    && grep -q -e '--features jetty-platform/window-session -- -D warnings$' <<<"$line" \
+  [ $rc -ne 0 ] && grep -q -e '-p witty-platform ' <<<"$line" && grep -q -e '-p witty-dbus' <<<"$line" \
+    && grep -q -e '--features witty-platform/window-session -- -D warnings$' <<<"$line" \
     && ! grep -q -e 'apple-darwin' "$D/cargo.log" \
     && ! grep -q -e '^test' "$D/cargo.log" && ! grep -q -e 'deny' "$D/cargo.log" \
     && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "rc=$rc log=$(cat "$D/cargo.log") out=$out"
@@ -103,12 +103,12 @@ t_a_macos_build_break_fails_the_gate() {
   sandbox j; out="$(CARGO_FAILS=apple-darwin run)"; rc=$?
   line="$(grep -e '^clippy --locked --target aarch64-apple-darwin ' "$D/cargo.log")"
   every=1
-  for pkg in jetty-platform jetty-core jetty-protocol jetty-vt jetty-term jetty-dbus jetty-latency-probe jetty-config jetty-persist \
-    jetty-preview jetty-render jetty-tray; do
+  for pkg in witty-platform witty-core witty-protocol witty-vt witty-term witty-dbus witty-latency-probe witty-config witty-persist \
+    witty-preview witty-render witty-tray; do
     grep -q -e "-p $pkg " <<<"$line" || every=0
   done
   [ $rc -ne 0 ] && [ $every -eq 1 ] \
-    && grep -q -e '--features jetty-platform/window-session -- -D warnings$' <<<"$line" \
+    && grep -q -e '--features witty-platform/window-session -- -D warnings$' <<<"$line" \
     && ! grep -q -e '^test' "$D/cargo.log" && ! grep -q -e 'deny' "$D/cargo.log" \
     && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "rc=$rc log=$(cat "$D/cargo.log") out=$out"
 }
@@ -124,16 +124,16 @@ t_the_docs_build_with_warnings_denied_before_the_tests() {
 t_each_library_crate_is_documented_alone() {
   sandbox o; out="$(run)"; rc=$?
   ws="$(grep -n -e '^doc --locked --workspace' "$D/cargo.log" | cut -d: -f1)"
-  a="$(grep -n -x -e 'doc --locked -p jetty-a --no-deps' "$D/cargo.log" | cut -d: -f1)"
-  b="$(grep -n -x -e 'doc --locked -p jetty-b --no-deps' "$D/cargo.log" | cut -d: -f1)"
+  a="$(grep -n -x -e 'doc --locked -p witty-a --no-deps' "$D/cargo.log" | cut -d: -f1)"
+  b="$(grep -n -x -e 'doc --locked -p witty-b --no-deps' "$D/cargo.log" | cut -d: -f1)"
   t="$(grep -n -e '^test' "$D/cargo.log" | cut -d: -f1)"
   [ $rc -eq 0 ] && [ -n "$a" ] && [ -n "$b" ] && [ "$ws" -lt "$a" ] && [ "$b" -lt "$t" ] \
     && [ "$(cat "$D/docflags")" = "-D warnings" ] \
     && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "rc=$rc log=$(cat "$D/cargo.log") out=$out"
 }
 t_a_crate_alone_doc_error_fails_the_gate() {
-  sandbox p; out="$(CARGO_FAILS="-p jetty-a --no-deps" run)"; rc=$?
-  [ $rc -ne 0 ] && grep -q -e '^doc --locked -p jetty-a' "$D/cargo.log" && ! grep -q -e '^test' "$D/cargo.log" \
+  sandbox p; out="$(CARGO_FAILS="-p witty-a --no-deps" run)"; rc=$?
+  [ $rc -ne 0 ] && grep -q -e '^doc --locked -p witty-a' "$D/cargo.log" && ! grep -q -e '^test' "$D/cargo.log" \
     && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "rc=$rc log=$(cat "$D/cargo.log") out=$out"
 }
 t_a_doc_error_fails_the_gate() {
@@ -152,11 +152,11 @@ t_the_gate_runs_every_step_in_order() {
     ( source "$D/tree/scripts/install.sh"
       while read -r _ pkg; do echo "clippy --locked -p $pkg -- -D warnings"; done < <(apps)
       while read -r name pkg; do [ "$name" = server ] || echo "tree --locked -p $pkg -e normal"; done < <(apps) )
-    echo "clippy --locked --target x86_64-pc-windows-gnu -p jetty-platform -p jetty-core -p jetty-protocol -p jetty-vt -p jetty-term -p jetty-dbus -p jetty-latency-probe --features jetty-platform/window-session -- -D warnings"
-    echo "clippy --locked --target aarch64-apple-darwin -p jetty-platform -p jetty-core -p jetty-protocol -p jetty-vt -p jetty-term -p jetty-dbus -p jetty-latency-probe -p jetty-config -p jetty-persist -p jetty-preview -p jetty-render -p jetty-tray --features jetty-platform/window-session -- -D warnings"
+    echo "clippy --locked --target x86_64-pc-windows-gnu -p witty-platform -p witty-core -p witty-protocol -p witty-vt -p witty-term -p witty-dbus -p witty-latency-probe --features witty-platform/window-session -- -D warnings"
+    echo "clippy --locked --target aarch64-apple-darwin -p witty-platform -p witty-core -p witty-protocol -p witty-vt -p witty-term -p witty-dbus -p witty-latency-probe -p witty-config -p witty-persist -p witty-preview -p witty-render -p witty-tray --features witty-platform/window-session -- -D warnings"
     echo "doc --locked --workspace --no-deps"
-    echo "doc --locked -p jetty-a --no-deps"
-    echo "doc --locked -p jetty-b --no-deps"
+    echo "doc --locked -p witty-a --no-deps"
+    echo "doc --locked -p witty-b --no-deps"
     echo "test --locked --workspace"
     echo "deny --locked check"
   } >"$D/expected.log"

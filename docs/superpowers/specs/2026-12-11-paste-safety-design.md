@@ -5,7 +5,7 @@ defaults below).
 
 ## Intent
 
-A paste reaches the program today with no question asked. The server cleans it (`crates/jetty-vt/src/input/paste.rs`):
+A paste reaches the program today with no question asked. The server cleans it (`crates/witty-vt/src/input/paste.rs`):
 the bracket markers are removed, line breaks become CR, and every other control becomes a space. That stops pasted text
 from typing a control. It does not stop pasted lines from running as commands when the program has not turned on
 bracketed paste. It also does not stop a huge clipboard from being pasted by accident. And a paste can never deliver a
@@ -63,7 +63,7 @@ This work adds three things:
 | `paste.confirm_over_kib` | integer, 0 to 10240 | `64` | Ask before a paste larger than this many KiB. 0 turns the check off. 10240 KiB is `MAX_PASTE`. |
 | `paste.trim_final_line_break` | bool | `true` | Drop one final line break from a paste that is otherwise a single line. |
 
-- **Where they live.** A new `PasteSettings` section in `jetty-config` with `deny_unknown_fields`. It has one
+- **Where they live.** A new `PasteSettings` section in `witty-config` with `deny_unknown_fields`. It has one
   catalogue entry per key, in `Category::Terminal`, applying `Now`, with no preview. `docs/user/settings.md` gets a
   `[paste]` section. The catalogue tests check the entries against the loader and that doc.
 - **What reads them.** Only the window reads these settings. The server never does.
@@ -182,9 +182,9 @@ buttons.
 - **Dispatch.** The server dispatches `PasteRaw` wherever it dispatches `Paste`, with the same reach and the same
   observer, panic and Overview handling. The exhaustive matches will name each place.
 
-### Encoding (server, `jetty-vt`)
+### Encoding (server, `witty-vt`)
 
-- **The encoder.** `encode_paste_raw(modes, text, out)` sits beside `encode`, in `input/paste.rs`. `jetty-term`
+- **The encoder.** `encode_paste_raw(modes, text, out)` sits beside `encode`, in `input/paste.rs`. `witty-term`
   exposes it as `Terminal::encode_paste_raw`.
 - **Bracketing.** With bracketed paste on, the body is wrapped in `ESC [200~` … `ESC [201~`, even when it is empty,
   as `encode` does.
@@ -203,7 +203,7 @@ buttons.
 
 ## Left to the builder
 
-- The exact module layout of the paste check: a pure function in `jetty-ui`, for example `paste_check.rs`, taking the
+- The exact module layout of the paste check: a pure function in `witty-ui`, for example `paste_check.rs`, taking the
   text, the kind, the paste mode and the settings, and returning send-or-ask with the reasons. It is unit-tested
   without egui.
 - The dialog's exact copy beyond the lines above, and how it lays out the reasons.

@@ -1,0 +1,29 @@
+[package]
+name = "witty-agents"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+witty-core.workspace = true
+witty-platform.workspace = true
+crossbeam-channel.workspace = true
+thiserror.workspace = true
+# Agents' settings files are user-edited: `preserve_order` keeps their key order on a merge.
+serde_json = { workspace = true, features = ["preserve_order"] }
+tracing.workspace = true
+
+[dev-dependencies]
+tracing-subscriber.workspace = true
+witty-core = { workspace = true, features = ["conformance"] }
+tempfile.workspace = true
+criterion.workspace = true
+
+[[bench]]
+name = "replay"
+harness = false
+
+[lints]
+workspace = true

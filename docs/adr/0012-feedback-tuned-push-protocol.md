@@ -12,12 +12,12 @@ Standards §8 left the update message shape and pacing open until the server-cor
 - **The client reports its pace:**
   - `Pace { refresh_hz }` on attach and whenever its display changes;
   - `FrameDone { seq, draw_ms }` for every update it drew.
-- **Per-client pacer** (`jetty_core::PushPacer`, owned by the client's session thread):
+- **Per-client pacer** (`witty_core::PushPacer`, owned by the client's session thread):
   - a credit window of at most `MAX_IN_FLIGHT = 2` unacknowledged pushes;
   - a minimum interval between pushes of `max(1000 / refresh_hz, ema(draw_ms))` ms, with `refresh_hz` defaulting to 60 and an EMA alpha of 0.2;
   - client-reported values are clamped (refresh 1–1000 Hz, draw time ≤ 1 s, non-finite ignored).
 - **During floods, damage coalesces in the emulator.** While the pacer says wait, nothing is copied. The next push takes all damage accumulated since the last one. If the client falls behind (slow GPU, minimized), acks slow down and the EMA rises, so the interval stretches. When it catches up, the interval shrinks.
-- **Message shape** (`jetty-protocol`):
+- **Message shape** (`witty-protocol`):
   - `TermUpdate { term, seq, cols, rows, changed, full, cursor, modes, viewport_offset, history }` carries changed viewport rows as attribute runs with palette-indexed colors.
   - `full: true` replaces the whole viewport. It's sent when a terminal becomes visible (attach, tab switch) and after an update was dropped.
   - All `TermUpdate`s of one push share its `seq`. The pacer counts the push once, and duplicate acks of a `seq` are ignored.
@@ -27,7 +27,7 @@ Standards §8 left the update message shape and pacing open until the server-cor
 - **Wire evolution:**
   - Bump `PROTO_VERSION` on every wire change: a new message or field, a changed encoding, or a changed meaning (as live-relative `SelectText` lines were). A client and server of different builds then refuse each other cleanly at the handshake (`Incompatible`) instead of misreading frames. Version 2 added `WindowClosed` and `SetRatio` and made `SelectText` lines live-relative.
   - Append only: new enum variants and struct fields go at the end, and existing ones are never reordered or removed, since postcard encodes variants by index and fields by position. ADR-0029 governs this from 1.0; before 1.0 a bump may remove (protocol 24 did).
-  - `jetty-protocol/tests/golden.rs` pins the framed bytes of representative messages. A failing golden test means the wire changed: bump the version and update the bytes in the same commit.
+  - `witty-protocol/tests/golden.rs` pins the framed bytes of representative messages. A failing golden test means the wire changed: bump the version and update the bytes in the same commit.
 
 ## Alternatives considered
 - **A fixed timer** (push every N ms): adds up to one tick of latency to every echo, and doesn't adapt to a slow client.

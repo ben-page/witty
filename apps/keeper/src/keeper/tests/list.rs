@@ -2,7 +2,7 @@
 
 use super::*;
 use crate::keeper::terminals::held_parts;
-use jetty_protocol::keeper::HeldTerminal;
+use witty_protocol::keeper::HeldTerminal;
 
 fn held(n: u64) -> Vec<HeldTerminal> {
     (1..=n)

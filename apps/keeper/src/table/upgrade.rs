@@ -3,7 +3,7 @@
 
 use std::collections::HashSet;
 
-use jetty_protocol::TerminalId;
+use witty_protocol::TerminalId;
 
 use super::{Kept, ServerId, Table};
 

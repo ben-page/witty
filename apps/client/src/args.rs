@@ -5,15 +5,15 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use anyhow::{Context, bail};
-use jetty_config::Action;
-use jetty_platform::launch;
-use jetty_protocol::{AttachTo, ClientEnv, OverviewRequest, WireName, WireText, WireToken};
+use witty_config::Action;
+use witty_platform::launch;
+use witty_protocol::{AttachTo, ClientEnv, OverviewRequest, WireName, WireText, WireToken};
 
-/// The usage line. The window-launch flags other than the Overview's are hidden (they are for Jetty's own launches),
+/// The usage line. The window-launch flags other than the Overview's are hidden (they are for Witty's own launches),
 /// so it names only those two; it takes their spelling from [`launch`].
 pub(crate) fn usage() -> String {
     format!(
-        "usage: jetty [{} [{}]] [--foreground-server] [--maximized] [--screenshot FILE MS] [--debug-action NAME]...",
+        "usage: witty [{} [{}]] [--foreground-server] [--maximized] [--screenshot FILE MS] [--debug-action NAME]...",
         launch::FLAG_OVERVIEW,
         launch::FLAG_CONFIRM_QUIT_ALL
     )
@@ -52,7 +52,7 @@ fn parse_grid(s: &str) -> anyhow::Result<(u16, u16)> {
         .context("--grid needs COLSxROWS, for example 103x28")?;
     let cols: u16 = c.parse().context("--grid COLS must be a number")?;
     let rows: u16 = r.parse().context("--grid ROWS must be a number")?;
-    let max = jetty_protocol::MAX_DIM;
+    let max = witty_protocol::MAX_DIM;
     if !(2..=max).contains(&cols) || !(1..=max).contains(&rows) {
         bail!("--grid {s} is out of range (2..={max} columns, 1..={max} rows)");
     }
@@ -205,7 +205,7 @@ pub(crate) fn launch_token(xdg: Option<String>, startup_id: Option<String>) -> O
 pub(crate) fn client_env(get: impl Fn(&str) -> Option<String>) -> ClientEnv {
     let var = |name: &str| {
         get(name)
-            .filter(|v| jetty_protocol::valid_client_env_value(v))
+            .filter(|v| witty_protocol::valid_client_env_value(v))
             .and_then(|v| WireText::try_new(v).ok())
     };
     ClientEnv {

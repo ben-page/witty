@@ -1,0 +1,19 @@
+[package]
+name = "witty-preview"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+infer.workspace = true
+witty-platform.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+rustix.workspace = true
+
+[lints]
+workspace = true

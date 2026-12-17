@@ -1,15 +1,15 @@
 #!/usr/bin/env bash
-# Installs Jetty's desktop entry and icons for the current user (no root), per the freedesktop specs:
-#   $XDG_DATA_HOME/applications/jetty.desktop   (Icon=jetty; StartupWMClass=jetty, the window's app id;
-#                                                Exec is `jetty`'s absolute path: the desktop session's PATH often
+# Installs Witty's desktop entry and icons for the current user (no root), per the freedesktop specs:
+#   $XDG_DATA_HOME/applications/witty.desktop   (Icon=witty; StartupWMClass=witty, the window's app id;
+#                                                Exec is `witty`'s absolute path: the desktop session's PATH often
 #                                                lacks ~/.cargo/bin, which shell startup files add)
 # `--bin <path>` names that binary (an absolute path to an executable file; scripts/install.sh passes the one it just
-# installed). Without it, the first `jetty` on PATH is used.
-#   $XDG_DATA_HOME/icons/hicolor/<size>/apps/jetty.png, scalable/apps/jetty.svg, symbolic/apps/jetty-symbolic.svg
+# installed). Without it, the first `witty` on PATH is used.
+#   $XDG_DATA_HOME/icons/hicolor/<size>/apps/witty.png, scalable/apps/witty.svg, symbolic/apps/witty-symbolic.svg
 # Idempotent. `--uninstall` removes exactly those files. Refreshes the icon and desktop caches when the tools exist.
 # scripts/install.sh installs the binaries and then runs this; run this alone only to redo the desktop files.
 set -euo pipefail
-usage() { echo "usage: $0 [--uninstall | --bin <absolute path to jetty>]" >&2; exit 2; }
+usage() { echo "usage: $0 [--uninstall | --bin <absolute path to witty>]" >&2; exit 2; }
 mode=install
 bin=""
 case "${1:-}" in
@@ -26,9 +26,9 @@ hicolor="$data/icons/hicolor"
 
 # Prints "<source> <destination>" for every icon file, relative to $src and $hicolor.
 icon_files() {
-  for s in 16 22 24 32 48 64 128 256 512; do echo "hicolor/${s}x${s}/apps/jetty.png ${s}x${s}/apps/jetty.png"; done
-  echo "jetty.svg scalable/apps/jetty.svg"
-  echo "jetty-symbolic.svg symbolic/apps/jetty-symbolic.svg"
+  for s in 16 22 24 32 48 64 128 256 512; do echo "hicolor/${s}x${s}/apps/witty.png ${s}x${s}/apps/witty.png"; done
+  echo "witty.svg scalable/apps/witty.svg"
+  echo "witty-symbolic.svg symbolic/apps/witty-symbolic.svg"
 }
 
 refresh_caches() {
@@ -42,14 +42,14 @@ refresh_caches() {
 }
 
 if [ "$mode" = uninstall ]; then
-  rm -f "$apps/jetty.desktop"
+  rm -f "$apps/witty.desktop"
   while read -r _ dst; do rm -f "$hicolor/$dst"; done < <(icon_files)
   # A cache over an emptied tree would only be stale: drop it when no other icon is left.
   if [ -f "$hicolor/icon-theme.cache" ] && [ -z "$(find "$hicolor" -type f ! -name icon-theme.cache -print -quit)" ]; then
     rm -f "$hicolor/icon-theme.cache"
   fi
   refresh_caches
-  echo "removed Jetty's desktop entry and icons from $data"
+  echo "removed Witty's desktop entry and icons from $data"
   exit 0
 fi
 
@@ -59,10 +59,10 @@ if [ -n "$bin" ]; then
     *) echo "install-desktop: --bin $bin is not an absolute path" >&2; exit 1 ;;
   esac
 else
-  bin="$(command -v jetty || true)"
+  bin="$(command -v witty || true)"
   case "$bin" in
     /*) ;;
-    *) echo "install-desktop: jetty not found on PATH; install everything with scripts/install.sh" >&2
+    *) echo "install-desktop: witty not found on PATH; install everything with scripts/install.sh" >&2
        exit 1 ;;
   esac
 fi
@@ -80,16 +80,16 @@ while read -r from dst; do
 done < <(icon_files)
 
 mkdir -p "$apps"
-cat >"$apps/jetty.desktop" <<DESKTOP
+cat >"$apps/witty.desktop" <<DESKTOP
 [Desktop Entry]
 Type=Application
-Name=Jetty
+Name=Witty
 Comment=Agent-aware terminal emulator
 Exec="${bin//%/%%}"
-Icon=jetty
+Icon=witty
 Terminal=false
 Categories=System;TerminalEmulator;
-StartupWMClass=jetty
+StartupWMClass=witty
 DESKTOP
 refresh_caches
-echo "wrote $apps/jetty.desktop and icons under $hicolor"
+echo "wrote $apps/witty.desktop and icons under $hicolor"

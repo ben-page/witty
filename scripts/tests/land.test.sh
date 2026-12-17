@@ -30,9 +30,9 @@ bad() { FAIL=$((FAIL+1)); FAILED+=("$1"); echo "FAIL $1: $2"; }
 # Abort the whole run unless $1 is a non-empty path inside $TMP.
 inside() { case "${1:-}" in "$TMP"/?*) ;; *) echo "ABORT: path '${1:-}' is empty or outside $TMP" >&2; exit 99 ;; esac; }
 
-# A fresh repo: primary clone at $TMP/<n>/jetty on main, with the scripts and hooks installed and a passing gate.
+# A fresh repo: primary clone at $TMP/<n>/witty on main, with the scripts and hooks installed and a passing gate.
 setup() {
-  R="$TMP/$1/jetty"; inside "$R"; mkdir -p "$R"
+  R="$TMP/$1/witty"; inside "$R"; mkdir -p "$R"
   git -C "$R" init -q -b main
   git -C "$R" config user.email 744035+ben-page@users.noreply.github.com; git -C "$R" config user.name "Test"
   cp -r "$HERE/scripts" "$R/"; rm -rf "$R/scripts/tests"
@@ -61,7 +61,7 @@ land() { inside "$W"; (cd "$W" && bash scripts/land.sh 2>&1); }
 
 t_new_worktree_creates_sibling_on_branch() {
   setup a; worktree demo
-  [ "$W" = "$TMP/a/jetty-demo" ] && [ "$(git -C "$W" branch --show-current)" = "plan/demo" ] \
+  [ "$W" = "$TMP/a/witty-demo" ] && [ "$(git -C "$W" branch --show-current)" = "plan/demo" ] \
     && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "W=$W"
 }
 t_land_fast_forwards_main() {
@@ -82,14 +82,14 @@ t_land_rebases_onto_moved_main() {
 }
 t_land_refuses_when_gate_fails() {
   setup d; branch_with_change feat; before="$(git -C "$R" rev-parse main)"; inside "$W"
-  out="$(cd "$W" && JETTY_GATE='echo gate-red; exit 1' bash scripts/land.sh 2>&1)"; rc=$?
+  out="$(cd "$W" && WITTY_GATE='echo gate-red; exit 1' bash scripts/land.sh 2>&1)"; rc=$?
   [ $rc -eq 4 ] && [ "$(git -C "$R" rev-parse main)" = "$before" ] && grep -q "NOT LANDED" <<<"$out" \
     && git -C "$R" show-ref --verify --quiet refs/tags/pre-land-backup/plan/feat \
     && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "rc=$rc out=$out"
 }
 t_docs_only_skips_gate() {
   setup e; branch_with_change docs docs/note.md; inside "$W"
-  out="$(cd "$W" && JETTY_GATE='exit 1' bash scripts/land.sh 2>&1)"; rc=$?
+  out="$(cd "$W" && WITTY_GATE='exit 1' bash scripts/land.sh 2>&1)"; rc=$?
   [ $rc -eq 0 ] && grep -q "docs only" <<<"$out" && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "rc=$rc out=$out"
 }
 t_land_refuses_dirty_tree() {
@@ -147,7 +147,7 @@ t_prepush_allows_public_history() {
 t_large_code_branch_runs_the_gate() {
   setup m1; branch_with_many_files big src rs 3000; before="$(git -C "$R" rev-parse main)"; inside "$W"
   size="$(git -C "$W" diff --name-only main..HEAD | wc -c)"
-  out="$(cd "$W" && JETTY_GATE='exit 1' bash scripts/land.sh 2>&1)"; rc=$?
+  out="$(cd "$W" && WITTY_GATE='exit 1' bash scripts/land.sh 2>&1)"; rc=$?
   [ "$size" -gt 262144 ] && [ $rc -eq 4 ] && [ "$(git -C "$R" rev-parse main)" = "$before" ] \
     && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "list=$size bytes rc=$rc out=$(tail -3 <<<"$out")"
 }
@@ -156,13 +156,13 @@ t_large_code_branch_runs_the_gate() {
 t_diff_relative_does_not_hide_a_code_change() {
   setup m3; branch_with_change rel src/a.rs; mkdir -p "$W/docs"; echo doc > "$W/docs/x.md"
   git -C "$W" add docs/x.md; git -C "$W" commit -qm "add docs/x.md"; git -C "$R" config diff.relative true; inside "$W"
-  out="$(cd "$W/docs" && JETTY_GATE='exit 1' bash ../scripts/land.sh 2>&1)"; rc=$?
+  out="$(cd "$W/docs" && WITTY_GATE='exit 1' bash ../scripts/land.sh 2>&1)"; rc=$?
   [ $rc -eq 4 ] && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "rc=$rc out=$(tail -3 <<<"$out")"
 }
 t_large_docs_branch_skips_the_gate() {
   setup m2; branch_with_many_files bigdocs docs md 3000; inside "$W"
   size="$(git -C "$W" diff --name-only main..HEAD | wc -c)"
-  out="$(cd "$W" && JETTY_GATE='exit 1' bash scripts/land.sh 2>&1)"; rc=$?
+  out="$(cd "$W" && WITTY_GATE='exit 1' bash scripts/land.sh 2>&1)"; rc=$?
   [ "$size" -gt 262144 ] && [ $rc -eq 0 ] && grep -q "docs only" <<<"$out" \
     && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "list=$size bytes rc=$rc out=$(tail -3 <<<"$out")"
 }
@@ -182,37 +182,37 @@ refused() { was_refused "$1" "$2" "$4" "$5" && ok "$3" || bad "$3" "rc=$4 (want 
 
 t_commit_made_during_the_gate_is_not_landed() {
   setup g1; branch_with_change feat; before="$(git -C "$R" rev-parse main)"; inside "$W"
-  out="$(cd "$W" && JETTY_GATE='git commit -q --amend --no-verify --allow-empty -m amended' bash scripts/land.sh 2>&1)"; rc=$?
+  out="$(cd "$W" && WITTY_GATE='git commit -q --amend --no-verify --allow-empty -m amended' bash scripts/land.sh 2>&1)"; rc=$?
   refused 6 "$before" "${FUNCNAME[0]}" $rc "$out"
 }
 t_edit_made_during_the_gate_is_refused() {
   setup g2; branch_with_change feat; before="$(git -C "$R" rev-parse main)"; inside "$W"
-  out="$(cd "$W" && JETTY_GATE='echo stray > stray.txt' bash scripts/land.sh 2>&1)"; rc=$?
+  out="$(cd "$W" && WITTY_GATE='echo stray > stray.txt' bash scripts/land.sh 2>&1)"; rc=$?
   refused 6 "$before" "${FUNCNAME[0]}" $rc "$out"
 }
 t_primary_leaving_main_during_the_gate_is_refused() {
   setup g3; branch_with_change feat; before="$(git -C "$R" rev-parse main)"; inside "$W"
-  out="$(cd "$W" && JETTY_GATE="git -C '$R' checkout -q -b elsewhere" bash scripts/land.sh 2>&1)"; rc=$?
+  out="$(cd "$W" && WITTY_GATE="git -C '$R' checkout -q -b elsewhere" bash scripts/land.sh 2>&1)"; rc=$?
   refused 5 "$before" "${FUNCNAME[0]}" $rc "$out"
 }
 t_missing_gate_is_refused() {
   local name=${FUNCNAME[0]} before out rc fails=""
   setup g4; branch_with_change feat; before="$(git -C "$R" rev-parse main)"; inside "$W"
   git -C "$W" rm -q scripts/check.sh; git -C "$W" commit -q -m "drop the gate"
-  out="$(cd "$W" && env -u JETTY_GATE bash scripts/land.sh 2>&1)"; rc=$?
+  out="$(cd "$W" && env -u WITTY_GATE bash scripts/land.sh 2>&1)"; rc=$?
   { [ $rc -eq 2 ] && grep -q "check.sh" <<<"$out" && [ "$(git -C "$R" rev-parse main)" = "$before" ] \
     && git -C "$R" show-ref --verify --quiet refs/tags/pre-land-backup/plan/feat; } || fails+=" deleted(rc=$rc)"
-  out="$(cd "$W" && JETTY_GATE='' bash scripts/land.sh 2>&1)"; rc=$?
+  out="$(cd "$W" && WITTY_GATE='' bash scripts/land.sh 2>&1)"; rc=$?
   [ $rc -eq 2 ] && [ "$(git -C "$R" rev-parse main)" = "$before" ] || fails+=" empty(rc=$rc)"
-  out="$(cd "$W" && JETTY_GATE=true bash scripts/land.sh 2>&1)"; rc=$?
+  out="$(cd "$W" && WITTY_GATE=true bash scripts/land.sh 2>&1)"; rc=$?
   { [ $rc -eq 0 ] && [ "$(git -C "$R" rev-parse main)" = "$(git -C "$W" rev-parse HEAD)" ]; } || fails+=" explicit(rc=$rc)"
   setup g5; branch_with_change feat; before="$(git -C "$R" rev-parse main)"; inside "$W"
   chmod -x "$W/scripts/check.sh"; git -C "$W" add scripts/check.sh; git -C "$W" commit -q -m "drop the mode bit"
-  out="$(cd "$W" && env -u JETTY_GATE bash scripts/land.sh 2>&1)"; rc=$?
+  out="$(cd "$W" && env -u WITTY_GATE bash scripts/land.sh 2>&1)"; rc=$?
   { [ $rc -eq 2 ] && [ "$(git -C "$R" rev-parse main)" = "$before" ]; } || fails+=" mode(rc=$rc)"
   setup g6; git -C "$R" rm -q scripts/check.sh; git -C "$R" commit -q --no-verify -m "no gate on main"
   branch_with_change docs docs/note.md; inside "$W"
-  out="$(cd "$W" && env -u JETTY_GATE bash scripts/land.sh 2>&1)"; rc=$?
+  out="$(cd "$W" && env -u WITTY_GATE bash scripts/land.sh 2>&1)"; rc=$?
   { [ $rc -eq 0 ] && grep -q "docs only" <<<"$out"; } || fails+=" docsonly(rc=$rc)"
   [ -z "$fails" ] && ok "$name" || bad "$name" "failed:$fails"
 }
@@ -221,7 +221,7 @@ t_rename_into_docs_runs_the_gate() {
   git -C "$R" add src/x.rs; git -C "$R" commit -q --no-verify -m "add a source file"
   worktree feat; mkdir -p "$W/docs"; git -C "$W" mv src/x.rs docs/x.md
   git -C "$W" commit -qm "move into docs"; before="$(git -C "$R" rev-parse main)"; inside "$W"
-  out="$(cd "$W" && JETTY_GATE='exit 1' bash scripts/land.sh 2>&1)"; rc=$?
+  out="$(cd "$W" && WITTY_GATE='exit 1' bash scripts/land.sh 2>&1)"; rc=$?
   refused 4 "$before" "${FUNCNAME[0]}" $rc "$out"
 }
 t_compiled_docs_run_the_gate() {
@@ -229,7 +229,7 @@ t_compiled_docs_run_the_gate() {
   while IFS= read -r doc; do
     [ -n "$doc" ] || continue; n=$((n+1))
     setup "cd$n"; branch_with_change feat "$doc"; before="$(git -C "$R" rev-parse main)"; inside "$W"
-    out="$(cd "$W" && JETTY_GATE='exit 1' bash scripts/land.sh 2>&1)"; rc=$?
+    out="$(cd "$W" && WITTY_GATE='exit 1' bash scripts/land.sh 2>&1)"; rc=$?
     { [ $rc -eq 4 ] && [ "$(git -C "$R" rev-parse main)" = "$before" ] \
       && git -C "$R" show-ref --verify --quiet refs/tags/pre-land-backup/plan/feat; } || fails+=" $doc(rc=$rc)"
   done < <(compiled_docs)
@@ -239,7 +239,7 @@ t_empty_net_diff_counts_as_docs_only() {
   setup g9; branch_with_change feat src/a.rs; inside "$W"
   git -C "$W" rm -q src/a.rs; git -C "$W" commit -qm "revert"
   [ -z "$(git -C "$W" diff --name-only main..HEAD)" ] || { bad "${FUNCNAME[0]}" "diff not empty"; return; }
-  out="$(cd "$W" && JETTY_GATE='exit 1' bash scripts/land.sh 2>&1)"; rc=$?
+  out="$(cd "$W" && WITTY_GATE='exit 1' bash scripts/land.sh 2>&1)"; rc=$?
   [ $rc -eq 0 ] && grep -q "docs only" <<<"$out" && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "rc=$rc out=$out"
 }
 
@@ -247,7 +247,7 @@ t_process_outliving_the_gate_does_not_block_the_next_landing() {
   setup lk1; branch_with_change one src/one.rs; W1=$W
   branch_with_change two src/two.rs; W2=$W; inside "$W1"; inside "$W2"
   local pidfile="$TMP/lk1/sleep.pid" rc1 rc2 out2 pid
-  (cd "$W1" && JETTY_GATE="sleep 300 >/dev/null 2>&1 </dev/null & echo \$! > '$pidfile'" \
+  (cd "$W1" && WITTY_GATE="sleep 300 >/dev/null 2>&1 </dev/null & echo \$! > '$pidfile'" \
     timeout 20 bash scripts/land.sh >"$TMP/lk1/out1" 2>&1); rc1=$?
   pid="$(cat "$pidfile" 2>/dev/null)"; [ -z "$pid" ] || STARTED+=("$pid")
   out2="$(cd "$W2" && timeout 20 bash scripts/land.sh 2>&1)"; rc2=$?
@@ -256,32 +256,32 @@ t_process_outliving_the_gate_does_not_block_the_next_landing() {
 }
 t_lock_wait_gives_up() {
   setup lk2; branch_with_change feat; inside "$W"
-  local lock="$R/.git/jetty-land.lock" fifo="$TMP/lk2/ready" before out rc holder fails=""
+  local lock="$R/.git/witty-land.lock" fifo="$TMP/lk2/ready" before out rc holder fails=""
   before="$(git -C "$R" rev-parse main)"; mkfifo "$fifo"
   # The recorded pid is the holder itself: the subshell takes the lock on fd 8, then becomes the sleep that keeps it.
   ( exec 8>"$lock"; flock 8; echo ready > "$fifo"; exec sleep 300 ) >/dev/null 2>&1 </dev/null & holder=$!
   STARTED+=("$holder")
   [ "$(timeout 10 cat "$fifo")" = ready ] || { bad "${FUNCNAME[0]}" "lock holder did not start"; return; }
-  out="$(cd "$W" && JETTY_LAND_WAIT=1 timeout 15 bash scripts/land.sh 2>&1)"; rc=$?
-  { [ $rc -eq 2 ] && grep -q "NOT LANDED" <<<"$out" && grep -q "jetty-land.lock" <<<"$out"; } || fails+=" wait1(rc=$rc)"
-  out="$(cd "$W" && JETTY_LAND_WAIT=0 timeout 15 bash scripts/land.sh 2>&1)"; rc=$?
+  out="$(cd "$W" && WITTY_LAND_WAIT=1 timeout 15 bash scripts/land.sh 2>&1)"; rc=$?
+  { [ $rc -eq 2 ] && grep -q "NOT LANDED" <<<"$out" && grep -q "witty-land.lock" <<<"$out"; } || fails+=" wait1(rc=$rc)"
+  out="$(cd "$W" && WITTY_LAND_WAIT=0 timeout 15 bash scripts/land.sh 2>&1)"; rc=$?
   [ $rc -eq 2 ] && grep -q "NOT LANDED" <<<"$out" || fails+=" wait0(rc=$rc)"
   for v in abc -1 ""; do
-    out="$(cd "$W" && JETTY_LAND_WAIT="$v" timeout 15 bash scripts/land.sh 2>&1)"; rc=$?
-    { [ $rc -eq 2 ] && grep -q "JETTY_LAND_WAIT" <<<"$out"; } || fails+=" bad[$v](rc=$rc)"
+    out="$(cd "$W" && WITTY_LAND_WAIT="$v" timeout 15 bash scripts/land.sh 2>&1)"; rc=$?
+    { [ $rc -eq 2 ] && grep -q "WITTY_LAND_WAIT" <<<"$out"; } || fails+=" bad[$v](rc=$rc)"
   done
   [ "$(git -C "$R" rev-parse main)" = "$before" ] || fails+=" main-moved"
   [ -z "$fails" ] && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "$fails"
 }
 t_the_gate_timeout_must_be_a_positive_integer() {
   setup gt; branch_with_change feat; inside "$W"
-  local lock="$R/.git/jetty-land.lock" before out rc v fails=""
+  local lock="$R/.git/witty-land.lock" before out rc v fails=""
   before="$(git -C "$R" rev-parse main)"
   # Each call runs while this subshell holds the lock: a value checked after the lock fails on the lock instead.
   for v in abc 0 -1 ""; do
     out="$(exec 8>"$lock"; flock -n 8 || { echo "test: lock busy"; exit 98; }
-      cd "$W" && JETTY_LAND_WAIT=0 JETTY_GATE=true JETTY_GATE_TIMEOUT="$v" timeout 15 bash scripts/land.sh 2>&1)"; rc=$?
-    { [ $rc -eq 2 ] && grep -q "JETTY_GATE_TIMEOUT" <<<"$out"; } || fails+=" bad[$v](rc=$rc)"
+      cd "$W" && WITTY_LAND_WAIT=0 WITTY_GATE=true WITTY_GATE_TIMEOUT="$v" timeout 15 bash scripts/land.sh 2>&1)"; rc=$?
+    { [ $rc -eq 2 ] && grep -q "WITTY_GATE_TIMEOUT" <<<"$out"; } || fails+=" bad[$v](rc=$rc)"
   done
   [ "$(git -C "$R" rev-parse main)" = "$before" ] || fails+=" main-moved"
   [ -z "$fails" ] && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "$fails"
@@ -290,14 +290,14 @@ t_a_gate_past_its_bound_is_stopped_and_refused() {
   setup g10; branch_with_change feat; inside "$W"
   local pidfile="$TMP/g10/gate.pid" before out rc pid fails=""
   before="$(git -C "$R" rev-parse main)"
-  out="$(cd "$W" && JETTY_GATE="sh -c 'echo \$\$ >\"$pidfile\"; exec sleep 300'" JETTY_GATE_TIMEOUT=3 \
+  out="$(cd "$W" && WITTY_GATE="sh -c 'echo \$\$ >\"$pidfile\"; exec sleep 300'" WITTY_GATE_TIMEOUT=3 \
     timeout 30 bash scripts/land.sh 2>&1)"; rc=$?
   pid="$(cat "$pidfile" 2>/dev/null)"; [ -z "$pid" ] || STARTED+=("$pid")
-  { was_refused 4 "$before" $rc "$out" && grep -q "JETTY_GATE_TIMEOUT" <<<"$out"; } \
+  { was_refused 4 "$before" $rc "$out" && grep -q "WITTY_GATE_TIMEOUT" <<<"$out"; } \
     || fails+=" refused(rc=$rc out=$out)"
   if [ -z "$pid" ]; then fails+=" the gate never wrote its pid"
   else timeout 10 tail -s 0.1 --pid="$pid" -f /dev/null || fails+=" gate-alive(pid=$pid)"; fi
-  out="$(cd "$W" && JETTY_LAND_WAIT=0 JETTY_GATE=true timeout 30 bash scripts/land.sh 2>&1)"; rc=$?
+  out="$(cd "$W" && WITTY_LAND_WAIT=0 WITTY_GATE=true timeout 30 bash scripts/land.sh 2>&1)"; rc=$?
   { [ $rc -eq 0 ] && [ "$(git -C "$R" rev-parse main)" = "$(git -C "$W" rev-parse HEAD)" ]; } \
     || fails+=" next(rc=$rc out=$out)"
   [ -z "$fails" ] && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "$fails"
@@ -307,7 +307,7 @@ t_a_gate_that_exits_124_at_once_is_not_called_timed_out() {
   setup g12; branch_with_change feat; inside "$W"
   local before out rc
   before="$(git -C "$R" rev-parse main)"
-  out="$(cd "$W" && JETTY_GATE='exit 124' JETTY_GATE_TIMEOUT=600 timeout 30 bash scripts/land.sh 2>&1)"; rc=$?
+  out="$(cd "$W" && WITTY_GATE='exit 124' WITTY_GATE_TIMEOUT=600 timeout 30 bash scripts/land.sh 2>&1)"; rc=$?
   { was_refused 4 "$before" $rc "$out" && grep -q "gate failed" <<<"$out" && ! grep -q "timed out" <<<"$out"; } \
     && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "rc=$rc out=$out"
 }
@@ -316,7 +316,7 @@ t_a_signal_to_land_stops_the_gate() {
   setup g11; branch_with_change feat; inside "$W"
   local fifo="$TMP/g11/gate.pid" before rc lpid gpid fails=""
   before="$(git -C "$R" rev-parse main)"; mkfifo "$fifo"
-  (cd "$W" && export JETTY_GATE="sh -c 'echo \$\$ >\"$fifo\"; exec sleep 300'" && exec bash scripts/land.sh) \
+  (cd "$W" && export WITTY_GATE="sh -c 'echo \$\$ >\"$fifo\"; exec sleep 300'" && exec bash scripts/land.sh) \
     >"$TMP/g11/out" 2>&1 </dev/null & lpid=$!
   STARTED+=("$lpid")
   gpid="$(timeout 10 cat "$fifo")"
@@ -342,23 +342,23 @@ t_a_git_child_does_not_keep_the_lock() {
   printf '#!/usr/bin/env bash\n%s "$@"\nrc=$?\nsleep 300 >/dev/null 2>&1 </dev/null &\necho $! >> %s\nexit $rc\n' \
     "'$realgit'" "'$kids'" > "$bin/git"
   chmod +x "$bin/git"
-  out1="$(cd "$W1" && PATH="$bin:$PATH" JETTY_GATE=true timeout 20 bash scripts/land.sh 2>&1)"; rc1=$?
+  out1="$(cd "$W1" && PATH="$bin:$PATH" WITTY_GATE=true timeout 20 bash scripts/land.sh 2>&1)"; rc1=$?
   while IFS= read -r pid; do
     [ -n "$pid" ] || continue; STARTED+=("$pid"); kill -0 "$pid" 2>/dev/null && alive=1
   done < "$kids"
-  out2="$(cd "$W2" && JETTY_LAND_WAIT=0 timeout 20 bash scripts/land.sh 2>&1)"; rc2=$?
+  out2="$(cd "$W2" && WITTY_LAND_WAIT=0 timeout 20 bash scripts/land.sh 2>&1)"; rc2=$?
   [ $alive -eq 1 ] && [ $rc1 -eq 0 ] && [ $rc2 -eq 0 ] && git -C "$R" cat-file -e main:src/two.rs \
     && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "alive=$alive rc1=$rc1 rc2=$rc2 out1=$out1 out2=$out2"
 }
 t_the_landed_line_is_the_last_stdout_line() {
   setup ol; branch_with_change feat; inside "$W"
   local out head rc fails=""
-  out="$(cd "$W" && JETTY_GATE='echo from-gate' bash scripts/land.sh 2>/dev/null)"; rc=$?
+  out="$(cd "$W" && WITTY_GATE='echo from-gate' bash scripts/land.sh 2>/dev/null)"; rc=$?
   head="$(git -C "$W" rev-parse HEAD)"
   { [ $rc -eq 0 ] && [[ "$head" =~ ^[0-9a-f]{40}$ ]] && [ "$out" = "from-gate"$'\n'"land: LANDED $head on main" ]; } \
     || fails+=" landed(rc=$rc out=$out)"
   setup ol2; branch_with_change feat; inside "$W"
-  out="$(cd "$W" && JETTY_GATE=false bash scripts/land.sh 2>"$TMP/ol2/err")"; rc=$?
+  out="$(cd "$W" && WITTY_GATE=false bash scripts/land.sh 2>"$TMP/ol2/err")"; rc=$?
   { [ $rc -eq 4 ] && [ -z "$out" ] && grep -q "NOT LANDED" "$TMP/ol2/err"; } || fails+=" refused(rc=$rc out=$out)"
   [ -z "$fails" ] && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "$fails"
 }

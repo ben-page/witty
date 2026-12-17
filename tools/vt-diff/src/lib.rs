@@ -1,11 +1,11 @@
-//! `vt-diff`: the test bench for Jetty's VT engine, `jetty-vt`. It is a conformance runner (the spec corpus in
-//! `corpus/`, whose expectations come from primary sources, run on jetty-vt, with a coverage ratchet over the v1
-//! inventory rows and a ratchet over jetty-vt's known failures), and the speed, memory and fingerprint measurements of
+//! `vt-diff`: the test bench for Witty's VT engine, `witty-vt`. It is a conformance runner (the spec corpus in
+//! `corpus/`, whose expectations come from primary sources, run on witty-vt, with a coverage ratchet over the v1
+//! inventory rows and a ratchet over witty-vt's known failures), and the speed, memory and fingerprint measurements of
 //! the engine. Engines reach the runner and the measurements through [`conformance::EngineUnderTest`]; the reference
 //! engines (rio-vt, alacritty) and the differential commands live in `tools/vt-reference`, outside the workspace
 //! (ADR-0059).
 //!
-//! `fuzz` feeds jetty-vt random and malformed streams and checks the properties that need no second engine; the
+//! `fuzz` feeds witty-vt random and malformed streams and checks the properties that need no second engine; the
 //! differential against the reference engines is `tools/vt-reference`'s.
 //!
 //! This library holds the logic and returns data; `main.rs` is the only place that prints.
@@ -68,17 +68,17 @@ pub const USAGE: &str =
 /// A parsed command line.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Command {
-    /// Runs the conformance corpus on jetty-vt.
+    /// Runs the conformance corpus on witty-vt.
     Conformance,
     /// Lists the v1 inventory rows no case covers.
     Uncovered,
-    /// jetty-vt's parse throughput.
+    /// witty-vt's parse throughput.
     Bench,
-    /// jetty-vt's memory.
+    /// witty-vt's memory.
     Mem,
-    /// A hash of jetty-vt's snapshot after each bench payload.
+    /// A hash of witty-vt's snapshot after each bench payload.
     Fingerprint,
-    /// Feeds jetty-vt `n` random and `n` malformed streams from `seed` and checks the properties of [`fuzz`].
+    /// Feeds witty-vt `n` random and `n` malformed streams from `seed` and checks the properties of [`fuzz`].
     Fuzz {
         /// The first seed.
         seed: u64,
@@ -160,9 +160,9 @@ mod tests {
             "",
             "frobnicate",
             "mem rio",
-            "mem jetty-vt",
+            "mem witty-vt",
             "fingerprint alacritty",
-            "fingerprint jetty-vt",
+            "fingerprint witty-vt",
             "bench now",
             "conformance x",
             "uncovered x",

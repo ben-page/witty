@@ -46,7 +46,7 @@ fn per_terminal_lines_are_not_logged_at_info() {
             "--test-threads=1",
             "--nocapture",
         ])
-        .env("JETTY_TEST_LOG_ALONE", "1")
+        .env("WITTY_TEST_LOG_ALONE", "1")
         .output()
         .expect("run the child test");
     let stdout = String::from_utf8_lossy(&out.stdout);
@@ -58,11 +58,11 @@ fn per_terminal_lines_are_not_logged_at_info() {
     );
 }
 
-/// The check itself: run by [`per_terminal_lines_are_not_logged_at_info`] with `JETTY_TEST_LOG_ALONE` set.
+/// The check itself: run by [`per_terminal_lines_are_not_logged_at_info`] with `WITTY_TEST_LOG_ALONE` set.
 #[test]
 #[ignore = "run alone by per_terminal_lines_are_not_logged_at_info"]
 fn per_terminal_log_lines_alone() {
-    if std::env::var_os("JETTY_TEST_LOG_ALONE").is_none() {
+    if std::env::var_os("WITTY_TEST_LOG_ALONE").is_none() {
         return;
     }
     let buf = LogBuf::default();

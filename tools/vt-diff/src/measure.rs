@@ -399,11 +399,11 @@ fn rss_kib() -> Result<u64, Error> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::engine::JettyVtUnderTest;
+    use crate::engine::WittyVtUnderTest;
 
     #[test]
     fn feeder_builds_and_feeds_the_engine() {
-        Feeder::new(&JettyVtUnderTest).feed(b"ab\r\n");
+        Feeder::new(&WittyVtUnderTest).feed(b"ab\r\n");
     }
 
     #[test]
@@ -431,7 +431,7 @@ mod tests {
             before: 100,
             after: 8_800,
         };
-        for name in ["rio", "jetty-vt"] {
+        for name in ["rio", "witty-vt"] {
             assert_eq!(
                 parse_mem_line(&format_mem_line(name, &report), name),
                 Some(8_700)
@@ -444,7 +444,7 @@ mod tests {
         assert_eq!(
             parse_mem_line(
                 "rio: rss before 1 KiB, after 2 KiB, engine ~1 KiB",
-                "jetty-vt"
+                "witty-vt"
             ),
             None
         );
@@ -481,7 +481,7 @@ mod tests {
     #[test]
     fn fingerprint_changes_with_the_screen_and_repeats_without() {
         let fed = |bytes: &[u8]| {
-            let mut feeder = Feeder::new(&JettyVtUnderTest);
+            let mut feeder = Feeder::new(&WittyVtUnderTest);
             feeder.feed(bytes);
             feeder.fingerprint()
         };
@@ -569,7 +569,7 @@ mod tests {
     #[test]
     fn bench_ab_measures_every_payload_and_round() {
         let payloads = [("x", b"ab\r\n".repeat(64)), ("y", b"y\r\n".repeat(64))];
-        let rows = bench_ab_on(&payloads, &JettyVtUnderTest, &JettyVtUnderTest, n(3), 1);
+        let rows = bench_ab_on(&payloads, &WittyVtUnderTest, &WittyVtUnderTest, n(3), 1);
         let names: Vec<_> = rows.iter().map(|r| r.payload).collect();
         assert_eq!(names, ["x", "y"]);
         for row in &rows {

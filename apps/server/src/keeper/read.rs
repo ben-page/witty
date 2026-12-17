@@ -7,10 +7,10 @@ use std::sync::atomic::Ordering;
 
 use anyhow::Context;
 use crossbeam_channel::{Sender, bounded};
-use jetty_core::TerminalId;
-use jetty_platform::{SeqStream, recv_with_fds};
-use jetty_protocol::keeper::{FromKeeper, KEEPER_MAX_FDS, KEEPER_MAX_PACKET, decode};
-use jetty_server::{EndedOrphan, Orphan};
+use witty_core::TerminalId;
+use witty_platform::{SeqStream, recv_with_fds};
+use witty_protocol::keeper::{FromKeeper, KEEPER_MAX_FDS, KEEPER_MAX_PACKET, decode};
+use witty_server::{EndedOrphan, Orphan};
 
 use super::take::ended_late;
 use super::{Handoff, Late, Lists, Loss, OrphanNews, Queue, TakeOverAnswer, Takeover};
@@ -68,7 +68,7 @@ pub(super) struct Reader {
     /// The keeper's answers to `TakeOver`.
     pub(super) answers: Sender<TakeOverAnswer>,
     /// The exit code senders of the orphans handed over, by terminal.
-    pub(super) exits: HashMap<jetty_protocol::TerminalId, Sender<Option<i32>>>,
+    pub(super) exits: HashMap<witty_protocol::TerminalId, Sender<Option<i32>>>,
     pub(super) loss: Arc<Loss>,
     /// Hands each `HandoffRequested` to the router.
     pub(super) handoff: Handoff,

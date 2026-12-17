@@ -1,5 +1,5 @@
 [package]
-name = "jetty-server-app"
+name = "witty-server-app"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -10,29 +10,29 @@ publish.workspace = true
 path = "src/lib.rs"
 
 [[bin]]
-name = "jetty-server"
+name = "witty-server"
 path = "src/main.rs"
-doc = false   # the library `jetty-server` has the same doc name; its docs are the ones kept
+doc = false   # the library `witty-server` has the same doc name; its docs are the ones kept
 
 [features]
 # Triggers for the end-to-end tests only (`test_hooks`): never in a shipped build. The tests turn it on through the
 # dev-dependency on this package below, so `cargo test` builds the server binary with it.
 test-hooks = []
-# Fault injection for the upgrade abort tests (`takeover_faults`, `JETTY_TAKEOVER_FAIL`): never in a shipped build,
+# Fault injection for the upgrade abort tests (`takeover_faults`, `WITTY_TAKEOVER_FAIL`): never in a shipped build,
 # turned on for the tests the same way.
 takeover-faults = []
 
 [dependencies]
-jetty-server.workspace = true
-jetty-platform.workspace = true
-jetty-protocol.workspace = true
-jetty-persist.workspace = true
-jetty-pty.workspace = true
-jetty-term.workspace = true
-jetty-config.workspace = true
-jetty-context.workspace = true
-jetty-core.workspace = true
-jetty-agents.workspace = true
+witty-server.workspace = true
+witty-platform.workspace = true
+witty-protocol.workspace = true
+witty-persist.workspace = true
+witty-pty.workspace = true
+witty-term.workspace = true
+witty-config.workspace = true
+witty-context.workspace = true
+witty-core.workspace = true
+witty-agents.workspace = true
 anyhow.workspace = true
 signal-hook.workspace = true
 crossbeam-channel.workspace = true
@@ -40,7 +40,7 @@ tracing.workspace = true
 tracing-subscriber.workspace = true
 
 [dev-dependencies]
-jetty-server-app = { path = ".", features = ["test-hooks", "takeover-faults"] }
+witty-server-app = { path = ".", features = ["test-hooks", "takeover-faults"] }
 tempfile.workspace = true
 
 [lints]

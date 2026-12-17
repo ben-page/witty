@@ -1,5 +1,5 @@
-//! The starter's half of the keeper (ADR-0037, #372), Linux only: `jetty-server` without arguments asks the
-//! per-user `jetty-keeper` to start `jetty-server --foreground` as its child, starting the keeper first when none
+//! The starter's half of the keeper (ADR-0037, #372), Linux only: `witty-server` without arguments asks the
+//! per-user `witty-keeper` to start `witty-server --foreground` as its child, starting the keeper first when none
 //! runs, so the server's terminals can outlive a server crash. Elsewhere the server starts itself in the
 //! background, as `daemonize` did before the keeper.
 
@@ -11,11 +11,11 @@ use std::process::{Child, Command, Stdio};
 use std::time::Instant;
 
 use anyhow::{Context, anyhow, bail};
-use jetty_platform::{
+use witty_platform::{
     SeqStream, connect_at, keeper_log_in, keeper_socket_in, launch, memfd_of, own_euid,
     recv_with_fds, send_with_fds, seq_connect_at, socket_path_in, wait_readable,
 };
-use jetty_protocol::keeper::{
+use witty_protocol::keeper::{
     Environment, FromKeeper, KEEPER_MAX_FDS, KEEPER_MAX_PACKET, KEEPER_PROTO, Role, ToKeeper,
     decode, encode, encode_env,
 };
@@ -46,7 +46,7 @@ pub(crate) enum KeeperStartError {
 }
 
 /// Asks the keeper (started first if none runs, [`ensure_keeper`]) to start this executable as
-/// `jetty-server --foreground --keeper` with [`child_args`], this process's whole environment and `log`
+/// `witty-server --foreground --keeper` with [`child_args`], this process's whole environment and `log`
 /// ([`start_request`]), then waits for that server as [`wait_for_start`] does: until it answers on the server socket
 /// in `runtime`, or the keeper says it exited (`ServerExited`). The whole start, the keeper's included, ends at
 /// `deadline`; a start the keeper has not answered by then is a server still starting.
@@ -219,7 +219,7 @@ pub(crate) fn ensure_keeper(
         let why = match hello(&socket, deadline) {
             Ok(HelloAnswer::Welcome(stream, proto)) => return Ok((stream, proto)),
             Ok(HelloAnswer::Refused { keeper_proto }) => bail!(
-                "the keeper speaks keeper protocol {keeper_proto}, this jetty-server {KEEPER_PROTO}; \
+                "the keeper speaks keeper protocol {keeper_proto}, this witty-server {KEEPER_PROTO}; \
                  stop the keeper (and its servers) to start this version's"
             ),
             Ok(HelloAnswer::Stranger { uid }) => {
@@ -294,8 +294,8 @@ fn hello(socket: &Path, deadline: Instant) -> anyhow::Result<HelloAnswer> {
     }
 }
 
-/// Starts the keeper `program` (`jetty-keeper`, beside this executable if it is there, else from `PATH`, as the
-/// client finds `jetty-server`). Its stdout and stderr are `log` (`keeper.log`, opened to append, private to the
+/// Starts the keeper `program` (`witty-keeper`, beside this executable if it is there, else from `PATH`, as the
+/// client finds `witty-server`). Its stdout and stderr are `log` (`keeper.log`, opened to append, private to the
 /// user), so what it says before it sets up its own log is kept; when `log` cannot be opened, they are `/dev/null`
 /// and it starts all the same. Its stdin is `/dev/null`. It holds none of this process's pipes open (a client
 /// reading this process's stderr to its end would otherwise wait for the keeper); every other descriptor here is

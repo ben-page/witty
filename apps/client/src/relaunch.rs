@@ -7,14 +7,14 @@ use std::os::fd::{AsRawFd, OwnedFd};
 use std::os::unix::process::CommandExt;
 use std::process::Command;
 
-use jetty_platform::launch;
-use jetty_ui::{CarriedText, Relaunch};
+use witty_platform::launch;
+use witty_ui::{CarriedText, Relaunch};
 
 /// The text the window this one replaced handed over in descriptor `fd` (`--clipboard-fd`); `None` without one, or
 /// when it cannot be read (said in the log: the window opens all the same).
 pub(crate) fn handed_text(fd: Option<i32>) -> Option<CarriedText> {
     let fd = fd?;
-    match jetty_platform::take_text_memfd(fd, CarriedText::MAX_BYTES) {
+    match witty_platform::take_text_memfd(fd, CarriedText::MAX_BYTES) {
         Ok(bytes) => {
             let text = CarriedText::from_bytes(&bytes);
             if text.is_none() {
@@ -49,7 +49,7 @@ fn carried_file(carried: &CarriedText) -> Option<OwnedFd> {
     if carried.is_empty() {
         return None;
     }
-    jetty_platform::text_memfd(&carried.to_bytes())
+    witty_platform::text_memfd(&carried.to_bytes())
         .inspect_err(|e| tracing::warn!(error = %e, "the clipboard is not carried"))
         .ok()
 }
@@ -68,7 +68,7 @@ pub(crate) fn relaunch(relaunch: &Relaunch) -> io::Error {
 
 #[cfg(test)]
 mod tests {
-    use jetty_platform::ActivationToken;
+    use witty_platform::ActivationToken;
 
     use super::*;
 
@@ -87,7 +87,7 @@ mod tests {
     #[test]
     fn relaunch_builds_the_window_command_with_token_and_clipboard_fd() {
         let relaunch = Relaunch {
-            exe: "/opt/jetty-new/jetty".into(),
+            exe: "/opt/witty-new/witty".into(),
             args: vec!["--attach-workspace".into(), "5".into()],
             activation_token: Some(ActivationToken::new("tok-r").expect("a token")),
             carried: CarriedText {
@@ -98,7 +98,7 @@ mod tests {
         let file = carried_file(&relaunch.carried).expect("a memory file");
         let fd = file.as_raw_fd();
         let cmd = relaunch_command(&relaunch, Some(fd));
-        assert_eq!(cmd.get_program(), "/opt/jetty-new/jetty");
+        assert_eq!(cmd.get_program(), "/opt/witty-new/witty");
         assert_eq!(
             args_of(&cmd),
             [
@@ -142,14 +142,14 @@ mod tests {
         assert!(file.metadata().is_ok());
         // Another format version.
         let other =
-            jetty_platform::text_memfd(&[9, 0, 0, 0, 0, 0, 0, 0, 0]).expect("a memory file");
+            witty_platform::text_memfd(&[9, 0, 0, 0, 0, 0, 0, 0, 0]).expect("a memory file");
         assert_eq!(handed_text(Some(other.as_raw_fd())), None);
     }
 
     #[test]
     fn a_failed_exec_says_why() {
         let relaunch = Relaunch {
-            exe: "/nonexistent/jetty-relaunch-test".into(),
+            exe: "/nonexistent/witty-relaunch-test".into(),
             args: vec!["--overview".into()],
             activation_token: None,
             carried: CarriedText {

@@ -7,7 +7,7 @@ plan. **Issue:** #155.
 
 ## Intent
 
-The owner uses Jetty daily and wants media files named in terminal output to preview: holding Ctrl over a
+The owner uses Witty daily and wants media files named in terminal output to preview: holding Ctrl over a
 screenshot's path shows a card with its thumbnail, without leaving the terminal. Links already arm with Ctrl and show
 a pill saying what Ctrl+click opens; for an image, audio or video file the pill grows into a card.
 
@@ -16,13 +16,13 @@ a pill saying what Ctrl+click opens; for an image, audio or video file the pill 
 Previews build on these; read ADR-0036 and `docs/user/links.md` first.
 
 - The window asks the server for the link under the pointer (`LinkAt` / `Link`); a file target is checked on the
-  window's link worker (`crates/jetty-ui/src/app/link_worker.rs`) before it shows, and the worker names the
+  window's link worker (`crates/witty-ui/src/app/link_worker.rs`) before it shows, and the worker names the
   desktop's app for its type.
-- `crates/jetty-preview`: the `FileReader` trait, `LocalFiles`, `FileFacts { kind, mime }` and `FileKind`
+- `crates/witty-preview`: the `FileReader` trait, `LocalFiles`, `FileFacts { kind, mime }` and `FileKind`
   (folder, text, image, audio, video, other). It stats a file and sniffs its first bytes (`infer`); a FIFO or device
-  is never read. Previews add metadata and thumbnails here, so decoders stay out of `jetty-ui`, and the reader stays
+  is never read. Previews add metadata and thumbnails here, so decoders stay out of `witty-ui`, and the reader stays
   swappable for a remote client (#137).
-- The armed pill (`crates/jetty-ui/src/app/links.rs`), its escaping of control and bidi characters, the hover's
+- The armed pill (`crates/witty-ui/src/app/links.rs`), its escaping of control and bidi characters, the hover's
   drop rules (a redrawn row, a scroll), and Ctrl+click opening media through the guarded desktop opener.
 
 ## Goals
@@ -70,9 +70,9 @@ the owner's machine).
   - image: format and pixel size from the header, downscaled thumbnail;
   - audio: duration, codec, sample rate, bitrate, title and artist; embedded cover art as the thumbnail;
   - video: duration, resolution, codec (MP4/MOV), on a plain tile with ▶ (no frame).
-- **Reading and decoding live in `jetty-preview`** (*my call, for the owner's approval*; the links plan created the
-  crate for stat and sniff: it keeps the decoder dependencies out of `jetty-ui`'s compile and the reader swappable
-  behind a trait for a remote client, #137; `jetty-platform` is OS integration and should not carry image and audio
+- **Reading and decoding live in `witty-preview`** (*my call, for the owner's approval*; the links plan created the
+  crate for stat and sniff: it keeps the decoder dependencies out of `witty-ui`'s compile and the reader swappable
+  behind a trait for a remote client, #137; `witty-platform` is OS integration and should not carry image and audio
   decoders). The
   previews plan adds metadata and thumbnails to its trait and to `LocalFiles`. Candidate crates from #155, all
   permissive: `image`, `lofty`, `mp4`; `infer` is already in.

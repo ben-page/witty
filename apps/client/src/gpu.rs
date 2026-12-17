@@ -2,12 +2,12 @@
 
 use std::ffi::OsStr;
 
-use jetty_ui::GpuPower;
+use witty_ui::GpuPower;
 
 /// The power preference this window asks for: `WGPU_POWER_PREF` when wgpu's own parser
 /// accepts its value, else `[gpu] power_preference` ([`GpuPower::resolve`]). A value wgpu does
 /// not accept is logged and ignored.
-pub(crate) fn gpu_power(settings: &jetty_config::Settings) -> GpuPower {
+pub(crate) fn gpu_power(settings: &witty_config::Settings) -> GpuPower {
     let env = eframe::wgpu::PowerPreference::from_env();
     let raw = std::env::var_os("WGPU_POWER_PREF");
     if power_pref_ignored(raw.as_deref(), env) {

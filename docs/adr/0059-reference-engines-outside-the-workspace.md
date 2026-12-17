@@ -7,20 +7,20 @@
 
 ## Context
 ADR-0020 decision 6 kept rio-vt and alacritty_terminal as comparison engines in `vt-diff` after the switch to
-`jetty-vt`. `vt-diff` is a workspace member, so `scripts/check.sh` built and tested both engines on every commit (#242):
+`witty-vt`. `vt-diff` is a workspace member, so `scripts/check.sh` built and tested both engines on every commit (#242):
 
 - `tests/conformance.rs` ran every corpus case on all three engines and held their known failures exact, both ways.
-  Every entry named `alacritty` (83) or `rio` (71); none named jetty-vt. A patch release of either engine could break
-  the gate with no Jetty change, and every new jetty-vt case had to be triaged on two engines Jetty does not ship.
-- `tests/corpus.rs` checked rio-vt against alacritty on the built-in corpus, which says nothing about Jetty.
+  Every entry named `alacritty` (83) or `rio` (71); none named witty-vt. A patch release of either engine could break
+  the gate with no Witty change, and every new witty-vt case had to be triaged on two engines Witty does not ship.
+- `tests/corpus.rs` checked rio-vt against alacritty on the built-in corpus, which says nothing about Witty.
 - The root `Cargo.toml` patched rio-vt to the owner's fork at a fixed rev, and `deny.toml` allowed that git source. If
   the fork became unreachable, a fresh clone could not resolve the workspace.
 - rio-vt brought a C++ build (`simdutf`) into every workspace build (#244).
 
 ## Decision
-1. **Two tools.** `tools/vt-diff` stays in the workspace and in the gate. It holds the case loader, the jetty-vt
+1. **Two tools.** `tools/vt-diff` stays in the workspace and in the gate. It holds the case loader, the witty-vt
    adapter, the comparison, both ratchets, the corpus, the random generators and the measurements, and names no
-   foreign engine. Its `known-failures.toml` lists jetty-vt's failures only (none today). `tools/vt-reference` holds
+   foreign engine. Its `known-failures.toml` lists witty-vt's failures only (none today). `tools/vt-reference` holds
    the rio-vt and alacritty adapters, their supported-feature rule, `verdicts.toml`, the reference engines' known
    failures, the differential commands (`diff`, `fuzz`, `dump`), a three-engine `conformance` and `bench`, and the
    speed and memory gate against rio (`gate`, with `mem` for its child runs). It depends on `vt-diff` by path and
@@ -33,13 +33,13 @@ ADR-0020 decision 6 kept rio-vt and alacritty_terminal as comparison engines in 
    all `--locked`. The tool copies the root's lint tables; `scripts/tests/repo.test.sh` keeps the copy equal. It is
    never added to `members`, to `scripts/check.sh` or to a root manifest table, and runs no cargo-deny: it never ships.
 4. **A reference gap is its own class.** rio-vt and alacritty implement only `?1049` and ignore `?47`, `?1047` and
-   `?1048`. A stream where they agree and jetty-vt differs is replayed with those modes replaced by one no engine
+   `?1048`. A stream where they agree and witty-vt differs is replayed with those modes replaced by one no engine
    knows. If the difference goes, or only an intended one remains (rows a reflow kept over the cap), it is a reference
    gap, listed in its own section and count. If any other remains, it is a lead, with a note that the modes do not
    explain it. If the references differ in the replay, it proves nothing and the stream stays a lead. A panic in
-   jetty-vt is never a reference gap. The generator is unchanged: it keeps emitting `?47`, and emits neither `?1047`
+   witty-vt is never a reference gap. The generator is unchanged: it keeps emitting `?47`, and emits neither `?1047`
    nor `?1048`, so the fuzz does not exercise those two; the corpus does.
-   Bound: a fault in jetty-vt's own handling of these modes also reads as a gap. So does a fault that shows only on
+   Bound: a fault in witty-vt's own handling of these modes also reads as a gap. So does a fault that shows only on
    the screen the mode leads to, such as a resize fault on the alternate screen entered by `?47h`: the replay never
    makes that switch. The corpus is what checks both.
 
@@ -53,15 +53,15 @@ not in `vt-diff`, and the gate no longer runs them.
 - **Run `vt-reference` in the gate.** The fork and both engines are back in every commit.
 
 ## Consequences
-- **Gains:** the gate depends on jetty-vt alone; a fresh clone resolves the workspace without the fork; the root graph
+- **Gains:** the gate depends on witty-vt alone; a fresh clone resolves the workspace without the fork; the root graph
   loses rio-vt, alacritty_terminal and the C++ build: 16 fewer packages in `Cargo.lock`.
 - **Costs:** run by hand, the tool can go stale. A new corpus case that a reference engine fails, or a change to
   `vt-diff`'s API, breaks it unseen until the next run of `scripts/check-vt-reference.sh`. Its criterion baselines
-  (`feed/{payload}/rio`) sit in its own `target/`, apart from `vt-diff`'s `feed/{payload}/jetty-vt`.
+  (`feed/{payload}/rio`) sit in its own `target/`, apart from `vt-diff`'s `feed/{payload}/witty-vt`.
 - **What we now must do:** run `scripts/check-vt-reference.sh` after changing `vt-diff`'s public API or the corpus;
   triage a reference engine's new failure there, not in the gate. On a reference version bump, the test
   `the_references_ignore_every_gap_mode` says whether the list of modes in Decision 4 still holds.
 
 ## Revisions
 - 2026-12-15 (#625): Added, replacing no text: Decision 4 and its Consequences line. Why: a stream that uses a mode
-  only jetty-vt implements was reported as a lead, though the references' silence says nothing about jetty-vt.
+  only witty-vt implements was reported as a lead, though the references' silence says nothing about witty-vt.

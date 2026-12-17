@@ -1,8 +1,8 @@
 use std::thread;
 
-use jetty_platform::seq_listen_at;
-use jetty_protocol::TerminalId;
-use jetty_protocol::keeper::HeldTerminal;
+use witty_platform::seq_listen_at;
+use witty_protocol::TerminalId;
+use witty_protocol::keeper::HeldTerminal;
 
 use super::*;
 
@@ -169,11 +169,11 @@ fn a_starter_is_run_and_killed_past_its_wait() {
     );
     assert_eq!(
         run_starter(
-            Command::new("/nonexistent/jetty-server"),
+            Command::new("/nonexistent/witty-server"),
             Duration::from_secs(1)
         ),
         TakeOver::Failed(
-            "could not run /nonexistent/jetty-server: No such file or directory (os error 2)"
+            "could not run /nonexistent/witty-server: No such file or directory (os error 2)"
                 .into()
         )
     );
@@ -195,10 +195,10 @@ fn the_starters_exit_says_how_the_upgrade_went() {
     );
     assert_eq!(
         took_over(Some(2), ""),
-        TakeOver::Failed("jetty-server --take-over exited with 2".into())
+        TakeOver::Failed("witty-server --take-over exited with 2".into())
     );
     assert_eq!(
         took_over(None, ""),
-        TakeOver::Failed("jetty-server --take-over was killed".into())
+        TakeOver::Failed("witty-server --take-over was killed".into())
     );
 }

@@ -5,8 +5,8 @@
 
 use std::time::{Duration, Instant};
 
-use jetty_platform::ChildExit;
-use jetty_protocol::keeper::{FromKeeper, SERVER_HANDED_OVER};
+use witty_platform::ChildExit;
+use witty_protocol::keeper::{FromKeeper, SERVER_HANDED_OVER};
 
 use super::{Flow, Hold, Keeper, Processes};
 use crate::{Decision, OrphanExit, ServerEnd, ServerId, Table};

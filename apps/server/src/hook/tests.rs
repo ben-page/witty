@@ -1,7 +1,7 @@
 use super::*;
-use jetty_agents::HOOK_LINE_MAX;
-use jetty_core::AgentIntegration;
-use jetty_platform::listen_at;
+use witty_agents::HOOK_LINE_MAX;
+use witty_core::AgentIntegration;
+use witty_platform::listen_at;
 use std::io::{BufRead, BufReader, Cursor};
 use std::path::PathBuf;
 use std::time::Instant;
@@ -13,13 +13,13 @@ const PAYLOAD: &str =
 fn registered() -> Vec<Arc<dyn AgentAdapter>> {
     registered_adapters(Some(ClaudeConfig {
         config_dir: PathBuf::from("/no/such/.claude"),
-        hook_command: vec!["/opt/jetty/jetty-server".into(), "hook".into()],
+        hook_command: vec!["/opt/witty/witty-server".into(), "hook".into()],
     }))
 }
 
 /// The agent ids `profiles` name that none of `adapters` has.
 fn unregistered_agents(
-    profiles: &[jetty_config::Profile],
+    profiles: &[witty_config::Profile],
     adapters: &[Arc<dyn AgentAdapter>],
 ) -> Vec<String> {
     let ids: Vec<String> = adapters.iter().map(|a| a.id().to_string()).collect();
@@ -32,7 +32,7 @@ fn unregistered_agents(
 
 #[test]
 fn default_agent_profiles_name_registered_adapters() {
-    let profiles = jetty_config::default_profiles();
+    let profiles = witty_config::default_profiles();
     assert!(
         profiles.iter().any(|p| p.agent.is_some()),
         "no agent profile to check"
@@ -46,9 +46,9 @@ fn default_agent_profiles_name_registered_adapters() {
 /// A profile that names no agent needs no adapter; one that names an absent adapter is found.
 #[test]
 fn unregistered_agents_ignores_profiles_without_one() {
-    let mut none = jetty_config::Profile::default();
+    let mut none = witty_config::Profile::default();
     none.name = "plain".into();
-    let mut gone = jetty_config::Profile::default();
+    let mut gone = witty_config::Profile::default();
     gone.name = "gone".into();
     gone.agent = Some("no-such-agent".into());
     assert_eq!(
@@ -87,15 +87,15 @@ fn hook(
 }
 
 /// The next line the hook socket receives.
-fn next_line(listener: &jetty_platform::Listener) -> String {
-    let stream = jetty_platform::accept(listener).unwrap();
+fn next_line(listener: &witty_platform::Listener) -> String {
+    let stream = witty_platform::accept(listener).unwrap();
     let mut line = String::new();
     BufReader::new(&stream).read_line(&mut line).unwrap();
     line
 }
 
 /// Asserts the hook client sent nothing before this: a bare hook sent now is the next line.
-fn assert_sent_nothing(listener: &jetty_platform::Listener, socket: &Path) {
+fn assert_sent_nothing(listener: &witty_platform::Listener, socket: &Path) {
     assert_eq!(hook(registered(), None, PAYLOAD, socket), ExitCode::SUCCESS);
     assert_eq!(
         next_line(listener),
@@ -114,8 +114,8 @@ struct Named {
 
 struct Silent;
 
-impl jetty_core::AgentMonitor for Silent {
-    fn handle(&mut self, _: jetty_core::AgentInput) -> Vec<jetty_core::AgentOutput> {
+impl witty_core::AgentMonitor for Silent {
+    fn handle(&mut self, _: witty_core::AgentInput) -> Vec<witty_core::AgentOutput> {
         Vec::new()
     }
 }
@@ -127,15 +127,15 @@ impl AgentAdapter for Named {
     fn display_name(&self) -> String {
         self.id.to_owned()
     }
-    fn detect(&self, _: &jetty_core::DetectContext) -> jetty_core::Detection {
-        jetty_core::Detection::No
+    fn detect(&self, _: &witty_core::DetectContext) -> witty_core::Detection {
+        witty_core::Detection::No
     }
     fn monitor(
         &self,
-        _: jetty_core::MonitorContext,
+        _: witty_core::MonitorContext,
     ) -> (
-        Box<dyn jetty_core::AgentMonitor>,
-        Vec<jetty_core::AgentOutput>,
+        Box<dyn witty_core::AgentMonitor>,
+        Vec<witty_core::AgentOutput>,
     ) {
         (Box::new(Silent), Vec::new())
     }
@@ -145,14 +145,14 @@ impl AgentAdapter for Named {
 }
 
 impl AgentIntegration for Named {
-    fn global_integration(&self) -> Option<jetty_core::GlobalIntegration> {
+    fn global_integration(&self) -> Option<witty_core::GlobalIntegration> {
         None
     }
     fn integration_present(&self, _: Option<&[u8]>) -> bool {
         false
     }
-    fn apply_integration(&self, _: Option<&[u8]>) -> Result<Vec<u8>, jetty_core::IntegrationError> {
-        Err(jetty_core::IntegrationError::Unsupported("test".into()))
+    fn apply_integration(&self, _: Option<&[u8]>) -> Result<Vec<u8>, witty_core::IntegrationError> {
+        Err(witty_core::IntegrationError::Unsupported("test".into()))
     }
     fn reduce_hook(&self, _: &[u8]) -> Option<Vec<u8>> {
         assert!(!self.panics, "a panicking reduce_hook");
@@ -383,7 +383,7 @@ fn known_agents_are_registered_adapters() {
         .iter()
         .map(|a| (a.id().to_string(), a.display_name().clone()))
         .collect();
-    for (id, name) in jetty_config::KNOWN_AGENTS {
+    for (id, name) in witty_config::KNOWN_AGENTS {
         assert!(
             have.contains(&((*id).to_owned(), (*name).to_owned())),
             "{id} / {name} is not a registered adapter: {have:?}"
@@ -391,7 +391,7 @@ fn known_agents_are_registered_adapters() {
     }
     for (id, _) in &have {
         assert!(
-            id == "generic" || jetty_config::KNOWN_AGENTS.iter().any(|(k, _)| k == id),
+            id == "generic" || witty_config::KNOWN_AGENTS.iter().any(|(k, _)| k == id),
             "registered adapter {id} is not in KNOWN_AGENTS"
         );
     }

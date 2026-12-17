@@ -1,9 +1,9 @@
-//! The Jetty server's services, composed in one place: the git context host,
+//! The Witty server's services, composed in one place: the git context host,
 //! the agent host with its adapters, consent store and hook socket, and the
 //! shell integration folder.
 //!
-//! `jetty-server` (`src/main.rs`) runs them, and so does
-//! `jetty-drainbench --services`, so a benchmark times the composition that
+//! `witty-server` (`src/main.rs`) runs them, and so does
+//! `witty-drainbench --services`, so a benchmark times the composition that
 //! ships. What differs between the two is a [`Composition`] field: the
 //! runtime and state folders, Claude Code's config (its folder from
 //! `ClaudeConfig::from_env`, and the hook command: the bench passes none, so
@@ -12,7 +12,7 @@
 //! Prints nothing; failures the server survives are logged through `tracing`.
 //!
 //! As a composition root it may name any server-side crate, but it must not depend on the client's crates
-//! (`jetty-ui`, `jetty-render`, `jetty-preview`) or the tray's (`jetty-tray`, `jetty-dbus`).
+//! (`witty-ui`, `witty-render`, `witty-preview`) or the tray's (`witty-tray`, `witty-dbus`).
 
 #[cfg(feature = "takeover-faults")]
 pub mod takeover_faults;
@@ -23,15 +23,15 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use anyhow::Context;
-use jetty_agents::{
+use witty_agents::{
     AgentHost, AgentHostConfig, AgentHostError, AgentService, ClaudeCodeAdapter, ClaudeConfig,
     GenericAdapter, SystemProcesses,
 };
-use jetty_context::{GitProvider, HostConfig, HostSpawner};
-use jetty_core::{AgentAdapter, ContextSpawner};
-use jetty_persist::JsonConsentStore;
-use jetty_pty::{IntegrationDir, install_shell_integration};
-use jetty_server::{AgentEvents, NoAgents, RouterInbox};
+use witty_context::{GitProvider, HostConfig, HostSpawner};
+use witty_core::{AgentAdapter, ContextSpawner};
+use witty_persist::JsonConsentStore;
+use witty_pty::{IntegrationDir, install_shell_integration};
+use witty_server::{AgentEvents, NoAgents, RouterInbox};
 
 /// The hook socket's file name in the runtime folder.
 pub const HOOK_SOCKET: &str = "hooks.sock";
@@ -41,10 +41,10 @@ pub const SHELL_INTEGRATION: &str = "shell-integration";
 /// What [`compose`] does when a service cannot start.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum OnFailure {
-    /// `jetty-server`: log it and run without that service (no shell
+    /// `witty-server`: log it and run without that service (no shell
     /// integration, no hook socket, or no agent host at all).
     RunWithout,
-    /// `jetty-drainbench`: fail, since a bench that quietly ran a different
+    /// `witty-drainbench`: fail, since a bench that quietly ran a different
     /// server would report numbers for something else.
     Fail,
 }
@@ -92,7 +92,7 @@ pub struct Composition {
 }
 
 impl Composition {
-    /// `jetty-drainbench --services`'s composition: the runtime and state
+    /// `witty-drainbench --services`'s composition: the runtime and state
     /// folders given (the run's temporary ones), Claude Code's real config
     /// folder from the environment (`ClaudeConfig::from_env`), no hook
     /// command (so the agent host never offers or writes a `settings.json`
@@ -119,7 +119,7 @@ impl Composition {
     }
 }
 
-/// The composed services, for the matching `jetty_server::ServerConfig` fields.
+/// The composed services, for the matching `witty_server::ServerConfig` fields.
 pub struct Services {
     /// Resolves terminals' contexts: the git provider.
     pub context: Box<dyn ContextSpawner>,
@@ -156,8 +156,8 @@ pub fn compose(c: &Composition) -> anyhow::Result<Services> {
     let inbox = RouterInbox::new();
     let (agents, hook_socket) = start_agents(c, &inbox.agent_events())?;
     // One guard for both probers: a dead mount stuck in one is refused by the other, under one cap.
-    let guard = jetty_context::ProbeGuard::new(jetty_platform::mount_table());
-    let git = jetty_context::GitConfig::from_env().with_probe_guard(guard.clone());
+    let guard = witty_context::ProbeGuard::new(witty_platform::mount_table());
+    let git = witty_context::GitConfig::from_env().with_probe_guard(guard.clone());
     Ok(Services {
         context: Box::new(
             HostSpawner::new(
@@ -301,8 +301,8 @@ mod tests {
     use super::*;
     use std::fs;
 
-    use jetty_core::AgentIntegration;
-    use jetty_platform::listen_at;
+    use witty_core::AgentIntegration;
+    use witty_platform::listen_at;
 
     /// Creates `base`/`run` and `base`/`state`; returns them.
     fn folders(base: &Path, run: &str) -> (PathBuf, PathBuf) {
@@ -317,11 +317,11 @@ mod tests {
     fn claude_at(dir: &Path) -> ClaudeConfig {
         ClaudeConfig {
             config_dir: dir.to_path_buf(),
-            hook_command: vec!["/opt/jetty/jetty-server".into(), "hook".into()],
+            hook_command: vec!["/opt/witty/witty-server".into(), "hook".into()],
         }
     }
 
-    /// `jetty-drainbench --services` reads the owner's real Claude Code config
+    /// `witty-drainbench --services` reads the owner's real Claude Code config
     /// folder; it must never offer or write a `settings.json` change.
     #[test]
     fn bench_services_offer_no_settings_edit() {
@@ -329,11 +329,11 @@ mod tests {
         let claude = tmp.path().join("claude");
         fs::create_dir(&claude).unwrap();
         let settings = claude.join("settings.json");
-        // Without Jetty's hooks: a file the server would offer to change.
+        // Without Witty's hooks: a file the server would offer to change.
         let original: &[u8] = br#"{"model":"opus","hooks":{}}"#;
         fs::write(&settings, original).unwrap();
         let (runtime, state) = folders(tmp.path(), "run");
-        // The exact composition jetty-drainbench runs, given a Claude config
+        // The exact composition witty-drainbench runs, given a Claude config
         // that has a hook command: the bench drops it.
         let spec = Composition::bench_with(&runtime, &state, Some(claude_at(&claude)));
         let config = spec.claude.as_ref().expect("a Claude Code config");
@@ -468,7 +468,7 @@ mod tests {
             runtime
                 .join(SHELL_INTEGRATION)
                 .join("bash")
-                .join("jetty.bash")
+                .join("witty.bash")
                 .is_file()
         );
     }
@@ -478,15 +478,15 @@ mod tests {
     /// and no file there means no hook command at all.
     #[test]
     fn hook_exe_strips_the_deleted_mark_only_for_a_live_file() {
-        let live = Path::new("/opt/jetty/jetty-server");
-        let deleted = Path::new("/opt/jetty/jetty-server (deleted)");
+        let live = Path::new("/opt/witty/witty-server");
+        let deleted = Path::new("/opt/witty/witty-server (deleted)");
         let there = |p: &Path| p == live;
         let gone = |_: &Path| false;
         assert_eq!(hook_exe(live, gone), Some(live.to_path_buf()));
         assert_eq!(hook_exe(deleted, there), Some(live.to_path_buf()));
         assert_eq!(hook_exe(deleted, gone), None);
         assert_eq!(hook_command(None), Vec::<String>::new());
-        let removed = Path::new("/no/such/jetty-server (deleted)");
+        let removed = Path::new("/no/such/witty-server (deleted)");
         assert_eq!(hook_command(Some(removed)), Vec::<String>::new());
         assert_eq!(hook_command(Some(live)), [live.to_str().unwrap(), "hook"]);
     }

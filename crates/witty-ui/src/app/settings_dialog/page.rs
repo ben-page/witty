@@ -1,0 +1,274 @@
+//! The settings dialog's right-hand page: the selected category's rows, or the
+//! search's matches under their category headings, each row a label, hint and
+//! scope pill beside its control ([`super::controls`]), any note a reload
+//! left under its hint, and the Menu shortcut keys row's question under it
+//! ([`super::menu_keys`]). The Shortcuts page is [`super::shortcuts_page`]
+//! and the Profiles page [`super::profiles_page`]; a page the search finds
+//! only by its terms shows a link to it.
+
+use egui::{Align, Frame, Label, Layout, Margin, RichText, ScrollArea, Ui, vec2};
+use witty_config::{Applies, Category, Entry, Kind, ShortcutOwner, entries};
+
+use super::SettingsDialog;
+use super::controls::{RowCtx, control};
+use super::draw::TITLE_PT;
+use super::editors::field_message;
+use super::menu_keys::{MenuKeys, shows_menu_keys};
+use super::profiles_page::profiles_page;
+use super::row_look::{DOT_GAP, DOT_W, ROW_GAP, changed_dot, label_column, under_label};
+use super::shortcuts_page::shortcuts_page;
+use crate::chrome::ChromeColors;
+use crate::settings_dialog::draft::NoteRow;
+use crate::settings_dialog::field_text::has_field_text;
+use crate::settings_dialog::locked::LockedBy;
+use crate::settings_dialog::shortcuts::ShortcutQuestion;
+use crate::settings_state::SettingsFileError;
+
+/// The space above and below each row, in points.
+pub(super) const ROW_PAD: f32 = 9.0;
+/// The space a scrolling page keeps clear at its right for the scroll bar,
+/// in points.
+pub(super) const SCROLL_GUTTER: f32 = 12.0;
+/// The widest a row's control column gets, in points.
+const CONTROL_W: f32 = 230.0;
+/// Hint, heading and note text size, in points.
+pub(super) const SMALL_PT: f32 = 12.0;
+/// The scope pill's text size, in points.
+const PILL_PT: f32 = 11.0;
+
+/// What the user did in the right pane this frame.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(super) struct PaneOutcome {
+    /// An edit to the draft.
+    pub(super) changed: bool,
+    /// A page's own Open config.toml, which does what the footer's does.
+    pub(super) open_config: bool,
+}
+
+/// The right pane, scrolling: the selected category's page, or the search's
+/// matches under their category headings. `errors` are the config file's at the
+/// last load, which make the Shortcuts and Profiles pages and the Menu shortcut
+/// keys and Default profile rows read-only while one is in `[keys]`,
+/// `[[profiles]]` or `[menus]`. A search leaves a profile's page. A question
+/// whose row the pane does not show closes. What the user did.
+pub(super) fn pane(
+    ui: &mut Ui,
+    d: &mut SettingsDialog,
+    chrome: &ChromeColors,
+    errors: &[SettingsFileError],
+) -> PaneOutcome {
+    let searching = !d.query.trim().is_empty();
+    let shortcuts = !searching && d.category == Category::Shortcuts;
+    let lock = LockedBy::of(errors);
+    let locked = lock.is_some();
+    close_unshown_question(d, searching, locked);
+    if searching {
+        d.profile_page = None;
+    }
+    if shortcuts {
+        return shortcuts_page(ui, d, errors, chrome);
+    }
+    if !searching && d.category == Category::Profiles {
+        return profiles_page(ui, d, lock, chrome);
+    }
+    let mut menu_keys = MenuKeys::new(d.question.as_ref());
+    // Each page keeps its own scroll position.
+    let salt = ("witty-settings-pane", d.category, searching);
+    let mut changed = false;
+    let mut open_page = None;
+    ScrollArea::vertical()
+        .id_salt(salt)
+        .auto_shrink(false)
+        .show(ui, |ui| {
+            // The chrome's scroll style keeps the rows clear of the bar.
+            if searching {
+                d.results();
+                let SettingsDialog {
+                    results,
+                    draft,
+                    fields,
+                    fonts,
+                    login_shell,
+                    ..
+                } = d;
+                let mut cx = RowCtx {
+                    draft,
+                    fields,
+                    fonts,
+                    login_shell: login_shell.as_deref(),
+                    chrome,
+                    menu_keys: &mut menu_keys,
+                    locked,
+                };
+                if results.is_empty() {
+                    ui.label(RichText::new("No settings match.").color(chrome.dim));
+                }
+                for (i, (c, es)) in results.iter().enumerate() {
+                    if i > 0 {
+                        ui.add_space(ROW_PAD);
+                    }
+                    ui.label(RichText::new(c.label()).size(SMALL_PT).color(chrome.dim));
+                    // Found by its terms only: a page drawn by hand.
+                    if es.is_empty() && page_link(ui, *c) {
+                        open_page = Some(*c);
+                    }
+                    for e in es {
+                        changed |= row(ui, e, &mut cx);
+                    }
+                }
+            } else {
+                let c = d.category;
+                page_title(ui, c, chrome);
+                let mut cx = RowCtx {
+                    draft: &mut d.draft,
+                    fields: &mut d.fields,
+                    fonts: &d.fonts,
+                    login_shell: d.login_shell.as_deref(),
+                    chrome,
+                    menu_keys: &mut menu_keys,
+                    locked,
+                };
+                for e in entries().iter().filter(|e| e.category == c) {
+                    changed |= row(ui, e, &mut cx);
+                }
+            }
+        });
+    // The link shows the page and clears the search.
+    if let Some(c) = open_page {
+        d.show_page(c);
+    }
+    PaneOutcome {
+        changed: menu_keys.carry_out(d) || changed,
+        open_config: false,
+    }
+}
+
+/// Closes the open question if the pane does not show its row: an
+/// action's off the Shortcuts page, a profile's off its own page or while
+/// that page is read-only (`locked`), the Menu shortcut keys row's off its
+/// page and the search's matches, or while it is read-only, when its
+/// Clear would write from values the file no longer says.
+fn close_unshown_question(d: &mut SettingsDialog, searching: bool, locked: bool) {
+    let shortcuts = !searching && d.category == Category::Shortcuts;
+    // The profile whose page shows, by its place in the list.
+    let page = d
+        .profile_page
+        .filter(|_| !searching && d.category == Category::Profiles)
+        .and_then(|id| d.draft.profiles().index_of(id));
+    let shown = match d.open_question() {
+        Some(ShortcutQuestion::Replace {
+            owner: ShortcutOwner::Profile(i),
+            ..
+        }) => !locked && page == Some(*i),
+        Some(ShortcutQuestion::Replace { .. }) => shortcuts,
+        Some(ShortcutQuestion::ClearMenuChords { .. }) => {
+            !shortcuts && !locked && shows_menu_keys(d, searching)
+        }
+        None => true,
+    };
+    if !shown {
+        d.take_question();
+    }
+}
+
+/// A page's title, in line with the row labels, after the dot column.
+pub(super) fn page_title(ui: &mut Ui, c: Category, chrome: &ChromeColors) {
+    ui.horizontal(|ui| {
+        ui.add_space(DOT_W + DOT_GAP);
+        ui.label(RichText::new(c.label()).size(TITLE_PT).color(chrome.strong));
+    });
+    ui.add_space(4.0);
+}
+
+/// The search's link to the page `c`, found by its terms. Whether it was
+/// clicked.
+fn page_link(ui: &mut Ui, c: Category) -> bool {
+    ui.add_space(ROW_PAD);
+    let clicked = ui
+        .horizontal(|ui| {
+            ui.add_space(DOT_W + DOT_GAP);
+            ui.link(format!("Open the {} page", c.label())).clicked()
+        })
+        .inner;
+    ui.add_space(ROW_PAD);
+    clicked
+}
+
+/// The scope pill's text for an entry that does not apply at once.
+fn scope_text(a: Applies) -> Option<&'static str> {
+    match a {
+        Applies::NewTerminals => Some("new terminals"),
+        Applies::NewWindows => Some("new windows"),
+        Applies::Restart => Some("after restart"),
+        _ => None,
+    }
+}
+
+/// One setting: the changed dot, the label (with its scope pill) and the
+/// hint under it on the left, then any note a reload left, the control on
+/// the right. A list's control is a column from the row's top, as tall as
+/// the list. A text field's row keeps the space for its message under them,
+/// from the label column on; the Menu shortcut keys row's open question goes
+/// there too, moving only the rows below. Returns whether the user edited
+/// it.
+fn row(ui: &mut Ui, e: &'static Entry, cx: &mut RowCtx<'_>) -> bool {
+    let chrome = cx.chrome;
+    let width = ui.available_width();
+    let control_w = CONTROL_W.min(width * 0.45);
+    let label_w = (width - control_w - ROW_GAP).max(0.0);
+    let line = ui.text_style_height(&egui::TextStyle::Body);
+    ui.add_space(ROW_PAD);
+    let changed = ui
+        .horizontal_top(|ui| {
+            ui.spacing_mut().item_spacing.x = DOT_GAP;
+            changed_dot(ui, line, cx.draft.is_changed(e), chrome);
+            label_column(ui, (label_w - DOT_W - DOT_GAP).max(0.0), |ui| {
+                ui.horizontal(|ui| {
+                    ui.label(RichText::new(e.label).color(chrome.strong));
+                    if let Some(scope) = scope_text(e.applies) {
+                        scope_pill(ui, scope, chrome);
+                    }
+                });
+                if let Some(hint) = cx.hint(e) {
+                    ui.add(Label::new(RichText::new(hint).size(SMALL_PT).color(chrome.dim)).wrap());
+                }
+                if let Some(note) = cx.draft.note(NoteRow::Entry(e.key)) {
+                    let colour = chrome.error_text;
+                    ui.add(Label::new(RichText::new(note).size(SMALL_PT).color(colour)).wrap());
+                }
+            });
+            let (height, layout) = if is_list(e.kind) {
+                (0.0, Layout::top_down(Align::Max))
+            } else {
+                let h = ui.spacing().interact_size.y;
+                (h, Layout::right_to_left(Align::Center))
+            };
+            let size = vec2(ui.available_width(), height);
+            ui.allocate_ui_with_layout(size, layout, |ui| control(ui, e, cx))
+                .inner
+        })
+        .inner;
+    if has_field_text(e.kind) {
+        // In line with the label, after the dot column and its gap.
+        under_label(ui, |ui| field_message(ui, cx.fields.problem(e), chrome));
+    }
+    cx.menu_keys.question_under(ui, e, cx.draft.base(), chrome);
+    ui.add_space(ROW_PAD);
+    changed
+}
+
+/// Whether `kind`'s control is a list, drawn top-down from the row's top.
+fn is_list(kind: Kind) -> bool {
+    matches!(kind, Kind::FontList { .. })
+}
+
+/// The small amber pill after a label: when a change applies.
+fn scope_pill(ui: &mut Ui, text: &str, chrome: &ChromeColors) {
+    Frame::new()
+        .fill(chrome.scope_fill)
+        .corner_radius(8)
+        .inner_margin(Margin::symmetric(6, 1))
+        .show(ui, |ui| {
+            ui.label(RichText::new(text).size(PILL_PT).color(chrome.scope_text));
+        });
+}

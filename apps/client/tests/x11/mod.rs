@@ -1,19 +1,19 @@
 //! The X11 desk the raising and keypad tests run on: Xvfb on a free display, a window manager (Openbox or xfwm4)
 //! under a private session bus (`dbus-run-session`), lavapipe as the only Vulkan driver, and a sandbox (fresh
 //! `XDG_RUNTIME_DIR`, `XDG_STATE_HOME`, `XDG_CONFIG_HOME` and `HOME`, no `WAYLAND_DISPLAY`) so nothing reaches the
-//! user's desktop or a live Jetty. Every process the desk starts gets an environment built from nothing
+//! user's desktop or a live Witty. Every process the desk starts gets an environment built from nothing
 //! (`env_clear`), so no `DISPLAY`, bus or `XDG_*` variable of the shell that ran the test leaks in.
 //!
-//! The desk drives Jetty's windows with XTEST input on a connection of its own and reads what the window manager
+//! The desk drives Witty's windows with XTEST input on a connection of its own and reads what the window manager
 //! did from the root window (`_NET_ACTIVE_WINDOW`, `_NET_CLIENT_LIST`) and from each window (`_NET_WM_PID`,
 //! `WM_HINTS` urgency). A second connection listens on the root window (`SubstructureNotify`) for every
 //! `_NET_ACTIVE_WINDOW` request any client sends, for the whole run. The tray's way in is a socket connection
-//! attached as the tray (no `jetty-tray` runs: `JETTY_TRAY=0`), which receives the Overview and sends
+//! attached as the tray (no `witty-tray` runs: `WITTY_TRAY=0`), which receives the Overview and sends
 //! `RaiseWorkspace`. Each window is moved into a tile of its own on a 1920x1200 screen, so a click in a window's
 //! middle lands in it. xfwm4 runs with `prevent_focus_stealing` on (see [`Wm::configure`]).
 //!
-//! The binaries: `jetty` is cargo's (`CARGO_BIN_EXE_jetty`); `jetty-server` and `jetty-keeper` are found where
-//! `jetty` finds them at run time, beside it (`scripts/check-ignored.sh x11` builds them first). A missing tool or
+//! The binaries: `witty` is cargo's (`CARGO_BIN_EXE_witty`); `witty-server` and `witty-keeper` are found where
+//! `witty` finds them at run time, beside it (`scripts/check-ignored.sh x11` builds them first). A missing tool or
 //! binary fails the desk's start, naming it.
 //!
 //! Teardown stops only what the desk started: every process whose environment holds the sandbox's
@@ -37,12 +37,12 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use anyhow::{Context as _, Result, anyhow, bail, ensure};
-use jetty_platform::ActivationToken;
-use jetty_protocol::{
+use witty_platform::ActivationToken;
+use witty_protocol::{
     AttachTo, ClientEnv, ClientMsg, OverviewView, ServerMsg, TerminalId, WireToken, WorkspaceId,
 };
-use jetty_ui::latency::FrameStamps;
-use jetty_ui::{ConnectRequest, Connection, Incoming, ServerStart, over_socket};
+use witty_ui::latency::FrameStamps;
+use witty_ui::{ConnectRequest, Connection, Incoming, ServerStart, over_socket};
 use x11rb::connection::Connection as _;
 use x11rb::protocol::Event;
 use x11rb::protocol::xproto::{
@@ -57,7 +57,7 @@ use crate::sandbox::{
     sweep,
 };
 
-/// How long a window may take to appear: a debug `jetty` on lavapipe, which may first start the server.
+/// How long a window may take to appear: a debug `witty` on lavapipe, which may first start the server.
 pub const APPEAR: Duration = Duration::from_secs(30);
 /// How long the window manager may take to activate a window after the request: a generous bound.
 pub const ACTIVATE: Duration = Duration::from_secs(5);
@@ -171,42 +171,42 @@ pub struct ActiveRequest {
 /// Whose window an [`ActiveRequest`] names, by its `WM_CLASS` when the request arrived.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Owner {
-    /// A `jetty` window.
-    Jetty,
+    /// A `witty` window.
+    Witty,
     /// Another program's window.
     Other,
     /// The window was gone before the listener read its `WM_CLASS`.
     Gone,
 }
 
-/// Every `_NET_ACTIVE_WINDOW` request of the run, and every window seen as a `jetty` window during it.
+/// Every `_NET_ACTIVE_WINDOW` request of the run, and every window seen as a `witty` window during it.
 pub struct Requests {
     /// The requests, in order.
     pub all: Vec<ActiveRequest>,
-    /// The `jetty` windows: each top-level window's `WM_CLASS` read when it was created or its `WM_CLASS` changed,
-    /// each request's window read when the request arrived, and every window [`X11Desk::jetty_windows`] returned.
-    pub jetty_seen: HashSet<Window>,
+    /// The `witty` windows: each top-level window's `WM_CLASS` read when it was created or its `WM_CLASS` changed,
+    /// each request's window read when the request arrived, and every window [`X11Desk::witty_windows`] returned.
+    pub witty_seen: HashSet<Window>,
 }
 
 impl Requests {
-    /// The requests a `jetty` window sent ([`from_jetty`]).
-    pub fn jettys(&self) -> Vec<ActiveRequest> {
+    /// The requests a `witty` window sent ([`from_witty`]).
+    pub fn wittys(&self) -> Vec<ActiveRequest> {
         self.all
             .iter()
-            .filter(|r| from_jetty(r, &self.jetty_seen))
+            .filter(|r| from_witty(r, &self.witty_seen))
             .copied()
             .collect()
     }
 }
 
-/// Whether `r` came from a `jetty` window: by its `WM_CLASS` when it arrived, or, when its window was gone by then,
-/// by whether the window was ever seen as a `jetty` window. A gone window never seen as one is not Jetty's: the
+/// Whether `r` came from a `witty` window: by its `WM_CLASS` when it arrived, or, when its window was gone by then,
+/// by whether the window was ever seen as a `witty` window. A gone window never seen as one is not Witty's: the
 /// listener reads every top-level window's `WM_CLASS` as it is created and as it changes.
-pub fn from_jetty(r: &ActiveRequest, jetty_seen: &HashSet<Window>) -> bool {
+pub fn from_witty(r: &ActiveRequest, witty_seen: &HashSet<Window>) -> bool {
     match r.owner {
-        Owner::Jetty => true,
+        Owner::Witty => true,
         Owner::Other => false,
-        Owner::Gone => jetty_seen.contains(&r.window),
+        Owner::Gone => witty_seen.contains(&r.window),
     }
 }
 
@@ -222,7 +222,7 @@ pub struct X11Desk {
     xvfb: Reaped,
     /// `dbus-run-session` running the window manager.
     wm_process: Reaped,
-    /// Our `jetty` children (windows started by other windows are reached by the sandbox sweep).
+    /// Our `witty` children (windows started by other windows are reached by the sandbox sweep).
     windows: Vec<Child>,
     conn: RustConnection,
     root: Window,
@@ -243,7 +243,7 @@ pub struct X11Desk {
 /// Xvfb, `dbus-run-session` and `wm`'s program from the test's `PATH`.
 ///
 /// # Errors
-/// One of them is not in `PATH`, or lavapipe, `jetty-server` or `jetty-keeper` is missing: named.
+/// One of them is not in `PATH`, or lavapipe, `witty-server` or `witty-keeper` is missing: named.
 fn tools(wm: Wm) -> Result<[PathBuf; 3]> {
     let find = |program: &str| {
         find_tool(program).with_context(|| format!("the desk needs {program}: not in PATH"))
@@ -257,7 +257,7 @@ fn tools(wm: Wm) -> Result<[PathBuf; 3]> {
         Path::new(LAVAPIPE_ICD).is_file(),
         "the desk needs lavapipe (vulkan-swrast): no {LAVAPIPE_ICD}"
     );
-    for name in ["jetty-server", "jetty-keeper"] {
+    for name in ["witty-server", "witty-keeper"] {
         let p = sibling(name);
         ensure!(
             p.is_file(),
@@ -347,7 +347,7 @@ impl X11Desk {
             .prefix("jx")
             .tempdir_in("/tmp")
             .context("the sandbox folder")?;
-        for dir in ["run", "state", "config/jetty", "home"] {
+        for dir in ["run", "state", "config/witty", "home"] {
             fs::create_dir_all(sandbox.path().join(dir)).context("a sandbox folder")?;
         }
         fs::set_permissions(
@@ -429,13 +429,13 @@ impl X11Desk {
 
     /// Writes `text` as the sandbox's `config.toml`, before the first window starts.
     pub fn write_config(&self, text: &str) -> Result<()> {
-        fs::write(self.sandbox.path().join("config/jetty/config.toml"), text)
+        fs::write(self.sandbox.path().join("config/witty/config.toml"), text)
             .context("write config.toml")
     }
 
-    /// Starts `jetty args…` (debug log to `<sandbox>/<log>.log`) and waits for its window.
+    /// Starts `witty args…` (debug log to `<sandbox>/<log>.log`) and waits for its window.
     pub fn open(&mut self, log: &str, args: &[&str]) -> Result<Win> {
-        let mut cmd = Command::new(env!("CARGO_BIN_EXE_jetty"));
+        let mut cmd = Command::new(env!("CARGO_BIN_EXE_witty"));
         cmd.args(args);
         sandbox_env(
             &mut cmd,
@@ -449,10 +449,10 @@ impl X11Desk {
             .stdout(file.try_clone()?)
             .stderr(file)
             .spawn()
-            .context("start jetty")?;
+            .context("start witty")?;
         let pid = child.id();
         self.windows.push(child);
-        let xid = self.wait_for(&format!("jetty ({log}) to map its window"), APPEAR, |d| {
+        let xid = self.wait_for(&format!("witty ({log}) to map its window"), APPEAR, |d| {
             d.client_list()?
                 .into_iter()
                 .find(|&w| d.window_pid(w).ok().flatten() == Some(pid))
@@ -500,10 +500,10 @@ impl X11Desk {
             .map_or_default(|d| d.filter_map(|e| e.ok().map(|e| e.path())).collect());
         paths.retain(|p| p.extension().is_some_and(|e| e == "log"));
         paths.sort();
-        paths.push(self.sandbox.path().join("state/jetty/server.log"));
+        paths.push(self.sandbox.path().join("state/witty/server.log"));
         for p in paths {
             let text = fs::read_to_string(&p).unwrap_or_default();
-            // Jetty's own lines; the toolkit's and the GPU stack's debug lines drown them.
+            // Witty's own lines; the toolkit's and the GPU stack's debug lines drown them.
             let all: Vec<&str> = text
                 .lines()
                 .filter(|l| !(l.contains(" winit") || l.contains(" wgpu") || l.contains(" naga")))
@@ -519,11 +519,11 @@ impl X11Desk {
         out
     }
 
-    /// The `jetty` windows that are mapped, in `_NET_CLIENT_LIST` order (the harness's plain window left out).
-    pub fn jetty_windows(&self) -> Result<Vec<Win>> {
+    /// The `witty` windows that are mapped, in `_NET_CLIENT_LIST` order (the harness's plain window left out).
+    pub fn witty_windows(&self) -> Result<Vec<Win>> {
         let mut out = Vec::new();
         for w in self.client_list()? {
-            if Some(w) == self.plain || !self.is_jetty(w)? {
+            if Some(w) == self.plain || !self.is_witty(w)? {
                 continue;
             }
             if let Some(pid) = self.window_pid(w)? {
@@ -532,16 +532,16 @@ impl X11Desk {
         }
         self.watch
             .lock()
-            .jetty_seen
+            .witty_seen
             .extend(out.iter().map(|w| w.xid));
         Ok(out)
     }
 
-    /// Waits for a `jetty` window not in `known` to be mapped.
+    /// Waits for a `witty` window not in `known` to be mapped.
     pub fn wait_new_window(&mut self, what: &str, known: &[Win]) -> Result<Win> {
         let known: HashSet<Window> = known.iter().map(|w| w.xid).collect();
         let win = self.wait_for(what, APPEAR, |d| {
-            Ok(d.jetty_windows()?
+            Ok(d.witty_windows()?
                 .into_iter()
                 .find(|w| !known.contains(&w.xid)))
         })?;
@@ -549,13 +549,13 @@ impl X11Desk {
         Ok(win)
     }
 
-    /// Whether `w` is a `jetty` window (`WM_CLASS`'s class).
-    fn is_jetty(&self, w: Window) -> Result<bool> {
+    /// Whether `w` is a `witty` window (`WM_CLASS`'s class).
+    fn is_witty(&self, w: Window) -> Result<bool> {
         let reply = self
             .conn
             .get_property(false, w, self.atoms.WM_CLASS, AtomEnum::STRING, 0, 256)?
             .reply()?;
-        Ok(reply.value.split(|b| *b == 0).any(|part| part == b"jetty"))
+        Ok(reply.value.split(|b| *b == 0).any(|part| part == b"witty"))
     }
 
     /// `_NET_ACTIVE_WINDOW`, `None` when unset or 0.
@@ -594,7 +594,7 @@ impl X11Desk {
         self.watch.lock().requests.clone()
     }
 
-    /// Every `_NET_ACTIVE_WINDOW` request the X server delivered before this call, and every `jetty` window seen:
+    /// Every `_NET_ACTIVE_WINDOW` request the X server delivered before this call, and every `witty` window seen:
     /// a marker sent on the listener's own connection to the root window comes back to it after every event queued
     /// before it, and both are read once the listener has recorded the marker.
     ///
@@ -675,7 +675,7 @@ impl X11Desk {
         self.click(w)?;
         // Drop what queued before the key.
         while self.conn.poll_for_event()?.is_some() {}
-        self.press(&jetty_config::parse_chord("x")?)?;
+        self.press(&witty_config::parse_chord("x")?)?;
         let time = self.wait_for("the plain window's key press", SETUP, |d| {
             while let Some(event) = d.conn.poll_for_event()? {
                 if let Event::KeyPress(k) = event
@@ -701,7 +701,7 @@ impl X11Desk {
     /// The X server's time now (the tray's way: a property change on a window of its own and the `PropertyNotify`
     /// it causes).
     pub fn server_time(&self) -> Result<u32> {
-        Ok(jetty_platform::server_time(Some(&self.display))?)
+        Ok(witty_platform::server_time(Some(&self.display))?)
     }
 
     /// `win`'s `_NET_WM_USER_TIME`, read on the window `_NET_WM_USER_TIME_WINDOW` names when it names one, else on
@@ -785,15 +785,15 @@ impl X11Desk {
 
     /// A token as the tray makes one for a click the host gave none for: the X server's time now.
     pub fn click_token(&self) -> Result<ActivationToken> {
-        Ok(jetty_platform::click_token(Some(&self.display), "jetty")?)
+        Ok(witty_platform::click_token(Some(&self.display), "witty")?)
     }
 
     /// The tray-style connection to the sandbox's server (attached as the tray), made once the server runs.
     fn tray(&mut self) -> Result<&Connection> {
         if self.tray.is_none() {
             let base = self.sandbox.path().join("run");
-            let socket = jetty_platform::socket_path_in(&jetty_platform::runtime_dir_in(&base)?);
-            let stream = jetty_platform::connect_at(&socket)?;
+            let socket = witty_platform::socket_path_in(&witty_platform::runtime_dir_in(&base)?);
+            let stream = witty_platform::connect_at(&socket)?;
             let conn = over_socket(
                 stream,
                 ConnectRequest {
@@ -949,8 +949,8 @@ fn sandbox_env(cmd: &mut Command, sandbox: &Path, display: &str, bus: Option<&st
         ("XDG_STATE_HOME", sandbox.join("state").into()),
         ("XDG_CONFIG_HOME", sandbox.join("config").into()),
         ("VK_DRIVER_FILES", LAVAPIPE_ICD.into()),
-        ("JETTY_TRAY", "0".into()),
-        ("JETTY_LOG", "debug".into()),
+        ("WITTY_TRAY", "0".into()),
+        ("WITTY_LOG", "debug".into()),
         ("LANG", "C.UTF-8".into()),
     ];
     cmd.env_clear().envs(vars);
@@ -973,8 +973,8 @@ struct RootWatch {
 struct Watched {
     /// Every `_NET_ACTIVE_WINDOW` request, in order.
     requests: Vec<ActiveRequest>,
-    /// Every window seen as a `jetty` window ([`Requests::jetty_seen`]).
-    jetty_seen: HashSet<Window>,
+    /// Every window seen as a `witty` window ([`Requests::witty_seen`]).
+    witty_seen: HashSet<Window>,
     /// The number of the newest marker the thread read.
     marker: u32,
     /// The number of the newest marker sent.
@@ -1013,14 +1013,14 @@ impl RootWatch {
         );
         Ok(Requests {
             all: w.requests.clone(),
-            jetty_seen: w.jetty_seen.clone(),
+            witty_seen: w.witty_seen.clone(),
         })
     }
 }
 
 /// Listens on `display`'s root window (`SubstructureNotify`) until the connection ends (Xvfb stops), and records
 /// every `_NET_ACTIVE_WINDOW` client message with whose window it names, every [`RootWatch::sync`] marker, and every
-/// `jetty` window: each top-level window's `WM_CLASS` is read when the window is created and whenever it changes
+/// `witty` window: each top-level window's `WM_CLASS` is read when the window is created and whenever it changes
 /// (the listener selects `PropertyChange` on it first, so a `WM_CLASS` set before or after the selection is seen).
 fn watch_root(display: &str) -> Result<(RootWatch, thread::JoinHandle<()>)> {
     let (conn, screen) = RustConnection::connect(Some(display)).context("the root listener")?;
@@ -1030,7 +1030,7 @@ fn watch_root(display: &str) -> Result<(RootWatch, thread::JoinHandle<()>)> {
         .reply()?
         .atom;
     let marker = conn
-        .intern_atom(false, b"_JETTY_TEST_LISTENER_MARKER")?
+        .intern_atom(false, b"_WITTY_TEST_LISTENER_MARKER")?
         .reply()?
         .atom;
     let wm_class: u32 = AtomEnum::WM_CLASS.into();
@@ -1052,10 +1052,10 @@ fn watch_root(display: &str) -> Result<(RootWatch, thread::JoinHandle<()>)> {
         .spawn(move || {
             let (lock, cvar) = &*state;
             let seen = |w: Window, owner: Owner| {
-                if owner == Owner::Jetty {
+                if owner == Owner::Witty {
                     lock.lock()
                         .unwrap_or_else(PoisonError::into_inner)
-                        .jetty_seen
+                        .witty_seen
                         .insert(w);
                 }
             };
@@ -1106,8 +1106,8 @@ fn window_owner(conn: &RustConnection, w: Window, wm_class: u32) -> Owner {
         .get_property(false, w, wm_class, AtomEnum::STRING, 0, 256)
         .map(x11rb::cookie::Cookie::reply)
     {
-        Ok(Ok(reply)) if reply.value.split(|b| *b == 0).any(|part| part == b"jetty") => {
-            Owner::Jetty
+        Ok(Ok(reply)) if reply.value.split(|b| *b == 0).any(|part| part == b"witty") => {
+            Owner::Witty
         }
         Ok(Ok(_)) => Owner::Other,
         _ => Owner::Gone,
@@ -1128,28 +1128,28 @@ mod tests {
     }
 
     #[test]
-    fn a_request_counts_as_jettys_by_its_owner_or_for_a_gone_window_by_the_windows_seen() {
+    fn a_request_counts_as_wittys_by_its_owner_or_for_a_gone_window_by_the_windows_seen() {
         let seen: HashSet<Window> = [0x80_0002].into_iter().collect();
         // Read when the request arrived: that decides, whatever was seen.
-        assert!(from_jetty(&request(0x99, Owner::Jetty), &seen));
-        assert!(!from_jetty(&request(0x80_0002, Owner::Other), &seen));
-        // Gone before its WM_CLASS was read: Jetty's only if seen as a jetty window.
-        assert!(from_jetty(&request(0x80_0002, Owner::Gone), &seen));
-        assert!(!from_jetty(&request(0x99, Owner::Gone), &seen));
+        assert!(from_witty(&request(0x99, Owner::Witty), &seen));
+        assert!(!from_witty(&request(0x80_0002, Owner::Other), &seen));
+        // Gone before its WM_CLASS was read: Witty's only if seen as a witty window.
+        assert!(from_witty(&request(0x80_0002, Owner::Gone), &seen));
+        assert!(!from_witty(&request(0x99, Owner::Gone), &seen));
     }
 
     #[test]
-    fn requests_keep_only_jettys_in_order() {
+    fn requests_keep_only_wittys_in_order() {
         let r = Requests {
             all: vec![
-                request(1, Owner::Jetty),
+                request(1, Owner::Witty),
                 request(2, Owner::Gone),
                 request(3, Owner::Other),
                 request(4, Owner::Gone),
             ],
-            jetty_seen: [2].into_iter().collect(),
+            witty_seen: [2].into_iter().collect(),
         };
-        let windows: Vec<Window> = r.jettys().iter().map(|r| r.window).collect();
+        let windows: Vec<Window> = r.wittys().iter().map(|r| r.window).collect();
         assert_eq!(windows, [1, 2]);
     }
 }

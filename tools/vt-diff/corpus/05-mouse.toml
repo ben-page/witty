@@ -1,4 +1,4 @@
-# Mouse reports and alternate scroll. Case format: see src/spec/mod.rs. Every expected value is a ruling under the ruling principles in docs/engineering/jetty-vt/principles.md,
+# Mouse reports and alternate scroll. Case format: see src/spec/mod.rs. Every expected value is a ruling under the ruling principles in docs/engineering/witty-vt/principles.md,
 # with its sources (one quote per entry) and principle. The output list holds one entry per host-input step
 # that produced bytes, in order.
 # Versions read (2026-12-08): xterm 414 (button.c 1.686, input.c 1.394, charproc.c 1.2157, xterm.man) from
@@ -92,7 +92,7 @@ steps = [
 principle = 1
 sources = [
   "xterm ctlseqs, Button-event tracking: \"Button-event tracking is essentially the same as normal tracking, but xterm also reports button-motion events.\"; \"On button-motion events, xterm adds 32 to the event code (the third character, Cb).\"; \"CSI M @ CxCy\"; \"CSI M B CxCy\"",
-  "xterm ctlseqs, Button-event tracking: \"Motion events are reported only if the mouse pointer has moved to a different character cell.\" (the host sends a Move only when the pointer enters a different cell: the jetty-vt MouseEvent contract, so each case moves to a new cell)",
+  "xterm ctlseqs, Button-event tracking: \"Motion events are reported only if the mouse pointer has moved to a different character cell.\" (the host sends a Move only when the pointer enters a different cell: the witty-vt MouseEvent contract, so each case moves to a new cell)",
   "xterm button.c, SendMousePosition() (line 706): \"case BTN_EVENT_MOUSE: case ANY_EVENT_MOUSE:\": EditorButton() distinguishes the two modes; button-event tracking sends motion only while a button is held (the ctlseqs examples above)",
 ]
 [case.expect]
@@ -277,8 +277,8 @@ sources = [
   "xterm ctlseqs, Wheel mice: \"However if Alternate Scroll mode is set, then cursor up/down controls are sent when the terminal is displaying the Alternate Screen Buffer.\"",
   "xterm ctlseqs, DECSET: \"Ps = 1 0 0 7 ⇒ Enable Alternate Scroll Mode, xterm. This corresponds to the alternateScroll resource.\"",
   "xterm scrollbar.c, AlternateScroll(): \"reply.a_type = ((xw->keyboard.flags & MODE_DECCKM) ? ANSI_SS3 : ANSI_CSI);\" and \"reply.a_final = 'B';\" (down) or \"reply.a_final = 'A';\" (up): cursor keys are SS3 under DECCKM, CSI otherwise",
-  "Count ruling: xterm sends \"while (amount-- > 0) { unparseseq(xw, &reply); }\" with \"amount /= FontHeight(screen);\", i.e. one key per line of scroll, and its default wheel binding is \"<Btn4Down>:scroll-back(5,line,m)\" (charproc.c), so a real notch sends 5 keys. Jetty sends one key per wheel press: the host sends one press per line it wants scrolled, so the count belongs to the host, not the encoder (principle 3, deliberate departure from xterm's fixed 5)",
-  "xterm.man, alternateScroll: \"The default is “false”.\" (Jetty sets alternate scroll by default, as both engines do today; principle 3)",
+  "Count ruling: xterm sends \"while (amount-- > 0) { unparseseq(xw, &reply); }\" with \"amount /= FontHeight(screen);\", i.e. one key per line of scroll, and its default wheel binding is \"<Btn4Down>:scroll-back(5,line,m)\" (charproc.c), so a real notch sends 5 keys. Witty sends one key per wheel press: the host sends one press per line it wants scrolled, so the count belongs to the host, not the encoder (principle 3, deliberate departure from xterm's fixed 5)",
+  "xterm.man, alternateScroll: \"The default is “false”.\" (Witty sets alternate scroll by default, as both engines do today; principle 3)",
   "xterm ctlseqs, Wheel mice: \"By default, the wheel mouse events (buttons 4 and 5) are translated to scroll-back and scroll-forw actions, respectively.\"",
 ]
 [case.expect]
@@ -296,7 +296,7 @@ sources = [
   "xterm ctlseqs, Wheel mice: \"However if Alternate Scroll mode is set, then cursor up/down controls are sent when the terminal is displaying the Alternate Screen Buffer.\"",
   "xterm ctlseqs, DECSET: \"Ps = 1 0 0 7 ⇒ Enable Alternate Scroll Mode, xterm. This corresponds to the alternateScroll resource.\"",
   "xterm scrollbar.c, AlternateScroll(): \"reply.a_type = ((xw->keyboard.flags & MODE_DECCKM) ? ANSI_SS3 : ANSI_CSI);\" and \"reply.a_final = 'B';\" (down) or \"reply.a_final = 'A';\" (up): cursor keys are SS3 under DECCKM, CSI otherwise",
-  "Count ruling: xterm sends \"while (amount-- > 0) { unparseseq(xw, &reply); }\" with \"amount /= FontHeight(screen);\", i.e. one key per line of scroll, and its default wheel binding is \"<Btn4Down>:scroll-back(5,line,m)\" (charproc.c), so a real notch sends 5 keys. Jetty sends one key per wheel press: the host sends one press per line it wants scrolled, so the count belongs to the host, not the encoder (principle 3, deliberate departure from xterm's fixed 5)",
+  "Count ruling: xterm sends \"while (amount-- > 0) { unparseseq(xw, &reply); }\" with \"amount /= FontHeight(screen);\", i.e. one key per line of scroll, and its default wheel binding is \"<Btn4Down>:scroll-back(5,line,m)\" (charproc.c), so a real notch sends 5 keys. Witty sends one key per wheel press: the host sends one press per line it wants scrolled, so the count belongs to the host, not the encoder (principle 3, deliberate departure from xterm's fixed 5)",
 ]
 [case.expect]
 output = [ { input = '\eOA' } ]

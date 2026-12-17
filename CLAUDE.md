@@ -1,6 +1,6 @@
 # CLAUDE.md
 
-Jetty: an agent-aware terminal emulator in Rust (Linux first, then Windows, then macOS). This file is a router: every
+Witty: an agent-aware terminal emulator in Rust (Linux first, then Windows, then macOS). This file is a router: every
 session loads it and the core rules below. For a task, read the one file [the rules index](docs/rules/README.md) names.
 
 @docs/rules/core.md

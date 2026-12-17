@@ -18,9 +18,9 @@ fn the_starters_line_without_a_state_folder() {
     let tmp = tempfile::tempdir().unwrap();
     let file = tmp.path().join("file");
     std::fs::write(&file, "").unwrap();
-    let line = state_folder(Ok(file.join("jetty"))).unwrap_err();
+    let line = state_folder(Ok(file.join("witty"))).unwrap_err();
     assert!(line.starts_with("no state folder: create "), "{line}");
-    let dir = tmp.path().join("state").join("jetty");
+    let dir = tmp.path().join("state").join("witty");
     assert_eq!(state_folder(Ok(dir.clone())), Ok(dir.clone()));
     assert!(dir.is_dir());
 }
@@ -73,7 +73,7 @@ fn the_daemonized_command_line_parses_as_a_foreground_run() {
             .map(|a| a.into_string().unwrap())
             .collect::<Vec<_>>()
     };
-    let log = Path::new("/state/jetty/server.log");
+    let log = Path::new("/state/witty/server.log");
     for keeper in [
         KeeperArg::Unsaid,
         KeeperArg::Started,
@@ -139,7 +139,7 @@ fn a_log_that_cannot_be_opened_does_not_stop_the_start() {
     let mut warnings = Vec::new();
     let _ = server_stdio_with(&log, &mut |w| warnings.push(w), File::try_clone);
     assert_eq!(warnings.len(), 1, "{warnings:?}");
-    assert!(warnings[0].starts_with("jetty-server: no log, output discarded: "));
+    assert!(warnings[0].starts_with("witty-server: no log, output discarded: "));
     assert!(warnings[0].contains("open log"), "{warnings:?}");
     let ok = dir.path().join("ok.log");
     let mut quiet = Vec::new();
@@ -220,7 +220,7 @@ fn a_server_that_steps_aside_for_one_now_answering_has_started() {
 /// until it has bound the socket the start goes on, which is no failure to report.
 #[test]
 fn a_server_that_handed_over_is_still_starting_until_its_successor_answers() {
-    let (state, log) = (Path::new("/s/jetty"), Path::new("/s/jetty/server.log"));
+    let (state, log) = (Path::new("/s/witty"), Path::new("/s/witty/server.log"));
     let asked = &Cell::new(0);
     let exits = |code: i32, answers_at: u32| {
         asked.set(0);
@@ -244,7 +244,7 @@ fn a_server_that_handed_over_is_still_starting_until_its_successor_answers() {
     let refused = start_failure(exits(EXIT_STATE_IN_USE.into(), u32::MAX), state, log);
     assert_eq!(
         refused.as_deref(),
-        Some("another server uses the state folder (/s/jetty)")
+        Some("another server uses the state folder (/s/witty)")
     );
     let line = start_failure(Started::Exited(exit_code(SERVER_HANDED_OVER)), state, log);
     assert!(
@@ -253,7 +253,7 @@ fn a_server_that_handed_over_is_still_starting_until_its_successor_answers() {
     );
 }
 
-/// Every code `jetty-server` exits with, and a panic's, means one thing.
+/// Every code `witty-server` exits with, and a panic's, means one thing.
 #[test]
 fn the_exit_codes_are_distinct() {
     let codes = [
@@ -262,7 +262,7 @@ fn the_exit_codes_are_distinct() {
         2,
         EXIT_STATE_IN_USE.into(),
         SERVER_HANDED_OVER,
-        jetty_platform::launch::TAKE_OVER_BUSY.into(),
+        witty_platform::launch::TAKE_OVER_BUSY.into(),
         101,
         130,
         143,
@@ -288,25 +288,25 @@ fn a_server_still_starting_when_the_wait_ends_is_left_running() {
 
 #[test]
 fn only_a_server_that_exited_is_a_failure_and_its_line_says_why() {
-    let (state, log) = (Path::new("/s/jetty"), Path::new("/s/jetty/server.log"));
+    let (state, log) = (Path::new("/s/witty"), Path::new("/s/witty/server.log"));
     let line = |s: Started| start_failure(s, state, log);
     assert_eq!(line(Started::Answers), None);
     assert_eq!(line(Started::StillStarting), None);
     assert_eq!(
         line(Started::Exited(exit_code(EXIT_STATE_IN_USE.into()))).as_deref(),
-        Some("another server uses the state folder (/s/jetty)")
+        Some("another server uses the state folder (/s/witty)")
     );
     assert_eq!(
         line(Started::Exited(exit_code(1))).as_deref(),
-        Some("the server exited at start (exit status: 1); see /s/jetty/server.log")
+        Some("the server exited at start (exit status: 1); see /s/witty/server.log")
     );
     assert_eq!(
         line(Started::Exited(exit_code(0))).as_deref(),
-        Some("the server exited without starting; see /s/jetty/server.log")
+        Some("the server exited without starting; see /s/witty/server.log")
     );
     assert_eq!(
         line(Started::Exited(ServerExit { code: None })).as_deref(),
-        Some("the server exited at start (ended by a signal); see /s/jetty/server.log")
+        Some("the server exited at start (ended by a signal); see /s/witty/server.log")
     );
 }
 
@@ -314,7 +314,7 @@ fn only_a_server_that_exited_is_a_failure_and_its_line_says_why() {
 fn only_a_state_folder_refusal_exits_with_its_code() {
     let refused = || {
         Err::<(), _>(PlatformError::StateInUse {
-            path: PathBuf::from("/s/jetty/state.lock"),
+            path: PathBuf::from("/s/witty/state.lock"),
         })
         .context("refusing to start")
         .context("serve")
@@ -340,7 +340,7 @@ fn a_server_answers_by_the_deadline_or_not() {
     let dir = tempfile::tempdir().expect("dir");
     let socket = dir.path().join("server.sock");
     let far = Instant::now() + Duration::from_secs(10);
-    let listener = jetty_platform::listen_at(&socket).expect("listen");
+    let listener = witty_platform::listen_at(&socket).expect("listen");
     assert!(answered_by(&socket, far));
     drop(listener);
     assert!(!answered_by(&dir.path().join("none.sock"), Instant::now()));

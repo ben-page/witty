@@ -10,8 +10,8 @@ use std::os::unix::process::CommandExt;
 use std::path::Path;
 use std::process::{Command, Stdio};
 
-use jetty_platform::{ChildExit, ProcessHandle, Signal, reap_any};
-use jetty_protocol::keeper::{Environment, KEEPER_MAX_ENV, decode_env};
+use witty_platform::{ChildExit, ProcessHandle, Signal, reap_any};
+use witty_protocol::keeper::{Environment, KEEPER_MAX_ENV, decode_env};
 
 use crate::{Hold, Processes};
 
@@ -131,8 +131,8 @@ mod tests {
 
     use std::io::Write;
 
-    use jetty_platform::memfd_of;
-    use jetty_protocol::keeper::encode_env;
+    use witty_platform::memfd_of;
+    use witty_protocol::keeper::encode_env;
 
     use super::*;
 

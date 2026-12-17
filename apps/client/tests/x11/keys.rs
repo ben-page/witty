@@ -16,8 +16,8 @@ use crate::sandbox::{KEYSYM_ALT_L, KEYSYM_CONTROL_L, KEYSYM_SHIFT_L, keysym};
 
 /// Chords and text: what the raising test types.
 impl X11Desk {
-    /// Presses and releases `chord` (jetty-config's: modifiers and a key name) with XTEST.
-    pub fn press(&self, chord: &jetty_config::Chord) -> Result<()> {
+    /// Presses and releases `chord` (witty-config's: modifiers and a key name) with XTEST.
+    pub fn press(&self, chord: &witty_config::Chord) -> Result<()> {
         let mut mods = Vec::new();
         if chord.ctrl {
             mods.push(self.keycode(KEYSYM_CONTROL_L)?);
@@ -43,7 +43,7 @@ impl X11Desk {
     /// Types `text` (lowercase letters and digits) with XTEST.
     pub fn type_text(&self, text: &str) -> Result<()> {
         for c in text.chars() {
-            self.press(&jetty_config::parse_chord(&c.to_string())?)?;
+            self.press(&witty_config::parse_chord(&c.to_string())?)?;
         }
         Ok(())
     }

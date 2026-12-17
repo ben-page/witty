@@ -126,12 +126,12 @@ pub struct GateInput {
     pub after: Machine,
     /// rio against a second rio: the noise floor.
     pub aa: Vec<AbRow>,
-    /// rio against `jetty-vt`.
+    /// rio against `witty-vt`.
     pub ab: Vec<AbRow>,
     /// rio's engine memory per run, KiB.
     pub rio_kib: Vec<u64>,
-    /// `jetty-vt`'s engine memory per run, KiB.
-    pub jetty_kib: Vec<u64>,
+    /// `witty-vt`'s engine memory per run, KiB.
+    pub witty_kib: Vec<u64>,
 }
 
 /// The gate's decision.
@@ -197,7 +197,7 @@ pub fn decide(input: &GateInput) -> GateVerdict {
     if input.aa.is_empty() || input.ab.is_empty() {
         unreliable.push("no speed runs".to_string());
     }
-    let memory = median_kib(&input.rio_kib).zip(median_kib(&input.jetty_kib));
+    let memory = median_kib(&input.rio_kib).zip(median_kib(&input.witty_kib));
     if memory.is_none() {
         unreliable.push("no memory runs".to_string());
     }
@@ -211,21 +211,21 @@ pub fn decide(input: &GateInput) -> GateVerdict {
         .filter(|row| row.verdict() == Verdict::Slower)
         .map(|row| {
             format!(
-                "jetty-vt is slower than rio on {} (B/A {:.2})",
+                "witty-vt is slower than rio on {} (B/A {:.2})",
                 row.payload,
                 row.ratio()
             )
         })
         .collect();
-    if let Some((rio, jetty)) = memory {
-        if jetty > rio {
+    if let Some((rio, witty)) = memory {
+        if witty > rio {
             failures.push(format!(
-                "jetty-vt memory {jetty} KiB is above rio's {rio} KiB"
+                "witty-vt memory {witty} KiB is above rio's {rio} KiB"
             ));
         }
-        if jetty * 1024 > MEM_BUDGET_BYTES {
+        if witty * 1024 > MEM_BUDGET_BYTES {
             failures.push(format!(
-                "jetty-vt memory {jetty} KiB is above the budget of 34,720,000 bytes"
+                "witty-vt memory {witty} KiB is above the budget of 34,720,000 bytes"
             ));
         }
     }
@@ -257,9 +257,9 @@ pub fn report(input: &GateInput, verdict: &GateVerdict) -> String {
         );
     }
     speed_table(&mut out, "A/A rio vs rio (noise floor)", &input.aa);
-    speed_table(&mut out, "A/B rio vs jetty-vt", &input.ab);
+    speed_table(&mut out, "A/B rio vs witty-vt", &input.ab);
     let _ = writeln!(out, "memory, engine KiB ({MEM_RUNS} runs each)");
-    for (name, runs) in [("rio", &input.rio_kib), ("jetty-vt", &input.jetty_kib)] {
+    for (name, runs) in [("rio", &input.rio_kib), ("witty-vt", &input.witty_kib)] {
         let median = median_kib(runs).map_or_else(|| "n/a".to_string(), |m| m.to_string());
         let _ = writeln!(out, "  {name:<9} {runs:?} median {median}");
     }
@@ -343,7 +343,7 @@ mod tests {
             aa: PAYLOADS.map(same).to_vec(),
             ab: PAYLOADS.map(same).to_vec(),
             rio_kib: vec![8700; 5],
-            jetty_kib: vec![8000; 5],
+            witty_kib: vec![8000; 5],
         }
     }
 
@@ -456,7 +456,7 @@ mod tests {
         assert_eq!(
             verdict,
             GateVerdict::Fail(vec![
-                "jetty-vt is slower than rio on scrolling (B/A 1.50)".to_string()
+                "witty-vt is slower than rio on scrolling (B/A 1.50)".to_string()
             ])
         );
         assert_eq!(verdict.exit_code(), 3);
@@ -465,14 +465,14 @@ mod tests {
     #[test]
     fn memory_above_rio_fails_and_equal_passes() {
         let mut input = input();
-        input.jetty_kib = vec![8701; 5];
+        input.witty_kib = vec![8701; 5];
         assert_eq!(
             decide(&input),
             GateVerdict::Fail(vec![
-                "jetty-vt memory 8701 KiB is above rio's 8700 KiB".to_string()
+                "witty-vt memory 8701 KiB is above rio's 8700 KiB".to_string()
             ])
         );
-        input.jetty_kib = vec![8700; 5];
+        input.witty_kib = vec![8700; 5];
         assert_eq!(decide(&input), GateVerdict::Pass);
     }
 
@@ -480,14 +480,14 @@ mod tests {
     fn memory_above_the_budget_fails() {
         let mut input = input();
         input.rio_kib = vec![40_000; 5];
-        input.jetty_kib = vec![33_907; 5];
+        input.witty_kib = vec![33_907; 5];
         assert_eq!(
             decide(&input),
             GateVerdict::Fail(vec![
-                "jetty-vt memory 33907 KiB is above the budget of 34,720,000 bytes".to_string()
+                "witty-vt memory 33907 KiB is above the budget of 34,720,000 bytes".to_string()
             ])
         );
-        input.jetty_kib = vec![33_906; 5];
+        input.witty_kib = vec![33_906; 5];
         assert_eq!(decide(&input), GateVerdict::Pass);
     }
 
@@ -507,7 +507,7 @@ mod tests {
     #[test]
     fn missing_runs_are_not_measured() {
         let mut no_memory = input();
-        no_memory.jetty_kib.clear();
+        no_memory.witty_kib.clear();
         assert_eq!(decide(&no_memory), not_measured(&["no memory runs"]));
         let mut no_speed = input();
         no_speed.ab.clear();
@@ -529,7 +529,7 @@ mod tests {
             "build: release, rounds 3, 8 feeds per sample",
             "machine before: governor performance, load 0.20 0.20 0.20",
             "A/A rio vs rio (noise floor)",
-            "A/B rio vs jetty-vt",
+            "A/B rio vs witty-vt",
             "memory, engine KiB",
         ] {
             assert!(text.contains(part), "missing {part:?} in\n{text}");

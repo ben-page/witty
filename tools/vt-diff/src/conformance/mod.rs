@@ -109,7 +109,7 @@ pub fn run(cases: &[SpecCase], engines: &[Box<dyn EngineUnderTest>]) -> Vec<Case
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::engine::{JettyVt, JettyVtUnderTest};
+    use crate::engine::{WittyVt, WittyVtUnderTest};
     use crate::spec::{
         CaseConfig, CellExpect, DamageExpect, Expect, KindExpect, ModesExpect, OutputExpect,
         SpecStep,
@@ -137,16 +137,16 @@ mod tests {
         }
     }
 
-    /// The mismatches of a run on jetty-vt; a pass is none.
+    /// The mismatches of a run on witty-vt; a pass is none.
     fn mismatches(case: &SpecCase) -> Vec<String> {
-        match check(case, &JettyVtUnderTest) {
+        match check(case, &WittyVtUnderTest) {
             Outcome::Pass => Vec::new(),
             Outcome::Fail(mismatches) => mismatches,
             Outcome::NotSupported(why) => panic!("not supported: {why}"),
         }
     }
 
-    /// An engine the runner has never heard of: `jetty-vt` under another name that rejects one case.
+    /// An engine the runner has never heard of: `witty-vt` under another name that rejects one case.
     struct Fake;
 
     impl EngineUnderTest for Fake {
@@ -164,7 +164,7 @@ mod tests {
         }
 
         fn build(&self, case: &SpecCase) -> Box<dyn Engine> {
-            Box::new(JettyVt::for_case(case))
+            Box::new(WittyVt::for_case(case))
         }
     }
 
@@ -193,7 +193,7 @@ mod tests {
     #[test]
     fn a_plain_case_passes() {
         let c = case(b"ab\r\ncd", plain(&["ab", "cd", ""]));
-        assert_eq!(check(&c, &JettyVtUnderTest), Outcome::Pass);
+        assert_eq!(check(&c, &WittyVtUnderTest), Outcome::Pass);
     }
 
     #[test]
@@ -239,7 +239,7 @@ mod tests {
             },
         );
         c.steps.push(SpecStep::Resize(5, 2));
-        assert_eq!(check(&c, &JettyVtUnderTest), Outcome::Pass);
+        assert_eq!(check(&c, &WittyVtUnderTest), Outcome::Pass);
     }
 
     #[test]
@@ -269,7 +269,7 @@ mod tests {
         assert_eq!(
             check(
                 &case(bytes, cell(&["bold", "underline", "bold"])),
-                &JettyVtUnderTest
+                &WittyVtUnderTest
             ),
             Outcome::Pass
         );
@@ -288,7 +288,7 @@ mod tests {
         let bell = OutputExpect::Event("bell".into());
         let bytes = b"\x1b[5n\x07";
         let in_order = case(bytes, output(vec![reply.clone(), bell.clone()]));
-        assert_eq!(check(&in_order, &JettyVtUnderTest), Outcome::Pass);
+        assert_eq!(check(&in_order, &WittyVtUnderTest), Outcome::Pass);
         let reversed = case(bytes, output(vec![bell, reply]));
         let m = mismatches(&reversed);
         assert_eq!(m.len(), 1, "{m:?}");
@@ -307,7 +307,7 @@ mod tests {
         );
         c.cols = 5;
         c.rows = 2;
-        assert_eq!(check(&c, &JettyVtUnderTest), Outcome::Pass);
+        assert_eq!(check(&c, &WittyVtUnderTest), Outcome::Pass);
         let mut c = case(
             b"abcde",
             Expect {
@@ -317,24 +317,24 @@ mod tests {
         );
         c.cols = 5;
         c.rows = 2;
-        assert_eq!(check(&c, &JettyVtUnderTest), Outcome::Pass);
+        assert_eq!(check(&c, &WittyVtUnderTest), Outcome::Pass);
     }
 
     #[test]
-    fn jetty_vt_reports_modes_and_damage() {
+    fn witty_vt_reports_modes_and_damage() {
         let modes = case(
             b"\x1b[?2004h",
             Expect {
                 modes: Some(ModesExpect {
                     set: vec![crate::spec::ModeName::Dec(
-                        jetty_vt::DecMode::BracketedPaste,
+                        witty_vt::DecMode::BracketedPaste,
                     )],
                     reset: Vec::new(),
                 }),
                 ..Expect::default()
             },
         );
-        assert_eq!(check(&modes, &JettyVtUnderTest), Outcome::Pass);
+        assert_eq!(check(&modes, &WittyVtUnderTest), Outcome::Pass);
         let mut damage = case(
             b"x",
             Expect {
@@ -347,7 +347,7 @@ mod tests {
             },
         );
         damage.steps.insert(0, SpecStep::TakeDamage);
-        assert_eq!(check(&damage, &JettyVtUnderTest), Outcome::Pass);
+        assert_eq!(check(&damage, &WittyVtUnderTest), Outcome::Pass);
     }
 
     #[test]
@@ -361,7 +361,7 @@ mod tests {
             bg,
             ..CellExpect::default()
         };
-        let default = Some(jetty_vt::Color::Default);
+        let default = Some(witty_vt::Color::Default);
         let c = case(
             "\u{4e2d}a".as_bytes(),
             Expect {
@@ -373,12 +373,12 @@ mod tests {
                 ..Expect::default()
             },
         );
-        assert_eq!(check(&c, &JettyVtUnderTest), Outcome::Pass);
+        assert_eq!(check(&c, &WittyVtUnderTest), Outcome::Pass);
     }
 
     #[test]
-    fn jetty_vt_reports_the_bell_as_output() {
+    fn witty_vt_reports_the_bell_as_output() {
         let c = case(b"\x07", output(vec![OutputExpect::Event("bell".into())]));
-        assert_eq!(check(&c, &JettyVtUnderTest), Outcome::Pass);
+        assert_eq!(check(&c, &WittyVtUnderTest), Outcome::Pass);
     }
 }

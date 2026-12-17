@@ -2,7 +2,7 @@
 
 use std::collections::BTreeSet;
 
-use jetty_vt::{CaseMode, SpanKind};
+use witty_vt::{CaseMode, SpanKind};
 use serde::Deserialize;
 use toml::Value;
 

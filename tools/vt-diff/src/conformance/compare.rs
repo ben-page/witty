@@ -1,6 +1,6 @@
 //! Compares what an engine did with a case's expectations.
 
-use jetty_vt::Color;
+use witty_vt::Color;
 
 use super::observe::Observed;
 use crate::engine::{Cell, Col, EngineState, Output, attr, row_text};
@@ -401,11 +401,11 @@ mod tests {
     fn a_matching_engine_state_reports_nothing_and_a_wrong_one_names_each_field() {
         let right = Expect {
             modes: Some(ModesExpect {
-                set: vec![ModeName::Dec(jetty_vt::DecMode::AutoWrap)],
-                reset: vec![ModeName::Ansi(jetty_vt::AnsiMode::Insert)],
+                set: vec![ModeName::Dec(witty_vt::DecMode::AutoWrap)],
+                reset: vec![ModeName::Ansi(witty_vt::AnsiMode::Insert)],
             }),
-            kitty_flags: Some(jetty_vt::KittyFlags::DISAMBIGUATE),
-            cursor_shape: Some(jetty_vt::CursorShape::Bar),
+            kitty_flags: Some(witty_vt::KittyFlags::DISAMBIGUATE),
+            cursor_shape: Some(witty_vt::CursorShape::Bar),
             cursor_blink: Some(false),
             damage: Some(DamageExpect {
                 rows: Some(vec![0, 1]),
@@ -428,12 +428,12 @@ mod tests {
         );
         let wrong = Expect {
             modes: Some(ModesExpect {
-                set: vec![ModeName::Ansi(jetty_vt::AnsiMode::Insert)],
-                reset: vec![ModeName::Dec(jetty_vt::DecMode::AutoWrap)],
+                set: vec![ModeName::Ansi(witty_vt::AnsiMode::Insert)],
+                reset: vec![ModeName::Dec(witty_vt::DecMode::AutoWrap)],
             }),
-            kitty_flags: Some(jetty_vt::KittyFlags::empty()),
-            modify_other_keys: Some(jetty_vt::ModifyOtherKeys::Level2),
-            cursor_shape: Some(jetty_vt::CursorShape::Block),
+            kitty_flags: Some(witty_vt::KittyFlags::empty()),
+            modify_other_keys: Some(witty_vt::ModifyOtherKeys::Level2),
+            cursor_shape: Some(witty_vt::CursorShape::Block),
             cursor_blink: Some(true),
             damage: Some(DamageExpect {
                 rows: Some(vec![0]),

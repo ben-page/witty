@@ -1,10 +1,10 @@
-//! The reference engines: `alacritty_terminal` and `rio-vt` as engines under test beside jetty-vt, and
+//! The reference engines: `alacritty_terminal` and `rio-vt` as engines under test beside witty-vt, and
 //! what they cannot express. `vt-diff`'s runner, measurements and ratchet reach them only through
 //! [`EngineUnderTest`].
 
 use vt_diff::SCROLLBACK;
 use vt_diff::conformance::EngineUnderTest;
-use vt_diff::engine::{Engine, JettyVtUnderTest};
+use vt_diff::engine::{Engine, WittyVtUnderTest};
 use vt_diff::spec::{OutputExpect, SpecCase, SpecStep};
 
 use crate::engine::{Alacritty, Rio};
@@ -33,13 +33,13 @@ pub enum EngineKind {
     Alacritty,
     /// `rio-vt`.
     Rio,
-    /// `jetty-vt`, Jetty's engine.
-    JettyVt,
+    /// `witty-vt`, Witty's engine.
+    WittyVt,
 }
 
 impl EngineKind {
     /// Every engine.
-    pub const ALL: [EngineKind; 3] = [EngineKind::Alacritty, EngineKind::Rio, EngineKind::JettyVt];
+    pub const ALL: [EngineKind; 3] = [EngineKind::Alacritty, EngineKind::Rio, EngineKind::WittyVt];
 
     /// The two reference engines, whose known failures `known-failures.toml` lists.
     pub const REFERENCES: [EngineKind; 2] = [EngineKind::Alacritty, EngineKind::Rio];
@@ -50,7 +50,7 @@ impl EngineKind {
         match self {
             EngineKind::Alacritty => "alacritty",
             EngineKind::Rio => "rio",
-            EngineKind::JettyVt => "jetty-vt",
+            EngineKind::WittyVt => "witty-vt",
         }
     }
 }
@@ -72,7 +72,7 @@ impl EngineUnderTest for EngineKind {
     /// Names the first step, setting or expectation the engine cannot express.
     fn supports(&self, case: &SpecCase) -> Result<(), String> {
         match self {
-            EngineKind::JettyVt => JettyVtUnderTest.supports(case),
+            EngineKind::WittyVt => WittyVtUnderTest.supports(case),
             EngineKind::Alacritty | EngineKind::Rio => basic_engine_supports(case),
         }
     }
@@ -83,7 +83,7 @@ impl EngineUnderTest for EngineKind {
         match self {
             EngineKind::Alacritty => Box::new(Alacritty::new(cols, rows, scrollback)),
             EngineKind::Rio => Box::new(Rio::new(cols, rows, scrollback)),
-            EngineKind::JettyVt => JettyVtUnderTest.build(case),
+            EngineKind::WittyVt => WittyVtUnderTest.build(case),
         }
     }
 }

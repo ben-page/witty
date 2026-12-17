@@ -1,4 +1,4 @@
-//! Raising windows on Wayland (#476), end to end: Jetty's real windows under headless mutter, driven by key presses
+//! Raising windows on Wayland (#476), end to end: Witty's real windows under headless mutter, driven by key presses
 //! through mutter's `RemoteDesktop` API, judged by mutter's focus log and by where typing goes. See the `mutter` module
 //! for the desk.
 //!
@@ -14,9 +14,9 @@
 //! (`XDG_ACTIVATION_TOKEN` in its `/proc/<pid>/environ`).
 //!
 //! What it does not prove: that the new window hands the token to mutter, or that the token is what gives it the
-//! focus. mutter's default `focus-new-windows` (`smart`) focuses a new window started with no token too (a `jetty`
+//! focus. mutter's default `focus-new-windows` (`smart`) focuses a new window started with no token too (a `witty`
 //! started by hand while A had the focus took it). Under `strict`, headless mutter 51 focused no new window, with a
-//! token or without: neither Jetty's nor a GTK 4 window opened with a token from a focused GTK 4 window (mutter
+//! token or without: neither Witty's nor a GTK 4 window opened with a token from a focused GTK 4 window (mutter
 //! logged `not taking focus` and startup id `(none)` for each), so `strict` cannot tell them apart either.
 //! It does not check that the new window is "not asking for attention" either: nothing here reads the toolkit's
 //! attention request.
@@ -24,8 +24,8 @@
 //!
 //! The test is `#[ignore]`d: it needs mutter (with its `RemoteDesktop` API), dbus-run-session and lavapipe, which the
 //! gate cannot be expected to have; run with `--ignored`, a missing one fails the test, naming it.
-//! `scripts/check-ignored.sh wayland` runs it (and first builds `jetty-server` and `jetty-keeper`, which the desk
-//! needs beside `jetty`). Run it with `cargo test -p jetty-client-app --test wayland_raise -- --ignored --nocapture`;
+//! `scripts/check-ignored.sh wayland` runs it (and first builds `witty-server` and `witty-keeper`, which the desk
+//! needs beside `witty`). Run it with `cargo test -p witty-client-app --test wayland_raise -- --ignored --nocapture`;
 //! it prints every case's result and the counts.
 
 mod mutter;
@@ -36,7 +36,7 @@ use std::io::Write as _;
 use std::time::Instant;
 
 use anyhow::{Context as _, Result, bail, ensure};
-use jetty_config::{Action, Chord, default_bindings, parse_chord};
+use witty_config::{Action, Chord, default_bindings, parse_chord};
 use mutter::{APPEAR, MutterDesk, TYPED};
 
 /// The chord Move Tab to New Window gets in the sandbox's config (it ships unbound); no default binding may hold
@@ -117,7 +117,7 @@ fn cases(desk: &mut MutterDesk) -> Vec<CaseResult> {
     out
 }
 
-/// The default chord of `action`, from jetty-config's defaults.
+/// The default chord of `action`, from witty-config's defaults.
 fn default_chord(action: Action) -> Result<Chord> {
     default_bindings()
         .into_iter()
@@ -163,7 +163,7 @@ fn need(win: Option<&Win>, what: &str) -> Result<Win> {
 fn opens_focused(desk: &mut MutterDesk, what: &str, from: &Win, chord: &Chord) -> Result<Win> {
     let known = desk.openings(LOG).len();
     let processes: Vec<u32> = desk
-        .jetty_processes()
+        .witty_processes()
         .into_iter()
         .map(|(pid, _)| pid)
         .collect();
@@ -190,15 +190,15 @@ fn opens_focused(desk: &mut MutterDesk, what: &str, from: &Win, chord: &Chord) -
         now.as_deref() == Some(id.as_str()),
         "the focus moved on from {what} ({id}) to {now:?}"
     );
-    // Read once the window has the focus, so the new process has long since run `jetty` (not a fork of its opener
+    // Read once the window has the focus, so the new process has long since run `witty` (not a fork of its opener
     // with the opener's environment).
     let new: Vec<(u32, Option<String>)> = desk
-        .jetty_processes()
+        .witty_processes()
         .into_iter()
         .filter(|(pid, _)| !processes.contains(pid))
         .collect();
     let [(pid, token)] = new.as_slice() else {
-        bail!("{what}: not one new jetty process but {new:?}");
+        bail!("{what}: not one new witty process but {new:?}");
     };
     ensure!(
         token.is_some(),

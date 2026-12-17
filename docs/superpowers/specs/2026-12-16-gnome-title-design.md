@@ -5,8 +5,8 @@ starting a process. This is a proposal for review. It gives no approval to publi
 
 ## What the user sees
 
-When the compositor asks the window to draw its own title bar, show the title Jetty already sends.
-A named workspace shows `<name> | Jetty`. An empty window or a blank name shows `Jetty`. A rename or
+When the compositor asks the window to draw its own title bar, show the title Witty already sends.
+A named workspace shows `<name> | Witty`. An empty window or a blank name shows `Witty`. A rename or
 workspace switch changes the title. Switching tabs in the same workspace keeps it. This follows
 `ClientApp::sync_title` and `WindowTitle`. It corrects the earlier assumption that the tab names the window.
 
@@ -16,7 +16,7 @@ Add no setting, server query or protocol field.
 
 ## Why the stock feature cannot ship
 
-At Jetty revision c711c4a4 the patched winit 0.30.13 (59f34f67) calls the Wayland window's
+At Witty revision c711c4a4 the patched winit 0.30.13 (59f34f67) calls the Wayland window's
 `configure` under the window state lock on the event thread. For client decorations it creates a frame
 before returning. Server decorations skip that constructor. With `wayland-csd-adwaita`, the path through
 sctk-adwaita 0.10.1 includes all these calls.
@@ -39,11 +39,11 @@ to protect creation. A timeout on the event thread would still delay input and r
    including the first configure and a later reset. Explicit light and dark still apply. Every frame
    recreation, including a return from server decorations, takes the same path.
 2. Prefer an upstream release with this behavior available by configuration. If that needs time, a small
-   reviewed patch to sctk-adwaita can make these defaults unconditional for Jetty's build. That route costs
+   reviewed patch to sctk-adwaita can make these defaults unconditional for Witty's build. That route costs
    a second maintained pin. Keep winit's existing #564 fix. Check the resolved sources and features with
    `cargo tree` before enabling anything. A feature that another dependency can silently turn back on
    cannot enforce the rule. Require a review of the pin, source, license and exit condition first.
-3. In jetty-ui use the existing chrome darkness decision (`ChromeColors::dark`). For a Wayland window,
+3. In witty-ui use the existing chrome darkness decision (`ChromeColors::dark`). For a Wayland window,
    send an explicit egui `ViewportCommand::SetTheme` on first use and on changes, including a return to
    the previous scheme. Keep the last value per window. Use the actual window backend, since an X11
    window can run inside a Wayland session. Avoid a new OS probe on the render path. egui-winit 0.38
@@ -61,11 +61,11 @@ them. The bundled font can lack characters in a workspace name. Test that before
 If coverage is inadequate, use a prepared font supplied from memory or defer the feature. Do not put
 font discovery back in the frame. Asynchronous desktop preferences would need per-window updates,
 cancellation and a way through winit to replace the font and layout. They are outside this proposal.
-A Jetty-drawn bar would also take on hit testing, accessibility and compositor gestures.
+A Witty-drawn bar would also take on hit testing, accessibility and compositor gestures.
 
 ## Evidence needed before enabling
 
-- Start from the existing title command tests in `crates/jetty-ui/src/app/chrome.rs`. Use the same
+- Start from the existing title command tests in `crates/witty-ui/src/app/chrome.rs`. Use the same
   window across a rename, workspace switch, tab switch and detachment. Check the commands and what
   is painted. Exercise light, dark, light again, repeated unchanged frames and two separate windows.
 - In an isolated test environment put stand-ins for the three helpers first on PATH. Each records its

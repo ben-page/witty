@@ -17,7 +17,7 @@ inside() { case "${1:-}" in "$TMP"/?*) ;; *) echo "ABORT: path '${1:-}' is empty
 
 # A fresh repo $R holding a copy of scripts/ (without the tests), with one commit.
 setup() {
-  R="$TMP/$1/jetty"; inside "$R"; mkdir -p "$R"
+  R="$TMP/$1/witty"; inside "$R"; mkdir -p "$R"
   git -C "$R" init -q -b main
   git -C "$R" config user.email t@example.invalid; git -C "$R" config user.name Test
   cp -r "$HERE/scripts" "$R/"; rm -rf "$R/scripts/tests"

@@ -3,12 +3,12 @@
 # (skipped when only docs changed; a docs file a test compiles counts as code), then fast-forward main in the primary
 # clone. Prints `land: LANDED <sha> on main` or `land: NOT LANDED (<reason>)`. Never pushes.
 # Usage: scripts/land.sh            (from the branch's worktree)
-# Env:   JETTY_GATE   override the gate command (default: scripts/check.sh; a branch that needs a gate and has none
+# Env:   WITTY_GATE   override the gate command (default: scripts/check.sh; a branch that needs a gate and has none
 #                     is refused)
-#        JETTY_LAND_WAIT  seconds to wait for another landing's lock (default 3600; 0 tries once); then exit 2
-#        JETTY_GATE_TIMEOUT  seconds the gate may run (a positive integer, default 1500); then it is stopped, exit 4
+#        WITTY_LAND_WAIT  seconds to wait for another landing's lock (default 3600; 0 tries once); then exit 2
+#        WITTY_GATE_TIMEOUT  seconds the gate may run (a positive integer, default 1500); then it is stopped, exit 4
 # Exit:  0 landed · 2 precondition (including no gate) · 3 rebase conflict (rebase aborted; rebase by hand, then re-run)
-#        · 4 gate red, past JETTY_GATE_TIMEOUT or stopped by a signal · 5 primary clone not ready for the fast-forward
+#        · 4 gate red, past WITTY_GATE_TIMEOUT or stopped by a signal · 5 primary clone not ready for the fast-forward
 #        · 6 the worktree changed while the gate ran
 # Signals: INT, TERM or HUP while the gate runs stops the gate and exits 4 (NOT LANDED), not by the signal; a caller
 #        that loops over land.sh checks the status or the message, since its own SIGINT does not end the loop.
@@ -24,16 +24,16 @@ common="$(cd "$(git rev-parse --git-common-dir)" && pwd)"
 primary="$(dirname "$common")"
 top="$(git rev-parse --show-toplevel)"
 
-wait="${JETTY_LAND_WAIT-3600}"
-case "$wait" in ''|*[!0-9]*) fail 2 "JETTY_LAND_WAIT must be a non-negative integer (seconds), not '$wait'" ;; esac
-bound="${JETTY_GATE_TIMEOUT-1500}"
-[[ "$bound" =~ ^[1-9][0-9]*$ ]] || fail 2 "JETTY_GATE_TIMEOUT must be a positive integer (seconds), not '$bound'"
-lock="$common/jetty-land.lock"
+wait="${WITTY_LAND_WAIT-3600}"
+case "$wait" in ''|*[!0-9]*) fail 2 "WITTY_LAND_WAIT must be a non-negative integer (seconds), not '$wait'" ;; esac
+bound="${WITTY_GATE_TIMEOUT-1500}"
+[[ "$bound" =~ ^[1-9][0-9]*$ ]] || fail 2 "WITTY_GATE_TIMEOUT must be a positive integer (seconds), not '$bound'"
+lock="$common/witty-land.lock"
 exec 9>"$lock"
 git() { command git "$@" 9>&-; }  # git children must not inherit the lock descriptor
 if ! flock -n 9; then
   echo "land: waiting up to ${wait}s for another landing to finish..." >&2
-  flock -w "$wait" 9 || fail 2 "another landing holds $lock; waited ${wait}s (JETTY_LAND_WAIT)"
+  flock -w "$wait" 9 || fail 2 "another landing holds $lock; waited ${wait}s (WITTY_LAND_WAIT)"
 fi
 
 [ "$(git -C "$primary" branch --show-current)" = "main" ] || fail 5 "primary clone $primary is not on main"
@@ -58,9 +58,9 @@ bad="$(git log --format='%h %ae %ce' "$base"..HEAD | awk -v ok="$ALLOWED_EMAIL" 
 COMPILED_DOCS=(
   docs/user/settings.md
   docs/engineering/vt-inventory.md
-  docs/engineering/jetty-vt/principles.md
-  docs/engineering/jetty-vt/queries.md
-  docs/engineering/jetty-vt/storage.md
+  docs/engineering/witty-vt/principles.md
+  docs/engineering/witty-vt/queries.md
+  docs/engineering/witty-vt/storage.md
 )
 
 # Docs only: every path (renames split into a delete and an add) is under docs/ or ends in .md, and is not compiled in.
@@ -87,9 +87,9 @@ stop_gate() {
 
 head="$(git rev-parse HEAD)"
 if [ "$needs_gate" -eq 1 ]; then
-  gate="${JETTY_GATE:-}"
+  gate="${WITTY_GATE:-}"
   if [ -z "$gate" ] && [ -x "$top/scripts/check.sh" ]; then gate="$top/scripts/check.sh"; fi
-  [ -n "$gate" ] || fail 2 "no gate: JETTY_GATE is unset or empty and scripts/check.sh is missing or not executable"
+  [ -n "$gate" ] || fail 2 "no gate: WITTY_GATE is unset or empty and scripts/check.sh is missing or not executable"
   echo "land: gate: $gate" >&2
   # The gate's descriptor 9 is closed: a process it leaves behind must not hold the lock. `exec` makes `$!` the
   # `timeout` itself, never a subshell that a TERM would orphan. The trap covers the gate only.
@@ -102,7 +102,7 @@ if [ "$needs_gate" -eq 1 ]; then
   # 124 and 137 are also the gate's own statuses (an OOM kill is 137): only a gate that ran its whole bound timed out.
   if [ "$rc" -ne 0 ]; then
     { [ "$rc" -eq 124 ] || [ "$rc" -eq 137 ]; } && [ $((SECONDS - started)) -ge "$bound" ] \
-      && fail 4 "gate timed out after ${bound}s (JETTY_GATE_TIMEOUT)"
+      && fail 4 "gate timed out after ${bound}s (WITTY_GATE_TIMEOUT)"
     fail 4 "gate failed"
   fi
   # Land the commit the gate ran on: anything the gate changed is not what was tested.

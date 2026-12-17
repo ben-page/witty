@@ -12,9 +12,9 @@
 #   windowed  release-gate        scripts/release-gate.sh: idle and memory, slice throughput against Alacritty,
 #                                 latency with the probe-anchored trace split (perf-latency.sh runs latency-split.sh)
 #             profile-windowed    scripts/profile-windowed.sh for `scrolling` and for each slice case that failed
-#   headless  bench-headless      A=jetty-drainbench ROUNDS=5 scripts/bench-headless.sh (`cat` and every vtebench case)
+#   headless  bench-headless      A=witty-drainbench ROUNDS=5 scripts/bench-headless.sh (`cat` and every vtebench case)
 #             bench-headless-preview   the same with PREVIEW=1 (the link-preview scan on; #469)
-#             thread-stats        jetty-drainbench --runs 5 --thread-stats on the 100 MB file
+#             thread-stats        witty-drainbench --runs 5 --thread-stats on the 100 MB file
 #             thread-stats-preview     the same with --preview (#469)
 #             profile-headless    scripts/profile-headless.sh for cat, scrolling, scrolling_fullscreen and dense_cells
 #             criterion           cargo bench for the hot-path benches standards §3 names, each saved as the baseline
@@ -25,10 +25,10 @@
 #             ab-noise            scripts/bench-ab.sh HEAD (the A/A noise floor)
 #             ab-switch           scripts/bench-ab.sh $SWITCH_BASE (default 8530aaa, the last commit on rio-vt)
 #             ab-replay, ab-proc-cwd, ab-tray-update   scripts/bench-ab.sh HEAD with ROUNDS=5 for the benches
-#                                 jetty-agents/replay (#131), jetty-platform/proc_cwd (#540) and jetty-tray/update (#540)
-#             flood-echo          cargo test --release -p jetty-server --test flood_echo -- --ignored --nocapture, 3 runs
+#                                 witty-agents/replay (#131), witty-platform/proc_cwd (#540) and witty-tray/update (#540)
+#             flood-echo          cargo test --release -p witty-server --test flood_echo -- --ignored --nocapture, 3 runs
 #                                 (the flood echo timings; #528)
-#             idle-1, idle-10, idle-30   jetty-drainbench --idle 30 --services with 1, 10 and 30 terminals, 3 runs each
+#             idle-1, idle-10, idle-30   witty-drainbench --idle 30 --services with 1, 10 and 30 terminals, 3 runs each
 # Each step waits up to PERF_OVERNIGHT_LOAD_WAIT seconds (default 1800) for the 1-minute load average to fall under
 # MAX_LOAD (default 1.0); a step that starts above it is marked "(load L)" in the summary. With
 # kernel.perf_event_paranoid <= 1 the profiles get call graphs (CALLGRAPH=1).
@@ -54,7 +54,7 @@
 #   PERF_OVERNIGHT_INHIBIT (as RELEASE_GATE_INHIBIT; `none` disables it), GOVERNOR_FILE, LOADAVG_FILE, PARANOID_FILE.
 #
 # Before bed: `sudo cpupower frequency-set -g performance`; optionally `sudo sysctl -w kernel.perf_event_paranoid=1`;
-#   approve the screen-share dialog once with `LATENCY_TARGET=jetty REFRESH_HZ=<Hz> scripts/perf-latency.sh`; turn
+#   approve the screen-share dialog once with `LATENCY_TARGET=witty REFRESH_HZ=<Hz> scripts/perf-latency.sh`; turn
 #   off automatic screen locking if neither kde-inhibit nor systemd-inhibit exists (or the run warns that its inhibitor
 #   did not take its lock; scripts/inhibitor.sh); start this script and leave the keyboard and mouse alone.
 #   Morning: restore the governor and `sudo sysctl -w kernel.perf_event_paranoid=2`.
@@ -228,7 +228,7 @@ step_release-gate() {
 }
 step_idle()    { bash "$S/bench-idle-mem.sh"; }
 step_slice()   { OUT="$RUN/slice" bash "$S/bench-slice.sh"; }
-step_latency() { LATENCY_TARGET=jetty bash "$S/perf-latency.sh"; }
+step_latency() { LATENCY_TARGET=witty bash "$S/perf-latency.sh"; }
 step_profile-windowed() {
   local c rc=0 cases
   cases="$( { printf '%s\n' "${WAYLAND_CASES[@]}"; failing_cases; } | awk '!seen[$0]++')"
@@ -239,23 +239,23 @@ step_profile-windowed() {
   keep_profiles windowed
   return "$rc"
 }
-step_bench-headless() { A="$BIN/jetty-drainbench" ROUNDS=5 OUT="$RUN/bench-headless" bash "$S/bench-headless.sh"; }
-step_bench-headless-preview() { A="$BIN/jetty-drainbench" ROUNDS=5 PREVIEW=1 OUT="$RUN/bench-headless-preview" bash "$S/bench-headless.sh"; }
-step_thread-stats()   { "$BIN/jetty-drainbench" --runs 5 --thread-stats "$DATA"; }
-step_thread-stats-preview() { "$BIN/jetty-drainbench" --runs 5 --thread-stats --preview "$DATA"; }
+step_bench-headless() { A="$BIN/witty-drainbench" ROUNDS=5 OUT="$RUN/bench-headless" bash "$S/bench-headless.sh"; }
+step_bench-headless-preview() { A="$BIN/witty-drainbench" ROUNDS=5 PREVIEW=1 OUT="$RUN/bench-headless-preview" bash "$S/bench-headless.sh"; }
+step_thread-stats()   { "$BIN/witty-drainbench" --runs 5 --thread-stats "$DATA"; }
+step_thread-stats-preview() { "$BIN/witty-drainbench" --runs 5 --thread-stats --preview "$DATA"; }
 step_profile-headless() {
   local c rc=0
   for c in "${HEADLESS_CASES[@]}"; do
     echo "== profile-headless $c"
-    DRAINBENCH="$BIN/jetty-drainbench" CALLGRAPH="$CALLGRAPH" bash "$S/profile-headless.sh" "$c"; one "$?" || return
+    DRAINBENCH="$BIN/witty-drainbench" CALLGRAPH="$CALLGRAPH" bash "$S/profile-headless.sh" "$c"; one "$?" || return
   done
   keep_profiles headless
   return "$rc"
 }
 step_criterion() {
   local pb rc=0
-  for pb in "jetty-vt state_vt" "jetty-vt history" "jetty-vt search" "jetty-term pipeline" "jetty-ui grid_apply" \
-            "jetty-ui frame" "jetty-render prepare" "jetty-render build_row" "jetty-render atlas" "vt-diff feed"; do
+  for pb in "witty-vt state_vt" "witty-vt history" "witty-vt search" "witty-term pipeline" "witty-ui grid_apply" \
+            "witty-ui frame" "witty-render prepare" "witty-render build_row" "witty-render atlas" "vt-diff feed"; do
     echo "== cargo bench -p ${pb% *} --bench ${pb#* } -- --save-baseline $BASELINE"
     $CARGO bench -p "${pb% *}" --bench "${pb#* }" -- --save-baseline "$BASELINE"; one "$?" || return
   done
@@ -272,14 +272,14 @@ step_engine-gate() {
 }
 step_ab-noise()  { bash "$S/bench-ab.sh" HEAD; }
 step_ab-switch() { bash "$S/bench-ab.sh" "$SWITCH_BASE"; }
-step_ab-replay()     { BENCH=jetty-agents/replay ROUNDS=5 bash "$S/bench-ab.sh" HEAD; }
-step_ab-proc-cwd()   { BENCH=jetty-platform/proc_cwd ROUNDS=5 bash "$S/bench-ab.sh" HEAD; }
-step_ab-tray-update() { BENCH=jetty-tray/update ROUNDS=5 bash "$S/bench-ab.sh" HEAD; }
+step_ab-replay()     { BENCH=witty-agents/replay ROUNDS=5 bash "$S/bench-ab.sh" HEAD; }
+step_ab-proc-cwd()   { BENCH=witty-platform/proc_cwd ROUNDS=5 bash "$S/bench-ab.sh" HEAD; }
+step_ab-tray-update() { BENCH=witty-tray/update ROUNDS=5 bash "$S/bench-ab.sh" HEAD; }
 step_flood-echo() {
   local i rc=0
   for i in 1 2 3; do
     echo "== flood echo, run $i"
-    $CARGO test --release -p jetty-server --test flood_echo -- --ignored --nocapture; one "$?" || return
+    $CARGO test --release -p witty-server --test flood_echo -- --ignored --nocapture; one "$?" || return
   done
   return "$rc"
 }
@@ -287,7 +287,7 @@ idle_n() {
   local i rc=0
   for i in 1 2 3; do
     echo "== idle, $1 terminal(s), run $i"
-    "$BIN/jetty-drainbench" --idle 30 --services --cwd "$ROOT" --terminals "$1"; one "$?" || return
+    "$BIN/witty-drainbench" --idle 30 --services --cwd "$ROOT" --terminals "$1"; one "$?" || return
   done
   return "$rc"
 }

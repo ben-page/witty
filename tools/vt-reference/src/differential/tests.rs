@@ -52,27 +52,27 @@ fn seen(engine: &str, text: &str) -> Observation {
     }
 }
 
-fn trio(name: &str, jetty: &str, alacritty: &str, rio: &str) -> CaseReport {
+fn trio(name: &str, witty: &str, alacritty: &str, rio: &str) -> CaseReport {
     classify(
         name,
         PLAIN,
         &[
-            seen("jetty-vt", jetty),
+            seen("witty-vt", witty),
             seen("rio", rio),
             seen("alacritty", alacritty),
         ],
     )
 }
 
-const ALL: [&str; 3] = ["jetty-vt", "rio", "alacritty"];
+const ALL: [&str; 3] = ["witty-vt", "rio", "alacritty"];
 
 #[test]
-fn report_leads_with_jetty_against_agreeing_references() {
+fn report_leads_with_witty_against_agreeing_references() {
     let reports = [
         trio("agree", "abcd", "abcd", "abcd"),
         trio("matches_rio", "abcd", "wxyz", "abcd"),
         trio("matches_neither", "abcd", "wxyz", "mnop"),
-        trio("jetty_alone", "abcd", "zzzz", "zzzz"),
+        trio("witty_alone", "abcd", "zzzz", "zzzz"),
         CaseReport {
             name: "mode_47".into(),
             class: Class::ReferenceGap,
@@ -82,12 +82,12 @@ fn report_leads_with_jetty_against_agreeing_references() {
     let text = render(&reports, &ALL);
     let lines: Vec<&str> = text.lines().collect();
     assert_eq!(
-        lines[0], "jetty-vt differs from two references that agree:",
+        lines[0], "witty-vt differs from two references that agree:",
         "{text}"
     );
-    assert_eq!(lines[1], "  jetty_alone", "{text}");
+    assert_eq!(lines[1], "  witty_alone", "{text}");
     let heading = text.find("the references differ:").expect(&text);
-    let lead = text.find("jetty_alone").expect(&text);
+    let lead = text.find("witty_alone").expect(&text);
     assert!(lead < heading, "{text}");
     for name in ["matches_rio", "matches_neither"] {
         assert!(
@@ -97,12 +97,12 @@ fn report_leads_with_jetty_against_agreeing_references() {
     }
     assert!(
         text[heading..].contains(
-            "jetty-vt differs only by a mode the references ignore (reference gap):\n  mode_47\n      cursor: x\n"
+            "witty-vt differs only by a mode the references ignore (reference gap):\n  mode_47\n      cursor: x\n"
         ),
         "{text}"
     );
-    assert!(text.contains("jetty-vt matches rio"), "{text}");
-    assert!(text.contains("jetty-vt matches neither"), "{text}");
+    assert!(text.contains("witty-vt matches rio"), "{text}");
+    assert!(text.contains("witty-vt matches neither"), "{text}");
     assert!(!text.contains("agree\n"), "{text}");
     assert_eq!(reports[0].class, Class::Agree);
     assert_eq!(reports[1].class, Class::ReferencesDiffer);
@@ -110,7 +110,7 @@ fn report_leads_with_jetty_against_agreeing_references() {
     assert_eq!(reports[3].class, Class::Lead);
     assert!(
         text.ends_with(
-            "references differ: 2, reference gaps: 1, intended: 0 (engines: jetty-vt, rio, alacritty)\n"
+            "references differ: 2, reference gaps: 1, intended: 0 (engines: witty-vt, rio, alacritty)\n"
         ),
         "{text}"
     );
@@ -122,25 +122,25 @@ fn a_panic_is_a_finding_and_agrees_with_nothing() {
         engine: engine.into(),
         result: Err("boom".into()),
     };
-    let jetty = classify(
+    let witty = classify(
         "j",
         PLAIN,
         &[
-            panicked("jetty-vt"),
+            panicked("witty-vt"),
             seen("rio", "a"),
             seen("alacritty", "a"),
         ],
     );
-    assert_eq!(jetty.class, Class::Lead);
+    assert_eq!(witty.class, Class::Lead);
     assert!(
-        jetty.lines[0].contains("jetty-vt panicked: boom"),
-        "{jetty:?}"
+        witty.lines[0].contains("witty-vt panicked: boom"),
+        "{witty:?}"
     );
     let reference = classify(
         "r",
         PLAIN,
         &[
-            seen("jetty-vt", "a"),
+            seen("witty-vt", "a"),
             panicked("rio"),
             seen("alacritty", "a"),
         ],
@@ -150,7 +150,7 @@ fn a_panic_is_a_finding_and_agrees_with_nothing() {
         "b",
         PLAIN,
         &[
-            seen("jetty-vt", "a"),
+            seen("witty-vt", "a"),
             panicked("rio"),
             panicked("alacritty"),
         ],
@@ -160,11 +160,11 @@ fn a_panic_is_a_finding_and_agrees_with_nothing() {
 
 #[test]
 fn two_engines_define_the_classes_by_what_is_left() {
-    // jetty-vt and one reference: any difference is a lead.
-    let one = classify("o", PLAIN, &[seen("jetty-vt", "a"), seen("rio", "b")]);
+    // witty-vt and one reference: any difference is a lead.
+    let one = classify("o", PLAIN, &[seen("witty-vt", "a"), seen("rio", "b")]);
     assert_eq!(one.class, Class::Lead);
     assert_eq!(
-        classify("o", PLAIN, &[seen("jetty-vt", "a"), seen("rio", "a")]).class,
+        classify("o", PLAIN, &[seen("witty-vt", "a"), seen("rio", "a")]).class,
         Class::Agree
     );
     // Two references only: they agree or differ.
@@ -176,20 +176,20 @@ fn two_engines_define_the_classes_by_what_is_left() {
         classify("r", PLAIN, &[seen("rio", "a"), seen("alacritty", "a")]).class,
         Class::Agree
     );
-    let text = render(&[one], &["jetty-vt", "rio"]);
+    let text = render(&[one], &["witty-vt", "rio"]);
     assert!(
-        text.starts_with("jetty-vt differs from the one reference:"),
+        text.starts_with("witty-vt differs from the one reference:"),
         "{text}"
     );
 }
 
 #[test]
-fn jetty_vt_holding_more_of_a_full_history_after_a_narrowing_is_intended() {
+fn witty_vt_holding_more_of_a_full_history_after_a_narrowing_is_intended() {
     let case = classify(
         "kept",
         NARROWS_ONE_ROW,
         &[
-            seen_with_history("jetty-vt", 3, "a"),
+            seen_with_history("witty-vt", 3, "a"),
             seen_with_history("rio", 1, "a"),
             seen_with_history("alacritty", 1, "a"),
         ],
@@ -197,14 +197,14 @@ fn jetty_vt_holding_more_of_a_full_history_after_a_narrowing_is_intended() {
     assert_eq!(case.class, Class::Intended, "{case:?}");
     let text = render(&[case], &ALL);
     assert!(
-        text.contains("jetty-vt keeps rows a reflow kept (intended):\n  kept\n"),
+        text.contains("witty-vt keeps rows a reflow kept (intended):\n  kept\n"),
         "{text}"
     );
     assert!(text.contains("reference gaps: 0, intended: 1"), "{text}");
 }
 
 #[test]
-fn jetty_vt_holding_less_history_is_a_lead() {
+fn witty_vt_holding_less_history_is_a_lead() {
     let full_at_three = Shape {
         narrows: true,
         scrollback: 3,
@@ -213,7 +213,7 @@ fn jetty_vt_holding_less_history_is_a_lead() {
         "lost",
         full_at_three,
         &[
-            seen_with_history("jetty-vt", 1, "a"),
+            seen_with_history("witty-vt", 1, "a"),
             seen_with_history("rio", 3, "a"),
             seen_with_history("alacritty", 3, "a"),
         ],
@@ -227,7 +227,7 @@ fn more_history_and_a_text_difference_is_a_lead_with_both_lines() {
         "both",
         NARROWS_ONE_ROW,
         &[
-            seen_with_history("jetty-vt", 3, "a"),
+            seen_with_history("witty-vt", 3, "a"),
             seen_with_history("rio", 1, "b"),
             seen_with_history("alacritty", 1, "b"),
         ],
@@ -249,7 +249,7 @@ fn more_history_without_a_narrowing_is_a_lead() {
             ..NARROWS_ONE_ROW
         },
         &[
-            seen_with_history("jetty-vt", 3, "a"),
+            seen_with_history("witty-vt", 3, "a"),
             seen_with_history("rio", 1, "a"),
             seen_with_history("alacritty", 1, "a"),
         ],
@@ -266,7 +266,7 @@ fn more_history_over_references_under_their_cap_is_a_lead() {
             ..NARROWS_ONE_ROW
         },
         &[
-            seen_with_history("jetty-vt", 3, "a"),
+            seen_with_history("witty-vt", 3, "a"),
             seen_with_history("rio", 1, "a"),
             seen_with_history("alacritty", 1, "a"),
         ],
@@ -292,7 +292,7 @@ fn a_case_narrows_when_a_resize_leaves_fewer_columns_than_before_it() {
 
 #[test]
 fn a_history_surplus_with_no_resize_on_real_engines_is_not_intended() {
-    // A fuzz finding: jetty-vt pushes a row on `SU` after leaving the alternate screen with `?47l`. The references
+    // A fuzz finding: witty-vt pushes a row on `SU` after leaving the alternate screen with `?47l`. The references
     // ignore `?47`.
     let case = Case::bytes(
         "su_after_47l",
@@ -336,8 +336,8 @@ fn the_fuzz_report_labels_and_counts_every_class() {
          REFS  random_2\n\
          GAP  random_3\n\
          INTENDED  random_4\n\
-         streams: 5, all agree: 1, jetty-vt differs from agreeing references: 1, references differ: 1, \
-         reference gaps: 1, intended: 1 (engines: jetty-vt, rio, alacritty)\n  \
+         streams: 5, all agree: 1, witty-vt differs from agreeing references: 1, references differ: 1, \
+         reference gaps: 1, intended: 1 (engines: witty-vt, rio, alacritty)\n  \
          lead, first difference in text: 1\n  \
          references differ, first difference in cursor: 1\n  \
          reference gap, first difference in attrs: 1\n  \

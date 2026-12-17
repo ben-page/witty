@@ -40,7 +40,7 @@ fn server(tmp: &Path, runtime: &Path, log: &Path) -> ChildGuard {
         .stderr(err)
         .spawn()
         .map(ChildGuard)
-        .expect("spawn jetty-server")
+        .expect("spawn witty-server")
 }
 
 /// Waits for `child` to exit, failing after [`LIVENESS`].
@@ -73,7 +73,7 @@ fn a_second_server_on_the_same_state_folder_refuses_to_start() {
     let run_a = runtime_dir(tmp.path(), "run-a");
     let run_b = runtime_dir(tmp.path(), "run-b");
     let mut a = server(tmp.path(), &run_a, &tmp.path().join("a.log"));
-    let sock_a = run_a.join("jetty").join("server.sock");
+    let sock_a = run_a.join("witty").join("server.sock");
     wait_for(&sock_a, &mut a);
 
     let mut b = server(tmp.path(), &run_b, &tmp.path().join("b.log"));
@@ -82,7 +82,7 @@ fn a_second_server_on_the_same_state_folder_refuses_to_start() {
     assert!(!status.success(), "exited with {status}; log:\n{log}");
     assert!(log.contains("state folder"), "log:\n{log}");
     assert!(
-        !run_b.join("jetty").join("server.sock").exists(),
+        !run_b.join("witty").join("server.sock").exists(),
         "the second server listened"
     );
     assert!(
@@ -98,14 +98,14 @@ fn a_second_server_started_in_the_background_says_why_it_did_not_start() {
     let run_a = runtime_dir(tmp.path(), "run-a");
     let run_b = runtime_dir(tmp.path(), "run-b");
     let mut a = server(tmp.path(), &run_a, &tmp.path().join("a.log"));
-    wait_for(&run_a.join("jetty").join("server.sock"), &mut a);
+    wait_for(&run_a.join("witty").join("server.sock"), &mut a);
 
     let started = Instant::now();
     let mut b = server_command(tmp.path(), &run_b)
         .stderr(Stdio::piped())
         .spawn()
         .map(ChildGuard)
-        .expect("spawn jetty-server");
+        .expect("spawn witty-server");
     let status = exit_of(&mut b, "the daemonizing server");
     let took = started.elapsed();
     let mut err = String::new();
@@ -116,13 +116,13 @@ fn a_second_server_started_in_the_background_says_why_it_did_not_start() {
         .expect("read stderr");
     // The starter fails only once the keeper has reaped a server that exited,
     // so none outlives the test.
-    let keeper = keeper_pid(tmp.path()).and_then(|pid| Stray::open(pid, "jetty-keeper"));
+    let keeper = keeper_pid(tmp.path()).and_then(|pid| Stray::open(pid, "witty-keeper"));
     assert!(
         !status.success(),
         "exited with {status}; stderr:\n{err}{}",
         keeper_log(tmp.path())
     );
-    let state = tmp.path().join("state").join("jetty");
+    let state = tmp.path().join("state").join("witty");
     assert_eq!(
         err,
         format!(
@@ -132,11 +132,11 @@ fn a_second_server_started_in_the_background_says_why_it_did_not_start() {
         "stderr"
     );
     assert!(took < Duration::from_secs(5), "took {took:?}");
-    let log = std::fs::read_to_string(tmp.path().join("state/jetty/server.log"))
+    let log = std::fs::read_to_string(tmp.path().join("state/witty/server.log"))
         .expect("read the background server's log");
     assert!(log.contains("refusing to start"), "log:\n{log}");
     assert!(
-        !run_b.join("jetty").join("server.sock").exists(),
+        !run_b.join("witty").join("server.sock").exists(),
         "the second server listened"
     );
     assert!(
@@ -155,7 +155,7 @@ fn a_second_server_started_in_the_background_says_why_it_did_not_start() {
         keeper_log(tmp.path())
     );
     assert!(
-        !run_b.join("jetty").join("keeper.sock").exists(),
+        !run_b.join("witty").join("keeper.sock").exists(),
         "keeper.sock is left"
     );
 }

@@ -14,15 +14,15 @@ use support::*;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
-use jetty_platform::{FileLock, lock_file, runtime_dir_in, text_memfd};
-use jetty_protocol::keeper::Role;
+use witty_platform::{FileLock, lock_file, runtime_dir_in, text_memfd};
+use witty_protocol::keeper::Role;
 
 /// How long a keeper waits for `keeper.lock` before it leaves the keeper holding it running: 2 s (the keeper's
 /// `KEEPER_LOCK_WAIT`).
 const KEEPER_LOCK_WAIT: Duration = Duration::from_secs(2);
 
 /// How `/proc/<pid>/fd/<n>` names the file [`text_memfd`] makes.
-const TEXT_MEMFD_LINK: &str = "/memfd:jetty-text (deleted)";
+const TEXT_MEMFD_LINK: &str = "/memfd:witty-text (deleted)";
 
 /// The targets of process `pid`'s descriptors, read from `/proc/<pid>/fd`. A descriptor that closes while it is read
 /// is left out.

@@ -10,7 +10,7 @@ pub const INVENTORY: &str = include_str!(concat!(
     "/../../docs/engineering/vt-inventory.md"
 ));
 
-/// When Jetty needs a row.
+/// When Witty needs a row.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Tier {
     /// Needed for the first release.

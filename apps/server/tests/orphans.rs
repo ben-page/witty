@@ -10,7 +10,7 @@
 
 mod support;
 
-use jetty_protocol::ClientMsg;
+use witty_protocol::ClientMsg;
 use support::keeper::*;
 use support::{Stray, keeper_log, require_keeper, runtime_dir};
 
@@ -22,7 +22,7 @@ fn an_orphan_that_exits_before_a_server_takes_it_is_closed_at_the_next_start() {
     let tmp = tempfile::tempdir().expect("tempdir");
     let runtime = runtime_dir(tmp.path(), "run");
     let hold = tmp.path().join("hold-start");
-    let env = [("JETTY_TEST_HOLD_START", hold.as_os_str())];
+    let env = [("WITTY_TEST_HOLD_START", hold.as_os_str())];
     let (mut started, stream) = start_with(tmp.path(), &runtime, None, &env);
     let (mut window, first) = first_terminal(stream);
     let (first_pid, first_shell) = shell_of(&window, first, tmp.path(), "first.pid");
@@ -110,7 +110,7 @@ fn a_terminal_registered_the_instant_its_server_dies_is_taken_over() {
     let tmp = tempfile::tempdir().expect("tempdir");
     let runtime = runtime_dir(tmp.path(), "run");
     let kill = tmp.path().join("kill-now");
-    let env = [("JETTY_TEST_KILL_AFTER_REGISTER", kill.as_os_str())];
+    let env = [("WITTY_TEST_KILL_AFTER_REGISTER", kill.as_os_str())];
     let (mut started, stream) = start_with(tmp.path(), &runtime, None, &env);
     let (window, first) = first_terminal(stream);
     // With the first terminal's workspace saved, the next server starts no terminal of its own, so one the first

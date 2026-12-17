@@ -1,7 +1,7 @@
 # Keyboard
 
-Everything in Jetty can be done from the keyboard. There are three ways in: shortcuts, menu chords, and the command
-palette (Ctrl+Shift+P). **Jetty mode** (Ctrl+Shift+L) switches Jetty's own keys on and off: while it is off, every
+Everything in Witty can be done from the keyboard. There are three ways in: shortcuts, menu chords, and the command
+palette (Ctrl+Shift+P). **Witty mode** (Ctrl+Shift+L) switches Witty's own keys on and off: while it is off, every
 key goes to the program. Every command in the menus is also in the palette, with or without a shortcut, along with a
 Move Pane to Workspace row for each workspace the focused pane can move to. In a window with no workspace (one that
 shows only the Overview), the palette lists only the commands that can run there. In a window with a workspace, a
@@ -13,24 +13,24 @@ the end of the path. Rest the mouse on a cut row in a menu, the palette or the p
 key press hides it until the mouse moves again. A tab's title on the tab bar and the workspace's name on the picker
 button are cut by width. No cut splits a character from its accents or a joined emoji.
 
-## Jetty mode
+## Witty mode
 
-Jetty mode is the app-wide switch for Jetty's own keys. It is on by default.
+Witty mode is the app-wide switch for Witty's own keys. It is on by default.
 
-- **On**: Jetty's shortcuts, menu chords and menu mode work.
-- **Off**: every key goes to the program, as in a plain terminal. Jetty's shortcuts, menu chords and the Alt tap do
-  nothing. What stays: the Jetty mode toggle itself, the mouse, and everything that owns the keyboard while it is
+- **On**: Witty's shortcuts, menu chords and menu mode work.
+- **Off**: every key goes to the program, as in a plain terminal. Witty's shortcuts, menu chords and the Alt tap do
+  nothing. What stays: the Witty mode toggle itself, the mouse, and everything that owns the keyboard while it is
   open: dialogs (the palette and Settings), the search bar, select mode, resize mode's arrows, and the Overview's list,
   search box and close chord. The Overview's search box keeps Paste; its preview types the Paste chord into its
   terminal.
 
-Turn it on or off with **Ctrl+Shift+L** (`toggle_jetty_mode`), with Edit > Jetty Mode, or by clicking the **Jetty
-mode** pill at the right of the menu bar, left of the Overview button. The pill is filled when Jetty mode is on and
+Turn it on or off with **Ctrl+Shift+L** (`toggle_witty_mode`), with Edit > Witty Mode, or by clicking the **Witty
+mode** pill at the right of the menu bar, left of the Overview button. The pill is filled when Witty mode is on and
 outlined and dim when it is off; its tooltip names the toggle's chord. It shows in every window when it fits.
 
 The toggle works over the terminals and over the Overview (its list, search box and preview), in both states, once per
 press. Dialogs, the search bar and select mode keep their own keys. The state is remembered between runs and applies to
-every window at once. A menu that was already open when Jetty mode turned off stays usable until it ends as usual.
+every window at once. A menu that was already open when Witty mode turned off stays usable until it ends as usual.
 
 ## Menu chords and menu mode
 
@@ -87,7 +87,7 @@ order:
 - **File**: New Window **n**, Command Palette **p**, Settings **s**, Close Window **c**, Quit and End Everything
   **q**.
 - **Edit**: Copy **c**, Paste **p**, Paste Raw **r**, Select All **a**, Find **f**, Select Mode **m**, Font Bigger
-  **b**, Font Smaller **s**, Font Reset **0**, Save Font Size as Default **d**, Jetty Mode **j**.
+  **b**, Font Smaller **s**, Font Reset **0**, Save Font Size as Default **d**, Witty Mode **j**.
 - **Pane**: Split Right **s**, Split Down **d**, Split with Profile **w**, Resize Panes **r**, Promote Pane to Tab
   **p**, Move Pane to Workspace **m**, Activity panel **a**, Close Pane **c**.
 - **Tab**: New Tab **n**, New Tab with Profile **w**, Rename Tab **r**, Close Tab **c**, Close Other Tabs **o**, Move
@@ -95,7 +95,7 @@ order:
   Recently Closed **y**, Tab Position **p**.
 - **Workspace**: New Workspace **n**, Rename Workspace **r**, End Workspace **e**, Switch to Workspace **w**, Open
   Overview **o**, Move Tab to Workspace **m**, Scratch Terminal **s**, Promote Scratch to Tab **p**.
-- **Help**: Keyboard Shortcuts **k**, User Guides **u**, Tab markers **m**, About Jetty **a**.
+- **Help**: Keyboard Shortcuts **k**, User Guides **u**, Tab markers **m**, About Witty **a**.
 
 In a submenu that lists items (profiles, tabs, workspaces, closed tabs), the letters are the digits 1 to 9. In Tab
 Position, **t** is Top and **b** is Bottom.
@@ -104,7 +104,7 @@ Position, **t** is Top and **b** is Bottom.
 
 Faint letters show in the menu bar and in menus. They light up after you hold Ctrl or Alt alone for about 150 ms. A key
 press, a click, or leaving the window while Ctrl or Alt is held puts them out until you release Ctrl or Alt and press it
-again. No letters light while a dialog (the palette, Settings), the search bar or select mode is open. While Jetty mode
+again. No letters light while a dialog (the palette, Settings), the search bar or select mode is open. While Witty mode
 is off the letters are hidden but keep their space, so nothing moves.
 
 ### Settings
@@ -211,7 +211,7 @@ The menus are by noun.
 - **File**: New Window, Command Palette, Settings (the [Settings dialog](settings.md#the-settings-dialog), shown with
   its shortcut Ctrl+Comma), Close Window, Quit and End Everything.
 - **Edit**: Copy, Paste, Paste Raw, Select All, Find, Select Mode, Font Bigger, Font Smaller, Font Reset, Save Font
-  Size as Default, Jetty Mode (checked while on).
+  Size as Default, Witty Mode (checked while on).
 - **Pane**: Split Right, Split Down, Split with Profile, Resize Panes, Promote Pane to Tab (moves the pane out of its
   split into a new tab after its own), Move Pane to Workspace, Activity panel, Close Pane.
 - **Tab**: New Tab, New Tab with Profile, Rename Tab, Close Tab, Close Other Tabs, Move Tab Left, Move Tab Right, Move
@@ -221,7 +221,7 @@ The menus are by noun.
 - **Help**: Keyboard Shortcuts (a dialog listing the shortcuts, with a row "Menu chords" for Ctrl or Alt plus a
   menu's letter, shown unless `chord_modifiers` is `[]`, and a row "In the Overview" for the Overview's keys; single
   window mode leaves out New Window and Move Tab to New Window), User Guides (opens these guides), About
-  Jetty.
+  Witty.
 
 Font Bigger and Font Smaller change the size in this window only. Save Font Size as Default writes it to
 `font.size_px` in `config.toml`, and every window picks it up.
@@ -268,7 +268,7 @@ Every shortcut can be remapped with `[keys]` in `config.toml`; see below.
 | `toggle_scratch` | F12 |
 | `resize_mode` | Ctrl+Shift+R |
 | `menu_mode` | none (unbound) |
-| `toggle_jetty_mode` | Ctrl+Shift+L |
+| `toggle_witty_mode` | Ctrl+Shift+L |
 | `go_to_tab_1` ... `go_to_tab_8` | Ctrl+Alt+1 ... Ctrl+Alt+8 |
 | `go_to_last_tab` | Ctrl+Alt+9 |
 | `move_tab_left` | Ctrl+Shift+Left |
@@ -285,7 +285,7 @@ own shortcut instead (`shortcut` in `[[profiles]]`, see [settings](settings.md),
 its place's chord is then free. A place whose chord another profile's shortcut or an action uses has none.
 
 Ctrl+Shift+2 and Ctrl+Shift+6 are how a US keyboard types Ctrl+@ (NUL; Emacs's set-mark) and Ctrl+^ (Vim's
-alternate file) in some terminals. While the second or sixth profile exists, Jetty takes the chord; Ctrl+2 and Ctrl+6
+alternate file) in some terminals. While the second or sixth profile exists, Witty takes the chord; Ctrl+2 and Ctrl+6
 still send those keys. To give a chord back to programs, give the profile in that place its own `shortcut`.
 
 These actions have no shortcut until you bind one: `paste_raw` (paste with control characters kept),
@@ -299,15 +299,15 @@ These actions have no shortcut until you bind one: `paste_raw` (paste with contr
 
 ## Input methods
 
-Jetty works with input methods such as fcitx5 and IBus, for Chinese, Japanese, Korean and other languages.
+Witty works with input methods such as fcitx5 and IBus, for Chinese, Japanese, Korean and other languages.
 
 - While you compose, the text being composed (the preedit) shows in the terminal at the cursor, underlined. The part
   the input method is converting is shown inverted. The candidate window opens by the cursor.
 - Only committed text is typed. Committing (usually Space or Enter) types the text into the terminal; Esc cancels and
   types nothing. The preedit is never part of a selection or the clipboard.
-- While a preedit shows, key presses (Jetty's shortcuts and menu chords included) go to the input method, not to Jetty
+- While a preedit shows, key presses (Witty's shortcuts and menu chords included) go to the input method, not to Witty
   or the program.
-- An input method sees every key first, so a shortcut of its own never reaches Jetty, even with no preedit showing.
+- An input method sees every key first, so a shortcut of its own never reaches Witty, even with no preedit showing.
   IBus's Pinyin engine (ibus-libpinyin), for one, takes Ctrl+Shift+F (`find`) to switch between Simplified and
   Traditional Chinese. Remap the action under `[keys]` (see below), or change the input method's shortcut.
 - Clicking in a terminal, or anything else that moves the keyboard to another terminal or field, cancels the
@@ -332,7 +332,7 @@ releases.
 
 - Claude Code uses it so that Shift+Enter inserts a newline. Neovim and Helix use it for Esc, Ctrl+I and chords the
   old encoding cannot tell apart. Programs that do not ask see the same keys as before.
-- It is on by default. A program turns it on itself; a well-behaved one turns it off when it exits. Jetty's own
+- It is on by default. A program turns it on itself; a well-behaved one turns it off when it exits. Witty's own
   shortcuts are matched first and never reach the program (except while a preedit shows: then the input method takes
   the key presses).
 - Set `kitty_protocol = false` in the `[keyboard]` table to turn it off. Programs then see no support and use the old
@@ -353,9 +353,9 @@ releases.
   `ESC [ 57404 ; 129 u`, where 129 is Num Lock's bit plus one.
 - A main key and its keypad twin (the `5` on the number row and keypad 5) held together each keep their own press,
   repeats and release, in either order; only a press in the same instant as the other's repeat can swap names with
-  that repeat, and each still types once. If Jetty falls behind while you hold one, press the other, let both go and
+  that repeat, and each still types once. If Witty falls behind while you hold one, press the other, let both go and
   press either again, all in one instant, the program can see a `5` stay held until you press and release one of
-  the two again. On X11 a window's keypad keys arrive as the main keys for a moment after it opens, until Jetty's
+  the two again. On X11 a window's keypad keys arrive as the main keys for a moment after it opens, until Witty's
   connection for them is ready.
 - Mouse reports carry only Shift, Alt and Ctrl.
 - Shortcuts match keypad keys as their main keys: Keypad Enter fires a binding on `enter`. Keypad keys cannot be bound

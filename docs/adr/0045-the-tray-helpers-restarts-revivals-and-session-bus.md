@@ -32,8 +32,8 @@ the record of what ADR-0026's and ADR-0030's bodies say of these changes.
   successfully.
 - **The server's own helper, when the server dropped its connection, is started again when its process ends**, even
   successfully, unless it said goodbye.
-- **The server tells its own helper's connection from a `jetty-tray` started by hand by a launch token.** Each launch
-  gets a fresh random one: the launcher puts it in the helper's environment (`JETTY_TRAY_LAUNCH_TOKEN`), and the tray
+- **The server tells its own helper's connection from a `witty-tray` started by hand by a launch token.** Each launch
+  gets a fresh random one: the launcher puts it in the helper's environment (`WITTY_TRAY_LAUNCH_TOKEN`), and the tray
   sends it when it attaches (`AttachTo::Tray { launch_token }`, protocol 32). A tray that sends none, or one that is not
   the latest launch's, counts as hand-started. The rules here (a goodbye, a dropped connection, an unsuccessful end) act
   only on the own helper's connection and process; a hand-started tray's goodbye and overflow change nothing. While a
@@ -48,7 +48,7 @@ the record of what ADR-0026's and ADR-0030's bodies say of these changes.
   else by the next one. After a window names a bus (an Overview-only window included), it is started if a window with
   a workspace has attached at any time in the server's life, else by the next one. Either way, if the process that said
   goodbye still runs, the start waits for it to end.
-- Every launch counts against ADR-0021's budget of 3 per 10 minutes, and `JETTY_TRAY=0` still wins.
+- Every launch counts against ADR-0021's budget of 3 per 10 minutes, and `WITTY_TRAY=0` still wins.
 
 ## Alternatives considered
 - **Revive only for an address that differs from the last.** Rejected: on systemd the address is the same path in
@@ -56,7 +56,7 @@ the record of what ADR-0026's and ADR-0030's bodies say of these changes.
   serve, most often no bus; a window naming one is evidence that one may exist now.
 - **Restart a running helper for a new address.** Rejected: the old login may still be live and served by it.
 - **Match the socket's peer credentials against the launched child's pid.** Rejected: `SO_PEERCRED` is Linux-only, and
-  a token works on every platform Jetty targets.
+  a token works on every platform Witty targets.
 - **Count attached trays without telling them apart, and try a launch owed by the helper's failed end when the next
   tray leaves.** Rejected: the next tray to leave may be a hand-started one, and a hand-started tray's goodbye and
   overflow would change the own helper's state.
@@ -64,10 +64,10 @@ the record of what ADR-0026's and ADR-0030's bodies say of these changes.
 
 ## Consequences
 - Code: `Helper::session_bus_seen`, `said_goodbye`, `file_wants_changed`, `tray_attached`, `connection_dropped` and
-  `ended`, and `TrayKind` (`crates/jetty-server/src/helper.rs`); `tray_command` (`apps/server/src/tray_helper.rs`);
+  `ended`, and `TrayKind` (`crates/witty-server/src/helper.rs`); `tray_command` (`apps/server/src/tray_helper.rs`);
   `launch_token::parse` (`apps/tray/src/launch_token.rs`); `succeeded` (`apps/tray/src/exit.rs`); `ClientEnv`
-  (`crates/jetty-protocol/src/messages/launch.rs`) and `client_env` (`apps/client/src/args.rs`).
-- Tests in `crates/jetty-server/src/helper.rs`: `the_first_launch_gets_the_windows_address`,
+  (`crates/witty-protocol/src/messages/launch.rs`) and `client_env` (`apps/client/src/args.rs`).
+- Tests in `crates/witty-server/src/helper.rs`: `the_first_launch_gets_the_windows_address`,
   `the_latest_address_is_used_at_the_next_launch_and_none_keeps_it`,
   `a_running_helper_is_not_started_again_for_a_new_address`,
   `a_window_with_a_different_address_revives_a_helper_that_said_goodbye`, `a_window_with_the_same_address_revives_it_too`,
@@ -80,13 +80,13 @@ the record of what ADR-0026's and ADR-0030's bodies say of these changes.
   `the_own_helpers_failed_end_launches_at_once_while_its_connection_is_attached` and
   `the_own_helper_failing_while_a_hand_started_tray_is_attached_launches_nothing`. Elsewhere:
   `a_windows_session_bus_reaches_the_helper_launch`, `tray_off_then_on_restarts_the_helper_once` and
-  `reloads_that_leave_it_on_do_not_restart_the_helper` (`crates/jetty-server/tests/overview.rs`);
+  `reloads_that_leave_it_on_do_not_restart_the_helper` (`crates/witty-server/tests/overview.rs`);
   `exit_code_follows_why_the_helper_ended` (`apps/tray/src/exit.rs`); `a_lost_bus_ends_the_loop_without_a_goodbye`
-  (`crates/jetty-tray/src/service/tests/ends.rs`).
+  (`crates/witty-tray/src/service/tests/ends.rs`).
 - The two revival paths check different things: the reload asks whether a window with a workspace is open now
   (`Connections::has_windows`), the bus-naming path only whether one ever attached (`Helper::ensure`'s
   `window_attached_once`). `an_overview_window_naming_a_bus_revives_a_helper_that_said_goodbye`
-  (`crates/jetty-server/src/router/helper_tests.rs`) pins an Overview-only window's revival; it holds by
+  (`crates/witty-server/src/router/helper_tests.rs`) pins an Overview-only window's revival; it holds by
   `Router::attach`, which calls `session_bus_seen` for every attach but the tray's.
 - Cost: with no tray host and notifications off, each window attach can start a helper that says goodbye again, at
   most the budget's 3 per 10 minutes.

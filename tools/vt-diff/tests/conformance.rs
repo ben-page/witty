@@ -1,4 +1,4 @@
-//! The conformance corpus: its cases name inventory rows, and jetty-vt fails exactly the cases
+//! The conformance corpus: its cases name inventory rows, and witty-vt fails exactly the cases
 //! `known-failures.toml` lists. The reference engines' known failures are `tools/vt-reference`'s.
 
 use std::collections::BTreeSet;
@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use vt_diff::conformance::{
     EngineUnderTest, load_not_engine, problems, problems_in, run, uncovered_v1,
 };
-use vt_diff::engine::JettyVtUnderTest;
+use vt_diff::engine::WittyVtUnderTest;
 use vt_diff::inventory::{INVENTORY, Tier, parse};
 use vt_diff::spec::{KNOWN_FAILURES_FILE, NOT_ENGINE_FILE, SpecCase, load_dir};
 
@@ -48,13 +48,13 @@ fn covers_name_inventory_keys() -> anyhow::Result<()> {
     Ok(())
 }
 
-fn jetty_vt() -> Vec<Box<dyn EngineUnderTest>> {
-    vec![Box::new(JettyVtUnderTest)]
+fn witty_vt() -> Vec<Box<dyn EngineUnderTest>> {
+    vec![Box::new(WittyVtUnderTest)]
 }
 
 #[test]
 fn failures_match_known_failures() -> anyhow::Result<()> {
-    let problems = problems(&corpus_dir(), &jetty_vt())?;
+    let problems = problems(&corpus_dir(), &witty_vt())?;
     assert!(
         problems.is_empty(),
         "{} problem(s):\n  {}",
@@ -92,18 +92,18 @@ fn problems_reports_an_unexcused_failure() -> anyhow::Result<()> {
     std::fs::create_dir_all(&guard.0)?;
     std::fs::write(guard.0.join("case.toml"), FAILING_CASE)?;
     std::fs::write(guard.0.join(KNOWN_FAILURES_FILE), "")?;
-    let found = problems(&guard.0, &jetty_vt())?;
+    let found = problems(&guard.0, &witty_vt())?;
     assert_eq!(found.len(), 1, "{found:?}");
     assert!(
-        found[0].starts_with("unexpected failure: jetty-vt wrong_screen"),
+        found[0].starts_with("unexpected failure: witty-vt wrong_screen"),
         "{found:?}"
     );
     std::fs::write(
         guard.0.join(KNOWN_FAILURES_FILE),
-        "[[failure]]\nengine = \"jetty-vt\"\ncase = \"wrong_screen\"\nreason = \"r\"\n\
+        "[[failure]]\nengine = \"witty-vt\"\ncase = \"wrong_screen\"\nreason = \"r\"\n\
          mismatches = [\"screen row 0: expected \\\"XX\\\" got \\\"ab\\\"\"]\n",
     )?;
-    let found = problems(&guard.0, &jetty_vt())?;
+    let found = problems(&guard.0, &witty_vt())?;
     assert!(found.is_empty(), "{found:?}");
     Ok(())
 }
@@ -115,9 +115,9 @@ fn problems_in_results_already_run_are_the_problems() -> anyhow::Result<()> {
     std::fs::create_dir_all(&guard.0)?;
     std::fs::write(guard.0.join("case.toml"), FAILING_CASE)?;
     std::fs::write(guard.0.join(KNOWN_FAILURES_FILE), "")?;
-    let engines = jetty_vt();
+    let engines = witty_vt();
     let results = run(&load_dir(&guard.0)?, &engines);
-    let found = problems_in(&guard.0, &results, &["jetty-vt"])?;
+    let found = problems_in(&guard.0, &results, &["witty-vt"])?;
     assert_eq!(found.len(), 1, "{found:?}");
     assert_eq!(found, problems(&guard.0, &engines)?);
     Ok(())

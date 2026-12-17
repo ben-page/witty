@@ -2,7 +2,7 @@ use super::*;
 use crate::args::tests::parse;
 use crate::args::{Args, parse_args};
 use crate::handoff::may_hand_off;
-use jetty_protocol::{AttachTo, WireName};
+use witty_protocol::{AttachTo, WireName};
 
 /// The launch target the parsed command line `a` asks for. Every field of `LaunchTarget` is named (no `..`), so
 /// a new one does not compile until it is parsed back here.
@@ -98,7 +98,7 @@ fn every_launch_target_round_trips_through_the_parser() {
 /// An older build's lines are its own builders', which this does not run.
 #[test]
 fn every_relaunch_line_parses_to_its_target() {
-    let exe = std::path::Path::new("/usr/bin/jetty");
+    let exe = std::path::Path::new("/usr/bin/witty");
     let targets = launch_target_samples().into_iter().map(Some).chain([None]);
     for target in targets {
         let server_args = target.as_ref().map_or_else(Vec::new, launch::args);

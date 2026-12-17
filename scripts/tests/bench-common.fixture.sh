@@ -7,8 +7,8 @@
 # a test builds go through `inside`, which aborts the run on one that is empty or outside it. Only processes a test
 # started are signalled: the pids it records in STARTED (killed at exit), a signal probe's own process group, and what
 # bench-common.sh's kill_own finds carrying the run's own BENCH_TAG. The signal probes run in their own TMPDIR and
-# session. The process suite (bench-common.test.sh) stubs replace dbus-daemon (BENCH_DBUS_DAEMON) and jetty-server
-# (JETTY_SERVER). The windowed scripts run only into a refusal (`require`, the tray guard, or preflight on a powersave
+# session. The process suite (bench-common.test.sh) stubs replace dbus-daemon (BENCH_DBUS_DAEMON) and witty-server
+# (WITTY_SERVER). The windowed scripts run only into a refusal (`require`, the tray guard, or preflight on a powersave
 # governor file), with empty binaries and no display, before they start a server, a client or a reference tool, so
 # nothing opens a window.
 set -uo pipefail

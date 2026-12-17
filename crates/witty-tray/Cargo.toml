@@ -1,0 +1,29 @@
+[package]
+name = "witty-tray"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+witty-config.workspace = true
+witty-dbus.workspace = true
+witty-platform.workspace = true
+witty-protocol.workspace = true
+crossbeam-channel.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+# The fake bus for the adapter tests.
+witty-dbus = { workspace = true, features = ["testing"] }
+tempfile.workspace = true
+criterion.workspace = true
+
+[[bench]]
+name = "update"
+harness = false
+
+[lints]
+workspace = true

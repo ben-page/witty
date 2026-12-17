@@ -1,12 +1,12 @@
 # Workspaces and git context
 
-Jetty knows which git repository, worktree and branch each terminal is in. Tabs show the branch and a colour per
+Witty knows which git repository, worktree and branch each terminal is in. Tabs show the branch and a colour per
 repository. Workspaces group tabs: you can create, rename, switch and end them, and move tabs and panes between them.
 With auto workspace per repo on, new tabs go to their repository's workspace.
 
 ## Settings
 
-In `~/.config/jetty/config.toml`:
+In `~/.config/witty/config.toml`:
 
 ```toml
 new_terminal = "tab"        # "tab" (default) or "window"
@@ -22,7 +22,7 @@ auto_per_repo = false       # true or false (default)
 - **`window_mode`.** How a window shows workspaces; see [Window modes](#window-modes).
 - **`auto_per_repo`.** Auto workspace per repo; see [Auto workspace per repo](#auto-workspace-per-repo).
 
-The settings live in the file only; there is no menu toggle. Jetty reloads the file as you save it, and a change
+The settings live in the file only; there is no menu toggle. Witty reloads the file as you save it, and a change
 applies to every open window. An unknown value or key is an error, like every other setting.
 
 ## The tab bar
@@ -48,38 +48,38 @@ A split (Split Right, Split Down, their shortcuts) opens a shell in the same pla
   terminal to the right with the profile you pick, started as its own `cwd` says.
 - **Closing a tab.** Every tab shows a **×** at its right end, always; it lights up under the pointer. Click it to
   close the tab.
-  Middle-clicking a tab also closes it. Either way, Jetty asks first if a program is running in the tab (see
+  Middle-clicking a tab also closes it. Either way, Witty asks first if a program is running in the tab (see
   [what counts as running](#known-limits)).
 
 ## Windows and the scratch terminal
 
-- **The title.** A window's title is the name of the workspace it shows, then `| Jetty` (`brave-otter | Jetty`). It
+- **The title.** A window's title is the name of the workspace it shows, then `| Witty` (`brave-otter | Witty`). It
   follows a rename or a switch to another workspace.
-- **Drag a tab out** of the window and let go outside any Jetty window: the tab opens in a new window of its own.
-- **Drop a tab on another Jetty window** and it moves there, where you drop it in the tab bar, or at the end.
-- **A window's only tab** stays where it is when you let go outside every Jetty window. Dropped on another window, it
+- **Drag a tab out** of the window and let go outside any Witty window: the tab opens in a new window of its own.
+- **Drop a tab on another Witty window** and it moves there, where you drop it in the tab bar, or at the end.
+- **A window's only tab** stays where it is when you let go outside every Witty window. Dropped on another window, it
   moves there and its old workspace ends, with its scratch terminal; the old window then does what [a window whose
-  workspace ends](#closing-and-opening-windows) does. If the scratch terminal is running a program, Jetty keeps the
+  workspace ends](#closing-and-opening-windows) does. If the scratch terminal is running a program, Witty keeps the
   tab and says so; close the scratch terminal or promote it to a tab first.
 - **The scratch terminal** (**F12**, `toggle_scratch`) drops down over the current tab, below the tab bar, at 40% of
-  the height. Drag its bottom edge to resize it (15% to 90%); Jetty remembers the height for next time. Hiding it
+  the height. Drag its bottom edge to resize it (15% to 90%); Witty remembers the height for next time. Hiding it
   (F12 again, or **Hide** in its right-click menu) keeps it running. **Promote to Tab** in its right-click menu, or
   **Workspace → Promote Scratch to Tab**, turns it into a normal tab. It belongs to the workspace: it goes with the
   workspace to another window, and ends when the workspace ends.
 
 ## Closing and opening windows
 
-- **Closing a window detaches its workspace.** Its terminals keep running in the Jetty server, and the workspace stays
+- **Closing a window detaches its workspace.** Its terminals keep running in the Witty server, and the workspace stays
   in the switcher and the [Overview](notifications-and-tray.md#the-overview), ready to open again.
 - **When a window's workspace ends** (its last tab or pane closes, its last terminal exits, you end it, or its only
   tab is dropped on another window), a window in window mode closes. In switcher and single window mode it shows the
   workspace detached most recently and stays open; it closes only when no workspace is detached.
-- **Running `jetty`** opens the workspace you detached most recently, or a new workspace when none is detached. (In
+- **Running `witty`** opens the workspace you detached most recently, or a new workspace when none is detached. (In
   [single window mode](#window-modes) it raises the window you used last instead.) When other workspaces are still
   detached, a notice at the bottom says so, for example "Reattached brave-otter (2 more detached)"; find them in the
   switcher or the Overview.
 - **A terminal ends only** when its program exits, when you close it, when you end its workspace, with **File →
-  Quit and End Everything**, or when the Jetty server stops (see [After a crash, a reboot or an
+  Quit and End Everything**, or when the Witty server stops (see [After a crash, a reboot or an
   upgrade](#after-a-crash-a-reboot-or-an-upgrade)). Closing it, ending its workspace and Quit and End Everything put
   its session in Recently Closed. A new tab whose shell cannot start is never listed, but one whose
   profile's command is missing is: the command runs through a shell, so its failure is an exit. An entry you reopen that
@@ -88,64 +88,64 @@ A split (Split Right, Split Down, their shortcuts) opens a shell in the same pla
 
 ## After a crash, a reboot or an upgrade
 
-Jetty saves the layout of every workspace as it changes: its tabs, their splits and sizes, and for each terminal its
+Witty saves the layout of every workspace as it changes: its tabs, their splits and sizes, and for each terminal its
 folder, title and profile, and the command or agent it was running. It never saves what a terminal showed or its
 scrollback.
 
-- **When the server crashes on Linux, running programs keep running,** as long as the `jetty-keeper` process that
-  starts the server is installed and still alive. Jetty restarts the server at once (at most 3 times in 10 minutes;
-  after that the next `jetty` starts one), and each program returns to its terminal's place in the saved layout with a
+- **When the server crashes on Linux, running programs keep running,** as long as the `witty-keeper` process that
+  starts the server is installed and still alive. Witty restarts the server at once (at most 3 times in 10 minutes;
+  after that the next `witty` starts one), and each program returns to its terminal's place in the saved layout with a
   blank screen, which a full-screen program redraws. A terminal the saved layout does not name appears in a detached
   workspace called "Recovered". Without the keeper, a crash ends every program.
-- **When there is no keeper on Linux, Jetty says so:** "Crash protection is off: programs end if the Jetty
+- **When there is no keeper on Linux, Witty says so:** "Crash protection is off: programs end if the Witty
   server crashes." The windows open at that moment show it once, or the next one you open when there is none. It stays
   as the first row of the [Overview](notifications-and-tray.md#the-overview) for as long as it is true. The second line
   tells the two cases apart:
-  - "Restarting Jetty turns it back on but ends them." `jetty-keeper` stopped while Jetty ran. To restart when it suits
-    you, stop the server with `pkill -x jetty-server`, then open Jetty. This ends every running program; the
+  - "Restarting Witty turns it back on but ends them." `witty-keeper` stopped while Witty ran. To restart when it suits
+    you, stop the server with `pkill -x witty-server`, then open Witty. This ends every running program; the
     workspaces come back detached, with a fresh shell in each terminal's folder. Don't use **Quit and End Everything**
     for this: it clears the workspaces.
-  - "Jetty started without jetty-keeper; server.log says why." Look in `~/.local/state/jetty/server.log` for the line
+  - "Witty started without witty-keeper; server.log says why." Look in `~/.local/state/witty/server.log` for the line
     "started without the keeper" or "running without the keeper". It is written once, as the server starts: if
     the log has grown large since, look in `server.log.1` beside it. Put right what the line names (install
-    `jetty-keeper`, for example), then restart Jetty the same way.
+    `witty-keeper`, for example), then restart Witty the same way.
 - **Shell integration marks stop working in a terminal taken over after a crash,** until its shell restarts: the
-  terminal keeps running, but Jetty refuses its marks, so its command questions and agent session are not tracked.
-- **When a newer Jetty takes over with Upgrade… on Linux,** running programs keep running and keep their screens,
+  terminal keeps running, but Witty refuses its marks, so its command questions and agent session are not tracked.
+- **When a newer Witty takes over with Upgrade… on Linux,** running programs keep running and keep their screens,
   and every window reopens where it was: see [Upgrading to a new build](#upgrading-to-a-new-build).
-- **When the server stops any other way** (you logged out or rebooted, a newer Jetty restarted it with **Restart Now…**,
+- **When the server stops any other way** (you logged out or rebooted, a newer Witty restarted it with **Restart Now…**,
   or it crashed with no keeper), the next server brings every workspace back **detached**, with a fresh shell in each
   terminal's folder. They wait in the switcher and the [Overview](notifications-and-tray.md#the-overview) like any
-  detached workspace, and running `jetty` opens the one you used last. Terminals whose folder is missing (a network
+  detached workspace, and running `witty` opens the one you used last. Terminals whose folder is missing (a network
   drive not mounted yet at login, say), or whose shell cannot start, leave their workspaces and wait in Recently Closed
   instead, each with its folder, command and agent session (the newest 50 entries are kept); reopen them once the drive
   is back. The first window you open says how many went there.
 - **Nothing runs again on its own.** A terminal that was running a command, or an agent, comes back as a shell holding
   that command: for Claude Code with a known session, the command that resumes it (`claude --resume=…`); otherwise the
   command its shell was running, or the command it was started with. When a window shows the terminal and no program
-  is running in it, Jetty asks "Run this again in *tab*?" with the whole command: **Run** types it at the prompt,
+  is running in it, Witty asks "Run this again in *tab*?" with the whole command: **Run** types it at the prompt,
   **Don't Run** forgets it, and **Cancel** leaves it held without asking again in that window. The question takes no
   answer for its first half second, so typing meant for the terminal never answers it. If you started a program in
-  the terminal meanwhile, Run keeps the command, Jetty says so, and asks again once the program ends. A held command is
+  the terminal meanwhile, Run keeps the command, Witty says so, and asks again once the program ends. A held command is
   kept until you answer, even across another restart.
-- **Quit and End Everything clears the saved layouts:** the next `jetty` opens one new tab. Closing a window or
+- **Quit and End Everything clears the saved layouts:** the next `witty` opens one new tab. Closing a window or
   detaching keeps them.
 - **A stopped server records nothing in Recently Closed;** its terminals come back in their workspaces instead.
   Saving happens at most once a second, so a crash can lose the last second of changes.
-- The layouts live in `~/.local/state/jetty/layouts.json` (`$XDG_STATE_HOME/jetty`), readable only by you. A damaged
-  file is moved aside as `layouts.json.corrupt-…` and nothing is restored from it. One Jetty could not open (wrong
-  permissions, say) stays until Jetty next saves, which keeps it as `layouts.json.unread-…`. If you go back to an
-  older Jetty, it leaves the newer one's file as it is, restores nothing from it and keeps its own layouts beside it, in
-  `layouts.v4.json`. The newer Jetty then opens whichever was saved last, and keeps its own earlier file as
+- The layouts live in `~/.local/state/witty/layouts.json` (`$XDG_STATE_HOME/witty`), readable only by you. A damaged
+  file is moved aside as `layouts.json.corrupt-…` and nothing is restored from it. One Witty could not open (wrong
+  permissions, say) stays until Witty next saves, which keeps it as `layouts.json.unread-…`. If you go back to an
+  older Witty, it leaves the newer one's file as it is, restores nothing from it and keeps its own layouts beside it, in
+  `layouts.v4.json`. The newer Witty then opens whichever was saved last, and keeps its own earlier file as
   `layouts.superseded.json`.
 
 ## Upgrading to a new build
 
-After you install a new build ([Installing](install.md)), the Jetty server that is running is still the old build.
+After you install a new build ([Installing](install.md)), the Witty server that is running is still the old build.
 The first window of the new build you open meets it and says the running server is older than this window. On Linux
 the banner then offers:
 
-- **Upgrade…**, when the old server can hand its terminals over: it was started by `jetty-keeper`, its build has
+- **Upgrade…**, when the old server can hand its terminals over: it was started by `witty-keeper`, its build has
   Upgrade… too, and it holds its hook socket and its state lock. While the window asks the keeper which of the two
   to offer, the banner shows only **Later**.
 - **Restart Now…** otherwise (a build from before the keeper, a server started without it, or one without its hook
@@ -156,13 +156,13 @@ the banner then offers:
 
 ### What Upgrade… does
 
-Jetty asks first: "Upgrade the running Jetty to this version? Every terminal keeps running, and every open window
+Witty asks first: "Upgrade the running Witty to this version? Every terminal keeps running, and every open window
 reopens as this version." Then:
 
-- This window's banner says "Upgrading Jetty to this version: the running server hands its terminals over…".
-- Every window of the old build is covered by "Upgrading Jetty…" and "This window reopens as the new version. Its
+- This window's banner says "Upgrading Witty to this version: the running server hands its terminals over…".
+- Every window of the old build is covered by "Upgrading Witty…" and "This window reopens as the new version. Its
   terminals keep running." Typing, clicks and commands do nothing there meanwhile; a dialog open in it closes
-  unanswered, and Jetty asks again later where it still needs an answer. Keys typed in the moment before the overlay
+  unanswered, and Witty asks again later where it still needs an answer. Keys typed in the moment before the overlay
   appears wait: if the upgrade stops, they reach the terminal then, once and in order; if it finishes, they are
   dropped, as the window reopens.
 - The new build's server takes every terminal over. Each program keeps running, and each terminal keeps its screen,
@@ -205,13 +205,13 @@ Upgrade… falls back a step at a time rather than failing:
   - A session reopened with **Reopen and Run** whose command is not typed yet (its shell has not shown its prompt)
     ends here too, before any window is covered: "terminal *N* has a command still to type; try again in a moment".
     The command would be lost otherwise. Try again a few seconds later.
-- **Another upgrade is running** (two new windows chose Upgrade…): the second says "Another window is upgrading Jetty
+- **Another upgrade is running** (two new windows chose Upgrade…): the second says "Another window is upgrading Witty
   now. Try again once it has finished." with **Try Again** and **Later**.
 - **An old window hears nothing for 30 seconds:** it leaves the overlay and says "The upgrade did not finish in time.
   This window serves on with the build it runs on."
 - **A window can't reopen as the new build:** it says "Could not reopen this window as the new version: *why*. Its
-  terminals run on in the new version; launching Jetty shows them."
-- **The new server fails after the old one let go** (rare): Jetty restarts a server as after a crash, the old
+  terminals run on in the new version; launching Witty shows them."
+- **The new server fails after the old one let go** (rare): Witty restarts a server as after a crash, the old
   build's or the new one's, and gives it the terminals. Every program keeps running, on a blank screen, in the
   workspaces saved as the upgrade began. If it is the old build's, the reopened windows, now the new build, offer
   Upgrade… again, so you can try again.
@@ -230,7 +230,7 @@ Each tab shows the context of its focused terminal:
 
 ## How repositories and worktrees are recognised
 
-Jetty asks `git` where a folder's repository keeps its data. One repository is one git common directory, so every
+Witty asks `git` where a folder's repository keeps its data. One repository is one git common directory, so every
 worktree of a repository is the same repository: the worktrees share a colour and a workspace, and each shows its own
 branch.
 
@@ -278,7 +278,7 @@ Shift+Enter on the row does the same. In `"window"` mode a new workspace opens a
 out Move to New Workspace there; in `"single"` mode it leaves out Move to New Window. To move a whole tab, use **Tab →
 Move Tab to New Window** or drag the tab out.
 
-A window's only tab can't be moved out; Jetty says "This window has only one tab." A moved pane becomes a new last tab
+A window's only tab can't be moved out; Witty says "This window has only one tab." A moved pane becomes a new last tab
 of its destination. Nothing is closed or restarted by a move.
 
 Where a moved tab or pane ends up:
@@ -314,7 +314,7 @@ switcher, the menus and the Overview.
   mode the workspace picker has **End Workspace…** after New Workspace, for this window's workspace too. In the
   Overview, every workspace row's menu has **End Workspace**, whether the workspace is in this window, in another
   window or detached.
-- **Jetty always asks first.** The question names the workspace and lists what ends: its tabs (from the Overview, its
+- **Witty always asks first.** The question names the workspace and lists what ends: its tabs (from the Overview, its
   terminals) with "(running)" after each one running a program, then the Scratch Terminal if it has one. **End
   Workspace** ends it; Cancel ends nothing.
 - **The window that shows it** does what [a window whose workspace ends](#closing-and-opening-windows) does. A
@@ -323,7 +323,7 @@ switcher, the menus and the Overview.
 ## Window modes
 
 - **`"window"` (default): one workspace per window.** Switch to Workspace opens a workspace that no window shows in a
-  new window. One already shown elsewhere stays there, and Jetty says "That workspace is open in another window." New
+  new window. One already shown elsewhere stays there, and Witty says "That workspace is open in another window." New
   Workspace opens a new window.
 - **`"switcher"`: a workspace button at the start of the tab bar.** It shows the workspace's name; with Wrap tabs,
   later rows run under it, and with more rows than the tab bar shows it scrolls away with the first row: **Workspace
@@ -339,28 +339,28 @@ switcher, the menus and the Overview.
   here, and a tab dragged out of the window moves to a new workspace of its own, and the window says so. Where a moved
   tab or pane ends up follows the switcher column of the table above: moved from a menu (Move Tab to Workspace, Move
   Pane to Workspace), it leaves the window where it is. `new_terminal = "window"` opens tabs. The tray's opens go to
-  the window used most recently, if that window is in this mode. Running `jetty` again (from the launcher, the taskbar
+  the window used most recently, if that window is in this mode. Running `witty` again (from the launcher, the taskbar
   or a shell) raises that window instead of opening another (a window showing only the Overview gets a workspace
-  first); `jetty --new-workspace` also switches it to a new workspace, and `jetty --attach-workspace ID` to that
+  first); `witty --new-workspace` also switches it to a new workspace, and `witty --attach-workspace ID` to that
   workspace (if another window already shows it, that window is raised instead). When the window used most recently is
-  in another mode, the tray and `jetty` open a window. Windows already open when you turn the mode on stay open.
-  `jetty --overview` still opens the Overview on its own.
+  in another mode, the tray and `witty` open a window. Windows already open when you turn the mode on stay open.
+  `witty --overview` still opens the Overview on its own.
 
 ## Auto workspace per repo
 
 With `auto_per_repo = true`:
 
 - **New tabs go to their repository's workspace.** A new tab, and a session reopened from Recently Closed, opens in
-  the workspace of its folder's repository; Jetty creates that workspace, named after the repository, if there is
+  the workspace of its folder's repository; Witty creates that workspace, named after the repository, if there is
   none. A folder outside any repository opens in the current workspace. Where the tab is then seen follows the table
   above. Splits and the scratch terminal always stay where they are.
 - **Placement waits up to 250 ms for the repository.** When New Tab starts in the focused terminal's folder and that
-  terminal's repository is known for the folder it is in now, the tab is placed at once. Otherwise Jetty waits for
+  terminal's repository is known for the folder it is in now, the tab is placed at once. Otherwise Witty waits for
   `git` to answer, at most 250 ms, then opens the tab in the current workspace. A tab never appears in one workspace
   and then jumps.
 - **A window's workspace adopts its repository.** A workspace with a single terminal and no repository of its own
   takes that terminal's repository when the terminal's repository becomes known or changes, if no other workspace
-  belongs to that repository. It is renamed after the repository (`jetty`, or `jetty-2` when the name is taken),
+  belongs to that repository. It is renamed after the repository (`witty`, or `witty-2` when the name is taken),
   unless you renamed it. When that terminal moves into another repository, the workspace follows it under the
   same rules; leaving every repository keeps the last one.
 
@@ -391,18 +391,18 @@ hidden and its 8 seconds wait. A "Moved to" message shows above or below it, nev
 
 ## `git` must be installed
 
-Jetty runs the `git` program found on the Jetty server's `PATH`, and your git configuration applies. Without it,
-terminals have no context: no branch labels, no repo markers, no placement by repository and no offers. Jetty shows no
+Witty runs the `git` program found on the Witty server's `PATH`, and your git configuration applies. Without it,
+terminals have no context: no branch labels, no repo markers, no placement by repository and no offers. Witty shows no
 notice; the server logs one line and checks again every minute.
 
-Jetty only ever runs `git rev-parse`, at low priority, with a 2-second time limit and without prompts. It never runs
+Witty only ever runs `git rev-parse`, at low priority, with a 2-second time limit and without prompts. It never runs
 hooks, takes locks or touches the network. Most refreshes read the branch from `HEAD` directly and start no process. A
 `git` that hangs, crashes or prints nonsense gives that folder no context for a while and never delays a terminal.
 
 ## Known limits
 
 - **What counts as running.** Closing a tab or a pane, and the Overview's Close Terminal, ask first only if the close
-  would end a running program, in what you close or in the scratch terminal that ends with the last tab. Jetty looks at
+  would end a running program, in what you close or in the scratch terminal that ends with the last tab. Witty looks at
   the moment you close: a program you just started counts, and one that just ended does not. If another dialog is open
   by then, nothing closes and a notice says so. End Workspace lists every terminal and marks the running ones
   "(running)", as of at most half a second before. Closing a window ends nothing, so it never asks. These count as
@@ -418,16 +418,16 @@ hooks, takes locks or touches the network. Most refreshes read the branch from `
     `exec $SHELL`, or a shell started from another's startup files);
   - a shell running a loop or a command of its own (`while :; do :; done`, `read`);
   - a program started with `exec` in a shell without shell integration, or before an upgrade or a crash after which
-    Jetty took the terminal over;
+    Witty took the terminal over;
   - a command you typed that the shell has not read yet;
   - any other program in the background.
 
-  Two cases it can get wrong: a shell Jetty does not know (`yash`, or busybox's), started with `exec` from a shell with
+  Two cases it can get wrong: a shell Witty does not know (`yash`, or busybox's), started with `exec` from a shell with
   shell integration, counts as running from then on; and an agent started in the background through a slow launcher
   (`npx claude &`) may be missed.
 - **Window size and position are not remembered.** Every window opens at 1280×800, where the desktop places it. After
   a restart, restored workspaces open in windows only as you open them.
-- **A folder on an unresponsive network mount keeps its last context.** Jetty waits at most a second for each check
+- **A folder on an unresponsive network mount keeps its last context.** Witty waits at most a second for each check
   of a folder; one that does not answer is tried again later, with growing pauses, and other folders on that mount are
   then mostly skipped without a wait. When many such folders hang at once, context pauses for every terminal until one
   answers.

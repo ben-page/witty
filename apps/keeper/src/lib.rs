@@ -1,4 +1,4 @@
-//! The keeper, `jetty-keeper`: the per-user process that starts every server, holds a copy of each terminal's PTY
+//! The keeper, `witty-keeper`: the per-user process that starts every server, holds a copy of each terminal's PTY
 //! master and a handle on its program, reaps orphans and restarts a crashed server (ADR-0037). `main.rs` is the
 //! composition only: the lock, the log, the session, the subreaper, the socket and the threads.
 //!
@@ -10,8 +10,8 @@
 //! - `conn`: the accept thread and each connection's reader and writer threads.
 //! - `os`: the OS side of the seams ([`Held`], [`OsProcesses`]).
 //!
-//! Depends on `jetty-protocol` (the keeper's messages) and `jetty-platform` (sockets and processes). It never
-//! depends on `jetty-server`: the keeper is frozen and tiny, and a server build must not be pulled into it.
+//! Depends on `witty-protocol` (the keeper's messages) and `witty-platform` (sockets and processes). It never
+//! depends on `witty-server`: the keeper is frozen and tiny, and a server build must not be pulled into it.
 
 mod conn;
 mod keeper;
@@ -28,7 +28,7 @@ pub use table::{
     ServerId, Table, TakeoverEnd, TakeoverError,
 };
 
-use jetty_protocol::keeper::{Role, ToKeeper};
+use witty_protocol::keeper::{Role, ToKeeper};
 
 /// Whether a connection that said `Hello { role }` may send `msg`. A starter may only start a server; a server may
 /// register, close, take and end terminals, say what it speaks and ask for and report an upgrade; either may list
@@ -54,8 +54,8 @@ pub fn allows(role: Role, msg: &ToKeeper) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use jetty_protocol::TerminalId;
-    use jetty_protocol::keeper::KEEPER_PROTO;
+    use witty_protocol::TerminalId;
+    use witty_protocol::keeper::KEEPER_PROTO;
 
     #[test]
     fn each_role_may_send_only_its_own_messages() {

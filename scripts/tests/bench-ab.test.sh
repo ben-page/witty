@@ -45,8 +45,8 @@ source "$(dirname "$0")/linger.sh"
 [ "${FAIL_HEAD:-0}" = 1 ] && [ "$(git rev-parse HEAD)" != "$STUB_BASE" ] && exit 7
 [ "${BREAK_SRC:-0}" = 1 ] && [ "$(git rev-parse HEAD)" = "$STUB_BASE" ] && rm -f .git
 out="${CARGO_TARGET_DIR:-target}/release"; mkdir -p "$out"
-printf '#!/usr/bin/env bash\necho %s\n' "$(git rev-parse HEAD)" > "$out/jetty-drainbench"
-chmod +x "$out/jetty-drainbench"
+printf '#!/usr/bin/env bash\necho %s\n' "$(git rev-parse HEAD)" > "$out/witty-drainbench"
+chmod +x "$out/witty-drainbench"
 STUB
 cat > "$STUBS/headless.sh" <<'STUB'
 #!/usr/bin/env bash
@@ -57,7 +57,7 @@ STUB
 
 # A fresh repo: two commits on main (M1, M2), a branch plan/x with one commit checked out in a worktree W.
 setup() {
-  R="$TMP/$1/jetty"; inside "$R"; mkdir -p "$R"
+  R="$TMP/$1/witty"; inside "$R"; mkdir -p "$R"
   git -C "$R" init -q -b main
   git -C "$R" config user.email t@example.invalid; git -C "$R" config user.name Test
   cp -r "$HERE/scripts" "$R/"; rm -rf "$R/scripts/tests"
@@ -65,7 +65,7 @@ setup() {
   git -C "$R" add .gitignore scripts; git -C "$R" commit -q --no-verify -m one; M1="$(git -C "$R" rev-parse HEAD)"
   echo two > "$R/README.md"; git -C "$R" add README.md; git -C "$R" commit -q --no-verify -m two
   M2="$(git -C "$R" rev-parse HEAD)"
-  W="$TMP/$1/jetty-x"; inside "$W"; git -C "$R" worktree add -q -b plan/x "$W" main
+  W="$TMP/$1/witty-x"; inside "$W"; git -C "$R" worktree add -q -b plan/x "$W" main
   echo x > "$W/x.txt"; git -C "$W" add x.txt; git -C "$W" commit -q --no-verify -m x
   HEAD_SHA="$(git -C "$W" rev-parse HEAD)"
   BUILD_LOG="$TMP/$1/build.log"; HEADLESS_LOG="$TMP/$1/headless.log"; : > "$BUILD_LOG"; STUB_BASE="$M2"
@@ -74,7 +74,7 @@ setup() {
 # Run bench-ab in W with the stubs, its temp directory $TMPD_AB (empty beforehand, so a leftover shows); extra args are
 # passed to it. Sets OUT_TXT and rc.
 ab() {
-  inside "$W"; TMPD_AB="${R%/jetty}/tmp"; inside "$TMPD_AB"; mkdir -p "$TMPD_AB"
+  inside "$W"; TMPD_AB="${R%/witty}/tmp"; inside "$TMPD_AB"; mkdir -p "$TMPD_AB"
   OUT_TXT="$(cd "$W" && TMPDIR="$TMPD_AB" BENCH_AB_BUILD="bash $STUBS/build.sh" BENCH_AB_HEADLESS="bash $STUBS/headless.sh" \
     bash scripts/bench-ab.sh "$@" 2>/dev/null)"; rc=$?
 }
@@ -136,7 +136,7 @@ t_ab_survives_a_deleted_build_worktree() {
 # Another session's worktree whose directory is missing while a run cleans up keeps its registration: the run
 # forgets only its own build worktree (no repository-wide `git worktree prune`).
 t_ab_keeps_another_missing_worktree_registered() {
-  setup om; other="$TMP/om/jetty-other"; inside "$other"; git -C "$R" worktree add -q --detach "$other" "$M1"
+  setup om; other="$TMP/om/witty-other"; inside "$other"; git -C "$R" worktree add -q --detach "$other" "$M1"
   rm -rf "$other"; before="$(wtlist)"; ab; after="$(wtlist)"
   [ $rc -eq 0 ] && grep -qx "worktree $other" <<<"$after" && [ "$before" = "$after" ] \
     && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "rc=$rc before=$before after=$after"
@@ -144,7 +144,7 @@ t_ab_keeps_another_missing_worktree_registered() {
 # The same when the run's own build worktree is also left registered but missing (`rm -rf target`): the run forgets
 # that one and keeps the other.
 t_ab_keeps_another_missing_worktree_beside_its_own() {
-  setup om2; other="$TMP/om2/jetty-other"; inside "$other"; git -C "$R" worktree add -q --detach "$other" "$M1"
+  setup om2; other="$TMP/om2/witty-other"; inside "$other"; git -C "$R" worktree add -q --detach "$other" "$M1"
   rm -rf "$other"; before="$(wtlist)"
   mkdir -p "$W/target/ab"; git -C "$R" worktree add -q --detach "$W/target/ab/src" "$M1"; rm -rf "$W/target/ab/src"
   ab; after="$(wtlist)"

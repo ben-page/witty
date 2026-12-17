@@ -8,8 +8,8 @@ use std::path::PathBuf;
 use std::thread;
 use std::time::Duration;
 
-use jetty_platform::seq_listen_at;
-use jetty_protocol::keeper::decode_env;
+use witty_platform::seq_listen_at;
+use witty_protocol::keeper::decode_env;
 
 use super::*;
 
@@ -56,7 +56,7 @@ fn read_from_start(fd: OwnedFd) -> Vec<u8> {
 #[test]
 fn the_start_request_follows_the_keepers_protocol() {
     let (exe, args, log) = (
-        b"/bin/jetty-server".to_vec(),
+        b"/bin/witty-server".to_vec(),
         vec![b"--foreground".to_vec()],
         b"/s/server.log".to_vec(),
     );
@@ -101,7 +101,7 @@ fn no_memfd(_: &[u8]) -> std::io::Result<OwnedFd> {
 #[test]
 fn a_start_with_no_memory_file_names_why() {
     let (exe, args, log) = (
-        b"/bin/jetty-server".to_vec(),
+        b"/bin/witty-server".to_vec(),
         Vec::new(),
         b"/s/log".to_vec(),
     );

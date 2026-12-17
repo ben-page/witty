@@ -1,0 +1,15 @@
+---
+source: crates/witty-ui/src/overview/tests.rs
+expression: "render(&all_rows(&view(vec![w, review]), &[], Some(1)))"
+---
+▾ witty  window 1 (here)
+  witty
+    claude: plan-architecture  [Idle]  main
+    cargo test  [Working]  main
+  witty-feat-tabs
+    claude: multiline-tabs  [NeedsYou]  feat-tabs
+    just cloned  [Idle]
+  zsh  [Idle]
+  scratch  [Idle]  (scratch terminal)
+▾ review  witty · review  detached
+  git log  [Idle]  review

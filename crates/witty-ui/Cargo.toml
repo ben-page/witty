@@ -1,0 +1,64 @@
+[package]
+name = "witty-ui"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[features]
+# Exposes `witty_ui::conformance`, the settings port's contract suite, to the adapter crate's tests.
+conformance = []
+
+[dependencies]
+witty-protocol.workspace = true
+witty-config.workspace = true
+# `window-session`: the window's platform session (`app/raise.rs`): raise this window, hand tokens to others, and
+# the key tap that names keypad keys and adds Super, Hyper, Meta and the locks (ADR-0033). The implementation's
+# feature is per target, below.
+witty-platform = { workspace = true, features = ["window-session", "desktop-settings"] }
+witty-core.workspace = true
+witty-render.workspace = true
+# Checking and sniffing a link's file (on the window's link worker).
+witty-preview.workspace = true
+egui.workspace = true
+egui-wgpu.workspace = true
+eframe.workspace = true
+# The system's fonts for characters Inter and egui's fonts lack (CJK and other scripts): `system_fonts`.
+egui_system_font_provider.workspace = true
+crossbeam-channel.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+# Preedit cell widths: the server engine's width table (witty-vt pins the same version).
+unicode-width.workspace = true
+
+# The Wayland (`wayland`) and X11 (`x11`) sessions only where Wayland and X11 exist; elsewhere `window_session` finds
+# none.
+[target.'cfg(all(unix, not(target_os = "macos")))'.dependencies]
+witty-platform = { workspace = true, features = ["wayland", "x11"] }
+
+[dev-dependencies]
+tracing-subscriber.workspace = true
+# The GPU tests' font database (`app/test_gpu.rs`): the font bundled for tests, for `RenderShared::with_font_db`.
+cosmic-text.workspace = true
+witty-core = { workspace = true, features = ["conformance"] }
+# `testing`: a fixed mount table, for the tests of a hover's file checks.
+witty-platform = { workspace = true, features = ["conformance", "testing"] }
+criterion.workspace = true
+insta.workspace = true
+tempfile.workspace = true
+
+[[bench]]
+name = "grid_apply"
+harness = false
+
+[[bench]]
+name = "frame"
+harness = false
+
+[[bench]]
+name = "spawn"
+harness = false
+
+[lints]
+workspace = true

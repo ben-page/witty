@@ -1,5 +1,5 @@
 # Alternate screens: modes 47, 1047, 1048 and 1049, per-screen saved cursors and kitty flags. Case format: see src/spec/. Every expected value is a ruling under
-# the ruling principles in docs/engineering/jetty-vt/principles.md, with its sources (one quote per entry) and principle.
+# the ruling principles in docs/engineering/witty-vt/principles.md, with its sources (one quote per entry) and principle.
 # xterm source quotes: ThomasDickey/xterm-snapshots fe8ad11 (master, read 2026-12-08). Ghostty main c459db3 and kitty master e970d21, read 2026-12-08.
 
 [[case]]
@@ -40,7 +40,7 @@ sources = [
   "xterm ctlseqs (https://invisible-island.net/xterm/ctlseqs/ctlseqs.html), DECSET: \"Ps = 1 0 4 9 ⇒ Save cursor as in DECSC, xterm. After saving the cursor, switch to the Alternate Screen Buffer, clearing it first.\"; DECRST: \"Ps = 1 0 4 9 ⇒ Use Normal Screen Buffer and restore cursor as in DECRC, xterm.\"",
   "xterm-snapshots fe8ad11 charproc.c, dpmodes() (line 7587), case srm_OPT_ALTBUF_CURSOR (line 7825): 'if (IsSM()) { CursorSave(xw); ToAlternate(xw, True); ClearScreen(xw); } else { FromAlternate(xw, False); CursorRestore(xw); }': the clear is on entry only",
   "xterm-snapshots fe8ad11 util.c, xtermScroll() (line 945), line 954: 'scroll_all_lines = (screen->scrollWidget && !screen->whichBuf && screen->top_marg == 0)': lines that scroll off the top are saved only on the main buffer (whichBuf is 0), never on the alternate one",
-  "jetty-vt inventory (docs/engineering/vt-inventory.md), Alternate screen: \"Separate grid, no scrollback, own saved cursor and kitty stack, cleared on entry\"",
+  "witty-vt inventory (docs/engineering/vt-inventory.md), Alternate screen: \"Separate grid, no scrollback, own saved cursor and kitty stack, cleared on entry\"",
 ]
 [case.expect]
 screen = ["b", "c"]
@@ -173,7 +173,7 @@ sources = [
   "xterm-snapshots fe8ad11 util.c, xtermScroll() (line 945), line 954: 'scroll_all_lines = (screen->scrollWidget && !screen->whichBuf && screen->top_marg == 0)': lines that scroll off the top are saved on the main buffer (whichBuf is 0) with the top margin at row 0",
   "Ghostty c390e717 src/terminal/Terminal.zig, switchScreenMode() (line 5877): 'const to: ScreenSet.Key = if (enabled) .alternate else .primary;', and scrollUp() (lines 3451-3452): '// If our scroll region is at the top and we have no left/right // margins then we move the scrolled out text into the scrollback.'",
   "kitty 87dddf22 kitty/screen.c, screen_scroll() (line 5338): 'const bool add_to_history = self->linebuf == self->main_linebuf && self->margin_top == 0;'",
-  "jetty-vt ruling (#621, owner, 2026-12-14): SU on the primary after leaving the alternate screen with ?47l pushes into history, as SU does on any primary screen with full margins (decision 9)",
+  "witty-vt ruling (#621, owner, 2026-12-14): SU on the primary after leaving the alternate screen with ?47l pushes into history, as SU does on any primary screen with full margins (decision 9)",
 ]
 [case.expect]
 screen = ["b", "", ""]
@@ -187,8 +187,8 @@ steps = [ { bytes = 'a\r\nb\r\nc\e[?1049h\e[1;2r\e[?47l\e[S' } ]
 principle = 3
 sources = [
   "xterm-snapshots fe8ad11 ptyx.h, TScreen (ends line 3221), lines 2839-2840: 'int top_marg; /* top line of scrolling region */ int bot_marg; /* bottom line of \" \" */': one scrolling region per terminal, not per buffer, so the margins set on the alternate screen carry back to the primary",
-  "jetty-vt inventory (docs/engineering/vt-inventory.md), decision 9: \"A scroll region pushes lines into scrollback only when it covers the whole screen. Both engines push whenever the top margin is row 0, which leaves the rows below a bottom margin with the wrong line numbers (#41).\" (owner's ruling)",
-  "xterm-snapshots fe8ad11 util.c, xtermScroll() (line 954): 'scroll_all_lines = (screen->scrollWidget && !screen->whichBuf && screen->top_marg == 0)': xterm pushes from any region whose top margin is row 0; Jetty narrows this to the whole screen (principle 3, decision 9)",
+  "witty-vt inventory (docs/engineering/vt-inventory.md), decision 9: \"A scroll region pushes lines into scrollback only when it covers the whole screen. Both engines push whenever the top margin is row 0, which leaves the rows below a bottom margin with the wrong line numbers (#41).\" (owner's ruling)",
+  "xterm-snapshots fe8ad11 util.c, xtermScroll() (line 954): 'scroll_all_lines = (screen->scrollWidget && !screen->whichBuf && screen->top_marg == 0)': xterm pushes from any region whose top margin is row 0; Witty narrows this to the whole screen (principle 3, decision 9)",
 ]
 [case.expect]
 screen = ["b", "", "c"]
@@ -214,7 +214,7 @@ steps = [ { bytes = '\e[?1049h1\r\n2\r\n3' } ]
 principle = 1
 sources = [
   "xterm-snapshots fe8ad11 util.c, xtermScroll() (line 945), line 954: 'scroll_all_lines = (screen->scrollWidget && !screen->whichBuf && screen->top_marg == 0)': lines that scroll off the top are saved only on the main buffer (whichBuf is 0), never on the alternate one",
-  "jetty-vt inventory (docs/engineering/vt-inventory.md), Alternate screen: \"Separate grid, no scrollback, own saved cursor and kitty stack, cleared on entry\"",
+  "witty-vt inventory (docs/engineering/vt-inventory.md), Alternate screen: \"Separate grid, no scrollback, own saved cursor and kitty stack, cleared on entry\"",
 ]
 [case.expect]
 screen = ["2", "3"]
@@ -229,7 +229,7 @@ steps = [ { bytes = '\e[>1u\e[?1049h' } ]
 principle = 4
 sources = [
   "kitty keyboard protocol (https://sw.kovidgoyal.net/kitty/keyboard-protocol/): \"Terminals must maintain separate stacks for the main and alternate screens.\"",
-  "jetty-vt inventory (docs/engineering/vt-inventory.md), Alternate screen: \"Separate grid, no scrollback, own saved cursor and kitty stack, cleared on entry\"",
+  "witty-vt inventory (docs/engineering/vt-inventory.md), Alternate screen: \"Separate grid, no scrollback, own saved cursor and kitty stack, cleared on entry\"",
 ]
 [case.expect]
 kitty_flags = 0
@@ -243,7 +243,7 @@ steps = [ { bytes = '\e[>1u\e[?1049h\e[>5u\e[?1049l' } ]
 principle = 4
 sources = [
   "kitty keyboard protocol (https://sw.kovidgoyal.net/kitty/keyboard-protocol/): \"Terminals must maintain separate stacks for the main and alternate screens.\"",
-  "jetty-vt inventory (docs/engineering/vt-inventory.md), Alternate screen: \"Separate grid, no scrollback, own saved cursor and kitty stack, cleared on entry\"",
+  "witty-vt inventory (docs/engineering/vt-inventory.md), Alternate screen: \"Separate grid, no scrollback, own saved cursor and kitty stack, cleared on entry\"",
 ]
 [case.expect]
 kitty_flags = 1
@@ -256,7 +256,7 @@ steps = [ { bytes = 'ab' }, { take_damage = true }, { bytes = '\e[?1049h' } ]
 principle = 4
 sources = [
   "xterm-snapshots fe8ad11 charproc.c, SwitchBufs() (line 9657), last statement (line 9686): 'ScrnUpdate(xw, 0, 0, rows, MaxCols(screen), False);': a buffer switch repaints every row",
-  "jetty-vt design (git show 68540ac:docs/superpowers/specs/2026-12-07-jetty-vt-engine-design.md), 5.4 Reading state: \"Damage: rows changed since the last take, plus \\\"cursor or modes changed\\\", so the host never adds the cursor row by hand (workaround 5).\"",
+  "witty-vt design (git show 68540ac:docs/superpowers/specs/2026-12-07-witty-vt-engine-design.md), 5.4 Reading state: \"Damage: rows changed since the last take, plus \\\"cursor or modes changed\\\", so the host never adds the cursor row by hand (workaround 5).\"",
 ]
 [case.expect]
 damage = { rows = [0, 1, 2], full = true, cursor_or_modes = true }

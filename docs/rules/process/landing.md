@@ -7,19 +7,19 @@ Read when: landing a branch on `main`, or a landing that came back. Worktrees an
 
 - **Finish a branch with `scripts/land.sh` from its worktree, without asking.** It:
   1. refuses a detached HEAD, `main` itself, and a dirty tree (exit 2);
-  2. checks `$JETTY_LAND_WAIT` (a non-negative integer, default 3600; 0 tries once) and `$JETTY_GATE_TIMEOUT` (a
-     positive integer of seconds), then takes the landing lock (`<git common dir>/jetty-land.lock`), waiting up to
-     `$JETTY_LAND_WAIT` seconds if another session is landing, then exits 2; neither the gate nor the git commands
+  2. checks `$WITTY_LAND_WAIT` (a non-negative integer, default 3600; 0 tries once) and `$WITTY_GATE_TIMEOUT` (a
+     positive integer of seconds), then takes the landing lock (`<git common dir>/witty-land.lock`), waiting up to
+     `$WITTY_LAND_WAIT` seconds if another session is landing, then exits 2; neither the gate nor the git commands
      `land.sh` runs inherit the lock;
   3. refuses a primary clone that isn't on `main` or isn't clean (exit 5);
   4. refuses a branch containing a merge commit (exit 2);
   5. tags `pre-land-backup/<branch>` (deleted after a successful landing, kept on any failure) and rebases onto
      `main` with rerere off (a conflict aborts the rebase and exits 3);
   6. refuses an empty branch, and any commit not authored and committed as `744035+ben-page@users.noreply.github.com` (exit 2);
-  7. runs the gate, `scripts/check.sh` (or `$JETTY_GATE`), unless every changed path (a rename counts as a delete and
+  7. runs the gate, `scripts/check.sh` (or `$WITTY_GATE`), unless every changed path (a rename counts as a delete and
      an add) is under `docs/` or ends in `.md` and none is listed in `COMPILED_DOCS` in `land.sh` (docs a test
      compiles in); a branch that needs a gate and has none is refused (exit 2); a red gate exits 4; a gate that runs
-     past `$JETTY_GATE_TIMEOUT` seconds (default about three cold gates) is stopped and exits 4, and so is a gate
+     past `$WITTY_GATE_TIMEOUT` seconds (default about three cold gates) is stopped and exits 4, and so is a gate
      whose `land.sh` gets INT, TERM or HUP;
   8. refuses if the gate moved `HEAD` or left changes (exit 6), or if the primary clone left a clean `main` (exit 5);
   9. fast-forwards `main` in the primary clone to the commit the gate ran on and prints `land: LANDED <sha> on main`

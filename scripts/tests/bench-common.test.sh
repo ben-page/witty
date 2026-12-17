@@ -107,19 +107,19 @@ probe_result() { # NAME EXPECTED_RC [LABEL]: the probe exited with it, removed i
     && ok "$label" || bad "$label" "rc=$PRC (want $2) jroot=$PJROOT exists=$([ -e "$PJROOT" ] && echo yes || echo no) tmp=$(ls -A "$TMP/$1/tmp") sleep-gone=$gone"
 }
 
-# A stub jetty-server: writes `pid`, `tray` (JETTY_TRAY) and `bus` (DBUS_SESSION_BUS_ADDRESS) lines to SERVER_STUB_LOG,
-# listens on $XDG_RUNTIME_DIR/jetty/server.sock, and blocks until a signal.
+# A stub witty-server: writes `pid`, `tray` (WITTY_TRAY) and `bus` (DBUS_SESSION_BUS_ADDRESS) lines to SERVER_STUB_LOG,
+# listens on $XDG_RUNTIME_DIR/witty/server.sock, and blocks until a signal.
 SERVER_STUB="$TMP/server-stub"
 cat >"$SERVER_STUB" <<'STUB'
 #!/usr/bin/env bash
-printf 'pid %s\ntray %s\nbus %s\n' "$$" "${JETTY_TRAY:-}" "${DBUS_SESSION_BUS_ADDRESS:-}" >"$SERVER_STUB_LOG"
-mkdir -p "$XDG_RUNTIME_DIR/jetty"
+printf 'pid %s\ntray %s\nbus %s\n' "$$" "${WITTY_TRAY:-}" "${DBUS_SESSION_BUS_ADDRESS:-}" >"$SERVER_STUB_LOG"
+mkdir -p "$XDG_RUNTIME_DIR/witty"
 exec python3 -I -c '
 import signal, socket, sys
 s = socket.socket(socket.AF_UNIX)
 s.bind(sys.argv[1])
 s.listen(1)
-signal.pause()' "$XDG_RUNTIME_DIR/jetty/server.sock"
+signal.pause()' "$XDG_RUNTIME_DIR/witty/server.sock"
 STUB
 chmod +x "$SERVER_STUB"
 
@@ -202,20 +202,20 @@ t_private_bus_without_a_daemon_fails_naming_it() {
   [ -z "$msg" ] && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "$msg"
 }
 
-# A server with its tray on needs the private bus: jetty_server_start refuses (status 2, naming private_bus_start)
+# A server with its tray on needs the private bus: witty_server_start refuses (status 2, naming private_bus_start)
 # while BENCH_BUS is unset, so under `set -e` the script exits 2 and its EXIT trap still cleans up. After
 # private_bus_start, or with the tray off, it starts the server; with the bus, the server gets its address. A caller's
 # BENCH_BUS does not count: it names no bus this run started.
 t_a_tray_server_needs_the_private_bus() {
   local d="$TMP/jss" msg="" out rc tray bus pid i gone
   mkdir -p "$d/tmp"; inside "$d/tmp"
-  # run_start NAME TRAY BUS [CALLER_BUS]: jetty_server_start as a windowed script calls it, after private_bus_start
+  # run_start NAME TRAY BUS [CALLER_BUS]: witty_server_start as a windowed script calls it, after private_bus_start
   # when BUS is 1, with BENCH_BUS=CALLER_BUS exported by the caller when given.
   run_start() {
     rm -f "$d/$1.log"
     local -a caller=(); [ -z "${4:-}" ] || caller=("BENCH_BUS=$4")
     out="$(cd "$d" && env "${caller[@]}" TMPDIR="$d/tmp" OUT="$d/out" BENCH_TRAY="$2" BENCH_DBUS_DAEMON="$BUS_STUB" SERVER_STUB_LOG="$d/$1.log" \
-      bash -c 'source "$1"; JETTY_SERVER=$2; [ "$3" = 0 ] || private_bus_start; jetty_server_start; echo "started bus=${BENCH_BUS:-}"' \
+      bash -c 'source "$1"; WITTY_SERVER=$2; [ "$3" = 0 ] || private_bus_start; witty_server_start; echo "started bus=${BENCH_BUS:-}"' \
       _ "$HERE/scripts/bench-common.sh" "$SERVER_STUB" "$3" 2>&1)"; rc=$?
     pid="$(sed -n 's/^pid //p' "$d/$1.log" 2>/dev/null)"; [ -z "$pid" ] || STARTED+=("$pid")
     gone=1
@@ -249,7 +249,7 @@ t_missing_requirement_leaves_no_temp_dir() {
   local d="$TMP/mr" s rc out msg="" want
   mkdir -p "$d/repo" "$d/tmp" "$d/tools" "$d/bin"; inside "$d/repo"
   git -C "$d/repo" init -q -b main; cp -r "$HERE/scripts" "$d/repo/"; rm -rf "$d/repo/scripts/tests"
-  # A missing reference tool names bench-setup.sh; a missing Jetty binary names the build.
+  # A missing reference tool names bench-setup.sh; a missing Witty binary names the build.
   for s in "bench-idle-mem.sh|bench-setup.sh" "profile-windowed.sh cat|build_release_apps"; do
     want="${s#*|}"; s="${s%%|*}"
     # shellcheck disable=SC2086 # the entry is a script and its arguments
@@ -272,7 +272,7 @@ t_bench_slice_refuses_the_tray_before_preflight() {
     "$d/tools/vtebench/benchmarks/dense_cells" "$d/bin"
   inside "$d/repo"
   git -C "$d/repo" init -q -b main; cp -r "$HERE/scripts" "$d/repo/"; rm -rf "$d/repo/scripts/tests"
-  : >"$d/repo/target/release/jetty"; : >"$d/repo/target/release/jetty-server"
+  : >"$d/repo/target/release/witty"; : >"$d/repo/target/release/witty-server"
   : >"$d/tools/tools/bin/alacritty"; : >"$d/tools/tools/bin/hyperfine"; : >"$d/tools/spike-100mb.txt"
   : >"$d/tools/vtebench/target/release/vtebench"
   echo powersave >"$d/governor"

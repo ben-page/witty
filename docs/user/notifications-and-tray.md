@@ -1,8 +1,8 @@
 # The Overview, notifications and the tray
 
-The Overview lists every workspace and terminal in one place, with each terminal's status. Jetty also shows desktop
-notifications when a terminal needs you, and a tray icon with a count. A small helper process, `jetty-tray`, runs the
-tray icon and the notifications, so both keep working when no Jetty window is open.
+The Overview lists every workspace and terminal in one place, with each terminal's status. Witty also shows desktop
+notifications when a terminal needs you, and a tray icon with a count. A small helper process, `witty-tray`, runs the
+tray icon and the notifications, so both keep working when no Witty window is open.
 
 ## The Overview
 
@@ -22,7 +22,7 @@ without one.
   ([what to do](workspaces.md#after-a-crash-a-reboot-or-an-upgrade)).
 - **The toolbar** at the top holds the search box, **Group by** (Status or Workspace) and, in the workspace view,
   **Show**. The grouping and whether Quiet and Recently closed are folded are remembered for every window, also after
-  a restart (in `client-state.json` under `~/.local/state/jetty`). Show and the search last only while the window is
+  a restart (in `client-state.json` under `~/.local/state/witty`). Show and the search last only while the window is
   open, so a filter left on never hides a terminal that needs you the next time. In a narrow window the toolbar takes
   two or three rows, so every control stays in reach; only the window's width moves them.
 - **Search** (Ctrl+F, or click the box) matches a terminal's title, workspace, folder and branch, case ignored, and a
@@ -40,11 +40,11 @@ without one.
   and the branch. In a narrow list a row takes two lines: the title, then workspace · folder · branch. The
   [`[overview] rows`](settings.md#overview) setting can fix either.
 - **Group by Workspace** lists workspaces as sections, each a card, with each terminal's status at the right. A card's
-  header shows the workspace's name, its repository and branch (`jetty · main`), and its window, or "detached". The
+  header shows the workspace's name, its repository and branch (`witty · main`), and its window, or "detached". The
   repository is left out when the workspace is named after it. Terminals in several worktrees are grouped under a
   heading per worktree, and the header names only the repository; all in one worktree, they get no heading. Terminals
   of several repositories list the repositories' names. Two clones with one name show the folder that tells them apart
-  (`work/jetty · main` and `forks/jetty · main`), and so do two worktrees. **Show** narrows
+  (`work/witty · main` and `forks/witty · main`), and so do two worktrees. **Show** narrows
   the list to one status (All, Needs you, Failed, Done, Working, Gone quiet, New output).
 - **Clear all**, under the list, marks every Done, Failed and New output session seen, in every workspace. It shows
   only when there is one.
@@ -68,23 +68,23 @@ without one.
   workspace row's menu has Open, unless it is this window's, and End Workspace
   ([ending a workspace](workspaces.md#ending-a-workspace)).
 
-A window opened from the tray while no Jetty window is open shows only the Overview, filling the window (its toolbar
+A window opened from the tray while no Witty window is open shows only the Overview, filling the window (its toolbar
 has a **Close** button). Pick a detached workspace, or New Window, and it attaches in place. Closing the Overview
 closes that window.
 
-`jetty --overview` opens the same window from a terminal or a launcher. With no Jetty running, after a reboot say, it
-starts Jetty and shows Recently closed and any restored workspaces, without opening a shell you did not ask for.
-While that window is open Jetty keeps running; close it with nothing running and Jetty exits. The tray alone never
-keeps Jetty running.
+`witty --overview` opens the same window from a terminal or a launcher. With no Witty running, after a reboot say, it
+starts Witty and shows Recently closed and any restored workspaces, without opening a shell you did not ask for.
+While that window is open Witty keeps running; close it with nothing running and Witty exits. The tray alone never
+keeps Witty running.
 
 ## Settings
 
-In `~/.config/jetty/config.toml`; the defaults are shown.
+In `~/.config/witty/config.toml`; the defaults are shown.
 
 ```toml
 [notifications]
 enabled = true          # master switch
-when = "unfocused"      # "unfocused": only while no Jetty window has focus, or "always"
+when = "unfocused"      # "unfocused": only while no Witty window has focus, or "always"
 needs_you = true
 failed = true
 done = true
@@ -109,7 +109,7 @@ An unknown key or value is an error, like every other setting. Both tables follo
   you were away. It uses normal urgency, so Do Not Disturb still holds it back. Other notifications disappear after
   the time your desktop chooses and stay in its history. Some desktops ignore how long a notification asks to stay.
 - With `when = "unfocused"`, nothing shows while you are looking at the terminal.
-- Nothing is shown for terminals already waiting when Jetty or the helper starts.
+- Nothing is shown for terminals already waiting when Witty or the helper starts.
 - **Mute** (a terminal's Overview row menu) silences it and leaves it out of the tray count; its status still shows.
   **Watch** notifies on every change into a state other than idle, whatever the per-state switches say.
 - **Program notifications** are the ones a program raises itself. Try
@@ -154,9 +154,9 @@ notifications turned back on), the errors already in the file are announced. Not
 ## What to install
 
 Notifications need a notification service and the tray needs a StatusNotifierItem host. About three seconds after
-Jetty starts it checks, and tells you once if something is missing (and the Overview shows a standing line).
+Witty starts it checks, and tells you once if something is missing (and the Overview shows a standing line).
 
-The tray and notifications come from `jetty-tray`, which `scripts/install.sh` installs ([installing](install.md)).
+The tray and notifications come from `witty-tray`, which `scripts/install.sh` installs ([installing](install.md)).
 
 - **KDE Plasma**: both are built in.
 - **GNOME**: install the AppIndicator and KStatusNotifierItem Support extension for the tray icon. Without it,
@@ -165,7 +165,7 @@ The tray and notifications come from `jetty-tray`, which `scripts/install.sh` in
 
 ## Turning the helper off
 
-Set `JETTY_TRAY=0` in the environment that starts Jetty and the server never starts the helper: no tray icon and no
+Set `WITTY_TRAY=0` in the environment that starts Witty and the server never starts the helper: no tray icon and no
 desktop notifications, whatever the file says. Without a session bus, the helper says goodbye and is not restarted.
 
 With both `[notifications] enabled = false` and `[tray] enabled = false`, the helper says goodbye too. Turning either
@@ -176,9 +176,9 @@ opens.
 
 The server starts the helper again at once if it crashes or its connection to the session bus ends, and whenever a
 window opens while none is running; at most 3 times in 10 minutes. The helper's errors go to the server's log,
-`~/.local/state/jetty/server.log`.
+`~/.local/state/witty/server.log`.
 
 If the helper ends unexpectedly, the notifications it left on screen have no one to answer a click, so the next helper
 closes them when it starts. It knows them from a record each helper keeps in its own file under
-`$XDG_RUNTIME_DIR/jetty/tray-notifications.d/`; the record lasts for the login session only, so a notification of another
+`$XDG_RUNTIME_DIR/witty/tray-notifications.d/`; the record lasts for the login session only, so a notification of another
 program is not closed by mistake in a later session. Without a runtime folder the helper keeps no record and leaves such notifications.

@@ -212,7 +212,7 @@ pub fn check_stream(engine: &dyn EngineUnderTest, case: &Case) -> Result<(), Vio
             history = snap.history;
             // The snapshot shows the active screen, so a switch between the primary and the alternate screen shows
             // another history, not a grown one. A step that both pushes rows and switches escapes this check;
-            // jetty-vt's own seeded random test bounds the primary's history at every step.
+            // witty-vt's own seeded random test bounds the primary's history at every step.
             let now_alternate = on_alternate_screen(term.as_ref());
             let switched = alternate != now_alternate;
             alternate = now_alternate;

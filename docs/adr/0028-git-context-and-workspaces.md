@@ -60,7 +60,7 @@ on 2026-12-07.
   reached through a symlink or not, also for a folder already in the cache: resolving the reported path comes first, and
   when it hangs it refuses only that path and what lies under it. A folder costs no deadline only when its reported path
   is, or lies under, a path already refused, or lies on a mount already refused.
-- **The defensive wrapper (binding; each rule has a test in `jetty-context`).** A broken or slow `git` never affects
+- **The defensive wrapper (binding; each rule has a test in `witty-context`).** A broken or slow `git` never affects
   a terminal:
   - **Only `git rev-parse`.** Every call is `git --no-pager -c core.fsmonitor=false -c color.ui=false -C <cwd>
     rev-parse …`: nothing that runs hooks or fsmonitor, takes locks, reads the index or touches the network.
@@ -68,7 +68,7 @@ on 2026-12-07.
     environment is the server's minus every `GIT_*` variable, plus `GIT_TERMINAL_PROMPT=0`, `GIT_OPTIONAL_LOCKS=0`,
     `GIT_PAGER=cat` and `LC_ALL=C`. `HOME` and `XDG_CONFIG_HOME` are kept, so the user's git config applies.
   - **Lower priority.** The context thread sets its nice value to 10 when it starts
-    (`jetty_platform::lower_thread_priority`); on Linux the nice value is per thread and `git` inherits it (it is
+    (`witty_platform::lower_thread_priority`); on Linux the nice value is per thread and `git` inherits it (it is
     spawned on the provider's probe worker, which the context thread starts).
   - **Hard timeout.** After 2 s the child gets `SIGKILL`. Its reap waits up to 100 ms, then moves to a reaper thread (a
     child in `D` state on a dead mount does not die until the mount answers), so the context thread never waits on it
@@ -97,9 +97,9 @@ on 2026-12-07.
     same deadline (a hung `umount` stalls `/proc/self/mountinfo` too); a read that stalls costs one more deadline,
     once, and while it is stuck or cooling, or when it gives no whole table, a stuck call refuses only its path. When
     the call returns only its path cools down, not the mount. The prober and its guard live in
-    `jetty_platform::probe` (portable, no OS call of their own), so a window's file checks can use the same worker,
-    deadline and mount rules; `jetty-context` names its prober threads `jetty-ctx-probe` and re-exports `ProbeGuard`.
-    Both probers share one guard, built in `apps/server` over `jetty_platform::mount_table()`: one stuck list, one
+    `witty_platform::probe` (portable, no OS call of their own), so a window's file checks can use the same worker,
+    deadline and mount rules; `witty-context` names its prober threads `witty-ctx-probe` and re-exports `ProbeGuard`.
+    Both probers share one guard, built in `apps/server` over `witty_platform::mount_table()`: one stuck list, one
     cooling list and one cap, so a path or mount stuck in one prober is refused by the other, and a dead mount costs one
     deadline, not one per path or per prober. At most 16 calls may be stuck between the two; then both refuse every
     probe, which stops change detection and every resolve, so context pauses for every terminal until a call returns. In
@@ -122,8 +122,8 @@ on 2026-12-07.
     (exit 128 with fewer than four lines) is an answer, not a failure.
   - **`git` missing.** A spawn error `NotFound` or `PermissionDenied` turns spawning off for 60 s and logs one `info`
     line per server life. There is no context and no user notice.
-- **One context thread (D2).** The adapter crate `jetty-context` holds `GitProvider` and the context host: one thread,
-  `jetty-context`, behind the message-shaped ports in `jetty-core` (`ContextProvider`, `ContextService`,
+- **One context thread (D2).** The adapter crate `witty-context` holds `GitProvider` and the context host: one thread,
+  `witty-context`, behind the message-shaped ports in `witty-core` (`ContextProvider`, `ContextService`,
   `ContextSink`, `ContextSpawner`; ADR-0004). The router sends `locate`, `refresh` and `forget` over an unbounded
   channel and never waits; answers return as `RouterMsg::Context`. The host drains its queue before resolving and
   resolves each distinct folder once per drain. A provider panic is caught on the thread and the terminal gets no
@@ -194,7 +194,7 @@ on 2026-12-07.
 - **One protocol bump.** `PROTO_VERSION` 7 (6 is `CursorShape::Unset`, from the polish plan): `ClientMsg` `SetPrefs` 30, `SwitchWorkspace` 31, `RenameWorkspace` 32,
   `MoveTabToWorkspace` 33, `MoveTerminalToWorkspace` 34; `ServerMsg` `Workspaces` 11, `RepoOffer` 12;
   `WorkspaceView.terminals: Vec<TerminalView { id, context }>` and `WorkspaceView.repo`, all appended (ADR-0012).
-  Git-derived names are cut to the wire caps (`jetty_core::MAX_WORKSPACE_NAME`, pinned at compile time to be at most
+  Git-derived names are cut to the wire caps (`witty_core::MAX_WORKSPACE_NAME`, pinned at compile time to be at most
   `MAX_TITLE`); a repo id or worktree path over `MAX_ARG` gives no context rather than a cut path.
 
 ## Alternatives considered
@@ -261,7 +261,7 @@ on 2026-12-07.
 - **Expire cached folders after a time, or always rediscover (#92).** A time limit is still stale inside its window and
   starts `git` at each expiry; always rediscovering starts `git` on every refresh. Right instead if the walk's cost
   shows in profiles (deep folders on a slow filesystem).
-- **`resolve` returns the watched files with the fact (#93).** Right too, but it changes the `jetty-core` port and
+- **`resolve` returns the watched files with the fact (#93).** Right too, but it changes the `witty-core` port and
   every provider for no change in behaviour; `watch` now answers only for the fact the last `resolve` returned. Right
   instead if a second provider needs `watch` called out of order.
 - **The server reads the workspace settings from `config.toml`.** It costs a second watcher and lets the two sides
@@ -336,7 +336,7 @@ on 2026-12-07.
 
   in "Lower priority":
 
-  > (`jetty_platform::lower_thread_priority`); on Linux the nice value is per thread and `git` inherits it.
+  > (`witty_platform::lower_thread_priority`); on Linux the nice value is per thread and `git` inherits it.
 
   and in "One child at a time":
 
@@ -386,15 +386,15 @@ on 2026-12-07.
   (at most 2 s) per folder per back-off step, bounded by the folders terminals sit in.
 
 - 2026-12-15 (#656): in Decision, "Filesystem probes have a deadline", the prober and its guard moved from
-  `jetty-context` to `jetty_platform::probe`. Replaced:
+  `witty-context` to `witty_platform::probe`. Replaced:
 
   > Both probers share one guard, built in `apps/server` over
-  > `jetty_platform::mount_table()`:
+  > `witty_platform::mount_table()`:
 
   which now follows two added sentences: where the prober and its guard live, and the prober thread's name.
 
-  Why: the windows check files on hover, and a dead mount must not stall them either. `jetty-ui` cannot depend on
-  `jetty-context`; both depend on `jetty-platform`, which already owns the mount table. Nothing else changed: the
+  Why: the windows check files on hover, and a dead mount must not stall them either. `witty-ui` cannot depend on
+  `witty-context`; both depend on `witty-platform`, which already owns the mount table. Nothing else changed: the
   rules above are the moved code's.
 
 - 2026-12-16 (#651, #95, #96): in Decision, a lookup gets the shell's canonical folder beside the reported one, and an
@@ -447,5 +447,5 @@ on 2026-12-07.
 
   In "Offers and adoption", the two sentences on what the button names and on turning auto off are new. They replace no
   text: the button said "Move to *repo* workspace" for every move. Why: a workspace that has the repo may have another
-  name (`jetty-2`, or the user's own), and one with the repo's name may belong to a clone, so the button named a
+  name (`witty-2`, or the user's own), and one with the repo's name may belong to a clone, so the button named a
   workspace the terminal did not go to (#98).

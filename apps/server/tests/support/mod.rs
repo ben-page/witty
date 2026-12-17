@@ -1,4 +1,4 @@
-//! What the tests that start `jetty-server` share: the sandboxed command, and, for a start that goes through the
+//! What the tests that start `witty-server` share: the sandboxed command, and, for a start that goes through the
 //! keeper (no `--foreground`), the keeper binary it finds, the keeper's pid and the processes it starts; the upgrade
 //! tests' harness is [`upgrade`].
 //!
@@ -22,7 +22,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{Duration, SystemTime};
 
-use jetty_platform::{ProcessHandle, Signal};
+use witty_platform::{ProcessHandle, Signal};
 
 /// A private runtime directory `<tmp>/<name>`.
 pub fn runtime_dir(tmp: &Path, name: &str) -> PathBuf {
@@ -33,11 +33,11 @@ pub fn runtime_dir(tmp: &Path, name: &str) -> PathBuf {
     dir
 }
 
-/// `jetty-server` with its own runtime directory and the state, config and
+/// `witty-server` with its own runtime directory and the state, config and
 /// home directories under `tmp`, stdin and stdout closed. It starts no tray
 /// helper: one built beside it would join the user's own session bus.
 pub fn server_command(tmp: &Path, runtime: &Path) -> Command {
-    server_command_at(Path::new(env!("CARGO_BIN_EXE_jetty-server")), tmp, runtime)
+    server_command_at(Path::new(env!("CARGO_BIN_EXE_witty-server")), tmp, runtime)
 }
 
 /// [`server_command`] running the server executable at `exe`.
@@ -52,30 +52,30 @@ pub fn server_command_at(exe: &Path, tmp: &Path, runtime: &Path) -> Command {
         .env("XDG_CONFIG_HOME", tmp.join("config"))
         .env("HOME", tmp)
         .env("SHELL", "/bin/sh")
-        .env("JETTY_TRAY", "0")
-        .env_remove("JETTY_LOG")
+        .env("WITTY_TRAY", "0")
+        .env_remove("WITTY_LOG")
         .stdin(Stdio::null())
         .stdout(Stdio::null());
     cmd
 }
 
 /// The commands that build the keeper and the client, for failure messages.
-const BUILD_KEEPER: &str = "cargo build -p jetty-keeper-app";
-const BUILD_CLIENT: &str = "cargo build -p jetty-client-app";
+const BUILD_KEEPER: &str = "cargo build -p witty-keeper-app";
+const BUILD_CLIENT: &str = "cargo build -p witty-client-app";
 
-/// Fails unless `jetty-keeper` sits beside the server under test, where the server looks first; see [`require_built`].
+/// Fails unless `witty-keeper` sits beside the server under test, where the server looks first; see [`require_built`].
 pub fn require_keeper() {
-    require_built("jetty-keeper", BUILD_KEEPER);
+    require_built("witty-keeper", BUILD_KEEPER);
 }
 
-/// Fails unless `jetty`, the client, sits beside the server under test: a take-over refuses without it (the windows
+/// Fails unless `witty`, the client, sits beside the server under test: a take-over refuses without it (the windows
 /// relaunch as the client of the new build); see [`require_built`].
 #[allow(
     dead_code,
     reason = "not every test crate that shares this module runs a take-over"
 )]
 pub fn require_client() {
-    require_built("jetty", BUILD_CLIENT);
+    require_built("witty", BUILD_CLIENT);
 }
 
 /// Fails unless the executable `name` sits beside the server under test and, when cargo's dep-info for it
@@ -83,7 +83,7 @@ pub fn require_client() {
 /// `cargo test --workspace` (the gate) builds the keeper and the client fresh, because each has an integration test
 /// of its own (`apps/keeper/tests`, `apps/client/tests`) and cargo builds a package's binaries for those, but it
 /// writes no `.d` file there, only `cargo build` does, so without the file only the binary's presence is checked.
-/// `cargo test -p jetty-server-app` alone builds neither, so after a `cargo build` one can be stale, and the server
+/// `cargo test -p witty-server-app` alone builds neither, so after a `cargo build` one can be stale, and the server
 /// would then run an old keeper or one from `PATH`.
 ///
 /// Only `cargo build` rewrites a `.d` file, and only when its list changes, so the file can be older than a binary
@@ -91,7 +91,7 @@ pub fn require_client() {
 /// or one the binary no longer reads. An edit to such a source fails here though the binary is current, until the
 /// named command rewrites the file.
 fn require_built(name: &str, command: &str) {
-    let exe = Path::new(env!("CARGO_BIN_EXE_jetty-server")).with_file_name(name);
+    let exe = Path::new(env!("CARGO_BIN_EXE_witty-server")).with_file_name(name);
     let built = std::fs::metadata(&exe)
         .and_then(|m| m.modified())
         .unwrap_or_else(|_| panic!("no {}: run `{command}`", exe.display()));
@@ -131,7 +131,7 @@ fn newer_sources(dep_info: &str, built: SystemTime) -> Vec<PathBuf> {
 
 /// The keeper's log in the sandbox `tmp`, for failure messages.
 pub fn keeper_log(tmp: &Path) -> String {
-    let path = tmp.join("state").join("jetty").join("keeper.log");
+    let path = tmp.join("state").join("witty").join("keeper.log");
     format!(
         "keeper.log:\n{}",
         std::fs::read_to_string(path).unwrap_or_default()
@@ -140,7 +140,7 @@ pub fn keeper_log(tmp: &Path) -> String {
 
 /// The pid of the latest keeper that started in the sandbox `tmp`, from its log line `keeper started pid=<pid>`.
 pub fn keeper_pid(tmp: &Path) -> Option<u32> {
-    let log = std::fs::read_to_string(tmp.join("state").join("jetty").join("keeper.log")).ok()?;
+    let log = std::fs::read_to_string(tmp.join("state").join("witty").join("keeper.log")).ok()?;
     let line = log.lines().rev().find(|l| l.contains("keeper started"))?;
     let (_, pid) = line.split_once("pid=")?;
     pid.split(|c: char| !c.is_ascii_digit())
@@ -220,15 +220,15 @@ impl Drop for Stray {
     dead_code,
     reason = "not every test crate that shares this module asks the keeper"
 )]
-pub fn held(runtime: &Path) -> Vec<jetty_protocol::keeper::HeldTerminal> {
-    use jetty_platform::{
+pub fn held(runtime: &Path) -> Vec<witty_protocol::keeper::HeldTerminal> {
+    use witty_platform::{
         keeper_socket_in, recv_with_fds, send_with_fds, seq_connect_at, wait_readable,
     };
-    use jetty_protocol::keeper::{
+    use witty_protocol::keeper::{
         FromKeeper, KEEPER_MAX_PACKET, KEEPER_PROTO, Role, ToKeeper, decode, encode,
     };
     let stream =
-        seq_connect_at(&keeper_socket_in(&runtime.join("jetty"))).expect("connect to the keeper");
+        seq_connect_at(&keeper_socket_in(&runtime.join("witty"))).expect("connect to the keeper");
     let mut buf = vec![0u8; KEEPER_MAX_PACKET];
     let mut ask = |msg: &ToKeeper| -> FromKeeper {
         send_with_fds(&stream, &encode(msg).expect("encode"), &[]).expect("send");
@@ -271,7 +271,7 @@ mod tests {
     /// A dep-info file's text for a binary that read `sources`.
     fn dep_info(sources: &[&Path]) -> String {
         let listed: Vec<_> = sources.iter().map(|s| s.display().to_string()).collect();
-        format!("/target/debug/jetty: {}\n", listed.join(" "))
+        format!("/target/debug/witty: {}\n", listed.join(" "))
     }
 
     #[test]

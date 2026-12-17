@@ -2,7 +2,7 @@
 
 Read when: you find a bug, defer something, finish a plan, or need to know what's open.
 
-- **Track work as GitHub issues on `ben-page/jetty`, with the `gh` CLI; never as a TODO in markdown or code.** Why: a
+- **Track work as GitHub issues on `ben-page/witty`, with the `gh` CLI; never as a TODO in markdown or code.** Why: a
   note in a file is invisible to the next session and never closes. `gh issue create --title … --body … --label …`;
   list with `gh issue list`.
 - **Issues are public: write them for strangers.** No private paths beyond the repo, no employer content, no secrets

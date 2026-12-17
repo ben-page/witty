@@ -29,16 +29,16 @@ This supersedes ADR-0033's Consequence "On Wayland, DECKPAM works with Num Lock 
 - **Keypad `*` with no modifiers.** Ctrl+Keypad `*` and the like would reach programs as a bare `*`.
 
 ## Consequences
-- Code: the keypad's legacy and kitty forms (`crates/jetty-vt/src/input/keymap.rs`, `legacy.rs`); the taps' keysyms
-  (`crates/jetty-platform/src/keys/keysyms.rs`); `KeyRouter::send_text_keypad` (`crates/jetty-ui/src/input_router.rs`)
-  and `KeyTagger::tag_text` (`crates/jetty-ui/src/key_tags.rs`).
-- Tests: `keypad_keys` and `keypad_navigation_keys_act_as_cursor_keys` (`crates/jetty-vt/src/input/legacy.rs`);
-  `keypad_follows_deckpam` (`crates/jetty-vt/tests/input.rs`); `keypad_four_with_num_lock_is_kp4_with_the_num_lock_bit`,
+- Code: the keypad's legacy and kitty forms (`crates/witty-vt/src/input/keymap.rs`, `legacy.rs`); the taps' keysyms
+  (`crates/witty-platform/src/keys/keysyms.rs`); `KeyRouter::send_text_keypad` (`crates/witty-ui/src/input_router.rs`)
+  and `KeyTagger::tag_text` (`crates/witty-ui/src/key_tags.rs`).
+- Tests: `keypad_keys` and `keypad_navigation_keys_act_as_cursor_keys` (`crates/witty-vt/src/input/legacy.rs`);
+  `keypad_follows_deckpam` (`crates/witty-vt/tests/input.rs`); `keypad_four_with_num_lock_is_kp4_with_the_num_lock_bit`,
   `keypad_four_without_num_lock_is_kp_left` and `shift_keypad_four_with_num_lock_is_kp_left`
-  (`crates/jetty-platform/src/wayland/keys/tests.rs`);
+  (`crates/witty-platform/src/wayland/keys/tests.rs`);
   `keypad_multiply_tapped_with_alt_while_keypad_begin_repeats_goes_with_alt`,
   `keypad_multiply_types_as_a_keypad_key` and `a_keypad_repeat_carries_the_mods_of_its_frame`
-  (`crates/jetty-ui/src/app/keypad_tests.rs`).
+  (`crates/witty-ui/src/app/keypad_tests.rs`).
 - Shift with Num Lock off giving the digits back is xkb's `KEYPAD` type; no test here pins it.
 - The user guide states the keypad rules (`docs/user/keyboard.md`).
 
@@ -47,4 +47,4 @@ This supersedes ADR-0033's Consequence "On Wayland, DECKPAM works with Num Lock 
 - 2026-12-16 (#361): the keypad keysyms moved to a module both key taps share. Why: X11 gained a key tap that names
   keys by the same keysyms. Replaced, in Consequences (code):
   > the tap's keysyms
-  >   (`crates/jetty-platform/src/wayland/keys.rs`);
+  >   (`crates/witty-platform/src/wayland/keys.rs`);

@@ -300,7 +300,7 @@ fn crashed_with_a_terminal() -> (Table<FakeHeld>, ServerId, Program) {
     let held = FakeHeld::from_fds(master, pidfd);
     assert!(
         table
-            .register(server, jetty_protocol::TerminalId(1), 100, held)
+            .register(server, witty_protocol::TerminalId(1), 100, held)
             .is_ok()
     );
     (table, server, program)

@@ -2,7 +2,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use jetty_vt::{Color, CursorShape, KittyFlags, ModifyOtherKeys};
+use witty_vt::{Color, CursorShape, KittyFlags, ModifyOtherKeys};
 use serde::Deserialize;
 use toml::Value;
 

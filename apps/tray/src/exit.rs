@@ -3,7 +3,7 @@
 use std::process::ExitCode;
 use std::time::Duration;
 
-use jetty_tray::{Ended, ReadEnd};
+use witty_tray::{Ended, ReadEnd};
 
 /// How long the helper's exit may take once the loop has ended: closing the notifications on screen and sending
 /// the last messages to the server share it.

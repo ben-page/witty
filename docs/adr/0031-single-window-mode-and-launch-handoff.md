@@ -8,9 +8,9 @@
 The owner wants one window that switches between workspaces and never opens a second window. Spec §7.7 has two
 window modes: one workspace per window (`window`) and the workspace switcher (`switcher`). In switcher mode many paths
 still open a window: New Window, opening a detached workspace, Move Tab to New Window, a tab dropped outside the
-window, `new_terminal = "window"`, the tray's opens, the server's `OpenWindow` deliveries, and running `jetty` again.
+window, `new_terminal = "window"`, the tray's opens, the server's `OpenWindow` deliveries, and running `witty` again.
 
-Each window is its own client process (ADR-0014), so running `jetty` always starts a new process. To show nothing, the
+Each window is its own client process (ADR-0014), so running `witty` always starts a new process. To show nothing, the
 new process must learn, before it opens a window, that a window already exists, and hand its request over. This
 refines ADR-0014's launch: one process per window still holds, but a launch may end without a window. The wire is
 append-only and versioned (ADR-0012, ADR-0029).
@@ -30,13 +30,13 @@ append-only and versioned (ADR-0012, ADR-0029).
 - **Only a window in single window mode is switched, by its own word.** The window used most recently decides, whatever
   another window's mode is (`Connections::single_window_target`). One that has not sent its `ClientPrefs` yet takes a
   launch's handoff, since the launch read `single` from the settings, but not the tray's open. A window that attached
-  by a handoff counts as in single window mode until it says otherwise, so a double click on Jetty's icon opens one
+  by a handoff counts as in single window mode until it says otherwise, so a double click on Witty's icon opens one
   window.
 - **"The window used most recently" is `Router::last_focused_window()`**: the window, with or without a workspace, that
   last reported `WindowFocused { focused: true }`. No new message and no per-frame traffic.
 - **The launch handoff.** A client in single window mode reads the mode from its own `config.toml` before it shows
   anything, and attaches with `AttachTo::Handoff { request, activation_token }` (protocol 17). `HandoffRequest` is
-  `Raise` (a plain `jetty`), `NewWorkspace` (`jetty --new-workspace`) or `Workspace(id)` (`jetty --attach-workspace`).
+  `Raise` (a plain `witty`), `NewWorkspace` (`witty --new-workspace`) or `Workspace(id)` (`witty --attach-workspace`).
   - When `last_focused_window()` may be switched (the rule above), the server carries out the request there, raises it
     with the launch's activation token, and answers `ServerMsg::HandedOff`; the connection closes and the process exits
     with no window.
@@ -53,7 +53,7 @@ append-only and versioned (ADR-0012, ADR-0029).
   for. The server relaunches the waiting launch with the flags of its request and `--relaunched`, and a relaunched
   window never hands off (ADR-0055). Handing off again would need a relaunch flag every later client must parse, for
   a launch made within the few seconds an upgrade takes; the owner accepted the second window instead.
-- **`jetty --overview` and the tray's attach are exempt:** they open as in the other modes.
+- **`witty --overview` and the tray's attach are exempt:** they open as in the other modes.
 - **Windows already open stay open** when the mode is turned on live; nothing closes them. New opens go to the window
   used most recently once it says it is in this mode.
 
@@ -64,7 +64,7 @@ append-only and versioned (ADR-0012, ADR-0029).
   says it.
 
 ## Consequences
-- Launching `jetty` in single window mode costs one extra round trip before any window appears (bounded by
+- Launching `witty` in single window mode costs one extra round trip before any window appears (bounded by
   `HANDOFF_WAIT`), and a process start that shows nothing.
 - Any new path that would open a window must go through `Router::open_window` (server) or check single window mode
   (client), or the mode leaks a second window. The one accepted exception is a launch handed off during an upgrade.

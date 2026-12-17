@@ -1,15 +1,15 @@
-//! The engine trait, jetty-vt's adapter, and a common, engine-neutral snapshot of a terminal: every line of
+//! The engine trait, witty-vt's adapter, and a common, engine-neutral snapshot of a terminal: every line of
 //! scrollback and screen, every cell's text, colors and attributes, plus the cursor. Other engines (the reference
 //! engines of `tools/vt-reference`) implement [`Engine`] outside this crate.
 
-mod jetty;
+mod witty;
 
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
 
 use crate::spec::{PositionExpect, Query, QueryResult, SpecStep, ViewportScroll};
 
-pub use jetty::{JettyVt, JettyVtUnderTest};
+pub use witty::{WittyVt, WittyVtUnderTest};
 
 /// A color as an engine reports it.
 #[derive(Clone, Debug, PartialEq, Eq)]

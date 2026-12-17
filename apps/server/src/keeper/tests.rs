@@ -6,8 +6,8 @@ use std::path::PathBuf;
 use std::thread;
 
 use crossbeam_channel::unbounded;
-use jetty_platform::{SeqListener, recv_with_fds, send_with_fds, seq_listen_at, wait_readable};
-use jetty_protocol::keeper::{FromKeeper, KEEPER_MAX_PACKET, KEEPER_PROTO, Role, decode, encode};
+use witty_platform::{SeqListener, recv_with_fds, send_with_fds, seq_listen_at, wait_readable};
+use witty_protocol::keeper::{FromKeeper, KEEPER_MAX_PACKET, KEEPER_PROTO, Role, decode, encode};
 
 use super::*;
 
@@ -21,8 +21,8 @@ fn t(n: u64) -> TerminalId {
     TerminalId::from(n)
 }
 
-fn wire(n: u64) -> jetty_protocol::TerminalId {
-    jetty_protocol::TerminalId(n)
+fn wire(n: u64) -> witty_protocol::TerminalId {
+    witty_protocol::TerminalId(n)
 }
 
 /// The keeper's end of the connection.
@@ -179,16 +179,16 @@ fn a_handoff_request_is_handed_on_with_its_channel() {
     let (_link, fake, _lost, _dir) = linked_at(KEEPER_PROTO, move |client, channel| {
         let _ = got_tx.send((client, channel));
     });
-    let (ours, theirs) = jetty_platform::seq_pair().expect("pair");
+    let (ours, theirs) = witty_platform::seq_pair().expect("pair");
     let ours = OwnedFd::from(ours);
     fake.send(
         &FromKeeper::HandoffRequested {
-            client: b"/opt/new/jetty".to_vec(),
+            client: b"/opt/new/witty".to_vec(),
         },
         &[ours.as_fd()],
     );
     let (client, channel) = got.recv_timeout(LIVENESS).expect("handed on");
-    assert_eq!(client, b"/opt/new/jetty");
+    assert_eq!(client, b"/opt/new/witty");
     let channel = SeqStream::from(channel);
     send_with_fds(&theirs, b"hi", &[]).expect("send");
     let mut buf = [0u8; 8];

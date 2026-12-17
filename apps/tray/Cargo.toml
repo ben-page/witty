@@ -1,5 +1,5 @@
 [package]
-name = "jetty-tray-app"
+name = "witty-tray-app"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -7,25 +7,25 @@ rust-version.workspace = true
 publish.workspace = true
 
 [[bin]]
-name = "jetty-tray"
+name = "witty-tray"
 path = "src/main.rs"
-doc = false   # the library `jetty-tray` has the same doc name; its docs are the ones kept
+doc = false   # the library `witty-tray` has the same doc name; its docs are the ones kept
 
 [dependencies]
-jetty-tray.workspace = true
-jetty-dbus.workspace = true
-jetty-config.workspace = true
-jetty-platform.workspace = true
-jetty-protocol.workspace = true
+witty-tray.workspace = true
+witty-dbus.workspace = true
+witty-config.workspace = true
+witty-platform.workspace = true
+witty-protocol.workspace = true
 anyhow.workspace = true
 crossbeam-channel.workspace = true
 png.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true
 
-# X11 clicks make their own token (`click_token`) only where X11 exists, as jetty-ui's sessions.
+# X11 clicks make their own token (`click_token`) only where X11 exists, as witty-ui's sessions.
 [target.'cfg(all(unix, not(target_os = "macos")))'.dependencies]
-jetty-platform = { workspace = true, features = ["x11"] }
+witty-platform = { workspace = true, features = ["x11"] }
 
 [dev-dependencies]
 tempfile.workspace = true

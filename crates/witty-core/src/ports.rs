@@ -1,0 +1,387 @@
+//! Ports implemented by adapter crates.
+
+use std::collections::HashMap;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+
+use crate::agent::{AdapterId, AgentEvent, ForegroundProcess};
+use crate::client_state::ClientState;
+use crate::context::{ContextAnswer, ContextFact, ContextFolder, ContextKey};
+use crate::ids::TerminalId;
+use crate::saved::SavedLayout;
+use crate::session::SessionRecord;
+
+#[cfg(any(test, feature = "conformance"))]
+pub mod store_conformance;
+
+/// The cause of a failed store operation, kept apart from the rest of the error so
+/// [`std::error::Error::source`] reaches it. Core stays pure, so it names no `std::io`
+/// or `PathBuf` type: the adapter boxes its own cause, and passes the path as text.
+pub type StoreCause = Box<dyn std::error::Error + Send + Sync>;
+
+/// Errors from the store ports ([`SessionStore`], [`ClientStateStore`], [`ConsentStore`], [`LayoutStore`]).
+#[derive(Debug, thiserror::Error)]
+pub enum StoreError {
+    /// The underlying storage failed. The one-line message is `<action> <path>: <cause>`.
+    #[error("{action} {path}: {source}")]
+    Io {
+        /// What was being done, such as `"read"`, `"write"`, `"create"` or `"encode"`.
+        action: &'static str,
+        /// The file or folder involved, for display. A name that is not UTF-8 is shown lossily.
+        path: String,
+        /// The failure itself.
+        #[source]
+        source: StoreCause,
+    },
+    /// Stored data could not be understood.
+    #[error("corrupt store: {0}")]
+    Corrupt(String),
+    /// The stored file was written by a newer version than this build supports. It is left
+    /// untouched.
+    #[error("{path} is store version {found}; this build supports up to version {supported}")]
+    Newer {
+        /// The file, for display. A name that is not UTF-8 is shown lossily.
+        path: String,
+        /// The version number the file carries. A number too large for `u64` is shown as `u64::MAX`.
+        found: u64,
+        /// The newest version this build reads and writes.
+        supported: u32,
+    },
+}
+
+/// Tells a caller whether a failed save is worth a `warn`: a store keeps refusing to save over a newer
+/// file ([`StoreError::Newer`]) on every save, so only the first such refusal is. One per store instance.
+#[derive(Debug, Default)]
+pub struct NewerOnce(AtomicBool);
+
+impl NewerOnce {
+    /// A tracker that has seen no refusal.
+    #[must_use]
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// True when `e` deserves a `warn`: any error but [`StoreError::Newer`], and the first `Newer`.
+    /// Later `Newer` refusals are false; log them at `debug`.
+    pub fn is_first(&self, e: &StoreError) -> bool {
+        !matches!(e, StoreError::Newer { .. }) || !self.0.swap(true, Ordering::Relaxed)
+    }
+}
+
+/// Persistence of Recently closed session records.
+///
+/// Contract, for every implementation:
+/// - **Thread.** The server calls `load` once, on the thread that starts it, and `save` on the
+///   `witty-persist` writer thread, which owns the store. The store is moved there, so it is [`Send`].
+/// - **Blocking.** Either call may block on storage. Neither may be called where blocking is unwelcome.
+/// - **`save`** replaces the whole content. A reader sees the old content or the new, never a mix.
+/// - **`load`** returns what was stored, or nothing when nothing was. It may clean up: remove leftover
+///   temp files of crashed saves, or move an unreadable file aside and report [`StoreError::Corrupt`]; the
+///   next `load` is then empty.
+/// - **A newer file** (written by a later version) is reported as [`StoreError::Newer`] by `load`, refused
+///   by `save`, and never changed or moved aside.
+pub trait SessionStore: Send {
+    /// Loads the records, newest first.
+    ///
+    /// # Errors
+    /// Returns [`StoreError`] if the store cannot be read, is corrupt, or is newer than this build.
+    fn load(&self) -> Result<Vec<SessionRecord>, StoreError>;
+
+    /// Replaces the stored records with `items` (newest first).
+    ///
+    /// # Errors
+    /// Returns [`StoreError`] if the store cannot be written, or holds a newer file.
+    fn save(&self, items: &[SessionRecord]) -> Result<(), StoreError>;
+}
+
+/// Persistence of the saved workspace layouts (ADR-0034). A missing store loads empty.
+///
+/// Contract, for every implementation:
+/// - **Thread.** The server calls `load` once, on the thread that starts it, and `save` on the
+///   `witty-persist` writer thread, which owns the store. The store is moved there, so it is [`Send`].
+/// - **Blocking.** Either call may block on storage. Neither may be called where blocking is unwelcome.
+/// - **`save`** replaces the whole content. A reader sees the old content or the new, never a mix, and a failed
+///   save leaves the old content whole.
+/// - **`load`** returns what was stored, or an empty [`SavedLayout`] when nothing was. It may clean up: remove
+///   leftover temp files of crashed saves, or move an unreadable file aside and report [`StoreError::Corrupt`];
+///   the next `load` is then empty.
+/// - **A newer file** is never changed by a build that cannot read it, nor moved aside. `load` gives the latest
+///   layouts this build reads, or an empty [`SavedLayout`], and `save` writes beside the newer file.
+///   [`StoreError::Newer`] is for a store that cannot keep them apart, and either call may return it.
+/// - **An unread file.** What `load` found but could not read (its permissions, a failing disk) is left as it is by
+///   `load`, and kept, set aside, by the next `save`: never removed or written over.
+/// - **Order.** `load` comes before the first `save`: a save may remove older files that `load` read.
+pub trait LayoutStore: Send {
+    /// Loads the saved layouts, or an empty [`SavedLayout`] when nothing is stored.
+    ///
+    /// # Errors
+    /// Returns [`StoreError`] if the store cannot be read, or is corrupt with nothing else to load.
+    fn load(&self) -> Result<SavedLayout, StoreError>;
+
+    /// Replaces the stored layouts with `layout`.
+    ///
+    /// # Errors
+    /// Returns [`StoreError`] if the store cannot be written, or only over a newer file.
+    fn save(&self, layout: &SavedLayout) -> Result<(), StoreError>;
+}
+
+/// Why [`LayoutCodec::decode`] gave no layout.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum LayoutDecodeError {
+    /// The bytes are a layout of a newer version than this build reads (an upgrade from a newer build, or a
+    /// downgrade). Nothing in them was read.
+    #[error("the layout is version {found}; this build reads up to version {supported}")]
+    Newer {
+        /// The version the bytes carry. A number too large for `u64` is shown as `u64::MAX`.
+        found: u64,
+        /// The newest version this build reads.
+        supported: u32,
+    },
+    /// The bytes are not a layout.
+    #[error("the layout cannot be read: {0}")]
+    Corrupt(String),
+}
+
+/// The saved layouts as bytes, in the stored format and its versions (ADR-0034), so they can travel without a file:
+/// an upgrade sends the older server's layouts to the newer one in them (ADR-0037).
+///
+/// Contract, for every implementation:
+/// - **Thread.** Shared as `Arc<dyn LayoutCodec>`, so it is [`Send`] and [`Sync`]; any thread may call either method.
+/// - **Blocking.** Neither touches storage; both are pure transformations of their input.
+/// - **Round trip.** `decode(&encode(layout))` gives `layout` back, up to what [`LayoutStore::load`] would drop of a
+///   saved one.
+/// - **Versions.** `decode` reads the bytes of this build's version and of every older one (migrated); bytes of a
+///   newer version are [`LayoutDecodeError::Newer`], anything else that is not a layout
+///   [`LayoutDecodeError::Corrupt`].
+pub trait LayoutCodec: Send + Sync {
+    /// `layout` as bytes of this build's version.
+    fn encode(&self, layout: &SavedLayout) -> Vec<u8>;
+
+    /// The layout in `bytes`.
+    ///
+    /// # Errors
+    /// [`LayoutDecodeError::Newer`] for a newer version, [`LayoutDecodeError::Corrupt`] for bytes that are not a
+    /// layout.
+    fn decode(&self, bytes: &[u8]) -> Result<SavedLayout, LayoutDecodeError>;
+}
+
+/// Persistence of [`ClientState`]. A missing store loads as the default.
+///
+/// Contract, for every implementation:
+/// - **Thread.** Shared as `Arc<dyn ClientStateStore>`, so it is [`Send`] and [`Sync`]. The client loads once on
+///   its main thread before the window opens; the UI saves on a short-lived thread it spawns for each save, so
+///   saves can overlap.
+/// - **Blocking.** Either call may block on storage.
+/// - **`save`** replaces the whole content. A reader sees the old content or the new, never a mix, and
+///   overlapping saves leave one whole file.
+/// - **`load`** may clean up: remove leftover temp files of crashed saves, or move an unreadable file aside and
+///   report [`StoreError::Corrupt`]; the next `load` is then the default.
+/// - **A newer file** is reported as [`StoreError::Newer`] by `load`, refused by `save`, and never changed or
+///   moved aside.
+pub trait ClientStateStore: Send + Sync {
+    /// Loads the state, or the default when nothing is stored.
+    ///
+    /// # Errors
+    /// Returns [`StoreError`] if the store cannot be read, is corrupt, or is newer than this build.
+    fn load(&self) -> Result<ClientState, StoreError>;
+
+    /// Replaces the stored state.
+    ///
+    /// # Errors
+    /// Returns [`StoreError`] if the store cannot be written, or holds a newer file.
+    fn save(&self, state: &ClientState) -> Result<(), StoreError>;
+}
+
+/// A provider's "unknown": it could not tell, and can be asked again after `after`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ContextRetry {
+    /// The time left until the provider would try again; the host asks no sooner.
+    pub after: std::time::Duration,
+}
+
+/// Finds context facts about a folder (git today). Implemented by adapter crates.
+pub trait ContextProvider: Send {
+    /// Stable id of the provider, such as `"git"`.
+    fn id(&self) -> &'static str;
+
+    /// The context of `folder`, whose paths are absolute. There are three outcomes:
+    ///
+    /// - `Ok(Some(fact))`: the folder has this context.
+    /// - `Ok(None)`: the provider looked and the folder has none (not a repository, gone, not absolute).
+    /// - `Err(retry)`: the provider could not tell (its tool failed, timed out or is backing off). The host asks
+    ///   again after `retry.after`; [`ContextService::locate`] says what a terminal is sent meanwhile.
+    ///
+    /// Called only on the context host's thread. It never panics on any input. A provider blocks only within
+    /// bounds: its child process has a timeout, and its spawn and every filesystem call it makes have a deadline,
+    /// after which the answer is `Err(retry)`. A call that has not returned keeps its path refused until it does
+    /// and for a cool-down after, and with too many stuck the provider refuses every folder. A killed child that
+    /// does not exit within a short wait is reaped on a thread of its own.
+    ///
+    /// # Errors
+    /// Returns [`ContextRetry`] when the answer is unknown.
+    fn resolve(&mut self, folder: &ContextFolder) -> Result<Option<ContextFact>, ContextRetry>;
+
+    /// Absolute files whose modification time changing means `fact` may be stale. Each lies in a canonical folder
+    /// (every symlink on the way to it resolved): the host's check of a file that does not answer refuses every file
+    /// on its mount, found by comparing paths, so a path through a symlinked folder would refuse the wrong mount.
+    ///
+    /// `watch` is asked right after `resolve` returned `fact`; a provider may answer only for the fact its last
+    /// `resolve` returned.
+    fn watch(&self, fact: &ContextFact) -> Vec<String>;
+}
+
+/// Receives resolved contexts.
+///
+/// Called on the context host's thread; it must not block. An answer can arrive for a terminal already
+/// passed to [`ContextService::forget`]; the implementation must drop it. One can also arrive for a folder the
+/// terminal has left since: the answer names its folder.
+pub trait ContextSink: Send + Sync {
+    /// Takes one answer: the context now known for `answer.key`, and the folder it is for.
+    fn context(&self, answer: ContextAnswer);
+}
+
+/// Resolves contexts off the caller's thread. Every method returns at once and answers arrive through the
+/// [`ContextSink`].
+pub trait ContextService: Send {
+    /// Looks up the context of `folder`, whose paths are absolute, for `key`.
+    ///
+    /// A probe gets one answer, the empty context if its lookup is unknown.
+    ///
+    /// For a terminal, a first request, or one whose folder (either path) is not the one last asked for, owes an
+    /// answer for that folder. It is sent even if it equals the last answer, so a move to a folder with an equal
+    /// context is answered, and so is a move away and back. A later request replaces an earlier one: of several
+    /// folders asked for in a row, only the last is sure of an answer. Once it is answered, a repeated request is like
+    /// a [`refresh`](Self::refresh): only a changed context is sent.
+    ///
+    /// While a terminal's lookup is unknown:
+    ///
+    /// - never answered: nothing is sent, and the answer stays owed until the lookup is known;
+    /// - last answered for the same place (equal logical paths, and canonical paths that are equal or not both known):
+    ///   that context stands, and an owed answer carries it;
+    /// - last answered for another place: the empty context is sent, once.
+    fn locate(&self, key: ContextKey, folder: ContextFolder);
+
+    /// Looks the terminal's last located folder up again, as its context may have changed. An equal context is
+    /// not sent again, unless an answer is still owed.
+    fn refresh(&self, terminal: TerminalId);
+
+    /// Drops everything held for a closed terminal: no later answer is computed for it.
+    ///
+    /// This is not a barrier. A resolve already running, or an answer already handed to the
+    /// [`ContextSink`], may still be delivered after `forget` returns, so the sink's owner must drop an
+    /// answer for a terminal it no longer knows.
+    fn forget(&self, terminal: TerminalId);
+}
+
+/// Starts a [`ContextService`] that answers through `sink`. The composition root builds one.
+pub trait ContextSpawner: Send {
+    /// Starts the service.
+    fn start(self: Box<Self>, sink: Arc<dyn ContextSink>) -> Box<dyn ContextService>;
+}
+
+/// Receives the agent host's events.
+///
+/// Called on the agent host's thread; it must not block.
+pub trait AgentSink: Send + Sync {
+    /// Takes one event.
+    fn event(&self, ev: AgentEvent);
+}
+
+/// Looks up the processes of a terminal, for the agent host: its foreground's, and its shell's children. Called on the
+/// host's thread only.
+pub trait ProcessLookup: Send {
+    /// The identity of process `pid` (no environment), or `None` if it is gone.
+    fn foreground(&self, pid: u32) -> Option<ForegroundProcess>;
+    /// The processes of every process group, by the group's id; a bounded number of each. One look at all the system's
+    /// processes, which takes milliseconds, so ask once for many groups. Default: none.
+    fn groups(&self) -> HashMap<u32, Vec<u32>> {
+        HashMap::new()
+    }
+    /// The child processes of process `pid`, a bounded number of them; empty once it is gone. Asked on every tick for
+    /// every terminal whose shell is in front, so it must be cheap. Default: none.
+    fn children(&self, pid: u32) -> Vec<u32> {
+        let _ = pid;
+        Vec::new()
+    }
+    /// Environment variable `name` of process `pid`, if set. Default: none.
+    fn env_var(&self, pid: u32, name: &str) -> Option<String> {
+        let _ = (pid, name);
+        None
+    }
+}
+
+/// The user's stored answer about adding an agent's global integration.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ConsentState {
+    /// The user let Witty add the integration.
+    Added,
+    /// The user asked never to be offered it.
+    Never,
+}
+
+/// Persistence of agent integration consent. A missing store loads empty.
+///
+/// Contract, for every implementation:
+/// - **Thread.** The agent host owns the store, so it is [`Send`]. `load` runs when the host is built, and `save`
+///   on the agent host's thread whenever an answer changes.
+/// - **Blocking.** Either call may block on storage.
+/// - **`save`** replaces the whole content. A reader sees the old content or the new, never a mix.
+/// - **`load`** may clean up: remove leftover temp files of crashed saves, or move an unreadable file aside and
+///   report [`StoreError::Corrupt`]; the next `load` is then empty.
+/// - **A newer file** is reported as [`StoreError::Newer`] by `load`, refused by `save`, and never changed or
+///   moved aside.
+pub trait ConsentStore: Send {
+    /// Loads the stored answers.
+    ///
+    /// # Errors
+    /// Returns [`StoreError`] if the store cannot be read, is corrupt, or is newer than this build.
+    fn load(&self) -> Result<Vec<(AdapterId, ConsentState)>, StoreError>;
+
+    /// Replaces the stored answers with `items`.
+    ///
+    /// # Errors
+    /// Returns [`StoreError`] if the store cannot be written, or holds a newer file.
+    fn save(&self, items: &[(AdapterId, ConsentState)]) -> Result<(), StoreError>;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The stores move to the threads that write them: a boxed store is `Send` because its trait is.
+    fn newer() -> StoreError {
+        StoreError::Newer {
+            path: "f".into(),
+            found: 9,
+            supported: 1,
+        }
+    }
+
+    #[test]
+    fn only_the_first_newer_refusal_is_first() {
+        let once = NewerOnce::new();
+        assert!(once.is_first(&newer()));
+        assert!(!once.is_first(&newer()));
+        assert!(!once.is_first(&newer()));
+    }
+
+    #[test]
+    fn other_errors_are_always_first() {
+        let once = NewerOnce::new();
+        assert!(once.is_first(&StoreError::Corrupt("x".into())));
+        assert!(once.is_first(&StoreError::Corrupt("x".into())));
+        assert!(
+            once.is_first(&newer()),
+            "an earlier other error does not use up the Newer"
+        );
+    }
+
+    #[test]
+    fn the_store_traits_are_send() {
+        fn send<T: Send + ?Sized>() {}
+        fn send_sync<T: Send + Sync + ?Sized>() {}
+        send::<dyn SessionStore>();
+        send::<dyn ConsentStore>();
+        send_sync::<dyn ClientStateStore>();
+    }
+}

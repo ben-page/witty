@@ -6,7 +6,7 @@
 
 ## Context
 
-Jetty's chrome (menu bar, tab bar, tabs, buttons, fields, dialogs, the activity panel, the Overview) takes its colours
+Witty's chrome (menu bar, tab bar, tabs, buttons, fields, dialogs, the activity panel, the Overview) takes its colours
 from the terminal's colour scheme. They used to be the background mixed a fixed fraction toward the foreground in sRGB.
 Equal sRGB fractions are not equal perceived steps: the same 8 % is a large step on a light scheme and almost nothing
 on a dark one, and a hue changes it again, so controls barely separated from their bars on dark schemes. Only text was
@@ -15,7 +15,7 @@ colours that look equally strong on dark and light schemes and across hues (prod
 
 ## Decision
 
-- **Every chrome fill and edge is a role** in `ChromeColors` (`crates/jetty-ui/src/chrome/colors.rs`), computed once
+- **Every chrome fill and edge is a role** in `ChromeColors` (`crates/witty-ui/src/chrome/colors.rs`), computed once
   per scheme change by the role engine over OKLab (`chrome/oklab.rs`, Björn Ottosson's published matrices; no
   dependency). The engine is `chrome/roles.rs`, with the steps in `roles/table.rs`, the gaps in `settle.rs`, the room
   for text in `headroom.rs` and the accent in `accent.rs`; the WCAG helpers are `chrome/contrast.rs`, which imports

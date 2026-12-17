@@ -266,21 +266,21 @@ A new build keeps reading what an older build writes; each item changes only by 
   `--overview`, `--new-workspace` with `--cwd-from <terminal>`, `--profile <name>` and `--name <name>`, or no target
   flag at all (a plain attach); every later client keeps parsing each; then `--relaunched` and,
   with text to carry, `--clipboard-fd N`; the activation token in `XDG_ACTIVATION_TOKEN` and `DESKTOP_STARTUP_ID`.
-- **The carried text:** a memfd named `jetty-text`, inherited across `exec`, holding format v1: one version byte (1),
+- **The carried text:** a memfd named `witty-text`, inherited across `exec`, holding format v1: one version byte (1),
   then the clipboard and the primary selection, each a little-endian `u32` length (0: none) and UTF-8 bytes, each at
   most 1 MiB, else not carried. A reader refuses any other name or version and reads nothing.
 - **The keeper protocol's retired `End`:** `ToKeeper::End { server, terminal }` keeps its variant index and fields,
   and `KEEPER_PROTO` stays. No build sends it (#515) and a keeper ignores it; the slot stays because a running older
   keeper reads by index, and removing the variant would make it read the next one, `TakeOverResult`, as `End`.
 - **The exit code of a server that handed itself over:** 4 (`SERVER_HANDED_OVER`,
-  `crates/jetty-protocol/src/keeper.rs`), which the keeper, possibly another build's, reads. 0 says the server stopped,
+  `crates/witty-protocol/src/keeper.rs`), which the keeper, possibly another build's, reads. 0 says the server stopped,
   and the keeper lets go of what it still owns, and, if an upgrade in progress then fails, of what that had moved from
   it; 4 says it handed over, and the keeper keeps what an upgrade that then failed gave back to it, and a server is
   started for that. A keeper from before the code takes 4 as a crash, which comes to the same. A server from before it
   exits 0 once it handed over, which reads as a stop: when an upgrade from such a server, under a newer keeper, fails
   after `Ready`, the programs it handed over are ended, whether it exits before the failure or after it. Accepted: no
   code serves older builds' servers.
-- **The starter, `jetty-server --take-over`**, run from a newer window: exactly one line on stdout, and exit 0 (the
+- **The starter, `witty-server --take-over`**, run from a newer window: exactly one line on stdout, and exit 0 (the
   new server took over; the keeper's line, such as "The new build took over 2 terminals."), 75 (`TAKE_OVER_BUSY`,
   `EX_TEMPFAIL`: "an upgrade is already in progress"; ask again after it), 1 (it did not happen, the line says why;
   a server may still run, the old one or a plain new one, so the window connects without starting one; with no state
@@ -299,29 +299,29 @@ A new build keeps reading what an older build writes; each item changes only by 
   process per window (ADR-0014).
 
 ## Consequences
-- Code: the takeover protocol (`crates/jetty-protocol/src/handoff.rs`) and the keeper's upgrade messages
-  (`crates/jetty-protocol/src/keeper.rs`); the keeper's pairing and `end_takeover`
+- Code: the takeover protocol (`crates/witty-protocol/src/handoff.rs`) and the keeper's upgrade messages
+  (`crates/witty-protocol/src/keeper.rs`); the keeper's pairing and `end_takeover`
   (`apps/keeper/src/table.rs`, `apps/keeper/src/keeper/upgrade.rs`); both servers' sides
-  (`crates/jetty-server/src/router/takeover.rs` and its `old`, `peer`, `new` and `incoming` modules); the starter and
+  (`crates/witty-server/src/router/takeover.rs` and its `old`, `peer`, `new` and `incoming` modules); the starter and
   the new server's start (`apps/server/src/daemon.rs`, `apps/server/src/daemon/keeper.rs`,
-  `apps/server/src/upgrade.rs`); the relaunch flags and memfd (`crates/jetty-platform/src/launch.rs`,
-  `crates/jetty-platform/src/unix/memfd.rs`); the windows' sides (`crates/jetty-ui/src/app/upgrade.rs` and its
+  `apps/server/src/upgrade.rs`); the relaunch flags and memfd (`crates/witty-platform/src/launch.rs`,
+  `crates/witty-platform/src/unix/memfd.rs`); the windows' sides (`crates/witty-ui/src/app/upgrade.rs` and its
   `old_window` and `new_window` modules, `apps/client/src/relaunch.rs`, `apps/client/src/upgrade_port.rs`); the layout
-  format, `encode_layout`, `decode_layout` and `JsonLayoutCodec` (`crates/jetty-persist/src/layouts.rs`); the
-  `LayoutCodec` port (`crates/jetty-core/src/ports.rs`) and the kept ids (`crates/jetty-core/src/lifecycle/restore.rs`).
+  format, `encode_layout`, `decode_layout` and `JsonLayoutCodec` (`crates/witty-persist/src/layouts.rs`); the
+  `LayoutCodec` port (`crates/witty-core/src/ports.rs`) and the kept ids (`crates/witty-core/src/lifecycle/restore.rs`).
 - `layouts.json` is at version 4 (an older build saves beside a newer one: ADR-0034): version 2 added each terminal's
   `id`, version 3 each workspace's and tab's, and version 4 each workspace's `shown` (a window showed it when the
   layout was saved); a version 1 or 2 file migrates with no ids, and its restore issues new ones; a file before version
-  4 migrates with nothing shown. `jetty-core`'s `LayoutCodec` port encodes and decodes a layout as bytes in that
-  format, so an upgrade sends it without a file; `jetty-persist` implements it over `encode_layout` and
+  4 migrates with nothing shown. `witty-core`'s `LayoutCodec` port encodes and decodes a layout as bytes in that
+  format, so an upgrade sends it without a file; `witty-persist` implements it over `encode_layout` and
   `decode_layout`. A `ServerConfig` without one refuses upgrades.
-- Tests: `the_frozen_takeover_messages_keep_their_bytes` (`crates/jetty-protocol/tests/handoff.rs`);
+- Tests: `the_frozen_takeover_messages_keep_their_bytes` (`crates/witty-protocol/tests/handoff.rs`);
   `step_1_restores_the_layout_with_screens_and_keeps_ids`,
   `step_2_a_rejected_layout_puts_every_terminal_in_recovered_with_screens`,
   `step_3_a_version_mismatch_restores_from_disk_with_blank_screens`,
   `step_4_terminals_unobtainable_aborts_before_ready`,
   `step_4_an_incomplete_list_of_terminals_aborts_before_ready`, `an_abort_injected_at_each_stage_tells_the_old_server`
-  and `nothing_is_read_before_released` (`crates/jetty-server/tests/upgrade_new.rs`);
+  and `nothing_is_read_before_released` (`crates/witty-server/tests/upgrade_new.rs`);
   `an_upgrade_keeps_a_busy_shell_and_its_screen`, `an_upgrade_keeps_a_full_screen_programs_modes`,
   `an_aborted_upgrade_leaves_the_old_server_working`, `a_new_server_failing_after_ready_leaves_every_program_running`
   and `a_relaunch_names_the_workspace_the_window_showed` (`apps/server/tests/upgrade.rs`);
@@ -332,17 +332,17 @@ A new build keeps reading what an older build writes; each item changes only by 
   `a_default_attach_waits_for_the_relaunched_windows_then_runs`,
   `a_default_attach_waits_at_most_the_reattach_bound_then_gets_the_overview`, `a_new_workspace_attach_never_waits`,
   `without_the_layout_kept_nothing_waits` and `a_plain_start_holds_no_attach`
-  (`crates/jetty-server/tests/upgrade_new.rs`); `a_waiting_window_is_relaunched_when_this_server_hands_over`,
+  (`crates/witty-server/tests/upgrade_new.rs`); `a_waiting_window_is_relaunched_when_this_server_hands_over`,
   `at_the_bound_a_waiting_launch_opens_a_new_workspace`, `a_launchs_handoff_waits_and_the_tray_does_not`,
   `launches_that_waited_are_handed_to_the_window_that_came_back` and
   `launches_that_waited_for_no_window_open_one`
-  (`crates/jetty-server/src/router/reattach/tests.rs`);
+  (`crates/witty-server/src/router/reattach/tests.rs`);
   `a_reattach_bound_passed_during_a_handoff_still_asks_for_the_overview`,
   `the_writer_wait_after_the_pause_looks_once_more_past_its_deadline` and
-  `the_survivor_is_the_focused_window_only_if_it_is_among_them` (`crates/jetty-server/src/router/takeover/tests.rs`);
+  `the_survivor_is_the_focused_window_only_if_it_is_among_them` (`crates/witty-server/src/router/takeover/tests.rs`);
   `a_waiting_launch_is_relaunched_as_that_launch`, `a_relaunch_never_writes_what_the_client_refuses` and
   `a_launch_waiting_on_a_handoff_is_relaunched_as_that_launch`
-  (`crates/jetty-server/src/router/takeover/old/tests.rs`);
+  (`crates/witty-server/src/router/takeover/old/tests.rs`);
   `a_second_takeover_is_busy` (`apps/keeper/src/keeper/tests/takeover.rs`);
   `a_failed_takeover_gives_the_terminals_back_and_retires_the_new_server` and
   `a_failed_takeover_gives_nothing_to_a_server_that_reused_the_old_pid` (`apps/keeper/src/table/tests.rs`);
@@ -356,28 +356,28 @@ A new build keeps reading what an older build writes; each item changes only by 
   `keys_sent_before_upgrading_was_read_are_written_once_in_order_after_an_abort`,
   `a_second_handoff_after_an_abort_holds_nothing_from_the_first`,
   `a_program_that_exits_during_a_handoff_stays_listed_until_it_ends` and
-  `a_stop_during_a_handoff_starts_no_shell_and_writes_no_held_input` (`crates/jetty-server/tests/upgrade/held.rs`);
-  `a_stop_during_a_handoff_records_no_shell_it_never_started` (`crates/jetty-server/tests/upgrade/stop.rs`);
+  `a_stop_during_a_handoff_starts_no_shell_and_writes_no_held_input` (`crates/witty-server/tests/upgrade/held.rs`);
+  `a_stop_during_a_handoff_records_no_shell_it_never_started` (`crates/witty-server/tests/upgrade/stop.rs`);
   `an_op_waiting_at_an_upgrade_runs_after_an_abort`, `an_op_waiting_at_an_upgrade_goes_with_its_success` and
-  `an_upgrade_does_not_wait_for_a_hung_window` (`crates/jetty-server/tests/upgrade/ops.rs`);
+  `an_upgrade_does_not_wait_for_a_hung_window` (`crates/witty-server/tests/upgrade/ops.rs`);
   `every_end_of_a_handoff_lets_the_ops_run_and_tells_the_window`
-  (`crates/jetty-server/src/router/takeover/tests/abort.rs`);
+  (`crates/witty-server/src/router/takeover/tests/abort.rs`);
   `a_stop_says_abort_before_the_channel_closes` and `a_stop_does_not_wait_on_a_full_channel`
-  (`crates/jetty-server/src/router/takeover/tests/abort.rs`); `an_abort_is_read_behind_a_reset`
-  (`crates/jetty-server/src/router/takeover/incoming.rs`);
+  (`crates/witty-server/src/router/takeover/tests/abort.rs`); `an_abort_is_read_behind_a_reset`
+  (`crates/witty-server/src/router/takeover/incoming.rs`);
   `an_older_server_that_says_abort_after_ready_is_not_taken_over_from`,
   `an_older_server_that_exits_after_ready_without_released_counts_as_released` and
   `an_abort_from_the_older_server_ends_the_takeover_at_each_stage_before_ready`
-  (`crates/jetty-server/tests/upgrade_new.rs`);
+  (`crates/witty-server/tests/upgrade_new.rs`);
   `a_late_orphan_during_a_handoff_is_taken_over_after_an_abort`,
   `a_late_orphan_during_a_handoff_is_closed_by_a_stop` and
   `a_late_orphan_during_a_handoff_is_left_to_the_new_server`
-  (`crates/jetty-server/src/router/takeover/tests/late_orphans.rs`);
+  (`crates/witty-server/src/router/takeover/tests/late_orphans.rs`);
   `a_start_refused_during_an_upgrade_leaves_no_session` and `a_failed_start_records_no_session_and_tells_the_windows`
-  (`crates/jetty-server/src/router/unstarted_tests.rs`);
-  `a_reopen_refused_during_an_upgrade_keeps_the_record` (`crates/jetty-server/src/router/failed_start_tests.rs`);
+  (`crates/witty-server/src/router/unstarted_tests.rs`);
+  `a_reopen_refused_during_an_upgrade_keeps_the_record` (`crates/witty-server/src/router/failed_start_tests.rs`);
   `a_window_that_attached_during_the_upgrade_is_relaunched_too` and
-  `without_the_layout_exactly_one_connected_window_reopens_and_the_rest_close` (`crates/jetty-server/tests/upgrade.rs`);
+  `without_the_layout_exactly_one_connected_window_reopens_and_the_rest_close` (`crates/witty-server/tests/upgrade.rs`);
   `input_a_program_has_not_read_holds_an_upgrade_back`, `a_server_that_cannot_hand_over_is_listed_as_such`,
   `a_new_build_without_its_client_does_not_take_over`,
   `a_step_3_upgrade_keeps_every_program_and_a_window_attaching_meanwhile_starts_no_server` and
@@ -395,14 +395,14 @@ A new build keeps reading what an older build writes; each item changes only by 
   `bind_waits_for_every_holder_in_turn`, `an_answering_socket_does_not_end_the_wait`,
   `a_state_lock_held_to_the_deadline_is_an_error`, `the_holders_share_one_deadline` and
   `without_its_hook_socket_the_server_still_binds` (`apps/server/src/upgrade/tests.rs`);
-  `carried_text_reads_back_and_refuses_what_it_cannot_read` (`crates/jetty-ui/src/upgrade/port.rs`);
+  `carried_text_reads_back_and_refuses_what_it_cannot_read` (`crates/witty-ui/src/upgrade/port.rs`);
   `a_relaunch_carries_the_clipboard_only_while_this_window_owns_it` and
   `an_old_window_told_window_closed_under_the_overlay_exits_without_a_launch_or_a_server`
-  (`crates/jetty-ui/src/app/upgrade/tests.rs`);
-  `restore_keeps_saved_workspace_tab_and_terminal_ids` (`crates/jetty-core/src/lifecycle/restore/tests.rs`);
+  (`crates/witty-ui/src/app/upgrade/tests.rs`);
+  `restore_keeps_saved_workspace_tab_and_terminal_ids` (`crates/witty-core/src/lifecycle/restore/tests.rs`);
   `a_version_1_layout_migrates_with_no_ids` and `a_previous_version_layout_migrates_without_ids`
-  (`crates/jetty-persist/src/layouts/tests.rs`). The abort tests run with the `takeover-faults` feature of
-  `jetty-server-app`, which only its own tests enable (`JETTY_TAKEOVER_FAIL=<stage>`): `hello`, `state`,
+  (`crates/witty-persist/src/layouts/tests.rs`). The abort tests run with the `takeover-faults` feature of
+  `witty-server-app`, which only its own tests enable (`WITTY_TAKEOVER_FAIL=<stage>`): `hello`, `state`,
   `terminals`, `restore` and `ready` abort before `Ready` (at `ready` the takeover thread says `Abort` in `Ready`'s
   place), and `released` fails after it, once the old server said `Released`.
 - As after a crash, a terminal taken over has no shell-integration nonce, so its marks are never trusted (#426).
@@ -492,7 +492,7 @@ A new build keeps reading what an older build writes; each item changes only by 
   failure before `Released`." Decision, "A server failing mid-upgrade", the new server's item, replaced: "(no
   `Released` within its bound, a stop, or a listener it cannot start)". Added there the item on a stop after
   `Released`. Consequences, the abort tests' last sentence, replaced: "The abort tests run with the
-  `takeover-faults` feature of `jetty-server-app`, which only its own tests enable (`JETTY_TAKEOVER_FAIL=<stage>`)."
+  `takeover-faults` feature of `witty-server-app`, which only its own tests enable (`WITTY_TAKEOVER_FAIL=<stage>`)."
   Why: a stop after `Released` aborted, and the old server had let go of everything, so every screen was lost to a
   crash's recovery; and the fault stages had no stage after `Ready`, while `ready` failed where `restore` did.
 - 2026-12-13 (#520). Decision, "A cross-build contract", the starter item's last sentence, removed: "The one
