@@ -340,10 +340,10 @@ releases.
 
 ## Keypad and modifier keys
 
-- On Wayland, keypad keys reach programs as keypad keys. Super, Hyper, Meta, Caps Lock and Num Lock reach programs
-  that use the kitty keyboard protocol as modifier bits. Super and Hyper chords arrive only where the desktop passes
-  them to the window. Hyper is reported only when the layout puts it on a different modifier than Super, and Meta
-  only when it is on a different modifier than Alt.
+- On Wayland and X11, keypad keys reach programs as keypad keys. Super, Hyper, Meta, Caps Lock and Num Lock reach
+  programs that use the kitty keyboard protocol as modifier bits. Super and Hyper chords arrive only where the desktop
+  passes them to the window. Hyper is reported only when the layout puts it on a different modifier than Super, and
+  Meta only when it is on a different modifier than Alt.
 - In application keypad mode (a program sends `ESC =`) with Num Lock off, the keypad's operators and Enter send their
   application sequences: `+` sends `ESC O k`, Enter `ESC O M`, `*` `ESC O j`. The digit keys act as their Num Lock-off
   keys: arrows, Home, End, Page Up/Down, Insert, Delete, and keypad 5 as Begin (`ESC [ E`), as in xterm. Shift with
@@ -351,15 +351,18 @@ releases.
   Num Lock on, every keypad key types plain text.
 - With the kitty protocol's "report all keys" mode, every keypad key has its own code. Keypad 5 with Num Lock on sends
   `ESC [ 57404 ; 129 u`, where 129 is Num Lock's bit plus one.
+- A main key and its keypad twin (the `5` on the number row and keypad 5) held together each keep their own press,
+  repeats and release, in either order; only a press in the same instant as the other's repeat can swap names with
+  that repeat, and each still types once. On X11 a window's keypad keys arrive as the main keys for a moment after it
+  opens, until Jetty's connection for them is ready.
 - Mouse reports carry only Shift, Alt and Ctrl.
 - Shortcuts match keypad keys as their main keys: Keypad Enter fires a binding on `enter`. Keypad keys cannot be bound
   on their own.
 - A keypad key that acts as a navigation key fires only that key's shortcuts, never a digit's: with Num Lock off,
   Ctrl+Alt+Keypad 1 is Ctrl+Alt+End and does not go to tab 1. Shift with Num Lock on gives the navigation keys too,
   so Ctrl+Shift+Keypad 4 is Ctrl+Shift+Left (it moves the tab) and does not open profile 4; with Num Lock off,
-  Ctrl+Shift+keypad digit opens profiles. On Wayland, keypad 5 with Num Lock off (Begin) fires no shortcut.
-- On X11, Windows and macOS, keypad keys still arrive as the main keys and the extra modifiers are not reported yet.
-  X11 is tracked in issue #361.
+  Ctrl+Shift+keypad digit opens profiles. On Wayland and X11, keypad 5 with Num Lock off (Begin) fires no shortcut.
+- On Windows and macOS, keypad keys still arrive as the main keys and the extra modifiers are not reported yet.
 
 ## Remapping
 
