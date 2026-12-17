@@ -48,7 +48,6 @@ use jetty_core::TerminalId;
 use jetty_platform::{
     ProcessHandle, Signal, Waker, Writable, dup_master_fd, poll_writable_or_woken, proc_cwd,
     process_name, pty_foreground_group, set_nonblocking, set_pty_size, shares_mounts,
-    wait_readable, wait_readable_or_exit,
 };
 use jetty_term::TermState;
 use jetty_term::ports::{
@@ -59,14 +58,14 @@ use parking_lot::Mutex;
 use portable_pty::{Child, CommandBuilder, PtySize, native_pty_system};
 
 use crate::env::child_env;
-use crate::feed::{End, Feeder, Source, Wait, WriterMsg};
+use crate::feed::{End, Feeder, WriterMsg};
 use crate::gate::Gate;
 
 mod shell_name;
+mod source;
 
-/// How long to wait for late output once the child has exited and the PTY
-/// reads empty: the kernel moves PTY data to the master asynchronously.
-const EXIT_RECHECK: Duration = Duration::from_millis(50);
+use source::PtySource;
+
 /// How long after SIGHUP a child may live before it is sent SIGKILL.
 pub const KILL_GRACE: Duration = Duration::from_secs(2);
 
@@ -675,52 +674,6 @@ fn abandon_queue(rx: &Receiver<WriterMsg>, pending: &AtomicUsize, unwritten: &Un
             WriterMsg::Reply(b) => pending.fetch_sub(b.len(), Ordering::AcqRel),
             WriterMsg::Input(b) => unwritten.input.fetch_sub(b.len(), Ordering::AcqRel),
         };
-    }
-}
-
-/// The non-blocking PTY master, the child's pidfd and the reader's waker.
-/// Readiness comes from `poll`; a read after a raced readiness reports
-/// `WouldBlock`, which ends the batch, not the stream (`Feeder::batch`).
-struct PtySource<'a> {
-    pty: &'a File,
-    child: &'a ProcessHandle,
-    waker: &'a Waker,
-}
-
-impl Source for PtySource<'_> {
-    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
-        io::Read::read(&mut &*self.pty, buf)
-    }
-
-    fn ready(&mut self) -> bool {
-        matches!(wait_readable(self.pty, Some(Duration::ZERO)), Ok(true))
-    }
-
-    fn wait(&mut self, timeout: Option<Duration>) -> Wait {
-        // `wait_readable_or_exit` retries EINTR with the remaining time.
-        match wait_readable_or_exit(self.pty, self.child, Some(self.waker), timeout) {
-            // A wake wins over data and exit: the gate is checked first.
-            Ok(r) if r.woken => {
-                // Taken back before the gate is checked, so a pause that wakes after this is seen there or
-                // wakes the next wait.
-                self.waker.reset();
-                Wait::Woken
-            }
-            Ok(r) if r.readable || r.exited => Wait::Ready {
-                pty: r.readable,
-                child: r.exited,
-            },
-            Ok(_) => Wait::TimedOut,
-            Err(e) => Wait::Failed(e),
-        }
-    }
-
-    fn now(&self) -> Instant {
-        Instant::now()
-    }
-
-    fn recheck(&mut self) -> bool {
-        matches!(wait_readable(self.pty, Some(EXIT_RECHECK)), Ok(true))
     }
 }
 
