@@ -60,6 +60,7 @@ add or update the setting there.
 auto_per_repo = true
 ```
 
-Witty uses the folder where the tab starts. Both worktrees still share the `harbor` workspace.
+This setting leaves existing tabs in place. New tabs that start in either worktree share the
+`harbor` workspace.
 In the same section, [`window_mode`](workspaces.md#window-modes) defaults to `"window"` for one workspace
 per window. Use `"switcher"` to switch workspaces from the tab bar or `"single"` to do that in one window.
