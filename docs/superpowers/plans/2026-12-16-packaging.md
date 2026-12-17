@@ -171,8 +171,9 @@ assets), 0037 and 0055 (keeper, upgrade).
 ## Task 0: Pre-flight
 
 - [ ] **The rename has landed.** `git ls-files | grep -ic jetty` prints 0, and `git grep -il jetty` lists only
-      `docs/adr/0010-project-name-witty.md`, the preview-1 spec and `docs/superpowers/plans/2026-12-16-*.md` (plus the
-      rename script and its test, if that plan kept them). Anything else: stop and report.
+      `docs/adr/0010-project-name-witty.md`, `docs/rules/process/tracker.md` (its old-names rule), the preview-1 spec
+      and `docs/superpowers/plans/2026-12-16-*.md` (plus the rename script and its test, if that plan kept them).
+      Anything else: stop and report.
 - [ ] Create the worktree; `scripts/check.sh` green, counts recorded. Stop if red.
 - [ ] Re-check the facts under the new names; a change is a ruling: `apps()`, the `[[bin]]` names,
       `git grep -n 'sibling_binary\|sibling_present\|TRAY_PROGRAM' -- crates apps`, `rust-toolchain.toml`,
