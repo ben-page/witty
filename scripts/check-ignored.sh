@@ -5,9 +5,11 @@
 #         uncaptured-error handler) and jetty-ui's app/gpu_tests.rs (the window's frames on a headless render state:
 #         what the end of a frame gives back); both need a GPU adapter
 #   dbus  jetty-dbus's tests/real_daemon.rs (starts a private dbus-daemon, one test thread)
-#   x11   jetty-client-app's tests/x11_raise.rs (raising Jetty's windows on Xvfb under Openbox and xfwm4; needs Xvfb,
-#         openbox, xfwm4, dbus-run-session and lavapipe, and fails naming one that is missing); builds jetty-server
-#         and jetty-keeper first, which it needs beside jetty
+#   x11   jetty-platform's Xvfb tests (the X11 key tap and its keymap, filter `x11`; need Xvfb, setxkbmap and xkbcomp)
+#         and jetty-client-app's tests/x11_raise.rs (raising Jetty's windows on Xvfb under Openbox and xfwm4) and
+#         tests/x11_keys.rs (keypad keys on Jetty's window under Openbox); the client's need Xvfb, openbox, xfwm4,
+#         dbus-run-session and lavapipe, and fail naming one that is missing; builds jetty-server and jetty-keeper
+#         first, which they need beside jetty
 #   wayland jetty-client-app's tests/wayland_raise.rs (raising Jetty's windows under headless mutter; needs mutter,
 #         dbus-run-session and lavapipe, and fails naming one that is missing); builds jetty-server and jetty-keeper
 #         first, as x11 does
@@ -72,7 +74,9 @@ for set in "${sets[@]}"; do
     dbus) run_command cargo test --locked -p jetty-dbus --test real_daemon -- --ignored --test-threads=1 ;;
     x11)
       run_build cargo build --locked -p jetty-server-app -p jetty-keeper-app
+      run_command cargo test --locked -p jetty-platform --features wayland,x11 --lib -- --ignored x11
       run_command cargo test --locked -p jetty-client-app --test x11_raise -- --ignored
+      run_command cargo test --locked -p jetty-client-app --test x11_keys -- --ignored
       ;;
     wayland)
       run_build cargo build --locked -p jetty-server-app -p jetty-keeper-app

@@ -1,4 +1,4 @@
-//! The X11 desk the raising test runs on: Xvfb on a free display, a window manager (Openbox or xfwm4) under a
+//! The X11 desk the raising and keypad tests run on: Xvfb on a free display, a window manager (Openbox or xfwm4) under a
 //! private session bus (`dbus-run-session`), lavapipe as the only Vulkan driver, and a sandbox (fresh
 //! `XDG_RUNTIME_DIR`, `XDG_STATE_HOME`, `XDG_CONFIG_HOME` and `HOME`, no `WAYLAND_DISPLAY`) so nothing reaches the
 //! user's desktop or a live Jetty. Every process the desk starts gets an environment built from nothing
@@ -42,8 +42,9 @@ use jetty_ui::{ConnectRequest, Connection, Incoming, ServerStart, over_socket};
 use x11rb::connection::Connection as _;
 use x11rb::protocol::Event;
 use x11rb::protocol::xproto::{
-    AtomEnum, ChangeWindowAttributesAux, ClientMessageEvent, ConfigureWindowAux,
-    ConnectionExt as _, CreateWindowAux, EventMask, PropMode, Window, WindowClass,
+    AtomEnum, AutoRepeatMode, ChangeKeyboardControlAux, ChangeWindowAttributesAux,
+    ClientMessageEvent, ConfigureWindowAux, ConnectionExt as _, CreateWindowAux, EventMask,
+    PropMode, Window, WindowClass,
 };
 use x11rb::protocol::xtest::ConnectionExt as _;
 use x11rb::rust_connection::RustConnection;
@@ -273,6 +274,7 @@ const DISPLAY_TRIES: u32 = 50;
 /// Starts Xvfb on a free display the desk picks: from [`FIRST_DISPLAY`] up, skipping a number another X server
 /// holds (`/tmp/.X<N>-lock` or `/tmp/.X11-unix/X<N>`), and the next one when Xvfb exits at once (lost a race for
 /// it). `-displayfd 1` with the display given is the readiness signal: Xvfb writes the number once it listens.
+/// `-noreset` keeps the keyboard's state (Num Lock, the keymap) when the last client leaves.
 fn start_xvfb(exe: &Path) -> Result<(Reaped, String)> {
     for n in FIRST_DISPLAY..FIRST_DISPLAY + DISPLAY_TRIES {
         if Path::new(&format!("/tmp/.X{n}-lock")).exists()
@@ -292,6 +294,7 @@ fn start_xvfb(exe: &Path) -> Result<(Reaped, String)> {
                     "1920x1200x24",
                     "-nolisten",
                     "tcp",
+                    "-noreset",
                 ])
                 .env_clear()
                 .env("PATH", SYSTEM_PATH)
@@ -965,6 +968,48 @@ impl X11Desk {
             .value32()
             .and_then(|mut v| v.next())
             .filter(|&w| w != 0))
+    }
+}
+
+/// What the keypad test drives the desk with: keys held down and let go one by one, by keysym.
+#[allow(
+    dead_code,
+    reason = "the keypad test's; the raising test types whole chords"
+)]
+impl X11Desk {
+    /// Presses the key that types keysym `sym` with XTEST and leaves it down.
+    pub fn key_down(&self, sym: u32) -> Result<()> {
+        self.fake(
+            x11rb::protocol::xproto::KEY_PRESS_EVENT,
+            self.keycode(sym)?,
+            0,
+            0,
+        )
+    }
+
+    /// Releases the key that types keysym `sym` with XTEST.
+    pub fn key_up(&self, sym: u32) -> Result<()> {
+        self.fake(
+            x11rb::protocol::xproto::KEY_RELEASE_EVENT,
+            self.keycode(sym)?,
+            0,
+            0,
+        )
+    }
+
+    /// Turns the X server's autorepeat off, so a key held across a slow frame sends no repeats.
+    pub fn no_autorepeat(&self) -> Result<()> {
+        self.conn
+            .change_keyboard_control(
+                &ChangeKeyboardControlAux::new().auto_repeat_mode(AutoRepeatMode::OFF),
+            )?
+            .check()?;
+        Ok(())
+    }
+
+    /// The sandbox's folder, which the desk's windows can read and write.
+    pub fn dir(&self) -> &Path {
+        self.sandbox.path()
     }
 }
 

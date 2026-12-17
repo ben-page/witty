@@ -12,9 +12,10 @@ ok()  { PASS=$((PASS+1)); echo "PASS $1"; }
 bad() { FAIL=$((FAIL+1)); FAILED+=("$1"); echo "FAIL $1: $2"; }
 # Points D at a fresh sandbox: $D/bin holds the stand-ins, $D/cargo.log one line per cargo call. The stand-in cargo
 # prints $D/render.out for a call naming jetty-render, $D/ui.out for one naming jetty-ui (5 passed unless a test
-# writes it), $D/dbus.out for one naming jetty-dbus and $D/x11.out for one naming jetty-client-app (the x11 and
-# wayland sets; 2 passed unless a test writes it), then exits with $CARGO_RC (default 0), or with $BUILD_RC
-# (default 0) for a `cargo build`.
+# writes it), $D/dbus.out for one naming jetty-dbus, $D/platform.out for one naming jetty-platform (3 passed unless a
+# test writes it), $D/keys.out for one naming x11_keys (1 passed unless a test writes it) and $D/x11.out for any other
+# naming jetty-client-app (the x11 and wayland sets; 2 passed unless a test writes it), then exits with $CARGO_RC
+# (default 0), or with $BUILD_RC (default 0) for a `cargo build`.
 # $D/bin/dbus-daemon is a stand-in too; $D/nodbus is a PATH with every tool but dbus-daemon.
 sandbox() {
   D="$TMP/$1"; mkdir -p "$D/bin" "$D/nodbus"
@@ -25,6 +26,8 @@ case "\$*" in
   *jetty-render*) cat "$D/render.out" ;;
   *jetty-ui*) cat "$D/ui.out" ;;
   *jetty-dbus*) cat "$D/dbus.out" ;;
+  *jetty-platform*) cat "$D/platform.out" ;;
+  *x11_keys*) cat "$D/keys.out" ;;
   *jetty-client-app*) cat "$D/x11.out" ;;
   build\ *) exit \${BUILD_RC:-0} ;;
 esac
@@ -35,7 +38,8 @@ STUB
   for tool in bash dirname grep awk sed cat; do ln -s "$(PATH="$SYS_PATH" command -v "$tool")" "$D/nodbus/$tool"; done
   ln -s "$D/bin/cargo" "$D/nodbus/cargo"
   result() { printf 'test result: %s. %s passed; %s failed; %s ignored; 0 measured; 0 filtered out; finished in 0.01s\n' "$@"; }
-  result ok 5 0 0 >"$D/ui.out"; result ok 2 0 0 >"$D/x11.out"
+  result ok 5 0 0 >"$D/ui.out"; result ok 2 0 0 >"$D/x11.out"; result ok 3 0 0 >"$D/platform.out"
+  result ok 1 0 0 >"$D/keys.out"
 }
 run() { PATH="$D/bin:$SYS_PATH" bash "$HERE/scripts/check-ignored.sh" "$@" 2>&1; }
 
@@ -82,7 +86,9 @@ t_the_sets_run_locked_with_the_headers_flags() {
 test --locked -p jetty-ui --lib -- --ignored gpu_tests
 test --locked -p jetty-dbus --test real_daemon -- --ignored --test-threads=1
 build --locked -p jetty-server-app -p jetty-keeper-app
+test --locked -p jetty-platform --features wayland,x11 --lib -- --ignored x11
 test --locked -p jetty-client-app --test x11_raise -- --ignored
+test --locked -p jetty-client-app --test x11_keys -- --ignored
 build --locked -p jetty-server-app -p jetty-keeper-app
 test --locked -p jetty-client-app --test wayland_raise -- --ignored"
   [ $rc -eq 0 ] && [ "$(cat "$D/cargo.log")" = "$want" ] && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "rc=$rc log=$(cat "$D/cargo.log") out=$out"
@@ -102,15 +108,29 @@ t_x11_alone_builds_the_desks_binaries_then_runs_its_tests() {
   sandbox k
   out="$(run x11)"; rc=$?
   want="build --locked -p jetty-server-app -p jetty-keeper-app
-test --locked -p jetty-client-app --test x11_raise -- --ignored"
-  [ $rc -eq 0 ] && grep -q '^x11: Passed: 2, Failed: 0' <<<"$out" && ! grep -q '^gpu:\|^dbus:' <<<"$out" \
+test --locked -p jetty-platform --features wayland,x11 --lib -- --ignored x11
+test --locked -p jetty-client-app --test x11_raise -- --ignored
+test --locked -p jetty-client-app --test x11_keys -- --ignored"
+  [ $rc -eq 0 ] && grep -q '^x11: Passed: 6, Failed: 0' <<<"$out" && ! grep -q '^gpu:\|^dbus:' <<<"$out" \
     && [ "$(cat "$D/cargo.log")" = "$want" ] && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "rc=$rc out=$out"
 }
 t_a_failed_build_fails_the_x11_set() {
   sandbox l
   out="$(BUILD_RC=101 run x11)"; rc=$?
-  [ $rc -eq 1 ] && grep -q 'x11: `cargo build .*` failed' <<<"$out" && grep -q '^x11: Passed: 2, Failed: 0' <<<"$out" \
+  [ $rc -eq 1 ] && grep -q 'x11: `cargo build .*` failed' <<<"$out" && grep -q '^x11: Passed: 6, Failed: 0' <<<"$out" \
     && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "rc=$rc out=$out"
+}
+t_the_x11_set_fails_when_the_platform_set_runs_no_tests() {
+  sandbox o; result ok 0 0 0 >"$D/platform.out"
+  out="$(run x11)"; rc=$?
+  [ $rc -eq 1 ] && grep -q 'x11: `cargo test .*jetty-platform.*` ran no tests' <<<"$out" \
+    && grep -q '^x11: Passed: 3, Failed: 0' <<<"$out" && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "rc=$rc out=$out"
+}
+t_the_x11_set_fails_when_the_keypad_test_runs_no_tests() {
+  sandbox p; result ok 0 0 0 >"$D/keys.out"
+  out="$(run x11)"; rc=$?
+  [ $rc -eq 1 ] && grep -q 'x11: `cargo test .*x11_keys.*` ran no tests' <<<"$out" \
+    && grep -q '^x11: Passed: 5, Failed: 0' <<<"$out" && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "rc=$rc out=$out"
 }
 t_wayland_alone_builds_the_desks_binaries_then_runs_its_test() {
   sandbox m
