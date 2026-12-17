@@ -72,7 +72,8 @@ fn a_virtual_modifier_with_no_real_one_is_never_active() {
         "every real modifier on"
     );
 
-    // A reply whose mask claims more virtual modifiers than it has masks.
+    // A reply whose mask claims more virtual modifiers than it has masks. x11rb's parser reads exactly one mask per bit,
+    // so it cannot hand over such a reply: the check is defence in depth.
     let short = XkbMap::new(
         &reply(0, types(), keypad_keys(), 0b11, vec![ModMask::from(MOD1)]),
         [Some(1), None, None, None, Some(0)],
@@ -105,4 +106,36 @@ fn virtual_modifier_names_give_their_indices() {
         "fewer names than bits"
     );
     assert_eq!(virtual_mod_indices(0, &names, wanted), [None; 5], "no bits");
+}
+
+#[test]
+fn each_named_virtual_modifier_reports_its_own_bit() {
+    // The atoms a server gave the names, and the virtual modifiers at indices 2, 5, 6, 9, 11 and 14 in a made-up
+    // order: each reported one on a real modifier of its own, `LevelThree` on none.
+    let atom = |name: &str| -> Atom {
+        match name {
+            "Alt" => 31,
+            "Super" => 32,
+            "Hyper" => 33,
+            "Meta" => 34,
+            "NumLock" => 35,
+            _ => 36,
+        }
+    };
+    let present: u16 = 1 << 2 | 1 << 5 | 1 << 6 | 1 << 9 | 1 << 11 | 1 << 14;
+    let names = ["Meta", "NumLock", "LevelThree", "Hyper", "Alt", "Super"].map(atom);
+    let real = [1 << 7, MOD2, 0, MOD3, MOD1, MOD4]
+        .map(ModMask::from)
+        .to_vec();
+    let vmods = virtual_mod_indices(present, &names, VIRTUAL_MOD_NAMES.map(atom));
+    let map = XkbMap::new(&reply(0, types(), keypad_keys(), present, real), vmods).expect("map");
+    for (real, want) in [
+        (MOD1, KeyMods::ALT),
+        (MOD4, KeyMods::SUPER),
+        (MOD3, KeyMods::HYPER),
+        (1 << 7, KeyMods::META),
+        (MOD2, KeyMods::NUM_LOCK),
+    ] {
+        assert_eq!(mods(&map, real), want, "{real:#x}");
+    }
 }

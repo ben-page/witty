@@ -143,6 +143,12 @@ impl XkbMap {
         self.mods.key_mods(RealMods::from_bits(real))
     }
 
+    /// The map from real modifiers to the reported ones (the libxkbcommon comparison checks it).
+    #[cfg(all(test, feature = "wayland"))]
+    pub(crate) fn mod_map(&self) -> ModMap {
+        self.mods
+    }
+
     fn resolve(&self, keycode: u8, state: u16) -> Option<u32> {
         let key = self
             .keys

@@ -1,6 +1,6 @@
 //! The resolver against libxkbcommon, on a private Xvfb: for each layout, the map read with `GetMap` and the same
 //! keymap's text from `xkbcomp`, compiled by libxkbcommon, must name the same keypad key for every keycode, real
-//! modifier set and group of the keymap. Needs `Xvfb`, `setxkbmap` and `xkbcomp`; never uses the owner's display.
+//! modifier set and group of the keymap, and the same real modifiers for Alt, Super, Hyper, Meta and Num Lock. Needs `Xvfb`, `setxkbmap` and `xkbcomp`; never uses the owner's display.
 //!
 //! Only the keymap's own groups are compared, the only ones an X server sends in an event. Past them the two differ
 //! by design: libxkbcommon first wraps the group by the keymap's count, the resolver goes by the key's own rule.
@@ -18,6 +18,7 @@ use x11rb::rust_connection::RustConnection;
 
 use super::*;
 use crate::keys::keysyms::keypad_key;
+use crate::keys::real_mods::ModMap;
 use crate::xkb::{Keymap, State};
 
 /// How long Xvfb may take to report its display.
@@ -161,6 +162,19 @@ struct Compared {
     differences: Vec<String>,
 }
 
+/// The modifier map libxkbcommon gives the keymap `text`, as the Wayland tap builds it.
+fn mod_map(text: &[u8]) -> ModMap {
+    let keymap = Keymap::compile(text).expect("libxkbcommon compiles xkbcomp's keymap");
+    let real = |name| keymap.real_mods(name).expect("a scratch state");
+    ModMap::new(
+        real(c"Alt"),
+        real(c"Super"),
+        real(c"Hyper"),
+        real(c"Meta"),
+        real(c"NumLock"),
+    )
+}
+
 /// Compares the resolver on `map` with libxkbcommon on `text` for every keycode, real modifier set and group below
 /// `groups` (the keymap's).
 fn compare(map: &XkbMap, text: &[u8], groups: u16, out: &mut Compared) {
@@ -229,9 +243,20 @@ fn the_resolver_agrees_with_libxkbcommon() {
         // One group per layout.
         let groups = u16::try_from(layout.split(',').count()).expect("a few layouts");
         compare(&map, &text, groups, &mut one);
+        let theirs = mod_map(&text);
+        if map.mod_map() != theirs {
+            one.different += 1;
+            one.differences.push(format!(
+                "the modifier map: ours {:?}, libxkbcommon {theirs:?}",
+                map.mod_map()
+            ));
+        }
         println!(
-            "{layout} {options:?}: {} comparisons, {} keypad keysyms, {} differences",
-            one.comparisons, one.keypad, one.different
+            "{layout} {options:?}: {} comparisons, {} keypad keysyms, {} differences; {:?}",
+            one.comparisons,
+            one.keypad,
+            one.different,
+            map.mod_map()
         );
         assert!(
             one.keypad > 0,

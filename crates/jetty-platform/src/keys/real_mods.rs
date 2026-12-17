@@ -145,8 +145,9 @@ mod tests {
     fn num_lock_is_its_modifier() {
         assert_eq!(SHARED.key_mods(RealMods::MOD2), KeyMods::NUM_LOCK);
         assert_eq!(
-            SHARED.key_mods(RealMods::MOD2.without(RealMods::MOD2)),
-            KeyMods::EMPTY
+            SHARED.key_mods(RealMods::from_bits(0b1_0001)),
+            KeyMods::NUM_LOCK.union(KeyMods::SHIFT),
+            "Mod2 with Shift"
         );
     }
 

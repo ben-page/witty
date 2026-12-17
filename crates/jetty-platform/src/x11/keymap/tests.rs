@@ -324,11 +324,6 @@ fn the_request_asks_for_what_the_map_is_made_of() {
             | u16::from(MapPart::KEY_SYMS)
             | u16::from(MapPart::VIRTUAL_MODS)
     );
-    // `XkbMap::new` takes the indices in this order.
-    assert_eq!(
-        VIRTUAL_MOD_NAMES,
-        ["Alt", "Super", "Hyper", "Meta", "NumLock"]
-    );
 }
 
 #[test]
