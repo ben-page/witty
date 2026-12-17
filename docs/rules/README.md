@@ -8,6 +8,7 @@ Read the one file for your task, not the whole folder. [`core.md`](core.md) is a
 | landing a branch on `main` | [process/landing.md](process/landing.md) |
 | filing, starting or closing work | [process/tracker.md](process/tracker.md) |
 | preparing a release, installing, running the windowed gates | [process/releasing.md](process/releasing.md) |
+| building or publishing the site | [process/site.md](process/site.md) |
 | writing, executing or retiring a spec or plan | [process/specs-and-plans.md](process/specs-and-plans.md) |
 | changing a rule file or this index | [process/docs-and-rules.md](process/docs-and-rules.md) |
 | commit identity, pushing, anything about the public repo | [process/public-repo.md](process/public-repo.md) |

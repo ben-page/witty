@@ -37,6 +37,8 @@ Read when: changing a rule file, `CLAUDE.md`, the standards, an ADR, a user guid
 - **Keep `docs/user/README.md` at that path, and list every guide in it.** Why: Help › User Guides opens it on
   GitHub's `main` (`USER_GUIDES_URL` in `crates/witty-ui/src/help.rs`), and installed clients keep that address. A
   guide missing from it is unreachable from the app.
+- **Write the guides for both GitHub and the site at `https://ben-page.github.io/witty/docs/`.** A broken link or
+  anchor between guides fails the site build.
 
 ## Size limits
 
