@@ -22,7 +22,7 @@ use jetty_protocol::keeper::SERVER_HANDED_OVER;
 use jetty_protocol::{
     AttachTo, ClientMsg, LayoutNode, MouseMode, ServerMsg, WireText, WorkspaceId,
 };
-use jetty_server_app::takeover_faults::{HOLD_VAR, PROTO_VAR};
+use jetty_server_app::takeover_faults::{HOLD_BIND_VAR, HOLD_VAR, PROTO_VAR};
 use support::upgrade::window::{Screen, Window};
 use support::upgrade::{
     LIVENESS, Listed, listed_servers, listed_takeover_proto, logs, old_server, old_server_with,
@@ -106,6 +106,24 @@ fn assert_exit_says_handed_over(tmp: &std::path::Path, pid: u32) {
     assert!(line.ends_with(&code), "{line}");
 }
 
+/// Wait for the tall screen before typing. A resize while the shell draws the wrapped command can leave part
+/// of that command on the marker's row, so the test never sees the counter start.
+fn start_counter(window: &Window) -> Screen {
+    let term = window.first;
+    window.send(&ClientMsg::Resize {
+        term,
+        cols: 80,
+        rows: TALL,
+    });
+    window.wait_screen(term, "the tall screen", |s| {
+        s.rows.len() == usize::from(TALL)
+    });
+    window.type_line(
+        "echo \"before-$((6*7))\"; i=0; while :; do i=$((i+1)); printf '%d,' \"$i\"; sleep 0.002; done",
+    );
+    window.wait_screen(term, "20 counts on the old server", |s| counts(s) >= 20)
+}
+
 /// A shell printing a counter is upgraded while it prints, and once the old server has paused its terminal (its
 /// window is told `Upgrading` as the upgrade begins, and its `Sync` is answered after the turn that paused) the test
 /// writes to that terminal too. On the new server it is the same
@@ -122,15 +140,7 @@ fn an_upgrade_keeps_a_busy_shell_and_its_screen() {
     let keeper = sandbox.keeper();
     let term = window.first;
     let shell = window.shell_pid("shell");
-    window.send(&ClientMsg::Resize {
-        term,
-        cols: 80,
-        rows: TALL,
-    });
-    window.type_line(
-        "echo \"before-$((6*7))\"; i=0; while :; do i=$((i+1)); printf '%d,' \"$i\"; sleep 0.002; done",
-    );
-    let before = window.wait_screen(term, "20 counts on the old server", |s| counts(s) >= 20);
+    let before = start_counter(&window);
     assert_unbroken(&before, "before the upgrade", 0);
 
     let starting = {
@@ -393,7 +403,7 @@ fn a_new_server_failing_after_ready_leaves_every_program_running() {
     assert_exit_says_handed_over(tmp.path(), old_pid);
     assert!(!running.has_exited(), "the shell exited");
 
-    let (restarted, pid, _) = Window::reconnect(&runtime, &AttachTo::Default);
+    let (restarted, pid, _) = Window::reconnect(&runtime, &AttachTo::Default, || {});
     assert_ne!(pid, old_pid, "the old server answers");
     let shows_shell = |m: &ServerMsg| {
         matches!(m, ServerMsg::Workspace(view) if view.tabs.iter().any(|tab| {
@@ -721,11 +731,9 @@ fn assert_counting_on_from_blank(window: &Window, last_old: u64) {
 /// (`JETTY_TAKEOVER_PROTO`), so the old server refuses it the state part. A window that attaches while the old server
 /// holds after `Hello` (`JETTY_TAKEOVER_HOLD`) waits, and is relaunched with the other, plain as it attached (#580):
 /// on the new server it waits for the other window's return (the reattach hold), then opens a workspace of its own.
-/// Its relaunch connects at once,
-/// before the new server listens: at step 3 the old server's takeover thread still holds a copy of its listener until
-/// it exits, so the relaunch waits in that socket's queue and is cut before `Welcome` when the old server exits.
-/// Tried again once, starting no server (as jetty-ui does), it reaches the new server; a connect that finds nothing
-/// listening (the old server gone, the new one not bound yet) is tolerated too. The keeper then lists that server
+/// The new server waits to bind until the relaunched window has tried once. The old server may still have the
+/// connection queued when it exits, cutting it before `Welcome`, or the window may find nothing listening.
+/// The window retries without starting a server, as jetty-ui does. The keeper then lists the new server
 /// alone, and the busy shell runs on in it: the same process, counting on, its screen blank before what it printed
 /// since.
 #[test]
@@ -741,15 +749,7 @@ fn a_step_3_upgrade_keeps_every_program_and_a_window_attaching_meanwhile_starts_
     let keeper = sandbox.keeper();
     let term = a.first;
     let shell = a.shell_pid("shell");
-    a.send(&ClientMsg::Resize {
-        term,
-        cols: 80,
-        rows: TALL,
-    });
-    a.type_line(
-        "echo \"before-$((6*7))\"; i=0; while :; do i=$((i+1)); printf '%d,' \"$i\"; sleep 0.002; done",
-    );
-    let before = a.wait_screen(term, "20 counts on the old server", |s| counts(s) >= 20);
+    let before = start_counter(&a);
     assert_unbroken(&before, "before the upgrade", 0);
     let shown = a.workspace.expect("a workspace shown");
 
@@ -757,7 +757,15 @@ fn a_step_3_upgrade_keeps_every_program_and_a_window_attaching_meanwhile_starts_
         let (tmp, runtime) = (tmp.path().to_path_buf(), runtime.clone());
         std::thread::spawn(move || {
             let speaks = (TAKEOVER_PROTO + 1).to_string();
-            starter(&tmp, &runtime, &[(PROTO_VAR, speaks.as_str())])
+            let bind = tmp.join("bind");
+            starter(
+                &tmp,
+                &runtime,
+                &[
+                    (PROTO_VAR, speaks.as_str()),
+                    (HOLD_BIND_VAR, bind.to_str().expect("a UTF-8 path")),
+                ],
+            )
         })
     };
     a.wait("Upgrading", |m| matches!(m, ServerMsg::Upgrading));
@@ -775,7 +783,9 @@ fn a_step_3_upgrade_keeps_every_program_and_a_window_attaching_meanwhile_starts_
         "a plain attach is relaunched plain"
     );
     drop(b);
-    let (b, new_pid, missed) = Window::reconnect(&runtime, &AttachTo::Default);
+    let (b, new_pid, missed) = Window::reconnect(&runtime, &AttachTo::Default, || {
+        std::fs::write(tmp.path().join("bind"), b"").expect("let the new server bind");
+    });
     assert_ne!(new_pid, old_pid);
     // The relaunch came before the new server listened: it was cut in the old server's queue, or found nothing
     // listening, and reached the new server without starting one.

@@ -9,6 +9,9 @@
 //!   `TAKEOVER_PROTO`, as a newer build's would: with another one, the older server refuses it the state part
 //!   (fallback step 3).
 //!
+//! - `JETTY_TAKEOVER_HOLD_BIND=<path>`: at step 3 the new server waits before binding its listeners until the
+//!   file exists, bounded by `TAKEOVER_STATE_WAIT`. This lets a relaunched window try before the server listens.
+//!
 //! The starter passes its whole environment to the server the keeper starts, so a test sets those on the starter.
 //!
 //! - `JETTY_TAKEOVER_HOLD=<path>`: a server handing itself over holds after the new server's `Hello`, before the
@@ -32,6 +35,19 @@ pub const PROTO_VAR: &str = "JETTY_TAKEOVER_PROTO";
 
 /// The environment variable naming the file a server handing itself over waits for.
 pub const HOLD_VAR: &str = "JETTY_TAKEOVER_HOLD";
+
+/// The file that lets the new server bind at step 3.
+pub const HOLD_BIND_VAR: &str = "JETTY_TAKEOVER_HOLD_BIND";
+
+/// Waits for the test window's first missed connection, if requested.
+pub fn hold_bind() {
+    let Some(path) = std::env::var_os(HOLD_BIND_VAR) else {
+        return;
+    };
+    if !wait_for(Path::new(&path), TAKEOVER_STATE_WAIT) {
+        tracing::warn!("{HOLD_BIND_VAR}: no file in time; going on");
+    }
+}
 
 /// How often the hold looks for its file.
 const HOLD_POLL: Duration = Duration::from_millis(10);

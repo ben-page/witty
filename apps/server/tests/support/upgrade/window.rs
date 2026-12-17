@@ -127,7 +127,9 @@ impl Window {
     /// before `Welcome` (one that waited in the queue of a server that handed over, cut when it exited) is tried
     /// again once, as jetty-ui's `take_end` does; a second such cut fails the test. Returns the window, the pid of
     /// the server that welcomed it, and the tries that missed.
-    pub fn reconnect(runtime: &Path, to: &AttachTo) -> (Self, u32, Missed) {
+    /// Calls `on_miss` once if the first try misses, before trying again.
+    pub fn reconnect(runtime: &Path, to: &AttachTo, on_miss: impl FnOnce()) -> (Self, u32, Missed) {
+        let mut on_miss = Some(on_miss);
         let deadline = Instant::now() + AWAIT_SERVER;
         let mut missed = Missed::default();
         loop {
@@ -171,6 +173,9 @@ impl Window {
                 "no server answered within {AWAIT_SERVER:?}; {}",
                 logs(runtime.parent().expect("the sandbox"))
             );
+            if let Some(notify) = on_miss.take() {
+                notify();
+            }
             thread::sleep(Duration::from_millis(5));
         }
     }
@@ -266,7 +271,17 @@ impl Window {
     /// Reads until a message satisfies `pred`, and returns it. Every message read on the way is taken in: each
     /// update is acknowledged (so the server keeps sending them) and applied to its terminal's screen, and each
     /// workspace view names the window's workspace.
-    pub fn wait(&self, what: &str, mut pred: impl FnMut(&ServerMsg) -> bool) -> ServerMsg {
+    pub fn wait(&self, what: &str, pred: impl FnMut(&ServerMsg) -> bool) -> ServerMsg {
+        self.wait_or(what, str::to_owned, pred)
+    }
+
+    /// [`wait`](Self::wait), naming what did not come as `told` makes it from `what` when the wait gives up.
+    fn wait_or(
+        &self,
+        what: &str,
+        told: impl Fn(&str) -> String,
+        mut pred: impl FnMut(&ServerMsg) -> bool,
+    ) -> ServerMsg {
         let deadline = Instant::now() + LIVENESS;
         loop {
             match self.msgs.recv_deadline(deadline) {
@@ -277,10 +292,14 @@ impl Window {
                     }
                 }
                 Err(RecvTimeoutError::Timeout) => {
-                    panic!("no {what} within {LIVENESS:?}; {}", self.log())
+                    panic!("no {} within {LIVENESS:?}; {}", told(what), self.log())
                 }
                 Err(RecvTimeoutError::Disconnected) => {
-                    panic!("the connection closed before {what}; {}", self.log())
+                    panic!(
+                        "the connection closed before {}; {}",
+                        told(what),
+                        self.log()
+                    )
                 }
             }
         }
@@ -333,8 +352,9 @@ impl Window {
         if pred(&self.screen(term)) {
             return self.screen(term);
         }
-        let what = format!("{what} (the screen so far:\n{})", self.screen(term).text());
-        self.wait(&what, |m| {
+        // The screen as it is when the wait gives up, not as it was when it began.
+        let seen = |what: &str| format!("{what}; the screen then:\n{}\n", self.screen(term).text());
+        self.wait_or(what, seen, |m| {
             matches!(m, ServerMsg::TermUpdate(u) if u.term == term) && pred(&self.screen(term))
         });
         self.screen(term)

@@ -167,6 +167,8 @@ fn bind_own(dir: PathBuf, socket: PathBuf, state: PathBuf) -> BindOwn {
 }
 
 fn bind(dir: &Path, socket: &Path, state: &Path) -> anyhow::Result<Listeners> {
+    #[cfg(feature = "takeover-faults")]
+    jetty_server_app::takeover_faults::hold_bind();
     let deadline = Instant::now() + LOCK_WAIT;
     bind_within(dir, socket, state, &mut |d| pause_until(deadline, d))
 }
