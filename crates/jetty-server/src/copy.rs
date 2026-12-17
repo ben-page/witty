@@ -1,5 +1,8 @@
 //! Selected text bigger than one frame. A `SelectedText` over the protocol's
-//! frame cap cannot be written; the answer is empty, with a notice.
+//! frame cap cannot be written. The window gets an empty answer and a notice.
+//! The session writes each answer straight to the socket before building the next.
+//! Only the requests count against the window's queue budget, so two large selections
+//! cannot drop the window just because their answers are large.
 
 use jetty_protocol::{MAX_SELECTED_TEXT, ServerMsg, WireText};
 
