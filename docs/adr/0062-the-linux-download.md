@@ -45,7 +45,9 @@ Scan crate roots and list nested licences explicitly. An unrestricted scan took 
 for the licence of `epaint_default_fonts` itself and missed Hack. Check nested files on dependency updates.
 The verification build covered all 228 external crate versions in the apps' combined normal dependencies
 excluding procedural macros. We kept 19 more from macro dependencies in the reports. Of the 247 versions,
-13 needed vendored texts. The notices in the download took 266,989 bytes.
+13 needed vendored texts. Check for a primary licence before adding any extra notice from
+`packaging/licenses/supplemental.txt`. Its versioned entries preserve terms such as the Unicode data
+notice shipped inside `regex-syntax` (#726). Review them when updating the dependency.
 
 Test the archive in fresh containers with `scripts/package-smoke.sh`. Require Ubuntu 24.04, Ubuntu 26.04,
 Debian 13 and current Fedora to pass. Try Ubuntu 22.04 and Debian 12 too. File an issue for a failed
@@ -62,7 +64,7 @@ Inspect each screenshot for a shell prompt before publishing.
 
 ## Consequences
 Stripping reduced the four programs to about a tenth of their original size in the x86-64 verification
-build (workspace version `0.1.0`).
+build (workspace version `0.1.0`, first pair of repeat builds).
 
 | Contents | Bytes |
 |---|---:|
@@ -75,6 +77,11 @@ On the verification host, building the Podman image took 2 min 33 s with layers 
 Building and splitting the programs alone took 2 min 56 s cold and 7 s warm. Two full packaging runs with
 the image and build cache warm took 99.5 s and 100.0 s. The archives, checksum and site metadata matched
 byte for byte across those runs.
+
+After integrating concurrent changes and the review fixes, the verification build took 73.5 s with
+the cache warm. It produced a 9,282,876-byte download including 269,859 bytes of notices and a
+40,217,412-byte debug archive. The checksum file was 98 bytes and the site data was 211 bytes.
+The build required glibc 2.35. The site validator accepted the generated release data.
 
 Ubuntu 22.04, 24.04 and 26.04, Debian 12 and 13, and Fedora 45 all passed with Podman. Each screenshot
 showed a shell prompt. Xvfb and llvmpipe exercised software rendering only. Real GPUs and Wayland desktops

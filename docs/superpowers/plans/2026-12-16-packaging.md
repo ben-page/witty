@@ -170,15 +170,15 @@ assets), 0037 and 0055 (keeper, upgrade).
 
 ## Task 0: Pre-flight
 
-- [ ] **The rename has landed.** `git ls-files | grep -ic jetty` prints 0, and `git grep -il jetty` lists only
+- [x] **The rename has landed.** `git ls-files | grep -ic jetty` prints 0, and `git grep -il jetty` lists only
       `docs/adr/0010-project-name-witty.md`, `docs/rules/process/tracker.md` (its old-names rule), the preview-1 spec
       and `docs/superpowers/plans/2026-12-16-*.md` (plus the rename script and its test, if that plan kept them).
       Anything else: stop and report.
-- [ ] Create the worktree; `scripts/check.sh` green, counts recorded. Stop if red.
-- [ ] Re-check the facts under the new names; a change is a ruling: `apps()`, the `[[bin]]` names,
+- [x] Create the worktree; `scripts/check.sh` green, counts recorded. Stop if red.
+- [x] Re-check the facts under the new names; a change is a ruling: `apps()`, the `[[bin]]` names,
       `git grep -n 'sibling_binary\|sibling_present\|TRAY_PROGRAM' -- crates apps`, `rust-toolchain.toml`,
       `[profile.release]`, `icon_files` in `scripts/install-desktop.sh`.
-- [ ] Find out and record: `ubuntu:22.04`'s digest (`podman pull`, `podman image inspect --format '{{.Digest}}'`); the
+- [x] Find out and record: `ubuntu:22.04`'s digest (`podman pull`, `podman image inspect --format '{{.Digest}}'`); the
       current rustup version and its `x86_64-unknown-linux-gnu` sha256
       (`https://static.rust-lang.org/rustup/archive/<version>/x86_64-unknown-linux-gnu/rustup-init.sha256`); the newest
       `cargo-about` (`cargo search cargo-about --limit 1`); the current Fedora release (`fedora:latest`'s
@@ -200,7 +200,7 @@ assets), 0037 and 0055 (keeper, upgrade).
 - `version_at_least <have> <need>`: per numeric part (`2.100` ≥ `2.35`).
 - `home_leaks <home> <file>...`: prints each file whose bytes hold `<home>/` or `/root/` (`grep -aFl`); 1 if any.
 
-- [ ] **Step 1: Failing tests** in `package.test.sh` (sourcing `$HERE/scripts/package.sh`):
+- [x] **Step 1: Failing tests** in `package.test.sh` (sourcing `$HERE/scripts/package.sh`):
   - `t_version_is_the_workspace_packages`: a fixture `Cargo.toml` with `[workspace.dependencies] x = { version =
     "9.9.9" }` before `[workspace.package] version = "0.1.0-preview.1"` and `[package] version = "7.7.7"` after →
     `0.1.0-preview.1`. `t_a_bad_version_is_refused`: `0.1`, `v0.1.0`, `0.1.0 beta`, no section → 1.
@@ -214,12 +214,12 @@ assets), 0037 and 0055 (keeper, upgrade).
   - `t_version_at_least_compares_numerically`: `2.35 2.35`, `2.100 2.35`, `3.0 2.35` yes; `2.4 2.35` no.
   - `t_home_leaks_names_each_file`: files holding `$FAKEHOME/x`, `/root/.cargo`, nothing → first two named, 1.
   - `t_no_engine_is_refused`: neither on `PATH` → 1 and the message.
-- [ ] **Step 2:** Run `bash scripts/tests/package.test.sh`: FAIL (no script).
-- [ ] **Step 3:** Implement. The header says what it does and writes, that it never tags, uploads or installs, its exit
+- [x] **Step 2:** Run `bash scripts/tests/package.test.sh`: FAIL (no script).
+- [x] **Step 3:** Implement. The header says what it does and writes, that it never tags, uploads or installs, its exit
       codes (0 written, 1 a check failed, 2 refused or bad arguments) and prerequisites (podman or docker, git,
       python3, tar, xz, sha256sum).
-- [ ] **Step 4:** Suite green; `bash scripts/tests/run-all.sh` counts.
-- [ ] **Step 5:** Commit `feat(scripts): package.sh's checks: version, clean tree, glibc and home paths`.
+- [x] **Step 4:** Suite green; `bash scripts/tests/run-all.sh` counts.
+- [x] **Step 5:** Commit `feat(scripts): package.sh's checks: version, clean tree, glibc and home paths`.
 
 ## Task 2: The build in a container
 
@@ -236,22 +236,22 @@ assets), 0037 and 0055 (keeper, upgrade).
   `CARGO_HOME=/cargo`, `CARGO_TARGET_DIR=/target`, `RUSTUP_TOOLCHAIN=<channel>`, `HOME=/tmp/build-home`; podman with
   `--userns=keep-id`, docker with `--user "$(id -u):$(id -g)"`, so the outputs are the user's.
 
-- [ ] **Step 1: `packaging/Containerfile`:** `FROM docker.io/library/ubuntu:22.04@sha256:<digest>`; `apt-get install
+- [x] **Step 1: `packaging/Containerfile`:** `FROM docker.io/library/ubuntu:22.04@sha256:<digest>`; `apt-get install
       --no-install-recommends build-essential pkg-config ca-certificates curl xz-utils binutils`; rustup-init fetched
       and checked with `sha256sum -c`, run with `--profile minimal --default-toolchain $RUST_CHANNEL`
       (`RUSTUP_HOME=/usr/local/rustup`, readable by any user); `cargo install --locked cargo-about --version =0.9.3`;
       `/usr/local/cargo/bin` on `PATH`. A comment per pin says how to move it.
-- [ ] **Step 2: Failing tests** (stand-in engine logging its arguments): `t_the_image_is_built_once` (`image exists`
+- [x] **Step 2: Failing tests** (stand-in engine logging its arguments): `t_the_image_is_built_once` (`image exists`
       false → one `build`; true → none); `t_the_build_mounts_the_repo_read_only` (`<repo>:/src:ro`, the env above, no
       host `$HOME` in any argument); `t_docker_runs_as_the_user`.
-- [ ] **Step 3:** Implement `--in-container`: per `apps()` line, `cargo build --release --locked -p <pkg>`, then the
+- [x] **Step 3:** Implement `--in-container`: per `apps()` line, `cargo build --release --locked -p <pkg>`, then the
       `objcopy` split into `/out`; then `max_glibc /out/bin/* > /out/glibc.txt`. Outside a container (no
       `/.dockerenv`, no `/run/.containerenv`) it exits 2.
-- [ ] **Step 4: Real run** (a scratch script that sources `package.sh` and calls `build_image` and `run_build`).
+- [x] **Step 4: Real run** (a scratch script that sources `package.sh` and calls `build_image` and `run_build`).
       Record: image and build times; each program's size before and after; `glibc.txt` (expected ≤ 2.35); `readelf -n`
       showing a GNU build ID in each program and `.debug` (none: add `-C link-arg=-Wl,--build-id` via `RUSTFLAGS`, a
       ruling); `ldd` of each (expected `libgcc_s`, `libm`, `libc`, the loader); `home_leaks "$HOME"` (expected none).
-- [ ] **Step 5:** Suite green, `run-all.sh` counts. Commit `feat(packaging): the build image and the build in it`.
+- [x] **Step 5:** Suite green, `run-all.sh` counts. Commit `feat(packaging): the build image and the build in it`.
 
 ## Task 3: Third-party notices (#77)
 
@@ -277,17 +277,17 @@ folders under `packaging/licenses/`. Modify `scripts/package.sh` (`--in-containe
   text of its own. Output: the title; one block per distinct text, with its crates (`name version`, sorted); then
   each asset with its licence.
 
-- [ ] **Step 1: Find out** what `cargo-about` gives, in the image on the real tree: for `egui`,
+- [x] **Step 1: Find out** what `cargo-about` gives, in the image on the real tree: for `egui`,
       `jq '.licenses[] | select(any(.used_by[]; .crate.name=="egui")) | {id, source_path}'` (expected `source_path`
       null); the keeper's JSON lacks `egui` and the client's has it (`-m` limits it to one app); the list of crates
       whose texts all lack `source_path`, against the 14. A difference, or a `--fail` stop on a crate that has a file,
       is handled in `about.toml` (a `clarify` with its checksum) and written in the ledger.
-- [ ] **Step 2: Vendor the texts.** Per crate of Step 1's list: read `.cargo_vcs_info.json` in its registry folder,
+- [x] **Step 2: Vendor the texts.** Per crate of Step 1's list: read `.cargo_vcs_info.json` in its registry folder,
       fetch its repository's licence files at that commit (`git clone --filter=blob:none`, `git show <sha>:<path>`),
       write them with `SOURCE`. The egui family shares a folder only if all name one commit. `epaint_default_fonts`
       also takes its fonts' licences (OFL-1.1, the Ubuntu Font Licence) from its `fonts/` folder. Nothing is edited;
       a repository with no copyright line says so in `SOURCE`.
-- [ ] **Step 3: Failing tests** on hand-written `cargo-about`-shaped fixtures (one-line texts; no real text copied):
+- [x] **Step 3: Failing tests** on hand-written `cargo-about`-shaped fixtures (one-line texts; no real text copied):
   - `t_a_crates_own_text_is_used`; `t_a_crate_with_no_text_takes_the_vendored_one`.
   - `t_a_crate_with_no_text_fails_naming_it`: two such crates → 1, both named with versions, no output file.
   - `t_a_vendored_text_for_another_version_fails`: `crates.txt` has `egui 0.38.0`, the input `egui 0.39.0` → 1,
@@ -299,9 +299,9 @@ folders under `packaging/licenses/`. Modify `scripts/package.sh` (`--in-containe
     `t_every_bundled_font_is_listed` (each `assets/fonts/*.ttf`/`*.otf` matches a glob in the real `assets.txt`);
     `t_every_vendored_folder_has_its_source` (each folder exists with a text and a `SOURCE` naming a 40-hex commit or
     a tag).
-- [ ] **Step 4:** Implement `notices.py`; suite green; then a real run over Step 1's JSON: exit 0; record the file's
+- [x] **Step 4:** Implement `notices.py`; suite green; then a real run over Step 1's JSON: exit 0; record the file's
       size and crate count (expected 244 ± what Step 1 found).
-- [ ] **Step 5:** Commit `feat(packaging): third-party notices from cargo-about, with vendored texts` (`Refs #77`).
+- [x] **Step 5:** Commit `feat(packaging): third-party notices from cargo-about, with vendored texts` (`Refs #77`).
 
 ## Task 4: The archive's installer
 
@@ -331,7 +331,7 @@ folders under `packaging/licenses/`. Modify `scripts/package.sh` (`--in-containe
   and KStatusNotifierItem Support extension for the tray icon); `https://ben-page.github.io/witty/docs/`;
   `https://github.com/ben-page/witty/issues`; the licence and `THIRD-PARTY-NOTICES.txt`.
 
-- [ ] **Step 1: Failing tests.** Each stages an archive folder in its sandbox (the real `packaging/install.sh`,
+- [x] **Step 1: Failing tests.** Each stages an archive folder in its sandbox (the real `packaging/install.sh`,
       `scripts/install-desktop.sh` and `assets/icons`, four `#!/bin/sh` stand-in programs with a build marker) and puts
       stand-ins for `uname`, `getconf`, `pgrep` first on `PATH` (default `Linux`, `x86_64`, `glibc 2.39`, no server):
   - `t_installs_the_four_programs_and_the_desktop_files`; `t_the_menu_entry_runs_the_installed_witty`.
@@ -350,9 +350,9 @@ folders under `packaging/licenses/`. Modify `scripts/package.sh` (`--in-containe
   - `t_uninstall_removes_exactly_what_it_installed`: an `other` program in `~/.local/bin`,
     `~/.config/witty/config.toml` and `~/.local/state/witty/sessions.json` stay; the four, the entry and icons go.
     `t_uninstall_names_a_running_server`. `t_rejects_unknown_arguments` (`--bogus`; two arguments → 2).
-- [ ] **Step 2:** Run: FAIL. **Step 3:** Implement `install.sh`; write `README`.
-- [ ] **Step 4:** Suite green, breaks shown, `run-all.sh` counts (`repo.test.sh` now scans `packaging/*.sh`).
-- [ ] **Step 5:** Commit `feat(packaging): the download's installer and uninstaller`.
+- [x] **Step 2:** Run: FAIL. **Step 3:** Implement `install.sh`; write `README`.
+- [x] **Step 4:** Suite green, breaks shown, `run-all.sh` counts (`repo.test.sh` now scans `packaging/*.sh`).
+- [x] **Step 5:** Commit `feat(packaging): the download's installer and uninstaller`.
 
 ## Task 5: The archive, its sum, release.json and the debug archive
 
@@ -368,7 +368,7 @@ folders under `packaging/licenses/`. Modify `scripts/package.sh` (`--in-containe
   archives → `.sha256` → `release.json`. All in `target/package/run.XXXX/`; only at the end are the four outputs moved
   into `target/dist/`. Last line: `package: built <commit sha> as <archive>`.
 
-- [ ] **Step 1: Failing tests**, end to end, in a fixture repo the test commits: the real `scripts/package.sh`,
+- [x] **Step 1: Failing tests**, end to end, in a fixture repo the test commits: the real `scripts/package.sh`,
       `install.sh`, `install-desktop.sh`, `notices.py`, `packaging/`, `assets/icons/`, `assets/fonts/OFL.txt`,
       `LICENSE-*`, the four `apps/*/Cargo.toml`, and a root `Cargo.toml` at `0.1.0-preview.1`. A stand-in `podman`
       answers `image exists`, `build`, `run`; on `run` it fills the mounted `/out` per the layout (stand-in programs and
@@ -386,11 +386,11 @@ folders under `packaging/licenses/`. Modify `scripts/package.sh` (`--in-containe
     → 1 naming `bin/witty`; each time `target/dist/` byte-identical to before, no `target/package/run.*` left.
   - `t_other_versions_files_stay`: a `witty-0.0.9-x86_64-linux-debug.tar.xz` survives.
   - `t_a_dirty_tree_writes_nothing`: an untracked file → 2, no engine call.
-- [ ] **Step 2:** Run: FAIL. **Step 3:** Implement. **Step 4:** Suite green, breaks shown, `run-all.sh` counts.
-- [ ] **Step 5: Real run:** `scripts/package.sh` on the committed tree. Record the four sizes (archive expected under
+- [x] **Step 2:** Run: FAIL. **Step 3:** Implement. **Step 4:** Suite green, breaks shown, `run-all.sh` counts.
+- [x] **Step 5: Real run:** `scripts/package.sh` on the committed tree. Record the four sizes (archive expected under
       10 MB), the time, `glibc.txt`, the notices' crate count; unpack and `sha256sum -c`. Run again and record whether
       the archive's sha256 repeats (reported, not required).
-- [ ] **Step 6:** Commit `feat(scripts): package.sh writes the download, its sum, release.json and debug symbols`.
+- [x] **Step 6:** Commit `feat(scripts): package.sh writes the download, its sum, release.json and debug symbols`.
 
 ## Task 6: Proof in clean containers
 
@@ -413,24 +413,24 @@ folders under `packaging/licenses/`. Modify `scripts/package.sh` (`--in-containe
 - The libraries the client loads: `strings -a bin/witty | grep -oE 'lib[a-zA-Z0-9_+-]+\.so(\.[0-9]+)*' | sort -u`; a
   missing one shows in the log, and the package list grows with a ruling.
 
-- [ ] **Step 1: Failing tests** (stand-in engine logging calls): `t_each_image_runs_with_the_archive_read_only` (six
+- [x] **Step 1: Failing tests** (stand-in engine logging calls): `t_each_image_runs_with_the_archive_read_only` (six
       runs, `:ro`); `t_a_must_pass_failure_fails_the_run` (`STUB_FAIL=debian:13` → 1, `debian:13@… must FAIL`);
       `t_a_tried_failure_is_reported_not_fatal` (`ubuntu:22.04` → 0, `tried FAIL`); `t_no_release_json_is_refused` (2,
       no engine call); `t_only_runs_one_image`.
-- [ ] **Step 2:** Run: FAIL. **Step 3:** Implement. **Step 4:** Suite green, breaks shown, `run-all.sh` counts.
-- [ ] **Step 5: Real run:** `scripts/package-smoke.sh` over Task 5's archive. Look at each PNG (the Read tool shows
+- [x] **Step 2:** Run: FAIL. **Step 3:** Implement. **Step 4:** Suite green, breaks shown, `run-all.sh` counts.
+- [x] **Step 5: Real run:** `scripts/package-smoke.sh` over Task 5's archive. Look at each PNG (the Read tool shows
       it): a Witty window with a shell prompt is a pass; record the GPU adapter the log names. Every must-pass image is
       expected to pass; a failure is fixed here (installer or build) or reported to the owner (the distribution)
       before going on. A tried image that fails: `gh issue create --label bug --title "The download does not start on
       <distribution>"` with the step and the log's last lines.
-- [ ] **Step 6:** Commit `feat(scripts): package-smoke.sh installs and opens the download in clean containers`.
+- [x] **Step 6:** Commit `feat(scripts): package-smoke.sh installs and opens the download in clean containers`.
 
 ## Task 7: The records and the deferred work
 
 **Files:** Modify `docs/rules/process/releasing.md`, `docs/rules/README.md`, `docs/engineering/standards.md` §1.2,
 `docs/adr/0024-bundled-asset-licences.md`. Create `docs/adr/NNNN-the-linux-download.md` (numbered at landing).
 
-- [ ] **`releasing.md`** ("Read when" gains "packaging the download"):
+- [x] **`releasing.md`** ("Read when" gains "packaging the download"):
   - **Preview-gate rule** (spec §3): a preview (`X.Y.Z-preview.N`) may be tagged when the release gate fails; the gate
     still runs before tagging and each failed gate becomes an issue; previews make no speed or memory claims; every
     other release needs a passing gate. The gate measures its host build, not the container build people download;
@@ -454,20 +454,20 @@ folders under `packaging/licenses/`. Modify `scripts/package.sh` (`--in-containe
     7. Once only: Pages publishes from GitHub Actions; fill in the repo's description and website.
     8. Push `main`; check the live download (the link answers, `sha256sum -c` passes on the downloaded file).
   - Under 25 KB (`wc -c`).
-- [ ] **`docs/rules/README.md`:** the releasing row reads "preparing a release, packaging the download, installing,
+- [x] **`docs/rules/README.md`:** the releasing row reads "preparing a release, packaging the download, installing,
       running the windowed gates".
-- [ ] **Standards §1.2:** a `packaging/` line: the build image, the download's installer and README, the notices
+- [x] **Standards §1.2:** a `packaging/` line: the build image, the download's installer and README, the notices
       config, the licence texts vendored for crates that ship none.
-- [ ] **New ADR, "The Linux download":** Context spec §9. Decision: the archive and its layout; the pinned Ubuntu 22.04
+- [x] **New ADR, "The Linux download":** Context spec §9. Decision: the archive and its layout; the pinned Ubuntu 22.04
       build (glibc 2.35, the measured need); stripped programs with separate debug files; per-user install to
       `~/.local/bin` by rename; notices by `cargo-about` with vendored texts and the fail rule; the smoke matrix.
       Alternatives: `cargo-zigbuild` against an old glibc (no container, but zig in the release path); a static musl
       build (it cannot load the system's GPU and windowing libraries); `.deb`, AppImage or Flatpak now (issues below).
       Consequences: the measured sizes and the distributions that passed.
-- [ ] **ADR-0024**, revised in place (`; revised <date> (#77)`, the old text quoted in `## Revisions`): "Nothing checks
+- [x] **ADR-0024**, revised in place (`; revised <date> (#77)`, the old text quoted in `## Revisions`): "Nothing checks
       this mechanically; review does." becomes: the download's notices include each listed asset's licence, and
       `scripts/tests/notices.test.sh` fails when a font in `assets/fonts/` is not in `packaging/licenses/assets.txt`.
-- [ ] **Issues**, label `feature`, each citing spec §2 or §9.2; first `gh issue list --state all --search <words>`,
+- [x] **Issues**, label `feature`, each citing spec §2 or §9.2; first `gh issue list --state all --search <words>`,
       and link one the site or rename plan already filed:
   - "Offer Upgrade… for every new build, not only a newer protocol": an install with the same protocol leaves the old
     server running until File › Quit and End Everything. To close before preview 2.
@@ -475,15 +475,15 @@ folders under `packaging/licenses/`. Modify `scripts/package.sh` (`--in-containe
     "An AUR package": each built from `package.sh`'s programs.
   - "An arm64 Linux download": the build image and the smoke matrix for `aarch64`.
   - "Automatic updates": Witty learns of a newer release and installs it.
-- [ ] `scripts/check.sh` green. Commits `docs(rules): releasing a download, and the preview-gate rule` and
+- [x] `scripts/check.sh` green. Commits `docs(rules): releasing a download, and the preview-gate rule` and
       `docs(adr): the Linux download` (`Refs #77`).
 
 ## Task 8: Close the plan
 
-- [ ] **Follow-ups:** do the closely related ones that need no owner ruling and take half a day or less; file the rest.
-- [ ] **Rebase:** `git -c rerere.enabled=false rebase main`; read what the site plan changed in `docs/rules/` and
+- [x] **Follow-ups:** do the closely related ones that need no owner ruling and take half a day or less; file the rest.
+- [x] **Rebase:** `git -c rerere.enabled=false rebase main`; read what the site plan changed in `docs/rules/` and
       `docs/adr/`; renumber the ADR to the next free number. Rebuild; `scripts/check.sh` green, counts recorded.
-- [ ] Write "## Ledger of rulings" here with the measurements (sizes, glibc need, image and build times, notices crate
+- [x] Write "## Ledger of rulings" here with the measurements (sizes, glibc need, image and build times, notices crate
       count, smoke summary); commit `docs(plans): the packaging plan's ledger of rulings`.
 - [ ] **Land:** `scripts/land.sh`; it prints `land: LANDED <sha> on main`.
 - [ ] **#77:** `gh issue close 77 --comment "Landed in <sha>: scripts/package.sh generates THIRD-PARTY-NOTICES.txt
@@ -495,3 +495,104 @@ folders under `packaging/licenses/`. Modify `scripts/package.sh` (`--in-containe
       version in the commit, land. Retire the spec only if the rename and site plans have landed.
 - [ ] **Clean up:** remove the worktree and the `plan/packaging` branch. Report the ledger, counts, smoke summary,
       issues filed, and the owner's steps now in `releasing.md`.
+
+## Ledger of rulings
+
+### Checks and measurements
+
+The rename check at `4f197c92d` found zero tracked paths with the old name and only the five allowed documents.
+The baseline gate passed 303 script tests and 7,719 Rust tests with 53 ignored. The sandbox refused private socket
+binds. The host run with socket access passed. No test installed in the owner's home or used a live Witty session.
+
+The build used the Ubuntu 22.04 digest in `packaging/Containerfile`, rustup 1.29.4, the workspace channel 1.100
+(rustc 1.100.1) and cargo-about 0.9.3. The corrected image took 152.682 s with the rustup layers cached.
+Building and splitting the programs took 176.330 s cold and 7.338 s warm.
+
+| Program | Before stripping, bytes | Stripped, bytes | Debug, bytes |
+|---|---:|---:|---:|
+| witty | 253354432 | 26149792 | 226441080 |
+| witty-server | 64127680 | 7388912 | 56514400 |
+| witty-tray | 44069152 | 3866608 | 40087456 |
+| witty-keeper | 17361456 | 1121016 | 16207504 |
+
+Each debug file matched its program's GNU build ID. The highest glibc symbol required was 2.35.
+The programs needed libgcc_s and libc, and the client also needed libm. The home-path scan found no matches.
+Two runs at the same clean commit took 99.526 and 99.979 s. All four outputs matched byte for byte.
+
+| Verification download at workspace version 0.1.0 | Bytes |
+|---|---:|
+| Main archive | 9258992 |
+| Checksum | 98 |
+| Debug archive | 40146408 |
+| release.json | 211 |
+
+The archive SHA-256 was `95d28e272d5ceac912aac49c01e212c530d2e6e25dc03b491654c6e7b978e64d`.
+Both checksum checks passed. The 266989-byte notices file included all 247 reported crate versions and both
+Inter fonts. The site's release validator accepted the six fields.
+
+All six Podman containers passed. Each screenshot showed a Witty window with a shell prompt on Xvfb.
+In the order below llvmpipe used LLVM 20.1.2, 22.1.2, 19.1.7, 23.1.6, 15.0.7 and 15.0.6.
+Physical GPUs and Wayland desktops were outside this check. Docker had stand-in tests only.
+
+```
+ubuntu:24.04@sha256:2cdbdced2e493da98397988c0b9d4da21e8d4e4294a9bda51ee17d2df95e246a must PASS done
+ubuntu:26.04@sha256:59ece4bf6b7ecc5850550e13c2703fd252715fa4b0108bddb402651f68274c4c must PASS done
+debian:13@sha256:1c2fd3096624441883bc13fd646c376664b3ee8a990fde0f6246e567349512e9 must PASS done
+fedora:45@sha256:53d138f25f6738257c78553d51369b662efc0e0eb1cd1556a2fe0ad5a115be88 must PASS done
+ubuntu:22.04@sha256:9040fa528ca1bf83869d9572c53fa2047335e980ac5606774b369d3363d97591 tried PASS done
+debian:12@sha256:1d04200c2ece1d4d75a2a6f8e11ebce7d86a2ae28b34bb2c9cbb3ee9f4953e75 tried PASS done
+```
+
+### Decisions and costs
+
+- Bind sources can be absolute paths under the host home. The container uses its own HOME and both program
+  and debug files are checked. A test with a separate HOME detects environment leaks independently of the mounts.
+- Test an injected fourth-copy failure as well as mode 000. The mode check stops before the first copy. Only the
+  injection checks cleanup of partial copies.
+- Commit the archive step before measuring it because a dirty checkout is refused. Corrections need another commit.
+- Use awk for the single bin name in the image and Python 3.11 or newer on the host. A change to the shape of
+  shipped bin declarations needs another parser check.
+- Give synthetic app reports a matching vendoring manifest and a matching font fixture. The real manifests
+  are covered separately so stale entries remain errors.
+- Include Hack and the emoji icon attribution as well as the OFL and Ubuntu Font Licence. The crate embeds
+  both fonts. The extra text costs a few kilobytes.
+- Enable cargo-about's cli feature and check its version in the image. Without it installation returned success
+  with no executable. Check the feature again when changing the pin.
+- Drop the removed ClearlyDefined option and fetch the lockfile before offline generation. Metadata requires
+  packages outside a release build. This increases cold-cache downloads.
+- Compare per-app trees. Workspace feature unification counted 244 versions. The four separate normal trees
+  excluding procedural macros contained 228. Keeping the other 19 macro-related entries lengthens the notices.
+- Scan crate roots to avoid treating an icon licence as the epaint_default_fonts crate licence. Use checksums for
+  four missed texts and three nested cases. Review nested texts again on dependency changes. The 13 vendored
+  crate versions use ten files checked byte for byte against their upstream commits.
+- When another witty resolves and ~/.local/bin is absent, name the program the shell runs. The general missing
+  PATH warning would misleadingly say the shell cannot find witty.
+- Preserve previous outputs with hard links until publication completes. This requires hard links on one
+  filesystem and recovers from a failed move. Concurrent publishing and a machine crash are outside that guarantee.
+- Have the test user write the PNG privately, then copy it out with the mount owner's identity. The extra copy
+  keeps directory permissions intact under rootless Podman.
+- Rebase before writing the records and again before closing. The site took ADR-0061 and added its rules row.
+  Keep the preview design while the site's release task is held in #715. The site plan's reference is plain text.
+- Track the upgrade change under #718 and other package formats, arm64 and updates under #719–724.
+  Two intermittent UI allocation failures occurred during checks. The settings case has a fix in #704.
+  The tab-bar case passed on rerun and is tracked in #717.
+- The checkout uninstaller shares and removes the desktop entry and icons. Prefer putting ~/.local/bin first
+  on PATH and explain the extra install step after a checkout uninstall (#725). This adds a sentence but
+  prevents an upgrade from leaving no launcher. Check only the effective user's server to avoid suggesting
+  that another user's terminals need attention.
+- The crate scan omitted the Unicode data licence inside regex-syntax (#726). Include that exact text
+  separately, tied to its crate version. Dependency updates must review supplemental notices too.
+  #727 tracks the separate review of Plasma protocol XML licence labels before publication. The Rust crate
+  declares MIT. Some protocol definitions from which bindings are generated carry different labels.
+
+### Final verification
+
+After integrating the site and server changes from main, the final review fixes at `63fc0e1b7` passed
+387 script tests and 7,731 Rust tests, with zero failures and 53 ignored. All four cargo-deny checks passed.
+The cached build took 73.537 s, with glibc 2.35 and no home-path matches. The download was 9,282,876 bytes,
+the debug archive 40,217,412 bytes, the checksum 98 bytes and the JSON 211 bytes. The download SHA-256 was
+`78f3149c3f6c692781f6c1335af26001e686264898e6d6b36604ec9abb02c597`.
+The site's validator accepted it. The 269,859-byte notices file covered 247 crate versions, including
+the original 2,847-byte Unicode notice exactly once. All 68 focused packaging tests passed.
+One smoke run stopped during the Debian 12 screenshot. The full rerun took 160.747 s and passed on
+the six digests above with the same adapters. All six screenshots showed a Witty window with a shell prompt.
