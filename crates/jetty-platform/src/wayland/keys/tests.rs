@@ -149,65 +149,6 @@ fn the_fixtures_keypad_keys_have_their_names() {
 }
 
 #[test]
-fn every_keypad_keysym_names_its_key() {
-    use xkbcommon_dl::keysyms as k;
-    let table = [
-        (k::KP_0, KeypadKey::Kp0),
-        (k::KP_1, KeypadKey::Kp1),
-        (k::KP_2, KeypadKey::Kp2),
-        (k::KP_3, KeypadKey::Kp3),
-        (k::KP_4, KeypadKey::Kp4),
-        (k::KP_5, KeypadKey::Kp5),
-        (k::KP_6, KeypadKey::Kp6),
-        (k::KP_7, KeypadKey::Kp7),
-        (k::KP_8, KeypadKey::Kp8),
-        (k::KP_9, KeypadKey::Kp9),
-        (k::KP_Decimal, KeypadKey::Decimal),
-        (k::KP_Divide, KeypadKey::Divide),
-        (k::KP_Multiply, KeypadKey::Multiply),
-        (k::KP_Subtract, KeypadKey::Subtract),
-        (k::KP_Add, KeypadKey::Add),
-        (k::KP_Enter, KeypadKey::Enter),
-        (k::KP_Equal, KeypadKey::Equal),
-        (k::KP_Separator, KeypadKey::Separator),
-        (k::KP_Left, KeypadKey::Left),
-        (k::KP_Right, KeypadKey::Right),
-        (k::KP_Up, KeypadKey::Up),
-        (k::KP_Down, KeypadKey::Down),
-        (k::KP_Prior, KeypadKey::PageUp),
-        (k::KP_Page_Up, KeypadKey::PageUp),
-        (k::KP_Next, KeypadKey::PageDown),
-        (k::KP_Page_Down, KeypadKey::PageDown),
-        (k::KP_Home, KeypadKey::Home),
-        (k::KP_End, KeypadKey::End),
-        (k::KP_Insert, KeypadKey::Insert),
-        (k::KP_Delete, KeypadKey::Delete),
-        (k::KP_Begin, KeypadKey::Begin),
-    ];
-    for (sym, key) in table {
-        assert_eq!(keypad_key(sym), Some(key), "{sym:#x}");
-    }
-    let named: std::collections::HashSet<_> = table.iter().map(|&(_, key)| key).collect();
-    assert_eq!(
-        named.len(),
-        KeypadKey::ALL.len(),
-        "every keypad key has a keysym"
-    );
-    for sym in [
-        k::_4,
-        k::a,
-        k::Return,
-        k::Left,
-        k::KP_Tab,
-        k::KP_Space,
-        k::KP_F1,
-        0,
-    ] {
-        assert_eq!(keypad_key(sym), None, "{sym:#x} is not a keypad key");
-    }
-}
-
-#[test]
 fn super_held_sets_super_not_hyper_when_they_share_mod4() {
     let mut t = tracker(SHARED);
     assert_eq!(mods_with(&mut t, MOD4, 0), KeyMods::SUPER);

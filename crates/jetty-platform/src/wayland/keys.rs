@@ -14,12 +14,12 @@ use std::fs::File;
 use std::io;
 use std::os::unix::fs::FileExt;
 
-use xkbcommon_dl::keysyms as sym;
-
+use crate::keys::keysyms::keypad_key;
 use crate::keys::main_twin::main_twin;
 use crate::keys::queue::RecordQueue;
-use crate::keys::{HeldKeys, KeyAction, KeyMods, KeyRecord, KeyTap, KeypadKey, RecordedKey};
-use crate::xkb::{Keymap, RealMods, State, XkbError};
+use crate::keys::real_mods::ModMap;
+use crate::keys::{HeldKeys, KeyAction, KeyMods, KeyRecord, KeyTap, RecordedKey};
+use crate::xkb::{Keymap, State, XkbError};
 
 /// The largest keymap, in bytes, that the tap reads (the compositor's `size`, trailing NUL included).
 pub(crate) const MAX_KEYMAP: usize = 1 << 20;
@@ -55,85 +55,15 @@ pub(crate) fn read_keymap(file: &File, size: u32) -> Result<Vec<u8>, KeymapError
     Ok(bytes)
 }
 
-/// The keypad key a keysym names, `None` for any other keysym.
-pub(crate) fn keypad_key(keysym: u32) -> Option<KeypadKey> {
-    Some(match keysym {
-        sym::KP_0 => KeypadKey::Kp0,
-        sym::KP_1 => KeypadKey::Kp1,
-        sym::KP_2 => KeypadKey::Kp2,
-        sym::KP_3 => KeypadKey::Kp3,
-        sym::KP_4 => KeypadKey::Kp4,
-        sym::KP_5 => KeypadKey::Kp5,
-        sym::KP_6 => KeypadKey::Kp6,
-        sym::KP_7 => KeypadKey::Kp7,
-        sym::KP_8 => KeypadKey::Kp8,
-        sym::KP_9 => KeypadKey::Kp9,
-        sym::KP_Decimal => KeypadKey::Decimal,
-        sym::KP_Divide => KeypadKey::Divide,
-        sym::KP_Multiply => KeypadKey::Multiply,
-        sym::KP_Subtract => KeypadKey::Subtract,
-        sym::KP_Add => KeypadKey::Add,
-        sym::KP_Enter => KeypadKey::Enter,
-        sym::KP_Equal => KeypadKey::Equal,
-        sym::KP_Separator => KeypadKey::Separator,
-        sym::KP_Left => KeypadKey::Left,
-        sym::KP_Right => KeypadKey::Right,
-        sym::KP_Up => KeypadKey::Up,
-        sym::KP_Down => KeypadKey::Down,
-        // `KP_Page_Up` and `KP_Page_Down` are the same keysyms.
-        sym::KP_Prior => KeypadKey::PageUp,
-        sym::KP_Next => KeypadKey::PageDown,
-        sym::KP_Home => KeypadKey::Home,
-        sym::KP_End => KeypadKey::End,
-        sym::KP_Insert => KeypadKey::Insert,
-        sym::KP_Delete => KeypadKey::Delete,
-        sym::KP_Begin => KeypadKey::Begin,
-        _ => return None,
-    })
-}
-
-/// The real modifiers each reported modifier maps to in one keymap, found once per keymap.
-#[derive(Debug, Clone, Copy)]
-struct ModMap {
-    alt: RealMods,
-    super_: RealMods,
-    /// Hyper's real modifiers that Super does not use: Hyper sharing Super's modifier is not reported (else every
-    /// Super chord would also be Hyper).
-    hyper: RealMods,
-    /// Meta's real modifiers that Alt does not use, by the same rule.
-    meta: RealMods,
-    num_lock: RealMods,
-}
-
-impl ModMap {
-    fn new(keymap: &Keymap) -> Result<Self, XkbError> {
-        let alt = keymap.real_mods(c"Alt")?;
-        let super_ = keymap.real_mods(c"Super")?;
-        Ok(Self {
-            alt,
-            super_,
-            hyper: keymap.real_mods(c"Hyper")?.without(super_),
-            meta: keymap.real_mods(c"Meta")?.without(alt),
-            num_lock: keymap.real_mods(c"NumLock")?,
-        })
-    }
-
-    /// The reported modifiers for the real modifiers `active`.
-    fn key_mods(self, active: RealMods) -> KeyMods {
-        [
-            (RealMods::SHIFT, KeyMods::SHIFT),
-            (self.alt, KeyMods::ALT),
-            (RealMods::CONTROL, KeyMods::CTRL),
-            (self.super_, KeyMods::SUPER),
-            (self.hyper, KeyMods::HYPER),
-            (self.meta, KeyMods::META),
-            (RealMods::LOCK, KeyMods::CAPS_LOCK),
-            (self.num_lock, KeyMods::NUM_LOCK),
-        ]
-        .into_iter()
-        .filter(|&(real, _)| active.intersects(real))
-        .fold(KeyMods::EMPTY, |mods, (_, bit)| mods.union(bit))
-    }
+/// The keymap's map from its real modifiers to the reported ones.
+fn mod_map(keymap: &Keymap) -> Result<ModMap, XkbError> {
+    Ok(ModMap::new(
+        keymap.real_mods(c"Alt")?,
+        keymap.real_mods(c"Super")?,
+        keymap.real_mods(c"Hyper")?,
+        keymap.real_mods(c"Meta")?,
+        keymap.real_mods(c"NumLock")?,
+    ))
 }
 
 /// A compiled keymap's state and its modifier map: the tap is on.
@@ -151,7 +81,7 @@ impl Xkb {
         let keymap = Keymap::compile(text)?;
         Ok(Self {
             state: State::new(&keymap)?,
-            map: ModMap::new(&keymap)?,
+            map: mod_map(&keymap)?,
         })
     }
 

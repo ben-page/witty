@@ -14,6 +14,8 @@ use xkbcommon_dl::{
     xkbcommon_option,
 };
 
+use crate::keys::real_mods::RealMods;
+
 /// Why libxkbcommon gave no keymap or state. The messages never include keymap content.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 pub(crate) enum XkbError {
@@ -34,37 +36,6 @@ pub(crate) enum XkbError {
 /// libxkbcommon, loaded once per process (`xkbcommon-dl` keeps the handle).
 pub(crate) fn library() -> Result<&'static XkbCommon, XkbError> {
     xkbcommon_option().ok_or(XkbError::LibraryMissing)
-}
-
-/// A set of the eight real modifiers, one bit each in X11's order (Shift, Lock, Control, Mod1 to Mod5).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub(crate) struct RealMods(u8);
-
-impl RealMods {
-    pub(crate) const EMPTY: Self = Self(0);
-    pub(crate) const SHIFT: Self = Self(1);
-    pub(crate) const LOCK: Self = Self(1 << 1);
-    pub(crate) const CONTROL: Self = Self(1 << 2);
-    #[cfg(test)]
-    pub(crate) const MOD1: Self = Self(1 << 3);
-    #[cfg(test)]
-    pub(crate) const MOD2: Self = Self(1 << 4);
-    #[cfg(test)]
-    pub(crate) const MOD3: Self = Self(1 << 5);
-    #[cfg(test)]
-    pub(crate) const MOD4: Self = Self(1 << 6);
-    #[cfg(test)]
-    pub(crate) const MOD5: Self = Self(1 << 7);
-
-    /// Whether `self` and `other` share a modifier.
-    pub(crate) const fn intersects(self, other: Self) -> bool {
-        self.0 & other.0 != 0
-    }
-
-    /// The modifiers in `self` that are not in `other`.
-    pub(crate) const fn without(self, other: Self) -> Self {
-        Self(self.0 & !other.0)
-    }
 }
 
 /// The real modifiers' names, in [`RealMods`]' bit order.
@@ -214,7 +185,7 @@ impl State {
                 bits |= 1 << bit;
             }
         }
-        RealMods(bits)
+        RealMods::from_bits(bits)
     }
 }
 
