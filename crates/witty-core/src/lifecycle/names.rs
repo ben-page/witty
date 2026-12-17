@@ -4,12 +4,12 @@
 use crate::model::cut_chars;
 
 const ADJECTIVES: &[&str] = &[
-    "able", "airy", "bold", "brave", "bright", "brisk", "calm", "clever", "cool", "cosy", "crisp",
-    "eager", "early", "easy", "fair", "fast", "fine", "firm", "fresh", "gentle", "glad", "golden",
-    "great", "green", "happy", "hardy", "honest", "jolly", "keen", "kind", "lively", "lucky",
-    "merry", "mild", "modest", "neat", "nimble", "noble", "plain", "polite", "proud", "quick",
-    "quiet", "ready", "rosy", "round", "sharp", "shiny", "silver", "smart", "smooth", "snug",
-    "soft", "solid", "steady", "sunny", "sweet", "swift", "tidy", "warm", "wise", "witty", "young",
+    "able", "airy", "bold", "brave", "bright", "brisk", "calm", "cheery", "clever", "cool", "cosy",
+    "crisp", "eager", "early", "easy", "fair", "fast", "fine", "firm", "fresh", "gentle", "glad",
+    "golden", "great", "green", "happy", "hardy", "honest", "jolly", "keen", "kind", "lively",
+    "lucky", "merry", "mild", "modest", "neat", "nimble", "noble", "plain", "polite", "proud",
+    "quick", "quiet", "ready", "rosy", "round", "sharp", "shiny", "silver", "smart", "smooth",
+    "snug", "soft", "solid", "steady", "sunny", "sweet", "swift", "tidy", "warm", "wise", "young",
     "zesty",
 ];
 

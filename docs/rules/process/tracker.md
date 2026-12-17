@@ -17,3 +17,5 @@ Read when: you find a bug, defer something, finish a plan, or need to know what'
   itself, not deferred work.
 - **Before `main` has been pushed, `Fixes #<n>` closes nothing: close the issue by hand with `gh issue close <n>
   --comment "landed in <sha>"` after `scripts/land.sh` prints the sha.**
+- **Issues filed before the rename name Jetty's crates, programs and variables: read each as Witty's (`jetty-x` is
+  `witty-x`, `JETTY_X` is `WITTY_X`).**
