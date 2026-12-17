@@ -49,8 +49,14 @@ have a first agent running from one short guide.
 - An agent never runs an installer against the owner's home folder, and never connects to the owner's running Jetty.
   Installer tests run in a sandboxed `HOME` or a container; screenshots use temporary XDG folders and a private X
   server.
-- `docs/rules/process/releasing.md` says when a release may be tagged (after the release gate passes). This design adds
-  steps to that file and does not change that condition.
+- **The name stays Jetty (owner, 2026-12-16).** ADR-0010 deferred a trademark check to release. The check found JETTY
+  registered in the US to the Eclipse Foundation for development software (registration 3654634, active), and the
+  Eclipse trademark policy forbids using a project's name in another product's name. The owner chose to ship as Jetty
+  knowing this. The site plan records it in ADR-0010 as a revision.
+- **A preview may be tagged when the release gate fails (owner, 2026-12-16).** The gate is still run before tagging,
+  and each failed gate becomes an issue. Previews make no speed or memory claims. Every other release still needs a
+  passing gate. The gate measures its own host build, not the container build people download; for previews that
+  difference is accepted. `releasing.md` gains this rule.
 - Copy uses Jetty's vocabulary: window, workspace, tab, terminal, session, context, Overview.
 
 ## 4. The landing page
@@ -242,12 +248,14 @@ The plans meet at the archive name, the `release.json` fields (`version`, `label
 and the installer's commands, all fixed here. The final screenshots are taken last, from the preview 1 commit.
 
 **The owner's steps at release**, written into `releasing.md`:
-1. Set the version and tag. Suggested: version `0.1.0-preview.1`, tag `v0.1.0-preview.1`, shown as "preview 1".
+1. Run the release gate (`releasing.md` steps 3 to 6) and record it in `docs/releases/<version>.md`. File an issue for
+   each failed gate; for a preview, go on.
+2. Set the version and tag. Suggested: version `0.1.0-preview.1`, tag `v0.1.0-preview.1`, shown as "preview 1".
    **(call)**
-2. Run `scripts/package.sh`, tag, and publish a GitHub pre-release with the archive and its sum.
-3. Land the real `release.json`, the final screenshots, and the rewritten `install.md` and `README.md`.
-4. Once only: set Pages to publish from GitHub Actions, and fill in the repo's description and website.
-5. Push `main`, and check the live download.
+3. Run `scripts/package.sh`, tag, and publish a GitHub pre-release with the archive and its sum.
+4. Land the real `release.json`, the final screenshots, and the rewritten `install.md` and `README.md`.
+5. Once only: set Pages to publish from GitHub Actions, and fill in the repo's description and website.
+6. Push `main`, and check the live download.
 
 ## 10. Approaches considered
 
