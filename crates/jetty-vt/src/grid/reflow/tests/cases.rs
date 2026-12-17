@@ -14,6 +14,15 @@ pub(super) struct Case {
 /// below the text and text below a cursor on the top row.
 pub(super) const CASES: &[Case] = &[
     Case {
+        name: "text from elsewhere",
+        build: || {
+            let mut grid = grid(6, 3, 10, &["ab", "cdefgh+", "ij"]);
+            grid.rows[0].set_elsewhere(true);
+            grid.rows[1].set_elsewhere(true);
+            (grid, cursor(2, 1))
+        },
+    },
+    Case {
         name: "short lines",
         build: || {
             (

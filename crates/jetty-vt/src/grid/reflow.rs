@@ -197,7 +197,13 @@ impl Grid {
         let (first, held) = self.history.take_rows();
         let mut rewrapper = rewrapper(cols, first, styles);
         let mut screen = mem::take(&mut self.rows);
-        for row in screen.split_off(used) {
+        // Trailing blanks cannot move text or the cursor. Remember their flags in order
+        // while recycling the buffers, in case the screen still has room for them.
+        let mut flagged = Vec::new();
+        for (offset, row) in screen.drain(used..).enumerate() {
+            if row.is_elsewhere() {
+                flagged.push(offset);
+            }
             rewrapper.recycle(row);
         }
         for row in held.into_iter().chain(screen) {
@@ -225,11 +231,9 @@ impl Grid {
         if let Some(last) = self.rows.last_mut() {
             last.end_line();
         }
-        let width = usize::from(cols);
-        self.rows
-            .resize_with(usize::from(kept_rows), || take_row(&mut spare, width));
         self.history
             .rebuild(out, &starts[..screen_top], starts[screen_top]);
+        let kept_rows = self.pad_reflow(to, kept_rows, &flagged, &mut spare);
         self.set_size(Size::new(cols, kept_rows));
 
         let place = |row: usize, offset: u32| {
@@ -251,6 +255,24 @@ impl Grid {
                 },
             ),
         }
+    }
+
+    /// Pads the reflowed text to the required height. When growing, keep additional
+    /// flagged blanks only in space left after `resize_rows` pulls history back.
+    fn pad_reflow(&mut self, to: Size, kept: u16, flagged: &[usize], spare: &mut Vec<Row>) -> u16 {
+        let start = self.rows.len();
+        let room = usize::from(to.rows()).saturating_sub(self.history.len());
+        let through = flagged.last().map_or(start, |last| start + last + 1);
+        let height = kept.max(u16::try_from(through.min(room)).unwrap_or(to.rows()));
+        self.rows.resize_with(usize::from(height), || {
+            take_row(spare, usize::from(to.cols()))
+        });
+        for offset in flagged {
+            if let Some(row) = self.rows.get_mut(start + offset) {
+                row.set_elsewhere(true);
+            }
+        }
+        height
     }
 
     /// Where in the text the next character printed at `cursor` goes.

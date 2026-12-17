@@ -2,7 +2,7 @@
 
 use super::edit::make_room;
 use crate::grid::{Cell, CellKind};
-use crate::state::{AnsiMode, DecMode, Modes, Screen, State};
+use crate::state::{AnsiMode, DecMode, Screen, State};
 use crate::width::{Width, width};
 
 /// The modes that shape how a character is written.
@@ -12,13 +12,15 @@ struct PrintOpts {
     autowrap: bool,
     /// IRM: characters push the rest of the row right instead of overwriting.
     insert: bool,
+    elsewhere: bool,
 }
 
 impl PrintOpts {
-    fn of(modes: &Modes) -> Self {
+    fn of(state: &State) -> Self {
         Self {
-            autowrap: modes.dec(DecMode::AutoWrap),
-            insert: modes.ansi(AnsiMode::Insert),
+            elsewhere: state.elsewhere,
+            autowrap: state.modes.dec(DecMode::AutoWrap),
+            insert: state.modes.ansi(AnsiMode::Insert),
         }
     }
 }
@@ -26,7 +28,7 @@ impl PrintOpts {
 /// Prints `c` on the active screen: through the charset in GL, then by width. Characters that never print are
 /// dropped.
 pub(crate) fn print(state: &mut State, c: char) {
-    let opts = PrintOpts::of(&state.modes);
+    let opts = PrintOpts::of(state);
     let screen = state.screens.active_mut();
     let c = if screen.charsets.is_ascii() {
         c
@@ -41,7 +43,7 @@ pub(crate) fn print(state: &mut State, c: char) {
 
 /// Prints a run of bytes in 0x20..=0x7E. It is written in bulk when GL is ASCII and insert mode is off.
 pub(crate) fn print_ascii(state: &mut State, run: &[u8]) {
-    let opts = PrintOpts::of(&state.modes);
+    let opts = PrintOpts::of(state);
     let screen = state.screens.active_mut();
     if screen.charsets.is_ascii() && !opts.insert {
         write_ascii(screen, run, opts);
@@ -57,7 +59,7 @@ pub(crate) fn print_ascii(state: &mut State, run: &[u8]) {
 /// instead; a wide `c` that does not fit in the last column is dropped when autowrap is off.
 fn write_char(screen: &mut Screen, c: char, width: Width, opts: PrintOpts) {
     let span = match width {
-        Width::Zero => return attach_zero_width(screen, c),
+        Width::Zero => return attach_zero_width(screen, c, opts.elsewhere),
         Width::Narrow => 1,
         Width::Wide => 2,
     };
@@ -81,6 +83,7 @@ fn write_char(screen: &mut Screen, c: char, width: Width, opts: PrintOpts) {
     screen.grid.clear_wide_pair(row, col + span - 1);
     let pen = screen.cursor.pen();
     let cells = screen.grid.row_mut(row);
+    cells.record_origin(opts.elsewhere);
     let col = usize::from(col);
     if span == 2 {
         cells.put(col, Cell::new(c, pen).with_kind(CellKind::Wide));
@@ -112,21 +115,23 @@ fn write_ascii(screen: &mut Screen, run: &[u8], opts: PrintOpts) {
         screen.grid.clear_wide_pair(row, col);
         screen.grid.clear_wide_pair(row, col + take - 1);
         let pen = screen.cursor.pen();
-        screen
-            .grid
-            .row_mut(row)
-            .write_ascii(usize::from(col), chunk, pen);
+        let cells = screen.grid.row_mut(row);
+        cells.record_origin(opts.elsewhere);
+        cells.write_ascii(usize::from(col), chunk, pen);
         advance(screen, take, opts);
     }
 }
 
 /// Attaches the zero-width `c` to the cell before the cursor: the cursor's own cell while a wrap is pending, the
 /// head of a wide character when that cell is its spacer. At column 0 and on a leading spacer it is dropped.
-fn attach_zero_width(screen: &mut Screen, c: char) {
+fn attach_zero_width(screen: &mut Screen, c: char, elsewhere: bool) {
     let Some((row, col)) = mark_target(screen) else {
         return;
     };
-    screen.grid.row_mut(row).push_zero_width(col, c);
+    let cells = screen.grid.row_mut(row);
+    if cells.push_zero_width(col, c) {
+        cells.record_origin(elsewhere);
+    }
 }
 
 /// The cell a zero-width character attaches to; `None` where no character precedes it: column 0, or a leading

@@ -99,6 +99,7 @@ pub(crate) fn observe(t: &Terminal) -> Observed {
         links,
         cursor_style,
         last_printed: _,
+        elsewhere: _, // The new host asks again before feeding text.
         title,
         sync: _,
         viewport: _,

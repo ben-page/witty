@@ -160,7 +160,7 @@ pub(crate) fn check_reflow_against_full_rewrap(
     (moving, moved.cursor)
 }
 
-/// Panics, naming `to`, where `grid` differs from `expected`: their sizes, a row's cells, wrap flag, shell marks, exit
+/// Panics, naming `to`, where `grid` differs from `expected`: their sizes, a row's cells, wrap and origin flags, shell marks, exit
 /// status, folder or zero-width text, a held row's start, the live start, or [`Grid::position_at`] of any point.
 pub(crate) fn check_same_grid(grid: &Grid, expected: &Grid, to: &str) {
     let (history, oracle) = (grid.history(), expected.history());
@@ -203,10 +203,11 @@ pub(crate) fn check_same_grid(grid: &Grid, expected: &Grid, to: &str) {
     }
 }
 
-/// Everything a reflow writes into a row: its cells, wrap flag, shell marks, exit status, folder and each cell's
+/// Everything a reflow writes into a row: its cells, wrap and origin flags, shell marks, exit status, folder and each cell's
 /// zero-width text.
 type RowParts = (
     Vec<Cell>,
+    bool,
     bool,
     MarkKinds,
     Option<i32>,
@@ -219,6 +220,7 @@ fn row_parts(row: &Row) -> RowParts {
     (
         row.cells().to_vec(),
         row.wraps(),
+        row.is_elsewhere(),
         row.marks(),
         row.exit_status(),
         row.cwd().cloned(),

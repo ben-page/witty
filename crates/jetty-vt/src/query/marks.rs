@@ -70,6 +70,15 @@ fn has_mark(lines: Lines<'_>, row: i64, kind: MarkKinds) -> bool {
     lines.row(row).is_some_and(|row| row.marks().contains(kind))
 }
 
+/// Whether the physical row holding `at` has text from elsewhere.
+pub(crate) fn elsewhere_at(screens: &Screens, at: Position) -> Result<bool, QueryError> {
+    let at = active_point(screens, at)?;
+    Lines::new(&screens.active().grid)
+        .row(at.row)
+        .map(crate::Row::is_elsewhere)
+        .ok_or(QueryError::Stale)
+}
+
 /// The most rows [`cwd_at`] looks at, `at`'s own included: it runs under the terminal's lock.
 const CWD_REACH_ROWS: i64 = 10_000;
 

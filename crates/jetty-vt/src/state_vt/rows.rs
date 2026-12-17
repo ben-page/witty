@@ -211,6 +211,9 @@ impl Writer<'_> {
             push_csi(out);
             out.push(b'K');
         }
+        if row.is_elsewhere() {
+            write_osc(out, b"633;P;", b"JettyElsewhere=1");
+        }
         self.write_marks(out, row);
         let entry = match (row.wraps(), cells.last()) {
             (true, Some(last)) if leading => Entry::Spacer(last.style()),

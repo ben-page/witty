@@ -233,19 +233,21 @@ fn saved_at_the_cursor(terminal: &Terminal) -> Vec<ScreenKind> {
 #[derive(Debug)]
 enum Step {
     Feed(Bytes),
+    Elsewhere(bool),
     Resize(Size),
     ScrollViewport(i64),
 }
 
 impl Step {
     fn generate(rng: &mut Rng) -> Self {
-        match rng.below(24) {
+        match rng.below(25) {
             0 => {
                 let small = rng.below(4) == 0;
                 let (cols, rows) = if small { (3, 3) } else { (MAX_COLS, MAX_ROWS) };
                 Self::Resize(Size::new(rng.in_range(1, cols), rng.in_range(1, rows)))
             }
             1 => Self::ScrollViewport(i64::from(rng.in_range(0, 20)) - 10),
+            2 => Self::Elsewhere(rng.below(2) == 0),
             _ => {
                 let mut bytes = Vec::new();
                 for _ in 0..rng.in_range(1, 8) {
@@ -258,6 +260,7 @@ impl Step {
 
     fn apply(&self, terminal: &mut Terminal, now: Instant) {
         match self {
+            Self::Elsewhere(on) => terminal.set_elsewhere(*on),
             Self::Feed(bytes) => terminal.feed(&bytes.0, now, &mut Discard),
             Self::Resize(size) => {
                 check_reflow(terminal, *size);

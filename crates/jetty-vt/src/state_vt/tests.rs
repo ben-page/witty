@@ -81,6 +81,7 @@ pub(super) fn assert_text_round_trips(config: &Config, input: &[u8]) {
 
 mod alternate;
 mod carried;
+mod elsewhere;
 mod history_cap;
 mod parser;
 mod pinned;

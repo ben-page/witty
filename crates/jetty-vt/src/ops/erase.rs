@@ -86,6 +86,9 @@ fn erase_cells(screen: &mut Screen, row: u16, cols: Range<u16>) {
     line.fill(usize::from(cols.start)..usize::from(cols.end), blank);
     if ends_line {
         line.set_wraps(false);
+        if cols.start == 0 {
+            line.set_elsewhere(false);
+        }
     }
 }
 

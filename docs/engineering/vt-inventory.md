@@ -434,7 +434,7 @@ intermediates, and drop a sequence that overflows (engine behaviors table).
 | `OSC 133 ; N` · `P` | New command, prompt without a fresh line | Y | N | rare | v1 | |
 | `OSC 133 ; L` · `I` | Fresh line, (kitty) | I | N | rare | v3 | |
 | `OSC 133` options: `aid=`, `cl=`, `k=`, `special_key=`, `cmdline=`, `cmdline_url=`, `jetty=` | | I | N | yes | v1 | Jetty's scanner reads `jetty=` and `cmdline_url` today. |
-| `OSC 633 ; A` · `B` · `C` · `D` · `E` · `P` | VS Code shell marks, command line, properties | N | N | yes | v1 | Jetty's scanner parses them today. |
+| `OSC 633 ; A` · `B` · `C` · `D` · `E` · `P` | VS Code shell marks, command line, properties | N | N | yes | v1 | Every mark is emitted as an event. The engine reads `JettyElsewhere=1` as the first field of `P` to flag the cursor's row during handoff. |
 | `OSC 777 ; notify ; title ; body` | Notification | Y | N | yes | v1 | Other verbs: ignore. |
 | `OSC 1337 ; File=` · `MultipartFile=` · `FilePart=` · `FileEnd` | iTerm2 images and files | P | N | yes | v3 | Images. rio: inline images behind its `graphics` feature. |
 | `OSC 1337 ; SetMark` · `CurrentDir=` · `RemoteHost=` · `SetUserVar=` · `ShellIntegrationVersion=` · `ClearScrollback` · `CursorShape=` | iTerm2 shell integration | N | N | rare | v3 | |

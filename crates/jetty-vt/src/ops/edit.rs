@@ -75,6 +75,7 @@ pub(crate) fn repeat(ctx: &mut Ctx<'_>, n: NonZeroU16) {
 
 /// Fills the screen with `E` (DECALN) and resets the cursor, margins, pen and origin mode.
 pub(crate) fn alignment_test(ctx: &mut Ctx<'_>) {
+    let elsewhere = ctx.state.elsewhere;
     ctx.state.modes.set_dec(DecMode::Origin, false);
     let screen = ctx.screen();
     let size = screen.grid.size();
@@ -84,6 +85,7 @@ pub(crate) fn alignment_test(ctx: &mut Ctx<'_>) {
     let fill = Cell::new('E', StyleId::DEFAULT);
     for row in 0..size.rows() {
         let line = screen.grid.row_mut(row);
+        line.record_origin(elsewhere);
         line.fill(0..usize::from(size.cols()), fill);
         line.set_wraps(false);
     }

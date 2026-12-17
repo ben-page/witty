@@ -231,3 +231,23 @@ fn a_link_never_extends_past_the_last_column() {
     let last = hit.ranges.last().unwrap();
     assert_eq!(last.end, pos(&t, 1, 1));
 }
+
+#[test]
+fn a_handed_over_screen_keeps_what_was_printed_elsewhere() {
+    let mut t = term();
+    t.set_elsewhere(true);
+    feed(&mut t, "/etc/hosts");
+    t.set_elsewhere(false);
+    let restored = TermState::from_vt(
+        20,
+        5,
+        1000,
+        false,
+        &t.state_as_vt(),
+        std::time::Instant::now(),
+    );
+    for screen in [&t, &restored] {
+        assert_eq!(screen.elsewhere_at(pos(screen, 0, 1)), Ok(true));
+        assert_eq!(screen.elsewhere_at(pos(screen, 1, 1)), Ok(false));
+    }
+}

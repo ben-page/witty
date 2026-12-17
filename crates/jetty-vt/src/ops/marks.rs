@@ -70,6 +70,18 @@ fn parse_status(field: &[u8]) -> Option<i32> {
 
 /// Records `mark` on the cursor's row, after a fresh line for the marks that start a prompt.
 pub(crate) fn record(ctx: &mut Ctx<'_>, mark: &ShellMark) {
+    // A handoff can flag a row even without shell marks. It can never clear the flag.
+    if mark.protocol == MarkProtocol::Osc633
+        && mark.kind == b'P'
+        && mark
+            .fields
+            .first()
+            .is_some_and(|field| field == b"JettyElsewhere=1")
+    {
+        let screen = ctx.screen();
+        screen.grid.row_mut(screen.cursor.row()).set_elsewhere(true);
+        return;
+    }
     let Some(action) = classify(mark) else {
         return;
     };

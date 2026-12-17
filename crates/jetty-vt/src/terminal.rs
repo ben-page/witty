@@ -78,6 +78,12 @@ impl Terminal {
         }
     }
 
+    /// Sets whether text fed from now on comes from another machine or a container.
+    /// The host decides and the engine remembers which rows received that text.
+    pub fn set_elsewhere(&mut self, on: bool) {
+        self.state.elsewhere = on;
+    }
+
     /// Consumes `bytes` of program output. Replies and events go to `sink` in the order of the bytes that caused
     /// them; `now` is the time of this call. A synchronized update whose deadline is at or before `now` ends first.
     pub fn feed<S: Sink>(&mut self, bytes: &[u8], now: Instant, sink: &mut S) {
@@ -387,6 +393,15 @@ impl Terminal {
     /// [`QueryError`] when `at` is stale or on the other screen.
     pub fn link_at(&self, at: Position) -> Result<Option<LinkAt<'_>>, QueryError> {
         query::link_at(&self.state, at)
+    }
+
+    /// Whether the row holding `at` has text from another machine or a container.
+    ///
+    /// # Errors
+    ///
+    /// [`QueryError`] when `at` is stale or on the other screen.
+    pub fn elsewhere_at(&self, at: Position) -> Result<bool, QueryError> {
+        query::elsewhere_at(&self.state.screens, at)
     }
 
     /// The working folder, as the raw OSC 7 payload (for example `file://host/path`), that was current at the

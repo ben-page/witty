@@ -86,6 +86,10 @@ gives exactly the row a rewrite would (each wide character must be its head and 
 row is rewritten). Tests compare every reflow with the full rewrap (`a_skipping_reflow_equals_the_full_rewrap` and each
 resize of the seeded random test).
 
+Every output row that receives text from a flagged row inherits its flag, including every part of a split row.
+Joining rows combines their flags. A blank row keeps its flag while it survives. Trailing blanks still give way to
+text when the screen narrows.
+
 **The cap after a reflow.** A transient narrowing (a tiling split, a window snap) must not lose history for good, so
 the rebuilt history keeps every row the reflow produced, up to `History::REFLOW_CAP_MULTIPLE` (4) times its cap; past
 that, the oldest go. A push into a history at or over its cap evicts one row, so the excess neither grows nor is

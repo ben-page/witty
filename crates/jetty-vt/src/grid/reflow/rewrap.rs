@@ -37,6 +37,8 @@ pub(super) struct Rewrapper<'s> {
     fill: usize,
     /// Whether the last input row wrapped, so the next one continues its line.
     continuing: bool,
+    /// Unlike marks, this flag follows every part of the input row.
+    elsewhere: bool,
     pending: Option<Metadata>,
 }
 
@@ -54,6 +56,7 @@ impl<'s> Rewrapper<'s> {
             spare: Vec::new(),
             fill: 0,
             continuing: false,
+            elsewhere: false,
             pending: None,
         }
     }
@@ -82,6 +85,7 @@ impl<'s> Rewrapper<'s> {
             self.place(row, fit);
             return;
         }
+        self.elsewhere = row.is_elsewhere();
         if !self.continuing {
             self.open_row();
         }
@@ -165,6 +169,7 @@ impl<'s> Rewrapper<'s> {
         let (Some(pending), Some(row)) = (self.pending.take(), self.rows.last_mut()) else {
             return;
         };
+        row.record_origin(self.elsewhere);
         row.set_marks(row.marks() | pending.marks);
         if pending.exit_status.is_some() {
             row.set_exit_status(pending.exit_status);
@@ -185,7 +190,8 @@ impl<'s> Rewrapper<'s> {
 
     fn open_row(&mut self) {
         let start = self.next_start();
-        let row = take_row(&mut self.spare, self.cols);
+        let mut row = take_row(&mut self.spare, self.cols);
+        row.set_elsewhere(self.elsewhere);
         self.rows.push(row);
         self.starts.push(start);
         self.fill = 0;

@@ -229,6 +229,7 @@ impl Walk<'_> {
         let ObservedRow {
             cells,
             wraps,
+            elsewhere,
             marks,
             exit_status,
             cwd,
@@ -245,6 +246,7 @@ impl Walk<'_> {
             &target.cells.len(),
         );
         self.differs(&format!("{path}.wraps"), wraps, &target.wraps);
+        self.differs(&format!("{path}.elsewhere"), elsewhere, &target.elsewhere);
         self.differs(&format!("{path}.marks"), marks, &target.marks);
         self.differs(
             &format!("{path}.exit_status"),

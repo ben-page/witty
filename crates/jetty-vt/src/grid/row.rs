@@ -51,6 +51,7 @@ impl Extras {
 pub struct Row {
     cells: Vec<Cell>,
     wraps: bool,
+    elsewhere: bool,
     marks: MarkKinds,
     extras: Option<Box<Extras>>,
     /// Where the row starts in its logical line, given by `History` when the row enters history, so that finding a
@@ -70,6 +71,7 @@ impl Row {
         Self {
             cells: vec![plain(blank); cols],
             wraps: false,
+            elsewhere: false,
             marks: MarkKinds::empty(),
             extras: None,
             history_start: 0,
@@ -98,6 +100,21 @@ impl Row {
     #[must_use]
     pub fn wraps(&self) -> bool {
         self.wraps
+    }
+
+    /// Whether text from another machine or a container was printed on this row.
+    #[must_use]
+    pub fn is_elsewhere(&self) -> bool {
+        self.elsewhere
+    }
+
+    pub(crate) fn set_elsewhere(&mut self, on: bool) {
+        self.elsewhere = on;
+    }
+
+    /// A local write can leave text from elsewhere on the same row.
+    pub(crate) fn record_origin(&mut self, elsewhere: bool) {
+        self.elsewhere |= elsewhere;
     }
 
     /// The shell marks that start on this row.
@@ -337,6 +354,7 @@ impl Row {
         self.cells.clear();
         self.cells.resize(cols, plain(blank));
         self.wraps = false;
+        self.elsewhere = false;
         self.marks = MarkKinds::empty();
         self.extras = None;
     }
@@ -453,6 +471,7 @@ impl Row {
 pub(crate) struct ObservedRow<S> {
     pub(crate) cells: Vec<super::cell::ObservedCell<S>>,
     pub(crate) wraps: bool,
+    pub(crate) elsewhere: bool,
     pub(crate) marks: MarkKinds,
     pub(crate) exit_status: Option<i32>,
     pub(crate) cwd: Option<Arc<[u8]>>,
@@ -468,6 +487,7 @@ impl Row {
         let Self {
             cells,
             wraps,
+            elsewhere,
             marks,
             extras,
             history_start: _,
@@ -483,6 +503,7 @@ impl Row {
         ObservedRow {
             cells: cells.iter().map(|cell| cell.observe(resolve)).collect(),
             wraps: *wraps,
+            elsewhere: *elsewhere,
             marks: *marks,
             exit_status,
             cwd,

@@ -7,10 +7,12 @@ use crate::width::{Width, width};
 const AW: PrintOpts = PrintOpts {
     autowrap: true,
     insert: false,
+    elsewhere: false,
 };
 const NO_AW: PrintOpts = PrintOpts {
     autowrap: false,
     insert: false,
+    elsewhere: false,
 };
 
 fn screen(cols: u16, rows: u16) -> Screen {
@@ -182,7 +184,7 @@ fn zero_width_marks_are_capped_per_cell() {
     let mut screen = screen(5, 1);
     print_str(&mut screen, "a", AW);
     for _ in 0..10_000 {
-        attach_zero_width(&mut screen, '\u{301}');
+        attach_zero_width(&mut screen, '\u{301}', false);
     }
     assert_eq!(
         screen.grid.rows()[0].zero_width(0).chars().count(),
@@ -235,10 +237,7 @@ fn prepared(start: u16) -> Screen {
 fn print_ascii_matches_print_char_by_char() {
     let alphabet = b"abcdefghijkl";
     for autowrap in [true, false] {
-        let opts = PrintOpts {
-            autowrap,
-            insert: false,
-        };
+        let opts = PrintOpts { autowrap, ..AW };
         for start in 0..5 {
             for len in 0..=12 {
                 let run = &alphabet[..len];

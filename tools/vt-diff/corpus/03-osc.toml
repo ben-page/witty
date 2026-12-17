@@ -219,7 +219,7 @@ sources = [
   "VS Code shell integration (https://code.visualstudio.com/docs/terminal/shell-integration), OSC 633: \"OSC 633 ; E ; <commandline> [; <nonce>] ST: Explicitly set the command line with an optional nonce.\"",
   "VS Code shell integration (https://code.visualstudio.com/docs/terminal/shell-integration), OSC 633: \"The command line can escape ASCII characters using the \\xAB format, where AB is the hexadecimal representation of the character code (case insensitive), and escape the \\ character using \\\\.\"",
   "VS Code shell integration (https://code.visualstudio.com/docs/terminal/shell-integration), OSC 633: \"OSC 633 ; P ; <Property>=<Value> ST: Set a property on the terminal, only known properties will be handled.\"",
-  "jetty-vt inventory (docs/engineering/vt-inventory.md), OSC 633: \"Jetty's scanner parses them today.\"",
+  "jetty-vt inventory (docs/engineering/vt-inventory.md), OSC 633: \"Every mark is emitted as an event.\"",
 ]
 [case.expect]
 output = [ { event = 'shell-mark 633;A' }, { event = 'shell-mark 633;B' }, { event = 'shell-mark 633;E;echo\\x3bhi;n0nce' }, { event = 'shell-mark 633;C' }, { event = 'shell-mark 633;D;0' }, { event = 'shell-mark 633;P;Cwd=/tmp' } ]

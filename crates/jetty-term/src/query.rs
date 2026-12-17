@@ -184,6 +184,15 @@ impl TermState {
             .is_some_and(|c| c.kind() == CellKind::Wide)
     }
 
+    /// Whether the row holding `at` has text from another machine or a container.
+    ///
+    /// # Errors
+    ///
+    /// [`QueryError`] when `at` is stale or on the other screen.
+    pub fn elsewhere_at(&self, at: Pos) -> Result<bool, QueryError> {
+        Ok(self.term.elsewhere_at(from_wire(at))?)
+    }
+
     /// The folder (host, path) that was current at the nearest shell mark at or above `at`; `None` when no
     /// mark there knew one. The host is empty for a URL without one, as in [`TermEvent::Cwd`](crate::TermEvent::Cwd).
     ///

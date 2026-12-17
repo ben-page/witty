@@ -21,7 +21,8 @@ and the parser only when called and writes only sequences the engine already par
    and one in the last column, where no HT starts, made in the column to its left and moved there with ICH (on a row
    that wraps, from the next row, once its first character has made the wrap); a row's shell marks after its text, a
    prompt as `OSC 133;P` (`A` starts a fresh line, which would split the row), with an `OSC 7` first when the mark's
-   stamp differs from the last one written.
+   stamp differs from the last one written. A flagged row also gets `OSC 633;P;JettyElsewhere=1 ST` after its text, even without
+   marks. Only that exact first property sets the flag. It records no mark or folder and cannot clear a flag.
 3. The alternate screen, active or not, because `?47` and `?1049` leave its text, saved cursor and kitty stack behind:
    entered with `?47h`, its saved cursor and kitty stack, its rows, then left with `?47l` when the primary is active.
    When the alternate is active, a `CUP` to the primary cursor's place comes before the `?47h`: the switch leaves the
@@ -41,6 +42,7 @@ the width), not by their representation.
 
 **Not carried, deliberately.**
 
+- Whether new text comes from elsewhere. The new server asks the PTY again before feeding output.
 - `last_printed`, what `REP` repeats: recreating it means printing a character, which changes a cell.
 - The inactive screen's cursor, margins, tab stops and character sets: a switch overwrites them with the active
   screen's, so nothing observes them. The exception is the primary's row and column while the alternate screen is

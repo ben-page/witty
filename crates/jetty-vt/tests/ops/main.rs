@@ -7,6 +7,7 @@ mod charset;
 mod common;
 mod cursor;
 mod edit;
+mod elsewhere;
 mod erase;
 mod resize;
 mod save;

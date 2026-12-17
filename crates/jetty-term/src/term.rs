@@ -110,6 +110,12 @@ impl TermState {
         state
     }
 
+    /// Sets whether text fed from now on comes from another machine or a container.
+    /// The host decides and the engine remembers which rows received that text.
+    pub fn set_elsewhere(&mut self, on: bool) {
+        self.term.set_elsewhere(on);
+    }
+
     /// Parses `bytes` from the PTY, read at `now`, and writes the resulting [`TermEvent`]s and
     /// query replies into `out`, within its bounds: the events in the byte order of what caused
     /// them, the replies in the order of their queries. Several reads of one batch go into the

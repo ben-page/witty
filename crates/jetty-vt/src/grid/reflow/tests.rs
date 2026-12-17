@@ -38,5 +38,6 @@ pub(super) fn at(line: u64, offset: u32) -> LineOffset {
 mod cap;
 mod cases;
 mod cols;
+mod elsewhere;
 mod rows;
 mod saved;
