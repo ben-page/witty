@@ -25,7 +25,8 @@
 //! - The process (`unix/process.rs`): its priority, standard streams, user database entry, host name and a new
 //!   session ([`new_session`]).
 //! - `/proc` (`unix/procfs.rs`, Linux): [`ProcFs`], a process's identity, working directory and group, and whether it
-//!   shares this process's mounts.
+//!   shares this process's mounts. The PTY reader and link query use [`process_is_elsewhere`]
+//!   (`unix/elsewhere.rs`) for the foreground group leader.
 //! - The mount table (`mounts.rs`, the trait; `unix/mounts.rs`, Linux): [`MountTable`], the mount points the process
 //!   sees, read from `/proc/self/mountinfo` by [`ProcMountTable`] (`mount_table`); [`NoMountTable`] knows none.
 //! - Filesystem calls with a deadline (`probe.rs`, portable): [`probe::Prober`] runs each call on a kept worker thread
@@ -127,6 +128,8 @@ pub use token::{ActivationToken, MAX_ACTIVATION_TOKEN};
 pub use unix::child::{Pollable, Signal, signal_group, wait_readable};
 #[cfg(all(unix, target_os = "linux"))]
 pub use unix::child::{ProcessHandle, Ready, wait_readable_or_exit};
+#[cfg(all(unix, target_os = "linux"))]
+pub use unix::elsewhere::process_is_elsewhere;
 #[cfg(all(unix, target_os = "linux"))]
 pub use unix::fdpass::try_send_with_fds;
 #[cfg(all(unix, target_os = "linux"))]

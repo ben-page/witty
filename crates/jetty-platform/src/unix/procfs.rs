@@ -136,9 +136,9 @@ impl ProcIdentity {
 }
 
 /// Most bytes of `/proc/<pid>/cmdline` read.
-pub(super) const CMDLINE_MAX_BYTES: u64 = 64 * 1024;
+pub(super) const CMDLINE_MAX_BYTES: usize = 64 * 1024;
 /// Most arguments kept from the command line.
-const CMDLINE_MAX_ARGS: usize = 256;
+pub(super) const CMDLINE_MAX_ARGS: usize = 256;
 
 /// The identity of process `pid` ([`ProcFs::identity`](crate::ProcFs::identity) on the system's
 /// `/proc`).
@@ -206,7 +206,7 @@ impl ProcFs {
     pub fn identity(&self, pid: u32) -> Option<ProcIdentity> {
         let dir = open_proc_dir_in(&self.root, pid)?;
         let name = read_comm(&dir)?;
-        let argv = parse_cmdline(&read_proc_file(&dir, "cmdline", CMDLINE_MAX_BYTES)?);
+        let argv = parse_cmdline(&read_proc_file(&dir, "cmdline", CMDLINE_MAX_BYTES as u64)?);
         let stat = String::from_utf8(read_proc_file(&dir, "stat", PROC_LINE_MAX_BYTES)?).ok()?;
         Some(ProcIdentity {
             name,

@@ -5,6 +5,9 @@
 
 /// Waiting on descriptors and child processes, and the process handle.
 pub(crate) mod child;
+/// Whether a foreground program works on another machine or in a container.
+#[cfg(target_os = "linux")]
+pub(crate) mod elsewhere;
 /// Packet sockets that carry descriptors: the keeper's socket (Linux).
 #[cfg(target_os = "linux")]
 pub(crate) mod fdpass;

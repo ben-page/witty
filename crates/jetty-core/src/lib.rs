@@ -9,6 +9,7 @@ mod closing;
 mod command;
 mod command_line;
 mod context;
+mod elsewhere;
 mod ids;
 mod layout;
 mod lifecycle;
@@ -51,6 +52,7 @@ pub use context::{
     Branch, ContextAnswer, ContextChange, ContextFact, ContextFolder, ContextKey, GitContext,
     RepoId, TerminalContext,
 };
+pub use elsewhere::{may_run_elsewhere, runs_elsewhere};
 pub use ids::{ID_LIMIT, IdGen, SessionId, TabId, TerminalId, WindowId, WorkspaceId};
 pub use layout::{
     FocusDir, Layout, MAX_SPLIT_DEPTH, MAX_SPLIT_RATIO, MIN_SPLIT_RATIO, Rect, Removal, SplitDir,
