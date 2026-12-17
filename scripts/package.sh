@@ -1,6 +1,11 @@
 #!/usr/bin/env bash
 # Builds Witty's Linux release in a container. Caches under target/package/ and writes
 # the archive, sha256 sum, debug archive and release.json under target/dist/.
+# The container writes /out/bin/<program> (stripped, 0755), /out/debug/<program>.debug,
+# /out/glibc.txt (highest required version) and /out/about/<app dir>.json (cargo-about).
+# release.json gives the site exactly version, label ("preview N" for X.Y.Z-preview.N,
+# otherwise the version), tag (v + version), archive (basename), size (integer bytes)
+# and sha256 (lowercase hex). The debug archive is separate and stays with the owner.
 # Never tags, uploads or installs. Requires podman or docker, git, python3 (3.11+), tar, xz, sha256sum.
 # Exit 0 when written, 1 when a check fails, 2 for refusal or bad arguments.
 
@@ -141,6 +146,69 @@ build_apps() {
   max_glibc /out/bin/* >/out/glibc.txt
 }
 
+stage_archive() (
+  local top=$1 out=$2 notices=$3 size icon
+  umask 022
+  mkdir -p "$top/bin" "$top/scripts"
+  install -m 0755 "$out"/bin/* "$top/bin/"
+  install -m 0755 packaging/install.sh "$top/"
+  install -m 0755 scripts/install-desktop.sh "$top/scripts/"
+  install -m 0644 packaging/README LICENSE-MIT LICENSE-APACHE "$top/"
+  install -m 0644 "$notices" "$top/THIRD-PARTY-NOTICES.txt"
+  # Mirror the files install-desktop.sh needs, excluding ignored files in assets/.
+  for size in 16 22 24 32 48 64 128 256 512; do
+    icon="assets/icons/hicolor/${size}x${size}/apps/witty.png"
+    install -Dm 0644 "$icon" "$top/$icon"
+  done
+  install -m 0644 assets/icons/witty{,-symbolic}.svg "$top/assets/icons/"
+)
+
+write_release_json() {
+  python3 -I - "$1" "$2" "$3" "$(release_label "$2")" <<'PY'
+import hashlib
+import json
+from pathlib import Path
+import sys
+
+_, output, version, path, label = sys.argv
+archive = Path(path)
+with archive.open("rb") as f:
+    digest = hashlib.file_digest(f, "sha256").hexdigest()
+with open(output, "w", encoding="utf-8") as f:
+    json.dump({
+        "version": version, "label": label, "tag": f"v{version}",
+        "archive": archive.name, "size": archive.stat().st_size, "sha256": digest,
+    }, f, indent=2)
+    f.write("\n")
+PY
+}
+
+publish() {
+  local run=$1 file earlier published=()
+  shift
+  mkdir -p target/dist "$run/previous"
+  # Keep hard links until the last rename succeeds. This also refuses a directory
+  # in place of any output before replacing the first file.
+  for file in "$@"; do
+    if [[ -e target/dist/$file || -L target/dist/$file ]]; then
+      ln -PT "target/dist/$file" "$run/previous/$file"
+    fi
+  done
+  for file in "$@"; do
+    if ! mv -fT "$run/$file" "target/dist/$file"; then
+      for earlier in "${published[@]}"; do
+        if [[ -e $run/previous/$earlier || -L $run/previous/$earlier ]]; then
+          ln -fPT "$run/previous/$earlier" "target/dist/$earlier"
+        else
+          rm -f "target/dist/$earlier"
+        fi
+      done
+      return 1
+    fi
+    published+=("$file")
+  done
+}
+
 [[ "${BASH_SOURCE[0]}" != "$0" ]] && return 0
 set -euo pipefail
 if [[ $# == 1 && $1 == --in-container ]]; then
@@ -151,5 +219,66 @@ if [[ $# == 1 && $1 == --in-container ]]; then
   build_apps
   exit 0
 fi
-echo 'package: archive assembly is not available yet' >&2
-exit 2
+if (( $# )); then
+  echo "usage: $0" >&2
+  exit 2
+fi
+
+unset CDPATH
+cd "$(dirname "${BASH_SOURCE[0]}")/.."
+require_clean . || exit 2
+version="$(workspace_version Cargo.toml)" || {
+  echo 'package: invalid workspace version in Cargo.toml' >&2
+  exit 2
+}
+engine="$(container_engine)" || exit 2
+set -E
+trap 'exit 1' ERR
+commit="$(git rev-parse HEAD)"
+timestamp="$(git show -s --format=%ct "$commit")"
+image="$(build_image "$engine")"
+mkdir -p target/package
+run="$(mktemp -d "$PWD/target/package/run.XXXXXXXX")"
+trap 'rm -rf -- "$run"' EXIT
+run_build "$engine" "$image" "$run"
+
+MIN_GLIBC="$(sed -n 's/^MIN_GLIBC=//p' packaging/install.sh)"
+required="$(<"$run/glibc.txt")"
+if [[ ! $MIN_GLIBC =~ ^[0-9]+\.[0-9]+$ || ! $required =~ ^[0-9]+\.[0-9]+(\.[0-9]+)?$ ]] ||
+    ! version_at_least "$MIN_GLIBC" "$required"; then
+  echo "package: build requires glibc $required, installer promises glibc $MIN_GLIBC" >&2
+  exit 1
+fi
+if ! home_leaks "$HOME" "$run"/bin/* "$run"/debug/* >&2; then
+  echo 'package: home path check failed' >&2
+  exit 1
+fi
+source scripts/install.sh # apps()
+reports=()
+while read -r folder pkg; do
+  program="$(bin_of "apps/$folder")"
+  for file in "$run/bin/$program" "$run/debug/$program.debug"; do
+    [[ -s $file ]] || { echo "package: missing $file" >&2; exit 1; }
+  done
+  reports+=("$run/about/$folder.json")
+done < <(apps)
+python3 -I scripts/notices.py --title "Witty $version third-party notices" \
+  --vendored packaging/licenses/crates.txt --assets packaging/licenses/assets.txt \
+  --out "$run/notices" "${reports[@]}"
+
+top="witty-$version-x86_64-linux"
+archive="$top.tar.xz"
+stage_archive "$run/$top" "$run" "$run/notices"
+mv "$run/debug" "$run/$top-debug"
+(
+  cd "$run"
+  for dir in "$top" "$top-debug"; do
+    tar --sort=name --owner=0 --group=0 --numeric-owner --mtime="@$timestamp" -cf - "$dir" |
+      xz -9 >"$dir.tar.xz"
+  done
+  sha256sum "$archive" >"$archive.sha256"
+  write_release_json release.json "$version" "$archive"
+)
+
+publish "$run" "$archive" "$archive.sha256" "$top-debug.tar.xz" release.json
+echo "package: built $commit as $archive"
