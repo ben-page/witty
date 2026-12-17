@@ -166,9 +166,11 @@ fn unseen(d: Does) -> Does {
 }
 
 /// Runs `frames` with the records of each frame's last `late(frame)` events a frame late, which is how a tap that is
-/// behind gives them, and checks that nothing is typed twice, lost or left down.
-fn assert_late_records_hold(frames: &[&[Does]], late: impl Fn(usize) -> usize) {
+/// behind gives them, and checks that nothing is typed twice, lost or left down. With `drops_first`, the first frame
+/// is the first with the keyboard back, whose drain the app drops.
+fn assert_late_records_hold(frames: &[&[Does]], drops_first: bool, late: impl Fn(usize) -> usize) {
     let mut k = Keyboard::new();
+    k.drops_records = drops_first;
     let mut sent = Vec::new();
     let mut owed: Vec<Does> = Vec::new();
     let mut what = Vec::new();
@@ -203,8 +205,8 @@ fn no_twin_stays_down_whatever_records_come_a_frame_late() {
             for frames in cuts(&does) {
                 // Each frame's last record late or not, in every combination; then whole frames late.
                 for which in 0..1_usize << frames.len() {
-                    assert_late_records_hold(&frames, |i| which >> i & 1);
-                    assert_late_records_hold(&frames, |i| (which >> i & 1) * usize::MAX);
+                    assert_late_records_hold(&frames, false, |i| which >> i & 1);
+                    assert_late_records_hold(&frames, false, |i| (which >> i & 1) * usize::MAX);
                 }
             }
         }
@@ -226,5 +228,32 @@ fn no_twin_stays_down_when_the_first_frames_records_are_dropped() {
                 assert_typed_and_up(&does, &sent, &what);
             }
         }
+    }
+}
+
+#[test]
+fn no_twin_stays_down_when_the_first_frames_records_are_dropped_and_others_come_late() {
+    // The first frame's events never get a record, so a late record must not be spent on one of them.
+    for twins in [[MAIN_5, KP_5], [MAIN_4, KP_LEFT], [MAIN_LEFT, KP_LEFT]] {
+        for does in orders(&twins, 4) {
+            for frames in cuts(&does) {
+                for which in 0..1_usize << frames.len() {
+                    assert_late_records_hold(&frames, true, |i| which >> i & 1);
+                    assert_late_records_hold(&frames, true, |i| (which >> i & 1) * usize::MAX);
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn a_frames_late_records_are_spent_in_their_order() {
+    // Keypad 5's press is a repeat to egui, so it is not remembered: the main 5's record is of the first press left,
+    // Keypad 5's of the last.
+    let first = [Down(MAIN_5), Down(KP_5), Up(MAIN_5), Again(KP_5)];
+    for drops_first in [false, true] {
+        assert_late_records_hold(&[&first, &[Again(KP_5), Up(KP_5)]], drops_first, |i| {
+            if i == 0 { usize::MAX } else { 0 }
+        });
     }
 }

@@ -160,7 +160,7 @@ impl KeyTagger {
             let record = self.drained[i];
             if record.action == KeyAction::Release && text_of(record.key).is_some() {
                 self.release_text(record);
-            } else if !self.spend(record) {
+            } else if !self.spend(i) {
                 self.file(Pending::new(record, self.frame));
             }
         }
