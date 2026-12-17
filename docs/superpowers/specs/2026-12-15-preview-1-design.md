@@ -1,7 +1,7 @@
 # Preview 1: the rename to Witty, the site and the download: design
 
 Date: 2026-12-15
-Status: Draft, waiting for the owner's approval
+Status: Approved 2026-12-16
 
 Items marked **(call)** were settled by the writing session, not by the owner. Everything else the owner said or picked,
 or is a fact about the repo.
