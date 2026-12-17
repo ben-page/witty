@@ -173,7 +173,7 @@ footer
 
 - Page `#f6f7f8`, text `#1b1c1f`, secondary text `#4e5157`, all type in Inter. Headline weight 600, tight spacing, left
   aligned. Roomy; areas are separated by space and shade, not lines.
-- **The Download button is the icon's amber, `#f2b54c`, with `#1b1c1f` text. It is the only amber button on the page.**
+- **The Download button is the icon's amber, `#fdaf46` (the new icon's accent; the mockup used the old icon's `#f2b54c`), with `#1b1c1f` text. It is the only amber button on the page.**
   "View on GitHub" stays grey.
 - The landing page is light only, as drawn. The docs pages offer light and dark. **(call)**
 - The top bar has Docs and GitHub. The mockup's "Features" and "Guides" are dropped: the features are on the page
