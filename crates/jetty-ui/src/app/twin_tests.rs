@@ -2,8 +2,9 @@
 //! its own: each reaches the terminal with its own press, repeats and release.
 
 use egui::{Event, Key, Modifiers};
+use jetty_config::{Action, parse_chord};
 use jetty_platform::{KeyAction, KeyMods, KeyRecord, KeypadKey, RecordedKey};
-use jetty_protocol::{KeyCode, KeyKind, KeyName};
+use jetty_protocol::{ClientMsg, KeyCode, KeyKind, KeyName};
 
 use super::ClientApp;
 use super::keypad_tests::{in_the_overview_preview, keys_to};
@@ -127,5 +128,57 @@ fn a_main_press_after_both_lost_the_keyboard_is_one_plain_press() {
             keys_to(&app.take_sent(), term(1)),
             [(KeyKind::Release, C5, String::new())]
         );
+    }
+}
+
+/// The app with Ctrl+5 bound to the Jetty mode toggle, in the panes or with the keyboard in the Overview's preview.
+fn toggling(tap: &FakeTap, in_overview: bool) -> ClientApp {
+    let mut app = ClientApp::with_key_tap(tap);
+    let toggle = (
+        parse_chord("ctrl+5").expect("valid chord"),
+        Action::ToggleJettyMode,
+    );
+    app.bindings.push(toggle.clone());
+    app.toggle_only.push(toggle);
+    if in_overview {
+        in_the_overview_preview(&mut app);
+    }
+    app
+}
+
+/// How often the toggle flipped since the last call.
+fn flips(app: &ClientApp) -> usize {
+    app.take_sent()
+        .iter()
+        .filter(|m| matches!(m, ClientMsg::SetJettyMode { .. }))
+        .count()
+}
+
+#[test]
+fn a_toggles_chord_on_a_held_keys_twin_flips_it_once() {
+    let ctrl = |pressed| vec![key_event(Key::Num5, pressed, false, Modifiers::CTRL)];
+    for in_overview in [false, true] {
+        let tap = FakeTap::default();
+        let mut app = toggling(&tap, in_overview);
+        tap.push(record(KEYPAD, KeyAction::Press));
+        app.frame(down());
+        assert_eq!(flips(&app), 0);
+        // egui calls this press a repeat of Keypad 5's.
+        tap.push(record(MAIN, KeyAction::Press));
+        app.frame(ctrl(true));
+        assert_eq!(flips(&app), 1, "Overview: {in_overview}");
+        app.frame(ctrl(true));
+        assert_eq!(flips(&app), 0, "its autorepeat");
+        tap.push(record(KEYPAD, KeyAction::Release));
+        app.frame(ctrl(false));
+        // And this autorepeat a first press.
+        app.frame(ctrl(true));
+        app.frame(ctrl(true));
+        assert_eq!(flips(&app), 0, "its autorepeat after Keypad 5 came up");
+        tap.push(record(MAIN, KeyAction::Release));
+        app.frame(ctrl(false));
+        tap.push(record(MAIN, KeyAction::Press));
+        app.frame(ctrl(true));
+        assert_eq!(flips(&app), 1, "pressed again");
     }
 }

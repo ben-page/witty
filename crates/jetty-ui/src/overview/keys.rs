@@ -58,7 +58,7 @@ impl OverviewState {
         // The key router's order: a release owed to the preview, whatever
         // the keyboard is at.
         self.owed_release(unit, tagger);
-        if self.toggle_key(ev) {
+        if self.toggle_key(unit, tagger) {
             return;
         }
         if let Event::Paste(text) = ev
@@ -134,17 +134,18 @@ impl OverviewState {
     }
 
     /// The Jetty mode toggle's chord, wherever the keyboard is (list, search
-    /// box or preview) and whether Jetty mode is on or off: `true` when `ev`
+    /// box or preview) and whether Jetty mode is on or off: `true` when `unit`
     /// is a press of it, which takes the unit (its text with it). One toggle
-    /// per press: its repeats take the unit and do nothing.
-    fn toggle_key(&mut self, ev: &Event) -> bool {
+    /// per press: its repeats take the unit and do nothing
+    /// ([`KeyUnit::is_repeat`]).
+    fn toggle_key(&mut self, unit: &KeyUnit<'_>, tagger: &KeyTagger) -> bool {
         let Event::Key {
             key,
             physical_key,
             pressed: true,
-            repeat,
             modifiers,
-        } = ev
+            ..
+        } = unit.event
         else {
             return false;
         };
@@ -153,7 +154,7 @@ impl OverviewState {
         {
             return false;
         }
-        if !*repeat {
+        if !unit.is_repeat(tagger) {
             self.push_effect(Effect::RunAction(Action::ToggleJettyMode));
         }
         true

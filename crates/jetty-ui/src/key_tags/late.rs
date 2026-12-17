@@ -10,8 +10,8 @@
 //! autorepeat, so it is not remembered. Its record may then be spent on another late press of that frame. With Keypad 5
 //! held: the main 5 down, Keypad 5 up, the main 5 up and Keypad 5 down in one frame, all four records late. The main
 //! 5's record is spent on Keypad 5's second press, and Keypad 5's own tags its next autorepeat as one more press. Its
-//! release ends that one, and the `5` its second press went as stays down in the program until the main 5 is pressed and
-//! released again.
+//! release ends that one, and the `5` its second press went as stays down in the program until the main 5 is pressed
+//! and released again.
 
 use egui::Key;
 use jetty_platform::{KeyAction, KeyRecord, MAX_KEY_RECORDS};

@@ -44,6 +44,24 @@ impl KeyUnit<'_> {
     pub(crate) fn events(&self) -> usize {
         1 + usize::from(self.text.is_some())
     }
+
+    /// Whether it is a key's autorepeat, for what one press does once. egui's flag alone is wrong while a main key and
+    /// its keypad twin are held: the second one's press, which has a tag, comes as a repeat, and after one's release
+    /// the other's autorepeat comes as a first press.
+    #[must_use]
+    pub(crate) fn is_repeat(&self, tagger: &KeyTagger) -> bool {
+        let Event::Key {
+            key,
+            physical_key,
+            pressed: true,
+            repeat,
+            ..
+        } = self.event
+        else {
+            return false;
+        };
+        self.tag.is_none() && (*repeat || tagger.holds(*key, *physical_key))
+    }
 }
 
 /// Where a unit sits in its frame's events, and its tags. Kept by index, so the buffer of units

@@ -126,7 +126,7 @@ impl ClientApp {
             }
             // Holding the chord that just closed the palette must not reopen
             // it, and one press of the Jetty mode chord flips it once.
-            if matches!(unit.event, egui::Event::Key { repeat: true, .. }) {
+            if unit.is_repeat(&self.key_tags) {
                 routed.retain(|r| {
                     !matches!(
                         r,

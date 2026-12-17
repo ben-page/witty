@@ -19,8 +19,8 @@
 //! 2. A press takes the oldest press record that predicts it, an unspent one first, but not a held key's next press
 //!    record while that key's release is still to come. The older press records are dropped, and its key is down.
 //! 3. A release takes the oldest release record of a key that is down with its physical key and its key; else of a
-//!    press that was never matched and predicts it; else of a key that is down with its physical key. Its key is up from
-//!    the next frame on.
+//!    press that was never matched and predicts it; else of a key that is down with its physical key. Its key is up
+//!    from the next frame on.
 //! 4. A record no event took by the end of the next frame is dropped. A release's key is then up.
 //!
 //! Keypad `*` has no egui key: egui reports it as `Text("*")` only.
@@ -304,6 +304,12 @@ impl KeyTagger {
     /// are all tagged before any is routed, and those before the release are still the held key's.
     pub(crate) fn is_down(&self, code: u32) -> bool {
         self.down.is_down(code)
+    }
+
+    /// Whether a press event of `key` and `physical` that has no tag can be the autorepeat of a recorded key that is
+    /// down ([`Self::is_down`]).
+    pub(crate) fn holds(&self, key: Key, physical: Option<Key>) -> bool {
+        self.down.holds(key, physical)
     }
 
     /// The tap's modifiers at the start of the frame, `None` while the platform cannot tell.

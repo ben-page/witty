@@ -116,6 +116,11 @@ impl DownKeys {
         self.0.iter().any(|d| d.code == code)
     }
 
+    /// Whether a key that was down at some time in this frame repeats as a press event of `key` and `physical`.
+    pub(super) fn holds(&self, key: Key, physical: Option<Key>) -> bool {
+        self.0.iter().any(|d| d.press.repeats_as(key, physical))
+    }
+
     /// Forgets every key.
     pub(super) fn clear(&mut self) {
         self.0.clear();
