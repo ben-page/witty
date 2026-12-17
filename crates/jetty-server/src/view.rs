@@ -1,6 +1,6 @@
 //! Conversions from the domain model to wire views.
 
-use jetty_core::{Cwd, DEFAULT_TITLE, Model, Tab, TerminalId, Workspace};
+use jetty_core::{DEFAULT_TITLE, Model, Tab, TerminalId, Workspace};
 use jetty_protocol::{
     AgentView, LayoutView, MAX_WORKSPACE_TERMINALS, ScratchView, StatusView, TabView, TerminalView,
     WireName, WirePath, WireText, WireVec, WorkspaceView, convert,
@@ -8,15 +8,9 @@ use jetty_protocol::{
 
 use crate::router::StatusBoard;
 
-/// The OS-reported working folder of a running terminal
-/// (`TerminalIo::cwd`), for terminals whose shell reports none.
-pub(crate) type CwdOf<'a> = &'a dyn Fn(TerminalId) -> Option<String>;
-
 /// What a workspace view reads besides the model. Later fields go here, not
 /// into new parameters.
 pub(crate) struct ViewInputs<'a> {
-    /// Folders the OS reports.
-    pub(crate) cwd_of: CwdOf<'a>,
     /// Terminal statuses (and their status records' titles).
     pub(crate) status: &'a StatusBoard,
 }
@@ -211,20 +205,14 @@ pub(crate) fn terminal_title(t: TerminalId, model: &Model, inputs: &ViewInputs<'
     {
         return title.to_owned();
     }
-    terminal_cwd(t, model, inputs.cwd_of)
-        .as_deref()
+    terminal_cwd(t, model)
         .and_then(folder_name)
         .unwrap_or_else(|| DEFAULT_TITLE.to_owned())
 }
 
-/// A terminal's folder: as its shell reported it (OSC 7), else as the OS
-/// reports it now, else as last observed.
-pub(crate) fn terminal_cwd(t: TerminalId, model: &Model, cwd_of: CwdOf<'_>) -> Option<String> {
-    match model.terminal(t).map(|i| &i.cwd) {
-        Some(Cwd::Reported(p)) => Some(p.clone()),
-        Some(Cwd::Observed(p)) => cwd_of(t).or_else(|| Some(p.clone())),
-        _ => cwd_of(t),
-    }
+/// The folder last reported by the shell or observed by the router.
+pub(crate) fn terminal_cwd(t: TerminalId, model: &Model) -> Option<&str> {
+    model.terminal(t)?.cwd.path()
 }
 
 /// The last part of a folder path (`/` for the root); `None` if empty.
@@ -270,7 +258,7 @@ mod tests {
         m.set_title(t, "vim".into());
         m.split(ws, t, SplitDir::Down, None);
         let wk = m.workspace(ws).expect("workspace");
-        let v = workspace_view(wk, &m, &inputs(&|_| None, &board));
+        let v = workspace_view(wk, &m, &inputs(&board));
         assert_eq!(v.name, wk.name);
         assert!(v.name.contains('-'), "{}", v.name);
         assert_eq!(v.tabs.len(), 1);
@@ -284,11 +272,7 @@ mod tests {
 
         let tab = wk.tabs[0].id;
         m.rename_tab(ws, tab, Some("build".into()));
-        let v = workspace_view(
-            m.workspace(ws).expect("workspace"),
-            &m,
-            &inputs(&|_| None, &board),
-        );
+        let v = workspace_view(m.workspace(ws).expect("workspace"), &m, &inputs(&board));
         assert_eq!(v.tabs[0].title, "build");
     }
 
@@ -298,30 +282,29 @@ mod tests {
         let mut m = Model::new(Vec::new());
         let (ws, _) = m.attach_window(WindowId::from(100)).unwrap();
         let t = active_terminal(&m, ws);
-        let title = |m: &Model, io: Option<&str>| {
-            let io = io.map(str::to_owned);
+        let title = |m: &Model| {
             let wk = m.workspace(ws).expect("workspace");
-            workspace_view(wk, m, &inputs(&|_| io.clone(), &board)).tabs[0]
-                .title
-                .clone()
+            workspace_view(wk, m, &inputs(&board)).tabs[0].title.clone()
         };
         // Nothing known.
-        assert_eq!(title(&m, None), "terminal");
+        assert_eq!(title(&m), "terminal");
         // The folder the OS reports, when the shell reports none.
-        assert_eq!(title(&m, Some("/home/me/proj")), "proj");
-        assert_eq!(title(&m, Some("/")), "/");
+        m.observe_cwd(t, "/home/me/proj".into());
+        assert_eq!(title(&m), "proj");
+        m.observe_cwd(t, "/".into());
+        assert_eq!(title(&m), "/");
         // A folder the shell reported (OSC 7) comes first.
         m.set_cwd(t, "/srv/www/".into());
-        assert_eq!(title(&m, Some("/home/me/proj")), "www");
+        assert_eq!(title(&m), "www");
         // A program's title beats the folder; resetting it brings the folder back.
         m.set_title(t, "vim".into());
-        assert_eq!(title(&m, Some("/home/me/proj")), "vim");
+        assert_eq!(title(&m), "vim");
         m.set_title(t, jetty_core::DEFAULT_TITLE.into());
-        assert_eq!(title(&m, None), "www");
+        assert_eq!(title(&m), "www");
         // A custom title beats everything.
         let tab = m.workspace(ws).expect("workspace").tabs[0].id;
         m.rename_tab(ws, tab, Some("build".into()));
-        assert_eq!(title(&m, Some("/x")), "build");
+        assert_eq!(title(&m), "build");
     }
 
     #[test]
@@ -335,11 +318,7 @@ mod tests {
         };
         m.new_tab_with(ws, None, launch);
         let profiled = active_terminal(&m, ws);
-        let v = workspace_view(
-            m.workspace(ws).expect("workspace"),
-            &m,
-            &inputs(&|_| None, &board()),
-        );
+        let v = workspace_view(m.workspace(ws).expect("workspace"), &m, &inputs(&board()));
         let profile = |t: TerminalId| {
             v.terminals
                 .iter()
@@ -378,11 +357,7 @@ mod tests {
         // A terminal whose folder is in no repository has no context either.
         assert!(m.set_context(first, TerminalContext::default()).is_some());
 
-        let v = workspace_view(
-            m.workspace(ws).expect("workspace"),
-            &m,
-            &inputs(&|_| None, &board()),
-        );
+        let v = workspace_view(m.workspace(ws).expect("workspace"), &m, &inputs(&board()));
         let ids: Vec<u64> = v.terminals.iter().map(|t| t.id.0).collect();
         assert_eq!(ids, [first.get(), second.get(), scratch.get()]);
         assert_eq!(v.terminals[0].context, None);
@@ -416,11 +391,7 @@ mod tests {
         };
         let (second, _) = m.new_tab_in_repo(&other, None, Launch::default(), UnixSeconds(1));
         for ws in [first, second] {
-            let v = workspace_view(
-                m.workspace(ws).expect("workspace"),
-                &m,
-                &inputs(&|_| None, &board()),
-            );
+            let v = workspace_view(m.workspace(ws).expect("workspace"), &m, &inputs(&board()));
             assert_eq!(validate_server_msg(&ServerMsg::Workspace(v)), Ok(()));
         }
     }
@@ -441,7 +412,7 @@ mod tests {
         m.set_cwd(t, "/srv/proj".into());
         let view = |m: &Model, board: &StatusBoard| {
             let wk = m.workspace(ws).expect("workspace");
-            workspace_view(wk, m, &inputs(&|_| None, board))
+            workspace_view(wk, m, &inputs(board))
         };
         assert_eq!(view(&m, &board).tabs[0].title, "proj");
         // A detected agent with no session name leaves the title alone: its
@@ -524,10 +495,7 @@ mod tests {
         board.apply(a, report(ReportState::Blocked, Some(long)), Duration::ZERO);
         let scratch = terms[2];
         board.apply(scratch, report(ReportState::Error, None), Duration::ZERO);
-        let inputs = ViewInputs {
-            cwd_of: &|_| None,
-            status: &board,
-        };
+        let inputs = ViewInputs { status: &board };
         let v = workspace_view(wk, &m, &inputs);
         assert_eq!(v.tabs[0].status, StatusView::NeedsYou);
         let ids: Vec<u64> = v.terminals.iter().map(|t| t.id.0).collect();
@@ -542,8 +510,8 @@ mod tests {
         assert_eq!(status_parts(wk, &m, &board), StatusParts::of(&v));
     }
 
-    fn inputs<'a>(cwd_of: CwdOf<'a>, status: &'a StatusBoard) -> ViewInputs<'a> {
-        ViewInputs { cwd_of, status }
+    fn inputs(status: &StatusBoard) -> ViewInputs<'_> {
+        ViewInputs { status }
     }
 
     fn board() -> StatusBoard {

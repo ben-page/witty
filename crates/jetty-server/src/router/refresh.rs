@@ -73,7 +73,6 @@ impl Router {
         };
         let terminals = &self.terminals;
         let inputs = ViewInputs {
-            cwd_of: &|t| terminals.cwd(t),
             status: self.status.board(),
         };
         let view = workspace_view(wk, &self.model, &inputs);
@@ -226,9 +225,7 @@ impl Router {
         let Some(wk) = self.model.workspace(c.workspace) else {
             return false;
         };
-        let cwd_of = |t| self.io_cwd(t);
         let inputs = ViewInputs {
-            cwd_of: &cwd_of,
             status: self.status.board(),
         };
         // As the view sends them: at most `MAX_WORKSPACE_TERMINALS` tabs, each title cut.

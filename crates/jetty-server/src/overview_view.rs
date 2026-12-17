@@ -136,7 +136,7 @@ fn terminal(t: TerminalId, model: &Model, facts: &Facts<'_>) -> OverviewTerminal
     OverviewTerminal {
         view: terminal_view(t, model, inputs.status),
         title: WireName::cut(terminal_title(t, model, inputs)),
-        cwd: terminal_cwd(t, model, inputs.cwd_of).and_then(WirePath::new),
+        cwd: terminal_cwd(t, model).and_then(WirePath::new),
         attention: model
             .terminal(t)
             .map_or(AttentionView::Normal, |i| i.attention.into()),
@@ -169,10 +169,7 @@ mod tests {
     }
 
     fn view(m: &Model, board: &StatusBoard, looking: &dyn Fn(TerminalId) -> bool) -> OverviewView {
-        let inputs = ViewInputs {
-            cwd_of: &|_| None,
-            status: board,
-        };
+        let inputs = ViewInputs { status: board };
         let v = overview_view(
             m,
             &inputs,
@@ -265,10 +262,7 @@ mod tests {
     /// The Overview of `m`, and whether it was cut.
     fn build(m: &Model) -> OverviewView {
         let board = board_for(m);
-        let inputs = ViewInputs {
-            cwd_of: &|_| None,
-            status: &board,
-        };
+        let inputs = ViewInputs { status: &board };
         overview_view(
             m,
             &inputs,
@@ -378,10 +372,7 @@ mod tests {
             msg: Some("approve?".into()),
         });
         board.apply(a, blocked, Duration::ZERO);
-        let inputs = ViewInputs {
-            cwd_of: &|_| None,
-            status: &board,
-        };
+        let inputs = ViewInputs { status: &board };
         let mut desktop = DesktopServicesView::default();
         desktop.checked = true;
         desktop.tray_host = true;

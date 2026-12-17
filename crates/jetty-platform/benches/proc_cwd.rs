@@ -1,5 +1,5 @@
-//! Reading the working directory of 100 live processes through `/proc`, as the server's view
-//! builds do for their terminals (one `proc_cwd` per terminal whose folder a build shows).
+//! Reading the working directory of 100 live processes through `/proc`, as the server does
+//! when polling terminals whose shells report no folder.
 //!
 //! - `view/cwd_of_100_terminals`: `proc_cwd` of 100 live child processes, each started in its own
 //!   folder. Time per iteration = all 100 reads.
@@ -17,7 +17,7 @@ mod linux {
     use criterion::Criterion;
     use jetty_platform::proc_cwd;
 
-    /// How many terminals' folders one view build reads.
+    /// How many terminals' folders one poll reads.
     const TERMINALS: usize = 100;
 
     /// Live child processes, each waiting on its standard input in a folder of its own; stopped

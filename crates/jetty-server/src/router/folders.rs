@@ -23,11 +23,10 @@
 //! A terminal in a row with no `C` asks nothing when `L` is the folder last asked about: that question stands, so a
 //! deleted folder is not asked about again. A prompt still refreshes it.
 
-use jetty_core::{ContextFolder, TerminalId};
+use jetty_core::{ContextFolder, Cwd, TerminalId};
 use jetty_term::ports::TerminalIo;
 
 use super::Router;
-use crate::view::terminal_cwd;
 
 impl Router {
     /// The folder the OS reports for terminal `t`.
@@ -38,20 +37,23 @@ impl Router {
     /// The folder known for terminal `t`: reported by its shell (OSC 7),
     /// else as the OS reports it now, else as last observed.
     pub(super) fn known_cwd(&self, t: TerminalId) -> Option<String> {
-        terminal_cwd(t, &self.model, &|t| self.io_cwd(t))
+        self.model
+            .terminal(t)
+            .map_or(&Cwd::Unknown, |info| &info.cwd)
+            .current(|| self.io_cwd(t))
     }
 
     /// The folder terminal `t` is in now, as a context request names it (see the module's table); `None` when none is
     /// known. Its logical path is [`known_cwd`](Self::known_cwd)'s. At most one read, and none for a reported folder
     /// with a program in front.
     pub(super) fn folder_of(&self, t: TerminalId) -> Option<ContextFolder> {
-        let reported = self.model.terminal(t)?.cwd.is_reported();
+        let cwd = &self.model.terminal(t)?.cwd;
         let io = self
             .terminals
             .get(t)
-            .filter(|io| !reported || io.foreground_is_shell());
+            .filter(|io| !cwd.is_reported() || io.foreground_is_shell());
         let read = io.and_then(TerminalIo::cwd);
-        let logical = terminal_cwd(t, &self.model, &|_| read.clone())?;
+        let logical = cwd.current(|| read.clone())?;
         Some(ContextFolder {
             logical,
             canonical: read.filter(|_| io.is_some_and(TerminalIo::cwd_is_canonical)),
@@ -68,6 +70,7 @@ impl Router {
         // Never replaces a reported folder.
         if self.model.observe_cwd(t, folder.logical.clone()) {
             self.layouts.changed(self.now.at);
+            self.overview.mark_stale_from_output();
         }
         self.context.locate(t, folder)
     }

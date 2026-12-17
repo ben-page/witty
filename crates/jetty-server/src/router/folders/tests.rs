@@ -375,3 +375,5 @@ fn the_agent_host_is_told_the_folder_asked_for() {
         assert_eq!(*told.0.lock(), [asked]);
     }
 }
+
+mod views;

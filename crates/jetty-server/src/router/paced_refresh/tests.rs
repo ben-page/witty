@@ -400,6 +400,7 @@ fn a_pending_window_reads_no_folder_per_event() {
     let (mut h, t, _) = two_tabs();
     let program = h.terminal(t);
     program.set_cwd(Some("/home/user/project".to_owned()));
+    h.r.poll_busy_all();
     let shell = h.r.terminals.get(t).expect("its terminal").shell_pid();
     program.set_foreground(Some(shell + 1));
     let report = |h: &mut RouterHarness, state: &str, ms: u64| {
@@ -453,6 +454,7 @@ fn shell_marks_while_pending_send_no_view_and_read_no_folder() {
     let (mut h, t, _) = two_tabs();
     let program = h.terminal(t);
     program.set_cwd(Some("/home/user/project".to_owned()));
+    h.r.poll_busy_all();
     let shell = h.r.terminals.get(t).expect("its terminal").shell_pid();
     program.set_foreground(Some(shell + 1));
     // Odd turns: the program reports Working; even turns: the shell marks a command start and the next prompt.
