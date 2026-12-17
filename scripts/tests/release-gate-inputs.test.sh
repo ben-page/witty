@@ -178,8 +178,8 @@ t_binary_env_is_recorded_and_named_in_the_summary() {
     || msg+=" [none: rc=$rc lines=$lines first=$first]"
   setup be2; DRI_PRIME=1 WITTY_LOG='debug,witty=trace' WGPU_POWER_PREF=high WGPU_VALIDATION=1 gate
   lines="$(grep '^binary env' "$RUN/env.txt")"; first="$(head -1 "$RUN/summary.txt")"
-  { [ $rc -eq 0 ] && [ "$lines" = $'binary env: DRI_PRIME=1\nbinary env: WITTY_LOG=debug,witty=trace\nbinary env: WGPU_POWER_PREF=high\nbinary env: WGPU_VALIDATION=1' ] \
-    && [[ "$first" == *'; binary env: DRI_PRIME=1 WITTY_LOG=debug,witty=trace WGPU_POWER_PREF=high WGPU_VALIDATION=1' ]]; } \
+  { [ $rc -eq 0 ] && [ "$lines" = $'binary env: DRI_PRIME=1\nbinary env: WGPU_POWER_PREF=high\nbinary env: WGPU_VALIDATION=1\nbinary env: WITTY_LOG=debug,witty=trace' ] \
+    && [[ "$first" == *'; binary env: DRI_PRIME=1 WGPU_POWER_PREF=high WGPU_VALIDATION=1 WITTY_LOG=debug,witty=trace' ]]; } \
     || msg+=" [set: rc=$rc lines=$lines first=$first]"
   setup be3; WITTY_TERMINAL_ID=7 HOME=/x WITTY_TRAY=1 gate
   lines="$(grep '^binary env' "$RUN/env.txt")"; first="$(head -1 "$RUN/summary.txt")"
