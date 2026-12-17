@@ -44,7 +44,7 @@ fn a_bad_pattern_is_answered_before_the_lock() {
 }
 
 #[test]
-fn only_a_newer_search_of_the_same_kind_and_terminal_supersedes() {
+fn only_a_newer_query_of_the_same_kind_and_terminal_supersedes() {
     let on = |t: u64, ask: Ask| Query::new(TerminalId::from(t), None, ask, usize::MAX);
     let search = |t, request| {
         on(
@@ -100,7 +100,12 @@ fn only_a_newer_search_of_the_same_kind_and_terminal_supersedes() {
         !text(1).supersedes(&text(1)),
         "selections are never superseded"
     );
-    assert!(!span(1).supersedes(&span(1)), "nor spans");
+    assert!(span(1).supersedes(&span(1)));
+    assert!(!span(2).supersedes(&span(1)));
+    assert!(!search(1, 2).supersedes(&span(1)));
+    assert!(!span(1).supersedes(&search(1, 2)));
+    assert!(!text(1).supersedes(&span(1)));
+    assert!(!span(1).supersedes(&text(1)));
 }
 
 #[test]

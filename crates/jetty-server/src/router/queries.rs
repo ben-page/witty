@@ -5,7 +5,7 @@
 //! (guarded, as every terminal call); it takes no terminal lock and compiles no pattern. It hands
 //! the query to the asking window's session (`crate::session`), which runs it in steps
 //! (`crate::query`) and answers every query exactly once, in the order the router handed them
-//! over (a superseded search excepted). A query the router refused (not the window's terminal, or
+//! over except for superseded spans and searches. A query the router refused (another window owns it, or
 //! the call panicked) is handed over all the same and answered empty in its turn.
 //!
 //! A `Sync` takes the same road: handed to the session, which writes its `Synced` once every query

@@ -10,6 +10,7 @@ use super::*;
 use crate::router::RouterMsg;
 
 mod exit;
+mod spans;
 
 /// Standards §2: a panic in a query step answers that query empty and
 /// stops the session reading the terminal, not the session.

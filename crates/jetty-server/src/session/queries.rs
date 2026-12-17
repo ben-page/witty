@@ -2,9 +2,9 @@
 //! them over, with at most one step between two looks at the session's other
 //! inputs (every message ready at a look is handled first), so other messages
 //! for the window, and its ops, overtake a running query.
-//! A newer search supersedes one of the same terminal not yet answered, and a
-//! visible-match search one of its own kind: the older is answered at once,
-//! empty (`Gone` for a search), and dropped. Where they wait, with the ops and
+//! A span, search or visible-match request replaces an unanswered one of the
+//! same kind on that terminal. The session answers the older request at once
+//! with `None`, `Gone` or no matches. Where they wait, with the ops and
 //! the `Sync`s between them, is the session's `line`.
 //!
 //! When the window is closed (`Outgoing::Close`), every query still waiting

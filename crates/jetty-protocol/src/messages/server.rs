@@ -121,7 +121,8 @@ pub enum ServerMsg {
     },
     /// Open the Overview in this window with this request.
     OverviewRequest(OverviewRequest),
-    /// The answer to [`ClientMsg::Span`](crate::ClientMsg::Span); `None` when the position names no text.
+    /// The answer to [`ClientMsg::Span`](crate::ClientMsg::Span). A position that names no text and a request
+    /// replaced by a newer span on the same terminal both get `None`.
     Span {
         /// The terminal.
         term: TerminalId,

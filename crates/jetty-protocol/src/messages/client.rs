@@ -319,7 +319,7 @@ pub enum ClientMsg {
         block: bool,
     },
     /// Ask for the word or line around a position. Answered with exactly one [`ServerMsg::Span`](crate::ServerMsg::Span) carrying the same
-    /// `request`.
+    /// `request`. A newer span on the same terminal replaces an unanswered one, which gets `None`.
     Span {
         /// Target terminal.
         term: TerminalId,

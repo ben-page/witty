@@ -212,3 +212,22 @@ fn a_double_click_asks_for_the_word_with_the_configured_word_chars() {
         )]
     );
 }
+
+#[test]
+fn a_drag_inside_a_word_longer_than_the_screen_keeps_it_whole() {
+    use jetty_protocol::{Pos, ScreenView};
+    let mut app = stacked_with_panel();
+    let view = app.mirror.term_mut(term(1)).unwrap();
+    let cols = u32::from(view.grid.cols());
+    for (row, start) in (0_u32..).zip(&mut view.row_starts) {
+        *start = Pos::new(ScreenView::Primary, 0, 100_000 + row * cols);
+    }
+    let bottom = view.grid.rows() - 1;
+    let end = 200_000 + u32::from(bottom + 1) * cols - 1;
+    let request = double_click_held(&mut app, 6);
+    app.deliver(word_span(request, 0, end));
+    for row in [0, bottom] {
+        app.move_to(cell_point(&app, 1, row));
+        assert_eq!(selected_offsets(&app), (0, end));
+    }
+}

@@ -72,11 +72,13 @@ last update of the terminal, and with every full update; `None` otherwise, and t
 Selections are `PosRange`s, so they survive a resize, a reflow and scrolling, which absolute line numbers did not.
 
 **Queries.** `SelectRange` (text), `Span` (word or line around a position) and `Search` are requests answered
-by the server. The router hands each to the asking window's session thread, which runs it in steps of at most
-`QUERY_BUDGET_ROWS` (512) rows, taking the terminal's lock again for every step (`jetty-server`'s `query`), so the
-PTY reader waits for one step, never a whole scrollback. A `Chunk::More` resumes from the returned position, toward
-the later endpoint. A span is one engine call. Between steps the session serves the window's other output, so a very
-large scrollback delays only that window's later answers, never the router or another window. A position the engine
+by the server. The router hands each to the asking window's session thread. Each step takes the terminal's
+lock anew, with a budget of `QUERY_BUDGET_ROWS` (512) rows. A text query resumes at the position returned
+by `Chunk::More`. A search finishes the logical line it starts, and a line span takes one call.
+A word step also checks the glyphs at the unfinished ends and looks one row beyond each side.
+The first step bounds the walk by the clicked offset plus the number of cells held then, so new output
+cannot keep it going forever. A newer span on the same terminal ends the previous request with `None`.
+Between steps the session serves the window's other output. A position the engine
 does not know (forged, or evicted) answers empty, `None` or `Gone`; a panicking query still answers exactly once and
 stops that terminal.
 

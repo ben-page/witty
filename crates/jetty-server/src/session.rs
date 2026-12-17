@@ -483,7 +483,7 @@ enum Deferred {
 /// too: the op or query this wait is for may be the exited terminal's, and
 /// neither runs on it.
 /// With `for_query`, the wait is for that query's step: `None` once a newer
-/// search superseded it.
+/// span or search superseded it.
 fn lock_responsive<'a>(
     state: &'a SharedTerm,
     stream: &mut SharedStream,

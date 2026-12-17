@@ -218,14 +218,13 @@ impl Query {
         }
     }
 
-    /// Whether this query, handed over after `older`, makes `older`'s answer useless: a search
-    /// replaces an unanswered search of the same terminal, and a visible-match search one of its
-    /// own kind. Selections, spans and links are never superseded: each is answered in its turn.
+    /// The window keeps only the last request of each kind for a span, search or visible matches
+    /// on a terminal. Selections and links each need their own answer.
     pub(crate) fn supersedes(&self, older: &Query) -> bool {
         let kind = self.kind();
         self.term == older.term
             && kind == older.kind()
-            && matches!(kind, Kind::Search | Kind::Visible)
+            && matches!(kind, Kind::Span | Kind::Search | Kind::Visible)
     }
 
     /// The empty answer: for a query refused, superseded, whose step panicked,
