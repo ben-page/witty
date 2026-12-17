@@ -1,4 +1,13 @@
 //! Words and lines around a position.
+//!
+//! A word starts in the rows centred on the click. Each step checks the cuts against the
+//! clicked class and extends the older end first. Eviction clips the start to the oldest
+//! cell held or makes the walk stale if the end is gone. A fixed offset limits the walk
+//! even when output keeps extending the line, while a line selection always finishes at once.
+
+mod resume;
+
+pub(crate) use resume::walk_word;
 
 use super::lines::Lines;
 use super::{QueryError, TextRange, active_point, to_position};
@@ -15,43 +24,62 @@ pub enum SpanKind {
     Line,
 }
 
-/// A span, and whether its walk stopped at the row budget.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Span {
-    /// The span's first and last positions.
-    pub range: TextRange,
-    /// The word goes on past `range`: the walk stopped at its row budget. Always false for a line.
-    pub stopped: bool,
+/// The result of one step of a word or line selection.
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[must_use]
+pub enum SpanStep {
+    /// Both ends of the selection.
+    Done(TextRange),
+    /// The word continues. Resume with [`Terminal::walk_word`](crate::Terminal::walk_word).
+    More(WordWalk),
 }
 
-/// The span of `kind` around `at`; `word_chars` are the punctuation characters that belong to words.
-///
-/// A word is the run of characters of one class (blanks, word characters, or one other character) that holds
-/// `at`, read across soft wraps, within the `budget` rows centred on the row of `at`'s character (0 behaves as 1;
-/// one row more on each side is read to tell whether the word goes on). A line is the whole logical line.
+/// A word selection in progress. Positions survive scrolling and reflow between steps.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct WordWalk {
+    range: TextRange,
+    open: Open,
+    bound: Position,
+}
+
+/// Which ends still have neighbours of the clicked character's class.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Open {
+    class: Class,
+    older: bool,
+    newer: bool,
+}
+
 pub(crate) fn span(
     screens: &Screens,
     at: Position,
     kind: SpanKind,
     word_chars: &str,
     budget: usize,
-) -> Result<Span, QueryError> {
+) -> Result<SpanStep, QueryError> {
     let point = active_point(screens, at)?;
     let lines = Lines::new(&screens.active().grid);
-    let (start, end, stopped) = match kind {
+    let (start, end, open) = match kind {
         SpanKind::Word => word(lines, point, word_chars, budget),
         SpanKind::Line => {
             let (start, end) = line(lines, point);
-            (start, end, false)
+            (start, end, None)
         }
     };
-    Ok(Span {
-        range: TextRange {
-            start: to_position(screens, start)?,
-            end: to_position(screens, end)?,
-        },
-        stopped,
-    })
+    let range = TextRange {
+        start: to_position(screens, start)?,
+        end: to_position(screens, end)?,
+    };
+    let Some(open) = open else {
+        return Ok(SpanStep::Done(range));
+    };
+    // Output can keep extending this line. Fix the furthest row we may read by offset
+    // so a resize or eviction cannot move the limit.
+    let rows = u32::try_from(lines.bottom() - lines.top() + 1).unwrap_or(u32::MAX);
+    let cells = rows.saturating_mul(u32::from(lines.cols()));
+    let offset = at.offset().saturating_add(cells);
+    let bound = Position::new(at.screen(), at.line(), offset);
+    Ok(SpanStep::More(WordWalk { range, open, bound }))
 }
 
 /// What a character is for word selection.
@@ -137,6 +165,20 @@ impl<'a> Walker<'a> {
         })
     }
 
+    fn first(&self, mut at: Glyph) -> Glyph {
+        while let Some(previous) = self.before(&at).filter(|g| g.class == at.class) {
+            at = previous;
+        }
+        at
+    }
+
+    fn last(&self, mut at: Glyph) -> Glyph {
+        while let Some(next) = self.after(&at).filter(|g| g.class == at.class) {
+            at = next;
+        }
+        at
+    }
+
     /// The glyph before `glyph`, skipping leading spacers.
     fn before(&self, glyph: &Glyph) -> Option<Glyph> {
         let mut at = glyph.first;
@@ -187,7 +229,12 @@ impl<'a> Walker<'a> {
 /// The first and last cell of the run of glyphs sharing `at`'s class, within the `budget` rows centred on the row
 /// of `at`'s glyph, and whether the run goes on past them. An `at` on a leading spacer stands for the glyph that
 /// follows it.
-fn word(lines: Lines<'_>, at: Point, word_chars: &str, budget: usize) -> (Point, Point, bool) {
+fn word(
+    lines: Lines<'_>,
+    at: Point,
+    word_chars: &str,
+    budget: usize,
+) -> (Point, Point, Option<Open>) {
     let whole = Walker::new(lines, word_chars);
     let Some(glyph) = whole.glyph(at).or_else(|| {
         let next = Glyph {
@@ -197,21 +244,20 @@ fn word(lines: Lines<'_>, at: Point, word_chars: &str, budget: usize) -> (Point,
         };
         whole.after(&next)
     }) else {
-        return (at, at, false);
+        return (at, at, None);
     };
     let walker = whole.within(glyph.first.row, budget);
     let same = |g: &Glyph| g.class == glyph.class;
-    let mut first = glyph;
-    while let Some(previous) = walker.before(&first).filter(same) {
-        first = previous;
-    }
-    let mut last = glyph;
-    while let Some(next) = walker.after(&last).filter(same) {
-        last = next;
-    }
-    let stopped = whole.before(&first).is_some_and(|g| same(&g))
-        || whole.after(&last).is_some_and(|g| same(&g));
-    (first.first, last.last, stopped)
+    let first = walker.first(glyph);
+    let last = walker.last(glyph);
+    let older = whole.before(&first).is_some_and(|g| same(&g));
+    let newer = whole.after(&last).is_some_and(|g| same(&g));
+    let open = (older || newer).then_some(Open {
+        class: glyph.class,
+        older,
+        newer,
+    });
+    (first.first, last.last, open)
 }
 
 /// The whole logical line holding `at`.
@@ -230,69 +276,4 @@ fn line(lines: Lines<'_>, at: Point) -> (Point, Point) {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::grid::testing::grid;
-
-    fn pt(row: i64, col: u16) -> Point {
-        Point { row, col }
-    }
-
-    #[test]
-    fn classes() {
-        assert_eq!(class(' ', ""), Class::Blank);
-        for c in ['a', '9', 'é', '世'] {
-            assert_eq!(class(c, ""), Class::Word, "{c}");
-        }
-        assert_eq!(class('_', ""), Class::Other('_'));
-        assert_eq!(class('_', "_-"), Class::Word);
-        assert_eq!(class('(', ""), Class::Other('('));
-    }
-
-    #[test]
-    fn a_word_span_stops_at_its_bound() {
-        // One token over eight rows: six in history (-6 to -1), two live.
-        let mut text = vec!["abcd+"; 7];
-        text.push("ab");
-        let g = grid(4, 2, 100, &text);
-        let lines = Lines::new(&g);
-        let word = |budget| word(lines, pt(-3, 2), "", budget);
-        assert_eq!(word(3), (pt(-4, 0), pt(-2, 3), true), "one row each side");
-        assert_eq!(
-            word(2),
-            (pt(-3, 0), pt(-2, 3), true),
-            "the extra row goes below"
-        );
-        assert_eq!(word(0), (pt(-3, 0), pt(-3, 3), true), "0 behaves as 1");
-        assert_eq!(word(7), (pt(-6, 0), pt(0, 3), true), "one row short below");
-        assert_eq!(
-            word(8),
-            (pt(-6, 0), pt(1, 1), false),
-            "the word ends at its bound"
-        );
-        assert_eq!(word(usize::MAX), (pt(-6, 0), pt(1, 1), false));
-    }
-
-    #[test]
-    fn a_bounded_word_span_does_not_stop_at_a_class_change() {
-        // The bound ends on a row whose word ends with it: the next row goes on, but with a blank.
-        let g = grid(4, 3, 100, &["abcd+", "efgh+", " xyz"]);
-        let lines = Lines::new(&g);
-        assert_eq!(word(lines, pt(0, 1), "", 2), (pt(0, 0), pt(1, 3), false));
-    }
-
-    #[test]
-    fn a_word_span_bound_inside_a_wide_character_keeps_it_whole() {
-        // `abc` and a leading spacer, then `中de`, `fg中`, `hi`: one token; row -1 is in history.
-        let g = grid(4, 3, 100, &["abc>+", "中de+", "fg中+", "hi"]);
-        let lines = Lines::new(&g);
-        let word = |at, budget| word(lines, at, "", budget);
-        // On the spacer half: the walk centres on the wide character's row and starts at its first half.
-        assert_eq!(word(pt(0, 1), 1), (pt(0, 0), pt(0, 3), true));
-        // A wide character in a row's last two columns ends the span at its second half.
-        assert_eq!(word(pt(1, 0), 1), (pt(1, 0), pt(1, 3), true));
-        // The leading spacer before the bound is not text: the span ends before it.
-        assert_eq!(word(pt(-1, 0), 1), (pt(-1, 0), pt(-1, 2), true));
-        assert_eq!(word(pt(0, 1), 100), (pt(-1, 0), pt(2, 1), false));
-    }
-}
+mod tests;

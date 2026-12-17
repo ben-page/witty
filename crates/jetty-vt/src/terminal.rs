@@ -11,8 +11,8 @@ use crate::input::{InputModes, KeyEvent, MouseEvent};
 use crate::ops::{self, Ctx};
 use crate::parser::Parser;
 use crate::query::{
-    self, Direction, LineText, LinkAt, QueryError, RangeStep, Search, SearchFrom, SearchStep, Span,
-    SpanKind, TextProgress, TextRange, TextShape,
+    self, Direction, LineText, LinkAt, QueryError, RangeStep, Search, SearchFrom, SearchStep,
+    SpanKind, SpanStep, TextProgress, TextRange, TextShape, WordWalk,
 };
 use crate::state::{CursorShape, DecMode, KittyFlags, Modes, State};
 use crate::state_vt;
@@ -330,7 +330,7 @@ impl Terminal {
     /// The word or line around `at`; `word_chars` are the punctuation characters that belong to words.
     ///
     /// A word is read within the `budget` rows centred on the row of `at`'s character (0 behaves as 1), and
-    /// [`Span::stopped`] says whether it goes on past them. A line is read whole.
+    /// [`SpanStep::More`] says whether it goes on past them. A line is read whole.
     ///
     /// # Errors
     ///
@@ -341,8 +341,25 @@ impl Terminal {
         kind: SpanKind,
         word_chars: &str,
         budget: usize,
-    ) -> Result<Span, QueryError> {
+    ) -> Result<SpanStep, QueryError> {
         query::span(&self.state.screens, at, kind, word_chars, budget)
+    }
+
+    /// Continues a word with the same `word_chars`, reading up to `budget` more rows
+    /// (zero counts as one). Each step also rechecks the glyph at each unfinished end
+    /// and looks one row beyond each side. The last row it can reach holds the clicked
+    /// offset plus the number of cells held at the first step.
+    ///
+    /// # Errors
+    ///
+    /// [`QueryError`] when the word's end is stale or on the other screen.
+    pub fn walk_word(
+        &self,
+        walk: &WordWalk,
+        word_chars: &str,
+        budget: usize,
+    ) -> Result<SpanStep, QueryError> {
+        query::walk_word(&self.state.screens, walk, word_chars, budget)
     }
 
     /// The nearest prompt from `from` in `direction`.

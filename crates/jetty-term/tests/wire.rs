@@ -12,7 +12,7 @@ use jetty_protocol::{
     TermUpdate, write_msg,
 };
 use jetty_term::{
-    Chunk, DamageKind, QueryError, RawRows, Search, SearchError, TermState, encode_rows,
+    Chunk, DamageKind, QueryError, RawRows, Search, SearchError, SpanStep, TermState, encode_rows,
 };
 
 // The bench's screen fill (`benches/pipeline.rs`), so a frame here is the bench's frame.
@@ -195,15 +195,35 @@ fn position_at_line_clamps_like_the_old_selection() {
 fn span_finds_the_word() {
     let t = term(20, 1, 0, "foo bar-baz qux");
     let s = row_starts(&t)[0];
-    let range = t.span(at(s, 6), SpanKind::Word, "-", 1).expect("a span");
+    let SpanStep::Done(range) = t.span(at(s, 6), SpanKind::Word, "-", 1).expect("a span") else {
+        panic!("one step")
+    };
     assert_eq!(range, PosRange::new(at(s, 4), at(s, 10)));
+}
+
+#[test]
+fn span_resumes_with_the_given_row_budget() {
+    let t = term(5, 3, 0, "abcde-fghi-j");
+    let s = row_starts(&t);
+    let SpanStep::More(walk) = t.span(s[1], SpanKind::Word, "-", 1).expect("held") else {
+        panic!("two more rows")
+    };
+    let SpanStep::More(walk) = t.walk_word(&walk, "-", 1).expect("held") else {
+        panic!("one more row")
+    };
+    assert_eq!(
+        t.walk_word(&walk, "-", 1),
+        Ok(SpanStep::Done(PosRange::new(s[0], at(s[2], 11))))
+    );
 }
 
 #[test]
 fn span_of_a_line_covers_the_logical_line() {
     let t = term(5, 3, 0, "abcdefgh\r\nxy");
     let s = row_starts(&t);
-    let range = t.span(at(s[1], 1), SpanKind::Line, "", 1).expect("a span");
+    let SpanStep::Done(range) = t.span(at(s[1], 1), SpanKind::Line, "", 1).expect("a span") else {
+        panic!("one step")
+    };
     assert_eq!(range.start, s[0]);
     assert_eq!(range.start.line, range.end.line);
 }

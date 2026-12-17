@@ -3,15 +3,19 @@
 //! A query stops once it has visited its budget of rows and returns [`Chunk::More`], so the caller can drop the
 //! terminal's lock between chunks. A search reads whole logical lines, so a long one takes it past the budget.
 
+mod span;
+
+pub use span::{SpanStep, WordWalk};
+
 use jetty_core::{RawLink, detect_link};
-use jetty_protocol::{Pos, PosRange, SearchFrom, SearchQuery, SpanKind};
+use jetty_protocol::{Pos, PosRange, SearchFrom, SearchQuery};
 use jetty_vt::{
     CellKind, LineText, Point, Position, RangeStep, SearchStep, TextProgress, TextShape,
 };
 
 use crate::events::cwd;
 use crate::term::TermState;
-use crate::wire::{self, from_wire, span_kind, to_wire};
+use crate::wire::{self, from_wire, to_wire};
 
 /// How far a chunked query got.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -341,26 +345,5 @@ impl TermState {
             RangeStep::Done => Chunk::Done(()),
             RangeStep::More(next) => Chunk::More(to_wire(next)),
         })
-    }
-
-    /// The word or line around `at`; `word_chars` are the punctuation characters that belong to words.
-    ///
-    /// A word is read within the `budget` rows centred on `at`'s row: a longer one is answered cut to them, as the
-    /// wire's answer cannot say that it stopped.
-    ///
-    /// # Errors
-    ///
-    /// [`QueryError`] when `at` is gone or on the other screen.
-    pub fn span(
-        &self,
-        at: Pos,
-        kind: SpanKind,
-        word_chars: &str,
-        budget: usize,
-    ) -> Result<PosRange, QueryError> {
-        let span = self
-            .term
-            .span(from_wire(at), span_kind(kind), word_chars, budget)?;
-        Ok(range_of(span.range))
     }
 }

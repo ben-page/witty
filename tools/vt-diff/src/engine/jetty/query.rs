@@ -1,7 +1,7 @@
 //! Case-format queries answered through jetty-vt's public query API.
 
 use jetty_vt::{
-    Direction, PatternKind, Point, Position, QueryError, Search, SearchFrom, SearchStep,
+    Direction, PatternKind, Point, Position, QueryError, Search, SearchFrom, SearchStep, SpanStep,
     TextProgress, TextRange, TextShape,
 };
 
@@ -84,7 +84,10 @@ pub(super) fn answer(engine: &JettyVt, query: &Query) -> Option<QueryResult> {
         } => term
             // Unbounded, as the engines it is compared with are.
             .span(position(at)?, *kind, word_chars, usize::MAX)
-            .map(|span| range(span.range)),
+            .map(|step| match step {
+                SpanStep::Done(found) => range(found),
+                SpanStep::More(_) => None,
+            }),
         Query::Prompt { from, backward } => {
             let direction = if *backward {
                 Direction::Backward

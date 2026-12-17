@@ -4,8 +4,8 @@
 //! The router hands a query to the asking window's session thread (`crate::session`), which runs
 //! it in steps: [`Query::prepare`] does what needs no lock (compiling a pattern), then each
 //! [`Query::step`] takes the terminal's lock once. A text, search or matches step reads at most
-//! [`QUERY_BUDGET_ROWS`] rows, so the PTY reader is never kept waiting for a whole range; a span
-//! is answered in one step (see the constant for its rows). Between steps the session looks at
+//! [`QUERY_BUDGET_ROWS`] rows, so the PTY reader is never kept waiting for a whole range; a word
+//! resumes across steps too (see the constant for its rows). Between steps the session looks at
 //! its other inputs. A search's resume point that output has evicted does not answer `Gone`:
 //! a forward search goes on from the oldest row, a backward one is `NotFound`.
 
@@ -21,13 +21,15 @@ use crate::copy::selected_text_reply;
 
 mod link;
 mod search;
+mod span;
 
 pub(crate) use link::{LinkContext, host_is_remote};
 use search::Searching;
+use span::Span;
 
-/// The rows a text, search or matches step reads under one lock. A word span reads up to this
-/// many plus one on each side (to tell whether the word goes on); a line span reads its whole
-/// logical line, however long.
+/// Row budget for one step under the lock. A word step scans at most this many new
+/// rows, checks the glyph at each unfinished end and looks one row beyond each side.
+/// A line span reads its whole logical line, however long.
 pub(crate) const QUERY_BUDGET_ROWS: usize = 512;
 
 /// The most times one forward search restarts from the oldest row after output evicted its resume
@@ -83,13 +85,11 @@ enum Work {
         block: bool,
         out: String,
     },
-    Span {
-        at: Pos,
-        kind: SpanKind,
-        word_chars: String,
-    },
+    Span(Span),
     /// The pattern is not compiled yet.
-    Search { query: SearchQuery },
+    Search {
+        query: SearchQuery,
+    },
     /// Searching on from its start or its resume point.
     Searching(Searching),
     /// The pattern is not compiled yet.
@@ -151,11 +151,7 @@ impl Query {
             } => (
                 request,
                 word_chars.len(),
-                Work::Span {
-                    at,
-                    kind,
-                    word_chars,
-                },
+                Work::Span(Span::new(at, kind, word_chars)),
             ),
             Ask::Search { request, query } => {
                 (request, query.pattern.len(), Work::Search { query })
@@ -215,7 +211,7 @@ impl Query {
     fn kind(&self) -> Kind {
         match self.work {
             Work::Text { .. } => Kind::Text,
-            Work::Span { .. } => Kind::Span,
+            Work::Span(_) => Kind::Span,
             Work::Search { .. } | Work::Searching(_) => Kind::Search,
             Work::Visible { .. } | Work::Matching { .. } => Kind::Visible,
             Work::Link { .. } => Kind::Link,
@@ -340,13 +336,7 @@ impl Query {
                     }
                 }
             }
-            Work::Span {
-                at,
-                kind,
-                word_chars,
-            } => Some(Answer::Span(
-                state.span(*at, *kind, word_chars, QUERY_BUDGET_ROWS).ok(),
-            )),
+            Work::Span(span) => span.step(state),
             Work::Link { at, scratch, .. } => Some(Answer::Link(link::find(state, *at, scratch))),
             Work::Searching(searching) => searching.step(state),
             Work::Matching {

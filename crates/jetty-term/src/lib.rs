@@ -41,5 +41,5 @@ pub use encode::{RawRows, encode_rows};
 pub use events::{is_local_host, sanitize_title};
 pub use input::InputModes;
 pub use jetty_vt::LineText;
-pub use query::{Chunk, QueryError, RawHit, Search, SearchError};
+pub use query::{Chunk, QueryError, RawHit, Search, SearchError, SpanStep, WordWalk};
 pub use term::{DamageKind, TermEvent, TermState};

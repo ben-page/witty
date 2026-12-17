@@ -1,6 +1,6 @@
 //! Word and line spans through `Terminal::span`.
 
-use jetty_vt::{QueryError, SpanKind, Terminal};
+use jetty_vt::{QueryError, SpanKind, SpanStep, Terminal};
 
 #[path = "support/common.rs"]
 mod common;
@@ -19,15 +19,17 @@ const ALL: usize = usize::MAX;
 
 /// The word span at (`row`, `col`) with `chars` as the word characters.
 fn word(t: &Terminal, at: (i64, u16), chars: &str) -> Result<Span, QueryError> {
-    let r = t.span(p(t, at.0, at.1), SpanKind::Word, chars, ALL)?;
-    assert!(!r.stopped);
-    Ok(range(t, r.range))
+    let SpanStep::Done(r) = t.span(p(t, at.0, at.1), SpanKind::Word, chars, ALL)? else {
+        panic!("unbounded")
+    };
+    Ok(range(t, r))
 }
 
 fn line(t: &Terminal, at: (i64, u16)) -> Result<Span, QueryError> {
-    let r = t.span(p(t, at.0, at.1), SpanKind::Line, "", ALL)?;
-    assert!(!r.stopped);
-    Ok(range(t, r.range))
+    let SpanStep::Done(r) = t.span(p(t, at.0, at.1), SpanKind::Line, "", ALL)? else {
+        panic!("unbounded")
+    };
+    Ok(range(t, r))
 }
 
 #[test]
@@ -120,9 +122,9 @@ fn span_errors() {
 fn a_word_span_says_it_stopped_at_its_budget() {
     let t = fed(5, 3, 10, "abcdefghijklmn");
     let r = t.span(p(&t, 1, 2), SpanKind::Word, "", 1).unwrap();
-    assert_eq!(range(&t, r.range), ((1, 0), (1, 4)));
-    assert!(r.stopped);
-    let r = t.span(p(&t, 1, 2), SpanKind::Line, "", 1).unwrap();
-    assert_eq!(range(&t, r.range), ((0, 0), (2, 4)));
-    assert!(!r.stopped, "a line is read whole");
+    assert!(matches!(r, SpanStep::More(_)));
+    let SpanStep::Done(r) = t.span(p(&t, 1, 2), SpanKind::Line, "", 1).unwrap() else {
+        panic!("a line is read whole");
+    };
+    assert_eq!(range(&t, r), ((0, 0), (2, 4)));
 }

@@ -39,7 +39,7 @@ pub use input::{
 };
 pub use query::{
     CaseMode, Direction, LineText, LinkAt, PatternKind, QueryError, RangeStep, Search, SearchError,
-    SearchFrom, SearchStep, Span, SpanKind, TextProgress, TextRange, TextShape,
+    SearchFrom, SearchStep, SpanKind, SpanStep, TextProgress, TextRange, TextShape, WordWalk,
 };
 pub use state::{
     AnsiMode, CursorShape, DecMode, Keypad, KittyFlags, Modes, ModifyOtherKeys, MouseEncoding,

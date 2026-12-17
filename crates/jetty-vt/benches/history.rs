@@ -17,7 +17,8 @@ use std::time::{Duration, Instant};
 use criterion::measurement::WallTime;
 use criterion::{BenchmarkGroup, Criterion, SamplingMode, criterion_group, criterion_main};
 use jetty_vt::{
-    Config, Discard, Point, Position, ScreenKind, Size, SpanKind, Terminal, TextProgress, TextShape,
+    Config, Discard, Point, Position, ScreenKind, Size, SpanKind, SpanStep, Terminal, TextProgress,
+    TextRange, TextShape,
 };
 use scrollback::{SCROLLBACK, full_scrollback};
 
@@ -406,29 +407,29 @@ fn unbroken_token() -> (Terminal, Position) {
     let span = terminal
         .span(at, SpanKind::Word, "", SPAN_BUDGET_ROWS)
         .unwrap();
-    let middle = TOKEN_ROWS / 2;
+    assert!(matches!(span, SpanStep::More(_)));
+    let range = walk_word(&terminal, at);
     assert_eq!(
-        (
-            terminal.locate(span.range.start),
-            terminal.locate(span.range.end),
-            span.stopped
-        ),
-        (
-            Some(history_point(
-                &terminal,
-                middle - (SPAN_BUDGET_ROWS - 1) / 2,
-                0
-            )),
-            Some(history_point(
-                &terminal,
-                middle + SPAN_BUDGET_ROWS / 2,
-                COLS - 1
-            )),
-            true
-        ),
-        "the word span should be the budget's rows of the token, and say it stopped"
+        terminal.locate(range.start),
+        Some(history_point(&terminal, 0, 0))
+    );
+    assert_eq!(
+        terminal.locate(range.end),
+        Some(history_point(&terminal, TOKEN_ROWS - 1, COLS - 1))
     );
     (terminal, at)
+}
+
+fn walk_word(terminal: &Terminal, at: Position) -> TextRange {
+    let mut step = terminal
+        .span(at, SpanKind::Word, "", SPAN_BUDGET_ROWS)
+        .unwrap();
+    loop {
+        match step {
+            SpanStep::Done(range) => return range,
+            SpanStep::More(walk) => step = terminal.walk_word(&walk, "", SPAN_BUDGET_ROWS).unwrap(),
+        }
+    }
 }
 
 fn span(c: &mut Criterion) {
@@ -442,6 +443,10 @@ fn span(c: &mut Criterion) {
                 .span(black_box(*at), SpanKind::Word, "", SPAN_BUDGET_ROWS)
                 .unwrap()
         });
+    });
+    group.bench_function("word_walk_10k_rows", |b| {
+        let (terminal, at) = state.get_or_insert_with(unbroken_token);
+        b.iter(|| walk_word(terminal, black_box(*at)));
     });
     group.finish();
 }
