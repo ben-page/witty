@@ -12,8 +12,8 @@
 //!    5 down, the main 5 down, Keypad 5 up, the main 5 up give four events, each key with its own code (57404 and
 //!    53), press and release (`:3`), and Num Lock's bit.
 //! 3. The same terminal: Super+a carries Super's bit.
-//! 4. The same terminal, Num Lock off: Ctrl+Alt+the main 5 goes to tab 5, so nothing of it reaches the program but
-//!    the modifier keys' own events; Ctrl+Alt+Keypad 5 is Begin, fires no shortcut, and reaches the program as Begin
+//! 4. The same terminal, Num Lock off: Ctrl+Alt+the main 5 is taken by its shortcut (Go to tab 5), so nothing of it
+//!    reaches the program but the modifier keys' own events; Ctrl+Alt+Keypad 5 is Begin, fires no shortcut, and reaches the program as Begin
 //!    with Ctrl and Alt.
 //!
 //! In the kitty protocol's mode the modifier keys are keys too: each press carries its own bit, each release has
@@ -307,9 +307,9 @@ fn super_carries_its_bit(desk: &X11Desk, out: &Path) -> Result<()> {
     Ok(())
 }
 
-/// Case 4: Num Lock off; Ctrl+Alt+the main 5 fires Go to Tab 5, and no byte of it reaches the program; Ctrl+Alt+
-/// Keypad 5 is Begin, fires nothing, and reaches it as Begin with Ctrl and Alt (`CSI 1 ; 7 E`, then its release),
-/// between Ctrl's (57442) and Alt's (57443) presses and their releases.
+/// Case 4: Num Lock off; Ctrl+Alt+the main 5 is taken by its shortcut (Go to Tab 5), and no byte of it reaches the
+/// program; Ctrl+Alt+Keypad 5 is Begin, fires nothing, and reaches it as Begin with Ctrl and Alt (`CSI 1 ; 7 E`,
+/// then its release), between Ctrl's (57442) and Alt's (57443) presses and their releases.
 fn ctrl_alt_keypad_five_is_begin(desk: &X11Desk, out: &Path) -> Result<()> {
     desk.key_down(NUM_LOCK)?;
     desk.key_up(NUM_LOCK)?;
