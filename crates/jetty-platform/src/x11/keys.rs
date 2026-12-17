@@ -5,12 +5,18 @@
 //! On that connection the tap selects core `KeyPress`, `KeyRelease` and focus events on the window: each client has
 //! its own event mask on a window, so the toolkit's own key events still arrive (XI2 key events would take them:
 //! the server skips the core event of a key a client took as an XI2 event). With XKB's detectable autorepeat for
-//! this client, a held key sends presses only, and a press of a code already held is a repeat that makes no record.
+//! this client, a held key sends presses only, and a press of a code already held is a repeat that makes no record
+//! (without it, each autorepeat is a release and a press).
 //! A key event is named by its keysym in XKB's own keymap ([`XkbMap`], read with `GetMap` and resolved in Rust) at
 //! the event's own state, which carries the keyboard group, so a layout switch needs no read; a new keymap is read
 //! again. A record takes its modifiers from its event's own state; only `mods_now` follows XKB's `StateNotify`.
 //! Naming and logging follow the port's one rule ([`record`]): a keypad record is logged at `trace` only, and a main
 //! twin's record never is (it can be a digit of a password).
+//!
+//! Records and the toolkit's events come on two connections, matched by key and order. Measured 2026-12-15 on Xvfb: the
+//! tap's event was there when the toolkit's client woke in 2,000 of 2,000 presses, and read in 4 µs at most; a record
+//! that comes a frame late is still matched to its own event by the client. NOT MEASURED over a network. A window
+//! manager's key grab gives the tap `FocusOut` (mode Grab), then `FocusIn` (Ungrab), and no key.
 //!
 //! The window thread never waits on the X server. A helper thread (`helper`) connects, sets the tap up and reads
 //! each new keymap, every wait ended by [`KEYS_DEADLINE`]; [`X11KeyTap::pump`] takes its outcome when it is there and

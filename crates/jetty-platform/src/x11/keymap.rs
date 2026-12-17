@@ -6,6 +6,12 @@
 //! The reply is the server's, and its numbers are untrusted: a count, index or width that points past what the reply
 //! holds gives no symbol (or no modifier), never a panic or a wrapped number.
 //!
+//! Measured 2026-12-15 on Xvfb: `GetMap` and `GetNames` together take 48 µs and 6 to 7 KB. Against libxkbcommon on
+//! `xkbcomp`'s text of the same keymaps (layouts `us`; `us,de,fr,ru`; `de` with `keypad:oss`; `fr` with
+//! `kpdl:commaoss`; `us` with `numpad:mac` and with `altwin:hyper_win`; `us,de,fr`), the resolver gives the same keypad
+//! keysym for every keycode, modifier set and group: 0 differences in 761,856 comparisons. Groups past a keymap's own
+//! count are not compared: a core event's group is already in the keymap's range.
+//!
 //! Modules: `tests` resolves replies built by hand; `oracle_tests` (ignored: it needs Xvfb, `setxkbmap` and
 //! `xkbcomp`) compares the resolver with libxkbcommon on the same keymaps.
 
