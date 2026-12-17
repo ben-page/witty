@@ -32,6 +32,17 @@ impl Cwd {
         }
     }
 
+    /// The folder reported by the shell, else the live folder, else the last one observed.
+    /// A shell report takes precedence without calling `live`.
+    #[must_use]
+    pub fn current(&self, live: impl FnOnce() -> Option<String>) -> Option<String> {
+        match self {
+            Self::Reported(path) => Some(path.clone()),
+            Self::Observed(path) => live().or_else(|| Some(path.clone())),
+            Self::Unknown => live(),
+        }
+    }
+
     /// Whether the shell itself reported the folder (OSC 7).
     #[must_use]
     pub fn is_reported(&self) -> bool {
@@ -195,5 +206,25 @@ impl Workspace {
             .collect();
         out.extend(self.scratch.map(|s| s.terminal));
         out
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Cwd;
+
+    #[test]
+    fn the_current_folder_is_the_reported_one_then_the_live_one_then_the_last() {
+        let reported = Cwd::Reported("/shell".into());
+        assert_eq!(
+            reported.current(|| panic!("read despite OSC 7")).as_deref(),
+            Some("/shell")
+        );
+        let last = Cwd::Observed("/last".into());
+        let live = || Some("/live".to_owned());
+        assert_eq!(last.current(live).as_deref(), Some("/live"));
+        assert_eq!(last.current(|| None).as_deref(), Some("/last"));
+        assert_eq!(Cwd::Unknown.current(live).as_deref(), Some("/live"));
+        assert_eq!(Cwd::Unknown.current(|| None), None);
     }
 }

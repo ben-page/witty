@@ -400,11 +400,10 @@ impl Model {
     /// reported for `from`, else `live_cwd` (the folder the OS reports now,
     /// passed by the adapter), else the one last observed for `from`.
     fn inherited_cwd(&self, from: TerminalId, live_cwd: Option<String>) -> Option<String> {
-        match self.terminals.get(&from).map(|t| &t.cwd) {
-            Some(Cwd::Reported(p)) => Some(p.clone()),
-            Some(Cwd::Observed(p)) => live_cwd.or_else(|| Some(p.clone())),
-            _ => live_cwd,
-        }
+        self.terminals
+            .get(&from)
+            .map_or(&Cwd::Unknown, |t| &t.cwd)
+            .current(|| live_cwd)
     }
 
     /// Splits `target`; the new terminal takes focus and starts in the folder
