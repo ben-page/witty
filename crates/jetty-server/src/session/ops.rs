@@ -22,9 +22,13 @@
 
 use std::io;
 use std::panic::{self, AssertUnwindSafe};
+use std::sync::Arc;
+
+use jetty_core::TerminalId;
+use jetty_term::ports::TerminalIo;
 
 use super::{Session, lock_responsive};
-use crate::term_op::Ready;
+use crate::term_op::{Ready, TermOp};
 
 /// How a pass of the ops ended.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -71,23 +75,15 @@ impl Session {
             return Ok(Pass::Done);
         };
         let (t, what) = (op.term(), op.what());
-        // Taken under the lock, so an op whose terminal ended while it waited is skipped. The session may hear of the
-        // exit in that wait, too: the op has no handle then, though another session may hold a copy.
-        let handle = if self.panicked.contains(&t) {
-            None
-        } else {
-            op.handle()
-        };
-        let skip = match handle.as_ref().map(|_| op.ready()) {
-            Some(Ready::Run) => None,
-            Some(Ready::Wait) => {
+        let (handle, skip) = match decide(&self.panicked, op) {
+            Verdict::Run(handle) => (Some(handle), None),
+            Verdict::Skip { handle, why } => (handle, Some(why)),
+            Verdict::Wait(handle) => {
                 drop(guard);
                 // As below: never under the lock.
                 drop(handle);
                 return Ok(Pass::Held);
             }
-            Some(Ready::Gone) => Some("another window has the terminal"),
-            None => Some("the terminal ended or is no longer read"),
         };
         // Contained so one terminal's bug does not end this window's session.
         // What a panic leaves is safe to touch: the terminal's lock is a
@@ -115,6 +111,44 @@ impl Session {
         drop(handle);
         self.line.op_done(&mut self.stream, &self.out.latest)?;
         Ok(Pass::Done)
+    }
+}
+
+/// What the op first in the line is to do, decided under its terminal's lock.
+enum Verdict {
+    /// Run it on this handle.
+    Run(Arc<dyn TerminalIo>),
+    /// It is held: it stays first in the line. The handle is let go after the lock.
+    Wait(Arc<dyn TerminalIo>),
+    /// Drop it unrun, for `why`. The handle, if the terminal has one, is let go after the lock.
+    Skip {
+        handle: Option<Arc<dyn TerminalIo>>,
+        why: &'static str,
+    },
+}
+
+/// Decides what `op` is to do. Taken under the lock, so an op whose terminal ended while it waited is skipped. The
+/// session may hear of the exit in that wait, too (`panicked`): the op has no handle then, though another session may
+/// hold a copy.
+fn decide(panicked: &[TerminalId], op: &TermOp) -> Verdict {
+    let handle = if panicked.contains(&op.term()) {
+        None
+    } else {
+        op.handle()
+    };
+    match handle {
+        None => Verdict::Skip {
+            handle: None,
+            why: "the terminal ended or is no longer read",
+        },
+        Some(handle) => match op.ready() {
+            Ready::Run => Verdict::Run(handle),
+            Ready::Wait => Verdict::Wait(handle),
+            Ready::Gone => Verdict::Skip {
+                handle: Some(handle),
+                why: "another window has the terminal",
+            },
+        },
     }
 }
 
