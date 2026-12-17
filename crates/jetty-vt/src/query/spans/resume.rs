@@ -25,7 +25,7 @@ pub(crate) fn walk_word(
             if let Some(previous) = whole
                 .glyph(start)
                 .filter(same)
-                .and_then(|cut| whole.before(&cut))
+                .and_then(|cut| whole.before(cut.first))
                 .filter(same)
             {
                 let walker = Walker {
@@ -33,9 +33,9 @@ pub(crate) fn walk_word(
                     ..whole
                 };
                 let first = walker.first(previous);
-                left -= previous.first.row - first.first.row + 1;
-                next.range.start = to_position(screens, first.first)?;
-                next.open.older = whole.before(&first).is_some_and(|g| same(&g));
+                left -= previous.first.row - first.row + 1;
+                next.range.start = to_position(screens, first)?;
+                next.open.older = whole.before(first).is_some_and(|g| same(&g));
             }
         }
     } else {
@@ -58,14 +58,14 @@ pub(crate) fn walk_word(
         {
             whole.bottom = active_point(screens, next.bound)?.row;
             next.open.newer = false;
-            if let Some(after) = whole.after(&cut).filter(same) {
+            if let Some(after) = whole.after(cut.last).filter(same) {
                 let walker = Walker {
                     bottom: whole.bottom.min(after.last.row.saturating_add(left - 1)),
                     ..whole
                 };
                 let last = walker.last(after);
-                next.range.end = to_position(screens, last.last)?;
-                next.open.newer = whole.after(&last).is_some_and(|g| same(&g));
+                next.range.end = to_position(screens, last)?;
+                next.open.newer = whole.after(last).is_some_and(|g| same(&g));
             }
         }
     }

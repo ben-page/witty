@@ -165,23 +165,24 @@ impl<'a> Walker<'a> {
         })
     }
 
-    fn first(&self, mut at: Glyph) -> Glyph {
-        while let Some(previous) = self.before(&at).filter(|g| g.class == at.class) {
-            at = previous;
-        }
-        at
-    }
-
-    fn last(&self, mut at: Glyph) -> Glyph {
-        while let Some(next) = self.after(&at).filter(|g| g.class == at.class) {
-            at = next;
-        }
-        at
-    }
-
-    /// The glyph before `glyph`, skipping leading spacers.
-    fn before(&self, glyph: &Glyph) -> Option<Glyph> {
+    fn first(&self, glyph: Glyph) -> Point {
         let mut at = glyph.first;
+        while let Some(previous) = self.before(at).filter(|g| g.class == glyph.class) {
+            at = previous.first;
+        }
+        at
+    }
+
+    fn last(&self, glyph: Glyph) -> Point {
+        let mut at = glyph.last;
+        while let Some(next) = self.after(at).filter(|g| g.class == glyph.class) {
+            at = next.last;
+        }
+        at
+    }
+
+    /// The glyph before `at`, skipping leading spacers.
+    fn before(&self, mut at: Point) -> Option<Glyph> {
         loop {
             at = if at.col > 0 {
                 Point {
@@ -202,9 +203,8 @@ impl<'a> Walker<'a> {
         }
     }
 
-    /// The glyph after `glyph`, skipping leading spacers.
-    fn after(&self, glyph: &Glyph) -> Option<Glyph> {
-        let mut at = glyph.last;
+    /// The glyph after `at`, skipping leading spacers.
+    fn after(&self, mut at: Point) -> Option<Glyph> {
         loop {
             at = if at.col + 1 < self.lines.cols() {
                 Point {
@@ -236,28 +236,21 @@ fn word(
     budget: usize,
 ) -> (Point, Point, Option<Open>) {
     let whole = Walker::new(lines, word_chars);
-    let Some(glyph) = whole.glyph(at).or_else(|| {
-        let next = Glyph {
-            first: at,
-            last: at,
-            class: Class::Blank,
-        };
-        whole.after(&next)
-    }) else {
+    let Some(glyph) = whole.glyph(at).or_else(|| whole.after(at)) else {
         return (at, at, None);
     };
     let walker = whole.within(glyph.first.row, budget);
     let same = |g: &Glyph| g.class == glyph.class;
     let first = walker.first(glyph);
     let last = walker.last(glyph);
-    let older = whole.before(&first).is_some_and(|g| same(&g));
-    let newer = whole.after(&last).is_some_and(|g| same(&g));
+    let older = whole.before(first).is_some_and(|g| same(&g));
+    let newer = whole.after(last).is_some_and(|g| same(&g));
     let open = (older || newer).then_some(Open {
         class: glyph.class,
         older,
         newer,
     });
-    (first.first, last.last, open)
+    (first, last, open)
 }
 
 /// The whole logical line holding `at`.
