@@ -1,7 +1,86 @@
 ---
 import Base from '../layouts/Base.astro';
+import { BASE, REPO_URL } from '../../site.config.mjs';
+import data from '../data/release.json';
+import systems from '../data/systems.json';
+import { downloadUrl, folderName, isPlaceholder, sizeLabel, sumUrl, validateRelease } from '../lib/release.mjs';
+
+const release = validateRelease(data);
+const title = 'Download Witty ' + release.label;
+const distributions = new Intl.ListFormat('en', { type: 'disjunction' }).format(systems.passed);
+const commands = `sha256sum -c ${release.archive}.sha256
+tar xf ${release.archive}
+cd ${folderName(release)}
+./install.sh`;
 ---
-<!-- Temporary destination until the download page is added in Task 5. -->
-<Base title="Download Witty" description="Witty for Linux">
-  <h1>Download Witty</h1>
+<Base title={title} description="Download, verify and install Witty for x86-64 Linux.">
+  <article>
+    {isPlaceholder(release) && <p class="notice">Placeholder: there is no release yet.</p>}
+    <h1>{title}</h1>
+    <div class="actions">
+      <a class="button amber" href={downloadUrl(release)}>Download for Linux</a>
+      <p class="note">{release.archive}<br />{sizeLabel(release)} · x86-64</p>
+    </div>
+    <p class="note">SHA-256 <code>{release.sha256}</code></p>
+    <a href={sumUrl(release)}>Download the checksum file</a>
+
+    <section>
+      <h2>Install</h2>
+      <p>Download both files to one folder, then:</p>
+      <pre><code>{commands}</code></pre>
+      <p>Start Witty from your app menu, or run <code>witty</code>.</p>
+    </section>
+
+    <section>
+      <h2>What it needs</h2>
+      <p>On an x86-64 computer, you’ll need:</p>
+      <ul>
+        <li>{distributions} or newer</li>
+        <li>A Wayland or X11 session</li>
+        <li>A Vulkan or OpenGL driver</li>
+      </ul>
+      <p>On GNOME, install the AppIndicator and KStatusNotifierItem Support extension for the tray icon.</p>
+    </section>
+
+    <section>
+      <h2>What a preview means</h2>
+      <p>The author uses Witty every day. Things may change between previews.
+        Report a problem as <a href={REPO_URL + '/issues'}>a GitHub issue</a>.</p>
+    </section>
+
+    <section>
+      <h2>Uninstall</h2>
+      <p>From the unpacked folder, run:</p>
+      <pre><code>./install.sh --uninstall</code></pre>
+      <p>It removes what it installed and keeps your settings and sessions.</p>
+    </section>
+
+    <section>
+      <h2>Build from source</h2>
+      <a href={BASE + 'docs/install/'}>Read the installation guide</a>
+    </section>
+  </article>
 </Base>
+
+<style>
+  article {
+    max-width: 840px;
+    margin-inline: auto;
+    padding: 44px 0 88px;
+    overflow-wrap: anywhere;
+  }
+  .notice { margin-bottom: 16px; font-weight: 600; }
+  .actions { gap: 12px 20px; }
+  section { margin-top: 48px; }
+  h2 { margin-bottom: 12px; font-size: clamp(26px, 3vw, 32px); }
+  ul { padding-left: 24px; color: #4e5157; }
+  pre {
+    white-space: pre-wrap;
+    padding: 16px 18px;
+    border-radius: 10px;
+    background: #1b1c1f;
+    color: #f6f7f8;
+    font-size: 14px;
+    line-height: 1.7;
+  }
+</style>

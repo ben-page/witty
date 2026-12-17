@@ -13,8 +13,12 @@ const real = {
 };
 
 test('the_placeholder_is_valid_and_marked', () => {
+  assert.ok(isPlaceholder(validateRelease({ ...real, placeholder: true })));
+});
+
+test('the_site_release_is_valid', () => {
   const path = new URL('../src/data/release.json', import.meta.url);
-  assert.ok(isPlaceholder(validateRelease(JSON.parse(readFileSync(path, 'utf8')))));
+  validateRelease(JSON.parse(readFileSync(path, 'utf8')));
 });
 
 test('a_real_release_gives_its_download_url', () => {
