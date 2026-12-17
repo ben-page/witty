@@ -1,0 +1,2 @@
+# Asset glob and licence, relative to the checkout root.
+assets/fonts/Inter-*.ttf assets/fonts/OFL.txt

@@ -1,0 +1,12 @@
+{
+  "crates": [
+    {"package": {"name": "paint", "version": "1.2.3", "source": "registry+example"}},
+    {"package": {"name": "draw", "version": "2.0.0", "source": "git+example"}}
+  ],
+  "licenses": [
+    {"id": "MIT", "source_path": "LICENSE-MIT", "text": "Shared terms", "used_by": [
+      {"crate": {"name": "paint", "version": "1.2.3", "source": "registry+example"}},
+      {"crate": {"name": "draw", "version": "2.0.0", "source": "git+example"}}
+    ]}
+  ]
+}

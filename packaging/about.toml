@@ -1,0 +1,78 @@
+# cargo-about 0.9.3 has no ClearlyDefined support. Run it with --offline.
+targets = ["x86_64-unknown-linux-gnu"]
+ignore-build-dependencies = true
+ignore-dev-dependencies = true
+# Nested font licences can mask a missing crate licence (epaint_default_fonts).
+# Scan crate roots, then include nested notices explicitly below.
+max-depth = 1
+
+# Keep in sync with deny.toml, preferring MIT for dual-licensed crates.
+accepted = [
+    "MIT",
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "ISC",
+    "Zlib",
+    "Unicode-3.0",
+    "BSL-1.0",
+    "CC0-1.0",
+    "0BSD",
+    "OFL-1.1",
+    "Ubuntu-font-1.0",
+]
+
+# Files that cargo-about otherwise misses, or recognizes only as headers.
+[interprocess.clarify]
+license = "Apache-2.0"
+[[interprocess.clarify.files]]
+path = "LICENSE-APACHE.txt"
+checksum = "814fc616d256859d513d7c1a1f76d5a759a6318971cfdc7f9ac934e1d85f58eb"
+
+[libm.clarify]
+license = "MIT"
+[[libm.clarify.files]]
+path = "LICENSE.txt"
+checksum = "3823dda7cf046602f4b4e77ec8e227863dc4736037cc85bb33d9f19febe16bb7"
+
+# LICENSE-APACHE is a header. Choose the complete BSD alternative.
+[serial2.clarify]
+license = "BSD-2-Clause"
+[[serial2.clarify.files]]
+path = "LICENSE-BSD"
+checksum = "8db3a8bca21e298fa56df51250b723d4253755966a5c7a92f8027cdd3aaf5972"
+
+[type-map.clarify]
+license = "MIT"
+[[type-map.clarify.files]]
+path = "LICENSE-MIT"
+checksum = "b47fb719a40d9ef9c8e3be525c41ce129c46d613cfc96a91bddd7c19dcebf7a1"
+
+# Preserve the nested texts found by an unrestricted scan.
+[tracing-core.clarify]
+license = "MIT"
+[[tracing-core.clarify.files]]
+path = "LICENSE"
+checksum = "898b1ae9821e98daf8964c8d6c7f61641f5f5aa78ad500020771c0939ee0dea1"
+[[tracing-core.clarify.files]]
+path = "src/spin/LICENSE"
+checksum = "58545fed1565e42d687aecec6897d35c6d37ccb71479a137c0deb2203e125c79"
+
+[wayland-protocols.clarify]
+license = "MIT"
+[[wayland-protocols.clarify.files]]
+path = "LICENSE.txt"
+checksum = "1cb6f4dee8c649f175736380495f0af0c753c87f22d50931692968bb24bf2161"
+[[wayland-protocols.clarify.files]]
+path = "protocols/COPYING"
+checksum = "f1a2b233e8a9a71c40f4aa885be08a0842ac85bb8588703c1dd7e6e6502e3124"
+
+[wayland-protocols-plasma.clarify]
+license = "MIT"
+[[wayland-protocols-plasma.clarify.files]]
+path = "LICENSE.txt"
+checksum = "1cb6f4dee8c649f175736380495f0af0c753c87f22d50931692968bb24bf2161"
+[[wayland-protocols-plasma.clarify.files]]
+path = "plasma-wayland-protocols/LICENSES/MIT.txt"
+checksum = "8f25018489d6fe0dec34a352314c38dc146247b7de65735790f4398a92afa84b"

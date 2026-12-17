@@ -1,0 +1,14 @@
+{
+  "crates": [
+    {"package": {"name": "paint", "version": "1.2.3", "source": "registry+example"}},
+    {"package": {"name": "app", "version": "1.0.0", "source": null}}
+  ],
+  "licenses": [
+    {"id": "MIT", "source_path": "LICENSE", "text": "Shared terms", "used_by": [
+      {"crate": {"name": "paint", "version": "1.2.3", "source": "registry+example"}}
+    ]},
+    {"id": "MIT", "source_path": "LICENSE-MIT", "text": "Workspace terms", "used_by": [
+      {"crate": {"name": "app", "version": "1.0.0", "source": null}}
+    ]}
+  ]
+}

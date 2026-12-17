@@ -1,0 +1,4 @@
+{
+  "crates": [{"package": {"name": "hidden", "version": "1.0.0", "source": "registry+example"}}],
+  "licenses": []
+}

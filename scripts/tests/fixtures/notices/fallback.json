@@ -1,0 +1,8 @@
+{
+  "crates": [{"package": {"name": "egui", "version": "0.39.0", "source": "registry+example"}}],
+  "licenses": [
+    {"id": "MIT", "source_path": null, "text": "Generic terms", "used_by": [
+      {"crate": {"name": "egui", "version": "0.39.0", "source": "registry+example"}}
+    ]}
+  ]
+}

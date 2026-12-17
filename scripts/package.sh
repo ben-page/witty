@@ -123,11 +123,15 @@ run_build() {
 build_apps() {
   cd /src
   source scripts/install.sh # apps()
-  mkdir -p "$HOME" /out/bin /out/debug
+  mkdir -p "$HOME" /out/bin /out/debug /out/about
+  # cargo-about consults workspace metadata offline, including unbuilt dependencies.
+  cargo fetch --locked
   local folder pkg program binary debug
   while read -r folder pkg; do
     program="$(bin_of "apps/$folder")"
     cargo build --release --locked -p "$pkg"
+    cargo about generate --format json --fail --locked --offline -c packaging/about.toml \
+      -m "apps/$folder/Cargo.toml" >"/out/about/$folder.json"
     binary="/target/release/$program"
     debug="/out/debug/$program.debug"
     objcopy --only-keep-debug "$binary" "$debug"

@@ -1,0 +1,7 @@
+https://github.com/emilk/egui
+Commit 21a8dcf42b84f2e8cbdcfd8b2b414488535d0d67
+LICENSE-MIT
+crates/epaint_default_fonts/fonts/Hack-Regular.txt
+crates/epaint_default_fonts/fonts/OFL.txt
+crates/epaint_default_fonts/fonts/UFL.txt
+crates/epaint_default_fonts/fonts/emoji-icon-font-mit-license.txt
