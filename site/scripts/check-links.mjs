@@ -8,12 +8,38 @@ import { BASE, SITE } from '../site.config.mjs';
 /** @typedef {{file: string, url: string, kind: 'link' | 'asset' | 'metadata' | 'css'}} Reference */
 
 /** @param {import('parse5').DefaultTreeAdapterTypes.Node} node
- * @returns {Generator<import('parse5').DefaultTreeAdapterTypes.Element>} */
-function* elements(node) {
-  if ('tagName' in node) yield node;
-  if ('content' in node) yield* elements(node.content);
+ * @returns {Generator<{element: import('parse5').DefaultTreeAdapterTypes.Element, inTemplate: boolean}>} */
+function* elements(node, inTemplate = false) {
+  if ('tagName' in node) yield { element: node, inTemplate };
+  if ('content' in node) yield* elements(node.content, true);
   if ('childNodes' in node) {
-    for (const child of node.childNodes) yield* elements(child);
+    for (const child of node.childNodes) yield* elements(child, inTemplate);
+  }
+}
+
+/** Extract URLs using HTML's srcset tokenization, without validating descriptors.
+ * @param {string} value */
+function* srcsetUrls(value) {
+  const whitespace = /[\t\n\f\r ]/;
+  let i = 0;
+  while (i < value.length) {
+    while (i < value.length && (value[i] === ',' || whitespace.test(value[i]))) i++;
+    const start = i;
+    while (i < value.length && !whitespace.test(value[i])) i++;
+    if (i === start) break;
+
+    // Only trailing commas end a URL token before its descriptors.
+    const token = value.slice(start, i);
+    yield token.replace(/,+$/, '');
+    if (token.endsWith(',')) continue;
+
+    let inParens = false;
+    while (i < value.length) {
+      const char = value[i++];
+      if (char === '(') inParens = true;
+      if (char === ')') inParens = false;
+      if (char === ',' && !inParens) break;
+    }
   }
 }
 
@@ -29,11 +55,11 @@ function cssLinks(source, file, refs, context = 'stylesheet') {
 /** @param {string} source @param {string} file @param {Reference[]} refs */
 function htmlLinks(source, file, refs) {
   const ids = new Set();
-  for (const element of elements(parse(source))) {
+  for (const { element, inTemplate } of elements(parse(source))) {
     const { tagName, attrs } = element;
     if (tagName === 'style') cssLinks(serialize(element), file, refs);
     for (const { name, value } of attrs) {
-      if (name === 'id') ids.add(value);
+      if (name === 'id' && !inTemplate) ids.add(value);
       if (name === 'style') cssLinks(value, file, refs, 'declarationList');
       if (name === 'href') {
         const navigation = tagName === 'a' || tagName === 'area';
@@ -45,10 +71,7 @@ function htmlLinks(source, file, refs) {
         refs.push({ file, url: value, kind: 'asset' });
       }
       if (['srcset', 'data-srcset', 'imagesrcset'].includes(name)) {
-        // A comma inside a data URL belongs to the URL, not the candidate separator.
-        for (const match of value.matchAll(/(?:^|,)\s*(data:\S+?(?=\s|,\s|$)|[^,\s]+)[^,]*/gi)) {
-          refs.push({ file, url: match[1], kind: 'asset' });
-        }
+        for (const url of srcsetUrls(value)) refs.push({ file, url, kind: 'asset' });
       }
     }
   }

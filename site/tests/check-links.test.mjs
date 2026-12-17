@@ -14,6 +14,7 @@ function check(t, html, css = '') {
   writeFileSync(join(dist, 'docs/index.html'), '<h1 id="tabs">Tabs</h1>');
   writeFileSync(join(dist, 'styles.css'), css);
   writeFileSync(join(dist, 'shot.webp'), '');
+  writeFileSync(join(dist, 'chart,large.webp'), '');
   return checkLinks(dist, BASE);
 }
 
@@ -66,7 +67,20 @@ test('starlight_404_canonical_resolves_only_on_the_error_page', t => {
 });
 
 test('every_srcset_candidate_is_checked', t => {
-  const errors = check(t, '<img srcset="/witty/small.webp,/witty/large.webp 2x">').join();
+  const errors = check(t, '<img srcset="/witty/small.webp 1x,/witty/large.webp 2x">').join();
   assert.match(errors, /small.webp/);
   assert.match(errors, /large.webp/);
+});
+
+test('template_contents_are_not_document_anchors', t => {
+  const errors = check(t, `
+    <a href="#install">Install</a>
+    <template><section><h2 id="install">Install</h2><img src="/witty/missing.webp"></section></template>
+  `).join();
+  assert.match(errors, /#install/);
+  assert.match(errors, /missing.webp/);
+});
+
+test('commas_inside_srcset_urls_are_preserved', t => {
+  assert.deepEqual(check(t, '<img srcset="/witty/shot.webp, /witty/chart,large.webp 2x">'), []);
 });
