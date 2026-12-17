@@ -441,3 +441,66 @@ No behaviour change. One compile unit, then one pure move.
       the new ADR; `OpTurn`'s argument in its doc. `git grep -n 2026-12-15-router-lock`, de-link, delete the file, name the
       sha of its last version, and land that.
 - [ ] **Clean up:** remove the worktree and the `plan/router-lock` branch. Report the ledger, the counts and the issues filed.
+
+## Ledger of rulings
+
+Executed 2026-12-16, base 1f4ee2fa, in one session with two landings. First landing: 89674809 (Tasks 1–2, #411 closed).
+The second branch rebased onto d0a9851b (frame-allocs, no shared file). The owner added two commits of their own on the
+branch, kept as they are: c00db4eb (the step-3 upgrade test, #699, #700) and 3eb49085 (the client queue's own module,
+the planned `client.rs` split).
+
+**Gates.** Task 0 at 1f4ee2fa: 141 suites, Passed: 7455, Failed: 0, ignored 41. Before the first landing: 143 suites,
+Passed: 7469, Failed: 0. Red once at e88696e2: `a_step_3_upgrade_keeps_every_program_and_a_window_attaching_meanwhile_starts_no_server`
+(1,190 of 1,200 at 48 at once: the counter missed when typing raced the resize, and the relaunch sometimes found the new
+server already listening). After c00db4eb: 1,200 of 1,200 at 48 at once, load up to 164. At 3b363605: 144 suites,
+Passed: 7561, Failed: 0, ignored 41; the same at a3cd8cc8 after the final review's fixes.
+
+**The order tests 50 times, two copies at once** (load 32 → 14): `terminal_lock` 100 of 100 runs (Passed: 400,
+Failed: 0), `terminal_ops` 100 of 100 (Passed: 700, Failed: 0), the session unit tests 100 of 100 (Passed: 5800,
+Failed: 0).
+
+**The owner's three flags** took their defaults (approved 2026-12-15). Flag 1 as built is wider than its wording: a key
+or a click sent right behind a resize is not ordered after it even on a free terminal (two threads, and a resize
+reflows the history before it sets the PTY's size). ADR-0060 says so. Keeping the order would put input on the session
+thread, where a key waits for the lock again.
+
+**Rulings** (deviation — why — cost if wrong):
+- `capture_logs` (`router/test_support.rs`) stands in for `test_support/logs.rs` — that file never existed — none.
+- Implementers ran the touched crates' checks; the controller ran `scripts/check.sh` after each task — the plan allows
+  it between commits — a red gate is found one step later.
+- `jetty_vt::InputModes` has a `bracketed_paste()` getter, so the wire type keeps one copy — the brief listed none —
+  one public engine method.
+- `a_released_update_publishes_too` became `a_held_update_does_not_hold_back_its_modes` — the engine applies modes at
+  the parse, so a timeout's own publication cannot be isolated — none.
+- `TermState::encode_*` removed rather than kept as delegates — no caller left, and they invited encoding under the
+  lock — none.
+- An op taken in during a push's lock wait runs after the whole push, not between its terminals — one paced batch —
+  an op waits for the rest of its own window's push, never another window's.
+- A pass of ops runs between `turn_with`'s drain and its query step — so an op runs before any later query — none.
+- `session/line.rs`, one numbered line of queries, ops and `Sync`s, not in the plan — `Synced` and the order between
+  kinds become one comparison — none.
+- A scroll or resize still waiting when the server closes its window is dropped and logged; after a detach or a cut it
+  is not promised (it may run late or be lost) — the close waits for no lock, and the next window to show the terminal
+  sends its own size — a detached program keeps an old size until a window shows it. Rejected: one try without waiting
+  of each terminal's last resize at the close (still misses a locked terminal and a socket that just ends).
+- `lock_responsive` drains at most what is queued at its look — a flooded window could miss a free lock (27 of 960
+  loaded runs of the flood test before, 0 after); no deterministic test — none known.
+- A view marks every terminal it gives a window as held by it, not only those that entered — cannot miss a return —
+  none.
+- Op tests in `tests/terminal_ops.rs`, input tests in `tests/terminal_lock.rs` — the first file passed 400 lines —
+  none.
+- The old code's echo times came from a `git archive` export under `target/`, not a second worktree — the session's
+  auto mode refused a forced worktree removal — none.
+- ADR-0039 revised (the router took `with`) beyond the plan's files — it had become false — none.
+- No perf issue for skipping a resize a later one replaces — echoes beside the reflows fell to the quiet level, each
+  resize 3.4–4.1 ms — a drag over a huge history may lag that window's own updates (named on #404).
+
+**Measurements.**
+- `parse/text/shared_4k` against the bench's own commit: A/A 0.94, A/B 0.97, both "no measurable change" (n=5, load
+  7.1 → 3.3). `cargo bench -p vt-diff --bench feed`: NOT MEASURED (the base differed from itself by up to 54%).
+- `tests/flood_echo.rs`, `reflow` phase, release builds, three runs each, load 4–5 of 32 CPUs: slowest of 100 echoes
+  beside another window's reflows, old 3.6 / 6.0 / 5.4 ms, new 0.33 / 0.13 / 0.99 ms; the quiet phases' slowest 0.18 to
+  1.09 ms.
+
+**Filed:** #701 (a start folder on a dead mount stops the router), #702 (a window that loses a terminal and gets it back
+between two views keeps a stale size), #703 (the takeover thread failing to start has no test). Commented: #404.
