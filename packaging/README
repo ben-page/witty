@@ -1,0 +1,27 @@
+Witty is a terminal for Linux that shows what each of your coding agents
+is doing, and keeps them running when you close the window.
+
+You need x86-64 Linux, glibc 2.35 or newer, a Wayland or X11 session,
+and a Vulkan or OpenGL driver. On GNOME, enable the AppIndicator and
+KStatusNotifierItem Support extension for the tray icon.
+
+To install or upgrade, run this command in the unpacked folder as your
+usual user. You can leave Witty running.
+
+    ./install.sh
+
+Start Witty from your app menu. If a new window offers Upgrade…, choose
+it to move your running terminals to the new build.
+
+To remove Witty, run this command in any version's unpacked folder.
+
+    ./install.sh --uninstall
+
+Your settings and sessions are kept.
+
+Read the guides at https://ben-page.github.io/witty/docs/
+Report issues at https://github.com/ben-page/witty/issues
+
+Use Witty under the MIT licence (LICENSE-MIT) or Apache Licence 2.0
+(LICENSE-APACHE), at your choice. For the licences of bundled libraries
+and fonts, see THIRD-PARTY-NOTICES.txt.
