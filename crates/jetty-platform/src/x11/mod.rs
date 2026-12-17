@@ -14,6 +14,9 @@
 //!
 //! The compositing query (`compositing.rs`) reads the owner of the `_NET_WM_CM_S<screen>` selection.
 //!
+//! `keymap` holds XKB's keymap as the server sends it (`GetMap`), resolved in Rust: a key event's keysym and the
+//! reported modifiers, with no library. Only its tests use it so far.
+//!
 //! Startup-notification messages go to the root window as `ClientMessage`s of format 8 with event mask
 //! `PropertyChange` (the freedesktop startup-notification spec), naming as their window an unmapped `InputOnly`
 //! window this connection created for the purpose; it is destroyed with the connection.
@@ -24,6 +27,8 @@ pub(crate) mod compositing;
 mod fake_server;
 #[cfg(test)]
 mod hung_server_tests;
+#[cfg(test)]
+mod keymap;
 mod lookup;
 #[cfg(test)]
 mod reconnect_tests;

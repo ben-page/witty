@@ -19,8 +19,9 @@ wayland-client = { workspace = true, optional = true }
 wayland-backend = { workspace = true, optional = true, features = ["client_system", "dlopen"] }
 wayland-protocols = { workspace = true, optional = true, features = ["client", "staging"] }
 # Feature `x11` (the X11 session for client windows, and the tray's click tokens): its own connection through
-# x11rb's pure-Rust `RustConnection` (no libxcb, no `unsafe`), never the toolkit's.
-x11rb = { workspace = true, optional = true }
+# x11rb's pure-Rust `RustConnection` (no libxcb, no `unsafe`), never the toolkit's. Its `xkb` part reads the X
+# server's keymap (`x11/keymap.rs`).
+x11rb = { workspace = true, optional = true, features = ["xkb"] }
 # Feature `window-session` (the window handles the window session traits take).
 raw-window-handle = { workspace = true, optional = true }
 # Feature `desktop-settings` (the desktop's settings, read through the XDG settings portal on the session bus).
