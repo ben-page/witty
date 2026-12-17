@@ -68,8 +68,8 @@ pub trait WindowSession {
 
 /// The window session that applies to `window`, made on the window's thread: Wayland's (feature `wayland`), else
 /// X11's (feature `x11`); `Ok(None)` where none does (a build without an implementation for this platform). The
-/// Wayland one blocks for one registry roundtrip; the X11 one for its connection's setup and one roundtrip, and a
-/// failed setup still gives a session, which connects later.
+/// Wayland one blocks for one registry roundtrip; the X11 one for its raise connection's setup and one roundtrip
+/// (its key tap connects on a helper thread), and a failed setup still gives a session, which connects later.
 ///
 /// # Errors
 /// [`PlatformError`] when the window is the platform's but its session cannot be made: a handle is unavailable,

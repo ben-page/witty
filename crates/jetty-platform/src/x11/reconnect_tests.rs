@@ -7,10 +7,10 @@ use raw_window_handle::{DisplayHandle, HandleError, HasDisplayHandle};
 
 use super::bounded::Target;
 use super::fake_server::{self, Answer, FakeServer, bounded, bounded_for};
+use super::keys::{KEYS_DEADLINE, X11KeyTap};
 use super::retry::{RETRY_FIRST, Retry, just_before};
 use super::session::{X11Session, XDisplay};
 use super::{Link, X_DEADLINE};
-use crate::keys::NoKeyTap;
 use crate::{ActivationToken, Activator as _, PlatformError};
 
 /// `CreateWindow`'s opcode.
@@ -32,16 +32,16 @@ fn token() -> ActivationToken {
     ActivationToken::new("test_TIME42").expect("a valid token")
 }
 
-/// A session on `target` without a connection, a try due.
+/// A session on `target` without a connection, a try due. Its key tap starts nothing: it is never pumped.
 fn unconnected(target: Target) -> X11Session {
     X11Session {
         link: None,
+        keys: X11KeyTap::idle(target.clone(), WINDOW, KEYS_DEADLINE),
         target,
         screen: 0,
         retry: Retry::default(),
         display: DISPLAY,
         window: WINDOW,
-        no_keys: NoKeyTap,
     }
 }
 
@@ -173,7 +173,8 @@ fn a_session_whose_setup_failed_reconnects_later() {
     let (result, _) = bounded(move || {
         let t0 = Instant::now();
         let start = Instant::now();
-        let mut session = X11Session::on(target, 0, DISPLAY, WINDOW, t0);
+        let keys = X11KeyTap::idle(target.clone(), WINDOW, KEYS_DEADLINE);
+        let mut session = X11Session::on(target, 0, DISPLAY, WINDOW, keys, t0);
         let took = start.elapsed();
         let linked = session.link.is_some();
         let ready = session.ready(t0);

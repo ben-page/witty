@@ -5,24 +5,16 @@
 //! Only the keymap's own groups are compared, the only ones an X server sends in an event. Past them the two differ
 //! by design: libxkbcommon first wraps the group by the keymap's count, the resolver goes by the key's own rule.
 
-use std::io::{BufRead, BufReader};
-use std::process::{Child, Command, Stdio};
-use std::sync::mpsc;
-use std::thread;
-use std::time::Duration;
-
 use x11rb::connection::RequestConnection as _;
-use x11rb::protocol::xkb::{self, ConnectionExt as _, NameDetail};
-use x11rb::protocol::xproto::{Atom, ConnectionExt as _};
+use x11rb::protocol::xkb::{self, ConnectionExt as _};
 use x11rb::rust_connection::RustConnection;
 
 use super::*;
 use crate::keys::keysyms::keypad_key;
 use crate::keys::real_mods::ModMap;
+use crate::x11::keys::read_map;
+use crate::x11::xvfb::{Xvfb, run};
 use crate::xkb::{Keymap, State};
-
-/// How long Xvfb may take to report its display.
-const START: Duration = Duration::from_secs(10);
 
 /// The layouts compared: `setxkbmap`'s layout and options. In `us,de,fr` the keypad's decimal key has only two
 /// groups, so the third goes by the key's out-of-range rule.
@@ -35,121 +27,6 @@ const LAYOUTS: [(&str, &[&str]); 7] = [
     ("us", &["numpad:mac"]),
     ("us", &["altwin:hyper_win"]),
 ];
-
-/// A private Xvfb, stopped (by its own pid) when dropped.
-struct Xvfb {
-    child: Child,
-    display: String,
-}
-
-impl Xvfb {
-    /// Starts Xvfb on a display it picks (`-displayfd`), with no TCP listener and no reset when the last client
-    /// leaves (a reset would restore the default keymap).
-    fn start() -> Self {
-        let mut child = Command::new("Xvfb")
-            .args(["-displayfd", "1", "-nolisten", "tcp", "-noreset"])
-            .args(["-screen", "0", "640x480x24"])
-            .env_remove("DISPLAY")
-            .env_remove("WAYLAND_DISPLAY")
-            .stdin(Stdio::null())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::null())
-            .spawn()
-            .expect("Xvfb starts (is it installed?)");
-        let stdout = child.stdout.take().expect("Xvfb's stdout");
-        let (tx, rx) = mpsc::channel();
-        thread::spawn(move || {
-            let mut line = String::new();
-            let _ = BufReader::new(stdout).read_line(&mut line);
-            let _ = tx.send(line);
-        });
-        let mut xvfb = Self {
-            child,
-            display: String::new(),
-        };
-        let line = rx.recv_timeout(START).expect("Xvfb reports its display");
-        let number: u32 = line.trim().parse().expect("Xvfb's display number");
-        xvfb.display = format!(":{number}");
-        xvfb
-    }
-}
-
-/// Runs `program` with `args` (which name the display), and returns its standard output.
-fn run(program: &str, args: &[&str]) -> Vec<u8> {
-    let out = Command::new(program)
-        .args(args)
-        .env_remove("DISPLAY")
-        .env_remove("WAYLAND_DISPLAY")
-        .stdin(Stdio::null())
-        .output()
-        .unwrap_or_else(|e| panic!("{program} runs (is it installed?): {e}"));
-    assert!(
-        out.status.success(),
-        "{program} {args:?}: {}\n{}",
-        out.status,
-        String::from_utf8_lossy(&out.stderr)
-    );
-    out.stdout
-}
-
-impl Drop for Xvfb {
-    fn drop(&mut self) {
-        let _ = self.child.kill();
-        let _ = self.child.wait();
-    }
-}
-
-/// The core keyboard's map, read as an X11 key tap reads it: `GetMap` with [`map_parts`] in full, and the virtual
-/// modifiers' indices from `GetNames`.
-fn read_map(conn: &RustConnection) -> XkbMap {
-    let device = xkb::ID::USE_CORE_KBD.into();
-    let reply = conn
-        .xkb_get_map(
-            device,
-            map_parts(),
-            0u16.into(),
-            0,
-            0,
-            0,
-            0,
-            0,
-            0,
-            0,
-            0,
-            0u16.into(),
-            0,
-            0,
-            0,
-            0,
-            0,
-            0,
-        )
-        .expect("GetMap sent")
-        .reply()
-        .expect("GetMap's reply");
-    let names = conn
-        .xkb_get_names(device, NameDetail::VIRTUAL_MOD_NAMES)
-        .expect("GetNames sent")
-        .reply()
-        .expect("GetNames' reply");
-    let wanted: [Atom; 5] = VIRTUAL_MOD_NAMES.map(|name| {
-        conn.intern_atom(true, name.as_bytes())
-            .expect("InternAtom sent")
-            .reply()
-            .expect("InternAtom's reply")
-            .atom
-    });
-    let vmods = virtual_mod_indices(
-        names.virtual_mods.into(),
-        names
-            .value_list
-            .virtual_mod_names
-            .as_deref()
-            .unwrap_or_default(),
-        wanted,
-    );
-    XkbMap::new(&reply, vmods).expect("a usable map")
-}
 
 /// What one layout's comparison found.
 #[derive(Default)]
@@ -238,7 +115,7 @@ fn the_resolver_agrees_with_libxkbcommon() {
         }
         run("setxkbmap", &args);
         let text = run("xkbcomp", &["-w", "0", "-xkb", xvfb.display.as_str(), "-"]);
-        let map = read_map(&conn);
+        let map = read_map(&conn).expect("a usable map");
         let mut one = Compared::default();
         // One group per layout.
         let groups = u16::try_from(layout.split(',').count()).expect("a few layouts");

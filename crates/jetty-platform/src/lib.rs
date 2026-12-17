@@ -46,8 +46,9 @@
 //! - A client window's session (`window.rs`, feature `window-session`): the traits `WindowSession` (pumped per
 //!   frame, the key tap, closed with the window) and `TokenSource` (tokens) and `Activator` (raising), and
 //!   `window_session`, which makes the one that applies to a window: the Wayland session with feature `wayland`,
-//!   the X11 session with feature `x11` (`X11Session`, on a pure-Rust `x11rb` connection of its own, which also
-//!   serves the tray's `server_time` and `click_token`), none elsewhere.
+//!   the X11 session with feature `x11` (`X11Session`, on pure-Rust `x11rb` connections of its own: one raises the
+//!   window and also serves the tray's `server_time` and `click_token`; the key tap's reads core key events and
+//!   XKB's keymap, set up on a helper thread), none elsewhere.
 //! - Desktop modules (the font, opening files and URLs, the XDG settings portal, the Wayland session and its key
 //!   tap, the X11 session) name the desktop's interfaces and may use `std::os::unix` for what they speak.
 //!
@@ -78,7 +79,8 @@
 //! `WaylandSession` is the window's Wayland connection, a `WindowSession`
 //! with both capabilities: activation (a `TokenSource` for tokens, an `Activator` for raising) and
 //! the key tap (keypad keys and the full modifier set, through libxkbcommon
-//! loaded at run time).
+//! loaded at run time). `X11Session` raises (an `Activator`) and is the key tap too, through XKB's
+//! own tables resolved in Rust, with no library and no `unsafe`.
 #![deny(unsafe_code)]
 
 #[cfg(any(test, feature = "conformance"))]

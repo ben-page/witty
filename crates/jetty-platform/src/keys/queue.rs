@@ -35,7 +35,7 @@ impl RecordQueue {
     }
 
     /// Drops every queued record.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "x11"))]
     pub(crate) fn clear(&mut self) {
         self.queue.clear();
     }

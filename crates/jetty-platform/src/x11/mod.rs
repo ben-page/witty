@@ -1,25 +1,29 @@
-//! The window's X11 session, and the tray's click tokens: a connection of our own to the X server (x11rb's
+//! The window's X11 session, and the tray's click tokens: connections of our own to the X server (x11rb's
 //! pure-Rust `RustConnection` to `DISPLAY`), never the toolkit's, whose event queue is winit's.
 //!
-//! [`X11Session`] is a client window's [`WindowSession`] on X11, with one capability: its [`Activator`] raises the
-//! window by sending `_NET_ACTIVE_WINDOW` to the root window, carrying the X server time of the input that made the
-//! token (the decimal digits after the token's last `_TIME`, [`token_time`]), then ends the token's startup
-//! notification (`remove:`). It makes no tokens (winit's X11 tokens already carry their input's time), and has no
-//! key tap ([`NoKeyTap`]). It reads no events: `pump` does nothing. When its connection's setup or a raise fails,
-//! a later raise connects again once a backoff is due (`retry.rs`).
+//! [`X11Session`] is a client window's [`WindowSession`](crate::WindowSession) on X11, with two capabilities. Its
+//! [`Activator`](crate::Activator) raises the window by sending `_NET_ACTIVE_WINDOW` to the root window, carrying
+//! the X server time of the input that made the token (the decimal digits after the token's last `_TIME`,
+//! [`token_time`]), then ends the token's startup notification (`remove:`); when that connection's setup or a raise
+//! fails, a later raise connects again once a backoff is due (`retry`). Its key tap (`keys`) reads keypad keys,
+//! their main twins and the full modifier set from core key events on the window and XKB's keyboard events, on a
+//! connection of its own that a helper thread sets up, so `pump` never waits on the server. It makes no tokens
+//! (winit's X11 tokens already carry their input's time).
 //!
 //! [`server_time`] and [`click_token`] are the tray's: when the host gives no token with a click, the tray reads the
 //! X server's current time (a zero-length property append on a window of its own and the `PropertyNotify` it
 //! causes, the standard way) and starts a startup notification (`new:`) with an ID carrying that time.
 //!
-//! The compositing query (`compositing.rs`) reads the owner of the `_NET_WM_CM_S<screen>` selection.
-//!
-//! `keymap` holds XKB's keymap as the server sends it (`GetMap`), resolved in Rust: a key event's keysym and the
-//! reported modifiers, with no library. Only its tests use it so far.
-//!
 //! Startup-notification messages go to the root window as `ClientMessage`s of format 8 with event mask
 //! `PropertyChange` (the freedesktop startup-notification spec), naming as their window an unmapped `InputOnly`
 //! window this connection created for the purpose; it is destroyed with the connection.
+//!
+//! Modules: `bounded` makes connections whose every wait ends by a deadline, and `lookup` does a connect's name
+//! lookups and file reads within one; `retry` is the backoff between tries; `session` is [`X11Session`]; `token`
+//! reads a token's time and builds the startup-notification messages; `compositing` reads the owner of the `_NET_WM_CM_S<screen>` selection; `keymap` holds XKB's keymap
+//! as the server sends it (`GetMap`), resolved in Rust with no library; `keys` is the key tap. Tests:
+//! `fake_server` is an X server of our own on a Unix socket, for `hung_server_tests` and `reconnect_tests`; `xvfb`
+//! starts a private Xvfb for the ignored tests.
 
 mod bounded;
 pub(crate) mod compositing;
@@ -27,14 +31,16 @@ pub(crate) mod compositing;
 mod fake_server;
 #[cfg(test)]
 mod hung_server_tests;
-#[cfg(test)]
 mod keymap;
+mod keys;
 mod lookup;
 #[cfg(test)]
 mod reconnect_tests;
 mod retry;
 mod session;
 mod token;
+#[cfg(test)]
+mod xvfb;
 
 use std::ffi::c_int;
 use std::time::{Duration, Instant};

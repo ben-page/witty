@@ -18,9 +18,9 @@ thiserror.workspace = true
 wayland-client = { workspace = true, optional = true }
 wayland-backend = { workspace = true, optional = true, features = ["client_system", "dlopen"] }
 wayland-protocols = { workspace = true, optional = true, features = ["client", "staging"] }
-# Feature `x11` (the X11 session for client windows, and the tray's click tokens): its own connection through
-# x11rb's pure-Rust `RustConnection` (no libxcb, no `unsafe`), never the toolkit's. Its `xkb` part reads the X
-# server's keymap (`x11/keymap.rs`).
+# Feature `x11` (the X11 session for client windows, and the tray's click tokens): connections of its own through
+# x11rb's pure-Rust `RustConnection` (no libxcb, no `unsafe`), never the toolkit's. Its `xkb` part is the key tap's:
+# XKB's keyboard events, detectable autorepeat and the X server's keymap (`x11/keymap.rs`, `x11/keys.rs`).
 x11rb = { workspace = true, optional = true, features = ["xkb"] }
 # Feature `window-session` (the window handles the window session traits take).
 raw-window-handle = { workspace = true, optional = true }
@@ -65,8 +65,9 @@ wayland = [
     "dep:wayland-protocols",
     "dep:xkbcommon-dl",
 ]
-## The X11 session (`X11Session`, a `WindowSession`) on a connection of its own to `DISPLAY`: its `Activator` sends
-## `_NET_ACTIVE_WINDOW` with the time in the token's `_TIME` suffix, and ends the token's startup notification. Also
+## The X11 session (`X11Session`, a `WindowSession`) on connections of its own to `DISPLAY`: its `Activator` sends
+## `_NET_ACTIVE_WINDOW` with the time in the token's `_TIME` suffix, and ends the token's startup notification; its
+## key tap reads keypad keys and the full modifier set from core key events and XKB, set up on a helper thread. Also
 ## `server_time` and `click_token`, which the tray uses to make a token for a click it received. jetty-ui turns it on
 ## only for Unix targets other than macOS. Unix only (the server time's bounded wait polls the socket).
 x11 = ["window-session", "dep:x11rb"]
@@ -82,6 +83,9 @@ tempfile.workspace = true
 jetty-dbus = { workspace = true, features = ["testing"] }
 anyhow.workspace = true
 criterion.workspace = true
+# The X11 key tap's tests on a private Xvfb: XTEST injects the keys, and a client that plays the toolkit selects
+# XInput 2 focus events as winit does.
+x11rb = { workspace = true, features = ["xkb", "xtest", "xinput"] }
 
 [[bench]]
 name = "proc_cwd"

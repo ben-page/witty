@@ -10,13 +10,13 @@
 #[cfg(any(test, feature = "conformance"))]
 pub(crate) mod conformance;
 mod held;
-#[cfg(any(test, feature = "wayland"))]
+#[cfg(any(test, feature = "wayland", feature = "x11"))]
 pub(crate) mod keysyms;
-#[cfg(any(test, feature = "wayland"))]
+#[cfg(any(test, feature = "wayland", feature = "x11"))]
 pub(crate) mod main_twin;
-#[cfg(any(test, feature = "wayland"))]
+#[cfg(any(test, feature = "wayland", feature = "x11"))]
 pub(crate) mod queue;
-#[cfg(any(test, feature = "wayland"))]
+#[cfg(any(test, feature = "wayland", feature = "x11"))]
 pub(crate) mod real_mods;
 
 pub use held::{HeldKeys, MAX_HELD_KEYS};

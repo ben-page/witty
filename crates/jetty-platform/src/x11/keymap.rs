@@ -9,7 +9,8 @@
 //! Modules: `tests` resolves replies built by hand; `oracle_tests` (ignored: it needs Xvfb, `setxkbmap` and
 //! `xkbcomp`) compares the resolver with libxkbcommon on the same keymaps.
 
-#[cfg(all(test, feature = "wayland"))]
+#[cfg(test)]
+#[cfg(feature = "wayland")]
 mod oracle_tests;
 #[cfg(test)]
 mod tests;
@@ -247,7 +248,7 @@ fn real_of_virtual(present: u16, real: &[ModMask], index: Option<u8>) -> RealMod
 }
 
 /// A modifier mask's real modifiers (its low byte; the wire carries one byte).
-fn mask_bits(mask: ModMask) -> u8 {
+pub(crate) fn mask_bits(mask: ModMask) -> u8 {
     low_byte(u16::from(mask))
 }
 

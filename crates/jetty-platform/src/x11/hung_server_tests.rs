@@ -8,10 +8,10 @@ use std::time::Instant;
 
 use super::bounded::Target;
 use super::fake_server::{self, Answer, FakeServer, bounded, target};
+use super::keys::{KEYS_DEADLINE, X11KeyTap};
 use super::retry::Retry;
 use super::session::{X11Session, XDisplay};
 use super::{Link, X_DEADLINE, click_token_at, server_time_at};
-use crate::keys::NoKeyTap;
 use crate::{ActivationToken, PlatformError};
 
 #[test]
@@ -71,6 +71,7 @@ fn after_a_raise_times_out_the_next_fails_at_once() {
         fake_server::fill(&link);
         let mut session = X11Session {
             link: Some(link),
+            keys: X11KeyTap::idle(session_target.clone(), 0x0020_0001, KEYS_DEADLINE),
             target: session_target,
             screen: 0,
             retry: Retry::default(),
@@ -79,7 +80,6 @@ fn after_a_raise_times_out_the_next_fails_at_once() {
                 screen: 0,
             },
             window: 0x0020_0001,
-            no_keys: NoKeyTap,
         };
         let token = ActivationToken::new("test_TIME42").expect("a valid token");
         // Both at `now`: the second comes before the backoff.

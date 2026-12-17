@@ -32,6 +32,7 @@ const BACKLOG_RETRY: Duration = Duration::from_millis(5);
 
 /// Where an X display is: the addresses to try in order, the display's number (for its authorization) and its
 /// default screen.
+#[derive(Clone)]
 pub(super) struct Target {
     addresses: Vec<Address>,
     display: u16,
@@ -39,6 +40,7 @@ pub(super) struct Target {
 }
 
 /// One address of an X server.
+#[derive(Clone)]
 enum Address {
     /// A host name or address, and a port.
     Tcp(String, u16),

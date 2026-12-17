@@ -10,15 +10,18 @@ use raw_window_handle::{HasDisplayHandle, HasWindowHandle, RawDisplayHandle, Raw
 use x11rb::protocol::xproto::Window;
 
 use super::bounded::Target;
+use super::keys::X11KeyTap;
 use super::retry::Retry;
 use super::token_time;
 use super::{Link, X_DEADLINE, screen_index, x11_error};
-use crate::keys::{KeyTap, NoKeyTap};
+use crate::keys::KeyTap;
 use crate::{ActivationToken, Activator, PlatformError, TokenSource, WindowSession};
 
 /// A client window's session on X11: a connection of its own to `DISPLAY`, which raises the window
-/// ([`Activator`]). Made by [`window_session`](crate::window_session) for a window whose handles are Xlib or XCB;
-/// it captures the window's X id and screen at creation.
+/// ([`Activator`]), and the window's key tap ([`KeyTap`]: keypad keys, their main twins and the full modifier set),
+/// on another connection of its own that a helper thread sets up, so no frame waits on it. Made by
+/// [`window_session`](crate::window_session) for a window whose handles are Xlib or XCB; it captures the window's X
+/// id and screen at creation.
 ///
 /// A connection that failed (its setup, or a raise) is opened again by the next raise once a backoff is due: one
 /// second after the first failure, doubling with each failure up to a minute.
@@ -42,8 +45,8 @@ pub struct X11Session {
     pub(super) display: XDisplay,
     /// The window's X id.
     pub(super) window: Window,
-    /// The session's key tap: none on X11 (#361).
-    pub(super) no_keys: NoKeyTap,
+    /// The window's key tap.
+    pub(super) keys: X11KeyTap,
 }
 
 impl X11Session {
@@ -51,8 +54,8 @@ impl X11Session {
     /// `DISPLAY` (the Xlib handle does not name its display, and Jetty never opens a window on another one), using
     /// the screen the display handle names.
     ///
-    /// Call it on the window's thread. Blocks for the connection's setup and one roundtrip (the atoms), at most
-    /// `X_DEADLINE` in all. A failed setup still gives a session, without a connection: a raise connects once the
+    /// Call it on the window's thread. Blocks for the raise's connection's setup and one roundtrip (the atoms), at
+    /// most `X_DEADLINE` in all; the key tap connects on a helper thread. A failed setup still gives a session, without a connection: a raise connects once the
     /// backoff is due.
     ///
     /// # Errors
@@ -78,22 +81,26 @@ impl X11Session {
             });
         };
         let screen = screen_index(display.screen)?;
+        let target = Target::parse(None)?;
+        let keys = X11KeyTap::new(target.clone(), window);
         Ok(Some(Self::on(
-            Target::parse(None)?,
+            target,
             screen,
             display,
             window,
+            keys,
             Instant::now(),
         )))
     }
 
     /// A session for `window` on `display`, connected to `target`'s `screen` within `X_DEADLINE`; when that fails,
-    /// without a connection, the first try due a backoff after `now`.
+    /// without a connection, the first try due a backoff after `now`. `keys` is the window's key tap.
     pub(super) fn on(
         target: Target,
         screen: usize,
         display: XDisplay,
         window: Window,
+        keys: X11KeyTap,
         now: Instant,
     ) -> Self {
         let mut retry = Retry::default();
@@ -110,7 +117,7 @@ impl X11Session {
             retry,
             display,
             window,
-            no_keys: NoKeyTap,
+            keys,
         }
     }
 
@@ -130,12 +137,15 @@ impl X11Session {
 }
 
 impl WindowSession for X11Session {
-    /// Nothing: the session reads no events.
-    fn pump(&mut self, _window: &dyn HasDisplayHandle) {}
+    /// Pumps the key tap: takes what its helper thread finished and the key events that have arrived, without
+    /// waiting. The raise's connection reads no events.
+    fn pump(&mut self, _window: &dyn HasDisplayHandle) {
+        self.keys.pump(Instant::now());
+    }
 
-    /// No key tap on X11 (#361).
+    /// The window's key tap: no records until its connection is ready, and none while it is lost.
     fn keys(&mut self) -> &mut dyn KeyTap {
-        &mut self.no_keys
+        &mut self.keys
     }
 
     /// None: winit's X11 tokens carry their input's time already, so the client asks the toolkit.
@@ -153,7 +163,8 @@ impl WindowSession for X11Session {
         }
     }
 
-    /// Destroys our window and closes our connection.
+    /// Destroys our window and closes our connections (the key tap's without waiting; a helper thread still
+    /// running ends by its own deadline).
     fn close(mut self: Box<Self>, _window: &dyn HasDisplayHandle) {
         drop(self.link.take());
     }
