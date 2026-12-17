@@ -5,17 +5,12 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { parse } from 'parse5';
+import { attr, elements, text } from './html.mjs';
 import { BASE, REPO_URL } from '../site.config.mjs';
 import release from '../src/data/release.json' with { type: 'json' };
 import { downloadUrl, folderName, sizeLabel, sumUrl } from '../src/lib/release.mjs';
 
 const page = parse(readFileSync('dist/download/index.html', 'utf8'));
-function elements(root, tag) {
-  return (root.childNodes ?? []).flatMap(child =>
-    child.tagName === tag ? [child] : elements(child, tag));
-}
-const attr = (node, name) => node.attrs.find(a => a.name === name)?.value;
-const text = node => node.value ?? node.childNodes.map(text).join('');
 const [main] = elements(page, 'main');
 const links = elements(main, 'a').map(a => attr(a, 'href'));
 

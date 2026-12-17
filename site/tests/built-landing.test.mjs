@@ -2,17 +2,12 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { globSync, readFileSync, statSync } from 'node:fs';
 import { parse } from 'parse5';
+import { attr, elements, text } from './html.mjs';
 import { BASE, REPO_URL } from '../site.config.mjs';
 import release from '../src/data/release.json' with { type: 'json' };
 import shots from '../src/data/shots.json' with { type: 'json' };
 
 const page = parse(readFileSync('dist/index.html', 'utf8'));
-function elements(root, tag) {
-  return (root.childNodes ?? []).flatMap(child =>
-    child.tagName === tag ? [child] : elements(child, tag));
-}
-const attr = (node, name) => node.attrs.find(a => a.name === name)?.value;
-const text = node => node.value ?? node.childNodes.map(text).join('');
 const states = shots.filter(s => s.narrow);
 const panels = elements(page, 'figure').flatMap(f => elements(f, 'picture'));
 
