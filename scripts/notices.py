@@ -87,6 +87,18 @@ def add_vendored(texts, manifest):
     return errors
 
 
+def add_supplemental(texts, manifest):
+    errors = []
+    for name, version, file in rows(manifest, 3):
+        key = name, version
+        text = read_text(manifest.parent / file)
+        if key not in texts or text in texts[key]:
+            errors.append(f"stale supplemental entry for {name} {version}: {file}")
+            continue
+        texts[key].add(text)
+    return errors
+
+
 def render(title, texts, assets):
     groups = defaultdict(list)
     for (name, version), notices in sorted(texts.items()):
@@ -109,14 +121,17 @@ def render(title, texts, assets):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--title", required=True)
-    parser.add_argument("--vendored", type=Path, required=True)
+    parser.add_argument("--vendored", type=Path, required=True,
+                        help="crate licence manifest with supplemental.txt alongside it")
     parser.add_argument("--assets", type=Path, required=True)
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("reports", type=Path, nargs="+")
     args = parser.parse_args()
     try:
         texts = collect_reports(args.reports)
+        # Check the crate's own licence before adding nested notices.
         errors = add_vendored(texts, args.vendored)
+        errors.extend(add_supplemental(texts, args.vendored.with_name("supplemental.txt")))
         if errors:
             for error in errors:
                 print(f"notices: {error}", file=sys.stderr)

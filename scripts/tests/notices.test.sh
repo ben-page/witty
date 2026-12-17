@@ -54,6 +54,42 @@ t_a_stale_vendored_line_fails() {
   grep -Fq 'paint 1.2.3' err
 }
 
+t_the_unicode_tables_notice_supplements_the_crate_licence() {
+  cp -r "$HERE/packaging/licenses/regex-syntax" licenses/
+  cp "$HERE/packaging/licenses/supplemental.txt" licenses/
+  sed 's/paint/regex-syntax/g; s/1\.2\.3/0.8.12/g' client.json >regex.json
+  generate regex.json
+  python3 -I - <<'PY'
+from hashlib import sha256
+from pathlib import Path
+notice = Path("licenses/regex-syntax/LICENSE-UNICODE").read_bytes()
+assert sha256(notice).hexdigest() == "74db5baf44a41b1000312c673544b3374e4198af5605c7f9080a402cec42cfa3"
+output = Path("notices").read_bytes()
+assert output.count(b"regex-syntax 0.8.12\n\n" + notice) == 1
+assert b"regex-syntax 0.8.12\n\nShared terms" in output
+PY
+}
+
+t_a_missing_supplemental_text_fails() {
+  echo 'paint 1.2.3 missing' >licenses/supplemental.txt
+  refuses 2 client.json
+  grep -Fq 'missing' err
+}
+
+t_stale_supplemental_texts_fail() {
+  printf 'Shared terms' >licenses/duplicate
+  printf '%s\n' 'paint 1.2.2 egui/FONT' 'paint 1.2.3 duplicate' >licenses/supplemental.txt
+  refuses 1 client.json
+  grep -Fq 'paint 1.2.2' err
+  grep -Fq 'paint 1.2.3' err
+}
+
+t_a_supplement_cannot_replace_a_missing_crate_licence() {
+  echo 'egui 0.39.0 egui/FONT' >licenses/supplemental.txt
+  refuses 1 fallback.json
+  grep -Fq 'missing licence text for egui 0.39.0' err
+}
+
 t_one_text_is_printed_once_for_all_its_crates() {
   generate client.json tray.json
   [[ $(grep -Fxc 'Shared terms' notices) == 1 ]]
@@ -152,7 +188,7 @@ for test in $(compgen -A function t_); do
     mkdir -p "$TMP/$test/licenses/egui"
     cd "$TMP/$test"
     cp "$HERE"/scripts/tests/fixtures/notices/*.json .
-    touch licenses/{crates,assets}.txt
+    touch licenses/{crates,assets,supplemental}.txt
     echo 'Provenance' >licenses/egui/SOURCE
     echo 'Upstream terms' >licenses/egui/LICENSE
     echo 'Bundled font terms' >licenses/egui/FONT

@@ -1,0 +1,2 @@
+# Additional notices alongside the crate licence. Crate, version, file relative to this manifest.
+regex-syntax 0.8.12 regex-syntax/LICENSE-UNICODE

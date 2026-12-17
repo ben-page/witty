@@ -223,6 +223,7 @@ STUB
   cp "$HERE"/scripts/{package.sh,install.sh,install-desktop.sh,notices.py} scripts/
   cp -r "$HERE/packaging" .
   : >packaging/licenses/crates.txt
+  : >packaging/licenses/supplemental.txt
   cp -r "$HERE/assets/icons" assets/
   cp "$HERE/assets/fonts/OFL.txt" assets/fonts/
   touch assets/fonts/Inter-Regular.ttf

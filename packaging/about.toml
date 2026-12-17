@@ -3,7 +3,7 @@ targets = ["x86_64-unknown-linux-gnu"]
 ignore-build-dependencies = true
 ignore-dev-dependencies = true
 # Nested font licences can mask a missing crate licence (epaint_default_fonts).
-# Scan crate roots, then include nested notices explicitly below.
+# Scan crate roots, then list nested notices below or in licenses/supplemental.txt.
 max-depth = 1
 
 # Keep in sync with deny.toml, preferring MIT for dual-licensed crates.

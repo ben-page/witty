@@ -42,7 +42,7 @@ exit "${GETCONF_STATUS:-0}"
 STUB
   cat >"$tools/pgrep" <<'STUB'
 #!/bin/sh
-[ "$*" = "-x witty-server" ] && [ -n "$PIDS" ] || exit 1
+[ "$*" = "-u $(id -u) -x witty-server" ] && [ -n "$PIDS" ] || exit 1
 echo "$PIDS"
 STUB
   chmod +x "$tools"/*
@@ -159,7 +159,7 @@ t_warns_when_local_bin_is_not_on_path() {
 t_warns_when_another_witty_comes_first() {
   cp "$archive/bin/witty" "$tools/witty"
   run_installer 0
-  grep -Fxq "install: the witty a shell runs is $tools/witty, not ~/.local/bin/witty. Remove the other copy (from a checkout: scripts/install.sh --uninstall there), or put ~/.local/bin first on PATH." <<<"$out"
+  grep -Fxq "install: the witty a shell runs is $tools/witty, not ~/.local/bin/witty. Put ~/.local/bin first on PATH. If you uninstall a checkout build, rerun ./install.sh from this download to restore the menu entry and icons." <<<"$out"
 }
 
 t_names_the_other_witty_when_local_bin_is_not_on_path() {
