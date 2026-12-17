@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { closeSync, copyFileSync, mkdirSync, mkdtempSync, openSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { closeSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
@@ -10,53 +10,53 @@ import { BASE, REPO_URL } from '../site.config.mjs';
 import release from '../src/data/release.json' with { type: 'json' };
 import { downloadUrl, folderName, sizeLabel, sumUrl } from '../src/lib/release.mjs';
 
-const page = parse(readFileSync('dist/download/index.html', 'utf8'));
-const [main] = elements(page, 'main');
-const links = elements(main, 'a').map(a => attr(a, 'href'));
+if (release.placeholder) {
+  test('no_download_page_is_published_before_release', () => {
+    assert.equal(existsSync('dist/download/index.html'), false);
+  });
+} else {
+  const page = parse(readFileSync('dist/download/index.html', 'utf8'));
+  const [main] = elements(page, 'main');
+  const links = elements(main, 'a').map(a => attr(a, 'href'));
 
-test('the_button_downloads_the_tagged_archive', () => {
-  const amber = elements(page, 'a').filter(a => attr(a, 'class')?.split(' ').includes('amber'));
-  assert.equal(amber.length, 1);
-  assert.equal(attr(amber[0], 'href'), downloadUrl(release));
-  assert.equal(text(elements(main, 'h1')[0]), 'Download Witty ' + release.label);
-});
+  test('the_button_downloads_the_tagged_archive', () => {
+    const amber = elements(page, 'a').filter(a => attr(a, 'class')?.split(' ').includes('amber'));
+    assert.equal(amber.length, 1);
+    assert.equal(attr(amber[0], 'href'), downloadUrl(release));
+    assert.equal(text(elements(main, 'h1')[0]), 'Download Witty ' + release.label);
+  });
 
-test('the_sum_and_size_come_from_release_json', () => {
-  assert.ok(elements(main, 'code').some(c => text(c) === release.sha256));
-  assert.ok(links.includes(sumUrl(release)));
-  assert.ok(text(main).includes(sizeLabel(release) + ' · x86-64'));
-  assert.ok(text(main).includes(release.archive));
-});
+  test('the_sum_and_size_come_from_release_json', () => {
+    assert.ok(elements(main, 'code').some(c => text(c) === release.sha256));
+    assert.ok(links.includes(sumUrl(release)));
+    assert.ok(text(main).includes(sizeLabel(release) + ' · x86-64'));
+    assert.ok(text(main).includes(release.archive));
+  });
 
-test('the_commands_name_the_archive_and_folder', () => {
-  assert.deepEqual(elements(main, 'pre').map(text), [
-    [`sha256sum -c ${release.archive}.sha256 &&`, `tar xf ${release.archive} &&`,
-      `cd ${folderName(release)} &&`, './install.sh'].join('\n'),
-    './install.sh --uninstall',
-  ]);
-});
+  test('the_commands_name_the_archive_and_folder', () => {
+    assert.deepEqual(elements(main, 'pre').map(text), [
+      [`sha256sum -c ${release.archive}.sha256 &&`, `tar xf ${release.archive} &&`,
+        `cd ${folderName(release)} &&`, './install.sh'].join('\n'),
+      './install.sh --uninstall',
+    ]);
+  });
 
-test('a_placeholder_says_so', () => {
-  const notice = 'Placeholder: there is no release yet.';
-  if (release.placeholder) assert.ok(text(main).trimStart().startsWith(notice));
-  else assert.ok(!text(main).includes(notice));
-});
+  test('only_listed_distributions_are_named', () => {
+    const systems = JSON.parse(readFileSync('src/data/systems.json', 'utf8'));
+    const list = new Intl.ListFormat('en', { type: 'disjunction' }).format(systems.passed);
+    assert.deepEqual(elements(main, 'li').map(text), [
+      list + ' or newer', 'A Wayland or X11 session', 'A Vulkan or OpenGL driver',
+    ]);
+  });
 
-test('only_listed_distributions_are_named', () => {
-  const systems = JSON.parse(readFileSync('src/data/systems.json', 'utf8'));
-  const list = new Intl.ListFormat('en', { type: 'disjunction' }).format(systems.passed);
-  assert.deepEqual(elements(main, 'li').map(text), [
-    list + ' or newer', 'A Wayland or X11 session', 'A Vulkan or OpenGL driver',
-  ]);
-});
-
-test('download_sections_link_to_issues_and_build_instructions', () => {
-  assert.deepEqual(elements(main, 'h2').map(text), [
-    'Install', 'What it needs', 'What a preview means', 'Uninstall', 'Build from source',
-  ]);
-  assert.ok(links.includes(REPO_URL + '/issues'));
-  assert.ok(links.includes(BASE + 'docs/install/'));
-});
+  test('download_sections_link_to_issues_and_build_instructions', () => {
+    assert.deepEqual(elements(main, 'h2').map(text), [
+      'Install', 'What it needs', 'What a preview means', 'Uninstall', 'Build from source',
+    ]);
+    assert.ok(links.includes(REPO_URL + '/issues'));
+    assert.ok(links.includes(BASE + 'docs/install/'));
+  });
+}
 
 test('a_real_release_with_placeholder_systems_is_refused', t => {
   const cwd = mkdtempSync(join(tmpdir(), 'witty-release-'));

@@ -36,14 +36,16 @@ jobs:
         run: |
           set -euo pipefail
           state=$(node site/scripts/release-state.mjs)
-          if [[ "$state" == placeholder || "$GITHUB_REF" != refs/heads/main ]]; then
+          if [[ "$GITHUB_REF" != refs/heads/main ]]; then
             echo "publish=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          [[ "$state" == "real "* ]] || exit 1
-          url=${state#real }
-          curl -fsSL --retry 3 -r 0-0 -o /dev/null "$url"
-          curl -fsSL --retry 3 -r 0-0 -o /dev/null "$url.sha256"
+          if [[ "$state" != placeholder ]]; then
+            [[ "$state" == "real "* ]] || exit 1
+            url=${state#real }
+            curl -fsSL --retry 3 -r 0-0 -o /dev/null "$url"
+            curl -fsSL --retry 3 -r 0-0 -o /dev/null "$url.sha256"
+          fi
           echo "publish=true" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
         if: steps.release.outputs.publish == 'true'

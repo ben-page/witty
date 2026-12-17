@@ -11,8 +11,17 @@ const page = parse(readFileSync('dist/index.html', 'utf8'));
 const states = shots.filter(s => s.narrow);
 const panels = elements(page, 'figure').flatMap(f => elements(f, 'picture'));
 
-test('one_amber_button_and_it_opens_the_download_page', () => {
-  const amber = elements(page, 'a').filter(a => attr(a, 'class')?.split(' ').includes('amber'));
+test('the_landing_page_offers_only_available_downloads', () => {
+  const links = elements(page, 'a');
+  assert.ok(links.some(a => attr(a, 'href') === REPO_URL && text(a) === 'View on GitHub'));
+  const soon = elements(page, 'span').filter(s => text(s).trim() === 'Coming soon');
+  if (release.placeholder) {
+    assert.equal(soon.length, 1);
+    assert.ok(!links.some(a => attr(a, 'href')?.includes('/download/') || text(a).includes('Coming soon')));
+    return;
+  }
+  assert.equal(soon.length, 0);
+  const amber = links.filter(a => attr(a, 'class')?.split(' ').includes('amber'));
   assert.equal(amber.length, 1);
   assert.equal(attr(amber[0], 'href'), BASE + 'download/');
   assert.equal(text(amber[0]).trim(), 'Download ' + release.label);

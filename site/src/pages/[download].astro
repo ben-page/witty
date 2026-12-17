@@ -5,6 +5,10 @@ import data from '../data/release.json';
 import systems from '../data/systems.json';
 import { downloadUrl, folderName, isPlaceholder, sizeLabel, sumUrl, validateRelease } from '../lib/release.mjs';
 
+export function getStaticPaths() {
+  return isPlaceholder(validateRelease(data)) ? [] : [{ params: { download: 'download' } }];
+}
+
 const release = validateRelease(data);
 const title = 'Download Witty ' + release.label;
 const distributions = new Intl.ListFormat('en', { type: 'disjunction' }).format(systems.passed);
@@ -15,7 +19,6 @@ cd ${folderName(release)} &&
 ---
 <Base title={title} description="Download, verify and install Witty for x86-64 Linux.">
   <article>
-    {isPlaceholder(release) && <p class="notice">Placeholder: there is no release yet.</p>}
     <h1>{title}</h1>
     <div class="actions">
       <a class="button amber" href={downloadUrl(release)}>Download for Linux</a>
@@ -69,7 +72,6 @@ cd ${folderName(release)} &&
     padding: 44px 0 88px;
     overflow-wrap: anywhere;
   }
-  .notice { margin-bottom: 16px; font-weight: 600; }
   .actions { gap: 12px 20px; }
   section { margin-top: 48px; }
   h2 { margin-bottom: 12px; font-size: clamp(26px, 3vw, 32px); }

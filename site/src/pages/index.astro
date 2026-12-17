@@ -1,10 +1,12 @@
 ---
 import Base from '../layouts/Base.astro';
 import LiveTabs from '../components/LiveTabs.astro';
-import release from '../data/release.json';
+import data from '../data/release.json';
+import { isPlaceholder, validateRelease } from '../lib/release.mjs';
 import shots from '../data/shots.json';
 import { BASE, REPO_URL } from '../../site.config.mjs';
 
+const release = validateRelease(data);
 const description = 'Witty is a terminal for Linux that shows what each of your coding agents is doing, and keeps them running when you close the window.';
 const light = shots.find(s => s.name === 'light')!.wide;
 ---
@@ -14,7 +16,9 @@ const light = shots.find(s => s.name === 'light')!.wide;
     <div>
       <p>{description}</p>
       <div class="actions">
-        <a class="button amber" href={BASE + 'download/'}>Download {release.label}</a>
+        {isPlaceholder(release)
+          ? <span class="coming-soon">Coming soon</span>
+          : <a class="button amber" href={BASE + 'download/'}>Download {release.label}</a>}
         <a class="button" href={REPO_URL}>View on GitHub</a>
       </div>
       <p class="note">Free and open source. For Linux on Wayland or X11.</p>

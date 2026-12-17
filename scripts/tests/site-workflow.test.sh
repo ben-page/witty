@@ -38,17 +38,11 @@ on:
 EXPECTED
 }
 
-deploy_waits_for_a_real_release() {
-  diff -u - <(grep -E 'publish|exit |GITHUB_REF|release-state|curl |needs:|^  deploy:|environment:|uses: actions/(upload|deploy)' "$workflow" |
+upload_and_deploy_require_publish() {
+  diff -u - <(grep -E 'publish|needs:|^  deploy:|environment:|uses: actions/(upload|deploy)' "$workflow" |
     sed 's/@.*//') <<'EXPECTED'
       publish: ${{ steps.release.outputs.publish }}
-          state=$(node site/scripts/release-state.mjs)
-          if [[ "$state" == placeholder || "$GITHUB_REF" != refs/heads/main ]]; then
             echo "publish=false" >> "$GITHUB_OUTPUT"
-            exit 0
-          [[ "$state" == "real "* ]] || exit 1
-          curl -fsSL --retry 3 -r 0-0 -o /dev/null "$url"
-          curl -fsSL --retry 3 -r 0-0 -o /dev/null "$url.sha256"
           echo "publish=true" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-pages-artifact
         if: steps.release.outputs.publish == 'true'
@@ -60,25 +54,45 @@ deploy_waits_for_a_real_release() {
 EXPECTED
 }
 
-either_failed_download_blocks_publication() (
-  local dir failed status
+check_release_step() (
+  local state=$1 ref=$2 failure=$3 expected_status=$4 output=$5 downloads=$6
+  local dir status=0
   dir=$(mktemp -d) || return 1
   trap 'rm -rf -- "$dir"' EXIT
-  export GITHUB_OUTPUT="$dir/output" GITHUB_REF=refs/heads/main
-  # Exercise the actual release step with both downloads stubbed.
+  export GITHUB_OUTPUT="$dir/output" GITHUB_REF="$ref" calls="$dir/calls"
+  touch "$GITHUB_OUTPUT" "$calls" || return 1
   sed -n '/^        id: release$/,/^      - uses:/s/^          //p' "$workflow" >"$dir/step" || return 1
-  for failed in archive archive.sha256; do
-    : >"$GITHUB_OUTPUT"
-    status=0
-    bash -eo pipefail -s "$failed" "$dir/step" <<'SCRIPT' || status=$?
-failed=$1
-node() { echo "real archive"; }
-curl() { if [[ ${!#} == "$failed" ]]; then return 22; fi; }
-source "$2"
+  bash -eo pipefail -s "$state" "$failure" "$dir/step" <<'SCRIPT' || status=$?
+state=$1
+failure=$2
+node() {
+  [[ $1 == site/scripts/release-state.mjs ]] || return 2
+  [[ $failure != node ]] || return 1
+  echo "$state"
+}
+curl() {
+  [[ $* == "-fsSL --retry 3 -r 0-0 -o /dev/null "* ]] || return 2
+  echo "${!#}" >> "$calls"
+  [[ ${!#} != "$failure" ]] || return 22
+}
+source "$3"
 SCRIPT
-    [[ $status == 22 && ! -s $GITHUB_OUTPUT ]] || return 1
-  done
+  [[ $status == "$expected_status" && $(<"$GITHUB_OUTPUT") == "$output" && $(<"$calls") == "$downloads" ]]
 )
+
+only_main_publishes_and_only_real_releases_check_downloads() {
+  check_release_step placeholder refs/heads/main '' 0 publish=true '' &&
+  check_release_step placeholder refs/heads/topic '' 0 publish=false '' &&
+  check_release_step 'real archive' refs/heads/topic '' 0 publish=false '' &&
+  check_release_step 'real archive' refs/heads/main '' 0 publish=true $'archive\narchive.sha256'
+}
+
+invalid_release_or_failed_download_blocks_publication() {
+  check_release_step placeholder refs/heads/main node 1 '' '' &&
+  check_release_step unknown refs/heads/main '' 1 '' '' &&
+  check_release_step 'real archive' refs/heads/main archive 22 '' archive &&
+  check_release_step 'real archive' refs/heads/main archive.sha256 22 '' $'archive\narchive.sha256'
+}
 
 no_pull_request_target() {
   grep -q pull_request_target "$workflow"
@@ -90,8 +104,9 @@ telemetry_is_off() {
 }
 
 for test in every_action_is_pinned_to_a_sha only_deploy_can_write_pages \
-  the_triggers_cover_site_guides_and_icons deploy_waits_for_a_real_release \
-  either_failed_download_blocks_publication no_pull_request_target telemetry_is_off; do
+  the_triggers_cover_site_guides_and_icons upload_and_deploy_require_publish \
+  only_main_publishes_and_only_real_releases_check_downloads \
+  invalid_release_or_failed_download_blocks_publication no_pull_request_target telemetry_is_off; do
   if "$test"; then echo "PASS $test"; ((PASS+=1))
   else echo "FAIL $test"; ((FAIL+=1)); fi
 done
