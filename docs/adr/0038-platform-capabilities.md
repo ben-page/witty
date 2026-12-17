@@ -1,6 +1,6 @@
 # 0038. Platform capabilities are cfg-selected modules, and the gate checks Windows and macOS builds
 
-- Status: Accepted (2026-12-11); revised 2026-12-13 (#448); revised 2026-12-13 (#477); revised 2026-12-13 (#475); revised 2026-12-14 (#525); revised 2026-12-15 (#611); revised 2026-12-15 (#656); revised 2026-12-16 (#651); revised 2026-12-16 (#173)
+- Status: Accepted (2026-12-11); revised 2026-12-13 (#448); revised 2026-12-13 (#477); revised 2026-12-13 (#475); revised 2026-12-14 (#525); revised 2026-12-15 (#611); revised 2026-12-15 (#656); revised 2026-12-16 (#651); revised 2026-12-16 (#173); revised 2026-12-16 (#361, #363)
 - Date: 2026-12-11
 - Deciders: owner, Claude session
 - Related: ADR-0021
@@ -31,10 +31,12 @@ functions. The capabilities now live in `src/unix/`, one file each, and the root
 - **A window session offers two capabilities apart.** A `TokenSource` makes tokens that
   carry the latest input on the window; an `Activator` raises a window with a token another window made. A session
   returns either, both or neither (`WindowSession::tokens`, `activator`); a window with no activator asks the toolkit
-  for attention. Wayland's session offers both. The X11 session (`src/x11/`, feature `x11`, on a connection of its own
+  for attention. Wayland's session offers both. The X11 session (`src/x11/`, feature `x11`, on connections of its own
   to `DISPLAY` through x11rb's pure-Rust connection, never the toolkit's) offers an `Activator` only: it sends
   `_NET_ACTIVE_WINDOW` with source indication 1 (application) and the time of the input behind the token, then ends the
-  token's startup notification.
+  token's startup notification. Both sessions also hold the window's key tap (`WindowSession::keys`, ADR-0033):
+  Wayland's reads the keyboard on the session's connection, X11's on a connection of its own that a helper thread
+  sets up; the raise's connection is not the tap's.
 - **On X11 the toolkit makes the tokens.** eframe and winit already make X11 startup IDs
   whose `_TIME<t>` carries the window's last input time, so `jetty-ui`'s `ToolkitTokens` serves as the token source
   where the session has none, and the platform only activates. A token travels between windows as that startup ID
@@ -87,7 +89,8 @@ functions. The capabilities now live in `src/unix/`, one file each, and the root
   `x11` or `desktop-settings`, or any other crate, and it proves nothing about running on Windows or macOS.
 - On Windows the root holds the portable names only: `PlatformError`, `ActivationToken`, `MAX_ACTIVATION_TOKEN`,
   `launch`, `MonospaceFamilies`, the editor plan (`EditorEnv`, `EditorSetting`, `OpenPlan`, `plan_open`), the key
-  tap's types (`KeyTap`, `NoKeyTap`, `KeyAction`, `KeyMods`, `KeyRecord`, `KeypadKey`, `MAX_KEY_RECORDS`), the mount
+  tap's types (`KeyTap`, `NoKeyTap`, `KeyAction`, `KeyMods`, `KeyRecord`, `KeypadKey`, `RecordedKey`, `HeldKeys`,
+  `MAX_HELD_KEYS`, `MAX_KEY_RECORDS`), the mount
   table's (`MountTable`, `NoMountTable`), the `probe` module and, with
   feature `window-session` (checked), `WindowSession`, `TokenSource`, `Activator`, `window_session` and
   `raw_window_handle`.
@@ -219,3 +222,16 @@ library crates that depend on `jetty-config` stop compiling for Windows through 
 - 2026-12-16 (#173): in Decision, "What a port must supply", the `/proc` bullet gains `ProcFs::children` and what a port
   without it loses. Why: the agent host looks for an agent among a shell's children, so that closing its terminal asks
   first.
+- 2026-12-16 (#361, #363): in Decision, the X11 session holds a key tap too, and the key tap's portable names gain
+  `RecordedKey`, `HeldKeys` and `MAX_HELD_KEYS`. Replaced, in "A window session offers two capabilities apart":
+
+  > The X11 session (`src/x11/`, feature `x11`, on a connection of its own
+
+  and, in "The gate checks Windows and macOS builds, narrowly", the Windows root's list:
+
+  > tap's types (`KeyTap`, `NoKeyTap`, `KeyAction`, `KeyMods`, `KeyRecord`, `KeypadKey`, `MAX_KEY_RECORDS`), the mount
+
+  Added, replacing no text: the sentence on both sessions' key taps. Why: the X11 session now reads keypad keys and
+  the full modifier set on a connection of its own, and a key record names a keypad key or the main twin of one
+  (`RecordedKey`). `HeldKeys` and `MAX_HELD_KEYS` (before, `HeldKeypadKeys` and `MAX_HELD_KEYPAD_KEYS`) were in the
+  Windows root already, missing from the list.

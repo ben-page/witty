@@ -1,6 +1,6 @@
-# 0033. A key tap on the window's Wayland session, with xkbcommon loaded at run time
+# 0033. A key tap on the window's session: Wayland's with xkbcommon loaded at run time, X11's with XKB's own tables
 
-- Status: Accepted; superseded in part by 0049 (application keypad mode and keypad `*`); revised 2026-12-10 (#331); revised 2026-12-14 (#364, #365)
+- Status: Accepted; superseded in part by 0049 (application keypad mode and keypad `*`); revised 2026-12-10 (#331); revised 2026-12-14 (#364, #365); revised 2026-12-16 (#361, #362, #363)
 - Date: 2026-12-10
 - Deciders: owner, Claude session
 
@@ -19,34 +19,69 @@ bits; `jetty-term` converts them unchanged. The loss is in the client:
 
 So the full modifier and lock set needs the keyboard's xkb state, whatever the event path. The window already runs
 its own Wayland client on eframe's connection for activation (ADR-0021), with a private `wl_keyboard` per seat that
-receives the same key events winit does, in the same order.
+receives the same key events winit does, in the same order. On X11 the window has a session of its own too, on
+x11rb connections of its own for raising (ADR-0038), and every client may select a window's core key events.
+
+A main key and its keypad twin (the `5` on the number row and Keypad 5) look the same in egui, and egui 0.38 sets
+every press's `repeat` flag to whether its key was already down (`input_state/mod.rs:409-414`): with one twin held,
+the other's press arrives as a repeat, and after one twin's release the other's next autorepeat arrives as a press.
+egui's events alone cannot tell two held twins apart (#363).
 
 ## Decision
 - **A platform port.** `jetty-platform` defines `KeyTap` (`drain` records in arrival order, `mods_now`) and neutral
-  types: `KeypadKey` (the 29 keys the wire names `Kp*`), `KeyMods` (kitty's eight bit values), `KeyRecord` (key,
-  press or release, an opaque code, the modifiers at the event). `NoKeyTap` is the impl for X11, Windows and macOS
-  until each gets its own. `jetty-ui` sees only the trait; no `cfg` in its logic.
+  types: `KeypadKey` (the 29 keys the wire names `Kp*`), `RecordedKey` (a keypad key, or the main twin of one),
+  `KeyMods` (kitty's eight bit values), `KeyRecord` (the recorded key, press or release, an opaque code, the
+  modifiers at the event). `NoKeyTap` is the impl for Windows and macOS until each gets its own. `jetty-ui` sees only
+  the trait; no `cfg` in its logic.
+- **What a tap records, on every platform.** A press whose keysym is a keypad keysym, named by it; else a press of a
+  main key that stands where a keypad key's twin is on a US keyboard, by its place (its evdev code), named as that
+  twin: the digit row, `-`, `=`, `,`, `.`, `/`, Enter, the arrows and Insert to Page Down. Keypad `+`, `*` and Begin
+  have no main twin. A press of a code already held is an autorepeat and makes no record, so every press record is a
+  new press. A release is recorded only for a recorded press, under the name its press had (`HeldKeys`, a pure type
+  in the port, one per keyboard: it forgets the held keys when the keyboard leaves the window and when the tap turns
+  off). Each record carries the modifiers of its own event. A keypad record is logged at `trace` only, and a main
+  twin's record never is: it can be a digit of a password. The one rule is `keys/record.rs`; both taps call it.
 - **The Wayland impl extends the window's session.** `Activator` becomes `WaylandSession`: the window's Wayland
   connection with two capabilities, activation (when the compositor offers `xdg_activation_v1`) and the key tap.
   It exists whenever the display is Wayland. Its keyboard listener reads the keymap, follows the modifier events in
-  an xkb state, and records each press whose keysym is a keypad keysym, and the release of each recorded press under
-  its press's key, while the keyboard focuses the window's surface. The tracker remembers the recorded presses per
-  keyboard (`jetty_platform::HeldKeypadKeys`, a pure type in the platform port that an X11 tap can reuse); it forgets
-  them when the keyboard leaves the window and when the tap turns off, and keeps them across a usable new keymap.
-  Feature `wayland-activation` becomes `wayland`.
+  an xkb state, and records key events by the rule above while the keyboard focuses the window's surface, with one
+  `HeldKeys` per seat, kept across a usable new keymap. Feature `wayland-activation` becomes `wayland`.
 - **xkbcommon is loaded at run time through `xkbcommon-dl`.** It is MIT licensed, already in `Cargo.lock` as winit's
   own dependency, and loads libxkbcommon with `dlopen` as winit does, so the build gains no crate and no link-time
   library. The FFI wrapper lives in `jetty-platform`, the one crate allowed `unsafe`. A missing library, an
   oversized keymap (over 1 MiB) or a keymap that does not compile turns the tap off.
 - **The keymap is read with positioned reads**, never `read`: the file description can be shared with the
   compositor and other clients.
-- **Records are matched, not trusted.** The client matches each keypad record to the egui key press it predicts
-  (Keypad 4 with Num Lock predicts `Num4`, without it `ArrowLeft`), skipping records egui never reported. A record
-  unmatched by the end of the frame after the one it was drained in is dropped. An unmatched press goes exactly as
-  before this ADR. Repeats (synthesized by winit client-side, so they have no record) and releases take the name of
-  their press. Keypad `*` is matched to its `Text`, repeats while held, and is released by its release record.
+- **The X11 impl is part of the window's X11 session** (`X11Session`, feature `x11`; the tap is `x11/keys.rs`).
+  - **Its own connection**, x11rb's pure-Rust one: not the toolkit's, and not the raise's. The raise drops its
+    connection when a hung server makes it miss its deadline; once set up, the tap's never takes a request, so it
+    outlives that. A window then holds three X connections.
+  - **Core key events on the window.** The tap selects `KeyPress`, `KeyRelease` and focus events on the window; each
+    client has its own event mask on a window, so winit's own key events still arrive, in the same order. It turns
+    on XKB's detectable autorepeat for its own client, so a held key sends presses only, which the record rule
+    drops.
+  - **The keymap is XKB's own tables** (`GetMap` with `GetNames`), resolved in Rust (`XkbMap`, `x11/keymap.rs`): no
+    library, no compile, no `unsafe`. A core event's state carries the keyboard group, so a layout switch needs no
+    read; `NewKeyboardNotify` or `MapNotify` asks for one, and the old map serves until it arrives. `mods_now`
+    follows XKB's `StateNotify`. The keycode less 8 is the evdev code the main twins are found by.
+  - **A helper thread does every wait.** `jetty-x11-keys` connects, sets the tap up and reads each new keymap, at most
+    one job at a time, every wait ended by `KEYS_DEADLINE` (5 s: over `ssh -Y` the setup is five round trips). The
+    window thread only takes the job's outcome and the events that have arrived (`poll_for_event`, at most 8192 a
+    frame); it never connects, sends a request or waits. A failed job, or a lost connection, is tried again on the
+    raise's backoff (1 s, doubling to 60 s). A refusal for good (no XKB, no detectable autorepeat, the window gone)
+    ends the tries for the tap's life. While the tap is off it warns once, and keys go as without a tap.
+- **Records are matched, not trusted.** The client matches each record to the egui key event it predicts (Keypad 4
+  with Num Lock predicts `Num4`, without it `ArrowLeft`; a main twin predicts its own place), skipping records egui
+  never reported. A press takes its record whatever egui's repeat flag says, and the router keeps each held press
+  under its record's code, so two held twins keep their own presses, repeats and releases; a release ends the press
+  with its code. A record unmatched by the end of the frame after the one it was drained in is dropped. A record may
+  also come a frame after its event (on X11 records and events come on two connections); it is then spent on that
+  event, never on a later one. An unmatched press goes exactly as before this ADR. Repeats have no record and take
+  the name of their press. Keypad `*` is matched to its `Text`, repeats while held, and is released by its release
+  record. The full rules are in the docs of `key_tags.rs` (`KeyTagger`) and `input_router.rs` (`KeyRouter`).
 - **Modifier sources.** Shift, Alt and Ctrl come from egui's event. Super, Hyper, Meta, Caps Lock and Num Lock come
-  from the keypad record for a keypad press, else from the tap's state at the frame. Hyper is reported only when it
+  from the press's record (a keypad key's or a main twin's), else from the tap's state at the frame, which a modifier
+  pressed or released later in the same frame has already changed. Hyper is reported only when it
   maps to a real modifier Super does not, and Meta only when it maps to one Alt does not. Mouse reports keep egui's
   three bits.
 - **Shortcuts match egui's keys as before**: Keypad Enter fires a binding on Enter; keypad chords are not bindable.
@@ -70,22 +105,55 @@ receives the same key events winit does, in the same order.
   roundtrip at window start and a copy of the adoption code; the owner chose to extend the existing listener.
 - **The port in `jetty-core`.** Ports usually live there, but this one is client input plumbing, not domain; it would
   add a `jetty-platform` to `jetty-core` edge and keyboard types to the domain crate.
-- **An X11 tap now** (its own x11rb connection, XI2 key events, xkbcommon-x11 state). Deferred to a follow-up issue:
-  about the size of the Wayland tap again, testable only under Xvfb or Xwayland.
+- **Keypad records only, with the client guessing held twins from egui's repeat flag** (#363's first option).
+  Fixes the main key pressed first, then the keypad key; the other order stays wrong, since the main key's press
+  cannot be told from the keypad key's autorepeat.
+- **Records for autorepeats.** The client could not tell an autorepeat's record from a twin's press's, and telling
+  those apart is what the records are for.
+- **X11: XI2 key events on the window.** Measured on Xvfb: once a client takes a key as an XI2 event, the server skips
+  its core event, and winit 0.30 reads core key events, so the window got no key at all.
+- **X11: XI2 raw events on the root window.** Every key typed in any X window, with no modifiers; ADR-0038 rejected
+  them for input times for the same reason.
+- **X11: `libxkbcommon-x11` for the keymap.** Already locked (winit needs it), but it wants a libxcb connection: x11rb's
+  `allow-unsafe-code`, a second C library, new `unsafe`, and waits no deadline ends.
+- **X11: the raise's connection, or a connect on the window thread.** Sharing the raise's connection, a failed raise
+  turns the keypad off, and connecting again would block a frame for up to the raise's 500 ms. Connecting on the
+  window thread, a window opens up to a second later over a slow link, and each retry costs a frame.
 
 ## Consequences
-- On Wayland, DECKPAM works with Num Lock off; kitty-protocol programs get keypad codes, Super, Hyper and Meta
-  chords (where the compositor passes them) and the lock bits. X11, Windows and macOS keep the old keys until their
-  taps exist.
+- On Wayland and X11, DECKPAM works with Num Lock off; kitty-protocol programs get keypad codes, Super, Hyper and
+  Meta chords (where the desktop passes them) and the lock bits. Windows and macOS keep the old keys until their taps
+  exist.
 - Every eframe upgrade re-checks the predicted-key table against egui-winit and winit's keysym mapping; a wrong row
   costs that key its keypad name, never a wrong key.
-- A main-row key and its keypad twin pressed within one frame can swap names; each still types once.
+- A main key and its keypad twin held together keep their own presses, repeats and releases, in either order. The
+  limits, each from the tagger's rules:
+  - When a held key's autorepeat and its twin's press come in one frame, the autorepeat may take the twin's record;
+    each still types once, and every later repeat and release is right.
+  - A record lost, or more than a frame late, can leave a twin down in the program until the next press and release
+    at its place that has no record; four events of both twins in one frame, all with late records, is the shortest
+    order that does it.
+  - Keypad `+` has no main twin by place. A main key that types `+` is told apart from it only where it stands on a
+    twin's place (Shift+`=` on a US keyboard, Keypad `=`'s twin); a layout's own `+` key makes no record, and pressed
+    while Keypad `+` is held, egui calls it a repeat.
+  - Main twins assume evdev keycodes: on X11, those of Xorg's evdev and libinput drivers and Xwayland. A server with
+    the legacy `kbd` driver's keycodes would name the wrong twins; keypad keysyms are unaffected.
 - With Num Lock on, Shift cancels Num Lock in xkb's default keypad type, so Ctrl+Shift+keypad digit reports a
   navigation key and fires that key's binding (Ctrl+Shift+Keypad 4 moves the tab left), not a profile. With Num Lock
   off, Ctrl+Shift+keypad digit opens profiles.
-- The keymap is compiled on the UI thread at window start and on a layout switch; the cost is not measured yet.
-- `WaylandSession` is the one place that touches the window's Wayland objects; the trait seam for both its
-  capabilities is #126's.
+- On Wayland the keymap is compiled on the UI thread at window start and when the compositor sends a new one.
+  Measured 2026-12-15 on a Ryzen AI Max+ 395 at the `powersave` governor (context, compile, states and modifier map,
+  per keymap event): real keymaps (64 to 84 KB) took a median of 0.52 to 0.72 ms and 1.6 ms at worst; invented
+  1 MiB keymaps (the cap) took 9 to 19 ms. winit compiles the same keymap on the same thread, so moving ours would
+  save half at most, and only a keymap near the cap, which the compositor would have to send, could cost a frame. The
+  X11 tap compiles nothing: on Xvfb `GetMap` and `GetNames` took 48 µs for 6 to 7 KB, on the helper thread.
+- On X11 the tap's events wait for a frame. `StateNotify` is server-wide (a modifier typed in any program sends one),
+  so while the window gets no frames they queue on the tap's socket and then in the X server's memory. Measured on
+  Xvfb: 400,000 Shift toggles, 12.8 MB, held by the server and read back in 31 ms; typing in other programs makes
+  about 230 KB an hour. Keys typed before the tap's connection is ready go as without a tap. Over `ssh -Y` the tap is
+  NOT MEASURED.
+- `WaylandSession` is the one place that touches the window's Wayland objects, and `X11Session` the one that holds
+  the window's X11 connections; the trait seam for both their capabilities is #126's.
 
 ## Amendment (2026-12-10): application keypad mode and keypad `*`
 
@@ -115,3 +183,44 @@ receives the same key events winit does, in the same order.
   whose keysym is a keypad keysym, while the keyboard focuses the window's surface." In Decision (shortcuts), the
   "Shortcuts match egui's keys as before" line gained the sentences on digits matched by place and on Keypad Begin;
   nothing in it was replaced.
+
+- 2026-12-16 (#361, #362, #363): X11 gets a key tap, both taps record the main twins of keypad keys, and the client
+  matches a press to its record whatever egui's repeat flag says. Why: on X11 keypad keys arrived as main keys and
+  the extra modifiers were never set (#361); egui's repeat flag cannot tell two held twins apart, so they swapped
+  names (#363); and the keymap compile is now measured (#362). Replaced:
+  - the title, "# 0033. A key tap on the window's Wayland session, with xkbcommon loaded at run time";
+  - in Decision (a platform port):
+    > `KeyRecord` (key,
+    >   press or release, an opaque code, the modifiers at the event). `NoKeyTap` is the impl for X11, Windows and macOS
+    >   until each gets its own.
+  - in Decision (the Wayland impl):
+    > an xkb state, and records each press whose keysym is a keypad keysym, and the release of each recorded press under
+    >   its press's key, while the keyboard focuses the window's surface. The tracker remembers the recorded presses per
+    >   keyboard (`jetty_platform::HeldKeypadKeys`, a pure type in the platform port that an X11 tap can reuse); it forgets
+    >   them when the keyboard leaves the window and when the tap turns off, and keeps them across a usable new keymap.
+  - in Decision (modifier sources): "from the keypad record for a keypad press, else from the tap's state at the
+    frame.";
+  - in Decision (records are matched):
+    > The client matches each keypad record to the egui key press it predicts
+    >   (Keypad 4 with Num Lock predicts `Num4`, without it `ArrowLeft`), skipping records egui never reported. A record
+    >   unmatched by the end of the frame after the one it was drained in is dropped. An unmatched press goes exactly as
+    >   before this ADR. Repeats (synthesized by winit client-side, so they have no record) and releases take the name of
+    >   their press.
+  - in Alternatives considered:
+    > - **An X11 tap now** (its own x11rb connection, XI2 key events, xkbcommon-x11 state). Deferred to a follow-up issue:
+    >   about the size of the Wayland tap again, testable only under Xvfb or Xwayland.
+  - in Consequences:
+    > - On Wayland, DECKPAM works with Num Lock off; kitty-protocol programs get keypad codes, Super, Hyper and Meta
+    >   chords (where the compositor passes them) and the lock bits. X11, Windows and macOS keep the old keys until their
+    >   taps exist.
+
+    > - A main-row key and its keypad twin pressed within one frame can swap names; each still types once.
+
+    > - The keymap is compiled on the UI thread at window start and on a layout switch; the cost is not measured yet.
+
+    > - `WaylandSession` is the one place that touches the window's Wayland objects; the trait seam for both its
+    >   capabilities is #126's.
+
+  Added, replacing no text: the Context paragraphs on X11's session and on egui's repeat flag; the Decision bullets
+  "What a tap records" and "The X11 impl"; the Alternatives on keypad records only, records for autorepeats, and the
+  four X11 options; and the Consequences bullet on the X11 tap's events waiting for a frame.
