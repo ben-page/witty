@@ -21,8 +21,13 @@ pub(super) struct Xvfb {
 impl Xvfb {
     /// Starts Xvfb on a display it picks (`-displayfd`), with no TCP listener and no reset when the last client
     /// leaves (a reset would restore the default keymap).
+    ///
+    /// Xvfb gets `SIGKILL` when the thread that started it ends ([`crate::die_with_parent`]), so a test that is still
+    /// running at its time limit leaves no Xvfb behind once the test process ends.
     pub(super) fn start() -> Self {
-        let mut child = Command::new("Xvfb")
+        let mut command = Command::new("Xvfb");
+        crate::die_with_parent(&mut command);
+        let mut child = command
             .args(["-displayfd", "1", "-nolisten", "tcp", "-noreset"])
             .args(["-screen", "0", "640x480x24"])
             .env_remove("DISPLAY")

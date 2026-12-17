@@ -7,18 +7,17 @@
 //! or its code is a keypad key's main twin; a repeat makes none.
 //! [`KeyTaps`] holds one tracker per seat and one record queue for all of them, and is the session's [`KeyTap`].
 //! Nothing here touches Wayland: the trackers take the events as plain calls, so they are tested without a
-//! compositor. Keysyms and records are terminal input: a keypad record is logged at `trace` only, and a
-//! main twin's record never is (it can be a digit of a password).
+//! compositor. Records are named and logged by the port's one rule ([`crate::keys::record`]): a keypad record is
+//! logged at `trace` only, and a main twin's record never is (it can be a digit of a password).
 
 use std::fs::File;
 use std::io;
 use std::os::unix::fs::FileExt;
 
-use crate::keys::keysyms::keypad_key;
-use crate::keys::main_twin::main_twin;
 use crate::keys::queue::RecordQueue;
 use crate::keys::real_mods::ModMap;
-use crate::keys::{HeldKeys, KeyAction, KeyMods, KeyRecord, KeyTap, RecordedKey};
+use crate::keys::record::record;
+use crate::keys::{HeldKeys, KeyAction, KeyMods, KeyRecord, KeyTap};
 use crate::xkb::{Keymap, State, XkbError};
 
 /// The largest keymap, in bytes, that the tap reads (the compositor's `size`, trailing NUL included).
@@ -163,31 +162,12 @@ impl KeyTracker {
             return None;
         }
         let xkb = self.xkb.as_ref()?;
-        let key = match action {
-            KeyAction::Press => {
-                // Wayland sends evdev codes; xkb keycodes are evdev codes plus 8.
-                let keysym = xkb.state.key_sym(code.checked_add(8)?);
-                let key = keypad_key(keysym)
-                    .map(RecordedKey::Keypad)
-                    .or_else(|| main_twin(code).map(RecordedKey::MainTwin))?;
-                if !self.held.press(code, key) {
-                    return None;
-                }
-                key
-            }
-            KeyAction::Release => self.held.release(code)?,
+        let keysym = match action {
+            // Wayland sends evdev codes; xkb keycodes are evdev codes plus 8.
+            KeyAction::Press => Some(xkb.state.key_sym(code.checked_add(8)?)),
+            KeyAction::Release => None,
         };
-        let record = KeyRecord {
-            key,
-            action,
-            code,
-            mods: xkb.mods(),
-        };
-        // A main twin's record can be a digit of a password: only a keypad record is logged.
-        if matches!(key, RecordedKey::Keypad(_)) {
-            tracing::trace!(?record, "keypad key");
-        }
-        Some(record)
+        record(&mut self.held, code, action, keysym, xkb.mods())
     }
 
     /// The modifiers now; `None` while the keyboard does not focus our surface or its tap is off.

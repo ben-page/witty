@@ -20,10 +20,10 @@
 //!
 //! Modules: `bounded` makes connections whose every wait ends by a deadline, and `lookup` does a connect's name
 //! lookups and file reads within one; `retry` is the backoff between tries; `session` is [`X11Session`]; `token`
-//! reads a token's time and builds the startup-notification messages; `compositing` reads the owner of the `_NET_WM_CM_S<screen>` selection; `keymap` holds XKB's keymap
-//! as the server sends it (`GetMap`), resolved in Rust with no library; `keys` is the key tap. Tests:
-//! `fake_server` is an X server of our own on a Unix socket, for `hung_server_tests` and `reconnect_tests`; `xvfb`
-//! starts a private Xvfb for the ignored tests.
+//! reads a token's time and builds the startup-notification messages; `compositing` reads the owner of the
+//! `_NET_WM_CM_S<screen>` selection; `keymap` holds XKB's keymap as the server sends it (`GetMap`), resolved in Rust
+//! with no library; `keys` is the key tap. Tests: `fake_server` is an X server of our own on a Unix socket, for
+//! `hung_server_tests` and `reconnect_tests`; `xvfb` starts a private Xvfb for the ignored tests.
 
 mod bounded;
 pub(crate) mod compositing;

@@ -55,8 +55,8 @@ impl X11Session {
     /// the screen the display handle names.
     ///
     /// Call it on the window's thread. Blocks for the raise's connection's setup and one roundtrip (the atoms), at
-    /// most `X_DEADLINE` in all; the key tap connects on a helper thread. A failed setup still gives a session, without a connection: a raise connects once the
-    /// backoff is due.
+    /// most `X_DEADLINE` in all; the key tap connects on a helper thread. A failed setup still gives a session,
+    /// without a connection: a raise connects once the backoff is due.
     ///
     /// # Errors
     /// [`PlatformError::X11`] when a handle is unavailable, the window handle names no X11 window, the display

@@ -5,7 +5,7 @@
 //! Modules: `conformance` is the contract suite for a [`KeyTap`]; `held` is the tracker of pressed codes
 //! ([`HeldKeys`]); `keysyms` names the keypad key a keysym stands for; `main_twin` names the keypad key a main key
 //! stands for; `queue` is the record queue a tap keeps between drains; `real_mods` maps a keymap's real modifiers to
-//! the reported ones.
+//! the reported ones; `record` names a key event and logs it, the one rule both taps follow.
 
 #[cfg(any(test, feature = "conformance"))]
 pub(crate) mod conformance;
@@ -18,6 +18,8 @@ pub(crate) mod main_twin;
 pub(crate) mod queue;
 #[cfg(any(test, feature = "wayland", feature = "x11"))]
 pub(crate) mod real_mods;
+#[cfg(any(test, feature = "wayland", feature = "x11"))]
+pub(crate) mod record;
 
 pub use held::{HeldKeys, MAX_HELD_KEYS};
 

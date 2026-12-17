@@ -1,6 +1,7 @@
 //! The resolver against libxkbcommon, on a private Xvfb: for each layout, the map read with `GetMap` and the same
 //! keymap's text from `xkbcomp`, compiled by libxkbcommon, must name the same keypad key for every keycode, real
-//! modifier set and group of the keymap, and the same real modifiers for Alt, Super, Hyper, Meta and Num Lock. Needs `Xvfb`, `setxkbmap` and `xkbcomp`; never uses the owner's display.
+//! modifier set and group of the keymap, and the same real modifiers for Alt, Super, Hyper, Meta and Num Lock. Needs
+//! `Xvfb`, `setxkbmap` and `xkbcomp`; never uses the owner's display.
 //!
 //! Only the keymap's own groups are compared, the only ones an X server sends in an event. Past them the two differ
 //! by design: libxkbcommon first wraps the group by the keymap's count, the resolver goes by the key's own rule.

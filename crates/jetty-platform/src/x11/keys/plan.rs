@@ -1,5 +1,6 @@
 //! When the X11 key tap needs its helper thread, and for which job: a pure schedule on the `now` it is given. At most
-//! one job runs at a time; a failed one is tried again on the raise's backoff ([`Retry`]).
+//! one job runs at a time; a failed one is tried again on the raise's backoff ([`Retry`]), unless the server or the
+//! window refused for good.
 
 use std::time::Instant;
 
@@ -23,13 +24,15 @@ pub(super) struct Plan {
     /// A keymap change came that no read since covers: one read is due, however many changes came.
     stale: bool,
     retry: Retry,
+    /// A job was refused for good: no job runs again.
+    refused: bool,
 }
 
 impl Plan {
     /// The job to start at `now`, marked running: none while one runs or the backoff is not due; else the connect
     /// while there is no connection, a read while the keymap is stale, or nothing.
     pub(super) fn next(&mut self, now: Instant) -> Option<Job> {
-        if self.running.is_some() || !self.retry.due(now) {
+        if self.refused || self.running.is_some() || !self.retry.due(now) {
             return None;
         }
         let job = if !self.connected {
@@ -71,6 +74,14 @@ impl Plan {
             }
         }
         true
+    }
+
+    /// The job that just ended was refused for good (the server lacks or refuses what the tap needs, or the window is
+    /// gone): no job runs again.
+    pub(super) fn refuse(&mut self) {
+        self.connected = false;
+        self.stale = false;
+        self.refused = true;
     }
 
     /// The connection went at `now`: the next connect is due on the backoff.
@@ -140,6 +151,43 @@ mod tests {
         assert_eq!(plan.next(t0 + RETRY_FIRST), None, "the read still runs");
         assert!(!plan.ended(true, t0 + RETRY_FIRST), "not used");
         assert_eq!(plan.next(t0 + RETRY_FIRST), Some(Job::Connect));
+    }
+
+    #[test]
+    fn a_refused_connect_is_never_tried_again() {
+        let t0 = Instant::now();
+        let mut plan = Plan::default();
+        assert_eq!(plan.next(t0), Some(Job::Connect));
+        assert!(plan.ended(false, t0));
+        plan.refuse();
+        for later in [
+            RETRY_FIRST,
+            Duration::from_secs(60),
+            Duration::from_hours(24),
+        ] {
+            assert_eq!(plan.next(t0 + later), None, "{later:?} later");
+        }
+        plan.changed();
+        plan.lost(t0);
+        assert_eq!(
+            plan.next(t0 + Duration::from_hours(24)),
+            None,
+            "after a change and a loss"
+        );
+    }
+
+    #[test]
+    fn a_refused_read_ends_the_reads_too() {
+        let t0 = Instant::now();
+        let mut plan = Plan::default();
+        plan.next(t0);
+        plan.ended(true, t0);
+        plan.changed();
+        assert_eq!(plan.next(t0), Some(Job::Read));
+        assert!(plan.ended(false, t0));
+        plan.refuse();
+        plan.changed();
+        assert_eq!(plan.next(t0 + Duration::from_hours(24)), None);
     }
 
     #[test]

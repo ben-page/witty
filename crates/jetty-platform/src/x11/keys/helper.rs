@@ -9,6 +9,8 @@ use std::time::{Duration, Instant};
 
 use crossbeam_channel::Receiver;
 use x11rb::connection::Connection;
+use x11rb::errors::{ConnectionError, ReplyError};
+use x11rb::protocol::ErrorKind;
 use x11rb::protocol::xkb::{
     self, ConnectionExt as _, EventType, NKNDetail, NameDetail, PerClientFlag, SelectEventsAux,
     SelectEventsAuxNewKeyboardNotify, SelectEventsAuxStateNotify, StatePart,
@@ -41,7 +43,46 @@ pub(super) enum Done {
 }
 
 /// A job's outcome.
-pub(super) type Outcome = Result<Done, PlatformError>;
+pub(super) type Outcome = Result<Done, Failure>;
+
+/// Why a job failed, and whether a later try could do better.
+#[derive(Debug)]
+pub(super) struct Failure {
+    pub(super) error: PlatformError,
+    /// The server or the window refused for good: the server lacks or refuses XKB or detectable autorepeat, or the
+    /// window is gone (X never gives a destroyed window's id back to the same window). No later try could succeed.
+    pub(super) lasting: bool,
+}
+
+impl Failure {
+    /// A refusal no later try could change.
+    fn lasting(error: PlatformError) -> Self {
+        Self {
+            error,
+            lasting: true,
+        }
+    }
+}
+
+impl From<PlatformError> for Failure {
+    /// A failure a later try may not meet: a connection, a deadline, a reply.
+    fn from(error: PlatformError) -> Self {
+        Self {
+            error,
+            lasting: false,
+        }
+    }
+}
+
+/// Whether a request could not be sent because the server lacks its extension: for good.
+fn missing_extension(e: &ConnectionError) -> bool {
+    matches!(e, ConnectionError::UnsupportedExtension)
+}
+
+/// Whether a request failed because the window it named is gone (`BadWindow`): for good.
+fn window_gone(e: &ReplyError) -> bool {
+    matches!(e, ReplyError::X11Error(error) if error.error_kind == ErrorKind::Window)
+}
 
 /// The tap's connection, set up, with what it read.
 pub(super) struct Connected {
@@ -86,13 +127,13 @@ pub(super) fn spawn(
 /// the modifiers: read after the selection, so no change falls between.
 ///
 /// # Errors
-/// [`PlatformError::X11`] when the connection fails or misses `deadline`, the server lacks or refuses XKB or
-/// detectable autorepeat, the window is gone, or a reply cannot be used.
+/// A [`Failure`] when the connection fails or misses `deadline`, or a reply cannot be used; a lasting one when the
+/// server lacks or refuses XKB or detectable autorepeat, or the window is gone.
 pub(super) fn connect(
     target: &Target,
     window: Window,
     deadline: Instant,
-) -> Result<Connected, PlatformError> {
+) -> Result<Connected, Failure> {
     let (conn, _) = bounded::connect(target, deadline)?;
     use_xkb(&conn)?;
     let flags = conn
@@ -108,10 +149,10 @@ pub(super) fn connect(
         .reply()
         .map_err(|e| x11_error("detectable autorepeat", &e))?;
     if !flags.value.contains(PerClientFlag::DETECTABLE_AUTO_REPEAT) {
-        return Err(PlatformError::X11 {
+        return Err(Failure::lasting(PlatformError::X11 {
             context: "detectable autorepeat",
             message: "the server refused it".to_owned(),
-        });
+        }));
     }
     let selected = select_keyboard_events(&conn)?;
     let watched = conn
@@ -129,9 +170,15 @@ pub(super) fn connect(
     selected
         .check()
         .map_err(|e| x11_error("select keyboard events", &e))?;
-    watched
-        .check()
-        .map_err(|e| x11_error("select key events", &e))?;
+    watched.check().map_err(|e| {
+        let gone = window_gone(&e);
+        let error = x11_error("select key events", &e);
+        if gone {
+            Failure::lasting(error)
+        } else {
+            Failure::from(error)
+        }
+    })?;
     let map = map.reply()?;
     let state = state.reply().map_err(|e| x11_error("keyboard state", &e))?;
     Ok(Connected {
@@ -144,11 +191,11 @@ pub(super) fn connect(
 /// Reads the keymap on a short connection of its own to `target`, by `deadline`.
 ///
 /// # Errors
-/// [`PlatformError::X11`] as [`connect`], or when the keymap cannot be used.
-pub(super) fn read(target: &Target, deadline: Instant) -> Result<XkbMap, PlatformError> {
+/// A [`Failure`] as [`connect`], or when the keymap cannot be used.
+pub(super) fn read(target: &Target, deadline: Instant) -> Result<XkbMap, Failure> {
     let (conn, _) = bounded::connect(target, deadline)?;
     use_xkb(&conn)?;
-    read_map(&conn)
+    Ok(read_map(&conn)?)
 }
 
 /// Reads the core keyboard's keymap on `conn`, which has asked for XKB, in one round trip.
@@ -159,23 +206,32 @@ pub(in crate::x11) fn read_map(conn: &impl Connection) -> Result<XkbMap, Platfor
     MapCookies::send(conn)?.reply()
 }
 
-/// Asks for XKB 1.0 on `conn`: a client that has, gets the keyboard group in its core key events' state.
-fn use_xkb(conn: &impl Connection) -> Result<(), PlatformError> {
+/// Asks for XKB 1.0 on `conn`: a client that has, gets the keyboard group in its core key events' state. A server
+/// without XKB, or one that refuses 1.0, refuses for good.
+fn use_xkb(conn: &impl Connection) -> Result<(), Failure> {
     let version = conn
         .xkb_use_extension(1, 0)
-        .map_err(|e| x11_error("XKB", &e))?
+        .map_err(|e| {
+            let missing = missing_extension(&e);
+            let error = x11_error("XKB", &e);
+            if missing {
+                Failure::lasting(error)
+            } else {
+                Failure::from(error)
+            }
+        })?
         .reply()
         .map_err(|e| x11_error("XKB", &e))?;
     if version.supported {
         Ok(())
     } else {
-        Err(PlatformError::X11 {
+        Err(Failure::lasting(PlatformError::X11 {
             context: "XKB",
             message: format!(
                 "the server refused version 1.0 (it has {}.{})",
                 version.server_major, version.server_minor
             ),
-        })
+        }))
     }
 }
 
@@ -278,5 +334,37 @@ impl<'c, C: Connection> MapCookies<'c, C> {
             wanted,
         );
         XkbMap::new(&map, vmods).map_err(|e| x11_error("keymap", &e))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use x11rb::x11_utils::X11Error;
+
+    use super::*;
+
+    fn x11(kind: ErrorKind) -> ReplyError {
+        ReplyError::X11Error(X11Error {
+            error_kind: kind,
+            error_code: 3,
+            sequence: 1,
+            bad_value: 0x0020_0001,
+            minor_opcode: 0,
+            major_opcode: 2,
+            extension_name: None,
+            request_name: None,
+        })
+    }
+
+    #[test]
+    fn a_missing_extension_and_a_gone_window_are_for_good() {
+        assert!(missing_extension(&ConnectionError::UnsupportedExtension));
+        assert!(!missing_extension(&ConnectionError::UnknownError));
+        assert!(window_gone(&x11(ErrorKind::Window)));
+        assert!(!window_gone(&x11(ErrorKind::Access)), "another error");
+        assert!(
+            !window_gone(&ReplyError::ConnectionError(ConnectionError::UnknownError)),
+            "a lost connection"
+        );
     }
 }

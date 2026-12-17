@@ -8,19 +8,29 @@
 //! this client, a held key sends presses only, and a press of a code already held is a repeat that makes no record.
 //! A key event is named by its keysym in XKB's own keymap ([`XkbMap`], read with `GetMap` and resolved in Rust) at
 //! the event's own state, which carries the keyboard group, so a layout switch needs no read; a new keymap is read
-//! again. The modifiers come from XKB's `StateNotify`.
+//! again. A record takes its modifiers from its event's own state; only `mods_now` follows XKB's `StateNotify`.
+//! Naming and logging follow the port's one rule ([`record`]): a keypad record is logged at `trace` only, and a main
+//! twin's record never is (it can be a digit of a password).
 //!
 //! The window thread never waits on the X server. A helper thread (`helper`) connects, sets the tap up and reads
 //! each new keymap, every wait ended by [`KEYS_DEADLINE`]; [`X11KeyTap::pump`] takes its outcome when it is there and
-//! reads only the events that have arrived (`poll_for_event`, which reads the socket without waiting). It never
-//! sends a request. A failed helper job, or a lost connection, is tried again on the raise's backoff (`plan`).
-//! Keysyms and records are terminal input: a keypad record is logged at `trace` only, and a main twin's record never
-//! is (it can be a digit of a password).
+//! reads only the events that have arrived. It never sends a request. A failed helper job, or a lost connection, is
+//! tried again on the raise's backoff (`plan`); a refusal for good (no XKB, no detectable autorepeat, the window
+//! gone) ends the tries for the tap's life.
+//!
+//! Events wait for a frame. `StateNotify` is server-wide (a modifier typed in any program sends one), so while the
+//! window gets no frames they queue on our socket, and past its buffer the X server keeps them in its memory for us.
+//! Measured on Xvfb: 400,000 Shift toggles, 12.8 MB, held by the server and read back in 31 ms, about 0.6 ms per
+//! pump of 8192 events; typing in other programs makes about 230 KB an hour. One `poll_for_event` with x11rb's queue
+//! empty reads everything readable on the socket into that queue at once (it reads until the socket would block,
+//! never waiting); the pump then takes at most [`MAX_EVENTS_PER_PUMP`] from it and leaves the rest for the next.
 //!
 //! Modules: `helper` is the helper thread's I/O; `plan` the pure schedule of its jobs; `tests` the tap on events and
 //! keymaps built by hand, and against fake servers; `xvfb_tests` (ignored: it needs Xvfb, `setxkbmap` and XTEST) the
-//! tap on a private Xvfb beside a client that plays the toolkit.
+//! tap on a private Xvfb, on the test desk `desk`: a client that plays the toolkit, and keys injected by XTEST.
 
+#[cfg(test)]
+mod desk;
 mod helper;
 mod plan;
 #[cfg(test)]
@@ -39,16 +49,15 @@ use x11rb::rust_connection::RustConnection;
 
 #[cfg(all(test, feature = "wayland"))]
 pub(super) use self::helper::read_map;
-use self::helper::{Done, Outcome};
+use self::helper::{Done, Failure, Outcome};
 use self::plan::{Job, Plan};
 use super::bounded::{BoundedStream, Target};
 use super::keymap::{XkbMap, mask_bits};
 use super::x11_error;
 use crate::PlatformError;
-use crate::keys::keysyms::keypad_key;
-use crate::keys::main_twin::main_twin;
 use crate::keys::queue::RecordQueue;
-use crate::keys::{HeldKeys, KeyAction, KeyMods, KeyRecord, KeyTap, RecordedKey};
+use crate::keys::record::record;
+use crate::keys::{HeldKeys, KeyAction, KeyMods, KeyRecord, KeyTap};
 
 /// How long one helper job may take, every wait together: the connect and the setup's five round trips (the
 /// connection setup, XKB's opcode, its version, detectable autorepeat, then the selections and reads together), or
@@ -173,7 +182,8 @@ impl X11KeyTap {
         Needs::Nothing
     }
 
-    /// A key event with X keycode `keycode` in the core state `state`.
+    /// A key event with X keycode `keycode` in the core state `state`: a record by the port's rule ([`record`]),
+    /// with the modifiers of the event's own state.
     fn key(&mut self, keycode: u8, state: KeyButMask, action: KeyAction) {
         let Some(map) = self.map.as_ref() else {
             return;
@@ -183,37 +193,11 @@ impl X11KeyTap {
             return;
         };
         let state = u16::from(state);
-        let key = match action {
-            KeyAction::Press => {
-                let Some(key) = keypad_key(map.keysym(keycode, state))
-                    .map(RecordedKey::Keypad)
-                    .or_else(|| main_twin(code).map(RecordedKey::MainTwin))
-                else {
-                    return;
-                };
-                if !self.held.press(code, key) {
-                    return;
-                }
-                key
-            }
-            KeyAction::Release => {
-                let Some(key) = self.held.release(code) else {
-                    return;
-                };
-                key
-            }
-        };
-        let record = KeyRecord {
-            key,
-            action,
-            code,
-            mods: map.mods(state.to_le_bytes()[0]),
-        };
-        // A main twin's record can be a digit of a password: only a keypad record is logged.
-        if matches!(key, RecordedKey::Keypad(_)) {
-            tracing::trace!(?record, "keypad key");
+        let keysym = (action == KeyAction::Press).then(|| map.keysym(keycode, state));
+        let mods = map.mods(state.to_le_bytes()[0]);
+        if let Some(record) = record(&mut self.held, code, action, keysym, mods) {
+            self.queue.push(record);
         }
-        self.queue.push(record);
     }
 
     /// Takes the running helper job's outcome, if it has come.
@@ -224,17 +208,18 @@ impl X11KeyTap {
         let outcome = match helper.try_recv() {
             Ok(outcome) => outcome,
             Err(TryRecvError::Empty) => return,
-            Err(TryRecvError::Disconnected) => Err(PlatformError::X11 {
+            Err(TryRecvError::Disconnected) => Err(Failure::from(PlatformError::X11 {
                 context: "key tap",
                 message: "its helper thread ended without an outcome".to_owned(),
-            }),
+            })),
         };
         self.helper = None;
         self.finished(outcome, now);
     }
 
     /// The running helper job ended at `now` with `outcome`: a connection set up turns the tap on, a keymap read
-    /// replaces the map (the old one served until now), a failure turns the tap off until a try succeeds.
+    /// replaces the map (the old one served until now), a failure turns the tap off until a try succeeds, and a
+    /// lasting one for the tap's life.
     fn finished(&mut self, outcome: Outcome, now: Instant) {
         let job = self.plan.running();
         if !self.plan.ended(outcome.is_ok(), now) {
@@ -258,13 +243,17 @@ impl X11KeyTap {
                 }
                 self.on("read the new keymap");
             }
-            Err(e) => {
-                let what = if job == Some(Job::Read) {
-                    "its keymap cannot be read"
-                } else {
-                    "it cannot set up its connection to the X server"
+            Err(failure) => {
+                let what = match (job, failure.lasting) {
+                    (_, true) => "the X server or the window refused it for good",
+                    (Some(Job::Read), false) => "its keymap cannot be read",
+                    _ => "it cannot set up its connection to the X server",
                 };
-                self.off(what, &e);
+                if failure.lasting {
+                    self.conn = None;
+                    self.plan.refuse();
+                }
+                self.off(what, &failure.error);
             }
         }
     }
