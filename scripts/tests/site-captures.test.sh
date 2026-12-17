@@ -75,6 +75,19 @@ stop_run_spares_other_processes() {
   return "$result"
 }
 
+cleanup_removes_tmp_even_if_stop_fails() {
+  local status=0
+  mkdir "$TMP/scratch" || return 1
+  # Use a fresh shell so the test runner's conditional doesn't disable errexit.
+  bash -eu -s "$TMP/scratch" <<SCRIPT || status=$?
+tmp=\$1
+run=\$tmp/scene
+stop_run() { return 17; }
+$(sed -n '/^cleanup() {/,/^trap cleanup EXIT/p' "$HERE/capture.sh")
+SCRIPT
+  [[ $status == 17 && ! -e $TMP/scratch ]]
+}
+
 the_scripts_name_no_home_path() {
   grep -rn '/home/' "$HERE"
   [[ $? == 1 ]]
@@ -82,7 +95,8 @@ the_scripts_name_no_home_path() {
 
 export LC_ALL=C
 for test in the_env_has_no_way_to_the_callers_session display_zero_is_refused \
-  shortcut_refuses_an_unverified_display focus_refuses_a_display_it_did_not_start outside_tmp_is_refused stop_run_spares_other_processes the_scripts_name_no_home_path; do
+  shortcut_refuses_an_unverified_display focus_refuses_a_display_it_did_not_start outside_tmp_is_refused stop_run_spares_other_processes \
+  cleanup_removes_tmp_even_if_stop_fails the_scripts_name_no_home_path; do
   if "$test"; then echo "PASS $test"; ((PASS+=1))
   else echo "FAIL $test"; ((FAIL+=1)); fi
 done

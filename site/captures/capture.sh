@@ -29,8 +29,10 @@ python3 -I -c 'import Xlib' || fail "Missing python3 Xlib"
 run=
 tmp=$(mktemp -d)
 cleanup() {
-  if [[ -n ${run:-} ]]; then stop_run "$run"; fi
-  rm -rf -- "$tmp"
+  local status=$?
+  if [[ -n ${run:-} ]]; then stop_run "$run" || status=$?; fi
+  rm -rf -- "$tmp" || status=$?
+  exit "$status"
 }
 trap cleanup EXIT
 trap 'exit 130' INT TERM HUP
