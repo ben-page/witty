@@ -76,6 +76,7 @@ apps/
   tray/        # witty-tray (the name is part of the server's contract, ADR-0021): the desktop services on the session bus, settings, the launcher, icons, exit codes
   keeper/      # witty-keeper (Linux): starts every server, holds each terminal's PTY master copy, reaps orphans, restarts a crashed server (ADR-0037); its table and role rules are a pure lib
 tools/         # dev binaries (benchmarks, latency probe, VT engine comparison); composition roots like apps/*, never shipped
+packaging/     # build image, download installer and README, notices config, licence texts vendored for crates that ship none
 tests/e2e/     # witty-e2e: end-to-end tests, the real server and witty-ui's connection over a socket, headless
 ```
 
