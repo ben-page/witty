@@ -6,7 +6,7 @@ pub(crate) use witty_core::host_is_remote;
 use witty_core::{Base, DetectedKind, RawLink, resolve_link};
 use witty_protocol::convert::link_target_view;
 use witty_protocol::{LinkView, MAX_LINK_RANGES, Pos, PosRange};
-use witty_term::{LineText, RawHit, TermState};
+use witty_term::{LineText, LinkOrigins, RawHit, TermState};
 
 /// What the router knows about a terminal when it hands a link query over.
 #[derive(Debug, Default)]
@@ -38,39 +38,22 @@ impl LinkContext {
 #[derive(Debug, PartialEq)]
 pub(crate) struct Found {
     hit: RawHit,
-    /// The folder (host, empty for none; path) current at the nearest shell mark at or above the link.
-    cwd: Option<(String, String)>,
-    elsewhere: bool,
+    origins: Option<LinkOrigins>,
 }
 
 /// The link at `at` in `state` (one read, reusing `scratch`), with the row flag and nearest mark
 /// folder only for a hit that needs them ([`needs_mark_folder`]).
 pub(super) fn find(state: &TermState, at: Pos, scratch: &mut LineText) -> Option<Found> {
     let mut hit = state.link_at(at, scratch).ok().flatten()?;
-    let (cwd, elsewhere) = if needs_mark_folder(&hit.raw) {
-        // The window reuses the target over every returned range. Bound the work
-        // before checking the other runs of the same OSC 8 id. A single wrapped
-        // path can also have a remote row between two local endpoints.
+    let origins = if needs_mark_folder(&hit.raw) {
+        // The window reuses a file target across every returned run. Check all the
+        // runs of this ID in one walk, including marks between and within them.
         cap_ranges(&mut hit.ranges, at);
-        let mut elsewhere = true;
-        hit.ranges.retain(|range| {
-            let remote = state.elsewhere_in(*range).unwrap_or(true);
-            if range.start <= at && at <= range.end {
-                elsewhere = remote;
-                true
-            } else {
-                !remote
-            }
-        });
-        (state.cwd_at(at).ok().flatten(), elsewhere)
+        Some(state.link_origins(at, &mut hit.ranges).ok()?)
     } else {
-        (None, false)
+        None
     };
-    Some(Found {
-        hit,
-        cwd,
-        elsewhere,
-    })
+    Some(Found { hit, origins })
 }
 
 /// `found` resolved against the folder current where it was printed, else the terminal's known folder. Paths are
@@ -79,18 +62,26 @@ pub(super) fn find(state: &TermState, at: Pos, scratch: &mut LineText) -> Option
 /// [`MAX_LINK_BYTES`](witty_protocol::MAX_LINK_BYTES) ([`link_target_view`]); ranges past [`MAX_LINK_RANGES`] are
 /// cut, keeping the one under `at`.
 pub(super) fn resolve(found: Found, at: Pos, context: &LinkContext) -> Option<LinkView> {
-    let Found {
-        hit,
-        cwd,
-        elsewhere,
-    } = found;
-    let (host, dir) = match &cwd {
-        Some((host, path)) => (host.as_str(), Some(path.as_str())),
-        None if needs_folder(&hit.raw) => ("", context.known_cwd.as_deref()),
-        None => ("", None),
-    };
+    let Found { mut hit, origins } = found;
+    let mut elsewhere = origins.is_some(); // Fail closed until a range contains the pointer.
+    let mut cwd = None;
+    if let Some(origins) = origins {
+        if needs_folder(&hit.raw) {
+            cwd = origins.cwd().map(|(_, path)| path);
+        }
+        let mut flags = origins.elsewhere(&context.local_host).into_iter();
+        hit.ranges.retain(|range| {
+            let remote = flags.next().unwrap_or(true);
+            if range.start <= at && at <= range.end {
+                elsewhere = remote;
+                true
+            } else {
+                !remote
+            }
+        });
+    }
+    let dir = cwd.as_deref().or(context.known_cwd.as_deref());
     let remote = elsewhere
-        || host_is_remote(host, &context.local_host)
         || context.remote_cwd
         || context
             .foreground

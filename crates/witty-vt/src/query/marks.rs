@@ -84,7 +84,7 @@ pub(crate) fn elsewhere_in(screens: &Screens, range: TextRange) -> Result<bool, 
 }
 
 /// The most rows [`cwd_at`] looks at, `at`'s own included: it runs under the terminal's lock.
-const CWD_REACH_ROWS: i64 = 10_000;
+pub(super) const CWD_REACH_ROWS: i64 = 10_000;
 
 /// The working folder (the raw OSC 7 payload) stored on the nearest marked row at or above `at` that has one.
 ///
@@ -94,9 +94,13 @@ const CWD_REACH_ROWS: i64 = 10_000;
 pub(crate) fn cwd_at(screens: &Screens, at: Position) -> Result<Option<Arc<[u8]>>, QueryError> {
     let at = active_point(screens, at)?;
     let lines = Lines::new(&screens.active().grid);
-    let first = lines.top().max(at.row.saturating_sub(CWD_REACH_ROWS - 1));
-    let marked = (first..=at.row)
-        .rev()
-        .find_map(|row| lines.row(row).filter(|row| !row.marks().is_empty()));
-    Ok(marked.and_then(|row| row.cwd().cloned()))
+    Ok(nearest_mark(lines, at.row).and_then(|(_, cwd)| cwd.cloned()))
+}
+
+pub(super) fn nearest_mark(lines: Lines<'_>, at: i64) -> Option<(i64, Option<&Arc<[u8]>>)> {
+    let first = lines.top().max(at.saturating_sub(CWD_REACH_ROWS - 1));
+    (first..=at).rev().find_map(|row| {
+        let line = lines.row(row)?;
+        (!line.marks().is_empty()).then(|| (row, line.cwd()))
+    })
 }

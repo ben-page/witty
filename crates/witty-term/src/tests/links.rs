@@ -251,3 +251,84 @@ fn a_handed_over_screen_keeps_what_was_printed_elsewhere() {
         assert_eq!(screen.elsewhere_at(pos(screen, 1, 1)), Ok(false));
     }
 }
+
+#[test]
+fn link_origins_refuse_missing_or_unordered_positions() {
+    use witty_protocol::PosRange;
+    let mut t = term();
+    feed(&mut t, "one\r\ntwo");
+    let a = pos(&t, 0, 1);
+    let b = pos(&t, 1, 1);
+    let one = PosRange::new(a, a);
+    let two = PosRange::new(b, b);
+    for mut runs in [vec![], vec![two], vec![two, one], vec![PosRange::new(b, a)]] {
+        assert!(t.link_origins(a, &mut runs).is_err(), "{runs:?}");
+    }
+    feed(&mut t, "\x1bc");
+    assert!(t.link_origins(a, &mut vec![one]).is_err());
+}
+
+#[test]
+fn a_file_run_clipped_by_the_viewport_cannot_borrow_a_local_target() {
+    let mut t = TermState::new(10, 3, 20);
+    let open = "\x1b]8;id=x;file:///etc/hosts\x07";
+    let close = "\x1b]8;;\x07";
+    feed(
+        &mut t,
+        &format!(
+            "\x1b]7;file://remote/tmp\x07\x1b]133;C\x07{open}abcdefghijk\x1b]7;file:///tmp\x07\x1b]133;C\x07lm{close}\r\n{open}local{close}\r\n"
+        ),
+    );
+    let at = pos(&t, 1, 0);
+    let mut ranges = t
+        .link_at(at, &mut LineText::default())
+        .unwrap()
+        .unwrap()
+        .ranges;
+    assert_eq!(ranges.len(), 2);
+    let origins = t.link_origins(at, &mut ranges).unwrap();
+    assert_eq!(origins.elsewhere(""), [true, false]);
+}
+
+#[test]
+fn file_runs_use_the_same_mark_reach_as_a_direct_lookup() {
+    let mut t = TermState::new(10, 3, 11_000);
+    let run = "\x1b]8;id=x;file:///tmp/file\x07x\x1b]8;;\x07";
+    feed(
+        &mut t,
+        &format!(
+            "\x1b]7;file://box/a\x07\x1b]133;C\x07{}{run} {run}\r\n{run}",
+            "\r\n".repeat(9_999)
+        ),
+    );
+    let at = pos(&t, 2, 0);
+    let mut ranges = t
+        .link_at(at, &mut LineText::default())
+        .unwrap()
+        .unwrap()
+        .ranges;
+    let origins = t.link_origins(at, &mut ranges).unwrap();
+    assert_eq!(origins.cwd(), t.cwd_at(at).unwrap());
+    assert_eq!(origins.elsewhere(""), [true, true, false]);
+    assert_eq!(
+        t.link_origins(at, &mut ranges).unwrap().elsewhere("BOX"),
+        [false; 3]
+    );
+}
+
+#[test]
+fn an_offscreen_file_query_keeps_just_the_pointer_run() {
+    let mut t = term();
+    let run = "\x1b]8;id=x;file:///tmp/file\x07x\x1b]8;;\x07";
+    feed(&mut t, run);
+    let at = pos(&t, 0, 0);
+    feed(&mut t, &format!("{}{run}", "\r\n".repeat(100)));
+    let mut ranges = t
+        .link_at(at, &mut LineText::default())
+        .unwrap()
+        .unwrap()
+        .ranges;
+    assert_eq!(ranges.len(), 2);
+    t.link_origins(at, &mut ranges).unwrap();
+    assert_eq!(ranges, [witty_protocol::PosRange::new(at, at)]);
+}

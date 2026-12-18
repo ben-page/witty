@@ -15,7 +15,7 @@ pub use spans::{SpanKind, SpanStep, WordWalk};
 pub use text::{TextProgress, TextShape};
 
 pub(crate) use line_text::line_text;
-pub(crate) use links::link_at;
+pub(crate) use links::{link_at, link_rows};
 pub(crate) use marks::{command_output, cwd_at, elsewhere_in, prompt};
 pub(crate) use search::search;
 pub(crate) use search::search_range;

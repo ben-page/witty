@@ -57,10 +57,12 @@ The forces:
   after a change of job, since the PTY may still hold the last writes. That can include the next local prompt.
   Each row printed on during those batches keeps the flag through scrolling, reflow and a server upgrade.
   Erasing the whole row clears the flag. Witty flags `ssh`'s own messages too because they share the same stream.
-  The query refuses plain-text paths and local or empty-host `file://` URLs if any row of the run under the pointer
-  is flagged, a remote program is in front, or the nearest mark or latest OSC 7 names another host. The window reuses a
-  hover target across all returned runs. Within the 64-run limit, omit other runs of the same file link
-  that touch a flagged row. Web URLs stay links. A `file://` URL naming another host is a link that does not open.
+  The query refuses plain-text paths and local or empty-host `file://` URLs if a remote program is in front, the
+  latest OSC 7 names another host, or any row of the run under the pointer is flagged or has a remote host at its
+  nearest mark. The window reuses a hover target across all returned runs. Check up to 64 runs in the same way. Search
+  backwards for the first mark once, then walk forwards through the runs and gaps.
+  Omit a sibling cut at the viewport edge. Once the pointer row leaves the viewport, check only its own run.
+  Web URLs stay links. A `file://` URL naming another host is a link that does not open.
   The reader can miss jobs that finish between checks, background jobs and programs hidden behind another
   group leader, including `ssh` inside `tmux`, under a script or later in a pipeline.
 - **File checks and opens run on the window's link worker, each on a thread of its own.** A hover's check is the job of
@@ -200,3 +202,11 @@ The forces:
   >   is a link that does not open.
 
   Once a remote job exited, its paths could open unrelated local files. Each row now records where its text came from.
+
+- 2026-12-18 (#714) extends the mark check to every row that can reuse a file target. Previously a remote mark
+  could disable a direct lookup while a nearby local run still highlighted the remote text. This updates the following rule.
+
+  > The query refuses plain-text paths and local or empty-host `file://` URLs if any row of the run under the pointer
+  > is flagged, a remote program is in front, or the nearest mark or latest OSC 7 names another host. The window reuses a
+  > hover target across all returned runs. Within the 64-run limit, omit other runs of the same file link
+  > that touch a flagged row.

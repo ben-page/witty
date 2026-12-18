@@ -7,6 +7,8 @@ mod span;
 
 pub use span::{SpanStep, WordWalk};
 
+use std::sync::Arc;
+
 use witty_core::{RawLink, detect_link};
 use witty_protocol::{Pos, PosRange, SearchFrom, SearchQuery};
 use witty_vt::{
@@ -110,6 +112,32 @@ pub struct RawHit {
     pub raw: RawLink,
 }
 
+/// A file link's row flags and shell folders. Decode the raw reports after releasing the lock.
+#[derive(Debug, PartialEq)]
+pub struct LinkOrigins {
+    pointer: Option<Arc<[u8]>>,
+    flagged: Vec<bool>,
+    folders: Vec<(usize, Arc<[u8]>)>,
+}
+
+impl LinkOrigins {
+    /// The pointer's own folder, as in [`TermState::cwd_at`].
+    #[must_use]
+    pub fn cwd(&self) -> Option<(String, String)> {
+        self.pointer.as_deref().and_then(cwd)
+    }
+
+    /// For each run, whether it touches a remote row or was cut at the viewport edge.
+    #[must_use]
+    pub fn elsewhere(mut self, local_host: &str) -> Vec<bool> {
+        for (i, url) in self.folders {
+            self.flagged[i] |=
+                cwd(&url).is_some_and(|(host, _)| witty_core::host_is_remote(&host, local_host));
+        }
+        self.flagged
+    }
+}
+
 impl TermState {
     /// The link at `at`: the OSC 8 link when the cell carries one, else the URL or path the detector finds in
     /// the logical line around `at` (at most 16 rows or 4 KiB). A detected token that touches an end where that
@@ -182,6 +210,52 @@ impl TermState {
         };
         row.and_then(|r| r.cells().get(usize::from(point.col)))
             .is_some_and(|c| c.kind() == CellKind::Wide)
+    }
+
+    /// The origins of a file link's capped ranges in text order. If the pointer's
+    /// row left the viewport, keep just its own run to avoid walking the gap to the viewport.
+    ///
+    /// # Errors
+    ///
+    /// [`QueryError`] for too many ranges, stale or unordered positions, or a missing pointer.
+    pub fn link_origins(
+        &self,
+        at: Pos,
+        ranges: &mut Vec<PosRange>,
+    ) -> Result<LinkOrigins, QueryError> {
+        if ranges.len() > witty_protocol::MAX_LINK_RANGES
+            || !ranges.iter().any(|r| r.start <= at && at <= r.end)
+        {
+            return Err(QueryError::Gone);
+        }
+        let point = self.term.locate(from_wire(at)).ok_or(QueryError::Gone)?;
+        let row = point.row + i64::from(self.viewport_offset());
+        if !(0..i64::from(self.term.size().rows())).contains(&row) {
+            ranges.retain(|r| r.start <= at && at <= r.end);
+        }
+        let runs = ranges.iter().map(|r| witty_vt::TextRange {
+            start: from_wire(r.start),
+            end: from_wire(r.end),
+        });
+        let mut flagged = vec![false; ranges.len()];
+        let mut folders = Vec::new();
+        let pointer = self
+            .term
+            .link_rows(from_wire(at), runs, |i, remote, folder| {
+                flagged[i] |= remote;
+                if let Some(url) = folder
+                    && !folders
+                        .last()
+                        .is_some_and(|(prev, last)| *prev == i && Arc::ptr_eq(last, url))
+                {
+                    folders.push((i, Arc::clone(url)));
+                }
+            })?;
+        Ok(LinkOrigins {
+            pointer,
+            flagged,
+            folders,
+        })
     }
 
     /// Whether the row holding `at` has text from another machine or a container.

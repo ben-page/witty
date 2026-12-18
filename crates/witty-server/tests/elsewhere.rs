@@ -218,3 +218,92 @@ fn a_path_with_a_remote_middle_row_does_not_link_at_either_end() {
         assert_eq!(target_at(&mut c, t, request, at), None);
     }
 }
+
+#[test]
+fn shared_file_links_check_the_shell_mark_for_each_run() {
+    let (server, spawner) = server();
+    let (mut c, t) = attach(&server);
+    // No reader flags. Only the prompt on the intervening line knows about the remote job.
+    let run = |text| format!("\x1b]8;id=x;file:///etc/hosts\x07{text}\x1b]8;;\x07\r\n");
+    let remote = "\x1b]7;file://elsewhere/home\x07\x1b]133;A\x07file://elsewhere/tmp/a\r\n";
+    let output = format!(
+        "{PROMPT}{}{remote}{}{PROMPT}{}",
+        run("first"),
+        run("other"),
+        run("again")
+    );
+    print(&mut c, &spawner, t, &output, "again");
+    let local = [wait_row(&mut c, t, "first"), wait_row(&mut c, t, "again")];
+    assert_eq!(target(&mut c, t, "other"), None);
+    assert_eq!(
+        target(&mut c, t, "file://elsewhere/tmp/a"),
+        Some(LinkTargetView::RefusedHost(WireText::cut("elsewhere")))
+    );
+    for (request, row) in [3, 4].into_iter().zip(local) {
+        let at = pos(&c, t, row, 1);
+        let hit = common::queries::link_at(&mut c, t, request, at).expect("local run");
+        assert_eq!(hit.target, file("/etc/hosts"));
+        assert_eq!(
+            hit.ranges,
+            local.map(|r| PosRange::new(pos(&c, t, r, 0), pos(&c, t, r, 4)))
+        );
+    }
+}
+
+#[test]
+fn a_wrapped_file_link_cannot_cross_a_remote_mark() {
+    let (server, spawner) = server();
+    let (mut c, t) = attach(&server);
+    let start = "\x1b]8;id=x;file:///etc/hosts\x07";
+    let end = "\x1b]8;;\x07\r\n";
+    let remote = "\x1b]7;file://elsewhere/tmp\x07\x1b]133;C\x07";
+    let local = "\x1b]7;file:///tmp\x07\x1b]133;C\x07";
+    // Print the first cell of each continuation before marking it, so the soft wrap has happened.
+    let output = format!(
+        "{PROMPT}{start}{}x{remote}{}y{local}end{end}{start}local{end}",
+        "a".repeat(80),
+        "b".repeat(79)
+    );
+    print(&mut c, &spawner, t, &output, "local");
+    let r = wait_row(&mut c, t, "local");
+    assert_eq!(wait_row(&mut c, t, "yend"), r - 1);
+    for (request, row) in [1, 2, 3].into_iter().zip(r - 3..r) {
+        let at = pos(&c, t, row, 1);
+        assert_eq!(target_at(&mut c, t, request, at), None);
+    }
+    let at = pos(&c, t, r, 1);
+    let hit = common::queries::link_at(&mut c, t, 4, at).expect("local run");
+    assert_eq!(
+        hit.ranges,
+        [PosRange::new(pos(&c, t, r, 0), pos(&c, t, r, 4))]
+    );
+}
+
+#[test]
+fn a_remote_middle_mark_disables_wrapped_plain_paths_but_not_web_urls() {
+    for start in ["file:///tmp/", "/tmp/", "src/", "https://e.test/"] {
+        let (server, spawner) = server();
+        let (mut c, t) = attach(&server);
+        let remote = "\x1b]7;file://elsewhere/tmp\x07\x1b]133;C\x07";
+        let local = "\x1b]7;file:///tmp\x07\x1b]133;C\x07";
+        let output = format!(
+            "{PROMPT}{start}{}x{remote}{}y{local}end\r\ndone\r\n",
+            "a".repeat(80 - start.len()),
+            "b".repeat(79)
+        );
+        print(&mut c, &spawner, t, &output, "done");
+        let r = wait_row(&mut c, t, "done");
+        for (request, row) in [1, 2, 3].into_iter().zip(r - 3..r) {
+            let at = pos(&c, t, row, 1);
+            let hit = common::queries::link_at(&mut c, t, request, at);
+            if start.starts_with("https:") {
+                assert!(matches!(
+                    hit.expect("web link").target,
+                    LinkTargetView::Url(_)
+                ));
+            } else {
+                assert!(hit.is_none(), "{start} at row {row}");
+            }
+        }
+    }
+}

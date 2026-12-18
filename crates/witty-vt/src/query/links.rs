@@ -1,7 +1,10 @@
 //! The OSC 8 link at a position and the ranges it covers.
 
+use std::sync::Arc;
+
 use super::lines::{Lines, head};
-use super::{QueryError, TextRange, active_point, to_position};
+use super::marks::{CWD_REACH_ROWS, nearest_mark};
+use super::{QueryError, TextRange, active_point, active_point_past, to_position};
 use crate::grid::{Cell, CellKind, LinkId, Point, Position, Styles};
 use crate::state::State;
 
@@ -76,6 +79,67 @@ pub(crate) fn link_at(state: &State, at: Position) -> Result<Option<LinkAt<'_>>,
     }))
 }
 
+/// Seed one walk at the first range, then take in changes even in gaps between runs.
+/// Ranges from `link_at` are inside the viewport except for the pointer run's two ends.
+pub(crate) fn link_rows(
+    state: &State,
+    at: Position,
+    ranges: impl Iterator<Item = TextRange>,
+    mut visit: impl FnMut(usize, bool, Option<&Arc<[u8]>>),
+) -> Result<Option<Arc<[u8]>>, QueryError> {
+    let screens = &state.screens;
+    let grid = &screens.active().grid;
+    let lines = Lines::new(grid);
+    let carrier = Carrier {
+        lines,
+        styles: &state.styles,
+    };
+    let point = |pos| {
+        let (cell, past) = active_point_past(screens, pos)?;
+        if past {
+            Err(QueryError::Stale)
+        } else {
+            Ok(cell)
+        }
+    };
+    let pointer = point(at)?;
+    let mut folder = None;
+    let mut previous: Option<Point> = None;
+    let mut mark = None;
+    let mut last = 0;
+    for (i, range) in ranges.enumerate() {
+        let (start, end) = (point(range.start)?, point(range.end)?);
+        if previous.is_none() {
+            mark = nearest_mark(lines, start.row);
+            last = start.row + lines.bottom() + 2 * MAX_RUN_ROWS;
+        }
+        if start > end || previous.is_some_and(|p| p >= start) || end.row > last {
+            return Err(QueryError::Stale);
+        }
+        let hovered = start <= pointer && pointer <= end;
+        // A sibling cut at a viewport edge can continue onto an unchecked remote row.
+        let clipped = !hovered && carrier.clipped(start, end);
+        let first = previous.map_or(start.row, |p| start.row.min(p.row + 1));
+        for row in first..=end.row {
+            let line = lines.row(row).ok_or(QueryError::Stale)?;
+            if !line.marks().is_empty() {
+                mark = Some((row, line.cwd()));
+            }
+            if row >= start.row {
+                let cwd = mark
+                    .filter(|(at, _)| row - at < CWD_REACH_ROWS)
+                    .and_then(|(_, cwd)| cwd);
+                if hovered && row == pointer.row {
+                    folder = Some(cwd.cloned());
+                }
+                visit(i, clipped || line.is_elsewhere(), cwd);
+            }
+        }
+        previous = Some(end);
+    }
+    folder.ok_or(QueryError::Stale)
+}
+
 /// Whether a cell belongs to a link's run.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Belongs {
@@ -116,6 +180,20 @@ impl Carrier<'_> {
         } else {
             Belongs::No
         }
+    }
+
+    /// Whether this run could continue past either end, including across a leading spacer.
+    fn clipped(&self, start: Point, end: Point) -> bool {
+        let Some(id) = self.cell(start).and_then(|c| self.link_of(c)) else {
+            return false;
+        };
+        [self.before(start), self.after(end)]
+            .into_iter()
+            .flatten()
+            .any(|p| {
+                self.cell(p)
+                    .is_some_and(|c| self.belongs(c, id) != Belongs::No)
+            })
     }
 
     /// The first and last cell of the run of `id` holding `at`, followed through soft wraps no further than

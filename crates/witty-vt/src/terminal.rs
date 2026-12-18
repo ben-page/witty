@@ -414,6 +414,23 @@ impl Terminal {
         query::elsewhere_in(&self.state.screens, range)
     }
 
+    /// Visits the physical rows of link ranges in text order, with their range index,
+    /// whether remote or clipped, and nearest marked folder. Returns the folder at `at`.
+    /// Like [`Self::cwd_at`] but needs only one look back across all runs.
+    ///
+    /// # Errors
+    ///
+    /// [`QueryError`] for stale or unordered positions, ranges that miss `at`,
+    /// or a span larger than the screen plus the run's two extensions.
+    pub fn link_rows(
+        &self,
+        at: Position,
+        ranges: impl Iterator<Item = TextRange>,
+        visit: impl FnMut(usize, bool, Option<&Arc<[u8]>>),
+    ) -> Result<Option<Arc<[u8]>>, QueryError> {
+        query::link_rows(&self.state, at, ranges, visit)
+    }
+
     /// The working folder, as the raw OSC 7 payload (for example `file://host/path`), that was current at the
     /// nearest shell mark at or above `at`; `None` when no mark is held within 10 000 rows up or that mark knew no
     /// folder (an older mark's folder is never used in its place).
