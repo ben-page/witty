@@ -215,7 +215,7 @@ mod workspaces;
 
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use egui::Event;
 use witty_config::{Action, Chord, Loaded};
@@ -253,8 +253,6 @@ use options::{not_launched, see_through};
 use render_changes::RenderChanges;
 use screenshot::ShotState;
 
-/// How long a notice stays up.
-const NOTICE_TIME: Duration = Duration::from_secs(6);
 /// The notice for a changed `[window] opacity`: a window opened opaque cannot turn
 /// transparent, so a value below 1.0 waits for a new window. A transparent window applies
 /// every change live and needs no notice.
@@ -421,7 +419,7 @@ pub struct ClientApp {
     /// Restored terminals whose held command this window already asked about: Cancel leaves the command held
     /// without asking again here.
     held_asked: std::collections::HashSet<TerminalId>,
-    /// The notice on the notice line, and when it came (see `notice`).
+    /// The notice on the notice line, and when it expires (see `notice`).
     notice: Option<(String, Instant)>,
     /// `notice` is what the window opened with: the server's first goes under it.
     notice_is_opening: bool,

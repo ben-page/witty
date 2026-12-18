@@ -5,13 +5,13 @@
 //! It draws from the `String` stored when the notice arrived and from the
 //! `&'static` hint, and allocates nothing per frame.
 
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use egui::{Align2, Frame, Id, Rect, Ui, pos2};
 
 use witty_protocol::CapError;
 
-use super::{ClientApp, NOTICE_TIME, not_launched};
+use super::{ClientApp, not_launched};
 use crate::settings_state::SettingsFileError;
 
 /// The notice line while resize mode is on.
@@ -31,16 +31,33 @@ pub(super) fn settings_errors(errors: &[SettingsFileError]) -> String {
     }
 }
 
+/// Allow six seconds for the first line and three per extra line, up to
+/// eighteen seconds. Count every 80 characters on a long line separately.
+fn notice_time(text: &str) -> Duration {
+    let lines = text
+        .lines()
+        .map(|line| line.chars().count().div_ceil(80).max(1))
+        .sum::<usize>()
+        .clamp(1, 5);
+    Duration::from_secs(6 + 3 * (lines as u64 - 1))
+}
+
+/// Both joining and drawing use the same deadline, computed once per notice.
+fn timed_notice(text: String) -> (String, Instant) {
+    let expires = Instant::now() + notice_time(&text);
+    (text, expires)
+}
+
 /// The notice a window opens with when the settings file had errors at
 /// start (`AppOptions::settings_errors`); `None` when it had none.
 pub(super) fn startup_notice(errors: &[SettingsFileError]) -> Option<(String, Instant)> {
-    (!errors.is_empty()).then(|| (settings_errors(errors), Instant::now()))
+    (!errors.is_empty()).then(|| timed_notice(settings_errors(errors)))
 }
 
 impl ClientApp {
     /// Shows `text` on the notice line, replacing the notice shown.
     pub(super) fn show_notice(&mut self, text: impl Into<String>) {
-        self.notice = Some((text.into(), Instant::now()));
+        self.notice = Some(timed_notice(text.into()));
         self.notice_is_opening = false;
     }
 
@@ -49,7 +66,7 @@ impl ClientApp {
     pub(super) fn show_server_notice(&mut self, text: String) {
         let opening = self
             .notice
-            .take_if(|(_, at)| self.notice_is_opening && at.elapsed() < NOTICE_TIME);
+            .take_if(|(_, expires)| self.notice_is_opening && Instant::now() < *expires);
         self.show_notice(match opening {
             Some((before, _)) => format!("{before}\n{text}"),
             None => text,
@@ -76,19 +93,18 @@ impl ClientApp {
     }
 
     /// Draws the resize hint (while resize mode is on) or the current notice
-    /// (until `NOTICE_TIME` passes, then drops it). Returns the overlay's rect
+    /// (until its deadline, then drops it). Returns the overlay's rect
     /// when one was drawn.
     pub(super) fn draw_notice(&mut self, ui: &Ui) -> Option<Rect> {
         let text: &str = if self.mode.resize().is_some() {
             RESIZE_HINT
-        } else if let Some((text, at)) = &self.notice {
-            let shown = at.elapsed();
-            if shown >= NOTICE_TIME {
+        } else if let Some((text, expires)) = &self.notice {
+            let remaining = expires.saturating_duration_since(Instant::now());
+            if remaining.is_zero() {
                 self.notice = None;
                 return None;
             }
-            self.ctx
-                .request_repaint_after(NOTICE_TIME.saturating_sub(shown));
+            self.ctx.request_repaint_after(remaining);
             text.as_str()
         } else {
             return None;
@@ -123,8 +139,6 @@ impl ClientApp {
 
 #[cfg(test)]
 mod tests {
-    use std::time::{Duration, Instant};
-
     use egui::Rect;
     use witty_protocol::{ServerMsg, SplitDir};
 
@@ -206,13 +220,72 @@ mod tests {
     }
 
     #[test]
+    fn each_line_counts_in_groups_of_eighty_characters() {
+        for (text, seconds) in [
+            (String::new(), 6),
+            ("界".repeat(80), 6),
+            ("界".repeat(81), 9),
+            ("x".repeat(160), 9),
+            ("x".repeat(161), 12),
+            (format!("{}\r\nnext", "x".repeat(80)), 9),
+            (format!("{}\nnext", "x".repeat(81)), 12),
+            ("one\n\nthree\nfour".to_owned(), 15),
+            ("x".repeat(321), 18),
+            ("line\n".repeat(100), 18),
+        ] {
+            assert_eq!(notice_time(&text), Duration::from_secs(seconds), "{text:?}");
+        }
+    }
+
+    /// Bring the deadline closer without sleeping.
+    fn advance(a: &mut ClientApp, seconds: u64) {
+        a.notice.as_mut().expect("a notice").1 -= Duration::from_secs(seconds);
+    }
+
+    fn drawn_after(a: &mut ClientApp, seconds: u64) -> bool {
+        advance(a, seconds);
+        let mut drawn = None;
+        a.pass_in(AREA, 1.0, Vec::new(), |app, ui| drawn = app.draw_notice(ui));
+        drawn.is_some()
+    }
+
+    #[test]
+    fn a_long_opening_notice_joins_only_while_its_own_time_lasts() {
+        for seconds in [6, 9] {
+            let mut a = app();
+            a.take_startup_errors(vec!["界".repeat(81).as_str().into()]);
+            let before = shown(&a).expect("opening notice").to_owned();
+            advance(&mut a, seconds);
+
+            a.deliver(ServerMsg::notice("first"));
+
+            if seconds == 6 {
+                assert_eq!(shown(&a), Some(format!("{before}\nfirst").as_str()));
+                assert!(drawn_after(&mut a, 9));
+            } else {
+                assert_eq!(shown(&a), Some("first"));
+            }
+        }
+    }
+
+    #[test]
+    fn long_notices_count_characters_and_stop_at_eighteen_seconds() {
+        let mut a = app();
+        a.show_notice("界".repeat(80));
+        assert!(!drawn_after(&mut a, 6));
+        a.show_notice("界".repeat(81));
+        assert!(drawn_after(&mut a, 6));
+        assert!(!drawn_after(&mut a, 3));
+        a.show_notice("界".repeat(800));
+        assert!(drawn_after(&mut a, 15));
+        assert!(!drawn_after(&mut a, 3));
+    }
+
+    #[test]
     fn notice_expires() {
         let mut a = app();
         a.show_notice("x");
-        set_age(&mut a, NOTICE_TIME);
-        let mut drawn = Some(Rect::NOTHING);
-        a.pass_in(AREA, 1.0, Vec::new(), |app, ui| drawn = app.draw_notice(ui));
-        assert_eq!(drawn, None);
+        assert!(!drawn_after(&mut a, 6));
         assert!(a.notice.is_none());
     }
 
@@ -229,24 +302,24 @@ mod tests {
         a.notice.as_ref().map(|(text, _)| text.as_str())
     }
 
-    /// The notice shown came `ago`.
-    fn set_age(a: &mut ClientApp, ago: Duration) {
-        a.notice.as_mut().expect("a notice").1 =
-            Instant::now().checked_sub(ago).expect("an old instant");
-    }
-
     #[test]
     fn the_servers_first_notice_goes_under_the_one_the_window_opened_with() {
         let mut a = opened_with_an_error();
-        set_age(&mut a, NOTICE_TIME / 2);
+        advance(&mut a, 3);
+        let before = Instant::now();
 
         a.deliver(ServerMsg::notice("first"));
         assert_eq!(shown(&a), Some(format!("{OPENING}\nfirst").as_str()));
-        let shown_for = a.notice.as_ref().expect("a notice").1.elapsed();
-        assert!(shown_for < NOTICE_TIME / 2, "both get the full time");
+        let expires = a.notice.as_ref().expect("a notice").1;
+        assert!(
+            expires >= before + Duration::from_secs(9),
+            "both get the full time"
+        );
+        assert!(drawn_after(&mut a, 6));
 
         a.deliver(ServerMsg::notice("second"));
         assert_eq!(shown(&a), Some("second"), "the second replaces both");
+        assert!(!drawn_after(&mut a, 6));
     }
 
     #[test]
@@ -266,12 +339,15 @@ mod tests {
 
         let expected = format!("{OPENING}\n{}\nfirst", not_launched(&e));
         assert_eq!(shown(&a), Some(expected.as_str()));
+        assert!(drawn_after(&mut a, 9));
+        a.deliver(ServerMsg::notice("later"));
+        assert_eq!(shown(&a), Some("later"));
     }
 
     #[test]
     fn an_opening_notice_whose_time_has_passed_is_not_brought_back() {
         let mut a = opened_with_an_error();
-        set_age(&mut a, NOTICE_TIME);
+        advance(&mut a, 6);
 
         a.deliver(ServerMsg::notice("first"));
 
