@@ -1,6 +1,6 @@
 # 0015. Stopping an incompatible server by pid from the socket's peer credentials
 
-- Status: Accepted; amended by 0029: the server welcomes a newer client at its own version, and the older-server banner offers "Restart Now…" (this ADR's confirmation and stop) or "Later"; amended by 0034: `SIGTERM` still ends every terminal, but keeps the saved workspace layouts for the next server to restore and records no Recently closed sessions; amended by 0037: on Linux the older-server banner offers "Upgrade…", which hands the terminals to the new server, and this stop is its last fallback
+- Status: Accepted; amended by 0029: the server welcomes a newer client at its own version, and the older-server banner offers "Restart Now…" (this ADR's confirmation and stop) or "Later"; amended by 0034: `SIGTERM` still ends every terminal, but keeps the saved workspace layouts for the next server to restore and records no Recently closed sessions; amended by 0037: on Linux the older-server banner offers "Upgrade…", which hands the terminals to the new server, and this stop is its last fallback; revised 2026-12-11 (#140)
 - Date: 2026-12-06
 - Deciders: owner, Claude session
 
@@ -32,3 +32,10 @@ The owner approved D5 (plan `docs/superpowers/plans/2026-12-06-v1-fixes-and-hard
 - **Servers already installed (`PROTO_VERSION` 2) die on `SIGTERM`'s default action.** Their sessions are not recorded in Recently closed; the confirmation says every terminal ends.
 - **A small window remains between the connect and the pidfd open.** If the server exits in that window and its pid is reused by another process named `witty-server`, that process could be stopped. Linux 6.5's `SO_PEERPIDFD` would close the window; it is not used, to keep older kernels working.
 - **Linux only.** pidfds need Linux 5.3 (`pidfd_open`). Other transports, and a connection whose server could not be pinned, report `StopError::Unsupported`. Windows and macOS need their own way to stop a server.
+
+## Revisions
+
+- 2026-12-11 (#140). In Decision, the connection kept the pinned process when the transport
+  split into independently owned halves. The previous wording under "Pin the process at connect" was
+
+  > `SocketTransport::new` takes the peer's pid (`jetty_platform::peer_pid`, from `SO_PEERCRED`) and opens a pidfd on it right after the connect. The pidfd lives as long as the transport, past the socket's end.

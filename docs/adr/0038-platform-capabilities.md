@@ -1,6 +1,6 @@
 # 0038. Platform capabilities are cfg-selected modules, and the gate checks Windows and macOS builds
 
-- Status: Accepted (2026-12-11); revised 2026-12-13 (#448); revised 2026-12-13 (#477); revised 2026-12-13 (#475); revised 2026-12-14 (#525); revised 2026-12-15 (#611); revised 2026-12-15 (#656); revised 2026-12-16 (#651); revised 2026-12-16 (#173); revised 2026-12-16 (#361, #363)
+- Status: Accepted (2026-12-11); revised 2026-12-13 (#448); revised 2026-12-13 (#477); revised 2026-12-13 (#475); revised 2026-12-14 (#525); revised 2026-12-15 (#611); revised 2026-12-15 (#656); revised 2026-12-15 (#283); revised 2026-12-16 (#651); revised 2026-12-16 (#173); revised 2026-12-16 (#361, #363)
 - Date: 2026-12-11
 - Deciders: owner, Claude session
 - Related: ADR-0021
@@ -212,6 +212,12 @@ library crates that depend on `witty-config` stop compiling for Windows through 
   Why: the windows' file checks need the prober that the context host uses, and `witty-ui` cannot depend on
   `witty-context`. The module needs no port: it makes no OS call, and the Windows and macOS clippy lines already build
   it.
+- 2026-12-15 (#283). Decision changed the files list in "What a port must supply". Its old ending was
+
+  > `open_read_nonblocking`, `open_regular`, `utf8_entry_names`.
+
+  The host can find a transcript in child folders without exposing directory listings to
+  monitors. The list also gained `owned_by_us` for file ownership checks.
 - 2026-12-16 (#651): in Decision, "What a port must supply", the `/proc` names gain `shares_mounts` and what a port
   without it loses. Replaced:
 

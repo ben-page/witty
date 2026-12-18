@@ -1,6 +1,6 @@
 # 0019. Agent adapters, status and consent
 
-- Status: Accepted (2026-12-07); superseded in part by 0042 (live config); revised 2026-12-13 (#490); revised 2026-12-14 (#283); revised 2026-12-15 (#107); revised 2026-12-16 (#173)
+- Status: Accepted (2026-12-07); superseded in part by 0042 (live config); revised 2026-12-10 (#209, #211); revised 2026-12-13 (#490); revised 2026-12-14 (#283); revised 2026-12-15 (#107); revised 2026-12-16 (#173)
 - Date: 2026-12-07
 - Deciders: owner, Claude session
 
@@ -74,6 +74,22 @@ Spec §7.4 wants a per-terminal status (working, needs you, done, failed, gone q
 
 ## Revisions
 
+- 2026-12-10 (#209). In Decision, the hook command and JSON line gained the adapter's ID so
+  the right adapter could reduce the payload. Bare hook commands kept working for Claude Code.
+  The previous transport rule and global command were
+
+  > - **The hook transport (D3).** The hook command is `<jetty-server> hook`: it reduces the payload and sends one JSON line to `$XDG_RUNTIME_DIR/jetty/hooks.sock` (peer uid checked), registered `async` so Claude never waits.
+  >   - The global form is the D12 guard, `sh -c '[ -n "$JETTY_HOOK_SOCKET" ] && [ -x "<abs path>" ] && exec "<abs path>" hook; exit 0' 'jetty-server hook'`, so a `claude` outside Jetty, or after Jetty is uninstalled, is unaffected. The trailing string is sh's `$0`, a marker that identifies Jetty's entries.
+- 2026-12-10 (#211). In Decision, "Security rules the host enforces" confined reads and watches
+  to each adapter's declared roots so a monitor could not inspect arbitrary paths. The port
+  no longer offered a resume command. Its previous resume rule read
+
+  > The resume command is `--resume=<id>`, never a separate argv (R12).
+
+  In Consequences, a shim needs the optional integration trait only for global integration and
+  gets file access only inside those roots. The previous wording was
+
+  > - A WASM shim implements the two traits; the host grants file capabilities.
 - 2026-12-13 (#490). Decision, "Security rules the host enforces", replaced: "Resuming a session is not built; when it
   is, the id goes as `--resume=<id>`, never a separate argv (R12)." Why: ADR-0034 built the resume
   (`AgentAdapter::resume_command`), as this rule asked.

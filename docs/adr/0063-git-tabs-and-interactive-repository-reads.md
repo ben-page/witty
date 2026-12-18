@@ -1,6 +1,6 @@
 # 0063. Git tabs and interactive repository reads
 
-- Status: Accepted
+- Status: Accepted; revised 2026-12-18 (#605)
 - Date: 2026-12-18
 - Deciders: Codex session, following the workspace Git plan
 
@@ -137,3 +137,12 @@ The first checkpoint is local and read-only. Snapshot rows and patch bodies have
 A reader sees a sample of a changing repository. A write must revalidate its base independently.
 Future operations that change shared refs need coordination by common directory, durable outcomes
 and explicit handling of interruption and prompts. The read worker pool grants no write authority.
+
+## Revisions
+
+- 2026-12-18 (recorded for #605). In Decision, "A workspace owns one ordered list" and
+  "Approval applies to one attached view" gained the wire version 37 rules. Switching worktrees
+  keeps the tab and discards the old rows to keep each checkout's approvals separate.
+  Wire version 38 added history reads to the first section and added "A history page belongs to
+  the snapshot that supplied its tips" so a moving branch cannot silently retarget a review.
+  Neither addition replaced text.

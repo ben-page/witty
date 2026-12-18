@@ -1,6 +1,6 @@
 # 0012. Screen updates: feedback-tuned push
 
-- Status: Accepted; wire evolution from 1.0 amended by 0029
+- Status: Accepted; wire evolution from 1.0 amended by 0029; revised 2026-12-10 (#203, #240)
 - Date: 2026-12-05
 - Deciders: owner, Claude session
 
@@ -41,3 +41,16 @@ Standards §8 left the update message shape and pacing open until the server-cor
 - `seq` identifies a push batch, not a terminal update. Clients ack each distinct `seq` once (duplicates are harmless).
 - A delta protocol for workspace views, if ever needed, means a protocol version bump (`PROTO_VERSION`), like every other wire change.
 - Standards §8 "wire message shape" is settled for v1; postcard framing stays (ADR-0009).
+
+## Revisions
+
+- 2026-12-10 (#203, #240). In Decision, protocol 24 removed the unused `SelectText` request.
+  Absolute positions keep a selection valid while the viewport scrolls. The field `display_offset`
+  became `viewport_offset` in `TermUpdate` and the viewport rule. The previous wording was
+
+  > `TermUpdate { term, seq, cols, rows, changed, full, cursor, modes, display_offset, history }`
+
+  > - The scrollback viewport is server-side: the client sends `Scroll` / `ScrollToBottom`, and updates carry the viewport rows plus `display_offset`/`history`. Selection requests (`SelectText`) name live-relative lines (0 = top of the live screen, negative = history), resolved against the server's own scroll position.
+
+  The wire evolution rule gained ADR-0029's exception for removals before 1.0. No text was
+  replaced in that rule.

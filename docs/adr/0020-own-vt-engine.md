@@ -1,6 +1,6 @@
 # 0020. Witty's own VT engine
 
-- Status: Accepted (2026-12-07); decision 6 (where the comparison engines live) amended by 0059
+- Status: Accepted (2026-12-07); decision 6 (where the comparison engines live) amended by 0059; revised 2026-12-18 (#605)
 - Date: 2026-12-07
 - Deciders: owner, Claude session
 - Supersedes: [0018](0018-rio-vt-for-emulation.md)
@@ -14,7 +14,7 @@ Running on it showed the cost of depending on another project's engine:
   filtering, absolute line numbers rebuilt from an eviction count (with the gap in #41), damage and
   synchronized-update patches, mouse encoding, text extraction, and cell translation for the wire.
 - Reading rio-vt, alacritty_terminal and xterm side by side for the
-  [inventory](../superpowers/specs/2026-12-07-vt-engine-inventory.md) found bugs both engines share (ED 1, LNM,
+  [inventory](https://github.com/ben-page/witty/blob/68540ac8690bc837a712df361e7d7bfb143b3a2b/docs/superpowers/specs/2026-12-07-vt-engine-inventory.md) found bugs both engines share (ED 1, LNM,
   SGR 21, RIS and the palette), so neither engine can define correct behavior.
 
 Witty has not had a v1 release, and v1 to v3 need more from the engine: typed shell-integration and status events,
@@ -23,7 +23,7 @@ stable line numbers, search, hyperlinks, images.
 ## Decision
 1. **Witty writes its own engine, `witty-vt`,** in `crates/witty-vt`, from scratch. It depends on no Witty crate;
    `witty-term` adapts it. Design:
-   [`2026-12-07-witty-vt-engine-design.md`](../superpowers/specs/2026-12-07-witty-vt-engine-design.md).
+   [`2026-12-07-witty-vt-engine-design.md`](https://github.com/ben-page/witty/blob/68540ac8690bc837a712df361e7d7bfb143b3a2b/docs/superpowers/specs/2026-12-07-jetty-vt-engine-design.md).
 2. **The engine owns everything defined by the terminal's state or protocol;** the host owns policy and presentation,
    passing policy in as parameters. So the engine also encodes input (keys, paste, focus, mouse), searches scrollback
    (with `regex-automata`), finds selection spans, stores shell marks with their rows, and gives positions that
@@ -55,3 +55,10 @@ stable line numbers, search, hyperlinks, images.
 - **What we now must do:** build `witty-vt` and the corpus (plans under `docs/superpowers/plans/`); the standards'
   workspace layout (§1.2) names `witty-vt` and `witty-term`'s new role at the switch; close or re-scope the issues
   the design doc lists.
+
+## Revisions
+
+- 2026-12-18 (#605). Context linked the inventory at
+  `../superpowers/specs/2026-12-07-vt-engine-inventory.md` and Decision linked the design at
+  `../superpowers/specs/2026-12-07-witty-vt-engine-design.md`.
+  Both links now point to the files at acceptance because the specifications have since retired.

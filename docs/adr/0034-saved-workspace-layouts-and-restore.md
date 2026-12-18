@@ -1,6 +1,6 @@
 # 0034. Saved workspace layouts, restored detached with fresh shells
 
-- Status: Accepted (2026-12-10); amended by 0037 (running programs survive the server on Linux); superseded in part by 0055 (layout version 4, kept ids and which workspaces a window showed); revised 2026-12-14 (#444); revised 2026-12-15 (#647, #658). Revised 2026-12-17 (#678)
+- Status: Accepted (2026-12-10); amended by 0037 (running programs survive the server on Linux); superseded in part by 0055 (layout version 4, kept ids and which workspaces a window showed); revised 2026-12-13 (#516); revised 2026-12-14 (#444); revised 2026-12-15 (#647, #658). Revised 2026-12-17 (#678)
 - Date: 2026-12-10
 - Deciders: owner, Claude session
 
@@ -153,6 +153,11 @@ gone (Zellij holds commands behind "Press ENTER to run"; tmux-resurrect runs onl
 - Every `ServerConfig` names a `LayoutStore`; tests and tools that need none use `NoLayouts`.
 
 ## Revisions
+- 2026-12-13 (#516). Decision, "What is saved", added whether a window showed the workspace
+  so an upgrade could reopen the visible workspaces and leave the rest detached. The list
+  previously ended with
+
+  > focused terminal and custom title, and its scratch terminal.
 - 2026-12-15 (#658). Decision, "The format", replaced: "An unreadable file" and "and nothing is restored; a file from
   a newer version restores nothing, is warned about once, and is never overwritten." Added after it the items "After a
   downgrade" and "A layout file that cannot be read at start", and to Alternatives considered the items on restoring

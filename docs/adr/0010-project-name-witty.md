@@ -1,6 +1,6 @@
 # 0010. Project name: Witty
 
-- Status: Accepted; revised 2026-12-16
+- Status: Accepted; revised 2026-12-09 (#605); revised 2026-12-16
 - Date: 2026-12-05
 - Deciders: owner
 
@@ -30,6 +30,10 @@ Vigil, Ostra, Quince, Orchard, Pult and others (see the conversation of 2026-12-
 
 ## Revisions
 
+- 2026-12-09 (recorded for #605). Decision replaced the title rule so Plasma's taskbar previews
+  could distinguish windows by workspace. The previous rule read
+
+  > - window title and UI text "Jetty".
 - 2026-12-16 (`docs/superpowers/specs/2026-12-15-preview-1-design.md` §4): the product is renamed from Jetty to Witty. Replaced the title line:
   > # 0010. Project name: Jetty
 

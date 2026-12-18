@@ -1,6 +1,6 @@
 # 0006. Domain vocabulary: window, workspace, tab, terminal, session, context
 
-- Status: Accepted
+- Status: Accepted; revised 2026-12-09 (#605)
 - Date: 2026-12-05
 - Deciders: owner, Claude session
 
@@ -23,3 +23,9 @@ A separate rule-based "group" concept beside workspaces: rejected by the owner a
 ## Consequences
 Type names in `core` mirror this table exactly. UI strings use these words.
 - In the UI, **pane** names one region of a tab's split (the Pane menu, Promote Pane to Tab); **panel** names only the activity panel (menus and dialogs design, 2026-12-08).
+
+## Revisions
+
+- 2026-12-09 (recorded for #605). Consequences added the distinction between a pane and a panel.
+  The Pane menu acts on a split region, while the activity panel shows what an agent is doing.
+  No text was replaced.

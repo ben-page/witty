@@ -1,6 +1,6 @@
 # 0016. Shell integration injected without dotfile edits; client-resolved profiles
 
-- Status: Accepted; superseded in part by 0042 (live config)
+- Status: Accepted; superseded in part by 0042 (live config); revised 2026-12-07 (#47, #49)
 - Date: 2026-12-06
 - Deciders: owner, Claude session
 
@@ -39,3 +39,13 @@ Spec §7.3 (profiles), §7.8 (shell integration), §5.1 and §9 (a session is a 
 - **A reopened session starts the default shell.** It doesn't resume its profile or agent (a later plan; for the profile, see ADR 0019, which replaces this).
 - **The built-in `Claude Code here` icon is `*`.** egui's default fonts lack `✳`, so it drew as a box.
 - **The server must keep reading marks only from armed terminals,** and every new path that starts a shell must go through `prepare_shell` so it gets a nonce.
+
+## Revisions
+
+- 2026-12-07 (#47, #49). In Consequences, a reopened session gained its saved profile so the
+  user could restart it without choosing the profile again (ADR-0019). The previous rule read
+
+  > - **A reopened session starts the default shell.** It doesn't resume its profile or agent (a later plan).
+
+  The known limits also recorded the fix for Bash reporting a command at every prompt
+  under `extdebug` or `set -T`. That note replaced no text.

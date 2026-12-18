@@ -1,6 +1,6 @@
 # 0024. Licences of bundled assets such as fonts
 
-- Status: Accepted; revised 2026-12-17 (#77)
+- Status: Accepted; revised 2026-12-10 (#223); revised 2026-12-17 (#77)
 - Date: 2026-12-08
 - Deciders: owner, Claude session
 
@@ -33,3 +33,6 @@ This adds a case ADR-0008 does not cover. It does not supersede it.
 > - Nothing checks this mechanically; review does.
 
 The download now carries generated notices, so the test checks the font list used to build them.
+- 2026-12-10 (#223). Decision added Liberation Mono Regular and its licence to the asset list
+  so rendering tests could run independently of the machine's fonts. The font is for tests
+  only. No text was replaced.
