@@ -1,185 +1,352 @@
-//! One virtualized unified diff for working files and commits. Index once per response.
-//! Commit metadata, mode changes, binary markers and symlinks stay readable as plain text.
+//! One preview for all Git comparisons. On the worker, `index` reads hunk ranges,
+//! `align` pairs edits and `syntax` marks source tokens. The window keeps one `Viewer`
+//! per tab. It drives `find`, `selection`, `layout` and `render` using those indexes. The `tests`
+//! cover indexing, `window` checks painted content and `controls` exercises input.
 
-use crate::chrome::ChromeColors;
-use egui::{Color32, RichText, ScrollArea, Ui};
+use std::ops::Range;
 
-const MAX_ROWS: usize = 50_000;
-const MAX_LINE: usize = 4096;
+use crate::chrome::{self, ChromeColors, segmented::segmented};
+use egui::{Button, Ui};
+use witty_core::git::DiffOptions;
 
+mod align;
+mod find;
+mod index;
+mod layout;
+mod render;
+mod selection;
+mod syntax;
+
+#[cfg(test)]
+mod controls;
+#[cfg(test)]
+mod tests;
+#[cfg(test)]
+mod window;
+
+use find::Find;
+
+const MAX_ROWS: usize = 100_000;
+
+/// A preview's received text, presentation copy and shared indexes for both layouts.
+#[derive(Default)]
 pub(super) struct Patch {
+    original: String,
     text: String,
     rows: Vec<Line>,
-    cut: bool,
+    split: Vec<Pair>,
+    before: Vec<usize>,
+    after: Vec<usize>,
+    hunks: Vec<usize>,
+    changes: Vec<Range<usize>>,
+    tokens: Vec<syntax::Token>,
+    columns: Vec<(usize, usize)>,
+    width: usize,
+    digits: usize,
+    truncated: bool,
+    capped: bool,
+    combined: bool,
+    digest: u64,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 enum Kind {
+    #[default]
     Text,
     Header,
     Hunk,
     Added,
     Removed,
+    Note,
+    Combined,
 }
 
+#[derive(Default)]
 struct Line {
-    span: std::ops::Range<usize>,
+    raw: Range<usize>,
+    span: Range<usize>,
     kind: Kind,
-    left: Option<u64>,
-    right: Option<u64>,
+    left: Option<u32>,
+    right: Option<u32>,
+    target: Option<u32>,
+    prefix: usize,
+    split: usize,
 }
 
-fn hunk(s: &str) -> Option<(u64, u64)> {
-    let rest = s.strip_prefix("@@ -")?;
-    let (from, rest) = rest.split_once(" +")?;
-    let (to, _) = rest.split_once(" @@")?;
-    let number = |part: &str| part.split(',').next()?.parse::<u64>().ok();
-    Some((number(from)?, number(to)?))
-}
-
-fn indexes(text: &str) -> (Vec<Line>, bool) {
-    let mut at = 0;
-    let mut rows = Vec::new();
-    let mut numbers = None;
-    let mut cut = false;
-    for raw in text.split_inclusive('\n') {
-        if rows.len() == MAX_ROWS {
-            cut = true;
-            break;
-        }
-        let s = raw.trim_end_matches(['\n', '\r']);
-        cut |= s.len() > MAX_LINE;
-        let mut left = None;
-        let mut right = None;
-        let kind = if s.starts_with("diff --") || s.starts_with("commit ") {
-            numbers = None;
-            Kind::Header
-        } else if s.starts_with("@@") {
-            numbers = hunk(s);
-            Kind::Hunk
-        } else if let Some((old, new)) = &mut numbers {
-            let first = s.as_bytes().first();
-            if matches!(first, Some(b'-' | b' ')) {
-                left = Some(*old);
-                *old = old.saturating_add(1);
-            }
-            if matches!(first, Some(b'+' | b' ')) {
-                right = Some(*new);
-                *new = new.saturating_add(1);
-            }
-            match first {
-                Some(b'+') => Kind::Added,
-                Some(b'-') => Kind::Removed,
-                _ => Kind::Text,
-            }
-        } else {
-            Kind::Text
-        };
-        rows.push(Line {
-            span: at..at + s.floor_char_boundary(MAX_LINE.min(s.len())),
-            kind,
-            left,
-            right,
-        });
-        at += raw.len();
+impl Line {
+    fn body(&self) -> Range<usize> {
+        self.span.start + self.prefix..self.span.end
     }
-    (rows, cut)
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Pair {
+    Wide(usize),
+    Sides(Option<usize>, Option<usize>),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum Side {
+    Wide,
+    Old,
+    New,
+}
+
+#[derive(Clone, Copy)]
+struct Selection {
+    side: Side,
+    anchor: usize,
+    row: usize,
+    target: Option<u32>,
 }
 
 impl Patch {
-    pub fn new(text: String, truncated: bool) -> Self {
-        let (rows, cut) = indexes(&text);
-        Self {
-            text,
-            rows,
-            cut: cut || truncated,
-        }
+    /// Copy the received preview verbatim, including original line endings.
+    pub(super) fn copy(&self, ui: &Ui) {
+        ui.ctx().copy_text(self.original.clone());
     }
 
-    fn line(&self, row: &Line, c: &ChromeColors) -> (String, Color32) {
-        let color = match row.kind {
-            Kind::Added => c.status_text.done,
-            Kind::Removed => c.error_text,
-            Kind::Hunk => c.link_text,
-            Kind::Header => c.strong,
-            Kind::Text => c.text,
-        };
-        let text = self.text[row.span.clone()].replace('\t', "    ");
-        let number = |n: Option<u64>| n.map_or_else(String::new, |v| v.to_string());
-        let text = if row.left.is_some() || row.right.is_some() {
-            format!("{:>5} {:>5}   {text}", number(row.left), number(row.right))
-        } else if row.kind == Kind::Hunk {
-            format!("              {text}")
+    fn visible(&self, row: usize, split: bool) -> Pair {
+        if split {
+            self.split[row]
         } else {
-            text
-        };
-        (text, color)
+            Pair::Wide(row)
+        }
     }
 
-    pub fn draw(&self, ui: &mut Ui, id: impl std::hash::Hash + std::fmt::Debug, c: &ChromeColors) {
-        if self.cut {
-            ui.colored_label(
-                c.warn_text,
-                "Limited preview. Some lines or content were cut.",
-            );
+    fn side(&self, i: usize, split: bool) -> Side {
+        if split && let Pair::Sides(_, right) = self.split[self.rows[i].split] {
+            if right == Some(i) {
+                Side::New
+            } else {
+                Side::Old
+            }
+        } else {
+            Side::Wide
         }
-        if self.rows.is_empty() {
-            ui.label("No differences to display.");
-            return;
-        }
-        let height = ui.text_style_height(&egui::TextStyle::Monospace).max(17.0);
-        ui.spacing_mut().item_spacing.y = 0.0;
-        ScrollArea::both()
-            .id_salt(id)
-            .auto_shrink([false, false])
-            .show_rows(ui, height, self.rows.len(), |ui, range| {
-                for row in &self.rows[range] {
-                    let (text, ink) = self.line(row, c);
-                    let fill = match row.kind {
-                        Kind::Added | Kind::Removed => ink.gamma_multiply(0.09),
-                        Kind::Hunk | Kind::Header => c.card_header,
-                        Kind::Text => Color32::TRANSPARENT,
-                    };
-                    if fill != Color32::TRANSPARENT {
-                        let mut strip = ui.clip_rect();
-                        strip.set_top(ui.next_widget_position().y);
-                        strip.set_height(height);
-                        ui.painter().rect_filled(strip, 0.0, fill);
-                    }
-                    let label = egui::Label::new(RichText::new(text).monospace().color(ink))
-                        .extend()
-                        .selectable(true);
-                    // A zero-width centred cell lets a long line push the next
-                    // row's origin to the left. Keep every row on the same left edge.
-                    ui.allocate_ui_with_layout(
-                        egui::vec2(ui.available_width(), height),
-                        egui::Layout::left_to_right(egui::Align::Center),
-                        |ui| ui.add(label),
-                    );
-                }
-            });
-    }
-
-    pub fn copy(&self, ui: &Ui) {
-        ui.ctx().copy_text(self.text.clone());
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
+enum Reveal {
+    Center(usize),
+    Top(usize),
+}
 
-    #[test]
-    fn only_hunks_have_line_numbers_and_removed_lines_do_not_advance_new_numbers() {
-        let p = Patch::new(
-            "diff --git a/x b/x\n--- a/x\n+++ b/x\n@@ -6,2 +5,2 @@ f\n a\n---removed\n+++added\n"
-                .into(),
-            false,
-        );
-        assert_eq!(p.rows[1].kind, Kind::Text);
-        assert_eq!((p.rows[4].left, p.rows[4].right), (Some(6), Some(5)));
-        assert_eq!((p.rows[5].left, p.rows[5].right), (Some(7), None));
-        assert_eq!((p.rows[6].left, p.rows[6].right), (None, Some(6)));
-        assert_eq!(p.rows[6].kind, Kind::Added);
+/// Diff presentation, selection and server read preferences for one Git tab.
+#[derive(Default)]
+pub(super) struct Viewer {
+    options: DiffOptions,
+    split: bool,
+    whitespace: bool,
+    find: Find,
+    selected: Option<Selection>,
+    top: usize,
+    reveal: Option<Reveal>,
+    cache: render::Cache,
+    digest: Option<u64>,
+}
+
+impl Viewer {
+    /// Options for the next server read.
+    pub(super) fn options(&self) -> DiffOptions {
+        self.options
+    }
+
+    /// Selected result line, or a nearby surviving line for a deletion.
+    pub(super) fn line(&self) -> Option<u32> {
+        self.selected.and_then(|s| s.target)
+    }
+
+    /// An explicit byte budget increase applies only to the current selection.
+    pub(super) fn reset_target(&mut self) {
+        self.options.expanded = false;
+        self.selected = None;
+        self.top = 0;
+        self.reveal = None;
+        self.find = Find::default();
+        self.digest = None;
+        self.cache = render::Cache::default();
+    }
+
+    fn select(&mut self, p: &Patch, i: usize, side: Side, extend: bool) {
+        let anchor = self
+            .selected
+            .filter(|s| extend && s.side == side)
+            .map_or(i, |s| s.anchor);
+        self.selected = Some(Selection {
+            side,
+            anchor,
+            row: i,
+            target: p.rows[i].target,
+        });
+    }
+
+    fn show_byte(&mut self, p: &Patch, at: usize) {
+        let i = p.rows.partition_point(|row| row.span.end < at);
+        if i < p.rows.len() {
+            self.select(p, i, p.side(i, self.split), false);
+            self.reveal = Some(Reveal::Center(at));
+        }
+    }
+
+    fn jump(&mut self, ui: &mut Ui, p: &Patch, menu: bool) {
+        let n = p.hunks.len();
+        if n == 0 {
+            return;
+        }
+        for (prev, label) in [(true, "Prev hunk"), (false, "Next hunk")] {
+            if ui.button(label).clicked() {
+                let from = self.selected.map_or(self.top, |s| s.row);
+                let index = if prev {
+                    (p.hunks.partition_point(|i| *i < from) + n - 1) % n
+                } else {
+                    p.hunks.partition_point(|i| *i <= from) % n
+                };
+                self.show_byte(p, p.rows[p.hunks[index]].span.start);
+                if menu {
+                    ui.close();
+                }
+            }
+        }
+    }
+
+    fn menu(&mut self, ui: &mut Ui, p: &Patch, compact: bool, c: &ChromeColors) {
+        chrome::check_box_style_to(ui.style_mut(), c);
+        if ui
+            .checkbox(&mut self.options.ignore_space, "Ignore whitespace")
+            .changed()
+            || ui
+                .checkbox(&mut self.whitespace, "Show spaces and tabs")
+                .changed()
+        {
+            ui.close();
+        }
+        ui.separator();
+        ui.strong("Context");
+        for size in [0, 3, 6, 12, 24, 60, u16::MAX] {
+            let label = if size == u16::MAX {
+                "65,535 lines".into()
+            } else {
+                format!("{size} lines")
+            };
+            if ui
+                .selectable_value(&mut self.options.context, size, label)
+                .clicked()
+            {
+                ui.close();
+            }
+        }
+        if compact && !p.hunks.is_empty() {
+            ui.separator();
+            self.jump(ui, p, true);
+        }
+    }
+
+    fn toolbar(&mut self, ui: &mut Ui, p: &Patch, c: &ChromeColors) {
+        let compact = ui.available_width() < 440.0;
+        let mut focus = false;
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing.x = 6.0;
+            ui.spacing_mut().button_padding = egui::vec2(6.0, 3.0);
+            let modes = segmented(
+                ui,
+                &["Unified", "Split"],
+                Some(usize::from(self.split)),
+                None,
+                c,
+            );
+            if let Some(index) = modes.picked
+                && self.split != (index == 1)
+            {
+                self.split = index == 1;
+                if let Some(s) = self.selected {
+                    self.select(p, s.row, p.side(s.row, self.split), false);
+                }
+                if self.top > 0 {
+                    self.reveal = Some(Reveal::Top(self.top));
+                }
+            }
+            if ui.selectable_label(self.find.shown, "Find").clicked() {
+                self.find.shown = !self.find.shown;
+                focus = self.find.shown;
+            }
+            ui.menu_button("Options", |ui| self.menu(ui, p, compact, c));
+            if !compact {
+                self.jump(ui, p, false);
+            }
+            if self.options.ignore_space {
+                ui.colored_label(c.warn_text, "Ignoring whitespace");
+            }
+            if self.options.context != 3 {
+                ui.colored_label(c.dim, format!("{} context lines", self.options.context));
+            }
+        });
+        if self.find.shown
+            && let Some(at) = self.find.show(ui, &p.text, focus, c)
+        {
+            self.show_byte(p, at);
+        }
+    }
+
+    fn notices(&mut self, ui: &mut Ui, p: &Patch, c: &ChromeColors) {
+        if p.truncated {
+            ui.horizontal_wrapped(|ui| {
+                ui.colored_label(c.warn_text, "Partial preview. Git output was cut.");
+                if !self.options.expanded
+                    && ui
+                        .add(Button::new("Show more"))
+                        .on_hover_text("Request a larger preview for this selection")
+                        .clicked()
+                {
+                    self.options.expanded = true;
+                }
+            });
+        }
+        if p.capped {
+            ui.colored_label(
+                c.warn_text,
+                "First 100,000 rows shown. Copy includes all received text.",
+            );
+        }
+        if p.combined {
+            ui.colored_label(
+                c.dim,
+                "Combined conflict diff · one sign per parent, result line numbers",
+            );
+        }
+    }
+
+    /// Returns true only when a setting requires a fresh Git read.
+    pub(super) fn draw(
+        &mut self,
+        ui: &mut Ui,
+        patch: &Patch,
+        id: impl std::hash::Hash + std::fmt::Debug,
+        c: &ChromeColors,
+    ) -> bool {
+        if self.digest != Some(patch.digest) {
+            self.digest = Some(patch.digest);
+            self.selected = None;
+            self.top = 0;
+            self.reveal = None;
+            self.find.restart();
+            self.cache = render::Cache::default();
+        }
+        let before = self.options;
+        ui.push_id(id, |ui| {
+            // The Git panel overrides ordinary text. Let the selected segment and
+            // search field use the palette's foreground for their own fill.
+            ui.visuals_mut().override_text_color = None;
+            ui.visuals_mut().selection.bg_fill = c.highlight;
+            ui.visuals_mut().selection.stroke.color = c.highlight_text;
+            self.toolbar(ui, patch, c);
+            self.notices(ui, patch, c);
+            if patch.rows.is_empty() {
+                ui.label("No differences to display.");
+            } else {
+                self.rows(ui, patch, c);
+            }
+        });
+        before != self.options
     }
 }

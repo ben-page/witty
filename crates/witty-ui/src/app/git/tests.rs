@@ -1,8 +1,10 @@
 //! Trust and selection state live with a tab, never with the terminal that opened it.
 //! The `input` tests cover branch clicks and the upgrade overlay. The `sidebar` tests exercise
-//! worktree and terminal navigation.
+//! worktree and terminal navigation. The `navigation` module checks paging and selection. The `editor` tests cover checked file launches.
 use super::*;
+mod editor;
 mod input;
+mod navigation;
 mod sidebar;
 use witty_protocol::{GitFile, TabView, WireText};
 
@@ -57,13 +59,13 @@ fn restoration_requires_approval_and_a_moved_tab_cannot_receive_a_delayed_answer
 #[test]
 fn refresh_keeps_the_path_and_comparison_even_when_row_numbers_change() {
     let mut view = View::new(&tab(1)).expect("Git");
-    view.receive(1, GitQuery::Refresh, files(&["src", "tests"]));
+    view.receive(1, &GitQuery::Refresh, files(&["src", "tests"]));
     assert_eq!(view.page(), GitPageView::Changes);
     view.choose(&GitQuery::File {
         row: 1,
         staged: true,
     });
-    view.receive(3, GitQuery::Refresh, files(&["added", "src", "tests"]));
+    view.receive(3, &GitQuery::Refresh, files(&["added", "src", "tests"]));
     assert_eq!(
         view.selected(),
         Some(GitQuery::File {
@@ -72,7 +74,7 @@ fn refresh_keeps_the_path_and_comparison_even_when_row_numbers_change() {
         })
     );
     assert_eq!(view.next_read(1.0, true), view.selected());
-    view.receive(5, GitQuery::Refresh, files(&[]));
+    view.receive(5, &GitQuery::Refresh, files(&[]));
     assert_eq!(view.page(), GitPageView::Changes);
     assert!(view.selected().is_none());
     assert!(view.preview.is_none());
@@ -130,6 +132,15 @@ fn preview(app: &mut ClientApp, workspace: WorkspaceId, id: u64) {
             truncated: false,
         },
     });
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    while app.git.views[&TabId(9)].preparing.is_some() {
+        app.frame(FrameIn::idle());
+        assert!(
+            std::time::Instant::now() < until,
+            "the patch worker did not reply"
+        );
+        std::thread::yield_now();
+    }
 }
 
 #[test]
@@ -283,7 +294,7 @@ fn selecting_during_refresh_waits_for_the_new_row_number() {
     ws.active_tab = 1;
     app.show(ws);
     let view = app.git.views.get_mut(&TabId(9)).expect("view");
-    view.receive(1, GitQuery::Refresh, files(&["a", "b"]));
+    view.receive(1, &GitQuery::Refresh, files(&["a", "b"]));
     app.git.serial = 1;
     app.take_sent();
     app.git_action(Action::Read(GitQuery::Refresh), 0.0);
@@ -322,7 +333,7 @@ fn idle_refresh_needs_focus_and_an_approved_board_and_stops_after_an_error() {
     assert!(view.next_read(99.0, true).is_none());
     view.start(1, &GitQuery::Refresh, 100.0);
     view.pending = None;
-    view.receive(1, GitQuery::Refresh, files(&[]));
+    view.receive(1, &GitQuery::Refresh, files(&[]));
     assert!(view.next_read(101.0, true).is_none());
     assert!(view.next_read(106.0, false).is_none());
     assert_eq!(view.next_read(107.0, true), Some(GitQuery::Refresh));
@@ -331,7 +342,7 @@ fn idle_refresh_needs_focus_and_an_approved_board_and_stops_after_an_error() {
     view.pending = None;
     view.receive(
         2,
-        GitQuery::Refresh,
+        &GitQuery::Refresh,
         GitAnswer::Error {
             message: WireText::cut("git failed"),
             reconnect: false,
@@ -340,7 +351,7 @@ fn idle_refresh_needs_focus_and_an_approved_board_and_stops_after_an_error() {
     assert!(view.next_read(130.0, true).is_none());
     view.start(3, &GitQuery::Refresh, 131.0);
     view.pending = None;
-    view.receive(3, GitQuery::Refresh, files(&[]));
+    view.receive(3, &GitQuery::Refresh, files(&[]));
     assert!(view.next_read(132.0, false).is_none());
     assert_eq!(view.next_read(133.0, true), Some(GitQuery::Refresh));
     view.leave();

@@ -8,7 +8,10 @@ use std::sync::{
     atomic::{AtomicBool, Ordering},
 };
 use witty_core::git::{Data, Failure, Identity, Query, Reader};
-use witty_protocol::{GitAnswer, GitSnapshot};
+use witty_protocol::{
+    GitAnswer, GitSnapshot,
+    review::{Publication, explore, history},
+};
 
 use super::{Rows, Tag};
 use crate::router::RouterMsg;
@@ -31,7 +34,13 @@ pub(crate) struct Completion {
 
 pub(super) struct Reply {
     pub answer: GitAnswer,
-    pub board: Option<(Identity, Rows)>,
+    pub update: Option<Update>,
+}
+
+/// The router installs these only after rechecking the active request.
+pub(super) enum Update {
+    Board(Identity, Box<Rows>),
+    Published(Publication, Option<witty_core::git::history::Walk>),
 }
 
 impl Job {
@@ -45,32 +54,33 @@ impl Job {
         if cancelled() {
             return Err(Failure::Cancelled);
         }
-        match data {
+        let mut update = None;
+        let answer = match data {
             Data::Snapshot(s) => {
                 let snapshot = GitSnapshot::try_from(s.as_ref())?;
-                let rows = Rows {
-                    tab: self.tag.tab,
-                    generation: self.tag.request,
-                    worktrees: s
-                        .worktrees
-                        .into_iter()
-                        .filter(|tree| !tree.prunable)
-                        .map(|tree| tree.path)
-                        .collect(),
-                    files: s.files,
-                    references: s.references.into_iter().map(|r| r.oid).collect(),
-                    commits: s.commits.into_iter().map(|c| c.oid).collect(),
-                };
-                Ok(Reply {
-                    answer: GitAnswer::Snapshot(Box::new(snapshot)),
-                    board: Some((id, rows)),
-                })
+                let rows = Rows::new(self.tag.tab, self.tag.request, *s);
+                update = Some(Update::Board(id, Box::new(rows)));
+                GitAnswer::Snapshot(Box::new(snapshot))
             }
-            Data::Preview(p) => Ok(Reply {
-                answer: p.into(),
-                board: None,
-            }),
-        }
+            Data::History(page) => {
+                let mut p = Publication::new(self.tag.request);
+                let wire = history::Page::publish(&page, &mut p);
+                update = Some(Update::Published(p, Some(page.walk)));
+                GitAnswer::History(Box::new(wire))
+            }
+            Data::Explore(page) => {
+                let mut p = Publication::new(self.tag.request);
+                let wire = explore::Page::publish(&page, &mut p);
+                update = Some(Update::Published(p, None));
+                GitAnswer::Explore(Box::new(wire))
+            }
+            Data::Moved(moved) => GitAnswer::Moved(moved),
+            Data::Editor(path) => {
+                GitAnswer::Editor(witty_protocol::WirePath::new(path).ok_or(Failure::Editor)?)
+            }
+            Data::Preview(p) => p.into(),
+        };
+        Ok(Reply { answer, update })
     }
 }
 

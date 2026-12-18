@@ -27,7 +27,7 @@
 //! Text and lists go to the wire through the capped types' constructors ([`WireName::cut`], [`WirePath::new`], …),
 //! the only place a value is cut or dropped for its cap.
 
-mod git;
+pub(crate) mod git;
 
 use witty_core::{
     ActivityEntry, AdapterId, AgentInfo, Attention, Branch, ConsentChoiceCore, EntryState, Launch,

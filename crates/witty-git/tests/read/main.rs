@@ -66,12 +66,16 @@ fn preview(git: &Git, dir: &Path, id: &Identity, query: Query) -> String {
 
 fn file(scope: Scope, path: &[u8]) -> Query {
     Query::File {
+        options: witty_core::git::DiffOptions::default(),
         scope,
         path: path.to_vec(),
         original: None,
     }
 }
 
+mod comparison;
+mod explore;
+mod history;
 mod sidebar;
 mod worktrees;
 
@@ -111,6 +115,7 @@ fn renamed_paths_conflicts_and_first_parent_merges_are_distinct() {
         &dir,
         &id,
         Query::File {
+            options: witty_core::git::DiffOptions::default(),
             scope: Scope::Staged,
             path: f.path.clone(),
             original: f.original.clone(),

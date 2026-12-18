@@ -1,130 +1,56 @@
-//! Topological graph for the current history page. Keep unfinished parent edges by object ID.
-//! Only visible rows are painted. A filtered list hides edges whose endpoints may be absent.
+//! A virtualized history page. The `controls` handle paging and server searches,
+//! `refs` manages pins and branch selection, and `paint` draws the server's geometry.
+//! Headless interactions live in `tests`.
 
-use egui::{Align2, Color32, FontId, Pos2, Rect, ScrollArea, Sense, Stroke, Ui, pos2, vec2};
-use witty_protocol::{GitCommit, GitQuery};
-
-use super::{Action, state::Board};
+use super::review::Intent;
 use crate::chrome::ChromeColors;
+use egui::{ScrollArea, Sense, Ui, vec2};
+use witty_protocol::{
+    GitCommit, GitSnapshot,
+    review::{Comparison, history},
+};
 
-const STEP: f32 = 13.0;
+mod controls;
+mod paint;
+mod refs;
+#[cfg(test)]
+mod tests;
+
 const HEIGHT: f32 = 26.0;
-const MAX_LANES: usize = 10;
 
-pub(super) struct Lane {
-    column: usize,
-    incoming: Vec<(usize, usize)>,
-    outgoing: Vec<(usize, usize, usize)>,
-    color: usize,
-    width: usize,
+#[derive(Clone, Default)]
+pub(super) struct History {
+    pub search: String,
+    draft: controls::Draft,
+    refs: refs::Picker,
+    applied: Option<String>,
+    description: Option<String>,
+    visible: Vec<usize>,
 }
 
-/// Track the first parent on the current lane when possible. Other heads retain their colour
-/// even when removing a lane shifts them sideways.
-pub(super) fn lanes(commits: &[GitCommit]) -> Vec<Lane> {
-    let mut active: Vec<(&str, usize)> = Vec::new();
-    let mut result = Vec::with_capacity(commits.len());
-    let mut next = 0;
-    for commit in commits {
-        let incoming = active
-            .iter()
-            .enumerate()
-            .take(MAX_LANES)
-            .map(|(i, (_, c))| (i, *c))
-            .collect();
-        let column = active
-            .iter()
-            .position(|(id, _)| *id == commit.oid.as_str())
-            .unwrap_or_else(|| {
-                active.push((&commit.oid, next));
-                next += 1;
-                active.len() - 1
-            });
-        let before = active.clone();
-        let (_, color) = active.remove(column);
-        for (i, parent) in commit.parents.iter().enumerate() {
-            if !active.iter().any(|(id, _)| *id == parent.as_str()) {
-                let c = if i == 0 {
-                    color
-                } else {
-                    next += 1;
-                    next - 1
-                };
-                active.insert((column + i).min(active.len()), (parent, c));
-            }
+impl History {
+    pub(super) fn clear_filter(&mut self) {
+        self.search.clear();
+        self.draft = controls::Draft::default();
+        self.received();
+    }
+
+    /// Invalidate index caches when the active board or page changes.
+    pub(super) fn received(&mut self) {
+        self.applied = None;
+        self.description = None;
+        self.refs.invalidate();
+    }
+
+    fn filter(&mut self, commits: &[GitCommit]) {
+        if self.applied.as_deref() == Some(&self.search) {
+            return;
         }
-        let mut outgoing = Vec::new();
-        for (index, (id, c)) in before.iter().enumerate().take(MAX_LANES) {
-            if index != column
-                && let Some(to) = active.iter().position(|(other, _)| other == id)
-            {
-                outgoing.push((index, to, *c));
-            }
-        }
-        for parent in &commit.parents {
-            if let Some(to) = active.iter().position(|(id, _)| *id == parent.as_str()) {
-                outgoing.push((column, to, active[to].1));
-            }
-        }
-        result.push(Lane {
-            column,
-            incoming,
-            outgoing,
-            color,
-            width: before.len().max(active.len()),
-        });
-    }
-    result
-}
-
-fn ink(colors: &ChromeColors, index: usize) -> Color32 {
-    [
-        colors.accent,
-        colors.status_text.done,
-        colors.warn_text,
-        colors.error_text,
-        colors.text,
-    ][index % 5]
-}
-
-fn paint(ui: &Ui, lane: &Lane, rect: Rect, c: &ChromeColors, head: bool) {
-    let painter = ui.painter().with_clip_rect(rect.intersect(ui.clip_rect()));
-    let x = |col: usize| {
-        rect.left()
-            + 4.0
-            + STEP * (f32::from(u16::try_from(col.min(MAX_LANES - 1)).unwrap_or_default()) + 0.5)
-    };
-    let mid = rect.center().y;
-    let edge = |a: Pos2, b: Pos2, i| {
-        painter.line_segment([a, b], Stroke::new(1.7, ink(c, i)));
-    };
-    for &(col, i) in &lane.incoming {
-        edge(pos2(x(col), rect.top()), pos2(x(col), mid), i);
-    }
-    for &(from, to, i) in &lane.outgoing {
-        edge(pos2(x(from), mid), pos2(x(to), rect.bottom()), i);
-    }
-    let at = pos2(x(lane.column), mid);
-    if head {
-        painter.circle_stroke(at, 6.0, Stroke::new(1.5, c.strong));
-    }
-    painter.circle_filled(at, 3.8, ink(c, lane.color));
-}
-
-pub(super) fn draw(
-    ui: &mut Ui,
-    board: &Board,
-    selected: Option<&GitQuery>,
-    search: &str,
-    reveal: bool,
-    c: &ChromeColors,
-) -> Option<Action> {
-    let data = &board.data;
-    let find = search.trim().to_lowercase();
-    let rows: Vec<_> = (0_u32..)
-        .zip(data.commits.iter())
-        .filter(|(_, commit)| {
-            find.is_empty()
+        self.applied = Some(self.search.clone());
+        self.visible.clear();
+        let needle = self.search.trim().to_lowercase();
+        for (index, commit) in commits.iter().enumerate() {
+            if needle.is_empty()
                 || [
                     &*commit.subject,
                     &*commit.author,
@@ -132,145 +58,178 @@ pub(super) fn draw(
                     &*commit.refs,
                 ]
                 .iter()
-                .any(|s| s.to_lowercase().contains(&find))
-        })
-        .collect();
-    if rows.is_empty() {
-        ui.label(if data.commits.is_empty() {
-            "No commits yet"
-        } else {
-            "No matching commits in this page"
-        });
-        return None;
+                .any(|s| s.to_lowercase().contains(&needle))
+            {
+                self.visible.push(index);
+            }
+        }
     }
-    let max = board
-        .lanes
-        .iter()
-        .map(|l| l.width)
-        .max()
-        .unwrap_or(1)
-        .min(MAX_LANES);
-    let width = if find.is_empty() {
-        STEP * f32::from(u16::try_from(max).unwrap_or_default()) + 6.0
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct Input<'a> {
+    pub data: &'a GitSnapshot,
+    pub page: Option<&'a history::Page>,
+    pub selected: Option<&'a str>,
+    pub marked: Option<&'a str>,
+    pub reveal: bool,
+}
+
+impl<'a> Input<'a> {
+    fn commits(self) -> &'a [GitCommit] {
+        self.page.map_or(&self.data.commits, |p| &p.commits)
+    }
+
+    fn request(self) -> history::Request {
+        self.page.map_or_default(|p| p.request.clone())
+    }
+
+    fn graph(self) -> &'a history::Graph {
+        self.page.map_or(&self.data.graph, |p| &p.graph)
+    }
+}
+
+pub(super) fn draw(
+    ui: &mut Ui,
+    h: &mut History,
+    input: Input<'_>,
+    c: &ChromeColors,
+) -> Option<Intent> {
+    let action = controls::draw(ui, h, input, c);
+    let commits = input.commits();
+    h.filter(commits);
+    if h.visible.is_empty() {
+        let message = if !commits.is_empty() {
+            "No matching commits in this page"
+        } else if input.page.is_some() {
+            "No commits match this search"
+        } else {
+            "No commits yet"
+        };
+        ui.label(message);
+        return action;
+    }
+    ui.spacing_mut().item_spacing.y = 0.0;
+    let mut scroll = ScrollArea::both()
+        .id_salt("commits")
+        .auto_shrink([false, false]);
+    if input.reveal
+        && let Some(i) = h.visible.iter().position(|&index| {
+            commits
+                .get(index)
+                .is_some_and(|x| Some(x.oid.as_str()) == input.selected)
+        })
+    {
+        let center = (f32::from(u16::try_from(i).unwrap_or_default()) + 0.5) * HEIGHT;
+        scroll = scroll.vertical_scroll_offset((center - ui.available_height() * 0.5).max(0.0));
+    }
+    let show_edges = h.search.trim().is_empty();
+    let width = if show_edges {
+        paint::width(input.graph(), ui.available_width())
     } else {
         0.0
     };
-    let mut action = None;
-    ui.spacing_mut().item_spacing.y = 0.0;
-    let mut scroll = ScrollArea::vertical()
-        .id_salt("commits")
-        .auto_shrink([false, false]);
-    if reveal && let Some(GitQuery::Commit(index)) = selected {
-        let center = (f32::from(u16::try_from(*index).unwrap_or_default()) + 0.5) * HEIGHT;
-        scroll = scroll.vertical_scroll_offset((center - ui.available_height() * 0.5).max(0.0));
+    let mut selected = None;
+    scroll.show_rows(ui, HEIGHT, h.visible.len(), |ui, range| {
+        ui.set_min_width(width + 170.0);
+        for &index in &h.visible[range] {
+            let Some(commit) = commits.get(index) else {
+                continue;
+            };
+            let (_, rect) = ui.allocate_space(vec2(ui.available_width(), HEIGHT));
+            let id = ui.scope_id().with(("commit", commit.oid.as_str()));
+            let response = ui.interact(rect, id, Sense::click());
+            if !ui.is_rect_visible(rect) {
+                continue;
+            }
+            paint::row(ui, &response, commit, input, index, width, c);
+            selected = activate(ui, &response, commit, input).or(selected.take());
+        }
+    });
+    selected.or(action)
+}
+
+fn activate(ui: &Ui, r: &egui::Response, commit: &GitCommit, input: Input<'_>) -> Option<Intent> {
+    let id = &commit.oid;
+    let tree = || Intent::Tree {
+        at: id.clone(),
+        folder: None,
+    };
+    let compare = |merge_base| Intent::Compare {
+        to: id.clone(),
+        merge_base,
+    };
+    let can_compare = input.marked.is_some_and(|mark| mark != id.as_str());
+    if r.double_clicked() {
+        return Some(tree());
     }
-    scroll.show_rows(ui, HEIGHT, rows.len(), |ui, range| {
-        for &(i, commit) in &rows[range] {
-            let q = GitQuery::Commit(i);
-            let head = data.head.as_ref() == Some(&commit.oid);
-            let (rect, response) =
-                ui.allocate_exact_size(vec2(ui.available_width(), HEIGHT), Sense::click());
-            let picked = selected == Some(&q);
-            super::row::background(ui, &response, picked, c);
-            if width > 0.0 {
-                paint(ui, &board.lanes[i as usize], rect, c, head);
+    if r.clicked() {
+        return Some(if ui.input(|i| i.modifiers.command) {
+            Intent::Mark(id.clone())
+        } else if can_compare && ui.input(|i| i.modifiers.shift) {
+            compare(false)
+        } else {
+            Intent::Inspect(id.clone())
+        });
+    }
+    let mut action = None;
+    r.context_menu(|ui| {
+        if ui.button("Inspect commit").clicked() {
+            action = Some(Intent::Inspect(id.clone()));
+        }
+        if ui.button("Browse tree").clicked() {
+            action = Some(tree());
+        }
+        if ui.button("Changed files").clicked() {
+            action = Some(Intent::Files(Comparison::commit(id.clone())));
+        }
+        if ui.button("History from here").clicked() {
+            action = Some(Intent::History(history::Request::branch(id.clone())));
+        }
+        ui.separator();
+        if commit.parents.len() > 1
+            && let Some(range) = parent_comparison(ui, commit)
+        {
+            action = Some(Intent::Range(range));
+        }
+        if ui.button("Mark for comparison").clicked() {
+            action = Some(Intent::Mark(id.clone()));
+        }
+        if can_compare {
+            if ui.button("Compare with marked").clicked() {
+                action = Some(compare(false));
             }
-            describe(ui, &response, commit, width, c, head);
-            if response.clicked() {
-                action = Some(Action::Read(q));
+            if ui.button("Compare from merge base").clicked() {
+                action = Some(compare(true));
             }
+        }
+        if ui.button("Copy commit ID").clicked() {
+            ui.ctx().copy_text(id.to_string());
+            ui.close();
+        }
+        if action.is_some() {
+            ui.close();
         }
     });
     action
 }
 
-fn describe(
-    ui: &Ui,
-    response: &egui::Response,
-    commit: &GitCommit,
-    width: f32,
-    c: &ChromeColors,
-    head: bool,
-) {
-    let rect = response.rect;
-    let short_id = commit.oid.get(..8).unwrap_or(&commit.oid);
-    let day = commit.date.get(..10).unwrap_or(&commit.date);
-    let details = format!("{}  ·  {}  ·  {}", commit.author, day, short_id);
-    let label = if commit.refs.is_empty() {
-        commit.subject.to_string()
-    } else {
-        format!("[{}]   {}", commit.refs, commit.subject)
-    };
-    let right = if rect.width() > 510.0 {
-        details.as_str()
-    } else {
-        short_id
-    };
-    let meta = ui
-        .painter()
-        .with_clip_rect(ui.clip_rect().intersect(Rect::from_x_y_ranges(
-            (rect.right() - rect.width() * 0.38)..=rect.right(),
-            rect.y_range(),
-        )));
-    let info = meta.text(
-        rect.right_center() - vec2(7.0, 0.0),
-        Align2::RIGHT_CENTER,
-        right,
-        FontId::monospace(11.0),
-        c.dim,
-    );
-    let mut title = rect;
-    title.set_left(rect.left() + width + 4.0);
-    title.set_right((info.left() - 8.0).max(rect.right() - rect.width() * 0.38 - 8.0));
-    ui.painter()
-        .with_clip_rect(title.intersect(ui.clip_rect()))
-        .text(
-            title.left_center(),
-            Align2::LEFT_CENTER,
-            &label,
-            FontId::proportional(13.0),
-            if head { c.link_text } else { c.strong },
-        );
-    response.widget_info(|| {
-        egui::WidgetInfo::labeled(egui::Role::Button, true, format!("{label}, {details}"))
-    });
-    response.clone().on_hover_ui(|ui| {
-        ui.label(&label);
-        ui.monospace(&*commit.oid);
-        ui.label(&details);
-    });
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use witty_protocol::{WireText, WireVec};
-    fn node(id: &str, parents: &[&str]) -> GitCommit {
-        GitCommit {
-            oid: WireText::cut(id),
-            parents: WireVec::cut(parents.iter().map(|p| WireText::cut(*p)).collect()),
-            ..GitCommit::default()
+fn parent_comparison(ui: &mut Ui, commit: &GitCommit) -> Option<Comparison> {
+    let mut selected = None;
+    ScrollArea::vertical().max_height(120.0).show(ui, |ui| {
+        for (i, parent) in commit.parents.iter().enumerate() {
+            if ui
+                .button(format!("Compare with parent {}", i + 1))
+                .on_hover_text(parent.as_str())
+                .clicked()
+            {
+                selected = Some(Comparison {
+                    from: Some(parent.clone()),
+                    to: commit.oid.clone(),
+                    merge_base: false,
+                });
+            }
         }
-    }
-
-    #[test]
-    fn merge_lanes_meet_at_the_common_parent() {
-        let rows = lanes(&[
-            node("m", &["a", "b"]),
-            node("a", &["r"]),
-            node("b", &["r"]),
-            node("r", &[]),
-        ]);
-        assert_eq!(rows[0].outgoing.len(), 2);
-        assert_eq!(rows[1].column, 0);
-        assert_eq!(rows[2].column, 1);
-        assert!(
-            rows[2]
-                .outgoing
-                .iter()
-                .any(|&(from, to, _)| from == 1 && to == 0)
-        );
-        assert_eq!(rows[3].incoming.len(), 1);
-        assert_eq!(rows[3].outgoing, []);
-    }
+    });
+    selected
 }

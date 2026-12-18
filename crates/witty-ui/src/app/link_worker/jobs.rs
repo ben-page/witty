@@ -49,7 +49,7 @@ pub(in crate::app) enum Open {
         /// The text file.
         file: String,
     },
-    /// A terminal editor's `argv` on the text file `file`, for a new tab in `term`'s folder. The
+    /// A terminal editor's `argv` on the text file `file`, for a new tab in the source folder. The
     /// worker only checks `file` again (as for [`Open::Path`]); on success the window sends the
     /// `Launch`.
     InTab {
@@ -59,8 +59,8 @@ pub(in crate::app) enum Open {
         argv: Vec<String>,
         /// The text file.
         file: String,
-        /// The clicked terminal, whose folder the tab starts in.
-        term: TerminalId,
+        /// The checked terminal or Git tab that supplied this path.
+        source: crate::app::links::Source,
     },
 }
 

@@ -118,6 +118,20 @@ fn largest_git_snapshot_round_trips() {
         files: WireVec::try_new(vec![file; MAX_FILES]).expect("files"),
         worktrees: WireVec::try_new(vec![worktree; MAX_WORKTREES]).expect("worktrees"),
         commits: WireVec::try_new(vec![commit; MAX_COMMITS]).expect("commits"),
+        graph: crate::review::history::Graph {
+            width: 32,
+            overflow: true,
+            shallow: true,
+            lanes: WireVec::cut(vec![
+                crate::review::history::Lane {
+                    column: 31,
+                    color: 255,
+                    incoming: WireVec::cut(vec![255; 32]),
+                    outgoing: WireVec::cut(vec![(255, 255, 255); 64]),
+                };
+                MAX_COMMITS
+            ]),
+        },
         incomplete: true,
         more_commits: true,
     };

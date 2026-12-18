@@ -6,6 +6,7 @@
 //! accent, the pointer is a hand, and a pill under its first cell says what Ctrl+click will open.
 //! Ctrl+click opens it ([`ClientApp::open_link`]) by the same plan the pill showed, through the
 //! worker; a terminal editor's new tab (a `Launch`) is sent once the worker has checked its file.
+//! The `editor` module chooses the launch directory and verifies the source.
 //! Nothing here touches the file system or the desktop: the worker does.
 
 use std::time::Instant;
@@ -14,18 +15,16 @@ use egui::{CursorIcon, LayerId, Pos2};
 use witty_config::LinksSettings;
 use witty_platform::{DesktopApp, EditorEnv, EditorSetting, OpenPlan, plan_open};
 use witty_preview::{FileFacts, FileKind};
-use witty_protocol::{
-    ClientMsg, LaunchCwd, LaunchPlace, LaunchSpec, LinkTargetView, LinkView, TerminalId, WireName,
-    WireVec,
-};
+use witty_protocol::{ClientMsg, LinkTargetView, LinkView, TerminalId};
 
 use super::link_worker::{Job, OPEN_TIMEOUT, Open, OpenFailure, Origin, Reply};
 use super::windows::launch_notice;
 use super::{ClientApp, EditorVars};
 use crate::cell::Cell;
 use crate::links::{Answer, DesktopCheck, Hover, not_for_desktop_notice, open_failure_notice};
-use crate::profiles::wire_args;
+mod editor;
 use crate::term_view::range_cells;
+pub(super) use editor::Source;
 
 /// The `[links] editor` and `editor_in_tab` settings as `plan_open` takes them: `"auto"` is `Auto`
 /// whatever the switch; a template runs in a tab when `editor_in_tab` is set.
@@ -164,48 +163,17 @@ impl ClientApp {
                         self.ctx.request_repaint();
                     }
                 }
-                // The terminal closed while the worker checked: its folder is gone, so no tab.
-                Reply::Opened {
-                    open: Open::InTab { term, .. },
-                    origin: Origin::Link,
-                    result: Ok(()),
-                } if self.mirror.term(term).is_none() => {}
                 Reply::Opened {
                     open:
                         Open::InTab {
                             argv,
-                            term,
+                            source,
                             file,
                             deadline,
                         },
                     origin: Origin::Link,
                     result: Ok(()),
-                } => {
-                    // `profile` names a configured profile (Recently closed reopens by it), so an
-                    // editor's name stays out of it. An argument over its cap is refused, never cut.
-                    match wire_args(&argv) {
-                        Ok(_) if Instant::now() >= deadline => {
-                            self.show_notice(open_failure_notice(
-                                &file,
-                                true,
-                                "the file check expired",
-                                self.profiles.home.as_deref(),
-                            ));
-                        }
-                        Ok(command) => self.send(ClientMsg::Launch {
-                            spec: LaunchSpec {
-                                profile: WireName::default(),
-                                command,
-                                cwd: LaunchCwd::FromTerminal(term),
-                                env: WireVec::default(),
-                                shell_integration: false,
-                                agent: None,
-                            },
-                            place: LaunchPlace::NewTab,
-                        }),
-                        Err(e) => self.show_notice(format!("Not launched: {e}")),
-                    }
-                }
+                } => self.launch_editor(&source, &file, &argv, deadline),
                 Reply::Opened { result: Ok(()), .. } => {}
                 Reply::Opened {
                     open,
@@ -355,26 +323,12 @@ impl ClientApp {
         let deadline = Instant::now() + OPEN_TIMEOUT;
         let open = match (&hover.link.target, kind) {
             (LinkTargetView::Url(url), _) => Open::Url(url.to_string()),
-            (LinkTargetView::File { path, .. }, Some(FileKind::Text)) => {
-                match self.text_plan(hover) {
-                    Some(OpenPlan::InTab { argv, .. }) => Open::InTab {
-                        deadline,
-                        argv,
-                        file: path.to_string(),
-                        term: hover.term,
-                    },
-                    Some(OpenPlan::Detached { argv, .. }) => Open::Editor {
-                        deadline,
-                        argv,
-                        file: path.to_string(),
-                    },
-                    Some(OpenPlan::Desktop) | None => Open::Path {
-                        deadline,
-                        path: path.to_string(),
-                        kind: FileKind::Text,
-                    },
-                }
-            }
+            (LinkTargetView::File { path, .. }, Some(FileKind::Text)) => editor::target(
+                self.text_plan(hover).unwrap_or(OpenPlan::Desktop),
+                path,
+                Source::Terminal(hover.term),
+                deadline,
+            ),
             (
                 LinkTargetView::File { path, .. },
                 Some(

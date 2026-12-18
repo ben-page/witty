@@ -10,7 +10,7 @@ use witty_core::git::{Commit, Failure, File, Preview, Snapshot, Worktree};
 
 /// Keep real Unicode readable and make control, directional and invalid bytes unambiguous.
 /// The maximum expansion is four display bytes per path byte.
-fn display(path: &[u8]) -> WireText<16384> {
+pub(crate) fn display(path: &[u8]) -> WireText<16384> {
     let mut text = String::new();
     for chunk in path.utf8_chunks() {
         for c in chunk.valid().chars() {
@@ -124,6 +124,7 @@ impl TryFrom<&Snapshot> for GitSnapshot {
                     .ok_or(Failure::Invalid)?,
             ),
             commits: WireVec::cut(s.commits.iter().map(GitCommit::from).collect()),
+            graph: crate::review::history::Graph::initial(s),
             incomplete: s.incomplete,
             more_commits: s.more_commits,
         })
@@ -132,6 +133,12 @@ impl TryFrom<&Snapshot> for GitSnapshot {
 
 impl From<Preview> for GitAnswer {
     fn from(p: Preview) -> Self {
+        if p.text.len() > witty_core::git::MAX_PATCH {
+            return Self::Expanded {
+                text: WireText::cut(p.text),
+                truncated: p.truncated,
+            };
+        }
         Self::Preview {
             text: WireText::cut(p.text),
             truncated: p.truncated,
@@ -156,6 +163,14 @@ impl From<Failure> for GitAnswer {
             ),
             Failure::Invalid => (
                 "That selection is no longer available. Refresh and select it again.",
+                false,
+            ),
+            Failure::Base => (
+                "No unique merge base. Compare the two revisions directly.",
+                false,
+            ),
+            Failure::Editor => (
+                "A regular local file is required to open the working copy in an editor.",
                 false,
             ),
             Failure::Timeout => ("Git took too long. Refresh to retry.", false),

@@ -55,7 +55,7 @@ fn showing(mut ws: WorkspaceView) -> ClientApp {
     }
     app.git.views.get_mut(&TabId(9)).expect("view").receive(
         1,
-        GitQuery::Refresh,
+        &GitQuery::Refresh,
         GitAnswer::Snapshot(Box::new(s)),
     );
     app.git.serial = 1;
@@ -64,7 +64,7 @@ fn showing(mut ws: WorkspaceView) -> ClientApp {
     app
 }
 
-fn review() -> ClientApp {
+pub(super) fn review() -> ClientApp {
     showing(tabs(&[(3, 1)], 0))
 }
 
@@ -327,9 +327,9 @@ fn selecting_a_branch_reveals_its_commit_and_an_off_page_tag_still_has_a_patch()
     .into();
     s.more_commits = true;
     view.pending = None;
-    view.receive(3, GitQuery::Refresh, GitAnswer::Snapshot(s));
+    view.receive(3, &GitQuery::Refresh, GitAnswer::Snapshot(s));
     view.switch(GitPageView::Changes);
-    view.search = "does not match".to_owned();
+    view.history.search = "does not match".to_owned();
     app.git.serial = 3;
     app.frame(FrameIn::idle());
     app.take_sent();
@@ -347,4 +347,42 @@ fn selecting_a_branch_reveals_its_commit_and_an_off_page_tag_still_has_a_patch()
     assert_eq!(query, GitQuery::Reference(1));
     preview(&mut app, ws, req);
     visible_patch(&app.frame(FrameIn::idle()));
+}
+
+#[test]
+fn filtering_history_from_a_sidebar_branch_uses_the_tip_in_that_snapshot() {
+    let mut app = review();
+    let view = app.git.views.get_mut(&TabId(9)).expect("Git");
+    let mut s = view.board.take().expect("board").data;
+    let tip = WireText::cut("e".repeat(40));
+    s.references = [witty_protocol::GitReference {
+        name: WireText::cut("feature/sidebar"),
+        kind: witty_protocol::GitRefKind::Branch,
+        oid: Some(tip.clone()),
+    }]
+    .into();
+    s.commits = [GitCommit {
+        oid: tip.clone(),
+        subject: WireText::cut("Feature"),
+        ..GitCommit::default()
+    }]
+    .into();
+    view.pending = None;
+    view.receive(3, &GitQuery::Refresh, GitAnswer::Snapshot(s));
+    app.git.serial = 3;
+    app.frame(FrameIn::idle());
+    app.take_sent();
+    let pos = text(&app.frame(FrameIn::idle()), "feature/sidebar")
+        .1
+        .center();
+    point(&mut app, pos, PointerButton::Secondary);
+    app.frame(FrameIn::idle());
+    click(&mut app, "History from here");
+    app.frame(FrameIn::idle());
+    assert_eq!(
+        read_sent(&app).1,
+        GitQuery::History(Box::new(witty_protocol::review::history::Request::branch(
+            tip
+        )))
+    );
 }

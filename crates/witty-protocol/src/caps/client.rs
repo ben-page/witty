@@ -113,6 +113,12 @@ fn check_git_query(query: &crate::GitQuery) -> Result<(), CapError> {
         GitQuery::File { .. }
         | GitQuery::Commit(_)
         | GitQuery::Reference(_)
+        | GitQuery::Working { .. }
+        | GitQuery::CheckWalk
+        | GitQuery::Editor(_)
+        | GitQuery::History(_)
+        | GitQuery::Explore(_)
+        | GitQuery::Compare(_)
         | GitQuery::Refresh => Ok(()),
     }
 }

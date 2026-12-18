@@ -17,6 +17,7 @@ pub mod keeper;
 mod keys;
 mod messages;
 mod positions;
+pub mod review;
 mod row;
 mod search;
 mod version;
@@ -122,4 +123,6 @@ pub use version::{SUPPORTED_PROTOS, accepts, pick_proto};
 ///   private `GitRead`/`GitResult` snapshots and previews.
 /// - 37: `GitOpen::Worktree` identifies the Git tab whose worktree list was used.
 ///   Git snapshots include sidebar refs and submodules. `GitQuery::Reference` selects a tip.
-pub const PROTO_VERSION: u32 = 37;
+/// - 38: paged Git history, frozen revision checks, file history and blame, object and path
+///   selection, comparison controls and explicit editor requests.
+pub const PROTO_VERSION: u32 = 38;

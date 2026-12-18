@@ -8,6 +8,9 @@ use std::time::{Duration, Instant};
 
 use witty_core::git::{Data, Failure, Identity, Query, Reader};
 
+mod compare;
+mod explore;
+mod history;
 mod identity;
 mod parse;
 mod read;
@@ -57,9 +60,36 @@ impl Reader for Git {
                 scope,
                 path,
                 original,
-            } if !bare => Data::Preview(run.file(&id, *scope, path, original.as_deref())?),
-            Query::File { .. } => return Err(Failure::Invalid),
-            Query::Commit(oid) => Data::Preview(run.commit(oid)?),
+                options,
+            } if !bare => {
+                Data::Preview(run.file(&id, *scope, path, original.as_deref(), *options)?)
+            }
+            Query::History(q) => Data::History(Box::new(run.history(q)?)),
+            Query::CheckWalk(w) => Data::Moved(run.history_moved(w)?),
+            Query::Explore(q) => Data::Explore(Box::new(run.explore(q)?)),
+            Query::Editor(path) if !bare => Data::Editor(compare::editor(&id, path)?),
+            Query::File { .. } | Query::Editor(_) => return Err(Failure::Invalid),
+            Query::Commit(oid) => Data::Preview(run.comparison(
+                &witty_core::git::Comparison {
+                    from: None,
+                    to: oid.clone(),
+                    merge_base: false,
+                },
+                None,
+                None,
+                witty_core::git::DiffOptions::default(),
+            )?),
+            Query::Compare {
+                range,
+                path,
+                original,
+                options,
+            } => Data::Preview(run.comparison(
+                range,
+                path.as_deref(),
+                original.as_deref(),
+                *options,
+            )?),
         };
         identity::check(folder, &id)?;
         run.remaining()?;

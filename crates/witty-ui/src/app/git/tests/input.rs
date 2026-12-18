@@ -10,7 +10,7 @@ fn an_aborted_upgrade_restarts_only_an_approved_read() {
         ws.active_tab = 1;
         app.show(ws);
         let view = app.git.views.get_mut(&TabId(9)).expect("view");
-        view.receive(1, GitQuery::Refresh, files(&["src"]));
+        view.receive(1, &GitQuery::Refresh, files(&["src"]));
         app.git.serial = 2;
         if in_flight {
             view.start(2, &GitQuery::Refresh, 1.0);
@@ -80,7 +80,7 @@ fn a_coalesced_switch_cannot_leave_approval_or_refresh_waiting_forever() {
         app.frame(FrameIn::idle().after(0.1));
         if approved {
             let view = app.git.views.get_mut(&TabId(9)).expect("view");
-            view.receive(1, GitQuery::Refresh, files(&["file"]));
+            view.receive(1, &GitQuery::Refresh, files(&["file"]));
             app.git.serial = 1;
         }
         app.take_sent();

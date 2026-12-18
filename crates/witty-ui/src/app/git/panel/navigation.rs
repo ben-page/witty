@@ -46,6 +46,7 @@ impl Sidebar {
 pub(super) struct Navigation<'a> {
     pub data: &'a GitSnapshot,
     pub lists: &'a Lists,
+    pub marked: Option<&'a witty_protocol::review::Oid>,
     pub tab: TabId,
     pub page: GitPageView,
     pub mirror: &'a Mirror,

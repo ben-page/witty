@@ -1,0 +1,278 @@
+//! Detail pane shared by the working copy and history. Buttons and context menus use the
+//! same published paths, including the original name for a staged rename.
+
+use super::super::{
+    explore,
+    review::{Detail, Intent},
+};
+use super::{Action, ChromeColors, View};
+use egui::{Button, Label, RichText, Ui};
+use witty_protocol::{
+    GitCommit, GitFile, GitQuery, GitSnapshot,
+    review::{Comparison, NamedPath, Oid, PathKey},
+};
+
+fn short(at: &Oid) -> &str {
+    at.get(..8).unwrap_or(at)
+}
+
+fn base(file: &GitFile, staged: bool) -> &'static str {
+    if staged {
+        "HEAD → Index"
+    } else if file.conflict {
+        "Conflict"
+    } else if file.xy == *b"??" {
+        "New file"
+    } else {
+        "Index → Working tree"
+    }
+}
+
+pub(super) fn working(
+    ui: &mut Ui,
+    data: &GitSnapshot,
+    generation: u64,
+    row: u32,
+    line: Option<u32>,
+) -> Option<Action> {
+    let file = data.files.get(row as usize)?;
+    if !data.bare
+        && file.xy[1] != b'D'
+        && ui
+            .button("Open in Editor")
+            .on_hover_text("Open the current working file")
+            .clicked()
+    {
+        return Some(Action::Review(Intent::Editor {
+            path: PathKey::status(generation, row, false),
+            line,
+        }));
+    }
+    let at = data.head.as_ref()?;
+    if matches!(file.xy[0], b'?' | b'A') {
+        return None;
+    }
+    let path = || NamedPath {
+        key: PathKey::status(generation, row, file.original.is_some()),
+        label: file.original.as_ref().unwrap_or(&file.path).clone(),
+    };
+    if ui.button("File History").clicked() {
+        return Some(Action::Review(Intent::Trace {
+            at: at.clone(),
+            path: path(),
+            follow: true,
+        }));
+    }
+    if ui
+        .button("Blame")
+        .on_hover_text("Blame the committed file at HEAD")
+        .clicked()
+    {
+        return Some(Action::Review(Intent::Blame {
+            at: at.clone(),
+            path: path(),
+        }));
+    }
+    None
+}
+
+fn find_commit<'a>(view: &'a View, data: &'a GitSnapshot, oid: &Oid) -> Option<&'a GitCommit> {
+    let page = view.review.page.as_ref();
+    page.and_then(|p| p.commits.iter().find(|c| c.oid == *oid))
+        .or_else(|| data.commits.iter().find(|c| c.oid == *oid))
+}
+
+fn title(view: &View, data: &GitSnapshot, range: &Comparison) -> String {
+    if let Some(from) = &range.from {
+        let name = if range.merge_base {
+            "Merge base of "
+        } else {
+            ""
+        };
+        let arrow = if range.merge_base { " and " } else { " → " };
+        let dest = if range.merge_base {
+            format!(" → {}", short(&range.to))
+        } else {
+            String::new()
+        };
+        return format!("{name}{}{arrow}{}{dest}", short(from), short(&range.to));
+    }
+    let to = &range.to;
+    if let Some(commit) = find_commit(view, data, to) {
+        let merge = if commit.parents.len() > 1 {
+            "  ·  first parent"
+        } else {
+            ""
+        };
+        return format!("{}{merge}", commit.subject);
+    }
+    if let Some(r) = data.references.iter().find(|r| r.oid.as_ref() == Some(to)) {
+        return format!("{}  ·  {}  ·  Outside this history page", r.name, short(to));
+    }
+    format!("Commit {}", short(to))
+}
+
+fn history_actions(
+    ui: &mut Ui,
+    view: &View,
+    data: &GitSnapshot,
+    range: &Comparison,
+) -> Option<Action> {
+    let to = &range.to;
+    if ui
+        .button("Files")
+        .on_hover_text("Show changed files")
+        .clicked()
+    {
+        return Some(Action::Review(Intent::Files(range.clone())));
+    }
+    if ui
+        .button("Tree")
+        .on_hover_text("Browse this revision")
+        .clicked()
+    {
+        return Some(Action::Review(Intent::Tree {
+            at: to.clone(),
+            folder: None,
+        }));
+    }
+    let mut action = None;
+    if let Some(commit) = find_commit(view, data, to).filter(|c| c.parents.len() > 1) {
+        ui.menu_button("Parents", |ui| {
+            for (index, parent) in commit.parents.iter().enumerate() {
+                if ui
+                    .button(format!(
+                        "Compare parent {}  ·  {}",
+                        index + 1,
+                        short(parent)
+                    ))
+                    .clicked()
+                {
+                    action = Some(Intent::Range(Comparison {
+                        from: Some(parent.clone()),
+                        to: to.clone(),
+                        merge_base: false,
+                    }));
+                    ui.close();
+                }
+            }
+        });
+    }
+    ui.menu_button("Compare", |ui| {
+        let marked = view.review.marked.as_ref();
+        let label = if marked == Some(to) {
+            "Clear comparison start"
+        } else {
+            "Set as comparison start"
+        };
+        if ui.button(label).clicked() {
+            action = Some(Intent::Mark(to.clone()));
+        }
+        if let Some(from) = marked.filter(|id| *id != to) {
+            if ui.button(format!("Compare from {}", short(from))).clicked() {
+                action = Some(Intent::Compare {
+                    to: to.clone(),
+                    merge_base: false,
+                });
+            }
+            if ui
+                .button(format!("Compare from merge base with {}", short(from)))
+                .clicked()
+            {
+                action = Some(Intent::Compare {
+                    to: to.clone(),
+                    merge_base: true,
+                });
+            }
+        }
+        if action.is_some() {
+            ui.close();
+        }
+    });
+    if let Some(Detail::Compare {
+        path: Some(file), ..
+    }) = &view.review.here.detail
+        && !data.bare
+        && ui
+            .button("Open in Editor")
+            .on_hover_text("Open the current working file")
+            .clicked()
+    {
+        action = Some(Intent::Editor {
+            path: file.key,
+            line: view.viewer.line(),
+        });
+    }
+    action.map(Action::Review)
+}
+
+pub(super) fn draw(
+    ui: &mut Ui,
+    view: &mut View,
+    choice: Option<&GitQuery>,
+    c: &ChromeColors,
+) -> Option<Action> {
+    let data = &view.board.as_ref()?.data;
+    let mut action = None;
+    let range = match choice {
+        Some(GitQuery::Explore(_)) => {
+            if let Some(page) = view.review.explorer.as_deref() {
+                return explore::draw(ui, page, c, data.bare).map(Action::Review);
+            }
+            if view.error.is_none() {
+                ui.spinner();
+            }
+            return None;
+        }
+        Some(GitQuery::History(_)) => return None,
+        Some(GitQuery::File { .. }) => None,
+        Some(GitQuery::Compare(q)) => Some(q.range.clone()),
+        Some(GitQuery::Commit(row)) => Some(Comparison::commit(
+            data.commits.get(*row as usize)?.oid.clone(),
+        )),
+        Some(GitQuery::Reference(row)) => Some(Comparison::commit(
+            data.references.get(*row as usize)?.oid.clone()?,
+        )),
+        _ => {
+            ui.colored_label(c.dim, "Select a file or commit to inspect its changes.");
+            return None;
+        }
+    };
+    let mut header = String::new();
+    ui.horizontal_wrapped(|ui| {
+        if ui
+            .add_enabled(view.preview.is_some(), Button::new("Copy"))
+            .on_hover_text("Copy the received patch")
+            .clicked()
+            && let Some(patch) = &view.preview
+        {
+            patch.copy(ui);
+        }
+        if let Some(GitQuery::File { row, staged }) = choice {
+            let file = &data.files[*row as usize];
+            header = format!("{}  ·  {}", base(file, *staged), file.path);
+            action = working(ui, data, view.generation, *row, view.viewer.line());
+        } else if let Some(range) = &range {
+            header = title(view, data, range);
+            if let Some(Detail::Compare {
+                path: Some(file), ..
+            }) = &view.review.here.detail
+            {
+                header = format!("{}  ·  {header}", file.label);
+            }
+            action = history_actions(ui, view, data, range);
+        }
+        ui.add(Label::new(RichText::new(&header).strong()).truncate())
+            .on_hover_text(&header);
+    });
+    ui.separator();
+    if let Some(patch) = &view.preview {
+        let key = ("git-patch", &header, range.as_ref().map(|r| &r.to));
+        if view.viewer.draw(ui, patch, key, c) {
+            return choice.cloned().map(Action::Read);
+        }
+    } else if view.error.is_none() {
+        ui.spinner();
+    }
+    action
+}

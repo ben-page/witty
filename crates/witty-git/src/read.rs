@@ -3,9 +3,7 @@
 use std::ffi::OsStr;
 use std::os::unix::ffi::OsStrExt as _;
 use std::path::Path;
-use witty_core::git::{
-    Failure, Identity, MAX_COMMITS, MAX_PATCH, MAX_PATH, Preview, Scope, Snapshot,
-};
+use witty_core::git::{DiffOptions, Failure, Identity, MAX_PATH, Preview, Scope, Snapshot};
 
 use crate::parse;
 use crate::runner::{Output, Run};
@@ -57,53 +55,9 @@ impl Run<'_> {
             &mut s,
             &self.run(&["worktree", "list", "--porcelain", "-z"], RECORD_BYTES)?,
         );
-        parse::commits(
-            &mut s,
-            &self.run(
-                &[
-                    "log",
-                    "--all",
-                    "--topo-order",
-                    "--decorate=short",
-                    "--no-color",
-                    "--no-show-signature",
-                    "--no-patch",
-                    &format!("--max-count={}", MAX_COMMITS + 1),
-                    "-z",
-                    "--format=%H%x00%P%x00%an%x00%ai%x00%s%x00%D",
-                    "--",
-                ],
-                RECORD_BYTES,
-            )?,
-        )?;
         self.sidebar(&mut s)?;
+        self.initial_history(&mut s)?;
         Ok(s)
-    }
-
-    pub fn commit(&self, oid: &str) -> Result<Preview, Failure> {
-        if !parse::oid(oid.as_bytes()) {
-            return Err(Failure::Invalid);
-        }
-        let out = self.run(
-            &[
-                "show",
-                "--root",
-                "--format=fuller",
-                "--date=iso-strict",
-                "--no-color",
-                "--no-ext-diff",
-                "--no-textconv",
-                "--no-show-signature",
-                "--patch",
-                "--stat",
-                "--diff-merges=first-parent",
-                "--find-renames",
-                &format!("{oid}^{{commit}}"),
-                "--",
-            ],
-            MAX_PATCH,
-        )?;
-        Ok(preview(&out))
     }
 
     pub fn file(
@@ -112,6 +66,7 @@ impl Run<'_> {
         scope: Scope,
         path: &[u8],
         original: Option<&[u8]>,
+        options: DiffOptions,
     ) -> Result<Preview, Failure> {
         let path = literal(path)?;
         let mut paths = vec![path];
@@ -123,6 +78,11 @@ impl Run<'_> {
             "--find-renames",
             "--submodule=short",
         ];
+        let context = format!("--unified={}", options.context);
+        args.push(&context);
+        if options.ignore_space {
+            args.push("--ignore-all-space");
+        }
         match scope {
             Scope::Staged => args.push("--cached"),
             Scope::Unstaged => {}
@@ -150,22 +110,20 @@ impl Run<'_> {
             paths.push(literal(from)?);
         }
         args.push("--");
-        Ok(preview(&self.paths(
-            &args,
-            &paths,
-            MAX_PATCH,
-            scope == Scope::Untracked,
-        )?))
+        Ok(preview(
+            &self.paths(&args, &paths, options.limit(), scope == Scope::Untracked)?,
+            options.limit(),
+        ))
     }
 }
 
-fn preview(out: &Output) -> Preview {
+pub(crate) fn preview(out: &Output, limit: usize) -> Preview {
     let mut text = String::from_utf8_lossy(&out.bytes).into_owned();
-    let truncated = witty_core::truncate_bytes(&mut text, MAX_PATCH) || out.cut;
+    let truncated = witty_core::truncate_bytes(&mut text, limit) || out.cut;
     Preview { text, truncated }
 }
 
-fn literal(bytes: &[u8]) -> Result<&OsStr, Failure> {
+pub(crate) fn literal(bytes: &[u8]) -> Result<&OsStr, Failure> {
     if bytes.len() > MAX_PATH
         || bytes.contains(&0)
         || bytes

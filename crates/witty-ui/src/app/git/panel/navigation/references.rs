@@ -4,8 +4,10 @@ use egui::{FontId, Id, Sense, Ui, vec2};
 use std::collections::{BTreeMap, BTreeSet};
 use witty_protocol::{GitOpen, GitRefKind, GitSnapshot};
 
+use super::super::Intent;
 use super::{Action, Navigation, row};
 use crate::line_text;
+use witty_protocol::review::{Oid, history};
 
 #[derive(Default)]
 pub(in crate::app::git) struct Lists {
@@ -149,7 +151,13 @@ impl Navigation<'_> {
             let Some(response) = self.entry(ui, id, name, current, r.oid.is_some()) else {
                 continue;
             };
-            if let Some(oid) = r.oid.as_deref() {
+            if let Some(oid) = r.oid.as_ref() {
+                response.context_menu(|ui| {
+                    if let Some(intent) = self.ref_actions(ui, oid) {
+                        action = Some(Action::Review(intent));
+                        ui.close();
+                    }
+                });
                 if response
                     .on_hover_text(format!("{}\n{oid}\nShow in History", r.name))
                     .clicked()
@@ -161,6 +169,46 @@ impl Navigation<'_> {
             }
         }
         action
+    }
+
+    fn ref_actions(&self, ui: &mut Ui, oid: &Oid) -> Option<Intent> {
+        if ui.button("History from here").clicked() {
+            return Some(Intent::History(history::Request::branch(oid.clone())));
+        }
+        if ui.button("Browse tree").clicked() {
+            return Some(Intent::Tree {
+                at: oid.clone(),
+                folder: None,
+            });
+        }
+        if ui
+            .button(if self.marked == Some(oid) {
+                "Clear comparison start"
+            } else {
+                "Mark for comparison"
+            })
+            .clicked()
+        {
+            return Some(Intent::Mark(oid.clone()));
+        }
+        if self.marked.is_some_and(|id| id != oid) {
+            for (label, merge_base) in [
+                ("Compare with marked", false),
+                ("Compare from merge base", true),
+            ] {
+                if ui.button(label).clicked() {
+                    return Some(Intent::Compare {
+                        to: oid.clone(),
+                        merge_base,
+                    });
+                }
+            }
+        }
+        if ui.button("Copy commit ID").clicked() {
+            ui.ctx().copy_text(oid.to_string());
+            ui.close();
+        }
+        None
     }
 
     fn entry(

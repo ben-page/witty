@@ -1,15 +1,19 @@
 //! Git tab layout. The navigation column collapses on small screens. Changes and history
 //! use the same patch pane, with a list-to-preview switch when the window is narrow.
+//! Actions for each comparison are in `detail`.
 //! The `picker` collects approval. The `navigation` module connects worktrees and terminals.
 
 use super::{
-    Action, graph, row,
+    Action, graph,
+    review::Intent,
+    row,
     state::{Board, Group, View},
 };
 use crate::chrome::ChromeColors;
-use egui::{Button, Frame, Label, Margin, Panel, RichText, ScrollArea, TextEdit, Ui};
+use egui::{Button, Frame, Label, Margin, Panel, RichText, ScrollArea, Ui};
 use witty_protocol::{GitOpen, GitPageView, GitQuery, GitSnapshot, TabId};
 
+mod detail;
 mod navigation;
 mod picker;
 
@@ -114,6 +118,7 @@ fn toolbar(
     let nav = Navigation {
         data,
         lists: &board.lists,
+        marked: view.review.marked.as_ref(),
         tab,
         page: view.page(),
         mirror,
@@ -153,15 +158,27 @@ fn toolbar(
                 } else if let Some(a) = nav.popup(ui, &mut view.sidebar) {
                     action = Some(a);
                 }
+                if ui
+                    .add_enabled(view.review.can_go(true), Button::new("Back"))
+                    .clicked()
+                {
+                    action = Some(Action::Review(Intent::Back));
+                }
+                if ui
+                    .add_enabled(view.review.can_go(false), Button::new("Forward"))
+                    .clicked()
+                {
+                    action = Some(Action::Review(Intent::Forward));
+                }
                 if let Some(t) = preferred
                     && ui.button("Go to Terminal").clicked()
                 {
                     action = Some(Action::Focus(t));
                 }
                 if ui.button("Refresh").clicked() {
-                    action = Some(Action::Read(GitQuery::Refresh));
+                    action = Some(Action::Review(Intent::Refresh));
                 }
-                if view.pending.is_some() {
+                if view.pending.is_some() || view.preparing.is_some() {
                     ui.spinner();
                 }
                 if compact
@@ -178,6 +195,12 @@ fn toolbar(
                 more_actions(ui, data, &mut action);
             });
             summary(ui, data, view.error.as_deref(), c);
+            if view.review.moved && nav.page == GitPageView::History {
+                ui.colored_label(
+                    c.warn_text,
+                    "Repository refs changed. Choose Refresh to see the latest history.",
+                );
+            }
         });
     action
 }
@@ -195,31 +218,24 @@ fn contents(
     let selection = view.selected();
     let mut picked = None;
     if !compact || !view.compact_patch {
-        let list = |ui: &mut Ui| {
+        let mut list = |ui: &mut Ui| {
             if page == GitPageView::History {
-                ui.horizontal(|ui| {
-                    ui.strong(if data.more_commits {
-                        "Commits · first 128"
-                    } else {
-                        "Commits"
-                    });
-                    ui.add(
-                        TextEdit::singleline(&mut view.search)
-                            .hint_text("Filter this page by message, author, ref or ID")
-                            .desired_width(ui.available_width()),
-                    );
-                });
-                ui.add_space(4.0);
-                picked = graph::draw(
-                    ui,
-                    board,
-                    selection.as_ref(),
-                    &view.search,
-                    std::mem::take(&mut view.reveal),
-                    c,
-                );
+                if matches!(selection, Some(GitQuery::History(_))) {
+                    if view.error.is_none() {
+                        ui.spinner();
+                    }
+                    return;
+                }
+                let input = graph::Input {
+                    data,
+                    page: view.review.page.as_deref(),
+                    selected: view.review.here.commit.as_deref(),
+                    marked: view.review.marked.as_deref(),
+                    reveal: std::mem::take(&mut view.reveal),
+                };
+                picked = graph::draw(ui, &mut view.history, input, c).map(Action::Review);
             } else {
-                picked = changes(ui, board, selection.as_ref(), c);
+                picked = changes(ui, board, view.generation, selection.as_ref(), c);
             }
         };
         if compact {
@@ -231,9 +247,13 @@ fn contents(
             Panel::top(("git-history", tab))
                 .resizable(true)
                 .default_size(h * 0.44)
-                .size_range(76.0..=(h - 100.0).max(76.0))
+                .size_range(76.0..=(h - 184.0).max(76.0))
                 .frame(frame(c.field))
-                .show(ui, list);
+                .show(ui, |ui| {
+                    // The spinner, an empty search and a full page all keep the user's divider.
+                    ui.set_min_height(ui.available_height());
+                    list(ui);
+                });
         } else {
             Panel::left(("git-paths", tab))
                 .resizable(true)
@@ -247,19 +267,21 @@ fn contents(
         egui::CentralPanel::default()
             .frame(frame(c.well))
             .show(ui, |ui| {
-                comparison(ui, view, board, selection.as_ref(), c);
+                if let Some(action) = detail::draw(ui, view, selection.as_ref(), c) {
+                    picked = Some(action);
+                }
             });
     }
-    if picked.is_some() {
+    if matches!(picked, Some(Action::Read(_))) {
         view.compact_patch = true;
-        return picked;
     }
-    None
+    picked
 }
 
 fn changes(
     ui: &mut Ui,
     b: &Board,
+    generation: u64,
     selected: Option<&GitQuery>,
     c: &ChromeColors,
 ) -> Option<Action> {
@@ -317,6 +339,13 @@ fn changes(
                 let id = ui.scope_id().with((group.label(), file.path.as_str()));
                 let response = ui.interact(cell, id, egui::Sense::click());
                 row::file(ui, &response, selected == Some(&q), code, &name, color, c);
+                response.context_menu(|ui| {
+                    if let Some(action) = detail::working(ui, &b.data, generation, change.row, None)
+                    {
+                        picked = Some(action);
+                        ui.close();
+                    }
+                });
                 if response.on_hover_text(name).clicked() {
                     picked = Some(Action::Read(q));
                 }
@@ -326,70 +355,4 @@ fn changes(
         }
     });
     picked
-}
-
-fn comparison(ui: &mut Ui, v: &View, b: &Board, choice: Option<&GitQuery>, c: &ChromeColors) {
-    let (title, key) = match choice {
-        Some(GitQuery::File { row, staged }) => {
-            let file = &b.data.files[*row as usize];
-            let base = if *staged {
-                "HEAD → Index"
-            } else if file.conflict {
-                "Conflict"
-            } else if file.xy == *b"??" {
-                "New file"
-            } else {
-                "Index → Working tree"
-            };
-            (format!("{base}   ·   {}", file.path), file.path.as_str())
-        }
-        Some(GitQuery::Reference(row)) => {
-            let r = &b.data.references[*row as usize];
-            let Some(oid) = r.oid.as_deref() else {
-                return;
-            };
-            let short = oid.get(..8).unwrap_or(oid);
-            (
-                format!("{}   ·   {short}   ·   Outside this history page", r.name),
-                oid,
-            )
-        }
-        Some(GitQuery::Commit(row)) => {
-            let commit = &b.data.commits[*row as usize];
-            let merge = if commit.parents.len() > 1 {
-                "   ·   first parent"
-            } else {
-                ""
-            };
-            (format!("{}{merge}", commit.subject), commit.oid.as_str())
-        }
-        _ => {
-            ui.colored_label(c.dim, "Select a file or commit to inspect its changes.");
-            return;
-        }
-    };
-    ui.horizontal(|ui| {
-        let copy = ui.add_enabled(v.preview.is_some(), Button::new("Copy"));
-        if copy.clicked()
-            && let Some(patch) = &v.preview
-        {
-            patch.copy(ui);
-        }
-        ui.add(Label::new(RichText::new(&title).strong()).truncate())
-            .on_hover_text(title);
-    });
-    ui.separator();
-    if let Some(patch) = &v.preview {
-        patch.draw(
-            ui,
-            (
-                "git-patch",
-                key,
-                matches!(choice, Some(GitQuery::File { staged: true, .. })),
-            ),
-            c,
-        );
-    } else if v.error.is_none() {
-        ui.spinner();
-    }
 }

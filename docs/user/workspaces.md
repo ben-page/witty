@@ -239,14 +239,15 @@ or to open it in a narrow window.
   can appear in both lists. Conflicts have their own group. The branch line can also show a merge
   in progress or a paused rebase, cherry-pick or revert. **Copy** copies the returned preview.
 - **History** opens first on a clean checkout or a bare repository. Select a commit to read its message,
-  summary and patch. A merge shows changes from its first parent. The filter searches the displayed
-  page by subject, author, ref or commit ID. Clear it to see the graph again.
+  summary and patch. A merge starts with the first parent. Use **Parents** to choose another.
+  [Compare commits](#compare-commits) or [trace a line](#trace-a-line) without checking them out.
 - Under **Worktrees**, click a checkout to switch this tab to it. Double-click or right-click and choose
   **Open in Next Tab** to keep the current view and open a new one beside it. Neither action checks out
   a branch or moves a shell. Approve a new folder before reading it, or choose **Back to Previous Worktree**.
   This tab remembers up to eight recently approved paths in this window and rechecks each one on return.
 - Select a branch under **Branches** or **Remotes**, a commit tag under **Tags**, or an entry under
   **Stashes** to inspect its commit in History. Even a tip outside the displayed page has a preview.
+  Right-click and choose **History from here** to limit the graph to that tip and its ancestors.
   **Submodules** lists folders from the indexed `.gitmodules`. Select one to open the local checkout.
 - **Terminals** lists matching terminals by tab title. Split panes have separate rows with pane numbers.
   Choose a row to focus that terminal, or **New Terminal Here** to start another. **Go to Terminal**
@@ -255,15 +256,73 @@ or to open it in a narrow window.
   to compare two selections independently. Drag pane borders to resize. In a narrow window, use
   **Show list** and **Show diff** to move between a list and its preview.
 
-The tab is read-only. Use a terminal for staging, commits, fetching and pushing. **Refresh** rereads
-the local state, including upstream counts based on refs you already have. Witty checks again on focus
-and about every five seconds while the tab is visible and focused. After an error, check the folder or
-Git installation and retry. The first view holds up to 1,024 changed paths, 128 worktrees and 128 commits.
-The sidebar shows up to 4,096 branch, remote, tag and stash entries in total and 128 submodules.
-Each patch preview is limited to 512 KiB. A notice marks incomplete results.
+The Git tab is read-only. Use a terminal for staging, committing, fetching and pushing. **Refresh**
+reads local data, including upstream counts based on refs you already have. The active tab checks
+on focus and about every five seconds while visible and focused. Working Copy updates its file list.
+History keeps the commits you started with. If another process changes a ref, a notice appears above
+the graph. Choose **Refresh** to start again from the latest tips. After a read error, check the
+folder or Git installation and retry.
 
 A workspace can have up to 128 Git tabs. Its Git tabs stay open when its last shell exits. Closing a Git
 tab adds nothing to Recently Closed. Closing the last tab still checks a running scratch terminal.
+
+### Compare commits
+
+Choose **Older** and **Newer** to page through history. **Refs** searches branches, tags and stashes.
+Pin up to 16 frequently used refs at the top of that list. The text field above the graph filters the
+visible page by subject, author, ref or ID. Clear it to see the graph again.
+
+Use **Search history** for a message, author, commit ID or prefix, dates or a repository-relative
+path. Dates use the committer's day in UTC, including both endpoints. The search uses the starting
+ref selected under **Refs**. Choose **Reset** to return to all refs.
+
+1. Right-click the older commit or a sidebar branch and choose **Mark for comparison**.
+2. Right-click the other commit or branch. **Compare with marked** shows the difference between
+   their trees. **Compare from merge base** shows what changed on the second side since their
+   common ancestor. Witty asks you to choose another comparison if there is no single merge base.
+3. Choose **Files** for the changed paths, then a path for its patch. A rename shows both names.
+   **Tree** browses all the files at the destination commit. You can also double-click a graph row
+   to open its tree.
+
+### Trace a line
+
+From **Working Copy**, choose a file and then **File History** or **Blame**. These read the version
+at HEAD, using the old name for a staged rename. You can also open a file from a commit's **Tree**
+and choose **Blame** there. **Folder history** shows changes under a directory. For individual
+files, **Follow file renames** in the search form uses Git's rename detection.
+
+Choose a line or enter its number and press **Go**. **Commit** shows the commit that introduced it.
+**Parent** follows Git's previous filename into the parent. Unchanged lines track insertions and
+deletions above them. If a line was inserted or replaced, Witty labels the nearest position. A
+limited comparison can give only an approximate position.
+
+**Back** and **Forward** return to recent selections, including the original graph row and page
+filter. Refreshing, switching worktrees or leaving the tab releases the history pages. If an old
+selection expires, reopen it from the current list.
+
+### Read a diff
+
+- Choose **Unified** or **Split**. Use **Options** to set the number of context lines, show spaces
+  and tabs, or ask Git to ignore whitespace. **Find** searches the received text. The hunk
+  buttons move between groups of changes. In a narrow pane they move under **Options**.
+- **Copy** copies the whole received patch. Select a line, then drag or Shift-click to extend the
+  selection. Right-click for **Copy line** or **Copy lines** without the gutter and patch markers.
+- **Open in Editor** and **Edit working file** open the file currently checked out in this worktree,
+  at the selected line when supported by your [editor](links.md#what-opens-where). They require
+  an existing, regular text file. A terminal editor opens in a new tab at the worktree root.
+  There is no checked-out file in a bare repository.
+
+### Review limits
+
+Witty marks partial results. The sidebar holds up to 128 worktrees, 128 submodules and 4,096
+branches, remote entries, tags and stashes in total. Working Copy lists up to 1,024 changed paths.
+History shows 128 commits per page and up to 32,768 results per search. Narrow a large result with
+a ref or search term. A graph can show 32 lanes. Filtered lists omit edges across missing commits.
+
+Trees, changed paths and source text page in groups of up to 1,024 entries. A preview starts at
+512 KiB. **Show more** raises the limit to 4 MiB for a patch or 2 MiB for a file. Blame requires
+a text file of at most 2 MiB. Source lines show up to 4 KiB each. Binary files and images have
+a summary. The diff displays up to 100,000 rows and highlights up to 65,536 matches.
 
 ## Branch label and repo marker
 
@@ -451,9 +510,10 @@ Most refreshes read the branch directly from `HEAD`. A failed lookup leaves the 
 for a while.
 
 [Git tabs](#git-tabs) use additional local commands after approval. The installed Git needs
-`--no-lazy-fetch`, NUL-delimited worktree listings and porcelain v2 status. Witty disables pagers,
-optional locks, prompts, lazy fetching, hooks, external diff programs and text conversion for these
-reads. Your repository's configuration and Git's ownership checks still apply.
+`--no-lazy-fetch`, NUL-delimited worktree listings, porcelain v2 status and first-parent merge diffs.
+History and blame use the actual objects, ignoring replacement refs. Witty disables pagers, optional
+locks, prompts, lazy fetching, hooks, external diff programs and text conversion for these reads.
+Your repository's configuration and Git's ownership checks still apply.
 
 ## Known limits
 

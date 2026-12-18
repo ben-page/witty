@@ -1,7 +1,6 @@
 # Keyboard
 
-Everything in Witty can be done from the keyboard. There are three ways in: shortcuts, menu chords, and the command
-palette (Ctrl+Shift+P). **Witty mode** (Ctrl+Shift+L) switches Witty's own keys on and off: while it is off, every
+Witty offers shortcuts, menu chords and the command palette (Ctrl+Shift+P). **Witty mode** (Ctrl+Shift+L) switches Witty's own keys on and off: while it is off, every
 key goes to the program. Every command in the menus is also in the palette, with or without a shortcut, along with a
 Move Pane to Workspace row for each workspace the focused pane can move to. In a window with no workspace (one that
 shows only the Overview), the palette lists only the commands that can run there. In a window with a workspace, a
@@ -129,6 +128,20 @@ To enter menu mode with F10, bind it by hand:
 [keys]
 menu_mode = "f10"
 ```
+
+## Reviewing Git changes
+
+Choose **Open Git** in the command palette or press the File menu chord followed by **g**.
+In a [Git tab](workspaces.md#git-tabs), search and filter fields take text directly.
+A hidden terminal does not receive it.
+
+- In History, Ctrl-click a commit to mark it, then Shift-click another to compare the two.
+  In **Search history**, press **Enter** in a field to apply a search.
+- In a diff, click a line and use **Up** and **Down** to move. Hold **Shift** to extend the
+  selection. **Ctrl+C** copies selected lines. The **Copy** button copies the whole preview.
+- In the diff's **Find** field, **Enter** moves to the next match, **Shift+Enter** to the previous
+  one and **Escape** closes the field.
+- While viewing source or blame, type a line number in **Line** and press **Enter** to jump to it.
 
 ## Search
 

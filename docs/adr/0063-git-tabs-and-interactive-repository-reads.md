@@ -36,6 +36,10 @@ a live hint. Neither the saved layout nor an upgrade grants access to a reposito
 Wire version 37 adds in-place worktree navigation, repository lists and selection of a reference
 by row. These additions leave the layout format unchanged.
 
+Wire version 38 carries history pages, file exploration, comparisons, diff options and checked
+editor targets. No history page, review position or editor command is sent in workspace updates
+or saved in the layout.
+
 ### Approval applies to one attached view
 
 The server resolves a terminal hint only within the requesting workspace. An OSC 7 remote folder
@@ -67,6 +71,28 @@ Reference names and remote names are labels. The server keeps the resolved commi
 so a preview cannot change targets when a branch moves. Submodule folders are candidates
 from the indexed `.gitmodules` blob, with config includes disabled. No remote URL is sent,
 and listing a folder never approves it.
+
+### A history page belongs to the snapshot that supplied its tips
+
+History starts from full commit IDs captured with the sidebar, including HEAD. The reader
+preserves their labels and carries the outgoing lanes across page boundaries. It can rebuild the
+lanes from the same tips after a jump. Filtered lists can skip parents, so they omit graph edges.
+Polling compares live refs with the captured tips. A change offers a fresh snapshot without
+retargeting the current graph. Interactive reads ignore replacement refs so a replacement
+cannot silently change the object behind a previously displayed ID.
+
+The router resolves commit IDs and path handles against the active board and a bounded set of
+its replies. A path handle names a publishing request and slot, including the separate source
+of a rename. A search can also take a typed literal relative path. That predicate gives no
+permission to read an arbitrary working file. The server retains up to 24 recent page mappings
+with a 16 MiB accounting budget. An expired selection fails. A refresh drops all old mappings.
+The UI keeps up to 12 navigation entries with selectors and discards late replies. A background
+thread per window prepares patches on demand. Only the newest waiting patch is retained.
+
+Opening an editor is a separate explicit action on the checked-out file. The server requires
+an existing regular file whose canonical path matches the worktree path. The window verifies
+the active board and delegates text and desktop checks to the link worker. A terminal editor
+starts in the selected worktree only while that board remains active.
 
 ### Process and scheduling boundaries
 

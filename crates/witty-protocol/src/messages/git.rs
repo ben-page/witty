@@ -1,5 +1,6 @@
 //! Git view controls. The workspace carries only navigation state.
 
+use crate::review;
 use crate::{LayoutNode, LayoutView, TabId, TerminalId, WirePath};
 use serde::{Deserialize, Serialize};
 
@@ -117,6 +118,25 @@ pub enum GitQuery {
     Commit(u32),
     /// Inspect a commit from a branch, tag or stash row, including off-page tips.
     Reference(u32),
+    /// Request a page or search from frozen revision tips.
+    History(Box<review::history::Request>),
+    /// Poll for local ref movement without changing those tips.
+    CheckWalk,
+    /// Tree, changed file list, historical content or line attribution.
+    Explore(Box<review::explore::Request>),
+    /// Single commit, pair of commits or merge-base comparison.
+    Compare(Box<review::Patch>),
+    /// A working file with non-default preview settings.
+    Working {
+        /// Zero-based status row.
+        row: u32,
+        /// Compare the index against HEAD.
+        staged: bool,
+        /// Comparison options.
+        options: review::Options,
+    },
+    /// Validate an explicit request to edit a working file.
+    Editor(review::PathKey),
 }
 
 use crate::{WireText, WireVec};
@@ -140,6 +160,21 @@ pub enum GitAnswer {
         message: WireText<256>,
         /// New approval needed to proceed.
         reconnect: bool,
+    },
+    /// One bounded page of the frozen history.
+    History(Box<review::history::Page>),
+    /// Tree, changed paths, content or authorship.
+    Explore(Box<review::explore::Page>),
+    /// Revision tips moved since this snapshot was taken.
+    Moved(bool),
+    /// Checked absolute path of the working file the user chose.
+    Editor(WirePath),
+    /// Larger preview explicitly requested by the window.
+    Expanded {
+        /// Plain text returned for this selection.
+        text: WireText<{ witty_core::git::MAX_EXPANDED_PATCH }>,
+        /// A further size limit was reached.
+        truncated: bool,
     },
 }
 
@@ -183,6 +218,8 @@ pub struct GitSnapshot {
     pub submodules: WireVec<WirePath, MAX_SUBMODULES>,
     /// Graph page, newest first.
     pub commits: WireVec<GitCommit, MAX_COMMITS>,
+    /// Layout calculated with the frozen walk in a reader worker.
+    pub graph: review::history::Graph,
     /// Some records were omitted.
     pub incomplete: bool,
     /// Older history exists.

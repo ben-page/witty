@@ -42,6 +42,12 @@ Click **docs/api-guide** on the first tab. Check that the [Git tab](workspaces.m
 to `~/harbor-api-guide` before trusting it. Pick an unstaged file under **Working Copy**, then pick a
 commit in **History**. **Go to Terminal** takes you back to the same agent.
 
+If the agent keeps committing while you read, History holds your place and shows a notice when
+the tips change. Choose **Refresh** when you want the new history. To review just the agent's
+branch changes, mark the base branch for comparison, right-click the agent's branch and choose
+**Compare from merge base**. **Files** opens the changed paths. Use **Tree** and **Blame** to
+[trace a line through a rename](workspaces.md#trace-a-line), then **Back** to retrace your steps.
+
 Return to that Git tab and click `harbor-rate-limits` under **Worktrees** to review the second agent's
 changes in place. Double-click a worktree to open it in the next tab. Neither action moves an agent
 or checks out a branch. The **Terminals** list uses the names on the terminal tabs.

@@ -9,12 +9,14 @@ use std::sync::{
 use std::time::{Duration, Instant};
 
 use crossbeam_channel::Sender;
-use witty_core::git::{Failure, File, Identity, Query, Reader, Scope, WorktreePins};
+use witty_core::git::{Failure, Identity, Query, Reader, WorktreePins};
 use witty_core::{TabId, WindowId, WorkspaceId};
 use witty_protocol::{GitAnswer, GitQuery, ServerMsg};
 
 use super::{Router, RouterMsg};
 
+mod selection;
+use selection::Rows;
 mod worker;
 pub(crate) use worker::Completion;
 
@@ -37,35 +39,6 @@ impl Tag {
     }
 }
 
-struct Rows {
-    tab: TabId,
-    generation: u64,
-    worktrees: Vec<String>,
-    files: Vec<File>,
-    commits: Vec<String>,
-    references: Vec<Option<String>>,
-}
-
-impl Rows {
-    fn file(&self, row: u32, staged: bool) -> Option<Query> {
-        let file = self.files.get(row as usize)?;
-        let xy = file.xy;
-        let scope = match (staged, file.conflict, xy) {
-            (false, true, _) => Scope::Conflict,
-            (false, false, [b'?', b'?']) => Scope::Untracked,
-            (false, false, [_, y]) if y != b'.' => Scope::Unstaged,
-            (true, false, [x, _]) if !matches!(x, b'.' | b'?') => Scope::Staged,
-            _ => return None,
-        };
-        let renamed = matches!(xy[usize::from(!staged)], b'R' | b'C');
-        Some(Query::File {
-            scope,
-            path: file.path.clone(),
-            original: if renamed { file.original.clone() } else { None },
-        })
-    }
-}
-
 struct Pending {
     tag: Tag,
     cancel: Arc<AtomicBool>,
@@ -83,7 +56,7 @@ struct Window {
     workspace: Option<WorkspaceId>,
     last: u64,
     pins: HashMap<TabId, WorktreePins<Identity>>,
-    rows: Option<Rows>,
+    rows: Option<Box<Rows>>,
     pending: Option<Pending>,
 }
 
@@ -110,24 +83,15 @@ impl Window {
             .get(&tag.tab)
             .and_then(|p| p.get(folder))
             .ok_or(Failure::Replaced)?;
-        let rows = self
-            .rows
-            .as_ref()
-            .filter(|r| r.tab == tag.tab && r.generation == generation);
-        let read = match query {
-            GitQuery::Refresh => Some(Query::Snapshot),
-            GitQuery::Reference(i) => rows
-                .and_then(|r| r.references.get(i as usize))
-                .and_then(Clone::clone)
-                .map(Query::Commit),
-            GitQuery::Commit(i) => rows
-                .and_then(|r| r.commits.get(i as usize))
-                .cloned()
-                .map(Query::Commit),
-            GitQuery::File { row, staged } => rows.and_then(|r| r.file(row, staged)),
-            GitQuery::Approve(_) => None,
-        }
-        .ok_or(Failure::Invalid)?;
+        let read = if matches!(query, GitQuery::Refresh) {
+            Query::Snapshot
+        } else {
+            self.rows
+                .as_ref()
+                .filter(|r| r.tab == tag.tab && r.generation == generation)
+                .ok_or(Failure::Invalid)?
+                .resolve(&query)?
+        };
         Ok((Some(id.clone()), read))
     }
 }
@@ -299,9 +263,22 @@ impl Router {
         };
         let answer = match done.result {
             Ok(reply) => {
-                if let Some((id, rows)) = reply.board {
-                    w.pins.entry(tag.tab).or_default().remember(folder, id);
-                    w.rows = Some(rows);
+                if let Some(update) = reply.update {
+                    match update {
+                        worker::Update::Board(id, rows) => {
+                            w.pins.entry(tag.tab).or_default().remember(folder, id);
+                            w.rows = Some(rows);
+                        }
+                        worker::Update::Published(publication, walk) => {
+                            let Some(rows) = w.rows.as_mut() else {
+                                return;
+                            };
+                            rows.remember(publication);
+                            if let Some(walk) = walk {
+                                rows.walk = walk;
+                            }
+                        }
+                    }
                 }
                 reply.answer
             }

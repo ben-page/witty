@@ -207,7 +207,7 @@ fn expired_clicks_do_not_even_check_the_file() {
         Open::InTab {
             file: "/a.txt".into(),
             argv: vec!["vi".into()],
-            term: TerminalId::from(1),
+            source: crate::app::links::Source::Terminal(TerminalId::from(1)),
             deadline,
         },
         Open::Editor {
@@ -239,7 +239,7 @@ fn an_expired_tab_reply_cannot_launch_an_editor() {
                 open: Open::InTab {
                     file: "/a.txt".into(),
                     argv: vec!["vi".into(), "/a.txt".into()],
-                    term: term(1),
+                    source: crate::app::links::Source::Terminal(term(1)),
                     deadline: Instant::now(),
                 },
                 origin: Origin::Link,

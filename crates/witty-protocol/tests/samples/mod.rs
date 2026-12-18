@@ -1352,6 +1352,12 @@ wire_enum!(
         ("File", 2, GitQuery::File { .. } => GitQuery::File { row: 2, staged: false }),
         ("Commit", 3, GitQuery::Commit(..) => GitQuery::Commit(1)),
         ("Reference", 4, GitQuery::Reference(..) => GitQuery::Reference(2)),
+        ("History",5,GitQuery::History(..)=>GitQuery::History(Box::new(witty_protocol::review::history::Request::first()))),
+        ("CheckWalk",6, GitQuery::CheckWalk=>GitQuery::CheckWalk),
+        ("Explore",7,GitQuery::Explore(..)=>GitQuery::Explore(Box::new(witty_protocol::review::explore::Request::tree(WireText::cut("a"),None)))),
+        ("Compare",8,GitQuery::Compare(..)=>GitQuery::Compare(Box::default())),
+        ("Working",9,GitQuery::Working{..}=>GitQuery::Working{row:0,staged:true,options:witty_protocol::review::Options::default()}),
+        ("Editor",10,GitQuery::Editor(..)=>GitQuery::Editor(witty_protocol::review::PathKey{request:8,index:4})),
     ]
 );
 
@@ -1374,6 +1380,11 @@ wire_enum!(
         ("Snapshot", 0, GitAnswer::Snapshot(..) => GitAnswer::Snapshot(Box::default())),
         ("Preview", 1, GitAnswer::Preview { .. } => GitAnswer::Preview { text: WireText::cut("diff"), truncated: false }),
         ("Error", 2, GitAnswer::Error { .. } => GitAnswer::Error { message: WireText::cut("Offline"), reconnect: true }),
+        ("History",3,GitAnswer::History(..)=>GitAnswer::History(Box::default())),
+        ("Explore",4,GitAnswer::Explore(..)=>GitAnswer::Explore(Box::new(witty_protocol::review::explore::Page::Tree(witty_protocol::review::explore::Tree::default())))),
+        ("Moved",5, GitAnswer::Moved(..)=>GitAnswer::Moved(true)),
+        ("Editor",6,GitAnswer::Editor(..)=>GitAnswer::Editor(witty_protocol::WirePath::new("/r/a").expect("path"))),
+        ("Expanded",7,GitAnswer::Expanded{..}=>GitAnswer::Expanded{text:WireText::cut("preview"), truncated:true}),
     ]
 );
 

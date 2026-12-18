@@ -47,7 +47,7 @@ impl Run<'_> {
         args: &[&str],
         paths: &[&OsStr],
         limit: usize,
-        no_index: bool,
+        one_is_success: bool,
     ) -> Result<Output, Failure> {
         self.remaining()?;
         let mut child = Command::new("git")
@@ -64,6 +64,7 @@ impl Run<'_> {
             .args([
                 "--no-pager",
                 "--literal-pathspecs",
+                "--no-replace-objects",
                 "--no-optional-locks",
                 "--no-lazy-fetch",
                 "-c",
@@ -93,7 +94,7 @@ impl Run<'_> {
         let result = self.collect(&mut child, &mut bytes, limit);
         match result {
             Ok(Some(0)) => Ok(Output { bytes, cut: false }),
-            Ok(Some(1)) if no_index => Ok(Output { bytes, cut: false }),
+            Ok(Some(1)) if one_is_success => Ok(Output { bytes, cut: false }),
             // Git's usage error on an unsupported global option.
             Ok(Some(129)) => Err(Failure::Unavailable),
             Ok(Some(_)) => Err(Failure::Read),

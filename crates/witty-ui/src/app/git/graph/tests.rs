@@ -1,0 +1,221 @@
+//! Exercise the graph in a headless egui context with a synthetic board.
+use super::*;
+use crate::{
+    app::test_support::{shapes, text, window},
+    test_events,
+};
+use witty_protocol::review::history::Request;
+use witty_protocol::{GitRefKind, GitReference, WireText, WireVec};
+
+fn commit(number: u32) -> GitCommit {
+    GitCommit {
+        oid: WireText::cut(format!("{number:040x}")),
+        subject: WireText::cut(format!("Revision {number}")),
+        author: WireText::cut("Test"),
+        date: WireText::cut("2024-01-02"),
+        ..GitCommit::default()
+    }
+}
+
+struct Screen {
+    ctx: egui::Context,
+    data: GitSnapshot,
+    h: History,
+    page: Option<history::Page>,
+    selected: Option<String>,
+    width: f32,
+}
+
+impl Default for Screen {
+    fn default() -> Self {
+        Self {
+            ctx: egui::Context::default(),
+            data: GitSnapshot {
+                commits: WireVec::cut((1..=128).map(commit).collect()),
+                more_commits: true,
+                references: [GitReference {
+                    kind: GitRefKind::Branch,
+                    name: WireText::cut("topic"),
+                    oid: Some(commit(6).oid),
+                }]
+                .into(),
+                ..GitSnapshot::default()
+            },
+            h: History::default(),
+            page: None,
+            selected: None,
+            width: 840.0,
+        }
+    }
+}
+
+impl Screen {
+    fn draw(&mut self, events: Vec<egui::Event>) -> (egui::FullOutput, Option<Intent>) {
+        let c = crate::chrome::chrome_colors(&witty_config::ColorScheme::default());
+        let input = egui::RawInput {
+            screen_rect: Some(window(self.width, 540.0)),
+            events,
+            ..egui::RawInput::default()
+        };
+        let mut action = None;
+        let mut out = self.ctx.run_ui(input, |ui| {
+            action = draw(
+                ui,
+                &mut self.h,
+                Input {
+                    data: &self.data,
+                    page: self.page.as_ref(),
+                    selected: self.selected.as_deref(),
+                    marked: None,
+                    reveal: self.selected.is_some(),
+                },
+                &c,
+            );
+        });
+        out.textures_delta.clear();
+        (out, action)
+    }
+
+    fn click(&mut self, label: &str) -> Option<Intent> {
+        let out = self.draw(Vec::new()).0;
+        let pos = text(&out, label).1.center();
+        self.draw(vec![egui::Event::PointerMoved(pos)]);
+        self.draw(vec![test_events::primary(pos, true)]);
+        self.draw(vec![test_events::primary(pos, false)]).1
+    }
+}
+
+#[test]
+fn graph_paints_visible_rows_and_reveals_an_offscreen_selection_by_identity() {
+    let mut screen = Screen::default();
+    let out = screen.draw(Vec::new()).0;
+    text(&out, "Revision 1");
+    assert!(
+        !shapes(&out)
+            .iter()
+            .any(|s| matches!(s,egui::Shape::Text(t) if t.galley.text()=="Revision 128"))
+    );
+    screen.selected = Some(commit(128).oid.into_string());
+    text(&screen.draw(Vec::new()).0, "Revision 128");
+}
+
+#[test]
+fn paging_preserves_the_active_branch_and_search() {
+    let mut screen = Screen {
+        width: 395.0,
+        ..Screen::default()
+    };
+    assert!(matches!(screen.click("Older"),Some(Intent::History(q)) if q.offset==128));
+    let mut q = Request::branch(commit(6).oid);
+    q.offset = 128;
+    q.filter.author = WireText::cut("Test");
+    screen.page = Some(history::Page {
+        request: q.clone(),
+        commits: [commit(333)].into(),
+        ..history::Page::default()
+    });
+    screen.h.received();
+    assert!(
+        matches!(screen.click("Newer"),Some(Intent::History(r)) if r.offset==0 && r.filter==q.filter && r.at==q.at)
+    );
+    text(&screen.draw(Vec::new()).0, "From topic   ·   Author Test");
+}
+
+#[test]
+fn quick_filter_and_double_click_resolve_the_exact_displayed_commit() {
+    let mut screen = Screen::default();
+    screen.h.search = "revision 114".into();
+    assert!(
+        matches!(screen.click("Revision 114"),Some(Intent::Inspect(id)) if id==commit(114).oid)
+    );
+    assert!(
+        matches!(screen.click("Revision 114"),Some(Intent::Tree{at,folder:None}) if at==commit(114).oid)
+    );
+    screen.h.clear_filter();
+    assert_eq!(screen.h.search, "");
+    screen.page = Some(history::Page {
+        commits: [commit(202)].into(),
+        ..history::Page::default()
+    });
+    screen.h.received();
+    assert!(
+        matches!(screen.click("Revision 202"),Some(Intent::Inspect(id)) if id==commit(202).oid)
+    );
+}
+
+#[test]
+fn a_ref_pin_is_independent_of_the_filtered_graph_and_selects_the_exact_tip() {
+    let mut screen = Screen::default();
+    screen.click("Refs");
+    screen.click("Pin");
+    screen.draw(Vec::new());
+    assert!(matches!(screen.click("topic"),Some(Intent::History(q)) if q.at==Some(commit(6).oid)));
+    screen.h.clear_filter();
+    screen.h.received();
+    screen.click("Refs");
+    text(&screen.draw(Vec::new()).0, "Unpin");
+}
+
+#[test]
+fn a_history_search_starts_at_the_first_page_and_preserves_the_chosen_branch() {
+    let mut screen = Screen {
+        width: 390.0,
+        ..Screen::default()
+    };
+    let mut scope = Request::branch(commit(6).oid);
+    scope.offset = 128;
+    screen.page = Some(history::Page {
+        request: scope,
+        commits: [commit(333)].into(),
+        ..history::Page::default()
+    });
+    screen.click("Search history");
+    screen.click("Message contains");
+    screen.draw(vec![test_events::text("literal [a]")]);
+    assert!(
+        matches!(screen.click("Search"),Some(Intent::History(q)) if q.offset==0 && q.at==Some(commit(6).oid) && q.filter.message=="literal [a]")
+    );
+}
+
+#[test]
+fn a_wide_graph_keeps_the_subject_readable_in_a_narrow_window() {
+    let mut screen = Screen {
+        width: 330.0,
+        ..Screen::default()
+    };
+    screen.data.graph = history::Graph {
+        lanes: [history::Lane {
+            column: 31,
+            ..history::Lane::default()
+        }]
+        .into(),
+        width: 32,
+        ..history::Graph::default()
+    };
+    let out = screen.draw(Vec::new()).0;
+    assert!(text(&out, "Revision 1").1.right() < screen.width);
+}
+
+#[test]
+fn a_merge_context_menu_can_compare_against_the_second_parent_on_an_older_page() {
+    let mut screen = Screen::default();
+    let mut merge = commit(130);
+    merge.parents = [commit(131).oid, commit(132).oid].into();
+    screen.page = Some(history::Page {
+        commits: [merge].into(),
+        ..history::Page::default()
+    });
+    let pos = text(&screen.draw(Vec::new()).0, "Revision 130").1.center();
+    screen.draw(vec![egui::Event::PointerMoved(pos)]);
+    for pressed in [true, false] {
+        screen.draw(vec![test_events::button(
+            pos,
+            egui::PointerButton::Secondary,
+            pressed,
+            egui::Modifiers::NONE,
+        )]);
+    }
+    assert!(
+        matches!(screen.click("Compare with parent 2"),Some(Intent::Range(r)) if r.to==commit(130).oid && r.from==Some(commit(132).oid) && !r.merge_base)
+    );
+}

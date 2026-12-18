@@ -33,7 +33,7 @@ impl Run<'_> {
         Ok(())
     }
 
-    fn references(&self, s: &mut Snapshot) -> Result<(), Failure> {
+    pub(crate) fn references(&self, s: &mut Snapshot) -> Result<(), Failure> {
         let out=self.run(&[
             "for-each-ref","--sort=refname",
             &format!("--count={}",MAX_REFS+1),

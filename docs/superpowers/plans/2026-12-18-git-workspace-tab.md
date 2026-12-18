@@ -91,7 +91,7 @@ graph and change states. Show progress, cancellation where safe, errors and rece
 
 Implementation started at `d5a6a42f2`. See [ADR 0063](../../adr/0063-git-tabs-and-interactive-repository-reads.md)
 for tab ownership, trust, deadlines and migration. This checkpoint covers the two-agent demonstration.
-The rest of step 3 and all repository-changing actions are still open.
+Step 3 now includes the review tools below. Repository-changing actions start at step 4.
 
 ### Reference actions
 
@@ -176,6 +176,35 @@ letters on Linux. Keep per-worktree view preferences separate from shared reposi
   `scripts/check.sh` passed 7,931 Rust tests with 0 failures and 53 ignored, plus 387 script
   tests with 0 failures.
 
+### Reviewing history and changes
+
+- The server freezes full tips and labels per snapshot. History uses 128-row pages with carried
+  lanes. Filtered lists omit edges across missing commits. A live ref change leaves the current
+  selection intact until Refresh. Ignoring replacement refs keeps a previously read commit
+  stable even if a replacement appears between pages.
+- The window can compare chosen commits, either merge parent or a unique merge base, browse
+  changed paths and trees, follow file and folder history and trace blame into a parent. The
+  previous path comes from Git. Zero-context blob comparisons account for inserted and deleted
+  lines. Insertions and replacements use a labeled nearest position.
+- Working Copy and History use one viewer. A background job prepares line numbers and split
+  alignment. Context and whitespace comparison options request a fresh Git patch. Copy, Find,
+  syntax coloring and view changes use the received text. Opening the current text file uses
+  the configured editor and the link worker's checks.
+- The read budget is deliberate. Long walks, very large changes, source lines and files have
+  [visible limits](../../user/workspaces.md#review-limits). Blob and image previews report type
+  and size. Exact matches on long histories can use a unique ID. Ambiguous prefixes and rename
+  searches can exhaust the scan budget. Review counts, caps and the selector lifetime are
+  separate from future write validation.
+- Disposable repositories exercise an empty checkout, bare and shallow history, byte-sensitive
+  names, a cross-page merge, force-moved tips, both merge parents, rename blame, binary files,
+  long lines and the expanded preview. On a 40,000-commit SHA-256 fixture the sampled first,
+  second and two deep pages agreed with Git. A desktop run searched a file, compared both
+  parents, followed a line through a rename and returned to the merge. An external branch
+  appeared only on Refresh. Both linked indexes and HEADs stayed unchanged.
+
+- The workspace gate passed with 8,031 Rust tests and 391 script checks. 53 Rust tests were
+  ignored. The guide build, link crawl and 49 site tests passed.
+
 ## Delivery sequence
 
 Each numbered step ends with a working tree that builds. Within a step land small end-to-end
@@ -253,16 +282,16 @@ leaves another window's terminal interactive.
       a first page of graph rows, commit details and the selected commit’s diff. Include the
       worktree switch and return to terminal. Verify the two-agent demonstration before expanding
       search, comparison and file tools.
-- [ ] Page a topologically ordered graph with stable lanes across page boundaries, refs, HEAD,
+- [x] Page a topologically ordered graph with stable lanes across page boundaries, refs, HEAD,
       tags, stashes, author, date and subject. Freeze the revision tips for a walk. Offer refresh
       when they move. Add branch, author, date, path, message and object ID search, pinned refs,
       commit details, tree browsing, two-revision and merge-base comparisons.
-- [ ] Build one diff viewer for unstaged, staged, untracked, commit, compare and stash views.
+- [x] Build one diff viewer for unstaged, staged, untracked, commit, compare and stash views.
       Include unified and split modes, line numbers, intraline highlights, context expansion,
       whitespace controls, search, copy, syntax coloring and open in editor. Show renames, mode
       changes, binary files, symlinks and submodule pointers accurately. Cap previews and let the
       user request more. Show when a result is incomplete.
-- [ ] Add file and folder history, rename following where meaningful, blame with parent navigation,
+- [x] Add file and folder history, rename following where meaningful, blame with parent navigation,
       and return to the originating selection. Compute graph rows and diff data off the render path.
       Keep only a bounded working set of pages and render visible rows.
 

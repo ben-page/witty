@@ -6,7 +6,8 @@
 - [Installing Witty](install.md): `scripts/install.sh`, upgrading and uninstalling.
 - [Workspaces and git context](workspaces.md): windows, the scratch terminal, workspaces, window modes and the branch
   label.
-- [Git tabs](workspaces.md#git-tabs) let you review changes and commit history beside your terminals.
+- [Git tabs](workspaces.md#git-tabs) let you review diffs, [compare commits](workspaces.md#compare-commits)
+  and [trace a line](workspaces.md#trace-a-line) beside your terminals.
 - [Shell integration](shell-integration.md): how Witty learns a terminal's folder and running command.
 - [Keyboard](keyboard.md): Witty mode, menu chords, the mouse, scrolling, the default shortcuts and how to remap them.
 - [Links](links.md): Ctrl+click URLs and file paths in output; what opens where.

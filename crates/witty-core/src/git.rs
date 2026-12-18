@@ -1,6 +1,11 @@
 //! Interactive Git reads. Terminal context supplies hints, never an authorization.
 //! The server pins the identity in memory for one attached view only.
 
+pub mod explore;
+pub mod history;
+mod review;
+pub use review::{Comparison, DiffOptions, MAX_EXPANDED_PATCH};
+
 /// Maximum number of entries sent per status snapshot.
 pub const MAX_FILES: usize = 1024;
 /// Maximum number of worktrees per snapshot.
@@ -90,7 +95,28 @@ pub enum Query {
         path: Vec<u8>,
         /// Pre-rename path, when part of this comparison.
         original: Option<Vec<u8>>,
+        /// Hunk and size settings.
+        options: DiffOptions,
     },
+    /// Select a bounded history page from this view's frozen tips.
+    History(Box<history::Request>),
+    /// Poll live revision tips without replacing a frozen page.
+    CheckWalk(Box<history::Walk>),
+    /// Inspect immutable tree entries, changed paths, file contents or authorship.
+    Explore(Box<explore::Request>),
+    /// A revision comparison, optionally limited to one changed file.
+    Compare {
+        /// Authoritative revision pair.
+        range: Comparison,
+        /// Exact relative bytes.
+        path: Option<Vec<u8>>,
+        /// Source of a copy or rename.
+        original: Option<Vec<u8>>,
+        /// Hunk and size settings.
+        options: DiffOptions,
+    },
+    /// Verify the current working file for an explicit editor request.
+    Editor(Vec<u8>),
     /// Full hexadecimal object ID. A merge is shown against its first parent.
     Commit(String),
 }
@@ -202,6 +228,8 @@ pub struct Snapshot {
     pub references: Vec<Reference>,
     /// Absolute candidate folders from the indexed .gitmodules, never approved by discovery.
     pub submodules: Vec<String>,
+    /// Server-owned revision tips and lane state for paging this snapshot.
+    pub walk: history::Walk,
     /// Topologically ordered commits with refs.
     pub commits: Vec<Commit>,
     /// Some repository entries could not be included.
@@ -224,8 +252,16 @@ pub struct Preview {
 pub enum Data {
     /// Lightweight repository information.
     Snapshot(Box<Snapshot>),
+    /// A commit graph page and the lane state to resume the walk.
+    History(Box<history::Page>),
+    /// The visible walk diverged from local revisions.
+    Moved(bool),
+    /// Historical file information.
+    Explore(Box<explore::Page>),
     /// A comparison.
     Preview(Preview),
+    /// Approved absolute path of an existing working file.
+    Editor(String),
 }
 
 /// Failures safe to report to a window. Never include child output or environment.
@@ -239,6 +275,10 @@ pub enum Failure {
     Replaced,
     /// A malformed input or unsupported object.
     Invalid,
+    /// No common ancestor or several equally valid merge bases.
+    Base,
+    /// The current working file is absent or unavailable to an editor.
+    Editor,
     /// The read took too long.
     Timeout,
     /// The user left the view.
