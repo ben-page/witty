@@ -92,7 +92,7 @@ pub use time::UnixSeconds;
 /// The contract suites for adapter crates' tests: the one public path to them.
 #[cfg(any(test, feature = "conformance"))]
 pub mod conformance {
-    pub use crate::agent::conformance::adapter_conformance;
+    pub use crate::agent::conformance::{adapter_conformance, monitor_conformance};
     pub use crate::ports::store_conformance::{
         Retention, client_state_store_conformance, consent_store_conformance,
         layout_store_conformance, session_store_conformance,

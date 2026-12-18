@@ -4,8 +4,11 @@
 use std::path::PathBuf;
 
 use witty_agents::{ClaudeCodeAdapter, ClaudeConfig, GenericAdapter};
-use witty_core::conformance::adapter_conformance;
-use witty_core::{AdapterId, DetectContext, ForegroundProcess};
+use witty_core::conformance::{adapter_conformance, monitor_conformance};
+use witty_core::{
+    AdapterId, AgentInput, AgentOutput, AgentSessionId, DetectContext, Detection,
+    ForegroundProcess, MonitorContext, TerminalId,
+};
 
 fn samples() -> Vec<DetectContext> {
     let fg = |name: &str, argv: &[&str]| ForegroundProcess {
@@ -58,7 +61,15 @@ fn samples() -> Vec<DetectContext> {
 
 #[test]
 fn generic_adapter_conforms() {
-    adapter_conformance(&GenericAdapter::new(), &samples());
+    let adapter = GenericAdapter::new();
+    adapter_conformance(&adapter, &samples());
+    let outputs = monitor_conformance(
+        &adapter,
+        context(Detection::ByProfile),
+        [session_start()],
+        &[],
+    );
+    assert!(outputs.is_empty(), "{outputs:?}");
 }
 
 #[test]
@@ -67,7 +78,7 @@ fn claude_code_adapter_conforms() {
         config_dir: PathBuf::from("/no/such/.claude"),
         hook_command: vec!["/no/such/witty-server".into(), "hook".into()],
     });
-    adapter_conformance(&adapter, &samples());
+    claude_conformance(&adapter);
 }
 
 #[test]
@@ -76,5 +87,87 @@ fn claude_code_adapter_without_a_hook_command_conforms() {
         config_dir: PathBuf::from("/no/such/.claude"),
         hook_command: Vec::new(),
     });
-    adapter_conformance(&adapter, &samples());
+    claude_conformance(&adapter);
+}
+
+const PIDFILE: &str = "/no/such/.claude/sessions/42.json";
+const PROJECTS: &str = "/no/such/.claude/projects";
+const TRANSCRIPT: &[u8] = br#"{"type":"custom-title","customTitle":"review"}
+"#;
+
+fn context(detection: Detection) -> MonitorContext {
+    MonitorContext {
+        terminal: TerminalId::from(1),
+        cwd: Some("/work/repo".into()),
+        detection,
+        foreground: None,
+    }
+}
+
+fn session_start() -> AgentInput {
+    let path = format!("{PROJECTS}/-work-repo/s-1.jsonl");
+    AgentInput::Hook {
+        json: format!(
+            r#"{{"hook_event_name":"SessionStart","session_id":"s-1","transcript_path":"{path}"}}"#
+        )
+        .into_bytes(),
+    }
+}
+
+fn claude_conformance(adapter: &ClaudeCodeAdapter) {
+    adapter_conformance(adapter, &samples());
+    let pidfile = br#"{"pid":42,"sessionId":"s-1","cwd":"/work/repo","status":"busy"}"#;
+    let session = AgentOutput::Session(AgentSessionId::new("s-1").expect("session id"));
+    let title = AgentOutput::Title("review".into());
+    let mut process = context(Detection::ByProcess);
+    process.foreground = Some(ForegroundProcess {
+        pid: 42,
+        name: "claude".into(),
+        argv: vec!["claude".into()],
+        start_ticks: 9,
+        ..ForegroundProcess::default()
+    });
+    // The one valid path in the suite's Found answer differs from the cwd fallback.
+    let found = format!("{PROJECTS}/no-such/s-1.jsonl");
+    let outputs = monitor_conformance(
+        adapter,
+        process,
+        [],
+        &[(PIDFILE, pidfile), (&found, TRANSCRIPT)],
+    );
+    let [AgentOutput::Read { path, max_bytes }, rest @ ..] = outputs.as_slice() else {
+        panic!("expected the foreground process's pidfile read, got {outputs:?}");
+    };
+    assert_eq!(path, PIDFILE);
+    assert!(*max_bytes >= pidfile.len());
+    assert_eq!(
+        rest,
+        [
+            session.clone(),
+            AgentOutput::Find {
+                root: PROJECTS.into(),
+                file_name: "s-1.jsonl".into()
+            },
+            AgentOutput::Watch { path: found },
+            title.clone(),
+            AgentOutput::ActivityReset,
+        ]
+    );
+
+    let path = format!("{PROJECTS}/-work-repo/s-1.jsonl");
+    let outputs = monitor_conformance(
+        adapter,
+        context(Detection::ByHook),
+        [session_start()],
+        &[(&path, TRANSCRIPT)],
+    );
+    assert_eq!(
+        outputs,
+        [
+            session,
+            AgentOutput::Watch { path },
+            title,
+            AgentOutput::ActivityReset,
+        ]
+    );
 }

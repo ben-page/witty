@@ -3,7 +3,6 @@
 //! This is a test helper: it panics (asserts) on a violation, which is its purpose. It exists
 //! under `cfg(test)` and the `conformance` feature, for adapter crates' own tests.
 
-use std::collections::VecDeque;
 use std::fmt;
 
 use super::{
@@ -91,21 +90,30 @@ fn describe(input: &AgentInput) -> String {
     b.0
 }
 
-/// The answers to one of the monitor's requests, in garbage: a `Read` gets 1 MiB of garbage, a
-/// `Watch` a garbage growth then a reset, a `Find` garbage paths. Anything else is no request.
-fn answer(request: AgentOutput, big: &[u8]) -> Vec<AgentInput> {
+/// Answer an actual request, keeping its path or search keys. A sample read
+/// replaces the garbage. A sample transcript precedes the garbage and reset.
+fn answer(request: AgentOutput, big: &[u8], files: &[(&str, &[u8])]) -> Vec<AgentInput> {
+    let sample = |path: &str| {
+        files
+            .iter()
+            .find_map(|&(p, data)| (p == path).then_some(data))
+    };
     match request {
         AgentOutput::Read { path, .. } => vec![AgentInput::FileRead {
+            bytes: sample(&path).unwrap_or(big).to_vec(),
             path,
-            bytes: big.to_vec(),
         }],
-        AgentOutput::Watch { path } => vec![
-            AgentInput::FileAppended {
-                path: path.clone(),
-                bytes: big.to_vec(),
-            },
-            AgentInput::FileReset { path },
-        ],
+        AgentOutput::Watch { path } => {
+            let mut inputs = Vec::new();
+            for bytes in sample(&path).into_iter().chain([big]) {
+                inputs.push(AgentInput::FileAppended {
+                    path: path.clone(),
+                    bytes: bytes.to_vec(),
+                });
+            }
+            inputs.push(AgentInput::FileReset { path });
+            inputs
+        }
         AgentOutput::Find { root, file_name } => {
             let inside = format!("{root}/no-such/{file_name}");
             vec![AgentInput::Found {
@@ -131,12 +139,12 @@ fn is_request(o: &AgentOutput) -> bool {
     )
 }
 
-/// Hands `input` to `monitor` and checks the outputs; returns the requests among them.
-fn feed(monitor: &mut dyn AgentMonitor, input: AgentInput) -> impl Iterator<Item = AgentOutput> {
+/// Hands an input to the monitor and checks all its outputs.
+fn feed(monitor: &mut dyn AgentMonitor, input: AgentInput) -> Vec<AgentOutput> {
     let what = describe(&input);
     let outs = monitor.handle(input);
     check_outputs(&outs, &what);
-    outs.into_iter().filter(is_request)
+    outs
 }
 
 /// The fixed garbage the suite hands a monitor, whatever it asked for. `samples` add their
@@ -270,25 +278,56 @@ pub fn adapter_conformance(a: &dyn AgentAdapter, samples: &[DetectContext]) {
         detection: Detection::ByProfile,
         foreground: None,
     };
-    let (mut monitor, initial) = a.monitor(cx);
-    check_outputs(&initial, "monitor start");
-    let mut requests: VecDeque<AgentOutput> = initial.into_iter().filter(is_request).collect();
     let big = garbage_bytes(MIB);
-    for input in garbage_inputs(samples, &big) {
-        requests.extend(feed(monitor.as_mut(), input));
-    }
-    for _ in 0..MAX_ANSWERS {
-        let Some(request) = requests.pop_front() else {
-            break;
-        };
-        for input in answer(request, &big) {
-            requests.extend(feed(monitor.as_mut(), input));
-        }
-    }
+    run_monitor(a, cx, garbage_inputs(samples, &big), &[], &big);
 
     if let Some(i) = a.integration() {
         integration_conformance(i);
     }
+}
+
+/// Drives a fresh monitor with sample inputs, then answers up to 64 requests in
+/// order as in [`adapter_conformance`]. Returns every output for the adapter's
+/// tests to check. The samples and simulated files must describe no activity.
+/// Files supply bytes for a matching read or the first growth of a watch.
+/// Each watch also receives garbage and a reset.
+///
+/// # Panics
+/// If the monitor reports activity or makes an invalid read or find request.
+pub fn monitor_conformance(
+    a: &dyn AgentAdapter,
+    cx: MonitorContext,
+    inputs: impl IntoIterator<Item = AgentInput>,
+    files: &[(&str, &[u8])],
+) -> Vec<AgentOutput> {
+    run_monitor(a, cx, inputs, files, &garbage_bytes(MIB))
+}
+
+fn run_monitor(
+    a: &dyn AgentAdapter,
+    cx: MonitorContext,
+    inputs: impl IntoIterator<Item = AgentInput>,
+    files: &[(&str, &[u8])],
+    big: &[u8],
+) -> Vec<AgentOutput> {
+    let (mut monitor, mut outputs) = a.monitor(cx);
+    check_outputs(&outputs, "monitor start");
+    for input in inputs {
+        outputs.extend(feed(monitor.as_mut(), input));
+    }
+
+    // Newly issued requests join the end of the same queue.
+    let mut next = 0;
+    for _ in 0..MAX_ANSWERS {
+        let Some(i) = (next..outputs.len()).find(|&i| is_request(&outputs[i])) else {
+            break;
+        };
+        next = i + 1;
+        for input in answer(outputs[i].clone(), big, files) {
+            outputs.extend(feed(monitor.as_mut(), input));
+        }
+    }
+    outputs
 }
 
 /// Asserts that an adapter's integration meets its contract: `global_integration` answers the
