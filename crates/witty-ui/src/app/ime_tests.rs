@@ -1,6 +1,9 @@
 //! Input-method composition through the real `ClientApp` (see `test_support`):
 //! commits, the keyboard moving, keys during a preedit, and the per-frame
-//! glue (`ime_output`, the cursor reset, a resize).
+//! glue (`ime_output`, the cursor reset, a resize). The `same_frame` tests
+//! exercise event ordering across keys, pane menus and the palette.
+
+mod same_frame;
 
 use egui::{Event, Key, Modifiers};
 use witty_protocol::{ClientMsg, KeyKind, OverviewRequest, Pos, SplitDir, TermUpdate, TerminalId};
