@@ -32,7 +32,8 @@ fn text_is_plain_capped_and_escaped() {
 
 #[test]
 fn spoofing_characters_never_reach_a_label_or_a_body() {
-    let all = "\u{61c}\u{200e}\u{200f}\u{202a}\u{202b}\u{202c}\u{202d}\u{202e}\u{2066}\u{2067}\u{2068}\u{2069}\
+    let all = "\u{ad}\u{34f}\u{2061}\u{2062}\u{2063}\u{2064}\u{3164}\
+               \u{61c}\u{200e}\u{200f}\u{202a}\u{202b}\u{202c}\u{202d}\u{202e}\u{2066}\u{2067}\u{2068}\u{2069}\
                \u{200b}\u{200c}\u{200d}\u{2060}\u{feff}";
     assert_eq!(clean(all, 60), "");
     assert_eq!(clean("a\u{2028}b\u{2029}c", 60), "a b c");
@@ -143,6 +144,7 @@ fn a_joiner_between_two_non_ascii_characters_is_kept() {
         ("a flag, after a variation selector", "🏳\u{fe0f}\u{200d}🌈"),
         ("a Persian word", "می\u{200c}خواهم"),
         ("a Devanagari conjunct", "क्\u{200d}ष"),
+        ("text and emoji presentation", "☀\u{fe0e}☀\u{fe0f}"),
     ];
     for (what, text) in kept {
         assert_eq!(clean(text, 60), text, "{what}");
@@ -178,11 +180,17 @@ fn a_joiner_beside_ascii_or_at_an_end_is_dropped() {
 #[test]
 fn a_joiners_neighbours_are_the_characters_shown() {
     // Every dropped character is itself not ASCII: it does not count as a neighbour.
-    for hidden in ['\u{202e}', '\u{200b}', '\u{feff}', '\u{85}'] {
-        let text = format!("a{hidden}\u{200d}{hidden}b");
-        assert_eq!(clean(&text, 60), "ab", "{text:?}");
-        let text = format!("é{hidden}\u{200d}{hidden}é");
-        assert_eq!(clean(&text, 60), "é\u{200d}é", "{text:?}");
+    let dropped =
+        "\u{202e}\u{200b}\u{feff}\u{85}\u{ad}\u{34f}\u{2061}\u{2062}\u{2063}\u{2064}\u{3164}";
+    for hidden in dropped.chars() {
+        assert_eq!(clean(&format!("a{hidden}b"), 2), "ab");
+        for j in ['\u{200c}', '\u{200d}'] {
+            let text = format!("pass{hidden}{j}{hidden}word");
+            assert_eq!(clean(&text, 8), "password", "{text:?}");
+            let text = format!("é{hidden}{j}{hidden}é");
+            assert_eq!(clean(&text, 3), format!("é{j}é"), "{text:?}");
+            assert_eq!(clean(&text, 2), "é…", "{text:?}");
+        }
     }
 }
 

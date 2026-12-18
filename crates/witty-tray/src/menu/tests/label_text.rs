@@ -38,7 +38,7 @@ fn labels_are_cleaned_and_capped() {
 
 #[test]
 fn spoofing_characters_never_reach_a_menu_label() {
-    let only = "\u{202e}\u{200b}\u{2066}\u{feff}";
+    let only = "\u{202e}\u{200b}\u{2066}\u{feff}\u{2063}\u{200d}\u{3164}";
     let spaced: String = "y"
         .chars()
         .cycle()

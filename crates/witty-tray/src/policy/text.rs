@@ -2,17 +2,20 @@
 
 use super::{MAX_MESSAGE, MAX_SUMMARY, MAX_WORKSPACE};
 
-/// Bidi controls (U+061C, U+200E, U+200F, U+202A to U+202E, U+2066 to U+2069) and zero-width characters (U+200B,
-/// U+2060, U+FEFF): invisible, and able to make text read as something else. The joiners are [`is_joiner`]'s.
+/// Bidi controls and characters that can hide in a label, including the soft hyphen, combining grapheme joiner,
+/// invisible operators and Hangul filler. Keep variation selectors for emoji. See [`is_joiner`] for ZWNJ and ZWJ.
 fn is_spoofing(c: char) -> bool {
     matches!(
         c,
-        '\u{61c}'
+        '\u{ad}'
+            | '\u{34f}'
+            | '\u{61c}'
             | '\u{200b}'
             | '\u{200e}'..='\u{200f}'
             | '\u{202a}'..='\u{202e}'
-            | '\u{2060}'
+            | '\u{2060}'..='\u{2064}'
             | '\u{2066}'..='\u{2069}'
+            | '\u{3164}'
             | '\u{feff}'
     )
 }
