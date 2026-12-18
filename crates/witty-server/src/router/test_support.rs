@@ -421,6 +421,8 @@ impl RouterHarness {
                 Wake::Timeout
             } else if let Some(m) = self.r.takeover.next_replayed() {
                 Wake::Msg(m)
+            } else if let Some(m) = self.r.starts.deferred.pop_front() {
+                Wake::Msg(m)
             } else if let Ok(m) = self.r.rx.try_recv() {
                 Wake::Msg(m)
             } else {

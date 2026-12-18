@@ -49,22 +49,32 @@ that would mislead a program in the child goes in the identity or one-shot list.
 user configuration the program documents (a config file or folder, not a description of a running terminal) goes in
 `PREFIX_EXEMPT` by its exact name. Every addition gets a case in `env.rs`'s tests.
 
-**Folder.** `cwd: None` starts in `witty_platform::home_dir()`, passed explicitly; with no home, `portable-pty`'s own
-fallback applies. A `Some` folder that is missing or not a directory is `PtyError::NotAFolder`, returned before the
-PTY is opened. The server (`router/terminals.rs`) then tries again without a folder, except for a terminal reopened
+**Folder.** `cwd: None` starts in `witty_platform::home_dir()` when available. Otherwise the launcher uses the
+child's `HOME`, the user's home from the account database or finally `/`. An explicit folder goes directly to
+`Command::current_dir`. If it disappears after the initial check, the child's failed `chdir` fails the attempt.
+A `Some` folder that is missing or not a directory is `PtyError::NotAFolder`, returned before the PTY is opened.
+The server (`router/terminals.rs`) then tries again without a folder, except for a terminal reopened
 from Recently closed or restored: its command or agent session belongs to that folder, so its start fails, with no
 fallback shell tried, and its session goes to Recently closed (ADR-0034). `Model::must_start_in_its_folder` is the one
 place that decides which terminals those are.
 
 ## Consequences
-- `portable-pty` always sets `SHELL` (the builder's `$SHELL` if executable, else the passwd shell) after the
-  environment. That is accepted; apart from `SHELL`, the child gets exactly `child_env`'s output.
+- The child receives `child_env`'s output. If it lacks `SHELL`, the launcher adds the user's executable login shell
+  from the account database or `/bin/sh`.
 - A user's own variables survive unless the user gave one a listed name or a name that starts with a listed prefix
   (a user's `KITTY_FOO` goes; the exempt configuration names stay), or it is `GIT_ASKPASS` beside VS Code's marker.
 - A program that read an outer terminal's variables (`TMUX`, `KITTY_WINDOW_ID`) no longer misdetects its terminal.
 - Tests of the function never set a process variable.
 
 ## Revisions
+
+- 2026-12-17 (#701) made the launcher responsible for the working directory and `SHELL`. The previous builder could
+  silently change the working directory on a failed second check. The previous folder rule said
+  “`cwd: None` starts in `witty_platform::home_dir()`, passed explicitly; with no home, `portable-pty`'s own
+  fallback applies.”
+  The previous environment consequence said
+  “`portable-pty` always sets `SHELL` (the builder's `$SHELL` if executable, else the passwd shell) after the
+  environment. That is accepted; apart from `SHELL`, the child gets exactly `child_env`'s output.”
 
 - 2026-12-15 (#647): Decision, "Folder", replaced: "returned before the PTY is opened, so the server's retry without a
   folder (`router/launch.rs`) runs." Why: a session reopened or restored while its folder was missing started in the

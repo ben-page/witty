@@ -179,6 +179,9 @@ impl Router {
         let serving = !self.takeover.is_active() && !self.takeover.replaying();
         if serving {
             self.expire_placements();
+            if !self.ending && self.starts.ready() {
+                self.resume_restore();
+            }
         }
         self.service_reruns();
         self.save_layouts_if_due();
@@ -256,7 +259,15 @@ impl Router {
         if let Some(m) = self.takeover.next_replayed() {
             return Wake::Msg(m);
         }
-        let until = if self.idle() {
+        if self.starts.shutdown {
+            return Wake::Shutdown;
+        }
+        if let Some(m) = self.starts.deferred.pop_front() {
+            return Wake::Msg(m);
+        }
+        let until = if self.starts.ready() {
+            Some(self.now.at)
+        } else if self.idle() {
             self.no_client_wait()
         } else {
             Some(self.next_wake(next_poll))
@@ -283,6 +294,7 @@ impl Router {
     /// waiting on the new server and no wait for the relaunched windows.
     pub(super) fn idle(&self) -> bool {
         !self.connections.has_windows()
+            && self.starts.pending.is_empty()
             && self.placement.is_empty()
             && self.terminals.is_empty()
             && self.layouts.deadline().is_none()

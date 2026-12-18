@@ -11,6 +11,10 @@ use rustix::fs::OFlags;
 use rustix::io::Errno;
 
 use super::child::retry_interrupted;
+#[cfg(target_os = "linux")]
+mod launch;
+#[cfg(target_os = "linux")]
+pub use launch::{attach_pty, pty_shell};
 
 /// A wake-up that another thread's [`poll_writable_or_woken`] or
 /// [`wait_readable_or_exit`](super::child::wait_readable_or_exit) waits on, backed by an `eventfd` (close-on-exec).

@@ -45,7 +45,7 @@ use std::time::{Duration, Instant};
 
 use crossbeam_channel::{Receiver, Sender, unbounded};
 use parking_lot::Mutex;
-use portable_pty::{Child, CommandBuilder, PtySize, native_pty_system};
+use portable_pty::{Child, PtySize, native_pty_system};
 use witty_core::TerminalId;
 use witty_platform::{
     ProcessHandle, Signal, Waker, Writable, dup_master_fd, poll_writable_or_woken, proc_cwd,
@@ -151,7 +151,7 @@ pub struct TerminalHandle {
 
 /// The folder a shell starts in: `cwd` if it is a folder, else the home folder
 /// if it is one (`None` if there is none or it is not a folder, and
-/// portable-pty then picks its own).
+/// the child uses its own home setting).
 fn start_folder(id: TerminalId, cwd: Option<&str>) -> Result<Option<PathBuf>, PtyError> {
     match cwd {
         Some(dir) if Path::new(dir).is_dir() => Ok(Some(PathBuf::from(dir))),
@@ -161,6 +161,44 @@ fn start_folder(id: TerminalId, cwd: Option<&str>) -> Result<Option<PathBuf>, Pt
         }),
         None => Ok(witty_platform::home_dir().filter(|home| home.is_dir())),
     }
+}
+
+fn spawn_checked(
+    id: TerminalId,
+    spec: &SpawnSpec,
+    pair: &portable_pty::PtyPair,
+    cwd: Option<&Path>,
+    program: &str,
+    args: &[String],
+) -> Result<ReapOnDrop, PtyError> {
+    let mut cmd = std::process::Command::new(program);
+    cmd.args(args).env_clear();
+    let env = child_env(std::env::vars_os(), &spec.env);
+    if !env.iter().any(|(k, _)| k == "SHELL") {
+        cmd.env("SHELL", witty_platform::pty_shell());
+    }
+    cmd.envs(env);
+    // portable-pty's spawn_command repeats is_dir and silently falls back
+    // to HOME. Have the child chdir exactly once, failing the spawn on error.
+    if let Some(dir) = cwd {
+        cmd.current_dir(dir);
+    } else if let Some(home) = cmd
+        .get_envs()
+        .find_map(|(k, v)| (k == "HOME").then_some(v).flatten().map(PathBuf::from))
+        .or_else(witty_platform::passwd_home)
+    {
+        cmd.current_dir(home);
+    } else {
+        cmd.current_dir("/");
+    }
+    let master = dup_master_fd(&*pair.master).map_err(|e| io_err(id, "dup master fd", e))?;
+    witty_platform::attach_pty(&mut cmd, master.as_fd(), spec.cancelled.clone())
+        .map_err(|e| io_err(id, "attach pty", e))?;
+    let child = cmd.spawn().map_err(|e| pty_err(id, "spawn command", &e))?;
+    Ok(ReapOnDrop {
+        id,
+        child: Some(Box::new(child)),
+    })
 }
 
 fn pty_err(id: TerminalId, op: &'static str, e: &impl std::fmt::Display) -> PtyError {
@@ -200,25 +238,7 @@ impl TerminalHandle {
                 pixel_height: 0,
             })
             .map_err(|e| pty_err(id, "open pty", &e))?;
-        let mut cmd = CommandBuilder::new(program);
-        cmd.args(args);
-        // `CommandBuilder::new` copies the server's environment; the child gets
-        // exactly `child_env`'s, except that portable-pty always sets `SHELL`.
-        cmd.env_clear();
-        for (k, v) in child_env(std::env::vars_os(), &spec.env) {
-            cmd.env(k, v);
-        }
-        if let Some(cwd) = cwd {
-            cmd.cwd(cwd);
-        }
-        let child = ReapOnDrop {
-            id,
-            child: Some(
-                pair.slave
-                    .spawn_command(cmd)
-                    .map_err(|e| pty_err(id, "spawn command", &e))?,
-            ),
-        };
+        let child = spawn_checked(id, &spec, &pair, cwd.as_deref(), program, args)?;
         // The child holds the slave; ours must close so EOF reaches the reader.
         drop(pair.slave);
         // The terminal keeps its own copy; portable-pty's closes here.
@@ -717,6 +737,44 @@ mod tests {
     use super::*;
     use portable_pty::{ChildKiller, ExitStatus};
     use std::sync::mpsc;
+
+    #[test]
+    fn disappearing_after_the_folder_check_never_runs_the_program_at_home() {
+        let home = tempfile::tempdir().unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let id = TerminalId::from(1);
+        let cwd = start_folder(id, dir.path().to_str()).unwrap();
+        dir.close().unwrap();
+        let spec = SpawnSpec {
+            env: vec![("HOME".into(), home.path().to_str().unwrap().into())],
+            ..SpawnSpec::default()
+        };
+        let pair = native_pty_system().openpty(PtySize::default()).unwrap();
+        assert!(spawn_checked(id, &spec, &pair, cwd.as_deref(), "/bin/true", &[]).is_err());
+    }
+
+    #[test]
+    fn cancellation_after_the_folder_check_prevents_the_launch() {
+        let dir = tempfile::tempdir().unwrap();
+        let cancel = Waker::new().unwrap();
+        cancel.wake();
+        let spec = SpawnSpec {
+            cancelled: Some(Arc::new(cancel.as_fd().try_clone_to_owned().unwrap())),
+            ..SpawnSpec::default()
+        };
+        let pair = native_pty_system().openpty(PtySize::default()).unwrap();
+        assert!(
+            spawn_checked(
+                TerminalId::from(1),
+                &spec,
+                &pair,
+                Some(dir.path()),
+                "/bin/true",
+                &[]
+            )
+            .is_err()
+        );
+    }
 
     /// A child that records `kill` and `wait`; `wait` signals `reaped`.
     #[derive(Debug)]

@@ -148,7 +148,9 @@ impl Router {
     /// list keeps, so not the terminals that ended during the restart, which the model recorded before.
     pub(super) fn apply_restored(&mut self, fx: Vec<Effect>) {
         let before: Vec<SessionId> = self.model.recently_closed().iter().map(|r| r.id).collect();
+        self.starts.begin_restore(self.intervals.start_wait);
         self.apply(fx);
+        self.starts.end_restore();
         let closed = self.model.recently_closed();
         match closed.iter().filter(|r| !before.contains(&r.id)).count() {
             0 => {}
@@ -158,6 +160,39 @@ impl Router {
             n => self.connections.hold_unstarted(format!(
                 "{n} terminals could not start again and are in Recently Closed."
             )),
+        }
+    }
+
+    /// Start one fresh shell left over from boot. A terminal closed in the
+    /// meantime needs no shell. Windows that already saw the model need the
+    /// handle too, even when the set of visible ids stayed the same.
+    pub(super) fn resume_restore(&mut self) {
+        let Some(effect @ Effect::SpawnTerminal { id, .. }) = self.starts.pending.pop_front()
+        else {
+            return;
+        };
+        let Some(ws) = self.model.workspace_of(id) else {
+            return;
+        };
+        self.apply(vec![effect, Effect::WorkspaceChanged(ws)]);
+        if !self.terminals.contains(id) {
+            return;
+        }
+        let viewers: Vec<_> = self
+            .connections
+            .iter()
+            .filter_map(|(w, c)| c.streamed().contains(&id).then_some(w))
+            .collect();
+        for w in viewers {
+            if let Some(c) = self.connections.get(w)
+                && !self.terminals.show(&c.link, c.streamed())
+            {
+                self.connections.mark_overflowed(w);
+            }
+        }
+        if let Some(w) = self.connections.holder_of(id) {
+            self.terminals_entered(w, &[id]);
+            self.poll_busy(w);
         }
     }
 

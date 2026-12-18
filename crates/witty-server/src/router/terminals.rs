@@ -42,6 +42,8 @@ use crate::{EndedOrphan, Orphan, TakenOrphans, TerminalKeeper};
 mod output;
 mod reruns;
 mod shells;
+mod start;
+pub(super) use start::Starts;
 #[cfg(test)]
 mod tests;
 mod turn;
@@ -167,7 +169,9 @@ impl Terminals {
     pub(super) fn set_integration_dir(&mut self, dir: Option<IntegrationDir>) {
         self.shells.set_integration_dir(dir);
     }
+}
 
+impl Router {
     /// Starts terminal `id`'s shell in `cwd`, or elsewhere if `folder` allows
     /// it, with `env` (see [`Shells::shell_spec`]). If the shell cannot be
     /// started, the fallback shells are tried in order; the first that starts
@@ -184,23 +188,32 @@ impl Terminals {
         integration: Option<bool>,
         nonce: Option<&str>,
     ) -> Result<Option<String>, PtyError> {
-        let spec = self
-            .shells
-            .shell_spec(self.shells.shell(), cwd, env, integration, nonce);
+        self.starts.begin(self.intervals.start_wait);
+        let spec = self.terminals.shells.shell_spec(
+            self.terminals.shells.shell(),
+            cwd,
+            env,
+            integration,
+            nonce,
+        );
         let first = match self.spawn_with(id, spec, folder) {
             Ok(handle) => {
-                self.hold(id, handle, Keeping::Register);
+                self.terminals.hold(id, handle, Keeping::Register);
                 return Ok(None);
             }
             // Only a required folder gives this error here: otherwise the last try named no folder.
             Err(e @ PtyError::NotAFolder { .. }) => return Err(e),
+            Err(e) if self.starts.stopped() => return Err(e),
             Err(e) => e,
         };
-        while let Some(shell) = self.shells.next_fallback() {
-            let spec = self.shells.shell_spec(&shell, cwd, env, integration, nonce);
+        while let Some(shell) = self.terminals.shells.next_fallback() {
+            let spec = self
+                .terminals
+                .shells
+                .shell_spec(&shell, cwd, env, integration, nonce);
             match self.spawn_with(id, spec, folder) {
                 Ok(handle) => {
-                    let bad = self.shells.shell();
+                    let bad = self.terminals.shells.shell();
                     tracing::warn!(bad = ?bad, using = ?shell, error = %first, "shell fell back");
                     let text = format!(
                         "Could not start the shell {} ({first}); using {} instead. \
@@ -208,10 +221,11 @@ impl Terminals {
                         bad.join(" "),
                         shell.join(" "),
                     );
-                    self.shells.fell_back_to(shell);
-                    self.hold(id, handle, Keeping::Register);
+                    self.terminals.shells.fell_back_to(shell);
+                    self.terminals.hold(id, handle, Keeping::Register);
                     return Ok(Some(text));
                 }
+                Err(e) if self.starts.stopped() => return Err(e),
                 Err(e) => tracing::debug!(shell = ?shell, error = %e, "fallback shell failed"),
             }
         }
@@ -221,7 +235,7 @@ impl Terminals {
     /// Starts `argv` for terminal `id` in `cwd`, or elsewhere if `folder`
     /// allows it, with `env`, through the shell as a login shell, remembering
     /// that it started at `now` and that a notice names it `label`.
-    pub(super) fn spawn_command(
+    pub(super) fn start_command(
         &mut self,
         id: TerminalId,
         cwd: Option<&str>,
@@ -230,13 +244,39 @@ impl Terminals {
         env: Vec<(String, String)>,
         (now, label): (Instant, String),
     ) -> Result<(), PtyError> {
-        let spec = self.shells.command_spec(argv, cwd, env);
+        self.starts.begin(self.intervals.start_wait);
+        let spec = self.terminals.shells.command_spec(argv, cwd, env);
         let handle = self.spawn_with(id, spec, folder)?;
-        self.hold(id, handle, Keeping::Register);
-        self.started.insert(id, (now, label));
+        self.terminals.hold(id, handle, Keeping::Register);
+        self.terminals.started.insert(id, (now, label));
         Ok(())
     }
 
+    /// Starts `spec` for terminal `id`; if that fails in a folder that is not
+    /// [required](StartFolder::Required) (it is gone, say), starts it with no
+    /// folder instead, which is the home folder.
+    fn spawn_with(
+        &mut self,
+        id: TerminalId,
+        spec: SpawnSpec,
+        folder: StartFolder,
+    ) -> Result<Box<dyn TerminalIo>, PtyError> {
+        let may_retry = folder == StartFolder::OrHome && spec.cwd.is_some();
+        let retry = may_retry.then(|| SpawnSpec {
+            cwd: None,
+            ..spec.clone()
+        });
+        match (self.start_attempt(id, spec), retry) {
+            (Err(e), Some(retry)) if !self.starts.stopped() => {
+                tracing::debug!(terminal = id.get(), error = %e, "retrying without cwd");
+                self.start_attempt(id, retry)
+            }
+            (r, _) => r,
+        }
+    }
+}
+
+impl Terminals {
     /// Takes the terminals a crashed server left from the keeper (the one
     /// call that waits on it, bounded, made once as the router starts, before
     /// any window is served) and keeps them until each is taken over or
@@ -427,29 +467,6 @@ impl Terminals {
             }
         }
         self.terms.insert(id, HeldTerm::new(handle));
-    }
-
-    /// Starts `spec` for terminal `id`; if that fails in a folder that is not
-    /// [required](StartFolder::Required) (it is gone, say), starts it with no
-    /// folder instead, which is the home folder.
-    fn spawn_with(
-        &self,
-        id: TerminalId,
-        spec: SpawnSpec,
-        folder: StartFolder,
-    ) -> Result<Box<dyn TerminalIo>, PtyError> {
-        let may_retry = folder == StartFolder::OrHome && spec.cwd.is_some();
-        let retry = may_retry.then(|| SpawnSpec {
-            cwd: None,
-            ..spec.clone()
-        });
-        match (self.spawner.spawn(id, spec, Arc::clone(&self.sink)), retry) {
-            (Err(e), Some(retry)) => {
-                tracing::debug!(terminal = id.get(), error = %e, "retrying without cwd");
-                self.spawner.spawn(id, retry, Arc::clone(&self.sink))
-            }
-            (r, _) => r,
-        }
     }
 
     /// Closes terminal `t` in the keeper (unless a stop after a panic

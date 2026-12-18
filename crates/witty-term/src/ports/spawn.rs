@@ -46,6 +46,10 @@ pub struct SpawnSpec {
     /// missing or not a directory is a [`PtyError::NotAFolder`], before the PTY
     /// is opened.
     pub cwd: Option<String>,
+    /// Readable when the server abandons this launch, even in a child
+    /// waiting for its folder. Check before exec.
+    #[cfg(unix)]
+    pub cancelled: Option<Arc<OwnedFd>>,
     /// Initial width in cells.
     pub cols: u16,
     /// Initial height in cells.

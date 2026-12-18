@@ -49,7 +49,7 @@ testing = []
 ## The PTY plumbing (`unix/pty.rs`): `dup_master_fd` (it names `portable_pty::MasterPty`), `set_nonblocking`, `Waker`,
 ## `Writable` and `poll_writable_or_woken`. Only witty-pty enables it; the gate fails if the client or tray app links
 ## `portable-pty`.
-pty = ["dep:portable-pty"]
+pty = ["dep:portable-pty", "rustix/pty"]
 ## A client window's session (`window.rs`): the `WindowSession` and `Activator` traits, the `window_session`
 ## factory, which finds no session unless an implementation's feature (`wayland`, `x11`) is on, and `compositing`,
 ## which answers `Unknown` for an X11 display without `x11`. Names only `raw-window-handle`, so it builds on every

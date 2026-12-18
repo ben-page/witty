@@ -43,6 +43,9 @@ impl Router {
             );
             return;
         }
+        if !self.starts.pending.is_empty() {
+            return self.tell_aborted("terminals are still being restored; try again in a moment");
+        }
         tracing::info!("the keeper asks this server to hand itself to a newer build");
         let codec = self
             .takeover

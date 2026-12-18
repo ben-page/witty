@@ -105,7 +105,7 @@ impl Router {
         let ws = self.model.workspace_of(t)?;
         self.model
             .workspace(ws)
-            .filter(|_| self.terminals.contains(t))
+            .filter(|_| self.terminals.contains(t) || self.starts.waiting(t))
     }
 
     /// Looks up the folders of the terminals about to end, for Recently closed.

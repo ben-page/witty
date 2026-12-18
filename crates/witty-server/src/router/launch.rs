@@ -50,7 +50,7 @@ impl Router {
     /// If the shell cannot be started, the fallback shells are tried in
     /// order; the first that starts becomes the shell until the next
     /// settings reload, and every window is told with a notice naming the
-    /// `shell` setting (see `Terminals::spawn_shell`), one attaching now in
+    /// `shell` setting (see `Router::spawn_shell`), one attaching now in
     /// its attach notice, or with none open the first that attaches
     /// (`Connections::tell_of_fallback_shell`).
     /// Whether it may start outside `cwd` is the model's answer
@@ -74,7 +74,7 @@ impl Router {
             .ok();
         let mut env = launch.env.clone();
         self.terminal_env(id, &mut env);
-        let fell_back = self.terminals.spawn_shell(
+        let fell_back = self.spawn_shell(
             id,
             cwd,
             folder,
@@ -219,8 +219,7 @@ impl Router {
             Some(p) => format!("`{command}` (profile {p})"),
             None => format!("`{command}`"),
         };
-        self.terminals
-            .spawn_command(id, cwd, folder, &argv, env, (self.now.at, label))?;
+        self.start_command(id, cwd, folder, &argv, env, (self.now.at, label))?;
         self.status.mark_command(id);
         Ok(())
     }

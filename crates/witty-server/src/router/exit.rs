@@ -208,6 +208,9 @@ impl Router {
     /// Every other message is dropped: the router handles none after its
     /// exit decision.
     pub(super) fn close_welcomed(&mut self) {
+        while let Some(m) = self.starts.deferred.pop_front() {
+            self.close_attach(m);
+        }
         if let Some(welcomed) = self.listening.as_ref().map(Listening::welcomed) {
             // The exit's bounded wait runs past the turn that decided it, so it reads the clock
             // itself: the turn's `now` would not advance while it waits.

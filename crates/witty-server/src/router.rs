@@ -189,6 +189,7 @@ pub(crate) struct Router {
     ended_at_start: Vec<crate::EndedOrphan>,
     /// Every terminal, and what is kept per terminal.
     terminals: Terminals,
+    starts: terminals::Starts,
     /// Every window, empty window and tray helper, and what was last sent to
     /// whom.
     connections: Connections,
@@ -300,6 +301,7 @@ impl Router {
             to_restore: Some(loaded.unwrap_or_default()),
             orphans_whole: true,
             ended_at_start: Vec::new(),
+            starts: terminals::Starts::default(),
             terminals: Terminals::new(cfg.spawner, cfg.keeper, shells, tx),
             connections: Connections::new(cfg.intervals.close_grace),
             overview: Overview::new(cfg.intervals.view_pace),
@@ -450,10 +452,7 @@ impl Router {
                 // It ended before its turn to start (a scratch terminal, with its workspace): no shell starts only to
                 // be killed. An `AdoptTerminal` goes on: its program runs, and is closed once taken over.
                 Effect::SpawnTerminal { id, .. } if self.model.terminal(id).is_none() => {
-                    tracing::debug!(
-                        terminal = id.get(),
-                        "a terminal ended before it started; not started"
-                    );
+                    tracing::debug!(terminal = id.get(), "ended before it started");
                 }
                 // While an upgrade runs nothing starts a terminal, whatever asks (a tab placed late, a workspace
                 // kept open): one started now would be missing from what the new server takes over, and read by
@@ -464,6 +463,9 @@ impl Router {
                         "a terminal would start during an upgrade; refused"
                     );
                     queue.extend(self.drop_unstarted(id));
+                }
+                e @ Effect::SpawnTerminal { .. } if self.starts.hold_restore() => {
+                    self.starts.pending.push_back(e);
                 }
                 Effect::SpawnTerminal { id, cwd, launch } => {
                     self.track_status(id);

@@ -20,6 +20,16 @@ impl Router {
     /// terminal output marks the Overview stale from output, so it is paced
     /// as the view is.
     pub(super) fn refresh_by(&mut self, ws: WorkspaceId, cause: ViewCause) {
+        if self
+            .starts
+            .active
+            .and_then(|id| self.model.workspace_of(id))
+            == Some(ws)
+        {
+            // A Sync in another window flushes paced views while the model
+            // still names a starting terminal. Its own view follows the start.
+            return;
+        }
         let changed = self.send_view(ws, cause);
         // After the view: the window refreshed is not refreshed twice, and
         // the others hear of a status its visibility change fired.

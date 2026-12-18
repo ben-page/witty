@@ -70,7 +70,7 @@
 //! descriptors; ungated in the Unix-only crates, such as `witty-pty` for the
 //! bytes of OS strings (it spawns through `portable-pty`), `witty-server` and
 //! `witty-agents`. The `unsafe` items
-//! are `dup_master_fd` (feature `pty`), the `pre_exec` hook of [`die_with_parent`], the
+//! are `dup_master_fd` and `attach_pty` (feature `pty`), the `pre_exec` hook of [`die_with_parent`], the
 //! `localtime_r`/`mktime` calls behind
 //! [`next_local_midnight`] and, with feature `wayland`, the two
 //! foreign-pointer adoptions behind `WaylandSession::new` (eframe's
@@ -179,7 +179,7 @@ pub use unix::procfs::{
     MAX_GROUP_MEMBERS, ProcFs, ProcIdentity, proc_cwd, proc_identity, process_name, shares_mounts,
 };
 #[cfg(all(unix, target_os = "linux", feature = "pty"))]
-pub use unix::pty::{Waker, Writable, poll_writable_or_woken};
+pub use unix::pty::{Waker, Writable, attach_pty, poll_writable_or_woken, pty_shell};
 #[cfg(all(unix, feature = "pty"))]
 pub use unix::pty::{dup_master_fd, pty_foreground_group, pty_size, set_nonblocking, set_pty_size};
 #[cfg(unix)]

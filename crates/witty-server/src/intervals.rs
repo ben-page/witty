@@ -13,6 +13,9 @@ pub struct Intervals {
     pub drop_claim: Duration,
     /// How long a new tab waits for its repo's workspace lookup before it is placed in the window's workspace.
     pub placement_wait: Duration,
+    /// How long a terminal start can take across all attempts. At boot
+    /// also the interval after which new starts wait for later turns.
+    pub start_wait: Duration,
     /// How long a re-run waits for the reopened shell's first prompt before it is dropped with a notice.
     pub rerun_prompt: Duration,
     /// After the first prompt, how long a re-run waits for the line editor to turn bracketed paste on before it
@@ -58,6 +61,7 @@ impl Default for Intervals {
             busy_poll: Duration::from_millis(500),
             drop_claim: Duration::from_millis(300),
             placement_wait: Duration::from_millis(250),
+            start_wait: Duration::from_secs(2),
             rerun_prompt: Duration::from_secs(5),
             editor_fallback: Duration::from_millis(150),
             editor_poll: Duration::from_millis(10),
@@ -84,6 +88,7 @@ mod tests {
         assert_eq!(i.busy_poll, Duration::from_millis(500));
         assert_eq!(i.drop_claim, Duration::from_millis(300));
         assert_eq!(i.placement_wait, Duration::from_millis(250));
+        assert_eq!(i.start_wait, Duration::from_secs(2));
         assert_eq!(i.rerun_prompt, Duration::from_secs(5));
         assert_eq!(i.editor_fallback, Duration::from_millis(150));
         assert_eq!(i.editor_poll, Duration::from_millis(10));

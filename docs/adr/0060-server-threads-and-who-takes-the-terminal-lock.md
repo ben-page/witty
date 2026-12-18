@@ -31,6 +31,7 @@ tray helper.
 | Thread | What it owns | What ends it |
 |---|---|---|
 | **Per terminal** | | |
+| `witty-start-<t>` | One attempt to start the program, including folder lookup and PTY setup | The router takes the result, or the abandoned call returns and the worker kills any late child |
 | `witty-pty-read-<t>` | Reading and parsing the output, its events, the report of the exit | The output ends, or the program has exited and its last output is read (at most 4 MiB), or a wait on the PTY fails |
 | `witty-pty-write-<t>` | Every write to the PTY: input, and the terminal's own replies | Its queue closes, a write fails, or the terminal ends or is let go while a write waits |
 | `witty-pty-kill-<t>` | `SIGKILL` for a program still running 2 s after its `SIGHUP` | The program ends, or the kill |
@@ -78,13 +79,32 @@ helper (ADR-0021, ADR-0045). Neither shares memory with the server, so neither c
   window's. An op asks its `OpTurn` under the terminal's lock: that is what orders two windows' sessions.
 - **Each session keeps one numbered line** of its window's ops, queries and `Sync`s (`session/line.rs`).
 - **What the router may still wait for:** one `ioctl` for a terminal's foreground program, and small reads in `/proc`
-  (a shell's folder, name and mounts). It starts terminals and the tray helper itself, so it waits for their `exec`, and
-  first for the check of a terminal's folder: a folder on a dead disk would hold it up. As the server exits or hands
+  (a shell's folder, name and mounts). It waits for the tray helper's `exec`. A terminal start runs on a worker
+  while the router serves other windows as described below. As the server exits or hands
   itself over the router waits too, each time with a bound. One of those waits is where a busy terminal holds up every
   window: as an upgrade begins, the router waits for every writer to have written what it holds and for every reader to
   finish its batch (`wait_for_writers`, `pause_all`), at most twice `PAUSE_WAIT` (2 s) and a `WRITER_POLL` (10 ms).
   A reader whose batch waits for the lock waits for whoever holds it. Every window shows the overlay meanwhile, and the
   wait is spent also when the upgrade then aborts.
+
+### Starting a terminal
+
+The router keeps one start pending until it takes the worker's result or gives up. Keeper registration, the choice
+of fallback shell and changes to saved sessions stay in the same turn. Another window can send input, scroll, resize,
+query, receive output and updated titles, and sync. The window starting the terminal waits. A command that changes
+the layout waits too, along with later commands from its sender, including `Sync`. The router replays these messages
+in order before reading more. If 64 messages accumulate it abandons the start and drains the queue.
+
+A start has 2 s across all attempts. Closing the terminal, losing its window, quitting or stopping the server can
+cancel the start earlier. A timeout or cancellation ends retries. The child checks a shared cancellation descriptor
+after changing folder and before `exec`. A command past that check may still run. The worker kills a late child and
+lets the reader reap it. Each abandoned call still occupies one of eight worker slots until it returns. Once all
+eight are occupied, new requests fail promptly.
+
+At boot the router checks a 2 s budget between starts. The last start may take up to another 2 s. It keeps every
+unattempted shell in the model and saved layout, then resumes one per turn when a worker slot is available. A new
+upgrade waits for the user to retry once the remaining starts finish. A failed reopen or restore keeps its session
+in Recently closed (ADR-0034). No fallback may change its folder (ADR-0030).
 
 ### The orders a user can see
 "Locked" means that another thread holds the terminal's lock. Each order below holds locked or not, unless it says
@@ -171,3 +191,10 @@ writing to sockets. The others:
 - Bound: views replace each other while they wait, so a slow window can lose a terminal to another window and get it
   back without knowing. It then does not send its size again, and the terminal can keep the other window's.
 - A terminal costs two threads and a connection two, with about a dozen for the server.
+
+## Revisions
+
+- 2026-12-17 (#701) moved starts to bounded workers because a folder on an unresponsive mount could stop every
+  window. The previous paragraph on router waits said
+  “It starts terminals and the tray helper itself, so it waits for their `exec`, and
+  first for the check of a terminal's folder: a folder on a dead disk would hold it up.”

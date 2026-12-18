@@ -80,6 +80,7 @@ pub fn launch_args(
             .chain(args.iter().map(|a| (*a).to_owned()))
             .collect(),
         cwd: Some(at("")),
+        cancelled: None,
         cols: 80,
         rows: 24,
         emulator: EmulatorSettings {

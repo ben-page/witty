@@ -72,7 +72,8 @@ impl ScriptedSpawner {
         self.terminals.lock().get(&id).cloned()
     }
 
-    /// Every spec passed to `spawn`, in order, refused ones included.
+    /// Every spec passed to `spawn`, in order, refused ones included. The
+    /// history does not keep the attempt's cancellation descriptor open.
     pub fn specs(&self) -> Vec<(TerminalId, SpawnSpec)> {
         self.specs.lock().clone()
     }
@@ -99,9 +100,10 @@ impl TerminalSpawner for ScriptedSpawner {
     fn spawn(
         &self,
         id: TerminalId,
-        spec: SpawnSpec,
+        mut spec: SpawnSpec,
         sink: Arc<dyn TerminalSink>,
     ) -> Result<Box<dyn TerminalIo>, PtyError> {
+        spec.cancelled = None;
         self.specs.lock().push((id, spec.clone()));
         let program = spec.shell.first().ok_or(PtyError::EmptyShell { id })?;
         if self.refused.lock().contains(program) {

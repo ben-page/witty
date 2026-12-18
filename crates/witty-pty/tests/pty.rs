@@ -628,6 +628,30 @@ fn the_child_sees_term_program_witty() {
 }
 
 #[test]
+fn relative_program_and_profile_shell_use_the_child_environment() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    std::os::unix::fs::symlink("/bin/sh", dir.path().join("relative")).expect("symlink");
+    for program in ["./relative", "relative"] {
+        let mut spec = spec_in(
+            &[
+                program,
+                "-c",
+                r#"test -t 0 && test -t 1 && test -t 2 && printf 'shell=%s;' "$SHELL""#,
+            ],
+            Some(dir.path().to_str().expect("utf-8").into()),
+        );
+        spec.env = vec![
+            ("PATH".into(), ".".into()),
+            ("SHELL".into(), "/custom/shell".into()),
+        ];
+        let h = common::start_spec(spec);
+        wait_until("the child environment", Duration::from_secs(2), || {
+            screen(&*h.io).contains("shell=/custom/shell;")
+        });
+    }
+}
+
+#[test]
 fn a_missing_folder_is_an_error() {
     let dir = tempfile::tempdir().expect("tempdir");
     let gone = dir.path().join("gone");

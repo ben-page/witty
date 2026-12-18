@@ -80,6 +80,33 @@ pub(super) fn folders(layout: &SavedLayout) -> Vec<Option<String>> {
         .collect()
 }
 
+/// A busy start may make the router listen before all the saved shells have
+/// started. More than fit in Recently closed must survive that transition.
+#[test]
+fn an_elapsed_restore_budget_keeps_every_unattempted_session() {
+    let disk = Disk {
+        sessions: Vec::new(),
+        layout: SavedLayout {
+            workspaces: (0..55)
+                .map(|i| workspace(&format!("saved{i}"), vec![saved("tab", "/w")], None))
+                .collect(),
+        },
+    };
+    let (mut r, _saves) = router_on(disk.clone());
+    let fx = r.model.restore(disk.layout, &[], &|_, _| None, r.now.unix);
+    r.starts.begin_restore(std::time::Duration::ZERO);
+    r.apply(fx);
+    r.starts.end_restore();
+    assert!(r.terminals.is_empty());
+    assert_eq!(r.model.recently_closed(), []);
+    assert_eq!(folders(&r.model.saved_layout()).len(), 55);
+    for started in 1..=55 {
+        turn(&mut r, Wake::Timeout);
+        assert_eq!(r.terminals.len(), started);
+    }
+    assert_eq!(r.model.recently_closed(), []);
+}
+
 /// Two saved terminals cannot start: each is recorded once, whole, and the layouts saved in the next turn no longer
 /// name them, so a server started from what was saved records nothing more. The same when nothing else is saved, so no
 /// terminal that did start asks for that save.
