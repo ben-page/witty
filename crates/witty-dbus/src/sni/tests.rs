@@ -197,6 +197,7 @@ fn synced(c: &Connection, sync: &Receiver<Message>) {
 }
 
 mod claim;
+mod handlers;
 mod introspection;
 mod menu;
 mod methods;
