@@ -388,3 +388,32 @@ fn from_vt_recreates_the_state_as_vt_output() {
     assert_eq!(screen_text(&restored, 20, 5), screen_text(&t, 20, 5));
     assert_eq!(restored.cursor(), t.cursor());
 }
+
+#[test]
+fn handoff_header_survives_replay_but_live_output_cannot_set_it() {
+    let mut source = term();
+    feed(&mut source, "before\x1b[31");
+    let old = source.state_as_vt();
+    let header = b"\x1b]633;P;WittyPendingElsewhere=1\x1b\\";
+    let new = [header.as_slice(), &old].concat();
+    let restore =
+        |bytes: &[u8]| TermState::from_vt(20, 5, 1000, false, bytes, std::time::Instant::now());
+    assert_eq!(restore(&old).state_as_vt(), old);
+
+    // Old servers feed all the bytes to the unchanged engine, as for live output. The property is
+    // ignored, including when a program sends it. The unfinished CSI at the end still completes.
+    let mut legacy = term();
+    legacy.feed(
+        &new,
+        std::time::Instant::now(),
+        &mut crate::EventBatch::new(),
+    );
+    assert_eq!(legacy.state_as_vt(), old);
+    let mut restored = restore(&new);
+    assert_eq!(restored.state_as_vt(), new);
+    for t in [&mut legacy, &mut restored] {
+        feed(t, "mafter");
+        assert!(screen_text(t, 20, 5).starts_with("beforeafter"));
+    }
+    assert_eq!(restored.term.state_as_vt(), legacy.term.state_as_vt());
+}

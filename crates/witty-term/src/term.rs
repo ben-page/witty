@@ -55,11 +55,17 @@ pub enum DamageKind {
     Full,
 }
 
+/// An optional handoff prefix. Older receivers ignore this OSC 633 property. A suffix could interrupt
+/// the unfinished escape sequence at the end of a snapshot.
+const PENDING_ELSEWHERE: &[u8] = b"\x1b]633;P;WittyPendingElsewhere=1\x1b\\";
+
 /// One emulated terminal: screen, scrollback, modes and the policies for the engine's events.
 pub struct TermState {
     pub(crate) term: witty_vt::Terminal,
     /// OSC 99 notification chunks still being assembled.
     osc99: Osc99,
+    /// The reader's verdict for bytes still in the PTY when it parked.
+    pending_elsewhere: bool,
 }
 
 impl TermState {
@@ -86,6 +92,7 @@ impl TermState {
         Self {
             term,
             osc99: Osc99::default(),
+            pending_elsewhere: false,
         }
     }
 
@@ -106,8 +113,20 @@ impl TermState {
         now: Instant,
     ) -> Self {
         let mut state = Self::with_kitty_keyboard(cols, rows, scrollback, kitty_keyboard);
+        // Only a snapshot can carry the verdict. Never interpret this property in live output.
+        state.pending_elsewhere = bytes.starts_with(PENDING_ELSEWHERE);
         state.feed(bytes, now, &mut EventBatch::new());
         state
+    }
+
+    /// Saves the reader's verdict about unread output for the next handoff snapshot.
+    pub fn set_pending_elsewhere(&mut self, pending: bool) {
+        self.pending_elsewhere = pending;
+    }
+
+    /// Hands the verdict from a restored snapshot to the reader. Older snapshots have none.
+    pub fn take_pending_elsewhere(&mut self) -> bool {
+        std::mem::take(&mut self.pending_elsewhere)
     }
 
     /// Sets whether text fed from now on comes from another machine or a container.
@@ -131,6 +150,9 @@ impl TermState {
     /// the same size, scrollback and kitty keyboard setting, which the bytes do not carry. See
     /// `docs/engineering/witty-vt/state-writer.md` for what is not carried.
     ///
+    /// When the reader parked with remote output pending, a leading OSC 633 property tells
+    /// [`Self::from_vt`] to protect the next batch. It does not mark the rows being replayed.
+    ///
     /// OSC 99 notification chunks still being assembled are not carried: a notification in
     /// progress is transient, and the receiver starts with none.
     ///
@@ -140,7 +162,11 @@ impl TermState {
     /// no getters for them, so a receiver reads them from these events.
     #[must_use]
     pub fn state_as_vt(&self) -> Vec<u8> {
-        self.term.state_as_vt()
+        let mut bytes = self.term.state_as_vt();
+        if self.pending_elsewhere {
+            bytes.splice(..0, PENDING_ELSEWHERE.iter().copied());
+        }
+        bytes
     }
 
     /// When a synchronized update (mode 2026) started by the program is given up, if one is

@@ -25,7 +25,8 @@ struct Group {
 #[derive(Default)]
 pub(crate) struct Elsewhere {
     group: Option<Group>,
-    pending: bool,
+    /// Survives a handoff until the next nonempty batch, even if only an idle look saw the job.
+    pub(super) pending: bool,
     looks: [Option<Instant>; 2],
 }
 

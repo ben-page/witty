@@ -191,3 +191,97 @@ fn raced_readiness_does_not_consume_the_last_remote_batch() {
         &[true, true, false],
     );
 }
+
+/// Park the running reader at a scripted wait. Copy the screen while it is parked, as a server upgrade
+/// does. On abort the old reader processes the remaining steps itself.
+fn paused_screen(old: &Fixture, mut steps: Vec<Step>, on_resume: Vec<Step>) -> Vec<u8> {
+    let gate = Gate::new(false);
+    let (waiting, entered) = unbounded();
+    let (wake, woken) = unbounded();
+    steps.push(step(30, Answer::AwaitPause(waiting, woken)));
+    steps.extend(on_resume);
+    steps.push(step(40, Eof));
+    let mut src = old.waits(steps);
+    std::thread::scope(|scope| {
+        let reader = scope.spawn(|| old.feeder.run(&mut src, &gate));
+        entered.recv_timeout(PATIENCE).expect("the idle reader");
+        assert!(gate.pause(PAUSE_WAIT, || wake.send(()).unwrap()));
+        let screen = old.feeder.state.with(|s| s.state_as_vt());
+        gate.resume();
+        assert!(matches!(reader.join().unwrap(), End::Eof));
+        screen
+    })
+}
+
+fn adopt(screen: &[u8]) -> Fixture {
+    let mut new = fixture();
+    new.feeder.state = SharedTerm::new(TermState::from_vt(
+        80,
+        24,
+        100,
+        false,
+        screen,
+        Instant::now(),
+    ));
+    new
+}
+
+// The job wrote its last line and exited while paused. Only the shell is visible by the next read.
+// A raced readiness must not spend the pending verdict.
+fn queued() -> Vec<Step> {
+    vec![
+        at(31, SH, Answer::Spurious),
+        at(32, SH, Output(b"/etc/hosts\r\n")),
+        at(33, SH, Output(b"/etc/passwd\r\n")),
+    ]
+}
+
+fn read_queued(new: &Fixture) {
+    let mut steps = queued();
+    steps.push(step(40, Eof));
+    assert!(matches!(new.run(&mut new.waits(steps)), End::Eof));
+}
+
+fn flags(f: &Fixture) -> [bool; 3] {
+    f.feeder
+        .state
+        .with(|s| [0, 1, 2].map(|row| s.elsewhere_at(s.position_at_line(row, 0).unwrap()).unwrap()))
+}
+
+#[test]
+fn handoff_protects_only_the_first_nonempty_batch_after_a_remote_job() {
+    for job in [VI, SSH] {
+        let screen = paused_screen(
+            &fixture(),
+            vec![at(0, job, Output(b"/etc/group\r\n"))],
+            vec![],
+        );
+        let new = adopt(&screen);
+        read_queued(&new);
+        assert_eq!(flags(&new), [job.1, job.1, false]);
+    }
+}
+
+#[test]
+fn handoff_keeps_an_idle_observation_through_another_upgrade_before_output() {
+    let screen = paused_screen(
+        &fixture(),
+        vec![at(0, SH, Output(b"$\r\n")), at(20, SSH, TimedOut)],
+        vec![],
+    );
+    let again = paused_screen(&adopt(&screen), vec![at(1, SH, Answer::Spurious)], vec![]);
+    let new = adopt(&again);
+    read_queued(&new);
+    assert_eq!(flags(&new), [false, true, false]);
+}
+
+#[test]
+fn handoff_abort_keeps_the_verdict_with_the_old_reader() {
+    let old = fixture();
+    let screen = paused_screen(&old, vec![at(0, SSH, Output(b"/etc/group\r\n"))], queued());
+    assert_eq!(flags(&old), [true, true, false]);
+    // Taking a snapshot did not move the pending verdict out of the old reader.
+    let new = adopt(&screen);
+    read_queued(&new);
+    assert_eq!(flags(&new), flags(&old));
+}

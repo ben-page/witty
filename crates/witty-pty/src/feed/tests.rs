@@ -47,6 +47,8 @@ enum Answer {
     Failed,
     /// The reader's waker was woken (a pause asked for it).
     Woken,
+    /// Tell the test this wait started, then wait for the pause to wake the reader.
+    AwaitPause(Sender<()>, Receiver<()>),
 }
 
 /// One scripted wait: it returns at `start + at` with `answer`.
@@ -213,6 +215,12 @@ impl Source for Script {
             }
             Answer::Failed => Wait::Failed(io::Error::other("scripted wait failure")),
             Answer::Woken => Wait::Woken,
+            Answer::AwaitPause(waiting, wake) => {
+                waiting.send(()).unwrap();
+                wake.recv_timeout(PATIENCE)
+                    .expect("the pause wakes the reader");
+                Wait::Woken
+            }
         }
     }
 

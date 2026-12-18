@@ -159,11 +159,21 @@ impl Feeder {
         let mut events = EventBatch::new();
         let mut elsewhere = Elsewhere::default();
         // Pending synchronized-update deadline, read under the same lock that fed.
-        let mut deadline: Option<Instant> = self.state.with(|s| s.sync_deadline());
+        let mut deadline = self.state.with(|s| {
+            elsewhere.pending = s.take_pending_elsewhere();
+            s.sync_deadline()
+        });
         // Output still drained after the child has been seen to exit.
         let mut drained = 0usize;
         loop {
-            gate.pass();
+            if gate.is_paused() {
+                // Publish before acknowledging the pause. Keep our own copy in case the upgrade
+                // aborts. No terminal lock is held while parked.
+                self.state
+                    .with(|s| s.set_pending_elsewhere(elsewhere.pending));
+                gate.pass();
+                self.state.with(|s| s.set_pending_elsewhere(false));
+            }
             let timeout = deadline
                 .into_iter()
                 .chain(elsewhere.next_look())
