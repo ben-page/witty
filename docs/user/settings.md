@@ -356,9 +356,9 @@ A change to `[status]` applies at once, to every terminal, including a command a
 | `width_px` | `360.0` | 160.0 to 1200.0, or drag the panel's edge |
 | `open_for_agents` | `false` | `true` or `false`; agents' panels are open, from a detected agent's first command |
 
-Opening or closing a detected agent's panel (its "N commands" pill, Pane > Activity panel, Ctrl+Shift+Y, or the
-right-click menu of a tab or a pane) sets `open_for_agents` for every agent terminal, in every window. For a terminal
-without an agent they show or hide that terminal's panel in this window only.
+Opening or closing a detected agent's panel sets `open_for_agents` for every agent terminal in every window.
+Click "N commands" in the menu bar to open it. Pane > Activity panel, Ctrl+Shift+Y and the right-click menu of a tab
+or pane toggle it. For a terminal without an agent, they change only that terminal's panel in this window.
 
 ## `[overview]`
 

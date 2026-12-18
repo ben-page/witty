@@ -25,7 +25,7 @@ const MAX_FIT_ATTEMPTS: u8 = 5;
 
 /// What the panes' input-and-layout step leaves for the steps after it: the
 /// Overview's rects and its preview's grid rect (if it is open), and the
-/// command a pane menu, panel or pill picked.
+/// command a pane menu or panel picked.
 #[derive(Clone, Copy)]
 struct LaidOut {
     overview: Option<(OverlayRects, egui::Rect)>,
@@ -94,8 +94,7 @@ impl ClientApp {
         // last) takes the clicks where it covers a panel.
         self.git_pane(ui, area);
         let from_panel = self.draw_activity_panels(ui);
-        let from_pill = self.draw_activity_pills(ui);
-        let picked = self.pane_widgets(ui).or(from_panel).or(from_pill);
+        let picked = self.pane_widgets(ui).or(from_panel);
         self.pointer(layer);
         self.update_selection_ranges();
         self.mark_keyboard_pane();

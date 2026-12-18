@@ -6,14 +6,14 @@
 //! output's selection.
 
 use egui::{Color32, Event, FullOutput, Pos2, Shape, Stroke, pos2};
-use witty_config::{PanelSide, SettingEdit, SettingValue};
+use witty_config::{MenuPosition, PanelSide, SettingEdit, SettingValue};
 use witty_protocol::{
-    ActivityEntryView, AgentView, EntryStateView, ServerMsg, SplitDir, TerminalView,
+    ActivityEntryView, AgentView, EntryStateView, MouseMode, ServerMsg, SplitDir, TerminalView,
 };
 
 use super::ClientApp;
-use super::activity::pill_id;
-use super::test_support::{FrameIn, shapes, split, term, term_view, text};
+use super::pointer_tests::is_mouse_press;
+use super::test_support::{FrameIn, button, shapes, split, term, term_view, text, window};
 use crate::test_events::primary;
 
 /// The server's list of terminal 1's commands: `commands` of them, all passed.
@@ -53,19 +53,12 @@ pub(super) fn agent_beside_a_shell(commands: u64) -> ClientApp {
     app
 }
 
-/// One window frame at `time`, given `events` (the pills drawn, the
-/// command a click picked run). Returns the pills' texts it drew.
-fn pill_frame(app: &mut ClientApp, time: f64, events: Vec<Event>) -> Vec<String> {
-    let mut texts = Vec::new();
-    let out = app.frame(FrameIn::new(events).at(time));
-    for s in shapes(&out) {
-        if let egui::Shape::Text(t) = s
-            && (t.galley.text().ends_with(" command") || t.galley.text().ends_with(" commands"))
-        {
-            texts.push(t.galley.text().to_owned());
-        }
-    }
-    texts
+/// Whether the frame drew a command count anywhere in the window.
+fn shows_count(out: &FullOutput) -> bool {
+    shapes(out).into_iter().any(|s| {
+        matches!(s, Shape::Text(t) if t.galley.text().ends_with(" command")
+            || t.galley.text().ends_with(" commands"))
+    })
 }
 
 #[test]
@@ -73,25 +66,73 @@ fn an_agents_panel_stays_closed_and_a_pill_counts_its_commands() {
     let mut app = agent_beside_a_shell(3);
     assert!(!app.activity_panel_open(term(1)), "never opens by itself");
     assert_eq!(app.mirror.panels().len(), 0);
-    // egui sizes a new area invisibly first.
-    pill_frame(&mut app, 1.0, Vec::new());
-    let texts = pill_frame(&mut app, 1.1, Vec::new());
-    assert_eq!(texts, ["3 commands"], "only the agent's pane has one");
-    // In the agent's pane, at its top right (the panel's side).
-    let pill = app
-        .ctx
-        .memory(|m| m.area_rect(pill_id(term(1))))
-        .expect("drawn");
-    let (_, outer) = app.pane_rects(term(1));
-    assert!(outer.contains_rect(pill), "{pill:?} in {outer:?}");
-    assert!(pill.center().x > outer.center().x && pill.center().y < outer.center().y);
+    app.frame(FrameIn::idle());
+    let out = app.frame(FrameIn::idle());
+    let pill = button(&out, "3 commands");
+    let mode = button(&out, "Witty mode");
+    assert!(pill.right() < mode.left() && mode.y_range().contains(pill.center().y));
+    assert!(!pill.intersects(app.pane_rects(term(1)).1));
+}
+
+#[test]
+fn the_command_count_follows_the_focused_pane() {
+    let mut app = agent_beside_a_shell(3);
+    app.settle();
+    app.mirror.focus(term(2));
+    assert!(!shows_count(&app.frame(FrameIn::idle())));
+    app.mirror.focus(term(1));
+    text(&app.frame(FrameIn::idle()), "3 commands");
+}
+
+#[test]
+fn the_program_receives_clicks_in_both_former_pill_positions() {
+    for side in [PanelSide::Right, PanelSide::Left] {
+        let mut app = agent_beside_a_shell(3);
+        app.settings.get_mut().activity_panel.side = side;
+        let mut view = term_view(150, 24, 0, 0);
+        view.modes.mouse = MouseMode::Motion;
+        app.add_term(term(1), view);
+        app.settle();
+        let (_, outer) = app.pane_rects(term(1));
+        let x = if side == PanelSide::Left {
+            outer.left() + 32.0
+        } else {
+            outer.right() - 32.0
+        };
+        let at = pos2(x, outer.top() + 18.0);
+        app.move_to(at);
+        app.press_at(at);
+        app.release_at(at);
+        assert!(
+            app.take_sent().iter().any(|m| is_mouse_press(m, term(1))),
+            "{side:?}"
+        );
+        assert!(!app.activity_panel_open(term(1)));
+    }
+}
+
+#[test]
+fn a_bottom_bar_keeps_the_count_below_the_grid_and_drops_it_when_short_of_space() {
+    let mut app = agent_beside_a_shell(3);
+    app.settings.get_mut().menus.position = MenuPosition::Bottom;
+    app.settle();
+    let out = app.frame(FrameIn::idle());
+    let pill = button(&out, "3 commands");
+    assert!(pill.top() >= app.pane_rects(term(2)).1.bottom());
+    // Leave room for the two existing controls, but no room for the count.
+    let spare = button(&out, "Witty mode").left() - text(&out, "Help").1.right();
+    let narrow = window(super::test_support::AREA.width() - spare + 40.0, 600.0);
+    let out = app.frame(FrameIn::idle().screen(narrow));
+    text(&out, "Overview");
+    text(&out, "Witty mode");
+    assert!(!shows_count(&out));
 }
 
 #[test]
 fn an_agent_with_no_commands_has_no_pill() {
     let mut app = agent_beside_a_shell(0);
-    pill_frame(&mut app, 1.0, Vec::new());
-    assert_eq!(pill_frame(&mut app, 1.1, Vec::new()), Vec::<String>::new());
+    app.settle();
+    assert!(!shows_count(&app.frame(FrameIn::idle())));
 }
 
 /// The pill's words for its action: its tooltip after the pointer rests on it, and its name for
@@ -115,8 +156,7 @@ fn the_pill_says_what_a_click_does() {
     app.frame(FrameIn::idle());
     let out = app.frame(FrameIn::idle());
     assert_eq!((tips(&out), named(&out)), (0, 1), "at rest");
-    let pill = app.ctx.memory(|m| m.area_rect(pill_id(term(1))));
-    let at = pill.expect("drawn").center();
+    let at = button(&out, "3 commands").center();
     app.frame(vec![Event::PointerMoved(at)]);
     // egui sizes the tooltip unseen first.
     app.frame(FrameIn::idle());
@@ -127,19 +167,9 @@ fn the_pill_says_what_a_click_does() {
 #[test]
 fn the_pill_opens_the_panel_and_saves_the_choice_for_every_window() {
     let mut app = agent_beside_a_shell(1);
-    pill_frame(&mut app, 1.0, Vec::new());
-    pill_frame(&mut app, 1.1, Vec::new());
-    let at = app
-        .ctx
-        .memory(|m| m.area_rect(pill_id(term(1))))
-        .expect("drawn")
-        .center();
-    pill_frame(
-        &mut app,
-        2.0,
-        vec![Event::PointerMoved(at), primary(at, true)],
-    );
-    pill_frame(&mut app, 2.1, vec![primary(at, false)]);
+    let at = button(&app.frame(FrameIn::idle()), "1 command").center();
+    app.frame(vec![Event::PointerMoved(at), primary(at, true)]);
+    app.frame(FrameIn::new(vec![primary(at, false)]).after(0.1));
     assert!(app.settings.get().activity_panel.open_for_agents);
     assert_eq!(
         app.take_saved(),
@@ -152,8 +182,7 @@ fn the_pill_opens_the_panel_and_saves_the_choice_for_every_window() {
     assert!(app.activity_panel_open(term(1)));
     assert_eq!(app.mirror.panels().len(), 1);
     // The open panel needs no pill.
-    pill_frame(&mut app, 3.0, Vec::new());
-    assert_eq!(pill_frame(&mut app, 3.1, Vec::new()), Vec::<String>::new());
+    assert!(!shows_count(&app.frame(FrameIn::idle())));
 }
 
 #[test]

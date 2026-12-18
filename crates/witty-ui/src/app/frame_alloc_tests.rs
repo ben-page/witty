@@ -2,7 +2,7 @@
 //! windows through their own frames, with the chrome's fonts ([`chrome_app`]). An allocation test
 //! compares two windows' frames, so it holds whatever egui itself allocates. `tab_bar` tests the
 //! tab bar, `menu_bar` the menu bar, `workspace_picker` the workspace picker, `panes` the panes
-//! and the pill over an agent's; the test of all the texts together is here.
+//! and the menu bar's command count for an agent; the test of all the texts together is here.
 
 use egui::epaint::FontsView;
 use egui::{Event, FullOutput, Modifiers, PointerButton, Pos2, Shape};
@@ -79,7 +79,7 @@ fn chrome_app(n: u64, name: &str, setup: impl FnOnce(&mut ClientApp)) -> ClientA
     app
 }
 
-/// Makes terminal 1 of `app` an agent that ran `commands` commands: its pane shows the pill that
+/// Makes terminal 1 of `app` an agent that ran `commands` commands: the menu bar shows the pill that
 /// counts them. Settled.
 fn run_agent(app: &mut ClientApp, commands: u64) {
     let mut view = app.mirror.statuses()[&term(1)].clone();

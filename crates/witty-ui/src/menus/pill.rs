@@ -1,11 +1,13 @@
 //! The "Witty mode" pill at the menu bar's right end, left of the Overview
 //! button: lit while Witty mode is on, an outline while it is off. A click is
-//! the Command that the Witty Mode entry runs.
+//! the Command that the Witty Mode entry runs. The focused agent's command
+//! count sits to its left when there is room.
 
 use egui::Ui;
 
 use super::bar::MenuPick;
 use super::overview_button::{OverviewButton, OverviewSizes, overview_button, overview_height};
+use crate::activity::commands_pill;
 use crate::chords::chord_label;
 use crate::chrome::ChromeColors;
 use crate::command::{Command, WindowFacts};
@@ -84,7 +86,40 @@ pub(super) fn witty_pill(
     response.clicked()
 }
 
-/// The bar's right end: the Overview button and the pill left of it, each
+/// The focused agent's command count. The menu titles, Overview and Witty
+/// mode have first claim on the width, even as the count grows.
+fn activity_pill(ui: &mut Ui, colors: &ChromeColors, count: usize) -> bool {
+    const TIP: &str = "Show the agent's activity panel";
+    let font = egui::TextStyle::Button.resolve(ui.style());
+    let galley = kept_text::keyed(ui.ctx(), ("commands pill", count), &font, || {
+        commands_pill(count)
+    });
+    let size = egui::vec2(galley.size().x + PAD_X * 2.0, overview_height(ui));
+    if size.x > ui.available_width() {
+        return false;
+    }
+    let (rect, response) = ui.allocate_exact_size(size, egui::Sense::click());
+    let fill = if response.hovered() {
+        colors.pill_hover
+    } else {
+        colors.pill
+    };
+    ui.painter().rect_filled(rect, 255, fill);
+    ui.painter()
+        .galley(rect.center() - galley.size() / 2.0, galley, colors.tab_text);
+    ui.ctx().accesskit_node_builder(response.id, |node| {
+        node.set_label(TIP);
+        node.set_description(TIP);
+    });
+    response
+        .on_hover_cursor(egui::CursorIcon::PointingHand)
+        .on_hover_ui(|ui| {
+            ui.label(TIP);
+        })
+        .clicked()
+}
+
+/// The bar's right end: the Overview button and the pills left of it, each
 /// drawn only when it fits beside the menus (never over them). Returns what
 /// a click picked.
 pub(super) fn right_end(
@@ -125,6 +160,15 @@ pub(super) fn right_end(
             };
             if witty_pill(ui, colors, on, tip) {
                 picked = Some(MenuPick::Run(Command::ToggleWittyMode));
+            }
+            let count = cx.activity_panel.agent_commands;
+            if count > 0
+                && !overview.open
+                && !cx.scratch_has_keyboard
+                && let Some(term) = cx.focused
+                && activity_pill(ui, colors, count)
+            {
+                picked = Some(MenuPick::Run(Command::ToggleActivityPanel(term)));
             }
         }
     });

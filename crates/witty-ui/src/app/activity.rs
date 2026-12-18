@@ -4,7 +4,7 @@
 //! is carved from its pane in `Mirror::lay_out`, so the terminal's grid
 //! (and the `Resize` it sends) already excludes it. The drawing of one panel
 //! is the child `panel`; this file holds the messages, the open/close glue,
-//! the pills and the loop over the open panels.
+//! the menu bar's command count and the loop over the open panels.
 //!
 //! Nothing here repaints on a timer except a visible running row, whose
 //! time so far is redrawn once a second.
@@ -14,18 +14,15 @@
 
 use std::time::Duration;
 
-use egui::{Align2, Rect, Sense, TextStyle, Ui, vec2};
-use witty_config::PanelSide;
+use egui::{Rect, Ui};
 use witty_protocol::{ServerMsg, TerminalId};
 
 use self::panel::{panel_ui, unix_ms_now};
 use super::{ClientApp, Server};
-use crate::activity::{commands, commands_pill};
+use crate::activity::{commands, has_agent};
 use crate::chrome::ChromeColors;
 use crate::command::{Command, PanelItem};
 use crate::galley_cache::AtlasState;
-use crate::kept_text;
-use crate::mirror::{Mirror, PaneRect};
 
 mod output;
 mod panel;
@@ -35,14 +32,6 @@ use output::OutputInput;
 
 /// How often a visible running row's time so far is redrawn.
 const RUNNING_TICK: Duration = Duration::from_secs(1);
-/// Space between the "N commands" pill and its pane's corner, in points.
-const PILL_MARGIN: f32 = 8.0;
-/// Space inside the "N commands" pill, in points.
-const PILL_PAD: egui::Vec2 = vec2(9.0, 3.0);
-
-/// What a click on the "N commands" pill does: its tooltip, and its name for
-/// assistive technology.
-const PILL_TIP: &str = "Show the agent's activity panel";
 
 /// One frame's drawing of one panel: what its parts read, and what they
 /// report.
@@ -98,10 +87,26 @@ impl ClientApp {
             .activity_panel_open(term, self.settings.get().activity_panel.open_for_agents)
     }
 
-    /// `term`'s activity panel as its menu items show it: open, and whether
-    /// its pane in the active tab is too narrow to show it.
+    /// The panel's menu state and the count the menu bar can show while
+    /// the panel is closed. A shell may retain entries after its agent exits.
     pub(super) fn activity_panel_item(&self, term: TerminalId) -> PanelItem {
-        panel_item(term, self.activity_panel_open(term), &self.mirror)
+        let open = self.activity_panel_open(term);
+        let too_narrow = open
+            && self.mirror.tab_panes().iter().any(|p| p.term == term)
+            && !self.mirror.panels().iter().any(|(t, _)| *t == term);
+        let agent_commands = if !open
+            && self.mode.search().is_none_or(|bar| bar.term != term)
+            && has_agent(term, self.mirror.statuses())
+        {
+            commands(term, self.mirror.activity_panels())
+        } else {
+            0
+        };
+        PanelItem {
+            open,
+            too_narrow,
+            agent_commands,
+        }
     }
 
     /// Opens or closes `term`'s activity panel. For a terminal with an
@@ -115,57 +120,6 @@ impl ClientApp {
         if let Some(open) = chosen {
             self.settings.set_panel_open_for_agents(open);
         }
-    }
-
-    /// Draws an "N commands" pill at the top of each active-tab pane whose
-    /// terminal has an agent, at least one command and its panel closed, in
-    /// the corner on the panel's side; a click opens the panel (the
-    /// discoverable way in, since the panel no longer opens by itself). None
-    /// while the Overview is open, under the shown scratch terminal, or on a
-    /// pane showing the search bar. Returns the command a click picked.
-    pub(super) fn draw_activity_pills(&self, ui: &Ui) -> Option<Command> {
-        if self.overview.is_some() {
-            return None;
-        }
-        let side = self.settings.get().activity_panel.side;
-        let searching = self.mode.search().map(|b| b.term);
-        let mut picked = None;
-        for &PaneRect { term, outer, .. } in self.mirror.tab_panes() {
-            let n = commands(term, self.mirror.activity_panels());
-            let agent = self
-                .mirror
-                .statuses()
-                .get(&term)
-                .is_some_and(|v| v.agent.is_some());
-            if n == 0 || !agent || searching == Some(term) || self.activity_panel_open(term) {
-                continue;
-            }
-            let (pivot, at) = match side {
-                PanelSide::Left => (
-                    Align2::LEFT_TOP,
-                    outer.left_top() + vec2(PILL_MARGIN, PILL_MARGIN),
-                ),
-                _ => (
-                    Align2::RIGHT_TOP,
-                    outer.right_top() + vec2(-PILL_MARGIN, PILL_MARGIN),
-                ),
-            };
-            if self.mirror.scratch_rect().is_some_and(|r| r.contains(at)) {
-                continue;
-            }
-            let clicked = egui::Area::new(pill_id(term))
-                .order(egui::Order::Middle)
-                .pivot(pivot)
-                .fixed_pos(at)
-                .show(ui.ctx(), |ui| {
-                    commands_pill_ui(ui, n, &self.chrome).clicked()
-                })
-                .inner;
-            if clicked {
-                picked = Some(Command::ToggleActivityPanel(term));
-            }
-        }
-        picked
     }
 
     /// Draws the active tab's open panels. Returns a command (a panel's
@@ -232,51 +186,6 @@ impl ClientApp {
     }
 }
 
-/// The id of `term`'s "N commands" pill (an egui `Area`).
-pub(super) fn pill_id(term: TerminalId) -> egui::Id {
-    egui::Id::unique(("witty-activity-pill", term.0))
-}
-
-/// The "N commands" pill for `count` commands: a quiet `pill` fill, one step
-/// brighter (`pill_hover`) under the pointer. Its text is a kept text, built
-/// only when the count changes. Returns its response.
-fn commands_pill_ui(ui: &mut Ui, count: usize, colors: &ChromeColors) -> egui::Response {
-    let font = TextStyle::Button.resolve(ui.style());
-    let key = ("commands pill", count);
-    let galley = kept_text::keyed(ui.ctx(), key, &font, || commands_pill(count));
-    let size = galley.size() + PILL_PAD * 2.0;
-    let (rect, resp) = ui.allocate_exact_size(size, Sense::click());
-    let fill = if resp.hovered() {
-        colors.pill_hover
-    } else {
-        colors.pill
-    };
-    ui.painter().rect_filled(rect, size.y / 2.0, fill);
-    ui.painter()
-        .galley(rect.min + PILL_PAD, galley, colors.tab_text);
-    // What `on_hover_text` does, but for its copy of the text in every frame.
-    ui.ctx().accesskit_node_builder(resp.id, |node| {
-        node.set_label(PILL_TIP);
-        node.set_description(PILL_TIP);
-    });
-    resp.on_hover_cursor(egui::CursorIcon::PointingHand)
-        .on_hover_ui(|ui| {
-            ui.set_max_width(ui.spacing().tooltip_width);
-            ui.label(PILL_TIP);
-        })
-}
-
-/// A panel's menu item: `open`, and too narrow when its pane is in the
-/// active tab (as `mirror` laid it out) but no panel was laid out for it.
-pub(super) fn panel_item(term: TerminalId, open: bool, mirror: &Mirror) -> PanelItem {
-    let in_tab = mirror.tab_panes().iter().any(|p| p.term == term);
-    let shown = mirror.panels().iter().any(|(t, _)| *t == term);
-    PanelItem {
-        open,
-        too_narrow: open && in_tab && !shown,
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::super::activity_tests::agent_beside_a_shell;
@@ -284,7 +193,8 @@ mod tests {
     use super::*;
     use crate::panes::{MIN_GRID_COLS, min_grid_width, pane_grid_rect, panel_split};
     use crate::test_events::primary;
-    use egui::pos2;
+    use egui::{pos2, vec2};
+    use witty_config::PanelSide;
     use witty_protocol::{ActivityEntryView, ClientMsg, EntryStateView, WireText, WireVec};
 
     /// An agent (terminal 1) with `commands` passed commands and its panel open and drawn.

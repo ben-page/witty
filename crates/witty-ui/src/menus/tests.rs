@@ -96,6 +96,7 @@ fn full(f: &Fixture) -> WindowFacts<'_> {
         activity_panel: PanelItem {
             open: true,
             too_narrow: false,
+            agent_commands: 0,
         },
         has_workspace: true,
         window_mode: WindowMode::Window,
@@ -1116,7 +1117,11 @@ fn chord_labels_read_like_shortcuts() {
 
 #[test]
 fn panel_item_says_when_the_terminal_is_too_narrow() {
-    let item = |open, too_narrow| PanelItem { open, too_narrow };
+    let item = |open, too_narrow| PanelItem {
+        open,
+        too_narrow,
+        agent_commands: 0,
+    };
     assert_eq!(panel_item_label(item(false, false)), "Activity panel");
     assert_eq!(panel_item_label(item(true, false)), "Activity panel");
     assert_eq!(
@@ -2014,6 +2019,7 @@ fn drew(drawn: &Drawn, text: &str) -> bool {
 const PANEL: PanelItem = PanelItem {
     open: false,
     too_narrow: false,
+    agent_commands: 0,
 };
 
 /// The tab menu of the last of `tab_count` tabs, in `mode`, with the
@@ -2043,6 +2049,7 @@ fn the_activity_panel_check_reads_on_its_box() {
         activity_panel: PanelItem {
             open: true,
             too_narrow: false,
+            agent_commands: 0,
         },
         ..full(&f)
     };
@@ -2300,6 +2307,7 @@ fn the_activity_panel_row_says_when_the_terminal_is_too_narrow() {
     let narrow = PanelItem {
         open: true,
         too_narrow: true,
+        agent_commands: 0,
     };
     let facts = WindowFacts {
         activity_panel: narrow,

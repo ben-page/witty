@@ -331,7 +331,7 @@ impl PanelOpen {
 }
 
 /// Whether `term` has a detected agent.
-fn has_agent<S: BuildHasher>(
+pub(crate) fn has_agent<S: BuildHasher>(
     term: TerminalId,
     terminals: &HashMap<TerminalId, TerminalView, S>,
 ) -> bool {

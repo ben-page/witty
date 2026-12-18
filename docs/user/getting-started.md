@@ -22,7 +22,7 @@ Ask Claude Code to run your project's tests. Watch the [marker on the tab](agent
 - A green dot means **Done**. Looking at the terminal in a focused window clears it.
 
 Witty [names the tab](agents.md#the-tab-title) after the session unless you've named it yourself.
-Once Claude Code runs a shell command, click the **“N commands”** pill at the top of the pane
+Once Claude Code runs a shell command, click **“N commands”** in the menu bar or press **Ctrl+Shift+Y**
 to see what it ran in the [activity panel](agents.md#the-activity-panel).
 
 ## Answer a question

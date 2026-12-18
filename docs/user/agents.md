@@ -63,9 +63,9 @@ Edit › Copy copies the selection. Ctrl+C still goes to the program in the term
 the panes, ends the selection; a press on the menu bar or the tab bar keeps it.
 
 - **It stays closed until you open it**, so it never takes width from an agent's terminal in the middle of a turn.
-  Once a detected agent has run a command, a quiet **"N commands"** pill shows at the top of its pane, on the panel's
-  side; click it to open the panel.
-- **Show or hide it** with the pill, Pane › Activity panel, **Ctrl+Shift+Y** (`toggle_activity_panel`), or the
+  Once the agent in the focused pane runs a shell command, click **"N commands"** in the menu bar to open the panel.
+  The count sits to the left of **Witty mode** and disappears if the bar runs out of room.
+- **Show or hide it** with Pane › Activity panel, **Ctrl+Shift+Y** (`toggle_activity_panel`), or the
   right-click menu of a tab or a pane. For an agent, Witty remembers your choice for every agent terminal, in every
   window and after you reattach or restart: it saves `[activity_panel] open_for_agents` in `config.toml`. For a
   terminal without an agent, it changes that terminal's panel in this window only.
