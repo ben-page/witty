@@ -140,7 +140,8 @@ fn a_window_that_leaves_takes_its_held_commands_with_it() {
     let mut late = new_workspace(&older.server);
     late.send(&ClientMsg::Sync { id: 1 });
     late.send(&ClientMsg::Detach);
-    // Cut once it left, before the abort below.
+    // The windows have independent readers. Either Detach can reach the router first.
+    c.wait_eof();
     late.wait_eof();
     let _state = peer.take_state();
 
