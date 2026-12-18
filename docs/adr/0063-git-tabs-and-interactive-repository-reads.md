@@ -33,6 +33,9 @@ rules stay in force. Saved layouts advance to version 5. Existing tree and focus
 still decode as terminal contents. A Git entry saves its folder and page. Its source terminal is
 a live hint. Neither the saved layout nor an upgrade grants access to a repository.
 
+Wire version 37 adds in-place worktree navigation, repository lists and selection of a reference
+by row. These additions leave the layout format unchanged.
+
 ### Approval applies to one attached view
 
 The server resolves a terminal hint only within the requesting workspace. An OSC 7 remote folder
@@ -53,6 +56,17 @@ gets escaped labels. That distinction matters for names containing newlines, inv
 pathspec syntax. A private Git reply goes only to the requesting window. Moving or closing the tab
 or losing the connection drops approval. Switching away inside a workspace drops the active rows
 and cancels the pending read, retaining the pin for a return.
+
+A sidebar switch keeps the tab ID and chosen page. It replaces the folder, cancels any pending
+read and discards the old rows, patch and branch label. Only the most recent eight approved
+path spellings in this attached tab can reuse a pin. A worktree must be in the active board's
+list and still present. Before approving the new path, the user can also return to the last
+approved one. A separate tab starts without pins, even when it points to the same checkout.
+
+Reference names and remote names are labels. The server keeps the resolved commit ID by row
+so a preview cannot change targets when a branch moves. Submodule folders are candidates
+from the indexed `.gitmodules` blob, with config includes disabled. No remote URL is sent,
+and listing a folder never approves it.
 
 ### Process and scheduling boundaries
 

@@ -25,41 +25,44 @@ and integrations. Run step 11 against the whole feature before calling it a Fork
   workspace name. Accept local folders only. A shell reporting a remote path cannot select a local
   repository on the user's behalf.
 - Insert after the active tab. Focus the existing Git tab for that worktree in this workspace on
-  repeated opens. Allow **Open in Another Tab** for independent comparisons. Selecting a worktree
-  in the sidebar opens or focuses its tab. Changing directories, switching branches or exiting the
+  repeated opens. Allow **Open in Another Tab** for independent comparisons. One click in the sidebar's
+  **Worktrees** list switches the current tab. Double-click or choose **Open in Next Tab** to keep the
+  original view and insert a new neighbor. Changing directories, switching branches or exiting the
   source terminal never retargets a tab. Label it **Git · worktree · branch** with the repo tint,
   enough parent path to distinguish duplicates and a full-path tooltip.
 - **Go to Terminal** focuses the source if it still belongs to this worktree, otherwise offers
-  matching terminals and **New Terminal Here**. Show Witty agent status beside matching terminals.
+  matching terminals and **New Terminal Here**. List terminals by tab title, then pane and status.
   Keep the scratch terminal available. Pane splits and terminal commands require a terminal target.
 
 ### Two main views in the same tab
 
 ```text
 [agent · api] [Git · harbor-api · feature/api] [agent · docs]   + ▾
-┌ harbor-api ▾    Fetch   Pull   Push   Stash       Find…   Activity ┐
-│ Changes   3  │ History · All refs                  branch filter ▾ │
-│ History      │ ●─╮  Merge parser fixes     main      Lin    10:42  │
-│ Worktrees    │ │ ●  Keep empty records     api       Pat    09:15  │
-│ Branches     │ ●─╯  Add parser tests                 Lin    08:52  │
-│ Remotes      ├──────────────────┬──────────────────────────────────┤
-│ Tags         │ Details · Files  │ Unified  /  Side by side         │
-│ Stashes      │ M  src/read.rs   │  41  - if line.is_empty() {      │
-│ Submodules   │ A  tests/read.rs │  41  + if line.is_blank() {      │
-└──────────────┴──────────────────┴──────────────────────────────────┘
+┌─────────────────┬─────────────────────────────────────────────────────────┐
+│ Working Copy  3 │ harbor-api    Fetch   Pull   Push   Stash   Find…       │
+│ History         │ feature/api   origin/feature/api    1 ahead   0 behind  │
+│ Worktrees       │ History · All refs                    branch filter ▾   │
+│ Branches        │ ●─╮  Merge parser fixes      main       Lin    10:42    │
+│ Remotes         │ │ ●  Keep empty records      api        Pat    09:15    │
+│ Tags            │ ●─╯  Add parser tests                   Lin    08:52    │
+│ Stashes         │ Details · Files  │ Unified  /  Side by side             │
+│ Submodules      │ M  src/read.rs   │ 41  - if line.is_empty() {           │
+│ Terminals       │ A  tests/read.rs │ 41  + if line.is_blank() {           │
+└─────────────────┴─────────────────────────────────────────────────────────┘
 ```
 
 ```text
-┌ harbor-api ▾    Changes · feature/api       1 staged   2 unstaged ┐
-│ Unstaged          │ src/read.rs · Index → Working tree            │
-│  M src/read.rs    │ @@ read_record @@                  Stage hunk │
-│  ? tests/read.rs  │  41 - if line.is_empty() {                    │
-│ Staged            │  41 + if line.is_blank() {                    │
-│  M src/read.rs    │                   Stage lines   Discard lines │
-├───────────────────┴───────────────────────────────────────────────┤
-│ Summary…                                   Pat ▾   □ Amend        │
-│ Description…                                    Commit staged (1) │
-└───────────────────────────────────────────────────────────────────┘
+┌─────────────────┬─────────────────────────────────────────────────────────┐
+│ Working Copy  3 │ harbor-api    Fetch   Pull   Push   Stash   Find…       │
+│ History         │ feature/api   origin/feature/api    1 ahead   0 behind  │
+│ Worktrees       │ Unstaged        │ src/read.rs · Index → Working tree    │
+│ Branches        │  M src/read.rs  │ @@ read_record @@         Stage hunk  │
+│ Remotes         │  ? tests/read.rs│ 41 - if line.is_empty() {             │
+│ Tags            │ Staged          │ 41 + if line.is_blank() {             │
+│ Stashes         │  M src/read.rs  │        Stage lines    Discard lines   │
+│ Submodules      │ Summary…                          Pat ▾    □ Amend      │
+│ Terminals       │ Description…                          Commit staged (1) │
+└─────────────────┴─────────────────────────────────────────────────────────┘
 ```
 
 **History** puts a virtualized commit graph above resizable details, changed files and diff panes.
@@ -67,10 +70,10 @@ Select a ref to filter, double-click a commit to inspect its tree, select two re
 Show parents and the chosen diff base for merges. Provide back/forward navigation across graph,
 file history and blame. Checkout is an explicit action, separate from browsing.
 
-**Changes** replaces the graph with unstaged, staged and conflicted files alongside the diff.
+**Working Copy** replaces the graph with unstaged, staged and conflicted files alongside the diff.
 Show the current comparison (index to working tree or HEAD to index), selected lines and their
 available actions. Keep the commit summary, body, identity, amend option and staged count together.
-Default to Changes when dirty and History when clean on first open. Refresh preserves the current
+Default to Working Copy when dirty and History when clean on first open. Refresh preserves the current
 view, selection by identity and scroll anchor. At narrow widths collapse the sidebar and switch
 between files and diff. Keep actions reachable by keyboard, with visible focus and text labels for
 graph and change states. Show progress, cancellation where safe, errors and recent outcomes in Activity.
@@ -158,6 +161,21 @@ letters on Linux. Keep per-worktree view preferences separate from shared reposi
   keystrokes there. Reopening Git kept the selected commit. A linked checkout refreshed after an external
   edit. Both indexes and HEADs stayed unchanged. Full release checks remain for step 11.
 
+### Sidebar follow-up · 2026-12-18
+
+- The two page tabs lead the full-height sidebar. Repository actions and status belong to the
+  right panel. Worktrees come first among the lists and Terminals last. The compact popup uses
+  the same navigation. Split terminals keep the tab label and show pane numbers separately.
+- A single click waits through the double-click interval to avoid replacing the original view
+  before a second click. The prompt offers a way back. Separate views always need their own approval.
+- The sidebar reads branch, remote, tag and stash names separately from the first history page.
+  Selecting a tip opens its exact commit. Submodule navigation uses the indexed paths.
+- Window tests cover the row order, slot reuse, rename, click cancellation and compact menu.
+  A desktop run switched between real linked checkouts, opened neighbors by both gestures and
+  selected a branch in History. Both indexes and HEADs stayed unchanged. Before rebase,
+  `scripts/check.sh` passed 7,931 Rust tests with 0 failures and 53 ignored, plus 387 script
+  tests with 0 failures.
+
 ## Delivery sequence
 
 Each numbered step ends with a working tree that builds. Within a step land small end-to-end
@@ -218,7 +236,7 @@ no extra processes and no keystrokes reaching the old window.
       pages or chunks with backpressure. Supersede old reads, release subscriptions on detach and
       discard late replies. Keep Git, filesystem access, heavy parsing and waits off the UI,
       router and PTY loops.
-- [x] Populate Changes, branch, upstream counts and worktrees from machine-readable
+- [x] Populate Working Copy, branch, upstream counts and worktrees from machine-readable
       [status](https://git-scm.com/docs/git-status) and [worktree](https://git-scm.com/docs/git-worktree)
       output. Refresh on focus, on request and every five seconds while visible and focused.
       Stop polling when the view is detached.

@@ -39,11 +39,12 @@ though tmux can pass status reports through.
 ## Review the changes
 
 Click **docs/api-guide** on the first tab. Check that the [Git tab](workspaces.md#git-tabs) points
-to `~/harbor-api-guide` before trusting it. Pick an unstaged file under **Changes**, then pick a
+to `~/harbor-api-guide` before trusting it. Pick an unstaged file under **Working Copy**, then pick a
 commit in **History**. **Go to Terminal** takes you back to the same agent.
 
-Return to that Git tab and open `harbor-rate-limits` under **Worktrees**. Review the second agent's
-changes in its own tab. You can switch back and forth without moving either agent or checking out a branch.
+Return to that Git tab and click `harbor-rate-limits` under **Worktrees** to review the second agent's
+changes in place. Double-click a worktree to open it in the next tab. Neither action moves an agent
+or checks out a branch. The **Terminals** list uses the names on the terminal tabs.
 
 ## Find the agent that needs you
 

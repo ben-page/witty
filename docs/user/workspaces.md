@@ -230,16 +230,27 @@ window. After a reconnect, a move to another workspace or a repository replaceme
 again. Witty saves the tab, folder and selected page. It starts no shell and stores no approval or diff
 in the saved layout.
 
-- **Changes** opens first when there are changes. Select a file under **Unstaged** to see the difference
+The two pages are at the top of the sidebar. The branch, upstream, ahead and behind counts,
+and repository path appear above the right panel. Use **Sidebar** to show or hide the list,
+or to open it in a narrow window.
+
+- **Working Copy** opens first when there are changes. Select a file under **Unstaged** to see the difference
   between the index and the working tree, or under **Staged** to compare HEAD with the index. A file
   can appear in both lists. Conflicts have their own group. The branch line can also show a merge
   in progress or a paused rebase, cherry-pick or revert. **Copy** copies the returned preview.
 - **History** opens first on a clean checkout or a bare repository. Select a commit to read its message,
   summary and patch. A merge shows changes from its first parent. The filter searches the displayed
   page by subject, author, ref or commit ID. Clear it to see the graph again.
-- **Worktrees** lists linked checkouts and matching terminals. Select a checkout to open or focus its
-  Git tab in this workspace. This leaves both shells in place and changes no branch. **Go to Terminal**
-  returns to the source while it still matches. Otherwise choose a matching terminal or **New Terminal Here**.
+- Under **Worktrees**, click a checkout to switch this tab to it. Double-click or right-click and choose
+  **Open in Next Tab** to keep the current view and open a new one beside it. Neither action checks out
+  a branch or moves a shell. Approve a new folder before reading it, or choose **Back to Previous Worktree**.
+  This tab remembers up to eight recently approved paths in this window and rechecks each one on return.
+- Select a branch under **Branches** or **Remotes**, a commit tag under **Tags**, or an entry under
+  **Stashes** to inspect its commit in History. Even a tip outside the displayed page has a preview.
+  **Submodules** lists folders from the indexed `.gitmodules`. Select one to open the local checkout.
+- **Terminals** lists matching terminals by tab title. Split panes have separate rows with pane numbers.
+  Choose a row to focus that terminal, or **New Terminal Here** to start another. **Go to Terminal**
+  returns to the original terminal while it still matches.
 - Opening the same folder again brings its existing Git tab forward. Use **More → Open in Another Tab**
   to compare two selections independently. Drag pane borders to resize. In a narrow window, use
   **Show list** and **Show diff** to move between a list and its preview.
@@ -248,6 +259,7 @@ The tab is read-only. Use a terminal for staging, commits, fetching and pushing.
 the local state, including upstream counts based on refs you already have. Witty checks again on focus
 and about every five seconds while the tab is visible and focused. After an error, check the folder or
 Git installation and retry. The first view holds up to 1,024 changed paths, 128 worktrees and 128 commits.
+The sidebar shows up to 4,096 branch, remote, tag and stash entries in total and 128 submodules.
 Each patch preview is limited to 512 KiB. A notice marks incomplete results.
 
 A workspace can have up to 128 Git tabs. Its Git tabs stay open when its last shell exits. Closing a Git
