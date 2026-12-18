@@ -7,10 +7,13 @@ Use the live issues and their comments for status. Planning approval leaves the 
 
 | Stage | Issues | Exit |
 |---|---:|---|
-| [Wave 4 · Stabilization](../plans/2026-12-17-wave-4-stabilization.md) | 34 | Review all 27 bugs and seven related issues, with a reliable gate |
+| Wave 4 · Stabilization | 34 | Review all 27 bugs and seven related issues, with a reliable gate |
 | [Wave 5 · Cleanup](../plans/2026-12-17-wave-5-cleanup.md) | 30 | Contract and regression checks cover the reorganized code |
 | [Wave 6 · Performance](../plans/2026-12-17-wave-6-performance.md) | 36 | One overnight baseline, then changes justified by repeatable measurements |
 | Separate work | 79 | 61 product items, 11 manual checks and 7 release or upstream items |
+
+Read the retired Wave 4 plan with
+`git show 73c4cae25:docs/superpowers/plans/2026-12-17-wave-4-stabilization.md`.
 
 ## Running a batch
 
