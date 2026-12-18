@@ -75,8 +75,9 @@
 //! [`next_local_midnight`] and, with feature `wayland`, the two
 //! foreign-pointer adoptions behind `WaylandSession::new` (eframe's
 //! `wl_display` and the window's `wl_surface`) and the libxkbcommon calls of
-//! the key tap's xkb wrapper and, in tests only (feature `conformance`), the allocator that counts
-//! (`alloc_count`), each documented at its definition.
+//! the key tap's xkb wrapper. Tests also borrow display and window handles for the private
+//! Wayland and X11 servers and use the counting allocator (`alloc_count`, feature `conformance`).
+//! Each unsafe use is documented at its definition.
 //! `WaylandSession` is the window's Wayland connection, a `WindowSession`
 //! with both capabilities: activation (a `TokenSource` for tokens, an `Activator` for raising) and
 //! the key tap (keypad keys and the full modifier set, through libxkbcommon
@@ -206,4 +207,8 @@ pub mod conformance {
     pub use crate::alloc_count::{CountingAllocator, allocations};
     pub use crate::keys::conformance::key_tap_conformance;
     pub use crate::mounts::conformance::mount_table_conformance;
+    #[cfg(feature = "window-session")]
+    pub use crate::window::conformance::{
+        activator_conformance, token_source_conformance, window_session_conformance,
+    };
 }

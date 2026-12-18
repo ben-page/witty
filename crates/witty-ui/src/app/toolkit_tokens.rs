@@ -92,6 +92,20 @@ mod tests {
 
     use super::*;
 
+    #[test]
+    fn toolkit_token_contract() {
+        let window = DisplayHandle::web();
+        let mut tokens = ToolkitTokens::default();
+        witty_platform::conformance::token_source_conformance(&mut tokens, &window, |s, n| {
+            // Unlike a cancelled Wayland object, the toolkit still answers request four.
+            if n == 5 {
+                s.answered("tok-4");
+                assert!(s.poll_token(&window).is_none());
+            }
+            s.answered(&format!("tok-{n}"));
+        });
+    }
+
     fn polled(tokens: &mut ToolkitTokens) -> Option<String> {
         let window = DisplayHandle::web();
         let window: &dyn HasDisplayHandle = &window;

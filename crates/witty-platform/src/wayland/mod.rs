@@ -20,10 +20,13 @@
 //! detected. `wl_proxy_get_display` would detect the second, but libwayland has it only from 1.23, which Witty does
 //! not require (#642). The `WaylandSession` stays on the window's thread (`!Send`, `!Sync`). [`WindowSession::close`]
 //! releases our objects given the display; a plain drop has no display to use, so it leaks them instead.
+//! The contract tests in `session_tests` use a private Wayland display.
 
 mod activation;
 mod keys;
 mod seat;
+#[cfg(test)]
+mod session_tests;
 
 use std::ffi::c_void;
 use std::io;

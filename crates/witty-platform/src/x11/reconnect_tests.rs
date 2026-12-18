@@ -268,3 +268,34 @@ fn a_raise_refused_before_any_io_spends_no_try() {
     assert!(elsewhere.is_err(), "a raise of a window on another display");
     assert_eq!(server.join_seen().connections, 0, "connections");
 }
+
+#[test]
+#[allow(unsafe_code)]
+fn the_session_activates_only_on_its_adopted_display() {
+    use crate::WindowSession;
+    use crate::conformance::{activator_conformance, window_session_conformance};
+    use raw_window_handle::XlibDisplayHandle;
+
+    use x11rb::protocol::xproto::DESTROY_WINDOW_REQUEST;
+    let server = FakeServer::start(Answer::Compositing {
+        atom: 0x123,
+        owner: 0,
+    });
+    let target = server.target();
+    // No key server. Its independent helper never contacts the actual display.
+    let dir = tempfile::tempdir().unwrap();
+    let absent = fake_server::target(&dir.path().join("absent"));
+    let keys = X11KeyTap::idle(absent, WINDOW, KEYS_DEADLINE);
+    let session = X11Session::on(target, 0, DISPLAY, WINDOW, keys, Instant::now());
+    // SAFETY: this handle contains no borrowed pointer. Its screen belongs to the private server.
+    let window = unsafe { DisplayHandle::borrow_raw(XlibDisplayHandle::new(None, 0).into()) };
+    window_session_conformance(Box::new(session), &window, false, true, |s| {
+        activator_conformance(s.activator().unwrap(), &window);
+    });
+    let seen = server.join_seen();
+    assert_eq!(seen.activations, [(WINDOW, 42)]);
+    assert!(
+        seen.opcodes.contains(&DESTROY_WINDOW_REQUEST),
+        "the session destroyed its own X window"
+    );
+}

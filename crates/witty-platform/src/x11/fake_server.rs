@@ -11,9 +11,10 @@ use std::time::{Duration, Instant};
 
 use x11rb::connection::Connection as _;
 use x11rb::protocol::xproto::{
-    AtomEnum, BackingStore, ConnectionExt as _, EventMask, ImageOrder, PropMode, Screen, Setup,
+    AtomEnum, BackingStore, ClientMessageEvent, ConnectionExt as _, EventMask, ImageOrder,
+    PropMode, Screen, Setup,
 };
-use x11rb::x11_utils::Serialize as _;
+use x11rb::x11_utils::{Serialize as _, TryParse as _};
 
 use super::bounded::Target;
 use super::{Link, X_DEADLINE};
@@ -53,6 +54,8 @@ pub(super) struct Seen {
     pub(super) names: Vec<String>,
     /// The opcode of every request, in order.
     pub(super) opcodes: Vec<u8>,
+    /// The window and server time in every 32-bit activation message.
+    pub(super) activations: Vec<(u32, u32)>,
     /// The `only_if_exists` flag of every `InternAtom`.
     pub(super) only_if_exists: Vec<bool>,
     /// The selection atom of every `GetSelectionOwner`.
@@ -296,6 +299,17 @@ fn answer_compositing(stream: &mut UnixStream, atom: u32, owner: u32, seen: &Mut
                     .names
                     .push(String::from_utf8_lossy(&body[4..4 + len]).into_owned());
                 reply[8..12].copy_from_slice(&atom.to_ne_bytes());
+            }
+            x11rb::protocol::xproto::SEND_EVENT_REQUEST => {
+                // SendEvent starts with the destination and event mask. Only the activation
+                // message uses 32-bit fields. Startup notifications use 8-bit chunks.
+                let (event, _) = ClientMessageEvent::try_parse(&body[8..]).unwrap();
+                if event.format == 32 {
+                    record
+                        .activations
+                        .push((event.window, event.data.as_data32()[1]));
+                }
+                continue;
             }
             GET_SELECTION_OWNER => {
                 record

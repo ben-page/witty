@@ -283,6 +283,8 @@ struct Script {
     answered: VecDeque<String>,
     /// How many tokens were requested.
     requests: u32,
+    /// The display the fake adopted, when the test supplies one. Headless frames have none.
+    display: Option<DisplayHandle<'static>>,
     /// The tokens `activate` was called with (it fails unless `activation_ok`).
     activations: Vec<String>,
     /// Whether `activate` succeeds.
@@ -297,7 +299,7 @@ impl Script {
 }
 
 /// A window session whose token source makes a token per request (answered when the test says) and whose
-/// activator fails every activation; with `tokens` or `activation` false it offers no token source or no
+/// activator follows `activation_ok`. With `tokens` or `activation` false it offers no token source or no
 /// activator.
 struct ScriptedSession {
     script: Rc<RefCell<Script>>,
@@ -347,9 +349,7 @@ impl WindowSession for ScriptedSession {
 impl TokenSource for ScriptedSession {
     fn request_token(&mut self, _window: &dyn HasDisplayHandle) {
         let mut s = self.script.borrow_mut();
-        // The replaced request: its answer never comes, and its token not yet taken is dropped. RaiseUi
-        // polls before every ask, so `answered` is already empty here in these tests: the contract, not a
-        // path they reach.
+        // A replaced request's answer never comes. Drop any token not yet taken.
         s.in_flight.clear();
         s.answered.clear();
         s.requests += 1;
@@ -366,10 +366,19 @@ impl TokenSource for ScriptedSession {
 impl Activator for ScriptedSession {
     fn activate(
         &mut self,
-        _window: &dyn HasDisplayHandle,
+        window: &dyn HasDisplayHandle,
         token: &ActivationToken,
     ) -> Result<(), witty_platform::PlatformError> {
         let mut script = self.script.borrow_mut();
+        if script
+            .display
+            .is_some_and(|d| window.display_handle().ok() != Some(d))
+        {
+            return Err(witty_platform::PlatformError::Wayland {
+                context: "activate",
+                message: "another display".into(),
+            });
+        }
         script.activations.push(token.as_str().to_owned());
         if script.activation_ok {
             return Ok(());
@@ -379,6 +388,30 @@ impl Activator for ScriptedSession {
             message: "scripted failure".to_owned(),
         })
     }
+}
+
+#[test]
+fn scripted_session_contract() {
+    use witty_platform::conformance::{
+        activator_conformance, token_source_conformance, window_session_conformance,
+    };
+
+    let window = DisplayHandle::web();
+    let script = Rc::new(RefCell::new(Script::default()));
+    script.borrow_mut().display = Some(window);
+    script.borrow_mut().activation_ok = true;
+    let session = ScriptedSession::boxed(&script, true);
+    window_session_conformance(session, &window, true, true, |s| {
+        activator_conformance(s.activator().unwrap(), &window);
+        token_source_conformance(s.tokens().unwrap(), &window, |_, _| {
+            script.borrow_mut().answer();
+        });
+    });
+    assert_eq!(script.borrow().activations, ["test_TIME42"]);
+    assert_eq!(script.borrow().requests, 5);
+
+    let session = ScriptedSession::boxed(&script, false);
+    window_session_conformance(session, &window, false, false, |_| {});
 }
 
 #[test]

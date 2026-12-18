@@ -45,7 +45,7 @@ impl TokenSource for WaylandSession {
         }
         // The replaced request's answer, if it came and was not polled, is no answer to this one. A safety net:
         // witty-ui polls before every ask, so nothing is left here then; Dispatch also drops a Done for any token
-        // object but `pending`. Not tested here (a `State` needs a live Wayland connection).
+        // object but `pending`.
         state.token = None;
         let token = activation.get_activation_token(&session.qh, ());
         if let Some((serial, seat)) = state.tracker.latest()

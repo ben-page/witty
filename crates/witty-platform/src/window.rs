@@ -14,6 +14,9 @@
 //! Every method takes the window's display handle, so an implementation can prove the display it adopted is still
 //! live before touching it.
 
+#[cfg(any(test, feature = "conformance"))]
+pub(crate) mod conformance;
+
 use raw_window_handle::{HasDisplayHandle, HasWindowHandle, RawDisplayHandle};
 
 use crate::{ActivationToken, KeyTap, PlatformError};
