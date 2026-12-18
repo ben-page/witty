@@ -193,12 +193,10 @@ impl Model {
             if self.shown_workspace(w).is_some() {
                 return None;
             }
-            if let Some(ws) = self.detached.pop()
-                && let Some(wk) = self.workspaces.get_mut(&ws)
+            if let Some(ws) = self.available_workspace(w)
+                && let Some(fx) = self.attach_window_to(w, ws)
             {
-                wk.shown_in = Some(w);
-                wk.detached_at = None;
-                return Some((ws, vec![Effect::WorkspaceChanged(ws)]));
+                return Some((ws, fx));
             }
             self.attach_window_to_new(w, cwd, launch)
         })
@@ -233,6 +231,8 @@ impl Model {
                 id,
                 name,
                 repo: None,
+                directory: None,
+                parked_in: None,
                 renamed: false,
                 tabs: Vec::new(),
                 active_tab: 0,
@@ -309,9 +309,54 @@ impl Model {
         });
     }
 
+    /// Prefer this window's most recently used workspace, then an unassigned one.
+    #[must_use]
+    pub fn available_workspace(&self, w: WindowId) -> Option<WorkspaceId> {
+        [Some(w), None].into_iter().find_map(|owner| {
+            self.detached.iter().rev().copied().find(|id| {
+                self.workspaces
+                    .get(id)
+                    .is_some_and(|wk| wk.parked_in == owner)
+            })
+        })
+    }
+
+    /// Release the inactive workspaces of a closing window or one leaving freeform mode.
+    pub fn release_workspaces(&mut self, window: WindowId) {
+        for wk in self
+            .workspaces
+            .values_mut()
+            .filter(|wk| wk.parked_in == Some(window))
+        {
+            wk.parked_in = None;
+        }
+    }
+
+    /// Assign an inactive workspace to a switcher. An active workspace already has a window.
+    pub fn park_workspace(&mut self, ws: WorkspaceId, window: WindowId) {
+        if let Some(wk) = self
+            .workspaces
+            .get_mut(&ws)
+            .filter(|wk| wk.shown_in.is_none())
+        {
+            wk.parked_in = Some(window);
+        }
+    }
+
+    /// Remove one workspace from its window, leaving the other workspaces there.
+    pub fn unassign_workspace(&mut self, ws: WorkspaceId, now: UnixSeconds) {
+        if let Some(wk) = self.workspaces.get_mut(&ws) {
+            wk.parked_in = None;
+            if wk.shown_in.is_some() {
+                self.detach_workspace(ws, now);
+            }
+        }
+    }
+
     /// Detaches the workspace shown in `w`; its terminals keep running.
     pub fn detach_window(&mut self, w: WindowId, now_unix: UnixSeconds) {
         checked!(self, {
+            self.release_workspaces(w);
             if let Some(id) = self
                 .workspaces
                 .values()

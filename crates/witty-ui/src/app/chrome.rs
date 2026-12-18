@@ -14,7 +14,7 @@ use crate::menus::hints::HintFacts;
 use crate::menus::mode::{ChordKeys, MenuBarMode};
 use crate::menus::{MenuPick, OverviewButton, menu_bar};
 use crate::tabs::{BarLead, TabBarModel, tab_bar};
-use crate::workspaces::{picker_name, workspace_switcher, workspace_switcher_width};
+use crate::workspaces::{PickerMoves, picker_name, workspace_switcher, workspace_switcher_width};
 
 /// What the menu bar draws of menu mode while it is off.
 static MENU_OFF: MenuBarMode = MenuBarMode::Off;
@@ -126,7 +126,7 @@ impl ClientApp {
     }
 
     /// The tab bar, at the top or bottom as set, with the workspace picker
-    /// at the start of its first row in switcher and single window mode
+    /// at the start of its first row unless hidden for a lone workspace
     /// (wrapped rows run under it). Returns the command picked, if any.
     fn tab_panel(&mut self, ui: &mut Ui) -> Option<Command> {
         // Taken out while the bar draws, so the facts can borrow the whole
@@ -146,7 +146,10 @@ impl ClientApp {
     ) -> Option<Command> {
         let ws = self.mirror.workspace()?;
         let entries = self.workspaces.switcher.as_slice();
-        let switcher = self.settings.get().workspaces.window_mode.switches();
+        let settings = self.settings.get().workspaces;
+        let freeform = settings.window_mode == witty_config::WindowMode::Switcher;
+        let multiple = self.workspaces.has_multiple(settings.window_mode);
+        let switcher = !settings.hide_single_switcher || multiple;
         let tab_facts = |tab| self.window_facts_for_tab(tab);
         let frame = crate::chrome::bar_frame(&self.chrome);
         // The whole bar, its frame included, takes at most a third of the
@@ -185,8 +188,18 @@ impl ClientApp {
                     switcher.then(|| workspace_switcher_width(ui, picker_name(entries, &ws.name)));
                 let mut chosen = None;
                 let mut draw = |ui: &mut Ui, rect: egui::Rect| {
-                    chosen =
-                        workspace_switcher(ui, rect, bar_rect, entries, &ws.name, &self.chrome);
+                    chosen = workspace_switcher(
+                        ui,
+                        rect,
+                        bar_rect,
+                        entries,
+                        &ws.name,
+                        &self.chrome,
+                        PickerMoves {
+                            here: freeform,
+                            new_window: freeform && multiple,
+                        },
+                    );
                 };
                 let lead = width.map(|width| BarLead {
                     width,
@@ -497,8 +510,14 @@ mod tests {
         use super::super::test_support::window;
         let screen = window(1200.0, 800.0);
         let mut app = wrapped(30, witty_config::WindowMode::Window, screen);
+        let out = app.frame(FrameIn::idle().at(4.5).screen(screen));
+        assert!(
+            picker_rect(&out).is_some(),
+            "every mode shows the picker by default"
+        );
+        app.settings.get_mut().workspaces.hide_single_switcher = true;
         let out = app.frame(FrameIn::idle().at(5.0).screen(screen));
-        assert_eq!(picker_rect(&out), None, "window mode draws no picker");
+        assert_eq!(picker_rect(&out), None, "one workspace and hiding enabled");
         let (rows, split) = rows_and_split(&app, screen, 0.0);
         assert!(
             rows.len() > 1,
@@ -519,12 +538,13 @@ mod tests {
         use witty_config::WindowMode;
         let screen = window(1200.0, 800.0);
         let mut app = wrapped(30, WindowMode::Window, screen);
+        app.settings.get_mut().workspaces.hide_single_switcher = true;
+        app.frame(FrameIn::idle().at(4.5).screen(screen));
         let (before, _) = rows_and_split(&app, screen, 0.0);
-        // The next frame after the mode changes: the picker is in, and the
-        // rows split around it.
-        app.settings.get_mut().workspaces.window_mode = WindowMode::Single;
+        // The next frame after the setting changes, the rows split around the picker.
+        app.settings.get_mut().workspaces.hide_single_switcher = false;
         let out = app.frame(FrameIn::idle().at(5.0).screen(screen));
-        let picker = picker_rect(&out).expect("single window mode draws the picker");
+        let picker = picker_rect(&out).expect("the switcher is visible again");
         let tab = app.windows.tab_bar_cache().widths()[0];
         assert!(
             picker.width() + crate::tabs::GAP > tab,
@@ -542,7 +562,7 @@ mod tests {
             "row one's first tab {first:?} follows the picker {picker:?}"
         );
         // And back: the picker goes, the rows split as before, that frame.
-        app.settings.get_mut().workspaces.window_mode = WindowMode::Window;
+        app.settings.get_mut().workspaces.hide_single_switcher = true;
         let out = app.frame(FrameIn::idle().at(6.0).screen(screen));
         assert_eq!(picker_rect(&out), None);
         assert_eq!(rows_and_split(&app, screen, 0.0).0, before);

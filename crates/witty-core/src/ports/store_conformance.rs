@@ -281,6 +281,7 @@ fn saved_workspace(name: &str, tabs: usize) -> SavedWorkspace {
         id: None,
         name: name.to_owned(),
         renamed: tabs.is_multiple_of(2),
+        directory: None,
         repo: Some(RepoId::new("/w/.git".to_owned())),
         active_tab: tabs - 1,
         tabs: all,

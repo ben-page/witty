@@ -303,6 +303,8 @@ pub struct ClientApp {
     links: crate::links::LinkState,
     /// Checks files and asks the desktop for links, and starts new windows' processes, off the UI thread.
     link_worker: link_worker::LinkWorker,
+    /// Directory checks and navigation on the folder picker worker.
+    files: Arc<dyn witty_preview::FileReader>,
     /// The armed link's pill, as last laid out.
     link_pill: Option<link_pill::PillCache>,
     /// A Ctrl+click opened a link: its primary release is Witty's too, never reported or ending a

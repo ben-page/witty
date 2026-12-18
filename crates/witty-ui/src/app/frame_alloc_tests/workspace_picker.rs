@@ -17,18 +17,23 @@ fn window(mode: WindowMode, name: &str) -> ClientApp {
 
 #[test]
 fn the_picker_costs_no_allocation() {
-    let long = long_name();
-    let costs = [
-        (WindowMode::Window, "api"),
-        (WindowMode::Single, "api"),
-        (WindowMode::Single, &long),
-        (WindowMode::Switcher, "api"),
-        (WindowMode::Switcher, &long),
-    ]
-    .map(|(mode, name)| (mode, name.len(), frame_cost(&mut window(mode, name))));
-    for (mode, len, cost) in costs {
-        assert_eq!(cost, costs[0].2, "{mode:?}, {len} characters: {costs:?}");
-    }
+    crate::test_frame::isolated(|| {
+        let hidden = frame_cost(&mut chrome_app(2, "api", |app| {
+            app.settings.get_mut().workspaces.hide_single_switcher = true;
+        }));
+        let long = long_name();
+        let costs = [
+            (WindowMode::Window, "api"),
+            (WindowMode::Single, "api"),
+            (WindowMode::Single, &long),
+            (WindowMode::Switcher, "api"),
+            (WindowMode::Switcher, &long),
+        ]
+        .map(|(mode, name)| (mode, name.len(), frame_cost(&mut window(mode, name))));
+        for (mode, len, cost) in costs {
+            assert_eq!(cost, hidden, "{mode:?}, {len} characters: {costs:?}");
+        }
+    });
 }
 
 /// What the picker shows: where it is, and each of its texts (the name, the arrow), where it is

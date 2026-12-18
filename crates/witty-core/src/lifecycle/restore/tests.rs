@@ -251,6 +251,7 @@ fn workspace(name: &str, tabs: Vec<SavedTab>) -> SavedWorkspace {
         id: None,
         name: name.into(),
         renamed: false,
+        directory: None,
         repo: None,
         tabs,
         active_tab: 99,

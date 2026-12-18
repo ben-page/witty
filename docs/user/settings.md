@@ -160,7 +160,8 @@ restores the text, except what new output pushed out while the terminal was narr
 
 | Setting | Default | Range |
 |---|---|---|
-| `window_mode` | `"window"` | `window` (one workspace per window), `switcher` (a window switches between workspaces) or `single` (as `switcher`, and nothing opens a second window) ([window modes](workspaces.md#window-modes)) |
+| `window_mode` | `"switcher"` | Freeform (`switcher`) allows multiple workspaces in each window. Single window (`single`) shares one window. Window per workspace (`window`) gives each workspace its own [window](workspaces.md#window-modes). |
+| `hide_single_switcher` | `false` | `true` hides the switcher when the window has only one workspace. |
 | `auto_per_repo` | `false` | `true` or `false`; new tabs go to their repository's workspace ([auto workspace per repo](workspaces.md#auto-workspace-per-repo)) |
 
 ## `[font]`

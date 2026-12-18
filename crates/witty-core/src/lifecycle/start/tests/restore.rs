@@ -9,6 +9,7 @@ fn saved_workspace(name: &str, leaves: Vec<SavedTerminal>) -> SavedWorkspace {
         id: None,
         name: name.into(),
         renamed: false,
+        directory: None,
         repo: None,
         tabs: leaves
             .into_iter()

@@ -977,6 +977,37 @@ pub fn set_mode(c: &TestClient, mode: WindowModeView) {
     }));
 }
 
+/// Focus the second window last, then switch both to Single window mode.
+/// The second window keeps both workspaces and the first receives `WindowClosed`.
+pub fn combine_windows(a: &mut TestClient, b: &mut TestClient) {
+    let first = a.workspace.as_ref().expect("first workspace").id;
+    let second = b.workspace.as_ref().expect("second workspace").id;
+    a.send(&ClientMsg::WindowFocused { focused: true });
+    a.send(&ClientMsg::WindowFocused { focused: false });
+    flush(a);
+    b.send(&ClientMsg::WindowFocused { focused: true });
+    flush(b);
+    set_mode(a, WindowModeView::Single);
+    flush(a);
+    set_mode(b, WindowModeView::Single);
+    a.wait_eof();
+    assert!(a.window_closed);
+    b.wait_until("both workspaces in the surviving window", |c| {
+        let Some(list) = &c.workspaces else {
+            return false;
+        };
+        let Some(owner) = list
+            .iter()
+            .find(|ws| ws.id == second && ws.shown)
+            .and_then(|ws| ws.owner)
+        else {
+            return false;
+        };
+        list.iter()
+            .any(|ws| ws.id == first && !ws.shown && ws.owner == Some(owner))
+    });
+}
+
 /// Connects with `to` (an empty window or the tray, say) and the default
 /// options otherwise.
 pub fn attach_with(server: &TestServer, to: AttachTo) -> TestClient {

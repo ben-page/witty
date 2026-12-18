@@ -1,5 +1,8 @@
 //! The rename and New Workspace dialogs' view: the open name dialog for one
-//! frame, and what its confirmation does.
+//! frame, and what its confirmation does. `folder` browses and validates the optional directory.
+
+mod folder;
+pub(super) use folder::FolderPicker;
 
 use egui::{Context, Id, Key, TextEdit, Ui};
 use witty_protocol::{ClientMsg, WireName};
@@ -7,14 +10,14 @@ use witty_protocol::{ClientMsg, WireName};
 use super::Dialog;
 use super::dialog_frame::{self, NARROW};
 use crate::chrome::{ChromeColors, text_field};
-use crate::workspaces::{cut_name, new_workspace_name, rename_message};
+use crate::workspaces::{cut_name, rename_message};
 
 /// What a confirmed name dialog does.
 pub(super) enum Named {
     /// Send this, if anything (an unchanged workspace name sends nothing).
     Send(Option<ClientMsg>),
     /// Start a new workspace with this name (`None`: a generated one).
-    CreateWorkspace(Option<WireName>),
+    CreateWorkspace(Option<WireName>, Option<witty_protocol::WirePath>),
 }
 
 /// The open rename or New Workspace dialog for one frame: its answer once
@@ -25,6 +28,8 @@ pub(super) fn name_dialog(
     dialog: &mut Dialog,
     chrome: &ChromeColors,
     close: &mut bool,
+    files: &std::sync::Arc<dyn witty_preview::FileReader>,
+    home: Option<&str>,
 ) -> Option<Named> {
     match dialog {
         Dialog::Rename { tab, text } => {
@@ -43,11 +48,7 @@ pub(super) fn name_dialog(
             let name = rename_dialog(ctx, chrome, "Rename workspace", "Rename", text, close)?;
             Some(Named::Send(rename_message(*workspace, current, &name)))
         }
-        Dialog::NewWorkspace { text } => {
-            let prompt = "Name the new workspace (leave empty for a generated name)";
-            let name = rename_dialog(ctx, chrome, prompt, "Create", text, close)?;
-            Some(Named::CreateWorkspace(new_workspace_name(&name)))
-        }
+        Dialog::NewWorkspace { text, folder } => folder.show(ctx, chrome, text, close, files, home),
         _ => None,
     }
 }

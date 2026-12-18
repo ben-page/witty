@@ -1,8 +1,7 @@
 //! Workspaces in the router: each window's workspace preferences, the list of
 //! every workspace sent to every client, switching a window's workspace,
 //! renaming, moving tabs and terminals between workspaces, and auto workspace
-//! per repo (a window's workspace adopting its repo, new and reopened tabs
-//! placed in their repo's workspace).
+//! per repo. `ownership` handles directory bindings and window membership.
 //!
 //! Where a moved tab or terminal ends up for the user follows ADR-0028
 //! ([`Router::deliver`]): it stays in view when its destination is this
@@ -14,6 +13,8 @@
 //! Auto placement waits for the new tab's repo (ADR-0028): the tab is
 //! created when the context service answers a probe for its folder, or after
 //! `Intervals::placement_wait` in the window's workspace.
+
+mod ownership;
 
 use std::time::Instant;
 
@@ -72,6 +73,7 @@ pub(super) fn workspace_summaries(
             id: wk.id.into(),
             name: WireName::cut(wk.name.as_str()),
             shown: wk.shown_in.is_some(),
+            owner: wk.shown_in.or(wk.parked_in).map(Into::into),
             repo: wk.repo.as_ref().and_then(|r| WirePath::new(r.as_str())),
             tabs: u32::try_from(wk.tabs.len()).unwrap_or(u32::MAX),
         })
@@ -92,9 +94,9 @@ impl Router {
         cwd: Option<String>,
         launch: Launch,
     ) -> Option<(WorkspaceId, Vec<Effect>, Option<String>)> {
-        let before = self.model.detached_count();
+        let before = self.unassigned_count();
         let (ws, fx) = self.model.attach_window_with(w, cwd, launch)?;
-        let more = self.model.detached_count();
+        let more = self.unassigned_count();
         let notice = (more < before && more > 0)
             .then(|| {
                 self.model
@@ -119,7 +121,12 @@ impl Router {
             return;
         };
         let turned_on = p.auto_workspace_per_repo && !c.prefs().auto_workspace_per_repo;
+        let mode = p.window_mode;
+        let previous = c.prefs().window_mode;
         c.set_prefs(p);
+        if mode != previous {
+            self.change_window_mode(w, mode);
+        }
         if turned_on {
             self.maybe_adopt(ws);
         }
@@ -158,7 +165,7 @@ impl Router {
         rerun: bool,
         launch: Option<Launch>,
     ) -> Vec<Effect> {
-        if !self.auto_on(w) {
+        if !self.places_by_folder(w) {
             return self.model.reopen_closed(ws, session, rerun, launch);
         }
         let Some(cwd) = self
@@ -227,6 +234,8 @@ impl Router {
         let mut git = ctx.as_ref().and_then(|c| c.git.as_ref());
         // Decide before creating a workspace or taking a closed session. An
         // old window can neither open another window nor leave its own tabs.
+        // Explicit bindings work even when automatic creation of repo workspaces is off.
+        git = git.filter(|g| self.auto_on(p.window) || self.has_directory_binding(&g.repo));
         let mut redirected = false;
         if self.connections.must_stay_visible(p.window) {
             if let Some(g) = git
@@ -335,6 +344,9 @@ impl Router {
     /// Gives every client the workspace list when it differs from the one
     /// last sent.
     pub(super) fn publish_workspaces(&mut self) {
+        self.placement
+            .directories
+            .retain(|_, id| self.model.workspace(*id).is_some());
         let (list, cut) = workspace_summaries(&self.model);
         self.overview.note_workspaces_cut(cut);
         self.connections.publish_workspaces(list);
@@ -427,6 +439,13 @@ impl Router {
         // Without a swap `w`'s former terminals go out of view: note their
         // folders now, as `detach` does.
         if other.is_none() {
+            if self
+                .connections
+                .delivery_mode(w)
+                .is_some_and(WindowModeView::switches)
+            {
+                self.model.park_workspace(cur, w);
+            }
             let terms = self.connections.terms_of(w);
             self.observe_cwds(&terms);
         }
@@ -459,6 +478,9 @@ impl Router {
         let Some(ws) = self.model.workspace_of_tab(tab) else {
             return;
         };
+        if self.busy_scratch_blocks_move(w, ws, tab) {
+            return;
+        }
         let dest = WorkspaceDest::from(to);
         let terms = self
             .model
@@ -474,6 +496,7 @@ impl Router {
         }
         // They may go out of view: note their folders now.
         self.observe_cwds(&terms);
+        let fx = self.follow_last_tab(to, fx);
         self.apply(fx);
         self.deliver(w, to, follows(dest), PlacedView::Moved, None);
     }
@@ -531,6 +554,18 @@ impl Router {
         let Some(wk) = self.model.workspace(dest) else {
             return;
         };
+        if let Some(owner) = wk.parked_in.filter(|&owner| owner != w) {
+            // Follow a hidden workspace in the window it belongs to. Explicit moves
+            // alone transfer ownership across windows.
+            if follow && !self.connections.must_stay_visible(owner) {
+                self.show_in_place(owner, dest);
+                self.connections
+                    .send(owner, ServerMsg::raise(activation_token));
+            } else {
+                self.tell_placed(w, dest, what);
+            }
+            return;
+        }
         match wk.shown_in {
             Some(shown) if shown == w => {}
             Some(_) => self.tell_placed(w, dest, what),
@@ -538,6 +573,10 @@ impl Router {
                 Some(WindowModeView::Window) => self.open_window(w, dest, activation_token),
                 Some(mode) if mode.switches() && follow => self.show_in_place(w, dest),
                 Some(WindowModeView::Switcher | WindowModeView::Single) => {
+                    if wk.parked_in.is_none() {
+                        self.model.park_workspace(dest, w);
+                        self.publish_workspaces();
+                    }
                     self.tell_placed(w, dest, what);
                 }
                 None => {}
@@ -555,7 +594,7 @@ impl Router {
             workspace: dest.into(),
             name: WireName::cut(wk.name.as_str()),
             what,
-            elsewhere: wk.shown_in.is_some(),
+            elsewhere: wk.shown_in.is_some() || wk.parked_in.is_some_and(|owner| owner != w),
         };
         self.connections.send(w, msg);
     }

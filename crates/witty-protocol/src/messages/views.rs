@@ -109,6 +109,8 @@ pub struct WorkspaceSummary {
     pub repo: Option<WirePath>,
     /// How many tabs it has.
     pub tabs: u32,
+    /// The window holding it, including while another workspace is active there.
+    pub owner: Option<WindowId>,
 }
 
 /// How a window shows its workspaces (mirrors the client setting).

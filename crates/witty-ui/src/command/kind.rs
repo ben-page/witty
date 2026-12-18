@@ -34,6 +34,8 @@ pub enum WorkspaceCommand {
     End(WorkspaceId),
     /// Open a workspace.
     Open(WorkspaceId),
+    /// Transfer a workspace here or to a new window.
+    Move(WorkspaceId, bool),
     /// Move a tab to a workspace.
     MoveTab(TabId, WorkspaceChoice),
     /// Move a pane to a workspace.
@@ -62,6 +64,7 @@ impl Command {
             Self::NewWindow => Launch(LaunchCommand::NewWindow),
             Self::Split(term, dir) => Launch(LaunchCommand::Split(term, dir)),
             Self::SplitWith(term, dir, i) => Launch(LaunchCommand::SplitWith(term, dir, i)),
+            Self::MoveWorkspace(id, new) => Workspace(WorkspaceCommand::Move(id, new)),
             Self::NewWorkspace => Workspace(WorkspaceCommand::New),
             Self::RenameWorkspace => Workspace(WorkspaceCommand::Rename),
             Self::EndWorkspace(id) => Workspace(WorkspaceCommand::End(id)),

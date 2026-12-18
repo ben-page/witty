@@ -55,6 +55,7 @@ pub(super) struct Parts {
     pub(super) connect: Connect,
     /// Checks files and asks the desktop for links.
     pub(super) link_worker: LinkWorker,
+    pub(super) files: Arc<dyn FileReader>,
     /// Saves the client state.
     pub(super) client_state_store: Arc<dyn ClientStateStore>,
     /// The system's fonts for what the chrome's fonts lack, on their way to
@@ -117,6 +118,7 @@ impl ClientApp {
             editor_env: super::EditorVars::default(),
             login_shell: None,
             links: crate::links::LinkState::default(),
+            files: p.files,
             link_worker: p.link_worker,
             link_pill: None,
             link_press: false,
@@ -206,10 +208,15 @@ impl ClientApp {
         let (conn, peer) = Connection::pair();
         peer.ready(witty_protocol::PROTO_VERSION);
         let wake = ctx.clone();
-        let link_worker =
-            LinkWorker::spawn(ports.files, ports.desktop, ports.mounts, false, move || {
+        let link_worker = LinkWorker::spawn(
+            ports.files.clone(),
+            ports.desktop,
+            ports.mounts,
+            false,
+            move || {
                 wake.request_repaint();
-            });
+            },
+        );
         let app = Self::from_parts(Parts {
             ctx,
             settings: ports.settings,
@@ -218,6 +225,7 @@ impl ClientApp {
             // A restart connects to no one: nothing serves the new pair.
             connect: Arc::new(|_| Ok(Connection::pair().0)),
             link_worker,
+            files: ports.files,
             client_state_store: ports.client_state_store,
             // As `ClientApp::new` starts them: the frame gives them to egui
             // once their scan is done.

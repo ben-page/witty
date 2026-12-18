@@ -268,6 +268,8 @@ pub struct Workspace {
     pub name: String,
     /// The repo this workspace belongs to, if any (see `Model::adopt_repo`).
     pub repo: Option<RepoId>,
+    /// Directory explicitly chosen at creation. Its repository stays fixed across shell directory changes.
+    pub directory: Option<String>,
     /// Whether the user named the workspace; a renamed name is never replaced.
     pub renamed: bool,
     /// Tabs in display order.
@@ -276,6 +278,8 @@ pub struct Workspace {
     pub active_tab: usize,
     /// The window showing this workspace, if attached.
     pub shown_in: Option<WindowId>,
+    /// While inactive, the window whose switcher still holds this workspace.
+    pub parked_in: Option<WindowId>,
     /// Unix time of the last detach, if detached.
     pub detached_at: Option<UnixSeconds>,
     /// The window's drop-down terminal, if one is running.

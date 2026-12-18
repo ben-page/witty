@@ -120,7 +120,12 @@ impl Router {
                 }
             }
             ContextKey::Probe(id) => {
-                if let Some(p) = self.placement.answered(id) {
+                if let Some(ws) = self.placement.directories.remove(&id) {
+                    if let Some(git) = ctx.git {
+                        let fx = self.model.bind_directory_repo(ws, &git);
+                        self.apply(fx);
+                    }
+                } else if let Some(p) = self.placement.answered(id) {
                     // Placed once an upgrade under way ends, if it does not hand over (see `takeover`).
                     if let Some((p, ctx)) = self.takeover.hold_placement(p, ctx) {
                         self.place_tab(p, Some(ctx));

@@ -146,6 +146,7 @@ fn server_builds_a_workspace_and_its_list() {
         id: WorkspaceId(7),
         name: witty_protocol::WireName::cut("witty"),
         shown: true,
+        owner: None,
         repo: None,
         tabs: 1,
     };

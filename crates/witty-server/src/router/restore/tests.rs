@@ -40,6 +40,7 @@ fn held_layout() -> SavedLayout {
             id: None,
             name: "restored".into(),
             renamed: false,
+            directory: None,
             repo: None,
             tabs: vec![SavedTab {
                 id: None,
@@ -287,6 +288,7 @@ fn agent_layout() -> SavedLayout {
             id: None,
             name: "restored".into(),
             renamed: false,
+            directory: None,
             repo: None,
             tabs: vec![
                 tab(SavedTerminal {

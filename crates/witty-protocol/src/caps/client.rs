@@ -128,6 +128,7 @@ fn check_git_query(query: &crate::GitQuery) -> Result<(), CapError> {
 ///
 /// # Errors
 /// Returns the first [`CapError`] found.
+#[allow(clippy::too_many_lines)] // Exhaustively lists the protocol variants and their cap checks.
 pub fn validate_client_msg(msg: &ClientMsg) -> Result<(), CapError> {
     match msg {
         ClientMsg::OpenGit { target, .. } => check_git_target(target),
@@ -166,6 +167,9 @@ pub fn validate_client_msg(msg: &ClientMsg) -> Result<(), CapError> {
             launch.as_ref().map_or(Ok(()), check_launch_spec)
         }
         ClientMsg::Launch { spec, .. }
+        | ClientMsg::CreateWorkspaceIn {
+            launch: Some(spec), ..
+        }
         | ClientMsg::SwitchWorkspace {
             launch: Some(spec), ..
         }
@@ -209,6 +213,8 @@ pub fn validate_client_msg(msg: &ClientMsg) -> Result<(), CapError> {
         | ClientMsg::PromoteScratch
         | ClientMsg::SetPrefs(_)
         | ClientMsg::SetWittyMode { .. }
+        | ClientMsg::CreateWorkspaceIn { launch: None, .. }
+        | ClientMsg::MoveWorkspace { .. }
         | ClientMsg::SwitchWorkspace { launch: None, .. }
         | ClientMsg::MoveTabToWorkspace { .. }
         | ClientMsg::MoveTerminalToWorkspace { .. }

@@ -466,10 +466,10 @@ pub enum NewTerminal {
 #[serde(rename_all = "lowercase")]
 #[non_exhaustive]
 pub enum WindowMode {
-    /// Each window shows one workspace (default).
-    #[default]
+    /// Each window shows one workspace.
     Window,
-    /// A window switches between workspaces.
+    /// Freeform windows can each hold several workspaces.
+    #[default]
     Switcher,
     /// A window switches between workspaces, and nothing opens a second
     /// window: every open switches the window used instead.
@@ -493,8 +493,10 @@ impl WindowMode {
 #[serde(default, deny_unknown_fields)]
 #[non_exhaustive]
 pub struct WorkspaceSettings {
-    /// How a window shows workspaces. Default [`WindowMode::Window`].
+    /// How a window shows workspaces. Default [`WindowMode::Switcher`].
     pub window_mode: WindowMode,
+    /// Hide the tab bar picker when the window has only one workspace.
+    pub hide_single_switcher: bool,
     /// Whether a terminal entering a git repository gets a workspace per
     /// repository. Default `false`.
     pub auto_per_repo: bool,

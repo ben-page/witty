@@ -140,7 +140,9 @@ pub enum Command {
     /// Show this workspace: in switcher mode here, in window mode in its own
     /// window.
     OpenWorkspace(WorkspaceId),
-    /// Move a tab to a workspace (with one tab, a notice says so instead).
+    /// Transfer a workspace here or to a new window.
+    MoveWorkspace(WorkspaceId, bool),
+    /// Move a tab to a workspace, including the final tab.
     MoveTabToWorkspace(TabId, WorkspaceChoice),
     /// Move a pane to a workspace (the workspace's only terminal: a notice
     /// says so instead).
@@ -274,12 +276,10 @@ impl WindowFacts<'static> {
 }
 
 impl WindowFacts<'_> {
-    /// The active tab, unless it is the window's only one (which cannot
-    /// move): Move Tab to Workspace's subject.
+    /// Move Tab to Workspace takes the active tab, including the last one.
     #[must_use]
     pub fn movable_tab(&self) -> Option<TabId> {
-        self.active_tab
-            .filter(|_| self.has_workspace && !only_tab(self.tabs))
+        self.active_tab.filter(|_| self.has_workspace)
     }
 
     /// The focused pane: needs the window's workspace view (`has_workspace`

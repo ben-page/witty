@@ -135,7 +135,7 @@ impl Router {
             return;
         }
         let fx = match msg {
-            ClientMsg::NewTab { cwd_from } => self.new_tab(ws, cwd_from),
+            ClientMsg::NewTab { cwd_from } => self.new_tab(w, ws, cwd_from),
             ClientMsg::Split { term, dir } => self.split(ws, term.into(), dir.into()),
             ClientMsg::ToggleScratch => self.toggle_scratch(ws),
             ClientMsg::PromoteScratch => self.model.promote_scratch(ws),
@@ -206,6 +206,19 @@ impl Router {
             ClientMsg::SetWittyMode { on } => {
                 self.connections.publish_witty_mode(on);
                 return;
+            }
+            ClientMsg::CreateWorkspaceIn {
+                directory,
+                name,
+                launch,
+            } => {
+                return self.create_workspace_in(w, directory, name.as_deref(), launch.as_ref());
+            }
+            ClientMsg::MoveWorkspace {
+                workspace,
+                new_window,
+            } => {
+                return self.move_workspace(w, workspace.into(), new_window);
             }
             ClientMsg::SwitchWorkspace { to, launch } => {
                 return self.switch_workspace(w, &to, launch.as_ref());
@@ -376,6 +389,8 @@ impl Router {
             | ClientMsg::Focus { .. }
             | ClientMsg::OpenGit { .. }
             | ClientMsg::GitPage { .. }
+            | ClientMsg::CreateWorkspaceIn { .. }
+            | ClientMsg::MoveWorkspace { .. }
             | ClientMsg::GitRead { .. }
             | ClientMsg::SelectTab { .. }
             | ClientMsg::MoveTab { .. }

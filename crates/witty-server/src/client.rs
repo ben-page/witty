@@ -335,6 +335,8 @@ fn read_loop(
             | ClientMsg::Focus { .. }
             | ClientMsg::OpenGit { .. }
             | ClientMsg::GitPage { .. }
+            | ClientMsg::CreateWorkspaceIn { .. }
+            | ClientMsg::MoveWorkspace { .. }
             | ClientMsg::GitRead { .. }
             | ClientMsg::SelectTab { .. }
             | ClientMsg::MoveTab { .. }

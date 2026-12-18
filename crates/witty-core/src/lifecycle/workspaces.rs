@@ -108,6 +108,47 @@ impl Model {
         })
     }
 
+    /// Create a detached workspace rooted at a user-selected folder, with one terminal.
+    pub fn workspace_in(
+        &mut self,
+        directory: String,
+        launch: Launch,
+        now: UnixSeconds,
+    ) -> (WorkspaceId, Vec<Effect>) {
+        let ws = self.create_workspace(None, Some(now));
+        if let Some(wk) = self.workspaces.get_mut(&ws) {
+            wk.directory = Some(directory.clone());
+        }
+        (ws, self.new_tab_with(ws, Some(directory), launch))
+    }
+
+    /// Bind a chosen directory to Git's common directory across all its worktrees.
+    /// An explicit choice takes precedence over automatic adoption. The first explicit choice wins.
+    pub fn bind_directory_repo(&mut self, ws: WorkspaceId, git: &GitContext) -> Vec<Effect> {
+        let Some(wk) = self.workspace(ws).filter(|wk| wk.directory.is_some()) else {
+            return Vec::new();
+        };
+        let name = (!wk.renamed).then(|| self.repo_workspace_name(&git.repo_name, Some(ws)));
+        let mut fx = Vec::new();
+        if let Some(previous) = self.repo_workspace(&git.repo)
+            && let Some(old) = self.workspaces.get_mut(&previous)
+        {
+            if old.directory.is_some() {
+                return fx;
+            }
+            old.repo = None;
+            fx.push(Effect::WorkspaceChanged(previous));
+        }
+        if let Some(wk) = self.workspaces.get_mut(&ws) {
+            wk.repo = Some(git.repo.clone());
+            if let Some(name) = name {
+                wk.name = name;
+            }
+            fx.push(Effect::WorkspaceChanged(ws));
+        }
+        fx
+    }
+
     /// Makes `ws` the workspace of its only terminal's repo, replacing any repo it had, so a workspace follows its
     /// lone terminal from repo to repo. Changes nothing unless `ws` has exactly one terminal, that terminal is in a
     /// git repo, and no workspace (`ws` included) already belongs to that repo; a terminal outside every repo leaves
@@ -117,6 +158,9 @@ impl Model {
             let Some(wk) = self.workspaces.get(&ws) else {
                 return Vec::new();
             };
+            if wk.directory.is_some() {
+                return Vec::new();
+            }
             let Some(only) = lone_terminal(wk) else {
                 return Vec::new();
             };
@@ -220,7 +264,7 @@ impl Model {
 
     /// Moves `tab` of `from` to `dest` as its last, active tab. `Repo` resolves through the tab's focused terminal.
     /// `None` (and no change) when `from` or `tab` is unknown, the destination equals the source or is unknown,
-    /// `Repo` has no git context, or `tab` is the source's only tab. A destination without room for the tab's
+    /// or `Repo` has no git context. An empty source retires. A destination without room for the tab's
     /// terminals refuses it as [`Model::move_tab_to_workspace`] does: `Some((to, [WorkspaceFull(to)]))`, no change.
     pub fn move_tab_to(
         &mut self,
@@ -232,9 +276,6 @@ impl Model {
         checked!(self, {
             let src = self.workspaces.get(&from)?;
             let found = src.tabs.iter().find(|t| t.id == tab)?;
-            if src.tabs.len() < 2 {
-                return None;
-            }
             let git = found.focused().and_then(|id| self.git_of(id)).cloned();
             let to = self.resolve_dest(from, dest, git.as_ref(), now_unix)?;
             let fx = self.move_tab_to_workspace(from, tab, to, None, now_unix);
@@ -575,7 +616,7 @@ mod tests {
     }
 
     #[test]
-    fn move_only_tab_is_refused() {
+    fn moving_the_only_tab_retires_the_source_and_preserves_the_terminal() {
         let (mut m, _a, b) = two_windows();
         let t = first_terminal(&m, b);
         let tab = tab_ids(&m, b)[0];
@@ -584,11 +625,13 @@ mod tests {
             m.move_terminal_to_workspace(t, WorkspaceDest::New, UnixSeconds(5))
                 .is_none()
         );
-        assert!(
-            m.move_tab_to(b, tab, WorkspaceDest::New, UnixSeconds(5))
-                .is_none()
-        );
         assert_eq!(m.workspace(b), Some(&before));
+        let (to, fx) = m
+            .move_tab_to(b, tab, WorkspaceDest::New, UnixSeconds(5))
+            .unwrap();
+        assert!(m.workspace(b).is_none());
+        assert_eq!(m.workspace(to).unwrap().terminals(), [t]);
+        assert!(!has_kill(&fx));
         assert_eq!(m.workspaces().count(), 2);
     }
 

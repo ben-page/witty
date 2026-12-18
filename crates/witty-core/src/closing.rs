@@ -88,6 +88,8 @@ mod tests {
             id: WorkspaceId::from(1),
             name: "w".to_owned(),
             repo: None,
+            directory: None,
+            parked_in: None,
             renamed: false,
             tabs,
             active_tab: 0,

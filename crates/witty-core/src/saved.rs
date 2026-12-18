@@ -31,6 +31,8 @@ pub struct SavedWorkspace {
     pub renamed: bool,
     /// The repo it belongs to, if any.
     pub repo: Option<RepoId>,
+    /// Directory explicitly chosen at creation. Its repository stays fixed across shell directory changes.
+    pub directory: Option<String>,
     /// Its tabs in display order.
     pub tabs: Vec<SavedTab>,
     /// Index of the active tab.

@@ -489,6 +489,22 @@ pub enum ClientMsg {
         /// The requested operation.
         query: super::GitQuery,
     },
+    /// Start a workspace in a user-chosen directory, overriding the profile's starting folder.
+    CreateWorkspaceIn {
+        /// Absolute path selected by the user.
+        directory: crate::WirePath,
+        /// Optional user-supplied name.
+        name: Option<WireName>,
+        /// Default profile, if configured.
+        launch: Option<LaunchSpec>,
+    },
+    /// Move a workspace to the requesting window or out to its own window in freeform mode.
+    MoveWorkspace {
+        /// The workspace to transfer.
+        workspace: WorkspaceId,
+        /// Open a new window for it instead of moving it here.
+        new_window: bool,
+    },
 }
 
 #[cfg(test)]

@@ -12,17 +12,19 @@ In `~/.config/witty/config.toml`:
 new_terminal = "tab"        # "tab" (default) or "window"
 
 [workspaces]
-window_mode = "window"      # "window" (default), "switcher" or "single"
+window_mode = "switcher"    # Freeform (default), "single" or "window"
+hide_single_switcher = false
 auto_per_repo = false       # true or false (default)
 ```
 
 - **`new_terminal`.** With `"window"`, New Tab (its shortcut, the tab bar's **+** button, the menu) and every New
   Tab with a profile (the menu, the tab bar's **▾** list) open a new window running that profile in the focused
   terminal's folder. Splits, New Window and reopening a session are unchanged.
+- **`hide_single_switcher`** hides the switcher when this window has just one workspace.
 - **`window_mode`.** How a window shows workspaces; see [Window modes](#window-modes).
 - **`auto_per_repo`.** Auto workspace per repo; see [Auto workspace per repo](#auto-workspace-per-repo).
 
-The settings live in the file only; there is no menu toggle. Witty reloads the file as you save it, and a change
+You can also change these options in Settings. Witty reloads the file as you save it, and a change
 applies to every open window. An unknown value or key is an error, like every other setting.
 
 ## The tab bar
@@ -69,11 +71,11 @@ A split (Split Right, Split Down, their shortcuts) opens a shell in the same pla
 
 ## Closing and opening windows
 
-- **Closing a window detaches its workspace.** Its terminals keep running in the Witty server, and the workspace stays
+- **Closing a window detaches its workspaces.** Their terminals keep running in the Witty server. Each workspace stays
   in the switcher and the [Overview](notifications-and-tray.md#the-overview), ready to open again.
 - **When a window's workspace ends** (its last tab closes or exits, you end it, or its only
-  tab is dropped on another window), a window in window mode closes. In switcher and single window mode it shows the
-  workspace detached most recently and stays open; it closes only when no workspace is detached.
+  tab is dropped on another window), a window in window mode closes. In Freeform and Single window modes it returns to the last workspace used in that window.
+  If there is none, it opens the most recently detached workspace or closes when none is available.
 - **Running `witty`** opens the workspace you detached most recently, or a new workspace when none is detached. (In
   [single window mode](#window-modes) it raises the window you used last instead.) When other workspaces are still
   detached, a notice at the bottom says so, for example "Reattached brave-otter (2 more detached)"; find them in the
@@ -358,10 +360,9 @@ about 2 seconds of a branch switch made elsewhere, for example in another termin
 The **Workspace** menu holds:
 
 - **New Workspace…**, **Rename Workspace…** and **End Workspace…** (see [Ending a workspace](#ending-a-workspace)).
-  New Workspace first asks for a name (from the menu, the workspace picker, the command palette or its shortcut);
-  Cancel creates nothing. Left empty, or for a workspace made another way (New Window, a moved tab), it gets a two-word
-  name such as `brave-otter`; a workspace made for a repository takes the repository's name, and a workspace you named
-  or renamed keeps its name.
+  New Workspace asks for an optional name and [directory](#choosing-a-directory). Cancel creates nothing.
+  Witty uses the name you give it, the repository name when associated with a Git repository, or a generated
+  two-word name such as `brave-otter`. A workspace you rename keeps its name.
 - **Switch to Workspace:** every workspace, the current one checked. One shown in another window is marked
   "(in another window)".
 - **Open Overview**.
@@ -370,12 +371,26 @@ The **Workspace** menu holds:
 
 In menu mode, Switch to Workspace is `w`, and its workspaces are numbered.
 
+### Choosing a directory
+
+Use **Browse…** or type an absolute path in **Directory**. The first terminal starts there. If Git recognizes
+the directory as part of a repository, Witty associates the workspace with the repository shared by all
+its worktrees. For example, choosing `/projects/api` also covers a linked worktree at `/scratch/fix`.
+New and reopened terminal tabs in those worktrees go to this workspace even with **A workspace per repository**
+off. The same [lookup timeout](#auto-workspace-per-repo) applies. Existing tabs stay put.
+
+The selection survives a restart and stays fixed when a shell changes directory. An explicit selection
+takes priority over automatic grouping. If two chosen directories share a Git repository, the first
+workspace keeps the repository. Leave **Directory** blank to use the usual profile and terminal folder rules.
+
+### Moving tabs and panes
+
 **Move Pane to Workspace** is in the **Pane** menu and a pane's context menu: the other workspaces, then New
 Workspace. A pane can move only when it is not its workspace's only terminal; otherwise the Pane menu's submenu says
 why and the context menu's entry is greyed out.
 
 A tab's context menu has **Move to Workspace**. The command palette has "Switch to Workspace: *name*", "Move Tab to
-Workspace: *name*" (listed only while the active tab can move (not the window's only tab)), "Move Pane to Workspace:
+Workspace: *name*", "Move Pane to Workspace:
 *name*" (for the focused pane, when it can move), New Workspace, Rename Workspace and End Workspace. The actions
 `new_workspace`, `rename_workspace` and `end_workspace` have no shortcut by default; bind them under `[keys]`.
 
@@ -388,18 +403,20 @@ Shift+Enter on the row does the same. In `"window"` mode a new workspace opens a
 out Move to New Workspace there; in `"single"` mode it leaves out Move to New Window. To move a whole tab, use **Tab →
 Move Tab to New Window** or drag the tab out.
 
-A window's only tab can't be moved out; Witty says "This window has only one tab." A moved pane becomes a new last tab
-of its destination. Nothing is closed or restarted by a move.
+**Move Tab to Workspace** works even for the last tab. The tab and its running programs move together.
+The empty source workspace ends, including its scratch terminal. If that terminal is busy, promote it to
+a tab or close it first. When the destination has no other window, the source window follows the tab.
+A moved pane becomes the last tab in its destination.
 
-Where a moved tab or pane ends up:
+For other moves, the destination determines what happens next.
 
-| Destination | `window_mode = "window"` | `window_mode = "switcher"` |
+| Destination | Freeform and Single window | Window per workspace |
 |---|---|---|
-| shown in this window | stays here | stays here |
-| shown in another window | goes there, and this window says so | same |
-| not shown, or new | a window opens for it | it waits in the switcher, and this window says so; for "Move to *repo* workspace" and auto placement, this window switches to it |
+| Active here | The tab stays in view. | The tab stays in view. |
+| In another window | The tab moves there. | The tab moves there. |
+| Inactive here, detached or new | The workspace waits in the switcher. For automatic placement and “Move to *repo* workspace”, Witty switches to it. | A window opens for it. |
 
-A window that shows only the Overview follows the `"switcher"` column, whatever its mode.
+A window showing only the Overview follows the Freeform column in all modes.
 
 A window says where a tab or pane went in a message at the bottom right, for 8 seconds, with a **Go to Workspace**
 button and a close button:
@@ -420,8 +437,7 @@ Ending a workspace ends all its terminals: every tab's, then its scratch termina
 Closed with its last folder and the command it was running, as when you close a tab. The workspace is gone from the
 switcher, the menus and the Overview.
 
-- **Where.** **Workspace → End Workspace…** and the palette's End Workspace end this window's workspace. In switcher
-  mode the workspace picker has **End Workspace…** after New Workspace, for this window's workspace too. In the
+- **Where.** **Workspace → End Workspace…** and the palette's End Workspace end this window's workspace. The workspace picker has **End Workspace…** after New Workspace, for this window's workspace too. In the
   Overview, every workspace row's menu has **End Workspace**, whether the workspace is in this window, in another
   window or detached.
 - **Witty always asks first.** The question names the workspace and lists what ends: its tabs (from the Overview, its
@@ -432,29 +448,26 @@ switcher, the menus and the Overview.
 
 ## Window modes
 
-- **`"window"` (default): one workspace per window.** Switch to Workspace opens a workspace that no window shows in a
-  new window. One already shown elsewhere stays there, and Witty says "That workspace is open in another window." New
-  Workspace opens a new window.
-- **`"switcher"`: a workspace button at the start of the tab bar.** It shows the workspace's name; with Wrap tabs,
-  later rows run under it, and with more rows than the tab bar shows it scrolls away with the first row: **Workspace
-  → Switch to Workspace** and the command palette still reach every workspace. With Scroll tabs it stays put while
-  the tabs scroll. Its list opens directly under it (above it from a tab bar at the bottom), over any rows wrapped
-  under it. A tab dropped on the button goes first. Picking a workspace shows it in this
-  window; the one it showed stays in the list. Picking one that another window shows swaps them: that window now shows
-  the workspace this one was showing. New Workspace replaces this window's workspace with a new one, in the focused
-  terminal's folder.
-- **`"single"`: as `"switcher"`, and nothing opens a second window.** New Window, the Overview's Move to New Window and
-  Move Tab to New Window are not in the menus or the command palette. New Window's shortcut starts a new workspace in
-  this window without asking for a name; Move Tab to New Window's does nothing. Opening a detached workspace shows it
-  here, and a tab dragged out of the window moves to a new workspace of its own, and the window says so. Where a moved
-  tab or pane ends up follows the switcher column of the table above: moved from a menu (Move Tab to Workspace, Move
-  Pane to Workspace), it leaves the window where it is. `new_terminal = "window"` opens tabs. The tray's opens go to
-  the window used most recently, if that window is in this mode. Running `witty` again (from the launcher, the taskbar
-  or a shell) raises that window instead of opening another (a window showing only the Overview gets a workspace
-  first); `witty --new-workspace` also switches it to a new workspace, and `witty --attach-workspace ID` to that
-  workspace (if another window already shows it, that window is raised instead). When the window used most recently is
-  in another mode, the tray and `witty` open a window. Windows already open when you turn the mode on stay open.
-  `witty --overview` still opens the Overview on its own.
+In **Settings → Workspaces**, choose how workspaces use windows. Each workspace belongs to at most one
+window. Selecting a workspace in another window brings that window forward.
+
+1. **Freeform** (`"switcher"`, the default) lets you open any number of windows and keep several workspaces
+   in each. **New Workspace** adds one here. **New Window** starts a separate group. In the switcher, choose
+   **Move here** beside another window's workspace to bring it into this one. The source window returns to its
+   previous workspace or closes if it has none left. To split off the current workspace, choose
+   **Move Workspace to New Window**. The tabs and running terminals move together.
+2. **Single window** (`"single"`) keeps all workspaces in one window. When you change to this mode, Witty
+   gathers open workspaces in the most recently focused window. Running `witty` again raises that window.
+   New Window's shortcut makes a workspace there, and `new_terminal = "window"` opens tabs. Window creation
+   commands disappear from menus. An Overview-only window can still open separately.
+3. **Window per workspace** (`"window"`) gives each open workspace its own window. When you change to this
+   mode, workspaces sharing a window open separately. **New Workspace** and opening a detached workspace
+   each start a new window.
+
+The switcher appears at the start of the tab bar by default in every mode. Enable **Hide the switcher
+when this window has one workspace** to hide it until this window has another workspace. Workspaces in
+other windows do not count. The **Workspace** menu and command palette remain available, including
+**Move Workspace Here** in the Freeform command palette.
 
 ## Auto workspace per repo
 

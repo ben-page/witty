@@ -151,11 +151,11 @@ fn switch_rows(cx: &WindowFacts<'_>) -> Vec<Entry> {
         .collect()
 }
 
-/// Where the active tab can move; a note when it is the window's only one.
+/// Where the active tab can move, including when it is the last one.
 fn move_tab_rows(cx: &WindowFacts<'_>) -> Vec<Entry> {
     match cx.movable_tab() {
         Some(tab) => move_choices(cx.workspaces, |c| Command::MoveTabToWorkspace(tab, c)),
-        None => vec![Entry::note("The only tab cannot move")],
+        None => vec![Entry::note("No active tab")],
     }
 }
 

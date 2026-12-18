@@ -21,6 +21,7 @@ impl LayoutStore for MakeLayout {
                 id: None,
                 name: "build".into(),
                 renamed: true,
+                directory: None,
                 repo: None,
                 tabs: vec![SavedTab {
                     id: None,

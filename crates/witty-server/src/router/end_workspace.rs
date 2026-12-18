@@ -42,7 +42,7 @@ impl Router {
             .get(window)
             .is_some_and(|c| c.shows().is_some() && c.prefs().window_mode.switches());
         let attached = switches
-            .then(|| self.model.detached().last().copied())
+            .then(|| self.model.available_workspace(window))
             .flatten()
             .and_then(|d| Some((d, self.model.attach_window_to(window, d)?)));
         let Some((shown, fx)) = attached else {

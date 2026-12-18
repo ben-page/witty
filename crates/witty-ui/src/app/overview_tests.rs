@@ -736,6 +736,8 @@ fn pinned_view(app: &ClientApp, three: Option<StatusView>) -> OverviewView {
 fn with_a_pinned_row() -> ClientApp {
     use crate::overview::StateFilter;
     let mut app = with_overview();
+    // Keep the list open after a double click to inspect its pin and selection.
+    app.settings.get_mut().workspaces.window_mode = witty_config::WindowMode::Window;
     let view = pinned_view(&app, Some(StatusView::Done));
     app.overview_view(view);
     if let Some(ov) = app.overview.as_mut() {

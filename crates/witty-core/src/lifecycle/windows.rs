@@ -68,6 +68,7 @@ impl Model {
             let pos = self.detached.iter().position(|d| *d == ws)?;
             let wk = self.workspaces.get_mut(&ws)?;
             wk.shown_in = Some(w);
+            wk.parked_in = None;
             wk.detached_at = None;
             self.detached.remove(pos);
             Some(vec![Effect::WorkspaceChanged(ws)])
@@ -153,15 +154,9 @@ mod tests {
     }
 
     #[test]
-    fn move_only_tab_to_new_workspace_is_refused() {
+    fn move_unknown_tab_to_new_workspace_is_refused() {
         let (mut m, _a, b) = two_windows();
         let tab = tab_ids(&m, b)[0];
-        let before = m.workspace(b).unwrap().clone();
-        assert!(
-            m.move_tab_to(b, tab, WorkspaceDest::New, UnixSeconds(5))
-                .is_none()
-        );
-        assert_eq!(m.workspace(b), Some(&before));
         assert!(
             m.move_tab_to(b, TabId::from(999), WorkspaceDest::New, UnixSeconds(5))
                 .is_none()

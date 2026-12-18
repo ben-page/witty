@@ -601,3 +601,73 @@ fn an_empty_window_cannot_hide_another_windows_tab_after_an_abort() {
     );
     assert_eq!(h.r.model.workspace_of(home.in_tab), own);
 }
+
+#[test]
+fn a_directory_workspace_receives_tabs_from_an_external_worktree_with_auto_off() {
+    let mut h = RouterHarness::new(config());
+    h.attach(1, AttachTo::Default);
+    let now = h.r.now;
+    h.from(
+        1,
+        ClientMsg::SetPrefs(ClientPrefs {
+            window_mode: WindowModeView::Switcher,
+            auto_workspace_per_repo: false,
+        }),
+        now,
+    );
+    let own = h.r.connections.workspace_of(1.into()).unwrap();
+    h.from(
+        1,
+        ClientMsg::CreateWorkspaceIn {
+            directory: WirePath::new("/b").unwrap(),
+            name: Some(WireName::cut("Project")),
+            launch: None,
+        },
+        now,
+    );
+    let ws = h.r.connections.workspace_of(1.into()).unwrap();
+    assert_ne!(ws, own);
+    answers(&mut h, 0);
+    let wk = h.r.model.workspace(ws).unwrap();
+    assert_eq!(wk.directory.as_deref(), Some("/b"));
+    assert_eq!(wk.name, "Project");
+    assert_eq!(wk.repo.as_ref().unwrap().as_str(), "/b/.git");
+    h.from(
+        1,
+        ClientMsg::SwitchWorkspace {
+            to: AttachTo::Workspace(own.into()),
+            launch: None,
+        },
+        now,
+    );
+    let path = "/elsewhere/feature/sub";
+    h.from(
+        1,
+        ClientMsg::Launch {
+            spec: LaunchSpec {
+                cwd: LaunchCwd::Path(WirePath::new(path).unwrap()),
+                ..LaunchSpec::default()
+            },
+            place: LaunchPlace::NewTab,
+        },
+        now,
+    );
+    h.msg(
+        RouterMsg::Context(ContextAnswer {
+            key: ContextKey::Probe(1),
+            folder: ContextFolder::as_given(path.to_owned()),
+            ctx: TerminalContext {
+                git: Some(GitContext {
+                    repo: RepoId::new("/b/.git".to_owned()),
+                    repo_name: "b".into(),
+                    worktree: Some("/elsewhere/feature".into()),
+                    branch: Branch::Unknown,
+                }),
+            },
+        }),
+        now,
+    );
+    assert_eq!(h.r.connections.workspace_of(1.into()), Some(ws));
+    assert_eq!(h.r.model.workspace(ws).unwrap().tabs.len(), 2);
+    assert_eq!(h.r.model.workspace(own).unwrap().tabs.len(), 1);
+}

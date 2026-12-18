@@ -155,6 +155,7 @@ impl ClientApp {
             frame_trace,
             paint_stamp,
             open_window: opts.open_window,
+            files: opts.files.clone(),
             link_worker: link_worker::LinkWorker::spawn(
                 opts.files,
                 opts.desktop,

@@ -35,21 +35,24 @@ fn report_mouse(app: &mut ClientApp, n: u64) {
 
 #[test]
 fn a_panes_closed_menu_costs_no_allocation() {
-    let costs = [(false, false), (false, true), (true, false), (true, true)].map(|(two, reads)| {
-        let mut app = panes(two);
-        if reads {
-            report_mouse(&mut app, 1);
-            report_mouse(&mut app, 2);
-            settle(&mut app);
+    crate::test_frame::isolated(|| {
+        let costs =
+            [(false, false), (false, true), (true, false), (true, true)].map(|(two, reads)| {
+                let mut app = panes(two);
+                if reads {
+                    report_mouse(&mut app, 1);
+                    report_mouse(&mut app, 2);
+                    settle(&mut app);
+                }
+                (two, reads, frame_cost(&mut app))
+            });
+        for (two, reads, cost) in costs {
+            assert_eq!(
+                cost, costs[0].2,
+                "two panes {two}, programs that read the mouse {reads}: {costs:?}"
+            );
         }
-        (two, reads, frame_cost(&mut app))
     });
-    for (two, reads, cost) in costs {
-        assert_eq!(
-            cost, costs[0].2,
-            "two panes {two}, programs that read the mouse {reads}: {costs:?}"
-        );
-    }
 }
 
 /// The middle of terminal `n`'s pane.

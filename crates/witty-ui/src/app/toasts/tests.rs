@@ -313,7 +313,10 @@ fn a_dialog_hides_the_toasts_and_stops_their_time() {
             "a dialog",
             |app| {
                 let text = String::new();
-                assert!(app.open_dialog(Dialog::NewWorkspace { text }));
+                assert!(app.open_dialog(Dialog::NewWorkspace {
+                    text,
+                    folder: Box::default()
+                }));
             },
             ClientApp::close_dialog,
         ),

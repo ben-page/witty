@@ -341,7 +341,15 @@ fn the_workspace_picker_s_list_shows_a_cut_name_whole() {
     let button = Rect::from_min_size(Pos2::new(8.0, 4.0), vec2(120.0, 30.0));
     let tab_bar = Rect::from_min_size(Pos2::ZERO, vec2(1440.0, 40.0));
     let mut picker = Surface::new(|ui| {
-        let _ = workspace_switcher(ui, button, tab_bar, &lists.workspaces, "witty", &colors);
+        let _ = workspace_switcher(
+            ui,
+            button,
+            tab_bar,
+            &lists.workspaces,
+            "witty",
+            &colors,
+            crate::workspaces::PickerMoves::default(),
+        );
     });
     picker.rest(Vec::new());
     picker.rest(click_at(button.center()));

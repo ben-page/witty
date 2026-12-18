@@ -47,6 +47,7 @@ pub(super) fn sample() -> SavedLayout {
                 id: None,
                 name: "brave-otter".into(),
                 renamed: false,
+                directory: None,
                 repo: None,
                 tabs: vec![SavedTab {
                     id: None,
@@ -64,6 +65,7 @@ pub(super) fn sample() -> SavedLayout {
                 id: None,
                 name: "witty".into(),
                 renamed: true,
+                directory: Some("/w".into()),
                 repo: Some(RepoId::new("/w/.git".into())),
                 tabs: vec![
                     SavedTab {

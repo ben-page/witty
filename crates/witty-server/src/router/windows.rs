@@ -22,6 +22,26 @@ const SCRATCH_BUSY_REFUSAL: &str =
     "The scratch terminal is running a program; close it or promote it to a tab first.";
 
 impl Router {
+    /// The last tab takes its workspace away. Protect a running scratch program on every move.
+    pub(super) fn busy_scratch_blocks_move(
+        &mut self,
+        from: WindowId,
+        src: witty_core::WorkspaceId,
+        tab: TabId,
+    ) -> bool {
+        let scratch = self
+            .model
+            .workspace(src)
+            .and_then(|wk| wk.closing_tabs(&[tab]).scratch);
+        if scratch.is_some_and(|s| self.running_now(s)) {
+            self.connections
+                .send(from, ServerMsg::notice(SCRATCH_BUSY_REFUSAL));
+            return true;
+        }
+        self.observe_cwds(scratch.as_slice());
+        false
+    }
+
     /// Quit All from window `w`: ends every terminal (sessions go to Recently
     /// closed) and closes every window.
     pub(super) fn quit_all(&mut self, w: WindowId) -> Vec<Effect> {
@@ -42,6 +62,9 @@ impl Router {
         let Some(ws) = self.model.workspace_of_tab(tab) else {
             return;
         };
+        if self.model.workspace(ws).is_none_or(|wk| wk.tabs.len() < 2) {
+            return;
+        }
         let Some((new, fx)) = self
             .model
             .move_tab_to(ws, tab, WorkspaceDest::New, self.now.unix)
@@ -126,17 +149,9 @@ impl Router {
         let Some(src) = self.connections.workspace_of(from) else {
             return;
         };
-        // With its only tab gone the source's workspace ends, as when that tab closes.
-        let scratch = self
-            .model
-            .workspace(src)
-            .and_then(|wk| wk.closing_tabs(&[tab]).scratch);
-        if scratch.is_some_and(|s| self.running_now(s)) {
-            self.connections
-                .send(from, ServerMsg::notice(SCRATCH_BUSY_REFUSAL));
+        if self.busy_scratch_blocks_move(from, src, tab) {
             return;
         }
-        self.observe_cwds(scratch.as_slice());
         let index = index.map(index_of);
         let fx = self
             .model

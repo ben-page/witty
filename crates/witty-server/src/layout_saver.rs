@@ -191,6 +191,7 @@ mod tests {
                 id: None,
                 name: "w".into(),
                 renamed: false,
+                directory: None,
                 repo: None,
                 tabs: vec![SavedTab {
                     id: None,

@@ -148,6 +148,13 @@ impl Router {
     /// list keeps, so not the terminals that ended during the restart, which the model recorded before.
     pub(super) fn apply_restored(&mut self, fx: Vec<Effect>) {
         let before: Vec<SessionId> = self.model.recently_closed().iter().map(|r| r.id).collect();
+        for wk in self.model.workspaces() {
+            if let Some(path) = &wk.directory {
+                let id = self.placement.directory_probe(wk.id);
+                self.context
+                    .probe(id, witty_core::ContextFolder::as_given(path.clone()));
+            }
+        }
         self.starts.begin_restore(self.intervals.start_wait);
         self.apply(fx);
         self.starts.end_restore();

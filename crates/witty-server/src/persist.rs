@@ -291,6 +291,7 @@ mod tests {
                 id: None,
                 name: name.into(),
                 renamed: false,
+                directory: None,
                 repo: None,
                 tabs: Vec::new(),
                 active_tab: 0,

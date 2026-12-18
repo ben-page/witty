@@ -18,6 +18,32 @@ const SNIFF_BYTES: u64 = 8192;
 pub struct LocalFiles;
 
 impl FileReader for LocalFiles {
+    fn is_folder(&self, path: &Path) -> Result<bool, PreviewError> {
+        std::fs::metadata(path)
+            .map(|m| m.is_dir())
+            .map_err(|source| PreviewError::Io {
+                path: path.display().to_string(),
+                source,
+            })
+    }
+
+    fn folders(&self, path: &Path) -> Result<Vec<String>, PreviewError> {
+        let entries = std::fs::read_dir(path).map_err(|source| PreviewError::Io {
+            path: path.display().to_string(),
+            source,
+        })?;
+        let mut folders: Vec<_> = entries
+            .flatten()
+            .filter_map(|entry| {
+                let name = entry.file_name().into_string().ok()?;
+                let kind = entry.file_type().ok()?;
+                (kind.is_dir() || (kind.is_symlink() && entry.path().is_dir())).then_some(name)
+            })
+            .collect();
+        folders.sort_unstable();
+        Ok(folders)
+    }
+
     fn facts(&self, path: &Path) -> Result<Option<FileFacts>, PreviewError> {
         let io_err = |source| PreviewError::Io {
             path: path.display().to_string(),

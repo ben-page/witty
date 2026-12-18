@@ -43,6 +43,8 @@ pub(super) struct Placement {
     wait: Duration,
     /// The id of the next probe.
     next_probe: u64,
+    /// Independent of the shell. A cd before discovery finishes must not change the binding.
+    pub(super) directories: HashMap<u64, WorkspaceId>,
     /// Each waiting tab with its deadline, by probe id.
     pending: HashMap<u64, (PendingTab, Instant)>,
 }
@@ -53,8 +55,16 @@ impl Placement {
         Self {
             wait,
             next_probe: 0,
+            directories: HashMap::new(),
             pending: HashMap::new(),
         }
+    }
+
+    pub(super) fn directory_probe(&mut self, ws: WorkspaceId) -> u64 {
+        let id = self.next_probe;
+        self.next_probe += 1;
+        self.directories.insert(id, ws);
+        id
     }
 
     /// Holds `tab` from `now` until it is answered or due; returns the id

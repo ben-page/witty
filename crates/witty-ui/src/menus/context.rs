@@ -78,8 +78,7 @@ enum Row {
     Separator,
     /// A submenu: split the target pane with each profile.
     SplitWithProfile,
-    /// A submenu: where the target tab can move (disabled for a window's
-    /// only tab).
+    /// A submenu: where the target tab can move.
     MoveTabToWorkspace,
     /// A submenu: where the target pane can move (disabled for a
     /// workspace's only terminal).

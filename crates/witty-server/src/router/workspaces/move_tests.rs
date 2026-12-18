@@ -78,10 +78,10 @@ fn raising_an_unknown_workspace_does_nothing() {
 }
 
 #[test]
-fn moving_the_only_tab_changes_nothing() {
+fn moving_the_only_pane_changes_nothing() {
     for mode in [WindowModeView::Window, WindowModeView::Switcher] {
         let (mut h, own, detached) = alone(mode);
-        let (tab, term) = only(&h, own);
+        let (_, term) = only(&h, own);
         let before = held(&h);
         let targets = [
             WorkspaceTarget::New,
@@ -89,14 +89,6 @@ fn moving_the_only_tab_changes_nothing() {
         ];
         for to in targets {
             let now = h.r.now;
-            h.from(
-                1,
-                ClientMsg::MoveTabToWorkspace {
-                    tab: tab.into(),
-                    to: to.clone(),
-                },
-                now,
-            );
             let term = term.into();
             h.from(
                 1,
@@ -184,4 +176,107 @@ fn a_move_to_a_detached_workspace_in_window_mode_opens_it() {
         let there = h.r.model.workspace(detached).expect("open").terminals();
         assert!(there.contains(&term), "a tab: {tab_moves}: it did not move");
     }
+}
+
+#[test]
+fn moving_the_last_tab_to_a_parked_workspace_shows_the_destination() {
+    for mode in [
+        WindowModeView::Single,
+        WindowModeView::Switcher,
+        WindowModeView::Window,
+    ] {
+        let (mut h, own, to) = alone(mode);
+        let (tab, term) = only(&h, own);
+        let now = h.r.now;
+        h.from(
+            1,
+            ClientMsg::MoveTabToWorkspace {
+                tab: tab.into(),
+                to: WorkspaceTarget::Existing(to.into()),
+            },
+            now,
+        );
+        assert!(h.r.model.workspace(own).is_none());
+        assert_eq!(shown(&h.r, 1), Some(to));
+        assert!(h.r.model.workspace(to).unwrap().terminals().contains(&term));
+    }
+}
+
+#[test]
+fn freeform_switches_keep_membership_and_move_without_swapping() {
+    let mut h = RouterHarness::new(config());
+    for n in [1, 2] {
+        h.attach(n, NEW);
+        says(&mut h, n, WindowModeView::Switcher);
+    }
+    let now = h.r.now;
+    let first = shown(&h.r, 1).unwrap();
+    let second = shown(&h.r, 2).unwrap();
+    h.from(
+        1,
+        ClientMsg::SwitchWorkspace {
+            to: NEW,
+            launch: None,
+        },
+        now,
+    );
+    let third = shown(&h.r, 1).unwrap();
+    let before = held(&h);
+    assert_eq!(
+        h.r.model.workspace(first).unwrap().parked_in,
+        Some(1.into())
+    );
+    assert_eq!(h.r.model.available_workspace(2.into()), None);
+    h.from(
+        2,
+        ClientMsg::MoveWorkspace {
+            workspace: third.into(),
+            new_window: false,
+        },
+        now,
+    );
+    assert_eq!(shown(&h.r, 1), Some(first));
+    assert_eq!(shown(&h.r, 2), Some(third));
+    assert_eq!(
+        h.r.model.workspace(second).unwrap().parked_in,
+        Some(2.into())
+    );
+    assert_eq!(held(&h), before);
+    h.from(
+        2,
+        ClientMsg::MoveWorkspace {
+            workspace: third.into(),
+            new_window: true,
+        },
+        now,
+    );
+    assert_eq!(opened(&h.sent(2)), [third]);
+    assert_eq!(shown(&h.r, 2), Some(second));
+    h.attach(3, AttachTo::Workspace(third.into()));
+    assert_eq!(shown(&h.r, 3), Some(third));
+    assert_eq!(held(&h), before);
+}
+
+#[test]
+fn mode_changes_group_then_separate_existing_workspaces() {
+    let mut h = RouterHarness::new(config());
+    for n in [1, 2] {
+        h.attach(n, NEW);
+        says(&mut h, n, WindowModeView::Switcher);
+    }
+    let before = held(&h);
+    for n in [1, 2] {
+        says(&mut h, n, WindowModeView::Single);
+    }
+    let windows = h.r.connections.window_ids();
+    assert_eq!(windows.len(), 1);
+    let w = windows[0];
+    assert!(
+        h.r.model
+            .workspaces()
+            .all(|wk| wk.shown_in.or(wk.parked_in) == Some(w))
+    );
+    says(&mut h, w.get(), WindowModeView::Window);
+    assert_eq!(opened(&h.sent(w.get())).len(), 1);
+    assert_eq!(held(&h), before);
 }

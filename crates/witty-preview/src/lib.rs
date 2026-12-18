@@ -65,6 +65,24 @@ pub enum PreviewError {
 
 /// Checks and sniffs paths.
 pub trait FileReader: Send + Sync {
+    /// Immediate child folder names for the workspace directory picker, in display order.
+    ///
+    /// # Errors
+    /// Returns an I/O error if the directory cannot be listed.
+    fn folders(&self, _path: &Path) -> Result<Vec<String>, PreviewError> {
+        Ok(Vec::new())
+    }
+
+    /// Check a workspace directory without reading a regular file.
+    ///
+    /// # Errors
+    /// Returns an I/O error if the folder cannot be inspected.
+    fn is_folder(&self, path: &Path) -> Result<bool, PreviewError> {
+        Ok(self
+            .facts(path)?
+            .is_some_and(|f| f.kind == FileKind::Folder))
+    }
+
     /// The facts about `path`, following symlinks. `None`: it is not there, or it is neither a regular
     /// file nor a folder (a FIFO, a socket, a device).
     ///

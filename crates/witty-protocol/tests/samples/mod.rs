@@ -741,6 +741,21 @@ pub fn client_msg() -> WireEnum<ClientMsg> {
             },
         ),
         m(
+            "CreateWorkspaceIn",
+            ClientMsg::CreateWorkspaceIn {
+                directory: witty_protocol::WirePath::new("/a").expect("fits"),
+                name: None,
+                launch: None,
+            },
+        ),
+        m(
+            "MoveWorkspace",
+            ClientMsg::MoveWorkspace {
+                workspace: workspace_id(1),
+                new_window: true,
+            },
+        ),
+        m(
             "GitRead",
             ClientMsg::GitRead {
                 workspace: workspace_id(1),
@@ -819,6 +834,8 @@ pub fn client_msg() -> WireEnum<ClientMsg> {
             ("OpenGit", 62),
             ("GitPage", 63),
             ("GitRead", 64),
+            ("CreateWorkspaceIn", 65),
+            ("MoveWorkspace", 66),
         ],
         samples,
         labels: labels!(
@@ -889,6 +906,8 @@ pub fn client_msg() -> WireEnum<ClientMsg> {
                 ClientMsg::OpenGit {..} => "OpenGit",
                 ClientMsg::GitPage {..} => "GitPage",
                 ClientMsg::GitRead {..} => "GitRead",
+                ClientMsg::CreateWorkspaceIn {..} => "CreateWorkspaceIn",
+                ClientMsg::MoveWorkspace {..} => "MoveWorkspace",
             ]
         ),
     }

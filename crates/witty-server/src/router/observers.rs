@@ -136,6 +136,8 @@ impl Router {
             | ClientMsg::Focus { .. }
             | ClientMsg::OpenGit { .. }
             | ClientMsg::GitPage { .. }
+            | ClientMsg::CreateWorkspaceIn { .. }
+            | ClientMsg::MoveWorkspace { .. }
             | ClientMsg::GitRead { .. }
             | ClientMsg::SelectTab { .. }
             | ClientMsg::MoveTab { .. }
@@ -184,6 +186,13 @@ impl Router {
     /// What only an empty window may do.
     fn empty_window_command(&mut self, w: WindowId, msg: ClientMsg) {
         match msg {
+            ClientMsg::CreateWorkspaceIn {
+                directory,
+                name,
+                launch,
+            } => {
+                self.create_workspace_in(w, directory, name.as_deref(), launch.as_ref());
+            }
             ClientMsg::Preview { term } => self.set_preview(w, term.map(Into::into)),
             // `Default` is ignored, as from a window (the wire's contract).
             ClientMsg::SwitchWorkspace { to, launch } if !matches!(to, AttachTo::Default) => {
@@ -230,6 +239,7 @@ impl Router {
             | ClientMsg::Focus { .. }
             | ClientMsg::OpenGit { .. }
             | ClientMsg::GitPage { .. }
+            | ClientMsg::MoveWorkspace { .. }
             | ClientMsg::GitRead { .. }
             | ClientMsg::SelectTab { .. }
             | ClientMsg::MoveTab { .. }

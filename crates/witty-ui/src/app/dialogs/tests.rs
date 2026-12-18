@@ -1916,11 +1916,14 @@ fn the_name_dialog_s_field_takes_the_field_fill_and_edge() {
     let mut app = ClientApp::for_test();
     crate::chrome::apply_style(&app.ctx, &app.chrome);
     assert!(app.open_dialog(Dialog::NewWorkspace {
+        folder: Box::default(),
         text: "api".to_owned(),
     }));
-    // The field takes the keyboard when the dialog opens; Tab leaves it.
+    // Move focus past both fields.
     app.show_dialog(AREA, 2, Vec::new());
-    app.show_dialog(AREA, 2, vec![press(Key::Tab)]);
+    for _ in 0..2 {
+        app.show_dialog(AREA, 2, vec![press(Key::Tab)]);
+    }
     let out = app.show_dialog(AREA, 1, Vec::new());
     let c = app.chrome;
     let dialog = super::super::test_support::dialog_rect(&app);
@@ -1935,8 +1938,8 @@ fn the_name_dialog_s_field_takes_the_field_fill_and_edge() {
         .collect();
     assert_eq!(
         edges,
-        vec![egui::Stroke::new(crate::chrome::EDGE_W, c.field_edge)],
-        "the field's frame, unfocused"
+        vec![egui::Stroke::new(crate::chrome::EDGE_W, c.field_edge); 2],
+        "the name and folder fields, unfocused"
     );
 }
 
@@ -1979,7 +1982,13 @@ fn rename_is_the_accent() {
             },
             "Rename",
         ),
-        (Dialog::NewWorkspace { text: "api".into() }, "Create"),
+        (
+            Dialog::NewWorkspace {
+                text: "api".into(),
+                folder: Box::default(),
+            },
+            "Create",
+        ),
     ] {
         let mut app = ClientApp::for_test();
         crate::chrome::apply_style(&app.ctx, &app.chrome);
@@ -2020,4 +2029,37 @@ fn a_destructive_confirm_is_not_the_accent() {
             .count();
         assert_eq!(accented, 0, "{ok}");
     }
+}
+
+#[test]
+fn new_workspace_checks_the_selected_directory_before_creating() {
+    use crate::app::test_support::FakeFiles;
+    use crate::command::Command;
+    use witty_preview::{FileFacts, FileKind};
+    let mut app = with_workspace();
+    let folder = "/repos/my project";
+    app.files = FakeFiles::with(&[(
+        folder,
+        Some(FileFacts {
+            kind: FileKind::Folder,
+            mime: None,
+        }),
+    )]);
+    app.run(Command::NewWorkspace);
+    app.show_dialog(AREA, 3, vec![]);
+    app.take_sent();
+    app.show_dialog(AREA, 1, vec![egui::Event::Text("Project".into())]);
+    app.show_dialog(AREA, 2, vec![press(Key::Tab)]);
+    app.show_dialog(AREA, 1, vec![egui::Event::Text(folder.into())]);
+    app.show_dialog(AREA, 1, vec![press(Key::Enter)]);
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
+    while app.dialog.is_open() && std::time::Instant::now() < deadline {
+        app.show_dialog(AREA, 1, vec![]);
+    }
+    let sent = app.take_sent();
+    assert!(
+        matches!(sent.as_slice(),
+        [ClientMsg::CreateWorkspaceIn {name:Some(name), directory, ..}] if name == "Project" && directory.as_str() == folder),
+        "{sent:?}"
+    );
 }

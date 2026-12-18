@@ -214,7 +214,13 @@ fn scope_text(a: Applies) -> Option<&'static str> {
 fn row(ui: &mut Ui, e: &'static Entry, cx: &mut RowCtx<'_>) -> bool {
     let chrome = cx.chrome;
     let width = ui.available_width();
-    let control_w = CONTROL_W.min(width * 0.45);
+    // All three workspace modes have descriptive names. Give them a full row.
+    let wide = e.key == "workspaces.window_mode";
+    let control_w = if wide {
+        0.0
+    } else {
+        CONTROL_W.min(width * 0.45)
+    };
     let label_w = (width - control_w - ROW_GAP).max(0.0);
     let line = ui.text_style_height(&egui::TextStyle::Body);
     ui.add_space(ROW_PAD);
@@ -237,6 +243,9 @@ fn row(ui: &mut Ui, e: &'static Entry, cx: &mut RowCtx<'_>) -> bool {
                     ui.add(Label::new(RichText::new(note).size(SMALL_PT).color(colour)).wrap());
                 }
             });
+            if wide {
+                return false;
+            }
             let (height, layout) = if is_list(e.kind) {
                 (0.0, Layout::top_down(Align::Max))
             } else {
@@ -248,6 +257,15 @@ fn row(ui: &mut Ui, e: &'static Entry, cx: &mut RowCtx<'_>) -> bool {
                 .inner
         })
         .inner;
+    let changed = if wide {
+        ui.horizontal(|ui| {
+            ui.add_space(DOT_W + DOT_GAP);
+            control(ui, e, cx)
+        })
+        .inner
+    } else {
+        changed
+    };
     if has_field_text(e.kind) {
         // In line with the label, after the dot column and its gap.
         under_label(ui, |ui| field_message(ui, cx.fields.problem(e), chrome));

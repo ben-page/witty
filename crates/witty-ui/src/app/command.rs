@@ -116,6 +116,7 @@ impl ClientApp {
             Command::NewWorkspace
             | Command::RenameWorkspace
             | Command::EndWorkspace(_)
+            | Command::MoveWorkspace(..)
             | Command::OpenWorkspace(_)
             | Command::MoveTabToWorkspace(..)
             | Command::MovePaneToWorkspace(..) => self.run_workspace_command(cmd),

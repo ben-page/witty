@@ -1460,13 +1460,18 @@ fn move_to_workspace_offers_the_others_then_a_new_one() {
             ),
         ]
     );
-    // A lone tab, or a workspace's only terminal, cannot move: a note says so.
+    // The tab may move even when its pane cannot move separately.
     let lone = WindowFacts {
         tabs: &f.tabs[..1],
         focused_alone: true,
         ..full(&f)
     };
-    for label in ["Move Tab to Workspace", "Move Pane to Workspace"] {
+    assert_eq!(
+        summary(&workspace_sub(&lone, "Move Tab to Workspace")),
+        summary(&workspace_sub(&full(&f), "Move Tab to Workspace"))
+    );
+    {
+        let label = "Move Pane to Workspace";
         let sub = workspace_sub(&lone, label);
         assert!(
             matches!(
@@ -2135,11 +2140,11 @@ fn the_tab_menu_of_a_lone_tab_offers_only_what_one_tab_can_do() {
         let mut rig = MenuRig::new();
         assert_eq!(rig.click(label, &mut menu), None, "{label}");
     }
-    // Move to Workspace's submenu does not open.
+    // Move to Workspace remains available.
     let mut rig = MenuRig::new();
     assert_eq!(rig.click("Move to Workspace", &mut menu), None);
     let after = rig.settle(&mut menu);
-    assert!(!drew(&after, "New Workspace"), "the submenu opened");
+    assert!(drew(&after, "New Workspace"), "the submenu did not open");
 }
 
 #[test]

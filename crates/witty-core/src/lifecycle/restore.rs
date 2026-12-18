@@ -133,6 +133,7 @@ impl Model {
             name: wk.name.clone(),
             renamed: wk.renamed,
             repo: wk.repo.clone(),
+            directory: wk.directory.clone(),
             active_tab: wk.active_tab.min(tabs.len() - 1),
             tabs,
             scratch: wk
@@ -364,6 +365,7 @@ impl Model {
             }
             wk.renamed = sw.renamed;
             wk.repo = sw.repo;
+            wk.directory = sw.directory;
             wk.active_tab = sw.active_tab.min(restored.len() - 1);
             wk.tabs = restored;
             wk.scratch = scratch;

@@ -954,11 +954,12 @@ fn every_top_level_key_loads_into_its_field() {
 }
 
 #[test]
-fn workspace_settings_default_to_window_mode_tabs_and_no_auto() {
+fn workspace_settings_default_to_freeform_tabs_and_no_auto() {
     let s = Settings::default();
     assert_eq!(s.new_terminal, NewTerminal::Tab);
-    assert_eq!(s.workspaces.window_mode, WindowMode::Window);
+    assert_eq!(s.workspaces.window_mode, WindowMode::Switcher);
     assert!(!s.workspaces.auto_per_repo);
+    assert!(!s.workspaces.hide_single_switcher);
 }
 
 #[test]

@@ -167,12 +167,12 @@ fn a_switch_that_is_on_is_the_accent() {
 fn the_selected_segment_is_the_accent_in_a_bordered_trough() {
     let (app, out) = styled(page(Category::Workspaces, |_| {}));
     let c = app.chrome;
-    // The default, Window, is selected.
-    let at = button(&out, "Window");
+    // The default, Freeform, is selected.
+    let at = button(&out, "Freeform");
     let selected = drawn_at(&out, at);
     assert_eq!(selected.fill, c.accent);
-    assert_eq!(text_color(&out, "Window"), c.accent_text);
-    assert_ne!(text_color(&out, "Switcher"), c.accent_text);
+    assert_eq!(text_color(&out, "Freeform"), c.accent_text);
+    assert_ne!(text_color(&out, "Single window"), c.accent_text);
     // The trough: the smallest rect around the selected segment.
     let trough = shapes(&out)
         .into_iter()

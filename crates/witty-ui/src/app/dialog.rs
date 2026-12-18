@@ -76,6 +76,8 @@ pub(super) enum Dialog {
     },
     /// Names a new workspace before it is created (New Workspace).
     NewWorkspace {
+        /// Optional starting folder, including any pending lookup.
+        folder: Box<super::name_dialog::FolderPicker>,
         /// The text being edited.
         text: String,
     },

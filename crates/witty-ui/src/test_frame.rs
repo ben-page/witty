@@ -18,6 +18,32 @@ use crate::test_events::press;
 static ALLOCATOR: witty_platform::conformance::CountingAllocator =
     witty_platform::conformance::CountingAllocator;
 
+/// In debug builds egui shares its map of widget names across all contexts. Another
+/// test's frames can evict entries between samples, making our frame allocate again.
+/// Run just this comparison in a fresh process, with the same allocation counter.
+pub(crate) fn isolated(check: impl FnOnce()) {
+    let thread = std::thread::current();
+    let test = thread
+        .name()
+        .expect("the test harness names each test thread");
+    let args = ["--exact", test];
+    if std::env::args_os().skip(1).eq(args) {
+        check();
+        return;
+    }
+    let out = std::process::Command::new(std::env::current_exe().unwrap())
+        .args(args)
+        .output()
+        .unwrap();
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        out.status.success() && stdout.contains("1 passed"),
+        "expected one successful run of {test}, got {}\n{stdout}\n{}",
+        out.status,
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
 /// What settled frames allocate: `frame` runs one frame and returns its
 /// counts; the first two are left out, and each count is the least of the
 /// next three.

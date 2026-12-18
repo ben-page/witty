@@ -89,7 +89,7 @@ pub(super) fn raised(sent: &[ServerMsg]) -> bool {
     sent.iter().any(|m| matches!(m, ServerMsg::Raise { .. }))
 }
 
-/// Windows 1 and 2 in single window mode, 2 used last; then each says the mode given. And a detached workspace, with
+/// Windows 1 and 2, 2 used last. Each says the mode given. And a detached workspace, with
 /// its terminal. What the windows were sent so far is taken.
 fn two_windows(
     first: WindowModeView,
@@ -98,7 +98,6 @@ fn two_windows(
     let mut h = RouterHarness::new(config());
     for n in [1, 2] {
         h.attach(n, NEW);
-        says(&mut h, n, WindowModeView::Single);
         focuses(&mut h, n, n);
     }
     let (ws, t) = detached(&mut h);

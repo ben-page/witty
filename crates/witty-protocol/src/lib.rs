@@ -125,4 +125,5 @@ pub use version::{SUPPORTED_PROTOS, accepts, pick_proto};
 ///   Git snapshots include sidebar refs and submodules. `GitQuery::Reference` selects a tip.
 /// - 38: paged Git history, frozen revision checks, file history and blame, object and path
 ///   selection, comparison controls and explicit editor requests.
-pub const PROTO_VERSION: u32 = 38;
+/// - 39: workspace window ownership, directory creation and moving workspaces between windows.
+pub const PROTO_VERSION: u32 = 39;

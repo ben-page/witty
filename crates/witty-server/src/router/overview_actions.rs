@@ -45,6 +45,8 @@ pub(super) fn is_row_action(msg: &ClientMsg) -> bool {
         | ClientMsg::Focus { .. }
         | ClientMsg::OpenGit { .. }
         | ClientMsg::GitPage { .. }
+        | ClientMsg::CreateWorkspaceIn { .. }
+        | ClientMsg::MoveWorkspace { .. }
         | ClientMsg::GitRead { .. }
         | ClientMsg::SelectTab { .. }
         | ClientMsg::MoveTab { .. }

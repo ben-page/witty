@@ -219,10 +219,7 @@ impl ClientApp {
         let mut notice = None;
         // A confirmation's own step (Quit and End Everything, Restart server, Upgrade), run once it is closed.
         let mut step = None;
-        // New Workspace's Create: the name (`None`: a generated one).
-        let mut create_workspace = None;
         let ctx = self.ctx.clone();
-        let chrome = self.chrome;
         match dialog {
             Dialog::Confirm { text, ok, then } => {
                 // A long question (the Overview's Quit and End Everything
@@ -280,13 +277,8 @@ impl ClientApp {
             Dialog::Rename { .. }
             | Dialog::RenameWorkspace { .. }
             | Dialog::NewWorkspace { .. } => {
-                if let Some(named) = name_dialog(&ctx, dialog, &chrome, &mut close) {
-                    match named {
-                        Named::Send(msg) => send.extend(msg),
-                        Named::CreateWorkspace(name) => create_workspace = Some(name),
-                    }
-                    answered = true;
-                }
+                self.show_name_dialog();
+                return;
             }
         }
         for m in send {
@@ -306,8 +298,31 @@ impl ClientApp {
             Some(Confirmed::Upgrade) => self.start_upgrade(),
             Some(Confirmed::Send(_)) | None => {}
         }
-        if let Some(name) = create_workspace {
-            self.start_new_workspace(name);
+    }
+
+    fn show_name_dialog(&mut self) {
+        let Some(dialog) = self.dialog.as_mut() else {
+            return;
+        };
+        let mut close = false;
+        let outcome = name_dialog(
+            &self.ctx,
+            dialog,
+            &self.chrome,
+            &mut close,
+            &self.files,
+            self.profiles.home.as_deref(),
+        );
+        if let Some(answer) = outcome {
+            self.close_answered_dialog();
+            match answer {
+                Named::Send(Some(msg)) => self.send(msg),
+                Named::Send(None) => {}
+                Named::CreateWorkspace(name, Some(path)) => self.create_in_folder(name, path),
+                Named::CreateWorkspace(name, None) => self.start_new_workspace(name),
+            }
+        } else if close {
+            self.close_dialog();
         }
     }
 }

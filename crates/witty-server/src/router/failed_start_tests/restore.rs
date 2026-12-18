@@ -34,6 +34,7 @@ pub(super) fn workspace(
         id: None,
         name: name.to_owned(),
         renamed: true,
+        directory: None,
         repo: None,
         tabs: tabs
             .into_iter()

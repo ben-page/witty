@@ -162,7 +162,7 @@ fn an_idle_window_lays_out_no_text_through_egui() {
                         app.mirror.set_needs_you(3);
                     });
                     run_agent(&mut app, 2);
-                    let picker = mode.switches();
+                    let picker = true;
                     let out = step(&mut app, Vec::new());
                     let idle = egui_galleys(&app, &out, picker, false);
                     assert_eq!(idle, MARKER_GALLEYS, "{what}");

@@ -144,7 +144,9 @@ fn command_terminal(msg: &ClientMsg) -> Option<TerminalId> {
         | ClientMsg::CloseUnlessRunning(CloseTarget::Tabs(_))
         | ClientMsg::OpenGit { .. }
         | ClientMsg::GitPage { .. }
-        | ClientMsg::GitRead { .. }
+        | ClientMsg::CreateWorkspaceIn { .. }
+            | ClientMsg::MoveWorkspace { .. }
+            | ClientMsg::GitRead { .. }
         | ClientMsg::SelectTab { .. }
         | ClientMsg::MoveTab { .. }
         | ClientMsg::RenameTab { .. }
@@ -216,6 +218,8 @@ fn command_window(msg: &ClientMsg, w: WindowId) -> Option<WindowId> {
         | ClientMsg::Focus { .. }
         | ClientMsg::OpenGit { .. }
         | ClientMsg::GitPage { .. }
+        | ClientMsg::CreateWorkspaceIn { .. }
+        | ClientMsg::MoveWorkspace { .. }
         | ClientMsg::GitRead { .. }
         | ClientMsg::SelectTab { .. }
         | ClientMsg::MoveTab { .. }

@@ -108,9 +108,15 @@ impl Router {
         spec: &LaunchSpec,
         place: &LaunchPlace,
     ) -> Vec<Effect> {
-        let folder = self.launch_cwd(&spec.cwd);
+        let folder = self.launch_cwd(&spec.cwd).or_else(|| {
+            self.model
+                .workspace(ws)?
+                .directory
+                .clone()
+                .map(ContextFolder::as_given)
+        });
         let launch = model_launch(spec);
-        if matches!(place, LaunchPlace::NewTab) && self.auto_on(w) {
+        if matches!(place, LaunchPlace::NewTab) && self.places_by_folder(w) {
             let known = self.known_context(&spec.cwd, folder.as_ref());
             self.request_tab(w, ws, folder, PendingWhat::Launch(launch), known);
             return Vec::new();

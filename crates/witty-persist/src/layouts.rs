@@ -70,6 +70,8 @@ struct WorkspaceDto {
     renamed: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     repo: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    directory: Option<String>,
     tabs: Vec<TabDto>,
     #[serde(default)]
     active_tab: usize,
@@ -171,6 +173,7 @@ impl From<&SavedWorkspace> for WorkspaceDto {
             id: w.id.map(WorkspaceId::get),
             name: w.name.clone(),
             renamed: w.renamed,
+            directory: w.directory.clone(),
             repo: w.repo.as_ref().map(|r| r.as_str().to_owned()),
             tabs: w.tabs.iter().map(TabDto::from).collect(),
             active_tab: w.active_tab,
@@ -268,6 +271,11 @@ impl From<WorkspaceDto> for SavedWorkspace {
             id: keep_id(w.id, WorkspaceId::from),
             name: display_text(&w.name),
             renamed: w.renamed,
+            directory: w.directory.filter(|p| {
+                std::path::Path::new(p).is_absolute()
+                    && p.len() <= witty_core::git::MAX_PATH
+                    && !p.contains('\0')
+            }),
             repo: w.repo.map(RepoId::new),
             tabs: w.tabs.into_iter().map(SavedTab::from).collect(),
             active_tab: w.active_tab,

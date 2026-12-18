@@ -104,6 +104,7 @@ impl ClientApp {
             settings_port: Box::new(TestPort::default()),
             server: Server::Failed(String::new()),
             connect: Arc::new(|_| Ok(Connection::pair().0)),
+            files: FakeFiles::with(&[]),
             link_worker: super::link_worker::LinkWorker::inline(
                 FakeFiles::with(&[]),
                 Arc::new(FakeDesktop::default()),

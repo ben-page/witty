@@ -180,7 +180,7 @@ impl ClientApp {
     /// Sends `attach` (a `SwitchWorkspace`), then a `Sync` right behind it;
     /// when both were queued, the window waits for that `Sync`'s `Synced`
     /// before it attaches again. Returns whether `attach` was sent.
-    fn send_attach(&mut self, attach: ClientMsg) -> bool {
+    pub(super) fn send_attach(&mut self, attach: ClientMsg) -> bool {
         if !self.try_send(attach) {
             return false;
         }

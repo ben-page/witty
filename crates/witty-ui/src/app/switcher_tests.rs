@@ -316,3 +316,29 @@ fn the_list_is_as_wide_as_the_button_and_its_widest_row() {
         );
     }
 }
+
+#[test]
+fn hiding_depends_on_this_windows_workspaces_only() {
+    use witty_protocol::{WindowId, WorkspaceSummary};
+    let mut app = with_tabs(&[(1, 1)]);
+    let current = app.mirror.workspace().unwrap().id;
+    let ws = |id, window: u64, shown| WorkspaceSummary {
+        id,
+        owner: Some(WindowId::from(window)),
+        shown,
+        ..WorkspaceSummary::default()
+    };
+    let mut list = vec![
+        ws(current, 1, true),
+        ws(WorkspaceId::from(100), 2, true),
+        ws(WorkspaceId::from(101), 2, false),
+    ];
+    app.set_workspaces(list.clone());
+    assert!(!app.workspaces.has_multiple(WindowMode::Switcher));
+    assert!(app.workspaces.switcher[2].elsewhere);
+    list.push(ws(WorkspaceId::from(102), 1, false));
+    app.set_workspaces(list);
+    assert!(app.workspaces.has_multiple(WindowMode::Switcher));
+    assert!(!app.workspaces.switcher[3].elsewhere);
+    assert!(!app.workspaces.has_multiple(WindowMode::Window));
+}

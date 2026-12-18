@@ -27,10 +27,6 @@ use crate::menus::{opens_upward, popup_wanted};
 use crate::palette::{PaletteEntry, PaletteRow, PaletteSource, PaletteTarget};
 use crate::uncut::{Uncut, whole_tooltip};
 
-/// Shown when window mode is "one workspace per window" and the chosen
-/// workspace is already shown by another window.
-pub const IN_ANOTHER_WINDOW: &str = "That workspace is open in another window.";
-
 /// The entries for the server's workspace list, in the server's order;
 /// `current` is the workspace this window shows (`None` before it is known).
 #[must_use]
@@ -38,6 +34,10 @@ pub fn switcher_entries(
     list: &[WorkspaceSummary],
     current: Option<WorkspaceId>,
 ) -> Vec<SwitcherEntry> {
+    let owner = list
+        .iter()
+        .find(|w| Some(w.id) == current)
+        .and_then(|w| w.owner);
     list.iter()
         .map(|w| {
             let here = current == Some(w.id);
@@ -45,7 +45,7 @@ pub fn switcher_entries(
                 id: w.id,
                 name: w.name.to_string(),
                 here,
-                elsewhere: w.shown && !here,
+                elsewhere: !here && (w.shown || (w.owner.is_some() && owner != w.owner)),
             }
         })
         .collect()
@@ -88,17 +88,14 @@ pub enum WorkspaceOutcome {
     /// Open a window on a new workspace (as New Window does), named this
     /// (`None`: a generated name).
     NewWindow(Option<WireName>),
-    /// Show this notice.
-    Notice(&'static str),
+    /// Activate the window holding the workspace.
+    Raise(WorkspaceId),
     /// Nothing to do.
     Nothing,
 }
 
-/// What choosing workspace `id` does. This window's workspace, or one no
-/// longer in `entries`: nothing. Switcher and single window mode: this window
-/// shows it (one shown elsewhere is swapped by the server). Window mode: a
-/// window opens for a detached one; one shown elsewhere gets
-/// [`IN_ANOTHER_WINDOW`].
+/// Pick an assigned workspace in its own window. An unassigned workspace opens
+/// here in freeform or single window mode, and separately in window per workspace mode.
 #[must_use]
 pub fn open_workspace(
     mode: WindowMode,
@@ -111,13 +108,13 @@ pub fn open_workspace(
     if entry.here {
         return WorkspaceOutcome::Nothing;
     }
-    if mode.switches() {
+    if entry.elsewhere {
+        WorkspaceOutcome::Raise(id)
+    } else if mode.switches() {
         WorkspaceOutcome::Send(ClientMsg::SwitchWorkspace {
             to: AttachTo::Workspace(id),
             launch: None,
         })
-    } else if entry.elsewhere {
-        WorkspaceOutcome::Notice(IN_ANOTHER_WINDOW)
     } else {
         WorkspaceOutcome::OpenWindow(id)
     }
@@ -229,6 +226,15 @@ pub fn workspace_switcher_width(ui: &Ui, name: &str) -> f32 {
     (picker_frame_w(ui, &picker_font(ui)) + text.width).min(PICKER_MAX_W)
 }
 
+/// Moves offered by the picker in this window.
+#[derive(Clone, Copy, Default)]
+pub struct PickerMoves {
+    /// Another window can give this window a workspace.
+    pub here: bool,
+    /// This window has a sibling workspace to keep when the active one moves.
+    pub new_window: bool,
+}
+
 /// The workspace picker, drawn into `rect` (as wide as
 /// [`workspace_switcher_width`] and a tab high, at the start of the tab
 /// bar's first row): this window's workspace, listing every workspace and
@@ -253,6 +259,7 @@ pub fn workspace_switcher(
     entries: &[SwitcherEntry],
     name: &str,
     colors: &ChromeColors,
+    moves: PickerMoves,
 ) -> Option<Command> {
     let current = picker_name(entries, name);
     // One picker per window: an id that does not follow where the bar puts
@@ -300,7 +307,7 @@ pub fn workspace_switcher(
                     // A row is as wide as its text, as in egui's
                     // ComboBox, so the list may be wider than the button.
                     ui.style_mut().wrap_mode = Some(TextWrapMode::Extend);
-                    switcher_rows(ui, entries, &mut picked);
+                    switcher_rows(ui, entries, &mut picked, moves);
                 });
         });
     if shown.is_some() {
@@ -345,10 +352,26 @@ fn paint_picker(ui: &Ui, rect: Rect, name: &str, hot: bool, colors: &ChromeColor
 /// then New Workspace… and, when this window's workspace is listed, End
 /// Workspace…; the one clicked sets `picked`. A hovered workspace whose name
 /// was cut shows it whole.
-fn switcher_rows(ui: &mut Ui, entries: &[SwitcherEntry], picked: &mut Option<Command>) {
+fn switcher_rows(
+    ui: &mut Ui,
+    entries: &[SwitcherEntry],
+    picked: &mut Option<Command>,
+    moves: PickerMoves,
+) {
     for e in entries {
         let label = entry_label(e);
-        let row = ui.selectable_label(e.here, label.text);
+        let row = if moves.here && e.elsewhere {
+            ui.horizontal(|ui| {
+                let row = ui.selectable_label(false, label.text);
+                if ui.small_button("Move here").clicked() {
+                    *picked = Some(Command::MoveWorkspace(e.id, false));
+                }
+                row
+            })
+            .inner
+        } else {
+            ui.selectable_label(e.here, label.text)
+        };
         if label.cut {
             whole_tooltip(&row, Uncut::Workspace(e.id), || {
                 Some(Cow::Borrowed(&e.name))
@@ -361,6 +384,14 @@ fn switcher_rows(ui: &mut Ui, entries: &[SwitcherEntry], picked: &mut Option<Com
     ui.separator();
     if ui.selectable_label(false, "New Workspace…").clicked() {
         *picked = Some(Command::NewWorkspace);
+    }
+    if moves.new_window
+        && let Some(here) = entries.iter().find(|e| e.here)
+        && ui
+            .selectable_label(false, "Move Workspace to New Window")
+            .clicked()
+    {
+        *picked = Some(Command::MoveWorkspace(here.id, true));
     }
     if let Some(here) = entries.iter().find(|e| e.here)
         && ui
@@ -438,6 +469,12 @@ impl PaletteSource for WorkspaceSource {
             let target = PaletteTarget::Command(Command::OpenWorkspace(e.id));
             palette_row("Switch to Workspace", "workspace", e, target)
         }));
+        if facts.has_workspace && facts.window_mode == WindowMode::Switcher {
+            out.extend(others().filter(|e| e.elsewhere).map(|e| {
+                let target = PaletteTarget::Command(Command::MoveWorkspace(e.id, false));
+                palette_row("Move Workspace Here", "workspace window", e, target)
+            }));
+        }
         if facts.movable_tab().is_some() {
             out.extend(others().map(|e| {
                 let row = PaletteRow::MoveTab(WorkspaceChoice::Existing(e.id));
@@ -566,16 +603,14 @@ mod tests {
     }
 
     #[test]
-    fn open_in_switcher_mode_sends_switch() {
-        for n in [2, 3] {
-            assert_eq!(
-                open_workspace(WindowMode::Switcher, id(n), &three()),
-                WorkspaceOutcome::Send(ClientMsg::SwitchWorkspace {
-                    to: AttachTo::Workspace(id(n)),
-                    launch: None,
-                })
-            );
-        }
+    fn open_in_switcher_mode_sends_switch_for_an_unassigned_workspace() {
+        assert_eq!(
+            open_workspace(WindowMode::Switcher, id(3), &three()),
+            WorkspaceOutcome::Send(ClientMsg::SwitchWorkspace {
+                to: AttachTo::Workspace(id(3)),
+                launch: None
+            })
+        );
     }
 
     #[test]
@@ -602,15 +637,13 @@ mod tests {
     }
 
     #[test]
-    fn open_in_window_mode_names_another_window() {
-        assert_eq!(
-            open_workspace(WindowMode::Window, id(2), &three()),
-            WorkspaceOutcome::Notice(IN_ANOTHER_WINDOW)
-        );
-        assert_eq!(
-            IN_ANOTHER_WINDOW,
-            "That workspace is open in another window."
-        );
+    fn opening_a_workspace_elsewhere_raises_its_window() {
+        for mode in [WindowMode::Window, WindowMode::Switcher, WindowMode::Single] {
+            assert_eq!(
+                open_workspace(mode, id(2), &three()),
+                WorkspaceOutcome::Raise(id(2))
+            );
+        }
     }
 
     #[test]
@@ -712,7 +745,7 @@ mod tests {
     #[test]
     fn prefs_follow_settings() {
         let mut s = Settings::default();
-        assert_eq!(prefs_of(&s), ClientPrefs::default());
+        assert_eq!(prefs_of(&s).window_mode, WindowModeView::Switcher);
         s.workspaces.window_mode = WindowMode::Switcher;
         s.workspaces.auto_per_repo = true;
         let p = prefs_of(&s);
@@ -793,12 +826,16 @@ mod tests {
                     "Switch to Workspace: scratch".to_owned(),
                     cmd(Command::OpenWorkspace(id(3)))
                 ),
+                (
+                    "Move Workspace Here: notes".to_owned(),
+                    cmd(Command::MoveWorkspace(id(2), false))
+                ),
                 ("Move Tab to Workspace: notes".to_owned(), mv(2)),
                 ("Move Tab to Workspace: scratch".to_owned(), mv(3)),
             ]
         );
         // No tab, nothing to move.
-        assert_eq!(palette_rows(None).len(), 2);
+        assert_eq!(palette_rows(None).len(), 3);
     }
 
     /// Facts at pick time: `tabs` tabs, the last active, `pane` focused
@@ -834,17 +871,17 @@ mod tests {
             PaletteTarget::Deferred(PaletteRow::MovePane(to)).resolve(&gone),
             None
         );
-        // Only one tab is left: it cannot move.
+        // A workspace can give up its final tab.
         let one = [tab(1)];
         let alone = facts_at_pick(&one, Some(pane));
         assert_eq!(
             PaletteTarget::Deferred(PaletteRow::MoveTab(to)).resolve(&alone),
-            None
+            Some(Command::MoveTabToWorkspace(TabId::from(1), to))
         );
     }
 
     #[test]
-    fn a_window_with_one_tab_lists_no_move_tab_rows() {
+    fn a_window_with_one_tab_lists_move_tab_rows() {
         let b = default_bindings();
         let entries = three();
         let one = [tab(1)];
@@ -858,7 +895,12 @@ mod tests {
         };
         let mut out = Vec::new();
         WorkspaceSource.entries(&cx, &mut out);
-        assert!(out.iter().all(|e| !e.label.starts_with("Move Tab")));
+        assert_eq!(
+            out.iter()
+                .filter(|e| e.label.starts_with("Move Tab"))
+                .count(),
+            2
+        );
     }
 
     #[test]
@@ -907,7 +949,15 @@ mod tests {
                 bar.min + egui::vec2(8.0, 4.0),
                 egui::vec2(width, crate::tabs::TAB_H),
             );
-            picked = workspace_switcher(ui, rect, bar, entries, name, colors);
+            picked = workspace_switcher(
+                ui,
+                rect,
+                bar,
+                entries,
+                name,
+                colors,
+                super::PickerMoves::default(),
+            );
         });
         picked
     }

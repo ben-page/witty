@@ -623,15 +623,7 @@ fn single_mode_tray_open_goes_to_the_last_focused_window() {
     let (mut b, _) = attach(&server);
     let (a_ws, b_ws) = (shown_id(&a), shown_id(&b));
     let (d, td) = detached_with_two_tabs(&server);
-    for c in [&a, &b] {
-        set_mode(c, WindowModeView::Single);
-    }
-    // b gained focus last.
-    a.send(&ClientMsg::WindowFocused { focused: true });
-    flush(&mut a);
-    a.send(&ClientMsg::WindowFocused { focused: false });
-    b.send(&ClientMsg::WindowFocused { focused: true });
-    flush(&mut b);
+    common::combine_windows(&mut a, &mut b);
     let mut tray = attach_with(&server, AttachTo::Tray { launch_token: None });
     tray.wait_overview(|v| is_detached(v, d));
 
@@ -648,12 +640,11 @@ fn single_mode_tray_open_goes_to_the_last_focused_window() {
     wait_entry(&mut b, b_ws, |s| !s.shown);
 
     tray.sync();
-    flush(&mut a);
     flush(&mut b);
     assert!(tray.opened.is_empty(), "no OpenWindow: {:?}", tray.opened);
     assert!(a.opened.is_empty() && b.opened.is_empty());
     assert!(a.raises.is_empty(), "a is not raised");
-    assert_eq!(shown_id(&a), a_ws, "a stays where it is");
+    wait_entry(&mut b, a_ws, |s| !s.shown && s.owner.is_some());
 }
 
 #[test]
@@ -662,20 +653,12 @@ fn single_mode_tray_reopen_goes_to_the_last_focused_window() {
     let (mut a, a_view) = attach_with_two_tabs(&server);
     let (mut b, _) = attach(&server);
     let b_ws = shown_id(&b);
-    for c in [&a, &b] {
-        set_mode(c, WindowModeView::Single);
-    }
     // A closed session to reopen.
     a.send(&ClientMsg::CloseTab {
         tab: a_view.tabs[1].id,
     });
     a.wait_workspace(|w| w.tabs.len() == 1);
-    // b gained focus last.
-    a.send(&ClientMsg::WindowFocused { focused: true });
-    flush(&mut a);
-    a.send(&ClientMsg::WindowFocused { focused: false });
-    b.send(&ClientMsg::WindowFocused { focused: true });
-    flush(&mut b);
+    common::combine_windows(&mut a, &mut b);
     let mut tray = attach_with(&server, AttachTo::Tray { launch_token: None });
     tray.wait_until("closed sessions", |c| {
         c.closed.as_ref().is_some_and(|l| l.len() == 1)
@@ -697,12 +680,11 @@ fn single_mode_tray_reopen_goes_to_the_last_focused_window() {
     wait_entry(&mut b, b_ws, |s| !s.shown);
 
     tray.sync();
-    flush(&mut a);
     flush(&mut b);
     assert!(tray.opened.is_empty(), "no OpenWindow: {:?}", tray.opened);
     assert!(a.opened.is_empty() && b.opened.is_empty());
     assert!(a.raises.is_empty(), "a is not raised");
-    assert_eq!(shown_id(&a), a_view.id, "a stays where it is");
+    wait_entry(&mut b, a_view.id, |s| !s.shown && s.owner.is_some());
 }
 
 #[test]

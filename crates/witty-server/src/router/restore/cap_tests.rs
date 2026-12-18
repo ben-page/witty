@@ -33,6 +33,7 @@ pub(in crate::router) fn workspace(tabs: Vec<SavedTab>, scratch: bool) -> SavedW
         id: None,
         name: "deep".into(),
         renamed: false,
+        directory: None,
         repo: None,
         tabs,
         active_tab: 0,

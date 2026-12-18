@@ -6,7 +6,7 @@ use witty_platform::conformance::allocations;
 
 use super::*;
 use crate::settings_dialog::profiles::shortcuts_shown;
-use crate::test_frame::settled_costs;
+use crate::test_frame::{isolated, settled_costs};
 
 /// [`base`] with the first `n` actions each on a chord of its own, none of them a profile's.
 fn rebound(n: usize) -> Settings {
@@ -43,33 +43,6 @@ fn frame_cost(settings: Settings, page: Category, open: Option<&str>) -> u64 {
     }
     let [cost] = settled_costs(|| [allocations(|| app.show_dialog(big(), 1, Vec::new())).1]);
     cost
-}
-
-/// In debug builds egui shares its map of widget names across all contexts. Another
-/// test's frames can evict entries between samples, making our frame allocate again.
-/// Run just this comparison in a fresh process, with the same allocation counter.
-fn isolated(check: impl FnOnce()) {
-    const CHILD: &str = "WITTY_SETTINGS_FRAME_CHILD";
-    if std::env::var_os(CHILD).is_some() {
-        check();
-        return;
-    }
-    let thread = std::thread::current();
-    let test = thread
-        .name()
-        .expect("the test harness names each test thread");
-    let out = std::process::Command::new(std::env::current_exe().unwrap())
-        .args(["--exact", test])
-        .env(CHILD, "1")
-        .output()
-        .unwrap();
-    let stdout = String::from_utf8_lossy(&out.stdout);
-    assert!(
-        out.status.success() && stdout.contains("1 passed"),
-        "expected one successful run of {test}, got {}\n{stdout}\n{}",
-        out.status,
-        String::from_utf8_lossy(&out.stderr)
-    );
 }
 
 #[test]

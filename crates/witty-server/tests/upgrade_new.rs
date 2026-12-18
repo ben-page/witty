@@ -441,6 +441,7 @@ fn layout(ws: u64) -> SavedLayout {
             id: Some(CoreWorkspaceId::from(ws)),
             name: "work".into(),
             renamed: true,
+            directory: None,
             repo: None,
             tabs: vec![SavedTab {
                 id: Some(TabId::from(8)),
@@ -1220,6 +1221,7 @@ fn layout_shown() -> SavedLayout {
         id: Some(CoreWorkspaceId::from(id)),
         name: format!("work {id}"),
         renamed: true,
+        directory: None,
         repo: None,
         tabs: vec![SavedTab {
             id: Some(TabId::from(10 + id)),

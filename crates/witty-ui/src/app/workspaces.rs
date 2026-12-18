@@ -61,12 +61,23 @@ pub(super) struct WorkspacesUi {
     /// `list` as the switcher, menus and palette show it; recomputed when
     /// the list or this window's workspace changes.
     pub(super) switcher: Vec<SwitcherEntry>,
+    /// Whether another workspace is parked in this window.
+    has_siblings: bool,
     /// The preferences last sent to the server (`None`: not sent on this
     /// connection yet).
     sent_prefs: Option<ClientPrefs>,
 }
 
 impl WorkspacesUi {
+    /// Single window mode also owns detached workspaces waiting to be opened.
+    pub(super) fn has_multiple(&self, mode: witty_config::WindowMode) -> bool {
+        if mode == witty_config::WindowMode::Single {
+            self.list.len() > 1
+        } else {
+            mode.switches() && self.has_siblings
+        }
+    }
+
     /// Forgets the old connection's list and preferences (a reconnect gets
     /// the list again and sends the preferences again).
     pub(super) fn reset(&mut self) {
@@ -127,6 +138,15 @@ impl ClientApp {
     /// workspace (when either changes, never per frame).
     pub(super) fn refresh_switcher(&mut self) {
         let current = self.mirror.workspace().map(|w| w.id);
+        let list = &self.workspaces.list;
+        let owner = list
+            .iter()
+            .find(|e| Some(e.id) == current)
+            .and_then(|e| e.owner);
+        self.workspaces.has_siblings = owner.is_some()
+            && list
+                .iter()
+                .any(|e| Some(e.id) != current && !e.shown && e.owner == owner);
         self.workspaces.switcher = switcher_entries(&self.workspaces.list, current);
     }
 
@@ -170,6 +190,7 @@ impl ClientApp {
             // `start_new_workspace`.
             WorkspaceCommand::New => {
                 self.open_dialog(Dialog::NewWorkspace {
+                    folder: Box::default(),
                     text: String::new(),
                 });
             }
@@ -184,18 +205,24 @@ impl ClientApp {
                 }
             }
             WorkspaceCommand::End(id) => self.ask_end_workspace(id),
+            WorkspaceCommand::Move(workspace, new_window) => {
+                if mode == witty_config::WindowMode::Switcher {
+                    self.send(ClientMsg::MoveWorkspace {
+                        workspace,
+                        new_window,
+                    });
+                }
+            }
             WorkspaceCommand::Open(id) => {
                 let outcome = open_workspace(mode, id, &self.workspaces.switcher);
                 self.carry_out(outcome);
             }
             WorkspaceCommand::MoveTab(tab, choice) => {
-                match self.mirror.workspace().map(|ws| move_tab_outcome(ws, tab)) {
-                    Some(MoveTabOutcome::Move(tab)) => self.send(ClientMsg::MoveTabToWorkspace {
+                if self.has_tab(tab) {
+                    self.send(ClientMsg::MoveTabToWorkspace {
                         tab,
                         to: target(choice),
-                    }),
-                    Some(MoveTabOutcome::OnlyTab) => self.show_notice(ONLY_ONE_TAB),
-                    Some(MoveTabOutcome::Nothing) | None => {}
+                    });
                 }
             }
             WorkspaceCommand::MovePane(term, choice) => match self.mirror.workspace() {
@@ -206,6 +233,28 @@ impl ClientApp {
                 }),
                 None => {}
             },
+        }
+    }
+
+    pub(super) fn create_in_folder(
+        &mut self,
+        name: Option<WireName>,
+        directory: witty_protocol::WirePath,
+    ) {
+        match self.profiles.default_launch(self.settings.get()) {
+            Ok(launch) => {
+                let msg = ClientMsg::CreateWorkspaceIn {
+                    directory,
+                    name,
+                    launch,
+                };
+                if self.has_workspace() {
+                    self.send(msg);
+                } else if !self.empty.attaching() && self.send_attach(msg) {
+                    self.close_overlay(true);
+                }
+            }
+            Err(e) => self.show_notice(super::not_launched(&e)),
         }
     }
 
@@ -236,7 +285,9 @@ impl ClientApp {
                 profile: None,
                 name,
             }),
-            WorkspaceOutcome::Notice(text) => self.show_notice(text),
+            WorkspaceOutcome::Raise(id) => {
+                self.reveal_with_token(crate::raise::Bring::Workspace(id));
+            }
             WorkspaceOutcome::Nothing => {}
         }
     }
@@ -261,7 +312,7 @@ pub(super) enum MoveTabOutcome {
     Nothing,
 }
 
-/// What moving `tab` of `ws` (to a new window or a workspace) does.
+/// What moving `tab` of `ws` to a new window does.
 pub(super) fn move_tab_outcome(ws: &WorkspaceView, tab: TabId) -> MoveTabOutcome {
     if tab_index(&ws.tabs, tab).is_none() {
         MoveTabOutcome::Nothing

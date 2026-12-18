@@ -61,9 +61,17 @@ impl Router {
     /// A new tab in `ws`, in the folder of `cwd_from` when it has one.
     pub(super) fn new_tab(
         &mut self,
+        window: witty_core::WindowId,
         ws: WorkspaceId,
         cwd_from: Option<witty_protocol::TerminalId>,
     ) -> Vec<Effect> {
+        if self.model.workspaces().any(|wk| wk.directory.is_some()) {
+            let spec = witty_protocol::LaunchSpec {
+                cwd: cwd_from.map_or_default(witty_protocol::LaunchCwd::FromTerminal),
+                ..witty_protocol::LaunchSpec::default()
+            };
+            return self.launch(window, ws, &spec, &witty_protocol::LaunchPlace::NewTab);
+        }
         let cwd = cwd_from.and_then(|t| self.known_cwd(t.into()));
         self.model.new_tab(ws, cwd)
     }

@@ -559,9 +559,7 @@ fn handoff_raises_the_last_focused_window() {
     let (mut a, _) = attach(&server);
     let (mut b, _) = attach(&server);
     let b_ws = shown(&b);
-    focus_single(&mut a);
-    a.send(&ClientMsg::WindowFocused { focused: false });
-    focus_single(&mut b);
+    common::combine_windows(&mut a, &mut b);
 
     let mut h = attach_with(&server, handoff(HandoffRequest::Raise));
     h.wait_until("HandedOff", |c| c.handed_off);
@@ -571,7 +569,6 @@ fn handoff_raises_the_last_focused_window() {
     assert_eq!(b.raises, [Some("tok".to_owned())]);
     flush(&mut b);
     assert_eq!(shown(&b), b_ws, "a plain launch only raises");
-    flush(&mut a);
     assert!(a.raises.is_empty(), "only the window used most recently");
 }
 

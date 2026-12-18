@@ -100,6 +100,7 @@ pub(super) fn layout() -> SavedLayout {
             id: None,
             name: "work".into(),
             renamed: true,
+            directory: None,
             repo: None,
             tabs: vec![SavedTab {
                 id: None,
