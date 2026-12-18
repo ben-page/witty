@@ -6,6 +6,10 @@ license.workspace = true
 rust-version.workspace = true
 publish.workspace = true
 
+[features]
+# Shared checks run by the app on the real starters.
+testing = []
+
 [dependencies]
 witty-config.workspace = true
 witty-dbus.workspace = true

@@ -21,6 +21,8 @@
 #![cfg_attr(test, allow(clippy::field_reassign_with_default))]
 
 mod badge;
+#[cfg(any(test, feature = "testing"))]
+pub mod conformance;
 mod conn;
 mod dbus;
 mod hints;

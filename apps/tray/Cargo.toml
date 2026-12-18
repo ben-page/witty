@@ -28,6 +28,8 @@ tracing-subscriber.workspace = true
 witty-platform = { workspace = true, features = ["x11"] }
 
 [dev-dependencies]
+witty-tray = { workspace = true, features = ["testing"] }
+witty-dbus = { workspace = true, features = ["testing"] }
 tempfile.workspace = true
 
 [lints]

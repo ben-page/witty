@@ -61,6 +61,7 @@ struct BusState {
     names: HashMap<String, String>,
     log: Vec<Message>,
     next_client: u32,
+    refuse_next_match: bool,
     /// Names `ListActivatableNames` reports after the bus's own.
     activatable: Vec<String>,
     /// Calls routed to a client and not yet answered: (caller's unique name, the call's serial) → the recipient's
@@ -134,6 +135,11 @@ impl FakeBus {
     /// itself sent.
     pub fn log(&self) -> Vec<Message> {
         lock(&self.inner.state).log.clone()
+    }
+
+    /// Refuses the next `AddMatch` call only, simulating a transient subscription failure.
+    pub fn refuse_next_match(&self) {
+        lock(&self.inner.state).refuse_next_match = true;
     }
 
     /// Sets the names `ListActivatableNames` reports after `org.freedesktop.DBus` (which a real bus always lists).

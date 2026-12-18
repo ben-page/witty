@@ -117,6 +117,9 @@ impl BusInner {
                     "as",
                 );
             }
+            Some("AddMatch") if std::mem::take(&mut lock(&self.state).refuse_next_match) => {
+                self.error(msg, sender, error_name::FAILED, "refused AddMatch");
+            }
             Some("AddMatch" | "RemoveMatch") => self.reply(msg, sender, vec![], ""),
             Some("Hello") => self.error(msg, sender, error_name::FAILED, "already said Hello"),
             _ => self.error(

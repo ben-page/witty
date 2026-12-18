@@ -109,7 +109,7 @@ pub(super) fn notifiers(
     let shared_server = Arc::clone(&answering);
     let starter = FakeStarter {
         make: Box::new(move || {
-            client(false, |events| FakeNotifier {
+            Some(client(false, |events| FakeNotifier {
                 calls: calls_tx.clone(),
                 server: Arc::clone(&shared_server),
                 next: Arc::new(AtomicU32::new(0)),
@@ -119,7 +119,7 @@ pub(super) fn notifiers(
                 close_gate: None,
                 cap_gate: None,
                 _events: subscribe(&subs, events),
-            })
+            }))
         }),
         starts: Arc::clone(starts),
     };
@@ -165,7 +165,7 @@ pub(super) fn start(mut o: Options) -> Harness {
     let (timer, timer_ends) = fake_timer();
     let icon = o.tray.then(|| FakeIcon(ic_tx.clone()));
     let tray_starter = FakeStarter {
-        make: Box::new(move || FakeIcon(ic_tx.clone())),
+        make: Box::new(move || Some(FakeIcon(ic_tx.clone()))),
         starts: Arc::clone(&tray_starts),
     };
     let service = TrayService::new(

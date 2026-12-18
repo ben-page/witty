@@ -106,16 +106,20 @@ impl Drop for FakeIcon {
     }
 }
 
-/// Makes a fake on demand and counts the calls.
+/// Makes a fake on demand or refuses a start, and counts every attempt.
 pub(super) struct FakeStarter<T> {
-    pub(super) make: Box<dyn Fn() -> T + Send>,
+    pub(super) make: Box<dyn Fn() -> Option<T> + Send>,
     pub(super) starts: Arc<AtomicUsize>,
 }
 
 impl<T> Starter<T> for FakeStarter<T> {
     fn start(&self) -> Option<T> {
         self.starts.fetch_add(1, Ordering::SeqCst);
-        Some((self.make)())
+        let service = (self.make)();
+        if service.is_none() {
+            tracing::warn!("fake starter refused the service");
+        }
+        service
     }
 }
 
@@ -256,4 +260,27 @@ impl Default for Options {
             click_token: FakeClickToken::answering(None),
         }
     }
+}
+
+#[test]
+fn the_fake_meets_the_starter_contract() {
+    let (tx, calls) = unbounded();
+    let first = std::sync::atomic::AtomicBool::new(true);
+    let starter = FakeStarter {
+        make: Box::new(move || {
+            (!first.swap(false, Ordering::SeqCst)).then(|| FakeIcon(tx.clone()))
+        }),
+        starts: Arc::default(),
+    };
+    crate::conformance::starter(&starter, |icon| icon.hide().unwrap());
+    assert_eq!(starter.starts.load(Ordering::SeqCst), 3);
+    assert_eq!(
+        calls.try_iter().collect::<Vec<_>>(),
+        [
+            IconCall::Hide,
+            IconCall::Dropped,
+            IconCall::Hide,
+            IconCall::Dropped
+        ]
+    );
 }
